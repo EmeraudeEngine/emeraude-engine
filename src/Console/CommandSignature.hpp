@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -58,8 +59,9 @@ namespace EmEn::Console
 			 * @brief Constructs a command signature.
 			 * @param parameters The resolved parameters, in call order [std::move].
 			 * @param hints The behaviour hints.
+			 * @param exposure Where the command can be called from. Default: the console and MCP.
 			 */
-			CommandSignature (std::vector< Parameter > parameters, CommandHint hints) noexcept;
+			CommandSignature (std::vector< Parameter > parameters, CommandHint hints, CommandExposure exposure = CommandExposure::Tool) noexcept;
 
 			/**
 			 * @brief Returns the resolved parameters, in call order.
@@ -81,6 +83,17 @@ namespace EmEn::Console
 			hints () const noexcept
 			{
 				return m_hints;
+			}
+
+			/**
+			 * @brief Returns where the command can be called from.
+			 * @return CommandExposure
+			 */
+			[[nodiscard]]
+			CommandExposure
+			exposure () const noexcept
+			{
+				return m_exposure;
 			}
 
 			/**
@@ -121,6 +134,7 @@ namespace EmEn::Console
 
 			std::vector< Parameter > m_parameters;
 			CommandHint m_hints;
+			CommandExposure m_exposure;
 	};
 
 	/**

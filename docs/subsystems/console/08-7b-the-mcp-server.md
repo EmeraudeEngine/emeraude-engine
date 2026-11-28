@@ -8,6 +8,7 @@ view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`
 | File | Role |
 |---|---|
 | `MCP/Protocol.hpp/.cpp` | Everything that is not a socket: tool names, `collectTools()`, `toolDefinition()` (schema from the signature), `jsonToArguments()`, `callResult()` (image reduction), JSON-RPC envelopes, the safe JSON accessors |
+| `MCP/ApplicationGuide.hpp` | What the application adds to the announcement: its instructions supplement (a value given to `Core`'s constructor) |
 | `MCP/Server.hpp/.cpp` | The MCP protocol on emeraude-base `Network::HTTPServer` (HTTP/1.1, limits, Host / Origin / bearer checks, SSE streams — extracted there 2026-10-04 for resource sharing, base `docs/subsystems/source-tree/24-network-http-server.md`): one endpoint `/mcp`, dual-era dispatch, the main-thread queue, the stream registry by connection id |
 
 **Rules that keep it solid — each one answers a defect found while building it:**
@@ -42,6 +43,62 @@ view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`
 - **Verification**: `tools/mcp-conformance.py` (both eras, headers, security, malformed JSON, every
   tool's validation, screenshot, keep-alive/pipelining/concurrency, streams; `--trigger-list-change`).
   The official TypeScript SDK clients v1 (1.30.1) and v2 (2.1.0) were run against it on 2026-09-27.
+
+### The application's part (2026-11-28)
+
+The server is the APPLICATION's face, not only the engine's (owner decisions, 2026-11-28). Operator recipe:
+`docs/ai-runtime-control.md` § The MCP server.
+
+- **The contract is identity + an instructions supplement, nothing else.** Every piece of live state and every action
+  of the application stays a TOOL — a typed command of its own `ControllableTrait`. Resources and prompts stay set
+  aside (below).
+- **Identity needs no new data**: `makeServerInfo()` builds `serverInfo` from `Identification` (application name and
+  version); `title` cites the engine (`EngineName` + its version), as does the first sentence of the instructions.
+- **The supplement is a constructor argument of `Core`** (`Console::MCP::ApplicationGuide`, last parameter, carried to
+  `Controller`, then to `Server`). ⚠️ Forced by the start order: the server starts INSIDE `Core`'s constructor
+  (`initializeBaseLevel()` → `Controller::onInitialize()`), before the application's constructor body and before an
+  override can be called. A setter or a virtual hook would come after a client could already have read the engine's
+  text alone, and `server/discover` is cacheable for an hour (`ttlMs`).
+- **Threads**: `Server::m_announcement` (`MCP::Announcement`: `serverInfo` + `instructions`) is written by the
+  constructor BEFORE `m_http.start()` and never afterwards — immutable after publication, read by the network thread
+  (`initialize`, `server/discover`, every modern result through `makeResult()`) and by the main thread without a
+  lock. The `tools/call` answer, built on the network thread from a posted lambda, carries its own COPY of the
+  announcement (no `this` in that lambda).
+- **The supplement is application DATA** (`announcedInstructions()`, `Server.cpp`): over
+  `ApplicationGuide::MaxInstructionsBytes` (4096) it is refused as a WHOLE with an error — half a guide misleads —
+  and the engine's text is announced alone; invalid UTF-8 becomes U+FFFD with a warning; a total over
+  `ClientInstructionsBudget` (2048 characters, what Claude Code is reported to keep) is announced whole with a warning.
+- **No application prefix on tool names**: the application's top-level console object is the namespace (`Stage_…`).
+  `MaxToolNameLength` stays 49: the budget is full (two tools are 49 characters long), so the CLIENT-side server
+  name stays `emeraude` or shorter whatever the application.
+- **State off the main thread is published, never awaited**: no deferred command result. The publisher writes into
+  a store the main thread owns, a read-only tool reads it; an action answers "accepted" and its outcome is read
+  back through the state tool. A publishing command reached through the console must not become a tool: it is
+  bound `ConsoleOnly` (next point).
+- **A console-only command is not a tool** (`Console::CommandExposure`, owner decision 2026-11-28). The projection
+  was "every typed command is a tool"; the publish pattern breaks it: a web page publishes through the console
+  (`window.engine.execute("<command>")` in projet-alpha), so the publishing command would be a tool too — a client
+  would see it, could call it and write a false state. `bindCommand(…, hints, CommandExposure::ConsoleOnly)` keeps it
+  out: `appendTools()` (`Protocol.cpp`) skips it, so it is in neither era's `tools/list`, and `tools/call` answers
+  `Unknown tool` (-32602) exactly as for a name that does not exist — no second check. A separate attribute, not a
+  `CommandHint`: the hints are "never enforced", this one is.
+  ⚠️ **Not a security boundary**: the command still runs from the local console, from TCP 7777 and from any page
+  holding the console driver; what it writes is application DATA, validated like any input.
+  ⚠️ Binding or unbinding one moves `consoleTreeRevision()`: the server announces a `tools/list_changed` for a list
+  that did not change. Harmless (the client reads the same list again), left as is.
+  Verified 2026-11-28, Linux, with two commands of projet-alpha's `Stage` marked `ConsoleOnly` for one temporary
+  build (one of each `bindCommand` overload): both still answered from TCP 7780, `describeCommands()` gave 2
+  `consoleOnly` out of 327 (aliases included), `help` printed the line twice, and `tools/mcp-conformance.py
+  --expect-hidden-tool Stage_openMenu --expect-hidden-tool Stage_unloadAct` passed 2149 / 2149. No engine command
+  is `ConsoleOnly` today: the first user is projet-alpha's page-state publication.
+- **Verified 2026-11-28, Linux** (window-less, ports 7780 / 17779, `coordinates-debug`): `serverInfo` =
+  `projet-alpha` 0.7.51, title `projet-alpha (emeraude-engine 1.3.2)`; `tools/mcp-conformance.py
+  --trigger-list-change --expect-server-name projet-alpha --expect-instructions-end …` 2155 / 2155. Refusal paths,
+  one temporary build each: 4097 bytes → the error above, 572 characters announced (the engine's part alone);
+  4096 bytes → announced whole (4670 characters) with the budget warning; a `0xFF` byte → U+FFFD and the warning;
+  an empty guide → 572 characters, no trace. Every run exited 0. The four refusal runs predate the last signature
+  rework (`Announcement`); `announcedInstructions()` was not touched by it and the bench was run again on the final
+  binary. macOS and Windows: not verified yet.
 
 **Owner decisions (2026-09-27) that shaped it**: a pure PROJECTION of the console registry (a command added in
 `onRegisterToConsole()` is a tool, no second declaration — an external stdio bridge was rejected); one tool per typed

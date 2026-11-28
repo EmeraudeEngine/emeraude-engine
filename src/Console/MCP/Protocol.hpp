@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -39,11 +41,17 @@
 
 /* Local inclusions for usages. */
 #include "Console/Argument.hpp"
-#include "Console/Command.hpp"
 #include "Console/Output.hpp"
+
+namespace EmEn
+{
+	class Identification;
+}
 
 namespace EmEn::Console
 {
+	class Command;
+	class CommandSignature;
 	class Controller;
 }
 
@@ -64,8 +72,18 @@ namespace EmEn::Console::MCP
 	/** @brief The handshake-era revisions also served, newest first (the first is answered to an unknown one). */
 	static constexpr std::array< const char *, 3 > LegacyVersions{"2025-11-25", "2025-06-18", "2025-03-26"};
 
-	/** @brief The server identity announced in `serverInfo`. */
-	static constexpr auto ServerName{"emeraude-engine"};
+	/**
+	 * @brief The engine's name in the announcement. `serverInfo.name` is the APPLICATION's (owner decision,
+	 * 2026-11-28); the engine is cited in `serverInfo.title` and in the first sentence of the instructions.
+	 */
+	static constexpr auto EngineName{"emeraude-engine"};
+
+	/**
+	 * @brief The number of characters of instructions a client is known to keep: Claude Code is reported to cut a
+	 * server's instructions at 2048 characters, silently (user reports, 2026; the specification sets no limit).
+	 * Beyond it the server still announces the whole text and traces a warning at start-up.
+	 */
+	static constexpr size_t ClientInstructionsBudget{2048};
 
 	/**
 	 * @brief The longest tool name exposed. Claude Code calls a tool `mcp__<server>__<tool>` and that name
@@ -238,21 +256,64 @@ namespace EmEn::Console::MCP
 	bool isLegacyVersion (const std::string & version) noexcept;
 
 	/**
-	 * @brief Returns the instructions announced to the model (discover, initialize).
+	 * @brief Returns the engine's own instructions, the part every application shares.
 	 * @return const char *
 	 */
 	[[nodiscard]]
-	const char * instructions () noexcept;
+	const char * engineInstructions () noexcept;
 
 	/**
-	 * @brief Returns a JSON-RPC success envelope. A modern result gets `resultType` and the server identity.
-	 * @param id The request id.
-	 * @param result The result object [std::move].
-	 * @param modern Whether the request used the modern revision.
+	 * @brief Returns the `serverInfo` object: `name` and `version` are the application's, `title` cites the engine
+	 * and its version ("<application> (emeraude-engine <version>)").
+	 * @note Every string is made valid UTF-8 (an invalid sequence becomes U+FFFD): the answer is JSON.
+	 * @param identification The application identification.
 	 * @return Json::Value
 	 */
 	[[nodiscard]]
-	Json::Value makeResult (const Json::Value & id, Json::Value result, bool modern) noexcept;
+	Json::Value makeServerInfo (const Identification & identification) noexcept;
+
+	/**
+	 * @brief Returns the instructions announced to the model (discover, initialize): one sentence naming the
+	 * application and the engine, the engine's instructions, then the application's supplement when there is one.
+	 * @note Pure composition: the caller has already refused a supplement that is too long. The result is valid
+	 * UTF-8 (an invalid sequence becomes U+FFFD).
+	 * @param identification The application identification.
+	 * @param supplement The application's instructions supplement; empty = none.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string composeInstructions (const Identification & identification, std::string_view supplement) noexcept;
+
+	/**
+	 * @brief Returns the number of characters (code points) of a valid UTF-8 text.
+	 * @param utf8 The text.
+	 * @return size_t
+	 */
+	[[nodiscard]]
+	size_t characterCount (std::string_view utf8) noexcept;
+
+	/**
+	 * @brief What the server announces about itself: its identity and its instructions.
+	 * @note Built once, before the network thread starts, and never changed: read by every thread without a lock.
+	 */
+	struct Announcement final
+	{
+		/** @brief The `serverInfo` object (makeServerInfo()). */
+		Json::Value serverInfo{Json::objectValue};
+		/** @brief The instructions (composeInstructions()). */
+		std::string instructions;
+	};
+
+	/**
+	 * @brief Returns a JSON-RPC success envelope. A modern result gets `resultType` and the server identity.
+	 * @param announcement What the server announces: its `serverInfo` is copied into a modern result.
+	 * @param id The request id.
+	 * @param modern Whether the request used the modern revision.
+	 * @param result The result object [std::move].
+	 * @return Json::Value
+	 */
+	[[nodiscard]]
+	Json::Value makeResult (const Announcement & announcement, const Json::Value & id, bool modern, Json::Value result) noexcept;
 
 	/**
 	 * @brief Returns a JSON-RPC error envelope.

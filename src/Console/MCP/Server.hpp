@@ -40,10 +40,22 @@
 /* Local inclusions for usages. */
 #include "Mutex.hpp"
 #include "Network/HTTPServer.hpp"
+#include "Protocol.hpp"
+#include "ThreadSafety.hpp"
+
+namespace EmEn
+{
+	class Identification;
+}
 
 namespace EmEn::Console
 {
 	class Controller;
+}
+
+namespace EmEn::Console::MCP
+{
+	class ApplicationGuide;
 }
 
 namespace EmEn::Console::MCP
@@ -96,8 +108,12 @@ namespace EmEn::Console::MCP
 			 * @param address The bind address (an IP address).
 			 * @param port The TCP port.
 			 * @param bearerToken The token every request must carry; empty = none (loopback only).
+			 * @param identification The application identification: the announced `serverInfo` is the application's.
+			 * @param applicationGuide The application's instructions supplement. Checked here: longer than
+			 * ApplicationGuide::MaxInstructionsBytes, it is refused as a whole with an error and the engine's
+			 * instructions are announced alone. Both are read during the construction only.
 			 */
-			Server (const std::string & address, uint16_t port, std::string bearerToken) noexcept;
+			Server (const std::string & address, uint16_t port, std::string bearerToken, const Identification & identification, const ApplicationGuide & applicationGuide) noexcept;
 
 			/**
 			 * @brief Copy constructor.
@@ -189,9 +205,9 @@ namespace EmEn::Console::MCP
 			 * @brief Answers the handshake era's `initialize` (network thread).
 			 * @param connection The connection.
 			 * @param id The request id.
-			 * @param params The request parameters.
+			 * @param requestedVersion The protocol version the client asked for (empty when it gave none).
 			 */
-			static void handleInitialize (Connection & connection, const Json::Value & id, const Json::Value & params) noexcept;
+			void handleInitialize (Connection & connection, const Json::Value & id, const std::string & requestedVersion) const noexcept;
 
 			/**
 			 * @brief Turns a connection into a notification stream (network thread).
@@ -230,6 +246,10 @@ namespace EmEn::Console::MCP
 			 */
 			void postAnswer (const std::weak_ptr< Connection > & connection, std::string body) noexcept;
 
+			/** @brief The announced identity and instructions (identity sentence, engine text, application supplement).
+			 * Written by the constructor BEFORE the network thread starts, never afterwards: read by both threads
+			 * without a lock. */
+			Announcement m_announcement;
 			Base::Network::HTTPServer m_http;
 			/** @brief The notification streams by connection id, touched on the network thread only. */
 			std::map< uint64_t, Stream > m_streams;

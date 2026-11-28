@@ -160,8 +160,9 @@ settings: a `settings.json` written by an earlier build keeps `Core/MCP/Port = 7
 claude mcp add --transport http emeraude http://127.0.0.1:17778/mcp
 # with a token: --header "Authorization: Bearer <token>"
 ```
-Keep the server name short (`emeraude`): Claude Code calls a tool `mcp__<server>__<tool>`, which must
-fit 64 characters, and the tool names are budgeted for that prefix (≤ 49 characters). A long capture
+Keep the server name short (`emeraude`, 8 characters at most — whatever the application is called: this name is the
+CLIENT's label, not the `serverInfo` the server announces): Claude Code calls a tool `mcp__<server>__<tool>`, which must
+fit 64 characters, and the tool names are budgeted for that prefix (≤ 49 characters; two tools use all 49). A long capture
 (`Renderer_temporalCapture`) may need a larger per-server `timeout` in `.mcp.json` (milliseconds).
 
 **An application adds its own tools** by registering its own console objects: projet-alpha's top-level
@@ -169,13 +170,44 @@ fit 64 characters, and the tool names are budgeted for that prefix (≤ 49 chara
 `src/AGENTS.md` § 3a). A client should find a command for what it wants before resorting to
 `InputManager_mouseClick` on a web UI.
 
-**Tools**: one per typed command, aliases merged — 127 on `coordinates-debug`, 108 with no act loaded.
+**The server announces the APPLICATION, and the application adds its own guidance** (owner decisions, 2026-11-28;
+contract and rationale: `docs/subsystems/console/08-7b-the-mcp-server.md` § The application's part):
+
+- `serverInfo.name` / `version` are the application's (the name and version given to `Core`'s constructor);
+  `serverInfo.title` cites the engine: `projet-alpha (emeraude-engine 1.3.2)`.
+- The `instructions` are one sentence naming both (`This server is <application> <version>, an application running on
+  emeraude-engine <version>.`), the engine's text, then — after a blank line — the application's supplement.
+- The supplement is a `Console::MCP::ApplicationGuide` passed as the LAST argument of `Core`'s constructor:
+  ```cpp
+  constexpr std::string_view MCPInstructions{"<the application's domain, its units, which of its tools to call first>"};
+
+  Application::Application (int argc, char * * argv) noexcept
+      : Core{argc, argv, Name, Version, Organization, Domain, false, SettingsKeyRestoration{…}, Console::MCP::ApplicationGuide{MCPInstructions}}
+  ```
+  It goes there and nowhere else: the server starts INSIDE that constructor, before any application code runs.
+- At most **4096 bytes**. Longer, it is refused as a whole — `[Error][MCPServer] The application's MCP instructions
+  supplement is refused : 4097 bytes, at most 4096 accepted.` — and the engine's text is announced alone. Invalid
+  UTF-8 is replaced with U+FFFD and reported (a warning).
+- ⚠️ **A client may cut the instructions**: Claude Code is reported to keep 2048 characters of a server's instructions
+  and to drop the rest silently (user reports, 2026 — not in its documentation; the specification sets no limit).
+  The engine's part takes about 570 of them, so roughly the first **1450 characters** of a supplement are sure to be
+  read: put what matters first. Beyond 2048 in total the server announces everything and warns at start-up
+  (`The announced MCP instructions hold 4670 characters : a client may cut them at 2048 …`).
+- **State that lives off the main thread** (another process, a web page) is PUBLISHED into a store the main thread
+  owns, and a read-only tool answers from that store; an action tool posts its request, answers "accepted", and its
+  outcome is read back through the state tool. A command answers synchronously, between two frames: there is no
+  deferred result.
+
+**Tools**: one per typed command, aliases merged — 315 on `coordinates-debug`, 304 with no act loaded (2026-11-28;
+127 and 108 on 2026-09-27).
 Names drop `Core.` and each `Service` suffix, dots become `_`:
 `Core.SceneManagerService.PostProcess.select` → `SceneManager_PostProcess_select`,
 `Core.RendererService.screenshot` → `Renderer_screenshot`. Each tool's `inputSchema` comes from the
 declared signature (types, integer range, defaults, descriptions with units, `required`,
 `additionalProperties: false`); its annotations from the hints (`readOnlyHint`, `destructiveHint`,
-`idempotentHint`; `openWorldHint` is always false). An omitted optional argument before a supplied one
+`idempotentHint`; `openWorldHint` is always false). A command bound `Console::CommandExposure::ConsoleOnly` is NOT
+a tool: absent from `tools/list`, unknown to `tools/call`, still a console command (`describeCommands()` says
+`"exposure": "consoleOnly"`). An omitted optional argument before a supplied one
 is fine (named arguments). A wrong or unknown argument answers a tool result with `isError: true`
 naming it — the model can correct itself — and the command never runs. A `json` output is also given
 as `structuredContent`.
@@ -201,7 +233,7 @@ call them, get the image and receive `list_changed`.
 
 **`notifications/tools/list_changed`** is sent on every open notification stream when the console tree
 changes (the active scene's `PostProcess` node and projet-alpha's `Act` node come and go: F4 unloads the
-act, 127 → 108 tools).
+act, 315 → 304 tools).
 
 **Security**: `Origin` (DNS rebinding — CEF renders web pages inside this very process) and `Host`
 (loopback binding) are validated on every request (403 otherwise); bearer token; request head
@@ -216,7 +248,11 @@ over TCP and a lone-surrogate escape over MCP, echoed by `FileSystem.get()`, use
 
 **The conformance bench — `tools/mcp-conformance.py`** (no SDK needed, plain HTTP): run it after any
 change to `src/Console/` or to a command, with `--trigger-list-change` to press F4 and check the
-notifications. 885 checks pass on `coordinates-debug` (2026-09-27); it has been shown to fail against
+notifications. `--expect-server-name NAME` and `--expect-instructions-end TEXT` check the application's identity and
+the tail of its supplement `--expect-hidden-tool NAME` (repeatable) checks that a console-only command is in no tool list and unknown to
+`tools/call` in both eras (without them the bench still checks, in both eras, that `serverInfo` carries a name, a
+version and a title citing the engine, and that the instructions open on both and carry the engine's text).
+2155 checks pass on `coordinates-debug` (2026-11-28, with both switches); it has been shown to fail against
 a server that breaks the contract.
 
 ---

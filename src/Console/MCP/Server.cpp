@@ -24,19 +24,30 @@
  * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
  */
 
-
 #include "Server.hpp"
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
+#include <functional>
+#include <optional>
+#include <ranges>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 /* Local inclusions. */
-#include "emeraude_config.hpp"
+#include "ApplicationGuide.hpp"
+#include "BlobTrait.hpp"
+#include "Console/Argument.hpp"
+#include "Console/Command.hpp"
 #include "Console/Controller.hpp"
+#include "Console/Output.hpp"
+#include "CoreTypes.hpp"
 #include "FastJSON.hpp"
+#include "Logging/Severity.hpp"
 #include "Protocol.hpp"
+#include "String.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Console::MCP
@@ -129,8 +140,51 @@ namespace EmEn::Console::MCP
 		}
 	}
 
-	Server::Server (const std::string & address, uint16_t port, std::string bearerToken) noexcept
-		: m_http{httpOptions(address, port, std::move(bearerToken))},
+	namespace
+	{
+		/**
+		 * @brief Returns the instructions the server announces, after checking the application's supplement.
+		 * @note The supplement is application data: too long, it is refused as a whole (owner decision, 2026-11-28 —
+		 * half a guide misleads); invalid UTF-8 is replaced and reported; a text a client may cut is reported.
+		 * @param identification The application identification.
+		 * @param applicationGuide The application's guide.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		announcedInstructions (const Identification & identification, const ApplicationGuide & applicationGuide) noexcept
+		{
+			std::string_view supplement{applicationGuide.instructions()};
+
+			if ( supplement.size() > ApplicationGuide::MaxInstructionsBytes )
+			{
+				TraceError{Server::ClassId} <<
+					"The application's MCP instructions supplement is refused : " << supplement.size() << " bytes, at most " <<
+					ApplicationGuide::MaxInstructionsBytes << " accepted. The engine's instructions are announced alone.";
+
+				supplement = {};
+			}
+			else if ( !Base::String::isValidUTF8(supplement) )
+			{
+				TraceWarning{Server::ClassId} << "The application's MCP instructions supplement holds invalid UTF-8 : each invalid sequence is replaced with U+FFFD. Fix its source.";
+			}
+
+			auto text = composeInstructions(identification, supplement);
+
+			if ( const auto characters = characterCount(text); characters > ClientInstructionsBudget )
+			{
+				TraceWarning{Server::ClassId} <<
+					"The announced MCP instructions hold " << characters << " characters : a client may cut them at " <<
+					ClientInstructionsBudget << " (the application's supplement comes last). Put what matters first.";
+			}
+
+			return text;
+		}
+	}
+
+	Server::Server (const std::string & address, uint16_t port, std::string bearerToken, const Identification & identification, const ApplicationGuide & applicationGuide) noexcept
+		: m_announcement{.serverInfo = makeServerInfo(identification), .instructions = announcedInstructions(identification, applicationGuide)},
+		m_http{httpOptions(address, port, std::move(bearerToken))},
 		m_announcedTreeRevision{Controller::consoleTreeRevision()}
 	{
 		const auto started = m_http.start(
@@ -284,7 +338,7 @@ namespace EmEn::Console::MCP
 
 		if ( method == "initialize" )
 		{
-			Server::handleInitialize(*connection, id, params);
+			this->handleInitialize(*connection, id, stringMember(params, "protocolVersion"));
 
 			return;
 		}
@@ -360,18 +414,18 @@ namespace EmEn::Console::MCP
 			Json::Value result{Json::objectValue};
 			result["supportedVersions"] = supportedVersions();
 			result["capabilities"] = std::move(capabilities);
-			result["instructions"] = instructions();
+			result["instructions"] = m_announcement.instructions;
 			result["ttlMs"] = 3600000;
 			result["cacheScope"] = "private";
 
-			respondJSON(*connection, 200, serialize(makeResult(id, std::move(result), true)));
+			respondJSON(*connection, 200, serialize(makeResult(m_announcement, id, true, std::move(result))));
 
 			return;
 		}
 
 		if ( method == "ping" )
 		{
-			respondJSON(*connection, 200, serialize(makeResult(id, Json::Value{Json::objectValue}, modern)));
+			respondJSON(*connection, 200, serialize(makeResult(m_announcement, id, modern, Json::Value{Json::objectValue})));
 
 			return;
 		}
@@ -415,22 +469,16 @@ namespace EmEn::Console::MCP
 	}
 
 	void
-	Server::handleInitialize (Connection & connection, const Json::Value & id, const Json::Value & params) noexcept
+	Server::handleInitialize (Connection & connection, const Json::Value & id, const std::string & requestedVersion) const noexcept
 	{
-		const auto requested = stringMember(params, "protocolVersion");
-
-		Json::Value serverInfo{Json::objectValue};
-		serverInfo["name"] = ServerName;
-		serverInfo["version"] = VersionString;
-
 		Json::Value result{Json::objectValue};
 		/* A requested version we serve is echoed; otherwise the newest handshake-era one is proposed. */
-		result["protocolVersion"] = isLegacyVersion(requested) ? requested : std::string{LegacyVersions.front()};
+		result["protocolVersion"] = isLegacyVersion(requestedVersion) ? requestedVersion : std::string{LegacyVersions.front()};
 		result["capabilities"]["tools"]["listChanged"] = true;
-		result["serverInfo"] = std::move(serverInfo);
-		result["instructions"] = instructions();
+		result["serverInfo"] = m_announcement.serverInfo;
+		result["instructions"] = m_announcement.instructions;
 
-		respondJSON(connection, 200, serialize(makeResult(id, std::move(result), false)));
+		respondJSON(connection, 200, serialize(makeResult(m_announcement, id, false, std::move(result))));
 	}
 
 	void
@@ -475,7 +523,7 @@ namespace EmEn::Console::MCP
 		Json::Value result{Json::objectValue};
 		result["_meta"][MetaSubscriptionIdKey] = streamIt->second.subscriptionId;
 
-		connection.writeNowAndClose(sseEvent(serialize(makeResult(streamIt->second.subscriptionId, std::move(result), true))));
+		connection.writeNowAndClose(sseEvent(serialize(makeResult(m_announcement, streamIt->second.subscriptionId, true, std::move(result)))));
 	}
 
 	bool
@@ -604,7 +652,7 @@ namespace EmEn::Console::MCP
 					result["cacheScope"] = "private";
 				}
 
-				this->postAnswer(request.connection, serialize(makeResult(request.id, std::move(result), request.modern)));
+				this->postAnswer(request.connection, serialize(makeResult(m_announcement, request.id, request.modern, std::move(result))));
 
 				continue;
 			}
@@ -646,10 +694,10 @@ namespace EmEn::Console::MCP
 
 			/* The result is built on the network thread: an image output is read and reduced there, never
 			 * on the main thread between two frames. */
-			m_http.post([connection = request.connection, id = request.id, modern = request.modern, succeeded, toolOutputs = std::move(outputs)] () {
+			m_http.post([connection = request.connection, id = request.id, modern = request.modern, succeeded, toolOutputs = std::move(outputs), announcement = m_announcement] () {
 				if ( auto alive = connection.lock() )
 				{
-					alive->respond(200, "application/json", serialize(makeResult(id, callResult(succeeded, toolOutputs, modern), modern)), NoStore);
+					alive->respond(200, "application/json", serialize(makeResult(announcement, id, modern, callResult(succeeded, toolOutputs, modern))), NoStore);
 				}
 			});
 		}

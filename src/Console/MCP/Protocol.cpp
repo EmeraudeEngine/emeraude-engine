@@ -29,19 +29,31 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <cmath>
+#include <compare>
 #include <limits>
 #include <map>
-#include <set>
+#include <optional>
 #include <span>
+#include <variant>
 
 /* Local inclusions. */
-#include "emeraude_config.hpp"
+#include "Console/Command.hpp"
+#include "Console/CommandSignature.hpp"
+#include "Console/ControllableTrait.hpp"
 #include "Console/Controller.hpp"
+#include "Console/Parameter.hpp"
+#include "Console/Types.hpp"
+#include "CoreTypes.hpp"
+#include "emeraude_config.hpp"
 #include "FastJSON.hpp"
+#include "Identification.hpp"
+#include "Logging/Severity.hpp"
 #include "PixelFactory/FileIO.hpp"
+#include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/Processor.hpp"
 #include "PixelFactory/StreamIO.hpp"
 #include "String.hpp"
+#include "Version.hpp"
 
 namespace EmEn::Console::MCP
 {
@@ -62,6 +74,12 @@ namespace EmEn::Console::MCP
 			{
 				/* One tool per command: an alias (a name other than the first of its list) is skipped. */
 				if ( command.primaryName() != name )
+				{
+					continue;
+				}
+
+				/* A console-only command is not a tool (CommandExposure): absent from the list, hence unknown to tools/call. */
+				if ( command.signature().exposure() == CommandExposure::ConsoleOnly )
 				{
 					continue;
 				}
@@ -685,7 +703,7 @@ namespace EmEn::Console::MCP
 	}
 
 	const char *
-	instructions () noexcept
+	engineInstructions () noexcept
 	{
 		return
 			"Drives a RUNNING Emeraude engine: every tool is one of its console commands, executed on the "
@@ -696,18 +714,78 @@ namespace EmEn::Console::MCP
 			"change nothing.";
 	}
 
+	namespace
+	{
+		/**
+		 * @brief Returns a text as valid UTF-8: an invalid sequence becomes U+FFFD (the rule of the replies).
+		 * @param text The text.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		validUTF8 (std::string_view text) noexcept
+		{
+			if ( String::isValidUTF8(text) )
+			{
+				return std::string{text};
+			}
+
+			return String::utf16ToUTF8(String::utf8ToUTF16(text));
+		}
+	}
+
 	Json::Value
-	makeResult (const Json::Value & id, Json::Value result, bool modern) noexcept
+	makeServerInfo (const Identification & identification) noexcept
+	{
+		const auto applicationName = validUTF8(identification.applicationName());
+
+		Json::Value serverInfo{Json::objectValue};
+		serverInfo["name"] = applicationName;
+		serverInfo["version"] = to_string(identification.applicationVersion());
+		serverInfo["title"] = applicationName + " (" + EngineName + ' ' + VersionString + ')';
+
+		return serverInfo;
+	}
+
+	std::string
+	composeInstructions (const Identification & identification, std::string_view supplement) noexcept
+	{
+		std::string text{"This server is "};
+		text += validUTF8(identification.applicationName());
+		text += ' ';
+		text += to_string(identification.applicationVersion());
+		text += ", an application running on ";
+		text += EngineName;
+		text += ' ';
+		text += VersionString;
+		text += ". ";
+		text += engineInstructions();
+
+		if ( !supplement.empty() )
+		{
+			text += "\n\n";
+			text += validUTF8(supplement);
+		}
+
+		return text;
+	}
+
+	size_t
+	characterCount (std::string_view utf8) noexcept
+	{
+		/* A code point starts at every byte that is not a continuation byte (10xxxxxx). */
+		return static_cast< size_t >(std::ranges::count_if(utf8, [] (char byte) {
+			return ( static_cast< unsigned char >(byte) & 0xC0U ) != 0x80U;
+		}));
+	}
+
+	Json::Value
+	makeResult (const Announcement & announcement, const Json::Value & id, bool modern, Json::Value result) noexcept
 	{
 		if ( modern )
 		{
 			result["resultType"] = "complete";
-
-			Json::Value serverInfo{Json::objectValue};
-			serverInfo["name"] = ServerName;
-			serverInfo["version"] = VersionString;
-
-			result["_meta"][MetaServerInfoKey] = std::move(serverInfo);
+			result["_meta"][MetaServerInfoKey] = announcement.serverInfo;
 		}
 
 		Json::Value envelope{Json::objectValue};

@@ -102,6 +102,7 @@
 #include "Console/Controller.hpp"
 #include "Console/Expression.hpp"
 #include "Console/JSONNumber.hpp"
+#include "Console/MCP/ApplicationGuide.hpp"
 #include "Console/MCP/Protocol.hpp"
 #include "Console/MCP/Server.hpp"
 #include "Console/Output.hpp"

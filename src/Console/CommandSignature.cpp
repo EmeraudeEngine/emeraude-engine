@@ -28,8 +28,16 @@
 
 /* STL inclusions. */
 #include <cmath>
+#include <optional>
 #include <sstream>
 #include <unordered_set>
+#include <utility>
+#include <variant>
+
+/* Local inclusions. */
+#include "Console/Argument.hpp"
+#include "Console/Parameter.hpp"
+#include "Console/Types.hpp"
 
 namespace EmEn::Console
 {
@@ -75,9 +83,10 @@ namespace EmEn::Console
 		}
 	}
 
-	CommandSignature::CommandSignature (std::vector< Parameter > parameters, CommandHint hints) noexcept
+	CommandSignature::CommandSignature (std::vector< Parameter > parameters, CommandHint hints, CommandExposure exposure) noexcept
 		: m_parameters{std::move(parameters)},
-		m_hints{hints}
+		m_hints{hints},
+		m_exposure{exposure}
 	{
 
 	}

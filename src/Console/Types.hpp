@@ -87,6 +87,44 @@ namespace EmEn::Console
 	};
 
 	/**
+	 * @brief Where a typed command can be called from.
+	 * @note Unlike a CommandHint, this is ENFORCED: the MCP projection (MCP::collectTools()) leaves a ConsoleOnly
+	 * command out of the tool list, and a `tools/call` naming it is answered like an unknown tool.
+	 * @warning Not a security boundary: a ConsoleOnly command still runs from the console (local, TCP) and from
+	 * any code holding a console driver. What it writes is validated like any input.
+	 */
+	enum class EMEN_API CommandExposure : uint8_t
+	{
+		/** @brief The command is a console command AND an MCP tool (the default). */
+		Tool = 0,
+		/** @brief The command is a console command only: e.g. the one a web page calls to publish its state,
+		 * which a read-only tool then answers from. */
+		ConsoleOnly = 1
+	};
+
+	/**
+	 * @brief Returns the name of an exposure, as the command catalogue writes it.
+	 * @param exposure The exposure.
+	 * @return const char *
+	 */
+	[[nodiscard]]
+	constexpr
+	const char *
+	to_cstring (CommandExposure exposure) noexcept
+	{
+		switch ( exposure )
+		{
+			case CommandExposure::Tool :
+				return "tool";
+
+			case CommandExposure::ConsoleOnly :
+				return "consoleOnly";
+		}
+
+		return "tool";
+	}
+
+	/**
 	 * @brief Combines two command hints.
 	 * @param left The first hint set.
 	 * @param right The second hint set.

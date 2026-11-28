@@ -27,19 +27,37 @@
 #include "Controller.hpp"
 
 /* STL inclusions. */
-#include <charconv>
 #include <algorithm>
+#include <charconv>
 #include <ranges>
 #include <sstream>
+#include <system_error>
+#include <variant>
+
+/* Third-party inclusions. */
+#include "asio.hpp"
+#include "json/json.h"
 
 /* Local inclusions. */
 #include "Arguments.hpp"
+#include "BlobTrait.hpp"
+#include "Console/Argument.hpp"
+#include "Console/Command.hpp"
+#include "Console/CommandSignature.hpp"
+#include "Console/ControllableTrait.hpp"
+#include "Console/MCP/Server.hpp"
+#include "Console/Output.hpp"
+#include "Console/Parameter.hpp"
+#include "Console/RemoteListener.hpp"
+#include "Console/Types.hpp"
+#include "CoreTypes.hpp"
 #include "FastJSON.hpp"
-#include "RemoteProtocol.hpp"
-#include "String.hpp"
+#include "Logging/Severity.hpp"
 #include "PrimaryServices.hpp"
+#include "RemoteProtocol.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
+#include "String.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Console
@@ -74,7 +92,7 @@ namespace EmEn::Console
 
 		if ( MCPEnabled )
 		{
-			auto server = std::make_unique< MCP::Server >(MCPAddress, MCPPort, std::move(MCPBearerToken));
+			auto server = std::make_unique< MCP::Server >(MCPAddress, MCPPort, std::move(MCPBearerToken), m_identification, m_applicationGuide);
 
 			if ( server->isRunning() )
 			{
@@ -581,6 +599,11 @@ namespace EmEn::Console
 				{
 					out << "	    [" << hints << "]\n";
 				}
+
+				if ( signature.exposure() == CommandExposure::ConsoleOnly )
+				{
+					out << "	    [console only : not an MCP tool]\n";
+				}
 			}
 		}
 
@@ -644,7 +667,6 @@ namespace EmEn::Console
 
 				const auto & signature = command.signature();
 
-
 				Json::Value parameters{Json::arrayValue};
 
 				for ( const auto & parameter : signature.parameters() )
@@ -697,6 +719,7 @@ namespace EmEn::Console
 				}
 
 				entry["hints"] = std::move(hints);
+				entry["exposure"] = to_cstring(signature.exposure());
 
 				commands.append(std::move(entry));
 			}

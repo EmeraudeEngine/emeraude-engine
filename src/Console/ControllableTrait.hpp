@@ -200,10 +200,12 @@ namespace EmEn::Console
 			 * @param parameters One declaration per argument of the callable, in order.
 			 * @param callable The code to run [std::move].
 			 * @param hints The behaviour hints. Default none.
+			 * @param exposure Where the command can be called from. Default: the console and MCP;
+			 * CommandExposure::ConsoleOnly keeps it out of the MCP tool list.
 			 */
 			template< size_t ParameterCount, typename Callable >
 			void
-			bindCommand (const std::string & commandNames, const std::string & description, const Parameter (& parameters)[ParameterCount], Callable callable, CommandHint hints = CommandHint::None) noexcept
+			bindCommand (const std::string & commandNames, const std::string & description, const Parameter (& parameters)[ParameterCount], Callable callable, CommandHint hints = CommandHint::None, CommandExposure exposure = CommandExposure::Tool) noexcept
 			{
 				if constexpr ( !TypedBinding::TypedCommandCallable< Callable > )
 				{
@@ -219,7 +221,7 @@ namespace EmEn::Console
 
 					static_assert(TypedBinding::variadicIsLast< ArgumentTypes >(std::make_index_sequence< ParameterCount >{}), "bindCommand(): only the last parameter may be a std::vector (variadic).");
 
-					const CommandSignature signature{TypedBinding::resolveParameters< ArgumentTypes >(parameters, std::make_index_sequence< ParameterCount >{}), hints};
+					const CommandSignature signature{TypedBinding::resolveParameters< ArgumentTypes >(parameters, std::make_index_sequence< ParameterCount >{}), hints, exposure};
 					const auto binding = TypedBinding::makeBinding(std::move(callable), signature);
 
 					this->bindTypedCommand(commandNames, description, binding, signature);
@@ -234,10 +236,11 @@ namespace EmEn::Console
 			 * @param description What the command does, one or two sentences ending with a period.
 			 * @param callable The code to run [std::move].
 			 * @param hints The behaviour hints. Default none.
+			 * @param exposure Where the command can be called from. Default: the console and MCP.
 			 */
 			template< typename Callable >
 			void
-			bindCommand (const std::string & commandNames, const std::string & description, Callable callable, CommandHint hints = CommandHint::None) noexcept
+			bindCommand (const std::string & commandNames, const std::string & description, Callable callable, CommandHint hints = CommandHint::None, CommandExposure exposure = CommandExposure::Tool) noexcept
 			{
 				if constexpr ( !TypedBinding::TypedCommandCallable< Callable > )
 				{
@@ -249,7 +252,7 @@ namespace EmEn::Console
 				}
 				else
 				{
-					CommandSignature signature{{}, hints};
+					CommandSignature signature{{}, hints, exposure};
 					const auto binding = TypedBinding::makeBinding(std::move(callable), signature);
 
 					this->bindTypedCommand(commandNames, description, binding, signature);

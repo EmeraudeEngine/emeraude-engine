@@ -124,11 +124,30 @@ def error_code(document) -> int:
     return ((document or {}).get("error") or {}).get("code", 0)
 
 
-def test_lifecycle(bench: Bench, endpoint: Endpoint) -> None:
+def check_identity(bench: Bench, era: str, info, instructions, expected_name, expected_text) -> None:
+    """The announced identity is the APPLICATION's, the engine is cited; the instructions end with its supplement."""
+    info = info if isinstance(info, dict) else {}
+    instructions = instructions if isinstance(instructions, str) else ""
+    name, version, title = info.get("name"), info.get("version"), info.get("title")
+    bench.check(isinstance(name, str) and name != "" and isinstance(version, str) and version != "", f"{era}: serverInfo carries a name and a version", repr(info))
+    bench.check(isinstance(title, str) and isinstance(name, str) and title.startswith(name + " (emeraude-engine "), f"{era}: serverInfo.title cites the engine and its version", repr(title))
+    bench.check(isinstance(name, str) and instructions.startswith(f"This server is {name} {version}, an application running on emeraude-engine "), f"{era}: the instructions open on the application and the engine", instructions[:120])
+    bench.check("every tool is one of its console commands" in instructions, f"{era}: the instructions carry the engine's text", instructions[:200])
+
+    if expected_name is not None:
+        bench.check(name == expected_name, f"{era}: serverInfo.name is the expected application", repr(name))
+
+    if expected_text is not None:
+        bench.check(instructions.endswith(expected_text), f"{era}: the instructions end with the application's supplement", instructions[-120:])
+
+
+def test_lifecycle(bench: Bench, endpoint: Endpoint, expected_name=None, expected_text=None) -> None:
     print("Lifecycle (both eras)")
 
     status, document = endpoint.modern("server/discover")
     result = (document or {}).get("result", {})
+    modern_instructions = result.get("instructions")
+    check_identity(bench, "server/discover", result.get("_meta", {}).get("io.modelcontextprotocol/serverInfo"), modern_instructions, expected_name, expected_text)
     bench.check(status == 200 and MODERN in result.get("supportedVersions", []), "server/discover lists 2026-07-28", repr(document)[:200])
     bench.check(LEGACY in result.get("supportedVersions", []), "server/discover lists the handshake era too", repr(result.get("supportedVersions")))
     bench.check(result.get("resultType") == "complete", "a modern result carries resultType", repr(result)[:200])
@@ -139,6 +158,8 @@ def test_lifecycle(bench: Bench, endpoint: Endpoint) -> None:
     result = (document or {}).get("result", {})
     bench.check(status == 200 and result.get("protocolVersion") == LEGACY, "initialize echoes a served version", repr(document)[:200])
     bench.check("resultType" not in result, "a handshake-era result has no resultType", repr(result)[:200])
+    check_identity(bench, "initialize", result.get("serverInfo"), result.get("instructions"), expected_name, expected_text)
+    bench.check(result.get("instructions") == modern_instructions, "both eras announce the same instructions", repr(result.get("instructions"))[:120])
 
     status, document = endpoint.legacy("initialize", {"protocolVersion": "2024-01-01", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}, version=None)
     bench.check((document or {}).get("result", {}).get("protocolVersion") == LEGACY, "initialize proposes the newest era version for an unknown one", repr(document)[:200])
@@ -261,7 +282,7 @@ def test_malformed(bench: Bench, endpoint: Endpoint) -> None:
         bench.check(status in (200, 400, 404) and endpoint.alive(), f"malformed {case[:40]!r} answered {status}, engine alive", str(status))
 
 
-def test_tools(bench: Bench, endpoint: Endpoint) -> list:
+def test_tools(bench: Bench, endpoint: Endpoint, hidden_tools=None) -> list:
     print("Tools")
 
     status, document = endpoint.modern("tools/list")
@@ -313,6 +334,16 @@ def test_tools(bench: Bench, endpoint: Endpoint) -> list:
 
     status, document = endpoint.modern("tools/call", {"name": "No_such_tool", "arguments": {}})
     bench.check(error_code(document) == -32602, "an unknown tool → -32602", repr(document)[:160])
+
+    # A console-only command (Console::CommandExposure) is no tool: absent from both eras' lists, unknown to tools/call.
+    legacy_names = [tool.get("name") for tool in (legacy_document or {}).get("result", {}).get("tools", [])]
+
+    for hidden in hidden_tools or []:
+        bench.check(hidden not in names and hidden not in legacy_names, f"{hidden}: a console-only command is in no tool list", "listed")
+        status, document = endpoint.modern("tools/call", {"name": hidden, "arguments": {}})
+        bench.check(error_code(document) == -32602, f"{hidden}: tools/call answers an unknown tool (-32602)", repr(document)[:160])
+        status, document = endpoint.legacy("tools/call", {"name": hidden, "arguments": {}})
+        bench.check(error_code(document) == -32602, f"{hidden}: tools/call answers an unknown tool in the handshake era too", repr(document)[:160])
 
     return names
 
@@ -458,6 +489,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=17778)
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--trigger-list-change", action="store_true", help="press F4 (projet-alpha: unload the act) to check list_changed")
+    parser.add_argument("--expect-server-name", help="the application name serverInfo.name must announce")
+    parser.add_argument("--expect-instructions-end", help="the text the announced instructions must end with (the application's supplement, or its tail)")
+    parser.add_argument("--expect-hidden-tool", action="append", metavar="NAME", help="the tool name a console-only command WOULD have: it must be in no list and unknown to tools/call (repeatable)")
     arguments = parser.parse_args()
 
     bench = Bench(arguments.verbose)
@@ -467,11 +501,11 @@ def main() -> None:
         print(f"No MCP server on 127.0.0.1:{arguments.port} (Core/MCP/Enabled is false by default).", file=sys.stderr)
         sys.exit(1)
 
-    test_lifecycle(bench, endpoint)
+    test_lifecycle(bench, endpoint, arguments.expect_server_name, arguments.expect_instructions_end)
     test_headers(bench, endpoint)
     test_http(bench, endpoint)
     test_malformed(bench, endpoint)
-    names = test_tools(bench, endpoint)
+    names = test_tools(bench, endpoint, arguments.expect_hidden_tool)
     test_screenshot(bench, endpoint, names)
     test_concurrency(bench, endpoint)
     test_streams(bench, endpoint, arguments.trigger_list_change)

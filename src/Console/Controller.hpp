@@ -31,7 +31,12 @@
 
 /* STL inclusions. */
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <iosfwd>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -42,19 +47,24 @@
 #include "ObservableTrait.hpp"
 
 /* Local inclusions for usages. */
-#include "ControllableTrait.hpp"
+#include "Hash/FNV1a.hpp"
+#include "MCP/ApplicationGuide.hpp"
+#include "MCP/Server.hpp"
 #include "Output.hpp"
 #include "RemoteListener.hpp"
-#include "MCP/Server.hpp"
 
 /* Forward declarations */
 namespace EmEn
 {
+	class Identification;
 	class PrimaryServices;
 }
 
 namespace EmEn::Console
 {
+	class ControllableTrait;
+	class Expression;
+
 	/**
 	 * @brief The console controller service class.
 	 * @note [OBS][STATIC-OBSERVABLE]
@@ -95,11 +105,15 @@ namespace EmEn::Console
 			/**
 			 * @brief Constructs the console controller.
 			 * @param primaryServices A reference to primary services.
+			 * @param identification The application identification, which must outlive the controller: the MCP
+			 * server announces the application's name and version.
+			 * @param applicationGuide The application's MCP instructions supplement [std::move]. Default none.
 			 */
-			explicit
-			Controller (PrimaryServices & primaryServices) noexcept
+			Controller (PrimaryServices & primaryServices, const Identification & identification, MCP::ApplicationGuide applicationGuide = {}) noexcept
 				: ServiceInterface{ClassId},
-				m_primaryServices{primaryServices}
+				m_primaryServices{primaryServices},
+				m_identification{identification},
+				m_applicationGuide{std::move(applicationGuide)}
 			{
 
 			}
@@ -367,7 +381,6 @@ namespace EmEn::Console
 			 */
 			static void dumpControllable (const ControllableTrait & controllable, std::stringstream & out, const std::string & path) noexcept;
 
-
 			/**
 			 * @brief Returns every command of the console tree as a JSON document: path, description,
 			 * parameters (name, type, arity, description, default) and hints.
@@ -410,6 +423,9 @@ namespace EmEn::Console
 			static std::atomic< uint64_t > s_consoleTreeRevision;
 
 			PrimaryServices & m_primaryServices;
+			const Identification & m_identification;
+			/** @brief What the application adds to the MCP announcement, handed to the server when it starts. */
+			MCP::ApplicationGuide m_applicationGuide;
 			std::map< std::string, ControllableTrait * > m_consoleObjects;
 			std::vector< std::string > m_history;
 			std::unique_ptr< RemoteListener > m_remoteListener;

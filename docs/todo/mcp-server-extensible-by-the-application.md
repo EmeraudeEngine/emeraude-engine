@@ -12,33 +12,25 @@ tags: [console, mcp, ai-runtime, api]
 
 ## Why
 
-The engine's MCP server is delivered (2026-09-27, `docs/subsystems/console/08-7b-the-mcp-server.md`) and the owner ran a
-first real Claude Code session against it (2026-10-13). The owner's goal now: any program built on emeraude-engine —
-projet-alpha or another downstream application — must be able to extend the server for its own domain, without patching
-the engine.
-
-What an application can do today: register its own `Console::ControllableTrait` (projet-alpha's `StageConsole`,
-`src/StageConsole.hpp`, and `Act`), whose typed commands become tools automatically, with `tools/list_changed` when they
-appear or vanish. What it cannot do:
-
-- the server's identity is the engine's: `serverInfo.name` is the constant `MCP::ServerName` = `"emeraude-engine"`
-  (`src/Console/MCP/Protocol.hpp:68`) and the version is the engine's (`src/Console/MCP/Server.cpp:423-424`);
-- the `instructions` sent to the model are a fixed engine text (`MCP::instructions()`, `src/Console/MCP/Protocol.cpp`,
-  sent at `Server.cpp:363` and `:431`): an application cannot add the guidance its own tools need (its domain, its
-  units, which tool to call first);
-- nothing but a console command can become an MCP capability: no application-provided resources or prompts (the
-  set-aside features of 08-7b would be extension points, not engine features).
+Any program built on emeraude-engine must be able to extend the MCP server for its own domain without patching the
+engine (owner, 2026-10-13). The contract is delivered and documented (2026-11-28,
+`docs/subsystems/console/08-7b-the-mcp-server.md` § The application's part): the server announces the application
+(`serverInfo` from `Identification`, the engine cited in `title` and in the instructions) and the application gives its
+instructions supplement to `Core`'s constructor (`Console::MCP::ApplicationGuide`). Proven on Linux from projet-alpha
+(conformance bench 2155 / 2155, the four refusal paths).
 
 ## What remains
 
-1. Design with the owner (options, trade-offs, recommendation) the application-side contract. Candidates: an
-   application identity and an instructions SUPPLEMENT given at start-up (engine text + application text), a
-   registration object for resources / prompts that the application owns (a move-only token whose destructor
-   unregisters, Ave Robustus II), and the same main-thread and list-changed guarantees as the console tools.
-2. Implement it in the engine; document the application recipe in `08-7b-the-mcp-server.md` and
-   `docs/ai-runtime-control.md` § The MCP server.
-3. Prove it from a downstream application: projet-alpha declares its identity / instructions supplement (and one
-   resource or prompt if the design keeps them), checked with `tools/mcp-conformance.py` and a real client session.
+1. The other platforms: macOS and Windows build the cascade and run `tools/mcp-conformance.py --trigger-list-change
+   --expect-server-name projet-alpha --expect-instructions-end "Stage_closeMenu before judging a screenshot."`
+   (the peers, after the push). The Windows wide-character constructor of `Core` carries the new parameter and was
+   compiled on no machine yet. The same request covers `Console::CommandExposure` (delivered the same day): it
+   compiles on the three, and the bench passes.
+2. A real client session (Claude Code connected to a running projet-alpha): the identity and the supplement are
+   received, and how much of the instructions the client keeps is MEASURED (the 2048-character cut comes from user
+   reports only) — correct `ClientInstructionsBudget` and the docs if it differs.
+3. Then delete this file. The follow-ups have their own items: the application-side perimeter in projet-alpha's
+   `docs/todo/`, `mcp-two-commands-exceed-the-tool-name-budget` here.
 
 ## ⚠️ Traps
 

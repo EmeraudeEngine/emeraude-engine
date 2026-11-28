@@ -8,7 +8,7 @@
 | `listObjects`, `lsobj()` | List top-level controllable object names only (no recursion) |
 | `exit`, `quit`, `shutdown` | Graceful shutdown (saves settings) |
 | `hardExit` | Immediate shutdown (no save) |
-| `describeCommands()` | Every command as JSON: path, help, typed, parameters (name, type, arity, description, default), hints |
+| `describeCommands()` | Every command as JSON: path, help, typed, parameters (name, type, arity, description, default), hints, exposure |
 
 ### Per-object (available at any depth in the tree)
 
@@ -64,6 +64,9 @@ MCP server turns into a tool schema (§ 7b The MCP Server). Full pattern in § 7
   `Parameter` description states the meaning **and the unit** ("in metres", "in EV").
 - **Hints** (`Console::CommandHint::ReadOnly | Destructive | Idempotent`): how a machine client may
   treat the command. Shown in the `help` dump.
+- **Exposure** (`Console::CommandExposure::Tool | ConsoleOnly`, the LAST argument of `bindCommand`, after the hints;
+  default `Tool`): unlike a hint it is ENFORCED — a `ConsoleOnly` command is not an MCP tool. `help` prints
+  `[console only : not an MCP tool]`, `describeCommands()` gives `"exposure": "tool" | "consoleOnly"`. See § 7b.
 - **Results**: `CommandResult::success/info/warning/error/json/binary`, `.add(Output)` to append,
   `fromOutputs(outputs, succeeded)` for a multi-line report with mixed severities. Only `error()`
   (or `fromOutputs(…, false)`) is a failure. `json()` marks the message as a JSON document — keep it

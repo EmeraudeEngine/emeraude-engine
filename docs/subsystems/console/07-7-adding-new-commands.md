@@ -39,6 +39,9 @@ YourService::onRegisterToConsole () noexcept
 - Convention: separate `*.console.cpp` file (e.g., `Settings.console.cpp`)
 - Layout: the lambda body is indented one level deeper than the `[this] (…) {` line, and the
   closing `}, hints);` sits at the lambda's level (see `Window.console.cpp`, `Renderer.console.cpp`)
+- A command that must NOT be an MCP tool (a page publishing its state, a hand-over between two parts of the
+  application) ends with `}, Console::CommandHint::None, Console::CommandExposure::ConsoleOnly);` — the hints are
+  spelled even when there are none, the exposure comes after them
 - A lambda capturing a helper returns errors as `CommandResult::error(reason)` — never write into
   a shared `Outputs` (see `src/Act.cpp` `activeCamera`)
 - An argument that is out of range is an **error**, not silently clamped (`temporalCapture(0)`)
