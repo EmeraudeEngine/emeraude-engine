@@ -683,39 +683,43 @@ namespace EmEn::Scenes
 	void
 	Manager::toggleEditorMode () noexcept
 	{
-		if ( m_editorManager.isActive() )
-		{
-			m_editorManager.deactivate();
+		/* NOTE: Under the EXCLUSIVE access of the scene, as a console command: the frame reads the editor and its
+		 * gizmos (Core::renderingTask(), inside the shared access), and an activation creates the gizmos — their
+		 * geometry, their program, their pipeline. Toggled by a key on the main thread with no access held, it wrote
+		 * them under a frame being recorded (2026-11-28). */
+		this->withExclusiveActiveScene([this] (const std::shared_ptr< Scene > & activeScene) {
+			if ( m_editorManager.isActive() )
+			{
+				m_editorManager.deactivate();
 
-			return;
-		}
+				return;
+			}
 
-		const auto activeScene = this->activeSceneSnapshot();
+			if ( activeScene == nullptr )
+			{
+				Tracer::warning(ClassId, "No active scene to edit !");
 
-		if ( activeScene == nullptr )
-		{
-			Tracer::warning(ClassId, "No active scene to edit !");
+				return;
+			}
 
-			return;
-		}
+			/* NOTE: Get the view matrices from the first render-to-view target (main camera). */
+			const Graphics::ViewMatricesInterface * viewMatrices = nullptr;
 
-		/* NOTE: Get the view matrices from the first render-to-view target (main camera). */
-		const Graphics::ViewMatricesInterface * viewMatrices = nullptr;
+			activeScene->forEachRenderToView([&viewMatrices] (const auto & renderTarget) {
+				if ( viewMatrices == nullptr )
+				{
+					viewMatrices = &renderTarget->viewMatrices();
+				}
+			});
 
-		activeScene->forEachRenderToView([&viewMatrices] (const auto & renderTarget) {
 			if ( viewMatrices == nullptr )
 			{
-				viewMatrices = &renderTarget->viewMatrices();
+				Tracer::warning(ClassId, "No render-to-view target found in the active scene !");
+
+				return;
 			}
-		});
 
-		if ( viewMatrices == nullptr )
-		{
-			Tracer::warning(ClassId, "No render-to-view target found in the active scene !");
-
-			return;
-		}
-
-		m_editorManager.activate(*activeScene, *viewMatrices);
+			m_editorManager.activate(*activeScene, *viewMatrices);
+		}, false);
 	}
 }

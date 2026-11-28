@@ -738,8 +738,12 @@ namespace EmEn::Graphics
 			m_samplers.reserve(50);
 		}
 
-		m_graphicsPipelines.reserve(100);
-		m_programs.reserve(100);
+		{
+			const Base::MutexLock cachesLock{m_programCachesAccess};
+
+			m_graphicsPipelines.reserve(100);
+			m_programs.reserve(100);
+		}
 
 		/* NOTE: Initialize the optional frame rate limiter.
 		 * 0 = disabled, otherwise the target FPS (e.g., 60, 120, 144). */
@@ -1121,17 +1125,21 @@ namespace EmEn::Graphics
 				m_samplers.clear();
 			}
 
-			for ( const auto & pipeline: m_graphicsPipelines | std::views::values )
 			{
-				pipeline->destroyFromHardware();
+				const Base::MutexLock cachesLock{m_programCachesAccess};
+
+				for ( const auto & pipeline: m_graphicsPipelines | std::views::values )
+				{
+					pipeline->destroyFromHardware();
+				}
+
+				m_graphicsPipelines.clear();
+
+				/* NOTE: Clear the program cache to release shared pointers before Vulkan resources are destroyed. */
+				m_programs.clear();
+				m_failedPrograms.clear();
+				m_failedProgramCount.store(0, std::memory_order_release);
 			}
-
-			m_graphicsPipelines.clear();
-
-			/* NOTE: Clear the program cache to release shared pointers before Vulkan resources are destroyed. */
-			m_programs.clear();
-			m_failedPrograms.clear();
-			m_failedProgramCount.store(0, std::memory_order_release);
 		}
 
 		/* NOTE: Release default resources before Vulkan resources are destroyed.
@@ -1678,23 +1686,44 @@ namespace EmEn::Graphics
 			key.add(static_cast< const void * >(pipelineLayout->handle()));
 		}
 
-		if ( const auto pipelineIt = m_graphicsPipelines.find(key); pipelineIt != m_graphicsPipelines.cend() )
 		{
-			graphicsPipeline = pipelineIt->second;
+			const Base::MutexLock cachesLock{m_programCachesAccess};
 
-			m_pipelineReusedCount++;
+			if ( const auto pipelineIt = m_graphicsPipelines.find(key); pipelineIt != m_graphicsPipelines.cend() )
+			{
+				graphicsPipeline = pipelineIt->second;
 
-			return true;
+				m_pipelineReusedCount.fetch_add(1, std::memory_order_relaxed);
+
+				return true;
+			}
 		}
 
+		/* NOTE: Compiled with the cache UNLOCKED: a compilation lasts from milliseconds to seconds, and the rendering
+		 * thread must not wait behind another thread's one. */
 		if ( !graphicsPipeline->finalize(renderPass, program.pipelineLayout(), program.useTesselation(), m_vulkanInstance.isDynamicStateExtensionEnabled()) )
 		{
 			return false;
 		}
 
-		m_pipelineBuiltCount++;
+		const Base::MutexLock cachesLock{m_programCachesAccess};
 
-		return m_graphicsPipelines.emplace(std::move(key), graphicsPipeline).second;
+		const auto [pipelineIt, inserted] = m_graphicsPipelines.try_emplace(std::move(key), graphicsPipeline);
+
+		if ( inserted )
+		{
+			m_pipelineBuiltCount.fetch_add(1, std::memory_order_relaxed);
+
+			return true;
+		}
+
+		/* NOTE: Another thread compiled and cached the same pipeline meanwhile: its one is the shared one. The pipeline
+		 * compiled here was handed to nobody: this assignment drops its last reference and destroys it. */
+		graphicsPipeline = pipelineIt->second;
+
+		m_pipelineReusedCount.fetch_add(1, std::memory_order_relaxed);
+
+		return true;
 	}
 
 	[[nodiscard]]
@@ -1713,6 +1742,8 @@ namespace EmEn::Graphics
 	std::shared_ptr< Saphir::Program >
 	Renderer::findCachedProgram (const Saphir::Generator::ProgramKey & programKey) const noexcept
 	{
+		const Base::MutexLock cachesLock{m_programCachesAccess};
+
 		if ( const auto programIt = m_programs.find(programKey); programIt != m_programs.cend() )
 		{
 			return programIt->second;
@@ -1729,11 +1760,13 @@ namespace EmEn::Graphics
 			return false;
 		}
 
+		const Base::MutexLock cachesLock{m_programCachesAccess};
+
 		const auto [it, inserted] = m_programs.emplace(programKey, program);
 
 		if ( inserted )
 		{
-			m_programBuiltCount++;
+			m_programBuiltCount.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		return inserted;
@@ -1742,7 +1775,9 @@ namespace EmEn::Graphics
 	bool
 	Renderer::hasProgramFailed (const Saphir::Generator::ProgramKey & programKey) noexcept
 	{
-		/* NOTE: A retry asked from another thread (the console) is served here, by the thread that owns the memory. */
+		const Base::MutexLock cachesLock{m_programCachesAccess};
+
+		/* NOTE: A retry asked from another thread (the console) is served here, under the caches' lock. */
 		if ( const auto asked = m_failedProgramsRetryCount.load(std::memory_order_acquire); asked != m_failedProgramsRetryServed )
 		{
 			m_failedPrograms.clear();
@@ -1756,6 +1791,8 @@ namespace EmEn::Graphics
 	void
 	Renderer::rememberFailedProgram (const Saphir::Generator::ProgramKey & programKey) noexcept
 	{
+		const Base::MutexLock cachesLock{m_programCachesAccess};
+
 		if ( m_failedPrograms.insert(programKey).second )
 		{
 			m_failedProgramCount.store(m_failedPrograms.size(), std::memory_order_release);

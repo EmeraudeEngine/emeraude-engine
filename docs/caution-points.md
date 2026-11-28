@@ -7062,9 +7062,47 @@ with the display's events dispatched first through an empty queue, the error rea
 > reader is a crash or a sampler for the wrong key. **Fixed:** the whole lookup-or-create runs under
 > `m_samplersAccess` (owner: a plain mutex — the function runs when a resource or an effect is created, never per
 > frame); the caller's setup function runs BEFORE the lock. The report showed in 1 of 2 runs before, in 0 of 1 after:
-> the proof is the lock, not the count. ⚠️ `m_programs` and `m_graphicsPipelines` carry no lock: they are reached
-> through the Saphir generators, on the rendering thread as far as it was read
-> (item `renderer-program-and-pipeline-caches-thread-audit`).
+> the proof is the lock, not the count. `m_programs` and `m_graphicsPipelines` got their own lock on 2026-11-28 (next
+> entry).
+
+### The renderer's program and pipeline caches are reached by three threads (2026-11-28)
+
+> `Renderer::m_programs`, `m_failedPrograms` and `m_graphicsPipelines` carried no lock: "the Saphir generators run on
+> the rendering thread". **Audited** with a temporary probe in the five accessors (`findCachedProgram()`,
+> `cacheProgram()`, `hasProgramFailed()`, `rememberFailedProgram()`, `finalizeGraphicsPipeline()`) that traced every
+> thread, and the call stack of every one that was not the rendering thread once it runs (projet-alpha, Linux, Debug):
+> - the main thread BEFORE the rendering thread starts (`Overlay::Manager::onInitialize()`): alone, harmless;
+> - the rendering thread, inside the shared access of the scene (instances, the final post-processing pass at every
+>   frame): three demos, two scene switches, a lane switch and a bypass of the effects brought nobody else;
+> - ⚠️ the MAIN thread while frames are recorded, with NO access held: a key that toggles the debug compass
+>   (`Scene::toggleCompassDisplay()` → `Debug::Compass::create()`) and the key that toggles the editor
+>   (`Scenes::Manager::toggleEditorMode()` → the three `Editor::Gizmo::*::create()`);
+> - ⚠️ a scene-building thread (`Base::Thread`), for a scene that enables its compass while it is built
+>   (`Scene::enableCompassDisplay()`), the previous scene still being drawn.
+> The console's `toggleCompass` was already safe: it runs under the exclusive access of the scene, which excludes the
+> frame. ThreadSanitizer (`llvmpipe`, the compass toggled three times, a scene with a compass loaded, a fourth
+> toggle) did not report the caches — a rehash needs the two threads within its window — but reported what the same
+> keys do to the OBJECT the frame reads: `Compass::isCreated()` read by `Scene::renderDebugOverlay()` against the
+> main thread's `create()`.
+> **Fixed** (owner: the lock AND the exclusive access):
+> - `m_programCachesAccess` guards the three containers and the served retry count (`EMEN_GUARDED_BY`); the three
+>   statistics counters are atomics. ⚠️ `finalizeGraphicsPipeline()` does NOT hold it while the pipeline is compiled
+>   (milliseconds to seconds: the rendering thread must not wait behind another thread's compilation): two threads
+>   asking for the same new pipeline may both compile it, and the second ADOPTS the cached one (its own is destroyed).
+>   The same holds for a program: the first cached stays, `cacheProgram()` answers false to the second.
+> - `toggleEditorMode()` takes the exclusive access of the scene itself; an application's compass key does the same
+>   (`Scenes::Manager::withExclusiveActiveScene()`), as stated on `Scene::enableCompassDisplay()`: on the ACTIVE
+>   scene, under the exclusive access; on a scene still being built, any single thread.
+> - Found behind the first report: `Compass::render()` and the three gizmos polled `geometry->isCreated()` at every
+>   frame while a pool worker was still creating the geometry's buffers (`Vulkan::AbstractObject::setCreated()`, a
+>   plain flag). They now ask the resource's ATOMIC status first (`isLoaded()`), which turns Loaded after the buffers
+>   exist — the rule of the entry below.
+> **Measured after:** ThreadSanitizer, the same scenario twice: 0 report (1 before, then 1 other after the first two
+> fixes), exit 0. Release under the validation layer: the compass by its key and by the console, a scene with a
+> compass loaded over another, the editor toggled three times (windowed): 0 `VUID-`, the compass on the picture.
+> ⚠️ Not covered: what the editor's input handlers write while it is active (the gizmo mode, the selection) was not
+> audited here. ⚠️ A warm-up of pipelines on the pool would compile the same pipeline twice when two jobs meet: give
+> it its own "in progress" record, the lock alone does not prevent the double work.
 
 ### The local-data release pass asks the atomic status before anything else (2026-11-14)
 

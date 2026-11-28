@@ -541,6 +541,9 @@ namespace EmEn::Scenes
 			 * @brief Toggles the scene editor mode on the active scene.
 			 * @note The editor works in physical framebuffer pixels and reads the main
 			 * render target extent itself; no viewport dimensions are needed.
+			 * @note Takes the exclusive access of the active scene (withExclusiveActiveScene()): the frame reads the
+			 * editor and its gizmos. Main thread (the editor changes the pointer mode).
+			 * @warning Never from inside the logic cycle nor from inside an access of the active scene.
 			 */
 			void toggleEditorMode () noexcept;
 

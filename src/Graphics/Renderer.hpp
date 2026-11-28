@@ -220,8 +220,12 @@ namespace EmEn::Graphics
 	 * - `m_samplers` is read AND grown at run time by several threads (a texture finishing its load on the resource
 	 *   pool, an effect created by the rendering thread): getSampler() does its whole lookup-or-create under
 	 *   `m_samplersAccess` (ThreadSanitizer, 2026-11-14). It runs when a resource or an effect is created, never per frame.
-	 * - `m_programs` and `m_graphicsPipelines` are reached through the Saphir generators, which the rendering thread
-	 *   runs at an instance's first use; they carry NO lock. A generator run from another thread needs the same guard.
+	 * - `m_programs`, `m_failedPrograms` and `m_graphicsPipelines` are reached through the Saphir generators. The
+	 *   rendering thread runs most of them (an instance's first use, the final post-processing pass at every frame),
+	 *   but not all: a thread that builds a scene, and the main thread, create debug displays whose generator comes
+	 *   here while a frame is recorded (2026-11-28). Every access is under `m_programCachesAccess`, which is NOT
+	 *   held while a pipeline is compiled: two threads asking for the same new pipeline may both compile it, and the
+	 *   second adopts the one already cached (finalizeGraphicsPipeline()).
 	 */
 	class EMEN_API Renderer final : public ServiceInterface, public Base::ObserverTrait, public Base::ObservableTrait, public Console::ControllableTrait
 	{
@@ -1439,7 +1443,11 @@ namespace EmEn::Graphics
 			bool finalizeGraphicsPipeline (const RenderTarget::Abstract & renderTarget, const Saphir::Program & program, std::shared_ptr< Vulkan::GraphicsPipeline > & graphicsPipeline) noexcept;
 
 			/**
-			 * @brief Finalizes the graphics pipeline creation using a specific framebuffer (and its render pass).
+			 * @brief Finalizes the graphics pipeline creation using a specific framebuffer (and its render pass)
+			 * [Thread-safe].
+			 * @note The pipeline cache is locked for the lookup and for the insertion, not while the pipeline is compiled:
+			 * when another thread cached the same pipeline meanwhile, the one just compiled is dropped and the cached
+			 * one is returned.
 			 * @param framebuffer A reference to the framebuffer to use for pipeline finalization.
 			 * @param program A reference to the program.
 			 * @param graphicsPipeline A reference to the graphics pipeline smart pointer.
@@ -1458,7 +1466,7 @@ namespace EmEn::Graphics
 			const Vulkan::Framebuffer * overlayFramebuffer () const noexcept;
 
 			/**
-			 * @brief Finds a cached shader program by its unique key.
+			 * @brief Finds a cached shader program by its unique key [Thread-safe].
 			 * @note This allows early lookup before shader generation to avoid redundant work.
 			 * @param programKey The unique key identifying the program configuration.
 			 * @return std::shared_ptr< Saphir::Program > The cached program or nullptr if not found.
@@ -1467,7 +1475,9 @@ namespace EmEn::Graphics
 			std::shared_ptr< Saphir::Program > findCachedProgram (const Saphir::Generator::ProgramKey & programKey) const noexcept;
 
 			/**
-			 * @brief Caches a shader program for future reuse.
+			 * @brief Caches a shader program for future reuse [Thread-safe].
+			 * @note Two threads may generate the same program: the first one cached stays, the second caller keeps its
+			 * own (equivalent) program and gets false.
 			 * @param programKey The unique key identifying the program configuration.
 			 * @param program The program to cache.
 			 * @return bool True if the program was successfully cached.
@@ -1476,9 +1486,9 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief Returns whether the generation of this program failed before (rememberFailedProgram()): the generator
-			 * then refuses it at once, without generating, compiling or tracing again.
-			 * @note Same thread rule as the program cache (the Saphir generators). A retry asked since the last call
-			 * (retryFailedPrograms(), any thread) is served here first: the memory is then empty.
+			 * then refuses it at once, without generating, compiling or tracing again [Thread-safe].
+			 * @note A retry asked since the last call (retryFailedPrograms(), any thread) is served here first: the memory
+			 * is then empty.
 			 * @param programKey The key identifying the program configuration.
 			 * @return bool
 			 */
@@ -1489,8 +1499,8 @@ namespace EmEn::Graphics
 			 * @brief Remembers that the generation of this program failed. The program cache only holds the successes: a
 			 * failing program was generated, compiled and traced again at every request — at every frame for the final
 			 * post-processing pass.
-			 * @note Same thread rule as the program cache. The memory lasts as long as the cache (the renderer's life);
-			 * retryFailedPrograms() empties it.
+			 * @note [Thread-safe]. The memory lasts as long as the cache (the renderer's life); retryFailedPrograms()
+			 * empties it.
 			 * @param programKey The key identifying the program configuration.
 			 */
 			void rememberFailedProgram (const Saphir::Generator::ProgramKey & programKey) noexcept;
@@ -1498,7 +1508,7 @@ namespace EmEn::Graphics
 			/**
 			 * @brief Asks for the failed programs to be forgotten: each one is generated again at its next request
 			 * [Thread-safe].
-			 * @note The memory is emptied by the thread that owns it, at its next hasProgramFailed(). A renderable instance
+			 * @note The memory is emptied at the next hasProgramFailed(), under the caches' lock. A renderable instance
 			 * refused for a render target (RenderableInstance::Abstract::isRefusedForRendering()) compares
 			 * failedProgramsRetryCount() and tries again; one marked broken (a structural failure) stays so.
 			 * @return size_t The number of failed programs remembered when asked.
@@ -1757,21 +1767,21 @@ namespace EmEn::Graphics
 			uint32_t
 			pipelineBuiltCount () const noexcept
 			{
-				return m_pipelineBuiltCount;
+				return m_pipelineBuiltCount.load(std::memory_order_relaxed);
 			}
 
 			[[nodiscard]]
 			uint32_t
 			pipelineReusedCount () const noexcept
 			{
-				return m_pipelineReusedCount;
+				return m_pipelineReusedCount.load(std::memory_order_relaxed);
 			}
 
 			[[nodiscard]]
 			uint32_t
 			programBuiltCount () const noexcept
 			{
-				return m_programBuiltCount;
+				return m_programBuiltCount.load(std::memory_order_relaxed);
 			}
 
 			[[nodiscard]]
@@ -2041,11 +2051,14 @@ namespace EmEn::Graphics
 			 * lens effect removed from the camera can never be destroyed while an in-flight
 			 * command buffer still references its pipeline. Indexed by currentFrameIndex(). */
 			std::array< std::shared_ptr< const DirectEffectList >, 5 > m_lensEffectsSnapshots{};
-			std::unordered_map< Saphir::Generator::ProgramKey, std::shared_ptr< Saphir::Program > > m_programs;
-			/** @brief The keys of the programs whose generation failed (rememberFailedProgram()): same thread rule as
-			 * 'm_programs', emptied with it and by a served retryFailedPrograms(). */
-			std::unordered_set< Saphir::Generator::ProgramKey > m_failedPrograms;
-			std::unordered_map< Base::ExactKey, std::shared_ptr< Vulkan::GraphicsPipeline > > m_graphicsPipelines;
+			/** @brief Guards the three caches the Saphir generators reach, and the retry count served: the rendering
+			 * thread, the main thread and a scene-building thread run generators (see the class documentation). */
+			mutable Base::Mutex m_programCachesAccess;
+			std::unordered_map< Saphir::Generator::ProgramKey, std::shared_ptr< Saphir::Program > > m_programs EMEN_GUARDED_BY(m_programCachesAccess);
+			/** @brief The keys of the programs whose generation failed (rememberFailedProgram()), emptied with
+			 * 'm_programs' and by a served retryFailedPrograms(). */
+			std::unordered_set< Saphir::Generator::ProgramKey > m_failedPrograms EMEN_GUARDED_BY(m_programCachesAccess);
+			std::unordered_map< Base::ExactKey, std::shared_ptr< Vulkan::GraphicsPipeline > > m_graphicsPipelines EMEN_GUARDED_BY(m_programCachesAccess);
 			/* NOTE: Keyed by the EXACT CREATE-INFO CONTENT (every field, Base::ExactKey), not by the identifier passed
 			 * to getSampler() — see the ⚠️ block there. The identifier is a debug label only. */
 			Base::Mutex m_samplersAccess; ///< Guards m_samplers (the loading threads and the rendering thread look up and create).
@@ -2090,9 +2103,9 @@ namespace EmEn::Graphics
 			uint32_t m_frameRateLimit{0}; // 0 = disabled, otherwise FPS target
 			/** @brief Monotonic rendered-frame counter feeding the skinning frame cursor (render thread only). */
 			uint64_t m_skinningFrameCursor{0};
-			uint32_t m_pipelineBuiltCount{0};
-			uint32_t m_pipelineReusedCount{0};
-			uint32_t m_programBuiltCount{0};
+			std::atomic< uint32_t > m_pipelineBuiltCount{0};
+			std::atomic< uint32_t > m_pipelineReusedCount{0};
+			std::atomic< uint32_t > m_programBuiltCount{0};
 			uint32_t m_programReusedCount{0};
 			std::shared_ptr< TextureResource::TextureCubemap > m_defaultTextureCubemap;
 			std::shared_ptr< DummyShadowTexture > m_dummyShadowTexture2D;
@@ -2152,8 +2165,8 @@ namespace EmEn::Graphics
 			std::atomic< size_t > m_failedProgramCount{0};
 			/** @brief How many times retryFailedPrograms() was asked, from any thread. */
 			std::atomic< uint32_t > m_failedProgramsRetryCount{0};
-			/** @brief The retry count 'm_failedPrograms' was last emptied for (hasProgramFailed(), the owning thread). */
-			uint32_t m_failedProgramsRetryServed{0};
+			/** @brief The retry count 'm_failedPrograms' was last emptied for (hasProgramFailed()). */
+			uint32_t m_failedProgramsRetryServed EMEN_GUARDED_BY(m_programCachesAccess) {0};
 			/** @brief Whether the failure of the final post-processing pass was traced already (render thread; a success
 			 * re-arms it): the pass is asked at every frame. */
 			bool m_directPostProcessFailureTraced{false};

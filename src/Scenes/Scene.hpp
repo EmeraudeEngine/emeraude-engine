@@ -2759,6 +2759,9 @@ namespace EmEn::Scenes
 			 * so the camera exposure cannot alter its colors (see Debug::Compass). It therefore
 			 * needs renderDebugOverlay() to be called by the renderer to appear at all.
 			 * @param resources A reference to the resource manager.
+			 * @warning On the ACTIVE scene, call it — and disableCompassDisplay(), toggleCompassDisplay() — under the
+			 * exclusive access of the scene (Scenes::Manager::withExclusiveActiveScene()): the frame reads the compass
+			 * (renderDebugOverlay()). On a scene still being built, any single thread.
 			 * @see disableCompassDisplay() To remove.
 			 * @see compassDisplayEnabled() To check state.
 			 * @see renderDebugOverlay() For the draw call.
