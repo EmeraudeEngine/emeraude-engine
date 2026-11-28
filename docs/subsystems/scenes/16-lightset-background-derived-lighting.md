@@ -131,6 +131,20 @@ render thread the moment a barrel exploded):
   - ⚠️ `light-and-shadow-debug` is the only builtin demo of the downstream testbed that runs the scattering;
     `forest` runs the clouds over cascades; the water shafts need the camera under the sea of `water-world`
     (its archipelago: cascades).
+  - Windows (RTX 3500 Ada, MSVC 19.44 `/W4 /WX`), engine 34733b99, 2026-11-28: Release and Debug without a
+    warning; `light-and-shadow-debug` (104 camera moves on a circle in 12 s), `forest` and `water-world` (above
+    and under the sea): exit 0, 0 `VUID-`, the sun shadows sharp with no seam between cascades. The cloud shadows
+    of `forest` and the shafts under the sea were not picked out by eye from the poses used, and that machine had
+    no earlier picture of them to compare.
+  - macOS (Apple M6, MoltenVK, Apple clang with `-Wthread-safety -Wdocumentation -Wshadow-all -Werror`), engine
+    34733b99, 2026-11-28: Release, Debug and the ThreadSanitizer tree without a warning; the three demos exit 0,
+    0 `VUID-`. **ThreadSanitizer, `light-and-shadow-debug`, the very run that gave the cascade report on
+    e3cd8386: 0 report**; with the camera driven on a circle (108 poses) and in `forest` (72 poses): no report
+    naming `splitDistance`, `computeSplitDistances`, `updateCascades` or `cascadeViewProjectionMatrix`. ⚠️ Those
+    two driven runs gave 16 and 7 reports of ANOTHER race, raised by the driving itself: the downstream testbed's
+    console commands that place and aim its player write the player's nodes on the main thread while the logic
+    thread publishes them (item `console-camera-burst-tears-a-frame`). A TSan run that moves the camera through
+    those commands is not clean until that item is closed.
 - **A traced light entry carries the light's COLOUR PROJECTION** (2026-11-22, owner decision: "the pattern in the traced
   effects"). `LightSet::GPULightData` is nine vec4 (144 bytes, asserted): the four of before, then the projection —
   its kind (`NoProjection`, `PictureProjection`, `CubemapProjection`, in the fourth vec4's last slot), the bindless

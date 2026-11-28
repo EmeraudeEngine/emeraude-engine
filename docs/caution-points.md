@@ -7100,6 +7100,13 @@ with the display's events dispatched first through an empty queue, the error rea
 > **Measured after:** ThreadSanitizer, the same scenario twice: 0 report (1 before, then 1 other after the first two
 > fixes), exit 0. Release under the validation layer: the compass by its key and by the console, a scene with a
 > compass loaded over another, the editor toggled three times (windowed): 0 `VUID-`, the compass on the picture.
+> Windows (RTX 3500 Ada, MSVC 19.44 `/W4 /WX`), engine 0e6d1e02, 2026-11-28: Release and Debug without a warning;
+> the compass by its key and by the console, a scene with a compass loaded over another, the editor toggled three
+> times in a window: exit 0, 0 `VUID-`, no program remembered as failed.
+> macOS (Apple M6, MoltenVK, Apple clang 21 with `-Wthread-safety -Wshadow-all -Werror`), engine 0e6d1e02,
+> 2026-11-28: Release, Debug and the ThreadSanitizer tree without a warning (the `EMEN_GUARDED_BY` annotations are
+> checked there); the same Release scenario and the editor toggled three times in a window: exit 0, 0 `VUID-`;
+> ThreadSanitizer, the same scenario twice: 0 report.
 > ⚠️ Not covered: what the editor's input handlers write while it is active (the gizmo mode, the selection) was not
 > audited here. ⚠️ A warm-up of pipelines on the pool would compile the same pipeline twice when two jobs meet: give
 > it its own "in progress" record, the lock alone does not prevent the double work.
