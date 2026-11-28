@@ -35,6 +35,8 @@ view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`
   `_meta["org.emeraude-engine/rejectedCommands"]` (`MetaRejectedCommandsKey`, one sentence per rejected command, an
   empty array when there is none) and `tools/mcp-conformance.py` FAILS on a non-empty one. Verified on Linux: 0
   rejected, the five new tool names listed, the old names still called from the console; bench 2191 / 2191.
+  macOS and Windows, 2026-11-29 (engine 8b92c554): 0 warning, `rejectedCommands` `[]`, the five names listed among
+  320 tools, both names in `SpotLight.help()`, the two "not exposed as a tool" warnings gone, bench 2191 / 2191.
 - **Named → positional arguments**: `jsonToArguments()` leaves an `ArgumentType::Undefined` HOLE for an
   omitted argument followed by a supplied one; `selectArgument()` and the `std::optional` extractor read
   a hole as "not supplied". The command line never produces one.
