@@ -79,11 +79,12 @@ namespace EmEn::Console::MCP
 	static constexpr auto EngineName{"emeraude-engine"};
 
 	/**
-	 * @brief The number of characters of instructions a client is known to keep: Claude Code is reported to cut a
-	 * server's instructions at 2048 characters, silently (user reports, 2026; the specification sets no limit).
+	 * @brief The number of characters of instructions a client is known to keep: Claude Code cuts a server's
+	 * instructions at 4096 characters, silently for the model (MEASURED 2026-11-29 with Claude Code 2.1.332 — its
+	 * debug log says "Server instructions truncated from 4174 to 4096 chars"; the specification sets no limit).
 	 * Beyond it the server still announces the whole text and traces a warning at start-up.
 	 */
-	static constexpr size_t ClientInstructionsBudget{2048};
+	static constexpr size_t ClientInstructionsBudget{4096};
 
 	/**
 	 * @brief The longest tool name exposed. Claude Code calls a tool `mcp__<server>__<tool>` and that name

@@ -188,11 +188,14 @@ contract and rationale: `docs/subsystems/console/08-7b-the-mcp-server.md` § The
 - At most **4096 bytes**. Longer, it is refused as a whole — `[Error][MCPServer] The application's MCP instructions
   supplement is refused : 4097 bytes, at most 4096 accepted.` — and the engine's text is announced alone. Invalid
   UTF-8 is replaced with U+FFFD and reported (a warning).
-- ⚠️ **A client may cut the instructions**: Claude Code is reported to keep 2048 characters of a server's instructions
-  and to drop the rest silently (user reports, 2026 — not in its documentation; the specification sets no limit).
-  The engine's part takes about 570 of them, so roughly the first **1450 characters** of a supplement are sure to be
-  read: put what matters first. Beyond 2048 in total the server announces everything and warns at start-up
-  (`The announced MCP instructions hold 4670 characters : a client may cut them at 2048 …`).
+- ⚠️ **A client cuts the instructions**: Claude Code keeps the first **4096 characters** of a server's instructions
+  and drops the rest, silently for the model (MEASURED 2026-11-29, Claude Code 2.1.332, with 3600 characters of
+  numbered markers as the supplement: the model saw the marker ending at character 4096, and the client's debug
+  log says `Server instructions truncated from 4174 to 4096 chars`; the specification sets no limit, and user
+  reports of 2048 describe older versions). The engine's part takes about 575 of them, so the first **3500
+  characters** of a supplement are read — a supplement near its 4096-byte cap loses its end: put what matters first.
+  Beyond 4096 in total the server announces everything and warns at start-up
+  (`The announced MCP instructions hold 4174 characters : a client may cut them at 4096 …`).
 - **State that lives off the main thread** (another process, a web page) is PUBLISHED into a store the main thread
   owns, and a read-only tool answers from that store; an action tool posts its request, answers "accepted", and its
   outcome is read back through the state tool. A command answers synchronously, between two frames: there is no

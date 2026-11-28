@@ -3,7 +3,7 @@
 Every typed command is also a Model Context Protocol tool, served over Streamable HTTP by
 `MCP::Server` (owned by `Controller`, started in `onInitialize()` when `Core/MCP/Enabled`). Operator
 view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`](../../ai-runtime-control.md)
-§ The MCP server. Open work: [`docs/todo/mcp-server-extensible-by-the-application.md`](../../todo/mcp-server-extensible-by-the-application.md).
+§ The MCP server. Open work: [`docs/todo/mcp-two-commands-exceed-the-tool-name-budget.md`](../../todo/mcp-two-commands-exceed-the-tool-name-budget.md).
 
 | File | Role |
 |---|---|
@@ -67,7 +67,8 @@ The server is the APPLICATION's face, not only the engine's (owner decisions, 20
 - **The supplement is application DATA** (`announcedInstructions()`, `Server.cpp`): over
   `ApplicationGuide::MaxInstructionsBytes` (4096) it is refused as a WHOLE with an error — half a guide misleads —
   and the engine's text is announced alone; invalid UTF-8 becomes U+FFFD with a warning; a total over
-  `ClientInstructionsBudget` (2048 characters, what Claude Code is reported to keep) is announced whole with a warning.
+  `ClientInstructionsBudget` (4096 characters, what Claude Code 2.1.332 was MEASURED to keep on 2026-11-29; 2048 until
+  then, from user reports) is announced whole with a warning.
 - **No application prefix on tool names**: the application's top-level console object is the namespace (`Stage_…`).
   `MaxToolNameLength` stays 49: the budget is full (two tools are 49 characters long), so the CLIENT-side server
   name stays `emeraude` or shorter whatever the application.
@@ -99,6 +100,11 @@ The server is the APPLICATION's face, not only the engine's (owner decisions, 20
   an empty guide → 572 characters, no trace. Every run exited 0. The four refusal runs predate the last signature
   rework (`Announcement`); `announcedInstructions()` was not touched by it and the bench was run again on the final
   binary.
+- **A real client session, 2026-11-29** (Linux, `claude -p` 2.1.332 with `--mcp-config` on a window-less test
+  instance, one temporary build whose supplement was 600 numbered markers, 3600 characters): the client received the
+  identity sentence (`This server is projet-alpha 0.7.51, an application running o…`) and the supplement; of 4174
+  announced characters it kept exactly 4096 — the model's last complete marker ended at character 4096 and the
+  client's debug log says `Server instructions truncated from 4174 to 4096 chars`. The constant was corrected.
 - **Verified 2026-11-28 on the three OS** (heads projet-alpha d6a2611a, engine 33cbff69, base 2378cc7): macOS
   (Apple M6, MoltenVK) — Release 0 warning, `-Wdocumentation -Werror` clean on the touched TUs, bench 2155 / 2155,
   0 `VUID-`, exit 0; Windows (MSVC 14.44, `/W4 /WX`) — Release and Debug 0 warning, the wide-character `Core`
