@@ -3,7 +3,7 @@
 Every typed command is also a Model Context Protocol tool, served over Streamable HTTP by
 `MCP::Server` (owned by `Controller`, started in `onInitialize()` when `Core/MCP/Enabled`). Operator
 view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`](../../ai-runtime-control.md)
-§ The MCP server. Open work: [`docs/todo/mcp-two-commands-exceed-the-tool-name-budget.md`](../../todo/mcp-two-commands-exceed-the-tool-name-budget.md).
+§ The MCP server.
 
 | File | Role |
 |---|---|
@@ -27,6 +27,14 @@ view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`
   `A-Za-z0-9_-` (Claude Code's `mcp__emeraude__` prefix + 64-character limit). An invalid or colliding
   name is left out and traced once. Aliases are merged: `Command::primaryName()` is the first name of the
   list the command was bound with; `Command::description()` is the description without the usage line.
+  ⚠️ **A command whose tool name does not fit is NOT a tool**, and a start-up warning used to be the only sign:
+  `CelestialClock.findObservationWindows` (50) and `DirectionalLight.setShadowMapRenderedOnce` (54) stayed out of
+  reach of every MCP client until 2026-11-29. Fixed by a shorter FIRST name, the old one kept as a console alias:
+  `findObservations`, and `setShadowMapStatic` on the four light types (the budget left by `SceneManager_<Type>_` is
+  19 characters for `DirectionalLight`, 21 for `CelestialClock`). The guard: a `tools/list` result carries
+  `_meta["org.emeraude-engine/rejectedCommands"]` (`MetaRejectedCommandsKey`, one sentence per rejected command, an
+  empty array when there is none) and `tools/mcp-conformance.py` FAILS on a non-empty one. Verified on Linux: 0
+  rejected, the five new tool names listed, the old names still called from the console; bench 2191 / 2191.
 - **Named → positional arguments**: `jsonToArguments()` leaves an `ArgumentType::Undefined` HOLE for an
   omitted argument followed by a supplied one; `selectArgument()` and the `std::optional` extractor read
   a hole as "not supplied". The command line never produces one.

@@ -300,6 +300,10 @@ def test_tools(bench: Bench, endpoint: Endpoint, hidden_tools=None) -> list:
     names = [tool.get("name", "") for tool in tools]
     bench.check(len(names) == len(set(names)), "tool names are unique", "duplicates")
 
+    # A typed command the server could not expose (a name over 49 characters, a collision) is a defect of that command.
+    rejected = result.get("_meta", {}).get("org.emeraude-engine/rejectedCommands")
+    bench.check(rejected == [], "every typed command is exposed as a tool (no rejected command)", repr(rejected)[:300])
+
     for tool in tools:
         name = tool.get("name", "?")
         schema = tool.get("inputSchema", {})

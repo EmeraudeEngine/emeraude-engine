@@ -28,17 +28,34 @@
 
 /* STL inclusions. */
 #include <cmath>
+#include <memory>
+#include <optional>
 #include <span>
+#include <string>
+#include <utility>
+#include <vector>
 
 /* Third-party inclusions. */
 #include "json/json.h"
 
 /* Local inclusions. */
+#include "Console/ControllableTrait.hpp"
+#include "Console/Parameter.hpp"
+#include "Console/Types.hpp"
 #include "DirectionalLight.hpp"
 #include "FastJSON.hpp"
 #include "LineLight.hpp"
+#include "Math/Vector.hpp"
+#include "PixelFactory/Color.hpp"
 #include "PointLight.hpp"
+#include "Scenes/Component/AbstractLightEmitter.hpp"
 #include "SpotLight.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Scenes
+{
+	class Manager;
+}
 
 namespace EmEn::Scenes::Component
 {
@@ -285,7 +302,7 @@ namespace EmEn::Scenes::Component
 					});
 				}, Console::CommandHint::Idempotent);
 
-			adapter.bindCommand("setShadowMapRenderedOnce", "Renders a light's shadow map once instead of every frame (for a static light among static casters: an animated caster keeps its first shadow), or every frame again. Refused for a light built without a shadow map, and for a cascaded map (it follows the view).",
+			adapter.bindCommand("setShadowMapStatic,setShadowMapRenderedOnce", "Renders a light's shadow map once instead of every frame (for a static light among static casters: an animated caster keeps its first shadow), or every frame again. Refused for a light built without a shadow map, and for a cascaded map (it follows the view).",
 				{
 					EntityParameter,
 					ComponentParameter,

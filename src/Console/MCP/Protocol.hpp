@@ -110,6 +110,14 @@ namespace EmEn::Console::MCP
 	static constexpr auto MetaSubscriptionIdKey{"io.modelcontextprotocol/subscriptionId"};
 
 	/**
+	 * @brief The `_meta` key of a `tools/list` result that lists the typed commands NOT exposed as tools because
+	 * their name is invalid or collides (one sentence each; an empty array when every command is a tool).
+	 * @note A rejected command used to be told by a start-up warning only: two commands stayed out of reach of
+	 * every MCP client for weeks. The conformance bench fails on a non-empty list.
+	 */
+	static constexpr auto MetaRejectedCommandsKey{"org.emeraude-engine/rejectedCommands"};
+
+	/**
 	 * @brief One exposed tool: a typed console command under its MCP name.
 	 * @note The command pointer is only valid during the main-thread pass that built the list.
 	 */

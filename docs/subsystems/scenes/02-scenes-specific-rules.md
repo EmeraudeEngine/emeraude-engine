@@ -120,7 +120,7 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 > `observerPlace()` gives the machine's approximate place (its time zone's city, platformspecific doc 20) else that.
 > `findObservationWindows(planet, from, days)` (2026-10-26) searches, in ten-minute steps over at most 400 days, when a
 > planet stands ≥ 10° high with the sun ≤ −12° at the clock's place — each window's UT start, end and best instant, the
-> elevation, diameter and magnitude then (WaterWorld's N jumps to the next one); console `findObservationWindows` (best
+> elevation, diameter and magnitude then (WaterWorld's N jumps to the next one); console `findObservations` (alias `findObservationWindows`; best
 > first) and `useSystemLocation`.
 >
 > `SkyFollowsSun` (2026-09-13, owner decision) is the sky's HALF, deliberately a separate component:

@@ -49,7 +49,6 @@
 /* Local inclusions. */
 #include "CelestialClock.hpp"
 #include "CloudVolume.hpp"
-#include "Console/CommandResult.hpp"
 #include "Console/ControllableTrait.hpp"
 #include "Console/Parameter.hpp"
 #include "Console/Types.hpp"
@@ -557,7 +556,7 @@ namespace EmEn::Scenes::Component
 							});
 						}, Console::CommandHint::Idempotent);
 
-					this->bindCommand("findObservationWindows", "Searches when a planet can be seen from a calendar clock's place, from its current instant: the sun 12° below the horizon or more, the planet 10° above it or more. JSON, the best windows first (the largest disc, then the highest), each with its UTC start, end and best instant, its elevation, diameter and magnitude then.",
+					this->bindCommand("findObservations,findObservationWindows", "Searches when a planet can be seen from a calendar clock's place, from its current instant: the sun 12° below the horizon or more, the planet 10° above it or more. JSON, the best windows first (the largest disc, then the highest), each with its UTC start, end and best instant, its elevation, diameter and magnitude then.",
 						{
 							entity,
 							component,

@@ -641,8 +641,16 @@ namespace EmEn::Console::MCP
 					list.append(toolDefinition(tool));
 				}
 
+				Json::Value rejected{Json::arrayValue};
+
+				for ( const auto & rejection : rejections )
+				{
+					rejected.append(rejection);
+				}
+
 				Json::Value result{Json::objectValue};
 				result["tools"] = std::move(list);
+				result["_meta"][MetaRejectedCommandsKey] = std::move(rejected);
 
 				if ( request.modern )
 				{
