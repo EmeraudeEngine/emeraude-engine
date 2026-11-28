@@ -98,7 +98,12 @@ The server is the APPLICATION's face, not only the engine's (owner decisions, 20
   4096 bytes → announced whole (4670 characters) with the budget warning; a `0xFF` byte → U+FFFD and the warning;
   an empty guide → 572 characters, no trace. Every run exited 0. The four refusal runs predate the last signature
   rework (`Announcement`); `announcedInstructions()` was not touched by it and the bench was run again on the final
-  binary. macOS and Windows: not verified yet.
+  binary.
+- **Verified 2026-11-28 on the three OS** (heads projet-alpha d6a2611a, engine 33cbff69, base 2378cc7): macOS
+  (Apple M6, MoltenVK) — Release 0 warning, `-Wdocumentation -Werror` clean on the touched TUs, bench 2155 / 2155,
+  0 `VUID-`, exit 0; Windows (MSVC 14.44, `/W4 /WX`) — Release and Debug 0 warning, the wide-character `Core`
+  constructor compiled, bench 2155 / 2155, exit 0. `serverInfo` identical on the three. `CommandExposure` compiled
+  on the three; its runtime path (`--expect-hidden-tool`) ran on Linux only, no shipped command being `ConsoleOnly`.
 
 **Owner decisions (2026-09-27) that shaped it**: a pure PROJECTION of the console registry (a command added in
 `onRegisterToConsole()` is a tool, no second declaration — an external stdio bridge was rejected); one tool per typed

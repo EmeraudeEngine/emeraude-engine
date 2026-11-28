@@ -21,15 +21,12 @@ instructions supplement to `Core`'s constructor (`Console::MCP::ApplicationGuide
 
 ## What remains
 
-1. The other platforms: macOS and Windows build the cascade and run `tools/mcp-conformance.py --trigger-list-change
-   --expect-server-name projet-alpha --expect-instructions-end "Stage_closeMenu before judging a screenshot."`
-   (the peers, after the push). The Windows wide-character constructor of `Core` carries the new parameter and was
-   compiled on no machine yet. The same request covers `Console::CommandExposure` (delivered the same day): it
-   compiles on the three, and the bench passes.
-2. A real client session (Claude Code connected to a running projet-alpha): the identity and the supplement are
+The contract is verified on the three OS (2026-11-28, console doc 08-7b).
+
+1. A real client session (Claude Code connected to a running projet-alpha): the identity and the supplement are
    received, and how much of the instructions the client keeps is MEASURED (the 2048-character cut comes from user
    reports only) — correct `ClientInstructionsBudget` and the docs if it differs.
-3. Then delete this file. The follow-ups have their own items: the application-side perimeter in projet-alpha's
+2. Then delete this file. The follow-ups have their own items: the application-side perimeter in projet-alpha's
    `docs/todo/`, `mcp-two-commands-exceed-the-tool-name-budget` here.
 
 ## ⚠️ Traps
