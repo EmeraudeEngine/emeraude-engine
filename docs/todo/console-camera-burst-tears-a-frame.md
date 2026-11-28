@@ -30,6 +30,21 @@ A roll must not exist: `lookAt()` keeps the body upright (yaw on the body, pitch
   the two, or a motion-vector frame built across them, would give one frame of a combined odd orientation
   and a large camera velocity (the blur).
 
+- **The hypothesis is confirmed as a data race** (ThreadSanitizer, macOS, 2026-11-28, the downstream testbed's
+  `light-and-shadow-debug` and `forest`, the camera driven by its console commands `Act.setPosition` / `Act.lookAt`:
+  16 and 7 reports, none without the driving). Writer: the main thread, `Console::Controller::poll()` ←
+  `Core::executeMainLoopCycle()` → the command's body → `Node::setLocalCoordinates()` /
+  `CartesianFrame::setBackwardVector()` on the player's body and head nodes (the aim writes the body yaw, then the
+  head pitch: two node updates). Reader: the logic thread, `Scene::publishStateForRendering()` →
+  `Node::onPublishStateForRendering()` → `Node::getWorldCoordinates()` → `CartesianFrame::getModelMatrix()`, and
+  once `Microphone::processLogics()` → `Component::Abstract::getWorldCoordinates()`. The commands hold neither the
+  logic-cycle lock nor an access of the scene.
+- The fix belongs to the application's commands (the testbed's `Act.cpp`): a console command that writes a node of
+  the running scene does it between two logic cycles (`Scenes::Manager::betweenLogicCycles()`) or under the
+  exclusive access (`withExclusiveActiveScene()`), the whole aim as ONE change. Check whether the engine's own
+  console adapters that write nodes already do (`Scenes/Component/ConsoleAdapter.cpp` does), and whether the engine
+  should state the rule where a command is bound. Then replay the burst of this item: the tilted frame must be gone.
+
 ## ⚠️ Traps
 
 - Do not bench anything with a console camera burst until this is understood: drive the camera with the
