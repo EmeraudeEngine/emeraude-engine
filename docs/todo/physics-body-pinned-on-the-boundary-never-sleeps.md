@@ -13,7 +13,7 @@ tags: [physics, defect, measured]
 ## Why
 
 Found on 2026-11-24 while re-measuring "bodies never come to rest on generated terrain" (closed that day: they do,
-`docs/physics-overhaul.md` § E). `balls-of-steel --demo-options 5,0`, engine `develop` 94632582, each ball read every
+`docs/physics-overhaul.md` § E). `balls-of-steel --demo-options balls=5,ground=diamond-square`, engine `develop` 94632582, each ball read every
 second for 120 s with `SceneManagerService.getNodePhysics()`: two of the five balls rolled to the scene's edge and
 stayed there, at Z = 127.5 — the 128 m boundary less their 0.5 m radius.
 

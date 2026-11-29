@@ -12,7 +12,7 @@ tags: [memory, loaders, usd, gpu]
 
 ## Why
 
-JungleRuins option 5 lost its device (NVIDIA Xid 109) on the RTX 3070 Ti, with or without ray tracing. VMA's report
+JungleRuins `content=full-vegetation` lost its device (NVIDIA Xid 109) on the RTX 3070 Ti, with or without ray tracing. VMA's report
 at the end of the load (2026-10-04): 28.9 GB allocated, the 8 GB heap full at its budget and 22 GB placed in system
 memory. 23 GB of it are DUPLICATES: in `PI_S_QueenForest` and `PI_S_RiverForest`, 195 PointInstancers each point at
 one of 3 tree prototypes, and the loader built one geometry per instancer — 6 vertex buffers × 65 copies (21.4 GB)
@@ -27,8 +27,8 @@ and their index buffers × 65 (1.75 GB). Without them the scene needs about 5.8 
 ## What remains
 
 Done for USD 2026-10-04 (`Scenes/Loaders/GeometryDeduplicator`: key = vertex and triangle counts + a 64-bit content
-hash; a mesh with the same geometry, material and sides shares its renderable too). JungleRuins option 5: 381 forest
-meshes share, GPU memory 28.7 → 5.57 GB; WorldLobby and option 1 unchanged (nothing to share, same counts).
+hash; a mesh with the same geometry, material and sides shares its renderable too). JungleRuins `content=full-vegetation`: 381 forest
+meshes share, GPU memory 28.7 → 5.57 GB; WorldLobby and `content=full-stage` unchanged (nothing to share, same counts).
 
 - glTF, FBX, WAD through the same call (measure on an asset that repeats a mesh first: a glTF that instances by
   duplicating nodes, FBX duplicated meshes).

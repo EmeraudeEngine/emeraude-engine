@@ -39,7 +39,7 @@ state, the state's mean image compared; the floor is a second launch of the SAME
 
 | scene | frame mean | per pixel, mean \|difference\| | floor (two launches of one binary) |
 |---|---|---|---|
-| `jungle-ruins` option 1 | 38.34 → 39.91 (+1.57) | 1.93 (p99 8.2) | 0.014 |
+| `jungle-ruins content=full-stage` | 38.34 → 39.91 (+1.57) | 1.93 (p99 8.2) | 0.014 |
 | `sponza` | 25.55 → 25.87 (+0.32) | 0.39 (p99 2.4) | 0.067 |
 
 - The picture gets BRIGHTER almost everywhere it moves: 59.5 % of `jungle-ruins`' pixels gain more than one level,

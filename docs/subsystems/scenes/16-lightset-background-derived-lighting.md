@@ -227,7 +227,7 @@ Sponza (`docs/caution-points.md` § The in-texture sun was counted twice by the 
 ⚠️⚠️ **FIXED 2026-09-25 — the store manifests' `Direction` vectors were Y-DOWN legacy** (found
 2026-09-13): 13 manifests declared a negative Y where the doc says "toward the body, UP = +Y"; the
 derived entity sat BELOW the ground and the star shone UPWARD (measured on `basic-scenery
---demo-options 1`: 50 klux sun, no ground shadow at all), and the mask of the IBL bake followed the
+--demo-options sky=clouds`: 50 klux sun, no ground shadow at all), and the mask of the IBL bake followed the
 same wrong direction — a hole in empty sky while the painted body stayed in. Every body was measured
 in its picture (`tools/sky-manifest.py --locate`), see `src/Graphics/AGENTS.md` § Background
 photometric contract. ⚠️ A demo with `applyStars = false` (`terrain`, `sponza`, `relief`) still

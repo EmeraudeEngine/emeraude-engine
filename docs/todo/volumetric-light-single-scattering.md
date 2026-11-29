@@ -104,7 +104,7 @@ were extracted rather than re-typed a fifth time:
   `AtmosphericMedium`, but its sun was a CLASSIC shadow map, so the pass no-op'd on its own guard.
   No scene had both a medium and a CSM sun. The sun is now cascaded (owner decision:
   `2048, 4, 0.5F, csmScale 80` — 10 km view distance / 80 = 125 m of covered depth, matching the
-  100 m box the classic map covered). ⚠️ That switch also broke the scene's option 0, which passed
+  100 m box the classic map covered). ⚠️ That switch also broke the scene's former option 0, which passed
   resolution 0 to the CSM overload and collapsed the whole frame — see
   [`csm-light-zero-resolution-kills-lighting.md`](csm-light-zero-resolution-kills-lighting.md).
 - ⚠️ The medium's `phaseAnisotropy` had **never been set by anything**, because nothing read it

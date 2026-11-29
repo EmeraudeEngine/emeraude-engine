@@ -285,7 +285,7 @@ the SHADOW lists' line — the shadow pass draws every batch at the coarsest lev
 the simplifier stalls on (item `lod-simplifier-stalls-on-disconnected-cards`). Windows and its AMD iGPU, which showed
 the gap too, were not re-measured.
 
-Fidelity, NIGHT (`--demo-options 1,60`: the 22 lamps alone light 95 % of the pixels; pinned f/2.8 1/30 ISO 3200;
+Fidelity, NIGHT (`--demo-options sun=animated,day-duration=60`: the 22 lamps alone light 95 % of the pixels; pinned f/2.8 1/30 ISO 3200;
 same instance, `Core.RendererService.setDeferredPunctualLights(0|1)`; two deferred captures bit-identical):
 
 | Configuration | pixels > 2 levels | > 32 levels | lamp energy deferred / forward |

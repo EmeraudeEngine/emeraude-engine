@@ -153,7 +153,7 @@ filtered) decides whether the history is still valid.
     camera step puts 25-30 % of the pixels near silhouettes above 8/255 for one frame with it, 5-7 % without.
   - A pure camera rotation (1°, 5°) leaves no ghost: the residual is symmetric (trailing/leading 0.59) and
     decays at 0.95 per frame — the history softened by the resampling, re-sharpened over ~10 frames.
-  - A sideways step (`basic-scenery --demo-options 1`, 1 m) leaves a TAA-only residual: 5 % of the edge band
+  - A sideways step (`basic-scenery --demo-options sky=clouds`, 1 m) leaves a TAA-only residual: 5 % of the edge band
     above 8/255 right after the step, 2.3 % eight frames later (floor from the next frame with the TAA off).
     Not treated: judged acceptable after the fixes below.
   - The Paladin's sword comb: a velocity SOURCE, the skinned pose history advanced per logic tick (fixed,

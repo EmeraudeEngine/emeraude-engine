@@ -23,7 +23,7 @@ own table, a plain layer's resolver refuses every asset). Verified identical (20
 `load()` delivers — every shape hashed bit for bit, the mesh / geometry / material names, each material's textures and
 factors, the nodes (frame, mesh, light), the lights, the instance sets (every frame hashed) — byte-identical before
 and after, and the sorted [USDLoader] traces identical, on WorldLobby.usdz with composition (942 meshes, 141
-materials, 30 lights), JungleRuins option 1 (84 meshes, 87 materials) and option 2 (Anthurium: 6 meshes, 6 instance
+materials, 30 lights), JungleRuins `content=full-stage` (84 meshes, 87 materials) and `content=instancer` (Anthurium: 6 meshes, 6 instance
 sets of 138 instances, levels of detail), and NewSponza_Curtains_USD_YUp.usda through `Core.openFiles()` (the same Tydra
 refusal); 0 VUID — then once more with the patched lightusd below.
 
@@ -38,9 +38,9 @@ asked for 400 MB. The composition options' `max_memory_limit_mb` is advisory: `c
 
 **Validated on macOS and Windows (2026-10-18, engine b810222b, the USD data fetched from the Linux machine over the
 LAN by the engine's resource sharing — 8.9 GB, every file SHA-256-checked):** every count matches Linux —
-WorldLobby with composition (942 meshes, 141 materials, 348 textures, 30 lights), JungleRuins option 1 (84 meshes,
-87 materials, 778 point instancers) and option 2 (6 instance sets, 138 instances); 0 VUID; AppleClang PARANOID and
-MSVC 0 warning. JungleRuins option 1's untextured terrain (1 103 warnings, 196 texture paths) is the same on the three
+WorldLobby with composition (942 meshes, 141 materials, 348 textures, 30 lights), JungleRuins `content=full-stage` (84 meshes,
+87 materials, 778 point instancers) and `content=instancer` (6 instance sets, 138 instances); 0 VUID; AppleClang PARANOID and
+MSVC 0 warning. JungleRuins `content=full-stage`'s untextured terrain (1 103 warnings, 196 texture paths) is the same on the three
 systems and before the split: item `usd-texture-paths-relative-to-authoring-layer`. Windows' grid of lines over that
 scene was SSGI at 1280x720, fixed on 2026-11-24 (graphics doc 13-12 § 45).
 

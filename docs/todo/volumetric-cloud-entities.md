@@ -49,7 +49,7 @@ The whole of it is described in `src/Graphics/AGENTS.md` § VolumetricClouds and
   `FrameContext::clouds`, the `VolumetricClouds` effect, `Toolkit::generateCloud()`, the 3D bucket
   of `BindlessTextureSet`, the `Core/Graphics/PostProcessing/Clouds/*` keys; emeraude-base
   `Algorithms::WorleyNoise` (+ tests).
-- `forest`: seven hero clouds, option 1 = 0 = none.
+- `forest`: seven hero clouds, `clouds=false` = none.
 - Measured (RTX 3070 Ti, 2880×1620, validation ON, 0 VUID): 1.8 ms at the `forest` opening view,
   5.3 ms with the camera inside a cloud (13.3 ms before the optical-depth-adaptive step).
 - Verified at runtime: the editor (Shift+F3) selects a cloud and draws its gizmo; the cloud stays
@@ -73,7 +73,7 @@ Described in `src/Graphics/AGENTS.md` § *The clouds' shadow on the world*, `src
   breathing texel crawls). The range searched along the light encloses every cloud each frame, never below
   `CloudShadowMap::MinimumDepthRange` (2000 m): a fixed 2000 m lost the shadow of a cloud 1500 m up once the sun
   dropped under ~45°. Measured on `terrain` with 20 cumulus of 300-1000 m: 4 930 m, 4.8 m per texel; with its
-  32 cumulus of 1-3 km (2026-09-25, back ON by default, option 10 = 0 removes them): 14 553 m, 14.2 m per texel.
+  32 cumulus of 1-3 km (2026-09-25, back ON by default, `clouds=false` removes them): 14 553 m, 14.2 m per texel.
 - Measured on `forest` (3070 Ti, 2880×1620, validation ON, 0 VUID): map pass 0.20 ms; the lookup below
   the scene pass's run-to-run noise; the ground in a cloud shadow at 0.31-0.35 of its sunlit
   luminance, 1.004 outside (A/B across two runs, pinned sunny-16, scene-referred).

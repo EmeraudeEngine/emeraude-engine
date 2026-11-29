@@ -165,7 +165,7 @@ model (Kasten & Young air mass, 5800 → 2000 K), so the light on the ground and
    planets are checked** (owner, 2026-10-25): `AtmosphereParameters::planet` (the preset's name, "Earth" / "Mars")
    against the clock's `Planet::name` (emeraude-base); both named and different → a warning (the star's course and the
    light would not match the sky). An empty name claims nothing (`CelestialClock::simpleCourse()`). Proven with sky-lab
-   option 6.
+   `clock-planet`.
 5. **The star's colour is LINEAR**: `linearColorFromTemperature(5772 K)` (IAU 2015 B3) at unit luminance, in the
    `SkyState` and in the light. Lot 1 used the sRGB-encoded `colorFromTemperature()` raw.
 
@@ -207,7 +207,7 @@ The B/R differences are 8-bit levels. ⚠️ Two traps of the default lens. The 
 px sits on its antialiased edge. And the disc is CAPPED (`StarDiscCeiling`), so the horizon glow can outshine it and
 a global maximum picks the glow.
 
-Mars (sky-lab option 0 = 1, 1.39 AU): 69 080 lx above the atmosphere, 30 220 lx at 30°, 7 606 lx at 10° (reference
+Mars (sky-lab `planet=mars`, 1.39 AU): 69 080 lx above the atmosphere, 30 220 lx at 30°, 7 606 lx at 10° (reference
 march: 32 320 and 8 905). The art preset's dust lets more blue through than red, so its direct sunset light turns
 blue — data, tunable. 0 VUID. **Validated on the three OS**, with the reference march (engine 291efb25) and again with
 the midpoint march (engine 800aacbb, 2026-10-25):
@@ -219,7 +219,7 @@ the midpoint march (engine 800aacbb, 2026-10-25):
 The M6's twilight zenith reads ~1 % under Linux's, whose readings sat at 40–60 bytes: quantisation.
 
 The Earth's clean Hillaire atmosphere (aerosol depth ~0.005) is far brighter near the horizon than the empirical model
-(68 klx against ~36 klx at 10°): a hazier day is the manifest's `MieScattering` (sky-lab option 5).
+(68 klx against ~36 klx at 10°): a hazier day is the manifest's `MieScattering` (sky-lab `haze`).
 
 ### The environment: the sky's own IBL, amortised (lot 3, 2026-10-25)
 The ambient, the reflections and the traced lanes' misses read the scene's three IBL slots (environment, irradiance,
@@ -355,7 +355,7 @@ geometry pixel; the sky pixels (depth 1) are left alone, since the drawn sky alr
   clouds' model.
 - `Core/Graphics/PostProcessing/AerialPerspective/Enabled` (true) declines it.
 
-**Measured** (sky-lab option 7: a white (0.8) and a black (0.03) matte cube at 1, 3, 6 and 9 km to the west, 2.5 %
+**Measured** (sky-lab `targets=true`: a white (0.8) and a black (0.03) matte cube at 1, 3, 6 and 9 km to the west, 2.5 %
 of their distance wide; Linux, RTX 3070 Ti, 1920×1080).
 
 Protocol:
@@ -467,7 +467,7 @@ of its radius; the grading raised per phase until the peak reads 160–210; vali
 - `Astronomy/Moon8K`: the full disc reads 1.002 / 1.002 / 1.003 at 400 / 800 / 1 600 mm (the kit's 2K JPEG: 0.997
   at the three): the map's size and mip level do not bias it.
 - Its mean is 3 133 cd/m² at 41.8° (E / Ω = 3 289).
-- Mars (sky-lab option 0 = 1, no map): 0.994–1.007, S = 1.
+- Mars (sky-lab `planet=mars`, no map): 0.994–1.007, S = 1.
 - The month is asymmetric, as the real one: the maria lie on the western half, lit when the moon wanes. First quarter /
   last quarter = 1.21 here (0.2 mag). ROLO's photometry (Kieffer & Stone, *AJ* 129, 2005) shows the same sense: the
   heterogeneity correction is larger in the waxing phases (*Remote Sensing* 11(22) 2696, 2019); no quarter figure was
@@ -475,7 +475,7 @@ of its radius; the grading raised per phase until the peak reads 160–210; vali
 - Earthshine, waxing crescent (φ 136.6°, 27.5°; the kit's 2K JPEG): the dark side reads a median 0.31 cd/m² (p10
   0.18, p90 0.6 — maria and highlands), ~1e-4 of the lit side; its maria show.
 - Cost (GPU profiler, sky-lab pitched 40°, ~70 % of the screen sky, two A/B pairs, medians of 5 windows): `ScenePass`
-  0.101 ms with the Moon, 0.100 ms without (sky-lab option 8 = 0) on Linux (RTX 3070 Ti, 1920 × 1080). The Apple M6
+  0.101 ms with the Moon, 0.100 ms without (sky-lab `moon=none`) on Linux (RTX 3070 Ti, 1920 × 1080). The Apple M6
   (2560 × 1440) measured 0.640 against 0.526 ms with the first shader (every sky pixel computed the moon's frame:
   trap below); with the analytic gradients, Linux 0.111 / 0.110 ms (on / off).
 
@@ -596,7 +596,7 @@ pass carries moons and planets.
   `SkyAtmosphereResource::setPlanetSurface()`; the map's sphere mean luminance (`MoonSurfacePhotometry::sphereMean()`)
   divided out — the map's colour stays, the light stays the magnitude's —, read by the planetocentric EAST longitude
   (atan2(n · (pole × meridian), n · meridian)) and the latitude, with the moons' analytic gradients. Planets sit behind
-  the moons and in front of the star's disc (a transit covers it). sky-lab option 10 = 2.
+  the moons and in front of the star's disc (a transit covers it). sky-lab `clock-time=real-mars-map`.
 - ⚠️ **A float cannot test a planet's disc by its cosine**: cos 6″ = 1 − 4e-10, under the float's 6e-8 step. The
   texel holds the sine, the shader the perpendicular offset.
 - ⚠️ **A planet is lit from ITS direction toward the Sun** (`SkyBody::lightDirection`, the fifth texel, 2026-10-26), not

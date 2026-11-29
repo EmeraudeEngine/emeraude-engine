@@ -636,7 +636,7 @@ and wrote `m_source`, which `processLogics()` and `move()` read, test and reset 
 
 Proof (Linux, RTX 3070 Ti, 2026-11-16; Debug, window-less, the validation layer loaded, the binary before against
 the binary after).
-- `global-illumination` with a colour projection on its point light (`--demo-options 0,1`: the cubemap is requested
+- `global-illumination` with a colour projection on its point light (`--demo-options light-projection=true`: the cubemap is requested
   and given to the light in the same call, so it is still loading) — **the picture of the binary BEFORE changes from one
   launch to the next**: metered scene average 102.4, 104.8, 106.9 and 107.7 nits over four launches, the closest
   captures of two launches 1.3 to 3.1 / 255 apart. The binary AFTER: 104.0, 104.4, 104.8 and 105.2 nits, the closest

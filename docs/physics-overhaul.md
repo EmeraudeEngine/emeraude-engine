@@ -393,7 +393,7 @@ measured unless stated; P0 measures it.
   "bodies never come to rest on generated terrain" (2026-08-25: a ball on `balls-of-steel` descending for 50 s,
   |v| between 0.2 and 1.8), never measured — and that function no longer exists.
   **Re-measured on 2026-11-24 (engine 94632582), the item closed: the bodies REST.** `balls-of-steel
-  --demo-options 5,0` (the diamond-square ground), each ball read every second for 120 s with
+  --demo-options balls=5,ground=diamond-square` (the diamond-square ground), each ball read every second for 120 s with
   `getNodePhysics()`: three come to rest at t = 40, 47 and 49 s (|v| exactly 0, `grounded` on `Ground`,
   `simulationPaused`, a position constant to the fourth decimal for the 70 s that follow). On `terrain`, the
   player — a kinematic character since 2026-10-31 — stands on its slope for 79 s without moving by a tenth of a

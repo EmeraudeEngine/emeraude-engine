@@ -37,7 +37,7 @@ never through clip planes (the chain's own rule since 2026-10-25: graphics doc 1
 ## What remains
 
 - **Lot 4a is DONE (2026-10-25)**: the volume, its application (`Effects/Atmosphere/AerialPerspective`, slot
-  `AerialPerspective`), sky-lab's distant targets (option 7), the horizon seam. The knowledge is in graphics doc 42
+  `AerialPerspective`), sky-lab's distant targets (`targets=true`), the horizon seam. The knowledge is in graphics doc 42
   § "The aerial perspective". T is measured within ~1 % of a CPU integration; the seam holds by construction (one
   integrator).
 - [ ] **Lot 4b, the clouds**: their sun term reads the transmittance toward the sun at the cloud's altitude, and their

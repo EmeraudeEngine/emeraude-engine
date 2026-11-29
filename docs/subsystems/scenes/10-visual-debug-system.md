@@ -52,7 +52,7 @@ See: `AbstractEntity.debug.cpp:enableVisualDebug()`, `AbstractEntity.debug.cpp:u
 > scaled by the collider radius. Left contributing, it merged into the collider of whatever it
 > annotated — a 1 m cube got its collider nearly doubled by the mere act of looking at it — and the
 > bigger collider then drew a bigger gizmo, which is how it was spotted (arrows overshooting the
-> object). In `geometry-debug` it read as "the AABB never shrinks when I switch object", because the
+> object). In the testbed's former `geometry-debug` demo it read as "the AABB never shrinks when I switch object", because the
 > helper's constant raw box floored it. **No assertion can see this**; the detector is
 > `coordinates-debug` with both box helpers on.
 >

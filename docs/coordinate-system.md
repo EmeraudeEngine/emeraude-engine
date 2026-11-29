@@ -224,7 +224,7 @@ their UVs; each cross product feeding a per-face normal swaps its operands, sinc
 `cross(M·e₁, M·e₂) = −M·cross(e₁, e₂)`; and **the bitangent** of the per-face tangent frame flips —
 miss that last one and `v` silently becomes `1 − v`. Full account and the two measuring traps it
 exposed: [`emeraude-base/src/VertexFactory/AGENTS.md`](../dependencies/emeraude-base/src/VertexFactory/AGENTS.md)
-§ *The gem cuts are authored Y-UP*. Witness: the `parametric-geometries` demo.
+§ *The gem cuts are authored Y-UP*. Witness: the testbed's `parametric-geometry-generator` demo (its twelve gem cuts).
 
 ### Patterns for Ring-Based Geometry
 
@@ -422,7 +422,7 @@ no channel is negated anywhere.
   (`Material::Component::Texture`, a pixel flip at load). The flip is applied to a COPY of the pixels for that
   texture's upload (since 2026-10-12): the store image stays as authored, since several textures share it — flipping
   it in place made two flagged textures cancel each other and an unflagged one created later read flipped pixels.
-  Proof (`normal-map-debug` option 4, one launch: flipped → unflipped → unflipped → flipped): the unflipped quad
+  Proof (`normal-map-debug normal-map=bricks-control`, one launch: flipped → unflipped → unflipped → flipped): the unflipped quad
   created AFTER the flipped one differs from it (27 193 pixels) and matches the next unflipped one to 0 pixel.
   The flip is part of the texture's IDENTITY (2026-10-14): a flipped store texture is its own resource
   (`Name#flipY`, through `TextureResource::getStoreTexture()`), set before its loading, so a flagged material and an
@@ -431,6 +431,6 @@ no channel is negated anywhere.
   A block-compressed KTX2 cannot be flipped at load: re-encode it. **Never** add a sign to a shader or a loader for one asset.
 - Verified: the Khronos `NormalTangentMirrorTest` (highlight angles within a few degrees of the
   geometry column, mirrored islands included) and projet-alpha's `normal-map-debug` (the texture on
-  a white quad under an omni of KNOWN side — KeyPad0 cycles centre/top/right/bottom/left; option 4
+  a white quad under an omni of KNOWN side — KeyPad0 cycles centre/top/right/bottom/left; `normal-map=bricks-control`
   is a Khronos-convention control brick). Reference case: Intel's Sponza 2022 shipped Direct3D-style
   maps (Babylon.js exporter), re-encoded with the green channel inverted on 2026-09-13.

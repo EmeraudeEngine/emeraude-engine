@@ -22,7 +22,7 @@ Critical warnings, known pitfalls, and hard-won lessons for Emeraude Engine deve
 
 ### Fixed: a half-resolution pass read the G-buffer on a texel CORNER — SSGI's 10 px grid at 1280 × 720 (2026-11-24)
 
-**Symptom** (`jungle-ruins` option 1, the screen-space lane, Windows and Linux): a thin line every 10 px across and
+**Symptom** (`jungle-ruins content=full-stage`, the screen-space lane, Windows and Linux): a thin line every 10 px across and
 every 45 px down over sloped ground, locked to the screen, at 1280 × 720 only (nothing at 1024 wide). SSAO drew the
 same lattice, far weaker.
 **Cause.** The centre of a half-resolution pixel is the corner four full-resolution texels share. Read there with the
@@ -7996,7 +7996,7 @@ so its Vulkan objects had no device to be destroyed against.
 
 `VUID-vkCmdBindDescriptorSets-pDescriptorSets-00358` then
 `VUID-vkCmdDrawIndexed-None-08600`, on the **first frames only**, in the `reflexion-debug`
-demo options 3 and 4 (the two probe-camera reflection modes — the modes that render the scene
+values `reflection=camera-once` and `camera-continuous` (the two probe-camera reflection modes — the modes that render the scene
 into a cubemap **at scene build time**):
 
 ```
@@ -8249,7 +8249,7 @@ not be written yet when it is read. All four dependencies (both directions, both
 > content in the GPU's tile order, worst during motion. This is why "it works on Windows" proves
 > nothing here — the same warning as the swap-chain dependency entry above.
 >
-> **`reflexion-debug --demo-options=reflection=camera-continuous` exercises it hard:** option 1 = 4 is
+> **`reflexion-debug --demo-options=reflection=camera-continuous` exercises it hard:** that value is
 > `CameraContinuous`, which re-renders the probe cubemap **every frame, six faces**.
 
 **Files:** `Graphics/RenderTarget/ShadowMap.hpp`, `Graphics/RenderTarget/Texture.hpp`
@@ -9001,7 +9001,8 @@ of `Sponza.ktx2.glb` were re-encoded from Intel's PNGs with the green channel in
 recipe as the original (`ktx create v4.4.2`, UASTC quality 2, RDO λ 0.75, zstd 18, linear,
 13 mips, RGB), the GLB repacked without touching anything else. **Rule:** a normal map carries no
 metadata about its convention; when relief looks lit from below, put the texture on
-`normal-map-debug` (option 1-3 Sponza, 4 = the Khronos control) before touching the engine.
+`normal-map-debug` (`normal-map=brickwall` / `arch-stone-wall` / `col-1stfloor` Sponza, `bricks-control` = the Khronos
+control) before touching the engine.
 
 ### Fixed: the reflection effects weighted the environment with a raw FRESNEL instead of the environment BRDF (Sep 2026)
 
@@ -9234,7 +9235,7 @@ screenshots could not.
 ### ⚠⚠⚠ Holding a render-target list lock across its callback DEADLOCKED the logic and render threads (Sep 2026, FIXED)
 
 Symptom (owner): `terrain` with its forest ran smoothly for about a second, then froze for good — the console
-silent, no imposter atlas baked; the same forest without imposters (option 5 = 1) never froze. Thread stacks (gdb):
+silent, no imposter atlas baked; the same forest without imposters (`imposters=false`) never froze. Thread stacks (gdb):
 the LOGIC thread, updating the sun node under the node lock, reached `SkyFollowsSun` → `refreshAmbientLightProperties()`
 → `forEachRenderToTexture()` and waited for the texture-target list lock; the RENDER thread held that very lock in
 `renderRenderToTextures()` → `prepareRender(imposterBake)` → `populateRenderLists()` and waited for the node lock.

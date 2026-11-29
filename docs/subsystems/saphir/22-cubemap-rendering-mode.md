@@ -21,8 +21,8 @@ When rendering to a cubemap (e.g., environment probes, reflection captures), the
 > rotation, and piece 3 pays for the winding the reflection reverses.
 >
 > **The three symptoms, in the order they peel off** — reproduce with
-> `reflexion-debug --demo-options reflection=camera-once` (mode 3 = `CameraOnce`). ⚠️ **It is the only usable mode**:
-> modes 1/2/5 reflect a SKY, which has no left/right landmark, so a mirrored reflection is
+> `reflexion-debug --demo-options reflection=camera-once` (`CameraOnce`). ⚠️ **It is the only usable mode**:
+> `texture`, `auto` and the screen-space lane's `post-process` (SSR) reflect a SKY, which has no left/right landmark, so a mirrored reflection is
 > invisible there. Do not "verify" a cubemap orientation against a sky.
 >
 > | Missing piece | What you see |

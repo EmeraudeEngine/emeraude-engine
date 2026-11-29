@@ -575,7 +575,7 @@ Direct3D family (3ds Max, Unreal) bake +Y DOWN, and an exporter that does not co
 spec-violating asset that renders with every relief lit from below. Intel's Sponza 2022 (Babylon.js
 exporter) was one: all 27 normal maps of `Sponza.ktx2.glb` were re-encoded with the green channel
 inverted (2026-09-13). **Detector:** `normal-map-debug` in projet-alpha (the texture on a white quad
-under an omni of known side; option 4 is a Khronos-convention control), or the curl test
+under an omni of known side; `normal-map=bricks-control` is a Khronos-convention control), or the curl test
 `corr(∂R/∂v, ∂G/∂u)` on the PNG — negative for Khronos, positive for D3D. **Never** compensate in the
 loader or the shader: the fix is the texture.
 

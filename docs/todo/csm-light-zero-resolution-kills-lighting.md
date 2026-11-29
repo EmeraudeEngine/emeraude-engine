@@ -27,9 +27,9 @@ Measured 2026-09-08 on `light-and-shadow-debug`, pinned pose `setPosition(-4, 2,
 the sun's resolution went to 0 under the CSM overload. Not "shadows dropped" — the scene goes dark,
 leaving roughly the ambient term alone. Zero VUID, no warning, no log line: silent.
 
-⚠️ Found because `LightAndShadowDebug` was switched to a CSM sun and its option 0 (the scene's
+⚠️ Found because `LightAndShadowDebug` was switched to a CSM sun and its former option 0 (the scene's
 "no shadow maps" switch) became fatal. That consumer no longer has the switch (2026-10-13: its sun is always a
-2048-px CSM, option 0 now toggles a colour projection, projet-alpha `src/Builtin/LightAndShadowDebug.cpp:108`), so
+2048-px CSM, its `light-projection` option toggles a colour projection, projet-alpha `LightAndShadowDebug`), so
 no demo exercises the configuration today — the engine-side gap is unchanged.
 
 **A second route to the same silence (measured 2026-09-25, `terrain`, frozen noon sun, pinned exposure):**

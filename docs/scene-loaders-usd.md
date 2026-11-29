@@ -312,11 +312,16 @@ Every `PI_*.usd` composes, prototypes included, with `LoaderOptions::resolveRefe
 | `PI_Anthurium` | 6 | 138 | 1.9 s | 46 MB |
 | **Total** | **778** | **8 674 676** | **~23 min** | **18 GB (peak, one element)** |
 
-**Re-measured 2026-10-04** (option 5, the composition now repeated to a fixpoint, § 11.8): every element gives the
+**Re-measured 2026-10-04** (`content=full-vegetation`, the composition now repeated to a fixpoint, § 11.8): every element gives the
 SAME instance count as above (`PI_Pyramid_GrassB` still 0: `grass_b_classes.usda` not found), and the whole scene's
 entities appear at **317 s** — about 5 minutes against ~23. Peak RSS 78 GB, all elements together (the table's 18 GB
 is ONE element alone). The renderer then lost the device (RTX 3070 Ti, NVIDIA Xid 109 CTX SWITCH TIMEOUT, last GPU
 markers `AS-build:end`): item `jungle-ruins-fence-timeout-abort`.
+
+**Re-measured 2026-11-29** (engine b80ffe90, Linux, Release, RTX 3070 Ti 8 GB, window-less 1280 × 720, validation layer
+loaded): the scene loaded in **about 87 s**, resident peak **23 GiB** (against 317 s and 78 GB on 2026-10-04), 11 of 12 elements built (`PI_Pyramid_GrassB` still 0 mesh), 8 630 676
+instances, 6978.81 MiB of GPU memory used; frames rendered, 0 `VUID-`, exit 0. Which changes brought the time and the
+memory down (the geometry sharing of `geometry-content-dedup` is a candidate) was not investigated.
 
 **The cause (2026-10-04, VMA's report written at the end of the load):** 28.9 GB allocated on the 8 GB card — the
 device heap AT its budget, 22 GB placed in system memory. 23 GB were COPIES: `PI_S_QueenForest` and
@@ -943,7 +948,7 @@ Not read yet, deliberately: **`ior`**. Refraction and its Fresnel belong to the 
 3. **✅ RESOLVED (2026-10-10) — the stage was incomplete and no texture was translated.** Kept for its
    lessons; the resolution is (b) below. Originally filed as a tinyusdz v1.0.0-rc3 regression,
    ATTRIBUTED (2026-09-14): Two separate deltas against the patched v0.9.4 figures of § 11.2,
-   both measured with the same instrument (the loader's own `stage composed:` line, option 1):
+   both measured with the same instrument (the loader's own `stage composed:` line, `world-lobby composition=true`):
 
    | | Patched v0.9.4 (2026-08-11) | v1.0.0-rc3 (2026-09-14) |
    |---|---|---|
@@ -995,7 +1000,7 @@ Not read yet, deliberately: **`ior`**. Refraction and its Fresnel belong to the 
    attribution was made by measurement on 2026-10-10 (ext-deps-generator, `libraries/tinyusdz.yaml`
    header): a standalone probe mirroring `USDLoader::load()` reproduces 1988 / 741 / 31 / 85 / 0
    **exactly** when limited to one pass, and 2806 / 942 / 155 / 348 / 4 with the loop — on rc3 AND on
-   v1.0.0-rc4. Confirmed in the engine the same day, rc4, option 1:
+   v1.0.0-rc4. Confirmed in the engine the same day, rc4, `composition=true`:
    `stage composed: 2806 prims total, depth 9, 942 meshes, 155 materials`, then `942 source meshes,
    141 materials, 348 textures, 167 images, 30 lights` and `4 x SphereLight` — parity with the patched
    v0.9.4. ⚠️ The lesson stands: a composition the CALLER stops early reads exactly like a library
@@ -1143,9 +1148,9 @@ the usd-wg sample assets, which share their textures through `../_common/*`.
 > | `--demo-options 1` | the error above, scene refused — LOUD |
 > | `--demo-options 0` | **10 prims, 0 meshes, success reported** — indistinguishable from § 11.2 |
 >
-> Option `0` legitimately yields ten prims (the root layer's body is two `prepend payload` arcs), so
-> a broken option `1` reads exactly like a healthy option `0`. **Reproduce this asset's arc defects
-> on option 1 only**; option 0 cannot show them.
+> `composition=false` legitimately yields ten prims (the root layer's body is two `prepend payload` arcs), so
+> a broken `composition=true` reads exactly like a healthy `composition=false`. **Reproduce this asset's arc defects
+> with `composition=true` only** (the default); `composition=false` cannot show them.
 
 **Measured after the fix (2026-09-14, Release, validation layers on):** 1988 prims, depth 9,
 **741 source meshes → 741 built**, 31 materials (27 translated), 25 punctual lights placed,

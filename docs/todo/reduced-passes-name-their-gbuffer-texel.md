@@ -41,7 +41,7 @@ is measured before and after, one effect at a time:
 
 - The trace effects size their targets with `IndirectPostProcessEffect::traceSize(fullSize, pixelDoubling)`: the same
   rule as `GBufferTexelGLSL::reducedSize(fullSize, pixelDoubling ? 2 : 1)`. State it once when they adopt the helper.
-- A scene for the ray-traced lane: `jungle-ruins` option 1 cannot show it (no main directional light, its four
+- A scene for the ray-traced lane: `jungle-ruins content=full-stage` cannot show it (no main directional light, its four
   ray-traced effects fall back to the screen-space ones). The lattice needs sloped, plain surfaces and a window whose
   half size has an odd factor (1280 × 720).
 - RTAO and SSR: the bias is a constant per frame, so a temporal series will NOT show it — compare images on a grazing

@@ -218,7 +218,7 @@ probe blurs palm/dragon/floor physically, the polished one keeps the mirror.
 >    device was lost — see `docs/caution-points.md` § "Probe self-sampling".
 > 5. ✅ **FIXED — a skinned mesh in the probe corrupted the descriptor set binding.**
 >    `VUID-vkCmdBindDescriptorSets-pDescriptorSets-00358` + `VUID-vkCmdDrawIndexed-None-08600`
->    on the first frames of `reflexion-debug` options 3 and 4 (and ONLY those two — they are
+>    on the first frames of `reflexion-debug` `reflection=camera-once` and `camera-continuous` (and ONLY those two — they are
 >    the modes that render the scene into a cubemap **at scene build time**, before the first
 >    logic tick). The pipeline layout seals the skinning set on the RENDERABLE
 >    (`hasSkeletalData()`) while the binding tested the INSTANCE (`hasSkinningResources()`),

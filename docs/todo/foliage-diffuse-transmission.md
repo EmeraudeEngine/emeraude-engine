@@ -121,7 +121,7 @@ owner-chosen proxy; D deferred.**
      ambient contaminate the ratio by ~20 %.
    - Isolate the term as a DIFFERENCE (light on minus off, or term weight 1 minus 0), not as a raw back/front ratio.
    - Validate against pbrt-v4 or Cycles.
-   - Then `forest`/`terrain` in both lanes: pinned exposure, frozen sun and wind, and `terrain` option 7 = 0 (its
+   - Then `forest`/`terrain` in both lanes: pinned exposure, frozen sun and wind, and `terrain tree-shadow-lod-bias=0` (its
      tree shadows are drawn two LODs coarser, so a leaf's visibility is decided by proxy cards).
 
 ## ⚠️ Traps

@@ -12,7 +12,7 @@ tags: [usd, measured, release-only, performance]
 
 ## Why
 
-`--load-demo jungle-ruins --demo-options content=instancer` (and option 5: full scene and all vegetation, 8.63 M instances) loads,
+`--load-demo jungle-ruins --demo-options content=instancer` (and `content=full-vegetation`: full scene and all vegetation, 8.63 M instances) loads,
 and then the first frame's fence does not signal within 60 s. Until 2026-10-11 this ended in a SIGABRT (134) from
 `beginFrame()`'s `std::abort()`. Since df1b8158 the same timeout is treated as a device loss: a clean stop with exit
 code 98 (`renderer-fail-fast-on-device-loss`). The workload itself is the defect: the frame is too heavy.
@@ -34,10 +34,19 @@ Measured, kept as the history of the diagnosis:
   100 % even with a 60 m cut.
 - The `std::abort()` is gone: df1b8158.
 
+## Observed 2026-11-29 — one run without the timeout (not a conclusion yet)
+
+Release, engine b80ffe90, RTX 3070 Ti 8 GB (nvidia 620.70.10, Linux), window-less 1280 × 720, validation layer loaded,
+`LightingLane = Auto`, the testbed's `jungle-ruins --demo-options content=full-vegetation`: loaded in about 87 s (11 of
+12 instanced elements, `PI_Pyramid_GrassB` resolves to 0 mesh as known; 8 630 676 instances), 6978.81 MiB of GPU
+memory used, a 23 GiB resident peak; frames rendered — a screenshot answered 15 s after the load, no fence timeout, no
+device loss, 0 `VUID-`, graceful shutdown, exit 0. ONE run at a small resolution and the start pose, imposters not
+written yet: re-measure at the owner's window size and at several poses before deciding whether the timeout is gone.
+
 ## What remains
 
 - Draw the far vegetation as octahedral imposters (graphics 15e; its refinements are the `imposter-*`
-  items), then re-measure the first frame of options 2 and 5 in RELEASE, with validation on.
+  items), then re-measure the first frame of `content=instancer` and `content=full-vegetation` in RELEASE, with validation on.
 - If the first frame still exceeds the timeout, find which submission is too long: the acceleration-structure
   builds were the device-fault checkpoints' first suspect (`AS-build:end` on several queues).
 

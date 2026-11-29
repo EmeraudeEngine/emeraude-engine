@@ -148,7 +148,7 @@ Peers on engine 77168d0f (2026-11-11), `labyrinth`, `beams`, `paths`, `light-and
 `-Wdocumentation -Werror` clean, ScreenSpace) and Windows RTX 3500 Ada (MSVC 14.44 Release + Debug 280/280, 0 warning,
 lane RayTracing; `labyrinth` also on the Intel iGPU, ScreenSpace): 0 VUID, 0 `[Error]`, exit 0 in every run; the
 `sponza` and `light-and-shadow-debug` captures show every material and the shadows (the ground's coloured bands are
-that demo's option 0 = 1, the same on Linux).
+that demo's `light-projection=true`, the same on Linux).
 Not measured: AMD (the GPU-bound device where a frame in flight showed the older value, graphics doc 13-12 § 43).
 
 ### Descriptor Binding (Preferred API)
@@ -578,8 +578,8 @@ and the integrated range gives the physically consistent `heightScale` (`Pavemen
 materials (authored before the PBR material) — a relief one texture repeat deep. Harmless while
 `POMIterations` is 0; set it globally and those materials explode.
 
-**Bench:** projet-alpha's `relief` demo — one flat ground, `Pavement006`, low lateral sun. Option 0 is the
-technique: 0 = normal mapping, 1 = POM, 2 = mesh shaders. Option 1 is the layer count. Option 2 is the depth in
+**Bench:** projet-alpha's `relief` demo — one flat ground, `Pavement006`, low lateral sun. `technique` is
+`normal-mapping`, `parallax` (POM) or `mesh-shaders`; `parallax-layers` is the layer count; `parallax-depth` is the depth in
 thousandths of a repeat.
 
 **Handover to real geometry (mesh-shading surface, Sep 2026).** `setParallaxHandover(start, end)` (UBO

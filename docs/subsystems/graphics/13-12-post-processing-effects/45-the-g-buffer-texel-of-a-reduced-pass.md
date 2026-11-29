@@ -3,7 +3,7 @@
 ### The G-buffer texel of a reduced pass — a half-resolution pixel names ONE texel, and unprojects from its centre (Nov 2026)
 
 > [!CAUTION]
-> **THE DEFECT** (found 2026-10-18 by the Windows peer on `jungle-ruins` option 1, explained and fixed 2026-11-24).
+> **THE DEFECT** (found 2026-10-18 by the Windows peer on `jungle-ruins content=full-stage`, explained and fixed 2026-11-24).
 > At 1280 × 720 — projet-alpha's default window — SSGI drew a regular lattice over sloped geometry: a thin line every
 > 10 px across, another every 45 px down, locked to the SCREEN, on Windows and on Linux alike; nothing at 1024 wide,
 > nothing clear at 1920 × 1080. SSAO drew the same one, far weaker.
@@ -88,7 +88,7 @@ the spectrum's median; "folded" is the peak-to-peak of the profile folded on a p
   place, no lattice, the same black and white pixels as before the fix (1 014 / 160 against 986 / 168).
 - ⚠️ With SSGI off the 10 px value is ×1.0 on Linux and ×1.7 to ×2.0 on the two peers, ×1.1 to ×1.4 once the ambient
   occlusion is off too: the same direction on the three, a level the peers' images show no grid for.
-- NOT run: AMD (no session on the AMD laptop); the ray-traced lane's reduced passes (`jungle-ruins` option 1 has
+- NOT run: AMD (no session on the AMD laptop); the ray-traced lane's reduced passes (`jungle-ruins content=full-stage` has
   no main directional light: its four ray-traced effects fall back to the screen-space ones).
 
 ⚠️ **Two traps of this measurement.**

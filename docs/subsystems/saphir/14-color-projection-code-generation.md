@@ -336,7 +336,7 @@ if ( cpIdx != 0xFFFFFFFFu ) {
 > vector returns the **opposite cubemap face** — and it did, from the day the gobo was written
 > (0.8.6, Feb 2026) until Aug 2026.
 >
-> Measured with `global-illumination --demo-options 0,1`, which projects the `AxisDebug` cubemap
+> Measured with `global-illumination --demo-options light-projection=true`, which projects the `AxisDebug` cubemap
 > from the room's only omni light: the ceiling above the light read **MAGENTA (-Y)** and the floor
 > **GREEN (+Y)** — exactly swapped. After negating, at the same two camera poses: ceiling green,
 > floor magenta.

@@ -62,7 +62,7 @@ terrain->loadDiamondSquare(16384.0F, 16384, material, {.factor = 2000.0F, .rough
   hold a patch at ANY distance (`GridClipTexels` too small for `GridPatchQuads` and the update strip) refuse the terrain
   (an error) — they used to clamp to a distance ≤ 0 and load a terrain with no valid level of detail (2026-10-19).
 - A ground of a few hundred metres takes `BasicGroundResource`: nothing streams at that size.
-- Bench a terrain with its sun frozen (`terrain --demo-options 100000,25`); the wireframe option 2 shows
+- Bench a terrain with its sun frozen (`terrain --demo-options 100000,25`); `wireframe=true` shows
   the level rings, not a crack — judge seams solid.
 
 ## Material Patterns

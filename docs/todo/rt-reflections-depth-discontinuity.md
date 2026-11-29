@@ -12,7 +12,7 @@ tags: [ray-tracing, reflections, measurement]
 
 ## Why
 
-Measured on projet-alpha's `post-processor-effect-debug` (option 3 = 1: an emissive band 6 m behind
+Measured on projet-alpha's `post-processor-effect-debug` (`wall=far`: an emissive band 6 m behind
 the camera, the wall 11.5 m further): the rays reflected NEXT to the band hit the far wall and size
 their cone from that distance, pulling the band's energy with a wide kernel — kernel +27 % at
 roughness 0.2, +14 % at 0.3, +8 % at 0.4 against the flush-wall reference (v2 was +65 %).
@@ -25,7 +25,7 @@ roughness 0.2, +14 % at 0.3, +8 % at 0.4 against the flush-wall reference (v2 wa
 
 ## ⚠️ Traps
 
-- ⚠️ Any change here is judged on BOTH bench configurations (option 3 = 0 and 1): the flush one must
+- ⚠️ Any change here is judged on BOTH bench configurations (`wall=flush` and `wall=far`): the flush one must
   not move.
 
 ## References

@@ -49,7 +49,7 @@ base) capped the blur at σ ≈ 76 px where the roughness asked for 93-277.
 
 - ⚠️ One hit distance per pixel cannot represent a depth discontinuity: a ray next to a floating
   bright band hits the far wall and sizes its cone from THAT distance, pulling the band's energy
-  with a wide kernel (bench option 3 = 1 measures it). Inherent; a min-hitT neighbourhood or
+  with a wide kernel (the bench's `wall=far` measures it). Inherent; a min-hitT neighbourhood or
   per-sample hit distances would be the next step if it shows in content.
 - ⚠️ A flat reflector is assumed. A curved one compresses its reflected image; the proper term is
   the normal's screen-space derivative — not done.

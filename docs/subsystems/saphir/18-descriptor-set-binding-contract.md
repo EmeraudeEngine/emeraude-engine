@@ -29,7 +29,7 @@ Rules for `RenderableInstance::Abstract` (render tracked, render simple, castSha
 | `PerModelLayer` | `materialEnabled()` / alpha-tested shadows | material `!= nullptr` |
 | `PerBindless` | `bindlessTexturesEnabled()` | manager + descriptor set available |
 
-⚠️ **The `PerModel` row is the one that bit us** (Aug 2026, `reflexion-debug` options 3 and 4):
+⚠️ **The `PerModel` row is the one that bit us** (Aug 2026, `reflexion-debug` `reflection=camera-once` and `camera-continuous`):
 the layout condition is a property of the RENDERABLE, the binding condition a property of the
 INSTANCE, and the instance's skinning descriptor sets were created lazily from the LOGIC
 thread on the first `processLogics()`. A probe cubemap renders at scene build time, before

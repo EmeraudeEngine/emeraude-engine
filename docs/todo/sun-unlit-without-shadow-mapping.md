@@ -29,7 +29,7 @@ second launch. Mean luminance of the lower half of the frame (/255), validation 
 |---|---|---|---|
 | `terrain` (CSM, 4 cascades — default) | on | 60.5 | 10.0 |
 | `terrain` (CSM) | **off** | **10.0** | **10.0** |
-| `terrain` option 6 = 1 (classic 4096 px map) | off | 66.8 | 10.1 |
+| `terrain sun-shadows=classic` (classic 4096 px map) | off | 66.8 | 10.1 |
 | `water-world` (classic map, sky-manifest sun, no `SunCourse`) | on | 74.0 | 19.7 |
 | `water-world` | off | 75.2 | 19.9 |
 

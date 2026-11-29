@@ -12,7 +12,7 @@ tags: [defect, usd, textures, jungle-ruins]
 
 ## Why
 
-JungleRuins option 1 (`JungleRuins_Karma.usda`) renders its terrain and pyramid untextured: 1 103
+JungleRuins `content=full-stage` (`JungleRuins_Karma.usda`) renders its terrain and pyramid untextured: 1 103
 `[Warning][USDLoader]`, almost all "Texture '../../../textures/…' not found next to the stage", 196 distinct paths
 (129 under `textures/Terrain`, 57 Pyramid, 9 Trees, 1 River). The files exist (`JungleRuins/textures/Terrain/…`).
 An identifier like `../../../textures/Terrain/Metallic-Roughness.png` is relative to its AUTHORING layer, deep under
@@ -31,7 +31,7 @@ ground" noted on 2026-10-04 (JungleRuins rendering investigation) is this.
   own. The USDZ path (`archiveTexture()`) already resolves against the archive table and is not affected.
 - A heuristic search of the stage tree by filename is NOT the fix (the WorldLobby lesson: 60 textures share one
   basename — `USDZArchive::resolve()` refuses an ambiguous suffix for that reason).
-- Verify: JungleRuins option 1 with 0 "not found next to the stage" for files that exist, the terrain and pyramid
+- Verify: JungleRuins `content=full-stage` with 0 "not found next to the stage" for files that exist, the terrain and pyramid
   textured; WorldLobby (USDZ) and the Anthurium element unchanged.
 
 ## References

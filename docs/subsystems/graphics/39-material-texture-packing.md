@@ -447,7 +447,7 @@ version 5.
 `sponza --demo-options textures=baked`, projet-alpha.data 20e18fb).
 - **macOS** (M6, MoltenVK 1.4.2): cascade and the tool 0 warning (Apple clang paranoid), the template guard, base 2709 /
   0 failed; a baked Grid003 colour BC7_SRGB and normal BC5 (headers right, zstd); `relief` Grid003 against D8 0.28 (noise
-  0.25), `normal-map-debug` identical; Sponza baked: 0 VUID, 1887.4 MiB / 162 bindings as option 0, 30 normals BC5, the
+  0.25), `normal-map-debug` identical; Sponza baked: 0 VUID, 1887.4 MiB / 162 bindings as `textures=ktx2`, 30 normals BC5, the
   cypress brighter and greener (G +3.5), elsewhere 1.27 without bias. Its load ended ~1.5 s LATER than UASTC (5.7 vs
   4.2 s to the last resource) — unexplained.
 - **Windows** (RTX 3500 Ada, MSVC /W4 /WX): Release and Debug 0 warning, the tool too, base 2710 / 0 failed in both; the
@@ -534,7 +534,7 @@ UVs); the **uncompressed path** rebuilt on the same chain in the same lot.
 - **Cost** (CPU, a full 4096² RGBA chain, GCC -O3, best of 5): former box 178 ms with a 256 MiB `double`
   intermediate, Kaiser 259 ms, Kaiser sRGB 317 ms, the intermediate a ring of 13 rows. The BC encoders dominate.
 - The baked assets follow the chain only when baked again: `Sponza.baked.glb` was re-baked with it (projet-alpha.data
-  06d5b19, 1447.3 MB). At `sponza`'s start pose (option 2 = 1, 3840 × 1990, exposure pinned, three runs each): mean
+  06d5b19, 1447.3 MB). At `sponza`'s start pose (`textures=baked`, 3840 × 1990, exposure pinned, three runs each): mean
   abs. change 2.86 against the box-chain asset (run-to-run noise 0.07–1.49), mean 151.6 → 152.6, the top half of the
   screen's spectrum +3 to +6 %, 0 `VUID-`. ⚠️ Three runs in nine started at ANOTHER camera pose (framing shifted, the
   image 43–56 apart): compare `sponza` captures only after checking the framing.

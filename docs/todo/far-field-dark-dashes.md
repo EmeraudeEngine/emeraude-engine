@@ -13,8 +13,8 @@ tags: [sampling, mipmaps, cross-platform-bench, defect]
 ## Why
 
 Seen on 2026-09-23 by the macOS (Apple M2, MoltenVK), Windows (RTX 3060) and Linux (RTX 3070 Ti) sessions, in
-projet-alpha's `relief` demo, modes 0, 1 and 2 alike: a band of dark horizontal dashes over the
-far ground just under the horizon line. On a 2560×1440 frame of the new spawn (mode 1) it starts right under the
+projet-alpha's `relief` demo, its three `technique` values alike: a band of dark horizontal dashes over the
+far ground just under the horizon line. On a 2560×1440 frame of the new spawn (`technique=parallax`) it starts right under the
 horizon (row ≈ 333) and fades over about 80 rows, with a dark fan converging on the vanishing point. A wrong image on
 every device: a defect. It is the part of the former AMD item that can be worked without an AMD machine; the AMD-only
 sampling difference stays in `amd-far-field-texture-sampling-difference` (parked).

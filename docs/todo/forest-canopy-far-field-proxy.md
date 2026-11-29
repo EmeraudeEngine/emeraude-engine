@@ -45,7 +45,7 @@ the land is bare beyond.
 
 ## What remains (when unparked)
 
-1. **Measure first**: what the 37 335 imposter visuals cost. A/B with `terrain` option 5 = 1 (no
+1. **Measure first**: what the 37 335 imposter visuals cost. A/B with `terrain imposters=false` (no
    imposters) gives the ceiling of the gain. At the spawn pose, SSGI (7.5 ms) and the shadow cascades
    (2.9 ms) outweigh the scene pass (4-6 ms).
 2. State of the art before coding: Unreal's HLOD (Hierarchical LOD: proxy mesh + baked material) and
