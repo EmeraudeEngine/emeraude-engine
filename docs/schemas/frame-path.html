@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emeraude Frame Path</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<!--
+	The path of a frame on one page, for a human reader: from the scene graph the logic thread moves to the pixel the
+	swap-chain presents. Five views: the path step by step, the images the frame writes and reads, what a switch adds
+	or removes, the threads and where the frame waits, the open points.
+	Engine only: an application appears as the plug points the engine gives it, nothing more.
+
+	MAINTENANCE: this file is documentation like any other docs/ file (docs/schemas/README.md). The DATA section of the
+	script is the map: PHASES and STAGES (the path, and which image each stage writes and reads), IMAGES, SWITCHES,
+	LANES and SYNCS (the threads and the waits), NOTES. A change to the order of a frame, to a pass, to an attachment
+	or its format, to a switch that adds or removes a pass, to a wait or a hand-off between threads updates that data
+	in the same session. Code references are SYMBOLS (file + function), never line numbers. The visual language
+	(tokens, layout, drawer) is the lifecycle map's, its stylesheet is copied here.
+	Written from the code on 2026-11-29 (engine develop).
+	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
+	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
+-->
+<style>
+	/* Layout: sticky tab bar; a view area beside a detail drawer (stacked under 1100 px). Every view is drawn from the same data. */
+	:root {
+		--bg: #f3f6f4;
+		--surface: #ffffff;
+		--sunk: #e8eeeb;
+		--fg: #142019;
+		--muted: #59675f;
+		--faint: #a9b7b0;
+		--line: #d0dbd5;
+		--accent: #0a7a54;
+		--accent-soft: #d8f0e5;
+		--hook: #9a5b00;
+		--hook-soft: #fcefd5;
+		--fatal: #b42318;
+		--fatal-soft: #fde6e3;
+		--warn: #946200;
+		--warn-soft: #fbf1d3;
+		--info: #3b5e8c;
+		--info-soft: #e1eaf6;
+		--t-main: #0a7a54;
+		--t-logic: #2a5db5;
+		--t-render: #7b3cb3;
+		--t-pool: #b3561a;
+		--t-own: #52615a;
+		--sel: #e0a100;
+		--font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+		--font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+		--font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) {
+			--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+			--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+			--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+			--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+			color-scheme: dark;
+		}
+	}
+	:root[data-theme="dark"] {
+		--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+		--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+		--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+		--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+		color-scheme: dark;
+	}
+	* { box-sizing: border-box; }
+	html { scroll-padding-top: 64px; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.55 var(--font-body); }
+	body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+	.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+	.inner { max-width: 1560px; margin: 0 auto; }
+	h1, h2, h3, h4 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+	h1 { font-size: 1.7rem; letter-spacing: -0.01em; }
+	h2 { font-size: 1.2rem; }
+	h3 { font-size: 1rem; }
+	h4 { font-size: 0.9rem; }
+	p { margin: 0; max-width: 78ch; }
+	code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+	a { color: var(--accent); }
+	:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+	.eyebrow { font: 600 0.7rem/1 var(--font-body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+	.muted { color: var(--muted); }
+
+	header.top { padding-block: 22px 14px; }
+	header.top .inner { display: grid; gap: 8px; }
+	nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+	nav.tabs .inner { display: flex; gap: 2px; overflow-x: auto; }
+	nav.tabs a { flex: none; text-decoration: none; color: var(--muted); font: 500 0.88rem/1 var(--font-body); padding: 14px 12px 12px; border-bottom: 3px solid transparent; }
+	nav.tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+	nav.tabs a:hover { color: var(--fg); }
+
+	.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding-block: 20px 60px; align-items: start; }
+	.view { display: grid; gap: 16px; min-width: 0; }
+	.view-head { display: grid; gap: 6px; }
+	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+	.scroll { overflow-x: auto; }
+	.pad { padding: 14px 16px; }
+	.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	.btn { all: unset; cursor: pointer; font: 500 0.82rem/1 var(--font-body); padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+	.btn:hover { border-color: var(--accent); }
+	.btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+	.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); align-items: center; }
+	.sw { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+	/* Drawer. */
+	aside.drawer { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 62px); max-height: calc(100vh - 80px); overflow-y: auto; }
+	aside.drawer .pad { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+	aside.drawer table { table-layout: fixed; }
+	aside.drawer table code { overflow-wrap: anywhere; }
+	aside.drawer td:last-child { width: 92px; }
+	.d-title { display: grid; gap: 4px; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chip { all: unset; cursor: pointer; font: 500 0.76rem/1.2 var(--font-mono); padding: 5px 7px; border-radius: 5px; background: var(--sunk); }
+	.chip:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+	.kv { display: grid; grid-template-columns: 6.8em minmax(0, 1fr); gap: 6px 10px; font-size: 0.88rem; margin: 0; }
+	.kv dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 3px; }
+	.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+	.inside { display: grid; gap: 8px; }
+	.inside details { border-top: 1px solid var(--line); padding-top: 6px; }
+	.inside summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; }
+	.inside ul { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.84rem; }
+	.badge { display: inline-block; font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+	.b-fatal { background: var(--fatal-soft); color: var(--fatal); }
+	.b-warn { background: var(--warn-soft); color: var(--warn); }
+	.b-error { background: var(--info-soft); color: var(--info); }
+	.b-hook { background: var(--hook-soft); color: var(--hook); }
+	.b-race { background: var(--fatal-soft); color: var(--fatal); }
+	.thread { display: inline-flex; align-items: center; gap: 5px; font: 500 0.75rem/1 var(--font-mono); white-space: nowrap; }
+	.thread::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+	.th-main { color: var(--t-main); } .th-logic { color: var(--t-logic); } .th-render { color: var(--t-render); } .th-pool { color: var(--t-pool); } .th-own { color: var(--t-own); } .th-any { color: var(--muted); }
+
+	/* SVG views. */
+	svg { display: block; font-family: var(--font-mono); }
+	svg text { fill: var(--fg); font-size: 11px; }
+	svg .t-muted { fill: var(--muted); }
+	svg .clickable { cursor: pointer; }
+	.g-band { fill: var(--sunk); }
+	.g-band-alt { fill: var(--surface); }
+	.g-band-label { font: 600 10.5px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; fill: var(--muted); }
+	.g-row-label { font-size: 11px; }
+	.g-group { font: 600 10px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.g-grid { stroke: var(--line); stroke-width: 1; }
+	.bar-primary { fill: var(--accent); }
+	.bar-secondary { fill: var(--info); }
+	.bar-sub { fill: var(--info); fill-opacity: 0.55; }
+	.bar-app { fill: var(--hook); }
+	.bar-thread-main { fill: var(--t-main); } .bar-thread-logic { fill: var(--t-logic); } .bar-thread-render { fill: var(--t-render); }
+	.bar-thread-pool { fill: var(--t-pool); } .bar-thread-own { fill: var(--t-own); }
+	.bar-optional { fill-opacity: 0.3; stroke-dasharray: 3 2; stroke-width: 1.2; stroke: var(--t-own); }
+	.mk-hook { fill: var(--hook); }
+	.mk-notify { fill: var(--accent); }
+	.mk-mark { fill: var(--muted); }
+	.cursor { stroke: var(--sel); stroke-width: 2; }
+	.col-hit { fill: transparent; cursor: pointer; }
+	.col-hit:hover { fill: var(--sel); fill-opacity: 0.15; }
+	.row-hit { fill: transparent; cursor: pointer; }
+	.row-hit:hover { fill: var(--accent); fill-opacity: 0.07; }
+	.row-hit.row-sel { fill: var(--sel); fill-opacity: 0.2; }
+
+	.n-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+	.n-label { font: 600 12px var(--font-body); }
+	.n-sub { font-size: 9.5px; fill: var(--muted); }
+	.node { transition: opacity 0.25s; }
+	.node.unborn { opacity: 0.3; }
+	.node.unborn .n-box { stroke-dasharray: 4 3; }
+	.node.alive .n-box { stroke: var(--accent); }
+	.node.now .n-box { stroke: var(--sel); stroke-width: 3; fill: var(--accent-soft); }
+	.node.dead { opacity: 0.25; }
+	.node.dead .n-box { fill: var(--sunk); }
+	.node.selected .n-box { stroke: var(--sel); stroke-width: 3.5; }
+	.edge { fill: none; stroke: var(--faint); stroke-width: 1.3; }
+	.edge.ps { stroke-opacity: 0.5; stroke-dasharray: 2 3; }
+	.edge.back { stroke: var(--warn); stroke-width: 2; }
+	.edge.hl { stroke: var(--sel); stroke-width: 2.6; stroke-opacity: 1; }
+	.tdot { stroke: var(--surface); stroke-width: 1.5; }
+	.tdot.unborn, .tdot.dead { fill: var(--line); } .tdot.alive { fill: var(--t-own); } .tdot.now { fill: var(--sel); }
+	.ps-box { fill: var(--sunk); stroke: var(--line); }
+
+	.m-line { fill: none; stroke-width: 7; stroke-linecap: round; }
+	.m-main { stroke: var(--t-main); } .m-logic { stroke: var(--t-logic); } .m-render { stroke: var(--t-render); } .m-pool { stroke: var(--t-pool); } .m-own { stroke: var(--t-own); }
+	.m-loop { fill: none; stroke-width: 2; stroke-dasharray: 4 4; }
+	.st { fill: var(--surface); stroke: var(--fg); stroke-width: 2.2; }
+	.st.hl { fill: var(--sel); }
+	.st-label { font-size: 10px; }
+	.sync-path { fill: none; stroke: var(--fg); stroke-width: 1.2; stroke-dasharray: 5 3; opacity: 0.28; }
+	.sync-path.hl { stroke: var(--sel); opacity: 1; stroke-width: 2.8; }
+	.sync-badge { fill: var(--fg); }
+	.sync-badge.hl { fill: var(--sel); }
+	.sync-badge-text { fill: var(--bg); font: 600 9.5px var(--font-body); pointer-events: none; }
+	.m-seg { font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.m-seg-line { stroke: var(--line); stroke-dasharray: 2 4; }
+	.m-lane-label { font: 600 11px var(--font-body); }
+
+	/* Lists. */
+	.sync-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+	.sync-item { all: unset; cursor: pointer; display: grid; gap: 4px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
+	.sync-item:hover, .sync-item[aria-pressed="true"] { border-color: var(--sel); }
+	.sync-item b { font-family: var(--font-display); }
+	.flow { display: grid; }
+	.fs { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.fs .rail { display: grid; justify-items: center; grid-template-rows: auto 1fr; }
+	.fs .dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: currentColor; }
+	.fs .dot span { color: var(--bg); font: 600 0.75rem var(--font-mono); }
+	.fs .stem { width: 3px; background: var(--line); min-height: 18px; }
+	.fs:last-child .stem { display: none; }
+	.fs .body { padding-bottom: 14px; display: grid; gap: 3px; min-width: 0; font-size: 0.9rem; }
+	.fs .body .h { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+	.fs .hand { font-size: 0.8rem; color: var(--muted); border-left: 2px dashed var(--line); padding-left: 8px; margin-top: 4px; }
+	.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+	.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+	.svc { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.svc:hover, .svc[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+	.svc-card[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card .head { all: unset; cursor: pointer; display: grid; gap: 4px; }
+	.svc-card .head:hover b { text-decoration: underline; }
+	.svc-card details { border-top: 1px solid var(--line); padding-top: 5px; }
+	.svc-card summary { cursor: pointer; font-weight: 600; font-size: 0.84rem; }
+	.svc-card summary small { font-weight: 400; color: var(--muted); }
+	.svc-card ul { margin: 4px 0 2px; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.82rem; }
+	.notes { display: grid; gap: 10px; }
+	.note { border-left: 3px solid var(--warn); padding: 10px 14px; display: grid; gap: 4px; background: var(--surface); border-radius: 0 8px 8px 0; }
+	.note.race { border-left-color: var(--fatal); }
+	.stopdoors { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+	.door { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 4px; align-content: start; font-size: 0.84rem; }
+	.door b { font-family: var(--font-display); font-size: 0.95rem; }
+	table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+	th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { font: 600 0.7rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunk); }
+	td.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.caption { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 0.9rem; min-height: 2.6em; margin-top: 10px; }
+	input[type="range"] { flex: 1 1 200px; accent-color: var(--accent); }
+
+	@media (max-width: 1100px) {
+		.layout { grid-template-columns: minmax(0, 1fr); }
+		aside.drawer { position: static; max-height: none; }
+	}
+	@media (max-width: 560px) {
+		.flows { grid-template-columns: minmax(0, 1fr); }
+		.kv { grid-template-columns: minmax(0, 1fr); }
+	}
+	@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+	/* ---- Frame path: the additions to the shared visual language. ---- */
+	.phase { display: grid; gap: 10px; padding: 12px 14px; }
+	.phase-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+	.phase-head b { font-family: var(--font-display); }
+	.phase-head small { color: var(--muted); font-size: 0.82rem; }
+	.strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+	.stg { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 3px; align-content: start; width: 178px; padding: 8px 10px 9px; border: 1.5px solid var(--line); border-left: 5px solid var(--t-own); border-radius: 8px; background: var(--surface); }
+	.stg:hover { border-color: var(--accent); }
+	.stg[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--sel); }
+	.stg.t-logic { border-left-color: var(--t-logic); } .stg.t-render { border-left-color: var(--t-render); } .stg.t-main { border-left-color: var(--t-main); }
+	.stg.cond { border-style: dashed; border-left-style: solid; }
+	.stg.app { background: var(--hook-soft); }
+	.stg.off { opacity: 0.32; }
+	.stg.off .stg-l { text-decoration: line-through; }
+	.stg.add { background: var(--accent-soft); border-color: var(--accent); }
+	.stg.rem { background: var(--fatal-soft); border-color: var(--fatal); }
+	.stg.rem .stg-l { text-decoration: line-through; }
+	.stg.chg { background: var(--warn-soft); border-color: var(--warn); }
+	.stg-top { display: flex; gap: 6px; align-items: center; }
+	.stg-n { font: 500 0.7rem/1 var(--font-mono); color: var(--muted); }
+	.stg-l { font: 600 0.86rem/1.25 var(--font-body); }
+	.stg-sub { font-size: 0.74rem; line-height: 1.3; color: var(--muted); }
+	.tag { display: inline-block; font: 600 0.6rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 3px 5px; border-radius: 4px; white-space: nowrap; }
+	.tag-gpu { background: var(--info-soft); color: var(--info); }
+	.tag-plan { background: var(--warn-soft); color: var(--warn); }
+	.tag-app { background: var(--hook-soft); color: var(--hook); box-shadow: inset 0 0 0 1px var(--hook); }
+	.strip.small .stg { width: auto; padding: 5px 8px; }
+	.strip.small .stg-sub { display: none; }
+	.img-group { display: grid; gap: 0; }
+	.img-group > .eyebrow { padding: 12px 16px 8px; }
+	.img { all: unset; cursor: pointer; box-sizing: border-box; display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(150px, 1fr) minmax(120px, 1.2fr); gap: 4px 14px; align-items: center; padding: 9px 16px; border-top: 1px solid var(--line); font-size: 0.86rem; width: 100%; }
+	.img:hover { background: var(--accent-soft); }
+	.img[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--sel); }
+	.img.off { opacity: 0.35; }
+	.img b { font-family: var(--font-display); }
+	.img .fmt { font: 500 0.76rem/1.3 var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+	.img .bar { height: 9px; border-radius: 3px; background: var(--info); min-width: 2px; }
+	.img .mib { font: 500 0.78rem/1.2 var(--font-mono); white-space: nowrap; }
+	.img .barline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+	.total { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; font-size: 0.9rem; }
+	.total b { font: 600 1.25rem/1 var(--font-display); }
+	.sw-card { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 5px; align-content: start; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.sw-card:hover, .sw-card[aria-pressed="true"] { border-color: var(--sel); }
+	.sw-card[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--sel); }
+	.sw-card b { font-family: var(--font-display); }
+	.sw-card small { color: var(--muted); font-size: 0.8rem; }
+	.sw-card .def { font: 500 0.74rem/1.3 var(--font-mono); }
+	.lg { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; border: 1.5px solid; }
+	.lg-add { background: var(--accent-soft); border-color: var(--accent); } .lg-rem { background: var(--fatal-soft); border-color: var(--fatal); } .lg-chg { background: var(--warn-soft); border-color: var(--warn); }
+	.m-gpu { stroke: var(--info); }
+	.sy-link { fill: none; stroke: var(--fg); stroke-width: 1.3; stroke-dasharray: 5 3; opacity: 0.35; }
+	.sy-link.hl { stroke: var(--sel); opacity: 1; stroke-width: 2.8; }
+	.sy-badge { cursor: pointer; }
+	.sy-badge circle { fill: var(--fg); }
+	.sy-badge.wait circle { fill: var(--fatal); }
+	.sy-badge.hl circle { fill: var(--sel); }
+	.sy-badge text { fill: var(--bg); font: 600 10px var(--font-body); pointer-events: none; }
+	.sy-label { font-size: 9.5px; fill: var(--muted); }
+	.note.todo { border-left-color: var(--info); }
+	.note.found { border-left-color: var(--fatal); }
+	.note.doc { border-left-color: var(--warn); }
+	.note.limit { border-left-color: var(--t-own); }
+	@media (max-width: 760px) {
+		.img { grid-template-columns: minmax(0, 1fr); }
+		.stg { width: calc(50% - 4px); }
+	}
+</style>
+</head>
+<body>
+<header class="top gutter">
+	<div class="inner">
+		<span class="eyebrow">emeraude-engine · docs · schemas</span>
+		<h1>Emeraude Frame Path</h1>
+		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
+			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
+			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
+			code on 2026-11-29; references are symbols, search them.</p>
+	</div>
+</header>
+<nav class="tabs gutter" aria-label="Views">
+	<div class="inner" id="tabs">
+		<a href="#path">The path, step by step</a>
+		<a href="#images">The images</a>
+		<a href="#switches">What a switch adds or removes</a>
+		<a href="#threads">Threads and waits</a>
+		<a href="#notes">Open points</a>
+	</div>
+</nav>
+<div class="gutter">
+	<div class="inner layout">
+		<main class="view" id="view"></main>
+		<aside class="drawer card" id="drawer" aria-live="polite"></aside>
+	</div>
+</div>
+<script>
+"use strict";
+/* =====================================================================================================================
+ * DATA — the map. Text between backticks is shown as code. A code reference is [file, symbol].
+ * ===================================================================================================================== */
+
+/* The phases of a frame, in order. `thread`: logic | render. */
+const PHASES = [
+	{ id: "logic", l: "A logic cycle", thread: "logic", note: "60 times a second, on its own thread, whatever the frame rate." },
+	{ id: "begin", l: "Begin the frame", thread: "render", note: "Before the scene lock: these two may wait a long time." },
+	{ id: "prepare", l: "Take the state, upload it", thread: "render", note: "From here to the end the frame holds the scene's shared lock." },
+	{ id: "offscreen", l: "What the main view samples", thread: "render", note: "Each target is its own command buffer, submitted ahead of the main one." },
+	{ id: "decide", l: "Decide the shape of the frame", thread: "render", note: "No setting chooses the path: the scene and its camera do, every frame." },
+	{ id: "scene", l: "The scene passes", thread: "render", note: "Recorded in the frame's main command buffer." },
+	{ id: "chain", l: "The post-process chain", thread: "render", note: "One slot after the other, each effect reading the previous one's output." },
+	{ id: "final", l: "The final pass, into the swap-chain image", thread: "render", note: "One render pass: the image leaves it ready to present." },
+	{ id: "out", l: "Out", thread: "render", note: "" }
+];
+
+/* The stages of a frame, in order inside their phase.
+ * `phase`: a PHASES id. `gpu`: the stage records GPU work (false = CPU only). `when`: the condition under which the
+ * stage exists (absent = always). `direct`: what becomes of it on the direct path — "same", "none", or a sentence.
+ * `plan`: a neighbouring subject that gets its own plan. `app`: a plug point the APPLICATION fills.
+ * `writes` / `reads`: IMAGES ids. */
+const STAGES = {
+	sceneLogic: { l: "Scene logic", sub: "entities move", phase: "logic", gpu: false, direct: "same",
+		s: "The scene's own cycle: controllers, static entities, nodes, visuals, then the collisions. Entities are refiled in the octrees; the camera pushes its position to every render target it is connected to; the shadow cascades are refitted. Nothing here touches the GPU.",
+		facts: ["A skinned pose is only STAGED here: it is uploaded by the rendering thread, once per rendered frame.", "The cycle has an absolute deadline recomputed from an origin, never accumulated; a late cycle catches up, up to 4 cycles."],
+		code: [["src/Core.cpp", "Core::logicsTask()"], ["src/Scenes/Scene.cpp", "Scene::processLogics()"]] },
+	appLogic: { l: "Application logic", sub: "the application's rules", phase: "logic", gpu: false, app: true, direct: "same",
+		s: "The application's own cyclic update, called between the scene's logic and the publication: what it changes this cycle is drawn from the same published state as the scene's own changes.",
+		facts: ["Shared accesses to the scene only: an exclusive one here is a contract fault."],
+		code: [["src/Core.hpp", "onCoreProcessLogics()"]] },
+	publish: { l: "Publish the state", sub: "one snapshot, three slots", phase: "logic", gpu: false, direct: "same",
+		s: "The logic copies what a frame needs — every entity's coordinates, the lights, each target's view matrices and frustum — into its write slot, then exchanges that slot with the published one in a single atomic operation. The rendering thread never reads a state being written.",
+		facts: ["Three slots: one being written, one published, one being read by the frame. Neither thread waits for the other.", "The logic, the application's logic and the publication are ONE unit: a console command lands between two cycles, never inside one."],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::publishStateForRendering()"], ["src/Scenes/Manager.hpp", "withLogicCycle()"]] },
+
+	fence: { l: "Wait for the frame slot", sub: "the fence of its last use", phase: "begin", gpu: false, direct: "same",
+		s: "The engine keeps one set of per-frame resources per swap-chain image (3 by default). A frame reuses the oldest set, so it first waits for the GPU to finish the frame that used it. Passing the fence is also what retires that old frame: its profiler timings, its screenshot, its video copy are harvested here.",
+		facts: ["Timeout 60 s: a fence that never signals is treated as a lost device, and the engine stops cleanly.", "A swap-chain known to be stale (a resize) drops the frame before this wait."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::beginFrame()"], ["src/Graphics/RendererFrameScope.hpp", "RendererFrameScope"]] },
+	acquire: { l: "Acquire a swap-chain image", sub: "the image this frame presents", phase: "begin", gpu: false, direct: "same",
+		s: "Asks the presentation engine for the next image to draw into. Done BEFORE the scene lock: this wait is not bounded by the engine, and holding the scene's lock across it once froze the main thread for a minute.",
+		facts: ["The index returned addresses a swap-chain image, in an order unrelated to the frame slot.", "An out-of-date swap-chain gives no image: the frame drops and the swap-chain is recreated, inside the scene lock."],
+		code: [["src/Vulkan/SwapChain.cpp", "SwapChain::acquireNextImage()"], ["src/Graphics/Renderer.cpp", "retryDegradedSwapChain()"]] },
+
+	latch: { l: "Take the published state", sub: "one frame, one truth", phase: "prepare", gpu: false, direct: "same",
+		s: "The frame exchanges its read slot with the published one, ONCE. Every pass of the frame — shadow maps, probes, main view — reads that same state, whatever the logic publishes meanwhile. The sub-pixel jitter of the temporal anti-aliasing is chosen right after, so every consumer sees the same jittered projection.",
+		facts: ["A scene the logic has not published yet is not drawn: the frame keeps the overlay, the scene appears one cycle later."],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::beginRenderFrame()"], ["src/Graphics/Renderer.cpp", "Renderer::prepareFrameJitter()"]] },
+	upload: { l: "Upload the frame's data", sub: "views, lights, materials", phase: "prepare", gpu: false, direct: "same",
+		s: "The CPU writes this frame's region of the persistent buffers: each target's view matrices, the lights, the materials and geometries that changed, the wind. After the fence, so no frame still in flight reads what is being written.",
+		facts: ["The overlay uploads its surfaces just before the frame, through staged transfers."],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::updateVideoMemory()"], ["src/Graphics/Renderer.cpp", "Renderer::renderFrame()"]] },
+
+	sky: { l: "Physical sky", sub: "atmosphere tables, environment", phase: "offscreen", gpu: true, when: "The scene's background is a physical sky.", direct: "same", plan: "The physical sky",
+		s: "The sky's precomputation for this frame, in its own command buffer: the atmosphere's tables, the aerial perspective volume, the environment the image-based lighting reads. First, because the probes below draw the sky too.",
+		facts: [],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::renderSkyAtmosphere()"]] },
+	shadows: { l: "Shadow maps", sub: "one submission per map", phase: "offscreen", gpu: true, when: "Shadow mapping is enabled and a light casts shadows.", direct: "same", plan: "Shadows", writes: ["shadowMaps"],
+		s: "Each shadow map is a small frame of its own: its casters are culled against the light's volume, sorted, drawn in one pass per layer (one per cascade), then submitted. Each map signals a semaphore the main submission waits on.",
+		facts: ["A map that is not automatic and not out of date is skipped; so is the map of a light switched off.", "The level of detail of a caster follows its distance to the LIGHT."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::renderShadowMaps()"], ["src/Scenes/Scene.rendering.cpp", "Scene::castShadows()"]] },
+	rtt: { l: "Render-to-textures", sub: "probes, mirrors, bakes", phase: "offscreen", gpu: true, when: "The scene holds a texture or cubemap target.", direct: "same",
+		s: "Every other view of the scene: a reflection probe, a texture a material shows, an imposter bake. Each one is culled and drawn like a main view — opaque, translucent, grab-pass objects in one pass — and submitted.",
+		facts: ["A continuous reflection probe is suspended after one render while a reflection effect of the chain is enabled.", "These targets go through none of the post-process chain."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::renderRenderToTextures()"]] },
+
+	settle: { l: "Settle the chain", sub: "who runs this frame", phase: "decide", gpu: false, direct: "Decides the direct path.",
+		s: "Once per frame, on the rendering thread, the post-process stack is brought in line with what asks for it: the camera's photographic effects, the scene's (clouds, a physical sky, visible light sources, declared water), the console's selection. Then one question: is there anything to run? Yes: the scene is drawn into an internal target and goes through the chain. No: it is drawn straight into the swap-chain image.",
+		facts: ["A change of the set of effects retires the internal target: it is rebuilt with the attachments the new set needs.", "This is the single place where an effect is enabled or disabled: the console records an intent, this thread applies it between two frames.", "The pre-exposure of the frame is fixed here, before anything writes a radiance."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncCameraEffects()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotSelection()"], ["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"], ["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"]] },
+
+	lists: { l: "Cull and sort", sub: "the render lists", phase: "scene", gpu: false, direct: "same",
+		s: "The scene graph becomes seven lists. Candidates come from the rendering octree (or a walk of every node when the scene has none), are tested against the view distance and the frustum, get a level of detail from their screen coverage, and are filed: opaque, translucent, each with or without lighting, and the grab-pass translucents. Opaques are sorted by pipeline, then material, then geometry, then distance; translucents back to front.",
+		facts: ["The ray-traced lists are separate: a range around the camera, no frustum test — a ray leaves the screen.", "A renderable whose programs are not ready is generated here on first use."],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::prepareRender()"], ["src/Scenes/Scene.rendering.cpp", "Scene::populateRenderLists()"], ["src/Scenes/RenderBatch.hpp", "createStateSorted()"]] },
+	tlas: { l: "Acceleration structure", sub: "what rays will hit", phase: "scene", gpu: true, when: "The ray-tracing service runs (lighting lane) and the scene holds traceable geometry.", direct: "same", plan: "The lighting family and its two lanes",
+		s: "The scene's top-level acceleration structure is rebuilt in the frame's command buffer, after the skinned geometries were refitted by a compute pass. The textures the traced effects may sample are mirrored into the global table just before.",
+		facts: ["Recorded, never waited for: no CPU stall."],
+		code: [["src/Scenes/SceneMetaData.cpp", "SceneMetaData::recordTLASBuild()"], ["src/Graphics/BindlessTextureManager.hpp", "syncTextureSet()"]] },
+	cloudShadow: { l: "Cloud shadow map", sub: "what the clouds hide from the sun", phase: "scene", gpu: true, when: "The scene holds clouds and a sun.", direct: "same", writes: ["cloudShadow"],
+		s: "The shadow the cloud layer casts on the ground, computed before the scene pass so the lit materials of this very frame read it.",
+		facts: [],
+		code: [["src/Scenes/Scene.lighting.cpp", "Scene::recordCloudShadowMap()"]] },
+	opaque: { l: "Opaque pass", sub: "fills the G-buffer", phase: "scene", gpu: true, direct: "Drawn in the swap-chain's own pass: colour and depth only, multisampled when asked.", reads: ["shadowMaps", "cloudShadow"], writes: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "depth"],
+		s: "The scene pass opens and clears every attachment. Opaque geometry is drawn once and writes, in one go, its lit colour and what the later stages need of the surface: normal, material properties, base colour, motion. The background (the sky) is an opaque object like another. There is no depth pre-pass.",
+		facts: ["A light with shadows or a projection gets its own forward pass over the batches it lights; the others are resolved after the pass, below.", "The G-buffer is not a deferred renderer's: the colour is already lit here."],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderOpaque()"], ["src/Scenes/Scene.rendering.cpp", "Scene::renderLightedSelection()"]] },
+	deferred: { l: "Deferred lights", sub: "many small lights, one pass", phase: "scene", gpu: true, when: "The scene holds point or spot lights without shadow nor projection, and the G-buffer is complete.", direct: "none", plan: "The lighting family and its two lanes", reads: ["normals", "matProps", "albedo", "depth"], writes: ["color"],
+		s: "The scene pass is CUT. A compute pass sorts the lights into 16-pixel screen tiles, then one full-screen draw adds their light to the scene colour from the G-buffer. The pass then resumes, loading every attachment back, for the translucent half.",
+		facts: ["Without it each of these lights redraws every batch it reaches.", "Lights out of the frustum or too far are classified once here, and skipped by every later pass of the frame."],
+		code: [["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::prepare()"], ["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::record()"]] },
+	translucent: { l: "Translucent pass", sub: "back to front", phase: "scene", gpu: true, direct: "same", writes: ["color", "reactive"],
+		s: "The blended objects, in the same pass, sorted from the farthest. Last, the regions whose temporal history is invalid this frame are marked in the reactive mask.",
+		facts: [],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderTranslucent()"], ["src/Graphics/Renderer.cpp", "Renderer::markInvalidTemporalHistory()"]] },
+	probes: { l: "Radiance cache", sub: "irradiance probes", phase: "scene", gpu: true, when: "The ray-tracing service runs and the scene holds a probe volume.", direct: "none", plan: "The lighting family and its two lanes",
+		s: "What this frame traces is bound — the structure just built, the scene's buffers — and the irradiance probes are refreshed, before any traced effect reads them.",
+		facts: [],
+		code: [["src/Graphics/RayTracing.cpp", "RayTracing::bindFrame()"], ["src/Graphics/Renderer.cpp", "Renderer::recordIrradianceProbeUpdate()"]] },
+	preChain: { l: "Chain, first half", sub: "indirect light before the glass", phase: "scene", gpu: true, when: "The frame holds grab-pass objects AND an enabled contact-shadow or indirect-diffuse effect.", direct: "none", plan: "The lighting family and its two lanes", reads: ["color", "normals", "matProps", "albedo", "depth"], writes: ["ppGrab", "color"],
+		s: "The frame is cut in two around the glass. The first two slots of the chain run NOW, on the opaque scene, and their result is written back into the scene colour — so that a glass transmits a scene lit by its indirect light.",
+		facts: ["A frame without grab-pass objects is not cut and pays nothing."],
+		code: [["src/Graphics/EffectSlot.hpp", "isPreTranslucencySlot()"], ["src/Graphics/PostProcessor.cpp", "PostProcessor::recordWriteBack()"]] },
+	grab: { l: "Material grab", sub: "the scene, as a texture", phase: "scene", gpu: true, when: "The frame holds grab-pass objects (refraction, transmission).", direct: "Copies the swap-chain image instead.", reads: ["color", "depth"], writes: ["matGrab"],
+		s: "The scene drawn so far is copied into a texture with its mip chain, so the next pass can sample what is behind a glass, blurred by its roughness.",
+		facts: ["Armed by need: nothing is copied in a frame without such an object."],
+		code: [["src/Graphics/GrabPass.cpp", "GrabPass::recordBlit()"]] },
+	tgb: { l: "Grab-pass objects", sub: "glass, water", phase: "scene", gpu: true, when: "The frame holds grab-pass objects.", direct: "same", reads: ["matGrab"], writes: ["color"],
+		s: "The translucents that refract or transmit, in a second pass over the same attachments (loaded, not cleared), sampling the copy above.",
+		facts: [],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderTranslucentGB()"]] },
+	selDepth: { l: "Selection depth", sub: "the highlighted entities alone", phase: "scene", gpu: true, when: "An entity is highlighted.", direct: "same", writes: ["selDepth"],
+		s: "The depth of the highlighted entities, alone, through the main camera: the source of the outline drawn in the final pass.",
+		facts: [],
+		code: [["src/Graphics/SelectionOutline.cpp", "SelectionOutline::recordDepth()"]] },
+
+	ppGrab: { l: "Hand the scene to the chain", sub: "a copy of every attachment", phase: "chain", gpu: true, direct: "none", reads: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "depth"], writes: ["ppGrab"],
+		s: "The scene colour and each G-buffer attachment present are COPIED into the chain's own images. The chain never samples the scene target itself.",
+		facts: ["Seven full-resolution images are held twice from here to the end of the frame."],
+		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::recordBlit()"]] },
+	lighting: { l: "Lighting family", sub: "slots 1 – 4", phase: "chain", gpu: true, when: "The lighting lane is not None and the slot is enabled.", direct: "none", plan: "The lighting family and its two lanes", reads: ["ppGrab"], writes: ["chainTargets"],
+		s: "Contact shadows, indirect diffuse, reflections, ambient occlusion — in that order. Each slot has a screen-space occupant and a ray-traced one; the lane selects which runs. Neighbouring results are denoised together and combined into the colour in one pass.",
+		facts: ["On an uncut frame the indirect diffuse runs here, after the glass was drawn."],
+		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot"], ["src/Graphics/CombinePass.hpp", "CombinePass"]] },
+	atmos: { l: "Air, clouds, water", sub: "slots 5 – 10", phase: "chain", gpu: true, when: "The scene asks for it: a physical sky, clouds, fog, declared water, a custom effect.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
+		s: "What stands between the camera and the surfaces: aerial perspective, volumetric clouds, volumetric light, fog, the water volume of an underwater view, then the application's custom effects.",
+		facts: ["The custom slot is the only one that holds several effects."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
+	taa: { l: "Temporal anti-aliasing", sub: "slots 11 – 13", phase: "chain", gpu: true, when: "The stack holds it.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
+		s: "The jittered frames are accumulated into a stable image, using the velocity and the reactive mask. The stars and the glints of visible light sources are added after it, so the accumulation does not smear them.",
+		facts: [],
+		code: [["src/Graphics/Effects/Resolve/TAA.hpp", "TAA"]] },
+	camera: { l: "The camera's optics", sub: "slots 14 – 17", phase: "chain", gpu: true, when: "The active camera declares them.", direct: "none", reads: ["chainTargets", "ppGrab"], writes: ["chainTargets"],
+		s: "Depth of field, motion blur, lens flare, veiling glare. The camera is the photographic authority: declaring an effect on it is enough, the stack creates and removes it.",
+		facts: [],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncCameraEffects()"]] },
+	toneMap: { l: "Exposure and tone mapping", sub: "slot 18: light becomes display", phase: "chain", gpu: true, when: "The active camera enables HDR.", direct: "none", plan: "The photometric chain", reads: ["chainTargets"], writes: ["toneMapped"],
+		s: "The last effect in scene light: the radiance is exposed, tone-mapped and encoded for the display, into an 8-bit image. Everything before it works in linear high dynamic range; everything after it in display colours.",
+		facts: ["The overflow census, when enabled, is taken just before this slot.", "Slot 19, after the tone mapping, is reserved: nothing occupies it."],
+		code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMapping"]] },
+
+	finalQuad: { l: "Final effects", sub: "one full-screen draw", phase: "final", gpu: true, direct: "none", reads: ["toneMapped", "chainTargets", "ppGrab"], writes: ["swap"],
+		s: "The chain's output is drawn into the swap-chain image by one full-screen shader, compiled from two lists: the scene's display effects (anti-aliasing, sharpening) then the camera's lens effects (vignetting, grain, grading, the retro looks).",
+		facts: ["However many of these effects there are, they cost one pass.", "If the shader cannot be generated, the image is drawn without them."],
+		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::executeDirectPostProcessEffects()"], ["src/Graphics/Renderer.cpp", "composeFinalPassEffects()"]] },
+	helpers: { l: "Outline, gizmos, helpers", sub: "over the finished image", phase: "final", gpu: true, when: "Something is highlighted, the editor is active, or a debug helper is on.", direct: "same", reads: ["selDepth", "ppGrab"], writes: ["swap"],
+		s: "The selection outline, the debug paths, the compass, the editor's gizmos — in display colours, after the tone mapping: neither exposed nor blurred by what precedes.",
+		facts: [],
+		code: [["src/Graphics/SelectionOutline.cpp", "SelectionOutline::recordComposite()"], ["src/Scenes/Editor/Manager.cpp", "Manager::render()"]] },
+	ui: { l: "The overlay", sub: "the application's interface", phase: "final", gpu: true, app: true, direct: "same", writes: ["swap"],
+		s: "The application's screens — a web view, panels, a pointer — composed last, on top of everything. The pass ends with the image in the layout the presentation expects.",
+		facts: [],
+		code: [["src/Overlay/Manager.cpp", "Manager::render()"]] },
+
+	capture: { l: "Screenshot and video", sub: "a copy inside the frame", phase: "out", gpu: true, when: "A capture is armed or a recording runs.", direct: "same", reads: ["swap"],
+		s: "The finished image, interface included, is copied to a buffer in the same command buffer, while the engine still owns it. The files are written later, off this thread, once the frame slot is retired.",
+		facts: ["Never a separate submission after the present: nothing would order it after this frame."],
+		code: [["src/Graphics/FrameCapture.cpp", "FrameCapture::recordCopy()"], ["src/Graphics/Recorder.cpp", "recordFrameCopy()"]] },
+	submit: { l: "Submit", sub: "one batch to the GPU", phase: "out", gpu: false, direct: "same",
+		s: "The main command buffer goes to the graphics queue. It waits for the swap-chain image, for every offscreen target submitted above, and for the uploads still running; it signals the present and the frame slot's fence.",
+		facts: ["The CPU does not wait here: the GPU works while the next frame is prepared."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::renderFrame()"]] },
+	present: { l: "Present", sub: "the pixel reaches the screen", phase: "out", gpu: false, direct: "same", reads: ["swap"],
+		s: "The image is handed to the presentation engine. Whether this call waits for the display depends on the present mode chosen at start.",
+		facts: ["A window-less run presents into an engine-owned swap-chain of 2 or 3 images: the same frame, no display."],
+		code: [["src/Vulkan/SwapChain.cpp", "SwapChain::present()"], ["src/Vulkan/SwapChain.cpp", "SwapChain::choosePresentMode()"]] },
+	limiter: { l: "Frame limiter", sub: "sleep to the frame's deadline", phase: "out", gpu: false, when: "A frame-rate limit is set.", direct: "same",
+		s: "When a limit is set, the thread sleeps for the rest of the frame's duration, measured from the beginning of the frame.",
+		facts: [],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::applyFrameRateLimit()"]] }
+};
+
+/* The images of a frame. `group`: target (the internal scene target) | copy | chain | swap | offscreen.
+ * `bpp`: bytes per pixel. `scale`: of the swap-chain extent. `count`: how many are held. `mips`: a full mip chain.
+ * `fixed`: [width, height] when the size does not follow the window. `spine`: counted in the reference total.
+ * Writers and readers are derived from STAGES. */
+const IMAGES = {
+	color: { l: "Scene colour", group: "target", format: "R16G16B16A16_SFLOAT", bpp: 8, scale: 1, count: 1, spine: true,
+		when: "Half-float when a stage of the chain needs HDR (a camera with HDR); otherwise the swap-chain's format.",
+		s: "The lit scene, in linear radiance. Written by the scene passes, by the deferred lights, and by the first half of the chain on a cut frame.", code: [["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"]] },
+	normals: { l: "Normals", group: "target", format: "R16G16B16A16_SFLOAT", bpp: 8, scale: 1, count: 1, spine: true,
+		when: "An effect of the stack needs normals — or anything listed after them.",
+		s: "View-space normals. The attachment order is fixed (colour, normals, material properties, albedo, velocity): asking for one forces every one before it.", code: [["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"]] },
+	matProps: { l: "Material properties", group: "target", format: "R8G8B8A8_UNORM", bpp: 4, scale: 1, count: 1, spine: true,
+		when: "An effect needs them, or the albedo, or the velocity.",
+		s: "Per-pixel surface properties the effects modulate by.", code: [["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"]] },
+	albedo: { l: "Albedo", group: "target", format: "R8G8B8A8_SRGB", bpp: 4, scale: 1, count: 1, spine: true,
+		when: "An effect needs it, or the velocity.",
+		s: "The surface's base colour, and in alpha its diffuse weight.", code: [["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"]] },
+	velocity: { l: "Velocity", group: "target", format: "R16G16_SFLOAT", bpp: 4, scale: 1, count: 1, spine: true,
+		when: "A temporal effect is in the stack (anti-aliasing, traced indirect light, motion blur).",
+		s: "Screen-space motion of each pixel since the previous frame.", code: [["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"]] },
+	reactive: { l: "Reactive mask", group: "target", format: "R8_UNORM", bpp: 1, scale: 1, count: 1, spine: true,
+		when: "With the velocity.",
+		s: "How far the temporal passes must distrust their history at a pixel. The layout a future upscaler expects.", code: [["src/Graphics/Renderer.cpp", "Renderer::markInvalidTemporalHistory()"]] },
+	depth: { l: "Depth", group: "target", format: "D32_SFLOAT", bpp: 4, scale: 1, count: 1, spine: true,
+		when: "Always. The swap-chain's depth format: 32 bits, no stencil, by default.",
+		s: "The scene's depth. One sample: the internal target is never multisampled.", code: [["src/Graphics/SceneRenderTarget.cpp", "SceneRenderTarget"]] },
+	ppGrab: { l: "The chain's copy", group: "copy", format: "the scene target's, attachment by attachment", bpp: 33, scale: 1, count: 1, spine: true,
+		when: "Whenever the chain runs.",
+		s: "A second copy of the colour and of every G-buffer attachment present, owned by the post-processor: what every effect samples.", code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::recordBlit()"]] },
+	matGrab: { l: "Material grab", group: "copy", format: "the scene colour's + depth", bpp: 8, scale: 1, count: 1, mips: true, extra: 4, spine: false,
+		when: "Created with the renderer; filled only in a frame with grab-pass objects.",
+		s: "The scene colour with a full mip chain, and its depth, for refraction and transmission.", code: [["src/Graphics/GrabPass.hpp", "GrabPass"]] },
+	chainTargets: { l: "Combine targets", group: "chain", format: "R16G16B16A16_SFLOAT", bpp: 8, scale: 1, count: 2, spine: true,
+		when: "Whenever grouped effects are combined into the colour.",
+		s: "Two images the grouped effects are combined into, alternately. Each effect of the chain also owns its output and its working images — traces, histories, half-resolution blurs: they belong to the plans of the lighting family and of the GPU memory budget, and are NOT counted here.", code: [["src/Graphics/CombinePass.hpp", "CombinePass"]] },
+	toneMapped: { l: "Tone-mapped image", group: "chain", format: "R8G8B8A8_UNORM", bpp: 4, scale: 1, count: 1, spine: true,
+		when: "The camera enables HDR.",
+		s: "The first image in display colours.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMappingOutput"]] },
+	swap: { l: "Swap-chain images", group: "swap", format: "B8G8R8A8_UNORM", bpp: 4, scale: 1, count: 3, extra: 4, spine: true,
+		when: "Always. `_SRGB` when `Core/Video/EnableSRGB` is set; 3 images with triple buffering, when the driver allows.",
+		s: "What is presented. The swap-chain also keeps a depth image: the direct path draws the scene with it; on the internal path it is not the scene's depth.", code: [["src/Vulkan/SwapChain.cpp", "SwapChain"]] },
+	shadowMaps: { l: "Shadow maps", group: "offscreen", format: "D32_SFLOAT", bpp: 4, count: 1, sized: "per light",
+		when: "One per shadow-casting light; several layers for a cascaded one.",
+		s: "Depth seen from a light. The resolution is each light's own.", code: [["src/Graphics/RenderTarget/ShadowMap.hpp", "ShadowMap"]] },
+	cloudShadow: { l: "Cloud shadow map", group: "offscreen", format: "R16G16B16A16_SFLOAT", bpp: 8, count: 1, fixed: [1024, 1024],
+		when: "The scene holds clouds and a sun.",
+		s: "What the clouds hide from the sun, seen from above. Its resolution is a setting.", code: [["src/Graphics/CloudShadowMap.hpp", "CloudShadowMap"]] },
+	selDepth: { l: "Selection depth", group: "offscreen", format: "D32_SFLOAT", bpp: 4, scale: 1, count: 1,
+		when: "An entity is highlighted.",
+		s: "The depth of the highlighted entities alone.", code: [["src/Graphics/SelectionDepthTarget.hpp", "SelectionDepthTarget"]] }
+};
+const IMAGE_GROUPS = [
+	["target", "The internal scene target", "One colour and up to six more attachments, all at the window's size, one sample each."],
+	["copy", "Copies of the scene", "The chain and the glass never sample an image being drawn: they sample a copy."],
+	["chain", "Inside the chain", "Only what the chain itself owns. Each effect's own images are not on this page."],
+	["swap", "The swap-chain", ""],
+	["offscreen", "Sampled by the main view", "Their size does not follow the window."]
+];
+const RESOLUTIONS = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [5120, 2880]];
+
+/* What adds or removes a stage. `by`: launch (a setting read at start) | live (a console command, between two frames)
+ * | scene | camera. `def`: its default. `adds` / `removes` / `changes`: STAGES ids, relative to the reference frame.
+ * The reference frame: default settings, a scene with a camera that enables HDR — the internal path. */
+const SWITCHES = [
+	{ id: "nochain", by: "scene", l: "Nothing to post-process", def: "the direct path", removes: ["deferred", "probes", "preChain", "ppGrab", "lighting", "atmos", "taa", "camera", "toneMap", "finalQuad"], changes: ["settle", "opaque", "grab"],
+		s: "A scene whose stack is empty, seen through a bare camera, takes the DIRECT path: drawn straight into the swap-chain image, it pays for no internal target, no copy, no chain. It is also the only path that can be multisampled.",
+		facts: ["The master switch (`setPostProcessorEnabled`, on by default) only ALLOWS post-processing; this decides whether there is any.", "A photometric scene on this path has no exposure and no tone mapping: it clips to white."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::renderFrameDirect()"]] },
+	{ id: "hdr", by: "camera", l: "The camera enables HDR", def: "off — the application's choice", adds: ["toneMap"], changes: ["settle"],
+		s: "The scene colour becomes half-float and the tone mapping appears at the end of the chain. A chain is created for a scene that never built one: the camera is enough.",
+		facts: ["Without it, with other effects, the scene colour has the swap-chain's 8-bit format."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::requiresHDR()"]] },
+	{ id: "optics", by: "camera", l: "The camera declares optics", def: "none", adds: ["camera"],
+		s: "Depth of field, motion blur, glare: each one declared on the camera becomes an effect of the chain. Lens effects (vignetting, grain) cost nothing more: they join the final draw.",
+		facts: ["Depth of field and motion blur are also ALLOWED or not by a setting read at start (off by default)."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncCameraEffects()"]] },
+	{ id: "lane", by: "launch", l: "Lighting lane: ray tracing", def: "`ScreenSpace` (`Auto` in a high-quality build)", key: "Core/Graphics/PostProcessing/LightingLane", adds: ["tlas", "probes"], changes: ["lighting", "lists"],
+		s: "The ray-tracing service is started for the whole session: acceleration structures are built, the radiance cache is refreshed, and the four lighting slots run their traced occupant. In the screen-space lane none of this exists.",
+		facts: ["The console can switch the SELECTED lane while running, but only a session started with ray tracing has anything to trace.", "A slot that cannot trace falls back to its screen-space sibling after 120 frames.", "`None` runs no lighting slot at all."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::installLightingFamily()"]] },
+	{ id: "shadowsOff", by: "live", l: "Shadow maps off", def: "on", key: "Core/Graphics/ShadowMapping/Enabled", removes: ["shadows"], changes: ["opaque"],
+		s: "No shadow map is rendered, nor its data uploaded. The same console switch also stops the render-to-textures.",
+		facts: [],
+		code: [["src/Graphics/Renderer.hpp", "toggleOffscreenRendering()"]] },
+	{ id: "deferredOff", by: "live", l: "Deferred lights off", def: "on", key: "Core/Graphics/DeferredPunctualLights/Enabled", removes: ["deferred"], changes: ["opaque", "translucent"],
+		s: "The scene pass is no longer cut: every small light gets its own forward pass over each batch it reaches. The A/B of the two paths, same frame.",
+		facts: [],
+		code: [["src/Graphics/Renderer.console.cpp", "setDeferredPunctualLights"]] },
+	{ id: "glass", by: "scene", l: "The frame holds a grab-pass object", def: "none", adds: ["grab", "tgb", "preChain"],
+		s: "A refracting or transmitting material brings the copy of the scene and its own pass — and cuts the chain in two when indirect light is enabled, so the glass transmits it.",
+		facts: ["The cut is a setting read at start (`CutFrameAroundTranslucency`, on): off, the frame is never cut."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::renderFrameWithInternal()"]] },
+	{ id: "physicalSky", by: "scene", l: "The background is a physical sky", def: "none", adds: ["sky", "atmos"],
+		s: "The sky's precomputation runs ahead of the frame, and its aerial perspective joins the chain — stack or not: placing the sky is enough.",
+		facts: [],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::renderSkyAtmosphere()"]] },
+	{ id: "clouds", by: "scene", l: "The scene holds clouds", def: "none", adds: ["cloudShadow", "atmos"],
+		s: "The clouds' shadow map before the scene pass, the volumetric clouds in the chain.",
+		facts: [],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
+	{ id: "mdi", by: "launch", l: "Multi-draw indirect", def: "off", key: "Core/Graphics/MDI/Enabled", changes: ["opaque"],
+		s: "The unlit opaque list is drawn as a few indirect batches built on the CPU instead of one draw per object.",
+		facts: ["It covers the unlit opaque list only; sprites, the background and adaptive geometries are still drawn one by one."],
+		code: [["src/Graphics/MDI/BatchBuilder.cpp", "BatchBuilder::buildBatches()"]] },
+	{ id: "msaa", by: "launch", l: "Multisampling", def: "1 sample", key: "Core/Video/Framebuffer/Samples", changes: ["opaque"],
+		s: "Applies to the swap-chain's own pass, so to the DIRECT path only: the internal target is always one sample, and the chain relies on temporal anti-aliasing.",
+		facts: [],
+		code: [["src/Vulkan/SwapChain.cpp", "SwapChain"]] },
+	{ id: "present", by: "launch", l: "Vertical sync and triple buffering", def: "both on", key: "Core/Video/EnableVSync", changes: ["present", "fence", "acquire"],
+		s: "Together they choose the present mode and the number of swap-chain images — which is also the number of frames in flight. On + on: mailbox (the present never waits), else relaxed FIFO, else FIFO.",
+		facts: ["Vertical sync without triple buffering: FIFO, the present waits for the display.", "No vertical sync: immediate, when the driver has it.", "Read once, when the swap-chain is created."],
+		code: [["src/Vulkan/SwapChain.cpp", "SwapChain::choosePresentMode()"]] },
+	{ id: "limit", by: "launch", l: "A frame-rate limit", def: "0 — none", key: "Core/Video/FrameRateLimit", adds: ["limiter"],
+		s: "The rendering thread sleeps at the end of each frame.",
+		facts: [],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::applyFrameRateLimit()"]] },
+	{ id: "capture", by: "live", l: "A capture is armed", def: "none", adds: ["capture"],
+		s: "A screenshot, a temporal capture or a video recording adds a copy of the finished image to the frame.",
+		facts: [],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::captureFrames()"]] }
+];
+const BY = { launch: ["A setting, read at start", "Changing it needs a restart."], live: ["A switch, live", "Applied between two frames."], scene: ["The scene decides", "By what it holds, every frame."], camera: ["The camera decides", "By what it declares, every frame."] };
+
+/* The threads, and where the frame waits or crosses. `lanes`: LANES ids ([a] = on one lane, [a, b] = between two).
+ * `x`: position in the 1180-wide drawing. `kind`: wait (the CPU may block) | handoff (data crosses, nobody waits)
+ * | lock. */
+const LANES = [
+	{ id: "main", l: "Main thread", sub: "window events, console", cls: "m-main", y: 60 },
+	{ id: "logic", l: "Logic thread", sub: "60 cycles a second", cls: "m-logic", y: 150 },
+	{ id: "render", l: "Rendering thread", sub: "one frame after the other", cls: "m-render", y: 240 },
+	{ id: "gpu", l: "GPU", sub: "runs what was submitted", cls: "m-gpu", y: 330 },
+	{ id: "pool", l: "Workers", sub: "thread pool, encoder", cls: "m-pool", y: 410 }
+];
+const SYNCS = [
+	{ id: "gate", l: "On-demand gate", kind: "wait", lanes: ["render"], x: 150,
+		s: "With no active scene and on-demand rendering, the thread sleeps until something asks for a redraw. An active scene bypasses it: it is drawn continuously.",
+		facts: ["A safety re-check every 1/60 s picks up what nothing signals: an armed capture, a recording."], code: [["src/Core.cpp", "Core::requestRedraw()"]] },
+	{ id: "fence", l: "The frame slot's fence", kind: "wait", lanes: ["render", "gpu"], x: 250,
+		s: "The frame waits for the GPU to finish the frame that last used its slot. This is where a GPU that cannot keep up slows the CPU down: at most as many frames in flight as swap-chain images.",
+		facts: ["Bounded: 60 s, then the device is declared lost."], code: [["src/Graphics/Renderer.cpp", "Renderer::beginFrame()"]] },
+	{ id: "acquire", l: "Image acquisition", kind: "wait", lanes: ["render", "gpu"], x: 340,
+		s: "Waits for the presentation engine to give an image back. Taken before the scene lock, on purpose.",
+		facts: [], code: [["src/Vulkan/SwapChain.cpp", "SwapChain::acquireNextImage()"]] },
+	{ id: "sceneLock", l: "The scene's shared lock", kind: "lock", lanes: ["main", "render"], x: 440,
+		s: "The frame and the logic cycle each hold the active scene SHARED: they never block each other. An exclusive access — the main thread changing or deleting the scene, a console command — waits for both, and has priority over the next ones.",
+		facts: ["The whole frame is recorded under this lock: a long frame delays a scene change by one frame."], code: [["src/Scenes/Manager.hpp", "withSharedActiveScene()"], ["src/Scenes/Manager.hpp", "withExclusiveActiveScene()"]] },
+	{ id: "cycle", l: "The logic cycle's lock", kind: "lock", lanes: ["main", "logic"], x: 520,
+		s: "A logic cycle — scene, application, publication — is one unit: an exclusive access lands between two cycles.",
+		facts: [], code: [["src/Scenes/Manager.hpp", "withLogicCycle()"]] },
+	{ id: "slots", l: "The published state", kind: "handoff", lanes: ["logic", "render"], x: 620,
+		s: "Three slots and one atomic exchange on each side. The logic never waits for a frame; a frame never waits for the logic; a frame drawn twice between two cycles draws the same state twice.",
+		facts: ["The frame rate and the logic rate are independent."], code: [["src/Scenes/Scene.rendering.cpp", "Scene::beginRenderFrame()"], ["src/Scenes/Scene.rendering.cpp", "Scene::publishStateForRendering()"]] },
+	{ id: "offscreen", l: "Offscreen submissions", kind: "handoff", lanes: ["render", "gpu"], x: 720,
+		s: "The sky, each shadow map and each render-to-texture are submitted as they are recorded; each signals a semaphore. The GPU starts on them while the CPU still records the main view.",
+		facts: [], code: [["src/Graphics/Renderer.cpp", "Renderer::renderShadowMaps()"]] },
+	{ id: "submit", l: "The main submission", kind: "handoff", lanes: ["render", "gpu"], x: 820,
+		s: "Waits — on the GPU, not on the CPU — for the acquired image, the offscreen targets and the uploads in progress.",
+		facts: [], code: [["src/Graphics/Renderer.cpp", "Renderer::renderFrame()"]] },
+	{ id: "present", l: "Present", kind: "wait", lanes: ["render", "gpu"], x: 910,
+		s: "Blocks until the display's next refresh in the FIFO modes; returns at once in mailbox and immediate. On a windowed run it also holds the window's surface lock.",
+		facts: ["With no scene and a non-blocking present, the loop paces itself on an absolute deadline instead."], code: [["src/Graphics/Renderer.cpp", "Renderer::isPresentBlocking()"]] },
+	{ id: "limiter", l: "Frame limiter", kind: "wait", lanes: ["render"], x: 985,
+		s: "A sleep, then a short spin, to the frame's deadline. Only when a limit is set.",
+		facts: [], code: [["src/Graphics/Renderer.cpp", "Renderer::applyFrameRateLimit()"]] },
+	{ id: "captureWait", l: "A screenshot's caller", kind: "wait", lanes: ["main", "render"], x: 1045,
+		s: "The thread that asks for a capture — the console, on the main thread — waits until the frames are copied and retired.",
+		facts: [], code: [["src/Graphics/FrameCapture.cpp", "FrameCapture::waitForCompletion()"]] },
+	{ id: "files", l: "Files and encoding", kind: "handoff", lanes: ["render", "pool"], x: 1110,
+		s: "When a frame slot is retired, its capture is handed to the thread pool to be written, its video copy to the encoder's thread. The frame never waits for a file.",
+		facts: [], code: [["src/Graphics/FrameCapture.cpp", "onFrameSlotRetired()"], ["src/Graphics/Recorder.cpp", "encodingThread"]] }
+];
+
+/* What is open. kind: limit (how it is, on purpose or not — a place to decide) | todo (marked in the code)
+ * | found (seen while reading the code for this page; NOT yet confirmed as a defect) | doc (a document that
+ * disagrees with the code). */
+const NOTES = [
+	["limit", "The scene is held twice", "Every attachment of the internal target is copied for the chain: with a full G-buffer that is 33 bytes per pixel, twice, before any effect allocates its own images. The copy is what lets an effect sample the scene while another pass writes it."],
+	["limit", "Asking for one attachment forces the ones before it", "The order is fixed (colour, normals, material properties, albedo, velocity): a stack that only needs the velocity allocates all five. And the need is the union of every occupant FILED in the stack, enabled or not: disabling an effect frees nothing."],
+	["limit", "No resolution scale", "The internal target, the chain and the swap-chain all have the window's size. Some effects work at half resolution on their own; nothing renders the scene below the display size."],
+	["limit", "No HDR display output", "The chain ends in 8 bits, in display colours. The swap-chain is 8-bit BGRA."],
+	["limit", "Frames in flight are fixed at start", "Their number is the swap-chain's image count when the engine starts; recreating the swap-chain keeps it."],
+	["limit", "The whole frame is recorded on one thread", "Culling, sorting and recording run on the rendering thread, target after target. The thread pool takes no part in a frame."],
+	["limit", "Multisampling only exists on the direct path", "A scene with any effect is drawn at one sample."],
+	["todo", "A failed final draw has no answer", "When the final full-screen draw cannot be executed the frame goes on with a warning. The code asks what should really be done."],
+	["todo", "The publication copies everything", "The logic publishes the whole state every cycle; the code notes that only what changed could be copied."],
+	["todo", "Slot 19 is empty", "A slot after the tone mapping is reserved; nothing occupies it."],
+	["found", "Past 4096 draws, multi-draw indirect stops", "The batch builder stops at its capacity; the loop that follows only redraws the kinds it skipped on purpose. Entries beyond the cap would not be drawn. Multi-draw indirect is off by default."],
+	["found", "The translucent sort key converts a negative distance", "Back-to-front order is obtained by negating the distance before converting it to an unsigned key: a conversion the language does not define."],
+	["found", "Multi-draw indirect ignores the level of detail", "Its batches always take the first geometry level."],
+	["doc", "scene-graph-architecture.md describes two buffers", "It names two frames and an atomic swap between members that do not exist: the code has three slots. It also lists the physics first in the logic order; the code resolves collisions last."],
+	["doc", "post-processing-pipeline.md, the camera effects' place", "It says they are inserted before the first effect that runs after the tone mapping; the code orders every effect by its slot."],
+	["doc", "graphics-system.md, the opaque order", "It says front to back; the code sorts by pipeline, material and geometry first."]
+];
+
+/* =====================================================================================================================
+ * RENDERING
+ * ===================================================================================================================== */
+const LOCAL = location.protocol === "file:";
+const GH = { engine: "https://github.com/EmeraudeEngine/emeraude-engine/blob/develop/", base: "https://github.com/EmeraudeEngine/emeraude-base/blob/develop/" };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+function codeHref (f) {
+	if ( f.startsWith("base:") ) { return LOCAL ? "../../dependencies/emeraude-base/" + f.slice(5) : GH.base + f.slice(5); }
+	return LOCAL ? "../../" + f : GH.engine + f;
+}
+function codeList (code) {
+	if ( !code || code.length === 0 ) { return ""; }
+	return `<table><thead><tr><th>Where</th><th>Search</th></tr></thead><tbody>${code.map(([f, sym]) =>
+		`<tr><td><a href="${esc(codeHref(f))}"><code>${esc(f.replace("base:", "emeraude-base/"))}</code></a></td><td><code>${esc(sym)}</code></td></tr>`).join("")}</tbody></table>`;
+}
+const list = items => items && items.length ? `<ul style="margin:0;padding-left:1.1em;display:grid;gap:4px;font-size:0.88rem">${items.map(i => `<li>${md(i)}</li>`).join("")}</ul>` : "";
+const THREAD_NAME = { logic: "logic thread", render: "rendering thread", main: "main thread" };
+const stageIds = Object.keys(STAGES);
+const stageNumber = id => stageIds.indexOf(id) + 1;
+const stageThread = id => PHASES.find(p => p.id === STAGES[id].phase).thread;
+const writersOf = img => stageIds.filter(id => (STAGES[id].writes || []).includes(img));
+const readersOf = img => stageIds.filter(id => (STAGES[id].reads || []).includes(img));
+const onDirect = id => STAGES[id].direct !== "none";
+
+const state = { view: "path", sel: null, shape: "internal", res: 1, sw: null };
+const drawer = document.getElementById("drawer");
+const view = document.getElementById("view");
+function select (sel) { state.sel = sel; renderDrawer(); highlight(); }
+
+/* ---- Sizes ---- */
+function imageBytes (img, w, h) {
+	if ( img.sized ) { return null; }
+	const [iw, ih] = img.fixed ? img.fixed : [w * img.scale, h * img.scale];
+	return (iw * ih * img.bpp * (img.mips ? 4 / 3 : 1) + iw * ih * (img.extra || 0)) * img.count;
+}
+const mib = bytes => bytes === null ? "—" : (bytes / 1048576 >= 100 ? Math.round(bytes / 1048576) : (bytes / 1048576).toFixed(1)) + " MiB";
+
+/* ---- Drawer ---- */
+const stageChips = ids => ids.length ? `<div class="chips">${ids.map(id => `<button class="chip" data-stage="${id}">${stageNumber(id)} · ${esc(STAGES[id].l)}</button>`).join("")}</div>` : `<span class="muted">—</span>`;
+const imageChips = ids => ids && ids.length ? `<div class="chips">${ids.map(id => `<button class="chip" data-image="${id}">${esc(IMAGES[id].l)}</button>`).join("")}</div>` : `<span class="muted">—</span>`;
+function renderDrawer () {
+	const sel = state.sel;
+	let html = "";
+	if ( !sel ) {
+		html = `<div class="d-title"><span class="eyebrow">Nothing selected</span><h2>The idea in one sentence</h2></div>
+			<p>The logic thread publishes a state of the scene; the rendering thread takes the last one, draws it into an internal target, passes it through a chain of effects, and draws the result — with the application's interface on top — into the image it presents.</p>
+			<p class="muted">Pick a stage, an image, a switch or a numbered point to read what it is, when it exists, and where it lives in the code.</p>`;
+	} else if ( sel.type === "stage" ) {
+		const st = STAGES[sel.id], th = stageThread(sel.id);
+		html = `<div class="d-title"><span class="eyebrow">Stage ${stageNumber(sel.id)} · ${esc(PHASES.find(p => p.id === st.phase).l)}</span><h2>${esc(st.l)}</h2>
+			<span class="thread th-${th}">${THREAD_NAME[th]}${st.gpu ? " · records GPU work" : " · CPU only"}</span></div>
+			${st.app ? `<p><span class="badge b-hook">Filled by the application</span></p>` : ""}${st.plan ? `<p><span class="badge b-warn">Its own plan will come</span> <span class="muted">${esc(st.plan)}. Only what enters and leaves is shown here.</span></p>` : ""}
+			<p>${md(st.s)}</p>
+			<dl class="kv"><dt>Exists</dt><dd>${st.when ? md(st.when) : "In every frame."}</dd>
+			<dt>Direct path</dt><dd>${st.direct === "same" ? "The same." : st.direct === "none" ? "Does not exist." : md(st.direct)}</dd>
+			<dt>Reads</dt><dd>${imageChips(st.reads)}</dd><dt>Writes</dt><dd>${imageChips(st.writes)}</dd></dl>
+			${list(st.facts)}${codeList(st.code)}`;
+	} else if ( sel.type === "image" ) {
+		const im = IMAGES[sel.id], [w, h] = RESOLUTIONS[state.res];
+		html = `<div class="d-title"><span class="eyebrow">Image · ${esc(IMAGE_GROUPS.find(g => g[0] === im.group)[1])}</span><h2>${esc(im.l)}</h2></div><p>${md(im.s)}</p>
+			<dl class="kv"><dt>Format</dt><dd><code>${esc(im.format)}</code></dd>
+			<dt>Size</dt><dd>${im.sized ? esc(im.sized) : im.fixed ? im.fixed.join(" × ") : "the window's"}${im.count > 1 ? `, × ${im.count}` : ""}${im.mips ? ", with a mip chain" : ""}</dd>
+			<dt>At ${w} × ${h}</dt><dd>${mib(imageBytes(im, w, h))} <span class="muted">(computed)</span></dd>
+			<dt>Exists</dt><dd>${md(im.when)}</dd>
+			<dt>Written by</dt><dd>${stageChips(writersOf(sel.id))}</dd><dt>Read by</dt><dd>${stageChips(readersOf(sel.id))}</dd></dl>${codeList(im.code)}`;
+	} else if ( sel.type === "switch" ) {
+		const sw = SWITCHES.find(x => x.id === sel.id);
+		html = `<div class="d-title"><span class="eyebrow">${esc(BY[sw.by][0])}</span><h2>${esc(sw.l)}</h2></div><p>${md(sw.s)}</p>
+			<dl class="kv"><dt>Default</dt><dd>${md(sw.def)}</dd>${sw.key ? `<dt>Key</dt><dd><code>${esc(sw.key)}</code></dd>` : ""}
+			<dt>Takes effect</dt><dd>${esc(BY[sw.by][1])}</dd>
+			<dt>Adds</dt><dd>${stageChips(sw.adds || [])}</dd><dt>Removes</dt><dd>${stageChips(sw.removes || [])}</dd><dt>Changes</dt><dd>${stageChips(sw.changes || [])}</dd></dl>
+			${list(sw.facts)}${codeList(sw.code)}`;
+	} else if ( sel.type === "sync" ) {
+		const sy = SYNCS.find(x => x.id === sel.id);
+		const kind = { wait: ["The CPU may wait here", "b-fatal"], handoff: ["A hand-off: nobody waits", "b-error"], lock: ["A lock", "b-warn"] }[sy.kind];
+		html = `<div class="d-title"><span class="eyebrow">Point ${SYNCS.indexOf(sy) + 1}</span><h2>${esc(sy.l)}</h2><span><span class="badge ${kind[1]}">${kind[0]}</span></span></div>
+			<p>${md(sy.s)}</p><dl class="kv"><dt>Between</dt><dd>${sy.lanes.map(id => esc(LANES.find(l => l.id === id).l)).join(" and ")}</dd></dl>${list(sy.facts)}${codeList(sy.code)}`;
+	}
+	drawer.innerHTML = `<div class="pad">${html}</div>`;
+}
+
+/* ---- Stage boxes, shared by the path and the switches views ---- */
+function stageBox (id, mark) {
+	const st = STAGES[id];
+	const cls = ["stg", "t-" + stageThread(id), st.when ? "cond" : "", st.app ? "app" : "", mark || ""].filter(Boolean).join(" ");
+	return `<button class="${cls}" data-stage="${id}" aria-pressed="false"><span class="stg-top"><span class="stg-n">${stageNumber(id)}</span>${st.gpu ? `<span class="tag tag-gpu">GPU</span>` : ""}${st.plan ? `<span class="tag tag-plan">own plan</span>` : ""}${st.app ? `<span class="tag tag-app">application</span>` : ""}</span>
+		<span class="stg-l">${esc(st.l)}</span><span class="stg-sub">${esc(st.sub)}</span></button>`;
+}
+const pathLegend = `<div class="legend"><span><span class="sw" style="background:var(--t-logic)"></span>logic thread</span><span><span class="sw" style="background:var(--t-render)"></span>rendering thread</span>
+	<span><span class="tag tag-gpu">GPU</span> records GPU work</span><span>dashed = exists only under a condition</span><span><span class="tag tag-plan">own plan</span> a box here, a plan later</span><span><span class="tag tag-app">application</span> a plug point</span></div>`;
+
+/* ---- View: the path ---- */
+function renderPath () {
+	const shapes = [["internal", "With a chain — the internal target"], ["direct", "Nothing to post-process — direct"]];
+	view.innerHTML = `<div class="view-head"><h2>The path, step by step</h2><p class="muted">Every stage of one frame, in the order the code runs it. The reference is the engine with its default settings drawing a scene whose camera enables HDR: the scene goes through an internal target and the chain. A scene with nothing to post-process takes the direct path instead.</p></div>
+		<div class="card pad" style="display:grid;gap:10px"><div class="toolbar" role="group" aria-label="Shape of the frame">${shapes.map(([id, l]) => `<button class="btn" data-shape="${id}" aria-pressed="${id === state.shape}">${esc(l)}</button>`).join("")}</div>${pathLegend}</div>
+		${PHASES.map(p => `<div class="card phase"><div class="phase-head"><b>${esc(p.l)}</b><span class="thread th-${p.thread}">${THREAD_NAME[p.thread]}</span><small>${esc(p.note)}</small></div>
+			<div class="strip">${stageIds.filter(id => STAGES[id].phase === p.id).map(id => stageBox(id, state.shape === "direct" && !onDirect(id) ? "off" : "")).join("")}</div></div>`).join("")}`;
+	highlight();
+}
+
+/* ---- View: the images ---- */
+function renderImages () {
+	const [w, h] = RESOLUTIONS[state.res];
+	const sizes = Object.fromEntries(Object.entries(IMAGES).map(([id, im]) => [id, imageBytes(im, w, h)]));
+	const max = Math.max(...Object.values(sizes).filter(v => v !== null));
+	const total = Object.entries(IMAGES).filter(([, im]) => im.spine).reduce((a, [id]) => a + sizes[id], 0);
+	const names = ids => ids.map(id => esc(STAGES[id].l)).join(", ") || "—";
+	const row = ([id, im]) => `<button class="img" data-image="${id}" aria-pressed="false"><span><b>${esc(im.l)}</b><br><span class="fmt">${esc(im.format)}${im.count > 1 ? " × " + im.count : ""}${im.mips ? " + mips" : ""}</span></span>
+		<span class="barline"><span><span class="bar" style="display:block;width:${sizes[id] === null ? 0 : Math.max(1, 100 * sizes[id] / max)}%"></span></span><span class="mib">${im.sized ? esc(im.sized) : mib(sizes[id])}</span></span>
+		<span class="muted" style="font-size:0.8rem">${names(writersOf(id))} <b>→</b> ${names(readersOf(id))}</span></button>`;
+	view.innerHTML = `<div class="view-head"><h2>The images</h2><p class="muted">What one frame of the main view writes and reads, who writes it and who reads it. Sizes are COMPUTED from the format and the extent, not measured — and each effect's own working images are left to the plans of the lighting family and of the GPU memory budget.</p></div>
+		<div class="card pad" style="display:grid;gap:12px"><div class="toolbar" role="group" aria-label="Window size">${RESOLUTIONS.map(([rw, rh], i) => `<button class="btn" data-res="${i}" aria-pressed="${i === state.res}">${rw} × ${rh}</button>`).join("")}</div>
+			<div class="total"><span><b>${mib(total)}</b></span><span class="muted">for the reference frame at ${w} × ${h}: the internal target with every attachment, the chain's copy, the two combine targets, the tone-mapped image, three swap-chain images with their depth.</span></div></div>
+		${IMAGE_GROUPS.map(([g, title, note]) => `<div class="card img-group"><span class="eyebrow">${esc(title)}${note ? ` — <span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(note)}</span>` : ""}</span>
+			${Object.entries(IMAGES).filter(([, im]) => im.group === g).map(row).join("")}</div>`).join("")}`;
+	highlight();
+}
+
+/* ---- View: the switches ---- */
+function renderSwitches () {
+	const sw = state.sw ? SWITCHES.find(x => x.id === state.sw) : null;
+	const mark = id => !sw ? "" : (sw.adds || []).includes(id) ? "add" : (sw.removes || []).includes(id) ? "rem" : (sw.changes || []).includes(id) ? "chg" : "";
+	view.innerHTML = `<div class="view-head"><h2>What a switch adds or removes</h2><p class="muted">Pick a switch: the frame below shows the stages it adds, removes or changes, against the reference frame. Few of them are settings: the scene and its camera shape most of a frame, by what they hold and declare.</p></div>
+		<div class="card pad" style="display:grid;gap:10px"><div class="legend"><span><span class="lg lg-add"></span>added</span><span><span class="lg lg-rem"></span>removed</span><span><span class="lg lg-chg"></span>changed</span><span>${sw ? `<b>${esc(sw.l)}</b>` : "No switch picked: the whole frame."}</span></div>
+			${PHASES.map(p => `<div class="phase-head"><small style="min-width:13em">${esc(p.l)}</small><div class="strip small">${stageIds.filter(id => STAGES[id].phase === p.id).map(id => stageBox(id, mark(id))).join("")}</div></div>`).join("")}</div>
+		${Object.entries(BY).map(([by, [title, note]]) => `<div class="band"><span class="eyebrow">${esc(title)} — <span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(note)}</span></span>
+			<div class="svc-grid">${SWITCHES.filter(s => s.by === by).map(s => `<button class="sw-card" data-switch="${s.id}" aria-pressed="false"><b>${esc(s.l)}</b><span class="def">default: ${md(s.def)}</span>
+				<small>${[(s.adds || []).length && `adds ${s.adds.length}`, (s.removes || []).length && `removes ${s.removes.length}`, (s.changes || []).length && `changes ${s.changes.length}`].filter(Boolean).join(" · ")}</small></button>`).join("")}</div></div>`).join("")}`;
+	highlight();
+}
+
+/* ---- View: threads and waits ---- */
+function threadsSVG () {
+	const laneY = id => LANES.find(l => l.id === id).y;
+	let s = `<svg viewBox="0 0 1180 450" style="width:100%;min-width:900px;height:auto" role="img" aria-label="The threads of a frame and the points where it waits or crosses">`;
+	LANES.forEach(l => { s += `<text class="m-lane-label" x="10" y="${l.y - 14}">${esc(l.l)}</text><text class="sy-label" x="10" y="${l.y + 20}">${esc(l.sub)}</text><path class="m-line ${l.cls}" d="M110,${l.y} L1160,${l.y}" opacity="0.55"/>`; });
+	SYNCS.forEach((sy, i) => {
+		const ys = sy.lanes.map(laneY), y0 = Math.min(...ys), y1 = Math.max(...ys), cy = sy.lanes.length === 1 ? y0 : laneY(sy.lanes[sy.lanes.length - 1] === "render" || sy.lanes[0] === "render" ? "render" : sy.lanes[0]);
+		if ( y0 !== y1 ) { s += `<path class="sy-link" data-sync="${sy.id}" d="M${sy.x},${y0} L${sy.x},${y1}"/><circle cx="${sy.x}" cy="${cy === y0 ? y1 : y0}" r="4.5" fill="var(--muted)"/>`; }
+		s += `<g class="sy-badge ${sy.kind}" data-sync="${sy.id}" tabindex="0" role="button" aria-label="${esc(sy.l)}"><circle cx="${sy.x}" cy="${cy}" r="12"/><text x="${sy.x}" y="${cy + 3.5}" text-anchor="middle">${i + 1}</text></g>`;
+	});
+	return s + "</svg>";
+}
+function renderThreads () {
+	const kinds = [["wait", "Where the CPU may wait", "Each one is a place where a frame can lose time without drawing anything."], ["lock", "Locks", "What a frame shares with the other threads."], ["handoff", "Hand-offs", "Data crosses; nobody waits."]];
+	view.innerHTML = `<div class="view-head"><h2>Threads and waits</h2><p class="muted">One frame, left to right, on the rendering thread — and everything it shares with the others. Red points are where the CPU may wait; the others cross without waiting. The whole frame is prepared, culled and recorded by ONE thread.</p></div>
+		<div class="card scroll">${threadsSVG()}</div>
+		${kinds.map(([k, title, note]) => `<div class="band"><span class="eyebrow">${esc(title)} — <span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(note)}</span></span>
+			<div class="sync-list">${SYNCS.filter(sy => sy.kind === k).map(sy => `<button class="sync-item" data-sync="${sy.id}" aria-pressed="false"><b>${SYNCS.indexOf(sy) + 1} · ${esc(sy.l)}</b><span class="muted">${sy.lanes.map(id => esc(LANES.find(l => l.id === id).l)).join(" ↔ ")}</span></button>`).join("")}</div></div>`).join("")}`;
+	highlight();
+}
+
+/* ---- View: open points ---- */
+function renderNotes () {
+	const blocks = [["limit", "How it is today", "Each one is a property of the design — a place where a decision changes the frame."], ["found", "Seen while reading the code", "Noticed while writing this page. NOT confirmed as defects: each one waits for a look."],
+		["todo", "Marked in the code", "Questions the code asks itself."], ["doc", "Documents that disagree with the code", "This page follows the code."]];
+	view.innerHTML = `<div class="view-head"><h2>Open points</h2><p class="muted">What the path shows when one looks at it whole. A good place to look for what could be improved.</p></div>
+		${blocks.map(([kind, title, intro]) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
+			`<div class="note ${kind}"><b>${esc(t)}</b><span>${md(d)}</span></div>`).join("")}</div>`).join("")}`;
+}
+
+/* ---- Highlight, routing, events ---- */
+function highlight () {
+	const sel = state.sel;
+	const on = (type, id) => !!sel && sel.type === type && sel.id === id;
+	document.querySelectorAll("#view .stg").forEach(n => n.setAttribute("aria-pressed", on("stage", n.dataset.stage)));
+	document.querySelectorAll("#view .img").forEach(n => n.setAttribute("aria-pressed", on("image", n.dataset.image)));
+	document.querySelectorAll("#view .sw-card").forEach(n => n.setAttribute("aria-pressed", state.sw === n.dataset.switch));
+	document.querySelectorAll("#view .sync-item").forEach(n => n.setAttribute("aria-pressed", on("sync", n.dataset.sync)));
+	document.querySelectorAll("#view .sy-badge, #view .sy-link").forEach(n => n.classList.toggle("hl", on("sync", n.dataset.sync)));
+}
+const VIEWS = { path: renderPath, images: renderImages, switches: renderSwitches, threads: renderThreads, notes: renderNotes };
+function route () {
+	const id = location.hash.slice(1);
+	state.view = VIEWS[id] ? id : "path";
+	document.querySelectorAll("#tabs a").forEach(a => { if ( a.getAttribute("href") === "#" + state.view ) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); } });
+	VIEWS[state.view]();
+	renderDrawer();
+}
+function go (viewId, sel) {
+	state.sel = sel;
+	if ( state.view !== viewId ) { location.hash = "#" + viewId; return; }
+	VIEWS[viewId]();
+	renderDrawer();
+}
+function act (target) {
+	const hit = name => target.closest(`[data-${name}]`);
+	let n;
+	if ( (n = hit("shape")) ) { state.shape = n.dataset.shape; renderPath(); return; }
+	if ( (n = hit("res")) ) { state.res = Number(n.dataset.res); renderImages(); renderDrawer(); return; }
+	if ( (n = hit("switch")) ) { state.sw = n.dataset.switch; go("switches", { type: "switch", id: n.dataset.switch }); return; }
+	if ( (n = hit("sync")) ) { select({ type: "sync", id: n.dataset.sync }); return; }
+	if ( (n = hit("image")) ) {
+		if ( n.classList.contains("chip") ) { go("images", { type: "image", id: n.dataset.image }); return; }
+		select({ type: "image", id: n.dataset.image });
+		return;
+	}
+	if ( (n = hit("stage")) ) {
+		if ( n.classList.contains("chip") && state.view !== "switches" ) { go("path", { type: "stage", id: n.dataset.stage }); return; }
+		select({ type: "stage", id: n.dataset.stage });
+	}
+}
+document.addEventListener("click", e => act(e.target));
+document.addEventListener("keydown", e => { if ( (e.key === "Enter" || e.key === " ") && e.target.matches(".sy-badge") ) { e.preventDefault(); act(e.target); } });
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
