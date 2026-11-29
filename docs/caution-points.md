@@ -7790,7 +7790,7 @@ first — same root cause, same VUID cascade off a stale tracked layout):
 
 **A freshly loaded scene keeps moving for tens of seconds.** Exposure adaptation, temporal
 accumulation (TAA, SVGF) and animation start-up all drift the image well after the first frame.
-Measured on `reflexion-debug --demo-options=0,6,0`, mean luminance of one crop:
+Measured on `reflexion-debug --demo-options=reflection=post-process`, mean luminance of one crop:
 
 | capture instant | t~4s | t~8s | t~12s | t~16s | t~20s |
 |---|---|---|---|---|---|
@@ -8043,7 +8043,7 @@ and `getReadyForShadowCasting()` is a separate entry point from `getReadyForRend
 > other a property of the instance, they will diverge. The full table lives in
 > `@src/Saphir/AGENTS.md` § "Descriptor set binding contract".
 
-**Reproduce:** `./projet-alpha --load-demo reflexion-debug --demo-options 0,4,0` with the
+**Reproduce:** `./projet-alpha --load-demo reflexion-debug --demo-options reflection=camera-continuous` with the
 validation layers on; the errors fire in the first second, then never again.
 
 **Files:** `Graphics/RenderableInstance/Abstract.cpp` (`prepareSkinningResources`,
@@ -8182,7 +8182,7 @@ indefinitely. Core validation and **Synchronization Validation are both clean**.
 > EXTERNAL subpass dependencies alone"). The counter stays: it is the permanent regression metric
 > for the post-process recording path.
 
-**Verified:** `--load-demo=reflexion-debug --demo-options=0,4,0` on an M2 goes from a fully blown
+**Verified:** `--load-demo=reflexion-debug --demo-options=reflection=camera-continuous` on an M2 goes from a fully blown
 frame with no ISO readout to a correctly exposed one reporting `metered: ISO 199 | scene avg
 1902.2 nits`, with `5 metered frame(s) rejected as implausible - held` counted rather than fatal.
 
@@ -8249,7 +8249,7 @@ not be written yet when it is read. All four dependencies (both directions, both
 > content in the GPU's tile order, worst during motion. This is why "it works on Windows" proves
 > nothing here — the same warning as the swap-chain dependency entry above.
 >
-> **`reflexion-debug --demo-options=0,4,0` exercises it hard:** option 1 = 4 is
+> **`reflexion-debug --demo-options=reflection=camera-continuous` exercises it hard:** option 1 = 4 is
 > `CameraContinuous`, which re-renders the probe cubemap **every frame, six faces**.
 
 **Files:** `Graphics/RenderTarget/ShadowMap.hpp`, `Graphics/RenderTarget/Texture.hpp`

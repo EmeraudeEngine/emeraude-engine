@@ -77,7 +77,7 @@ Each of these was worked around locally instead of being recognised as one root 
 > per-component sign flip on a direction** across the whole shader codegen and effect sources, then
 > checked each hit against the contract. Use that shape of search, not the symptom-shaped one.
 >
-> Measured on `reflexion-debug --demo-options 0,5,0` with a clear-horizon sky, on the mirror
+> Measured on `reflexion-debug --demo-options reflection=post-process` with a clear-horizon sky, on the mirror
 > sphere's top (where rays leave toward the sky): luminance 86.3 → 105.1 and blue-minus-green
 > −2.8 → +32.5, while the real sky, the real ground and the sphere's BOTTOM (which uses the hit
 > path and must not move) stayed put to within 0.8 and 0.1 respectively.

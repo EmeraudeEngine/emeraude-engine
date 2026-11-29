@@ -10,7 +10,7 @@
 > corner** 1:1 into the whole pyramid — `sourceMaxX/Y` only ever clamped, they never scaled. The
 > march then compared its rays against depths belonging to entirely different pixels.
 >
-> Measured before the fix (RenderDoc, `reflexion-debug --demo-options 0,5,0`): mip 0 held the
+> Measured before the fix (RenderDoc, `reflexion-debug --demo-options reflection=post-process`): mip 0 held the
 > top-left quarter magnified 2×, **88 %** of its texels at the far plane, and the trace kept hits
 > on **3.19 %** of the screen (confidence is channel **B** of the trace target, not alpha —
 > `outHit = vec4(hitUV, confidence, 0.0)`). After: **41.7 %** at the far plane, matching the real
@@ -30,7 +30,7 @@
 > ray length is now solved against the near plane instead (McGuire & Mara, *Efficient GPU
 > Screen-Space Ray Tracing*, JCGT 3(4), 2014, § 3).
 >
-> Measured (RenderDoc, `reflexion-debug --demo-options 0,5,0`): the sphere's hits occupied
+> Measured (RenderDoc, `reflexion-debug --demo-options reflection=post-process`): the sphere's hits occupied
 > `hitUV.y ∈ [0.111, 0.578]` with **67 %** piled into the single 0.5–0.6 bin and the lower **42 %**
 > of the screen never reached once — a hard wall, not a fade. After the clip, stone in the
 > sphere's lower half went **7.6 % → 13.6 %** (RTR ground truth 28.7 %), confirmed on screen.

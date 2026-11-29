@@ -139,7 +139,7 @@ filtered) decides whether the history is still valid.
     1-px lines behind both swords are gone; crests 11 500-12 400 → 6 800-8 600 per frame (the rest is ground
     texture and actor outlines).
   - `relief` parked (f/8 · 1/125 · ISO 100, ScreenSpace): mean 0.436, 0.00 % > 8, max 7 — unchanged.
-  - `forest --demo-options 0,0,0`, parked, wind set to 0 for the bench: mean 1.180 / 1.83 % > 8 / max 116
+  - `forest --demo-options clouds=false,sun-effects=false`, parked, wind set to 0 for the bench: mean 1.180 / 1.83 % > 8 / max 116
     against 1.176 / 1.82 % / 119 — unchanged on thousands of silhouettes (TAA off: 2.48 / 8.3 %, the scene has
     temporal noise of its own).
   - Same forest in its wind: canopy gradient 16.3 against 15.5 (TAA off 41.8), temporal ptp 9.96 against 8.34 —

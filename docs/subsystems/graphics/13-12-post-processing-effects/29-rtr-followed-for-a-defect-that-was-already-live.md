@@ -31,7 +31,7 @@
 >
 > ⚠️ **Cost: none measurable.** `vkCmdPushConstants` ran once per draw, not per pixel, and the
 > values are uniform across the pass — both forms end up in scalar registers. Measured on
-> `reflexion-debug --demo-options=0,6,0`, `RTREffect/trace` cumulative average over ~2500 frames:
+> `reflexion-debug --demo-options=reflection=post-process`, `RTREffect/trace` cumulative average over ~2500 frames:
 > **0.521 ms before, 0.519 / 0.522 ms after** (two runs). Passes the port does not touch drifted
 > more between runs than that (`ScenePass` 1.544 / 1.473 / 1.483). The trace is dominated by BVH
 > traversal; a handful of scalar loads per wave does not register.

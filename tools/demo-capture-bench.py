@@ -11,7 +11,7 @@ animation start-up all move the image for seconds after the first frame. Capturi
 differ compare two different moments of the scene -- an artefact that reads exactly like a
 rendering regression.
 
-Measured on `reflexion-debug --demo-options=0,6,0`, mean luminance of the same crop:
+Measured on `reflexion-debug --demo-options=reflection=post-process`, mean luminance of the same crop:
 
     t~4s: 136.5    t~8s: 129.8    t~12s: 126.8    t~16s: 125.9    t~20s: 125.7
 
@@ -27,7 +27,7 @@ Usage:
 
     # Same, with a fixed camera pose and the per-pass GPU timings
     python3 demo-capture-bench.py --exe ./projet-alpha --demo reflexion-debug \\
-        --demo-options 0,6,0 --camera 0,1.6,4 --look-at 0,1,0 \\
+        --demo-options reflection=post-process --camera 0,1.6,4 --look-at 0,1,0 \\
         --crop 300,200,1700,1400 --gpu-timings --out /tmp/rtr.png
 
     # Two comparable captures of the same run (the noise floor of a pixel diff)

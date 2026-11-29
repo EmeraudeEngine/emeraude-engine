@@ -116,7 +116,7 @@ and the AI executes, measures, and iterates at industrial speed.
 > exactly like a regression. Use the bench, which waits for the image to CONVERGE first:
 > ```bash
 > python3 tools/demo-capture-bench.py --exe ./projet-alpha --demo reflexion-debug \
->     --demo-options 0,6,0 --camera 0,1.6,4 --look-at 0,1,0 \
+>     --demo-options reflection=post-process --camera 0,1.6,4 --look-at 0,1,0 \
 >     --crop 300,200,1700,1400 --out /tmp/after.png --control /tmp/after-control.png
 > ```
 > Measured on `reflexion-debug`: two runs agree to **0.229** mean luminance when matched by
