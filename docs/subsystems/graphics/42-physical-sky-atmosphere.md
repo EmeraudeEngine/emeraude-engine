@@ -71,7 +71,7 @@ it. `parameters().groundAlbedo` stays the value the sky was built with; the live
   (the city hides the horizon) `(0.9, 0.1, 0.1)` moves the image mean by +1.1 red / -0.3 to -0.4 green / -0.4 to
   -0.5 blue (8-bit, two runs; the ambient from below), and back to 0.3 grey returns it within 0.1 (the real clock's
   drift) — a weak proof, `city` being animated (traffic, the wall-clock sun: on AMD its A → C drift was as large as the
-  change). THE proof is `sky-lab` (`--demo-options 0,165,0,-10,500,0,0,0,0,0,0`: the clock frozen, the camera at 500 m
+  change). THE proof is `sky-lab` (`--demo-options time-of-day=16.5,pitch=-10,altitude=500,moon=none,stars=false`: the clock frozen, the camera at 500 m
   looking 10° under the horizon, beyond the 40 m floor): `(0.9, 0.1, 0.1)` turns the false ground from brown (the 0.3
   grey lit by a 16:30 sun through the air) to red — bottom third 106 / 82 / 60 → 183 / 41 / 33 — and tints the sky above
   (top third 101 / 125 / 156 → 111 / 121 / 154, the ground's bounce); back to 0.3 grey, the image is IDENTICAL to the

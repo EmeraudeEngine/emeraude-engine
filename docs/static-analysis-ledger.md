@@ -25,6 +25,7 @@ those whose file is inside the module (the header filter also reports every incl
 
 | Module | Date | Findings by check | Notes |
 |---|---|---|---|
+| One quoted load of the sky bench by name (2026-11-29, `docs/subsystems/graphics/42-…`, docs only) | 2026-11-29 | No C++ touched. | — |
 | Quoted loads of three more testbed demos by name (2026-11-29, docs only) | 2026-11-29 | No C++ touched. | — |
 | More quoted testbed loads by name (2026-11-29, docs and one tool docstring only): the reflection bench (`reflection=camera-once` / `camera-continuous` / `auto` / `post-process` — its former values 5 and 6 are one type, the lighting lane says RTR or SSR) and one forest line, in `docs/caution-points.md`, `docs/coordinate-system.md`, `docs/reflection-pipeline.md`, `docs/agents/03-1b-vision.md`, `docs/subsystems/saphir/22-…`, `docs/subsystems/graphics/13-12-post-processing-effects/` (06, 11, 29), `tools/demo-capture-bench.py` | 2026-11-29 | No C++ touched. | — |
 | Quoted testbed loads follow the typed demo options (2026-11-29, docs and one tool help only): `tools/demo-capture-bench.py` (usage examples and the `--demo-options` help), `docs/caution-points.md`, `docs/todo/sun-unlit-without-shadow-mapping.md` | 2026-11-29 | No C++ touched. | — |
