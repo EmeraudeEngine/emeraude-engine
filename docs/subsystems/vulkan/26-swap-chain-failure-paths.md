@@ -38,7 +38,7 @@ gdb, validation layer loaded:
 | Run | Before the fix | After the fix |
 |---|---|---|
 | `basic-scenery --window-less` | SIGSEGV, `Surface::update (this=0x0)` ← `recreateRenderingSubSystem` ← `retryDegradedSwapChain` ← `renderFrame` | headless swap-chain recreated (1280x720), exit 0, 0 VUID |
-| `sponza --demo-options 1 --window-less` | — | recreated; 77 FPS 8 s and 13 s after the incident (frames go on), exit 0, 0 VUID |
+| `sponza --demo-options sun=animated --window-less` | — | recreated; 77 FPS 8 s and 13 s after the incident (frames go on), exit 0, 0 VUID |
 | `basic-scenery`, a real window (Wayland) | — | the swap-chain recreated on the surface, 19 FPS at 2880x1620 afterwards, exit 0, 0 VUID |
 
 The only `[Error]` lines of these runs are the injection's own.

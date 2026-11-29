@@ -462,7 +462,7 @@ precision is ever needed. `ORIENTATION_TOPLEFT` is what keeps the output canonic
 `TIFFReadRGBAImage()` returns the image bottom-up, which renders vertically mirrored with nothing
 in the log to say so.
 
-**Verified on screen (2026-08-09)**, `--load-demo jungle-ruins --demo-options 2`: 6 instancers,
+**Verified on screen (2026-08-09)**, `--load-demo jungle-ruins --demo-options content=instancer`: 6 instancers,
 138 instances, 6 sets, 42 cells of 32 units; 12 source meshes for 6 built (the 6 `/_class_`
 duplicates correctly dropped). Plants upright, each with its own rotation and scale.
 

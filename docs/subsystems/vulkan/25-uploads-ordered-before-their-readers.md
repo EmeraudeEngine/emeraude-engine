@@ -15,7 +15,7 @@ Until then, nothing ordered an upload before the first draw that read it, nor tw
   with a fence only; `Image::recordPendingSubmission()` / `Buffer::recordPendingSubmission()` only deferred the
   object's DESTRUCTION. On a device with one queue (Intel iGPU, Apple M-series through MoltenVK), the copy and the draw
   share the queue but no barrier makes the transfer write visible to the index fetch. Measured on Linux, Intel RPL-S
-  (one family, one queue), `sponza --demo-options 1`, window-less, Synchronization Validation on: **3 runs out of 3**
+  (one family, one queue), `sponza --demo-options sun=animated`, window-less, Synchronization Validation on: **3 runs out of 3**
   report `SYNC-HAZARD-READ-AFTER-WRITE` — `vkCmdDrawIndexed` reads an index buffer of 10 016 880 bytes written by
   `vkCmdCopyBuffer` on the same queue — the layer rejects the submit (`VK_ERROR_VALIDATION_FAILED_EXT`), then the
   process dies (SIGSEGV, exit 139: a null window surface in the headless recreation, fixed: `26-swap-chain-failure-paths.md`). The same hazard was seen on the Apple M2
@@ -51,7 +51,7 @@ Until then, nothing ordered an upload before the first draw that read it, nor tw
 
 | Device | Scenario | Before | After |
 |---|---|---|---|
-| Intel RPL-S, Linux (one queue) | `sponza --demo-options 1`, window-less, Synchronization Validation | 3/3 runs: 2 `SYNC-HAZARD-READ-AFTER-WRITE`, rejected submit, SIGSEGV | 4/4 runs: 0 `SYNC-HAZARD`, 0 VUID, 0 `[Error]`, exit 0 |
+| Intel RPL-S, Linux (one queue) | `sponza --demo-options sun=animated`, window-less, Synchronization Validation | 3/3 runs: 2 `SYNC-HAZARD-READ-AFTER-WRITE`, rejected submit, SIGSEGV | 4/4 runs: 0 `SYNC-HAZARD`, 0 VUID, 0 `[Error]`, exit 0 |
 | Intel RPL-S, Linux | `animation-debug`, `labyrinth`, `reflexion-debug`, `sky-lab` | 9 runs: 0 hazard (Linux's iGPU did not reproduce the Windows iGPU's intermittent ones) | 4 runs: 0 hazard, 0 VUID, 0 `[Error]`, exit 0 |
 | RTX 3070 Ti, Linux | `light-and-shadow-debug 0,1` (the overlay notifier), `animation-debug`, `sponza 1` | — | 0 `SYNC-HAZARD`, 0 VUID, 0 `[Error]` |
 | RTX 3070 Ti, Linux | a downstream application's web views (login modal, backdrop fade, menus) | 10 `SYNC-HAZARD-WRITE-RACING-WRITE`, 4 fallbacks to the full upload | 0 `SYNC-HAZARD`, 0 fallback, 0 VUID, no stale band |
@@ -60,16 +60,16 @@ Synchronization Validation was proven on in every run (the layer's `Current Vali
 `Synchronization`; `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true`).
 
 **The three OSes (engine bba9ce95, 2026-11-11):** macOS-PA (Apple M6, MoltenVK, one queue): AppleClang 460/460 with
-0 warning, `-Wdocumentation -Werror` clean on 9 TUs; `sponza --demo-options 1` ×3, `animation-debug` ×2,
+0 warning, `-Wdocumentation -Werror` clean on 9 TUs; `sponza --demo-options sun=animated` ×3, `animation-debug` ×2,
 `light-and-shadow-debug --demo-options 0,1`: 0 `SYNC-HAZARD`, 0 VUID, 0 `[Error]`, exit 0. Windows-PA: MSVC 14.44
 Release and Debug 458/458 with 0 warning; Intel RaptorLake-S iGPU (one family, one queue — 1/5 then 3/11 runs with the
-hazard on 2026-10-25) `sky-lab` ×4, `reflexion-debug` ×4, `labyrinth` ×3, `sponza --demo-options 1` ×2, and the RTX 3500
-Ada `sponza --demo-options 1`, `light-and-shadow-debug --demo-options 0,1`: 15 runs, 0 `SYNC-HAZARD`, 0 VUID,
+hazard on 2026-10-25) `sky-lab` ×4, `reflexion-debug` ×4, `labyrinth` ×3, `sponza --demo-options sun=animated` ×2, and the RTX 3500
+Ada `sponza --demo-options sun=animated`, `light-and-shadow-debug --demo-options 0,1`: 15 runs, 0 `SYNC-HAZARD`, 0 VUID,
 0 `[Error]`, exit 0.
 
 **Cost (frame-time A/B, Linux, RTX 3070 Ti, no validation layer, vsync off, X11, idle machine):** engine 21081ebe
 against bba9ce95, 5 alternated runs each, the median of 5 `getStatus()` averages per run, ~15 s after the load:
-`sponza --demo-options 1` 31.90 ms → 31.60 ms, `animation-debug` 4.03 ms → 4.00 ms, with a run-to-run spread of 0.26 ms
+`sponza --demo-options sun=animated` 31.90 ms → 31.60 ms, `animation-debug` 4.03 ms → 4.00 ms, with a run-to-run spread of 0.26 ms
 and 0.05 ms: no measurable cost in steady state (waiting reached timeline values is free). The load phase, where a frame
 may wait for an upload still running, was not measured.
 

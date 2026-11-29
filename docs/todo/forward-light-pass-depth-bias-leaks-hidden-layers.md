@@ -34,5 +34,5 @@ slope factor at 0 (a local experiment, reverted) forward and deferred agree to 0
 
 ## ⚠️ Traps
 
-- Measure at NIGHT (`sponza --demo-options 1,60`): in daylight the lamps are invisible and so is the leak.
+- Measure at NIGHT (`sponza --demo-options sun=animated,day-duration=60`): in daylight the lamps are invisible and so is the leak.
 - A slope bias of 0 without a bit-identical position can z-fight (light missing in speckles): check both directions.

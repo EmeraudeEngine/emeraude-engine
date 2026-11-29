@@ -143,7 +143,7 @@ to 4 cores).
   (`TextureCache::getOrCompress()` stores nothing), and `Texture2D` does not fall back to its uncompressed upload.
   Linux, `water-world` cold, 4 cores, shutdown 2 s after load: exit 1.5-1.9 s (7.4-7.9 s with the frame checks alone; the
   'Image manager' under 10 ms); a cold load without a stop still encodes all 122 frames, 0 error.
-- **The three OS and AMD** (cold `water-world --demo-options 0`, shutdown ~2 s after load, validation layer, 0 VUID,
+- **The three OS and AMD** (cold `water-world --demo-options ground=archipelago`, shutdown ~2 s after load, validation layer, 0 VUID,
   0 `[Error]` everywhere):
 
   | Machine | Before (6b14c46a) | Frame checks (03b92fb7) | + stop order (81d0f2b3) | + per-row check (e6c626e4) |
@@ -161,7 +161,7 @@ to 4 cores).
 - The token is requested at `Resources::Manager::stopBackgroundWork()`, after the logic and render threads are joined
   (~2.9 s of encodings on macOS before it), not at the shutdown request: owner, 2026-11-01, keep that order (an act's
   loads stop earlier through the item `act-removal-stops-its-pending-loads`).
-- Measured (Linux, RTX 3070 Ti, `water-world --demo-options 0`, texture cache OFF in a settings copy, the process limited
+- Measured (Linux, RTX 3070 Ti, `water-world --demo-options ground=archipelago`, texture cache OFF in a settings copy, the process limited
   to 4 cores with `taskset` so the compression outlasts the load, `Core.shutdown()` 2 s after the act is loaded,
   validation layer): before (projet-alpha 1a13702f, engine 6b14c46a) shutdown → exit 111.4 s, "the 'Movie manager' tasks
   took 106305 ms to stop", 122 BC5 encodes; after 7.6 s, 2799 ms, 2 encodes; 0 VUID, 0 `[Error]`, exit 0 both. On all

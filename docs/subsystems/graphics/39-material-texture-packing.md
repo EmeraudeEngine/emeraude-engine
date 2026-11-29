@@ -444,7 +444,7 @@ alpha test's cutoff for a binary mask, at alpha 0 only for graded alpha; the alp
 version 5.
 
 **Validated on the three OS (2026-10-21):** the tool, the writer, the dilation and `Sponza.baked.glb` (projet-alpha
-`sponza --demo-options 0,120,1`, projet-alpha.data 20e18fb).
+`sponza --demo-options textures=baked`, projet-alpha.data 20e18fb).
 - **macOS** (M6, MoltenVK 1.4.2): cascade and the tool 0 warning (Apple clang paranoid), the template guard, base 2709 /
   0 failed; a baked Grid003 colour BC7_SRGB and normal BC5 (headers right, zstd); `relief` Grid003 against D8 0.28 (noise
   0.25), `normal-map-debug` identical; Sponza baked: 0 VUID, 1887.4 MiB / 162 bindings as option 0, 30 normals BC5, the

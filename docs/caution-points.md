@@ -1606,7 +1606,7 @@ sat on one).
 ### Fixed: a component moving its OWN entity from processLogics() deadlocked the logic thread (Sep 2026)
 
 > [!CAUTION]
-> **Symptom:** the whole engine froze on a BLACK frame the moment `sponza --demo-options 1` (the
+> **Symptom:** the whole engine froze on a BLACK frame the moment `sponza --demo-options sun=animated` (the
 > animated sun) started — the remote console still answered (main thread alive), nothing else did,
 > no validation error, no log line after the scene load. `Core.shutdown()` was accepted and never
 > completed. Both the owner's build and the AI's reproduced it identically.
@@ -1620,7 +1620,7 @@ sat on one).
 > ⚠️ **Superseded 2026-10-17 (Ave Robustus II P-W, owner decision):** layer 1 below is replaced — the components now
 > run on a COPY of the list WITHOUT the lock (CP.22), so a re-entry takes the lock afresh and `m_componentsMutex` is a
 > plain annotated `Base::Mutex` again; the dispatching thread's structural changes are still refused, another thread
-> waits for the dispatch end (`awaitComponentDispatch()`). Measured: `sponza --demo-options 1` (this case) runs and
+> waits for the dispatch end (`awaitComponentDispatch()`). Measured: `sponza --demo-options sun=animated` (this case) runs and
 > shuts down; the interleaved A/B on `balls-of-steel`'s logic cycle, +0.9 % median, inside the noise (±4 %).
 >
 > **Fix (contract, two layers — owner rule: if a deadlock is easy to write, make it impossible):**
@@ -7421,7 +7421,7 @@ The region path itself still rotated over the graphics queues: two region upload
 ### ⚠️⚠️ An upload was ordered before NOTHING: not its first draw, not the next write of the same object (fixed 2026-11-11)
 
 An upload returns once SUBMITTED, on a queue picked round-robin, while the renderer draws on its own fixed queue; a host
-fence wait orders the host only. On the Intel iGPU (one queue), `sponza --demo-options 1` under Synchronization
+fence wait orders the host only. On the Intel iGPU (one queue), `sponza --demo-options sun=animated` under Synchronization
 Validation: 3/3 runs `SYNC-HAZARD-READ-AFTER-WRITE` (a 10 MB index buffer drawn after its `vkCmdCopyBuffer` on the same
 queue with no barrier), the submit rejected, then a SIGSEGV; on a downstream application's web views (RTX 3070 Ti),
 10 `SYNC-HAZARD-WRITE-RACING-WRITE` between two region uploads on two graphics queues. Now: every write of a buffer or

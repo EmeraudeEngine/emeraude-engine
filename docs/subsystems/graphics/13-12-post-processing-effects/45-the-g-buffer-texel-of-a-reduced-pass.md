@@ -50,7 +50,7 @@ attachments the old way in every stage and was left alone: the lattice does not 
 untouched). The other reduced passes — `RTGI`, `RTAO`, `RTR`, `SSR`, `RTContactShadows`, `GIDenoiser` — are engine
 item `reduced-passes-name-their-gbuffer-texel`.
 
-#### Measured (2026-11-24, Linux, RTX 3070 Ti, `jungle-ruins --demo-options 1`, window-less, screen-space lane, exposure pinned at f/11 – 1/250 s – ISO 100, validation layer loaded: 0 VUID, no shader that fails to compile)
+#### Measured (2026-11-24, Linux, RTX 3070 Ti, `jungle-ruins --demo-options content=full-stage`, window-less, screen-space lane, exposure pinned at f/11 – 1/250 s – ISO 100, validation layer loaded: 0 VUID, no shader that fails to compile)
 
 The column profile is the mean luma of rows 400-700; "×N" is the spectrum of its first difference at a period over
 the spectrum's median; "folded" is the peak-to-peak of the profile folded on a period.

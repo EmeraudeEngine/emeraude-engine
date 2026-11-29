@@ -12,7 +12,7 @@ tags: [usd, measured, release-only, performance]
 
 ## Why
 
-`--load-demo jungle-ruins --demo-options 2` (and option 5: full scene and all vegetation, 8.63 M instances) loads,
+`--load-demo jungle-ruins --demo-options content=instancer` (and option 5: full scene and all vegetation, 8.63 M instances) loads,
 and then the first frame's fence does not signal within 60 s. Until 2026-10-11 this ended in a SIGABRT (134) from
 `beginFrame()`'s `std::abort()`. Since df1b8158 the same timeout is treated as a device loss: a clean stop with exit
 code 98 (`renderer-fail-fast-on-device-loss`). The workload itself is the defect: the frame is too heavy.
