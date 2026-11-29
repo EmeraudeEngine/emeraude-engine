@@ -27,10 +27,8 @@
 #include "Expression.hpp"
 
 /* STL inclusions. */
-#include <cerrno> // IWYU pragma: keep (errno, ERANGE: the macOS strtof() path)
 #include <charconv>
-#include <cmath> // IWYU pragma: keep (std::isfinite: the macOS strtof() path)
-#include <cstdlib> // IWYU pragma: keep (std::strtof: the macOS path)
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -156,22 +154,12 @@ namespace EmEn::Console
 			 * parse and stays a string, as before. */
 			if ( argument.find_first_of(".eE") != std::string::npos )
 			{
-#ifdef __APPLE__
-				/* NOTE: strtof() reports an overflow (±HUGE_VALF) or an underflow through errno only: refused, as
-				 * std::from_chars() refuses them on the other platforms. */
-				char * end = nullptr;
-				errno = 0;
-				const float value = std::strtof(argument.data(), &end);
-
-				if ( end == argument.data() + argument.size() && errno != ERANGE && std::isfinite(value) )
-#else
-				float value = 0.0F;
-				auto [ptr, ec] = std::from_chars(argument.data(), argument.data() + argument.size(), value);
-
-				if ( ec == std::errc{} && ptr == argument.data() + argument.size() )
-#endif
+				/* NOTE: Strict and locale-independent on every platform (base String::parseFloat()): an overflow, an
+				 * underflow or a non-finite text is refused. macOS has no float std::from_chars() at its deployment
+				 * target. */
+				if ( const auto parsed = String::parseFloat(argument); parsed.has_value() )
 				{
-					m_arguments.emplace_back(value);
+					m_arguments.emplace_back(*parsed);
 					m_arguments.back().setSource(argument);
 
 					continue;

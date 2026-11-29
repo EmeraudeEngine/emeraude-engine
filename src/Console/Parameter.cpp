@@ -28,19 +28,15 @@
 
 /* STL inclusions. */
 #include <algorithm>
-#include <array>
-#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
-#include <iterator>
-#include <memory>
-#include <system_error>
 #include <utility>
 
 /* Local inclusions. */
 #include "Argument.hpp"
 #include "CommandSignature.hpp"
+#include "String.hpp"
 #include "Types.hpp"
 
 namespace EmEn::Console
@@ -108,16 +104,8 @@ namespace EmEn::Console
 				return std::to_string(bound.asInteger());
 			}
 
-			std::array< char, 32 > buffer{};
-
-			auto * const first = std::to_address(buffer.begin());
-
-			if ( const auto [end, code] = std::to_chars(first, std::to_address(buffer.end()), bound.asFloat()); code == std::errc{} )
-			{
-				return std::string{first, static_cast< size_t >(std::distance(first, end))};
-			}
-
-			return {};
+			/* NOTE: The base's shortest round-trip text: macOS has no float std::to_chars() at its deployment target. */
+			return Base::String::floatToShortestString(bound.asFloat());
 		}
 
 		/**
