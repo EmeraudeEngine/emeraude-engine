@@ -150,7 +150,7 @@ of the refraction ray whose exit point offsets the grab-pass sample. Beer only c
 `setSpecularFactor()` does not currently enforce that. Only the type `Value` is accepted; another type, a non-finite
 `Data` or a non-array `Color` refuses the material. ⚠️ Until 2026-10-19 the parser read the factor from a `"Factor"` key
 no file wrote: every `Data` was ignored and the factor stayed 1 (`SpecularDisabled.json` was not disabled). Measured
-after the fix (`parametric-geometry-generator --demo-options 8,<material>,2`, the sphere under the studio rig, X11,
+after the fix (`parametric-geometry-generator --demo-options primitive=sphere,material=<index>,environment=studio`, the sphere under the studio rig, X11,
 validation layer ON, 0 `VUID-`): `SpecularDisabled` (`Data` 0) against a twin at `Data` 1.0 — the base layer's lobe
 (roughness 0.15) is gone, only the clear coat's pinpoint stays: 10 pixels ≥ 200 against 224, object p99.5 71 against
 175, the rest of the sphere within 2 % (mean 48.4 against 49.3).

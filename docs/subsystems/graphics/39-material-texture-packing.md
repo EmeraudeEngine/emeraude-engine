@@ -264,7 +264,7 @@ same UVs (the sampling key: the texture coordinate set and the `KHR_texture_tran
 A packed metallic-roughness image is not created as a texture at all (no duplicate). The albedo's alpha is already in
 place in glTF: nothing to pack there.
 
-Measured (Linux, `asset-loader --demo-options 7,0,1,0,0,0`, DamagedHelmet, pinned exposure, validation on): its
+Measured (Linux, `asset-loader --demo-options asset=Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb`, DamagedHelmet, pinned exposure, validation on): its
 `Material_MR` 5 → 4 textures, 5 → 4 bindings, 26.68 → 21.34 MiB, ambient occlusion / roughness / metalness through ONE
 fetch (D10); the image equals the unpacked one (mean |d| 0.07 against a 0.05 noise); 0 VUID. Sponza unchanged (KTX2):
 162 bindings, 0 VUID. **macOS peer** (M6): the same numbers (21.335 vs 26.669 MiB, 4 vs 5

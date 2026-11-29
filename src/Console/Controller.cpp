@@ -610,7 +610,11 @@ namespace EmEn::Console
 
 					for ( const auto & choice : parameter.choices() )
 					{
-						out << "	        " << choice.value << " = " << choice.label << "\n";
+						/* NOTE: A value without a label is already in the constraint text above. */
+						if ( !choice.label.empty() )
+						{
+							out << "	        " << choice.value << " = " << choice.label << "\n";
+						}
 					}
 				}
 

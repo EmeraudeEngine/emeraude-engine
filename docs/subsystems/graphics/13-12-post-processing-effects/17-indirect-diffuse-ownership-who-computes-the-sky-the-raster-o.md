@@ -9,7 +9,7 @@
 > cubemap, reserved bindless cube slot 1). RTGI's miss branch adds
 > `cubemap(dir) * FrameContext::skyLuminance` for every ray that escapes the TLAS — the SAME
 > integral, from the SAME cubemap, with the SAME luminance (`background->luminance()`), only with
-> real visibility. **Measured** on `asset-loader --demo-options 11,0,1,0,0,0` under
+> real visibility. **Measured** on `asset-loader --demo-options asset=Models/ChronographWatch/glTF-Binary/ChronographWatch.glb` under
 > AutumnFieldPureSky (31 800 nits): the watch read 159/255 with both, 116/255 with SSGI (which has
 > no sky term), 109/255 once the ownership contract landed — the 43-point gap WAS the double count.
 >

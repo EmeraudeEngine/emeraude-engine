@@ -67,7 +67,8 @@ MCP server turns into a tool schema (§ 7b The MCP Server). Full pattern in § 7
   - `atLeast()` / `atMost()`: inclusive bounds on an integer or a float parameter (a `double` literal is refused,
     as for a default). Two calls rather than one `range(min, max)`: two same-typed adjacent arguments swap silently.
   - `amongChoices()`: the only values a STRING parameter accepts, each with what it means (`ParameterChoice
-    {value, label}`); the comparison is exact, case included.
+    {value, label}`; the label may be empty when the value says it by itself, a resource name); the comparison is
+    exact, case included.
   - A constraint is **ENFORCED by the console, for every command**, in the typed binding, right after the
     conversion and before the lambda: `Argument 'frameCount' expects at least 1, got '0'.`, `Argument 'mode'
     expects one of: ScreenSpace, RayTracing, None, got 'Foo'.` The lambda keeps NO check of its own for it. It

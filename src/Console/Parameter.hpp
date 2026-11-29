@@ -47,7 +47,7 @@ namespace EmEn::Console
 	struct ParameterChoice final
 	{
 		std::string value; ///< The value, as it is typed and sent.
-		std::string label; ///< What that value means, one line.
+		std::string label; ///< What that value means, one line. Empty when the value says it by itself (a resource name).
 	};
 
 	/**

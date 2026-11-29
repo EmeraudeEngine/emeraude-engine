@@ -28,7 +28,7 @@
 > `grep` for the READ shows the two halves were never connected.
 >
 > ⚠️ **Raising `tMin` hides the staircase and is NOT the fix.** Measured on the DamagedHelmet
-> dome (projet-alpha `--load-demo=asset-loader --demo-options=7,0,1,0,0,0`, camera
+> dome (projet-alpha `--load-demo=asset-loader --demo-options=asset=Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb`, camera
 > `setPosition(0, 0.75, 1.5)` + `lookAt(-0.013441, -3.312027, -7.637820)`), counting axis-aligned
 > steps of ≥ 4 px along the mask's terminator:
 >

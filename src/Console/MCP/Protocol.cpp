@@ -463,7 +463,8 @@ namespace EmEn::Console::MCP
 				{
 					values.append(choice.value);
 
-					description += " '" + choice.value + "' = " + choice.label + ";";
+					/* NOTE: A named value that says everything by itself (a resource name) carries no label. */
+					description += " '" + choice.value + "'" + ( choice.label.empty() ? std::string{} : " = " + choice.label ) + ";";
 				}
 
 				description.back() = '.';

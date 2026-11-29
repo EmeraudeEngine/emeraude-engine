@@ -7879,7 +7879,7 @@ emeraude-base 2045/2045.
 
 **Symptom (owner report):** an "ugly shadowed staircase" across the top of the DamagedHelmet
 dome — large, axis-aligned, right-angled steps, not noise. Reproduce with
-`--load-demo=asset-loader --demo-options=7,0,1,0,0,0`.
+`--load-demo=asset-loader --demo-options=asset=Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb`.
 
 **Attribution, measured — three effects share that stack (RTGI, RTAO, ContactShadows), so it
 was A/B'd, not assumed:** removing `ContactShadows` from the stack removes the staircase
