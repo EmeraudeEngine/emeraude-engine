@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emeraude MCP Map</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<!--
+	The engine's MCP server on one page, for a human reader: the path of a call from an AI client to a command and
+	back (two threads), one command declaration read by four readers, what the application brings, the patterns for
+	content that changes at run time, the checklist to expose a final application, and what is set aside.
+	Engine only: an application appears as the plug points the engine gives it, nothing more.
+
+	MAINTENANCE: this file is documentation like any other docs/ file (docs/schemas/README.md). The DATA section of the
+	script is the map: NODES and SCENARIOS (the path), PARTS / DECLARATION / READERS (one declaration), FEEDS (who
+	brings what), PATTERNS, CHECKLIST, NOTES. A change to the server's threads, to the tool naming, to the announcement,
+	to the Parameter / CommandResult / CommandHint / CommandExposure contract updates that data in the same session.
+	Code references are SYMBOLS (file + function), never line numbers. The visual language (tokens, layout, drawer) is
+	the lifecycle map's, its stylesheet is copied here. Written from the code on 2026-11-29 (engine develop).
+	The update procedure, its checker (every reference, file and symbol, the data's consistency) and its screenshots:
+	the `engine-schemas` skill of the testbed (.claude/skills/engine-schemas/, plan sheet plans/mcp-map.md).
+-->
+<style>
+	/* Layout: sticky tab bar; a view area beside a detail drawer (stacked under 1100 px). Every view is drawn from the same data. */
+	:root {
+		--bg: #f3f6f4;
+		--surface: #ffffff;
+		--sunk: #e8eeeb;
+		--fg: #142019;
+		--muted: #59675f;
+		--faint: #a9b7b0;
+		--line: #d0dbd5;
+		--accent: #0a7a54;
+		--accent-soft: #d8f0e5;
+		--hook: #9a5b00;
+		--hook-soft: #fcefd5;
+		--fatal: #b42318;
+		--fatal-soft: #fde6e3;
+		--warn: #946200;
+		--warn-soft: #fbf1d3;
+		--info: #3b5e8c;
+		--info-soft: #e1eaf6;
+		--t-main: #0a7a54;
+		--t-logic: #2a5db5;
+		--t-render: #7b3cb3;
+		--t-pool: #b3561a;
+		--t-own: #52615a;
+		--sel: #e0a100;
+		--font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+		--font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+		--font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) {
+			--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+			--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+			--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+			--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+			color-scheme: dark;
+		}
+	}
+	:root[data-theme="dark"] {
+		--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+		--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+		--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+		--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+		color-scheme: dark;
+	}
+	* { box-sizing: border-box; }
+	html { scroll-padding-top: 64px; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.55 var(--font-body); }
+	body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+	.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+	.inner { max-width: 1560px; margin: 0 auto; }
+	h1, h2, h3, h4 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+	h1 { font-size: 1.7rem; letter-spacing: -0.01em; }
+	h2 { font-size: 1.2rem; }
+	h3 { font-size: 1rem; }
+	h4 { font-size: 0.9rem; }
+	p { margin: 0; max-width: 78ch; }
+	code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+	a { color: var(--accent); }
+	:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+	.eyebrow { font: 600 0.7rem/1 var(--font-body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+	.muted { color: var(--muted); }
+
+	header.top { padding-block: 22px 14px; }
+	header.top .inner { display: grid; gap: 8px; }
+	nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+	nav.tabs .inner { display: flex; gap: 2px; overflow-x: auto; }
+	nav.tabs a { flex: none; text-decoration: none; color: var(--muted); font: 500 0.88rem/1 var(--font-body); padding: 14px 12px 12px; border-bottom: 3px solid transparent; }
+	nav.tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+	nav.tabs a:hover { color: var(--fg); }
+
+	.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding-block: 20px 60px; align-items: start; }
+	.view { display: grid; gap: 16px; min-width: 0; }
+	.view-head { display: grid; gap: 6px; }
+	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+	.scroll { overflow-x: auto; }
+	.pad { padding: 14px 16px; }
+	.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	.btn { all: unset; cursor: pointer; font: 500 0.82rem/1 var(--font-body); padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+	.btn:hover { border-color: var(--accent); }
+	.btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+	.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); align-items: center; }
+	.sw { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+	/* Drawer. */
+	aside.drawer { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 62px); max-height: calc(100vh - 80px); overflow-y: auto; }
+	aside.drawer .pad { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+	aside.drawer table { table-layout: fixed; }
+	aside.drawer table code { overflow-wrap: anywhere; }
+	aside.drawer td:last-child { width: 92px; }
+	.d-title { display: grid; gap: 4px; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chip { all: unset; cursor: pointer; font: 500 0.76rem/1.2 var(--font-mono); padding: 5px 7px; border-radius: 5px; background: var(--sunk); }
+	.chip:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+	.kv { display: grid; grid-template-columns: 6.8em minmax(0, 1fr); gap: 6px 10px; font-size: 0.88rem; margin: 0; }
+	.kv dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 3px; }
+	.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+	.inside { display: grid; gap: 8px; }
+	.inside details { border-top: 1px solid var(--line); padding-top: 6px; }
+	.inside summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; }
+	.inside ul { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.84rem; }
+	.badge { display: inline-block; font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+	.b-fatal { background: var(--fatal-soft); color: var(--fatal); }
+	.b-warn { background: var(--warn-soft); color: var(--warn); }
+	.b-error { background: var(--info-soft); color: var(--info); }
+	.b-hook { background: var(--hook-soft); color: var(--hook); }
+	.b-race { background: var(--fatal-soft); color: var(--fatal); }
+	.thread { display: inline-flex; align-items: center; gap: 5px; font: 500 0.75rem/1 var(--font-mono); white-space: nowrap; }
+	.thread::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+	.th-main { color: var(--t-main); } .th-logic { color: var(--t-logic); } .th-render { color: var(--t-render); } .th-pool { color: var(--t-pool); } .th-own { color: var(--t-own); } .th-any { color: var(--muted); }
+
+	/* SVG views. */
+	svg { display: block; font-family: var(--font-mono); }
+	svg text { fill: var(--fg); font-size: 11px; }
+	svg .t-muted { fill: var(--muted); }
+	svg .clickable { cursor: pointer; }
+	.g-band { fill: var(--sunk); }
+	.g-band-alt { fill: var(--surface); }
+	.g-band-label { font: 600 10.5px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; fill: var(--muted); }
+	.g-row-label { font-size: 11px; }
+	.g-group { font: 600 10px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.g-grid { stroke: var(--line); stroke-width: 1; }
+	.bar-primary { fill: var(--accent); }
+	.bar-secondary { fill: var(--info); }
+	.bar-sub { fill: var(--info); fill-opacity: 0.55; }
+	.bar-app { fill: var(--hook); }
+	.bar-thread-main { fill: var(--t-main); } .bar-thread-logic { fill: var(--t-logic); } .bar-thread-render { fill: var(--t-render); }
+	.bar-thread-pool { fill: var(--t-pool); } .bar-thread-own { fill: var(--t-own); }
+	.bar-optional { fill-opacity: 0.3; stroke-dasharray: 3 2; stroke-width: 1.2; stroke: var(--t-own); }
+	.mk-hook { fill: var(--hook); }
+	.mk-notify { fill: var(--accent); }
+	.mk-mark { fill: var(--muted); }
+	.cursor { stroke: var(--sel); stroke-width: 2; }
+	.col-hit { fill: transparent; cursor: pointer; }
+	.col-hit:hover { fill: var(--sel); fill-opacity: 0.15; }
+	.row-hit { fill: transparent; cursor: pointer; }
+	.row-hit:hover { fill: var(--accent); fill-opacity: 0.07; }
+	.row-hit.row-sel { fill: var(--sel); fill-opacity: 0.2; }
+
+	.n-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+	.n-label { font: 600 12px var(--font-body); }
+	.n-sub { font-size: 9.5px; fill: var(--muted); }
+	.node { transition: opacity 0.25s; }
+	.node.unborn { opacity: 0.3; }
+	.node.unborn .n-box { stroke-dasharray: 4 3; }
+	.node.alive .n-box { stroke: var(--accent); }
+	.node.now .n-box { stroke: var(--sel); stroke-width: 3; fill: var(--accent-soft); }
+	.node.dead { opacity: 0.25; }
+	.node.dead .n-box { fill: var(--sunk); }
+	.node.selected .n-box { stroke: var(--sel); stroke-width: 3.5; }
+	.edge { fill: none; stroke: var(--faint); stroke-width: 1.3; }
+	.edge.ps { stroke-opacity: 0.5; stroke-dasharray: 2 3; }
+	.edge.back { stroke: var(--warn); stroke-width: 2; }
+	.edge.hl { stroke: var(--sel); stroke-width: 2.6; stroke-opacity: 1; }
+	.tdot { stroke: var(--surface); stroke-width: 1.5; }
+	.tdot.unborn, .tdot.dead { fill: var(--line); } .tdot.alive { fill: var(--t-own); } .tdot.now { fill: var(--sel); }
+	.ps-box { fill: var(--sunk); stroke: var(--line); }
+
+	.m-line { fill: none; stroke-width: 7; stroke-linecap: round; }
+	.m-main { stroke: var(--t-main); } .m-logic { stroke: var(--t-logic); } .m-render { stroke: var(--t-render); } .m-pool { stroke: var(--t-pool); } .m-own { stroke: var(--t-own); }
+	.m-loop { fill: none; stroke-width: 2; stroke-dasharray: 4 4; }
+	.st { fill: var(--surface); stroke: var(--fg); stroke-width: 2.2; }
+	.st.hl { fill: var(--sel); }
+	.st-label { font-size: 10px; }
+	.sync-path { fill: none; stroke: var(--fg); stroke-width: 1.2; stroke-dasharray: 5 3; opacity: 0.28; }
+	.sync-path.hl { stroke: var(--sel); opacity: 1; stroke-width: 2.8; }
+	.sync-badge { fill: var(--fg); }
+	.sync-badge.hl { fill: var(--sel); }
+	.sync-badge-text { fill: var(--bg); font: 600 9.5px var(--font-body); pointer-events: none; }
+	.m-seg { font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.m-seg-line { stroke: var(--line); stroke-dasharray: 2 4; }
+	.m-lane-label { font: 600 11px var(--font-body); }
+
+	/* Lists. */
+	.sync-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+	.sync-item { all: unset; cursor: pointer; display: grid; gap: 4px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
+	.sync-item:hover, .sync-item[aria-pressed="true"] { border-color: var(--sel); }
+	.sync-item b { font-family: var(--font-display); }
+	.flow { display: grid; }
+	.fs { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.fs .rail { display: grid; justify-items: center; grid-template-rows: auto 1fr; }
+	.fs .dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: currentColor; }
+	.fs .dot span { color: var(--bg); font: 600 0.75rem var(--font-mono); }
+	.fs .stem { width: 3px; background: var(--line); min-height: 18px; }
+	.fs:last-child .stem { display: none; }
+	.fs .body { padding-bottom: 14px; display: grid; gap: 3px; min-width: 0; font-size: 0.9rem; }
+	.fs .body .h { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+	.fs .hand { font-size: 0.8rem; color: var(--muted); border-left: 2px dashed var(--line); padding-left: 8px; margin-top: 4px; }
+	.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+	.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+	.svc { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.svc:hover, .svc[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+	.svc-card[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card .head { all: unset; cursor: pointer; display: grid; gap: 4px; }
+	.svc-card .head:hover b { text-decoration: underline; }
+	.svc-card details { border-top: 1px solid var(--line); padding-top: 5px; }
+	.svc-card summary { cursor: pointer; font-weight: 600; font-size: 0.84rem; }
+	.svc-card summary small { font-weight: 400; color: var(--muted); }
+	.svc-card ul { margin: 4px 0 2px; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.82rem; }
+	.notes { display: grid; gap: 10px; }
+	.note { border-left: 3px solid var(--warn); padding: 10px 14px; display: grid; gap: 4px; background: var(--surface); border-radius: 0 8px 8px 0; }
+	.note.race { border-left-color: var(--fatal); }
+	.stopdoors { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+	.door { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 4px; align-content: start; font-size: 0.84rem; }
+	.door b { font-family: var(--font-display); font-size: 0.95rem; }
+	table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+	th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { font: 600 0.7rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunk); }
+	td.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.caption { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 0.9rem; min-height: 2.6em; margin-top: 10px; }
+	input[type="range"] { flex: 1 1 200px; accent-color: var(--accent); }
+
+	@media (max-width: 1100px) {
+		.layout { grid-template-columns: minmax(0, 1fr); }
+		aside.drawer { position: static; max-height: none; }
+	}
+	@media (max-width: 560px) {
+		.flows { grid-template-columns: minmax(0, 1fr); }
+		.kv { grid-template-columns: minmax(0, 1fr); }
+	}
+	@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+	/* ---- MCP map: the additions to the shared visual language. ---- */
+	.lane { fill: var(--sunk); }
+	.lane-alt { fill: var(--surface); }
+	.lane-label { font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.p-node { cursor: pointer; }
+	.p-node .n-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+	.p-node.on .n-box { stroke: var(--accent); }
+	.p-node.selected .n-box { stroke: var(--sel); stroke-width: 3.5; }
+	.p-node.app .n-box { stroke: var(--hook); fill: var(--hook-soft); }
+	.p-edge { fill: none; stroke: var(--faint); stroke-width: 1.3; stroke-opacity: 0.55; }
+	.p-edge.on { stroke: var(--accent); stroke-width: 2.4; stroke-opacity: 1; }
+	.p-edge.now { stroke: var(--sel); stroke-width: 3.2; stroke-opacity: 1; }
+	.p-num { fill: var(--accent); }
+	.p-num.now { fill: var(--sel); }
+	.p-num-text { fill: var(--bg); font: 600 10px var(--font-body); pointer-events: none; }
+	.steps { display: grid; }
+	.step { all: unset; cursor: pointer; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 0.88rem; }
+	.step:first-child { border-top: none; }
+	.step:hover, .step[aria-pressed="true"] { background: var(--accent-soft); }
+	.step .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--bg); font: 600 0.74rem var(--font-mono); }
+	.step[aria-pressed="true"] .num { background: var(--sel); }
+	.step .body { display: grid; gap: 2px; min-width: 0; }
+	.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+	.readers { display: grid; gap: 12px; }
+	pre.code { margin: 0; padding: 14px 16px; font: 12.5px/1.65 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+	.part { border-radius: 3px; padding: 1px 2px; cursor: pointer; box-shadow: inset 0 -2px 0 var(--line); }
+	.part:hover { box-shadow: inset 0 -2px 0 var(--accent); }
+	.part.hl { background: var(--sel); color: #1a1400; box-shadow: none; }
+	.reader h3 { padding: 12px 16px 0; }
+	.reader .who { padding: 2px 16px 0; font-size: 0.8rem; color: var(--muted); }
+	.band { display: grid; gap: 10px; }
+	.band > .eyebrow { padding-top: 6px; }
+	.feed { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); border-left: 4px solid var(--accent); }
+	.feed.app { border-left-color: var(--hook); }
+	.feed:hover, .feed[aria-pressed="true"] { border-color: var(--sel); }
+	.feed b { font-family: var(--font-display); }
+	.feed small { color: var(--muted); font-size: 0.82rem; }
+	.stack { display: grid; gap: 0; }
+	.stack .layer { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 0.88rem; }
+	.stack .layer:first-child { border-top: none; }
+	.stack .layer b { font-family: var(--font-display); }
+	.stack .layer.app { background: var(--hook-soft); }
+	.stack .arrow { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 2px 0; }
+	.pat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+	.pat { all: unset; cursor: pointer; display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.pat:hover, .pat[aria-pressed="true"] { border-color: var(--sel); }
+	.pat b { font-family: var(--font-display); font-size: 1rem; }
+	.pat p { font-size: 0.86rem; color: var(--muted); }
+	.seq-actor { font: 600 10.5px var(--font-body); }
+	.seq-life { stroke: var(--line); stroke-dasharray: 3 3; }
+	.seq-arrow { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+	.seq-arrow.back { stroke: var(--info); stroke-dasharray: 5 3; }
+	.seq-arrow.app { stroke: var(--hook); }
+	.seq-text { font-size: 10px; }
+	@media (max-width: 560px) { .stack .layer { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header class="top gutter">
+	<div class="inner">
+		<span class="eyebrow">emeraude-engine · docs · schemas</span>
+		<h1>Emeraude MCP Map</h1>
+		<p class="muted">How an AI drives a running application through the engine: the MCP server is a projection of
+			the typed console, so what an application declares once is what a human types, what the help prints and what
+			an AI calls. Pick anything: its details open beside it. Written from the code on 2026-11-29; references are
+			symbols, search them.</p>
+	</div>
+</header>
+<nav class="tabs gutter" aria-label="Views">
+	<div class="inner" id="tabs">
+		<a href="#path">Path of a call</a>
+		<a href="#declaration">One declaration, four readers</a>
+		<a href="#feeds">Who brings what</a>
+		<a href="#patterns">Patterns</a>
+		<a href="#checklist">Checklist</a>
+		<a href="#notes">Set aside</a>
+	</div>
+</nav>
+<div class="gutter">
+	<div class="inner layout">
+		<main class="view" id="view"></main>
+		<aside class="drawer card" id="drawer" aria-live="polite"></aside>
+	</div>
+</div>
+<script>
+"use strict";
+/* =====================================================================================================================
+ * DATA — the map. Text between backticks is shown as code. A code reference is [file, symbol].
+ * ===================================================================================================================== */
+
+/* The actors of a call. `lane`: client | net (the server's network thread) | main (the engine's main thread).
+ * `x`, `y`: the node's centre in the 1180 × 500 drawing. `app`: a plug point the APPLICATION fills. */
+const NODES = {
+	client: { l: "AI client", sub: "any MCP client", lane: "client", x: 200, y: 58,
+		s: "Any Model Context Protocol client over Streamable HTTP. It learns who the server is and how to use it at connection, lists the tools, calls them. It never sees the console: only tool names, JSON schemas and results.",
+		facts: ["Both protocol eras are served: the 2026-07-28 revision and the earlier handshake era (2025-11-25).", "A client keeps a limited part of the announced instructions: 4096 characters were measured, so what matters comes first.", "The client-side server name plus the tool name must fit 64 characters: tool names are capped at 49."],
+		code: [["docs/ai-runtime-control.md", "The MCP server"]] },
+	http: { l: "HTTP server", sub: "one endpoint: /mcp", lane: "net", x: 300, y: 180,
+		s: "The foundation's HTTP/1.1 server, on its own network thread. Closed by default; loopback by default. It checks the Host and Origin headers and, off loopback, a mandatory bearer token, before anything reaches the protocol.",
+		facts: ["Opened by the setting `Core/MCP/Enabled` (address `127.0.0.1`, port `17778`) or for one run by `--enable-mcp=PORT`.", "Off loopback, `Core/MCP/BearerToken` is mandatory.", "Server-sent event streams carry the notifications."],
+		code: [["src/Console/MCP/Server.cpp", "Server"], ["base:src/Network/HTTPServer.hpp", "HTTPServer"]] },
+	server: { l: "MCP::Server", sub: "JSON-RPC, two eras", lane: "net", x: 500, y: 180,
+		s: "The protocol itself: it reads a JSON-RPC request and decides where it is answered. What needs no console (who am I, ping, subscriptions) is answered at once on the network thread; what reads the console tree is queued for the main thread.",
+		facts: ["The announcement (identity + instructions) is written once before the server starts, then never again: both threads read it without a lock.", "Client JSON is only read through checked accessors: a wrong type is a refusal, never a crash."],
+		code: [["src/Console/MCP/Server.cpp", "Server::enqueue()"], ["src/Console/MCP/Protocol.cpp", "makeServerInfo()"], ["src/Console/MCP/Protocol.cpp", "composeInstructions()"]] },
+	queue: { l: "Pending requests", sub: "at most 64", lane: "edge", x: 700, y: 255,
+		s: "The ONE hand-off between the two threads. The network thread never touches the console tree: it queues `tools/list` and `tools/call`; the main thread serves the queue once per turn of its loop and posts each answer back.",
+		facts: ["A full queue is a refusal the client sees, not a wait.", "This is why a command always runs on the main thread, between two frames: it may touch any engine state."],
+		code: [["src/Console/MCP/Server.cpp", "Server::processPendingRequests()"], ["src/Console/Controller.cpp", "Controller::poll()"]] },
+	controller: { l: "Console controller", sub: "the one registry", lane: "main", x: 700, y: 345,
+		s: "The console: the single registry of every controllable object and its commands. The local console, the TCP remote console and the MCP server all read this same registry, so a command exists once.",
+		facts: ["A change of the tree (an object registered or removed, a command bound) moves a revision counter; the server watches it to announce a list change.", "A batch of requests rebuilds its tool list when a command changed the tree under it."],
+		code: [["src/Console/Controller.cpp", "Controller::markConsoleTreeChanged()"], ["src/Console/MCP/Protocol.cpp", "collectTools()"]] },
+	tree: { l: "Console tree", sub: "objects and commands", lane: "main", x: 900, y: 345, app: true,
+		s: "The objects (the engine's services, the APPLICATION's own objects) and the commands each one binds. A tool is a path in this tree: `Core.` and each `Service` suffix dropped, dots turned into `_`.",
+		facts: ["`Core.SceneManagerService.PostProcess.select` is the tool `SceneManager_PostProcess_select`.", "A name over 49 characters, or one that collides, is NOT a tool: the list says so in its `_meta` (`rejectedCommands`).", "A command bound `ConsoleOnly` is skipped: it exists for the console, never as a tool.", "No application prefix: the application's top-level object is its namespace."],
+		code: [["src/Console/MCP/Protocol.cpp", "toolName()"], ["src/Console/MCP/Protocol.cpp", "appendTools()"], ["src/Console/ControllableTrait.hpp", "registerToConsole()"]] },
+	binding: { l: "Typed binding", sub: "convert, then constrain", lane: "main", x: 900, y: 445,
+		s: "The gate in front of every command. The JSON arguments become the command's typed arguments; a missing one, one too many, a wrong type or a value outside the declared constraint is REFUSED here, with a sentence naming the parameter. The command never sees a bad value.",
+		facts: ["Named JSON arguments are placed at the command's positions; an omitted optional one is a hole read as \"not given\".", "A refusal reads, for instance, `Argument 'frameCount' expects at least 1, got '0'.`", "Nothing is clamped or replaced in silence."],
+		code: [["src/Console/MCP/Protocol.cpp", "jsonToArguments()"], ["src/Console/TypedBinding.hpp", "ParameterTraits"], ["src/Console/Parameter.cpp", "Parameter::accepts()"]] },
+	lambda: { l: "Your command", sub: "the bound callable", lane: "main", x: 1080, y: 445, app: true,
+		s: "The code the engine or the application bound: a callable taking typed arguments and returning a `CommandResult`. It runs on the main thread and answers at once.",
+		facts: ["It returns text (`success`, `info`, `warning`, `error`), a JSON document, or a file (`image`, `binary`).", "There is no deferred result: a long action answers \"accepted\" and its outcome is read back through a state tool."],
+		code: [["src/Console/ControllableTrait.hpp", "bindCommand()"], ["src/Console/CommandResult.hpp", "CommandResult"]] },
+	result: { l: "Result builder", sub: "an image is reduced here", lane: "net", x: 900, y: 180,
+		s: "The answer goes back to the network thread, which shapes it for the client. An image result names a FILE: it is read and reduced to at most 1568 pixels here, off the main thread, so a screenshot never costs a frame.",
+		facts: ["An error result is a normal tool result flagged `isError`, with the command's sentence.", "The answer carries its own copy of the announcement: nothing of the server is reached from the posted work."],
+		code: [["src/Console/MCP/Protocol.cpp", "callResult()"], ["src/Console/CommandResult.hpp", "image()"]] }
+};
+
+/* The four journeys. A step: [from, to, title, detail]. */
+const SCENARIOS = [
+	{ id: "connect", l: "Connect", s: "The client learns who it talks to and how to use it. Answered at once, on the network thread: the console is not involved.", steps: [
+		["client", "http", "`initialize` (or `server/discover`)", "One HTTP POST on `/mcp`. The headers are checked first: Host, Origin, the bearer token off loopback."],
+		["http", "server", "The request reaches the protocol", "The era is read from the request: both are answered by the same server."],
+		["server", "client", "Identity and instructions", "`serverInfo` is the APPLICATION's name and version; the instructions are the engine's text followed by the application's guide. Both were fixed before the server started."] ] },
+	{ id: "list", l: "List the tools", s: "The tool list is the console tree, read at the moment of the request. It needs the main thread.", steps: [
+		["client", "http", "`tools/list`", ""],
+		["http", "server", "The request reaches the protocol", ""],
+		["server", "queue", "Queued for the main thread", "The network thread never reads the tree."],
+		["queue", "controller", "Served between two frames", "Once per turn of the main loop."],
+		["controller", "tree", "The tree becomes a list of tools", "Each typed command gives one tool: its name from its path, its description, a closed JSON schema from its parameters, three annotations from its hints. Console-only commands are skipped."],
+		["controller", "result", "The list is posted back", ""],
+		["result", "client", "The tools, and what could not be one", "A command whose name does not fit is reported in the result's `_meta` instead of vanishing in silence."] ] },
+	{ id: "call", l: "Call a tool", s: "The whole point: an AI runs a command exactly as a human would type it, with the same refusals.", steps: [
+		["client", "http", "`tools/call` with a name and JSON arguments", ""],
+		["http", "server", "The request reaches the protocol", ""],
+		["server", "queue", "Queued for the main thread", ""],
+		["queue", "controller", "Served between two frames", ""],
+		["controller", "tree", "The tool name is found in the tree", "An unknown name, or a console-only command, answers \"unknown tool\"."],
+		["tree", "binding", "Arguments are converted and checked", "Type, arity, bounds, named values. A bad value stops here with a sentence naming the parameter."],
+		["binding", "lambda", "The command runs", "On the main thread, with typed arguments it can trust."],
+		["lambda", "result", "Its result goes to the network thread", "Text, JSON, or a file."],
+		["result", "client", "The tool result", "An image is reduced and inlined; an error is flagged, with its sentence."] ] },
+	{ id: "change", l: "The list changes", s: "Tools are not fixed at start: an object that appears brings its tools, an object that goes takes them away.", steps: [
+		["lambda", "tree", "An object registers, or leaves", "For instance the application loads a scene whose controller exposes its own commands."],
+		["tree", "controller", "The tree's revision moves", ""],
+		["controller", "server", "The server sees the new revision", ""],
+		["server", "client", "`notifications/tools/list_changed`", "On every open notification stream."],
+		["client", "http", "The client lists the tools again", "Then the journey \"List the tools\"."] ] }
+];
+
+/* One declaration and where each of its parts lands. */
+const PARTS = {
+	name: { l: "Name", s: "The command's name inside its object. With the object's path it IS the tool name, so it is short and says the verb. Several names may be given: the first is the tool, the others stay console aliases.", code: [["src/Console/MCP/Protocol.cpp", "toolName()"]] },
+	desc: { l: "Description", s: "What the command does: a sentence with a capital and a final period. It is the tool's description, the only thing an AI reads before choosing it. The usage line is generated, never written.", code: [["docs/subsystems/console/03-3-built-in-commands.md", "Description"]] },
+	param: { l: "Parameter", s: "One per argument of the callable, in order: a name and a description stating the meaning AND the unit. Its type is deduced from the callable, never repeated.", code: [["src/Console/Parameter.hpp", "Parameter"]] },
+	type: { l: "Type", s: "`bool`, `int32_t`, `float`, `std::string`, or any scalar; `std::optional` for an argument one may leave out, a trailing `std::vector` for zero or more. Anything else does not compile.", code: [["src/Console/TypedBinding.hpp", "ParameterTraits"]] },
+	def: { l: "Default", s: "A default makes the argument optional and is shown everywhere. A default of the wrong type, or one that breaks the constraint, is refused when the command is registered.", code: [["src/Console/CommandSignature.cpp", "CommandSignature::validate()"]] },
+	title: { l: "Title", s: "A short human label, for a client that draws the parameter as a control (a form, a menu).", code: [["src/Console/Parameter.hpp", "titled()"]] },
+	constraint: { l: "Constraint", s: "Bounds on a number (`atLeast`, `atMost`) or the only values a text accepts, each with what it means (`amongChoices`). ENFORCED by the console for every command, before the callable runs, and published in the schema.", code: [["src/Console/Parameter.hpp", "amongChoices()"], ["src/Console/Parameter.cpp", "Parameter::accepts()"]] },
+	result: { l: "Result", s: "What the command answers: a sentence, a JSON document, or a file. An AI reads it as the tool result; the console prints it.", code: [["src/Console/CommandResult.hpp", "CommandResult"]] },
+	hint: { l: "Hint", s: "`ReadOnly`, `Destructive`, `Idempotent`: how a machine client may treat the command. Advice to the client, never enforced by the engine.", code: [["src/Console/Types.hpp", "CommandHint"]] },
+	exposure: { l: "Exposure", s: "`Tool` (the default) or `ConsoleOnly`. Unlike a hint it IS enforced: a console-only command is in no tool list and cannot be called by an AI. It is not a security boundary: the console still runs it.", code: [["src/Console/Types.hpp", "CommandExposure"]] }
+};
+/* [text, part?] segments. An illustrative command, in the shape of the renderer's frame capture. */
+const DECLARATION = [
+	["this->bindCommand("], ["\"temporalCapture\"", "name"], [",\n    "], ["\"Captures N consecutive presented frames.\"", "desc"], [",\n    {\n        "],
+	["Console::Parameter{\"frameCount\", \"Number of frames to capture.\"", "param"], [", "], ["5", "def"], ["}\n            "],
+	[".titled(\"Frame count\")", "title"], ["\n            "], [".atLeast(1)", "constraint"], ["\n    },\n    [this] ("], ["int32_t", "type"], [" frameCount) {\n        …\n        return "],
+	["Console::CommandResult::success(\"…\")", "result"], [";\n    },\n    "], ["Console::CommandHint::Idempotent", "hint"], [",\n    "], ["Console::CommandExposure::Tool", "exposure"], [");"]
+];
+const READERS = [
+	{ l: "A human at the console", who: "the `help` of the object", lines: [
+		[["RendererService."], ["temporalCapture", "name"], ["()\n  "], ["Captures N consecutive presented frames.", "desc"], [" Usage: temporalCapture([frameCount = "], ["5", "def"], ["])\n    "],
+		 ["frameCount", "param"], [" ("], ["integer", "type"], [", optional) "], ["Frame count", "title"], [": "], ["Number of frames to capture.", "param"], [" ["], ["at least 1", "constraint"], ["]\n    ["], ["idempotent", "hint"], ["]"]] ] },
+	{ l: "A program", who: "`describeCommands()`, the catalogue as JSON (excerpt)", lines: [
+		[["{ \"path\": \"Core.RendererService."], ["temporalCapture", "name"], ["\",\n  \"parameters\": [ { \"name\": \""], ["frameCount", "param"], ["\", \"type\": \""], ["integer", "type"], ["\",\n      \"default\": "], ["5", "def"], [", \"title\": \""], ["Frame count", "title"], ["\", \"minimum\": "], ["1", "constraint"], [" } ],\n  \"hints\": [ \""], ["idempotent", "hint"], ["\" ], \"exposure\": \""], ["tool", "exposure"], ["\" }"]] ] },
+	{ l: "An AI", who: "the MCP tool, in `tools/list` (excerpt)", lines: [
+		[["{ \"name\": \"Renderer_"], ["temporalCapture", "name"], ["\",\n  \"description\": \""], ["Captures N consecutive presented frames.", "desc"], ["\",\n  \"inputSchema\": { \"type\": \"object\", \"additionalProperties\": false,\n    \"properties\": { \""], ["frameCount", "param"], ["\": { \"type\": \""], ["integer", "type"], ["\", \"title\": \""], ["Frame count", "title"], ["\",\n        \"default\": "], ["5", "def"], [", \"minimum\": "], ["1", "constraint"], [" } } },\n  \"annotations\": { \"idempotentHint\": "], ["true", "hint"], [", … } }"]] ] },
+	{ l: "Anyone who gets it wrong", who: "the same refusal on every channel, before the command runs", lines: [
+		[["Argument '"], ["frameCount", "param"], ["' expects "], ["at least 1", "constraint"], [", got '0'."]] ] }
+];
+
+/* Who brings what. `side`: engine | app. */
+const FEEDS = [
+	{ id: "server", side: "engine", l: "The server", sub: "transport, security, protocol", s: "A capability of the free runtime: the HTTP endpoint, both protocol eras, the security checks, the notification streams, the graceful shutdown. An application has nothing to write and nothing to start.", api: ["Setting `Core/MCP/Enabled`, `Address`, `Port`, `BearerToken`", "Argument `--enable-mcp=PORT` for one run"], limits: ["Closed by default, loopback by default.", "One endpoint, tools only (no resources, no prompts)."], code: [["src/Console/MCP/Server.cpp", "Server"]] },
+	{ id: "projection", side: "engine", l: "The projection", sub: "a typed command is a tool", s: "The rule everything follows: there is no MCP API. A typed console command becomes a tool by itself — name, description, schema and annotations are derived from its declaration. Nothing is declared twice, so nothing can drift.", api: ["`bindCommand()` in an object's `onRegisterToConsole()`"], limits: ["Tool names: 1 to 49 characters of letters, digits, `_`, `-`."], code: [["src/Console/MCP/Protocol.cpp", "toolDefinition()"]] },
+	{ id: "gate", side: "engine", l: "The gate", sub: "types and constraints, enforced", s: "Every argument is converted and checked before the command runs, the same way for a human and for an AI. An application gets this for each command it binds, without a line of validation.", api: ["`Console::Parameter` and its `titled()`, `atLeast()`, `atMost()`, `amongChoices()`"], limits: ["A faulty DECLARATION is refused when the command is registered, not when it is called."], code: [["src/Console/TypedBinding.hpp", "ParameterTraits"], ["src/Console/CommandSignature.cpp", "CommandSignature::validate()"]] },
+	{ id: "enginetools", side: "engine", l: "The engine's own tools", sub: "renderer, scenes, settings, audio…", s: "Every engine service that binds typed commands is already a set of tools: screenshot, camera, post-processing, settings, statistics. An application starts with a few hundred tools it did not write.", api: ["`help` at any level of the console lists them"], limits: [], code: [["docs/subsystems/console/03-3-built-in-commands.md", "Built-in commands"]] },
+	{ id: "bench", side: "engine", l: "The bench", sub: "a conformance test of a running server", s: "A script that drives a running application's endpoint and checks it: identity, instructions, closed schemas, refusals before execution, declared constraints, hidden commands, streams. Run it after any change of command.", api: ["`tools/mcp-conformance.py --port … --expect-server-name … --expect-hidden-tool …`"], limits: ["It executes read-only tools that need no argument; it writes one screenshot."], code: [["tools/mcp-conformance.py", "main"]] },
+	{ id: "identity", side: "app", l: "Its identity", sub: "name and version", s: "The server answers in the APPLICATION's name: the client reads the application's name and version, with the engine cited in the title. It comes from the identification the application already gives the engine: nothing new to write.", api: ["`Identification`, given to the engine's `Core` at construction"], limits: [], code: [["src/Identification.hpp", "Identification"], ["src/Console/MCP/Protocol.cpp", "makeServerInfo()"]] },
+	{ id: "guide", side: "app", l: "Its guide", sub: "the instructions supplement", s: "A short text added after the engine's instructions: what the application is, which tool to call first, which tools are its own, what an AI should not do. It is the only prose an AI receives without asking.", api: ["`Console::MCP::ApplicationGuide`, the last argument of `Core`'s constructor"], limits: ["At most 4096 bytes: over it, the guide is refused as a whole.", "It must be a constructor argument: the server starts inside `Core`'s constructor, before the application's own code runs.", "A client may cut the whole announcement at 4096 characters: the essential first."], code: [["src/Console/MCP/ApplicationGuide.hpp", "ApplicationGuide"], ["src/Console/MCP/Server.cpp", "announcedInstructions()"]] },
+	{ id: "objects", side: "app", l: "Its objects", sub: "one per domain, in the tree", s: "A class that takes the controllable trait becomes an object of the console tree. Registered at the root it is a namespace of its own (its name starts its tools' names); registered under another object it is a part of it. Leaving the tree removes its tools.", api: ["`Console::ControllableTrait`", "`registerToConsole(controller)` at the root, `registerToObject(parent)` below"], limits: ["The object must leave the tree before it dies; its registration is tied to its lifetime."], code: [["src/Console/ControllableTrait.hpp", "registerToObject()"]] },
+	{ id: "commands", side: "app", l: "Its commands", sub: "the verbs of its domain", s: "Each action and each readable state of the application is one typed command: a name, a description, its parameters, a callable, a hint. This is where the application's knowledge goes — and it is the only place.", api: ["`bindCommand(name, description, {parameters}, callable, hints, exposure)`", "`Console::CommandResult::success()` / `error()` / `json()` / `image()`"], limits: ["The callable runs on the main thread and answers at once."], code: [["src/Console/ControllableTrait.hpp", "bindCommand()"], ["docs/subsystems/console/07-7-adding-new-commands.md", "Adding New Commands"]] },
+	{ id: "published", side: "app", l: "Its published state", sub: "what lives off the main thread", s: "State owned elsewhere (a web page, another process, a worker) cannot be asked for inside a command. Its owner PUBLISHES it into a store the main thread owns; a read-only command reads the store. The publishing command is bound console-only.", api: ["A publishing command with `Console::CommandExposure::ConsoleOnly`", "A read-only command returning `CommandResult::json()`"], limits: ["What is published is application DATA: validate it like any input."], code: [["src/Console/Types.hpp", "CommandExposure"]] }
+];
+
+/* Patterns for content that changes at run time. `seq`: actors, then arrows [from, to, text, kind?]. */
+const PATTERNS = [
+	{ id: "state", l: "State first", s: "Every domain has one read-only command that answers its whole state as JSON. An AI starts there, and comes back there after each action to see what it did.", when: "Always. It is the first tool the guide names.",
+		seq: { actors: ["AI", "State tool", "Domain"], arrows: [[0, 1, "getState"], [1, 2, "read"], [1, 0, "{ JSON }", "back"]] } },
+	{ id: "comego", l: "An object that comes and goes", s: "A part of the application that exists only for a while (a loaded scene, an open document, a connected device) is an object that enters the tree when it starts and leaves when it ends. Its tools appear and vanish with it; the client is told.", when: "The set of actions depends on what is loaded.",
+		seq: { actors: ["AI", "Server", "Object"], arrows: [[2, 1, "registers", "app"], [1, 0, "list_changed", "back"], [0, 1, "tools/list"], [0, 2, "its tools"]] } },
+	{ id: "catalogue", l: "One generic tool and a catalogue", s: "When there are many similar things, each with its own options, do not make one tool per thing: one command lists them with everything a client needs (name, type, default, accepted values of each option), one generic command acts on any of them by name.", when: "Dozens of items; the tool list must stay small — many clients struggle past a few hundred tools.",
+		seq: { actors: ["AI", "list…", "load…"], arrows: [[0, 1, "list"], [1, 0, "items + their options", "back"], [0, 2, "load(item, \"name=value\")"], [2, 0, "refused, or done", "back"]] } },
+	{ id: "publish", l: "Publish, then read", s: "For state the main thread does not own. The owner publishes on each change; an AI reads the last published state through a read-only tool. An action that reaches the owner answers \"accepted\": its outcome is read back the same way.", when: "A web page, a helper process, anything asynchronous. There is no deferred command result.",
+		seq: { actors: ["Owner", "Store", "AI"], arrows: [[0, 1, "publish (console-only)", "app"], [2, 1, "getState"], [1, 2, "last state", "back"]] } },
+	{ id: "actions", l: "Named actions", s: "Something bound to a key or a button gets an identifier and a description where it is registered. One command lists the actions, one runs an action by its identifier: an AI does what the key does, without a keyboard, and knows what it is doing.", when: "Interactive behaviour that only existed as key bindings.",
+		seq: { actors: ["AI", "listActions", "runAction"], arrows: [[0, 1, "list"], [1, 0, "ids + descriptions", "back"], [0, 2, "run(id)"]] } },
+	{ id: "consoleonly", l: "Console-only", s: "A command the application needs for itself but that would mislead or endanger if an AI called it: bound console-only, it stays out of every tool list.", when: "Publishing commands, internal plumbing. Not a security boundary.",
+		seq: { actors: ["Page / script", "Console", "AI"], arrows: [[0, 1, "internal command", "app"], [2, 1, "tools/call"], [1, 2, "unknown tool", "back"]] } }
+];
+
+/* The path to the final application. [title, what to do, what it gives, feed id]. */
+const CHECKLIST = [
+	["Name yourself", "Give the engine the application's identification, as for any start.", "The client reads the application's name and version.", "identity"],
+	["Write the guide", "A few sentences, the essential first: what the application is, the state tool to call first, the prefixes of your own tools, what to avoid.", "An AI starts in the right place without exploring.", "guide"],
+	["One object per domain", "Cut the application into the domains a user would name; give each one object in the console tree.", "Tool names read as `Domain_verb`.", "objects"],
+	["A state command in each", "Read-only, JSON, complete enough to check any action against.", "An AI can verify what it did.", "commands"],
+	["The verbs", "One typed command per action, with a description that says what changes.", "Each action is a tool, a console command and a help line at once.", "commands"],
+	["Parameters that describe themselves", "A title, the unit in the description, bounds, named values. Never a magic number, never a silent clamp.", "A bad value is refused with its reason, on every channel.", "gate"],
+	["Decide what changes at run time", "Choose a pattern for each: an object that comes and goes, or a generic tool with its catalogue.", "The tool list stays small and true.", "projection"],
+	["Publish what you do not own", "Web pages and asynchronous parts publish their state; a read-only tool reads it.", "An AI sees the interface a human sees.", "published"],
+	["Hide what must not be a tool", "Bind the plumbing console-only.", "No misleading tool.", "published"],
+	["Run the bench", "With the application's name and its hidden commands as expectations.", "Proof that the server says what you meant.", "bench"]
+];
+
+/* What is set aside, and the traps. kind: aside | trap. */
+const NOTES = [
+	["aside", "No deferred result", "A command answers at once, on the main thread. There is no way to answer later: a long action answers \"accepted\" and is followed through a state tool. Progress notifications for long calls were set aside with it."],
+	["aside", "Tools only", "No MCP resources (read-only state without a tool call) and no prompts. State is a read-only tool."],
+	["aside", "No output schema", "A tool's result is not described by a schema: the description says what it returns."],
+	["trap", "A name that does not fit is not a tool", "49 characters for the whole name, object path included. The list reports the rejected commands; the bench fails on one."],
+	["trap", "A broken stream loses the request in flight", "The protocol has no resumption: a long command must stay safe to run again, or be cut into a start and a state."],
+	["trap", "Console-only is not security", "It hides a command from the tool list. The local console, the remote console and any script holding the console still run it."],
+	["trap", "The guide is cut by the client", "The engine announces the whole text; a client may keep only its beginning. Put what matters first."]
+];
+
+/* =====================================================================================================================
+ * RENDERING
+ * ===================================================================================================================== */
+const LOCAL = location.protocol === "file:";
+const GH = { engine: "https://github.com/EmeraudeEngine/emeraude-engine/blob/develop/", base: "https://github.com/EmeraudeEngine/emeraude-base/blob/develop/" };
+const SVGNS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+function codeHref (f) {
+	if ( f.startsWith("base:") ) { return LOCAL ? "../../dependencies/emeraude-base/" + f.slice(5) : GH.base + f.slice(5); }
+	return LOCAL ? "../../" + f : GH.engine + f;
+}
+function codeList (code) {
+	if ( !code || code.length === 0 ) { return ""; }
+	return `<table><thead><tr><th>Where</th><th>Search</th></tr></thead><tbody>${code.map(([f, sym]) =>
+		`<tr><td><a href="${esc(codeHref(f))}"><code>${esc(f.replace("base:", "emeraude-base/"))}</code></a></td><td><code>${esc(sym)}</code></td></tr>`).join("")}</tbody></table>`;
+}
+const list = items => items && items.length ? `<ul style="margin:0;padding-left:1.1em;display:grid;gap:4px;font-size:0.88rem">${items.map(i => `<li>${md(i)}</li>`).join("")}</ul>` : "";
+const LANE_NAME = { client: "outside the application", net: "network thread", main: "main thread", edge: "between the two threads" };
+const LANE_CLASS = { client: "th-any", net: "th-own", main: "th-main", edge: "th-pool" };
+
+const state = { view: "path", sel: null, scenario: "call", step: null };
+const drawer = document.getElementById("drawer");
+const view = document.getElementById("view");
+function select (sel) { state.sel = sel; renderDrawer(); highlight(); }
+
+/* ---- Drawer ---- */
+function renderDrawer () {
+	const sel = state.sel;
+	let html = "";
+	if ( !sel ) {
+		html = `<div class="d-title"><span class="eyebrow">Nothing selected</span><h2>The idea in one sentence</h2></div>
+			<p>There is no MCP API to learn. An application binds <b>typed console commands</b>; the engine turns each one into a tool, checks every argument, and speaks the protocol.</p>
+			<p class="muted">Pick a box, a step, a highlighted part or a card to read what it is, its limits, and where it lives in the code.</p>`;
+	} else if ( sel.type === "node" ) {
+		const n = NODES[sel.id];
+		html = `<div class="d-title"><span class="eyebrow">${n.app ? "Filled by the application" : "The engine"}</span><h2>${esc(n.l)}</h2>
+			<span class="thread ${LANE_CLASS[n.lane]}">${LANE_NAME[n.lane]}</span></div><p>${md(n.s)}</p>${list(n.facts)}${codeList(n.code)}`;
+	} else if ( sel.type === "part" ) {
+		const p = PARTS[sel.id];
+		html = `<div class="d-title"><span class="eyebrow">Part of a declaration</span><h2>${esc(p.l)}</h2></div><p>${md(p.s)}</p>
+			<p class="muted">Highlighted in the declaration and in every reader that shows it.</p>${codeList(p.code)}`;
+	} else if ( sel.type === "feed" ) {
+		const f = FEEDS.find(x => x.id === sel.id);
+		html = `<div class="d-title"><span class="eyebrow">${f.side === "app" ? "The application brings" : "The engine provides"}</span><h2>${esc(f.l)}</h2></div><p>${md(f.s)}</p>
+			${f.api.length ? `<h4>The API</h4>${list(f.api)}` : ""}${f.limits.length ? `<h4>Limits</h4>${list(f.limits)}` : ""}${codeList(f.code)}`;
+	} else if ( sel.type === "pattern" ) {
+		const p = PATTERNS.find(x => x.id === sel.id);
+		html = `<div class="d-title"><span class="eyebrow">Pattern</span><h2>${esc(p.l)}</h2></div><p>${md(p.s)}</p><dl class="kv"><dt>Use it when</dt><dd>${md(p.when)}</dd></dl>`;
+	}
+	drawer.innerHTML = `<div class="pad">${html}</div>`;
+}
+
+/* ---- View: the path of a call ---- */
+const NODE_W = 156, NODE_H = 46;
+function edgePath (a, b) {
+	const A = NODES[a], B = NODES[b];
+	const dx = B.x - A.x, dy = B.y - A.y;
+	/* Leave and enter through the box sides that face each other. */
+	const horizontal = Math.abs(dx) * NODE_H > Math.abs(dy) * NODE_W;
+	const ax = horizontal ? A.x + Math.sign(dx) * NODE_W / 2 : A.x, ay = horizontal ? A.y : A.y + Math.sign(dy) * NODE_H / 2;
+	const bx = horizontal ? B.x - Math.sign(dx) * (NODE_W / 2 + 6) : B.x, by = horizontal ? B.y : B.y - Math.sign(dy) * (NODE_H / 2 + 6);
+	return { d: `M${ax},${ay} L${bx},${by}`, mx: (ax + bx) / 2, my: (ay + by) / 2 };
+}
+function pathSVG () {
+	const sc = SCENARIOS.find(s => s.id === state.scenario);
+	const lanes = [["client", 20, 84, "AI client"], ["net", 112, 136, "The server's network thread"], ["main", 300, 190, "The engine's main thread"]];
+	let s = `<svg viewBox="0 0 1180 500" style="width:100%;min-width:880px;height:auto" role="img" aria-label="The path of a call across the client, the network thread and the main thread">
+		<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+	lanes.forEach(([id, y, h, label], i) => {
+		s += `<rect class="${i % 2 ? "lane-alt" : "lane"}" x="0" y="${y}" width="1180" height="${h}" rx="8"/><text class="lane-label" x="14" y="${y + h - 10}">${esc(label)}</text>`;
+	});
+	/* Every edge of every scenario, faint; the current scenario's on top, numbered. */
+	const seen = new Set();
+	SCENARIOS.forEach(o => o.steps.forEach(([a, b]) => { const k = a + ">" + b; if ( !seen.has(k) ) { seen.add(k); s += `<path class="p-edge" d="${edgePath(a, b).d}" marker-end="url(#arr)"/>`; } }));
+	sc.steps.forEach(([a, b], i) => {
+		const e = edgePath(a, b);
+		s += `<path class="p-edge on" data-step="${i}" d="${e.d}" marker-end="url(#arr)"/><g class="clickable" data-step="${i}"><circle class="p-num" data-step="${i}" cx="${e.mx}" cy="${e.my}" r="10"/><text class="p-num-text" x="${e.mx}" y="${e.my + 3.5}" text-anchor="middle">${i + 1}</text></g>`;
+	});
+	const used = new Set(sc.steps.flatMap(([a, b]) => [a, b]));
+	Object.entries(NODES).forEach(([id, n]) => {
+		s += `<g class="p-node${used.has(id) ? " on" : ""}${n.app ? " app" : ""}" data-node="${id}" tabindex="0" role="button" aria-label="${esc(n.l)}">
+			<rect class="n-box" x="${n.x - NODE_W / 2}" y="${n.y - NODE_H / 2}" width="${NODE_W}" height="${NODE_H}" rx="8"/>
+			<text class="n-label" x="${n.x}" y="${n.y - 3}" text-anchor="middle">${esc(n.l)}</text><text class="n-sub" x="${n.x}" y="${n.y + 12}" text-anchor="middle">${esc(n.sub)}</text></g>`;
+	});
+	return s + "</svg>";
+}
+function renderPath () {
+	const sc = SCENARIOS.find(s => s.id === state.scenario);
+	view.innerHTML = `<div class="view-head"><h2>Path of a call</h2><p class="muted">Four journeys through the same machine. The server's network thread speaks the protocol; the engine's main thread owns the console. One queue joins them. Amber boxes are the plug points an application fills.</p></div>
+		<div class="card pad"><div class="toolbar" role="group" aria-label="Journey">${SCENARIOS.map(s => `<button class="btn" data-scenario="${s.id}" aria-pressed="${s.id === state.scenario}">${esc(s.l)}</button>`).join("")}</div>
+			<div class="caption"><span>${md(sc.s)}</span></div></div>
+		<div class="card scroll">${pathSVG()}</div>
+		<div class="card steps">${sc.steps.map(([a, b, t, d], i) => `<button class="step" data-step="${i}" aria-pressed="false"><span class="num">${i + 1}</span><span class="body"><span><b>${md(t)}</b></span>
+			<span class="muted">${esc(NODES[a].l)} → ${esc(NODES[b].l)}${d ? " · " + md(d) : ""}</span></span></button>`).join("")}</div>`;
+	highlight();
+}
+
+/* ---- View: one declaration, four readers ---- */
+const segs = list => list.map(([t, p]) => p ? `<span class="part" data-part="${p}" tabindex="0" role="button">${esc(t)}</span>` : esc(t)).join("");
+function renderDeclaration () {
+	view.innerHTML = `<div class="view-head"><h2>One declaration, four readers</h2><p class="muted">A command is declared ONCE, where it is bound. The console help, the JSON catalogue, the MCP tool and every refusal are derived from that declaration: pick a part to see where it lands. The command below is illustrative.</p></div>
+		<div class="card pad"><div class="chips">${Object.entries(PARTS).map(([id, p]) => `<button class="chip" data-part="${id}">${esc(p.l)}</button>`).join("")}</div></div>
+		<div class="two"><div class="card reader"><h3>What the application writes</h3><div class="who">in the object's <code>onRegisterToConsole()</code></div><pre class="code">${segs(DECLARATION)}</pre></div>
+		<div class="readers">${READERS.map(r => `<div class="card reader"><h3>${esc(r.l)}</h3><div class="who">${md(r.who)}</div><pre class="code">${r.lines.map(segs).join("\n")}</pre></div>`).join("")}</div></div>`;
+	highlight();
+}
+
+/* ---- View: who brings what ---- */
+function renderFeeds () {
+	const card = f => `<button class="feed ${f.side === "app" ? "app" : ""}" data-feed="${f.id}" aria-pressed="false"><b>${esc(f.l)}</b><small>${esc(f.sub)}</small></button>`;
+	view.innerHTML = `<div class="view-head"><h2>Who brings what</h2><p class="muted">The engine carries the whole machine. An application brings five things, and four of them are things it would write anyway to have a console.</p></div>
+		<div class="card stack">
+			<div class="layer"><b>AI client</b><span class="muted">reads an identity, instructions, tools; calls tools.</span></div>
+			<div class="layer"><b>MCP server</b><span class="muted">the engine: transport, security, protocol, notifications.</span></div>
+			<div class="layer"><b>Projection + gate</b><span class="muted">the engine: a typed command becomes a tool; every argument is checked.</span></div>
+			<div class="layer"><b>Console tree</b><span class="muted">the engine's services <b>and the application's objects</b>, side by side.</span></div>
+			<div class="layer app"><b>The application</b><span>its identity, its guide, its objects, its commands, its published state.</span></div>
+		</div>
+		<div class="band"><span class="eyebrow">The engine provides</span><div class="svc-grid">${FEEDS.filter(f => f.side === "engine").map(card).join("")}</div></div>
+		<div class="band"><span class="eyebrow">The application brings</span><div class="svc-grid">${FEEDS.filter(f => f.side === "app").map(card).join("")}</div></div>`;
+	highlight();
+}
+
+/* ---- View: patterns ---- */
+function seqSVG (seq) {
+	const w = 320, top = 26, rowH = 26, h = top + 14 + seq.arrows.length * rowH + 8;
+	const x = i => 50 + i * (w - 100) / (seq.actors.length - 1);
+	let s = `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Sequence">
+		<defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+	seq.actors.forEach((a, i) => { s += `<text class="seq-actor" x="${x(i)}" y="14" text-anchor="middle">${esc(a)}</text><line class="seq-life" x1="${x(i)}" y1="${top - 4}" x2="${x(i)}" y2="${h - 4}"/>`; });
+	seq.arrows.forEach(([a, b, t, kind], i) => {
+		const y = top + 16 + i * rowH, x1 = x(a), x2 = x(b), pad = x2 > x1 ? 4 : -4;
+		s += `<path class="seq-arrow ${kind || ""}" d="M${x1 + pad},${y} L${x2 - pad},${y}" marker-end="url(#sa)"/><text class="seq-text" x="${(x1 + x2) / 2}" y="${y - 5}" text-anchor="middle">${esc(t)}</text>`;
+	});
+	return s + "</svg>";
+}
+function renderPatterns () {
+	view.innerHTML = `<div class="view-head"><h2>Patterns</h2><p class="muted">Six ways an application answers the same question: how does an AI reach something that is not a fixed list of commands? Solid arrows are calls, dashed ones are answers, amber ones are the application acting by itself.</p></div>
+		<div class="pat-grid">${PATTERNS.map(p => `<button class="pat" data-pattern="${p.id}" aria-pressed="false"><b>${esc(p.l)}</b>${seqSVG(p.seq)}<p>${md(p.when)}</p></button>`).join("")}</div>`;
+	highlight();
+}
+
+/* ---- View: checklist ---- */
+function renderChecklist () {
+	view.innerHTML = `<div class="view-head"><h2>Checklist</h2><p class="muted">From an application that runs to an application an AI can drive, in order. Each step opens what it relies on.</p></div>
+		<div class="card pad flow">${CHECKLIST.map(([t, what, gives, feed], i) => `<div class="fs th-main"><div class="rail"><div class="dot"><span>${i + 1}</span></div><div class="stem"></div></div>
+			<div class="body" style="color:var(--fg)"><div class="h"><b>${esc(t)}</b><button class="chip" data-feed="${feed}">${esc(FEEDS.find(f => f.id === feed).l)}</button></div>
+			<span>${md(what)}</span><div class="hand">${md(gives)}</div></div></div>`).join("")}</div>`;
+}
+
+/* ---- View: set aside ---- */
+function renderNotes () {
+	const block = (kind, title, intro) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
+		`<div class="note ${kind === "trap" ? "race" : ""}"><b>${esc(t)}</b><span>${md(d)}</span></div>`).join("")}</div>`;
+	view.innerHTML = `<div class="view-head"><h2>Set aside</h2><p class="muted">What the server does not do, decided on purpose, and the traps met while building it. A good place to look for what could be improved.</p></div>
+		${block("aside", "Not implemented, on purpose", "Each one waits for a client that needs it.")}${block("trap", "Traps", "Each one cost something once.")}`;
+}
+
+/* ---- Highlight, routing, events ---- */
+function highlight () {
+	const sel = state.sel;
+	document.querySelectorAll(".p-node").forEach(n => n.classList.toggle("selected", !!sel && sel.type === "node" && sel.id === n.dataset.node));
+	document.querySelectorAll("[data-step]").forEach(n => {
+		const on = state.step !== null && Number(n.dataset.step) === state.step;
+		if ( n.classList.contains("step") ) { n.setAttribute("aria-pressed", on); } else { n.classList.toggle("now", on); }
+	});
+	document.querySelectorAll(".part").forEach(n => n.classList.toggle("hl", !!sel && sel.type === "part" && sel.id === n.dataset.part));
+	document.querySelectorAll(".chip[data-part]").forEach(n => { n.style.boxShadow = sel && sel.type === "part" && sel.id === n.dataset.part ? "inset 0 0 0 2px var(--sel)" : ""; });
+	document.querySelectorAll(".feed").forEach(n => n.setAttribute("aria-pressed", !!sel && sel.type === "feed" && sel.id === n.dataset.feed));
+	document.querySelectorAll(".pat").forEach(n => n.setAttribute("aria-pressed", !!sel && sel.type === "pattern" && sel.id === n.dataset.pattern));
+}
+const VIEWS = { path: renderPath, declaration: renderDeclaration, feeds: renderFeeds, patterns: renderPatterns, checklist: renderChecklist, notes: renderNotes };
+function route () {
+	const id = location.hash.slice(1);
+	state.view = VIEWS[id] ? id : "path";
+	document.querySelectorAll("#tabs a").forEach(a => { if ( a.getAttribute("href") === "#" + state.view ) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); } });
+	VIEWS[state.view]();
+	renderDrawer();
+}
+function act (target) {
+	const hit = name => target.closest(`[data-${name}]`);
+	let n;
+	if ( (n = hit("scenario")) ) { state.scenario = n.dataset.scenario; state.step = null; renderPath(); return; }
+	if ( (n = hit("step")) ) {
+		state.step = Number(n.dataset.step);
+		const sc = SCENARIOS.find(s => s.id === state.scenario);
+		select({ type: "node", id: sc.steps[state.step][1] });
+		return;
+	}
+	if ( (n = hit("node")) ) { state.step = null; select({ type: "node", id: n.dataset.node }); return; }
+	if ( (n = hit("part")) ) { select({ type: "part", id: n.dataset.part }); return; }
+	if ( (n = hit("feed")) ) {
+		const id = n.dataset.feed;
+		if ( state.view !== "feeds" ) { state.sel = { type: "feed", id }; location.hash = "#feeds"; return; }
+		select({ type: "feed", id });
+		return;
+	}
+	if ( (n = hit("pattern")) ) { select({ type: "pattern", id: n.dataset.pattern }); }
+}
+document.addEventListener("click", e => act(e.target));
+document.addEventListener("keydown", e => { if ( (e.key === "Enter" || e.key === " ") && e.target.matches(".p-node, .part") ) { e.preventDefault(); act(e.target); } });
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

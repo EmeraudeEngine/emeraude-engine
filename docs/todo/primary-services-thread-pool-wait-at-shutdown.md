@@ -30,5 +30,5 @@ another thread keeps enqueuing).
 
 ## References
 
-- `docs/lifecycle-map.html` → Open points; Chronogram, phase `~Core()`.
+- `docs/schemas/lifecycle-map.html` → Open points; Chronogram, phase `~Core()`.
 - emeraude-base `ThreadPool.hpp` (`wait()` contract).

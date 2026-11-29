@@ -12,7 +12,7 @@ tags: [physics, vulkan, investigation, clean-up]
 
 ## Why
 
-Found while drawing `docs/lifecycle-map.html` (Internals → Physics::Manager). `Manager::onInitialize()`
+Found while drawing `docs/schemas/lifecycle-map.html` (Internals → Physics::Manager). `Manager::onInitialize()`
 (`src/Physics/Manager.cpp:53`) picks a compute device and starts a TransferManager, a LayoutManager, a descriptor pool
 and a command pool ("physics acceleration"). No consumer was found: outside `Core`, nothing calls
 `Core::physicsManager()` (engine and projet-alpha), and the simulation runs scene-side on the logic thread
@@ -30,5 +30,5 @@ warning nobody acts on.
 
 ## References
 
-- `docs/lifecycle-map.html` → Open points.
+- `docs/schemas/lifecycle-map.html` → Open points.
 - `docs/physics-system.md`, `docs/physics-overhaul.md`.

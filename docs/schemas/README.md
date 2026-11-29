@@ -1,0 +1,39 @@
+# docs/schemas/ — the interactive plans, for a human reader
+
+This directory holds the engine's **interactive plans**: one self-contained HTML page per subject, opened in a browser
+straight from the checkout.
+
+## Why it exists (owner, 2026-11-29)
+
+A human needs something VISUAL to understand the engine and its components, to take decisions, and to see what can be
+improved in a concept as a whole. These pages give that global view. The details of implementation and of code are
+left to the other documents (`docs/`, the `AGENTS.md` network) and to the generative AI that reads them: a plan shows
+how a thing works and what feeds it, never how each line is written.
+
+Plans are added here as the engine grows, one subject at a time.
+
+## The plans
+
+| Page | Shows |
+|---|---|
+| [`lifecycle-map.html`](lifecycle-map.html) | One run of the engine: every service and thread over time, the dependency graph replayed step by step, the threads and their synchronization points, two data flows, each service's internals, the open points. |
+| [`mcp-map.html`](mcp-map.html) | The MCP server: the path of a call from an AI client to a command and back, across the network thread and the main thread; one command declaration read by four readers; what the application brings (identity, guide, objects, commands); the patterns for dynamic content; the checklist to expose a final application; what is set aside. |
+
+## Rules of a plan
+
+- **For a human, visual first**: diagrams one can click, a detail panel beside them, short sentences. A wall of text
+  belongs in `docs/`, not here.
+- **Engine only, and PUBLIC**: an application appears as the engine's plug points, never by a private name.
+- **English**, like everything in the repository.
+- **A complete HTML document**, with no build step and no dependency but the web fonts (the system fonts take over
+  offline). It follows the page it stands beside: the same colour tokens, light and dark, the same layout (a sticky
+  tab bar, the views, a detail drawer), usable at phone width.
+- **Drawn from a DATA section** in its script: a content change edits that data, never the drawing code.
+- **From the code, never from memory**: a code reference is a SYMBOL (file + function), never a line number; the
+  links open the file in the checkout, or on GitHub when the page is read from elsewhere.
+- **A plan that drifts teaches the wrong engine**: a change to what a plan shows updates its data in the same session,
+  and the date in its header.
+- A new plan gets a row here and an entry in `docs/agents/11-7-documentation-index.md`.
+- **Kept by the AI agents, with the code**: a change to what a plan describes updates the plan in the same session,
+  exactly as it updates the `.md` documentation. The procedure, the checkers and the screenshot tool live in the
+  testbed's `engine-schemas` skill (`.claude/skills/engine-schemas/` of projet-alpha).

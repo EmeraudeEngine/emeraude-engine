@@ -12,7 +12,7 @@ tags: [console, mcp, main-loop, verification]
 
 ## Why
 
-Found while drawing `docs/lifecycle-map.html` (synchronization S5 / S12). The network threads only QUEUE a command
+Found while drawing `docs/schemas/lifecycle-map.html` (synchronization S5 / S12). The network threads only QUEUE a command
 (`src/Console/RemoteListener.cpp:466` `m_commandsQueue.push`, `src/Console/MCP/Server.cpp:491`
 `m_pendingRequests.emplace_back`); the main thread executes it in `Controller::poll()` from
 `Core::executeMainLoopCycle()` (`src/Core.cpp:1814`). Nothing on the network side wakes the main loop:
@@ -40,4 +40,4 @@ Read from the code only: not reproduced at runtime.
 
 ## References
 
-- `docs/lifecycle-map.html` → Threads & synchronization, S5 and S12.
+- `docs/schemas/lifecycle-map.html` → Threads & synchronization, S5 and S12.

@@ -16,8 +16,8 @@
 	NOTES. A change to a start or terminate order, a loop, a stop path, a thread, a lock / queue / fence between
 	threads, a dependency, or a service's structure updates that data in the same session. Code references are
 	SYMBOLS (file + function), never line numbers. Written from the code on 2026-11-28 (engine develop + working tree).
-	The update procedure, its checker (every id, reference, file and symbol) and its screenshots: the `lifecycle-map`
-	skill of projet-alpha (.claude/skills/lifecycle-map/).
+	The update procedure, its checker (every id, reference, file and symbol) and its screenshots: the `engine-schemas`
+	skill of projet-alpha (.claude/skills/engine-schemas/, plan sheet plans/lifecycle-map.md).
 -->
 <style>
 	/* Layout: sticky tab bar; a view area beside a detail drawer (stacked under 1100 px). Every view is drawn from the same data. */
@@ -666,10 +666,10 @@ const GH = { engine: "https://github.com/EmeraudeEngine/emeraude-engine/blob/dev
 const SVGNS = "http://www.w3.org/2000/svg";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
 function codeHref (f) {
-	if ( f.startsWith("base:") ) { return LOCAL ? "../dependencies/emeraude-base/" + f.slice(5) : GH.base + f.slice(5); }
-	return LOCAL ? "../" + f : GH.engine + f;
+	if ( f.startsWith("base:") ) { return LOCAL ? "../../dependencies/emeraude-base/" + f.slice(5) : GH.base + f.slice(5); }
+	return LOCAL ? "../../" + f : GH.engine + f;
 }
-const docHref = d => LOCAL ? d : GH.engine + "docs/" + d;
+const docHref = d => LOCAL ? "../" + d : GH.engine + "docs/" + d;
 const TH_NAME = { main: "main", logic: "logic", render: "rendering", pool: "pool", own: "dedicated", any: "any thread" };
 const thread = t => t ? `<span class="thread th-${t}">${TH_NAME[t]}</span>` : "";
 function failBadge (f) {
