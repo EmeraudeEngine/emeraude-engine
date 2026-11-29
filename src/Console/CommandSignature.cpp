@@ -139,6 +139,12 @@ namespace EmEn::Console
 				}
 			}
 
+			/* A declared constraint (bounds, named values) must fit the type, and the default must satisfy it. */
+			if ( !parameter.validateConstraint(error) )
+			{
+				return false;
+			}
+
 			/* NOTE: arguments are positional, so a required parameter after an omittable one could never
 			 * be reached without supplying the omittable one as well — the "optional" would be a lie. */
 			if ( parameter.isOmittable() )
@@ -273,6 +279,12 @@ namespace EmEn::Console
 	conversionError (const Parameter & parameter, const Argument & argument) noexcept
 	{
 		return "Argument '" + parameter.name() + "' expects " + ( parameter.type() == ParameterType::Integer ? "an " : "a " ) + to_cstring(parameter.type()) + ", got '" + writeArgument(argument) + "'.";
+	}
+
+	std::string
+	constraintError (const Parameter & parameter, const Argument & argument) noexcept
+	{
+		return "Argument '" + parameter.name() + "' expects " + parameter.constraintText() + ", got '" + writeArgument(argument) + "'.";
 	}
 
 	bool

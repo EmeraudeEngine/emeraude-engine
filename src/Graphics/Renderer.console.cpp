@@ -600,18 +600,14 @@ namespace EmEn::Graphics
 
 		this->bindCommand("temporalCapture", "DEV: captures N consecutive presented frames as <unix seconds>-<n>.png, plus <unix seconds>.json with the per-frame metadata (jitter, camera, exposure, timing, temporal-discontinuity mark). With triggerFrame and command: runs that console command once triggerFrame frames are captured (an event recorded from before it happens).",
 			{
-				{"frameCount", "Number of consecutive frames to capture (at least 1).", static_cast< int32_t >(FrameCapture::DefaultTemporalFrameCount)},
+				Console::Parameter{"frameCount", "Number of consecutive frames to capture.", static_cast< int32_t >(FrameCapture::DefaultTemporalFrameCount)}.atLeast(1),
 				{"triggerFrame", "Optional, with command: the number of frames captured before the command runs (1 to frameCount - 1)."},
 				{"command", "Optional, with triggerFrame: a full console command, quoted (e.g. \"Core.SceneManagerService.CelestialClock.setTimeOfDay(CitySun0, CitySunClock, 0.95)\")."}
 			},
 			[this] (int32_t requestedFrameCount, std::optional< int32_t > triggerFrame, const std::optional< std::string > & command) {
 				/* DEV tool (owner, 2026-09-23): N CONSECUTIVE presented frames, to see shimmer and temporal artefacts on a
 				 * still camera. The frames pay one GPU copy each and nothing on the CPU until the last one is done. */
-				if ( requestedFrameCount < 1 )
-				{
-					return Console::CommandResult::error("temporalCapture(): frameCount must be at least 1.");
-				}
-
+				/* NOTE: At least 1 by the parameter's declared bound, enforced by the console. */
 				const auto frameCount = static_cast< uint32_t >(requestedFrameCount);
 
 				/* The trigger (owner decision 2026-11-03): the console is blocked while a capture waits, so an event can

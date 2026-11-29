@@ -438,7 +438,44 @@ namespace EmEn::Console::MCP
 				property = scalarSchema(parameter.type());
 			}
 
-			property["description"] = parameter.description();
+			/* The declared constraint, which the console ENFORCES: bounds replace the type's own, named values
+			 * become an `enum`, and what each one means goes into the description (JSON Schema has no label). */
+			auto & valueSchema = parameter.arity() == ParameterArity::Variadic ? property["items"] : property;
+			auto description = parameter.description();
+
+			if ( const auto & minimum = parameter.minimum(); minimum.has_value() )
+			{
+				valueSchema["minimum"] = argumentValue(*minimum);
+			}
+
+			if ( const auto & maximum = parameter.maximum(); maximum.has_value() )
+			{
+				valueSchema["maximum"] = argumentValue(*maximum);
+			}
+
+			if ( !parameter.choices().empty() )
+			{
+				Json::Value values{Json::arrayValue};
+
+				description += " Values:";
+
+				for ( const auto & choice : parameter.choices() )
+				{
+					values.append(choice.value);
+
+					description += " '" + choice.value + "' = " + choice.label + ";";
+				}
+
+				description.back() = '.';
+				valueSchema["enum"] = std::move(values);
+			}
+
+			if ( !parameter.title().empty() )
+			{
+				property["title"] = parameter.title();
+			}
+
+			property["description"] = description;
 
 			if ( const auto & defaultValue = parameter.defaultValue(); defaultValue.has_value() )
 			{

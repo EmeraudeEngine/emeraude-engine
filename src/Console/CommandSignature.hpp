@@ -167,6 +167,15 @@ namespace EmEn::Console
 	EMEN_API std::string conversionError (const Parameter & parameter, const Argument & argument) noexcept;
 
 	/**
+	 * @brief Returns the error of an argument that breaks its parameter's declared constraint.
+	 * @param parameter The resolved parameter.
+	 * @param argument The offending argument.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	EMEN_API std::string constraintError (const Parameter & parameter, const Argument & argument) noexcept;
+
+	/**
 	 * @brief Returns whether an argument converts to a parameter type.
 	 * @param argument The argument.
 	 * @param type The parameter type.

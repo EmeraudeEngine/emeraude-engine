@@ -139,6 +139,14 @@ namespace EmEn::Console::TypedBinding
 				return false;
 			}
 
+			/* A declared constraint (bounds, named values) is enforced here, before the command runs. */
+			if ( !parameter.accepts(*argument) )
+			{
+				error = constraintError(parameter, *argument);
+
+				return false;
+			}
+
 			return true;
 		}
 	};
@@ -172,6 +180,13 @@ namespace EmEn::Console::TypedBinding
 				return false;
 			}
 
+			if ( !parameter.accepts(arguments[index]) )
+			{
+				error = constraintError(parameter, arguments[index]);
+
+				return false;
+			}
+
 			value = std::move(converted);
 
 			return true;
@@ -199,6 +214,13 @@ namespace EmEn::Console::TypedBinding
 				if ( !convertArgument(arguments[argumentIndex], converted) )
 				{
 					error = conversionError(parameter, arguments[argumentIndex]);
+
+					return false;
+				}
+
+				if ( !parameter.accepts(arguments[argumentIndex]) )
+				{
+					error = constraintError(parameter, arguments[argumentIndex]);
 
 					return false;
 				}

@@ -573,7 +573,11 @@ namespace EmEn::Graphics
 
 		this->bindCommand("setLightingMode", "Switch the whole lighting family to one lane, or off. A concept switched off stays off.",
 			{
-				{"mode", "'ScreenSpace', 'RayTracing' (refused when the traced lane is not resident this session) or 'None' (family off, concept switches kept)."}
+				Console::Parameter{"mode", "The lane the whole lighting family switches to."}.amongChoices({
+					{"ScreenSpace", "the screen-space lane"},
+					{"RayTracing", "the ray-traced lane, refused when it is not resident this session"},
+					{"None", "the family off, the concept switches kept"}
+				})
 			},
 			[this] (const std::string & modeName) {
 				Console::Outputs outputs;

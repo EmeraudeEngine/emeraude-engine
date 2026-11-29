@@ -124,6 +124,61 @@ def error_code(document) -> int:
     return ((document or {}).get("error") or {}).get("code", 0)
 
 
+INT32_MIN, INT32_MAX = -2147483648, 2147483647
+
+
+def value_schema(prop: dict) -> dict:
+    """The schema of ONE value of a property: its `items` for a variadic parameter (an array)."""
+    return prop.get("items", prop) if prop.get("type") == "array" else prop
+
+
+def valid_placeholder(prop: dict):
+    """A value a property accepts, its declared constraint included."""
+    schema = value_schema(prop)
+    kind = schema.get("type")
+
+    if "enum" in schema:
+        value = schema["enum"][0]
+    elif kind in ("integer", "number"):
+        value = schema.get("minimum", 0) if kind == "number" or schema.get("minimum", INT32_MIN) > 0 or schema.get("maximum", INT32_MAX) < 0 else 0
+        value = max(value, schema.get("minimum", value))
+        value = min(value, schema.get("maximum", value))
+    elif kind == "boolean":
+        value = False
+    else:
+        value = "conformance"
+
+    return [value] if prop.get("type") == "array" else value
+
+
+def constraint_violations(properties: dict) -> list:
+    """(parameter, value) pairs: one value just outside each DECLARED bound, one outside the named values."""
+    violations = []
+
+    for parameter, prop in properties.items():
+        schema = value_schema(prop)
+        kind = schema.get("type")
+        wrap = (lambda value: [value]) if prop.get("type") == "array" else (lambda value: value)
+
+        if "enum" in schema:
+            violations.append((parameter, wrap("conformance-not-a-named-value")))
+
+        if kind == "integer":
+            if schema.get("minimum", INT32_MIN) > INT32_MIN:
+                violations.append((parameter, wrap(schema["minimum"] - 1)))
+
+            if schema.get("maximum", INT32_MAX) < INT32_MAX:
+                violations.append((parameter, wrap(schema["maximum"] + 1)))
+        elif kind == "number":
+            if "minimum" in schema:
+                violations.append((parameter, wrap(schema["minimum"] - 1.0)))
+
+            if "maximum" in schema:
+                violations.append((parameter, wrap(schema["maximum"] + 1.0)))
+
+    return violations
+
+
 def check_identity(bench: Bench, era: str, info, instructions, expected_name, expected_text) -> None:
     """The announced identity is the APPLICATION's, the engine is cited; the instructions end with its supplement."""
     info = info if isinstance(info, dict) else {}
@@ -325,6 +380,17 @@ def test_tools(bench: Bench, endpoint: Endpoint, hidden_tools=None) -> list:
             outcome = (document or {}).get("result", {})
             text = " ".join(item.get("text", "") for item in outcome.get("content", []))
             bench.check(outcome.get("isError") is True and f"'{target}'" in text, f"{name}: a wrong '{target}' is refused before running", text[:160])
+
+        # A DECLARED constraint (Console::Parameter::atLeast() / atMost() / amongChoices()) is enforced before running:
+        # one value just outside each bound, one value outside the named ones. The other required arguments are valid
+        # (the properties of a schema are not in the parameters' order: a wrong one could be the first refusal).
+        for parameter, outside in constraint_violations(properties):
+            arguments = {other: valid_placeholder(properties.get(other, {})) for other in required if other != parameter}
+            arguments[parameter] = outside
+            status, document = endpoint.modern("tools/call", {"name": name, "arguments": arguments})
+            outcome = (document or {}).get("result", {})
+            text = " ".join(item.get("text", "") for item in outcome.get("content", []))
+            bench.check(outcome.get("isError") is True and f"Argument '{parameter}' expects" in text, f"{name}: '{parameter}' = {outside!r} breaks its declared constraint and is refused before running", text[:160])
 
         status, document = endpoint.modern("tools/call", {"name": name, "arguments": {"no_such_argument": 1}})
         bench.check((document or {}).get("result", {}).get("isError") is True, f"{name}: an unknown argument is refused", repr(document)[:160])

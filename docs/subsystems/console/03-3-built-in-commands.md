@@ -60,6 +60,27 @@ MCP server turns into a tool schema (§ 7b The MCP Server). Full pattern in § 7
   usage. A `double` literal is refused on purpose (write `1.0F`). A required parameter after an
   omittable one, a default on an `std::optional`, or a default of the wrong type is refused **at
   registration** (traced error, command not bound).
+- **Title and constraint** (2026-11-29): a `Parameter` is completed by chained calls, each returning a
+  completed copy — `Parameter{"level", "Sea level, in metres.", 200}.titled("Sea level").atLeast(-1).atMost(2000)`,
+  `Parameter{"mode", "…"}.amongChoices({{"ScreenSpace", "the screen-space lane"}, …})`.
+  - `titled()`: a short human label, for a client that draws the parameter as a control (MCP `title`).
+  - `atLeast()` / `atMost()`: inclusive bounds on an integer or a float parameter (a `double` literal is refused,
+    as for a default). Two calls rather than one `range(min, max)`: two same-typed adjacent arguments swap silently.
+  - `amongChoices()`: the only values a STRING parameter accepts, each with what it means (`ParameterChoice
+    {value, label}`); the comparison is exact, case included.
+  - A constraint is **ENFORCED by the console, for every command**, in the typed binding, right after the
+    conversion and before the lambda: `Argument 'frameCount' expects at least 1, got '0'.`, `Argument 'mode'
+    expects one of: ScreenSpace, RayTracing, None, got 'Foo'.` The lambda keeps NO check of its own for it. It
+    applies to each value of a variadic parameter and to a given optional one (an omitted one is not checked).
+  - It is **published**: `help` prints `[at least 1]` and one line per named value, `describeCommands()`
+    carries `title`, `minimum`, `maximum`, `choices: [{value, label}]`, and the MCP schema `title`, `minimum`,
+    `maximum`, `enum` (the labels go into the property's description: JSON Schema has no label for an enum value).
+  - Refused **at registration** (`CommandSignature::validate()`, traced error, command not bound): bounds on a
+    non-number, named values on a non-string, both at once, a minimum above the maximum, a non-finite bound, an
+    empty or duplicated named value, a default that breaks the constraint.
+  - First users: `Renderer.temporalCapture` (`frameCount` at least 1) and `PostProcess.setLightingMode` (three
+    named values). The bench (`tools/mcp-conformance.py`) sends one value just outside every declared bound and
+    one outside every `enum`, and expects the refusal naming the parameter.
 - **Description**: what the command does, capital, final period, no "Usage:" (generated). Each
   `Parameter` description states the meaning **and the unit** ("in metres", "in EV").
 - **Hints** (`Console::CommandHint::ReadOnly | Destructive | Idempotent`): how a machine client may

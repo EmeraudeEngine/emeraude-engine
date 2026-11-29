@@ -592,7 +592,26 @@ namespace EmEn::Console
 						out << ", optional";
 					}
 
-					out << ") " << parameter.description() << "\n";
+					out << ") ";
+
+					if ( !parameter.title().empty() )
+					{
+						out << parameter.title() << ": ";
+					}
+
+					out << parameter.description();
+
+					if ( parameter.isConstrained() )
+					{
+						out << " [" << parameter.constraintText() << "]";
+					}
+
+					out << "\n";
+
+					for ( const auto & choice : parameter.choices() )
+					{
+						out << "	        " << choice.value << " = " << choice.label << "\n";
+					}
 				}
 
 				if ( const auto hints = signature.hintsText(); !hints.empty() )
@@ -694,6 +713,37 @@ namespace EmEn::Console
 					if ( const auto & defaultValue = parameter.defaultValue(); defaultValue.has_value() )
 					{
 						item["default"] = argumentToJson(*defaultValue);
+					}
+
+					if ( !parameter.title().empty() )
+					{
+						item["title"] = parameter.title();
+					}
+
+					if ( const auto & minimum = parameter.minimum(); minimum.has_value() )
+					{
+						item["minimum"] = argumentToJson(*minimum);
+					}
+
+					if ( const auto & maximum = parameter.maximum(); maximum.has_value() )
+					{
+						item["maximum"] = argumentToJson(*maximum);
+					}
+
+					if ( !parameter.choices().empty() )
+					{
+						Json::Value choices{Json::arrayValue};
+
+						for ( const auto & choice : parameter.choices() )
+						{
+							Json::Value choiceItem{Json::objectValue};
+							choiceItem["value"] = choice.value;
+							choiceItem["label"] = choice.label;
+
+							choices.append(std::move(choiceItem));
+						}
+
+						item["choices"] = std::move(choices);
 					}
 
 					parameters.append(std::move(item));
