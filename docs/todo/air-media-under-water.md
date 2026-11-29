@@ -36,7 +36,7 @@ Priority `high` by the default rule (a wrong result), never ranked by the owner:
   toolkit).
 - `water-world`, default options (2026-11-24, Linux, RTX 3070 Ti, ray-traced lane): `PostProcess.getStatus` lists
   no occupant in `AerialPerspective`, `Clouds` nor `Fog` — none of the four runs there.
-- `water-world` with its physical sky (`--demo-options 1000,0,1`, the clock set to midday: the sun at 18.7° on that
+- `water-world` with its physical sky (`--demo-options 1000,0,1` then, `0,1` since 2026-11-29, the clock set to midday: the sun at 18.7° on that
   date; same machine, pinned exposure, four underwater poses, three captures a state): the aerial perspective is in
   the chain. On against off, a channel's mean moves by −0.3 to +0.9 level of 255 — under the 1.5 to 7.6 between two
   captures of ONE state. Nothing to see: its haze over the few tens of metres a view reaches under water is small,
