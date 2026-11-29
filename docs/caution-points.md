@@ -5443,7 +5443,7 @@ cannot vouch for it elsewhere.
 Symptom: hard-edged near-black texel blobs on the `terrain` ground (`Grounds/Mud001`, normal + height maps), denser
 toward the horizon. Reported by the macOS and Windows peers on 2026-09-25 (item
 `terrain-ground-black-blobs-indirect-diffuse`, now deleted), reproduced on Linux: 2850 relatively dark pixels (255
-blobs) in the near-ground crop of the spawn frame (`terrain --demo-options 100000,25,0,0,1`) — **7** after the fix,
+blobs) in the near-ground crop of the spawn frame (`terrain --demo-options 100000,25,forest=false`) — **7** after the fix,
 0 VUID.
 
 Cause: the two-sided rule decided the side from the PERTURBED normal itself — `N = dot(N, V) < 0.0 ? -N : N` in the

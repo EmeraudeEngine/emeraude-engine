@@ -23,7 +23,7 @@ capture the same state, whatever else the script does in between.
 Usage:
     # Capture a demo once the image stops moving
     python3 demo-capture-bench.py --exe ./projet-alpha --demo asset-loader \\
-        --demo-options 7,0,1,0,0,0 --out /tmp/shot.png
+        --demo-options asset=Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb --out /tmp/shot.png
 
     # Same, with a fixed camera pose and the per-pass GPU timings
     python3 demo-capture-bench.py --exe ./projet-alpha --demo reflexion-debug \\
@@ -32,7 +32,7 @@ Usage:
 
     # Two comparable captures of the same run (the noise floor of a pixel diff)
     python3 demo-capture-bench.py --exe ./projet-alpha --demo asset-loader \\
-        --demo-options 7,0,1,0,0,0 --out /tmp/a.png --control /tmp/b.png
+        --demo-options asset=Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb --out /tmp/a.png --control /tmp/b.png
 
 ⚠️ The remote console is CLOSED BY DEFAULT: `Core/Console/EnableRemoteListener` must be true in
 the application's settings.json. A refused connection means the instance was launched without the
@@ -220,7 +220,7 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("--exe", required=True, help="Path to the application binary.")
 	parser.add_argument("--demo", required=True, help="Demo class id (see --list-builtin-demos).")
-	parser.add_argument("--demo-options", default=None, help="Demo options string, e.g. 7,0,1,0,0,0.")
+	parser.add_argument("--demo-options", default=None, help="Demo options string: name=value or positional values, comma-separated, e.g. environment=studio.")
 	parser.add_argument("--extra-arg", action="append", default=[], help="Extra argument forwarded to the app (repeatable).")
 	parser.add_argument("--out", required=True, type=Path, help="Where to write the measurement capture.")
 	parser.add_argument("--control", type=Path, default=None,

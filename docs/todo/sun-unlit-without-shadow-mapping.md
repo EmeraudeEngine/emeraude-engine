@@ -13,7 +13,7 @@ tags: [lighting, shadows, directional-light, csm, settings, measured]
 ## Why
 
 Observed while bisecting the `terrain` ground blobs (2026-09-28, docs/caution-points.md § Two-sided normals): with
-`Core/Graphics/ShadowMapping/Enabled = false` in a settings copy, `terrain --demo-options 100000,25,0,0,1` renders a
+`Core/Graphics/ShadowMapping/Enabled = false` in a settings copy, `terrain --demo-options 100000,25,forest=false` renders a
 FLAT ground — no modelling of the relief at all, the sky blown out — and the near-ground crop mean falls from 98 to
 41/255 (auto exposure). A light without a shadow map should still light: the frame looks as if the sun contributed
 nothing. Not investigated: this item only records the observation.
