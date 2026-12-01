@@ -66,8 +66,11 @@ memory plan of `docs/schemas/`.
   unclassified; the sum of the live families, 3704.59 MiB, equals VMA's allocated bytes over both heaps
   (3377.40 + 327.23 MiB). The same sweep over ten more demos (global-illumination, water-world, terrain,
   offscreen-rendering, reflexion-debug, light-and-shadow-debug, sky-lab, post-processor-effect-debug, city, forest):
-  0 unclassified, 0 `VUID-`, the live families within 0.02 MiB of VMA's total in each. Sponza, read 10 s after the
-  load:
+  0 unclassified, 0 `VUID-`, the live families within 0.02 MiB of VMA's total in each. macOS (Apple M6, MoltenVK
+  1.4.2, 16 GB unified memory, engine `2a5fa47c`): the same — sponza 0 unclassified, 0 `VUID-`, 2870.4 MiB live in
+  the single device-local heap (budget 12124 MiB of 16384, usage 3116 MiB); there the load went through 106 staging
+  buffers (1496 MiB) against 62 (794 MiB) on Linux, and the effects' own images take 136 MiB against 103. Windows not
+  yet run. Sponza on Linux, read 10 s after the load:
 
 | Family | Live | Created / destroyed since start | Uploaded |
 |---|---|---|---|

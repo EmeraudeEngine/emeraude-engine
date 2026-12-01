@@ -37,7 +37,9 @@ image sites, 30 raw buffers, the render targets' templates), the staging uploads
 `getGPUMemory`, a warning on any unclassified allocation; documented in graphics § 37 (Memory families). Sponza:
 0 unclassified, the live families equal VMA's allocated bytes.
 
-1. Done 2026-12-01: ten more demos at 0 unclassified, 0 `VUID-`, each within 0.02 MiB of VMA's total. The gate.
+1. Done 2026-12-01: ten more demos at 0 unclassified, 0 `VUID-`, each within 0.02 MiB of VMA's total; the gate green;
+   pushed (engine `2a5fa47c`); macOS peer green (AppleClang Release + Debug 0 warning, sponza 0 unclassified, the
+   families equal the heap). Windows: not run (the peer was building CEF 150).
 2. Then the plan (`docs/schemas/gpu-memory.html`), with the owner's views (2026-12-01): resident by family, when it
    is allocated, the movement, the allocator, the open points.
 3. Not counted, to decide with the owner if the plan needs it: the direct CPU writes into mapped buffers (uniforms,
