@@ -27,12 +27,15 @@
 #include "IndirectPostProcessEffect.hpp"
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "PostProcessStack.hpp"
+#include "Saphir/Types.hpp"
 
 /* STL inclusions. */
 #include <array>
 #include <cstring>
 #include <string>
+#include <utility>
 
 /* Local inclusions. */
 #include "IntermediateRenderTarget.hpp"
@@ -46,7 +49,6 @@
 #include "Vulkan/GraphicsPipeline.hpp"
 #include "Vulkan/LayoutManager.hpp"
 #include "Vulkan/PipelineLayout.hpp"
-#include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
 
@@ -399,6 +401,7 @@ namespace EmEn::Graphics
 		std::memcpy(pointer, data, size);
 
 		uniformBufferObject.unmapMemory();
+		uniformBufferObject.noteHostWritten(size);
 
 		return true;
 	}

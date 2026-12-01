@@ -242,6 +242,14 @@ namespace EmEn::Vulkan
 			}
 
 			/**
+			 * @brief Counts a direct CPU write into this buffer's mapped memory in the device's memory ledger.
+			 * @note writeData() counts itself. A caller that writes through mapMemory() reports the bytes it REALLY
+			 * wrote, once per write, after writing (a read through a mapping is not reported).
+			 * @param bytes The bytes written.
+			 */
+			void noteHostWritten (VkDeviceSize bytes) const noexcept;
+
+			/**
 			 * @brief Returns the family the buffer's memory is counted under.
 			 * @return MemoryFamily
 			 */

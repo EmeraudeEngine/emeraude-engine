@@ -556,6 +556,8 @@ namespace EmEn::Graphics
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
 
+		uniformBufferObject->noteHostWritten(std::next(m_renderState.begin(), static_cast< std::ptrdiff_t >(readStateIndex))->bufferData.size() * sizeof(float));
+
 		return true;
 	}
 
@@ -583,6 +585,8 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[PreExposureOffset] = m_preExposure;
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
+
+		uniformBufferObject->noteHostWritten(sizeof(float));
 	}
 
 	void

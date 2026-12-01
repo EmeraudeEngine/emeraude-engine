@@ -663,6 +663,17 @@ namespace EmEn::Vulkan
 	}
 
 	void
+	Image::noteHostWritten (VkDeviceSize bytes) const noexcept
+	{
+		if ( bytes == 0 || !this->hasDevice() )
+		{
+			return;
+		}
+
+		this->device()->memoryLedger().noteHostWritten(m_memoryFamily, bytes);
+	}
+
+	void
 	Image::noteMemoryDestroyed () noexcept
 	{
 		if ( m_countedBytes == 0 )

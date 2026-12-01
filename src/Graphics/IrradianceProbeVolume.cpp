@@ -1150,6 +1150,7 @@ namespace EmEn::Graphics
 				std::memcpy(pointer, &block, sizeof(ParametersUBO));
 
 				buffer.unmapMemory();
+				buffer.noteHostWritten(sizeof(ParametersUBO));
 			}
 			else
 			{

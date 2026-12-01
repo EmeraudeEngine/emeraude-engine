@@ -154,7 +154,8 @@ namespace EmEn::Vulkan
 	 * @note Thread-safe: allocations are created and destroyed from the main, rendering, loading and transfer threads
 	 * (and from the deferred destructions). Each counter is an independent relaxed atomic: it is a statistic, nothing
 	 * is published through it, so a snapshot may pair a creation with a destruction of the next instant — the live
-	 * values are clamped at zero for that reason. One update per creation, destruction or upload: nothing per frame.
+	 * values are clamped at zero for that reason. One update per creation, destruction, upload or direct CPU write (the
+	 * last ones run per frame for the uniforms and the per-frame storage).
 	 * Owned by the Device, which outlives every Buffer and Image (they hold it through a shared pointer).
 	 */
 	class EMEN_API MemoryLedger final
@@ -176,6 +177,10 @@ namespace EmEn::Vulkan
 				uint64_t uploadCount{0};
 				/** @brief Bytes of those transfers. */
 				uint64_t uploadBytes{0};
+				/** @brief Direct CPU writes into a mapped allocation of this family (not through a staging buffer). */
+				uint64_t hostWriteCount{0};
+				/** @brief Bytes of those writes. */
+				uint64_t hostWriteBytes{0};
 
 				/**
 				 * @brief Returns the allocations alive at the instant of the snapshot.
@@ -243,6 +248,22 @@ namespace EmEn::Vulkan
 			}
 
 			/**
+			 * @brief Counts a direct CPU write into a mapped allocation of a family.
+			 * @note Per frame for the uniforms and the per-frame storage (owner decision 2026-12-01: the movement is
+			 * worth one relaxed atomic update per write).
+			 * @param family The family of the written allocation.
+			 * @param bytes The bytes written.
+			 */
+			void
+			noteHostWritten (MemoryFamily family, uint64_t bytes) noexcept
+			{
+				auto & slot = this->slotOf(family);
+
+				slot.hostWriteCount.fetch_add(1, std::memory_order_relaxed);
+				slot.hostWriteBytes.fetch_add(bytes, std::memory_order_relaxed);
+			}
+
+			/**
 			 * @brief Returns the counters of every family, indexed by the family's value.
 			 * @return std::array< Counters, MemoryFamilyCount >
 			 */
@@ -263,6 +284,8 @@ namespace EmEn::Vulkan
 					out.createdBytes = slot.createdBytes.load(std::memory_order_relaxed);
 					out.uploadCount = slot.uploadCount.load(std::memory_order_relaxed);
 					out.uploadBytes = slot.uploadBytes.load(std::memory_order_relaxed);
+					out.hostWriteCount = slot.hostWriteCount.load(std::memory_order_relaxed);
+					out.hostWriteBytes = slot.hostWriteBytes.load(std::memory_order_relaxed);
 
 					return out;
 				});
@@ -281,6 +304,8 @@ namespace EmEn::Vulkan
 				std::atomic< uint64_t > destroyedBytes{0};
 				std::atomic< uint64_t > uploadCount{0};
 				std::atomic< uint64_t > uploadBytes{0};
+				std::atomic< uint64_t > hostWriteCount{0};
+				std::atomic< uint64_t > hostWriteBytes{0};
 			};
 
 			/**

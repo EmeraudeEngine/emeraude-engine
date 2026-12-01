@@ -303,6 +303,13 @@ namespace EmEn::Vulkan
 			}
 
 			/**
+			 * @brief Counts a direct CPU write into this image's mapped memory in the device's memory ledger.
+			 * @note A caller that writes through mapMemory() reports the bytes it REALLY wrote, once per write.
+			 * @param bytes The bytes written.
+			 */
+			void noteHostWritten (VkDeviceSize bytes) const noexcept;
+
+			/**
 			 * @brief Returns the family the image's memory is counted under.
 			 * @return MemoryFamily
 			 */

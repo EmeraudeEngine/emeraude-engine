@@ -1188,7 +1188,7 @@ namespace EmEn::Graphics
 			return Console::CommandResult::info(status.str());
 		}, Console::CommandHint::ReadOnly);
 
-		this->bindCommand("getGPUMemory", "Returns the GPU memory as JSON: each heap's budget and usage (VK_EXT_memory_budget), the allocations grouped by heap, kind (buffer / image) and usage flags, largest first (at most 'top' groups), then per memory family (what the memory is for) the live allocations and the movement since start: created, destroyed, uploaded through staging.",
+		this->bindCommand("getGPUMemory", "Returns the GPU memory as JSON: each heap's budget and usage (VK_EXT_memory_budget), the allocations grouped by heap, kind (buffer / image) and usage flags, largest first (at most 'top' groups), then per memory family (what the memory is for) the live allocations and the movement since start: created, destroyed, uploaded through staging, written directly by the CPU into a mapping.",
 			{
 				{"top", "How many groups to return (default 20)."}
 			},
@@ -1226,7 +1226,7 @@ namespace EmEn::Graphics
 
 					++familyIndex;
 
-					if ( family.createdCount == 0 && family.uploadCount == 0 )
+					if ( family.createdCount == 0 && family.uploadCount == 0 && family.hostWriteCount == 0 )
 					{
 						continue;
 					}
@@ -1241,6 +1241,8 @@ namespace EmEn::Graphics
 					entry["destroyedMiB"] = static_cast< double >(family.destroyedBytes) / 1048576.0;
 					entry["uploadCount"] = static_cast< Json::UInt64 >(family.uploadCount);
 					entry["uploadMiB"] = static_cast< double >(family.uploadBytes) / 1048576.0;
+					entry["hostWriteCount"] = static_cast< Json::UInt64 >(family.hostWriteCount);
+					entry["hostWriteMiB"] = static_cast< double >(family.hostWriteBytes) / 1048576.0;
 
 					families.append(std::move(entry));
 				}

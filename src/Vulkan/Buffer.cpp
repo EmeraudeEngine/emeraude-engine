@@ -405,6 +405,17 @@ namespace EmEn::Vulkan
 	}
 
 	void
+	Buffer::noteHostWritten (VkDeviceSize bytes) const noexcept
+	{
+		if ( bytes == 0 || !this->hasDevice() )
+		{
+			return;
+		}
+
+		this->device()->memoryLedger().noteHostWritten(m_memoryFamily, bytes);
+	}
+
+	void
 	Buffer::noteMemoryDestroyed () noexcept
 	{
 		if ( m_countedBytes == 0 )
@@ -536,6 +547,8 @@ namespace EmEn::Vulkan
 			m_deviceMemory->unmapMemory();
 		}
 
+		this->noteHostWritten(memoryRegion.bytes());
+
 		return true;
 	}
 
@@ -569,7 +582,7 @@ namespace EmEn::Vulkan
 		const auto allocator = this->device()->memoryAllocatorHandle();
 
 		// TODO: Check for performance improvement on mapping the buffer once with larger boundaries.
-		return std::ranges::all_of(memoryRegions, [&] (const auto & memoryRegion) {
+		const auto written = std::ranges::all_of(memoryRegions, [&] (const auto & memoryRegion) {
 			if ( m_memoryAllocation != VK_NULL_HANDLE )
 			{
 				void * pointer = nullptr;
@@ -605,5 +618,19 @@ namespace EmEn::Vulkan
 
 			return true;
 		});
+
+		if ( written )
+		{
+			VkDeviceSize bytes = 0;
+
+			for ( const auto & memoryRegion : memoryRegions )
+			{
+				bytes += memoryRegion.bytes();
+			}
+
+			this->noteHostWritten(bytes);
+		}
+
+		return written;
 	}
 }

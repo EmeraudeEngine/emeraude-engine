@@ -238,6 +238,9 @@ namespace EmEn::Graphics::MDI
 		m_perDrawSSBOs[frameIndex]->unmapMemory();
 		m_indirectBuffers[frameIndex]->unmapMemory();
 
+		m_perDrawSSBOs[frameIndex]->noteHostWritten(totalDrawIndex * sizeof(PerDrawData));
+		m_indirectBuffers[frameIndex]->noteHostWritten(totalDrawIndex * sizeof(VkDrawIndexedIndirectCommand));
+
 		/* Count batched vs fallback draws. */
 		for ( const auto & batch : m_batches )
 		{

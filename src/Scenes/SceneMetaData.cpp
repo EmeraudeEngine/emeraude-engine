@@ -37,10 +37,8 @@
 /* Local inclusions. */
 #include "BindlessTextureSet.hpp"
 #include "GPUMeshMetaData.hpp"
-#include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/Material/GPURTMaterialData.hpp"
-#include "Graphics/Material/Interface.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/SkinnedGeometryProcessor.hpp"
@@ -52,9 +50,7 @@
 #include "Vulkan/AccelerationStructureBuilder.hpp"
 #include "Vulkan/DeferredDestructor.hpp"
 #include "Vulkan/DescriptorSet.hpp"
-#include "Vulkan/IndexBufferObject.hpp"
 #include "Vulkan/ShaderStorageBufferObject.hpp"
-#include "Vulkan/VertexBufferObject.hpp"
 
 namespace EmEn::Scenes
 {
@@ -631,6 +627,7 @@ namespace EmEn::Scenes
 			{
 				std::memcpy(dst, meshEntries.data(), meshEntries.size() * sizeof(GPUMeshMetaData));
 				m_meshMetaDataSSBOs[frameIndex]->unmapMemory();
+				m_meshMetaDataSSBOs[frameIndex]->noteHostWritten(meshEntries.size() * sizeof(GPUMeshMetaData));
 			}
 		}
 
@@ -641,6 +638,7 @@ namespace EmEn::Scenes
 			{
 				std::memcpy(dst, materialEntries.data(), materialEntries.size() * sizeof(Material::GPURTMaterialData));
 				m_materialDataSSBOs[frameIndex]->unmapMemory();
+				m_materialDataSSBOs[frameIndex]->noteHostWritten(materialEntries.size() * sizeof(Material::GPURTMaterialData));
 			}
 		}
 
@@ -651,6 +649,7 @@ namespace EmEn::Scenes
 			{
 				std::memcpy(dst, subGeometryEntries.data(), subGeometryEntries.size() * sizeof(GPUSubGeometryData));
 				m_subGeometryDataSSBOs[frameIndex]->unmapMemory();
+				m_subGeometryDataSSBOs[frameIndex]->noteHostWritten(subGeometryEntries.size() * sizeof(GPUSubGeometryData));
 			}
 		}
 

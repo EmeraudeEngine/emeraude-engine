@@ -1048,6 +1048,8 @@ void main()
 
 		size_t visibleCount = 0;
 		uint32_t invisibleCount = 0;
+		/* The projection entries written this frame, for the memory ledger (one per projecting light). */
+		size_t projectionCount = 0;
 		uint32_t distantCount = 0;
 		uint32_t distantOtherCount = 0;
 
@@ -1211,6 +1213,8 @@ void main()
 						projection.textureBoost = {block[SpotLight::ColorProjectionIndexOffset], block[SpotLight::ColorProjectionBoostOffset], 0.0F, 0.0F};
 
 						entry.cone[2] = PictureProjection;
+
+						++projectionCount;
 					}
 				}
 				else
@@ -1236,6 +1240,8 @@ void main()
 						projection.textureBoost = {block[PointLight::ColorProjectionIndexOffset], block[PointLight::ColorProjectionBoostOffset], 0.0F, 0.0F};
 
 						entry.cone[2] = CubemapProjection;
+
+						++projectionCount;
 					}
 				}
 
@@ -1266,6 +1272,9 @@ void main()
 
 		projectionBuffer.unmapMemory();
 		lightBuffer.unmapMemory();
+
+		projectionBuffer.noteHostWritten(static_cast< VkDeviceSize >(projectionCount * sizeof(DeferredProjectionData)));
+		lightBuffer.noteHostWritten(static_cast< VkDeviceSize >(m_lights.size() * sizeof(DeferredLightData)));
 
 		if ( m_lights.empty() )
 		{

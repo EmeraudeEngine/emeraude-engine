@@ -147,6 +147,12 @@ namespace EmEn::Overlay
 
 				image->unmapMemory();
 
+				if ( result )
+				{
+					/* NOTE: Counted as the whole image: the one caller clears every row. */
+					image->noteHostWritten(rowPitch * image->createInfo().extent.height);
+				}
+
 				return result;
 			}
 

@@ -32,15 +32,21 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 
 /* Local inclusions. */
 #include "Graphics/Renderer.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
+#include "Math/Matrix.hpp"
+#include "Math/Vector.hpp"
 #include "Saphir/PathGLSL.hpp"
+#include "Saphir/ShaderManager.hpp"
+#include "Saphir/Types.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
+#include "Vulkan/DeferredDestructor.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/Framebuffer.hpp"
@@ -49,6 +55,12 @@
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/ShaderStorageBufferObject.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Vulkan
+{
+	class ShaderModule;
+}
 
 namespace EmEn::Graphics
 {
@@ -369,6 +381,7 @@ void main()
 
 		std::memcpy(destination, data.data(), static_cast< size_t >(requiredBytes));
 		buffer->unmapMemory();
+		buffer->noteHostWritten(static_cast< VkDeviceSize >(requiredBytes));
 
 		return true;
 	}

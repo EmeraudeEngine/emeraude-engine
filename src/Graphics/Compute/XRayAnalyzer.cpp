@@ -525,6 +525,7 @@ void main()
 
 			std::memcpy(mapped, gpuTriangles.data(), triangleBufferSize);
 			d.triangleSSBO->unmapMemory();
+			d.triangleSSBO->noteHostWritten(triangleBufferSize);
 		}
 
 		/* Build 2D spatial grid in view-space XY and upload. */
@@ -604,6 +605,7 @@ void main()
 				auto * mapped = d.gridCellSSBO->mapMemoryAs< GridCell >();
 				std::memcpy(mapped, gridCells.data(), gridCellSize);
 				d.gridCellSSBO->unmapMemory();
+				d.gridCellSSBO->noteHostWritten(gridCellSize);
 			}
 
 			/* Upload grid indices SSBO. */
@@ -626,6 +628,7 @@ void main()
 				auto * mapped = d.gridIndexSSBO->mapMemoryAs< uint32_t >();
 				std::memcpy(mapped, gridIndices.data(), gridIndexSize);
 				d.gridIndexSSBO->unmapMemory();
+				d.gridIndexSSBO->noteHostWritten(gridIndexSize);
 			}
 
 			TraceInfo{ClassId} << "GPU grid: " << GPUGridRes << "x" << GPUGridRes << " cells, " << gridIndices.size() << " index entries.";

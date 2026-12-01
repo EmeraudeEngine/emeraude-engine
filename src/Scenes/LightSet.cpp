@@ -1166,6 +1166,7 @@ namespace EmEn::Scenes
 				}
 
 				lightBuffer->unmapMemory();
+				lightBuffer->noteHostWritten(static_cast< VkDeviceSize >(lightIndex) * sizeof(GPULightData));
 				m_RTLightCount = lightIndex;
 			}
 			else

@@ -449,6 +449,8 @@ namespace EmEn::Scenes
 
 		buffer->unmapMemory();
 
+		buffer->noteHostWritten(sizeof(Header) + (m_stagedEntries.size() * sizeof(Entry)));
+
 		/* The paths: only what was staged (a scene without any path uploads nothing more). */
 		const auto upload = [] (ShaderStorageBufferObject & destinationBuffer, const void * source, size_t bytes) noexcept {
 			if ( bytes == 0 )
@@ -465,6 +467,7 @@ namespace EmEn::Scenes
 
 			std::memcpy(mapped, source, bytes);
 			destinationBuffer.unmapMemory();
+			destinationBuffer.noteHostWritten(bytes);
 
 			return true;
 		};

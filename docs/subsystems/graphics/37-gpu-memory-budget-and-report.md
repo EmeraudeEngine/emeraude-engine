@@ -59,9 +59,17 @@ memory plan of `docs/schemas/`.
 - **An allocation without a family is a defect**: `Buffer` / `Image` WARN at its creation (`An unclassified GPU buffer
   of N bytes was allocated (usage 0x…)`), and a demo sweep must find none.
 - **The counters**: one relaxed atomic update per creation, destruction (where VMA REALLY frees it, the deferred
-  destruction included) and staging upload; nothing per frame. `liveBytes` = created − destroyed. Not counted: the
-  swap-chain images (the presentation engine's) and imported images (external memory). A mapped host-visible buffer
-  written directly by the CPU (uniforms, per-frame storage) is NOT an upload: its rewrites are not counted.
+  destruction included), staging upload and direct CPU write. `liveBytes` = created − destroyed. Not counted: the
+  swap-chain images (the presentation engine's) and imported images (external memory).
+- **Direct CPU writes** (`hostWriteCount` / `hostWriteMiB`, owner decision 2026-12-01: worth one atomic update per
+  write, per frame for the uniforms and the per-frame storage): `Buffer::writeData()` counts itself; every site that
+  writes through `mapMemory()` reports the bytes it REALLY wrote with `noteHostWritten()` after the write (the view
+  UBOs, the deferred lights and their projections, the RT lights, the scene metadata, the instance transforms and
+  paths, the MDI per-draw and indirect buffers, the post-process uniform blocks, the irradiance volume's parameters,
+  the X-ray analyzer's inputs, the path overlay, the overlay's mapped clear). A read through a mapping (readbacks,
+  downloads) is not reported. A NEW mapped write must report its bytes, or the movement it causes is invisible.
+  The `Staging` family's writes are the CPU side of the uploads (sponza: 2535.9 MiB written into staging for
+  1870.0 + 661.6 MiB uploaded).
 - **Proof (2026-12-01, Release, RTX 3070 Ti, sponza, window-less 1280 × 720, validation on, 0 `VUID-`)**: 0 allocation
   unclassified; the sum of the live families, 3704.59 MiB, equals VMA's allocated bytes over both heaps
   (3377.40 + 327.23 MiB). The same sweep over ten more demos (global-illumination, water-world, terrain,
@@ -86,6 +94,19 @@ memory plan of `docs/schemas/`.
   The movement is in the ray-tracing family (1533 allocations freed, 468 MiB, during the load of a static scene — the
   build scratch buffers among them, not yet split) and the staging buffers (794 MiB through 62 buffers), not in the
   textures.
+
+**The movement of a static scene, 5 s after the load** (2026-12-01, Release, RTX 3070 Ti, window-less, two
+`getGPUMemory` 5 s apart):
+
+| Demo | RayTracing created / destroyed in 5 s | Storage written by the CPU | Uniform written |
+|---|---|---|---|
+| sponza | 714 / 717 allocations (15.6 MiB) | 7.7 MiB (1668 writes) | 0.42 MiB (2628) |
+| terrain | 273 / 273 (6.6 MiB) | 1.0 MiB (546) | 1.0 MiB (2014) |
+| city | 840 / 840 (50.9 MiB) | 24.3 MiB (3640) | 0.9 MiB (5040) |
+
+⚠️ The ray-tracing family allocates and frees about three allocations per frame in a scene where nothing moves: the
+only steady allocation churn the ledger shows (item `rt-allocations-every-frame`). Everything else, once loaded, is
+rewritten in place.
 
 ## Staging buffers — released after the upload (2026-10-12)
 

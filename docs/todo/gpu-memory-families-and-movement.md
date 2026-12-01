@@ -42,8 +42,9 @@ image sites, 30 raw buffers, the render targets' templates), the staging uploads
    families equal the heap). Windows: not run (the peer was building CEF 150).
 2. Then the plan (`docs/schemas/gpu-memory.html`), with the owner's views (2026-12-01): resident by family, when it
    is allocated, the movement, the allocator, the open points.
-3. Not counted, to decide with the owner if the plan needs it: the direct CPU writes into mapped buffers (uniforms,
-   per-frame storage) — a per-frame movement that is not a staging upload.
+3. Done 2026-12-01 (owner: "ça me semble une bonne idée"): the direct CPU writes are counted (`hostWrite*`), the
+   mapped write sites report their bytes; graphics doc 37. It revealed the RT allocation churn (item
+   `rt-allocations-every-frame`).
 
 ## ⚠️ Traps
 
