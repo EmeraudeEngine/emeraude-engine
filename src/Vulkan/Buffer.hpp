@@ -32,22 +32,31 @@
 /* STL inclusions. */
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 /* Third-party forward declarations (see Device.hpp note). */
 using VmaAllocation = struct VmaAllocation_T *;
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions for inheritances. */
 #include "AbstractDeviceDependentObject.hpp"
+#include "MemoryFamily.hpp"
 
 /* Local inclusions for usages. */
-#include "Mutex.hpp"
+#include "BlobTrait.hpp"
 #include "DeviceMemory.hpp"
 #include "MemoryRegion.hpp"
+#include "Mutex.hpp"
 #include "PendingSubmissions.hpp"
+#include "Tracer.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Vulkan
 {
+	class Device;
+	class Queue;
 	class TransferManager;
 }
 
@@ -213,6 +222,34 @@ namespace EmEn::Vulkan
 			setDedicatedMemory (bool dedicated) noexcept
 			{
 				m_dedicatedMemory = dedicated;
+			}
+
+			/**
+			 * @brief Declares what the buffer's memory is for, and which class owns it.
+			 * @note Must be called before createOnHardware(). The allocator names the allocation
+			 * "<Family>/<owner>" (in Release too, where the debug identifier is empty) and the device's memory ledger
+			 * counts its creation, destruction and uploads under the family. The typed buffers (vertex, index,
+			 * uniform, storage, indirect) set their family themselves; a caller may refine the owner.
+			 * @param family The memory family.
+			 * @param ownerClassId A STATIC string, the owning class's ClassId: only the pointer is kept. Nullptr keeps
+			 * the buffer's own ClassId.
+			 */
+			void
+			setMemoryFamily (MemoryFamily family, const char * ownerClassId) noexcept
+			{
+				m_memoryFamily = family;
+				m_memoryOwner = ownerClassId != nullptr ? ownerClassId : ClassId;
+			}
+
+			/**
+			 * @brief Returns the family the buffer's memory is counted under.
+			 * @return MemoryFamily
+			 */
+			[[nodiscard]]
+			MemoryFamily
+			memoryFamily () const noexcept
+			{
+				return m_memoryFamily;
 			}
 
 			/**
@@ -466,6 +503,18 @@ namespace EmEn::Vulkan
 			[[nodiscard]]
 			bool destroyAfterPendingSubmissions () noexcept;
 
+			/**
+			 * @brief Names the VMA allocation after the family and the owner, and counts it in the device's ledger.
+			 * @param bytes The bytes the memory really takes.
+			 */
+			void noteMemoryCreated (VkDeviceSize bytes) noexcept;
+
+			/**
+			 * @brief Counts the memory noted at creation as destroyed in the device's ledger, once.
+			 * @note Called where the memory is REALLY freed; a deferred destruction calls the ledger itself.
+			 */
+			void noteMemoryDestroyed () noexcept;
+
 			VkBuffer m_handle{VK_NULL_HANDLE};
 			VkBufferCreateInfo m_createInfo{};
 			std::unique_ptr< DeviceMemory > m_deviceMemory;
@@ -473,6 +522,11 @@ namespace EmEn::Vulkan
 			VkDeviceSize m_minimumAlignment{0};
 			PendingSubmissions m_pendingSubmissions;
 			mutable Base::Mutex m_hostMemoryAccess;
+			/* NOTE: The bytes counted in the device's ledger at creation, so that the destruction subtracts exactly
+			 * them; zero when nothing is counted (not created, or already noted as destroyed). */
+			VkDeviceSize m_countedBytes{0};
+			const char * m_memoryOwner{ClassId};
+			MemoryFamily m_memoryFamily{MemoryFamily::Unclassified};
 			bool m_hostVisible{false};
 			bool m_hostReadable{false};
 			bool m_dedicatedMemory{false};

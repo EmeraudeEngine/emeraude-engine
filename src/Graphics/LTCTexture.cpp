@@ -26,15 +26,33 @@
 
 #include "LTCTexture.hpp"
 
+/* STL inclusions. */
+#include <array>
+#include <cstddef>
+#include <functional>
+#include <string>
+
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/LTCTables.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/Buffer.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
+#include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/Sampler.hpp"
 #include "Vulkan/TransferManager.hpp"
+
+/* Forward declarations. */
+namespace EmEn
+{
+	class Settings;
+}
 
 namespace EmEn::Graphics
 {
@@ -62,6 +80,7 @@ namespace EmEn::Graphics
 			LayerCount
 		);
 		m_image->setIdentifier(ClassId, "Tables", "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 		if ( !m_image->createOnHardware() )
 		{

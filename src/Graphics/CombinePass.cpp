@@ -49,6 +49,7 @@
 #include "Tracer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/LayoutManager.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
 
 /* Forward declarations. */
@@ -92,6 +93,12 @@ namespace EmEn::Graphics
 		constexpr auto format = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 		auto & renderer = this->renderer();
+
+		/* The chain's combine targets are a frame's images, not an effect's. */
+		for ( auto & target : m_targets )
+		{
+			target.setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
+		}
 
 		for ( size_t index = 0; index < m_targets.size(); ++index )
 		{

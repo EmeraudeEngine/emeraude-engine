@@ -27,13 +27,29 @@
 #include "XRayAnalyzer.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <limits>
+#include <span>
+#include <string>
+#include <vector>
+
+/* Third-party inclusions. */
+#include "volk.h"
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
+#include "Math/Vector.hpp"
+#include "PixelFactory/Color.hpp"
+#include "PixelFactory/Types.hpp"
 #include "Saphir/ShaderManager.hpp"
+#include "Saphir/Types.hpp"
+#include "StaticVector.hpp"
 #include "Tracer.hpp"
+#include "VertexFactory/ShapeTriangle.hpp"
+#include "VertexFactory/ShapeVertex.hpp"
 #include "Vulkan/Buffer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/CommandPool.hpp"
@@ -42,9 +58,12 @@
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/Device.hpp"
+#include "Vulkan/MemoryFamily.hpp"
+#include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/ShaderStorageBufferObject.hpp"
+#include "Vulkan/Types.hpp"
 
 namespace EmEn::Graphics::Compute
 {
@@ -625,6 +644,7 @@ void main()
 			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 			false /* device-local */
 		);
+		d.outputSSBO->setMemoryFamily(Vulkan::MemoryFamily::Storage, ClassId);
 
 		if ( !d.outputSSBO->createOnHardware() )
 		{
@@ -641,6 +661,7 @@ void main()
 			VK_BUFFER_USAGE_TRANSFER_DST_BIT, /* destination for vkCmdCopyBuffer */
 			true /* hostVisible */
 		);
+		d.stagingBuffer->setMemoryFamily(Vulkan::MemoryFamily::Readback, ClassId);
 
 		d.stagingBuffer->setHostReadable(true); /* HOST_CACHED_BIT — CPU reads from L3 cache, not PCIe. */
 

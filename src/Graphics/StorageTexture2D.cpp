@@ -36,6 +36,7 @@
 #include "Tracer.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sampler.hpp"
 
 /* Forward declarations. */
@@ -75,6 +76,7 @@ namespace EmEn::Graphics
 			1
 		);
 		m_image->setIdentifier(ClassId, m_name, "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
 
 		if ( !m_image->createOnHardware() )
 		{

@@ -68,6 +68,7 @@
 #include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/ShaderStorageBufferObject.hpp"
@@ -751,6 +752,7 @@ namespace EmEn::Graphics
 
 			image = std::make_shared< Image >(m_device, VK_IMAGE_TYPE_2D, format, extent, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 1, m_parameters.probeCountY);
 			image->setIdentifier(ClassId, name, "Image");
+			image->setMemoryFamily(Vulkan::MemoryFamily::Probe, ClassId);
 
 			if ( !image->createOnHardware() )
 			{

@@ -50,6 +50,7 @@
 #include "Vulkan/Buffer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/Image.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sync/BufferMemoryBarrier.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 
@@ -170,6 +171,7 @@ namespace EmEn::Graphics
 		for ( auto & frame : frames )
 		{
 			frame.stagingBuffer = std::make_unique< Vulkan::Buffer >(device, static_cast< VkBufferCreateFlags >(0), frameBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+			frame.stagingBuffer->setMemoryFamily(Vulkan::MemoryFamily::Readback, ClassId);
 			frame.stagingBuffer->setHostReadable(true);
 
 			if ( !frame.stagingBuffer->createOnHardware() )

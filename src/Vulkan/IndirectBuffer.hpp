@@ -61,6 +61,7 @@ namespace EmEn::Vulkan
 			IndirectBuffer (const std::shared_ptr< Device > & device, VkDeviceSize size) noexcept
 				: Buffer{device, 0, size, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, true}
 			{
+				this->setMemoryFamily(MemoryFamily::Indirect, ClassId);
 
 			}
 	};

@@ -61,6 +61,7 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/Sync/BufferMemoryBarrier.hpp"
@@ -1641,6 +1642,7 @@ namespace EmEn::Graphics
 
 			/* Create a host-visible staging buffer with cached memory for fast CPU reads. */
 			slot.stagingBuffer = std::make_unique< Vulkan::Buffer >(device, static_cast< VkBufferCreateFlags >(0), frameBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+			slot.stagingBuffer->setMemoryFamily(Vulkan::MemoryFamily::Video, ClassId);
 			slot.stagingBuffer->setHostReadable(true);
 
 			if ( !slot.stagingBuffer->createOnHardware() )
@@ -1667,6 +1669,7 @@ namespace EmEn::Graphics
 			{
 				/* Device-local intermediate buffer for two-step readback. */
 				slot.deviceLocalBuffer = std::make_unique< Vulkan::Buffer >(device, static_cast< VkBufferCreateFlags >(0), frameBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+				slot.deviceLocalBuffer->setMemoryFamily(Vulkan::MemoryFamily::Video, ClassId);
 
 				if ( !slot.deviceLocalBuffer->createOnHardware() )
 				{
@@ -1803,6 +1806,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			slot.image->setIdentifier(ClassId, "HardwareSnapshot", "Image");
+			slot.image->setMemoryFamily(Vulkan::MemoryFamily::Video, ClassId);
 
 			if ( !slot.image->createOnHardware() )
 			{

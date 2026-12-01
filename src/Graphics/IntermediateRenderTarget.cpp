@@ -26,12 +26,34 @@
 
 #include "IntermediateRenderTarget.hpp"
 
+/* STL inclusions. */
+#include <array>
+#include <functional>
+#include <utility>
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/Framebuffer.hpp"
+#include "Vulkan/Image.hpp"
+#include "Vulkan/ImageView.hpp"
 #include "Vulkan/RenderPass.hpp"
+#include "Vulkan/RenderSubPass.hpp"
+#include "Vulkan/Sampler.hpp"
+#include "Vulkan/TransferManager.hpp"
+
+/* Forward declarations. */
+namespace EmEn
+{
+	class Settings;
+}
+
+namespace EmEn::Vulkan
+{
+	class Device;
+}
 
 namespace EmEn::Graphics
 {
@@ -68,6 +90,7 @@ namespace EmEn::Graphics
 			VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | extraUsageFlags
 		);
 		m_image->setIdentifier(ClassId, identifier, "Image");
+		m_image->setMemoryFamily(m_memoryFamily, m_memoryOwner);
 
 		if ( !m_image->createOnHardware() )
 		{

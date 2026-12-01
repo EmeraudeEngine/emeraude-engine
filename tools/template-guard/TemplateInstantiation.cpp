@@ -604,6 +604,7 @@
 #include "Vulkan/Instance.hpp"
 #include "Vulkan/LayoutManager.hpp"
 #include "Vulkan/Loader.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/PendingSubmissions.hpp"
 #include "Vulkan/PhysicalDevice.hpp"

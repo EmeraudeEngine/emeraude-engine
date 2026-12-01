@@ -52,6 +52,7 @@ using VmaAllocation = struct VmaAllocation_T *;
 
 /* Local inclusions for usages. */
 #include "DeviceMemory.hpp"
+#include "MemoryFamily.hpp"
 #include "ExternalImageDescriptor.hpp" // IWYU pragma: keep (the IS_WINDOWS / IS_MACOS import factories)
 #include "PendingSubmissions.hpp"
 #include "PixelFactory/Pixmap.hpp"
@@ -282,6 +283,34 @@ namespace EmEn::Vulkan
 			depth () const noexcept
 			{
 				return m_createInfo.extent.depth;
+			}
+
+			/**
+			 * @brief Declares what the image's memory is for, and which class owns it.
+			 * @note Must be called before createOnHardware(). The allocator names the allocation
+			 * "<Family>/<owner>" (in Release too, where the debug identifier is empty) and the device's memory ledger
+			 * counts its creation, destruction and uploads under the family. A swap-chain image is not counted (the
+			 * presentation engine owns its memory).
+			 * @param family The memory family.
+			 * @param ownerClassId A STATIC string, the owning class's ClassId: only the pointer is kept. Nullptr keeps
+			 * the image's own ClassId.
+			 */
+			void
+			setMemoryFamily (MemoryFamily family, const char * ownerClassId) noexcept
+			{
+				m_memoryFamily = family;
+				m_memoryOwner = ownerClassId != nullptr ? ownerClassId : ClassId;
+			}
+
+			/**
+			 * @brief Returns the family the image's memory is counted under.
+			 * @return MemoryFamily
+			 */
+			[[nodiscard]]
+			MemoryFamily
+			memoryFamily () const noexcept
+			{
+				return m_memoryFamily;
 			}
 
 			/**
@@ -821,6 +850,18 @@ namespace EmEn::Vulkan
 			[[nodiscard]]
 			bool destroyAfterPendingSubmissions () noexcept;
 
+			/**
+			 * @brief Names the VMA allocation after the family and the owner, and counts it in the device's ledger.
+			 * @param bytes The bytes the memory really takes.
+			 */
+			void noteMemoryCreated (VkDeviceSize bytes) noexcept;
+
+			/**
+			 * @brief Counts the memory noted at creation as destroyed in the device's ledger, once.
+			 * @note Called where the memory is REALLY freed; a deferred destruction calls the ledger itself.
+			 */
+			void noteMemoryDestroyed () noexcept;
+
 			VkImage m_handle{VK_NULL_HANDLE};
 			VkImageCreateInfo m_createInfo{};
 			std::unique_ptr< DeviceMemory > m_deviceMemory;
@@ -828,6 +869,11 @@ namespace EmEn::Vulkan
 			VkDeviceSize m_deviceMemoryBytes{0};
 			VkImageLayout m_currentImageLayout{VK_IMAGE_LAYOUT_UNDEFINED};
 			PendingSubmissions m_pendingSubmissions;
+			/* NOTE: The bytes counted in the device's ledger at creation, so that the destruction subtracts exactly
+			 * them; zero when nothing is counted (not created, imported, or already noted as destroyed). */
+			VkDeviceSize m_countedBytes{0};
+			const char * m_memoryOwner{ClassId};
+			MemoryFamily m_memoryFamily{MemoryFamily::Unclassified};
 			bool m_isSwapChainImage{false};
 			/* NOTE: True when the image memory was imported from an external handle (CEF accelerated paint).
 			 * Destruction always goes through the manual path — VMA never owned this allocation. */

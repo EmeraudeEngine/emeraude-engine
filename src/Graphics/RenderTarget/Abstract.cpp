@@ -31,6 +31,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
+#include "Graphics/Types.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
@@ -40,6 +41,7 @@
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/Instance.hpp"
 #include "Vulkan/LayoutManager.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sync/Semaphore.hpp"
 
 namespace EmEn::Graphics::RenderTarget
@@ -48,6 +50,36 @@ namespace EmEn::Graphics::RenderTarget
 	using namespace Vulkan;
 
 	constexpr auto TracerTag{"RenderTarget"};
+
+	namespace
+	{
+		/**
+		 * @brief Returns the memory family of a render target's attachments, from what the target renders.
+		 * @param type The render target type.
+		 * @return MemoryFamily
+		 */
+		[[nodiscard]]
+		MemoryFamily
+		memoryFamilyOf (RenderTargetType type) noexcept
+		{
+			switch ( type )
+			{
+				case RenderTargetType::ShadowMap :
+				case RenderTargetType::ShadowCubemap :
+					return MemoryFamily::ShadowMap;
+
+				case RenderTargetType::View :
+				case RenderTargetType::SelectionDepth :
+					return MemoryFamily::FrameTarget;
+
+				case RenderTargetType::Texture :
+				case RenderTargetType::Cubemap :
+					return MemoryFamily::RenderTarget;
+			}
+
+			return MemoryFamily::Unclassified;
+		}
+	}
 
 	bool
 	Abstract::excludeFromRendering (const std::shared_ptr< const RenderableInstance::Abstract > & renderableInstance) noexcept
@@ -200,6 +232,7 @@ namespace EmEn::Graphics::RenderTarget
 			VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
 		);
 		image->setIdentifier(TracerTag, instanceID, "Image");
+		image->setMemoryFamily(memoryFamilyOf(this->renderType()), TracerTag);
 
 		if ( !image->createOnHardware() )
 		{
@@ -246,6 +279,7 @@ namespace EmEn::Graphics::RenderTarget
 			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
 		);
 		image->setIdentifier(TracerTag, instanceID, "Image");
+		image->setMemoryFamily(memoryFamilyOf(this->renderType()), TracerTag);
 
 		if ( !image->createOnHardware() )
 		{

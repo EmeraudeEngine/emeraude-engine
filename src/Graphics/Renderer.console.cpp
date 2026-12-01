@@ -93,6 +93,7 @@
 #include "Vulkan/GPUProfiler.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/Instance.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/SwapChain.hpp"
 #include "Vulkan/VideoEncoderH265.hpp"
 
@@ -1187,7 +1188,7 @@ namespace EmEn::Graphics
 			return Console::CommandResult::info(status.str());
 		}, Console::CommandHint::ReadOnly);
 
-		this->bindCommand("getGPUMemory", "Returns the GPU memory as JSON: each heap's budget and usage (VK_EXT_memory_budget), then the allocations grouped by heap, kind (buffer / image) and usage flags, largest first (at most 'top' groups).",
+		this->bindCommand("getGPUMemory", "Returns the GPU memory as JSON: each heap's budget and usage (VK_EXT_memory_budget), the allocations grouped by heap, kind (buffer / image) and usage flags, largest first (at most 'top' groups), then per memory family (what the memory is for) the live allocations and the movement since start: created, destroyed, uploaded through staging.",
 			{
 				{"top", "How many groups to return (default 20)."}
 			},
@@ -1216,9 +1217,38 @@ namespace EmEn::Graphics
 
 				const auto limit = static_cast< size_t >(std::clamp(top.value_or(20), 1, 1000));
 
+				Json::Value families{Json::arrayValue};
+				size_t familyIndex = 0;
+
+				for ( const auto & family : m_device->memoryLedger().snapshot() )
+				{
+					const auto memoryFamily = static_cast< Vulkan::MemoryFamily >(familyIndex);
+
+					++familyIndex;
+
+					if ( family.createdCount == 0 && family.uploadCount == 0 )
+					{
+						continue;
+					}
+
+					Json::Value entry{Json::objectValue};
+					entry["family"] = Vulkan::to_cstring(memoryFamily);
+					entry["liveCount"] = static_cast< Json::UInt64 >(family.liveCount());
+					entry["liveMiB"] = static_cast< double >(family.liveBytes()) / 1048576.0;
+					entry["createdCount"] = static_cast< Json::UInt64 >(family.createdCount);
+					entry["createdMiB"] = static_cast< double >(family.createdBytes) / 1048576.0;
+					entry["destroyedCount"] = static_cast< Json::UInt64 >(family.destroyedCount);
+					entry["destroyedMiB"] = static_cast< double >(family.destroyedBytes) / 1048576.0;
+					entry["uploadCount"] = static_cast< Json::UInt64 >(family.uploadCount);
+					entry["uploadMiB"] = static_cast< double >(family.uploadBytes) / 1048576.0;
+
+					families.append(std::move(entry));
+				}
+
 				Json::Value report{Json::objectValue};
 				report["heaps"] = std::move(heaps);
 				report["groups"] = this->gpuAllocationGroups(limit);
+				report["families"] = std::move(families);
 
 				return Console::CommandResult::json(FastJSON::stringify(report));
 			}, Console::CommandHint::ReadOnly);

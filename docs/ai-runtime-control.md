@@ -704,7 +704,8 @@ shadow lists' instance counts.
 
 ### GPU memory: who holds it (`Core.RendererService.*`, 2026-10-04)
 
-`getGPUMemory(20)` answers each heap's budget and usage and the allocations grouped by heap, kind and usage flags;
+`getGPUMemory(20)` answers each heap's budget and usage, the allocations grouped by heap, kind and usage flags, and
+(2026-12-01) per memory family the live allocations and the movement since start — created, destroyed, uploaded;
 `writeGPUMemoryReport()` writes VMA's full report. A heap at 98 % of its budget is also WARNED in the log, with its
 largest groups. How to read them: [`docs/subsystems/graphics/37-gpu-memory-budget-and-report.md`](subsystems/graphics/37-gpu-memory-budget-and-report.md).
 `getTextureMemory(20)` (2026-10-20) answers the device memory of every loaded texture (name, class, format, extent,

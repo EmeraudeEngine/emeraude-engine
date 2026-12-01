@@ -58,6 +58,7 @@ namespace EmEn::Vulkan
 			ShaderStorageBufferObject (const std::shared_ptr< Device > & device, VkDeviceSize size, bool hostVisible = true) noexcept
 				: Buffer{device, 0, size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostVisible}
 			{
+				this->setMemoryFamily(MemoryFamily::Storage, ClassId);
 
 			}
 	};

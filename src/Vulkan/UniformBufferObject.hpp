@@ -85,6 +85,7 @@ namespace EmEn::Vulkan
 				},
 				m_blockAlignedSize{blockAlignedSize}
 			{
+				this->setMemoryFamily(MemoryFamily::Uniform, ClassId);
 
 			}
 

@@ -693,6 +693,7 @@ namespace EmEn::Graphics::RenderTarget
 						this->isCubemap() ? 6 : 1
 					);
 					m_colorImage->setIdentifier(ClassId, this->id(), "Image");
+					m_colorImage->setMemoryFamily(Vulkan::MemoryFamily::RenderTarget, ClassId);
 
 					if ( !m_colorImage->createOnHardware() )
 					{
@@ -784,6 +785,7 @@ namespace EmEn::Graphics::RenderTarget
 						this->isCubemap() ? 6 : 1 // 6 layers for cubemap, 1 for regular 2D
 					);
 					m_depthStencilImage->setIdentifier(ClassId, this->id(), "DepthStencilImage");
+					m_depthStencilImage->setMemoryFamily(Vulkan::MemoryFamily::RenderTarget, ClassId);
 
 					if ( !m_depthStencilImage->createOnHardware() )
 					{

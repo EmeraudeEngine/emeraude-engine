@@ -27,7 +27,13 @@
 #include "Buffer.hpp"
 
 /* STL inclusions. */
-#include <ranges>
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <functional>
+#include <ios>
+#include <string>
+#include <utility>
 
 /* Third-party inclusions. */
 #include "vk_mem_alloc.h"
@@ -37,6 +43,11 @@
 #include "Tracer.hpp"
 #include "TransferManager.hpp"
 #include "Utility.hpp"
+#include "Vulkan/AbstractDeviceDependentObject.hpp"
+#include "Vulkan/DeviceMemory.hpp"
+#include "Vulkan/MemoryFamily.hpp"
+#include "Vulkan/MemoryRegion.hpp"
+#include "Vulkan/PendingSubmissions.hpp"
 
 namespace EmEn::Vulkan
 {
@@ -50,11 +61,15 @@ namespace EmEn::Vulkan
 		m_memoryAllocation{other.m_memoryAllocation},
 		m_minimumAlignment{other.m_minimumAlignment},
 		m_pendingSubmissions{std::move(other.m_pendingSubmissions)},
+		m_countedBytes{other.m_countedBytes},
+		m_memoryOwner{other.m_memoryOwner},
+		m_memoryFamily{other.m_memoryFamily},
 		m_hostVisible{other.m_hostVisible},
 		m_hostReadable{other.m_hostReadable},
 		m_dedicatedMemory{other.m_dedicatedMemory}
 	{
 		other.m_handle = VK_NULL_HANDLE;
+		other.m_countedBytes = 0;
 
 		if ( other.isCreated() )
 		{
@@ -78,11 +93,15 @@ namespace EmEn::Vulkan
 			m_memoryAllocation = other.m_memoryAllocation;
 			m_minimumAlignment = other.m_minimumAlignment;
 			m_pendingSubmissions = std::move(other.m_pendingSubmissions);
+			m_countedBytes = other.m_countedBytes;
+			m_memoryOwner = other.m_memoryOwner;
+			m_memoryFamily = other.m_memoryFamily;
 			m_hostVisible = other.m_hostVisible;
 			m_hostReadable = other.m_hostReadable;
 			m_dedicatedMemory = other.m_dedicatedMemory;
 
 			other.m_handle = VK_NULL_HANDLE;
+			other.m_countedBytes = 0;
 
 			if ( other.isCreated() )
 			{
@@ -214,6 +233,8 @@ namespace EmEn::Vulkan
 			return false;
 		}
 
+		this->noteMemoryCreated(memoryRequirement.memoryRequirements.size);
+
 		return true;
 	}
 
@@ -224,6 +245,8 @@ namespace EmEn::Vulkan
 		if ( m_deviceMemory != nullptr )
 		{
 			m_deviceMemory.reset();
+
+			this->noteMemoryDestroyed();
 		}
 
 		/* Then, destroy the buffer. */
@@ -271,7 +294,9 @@ namespace EmEn::Vulkan
 		}
 
 		/* Bind the buffer to the device memory */
-		if ( const auto result = vmaCreateBufferWithAlignment(this->device()->memoryAllocatorHandle(), &m_createInfo, &allocInfo, m_minimumAlignment, &m_handle, &m_memoryAllocation, nullptr); result != VK_SUCCESS )
+		VmaAllocationInfo allocationInfo{};
+
+		if ( const auto result = vmaCreateBufferWithAlignment(this->device()->memoryAllocatorHandle(), &m_createInfo, &allocInfo, m_minimumAlignment, &m_handle, &m_memoryAllocation, &allocationInfo); result != VK_SUCCESS )
 		{
 			TraceError{ClassId} << "Unable to create a buffer with VMA : " << vkResultToCString(result) << " !";
 
@@ -279,6 +304,8 @@ namespace EmEn::Vulkan
 
 			return false;
 		}
+
+		this->noteMemoryCreated(allocationInfo.size);
 
 		return true;
 	}
@@ -296,12 +323,21 @@ namespace EmEn::Vulkan
 		const auto device = this->device();
 		const auto handle = m_handle;
 
+		/* NOTE: The memory is freed LATER, by the deferred lambda: the ledger moves there. */
+		const auto family = m_memoryFamily;
+		const auto countedBytes = m_countedBytes;
+
 		if ( device->useMemoryAllocator() )
 		{
 			const auto allocation = m_memoryAllocation;
 
-			device->destroyAfter(pending, [device, handle, allocation] () {
+			device->destroyAfter(pending, [device, handle, allocation, family, countedBytes] () {
 				vmaDestroyBuffer(device->memoryAllocatorHandle(), handle, allocation);
+
+				if ( countedBytes > 0 )
+				{
+					device->memoryLedger().noteDestroyed(family, countedBytes);
+				}
 			});
 		}
 		else
@@ -309,15 +345,21 @@ namespace EmEn::Vulkan
 			/* NOTE: std::function needs a copyable callable: the memory travels in a shared_ptr. */
 			std::shared_ptr< DeviceMemory > memory{std::move(m_deviceMemory)};
 
-			device->destroyAfter(pending, [device, handle, memory] () mutable {
+			device->destroyAfter(pending, [device, handle, memory, family, countedBytes] () mutable {
 				vkDestroyBuffer(device->handle(), handle, VK_NULL_HANDLE);
 
 				memory.reset();
+
+				if ( countedBytes > 0 )
+				{
+					device->memoryLedger().noteDestroyed(family, countedBytes);
+				}
 			});
 		}
 
 		m_handle = VK_NULL_HANDLE;
 		m_memoryAllocation = VK_NULL_HANDLE;
+		m_countedBytes = 0;
 
 		return true;
 	}
@@ -329,10 +371,50 @@ namespace EmEn::Vulkan
 		{
 			vmaDestroyBuffer(this->device()->memoryAllocatorHandle(), m_handle, m_memoryAllocation);
 
+			this->noteMemoryDestroyed();
+
 			m_handle = VK_NULL_HANDLE;
 		}
 
 		return true;
+	}
+
+	void
+	Buffer::noteMemoryCreated (VkDeviceSize bytes) noexcept
+	{
+		const auto device = this->device();
+
+		if ( m_memoryAllocation != VK_NULL_HANDLE )
+		{
+			/* NOTE: VMA copies the name: the string only lives for this call. */
+			const std::string name = std::string{to_cstring(m_memoryFamily)} + '/' + m_memoryOwner;
+
+			vmaSetAllocationName(device->memoryAllocatorHandle(), m_memoryAllocation, name.c_str());
+		}
+
+		if ( m_memoryFamily == MemoryFamily::Unclassified )
+		{
+			/* NOTE: Every allocation site declares its family (setMemoryFamily()); one that does not is a site to
+			 * classify, reported where it happens (item gpu-memory-families-and-movement). */
+			TraceWarning{ClassId} << "An unclassified GPU buffer of " << bytes << " bytes was allocated (usage 0x" << std::hex << m_createInfo.usage << std::dec << ", '" << this->identifier() << "') !";
+		}
+
+		device->memoryLedger().noteCreated(m_memoryFamily, bytes);
+
+		m_countedBytes = bytes;
+	}
+
+	void
+	Buffer::noteMemoryDestroyed () noexcept
+	{
+		if ( m_countedBytes == 0 )
+		{
+			return;
+		}
+
+		this->device()->memoryLedger().noteDestroyed(m_memoryFamily, m_countedBytes);
+
+		m_countedBytes = 0;
 	}
 
 	void *

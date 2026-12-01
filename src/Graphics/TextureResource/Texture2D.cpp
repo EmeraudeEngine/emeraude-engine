@@ -60,6 +60,7 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/Sampler.hpp"
 
@@ -266,6 +267,7 @@ namespace EmEn::Graphics::TextureResource
 			static_cast< uint32_t >(mips.size() - first)
 		);
 		m_image->setIdentifier(ClassId, this->name(), "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 		std::vector< Vulkan::Image::MipLevelData > mipDescs;
 		mipDescs.reserve(mips.size() - first);
@@ -321,6 +323,7 @@ namespace EmEn::Graphics::TextureResource
 				static_cast< uint32_t >(compressedMips.size() - first)
 			);
 			m_image->setIdentifier(ClassId, this->name(), "Image");
+			m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 			/* Build MipLevelData descriptors for the upload. */
 			std::vector< Vulkan::Image::MipLevelData > mipDescs;
@@ -424,6 +427,7 @@ namespace EmEn::Graphics::TextureResource
 			static_cast< uint32_t >(levels.size())
 		);
 		m_image->setIdentifier(ClassId, this->name(), "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 		if ( !m_image->createFromMipChain(renderer.transferManager(), mipDescs) )
 		{

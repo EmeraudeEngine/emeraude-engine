@@ -38,6 +38,7 @@
 #include "Graphics/Renderer.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/Image.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sampler.hpp"
 
 /* Forward declarations. */
@@ -109,6 +110,7 @@ namespace EmEn::Graphics
 			layerCount
 		);
 		m_image->setIdentifier(ClassId, this->roleName(), "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Probe, ClassId);
 
 		if ( !m_image->createOnHardware() )
 		{

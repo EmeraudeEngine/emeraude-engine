@@ -44,6 +44,7 @@
 #include "Tracer.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/Sampler.hpp"
 
@@ -566,6 +567,7 @@ namespace EmEn::Graphics
 			mipLevels
 		);
 		m_image->setIdentifier(ClassId, this->name(), "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 		if ( !m_image->createOnHardware() )
 		{

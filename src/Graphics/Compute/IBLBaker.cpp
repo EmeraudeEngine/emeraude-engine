@@ -1032,6 +1032,7 @@ void main ()
 			const VkDeviceSize faceBytes = static_cast< VkDeviceSize >(size) * size * 4 * sizeof(uint16_t);
 
 			Vulkan::Buffer stagingBuffer{m_device, 0, faceBytes * 6, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true};
+			stagingBuffer.setMemoryFamily(Vulkan::MemoryFamily::Readback, ClassId);
 
 			if ( !stagingBuffer.createOnHardware() )
 			{

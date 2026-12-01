@@ -51,6 +51,7 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/GraphicsPipeline.hpp"
 #include "Vulkan/IndirectBuffer.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PipelineLayout.hpp"
 
 namespace EmEn::Graphics::MDI
@@ -89,6 +90,7 @@ namespace EmEn::Graphics::MDI
 				VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 				true
 			);
+			m_perDrawSSBOs[frame]->setMemoryFamily(Vulkan::MemoryFamily::Storage, ClassId);
 
 			if ( !m_perDrawSSBOs[frame]->createOnHardware() )
 			{

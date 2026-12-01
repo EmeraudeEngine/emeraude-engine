@@ -34,16 +34,26 @@
 #include <memory>
 #include <string>
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions for inheritances. */
 #include "Vulkan/TextureInterface.hpp"
+
+/* Local inclusions for usages. */
+#include "Vulkan/MemoryFamily.hpp"
 
 namespace EmEn
 {
 	namespace Vulkan
 	{
 		class CommandBuffer;
+		class Device;
 		class Framebuffer;
+		class Image;
+		class ImageView;
 		class RenderPass;
+		class Sampler;
 	}
 
 	namespace Graphics
@@ -103,6 +113,21 @@ namespace EmEn::Graphics
 			 * @brief Destructs the intermediate render target.
 			 */
 			~IntermediateRenderTarget () override;
+
+			/**
+			 * @brief Declares what the target's image is for, and which class owns it.
+			 * @note Before create() / recreate(). Default: an effect's own image (EffectTarget), owned by this class.
+			 * The post-process chain's combine targets declare FrameTarget.
+			 * @param family The memory family.
+			 * @param ownerClassId A STATIC string, the owning class's ClassId (only the pointer is kept); nullptr keeps
+			 * this class's ClassId.
+			 */
+			void
+			setMemoryFamily (Vulkan::MemoryFamily family, const char * ownerClassId) noexcept
+			{
+				m_memoryFamily = family;
+				m_memoryOwner = ownerClassId != nullptr ? ownerClassId : ClassId;
+			}
 
 			/**
 			 * @brief Creates the render target on the GPU.
@@ -254,5 +279,7 @@ namespace EmEn::Graphics
 			uint32_t m_width{0};
 			uint32_t m_height{0};
 			VkFormat m_format{VK_FORMAT_UNDEFINED};
+			const char * m_memoryOwner{ClassId};
+			Vulkan::MemoryFamily m_memoryFamily{Vulkan::MemoryFamily::EffectTarget};
 	};
 }

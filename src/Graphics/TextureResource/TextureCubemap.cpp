@@ -44,6 +44,7 @@
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
 #include "Tracer.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sampler.hpp"
 
 /* Local inclusions. */
@@ -127,6 +128,7 @@ namespace EmEn::Graphics::TextureResource
 			static_cast< uint32_t >(CubemapFaceCount) /* 6 */
 		);
 		m_image->setIdentifier(ClassId, this->name(), "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 		if ( !m_image->create(renderer.transferManager(), m_localData) )
 		{

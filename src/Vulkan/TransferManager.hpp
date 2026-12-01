@@ -54,7 +54,9 @@
 #include "PixelFactory/Pixmap.hpp"
 #include "ThreadSafety.hpp"
 #include "Tracer.hpp"
+#include "Vulkan/Buffer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
+#include "Vulkan/Image.hpp"
 #include "Vulkan/Sync/Fence.hpp"
 
 /* Forward declarations. */
@@ -62,9 +64,8 @@ namespace EmEn::Vulkan
 {
 	class Device;
 	class CommandPool;
-	class Buffer;
-	class Image;
 	class Queue;
+	enum class MemoryFamily : uint8_t;
 }
 
 namespace EmEn::Vulkan
@@ -209,7 +210,14 @@ namespace EmEn::Vulkan
 					return false;
 				}
 
-				return transferOperation->transfer(m_device, targetBuffer, 0);
+				if ( !transferOperation->transfer(m_device, targetBuffer, 0) )
+				{
+					return false;
+				}
+
+				this->noteUploaded(targetBuffer.memoryFamily(), requiredBytes);
+
+				return true;
 			}
 
 			/**
@@ -257,7 +265,14 @@ namespace EmEn::Vulkan
 					return false;
 				}
 
-				return transferOperation->transfer(m_device, targetImage, 0);
+				if ( !transferOperation->transfer(m_device, targetImage, 0) )
+				{
+					return false;
+				}
+
+				this->noteUploaded(targetImage.memoryFamily(), requiredBytes);
+
+				return true;
 			}
 
 			/**
@@ -304,7 +319,14 @@ namespace EmEn::Vulkan
 					return false;
 				}
 
-				return transferOperation->transferCompressed(m_device, targetImage, mipRegions);
+				if ( !transferOperation->transferCompressed(m_device, targetImage, mipRegions) )
+				{
+					return false;
+				}
+
+				this->noteUploaded(targetImage.memoryFamily(), requiredBytes);
+
+				return true;
 			}
 
 			/**
@@ -356,7 +378,14 @@ namespace EmEn::Vulkan
 					return false;
 				}
 
-				return transferOperation->transferRegion(m_device, targetImage, region);
+				if ( !transferOperation->transferRegion(m_device, targetImage, region) )
+				{
+					return false;
+				}
+
+				this->noteUploaded(targetImage.memoryFamily(), requiredBytes);
+
+				return true;
 			}
 
 			/**
@@ -498,6 +527,13 @@ namespace EmEn::Vulkan
 			 */
 			[[nodiscard]]
 			BufferTransferOperation * getAndReserveBufferTransferOperation (size_t requiredBytes) noexcept EMEN_REQUIRES(m_transferOperationsAccess);
+
+			/**
+			 * @brief Counts a staging transfer in the device's memory ledger, under the destination's family.
+			 * @param family The memory family of the destination buffer or image.
+			 * @param bytes The bytes transferred.
+			 */
+			void noteUploaded (MemoryFamily family, size_t bytes) const noexcept;
 
 			/**
 			 * @brief Returns a locked image transfer operation.

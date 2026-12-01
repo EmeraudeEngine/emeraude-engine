@@ -26,9 +26,28 @@
 
 #include "DummyShadowTexture.hpp"
 
+/* STL inclusions. */
+#include <functional>
+#include <string>
+
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Tracer.hpp"
+#include "Vulkan/Image.hpp"
+#include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
+#include "Vulkan/Sampler.hpp"
+#include "Vulkan/TransferManager.hpp"
+
+/* Forward declarations. */
+namespace EmEn
+{
+	class Settings;
+}
 
 namespace EmEn::Graphics
 {
@@ -63,6 +82,7 @@ namespace EmEn::Graphics
 			layerCount
 		);
 		m_image->setIdentifier(ClassId, m_isCubemap ? "Cubemap" : "2D", "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 		if ( !m_image->createOnHardware() )
 		{

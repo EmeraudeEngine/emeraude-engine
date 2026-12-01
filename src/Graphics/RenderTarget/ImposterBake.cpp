@@ -42,6 +42,7 @@
 #include "Vulkan/Framebuffer.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/RenderSubPass.hpp"
 
@@ -292,6 +293,7 @@ namespace EmEn::Graphics::RenderTarget
 			VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | usage
 		);
 		image->setIdentifier(ClassId, this->id(), label);
+		image->setMemoryFamily(Vulkan::MemoryFamily::RenderTarget, ClassId);
 
 		if ( !image->createOnHardware() )
 		{

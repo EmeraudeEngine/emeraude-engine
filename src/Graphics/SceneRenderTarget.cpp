@@ -42,6 +42,7 @@
 #include "Vulkan/Framebuffer.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/RenderSubPass.hpp"
 #include "Vulkan/TransferManager.hpp"
@@ -799,6 +800,7 @@ namespace EmEn::Graphics
 			VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 		);
 		m_colorImage->setIdentifier(ClassId, this->id(), "ColorImage");
+		m_colorImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 		if ( !m_colorImage->createOnHardware() )
 		{
@@ -836,6 +838,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_normalsImage->setIdentifier(ClassId, this->id(), "NormalsImage");
+			m_normalsImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_normalsImage->createOnHardware() )
 			{
@@ -874,6 +877,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_materialPropertiesImage->setIdentifier(ClassId, this->id(), "MaterialPropertiesImage");
+			m_materialPropertiesImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_materialPropertiesImage->createOnHardware() )
 			{
@@ -912,6 +916,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_albedoImage->setIdentifier(ClassId, this->id(), "AlbedoImage");
+			m_albedoImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_albedoImage->createOnHardware() )
 			{
@@ -950,6 +955,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_velocityImage->setIdentifier(ClassId, this->id(), "VelocityImage");
+			m_velocityImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_velocityImage->createOnHardware() )
 			{
@@ -989,6 +995,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_reactiveImage->setIdentifier(ClassId, this->id(), "ReactiveImage");
+			m_reactiveImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_reactiveImage->createOnHardware() )
 			{
@@ -1028,6 +1035,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_depthStencilImage->setIdentifier(ClassId, this->id(), "DepthImage");
+			m_depthStencilImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_depthStencilImage->createOnHardware() )
 			{

@@ -40,6 +40,7 @@
 #include "Vulkan/CommandPool.hpp"
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/Types.hpp"
@@ -689,6 +690,7 @@ namespace EmEn::Vulkan
 
 			m_planeBounceBuffer = std::make_unique< Buffer >(m_device, bufferInfo, false);
 			m_planeBounceBuffer->setIdentifier(ClassId, "PlaneBounce", "Buffer");
+			m_planeBounceBuffer->setMemoryFamily(MemoryFamily::Video, ClassId);
 
 			if ( !m_planeBounceBuffer->createOnHardware() )
 			{
@@ -716,6 +718,7 @@ namespace EmEn::Vulkan
 
 			m_bitstreamBuffer = std::make_unique< Buffer >(m_device, bufferInfo, true);
 			m_bitstreamBuffer->setIdentifier(ClassId, "Bitstream", "Buffer");
+			m_bitstreamBuffer->setMemoryFamily(MemoryFamily::Video, ClassId);
 			m_bitstreamBuffer->setHostReadable(true);
 
 			if ( !m_bitstreamBuffer->createOnHardware() )

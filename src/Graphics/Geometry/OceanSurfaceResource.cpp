@@ -53,6 +53,7 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/Queue.hpp"
@@ -618,6 +619,7 @@ namespace EmEn::Graphics::Geometry
 		/* NOTE: R8_UNORM is sampled, filtered and written by a transfer on every Vulkan device (a mandatory format). */
 		m_shelterImage = std::make_shared< Image >(device, VK_IMAGE_TYPE_2D, VK_FORMAT_R8_UNORM, VkExtent3D{side, side, 1}, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
 		m_shelterImage->setIdentifier(ClassId, this->name(), "ShelterMap");
+		m_shelterImage->setMemoryFamily(Vulkan::MemoryFamily::Geometry, ClassId);
 
 		if ( !m_shelterImage->createOnHardware() )
 		{
@@ -750,6 +752,7 @@ namespace EmEn::Graphics::Geometry
 		{
 			staging = std::make_unique< Buffer >(this->serviceProvider().graphicsRenderer().device(), 0, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
 			staging->setIdentifier(ClassId, this->name(), "ShelterMapStaging");
+			staging->setMemoryFamily(Vulkan::MemoryFamily::Staging, ClassId);
 
 			if ( !staging->createOnHardware() )
 			{

@@ -10,7 +10,8 @@ Before this, a scene that outgrew the GPU looked like a GPU hang with nothing in
 | `Vulkan::Device::memoryBudgets()` | VMA `vmaGetHeapBudgets` (VK_EXT_memory_budget; without it VMA estimates 80 % of the heap) | Per heap: budget, usage, VMA's allocated / reserved bytes, size, device-local |
 | `Vulkan::Device::memoryDetailedStatisticsJSON()` | VMA `vmaBuildStatsString(detailed)` | Every block and allocation: type, size, usage flags (megabytes on a large scene: on demand only) |
 | `Renderer::checkMemoryBudget()` | every 2 s after a frame fence | A WARNING when a device-local heap reaches **98 %** of its budget, with the 12 largest allocation groups; an info when it is back under 90 % |
-| `Core.RendererService.getGPUMemory(top)` | console / MCP | Heaps (budget, usage, `atBudget`) and the allocations grouped by heap, kind (BUFFER / IMAGE) and usage flags, largest first |
+| `Core.RendererService.getGPUMemory(top)` | console / MCP | Heaps (budget, usage, `atBudget`), the allocations grouped by heap, kind (BUFFER / IMAGE) and usage flags, largest first, then `families` (2026-12-01): per memory family, the live allocations and the movement since start (§ Memory families) |
+| `Vulkan::MemoryLedger` (`Vulkan/MemoryFamily.hpp`, 2026-12-01) | `Device::memoryLedger()`, fed by `Buffer` / `Image` at their real creation and destruction and by `TransferManager` at each staging upload | Per family: created, destroyed, live (count and bytes), uploaded (count and bytes) |
 | `Core.RendererService.writeGPUMemoryReport()` | console / MCP | VMA's full JSON into the captures directory; answers its path |
 | `Vulkan::Image::deviceMemoryBytes()` | VMA `VmaAllocationInfo::size` (or the memory requirement on the manual path), kept at creation | The real footprint of one image, mips and alignment included (0 for a swap-chain or imported image) |
 | `Core.RendererService.getTextureMemory(top)` (2026-10-20) | console / MCP | Every LOADED texture resource (name, class, format, extent, layers, mips, MiB, largest first), the total counting each image once; per loaded `StandardResource`: texture components, distinct textures, bindings, MiB of its distinct images, and each component's texture / channel / binding (graphics § 39) |
@@ -26,12 +27,62 @@ can take seconds, an NVIDIA GPU loses the device (Xid 109, CTX SWITCH TIMEOUT).
 
 The usage flags name the resource: `VERTEX|…|DEVICE_ADDRESS|AS_INPUT` is mesh geometry (or a per-instance buffer, small
 and numerous), `INDEX|…` its indices, `IMAGE SAMPLED|TRANSFER_DST` a texture, `IMAGE SAMPLED|COLOR_ATTACHMENT` a render
-target. In Release the Vulkan identifiers are compiled out, so allocations carry no name: kind, usage and SIZE are the
-evidence. Many allocations of the SAME size are copies — that is how JungleRuins' 6 trees × 65 were found
+target. In Release the Vulkan identifiers are compiled out, but since 2026-12-01 every allocation carries the VMA name
+`"<Family>/<ClassId>"` (§ Memory families): the family says what it is for, the class who owns it; kind, usage and
+SIZE remain the evidence inside a family. Many allocations of the SAME size are copies — that is how JungleRuins' 6 trees × 65 were found
 (`docs/scene-loaders-usd.md`, item `geometry-content-dedup`).
 
 The console answers after the frame: a scene that loses its device right after loading cannot be asked. A demo can
 write the report itself at the end of its load (`device()->memoryDetailedStatisticsJSON()`).
+
+## Memory families — where the memory goes, and where it moves (2026-12-01)
+
+Item `gpu-memory-families-and-movement` (owner decisions 2026-12-01: a closed enum + the owner's `ClassId`; an
+untagged allocation is `Unclassified` and must not exist; the movement counted in the same change). It feeds the GPU
+memory plan of `docs/schemas/`.
+
+- **Every allocation declares its family** before its creation: `Buffer::setMemoryFamily(family, ClassId)` /
+  `Image::setMemoryFamily(family, ClassId)`. VMA names it `"<Family>/<ClassId>"` (`vmaSetAllocationName`, copied once
+  at creation, in Release too) and the device's `MemoryLedger` counts it. The typed buffers set theirs in their
+  constructor (vertex and index → `Geometry`, uniform → `Uniform`, storage → `Storage`, indirect → `Indirect`);
+  `RenderTarget::Abstract` maps its type (shadow maps → `ShadowMap`, view and selection depth → `FrameTarget`, texture
+  and cubemap targets → `RenderTarget`); `IntermediateRenderTarget` defaults to `EffectTarget`, the chain's combine
+  targets declare `FrameTarget`.
+- **The families** (`Vulkan::MemoryFamily`): `FrameTarget` (the scene target, its G-buffer, the chain's copy and
+  combine targets, the selection depth, the swap-chain's own depth / MSAA attachments), `RenderTarget` (offscreen
+  views: render-to-texture, imposter bakes), `ShadowMap`, `EffectTarget` (an effect's own images and storage
+  textures), `Texture` (sampled by materials: loaded, generated, look-up tables, imposter atlases, dummies), `Geometry`
+  (vertices, indices, displacement images of the terrain and the ocean), `Uniform`, `Storage`, `Indirect`,
+  `RayTracing` (acceleration structures, their scratch, instance and skinned-mirror buffers), `Probe` (irradiance
+  volumes, IBL and convolution images), `Staging` (uploads), `Readback` (captures, statistics, downloads), `Video`,
+  `Overlay`, and `Unclassified`.
+- **An allocation without a family is a defect**: `Buffer` / `Image` WARN at its creation (`An unclassified GPU buffer
+  of N bytes was allocated (usage 0x…)`), and a demo sweep must find none.
+- **The counters**: one relaxed atomic update per creation, destruction (where VMA REALLY frees it, the deferred
+  destruction included) and staging upload; nothing per frame. `liveBytes` = created − destroyed. Not counted: the
+  swap-chain images (the presentation engine's) and imported images (external memory). A mapped host-visible buffer
+  written directly by the CPU (uniforms, per-frame storage) is NOT an upload: its rewrites are not counted.
+- **Proof (2026-12-01, Release, RTX 3070 Ti, sponza, window-less 1280 × 720, validation on, 0 `VUID-`)**: 0 allocation
+  unclassified; the sum of the live families, 3704.59 MiB, equals VMA's allocated bytes over both heaps
+  (3377.40 + 327.23 MiB). The same sweep over ten more demos (global-illumination, water-world, terrain,
+  offscreen-rendering, reflexion-debug, light-and-shadow-debug, sky-lab, post-processor-effect-debug, city, forest):
+  0 unclassified, 0 `VUID-`, the live families within 0.02 MiB of VMA's total in each. Sponza, read 10 s after the
+  load:
+
+| Family | Live | Created / destroyed since start | Uploaded |
+|---|---|---|---|
+| Texture | 108 allocations, 1886.8 MiB | 108 / 0 | 104 uploads, 1870.0 MiB |
+| RayTracing | 155, 856.5 MiB | 1688 (1324.4 MiB) / 1533 (468.0 MiB) | — |
+| Geometry | 302, 661.6 MiB | 302 / 0 | 302, 661.6 MiB |
+| FrameTarget | 24, 113.3 MiB | 30 / 6 | — |
+| EffectTarget | 61, 103.1 MiB | 61 / 0 | — |
+| ShadowMap | 1, 64.0 MiB | 1 / 0 | — |
+| Staging | 0 | 62 (794.3 MiB) / 62 | — |
+| Storage, Probe, Overlay, Uniform, Readback | 7.5, 7.1, 4.1, 0.6, < 0.1 MiB | — | — |
+
+  The movement is in the ray-tracing family (1533 allocations freed, 468 MiB, during the load of a static scene — the
+  build scratch buffers among them, not yet split) and the staging buffers (794 MiB through 62 buffers), not in the
+  textures.
 
 ## Staging buffers — released after the upload (2026-10-12)
 

@@ -26,8 +26,16 @@
 
 #include "VertexBufferObject.hpp"
 
+/* STL inclusions. */
+#include <cstddef>
+
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions. */
 #include "Device.hpp"
+#include "Vulkan/Buffer.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 
 namespace EmEn::Vulkan
 {
@@ -43,6 +51,7 @@ namespace EmEn::Vulkan
 		m_vertexCount{vertexCount},
 		m_vertexElementCount{vertexElementCount}
 	{
+		this->setMemoryFamily(MemoryFamily::Geometry, ClassId);
 
 	}
 }

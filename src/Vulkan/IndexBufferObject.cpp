@@ -26,8 +26,13 @@
 
 #include "IndexBufferObject.hpp"
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions. */
 #include "Device.hpp"
+#include "Vulkan/Buffer.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 
 namespace EmEn::Vulkan
 {
@@ -42,6 +47,7 @@ namespace EmEn::Vulkan
 		},
 		m_indexCount{indexCount}
 	{
+		this->setMemoryFamily(MemoryFamily::Geometry, ClassId);
 
 	}
 }

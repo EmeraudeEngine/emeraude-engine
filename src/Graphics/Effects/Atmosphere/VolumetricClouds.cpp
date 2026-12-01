@@ -73,6 +73,7 @@
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/LayoutManager.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/RenderSubPass.hpp"
@@ -773,6 +774,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			mipLevels
 		);
 		m_detailNoiseImage->setIdentifier(ClassId, "DetailNoise", "Image");
+		m_detailNoiseImage->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
 
 		if ( !m_detailNoiseImage->createOnHardware() || !m_detailNoiseImage->writeData(renderer.transferManager(), MemoryRegion{voxels.data(), voxels.size()}) )
 		{

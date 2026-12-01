@@ -36,6 +36,12 @@
 /* Local inclusions for inheritances. */
 #include "Buffer.hpp"
 
+/* Forward declarations. */
+namespace EmEn::Vulkan
+{
+	class Device;
+}
+
 namespace EmEn::Vulkan
 {
 	/**
@@ -45,6 +51,9 @@ namespace EmEn::Vulkan
 	class EMEN_API IndexBufferObject final : public Buffer
 	{
 		public:
+
+			/** @brief Class identifier. */
+			static constexpr auto ClassId{"VulkanIndexBufferObject"};
 
 			/**
 			 * @brief Constructs an index buffer object (IBO).

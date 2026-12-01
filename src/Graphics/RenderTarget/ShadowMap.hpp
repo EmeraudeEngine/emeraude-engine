@@ -800,6 +800,7 @@ namespace EmEn::Graphics::RenderTarget
 						layerCount
 					);
 					m_depthImage->setIdentifier(ClassId, this->id(), "Image");
+					m_depthImage->setMemoryFamily(Vulkan::MemoryFamily::ShadowMap, ClassId);
 
 					if ( !m_depthImage->createOnHardware() )
 					{

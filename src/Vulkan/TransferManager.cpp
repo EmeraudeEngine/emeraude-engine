@@ -48,6 +48,7 @@
 #include "Vulkan/BufferTransferOperation.hpp"
 #include "Vulkan/CommandPool.hpp"
 #include "Vulkan/ImageTransferOperation.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/Types.hpp"
 
@@ -480,6 +481,7 @@ namespace EmEn::Vulkan
 		const auto stagingBuffer = std::make_unique< Buffer >(m_device, 0, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 		stagingBuffer->setHostReadable(true);
 		stagingBuffer->setIdentifier(ClassId, "BufferDownload", "Buffer");
+		stagingBuffer->setMemoryFamily(MemoryFamily::Readback, ClassId);
 
 		if ( !stagingBuffer->createOnHardware() )
 		{
@@ -606,6 +608,7 @@ namespace EmEn::Vulkan
 		auto stagingBuffer = std::make_unique< Buffer >(m_device, 0, requiredBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 		stagingBuffer->setHostReadable(true);
 		stagingBuffer->setIdentifier(ClassId, "ImageDownload", "Buffer");
+		stagingBuffer->setMemoryFamily(MemoryFamily::Readback, ClassId);
 
 		if ( !stagingBuffer->createOnHardware() )
 		{
@@ -911,6 +914,15 @@ namespace EmEn::Vulkan
 		stagingBuffer->unmapMemory();
 
 		return true;
+	}
+
+	void
+	TransferManager::noteUploaded (MemoryFamily family, size_t bytes) const noexcept
+	{
+		if ( m_device != nullptr )
+		{
+			m_device->memoryLedger().noteUploaded(family, bytes);
+		}
 	}
 
 	BufferTransferOperation *

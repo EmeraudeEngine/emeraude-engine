@@ -46,6 +46,7 @@
 #include "Vulkan/DescriptorPool.hpp"
 #include "Vulkan/Device.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sampler.hpp"
 
 /* STL inclusions. */
@@ -1143,6 +1144,7 @@ namespace EmEn::Graphics::Effects::Lighting
 				1U
 			);
 			m_coneImage->setIdentifier(ClassId, "GlossyConeWidth", "Image");
+			m_coneImage->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
 
 			if ( !m_coneImage->createOnHardware() )
 			{
@@ -1373,6 +1375,7 @@ namespace EmEn::Graphics::Effects::Lighting
 				m_pyramidMipCount
 			);
 			m_pyramidImage->setIdentifier(ClassId, "ReflectionPyramid", "Image");
+			m_pyramidImage->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
 
 			if ( !m_pyramidImage->createOnHardware() )
 			{

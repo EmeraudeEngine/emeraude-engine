@@ -27,6 +27,7 @@
 #include "Image.hpp"
 
 /* STL inclusions. */
+#include <ios>
 #include <functional>
 #include <numeric>
 #include <string>
@@ -64,6 +65,7 @@
 #include "Utility.hpp"
 #include "Vulkan/Buffer.hpp"
 #include "Vulkan/DeviceMemory.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PendingSubmissions.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 
@@ -489,6 +491,8 @@ namespace EmEn::Vulkan
 
 		m_deviceMemoryBytes = memoryRequirement.memoryRequirements.size;
 
+		this->noteMemoryCreated(m_deviceMemoryBytes);
+
 		return true;
 	}
 
@@ -505,6 +509,8 @@ namespace EmEn::Vulkan
 		if ( m_deviceMemory != nullptr )
 		{
 			m_deviceMemory.reset();
+
+			this->noteMemoryDestroyed();
 		}
 
 		if ( m_handle != VK_NULL_HANDLE )
@@ -547,6 +553,8 @@ namespace EmEn::Vulkan
 
 		m_deviceMemoryBytes = allocationInfo.size;
 
+		this->noteMemoryCreated(m_deviceMemoryBytes);
+
 		if ( m_hostVisible )
 		{
 			/* NOTE: Proof of where VMA actually placed a host-visible (mappable) image: DEVICE_LOCAL
@@ -572,13 +580,22 @@ namespace EmEn::Vulkan
 		const auto device = this->device();
 		const auto handle = m_handle;
 
+		/* NOTE: The memory is freed LATER, by the deferred lambda: the ledger moves there. */
+		const auto family = m_memoryFamily;
+		const auto countedBytes = m_countedBytes;
+
 		/* NOTE: Imported images (external memory) never belong to VMA, like in destroyFromHardware(). */
 		if ( device->useMemoryAllocator() && !m_isImportedImage )
 		{
 			const auto allocation = m_memoryAllocation;
 
-			device->destroyAfter(pending, [device, handle, allocation] () {
+			device->destroyAfter(pending, [device, handle, allocation, family, countedBytes] () {
 				vmaDestroyImage(device->memoryAllocatorHandle(), handle, allocation);
+
+				if ( countedBytes > 0 )
+				{
+					device->memoryLedger().noteDestroyed(family, countedBytes);
+				}
 			});
 		}
 		else
@@ -586,15 +603,21 @@ namespace EmEn::Vulkan
 			/* NOTE: std::function needs a copyable callable: the memory travels in a shared_ptr. */
 			std::shared_ptr< DeviceMemory > memory{std::move(m_deviceMemory)};
 
-			device->destroyAfter(pending, [device, handle, memory] () mutable {
+			device->destroyAfter(pending, [device, handle, memory, family, countedBytes] () mutable {
 				vkDestroyImage(device->handle(), handle, VK_NULL_HANDLE);
 
 				memory.reset();
+
+				if ( countedBytes > 0 )
+				{
+					device->memoryLedger().noteDestroyed(family, countedBytes);
+				}
 			});
 		}
 
 		m_handle = VK_NULL_HANDLE;
 		m_memoryAllocation = VK_NULL_HANDLE;
+		m_countedBytes = 0;
 
 		return true;
 	}
@@ -606,10 +629,50 @@ namespace EmEn::Vulkan
 		{
 			vmaDestroyImage(this->device()->memoryAllocatorHandle(), m_handle, m_memoryAllocation);
 
+			this->noteMemoryDestroyed();
+
 			m_handle = VK_NULL_HANDLE;
 		}
 
 		return true;
+	}
+
+	void
+	Image::noteMemoryCreated (VkDeviceSize bytes) noexcept
+	{
+		const auto device = this->device();
+
+		if ( m_memoryAllocation != VK_NULL_HANDLE )
+		{
+			/* NOTE: VMA copies the name: the string only lives for this call. */
+			const std::string name = std::string{to_cstring(m_memoryFamily)} + '/' + m_memoryOwner;
+
+			vmaSetAllocationName(device->memoryAllocatorHandle(), m_memoryAllocation, name.c_str());
+		}
+
+		if ( m_memoryFamily == MemoryFamily::Unclassified )
+		{
+			/* NOTE: Every allocation site declares its family (setMemoryFamily()); one that does not is a site to
+			 * classify, reported where it happens (item gpu-memory-families-and-movement). */
+			TraceWarning{ClassId} << "An unclassified GPU image of " << bytes << " bytes was allocated (usage 0x" << std::hex << m_createInfo.usage << std::dec << ", '" << this->identifier() << "') !";
+		}
+
+		device->memoryLedger().noteCreated(m_memoryFamily, bytes);
+
+		m_countedBytes = bytes;
+	}
+
+	void
+	Image::noteMemoryDestroyed () noexcept
+	{
+		if ( m_countedBytes == 0 )
+		{
+			return;
+		}
+
+		this->device()->memoryLedger().noteDestroyed(m_memoryFamily, m_countedBytes);
+
+		m_countedBytes = 0;
 	}
 
 	bool

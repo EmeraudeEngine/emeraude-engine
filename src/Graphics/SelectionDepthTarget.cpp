@@ -38,6 +38,7 @@
 #include "Vulkan/Framebuffer.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/RenderSubPass.hpp"
 
@@ -198,6 +199,7 @@ namespace EmEn::Graphics
 			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 		);
 		m_depthImage->setIdentifier(ClassId, this->id(), "DepthImage");
+		m_depthImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 		if ( !m_depthImage->createOnHardware() )
 		{

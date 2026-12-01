@@ -58,6 +58,7 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Queue.hpp"
@@ -513,6 +514,7 @@ void main ()
 		const auto createImage = [this] (std::shared_ptr< Vulkan::Image > & image, std::shared_ptr< Vulkan::ImageView > & view, VkFormat format, VkImageUsageFlags usage, const char * label) {
 			image = std::make_shared< Vulkan::Image >(m_device, VK_IMAGE_TYPE_2D, format, CascadeExtent, usage, 0, 1, CascadeCount);
 			image->setIdentifier(ClassId, label, "Image");
+			image->setMemoryFamily(Vulkan::MemoryFamily::Geometry, ClassId);
 
 			if ( !image->createOnHardware() )
 			{
@@ -547,6 +549,7 @@ void main ()
 		{
 			m_curvatureImage = std::make_shared< Vulkan::Image >(m_device, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, CascadeExtent, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, CurvatureMipLevels, CascadeCount);
 			m_curvatureImage->setIdentifier(ClassId, "Curvature", "Image");
+			m_curvatureImage->setMemoryFamily(Vulkan::MemoryFamily::Geometry, ClassId);
 
 			auto created = m_curvatureImage->createOnHardware();
 
@@ -754,6 +757,7 @@ void main ()
 		}
 
 		auto staging = std::make_unique< Vulkan::Buffer >(m_device, static_cast< VkBufferCreateFlags >(0), data.size() * sizeof(float), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+		staging->setMemoryFamily(Vulkan::MemoryFamily::Staging, ClassId);
 
 		if ( !staging->createOnHardware() || !staging->writeData(data) )
 		{
@@ -1034,6 +1038,7 @@ void main ()
 		constexpr VkDeviceSize ImageBytes = LayerBytes * CascadeCount;
 
 		auto staging = std::make_unique< Vulkan::Buffer >(m_device, static_cast< VkBufferCreateFlags >(0), ImageBytes * 2, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+		staging->setMemoryFamily(Vulkan::MemoryFamily::Readback, ClassId);
 		staging->setHostReadable(true);
 
 		if ( !staging->createOnHardware() )

@@ -30,14 +30,20 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
+#include "Graphics/FrameDiagnostics.hpp"
+#include "Graphics/IndirectPostProcessEffect.hpp"
 #include "IrradianceProbeVolume.hpp"
 #include "Renderer.hpp"
 #include "Saphir/ShaderManager.hpp"
+#include "Saphir/Types.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/Buffer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
@@ -49,15 +55,14 @@
 #include "Vulkan/GPUProfiler.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/PipelineLayout.hpp"
-#include "Vulkan/Sampler.hpp"
 #include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/Sync/BufferMemoryBarrier.hpp"
 #include "Vulkan/Sync/MemoryBarrier.hpp"
 #include "Vulkan/TextureInterface.hpp"
-#include "Vulkan/TransferManager.hpp"
 
 namespace
 {
@@ -384,6 +389,12 @@ main ()
 	}
 }
 
+/* Forward declarations. */
+namespace EmEn
+{
+	class Settings;
+}
+
 namespace EmEn::Graphics
 {
 	using namespace Base;
@@ -576,6 +587,7 @@ namespace EmEn::Graphics
 
 			slot.counters = std::make_unique< Buffer >(m_device, static_cast< VkBufferCreateFlags >(0), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 			slot.counters->setIdentifier(ClassId, "Counters" + suffix, "Buffer");
+			slot.counters->setMemoryFamily(Vulkan::MemoryFamily::Storage, ClassId);
 
 			if ( !slot.counters->createOnHardware() )
 			{
@@ -589,6 +601,7 @@ namespace EmEn::Graphics
 			slot.readback = std::make_unique< Buffer >(m_device, static_cast< VkBufferCreateFlags >(0), bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 			slot.readback->setHostReadable(true);
 			slot.readback->setIdentifier(ClassId, "Readback" + suffix, "Buffer");
+			slot.readback->setMemoryFamily(Vulkan::MemoryFamily::Readback, ClassId);
 
 			if ( !slot.readback->createOnHardware() )
 			{
@@ -652,6 +665,7 @@ namespace EmEn::Graphics
 			VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
 		);
 		m_selfTestImage->setIdentifier(ClassId, "SelfTest", "Image");
+		m_selfTestImage->setMemoryFamily(Vulkan::MemoryFamily::Readback, ClassId);
 
 		if ( !m_selfTestImage->createOnHardware() )
 		{

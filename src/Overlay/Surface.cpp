@@ -58,6 +58,7 @@
 #include "Vulkan/ExternalImageDescriptor.hpp" // IWYU pragma: keep (complete type: the IS_WINDOWS || IS_MACOS import paths read its members)
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/Queue.hpp"
@@ -619,6 +620,7 @@ namespace EmEn::Overlay
 			m_memoryMappingEnabled /* hostVisible */
 		);
 		buffer.image->setIdentifier(ClassId, this->name(), "Image");
+		buffer.image->setMemoryFamily(Vulkan::MemoryFamily::Overlay, ClassId);
 
 		if ( m_memoryMappingEnabled || m_acceleratedSourceEnabled )
 		{
@@ -1225,6 +1227,7 @@ namespace EmEn::Overlay
 		{
 			m_acceleratedStagingBuffer = std::make_shared< Buffer >(renderer.device(), 0, frameBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
 			m_acceleratedStagingBuffer->setIdentifier(ClassId, this->name(), "AcceleratedStagingBuffer");
+			m_acceleratedStagingBuffer->setMemoryFamily(Vulkan::MemoryFamily::Overlay, ClassId);
 
 			if ( !m_acceleratedStagingBuffer->createOnHardware() )
 			{
@@ -1628,6 +1631,7 @@ namespace EmEn::Overlay
 				VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
 			);
 			popupImage->setIdentifier(ClassId, this->name(), "AcceleratedPopupImage");
+			popupImage->setMemoryFamily(Vulkan::MemoryFamily::Overlay, ClassId);
 
 			if ( !popupImage->createOnHardware() )
 			{

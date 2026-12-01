@@ -42,6 +42,7 @@
 #include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 #include "Vulkan/TextureInterface.hpp"
 #include "Vulkan/TransferManager.hpp"
@@ -75,6 +76,7 @@ namespace EmEn::Graphics
 				mipLevels
 			);
 			image->setIdentifier(ImposterAtlas::ClassId, identifier, "Image");
+			image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ImposterAtlas::ClassId);
 
 			if ( !image->createOnHardware() )
 			{

@@ -61,6 +61,7 @@ using VmaAllocator = struct VmaAllocator_T *;
 
 /* Local inclusions for usages. */
 #include "DeviceQueueConfiguration.hpp"
+#include "MemoryFamily.hpp"
 #include "Mutex.hpp"
 #include "PendingSubmissions.hpp"
 #include "PhysicalDevice.hpp"
@@ -331,6 +332,30 @@ namespace EmEn::Vulkan
 			memoryAllocatorHandle () const noexcept
 			{
 				return m_memoryAllocatorHandle;
+			}
+
+			/**
+			 * @brief Returns the movement of GPU memory per family (allocations, frees, uploads since start).
+			 * @note Thread-safe (relaxed atomic counters). Buffers and images count themselves into it at their real
+			 * creation and destruction, the transfers at each staging copy.
+			 * @return MemoryLedger &
+			 */
+			[[nodiscard]]
+			MemoryLedger &
+			memoryLedger () noexcept
+			{
+				return m_memoryLedger;
+			}
+
+			/**
+			 * @brief Returns the movement of GPU memory per family.
+			 * @return const MemoryLedger &
+			 */
+			[[nodiscard]]
+			const MemoryLedger &
+			memoryLedger () const noexcept
+			{
+				return m_memoryLedger;
 			}
 
 			/**
@@ -1089,6 +1114,7 @@ namespace EmEn::Vulkan
 			std::shared_ptr< PhysicalDevice > m_physicalDevice;
 			VkDevice m_deviceHandle{VK_NULL_HANDLE};
 			VmaAllocator m_memoryAllocatorHandle{VK_NULL_HANDLE};
+			MemoryLedger m_memoryLedger;
 			/* NOTE: The pipeline caches use atomics only, no mutex: the live one is written once before any
 			 * pipeline exists, the restored one once by the restore (any thread), and m_pipelineCache publishes
 			 * one of them (release store, acquire load in pipelineCache()). Both are destroyed by destroy() only,

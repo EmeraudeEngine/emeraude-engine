@@ -41,6 +41,7 @@
 #include "Sync/Fence.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/AccelerationStructure.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/Types.hpp"
 
@@ -210,6 +211,7 @@ namespace EmEn::Vulkan
 
 				cpuIndexBuffers.emplace_back(m_device, 0, bufferSize, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true);
 				auto & cpuIndexBuffer = cpuIndexBuffers.back();
+				cpuIndexBuffer.setMemoryFamily(MemoryFamily::RayTracing, ClassId);
 
 				if ( !cpuIndexBuffer.createOnHardware() )
 				{
@@ -320,6 +322,7 @@ namespace EmEn::Vulkan
 		constexpr VkDeviceSize ScratchAlignment = 256;
 		const auto scratchAllocSize = buildSizesInfo.buildScratchSize + ScratchAlignment;
 		Buffer scratchBuffer{m_device, 0, scratchAllocSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false};
+		scratchBuffer.setMemoryFamily(MemoryFamily::RayTracing, ClassId);
 
 		if ( !scratchBuffer.createOnHardware() )
 		{
@@ -527,6 +530,7 @@ namespace EmEn::Vulkan
 		const auto instanceBufferSize = static_cast< VkDeviceSize >(vkInstances.size() * sizeof(VkAccelerationStructureInstanceKHR));
 
 		auto instanceBuffer = std::make_unique< Buffer >(m_device, 0, instanceBufferSize, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true);
+		instanceBuffer->setMemoryFamily(MemoryFamily::RayTracing, ClassId);
 
 		/* NOTE: The instance data address must be 16-byte aligned (VUID-vkCmdBuildAccelerationStructuresKHR-pInfos-03715):
 		 * the memory requirements alone gave a 4-byte aligned address on AMD, and the build lost the device. */
@@ -606,6 +610,7 @@ namespace EmEn::Vulkan
 		const auto scratchAllocSize = buildSizesInfo.buildScratchSize + ScratchAlignment;
 
 		auto scratchBuffer = std::make_unique< Buffer >(m_device, 0, scratchAllocSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, false);
+		scratchBuffer->setMemoryFamily(MemoryFamily::RayTracing, ClassId);
 
 		if ( !scratchBuffer->createOnHardware() )
 		{

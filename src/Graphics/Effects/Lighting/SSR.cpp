@@ -60,6 +60,7 @@
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/LayoutManager.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Sampler.hpp"
 #include "Vulkan/ShaderModule.hpp"
@@ -985,6 +986,7 @@ namespace EmEn::Graphics::Effects::Lighting
 				m_hiZMipCount
 			);
 			m_hiZImage->setIdentifier(ClassId, "HiZPyramid", "Image");
+			m_hiZImage->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
 
 			if ( !m_hiZImage->createOnHardware() )
 			{
@@ -1251,6 +1253,7 @@ namespace EmEn::Graphics::Effects::Lighting
 					m_colorPyramidMipCount
 				);
 				m_colorPyramidImage->setIdentifier(ClassId, "ColorPyramid", "Image");
+				m_colorPyramidImage->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
 
 				if ( !m_colorPyramidImage->createOnHardware() )
 				{

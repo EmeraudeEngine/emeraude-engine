@@ -57,6 +57,7 @@
 #include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Queue.hpp"
@@ -899,6 +900,7 @@ namespace EmEn::Graphics
 		 * albedo (recordGroundAlbedo()), like the moons' block below. ---- */
 		m_parametersBuffer = std::make_unique< Buffer >(device, 0, parametersBlockSize(), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 		m_parametersBuffer->setIdentifier(ClassId, m_name + "Parameters", "Buffer");
+		m_parametersBuffer->setMemoryFamily(Vulkan::MemoryFamily::Uniform, ClassId);
 
 		if ( !m_parametersBuffer->createOnHardware() )
 		{
@@ -910,6 +912,7 @@ namespace EmEn::Graphics
 		/* ---- The frame's moons: written in each frame's command stream (recordFrame()), read by the sky-view pass. ---- */
 		m_bodyBuffer = std::make_unique< Buffer >(device, 0, BodyBlockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 		m_bodyBuffer->setIdentifier(ClassId, m_name + "Bodies", "Buffer");
+		m_bodyBuffer->setMemoryFamily(Vulkan::MemoryFamily::Uniform, ClassId);
 
 		if ( !m_bodyBuffer->createOnHardware() )
 		{

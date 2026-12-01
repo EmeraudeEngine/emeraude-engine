@@ -62,6 +62,7 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/Sampler.hpp"
 
@@ -193,6 +194,7 @@ namespace EmEn::Graphics::TextureResource
 			frameCount
 		);
 		m_image->setIdentifier(ClassId, this->name(), "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 		if ( !m_image->createFromMipChain(renderer.transferManager(), mipDescs, frameCount) )
 		{
@@ -285,6 +287,7 @@ namespace EmEn::Graphics::TextureResource
 			m_localData->frameCount()
 		);
 		m_image->setIdentifier(ClassId, this->name(), "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
 		if ( !m_image->createFromMipChain(renderer.transferManager(), mipDescs, m_localData->frameCount()) )
 		{

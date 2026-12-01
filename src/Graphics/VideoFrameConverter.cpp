@@ -28,12 +28,17 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Saphir/ShaderManager.hpp"
+#include "Saphir/Types.hpp"
+#include "StaticVector.hpp"
 #include "Tracer.hpp"
 #include "VideoColorConversion.hpp"
 #include "Vulkan/Buffer.hpp"
@@ -46,10 +51,12 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
+#include "Vulkan/Types.hpp"
 
 namespace EmEn::Graphics
 {
@@ -217,6 +224,7 @@ void main ()
 			VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 		);
 		m_lumaImage->setIdentifier(ClassId, "LumaPlane", "Image");
+		m_lumaImage->setMemoryFamily(Vulkan::MemoryFamily::Video, ClassId);
 
 		m_chromaImage = std::make_shared< Vulkan::Image >(
 			m_device, VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8_UNORM,
@@ -224,6 +232,7 @@ void main ()
 			VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 		);
 		m_chromaImage->setIdentifier(ClassId, "ChromaPlane", "Image");
+		m_chromaImage->setMemoryFamily(Vulkan::MemoryFamily::Video, ClassId);
 
 		if ( !m_lumaImage->createOnHardware() || !m_chromaImage->createOnHardware() )
 		{
@@ -620,6 +629,7 @@ void main ()
 		const VkDeviceSize chromaBytes = lumaBytes / 2;
 
 		auto stagingBuffer = std::make_unique< Vulkan::Buffer >(m_device, static_cast< VkBufferCreateFlags >(0), lumaBytes + chromaBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+		stagingBuffer->setMemoryFamily(Vulkan::MemoryFamily::Video, ClassId);
 		stagingBuffer->setHostReadable(true);
 
 		if ( !stagingBuffer->createOnHardware() )

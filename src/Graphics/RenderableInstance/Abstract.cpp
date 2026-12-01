@@ -74,6 +74,7 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Framebuffer.hpp"
 #include "Vulkan/GraphicsPipeline.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/PipelineLayout.hpp"
@@ -588,6 +589,7 @@ namespace EmEn::Graphics::RenderableInstance
 			false
 		);
 		m_rtSkinnedMirrorBuffer->setIdentifier(TracerTag, "RTSkinnedMirror", "Buffer");
+		m_rtSkinnedMirrorBuffer->setMemoryFamily(Vulkan::MemoryFamily::RayTracing, TracerTag);
 
 		if ( !m_rtSkinnedMirrorBuffer->createOnHardware() )
 		{
@@ -667,6 +669,7 @@ namespace EmEn::Graphics::RenderableInstance
 			false
 		);
 		m_rtRefitScratchBuffer->setIdentifier(TracerTag, "RTRefitScratch", "Buffer");
+		m_rtRefitScratchBuffer->setMemoryFamily(Vulkan::MemoryFamily::RayTracing, TracerTag);
 
 		if ( !m_rtRefitScratchBuffer->createOnHardware() )
 		{

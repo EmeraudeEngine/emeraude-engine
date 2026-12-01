@@ -51,6 +51,7 @@
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/LayoutManager.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sync/BufferMemoryBarrier.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 
@@ -486,6 +487,7 @@ namespace EmEn::Graphics::Effects::Camera
 			for ( auto & slot : m_focusReadback )
 			{
 				slot.buffer = std::make_unique< Vulkan::Buffer >(renderer.device(), static_cast< VkBufferCreateFlags >(0), 8, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+				slot.buffer->setMemoryFamily(Vulkan::MemoryFamily::Readback, ClassId);
 				slot.buffer->setHostReadable(true);
 
 				if ( !slot.buffer->createOnHardware() )

@@ -29,8 +29,15 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <functional>
+#include <string>
+#include <utility>
+
+/* Third-party inclusions. */
+#include "volk.h"
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/Compute/IBLBaker.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Tracer.hpp"
@@ -38,10 +45,10 @@
 #include "Vulkan/ComputePipeline.hpp"
 #include "Vulkan/DescriptorPool.hpp"
 #include "Vulkan/DescriptorSet.hpp"
-#include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Sampler.hpp"
 
@@ -51,6 +58,12 @@ namespace
 	 * sampling reads the scratch mips by solid-angle ratio, which makes these enough. */
 	constexpr uint32_t PrefilterBaseSampleCount{64};
 	constexpr uint32_t PrefilterSampleCountPerMip{32};
+}
+
+/* Forward declarations. */
+namespace EmEn
+{
+	class Settings;
 }
 
 namespace EmEn::Graphics::Compute
@@ -116,6 +129,7 @@ namespace EmEn::Graphics::Compute
 			6
 		);
 		m_scratchImage->setIdentifier(ClassId, "ConvolutionScratch", "Image");
+		m_scratchImage->setMemoryFamily(Vulkan::MemoryFamily::Probe, ClassId);
 
 		if ( !m_scratchImage->createOnHardware() )
 		{

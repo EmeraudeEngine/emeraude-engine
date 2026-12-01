@@ -68,6 +68,7 @@
 #include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/PipelineLayout.hpp"
@@ -1038,8 +1039,10 @@ namespace EmEn::Graphics::Geometry
 
 		m_heightImage = std::make_shared< Image >(device, VK_IMAGE_TYPE_2D, HeightfieldSurface::HeightFormat, VkExtent3D{texels, texels, 1}, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 1, levels);
 		m_heightImage->setIdentifier(ClassId, this->name(), "HeightClipmap");
+		m_heightImage->setMemoryFamily(Vulkan::MemoryFamily::Geometry, ClassId);
 		m_normalImage = std::make_shared< Image >(device, VK_IMAGE_TYPE_2D, HeightfieldSurface::NormalFormat, VkExtent3D{texels, texels, 1}, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT, 0, 1, levels);
 		m_normalImage->setIdentifier(ClassId, this->name(), "NormalClipmap");
+		m_normalImage->setMemoryFamily(Vulkan::MemoryFamily::Geometry, ClassId);
 
 		if ( !m_heightImage->createOnHardware() || !m_normalImage->createOnHardware() )
 		{
@@ -1444,6 +1447,7 @@ namespace EmEn::Graphics::Geometry
 		{
 			staging = std::make_unique< Buffer >(device, 0, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
 			staging->setIdentifier(ClassId, this->name(), "ClipmapStaging");
+			staging->setMemoryFamily(Vulkan::MemoryFamily::Staging, ClassId);
 
 			if ( !staging->createOnHardware() )
 			{

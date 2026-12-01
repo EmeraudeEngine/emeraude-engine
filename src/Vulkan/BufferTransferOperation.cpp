@@ -41,6 +41,7 @@
 #include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/CommandPool.hpp"
 #include "Vulkan/Device.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/Sync/Fence.hpp"
 #include "Vulkan/Sync/Semaphore.hpp"
@@ -56,6 +57,7 @@ namespace EmEn::Vulkan
 		/* Create the staging buffer. */
 		m_stagingBuffer = std::make_unique< Buffer >(device, 0, static_cast< VkDeviceSize >(initialReservedBytes), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
 		m_stagingBuffer->setIdentifier(ClassId, "StagingBuffer", "Buffer");
+		m_stagingBuffer->setMemoryFamily(MemoryFamily::Staging, ClassId);
 
 		if ( !m_stagingBuffer->createOnHardware() )
 		{

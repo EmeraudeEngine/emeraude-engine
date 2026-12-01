@@ -29,14 +29,27 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
+#include "Vulkan/ImageView.hpp"
+#include "Vulkan/MemoryFamily.hpp"
+#include "Vulkan/Sampler.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
+#include "Vulkan/TransferManager.hpp"
+
+/* Forward declarations. */
+namespace EmEn
+{
+	class Settings;
+}
 
 namespace EmEn::Graphics
 {
@@ -81,6 +94,7 @@ namespace EmEn::Graphics
 			colorMipLevels
 		);
 		m_image->setIdentifier(ClassId, "Color", "Image");
+		m_image->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 		if ( !m_image->createOnHardware() )
 		{
@@ -163,6 +177,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_depthImage->setIdentifier(ClassId, "Depth", "Image");
+			m_depthImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_depthImage->createOnHardware() )
 			{
@@ -249,6 +264,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_normalsImage->setIdentifier(ClassId, "Normals", "Image");
+			m_normalsImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_normalsImage->createOnHardware() )
 			{
@@ -329,6 +345,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_materialPropertiesImage->setIdentifier(ClassId, "MaterialProperties", "Image");
+			m_materialPropertiesImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_materialPropertiesImage->createOnHardware() )
 			{
@@ -409,6 +426,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_albedoImage->setIdentifier(ClassId, "Albedo", "Image");
+			m_albedoImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_albedoImage->createOnHardware() )
 			{
@@ -489,6 +507,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_velocityImage->setIdentifier(ClassId, "Velocity", "Image");
+			m_velocityImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_velocityImage->createOnHardware() )
 			{
@@ -570,6 +589,7 @@ namespace EmEn::Graphics
 				VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
 			);
 			m_reactiveImage->setIdentifier(ClassId, "Reactive", "Image");
+			m_reactiveImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
 
 			if ( !m_reactiveImage->createOnHardware() )
 			{

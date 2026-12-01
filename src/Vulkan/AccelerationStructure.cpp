@@ -26,10 +26,18 @@
 
 #include "AccelerationStructure.hpp"
 
+/* STL inclusions. */
+#include <cstdint>
+#include <utility>
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Device.hpp"
 #include "Tracer.hpp"
 #include "Utility.hpp"
+#include "Vulkan/AbstractDeviceDependentObject.hpp"
+#include "Vulkan/Buffer.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 
 namespace EmEn::Vulkan
 {
@@ -97,6 +105,8 @@ namespace EmEn::Vulkan
 		}
 
 		/* 1. Create the backing buffer for the acceleration structure. */
+		m_backingBuffer.setMemoryFamily(MemoryFamily::RayTracing, ClassId);
+
 		if ( !m_backingBuffer.createOnHardware() )
 		{
 			TraceError{ClassId} << "Unable to create the backing buffer (" << m_size << " bytes) !";

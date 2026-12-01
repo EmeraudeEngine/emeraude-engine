@@ -55,6 +55,7 @@
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/Instance.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/RenderSubPass.hpp"
 #include "Vulkan/Surface.hpp"
@@ -726,6 +727,7 @@ namespace EmEn::Vulkan
 					Device::getSampleCountFlag(this->precisions().samples())
 				);
 				frame.MSAAColorImage->setIdentifier(ClassId, msaaIdentifier, "Image");
+				frame.MSAAColorImage->setMemoryFamily(MemoryFamily::FrameTarget, ClassId);
 
 				if ( !frame.MSAAColorImage->createOnHardware() )
 				{
@@ -789,6 +791,7 @@ namespace EmEn::Vulkan
 					Device::getSampleCountFlag(this->precisions().samples())
 				);
 				frame.MSAADepthStencilImage->setIdentifier(ClassId, msaaIdentifier, "Image");
+				frame.MSAADepthStencilImage->setMemoryFamily(MemoryFamily::FrameTarget, ClassId);
 
 				if ( !frame.MSAADepthStencilImage->createOnHardware() )
 				{
@@ -1395,6 +1398,7 @@ namespace EmEn::Vulkan
 				m_createInfo.imageUsage
 			);
 			image->setIdentifier(ClassId, instanceId, "Image");
+			image->setMemoryFamily(MemoryFamily::FrameTarget, ClassId);
 
 			if ( !image->createOnHardware() )
 			{
@@ -1454,6 +1458,7 @@ namespace EmEn::Vulkan
 			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 		);
 		image->setIdentifier(ClassId, identifier + "DepthStencilBuffer", "Image");
+		image->setMemoryFamily(MemoryFamily::FrameTarget, ClassId);
 
 		if ( !image->createOnHardware() )
 		{
