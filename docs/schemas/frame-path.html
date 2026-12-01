@@ -18,7 +18,7 @@
 	or its format, to a switch that adds or removes a pass, to a wait or a hand-off between threads updates that data
 	in the same session. Code references are SYMBOLS (file + function), never line numbers. The visual language
 	(tokens, layout, drawer) is the lifecycle map's, its stylesheet is copied here.
-	Written from the code on 2026-11-29 (engine develop).
+	Written from the code on 2026-11-29 (engine develop); open points linked to their items on 2026-12-01.
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -695,7 +695,7 @@ const SYNCS = [
  * | found (seen while reading the code for this page; NOT yet confirmed as a defect) | doc (a document that
  * disagrees with the code). */
 const NOTES = [
-	["limit", "The scene is held twice", "Every attachment of the internal target is copied for the chain: with a full G-buffer that is 33 bytes per pixel, twice, before any effect allocates its own images. The copy is what lets an effect sample the scene while another pass writes it."],
+	["limit", "The scene is held twice", "Every attachment of the internal target is copied for the chain: with a full G-buffer that is 33 bytes per pixel, twice, before any effect allocates its own images. The copy is what lets an effect sample the scene while another pass writes it. Item `post-process-chain-copies-the-whole-scene-target` (2026-12-01)."],
 	["limit", "Asking for one attachment forces the ones before it", "The order is fixed (colour, normals, material properties, albedo, velocity): a stack that only needs the velocity allocates all five. And the need is the union of every occupant FILED in the stack, enabled or not: disabling an effect frees nothing."],
 	["limit", "No resolution scale", "The internal target, the chain and the swap-chain all have the window's size. Some effects work at half resolution on their own; nothing renders the scene below the display size."],
 	["limit", "No HDR display output", "The chain ends in 8 bits, in display colours. The swap-chain is 8-bit BGRA."],
@@ -705,9 +705,9 @@ const NOTES = [
 	["todo", "A failed final draw has no answer", "When the final full-screen draw cannot be executed the frame goes on with a warning. The code asks what should really be done."],
 	["todo", "The publication copies everything", "The logic publishes the whole state every cycle; the code notes that only what changed could be copied."],
 	["todo", "Slot 19 is empty", "A slot after the tone mapping is reserved; nothing occupies it."],
-	["found", "Past 4096 draws, multi-draw indirect stops", "The batch builder stops at its capacity; the loop that follows only redraws the kinds it skipped on purpose. Entries beyond the cap would not be drawn. Multi-draw indirect is off by default."],
-	["found", "The translucent sort key converts a negative distance", "Back-to-front order is obtained by negating the distance before converting it to an unsigned key: a conversion the language does not define."],
-	["found", "Multi-draw indirect ignores the level of detail", "Its batches always take the first geometry level."],
+	["found", "Past 4096 draws, multi-draw indirect stops", "The batch builder stops at its capacity; the loop that follows only redraws the kinds it skipped on purpose. Entries beyond the cap would not be drawn. Multi-draw indirect is off by default. Confirmed in the code on 2026-12-01: item `mdi-batch-cap-drops-draws`."],
+	["found", "The translucent sort key converts a negative distance", "Back-to-front order is obtained by negating the distance before converting it to an unsigned key: a conversion the language does not define. Confirmed in the code on 2026-12-01 (x86 gets the right order by accident, arm64 would not): item `translucent-sort-key-negative-float-to-unsigned`."],
+	["found", "Multi-draw indirect ignores the level of detail", "Its batches always take the first geometry level. Already an item: `mdi-draws-instanced-batches-wrong`."],
 	["doc", "scene-graph-architecture.md describes two buffers", "It names two frames and an atomic swap between members that do not exist: the code has three slots. It also lists the physics first in the logic order; the code resolves collisions last."],
 	["doc", "post-processing-pipeline.md, the camera effects' place", "It says they are inserted before the first effect that runs after the tone mapping; the code orders every effect by its slot."],
 	["doc", "graphics-system.md, the opaque order", "It says front to back; the code sorts by pipeline, material and geometry first."]
@@ -874,7 +874,7 @@ function renderThreads () {
 
 /* ---- View: open points ---- */
 function renderNotes () {
-	const blocks = [["limit", "How it is today", "Each one is a property of the design — a place where a decision changes the frame."], ["found", "Seen while reading the code", "Noticed while writing this page. NOT confirmed as defects: each one waits for a look."],
+	const blocks = [["limit", "How it is today", "Each one is a property of the design — a place where a decision changes the frame."], ["found", "Seen while reading the code", "Noticed while writing this page. A look decides whether each one is a defect: the ones confirmed in the code name their item."],
 		["todo", "Marked in the code", "Questions the code asks itself."], ["doc", "Documents that disagree with the code", "This page follows the code."]];
 	view.innerHTML = `<div class="view-head"><h2>Open points</h2><p class="muted">What the path shows when one looks at it whole. A good place to look for what could be improved.</p></div>
 		${blocks.map(([kind, title, intro]) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
