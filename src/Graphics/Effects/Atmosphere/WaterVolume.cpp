@@ -359,8 +359,10 @@ void main ()
 
 		/* The sun. A DISABLED main light lights nothing: a celestial clock leaves its last illuminance on the sun it
 		 * switched off. Its emission direction runs from the sun to the scene: its opposite's height is the sun's.
-		 * NOTE: The frame's sun (Scenes::LightSet::publishedMainLight()), never the live light. */
-		const auto sun = context.lightSet != nullptr && context.frameView != nullptr ? context.lightSet->publishedMainLight(context.frameView->readStateIndex()) : Scenes::LightSet::PublishedMainLight{};
+		 * NOTE: The frame's sun (Scenes::LightSet::publishedMainLight()), never the live light. The frame's view is
+		 * NEVER null in the chain (FrameContext::frameView): it is not tested — a test here made the static analyzer
+		 * read it as nullable and report its unchecked use below (clang-analyzer core.CallAndMessage, 2026-12-01). */
+		const auto sun = context.lightSet != nullptr ? context.lightSet->publishedMainLight(context.frameView->readStateIndex()) : Scenes::LightSet::PublishedMainLight{};
 		const auto sunCosine = sun.light != nullptr && sun.enabled ? std::clamp(-sun.direction.normalized()[Y], 0.0F, 1.0F) : 0.0F;
 
 		if ( sunCosine > 0.0F )

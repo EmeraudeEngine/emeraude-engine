@@ -29,8 +29,12 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <compare>
 #include <cstring>
+#include <functional>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -40,8 +44,10 @@
 #include <utility>
 
 /* Local inclusions. */
-#include "String.hpp"
+#include "BlobTrait.hpp"
+#include "PixelFactory/Types.hpp"
 #include "Tracer.hpp"
+#include "VertexFactory/ShapeVertex.hpp"
 
 namespace
 {

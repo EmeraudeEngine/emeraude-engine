@@ -44,6 +44,7 @@
 #include "Graphics/Types.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
+#include "ThreadSafety.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Resources

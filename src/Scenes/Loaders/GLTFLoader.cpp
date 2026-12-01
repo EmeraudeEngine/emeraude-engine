@@ -96,7 +96,6 @@
 #include "String.hpp"
 #include "Tracer.hpp"
 #include "VertexFactory/Shape.hpp"
-#include "VertexFactory/ShapeVertex.hpp"
 #include "Vulkan/Device.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 
