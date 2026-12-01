@@ -19,6 +19,7 @@ Plans are added here as the engine grows, one subject at a time.
 | [`lifecycle-map.html`](lifecycle-map.html) | One run of the engine: every service and thread over time, the dependency graph replayed step by step, the threads and their synchronization points, two data flows, each service's internals, the open points. |
 | [`mcp-map.html`](mcp-map.html) | The MCP server: the path of a call from an AI client to a command and back, across the network thread and the main thread; one command declaration read by four readers; what the application brings (identity, guide, objects, commands); the patterns for dynamic content; the checklist to expose a final application; what is set aside. |
 | [`frame-path.html`](frame-path.html) | The path of a frame, from the scene graph to the presented pixel: every stage in order on the logic and rendering threads (the internal-target path and the direct one); the images a frame writes and reads, with their formats and computed sizes; what a setting, the scene or the camera adds or removes; the threads and where a frame waits; the open points. |
+| [`gpu-memory.html`](gpu-memory.html) | Where the GPU memory lives and where it moves, MEASURED with the memory families ledger: what is resident by family in eleven scenes (and one on a 16 GB unified-memory machine), when each family is allocated in a run, what moves once a scene is loaded (allocations created and freed, uploads, CPU writes), the path of one allocation from its family to the report, the open points. |
 
 ## Rules of a plan
 

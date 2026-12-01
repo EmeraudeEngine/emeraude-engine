@@ -653,7 +653,7 @@ namespace EmEn::Vulkan
 		if ( m_memoryFamily == MemoryFamily::Unclassified )
 		{
 			/* NOTE: Every allocation site declares its family (setMemoryFamily()); one that does not is a site to
-			 * classify, reported where it happens (item gpu-memory-families-and-movement). */
+			 * classify, reported where it happens (graphics doc 37 § Memory families). */
 			TraceWarning{ClassId} << "An unclassified GPU image of " << bytes << " bytes was allocated (usage 0x" << std::hex << m_createInfo.usage << std::dec << ", '" << this->identifier() << "') !";
 		}
 

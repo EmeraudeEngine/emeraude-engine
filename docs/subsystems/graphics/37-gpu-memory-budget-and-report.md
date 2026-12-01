@@ -37,9 +37,9 @@ write the report itself at the end of its load (`device()->memoryDetailedStatist
 
 ## Memory families — where the memory goes, and where it moves (2026-12-01)
 
-Item `gpu-memory-families-and-movement` (owner decisions 2026-12-01: a closed enum + the owner's `ClassId`; an
-untagged allocation is `Unclassified` and must not exist; the movement counted in the same change). It feeds the GPU
-memory plan of `docs/schemas/`.
+Former item `gpu-memory-families-and-movement`, closed 2026-12-01 when the plan was approved (owner decisions 2026-12-01: a closed enum + the owner's `ClassId`; an
+untagged allocation is `Unclassified` and must not exist; the movement counted in the same change). The plan for a
+human reader, with the measurements of eleven scenes: [`docs/schemas/gpu-memory.html`](../../schemas/gpu-memory.html).
 
 - **Every allocation declares its family** before its creation: `Buffer::setMemoryFamily(family, ClassId)` /
   `Image::setMemoryFamily(family, ClassId)`. VMA names it `"<Family>/<ClassId>"` (`vmaSetAllocationName`, copied once

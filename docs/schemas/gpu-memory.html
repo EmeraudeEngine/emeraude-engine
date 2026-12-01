@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emeraude GPU Memory</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<!--
+	Where the GPU memory of the engine lives and where it moves, on one page, for a human reader. Five views: what is
+	resident, by family, scene after scene; when each family is allocated in a run; where the memory moves once a scene
+	is loaded; the allocator, from a creation to the report; the open points.
+	Engine only: an application appears as the scenes it measured and the families it tags, nothing more.
+
+	MAINTENANCE: this file is documentation like any other docs/ file (docs/schemas/README.md). The DATA section of the
+	script is the map: FAMILIES (what a family holds, where it is tagged), SCENES and MEASURES (measured with the memory
+	ledger: getGPUMemory's `families` section, two reads 5 s apart), MOMENTS (when a family is allocated), ALLOCATOR
+	(the path of an allocation), NOTES. A change to the families, to where a family is allocated or freed, to the
+	allocator's policy (staging release, budget warning, deferred destruction) or to the report updates that data in
+	the same session; a new measurement replaces MEASURES with its date. Code references are SYMBOLS (file +
+	function), never line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
+	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day.
+	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
+	(.claude/skills/engine-schemas/, plan sheet plans/gpu-memory.md).
+-->
+<style>
+	/* Layout: sticky tab bar; a view area beside a detail drawer (stacked under 1100 px). Every view is drawn from the same data. */
+	:root {
+		--bg: #f3f6f4;
+		--surface: #ffffff;
+		--sunk: #e8eeeb;
+		--fg: #142019;
+		--muted: #59675f;
+		--faint: #a9b7b0;
+		--line: #d0dbd5;
+		--accent: #0a7a54;
+		--accent-soft: #d8f0e5;
+		--hook: #9a5b00;
+		--hook-soft: #fcefd5;
+		--fatal: #b42318;
+		--fatal-soft: #fde6e3;
+		--warn: #946200;
+		--warn-soft: #fbf1d3;
+		--info: #3b5e8c;
+		--info-soft: #e1eaf6;
+		--t-main: #0a7a54;
+		--t-logic: #2a5db5;
+		--t-render: #7b3cb3;
+		--t-pool: #b3561a;
+		--t-own: #52615a;
+		--sel: #e0a100;
+		--font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+		--font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+		--font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) {
+			--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+			--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+			--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+			--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+			color-scheme: dark;
+		}
+	}
+	:root[data-theme="dark"] {
+		--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+		--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+		--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+		--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+		color-scheme: dark;
+	}
+	* { box-sizing: border-box; }
+	html { scroll-padding-top: 64px; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.55 var(--font-body); }
+	body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+	.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+	.inner { max-width: 1560px; margin: 0 auto; }
+	h1, h2, h3, h4 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+	h1 { font-size: 1.7rem; letter-spacing: -0.01em; }
+	h2 { font-size: 1.2rem; }
+	h3 { font-size: 1rem; }
+	h4 { font-size: 0.9rem; }
+	p { margin: 0; max-width: 78ch; }
+	code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+	a { color: var(--accent); }
+	:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+	.eyebrow { font: 600 0.7rem/1 var(--font-body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+	.muted { color: var(--muted); }
+
+	header.top { padding-block: 22px 14px; }
+	header.top .inner { display: grid; gap: 8px; }
+	nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+	nav.tabs .inner { display: flex; gap: 2px; overflow-x: auto; }
+	nav.tabs a { flex: none; text-decoration: none; color: var(--muted); font: 500 0.88rem/1 var(--font-body); padding: 14px 12px 12px; border-bottom: 3px solid transparent; }
+	nav.tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+	nav.tabs a:hover { color: var(--fg); }
+
+	.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding-block: 20px 60px; align-items: start; }
+	.view { display: grid; gap: 16px; min-width: 0; }
+	.view-head { display: grid; gap: 6px; }
+	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+	.scroll { overflow-x: auto; }
+	.pad { padding: 14px 16px; }
+	.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	.btn { all: unset; cursor: pointer; font: 500 0.82rem/1 var(--font-body); padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+	.btn:hover { border-color: var(--accent); }
+	.btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+	.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); align-items: center; }
+	.sw { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+	/* Drawer. */
+	aside.drawer { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 62px); max-height: calc(100vh - 80px); overflow-y: auto; }
+	aside.drawer .pad { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+	aside.drawer table { table-layout: fixed; }
+	aside.drawer table code { overflow-wrap: anywhere; }
+	aside.drawer td:last-child { width: 92px; }
+	.d-title { display: grid; gap: 4px; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chip { all: unset; cursor: pointer; font: 500 0.76rem/1.2 var(--font-mono); padding: 5px 7px; border-radius: 5px; background: var(--sunk); }
+	.chip:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+	.kv { display: grid; grid-template-columns: 6.8em minmax(0, 1fr); gap: 6px 10px; font-size: 0.88rem; margin: 0; }
+	.kv dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 3px; }
+	.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+	.inside { display: grid; gap: 8px; }
+	.inside details { border-top: 1px solid var(--line); padding-top: 6px; }
+	.inside summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; }
+	.inside ul { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.84rem; }
+	.badge { display: inline-block; font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+	.b-fatal { background: var(--fatal-soft); color: var(--fatal); }
+	.b-warn { background: var(--warn-soft); color: var(--warn); }
+	.b-error { background: var(--info-soft); color: var(--info); }
+	.b-hook { background: var(--hook-soft); color: var(--hook); }
+	.b-race { background: var(--fatal-soft); color: var(--fatal); }
+	.thread { display: inline-flex; align-items: center; gap: 5px; font: 500 0.75rem/1 var(--font-mono); white-space: nowrap; }
+	.thread::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+	.th-main { color: var(--t-main); } .th-logic { color: var(--t-logic); } .th-render { color: var(--t-render); } .th-pool { color: var(--t-pool); } .th-own { color: var(--t-own); } .th-any { color: var(--muted); }
+
+	/* SVG views. */
+	svg { display: block; font-family: var(--font-mono); }
+	svg text { fill: var(--fg); font-size: 11px; }
+	svg .t-muted { fill: var(--muted); }
+	svg .clickable { cursor: pointer; }
+	.g-band { fill: var(--sunk); }
+	.g-band-alt { fill: var(--surface); }
+	.g-band-label { font: 600 10.5px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; fill: var(--muted); }
+	.g-row-label { font-size: 11px; }
+	.g-group { font: 600 10px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.g-grid { stroke: var(--line); stroke-width: 1; }
+	.bar-primary { fill: var(--accent); }
+	.bar-secondary { fill: var(--info); }
+	.bar-sub { fill: var(--info); fill-opacity: 0.55; }
+	.bar-app { fill: var(--hook); }
+	.bar-thread-main { fill: var(--t-main); } .bar-thread-logic { fill: var(--t-logic); } .bar-thread-render { fill: var(--t-render); }
+	.bar-thread-pool { fill: var(--t-pool); } .bar-thread-own { fill: var(--t-own); }
+	.bar-optional { fill-opacity: 0.3; stroke-dasharray: 3 2; stroke-width: 1.2; stroke: var(--t-own); }
+	.mk-hook { fill: var(--hook); }
+	.mk-notify { fill: var(--accent); }
+	.mk-mark { fill: var(--muted); }
+	.cursor { stroke: var(--sel); stroke-width: 2; }
+	.col-hit { fill: transparent; cursor: pointer; }
+	.col-hit:hover { fill: var(--sel); fill-opacity: 0.15; }
+	.row-hit { fill: transparent; cursor: pointer; }
+	.row-hit:hover { fill: var(--accent); fill-opacity: 0.07; }
+	.row-hit.row-sel { fill: var(--sel); fill-opacity: 0.2; }
+
+	.n-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+	.n-label { font: 600 12px var(--font-body); }
+	.n-sub { font-size: 9.5px; fill: var(--muted); }
+	.node { transition: opacity 0.25s; }
+	.node.unborn { opacity: 0.3; }
+	.node.unborn .n-box { stroke-dasharray: 4 3; }
+	.node.alive .n-box { stroke: var(--accent); }
+	.node.now .n-box { stroke: var(--sel); stroke-width: 3; fill: var(--accent-soft); }
+	.node.dead { opacity: 0.25; }
+	.node.dead .n-box { fill: var(--sunk); }
+	.node.selected .n-box { stroke: var(--sel); stroke-width: 3.5; }
+	.edge { fill: none; stroke: var(--faint); stroke-width: 1.3; }
+	.edge.ps { stroke-opacity: 0.5; stroke-dasharray: 2 3; }
+	.edge.back { stroke: var(--warn); stroke-width: 2; }
+	.edge.hl { stroke: var(--sel); stroke-width: 2.6; stroke-opacity: 1; }
+	.tdot { stroke: var(--surface); stroke-width: 1.5; }
+	.tdot.unborn, .tdot.dead { fill: var(--line); } .tdot.alive { fill: var(--t-own); } .tdot.now { fill: var(--sel); }
+	.ps-box { fill: var(--sunk); stroke: var(--line); }
+
+	.m-line { fill: none; stroke-width: 7; stroke-linecap: round; }
+	.m-main { stroke: var(--t-main); } .m-logic { stroke: var(--t-logic); } .m-render { stroke: var(--t-render); } .m-pool { stroke: var(--t-pool); } .m-own { stroke: var(--t-own); }
+	.m-loop { fill: none; stroke-width: 2; stroke-dasharray: 4 4; }
+	.st { fill: var(--surface); stroke: var(--fg); stroke-width: 2.2; }
+	.st.hl { fill: var(--sel); }
+	.st-label { font-size: 10px; }
+	.sync-path { fill: none; stroke: var(--fg); stroke-width: 1.2; stroke-dasharray: 5 3; opacity: 0.28; }
+	.sync-path.hl { stroke: var(--sel); opacity: 1; stroke-width: 2.8; }
+	.sync-badge { fill: var(--fg); }
+	.sync-badge.hl { fill: var(--sel); }
+	.sync-badge-text { fill: var(--bg); font: 600 9.5px var(--font-body); pointer-events: none; }
+	.m-seg { font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.m-seg-line { stroke: var(--line); stroke-dasharray: 2 4; }
+	.m-lane-label { font: 600 11px var(--font-body); }
+
+	/* Lists. */
+	.sync-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+	.sync-item { all: unset; cursor: pointer; display: grid; gap: 4px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
+	.sync-item:hover, .sync-item[aria-pressed="true"] { border-color: var(--sel); }
+	.sync-item b { font-family: var(--font-display); }
+	.flow { display: grid; }
+	.fs { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.fs .rail { display: grid; justify-items: center; grid-template-rows: auto 1fr; }
+	.fs .dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: currentColor; }
+	.fs .dot span { color: var(--bg); font: 600 0.75rem var(--font-mono); }
+	.fs .stem { width: 3px; background: var(--line); min-height: 18px; }
+	.fs:last-child .stem { display: none; }
+	.fs .body { padding-bottom: 14px; display: grid; gap: 3px; min-width: 0; font-size: 0.9rem; }
+	.fs .body .h { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+	.fs .hand { font-size: 0.8rem; color: var(--muted); border-left: 2px dashed var(--line); padding-left: 8px; margin-top: 4px; }
+	.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+	.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+	.svc { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.svc:hover, .svc[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+	.svc-card[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card .head { all: unset; cursor: pointer; display: grid; gap: 4px; }
+	.svc-card .head:hover b { text-decoration: underline; }
+	.svc-card details { border-top: 1px solid var(--line); padding-top: 5px; }
+	.svc-card summary { cursor: pointer; font-weight: 600; font-size: 0.84rem; }
+	.svc-card summary small { font-weight: 400; color: var(--muted); }
+	.svc-card ul { margin: 4px 0 2px; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.82rem; }
+	.notes { display: grid; gap: 10px; }
+	.note { border-left: 3px solid var(--warn); padding: 10px 14px; display: grid; gap: 4px; background: var(--surface); border-radius: 0 8px 8px 0; }
+	.note.race { border-left-color: var(--fatal); }
+	.stopdoors { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+	.door { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 4px; align-content: start; font-size: 0.84rem; }
+	.door b { font-family: var(--font-display); font-size: 0.95rem; }
+	table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+	th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { font: 600 0.7rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunk); }
+	td.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.caption { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 0.9rem; min-height: 2.6em; margin-top: 10px; }
+	input[type="range"] { flex: 1 1 200px; accent-color: var(--accent); }
+
+	@media (max-width: 1100px) {
+		.layout { grid-template-columns: minmax(0, 1fr); }
+		aside.drawer { position: static; max-height: none; }
+	}
+	@media (max-width: 560px) {
+		.flows { grid-template-columns: minmax(0, 1fr); }
+		.kv { grid-template-columns: minmax(0, 1fr); }
+	}
+	@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+	/* ---- GPU memory: the additions to the shared visual language. ---- */
+	.fam { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+	.f-FrameTarget { background: #2f7d5b; } .f-RenderTarget { background: #6aa88a; } .f-ShadowMap { background: #4a4f57; }
+	.f-EffectTarget { background: #7b3cb3; } .f-Texture { background: #2a5db5; } .f-Geometry { background: #b3561a; }
+	.f-Uniform { background: #c9a227; } .f-Storage { background: #d17a9b; } .f-Indirect { background: #8c6d3f; }
+	.f-RayTracing { background: #b42318; } .f-Probe { background: #3aa0b8; } .f-Staging { background: #9aa4a0; }
+	.f-Readback { background: #5d6b8c; } .f-Video { background: #8a5a2b; } .f-Overlay { background: #c1c94a; } .f-Unclassified { background: #000; }
+	.fill-FrameTarget { fill: #2f7d5b; } .fill-RenderTarget { fill: #6aa88a; } .fill-ShadowMap { fill: #4a4f57; }
+	.fill-EffectTarget { fill: #7b3cb3; } .fill-Texture { fill: #2a5db5; } .fill-Geometry { fill: #b3561a; }
+	.fill-Uniform { fill: #c9a227; } .fill-Storage { fill: #d17a9b; } .fill-Indirect { fill: #8c6d3f; }
+	.fill-RayTracing { fill: #b42318; } .fill-Probe { fill: #3aa0b8; } .fill-Staging { fill: #9aa4a0; }
+	.fill-Readback { fill: #5d6b8c; } .fill-Video { fill: #8a5a2b; } .fill-Overlay { fill: #c1c94a; } .fill-Unclassified { fill: #000; }
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) .f-ShadowMap { background: #9aa1aa; }
+		:root:not([data-theme="light"]) .fill-ShadowMap { fill: #9aa1aa; }
+		:root:not([data-theme="light"]) .f-Unclassified { background: #fff; }
+	}
+	:root[data-theme="dark"] .f-ShadowMap { background: #9aa1aa; }
+	:root[data-theme="dark"] .fill-ShadowMap { fill: #9aa1aa; }
+	.seg { cursor: pointer; stroke: var(--surface); stroke-width: 1; }
+	.seg.dim { opacity: 0.25; }
+	.seg.hl { stroke: var(--sel); stroke-width: 2.5; }
+	.budget { stroke: var(--fatal); stroke-width: 1.5; stroke-dasharray: 5 3; }
+	.fam-row { all: unset; cursor: pointer; box-sizing: border-box; display: grid; grid-template-columns: minmax(150px, 1fr) repeat(4, minmax(70px, auto)); gap: 4px 14px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 0.86rem; width: 100%; }
+	.fam-row:hover { background: var(--accent-soft); }
+	.fam-row[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--sel); }
+	.fam-row .n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+	.fam-row.head { cursor: default; font: 600 0.7rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunk); }
+	.fam-row.head:hover { background: var(--sunk); }
+	.churn { color: var(--fatal); font-weight: 600; }
+	.moments { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+	.moment { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.moment:hover { border-color: var(--accent); }
+	.moment[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--sel); }
+	.moment b { font-family: var(--font-display); }
+	.moment .when { font: 500 0.75rem/1.3 var(--font-mono); color: var(--muted); }
+	.moment.steady { border-left: 5px solid var(--fatal); }
+	.moment.once { border-left: 5px solid var(--accent); }
+	.moment.scene { border-left: 5px solid var(--info); }
+	.moment.event { border-left: 5px solid var(--hook); }
+	.step { all: unset; cursor: pointer; box-sizing: border-box; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.step:hover .body b { color: var(--accent); }
+	.step[aria-pressed="true"] .body { background: var(--accent-soft); border-radius: 8px; }
+	@media (max-width: 760px) {
+		.fam-row { grid-template-columns: minmax(0, 1fr) repeat(2, auto); }
+		.fam-row .opt { display: none; }
+	}
+</style>
+</head>
+<body>
+<header class="top gutter">
+	<div class="inner">
+		<span class="eyebrow">emeraude-engine · docs · schemas</span>
+		<h1>Emeraude GPU Memory</h1>
+		<p class="muted">Where the GPU memory goes, and where it moves. Every allocation names its family (what it is for)
+			and the device counts it: created, destroyed, uploaded, written by the CPU. The figures are MEASURED with that
+			ledger, not estimated. Pick a family, a moment or a step: its details open beside it. Written from the code on
+			2026-12-01; references are symbols, search them.</p>
+	</div>
+</header>
+<nav class="tabs gutter" aria-label="Views">
+	<div class="inner" id="tabs">
+		<a href="#resident">Where it lives</a>
+		<a href="#when">When it is allocated</a>
+		<a href="#movement">Where it moves</a>
+		<a href="#allocator">The allocator</a>
+		<a href="#notes">Open points</a>
+	</div>
+</nav>
+<div class="gutter">
+	<div class="inner layout">
+		<main class="view" id="view"></main>
+		<aside class="drawer card" id="drawer" aria-live="polite"></aside>
+	</div>
+</div>
+<script>
+"use strict";
+/* =====================================================================================================================
+ * DATA — the map. Every view is drawn from these constants. Code references are [file, symbol] ("base:" = the
+ * foundation library); the checker verifies them.
+ * ===================================================================================================================== */
+
+/* The families (Vulkan::MemoryFamily), in the enum's order (the checker reads the enum). `set`: where an allocation gets that family. */
+const FAMILIES = [
+	{ id: "Unclassified", l: "Unclassified", what: "An allocation nobody tagged. Must not exist: one is WARNED at its creation, with its size and usage. Zero in every scene measured.",
+		set: "The default of Buffer and Image.",
+		code: [["src/Vulkan/Buffer.cpp", "Buffer::noteMemoryCreated()"], ["src/Vulkan/Image.cpp", "Image::noteMemoryCreated()"]] },
+	{ id: "FrameTarget", l: "Frame targets", what: "The images a frame renders into and copies: the scene target and its G-buffer, the chain's copy of it, the combine targets, the selection depth, the swap-chain's own depth and multisampled attachments.",
+		set: "SceneRenderTarget, GrabPass, the combine targets, SelectionDepthTarget, the swap-chain's attachments; a render target of type View or SelectionDepth.",
+		code: [["src/Graphics/SceneRenderTarget.cpp", "SceneRenderTarget::createImages()"], ["src/Graphics/GrabPass.cpp", "GrabPass::create()"], ["src/Graphics/CombinePass.cpp", "CombinePass::create()"]] },
+	{ id: "RenderTarget", l: "Offscreen views", what: "An offscreen view rendered for the frame: a render-to-texture, a cubemap probe, an imposter bake.",
+		set: "A render target of type Texture or Cubemap; ImposterBake.",
+		code: [["src/Graphics/RenderTarget/Abstract.cpp", "memoryFamilyOf()"], ["src/Graphics/RenderTarget/Texture.hpp", "setMemoryFamily"]] },
+	{ id: "ShadowMap", l: "Shadow maps", what: "The depth of a light: a classic map, a cascaded map, a cubemap of a point light.",
+		set: "RenderTarget::ShadowMap; a render target of type ShadowMap or ShadowCubemap.",
+		code: [["src/Graphics/RenderTarget/ShadowMap.hpp", "setMemoryFamily"]] },
+	{ id: "EffectTarget", l: "Effects' own images", what: "What a post-process effect keeps for itself: its history, its intermediate results, its look-up tables (an intermediate render target by default, a storage texture).",
+		set: "IntermediateRenderTarget (default), StorageTexture2D / 3D, SSR, RTR, the volumetric clouds' noise.",
+		code: [["src/Graphics/IntermediateRenderTarget.hpp", "IntermediateRenderTarget::setMemoryFamily()"], ["src/Graphics/Effects/Lighting/SSR.cpp", "setMemoryFamily"]] },
+	{ id: "Texture", l: "Textures", what: "What materials sample: loaded or generated textures (1D, 2D, 3D, cubemaps, animated), look-up tables, imposter atlases, cloud shapes, the dummy textures.",
+		set: "Every TextureResource class, LTCTexture, ImposterAtlas, CloudShapeResource, the dummies.",
+		code: [["src/Graphics/TextureResource/Texture2D.cpp", "Texture2D::createTexture()"], ["src/Graphics/LTCTexture.cpp", "setMemoryFamily"]] },
+	{ id: "Geometry", l: "Geometry", what: "Vertices and indices, and the images that displace a surface (the terrain's clipmaps, the ocean's cascades and shelter map).",
+		set: "VertexBufferObject and IndexBufferObject (by their class), CDLODTerrainResource, OceanWaves, OceanSurfaceResource.",
+		code: [["src/Vulkan/VertexBufferObject.cpp", "VertexBufferObject::VertexBufferObject()"], ["src/Graphics/Geometry/IndexedVertexResource.hpp", "createVideoMemoryBuffers()"]] },
+	{ id: "Uniform", l: "Uniform blocks", what: "Small blocks rewritten by the CPU: the view matrices, the materials, the effects' parameters, the sky.",
+		set: "UniformBufferObject (by its class), SkyAtmosphere's blocks.",
+		code: [["src/Vulkan/UniformBufferObject.hpp", "UniformBufferObject"], ["src/Graphics/ViewMatrices3DUBO.cpp", "ViewMatrices3DUBO::updateVideoMemory()"]] },
+	{ id: "Storage", l: "Storage buffers", what: "Larger tables the CPU fills per frame or per change: instance transforms, scene metadata, lights, the multi-draw per-draw data, the analysers' buffers.",
+		set: "ShaderStorageBufferObject (by its class), the MDI per-draw buffers, the census counters.",
+		code: [["src/Vulkan/ShaderStorageBufferObject.hpp", "ShaderStorageBufferObject"], ["src/Scenes/SceneInstanceTransforms.cpp", "SceneInstanceTransforms::updateVideoMemory()"]] },
+	{ id: "Indirect", l: "Indirect commands", what: "Draw and dispatch commands the GPU reads (multi-draw indirect).",
+		set: "IndirectBuffer (by its class).",
+		code: [["src/Vulkan/IndirectBuffer.hpp", "IndirectBuffer"]] },
+	{ id: "RayTracing", l: "Ray tracing", what: "Acceleration structures (bottom and top level), their build scratch, the instance buffer, the skinned mirrors and refit scratch.",
+		set: "AccelerationStructure's backing buffer, AccelerationStructureBuilder (instances, scratch, temporary indices), RenderableInstance's RT buffers.",
+		code: [["src/Vulkan/AccelerationStructure.cpp", "AccelerationStructure::createOnHardware()"], ["src/Vulkan/AccelerationStructureBuilder.cpp", "AccelerationStructureBuilder::prepareTLAS()"]] },
+	{ id: "Probe", l: "Lighting probes", what: "Irradiance volumes, the environment's prefiltered maps, the convolution scratch.",
+		set: "IrradianceProbeVolume, IBLTexture, ProbeConvolver.",
+		code: [["src/Graphics/IrradianceProbeVolume.cpp", "IrradianceProbeVolume::createResources()"], ["src/Graphics/IBLTexture.cpp", "setMemoryFamily"]] },
+	{ id: "Staging", l: "Staging", what: "Host-visible buffers that carry data to the GPU: an upload is written here by the CPU, then copied by the GPU. Released after the upload (policy in the allocator view).",
+		set: "BufferTransferOperation, ImageTransferOperation, the terrain's and the ocean's own staging.",
+		code: [["src/Vulkan/BufferTransferOperation.cpp", "BufferTransferOperation::createOnHardware()"], ["src/Vulkan/TransferManager.cpp", "TransferManager::releaseIdleStagingBuffers()"]] },
+	{ id: "Readback", l: "Readbacks", what: "Host-readable memory the GPU writes for the CPU: captures, exposure and focus readbacks, statistics, downloads.",
+		set: "FrameCapture, the tone mapping's and the depth of field's readbacks, OverflowCensus, TransferManager's downloads, IBLBaker.",
+		code: [["src/Graphics/FrameCapture.cpp", "setMemoryFamily"], ["src/Vulkan/TransferManager.cpp", "setMemoryFamily"]] },
+	{ id: "Video", l: "Video", what: "The frames of a video being encoded or decoded, and the encoder's buffers.",
+		set: "Recorder, VideoFrameConverter, VideoEncoderH265.",
+		code: [["src/Graphics/Recorder.cpp", "Recorder::startHardwareRecording()"], ["src/Vulkan/VideoEncoderH265.cpp", "setMemoryFamily"]] },
+	{ id: "Overlay", l: "Overlay", what: "The application's interface drawn over the frame: its surfaces and their upload buffer.",
+		set: "Overlay::Surface.",
+		code: [["src/Overlay/Surface.cpp", "setMemoryFamily"]] }
+];
+
+/* Where the figures come from. */
+const MACHINE = { gpu: "NVIDIA GeForce RTX 3070 Ti, 8 GB", heap: "8192 MiB device-local heap", build: "Release, window-less 1280 × 720, validation layer on, 0 VUID", engine: "engine 1.4.0", date: "2026-12-01",
+	method: "Each scene loaded alone in a fresh process; `getGPUMemory` 10 s after the load, then again 5 s later: the live families come from the first read, the movement from the difference." };
+
+/* The measured scenes (a test application's scenes; what they hold, not their name in that application). */
+const SCENES = [
+ {
+  "id": "atrium",
+  "short": "Atrium",
+  "l": "Atrium (glTF, ray-traced lane)",
+  "what": "the Sponza atrium: 84 textures, ray-traced lighting",
+  "budget": 4618
+ },
+ {
+  "id": "atrium-m6",
+  "short": "Atrium \u00b7 M6",
+  "l": "Atrium \u00b7 Apple M6 16 GB",
+  "what": "the same atrium on a 16 GB unified-memory Apple M6 through MoltenVK (no ray tracing there); live families only",
+  "budget": 12124
+ },
+ {
+  "id": "terrain",
+  "short": "Terrain",
+  "l": "Terrain",
+  "what": "16 km of relief, a sea, a forest",
+  "budget": 4580
+ },
+ {
+  "id": "city",
+  "short": "City",
+  "l": "Tile city",
+  "what": "a city built from tiles",
+  "budget": 4659
+ },
+ {
+  "id": "forest",
+  "short": "Forest",
+  "l": "Forest",
+  "what": "vegetation at landscape scale",
+  "budget": 4667
+ },
+ {
+  "id": "lights",
+  "short": "Lights",
+  "l": "Lights and shadows bench",
+  "what": "several lights with their shadow maps",
+  "budget": 4632
+ },
+ {
+  "id": "ocean",
+  "short": "Ocean",
+  "l": "Ocean",
+  "what": "an ocean with its wave cascades",
+  "budget": 4620
+ },
+ {
+  "id": "offscreen",
+  "short": "Offscreen",
+  "l": "Offscreen views bench",
+  "what": "render-to-texture and cubemap targets",
+  "budget": 4627
+ },
+ {
+  "id": "reflections",
+  "short": "Reflections",
+  "l": "Reflections bench",
+  "what": "a reflective subject and its probe",
+  "budget": 4628
+ },
+ {
+  "id": "gi",
+  "short": "GI room",
+  "l": "Global illumination room",
+  "what": "a small room lit indirectly",
+  "budget": 4618
+ },
+ {
+  "id": "sky",
+  "short": "Sky",
+  "l": "Physical sky bench",
+  "what": "the physical sky and its look-up tables",
+  "budget": 4617
+ },
+ {
+  "id": "effects",
+  "short": "Effects",
+  "l": "Post-process bench",
+  "what": "the post-process effects on a simple subject",
+  "budget": 4628
+ }
+];
+
+/* MEASURES[scene]: `live` = [MiB, count] per family 10 s after the load; `load` = what the process created, freed, uploaded
+ * and wrote from its start to that read; `move` = the difference between that read and one 5 s later (once loaded). */
+const MEASURES = {"atrium": {"live": {"FrameTarget": [113.34, 24], "ShadowMap": [64.0, 1], "EffectTarget": [103.07, 61], "Texture": [1886.8, 108], "Geometry": [661.63, 302], "Uniform": [0.57, 42], "Storage": [7.51, 35], "RayTracing": [856.45, 155], "Probe": [7.08, 5], "Readback": [0.0, 10], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "ShadowMap": {"createdCount": 1, "createdMiB": 64.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 61, "createdMiB": 103.07, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 108, "createdMiB": 1886.8, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 104, "uploadMiB": 1870.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 302, "createdMiB": 661.63, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 302, "uploadMiB": 661.59, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Uniform": {"createdCount": 42, "createdMiB": 0.57, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 5818, "hostWriteMiB": 1.02}, "Storage": {"createdCount": 35, "createdMiB": 7.51, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3522, "hostWriteMiB": 16.26}, "RayTracing": {"createdCount": 1799, "createdMiB": 1326.8, "destroyedCount": 1644, "destroyedMiB": 470.37, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 503, "hostWriteMiB": 4.23}, "Probe": {"createdCount": 5, "createdMiB": 7.08, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 53, "createdMiB": 609.18, "destroyedCount": 53, "destroyedMiB": 609.18, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3111, "hostWriteMiB": 2535.5}, "Readback": {"createdCount": 10, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 11, "uploadMiB": 3.87, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 2893, "hostWriteMiB": 0.47}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1841, "hostWriteMiB": 8.51}, "RayTracing": {"createdCount": 789, "createdMiB": 17.2, "destroyedCount": 789, "destroyedMiB": 17.21, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 263, "hostWriteMiB": 2.22}}}, "terrain": {"live": {"FrameTarget": [113.34, 24], "RenderTarget": [24.0, 5], "ShadowMap": [256.0, 1], "EffectTarget": [102.62, 55], "Texture": [625.43, 106], "Geometry": [1419.4, 73780], "Uniform": [0.47, 62], "Storage": [6.19, 32], "RayTracing": [599.07, 159], "Probe": [7.08, 5], "Readback": [0.0, 7], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "RenderTarget": {"createdCount": 5, "createdMiB": 24.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "ShadowMap": {"createdCount": 1, "createdMiB": 256.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 55, "createdMiB": 102.62, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.03, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 106, "createdMiB": 625.43, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 62, "uploadMiB": 279.35, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 73780, "createdMiB": 1419.4, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 320, "uploadMiB": 1157.7, "hostWriteCount": 146916, "hostWriteMiB": 267.22}, "Uniform": {"createdCount": 62, "createdMiB": 0.47, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3736, "hostWriteMiB": 1.91}, "Storage": {"createdCount": 32, "createdMiB": 6.19, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1047, "hostWriteMiB": 1.79}, "RayTracing": {"createdCount": 796, "createdMiB": 1068.3, "destroyedCount": 637, "destroyedMiB": 469.2, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 164, "hostWriteMiB": 1.54}, "Probe": {"createdCount": 5, "createdMiB": 7.08, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 106, "createdMiB": 1139.7, "destroyedCount": 106, "destroyedMiB": 1139.7, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3490, "hostWriteMiB": 1482.0}, "Readback": {"createdCount": 7, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 14, "uploadMiB": 4.92, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 2021, "hostWriteMiB": 1.03}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 556, "hostWriteMiB": 1.01}, "RayTracing": {"createdCount": 279, "createdMiB": 6.7, "destroyedCount": 276, "destroyedMiB": 6.68, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 93, "hostWriteMiB": 0.87}}}, "city": {"live": {"FrameTarget": [113.34, 24], "RenderTarget": [24.0, 5], "ShadowMap": [64.0, 1], "EffectTarget": [119.46, 70], "Texture": [389.67, 78], "Geometry": [397.56, 1108], "Uniform": [0.82, 61], "Storage": [8.46, 45], "RayTracing": [278.54, 338], "Probe": [14.02, 21], "Staging": [6.33, 2], "Readback": [0.0, 10], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "RenderTarget": {"createdCount": 5, "createdMiB": 24.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "ShadowMap": {"createdCount": 1, "createdMiB": 64.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 70, "createdMiB": 119.46, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 78, "createdMiB": 389.67, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 62, "uploadMiB": 292.67, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 1108, "createdMiB": 397.56, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 646, "uploadMiB": 381.81, "hostWriteCount": 906, "hostWriteMiB": 0.47}, "Uniform": {"createdCount": 61, "createdMiB": 0.82, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 18392, "hostWriteMiB": 3.11}, "Storage": {"createdCount": 45, "createdMiB": 8.46, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 12803, "hostWriteMiB": 116.95}, "RayTracing": {"createdCount": 3594, "createdMiB": 608.95, "destroyedCount": 3256, "destroyedMiB": 330.42, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 982, "hostWriteMiB": 23.68}, "Probe": {"createdCount": 21, "createdMiB": 14.02, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 97, "createdMiB": 458.43, "destroyedCount": 95, "destroyedMiB": 452.09, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 4112, "hostWriteMiB": 683.31}, "Readback": {"createdCount": 10, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 18, "uploadMiB": 6.33, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 9163, "hostWriteMiB": 1.5}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 7007, "hostWriteMiB": 63.7}, "RayTracing": {"createdCount": 1617, "createdMiB": 97.97, "destroyedCount": 1617, "destroyedMiB": 97.97, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 539, "hostWriteMiB": 13.0}}}, "forest": {"live": {"FrameTarget": [113.34, 24], "ShadowMap": [256.0, 1], "EffectTarget": [129.9, 70], "Texture": [117.99, 40], "Geometry": [455.65, 263], "Uniform": [0.53, 62], "Storage": [6.19, 32], "RayTracing": [217.94, 69], "Probe": [7.08, 5], "Readback": [0.0, 10], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "ShadowMap": {"createdCount": 1, "createdMiB": 256.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 70, "createdMiB": 129.9, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.03, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 40, "createdMiB": 117.99, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 36, "uploadMiB": 97.15, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 263, "createdMiB": 455.65, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 131, "uploadMiB": 455.53, "hostWriteCount": 264, "hostWriteMiB": 0.15}, "Uniform": {"createdCount": 62, "createdMiB": 0.53, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 8502, "hostWriteMiB": 4.3}, "Storage": {"createdCount": 32, "createdMiB": 6.19, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 2533, "hostWriteMiB": 4.04}, "RayTracing": {"createdCount": 1384, "createdMiB": 416.42, "destroyedCount": 1315, "destroyedMiB": 198.47, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 422, "hostWriteMiB": 3.43}, "Probe": {"createdCount": 5, "createdMiB": 7.08, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 53, "createdMiB": 385.49, "destroyedCount": 53, "destroyedMiB": 385.49, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1954, "hostWriteMiB": 557.63}, "Readback": {"createdCount": 10, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 14, "uploadMiB": 4.92, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3600, "hostWriteMiB": 1.82}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1080, "hostWriteMiB": 1.72}, "RayTracing": {"createdCount": 540, "createdMiB": 11.46, "destroyedCount": 540, "destroyedMiB": 11.47, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 180, "hostWriteMiB": 1.46}}}, "lights": {"live": {"FrameTarget": [113.34, 24], "ShadowMap": [92.0, 3], "EffectTarget": [119.94, 67], "Texture": [167.38, 38], "Geometry": [104.09, 39], "Uniform": [0.51, 53], "Storage": [6.19, 32], "RayTracing": [134.23, 23], "Probe": [7.08, 5], "Readback": [0.0, 10], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "ShadowMap": {"createdCount": 3, "createdMiB": 92.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 67, "createdMiB": 119.94, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 38, "createdMiB": 167.38, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 34, "uploadMiB": 132.89, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 39, "createdMiB": 104.09, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 39, "uploadMiB": 104.08, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Uniform": {"createdCount": 53, "createdMiB": 0.51, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 15298, "hostWriteMiB": 3.35}, "Storage": {"createdCount": 32, "createdMiB": 6.19, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 5713, "hostWriteMiB": 3.15}, "RayTracing": {"createdCount": 2882, "createdMiB": 179.16, "destroyedCount": 2859, "destroyedMiB": 44.93, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 952, "hostWriteMiB": 0.29}, "Probe": {"createdCount": 5, "createdMiB": 7.08, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 25, "createdMiB": 204.46, "destroyedCount": 25, "destroyedMiB": 204.46, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1948, "hostWriteMiB": 239.79}, "Readback": {"createdCount": 10, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 8, "uploadMiB": 2.81, "hostWriteCount": 3, "hostWriteMiB": 10.55}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 7312, "hostWriteMiB": 1.59}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 2742, "hostWriteMiB": 1.52}, "RayTracing": {"createdCount": 1371, "createdMiB": 2.06, "destroyedCount": 1371, "destroyedMiB": 2.06, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 457, "hostWriteMiB": 0.14}}}, "ocean": {"live": {"FrameTarget": [113.34, 24], "ShadowMap": [64.0, 1], "EffectTarget": [119.94, 67], "Texture": [241.62, 31], "Geometry": [93.95, 189], "Uniform": [0.45, 63], "Storage": [6.19, 32], "RayTracing": [45.13, 25], "Probe": [7.08, 5], "Staging": [1.0, 1], "Readback": [0.0, 10], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 48, "createdMiB": 235.53, "destroyedCount": 24, "destroyedMiB": 122.19, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "ShadowMap": {"createdCount": 1, "createdMiB": 64.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 67, "createdMiB": 119.94, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 31, "createdMiB": 241.62, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 27, "uploadMiB": 232.71, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 189, "createdMiB": 93.95, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 51, "uploadMiB": 30.12, "hostWriteCount": 254, "hostWriteMiB": 0.85}, "Uniform": {"createdCount": 81, "createdMiB": 0.45, "destroyedCount": 18, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 35209, "hostWriteMiB": 6.89}, "Storage": {"createdCount": 32, "createdMiB": 6.19, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 11924, "hostWriteMiB": 17.29}, "RayTracing": {"createdCount": 5997, "createdMiB": 174.22, "destroyedCount": 5972, "destroyedMiB": 129.09, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1987, "hostWriteMiB": 14.8}, "Probe": {"createdCount": 5, "createdMiB": 7.08, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 31, "createdMiB": 230.86, "destroyedCount": 30, "destroyedMiB": 229.86, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3158, "hostWriteMiB": 284.49}, "Readback": {"createdCount": 10, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 9, "uploadMiB": 3.16, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 18585, "hostWriteMiB": 3.61}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 6244, "hostWriteMiB": 9.06}, "RayTracing": {"createdCount": 3123, "createdMiB": 60.49, "destroyedCount": 3120, "destroyedMiB": 60.43, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1041, "hostWriteMiB": 7.75}}}, "offscreen": {"live": {"FrameTarget": [113.34, 24], "RenderTarget": [96.03, 4], "EffectTarget": [81.41, 49], "Texture": [52.65, 31], "Geometry": [103.91, 41], "Uniform": [0.57, 45], "Storage": [6.19, 32], "RayTracing": [133.91, 24], "Probe": [23.11, 6], "Readback": [0.0, 7], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "RenderTarget": {"createdCount": 4, "createdMiB": 96.03, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 49, "createdMiB": 81.41, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 31, "createdMiB": 52.65, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 27, "uploadMiB": 50.04, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 41, "createdMiB": 103.91, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 41, "uploadMiB": 103.91, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Uniform": {"createdCount": 45, "createdMiB": 0.57, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 19252, "hostWriteMiB": 3.71}, "Storage": {"createdCount": 32, "createdMiB": 6.19, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 17455, "hostWriteMiB": 5.77}, "RayTracing": {"createdCount": 10501, "createdMiB": 188.89, "destroyedCount": 10477, "destroyedMiB": 54.98, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3491, "hostWriteMiB": 0.96}, "Probe": {"createdCount": 6, "createdMiB": 23.11, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 28, "createdMiB": 119.85, "destroyedCount": 28, "destroyedMiB": 119.85, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1826, "hostWriteMiB": 155.01}, "Readback": {"createdCount": 7, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 3, "uploadMiB": 1.05, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 17391, "hostWriteMiB": 3.33}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 15810, "hostWriteMiB": 4.93}, "RayTracing": {"createdCount": 9486, "createdMiB": 13.12, "destroyedCount": 9486, "destroyedMiB": 13.12, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3162, "hostWriteMiB": 0.87}}}, "reflections": {"live": {"FrameTarget": [113.34, 24], "ShadowMap": [64.0, 1], "EffectTarget": [81.41, 49], "Texture": [86.82, 37], "Geometry": [11.4, 43], "Uniform": [0.51, 47], "Storage": [6.31, 34], "RayTracing": [10.86, 29], "Probe": [7.08, 5], "Readback": [0.0, 7], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "ShadowMap": {"createdCount": 1, "createdMiB": 64.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 49, "createdMiB": 81.41, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 37, "createdMiB": 86.82, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 33, "uploadMiB": 78.2, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 43, "createdMiB": 11.4, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 43, "uploadMiB": 11.4, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Uniform": {"createdCount": 47, "createdMiB": 0.51, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 35054, "hostWriteMiB": 6.96}, "Storage": {"createdCount": 34, "createdMiB": 6.31, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 24078, "hostWriteMiB": 122.75}, "RayTracing": {"createdCount": 9061, "createdMiB": 30.47, "destroyedCount": 9032, "destroyedMiB": 19.61, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3009, "hostWriteMiB": 1.65}, "Probe": {"createdCount": 5, "createdMiB": 7.08, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 14, "createdMiB": 40.17, "destroyedCount": 14, "destroyedMiB": 40.17, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1902, "hostWriteMiB": 92.42}, "Readback": {"createdCount": 7, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 8, "uploadMiB": 2.81, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 17283, "hostWriteMiB": 3.41}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 11912, "hostWriteMiB": 60.69}, "RayTracing": {"createdCount": 4467, "createdMiB": 8.72, "destroyedCount": 4467, "destroyedMiB": 8.73, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1489, "hostWriteMiB": 0.82}}}, "gi": {"live": {"FrameTarget": [113.34, 24], "ShadowMap": [96.0, 1], "EffectTarget": [81.41, 49], "Texture": [30.61, 23], "Geometry": [4.56, 109], "Uniform": [0.51, 41], "Storage": [6.29, 36], "RayTracing": [5.35, 70], "Probe": [6.0, 3], "Readback": [0.0, 7], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "ShadowMap": {"createdCount": 1, "createdMiB": 96.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 49, "createdMiB": 81.41, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 23, "createdMiB": 30.61, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 19, "uploadMiB": 30.04, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 109, "createdMiB": 4.56, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 109, "uploadMiB": 4.55, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Uniform": {"createdCount": 41, "createdMiB": 0.51, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 19173, "hostWriteMiB": 3.77}, "Storage": {"createdCount": 36, "createdMiB": 6.29, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 19129, "hostWriteMiB": 75.72}, "RayTracing": {"createdCount": 5848, "createdMiB": 48.65, "destroyedCount": 5778, "destroyedMiB": 43.31, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1912, "hostWriteMiB": 5.13}, "Probe": {"createdCount": 3, "createdMiB": 6.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 22, "createdMiB": 10.92, "destroyedCount": 22, "destroyedMiB": 10.92, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1817, "hostWriteMiB": 37.4}, "Readback": {"createdCount": 7, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 8, "uploadMiB": 2.81, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 9817, "hostWriteMiB": 1.92}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 9820, "hostWriteMiB": 38.85}, "RayTracing": {"createdCount": 2946, "createdMiB": 22.18, "destroyedCount": 2946, "destroyedMiB": 22.18, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 982, "hostWriteMiB": 2.64}}}, "sky": {"live": {"FrameTarget": [113.34, 24], "EffectTarget": [94.05, 57], "Texture": [27.94, 23], "Geometry": [4.49, 32], "Uniform": [0.57, 44], "Storage": [7.03, 35], "RayTracing": [0.38, 20], "Probe": [14.02, 21], "Readback": [0.0, 7], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 48, "createdMiB": 235.53, "destroyedCount": 24, "destroyedMiB": 122.19, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 57, "createdMiB": 94.05, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 23, "createdMiB": 27.94, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 19, "uploadMiB": 27.37, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 32, "createdMiB": 4.49, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 32, "uploadMiB": 4.49, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Uniform": {"createdCount": 53, "createdMiB": 0.57, "destroyedCount": 9, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 78675, "hostWriteMiB": 11.81}, "Storage": {"createdCount": 35, "createdMiB": 7.03, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 50039, "hostWriteMiB": 8.74}, "RayTracing": {"createdCount": 21464, "createdMiB": 23.18, "destroyedCount": 21444, "destroyedMiB": 22.8, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 7148, "hostWriteMiB": 0.44}, "Probe": {"createdCount": 21, "createdMiB": 14.02, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 21, "createdMiB": 12.68, "destroyedCount": 21, "destroyedMiB": 12.68, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1740, "hostWriteMiB": 34.67}, "Readback": {"createdCount": 7, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 8, "uploadMiB": 2.81, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 36531, "hostWriteMiB": 5.47}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 23247, "hostWriteMiB": 3.67}, "RayTracing": {"createdCount": 9963, "createdMiB": 10.54, "destroyedCount": 9963, "destroyedMiB": 10.54, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 3321, "hostWriteMiB": 0.2}}}, "effects": {"live": {"FrameTarget": [113.34, 24], "EffectTarget": [81.41, 49], "Texture": [25.27, 22], "Geometry": [4.51, 54], "Uniform": [0.51, 38], "Storage": [6.19, 32], "RayTracing": [0.44, 31], "Probe": [6.0, 3], "Readback": [0.0, 7], "Overlay": [4.14, 2]}, "load": {"FrameTarget": {"createdCount": 30, "createdMiB": 144.69, "destroyedCount": 6, "destroyedMiB": 31.36, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "EffectTarget": {"createdCount": 49, "createdMiB": 81.41, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Texture": {"createdCount": 22, "createdMiB": 25.27, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 18, "uploadMiB": 24.7, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Geometry": {"createdCount": 54, "createdMiB": 4.51, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 54, "uploadMiB": 4.51, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Uniform": {"createdCount": 38, "createdMiB": 0.51, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 38643, "hostWriteMiB": 6.18}, "Storage": {"createdCount": 32, "createdMiB": 6.19, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 21436, "hostWriteMiB": 12.66}, "RayTracing": {"createdCount": 12903, "createdMiB": 39.26, "destroyedCount": 12872, "destroyedMiB": 38.82, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 4287, "hostWriteMiB": 3.4}, "Probe": {"createdCount": 3, "createdMiB": 6.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Staging": {"createdCount": 18, "createdMiB": 18.76, "destroyedCount": 18, "destroyedMiB": 18.76, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 1750, "hostWriteMiB": 32.02}, "Readback": {"createdCount": 7, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 1, "uploadMiB": 0.0, "hostWriteCount": 0, "hostWriteMiB": 0.0}, "Overlay": {"createdCount": 2, "createdMiB": 4.14, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 8, "uploadMiB": 2.81, "hostWriteCount": 4, "hostWriteMiB": 14.06}}, "move": {"Uniform": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 18783, "hostWriteMiB": 2.99}, "Storage": {"createdCount": 0, "createdMiB": 0.0, "destroyedCount": 0, "destroyedMiB": 0.0, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 10435, "hostWriteMiB": 6.16}, "RayTracing": {"createdCount": 6261, "createdMiB": 18.85, "destroyedCount": 6261, "destroyedMiB": 18.85, "uploadCount": 0, "uploadMiB": 0.0, "hostWriteCount": 2087, "hostWriteMiB": 1.66}}}, "atrium-m6": {"live": {"FrameTarget": [112.7, 24], "ShadowMap": [64.5, 1], "EffectTarget": [135.98, 57], "Texture": [1887.5, 108], "Geometry": [661.59, 302], "Uniform": [0.57, 45], "Storage": [2.25, 24], "Probe": [1.21, 3], "Readback": [0.0, 10], "Overlay": [4.15, 2]}, "load": {}, "move": {}}};
+
+/* When a family is allocated, in the order of a run. kind: once (start of the run) | scene (a scene's load or unload)
+ * | event (a resize, a capture, a recording) | steady (every frame, once loaded). */
+const MOMENTS = [
+	{ id: "device", kind: "once", l: "The device starts", when: "start, before any window content",
+		s: "The allocator is created over the device's heaps (VMA, with the memory-budget extension when the device has it). Nothing of the families is allocated yet; the swap-chain's own images belong to the presentation engine and are never counted.",
+		families: [], code: [["src/Vulkan/Device.cpp", "vmaCreateAllocator"]] },
+	{ id: "targets", kind: "once", l: "The frame's targets", when: "start, then at every resize",
+		s: "The scene target and its G-buffer, the swap-chain's depth (and multisampled attachments), the chain's copy, the combine targets, every effect's own images, the shadow maps of the lights present.",
+		families: ["FrameTarget", "EffectTarget", "ShadowMap"],
+		code: [["src/Graphics/SceneRenderTarget.cpp", "SceneRenderTarget::createImages()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::createAll()"], ["src/Graphics/GrabPass.cpp", "GrabPass::create()"]] },
+	{ id: "load", kind: "scene", l: "A scene loads", when: "while the scene loads (loader threads)",
+		s: "Every resource the scene uses: textures and geometry are created then filled through staging buffers (the CPU writes the staging buffer, the GPU copies it). The ray-tracing lane builds one bottom-level structure per geometry. The probes and the lighting look-up tables are created.",
+		families: ["Texture", "Geometry", "Staging", "RayTracing", "Probe", "Uniform", "Storage"],
+		code: [["src/Graphics/TextureResource/Texture2D.cpp", "Texture2D::createTexture()"], ["src/Graphics/Geometry/IndexedVertexResource.hpp", "createVideoMemoryBuffers()"], ["src/Vulkan/AccelerationStructureBuilder.cpp", "AccelerationStructureBuilder::buildBLAS()"], ["src/Graphics/IrradianceProbeVolume.cpp", "IrradianceProbeVolume::createResources()"]] },
+	{ id: "afterload", kind: "scene", l: "The staging is released", when: "the frames after the uploads",
+		s: "An idle staging buffer larger than 16 MiB is released at the first frame after its fence; any other after 5 s without use. After a load, the Staging family holds nothing.",
+		families: ["Staging"], code: [["src/Vulkan/TransferManager.cpp", "TransferManager::releaseIdleStagingBuffers()"]] },
+	{ id: "frame", kind: "steady", l: "Every frame", when: "every frame, once loaded",
+		s: "The CPU rewrites the uniform blocks (view matrices, effects) and the per-frame storage (instance transforms, scene metadata, lights) in place. The ray-tracing lane rebuilds its top-level structure AND allocates its instance, backing and scratch buffers anew: about three allocations created and three freed per frame, in a scene where nothing moves.",
+		families: ["Uniform", "Storage", "RayTracing", "Indirect"],
+		code: [["src/Graphics/ViewMatrices3DUBO.cpp", "ViewMatrices3DUBO::updateVideoMemory()"], ["src/Scenes/SceneInstanceTransforms.cpp", "SceneInstanceTransforms::updateVideoMemory()"], ["src/Scenes/SceneMetaData.cpp", "SceneMetaData::rebuild()"], ["src/Vulkan/AccelerationStructureBuilder.cpp", "AccelerationStructureBuilder::prepareTLAS()"]] },
+	{ id: "resize", kind: "event", l: "A resize", when: "the window or the swap-chain changes size",
+		s: "The frame's targets are destroyed and created again at the new size (the scene target, the chain, the effects' images). The old ones are freed after the frames in flight that read them.",
+		families: ["FrameTarget", "EffectTarget"], code: [["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"], ["src/Vulkan/SwapChain.cpp", "SwapChain::recreate()"]] },
+	{ id: "capture", kind: "event", l: "A capture or a recording", when: "a screenshot, a temporal capture, a video",
+		s: "Host-readable buffers the GPU copies the finished image into; a recording keeps a ring of them and its encoder's buffers while it runs.",
+		families: ["Readback", "Video"], code: [["src/Graphics/FrameCapture.cpp", "FrameCapture::arm()"], ["src/Graphics/Recorder.cpp", "Recorder::startRecording()"]] },
+	{ id: "unload", kind: "scene", l: "A scene unloads", when: "the scene is replaced or closed",
+		s: "Its resources are released when nothing holds them; their memory is freed after the frames in flight that may still read them (the deferred destruction), and the ledger counts it then.",
+		families: ["Texture", "Geometry", "RayTracing", "Probe"], code: [["src/Vulkan/Device.cpp", "Device::destroyAfter()"], ["src/Vulkan/DeferredDestructor.hpp", "retireObject"]] }
+];
+
+/* The path of an allocation, from its creation to the report. */
+const ALLOCATOR = [
+	{ id: "tag", l: "Declare the family", s: "Before its creation, a buffer or an image declares its family and the class that owns it. The typed buffers declare theirs in their constructor; a render target from its type.",
+		facts: ["The VMA name of the allocation is \"<Family>/<ClassId>\", in Release too (the debug identifier is empty there).", "An untagged allocation is Unclassified and warned at its creation."],
+		code: [["src/Vulkan/Buffer.hpp", "Buffer::setMemoryFamily()"], ["src/Vulkan/Image.hpp", "Image::setMemoryFamily()"]] },
+	{ id: "vma", l: "The allocator places it", s: "VMA sub-allocates it in a block of its memory type (256 MiB blocks by default), or gives it its own memory when asked (a dedicated allocation).",
+		facts: ["The ledger counts the bytes VMA really gave (alignment and mip chain included), at the creation.", "A host-visible allocation may land in device memory when the device exposes it (resizable BAR)."],
+		code: [["src/Vulkan/Buffer.cpp", "Buffer::createWithVMA()"], ["src/Vulkan/Image.cpp", "Image::createWithVMA()"]] },
+	{ id: "budget", l: "The heaps and their budget", s: "Each heap has a budget (the memory-budget extension, else 80 % of the heap). At 98 % of a device-local heap's budget the renderer WARNS, with the largest groups; under 90 % it says so again.",
+		facts: ["VMA stops a device-local heap AT its budget and places the next allocations in system memory: the GPU then reads them over the bus, a frame can take seconds.", "An allocation refused while under 98 % means another process holds the memory."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::checkMemoryBudget()"], ["src/Vulkan/Device.cpp", "Device::memoryBudgets()"]] },
+	{ id: "upload", l: "Filled through staging", s: "Device-local memory is filled by an upload: the CPU writes a host-visible staging buffer, the GPU copies it. The ledger counts the upload under the DESTINATION's family, and the CPU's write under Staging.",
+		facts: ["Staging policy: an idle buffer over 16 MiB is released at the first frame after its fence; any other after 5 s idle.", "A load goes through tens of staging buffers (the atrium: 53 buffers, 609 MiB in the run shown; the count varies from one load to the next)."],
+		code: [["src/Vulkan/TransferManager.hpp", "TransferManager::uploadBuffer()"], ["src/Vulkan/TransferManager.cpp", "TransferManager::noteUploaded()"]] },
+	{ id: "write", l: "Or written in place", s: "Host-visible memory is written directly by the CPU (uniform blocks, per-frame storage): `writeData()` counts itself; a code writing through a mapping reports the bytes it wrote.",
+		facts: ["A NEW mapped write must report its bytes (`noteHostWritten()`), or the movement it causes is invisible.", "Reads through a mapping (readbacks) are not counted."],
+		code: [["src/Vulkan/Buffer.cpp", "Buffer::writeData()"], ["src/Vulkan/Buffer.hpp", "Buffer::noteHostWritten()"]] },
+	{ id: "free", l: "Freed after the frames in flight", s: "A destroyed buffer or image that a frame in flight may still read is retired: its memory is freed once those frames are done. The ledger counts the destruction at that moment, not before.",
+		facts: ["An upload still in flight also defers the destruction (the pending submissions)."],
+		code: [["src/Vulkan/Device.cpp", "Device::destroyAfter()"], ["src/Vulkan/Buffer.cpp", "Buffer::destroyAfterPendingSubmissions()"]] },
+	{ id: "report", l: "The report", s: "`getGPUMemory` answers the heaps (budget, usage), the allocations grouped by heap, kind and usage, and per family: live, created, destroyed, uploaded, written by the CPU. `writeGPUMemoryReport` writes VMA's full report, every allocation with its family's name.",
+		facts: ["The live families equal VMA's allocated bytes, to 0.02 MiB, in every scene measured."],
+		code: [["src/Graphics/Renderer.console.cpp", "getGPUMemory"], ["src/Vulkan/MemoryFamily.hpp", "MemoryLedger::snapshot()"]] }
+];
+
+/* What is open. kind: limit (how it is — a place to decide) | found (seen while measuring) | todo (an item exists). */
+const NOTES = [
+	["found", "The top-level structure is reallocated every frame", "About three allocations created and freed per frame in a scene where nothing moves, so the churn follows the frame rate: 789 in 5 s in the atrium, 1617 (98 MiB) in the tile city, 9963 in the sky bench — about 2000 a second. The only steady allocation churn the ledger shows. Item `rt-allocations-every-frame`."],
+	["found", "The scene is held twice", "Every attachment of the scene target is copied for the post-process chain: with the full G-buffer that is 33 bytes per pixel twice — about 116 MiB at 2560 × 1440, 464 MiB at 5120 × 2880 (computed). Item `post-process-chain-copies-the-whole-scene-target`."],
+	["limit", "Textures are the largest resident family and do not move", "1.9 GiB of the atrium's 3.6 GiB; uploaded once, never rewritten. Their format and resolution are the lever on an 8 GB card, not their movement."],
+	["limit", "The ray-tracing lane costs its structures", "856 MiB live in the atrium, 600 MiB on the terrain: the bottom-level structures of every geometry, kept for the session. The screen-space lane has none."],
+	["limit", "Loads go through staging, released after", "The Staging family is empty once a scene is loaded, but a load moves its whole content through it, and the count varies from one load to the next: the atrium 609 MiB through 53 buffers in this run (794 MiB through 62 in another), 1496 MiB through 106 on a 16 GB unified-memory machine; the terrain 1140 MiB through 106."],
+	["limit", "Host memory is outside this page", "This page counts the GPU allocations. The process's own memory (a scene's CPU copies, the physics, the loaders) is not here: item `memory-outside-the-census`."],
+	["todo", "A new allocation site must name its family", "Unclassified is zero in every scene measured; a new site that forgets `setMemoryFamily()` is warned at its creation. A new mapped write must report its bytes, or its movement is invisible."]
+];
+
+/* =====================================================================================================================
+ * RENDERING
+ * ===================================================================================================================== */
+const LOCAL = location.protocol === "file:";
+const GH = { engine: "https://github.com/EmeraudeEngine/emeraude-engine/blob/develop/", base: "https://github.com/EmeraudeEngine/emeraude-base/blob/develop/" };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+function codeHref (f) {
+	if ( f.startsWith("base:") ) { return LOCAL ? "../../dependencies/emeraude-base/" + f.slice(5) : GH.base + f.slice(5); }
+	return LOCAL ? "../../" + f : GH.engine + f;
+}
+function codeList (code) {
+	if ( !code || code.length === 0 ) { return ""; }
+	return `<table><thead><tr><th>Where</th><th>Search</th></tr></thead><tbody>${code.map(([f, sym]) =>
+		`<tr><td><a href="${esc(codeHref(f))}"><code>${esc(f.replace("base:", "emeraude-base/"))}</code></a></td><td><code>${esc(sym)}</code></td></tr>`).join("")}</tbody></table>`;
+}
+const list = items => items && items.length ? `<ul style="margin:0;padding-left:1.1em;display:grid;gap:4px;font-size:0.88rem">${items.map(i => `<li>${md(i)}</li>`).join("")}</ul>` : "";
+const fam = id => FAMILIES.find(f => f.id === id);
+const famChip = id => `<button class="chip" data-family="${id}"><span class="fam f-${id}"></span>${esc(fam(id).l)}</button>`;
+const mib = v => v >= 100 ? Math.round(v).toLocaleString("en") : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : "0";
+const scene = id => SCENES.find(s => s.id === id);
+const liveOf = (sc, id) => (MEASURES[sc] && MEASURES[sc].live[id]) ? MEASURES[sc].live[id] : [0, 0];
+const totalOf = sc => FAMILIES.reduce((t, f) => t + liveOf(sc, f.id)[0], 0);
+
+const state = { view: "resident", sel: null, scene: "atrium" };
+const drawer = document.getElementById("drawer");
+const view = document.getElementById("view");
+function select (sel) { state.sel = sel; renderDrawer(); highlight(); }
+
+/* ---- Drawer ---- */
+function renderDrawer () {
+	const sel = state.sel;
+	let html = "";
+	if ( !sel ) {
+		html = `<div class="d-title"><span class="eyebrow">Nothing selected</span><h2>The idea in one sentence</h2></div>
+			<p>Every GPU allocation says what it is for; the device counts what is alive, what was created and freed, what was uploaded and what the CPU wrote — so the memory is read by family, at rest and in motion.</p>
+			<dl class="kv"><dt>Machine</dt><dd>${esc(MACHINE.gpu)} (${esc(MACHINE.heap)})</dd><dt>Build</dt><dd>${esc(MACHINE.build)}, ${esc(MACHINE.engine)}</dd><dt>Measured</dt><dd>${esc(MACHINE.date)}</dd><dt>How</dt><dd>${md(MACHINE.method)}</dd></dl>
+			<p class="muted">Pick a family, a moment or a step to read what it is, when it exists, and where it lives in the code.</p>`;
+	} else if ( sel.type === "family" ) {
+		const f = fam(sel.id);
+		const rows = SCENES.map(sc => { const [m, n] = liveOf(sc.id, f.id); return `<tr><td>${esc(sc.l)}</td><td class="n">${mib(m)} MiB</td><td class="n">${n}</td></tr>`; }).join("");
+		const moments = MOMENTS.filter(m => m.families.includes(f.id));
+		html = `<div class="d-title"><span class="eyebrow">Memory family</span><h2><span class="fam f-${f.id}"></span>${esc(f.l)}</h2><code>${esc(f.id)}</code></div>
+			<p>${md(f.what)}</p><dl class="kv"><dt>Tagged by</dt><dd>${md(f.set)}</dd><dt>Allocated</dt><dd>${moments.length ? `<div class="chips">${moments.map(m => `<button class="chip" data-moment="${m.id}">${esc(m.l)}</button>`).join("")}</div>` : "—"}</dd></dl>
+			<table><thead><tr><th>Scene</th><th>Live</th><th>Count</th></tr></thead><tbody>${rows}</tbody></table>${codeList(f.code)}`;
+	} else if ( sel.type === "moment" ) {
+		const m = MOMENTS.find(x => x.id === sel.id);
+		html = `<div class="d-title"><span class="eyebrow">${esc(m.when)}</span><h2>${esc(m.l)}</h2></div><p>${md(m.s)}</p>
+			<dl class="kv"><dt>Families</dt><dd>${m.families.length ? `<div class="chips">${m.families.map(famChip).join("")}</div>` : "—"}</dd></dl>${codeList(m.code)}`;
+	} else if ( sel.type === "step" ) {
+		const st = ALLOCATOR.find(x => x.id === sel.id);
+		html = `<div class="d-title"><span class="eyebrow">Step ${ALLOCATOR.indexOf(st) + 1} of ${ALLOCATOR.length}</span><h2>${esc(st.l)}</h2></div><p>${md(st.s)}</p>${list(st.facts)}${codeList(st.code)}`;
+	}
+	drawer.innerHTML = `<div class="pad">${html}</div>`;
+}
+
+/* ---- View: where it lives ---- */
+function renderResident () {
+	const W = 1000, rowH = 34, left = 210, right = 70, top = 34;
+	const max = Math.max(...SCENES.map(sc => Math.max(totalOf(sc.id), sc.budget || 0)));
+	const x = v => left + (v / max) * (W - left - right);
+	const rows = SCENES.map((sc, i) => {
+		const y = top + i * rowH;
+		let acc = 0;
+		const segs = FAMILIES.map(f => {
+			const v = liveOf(sc.id, f.id)[0];
+			if ( v <= 0 ) { return ""; }
+			const x0 = x(acc); acc += v; const w = Math.max(1, x(acc) - x0);
+			return `<rect class="seg fill-${f.id}" data-family="${f.id}" x="${x0.toFixed(1)}" y="${y + 6}" width="${w.toFixed(1)}" height="${rowH - 12}"><title>${esc(fam(f.id).l)}: ${mib(v)} MiB</title></rect>`;
+		}).join("");
+		const budget = sc.budget ? `<line class="budget" x1="${x(sc.budget)}" x2="${x(sc.budget)}" y1="${y + 2}" y2="${y + rowH - 2}"><title>VMA budget ${mib(sc.budget)} MiB</title></line>` : "";
+		return `<text class="g-row-label" x="8" y="${y + rowH / 2 + 4}">${esc(sc.l)}</text>${segs}${budget}<text class="t-muted" x="${x(acc) + 6}" y="${y + rowH / 2 + 4}">${mib(acc)}</text>`;
+	}).join("");
+	const ticks = [0, 2048, 4096, 6144, 8192, 10240, 12288].filter(t => t <= max + 1024).map(t => `<line class="g-grid" x1="${x(t)}" x2="${x(t)}" y1="${top - 6}" y2="${top + SCENES.length * rowH}"/><text class="t-muted" x="${x(t)}" y="${top - 12}" text-anchor="middle">${t / 1024} GiB</text>`).join("");
+	const H = top + SCENES.length * rowH + 10;
+	const sc = state.scene;
+	const famRows = FAMILIES.filter(f => liveOf(sc, f.id)[0] > 0 || f.id === "Unclassified").sort((a, b) => liveOf(sc, b.id)[0] - liveOf(sc, a.id)[0]).map(f => {
+		const [m, n] = liveOf(sc, f.id); const share = totalOf(sc) > 0 ? 100 * m / totalOf(sc) : 0;
+		return `<button class="fam-row" data-family="${f.id}" aria-pressed="false"><span><span class="fam f-${f.id}"></span>${esc(f.l)}</span><span class="n">${mib(m)} MiB</span><span class="n">${share.toFixed(1)} %</span><span class="n opt">${n}</span><span class="n opt">${esc(f.id)}</span></button>`;
+	}).join("");
+	view.innerHTML = `<div class="view-head"><h2>Where it lives</h2><p class="muted">What is resident 10 s after a scene's load, by family. One process per scene, nothing else loaded. The dashed red mark is the budget the driver granted to the process at that moment (VK_EXT_memory_budget): on the 8 GiB card, about 4.6 GiB — the desktop and the other applications on the card held the rest; on the 16 GB unified-memory machine, 12.1 GiB.</p></div>
+		<div class="card pad scroll"><div class="legend">${FAMILIES.filter(f => SCENES.some(s => liveOf(s.id, f.id)[0] > 0)).map(f => `<span><span class="fam f-${f.id}"></span>${esc(f.l)}</span>`).join("")}</div>
+			<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:700px;margin-top:8px">${ticks}${rows}</svg></div>
+		<div class="toolbar">${SCENES.map(s => `<button class="btn" data-scene="${s.id}" aria-pressed="${s.id === sc}">${esc(s.short)}</button>`).join("")}</div>
+		<div class="card"><div class="pad"><b>${esc(scene(sc).l)}</b> <span class="muted">— ${esc(scene(sc).what)}; ${mib(totalOf(sc))} MiB live.</span></div>
+			<div class="fam-row head"><span>Family</span><span class="n">Live</span><span class="n">Share</span><span class="n opt">Count</span><span class="n opt">Enum</span></div>${famRows}</div>`;
+	highlight();
+}
+
+/* ---- View: when it is allocated ---- */
+function renderWhen () {
+	const kinds = [["once", "Once per run", "The device, then the frame's targets (again at each resize)."], ["scene", "Per scene", "While a scene loads and after it, and when it goes."], ["steady", "Every frame", "Once loaded: what the CPU rewrites, and what is allocated and freed again."], ["event", "On an event", "A resize, a capture, a recording."]];
+	view.innerHTML = `<div class="view-head"><h2>When it is allocated</h2><p class="muted">The moments of a run where a family is created, filled or freed. Red: the steady state — what happens at EVERY frame.</p></div>
+		${kinds.map(([k, t, intro]) => `<div class="view-head"><h3>${t}</h3><p class="muted">${intro}</p></div><div class="moments">${MOMENTS.filter(m => m.kind === k).map(m =>
+			`<button class="moment ${k}" data-moment="${m.id}" aria-pressed="false"><span class="when">${esc(m.when)}</span><b>${esc(m.l)}</b>${m.families.length ? `<span class="chips">${m.families.map(f => `<span class="chip"><span class="fam f-${f}"></span>${esc(fam(f).l)}</span>`).join("")}</span>` : ""}</button>`).join("")}</div>`).join("")}`;
+	highlight();
+}
+
+/* ---- View: where it moves ---- */
+function renderMovement () {
+	const sc = state.scene;
+	const mv = (MEASURES[sc] && MEASURES[sc].move) || {};
+	const cell = (v, unit) => v > 0 ? `${mib(v)}${unit}` : "—";
+	const rows = FAMILIES.filter(f => mv[f.id]).map(f => {
+		const m = mv[f.id];
+		const churn = m.createdCount > 0 && f.id !== "Staging";
+		return `<tr><td><button class="chip" data-family="${f.id}"><span class="fam f-${f.id}"></span>${esc(f.l)}</button></td>
+			<td class="n${churn ? " churn" : ""}">${m.createdCount ? `${m.createdCount} / ${m.destroyedCount}` : "—"}</td><td class="n${churn ? " churn" : ""}">${cell(m.createdMiB, " MiB")}</td>
+			<td class="n">${m.uploadCount ? `${m.uploadCount} · ${mib(m.uploadMiB)} MiB` : "—"}</td><td class="n">${m.hostWriteCount ? `${m.hostWriteCount} · ${mib(m.hostWriteMiB)} MiB` : "—"}</td></tr>`;
+	}).join("");
+	const loadRows = FAMILIES.filter(f => MEASURES[sc] && MEASURES[sc].load && MEASURES[sc].load[f.id]).map(f => {
+		const m = MEASURES[sc].load[f.id];
+		return `<tr><td><button class="chip" data-family="${f.id}"><span class="fam f-${f.id}"></span>${esc(f.l)}</button></td><td class="n">${m.createdCount} · ${mib(m.createdMiB)} MiB</td><td class="n">${m.destroyedCount} · ${mib(m.destroyedMiB)} MiB</td><td class="n">${m.uploadCount ? `${m.uploadCount} · ${mib(m.uploadMiB)} MiB` : "—"}</td><td class="n">${m.hostWriteCount ? `${m.hostWriteCount} · ${mib(m.hostWriteMiB)} MiB` : "—"}</td></tr>`;
+	}).join("");
+	view.innerHTML = `<div class="view-head"><h2>Where it moves</h2><p class="muted">The movement of a loaded scene over 5 s, by family, then what its load moved. Red: allocations created and freed while nothing loads — memory moved for no new content.</p></div>
+		<div class="toolbar">${SCENES.map(s => `<button class="btn" data-scene="${s.id}" aria-pressed="${s.id === sc}">${esc(s.short)}</button>`).join("")}</div>
+		<div class="card scroll"><div class="pad"><b>${esc(scene(sc).l)}</b> <span class="muted">— over 5 s, once loaded</span></div>
+			<table><thead><tr><th>Family</th><th>Created / freed</th><th>Created</th><th>Uploaded</th><th>Written by the CPU</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="muted">Nothing moved.</td></tr>`}</tbody></table></div>
+		<div class="card scroll"><div class="pad"><b>Its load</b> <span class="muted">— from the start of the process to 10 s after the load</span></div>
+			<table><thead><tr><th>Family</th><th>Created</th><th>Freed</th><th>Uploaded</th><th>Written by the CPU</th></tr></thead><tbody>${loadRows}</tbody></table></div>`;
+	highlight();
+}
+
+/* ---- View: the allocator ---- */
+function renderAllocator () {
+	view.innerHTML = `<div class="view-head"><h2>The allocator</h2><p class="muted">The path of one allocation, from its creation to the report: who decides its family, where it lands, how it is filled, when it is freed, what is counted.</p></div>
+		<div class="card pad"><div class="flow">${ALLOCATOR.map((st, i) => `<button class="step fs" data-step="${st.id}" aria-pressed="false"><div class="rail"><div class="dot" style="color:var(--accent)"><span>${i + 1}</span></div><div class="stem"></div></div>
+			<div class="body"><div class="h"><b>${esc(st.l)}</b></div><span class="muted">${md(st.s)}</span></div></button>`).join("")}</div></div>`;
+	highlight();
+}
+
+/* ---- View: open points ---- */
+function renderNotes () {
+	const blocks = [["found", "Seen while measuring", "The places where the memory moves or doubles for no new content."], ["limit", "How it is today", "Properties of the design — places where a decision changes the budget."], ["todo", "Rules that keep this page true", "What a change to the engine must do so that the families stay complete."]];
+	view.innerHTML = `<div class="view-head"><h2>Open points</h2><p class="muted">What the measurements show when read whole. A good place to look for what could be improved.</p></div>
+		${blocks.map(([kind, title, intro]) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
+			`<div class="note ${kind === "found" ? "found" : kind === "todo" ? "doc" : "limit"}"><b>${esc(t)}</b><span>${md(d)}</span></div>`).join("")}</div>`).join("")}`;
+}
+
+/* ---- Highlight, routing, events ---- */
+function highlight () {
+	const sel = state.sel;
+	const on = (type, id) => !!sel && sel.type === type && sel.id === id;
+	document.querySelectorAll("#view .fam-row[data-family]").forEach(n => n.setAttribute("aria-pressed", on("family", n.dataset.family)));
+	document.querySelectorAll("#view .seg").forEach(n => { n.classList.toggle("hl", on("family", n.dataset.family)); n.classList.toggle("dim", !!sel && sel.type === "family" && !on("family", n.dataset.family)); });
+	document.querySelectorAll("#view .moment").forEach(n => n.setAttribute("aria-pressed", on("moment", n.dataset.moment)));
+	document.querySelectorAll("#view .step").forEach(n => n.setAttribute("aria-pressed", on("step", n.dataset.step)));
+}
+const VIEWS = { resident: renderResident, when: renderWhen, movement: renderMovement, allocator: renderAllocator, notes: renderNotes };
+function route () {
+	const id = location.hash.slice(1);
+	state.view = VIEWS[id] ? id : "resident";
+	document.querySelectorAll("#tabs a").forEach(a => { if ( a.getAttribute("href") === "#" + state.view ) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); } });
+	VIEWS[state.view]();
+	renderDrawer();
+}
+function act (target) {
+	const hit = name => target.closest(`[data-${name}]`);
+	let n;
+	if ( (n = hit("scene")) ) { state.scene = n.dataset.scene; VIEWS[state.view](); return; }
+	if ( (n = hit("family")) ) { select({ type: "family", id: n.dataset.family }); return; }
+	if ( (n = hit("moment")) ) { select({ type: "moment", id: n.dataset.moment }); return; }
+	if ( (n = hit("step")) ) { select({ type: "step", id: n.dataset.step }); }
+}
+document.addEventListener("click", e => act(e.target));
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

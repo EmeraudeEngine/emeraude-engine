@@ -44,7 +44,7 @@ namespace EmEn::Vulkan
 	 * @note Set on a Buffer or an Image before its creation (setMemoryFamily()), with the static ClassId of the class
 	 * that owns it: the allocator then names the allocation "<Family>/<ClassId>" — in Release too, where the debug
 	 * identifier is empty. An allocation nobody tagged stays Unclassified; a demo sweep must find none.
-	 * Owner decision, 2026-12-01 (item gpu-memory-families-and-movement).
+	 * Owner decision, 2026-12-01 (graphics doc 37 § Memory families; the plan docs/schemas/gpu-memory.html).
 	 */
 	enum class EMEN_API MemoryFamily : uint8_t
 	{
