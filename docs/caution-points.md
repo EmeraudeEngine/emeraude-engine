@@ -9785,3 +9785,23 @@ check the name against the Windows headers** (`CreateWindow`, `GetObject`, `min`
 `MemoryBarrier`…): the failure only shows in a consumer, one repository away, and only on Windows.
 `docs/windows-export-api.md` § 7.
 
+
+## Platform — a Windows checkout under a deep root cannot write the longest docs paths (2026-12-02)
+
+### ⚠️ "Filename too long": git refused three graphics docs on a Windows worktree
+
+**Symptom** (Windows, Git for Windows with `core.longpaths` off, a detached worktree under a deep scratch
+directory): pulling `develop` at `78b1bf5e` failed on three files of
+`docs/subsystems/graphics/13-12-post-processing-effects/` (the `07-`, `20-` and `32-` ones, the files that commit
+changed) with `Filename too long`. The build was not affected: only documentation.
+**Cause.** Without `core.longpaths`, Git for Windows keeps every path under `MAX_PATH` (260 characters with the
+drive and the terminating NUL). The longest paths of the repository are 121 to 123 characters relative to its root,
+all in `docs/subsystems/` (`13-12-post-processing-effects/41-…` and `42-…`, 28 files of 110 or more on 2026-12-02).
+A checkout whose root is deeper than about 135 characters cannot write them; nested in a consumer under
+`dependencies/emeraude-engine/`, the consumer's root must stay under about 106 characters. A pull that changes only
+some of those files fails only on them: a fresh clone under the same root fails on all of them.
+**Fix**, on the Windows side: `git config core.longpaths true` in that clone (or `--global`), or a shorter root
+(a `subst` drive over a deep scratch directory). Nothing was renamed (owner decision, 2026-12-02).
+**Rule**: a new docs file keeps its path under about 110 characters from the repository root — its slug is
+short; a longer title goes in the file's `#` heading, not in its name. The same limit bites the build itself: an
+include path of 263 characters failed with MSVC `C1083` in a worktree with junctioned dependencies (2026-11-27).
