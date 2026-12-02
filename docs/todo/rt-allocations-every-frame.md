@@ -2,7 +2,7 @@
 id: rt-allocations-every-frame
 title: The TLAS build allocates and frees three GPU allocations every frame, even in a scene where nothing moves
 status: open
-priority: unranked
+priority: high
 scope: Vulkan/AccelerationStructureBuilder, Graphics/Renderer (TLAS build)
 opened: 2026-12-01
 tags: [ray-tracing, gpu-memory, allocation, measurement]
@@ -28,6 +28,9 @@ costs CPU time, can fragment the heaps over a long session, and moves memory for
 not change.
 
 ## What remains
+
+Ranked HIGH by the owner on 2026-12-01: "c'est pas bon un alloc à chaque frame".
+
 
 1. Confirm the three allocations per frame (one frame's trace, or the counters divided by the frame count).
 2. The owner chooses — options: keep the instance, backing and scratch buffers per frame in flight and reallocate
