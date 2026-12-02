@@ -46,7 +46,7 @@
 #include "Sync/BufferMemoryBarrier.hpp"
 #include "Sync/Event.hpp"
 #include "Sync/ImageMemoryBarrier.hpp"
-#include "Sync/MemoryBarrier.hpp"
+#include "Sync/GlobalMemoryBarrier.hpp"
 #include "Tracer.hpp"
 #include "Utility.hpp"
 #include "Vulkan/CommandPool.hpp"
@@ -909,7 +909,7 @@ namespace EmEn::Vulkan
 	}
 
 	void
-	CommandBuffer::pipelineBarrier (const Sync::MemoryBarrier & memoryBarrier, VkPipelineStageFlags srcStageMask, VkPipelineStageFlags dstStageMask, VkDependencyFlags dependencyFlags) const noexcept
+	CommandBuffer::pipelineBarrier (const Sync::GlobalMemoryBarrier & memoryBarrier, VkPipelineStageFlags srcStageMask, VkPipelineStageFlags dstStageMask, VkDependencyFlags dependencyFlags) const noexcept
 	{
 		if constexpr ( IsDebug )
 		{

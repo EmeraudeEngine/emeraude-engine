@@ -9765,3 +9765,23 @@ supercar's front wheels stayed held from 0.1 s (0.73-0.8 g). The held case must 
 the ellipse cut the rolling friction to ~0.7 of its own — a spinning tyre transmitted 0.82 × its load instead of 1.17. The
 ellipse goes on the curves' PEAKS; each impulse keeps its slip-dependent bound, taken every sub-step (a light wheel crosses
 its whole curve within one step).
+
+## Vulkan — a public name must not be a Windows macro (2026-12-02)
+
+### ⚠️ `Sync::MemoryBarrier` did not link from a consumer including windows.h first: it is `Sync::GlobalMemoryBarrier` now
+
+`winnt.h` defines `#define MemoryBarrier __faststorefence` (x64; a function-like `MemoryBarrier()` on ARM64). In a
+consumer's translation unit where `windows.h` comes before the engine's headers (a precompiled header pulling it, for
+instance), the class, its forward declaration in `Vulkan/CommandBuffer.hpp` and the call sites all became
+`Sync::__faststorefence`: it compiled, then `CommandBuffer::pipelineBarrier(const Sync::MemoryBarrier &, …)` failed to
+link (`LNK2019` on `…pipelineBarrier(class EmEn::Vulkan::Sync::__faststorefence const &, …)`) although the engine
+library exported the symbol under its real name. The engine never met it: its own translation units do not see
+`windows.h` at that point. Promoting the class to `EMEN_LEAN_API` changed nothing (it is header-only).
+
+Fixed by the name: the class is `Vulkan::Sync::GlobalMemoryBarrier` (`Vulkan/Sync/GlobalMemoryBarrier.hpp`), the
+specification's own term for `VkMemoryBarrier`; no `#undef` in an engine header (it would take a system macro away
+from whoever includes it, and fail again when `windows.h` comes after). **Before naming a public class or function,
+check the name against the Windows headers** (`CreateWindow`, `GetObject`, `min` / `max`, `near` / `far`,
+`MemoryBarrier`…): the failure only shows in a consumer, one repository away, and only on Windows.
+`docs/windows-export-api.md` § 7.
+

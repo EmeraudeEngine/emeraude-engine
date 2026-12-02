@@ -60,7 +60,7 @@ namespace EmEn
 		namespace Sync
 		{
 			class Event;
-			class MemoryBarrier;
+			class GlobalMemoryBarrier;
 			class BufferMemoryBarrier;
 			class ImageMemoryBarrier;
 		}
@@ -495,7 +495,7 @@ namespace EmEn::Vulkan
 			 * @param dstStageMask A bitmask of VkPipelineStageFlagBits specifying the destination stages.
 			 * @param dependencyFlags The dependency flags. Default none.
 			 */
-			void pipelineBarrier (const Sync::MemoryBarrier & memoryBarrier, VkPipelineStageFlags srcStageMask, VkPipelineStageFlags dstStageMask, VkDependencyFlags dependencyFlags = 0) const noexcept;
+			void pipelineBarrier (const Sync::GlobalMemoryBarrier & memoryBarrier, VkPipelineStageFlags srcStageMask, VkPipelineStageFlags dstStageMask, VkDependencyFlags dependencyFlags = 0) const noexcept;
 
 			/**
 			 * @brief Set a pipeline buffer memory barrier.

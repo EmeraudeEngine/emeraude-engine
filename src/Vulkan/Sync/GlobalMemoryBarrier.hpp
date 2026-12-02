@@ -1,5 +1,5 @@
 /*
- * src/Vulkan/Sync/MemoryBarrier.hpp
+ * src/Vulkan/Sync/GlobalMemoryBarrier.hpp
  * This file is part of Emeraude-Engine
  *
  * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
@@ -35,22 +35,25 @@
 namespace EmEn::Vulkan::Sync
 {
 	/**
-	 * @brief The memory barrier class. This is used for synchronize command buffers.
+	 * @brief The global memory barrier class (VkMemoryBarrier). This is used for synchronize command buffers.
+	 * @note Named after the specification's "global memory barrier", and NOT "MemoryBarrier": winnt.h defines a macro
+	 * of that name (`#define MemoryBarrier __faststorefence`), so a consumer whose translation unit includes
+	 * windows.h first saw another class name than the engine library and could not link. See docs/caution-points.md.
 	 * @extends EmEn::Vulkan::AbstractObject This is a sample Vulkan structure.
 	 */
-	class EMEN_API MemoryBarrier final : public AbstractObject
+	class EMEN_API GlobalMemoryBarrier final : public AbstractObject
 	{
 		public:
 
 			/** @brief Class identifier. */
-			static constexpr auto ClassId{"VulkanMemoryBarrier"};
+			static constexpr auto ClassId{"VulkanGlobalMemoryBarrier"};
 
 			/**
 			 * @brief Constructs a memory barrier.
 			 * @param srcAccessMask A bitmask of VkAccessFlagBits specifying a source access mask.
 			 * @param dstAccessMask A bitmask of VkAccessFlagBits specifying a destination access mask.
 			 */
-			MemoryBarrier (VkAccessFlags srcAccessMask, VkAccessFlags dstAccessMask) noexcept
+			GlobalMemoryBarrier (VkAccessFlags srcAccessMask, VkAccessFlags dstAccessMask) noexcept
 			{
 				m_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 				m_barrier.pNext = nullptr;
@@ -64,30 +67,30 @@ namespace EmEn::Vulkan::Sync
 			 * @brief Copy constructor.
 			 * @param copy A reference to the copied instance.
 			 */
-			MemoryBarrier (const MemoryBarrier & copy) noexcept = default;
+			GlobalMemoryBarrier (const GlobalMemoryBarrier & copy) noexcept = default;
 
 			/**
 			 * @brief Move constructor.
 			 * @param copy A reference to the copied instance.
 			 */
-			MemoryBarrier (MemoryBarrier && copy) noexcept = default;
+			GlobalMemoryBarrier (GlobalMemoryBarrier && copy) noexcept = default;
 
 			/**
 			 * @brief Copy assignment.
 			 * @param copy A reference to the copied instance.
 			 */
-			MemoryBarrier & operator= (const MemoryBarrier & copy) noexcept = default;
+			GlobalMemoryBarrier & operator= (const GlobalMemoryBarrier & copy) noexcept = default;
 
 			/**
 			 * @brief Move assignment.
 			 * @param copy A reference to the copied instance.
 			 */
-			MemoryBarrier & operator= (MemoryBarrier && copy) noexcept = default;
+			GlobalMemoryBarrier & operator= (GlobalMemoryBarrier && copy) noexcept = default;
 
 			/**
 			 * @brief Destructs the memory barrier.
 			 */
-			~MemoryBarrier () override
+			~GlobalMemoryBarrier () override
 			{
 				this->setDestroyed();
 			}

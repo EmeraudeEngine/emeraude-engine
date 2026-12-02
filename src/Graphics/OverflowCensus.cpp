@@ -61,7 +61,7 @@
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/Sync/BufferMemoryBarrier.hpp"
-#include "Vulkan/Sync/MemoryBarrier.hpp"
+#include "Vulkan/Sync/GlobalMemoryBarrier.hpp"
 #include "Vulkan/TextureInterface.hpp"
 
 namespace
@@ -935,7 +935,7 @@ namespace EmEn::Graphics
 		 *    COLOR_ATTACHMENT_OUTPUT for the writes and FRAGMENT to chain the final-layout transition;
 		 *  - the grab-pass copy (TRANSFER), the probe atlas (COMPUTE), the reset (TRANSFER). */
 		{
-			const Sync::MemoryBarrier barrier{
+			const Sync::GlobalMemoryBarrier barrier{
 				VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
 				VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
 			};
@@ -1010,7 +1010,7 @@ namespace EmEn::Graphics
 		 * pre-barrier (src COLOR_ATTACHMENT_OUTPUT | FRAGMENT, then TRANSFER), the next probe update (src FRAGMENT |
 		 * COMPUTE). */
 		{
-			const Sync::MemoryBarrier barrier{VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT};
+			const Sync::GlobalMemoryBarrier barrier{VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT};
 
 			commandBuffer.pipelineBarrier(
 				barrier,

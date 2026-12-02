@@ -371,3 +371,9 @@ The genuinely exposed case is the standalone exported RAII holder with no such m
       pass from an application. `ShaderManager` carried no macro at all; it was already pimpl-ready
       (§ 6: out-of-line constructor and destructor, deleted copies). Verified: the application's
       helper links and runs on Windows (RTX 3500 Ada, driver 596.58).
+- [x] **`Sync::MemoryBarrier` renamed `Sync::GlobalMemoryBarrier` (2026-12-02)** — not an export
+      matter, but it surfaces as one: `winnt.h`'s `MemoryBarrier` macro renamed the class in a
+      consumer whose translation units include `windows.h` first, and its `pipelineBarrier()`
+      overload failed with `LNK2019` while the DLL exported it. `docs/caution-points.md`,
+      "Vulkan — a public name must not be a Windows macro".
+

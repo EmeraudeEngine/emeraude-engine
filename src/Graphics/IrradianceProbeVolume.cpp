@@ -73,7 +73,7 @@
 #include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/ShaderStorageBufferObject.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
-#include "Vulkan/Sync/MemoryBarrier.hpp"
+#include "Vulkan/Sync/GlobalMemoryBarrier.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
 
 namespace
@@ -1208,7 +1208,7 @@ namespace EmEn::Graphics
 		 * the ray buffer before this update writes them. A pipeline barrier orders against every
 		 * earlier submission on the queue, which covers the previous frames' readers. */
 		{
-			const Sync::MemoryBarrier barrier{VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
+			const Sync::GlobalMemoryBarrier barrier{VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
 			commandBuffer.pipelineBarrier(barrier, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 		}
 
@@ -1221,7 +1221,7 @@ namespace EmEn::Graphics
 
 		/* Ray buffer written -> read by the blends. */
 		{
-			const Sync::MemoryBarrier barrier{VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT};
+			const Sync::GlobalMemoryBarrier barrier{VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT};
 			commandBuffer.pipelineBarrier(barrier, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 		}
 
@@ -1235,7 +1235,7 @@ namespace EmEn::Graphics
 
 		/* Interior texels written -> read by the border copies. */
 		{
-			const Sync::MemoryBarrier barrier{VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
+			const Sync::GlobalMemoryBarrier barrier{VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
 			commandBuffer.pipelineBarrier(barrier, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 		}
 
@@ -1248,7 +1248,7 @@ namespace EmEn::Graphics
 
 		/* Atlases complete -> sampled by the consumers of this frame (fragment effects, compute). */
 		{
-			const Sync::MemoryBarrier barrier{VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT};
+			const Sync::GlobalMemoryBarrier barrier{VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT};
 			commandBuffer.pipelineBarrier(barrier, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 		}
 	}
