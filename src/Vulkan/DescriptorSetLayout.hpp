@@ -58,7 +58,7 @@ namespace EmEn::Vulkan
 	 * @brief The DescriptorSetLayout class
 	 * @extends EmEn::Vulkan::AbstractDeviceDependentObject This is a device dependant vulkan object.
 	 */
-	class EMEN_API DescriptorSetLayout final : public AbstractDeviceDependentObject
+	class EMEN_LEAN_API DescriptorSetLayout final : public AbstractDeviceDependentObject
 	{
 		public:
 

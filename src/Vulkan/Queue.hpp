@@ -147,7 +147,7 @@ namespace EmEn::Vulkan
 	 * @brief Defines a device working queue.
 	 * @extends EmEn::Vulkan::AbstractObject A queue is directly created by the device, so a simple object is perfect.
 	 */
-	class EMEN_API Queue final : public AbstractObject
+	class EMEN_LEAN_API Queue final : public AbstractObject
 	{
 		public:
 

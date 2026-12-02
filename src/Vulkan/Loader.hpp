@@ -47,7 +47,7 @@ namespace EmEn::Vulkan
 	 * after every Vulkan object, the instance and GLFW are gone.
 	 * @note Single instance per process: volk's function pointers are process-wide.
 	 */
-	class EMEN_API Loader final
+	class EMEN_LEAN_API Loader final
 	{
 		public:
 

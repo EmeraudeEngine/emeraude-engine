@@ -63,7 +63,7 @@ namespace EmEn::Vulkan
 	 * nothing about its sizes.
 	 * @extends EmEn::Vulkan::AbstractDeviceDependentObject This vulkan object needs a device.
 	 */
-	class EMEN_API DescriptorPool final : public AbstractDeviceDependentObject
+	class EMEN_LEAN_API DescriptorPool final : public AbstractDeviceDependentObject
 	{
 		public:
 

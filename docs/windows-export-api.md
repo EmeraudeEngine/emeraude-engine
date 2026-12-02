@@ -364,3 +364,10 @@ The genuinely exposed case is the standalone exported RAII holder with no such m
       is inert). Verified: full cascade (base → engine DLL → projet-alpha) builds and links with
       zero new `EMEN_API` annotations needed — the 2026-07 annotated surface still covers
       everything the consumer references.
+- [x] **Vulkan wrappers for a pass recorded by an embedding application, promoted to
+      `EMEN_LEAN_API` (2026-12-02)** — 16 classes of `src/Vulkan/` and `Saphir::ShaderManager`, each
+      named by the linker of an application forcing LEAN (`LNK1120`, 60 unresolved externals, MSVC
+      14.44); list and reason in `docs/subsystems/vulkan/09-development-patterns.md` § Recording a
+      pass from an application. `ShaderManager` carried no macro at all; it was already pimpl-ready
+      (§ 6: out-of-line constructor and destructor, deleted copies). Verified: the application's
+      helper links and runs on Windows (RTX 3500 Ada, driver 596.58).

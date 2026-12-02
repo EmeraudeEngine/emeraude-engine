@@ -87,7 +87,7 @@ namespace EmEn::Vulkan
 	 * @brief The command buffer wrapper class
 	 * @extends EmEn::Vulkan::AbstractObject This object will use the command pool to get the device.
 	 */
-	class EMEN_API CommandBuffer final : public AbstractObject
+	class EMEN_LEAN_API CommandBuffer final : public AbstractObject
 	{
 		public:
 

@@ -79,7 +79,7 @@ namespace EmEn::Vulkan::Sync
 	 * @brief The synchronization fence class. Fences are designed for GPU-to-CPU synchronization.
 	 * @extends EmEn::Vulkan::AbstractDeviceDependentObject This object needs a device.
 	 */
-	class EMEN_API Fence final : public AbstractDeviceDependentObject
+	class EMEN_LEAN_API Fence final : public AbstractDeviceDependentObject
 	{
 		public:
 

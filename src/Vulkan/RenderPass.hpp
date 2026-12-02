@@ -45,7 +45,7 @@ namespace EmEn::Vulkan
 	 * @brief The render-pass class
 	 * @extends EmEn::Vulkan::AbstractDeviceDependentObject This object needs a device.
 	 */
-	class EMEN_API RenderPass final : public AbstractDeviceDependentObject
+	class EMEN_LEAN_API RenderPass final : public AbstractDeviceDependentObject
 	{
 		public:
 

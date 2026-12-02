@@ -140,3 +140,12 @@ The engine library exports its wrappers, not the Vulkan entry points: an applica
 the entry point from the caller's binary), `pipelineBarrier()` with the `Sync` barriers, and
 `pushConstants(pipelineLayout, stageFlags, offset, size, values)`, added for that use. A vertex buffer is bound as
 a `VertexBufferObject`; a plain `Buffer` has no bind.
+
+On Windows an application forcing the LEAN exports only links against classes marked `EMEN_LEAN_API`
+(`docs/windows-export-api.md` § 2). The wrappers such a pass needs were promoted on 2026-12-02, each one named by
+the application's linker: `Loader`, `Queue`, `CommandPool`, `CommandBuffer`, `AbstractDeviceDependentObject` (the
+inline constructors of the derived wrappers reach it), `ImageView`, `Sampler`, `RenderPass`, `Framebuffer`,
+`GraphicsPipeline`, `ComputePipeline`, `PipelineLayout`, `DescriptorSetLayout`, `DescriptorPool`,
+`VertexBufferObject`, `Sync::Fence`, and `Saphir::ShaderManager` (compiling GLSL at run time). `RenderSubPass`,
+`ShaderModule`, the `Sync` barriers and `Graphics::VertexBufferFormat` were not named: they are used through
+inline code only and stay `EMEN_API`.

@@ -52,7 +52,7 @@ namespace EmEn::Vulkan
 	 * @brief The PipelineLayout class. This class describes all external resources used by shaders, UBO, samples, push_constant, except the VBO.
 	 * @extends EmEn::Vulkan::AbstractDeviceDependentObject This Vulkan object needs a device.
 	 */
-	class EMEN_API PipelineLayout final : public AbstractDeviceDependentObject
+	class EMEN_LEAN_API PipelineLayout final : public AbstractDeviceDependentObject
 	{
 		public:
 

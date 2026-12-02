@@ -52,7 +52,7 @@ namespace EmEn::Vulkan
 	 * @brief The CommandPool class.
 	 * @extends EmEn::Vulkan::AbstractDeviceDependentObject This Vulkan object needs a device.
 	 */
-	class EMEN_API CommandPool final : public AbstractDeviceDependentObject
+	class EMEN_LEAN_API CommandPool final : public AbstractDeviceDependentObject
 	{
 		public:
 

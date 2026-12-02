@@ -26,6 +26,9 @@
 
 #pragma once
 
+/* Project configuration. */
+#include "emeraude_export.hpp"
+
 /* STL inclusions. */
 #include <array>
 #include <cstddef>
@@ -90,7 +93,7 @@ namespace EmEn::Saphir
 	 * @extends EmEn::ServiceInterface This is a service.
 	 * @extends EmEn::Base::ObservableTrait This service is observable.
 	 */
-	class ShaderManager final : public ServiceInterface, public Base::ObservableTrait
+	class EMEN_LEAN_API ShaderManager final : public ServiceInterface, public Base::ObservableTrait
 	{
 		public:
 
