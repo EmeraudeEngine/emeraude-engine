@@ -1,0 +1,52 @@
+# docs/rundb/ — one file, one run
+
+The engine's run database: one Markdown file per measurement or validation run (performance, memory, a peer's
+verification on another machine, an A/B between GPUs, drivers, lanes or settings), re-readable months later — which
+build, which machine, which driver, which numbers. A run grows obsolete as the code changes; the drift between runs is
+what reveals the points of attention.
+
+## The rule
+
+- **One file = one run.** Name: `YYYY-MM-DD-<platform>-<subject>.md`, lowercase kebab-case. `<platform>` is the
+  hardware under test (`rtx-3070-ti`, `rtx-3500-ada`, `apple-m6`, `uhd-770`, `rpi5`), or `multi` for an A/B across
+  several.
+- **Machines are described by their hardware only**: CPU, RAM, GPU, OS, driver. Never a host name, a login, a person's
+  name, a LAN address or a user path. This repository is public: never a downstream application's name either.
+- **Frozen once written**: never edited, never deleted. A newer run on the same subject names the old one in
+  `supersedes:`; a mistake found later is a NEW run file that says so.
+- **A measurement is a Release build**, on every OS. A routine green test suite or a plain build gets no file.
+- **The rundb is history, not knowledge**: a trap or a decision a run reveals is ALSO written into the topic document
+  or `docs/caution-points.md`, which link back to the run file.
+- English only.
+
+## Front-matter (mandatory)
+
+```yaml
+---
+id: 2026-12-01-rtx-3070-ti-lighting-lanes-cost   # == file name
+title: What each lighting lane costs, scene by scene
+date: 2026-12-01
+kind: measurement            # measurement | validation | ab | test-series
+machines:                    # one entry per machine, hardware only
+  - hardware: "Intel Core i9-14900K, 128 GB, NVIDIA GeForce RTX 3070 Ti 8 GB"
+    os: "Debian 13, Linux 7.2"
+    driver: "NVIDIA 620.70.10"
+build: Release
+heads:                       # every repository involved, read from git log -1
+  emeraude-engine: develop@<sha>
+  emeraude-base: develop@<sha>
+idle: true
+supersedes: []
+tags: []
+---
+```
+
+Body: `# <title>`, then **Goal**, **Setup** (exact commands, arguments, settings that differ from the defaults, scene,
+duration), **Results** (the raw numbers, exact trace lines), **Observations**, **References** (items, commits, topic
+documents, earlier runs).
+
+## The runs
+
+| Run | Subject |
+|---|---|
+| [`2026-12-01-rtx-3070-ti-lighting-lanes-cost.md`](2026-12-01-rtx-3070-ti-lighting-lanes-cost.md) | What each lighting lane costs (GPU time per zone, memory per occupant) in seven scenes, launched `Auto` and `ScreenSpace` |

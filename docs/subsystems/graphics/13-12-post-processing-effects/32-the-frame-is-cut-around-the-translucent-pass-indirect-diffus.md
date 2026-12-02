@@ -10,8 +10,10 @@
 > under RTGI, the watch dial behind its crystal received no indirect light AT ALL (measured:
 > −6.11 on the dial vs −4.64 on the opaque case, RTGI minus no-GI, before the cut).
 >
-> **The mechanism.** `EffectSlot::isPreTranslucencySlot()` names the slots that run early — ONLY
-> `IndirectDiffuse`. `PostProcessStack::hasEnabledPreTranslucencyEffect()` says whether a frame
+> **The mechanism.** `EffectSlot::isPreTranslucencySlot()` names the slots that run early —
+> `IndirectDiffuse`, and `ContactShadows` since it moved first in the chain (an occlusion of the direct light must
+> land before the indirect diffuse; this line said "ONLY `IndirectDiffuse`" until 2026-12-01).
+> `PostProcessStack::hasEnabledPreTranslucencyEffect()` says whether a frame
 > has anything to cut. `Renderer::renderFrameWithInternal()` cuts the frame when that is true AND
 > the frame contains TranslucentGB objects:
 > ```
@@ -21,7 +23,7 @@
 >   → material grab pass (now carries the indirect diffuse)  →  TranslucentGB pass
 >   → PostProcessor::recordBlit  →  executeIndirectPostProcessEffects(PostTranslucency)  →  composite
 > ```
-> An uncut frame (no glass, or no enabled indirect-diffuse effect) runs `ChainPhase::Whole`
+> An uncut frame (no glass, or no enabled pre-translucency effect) runs `ChainPhase::Whole`
 > exactly as before and pays nothing new.
 >
 > - ⚠️ **Only the indirect diffuse moves forward.** The ambient occlusion stays in the closing

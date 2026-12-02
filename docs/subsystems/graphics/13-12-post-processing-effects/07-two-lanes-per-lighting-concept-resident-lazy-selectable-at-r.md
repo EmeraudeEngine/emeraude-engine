@@ -88,3 +88,18 @@ console tree from there would race the main thread reading it.
 owns their lifetime). The console reports them from the effect's own state and labels them
 `camera-owned`; reading them from the selection indices made it print `ToneMapping: off` on a
 visibly tone-mapped frame.
+
+**What each lane costs (measured 2026-12-01, Release, RTX 3070 Ti, 1280 × 720; run file
+[`docs/rundb/2026-12-01-rtx-3070-ti-lighting-lanes-cost.md`](../../../rundb/2026-12-01-rtx-3070-ti-lighting-lanes-cost.md),
+drawn in [`docs/schemas/lighting-lanes.html`](../../../schemas/lighting-lanes.html)).** Seven scenes, the four concepts
+on: neither lane is always the cheaper one — the traced lane costs less on `reflexion-debug` and `water-world`, about
+the same on `global-illumination`, and up to +8.5 ms on `sponza`, where `RTGIEffect/trace` alone takes 8.6 ms. The
+occupants' targets are 83.5 MiB (screen space) and 47.7 MiB (traced) at 1280 × 720, and both stay after a switch
+(creation is lazy, never undone).
+
+> [!WARNING]
+> **Under `Auto`, the screen-space lane still pays for the traced one.** Residency being session-constant, the
+> renderer keeps rebuilding the TLAS and refreshing the probe volume every frame while the screen-space lane is
+> selected — 0.38 to 1.95 ms per frame for no reader — and the structures stay resident (863 MiB on `sponza`).
+> Nothing but the four traced occupants and the probe volume issues ray queries (checked 2026-12-01). Only a
+> `ScreenSpace` launch avoids it. Open decision: item `rt-infrastructure-paid-on-the-screen-space-lane`.

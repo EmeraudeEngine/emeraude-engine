@@ -23,9 +23,11 @@ Measured on `global-illumination` (same pose, left wall bit-stable as the exposu
 the parity: the slot added **+34.1** of mean luminance in the ray-traced lane and **+1.2** in the
 screen-space one; the shadowed right wall read 84 under RTGI and **0.0** under SSGI. What remains
 after the parity is the structural screen-space ceiling — an off-screen surface carries no light —
-and nothing else. ⚠️ SSGI still has **no sky term**, on purpose (§ *Indirect-diffuse OWNERSHIP*
-above): a screen-space miss is "no information", not "open sky". Do not close the residual gap by
-adding one.
+and nothing else. ⚠️ SSGI's TRACE still returns **no sky on a miss**, on purpose (§ *Indirect-diffuse
+OWNERSHIP* above): a screen-space miss is "no information", not "open sky". Do not close the residual
+gap by adding one. Its sky term comes from elsewhere since Sep 2026: the GTAO horizon search's
+visibility × the irradiance cubemap (§ *The screen-space sky visibility*). This paragraph said "SSGI
+still has no sky term" until 2026-12-01, which that pass had made false.
 
 > [!CAUTION]
 > ⚠️ **projet-alpha does not reset its settings on a version bump.** A `settings.json` written under

@@ -47,6 +47,7 @@ foundation library [emeraude-base](dependencies/emeraude-base/AGENTS.md) (`EmEn:
 | OS-specific code | [`src/PlatformSpecific/AGENTS.md`](src/PlatformSpecific/AGENTS.md) |
 | Core lifecycle, tracer, source tree | [`src/AGENTS.md`](src/AGENTS.md) |
 | clang-tidy results and on-purpose findings (zero NEW finding per change) | [`docs/static-analysis-ledger.md`](docs/static-analysis-ledger.md) |
+| Measurement and validation runs, one file each (build, hardware, driver, heads, raw numbers; frozen once written) | [`docs/rundb/README.md`](docs/rundb/README.md) |
 | Foundation (math, image/audio/mesh factories, I/O, unit tests) | [`dependencies/emeraude-base/AGENTS.md`](dependencies/emeraude-base/AGENTS.md) |
 | Every other topic document (coordinate system, pipeline cache, exports, PCH…) | [`docs/agents/11-7-documentation-index.md`](docs/agents/11-7-documentation-index.md) |
 

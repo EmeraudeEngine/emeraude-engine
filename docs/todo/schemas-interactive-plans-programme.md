@@ -24,6 +24,9 @@ ledger) were approved by the owner on 2026-12-01 ("le plan est génial ! J'adore
 be ranked by the owner:
 
 1. **The lighting family and its two lanes** — screen space and ray tracing, who occupies which slot, what switches live.
+    WRITTEN 2026-12-01 (`lighting-lanes.html`, costs measured: run `docs/rundb/2026-12-01-rtx-3070-ti-lighting-lanes-cost.md`),
+    awaiting the owner's reading; the owner asked it to support four decisions: what is worth its cost, the choice of
+    the lane, what the lanes share, where a new effect plugs in.
 2. The photometric chain — from the scene's nits to the screen: exposure, metering, tone mapping, HDR.
 3. Shadows — cascades, classic maps, traced shadows, and who chooses which.
 4. The lifecycle of a resource — request, asynchronous load, dependencies, upload, release.

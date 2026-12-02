@@ -1,0 +1,873 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emeraude Lighting Lanes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<!--
+	The lighting family and its two lanes, on one page, for a human reader. Six views: the four slots and who occupies
+	them in each lane; how the lane is chosen (at launch, live, every frame); what each lane costs, MEASURED scene by
+	scene; what the two lanes share; where a new effect plugs in; the open points.
+	Engine only: an application appears as the settings it writes and the console commands it sends, nothing more.
+
+	MAINTENANCE: this file is documentation like any other docs/ file (docs/schemas/README.md). The DATA section of the
+	script is the map: CONCEPTS (the lighting slots, in chain order), LANES, OCCUPANTS (who fills a slot in a lane, what
+	it reads and declares), LAUNCH (the lane setting's values), CHOICE (how the lane is chosen), SHARED (what the lanes
+	share), PLUG (where a new effect plugs in), SCENES and COSTS (measured with the GPU profiler and the memory ledger),
+	NOTES. A change to a lighting slot, to an occupant (added, removed, its inputs, its combine or denoise contract, its
+	targets), to the lane selection or its fallback, to the residency, or to the shared passes updates that data in the
+	same session; a new measurement replaces COSTS with its date. Code references are SYMBOLS (file + function), never
+	line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
+	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day.
+	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
+	(.claude/skills/engine-schemas/, plan sheet plans/lighting-lanes.md).
+-->
+<style>
+	/* Layout: sticky tab bar; a view area beside a detail drawer (stacked under 1100 px). Every view is drawn from the same data. */
+	:root {
+		--bg: #f3f6f4;
+		--surface: #ffffff;
+		--sunk: #e8eeeb;
+		--fg: #142019;
+		--muted: #59675f;
+		--faint: #a9b7b0;
+		--line: #d0dbd5;
+		--accent: #0a7a54;
+		--accent-soft: #d8f0e5;
+		--hook: #9a5b00;
+		--hook-soft: #fcefd5;
+		--fatal: #b42318;
+		--fatal-soft: #fde6e3;
+		--warn: #946200;
+		--warn-soft: #fbf1d3;
+		--info: #3b5e8c;
+		--info-soft: #e1eaf6;
+		--t-main: #0a7a54;
+		--t-logic: #2a5db5;
+		--t-render: #7b3cb3;
+		--t-pool: #b3561a;
+		--t-own: #52615a;
+		--sel: #e0a100;
+		--font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+		--font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+		--font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) {
+			--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+			--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+			--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+			--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+			color-scheme: dark;
+		}
+	}
+	:root[data-theme="dark"] {
+		--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+		--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+		--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+		--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+		color-scheme: dark;
+	}
+	* { box-sizing: border-box; }
+	html { scroll-padding-top: 64px; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.55 var(--font-body); }
+	body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+	.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+	.inner { max-width: 1560px; margin: 0 auto; }
+	h1, h2, h3, h4 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+	h1 { font-size: 1.7rem; letter-spacing: -0.01em; }
+	h2 { font-size: 1.2rem; }
+	h3 { font-size: 1rem; }
+	h4 { font-size: 0.9rem; }
+	p { margin: 0; max-width: 78ch; }
+	code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+	a { color: var(--accent); }
+	:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+	.eyebrow { font: 600 0.7rem/1 var(--font-body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+	.muted { color: var(--muted); }
+
+	header.top { padding-block: 22px 14px; }
+	header.top .inner { display: grid; gap: 8px; }
+	nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+	nav.tabs .inner { display: flex; gap: 2px; overflow-x: auto; }
+	nav.tabs a { flex: none; text-decoration: none; color: var(--muted); font: 500 0.88rem/1 var(--font-body); padding: 14px 12px 12px; border-bottom: 3px solid transparent; }
+	nav.tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+	nav.tabs a:hover { color: var(--fg); }
+
+	.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding-block: 20px 60px; align-items: start; }
+	.view { display: grid; gap: 16px; min-width: 0; }
+	.view-head { display: grid; gap: 6px; }
+	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+	.scroll { overflow-x: auto; }
+	.pad { padding: 14px 16px; }
+	.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	.btn { all: unset; cursor: pointer; font: 500 0.82rem/1 var(--font-body); padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+	.btn:hover { border-color: var(--accent); }
+	.btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+	.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); align-items: center; }
+	.sw { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+	/* Drawer. */
+	aside.drawer { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 62px); max-height: calc(100vh - 80px); overflow-y: auto; }
+	aside.drawer .pad { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+	aside.drawer table { table-layout: fixed; }
+	aside.drawer table code { overflow-wrap: anywhere; }
+	aside.drawer td:last-child { width: 92px; }
+	.d-title { display: grid; gap: 4px; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chip { all: unset; cursor: pointer; font: 500 0.76rem/1.2 var(--font-mono); padding: 5px 7px; border-radius: 5px; background: var(--sunk); }
+	.chip:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+	.kv { display: grid; grid-template-columns: 6.8em minmax(0, 1fr); gap: 6px 10px; font-size: 0.88rem; margin: 0; }
+	.kv dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 3px; }
+	.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+	.inside { display: grid; gap: 8px; }
+	.inside details { border-top: 1px solid var(--line); padding-top: 6px; }
+	.inside summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; }
+	.inside ul { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.84rem; }
+	.badge { display: inline-block; font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+	.b-fatal { background: var(--fatal-soft); color: var(--fatal); }
+	.b-warn { background: var(--warn-soft); color: var(--warn); }
+	.b-error { background: var(--info-soft); color: var(--info); }
+	.b-hook { background: var(--hook-soft); color: var(--hook); }
+	.b-race { background: var(--fatal-soft); color: var(--fatal); }
+	.thread { display: inline-flex; align-items: center; gap: 5px; font: 500 0.75rem/1 var(--font-mono); white-space: nowrap; }
+	.thread::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+	.th-main { color: var(--t-main); } .th-logic { color: var(--t-logic); } .th-render { color: var(--t-render); } .th-pool { color: var(--t-pool); } .th-own { color: var(--t-own); } .th-any { color: var(--muted); }
+
+	/* SVG views. */
+	svg { display: block; font-family: var(--font-mono); }
+	svg text { fill: var(--fg); font-size: 11px; }
+	svg .t-muted { fill: var(--muted); }
+	svg .clickable { cursor: pointer; }
+	.g-band { fill: var(--sunk); }
+	.g-band-alt { fill: var(--surface); }
+	.g-band-label { font: 600 10.5px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; fill: var(--muted); }
+	.g-row-label { font-size: 11px; }
+	.g-group { font: 600 10px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.g-grid { stroke: var(--line); stroke-width: 1; }
+	.bar-primary { fill: var(--accent); }
+	.bar-secondary { fill: var(--info); }
+	.bar-sub { fill: var(--info); fill-opacity: 0.55; }
+	.bar-app { fill: var(--hook); }
+	.bar-thread-main { fill: var(--t-main); } .bar-thread-logic { fill: var(--t-logic); } .bar-thread-render { fill: var(--t-render); }
+	.bar-thread-pool { fill: var(--t-pool); } .bar-thread-own { fill: var(--t-own); }
+	.bar-optional { fill-opacity: 0.3; stroke-dasharray: 3 2; stroke-width: 1.2; stroke: var(--t-own); }
+	.mk-hook { fill: var(--hook); }
+	.mk-notify { fill: var(--accent); }
+	.mk-mark { fill: var(--muted); }
+	.cursor { stroke: var(--sel); stroke-width: 2; }
+	.col-hit { fill: transparent; cursor: pointer; }
+	.col-hit:hover { fill: var(--sel); fill-opacity: 0.15; }
+	.row-hit { fill: transparent; cursor: pointer; }
+	.row-hit:hover { fill: var(--accent); fill-opacity: 0.07; }
+	.row-hit.row-sel { fill: var(--sel); fill-opacity: 0.2; }
+
+	.n-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+	.n-label { font: 600 12px var(--font-body); }
+	.n-sub { font-size: 9.5px; fill: var(--muted); }
+	.node { transition: opacity 0.25s; }
+	.node.unborn { opacity: 0.3; }
+	.node.unborn .n-box { stroke-dasharray: 4 3; }
+	.node.alive .n-box { stroke: var(--accent); }
+	.node.now .n-box { stroke: var(--sel); stroke-width: 3; fill: var(--accent-soft); }
+	.node.dead { opacity: 0.25; }
+	.node.dead .n-box { fill: var(--sunk); }
+	.node.selected .n-box { stroke: var(--sel); stroke-width: 3.5; }
+	.edge { fill: none; stroke: var(--faint); stroke-width: 1.3; }
+	.edge.ps { stroke-opacity: 0.5; stroke-dasharray: 2 3; }
+	.edge.back { stroke: var(--warn); stroke-width: 2; }
+	.edge.hl { stroke: var(--sel); stroke-width: 2.6; stroke-opacity: 1; }
+	.tdot { stroke: var(--surface); stroke-width: 1.5; }
+	.tdot.unborn, .tdot.dead { fill: var(--line); } .tdot.alive { fill: var(--t-own); } .tdot.now { fill: var(--sel); }
+	.ps-box { fill: var(--sunk); stroke: var(--line); }
+
+	.m-line { fill: none; stroke-width: 7; stroke-linecap: round; }
+	.m-main { stroke: var(--t-main); } .m-logic { stroke: var(--t-logic); } .m-render { stroke: var(--t-render); } .m-pool { stroke: var(--t-pool); } .m-own { stroke: var(--t-own); }
+	.m-loop { fill: none; stroke-width: 2; stroke-dasharray: 4 4; }
+	.st { fill: var(--surface); stroke: var(--fg); stroke-width: 2.2; }
+	.st.hl { fill: var(--sel); }
+	.st-label { font-size: 10px; }
+	.sync-path { fill: none; stroke: var(--fg); stroke-width: 1.2; stroke-dasharray: 5 3; opacity: 0.28; }
+	.sync-path.hl { stroke: var(--sel); opacity: 1; stroke-width: 2.8; }
+	.sync-badge { fill: var(--fg); }
+	.sync-badge.hl { fill: var(--sel); }
+	.sync-badge-text { fill: var(--bg); font: 600 9.5px var(--font-body); pointer-events: none; }
+	.m-seg { font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.m-seg-line { stroke: var(--line); stroke-dasharray: 2 4; }
+	.m-lane-label { font: 600 11px var(--font-body); }
+
+	/* Lists. */
+	.sync-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+	.sync-item { all: unset; cursor: pointer; display: grid; gap: 4px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
+	.sync-item:hover, .sync-item[aria-pressed="true"] { border-color: var(--sel); }
+	.sync-item b { font-family: var(--font-display); }
+	.flow { display: grid; }
+	.fs { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.fs .rail { display: grid; justify-items: center; grid-template-rows: auto 1fr; }
+	.fs .dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: currentColor; }
+	.fs .dot span { color: var(--bg); font: 600 0.75rem var(--font-mono); }
+	.fs .stem { width: 3px; background: var(--line); min-height: 18px; }
+	.fs:last-child .stem { display: none; }
+	.fs .body { padding-bottom: 14px; display: grid; gap: 3px; min-width: 0; font-size: 0.9rem; }
+	.fs .body .h { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+	.fs .hand { font-size: 0.8rem; color: var(--muted); border-left: 2px dashed var(--line); padding-left: 8px; margin-top: 4px; }
+	.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+	.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+	.svc { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.svc:hover, .svc[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+	.svc-card[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card .head { all: unset; cursor: pointer; display: grid; gap: 4px; }
+	.svc-card .head:hover b { text-decoration: underline; }
+	.svc-card details { border-top: 1px solid var(--line); padding-top: 5px; }
+	.svc-card summary { cursor: pointer; font-weight: 600; font-size: 0.84rem; }
+	.svc-card summary small { font-weight: 400; color: var(--muted); }
+	.svc-card ul { margin: 4px 0 2px; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.82rem; }
+	.notes { display: grid; gap: 10px; }
+	.note { border-left: 3px solid var(--warn); padding: 10px 14px; display: grid; gap: 4px; background: var(--surface); border-radius: 0 8px 8px 0; }
+	.note.race { border-left-color: var(--fatal); }
+	.stopdoors { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+	.door { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 4px; align-content: start; font-size: 0.84rem; }
+	.door b { font-family: var(--font-display); font-size: 0.95rem; }
+	table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+	th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { font: 600 0.7rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunk); }
+	td.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.caption { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 0.9rem; min-height: 2.6em; margin-top: 10px; }
+	input[type="range"] { flex: 1 1 200px; accent-color: var(--accent); }
+
+	@media (max-width: 1100px) {
+		.layout { grid-template-columns: minmax(0, 1fr); }
+		aside.drawer { position: static; max-height: none; }
+	}
+	@media (max-width: 560px) {
+		.flows { grid-template-columns: minmax(0, 1fr); }
+		.kv { grid-template-columns: minmax(0, 1fr); }
+	}
+	@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+	/* ---- Lighting lanes: the additions to the shared visual language. ---- */
+	.ln-ss { --ln: var(--info); --ln-soft: var(--info-soft); }
+	.ln-rt { --ln: var(--t-render); --ln-soft: color-mix(in srgb, var(--t-render) 16%, var(--surface)); }
+	.lane-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ln); vertical-align: -1px; margin-right: 6px; }
+	.slots { display: grid; grid-template-columns: minmax(170px, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: stretch; }
+	.slots .colhead { font: 600 0.72rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 0 4px; display: flex; align-items: center; gap: 6px; }
+	.concept { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 4px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--sunk); }
+	.concept:hover { border-color: var(--accent); }
+	.concept[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--sel); }
+	.concept .ord { font: 600 0.72rem/1 var(--font-mono); color: var(--muted); }
+	.concept b { font-family: var(--font-display); font-size: 1rem; }
+	.occ { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 6px; align-content: start; padding: 11px 13px; border: 1px solid var(--line); border-left: 5px solid var(--ln); border-radius: 10px; background: var(--surface); min-width: 0; }
+	.occ:hover { border-color: var(--ln); }
+	.occ[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--sel); }
+	.occ b { font-family: var(--font-display); }
+	.occ .sub { font-size: 0.8rem; color: var(--muted); }
+	.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+	.tag { font: 500 0.68rem/1.2 var(--font-body); padding: 3px 6px; border-radius: 4px; background: var(--sunk); color: var(--fg); white-space: nowrap; }
+	.tag.t-flush { background: var(--warn-soft); color: var(--warn); }
+	.tag.t-own { background: var(--accent-soft); color: var(--accent); }
+	.tag.t-rt { background: var(--ln-soft); color: var(--ln); }
+	.tag.t-need { background: var(--hook-soft); color: var(--hook); }
+	.groups { display: grid; gap: 10px; }
+	.grouprow { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: center; }
+	.grouprow .gl { font: 600 0.8rem/1.2 var(--font-body); }
+	.gchain { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+	.gbox { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px 8px; border: 1.5px dashed var(--ln); border-radius: 8px; }
+	.gbox .cmb { font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-left: 4px; }
+	.flushmark { font: 600 0.7rem/1 var(--font-mono); color: var(--warn); }
+	.phase { display: grid; gap: 8px; }
+	.scope { font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+	.scope.both { background: var(--accent-soft); color: var(--accent); }
+	.scope.rt { background: color-mix(in srgb, var(--t-render) 16%, var(--surface)); color: var(--t-render); }
+	.scope.ss { background: var(--info-soft); color: var(--info); }
+	.shared-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+	.shared { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.shared:hover { border-color: var(--accent); }
+	.shared[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--sel); }
+	.shared b { font-family: var(--font-display); }
+	.shared .cost { font: 500 0.78rem/1.3 var(--font-mono); color: var(--muted); }
+	.bar-base { fill: var(--faint); }
+	.bar-ss { fill: var(--info); }
+	.bar-rt { fill: var(--t-render); }
+	.bar-infra { fill: var(--fatal); }
+	.tick { fill: var(--fg); }
+	td.ss-col { box-shadow: inset 3px 0 0 var(--info); }
+	td.rt-col { box-shadow: inset 3px 0 0 var(--t-render); }
+	td.best { font-weight: 600; }
+	.step { all: unset; cursor: pointer; box-sizing: border-box; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.step:hover .body b { color: var(--accent); }
+	.step[aria-pressed="true"] .body { background: var(--accent-soft); border-radius: 8px; }
+	.lanecard { display: grid; gap: 6px; align-content: start; }
+	.yes { color: var(--accent); font-weight: 600; }
+	.cond { color: var(--warn); font-weight: 600; }
+	@media (max-width: 760px) {
+		.slots { grid-template-columns: minmax(0, 1fr); }
+		.slots .colhead.lanehead { display: none; }
+		.grouprow { grid-template-columns: minmax(0, 1fr); }
+	}
+</style>
+</head>
+<body>
+<header class="top gutter">
+	<div class="inner">
+		<span class="eyebrow">emeraude-engine · docs · schemas</span>
+		<h1>Emeraude Lighting Lanes</h1>
+		<p class="muted">Four lighting concepts — contact shadows, indirect diffuse, reflections, ambient occlusion — each
+			filled by one of two implementations: a screen-space one that reads only the frame's images, a ray-traced one
+			that traces the scene. Which lane runs, what each costs (MEASURED), what the two share, and where a new effect
+			plugs in. Pick a slot, an occupant, a step or a shared part: its details open beside it. Written from the code
+			on 2026-12-01; references are symbols, search them.</p>
+	</div>
+</header>
+<nav class="tabs gutter" aria-label="Views">
+	<div class="inner" id="tabs">
+		<a href="#slots">The four slots</a>
+		<a href="#choice">Choosing the lane</a>
+		<a href="#cost">What it costs</a>
+		<a href="#shared">What they share</a>
+		<a href="#plug">A new effect</a>
+		<a href="#notes">Open points</a>
+	</div>
+</nav>
+<div class="gutter">
+	<div class="inner layout">
+		<main class="view" id="view"></main>
+		<aside class="drawer card" id="drawer" aria-live="polite"></aside>
+	</div>
+</div>
+<script>
+"use strict";
+/* =====================================================================================================================
+ * DATA — the map. Every view is drawn from these constants. Code references are [file, symbol] ("base:" = the
+ * foundation library); the checker verifies them, and reads the occupants' declarations from their headers.
+ * ===================================================================================================================== */
+
+/* The machine and the method of every figure on this page. */
+const MACHINE = {
+	gpu: "NVIDIA GeForce RTX 3070 Ti, 8 GB (driver 620.70.10)",
+	host: "Intel Core i9-14900K (32 threads), 128 GB, Debian 13 (Linux 7.2), otherwise idle",
+	build: "Release, window-less 1280 × 720 (the headless swap-chain); no validation layer during the timings (0 VUID in every run)",
+	engine: "engine 1.4.0 (develop f3377554)",
+	date: "2026-12-01",
+	method: "One process per scene and per launch lane, the GPU profiler on. 10 s after the load: 6 s of timings with the four concepts off; then each screen-space occupant selected (`select(slot, label)`), the memory ledger read 3 s after each, and 6 s of timings; then the same for the ray-traced occupants. A zone's cost per frame = its average × its samples ÷ the frames, so a zone recorded three times per frame counts three times.",
+	settings: "A development settings file, not the engine's defaults: the four concepts off at launch (the base frame has none), every effect's own parameters as that file holds them, the same file for every scene and lane. Launched once with the lane `Auto` (both lanes resident) and once with `ScreenSpace` (no ray tracing at all)."
+};
+
+/* The lighting slots (EffectSlot, the members of isLightingSlot()), IN CHAIN ORDER. `pre`: a pre-translucency slot
+ * (isPreTranslucencySlot()). `key`: the concept's gate; `def`: its default [high-quality profile, plain profile]. */
+const CONCEPTS = [
+	{ id: "ContactShadows", l: "Contact shadows", pre: true,
+		s: "Fine-detail shadowing of the DIRECT light: a short ray from the surface toward the main light.",
+		why: "First of the scene phase. A combine group applies its members to ONE running colour, in slot order: a contact shadow must darken the raster's direct light only — placed after the indirect terms it darkened the bounced light and the reflections too, which no light transport justifies. Pre-translucency, so that on a frame with glass it still lands before the translucent pass.",
+		key: "Core/Graphics/PostProcessing/ContactShadows/Enabled", def: [true, true],
+		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot::ContactShadows"], ["src/Graphics/EffectSlot.hpp", "isPreTranslucencySlot()"]] },
+	{ id: "IndirectDiffuse", l: "Indirect diffuse", pre: true,
+		s: "The light the scene bounces, and the sky's light with its visibility.",
+		why: "Before the reflections, and that is a correctness requirement: the screen-space reflections sample the chain colour to see what a reflected ray sees, so the indirect light must already be in it. An occupant that OWNS the indirect diffuse switches the raster's diffuse IBL leg off — a reflection sampled before it would carry no sky light at all.",
+		key: "Core/Graphics/PostProcessing/IndirectDiffuse/Enabled", def: [true, false],
+		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot::IndirectDiffuse"]] },
+	{ id: "Reflections", l: "Reflections", pre: false,
+		s: "What a mirror-like or glossy surface reflects.",
+		why: "After everything that lights what it reflects: the screen-space occupant reads the chain colour itself.",
+		key: "Core/Graphics/PostProcessing/Reflections/Enabled", def: [true, false],
+		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot::Reflections"]] },
+	{ id: "AmbientOcclusion", l: "Ambient occlusion", pre: false,
+		s: "How much of the surrounding light a crease or a corner cannot receive.",
+		why: "Last of the four, load-bearing in both directions: its snippet is a global multiply, so everything before it is attenuated — the direct light, the indirect diffuse AND the reflections. Placed before the indirect diffuse it left the GI untouched; placed before the reflections it let traced reflections shine at full strength inside creases (bright patches on the atrium the day the slots landed).",
+		key: "Core/Graphics/PostProcessing/AmbientOcclusion/Enabled", def: [true, true],
+		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot::AmbientOcclusion"], ["src/Graphics/EffectSlot.hpp", "isLightingSlot()"]] }
+];
+
+/* The two lanes. An occupant belongs to the ray-traced lane if and only if requiresRayTracing() is true, which
+ * AbstractRayTracedEffect answers `final`. */
+const LANES = {
+	ss: { l: "Screen space", base: "IndirectPostProcessEffect",
+		s: "Reads only the frame's own images — the G-buffer and the chain colour. What is off screen, or hidden behind the first surface, does not exist for it. Every device runs it; it is always filed.",
+		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "IndirectPostProcessEffect"]] },
+	rt: { l: "Ray tracing", base: "AbstractRayTracedEffect",
+		s: "Traces the scene's acceleration structure with ray queries: it sees off screen and behind. Filed only when the ray-tracing service is usable — the device can trace AND the launch lane is `Auto` or `RayTracing`. Every traced effect shares four descriptor sets: what the frame traces (0), its own inputs (1), the bindless textures (2), the radiance cache (3).",
+		code: [["src/Graphics/AbstractRayTracedEffect.hpp", "AbstractRayTracedEffect"], ["src/Graphics/AbstractRayTracedEffect.hpp", "bindTraceSets()"]] }
+};
+
+/* The G-buffer inputs an occupant can declare (requiresX()), in the order of the table. */
+const INPUTS = [["depth", "Depth"], ["normals", "Normals"], ["material", "MaterialProperties"], ["albedo", "Albedo"], ["hdr", "HDR"], ["velocity", "Velocity"]];
+
+/* Who fills a slot in a lane. Keyed by the occupant's label (its ClassId: what `select(slot, label)`, getStatus and the
+ * GPU profiler's zones name it). `reads`: the inputs it declares unconditionally; `readsIf`: those it declares under a
+ * parameter. `needs`: what canOccupantRun() checks beyond the lane (`light` = a main light). `upstream`: its passes
+ * sample the chain colour (readsChainColorUpstream()), which closes the combine group before it. `denoise`: `shared`
+ * (the shared separable blur) or `own` (its own GI denoiser). `traits`: `owns` (claims the indirect diffuse), `laneOut`
+ * / `laneIn` (the occlusion lane), `cache` (reads the radiance cache). `mib`: its targets, measured at its creation. */
+const OCCUPANTS = {
+	SSContactShadowsEffect: { cls: "SSContactShadows", lane: "ss", slot: "ContactShadows", l: "Screen-space contact shadows",
+		s: "Marches the depth buffer from the surface toward the main light over a short distance.",
+		reads: ["depth", "normals", "material"], readsIf: [], needs: ["light"], upstream: false, denoise: "shared", traits: [], mib: 22.5,
+		code: [["src/Graphics/Effects/Lighting/SSContactShadows.hpp", "SSContactShadows"]] },
+	SSGIEffect: { cls: "SSGI", lane: "ss", slot: "IndirectDiffuse", l: "Screen-space GI",
+		s: "Traces the depth buffer for on-screen bounces, gathering their light from the chain colour; adds the sky through a horizon search (the irradiance cubemap × the visibility along the bent normal). A miss of its trace returns nothing: a screen-space miss is no information, not open sky.",
+		reads: ["depth", "normals", "material", "albedo", "hdr", "velocity"], readsIf: [], needs: [], upstream: true, denoise: "own", traits: ["owns"], mib: 22.5,
+		code: [["src/Graphics/Effects/Lighting/SSGI.hpp", "SSGI"], ["src/Graphics/Effects/Lighting/SSGI.cpp", "SSGI::providesIndirectDiffuse()"]] },
+	SSREffect: { cls: "SSR", lane: "ss", slot: "Reflections", l: "Screen-space reflections",
+		s: "Builds a pyramid of the chain colour and marches the depth buffer to find what a reflected ray sees on screen; off screen it misses.",
+		reads: ["depth", "normals", "material", "albedo", "hdr"], readsIf: [], needs: [], upstream: true, denoise: "shared", traits: [], mib: 37.8,
+		code: [["src/Graphics/Effects/Lighting/SSR.hpp", "SSR"]] },
+	SSAOEffect: { cls: "SSAO", lane: "ss", slot: "AmbientOcclusion", l: "Screen-space AO",
+		s: "Samples the depth buffer in a hemisphere around each pixel.",
+		reads: ["depth", "normals", "material"], readsIf: [], needs: [], upstream: false, denoise: "shared", traits: [], mib: 0.7,
+		code: [["src/Graphics/Effects/Lighting/SSAO.hpp", "SSAO"]] },
+	RTContactShadowsEffect: { cls: "RTContactShadows", lane: "rt", slot: "ContactShadows", l: "Traced contact shadows",
+		s: "A ray query toward the main light against the scene's acceleration structure.",
+		reads: ["depth", "normals", "material"], readsIf: [], needs: ["light"], upstream: false, denoise: "shared", traits: [], mib: 5.6,
+		code: [["src/Graphics/Effects/Lighting/RTContactShadows.hpp", "RTContactShadows"]] },
+	RTGIEffect: { cls: "RTGI", lane: "rt", slot: "IndirectDiffuse", l: "Traced GI",
+		s: "Traces a cosine-weighted hemisphere: a hit is lit by the radiance cache, a miss returns the sky with its real visibility. Its trace also reduces the ambient occlusion RTAO needs (the occlusion lane), for an add per sample.",
+		reads: ["depth", "normals", "material", "albedo", "velocity"], readsIf: [], needs: [], upstream: false, denoise: "own", traits: ["owns", "laneOut", "cache"], mib: 20.6,
+		code: [["src/Graphics/Effects/Lighting/RTGI.hpp", "RTGI"], ["src/Graphics/Effects/Lighting/RTGI.hpp", "providesOcclusionLane()"]] },
+	RTREffect: { cls: "RTR", lane: "rt", slot: "Reflections", l: "Traced reflections",
+		s: "Traces the reflected ray and shades its hit itself (the materials through the bindless textures, the radiance cache for the light at the hit); a temporal accumulation through a GI denoiser in reflection mode, then the shared blur.",
+		reads: ["depth", "normals", "material", "albedo", "hdr"], readsIf: ["velocity"], needs: [], upstream: false, denoise: "shared", traits: ["cache"], mib: 18.6,
+		code: [["src/Graphics/Effects/Lighting/RTR.hpp", "RTR"]] },
+	RTAOEffect: { cls: "RTAO", lane: "rt", slot: "AmbientOcclusion", l: "Traced AO",
+		s: "Reads its occlusion from the traced GI's lane when that one runs beside it; traces its own rays otherwise.",
+		reads: ["depth", "normals", "material"], readsIf: [], needs: [], upstream: false, denoise: "shared", traits: ["laneIn"], mib: 2.8,
+		code: [["src/Graphics/Effects/Lighting/RTAO.hpp", "RTAO"]] }
+};
+
+/* The lane setting at launch (Core/Graphics/PostProcessing/LightingLane): its four values and what each gives. */
+const LAUNCH = [
+	{ value: "Auto", service: "Started when the device can trace.", resident: "Both lanes (the traced one when the service is usable).", starts: "Ray tracing; screen space, silently, when the device cannot trace.", live: "Both lanes, live." },
+	{ value: "RayTracing", service: "Started when the device can trace.", resident: "Both lanes (the traced one when the service is usable).", starts: "Ray tracing; a WARNING then screen space when the device cannot trace.", live: "Both lanes, live." },
+	{ value: "ScreenSpace", service: "Not started: no BLAS, no TLAS, no probes for the whole session.", resident: "Screen space only.", starts: "Screen space.", live: "Screen space only: `setLightingMode(\"RayTracing\")` is refused until a relaunch." },
+	{ value: "None", service: "Not started.", resident: "Screen space only.", starts: "No lighting effect; the concept gates are kept.", live: "`setLightingMode(\"ScreenSpace\")` brings the concepts that were on." }
+];
+const LAUNCH_DEFAULTS = "The default is `Auto` with the engine's high-quality defaults profile (EMERAUDE_RENDERING_HIGH_QUALITY_DEFAULTS), `ScreenSpace` without it — a lane every machine can honour, with no ray-tracing structure built.";
+
+/* How the lane is chosen, IN ORDER: at launch, live, every frame. */
+const CHOICE = [
+	{ id: "service", phase: "launch", l: "The ray-tracing service starts — or not",
+		s: "The renderer starts the ray-tracing service when the device can trace AND the lane setting is `Auto` or `RayTracing`. This decides the whole session: a geometry builds its BLAS when it loads, and cannot gain one afterwards.",
+		facts: ["With `ScreenSpace` or `None` nothing can ever be traced in this session.", "One truth: `RayTracing::usable()`, read by everything that asks \"can anything be traced?\"."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::initializeRenderingStack()"], ["src/Graphics/RayTracing.hpp", "usable()"]] },
+	{ id: "file", phase: "launch", l: "Both lanes are filed",
+		s: "The screen-space occupants are filed unconditionally — what every device runs and what the traced lane falls back to; the traced ones only when the service is usable. The order of the calls decides nothing: the slot does.",
+		facts: ["Filed is not created: an occupant holds no GPU memory until it is first selected.", "The G-buffer is the union of what every FILED occupant declares, so a lane switch never reconfigures the scene target."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::installLightingFamily()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::addEffect()"]] },
+	{ id: "gates", phase: "launch", l: "The concept gates are read",
+		s: "Four switches, one per concept: they say WHICH concepts run; the lane says HOW. Read before the lane is selected, and honoured by every later switch.",
+		facts: ["A concept switched off is never brought back by a lane switch (it was, until 2026-09-13: the first switch revived it).", "Only an explicit `select(slot, label)` switches a concept back on for the session."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::installLightingFamily()"], ["src/SettingKeys.hpp", "GraphicsPPContactShadowsEnabledKey"]] },
+	{ id: "lane", phase: "launch", l: "The lane is selected",
+		s: "Each lighting slot gets its occupant of the requested lane — or none when its concept is off. Everything is resolved before anything is written: a lane with no occupant anywhere is refused and leaves the selection as it was.",
+		facts: ["A slot with no occupant in the requested lane is left EMPTY, never kept on the other lane: an A/B must compare what it says it compares.", "`None` switches the whole family off and keeps the gates."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::selectLightingLane()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::selectNoLightingLane()"]] },
+	{ id: "console", phase: "live", l: "The console changes the intent",
+		s: "`setLightingMode(lane | None)` switches the whole family; `select(slot, label)` picks one occupant and switches its concept on; `disable(slot)` switches a concept off for the session; `bypassSceneEffects` is the no-effect A/B. Applied on the next frame.",
+		facts: ["`select` can mix the lanes slot by slot (a traced GI beside a screen-space AO): allowed, but the occlusion lane then has no partner and the traced AO traces itself.", "`getStatus` says, per slot, what runs and whether it is what was selected."],
+		code: [["src/Graphics/PostProcessStack.console.cpp", "PostProcessStack::onRegisterToConsole()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::selectOccupant()"]] },
+	{ id: "gate", phase: "frame", l: "Can the selected occupant run?",
+		s: "One gate, asked by the selection and by the recorder alike: the occupant's creation has not failed; a traced one has something to trace THIS frame (the TLAS is built asynchronously, a scene may hold no traced geometry); a contact shadow has a main light.",
+		facts: ["The same gate decides who owns the indirect diffuse: a recorder and a selection cannot disagree."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::canOccupantRun()"]] },
+	{ id: "fallback", phase: "frame", l: "A grace, then the fallback",
+		s: "A selected occupant that cannot run is given 120 frames — the normal state of a traced scene's first frames — then the slot falls back to the first sibling that can. None can: the slot runs nothing this frame.",
+		facts: ["Without the grace, every launch materialized the whole screen-space lane on its first frame: the allocation the lazy residency exists to avoid.", "getStatus marks it: `off <- FALLBACK, you selected …`."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::resolveEffectiveOccupant()"], ["src/Graphics/PostProcessStack.hpp", "FallbackGraceFrames"]] },
+	{ id: "create", phase: "frame", l: "Created on first use, then kept",
+		s: "The effective occupant is created at the scene target's size the first time it runs, and stays created: a lane switch destroys nothing. A failed creation is latched until a resize, so it is not retried every frame.",
+		facts: ["After a round trip both lanes hold their targets: 83.5 + 47.7 MiB at 1280 × 720.", "There is no command that releases the lane not in use."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::materializeOccupant()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotSelection()"]] },
+	{ id: "pair", phase: "frame", l: "Paired, then recorded",
+		s: "Before recording, the stack pairs the occlusion lane (the traced GI hands its lane to the traced AO, or both sides are disarmed), and tells the scene whether an indirect-diffuse owner runs — the raster then drops its diffuse IBL leg. The post-processor records the slots in order, in combine groups.",
+		facts: [],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotPairings()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::hasEnabledIndirectDiffuseProvider()"], ["src/Graphics/PostProcessor.cpp", "PostProcessor::ChainRun::flushCombineGroup()"]] }
+];
+const PHASES = [["launch", "At launch", "Once per session: the setting decides what CAN run."], ["live", "Live", "The console (or an application's key) changes what is wanted."], ["frame", "Every frame", "What actually runs: the gate, the fallback, the creation, the recording."]];
+
+/* What the two lanes share. `scope`: both lanes, or the traced lane only. `users`: occupant labels. `cost`: measured,
+ * a sentence (COSTS has the numbers). */
+const SHARED = [
+	{ id: "gbuffer", scope: "both", l: "The G-buffer",
+		s: "The scene target's attachments are the UNION of what every filed effect declares — not of what runs. A lane switch therefore never reconfigures the scene target; and an occupant that declares an input nobody else did makes every frame pay for that attachment, in either lane.",
+		users: ["SSContactShadowsEffect", "SSGIEffect", "SSREffect", "SSAOEffect", "RTContactShadowsEffect", "RTGIEffect", "RTREffect", "RTAOEffect"],
+		cost: "See the table below: what each occupant declares.",
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::requiresAlbedo()"], ["src/Graphics/PostProcessor.hpp", "updateCachedRequirements()"]] },
+	{ id: "combine", scope: "both", l: "The combine pass",
+		s: "One generated full-resolution pass applies the snippets of a GROUP of effects onto the chain colour, in slot order. An effect whose passes sample the chain colour closes the group before it (the group is recorded: internal passes, shared blur, temporal passes, combine). For the four slots the screen-space lane records three groups, the traced lane one — two on a frame cut around the translucent pass, whose pre-translucency slots run before the glass.",
+		users: ["SSContactShadowsEffect", "SSGIEffect", "SSREffect", "SSAOEffect", "RTContactShadowsEffect", "RTGIEffect", "RTREffect", "RTAOEffect"],
+		cost: "atrium (no other combine, no cut): 0.11 ms for three combines (screen space), 0.24 ms for one (traced)",
+		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::ChainRun::flushCombineGroup()"], ["src/Graphics/CombinePass.hpp", "CombinePass"]] },
+	{ id: "denoise", scope: "both", l: "The shared separable blur",
+		s: "One horizontal and one vertical multi-target pass per group and per resolution, for the members that delegate their blur: each brings a kernel snippet and its two targets.",
+		users: ["SSContactShadowsEffect", "SSREffect", "SSAOEffect", "RTContactShadowsEffect", "RTREffect", "RTAOEffect"],
+		cost: "atrium: 0.16 ms (screen space, three groups), 0.31 ms (traced, one group)",
+		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::ChainRun::recordSharedDenoise()"], ["src/Graphics/DenoisePass.hpp", "DenoisePass"]] },
+	{ id: "gidenoiser", scope: "both", l: "The GI denoiser",
+		s: "One class, one instance per owner (SVGF-like: a temporal resolve on the raw trace, moments, a variance-guided à-trous). Both GI occupants run the whole chain on the same demodulated signal; the traced reflections use it in reflection mode, for the temporal accumulation only.",
+		users: ["SSGIEffect", "RTGIEffect", "RTREffect"],
+		cost: "atrium: 0.73 ms inside the screen-space GI, 0.84 ms inside the traced GI (the à-trous 0.59 ms in both)",
+		code: [["src/Graphics/GIDenoiser.hpp", "GIDenoiser"], ["src/Graphics/GIDenoiser.hpp", "Parameters"]] },
+	{ id: "ownership", scope: "both", l: "The indirect-diffuse ownership",
+		s: "When an indirect-diffuse occupant that can run claims the indirect diffuse, the scene switches the raster's diffuse IBL leg off and the occupant composites the sky itself. The traced GI always claims it; the screen-space GI claims it while its sky visibility is active. The two lanes therefore change what the frame MEANS, not only what it costs.",
+		users: ["SSGIEffect", "RTGIEffect"],
+		cost: "No pass of its own.",
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::hasEnabledIndirectDiffuseProvider()"], ["src/Scenes/Scene.hpp", "publishIndirectDiffuseProvider()"], ["src/Graphics/Effects/Lighting/SSGI.cpp", "SSGI::providesIndirectDiffuse()"]] },
+	{ id: "occlusion", scope: "rt", l: "The occlusion lane",
+		s: "The traced GI already casts a hemisphere and commits a hit distance: it reduces the ambient occlusion from it, in the alpha channel of its trace target, and the traced AO reads it instead of tracing. Paired every frame; when the partners are not both running, both sides are disarmed and the traced AO traces its own rays.",
+		users: ["RTGIEffect", "RTAOEffect"],
+		cost: "The traced AO: 0.015 to 0.019 ms per frame when paired. Alone, its own trace: 7.2 ms on the atrium per the traced GI's header (an older figure, not re-measured here)",
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotPairings()"], ["src/Graphics/IndirectPostProcessEffect.hpp", "consumesOcclusionLane()"]] },
+	{ id: "cache", scope: "rt", l: "The radiance cache",
+		s: "A camera-centred volume of irradiance probes, refreshed by tracing every frame; the traced GI and the traced reflections read it where their rays hit (set 3). It is refreshed whenever the ray-tracing service is usable — whichever lane is selected.",
+		users: ["RTGIEffect", "RTREffect"],
+		cost: "0.27 to 0.77 ms per frame with the screen-space lane selected (up to 0.87 with the traced one): paid in both lanes under `Auto`",
+		code: [["src/Graphics/Renderer.cpp", "Renderer::recordIrradianceProbeUpdate()"], ["src/Graphics/IrradianceProbeVolume.hpp", "IrradianceProbeVolume::recordUpdate()"]] },
+	{ id: "structures", scope: "rt", l: "The acceleration structures",
+		s: "A BLAS per geometry, built when it loads and kept for the session; a TLAS rebuilt every frame. Sets 0 (what the frame traces) and 2 (the bindless textures) of every traced effect. Built whenever the service is usable — whichever lane is selected.",
+		users: ["RTContactShadowsEffect", "RTGIEffect", "RTREffect", "RTAOEffect"],
+		cost: "TLAS 0.04 to 1.34 ms per frame (1.74 on the city in its first window); up to 856 MiB of structures (the atrium), paid in both lanes under `Auto`",
+		code: [["src/Scenes/SceneMetaData.cpp", "SceneMetaData::recordTLASBuild()"], ["src/Graphics/AbstractRayTracedEffect.hpp", "createTraceLayout()"]] },
+	{ id: "settings", scope: "both", l: "The settings tree",
+		s: "By concept, then by lane: `<Concept>/Enabled`, the concept-level knobs both lanes read, then `<Concept>/ScreenSpace/…` and `<Concept>/RayTracing/…` for each implementation.",
+		users: ["SSContactShadowsEffect", "SSGIEffect", "SSREffect", "SSAOEffect", "RTContactShadowsEffect", "RTGIEffect", "RTREffect", "RTAOEffect"],
+		cost: "—",
+		code: [["src/SettingKeys.hpp", "GraphicsPPLightingLaneKey"], ["src/SettingKeys.hpp", "GraphicsPPAmbientOcclusionRTPixelDoublingKey"]] }
+];
+
+/* Where a new effect plugs in, IN ORDER. */
+const PLUG = [
+	{ id: "concept", l: "Name the concept",
+		s: "A new implementation of one of the four concepts is a new OCCUPANT of its slot. A new concept is a new `EffectSlot` enumerator, declared where its light transport demands (the declaration order IS the chain order), added to the explicit set `isLightingSlot()` — and to `isPreTranslucencySlot()` if it must precede the translucent pass.",
+		facts: ["Never a range: the set is explicit so that a slot declared among them is never captured by accident."],
+		code: [["src/Graphics/EffectSlot.hpp", "isLightingSlot()"], ["src/Graphics/EffectSlot.hpp", "isPreTranslucencySlot()"]] },
+	{ id: "base", l: "Pick the base class",
+		s: "`IndirectPostProcessEffect` for a screen-space occupant; `AbstractRayTracedEffect` for a traced one — its `requiresRayTracing()` is final and true, which is what puts it in the traced lane; it brings the four trace sets, and says whether the trace reads the radiance cache.",
+		facts: ["`slot()` is pure virtual: an effect that does not say where it belongs does not compile."],
+		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "slot()"], ["src/Graphics/AbstractRayTracedEffect.hpp", "createTraceLayout()"]] },
+	{ id: "inputs", l: "Declare what it reads",
+		s: "`requiresDepth()`, `requiresNormals()`, `requiresMaterialProperties()`, `requiresAlbedo()`, `requiresHDR()`, `requiresVelocity()`, `requiresJitter()`, and what the gate checks: `requiresLightSet()`, `requiresCloudVolumes()`.",
+		facts: ["⚠️ An input no filed effect declared before adds an attachment to the scene target that every frame pays, in both lanes (the union)."],
+		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "requiresLightSet()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::requiresVelocity()"]] },
+	{ id: "targets", l: "Own its targets",
+		s: "`create()`, `destroy()`, `resize()` at the scene target's size. Its images are tagged `EffectTarget` in the memory ledger — under that family, not under the effect's name: an occupant's memory is the ledger's delta at its creation.",
+		facts: ["Created lazily on its first frame, kept afterwards (the choice view)."],
+		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "create()"], ["src/Graphics/IntermediateRenderTarget.cpp", "setMemoryFamily()"]] },
+	{ id: "compose", l: "Compose onto the chain colour",
+		s: "`producesOverlay()` and a `combineContribution()`: a GLSL snippet acting on `em_Color`, applied after the slots before it and before the ones after. `readsChainColorUpstream()` only if a pass samples the chain colour — it closes the combine group: one more full-resolution pass.",
+		facts: [],
+		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "combineContribution()"], ["src/Graphics/IndirectPostProcessEffect.hpp", "readsChainColorUpstream()"]] },
+	{ id: "denoise", l: "Denoise",
+		s: "`usesSharedDenoise()` with a `denoiseContribution()` (a kernel snippet and two targets) joins the shared blur; a GI-like signal owns a `GIDenoiser` instead. `recordPostDenoisePasses()` holds a temporal step after the blur.",
+		facts: [],
+		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "denoiseContribution()"], ["src/Graphics/IndirectPostProcessEffect.hpp", "recordPostDenoisePasses()"]] },
+	{ id: "signals", l: "Plug the shared signals",
+		s: "`providesIndirectDiffuse()` (and then composite the sky yourself: the raster drops its leg), `providesOcclusionLane()` / `consumesOcclusionLane()`, `radianceTargets()` (the overflow census counts what it writes), the clouds' transmittance.",
+		facts: [],
+		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "providesOcclusionLane()"], ["src/Graphics/IndirectPostProcessEffect.hpp", "radianceTargets()"]] },
+	{ id: "file", l: "File it",
+		s: "One `addEffect()` in `installLightingFamily()`, beside its lane's siblings — a traced one inside the block that runs only when the service is usable.",
+		facts: ["The order of the calls decides nothing; the slot does."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::installLightingFamily()"]] },
+	{ id: "settings", l: "Give it settings",
+		s: "The concept's gate already exists. Its own keys go under `<Concept>/<Lane>/…` in the settings keys, each with its default — and its high-quality default when they differ.",
+		facts: [],
+		code: [["src/SettingKeys.hpp", "GraphicsPPReflectionsRTPixelDoublingKey"]] },
+	{ id: "name", l: "Name it",
+		s: "Its `ClassId` is its label: what `select(slot, label)` and `getStatus` name, and the prefix of its GPU profiler zones (`<Label>/trace`, `/internal`, `/temporal`).",
+		facts: [],
+		code: [["src/Graphics/PostProcessStack.console.cpp", "PostProcessStack::onRegisterToConsole()"]] },
+	{ id: "page", l: "Keep this page true",
+		s: "A row in OCCUPANTS (the checker reads the occupants from `installLightingFamily()` and their declarations from their headers), then its cost and memory measured into COSTS.",
+		facts: [],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::installLightingFamily()"]] }
+];
+
+/* The scenes measured (the testbed's demo scenes; what each holds). */
+const SCENES = [
+	{ id: "sponza", short: "atrium", l: "The atrium (Sponza)", what: "an atrium lit by its asset's own sun and lamps, many textured geometries" },
+	{ id: "global-illumination", short: "GI bench", l: "The GI bench", what: "a Cornell box shaped as a 13-case S, with no main light (its contact shadows fall back to nothing in both lanes)" },
+	{ id: "reflexion-debug", short: "reflections", l: "The reflections bench", what: "one reflective subject on a plane: the reflections' validation bench" },
+	{ id: "forest", short: "forest", l: "The forest", what: "a walkable stand of procedural trees" },
+	{ id: "city", short: "city", l: "The tile city", what: "a procedural city of 16 m tiles" },
+	{ id: "light-and-shadow-debug", short: "lights", l: "The lights bench", what: "a lit ground: the lights and shadows bench" },
+	{ id: "water-world", short: "ocean", l: "The ocean", what: "an archipelago 2.5 km across, its sea and sky" }
+];
+
+/* MEASURED (2026-12-01, MACHINE): per scene, the GPU time of a frame (ms) — `autoNone` / `autoSS` / `autoRT`: launched with
+ * the lane `Auto`, no lighting effect / the screen-space lane / the traced lane; `ssNone` / `ssSS`: launched with
+ * `ScreenSpace`. `probes`, `tlas`: the radiance cache's refresh and the TLAS build; `chain`: the whole post-process
+ * chain; `effects`: each occupant's own zones; `sharedDenoise` / `combine` (and how many combines a frame records);
+ * `denoiserInside`: the GI denoiser's share inside the occupants. `memAuto` / `memSS`: the live GPU memory with no
+ * lighting effect (MiB); `rtMemAuto` / `rtMemSS`: its RayTracing + Probe families. `offSS` / `offRT`: the slots that fell
+ * back to nothing. Generated from the run's files; do not edit by hand. */
+const COSTS = {"sponza": {"autoNone": {"frame": 6.13, "probes": 0.61, "tlas": 0.099, "chain": 0.469}, "autoSS": {"frame": 9.07, "probes": 0.619, "tlas": 0.1, "chain": 3.363, "effects": {"SSContactShadowsEffect": 0.094, "SSGIEffect": 1.725, "SSREffect": 0.701, "SSAOEffect": 0.132}, "sharedDenoise": 0.159, "combine": 0.111, "combineCount": 3, "denoiserInside": 0.727}, "autoRT": {"frame": 17.59, "probes": 0.618, "tlas": 0.099, "chain": 11.905, "effects": {"RTContactShadowsEffect": 0.396, "RTGIEffect": 9.375, "RTREffect": 1.127, "RTAOEffect": 0.019}, "sharedDenoise": 0.311, "combine": 0.241, "combineCount": 1, "rtgiTrace": 8.64, "denoiserInside": 0.843}, "ssNone": {"frame": 5.51, "probes": 0, "tlas": 0.0, "chain": 0.472}, "ssSS": {"frame": 8.41, "probes": 0, "tlas": 0.0, "chain": 3.376, "effects": {"SSContactShadowsEffect": 0.094, "SSGIEffect": 1.74, "SSREffect": 0.705, "SSAOEffect": 0.133}, "sharedDenoise": 0.162, "combine": 0.111, "combineCount": 3, "denoiserInside": 0.733}, "memAuto": 3656.9, "memSS": 2789.3, "rtMemAuto": 863.5, "rtMemSS": 1.2, "offSS": [], "offRT": []}, "global-illumination": {"autoNone": {"frame": 2.27, "probes": 0.27, "tlas": 0.22, "chain": 0.199}, "autoSS": {"frame": 3.93, "probes": 0.27, "tlas": 0.219, "chain": 1.85, "effects": {"SSContactShadowsEffect": 0, "SSGIEffect": 1.275, "SSREffect": 0.112, "SSAOEffect": 0.133}, "sharedDenoise": 0.084, "combine": 0.05, "combineCount": 2, "denoiserInside": 0.721}, "autoRT": {"frame": 4.15, "probes": 0.27, "tlas": 0.22, "chain": 2.083, "effects": {"RTContactShadowsEffect": 0, "RTGIEffect": 1.4, "RTREffect": 0.129, "RTAOEffect": 0.018}, "sharedDenoise": 0.309, "combine": 0.046, "combineCount": 1, "rtgiTrace": 0.67, "denoiserInside": 0.817}, "ssNone": {"frame": 2.08, "probes": 0, "tlas": 0.0, "chain": 0.2}, "ssSS": {"frame": 3.72, "probes": 0, "tlas": 0.0, "chain": 1.841, "effects": {"SSContactShadowsEffect": 0, "SSGIEffect": 1.28, "SSREffect": 0.112, "SSAOEffect": 0.134}, "sharedDenoise": 0.086, "combine": 0.05, "combineCount": 2, "denoiserInside": 0.722}, "memAuto": 300.5, "memSS": 284.0, "rtMemAuto": 11.3, "rtMemSS": 0.1, "offSS": ["ContactShadows"], "offRT": ["ContactShadows"]}, "reflexion-debug": {"autoNone": {"frame": 1.47, "probes": 0.31, "tlas": 0.172, "chain": 0.217}, "autoSS": {"frame": 3.48, "probes": 0.319, "tlas": 0.173, "chain": 2.213, "effects": {"SSContactShadowsEffect": 0.087, "SSGIEffect": 1.0, "SSREffect": 0.58, "SSAOEffect": 0.096}, "sharedDenoise": 0.141, "combine": 0.093, "combineCount": 3, "denoiserInside": 0.471}, "autoRT": {"frame": 3.2, "probes": 0.309, "tlas": 0.173, "chain": 1.927, "effects": {"RTContactShadowsEffect": 0.038, "RTGIEffect": 1.077, "RTREffect": 0.282, "RTAOEffect": 0.017}, "sharedDenoise": 0.152, "combine": 0.144, "combineCount": 1, "rtgiTrace": 0.591, "denoiserInside": 0.571}, "ssNone": {"frame": 0.99, "probes": 0, "tlas": 0.0, "chain": 0.216}, "ssSS": {"frame": 2.92, "probes": 0, "tlas": 0.0, "chain": 2.145, "effects": {"SSContactShadowsEffect": 0.085, "SSGIEffect": 0.99, "SSREffect": 0.547, "SSAOEffect": 0.092}, "sharedDenoise": 0.141, "combine": 0.093, "combineCount": 3, "denoiserInside": 0.462}, "memAuto": 338.1, "memSS": 315.2, "rtMemAuto": 17.9, "rtMemSS": 1.2, "offSS": [], "offRT": []}, "forest": {"autoNone": {"frame": 16.44, "probes": 0.551, "tlas": 0.079, "chain": 1.502}, "autoSS": {"frame": 18.37, "probes": 0.558, "tlas": 0.076, "chain": 2.124, "effects": {"SSContactShadowsEffect": 0.085, "SSGIEffect": 1.023, "SSREffect": 0.499, "SSAOEffect": 0.064}, "sharedDenoise": 0.13, "combine": 0.13, "combineCount": 5, "denoiserInside": 0.443}, "autoRT": {"frame": 19.79, "probes": 0.63, "tlas": 0.075, "chain": 2.25, "effects": {"RTContactShadowsEffect": 0.105, "RTGIEffect": 2.435, "RTREffect": 0.55, "RTAOEffect": 0.017}, "sharedDenoise": 0.16, "combine": 0.196, "combineCount": 4, "rtgiTrace": 1.977, "denoiserInside": 0.531}, "ssNone": {"frame": 16.33, "probes": 0, "tlas": 0.0, "chain": 1.525}, "ssSS": {"frame": 18.23, "probes": 0, "tlas": 0.0, "chain": 2.144, "effects": {"SSContactShadowsEffect": 0.085, "SSGIEffect": 1.074, "SSREffect": 0.488, "SSAOEffect": 0.063}, "sharedDenoise": 0.13, "combine": 0.13, "combineCount": 5, "denoiserInside": 0.454}, "memAuto": 1261.1, "memSS": 1031.6, "rtMemAuto": 225.0, "rtMemSS": 1.2, "offSS": [], "offRT": []}, "city": {"autoNone": {"frame": 5.2, "probes": 0.679, "tlas": 1.739, "chain": 0.541}, "autoSS": {"frame": 7.0, "probes": 0.607, "tlas": 1.34, "chain": 1.199, "effects": {"SSContactShadowsEffect": 0.063, "SSGIEffect": 1.302, "SSREffect": 0.439, "SSAOEffect": 0.087}, "sharedDenoise": 0.14, "combine": 0.116, "combineCount": 4, "denoiserInside": 0.699}, "autoRT": {"frame": 8.8, "probes": 0.596, "tlas": 1.332, "chain": 1.599, "effects": {"RTContactShadowsEffect": 0.101, "RTGIEffect": 2.772, "RTREffect": 0.671, "RTAOEffect": 0.017}, "sharedDenoise": 0.228, "combine": 0.243, "combineCount": 3, "rtgiTrace": 2.078, "denoiserInside": 0.792}, "ssNone": {"frame": 2.93, "probes": 0, "tlas": 0.0, "chain": 0.549}, "ssSS": {"frame": 5.12, "probes": 0, "tlas": 0.0, "chain": 1.247, "effects": {"SSContactShadowsEffect": 0.073, "SSGIEffect": 1.25, "SSREffect": 0.453, "SSAOEffect": 0.087}, "sharedDenoise": 0.152, "combine": 0.124, "combineCount": 4, "denoiserInside": 0.695}, "memAuto": 1368.5, "memSS": 1078.9, "rtMemAuto": 292.4, "rtMemSS": 8.1, "offSS": [], "offRT": []}, "light-and-shadow-debug": {"autoNone": {"frame": 4.54, "probes": 0.781, "tlas": 0.038, "chain": 0.916}, "autoSS": {"frame": 5.99, "probes": 0.771, "tlas": 0.038, "chain": 2.442, "effects": {"SSContactShadowsEffect": 0.075, "SSGIEffect": 0.852, "SSREffect": 0.35, "SSAOEffect": 0.082}, "sharedDenoise": 0.132, "combine": 0.104, "combineCount": 4, "denoiserInside": 0.421}, "autoRT": {"frame": 9.76, "probes": 0.865, "tlas": 0.038, "chain": 5.995, "effects": {"RTContactShadowsEffect": 0.252, "RTGIEffect": 3.667, "RTREffect": 0.971, "RTAOEffect": 0.017}, "sharedDenoise": 0.128, "combine": 0.096, "combineCount": 2, "rtgiTrace": 3.234, "denoiserInside": 0.508}, "ssNone": {"frame": 3.91, "probes": 0, "tlas": 0.0, "chain": 0.903}, "ssSS": {"frame": 5.45, "probes": 0, "tlas": 0.0, "chain": 2.496, "effects": {"SSContactShadowsEffect": 0.077, "SSGIEffect": 0.88, "SSREffect": 0.369, "SSAOEffect": 0.084}, "sharedDenoise": 0.132, "combine": 0.104, "combineCount": 4, "denoiserInside": 0.445}, "memAuto": 701.2, "memSS": 532.9, "rtMemAuto": 141.3, "rtMemSS": 1.2, "offSS": [], "offRT": []}, "water-world": {"autoNone": {"frame": 3.1, "probes": 0.296, "tlas": 0.081, "chain": 0.591}, "autoSS": {"frame": 4.49, "probes": 0.297, "tlas": 0.081, "chain": 0.954, "effects": {"SSContactShadowsEffect": 0.076, "SSGIEffect": 0.713, "SSREffect": 0.226, "SSAOEffect": 0.041}, "sharedDenoise": 0.132, "combine": 0.108, "combineCount": 4, "denoiserInside": 0.369}, "autoRT": {"frame": 4.11, "probes": 0.3, "tlas": 0.081, "chain": 0.878, "effects": {"RTContactShadowsEffect": 0.033, "RTGIEffect": 0.508, "RTREffect": 0.189, "RTAOEffect": 0.015}, "sharedDenoise": 0.108, "combine": 0.096, "combineCount": 3, "rtgiTrace": 0.13, "denoiserInside": 0.455}, "ssNone": {"frame": 2.73, "probes": 0, "tlas": 0.0, "chain": 0.594}, "ssSS": {"frame": 4.12, "probes": 0, "tlas": 0.0, "chain": 0.954, "effects": {"SSContactShadowsEffect": 0.076, "SSGIEffect": 0.719, "SSREffect": 0.227, "SSAOEffect": 0.041}, "sharedDenoise": 0.132, "combine": 0.108, "combineCount": 4, "denoiserInside": 0.368}, "memAuto": 649.1, "memSS": 592.9, "rtMemAuto": 52.2, "rtMemSS": 1.2, "offSS": [], "offRT": []}};
+
+/* What the measurements show when read whole. `found` (seen while measuring) · `limit` (how it is) · `todo` (a rule that
+ * keeps this page true). */
+const NOTES = [
+	["found", "Under `Auto`, the screen-space lane still pays for ray tracing", "With the screen-space lane selected live, the TLAS is still rebuilt and the radiance cache still refreshed every frame, for no reader: 0.38 to 1.95 ms per frame (the tile city: TLAS 1.34 + probes 0.61; its TLAS took 1.74 ms in the first window measured), and the structures stay resident — 863 MiB on the atrium, 292 on the city, 225 on the forest. Only a launch with `ScreenSpace` avoids it, and that gives up the traced lane for the session. Item `rt-infrastructure-paid-on-the-screen-space-lane`."],
+	["found", "Neither lane is always the cheaper one", "The traced lane costs less on the reflections bench (3.20 against 3.48 ms) and the ocean (4.11 against 4.49), about the same on the GI bench (4.15 against 3.93); it costs far more where the traced GI's rays meet a complex scene — the atrium +8.5 ms (its trace alone 8.6 ms), the lights bench +3.8, the city +1.8, the forest +1.4. The traced GI's trace is most of the difference."],
+	["found", "The traced AO is almost free only beside the traced GI", "0.015 to 0.019 ms per frame when it reads the GI's occlusion lane. With the indirect diffuse switched off — the plain defaults profile — or a screen-space GI beside it, it traces its own rays (7.2 ms on the atrium per the traced GI's header, an older figure not re-measured here)."],
+	["found", "The screen-space lane records three combine groups", "The screen-space GI and reflections sample the chain colour, so each closes the group before it: three combines and three shared blurs for the four slots, against one of each in the traced lane (two on a frame cut around the translucent pass). Measured, it is cheap: every combine pass of the chain together costs 0.05 to 0.13 ms per frame in the screen-space lane (other effects' combines and the cut included: 2 to 5 passes). The cost of the ORDER, not a hot spot."],
+	["found", "A scene without a main light has no contact shadows", "The GI bench holds no main light: both contact-shadow occupants cannot run and the slot falls back to nothing in both lanes (getStatus says so)."],
+	["found", "A lane switch keeps both lanes in memory", "Created on first use, never released: after a round trip the screen-space occupants hold 83.5 MiB and the traced ones 47.7 MiB at 1280 × 720 (the screen-space reflections alone 37.8). The memory of the targets follows the pixel count."],
+	["limit", "The launch decides whether ray tracing exists", "A geometry builds its BLAS when it loads: a session launched with `ScreenSpace` or `None` can never trace, and the console refuses `setLightingMode(\"RayTracing\")` instead of offering a lane that renders nothing."],
+	["limit", "The two lanes do not compute the same image", "Screen space sees only what is on screen: the GI's bounces stop at the edge, the reflections miss what is off screen, and the sky's visibility is a horizon estimate. Switching lanes changes what the frame means, not only its cost — compare them per pixel at a pinned exposure."],
+	["limit", "The figures are at 1280 × 720, on one GPU", "The window-less swap-chain's size: the targets' memory follows the pixel count, the traces roughly too; no other size was measured. One NVIDIA card: no AMD run, and the macOS peer has no traced lane."],
+	["limit", "Measured with a development settings file", "Every effect's parameters are that file's, not the engine's defaults (the same file for every scene and lane): a different quality setting moves these numbers."],
+	["todo", "A new occupant gets its row here", "The checker reads the occupants from `installLightingFamily()`, their labels, bases, slots, inputs and combine and denoise flags from their headers: a new or changed occupant fails it until OCCUPANTS says the same."],
+	["todo", "Re-measure after a change to an effect's targets or trace", "COSTS is generated from the run's files (the procedure is in the plan sheet); a change to an occupant's targets, trace or denoiser makes its row stale."]
+];
+
+/* =====================================================================================================================
+ * RENDERING
+ * ===================================================================================================================== */
+const LOCAL = location.protocol === "file:";
+const GH = { engine: "https://github.com/EmeraudeEngine/emeraude-engine/blob/develop/", base: "https://github.com/EmeraudeEngine/emeraude-base/blob/develop/" };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+function codeHref (f) {
+	if ( f.startsWith("base:") ) { return LOCAL ? "../../dependencies/emeraude-base/" + f.slice(5) : GH.base + f.slice(5); }
+	return LOCAL ? "../../" + f : GH.engine + f;
+}
+function codeList (code) {
+	if ( !code || code.length === 0 ) { return ""; }
+	return `<table><thead><tr><th>Where</th><th>Search</th></tr></thead><tbody>${code.map(([f, sym]) =>
+		`<tr><td><a href="${esc(codeHref(f))}"><code>${esc(f.replace("base:", "emeraude-base/"))}</code></a></td><td><code>${esc(sym)}</code></td></tr>`).join("")}</tbody></table>`;
+}
+const list = items => items && items.length ? `<ul style="margin:0;padding-left:1.1em;display:grid;gap:4px;font-size:0.88rem">${items.map(i => `<li>${md(i)}</li>`).join("")}</ul>` : "";
+const ms = v => v === undefined || v === null ? "—" : v >= 10 ? v.toFixed(1) : v >= 0.1 ? v.toFixed(2) : v.toFixed(3);
+const occ = id => OCCUPANTS[id];
+const concept = id => CONCEPTS.find(c => c.id === id);
+const scene = id => SCENES.find(s => s.id === id);
+const occupantOf = (slot, lane) => Object.keys(OCCUPANTS).find(id => OCCUPANTS[id].slot === slot && OCCUPANTS[id].lane === lane);
+const occChip = id => `<button class="chip ln-${occ(id).lane}" data-occ="${id}"><span class="lane-dot"></span>${esc(occ(id).l)}</button>`;
+const TRAITS = {
+	owns: ["t-own", "owns the indirect diffuse"], laneOut: ["t-rt", "publishes the occlusion lane"], laneIn: ["t-rt", "reads the occlusion lane"], cache: ["t-rt", "reads the radiance cache"]
+};
+function tagsOf (id) {
+	const o = occ(id);
+	const tags = [];
+	if ( o.upstream ) { tags.push(["t-flush", "reads the chain colour"]); }
+	tags.push(["", o.denoise === "shared" ? "shared blur" : "own GI denoiser"]);
+	for ( const t of o.traits ) { tags.push(TRAITS[t]); }
+	if ( o.needs.includes("light") ) { tags.push(["t-need", "needs a main light"]); }
+	return `<span class="tags">${tags.map(([c, t]) => `<span class="tag ${c}">${esc(t)}</span>`).join("")}</span>`;
+}
+/* The combine groups a lane records, from the flags: an occupant that samples the chain colour closes the group before it. */
+function groupsOf (lane) {
+	const groups = [];
+	for ( const c of CONCEPTS ) {
+		const id = occupantOf(c.id, lane);
+		if ( !id ) { continue; }
+		if ( groups.length === 0 || (occ(id).upstream && groups[groups.length - 1].length > 0) ) { groups.push([]); }
+		groups[groups.length - 1].push(id);
+	}
+	return groups;
+}
+
+const state = { view: "slots", sel: null, scene: "sponza" };
+const drawer = document.getElementById("drawer");
+const view = document.getElementById("view");
+function select (sel) { state.sel = sel; renderDrawer(); highlight(); }
+
+/* ---- Drawer ---- */
+function renderDrawer () {
+	const sel = state.sel;
+	let html = "";
+	if ( !sel ) {
+		html = `<div class="d-title"><span class="eyebrow">Nothing selected</span><h2>The idea in one sentence</h2></div>
+			<p>Four lighting concepts, each filled by a screen-space or a ray-traced implementation; the launch decides which lanes can exist, the console which one runs, and every frame falls back when the chosen one cannot.</p>
+			<dl class="kv"><dt>GPU</dt><dd>${esc(MACHINE.gpu)}</dd><dt>Machine</dt><dd>${esc(MACHINE.host)}</dd><dt>Build</dt><dd>${esc(MACHINE.build)}, ${esc(MACHINE.engine)}</dd><dt>Measured</dt><dd>${esc(MACHINE.date)}</dd><dt>How</dt><dd>${md(MACHINE.method)}</dd><dt>Settings</dt><dd>${md(MACHINE.settings)}</dd></dl>
+			<p class="muted">Pick a slot, an occupant, a step or a shared part to read what it is, what it costs, and where it lives in the code.</p>`;
+	} else if ( sel.type === "occ" ) {
+		const o = occ(sel.id);
+		const key = o.lane === "ss" ? "autoSS" : "autoRT";
+		const rows = SCENES.map(sc => {
+			const c = COSTS[sc.id][key];
+			const off = (COSTS[sc.id][o.lane === "ss" ? "offSS" : "offRT"] || []).includes(o.slot);
+			return `<tr><td>${esc(sc.l)}</td><td class="n">${off ? "fell back" : ms(c.effects[sel.id]) + " ms"}</td></tr>`;
+		}).join("");
+		const inputs = INPUTS.map(([k]) => o.reads.includes(k) ? k : o.readsIf.includes(k) ? `${k} (when a parameter asks)` : null).filter(Boolean).join(", ");
+		html = `<div class="d-title ln-${o.lane}"><span class="eyebrow"><span class="lane-dot"></span>${esc(LANES[o.lane].l)} · ${esc(concept(o.slot).l)}</span><h2>${esc(o.l)}</h2><code>${esc(sel.id)}</code></div>
+			<p>${md(o.s)}</p><div class="ln-${o.lane}">${tagsOf(sel.id)}</div>
+			<dl class="kv"><dt>Base</dt><dd><code>${esc(LANES[o.lane].base)}</code></dd><dt>Reads</dt><dd>${esc(inputs)}</dd><dt>Can run</dt><dd>${o.lane === "rt" ? "when this frame has something to trace" : "always"}${o.needs.includes("light") ? ", with a main light" : ""}</dd><dt>Targets</dt><dd>${o.mib} MiB at 1280 × 720, created on its first frame</dd><dt>Console</dt><dd><code>select(${esc(o.slot)}, ${esc(sel.id)})</code></dd></dl>
+			<table><thead><tr><th>Scene</th><th>Its zones per frame</th></tr></thead><tbody>${rows}</tbody></table>${codeList(o.code)}`;
+	} else if ( sel.type === "concept" ) {
+		const c = concept(sel.id);
+		html = `<div class="d-title"><span class="eyebrow">Slot ${CONCEPTS.indexOf(c) + 1} of ${CONCEPTS.length}${c.pre ? " · pre-translucency" : ""}</span><h2>${esc(c.l)}</h2><code>EffectSlot::${esc(c.id)}</code></div>
+			<p>${md(c.s)}</p><p>${md(c.why)}</p>
+			<dl class="kv"><dt>Gate</dt><dd><code>${esc(c.key)}</code></dd><dt>Default</dt><dd>${c.def[0] ? "on" : "off"} (high-quality profile), ${c.def[1] ? "on" : "off"} (plain)</dd><dt>Occupants</dt><dd><div class="chips">${["ss", "rt"].map(l => occupantOf(c.id, l)).filter(Boolean).map(occChip).join("")}</div></dd></dl>${codeList(c.code)}`;
+	} else if ( sel.type === "choice" || sel.type === "plug" ) {
+		const arr = sel.type === "choice" ? CHOICE : PLUG;
+		const st = arr.find(x => x.id === sel.id);
+		const where = sel.type === "choice" ? PHASES.find(p => p[0] === st.phase)[1] : "A new effect";
+		html = `<div class="d-title"><span class="eyebrow">${esc(where)} · step ${arr.indexOf(st) + 1} of ${arr.length}</span><h2>${esc(st.l)}</h2></div><p>${md(st.s)}</p>${list(st.facts)}${codeList(st.code)}`;
+	} else if ( sel.type === "shared" ) {
+		const sh = SHARED.find(x => x.id === sel.id);
+		html = `<div class="d-title"><span class="eyebrow">${sh.scope === "both" ? "Shared by both lanes" : "The traced lane only"}</span><h2>${esc(sh.l)}</h2></div><p>${md(sh.s)}</p>
+			<dl class="kv"><dt>Used by</dt><dd><div class="chips">${sh.users.map(occChip).join("")}</div></dd><dt>Measured</dt><dd>${md(sh.cost)}</dd></dl>${codeList(sh.code)}`;
+	}
+	drawer.innerHTML = `<div class="pad">${html}</div>`;
+}
+
+/* ---- View: the four slots ---- */
+function renderSlots () {
+	const cells = CONCEPTS.map((c, i) => {
+		const card = lane => {
+			const id = occupantOf(c.id, lane);
+			if ( !id ) { return `<div class="occ ln-${lane}" style="opacity:0.5"><span class="sub">No occupant in this lane.</span></div>`; }
+			const o = occ(id);
+			return `<button class="occ ln-${lane}" data-occ="${id}" aria-pressed="false"><b>${esc(o.l)}</b><span class="sub">${esc(id)} · ${o.mib} MiB</span>${tagsOf(id)}</button>`;
+		};
+		return `<button class="concept" data-concept="${c.id}" aria-pressed="false"><span class="ord">${i + 1}${c.pre ? " · pre-translucency" : ""}</span><b>${esc(c.l)}</b><span class="muted" style="font-size:0.82rem">${esc(c.s)}</span></button>${card("ss")}${card("rt")}`;
+	}).join("");
+	const groupRow = lane => {
+		const groups = groupsOf(lane);
+		return `<div class="grouprow ln-${lane}"><span class="gl"><span class="lane-dot"></span>${esc(LANES[lane].l)}</span><div class="gchain">${groups.map((g, i) =>
+			`${i > 0 ? `<span class="flushmark" title="reads the chain colour: the group is recorded before it">▸ flush</span>` : ""}<span class="gbox">${g.map(id => `<button class="chip" data-occ="${id}">${esc(occ(id).cls)}</button>`).join("")}<span class="cmb">combine ${i + 1}</span></span>`).join("")}</div></div>`;
+	};
+	view.innerHTML = `<div class="view-head"><h2>The four slots</h2><p class="muted">The lighting family: four concepts, in the order the chain applies them (the enum's order is the chain's), each filled by one occupant per lane. Only one occupant of a slot runs at a time. The memory is each occupant's own targets at 1280 × 720.</p></div>
+		<div class="slots"><span class="colhead">Concept, in chain order</span><span class="colhead lanehead ln-ss"><span class="lane-dot"></span>${esc(LANES.ss.l)} · <code>${esc(LANES.ss.base)}</code></span><span class="colhead lanehead ln-rt"><span class="lane-dot"></span>${esc(LANES.rt.l)} · <code>${esc(LANES.rt.base)}</code></span>${cells}</div>
+		<div class="view-head"><h3>How each lane is recorded</h3><p class="muted">The four occupants are composed in combine groups. An occupant whose passes sample the chain colour closes the group before it — one more full-resolution combine and shared blur. Drawn for a frame with no translucent surface: on a frame cut around the translucent pass, the pre-translucency slots run before the glass and the traced lane's group splits in two.</p></div>
+		<div class="card pad groups">${groupRow("ss")}${groupRow("rt")}</div>
+		<div class="flows"><div class="card pad lanecard ln-ss"><b><span class="lane-dot"></span>${esc(LANES.ss.l)}</b><span class="muted">${md(LANES.ss.s)}</span></div><div class="card pad lanecard ln-rt"><b><span class="lane-dot"></span>${esc(LANES.rt.l)}</b><span class="muted">${md(LANES.rt.s)}</span></div></div>`;
+	highlight();
+}
+
+/* ---- View: choosing the lane ---- */
+function renderChoice () {
+	const launchRows = LAUNCH.map(r => `<tr><td><code>${esc(r.value)}</code></td><td>${md(r.service)}</td><td>${md(r.resident)}</td><td>${md(r.starts)}</td><td>${md(r.live)}</td></tr>`).join("");
+	let n = 0;
+	const phases = PHASES.map(([p, t, intro]) => `<div class="view-head"><h3>${esc(t)}</h3><p class="muted">${esc(intro)}</p></div><div class="card pad"><div class="flow">${CHOICE.filter(st => st.phase === p).map(st => { n += 1; return `<button class="step fs" data-choice="${st.id}" aria-pressed="false"><div class="rail"><div class="dot" style="color:var(--accent)"><span>${n}</span></div><div class="stem"></div></div>
+		<div class="body"><div class="h"><b>${esc(st.l)}</b></div><span class="muted">${md(st.s)}</span></div></button>`; }).join("")}</div></div>`).join("");
+	view.innerHTML = `<div class="view-head"><h2>Choosing the lane</h2><p class="muted">What the lane setting decides at launch, what the console changes live, and what each frame resolves.</p></div>
+		<div class="card scroll"><div class="pad"><b>The lane setting</b> <code>Core/Graphics/PostProcessing/LightingLane</code> <span class="muted">— ${md(LAUNCH_DEFAULTS)}</span></div>
+			<table><thead><tr><th>Value</th><th>Ray-tracing service</th><th>Lanes filed</th><th>Starts on</th><th>Live</th></tr></thead><tbody>${launchRows}</tbody></table></div>
+		${phases}`;
+	highlight();
+}
+
+/* ---- View: what it costs ---- */
+function renderCost () {
+	const W = 1000, left = 196, right = 64, barH = 12, gap = 3, groupGap = 16, top = 30;
+	const max = Math.max(...SCENES.map(s => Math.max(COSTS[s.id].autoRT.frame, COSTS[s.id].autoSS.frame)));
+	const x = v => left + (v / max) * (W - left - right);
+	const bars = [["autoSS", "bar-ss", "screen space, launched Auto"], ["autoRT", "bar-rt", "ray tracing, launched Auto"], ["ssSS", "bar-ss", "screen space, launched ScreenSpace"]];
+	let y = top;
+	const rows = SCENES.map(sc => {
+		const c = COSTS[sc.id];
+		const y0 = y;
+		const g = bars.map(([k, cls, label], i) => {
+			const yy = y0 + i * (barH + gap);
+			const total = c[k].frame;
+			/* Grey: the frame with no lighting effect and no ray tracing (the ScreenSpace launch). Red: the structures and
+			 * probes' own zones, paid while the screen-space lane is selected under Auto. The rest: the lane. */
+			const base = c.ssNone.frame;
+			const infra = k === "autoSS" ? c.autoSS.probes + c.autoSS.tlas : 0;
+			const parts = [`<rect class="bar-base" x="${x(0)}" y="${yy}" width="${(x(base) - x(0)).toFixed(1)}" height="${barH}"><title>${esc(sc.l)}: the frame without lighting effects, ${ms(base)} ms</title></rect>`];
+			let at = base;
+			if ( infra > 0 ) { parts.push(`<rect class="bar-infra" x="${x(at).toFixed(1)}" y="${yy}" width="${(x(at + infra) - x(at)).toFixed(1)}" height="${barH}"><title>The traced lane's structures and probes, paid with the screen-space lane under Auto: ${ms(infra)} ms</title></rect>`); at += infra; }
+			parts.push(`<rect class="${cls}" ${k === "ssSS" ? "fill-opacity=\"0.55\"" : ""} x="${x(at).toFixed(1)}" y="${yy}" width="${Math.max(1, x(total) - x(at)).toFixed(1)}" height="${barH}"><title>${esc(label)}: ${ms(total)} ms</title></rect>`);
+			return `${parts.join("")}<text class="t-muted" x="${(x(total) + 5).toFixed(1)}" y="${yy + barH - 2}">${ms(total)}</text>`;
+		}).join("");
+		y += bars.length * (barH + gap) + groupGap;
+		return `<rect class="row-hit" data-scene="${sc.id}" x="0" y="${y0 - 4}" width="${W}" height="${bars.length * (barH + gap) + 6}"/><text class="g-row-label" x="8" y="${y0 + 1.5 * (barH + gap) + 4}">${esc(sc.l)}</text>${g}`;
+	}).join("");
+	const ticks = [0, 5, 10, 15, 20].filter(t => t <= max + 1).map(t => `<line class="g-grid" x1="${x(t)}" x2="${x(t)}" y1="${top - 6}" y2="${y - groupGap}"/><text class="t-muted" x="${x(t)}" y="${top - 12}" text-anchor="middle">${t} ms</text>`).join("");
+	const sc = state.scene;
+	const c = COSTS[sc];
+	const conceptRows = CONCEPTS.map(k => {
+		const ssId = occupantOf(k.id, "ss"), rtId = occupantOf(k.id, "rt");
+		const sv = (c.offSS || []).includes(k.id) ? null : c.autoSS.effects[ssId];
+		const rv = (c.offRT || []).includes(k.id) ? null : c.autoRT.effects[rtId];
+		const best = sv !== null && rv !== null ? (sv <= rv ? "ss" : "rt") : "";
+		return `<tr><td><button class="chip" data-concept="${k.id}">${esc(k.l)}</button></td><td class="n ss-col${best === "ss" ? " best" : ""}">${sv === null ? "fell back" : ms(sv)}</td><td class="n rt-col${best === "rt" ? " best" : ""}">${rv === null ? "fell back" : ms(rv)}</td><td class="n">${occ(ssId).mib} / ${occ(rtId).mib}</td></tr>`;
+	}).join("");
+	const sharedRow = (l, a, b, note) => `<tr><td>${l}</td><td class="n ss-col">${a}</td><td class="n rt-col">${b}</td><td class="muted">${note}</td></tr>`;
+	const infraRows = SCENES.map(s => {
+		const k = COSTS[s.id];
+		return `<tr><td><button class="chip" data-scene="${s.id}">${esc(s.short)}</button></td><td class="n">${ms(k.autoSS.probes)}</td><td class="n">${ms(k.autoSS.tlas)}</td><td class="n">${Math.round(k.rtMemAuto)} / ${Math.round(k.rtMemSS)}</td><td class="n">${Math.round(k.memAuto)} / ${Math.round(k.memSS)}</td></tr>`;
+	}).join("");
+	view.innerHTML = `<div class="view-head"><h2>What it costs</h2><p class="muted">The GPU time of a frame (ms), MEASURED: three bars per scene. Grey: the frame with no lighting effect and no ray tracing (a session launched <code>ScreenSpace</code>); red: the zones of the traced lane's structures and probes, paid while the screen-space lane is selected under <code>Auto</code>; blue: the screen-space lane; purple: the traced lane; pale blue: the screen-space lane in a session launched <code>ScreenSpace</code>. ${esc(MACHINE.gpu)}, 1280 × 720, ${esc(MACHINE.date)}.</p></div>
+		<div class="card pad scroll"><div class="legend"><span><span class="sw bar-base" style="background:var(--faint)"></span>no lighting effect</span><span><span class="sw" style="background:var(--fatal)"></span>traced structures paid in screen space</span><span><span class="sw" style="background:var(--info)"></span>screen-space lane</span><span><span class="sw" style="background:var(--t-render)"></span>traced lane</span><span><span class="sw" style="background:var(--info);opacity:0.55"></span>screen space, launched ScreenSpace</span></div>
+			<svg viewBox="0 0 ${W} ${y - groupGap + 10}" width="100%" style="min-width:700px;margin-top:8px">${ticks}${rows}</svg></div>
+		<div class="toolbar">${SCENES.map(s => `<button class="btn" data-scene="${s.id}" aria-pressed="${s.id === sc}">${esc(s.short)}</button>`).join("")}</div>
+		<div class="card scroll"><div class="pad"><b>${esc(scene(sc).l)}</b> <span class="muted">— ${esc(scene(sc).what)}. Per frame, launched <code>Auto</code>; the cheaper of the two in bold.</span></div>
+			<table><thead><tr><th>Concept</th><th>Screen space (ms)</th><th>Ray tracing (ms)</th><th>Targets MiB (SS / RT)</th></tr></thead><tbody>${conceptRows}
+			${sharedRow("Shared blur", ms(c.autoSS.sharedDenoise), ms(c.autoRT.sharedDenoise), "one pair per combine group and resolution")}
+			${sharedRow("Combine", `${ms(c.autoSS.combine)} (×${c.autoSS.combineCount})`, `${ms(c.autoRT.combine)} (×${c.autoRT.combineCount})`, "every combine of the chain: the lighting groups, other effects', the translucent cut")}
+			${sharedRow("Radiance cache + TLAS", ms(c.autoSS.probes + c.autoSS.tlas), ms(c.autoRT.probes + c.autoRT.tlas), "paid in both lanes under Auto")}
+			${sharedRow("<b>Frame</b>", `<b>${ms(c.autoSS.frame)}</b>`, `<b>${ms(c.autoRT.frame)}</b>`, `${ms(c.autoNone.frame)} with no lighting effect`)}</tbody></table></div>
+		<div class="card scroll"><div class="pad"><b>What the traced lane costs when it is not used</b> <span class="muted">— with the screen-space lane selected in a session launched <code>Auto</code>, against a session launched <code>ScreenSpace</code>.</span></div>
+			<table><thead><tr><th>Scene</th><th>Probes (ms)</th><th>TLAS (ms)</th><th>RayTracing + Probe MiB (Auto / ScreenSpace)</th><th>All GPU memory MiB (Auto / ScreenSpace)</th></tr></thead><tbody>${infraRows}</tbody></table></div>`;
+	highlight();
+}
+
+/* ---- View: what they share ---- */
+function renderShared () {
+	const cards = scope => SHARED.filter(s => s.scope === scope).map(s => `<button class="shared" data-shared="${s.id}" aria-pressed="false"><span class="scope ${s.scope}">${s.scope === "both" ? "both lanes" : "traced lane only"}</span><b>${esc(s.l)}</b><span class="muted" style="font-size:0.85rem">${md(s.s)}</span><span class="cost">${md(s.cost)}</span></button>`).join("");
+	const ids = Object.keys(OCCUPANTS);
+	const mark = (o, k) => o.reads.includes(k) ? `<span class="yes">●</span>` : o.readsIf.includes(k) ? `<span class="cond" title="under a parameter">◐</span>` : "";
+	const inputRows = ids.map(id => { const o = occ(id); return `<tr><td class="${o.lane}-col"><button class="chip" data-occ="${id}">${esc(o.cls)}</button></td>${INPUTS.map(([k]) => `<td class="n">${mark(o, k)}</td>`).join("")}</tr>`; }).join("");
+	const union = lane => INPUTS.map(([k]) => `<td class="n">${ids.some(id => (lane === "all" || occ(id).lane === "ss") && (occ(id).reads.includes(k) || occ(id).readsIf.includes(k))) ? "●" : ""}</td>`).join("");
+	view.innerHTML = `<div class="view-head"><h2>What they share</h2><p class="muted">The parts both lanes go through, then the parts only the traced lane needs — and that a session launched <code>Auto</code> pays even while the screen-space lane is selected.</p></div>
+		<div class="view-head"><h3>Both lanes</h3></div><div class="shared-grid">${cards("both")}</div>
+		<div class="view-head"><h3>The traced lane only</h3></div><div class="shared-grid">${cards("rt")}</div>
+		<div class="view-head"><h3>The G-buffer they declare</h3><p class="muted">What each occupant asks of the scene target. The target holds the union of what every FILED occupant declares — under <code>Auto</code> both lanes, under <code>ScreenSpace</code> the screen-space ones.</p></div>
+		<div class="card scroll"><table><thead><tr><th>Occupant</th>${INPUTS.map(([k]) => `<th>${esc(k)}</th>`).join("")}</tr></thead><tbody>${inputRows}
+			<tr><td><b>Union, launched Auto</b></td>${union("all")}</tr><tr><td><b>Union, launched ScreenSpace</b></td>${union("ss")}</tr></tbody></table></div>`;
+	highlight();
+}
+
+/* ---- View: a new effect ---- */
+function renderPlug () {
+	view.innerHTML = `<div class="view-head"><h2>A new effect</h2><p class="muted">Where a new lighting effect plugs in, in the order the work goes: the contract an occupant answers, and the places that file, configure and name it.</p></div>
+		<div class="card pad"><div class="flow">${PLUG.map((st, i) => `<button class="step fs" data-plug="${st.id}" aria-pressed="false"><div class="rail"><div class="dot" style="color:var(--accent)"><span>${i + 1}</span></div><div class="stem"></div></div>
+			<div class="body"><div class="h"><b>${esc(st.l)}</b></div><span class="muted">${md(st.s)}</span></div></button>`).join("")}</div></div>`;
+	highlight();
+}
+
+/* ---- View: open points ---- */
+function renderNotes () {
+	const blocks = [["found", "Seen while measuring", "Where the cost goes, and where it is paid for nothing."], ["limit", "How it is today", "Properties of the design and of the measurement — places where a decision changes the picture."], ["todo", "Rules that keep this page true", "What a change to the family must do so that this page stays the code's."]];
+	view.innerHTML = `<div class="view-head"><h2>Open points</h2><p class="muted">What the code and the measurements show when read whole. A good place to look for what could be improved.</p></div>
+		${blocks.map(([kind, title, intro]) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
+			`<div class="note ${kind === "found" ? "race" : ""}"><b>${md(t)}</b><span>${md(d)}</span></div>`).join("")}</div>`).join("")}`;
+}
+
+/* ---- Highlight, routing, events ---- */
+function highlight () {
+	const sel = state.sel;
+	const on = (type, id) => !!sel && sel.type === type && sel.id === id;
+	document.querySelectorAll("#view .occ[data-occ]").forEach(n => n.setAttribute("aria-pressed", on("occ", n.dataset.occ)));
+	document.querySelectorAll("#view .concept").forEach(n => n.setAttribute("aria-pressed", on("concept", n.dataset.concept)));
+	document.querySelectorAll("#view .step[data-choice]").forEach(n => n.setAttribute("aria-pressed", on("choice", n.dataset.choice)));
+	document.querySelectorAll("#view .step[data-plug]").forEach(n => n.setAttribute("aria-pressed", on("plug", n.dataset.plug)));
+	document.querySelectorAll("#view .shared").forEach(n => n.setAttribute("aria-pressed", on("shared", n.dataset.shared)));
+	document.querySelectorAll("#view .row-hit[data-scene]").forEach(n => n.classList.toggle("row-sel", n.dataset.scene === state.scene));
+}
+const VIEWS = { slots: renderSlots, choice: renderChoice, cost: renderCost, shared: renderShared, plug: renderPlug, notes: renderNotes };
+function route () {
+	const id = location.hash.slice(1);
+	state.view = VIEWS[id] ? id : "slots";
+	document.querySelectorAll("#tabs a").forEach(a => { if ( a.getAttribute("href") === "#" + state.view ) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); } });
+	VIEWS[state.view]();
+	renderDrawer();
+}
+function act (target) {
+	const hit = name => target.closest(`[data-${name}]`);
+	let n;
+	if ( (n = hit("scene")) ) { state.scene = n.dataset.scene; VIEWS[state.view](); return; }
+	if ( (n = hit("occ")) ) { select({ type: "occ", id: n.dataset.occ }); return; }
+	if ( (n = hit("concept")) ) { select({ type: "concept", id: n.dataset.concept }); return; }
+	if ( (n = hit("choice")) ) { select({ type: "choice", id: n.dataset.choice }); return; }
+	if ( (n = hit("plug")) ) { select({ type: "plug", id: n.dataset.plug }); return; }
+	if ( (n = hit("shared")) ) { select({ type: "shared", id: n.dataset.shared }); }
+}
+document.addEventListener("click", e => act(e.target));
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

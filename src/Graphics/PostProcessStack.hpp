@@ -250,10 +250,13 @@ namespace EmEn::Graphics
 			 * contract — same G-buffer inputs, same demodulated signal, same denoiser, same
 			 * additive combine — but not what they can GATHER. RTGI *owns* the indirect diffuse:
 			 * its miss branch integrates the sky cubemap with real visibility, so the raster
-			 * ambient pass drops its own diffuse IBL leg. SSGI has no sky term at all, so it only
-			 * ADDS on-screen bounces to a raster ambient that stays whole. Switching lanes
-			 * therefore changes what the frame MEANS, not merely how fast it was obtained — see
-			 * `Graphics/AGENTS.md` § "Indirect-diffuse OWNERSHIP".
+			 * ambient pass drops its own diffuse IBL leg. SSGI owns it too since Sep 2026, but
+			 * from a screen-space ESTIMATE of the sky's visibility (a GTAO horizon search: the
+			 * irradiance cubemap × V along the bent normal), and its bounces stop at the screen's
+			 * edge. Switching lanes therefore changes what the frame MEANS, not merely how fast it
+			 * was obtained — see `Graphics/AGENTS.md` § "Indirect-diffuse OWNERSHIP". SSGI claims
+			 * nothing while it is not created, nor with its sky visibility switched off or without
+			 * the bindless table (SSGI::providesIndirectDiffuse()): the raster leg stays whole then.
 			 * @param renderer A reference to the graphics renderer.
 			 */
 			void installLightingFamily (Renderer & renderer) noexcept;
