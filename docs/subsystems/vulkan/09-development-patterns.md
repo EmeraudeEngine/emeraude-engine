@@ -131,3 +131,12 @@ uploads only the rows a CEF paint actually changed.
 > A fresh image, a recreated one (resize, DPI change) is `UNDEFINED` and gets a full upload, which
 > re-arms the partial path for the frames after it. No caller-side flag to keep in sync, so none to
 > get wrong. A caller must still handle `false` by falling back to a full `writeData()`.
+
+## Recording a pass from an application (2026-12-01)
+
+The engine library exports its wrappers, not the Vulkan entry points: an application linking the engine cannot call
+`vkCmd*` itself. A pass recorded outside the engine therefore goes through `CommandBuffer` only — `bind()`,
+`draw()`, `dispatch()`, `beginRenderPass()` (the `std::array` overload: the `std::span` one is inline and calls
+the entry point from the caller's binary), `pipelineBarrier()` with the `Sync` barriers, and
+`pushConstants(pipelineLayout, stageFlags, offset, size, values)`, added for that use. A vertex buffer is bound as
+a `VertexBufferObject`; a plain `Buffer` has no bind.

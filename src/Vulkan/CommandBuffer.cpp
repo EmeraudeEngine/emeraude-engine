@@ -1127,6 +1127,22 @@ namespace EmEn::Vulkan
 	}
 
 	void
+	CommandBuffer::pushConstants (const PipelineLayout & pipelineLayout, VkShaderStageFlags stageFlags, uint32_t offset, uint32_t size, const void * values) const noexcept
+	{
+		if constexpr ( IsDebug )
+		{
+			if ( !this->isCreated() )
+			{
+				Tracer::error(ClassId, "The command buffer is not created ! Unable to update the push constants.");
+
+				return;
+			}
+		}
+
+		vkCmdPushConstants(m_handle, pipelineLayout.handle(), stageFlags, offset, size, values);
+	}
+
+	void
 	CommandBuffer::dispatch (uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) const noexcept
 	{
 		if constexpr ( IsDebug )

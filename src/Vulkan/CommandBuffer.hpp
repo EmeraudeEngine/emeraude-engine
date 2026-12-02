@@ -561,6 +561,18 @@ namespace EmEn::Vulkan
 			void dispatch (uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) const noexcept;
 
 			/**
+			 * @brief Updates a range of the push constants of a pipeline layout.
+			 * @note For an application recording its own passes with the wrappers: the Vulkan entry points themselves
+			 * are not exported by the engine library.
+			 * @param pipelineLayout A reference to the pipeline layout declaring the range.
+			 * @param stageFlags The shader stages the range was declared for.
+			 * @param offset The first byte updated.
+			 * @param size The number of bytes updated.
+			 * @param values A pointer to the new values.
+			 */
+			void pushConstants (const PipelineLayout & pipelineLayout, VkShaderStageFlags stageFlags, uint32_t offset, uint32_t size, const void * values) const noexcept;
+
+			/**
 			 * @brief Binds a single vertex buffer objects.
 			 * @param vertexBufferObject A reference to a VBO.
 			 * @param offset The starting point to read the VBO. Default 0.
