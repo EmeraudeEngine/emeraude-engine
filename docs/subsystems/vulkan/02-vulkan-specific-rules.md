@@ -258,12 +258,21 @@ question (RenderDoc is for draw-call-level dissection of ONE pass).
 
 The swap-chain surface format can be configured via settings:
 
-**Settings keys:** `Video/EnableSRGB` (default: false)
+**Settings keys:** `Core/Video/EnableSRGB` (default: false)
 
 | Format | Key Value | Use Case |
 |--------|-----------|----------|
-| `VK_FORMAT_B8G8R8A8_UNORM` | false | sRGB content (CEF, web), no automatic conversion |
-| `VK_FORMAT_B8G8R8A8_SRGB` | true | Linear content, automatic linear→sRGB conversion |
+| `VK_FORMAT_B8G8R8A8_UNORM` | false | Encoded content, written as is: the tone curve's output (already 2.2-encoded) and CEF's sRGB pixels |
+| `VK_FORMAT_B8G8R8A8_SRGB` | true | The hardware encodes linear → sRGB on write |
+
+⚠️ **`true` encodes the 3D image TWICE today** (measured 2026-12-03): the tone curve already writes 2.2-encoded
+display codes, and the final full-screen pass (`Renderer::composeFinalPassEffects()`) copies them without knowing the
+format, so the hardware encodes them again — the lights bench's mean goes from 82 to 134 / 255, the sRGB encoding of
+the UNORM image predicts it within 0.5 / 255, window-less and on a 1920 × 1080 window (Wayland) alike. Only the
+selection outline and the path overlay handle both formats (their `sRGBTarget`). Item
+`docs/todo/srgb-swap-chain-encodes-the-tone-curve-twice.md` (the fix the owner chose: the final pass decodes by the
+inverse sRGB curve when the target is `_SRGB`); runs `docs/rundb/2026-12-03-rtx-3070-ti-photometric-chain.md` and
+`…-photometric-chain-window-1080p.md`; the whole chain: `docs/schemas/photometric-chain.html`.
 
 **Why UNORM for CEF:**
 - CEF provides sRGB pixels already

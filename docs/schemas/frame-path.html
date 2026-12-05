@@ -18,7 +18,8 @@
 	or its format, to a switch that adds or removes a pass, to a wait or a hand-off between threads updates that data
 	in the same session. Code references are SYMBOLS (file + function), never line numbers. The visual language
 	(tokens, layout, drawer) is the lifecycle map's, its stylesheet is copied here.
-	Written from the code on 2026-11-29 (engine develop); open points linked to their items on 2026-12-01.
+	Written from the code on 2026-11-29 (engine develop); open points linked to their items on 2026-12-01; the stages
+	linked to the plans written since on 2026-12-03.
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -691,6 +692,9 @@ const SYNCS = [
 		facts: [], code: [["src/Graphics/FrameCapture.cpp", "onFrameSlotRetired()"], ["src/Graphics/Recorder.cpp", "encodingThread"]] }
 ];
 
+/* The plans a stage's `plan` names that are written: the page beside this one. A name absent here is still to come. */
+const PLAN_PAGES = { "The lighting family and its two lanes": "lighting-lanes.html", "The photometric chain": "photometric-chain.html" };
+
 /* What is open. kind: limit (how it is, on purpose or not — a place to decide) | todo (marked in the code)
  * | found (seen while reading the code for this page; NOT yet confirmed as a defect) | doc (a document that
  * disagrees with the code). */
@@ -765,7 +769,7 @@ function renderDrawer () {
 		const st = STAGES[sel.id], th = stageThread(sel.id);
 		html = `<div class="d-title"><span class="eyebrow">Stage ${stageNumber(sel.id)} · ${esc(PHASES.find(p => p.id === st.phase).l)}</span><h2>${esc(st.l)}</h2>
 			<span class="thread th-${th}">${THREAD_NAME[th]}${st.gpu ? " · records GPU work" : " · CPU only"}</span></div>
-			${st.app ? `<p><span class="badge b-hook">Filled by the application</span></p>` : ""}${st.plan ? `<p><span class="badge b-warn">Its own plan will come</span> <span class="muted">${esc(st.plan)}. Only what enters and leaves is shown here.</span></p>` : ""}
+			${st.app ? `<p><span class="badge b-hook">Filled by the application</span></p>` : ""}${st.plan ? (PLAN_PAGES[st.plan] ? `<p><span class="badge b-hook">Its own plan</span> <a href="${esc(PLAN_PAGES[st.plan])}">${esc(st.plan)}</a><span class="muted">. Only what enters and leaves is shown here.</span></p>` : `<p><span class="badge b-warn">Its own plan will come</span> <span class="muted">${esc(st.plan)}. Only what enters and leaves is shown here.</span></p>`) : ""}
 			<p>${md(st.s)}</p>
 			<dl class="kv"><dt>Exists</dt><dd>${st.when ? md(st.when) : "In every frame."}</dd>
 			<dt>Direct path</dt><dd>${st.direct === "same" ? "The same." : st.direct === "none" ? "Does not exist." : md(st.direct)}</dd>

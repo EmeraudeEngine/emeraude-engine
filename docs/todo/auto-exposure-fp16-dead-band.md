@@ -26,6 +26,12 @@ NVIDIA capped at 48 FPS freezes at exactly 4 726.49 nits for 30 s; Intel freezes
 depending on the run — so the same scene exposes differently by machine, frame rate and history.
 `setPreExposureOverride()` does not move the meter: not the pre-exposure.
 
+Measured again on 2026-12-03 (RTX 3070 Ti, Release, validation layer loaded, sky-lab `time-of-day=12`, run
+`docs/rundb/2026-12-03-rtx-3070-ti-photometric-chain-window-1080p.md`): window-less 1280 × 720 uncapped (~650 FPS)
+the meter freezes at 2 163.9 nits on two launches (2 321.6 on a third); the SAME run capped at 390 FPS
+(`Core/Video/FrameRateLimit`) at 2 981.0 on two launches; a 1920 × 1080 window (~390 FPS) at 3 051.6 on two launches
+(3 075.6 on a third). The frame rate alone moves the exposure by 0.46 EV; the resolution and the surface by ~2 %.
+
 ## What remains
 
 - [ ] Keep the adapted luminance in R32_SFLOAT (the CPU readback's half-to-float conversion goes with it), or integrate

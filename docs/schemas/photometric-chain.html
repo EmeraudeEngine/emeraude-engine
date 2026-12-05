@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emeraude Photometric Chain</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<!--
+	The photometric chain, on one page, for a human reader: from the light a scene emits, in physical units, to the
+	8-bit code the screen gets. Six views: the chain in order (and a value followed through it); where the light is lost
+	(the windows, the clamps, the roundings, MEASURED per scene); who honours the units; manual or auto exposure
+	(MEASURED: the authored triad against the meter); the tone curve, the swap chain and where an HDR output would plug
+	in; the open points.
+	Engine only: an application appears as the settings it writes and the console commands it sends, nothing more.
+
+	MAINTENANCE: this file is documentation like any other docs/ file (docs/schemas/README.md). The DATA section of the
+	script is the map: STAGES (the chain, in order), SAMPLES (reference luminances), CONSTANTS (every number the page
+	quotes, read from its file by the checker), WRITERS (who writes light, in which unit), LIMITS (where light is lost or
+	bent), OPERATORS (the tone operators compiled), EXPOSE (the two exposure paths and the latch), HDR_PLUG (what an HDR
+	output would touch), SCENES, MEASURED, SRGB and WINDOWED (measured), NOTES. A change to a unit, a writer, the pre-exposure, a
+	world cache, the metering, the exposure, the tone curve, its output format or the swap chain's format updates that
+	data in the same session; a new measurement replaces MEASURED (and WINDOWED) with its date. Code references are SYMBOLS (file +
+	function), never line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
+	Written from the code on 2026-12-03 (engine 1.4.2); measured the same day, window-less and on a 1920 × 1080 window.
+	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
+	(.claude/skills/engine-schemas/, plan sheet plans/photometric-chain.md).
+-->
+<style>
+	/* Layout: sticky tab bar; a view area beside a detail drawer (stacked under 1100 px). Every view is drawn from the same data. */
+	:root {
+		--bg: #f3f6f4;
+		--surface: #ffffff;
+		--sunk: #e8eeeb;
+		--fg: #142019;
+		--muted: #59675f;
+		--faint: #a9b7b0;
+		--line: #d0dbd5;
+		--accent: #0a7a54;
+		--accent-soft: #d8f0e5;
+		--hook: #9a5b00;
+		--hook-soft: #fcefd5;
+		--fatal: #b42318;
+		--fatal-soft: #fde6e3;
+		--warn: #946200;
+		--warn-soft: #fbf1d3;
+		--info: #3b5e8c;
+		--info-soft: #e1eaf6;
+		--t-main: #0a7a54;
+		--t-logic: #2a5db5;
+		--t-render: #7b3cb3;
+		--t-pool: #b3561a;
+		--t-own: #52615a;
+		--sel: #e0a100;
+		--font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+		--font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+		--font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) {
+			--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+			--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+			--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+			--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+			color-scheme: dark;
+		}
+	}
+	:root[data-theme="dark"] {
+		--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+		--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+		--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+		--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+		color-scheme: dark;
+	}
+	* { box-sizing: border-box; }
+	html { scroll-padding-top: 64px; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.55 var(--font-body); }
+	body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+	.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+	.inner { max-width: 1560px; margin: 0 auto; }
+	h1, h2, h3, h4 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+	h1 { font-size: 1.7rem; letter-spacing: -0.01em; }
+	h2 { font-size: 1.2rem; }
+	h3 { font-size: 1rem; }
+	h4 { font-size: 0.9rem; }
+	p { margin: 0; max-width: 78ch; }
+	code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+	a { color: var(--accent); }
+	:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+	.eyebrow { font: 600 0.7rem/1 var(--font-body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+	.muted { color: var(--muted); }
+
+	header.top { padding-block: 22px 14px; }
+	header.top .inner { display: grid; gap: 8px; }
+	nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+	nav.tabs .inner { display: flex; gap: 2px; overflow-x: auto; }
+	nav.tabs a { flex: none; text-decoration: none; color: var(--muted); font: 500 0.88rem/1 var(--font-body); padding: 14px 12px 12px; border-bottom: 3px solid transparent; }
+	nav.tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+	nav.tabs a:hover { color: var(--fg); }
+
+	.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding-block: 20px 60px; align-items: start; }
+	.view { display: grid; gap: 16px; min-width: 0; }
+	.view-head { display: grid; gap: 6px; }
+	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+	.scroll { overflow-x: auto; }
+	.pad { padding: 14px 16px; }
+	.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	.btn { all: unset; cursor: pointer; font: 500 0.82rem/1 var(--font-body); padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+	.btn:hover { border-color: var(--accent); }
+	.btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+	.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); align-items: center; }
+	.sw { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+	/* Drawer. */
+	aside.drawer { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 62px); max-height: calc(100vh - 80px); overflow-y: auto; }
+	aside.drawer .pad { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+	aside.drawer table { table-layout: fixed; }
+	aside.drawer table code { overflow-wrap: anywhere; }
+	aside.drawer td:last-child { width: 92px; }
+	.d-title { display: grid; gap: 4px; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chip { all: unset; cursor: pointer; font: 500 0.76rem/1.2 var(--font-mono); padding: 5px 7px; border-radius: 5px; background: var(--sunk); }
+	.chip:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+	.kv { display: grid; grid-template-columns: 6.8em minmax(0, 1fr); gap: 6px 10px; font-size: 0.88rem; margin: 0; }
+	.kv dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 3px; }
+	.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+	.inside { display: grid; gap: 8px; }
+	.inside details { border-top: 1px solid var(--line); padding-top: 6px; }
+	.inside summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; }
+	.inside ul { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.84rem; }
+	.badge { display: inline-block; font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+	.b-fatal { background: var(--fatal-soft); color: var(--fatal); }
+	.b-warn { background: var(--warn-soft); color: var(--warn); }
+	.b-error { background: var(--info-soft); color: var(--info); }
+	.b-hook { background: var(--hook-soft); color: var(--hook); }
+	.b-race { background: var(--fatal-soft); color: var(--fatal); }
+	.thread { display: inline-flex; align-items: center; gap: 5px; font: 500 0.75rem/1 var(--font-mono); white-space: nowrap; }
+	.thread::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+	.th-main { color: var(--t-main); } .th-logic { color: var(--t-logic); } .th-render { color: var(--t-render); } .th-pool { color: var(--t-pool); } .th-own { color: var(--t-own); } .th-any { color: var(--muted); }
+
+	/* SVG views. */
+	svg { display: block; font-family: var(--font-mono); }
+	svg text { fill: var(--fg); font-size: 11px; }
+	svg .t-muted { fill: var(--muted); }
+	svg .clickable { cursor: pointer; }
+	.g-band { fill: var(--sunk); }
+	.g-band-alt { fill: var(--surface); }
+	.g-band-label { font: 600 10.5px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; fill: var(--muted); }
+	.g-row-label { font-size: 11px; }
+	.g-group { font: 600 10px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.g-grid { stroke: var(--line); stroke-width: 1; }
+	.bar-primary { fill: var(--accent); }
+	.bar-secondary { fill: var(--info); }
+	.bar-sub { fill: var(--info); fill-opacity: 0.55; }
+	.bar-app { fill: var(--hook); }
+	.bar-thread-main { fill: var(--t-main); } .bar-thread-logic { fill: var(--t-logic); } .bar-thread-render { fill: var(--t-render); }
+	.bar-thread-pool { fill: var(--t-pool); } .bar-thread-own { fill: var(--t-own); }
+	.bar-optional { fill-opacity: 0.3; stroke-dasharray: 3 2; stroke-width: 1.2; stroke: var(--t-own); }
+	.mk-hook { fill: var(--hook); }
+	.mk-notify { fill: var(--accent); }
+	.mk-mark { fill: var(--muted); }
+	.cursor { stroke: var(--sel); stroke-width: 2; }
+	.col-hit { fill: transparent; cursor: pointer; }
+	.col-hit:hover { fill: var(--sel); fill-opacity: 0.15; }
+	.row-hit { fill: transparent; cursor: pointer; }
+	.row-hit:hover { fill: var(--accent); fill-opacity: 0.07; }
+	.row-hit.row-sel { fill: var(--sel); fill-opacity: 0.2; }
+
+	.n-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+	.n-label { font: 600 12px var(--font-body); }
+	.n-sub { font-size: 9.5px; fill: var(--muted); }
+	.node { transition: opacity 0.25s; }
+	.node.unborn { opacity: 0.3; }
+	.node.unborn .n-box { stroke-dasharray: 4 3; }
+	.node.alive .n-box { stroke: var(--accent); }
+	.node.now .n-box { stroke: var(--sel); stroke-width: 3; fill: var(--accent-soft); }
+	.node.dead { opacity: 0.25; }
+	.node.dead .n-box { fill: var(--sunk); }
+	.node.selected .n-box { stroke: var(--sel); stroke-width: 3.5; }
+	.edge { fill: none; stroke: var(--faint); stroke-width: 1.3; }
+	.edge.ps { stroke-opacity: 0.5; stroke-dasharray: 2 3; }
+	.edge.back { stroke: var(--warn); stroke-width: 2; }
+	.edge.hl { stroke: var(--sel); stroke-width: 2.6; stroke-opacity: 1; }
+	.tdot { stroke: var(--surface); stroke-width: 1.5; }
+	.tdot.unborn, .tdot.dead { fill: var(--line); } .tdot.alive { fill: var(--t-own); } .tdot.now { fill: var(--sel); }
+	.ps-box { fill: var(--sunk); stroke: var(--line); }
+
+	.m-line { fill: none; stroke-width: 7; stroke-linecap: round; }
+	.m-main { stroke: var(--t-main); } .m-logic { stroke: var(--t-logic); } .m-render { stroke: var(--t-render); } .m-pool { stroke: var(--t-pool); } .m-own { stroke: var(--t-own); }
+	.m-loop { fill: none; stroke-width: 2; stroke-dasharray: 4 4; }
+	.st { fill: var(--surface); stroke: var(--fg); stroke-width: 2.2; }
+	.st.hl { fill: var(--sel); }
+	.st-label { font-size: 10px; }
+	.sync-path { fill: none; stroke: var(--fg); stroke-width: 1.2; stroke-dasharray: 5 3; opacity: 0.28; }
+	.sync-path.hl { stroke: var(--sel); opacity: 1; stroke-width: 2.8; }
+	.sync-badge { fill: var(--fg); }
+	.sync-badge.hl { fill: var(--sel); }
+	.sync-badge-text { fill: var(--bg); font: 600 9.5px var(--font-body); pointer-events: none; }
+	.m-seg { font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.m-seg-line { stroke: var(--line); stroke-dasharray: 2 4; }
+	.m-lane-label { font: 600 11px var(--font-body); }
+
+	/* Lists. */
+	.sync-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+	.sync-item { all: unset; cursor: pointer; display: grid; gap: 4px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
+	.sync-item:hover, .sync-item[aria-pressed="true"] { border-color: var(--sel); }
+	.sync-item b { font-family: var(--font-display); }
+	.flow { display: grid; }
+	.fs { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.fs .rail { display: grid; justify-items: center; grid-template-rows: auto 1fr; }
+	.fs .dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: currentColor; }
+	.fs .dot span { color: var(--bg); font: 600 0.75rem var(--font-mono); }
+	.fs .stem { width: 3px; background: var(--line); min-height: 18px; }
+	.fs:last-child .stem { display: none; }
+	.fs .body { padding-bottom: 14px; display: grid; gap: 3px; min-width: 0; font-size: 0.9rem; }
+	.fs .body .h { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+	.fs .hand { font-size: 0.8rem; color: var(--muted); border-left: 2px dashed var(--line); padding-left: 8px; margin-top: 4px; }
+	.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+	.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+	.svc { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.svc:hover, .svc[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+	.svc-card[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card .head { all: unset; cursor: pointer; display: grid; gap: 4px; }
+	.svc-card .head:hover b { text-decoration: underline; }
+	.svc-card details { border-top: 1px solid var(--line); padding-top: 5px; }
+	.svc-card summary { cursor: pointer; font-weight: 600; font-size: 0.84rem; }
+	.svc-card summary small { font-weight: 400; color: var(--muted); }
+	.svc-card ul { margin: 4px 0 2px; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.82rem; }
+	.notes { display: grid; gap: 10px; }
+	.note { border-left: 3px solid var(--warn); padding: 10px 14px; display: grid; gap: 4px; background: var(--surface); border-radius: 0 8px 8px 0; }
+	.note.race { border-left-color: var(--fatal); }
+	.stopdoors { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+	.door { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 4px; align-content: start; font-size: 0.84rem; }
+	.door b { font-family: var(--font-display); font-size: 0.95rem; }
+	table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+	th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { font: 600 0.7rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunk); }
+	td.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.caption { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 0.9rem; min-height: 2.6em; margin-top: 10px; }
+	input[type="range"] { flex: 1 1 200px; accent-color: var(--accent); }
+
+	@media (max-width: 1100px) {
+		.layout { grid-template-columns: minmax(0, 1fr); }
+		aside.drawer { position: static; max-height: none; }
+	}
+	@media (max-width: 560px) {
+		.flows { grid-template-columns: minmax(0, 1fr); }
+		.kv { grid-template-columns: minmax(0, 1fr); }
+	}
+	@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+	/* ---- Photometric chain: the additions to the shared visual language. ---- */
+	.dm-phys { --dm: var(--hook); --dm-soft: var(--hook-soft); }
+	.dm-chain { --dm: var(--t-render); --dm-soft: color-mix(in srgb, var(--t-render) 16%, var(--surface)); }
+	.dm-display { --dm: var(--info); --dm-soft: var(--info-soft); }
+	.dm-ctrl { --dm: var(--accent); --dm-soft: var(--accent-soft); }
+	.dm-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--dm); vertical-align: -1px; margin-right: 6px; }
+	.stage { all: unset; cursor: pointer; box-sizing: border-box; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.stage .dot { background: var(--dm) !important; }
+	.stage:hover .body b { color: var(--accent); }
+	.stage[aria-pressed="true"] .body { background: var(--dm-soft); border-radius: 8px; }
+	.stage .body { padding: 4px 8px 14px; }
+	.unit { font: 500 0.72rem/1.2 var(--font-mono); padding: 3px 6px; border-radius: 4px; background: var(--dm-soft); color: var(--dm); white-space: nowrap; }
+	.fmt { font: 500 0.72rem/1.2 var(--font-mono); padding: 3px 6px; border-radius: 4px; background: var(--sunk); white-space: nowrap; }
+	.verdict { font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+	.v-honours, .v-kept { background: var(--accent-soft); color: var(--accent); }
+	.v-converts { background: var(--info-soft); color: var(--info); }
+	.v-exception, .v-white, .v-black, .v-inf { background: var(--fatal-soft); color: var(--fatal); }
+	.v-open, .v-sub, .v-clamp { background: var(--warn-soft); color: var(--warn); }
+	.limit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+	.limit { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-left: 5px solid var(--dm); border-radius: 10px; background: var(--surface); }
+	.limit:hover { border-color: var(--dm); }
+	.limit[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--sel); }
+	.limit b { font-family: var(--font-display); }
+	.limit .verdict { justify-self: start; }
+	.limit .val { font: 500 0.78rem/1.3 var(--font-mono); color: var(--muted); }
+	.win { fill: var(--dm); fill-opacity: 0.75; }
+	.win-soft { fill: var(--dm); fill-opacity: 0.25; }
+	.mark { stroke: var(--fg); stroke-width: 1.2; stroke-dasharray: 3 3; }
+	.mark-m { stroke: var(--sel); stroke-width: 2.4; }
+	.curve { fill: none; stroke-width: 2.4; }
+	.curve.c-aces { stroke: var(--accent); }
+	.curve.c-off { stroke: var(--faint); stroke-dasharray: 5 4; stroke-width: 1.6; }
+	.curve.c-srgb { stroke: var(--info); }
+	.curve.c-g22 { stroke: var(--hook); }
+	.paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+	td.warncell { color: var(--fatal); font-weight: 600; }
+	td.okcell { color: var(--accent); }
+	.note.n-found { border-left-color: var(--info); }
+	.note.n-todo { border-left-color: var(--accent); }
+	.step { all: unset; cursor: pointer; box-sizing: border-box; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.step:hover .body b { color: var(--accent); }
+	.step[aria-pressed="true"] .body { background: var(--accent-soft); border-radius: 8px; }
+	@media (max-width: 760px) {
+		.paths { grid-template-columns: minmax(0, 1fr); }
+	}
+</style>
+</head>
+<body>
+<header class="top gutter">
+	<div class="inner">
+		<span class="eyebrow">emeraude-engine · docs · schemas</span>
+		<h1>Emeraude Photometric Chain</h1>
+		<p class="muted">From the scene's nits to the screen's codes: the units each emitter is authored in, the
+			pre-exposure that keeps any scene inside a half float, the metering or the camera's triad that sets the
+			exposure, the one tone curve, and the 8-bit image the screen gets. Where light is lost, who honours the units,
+			what manual and auto exposure choose (MEASURED on seven scenes, window-less and on a 1920 × 1080 window), and what an HDR output would change. Pick a
+			stage, a writer, a limit or a step: its details open beside it. Written from the code on 2026-12-03;
+			references are symbols, search them.</p>
+	</div>
+</header>
+<nav class="tabs gutter" aria-label="Views">
+	<div class="inner" id="tabs">
+		<a href="#chain">The chain</a>
+		<a href="#loss">Where light is lost</a>
+		<a href="#units">Who honours the units</a>
+		<a href="#exposure">Manual or auto</a>
+		<a href="#display">Tone mapping and HDR</a>
+		<a href="#notes">Open points</a>
+	</div>
+</nav>
+<div class="gutter">
+	<div class="inner layout">
+		<main class="view" id="view"></main>
+		<aside class="drawer card" id="drawer" aria-live="polite"></aside>
+	</div>
+</div>
+<script>
+"use strict";
+/* =====================================================================================================================
+ * DATA — the map. Every view is drawn from these constants. Code references are [file, symbol]; the checker verifies
+ * them, and reads every number CONSTANTS quotes from its file.
+ * ===================================================================================================================== */
+
+/* The machine and the method of every MEASURED figure on this page. */
+const MACHINE = {
+	gpu: "NVIDIA GeForce RTX 3070 Ti, 8 GB (driver 620.70.10)",
+	host: "Intel Core i9-14900K (32 threads), 128 GB, Debian 13 (Linux 7.2), otherwise idle",
+	build: "Release. MEASURED: window-less, 1280 × 720 (the headless swap-chain, B8G8R8A8_UNORM); WINDOWED: a window, 1920 × 1080 (Wayland, MAILBOX). The validation layer loaded in every run (0 VUID)",
+	engine: "engine 1.4.2 (develop fc80daa0)",
+	date: "2026-12-03",
+	method: "One process per scene. 12 s after the load: the frame diagnostics (the metering, E_pre) and the camera's state; the overflow census armed, read 3 s later; a screenshot. Then, in the scene's own exposure mode, the compensation at +2 EV and at −2 EV (a screenshot 2 s after each). Then: an auto scene has its metered triad PINNED by `Camera.setExposure` (a screenshot before and after); a manual scene has its auto exposure switched ON and adapts for 6 s (a screenshot). The image statistics read the PNG as the screen gets it: its mean Rec. 709 luma (0-255), the pixels with a channel at 255 (white) and with every channel ≤ 1 (black).",
+	settings: "A copy of a development settings file: the lighting lane `Auto` (the ray-traced lane selected), every effect's own parameters as that file holds them, the same copy for every scene. A second copy differs by `Core/Video/EnableSRGB` only."
+};
+
+/* The chain, IN ORDER: what a luminance goes through from its source to the screen. `dm`: its domain — `phys` (a
+ * physical unit), `chain` (nits × E_pre in the scene colour), `display` (display-referred), `ctrl` (a control that sets
+ * a factor, no pixel goes through it). */
+const STAGES = [
+	{ id: "sources", dm: "phys", l: "The sources", unit: "lux · cd · nits", fmt: "CPU floats",
+		s: "Every emitter stores the quantity its kind is measured in: a directional light its illuminance (lux), a point or spot light its intensity (candela, authored in lumens), an emissive surface, a sky or a screen its luminance (nits). A colour is a chromaticity: it never dims a light.",
+		facts: ["Reference values: direct sun 100 000 lx, overcast daylight 10 000 lx, an office ~500 lx, a full moon 0.25 lx; a 60 W-equivalent bulb 800 lm; a clear sky 8 000 nits, a candle flame 5-10 nits.", "The conversions live in ONE place, the photometry header; they mean something only with the inverse-square falloff the shaders apply."],
+		code: [["src/Graphics/Photometry.hpp", "candelaFromPointLumens()"], ["src/Scenes/Component/AbstractLightEmitter.hpp", "setIntensity()"]] },
+	{ id: "latch", dm: "ctrl", l: "The pre-exposure, latched", unit: "E_pre", fmt: "one float per frame",
+		s: "Once per frame, before the scene is drawn, the renderer picks E_pre: under manual exposure the camera's exact APEX exposure; under auto exposure the metered exposure rounded to a whole stop, moved only after one stop of drift; without a tone mapper 1. Every writer multiplies by it, so the half-float scene colour holds values near the display range whatever the scene's brightness.",
+		facts: ["Recomputed every frame from the camera and the metering, never accumulated.", "`Core.RendererService.setPreExposureOverride(v)` forces it (0 gives it back): the displayed image must not move when only E_pre moves — the invariance test of a new effect."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"], ["src/Graphics/ViewMatricesInterface.hpp", "setPreExposure()"]] },
+	{ id: "scene", dm: "chain", l: "The scene colour", unit: "nits × E_pre", fmt: "RGBA16F",
+		s: "Every scene program ends with ONE line that multiplies its output by E_pre — lit, unlit and debug branches alike (only a multiply blend, which writes a factor, is exempt). A half float keeps its relative step (2⁻¹¹) at any scale; E_pre only moves the window, not the precision.",
+		facts: ["The deferred light resolve, the traced GI and reflections, the fog, the clouds and the volumetrics multiply their CPU constants by E_pre the same way.", "A temporal history stores the E_pre it was written at and rescales by the ratio: no flash when E_pre steps."],
+		code: [["src/Saphir/Generator/SceneRendering.cpp", "SceneRendering::generateFragmentShader()"]] },
+	{ id: "caches", dm: "chain", l: "The world caches", unit: "nits × 2⁻⁴", fmt: "RGBA16F",
+		s: "What outlives a frame and is read by every view — a reflection probe of 16 bits or more, the irradiance probe volume — is stored at ONE fixed scale, 2⁻⁴, not at E_pre: its readers divide by it.",
+		facts: ["Finite up to ~1.05 million nits, normal down to ~1e-3 nits.", "An 8-bit render target (every 2D render-to-texture, and a cubemap by default) is NOT a cache: it stores scale 1 and clamps everything above 1 nit."],
+		code: [["src/Graphics/Types.hpp", "WorldCacheScale"], ["src/Graphics/Effects/Shared/IrradianceProbesGLSL.hpp", "ProbeCacheScale"], ["src/Graphics/RenderTarget/Texture.hpp", "WorldCacheScale"]] },
+	{ id: "lens", dm: "chain", l: "The lens", unit: "nits × E_pre", fmt: "RGBA16F",
+		s: "After the lighting and the atmosphere, the camera's optics: depth of field, motion blur (with the shutter the metering chose), the veiling glare (what a lens scatters above a threshold in nits) and the lens flare (sources above a threshold in display units).",
+		facts: ["The glare's threshold is 1 000 nits by default, scaled by E_pre; its anti-firefly ceiling is 64 × the threshold.", "The flare's injected sun disc is capped at 50 000 display units: under a half float's 65 504."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncCameraEffects()"], ["src/Graphics/Effects/Camera/VeilingGlare.cpp", "fireflyClamp"], ["src/Graphics/Effects/Camera/LensFlare.hpp", "MaxSunDisplayLuminance"]] },
+	{ id: "census", dm: "chain", l: "The overflow census", unit: "a count", fmt: "diagnostic",
+		s: "Armed from the console, it counts, every frame, the NaN, infinite and ceiling texels and the largest finite value of the scene-radiance images, just before the tone mapping. Off by default; it changes no pixel.",
+		facts: ["`Core.RendererService.setOverflowCensus(1)`, then `getFrameDiagnostics()` or `PostProcess.getStatus()`.", "Its own positive control, `testOverflowCensus()`, must answer PASS on a machine before a clean count means anything."],
+		code: [["src/Graphics/OverflowCensus.hpp", "OverflowCensus"], ["src/Graphics/Renderer.console.cpp", "getFrameDiagnostics"]] },
+	{ id: "meter", dm: "ctrl", l: "The metering (auto only)", unit: "ln nits", fmt: "RGBA16F, 1 × 1",
+		s: "The frame's log-average luminance, back in ABSOLUTE nits (the extract divides by E_pre): a half-resolution extract, 4× reductions down to one texel, then an exponential adaptation toward it — faster when the scene brightens (2.0 /s) than when it darkens (1.5 /s).",
+		facts: ["Each tap is floored at 1e-4 nits; a measurement outside e^−9.3 … e^16 nits is rejected and the history held (counted, never silent).", "The adapted value is a HALF float: near 4 400 nits a step smaller than 2⁻⁸ rounds to nothing, so the meter freezes inside a band whose width grows with the frame rate (item `auto-exposure-fp16-dead-band`).", "The CPU reads it back with the frames-in-flight latency, never stalling: the ISO and shutter the console shows."],
+		code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "LuminanceExtractFragmentShader"], ["src/Graphics/Effects/Camera/ToneMapping.cpp", "AdaptationFragmentShader"], ["src/Graphics/Effects/Camera/ToneMapping.hpp", "meteredRejectedCount()"]] },
+	{ id: "exposure", dm: "ctrl", l: "The exposure", unit: "nits → display", fmt: "one float per frame",
+		s: "Manual: the APEX triad, exact — EV100 = log₂(N²/t · 100/S), exposure = 1 / (1.2 · 2^EV100). Auto: the key 0.104 divided by the metered average, inside the sensor's range; the EV compensation moves the key, never past the range. The tone mapper applies only the RESIDUAL exposure / E_pre.",
+		facts: ["Auto exposure is ISO first at the authored shutter, then the shutter once the ISO sits at its floor (aperture priority, owner 2026-09-26): the aperture — the depth of field — is never touched.", "The key 0.104 = K / (1.2 × 100) with K = 12.5: the value a correctly metered scene lands on through the MANUAL triad, so the two modes agree."],
+		code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMapping::resolveExposure()"], ["src/Graphics/Photometry.hpp", "exposureFromValue100()"], ["src/Graphics/Photometry.hpp", "MeteredMiddleGrey"]] },
+	{ id: "curve", dm: "display", l: "The tone curve", unit: "display", fmt: "R8G8B8A8_UNORM",
+		s: "One full-screen pass: the glare is added, the residual exposure applied, the ACES filmic fit (Narkowicz 2016, clamped to 0-1) maps the light to the display range, a pure 2.2 power encodes it, into an 8-bit image. Everything before works in linear high dynamic range; everything after in display colours.",
+		facts: ["Three operators are compiled (ACES, Reinhard, Uncharted 2); nothing selects another than ACES — no setting, no console command.", "The output is 8 bits: 256 codes for about 20 stops, from a display value of 5e-6 (code 1) to 7.24 (white)."],
+		code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMappingFragmentShader"], ["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMappingOutput"]] },
+	{ id: "look", dm: "display", l: "The display effects", unit: "display", fmt: "one pass",
+		s: "The chain's output is drawn into the swap-chain image by one full-screen shader built from two lists: the scene's display effects (anti-aliasing, sharpening) then the camera's lens and style effects (vignetting, grain, grading, the retro looks).",
+		facts: ["The grading's white balance undoes the 2.2, scales the channels in linear light, and redoes it."],
+		code: [["src/Graphics/Renderer.cpp", "composeFinalPassEffects()"], ["src/Graphics/Effects/Style/ColorGrading.cpp", "ColorGrading::setWhiteBalance()"]] },
+	{ id: "swap", dm: "display", l: "The swap chain", unit: "8-bit codes", fmt: "B8G8R8A8_UNORM",
+		s: "What the screen gets: 8 bits per channel, in the sRGB colour space. UNORM by default, so the codes are sent as the curve wrote them; `Core/Video/EnableSRGB` asks for an `_SRGB` image instead, which encodes on write. The application's overlay is composed last, on top.",
+		facts: ["A screenshot copies this image: exactly what reaches the screen."],
+		code: [["src/Vulkan/SwapChain.cpp", "SwapChain::chooseSurfaceFormat()"], ["src/SettingKeys.hpp", "VideoEnableSRGBKey"], ["src/Graphics/FrameCapture.cpp", "FrameCapture"]] }
+];
+
+/* Values to follow through the chain (nits). */
+const SAMPLES = [
+	{ l: "A moonless night sky", nits: 0.0005 },
+	{ l: "Grass under a full moon", nits: 0.03 },
+	{ l: "A candle flame", nits: 7 },
+	{ l: "An office wall (500 lx, albedo 0.6)", nits: 95 },
+	{ l: "A monitor", nits: 250 },
+	{ l: "An overcast sky", nits: 2000 },
+	{ l: "A clear sky", nits: 8000 },
+	{ l: "A white wall in the sun (100 klx, albedo 0.9)", nits: 28650 },
+	{ l: "The sun's disc, uncapped (the physical sky caps it at 32 768 chain units)", nits: 1.6e9 }
+];
+
+/* The numbers this page quotes, each read from its file by the checker (`lit` must appear verbatim). */
+const CONSTANTS = [
+	{ l: "Reflected-light meter constant K", lit: "ReflectedMeterK{12.5F}", code: [["src/Graphics/Photometry.hpp", "ReflectedMeterK"]] },
+	{ l: "Meter calibration (Frostbite 1.2)", lit: "MeterCalibration{1.2F}", code: [["src/Graphics/Photometry.hpp", "MeterCalibration"]] },
+	{ l: "World cache scale 2⁻⁴", lit: "WorldCacheScale{0.0625F}", code: [["src/Graphics/Types.hpp", "WorldCacheScale"]] },
+	{ l: "Pre-exposure hysteresis, in stops", lit: "HysteresisStops{1.0F}", code: [["src/Graphics/Renderer.cpp", "latchPreExposure()"]] },
+	{ l: "Adaptation, darkening speed", lit: "adaptSpeedUp{1.5F}", code: [["src/Graphics/Effects/Camera/ToneMapping.hpp", "adaptSpeedUp"]] },
+	{ l: "Adaptation, brightening speed", lit: "adaptSpeedDown{2.0F}", code: [["src/Graphics/Effects/Camera/ToneMapping.hpp", "adaptSpeedDown"]] },
+	{ l: "Metering floor per tap (nits)", lit: "const float epsilon = 0.0001;", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "LuminanceExtractFragmentShader"]] },
+	{ l: "Plausibility window, lower ln", lit: "MinLogLuminance = -9.3;", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "AdaptationFragmentShader"]] },
+	{ l: "Plausibility window, upper ln", lit: "MaxLogLuminance = 16.0;", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "AdaptationFragmentShader"]] },
+	{ l: "The metering's format", lit: "lumFormat = VK_FORMAT_R16G16B16A16_SFLOAT", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "lumFormat"]] },
+	{ l: "The tone curve's output", lit: "VK_FORMAT_R8G8B8A8_UNORM, \"ToneMappingOutput\"", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMappingOutput"]] },
+	{ l: "The encoding gamma", lit: "float gamma{2.2F};", code: [["src/Graphics/Effects/Camera/ToneMapping.hpp", "gamma"]] },
+	{ l: "The default operator", lit: "Operator tonemapOperator{Operator::ACESFilmic};", code: [["src/Graphics/Effects/Camera/ToneMapping.hpp", "tonemapOperator"]] },
+	{ l: "Sensor floor, ISO", lit: "m_minSensitivity{100.0F}", code: [["src/Scenes/Component/Camera.hpp", "m_minSensitivity"]] },
+	{ l: "Sensor ceiling, ISO", lit: "m_maxSensitivity{12800.0F}", code: [["src/Scenes/Component/Camera.hpp", "m_maxSensitivity"]] },
+	{ l: "Fastest shutter", lit: "FastestShutterSpeed{1.0F / 8000.0F}", code: [["src/Scenes/Component/Camera.hpp", "FastestShutterSpeed"]] },
+	{ l: "Glare threshold (nits)", lit: "m_bloomThreshold{1000.0F}", code: [["src/Scenes/Component/Camera.hpp", "m_bloomThreshold"]] },
+	{ l: "Physical sun disc cap (chain units)", lit: "StarDiscCeiling{32768.0F}", code: [["src/Graphics/Material/SkyAtmosphereResource.cpp", "StarDiscCeiling"]] },
+	{ l: "Flare sun disc cap (display units)", lit: "MaxSunDisplayLuminance{50000.0F}", code: [["src/Graphics/Effects/Camera/LensFlare.hpp", "MaxSunDisplayLuminance"]] },
+	{ l: "glTF emissive anchor (nits)", lit: "EmissiveLuminanceAnchor{2000.0F}", code: [["src/Scenes/Loaders/GLTFLoader.cpp", "EmissiveLuminanceAnchor"]] },
+	{ l: "WAD full-bright anchor (nits)", lit: "FullBrightLuminance{8000.0F}", code: [["src/Scenes/Loaders/WADLoader.hpp", "FullBrightLuminance"]] },
+	{ l: "Indirect diffuse intensity", lit: "DefaultGraphicsPPIndirectDiffuseIntensity{0.8F}", code: [["src/SettingKeys.hpp", "DefaultGraphicsPPIndirectDiffuseIntensity"]] },
+	{ l: "sRGB swap chain, default", lit: "DefaultEnableSRGB{false}", code: [["src/SettingKeys.hpp", "DefaultEnableSRGB"]] },
+	{ l: "Clear-day sky (nits)", lit: "DaylightSkyLuminance{8000.0F}", code: [["src/Graphics/Renderable/SkyBoxResource.hpp", "DaylightSkyLuminance"]] }
+];
+
+/* Who writes light, in which unit, and whether it honours the contract. `verdict`: honours · converts (a documented
+ * conversion into the contract's unit) · exception (a multiplier outside the contract) · open (an owner question). */
+const WRITERS = [
+	{ id: "sun", group: "Lights", l: "Directional light (sun, moon)", unit: "lux", gpu: "lux × chromaticity", verdict: "honours",
+		s: "An illuminance: the distance is constant. The colour is sent as a unit-luminance chromaticity, so `intensity × colour` delivers exactly the lux set, whatever the hue.",
+		facts: ["A disabled main light lights nothing, including the effects that read it."], code: [["src/Scenes/Component/DirectionalLight.hpp", "setIlluminance()"]] },
+	{ id: "point", group: "Lights", l: "Point and spot lights", unit: "lumens", gpu: "candela", verdict: "converts",
+		s: "Authored as a luminous power (what a bulb is sold as), converted once to an intensity: a point over 4π sr, a spot over its cone — a narrower beam is brighter for the same power. The shaders apply the inverse square; the radius is a culling bound, never a dimmer.",
+		facts: ["A light without a range gets one from its photometry: the distance where it falls to 1 lux."], code: [["src/Scenes/Component/PointLight.hpp", "setLuminousPower()"], ["src/Scenes/Component/SpotLight.hpp", "setLuminousPower()"], ["src/Graphics/Photometry.hpp", "candelaFromSpotLumens()"]] },
+	{ id: "flash", group: "Lights", l: "Effect lights (flash, detonation)", unit: "lumens", gpu: "candela", verdict: "converts",
+		s: "The effects toolkit takes lumens and converts once; its envelope animates the intensity, never the radius.", facts: [], code: [["src/Scenes/EffectsToolkit/FX.hpp", "createFlashEffect()"]] },
+	{ id: "ambient", group: "Sky and ambient", l: "Ambient light", unit: "lux", gpu: "lux × chromaticity", verdict: "honours",
+		s: "The illuminance a light set's ambient delivers, its colour a chromaticity like a light's.", facts: [], code: [["src/Scenes/LightSet.hpp", "setAmbientLightIntensity()"]] },
+	{ id: "skybox", group: "Sky and ambient", l: "Static sky (a manifest's cubemap)", unit: "nits", gpu: "nits × texel", verdict: "honours",
+		s: "A background manifest declares the sky's luminance (8 000 nits = a clear day), its ambient illuminance (or a factor MEASURED on its texels, π only for a uniform dome) and its bodies in lux. An HDR manifest is measured with the sky tool, anchored on one declared value.",
+		facts: ["The brightest painted body is masked out of the image-based lighting: the analytic light carries its energy, with shadows."], code: [["src/Graphics/Renderable/SkyBoxResource.hpp", "DaylightSkyLuminance"], ["src/Graphics/CubemapResource.hpp", "hemisphereIlluminanceFactor()"]] },
+	{ id: "physky", group: "Sky and ambient", l: "Physical sky", unit: "absolute nits", gpu: "nits", verdict: "honours",
+		s: "The atmosphere is integrated per lux of the star, then scaled by the star's illuminance above the atmosphere (133 800 lx for the Sun at 1 AU): absolute radiance, declared with a luminance of 1. The stars come from their visual magnitude on the same scale.",
+		facts: ["The sun's disc (~1.6e9 nits at noon) is capped at 32 768 in the pre-exposed colour: no half float can hold it."], code: [["src/Graphics/Renderable/DynamicSkyResource.hpp", "AbsoluteLuminance"], ["src/Graphics/Photometry.hpp", "illuminanceFromMagnitude()"], ["src/Graphics/Material/SkyAtmosphereResource.cpp", "StarDiscCeiling"]] },
+	{ id: "indirect", group: "Sky and ambient", l: "Indirect diffuse (GI effects)", unit: "nits × 0.8", gpu: "nits × E_pre × Intensity", verdict: "open",
+		s: "Both GI occupants end with `gi × Intensity` (0.8 by default) — and `gi` carries the sky as well as the bounce since Sep 2026. Handing the indirect diffuse to an effect dims the sky by about 20 %; switching the lighting off brightens a scene by ~25 % for that reason alone.",
+		facts: ["Owner question: is the knob a scale of everything indirect, or of the bounce only? (item `indirect-diffuse-intensity-scales-the-sky`)"], code: [["src/SettingKeys.hpp", "GraphicsPPIndirectDiffuseIntensityKey"]] },
+	{ id: "emissive", group: "Surfaces", l: "Emissive material", unit: "nits", gpu: "colour × strength × E_pre", verdict: "honours",
+		s: "A material's emission is its colour times its strength, in nits, added to the scene colour.", facts: [], code: [["src/Graphics/Material/StandardResource.hpp", "setEmissiveStrengthValue()"]] },
+	{ id: "gltf", group: "Importers", l: "glTF emission", unit: "unitless × 2 000", gpu: "nits", verdict: "exception",
+		s: "The specification's emission is `emissiveFactor × emissive_strength`, in nits. The loader multiplies it by an anchor of 2 000 nits — an August 2026 experiment, against the owner's decision of 2026-07-26 (re-confirmed 2026-10-31): read in the specification's unit, no import multiplier.",
+		facts: ["Item `remove-emissive-luminance-anchor`: once removed, an asset without the strength extension emits ~1 nit — the decided behaviour."], code: [["src/Scenes/Loaders/GLTFLoader.cpp", "EmissiveLuminanceAnchor"]] },
+	{ id: "gltfLights", group: "Importers", l: "glTF and USD lights", unit: "KHR units", gpu: "lux / candela", verdict: "converts",
+		s: "Imported lights keep the KHR meaning (a white-equivalent intensity times the colour): the loader folds the colour's luminance into the intensity, so they render as authored.", facts: [], code: [["src/Scenes/SceneDataConsumer.cpp", "attachLight()"]] },
+	{ id: "wad", group: "Importers", l: "WAD maps (full-bright)", unit: "8-bit × 8 000", gpu: "nits", verdict: "exception",
+		s: "A map's full-bright texel is anchored at 8 000 nits (raised from 2 000 on 2026-10-15 to compensate the sRGB decoding of its textures): a white texel in a lit sector reaches 1.04 display-linear at the map's fixed exposure.",
+		facts: ["Not covered by the glTF decision unless the owner says so."], code: [["src/Scenes/Loaders/WADLoader.hpp", "FullBrightLuminance"]] },
+	{ id: "rtt", group: "Surfaces", l: "8-bit render targets", unit: "nits × 1", gpu: "0-1 clamped", verdict: "exception",
+		s: "A 2D render-to-texture is always 8 bits per channel, a cubemap by default: they store at scale 1, so everything above 1 nit is clamped (a sunlit probe once baked to a flat white veil). A cubemap asked with 16 bits or more becomes a world cache and is right.",
+		facts: ["Not measured in this run; the screen-capture command refuses an exposure on such a target."], code: [["src/Graphics/RenderTarget/Texture.hpp", "colorBits"]] }
+];
+
+/* Where the light is lost or bent. `at`: the stage; `kind`: range (a window the value must fit) · precision · clamp
+ * (a deliberate cap) · choice (a design choice that changes the picture). */
+const LIMITS = [
+	{ id: "fp16", at: "scene", kind: "range", l: "The scene colour's half float", val: "65 504 / E_pre nits at most; normal from 6.1e-5 / E_pre",
+		s: "Above 65 504 chain units a value becomes infinite; below 6.1e-5 it loses precision, below 6e-8 it is zero. E_pre slides that window onto the scene's own range: measured, no scene overflowed (0 frames in every window).", code: [["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"]] },
+	{ id: "cache", at: "caches", kind: "range", l: "The world caches' fixed scale", val: "~1e-3 to ~1.05e6 nits",
+		s: "One scale for every view and every exposure: a probe cannot hold the sun's disc, nor a moonless night's detail.", code: [["src/Graphics/Types.hpp", "WorldCacheScale"]] },
+	{ id: "rtt8", at: "caches", kind: "clamp", l: "8-bit render targets", val: "1 nit",
+		s: "A 2D render-to-texture (and a default cubemap) clamps everything above 1 nit: in a photometric scene, a white image.", code: [["src/Graphics/RenderTarget/Texture.hpp", "colorBits"]] },
+	{ id: "disc", at: "scene", kind: "clamp", l: "The physical sun's disc", val: "32 768 chain units",
+		s: "~1.6e9 nits at noon cannot be stored: the sky material caps the disc in the pre-exposed colour.", code: [["src/Graphics/Material/SkyAtmosphereResource.cpp", "StarDiscCeiling"]] },
+	{ id: "glare", at: "lens", kind: "clamp", l: "The glare's anti-firefly ceiling", val: "64 × threshold",
+		s: "A single very bright texel is capped before it is blurred, so one pixel cannot paint a halo.", code: [["src/Graphics/Effects/Camera/VeilingGlare.cpp", "fireflyClamp"]] },
+	{ id: "floor", at: "meter", kind: "range", l: "The metering floor", val: "1e-4 nits per tap",
+		s: "Darker than 1e-4 nits counts as 1e-4: a moonless night (measured 2.4e-4 nits on average) sits on it, the average is then the floor's.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "LuminanceExtractFragmentShader"]] },
+	{ id: "deadband", at: "meter", kind: "precision", l: "The adaptation's dead band", val: "a factor ~6 at 900 FPS, ±10 % at 47 FPS",
+		s: "The adapted ln-luminance is a half float: a small step rounds to nothing and the meter freezes where it is — the same scene exposes differently by machine, frame rate and history. Measured on the noon sky: 2 164 nits at 650 FPS and 2 981 nits capped at 390 FPS, each to the digit over two launches — 0.46 EV from the frame rate alone. A defect, ranked high.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "AdaptationFragmentShader"]] },
+	{ id: "sensor", at: "exposure", kind: "clamp", l: "The sensor's range", val: "ISO 100-12 800, 1/8000 s to the authored shutter",
+		s: "Auto exposure follows the scene only inside the camera's range. Measured at night (sky-lab, 22:00): the meter asks ~15 EV more than ISO 12 800 at f/8, 1/125 s gives; 71 % of the frame is black and ±2 EV changes nothing.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMapping::resolveExposure()"]] },
+	{ id: "white", at: "curve", kind: "clamp", l: "The curve's white", val: "display value 7.24",
+		s: "The ACES fit reaches 1 at a display value of 7.24 and is clamped there: 70 × the middle grey, about 6.1 stops above it. Measured: 2.4 % of the atrium is white (its sunlit floor).", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMappingFragmentShader"]] },
+	{ id: "bits", at: "curve", kind: "precision", l: "8 bits after the curve", val: "256 codes for ~20 stops",
+		s: "The curve's output is R8G8B8A8_UNORM: every later effect (grading, grain, the display effects) works on 8-bit codes.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMappingOutput"]] },
+	{ id: "gamma", at: "curve", kind: "choice", l: "A 2.2 power, not the sRGB curve", val: "a linear 0.001 → code 11 (sRGB: 3)",
+		s: "Within 1.5 8-bit codes of the sRGB curve above 10 % grey; in the darks a pure power lifts the values (the sRGB curve has a linear toe). The swap chain declares the sRGB colour space.", code: [["src/Graphics/Effects/Camera/ToneMapping.hpp", "gamma"]] },
+	{ id: "srgbSwap", at: "swap", kind: "choice", l: "An `_SRGB` swap chain encodes twice", val: "Core/Video/EnableSRGB",
+		s: "The `_SRGB` image equals the UNORM one encoded once more with the sRGB curve (mean difference 0.51 / 255 against that prediction, 50.4 against the UNORM image itself): the curve's 2.2 is encoded a second time, the frame reads washed out. The same on a window (1920 × 1080, Wayland): 81.8 → 133.5, the prediction within 0.52.", code: [["src/Vulkan/SwapChain.cpp", "SwapChain::chooseSurfaceFormat()"], ["src/SettingKeys.hpp", "VideoEnableSRGBKey"]] }
+];
+
+/* The tone operators the curve pass compiles (ToneMapping::Operator). `reachable`: whether anything selects it. */
+const OPERATORS = [
+	{ id: "ACESFilmic", l: "ACES filmic (Narkowicz 2016)", reachable: true, s: "A rational fit of the ACES RRT + ODT, without its colour matrices; clamped to 0-1." },
+	{ id: "Reinhard", l: "Reinhard", reachable: false, s: "x / (1 + x): never reaches white." },
+	{ id: "Uncharted2", l: "Uncharted 2 (Hable)", reachable: false, s: "Hable's filmic curve with a white point at 11.2." }
+];
+
+/* The two exposure paths and the latch, in order. `path`: manual · auto · both. */
+const EXPOSE = [
+	{ id: "triad", path: "manual", l: "The triad", s: "Aperture N, shutter t, sensitivity S: EV100 = log₂(N²/t · 100/S).", code: [["src/Graphics/Photometry.hpp", "exposureValue100()"]] },
+	{ id: "apex", path: "manual", l: "The exposure, exact", s: "1 / (1.2 · 2^EV100), times 2^compensation. A correctly metered average lands on 0.104.", code: [["src/Graphics/Photometry.hpp", "exposureFromValue100()"]] },
+	{ id: "measure", path: "auto", l: "Measure", s: "The log-average luminance of the frame, absolute (÷ E_pre), floored at 1e-4 nits per tap, reduced to one texel.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "LuminanceExtractFragmentShader"]] },
+	{ id: "adapt", path: "auto", l: "Adapt", s: "An exponential step toward the measurement (2.0 /s brightening, 1.5 /s darkening), an implausible one rejected and counted. Half-float history: the dead band.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "AdaptationFragmentShader"]] },
+	{ id: "key", path: "auto", l: "Aim at the key", s: "exposure = 0.104 × 2^compensation / the adapted average, clamped to the sensor's range: from ISO 100 at 1/8000 s to ISO 12 800 at the authored shutter.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMapping::resolveExposure()"]] },
+	{ id: "split", path: "auto", l: "Split it into ISO and shutter", s: "ISO first at the authored shutter; once the ISO sits at 100, a faster shutter. The aperture stays. The shutter chosen drives the motion blur.", code: [["src/Graphics/Effects/Camera/ToneMapping.hpp", "effectiveShutterSpeed()"]] },
+	{ id: "latchStep", path: "both", l: "Latch E_pre", s: "Manual: the exact exposure. Auto: the metered one rounded to a whole stop, moved after one stop of drift. The curve applies exposure / E_pre.", code: [["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"]] },
+	{ id: "console", path: "both", l: "Read and drive it", s: "`Camera.setExposure(entity, component, N, t, S)` pins a triad and turns auto off; `setAutoExposure`, `setExposureCompensation`, `setSensitivityRange`. `getFrameDiagnostics()` gives the metered nits, ISO, shutter and E_pre.", code: [["src/Scenes/Component/CameraConsoleAdapter.cpp", "setExposure"], ["src/Graphics/Renderer.console.cpp", "getFrameDiagnostics"]] }
+];
+
+/* Where an HDR output would plug in: what the code does today at each place, in the order a frame meets them. */
+const HDR_PLUG = [
+	{ id: "surface", l: "The surface format", s: "Today: `B8G8R8A8_UNORM` or `_SRGB`, colour space `SRGB_NONLINEAR` only. An HDR output starts by asking an HDR10 (PQ) or scRGB (extended linear) surface and a 10-bit or half-float image.", code: [["src/Vulkan/SwapChain.cpp", "SwapChain::chooseSurfaceFormat()"]] },
+	{ id: "curveOut", l: "The curve's output", s: "Today: ACES clamped to 0-1, a 2.2 power, an 8-bit image. An HDR output needs a curve that keeps highlights above paper white (in nits of the display) and an encoding per surface (PQ, or linear for scRGB), in a 10-bit or float image.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMappingFragmentShader"]] },
+	{ id: "after", l: "Everything after the curve", s: "Today: the display effects, the grading's white balance (which undoes a 2.2), the selection outline and the paths read 8-bit display codes. Each would learn the new encoding.", code: [["src/Graphics/Renderer.cpp", "composeFinalPassEffects()"], ["src/Graphics/Effects/Style/ColorGrading.cpp", "ColorGrading::setWhiteBalance()"]] },
+	{ id: "overlay", l: "The overlay", s: "Today: the application's interface is composed in display codes, last. On an HDR surface it needs a paper-white level, or it is drawn dim or blinding.", code: [["src/Graphics/Renderer.cpp", "composeFinalPassEffects()"]] },
+	{ id: "captures", l: "Captures and recordings", s: "Today: a screenshot accepts 8-bit RGBA/BGRA swap chains only and writes a PNG. An HDR surface would need its own capture path.", code: [["src/Graphics/FrameCapture.cpp", "FrameCapture"]] }
+];
+
+/* The measured scenes, in the order of the tables. */
+const SCENES = [
+	{ id: "sponza", short: "atrium", l: "The atrium (Sponza)", what: "an atrium lit by its asset's own sun and lamps; auto exposure" },
+	{ id: "forest", short: "forest", l: "The forest", what: "a stand of trees under the static sky, clouds, god rays and a lens flare; auto exposure" },
+	{ id: "water-world", short: "ocean", l: "The ocean", what: "an archipelago, its sea and the static sky; auto exposure" },
+	{ id: "sky-lab-time-of-day-12", short: "sky noon", l: "The physical sky at noon", what: "sky-lab, `time-of-day=12`, the clock frozen; auto exposure" },
+	{ id: "sky-lab-time-of-day-22", short: "sky night", l: "The physical sky at 22:00", what: "sky-lab, `time-of-day=22`, the clock frozen; auto exposure" },
+	{ id: "light-and-shadow-debug", short: "lights", l: "The lights bench", what: "a lit ground, three lights and a sun; a MANUAL triad (f/16, 1/125 s, ISO 100)" },
+	{ id: "global-illumination", short: "GI bench", l: "The GI bench", what: "a Cornell box shaped as an S, one point light, no sun" }
+];
+
+/* MEASURED (2026-12-03, MACHINE): per scene, the camera's mode and triad, E_pre, the exposure the curve applies
+ * (`eDisplay`, nits → display), the metered average (nits) and what the auto exposure chose or would choose, the
+ * difference with the authored triad (EV), the census peaks (chain units) and the image statistics per screenshot.
+ * GENERATED by the run's gen.py — do not edit by hand. */
+const MEASURED = {"sponza": {"mode": "auto", "aperture": 11.0, "shutter": 0.004, "iso": 100.0, "minIso": 100.0, "maxIso": 12800.0, "ePre": 0.001953125, "fps": 50, "vuid": 0, "layer": true, "exit": 0, "bloomThreshold": 3000.0, "ev100": 14.88, "meteredNits": 37.16, "autoIso": 10175.6, "autoShutter": 0.00400000019, "autoEPre": 0.00390625, "eAuto": 0.002803, "autoEv100": 8.22, "autoClamped": null, "eManual": 2.764e-05, "eDisplay": 0.002803, "deltaEv": 6.66, "census": {"SceneColour": {"peak": 116.4375, "overflow": 0}, "ToneMapInput": {"peak": 29.296875, "overflow": 0}, "RTGI_Trace": {"peak": 2694, "overflow": 0}, "RTR_Trace": {"peak": 29.984375, "overflow": 0}, "ProbeIrradiance": {"peak": 611, "overflow": 0}}, "censusFrames": 133, "censusOverflowFrames": 0, "peakNits": 59620.0, "shots": {"start": {"mean": 132.0, "clip": 2.43, "crush": 0.0}, "ev+2": {"mean": 142.2, "clip": 3.11, "crush": 0.0}, "ev-2": {"mean": 75.6, "clip": 0.04, "crush": 0.0}, "auto": {"mean": 132.5, "clip": 2.43, "crush": 0.0}, "manual": {"mean": 132.6, "clip": 2.43, "crush": 0.0}}, "autoVsManual": {"meanAbs": 0.84, "over2": 12.15}}, "forest": {"mode": "auto", "aperture": 8.0, "shutter": 0.008, "iso": 100.0, "minIso": 100.0, "maxIso": 12800.0, "ePre": 3.05175781e-05, "fps": 42, "vuid": 0, "layer": true, "exit": 0, "bloomThreshold": 1000.0, "ev100": 12.97, "meteredNits": 2033.0, "autoIso": 100, "autoShutter": 0.00393538689, "autoEPre": 6.10351562e-05, "eAuto": 5.124e-05, "autoEv100": 13.99, "autoClamped": null, "eManual": 0.0001039, "eDisplay": 5.124e-05, "deltaEv": -1.02, "census": {"SceneColour": {"peak": 44.375, "overflow": 0}, "ToneMapInput": {"peak": 9.8515625, "overflow": 0}, "RTGI_Trace": {"peak": 20.0625, "overflow": 0}, "RTR_Trace": {"peak": 0.217773438, "overflow": 0}, "ProbeIrradiance": {"peak": 501.25, "overflow": 0}}, "censusFrames": 123, "censusOverflowFrames": 0, "peakNits": 1454000.0, "shots": {"start": {"mean": 125.9, "clip": 0.0, "crush": 0.0}, "ev+2": {"mean": 197.2, "clip": 0.0, "crush": 0.0}, "ev-2": {"mean": 55.5, "clip": 0.0, "crush": 0.0}, "auto": {"mean": 125.9, "clip": 0.0, "crush": 0.0}, "manual": {"mean": 125.8, "clip": 0.0, "crush": 0.0}}, "autoVsManual": {"meanAbs": 3.74, "over2": 21.88}}, "water-world": {"mode": "auto", "aperture": 11.0, "shutter": 0.004, "iso": 100.0, "minIso": 100.0, "maxIso": 12800.0, "ePre": 0.000122070312, "fps": 202, "vuid": 0, "layer": true, "exit": 0, "bloomThreshold": 3000.0, "ev100": 14.88, "meteredNits": 1528.0, "autoIso": 247.4, "autoShutter": 0.00400000019, "autoEPre": 6.10351562e-05, "eAuto": 6.815e-05, "autoEv100": 13.58, "autoClamped": null, "eManual": 2.764e-05, "eDisplay": 6.815e-05, "deltaEv": 1.3, "census": {"SceneColour": {"peak": 3.11328125, "overflow": 0}, "ToneMapInput": {"peak": 2.96484375, "overflow": 0}, "RTGI_Trace": {"peak": 0.879882812, "overflow": 0}, "RTR_Trace": {"peak": 0.728027344, "overflow": 0}, "ProbeIrradiance": {"peak": 435.75, "overflow": 0}}, "censusFrames": 609, "censusOverflowFrames": 0, "peakNits": 25500.0, "shots": {"start": {"mean": 124.1, "clip": 0.0, "crush": 0.0}, "ev+2": {"mean": 201.0, "clip": 0.08, "crush": 0.0}, "ev-2": {"mean": 53.0, "clip": 0.0, "crush": 0.0}, "auto": {"mean": 124.4, "clip": 0.0, "crush": 0.0}, "manual": {"mean": 124.1, "clip": 0.0, "crush": 0.0}}, "autoVsManual": {"meanAbs": 6.09, "over2": 38.2}}, "sky-lab-time-of-day-12": {"mode": "auto", "aperture": 8.0, "shutter": 0.008, "iso": 100.0, "minIso": 100.0, "maxIso": 12800.0, "ePre": 6.10351562e-05, "fps": 638, "vuid": 0, "layer": true, "exit": 0, "bloomThreshold": 1000.0, "ev100": 12.97, "meteredNits": 2322.0, "autoIso": 100, "autoShutter": 0.00344593939, "autoEPre": 6.10351562e-05, "eAuto": 4.487e-05, "autoEv100": 14.18, "autoClamped": null, "eManual": 0.0001039, "eDisplay": 4.487e-05, "deltaEv": -1.21, "census": {"SceneColour": {"peak": 0.951171875, "overflow": 0}, "ToneMapInput": {"peak": 1.01660156, "overflow": 0}, "RTGI_Trace": {"peak": 0.3515625, "overflow": 0}, "RTR_Trace": {"peak": 0, "overflow": 0}, "ProbeIrradiance": {"peak": 1002, "overflow": 0}}, "censusFrames": 1924, "censusOverflowFrames": 0, "peakNits": 15580.0, "shots": {"start": {"mean": 165.8, "clip": 0.0, "crush": 0.0}, "ev+2": {"mean": 226.1, "clip": 0.0, "crush": 0.0}, "ev-2": {"mean": 86.9, "clip": 0.0, "crush": 0.0}, "auto": {"mean": 165.4, "clip": 0.0, "crush": 0.0}, "manual": {"mean": 165.3, "clip": 0.0, "crush": 0.0}}, "autoVsManual": {"meanAbs": 0.02, "over2": 0.0}}, "sky-lab-time-of-day-22": {"mode": "auto", "aperture": 8.0, "shutter": 0.008, "iso": 100.0, "minIso": 100.0, "maxIso": 12800.0, "ePre": 0.015625, "fps": 665, "vuid": 0, "layer": true, "exit": 0, "bloomThreshold": 1000.0, "ev100": 12.97, "meteredNits": 0.0002379, "autoIso": 12800, "autoShutter": 0.00800000038, "autoEPre": 0.015625, "eAuto": 0.01333, "autoEv100": 5.97, "autoClamped": "ceiling", "eManual": 0.0001039, "eDisplay": 0.01333, "deltaEv": 7.0, "census": {"SceneColour": {"peak": 0.000451564789, "overflow": 0}, "ToneMapInput": {"peak": 0.0112304688, "overflow": 0}, "RTGI_Trace": {"peak": 0, "overflow": 0}, "RTR_Trace": {"peak": 0, "overflow": 0}, "ProbeIrradiance": {"peak": 0.00176334381, "overflow": 0}}, "censusFrames": 2004, "censusOverflowFrames": 0, "peakNits": 0.0289, "shots": {"start": {"mean": 0.7, "clip": 0.0, "crush": 71.08}, "ev+2": {"mean": 0.7, "clip": 0.0, "crush": 71.08}, "ev-2": {"mean": 0.7, "clip": 0.0, "crush": 71.08}, "auto": {"mean": 0.7, "clip": 0.0, "crush": 71.08}, "manual": {"mean": 0.7, "clip": 0.0, "crush": 71.07}}, "autoVsManual": {"meanAbs": 0.0, "over2": 0.0}}, "light-and-shadow-debug": {"mode": "manual", "aperture": 16.0, "shutter": 0.008, "iso": 100.0, "minIso": 100.0, "maxIso": 12800.0, "ePre": 2.60416691e-05, "fps": 90, "vuid": 0, "layer": true, "exit": 0, "bloomThreshold": 1000.0, "ev100": 14.97, "meteredNits": 1277.0, "autoIso": 313.2, "autoShutter": 0.00800000038, "autoEPre": 6.10351562e-05, "eAuto": 8.157e-05, "autoEv100": 13.32, "autoClamped": null, "eManual": 2.597e-05, "eDisplay": 2.597e-05, "deltaEv": 1.65, "census": {"SceneColour": {"peak": 1.40820312, "overflow": 0}, "ToneMapInput": {"peak": 1.31054688, "overflow": 0}, "RTGI_Trace": {"peak": 1.05273438, "overflow": 0}, "RTR_Trace": {"peak": 0.0778808594, "overflow": 0}, "ProbeIrradiance": {"peak": 1775, "overflow": 0}}, "censusFrames": 268, "censusOverflowFrames": 0, "peakNits": 54070.0, "shots": {"start": {"mean": 82.1, "clip": 0.0, "crush": 0.0}, "ev+2": {"mean": 130.6, "clip": 0.0, "crush": 0.0}, "ev-2": {"mean": 36.9, "clip": 0.0, "crush": 0.01}, "manual": {"mean": 82.1, "clip": 0.0, "crush": 0.0}, "auto": {"mean": 122.8, "clip": 0.0, "crush": 0.0}}, "autoVsManual": {"meanAbs": 38.6, "over2": 99.97}}, "global-illumination": {"mode": "auto", "aperture": 8.0, "shutter": 0.008, "iso": 100.0, "minIso": 100.0, "maxIso": 12800.0, "ePre": 0.0009765625, "fps": 192, "vuid": 0, "layer": true, "exit": 0, "bloomThreshold": 1000.0, "ev100": 12.97, "meteredNits": 109.9, "autoIso": 910.2, "autoShutter": 0.00800000038, "autoEPre": 0.0009765625, "eAuto": 0.0009482, "autoEv100": 9.78, "autoClamped": null, "eManual": 0.0001039, "eDisplay": 0.0009482, "deltaEv": 3.19, "census": {"SceneColour": {"peak": 0.1640625, "overflow": 0}, "ToneMapInput": {"peak": 0.357177734, "overflow": 0}, "RTGI_Trace": {"peak": 0.337646484, "overflow": 0}, "RTR_Trace": {"peak": 0, "overflow": 0}, "ProbeIrradiance": {"peak": 22.9375, "overflow": 0}}, "censusFrames": 572, "censusOverflowFrames": 0, "peakNits": 168.0, "shots": {"start": {"mean": 121.2, "clip": 0.0, "crush": 0.0}, "ev+2": {"mean": 202.3, "clip": 0.0, "crush": 0.0}, "ev-2": {"mean": 49.7, "clip": 0.0, "crush": 0.0}, "auto": {"mean": 121.3, "clip": 0.0, "crush": 0.0}, "manual": {"mean": 121.1, "clip": 0.0, "crush": 0.0}}, "autoVsManual": {"meanAbs": 0.23, "over2": 0.01}}};
+
+/* The sRGB swap chain, MEASURED on the lights bench: the same scene and triad, `Core/Video/EnableSRGB` off and on. */
+const SRGB = { scene: "light-and-shadow-debug", unormMean: 82.1, srgbMean: 133.8, changedPct: 100, predictedMeanAbs: 0.51, note: "The `_SRGB` image equals the UNORM one encoded once more with the sRGB curve (mean difference 0.51 / 255 against that prediction, 50.4 against the UNORM image itself): the curve's 2.2 is encoded a second time, the frame reads washed out. The same on a window (1920 × 1080, Wayland): 81.8 → 133.5, the prediction within 0.52." };
+
+/* WINDOWED (2026-12-03, MACHINE): the same scenes on a WINDOW, 1920 × 1080 — per scene the figures that could move with
+ * the surface, the resolution and the frame rate; `control`: the noon sky metered over several launches, window-less
+ * uncapped, window-less capped at the window's frame rate, and on the window (what moved the meter); `srgb`: the sRGB
+ * A/B again on the window. Generated from the run's files (the plan sheet). */
+const WINDOWED = {"surface": "A window of 1 280 × 720 points on a screen scaled 1.5: a 1 920 × 1 080 framebuffer. Wayland, `B8G8R8A8_UNORM` (`_SRGB` for the A/B), present mode MAILBOX.", "date": "2026-12-03", "scenes": {"sponza": {"mode": "auto", "ePre": 0.0009765625, "meteredNits": 54.49, "deltaEv": 6.11, "peakNits": 64260.0, "censusFrames": 85, "censusOverflowFrames": 0, "start": {"mean": 115.6, "clip": 1.84, "crush": 0.0}, "pinned": 0.72, "fps": 29, "exit": 0, "vuid": 0, "layer": true}, "forest": {"mode": "auto", "ePre": 3.05175781e-05, "meteredNits": 2215.0, "deltaEv": -1.14, "peakNits": 1712000.0, "censusFrames": 88, "censusOverflowFrames": 0, "start": {"mean": 119.8, "clip": 0.0, "crush": 0.0}, "pinned": 3.15, "fps": 30, "exit": 0, "vuid": 0, "layer": true}, "water-world": {"mode": "auto", "ePre": 0.000122070312, "meteredNits": 1640.0, "deltaEv": 1.2, "peakNits": 30080.0, "censusFrames": 391, "censusOverflowFrames": 0, "start": {"mean": 119.9, "clip": 0.0, "crush": 0.0}, "pinned": 6.39, "fps": 131, "exit": 0, "vuid": 0, "layer": true}, "sky-lab-time-of-day-12": {"mode": "auto", "ePre": 6.10351562e-05, "meteredNits": 3076.0, "deltaEv": -1.62, "peakNits": 15580.0, "censusFrames": 1173, "censusOverflowFrames": 0, "start": {"mean": 149.4, "clip": 0.0, "crush": 0.0}, "pinned": 0.04, "fps": 391, "exit": 0, "vuid": 0, "layer": true}, "sky-lab-time-of-day-22": {"mode": "auto", "ePre": 0.015625, "meteredNits": 0.0004585, "deltaEv": 7.0, "peakNits": 0.0289, "censusFrames": 1183, "censusOverflowFrames": 0, "start": {"mean": 0.7, "clip": 0.0, "crush": 71.07}, "pinned": 0.0, "fps": 393, "exit": 0, "vuid": 0, "layer": true}, "light-and-shadow-debug": {"mode": "manual", "ePre": 2.60416691e-05, "meteredNits": 1297.0, "deltaEv": 1.63, "peakNits": 54750.0, "censusFrames": 184, "censusOverflowFrames": 0, "start": {"mean": 81.8, "clip": 0.0, "crush": 0.0}, "pinned": null, "fps": 62, "exit": 0, "vuid": 0, "layer": true}, "global-illumination": {"mode": "auto", "ePre": 0.001953125, "meteredNits": 104.8, "deltaEv": 3.26, "peakNits": 168.0, "censusFrames": 332, "censusOverflowFrames": 0, "start": {"mean": 124.1, "clip": 0.0, "crush": 0.0}, "pinned": 0.18, "fps": 116, "exit": 0, "vuid": 0, "layer": true}}, "control": {"scene": "sky-lab-time-of-day-12", "runs": [{"l": "Window-less, 1 280 × 720, uncapped", "nits": [2321.6, 2163.9, 2163.9], "fps": [638, 653, 651]}, {"l": "Window-less, 1 280 × 720, capped at 390 FPS (`Core/Video/FrameRateLimit`)", "nits": [2981.0, 2981.0], "fps": [390, 390]}, {"l": "A window, 1 920 × 1 080, uncapped", "nits": [3075.6, 3051.6, 3051.6], "fps": [391, 390, 383]}]}, "srgb": {"unormMean": 81.8, "srgbMean": 133.5, "changedPct": 100.0, "predictedMeanAbs": 0.52, "againstUnorm": 50.4}};
+
+/* What the code and the measurements show when read whole: `found` (seen), `limit` (how it is today), `todo` (rules
+ * that keep this page true). */
+const NOTES = [
+	["found", "An `_SRGB` swap chain encodes the image twice", "With `Core/Video/EnableSRGB` on, the swap-chain image is the tone curve's output (already 2.2-encoded) encoded AGAIN by the hardware: the lights bench's mean goes from 82 to 134 / 255 and every pixel changes; the sRGB encoding of the UNORM image predicts it within 0.5 / 255. The final full-screen pass does not know the format (the selection outline and the paths do). Off by default. Item `srgb-swap-chain-encodes-the-tone-curve-twice`."],
+	["found", "At night the camera runs out of sensor", "The physical sky at 22:00 meters 2.4e-4 nits on average — on the metering's floor. The key asks ~15 EV more than ISO 12 800 at f/8, 1/125 s: the exposure sits at the ceiling, 71 % of the frame is black (every channel ≤ 1), and ±2 EV of compensation changes nothing (it moves the key inside the same ceiling). What a real camera does; not what an eye adapted to the dark sees."],
+	["found", "Under auto exposure the authored triad is an anchor", "The metering replaced the camera's authored exposure by −1.2 to +6.7 EV in the measured scenes (the atrium is authored f/11, 1/250 s, ISO 100 and metered at ISO 10 176): the authored ISO is not used, the aperture (depth of field) and the shutter (motion blur, until the ISO sits at its floor) are."],
+	["found", "Manual and auto land on the same image", "Pinning the triad the metering chose (`Camera.setExposure`) leaves the image mean within 0.3 / 255 in every scene; on the static scenes (the physical sky at noon, the GI bench) 0.02 and 0.23 / 255 mean difference — the rest is the scene's own motion (sea, leaves, traced noise). The key 0.104 makes the two conventions one."],
+	["found", "No scene overflowed its half float", "0 frame with a NaN, an infinite or a ceiling texel in every census window, with E_pre between 2.6e-5 and 1.6e-2. The brightest scene colour: 1.45 million nits in the forest, 59 600 on the atrium — held because E_pre moved the window."],
+	["found", "Only the atrium clips to white", "2.4 % of the atrium's pixels reach 255 (its sunlit floor, 59 600 nits against a white point of 2 580 at its exposure); every other scene 0 %, and at most 3.1 % at +2 EV. Black crushes only at night."],
+	["found", "A window at 1 920 × 1 080 changes the frame rate, not the chain", "On a real surface (Wayland, `B8G8R8A8_UNORM`, MAILBOX), 2.25 × the pixels: the manual lights bench gives the same image (82.1 → 81.8 / 255), 0 overflow frame anywhere, the `_SRGB` A/B the same double encoding. The auto scenes meter −0.07 to +0.55 EV apart (the night aside: on the metering's floor, its exposure at the ceiling either way) — and capping the window-less run at the window's 390 FPS moves the noon sky's meter by as much: the dead band, not the resolution."],
+	["found", "Two operators are compiled for nobody", "Reinhard and Uncharted 2 sit in the curve shader; nothing — no setting, no console command, no camera property — selects another operator than ACES."],
+	["limit", "The adapted luminance is a half float", "Its dead band depends on the frame rate: these runs went from 29 to 665 FPS (validation layer on). The noon sky meters 2 164 nits at 650 FPS and 2 981 capped at 390 FPS, to the digit on two launches each: a scene measured here under auto exposure is exact for that rate only. Item `auto-exposure-fp16-dead-band`, high."],
+	["limit", "Two importers multiply the emission", "The glTF loader × 2 000 nits (against the owner's decision of 2026-07-26), the WAD loader × 8 000. Items `remove-emissive-luminance-anchor` and the WAD note in the loader."],
+	["limit", "The indirect-diffuse knob scales the sky", "0.8 by default on `gi`, which carries the sky too: a lane hand-over is not energy-neutral. Owner question, item `indirect-diffuse-intensity-scales-the-sky`."],
+	["limit", "8-bit render targets clamp at 1 nit", "Every 2D render-to-texture, and a cubemap unless asked with 16 bits or more. Not measured in this run."],
+	["limit", "No HDR output", "The surface is 8-bit, sRGB colour space only; the curve clamps to 1. The places an HDR output would touch are listed in the tone-mapping view."],
+	["limit", "Measured on one machine", "1280 × 720 headless and a 1920 × 1080 window (Wayland), one NVIDIA card, a development settings file. No AMD run, no macOS or Windows peer, no X11 or full-screen surface."],
+	["todo", "The numbers are read from the code", "The checker reads every CONSTANTS entry from its file and the OPERATORS against `ToneMapping::Operator`: a changed constant or a new operator fails it until this page says the same."],
+	["todo", "Re-measure after a change to the chain", "MEASURED and WINDOWED are generated from the runs' files (the procedure is in the plan sheet); a change to the exposure, the metering, the curve or a writer's unit makes it stale."]
+];
+
+/* =====================================================================================================================
+ * RENDERING
+ * ===================================================================================================================== */
+const LOCAL = location.protocol === "file:";
+const GH = { engine: "https://github.com/EmeraudeEngine/emeraude-engine/blob/develop/", base: "https://github.com/EmeraudeEngine/emeraude-base/blob/develop/" };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+function codeHref (f) {
+	if ( f.startsWith("base:") ) { return LOCAL ? "../../dependencies/emeraude-base/" + f.slice(5) : GH.base + f.slice(5); }
+	return LOCAL ? "../../" + f : GH.engine + f;
+}
+function codeList (code) {
+	if ( !code || code.length === 0 ) { return ""; }
+	return `<table><thead><tr><th>Where</th><th>Search</th></tr></thead><tbody>${code.map(([f, sym]) =>
+		`<tr><td><a href="${esc(codeHref(f))}"><code>${esc(f.replace("base:", "emeraude-base/"))}</code></a></td><td><code>${esc(sym)}</code></td></tr>`).join("")}</tbody></table>`;
+}
+const list = items => items && items.length ? `<ul style="margin:0;padding-left:1.1em;display:grid;gap:4px;font-size:0.88rem">${items.map(i => `<li>${md(i)}</li>`).join("")}</ul>` : "";
+
+/* ---- The physics of the page: the same formulas as the code, to follow a value. ---- */
+const KEY = 12.5 / (1.2 * 100);
+const HALF_MAX = 65504, HALF_MIN_NORMAL = 6.103515625e-5, HALF_MIN = 5.96e-8;
+const aces = x => Math.min(1, Math.max(0, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)));
+const reinhard = x => x / (1 + x);
+const hable = x => ((x * (0.15 * x + 0.05) + 0.004) / (x * (0.15 * x + 0.5) + 0.06)) - 0.02 / 0.3;
+const uncharted2 = x => Math.min(1, Math.max(0, hable(x) / hable(11.2)));
+const g22 = v => Math.pow(v, 1 / 2.2);
+const srgb = v => v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+const code8 = v => Math.round(255 * Math.min(1, Math.max(0, v)));
+/* The display value at which a curve output first reaches a code, solved once (monotone). */
+function solve (f, target, lo, hi) { for ( let i = 0; i < 200; ++i ) { const m = Math.sqrt(lo * hi); if ( f(m) < target ) { lo = m; } else { hi = m; } } return hi; }
+const WHITE_X = solve(aces, 1 - 1e-9, 1e-3, 1e3);
+const CODE1_X = solve(x => code8(g22(aces(x))), 1, 1e-9, 1);
+const num = v => v === null || v === undefined ? "—" : Math.abs(v) >= 1e5 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2).replace("e+", "e") : Math.abs(v) >= 100 ? Math.round(v).toLocaleString("en-US") : (+v.toPrecision(3)).toString();
+const shutterText = t => t ? (t >= 1 ? `${t} s` : `1/${Math.round(1 / t)} s`) : "—";
+const scene = id => SCENES.find(s => s.id === id);
+const m = id => MEASURED[id];
+
+const state = { view: "chain", sel: null, scene: "sponza" };
+const drawer = document.getElementById("drawer");
+const view = document.getElementById("view");
+function select (sel) { state.sel = sel; renderDrawer(); highlight(); }
+const sceneBar = () => `<div class="toolbar">${SCENES.map(s => `<button class="btn" data-scene="${s.id}" aria-pressed="${s.id === state.scene}">${esc(s.short)}</button>`).join("")}</div>`;
+
+/* ---- Drawer ---- */
+function renderDrawer () {
+	const sel = state.sel;
+	let html = "";
+	if ( !sel ) {
+		html = `<div class="d-title"><span class="eyebrow">Nothing selected</span><h2>The idea in one sentence</h2></div>
+			<p>Light enters in physical units, is stored as nits × E_pre in a half float so that any scene fits, is measured or set by a camera's exposure, and leaves through one tone curve into 8-bit display codes.</p>
+			<dl class="kv"><dt>GPU</dt><dd>${esc(MACHINE.gpu)}</dd><dt>Machine</dt><dd>${esc(MACHINE.host)}</dd><dt>Build</dt><dd>${esc(MACHINE.build)}, ${esc(MACHINE.engine)}</dd><dt>Measured</dt><dd>${esc(MACHINE.date)}</dd><dt>How</dt><dd>${md(MACHINE.method)}</dd><dt>Settings</dt><dd>${md(MACHINE.settings)}</dd></dl>
+			<p class="muted">Pick a stage, a writer, a limit or a step to read what it does and where it lives in the code.</p>`;
+	} else if ( sel.type === "stage" ) {
+		const st = STAGES.find(x => x.id === sel.id);
+		const limits = LIMITS.filter(l => l.at === st.id);
+		html = `<div class="d-title dm-${st.dm}"><span class="eyebrow"><span class="dm-dot"></span>Stage ${STAGES.indexOf(st) + 1} of ${STAGES.length}</span><h2>${esc(st.l)}</h2><span class="chips"><span class="unit">${esc(st.unit)}</span><span class="fmt">${esc(st.fmt)}</span></span></div>
+			<p>${md(st.s)}</p>${list(st.facts)}
+			${limits.length ? `<div><b>Where light is lost here</b><div class="chips" style="margin-top:6px">${limits.map(l => `<button class="chip" data-limit="${l.id}">${esc(l.l)}</button>`).join("")}</div></div>` : ""}${codeList(st.code)}`;
+	} else if ( sel.type === "writer" ) {
+		const w = WRITERS.find(x => x.id === sel.id);
+		html = `<div class="d-title"><span class="eyebrow">${esc(w.group)}</span><h2>${esc(w.l)}</h2><span><span class="verdict v-${w.verdict}">${esc(w.verdict)}</span></span></div>
+			<dl class="kv"><dt>Authored</dt><dd>${esc(w.unit)}</dd><dt>Reaches</dt><dd>${esc(w.gpu)}</dd></dl><p>${md(w.s)}</p>${list(w.facts)}${codeList(w.code)}`;
+	} else if ( sel.type === "limit" ) {
+		const l = LIMITS.find(x => x.id === sel.id);
+		const st = STAGES.find(x => x.id === l.at);
+		const text = l.s;
+		html = `<div class="d-title dm-${st.dm}"><span class="eyebrow"><span class="dm-dot"></span>${esc(l.kind)} · at ${esc(st.l)}</span><h2>${md(l.l)}</h2><code>${esc(l.val)}</code></div><p>${md(text)}</p>${codeList(l.code)}`;
+	} else if ( sel.type === "expose" || sel.type === "hdr" ) {
+		const arr = sel.type === "expose" ? EXPOSE : HDR_PLUG;
+		const st = arr.find(x => x.id === sel.id);
+		const where = sel.type === "expose" ? ({ manual: "Manual exposure", auto: "Auto exposure", both: "Both modes" })[st.path] : "An HDR output · what the code does today";
+		html = `<div class="d-title"><span class="eyebrow">${esc(where)}</span><h2>${esc(st.l)}</h2></div><p>${md(st.s)}</p>${codeList(st.code)}`;
+	} else if ( sel.type === "operator" ) {
+		const o = OPERATORS.find(x => x.id === sel.id);
+		html = `<div class="d-title"><span class="eyebrow">ToneMapping::Operator</span><h2>${esc(o.l)}</h2><code>${esc(o.id)}</code></div><p>${md(o.s)}</p><p>${o.reachable ? "The operator every camera uses." : "Compiled, but nothing selects it: no setting, no console command, no camera property."}</p>${codeList([["src/Graphics/Effects/Camera/ToneMapping.hpp", "Operator"]])}`;
+	}
+	drawer.innerHTML = `<div class="pad">${html}</div>`;
+}
+
+/* ---- View: the chain ---- */
+function follow (nits, r) {
+	const chain = nits * r.ePre;
+	const fp = chain > HALF_MAX ? ["inf", "infinite"] : chain < HALF_MIN ? ["black", "zero"] : chain < HALF_MIN_NORMAL ? ["sub", "subnormal"] : ["kept", "kept"];
+	const x = nits * r.eDisplay;
+	const c = code8(g22(aces(x)));
+	const out = c >= 255 ? ["white", "white"] : c <= 0 ? ["black", "black"] : ["kept", `code ${c}`];
+	return { chain, fp, x, c, out };
+}
+function renderChain () {
+	const r = m(state.scene);
+	const steps = STAGES.map((st, i) => `<button class="stage fs dm-${st.dm}" data-stage="${st.id}" aria-pressed="false"><div class="rail"><div class="dot"><span>${i + 1}</span></div><div class="stem"></div></div>
+		<div class="body"><div class="h"><b>${esc(st.l)}</b><span class="unit">${esc(st.unit)}</span><span class="fmt">${esc(st.fmt)}</span></div><span class="muted">${md(st.s)}</span></div></button>`).join("");
+	const rows = SAMPLES.map(s => {
+		const f = follow(s.nits, r);
+		return `<tr><td>${esc(s.l)}</td><td class="n">${num(s.nits)}</td><td class="n">${num(f.chain)} <span class="verdict v-${f.fp[0]}">${f.fp[1]}</span></td><td class="n">${num(f.x)}</td><td class="n"><span class="verdict v-${f.out[0]}">${f.out[1]}</span></td></tr>`;
+	}).join("");
+	view.innerHTML = `<div class="view-head"><h2>The chain</h2><p class="muted">What a luminance goes through, from its source to the screen, in order. The colour of a stage is the unit its values are in: <span class="dm-phys"><span class="dm-dot"></span>physical</span>, <span class="dm-chain"><span class="dm-dot"></span>nits × E_pre in the scene colour</span>, <span class="dm-display"><span class="dm-dot"></span>display-referred</span>, <span class="dm-ctrl"><span class="dm-dot"></span>a control that sets a factor</span>.</p></div>
+		<div class="card pad"><div class="flow">${steps}</div></div>
+		<div class="view-head"><h3>Follow a value</h3><p class="muted">A luminance through one measured scene's exposure: where it sits in the half float (× its E_pre), what the curve receives (× the exposure), and the 8-bit code that reaches the screen. Computed with the code's formulas from the scene's MEASURED E_pre and exposure; the values themselves are reference luminances, not read from the scene.</p></div>
+		${sceneBar()}
+		<div class="card scroll"><div class="pad"><b>${esc(scene(state.scene).l)}</b> <span class="muted">— E_pre ${num(r.ePre)}, exposure ${num(r.eDisplay)} (${r.mode}); middle grey ${num(KEY / r.eDisplay)} nits, white from ${num(WHITE_X / r.eDisplay)} nits, code 1 at ${num(CODE1_X / r.eDisplay)} nits.</span></div>
+			<table><thead><tr><th>Value</th><th>Nits</th><th>In the scene colour</th><th>Display value</th><th>On screen</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+	highlight();
+}
+
+/* ---- View: where light is lost ---- */
+function renderLoss () {
+	const r = m(state.scene);
+	const W = 1000, left = 200, right = 20, rowH = 26, top = 34;
+	const lo = -5, hi = 10;
+	const x = nits => left + (Math.log10(Math.max(nits, 1e-12)) - lo) / (hi - lo) * (W - left - right);
+	const clampX = v => Math.min(W - right, Math.max(left, v));
+	const bands = [
+		["chain", "Scene colour (half float)", [[HALF_MIN_NORMAL / r.ePre, HALF_MAX / r.ePre, "win"], [HALF_MIN / r.ePre, HALF_MIN_NORMAL / r.ePre, "win-soft"]], "fp16"],
+		["chain", "World caches (2⁻⁴)", [[HALF_MIN_NORMAL / 0.0625, HALF_MAX / 0.0625, "win"]], "cache"],
+		["chain", "8-bit render targets", [[1 / 255, 1, "win"]], "rtt8"],
+		["ctrl", "Metering window", [[1e-4, Math.exp(16), "win"]], "floor"],
+		["display", "On screen (curve + 8 bits)", [[CODE1_X / r.eDisplay, WHITE_X / r.eDisplay, "win"]], "white"]
+	];
+	let y = top;
+	const rows = bands.map(([dm, label, wins, limit]) => {
+		const y0 = y; y += rowH;
+		return `<rect class="row-hit" data-limit="${limit}" x="0" y="${y0 - 3}" width="${W}" height="${rowH}"/><text class="g-row-label" x="8" y="${y0 + 14}">${esc(label)}</text>${wins.map(([a, b, cls]) =>
+			`<rect class="${cls} dm-${dm}" style="fill:var(--dm)" x="${clampX(x(a)).toFixed(1)}" y="${y0 + 3}" width="${Math.max(1, clampX(x(b)) - clampX(x(a))).toFixed(1)}" height="${rowH - 10}"><title>${esc(label)}: ${num(a)} to ${num(b)} nits</title></rect>`).join("")}`;
+	}).join("");
+	const ticks = [];
+	for ( let e = lo; e <= hi; ++e ) { ticks.push(`<line class="g-grid" x1="${x(10 ** e)}" x2="${x(10 ** e)}" y1="${top - 6}" y2="${y}"/><text class="t-muted" x="${x(10 ** e)}" y="${top - 12}" text-anchor="middle">1e${e}</text>`); }
+	const marks = [];
+	if ( r.meteredNits ) { marks.push([r.meteredNits, "metered average"]); }
+	if ( r.peakNits ) { marks.push([r.peakNits, "brightest texel"]); }
+	const markSvg = marks.map(([v, l], i) => `<line class="mark mark-m" x1="${x(v)}" x2="${x(v)}" y1="${top - 4}" y2="${y + 4}"/><text x="${x(v) + 4}" y="${y + 16 + i * 13}">${esc(l)} ${num(v)} nits</text>`).join("");
+	const cards = LIMITS.map(l => { const st = STAGES.find(s => s.id === l.at); return `<button class="limit dm-${st.dm}" data-limit="${l.id}" aria-pressed="false"><span class="verdict v-${l.kind === "clamp" ? "clamp" : l.kind === "choice" ? "converts" : "sub"}">${esc(l.kind)}</span><b>${md(l.l)}</b><span class="val">${esc(l.val)}</span><span class="muted" style="font-size:0.82rem">at ${esc(st.l)}</span></button>`; }).join("");
+	const tableRows = SCENES.map(s => {
+		const k = m(s.id);
+		const sh = k.shots;
+		return `<tr><td><button class="chip" data-scene="${s.id}">${esc(s.short)}</button></td><td class="n">${num(k.ePre)}</td><td class="n">${num(k.peakNits)}</td><td class="n">${k.censusOverflowFrames} / ${k.censusFrames}</td><td class="n${sh.start.clip > 0 ? " warncell" : ""}">${sh.start.clip} %</td><td class="n${sh.start.crush > 1 ? " warncell" : ""}">${sh.start.crush} %</td><td class="n">${sh["ev+2"].clip} % · ${sh["ev+2"].crush} %</td><td class="n">${sh["ev-2"].clip} % · ${sh["ev-2"].crush} %</td><td class="n">${sh.start.mean}</td></tr>`;
+	}).join("");
+	view.innerHTML = `<div class="view-head"><h2>Where the light is lost</h2><p class="muted">Every window a value must fit, on one axis of nits, for the scene picked below: what the half float can hold at its E_pre, what the fixed-scale caches and the 8-bit targets hold, the metering's window, and what reaches the screen between code 1 and white. Then every place a value is clamped, rounded or bent, and what the measured scenes lost.</p></div>
+		${sceneBar()}
+		<div class="card pad scroll"><svg viewBox="0 0 ${W} ${y + 22 + marks.length * 13}" width="100%" style="min-width:700px">${ticks.join("")}${rows}${markSvg}</svg>
+			<p class="muted" style="margin-top:6px">Nits, logarithmic. Pale: the half float's subnormals (precision lost). Yellow lines: the scene's MEASURED metered average and brightest texel (the census, ÷ E_pre).</p></div>
+		<div class="view-head"><h3>The clamps, the roundings and the choices</h3></div><div class="limit-grid">${cards}</div>
+		<div class="view-head"><h3>What the measured scenes lost</h3><p class="muted">The census's window (frames with a NaN, an infinite or a ceiling texel over the frames counted), and the screenshot's white (a channel at 255) and black (every channel ≤ 1) pixels, at the scene's exposure and at ±2 EV of compensation.</p></div>
+		<div class="card scroll"><table><thead><tr><th>Scene</th><th>E_pre</th><th>Brightest (nits)</th><th>Overflow frames</th><th>White</th><th>Black</th><th>+2 EV white · black</th><th>−2 EV white · black</th><th>Mean (0-255)</th></tr></thead><tbody>${tableRows}</tbody></table></div>`;
+	highlight();
+}
+
+/* ---- View: units ---- */
+function renderUnits () {
+	const groups = [...new Set(WRITERS.map(w => w.group))];
+	const rows = groups.map(g => `<tr><th colspan="4">${esc(g)}</th></tr>${WRITERS.filter(w => w.group === g).map(w =>
+		`<tr class="clickable" data-writer="${w.id}"><td><button class="chip" data-writer="${w.id}">${esc(w.l)}</button></td><td>${esc(w.unit)}</td><td>${esc(w.gpu)}</td><td><span class="verdict v-${w.verdict}">${esc(w.verdict)}</span></td></tr>`).join("")}`).join("");
+	const consts = CONSTANTS.map(c => `<tr><td>${esc(c.l)}</td><td><code>${esc(c.lit)}</code></td><td><code>${esc(c.code[0][0].replace("src/", ""))}</code></td></tr>`).join("");
+	view.innerHTML = `<div class="view-head"><h2>Who honours the units</h2><p class="muted">Everything that writes light into the frame, the unit it is authored in, what reaches the GPU, and whether it keeps the photometric contract. <span class="verdict v-honours">honours</span> stores the contract's unit; <span class="verdict v-converts">converts</span> converts once, documented; <span class="verdict v-exception">exception</span> multiplies outside the contract; <span class="verdict v-open">open</span> waits for an owner decision.</p></div>
+		<div class="card scroll"><table><thead><tr><th>Writer</th><th>Authored in</th><th>Reaches the GPU as</th><th>Contract</th></tr></thead><tbody>${rows}</tbody></table></div>
+		<div class="view-head"><h3>The numbers this page quotes</h3><p class="muted">Each one read from its file by the checker: a change in the code fails it until the page says the same.</p></div>
+		<div class="card scroll"><table><thead><tr><th>What</th><th>In the code</th><th>File</th></tr></thead><tbody>${consts}</tbody></table></div>`;
+	highlight();
+}
+
+/* ---- View: exposure ---- */
+function renderExposure () {
+	const col = path => `<div class="card pad"><b>${({ manual: "Manual — the APEX triad", auto: "Auto — the metering", both: "Both modes" })[path]}</b><div class="flow" style="margin-top:10px">${EXPOSE.filter(s => s.path === path).map((s, i) =>
+		`<button class="step fs" data-expose="${s.id}" aria-pressed="false"><div class="rail"><div class="dot" style="color:var(--accent)"><span>${i + 1}</span></div><div class="stem"></div></div><div class="body"><div class="h"><b>${esc(s.l)}</b></div><span class="muted">${md(s.s)}</span></div></button>`).join("")}</div></div>`;
+	const rows = SCENES.map(s => {
+		const k = m(s.id);
+		const auto = k.mode === "auto";
+		const delta = k.deltaEv === undefined ? "—" : `${k.deltaEv > 0 ? "+" : ""}${k.deltaEv} EV`;
+		const imgs = auto ? `${k.shots.auto.mean} → ${k.shots.manual.mean}` : `${k.shots.manual.mean} → ${k.shots.auto.mean}`;
+		return `<tr><td><button class="chip" data-scene="${s.id}">${esc(s.short)}</button></td><td>${auto ? "auto" : "<b>manual</b>"}</td><td class="n">f/${k.aperture} · ${shutterText(k.shutter)} · ISO ${k.iso}</td><td class="n">${k.ev100}</td><td class="n">${num(k.meteredNits)}</td><td class="n">ISO ${num(k.autoIso)} · ${shutterText(k.autoShutter)}${k.autoClamped ? ` <span class="verdict v-clamp">${k.autoClamped}</span>` : ""}</td><td class="n">${k.autoEv100}</td><td class="n${Math.abs(k.deltaEv || 0) >= 3 ? " warncell" : ""}">${delta}</td><td class="n">${imgs}</td><td class="n">${k.autoVsManual && auto ? k.autoVsManual.meanAbs : "—"}</td><td class="n">${k.fps ?? "—"}</td></tr>`;
+	}).join("");
+	view.innerHTML = `<div class="view-head"><h2>Manual or auto exposure</h2><p class="muted">Two ways to the same number — the factor that turns a nit into a display value — and the latch that follows both. The camera component carries the mode; the console switches it live.</p></div>
+		<div class="paths">${col("manual")}${col("auto")}</div>${col("both")}
+		<div class="view-head"><h3>Measured: the authored triad against the meter</h3><p class="muted">Per scene: the mode and triad it is authored with, what the metering measured and chose (an auto scene) or would choose (a manual scene, its auto exposure switched on for 6 s), the difference in EV (positive: the meter exposes more), the image mean (0-255) from the authored mode to the other one, and — for an auto scene — the mean pixel difference once its metered triad is pinned. ${esc(MACHINE.date)}.</p></div>
+		<div class="card scroll"><table><thead><tr><th>Scene</th><th>Mode</th><th>Authored triad</th><th>EV100</th><th>Metered (nits)</th><th>The meter's choice</th><th>Its EV100</th><th>Meter − authored</th><th>Image mean</th><th>Pinned: mean |Δ|</th><th>FPS</th></tr></thead><tbody>${rows}</tbody></table></div>${renderWindowed()}`;
+	highlight();
+}
+
+/* The same scenes on a window, and what moved the meter. */
+function renderWindowed () {
+	const ev = (a, b) => a && b ? Math.log2(b / a) : null;
+	const sgn = v => v === null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)} EV`;
+	const rows = SCENES.map(s => {
+		const a = m(s.id), b = WINDOWED.scenes[s.id];
+		const d = ev(a.meteredNits, b.meteredNits);
+		return `<tr><td><button class="chip" data-scene="${s.id}">${esc(s.short)}</button></td><td>${a.mode === "auto" ? "auto" : "<b>manual</b>"}</td><td class="n">${num(a.meteredNits)} → ${num(b.meteredNits)}</td><td class="n${Math.abs(d || 0) >= 0.5 && !a.autoClamped ? " warncell" : ""}">${sgn(d)}${a.autoClamped ? ` <span class="verdict v-clamp">${a.autoClamped} both</span>` : ""}</td><td class="n">${a.shots.start.mean} → ${b.start.mean}</td><td class="n">${a.shots.start.clip} → ${b.start.clip}</td><td class="n">${num(a.peakNits)} → ${num(b.peakNits)}</td><td class="n">${b.censusOverflowFrames} / ${b.censusFrames}</td><td class="n">${a.fps} → ${b.fps}</td></tr>`;
+	}).join("");
+	const c = WINDOWED.control;
+	const crow = r => `<tr><td>${md(r.l)}</td><td class="n">${r.fps.join(" · ")}</td><td class="n">${r.nits.map(v => num(v)).join(" · ")}</td></tr>`;
+	const w = WINDOWED.srgb;
+	return `<div class="view-head"><h3>The same scenes on a window, 1 920 × 1 080</h3><p class="muted">${md(WINDOWED.surface)} Each figure: window-less → window. The meter's move in EV; the image mean and its white share at the scene's own exposure; the brightest texel (÷ E_pre); the census frames with a NaN, an infinite or a ceiling texel on the window. ${esc(WINDOWED.date)}.</p></div>
+		<div class="card scroll"><table><thead><tr><th>Scene</th><th>Mode</th><th>Metered (nits)</th><th>The meter moved</th><th>Image mean</th><th>White %</th><th>Peak (nits)</th><th>Overflow frames</th><th>FPS</th></tr></thead><tbody>${rows}</tbody></table></div>
+		<div class="paths" style="margin-top:12px"><div class="card pad"><b>What moved the meter: the frame rate</b><p class="muted" style="margin-top:6px">${esc(scene(c.scene).l)}, a static scene, metered over several launches. Capped at the window's frame rate, the window-less run meters within 2.4 % of the window: the half float's dead band, not the resolution nor the surface.</p><div class="scroll" style="margin-top:8px"><table><thead><tr><th>Run</th><th>FPS</th><th>Metered (nits), per launch</th></tr></thead><tbody>${c.runs.map(crow).join("")}</tbody></table></div><div class="chips" style="margin-top:8px"><button class="chip" data-limit="deadband">The dead band</button></div></div>
+		<div class="card pad"><b>The <code>_SRGB</code> A/B on the window</b><p class="muted" style="margin-top:6px">${esc(scene(SRGB.scene).l)}: image mean <b>${w.unormMean}</b> (UNORM) and <b>${w.srgbMean}</b> (<code>_SRGB</code>), ${w.changedPct} % of the pixels changed; the sRGB encoding of the UNORM image predicts the <code>_SRGB</code> one within <b>${w.predictedMeanAbs}</b> / 255 (${w.againstUnorm} against the UNORM image itself). The double encoding holds on a real surface.</p><div class="chips" style="margin-top:8px"><button class="chip" data-limit="srgbSwap">The limit</button></div></div></div>`;
+}
+
+/* ---- View: tone mapping and the screen ---- */
+function renderDisplay () {
+	const W = 1000, H = 300, left = 56, right = 20, top = 16, bottom = 40;
+	const lo = -3, hi = 2;
+	const x = v => left + (Math.log10(v) - lo) / (hi - lo) * (W - left - right);
+	const y = c => top + (1 - c / 255) * (H - top - bottom);
+	const path = f => { const pts = []; for ( let i = 0; i <= 200; ++i ) { const v = 10 ** (lo + (hi - lo) * i / 200); pts.push(`${x(v).toFixed(1)},${y(255 * g22(f(v))).toFixed(1)}`); } return `M${pts.join("L")}`; };
+	const fns = { ACESFilmic: aces, Reinhard: reinhard, Uncharted2: uncharted2 };
+	const curves = OPERATORS.map(o => `<path class="curve ${o.reachable ? "c-aces" : "c-off"} clickable" data-operator="${o.id}" d="${path(fns[o.id])}"><title>${esc(o.l)}</title></path>`).join("");
+	const ticks = [];
+	for ( let e = lo; e <= hi; ++e ) { ticks.push(`<line class="g-grid" x1="${x(10 ** e)}" x2="${x(10 ** e)}" y1="${top}" y2="${H - bottom}"/><text class="t-muted" x="${x(10 ** e)}" y="${H - bottom + 16}" text-anchor="middle">${10 ** e}</text>`); }
+	for ( const c of [0, 64, 128, 192, 255] ) { ticks.push(`<line class="g-grid" x1="${left}" x2="${W - right}" y1="${y(c)}" y2="${y(c)}"/><text class="t-muted" x="${left - 6}" y="${y(c) + 4}" text-anchor="end">${c}</text>`); }
+	const grey = `<line class="mark" x1="${x(KEY)}" x2="${x(KEY)}" y1="${top}" y2="${H - bottom}"/><text x="${x(KEY) + 4}" y="${top + 12}">middle grey ${KEY.toFixed(3)} → code ${code8(g22(aces(KEY)))}</text><line class="mark" x1="${x(WHITE_X)}" x2="${x(WHITE_X)}" y1="${top}" y2="${H - bottom}"/><text x="${x(WHITE_X) + 4}" y="${H - bottom - 8}">white from ${WHITE_X.toFixed(2)}</text>`;
+	/* The darks: a pure 2.2 power against the sRGB curve. */
+	const W2 = 480, H2 = 220, l2 = 44, b2 = 34, t2 = 12, r2 = 12, max2 = 0.05;
+	const x2 = v => l2 + v / max2 * (W2 - l2 - r2);
+	const y2 = c => t2 + (1 - c / 80) * (H2 - t2 - b2);
+	const p2 = f => { const pts = []; for ( let i = 0; i <= 100; ++i ) { const v = max2 * i / 100; pts.push(`${x2(v).toFixed(1)},${y2(Math.min(80, 255 * f(v))).toFixed(1)}`); } return `M${pts.join("L")}`; };
+	const t2s = [0, 0.01, 0.02, 0.03, 0.04, 0.05].map(v => `<line class="g-grid" x1="${x2(v)}" x2="${x2(v)}" y1="${t2}" y2="${H2 - b2}"/><text class="t-muted" x="${x2(v)}" y="${H2 - b2 + 14}" text-anchor="middle">${v}</text>`).join("") + [0, 20, 40, 60, 80].map(c => `<line class="g-grid" x1="${l2}" x2="${W2 - r2}" y1="${y2(c)}" y2="${y2(c)}"/><text class="t-muted" x="${l2 - 5}" y="${y2(c) + 4}" text-anchor="end">${c}</text>`).join("");
+	const hdr = HDR_PLUG.map((s, i) => `<button class="step fs" data-hdr="${s.id}" aria-pressed="false"><div class="rail"><div class="dot" style="color:var(--info)"><span>${i + 1}</span></div><div class="stem"></div></div><div class="body"><div class="h"><b>${esc(s.l)}</b></div><span class="muted">${md(s.s)}</span></div></button>`).join("");
+	view.innerHTML = `<div class="view-head"><h2>Tone mapping and the screen</h2><p class="muted">The curve that turns a display value into an 8-bit code, what follows it, and what an HDR output would have to change.</p></div>
+		<div class="card pad scroll"><div class="legend"><span><span class="sw" style="background:var(--accent)"></span>ACES filmic — the operator every camera uses</span><span><span class="sw" style="background:var(--faint)"></span>Reinhard, Uncharted 2 — compiled, never selected</span></div>
+			<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:640px;margin-top:8px">${ticks.join("")}${curves}${grey}<text class="t-muted" x="${(W + left) / 2}" y="${H - 6}" text-anchor="middle">display value (nits × exposure), logarithmic</text></svg>
+			<p class="muted" style="margin-top:6px">Each curve followed by the 2.2 encoding, as the pass writes it. Between code 1 (${CODE1_X.toExponential(1)}) and white (${WHITE_X.toFixed(2)}): about ${Math.log2(WHITE_X / CODE1_X).toFixed(1)} stops in 256 codes.</p></div>
+		<div class="flows"><div class="card pad"><b>The darks: a 2.2 power or the sRGB curve</b><svg viewBox="0 0 ${W2} ${H2}" width="100%" style="margin-top:8px">${t2s}<path class="curve c-g22" d="${p2(g22)}"/><path class="curve c-srgb" d="${p2(srgb)}"/><text class="t-muted" x="${(W2 + l2) / 2}" y="${H2 - 4}" text-anchor="middle">linear display value</text></svg>
+			<div class="legend"><span><span class="sw" style="background:var(--hook)"></span>2.2 power (what the curve writes)</span><span><span class="sw" style="background:var(--info)"></span>sRGB curve (what the colour space declares)</span></div><p class="muted" style="margin-top:6px">Within 1.5 codes of each other above 10 % grey; in the darks the 2.2 power lifts the codes: a linear 0.001 is code ${code8(g22(0.001))} against ${code8(srgb(0.001))}.</p></div>
+			<div class="card pad"><b>The swap chain: UNORM or <code>_SRGB</code></b><p class="muted" style="margin-top:6px">Measured on ${esc(scene(SRGB.scene).l.toLowerCase())}, same triad: image mean <b>${SRGB.unormMean}</b> with the default UNORM image, <b>${SRGB.srgbMean}</b> with <code>Core/Video/EnableSRGB</code> on; ${SRGB.changedPct} % of the pixels change. ${md(SRGB.note)}</p><div class="chips" style="margin-top:8px"><button class="chip" data-limit="srgbSwap">The limit</button><button class="chip" data-stage="swap">The swap chain</button></div></div></div>
+		<div class="view-head"><h3>Where an HDR output would plug in</h3><p class="muted">Not a design: what the code does today at each place an HDR surface (HDR10 or scRGB) would reach, in the order a frame meets them.</p></div>
+		<div class="card pad"><div class="flow">${hdr}</div></div>`;
+	highlight();
+}
+
+/* ---- View: open points ---- */
+function renderNotes () {
+	const blocks = [["found", "Seen while measuring", "What the measurements and the code show, read whole."], ["limit", "How it is today", "Properties of the design and of the measurement — places where a decision changes the picture."], ["todo", "Rules that keep this page true", "What a change to the chain must do so that this page stays the code's."]];
+	view.innerHTML = `<div class="view-head"><h2>Open points</h2><p class="muted">A good place to look for what could be improved.</p></div>
+		${blocks.map(([kind, title, intro]) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
+			`<div class="note n-${kind}"><b>${md(t)}</b><span>${md(d)}</span></div>`).join("")}</div>`).join("")}`;
+}
+
+/* ---- Highlight, routing, events ---- */
+function highlight () {
+	const sel = state.sel;
+	const on = (type, id) => !!sel && sel.type === type && sel.id === id;
+	document.querySelectorAll("#view .stage[data-stage]").forEach(n => n.setAttribute("aria-pressed", on("stage", n.dataset.stage)));
+	document.querySelectorAll("#view .limit[data-limit]").forEach(n => n.setAttribute("aria-pressed", on("limit", n.dataset.limit)));
+	document.querySelectorAll("#view .step[data-expose]").forEach(n => n.setAttribute("aria-pressed", on("expose", n.dataset.expose)));
+	document.querySelectorAll("#view .step[data-hdr]").forEach(n => n.setAttribute("aria-pressed", on("hdr", n.dataset.hdr)));
+	document.querySelectorAll("#view .btn[data-scene]").forEach(n => n.setAttribute("aria-pressed", n.dataset.scene === state.scene));
+}
+const VIEWS = { chain: renderChain, loss: renderLoss, units: renderUnits, exposure: renderExposure, display: renderDisplay, notes: renderNotes };
+function route () {
+	const id = location.hash.slice(1);
+	state.view = VIEWS[id] ? id : "chain";
+	document.querySelectorAll("#tabs a").forEach(a => { if ( a.getAttribute("href") === "#" + state.view ) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); } });
+	VIEWS[state.view]();
+	renderDrawer();
+}
+function act (target) {
+	const hit = name => target.closest(`[data-${name}]`);
+	let n;
+	if ( (n = hit("scene")) ) { state.scene = n.dataset.scene; VIEWS[state.view](); return; }
+	if ( (n = hit("stage")) ) { select({ type: "stage", id: n.dataset.stage }); return; }
+	if ( (n = hit("writer")) ) { select({ type: "writer", id: n.dataset.writer }); return; }
+	if ( (n = hit("limit")) ) { select({ type: "limit", id: n.dataset.limit }); return; }
+	if ( (n = hit("expose")) ) { select({ type: "expose", id: n.dataset.expose }); return; }
+	if ( (n = hit("hdr")) ) { select({ type: "hdr", id: n.dataset.hdr }); return; }
+	if ( (n = hit("operator")) ) { select({ type: "operator", id: n.dataset.operator }); }
+}
+document.addEventListener("click", e => act(e.target));
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
