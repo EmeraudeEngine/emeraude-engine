@@ -180,13 +180,21 @@ namespace EmEn::Saphir::Generator
 			return false;
 		}
 
+		/* NOTE: The colours are DISPLAY codes. An `_SRGB` target encodes on write: they are decoded by the inverse sRGB
+		 * curve first, so the hardware gives them back (docs/subsystems/vulkan/02-vulkan-specific-rules.md
+		 * § Swap-Chain Format Configuration). */
+		if ( m_sRGBTarget && !fragmentShader->declare(FragmentShader::generateToLinearColorFunction()) )
+		{
+			return false;
+		}
+
 		/* NOTE: Apply highlight factor to vertex color.
 		 * highlightFactor = 1.0 → normal color.
 		 * highlightFactor > 1.0 → brighter (lerp toward white). */
 		Code{*fragmentShader, Location::Output} <<
 			"float hf = " << MatrixPC(HighlightFactor) << ';' << '\n' <<
 			'\t' << "vec4 baseColor = " << ShaderVariable::PrimaryVertexColor << ';' << '\n' <<
-			'\t' << ShaderVariable::OutputFragment << " = vec4(mix(baseColor.rgb, vec3(1.0), clamp(hf - 1.0, 0.0, 1.0)), baseColor.a);";
+			'\t' << ShaderVariable::OutputFragment << " = " << ( m_sRGBTarget ? "toLinearColor(" : "(" ) << "vec4(mix(baseColor.rgb, vec3(1.0), clamp(hf - 1.0, 0.0, 1.0)), baseColor.a));";
 
 		return fragmentShader->generateSourceCode(*this);
 	}
@@ -289,6 +297,9 @@ namespace EmEn::Saphir::Generator
 
 		/* 2. Render target type. */
 		key.add(this->renderTarget()->isCubemap());
+
+		/* 3. The output's decode (an `_SRGB` target). */
+		key.add(m_sRGBTarget);
 
 		return key;
 	}

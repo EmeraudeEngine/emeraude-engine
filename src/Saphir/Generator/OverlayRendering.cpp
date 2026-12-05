@@ -169,18 +169,35 @@ namespace EmEn::Saphir::Generator
 			return false;
 		}
 
-		/* NOTE: Output the texture directly without color space conversion.
-		 * The swap-chain format (UNORM vs SRGB) determines the final color handling.
+		/* NOTE: The surface holds DISPLAY codes, written as they are to a UNORM target. An `_SRGB` target encodes on
+		 * write: the codes are decoded by the inverse sRGB curve first (un-premultiplied, then premultiplied again when
+		 * the alpha is premultiplied), so the hardware gives them back (docs/subsystems/vulkan/
+		 * 02-vulkan-specific-rules.md § Swap-Chain Format Configuration).
 		 * BGRA sources (like CEF) need the .bgra swizzle to convert to RGBA. */
-		if ( m_isBGRASurface )
+		if ( m_sRGBTarget && !fragmentShader->declare(FragmentShader::generateToLinearColorFunction()) )
+		{
+			return false;
+		}
+
+		const char * const swizzle = m_isBGRASurface ? ".bgra" : "";
+
+		if ( !m_sRGBTarget )
 		{
 			Code{*fragmentShader, Location::Output} <<
-				ShaderVariable::OutputFragment << " = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << ").bgra;";
+				ShaderVariable::OutputFragment << " = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << ")" << swizzle << ";";
+		}
+		else if ( m_premultipliedAlpha )
+		{
+			Code{*fragmentShader} <<
+				"const vec4 overlayCodes = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << ")" << swizzle << ";";
+
+			Code{*fragmentShader, Location::Output} <<
+				ShaderVariable::OutputFragment << " = overlayCodes.a > 0.0 ? vec4(toLinearColor(vec4(overlayCodes.rgb / overlayCodes.a, 1.0)).rgb * overlayCodes.a, overlayCodes.a) : vec4(0.0);";
 		}
 		else
 		{
 			Code{*fragmentShader, Location::Output} <<
-				ShaderVariable::OutputFragment << " = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << ");";
+				ShaderVariable::OutputFragment << " = toLinearColor(texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << ")" << swizzle << ");";
 		}
 
 		return fragmentShader->generateSourceCode(*this);
@@ -290,6 +307,9 @@ namespace EmEn::Saphir::Generator
 
 		/* 4. BGRA source format. */
 		key.add(m_isBGRASurface);
+
+		/* 5. The output's decode (an `_SRGB` target). */
+		key.add(m_sRGBTarget);
 
 		return key;
 	}

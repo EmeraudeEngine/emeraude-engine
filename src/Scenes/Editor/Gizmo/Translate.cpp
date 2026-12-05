@@ -127,6 +127,7 @@ namespace EmEn::Scenes::Editor::Gizmo
 		/* NOTE: Generate the gizmo shader program and pipeline. */
 		{
 			Saphir::Generator::GizmoRendering gizmoGenerator{renderTarget, Topology::TriangleList, Geometry::EnableVertexColor};
+			gizmoGenerator.setSRGBTarget(renderer.swapChainEncodesSRGB());
 
 			if ( const auto * overlayFB = renderer.overlayFramebuffer(); overlayFB != nullptr )
 			{

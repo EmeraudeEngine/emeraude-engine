@@ -1036,6 +1036,17 @@ namespace EmEn::Graphics
 			VkFormat swapChainColorFormat () const noexcept;
 
 			/**
+			 * @brief Returns whether the swap-chain colour image encodes sRGB on write (an `_SRGB` format,
+			 * `Core/Video/EnableSRGB`).
+			 * @note Every writer of the swap chain composes DISPLAY codes (the tone curve's output, the overlay's
+			 * pixels, the gizmos' colours): on such a target it writes them decoded by the inverse sRGB curve, so the
+			 * hardware encodes them back to the same codes. Constant for a session (the format is chosen at launch).
+			 * @return bool False without a swap chain.
+			 */
+			[[nodiscard]]
+			bool swapChainEncodesSRGB () const noexcept;
+
+			/**
 			 * @brief Returns the layout a finished frame's color image is left in (SwapChain::finalColorLayout()):
 			 * PRESENT_SRC_KHR when presented, COLOR_ATTACHMENT_OPTIMAL in a window-less run.
 			 * @return VkImageLayout

@@ -37,6 +37,9 @@
 /* Local inclusions for inheritances. */
 #include "Abstract.hpp"
 
+/* Local inclusions for usages. */
+#include "Saphir/Generator/ProgramKey.hpp"
+
 /* Forward declarations. */
 namespace EmEn::Graphics
 {
@@ -90,6 +93,18 @@ namespace EmEn::Saphir::Generator
 				return ClassId;
 			}
 
+			/**
+			 * @brief Declares that the target encodes sRGB on write (an `_SRGB` swap chain).
+			 * @note The vertex colours are DISPLAY codes: on such a target they are written decoded by the inverse sRGB
+			 * curve, so the hardware encodes them back to the same codes. Part of the program's cache key.
+			 * @param state The state, Graphics::Renderer::swapChainEncodesSRGB().
+			 */
+			void
+			setSRGBTarget (bool state) noexcept
+			{
+				m_sRGBTarget = state;
+			}
+
 		private:
 
 			/** @copydoc EmEn::Saphir::Generator::Abstract::prepareUniformSets() */
@@ -122,5 +137,7 @@ namespace EmEn::Saphir::Generator
 			 */
 			[[nodiscard]]
 			bool generateFragmentShader (Program & program) noexcept;
+
+			bool m_sRGBTarget{false};
 	};
 }

@@ -260,28 +260,44 @@ The swap-chain surface format can be configured via settings:
 
 **Settings keys:** `Core/Video/EnableSRGB` (default: false)
 
-| Format | Key Value | Use Case |
+| Format | Key Value | What the writers do |
 |--------|-----------|----------|
-| `VK_FORMAT_B8G8R8A8_UNORM` | false | Encoded content, written as is: the tone curve's output (already 2.2-encoded) and CEF's sRGB pixels |
-| `VK_FORMAT_B8G8R8A8_SRGB` | true | The hardware encodes linear → sRGB on write |
+| `VK_FORMAT_B8G8R8A8_UNORM` | false | They write their display codes as they are |
+| `VK_FORMAT_B8G8R8A8_SRGB` | true | They write their display codes DECODED by the inverse sRGB curve; the hardware encodes them back |
 
-⚠️ **`true` encodes the 3D image TWICE today** (measured 2026-12-03): the tone curve already writes 2.2-encoded
-display codes, and the final full-screen pass (`Renderer::composeFinalPassEffects()`) copies them without knowing the
-format, so the hardware encodes them again — the lights bench's mean goes from 82 to 134 / 255, the sRGB encoding of
-the UNORM image predicts it within 0.5 / 255, window-less and on a 1920 × 1080 window (Wayland) alike. Only the
-selection outline and the path overlay handle both formats (their `sRGBTarget`). Item
-`docs/todo/srgb-swap-chain-encodes-the-tone-curve-twice.md` (the fix the owner chose: the final pass decodes by the
-inverse sRGB curve when the target is `_SRGB`); runs `docs/rundb/2026-12-03-rtx-3070-ti-photometric-chain.md` and
-`…-photometric-chain-window-1080p.md`; the whole chain: `docs/schemas/photometric-chain.html`.
+**The contract (2026-12-05): the setting does not change the image.** Everything written into the swap chain is a
+DISPLAY code: the tone curve's output (a 2.2 power, `R8G8B8A8_UNORM` "ToneMappingOutput") and the display and lens
+effects after it, the overlay's pixels (CEF, ImGui), the gizmos' and the compass's vertex colours, the selection
+outline, the path overlay. On an `_SRGB` target each writer decodes them by the INVERSE sRGB CURVE (IEC 61966-2-1)
+before the write, so the hardware's encoding gives the same codes back. `Renderer::swapChainEncodesSRGB()` answers it
+(from the format the swap chain was CREATED with: the surface may fall back to another format); the generators take it
+through `setSRGBTarget()` (`Saphir::Generator::PostProcessing`, `OverlayRendering`, `GizmoRendering`, a codegen input
+of each program's cache key) and the outline and the path overlay through their `sRGBTarget` parameter. Every writer
+declares the GLSL `toLinearColor()` of `FragmentShader::generateToLinearColorFunction()`; the overlay un-premultiplies
+a premultiplied pixel before the decode and premultiplies it again after.
 
-**Why UNORM for CEF:**
-- CEF provides sRGB pixels already
-- SRGB format applies gamma correction, causing double correction (washed-out colors)
-- UNORM passes pixels through unchanged
+- **Proven** (2026-12-05, run `docs/rundb/2026-12-05-rtx-3070-ti-srgb-swap-chain-fix.md`): the lights bench,
+  window-less, the setting off and on: image mean 82.11 → 82.16 / 255, per pixel 0.07-0.13 / 255 — the scene's own
+  noise between two captures of ONE launch (0.08); the compass within its floor; the menu's opaque panel equal.
+- **What still differs**: on an `_SRGB` target the hardware BLENDS on linear values, a UNORM target on the codes. A
+  translucent overlay pixel (an anti-aliased edge, a faded text, a drop shadow) therefore differs by a few codes
+  (menu pixels: 0.35 / 255 mean, 3 % of them more than one code apart, at most 37). Accepted with the fix.
+- ⚠️ Decode by the sRGB CURVE, never by the tone curve's 2.2 power: only the curve gives the UNORM codes back after
+  the hardware's encoding; the 2.2 power would give the true sRGB encoding of the curve's linear output, darker than
+  the default image in the darks (`docs/schemas/photometric-chain.html`, limit "A 2.2 power").
+- **History**: until 2026-12-05 only the outline and the path overlay knew the format; the final pass, the overlay and
+  the gizmos copied their codes and the hardware encoded them a second time — the lights bench went from 82 to
+  134 / 255 (runs `docs/rundb/2026-12-03-rtx-3070-ti-photometric-chain.md`, window-less, and
+  `…-photometric-chain-window-1080p.md`, a 1920 × 1080 Wayland window).
+- Not verified: the editor's gizmos at runtime (same generator as the compass; toggling the editor aborts a
+  window-less instance, item `editor-toggle-aborts-a-window-less-instance`), X11, full screen, macOS, Windows.
 
 **Code references:**
 - `SwapChain.cpp:chooseSurfaceFormat()` - Format selection logic
 - `SwapChain.hpp:m_sRGBEnabled` - Configuration member
+- `Renderer::swapChainEncodesSRGB()` - What every writer reads
+- `Saphir::Generator::PostProcessing::setSRGBTarget()`, `OverlayRendering::setSRGBTarget()`,
+  `GizmoRendering::setSRGBTarget()` - The generators' decode
 
 ### Present Mode Selection
 

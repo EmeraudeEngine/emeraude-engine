@@ -196,11 +196,21 @@ namespace EmEn::Saphir::Generator
 			return false;
 		}
 
+		/* NOTE: The pass writes DISPLAY codes. An `_SRGB` target encodes on write: the codes are decoded by the inverse
+		 * sRGB curve first, so the hardware gives them back (docs/subsystems/vulkan/02-vulkan-specific-rules.md
+		 * § Swap-Chain Format Configuration). */
+		if ( m_sRGBTarget && !fragmentShader->declare(FragmentShader::generateToLinearColorFunction()) )
+		{
+			return false;
+		}
+
+		const char * const outputOpen = m_sRGBTarget ? "toLinearColor(" : "(";
+
 		if ( m_effectsList.empty() )
 		{
 			/* Passthrough: sample GrabPass and output unchanged. */
 			Code{*fragmentShader, Location::Output} <<
-				ShaderVariable::OutputFragment << " = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << ");";
+				ShaderVariable::OutputFragment << " = " << outputOpen << "texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << "));";
 		}
 		else
 		{
@@ -240,7 +250,7 @@ namespace EmEn::Saphir::Generator
 
 			/* Output the processed fragment. */
 			Code{*fragmentShader, Location::Output} <<
-				ShaderVariable::OutputFragment << " = " << PostProcessor::Fragment << ";";
+				ShaderVariable::OutputFragment << " = " << outputOpen << PostProcessor::Fragment << ");";
 		}
 
 		return fragmentShader->generateSourceCode(*this);
@@ -380,6 +390,9 @@ namespace EmEn::Saphir::Generator
 		{
 			key.add(static_cast< const void * >(effect.get()));
 		}
+
+		/* The output's decode (an `_SRGB` target): a codegen input. */
+		key.add(m_sRGBTarget);
 
 		return key;
 	}

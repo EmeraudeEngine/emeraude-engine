@@ -2279,6 +2279,7 @@ namespace EmEn::Graphics
 
 		/* Pass the current effects list to the generator. */
 		generator.setEffectsList(lensEffects);
+		generator.setSRGBTarget(m_renderer.swapChainEncodesSRGB());
 
 		/* Use the post-process framebuffer (single-sample). */
 		if ( overlayFB != nullptr )
@@ -2312,6 +2313,7 @@ namespace EmEn::Graphics
 			 * shown unchanged), which no effect can break. This pass draws the final image: without it, nothing reaches
 			 * the screen. */
 			Saphir::Generator::PostProcessing fallbackGenerator{renderTarget, m_quadGeometry};
+			fallbackGenerator.setSRGBTarget(m_renderer.swapChainEncodesSRGB());
 
 			if ( overlayFB != nullptr )
 			{

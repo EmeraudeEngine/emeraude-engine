@@ -128,6 +128,7 @@ namespace EmEn::Overlay
 		auto & renderer = m_resourceManager.graphicsRenderer();
 
 		Generator::OverlayRendering generator{renderer.mainRenderTarget(), m_surfaceGeometry, premultipliedAlpha, isBGRASurface};
+		generator.setSRGBTarget(renderer.swapChainEncodesSRGB());
 
 		/* Use the post-process framebuffer for pipeline creation (single-sample overlay). */
 		if ( const auto * overlayFB = renderer.overlayFramebuffer(); overlayFB != nullptr )

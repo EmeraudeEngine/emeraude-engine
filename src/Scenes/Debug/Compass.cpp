@@ -118,6 +118,7 @@ namespace EmEn::Scenes::Debug
 		 * no culling), same contract, one shader to maintain. */
 		{
 			Saphir::Generator::GizmoRendering generator{renderTarget, Topology::TriangleList, Geometry::EnableVertexColor};
+			generator.setSRGBTarget(renderer.swapChainEncodesSRGB());
 
 			if ( const auto * overlayFramebuffer = renderer.overlayFramebuffer(); overlayFramebuffer != nullptr )
 			{

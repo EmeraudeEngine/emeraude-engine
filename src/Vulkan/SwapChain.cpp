@@ -563,11 +563,13 @@ namespace EmEn::Vulkan
 			return std::nullopt;
 		}
 
-		/* NOTE: Two modes are available:
-		 * - SRGB (m_sRGBEnabled = true): For native 3D rendering with linear lighting.
-		 *   The GPU automatically converts linear→sRGB on write.
-		 * - UNORM (m_sRGBEnabled = false): For pre-gamma-corrected content (like CEF overlays).
-		 *   Values are stored as-is without automatic conversion. */
+		/* NOTE: Two modes are available, the same image on screen:
+		 * - UNORM (m_sRGBEnabled = false, the default): values are stored as they are written. Every writer composes
+		 *   display codes (the tone curve's output, the overlay's pixels, the gizmos' colours).
+		 * - SRGB (m_sRGBEnabled = true): the GPU encodes linear→sRGB on write. Every writer then decodes its display
+		 *   codes by the inverse sRGB curve first (Graphics::Renderer::swapChainEncodesSRGB()); only the blending of a
+		 *   translucent overlay edge happens on linear values.
+		 * The fallback below may pick either kind: the writers read the format the swap chain was CREATED with. */
 		const VkFormat targetFormat = m_sRGBEnabled ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_B8G8R8A8_UNORM;
 		const char * formatName = m_sRGBEnabled ? "SRGB" : "UNORM";
 

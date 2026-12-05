@@ -38,6 +38,7 @@
 
 /* Local inclusions for usages. */
 #include "Graphics/Geometry/Interface.hpp"
+#include "Saphir/Generator/ProgramKey.hpp"
 #include "Saphir/SetIndexes.hpp"
 
 /* Forward declarations. */
@@ -91,6 +92,20 @@ namespace EmEn::Saphir::Generator
 				return ClassId;
 			}
 
+			/**
+			 * @brief Declares that the target encodes sRGB on write (an `_SRGB` swap chain).
+			 * @note An overlay surface holds DISPLAY codes (CEF's and ImGui's pixels): on such a target they are written
+			 * decoded by the inverse sRGB curve (un-premultiplied first when the alpha is premultiplied), so the
+			 * hardware encodes them back to the same codes. The blending then happens on linear values: a translucent
+			 * edge differs slightly from the UNORM target's. Part of the program's cache key.
+			 * @param state The state, Graphics::Renderer::swapChainEncodesSRGB().
+			 */
+			void
+			setSRGBTarget (bool state) noexcept
+			{
+				m_sRGBTarget = state;
+			}
+
 		private:
 
 			/** @copydoc EmEn::Saphir::Generator::Abstract::prepareUniformSets() */
@@ -130,5 +145,6 @@ namespace EmEn::Saphir::Generator
 
 			bool m_premultipliedAlpha{false};
 			bool m_isBGRASurface{false};
+			bool m_sRGBTarget{false};
 	};
 }

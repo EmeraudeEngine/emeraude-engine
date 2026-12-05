@@ -39,6 +39,7 @@
 
 /* Local inclusions for usages. */
 #include "Graphics/Geometry/Interface.hpp"
+#include "Saphir/Generator/ProgramKey.hpp"
 #include "Saphir/SetIndexes.hpp"
 
 /* Forward declarations. */
@@ -103,6 +104,19 @@ namespace EmEn::Saphir::Generator
 				m_effectsList = effectsList;
 			}
 
+			/**
+			 * @brief Declares that the target encodes sRGB on write (an `_SRGB` swap chain).
+			 * @note The pass composes DISPLAY codes (the tone curve's output, then the display and lens effects): on
+			 * such a target it writes them decoded by the inverse sRGB curve, so the hardware encodes them back to the
+			 * same codes. Part of the program's cache key.
+			 * @param state The state, Graphics::Renderer::swapChainEncodesSRGB().
+			 */
+			void
+			setSRGBTarget (bool state) noexcept
+			{
+				m_sRGBTarget = state;
+			}
+
 		private:
 
 			/** @copydoc EmEn::Saphir::Generator::Abstract::prepareUniformSets() */
@@ -141,5 +155,6 @@ namespace EmEn::Saphir::Generator
 			bool generateFragmentShader (Program & program) noexcept;
 
 			std::vector< std::shared_ptr< Graphics::DirectPostProcessEffect > > m_effectsList;
+			bool m_sRGBTarget{false};
 	};
 }

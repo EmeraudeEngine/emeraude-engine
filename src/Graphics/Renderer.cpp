@@ -1253,6 +1253,21 @@ namespace EmEn::Graphics
 		return m_swapChain->createInfo().imageFormat;
 	}
 
+	bool
+	Renderer::swapChainEncodesSRGB () const noexcept
+	{
+		switch ( this->swapChainColorFormat() )
+		{
+			case VK_FORMAT_B8G8R8A8_SRGB :
+			case VK_FORMAT_R8G8B8A8_SRGB :
+			case VK_FORMAT_A8B8G8R8_SRGB_PACK32 :
+				return true;
+
+			default :
+				return false;
+		}
+	}
+
 	VkFormat
 	Renderer::swapChainDepthStencilFormat () const noexcept
 	{
@@ -2652,14 +2667,14 @@ namespace EmEn::Graphics
 		{
 			const auto & extent = m_swapChain->extent();
 
-			m_selectionOutline.recordComposite(*commandBuffer, *m_swapChain->postProcessFramebuffer(), extent.width, extent.height, grabbed ? m_grabPass.get() : nullptr, this->frameView(*scenePtr), this->swapChainColorFormat() == VK_FORMAT_B8G8R8A8_SRGB);
+			m_selectionOutline.recordComposite(*commandBuffer, *m_swapChain->postProcessFramebuffer(), extent.width, extent.height, grabbed ? m_grabPass.get() : nullptr, this->frameView(*scenePtr), this->swapChainEncodesSRGB());
 		}
 
 		if ( scenePtr != nullptr && !scenePtr->instanceTransforms().debugPaths().empty() )
 		{
 			const auto & extent = m_swapChain->extent();
 
-			m_pathDebugOverlay.record(*commandBuffer, *m_swapChain->postProcessFramebuffer(), extent.width, extent.height, scenePtr->instanceTransforms(), m_swapChain->viewMatrices(), scenePtr->frameReadStateIndex(), this->swapChainColorFormat() == VK_FORMAT_B8G8R8A8_SRGB);
+			m_pathDebugOverlay.record(*commandBuffer, *m_swapChain->postProcessFramebuffer(), extent.width, extent.height, scenePtr->instanceTransforms(), m_swapChain->viewMatrices(), scenePtr->frameReadStateIndex(), this->swapChainEncodesSRGB());
 		}
 
 		/* Render the scene debug helpers (compass) over the scene. */
@@ -2940,7 +2955,7 @@ namespace EmEn::Graphics
 				const auto & compositeExtent = m_swapChain->extent();
 				const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "SelectionOutline"};
 
-				m_selectionOutline.recordComposite(*commandBuffer, *m_swapChain->offscreenCompositeFramebuffer(), compositeExtent.width, compositeExtent.height, m_postProcessor.grabPass(), this->frameView(*scenePtr), this->swapChainColorFormat() == VK_FORMAT_B8G8R8A8_SRGB);
+				m_selectionOutline.recordComposite(*commandBuffer, *m_swapChain->offscreenCompositeFramebuffer(), compositeExtent.width, compositeExtent.height, m_postProcessor.grabPass(), this->frameView(*scenePtr), this->swapChainEncodesSRGB());
 			}
 		}
 
@@ -2952,7 +2967,7 @@ namespace EmEn::Graphics
 				const auto & compositeExtent = m_swapChain->extent();
 				const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "PathDebugOverlay"};
 
-				m_pathDebugOverlay.record(*commandBuffer, *m_swapChain->offscreenCompositeFramebuffer(), compositeExtent.width, compositeExtent.height, scenePtr->instanceTransforms(), mainTarget->viewMatrices(), scenePtr->frameReadStateIndex(), this->swapChainColorFormat() == VK_FORMAT_B8G8R8A8_SRGB);
+				m_pathDebugOverlay.record(*commandBuffer, *m_swapChain->offscreenCompositeFramebuffer(), compositeExtent.width, compositeExtent.height, scenePtr->instanceTransforms(), mainTarget->viewMatrices(), scenePtr->frameReadStateIndex(), this->swapChainEncodesSRGB());
 			}
 		}
 
