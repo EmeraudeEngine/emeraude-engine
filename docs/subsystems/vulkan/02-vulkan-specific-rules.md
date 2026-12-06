@@ -279,6 +279,13 @@ a premultiplied pixel before the decode and premultiplies it again after.
 - **Proven** (2026-12-05, run `docs/rundb/2026-12-05-rtx-3070-ti-srgb-swap-chain-fix.md`): the lights bench,
   window-less, the setting off and on: image mean 82.11 → 82.16 / 255, per pixel 0.07-0.13 / 255 — the scene's own
   noise between two captures of ONE launch (0.08); the compass within its floor; the menu's opaque panel equal.
+  macOS (Apple M6, MoltenVK 1.4.2, run `docs/rundb/2026-12-05-apple-m6-srgb-swap-chain-fix.md`) and Windows (RTX 3500
+  Ada, run `docs/rundb/2026-12-05-rtx-3500-ada-srgb-swap-chain-fix.md`): the same A/B, image mean 83.105 → 83.100 and
+  82.12 → 82.17 / 255, the menu's opaque panel bit-identical, the difference on translucent pixels only.
+- ⚠️ **Every proof above ran window-less**: the headless swap chain takes `B8G8R8A8_SRGB` / `_UNORM` from the setting
+  directly (`SwapChain::createBaseSwapChain()`), so `chooseSurfaceFormat()` and its fallback were never reached. What
+  they prove is the writers' decode; the format a real surface gives, and `swapChainEncodesSRGB()` reading it, wait
+  for a windowed run.
 - **What still differs**: on an `_SRGB` target the hardware BLENDS on linear values, a UNORM target on the codes. A
   translucent overlay pixel (an anti-aliased edge, a faded text, a drop shadow) therefore differs by a few codes
   (menu pixels: 0.35 / 255 mean, 3 % of them more than one code apart, at most 37). Accepted with the fix.
@@ -289,8 +296,9 @@ a premultiplied pixel before the decode and premultiplies it again after.
   the gizmos copied their codes and the hardware encoded them a second time — the lights bench went from 82 to
   134 / 255 (runs `docs/rundb/2026-12-03-rtx-3070-ti-photometric-chain.md`, window-less, and
   `…-photometric-chain-window-1080p.md`, a 1920 × 1080 Wayland window).
-- Not verified: the editor's gizmos at runtime (same generator as the compass; toggling the editor aborts a
-  window-less instance, item `editor-toggle-aborts-a-window-less-instance`), X11, full screen, macOS, Windows.
+- Not verified: a window after the fix (on any OS: a surface's format choice), the editor's gizmos at runtime (same
+  generator as the compass; toggling the editor aborts a window-less instance, item
+  `editor-toggle-aborts-a-window-less-instance`), X11, full screen.
 
 **Code references:**
 - `SwapChain.cpp:chooseSurfaceFormat()` - Format selection logic
