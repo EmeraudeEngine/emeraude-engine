@@ -23,7 +23,7 @@
 	data in the same session; a new measurement replaces MEASURED (and WINDOWED) with its date. Code references are SYMBOLS (file +
 	function), never line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
 	Written from the code on 2026-12-03 (engine 1.4.2); measured the same day, window-less and on a 1920 × 1080 window;
-	the sRGB swap chain's fix written and measured on 2026-12-05.
+	the sRGB swap chain's fix written and measured on 2026-12-05, on a window on 2026-12-06.
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/photometric-chain.md).
 -->
@@ -307,7 +307,7 @@
 			exposure, the one tone curve, and the 8-bit image the screen gets. Where light is lost, who honours the units,
 			what manual and auto exposure choose (MEASURED on seven scenes, window-less and on a 1920 × 1080 window), and what an HDR output would change. Pick a
 			stage, a writer, a limit or a step: its details open beside it. Written from the code on 2026-12-03, the sRGB
-			swap chain on 2026-12-05; references are symbols, search them.</p>
+			swap chain on 2026-12-05 and 2026-12-06; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -498,7 +498,7 @@ const LIMITS = [
 	{ id: "gamma", at: "curve", kind: "choice", l: "A 2.2 power, not the sRGB curve", val: "a linear 0.001 → code 11 (sRGB: 3)",
 		s: "Within 1.5 8-bit codes of the sRGB curve above 10 % grey; in the darks a pure power lifts the values (the sRGB curve has a linear toe). The swap chain declares the sRGB colour space.", code: [["src/Graphics/Effects/Camera/ToneMapping.hpp", "gamma"]] },
 	{ id: "srgbSwap", at: "swap", kind: "choice", l: "An `_SRGB` swap chain blends on linear values", val: "Core/Video/EnableSRGB",
-		s: "Every writer decodes its display codes by the inverse sRGB curve on an `_SRGB` target, so the setting gives the same frame (82.11 against 82.16 / 255, per pixel the scene's own noise; the same on macOS and Windows). Every proof ran window-less, where the headless swap chain takes its format from the setting: a real surface's format choice is not tested yet after the fix. What still differs: the hardware blends linear values on an `_SRGB` target, codes on a UNORM one — a translucent overlay pixel moves by a few codes. Until 2026-12-05 the final pass, the overlay and the gizmos did not decode: the image was encoded twice (82 → 134 / 255).", code: [["src/Graphics/Renderer.cpp", "Renderer::swapChainEncodesSRGB()"], ["src/Saphir/Generator/OverlayRendering.cpp", "OverlayRendering::generateFragmentShader()"], ["src/Vulkan/SwapChain.cpp", "SwapChain::chooseSurfaceFormat()"], ["src/SettingKeys.hpp", "VideoEnableSRGBKey"]] }
+		s: "Every writer decodes its display codes by the inverse sRGB curve on an `_SRGB` target, so the setting gives the same frame (82.11 against 82.16 / 255, per pixel the scene's own noise; the same on macOS and Windows). On a Wayland window the surface gives `B8G8R8A8_SRGB` without the fallback, and the frame is the same (81.84 against 81.86 / 255, 2026-12-06); the fallback itself, and a window on macOS and Windows, are not tested. What still differs: the hardware blends linear values on an `_SRGB` target, codes on a UNORM one — a translucent overlay pixel moves by a few codes. Until 2026-12-05 the final pass, the overlay and the gizmos did not decode: the image was encoded twice (82 → 134 / 255).", code: [["src/Graphics/Renderer.cpp", "Renderer::swapChainEncodesSRGB()"], ["src/Saphir/Generator/OverlayRendering.cpp", "OverlayRendering::generateFragmentShader()"], ["src/Vulkan/SwapChain.cpp", "SwapChain::chooseSurfaceFormat()"], ["src/SettingKeys.hpp", "VideoEnableSRGBKey"]] }
 ];
 
 /* The tone operators the curve pass compiles (ToneMapping::Operator). `reachable`: whether anything selects it. */
@@ -562,7 +562,7 @@ const WINDOWED = {"surface": "A window of 1 280 × 720 points on a screen scaled
 /* What the code and the measurements show when read whole: `found` (seen), `limit` (how it is today), `todo` (rules
  * that keep this page true). */
 const NOTES = [
-	["found", "An `_SRGB` swap chain encoded the image twice — fixed on 2026-12-05", "With `Core/Video/EnableSRGB` on, the tone curve's output (already 2.2-encoded) was encoded AGAIN by the hardware: the lights bench went from 82 to 134 / 255. Only the selection outline and the paths knew the format. Fixed (the owner's choice): every writer — the final pass, the overlay, the gizmos — decodes by the inverse sRGB curve on an `_SRGB` target; the two formats now give 82.11 and 82.16 / 255, the overlay's translucent edges blending slightly differently — the same on macOS (MoltenVK) and Windows, window-less on all three."],
+	["found", "An `_SRGB` swap chain encoded the image twice — fixed on 2026-12-05", "With `Core/Video/EnableSRGB` on, the tone curve's output (already 2.2-encoded) was encoded AGAIN by the hardware: the lights bench went from 82 to 134 / 255. Only the selection outline and the paths knew the format. Fixed (the owner's choice): every writer — the final pass, the overlay, the gizmos — decodes by the inverse sRGB curve on an `_SRGB` target; the two formats now give 82.11 and 82.16 / 255, the overlay's translucent edges blending slightly differently — the same on macOS (MoltenVK) and Windows window-less, and on a Wayland window (81.84 against 81.86, 2026-12-06)."],
 	["found", "At night the camera runs out of sensor", "The physical sky at 22:00 meters 2.4e-4 nits on average — on the metering's floor. The key asks ~15 EV more than ISO 12 800 at f/8, 1/125 s: the exposure sits at the ceiling, 71 % of the frame is black (every channel ≤ 1), and ±2 EV of compensation changes nothing (it moves the key inside the same ceiling). What a real camera does; not what an eye adapted to the dark sees."],
 	["found", "Under auto exposure the authored triad is an anchor", "The metering replaced the camera's authored exposure by −1.2 to +6.7 EV in the measured scenes (the atrium is authored f/11, 1/250 s, ISO 100 and metered at ISO 10 176): the authored ISO is not used, the aperture (depth of field) and the shutter (motion blur, until the ISO sits at its floor) are."],
 	["found", "Manual and auto land on the same image", "Pinning the triad the metering chose (`Camera.setExposure`) leaves the image mean within 0.3 / 255 in every scene; on the static scenes (the physical sky at noon, the GI bench) 0.02 and 0.23 / 255 mean difference — the rest is the scene's own motion (sea, leaves, traced noise). The key 0.104 makes the two conventions one."],

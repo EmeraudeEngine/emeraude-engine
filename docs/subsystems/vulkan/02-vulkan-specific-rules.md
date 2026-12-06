@@ -282,10 +282,12 @@ a premultiplied pixel before the decode and premultiplies it again after.
   macOS (Apple M6, MoltenVK 1.4.2, run `docs/rundb/2026-12-05-apple-m6-srgb-swap-chain-fix.md`) and Windows (RTX 3500
   Ada, run `docs/rundb/2026-12-05-rtx-3500-ada-srgb-swap-chain-fix.md`): the same A/B, image mean 83.105 → 83.100 and
   82.12 → 82.17 / 255, the menu's opaque panel bit-identical, the difference on translucent pixels only.
-- ⚠️ **Every proof above ran window-less**: the headless swap chain takes `B8G8R8A8_SRGB` / `_UNORM` from the setting
-  directly (`SwapChain::createBaseSwapChain()`), so `chooseSurfaceFormat()` and its fallback were never reached. What
-  they prove is the writers' decode; the format a real surface gives, and `swapChainEncodesSRGB()` reading it, wait
-  for a windowed run.
+- ⚠️ **A window-less run never reaches the surface path**: the headless swap chain takes `B8G8R8A8_SRGB` / `_UNORM`
+  from the setting directly (`SwapChain::createBaseSwapChain()`); the three runs above prove the writers' decode only.
+  **On a window** (2026-12-06, run `docs/rundb/2026-12-06-rtx-3070-ti-srgb-swap-chain-fix-window-1080p.md`, Wayland,
+  NVIDIA, 1920 × 1080): `chooseSurfaceFormat()` takes `VK_FORMAT_B8G8R8A8_SRGB` (trace "The swap-chain will use SRGB
+  surface format"), no fallback, image mean 81.84 → 81.86 / 255 (133.5 before the fix), the menu's opaque panel
+  bit-identical.
 - **What still differs**: on an `_SRGB` target the hardware BLENDS on linear values, a UNORM target on the codes. A
   translucent overlay pixel (an anti-aliased edge, a faded text, a drop shadow) therefore differs by a few codes
   (menu pixels: 0.35 / 255 mean, 3 % of them more than one code apart, at most 37). Accepted with the fix.
@@ -296,9 +298,9 @@ a premultiplied pixel before the decode and premultiplies it again after.
   the gizmos copied their codes and the hardware encoded them a second time — the lights bench went from 82 to
   134 / 255 (runs `docs/rundb/2026-12-03-rtx-3070-ti-photometric-chain.md`, window-less, and
   `…-photometric-chain-window-1080p.md`, a 1920 × 1080 Wayland window).
-- Not verified: a window after the fix (on any OS: a surface's format choice), the editor's gizmos at runtime (same
-  generator as the compass; toggling the editor aborts a window-less instance, item
-  `editor-toggle-aborts-a-window-less-instance`), X11, full screen.
+- Not verified: the fallback itself (no surface met lacks the format), a window on macOS and Windows, X11, full screen,
+  the editor's gizmos at runtime (same generator as the compass; toggling the editor aborts a window-less instance,
+  item `editor-toggle-aborts-a-window-less-instance`).
 
 **Code references:**
 - `SwapChain.cpp:chooseSurfaceFormat()` - Format selection logic
