@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -40,7 +41,6 @@
 #include "Graphics/Effects/Camera/VeilingGlare.hpp"
 #include "Graphics/Photometry.hpp"
 #include "Graphics/Renderer.hpp"
-#include "Math/Base.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
 #include "Scenes/Component/Camera.hpp"
@@ -777,20 +777,35 @@ namespace EmEn::Graphics::Effects::Camera
 
 		/* Create adaptation ping-pong targets (2x 1x1). TRANSFER_SRC because the metered
 		 * luminance is copied back to a host-visible buffer every frame (see the readback ring
-		 * in execute()): without that usage the barrier to TRANSFER_SRC_OPTIMAL is invalid. */
-		for ( uint32_t index = 0; index < 2; ++index )
+		 * in execute()): without that usage the barrier to TRANSFER_SRC_OPTIMAL is invalid.
+		 *
+		 * ⚠️ RG32F, never a half float: the EMA's history accumulates here, one small step per
+		 * frame. In RGBA16F the step was 2^-7 near ln L = 8.4 (4 400 nits), so any step under
+		 * 2^-8 rounded to nothing and the meter froze inside a dead band that widened with the
+		 * frame rate (about ±1.8 in ln at 900 FPS): the same scene exposed 0.46 EV apart between
+		 * 650 and 390 FPS (docs/caution-points.md, fixed 2026-12-06). A float32 step there is 2^-20.
+		 * The measurement chain above stays RGBA16F: its rounding is per frame, never summed.
+		 * Red = the adapted ln-luminance, green = the rejection flag; the depth of field's focus history
+		 * uses the same 1x1 RG32F ping-pong. An RG32F texel is 8 B, like the RGBA16F one it replaces. */
+		constexpr auto adaptFormat = VK_FORMAT_R32G32_SFLOAT;
+
+		uint32_t adaptIndex = 0;
+
+		for ( auto & target : m_adaptTargets )
 		{
-			if ( !m_adaptTargets[index].create(renderer, 1, 1, lumFormat, "AdaptLum" + std::to_string(index), VK_IMAGE_USAGE_TRANSFER_SRC_BIT) )
+			if ( !target.create(renderer, 1, 1, adaptFormat, "AdaptLum" + std::to_string(adaptIndex), VK_IMAGE_USAGE_TRANSFER_SRC_BIT) )
 			{
-				TraceError{ClassId} << "Failed to create adaptation target " << index << " !";
+				TraceError{ClassId} << "Failed to create adaptation target " << adaptIndex << " !";
 
 				return false;
 			}
+
+			++adaptIndex;
 		}
 
 		m_currentAdaptIndex = 0;
 
-		/* Metered-exposure readback ring: one tiny (8 B, a single RGBA16F texel) host-visible
+		/* Metered-exposure readback ring: one tiny (8 B, a single RG32F texel) host-visible
 		 * slot per frame in flight, persistently mapped. Slot N receives the adaptation value
 		 * written during frame N and is read back when slot N comes around again — its fence
 		 * has passed by then, so the read never stalls and costs framesInFlight frames of
@@ -1139,8 +1154,9 @@ namespace EmEn::Graphics::Effects::Camera
 				 * displayable at that latency, with zero stall. */
 				if ( slot.pending && context.camera != nullptr )
 				{
-					uint16_t halfBits = 0;
-					std::memcpy(&halfBits, slot.mappedPtr, sizeof(halfBits));
+					/* One RG32F texel: red = the adapted ln-luminance, green = the rejection flag. */
+					std::array< float, 2 > texel{};
+					std::memcpy(texel.data(), slot.mappedPtr, sizeof(texel));
 
 					/* The adaptation pass reports a REJECTED measurement in the green channel
 					 * (it held the previous adapted value rather than poison the EMA). Counting
@@ -1149,15 +1165,12 @@ namespace EmEn::Graphics::Effects::Camera
 					 * on macOS this is the fingerprint of the video-memory corruption that also
 					 * shows as green blocks, and the counter is currently the cheapest detector
 					 * of it available without a GPU capture. */
-					uint16_t rejectedBits = 0;
-					std::memcpy(&rejectedBits, slot.mappedPtr + sizeof(halfBits), sizeof(rejectedBits));
-
-					if ( Math::halfToFloat(rejectedBits) > 0.5F )
+					if ( texel[1] > 0.5F )
 					{
 						++m_meteredRejectedCount;
 					}
 
-					const auto adaptedLogLum = Math::halfToFloat(halfBits);
+					const auto adaptedLogLum = texel[0];
 
 					/* The shader now guarantees a plausible value, so a non-finite reading here
 					 * means the READBACK itself was corrupted: keep the last good measurement

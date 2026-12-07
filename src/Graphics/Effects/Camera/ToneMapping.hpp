@@ -30,18 +30,38 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
-#include <cstdint>
 #include <array>
+#include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 /* Local inclusions for inheritances. */
 #include "Graphics/IndirectPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/EffectSlot.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
 #include "Graphics/Photometry.hpp"
 #include "Vulkan/Buffer.hpp"
+#include "Vulkan/DescriptorSet.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Graphics
+{
+	class Renderer;
+}
+
+namespace EmEn::Scenes::Component
+{
+	class Camera;
+}
+
+namespace EmEn::Vulkan
+{
+	class GraphicsPipeline;
+	class PipelineLayout;
+}
 
 namespace EmEn::Graphics::Effects::Camera
 {
@@ -383,7 +403,7 @@ namespace EmEn::Graphics::Effects::Camera
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_descriptorSets;
 			/* Auto-exposure: luminance downsample chain (half-res -> 1x1, R16G16B16A16_SFLOAT). */
 			std::vector< std::unique_ptr< IntermediateRenderTarget > > m_lumTargets;
-			/* Auto-exposure: adaptation ping-pong (two 1x1 R16G16B16A16_SFLOAT targets). */
+			/* Auto-exposure: adaptation ping-pong (two 1x1 R32G32_SFLOAT targets: a half float froze the EMA). */
 			std::array< IntermediateRenderTarget, 2 > m_adaptTargets;
 			uint32_t m_currentAdaptIndex{0};
 			/* Auto-exposure: pipelines. */

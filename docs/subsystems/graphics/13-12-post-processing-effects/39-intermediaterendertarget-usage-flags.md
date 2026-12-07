@@ -28,7 +28,7 @@ for NaN) is defended in depth; one that mixes blindly relies entirely on this cl
 > readbacks) are the reference cases; see `docs/caution-points.md` § Vulkan Validation.
 
 ```cpp
-m_adaptTargets[index].create(renderer, 1, 1, lumFormat, "AdaptLum0", VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+target.create(renderer, 1, 1, VK_FORMAT_R32G32_SFLOAT, "AdaptLum0", VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 ```
 
 The same rule applies outside `IntermediateRenderTarget`: any `SceneRenderTarget` attachment

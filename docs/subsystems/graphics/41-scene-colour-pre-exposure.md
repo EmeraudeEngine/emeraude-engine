@@ -95,6 +95,10 @@ smooth walls of `post-processor-effect-debug`). The fp16 mantissa rounding throu
 - ⚠️ **A history that is not rescaled** shows as a transient after every E_pre step (auto exposure steps one stop at
   a time): store the E_pre it was written at, rescale by the ratio.
 - ⚠️ **A mean-luminance A/B is blind** under auto exposure: compare per pixel at a pinned exposure.
+- ⚠️ **Pre-exposure fixes the range of a value, not the precision of an increment**: a history moved by a small
+  per-frame weight (an EMA) is never a half float. The auto-exposure's adapted luminance froze in a frame-rate band
+  until 2026-12-06 (now `R32G32_SFLOAT`): `docs/caution-points.md` § *Fixed: the auto-exposure's EMA history was a
+  half float*.
 - The capture JSON carries `preExposure` and `displayExposure` per frame (D9).
 
 ### D8 — the glare's Karis weight reads DISPLAY units (owner decision, 2026-10-24)

@@ -8190,6 +8190,37 @@ frame with no ISO readout to a correctly exposed one reporting `metered: ISO 199
 
 ---
 
+### Fixed: the auto-exposure's EMA history was a half float — the meter froze in a frame-rate band (2026-12-06)
+
+**Symptom.** The same static scene metered differently by machine, frame rate and history, each launch to the
+digit: sky-lab at noon froze at 2 164 nits uncapped (~650 FPS), 2 981 capped at 390 FPS, 3 052 on a window (RTX 3070
+Ti, 2026-12-03); 4 726 to 5 314 on Windows (2026-10-25). `setPreExposureOverride()` did not move it.
+
+**Mechanism.** `ToneMapping`'s adaptation pass moves the adapted ln-luminance by Δ · (1 − e^(−dt · speed)) per frame
+and stored it in the 1×1 AdaptLum ping-pong, `R16G16B16A16_SFLOAT`. Near ln L = 8 a half float's spacing is 2^-7:
+any step under half of it rounds back to the previous value, and the EMA stops for good. The step shrinks with dt,
+so the band widens with the frame rate (about ±1.8 in ln at 900 FPS, ±10 % at 47 FPS). A launch climbing from its
+start transient froze at the first value where the step fell under that limit: 0.8 to 1.3 EV short of the target.
+
+**Fix (`ToneMapping::create()`).** The two adaptation targets are `R32G32_SFLOAT` (red = the adapted ln-luminance,
+green = the rejection flag); the CPU readback reads two floats (`Math::halfToFloat` left that path). Same 8 B texel,
+same 8 B readback slot. The measurement chain (extract, reductions) stays `RGBA16F`: its rounding is per frame, never
+summed.
+
+**Proof.** Run `docs/rundb/2026-12-06-rtx-3070-ti-auto-exposure-dead-band-fix.md`: ten launches, 48 FPS and ~720
+FPS, starting at noon or climbing from the night sky, all converge to 5 355.13-5 355.76 nits (0.012 %), 0 VUID.
+
+> [!IMPORTANT]
+> **An accumulated quantity is never stored in a half float**: an EMA, a running sum, a temporal history moved by a
+> small per-frame weight. A half float bounds the range of a VALUE well (pre-exposure, `subsystems/graphics/
+> 41-scene-colour-pre-exposure.md`) but not the precision of an INCREMENT: the smallest step that survives is the
+> value × 2^-11, and a step shrinking with dt vanishes on a fast machine first. Store the history in float32, or
+> prove the per-frame step stays above half the spacing at the highest frame rate.
+
+**Files:** `Graphics/Effects/Camera/ToneMapping.{hpp,cpp}`
+
+---
+
 ### Fixed: the tone mapping never declared requiresHDR — the HDR buffer vanished under it (Aug 2026)
 
 **Symptom (found on macOS, latent everywhere):** un-ticking the LAST enabled effect that happened
