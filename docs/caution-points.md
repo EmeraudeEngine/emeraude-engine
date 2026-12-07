@@ -8209,6 +8209,18 @@ summed.
 
 **Proof.** Run `docs/rundb/2026-12-06-rtx-3070-ti-auto-exposure-dead-band-fix.md`: ten launches, 48 FPS and ~720
 FPS, starting at noon or climbing from the night sky, all converge to 5 355.13-5 355.76 nits (0.012 %), 0 VUID.
+The same protocol on the peers (2026-12-07): macOS, Apple M6 on MoltenVK, ~370 against ~41 FPS, 0.0065 % (run
+`2026-12-07-apple-m6-auto-exposure-dead-band-fix.md`); Windows, RTX 3500 Ada, ~700 against 48 FPS, 0.0053 %, the
+same 5 355 nits as Linux (run `2026-12-07-rtx-3500-ada-auto-exposure-dead-band-fix.md`).
+
+**What it had cost.** The photometric series measured again with the fix (run
+`2026-12-07-rtx-3070-ti-photometric-chain-after-dead-band-fix.md`): the scenes that ran fast had been metered too dark
+and exposed too bright — the noon sky by 1.2 EV (image mean 165.8 → 117.0 / 255), the sea by 0.4, the GI bench by
+0.3; the scenes under 50 FPS by under 0.03 EV.
+
+**Residue.** Float32 has the same band, 2^-20 wide near ln L = 8.6: at ~700 FPS the step stops about 1e-4 relative
+short of the target (Linux 5 355.13-5 355.25 uncapped against 5 355.76 at 48 FPS, Windows the same), about 0.0002 EV.
+Negligible; it is why the uncapped readings creep and differ in the last digits from launch to launch.
 
 > [!IMPORTANT]
 > **An accumulated quantity is never stored in a half float**: an EMA, a running sum, a temporal history moved by a

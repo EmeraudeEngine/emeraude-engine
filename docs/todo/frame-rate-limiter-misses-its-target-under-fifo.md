@@ -25,6 +25,12 @@ a blocking present the start drifts against the vertical sync, and a fraction of
 a mix of 33 and 50 ms frames averages ~39 ms. Why Linux lands on 30 and macOS does not is not established (present
 timing of MoltenVK vs the NVIDIA driver).
 
+2026-12-07, macOS peer (M6, MoltenVK 1.4.2), engine 49936db3, Release, `sky-lab` **window-less** (the headless swap
+chain: no present waits on a vertical sync), `FrameRateLimit = 48`: **40.7-41.3 FPS** over four launches (frame rate
+from `renderedFrame` over 8 s; uncapped ~370 FPS). Linux on the same protocol (RTX 3070 Ti, window-less): 48.0 at 48,
+390 at 390. So the macOS shortfall does not need a blocking present: the relative deadline plus the sleep's own
+overshoot on macOS may be enough (not instrumented). Run `2026-12-07-apple-m6-auto-exposure-dead-band-fix.md`.
+
 ## What remains
 
 - Instrument on macOS (frame start, present return, sleep) to confirm the drift.
