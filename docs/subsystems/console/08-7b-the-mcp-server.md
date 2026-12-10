@@ -8,7 +8,7 @@ view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`
 | File | Role |
 |---|---|
 | `MCP/Protocol.hpp/.cpp` | Everything that is not a socket: tool names, `collectTools()`, `toolDefinition()` (schema from the signature), `jsonToArguments()`, `callResult()` (image reduction), JSON-RPC envelopes, the safe JSON accessors |
-| `MCP/ApplicationGuide.hpp` | What the application adds to the announcement: its instructions supplement (a value given to `Core`'s constructor) |
+| `MCP/Configuration.hpp/.cpp` | How the application shapes its server (a value given to `Core`'s constructor, 2026-12-10; it replaced `ApplicationGuide`): the client name the tool names are budgeted for, the instructions supplement, the default `Enabled` / `Port`, the exposure allowlist |
 | `MCP/Server.hpp/.cpp` | The MCP protocol on emeraude-base `Network::HTTPServer` (HTTP/1.1, limits, Host / Origin / bearer checks, SSE streams — extracted there 2026-10-04 for resource sharing, base `docs/subsystems/source-tree/24-network-http-server.md`): one endpoint `/mcp`, dual-era dispatch, the main-thread queue, the stream registry by connection id |
 
 **Rules that keep it solid — each one answers a defect found while building it:**
@@ -23,9 +23,17 @@ view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`
   on a type-mismatched access (`docs/caution-points.md` § Console / MCP).
 - **Stale pointers**: a command may change the tree; the batch rebuilds its tool list when
   `Controller::consoleTreeRevision()` moved.
-- **Names**: `toolName()` — `Core.` and `Service` suffixes dropped, `.` → `_`; ≤ 49 characters of
-  `A-Za-z0-9_-` (Claude Code's `mcp__emeraude__` prefix + 64-character limit). An invalid or colliding
-  name is left out and traced once. Aliases are merged: `Command::primaryName()` is the first name of the
+- **Names**: `toolName()` — the OBJECT that holds the command (its `Service` suffix dropped), `_`, the command:
+  `Core.SceneManagerService.PostProcess.select` → `PostProcess_select`, `Core.RendererService.screenshot` →
+  `Renderer_screenshot`, `Stage.loadDemo` → `Stage_loadDemo`; a command of `Core` itself is named alone
+  (`shutdown`). The budget is `64 − len("mcp__<client name>__")` characters of `A-Za-z0-9_-` (Claude Code's limit;
+  `Configuration::maxToolNameLength()`): 49 for `emeraude`, 46 for an 11-character name. An invalid or colliding
+  name is left out and traced once.
+  ⚠️ **The object-command rule replaced the full path on 2026-12-10** (owner decision): the full path
+  (`SceneManager_DirectionalPushModifier_setDirection`, 49) no longer fit once an application registers the server
+  under its own name — 14 component-adapter tools of projet-alpha were longer than 44 characters (measured
+  2026-12-10, engine 49aa2d39, 307 / 320 tools). The longest name is now about 36 characters. Two objects of the same
+  name holding the same command would collide: both are refused, `rejectedCommands` says so and the bench fails. Aliases are merged: `Command::primaryName()` is the first name of the
   list the command was bound with; `Command::description()` is the description without the usage line.
   ⚠️ **A command whose tool name does not fit is NOT a tool**, and a start-up warning used to be the only sign:
   `CelestialClock.findObservationWindows` (50) and `DirectionalLight.setShadowMapRenderedOnce` (54) stayed out of
@@ -51,21 +59,25 @@ view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`
   (its final response) and the closing of every socket, waits at most 3 s, then stops the loop — the
   same "close before join" order as `RemoteListener`.
 - **Verification**: `tools/mcp-conformance.py` (both eras, headers, security, malformed JSON, every
-  tool's validation, screenshot, keep-alive/pipelining/concurrency, streams; `--trigger-list-change`).
+  tool's validation, screenshot, keep-alive/pipelining/concurrency, streams; `--trigger-list-change`; the client
+  name and its budget from the list's `_meta`, `--expect-client-name`).
   The official TypeScript SDK clients v1 (1.30.1) and v2 (2.1.0) were run against it on 2026-09-27.
 
-### The application's part (2026-11-28)
+### The application's part (2026-11-28, a configuration since 2026-12-10)
 
 The server is the APPLICATION's face, not only the engine's (owner decisions, 2026-11-28). Operator recipe:
 `docs/ai-runtime-control.md` § The MCP server.
 
-- **The contract is identity + an instructions supplement, nothing else.** Every piece of live state and every action
+- **The contract is a `Console::MCP::Configuration`, nothing else** (owner decision 2026-12-10: "un configurateur au
+  niveau de core pendant la construction pour finaliser la forme du MCP, son identification, ses paramètres et ce
+  qu'expose le moteur"). A value object with chained setters: `setClientName()`, `setGuide()`, `setEnabledByDefault()`,
+  `setDefaultPort()`, `expose()`. It replaced `ApplicationGuide` (2026-11-28), which only carried the supplement. Every piece of live state and every action
   of the application stays a TOOL — a typed command of its own `ControllableTrait`. Resources and prompts stay set
   aside (below).
 - **Identity needs no new data**: `makeServerInfo()` builds `serverInfo` from `Identification` (application name and
   version); `title` cites the engine (`EngineName` + its version), as does the first sentence of the instructions.
-- **The supplement is a constructor argument of `Core`** (`Console::MCP::ApplicationGuide`, last parameter, carried to
-  `Controller`, then to `Server`). ⚠️ Forced by the start order: the server starts INSIDE `Core`'s constructor
+- **The configuration is a constructor argument of `Core`** (`Console::MCP::Configuration`, last parameter, carried
+  to `Controller`, then to `Server`, which copies it). ⚠️ Forced by the start order: the server starts INSIDE `Core`'s constructor
   (`initializeBaseLevel()` → `Controller::onInitialize()`), before the application's constructor body and before an
   override can be called. A setter or a virtual hook would come after a client could already have read the engine's
   text alone, and `server/discover` is cacheable for an hour (`ttlMs`).
@@ -75,13 +87,30 @@ The server is the APPLICATION's face, not only the engine's (owner decisions, 20
   lock. The `tools/call` answer, built on the network thread from a posted lambda, carries its own COPY of the
   announcement (no `this` in that lambda).
 - **The supplement is application DATA** (`announcedInstructions()`, `Server.cpp`): over
-  `ApplicationGuide::MaxInstructionsBytes` (4096) it is refused as a WHOLE with an error — half a guide misleads —
+  `Configuration::MaxInstructionsBytes` (4096) it is refused as a WHOLE with an error — half a guide misleads —
   and the engine's text is announced alone; invalid UTF-8 becomes U+FFFD with a warning; a total over
   `ClientInstructionsBudget` (4096 characters, what Claude Code 2.1.332 was MEASURED to keep on 2026-11-29; 2048 until
   then, from user reports) is announced whole with a warning.
+- **The client name is the application's** (`setClientName()`, owner decision 2026-12-10: projet-alpha registers as
+  `ProjetAlpha`): 1 to 24 characters of `A-Za-z0-9_-`; refused with an error otherwise, and absent, it is derived from
+  the application name (`Configuration::clientNameFrom()`: other characters dropped, `emeraude` when nothing is
+  left). The server traces it at start-up with the matching `claude mcp add` command and gives it in every
+  `tools/list` `_meta` (`org.emeraude-engine/clientName`, `org.emeraude-engine/maxToolNameLength`). ⚠️ The engine
+  cannot impose it: the client chooses the label it registers. A longer label than the declared one shortens the
+  real budget, and a tool near the limit fails in that client only.
 - **No application prefix on tool names**: the application's top-level console object is the namespace (`Stage_…`).
-  `MaxToolNameLength` stays 49: the budget is full (two tools are 49 characters long), so the CLIENT-side server
-  name stays `emeraude` or shorter whatever the application.
+- **The default parameters are the application's**: `setEnabledByDefault()` / `setDefaultPort()` replace the engine's
+  `DefaultMCPEnabled` / `DefaultMCPPort` as the defaults written on first run (`Controller::onInitialize()`); the
+  value in the settings file still wins, and `--enable-mcp=PORT` still overrides both for one run.
+- **The exposure is an ALLOWLIST over the engine's tree** (owner decisions 2026-12-10). `expose("<console path>")`
+  names a whole branch (`Core.WindowService`) or one command (`Core.RendererService.screenshot`), written as the
+  console shows it (`Configuration::covers()`: the same path or a dotted child — `Core.Window` does not cover
+  `Core.WindowService`). No call = the whole engine (projet-alpha, the engine's testbed). After one call, only what
+  is listed: an engine service added later stays hidden until the application lists it. The application's own
+  objects (outside `Core`) are ALWAYS exposed. A hidden command is filtered in `collectTools()` BEFORE the name
+  checks: absent from both eras' lists, `Unknown tool` to `tools/call`, never part of a collision, and still a console
+  command (TCP 7777, the in-app console). A listed path that covers no command is traced (each time the set
+  changes), not refused: a node may appear later (a scene's `PostProcess`).
 - **State off the main thread is published, never awaited**: no deferred command result. The publisher writes into
   a store the main thread owns, a read-only tool reads it; an action answers "accepted" and its outcome is read
   back through the state tool. A publishing command reached through the console must not become a tool: it is

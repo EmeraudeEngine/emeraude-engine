@@ -137,7 +137,8 @@ Code first) discovers every typed console command as a tool with its JSON schema
 arguments, and receives captures **inline as images**. It is independent of TCP 7777 — either can be
 open without the other — and **closed by default**, like the console.
 
-**Settings** (`settings.json`, read at launch; written with their defaults on first run):
+**Settings** (`settings.json`, read at launch; written with their defaults on first run — the application may change
+the `Enabled` and `Port` defaults through its `Console::MCP::Configuration`, below):
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -155,36 +156,51 @@ DENIED, not "in use". The log now says so (`the port is most likely taken by ano
 the default moved from 7778 to **17778** (owner decision, 2026-09-27). ⚠️ projet-alpha never resets its
 settings: a `settings.json` written by an earlier build keeps `Core/MCP/Port = 7778` — change it by hand.
 
-**Connecting Claude Code** (once the engine runs with `Core/MCP/Enabled = true`):
+**Connecting Claude Code** (once the engine runs with `Core/MCP/Enabled = true`): register the server under the
+**client name the application declares** — the start-up log gives the exact command:
 ```bash
-claude mcp add --transport http emeraude http://127.0.0.1:17778/mcp
+# [Info][MCPServer] Register it as 'MyApplication' (tool names up to 44 characters), e.g. claude mcp add --transport http MyApplication http://127.0.0.1:17778/mcp
+claude mcp add --transport http MyApplication http://127.0.0.1:17778/mcp
 # with a token: --header "Authorization: Bearer <token>"
 ```
-Keep the server name short (`emeraude`, 8 characters at most — whatever the application is called: this name is the
-CLIENT's label, not the `serverInfo` the server announces): Claude Code calls a tool `mcp__<server>__<tool>`, which must
-fit 64 characters, and the tool names are budgeted for that prefix (≤ 49 characters; two tools use all 49). A long capture
-(`Renderer_temporalCapture`) may need a larger per-server `timeout` in `.mcp.json` (milliseconds).
+The client name is the CLIENT's label, not the `serverInfo` the server announces. Claude Code calls a tool
+`mcp__<client name>__<tool>`, which must fit 64 characters: the server budgets its tool names for the name the
+application declares (`64 − 7 − its length`: 44 for `MyApplication`). An application that declares none gets a name
+derived from its own (other characters than `A-Za-z0-9_-` dropped). Register under a LONGER label and the tools near the
+limit fail in that client only.
+A long capture (`Renderer_temporalCapture`) may need a larger per-server `timeout` in `.mcp.json` (milliseconds).
 
 **An application adds its own tools** by registering its own console objects: projet-alpha's top-level
 `Stage` object gives `Stage_listDemos`, `Stage_loadDemo`, `Stage_unloadAct`, … (projet-alpha
 `src/AGENTS.md` § 3a). A client should find a command for what it wants before resorting to
 `InputManager_mouseClick` on a web UI.
 
-**The server announces the APPLICATION, and the application adds its own guidance** (owner decisions, 2026-11-28;
-contract and rationale: `docs/subsystems/console/08-7b-the-mcp-server.md` § The application's part):
+**The application shapes its server with a `Console::MCP::Configuration`** — its client name, its guidance, its default
+parameters and the part of the engine it exposes (owner decisions 2026-11-28 and 2026-12-10; contract and rationale:
+`docs/subsystems/console/08-7b-the-mcp-server.md` § The application's part):
 
 - `serverInfo.name` / `version` are the application's (the name and version given to `Core`'s constructor);
   `serverInfo.title` cites the engine: `projet-alpha (emeraude-engine 1.3.2)`.
 - The `instructions` are one sentence naming both (`This server is <application> <version>, an application running on
   emeraude-engine <version>.`), the engine's text, then — after a blank line — the application's supplement.
-- The supplement is a `Console::MCP::ApplicationGuide` passed as the LAST argument of `Core`'s constructor:
+- The configuration is the LAST argument of `Core`'s constructor:
   ```cpp
   constexpr std::string_view MCPInstructions{"<the application's domain, its units, which of its tools to call first>"};
 
   Application::Application (int argc, char * * argv) noexcept
-      : Core{argc, argv, Name, Version, Organization, Domain, false, SettingsKeyRestoration{…}, Console::MCP::ApplicationGuide{MCPInstructions}}
+      : Core{argc, argv, Name, Version, Organization, Domain, false, SettingsKeyRestoration{…},
+          Console::MCP::Configuration{}
+              .setClientName("MyApplication")          // the name clients register: budgets the tool names
+              .setGuide(MCPInstructions)               // the supplement below
+              .setDefaultPort(17780)                   // a default only: settings.json wins
+              .expose("Core.WindowService")            // allowlist: a branch of the engine…
+              .expose("Core.RendererService.screenshot")}  // …or one command
   ```
   It goes there and nowhere else: the server starts INSIDE that constructor, before any application code runs.
+- **No `expose()` call = the whole engine** (an engine testbed). After one, only the listed branches and commands of
+  the engine's tree (`Core.…`) are tools; the application's own objects always are. A hidden command stays a console
+  command (TCP 7777). A listed path that covers no command is traced at the first `tools/list` (`The MCP exposure list
+  names '<path>', which covers no command of the console tree at this moment.`).
 - At most **4096 bytes**. Longer, it is refused as a whole — `[Error][MCPServer] The application's MCP instructions
   supplement is refused : 4097 bytes, at most 4096 accepted.` — and the engine's text is announced alone. Invalid
   UTF-8 is replaced with U+FFFD and reported (a warning).
@@ -201,13 +217,16 @@ contract and rationale: `docs/subsystems/console/08-7b-the-mcp-server.md` § The
   outcome is read back through the state tool. A command answers synchronously, between two frames: there is no
   deferred result.
 
-**Tools**: one per typed command, aliases merged — 315 on `coordinates-debug`, 304 with no act loaded (2026-11-28;
-127 and 108 on 2026-09-27), before the engine's two commands renamed on 2026-11-29 joined the list. A command the
-server cannot expose (a name over 49 characters, a collision) is listed in the `tools/list` result under
-`_meta["org.emeraude-engine/rejectedCommands"]` — empty when all is well, and the conformance bench fails otherwise.
-Names drop `Core.` and each `Service` suffix, dots become `_`:
-`Core.SceneManagerService.PostProcess.select` → `SceneManager_PostProcess_select`,
-`Core.RendererService.screenshot` → `Renderer_screenshot`. Each tool's `inputSchema` comes from the
+**Tools**: one per typed EXPOSED command, aliases merged — 320 on projet-alpha's `coordinates-debug`, 307 with no act
+loaded (2026-12-10; 127 and 108 on 2026-09-27). A command the server cannot expose (a name over the client name's
+budget, a collision) is listed in the `tools/list` result under `_meta["org.emeraude-engine/rejectedCommands"]` — empty
+when all is well, and the conformance bench fails otherwise; the same `_meta` gives `org.emeraude-engine/clientName` and
+`org.emeraude-engine/maxToolNameLength`. A name is the object that holds the command (its `Service` suffix dropped),
+`_`, the command (owner decision 2026-12-10; until then the whole path, `SceneManager_PostProcess_select`):
+`Core.SceneManagerService.PostProcess.select` → `PostProcess_select`,
+`Core.SceneManagerService.DirectionalLight.setProjectionBoost` → `DirectionalLight_setProjectionBoost`,
+`Core.AudioManagerService.TrackMixerService.play` → `TrackMixer_play`,
+`Core.RendererService.screenshot` → `Renderer_screenshot`; a command of `Core` itself keeps its bare name (`shutdown`). Each tool's `inputSchema` comes from the
 declared signature (types, integer range, defaults, descriptions with units, `required`,
 `additionalProperties: false`); its annotations from the hints (`readOnlyHint`, `destructiveHint`,
 `idempotentHint`; `openWorldHint` is always false). A command bound `Console::CommandExposure::ConsoleOnly` is NOT
@@ -777,8 +796,8 @@ camera's `address` and component `name`, ready to pass. A static entity's addres
 
 Every setter answers its confirmation **and the component's new state as JSON** (MCP
 `structuredContent`), so the applied values are confirmed without a `getState()` call (suggested by
-Gemini's review of the server, 2026-09-27). MCP names: `SceneManager_<Type>_<command>`,
-`SceneManager_listEntities`, … An error names what is wrong: an unknown or ambiguous entity, a component
+Gemini's review of the server, 2026-09-27). MCP names: `<Type>_<command>` (`PointLight_setLuminousPower`;
+`SceneManager_<Type>_<command>` until 2026-12-10), `SceneManager_listEntities`, … An error names what is wrong: an unknown or ambiguous entity, a component
 of another type (`is a SpotLight, not a PointLight`), an out-of-range value — nothing is applied then.
 The commands run under EXCLUSIVE access to the active scene, so they wait at most one frame.
 

@@ -122,12 +122,12 @@ namespace EmEn
 	using namespace Input;
 	using namespace Resources;
 
-	Core::Core (int argc, char * * argv, const char * applicationName, const Version & applicationVersion, const char * applicationOrganization, const char * applicationDomain, bool resetSettingsOnNewVersion, SettingsKeyRestoration settingsKeyRestoration, Console::MCP::ApplicationGuide applicationGuide) noexcept
+	Core::Core (int argc, char * * argv, const char * applicationName, const Version & applicationVersion, const char * applicationOrganization, const char * applicationDomain, bool resetSettingsOnNewVersion, SettingsKeyRestoration settingsKeyRestoration, Console::MCP::Configuration MCPConfiguration) noexcept
 		: KeyboardListenerInterface{false, false},
 		ControllableTrait{ClassId},
 		m_identification{applicationName, applicationVersion, applicationOrganization, applicationDomain},
 		m_primaryServices{argc, argv, m_identification},
-		m_consoleController{m_primaryServices, m_identification, std::move(applicationGuide)},
+		m_consoleController{m_primaryServices, m_identification, std::move(MCPConfiguration)},
 		m_settingsKeyRestoration{std::move(settingsKeyRestoration)},
 		m_resetSettingsOnNewVersion{resetSettingsOnNewVersion}
 	{
@@ -143,12 +143,12 @@ namespace EmEn
 	}
 
 #if IS_WINDOWS
-	Core::Core (int argc, wchar_t * * wargv, const char * applicationName, const Version & applicationVersion, const char * applicationOrganization, const char * applicationDomain, bool resetSettingsOnNewVersion, SettingsKeyRestoration settingsKeyRestoration, Console::MCP::ApplicationGuide applicationGuide) noexcept
+	Core::Core (int argc, wchar_t * * wargv, const char * applicationName, const Version & applicationVersion, const char * applicationOrganization, const char * applicationDomain, bool resetSettingsOnNewVersion, SettingsKeyRestoration settingsKeyRestoration, Console::MCP::Configuration MCPConfiguration) noexcept
 		: KeyboardListenerInterface{false, false},
 		ControllableTrait{ClassId},
 		m_identification{applicationName, applicationVersion, applicationOrganization, applicationDomain},
 		m_primaryServices{argc, wargv, m_identification},
-		m_consoleController{m_primaryServices, m_identification, std::move(applicationGuide)},
+		m_consoleController{m_primaryServices, m_identification, std::move(MCPConfiguration)},
 		m_settingsKeyRestoration{std::move(settingsKeyRestoration)},
 		m_resetSettingsOnNewVersion{resetSettingsOnNewVersion}
 	{

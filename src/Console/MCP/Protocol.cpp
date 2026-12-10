@@ -43,6 +43,7 @@
 #include "Console/Controller.hpp"
 #include "Console/Parameter.hpp"
 #include "Console/Types.hpp"
+#include "Configuration.hpp"
 #include "CoreTypes.hpp"
 #include "emeraude_config.hpp"
 #include "FastJSON.hpp"
@@ -312,40 +313,33 @@ namespace EmEn::Console::MCP
 	{
 		auto segments = String::explode(consolePath, '.', false);
 
-		if ( segments.size() > 1 && segments.front() == "Core" )
+		if ( segments.size() > 1 && segments.front() == Configuration::EngineTreeRoot )
 		{
 			segments.erase(segments.begin());
 		}
 
-		constexpr std::string_view ServiceSuffix{"Service"};
-
-		std::string name;
-
-		for ( size_t index = 0; index < segments.size(); ++index )
+		if ( segments.size() == 1 )
 		{
-			auto segment = segments[index];
-
-			/* NOTE: the command name itself (last segment) is never shortened. */
-			if ( index + 1 < segments.size() && segment.size() > ServiceSuffix.size() && segment.ends_with(ServiceSuffix) )
-			{
-				segment.resize(segment.size() - ServiceSuffix.size());
-			}
-
-			if ( !name.empty() )
-			{
-				name += '_';
-			}
-
-			name += segment;
+			return segments.front();
 		}
 
-		return name;
+		constexpr std::string_view ServiceSuffix{"Service"};
+
+		/* NOTE: the object that holds the command, then the command; the command name itself is never shortened. */
+		auto object = segments[segments.size() - 2];
+
+		if ( object.size() > ServiceSuffix.size() && object.ends_with(ServiceSuffix) )
+		{
+			object.resize(object.size() - ServiceSuffix.size());
+		}
+
+		return String::concatenate(object, "_", segments.back());
 	}
 
 	bool
-	isValidToolName (const std::string & name) noexcept
+	isValidToolName (const std::string & name, size_t maxLength) noexcept
 	{
-		if ( name.empty() || name.size() > MaxToolNameLength )
+		if ( name.empty() || name.size() > maxLength )
 		{
 			return false;
 		}
@@ -355,8 +349,8 @@ namespace EmEn::Console::MCP
 		});
 	}
 
-	std::vector< Tool >
-	collectTools (const Controller & controller, std::vector< std::string > & rejections) noexcept
+	ToolCollection
+	collectTools (const Controller & controller, const Configuration & configuration, size_t maxToolNameLength) noexcept
 	{
 		std::vector< Tool > candidates;
 
@@ -368,6 +362,26 @@ namespace EmEn::Console::MCP
 			}
 		}
 
+		ToolCollection collection;
+
+		/* A listed path that covers no command is reported: a typo would hide a whole family in silence. */
+		for ( const auto & listedPath : configuration.exposedPaths() )
+		{
+			const auto matched = std::ranges::any_of(candidates, [&listedPath] (const Tool & tool) {
+				return Configuration::covers(listedPath, tool.path());
+			});
+
+			if ( !matched )
+			{
+				collection.unmatchedPaths.emplace_back(listedPath);
+			}
+		}
+
+		/* A hidden command is not a candidate at all: it can neither collide with nor be called as a tool. */
+		std::erase_if(candidates, [&configuration] (const Tool & tool) {
+			return !configuration.isExposed(tool.path());
+		});
+
 		/* A collision is refused on BOTH sides: exposing one of the two would make the name mean
 		 * whichever command happened to be walked first. */
 		std::map< std::string, size_t > occurrences;
@@ -377,34 +391,33 @@ namespace EmEn::Console::MCP
 			++occurrences[tool.name()];
 		}
 
-		std::vector< Tool > tools;
-		tools.reserve(candidates.size());
+		collection.tools.reserve(candidates.size());
 
 		for ( auto & tool : candidates )
 		{
-			if ( !isValidToolName(tool.name()) )
+			if ( !isValidToolName(tool.name(), maxToolNameLength) )
 			{
-				rejections.emplace_back("'" + tool.path() + "' → '" + tool.name() + "': not a valid tool name (1 to " + std::to_string(MaxToolNameLength) + " characters of A-Za-z0-9_-).");
+				collection.rejections.emplace_back("'" + tool.path() + "' → '" + tool.name() + "': not a valid tool name (1 to " + std::to_string(maxToolNameLength) + " characters of A-Za-z0-9_-).");
 
 				continue;
 			}
 
 			if ( occurrences[tool.name()] > 1 )
 			{
-				rejections.emplace_back("'" + tool.path() + "' → '" + tool.name() + "': the name collides with another command.");
+				collection.rejections.emplace_back("'" + tool.path() + "' → '" + tool.name() + "': the name collides with another command.");
 
 				continue;
 			}
 
-			tools.emplace_back(std::move(tool));
+			collection.tools.emplace_back(std::move(tool));
 		}
 
 		/* A deterministic order, as the specification asks: it keeps the client's cache and prompt stable. */
-		std::ranges::sort(tools, [] (const Tool & left, const Tool & right) {
+		std::ranges::sort(collection.tools, [] (const Tool & left, const Tool & right) {
 			return left.name() < right.name();
 		});
 
-		return tools;
+		return collection;
 	}
 
 	Json::Value

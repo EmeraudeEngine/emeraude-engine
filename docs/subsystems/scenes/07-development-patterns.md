@@ -176,9 +176,12 @@ refused and why): `docs/ai-runtime-control.md` § "Driving an entity's component
   positional syntax has no hole.
 - Add an `appendXxxConsoleAdapters()` next to the component and call it from
   `Manager::onRegisterToConsole()` (the manager owns the adapters, `m_componentConsoleAdapters`, and
-  registers them as its sub-objects: `Core.SceneManagerService.<Type>.*`, MCP `SceneManager_<Type>_*`).
-- Keep `SceneManager_<Type>_<command>` ≤ 49 characters (MCP tool-name budget: a longer name is DROPPED
-  from `tools/list`). `DirectionalPushModifier` leaves 12 characters for its commands.
+  registers them as its sub-objects: `Core.SceneManagerService.<Type>.*`, MCP `<Type>_*`).
+- Keep `<Type>_<command>` within the MCP tool-name budget of the applications that expose it (64 − 7 − the
+  client name's length: 46 for `ProjetAlpha`; a longer name is DROPPED from `tools/list` and the bench fails —
+  console doc 08-7b § Names). The object-command rule (2026-12-10) leaves `DirectionalPushModifier` about 20
+  characters for its commands. A command name shared by two types is fine (`PointLight_setEnabled`,
+  `SpotLight_setEnabled`); a TYPE named like another console object is a collision.
 - Engine fixes found while writing them: `DirectionalPushModifier::setCustomDirection()` /
   `disableCustomDirection()` had their flag calls INVERTED (a custom direction was overwritten by the
   next `move()`), fixed 2026-09-27; runtime shadow toggle → item `light-shadow-runtime-toggle`;

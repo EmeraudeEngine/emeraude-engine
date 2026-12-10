@@ -55,6 +55,11 @@ namespace EmEn::Console
 	class Controller;
 }
 
+namespace EmEn::Console::MCP
+{
+	class Configuration;
+}
+
 /*
  * The Model Context Protocol semantics of the engine's MCP server — everything that is not a socket:
  * tool names, tool definitions projected from the typed console commands, JSON arguments → console
@@ -86,11 +91,8 @@ namespace EmEn::Console::MCP
 	 */
 	static constexpr size_t ClientInstructionsBudget{4096};
 
-	/**
-	 * @brief The longest tool name exposed. Claude Code calls a tool `mcp__<server>__<tool>` and that name
-	 * must fit 64 characters: 64 − `mcp__emeraude__` (15) = 49.
-	 */
-	static constexpr size_t MaxToolNameLength{49};
+	/* NOTE: the longest tool name is not a constant any more: it follows the client name the application declares
+	 * (Configuration::maxToolNameLength(), owner decision 2026-12-10). */
 
 	/** @brief The long edge of the reduced image a capture tool returns, in pixels. */
 	static constexpr uint32_t ReducedImageMaxEdge{1568};
@@ -116,6 +118,12 @@ namespace EmEn::Console::MCP
 	 * every MCP client for weeks. The conformance bench fails on a non-empty list.
 	 */
 	static constexpr auto MetaRejectedCommandsKey{"org.emeraude-engine/rejectedCommands"};
+
+	/** @brief The `_meta` key of a `tools/list` result that gives the client name the tool names are budgeted for. */
+	static constexpr auto MetaClientNameKey{"org.emeraude-engine/clientName"};
+
+	/** @brief The `_meta` key of a `tools/list` result that gives the longest tool name accepted for that client name. */
+	static constexpr auto MetaMaxToolNameLengthKey{"org.emeraude-engine/maxToolNameLength"};
 
 	/**
 	 * @brief One exposed tool: a typed console command under its MCP name.
@@ -180,8 +188,13 @@ namespace EmEn::Console::MCP
 	};
 
 	/**
-	 * @brief Returns the MCP tool name of a console path: `Core.` dropped, each `Service` suffix dropped,
-	 * dots turned into `_` (`Core.SceneManagerService.PostProcess.select` → `SceneManager_PostProcess_select`).
+	 * @brief Returns the MCP tool name of a console path: the object that holds the command, its `Service` suffix
+	 * dropped, then the command (`Core.SceneManagerService.PostProcess.select` → `PostProcess_select`,
+	 * `Core.RendererService.screenshot` → `Renderer_screenshot`, `Stage.loadDemo` → `Stage_loadDemo`). A command
+	 * of `Core` itself is named alone (`Core.shutdown` → `shutdown`).
+	 * @note The object-command rule (owner decision, 2026-12-10) replaced the full path, whose longest names no
+	 * longer fit once a client registers the server under a name longer than 8 characters. Two commands that end
+	 * up with the same name collide: collectTools() refuses both and says so.
 	 * @param consolePath The dotted console path.
 	 * @return std::string
 	 */
@@ -189,22 +202,36 @@ namespace EmEn::Console::MCP
 	std::string toolName (const std::string & consolePath) noexcept;
 
 	/**
-	 * @brief Returns whether a tool name is exposable: 1 to MaxToolNameLength characters of `A-Za-z0-9_-`.
+	 * @brief Returns whether a tool name is exposable: 1 to maxLength characters of `A-Za-z0-9_-`.
 	 * @param name The tool name.
+	 * @param maxLength The longest name accepted (Configuration::maxToolNameLength()).
 	 * @return bool
 	 */
 	[[nodiscard]]
-	bool isValidToolName (const std::string & name) noexcept;
+	bool isValidToolName (const std::string & name, size_t maxLength) noexcept;
+
+	/** @brief What collectTools() found in the console tree. */
+	struct ToolCollection
+	{
+		/** @brief The exposed tools. */
+		std::vector< Tool > tools;
+		/** @brief One sentence per exposed command left out (invalid name, collision). */
+		std::vector< std::string > rejections;
+		/** @brief Each path of the exposure list that covers no command of the current tree. */
+		std::vector< std::string > unmatchedPaths;
+	};
 
 	/**
-	 * @brief Walks the console tree and returns every command as a tool, one per command (aliases merged).
-	 * @note Main thread only. A name that is invalid or collides is left out and described in rejections.
+	 * @brief Walks the console tree and returns every exposed command as a tool, one per command (aliases merged).
+	 * @note Main thread only. A command the exposure list hides is simply absent (it stays a console command); a
+	 * name that is invalid or collides is left out and described in the rejections.
 	 * @param controller The console controller.
-	 * @param rejections Receives one line per command left out.
-	 * @return std::vector< Tool >
+	 * @param configuration The application's configuration (the exposure list).
+	 * @param maxToolNameLength The longest tool name accepted for the client name in use.
+	 * @return ToolCollection
 	 */
 	[[nodiscard]]
-	std::vector< Tool > collectTools (const Controller & controller, std::vector< std::string > & rejections) noexcept;
+	ToolCollection collectTools (const Controller & controller, const Configuration & configuration, size_t maxToolNameLength) noexcept;
 
 	/**
 	 * @brief Returns the MCP definition of a tool (name, title, description, inputSchema, annotations).

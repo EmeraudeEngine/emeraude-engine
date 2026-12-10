@@ -28,7 +28,7 @@ entity->componentBuilder< Scenes::Component::Path >("Route")
 	.build(resources);
 ```
 
-Console / MCP: `Core.SceneManagerService.Path.*` (`SceneManager_Path_*`) — `getState`, `setPoints(kind, "x y z; …",
+Console / MCP: `Core.SceneManagerService.Path.*` (`Path_*`) — `getState`, `setPoints(kind, "x y z; …",
 closed)` (Polyline / UniformBSpline / CatmullRom; a Bézier path is set from code), `setTolerance`, `setColor`,
 `setLuminance`, `setWidth(halfWidth, inPixels)`, `setJoins(round, miterLimit)`, `setEnabled`, `setDebugMode`,
 `setDebugColor(r, g, b, opacity)`. Demo: projet-alpha `paths`.

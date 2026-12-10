@@ -38,6 +38,7 @@
 #include "json/json.h"
 
 /* Local inclusions for usages. */
+#include "Configuration.hpp"
 #include "Mutex.hpp"
 #include "Network/HTTPServer.hpp"
 #include "Protocol.hpp"
@@ -51,11 +52,6 @@ namespace EmEn
 namespace EmEn::Console
 {
 	class Controller;
-}
-
-namespace EmEn::Console::MCP
-{
-	class ApplicationGuide;
 }
 
 namespace EmEn::Console::MCP
@@ -109,11 +105,12 @@ namespace EmEn::Console::MCP
 			 * @param port The TCP port.
 			 * @param bearerToken The token every request must carry; empty = none (loopback only).
 			 * @param identification The application identification: the announced `serverInfo` is the application's.
-			 * @param applicationGuide The application's instructions supplement. Checked here: longer than
-			 * ApplicationGuide::MaxInstructionsBytes, it is refused as a whole with an error and the engine's
-			 * instructions are announced alone. Both are read during the construction only.
+			 * Read during the construction only.
+			 * @param configuration The application's MCP configuration: its client name (the tool-name budget), its
+			 * guide (checked here: longer than Configuration::MaxInstructionsBytes, it is refused as a whole with an
+			 * error and the engine's instructions are announced alone) and its exposure list. Copied.
 			 */
-			Server (const std::string & address, uint16_t port, std::string bearerToken, const Identification & identification, const ApplicationGuide & applicationGuide) noexcept;
+			Server (const std::string & address, uint16_t port, std::string bearerToken, const Identification & identification, const Configuration & configuration) noexcept;
 
 			/**
 			 * @brief Copy constructor.
@@ -152,6 +149,18 @@ namespace EmEn::Console::MCP
 			 */
 			[[nodiscard]]
 			bool isRunning () const noexcept;
+
+			/**
+			 * @brief Returns the name MCP clients should register the server under (validated, or derived from the
+			 * application's name).
+			 * @return const std::string &
+			 */
+			[[nodiscard]]
+			const std::string &
+			clientName () const noexcept
+			{
+				return m_clientName;
+			}
 
 			/**
 			 * @brief Returns the endpoint URL, e.g. "http://127.0.0.1:17778/mcp" (empty when not running).
@@ -250,6 +259,11 @@ namespace EmEn::Console::MCP
 			 * Written by the constructor BEFORE the network thread starts, never afterwards: read by both threads
 			 * without a lock. */
 			Announcement m_announcement;
+			/** @brief The application's configuration (the exposure list is read on the main thread only). */
+			Configuration m_configuration;
+			/** @brief The client name in use and the tool-name budget it leaves. Written by the constructor only. */
+			std::string m_clientName;
+			size_t m_maxToolNameLength;
 			Base::Network::HTTPServer m_http;
 			/** @brief The notification streams by connection id, touched on the network thread only. */
 			std::map< uint64_t, Stream > m_streams;
@@ -257,6 +271,8 @@ namespace EmEn::Console::MCP
 			std::vector< PendingRequest > m_pendingRequests EMEN_GUARDED_BY(m_queueMutex);
 			/** @brief The tool-name refusals last traced (main thread), so each is reported once. */
 			std::vector< std::string > m_reportedRejections;
+			/** @brief The exposure-list paths last traced as covering nothing (main thread), so each is reported once. */
+			std::vector< std::string > m_reportedUnmatchedPaths;
 			uint64_t m_announcedTreeRevision{0};
 	};
 }

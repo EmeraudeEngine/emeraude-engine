@@ -34,7 +34,7 @@ G-buffer needs **1**. Expected impact: −75 % geometry draws. UE5 does it in on
 
 The evidence this item lacked. projet-alpha `--load-demo sponza`, launch pose untouched, alpha
 10bbd1fc / engine 89ba38fa / base 1e37f0b, Release, engine GPU profiler
-(`Core.RendererService.getGPUTimings()`), lamps switched with `SceneManager_PointLight_setEnabled`,
+(`Core.RendererService.getGPUTimings()`), lamps switched with `PointLight_setEnabled`,
 every scene effect bypassed (`PostProcess.setLightingMode("None")` + `bypassSceneEffects(true)`):
 
 | Lamps on (point, radius 10 m, no shadow) | 0 | 1 | 11 | 22 |
@@ -55,7 +55,7 @@ Laptop `ScenePass` 86 ms at 640×360 against ~100 at 1280×720 (≈ 86 %). A dep
 ambient-first order or a per-light scissor only cut the fragment share — ≈ 5 ms of the 36 here.
 The geometry is re-submitted per lamp, and its heaviest part is **`IvySim_Leaves`** (alpha-tested
 ivy cards spread over the whole building, so every 10 m lamp touches its bounding sphere): hiding
-it alone (`SceneManager_Visual_setDrawDistance` near 50 000) takes `ScenePass` from 45.1 to
+it alone (`Visual_setDrawDistance` near 50 000) takes `ScenePass` from 45.1 to
 28.3 ms at 22 lamps, 8.9 → 7.9 ms at 0 lamps — ≈ 0.75 ms per lamp pass. The other meshes still
 cost ≈ 0.95 ms per lamp. `Core/Graphics/LOD/EnableAutomaticGeneration = true` brings the view
 from 10.5 to 7.8 M triangles but `ScenePass` only from 45 to 40 ms: the ivy's levels stall

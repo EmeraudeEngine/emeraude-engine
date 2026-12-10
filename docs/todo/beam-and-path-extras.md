@@ -26,7 +26,7 @@ Paths (`Component::Path`, `Material::PathResource`, `Saphir::PathGLSL`):
 - **Arrows**: a head at the end (or along the path) — a cap shape, built in the ribbon or as extra vertices.
 - **Per-vertex colour** (a gradient along the path): the point record carries position + arc length only; a colour
   needs room in the path SSBO or a 1D ramp.
-- **A Bézier path from the console**: `SceneManager_Path_setPoints` takes Polyline / UniformBSpline / CatmullRom; a
+- **A Bézier path from the console**: `Path_setPoints` takes Polyline / UniformBSpline / CatmullRom; a
   Bézier path (anchors + handles, `Math::BSpline`) is set from code only.
 
 Beams (`Component::Beam`, `Material::BeamResource`) — Half-Life `env_beam` / `env_laser` parity:

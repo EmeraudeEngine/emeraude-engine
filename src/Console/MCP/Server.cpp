@@ -37,14 +37,15 @@
 #include <utility>
 
 /* Local inclusions. */
-#include "ApplicationGuide.hpp"
 #include "BlobTrait.hpp"
 #include "Console/Argument.hpp"
 #include "Console/Command.hpp"
 #include "Console/Controller.hpp"
+#include "Console/MCP/Configuration.hpp"
 #include "Console/Output.hpp"
 #include "CoreTypes.hpp"
 #include "FastJSON.hpp"
+#include "Identification.hpp"
 #include "Logging/Severity.hpp"
 #include "Protocol.hpp"
 #include "String.hpp"
@@ -147,20 +148,20 @@ namespace EmEn::Console::MCP
 		 * @note The supplement is application data: too long, it is refused as a whole (owner decision, 2026-11-28 —
 		 * half a guide misleads); invalid UTF-8 is replaced and reported; a text a client may cut is reported.
 		 * @param identification The application identification.
-		 * @param applicationGuide The application's guide.
+		 * @param configuration The application's configuration (its guide).
 		 * @return std::string
 		 */
 		[[nodiscard]]
 		std::string
-		announcedInstructions (const Identification & identification, const ApplicationGuide & applicationGuide) noexcept
+		announcedInstructions (const Identification & identification, const Configuration & configuration) noexcept
 		{
-			std::string_view supplement{applicationGuide.instructions()};
+			std::string_view supplement{configuration.guide()};
 
-			if ( supplement.size() > ApplicationGuide::MaxInstructionsBytes )
+			if ( supplement.size() > Configuration::MaxInstructionsBytes )
 			{
 				TraceError{Server::ClassId} <<
 					"The application's MCP instructions supplement is refused : " << supplement.size() << " bytes, at most " <<
-					ApplicationGuide::MaxInstructionsBytes << " accepted. The engine's instructions are announced alone.";
+					Configuration::MaxInstructionsBytes << " accepted. The engine's instructions are announced alone.";
 
 				supplement = {};
 			}
@@ -180,10 +181,43 @@ namespace EmEn::Console::MCP
 
 			return text;
 		}
+
+		/**
+		 * @brief Returns the client name the server is registered under: the application's when valid, otherwise
+		 * (with an error if one was given) the name derived from the application's name.
+		 * @param identification The application identification.
+		 * @param configuration The application's configuration (its client name).
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		resolvedClientName (const Identification & identification, const Configuration & configuration) noexcept
+		{
+			const auto & declared = configuration.clientName();
+
+			if ( Configuration::isValidClientName(declared) )
+			{
+				return declared;
+			}
+
+			auto derived = Configuration::clientNameFrom(identification.applicationName());
+
+			if ( !declared.empty() )
+			{
+				TraceError{Server::ClassId} <<
+					"The application's MCP client name '" << declared << "' is refused (1 to " << Configuration::MaxClientNameLength <<
+					" characters of A-Za-z0-9_-). '" << derived << "' is used instead.";
+			}
+
+			return derived;
+		}
 	}
 
-	Server::Server (const std::string & address, uint16_t port, std::string bearerToken, const Identification & identification, const ApplicationGuide & applicationGuide) noexcept
-		: m_announcement{.serverInfo = makeServerInfo(identification), .instructions = announcedInstructions(identification, applicationGuide)},
+	Server::Server (const std::string & address, uint16_t port, std::string bearerToken, const Identification & identification, const Configuration & configuration) noexcept
+		: m_announcement{.serverInfo = makeServerInfo(identification), .instructions = announcedInstructions(identification, configuration)},
+		m_configuration{configuration},
+		m_clientName{resolvedClientName(identification, configuration)},
+		m_maxToolNameLength{Configuration::maxToolNameLength(m_clientName)},
 		m_http{httpOptions(address, port, std::move(bearerToken))},
 		m_announcedTreeRevision{Controller::consoleTreeRevision()}
 	{
@@ -207,6 +241,9 @@ namespace EmEn::Console::MCP
 		}
 
 		TraceSuccess{ClassId} << "MCP server listening on " << this->endpoint() << " (protocol " << ModernVersion << " and " << LegacyVersions.front() << " era).";
+		TraceInfo{ClassId} <<
+			"Register it as '" << m_clientName << "' (tool names up to " << m_maxToolNameLength << " characters), e.g. "
+			"claude mcp add --transport http " << m_clientName << ' ' << this->endpoint();
 	}
 
 	Server::~Server ()
@@ -607,18 +644,29 @@ namespace EmEn::Console::MCP
 			return;
 		}
 
-		std::vector< std::string > rejections;
-		auto tools = collectTools(controller, rejections);
+		auto collection = collectTools(controller, m_configuration, m_maxToolNameLength);
 		auto toolsRevision = Controller::consoleTreeRevision();
 
-		if ( rejections != m_reportedRejections )
+		if ( collection.rejections != m_reportedRejections )
 		{
-			for ( const auto & rejection : rejections )
+			for ( const auto & rejection : collection.rejections )
 			{
 				TraceWarning{ClassId} << "Command not exposed as a tool: " << rejection;
 			}
 
-			m_reportedRejections = rejections;
+			m_reportedRejections = collection.rejections;
+		}
+
+		/* NOTE: a node may appear later (a scene's PostProcess): a path is reported each time the set changes, not
+		 * refused. */
+		if ( collection.unmatchedPaths != m_reportedUnmatchedPaths )
+		{
+			for ( const auto & path : collection.unmatchedPaths )
+			{
+				TraceWarning{ClassId} << "The MCP exposure list names '" << path << "', which covers no command of the console tree at this moment.";
+			}
+
+			m_reportedUnmatchedPaths = collection.unmatchedPaths;
 		}
 
 		for ( auto & request : requests )
@@ -627,10 +675,11 @@ namespace EmEn::Console::MCP
 			 * PostProcess node): the Command pointers of the list would dangle. Rebuild it first. */
 			if ( Controller::consoleTreeRevision() != toolsRevision )
 			{
-				rejections.clear();
-				tools = collectTools(controller, rejections);
+				collection = collectTools(controller, m_configuration, m_maxToolNameLength);
 				toolsRevision = Controller::consoleTreeRevision();
 			}
+
+			const auto & tools = collection.tools;
 
 			if ( request.method == "tools/list" )
 			{
@@ -643,7 +692,7 @@ namespace EmEn::Console::MCP
 
 				Json::Value rejected{Json::arrayValue};
 
-				for ( const auto & rejection : rejections )
+				for ( const auto & rejection : collection.rejections )
 				{
 					rejected.append(rejection);
 				}
@@ -651,6 +700,8 @@ namespace EmEn::Console::MCP
 				Json::Value result{Json::objectValue};
 				result["tools"] = std::move(list);
 				result["_meta"][MetaRejectedCommandsKey] = std::move(rejected);
+				result["_meta"][MetaClientNameKey] = m_clientName;
+				result["_meta"][MetaMaxToolNameLengthKey] = static_cast< Json::UInt64 >(m_maxToolNameLength);
 
 				if ( request.modern )
 				{

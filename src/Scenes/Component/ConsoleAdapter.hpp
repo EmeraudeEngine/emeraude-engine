@@ -58,7 +58,7 @@ namespace EmEn::Scenes
  *
  * A type's commands live in a small adapter next to the component (e.g. LightConsoleAdapters.cpp),
  * registered once under SceneManagerService (`Core.SceneManagerService.PointLight.setLuminousPower`,
- * MCP tool `SceneManager_PointLight_setLuminousPower`). Nothing is added to the component classes: the
+ * MCP tool `PointLight_setLuminousPower`). Nothing is added to the component classes: the
  * thousands of components never driven pay nothing.
  */
 namespace EmEn::Scenes::Component

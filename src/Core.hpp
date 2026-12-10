@@ -143,7 +143,7 @@
 #include "Audio/Manager.hpp"
 #include "BlobTrait.hpp"
 #include "Console/Controller.hpp"
-#include "Console/MCP/ApplicationGuide.hpp"
+#include "Console/MCP/Configuration.hpp"
 #include "Constants.hpp"
 #include "CursorAtlas.hpp"
 #include "Graphics/Renderer.hpp"
@@ -1291,13 +1291,14 @@ namespace EmEn
 			 * on any reset (the version guard above and @c --reset-settings alike). Default: the engine base
 			 * (SettingsKeyRestoration::EngineKeys); an application adds its own keys on top, typically from
 			 * a constexpr array declared above its constructor. Independent of the switch.
-			 * @param applicationGuide What the application adds to the MCP server's announcement: its own
-			 * instructions for the model, sent after the engine's. Given HERE because the MCP server starts
-			 * inside this constructor. Default none; the announced identity (`serverInfo`) is always
-			 * @p applicationName and @p applicationVersion. @see Console::MCP::ApplicationGuide
+			 * @param MCPConfiguration How the application shapes its MCP server: the name clients register it
+			 * under, its instructions for the model (sent after the engine's), its default parameters and the part
+			 * of the engine it exposes. Given HERE because the MCP server starts inside this constructor. Default:
+			 * the engine's (everything exposed); the announced identity (`serverInfo`) is always
+			 * @p applicationName and @p applicationVersion. @see Console::MCP::Configuration
 			 * @see Identification, SettingsKeyRestoration
 			 */
-			Core (int argc, char * * argv, const char * applicationName = "UnknownApplication", const Base::Version & applicationVersion = {0, 0, 0}, const char * applicationOrganization = "UnknownOrganization", const char * applicationDomain = "localhost", bool resetSettingsOnNewVersion = false, SettingsKeyRestoration settingsKeyRestoration = {}, Console::MCP::ApplicationGuide applicationGuide = {}) noexcept;
+			Core (int argc, char * * argv, const char * applicationName = "UnknownApplication", const Base::Version & applicationVersion = {0, 0, 0}, const char * applicationOrganization = "UnknownOrganization", const char * applicationDomain = "localhost", bool resetSettingsOnNewVersion = false, SettingsKeyRestoration settingsKeyRestoration = {}, Console::MCP::Configuration MCPConfiguration = {}) noexcept;
 
 #if IS_WINDOWS
 			/**
@@ -1314,10 +1315,10 @@ namespace EmEn
 			 * predates the current build. Default false (per-project opt-in). See the narrow-character overload.
 			 * @param settingsKeyRestoration The entries carried over on any reset. Default: the engine base.
 			 * See the narrow-character overload.
-			 * @param applicationGuide What the application adds to the MCP server's announcement. Default none.
+			 * @param MCPConfiguration How the application shapes its MCP server. Default: the engine's.
 			 * See the narrow-character overload.
 			 */
-			Core (int argc, wchar_t * * wargv, const char * applicationName = "UnknownApplication", const Base::Version & applicationVersion = {0, 0, 0}, const char * applicationOrganization = "UnknownOrganization", const char * applicationDomain = "unknown.org", bool resetSettingsOnNewVersion = false, SettingsKeyRestoration settingsKeyRestoration = {}, Console::MCP::ApplicationGuide applicationGuide = {}) noexcept;
+			Core (int argc, wchar_t * * wargv, const char * applicationName = "UnknownApplication", const Base::Version & applicationVersion = {0, 0, 0}, const char * applicationOrganization = "UnknownOrganization", const char * applicationDomain = "unknown.org", bool resetSettingsOnNewVersion = false, SettingsKeyRestoration settingsKeyRestoration = {}, Console::MCP::Configuration MCPConfiguration = {}) noexcept;
 #endif
 
 			/**

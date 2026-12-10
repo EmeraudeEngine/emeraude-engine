@@ -48,7 +48,7 @@
 
 /* Local inclusions for usages. */
 #include "Hash/FNV1a.hpp"
-#include "MCP/ApplicationGuide.hpp"
+#include "MCP/Configuration.hpp"
 #include "MCP/Server.hpp"
 #include "Output.hpp"
 #include "RemoteListener.hpp"
@@ -107,13 +107,14 @@ namespace EmEn::Console
 			 * @param primaryServices A reference to primary services.
 			 * @param identification The application identification, which must outlive the controller: the MCP
 			 * server announces the application's name and version.
-			 * @param applicationGuide The application's MCP instructions supplement [std::move]. Default none.
+			 * @param MCPConfiguration The application's MCP configuration (client name, guide, default parameters,
+			 * exposure) [std::move]. Default: the engine's.
 			 */
-			Controller (PrimaryServices & primaryServices, const Identification & identification, MCP::ApplicationGuide applicationGuide = {}) noexcept
+			Controller (PrimaryServices & primaryServices, const Identification & identification, MCP::Configuration MCPConfiguration = {}) noexcept
 				: ServiceInterface{ClassId},
 				m_primaryServices{primaryServices},
 				m_identification{identification},
-				m_applicationGuide{std::move(applicationGuide)}
+				m_MCPConfiguration{std::move(MCPConfiguration)}
 			{
 
 			}
@@ -424,8 +425,8 @@ namespace EmEn::Console
 
 			PrimaryServices & m_primaryServices;
 			const Identification & m_identification;
-			/** @brief What the application adds to the MCP announcement, handed to the server when it starts. */
-			MCP::ApplicationGuide m_applicationGuide;
+			/** @brief How the application shapes its MCP server (MCP::Configuration), handed to the server when it starts. */
+			MCP::Configuration m_MCPConfiguration;
 			std::map< std::string, ControllableTrait * > m_consoleObjects;
 			std::vector< std::string > m_history;
 			std::unique_ptr< RemoteListener > m_remoteListener;

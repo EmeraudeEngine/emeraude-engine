@@ -34,7 +34,11 @@ import time
 
 MODERN = "2026-07-28"
 LEGACY = "2025-11-25"
-TOOL_NAME = re.compile(r"^[A-Za-z0-9_-]{1,49}$")
+TOOL_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+CLIENT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
+# Claude Code calls a tool mcp__<client name>__<tool> and refuses more than 64 characters.
+CLIENT_TOOL_NAME_LIMIT = 64
+CLIENT_TOOL_NAME_DECORATION = len("mcp__") + len("__")
 META = {
     "io.modelcontextprotocol/protocolVersion": MODERN,
     "io.modelcontextprotocol/clientInfo": {"name": "mcp-conformance", "version": "1"},
@@ -337,7 +341,7 @@ def test_malformed(bench: Bench, endpoint: Endpoint) -> None:
         bench.check(status in (200, 400, 404) and endpoint.alive(), f"malformed {case[:40]!r} answered {status}, engine alive", str(status))
 
 
-def test_tools(bench: Bench, endpoint: Endpoint, hidden_tools=None) -> list:
+def test_tools(bench: Bench, endpoint: Endpoint, hidden_tools=None, expected_client_name=None) -> list:
     print("Tools")
 
     status, document = endpoint.modern("tools/list")
@@ -355,15 +359,27 @@ def test_tools(bench: Bench, endpoint: Endpoint, hidden_tools=None) -> list:
     names = [tool.get("name", "") for tool in tools]
     bench.check(len(names) == len(set(names)), "tool names are unique", "duplicates")
 
-    # A typed command the server could not expose (a name over 49 characters, a collision) is a defect of that command.
+    # A typed command the server could not expose (a name over the budget, a collision) is a defect of that command.
     rejected = result.get("_meta", {}).get("org.emeraude-engine/rejectedCommands")
-    bench.check(rejected == [], "every typed command is exposed as a tool (no rejected command)", repr(rejected)[:300])
+    bench.check(rejected == [], "every exposed command is a tool (no rejected command)", repr(rejected)[:300])
+
+    # The tool names are budgeted for the client name the application declares (MCP::Configuration).
+    client_name = result.get("_meta", {}).get("org.emeraude-engine/clientName")
+    budget = result.get("_meta", {}).get("org.emeraude-engine/maxToolNameLength")
+    bench.check(isinstance(client_name, str) and bool(CLIENT_NAME.match(client_name)), f"the list gives a valid client name ({client_name})", repr(client_name))
+    bench.check(isinstance(client_name, str) and budget == CLIENT_TOOL_NAME_LIMIT - CLIENT_TOOL_NAME_DECORATION - len(client_name), f"the tool-name budget fits that client name ({budget})", repr(budget))
+
+    if expected_client_name is not None:
+        bench.check(client_name == expected_client_name, f"the client name is '{expected_client_name}'", repr(client_name))
+
+    if not isinstance(budget, int):
+        budget = 0
 
     for tool in tools:
         name = tool.get("name", "?")
         schema = tool.get("inputSchema", {})
         properties = schema.get("properties", {})
-        bench.check(bool(TOOL_NAME.match(name)), f"{name}: valid name (A-Za-z0-9_-, ≤ 49)", name)
+        bench.check(bool(TOOL_NAME.match(name)) and len(name) <= budget, f"{name}: valid name (A-Za-z0-9_-, ≤ {budget})", f"{len(name)} characters")
         bench.check(bool(tool.get("description")), f"{name}: has a description", "")
         bench.check(schema.get("type") == "object" and schema.get("additionalProperties") is False, f"{name}: closed object schema", repr(schema)[:120])
         bench.check(set(schema.get("required", [])) <= set(properties), f"{name}: required ⊆ properties", repr(schema)[:120])
@@ -561,7 +577,8 @@ def main() -> None:
     parser.add_argument("--trigger-list-change", action="store_true", help="press F4 (projet-alpha: unload the act) to check list_changed")
     parser.add_argument("--expect-server-name", help="the application name serverInfo.name must announce")
     parser.add_argument("--expect-instructions-end", help="the text the announced instructions must end with (the application's supplement, or its tail)")
-    parser.add_argument("--expect-hidden-tool", action="append", metavar="NAME", help="the tool name a console-only command WOULD have: it must be in no list and unknown to tools/call (repeatable)")
+    parser.add_argument("--expect-hidden-tool", action="append", metavar="NAME", help="the tool name a hidden command WOULD have (console-only, or left out by the exposure list): it must be in no list and unknown to tools/call (repeatable)")
+    parser.add_argument("--expect-client-name", help="the client name the application declares (MCP::Configuration::setClientName)")
     arguments = parser.parse_args()
 
     bench = Bench(arguments.verbose)
@@ -575,7 +592,7 @@ def main() -> None:
     test_headers(bench, endpoint)
     test_http(bench, endpoint)
     test_malformed(bench, endpoint)
-    names = test_tools(bench, endpoint, arguments.expect_hidden_tool)
+    names = test_tools(bench, endpoint, arguments.expect_hidden_tool, arguments.expect_client_name)
     test_screenshot(bench, endpoint, names)
     test_concurrency(bench, endpoint)
     test_streams(bench, endpoint, arguments.trigger_list_change)

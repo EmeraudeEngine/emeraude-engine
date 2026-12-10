@@ -45,6 +45,7 @@
 #include "Console/Command.hpp"
 #include "Console/CommandSignature.hpp"
 #include "Console/ControllableTrait.hpp"
+#include "Console/MCP/Configuration.hpp"
 #include "Console/MCP/Server.hpp"
 #include "Console/Output.hpp"
 #include "Console/Parameter.hpp"
@@ -75,9 +76,10 @@ namespace EmEn::Console
 		/* NOTE: all three keys are read (and written on first run) even when the listener stays
 		 * off, so an operator finds them in settings.json without reading the source. */
 		/* NOTE: like the console keys, the MCP keys are written on first run even when the server stays off. */
-		auto MCPEnabled = settings.getOrSetDefault< bool >(MCPEnabledKey, DefaultMCPEnabled);
+		/* NOTE: the application may change the defaults (MCP::Configuration); the settings file still wins. */
+		auto MCPEnabled = settings.getOrSetDefault< bool >(MCPEnabledKey, m_MCPConfiguration.enabledByDefault().value_or(DefaultMCPEnabled));
 		auto MCPAddress = settings.getOrSetDefault< std::string >(MCPAddressKey, DefaultMCPAddress);
-		auto MCPPort = settings.getOrSetDefault< uint16_t >(MCPPortKey, DefaultMCPPort);
+		auto MCPPort = settings.getOrSetDefault< uint16_t >(MCPPortKey, m_MCPConfiguration.defaultPort().value_or(DefaultMCPPort));
 		auto MCPBearerToken = settings.getOrSetDefault< std::string >(MCPBearerTokenKey, DefaultMCPBearerToken);
 
 		/* NOTE: --enable-mcp=PORT opens the server for this run only, on the loopback, in memory. */
@@ -92,7 +94,7 @@ namespace EmEn::Console
 
 		if ( MCPEnabled )
 		{
-			auto server = std::make_unique< MCP::Server >(MCPAddress, MCPPort, std::move(MCPBearerToken), m_identification, m_applicationGuide);
+			auto server = std::make_unique< MCP::Server >(MCPAddress, MCPPort, std::move(MCPBearerToken), m_identification, m_MCPConfiguration);
 
 			if ( server->isRunning() )
 			{
