@@ -1547,7 +1547,7 @@ python3 tools/remote-console.py "Core.RendererService.lsfunc()"  # List service 
 | | `loop(on/off)` | Toggle loop |
 | | `crossfade(on/off)` | Toggle crossfade |
 | | `status()` | Full mixer state |
-| **Built-in** | `exit` / `quit` / `shutdown` | Graceful shutdown |
+| **Built-in** | `exit` / `quit` / `shutdown` | Graceful shutdown: the application is asked first (it may save, or refuse); `Core.exit(force=true)` (MCP `exit` with `force`) forces a quit refused for 10 s or more — never a dialog for a console request |
 | | `hardExit` | Immediate shutdown |
 | | `help` / `lsfunc()` | List commands |
 | | `listObjects` / `lsobj()` | List services |

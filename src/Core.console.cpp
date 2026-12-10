@@ -28,8 +28,12 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -227,10 +231,38 @@ namespace EmEn
 			return Console::CommandResult::success("Animation reset to the rest pose.");
 		}, Console::CommandHint::Idempotent);
 
-		this->bindCommand("exit,quit,shutdown", "Quits the application (settings are saved).", [this] () {
-			this->stop();
+		this->bindCommand("exit,quit,shutdown", "Quits the application (settings are saved). The application is asked first, as with the window's close button: it may save, or its user may keep it open. If it has not quit some seconds later, force=true forces the quit: ask the user first, unsaved work is lost.",
+			{
+				{"force", "Force a quit the application has not agreed to. Accepted only once a quit was refused for 10 s or more (exit without force first)."}
+			},
+			[this] (std::optional< bool > force) {
+				const auto delaySeconds = std::to_string(ForceQuitMinimumDelay.count());
 
-			return Console::CommandResult::info("Shutdown procedure called from console ...");
-		}, Console::CommandHint::Destructive);
+				if ( force.value_or(false) )
+				{
+					const auto timeLeft = this->forceStopFromConsole();
+
+					if ( !timeLeft.has_value() )
+					{
+						return Console::CommandResult::error("No refused quit is pending: call exit without force first. The application gets " + delaySeconds + " s to agree before a quit can be forced (if its user chose to keep it open, it is no longer quitting).");
+					}
+
+					if ( timeLeft->count() > 0 )
+					{
+						return Console::CommandResult::error("The application was asked to quit less than " + delaySeconds + " s ago and may still be saving: a quit can be forced in " + std::to_string(timeLeft->count()) + " s.");
+					}
+
+					return Console::CommandResult::warning("Quit forced: the application had not agreed within " + delaySeconds + " s (exit code " + std::to_string(ForceQuitExitCode) + ").");
+				}
+
+				this->requestStop(EXIT_SUCCESS, StopOrigin::Console);
+
+				if ( !m_isMainLoopRunning )
+				{
+					return Console::CommandResult::success("The application agreed: it is quitting.");
+				}
+
+				return Console::CommandResult::info("Quit requested: the application was asked first; it may save, or its user may keep it open. If it still answers " + delaySeconds + " s after the first request, exit with force=true forces the quit (ask the user first: unsaved work is lost).");
+			}, Console::CommandHint::Destructive);
 	}
 }

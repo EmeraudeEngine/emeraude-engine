@@ -6,7 +6,7 @@
 |---------|--------|
 | `help`, `help()`, `lsfunc()` | **Recursive dump** of every registered object with each command's description — the single entry point for discovering the whole API |
 | `listObjects`, `lsobj()` | List top-level controllable object names only (no recursion) |
-| `exit`, `quit`, `shutdown` | Graceful shutdown (saves settings) |
+| `exit`, `quit`, `shutdown` | Graceful shutdown (saves settings): the application is asked first and may refuse; a console request never opens the force-quit dialog. The typed command `Core.exit(force)` (MCP tool `exit`) forces a quit refused for 10 s or more — source-tree doc 02 § Safety net |
 | `hardExit` | Immediate shutdown (no save) |
 | `describeCommands()` | Every command as JSON: path, help, typed, parameters (name, type, arity, description, default), hints, exposure |
 

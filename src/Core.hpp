@@ -576,6 +576,8 @@ namespace EmEn
 			 * 3. Terminates all services in reverse initialization order
 			 *
 			 * @warning After calling stop(), the engine cannot be restarted.
+			 * @note A refused request counts toward the force-quit dialog (MaxStopVetoCount, ForceQuitMinimumDelay). A
+			 * request of the console or of an MCP client (the `exit` command) never opens it: see forceStopFromConsole().
 			 * @see run()
 			 * @see onBeforeCoreStop()
 			 * @see NotificationCode::ExecutionStopped
@@ -1675,6 +1677,37 @@ namespace EmEn
 			 * @note Main thread (the monitor list is GLFW's); called before the loops start and on every window change.
 			 */
 			void updateNoScenePacing () noexcept;
+
+			/** @brief Where a stop request comes from (requestStop()). */
+			enum class StopOrigin : uint8_t
+			{
+				User,	///< The window's close button, the application's own code, a quit of the system menu.
+				Console ///< The console's `exit` command: the remote console or an MCP client.
+			};
+
+			/**
+			 * @brief Asks the application to stop (onBeforeCoreStop()) and stops once it agrees.
+			 * @details A refused request is counted. For a User request, the force-quit dialog opens past MaxStopVetoCount
+			 * refusals and ForceQuitMinimumDelay. A Console request never opens it (owner decision 2026-12-10): the dialog
+			 * is modal on the main thread, which also serves the console and the MCP server.
+			 * @note Main thread.
+			 * @param userExitCode The user exit code.
+			 * @param origin Where the request comes from.
+			 */
+			void requestStop (int userExitCode, StopOrigin origin) noexcept;
+
+			/**
+			 * @brief The console's force-quit (`exit` with force=true), in place of the dialog a console request never opens.
+			 * @details Accepted only once the application has refused a stop for ForceQuitMinimumDelay (owner decision
+			 * 2026-12-10: the application always gets its time to save). Ends like "Force Quit" in the dialog: the exit code
+			 * becomes ForceQuitExitCode. A refusal the application withdrew (cancelStopRequest(): its user chose to keep it
+			 * open) leaves nothing to force.
+			 * @note Main thread.
+			 * @return std::optional< std::chrono::seconds > No value when no refused stop is pending; the time left before
+			 * a quit can be forced; or 0 s when the quit was forced.
+			 */
+			[[nodiscard]]
+			std::optional< std::chrono::seconds > forceStopFromConsole () noexcept;
 
 			/**
 			 * @brief The tail of a stop, once the application accepted it (or may no longer refuse it): notifies the

@@ -284,6 +284,14 @@ Shutdown is veto-able. `stop()` calls `onBeforeCoreStop()` first; returning `fal
 - **Wait More** (any other index, including dismissal) → reset the counter to 0 and return without stopping
 
 The counter resets to 0 whenever the user chooses "Wait More", so each fresh batch of vetoes gets the full tolerance.
+
+**A console request never opens the dialog** (owner decisions 2026-12-10). The console's `exit` command (remote console,
+MCP client) and the bare built-in `exit` call `requestStop(EXIT_SUCCESS, StopOrigin::Console)`: a veto is counted (it
+brings the dialog of the user's next close request closer) but the dialog stays shut — it is modal on the main thread,
+which also serves the console and the MCP server, so the caller hung until the user answered a question it had raised.
+The caller forces itself: `exit(force=true)` → `forceStopFromConsole()`, refused while no veto is pending ("call exit
+first"; a stop the application cancelled through `cancelStopRequest()` leaves nothing to force) or younger than
+`ForceQuitMinimumDelay` (the time left is answered), then the same ending as "Force Quit" below.
 ⚠️ Until 2026-10-05 the code did NOT reset it (this paragraph described the intent): after "Wait More" the very next
 close request popped the dialog again at once.
 

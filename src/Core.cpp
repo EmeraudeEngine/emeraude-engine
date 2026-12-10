@@ -1873,6 +1873,12 @@ namespace EmEn
 	void
 	Core::stop (int userExitCode) noexcept
 	{
+		this->requestStop(userExitCode, StopOrigin::User);
+	}
+
+	void
+	Core::requestStop (int userExitCode, StopOrigin origin) noexcept
+	{
 		using namespace PlatformSpecific::Desktop::Dialog;
 
 		/* NOTE: Re-entrancy guard. The force-quit dialog below runs a modal loop that keeps pumping the window events
@@ -1905,6 +1911,15 @@ namespace EmEn
 			if ( !m_firstStopVetoTime.has_value() )
 			{
 				m_firstStopVetoTime = now;
+			}
+
+			/* NOTE: A request of the console or of an MCP client never opens the dialog (owner decision 2026-12-10): the
+			 * dialog is modal on the main thread, which also serves the console and the MCP server, so the caller hung
+			 * until the user answered a question it had raised. Its force-quit is its own: forceStopFromConsole(). The
+			 * veto still counts toward the dialog of the user's next close request. */
+			if ( origin == StopOrigin::Console )
+			{
+				return;
 			}
 
 			/* Below the threshold: just defer. NOTE: Attempts AND time (ForceQuitMinimumDelay): clicks in a row on the
@@ -1949,6 +1964,33 @@ namespace EmEn
 		}
 
 		this->proceedStop();
+	}
+
+	std::optional< std::chrono::seconds >
+	Core::forceStopFromConsole () noexcept
+	{
+		if ( !m_firstStopVetoTime.has_value() )
+		{
+			return std::nullopt;
+		}
+
+		const auto elapsed = std::chrono::duration_cast< std::chrono::seconds >(std::chrono::steady_clock::now() - m_firstStopVetoTime.value());
+
+		if ( elapsed < ForceQuitMinimumDelay )
+		{
+			return ForceQuitMinimumDelay - elapsed;
+		}
+
+		TraceWarning{ClassId} << "A quit is forced from the console " << elapsed.count() << " s after the application refused it.";
+
+		/* NOTE: The same ending as "Force Quit" in the dialog of requestStop(). */
+		this->setAppReadyToQuit(ForceQuitExitCode);
+
+		(void) this->onBeforeCoreStop();
+
+		this->proceedStop();
+
+		return std::chrono::seconds{0};
 	}
 
 	void
@@ -3311,7 +3353,8 @@ namespace EmEn
 				case Console::Controller::Exit :
 					Tracer::info(ClassId, "Stop requested by the console.");
 
-					this->stop();
+					/* NOTE: The bare built-in `exit` of the console: a console request, no force-quit dialog (requestStop()). */
+					this->requestStop(EXIT_SUCCESS, StopOrigin::Console);
 					break;
 
 				case Console::Controller::HardExit :
