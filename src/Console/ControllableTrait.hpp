@@ -53,7 +53,7 @@ namespace EmEn::Console
 	/**
 	 * @brief Interface to register an object controllable with the console.
 	 */
-	class EMEN_API ControllableTrait
+	class EMEN_LEAN_API ControllableTrait
 	{
 		/* NOTE: The console sets and clears m_console (add(), remove(), its destructor). */
 		friend class Controller;

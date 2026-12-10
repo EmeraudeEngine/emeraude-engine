@@ -376,4 +376,11 @@ The genuinely exposed case is the standalone exported RAII holder with no such m
       consumer whose translation units include `windows.h` first, and its `pipelineBarrier()`
       overload failed with `LNK2019` while the DLL exported it. `docs/caution-points.md`,
       "Vulkan — a public name must not be a Windows macro".
-
+- [x] **The console binding surface, promoted to `EMEN_LEAN_API` (2026-12-11)** — an embedding application that
+      registers its own console object (`ControllableTrait` + a typed `bindCommand()`, hence its own MCP tools)
+      instantiates `TypedBinding` in its translation units, which call `CommandResult`, `CommandSignature` and its free
+      functions (`selectArgument`, `missingArgumentError`, `conversionError`, `constraintError`, `convertArgument`),
+      `Parameter` and the trait's out-of-line members: 18 unresolved externals at the application's link (MSVC,
+      LEAN), nothing on Linux and macOS. Promoted: `Console::ControllableTrait`, `CommandResult`, `CommandSignature`
+      and those free functions, `Parameter`, and `Argument` (a command taking a raw argument calls its `as*()`).
+      `MCP::Configuration` needs nothing: an application only calls its inline setters.

@@ -63,7 +63,7 @@ namespace EmEn::Console
 	 * which stores a resolved copy. A default value makes a plain `T` parameter optional:
 	 * `Parameter{"frameCount", "Number of frames.", 5}` on an `int32_t` argument.
 	 */
-	class EMEN_API Parameter final
+	class EMEN_LEAN_API Parameter final
 	{
 		public:
 

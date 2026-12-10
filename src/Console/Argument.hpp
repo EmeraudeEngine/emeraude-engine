@@ -45,7 +45,7 @@ namespace EmEn::Console
 	/**
 	 * @brief The console argument class.
 	 */
-	class EMEN_API Argument final
+	class EMEN_LEAN_API Argument final
 	{
 		public:
 

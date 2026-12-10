@@ -46,7 +46,7 @@ namespace EmEn::Console
 	 * `return CommandResult::json(document).add(Output{Severity::Info, "3 scenes."});`.
 	 * A failure is only produced by error(); adding an Error output to a success does not flip it.
 	 */
-	class EMEN_API CommandResult final
+	class EMEN_LEAN_API CommandResult final
 	{
 		public:
 

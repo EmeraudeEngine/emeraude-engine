@@ -48,7 +48,7 @@ namespace EmEn::Console
 	 * so the declaration cannot drift from the code that runs. It is what the help dump prints
 	 * and what a machine client (MCP) turns into an input schema.
 	 */
-	class EMEN_API CommandSignature final
+	class EMEN_LEAN_API CommandSignature final
 	{
 		public:
 
@@ -147,7 +147,7 @@ namespace EmEn::Console
 	 * @return const Argument *
 	 */
 	[[nodiscard]]
-	EMEN_API const Argument * selectArgument (const Arguments & arguments, size_t index, const Parameter & parameter) noexcept;
+	EMEN_LEAN_API const Argument * selectArgument (const Arguments & arguments, size_t index, const Parameter & parameter) noexcept;
 
 	/**
 	 * @brief Returns the error of a required parameter that received no argument.
@@ -155,7 +155,7 @@ namespace EmEn::Console
 	 * @return std::string
 	 */
 	[[nodiscard]]
-	EMEN_API std::string missingArgumentError (const Parameter & parameter) noexcept;
+	EMEN_LEAN_API std::string missingArgumentError (const Parameter & parameter) noexcept;
 
 	/**
 	 * @brief Returns the error of an argument that does not convert to its parameter's type.
@@ -164,7 +164,7 @@ namespace EmEn::Console
 	 * @return std::string
 	 */
 	[[nodiscard]]
-	EMEN_API std::string conversionError (const Parameter & parameter, const Argument & argument) noexcept;
+	EMEN_LEAN_API std::string conversionError (const Parameter & parameter, const Argument & argument) noexcept;
 
 	/**
 	 * @brief Returns the error of an argument that breaks its parameter's declared constraint.
@@ -173,7 +173,7 @@ namespace EmEn::Console
 	 * @return std::string
 	 */
 	[[nodiscard]]
-	EMEN_API std::string constraintError (const Parameter & parameter, const Argument & argument) noexcept;
+	EMEN_LEAN_API std::string constraintError (const Parameter & parameter, const Argument & argument) noexcept;
 
 	/**
 	 * @brief Returns whether an argument converts to a parameter type.
@@ -191,7 +191,7 @@ namespace EmEn::Console
 	 * @return bool False when the argument does not convert.
 	 */
 	[[nodiscard]]
-	EMEN_API bool convertArgument (const Argument & argument, bool & value) noexcept;
+	EMEN_LEAN_API bool convertArgument (const Argument & argument, bool & value) noexcept;
 
 	/**
 	 * @brief Converts an argument to an integer parameter: an integer, or a float with no fractional part.
@@ -200,7 +200,7 @@ namespace EmEn::Console
 	 * @return bool False when the argument does not convert.
 	 */
 	[[nodiscard]]
-	EMEN_API bool convertArgument (const Argument & argument, int32_t & value) noexcept;
+	EMEN_LEAN_API bool convertArgument (const Argument & argument, int32_t & value) noexcept;
 
 	/**
 	 * @brief Converts an argument to a float parameter: a float or an integer.
@@ -209,7 +209,7 @@ namespace EmEn::Console
 	 * @return bool False when the argument does not convert.
 	 */
 	[[nodiscard]]
-	EMEN_API bool convertArgument (const Argument & argument, float & value) noexcept;
+	EMEN_LEAN_API bool convertArgument (const Argument & argument, float & value) noexcept;
 
 	/**
 	 * @brief Converts an argument to a string parameter: a string, else the text it was parsed from,
@@ -219,7 +219,7 @@ namespace EmEn::Console
 	 * @return bool
 	 */
 	[[nodiscard]]
-	EMEN_API bool convertArgument (const Argument & argument, std::string & value) noexcept;
+	EMEN_LEAN_API bool convertArgument (const Argument & argument, std::string & value) noexcept;
 
 	/**
 	 * @brief Passes an argument to a parameter declared as a raw Argument (any scalar). Never fails.
@@ -228,5 +228,5 @@ namespace EmEn::Console
 	 * @return bool
 	 */
 	[[nodiscard]]
-	EMEN_API bool convertArgument (const Argument & argument, Argument & value) noexcept;
+	EMEN_LEAN_API bool convertArgument (const Argument & argument, Argument & value) noexcept;
 }
