@@ -426,6 +426,12 @@ namespace EmEn::Console
 
 		for ( const auto & output : tempOutputs )
 		{
+			/* NOTE: a deferred result's mark has no text; the fallback before it is the answer here. */
+			if ( output.kind() == OutputKind::Deferred )
+			{
+				continue;
+			}
+
 			if ( output.severity() == Severity::Error || output.severity() == Severity::Fatal )
 			{
 				Tracer::error(ClassId, output.message());

@@ -40,6 +40,8 @@
 
 namespace EmEn::Console
 {
+	class Deferral;
+
 	/**
 	 * @brief What a typed console command returns: success or failure, and its outputs.
 	 * @note Built with the named constructors, then completed with add():
@@ -113,6 +115,15 @@ namespace EmEn::Console
 			 */
 			[[nodiscard]]
 			static CommandResult image (std::filesystem::path filePath, std::string mimeType, std::string description) noexcept;
+
+			/**
+			 * @brief Creates a result that comes later: the deferral's fallback, marked so that a caller that waits
+			 * (an MCP client) holds its answer until Deferral::complete() or the deferral's wait.
+			 * @param deferral A deferral from Deferral::create(), kept by the command to complete it.
+			 * @return CommandResult The fallback's outputs and the mark; an error if the deferral is empty or settled.
+			 */
+			[[nodiscard]]
+			static CommandResult deferred (const Deferral & deferral) noexcept;
 
 			/**
 			 * @brief A result made of a prepared output list, for a report of several lines with mixed

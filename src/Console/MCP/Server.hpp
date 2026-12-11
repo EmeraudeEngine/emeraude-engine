@@ -39,6 +39,7 @@
 
 /* Local inclusions for usages. */
 #include "Configuration.hpp"
+#include "Console/Output.hpp"
 #include "Mutex.hpp"
 #include "Network/HTTPServer.hpp"
 #include "Protocol.hpp"
@@ -190,6 +191,19 @@ namespace EmEn::Console::MCP
 				bool modern{false};
 			};
 
+			/** @brief A tools/call whose command deferred its result (Console::Deferral). Main thread only. */
+			struct WaitingCall
+			{
+				std::weak_ptr< Connection > connection;
+				Json::Value id;
+				std::string toolName;
+				std::shared_ptr< DeferralState > state;
+				/** @brief The deferral's fallback, the answer if the wait runs out. */
+				Outputs fallbackOutputs;
+				bool fallbackSucceeded{false};
+				bool modern{false};
+			};
+
 			/** @brief What a notification stream asked for. Network thread only. */
 			struct Stream
 			{
@@ -255,6 +269,31 @@ namespace EmEn::Console::MCP
 			 */
 			void postAnswer (const std::weak_ptr< Connection > & connection, std::string body) noexcept;
 
+			/**
+			 * @brief Posts a tools/call result to a connection, if it is still open (main thread; the result is built
+			 * on the network thread, where an image output is read and reduced).
+			 * @param connection The connection.
+			 * @param id The request id.
+			 * @param modern Whether the request is of the modern era.
+			 * @param toolName The tool, named in the trace of an invalid UTF-8 output.
+			 * @param succeeded Whether the command succeeded.
+			 * @param outputs The command's outputs [std::move].
+			 */
+			void postToolResult (const std::weak_ptr< Connection > & connection, const Json::Value & id, bool modern, const std::string & toolName, bool succeeded, Outputs outputs) noexcept;
+
+			/**
+			 * @brief Holds a tools/call until its command completes its deferral, or until the deferral's wait runs
+			 * out (main thread).
+			 * @param call The waiting call [std::move].
+			 */
+			void waitForDeferral (WaitingCall call) noexcept;
+
+			/**
+			 * @brief Answers the fallback of every waiting call whose wait ran out, and forgets the answered ones
+			 * (main thread).
+			 */
+			void expireWaitingCalls () noexcept;
+
 			/** @brief The announced identity and instructions (identity sentence, engine text, application supplement).
 			 * Written by the constructor BEFORE the network thread starts, never afterwards: read by both threads
 			 * without a lock. */
@@ -269,6 +308,8 @@ namespace EmEn::Console::MCP
 			std::map< uint64_t, Stream > m_streams;
 			Base::Mutex m_queueMutex;
 			std::vector< PendingRequest > m_pendingRequests EMEN_GUARDED_BY(m_queueMutex);
+			/** @brief The tools/call waiting for a deferred result (main thread). */
+			std::vector< WaitingCall > m_waitingCalls;
 			/** @brief The tool-name refusals last traced (main thread), so each is reported once. */
 			std::vector< std::string > m_reportedRejections;
 			/** @brief The exposure-list paths last traced as covering nothing (main thread), so each is reported once. */

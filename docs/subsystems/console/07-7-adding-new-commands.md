@@ -45,3 +45,12 @@ YourService::onRegisterToConsole () noexcept
 - A lambda capturing a helper returns errors as `CommandResult::error(reason)` — never write into
   a shared `Outputs` (see `src/Act.cpp` `activeCamera`)
 - An argument that is out of range is an **error**, not silently clamped (`temporalCapture(0)`)
+- A command whose outcome comes later (another process, a web page, a job) returns
+  `CommandResult::deferred(deferral)`: an MCP client gets the outcome in the same call, the consoles get the
+  fallback at once. Keep the `Console::Deferral` and call `complete(result)` on the main thread when the work ends
+  (08-7b § Deferred results):
+  ```cpp
+  auto deferral = Console::Deferral::create(std::chrono::seconds{20}, Console::CommandResult::json(R"({"jobId":12,"status":"running"})"));
+  m_waiting.emplace(12, deferral);
+  return Console::CommandResult::deferred(deferral);
+  ```

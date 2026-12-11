@@ -722,6 +722,10 @@ namespace EmEn::Console::MCP
 					}
 				}
 					break;
+
+				case OutputKind::Deferred :
+					/* NOTE: the server strips the mark before it answers; nothing to show. */
+					break;
 			}
 		}
 

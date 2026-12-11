@@ -29,6 +29,9 @@
 /* STL inclusions. */
 #include <iterator>
 
+/* Local inclusions. */
+#include "Deferral.hpp"
+
 namespace EmEn::Console
 {
 	CommandResult::CommandResult (Output output, bool succeeded) noexcept
@@ -90,6 +93,23 @@ namespace EmEn::Console
 	CommandResult::image (std::filesystem::path filePath, std::string mimeType, std::string description) noexcept
 	{
 		return {Output::image(std::move(filePath), std::move(mimeType), std::move(description)), true};
+	}
+
+	CommandResult
+	CommandResult::deferred (const Deferral & deferral) noexcept
+	{
+		const auto & state = deferral.state();
+
+		if ( state == nullptr || state->settled || !state->fallback.has_value() )
+		{
+			return error("Internal error: a command deferred its result without a pending Deferral.");
+		}
+
+		/* NOTE: the fallback is copied: the state keeps it for a caller that waits and then gives up. */
+		auto outputs = state->fallback->outputs();
+		outputs.emplace_back(Output::deferred(state));
+
+		return {std::move(outputs), state->fallback->succeeded()};
 	}
 
 	CommandResult &

@@ -58,6 +58,7 @@ namespace EmEn::Console::RemoteProtocol
 					return "image";
 
 				case OutputKind::Text :
+				case OutputKind::Deferred :
 					break;
 			}
 
@@ -81,6 +82,12 @@ namespace EmEn::Console::RemoteProtocol
 
 			for ( const auto & output : outputs )
 			{
+				/* NOTE: a deferred result's mark has no text; the fallback before it is the answer of this channel. */
+				if ( output.kind() == OutputKind::Deferred )
+				{
+					continue;
+				}
+
 				Json::Value entry{Json::objectValue};
 				entry["severity"] = to_cstring(output.severity());
 				entry["kind"] = kindName(output.kind());

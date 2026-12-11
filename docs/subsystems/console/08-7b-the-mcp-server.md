@@ -111,10 +111,26 @@ The server is the APPLICATION's face, not only the engine's (owner decisions, 20
   checks: absent from both eras' lists, `Unknown tool` to `tools/call`, never part of a collision, and still a console
   command (TCP 7777, the in-app console). A listed path that covers no command is traced (each time the set
   changes), not refused: a node may appear later (a scene's `PostProcess`).
-- **State off the main thread is published, never awaited**: no deferred command result. The publisher writes into
-  a store the main thread owns, a read-only tool reads it; an action answers "accepted" and its outcome is read
-  back through the state tool. A publishing command reached through the console must not become a tool: it is
+- **State off the main thread is published, never awaited by blocking**: the publisher writes into a store the main
+  thread owns, a read-only tool reads it; an action answers "accepted" and its outcome is read back through the
+  state tool — or, for one call that carries the action to its end, through a deferred result (next point). A publishing command reached through the console must not become a tool: it is
   bound `ConsoleOnly` (next point).
+- **Deferred results** (`Console::Deferral`, owner decisions 2026-12-11). A command whose outcome comes later (from
+  another process, a web page, a job) returns `CommandResult::deferred(Deferral::create(wait, fallback))`, keeps the
+  `Deferral` (copies share one state) and calls `complete(result)` on the main thread when the work ends.
+  - **The MCP server waits, without blocking**: `processPendingRequests()` finds the `OutputKind::Deferred` mark the
+    result carries (after the fallback's own outputs), strips it and parks the call (`Server::WaitingCall`); the
+    deferral's listener posts the real result when `complete()` runs, and `expireWaitingCalls()` (each
+    `processPendingRequests()`) answers the **fallback** once `wait` has passed (traced: `answered its fallback`).
+    A `complete()` after that is ignored (it returns false). A command that completes before it returns (the work
+    ended at once) is answered at once with the result. `~Server` detaches the listeners.
+  - **Every other caller gets the fallback at once**: the in-application console and the remote console (TCP) print
+    the fallback's outputs and skip the mark (`Controller::executeCommand()`, `RemoteProtocol::makeResponse()`), so a
+    deferred command answers there exactly as a non-deferred command that returns its fallback.
+  - **The fallback must be useful alone**: it is what a console user sees, and what an MCP client gets after the
+    wait — typically a job id and the tool that reads the outcome later.
+  - The wait counts from `create()` and stays below the clients' own request timeouts (an MCP client gives up on a
+    call it waits for too long). The mark holds a `shared_ptr` to the state; nothing waits on a thread.
 - **A console-only command is not a tool** (`Console::CommandExposure`, owner decision 2026-11-28). The projection
   was "every typed command is a tool"; the publish pattern breaks it: a web page publishes through the console
   (`window.engine.execute("<command>")` in projet-alpha), so the publishing command would be a tool too — a client

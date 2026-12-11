@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -41,6 +42,7 @@
 #include "Console/Argument.hpp"
 #include "Console/Command.hpp"
 #include "Console/Controller.hpp"
+#include "Console/Deferral.hpp"
 #include "Console/MCP/Configuration.hpp"
 #include "Console/Output.hpp"
 #include "CoreTypes.hpp"
@@ -248,6 +250,12 @@ namespace EmEn::Console::MCP
 
 	Server::~Server ()
 	{
+		/* NOTE: a command may complete its deferral after the server is gone: it must not reach it. */
+		for ( const auto & call : m_waitingCalls )
+		{
+			call.state->listener = nullptr;
+		}
+
 		if ( !m_http.isRunning() )
 		{
 			return;
@@ -621,6 +629,8 @@ namespace EmEn::Console::MCP
 			return;
 		}
 
+		this->expireWaitingCalls();
+
 		/* A changed tree (the active scene's PostProcess node, an act switching) is announced once. */
 		if ( const auto revision = Controller::consoleTreeRevision(); revision != m_announcedTreeRevision )
 		{
@@ -744,21 +754,114 @@ namespace EmEn::Console::MCP
 				outputs.emplace_back(Severity::Error, error);
 			}
 
-			/* NOTE: The result is JSON, hence UTF-8: an invalid sequence becomes U+FFFD, and the tool is named so that
-			 * its source defect stays visible (owner decision 2026-10-12). */
-			if ( replaceInvalidUTF8(outputs) )
+			/* A deferred result (Console::Deferral): the answer waits for the command's completion. */
+			if ( const auto markIt = std::ranges::find_if(outputs, [] (const Output & output) { return output.kind() == OutputKind::Deferred; }); markIt != outputs.end() )
 			{
-				TraceWarning{ClassId} << "The tool '" << name << "' answered invalid UTF-8 : each invalid sequence was replaced with U+FFFD. Fix its source.";
+				auto state = markIt->deferralState();
+				outputs.erase(markIt);
+
+				if ( state != nullptr )
+				{
+					this->waitForDeferral(WaitingCall{
+						.connection = request.connection,
+						.id = request.id,
+						.toolName = name,
+						.state = std::move(state),
+						.fallbackOutputs = std::move(outputs),
+						.fallbackSucceeded = succeeded,
+						.modern = request.modern
+					});
+
+					continue;
+				}
 			}
 
-			/* The result is built on the network thread: an image output is read and reduced there, never
-			 * on the main thread between two frames. */
-			m_http.post([connection = request.connection, id = request.id, modern = request.modern, succeeded, toolOutputs = std::move(outputs), announcement = m_announcement] () {
-				if ( auto alive = connection.lock() )
-				{
-					alive->respond(200, "application/json", serialize(makeResult(announcement, id, modern, callResult(succeeded, toolOutputs, modern))), NoStore);
-				}
-			});
+			this->postToolResult(request.connection, request.id, request.modern, name, succeeded, std::move(outputs));
 		}
+	}
+
+	void
+	Server::postToolResult (const std::weak_ptr< Connection > & connection, const Json::Value & id, bool modern, const std::string & toolName, bool succeeded, Outputs outputs) noexcept
+	{
+		/* NOTE: The result is JSON, hence UTF-8: an invalid sequence becomes U+FFFD, and the tool is named so that
+		 * its source defect stays visible (owner decision 2026-10-12). */
+		if ( replaceInvalidUTF8(outputs) )
+		{
+			TraceWarning{ClassId} << "The tool '" << toolName << "' answered invalid UTF-8 : each invalid sequence was replaced with U+FFFD. Fix its source.";
+		}
+
+		/* The result is built on the network thread: an image output is read and reduced there, never
+		 * on the main thread between two frames. */
+		m_http.post([connection, id, modern, succeeded, toolOutputs = std::move(outputs), announcement = m_announcement] () {
+			if ( auto alive = connection.lock() )
+			{
+				alive->respond(200, "application/json", serialize(makeResult(announcement, id, modern, callResult(succeeded, toolOutputs, modern))), NoStore);
+			}
+		});
+	}
+
+	void
+	Server::waitForDeferral (WaitingCall call) noexcept
+	{
+		auto & state = *call.state;
+
+		/* The command completed before it returned (its action ended at once). */
+		if ( state.completed.has_value() )
+		{
+			Outputs outputs;
+			const auto succeeded = state.completed->moveTo(outputs);
+			state.completed.reset();
+
+			this->postToolResult(call.connection, call.id, call.modern, call.toolName, succeeded, std::move(outputs));
+
+			return;
+		}
+
+		if ( state.settled )
+		{
+			this->postToolResult(call.connection, call.id, call.modern, call.toolName, call.fallbackSucceeded, std::move(call.fallbackOutputs));
+
+			return;
+		}
+
+		/* NOTE: the listener runs on the main thread, inside Deferral::complete(). */
+		state.listener = [this, connection = call.connection, id = call.id, modern = call.modern, toolName = call.toolName] (CommandResult result) {
+			Outputs outputs;
+			const auto succeeded = result.moveTo(outputs);
+
+			this->postToolResult(connection, id, modern, toolName, succeeded, std::move(outputs));
+		};
+
+		m_waitingCalls.emplace_back(std::move(call));
+	}
+
+	void
+	Server::expireWaitingCalls () noexcept
+	{
+		if ( m_waitingCalls.empty() )
+		{
+			return;
+		}
+
+		const auto now = std::chrono::steady_clock::now();
+
+		for ( auto & call : m_waitingCalls )
+		{
+			if ( call.state->settled || now < call.state->deadline )
+			{
+				continue;
+			}
+
+			call.state->settled = true;
+			call.state->listener = nullptr;
+
+			TraceInfo{ClassId} << "The tool '" << call.toolName << "' answered its fallback: its result did not come within its wait.";
+
+			this->postToolResult(call.connection, call.id, call.modern, call.toolName, call.fallbackSucceeded, std::move(call.fallbackOutputs));
+		}
+
+		std::erase_if(m_waitingCalls, [] (const WaitingCall & call) {
+			return call.state->settled;
+		});
 	}
 }

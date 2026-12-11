@@ -214,8 +214,13 @@ parameters and the part of the engine it exposes (owner decisions 2026-11-28 and
   (`The announced MCP instructions hold 4174 characters : a client may cut them at 4096 …`).
 - **State that lives off the main thread** (another process, a web page) is PUBLISHED into a store the main thread
   owns, and a read-only tool answers from that store; an action tool posts its request, answers "accepted", and its
-  outcome is read back through the state tool. A command answers synchronously, between two frames: there is no
-  deferred result.
+  outcome is read back through the state tool.
+- **A deferred result (`Console::Deferral`, 2026-12-11)** lets one tool call carry an action that ends elsewhere: the
+  command returns `CommandResult::deferred(deferral)` and later calls `deferral.complete(result)` on the main thread.
+  The MCP server holds that call's answer (the main thread keeps running) until the completion, or until the wait
+  the command chose, after which the client gets the fallback the command gave (e.g. a job id to read later). The
+  in-application console and the remote console never wait: they get the fallback at once. Console doc 08-7b
+  § Deferred results.
 
 **Tools**: one per typed EXPOSED command, aliases merged — 320 on projet-alpha's `coordinates-debug`, 307 with no act
 loaded (2026-12-10; 127 and 108 on 2026-09-27). A command the server cannot expose (a name over the client name's

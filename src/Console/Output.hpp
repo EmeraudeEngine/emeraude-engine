@@ -32,6 +32,7 @@
 /* STL inclusions. */
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -42,6 +43,8 @@
 
 namespace EmEn::Console
 {
+	struct DeferralState;
+
 	/** @brief What an output carries beyond its text. */
 	enum class OutputKind : uint8_t
 	{
@@ -54,7 +57,11 @@ namespace EmEn::Console
 		/** @brief An image FILE on disk (path + MIME type); the message is a one-line description of it.
 		 * The bytes are only read by a channel that shows the image (MCP, reduced there): a text channel
 		 * prints the message and the path, and a screenshot costs nothing more than before. */
-		Image
+		Image,
+		/** @brief The mark of a deferred result (CommandResult::deferred()): no text. A caller that waits (MCP) holds
+		 * its answer until the Deferral completes; every channel that prints skips it and shows the fallback outputs
+		 * that precede it. */
+		Deferred
 	};
 
 	/**
@@ -153,6 +160,34 @@ namespace EmEn::Console
 			 * @brief Returns the image file (empty unless kind() is Image).
 			 * @return const std::filesystem::path &
 			 */
+			/**
+			 * @brief Creates the mark of a deferred result (see CommandResult::deferred()).
+			 * @param state The deferral's shared state [std::move].
+			 * @return Output
+			 */
+			[[nodiscard]]
+			static
+			Output
+			deferred (std::shared_ptr< DeferralState > state) noexcept
+			{
+				Output output{Severity::Info, std::string{}};
+				output.m_kind = OutputKind::Deferred;
+				output.m_deferralState = std::move(state);
+
+				return output;
+			}
+
+			/**
+			 * @brief Returns the deferral's shared state of a Deferred mark (null otherwise).
+			 * @return const std::shared_ptr< DeferralState > &
+			 */
+			[[nodiscard]]
+			const std::shared_ptr< DeferralState > &
+			deferralState () const noexcept
+			{
+				return m_deferralState;
+			}
+
 			[[nodiscard]]
 			const std::filesystem::path &
 			filePath () const noexcept
@@ -241,6 +276,7 @@ namespace EmEn::Console
 			std::string m_mimeType;
 			std::vector< uint8_t > m_bytes;
 			std::filesystem::path m_filePath;
+			std::shared_ptr< DeferralState > m_deferralState;
 			Severity m_severity;
 			OutputKind m_kind{OutputKind::Text};
 	};
