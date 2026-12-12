@@ -9,6 +9,7 @@ Every typed command is also a Model Context Protocol tool, served over Streamabl
 |---|---|
 | `MCP/Protocol.hpp/.cpp` | Everything that is not a socket: tool names, `collectTools()`, `toolDefinition()` (schema from the signature), `jsonToArguments()`, `callResult()` (image reduction), JSON-RPC envelopes, the safe JSON accessors |
 | `MCP/Configuration.hpp/.cpp` | How the application shapes its server (a value given to `Core`'s constructor, 2026-12-10; it replaced `ApplicationGuide`): the client name the tool names are budgeted for, the instructions supplement, the default `Enabled` / `Port`, the exposure allowlist |
+| `MCP/ClientInstaller.hpp/.cpp` | Registers the relay (`tools/mcp-relay/`) with Claude Code / Claude Desktop, on its own thread: § 7c, [`08-7c-the-mcp-relay.md`](08-7c-the-mcp-relay.md) |
 | `MCP/Server.hpp/.cpp` | The MCP protocol on emeraude-base `Network::HTTPServer` (HTTP/1.1, limits, Host / Origin / bearer checks, SSE streams — extracted there 2026-10-04 for resource sharing, base `docs/subsystems/source-tree/24-network-http-server.md`): one endpoint `/mcp`, dual-era dispatch, the main-thread queue, the stream registry by connection id |
 
 **Rules that keep it solid — each one answers a defect found while building it:**
@@ -65,8 +66,9 @@ Every typed command is also a Model Context Protocol tool, served over Streamabl
 
 ### Lifecycle, token and discovery file (2026-12-11)
 
-Owner decisions of 2026-12-11, for an install with no step a user has to understand (the application's own client — a
-`.mcpb` relay for Claude Desktop — finds the server by itself). `Controller::startMCPServer()` /
+Owner decisions of 2026-12-11, for an install with no step a user has to understand: the engine's stdio relay
+(§ 7c, [`08-7c-the-mcp-relay.md`](08-7c-the-mcp-relay.md); a `.mcpb` package was set aside on 2026-12-12 for an
+in-application install button) finds the server through this file. `Controller::startMCPServer()` /
 `stopMCPServer()` are the only two paths; `onInitialize()`, `poll()` and `onTerminate()` call them.
 
 - **A token, always.** An empty `Core/MCP/BearerToken` gets a NEW random one at each start

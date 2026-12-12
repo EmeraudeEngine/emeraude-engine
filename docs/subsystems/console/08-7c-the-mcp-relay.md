@@ -1,0 +1,131 @@
+## 7c. The MCP relay and the client installer (2026-12-12)
+
+An MCP client registers a server once and starts it itself; the application's server (§ 7b) lives only while the
+application runs, on a port and a token that change at every start. Two pieces close that gap, both in the engine
+(owner decisions of 2026-12-12, below). For a human reader: [`docs/schemas/mcp-map.html`](../../schemas/mcp-map.html), the box
+*MCP relay*, the journey *Through the relay* and the card *The relay and its installer*:
+
+- **`emeraude-mcp-relay`** (`tools/mcp-relay/`, CMake target `EmeraudeMCPRelay`, `EXCLUDE_FROM_ALL`, links the base
+  only): a small stdio program the CLIENT starts. It reads the application's discovery file (§ 7b *Lifecycle, token and
+  discovery file*), forwards each message to the running server, and survives the application's restarts.
+- **`Console::MCP::ClientInstaller`** (`src/Console/MCP/ClientInstaller.hpp/.cpp`, owned by `Console::Controller`):
+  registers the relay with Claude Code or Claude Desktop, removes it, reads whether it is there. Driven by three
+  console commands of `Core`, which an application's interface calls (projet-alpha: its "AI Assistants" page).
+
+The application ships the relay beside its binary (`FileSystem::binaryDirectory()`, macOS: `Contents/MacOS` of the
+bundle): the engine builds it only when the application's build asks for the target
+(`add_dependencies(<application> EmeraudeMCPRelay)`).
+
+### The relay
+
+`emeraude-mcp-relay <absolute discovery file> [--name <name>]` (exit 2 on bad arguments, `--help`). The discovery file
+is given as an absolute path at registration (owner decision 2026-12-12: no search, no environment variable).
+
+| File | Role |
+|---|---|
+| `main.cpp` | Arguments (`wmain` on Windows, UTF-16 → UTF-8), the log sink moved to stderr FIRST, `SIGPIPE` ignored, `Relay::run()` |
+| `Endpoint.hpp/.cpp` | `parseDiscovery()`: the file's `url` (http, loopback ONLY — `localhost`, `127.0.0.0/8`, `::1`; anything else refused) and `token`; header values encoded for the modern era (`=?base64?…?=` when not printable ASCII) |
+| `Exchange.hpp/.cpp` | One HTTP exchange with the server on asio (`Connection: close`, idle timeout, a cap on the answer), handlers for headers / body / end; `cancel()` and an idempotent `finish()` |
+| `SSEDecoder.hpp` | WHATWG event-stream parsing (CRLF / LF / CR, multi-line data, comments, a per-event cap) |
+| `StandardStreams.hpp/.cpp` | The stdin reader thread (`Base::Thread`; POSIX `poll` 100 ms, Windows `PeekNamedPipe` on a pipe), one line per message (8 MiB cap), the stdout writer, the stderr log sink |
+| `Relay.hpp/.cpp` | The protocol: forwarding, the answers while the application is away, the presence stream, the polling |
+
+**How it behaves** (owner decision 2026-12-12: a TRANSPARENT bridge for both protocol eras):
+
+- **Forwarding**: each client line is POSTed as is to `/mcp` with the bearer token. Modern era (the message carries
+  `_meta["io.modelcontextprotocol/protocolVersion"]`): `MCP-Protocol-Version`, `Mcp-Method` and, for `tools/call`,
+  `Mcp-Name` are rebuilt from the message. Handshake era: `MCP-Protocol-Version` = the version negotiated by the
+  client's `initialize` (captured from the server's answer). A JSON answer goes back as one line; an event-stream
+  answer event by event; a 202 (notification) sends nothing.
+- **Presence**: while the application runs, the relay holds the handshake era's GET stream open. It carries
+  `notifications/tools/list_changed` (relayed once the client sent `notifications/initialized`) and proves the
+  application alive: the server's keep-alive comment comes every 15 s, 45 s of silence (`StreamIdleTimeout`) = gone.
+- **Away**: the relay reads the discovery file every second (`PollInterval`, owner decision). A client of the handshake
+  era is answered by the relay itself: `initialize` (its own result, the client's version echoed when known, title
+  `<name> (not running)`, instructions saying to start the application), `ping`, an empty `tools/list`, a `tools/call`
+  that answers `isError` with "start the application", `-32601` for anything else. A client of the modern era gets
+  `-32603` "application closed". Each arrival or departure of the application sends
+  `notifications/tools/list_changed` to an initialized client: it reads the list again.
+- **Errors**: a parse error → `-32700` (id null); a batch → `-32600` (refused, as by the server); a connection refused
+  or a 401 → the stream is dropped and the client answered as "away"; a server that closes before answering →
+  `-32603`. A stale token (the discovery file of a crashed run) is reported once ("refused the token… an earlier run?")
+  and kept away until the file changes.
+- **Threads**: ONE io thread runs everything (`Relay::run()`); the stdin reader only posts lines to it. Every handler
+  that captures `this` is queued in the `io_context`, declared first (destroyed last), so none runs after `run()`
+  returned. The relay exits 0 when stdin closes.
+
+⚠️ **Nothing may reach stdout but protocol messages**: the base's default log sink writes Debug / Info / Success to
+STDOUT (base `docs/caution-points.md`); `main()` installs a stderr sink (`sendLogsToStandardError()`) before anything
+else. A program that speaks a protocol on stdout must do the same.
+
+⚠️ **Limitation, accepted (owner decision 2026-12-12)**: a client that connected while the application was down keeps
+the relay's `initialize` answer (its instructions, its title) until it reconnects (`/mcp` in Claude Code); the tools
+arrive through `list_changed`, the application's own instructions do not.
+
+### The installer
+
+**Console commands of `Core`** (`Core.console.cpp`), all `CommandExposure::ConsoleOnly` — an MCP client must not
+register itself, and `claude mcp get` would open a second connection to the very server in the middle of its call:
+
+| Command | Does |
+|---|---|
+| `installMCPClient(client)` | `claude-code` or `claude-desktop`; also asks the MCP server to start (`setMCPEnabled(true)`, owner decision: the relay has nothing to reach otherwise) |
+| `uninstallMCPClient(client)` | removes the registration (the server keeps running) |
+| `mcpClientStatus()` | the registration state of both clients |
+
+`Controller::startMCPClientOperation()` gathers the context on the main thread and starts the operation on the
+installer's own `Base::Thread` (one at a time: a second command is refused "already running"). It returns a
+`Console::Deferral` (wait `DeferralWaitSeconds` = 60 s, fallback `{"status":"running", …}`): the console and TCP 7777
+print the fallback at once. When the operation ends, `Controller::poll()` takes the outcome, completes the deferral
+and notifies **`Controller::MCPClientsChanged`** with the outcome as a JSON `std::string`; `Core` forwards it to the
+application's `onCoreNotification()`. The outcome:
+`{"operation", "client", "name", "ok", "message", "command"?, "status": {"claude-code": {…}, "claude-desktop": {…}}}`,
+each status `{"available", "registered", "current", "message", …}`.
+
+- **The context**: the relay `binaryDirectory()/emeraude-mcp-relay[.exe]` (an install is refused when it is missing);
+  the discovery file ALWAYS the settings-mode one, `configDirectory()/mcp-endpoint.json`, never a `--enable-mcp=PORT`
+  run's file (the registration outlives the run); the name = the server's client name (`Configuration`, else derived
+  from the application name).
+- **Claude Code — through its own CLI, never its files** (owner decision 2026-12-12: `~/.claude.json` is never
+  written). `claude` is looked up in PATH (`Base::findExecutable()`), then in `ClientInstallerContext::claudeKnownLocations`
+  (owner decision 2026-12-12: an application started from a desktop launcher often lacks `~/.local/bin` in its PATH;
+  `Controller` fills them: `~/.local/bin/claude` then `~/.claude/local/claude`, Windows `%USERPROFILE%\.local\bin\claude.exe`;
+  Homebrew's `/opt/homebrew/bin` is not one of them), and run through `Base::runProcess()` (60 s
+  timeout, the installer's stop token). Install = `claude mcp remove --scope user <name>` (its failure ignored) then
+  `claude mcp add --scope user <name> -- <relay> <discovery file> --name <name>`: a re-install REPLACES the entry (the
+  relay may have moved). Status = `claude mcp get <name>`: exit 0 = registered; "current" = its `Command:` line is
+  this relay AND its `Args:` line holds this discovery file (format of Claude Code 2.1). When `claude` is found nowhere
+  — or is npm's `claude.cmd` on Windows, which `runProcess()` refuses (batch files need cmd.exe) — the outcome carries
+  `command`, the line a user runs in a terminal.
+- **Claude Desktop — its configuration file** (`userDirectory()` + `.config/Claude` on Linux, `Library/Application
+  Support/Claude` on macOS, `AppData/Roaming/Claude` on Windows; `claude_desktop_config.json`). The directory missing =
+  Claude Desktop not installed: refused, NOTHING created. A file over 4 MiB, not a JSON object, or whose
+  `mcpServers` is not an object: refused, untouched. Otherwise `mcpServers.<name> = {"command": relay, "args":
+  [discovery file, "--name", name]}` is merged in (other keys and servers kept), the previous file copied byte for byte
+  to `claude_desktop_config.json.bak`, the new one written aside then renamed (`IO::filePutContentsAside`). jsoncpp
+  rewrites the file with sorted keys and tab indentation (owner decision: accepted; values kept). Claude Desktop reads
+  the file at its start: the user restarts it.
+- **Lifetime**: the installer owns its thread (declared last); `Controller::onTerminate()` calls `stop()`: a running
+  `claude` is killed (`ProcessOutcome::Stopped`), the thread joined, the deferral released without completion.
+
+### Verified (2026-12-12, Linux, worktree build on engine add89865 / base 0ad1ea0)
+
+- **Relay, mock bench**: `tools/mcp-relay-bench.py --relay <binary>`, 26 / 26 (away answers, parse error, batch,
+  notification, non-loopback refused, appearance + `list_changed`, byte-for-byte relaying, negotiated version header,
+  modern base64 `Mcp-Name`, an SSE answer on one line, a crash mid-call, a stale token, a restart with a new token, exit
+  0 within 2 s when stdin closes); 8 parallel runs, 8 / 8.
+- **Relay, real application**: `--discovery <test instance's mcp-endpoint-17779.json>`, 3 / 3 (`initialize`,
+  `tools/list` 307 tools, exit with the input).
+- **Installer**: a scratch program calling `ClientInstaller::run()` on scratch paths, with `CLAUDE_CONFIG_DIR` pointing
+  at a scratch directory (Claude Code then reads and writes `$CLAUDE_CONFIG_DIR/.claude.json` only — the user's
+  `~/.claude.json` and Claude Desktop file kept the same SHA-256): 25 / 25 (Desktop: missing directory, creation,
+  merge, `.bak` byte for byte, idempotent re-install, uninstall, four hostile files, an oversized file, a missing
+  relay; Code: real `claude` 2.1.346 install / re-install / another relay = "registered, not current" / uninstall; a
+  stop before the run) and 2 / 2 with `claude` out of PATH (the command handed back); with `claude` out of PATH and
+  given as the LAST known location after a missing path and a non-executable file: 4 / 4 (those two passed over, then
+  status, install and uninstall through it).
+- **Test instance** (window-less, 7780 / 17779, validation layer loaded, 0 `VUID-`): the three commands and their
+  refusals (already running, unknown client, missing argument); `shutdown` while a slow `claude` ran (a fake one
+  sleeping 60 s): killed, exit 0 in 0.63 s.
+- Not run: macOS, Windows (the `wmain`, `PeekNamedPipe` and `.cmd` branches are compiled there first); a real Claude
+  Desktop registration (the only Desktop on the test machine is the user's).

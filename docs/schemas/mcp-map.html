@@ -17,7 +17,7 @@
 	brings what), PATTERNS, CHECKLIST, NOTES. A change to the server's threads, to the tool naming, to the announcement,
 	to the Parameter / CommandResult / CommandHint / CommandExposure contract updates that data in the same session.
 	Code references are SYMBOLS (file + function), never line numbers. The visual language (tokens, layout, drawer) is
-	the lifecycle map's, its stylesheet is copied here. Written from the code on 2026-11-29 (engine develop).
+	the lifecycle map's, its stylesheet is copied here. Written from the code on 2026-12-12 (engine develop, plus the relay and its installer, not yet committed).
 	The update procedure, its checker (every reference, file and symbol, the data's consistency) and its screenshots:
 	the `engine-schemas` skill of the testbed (.claude/skills/engine-schemas/, plan sheet plans/mcp-map.md).
 -->
@@ -309,7 +309,7 @@
 		<h1>Emeraude MCP Map</h1>
 		<p class="muted">How an AI drives a running application through the engine: the MCP server is a projection of
 			the typed console, so what an application declares once is what a human types, what the help prints and what
-			an AI calls. Pick anything: its details open beside it. Written from the code on 2026-11-29; references are
+			an AI calls. Pick anything: its details open beside it. Written from the code on 2026-12-12; references are
 			symbols, search them.</p>
 	</div>
 </header>
@@ -340,16 +340,16 @@
 const NODES = {
 	client: { l: "AI client", sub: "any MCP client", lane: "client", x: 200, y: 58,
 		s: "Any Model Context Protocol client over Streamable HTTP. It learns who the server is and how to use it at connection, lists the tools, calls them. It never sees the console: only tool names, JSON schemas and results.",
-		facts: ["Both protocol eras are served: the 2026-07-28 revision and the earlier handshake era (2025-11-25).", "A client keeps a limited part of the announced instructions: 4096 characters were measured, so what matters comes first.", "The client name plus the tool name must fit 64 characters: the tool names are budgeted for the client name the application declares."],
+		facts: ["Both protocol eras are served: the 2026-07-28 revision and the earlier handshake era (2025-11-25).", "A client keeps a limited part of the announced instructions: 4096 characters were measured, so what matters comes first.", "The client name plus the tool name must fit 64 characters: the tool names are budgeted for the client name the application declares.", "Claude Code and Claude Desktop launch their servers as programs speaking stdio: they start the engine's relay, which speaks HTTP for them (journey \"Through the relay\")."],
 		code: [["docs/ai-runtime-control.md", "The MCP server"]] },
 	http: { l: "HTTP server", sub: "one endpoint: /mcp", lane: "net", x: 300, y: 180,
-		s: "The foundation's HTTP/1.1 server, on its own network thread. Closed by default; loopback by default. It checks the Host and Origin headers and, off loopback, a mandatory bearer token, before anything reaches the protocol.",
-		facts: ["Opened by the setting `Core/MCP/Enabled` (address `127.0.0.1`, port `17778`) or for one run by `--enable-mcp=PORT`.", "Off loopback, `Core/MCP/BearerToken` is mandatory.", "Server-sent event streams carry the notifications."],
-		code: [["src/Console/MCP/Server.cpp", "Server"], ["base:src/Network/HTTPServer.hpp", "HTTPServer"]] },
+		s: "The foundation's HTTP/1.1 server, on its own network thread. Closed by default; loopback by default. It checks the Host and Origin headers and the bearer token before anything reaches the protocol.",
+		facts: ["Opened by the setting `Core/MCP/Enabled` (address `127.0.0.1`, port `17778`), for one run by `--enable-mcp=PORT`, or live by the console-only `Core.setMCPEnabled()`.", "A token always: an empty `Core/MCP/BearerToken` gets a new random one at each start. The discovery file `mcp-endpoint.json`, private, beside the settings, gives the url, the port and the token; it is removed at stop.", "The settings port taken, it listens on a port the system chooses (the discovery file gives it); a test's `--enable-mcp=PORT` is strict.", "Server-sent event streams carry the notifications."],
+		code: [["src/Console/MCP/Server.cpp", "Server"], ["src/Console/Controller.cpp", "Controller::startMCPServer()"], ["base:src/Network/HTTPServer.hpp", "HTTPServer"]] },
 	server: { l: "MCP::Server", sub: "JSON-RPC, two eras", lane: "net", x: 500, y: 180,
 		s: "The protocol itself: it reads a JSON-RPC request and decides where it is answered. What needs no console (who am I, ping, subscriptions) is answered at once on the network thread; what reads the console tree is queued for the main thread.",
-		facts: ["The announcement (identity + instructions) is written once before the server starts, then never again: both threads read it without a lock.", "Client JSON is only read through checked accessors: a wrong type is a refusal, never a crash."],
-		code: [["src/Console/MCP/Server.cpp", "Server::enqueue()"], ["src/Console/MCP/Protocol.cpp", "makeServerInfo()"], ["src/Console/MCP/Protocol.cpp", "composeInstructions()"]] },
+		facts: ["The announcement (identity + instructions) is written once before the server starts, then never again: both threads read it without a lock.", "Client JSON is only read through checked accessors: a wrong type is a refusal, never a crash.", "A deferred result parks its call: it is answered when the deferral completes, or with its fallback once the wait has passed. No thread waits."],
+		code: [["src/Console/MCP/Server.cpp", "Server::enqueue()"], ["src/Console/MCP/Server.cpp", "Server::expireWaitingCalls()"], ["src/Console/MCP/Protocol.cpp", "makeServerInfo()"], ["src/Console/MCP/Protocol.cpp", "composeInstructions()"]] },
 	queue: { l: "Pending requests", sub: "at most 64", lane: "edge", x: 700, y: 255,
 		s: "The ONE hand-off between the two threads. The network thread never touches the console tree: it queues `tools/list` and `tools/call`; the main thread serves the queue once per turn of its loop and posts each answer back.",
 		facts: ["A full queue is a refusal the client sees, not a wait.", "This is why a command always runs on the main thread, between two frames: it may touch any engine state."],
@@ -367,19 +367,23 @@ const NODES = {
 		facts: ["Named JSON arguments are placed at the command's positions; an omitted optional one is a hole read as \"not given\".", "A refusal reads, for instance, `Argument 'frameCount' expects at least 1, got '0'.`", "Nothing is clamped or replaced in silence."],
 		code: [["src/Console/MCP/Protocol.cpp", "jsonToArguments()"], ["src/Console/TypedBinding.hpp", "ParameterTraits"], ["src/Console/Parameter.cpp", "Parameter::accepts()"]] },
 	lambda: { l: "Your command", sub: "the bound callable", lane: "main", x: 1080, y: 445, app: true,
-		s: "The code the engine or the application bound: a callable taking typed arguments and returning a `CommandResult`. It runs on the main thread and answers at once.",
-		facts: ["It returns text (`success`, `info`, `warning`, `error`), a JSON document, or a file (`image`, `binary`).", "There is no deferred result: a long action answers \"accepted\" and its outcome is read back through a state tool."],
-		code: [["src/Console/ControllableTrait.hpp", "bindCommand()"], ["src/Console/CommandResult.hpp", "CommandResult"]] },
+		s: "The code the engine or the application bound: a callable taking typed arguments and returning a `CommandResult`. It runs on the main thread and answers at once, or later through a deferred result.",
+		facts: ["It returns text (`success`, `info`, `warning`, `error`), a JSON document, or a file (`image`, `binary`).", "A deferred result: it returns `CommandResult::deferred(Deferral::create(wait, fallback))` and the work calls `complete(result)` on the main thread. The MCP client gets that result when it comes, or the fallback after the wait; every console gets the fallback at once."],
+		code: [["src/Console/ControllableTrait.hpp", "bindCommand()"], ["src/Console/CommandResult.hpp", "CommandResult"], ["src/Console/Deferral.cpp", "Deferral::create()"]] },
+	relay: { l: "MCP relay", sub: "stdio to HTTP, a process", lane: "client", x: 470, y: 58,
+		s: "A small program of the engine, shipped beside the application's binary. A client that speaks stdio starts it; it finds the running application through the discovery file and forwards every message over HTTP with the token, in both protocol eras.",
+		facts: ["Started as `emeraude-mcp-relay <discovery file> --name <client name>`, registered by the engine's installer (`Core.installMCPClient`).", "It reads the discovery file again at each connection: the port and the token may change at every start of the application.", "While the application is closed it answers by itself in the handshake era (no tools, and a sentence telling to open the application), reads the file every second, and announces `list_changed` when the application is back. A modern-era client gets an \"application closed\" error.", "It refuses a URL that is not loopback. It logs on its standard error only: its standard output is the protocol."],
+		code: [["tools/mcp-relay/Relay.cpp", "Relay::forward()"], ["tools/mcp-relay/Relay.cpp", "Relay::poll()"], ["tools/mcp-relay/Endpoint.hpp", "readDiscoveryFile()"]] },
 	result: { l: "Result builder", sub: "an image is reduced here", lane: "net", x: 900, y: 180,
 		s: "The answer goes back to the network thread, which shapes it for the client. An image result names a FILE: it is read and reduced to at most 1568 pixels here, off the main thread, so a screenshot never costs a frame.",
 		facts: ["An error result is a normal tool result flagged `isError`, with the command's sentence.", "The answer carries its own copy of the announcement: nothing of the server is reached from the posted work."],
 		code: [["src/Console/MCP/Protocol.cpp", "callResult()"], ["src/Console/CommandResult.hpp", "image()"]] }
 };
 
-/* The four journeys. A step: [from, to, title, detail]. */
+/* The five journeys. A step: [from, to, title, detail]. */
 const SCENARIOS = [
 	{ id: "connect", l: "Connect", s: "The client learns who it talks to and how to use it. Answered at once, on the network thread: the console is not involved.", steps: [
-		["client", "http", "`initialize` (or `server/discover`)", "One HTTP POST on `/mcp`. The headers are checked first: Host, Origin, the bearer token off loopback."],
+		["client", "http", "`initialize` (or `server/discover`)", "One HTTP POST on `/mcp`. The headers are checked first: Host, Origin, then the bearer token."],
 		["http", "server", "The request reaches the protocol", "The era is read from the request: both are answered by the same server."],
 		["server", "client", "Identity and instructions", "`serverInfo` is the APPLICATION's name and version; the instructions are the engine's text followed by the application's guide. Both were fixed before the server started."] ] },
 	{ id: "list", l: "List the tools", s: "The tool list is the console tree, read at the moment of the request. It needs the main thread.", steps: [
@@ -398,14 +402,20 @@ const SCENARIOS = [
 		["controller", "tree", "The tool name is found in the tree", "An unknown name, or a console-only command, answers \"unknown tool\"."],
 		["tree", "binding", "Arguments are converted and checked", "Type, arity, bounds, named values. A bad value stops here with a sentence naming the parameter."],
 		["binding", "lambda", "The command runs", "On the main thread, with typed arguments it can trust."],
-		["lambda", "result", "Its result goes to the network thread", "Text, JSON, or a file."],
+		["lambda", "result", "Its result goes to the network thread", "Text, JSON, or a file; a deferred result goes when the work completes, or its fallback after the wait."],
 		["result", "client", "The tool result", "An image is reduced and inlined; an error is flagged, with its sentence."] ] },
 	{ id: "change", l: "The list changes", s: "Tools are not fixed at start: an object that appears brings its tools, an object that goes takes them away.", steps: [
 		["lambda", "tree", "An object registers, or leaves", "For instance the application loads a scene whose controller exposes its own commands."],
 		["tree", "controller", "The tree's revision moves", ""],
 		["controller", "server", "The server sees the new revision", ""],
 		["server", "client", "`notifications/tools/list_changed`", "On every open notification stream."],
-		["client", "http", "The client lists the tools again", "Then the journey \"List the tools\"."] ] }
+		["client", "http", "The client lists the tools again", "Then the journey \"List the tools\"."] ] },
+	{ id: "relay", l: "Through the relay", s: "Claude Code and Claude Desktop start a program and talk to it on stdio. The engine's relay is that program: the server sees ordinary HTTP requests.", steps: [
+		["client", "relay", "A JSON-RPC line on the relay's standard input", "The client started the relay itself, with the discovery file's path as its argument."],
+		["relay", "http", "Re-sent as an HTTP POST, with the token", "The url and the token come from the discovery file; a modern-era request gets its protocol headers recomputed from its body."],
+		["http", "server", "Then the same journeys", "Connect, list, call: nothing differs on the server's side."],
+		["server", "relay", "The answer, or an event stream", "Each message is written as one line on the relay's standard output; its own `GET` stream carries `list_changed`."],
+		["relay", "client", "One line per message", "With the application closed, the relay answers by itself and announces `list_changed` once the application is back."] ] }
 ];
 
 /* One declaration and where each of its parts lands. */
@@ -442,15 +452,16 @@ const READERS = [
 
 /* Who brings what. `side`: engine | app. */
 const FEEDS = [
-	{ id: "server", side: "engine", l: "The server", sub: "transport, security, protocol", s: "A capability of the free runtime: the HTTP endpoint, both protocol eras, the security checks, the notification streams, the graceful shutdown. An application has nothing to write and nothing to start.", api: ["Setting `Core/MCP/Enabled`, `Address`, `Port`, `BearerToken`", "Argument `--enable-mcp=PORT` for one run"], limits: ["Closed by default, loopback by default.", "One endpoint, tools only (no resources, no prompts)."], code: [["src/Console/MCP/Server.cpp", "Server"]] },
+	{ id: "server", side: "engine", l: "The server", sub: "transport, security, protocol", s: "A capability of the free runtime: the HTTP endpoint, both protocol eras, the security checks, the notification streams, the graceful shutdown. An application has nothing to write and nothing to start.", api: ["Setting `Core/MCP/Enabled`, `Address`, `Port`, `BearerToken`", "Argument `--enable-mcp=PORT` for one run", "`Core.setMCPEnabled(enabled)`, console-only: start or stop it live", "The discovery file `mcp-endpoint.json`: url, port, token"], limits: ["Closed by default, loopback by default.", "A token always: a new random one at each start, unless the settings set one.", "The settings port taken, a port the system chooses; `--enable-mcp=PORT` is strict.", "One endpoint, tools only (no resources, no prompts)."], code: [["src/Console/MCP/Server.cpp", "Server"], ["src/Console/Controller.cpp", "Controller::startMCPServer()"]] },
 	{ id: "projection", side: "engine", l: "The projection", sub: "a typed command is a tool", s: "The rule everything follows: there is no MCP API. A typed console command becomes a tool by itself — name, description, schema and annotations are derived from its declaration. Nothing is declared twice, so nothing can drift.", api: ["`bindCommand()` in an object's `onRegisterToConsole()`"], limits: ["Tool names: letters, digits, `_`, `-`, at most 64 − 7 − the client name's length (46 for an 11-character name)."], code: [["src/Console/MCP/Protocol.cpp", "toolDefinition()"]] },
 	{ id: "gate", side: "engine", l: "The gate", sub: "types and constraints, enforced", s: "Every argument is converted and checked before the command runs, the same way for a human and for an AI. An application gets this for each command it binds, without a line of validation.", api: ["`Console::Parameter` and its `titled()`, `atLeast()`, `atMost()`, `amongChoices()`"], limits: ["A faulty DECLARATION is refused when the command is registered, not when it is called."], code: [["src/Console/TypedBinding.hpp", "ParameterTraits"], ["src/Console/CommandSignature.cpp", "CommandSignature::validate()"]] },
 	{ id: "enginetools", side: "engine", l: "The engine's own tools", sub: "renderer, scenes, settings, audio…", s: "Every engine service that binds typed commands is already a set of tools: screenshot, camera, post-processing, settings, statistics. An application starts with a few hundred tools it did not write.", api: ["`help` at any level of the console lists them"], limits: [], code: [["docs/subsystems/console/03-3-built-in-commands.md", "Built-in commands"]] },
-	{ id: "bench", side: "engine", l: "The bench", sub: "a conformance test of a running server", s: "A script that drives a running application's endpoint and checks it: identity, instructions, closed schemas, refusals before execution, declared constraints, hidden commands, streams. Run it after any change of command.", api: ["`tools/mcp-conformance.py --port … --expect-server-name … --expect-hidden-tool …`"], limits: ["It executes read-only tools that need no argument; it writes one screenshot."], code: [["tools/mcp-conformance.py", "main"]] },
+	{ id: "relay", side: "engine", l: "The relay and its installer", sub: "for the clients that speak stdio", s: "Claude Code and Claude Desktop start a local program and talk to it on stdio. The engine ships that program, `emeraude-mcp-relay`, beside the application's binary, and an installer that registers it: through Claude Code's own `claude mcp` command, and by merging Claude Desktop's `claude_desktop_config.json`. The installer runs on its own thread; its command answers later (a deferred result) and the application is notified, for its interface.", api: ["`Core.installMCPClient(client)`, `uninstallMCPClient(client)`, `mcpClientStatus()`, console-only; client `claude-code` or `claude-desktop`", "`Console::Controller::MCPClientsChanged`: the outcome, as JSON"], limits: ["One operation at a time; an install also opens the server.", "`claude` is searched in PATH, then in its installers' usual places; found nowhere, the outcome gives the command to type.", "Claude Desktop must be restarted after a change; its former file is kept as `.bak`."], code: [["src/Console/MCP/ClientInstaller.hpp", "ClientInstaller"], ["src/Console/Controller.cpp", "Controller::startMCPClientOperation()"], ["tools/mcp-relay/Relay.hpp", "Relay"]] },
+	{ id: "bench", side: "engine", l: "The bench", sub: "a conformance test of a running server", s: "A script that drives a running application's endpoint and checks it: identity, instructions, closed schemas, refusals before execution, declared constraints, hidden commands, streams. Run it after any change of command.", api: ["`tools/mcp-conformance.py --discovery <file> --expect-client-name … --expect-hidden-tool …`"], limits: ["It executes read-only tools that need no argument; it writes one screenshot."], code: [["tools/mcp-conformance.py", "main"]] },
 	{ id: "identity", side: "app", l: "Its identity", sub: "name and version", s: "The server answers in the APPLICATION's name: the client reads the application's name and version, with the engine cited in the title. It comes from the identification the application already gives the engine: nothing new to write.", api: ["`Identification`, given to the engine's `Core` at construction"], limits: [], code: [["src/Identification.hpp", "Identification"], ["src/Console/MCP/Protocol.cpp", "makeServerInfo()"]] },
 	{ id: "guide", side: "app", l: "Its configuration", sub: "name, guide, defaults, exposure", s: "A value the application builds with chained setters: the name clients register it under (it budgets the tool names), a short text added after the engine's instructions (what the application is, which tool to call first, what an AI should not do: the only prose an AI receives without asking), its default port and state, and the allowlist of the engine's branches and commands it exposes. Its own objects are always tools.", api: ["`Console::MCP::Configuration`, the last argument of `Core`'s constructor: `setClientName()`, `setGuide()`, `setEnabledByDefault()`, `setDefaultPort()`, `expose()`"], limits: ["Client name: 1 to 24 characters of letters, digits, `_`, `-`.", "Guide: at most 4096 bytes; over it, the guide is refused as a whole.", "It must be a constructor argument: the server starts inside `Core`'s constructor, before the application's own code runs.", "A client may cut the whole announcement at 4096 characters: the essential first."], code: [["src/Console/MCP/Configuration.hpp", "Configuration"], ["src/Console/MCP/Server.cpp", "announcedInstructions()"], ["src/Console/MCP/Protocol.cpp", "collectTools()"]] },
 	{ id: "objects", side: "app", l: "Its objects", sub: "one per domain, in the tree", s: "A class that takes the controllable trait becomes an object of the console tree. Registered at the root it is a namespace of its own (its name starts its tools' names); registered under another object it is a part of it. Leaving the tree removes its tools.", api: ["`Console::ControllableTrait`", "`registerToConsole(controller)` at the root, `registerToObject(parent)` below"], limits: ["The object must leave the tree before it dies; its registration is tied to its lifetime."], code: [["src/Console/ControllableTrait.hpp", "registerToObject()"]] },
-	{ id: "commands", side: "app", l: "Its commands", sub: "the verbs of its domain", s: "Each action and each readable state of the application is one typed command: a name, a description, its parameters, a callable, a hint. This is where the application's knowledge goes — and it is the only place.", api: ["`bindCommand(name, description, {parameters}, callable, hints, exposure)`", "`Console::CommandResult::success()` / `error()` / `json()` / `image()`"], limits: ["The callable runs on the main thread and answers at once."], code: [["src/Console/ControllableTrait.hpp", "bindCommand()"], ["docs/subsystems/console/07-7-adding-new-commands.md", "Adding New Commands"]] },
+	{ id: "commands", side: "app", l: "Its commands", sub: "the verbs of its domain", s: "Each action and each readable state of the application is one typed command: a name, a description, its parameters, a callable, a hint. This is where the application's knowledge goes — and it is the only place.", api: ["`bindCommand(name, description, {parameters}, callable, hints, exposure)`", "`Console::CommandResult::success()` / `error()` / `json()` / `image()`", "`Console::CommandResult::deferred(Console::Deferral::create(wait, fallback))` for an outcome that comes later"], limits: ["The callable runs on the main thread; it answers at once, or later through a deferral, within the client's own timeout."], code: [["src/Console/ControllableTrait.hpp", "bindCommand()"], ["docs/subsystems/console/07-7-adding-new-commands.md", "Adding New Commands"]] },
 	{ id: "published", side: "app", l: "Its published state", sub: "what lives off the main thread", s: "State owned elsewhere (a web page, another process, a worker) cannot be asked for inside a command. Its owner PUBLISHES it into a store the main thread owns; a read-only command reads the store. The publishing command is bound console-only.", api: ["A publishing command with `Console::CommandExposure::ConsoleOnly`", "A read-only command returning `CommandResult::json()`"], limits: ["What is published is application DATA: validate it like any input."], code: [["src/Console/Types.hpp", "CommandExposure"]] }
 ];
 
@@ -462,8 +473,10 @@ const PATTERNS = [
 		seq: { actors: ["AI", "Server", "Object"], arrows: [[2, 1, "registers", "app"], [1, 0, "list_changed", "back"], [0, 1, "tools/list"], [0, 2, "its tools"]] } },
 	{ id: "catalogue", l: "One generic tool and a catalogue", s: "When there are many similar things, each with its own options, do not make one tool per thing: one command lists them with everything a client needs (name, type, default, accepted values of each option), one generic command acts on any of them by name.", when: "Dozens of items; the tool list must stay small — many clients struggle past a few hundred tools.",
 		seq: { actors: ["AI", "list…", "load…"], arrows: [[0, 1, "list"], [1, 0, "items + their options", "back"], [0, 2, "load(item, \"name=value\")"], [2, 0, "refused, or done", "back"]] } },
-	{ id: "publish", l: "Publish, then read", s: "For state the main thread does not own. The owner publishes on each change; an AI reads the last published state through a read-only tool. An action that reaches the owner answers \"accepted\": its outcome is read back the same way.", when: "A web page, a helper process, anything asynchronous. There is no deferred command result.",
+	{ id: "publish", l: "Publish, then read", s: "For state the main thread does not own. The owner publishes on each change; an AI reads the last published state through a read-only tool. An action that reaches the owner answers \"accepted\" and its outcome is read back the same way, or it carries the action to its end with a deferred result (\"Answer later\").", when: "A web page, a helper process, anything asynchronous whose state must stay readable.",
 		seq: { actors: ["Owner", "Store", "AI"], arrows: [[0, 1, "publish (console-only)", "app"], [2, 1, "getState"], [1, 2, "last state", "back"]] } },
+	{ id: "later", l: "Answer later", s: "An action that ends elsewhere (another process, a web page, a job) returns a deferred result: the command keeps a `Console::Deferral`, starts the work and returns; the work calls `complete(result)` on the main thread. The MCP client waits for that result while no thread blocks, and gets the fallback if the wait passes. Every console gets the fallback at once.", when: "One call should carry an action to its end, within the client's own timeout. The engine's client installer answers this way.",
+		seq: { actors: ["AI", "Command", "Work"], arrows: [[0, 1, "tools/call"], [1, 2, "start", "app"], [2, 1, "complete(result)", "app"], [1, 0, "result, or fallback", "back"]] } },
 	{ id: "actions", l: "Named actions", s: "Something bound to a key or a button gets an identifier and a description where it is registered. One command lists the actions, one runs an action by its identifier: an AI does what the key does, without a keyboard, and knows what it is doing.", when: "Interactive behaviour that only existed as key bindings.",
 		seq: { actors: ["AI", "listActions", "runAction"], arrows: [[0, 1, "list"], [1, 0, "ids + descriptions", "back"], [0, 2, "run(id)"]] } },
 	{ id: "consoleonly", l: "Console-only", s: "A command the application needs for itself but that would mislead or endanger if an AI called it: bound console-only, it stays out of every tool list.", when: "Publishing commands, internal plumbing. Not a security boundary.",
@@ -481,17 +494,22 @@ const CHECKLIST = [
 	["Decide what changes at run time", "Choose a pattern for each: an object that comes and goes, or a generic tool with its catalogue.", "The tool list stays small and true.", "projection"],
 	["Publish what you do not own", "Web pages and asynchronous parts publish their state; a read-only tool reads it.", "An AI sees the interface a human sees.", "published"],
 	["Hide what must not be a tool", "Bind the plumbing console-only.", "No misleading tool.", "published"],
+	["Offer the install", "A button of the interface calls `Core.installMCPClient` for Claude Code and Claude Desktop and shows the outcome it is notified of.", "A user connects an AI assistant without a terminal.", "relay"],
 	["Run the bench", "With the application's name and its hidden commands as expectations.", "Proof that the server says what you meant.", "bench"]
 ];
 
 /* What is set aside, and the traps. kind: aside | trap. */
 const NOTES = [
-	["aside", "No deferred result", "A command answers at once, on the main thread. There is no way to answer later: a long action answers \"accepted\" and is followed through a state tool. Progress notifications for long calls were set aside with it."],
+	["aside", "No progress notifications", "A deferred call answers once: at its end, or with its fallback when its wait passes. Progress notifications for long calls were set aside."],
+	["aside", "No .mcpb package", "Claude Desktop's extension package was set aside: the application registers the relay itself, from a button calling `Core.installMCPClient`."],
 	["aside", "Tools only", "No MCP resources (read-only state without a tool call) and no prompts. State is a read-only tool."],
 	["aside", "No output schema", "A tool's result is not described by a schema: the description says what it returns."],
 	["trap", "A name that does not fit is not a tool", "64 characters for `mcp__<client name>__<tool>`: the budget follows the declared client name. The list reports the rejected commands; the bench fails on one."],
 	["trap", "A broken stream loses the request in flight", "The protocol has no resumption: a long command must stay safe to run again, or be cut into a start and a state."],
 	["trap", "Console-only is not security", "It hides a command from the tool list. The local console, the remote console and any script holding the console still run it."],
+	["trap", "The token changes at every start", "Unless the settings set one. A client registered with a URL and an `Authorization` header breaks at the next launch: register the relay, which reads the discovery file each time."],
+	["trap", "A deferred call has a wait", "It counts from `Deferral::create()` and must stay below the client's own request timeout. After it the client has the fallback, and a later `complete()` is ignored."],
+	["trap", "Claude Desktop reads its configuration at start", "After an install or a removal it must be restarted. The rewritten file keeps every value but not its layout; the former file is kept as `.bak`."],
 	["trap", "The guide is cut by the client", "The engine announces the whole text; a client may keep only its beginning. Put what matters first."]
 ];
 
@@ -550,18 +568,20 @@ function renderDrawer () {
 
 /* ---- View: the path of a call ---- */
 const NODE_W = 156, NODE_H = 46;
-function edgePath (a, b) {
+/* `offset`: a shift to the left of the a → b direction, for a journey that goes both ways between the same boxes. */
+function edgePath (a, b, offset = 0) {
 	const A = NODES[a], B = NODES[b];
 	const dx = B.x - A.x, dy = B.y - A.y;
 	/* Leave and enter through the box sides that face each other. */
 	const horizontal = Math.abs(dx) * NODE_H > Math.abs(dy) * NODE_W;
 	const ax = horizontal ? A.x + Math.sign(dx) * NODE_W / 2 : A.x, ay = horizontal ? A.y : A.y + Math.sign(dy) * NODE_H / 2;
 	const bx = horizontal ? B.x - Math.sign(dx) * (NODE_W / 2 + 6) : B.x, by = horizontal ? B.y : B.y - Math.sign(dy) * (NODE_H / 2 + 6);
-	return { d: `M${ax},${ay} L${bx},${by}`, mx: (ax + bx) / 2, my: (ay + by) / 2 };
+	const length = Math.hypot(bx - ax, by - ay) || 1, ox = (by - ay) / length * offset, oy = -(bx - ax) / length * offset;
+	return { d: `M${ax + ox},${ay + oy} L${bx + ox},${by + oy}`, mx: (ax + bx) / 2 + ox, my: (ay + by) / 2 + oy };
 }
 function pathSVG () {
 	const sc = SCENARIOS.find(s => s.id === state.scenario);
-	const lanes = [["client", 20, 84, "AI client"], ["net", 112, 136, "The server's network thread"], ["main", 300, 190, "The engine's main thread"]];
+	const lanes = [["client", 20, 84, "Outside the application"], ["net", 112, 136, "The server's network thread"], ["main", 300, 190, "The engine's main thread"]];
 	let s = `<svg viewBox="0 0 1180 500" style="width:100%;min-width:880px;height:auto" role="img" aria-label="The path of a call across the client, the network thread and the main thread">
 		<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
 	lanes.forEach(([id, y, h, label], i) => {
@@ -571,7 +591,7 @@ function pathSVG () {
 	const seen = new Set();
 	SCENARIOS.forEach(o => o.steps.forEach(([a, b]) => { const k = a + ">" + b; if ( !seen.has(k) ) { seen.add(k); s += `<path class="p-edge" d="${edgePath(a, b).d}" marker-end="url(#arr)"/>`; } }));
 	sc.steps.forEach(([a, b], i) => {
-		const e = edgePath(a, b);
+		const e = edgePath(a, b, sc.steps.some(([x, y]) => x === b && y === a) ? 9 : 0);
 		s += `<path class="p-edge on" data-step="${i}" d="${e.d}" marker-end="url(#arr)"/><g class="clickable" data-step="${i}"><circle class="p-num" data-step="${i}" cx="${e.mx}" cy="${e.my}" r="10"/><text class="p-num-text" x="${e.mx}" y="${e.my + 3.5}" text-anchor="middle">${i + 1}</text></g>`;
 	});
 	const used = new Set(sc.steps.flatMap(([a, b]) => [a, b]));
@@ -584,7 +604,7 @@ function pathSVG () {
 }
 function renderPath () {
 	const sc = SCENARIOS.find(s => s.id === state.scenario);
-	view.innerHTML = `<div class="view-head"><h2>Path of a call</h2><p class="muted">Four journeys through the same machine. The server's network thread speaks the protocol; the engine's main thread owns the console. One queue joins them. Amber boxes are the plug points an application fills.</p></div>
+	view.innerHTML = `<div class="view-head"><h2>Path of a call</h2><p class="muted">Five journeys through the same machine. The server's network thread speaks the protocol; the engine's main thread owns the console. One queue joins them. Amber boxes are the plug points an application fills.</p></div>
 		<div class="card pad"><div class="toolbar" role="group" aria-label="Journey">${SCENARIOS.map(s => `<button class="btn" data-scenario="${s.id}" aria-pressed="${s.id === state.scenario}">${esc(s.l)}</button>`).join("")}</div>
 			<div class="caption"><span>${md(sc.s)}</span></div></div>
 		<div class="card scroll">${pathSVG()}</div>
@@ -633,7 +653,7 @@ function seqSVG (seq) {
 	return s + "</svg>";
 }
 function renderPatterns () {
-	view.innerHTML = `<div class="view-head"><h2>Patterns</h2><p class="muted">Six ways an application answers the same question: how does an AI reach something that is not a fixed list of commands? Solid arrows are calls, dashed ones are answers, amber ones are the application acting by itself.</p></div>
+	view.innerHTML = `<div class="view-head"><h2>Patterns</h2><p class="muted">Seven ways an application answers the same question: how does an AI reach something that is not a fixed list of commands, or that ends later? Solid arrows are calls, dashed ones are answers, amber ones are the application acting by itself.</p></div>
 		<div class="pat-grid">${PATTERNS.map(p => `<button class="pat" data-pattern="${p.id}" aria-pressed="false"><b>${esc(p.l)}</b>${seqSVG(p.seq)}<p>${md(p.when)}</p></button>`).join("")}</div>`;
 	highlight();
 }

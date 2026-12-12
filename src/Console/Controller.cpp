@@ -26,9 +26,13 @@
 
 #include "Controller.hpp"
 
+/* Project configuration. */
+#include "emeraude_platform.hpp"
+
 /* STL inclusions. */
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <filesystem>
 #include <ranges>
 #include <sstream>
@@ -41,12 +45,15 @@
 #include "json/json.h"
 
 /* Local inclusions. */
+#include "Any.hpp"
 #include "Arguments.hpp"
 #include "BlobTrait.hpp"
 #include "Console/Argument.hpp"
 #include "Console/Command.hpp"
 #include "Console/CommandSignature.hpp"
 #include "Console/ControllableTrait.hpp"
+#include "Console/Deferral.hpp"
+#include "Console/MCP/ClientInstaller.hpp"
 #include "Console/MCP/Configuration.hpp"
 #include "Console/MCP/Server.hpp"
 #include "Console/Output.hpp"
@@ -442,6 +449,9 @@ namespace EmEn::Console
 		/* The MCP server first: its pending requests reference the console tree cleared below. */
 		this->stopMCPServer();
 
+		/* An MCP client operation in flight is stopped (a running 'claude' is killed); its deferral is never completed. */
+		m_MCPClientInstaller.stop();
+
 		if ( m_remoteListener != nullptr )
 		{
 			m_remoteListener.reset();
@@ -619,6 +629,96 @@ namespace EmEn::Console
 		}
 	}
 
+	CommandResult
+	Controller::startMCPClientOperation (MCP::ClientOperation operation, std::optional< MCP::Client > client) noexcept
+	{
+		if ( operation != MCP::ClientOperation::Status && !client.has_value() )
+		{
+			return CommandResult::error("An install or an uninstall names its client: claude-code or claude-desktop.");
+		}
+
+		if ( m_MCPClientInstaller.isBusy() )
+		{
+			return CommandResult::error("An MCP client operation is already running: wait for its outcome.");
+		}
+
+		const auto & fileSystem = m_primaryServices.fileSystem();
+
+		MCP::ClientInstallerContext context;
+		context.relay = fileSystem.binaryDirectory() / ( std::string{MCP::ClientInstaller::RelayName} + ( IsWindows ? ".exe" : "" ) );
+
+		/* NOTE: always the file of the instance that follows the settings, never a --enable-mcp=PORT one (owner decision
+		 * 2026-12-12): the registration outlives this run. */
+		context.discoveryFile = fileSystem.configDirectory() / MCPDiscoveryFilename;
+
+		/* NOTE: Claude Desktop's configuration directory (macOS and Windows: Anthropic's documented locations; Linux has
+		 * no official build, ~/.config/Claude is the community one). */
+		context.claudeDesktopConfigFile = fileSystem.userDirectory();
+
+		if constexpr ( IsMacOS )
+		{
+			context.claudeDesktopConfigFile /= "Library";
+			context.claudeDesktopConfigFile /= "Application Support";
+		}
+		else if constexpr ( IsWindows )
+		{
+			context.claudeDesktopConfigFile /= "AppData";
+			context.claudeDesktopConfigFile /= "Roaming";
+		}
+		else
+		{
+			context.claudeDesktopConfigFile /= ".config";
+		}
+
+		context.claudeDesktopConfigFile /= "Claude";
+		context.claudeDesktopConfigFile /= "claude_desktop_config.json";
+
+		/* NOTE: where Claude Code's installers put `claude` (owner decision 2026-12-12): the native installer's
+		 * ~/.local/bin, then the older ~/.claude/local; never an npm script on Windows (.cmd, refused). */
+		if constexpr ( IsWindows )
+		{
+			context.claudeKnownLocations.emplace_back(fileSystem.userDirectory() / ".local" / "bin" / "claude.exe");
+		}
+		else
+		{
+			context.claudeKnownLocations.emplace_back(fileSystem.userDirectory() / ".local" / "bin" / "claude");
+			context.claudeKnownLocations.emplace_back(fileSystem.userDirectory() / ".claude" / "local" / "claude");
+		}
+
+		context.relay.make_preferred();
+		context.discoveryFile.make_preferred();
+		context.claudeDesktopConfigFile.make_preferred();
+
+		for ( auto & location : context.claudeKnownLocations )
+		{
+			location.make_preferred();
+		}
+
+		/* NOTE: the name the server announces (MCP::Server's resolution, without its trace). */
+		const auto & declaredName = m_MCPConfiguration.clientName();
+		context.name = MCP::Configuration::isValidClientName(declaredName) ? declaredName : MCP::Configuration::clientNameFrom(m_identification.applicationName());
+
+		if ( operation == MCP::ClientOperation::Install )
+		{
+			this->setMCPEnabled(true);
+		}
+
+		Json::Value running{Json::objectValue};
+		running["operation"] = MCP::to_cstring(operation);
+		running["client"] = client.has_value() ? MCP::to_cstring(*client) : "all";
+		running["status"] = "running";
+		running["note"] = "The outcome is notified when it ends; Core.mcpClientStatus() reads it again.";
+
+		auto deferral = Deferral::create(std::chrono::seconds{MCP::ClientInstaller::DeferralWaitSeconds}, CommandResult::json(FastJSON::stringify(running)));
+
+		if ( !m_MCPClientInstaller.start(operation, client, std::move(context), deferral) )
+		{
+			return CommandResult::error("The MCP client operation could not start (see the log).");
+		}
+
+		return CommandResult::deferred(deferral);
+	}
+
 	void
 	Controller::poll () noexcept
 	{
@@ -645,6 +745,14 @@ namespace EmEn::Console
 			{
 				this->stopMCPServer();
 			}
+		}
+
+		/* NOTE: completed before the MCP server's pending requests are processed: a waiting tools/call answers this cycle. */
+		if ( auto finished = m_MCPClientInstaller.takeFinished(); finished.has_value() )
+		{
+			static_cast< void >(finished->deferral.complete(CommandResult::json(finished->outcome)));
+
+			this->notify(MCPClientsChanged, std::move(finished->outcome));
 		}
 
 		if ( m_MCPServer != nullptr )

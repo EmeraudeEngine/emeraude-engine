@@ -178,8 +178,21 @@ the token left out:
 claude mcp add --transport http MyApplication http://127.0.0.1:17778/mcp --header "Authorization: Bearer <token>"
 ```
 ⚠️ A random token changes at each start of the server: a registration with a copied token stops working at the next
-launch. Set `Core/MCP/BearerToken` for a fixed one, or use a client that reads the discovery file (an application may
-ship one, e.g. a relay in a Claude Desktop extension).
+launch. Set `Core/MCP/BearerToken` for a fixed one, or — the normal way since 2026-12-12 — register the engine's
+**stdio relay**, which reads the discovery file at each connection and survives the application's restarts:
+
+**Registering through the relay** (2026-12-12; mechanism: `docs/subsystems/console/08-7c-the-mcp-relay.md`). An
+application that ships `emeraude-mcp-relay` beside its binary registers it from its own interface through three
+console commands (console only, not MCP tools): `Core.installMCPClient("claude-code" | "claude-desktop")` (also starts
+the server), `Core.uninstallMCPClient(…)`, `Core.mcpClientStatus()`. They answer `{"status":"running"}` at once; the
+outcome comes to the application as `Console::Controller::MCPClientsChanged` (a JSON string). Claude Code is registered
+through `claude mcp add --scope user <client name> -- <relay> <configuration directory>/mcp-endpoint.json --name <client
+name>` (run by the engine; `claude` is searched in PATH, then in `~/.local/bin` and `~/.claude/local`; found nowhere, the outcome hands that line to the user); Claude Desktop through
+its `claude_desktop_config.json` (merged, the former file kept as `.bak`, refused when Claude Desktop is not
+installed). By hand, the same `claude mcp add` line works from a terminal.
+⚠️ To try an install without touching the user's Claude Code configuration, start the application with
+`CLAUDE_CONFIG_DIR=<scratch directory>`: Claude Code then reads and writes `<scratch directory>/.claude.json` only
+(verified 2026-12-12, Claude Code 2.1.346). There is no such switch for Claude Desktop's file.
 The client name is the CLIENT's label, not the `serverInfo` the server announces. Claude Code calls a tool
 `mcp__<client name>__<tool>`, which must fit 64 characters: the server budgets its tool names for the name the
 application declares (`64 − 7 − its length`: 44 for `MyApplication`). An application that declares none gets a name

@@ -49,6 +49,8 @@
 
 /* Local inclusions for usages. */
 #include "Hash/FNV1a.hpp"
+#include "CommandResult.hpp"
+#include "MCP/ClientInstaller.hpp"
 #include "MCP/Configuration.hpp"
 #include "MCP/Server.hpp"
 #include "Output.hpp"
@@ -99,6 +101,9 @@ namespace EmEn::Console
 			{
 				Exit,
 				HardExit,
+				/** @brief An MCP client operation ended (startMCPClientOperation()); the data is its outcome, a JSON
+				 * std::string: {"operation", "client", "ok", "message", "command"?, "status": {"claude-code": …}}. */
+				MCPClientsChanged,
 				/* Enumeration boundary. */
 				MaxEnum
 			};
@@ -337,6 +342,20 @@ namespace EmEn::Console
 			}
 
 			/**
+			 * @brief Starts an operation on the MCP clients the relay is registered with: install, uninstall, status
+			 * (MCP::ClientInstaller, owner decisions 2026-12-12).
+			 * @note Main thread only. The operation runs on the installer's thread; its outcome completes the returned
+			 * deferral (an MCP caller waits up to MCP::ClientInstaller::DeferralWaitSeconds) and is notified as
+			 * MCPClientsChanged by poll(). An install also asks the MCP server to start (setMCPEnabled(true)): the relay
+			 * has nothing to reach otherwise.
+			 * @param operation What to do.
+			 * @param client The client; nothing for a status of both (an install or uninstall needs one).
+			 * @return CommandResult A deferred result, or an error when an operation already runs.
+			 */
+			[[nodiscard]]
+			CommandResult startMCPClientOperation (MCP::ClientOperation operation, std::optional< MCP::Client > client) noexcept;
+
+			/**
 			 * @brief Returns whether the MCP server is running.
 			 * @note Main thread only.
 			 * @return bool
@@ -510,6 +529,8 @@ namespace EmEn::Console
 			std::unique_ptr< RemoteListener > m_remoteListener;
 			/** @brief The MCP server (Core/MCP/Enabled), independent of the TCP console. */
 			std::unique_ptr< MCP::Server > m_MCPServer;
+			/** @brief The registration of the relay with the MCP clients (one operation at a time, its own thread). */
+			MCP::ClientInstaller m_MCPClientInstaller;
 			/** @brief The port given by --enable-mcp=PORT: the server always opens there, on loopback, with no fallback. */
 			std::optional< uint16_t > m_MCPArgumentPort;
 			/** @brief The discovery file written for the running server, and what was written in it. */

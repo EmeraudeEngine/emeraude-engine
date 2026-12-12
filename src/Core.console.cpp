@@ -44,6 +44,7 @@
 /* Local inclusions. */
 #include "Console/CommandResult.hpp"
 #include "Console/Controller.hpp"
+#include "Console/MCP/ClientInstaller.hpp"
 #include "Console/Output.hpp"
 #include "Console/Parameter.hpp"
 #include "Console/Types.hpp"
@@ -90,6 +91,42 @@ namespace EmEn
 					"The MCP server starts on the next cycle; remoteConsoleStatus() then gives its endpoint and discovery file." :
 					"The MCP server stops on the next cycle; its clients are disconnected and the discovery file is removed.");
 			}, Console::CommandHint::None, Console::CommandExposure::ConsoleOnly);
+
+		/* NOTE: console only, like setMCPEnabled(): registering a client opens the door, and an MCP client calling the status
+		 * would have `claude mcp get` start a second connection to this very server in the middle of its call. */
+		this->bindCommand("installMCPClient", "Registers this application's MCP relay with an MCP client (claude-code: through `claude mcp add --scope user`; claude-desktop: its configuration file, the former one kept as .bak) and starts the MCP server. The outcome comes when the operation ends (seconds).",
+			{
+				{"client", "claude-code or claude-desktop."}
+			},
+			[this] (const std::string & client) {
+				const auto parsed = Console::MCP::clientFrom(client);
+
+				if ( !parsed.has_value() )
+				{
+					return Console::CommandResult::error("Unknown MCP client '" + client + "': claude-code or claude-desktop.");
+				}
+
+				return m_consoleController.startMCPClientOperation(Console::MCP::ClientOperation::Install, parsed);
+			}, Console::CommandHint::None, Console::CommandExposure::ConsoleOnly);
+
+		this->bindCommand("uninstallMCPClient", "Removes this application's MCP relay from an MCP client (the MCP server keeps running). The outcome comes when the operation ends.",
+			{
+				{"client", "claude-code or claude-desktop."}
+			},
+			[this] (const std::string & client) {
+				const auto parsed = Console::MCP::clientFrom(client);
+
+				if ( !parsed.has_value() )
+				{
+					return Console::CommandResult::error("Unknown MCP client '" + client + "': claude-code or claude-desktop.");
+				}
+
+				return m_consoleController.startMCPClientOperation(Console::MCP::ClientOperation::Uninstall, parsed);
+			}, Console::CommandHint::None, Console::CommandExposure::ConsoleOnly);
+
+		this->bindCommand("mcpClientStatus", "Returns, as JSON, whether this application's MCP relay is registered with Claude Code and Claude Desktop (seconds: runs `claude mcp get`).", [this] () {
+			return m_consoleController.startMCPClientOperation(Console::MCP::ClientOperation::Status, std::nullopt);
+		}, Console::CommandHint::ReadOnly, Console::CommandExposure::ConsoleOnly);
 
 		this->bindCommand("restartRemoteConsole", "Moves the remote console to another endpoint on the next cycle (this connection is closed).",
 			{

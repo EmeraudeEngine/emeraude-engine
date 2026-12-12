@@ -533,6 +533,25 @@ endif ()
 add_executable(EmeraudeTextureBake EXCLUDE_FROM_ALL ${CMAKE_CURRENT_SOURCE_DIR}/tools/texture-bake/TextureBake.cpp ${CMAKE_CURRENT_SOURCE_DIR}/tools/texture-bake/MaterialBake.cpp)
 target_link_libraries(EmeraudeTextureBake PRIVATE ${PROJECT_NAME})
 
+## The MCP relay (emeraude-mcp-relay, docs/subsystems/console/08-7c-the-mcp-relay.md): the stdio bridge an MCP client
+# starts (Claude Code, Claude Desktop), relayed to the application's MCP server across its restarts. It links the
+# foundation library only (a small binary that starts at once). Built on demand: an application that ships it makes its
+# own target depend on EmeraudeMCPRelay and places it beside its binary (Console::Controller::startMCPClientOperation()
+# looks for it in FileSystem::binaryDirectory(); macOS: Contents/MacOS of the bundle).
+add_executable(EmeraudeMCPRelay EXCLUDE_FROM_ALL
+	${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp-relay/main.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp-relay/Endpoint.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp-relay/Exchange.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp-relay/Relay.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp-relay/StandardStreams.cpp
+)
+set_target_properties(EmeraudeMCPRelay PROPERTIES OUTPUT_NAME "emeraude-mcp-relay")
+target_include_directories(EmeraudeMCPRelay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp-relay)
+target_link_libraries(EmeraudeMCPRelay PRIVATE emeraude::base)
+# NOTE: the engine's own definitions and flags (the PARANOID warnings, -Werror, no exceptions): it links the base only.
+target_compile_definitions(EmeraudeMCPRelay PRIVATE ${EMERAUDE_COMPILE_DEFINITIONS})
+target_compile_options(EmeraudeMCPRelay PRIVATE ${EMERAUDE_COMPILE_OPTIONS})
+
 ## ThreadSanitizer stress executables (EMERAUDE_ENABLE_TSAN, decision D12)
 if ( EMERAUDE_ENABLE_TSAN )
 	add_executable(EmeraudeTrackMixerStress ${CMAKE_CURRENT_SOURCE_DIR}/tools/stress/TrackMixerStress.cpp)

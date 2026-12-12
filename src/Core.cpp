@@ -3361,6 +3361,10 @@ namespace EmEn
 					/* NOTE: Hard cord termination of the program! */
 					std::terminate();
 
+				case Console::Controller::MCPClientsChanged :
+					/* NOTE: the outcome of an MCP client operation is the application's to show (its interface). */
+					return this->onCoreNotification(observable, notificationCode, data);
+
 				default:
 					TraceDebug{ClassId} << "Event #" << notificationCode << " from '" << Console::Controller::ClassId << "' ignored or unknown.";
 					break;
