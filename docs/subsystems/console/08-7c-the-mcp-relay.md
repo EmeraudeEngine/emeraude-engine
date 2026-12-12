@@ -168,3 +168,10 @@ nor removed.
 
 On Windows the configuration directory, hence the discovery file, is under `%LOCALAPPDATA%`, not `%APPDATA%`
 (`FileSystem::configDirectory()`).
+
+**The binary named, Windows** (round 3, engine 0f461cc5 / base 2ca7e49; Release `/W4 /WX` 0 warning): with
+`%USERPROFILE%\.local\bin` removed from the instance's PATH (`where claude` finds nothing), the status answers
+`executable` = `C:\Users\<user>\.local\bin\claude.exe` and a `command` starting with that path, unquoted; install,
+uninstall and status succeed through it (1 s each) and the three journal lines end with `Executable: <that path>`. That
+first word, typed in a PowerShell whose PATH lacks `.local\bin` (`claude` not found there), runs: `<path> --version` →
+`2.1.346 (Claude Code)`. Shutdown exit 0, 0 `VUID-`, 0 `[Error]`, nothing left in either `.claude.json`, 0 capture.
