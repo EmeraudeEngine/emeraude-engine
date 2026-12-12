@@ -157,10 +157,6 @@ namespace EmEn::Console
 			}
 
 			/**
-			 * @brief Returns the image file (empty unless kind() is Image).
-			 * @return const std::filesystem::path &
-			 */
-			/**
 			 * @brief Creates the mark of a deferred result (see CommandResult::deferred()).
 			 * @param state The deferral's shared state [std::move].
 			 * @return Output
@@ -188,6 +184,10 @@ namespace EmEn::Console
 				return m_deferralState;
 			}
 
+			/**
+			 * @brief Returns the image file (empty unless kind() is Image).
+			 * @return const std::filesystem::path &
+			 */
 			[[nodiscard]]
 			const std::filesystem::path &
 			filePath () const noexcept
