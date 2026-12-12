@@ -140,7 +140,8 @@ namespace EmEn::Console::MCP
 	 * `claude mcp remove --scope user <name>` then `claude mcp add --scope user <name> -- <relay> <discovery file>
 	 * --name <name>` (an install replaces the user-scope entry: the relay may have moved), `claude mcp get <name>` for
 	 * the status. `claude` is searched in PATH, then in ClientInstallerContext::claudeKnownLocations. When it is in neither, or is an npm script on Windows (a .cmd that Base::runProcess() refuses),
-	 * the result carries the command for the user to run.
+	 * the result carries the command for the user to run; that command names `claude` by its full path when it was found
+	 * only at a known location, and the Claude Code status names the binary that runs ("executable", empty when none).
 	 * @note Claude Desktop through its configuration file: the entry `mcpServers.<name>` is merged in, the file before
 	 * it kept as `claude_desktop_config.json.bak`, the new one written aside then renamed. A file that is not a JSON
 	 * object is never touched; a missing Claude directory means Claude Desktop is not installed: refused, nothing is
@@ -238,10 +239,22 @@ namespace EmEn::Console::MCP
 			/**
 			 * @brief Returns the command a user runs to register the relay with Claude Code by hand.
 			 * @param context The paths and the name.
+			 * @param program The word that runs Claude Code in a terminal: `claude` when it is in PATH or found nowhere,
+			 * else its full path (quoted only when it holds a space or another shell character) — a terminal may lack the
+			 * known location in its PATH too (owner decision 2026-12-12).
 			 * @return std::string
 			 */
 			[[nodiscard]]
-			static std::string claudeCodeCommand (const ClientInstallerContext & context) noexcept;
+			static std::string claudeCodeCommand (const ClientInstallerContext & context, const std::string & program) noexcept;
+
+			/**
+			 * @brief Quotes one argument of a command a user copies into a terminal.
+			 * @note A Windows path keeps its backslashes and only a quote is escaped; elsewhere a quote and a backslash are.
+			 * @param text The argument.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			static std::string quotedArgument (const std::string & text) noexcept;
 
 			/**
 			 * @brief Returns a Claude Desktop configuration with the relay's entry merged in.

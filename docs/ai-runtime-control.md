@@ -188,7 +188,7 @@ the server), `Core.uninstallMCPClient(…)`, `Core.mcpClientStatus()`. They answ
 outcome comes to the application as `Console::Controller::MCPClientsChanged` (a JSON string), is traced in the journal,
 and `Core.lastMCPClientOutcome()` returns it afterwards (the way a console or a script reads it). Claude Code is registered
 through `claude mcp add --scope user <client name> -- <relay> <configuration directory>/mcp-endpoint.json --name <client
-name>` (run by the engine; `claude` is searched in PATH, then in `~/.local/bin` and `~/.claude/local`; found nowhere, the outcome hands that line to the user); Claude Desktop through
+name>` (run by the engine; `claude` is searched in PATH, then in `~/.local/bin` and `~/.claude/local`; found nowhere, the outcome hands that line to the user, naming `claude` by its full path when only one of those places had it); Claude Desktop through
 its `claude_desktop_config.json` (merged, the former file kept as `.bak`, refused when Claude Desktop is not
 installed). By hand, the same `claude mcp add` line works from a terminal.
 ⚠️ To try an install without touching the user's Claude Code configuration, start the application with

@@ -30,6 +30,7 @@
 #include "emeraude_platform.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <initializer_list>
@@ -111,9 +112,31 @@ namespace EmEn::Console::MCP
 		struct ClaudeCLI final
 		{
 			std::optional< std::filesystem::path > executable;
+			/** @brief The word that runs it in a user's terminal: `claude`, or its full path when PATH did not give it. */
+			std::string program{"claude"};
 			/** @brief Why it cannot be run, empty when it can. */
 			std::string unavailable;
 		};
+
+		/**
+		 * @brief Writes a program's path as the first word of a command a user copies into a terminal.
+		 * @note Bare when it holds only path characters: a quoted first word is a string, not a command, for PowerShell
+		 * (it needs `& "…"`, which cmd.exe reads as a separator). Quoted otherwise (a space): right for cmd.exe and the
+		 * POSIX shells.
+		 * @param path The program's path.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		programWord (const std::string & path) noexcept
+		{
+			const auto plain = std::all_of(path.cbegin(), path.cend(), [] (char character) {
+				return ( character >= 'a' && character <= 'z' ) || ( character >= 'A' && character <= 'Z' ) || ( character >= '0' && character <= '9' ) ||
+					character == '/' || character == '\\' || character == ':' || character == '.' || character == '_' || character == '-' || character == '+';
+			});
+
+			return plain && !path.empty() ? path : ClientInstaller::quotedArgument(path);
+		}
 
 		/**
 		 * @brief Looks for the `claude` command: in PATH, then in the installers' known locations.
@@ -138,6 +161,11 @@ namespace EmEn::Console::MCP
 				if ( !location.empty() )
 				{
 					cli.executable = findExecutable(IO::toU8String(location));
+
+					if ( cli.executable.has_value() )
+					{
+						cli.program = programWord(IO::toU8String(*cli.executable));
+					}
 				}
 			}
 
@@ -192,18 +220,19 @@ namespace EmEn::Console::MCP
 		 * @brief Returns the status of the relay's registration with Claude Code.
 		 * @param context The paths and the name.
 		 * @param stopToken The stop.
-		 * @return Json::Value {"available", "registered", "current", "scope", "message", "command"}.
+		 * @return Json::Value {"available", "registered", "current", "scope", "message", "command", "executable"}.
 		 */
 		[[nodiscard]]
 		Json::Value
 		claudeCodeStatus (const ClientInstallerContext & context, const std::stop_token & stopToken) noexcept
 		{
+			const auto cli = findClaude(context);
+
 			Json::Value status{Json::objectValue};
-			status["command"] = ClientInstaller::claudeCodeCommand(context);
+			status["command"] = ClientInstaller::claudeCodeCommand(context, cli.program);
+			status["executable"] = cli.executable.has_value() ? IO::toU8String(*cli.executable) : std::string{};
 			status["registered"] = false;
 			status["current"] = false;
-
-			const auto cli = findClaude(context);
 
 			if ( !cli.executable.has_value() )
 			{
@@ -261,7 +290,7 @@ namespace EmEn::Console::MCP
 			{
 				outcome["ok"] = false;
 				outcome["message"] = cli.unavailable;
-				outcome["command"] = install ? ClientInstaller::claudeCodeCommand(context) : "claude mcp remove --scope user " + context.name;
+				outcome["command"] = install ? ClientInstaller::claudeCodeCommand(context, cli.program) : cli.program + " mcp remove --scope user " + context.name;
 
 				return;
 			}
@@ -306,7 +335,7 @@ namespace EmEn::Console::MCP
 				outcome["message"] = added.outcome != ProcessOutcome::Exited ?
 					std::string{"'claude mcp add' did not run to its end ("} + to_cstring(added.outcome) + ")." :
 					"Claude Code refused the registration: " + quoted(added.output);
-				outcome["command"] = ClientInstaller::claudeCodeCommand(context);
+				outcome["command"] = ClientInstaller::claudeCodeCommand(context, cli.program);
 
 				return;
 			}
@@ -709,38 +738,40 @@ namespace EmEn::Console::MCP
 	}
 
 	std::string
-	ClientInstaller::claudeCodeCommand (const ClientInstallerContext & context) noexcept
+	ClientInstaller::quotedArgument (const std::string & text) noexcept
 	{
-		const auto quote = [] (const std::string & text) {
-			std::string quotedText{"\""};
+		std::string quotedText{"\""};
 
-			for ( const auto character : text )
+		for ( const auto character : text )
+		{
+			if ( character == '"' || character == '\\' )
 			{
-				if ( character == '"' || character == '\\' )
+				if constexpr ( IsWindows )
 				{
-					if constexpr ( IsWindows )
+					/* NOTE: a Windows path keeps its backslashes: only a quote is escaped. */
+					if ( character == '\\' )
 					{
-						/* NOTE: a Windows path keeps its backslashes: only a quote is escaped. */
-						if ( character == '\\' )
-						{
-							quotedText.push_back(character);
+						quotedText.push_back(character);
 
-							continue;
-						}
+						continue;
 					}
-
-					quotedText.push_back('\\');
 				}
 
-				quotedText.push_back(character);
+				quotedText.push_back('\\');
 			}
 
-			quotedText.push_back('"');
+			quotedText.push_back(character);
+		}
 
-			return quotedText;
-		};
+		quotedText.push_back('"');
 
-		return "claude mcp add --scope user " + context.name + " -- " + quote(IO::toU8String(context.relay)) + ' ' + quote(IO::toU8String(context.discoveryFile)) + " --name " + context.name;
+		return quotedText;
+	}
+
+	std::string
+	ClientInstaller::claudeCodeCommand (const ClientInstallerContext & context, const std::string & program) noexcept
+	{
+		return program + " mcp add --scope user " + context.name + " -- " + quotedArgument(IO::toU8String(context.relay)) + ' ' + quotedArgument(IO::toU8String(context.discoveryFile)) + " --name " + context.name;
 	}
 
 	std::optional< std::string >

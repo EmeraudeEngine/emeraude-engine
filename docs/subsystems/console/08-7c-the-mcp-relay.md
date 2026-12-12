@@ -85,7 +85,7 @@ Controller keeps the last one (`Controller::lastMCPClientOutcome()`, read by the
 `Controller::poll()` takes the outcome, completes the deferral, traces and keeps it,
 and notifies **`Controller::MCPClientsChanged`** with the outcome as a JSON `std::string`; `Core` forwards it to the
 application's `onCoreNotification()`. The outcome:
-`{"operation", "client", "name", "ok", "message", "command"?, "status": {"claude-code": {…}, "claude-desktop": {…}}}`,
+`{"operation", "client", "name", "ok", "message", "command"?, "status": {"claude-code": {…, "executable"}, "claude-desktop": {…}}}`,
 each status `{"available", "registered", "current", "message", …}`.
 
 - **The context**: the relay `binaryDirectory()/emeraude-mcp-relay[.exe]` (an install is refused when it is missing);
@@ -102,7 +102,12 @@ each status `{"available", "registered", "current", "message", …}`.
   relay may have moved). Status = `claude mcp get <name>`: exit 0 = registered; "current" = its `Command:` line is
   this relay AND its `Args:` line holds this discovery file (format of Claude Code 2.1). When `claude` is found nowhere
   — or is npm's `claude.cmd` on Windows, which `runProcess()` refuses (batch files need cmd.exe) — the outcome carries
-  `command`, the line a user runs in a terminal.
+  `command`, the line a user runs in a terminal (`ClientInstaller::claudeCodeCommand()`). That line starts with a bare
+  `claude` when PATH gave it (or nothing did), with its FULL PATH when only a known location did (owner decision
+  2026-12-12, raised by the Windows protocol: a terminal may lack `~/.local/bin` in its PATH too); the path stays bare
+  unless it holds a space or another shell character (then quoted: right for cmd.exe and the POSIX shells, while
+  PowerShell needs `& "…"` in front — a quoted first word is a string to it). The Claude Code status also names the
+  binary that runs, `executable` (empty when none), and the journal line repeats it (`Executable: …`).
 - **Claude Desktop — its configuration file** (`userDirectory()` + `.config/Claude` on Linux, `Library/Application
   Support/Claude` on macOS, `AppData/Roaming/Claude` on Windows; `claude_desktop_config.json`). The directory missing =
   Claude Desktop not installed: refused, NOTHING created. A file over 4 MiB, not a JSON object, or whose
@@ -114,7 +119,7 @@ each status `{"available", "registered", "current", "message", …}`.
 - **Lifetime**: the installer owns its thread (declared last); `Controller::onTerminate()` calls `stop()`: a running
   `claude` is killed (`ProcessOutcome::Stopped`), the thread joined, the deferral released without completion.
 
-### Verified (2026-12-12, Linux, worktree build on engine add89865 / base 0ad1ea0)
+### Verified on Linux (2026-12-12, worktree build on engine add89865 / base 0ad1ea0)
 
 - **Relay, mock bench**: `tools/mcp-relay-bench.py --relay <binary>`, 26 / 26 (away answers, parse error, batch,
   notification, non-loopback refused, appearance + `list_changed`, byte-for-byte relaying, negotiated version header,
@@ -133,5 +138,33 @@ each status `{"available", "registered", "current", "message", …}`.
 - **Test instance** (window-less, 7780 / 17779, validation layer loaded, 0 `VUID-`): the three commands and their
   refusals (already running, unknown client, missing argument); `shutdown` while a slow `claude` ran (a fake one
   sleeping 60 s): killed, exit 0 in 0.63 s.
-- Not run: macOS, Windows (the `wmain`, `PeekNamedPipe` and `.cmd` branches are compiled there first); a real Claude
-  Desktop registration (the only Desktop on the test machine is the user's).
+- **The binary named** (2026-12-12, on engine 22642a98 + this change): installer bench 25 / 25, 2 / 2 out of PATH (the
+  bare command, no `executable`), 7 / 7 through a known location (`executable` = that path, the command starts with
+  it, a path with a space quoted); the test instance's journal lines end with `Executable: <home>/.local/bin/claude`.
+- **Console outcome** (engine 22642a98, base 2ca7e49; same instance, `CLAUDE_CONFIG_DIR` scratch):
+  `Core.lastMCPClientOutcome()` answers "No MCP client operation has ended yet." before any operation, then the outcome
+  of install, uninstall and status in turn; one journal line per operation.
+- Not run anywhere: a real Claude Desktop registration (the only Claude Desktop on the three test machines is the
+  user's own, on Linux; macOS and Windows have none, and their status answers "not installed").
+
+### Verified on macOS and Windows (2026-12-12, peer sessions)
+
+Heads: round 1 on engine 58563a57 / base 4a14a32 (Windows with the constructor fix later pushed as base 2ca7e49);
+round 2 on engine 22642a98 / base 2ca7e49. Test instances window-less on 7780 / 17779, validation layer loaded,
+`CLAUDE_CONFIG_DIR` pointing at an empty scratch directory for every `claude` run; "claude-desktop" was never installed
+nor removed.
+
+| | macOS 27.2.1, Apple M6 (MoltenVK), AppleClang 21 | Windows 11, RTX 3500 Ada Laptop (driver 596.58), MSVC 14.44 |
+|---|---|---|
+| Builds | Release, 0 warning (`-Wdocumentation`, `-Wshadow-all`) | Release and Debug, `/W4 /WX`, 0 warning — after base 2ca7e49 (C2440 on base 4a14a32: base `docs/caution-points.md`) |
+| Relay placement | `<app>.app/Contents/MacOS/emeraude-mcp-relay` | `emeraude-mcp-relay.exe` beside the executable (Release and Debug) |
+| Base suite / `BaseProcess*` | 2935 passed, 7 skipped / 14 | 2935 passed, 4 skipped (6 disabled) / 14 (`aBatchFileIsRefused` included) |
+| Relay benches | mock 26 / 26, real 3 / 3 (307 tools) | mock 26 / 26, real 3 / 3 (307 tools) |
+| `claude` found | in PATH (`~/.local/bin`) | in PATH, then with `%USERPROFILE%\.local\bin` REMOVED from the instance's PATH: found at the known location `claude.exe` — the fallback proven |
+| Install / uninstall / status (`lastMCPClientOutcome`) | registered + current, removed, both clients; ~1 s each | same, both runs; 1–2 s each |
+| Registered line (`claude mcp get`) | the relay in `Contents/MacOS`, argument `~/Library/Preferences/org.ln-isle.projet-alpha/mcp-endpoint.json --name ProjetAlpha` | the relay `.exe`, argument `%LOCALAPPDATA%\LNIsle\projet-alpha\mcp-endpoint.json --name ProjetAlpha` |
+| Shutdown | exit 0, 0 `VUID-`, the discovery file removed | exit 0, 0 `VUID-`, the discovery file removed |
+| Left behind | nothing in either `.claude.json`, no Claude Desktop directory created, 0 capture | the same |
+
+On Windows the configuration directory, hence the discovery file, is under `%LOCALAPPDATA%`, not `%APPDATA%`
+(`FileSystem::configDirectory()`).

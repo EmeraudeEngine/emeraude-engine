@@ -120,6 +120,12 @@ namespace EmEn::Console
 					line += client;
 					line += ": ";
 					line += FastJSON::getValue< std::string >(status[client], "message").value_or("no message");
+
+					if ( const auto executable = FastJSON::getValue< std::string >(status[client], "executable"); executable.has_value() && !executable->empty() )
+					{
+						line += " Executable: ";
+						line += *executable;
+					}
 					line += ']';
 				}
 			}
