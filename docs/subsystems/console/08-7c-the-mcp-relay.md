@@ -2,8 +2,8 @@
 
 An MCP client registers a server once and starts it itself; the application's server (§ 7b) lives only while the
 application runs, on a port and a token that change at every start. Two pieces close that gap, both in the engine
-(owner decisions of 2026-12-12, below). For a human reader: [`docs/schemas/mcp-map.html`](../../schemas/mcp-map.html), the box
-*MCP relay*, the journey *Through the relay* and the card *The relay and its installer*:
+(owner decisions of 2026-12-12, below). For a human reader: [`docs/schemas/mcp-in-an-application.html`](../../schemas/mcp-in-an-application.html)
+(the views *Across launches*, *The relay*, *Registration*, *Per OS*, *Trust boundaries*, *Shipping*):
 
 - **`emeraude-mcp-relay`** (`tools/mcp-relay/`, CMake target `EmeraudeMCPRelay`, `EXCLUDE_FROM_ALL`, links the base
   only): a small stdio program the CLIENT starts. It reads the application's discovery file (§ 7b *Lifecycle, token and

@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emeraude MCP in an Application</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<!--
+	MCP in an application, for a human reader: who decides whether the engine's MCP server is open and where, how an AI
+	client stays connected across the application's launches (the relay and the discovery file), how the application
+	registers that relay with Claude Code and Claude Desktop, what differs per OS, the trust boundaries, what a final
+	application does to ship it, and what is still open. Inside a call (the server, the commands, the tools): mcp-map.html.
+	Engine only: an application appears as the plug points the engine gives it, nothing more.
+
+	MAINTENANCE: this file is documentation like any other docs/ file (docs/schemas/README.md). The DATA section of the
+	script is the plan: SOURCES and DECISIONS (who decides), LANES / PHASES / EVENTS (across launches), CONSTANTS (every
+	number, each one checked VERBATIM against the code), RELAY_STATES / RELAY_MOVES / RELAY_ANSWERS / RELAY_RULES (the
+	relay), INSTALL_SEQ / INSTALL_STEPS / CLIENTS / SINKS (registration), PER_OS, BOUNDARIES, CHECKLIST, NOTES. A change
+	to Console::Controller's MCP start / stop / discovery file, to the settings keys Core/MCP/*, to MCP::Configuration,
+	to the relay (tools/mcp-relay/), to Console::MCP::ClientInstaller or to the console commands that drive them updates
+	that data in the same session. Code references are SYMBOLS (file + function), never line numbers. The visual
+	language is the lifecycle map's, its stylesheet is copied here. Written from the code on 2026-12-12 (engine develop).
+	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
+	(.claude/skills/engine-schemas/, plan sheet plans/mcp-in-an-application.md).
+-->
+<style>
+	/* Layout: sticky tab bar; a view area beside a detail drawer (stacked under 1100 px). Every view is drawn from the same data. */
+	:root {
+		--bg: #f3f6f4;
+		--surface: #ffffff;
+		--sunk: #e8eeeb;
+		--fg: #142019;
+		--muted: #59675f;
+		--faint: #a9b7b0;
+		--line: #d0dbd5;
+		--accent: #0a7a54;
+		--accent-soft: #d8f0e5;
+		--hook: #9a5b00;
+		--hook-soft: #fcefd5;
+		--fatal: #b42318;
+		--fatal-soft: #fde6e3;
+		--warn: #946200;
+		--warn-soft: #fbf1d3;
+		--info: #3b5e8c;
+		--info-soft: #e1eaf6;
+		--t-main: #0a7a54;
+		--t-logic: #2a5db5;
+		--t-render: #7b3cb3;
+		--t-pool: #b3561a;
+		--t-own: #52615a;
+		--sel: #e0a100;
+		--font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+		--font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+		--font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) {
+			--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+			--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+			--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+			--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+			color-scheme: dark;
+		}
+	}
+	:root[data-theme="dark"] {
+		--bg: #0d1311; --surface: #141c19; --sunk: #1b2521; --fg: #e2ebe6; --muted: #98a9a0; --faint: #4a5a53; --line: #2a3832;
+		--accent: #3fd096; --accent-soft: #12352a; --hook: #edb75e; --hook-soft: #3a2b10;
+		--fatal: #ff8b80; --fatal-soft: #3e1a17; --warn: #f0c560; --warn-soft: #372b0f; --info: #92b5e8; --info-soft: #1a2637;
+		--t-main: #3fd096; --t-logic: #7ca8f2; --t-render: #c497f0; --t-pool: #f2a368; --t-own: #a9b9b1; --sel: #ffcc4d;
+		color-scheme: dark;
+	}
+	* { box-sizing: border-box; }
+	html { scroll-padding-top: 64px; }
+	body { margin: 0; background: var(--bg); color: var(--fg); font: 14.5px/1.55 var(--font-body); }
+	body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+	.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+	.inner { max-width: 1560px; margin: 0 auto; }
+	h1, h2, h3, h4 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+	h1 { font-size: 1.7rem; letter-spacing: -0.01em; }
+	h2 { font-size: 1.2rem; }
+	h3 { font-size: 1rem; }
+	h4 { font-size: 0.9rem; }
+	p { margin: 0; max-width: 78ch; }
+	code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+	a { color: var(--accent); }
+	:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+	.eyebrow { font: 600 0.7rem/1 var(--font-body); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+	.muted { color: var(--muted); }
+
+	header.top { padding-block: 22px 14px; }
+	header.top .inner { display: grid; gap: 8px; }
+	nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+	nav.tabs .inner { display: flex; gap: 2px; overflow-x: auto; }
+	nav.tabs a { flex: none; text-decoration: none; color: var(--muted); font: 500 0.88rem/1 var(--font-body); padding: 14px 12px 12px; border-bottom: 3px solid transparent; }
+	nav.tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+	nav.tabs a:hover { color: var(--fg); }
+
+	.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding-block: 20px 60px; align-items: start; }
+	.view { display: grid; gap: 16px; min-width: 0; }
+	.view-head { display: grid; gap: 6px; }
+	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+	.scroll { overflow-x: auto; }
+	.pad { padding: 14px 16px; }
+	.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	.btn { all: unset; cursor: pointer; font: 500 0.82rem/1 var(--font-body); padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+	.btn:hover { border-color: var(--accent); }
+	.btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+	.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); align-items: center; }
+	.sw { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+	/* Drawer. */
+	aside.drawer { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 62px); max-height: calc(100vh - 80px); overflow-y: auto; }
+	aside.drawer .pad { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+	aside.drawer table { table-layout: fixed; }
+	aside.drawer table code { overflow-wrap: anywhere; }
+	aside.drawer td:last-child { width: 92px; }
+	.d-title { display: grid; gap: 4px; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chip { all: unset; cursor: pointer; font: 500 0.76rem/1.2 var(--font-mono); padding: 5px 7px; border-radius: 5px; background: var(--sunk); }
+	.chip:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+	.kv { display: grid; grid-template-columns: 6.8em minmax(0, 1fr); gap: 6px 10px; font-size: 0.88rem; margin: 0; }
+	.kv dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 3px; }
+	.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+	.inside { display: grid; gap: 8px; }
+	.inside details { border-top: 1px solid var(--line); padding-top: 6px; }
+	.inside summary { cursor: pointer; font-weight: 600; font-size: 0.86rem; }
+	.inside ul { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.84rem; }
+	.badge { display: inline-block; font: 600 0.66rem/1 var(--font-body); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+	.b-fatal { background: var(--fatal-soft); color: var(--fatal); }
+	.b-warn { background: var(--warn-soft); color: var(--warn); }
+	.b-error { background: var(--info-soft); color: var(--info); }
+	.b-hook { background: var(--hook-soft); color: var(--hook); }
+	.b-race { background: var(--fatal-soft); color: var(--fatal); }
+	.thread { display: inline-flex; align-items: center; gap: 5px; font: 500 0.75rem/1 var(--font-mono); white-space: nowrap; }
+	.thread::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+	.th-main { color: var(--t-main); } .th-logic { color: var(--t-logic); } .th-render { color: var(--t-render); } .th-pool { color: var(--t-pool); } .th-own { color: var(--t-own); } .th-any { color: var(--muted); }
+
+	/* SVG views. */
+	svg { display: block; font-family: var(--font-mono); }
+	svg text { fill: var(--fg); font-size: 11px; }
+	svg .t-muted { fill: var(--muted); }
+	svg .clickable { cursor: pointer; }
+	.g-band { fill: var(--sunk); }
+	.g-band-alt { fill: var(--surface); }
+	.g-band-label { font: 600 10.5px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; fill: var(--muted); }
+	.g-row-label { font-size: 11px; }
+	.g-group { font: 600 10px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.g-grid { stroke: var(--line); stroke-width: 1; }
+	.bar-primary { fill: var(--accent); }
+	.bar-secondary { fill: var(--info); }
+	.bar-sub { fill: var(--info); fill-opacity: 0.55; }
+	.bar-app { fill: var(--hook); }
+	.bar-thread-main { fill: var(--t-main); } .bar-thread-logic { fill: var(--t-logic); } .bar-thread-render { fill: var(--t-render); }
+	.bar-thread-pool { fill: var(--t-pool); } .bar-thread-own { fill: var(--t-own); }
+	.bar-optional { fill-opacity: 0.3; stroke-dasharray: 3 2; stroke-width: 1.2; stroke: var(--t-own); }
+	.mk-hook { fill: var(--hook); }
+	.mk-notify { fill: var(--accent); }
+	.mk-mark { fill: var(--muted); }
+	.cursor { stroke: var(--sel); stroke-width: 2; }
+	.col-hit { fill: transparent; cursor: pointer; }
+	.col-hit:hover { fill: var(--sel); fill-opacity: 0.15; }
+	.row-hit { fill: transparent; cursor: pointer; }
+	.row-hit:hover { fill: var(--accent); fill-opacity: 0.07; }
+	.row-hit.row-sel { fill: var(--sel); fill-opacity: 0.2; }
+
+	.n-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+	.n-label { font: 600 12px var(--font-body); }
+	.n-sub { font-size: 9.5px; fill: var(--muted); }
+	.node { transition: opacity 0.25s; }
+	.node.unborn { opacity: 0.3; }
+	.node.unborn .n-box { stroke-dasharray: 4 3; }
+	.node.alive .n-box { stroke: var(--accent); }
+	.node.now .n-box { stroke: var(--sel); stroke-width: 3; fill: var(--accent-soft); }
+	.node.dead { opacity: 0.25; }
+	.node.dead .n-box { fill: var(--sunk); }
+	.node.selected .n-box { stroke: var(--sel); stroke-width: 3.5; }
+	.edge { fill: none; stroke: var(--faint); stroke-width: 1.3; }
+	.edge.ps { stroke-opacity: 0.5; stroke-dasharray: 2 3; }
+	.edge.back { stroke: var(--warn); stroke-width: 2; }
+	.edge.hl { stroke: var(--sel); stroke-width: 2.6; stroke-opacity: 1; }
+	.tdot { stroke: var(--surface); stroke-width: 1.5; }
+	.tdot.unborn, .tdot.dead { fill: var(--line); } .tdot.alive { fill: var(--t-own); } .tdot.now { fill: var(--sel); }
+	.ps-box { fill: var(--sunk); stroke: var(--line); }
+
+	.m-line { fill: none; stroke-width: 7; stroke-linecap: round; }
+	.m-main { stroke: var(--t-main); } .m-logic { stroke: var(--t-logic); } .m-render { stroke: var(--t-render); } .m-pool { stroke: var(--t-pool); } .m-own { stroke: var(--t-own); }
+	.m-loop { fill: none; stroke-width: 2; stroke-dasharray: 4 4; }
+	.st { fill: var(--surface); stroke: var(--fg); stroke-width: 2.2; }
+	.st.hl { fill: var(--sel); }
+	.st-label { font-size: 10px; }
+	.sync-path { fill: none; stroke: var(--fg); stroke-width: 1.2; stroke-dasharray: 5 3; opacity: 0.28; }
+	.sync-path.hl { stroke: var(--sel); opacity: 1; stroke-width: 2.8; }
+	.sync-badge { fill: var(--fg); }
+	.sync-badge.hl { fill: var(--sel); }
+	.sync-badge-text { fill: var(--bg); font: 600 9.5px var(--font-body); pointer-events: none; }
+	.m-seg { font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.m-seg-line { stroke: var(--line); stroke-dasharray: 2 4; }
+	.m-lane-label { font: 600 11px var(--font-body); }
+
+	/* Lists. */
+	.sync-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+	.sync-item { all: unset; cursor: pointer; display: grid; gap: 4px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
+	.sync-item:hover, .sync-item[aria-pressed="true"] { border-color: var(--sel); }
+	.sync-item b { font-family: var(--font-display); }
+	.flow { display: grid; }
+	.fs { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+	.fs .rail { display: grid; justify-items: center; grid-template-rows: auto 1fr; }
+	.fs .dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: currentColor; }
+	.fs .dot span { color: var(--bg); font: 600 0.75rem var(--font-mono); }
+	.fs .stem { width: 3px; background: var(--line); min-height: 18px; }
+	.fs:last-child .stem { display: none; }
+	.fs .body { padding-bottom: 14px; display: grid; gap: 3px; min-width: 0; font-size: 0.9rem; }
+	.fs .body .h { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+	.fs .hand { font-size: 0.8rem; color: var(--muted); border-left: 2px dashed var(--line); padding-left: 8px; margin-top: 4px; }
+	.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+	.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+	.svc { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.svc:hover, .svc[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+	.svc-card[aria-pressed="true"] { border-color: var(--sel); }
+	.svc-card .head { all: unset; cursor: pointer; display: grid; gap: 4px; }
+	.svc-card .head:hover b { text-decoration: underline; }
+	.svc-card details { border-top: 1px solid var(--line); padding-top: 5px; }
+	.svc-card summary { cursor: pointer; font-weight: 600; font-size: 0.84rem; }
+	.svc-card summary small { font-weight: 400; color: var(--muted); }
+	.svc-card ul { margin: 4px 0 2px; padding-left: 1.1em; display: grid; gap: 2px; font-size: 0.82rem; }
+	.notes { display: grid; gap: 10px; }
+	.note { border-left: 3px solid var(--warn); padding: 10px 14px; display: grid; gap: 4px; background: var(--surface); border-radius: 0 8px 8px 0; }
+	.note.race { border-left-color: var(--fatal); }
+	.stopdoors { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+	.door { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 4px; align-content: start; font-size: 0.84rem; }
+	.door b { font-family: var(--font-display); font-size: 0.95rem; }
+	table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+	th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { font: 600 0.7rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunk); }
+	td.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.caption { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 0.9rem; min-height: 2.6em; margin-top: 10px; }
+	input[type="range"] { flex: 1 1 200px; accent-color: var(--accent); }
+
+	@media (max-width: 1100px) {
+		.layout { grid-template-columns: minmax(0, 1fr); }
+		aside.drawer { position: static; max-height: none; }
+	}
+	@media (max-width: 560px) {
+		.flows { grid-template-columns: minmax(0, 1fr); }
+		.kv { grid-template-columns: minmax(0, 1fr); }
+	}
+	@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+	/* ---- MCP map: the additions to the shared visual language. ---- */
+	.lane { fill: var(--sunk); }
+	.lane-alt { fill: var(--surface); }
+	.lane-label { font: 600 10.5px var(--font-body); letter-spacing: 0.08em; text-transform: uppercase; fill: var(--muted); }
+	.p-node { cursor: pointer; }
+	.p-node .n-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+	.p-node.on .n-box { stroke: var(--accent); }
+	.p-node.selected .n-box { stroke: var(--sel); stroke-width: 3.5; }
+	.p-node.app .n-box { stroke: var(--hook); fill: var(--hook-soft); }
+	.p-edge { fill: none; stroke: var(--faint); stroke-width: 1.3; stroke-opacity: 0.55; }
+	.p-edge.on { stroke: var(--accent); stroke-width: 2.4; stroke-opacity: 1; }
+	.p-edge.now { stroke: var(--sel); stroke-width: 3.2; stroke-opacity: 1; }
+	.p-num { fill: var(--accent); }
+	.p-num.now { fill: var(--sel); }
+	.p-num-text { fill: var(--bg); font: 600 10px var(--font-body); pointer-events: none; }
+	.steps { display: grid; }
+	.step { all: unset; cursor: pointer; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 0.88rem; }
+	.step:first-child { border-top: none; }
+	.step:hover, .step[aria-pressed="true"] { background: var(--accent-soft); }
+	.step .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--bg); font: 600 0.74rem var(--font-mono); }
+	.step[aria-pressed="true"] .num { background: var(--sel); }
+	.step .body { display: grid; gap: 2px; min-width: 0; }
+	.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+	.readers { display: grid; gap: 12px; }
+	pre.code { margin: 0; padding: 14px 16px; font: 12.5px/1.65 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+	.part { border-radius: 3px; padding: 1px 2px; cursor: pointer; box-shadow: inset 0 -2px 0 var(--line); }
+	.part:hover { box-shadow: inset 0 -2px 0 var(--accent); }
+	.part.hl { background: var(--sel); color: #1a1400; box-shadow: none; }
+	.reader h3 { padding: 12px 16px 0; }
+	.reader .who { padding: 2px 16px 0; font-size: 0.8rem; color: var(--muted); }
+	.band { display: grid; gap: 10px; }
+	.band > .eyebrow { padding-top: 6px; }
+	.feed { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); border-left: 4px solid var(--accent); }
+	.feed.app { border-left-color: var(--hook); }
+	.feed:hover, .feed[aria-pressed="true"] { border-color: var(--sel); }
+	.feed b { font-family: var(--font-display); }
+	.feed small { color: var(--muted); font-size: 0.82rem; }
+	.stack { display: grid; gap: 0; }
+	.stack .layer { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 0.88rem; }
+	.stack .layer:first-child { border-top: none; }
+	.stack .layer b { font-family: var(--font-display); }
+	.stack .layer.app { background: var(--hook-soft); }
+	.stack .arrow { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 2px 0; }
+	.pat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+	.pat { all: unset; cursor: pointer; display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.pat:hover, .pat[aria-pressed="true"] { border-color: var(--sel); }
+	.pat b { font-family: var(--font-display); font-size: 1rem; }
+	.pat p { font-size: 0.86rem; color: var(--muted); }
+	.seq-actor { font: 600 10.5px var(--font-body); }
+	.seq-life { stroke: var(--line); stroke-dasharray: 3 3; }
+	.seq-arrow { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+	.seq-arrow.back { stroke: var(--info); stroke-dasharray: 5 3; }
+	.seq-arrow.app { stroke: var(--hook); }
+	.seq-text { font-size: 10px; }
+
+	/* ---- MCP in an application: the additions. ---- */
+	.ladder { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; }
+	.ladder-arrow { align-self: center; color: var(--muted); }
+	.src { all: unset; cursor: pointer; display: grid; gap: 3px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 0.84rem; max-width: 220px; }
+	.src small { color: var(--muted); font-size: 0.76rem; }
+	.src:hover, .src[aria-pressed="true"] { border-color: var(--sel); }
+	table.grid td.cell { font-size: 0.8rem; }
+	td.cell.set { background: var(--accent-soft); }
+	td.cell.over { background: var(--hook-soft); }
+	td.cell.none { color: var(--faint); }
+	.th-btn { all: unset; cursor: pointer; text-transform: none; letter-spacing: 0; }
+	.th-btn:hover, .th-btn.on { color: var(--fg); text-decoration: underline; }
+	tr.row-on > *, tr.row-on > th { box-shadow: inset 0 2px 0 var(--sel), inset 0 -2px 0 var(--sel); }
+	.phase { fill: var(--sunk); }
+	.phase-alt { fill: var(--surface); }
+	.phase-label { font: 600 10px var(--font-body); letter-spacing: 0.07em; text-transform: uppercase; fill: var(--muted); }
+	.tl-lane { stroke: var(--line); stroke-width: 2; }
+	.tl-link { fill: none; stroke: var(--faint); stroke-width: 1.4; }
+	.tl-link.now { stroke: var(--sel); stroke-width: 2.6; }
+	.tl-dot circle { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+	.tl-dot text { fill: var(--bg); font: 600 9.5px var(--font-body); pointer-events: none; }
+	.tl-dot.now circle { fill: var(--sel); }
+	.steps.cols { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+	.steps.cols .step { border-top: 1px solid var(--line); }
+	.const-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+	.const { all: unset; cursor: pointer; display: grid; gap: 2px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 0.8rem; }
+	.const .v { font: 600 1.02rem/1.2 var(--font-mono); color: var(--accent); overflow-wrap: anywhere; }
+	.const:hover, .const[aria-pressed="true"] { border-color: var(--sel); }
+	.st-move { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+	.p-node.st-present .n-box { stroke: var(--accent); fill: var(--accent-soft); }
+	.p-node.st-away .n-box { stroke: var(--warn); fill: var(--warn-soft); }
+	.client { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+	.client b { font-family: var(--font-display); font-size: 1rem; }
+	.client small { color: var(--muted); }
+	.client ul { margin: 0; padding-left: 1.1em; display: grid; gap: 3px; font-size: 0.84rem; }
+	.client:hover, .client[aria-pressed="true"] { border-color: var(--sel); }
+	table.os td { font-size: 0.82rem; }
+	tr.os-row { cursor: pointer; }
+	tr.os-row:hover > * { background: var(--accent-soft); }
+	.bounds { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+	.bound { all: unset; cursor: pointer; display: grid; gap: 6px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 0.84rem; }
+	.bound b { font-family: var(--font-display); font-size: 0.98rem; }
+	.bound .yes { border-left: 3px solid var(--accent); padding-left: 8px; }
+	.bound .no { border-left: 3px solid var(--warn); padding-left: 8px; color: var(--muted); }
+	.bound:hover, .bound[aria-pressed="true"] { border-color: var(--sel); }
+	.fs .chip { text-decoration: none; color: var(--fg); }
+	.note.aside { border-left-color: var(--faint); }
+</style>
+</head>
+<body>
+<header class="top gutter">
+	<div class="inner">
+		<span class="eyebrow">emeraude-engine · docs · schemas</span>
+		<h1>MCP in an Application</h1>
+		<p class="muted">What surrounds the MCP server once an application ships: who decides whether it is open and where,
+			how an AI client stays connected across the application's launches through a relay and a private file, how the
+			application registers that relay with Claude Code and Claude Desktop, what differs on each OS, where the trust
+			boundaries are, and what a final application does to ship it. Inside a call (the server, the commands, the
+			tools): <a href="mcp-map.html">the MCP map</a>. Pick anything: its details open beside it. Written from the code
+			on 2026-12-12; references are symbols, search them.</p>
+	</div>
+</header>
+<nav class="tabs gutter" aria-label="Views">
+	<div class="inner" id="tabs">
+		<a href="#config">Who decides</a>
+		<a href="#lifetime">Across launches</a>
+		<a href="#relay">The relay</a>
+		<a href="#install">Registration</a>
+		<a href="#os">Per OS</a>
+		<a href="#security">Trust boundaries</a>
+		<a href="#ship">Shipping</a>
+		<a href="#open">Open points</a>
+	</div>
+</nav>
+<div class="gutter">
+	<div class="inner layout">
+		<main class="view" id="view"></main>
+		<aside class="drawer card" id="drawer" aria-live="polite"></aside>
+	</div>
+</div>
+<script>
+"use strict";
+/* =====================================================================================================================
+ * DATA — the plan. Text between backticks is shown as code. A code reference is [file, symbol] ("base:" = emeraude-base).
+ * ===================================================================================================================== */
+
+/* Who decides, in the order they act: each one overrides the one before it. */
+const SOURCES = [
+	{ id: "engine", l: "Engine defaults", when: "compiled into the engine", s: "What the server does when nobody said anything: closed, on the loopback, port 17778, a new random token at each start, the whole engine exposed, a client name derived from the application name.", code: [["src/SettingKeys.hpp", "DefaultMCPEnabled"], ["src/Console/MCP/Configuration.hpp", "clientNameFrom"]] },
+	{ id: "app", l: "The application's Configuration", when: "built into the application, given to `Core`'s constructor", s: "A `Console::MCP::Configuration` value: the client name AI clients register it under, the guide added to the engine's instructions, the defaults written on first run (open or closed, port), and the allowlist of engine commands exposed. A constructor argument because the server starts inside `Core`'s constructor, before the application's own code runs.", code: [["src/Console/MCP/Configuration.hpp", "setClientName"], ["src/Console/MCP/Configuration.hpp", "setEnabledByDefault"], ["src/Console/MCP/Configuration.hpp", "expose"]] },
+	{ id: "settings", l: "The user's settings", when: "`settings.json`, `Core/MCP/*`", s: "Written on the first run with the defaults above, so a user finds them; from then on the file wins over both. Four keys: `Enabled`, `Address`, `Port`, `BearerToken`.", code: [["src/Console/Controller.cpp", "Controller::onInitialize()"], ["src/SettingKeys.hpp", "MCPEnabledKey"]] },
+	{ id: "arg", l: "`--enable-mcp=PORT`", when: "the command line, one run", s: "Opens the server for this run only, on 127.0.0.1, on that very port (taken = the server stays closed, no fallback), and never writes the settings. Its discovery file is named after the port, so a test instance never replaces the user's file.", code: [["src/Console/Controller.hpp", "EnableMCPArgument"], ["src/Console/Controller.cpp", "Controller::startMCPServer()"]] },
+	{ id: "live", l: "`Core.setMCPEnabled(enabled)`", when: "while it runs (a button, the console)", s: "Records the request from any thread; the next `poll()` saves `Core/MCP/Enabled` (except in a `--enable-mcp` run) and starts or stops the server on the main thread. A start reads the settings of that moment and draws a new token. Console only: an MCP client must not open or close its own door. Registering a client calls it too.", code: [["src/Console/Controller.cpp", "Controller::poll()"], ["src/Core.console.cpp", "setMCPEnabled"]] }
+];
+
+/* What is decided, and what each source says about it. A cell is [text, kind]: kind "set" (gives the value),
+ * "over" (replaces the one before), "none" (has no say). */
+const DECISIONS = [
+	{ id: "enabled", l: "Open or closed", s: "Closed by default, like the TCP console: the tools reach quitting, the settings, loading scenes and screenshots. The last source that acted wins.", cells: { engine: ["closed", "set"], app: ["`setEnabledByDefault()`", "over"], settings: ["`Core/MCP/Enabled`", "over"], arg: ["open, this run", "over"], live: ["`setMCPEnabled()`, saved", "over"] }, code: [["src/Console/Controller.cpp", "Controller::onInitialize()"]] },
+	{ id: "address", l: "Where it listens", s: "The loopback by default. Another address opens the application to the network: it requires a bearer token (the base's HTTP server refuses to start without one) and the token travels in clear HTTP.", cells: { engine: ["`127.0.0.1`", "set"], app: ["—", "none"], settings: ["`Core/MCP/Address`", "over"], arg: ["`127.0.0.1` always", "over"], live: ["the settings, read at that start", "none"] }, code: [["src/Console/Controller.cpp", "Controller::startMCPServer()"], ["base:src/Network/HTTPServer.hpp", "HTTPServer"]] },
+	{ id: "port", l: "Which port", s: "The settings port taken (another program, another instance), the server listens on a port the system chooses and the discovery file says which. A test's port is strict: taken, the server stays closed rather than move.", cells: { engine: ["17778", "set"], app: ["`setDefaultPort()`", "over"], settings: ["`Core/MCP/Port`, taken → a free one", "over"], arg: ["`PORT`, strict", "over"], live: ["the settings, read at that start", "none"] }, code: [["src/Console/Controller.cpp", "Controller::startMCPServer()"], ["base:src/Network/HTTPServer.hpp", "fallbackToEphemeralPort"]] },
+	{ id: "token", l: "The token", s: "Never open without one: an empty setting means a NEW random token at each start (32 bytes, 64 hex characters, from LibreSSL); if none can be made the server stays closed. A token in the settings still wins (fixed, for a remote client). Never traced; the clients read it in the discovery file.", cells: { engine: ["random at each start", "set"], app: ["—", "none"], settings: ["`Core/MCP/BearerToken`, fixed", "over"], arg: ["random", "none"], live: ["a new random one", "none"] }, code: [["src/Console/Controller.cpp", "Controller::startMCPServer()"], ["base:src/Network/SecureRandom.hpp", "secureRandomHex"]] },
+	{ id: "identity", l: "Name, guide, exposure", s: "What an AI reads first. The client name also budgets the tool names (64 characters minus `mcp__<name>__`), and it is the name the installer registers. The application's own console objects are always exposed; `expose()` only narrows the engine's.", cells: { engine: ["derived; whole engine", "set"], app: ["`setClientName()`, `setGuide()`, `expose()`", "over"], settings: ["—", "none"], arg: ["—", "none"], live: ["—", "none"] }, code: [["src/Console/MCP/Configuration.hpp", "Configuration"], ["src/Console/MCP/Server.cpp", "announcedInstructions"]] },
+	{ id: "discovery", l: "The discovery file", s: "Where a client finds the running server: one JSON line, private to the user, beside `settings.json`. Rewritten at every start (new token, maybe a new port), removed at every stop.", cells: { engine: ["`mcp-endpoint.json` in the configuration directory", "set"], app: ["—", "none"], settings: ["moves with `--config-directory`", "over"], arg: ["`mcp-endpoint-<PORT>.json`", "over"], live: ["written at a start, removed at a stop", "none"] }, code: [["src/Console/Controller.cpp", "Controller::writeMCPDiscoveryFile()"], ["src/Console/Controller.hpp", "MCPDiscoveryFilename"]] }
+];
+
+/* Across launches: the lanes, top to bottom, and the phases of the story. */
+const LANES = [
+	{ id: "client", l: "AI client", sub: "Claude Code, Claude Desktop" },
+	{ id: "relay", l: "The relay", sub: "a process the client starts" },
+	{ id: "file", l: "Discovery file", sub: "configuration directory" },
+	{ id: "server", l: "MCP server", sub: "inside the application" },
+	{ id: "app", l: "The application", sub: "its launches" }
+];
+const PHASES = [
+	{ l: "Not running", from: 190, to: 294 },
+	{ l: "Run 1", from: 294, to: 573 },
+	{ l: "Away", from: 573, to: 720 },
+	{ l: "Run 2 (port taken)", from: 720, to: 895 },
+	{ l: "A crash, then run 3", from: 895, to: 1165 }
+];
+/* One event: its lane, its abscissa (190 to 1165), `to` = the lane it acts on (a vertical arrow). */
+const EVENTS = [
+	{ id: "client-start", lane: "client", to: "relay", x: 209, l: "Starts the relay", s: "The client was registered ONCE with a stable command: the relay, its absolute discovery file and the name. It starts it when a session opens, whether the application runs or not.", facts: ["Claude Code: `claude mcp add --scope user <name> -- <relay> <file> --name <name>`.", "Claude Desktop: an entry of `mcpServers` in its configuration file."], code: [["tools/mcp-relay/main.cpp", "main"], ["src/Console/MCP/ClientInstaller.cpp", "ClientInstaller::claudeCodeCommand"]] },
+	{ id: "relay-away", lane: "relay", to: "client", x: 252, l: "Answers alone: away", s: "No file, or a file whose server does not answer: the relay answers the client itself, so the session opens anyway. A handshake-era client gets the relay's own `initialize` (title `<name> (not running)`, instructions saying to start the application) and an empty tool list; a modern-era client gets an error saying the application is closed.", facts: ["The file is read again every second."], code: [["tools/mcp-relay/Relay.cpp", "Relay::answerWhileAway"], ["tools/mcp-relay/Relay.hpp", "PollInterval"]] },
+	{ id: "launch-1", lane: "app", to: "server", x: 308, l: "Launch 1", s: "The server starts inside `Core`'s construction when the decisions say open (settings, or `--enable-mcp`).", code: [["src/Console/Controller.cpp", "Controller::onInitialize()"]] },
+	{ id: "open-1", lane: "server", to: "file", x: 346, l: "Opens: port, token A", s: "Binds the settings port on the loopback, with a token drawn for this run. Then writes the discovery file.", facts: ["The server is up BEFORE the file exists: a client that reads the file finds it answering."], code: [["src/Console/Controller.cpp", "Controller::startMCPServer()"]] },
+	{ id: "file-1", lane: "file", x: 384, l: "Written", s: "`url`, `port` (the one actually bound), `token`, `pid`, `clientName`, `application`, `version`. Made private BEFORE the token goes in (POSIX 0600; Windows: the ACL of the user's profile), written aside then renamed: a reader never sees half of it.", code: [["src/Console/Controller.cpp", "Controller::writeMCPDiscoveryFile()"]] },
+	{ id: "relay-present", lane: "relay", to: "file", x: 427, l: "Reads it: present", s: "Within a second the relay reads the file, checks the URL is on the loopback, and opens the presence stream (a GET held open) with the token. Its first event proves the application alive.", code: [["tools/mcp-relay/Relay.cpp", "Relay::poll"], ["tools/mcp-relay/Endpoint.cpp", "readDiscoveryFile"]] },
+	{ id: "list-changed-1", lane: "client", x: 465, l: "Reads the tools", s: "The relay sends `notifications/tools/list_changed` to an initialized client: it reads `tools/list` again and finds the application's tools. Its instructions stay those it read first (the relay's, when it connected while the application was away) until it reconnects.", code: [["tools/mcp-relay/Relay.cpp", "Relay::setApplicationPresent"]] },
+	{ id: "call-1", lane: "client", to: "server", x: 512, l: "Calls, through the relay", s: "Each client line is POSTed as is to `/mcp` with token A; the protocol headers are rebuilt from the message (both protocol eras). A JSON answer goes back as one line, an event stream event by event.", code: [["tools/mcp-relay/Relay.cpp", "Relay::forward"]] },
+	{ id: "quit-1", lane: "app", to: "file", x: 559, l: "Quits", s: "The console controller's termination stops the server first.", code: [["src/Console/Controller.cpp", "Controller::onTerminate()"]] },
+	{ id: "file-removed", lane: "file", x: 607, l: "Removed first", s: "The file goes BEFORE the server stops: a client must not read the endpoint of a server already gone. Removed only while it still holds what this process wrote (another instance may have replaced it).", code: [["src/Console/Controller.cpp", "Controller::stopMCPServer()"], ["src/Console/Controller.cpp", "Controller::removeMCPDiscoveryFile()"]] },
+	{ id: "server-stops", lane: "server", x: 640, l: "Stops", s: "Every open stream gets a graceful end, every socket closes; then the network thread joins.", code: [["src/Console/MCP/Server.cpp", "Server::~Server"], ["src/Console/MCP/Server.cpp", "Server::closeStreamGracefully"]] },
+	{ id: "relay-gone", lane: "relay", to: "client", x: 678, l: "Away again", s: "The presence stream ended (or 45 s passed without the 15 s keep-alive): the relay tells the client the list changed (now empty) and answers alone again.", code: [["tools/mcp-relay/Relay.cpp", "Relay::eventStreamEnded"], ["tools/mcp-relay/Relay.hpp", "StreamIdleTimeout"]] },
+	{ id: "launch-2", lane: "app", to: "server", x: 734, l: "Launch 2", s: "Another program took the settings port meanwhile.", code: [["src/Console/Controller.cpp", "Controller::onInitialize()"]] },
+	{ id: "open-2", lane: "server", to: "file", x: 777, l: "A free port, token B", s: "The settings port is taken (in use, or access denied: Windows reports an exclusively held port that way): the server listens on a port the system chooses, with a warning. A new token too.", facts: ["Every engine listener is exclusive on Windows (`SO_EXCLUSIVEADDRUSE`): without it a bind could succeed on a shared port and no fallback would trigger."], code: [["base:src/Network/HTTPServer.hpp", "fallbackToEphemeralPort"], ["base:src/Network/SocketInheritance.hpp", "setListeningAddressSharing"]] },
+	{ id: "file-2", lane: "file", x: 815, l: "Rewritten", s: "The new port and token B. The registration did not change: it names the FILE, not the port.", code: [["src/Console/Controller.cpp", "Controller::writeMCPDiscoveryFile()"]] },
+	{ id: "relay-follows", lane: "relay", to: "file", x: 857, l: "Follows", s: "The next read finds the new endpoint: present again, `list_changed`, the calls go to the new port with token B. Nothing to do on the client's side.", code: [["tools/mcp-relay/Relay.cpp", "Relay::poll"]] },
+	{ id: "crash", lane: "app", x: 914, l: "Crashes", s: "No termination: the server dies with the process.", code: [["src/Console/Controller.cpp", "Controller::stopMCPServer()"]] },
+	{ id: "file-stale", lane: "file", x: 952, l: "Left behind", s: "The file of a crashed run stays. Its port answers nothing, or another program answers 401 to its token: a client treats both as \"the application is not running\".", code: [["src/Console/Controller.cpp", "Controller::writeMCPDiscoveryFile()"]] },
+	{ id: "relay-stale", lane: "relay", to: "file", x: 995, l: "Waits, says why once", s: "The file reads fine, but its server does not answer, or answers 401 to its token: the relay stays away, logs the reason ONCE (\"refused the token of its discovery file (a file left by an earlier run?)\") and tries again every second — in vain until the file changes.", code: [["tools/mcp-relay/Relay.cpp", "Relay::eventStreamEnded"], ["tools/mcp-relay/Relay.cpp", "Relay::poll"]] },
+	{ id: "launch-3", lane: "app", to: "file", x: 1047, l: "Launch 3", s: "A new run writes a new file over the stale one (aside, then renamed).", code: [["src/Console/Controller.cpp", "Controller::writeMCPDiscoveryFile()"]] },
+	{ id: "relay-back", lane: "relay", to: "file", x: 1099, l: "Back", s: "The file changed: the relay tries again and finds the server. The session that was open the whole time gets the tools back.", code: [["tools/mcp-relay/Relay.cpp", "Relay::poll"]] }
+];
+
+/* Every number the page quotes, read VERBATIM from the code by the checker (`lit` in the file of code[0]). */
+const CONSTANTS = [
+	{ l: "Default port", v: "17778", lit: "DefaultMCPPort{static_cast< uint16_t >(17778)}", s: "Not 7778: a laptop vendor's utility listens there.", code: [["src/SettingKeys.hpp", "DefaultMCPPort"]] },
+	{ l: "Default: closed", v: "false", lit: "DefaultMCPEnabled{false}", s: "The application may change this default; the user's settings win.", code: [["src/SettingKeys.hpp", "DefaultMCPEnabled"]] },
+	{ l: "Default address", v: "127.0.0.1", lit: "DefaultMCPAddress{\"127.0.0.1\"}", s: "The loopback.", code: [["src/SettingKeys.hpp", "DefaultMCPAddress"]] },
+	{ l: "Token", v: "32 bytes", lit: "secureRandomHex (size_t byteCount = 32)", s: "64 hex characters, from LibreSSL's `RAND_bytes()`.", code: [["base:src/Network/SecureRandom.hpp", "secureRandomHex"]] },
+	{ l: "Discovery file", v: "mcp-endpoint.json", lit: "MCPDiscoveryFilename{\"mcp-endpoint.json\"}", s: "`mcp-endpoint-<PORT>.json` in a `--enable-mcp` run.", code: [["src/Console/Controller.hpp", "MCPDiscoveryFilename"]] },
+	{ l: "Relay polls the file", v: "1 s", lit: "PollInterval{1000}", s: "Owner decision: how soon the client sees the application arrive.", code: [["tools/mcp-relay/Relay.hpp", "PollInterval"]] },
+	{ l: "Server keep-alive", v: "15 s", lit: "StreamKeepAliveSeconds{15}", s: "A comment on every open stream.", code: [["src/Console/MCP/Server.hpp", "StreamKeepAliveSeconds"]] },
+	{ l: "Relay: silence = gone", v: "45 s", lit: "StreamIdleTimeout{45000}", s: "Three missed keep-alives.", code: [["tools/mcp-relay/Relay.hpp", "StreamIdleTimeout"]] },
+	{ l: "A client line", v: "8 MiB", lit: "MaxClientLineBytes{8 * 1024 * 1024}", s: "One message per line; longer is refused.", code: [["tools/mcp-relay/StandardStreams.hpp", "MaxClientLineBytes"]] },
+	{ l: "Client name", v: "≤ 24", lit: "MaxClientNameLength{24}", s: "`A-Za-z0-9_-`.", code: [["src/Console/MCP/Configuration.hpp", "MaxClientNameLength"]] },
+	{ l: "An installer command waits", v: "60 s", lit: "DeferralWaitSeconds{60}", s: "Then the fallback answers.", code: [["src/Console/MCP/ClientInstaller.hpp", "DeferralWaitSeconds"]] },
+	{ l: "A `claude` run", v: "60 s", lit: "ClaudeTimeout{60000}", s: "Killed after that.", code: [["src/Console/MCP/ClientInstaller.cpp", "ClaudeTimeout"]] },
+	{ l: "Claude Desktop's file", v: "≤ 4 MiB", lit: "MaxDesktopConfigBytes{std::uintmax_t{4} * 1024 * 1024}", s: "Larger is refused, untouched.", code: [["src/Console/MCP/ClientInstaller.cpp", "MaxDesktopConfigBytes"]] },
+	{ l: "The relay's name", v: "emeraude-mcp-relay", lit: "RelayName{\"emeraude-mcp-relay\"}", s: "Plus `.exe` on Windows.", code: [["src/Console/MCP/ClientInstaller.hpp", "RelayName"]] }
+];
+
+/* The relay's states and what moves it between them. */
+const RELAY_STATES = [
+	{ id: "away", l: "Away", s: "No file, an unreadable one, a non-loopback URL, a server that does not answer or refuses the token, or a stream that ended. The relay answers the client itself, reads the file again every second, and logs why it waits only when the reason changes.", code: [["tools/mcp-relay/Relay.cpp", "Relay::answerWhileAway"], ["tools/mcp-relay/Relay.cpp", "Relay::poll"]] },
+	{ id: "present", l: "Present", s: "The presence stream is open: every client message is forwarded with the file's token; `list_changed` from the server is relayed once the client is initialized. A message the server did not take (no connection, a 401) ends the stream and is answered as away.", code: [["tools/mcp-relay/Relay.cpp", "Relay::forward"], ["tools/mcp-relay/Relay.cpp", "Relay::concludeNotTaken"]] }
+];
+const RELAY_MOVES = [
+	["away", "present", "every second: the file read, its stream accepted"],
+	["present", "away", "the stream ends, 45 s of silence, or a message not taken"]
+];
+/* What a client receives, per message, in each state. */
+const RELAY_ANSWERS = [
+	{ m: "`initialize`", present: "the server's answer; its negotiated version kept for the next requests", awayOld: "the relay's own: title `<name> (not running)`, instructions to start the application", awayNew: "error -32603, application closed" },
+	{ m: "`ping`", present: "forwarded", awayOld: "answered", awayNew: "error -32603" },
+	{ m: "`tools/list`", present: "the application's tools", awayOld: "an empty list", awayNew: "error -32603" },
+	{ m: "`tools/call`", present: "forwarded; an event stream relayed event by event", awayOld: "`isError`: start the application", awayNew: "error -32603" },
+	{ m: "a notification", present: "forwarded, nothing back", awayOld: "dropped", awayNew: "dropped" },
+	{ m: "anything else", present: "forwarded", awayOld: "error -32601", awayNew: "error -32603" },
+	{ m: "a batch", present: "refused by the relay, -32600", awayOld: "refused, -32600", awayNew: "refused, -32600" },
+	{ m: "not JSON", present: "-32700, id null", awayOld: "-32700, id null", awayNew: "-32700, id null" }
+];
+/* The relay's rules, as cards. */
+const RELAY_RULES = [
+	{ l: "A transparent bridge", s: "Both protocol eras pass as they are: the modern era's headers (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, base64 when not printable ASCII) are rebuilt from each message; the handshake era's version is the one the client negotiated.", code: [["tools/mcp-relay/Relay.cpp", "Relay::forward"], ["tools/mcp-relay/Endpoint.cpp", "encodeHeaderValue"]] },
+	{ l: "Loopback only", s: "The file's URL must be `http` on `localhost`, `127.0.0.0/8` or `::1`; anything else is refused, so a tampered file cannot send the client's traffic elsewhere.", code: [["tools/mcp-relay/Endpoint.cpp", "parseDiscovery"]] },
+	{ l: "Nothing on stdout but protocol", s: "The base's default log sink writes Debug / Info to stdout; `main()` moves every log to stderr FIRST. A program that speaks a protocol on stdout must do the same.", code: [["tools/mcp-relay/StandardStreams.cpp", "sendLogsToStandardError"]] },
+	{ l: "One io thread", s: "Everything runs on one asio thread; the stdin reader only posts lines to it. The relay exits 0 when stdin closes (the client ended the session).", code: [["tools/mcp-relay/Relay.cpp", "Relay::run"], ["tools/mcp-relay/StandardStreams.hpp", "MaxClientLineBytes"]] },
+	{ l: "Links the base only", s: "A small binary that starts at once: no engine, no GPU. Built on demand (`EmeraudeMCPRelay`, excluded from `all`).", code: [["CMakeLists.txt", "EmeraudeMCPRelay"]] }
+];
+
+/* Registration: one operation, from the interface to the client and back. Actors, then arrows [from, to, text, kind]. */
+const INSTALL_SEQ = {
+	actors: ["Interface", "Main thread", "Installer thread", "Client"],
+	arrows: [
+		[0, 1, "Core.installMCPClient(client)", ""],
+		[1, 2, "start(context, deferral)", ""],
+		[1, 0, "{status: running}", "back"],
+		[2, 3, "claude mcp … / the file", ""],
+		[3, 2, "exit code, output", "back"],
+		[2, 1, "outcome (takeFinished)", "back"],
+		[1, 0, "MCPClientsChanged", "app"]
+	]
+};
+/* The steps of that sequence, for the drawer. */
+const INSTALL_STEPS = [
+	{ id: "command", l: "A console command", s: "`Core.installMCPClient(client)`, `uninstallMCPClient(client)`, `mcpClientStatus()` — console only: an MCP client must not register itself, and `claude mcp get` would open a second connection to the very server in the middle of its call. An install also asks the server to open (`setMCPEnabled(true)`): the relay would have nothing to reach.", code: [["src/Core.console.cpp", "installMCPClient"], ["src/Core.console.cpp", "mcpClientStatus"]] },
+	{ id: "context", l: "The context, on the main thread", s: "The relay `binaryDirectory()/emeraude-mcp-relay[.exe]` (missing = refused); the discovery file ALWAYS the settings-mode one, never a `--enable-mcp` run's (the registration outlives the run); the name = the server's client name; where `claude` may be when PATH lacks it; Claude Desktop's file for this OS. One operation at a time: a second one is refused \"already running\".", code: [["src/Console/Controller.cpp", "Controller::startMCPClientOperation"]] },
+	{ id: "thread", l: "Its own thread", s: "The operation runs on the installer's `Base::Thread`: a `claude` run lasts seconds and must never block a frame. Stopped at termination: a running `claude` is killed, the thread joined.", code: [["src/Console/MCP/ClientInstaller.hpp", "ClientInstaller"], ["src/Console/MCP/ClientInstaller.cpp", "ClientInstaller::run"]] },
+	{ id: "outcome", l: "The outcome, on the main thread", s: "`Controller::poll()` takes it, completes the deferral, traces one journal line, keeps it, and notifies `MCPClientsChanged` with the outcome as JSON; `Core` forwards it to the application's `onCoreNotification()`.", code: [["src/Console/Controller.cpp", "Controller::poll()"], ["src/Core.cpp", "onCoreNotification"]] }
+];
+/* The two clients. */
+const CLIENTS = [
+	{ id: "claude-code", l: "Claude Code", how: "through its own CLI, never its files", install: ["`claude mcp remove --scope user <name>` first: its exit code is ignored (the entry may not exist), but a run that did not end stops the install", "`claude mcp add --scope user <name> -- <relay> <file> --name <name>`: a re-install REPLACES the entry (the relay may have moved)"], status: ["`claude mcp get <name>`: exit 0 = registered", "current = its `Command:` is this relay AND its `Args:` hold this file", "`executable`: the `claude` that ran"], refusals: ["`claude` neither in PATH nor in its installers' places: the outcome hands the line to type (`command`)", "Windows: npm's `claude.cmd` is refused (a batch file only runs through cmd.exe); the line to type instead", "found only at a known place: the line starts with its full path"], code: [["src/Console/MCP/ClientInstaller.cpp", "changeClaudeCode"], ["src/Console/MCP/ClientInstaller.cpp", "claudeCodeStatus"], ["base:src/Process.hpp", "runProcess"]] },
+	{ id: "claude-desktop", l: "Claude Desktop", how: "its configuration file, merged", install: ["`mcpServers.<name> = {command: relay, args: [file, \"--name\", name]}` merged in, other keys and servers kept", "the previous file copied byte for byte to `claude_desktop_config.json.bak`", "the new one written aside, then renamed", "the user restarts Claude Desktop: it reads the file at its start"], status: ["the entry is there = registered; current = this relay and this file"], refusals: ["its directory missing = not installed: refused, NOTHING created", "over 4 MiB, not a JSON object, or `mcpServers` not an object: refused, untouched", "jsoncpp rewrites it with sorted keys and tabs (accepted: values kept)"], code: [["src/Console/MCP/ClientInstaller.cpp", "ClientInstaller::withDesktopEntry"], ["base:src/IO/IO.hpp", "filePutContentsAside"]] }
+];
+/* Where an outcome goes. */
+const SINKS = [
+	{ id: "fallback", l: "The command's answer", s: "The three commands return a `Console::Deferral`. The in-application console and TCP 7777 print its fallback at once, `{status: running}`, with a note naming the command that reads the outcome. (Were they tools, an MCP call would wait up to 60 s for the real result.)", code: [["src/Console/Deferral.cpp", "Deferral::create"]] },
+	{ id: "notify", l: "The application", s: "`MCPClientsChanged`, the outcome as a JSON string: the interface shows the result (a badge, the message, the line to type when it failed).", code: [["src/Console/Controller.hpp", "MCPClientsChanged"]] },
+	{ id: "journal", l: "The journal", s: "One Info line per operation: `MCP client operation 'install' for 'claude-code' ended: … [claude-code: … Executable: …]`.", code: [["src/Console/Controller.cpp", "describeMCPClientOutcome"]] },
+	{ id: "last", l: "`Core.lastMCPClientOutcome()`", s: "The last outcome, at once, running nothing: how a console or a script reads it.", code: [["src/Core.console.cpp", "lastMCPClientOutcome"]] }
+];
+
+/* What differs per OS. Each row: linux, macos, windows; `code` where the difference is made. */
+const PER_OS = [
+	{ l: "Configuration directory (the file's place)", linux: "`~/.config/<organization>/<application>`", macos: "`~/Library/Preferences/<reverse id>`", windows: "`%LOCALAPPDATA%\\<organization>\\<application>`", note: "`--config-directory` replaces it on the three; a stand-alone build uses `config` beside the binary.", code: [["src/FileSystem.cpp", "FileSystem"]] },
+	{ l: "The file's privacy", linux: "0600", macos: "0600", windows: "the ACL inherited from the user's profile (the user, SYSTEM, administrators)", note: "Owner decision: no explicit ACL on Windows, an administrator can take any file anyway.", code: [["src/Console/Controller.cpp", "Controller::writeMCPDiscoveryFile()"]] },
+	{ l: "Where the relay is", linux: "beside the binary", macos: "`<app>.app/Contents/MacOS`", windows: "`emeraude-mcp-relay.exe` beside the binary", note: "The engine looks in `FileSystem::binaryDirectory()`; on macOS the application's build puts the target inside the bundle.", code: [["src/Console/Controller.cpp", "Controller::startMCPClientOperation"], ["CMakeLists.txt", "EmeraudeMCPRelay"]] },
+	{ l: "Where `claude` is looked for", linux: "PATH, `~/.local/bin/claude`, `~/.claude/local/claude`", macos: "the same (Homebrew's prefixes are not among them)", windows: "PATH, `%USERPROFILE%\\.local\\bin\\claude.exe`; a `.cmd` refused", note: "An application started from a launcher or the Dock often lacks `~/.local/bin` in its PATH.", code: [["src/Console/Controller.cpp", "Controller::startMCPClientOperation"], ["base:src/Process.hpp", "findExecutable"]] },
+	{ l: "Claude Desktop's file", linux: "`~/.config/Claude/` (the community build; no official one)", macos: "`~/Library/Application Support/Claude/`", windows: "`%APPDATA%\\Claude\\`", note: "`claude_desktop_config.json` in that directory; the directory missing = not installed.", code: [["src/Console/Controller.cpp", "Controller::startMCPClientOperation"]] },
+	{ l: "Running `claude`", linux: "`posix_spawn()`, no shell", macos: "`posix_spawn()`, no shell", windows: "`CreateProcessW()`, no console window, quoted for `CommandLineToArgvW()`", note: "Empty stdin, the caller's environment, no other handle inherited; a 60 s timeout; killed on a stop.", code: [["base:src/Process.hpp", "runProcess"]] },
+	{ l: "The relay's input", linux: "`poll()` every 100 ms", macos: "`poll()` every 100 ms", windows: "`PeekNamedPipe()` on a pipe; `wmain` (UTF-16 arguments)", note: "The reader thread stops within 100 ms when the relay ends.", code: [["tools/mcp-relay/StandardStreams.cpp", "StandardStreams"], ["tools/mcp-relay/main.cpp", "main"]] },
+	{ l: "Verified (2026-12-12)", linux: "RTX 3070 Ti: benches, a test instance, `claude` from PATH and from a known place", macos: "Apple M6: benches 26 / 26 and 3 / 3, install / status / uninstall through `claude` in PATH", windows: "RTX 3500 Ada Laptop: the same, and `claude.exe` found only at its known place", note: "Never run: a real Claude Desktop registration. Details: console doc 08-7c § Verified.", code: [["src/Console/MCP/ClientInstaller.cpp", "ClientInstaller::run"]] }
+];
+
+/* The trust boundaries: what each one stops, and what it does not. */
+const BOUNDARIES = [
+	{ id: "closed", l: "Closed by default", stops: "Nothing listens unless the application, the user or a launch argument opened it.", not: "An application that ships it open by default (`setEnabledByDefault(true)`) takes that responsibility.", code: [["src/SettingKeys.hpp", "DefaultMCPEnabled"]] },
+	{ id: "loopback", l: "The loopback", stops: "Another machine.", not: "Any process of the same machine can connect: the token is what keeps them out. A non-loopback address needs a token and sends it in clear HTTP.", code: [["src/SettingKeys.hpp", "DefaultMCPAddress"], ["base:src/Network/HTTPServer.hpp", "HTTPServer"]] },
+	{ id: "host-origin", l: "`Host` and `Origin`", stops: "A web page (a browser, an embedded web view) reaching 127.0.0.1: a loopback server accepts only its own names in `Host` (DNS rebinding), and a present `Origin` must be its own.", not: "A local program, which sends whatever headers it likes.", code: [["base:src/Network/HTTPServer.hpp", "isAcceptedOrigin"], ["base:src/Network/HTTPServer.hpp", "isAcceptedHost"]] },
+	{ id: "token", l: "A token, always", stops: "Another local user's or program's process, which cannot read the file: random per start, compared in constant time, never traced.", not: "A process of the SAME user, which can read the file (as it can read the user's other files).", code: [["src/Console/Controller.cpp", "Controller::startMCPServer()"], ["base:src/Network/HTTPServer.cpp", "isAuthorized"]] },
+	{ id: "file", l: "The private file", stops: "Other users: 0600 on POSIX, the profile's ACL on Windows; private BEFORE the token is written; written aside then renamed.", not: "The user's own processes, nor an administrator.", code: [["src/Console/Controller.cpp", "Controller::writeMCPDiscoveryFile()"]] },
+	{ id: "console-only", l: "Console-only commands", stops: "An MCP client opening, closing or registering its own door: `setMCPEnabled`, the installer commands, a page's publishing commands are not tools.", not: "The local console, TCP 7777, or a page holding the console driver: console-only is not a security boundary.", code: [["src/Console/Types.hpp", "CommandExposure"]] },
+	{ id: "exposure", l: "The exposure allowlist", stops: "An engine command the application did not list becoming a tool (`expose()`).", not: "The application's own commands, always exposed; what is exposed is the whole power of that command.", code: [["src/Console/MCP/Configuration.hpp", "expose"]] },
+	{ id: "no-shell", l: "No shell, no batch file", stops: "Argument injection: `claude` runs without a shell; a `.cmd` / `.bat` is refused on Windows (\"BatBadBut\", CVE-2024-24576).", not: "A `claude` binary someone replaced in PATH: the installer runs what it finds.", code: [["base:src/Process.hpp", "runProcess"]] },
+	{ id: "client-files", l: "The clients' own files", stops: "A broken client configuration: Claude Code is changed only through its CLI; Claude Desktop's file is merged, its previous copy kept, a hostile or oversized file refused untouched.", not: "A Claude Desktop that rewrites its file while the installer merges it (the file is read, merged, then renamed over).", code: [["src/Console/MCP/ClientInstaller.cpp", "ClientInstaller::withDesktopEntry"]] },
+	{ id: "relay-url", l: "The relay's loopback check", stops: "A tampered discovery file sending the client's traffic to another host.", not: "A tampered file pointing at another LOCAL port.", code: [["tools/mcp-relay/Endpoint.cpp", "parseDiscovery"]] }
+];
+
+/* What a final application does to ship it, in order. `view`: the tab that explains the step. */
+const CHECKLIST = [
+	{ l: "Configure the server", what: "Give `Core` a `Console::MCP::Configuration`: the client name (what users will see in their AI client), the guide, the default port if 17778 may collide, and the engine commands to expose.", gives: "An AI reads who it talks to and what it may do.", view: "config" },
+	{ l: "Choose the default", what: "Leave it closed (the engine's default) and offer a switch, or open it by default knowingly.", gives: "The user decides; the choice is saved.", view: "config" },
+	{ l: "Build the relay with the application", what: "`add_dependencies(<application> EmeraudeMCPRelay)`; on macOS, its `RUNTIME_OUTPUT_DIRECTORY` inside the bundle (`Contents/MacOS`).", gives: "`emeraude-mcp-relay` beside the binary, where the installer looks.", view: "os" },
+	{ l: "Package it", what: "The installer or the archive of the application ships the relay beside the executable, signed with it where the OS asks.", gives: "An install that works on a user's machine, not only in a build tree.", view: "os" },
+	{ l: "Offer the switch", what: "A button calling `Core.setMCPEnabled(enabled)`; `Core.remoteConsoleStatus()` gives the endpoint and the file's path (never the token).", gives: "The user opens and closes the door.", view: "config" },
+	{ l: "Offer the registration", what: "Buttons calling `Core.installMCPClient(\"claude-code\" | \"claude-desktop\")`, `uninstallMCPClient`, `mcpClientStatus`; listen to `MCPClientsChanged` in `onCoreNotification()`, show the message, and the `command` when it failed.", gives: "One click instead of a terminal; the line to type when the click cannot do it.", view: "install" },
+	{ l: "Say what the user does next", what: "Claude Desktop reads its file at its start: restart it. Claude Code: a new session, or `/mcp` in a running one.", gives: "No \"it did not work\" that was only a client to restart.", view: "install" },
+	{ l: "Test beside the user's instance", what: "`--enable-mcp=PORT` (its own file, settings untouched), and `CLAUDE_CONFIG_DIR=<scratch>` in the instance's environment for every `claude` it runs. Never test a registration on the user's own Claude Desktop file.", gives: "Tests that never touch the user's application, settings or AI clients.", view: "security" },
+	{ l: "Run the benches", what: "`tools/mcp-conformance.py --discovery <file> --expect-client-name <name>`; `tools/mcp-relay-bench.py --relay <binary>` (and `--discovery` against the running application).", gives: "Proof that the server and the relay say what you meant.", view: "relay" }
+];
+
+/* Open points: kind "todo" (an open item), "limit" (accepted, known), "aside" (decided against). */
+const NOTES = [
+	["todo", "Homebrew's `claude` on macOS", "An application started from the Finder or the Dock lacks Homebrew's prefixes in its PATH: a Claude Code installed by Homebrew is \"not found\" and the user gets the line to type. Item `mcp-client-installer-homebrew-claude` (owner decision pending)."],
+	["todo", "The conformance bench writes into the user's captures", "Each run of `tools/mcp-conformance.py` leaves a screenshot and a GPU memory report in the real captures folder, even with `--config-directory`. Item `mcp-conformance-leaves-files-in-the-captures-folder`."],
+	["todo", "Two ways to run a program", "The installer runs `claude` through the base's `runProcess()` (a timeout, an empty stdin, the output captured); the engine's desktop commands still use their own `runProcessAndWait()` / `runProcessCapturingOutput()` (no timeout, the caller's streams). Item `desktop-commands-on-base-process`."],
+	["limit", "A real Claude Desktop registration was never run", "The only Claude Desktop on the test machines is a user's own; the merge, the `.bak` and the refusals are proven on scratch files only."],
+	["limit", "Instructions read while away stay", "A client that connected while the application was away keeps the relay's `initialize` answer (its title, its instructions) until it reconnects; the tools arrive through `list_changed`, the application's own guide does not. Accepted (owner decision 2026-12-12)."],
+	["limit", "A crash leaves the file", "Its port answers nothing or a 401: the relay stays away, says why once, and reads the file again every second until a new run rewrites it. Nothing else cleans it."],
+	["limit", "Claude Desktop on Linux", "No official build: the installer uses the community build's `~/.config/Claude`."],
+	["limit", "PowerShell and a path with a space", "The line to type starts with `claude`'s full path when only a known place had it; quoted when it holds a space or any other character a shell reads, which cmd.exe and the POSIX shells accept but PowerShell reads as a string (it needs `& \"…\"`)."],
+	["limit", "A same-user process can read the token", "The file is private to the user, not to the application: any program the user runs can read it and drive the application while it is open. The switch is the user's protection."],
+	["aside", "No `.mcpb` package, no Node", "An in-application button registers the relay instead (owner decision 2026-12-12)."],
+	["aside", "Claude Code's files are never written", "Its CLI only: its file format is its own and changes (owner decision 2026-12-12)."],
+	["aside", "No search for the discovery file", "The relay gets the file's absolute path at registration: no environment variable, no search (owner decision 2026-12-12)."],
+	["aside", "The relay was preferred to an HTTP registration", "An HTTP registration names a port and a token that change at every start; the relay names a file that does not move."]
+];
+
+/* =====================================================================================================================
+ * RENDERING
+ * ===================================================================================================================== */
+const LOCAL = location.protocol === "file:";
+const GH = { engine: "https://github.com/EmeraudeEngine/emeraude-engine/blob/develop/", base: "https://github.com/EmeraudeEngine/emeraude-base/blob/develop/" };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+function codeHref (f) {
+	if ( f.startsWith("base:") ) { return LOCAL ? "../../dependencies/emeraude-base/" + f.slice(5) : GH.base + f.slice(5); }
+	return LOCAL ? "../../" + f : GH.engine + f;
+}
+function codeList (code) {
+	if ( !code || code.length === 0 ) { return ""; }
+	return `<table><thead><tr><th>Where</th><th>Search</th></tr></thead><tbody>${code.map(([f, sym]) =>
+		`<tr><td><a href="${esc(codeHref(f))}"><code>${esc(f.replace("base:", "emeraude-base/"))}</code></a></td><td><code>${esc(sym)}</code></td></tr>`).join("")}</tbody></table>`;
+}
+const list = items => items && items.length ? `<ul style="margin:0;padding-left:1.1em;display:grid;gap:4px;font-size:0.88rem">${items.map(i => `<li>${md(i)}</li>`).join("")}</ul>` : "";
+const firstSentence = t => { const i = t.indexOf(". "); return i < 0 ? t : t.slice(0, i + 1); };
+const laneOf = id => LANES.find(l => l.id === id);
+const OS_NAMES = { linux: "Linux", macos: "macOS", windows: "Windows" };
+const VIEW_TITLES = { config: "Who decides", lifetime: "Across launches", relay: "The relay", install: "Registration", os: "Per OS", security: "Trust boundaries", ship: "Shipping", open: "Open points" };
+
+const state = { view: "config", sel: null };
+const drawer = document.getElementById("drawer");
+const view = document.getElementById("view");
+function select (sel) { state.sel = sel; renderDrawer(); highlight(); }
+
+/* ---- Drawer ---- */
+function renderDrawer () {
+	const sel = state.sel;
+	const head = (eyebrow, title) => `<div class="d-title"><span class="eyebrow">${eyebrow}</span><h2>${md(title)}</h2></div>`;
+	let html = "";
+	if ( !sel ) {
+		html = `${head("Nothing selected", "The idea in one sentence")}
+			<p>An AI client registers <b>one stable command</b> — the relay — and the relay follows the application across its launches through a <b>private file</b>; the application only decides whether its server is open.</p>
+			<p class="muted">Pick a card, a cell, a dot or a row to read what it is, its limits, and where it lives in the code.</p>`;
+	} else if ( sel.type === "source" ) {
+		const s = SOURCES.find(x => x.id === sel.id);
+		html = `${head("Who decides · " + esc(s.when), s.l)}<p>${md(s.s)}</p>${codeList(s.code)}`;
+	} else if ( sel.type === "decision" ) {
+		const d = DECISIONS.find(x => x.id === sel.id);
+		html = `${head("A decision", d.l)}<p>${md(d.s)}</p><dl class="kv">${SOURCES.map(s => `<dt>${md(s.l)}</dt><dd>${md(d.cells[s.id][0])}</dd>`).join("")}</dl>${codeList(d.code)}`;
+	} else if ( sel.type === "event" ) {
+		const i = EVENTS.findIndex(x => x.id === sel.id), e = EVENTS[i];
+		html = `${head(`Step ${i + 1} · ${esc(laneOf(e.lane).l)}${e.to ? " → " + esc(laneOf(e.to).l) : ""}`, e.l)}<p>${md(e.s)}</p>${list(e.facts)}${codeList(e.code)}`;
+	} else if ( sel.type === "constant" ) {
+		const c = CONSTANTS[sel.id];
+		html = `${head("A number, read from the code", c.l)}<p><b class="mono">${esc(c.v)}</b> — ${md(c.s)}</p><p class="muted">The checker finds <code>${esc(c.lit)}</code> in the first file below: a changed value fails until this page says the same.</p>${codeList(c.code)}`;
+	} else if ( sel.type === "state" ) {
+		const s = RELAY_STATES.find(x => x.id === sel.id);
+		html = `${head("The relay's state", s.l)}<p>${md(s.s)}</p>${codeList(s.code)}`;
+	} else if ( sel.type === "rule" ) {
+		const r = RELAY_RULES[sel.id];
+		html = `${head("The relay", r.l)}<p>${md(r.s)}</p>${codeList(r.code)}`;
+	} else if ( sel.type === "step" ) {
+		const s = INSTALL_STEPS.find(x => x.id === sel.id);
+		html = `${head("Registration", s.l)}<p>${md(s.s)}</p>${codeList(s.code)}`;
+	} else if ( sel.type === "client" ) {
+		const c = CLIENTS.find(x => x.id === sel.id);
+		html = `${head("A client · " + esc(c.how), c.l)}<h4>Install</h4>${list(c.install)}<h4>Status</h4>${list(c.status)}<h4>Refused, or handed to the user</h4>${list(c.refusals)}${codeList(c.code)}`;
+	} else if ( sel.type === "sink" ) {
+		const s = SINKS.find(x => x.id === sel.id);
+		html = `${head("Where an outcome goes", s.l)}<p>${md(s.s)}</p>${codeList(s.code)}`;
+	} else if ( sel.type === "os" ) {
+		const r = PER_OS[sel.id];
+		html = `${head("Per OS", r.l)}<dl class="kv">${Object.entries(OS_NAMES).map(([k, n]) => `<dt>${n}</dt><dd>${md(r[k])}</dd>`).join("")}</dl><p>${md(r.note)}</p>${codeList(r.code)}`;
+	} else if ( sel.type === "boundary" ) {
+		const b = BOUNDARIES.find(x => x.id === sel.id);
+		html = `${head("A trust boundary", b.l)}<dl class="kv"><dt>Stops</dt><dd>${md(b.stops)}</dd><dt>Does not stop</dt><dd>${md(b.not)}</dd></dl>${codeList(b.code)}`;
+	}
+	drawer.innerHTML = `<div class="pad">${html}</div>`;
+}
+
+/* ---- View: who decides ---- */
+function renderConfig () {
+	const cell = (d, s) => { const [t, kind] = d.cells[s.id]; return `<td class="cell ${kind}" data-decision="${d.id}">${md(t)}</td>`; };
+	view.innerHTML = `<div class="view-head"><h2>Who decides</h2><p class="muted">Five sources, in the order they act: each one overrides the one before it, for what it has a say in. Green cells give the value, amber ones replace it, grey ones have no say.</p></div>
+		<div class="ladder">${SOURCES.map((s, i) => `${i ? `<span class="ladder-arrow" aria-hidden="true">→</span>` : ""}<button class="src" data-source="${s.id}" aria-pressed="false"><b>${md(s.l)}</b><small>${md(s.when)}</small></button>`).join("")}</div>
+		<div class="card scroll"><table class="grid"><thead><tr><th>Decision</th>${SOURCES.map(s => `<th><button class="th-btn" data-source="${s.id}">${md(s.l)}</button></th>`).join("")}</tr></thead>
+			<tbody>${DECISIONS.map(d => `<tr data-row="${d.id}"><th scope="row"><button class="th-btn" data-decision="${d.id}">${esc(d.l)}</button></th>${SOURCES.map(s => cell(d, s)).join("")}</tr>`).join("")}</tbody></table></div>
+		<div class="legend"><span><span class="sw" style="background:var(--accent-soft);border:1px solid var(--accent)"></span>gives the value</span><span><span class="sw" style="background:var(--hook-soft);border:1px solid var(--hook)"></span>replaces it</span><span><span class="sw" style="background:var(--sunk)"></span>no say</span></div>`;
+	highlight();
+}
+
+/* ---- View: across launches ---- */
+const TL = { left: 186, top: 34, laneH: 62, width: 1180 };
+const laneY = id => TL.top + LANES.findIndex(l => l.id === id) * TL.laneH + TL.laneH / 2;
+function timelineSVG () {
+	const h = TL.top + LANES.length * TL.laneH + 8;
+	let s = `<svg viewBox="0 0 ${TL.width} ${h}" style="width:100%;min-width:900px;height:auto" role="img" aria-label="The AI client, the relay, the discovery file, the server and the application across three launches">
+		<defs><marker id="ta" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+	PHASES.forEach((p, i) => {
+		s += `<rect class="${i % 2 ? "phase-alt" : "phase"}" x="${p.from}" y="4" width="${p.to - p.from}" height="${h - 8}" rx="6"/><text class="phase-label" x="${(p.from + p.to) / 2}" y="22" text-anchor="middle">${esc(p.l)}</text>`;
+	});
+	LANES.forEach((l, i) => {
+		const y = laneY(l.id);
+		s += `<line class="tl-lane" x1="${TL.left}" y1="${y}" x2="${TL.width - 10}" y2="${y}"/><text class="n-label" x="8" y="${y - 2}">${esc(l.l)}</text><text class="n-sub" x="8" y="${y + 12}">${esc(l.sub)}</text>`;
+	});
+	EVENTS.forEach((e, i) => {
+		const y = laneY(e.lane);
+		if ( e.to ) {
+			const y2 = laneY(e.to), dir = Math.sign(y2 - y);
+			s += `<path class="tl-link" data-event="${e.id}" d="M${e.x},${y + dir * 11} L${e.x},${y2 - dir * 9}" marker-end="url(#ta)"/>`;
+		}
+		s += `<g class="tl-dot clickable" data-event="${e.id}" tabindex="0" role="button" aria-label="${esc(e.l)}"><circle cx="${e.x}" cy="${y}" r="10"/><text x="${e.x}" y="${y + 3.5}" text-anchor="middle">${i + 1}</text></g>`;
+	});
+	return s + "</svg>";
+}
+function renderLifetime () {
+	view.innerHTML = `<div class="view-head"><h2>Across launches</h2><p class="muted">One AI client session open the whole time, while the application starts, quits, starts on another port and crashes. The client never sees a port or a token: the relay reads them in the discovery file. Arrows show who acts on whom.</p></div>
+		<div class="card scroll">${timelineSVG()}</div>
+		<div class="card steps cols">${EVENTS.map((e, i) => `<button class="step" data-event="${e.id}" aria-pressed="false"><span class="num">${i + 1}</span><span class="body"><span><b>${md(e.l)}</b></span><span class="muted">${esc(laneOf(e.lane).l)}${e.to ? " → " + esc(laneOf(e.to).l) : ""}</span></span></button>`).join("")}</div>
+		<div class="view-head"><h3>The numbers</h3><p class="muted">Each one is read from the code by the page's checker.</p></div>
+		<div class="const-grid">${CONSTANTS.map((c, i) => `<button class="const" data-constant="${i}" aria-pressed="false"><span class="v">${esc(c.v)}</span><span>${md(c.l)}</span></button>`).join("")}</div>`;
+	highlight();
+}
+
+/* ---- View: the relay ---- */
+function statesSVG () {
+	const box = { away: [210, 110], present: [770, 110] }, W = 240, H = 64;
+	let s = `<svg viewBox="0 0 980 220" style="width:100%;min-width:640px;height:auto" role="img" aria-label="The relay's two states and what moves it between them">
+		<defs><marker id="sm" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+	RELAY_MOVES.forEach(([a, b, t], i) => {
+		const [ax, ay] = box[a], [bx] = box[b], up = i === 0, dy = up ? -H / 2 : H / 2, bend = up ? -58 : 58;
+		const x1 = ax + Math.sign(bx - ax) * 60, x2 = bx - Math.sign(bx - ax) * 60;
+		s += `<path class="st-move" d="M${x1},${ay + dy} C${x1},${ay + dy + bend} ${x2},${ay + dy + bend} ${x2},${ay + dy + (up ? -3 : 3)}" marker-end="url(#sm)"/><text class="seq-text" x="${(x1 + x2) / 2}" y="${ay + dy + bend * 0.78 + (up ? -2 : 10)}" text-anchor="middle">${esc(t)}</text>`;
+	});
+	RELAY_STATES.forEach(st => {
+		const [x, y] = box[st.id];
+		s += `<g class="p-node st-${st.id}" data-state="${st.id}" tabindex="0" role="button" aria-label="${esc(st.l)}"><rect class="n-box" x="${x - W / 2}" y="${y - H / 2}" width="${W}" height="${H}" rx="10"/><text class="n-label" x="${x}" y="${y + 5}" text-anchor="middle" style="font-size:15px">${esc(st.l)}</text></g>`;
+	});
+	return s + "</svg>";
+}
+function renderRelay () {
+	view.innerHTML = `<div class="view-head"><h2>The relay</h2><p class="muted"><code>emeraude-mcp-relay &lt;discovery file&gt; --name &lt;name&gt;</code>: a small program the AI client starts and talks to on stdio. It is the only thing a client is registered with; it lives as long as the client's session, the application comes and goes.</p></div>
+		<div class="card scroll">${statesSVG()}</div>
+		<div class="view-head"><h3>What a client receives</h3><p class="muted">A handshake-era client (2025-11-25: it opens with <code>initialize</code>) gets answers the relay imitates; a modern-era one (2026-07-28: its version in every request) gets an error, never an imitation (owner decision).</p></div>
+		<div class="card scroll"><table><thead><tr><th>The client sends</th><th>Present</th><th>Away, handshake era</th><th>Away, modern era</th></tr></thead>
+			<tbody>${RELAY_ANSWERS.map(r => `<tr><td>${md(r.m)}</td><td>${md(r.present)}</td><td>${md(r.awayOld)}</td><td>${md(r.awayNew)}</td></tr>`).join("")}</tbody></table></div>
+		<div class="svc-grid">${RELAY_RULES.map((r, i) => `<button class="feed" data-rule="${i}" aria-pressed="false"><b>${md(r.l)}</b><small>${md(firstSentence(r.s))}</small></button>`).join("")}</div>`;
+	highlight();
+}
+
+/* ---- View: registration ---- */
+function seqSVG (seq) {
+	const w = 760, top = 30, rowH = 34, h = top + 14 + seq.arrows.length * rowH + 8;
+	const x = i => 80 + i * (w - 160) / (seq.actors.length - 1);
+	let s = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;min-width:560px;height:auto" role="img" aria-label="One registration, from the interface to the client and back">
+		<defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+	seq.actors.forEach((a, i) => { s += `<text class="seq-actor" x="${x(i)}" y="16" text-anchor="middle">${esc(a)}</text><line class="seq-life" x1="${x(i)}" y1="${top - 4}" x2="${x(i)}" y2="${h - 4}"/>`; });
+	seq.arrows.forEach(([a, b, t, kind], i) => {
+		const y = top + 18 + i * rowH, x1 = x(a), x2 = x(b), pad = x2 > x1 ? 4 : -4;
+		s += `<path class="seq-arrow ${kind || ""}" d="M${x1 + pad},${y} L${x2 - pad},${y}" marker-end="url(#sa)"/><text class="seq-text" x="${(x1 + x2) / 2}" y="${y - 6}" text-anchor="middle">${esc(t)}</text>`;
+	});
+	return s + "</svg>";
+}
+function renderInstall () {
+	view.innerHTML = `<div class="view-head"><h2>Registration</h2><p class="muted">An interface button registers the relay with a client in seconds, without blocking a frame: a console command starts the work on the installer's own thread, and the outcome comes back on the main thread. Solid arrows are calls, dashed ones answers, amber the notification to the application.</p></div>
+		<div class="card scroll pad">${seqSVG(INSTALL_SEQ)}</div>
+		<div class="svc-grid">${INSTALL_STEPS.map(s => `<button class="feed" data-step="${s.id}" aria-pressed="false"><b>${md(s.l)}</b><small>${md(firstSentence(s.s))}</small></button>`).join("")}</div>
+		<div class="view-head"><h3>The two clients</h3></div>
+		<div class="two">${CLIENTS.map(c => `<button class="client" data-client="${c.id}" aria-pressed="false"><b>${esc(c.l)}</b><small>${md(c.how)}</small><ul>${c.install.map(i => `<li>${md(i)}</li>`).join("")}</ul></button>`).join("")}</div>
+		<div class="view-head"><h3>Where an outcome goes</h3></div>
+		<div class="svc-grid">${SINKS.map(s => `<button class="feed app" data-sink="${s.id}" aria-pressed="false"><b>${md(s.l)}</b><small>${md(firstSentence(s.s))}</small></button>`).join("")}</div>`;
+	highlight();
+}
+
+/* ---- View: per OS ---- */
+function renderOS () {
+	view.innerHTML = `<div class="view-head"><h2>Per OS</h2><p class="muted">The same contract on the three systems; what differs is where things are, and how a program is started. Pick a row for its reason.</p></div>
+		<div class="card scroll"><table class="os"><thead><tr><th></th>${Object.values(OS_NAMES).map(n => `<th>${n}</th>`).join("")}</tr></thead>
+			<tbody>${PER_OS.map((r, i) => `<tr class="os-row" data-os="${i}"><th scope="row">${md(r.l)}</th>${Object.keys(OS_NAMES).map(k => `<td>${md(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+	highlight();
+}
+
+/* ---- View: trust boundaries ---- */
+function renderSecurity () {
+	view.innerHTML = `<div class="view-head"><h2>Trust boundaries</h2><p class="muted">Each layer with what it stops and, as important, what it does not: that second part is where an application's own decisions start.</p></div>
+		<div class="legend"><span><span class="sw" style="background:var(--accent)"></span>what it stops</span><span><span class="sw" style="background:var(--warn)"></span>what it does not stop</span></div>
+		<div class="bounds">${BOUNDARIES.map(b => `<button class="bound" data-boundary="${b.id}" aria-pressed="false"><b>${md(b.l)}</b><span class="yes">${md(b.stops)}</span><span class="no">${md(b.not)}</span></button>`).join("")}</div>`;
+	highlight();
+}
+
+/* ---- View: shipping ---- */
+function renderShip () {
+	view.innerHTML = `<div class="view-head"><h2>Shipping</h2><p class="muted">From an application with an MCP server to one its users connect in a click, in order. Each step opens the view that explains it.</p></div>
+		<div class="card pad flow">${CHECKLIST.map((c, i) => `<div class="fs th-main"><div class="rail"><div class="dot"><span>${i + 1}</span></div><div class="stem"></div></div>
+			<div class="body" style="color:var(--fg)"><div class="h"><b>${esc(c.l)}</b><a class="chip" href="#${c.view}">${esc(VIEW_TITLES[c.view])}</a></div>
+			<span>${md(c.what)}</span><div class="hand">${md(c.gives)}</div></div></div>`).join("")}</div>`;
+}
+
+/* ---- View: open points ---- */
+function renderOpen () {
+	const block = (kind, title, intro) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
+		`<div class="note ${kind === "limit" ? "race" : kind === "aside" ? "aside" : ""}"><b>${md(t)}</b><span>${md(d)}</span></div>`).join("")}</div>`;
+	view.innerHTML = `<div class="view-head"><h2>Open points</h2><p class="muted">What is still open, what is known and accepted, and what was decided against: where to look for what could be improved.</p></div>
+		${block("todo", "Open items", "Each one is a file of the engine's <code>docs/todo/</code>.")}${block("limit", "Known limits", "Accepted, or not yet proven.")}${block("aside", "Decided against", "Owner decisions, kept so nobody reopens them by accident.")}`;
+}
+
+/* ---- Highlight, routing, events ---- */
+function highlight () {
+	const sel = state.sel, is = (type, id) => !!sel && sel.type === type && String(sel.id) === String(id);
+	document.querySelectorAll("[data-source].src").forEach(n => n.setAttribute("aria-pressed", is("source", n.dataset.source)));
+	document.querySelectorAll("tr[data-row]").forEach(n => n.classList.toggle("row-on", is("decision", n.dataset.row)));
+	document.querySelectorAll("th .th-btn[data-source]").forEach(n => n.classList.toggle("on", is("source", n.dataset.source)));
+	document.querySelectorAll(".tl-dot, .tl-link").forEach(n => n.classList.toggle("now", is("event", n.dataset.event)));
+	document.querySelectorAll(".step[data-event]").forEach(n => n.setAttribute("aria-pressed", is("event", n.dataset.event)));
+	document.querySelectorAll(".const").forEach(n => n.setAttribute("aria-pressed", is("constant", n.dataset.constant)));
+	document.querySelectorAll("[data-state]").forEach(n => n.classList.toggle("selected", is("state", n.dataset.state)));
+	document.querySelectorAll("[data-rule]").forEach(n => n.setAttribute("aria-pressed", is("rule", n.dataset.rule)));
+	document.querySelectorAll(".feed[data-step]").forEach(n => n.setAttribute("aria-pressed", is("step", n.dataset.step)));
+	document.querySelectorAll("[data-client]").forEach(n => n.setAttribute("aria-pressed", is("client", n.dataset.client)));
+	document.querySelectorAll("[data-sink]").forEach(n => n.setAttribute("aria-pressed", is("sink", n.dataset.sink)));
+	document.querySelectorAll(".os-row").forEach(n => n.classList.toggle("row-on", is("os", n.dataset.os)));
+	document.querySelectorAll("[data-boundary]").forEach(n => n.setAttribute("aria-pressed", is("boundary", n.dataset.boundary)));
+}
+const VIEWS = { config: renderConfig, lifetime: renderLifetime, relay: renderRelay, install: renderInstall, os: renderOS, security: renderSecurity, ship: renderShip, open: renderOpen };
+function route () {
+	const id = location.hash.slice(1);
+	state.view = VIEWS[id] ? id : "config";
+	state.sel = null;
+	document.querySelectorAll("#tabs a").forEach(a => { if ( a.getAttribute("href") === "#" + state.view ) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); } });
+	VIEWS[state.view]();
+	renderDrawer();
+}
+const TYPES = [["source", "source"], ["decision", "decision"], ["event", "event"], ["constant", "constant"], ["state", "state"], ["rule", "rule"], ["step", "step"], ["client", "client"], ["sink", "sink"], ["os", "os"], ["boundary", "boundary"]];
+function act (target) {
+	for ( const [attr, type] of TYPES ) {
+		const n = target.closest(`[data-${attr}]`);
+		if ( n ) { select({ type, id: n.dataset[attr] }); return; }
+	}
+}
+document.addEventListener("click", e => act(e.target));
+document.addEventListener("keydown", e => { if ( (e.key === "Enter" || e.key === " ") && e.target.matches(".tl-dot, .p-node") ) { e.preventDefault(); act(e.target); } });
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

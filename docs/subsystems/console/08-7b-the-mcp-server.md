@@ -3,7 +3,9 @@
 Every typed command is also a Model Context Protocol tool, served over Streamable HTTP by
 `MCP::Server` (owned by `Controller`, started in `onInitialize()` when `Core/MCP/Enabled`, and live by
 `Controller::setMCPEnabled()` since 2026-12-11). Operator view (settings, connecting Claude Code, security):
-[`docs/ai-runtime-control.md`](../../ai-runtime-control.md) § The MCP server.
+[`docs/ai-runtime-control.md`](../../ai-runtime-control.md) § The MCP server. For a human reader:
+[`docs/schemas/mcp-map.html`](../../schemas/mcp-map.html) (inside a call) and
+[`docs/schemas/mcp-in-an-application.html`](../../schemas/mcp-in-an-application.html) (who opens it, across launches, per OS).
 
 | File | Role |
 |---|---|

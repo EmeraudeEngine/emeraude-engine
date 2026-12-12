@@ -23,7 +23,8 @@ The path of a frame (`frame-path.html`) and the GPU memory (`gpu-memory.html`, m
 ledger) were approved by the owner on 2026-12-01 ("le plan est génial ! J'adore"); the lighting lanes
 (`lighting-lanes.html`, costs measured) on 2026-12-03 ("Ok je valide le plan 3"); the photometric chain
 (`photometric-chain.html`, measured on seven scenes window-less and on a 1920 × 1080 window) on 2026-12-05 ("Je le
-valide"). Next in the order agreed, then to be ranked by the owner:
+valide"). MCP in an application (`mcp-in-an-application.html`) was added on 2026-12-12 at the owner's request, outside
+this list (awaiting the owner's reading). Next in the order agreed, then to be ranked by the owner:
 
 1. Shadows — cascades, classic maps, traced shadows, and who chooses which.
 2. The lifecycle of a resource — request, asynchronous load, dependencies, upload, release.
