@@ -183,10 +183,10 @@ namespace EmEn::Net
 			}
 		}
 
-		/* Best-effort: SO_REUSEADDR. Failure is non-fatal — the kernel may
-		 * still bind, and the option is irrelevant on a clean port. */
+		/* Best-effort: SO_REUSEADDR (POSIX) / SO_EXCLUSIVEADDRUSE (Windows: a port another process holds is refused
+		 * instead of shared, 2026-12-11). Failure is non-fatal — the kernel may still bind. */
 		asio::error_code reuseEc;
-		acceptor->set_option(asio::socket_base::reuse_address(true), reuseEc);
+		static_cast< void >(Base::Network::setListeningAddressSharing(*acceptor, reuseEc));
 
 		acceptor->bind(endpoint, ec);
 

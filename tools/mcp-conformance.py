@@ -7,7 +7,12 @@ it against the Model Context Protocol, BOTH eras the server speaks: 2026-07-28 (
 handshake era (2025-11-25: initialize). Run it after any change to src/Console/ (MCP/, the command
 contract) or to a command, on every OS.
 
-    python3 tools/mcp-conformance.py [--port 17778] [--verbose] [--trigger-list-change]
+    python3 tools/mcp-conformance.py --discovery <configuration directory>/mcp-endpoint.json [--verbose]
+    python3 tools/mcp-conformance.py [--port 17778] [--token TOKEN] [--verbose] [--trigger-list-change]
+
+The server never opens without a bearer token: an empty Core/MCP/BearerToken gets a new random one at each start, which
+only the discovery file holds (`mcp-endpoint.json` in the configuration directory, readable by its user only). Give
+that file with --discovery (it gives the port too), or the token with --token.
 
 NON-DESTRUCTIVE by default: a tool is only EXECUTED when it declares readOnlyHint and needs no argument
 (plus Renderer_screenshot, which only writes a capture file); every other tool is only sent calls its
@@ -66,14 +71,37 @@ class Bench:
 
 
 class Endpoint:
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, token: str = "") -> None:
         self.port = port
         self.host = f"127.0.0.1:{port}"
+        self.token = token
+
+    def head_text(self) -> str:
+        """The Host line, and the Authorization line when a token is known, for a hand-written request."""
+        authorization = f"Authorization: Bearer {self.token}\r\n" if self.token else ""
+
+        return f"Host: {self.host}\r\n{authorization}"
+
+    def with_token(self, headers: dict) -> dict:
+        """The headers, plus the Authorization header when a token is known (for a caller's own connection)."""
+        if self.token:
+            return {**headers, "Authorization": f"Bearer {self.token}"}
+
+        return headers
+
+    def head_bytes(self) -> bytes:
+        return self.head_text().encode()
 
     def raw(self, method: str, body: bytes = b"", headers: dict = None, path: str = "/mcp"):
-        """One request on a fresh connection: (status, headers, body text)."""
+        """One request on a fresh connection: (status, headers, body text). The token goes with it unless the caller
+        set an Authorization header itself."""
+        all_headers = dict(headers or {})
+
+        if self.token and "Authorization" not in all_headers:
+            all_headers["Authorization"] = f"Bearer {self.token}"
+
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
-        connection.request(method, path, body, headers or {})
+        connection.request(method, path, body, all_headers)
         response = connection.getresponse()
         data = response.read().decode("utf-8", errors="replace")
         connection.close()
@@ -281,20 +309,27 @@ def test_http(bench: Bench, endpoint: Endpoint) -> None:
     status, _, _ = endpoint.raw("DELETE")
     bench.check(status == 405, "DELETE → 405 (no sessions)", str(status))
 
+    if endpoint.token:
+        status, _, _ = endpoint.raw("POST", body, {"Content-Type": "application/json", "Authorization": ""})
+        bench.check(status == 401, "a request without the bearer token → 401", str(status))
+
+        status, _, _ = endpoint.raw("POST", body, {"Content-Type": "application/json", "Authorization": f"Bearer {endpoint.token}x"})
+        bench.check(status == 401, "a request with a wrong bearer token → 401", str(status))
+
     status, _, _ = endpoint.raw("POST", body, {"Content-Type": "text/plain"})
     bench.check(status == 415, "a non-JSON content type → 415", str(status))
 
     # NOTE: the server refuses on the declared length, before reading the body — so only the head is sent.
-    reply = raw_exchange(endpoint, b"POST /mcp HTTP/1.1\r\nHost: " + endpoint.host.encode() + b"\r\nContent-Type: application/json\r\nContent-Length: 1048586\r\n\r\n")
+    reply = raw_exchange(endpoint, b"POST /mcp HTTP/1.1\r\n" + endpoint.head_bytes() + b"Content-Type: application/json\r\nContent-Length: 1048586\r\n\r\n")
     bench.check(reply.startswith(b"HTTP/1.1 413"), "a body over 1 MiB → 413, refused on the declared length", reply[:40].decode(errors="replace"))
 
-    reply = raw_exchange(endpoint, b"POST /mcp HTTP/1.1\r\nHost: " + endpoint.host.encode() + b"\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+    reply = raw_exchange(endpoint, b"POST /mcp HTTP/1.1\r\n" + endpoint.head_bytes() + b"Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
     bench.check(reply.startswith(b"HTTP/1.1 501"), "chunked encoding → 501", reply[:40].decode(errors="replace"))
 
-    reply = raw_exchange(endpoint, b"POST /mcp HTTP/1.1\r\nHost: " + endpoint.host.encode() + b"\r\nContent-Type: application/json\r\n\r\n")
+    reply = raw_exchange(endpoint, b"POST /mcp HTTP/1.1\r\n" + endpoint.head_bytes() + b"Content-Type: application/json\r\n\r\n")
     bench.check(reply.startswith(b"HTTP/1.1 411"), "a POST without Content-Length → 411", reply[:40].decode(errors="replace"))
 
-    reply = raw_exchange(endpoint, b"POST /mcp HTTP/1.1\r\nHost: " + endpoint.host.encode() + b"\r\nContent-Length: 2\r\nContent-Length: 20\r\n\r\n{}")
+    reply = raw_exchange(endpoint, b"POST /mcp HTTP/1.1\r\n" + endpoint.head_bytes() + b"Content-Length: 2\r\nContent-Length: 20\r\n\r\n{}")
     bench.check(reply.startswith(b"HTTP/1.1 400"), "duplicated Content-Length → 400 (request smuggling)", reply[:40].decode(errors="replace"))
 
 
@@ -482,9 +517,9 @@ def test_streams(bench: Bench, endpoint: Endpoint, trigger: bool) -> None:
         sock.close()
 
     body = json.dumps({"jsonrpc": "2.0", "id": "sub-7", "method": "subscriptions/listen", "params": {"_meta": META, "notifications": {"toolsListChanged": True, "promptsListChanged": True}}}).encode()
-    modern = (f"POST /mcp HTTP/1.1\r\nHost: {endpoint.host}\r\nContent-Type: application/json\r\nAccept: text/event-stream\r\n"
+    modern = (f"POST /mcp HTTP/1.1\r\n{endpoint.head_text()}Content-Type: application/json\r\nAccept: text/event-stream\r\n"
               f"MCP-Protocol-Version: {MODERN}\r\nMcp-Method: subscriptions/listen\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body
-    legacy = f"GET /mcp HTTP/1.1\r\nHost: {endpoint.host}\r\nAccept: text/event-stream\r\n\r\n".encode()
+    legacy = f"GET /mcp HTTP/1.1\r\n{endpoint.head_text()}Accept: text/event-stream\r\n\r\n".encode()
 
     threads = [threading.Thread(target=reader, args=("modern", modern)), threading.Thread(target=reader, args=("legacy", legacy))]
 
@@ -522,7 +557,7 @@ def test_concurrency(bench: Bench, endpoint: Endpoint) -> None:
 
     for index in range(10):
         body = json.dumps({"jsonrpc": "2.0", "id": index, "method": "ping"})
-        connection.request("POST", "/mcp", body, {"Content-Type": "application/json"})
+        connection.request("POST", "/mcp", body, endpoint.with_token({"Content-Type": "application/json"}))
         response = connection.getresponse()
         order.append((parse(response.read().decode(errors="replace")) or {}).get("id"))
 
@@ -530,7 +565,7 @@ def test_concurrency(bench: Bench, endpoint: Endpoint) -> None:
     bench.check(order == list(range(10)), "10 requests on one keep-alive connection, answered in order", repr(order))
 
     pipelined = b"".join(
-        (f"POST /mcp HTTP/1.1\r\nHost: {endpoint.host}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body
+        (f"POST /mcp HTTP/1.1\r\n{endpoint.head_text()}Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body
         for body in (json.dumps({"jsonrpc": "2.0", "id": index, "method": "ping"}).encode() for index in range(5))
     )
     sock = socket.create_connection(("127.0.0.1", endpoint.port), timeout=10)
@@ -573,6 +608,8 @@ def test_concurrency(bench: Bench, endpoint: Endpoint) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--port", type=int, default=17778)
+    parser.add_argument("--token", default="", help="the bearer token (Core/MCP/BearerToken, or the random one of the discovery file)")
+    parser.add_argument("--discovery", metavar="FILE", help="the server's discovery file (mcp-endpoint.json): gives the port and the token")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--trigger-list-change", action="store_true", help="press F4 (projet-alpha: unload the act) to check list_changed")
     parser.add_argument("--expect-server-name", help="the application name serverInfo.name must announce")
@@ -582,10 +619,24 @@ def main() -> None:
     arguments = parser.parse_args()
 
     bench = Bench(arguments.verbose)
-    endpoint = Endpoint(arguments.port)
+    port = arguments.port
+    token = arguments.token
+
+    if arguments.discovery:
+        try:
+            with open(arguments.discovery, encoding="utf-8") as file:
+                discovery = json.load(file)
+        except (OSError, ValueError) as error:
+            print(f"Unable to read the discovery file {arguments.discovery}: {error}", file=sys.stderr)
+            sys.exit(1)
+
+        port = int(discovery["port"])
+        token = discovery.get("token", "")
+
+    endpoint = Endpoint(port, token)
 
     if not endpoint.alive():
-        print(f"No MCP server on 127.0.0.1:{arguments.port} (Core/MCP/Enabled is false by default).", file=sys.stderr)
+        print(f"No MCP server answering on 127.0.0.1:{port} (Core/MCP/Enabled is false by default; without the token, the server answers 401).", file=sys.stderr)
         sys.exit(1)
 
     test_lifecycle(bench, endpoint, arguments.expect_server_name, arguments.expect_instructions_end)

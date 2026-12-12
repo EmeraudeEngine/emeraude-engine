@@ -464,6 +464,18 @@ namespace EmEn
 			}
 
 			/**
+			 * @brief Returns this process's identifier, registered when the tracer was built.
+			 * @note -1 before that.
+			 * @return int
+			 */
+			[[nodiscard]]
+			int
+			processID () const noexcept
+			{
+				return m_processID;
+			}
+
+			/**
 			 * @brief Disables file logging and closes the log file.
 			 *
 			 * Stops the TracerLogger worker thread and destroys the logger instance,

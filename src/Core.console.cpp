@@ -59,7 +59,7 @@ namespace EmEn
 	void
 	Core::onRegisterToConsole () noexcept
 	{
-		this->bindCommand("remoteConsoleStatus", "Returns the remote console state as JSON (running, endpoint), and the MCP endpoint (null when the MCP server is off).", [this] () {
+		this->bindCommand("remoteConsoleStatus", "Returns the remote console state as JSON (running, endpoint), the MCP endpoint and the path of its discovery file (null when the MCP server is off).", [this] () {
 			Json::Value state{Json::objectValue};
 			state["running"] = m_consoleController.isRemoteListenerRunning();
 
@@ -71,8 +71,25 @@ namespace EmEn
 			const auto MCPEndpoint = m_consoleController.MCPEndpoint();
 			state["mcp"] = MCPEndpoint.empty() ? Json::Value{Json::nullValue} : Json::Value{MCPEndpoint};
 
+			/* NOTE: the file's path only, never the token it holds. */
+			const auto & discoveryFile = m_consoleController.MCPDiscoveryFile();
+			state["mcpDiscoveryFile"] = discoveryFile.empty() ? Json::Value{Json::nullValue} : Json::Value{IO::toU8String(discoveryFile)};
+
 			return Console::CommandResult::json(FastJSON::stringify(state));
 		}, Console::CommandHint::ReadOnly);
+
+		/* NOTE: console only: an MCP client would cut its own connection, and a client must not open the door itself. */
+		this->bindCommand("setMCPEnabled", "Starts or stops the MCP server on the next cycle and saves Core/MCP/Enabled; a start writes the discovery file with a new token.",
+			{
+				{"enabled", "true to start the MCP server, false to stop it."}
+			},
+			[this] (bool enabled) {
+				m_consoleController.setMCPEnabled(enabled);
+
+				return Console::CommandResult::success(enabled ?
+					"The MCP server starts on the next cycle; remoteConsoleStatus() then gives its endpoint and discovery file." :
+					"The MCP server stops on the next cycle; its clients are disconnected and the discovery file is removed.");
+			}, Console::CommandHint::None, Console::CommandExposure::ConsoleOnly);
 
 		this->bindCommand("restartRemoteConsole", "Moves the remote console to another endpoint on the next cycle (this connection is closed).",
 			{

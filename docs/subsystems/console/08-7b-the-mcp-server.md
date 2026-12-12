@@ -1,9 +1,9 @@
 ## 7b. The MCP Server (`MCP/`, 2026-09-27)
 
 Every typed command is also a Model Context Protocol tool, served over Streamable HTTP by
-`MCP::Server` (owned by `Controller`, started in `onInitialize()` when `Core/MCP/Enabled`). Operator
-view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`](../../ai-runtime-control.md)
-§ The MCP server.
+`MCP::Server` (owned by `Controller`, started in `onInitialize()` when `Core/MCP/Enabled`, and live by
+`Controller::setMCPEnabled()` since 2026-12-11). Operator view (settings, connecting Claude Code, security):
+[`docs/ai-runtime-control.md`](../../ai-runtime-control.md) § The MCP server.
 
 | File | Role |
 |---|---|
@@ -63,6 +63,45 @@ view (settings, connecting Claude Code, security): [`docs/ai-runtime-control.md`
   name and its budget from the list's `_meta`, `--expect-client-name`).
   The official TypeScript SDK clients v1 (1.30.1) and v2 (2.1.0) were run against it on 2026-09-27.
 
+### Lifecycle, token and discovery file (2026-12-11)
+
+Owner decisions of 2026-12-11, for an install with no step a user has to understand (the application's own client — a
+`.mcpb` relay for Claude Desktop — finds the server by itself). `Controller::startMCPServer()` /
+`stopMCPServer()` are the only two paths; `onInitialize()`, `poll()` and `onTerminate()` call them.
+
+- **A token, always.** An empty `Core/MCP/BearerToken` gets a NEW random one at each start
+  (`Base::Network::secureRandomHex()`: 32 bytes of LibreSSL's `RAND_bytes()`, 64 hex characters); a generator failure
+  keeps the server CLOSED (never open without a token: any local process could drive the application). A token set in
+  the settings still wins. The token is never traced. ⚠️ Consequence: `claude mcp add --transport http <name> <url>`
+  without a header no longer works; a client reads the token in the discovery file (`--header "Authorization: Bearer
+  <token>"`), and `tools/mcp-conformance.py` takes `--discovery <file>` (or `--token`).
+- **The discovery file** `<configuration directory>/mcp-endpoint.json` (`Controller::MCPDiscoveryFilename`,
+  `FileSystem::configDirectory()`, beside `settings.json`; `--config-directory` moves it with the rest). ⚠️ A run
+  opened by `--enable-mcp=PORT` writes `mcp-endpoint-<PORT>.json` instead (owner decision 2026-12-11): a test instance
+  beside the user's, in the same configuration directory, never replaces the user's file — a client would otherwise
+  reach the test. The file holds one JSON line, `url`, `port` (the one actually bound), `token`, `pid`,
+  `clientName`, `application`, `version`. Made private BEFORE the token is written into it (POSIX: `0600`; Windows:
+  `std::filesystem::permissions` only toggles the read-only attribute, so the file keeps the ACL inherited from the
+  configuration directory in the user's profile — the user, SYSTEM and the administrators, measured 2026-12-11; owner
+  decision: no explicit ACL, an administrator can take any file anyway), written aside then
+  renamed (a reader never sees half of it); removed by `stopMCPServer()` BEFORE the server stops, and only while it
+  still holds what this process wrote (another instance sharing the directory may have replaced it). A crash leaves it
+  behind: its port answers nothing or a 401, a client treats both as "the application is not running".
+  `Core.remoteConsoleStatus()` gives its path (`mcpDiscoveryFile`), never its content.
+- **Port fallback**: the settings port taken (in use, or access denied — Windows reports a port held exclusively that
+  way), the server listens on a port the system chooses (`Network::HTTPServerOptions::fallbackToEphemeralPort`), with
+  a warning; the discovery file gives it. `--enable-mcp=PORT` is a test's port: STRICT, no fallback. ⚠️ On Windows a
+  listener used to set `SO_REUSEADDR`, which lets a bind SUCCEED on a port another non-exclusive socket holds (both
+  then share it, and no fallback triggers): since 2026-12-11 every engine listener (MCP, TCP 7777, `Net::TCPServer`)
+  goes through `Base::Network::setListeningAddressSharing()` — `SO_EXCLUSIVEADDRUSE` on Windows, `SO_REUSEADDR` on
+  POSIX.
+- **Live start and stop**: `Controller::setMCPEnabled(bool)` (inline, atomic: any thread, nothing to export on
+  Windows) records the request; the next `poll()` saves `Core/MCP/Enabled` (the choice holds at the next launch) and
+  starts or stops the server on the main thread. A start reads the settings of that moment (address, port, token); a
+  run launched with `--enable-mcp=PORT` keeps that port and saves nothing (the argument promises untouched settings). The console command `Core.setMCPEnabled(enabled)` is
+  `CommandExposure::ConsoleOnly`: an MCP client would cut its own connection, and a client must not open the door
+  itself.
+
 ### The application's part (2026-11-28, a configuration since 2026-12-10)
 
 The server is the APPLICATION's face, not only the engine's (owner decisions, 2026-11-28). Operator recipe:
@@ -94,7 +133,8 @@ The server is the APPLICATION's face, not only the engine's (owner decisions, 20
 - **The client name is the application's** (`setClientName()`, owner decision 2026-12-10: projet-alpha registers as
   `ProjetAlpha`): 1 to 24 characters of `A-Za-z0-9_-`; refused with an error otherwise, and absent, it is derived from
   the application name (`Configuration::clientNameFrom()`: other characters dropped, `emeraude` when nothing is
-  left). The server traces it at start-up with the matching `claude mcp add` command and gives it in every
+  left). The server traces it at start-up (the Controller then names the discovery file and the `claude mcp add` command
+with its `Authorization` header, the token itself left out) and gives it in every
   `tools/list` `_meta` (`org.emeraude-engine/clientName`, `org.emeraude-engine/maxToolNameLength`). ⚠️ The engine
   cannot impose it: the client chooses the label it registers. A longer label than the declared one shortens the
   real budget, and a tool near the limit fails in that client only.
@@ -169,7 +209,7 @@ The server is the APPLICATION's face, not only the engine's (owner decisions, 20
 **Owner decisions (2026-09-27) that shaped it**: a pure PROJECTION of the console registry (a command added in
 `onRegisterToConsole()` is a tool, no second declaration — an external stdio bridge was rejected); one tool per typed
 command; TCP 7777 coexists on the same registry; loopback and closed by default, a bearer token mandatory off
-loopback; both protocol eras (2026-07-28 and the handshake era, which Claude Code's v1 client runtime still speaks); in
+loopback (and on loopback too since 2026-12-11: a random one when none is set, § Lifecycle, token and discovery file); both protocol eras (2026-07-28 and the handshake era, which Claude Code's v1 client runtime still speaks); in
 the engine (LGPLv3), a capability of the free runtime.
 
 **Set aside (owner, 2026-10-13, after the first real Claude Code session)**: progress notifications for long calls (an

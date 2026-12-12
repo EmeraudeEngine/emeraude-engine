@@ -29,8 +29,10 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <charconv>
+#include <filesystem>
 #include <ranges>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 #include <variant>
 
@@ -53,13 +55,18 @@
 #include "Console/Types.hpp"
 #include "CoreTypes.hpp"
 #include "FastJSON.hpp"
+#include "FileSystem.hpp"
+#include "IO/IO.hpp"
+#include "Identification.hpp"
 #include "Logging/Severity.hpp"
+#include "Network/SecureRandom.hpp"
 #include "PrimaryServices.hpp"
 #include "RemoteProtocol.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
 #include "String.hpp"
 #include "Tracer.hpp"
+#include "Version.hpp"
 
 namespace EmEn::Console
 {
@@ -78,32 +85,22 @@ namespace EmEn::Console
 		/* NOTE: like the console keys, the MCP keys are written on first run even when the server stays off. */
 		/* NOTE: the application may change the defaults (MCP::Configuration); the settings file still wins. */
 		auto MCPEnabled = settings.getOrSetDefault< bool >(MCPEnabledKey, m_MCPConfiguration.enabledByDefault().value_or(DefaultMCPEnabled));
-		auto MCPAddress = settings.getOrSetDefault< std::string >(MCPAddressKey, DefaultMCPAddress);
-		auto MCPPort = settings.getOrSetDefault< uint16_t >(MCPPortKey, m_MCPConfiguration.defaultPort().value_or(DefaultMCPPort));
-		auto MCPBearerToken = settings.getOrSetDefault< std::string >(MCPBearerTokenKey, DefaultMCPBearerToken);
+		static_cast< void >(settings.getOrSetDefault< std::string >(MCPAddressKey, DefaultMCPAddress));
+		static_cast< void >(settings.getOrSetDefault< uint16_t >(MCPPortKey, m_MCPConfiguration.defaultPort().value_or(DefaultMCPPort)));
+		static_cast< void >(settings.getOrSetDefault< std::string >(MCPBearerTokenKey, DefaultMCPBearerToken));
 
-		/* NOTE: --enable-mcp=PORT opens the server for this run only, on the loopback, in memory. */
+		/* NOTE: --enable-mcp=PORT opens the server for this run only, on the loopback, on that very port, in memory. */
 		if ( const auto port = arguments.getPort(EnableMCPArgument) )
 		{
 			MCPEnabled = true;
-			MCPAddress = ArgumentListenAddress;
-			MCPPort = port.value();
+			m_MCPArgumentPort = port;
 
-			TraceInfo{ClassId} << EnableMCPArgument << " : the MCP server opens on " << MCPAddress << ':' << MCPPort << " for this run (settings untouched).";
+			TraceInfo{ClassId} << EnableMCPArgument << " : the MCP server opens on " << ArgumentListenAddress << ':' << port.value() << " for this run (settings untouched).";
 		}
 
 		if ( MCPEnabled )
 		{
-			auto server = std::make_unique< MCP::Server >(MCPAddress, MCPPort, std::move(MCPBearerToken), m_identification, m_MCPConfiguration);
-
-			if ( server->isRunning() )
-			{
-				m_MCPServer = std::move(server);
-			}
-			else
-			{
-				TraceWarning{ClassId} << "The MCP server failed to start (see above); MCP clients will be refused.";
-			}
+			static_cast< void >(this->startMCPServer());
 		}
 		else
 		{
@@ -137,6 +134,181 @@ namespace EmEn::Console
 		}
 
 		return true;
+	}
+
+	bool
+	Controller::startMCPServer () noexcept
+	{
+		if ( m_MCPServer != nullptr )
+		{
+			return true;
+		}
+
+		auto & settings = m_primaryServices.settings();
+
+		std::string address{ArgumentListenAddress};
+		uint16_t port = 0;
+		/* NOTE: a port asked on the command line is a test's port: taken, the server stays closed rather than move. */
+		bool fallbackToEphemeralPort = false;
+
+		if ( m_MCPArgumentPort )
+		{
+			port = m_MCPArgumentPort.value();
+		}
+		else
+		{
+			address = settings.getOrSetDefault< std::string >(MCPAddressKey, DefaultMCPAddress);
+			port = settings.getOrSetDefault< uint16_t >(MCPPortKey, m_MCPConfiguration.defaultPort().value_or(DefaultMCPPort));
+			fallbackToEphemeralPort = true;
+		}
+
+		auto bearerToken = settings.getOrSetDefault< std::string >(MCPBearerTokenKey, DefaultMCPBearerToken);
+
+		/* NOTE: never open without a token (owner decision, 2026-12-11): any local process could drive the application.
+		 * A new one at each start, given to the clients by the discovery file only. */
+		if ( bearerToken.empty() )
+		{
+			bearerToken = Network::secureRandomHex();
+
+			if ( bearerToken.empty() )
+			{
+				TraceError{ClassId} << "The MCP server stays closed : no random token could be made (see above), and it never opens without one.";
+
+				return false;
+			}
+		}
+
+		auto server = std::make_unique< MCP::Server >(address, port, fallbackToEphemeralPort, std::move(bearerToken), m_identification, m_MCPConfiguration);
+
+		if ( !server->isRunning() )
+		{
+			TraceWarning{ClassId} << "The MCP server failed to start (see above); MCP clients will be refused.";
+
+			return false;
+		}
+
+		m_MCPServer = std::move(server);
+
+		if ( !this->writeMCPDiscoveryFile() )
+		{
+			TraceWarning{ClassId} << "The MCP server runs on " << m_MCPServer->endpoint() << ", but its discovery file could not be written (see above) : a client that reads it will not find the server.";
+		}
+
+		return true;
+	}
+
+	void
+	Controller::stopMCPServer () noexcept
+	{
+		if ( m_MCPServer == nullptr )
+		{
+			return;
+		}
+
+		/* NOTE: the file first: a client must not read the endpoint of a server already gone. */
+		this->removeMCPDiscoveryFile();
+
+		m_MCPServer.reset();
+	}
+
+	bool
+	Controller::writeMCPDiscoveryFile () noexcept
+	{
+		const auto & directory = m_primaryServices.fileSystem().configDirectory();
+
+		if ( directory.empty() )
+		{
+			TraceError{ClassId} << "No configuration directory : the MCP discovery file cannot be written.";
+
+			return false;
+		}
+
+		/* NOTE: a run opened by --enable-mcp=PORT (a test beside the user's instance) writes its own file, named after
+		 * its port: it never replaces the file of the instance that follows the settings (owner decision, 2026-12-11). */
+		auto filepath = m_MCPArgumentPort ?
+			directory / (std::string{MCPDiscoveryFilePrefix} + '-' + std::to_string(m_MCPArgumentPort.value()) + ".json") :
+			directory / MCPDiscoveryFilename;
+
+		/* NOTE: one separator in the traced and reported path (Windows appended a backslash to "C:/…/config"). */
+		filepath.make_preferred();
+
+		Json::Value root{Json::objectValue};
+		root["url"] = m_MCPServer->endpoint();
+		root["port"] = m_MCPServer->port();
+		root["token"] = m_MCPServer->bearerToken();
+		root["pid"] = Tracer::getInstance().processID();
+		root["clientName"] = m_MCPServer->clientName();
+		root["application"] = m_identification.applicationName();
+		root["version"] = to_string(m_identification.applicationVersion());
+
+		auto content = FastJSON::stringify(root);
+		content.push_back('\n');
+
+		/* NOTE: the file is made private BEFORE the token is written into it. POSIX: 0600. Windows: std::filesystem
+		 * only toggles the read-only attribute; the file keeps the ACL it inherits from the configuration directory,
+		 * in the user's profile: the user, SYSTEM and the administrators (measured 2026-12-11; owner decision: no
+		 * explicit ACL, an administrator can take any file anyway). */
+		const auto temporaryPath = IO::temporarySiblingPath(filepath);
+		std::error_code ec;
+
+		const auto written = [&] {
+			if ( !IO::filePutContents(temporaryPath, std::string_view{}) )
+			{
+				return false;
+			}
+
+			std::filesystem::permissions(temporaryPath, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, std::filesystem::perm_options::replace, ec);
+
+			if ( ec )
+			{
+				TraceError{ClassId} << "Unable to make " << IO::toU8String(temporaryPath) << " private (" << IO::systemErrorText(ec) << ") : the MCP token is not written into it.";
+
+				return false;
+			}
+
+			return IO::filePutContents(temporaryPath, content) && IO::renameFile(temporaryPath, filepath);
+		}();
+
+		if ( !written )
+		{
+			if ( IO::fileExists(temporaryPath) )
+			{
+				static_cast< void >(IO::eraseFile(temporaryPath));
+			}
+
+			return false;
+		}
+
+		m_MCPDiscoveryFile = filepath;
+		m_MCPDiscoveryContent = std::move(content);
+
+		/* NOTE: the token is never traced: a client reads it in the file. */
+		TraceInfo{ClassId} <<
+			"The MCP endpoint and its token are in " << IO::toU8String(filepath) << " (not readable by other users). "
+			"A client reads them there, e.g. claude mcp add --transport http " << m_MCPServer->clientName() << ' ' << m_MCPServer->endpoint() <<
+			" --header \"Authorization: Bearer <token>\".";
+
+		return true;
+	}
+
+	void
+	Controller::removeMCPDiscoveryFile () noexcept
+	{
+		if ( m_MCPDiscoveryFile.empty() )
+		{
+			return;
+		}
+
+		std::string onDisk;
+
+		/* NOTE: another instance sharing this configuration directory may have written its own file since: leave it. */
+		if ( IO::fileExists(m_MCPDiscoveryFile) && IO::fileGetContents(m_MCPDiscoveryFile, onDisk) && onDisk == m_MCPDiscoveryContent )
+		{
+			static_cast< void >(IO::eraseFile(m_MCPDiscoveryFile));
+		}
+
+		m_MCPDiscoveryFile.clear();
+		m_MCPDiscoveryContent.clear();
 	}
 
 	bool
@@ -268,7 +440,7 @@ namespace EmEn::Console
 	Controller::onTerminate () noexcept
 	{
 		/* The MCP server first: its pending requests reference the console tree cleared below. */
-		m_MCPServer.reset();
+		this->stopMCPServer();
 
 		if ( m_remoteListener != nullptr )
 		{
@@ -450,6 +622,31 @@ namespace EmEn::Console
 	void
 	Controller::poll () noexcept
 	{
+		/* A start or stop asked by setMCPEnabled() (any thread), applied here on the main thread. */
+		if ( const auto requested = m_requestedMCPState.exchange(MCPNoRequest, std::memory_order_acq_rel); requested != MCPNoRequest )
+		{
+			const auto enabled = requested == MCPRequestedOn;
+
+			/* NOTE: a run opened by --enable-mcp promised to leave the settings untouched: the switch holds for this run only
+			 * (owner decision, 2026-12-11). */
+			if ( !m_MCPArgumentPort )
+			{
+				m_primaryServices.settings().set(MCPEnabledKey, enabled);
+			}
+
+			if ( enabled )
+			{
+				if ( this->startMCPServer() )
+				{
+					TraceSuccess{ClassId} << "MCP server started on " << m_MCPServer->endpoint() << '.';
+				}
+			}
+			else if ( m_MCPServer != nullptr )
+			{
+				this->stopMCPServer();
+			}
+		}
+
 		if ( m_MCPServer != nullptr )
 		{
 			m_MCPServer->processPendingRequests(*this);

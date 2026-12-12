@@ -53,6 +53,7 @@ namespace EmEn
 namespace EmEn::Console
 {
 	class Controller;
+	struct DeferralState;
 }
 
 namespace EmEn::Console::MCP
@@ -104,14 +105,17 @@ namespace EmEn::Console::MCP
 			 * @brief Constructs and starts the server.
 			 * @param address The bind address (an IP address).
 			 * @param port The TCP port.
-			 * @param bearerToken The token every request must carry; empty = none (loopback only).
+			 * @param fallbackToEphemeralPort When the port is taken, listen on one the system chooses (the discovery file
+			 * tells the clients); false = a taken port leaves the server closed.
+			 * @param bearerToken The token every request must carry. The Controller never passes an empty one (it makes a
+			 * random token when Core/MCP/BearerToken is empty); empty is still accepted on loopback, for a test.
 			 * @param identification The application identification: the announced `serverInfo` is the application's.
 			 * Read during the construction only.
 			 * @param configuration The application's MCP configuration: its client name (the tool-name budget), its
 			 * guide (checked here: longer than Configuration::MaxInstructionsBytes, it is refused as a whole with an
 			 * error and the engine's instructions are announced alone) and its exposure list. Copied.
 			 */
-			Server (const std::string & address, uint16_t port, std::string bearerToken, const Identification & identification, const Configuration & configuration) noexcept;
+			Server (const std::string & address, uint16_t port, bool fallbackToEphemeralPort, std::string bearerToken, const Identification & identification, const Configuration & configuration) noexcept;
 
 			/**
 			 * @brief Copy constructor.
@@ -161,6 +165,29 @@ namespace EmEn::Console::MCP
 			clientName () const noexcept
 			{
 				return m_clientName;
+			}
+
+			/**
+			 * @brief Returns the port actually bound (the ephemeral one after a fallback), 0 when not running.
+			 * @return uint16_t
+			 */
+			[[nodiscard]]
+			uint16_t
+			port () const noexcept
+			{
+				return m_http.port();
+			}
+
+			/**
+			 * @brief Returns the token every request must carry (empty = none).
+			 * @warning A secret: never trace it. It goes to the discovery file only.
+			 * @return const std::string &
+			 */
+			[[nodiscard]]
+			const std::string &
+			bearerToken () const noexcept
+			{
+				return m_http.options().bearerToken;
 			}
 
 			/**

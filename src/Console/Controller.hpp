@@ -33,6 +33,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <iosfwd>
 #include <map>
@@ -314,6 +315,51 @@ namespace EmEn::Console
 				m_jsonHandler = std::move(handler);
 			}
 
+			/** @brief The name of the MCP discovery file, written in the configuration directory while the server runs.
+			 * A run opened by --enable-mcp=PORT writes "mcp-endpoint-<PORT>.json" instead (MCPDiscoveryFilePrefix). */
+			static constexpr auto MCPDiscoveryFilename{"mcp-endpoint.json"};
+			static constexpr auto MCPDiscoveryFilePrefix{"mcp-endpoint"};
+
+			/**
+			 * @brief Asks to start or stop the MCP server: the next poll() applies it on the main thread and saves
+			 * Core/MCP/Enabled, so the choice holds at the next launch (not in a run opened by --enable-mcp=PORT, which
+			 * leaves the settings untouched).
+			 * @note Thread-safe, inline on purpose: an application calls it from any thread, and nothing has to be exported.
+			 * @note A start uses the settings of that moment (address, port, token) and a NEW random token when
+			 * Core/MCP/BearerToken is empty; a launch with --enable-mcp=PORT keeps that port. A stop disconnects the
+			 * clients and removes the discovery file.
+			 * @param enabled True to start the server, false to stop it.
+			 */
+			void
+			setMCPEnabled (bool enabled) noexcept
+			{
+				m_requestedMCPState.store(enabled ? MCPRequestedOn : MCPRequestedOff, std::memory_order_release);
+			}
+
+			/**
+			 * @brief Returns whether the MCP server is running.
+			 * @note Main thread only.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isMCPServerRunning () const noexcept
+			{
+				return m_MCPServer != nullptr;
+			}
+
+			/**
+			 * @brief Returns the discovery file the running server is described in, empty when none was written.
+			 * @note Main thread only.
+			 * @return const std::filesystem::path &
+			 */
+			[[nodiscard]]
+			const std::filesystem::path &
+			MCPDiscoveryFile () const noexcept
+			{
+				return m_MCPDiscoveryFile;
+			}
+
 			/**
 			 * @brief Returns the MCP endpoint URL, or an empty string when the MCP server is not running.
 			 * @return std::string
@@ -418,6 +464,38 @@ namespace EmEn::Console
 			[[nodiscard]]
 			bool executeBuiltInCommand (const std::string & command, Outputs & outputs) noexcept;
 
+			/**
+			 * @brief Starts the MCP server with the current settings (or the --enable-mcp port), then writes the discovery
+			 * file. A server already running is kept.
+			 * @note Main thread only. Never opens without a token: an empty Core/MCP/BearerToken gets a random one, and a
+			 * generator failure keeps the server closed.
+			 * @return bool True when the server runs.
+			 */
+			bool startMCPServer () noexcept;
+
+			/**
+			 * @brief Removes the discovery file, then stops the MCP server (clients are disconnected). Main thread only.
+			 */
+			void stopMCPServer () noexcept;
+
+			/**
+			 * @brief Writes the discovery file of the running server: endpoint, port, token, client name. Readable by the
+			 * user only, written aside then renamed (a reader never sees half of it).
+			 * @return bool
+			 */
+			bool writeMCPDiscoveryFile () noexcept;
+
+			/**
+			 * @brief Removes the discovery file, if it still holds what this process wrote (another instance may have
+			 * written its own since).
+			 */
+			void removeMCPDiscoveryFile () noexcept;
+
+			/** @brief The values of m_requestedMCPState. */
+			static constexpr int MCPNoRequest{-1};
+			static constexpr int MCPRequestedOff{0};
+			static constexpr int MCPRequestedOn{1};
+
 			static constexpr auto InputTextName{"Input"};
 			static constexpr auto OutputTextName{"Output"};
 
@@ -432,6 +510,13 @@ namespace EmEn::Console
 			std::unique_ptr< RemoteListener > m_remoteListener;
 			/** @brief The MCP server (Core/MCP/Enabled), independent of the TCP console. */
 			std::unique_ptr< MCP::Server > m_MCPServer;
+			/** @brief The port given by --enable-mcp=PORT: the server always opens there, on loopback, with no fallback. */
+			std::optional< uint16_t > m_MCPArgumentPort;
+			/** @brief The discovery file written for the running server, and what was written in it. */
+			std::filesystem::path m_MCPDiscoveryFile;
+			std::string m_MCPDiscoveryContent;
+			/** @brief A start or stop asked by setMCPEnabled() (any thread), applied by poll(). */
+			std::atomic< int > m_requestedMCPState{MCPNoRequest};
 			std::string m_remoteListenerAddress;
 			std::optional< std::pair< std::string, uint16_t > > m_pendingRemoteListenerRestart;
 			JsonHandler m_jsonHandler;

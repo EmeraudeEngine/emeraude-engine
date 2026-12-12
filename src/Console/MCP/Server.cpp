@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <compare>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -41,6 +42,7 @@
 #include "BlobTrait.hpp"
 #include "Console/Argument.hpp"
 #include "Console/Command.hpp"
+#include "Console/CommandResult.hpp"
 #include "Console/Controller.hpp"
 #include "Console/Deferral.hpp"
 #include "Console/MCP/Configuration.hpp"
@@ -121,16 +123,18 @@ namespace EmEn::Console::MCP
 		 * @brief Returns the HTTP options of the MCP server.
 		 * @param address The bind address.
 		 * @param port The TCP port.
+		 * @param fallbackToEphemeralPort Whether a taken port falls back to one the system chooses.
 		 * @param bearerToken The bearer token [std::move].
 		 * @return Network::HTTPServerOptions
 		 */
 		[[nodiscard]]
 		Network::HTTPServerOptions
-		httpOptions (const std::string & address, uint16_t port, std::string bearerToken) noexcept
+		httpOptions (const std::string & address, uint16_t port, bool fallbackToEphemeralPort, std::string bearerToken) noexcept
 		{
 			Network::HTTPServerOptions options;
 			options.address = address;
 			options.port = port;
+			options.fallbackToEphemeralPort = fallbackToEphemeralPort;
 			options.bearerToken = std::move(bearerToken);
 			options.name = "MCP server";
 			options.maxHeaderBytes = Server::MaxHeaderBytes;
@@ -215,12 +219,12 @@ namespace EmEn::Console::MCP
 		}
 	}
 
-	Server::Server (const std::string & address, uint16_t port, std::string bearerToken, const Identification & identification, const Configuration & configuration) noexcept
+	Server::Server (const std::string & address, uint16_t port, bool fallbackToEphemeralPort, std::string bearerToken, const Identification & identification, const Configuration & configuration) noexcept
 		: m_announcement{.serverInfo = makeServerInfo(identification), .instructions = announcedInstructions(identification, configuration)},
 		m_configuration{configuration},
 		m_clientName{resolvedClientName(identification, configuration)},
 		m_maxToolNameLength{Configuration::maxToolNameLength(m_clientName)},
-		m_http{httpOptions(address, port, std::move(bearerToken))},
+		m_http{httpOptions(address, port, fallbackToEphemeralPort, std::move(bearerToken))},
 		m_announcedTreeRevision{Controller::consoleTreeRevision()}
 	{
 		const auto started = m_http.start(
@@ -243,9 +247,8 @@ namespace EmEn::Console::MCP
 		}
 
 		TraceSuccess{ClassId} << "MCP server listening on " << this->endpoint() << " (protocol " << ModernVersion << " and " << LegacyVersions.front() << " era).";
-		TraceInfo{ClassId} <<
-			"Register it as '" << m_clientName << "' (tool names up to " << m_maxToolNameLength << " characters), e.g. "
-			"claude mcp add --transport http " << m_clientName << ' ' << this->endpoint();
+		/* NOTE: the token is never traced: the Controller names the discovery file that holds it. */
+		TraceInfo{ClassId} << "Register it as '" << m_clientName << "' (tool names up to " << m_maxToolNameLength << " characters).";
 	}
 
 	Server::~Server ()

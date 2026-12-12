@@ -142,27 +142,44 @@ the `Enabled` and `Port` defaults through its `Console::MCP::Configuration`, bel
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Core/MCP/Enabled` | `false` | Start the server at all |
+| `Core/MCP/Enabled` | `false` | Start the server at all (also switched live: `Core.setMCPEnabled(true/false)`, below) |
 | `Core/MCP/Address` | `127.0.0.1` | Bind address. ⚠️ A non-loopback address REFUSES to start without a token |
-| `Core/MCP/Port` | `17778` | Endpoint `http://<address>:<port>/mcp` (7778 until 2026-09-27, see below) |
-| `Core/MCP/BearerToken` | `""` | Every request must carry `Authorization: Bearer <token>` when set |
+| `Core/MCP/Port` | `17778` | Endpoint `http://<address>:<port>/mcp` (7778 until 2026-09-27, see below); taken, the server moves to a free port |
+| `Core/MCP/BearerToken` | `""` | The token every request must carry (`Authorization: Bearer <token>`). ⚠️ Empty = a NEW random token at each start (2026-12-11), written in the discovery file only |
 
 The startup log says `MCP server listening on http://127.0.0.1:17778/mcp (protocol 2026-07-28 and
-2025-11-25 era).`; `Core.remoteConsoleStatus()` reports the endpoint in its `mcp` field (null when off).
+2025-11-25 era).`, then names the discovery file; `Core.remoteConsoleStatus()` reports the endpoint in its `mcp`
+field and the file in `mcpDiscoveryFile` (null when off).
+
+**The discovery file** (2026-12-11): `mcp-endpoint.json` in the configuration directory (beside `settings.json`;
+`--config-directory` moves it; a run opened by `--enable-mcp=PORT` writes `mcp-endpoint-<PORT>.json`, so a test
+instance never replaces the user's), one JSON line — `url`, `port` (the one actually bound), `token`, `pid`, `clientName`,
+`application`, `version` — readable by its user only, written while the server runs and removed when it stops. A
+client reads the endpoint and the token there; a file whose port answers nothing (or 401) is the leftover of a crash.
+**The server never runs without a token** (owner decision, 2026-12-11): any local process could otherwise drive the
+application.
+
 ⚠️ **Port already taken**: ASUS Armoury Crate listens on `127.0.0.1:7778` on ASUS laptops (seen by the
 Windows peer, 2026-09-27), and Windows reports a port held exclusively by another process as ACCESS
-DENIED, not "in use". The log now says so (`the port is most likely taken by another process`); set
-`Core/MCP/Port` to a free port. The engine keeps running, only MCP stays closed. That conflict is why
-the default moved from 7778 to **17778** (owner decision, 2026-09-27). ⚠️ projet-alpha never resets its
-settings: a `settings.json` written by an earlier build keeps `Core/MCP/Port = 7778` — change it by hand.
+DENIED, not "in use". That conflict is why the default moved from 7778 to **17778** (owner decision, 2026-09-27).
+Since 2026-12-11 a taken port no longer keeps the server closed: it listens on a port the system chooses (a warning
+says so) and the discovery file gives it. `--enable-mcp=PORT` stays strict: taken, the server stays closed.
+⚠️ projet-alpha never resets its settings: a `settings.json` written by an earlier build keeps `Core/MCP/Port = 7778`.
+
+**Live start and stop**: `Core.setMCPEnabled(true)` / `Core.setMCPEnabled(false)` (console only, not an MCP tool)
+starts or stops the server on the next cycle and saves `Core/MCP/Enabled` (not in a run opened by `--enable-mcp`); a
+start makes a new token and rewrites the discovery file. An application calls `Console::Controller::setMCPEnabled()` (any thread).
 
 **Connecting Claude Code** (once the engine runs with `Core/MCP/Enabled = true`): register the server under the
-**client name the application declares** — the start-up log gives the exact command:
+**client name the application declares**, with the token of the discovery file — the start-up log gives the command,
+the token left out:
 ```bash
-# [Info][MCPServer] Register it as 'MyApplication' (tool names up to 44 characters), e.g. claude mcp add --transport http MyApplication http://127.0.0.1:17778/mcp
-claude mcp add --transport http MyApplication http://127.0.0.1:17778/mcp
-# with a token: --header "Authorization: Bearer <token>"
+# [Info][ConsoleControllerService] The MCP endpoint and its token are in /home/<user>/.config/<…>/mcp-endpoint.json (not readable by other users). A client reads them there, e.g. claude mcp add --transport http MyApplication http://127.0.0.1:17778/mcp --header "Authorization: Bearer <token>".
+claude mcp add --transport http MyApplication http://127.0.0.1:17778/mcp --header "Authorization: Bearer <token>"
 ```
+⚠️ A random token changes at each start of the server: a registration with a copied token stops working at the next
+launch. Set `Core/MCP/BearerToken` for a fixed one, or use a client that reads the discovery file (an application may
+ship one, e.g. a relay in a Claude Desktop extension).
 The client name is the CLIENT's label, not the `serverInfo` the server announces. Claude Code calls a tool
 `mcp__<client name>__<tool>`, which must fit 64 characters: the server budgets its tool names for the name the
 application declares (`64 − 7 − its length`: 44 for `MyApplication`). An application that declares none gets a name

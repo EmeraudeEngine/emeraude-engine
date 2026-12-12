@@ -9422,9 +9422,14 @@ validation ON): 0 TBN error, 0 VUID; the TBN lines drawn (TBN on vs off: 75 770 
   (preinstalled on ASUS laptops) holds it with `SO_EXCLUSIVEADDRUSE`, which Windows reports as
   `WSAEACCES` ("access forbidden by its access permissions"), sending the reader toward permissions.
 - **Now:** the MCP default port moved to 17778 (owner decision); a settings file written before keeps
-  7778 (projet-alpha never resets its settings). `MCP::Server` and `RemoteListener` add "the port is most likely taken by another process" to
-  a refused bind (`address_in_use` or `access_denied`) and name the setting to change. The engine keeps
-  running; only that channel stays closed.
+  7778 (projet-alpha never resets its settings). `HTTPServer` (MCP) and `RemoteListener` add a hint to a
+  refused bind: "another process holds the port" (`address_in_use`), "a privileged port, or, on Windows, a
+  port another process holds exclusively" (`access_denied`), and the console names the setting to change. The
+  engine keeps running; only that channel stays closed.
+- **Since 2026-12-11** the engine's own listeners are exclusive on Windows too (`SO_EXCLUSIVEADDRUSE`, base
+  `Network::setListeningAddressSharing`): a port held by another process WITHOUT exclusivity is then reported
+  `WSAEADDRINUSE` ("address in use"), measured on Windows 11 with a plain Python listener; with the settings
+  port, the MCP server falls back to a port the system chooses.
 
 ### An entity NAME is not an address: six actors each carry a `Head` (Sep 2026)
 

@@ -31,6 +31,7 @@
 #include <istream>
 #include <new>
 #include <stop_token>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -192,11 +193,10 @@ namespace EmEn::Console
 			TraceWarning{ClassId} << "Unable to make the console's listening socket private to this process: a started process may inherit it.";
 		}
 
-		m_acceptor->set_option(asio::socket_base::reuse_address(true), ec);
-
-		if ( ec )
+		/* NOTE: Windows: exclusive, so a port another process holds is refused instead of shared (2026-12-11). */
+		if ( !Base::Network::setListeningAddressSharing(*m_acceptor, ec) )
 		{
-			TraceWarning{ClassId} << "Failed to set reuse_address: " << Base::IO::systemErrorText(ec);
+			TraceWarning{ClassId} << "Unable to set how the console's port is shared: " << Base::IO::systemErrorText(ec);
 			ec.clear();
 		}
 
@@ -204,10 +204,18 @@ namespace EmEn::Console
 
 		if ( ec )
 		{
-			/* ⚠️ Windows reports a port another process holds exclusively as ACCESS DENIED, not "address in use". */
-			const auto * const hint = ( ec == asio::error::address_in_use || ec == asio::error::access_denied ) ?
-				" — the port is most likely taken by another process (Windows reports that as access denied); choose another one in Core/Console/RemoteListenerPort" :
-				"";
+			/* ⚠️ Windows reports a port another process holds exclusively as ACCESS DENIED, not "address in use"; a
+			 * port held without exclusivity is "address in use", as elsewhere (measured 2026-12-11). */
+			std::string_view hint{};
+
+			if ( ec == asio::error::address_in_use )
+			{
+				hint = " — another process holds the port; choose another one in Core/Console/RemoteListenerPort";
+			}
+			else if ( ec == asio::error::access_denied )
+			{
+				hint = " — a privileged port, or, on Windows, a port another process holds exclusively; choose another one in Core/Console/RemoteListenerPort";
+			}
 
 			TraceError{ClassId} << "Failed to bind to " << m_address << ':' << m_port << ": " << Base::IO::systemErrorText(ec) << hint;
 
