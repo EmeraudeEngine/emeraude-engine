@@ -185,7 +185,8 @@ launch. Set `Core/MCP/BearerToken` for a fixed one, or — the normal way since 
 application that ships `emeraude-mcp-relay` beside its binary registers it from its own interface through three
 console commands (console only, not MCP tools): `Core.installMCPClient("claude-code" | "claude-desktop")` (also starts
 the server), `Core.uninstallMCPClient(…)`, `Core.mcpClientStatus()`. They answer `{"status":"running"}` at once; the
-outcome comes to the application as `Console::Controller::MCPClientsChanged` (a JSON string). Claude Code is registered
+outcome comes to the application as `Console::Controller::MCPClientsChanged` (a JSON string), is traced in the journal,
+and `Core.lastMCPClientOutcome()` returns it afterwards (the way a console or a script reads it). Claude Code is registered
 through `claude mcp add --scope user <client name> -- <relay> <configuration directory>/mcp-endpoint.json --name <client
 name>` (run by the engine; `claude` is searched in PATH, then in `~/.local/bin` and `~/.claude/local`; found nowhere, the outcome hands that line to the user); Claude Desktop through
 its `claude_desktop_config.json` (merged, the former file kept as `.bak`, refused when Claude Desktop is not

@@ -79,6 +79,55 @@ namespace EmEn::Console
 {
 	using namespace Base;
 
+	namespace
+	{
+		/**
+		 * @brief Writes the outcome of an MCP client operation as one line for the journal.
+		 * @param document The outcome, JSON (MCP::ClientInstaller::run(), stringified).
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		describeMCPClientOutcome (const std::string & document) noexcept
+		{
+			const auto root = FastJSON::getRootFromString(document, 16, true);
+
+			if ( !root.has_value() || !root->isObject() )
+			{
+				return "MCP client operation ended with an unreadable outcome.";
+			}
+
+			const auto & outcome = *root;
+			std::string line{"MCP client operation '"};
+			line += FastJSON::getValue< std::string >(outcome, "operation").value_or("?");
+			line += "' for '";
+			line += FastJSON::getValue< std::string >(outcome, "client").value_or("?");
+			line += FastJSON::getValue< bool >(outcome, "ok").value_or(false) ? "' ended" : "' failed";
+
+			if ( const auto message = FastJSON::getValue< std::string >(outcome, "message"); message.has_value() )
+			{
+				line += ": ";
+				line += *message;
+			}
+
+			if ( outcome.isMember("status") && outcome["status"].isObject() )
+			{
+				const auto & status = outcome["status"];
+
+				for ( const auto & client : status.getMemberNames() )
+				{
+					line += " [";
+					line += client;
+					line += ": ";
+					line += FastJSON::getValue< std::string >(status[client], "message").value_or("no message");
+					line += ']';
+				}
+			}
+
+			return line;
+		}
+	}
+
 	std::atomic< uint64_t > Controller::s_consoleTreeRevision{0};
 
 	bool
@@ -707,7 +756,7 @@ namespace EmEn::Console
 		running["operation"] = MCP::to_cstring(operation);
 		running["client"] = client.has_value() ? MCP::to_cstring(*client) : "all";
 		running["status"] = "running";
-		running["note"] = "The outcome is notified when it ends; Core.mcpClientStatus() reads it again.";
+		running["note"] = "The operation runs; when it ends its outcome is traced and Core.lastMCPClientOutcome() returns it.";
 
 		auto deferral = Deferral::create(std::chrono::seconds{MCP::ClientInstaller::DeferralWaitSeconds}, CommandResult::json(FastJSON::stringify(running)));
 
@@ -751,6 +800,10 @@ namespace EmEn::Console
 		if ( auto finished = m_MCPClientInstaller.takeFinished(); finished.has_value() )
 		{
 			static_cast< void >(finished->deferral.complete(CommandResult::json(finished->outcome)));
+
+			TraceInfo{ClassId} << describeMCPClientOutcome(finished->outcome);
+
+			m_lastMCPClientOutcome = finished->outcome;
 
 			this->notify(MCPClientsChanged, std::move(finished->outcome));
 		}

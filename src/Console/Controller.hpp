@@ -356,6 +356,20 @@ namespace EmEn::Console
 			CommandResult startMCPClientOperation (MCP::ClientOperation operation, std::optional< MCP::Client > client) noexcept;
 
 			/**
+			 * @brief Returns the outcome of the last MCP client operation that ended (MCP::ClientInstaller::run()), a JSON
+			 * document; empty before the first one.
+			 * @note Main thread only. A console caller gets only the fallback of a deferred result: this is how it reads
+			 * the outcome afterwards (Core.lastMCPClientOutcome(), owner decision 2026-12-12).
+			 * @return const std::string &
+			 */
+			[[nodiscard]]
+			const std::string &
+			lastMCPClientOutcome () const noexcept
+			{
+				return m_lastMCPClientOutcome;
+			}
+
+			/**
 			 * @brief Returns whether the MCP server is running.
 			 * @note Main thread only.
 			 * @return bool
@@ -531,6 +545,8 @@ namespace EmEn::Console
 			std::unique_ptr< MCP::Server > m_MCPServer;
 			/** @brief The registration of the relay with the MCP clients (one operation at a time, its own thread). */
 			MCP::ClientInstaller m_MCPClientInstaller;
+			/** @brief The outcome of the last MCP client operation that ended, JSON (main thread), empty before the first. */
+			std::string m_lastMCPClientOutcome;
 			/** @brief The port given by --enable-mcp=PORT: the server always opens there, on loopback, with no fallback. */
 			std::optional< uint16_t > m_MCPArgumentPort;
 			/** @brief The discovery file written for the running server, and what was written in it. */

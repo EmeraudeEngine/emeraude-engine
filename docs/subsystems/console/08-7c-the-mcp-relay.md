@@ -72,11 +72,17 @@ register itself, and `claude mcp get` would open a second connection to the very
 | `installMCPClient(client)` | `claude-code` or `claude-desktop`; also asks the MCP server to start (`setMCPEnabled(true)`, owner decision: the relay has nothing to reach otherwise) |
 | `uninstallMCPClient(client)` | removes the registration (the server keeps running) |
 | `mcpClientStatus()` | the registration state of both clients |
+| `lastMCPClientOutcome()` | the outcome of the last operation that ended, at once (nothing run; an info line before the first) |
 
 `Controller::startMCPClientOperation()` gathers the context on the main thread and starts the operation on the
 installer's own `Base::Thread` (one at a time: a second command is refused "already running"). It returns a
 `Console::Deferral` (wait `DeferralWaitSeconds` = 60 s, fallback `{"status":"running", …}`): the console and TCP 7777
-print the fallback at once. When the operation ends, `Controller::poll()` takes the outcome, completes the deferral
+print the fallback at once. ⚠️ So a console caller never receives the outcome of those three commands (2026-12-12,
+found by the macOS / Windows protocol: the fallback's note even pointed at `mcpClientStatus()`, itself deferred): the
+Controller keeps the last one (`Controller::lastMCPClientOutcome()`, read by the console-only
+`Core.lastMCPClientOutcome()`, owner decision 2026-12-12) and traces it, one Info line per operation
+(`MCP client operation 'install' for 'claude-code' ended: … [claude-code: …]`). When the operation ends,
+`Controller::poll()` takes the outcome, completes the deferral, traces and keeps it,
 and notifies **`Controller::MCPClientsChanged`** with the outcome as a JSON `std::string`; `Core` forwards it to the
 application's `onCoreNotification()`. The outcome:
 `{"operation", "client", "name", "ok", "message", "command"?, "status": {"claude-code": {…}, "claude-desktop": {…}}}`,

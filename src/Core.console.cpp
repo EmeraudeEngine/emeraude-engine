@@ -128,6 +128,19 @@ namespace EmEn
 			return m_consoleController.startMCPClientOperation(Console::MCP::ClientOperation::Status, std::nullopt);
 		}, Console::CommandHint::ReadOnly, Console::CommandExposure::ConsoleOnly);
 
+		/* NOTE: a console caller gets only the fallback of the three commands above (their result is deferred): this is
+		 * how it reads the outcome once the operation ended. Console only like them (owner decision 2026-12-12). */
+		this->bindCommand("lastMCPClientOutcome", "Returns, as JSON, the outcome of the last MCP client operation that ended (installMCPClient, uninstallMCPClient, mcpClientStatus), at once; nothing is run.", [this] () {
+			const auto & outcome = m_consoleController.lastMCPClientOutcome();
+
+			if ( outcome.empty() )
+			{
+				return Console::CommandResult::info("No MCP client operation has ended yet.");
+			}
+
+			return Console::CommandResult::json(outcome);
+		}, Console::CommandHint::ReadOnly, Console::CommandExposure::ConsoleOnly);
+
 		this->bindCommand("restartRemoteConsole", "Moves the remote console to another endpoint on the next cycle (this connection is closed).",
 			{
 				{"endpoint", "A port (1-65535), address:port or [ipv6]:port."}
