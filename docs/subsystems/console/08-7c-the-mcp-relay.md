@@ -174,6 +174,9 @@ The user installed both from the application's page (a Release build of engine `
   the former relay fails exactly those two (26 / 28). On a window-less test instance (other ports, validation layer
   loaded, 0 `VUID-`, 0 `[Error]`): the real bench 3 × 3 / 3 (307 tools), an immediate `initialize` 3 / 3 answered by the
   application in 1 ms, the former relay `(not running)`.
+- macOS and Windows (2026-12-13, peers, engine `c4d0ec72`): builds 0 warning (Windows Release and Debug), mock bench
+  28 / 28 on both (the silent server ruled away at 2.0 s), real bench on a window-less test instance 3 × 3 / 3 (307
+  tools), 0 `VUID-`.
 - Still unverified: Claude Desktop actually starting the relay and listing the tools.
 
 ### Verified on macOS and Windows (2026-12-12, peer sessions)
