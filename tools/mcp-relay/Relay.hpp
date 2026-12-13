@@ -36,6 +36,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 /* Third-party inclusions. */
 #include "asio.hpp"
@@ -75,6 +77,15 @@ namespace EmEn::MCPRelay
 
 			/** @brief The interval of the discovery file's reading while the application is away (owner decision 2026-12-12). */
 			static constexpr std::chrono::milliseconds PollInterval{1000};
+
+			/**
+			 * @brief The longest the client's first messages wait for the relay's first verdict (present or away).
+			 * @note 2026-12-13 (owner decision): a client sends initialize as soon as it started the relay, before the first
+			 * reading of the discovery file concluded; answered at once, it got the "not running" answer while the
+			 * application ran, and never the application's own instructions. On the loopback the verdict takes
+			 * milliseconds; this bound only matters for a server that accepts the connection and never answers.
+			 */
+			static constexpr std::chrono::milliseconds FirstVerdictTimeout{2000};
 
 			/** @brief The silence after which the application's stream is considered dead (three of its 15 s keep-alives). */
 			static constexpr std::chrono::milliseconds StreamIdleTimeout{45000};
@@ -131,11 +142,18 @@ namespace EmEn::MCPRelay
 			};
 
 			/**
-			 * @brief Handles a line of the client.
+			 * @brief Receives a line of the client: held until the first verdict, handled after.
 			 * @param line The line.
 			 * @param tooLong Whether the line was dropped for its size.
 			 */
 			void onClientLine (const std::string & line, bool tooLong) noexcept;
+
+			/**
+			 * @brief Handles a line of the client (parse, then forward or answer as away).
+			 * @param line The line.
+			 * @param tooLong Whether the line was dropped for its size.
+			 */
+			void handleClientLine (const std::string & line, bool tooLong) noexcept;
 
 			/**
 			 * @brief Handles a JSON-RPC request or notification of the client.
@@ -191,6 +209,13 @@ namespace EmEn::MCPRelay
 
 			/** @brief Reads the discovery file and, when it names a server, opens its event stream. */
 			void poll () noexcept;
+
+			/**
+			 * @brief Marks the first verdict reached (present or away) and handles, in order, the client's lines held until
+			 * then. Called once the first poll concluded, or by the FirstVerdictTimeout timer, or (posted) when the held
+			 * lines reach MaxPendingMessages; does nothing the second time.
+			 */
+			void concludeFirstVerdict () noexcept;
 
 			/** @brief Reads the discovery file again in PollInterval. */
 			void schedulePoll () noexcept;
@@ -259,17 +284,21 @@ namespace EmEn::MCPRelay
 			asio::io_context m_ioContext;
 			std::optional< asio::executor_work_guard< asio::io_context::executor_type > > m_workGuard;
 			asio::steady_timer m_pollTimer;
+			asio::steady_timer m_firstVerdictTimer;
 			std::filesystem::path m_discoveryFile;
 			std::string m_name;
 			std::string m_discoveredName;
 			std::optional< Endpoint > m_endpoint;
 			std::shared_ptr< Exchange > m_eventStream;
 			std::map< uint64_t, PendingMessage > m_pending;
+			/* NOTE: the client's lines received before the first verdict: [line, too long]. */
+			std::vector< std::pair< std::string, bool > > m_earlyLines;
 			std::string m_lastAwayReason;
 			std::string m_negotiatedVersion;
 			uint64_t m_nextKey{0};
 			int m_exitCode{0};
 			bool m_present{false};
+			bool m_firstVerdictReached{false};
 			bool m_clientInitialized{false};
 			bool m_stopping{false};
 			/* NOTE: declared LAST, destroyed FIRST: its thread posts into m_ioContext until it is joined. */

@@ -40,6 +40,13 @@ is given as an absolute path at registration (owner decision 2026-12-12: no sear
 - **Presence**: while the application runs, the relay holds the handshake era's GET stream open. It carries
   `notifications/tools/list_changed` (relayed once the client sent `notifications/initialized`) and proves the
   application alive: the server's keep-alive comment comes every 15 s, 45 s of silence (`StreamIdleTimeout`) = gone.
+- **First verdict** (2026-12-13, owner decision): the client's lines received before the relay knows whether the
+  application runs are HELD, then handled in order once the first reading of the discovery file concluded (present:
+  its stream accepted; away: no file, a refusal, a 401) — bounded by `FirstVerdictTimeout` (2 s; a server that accepts
+  the connection and never answers) and by `MaxPendingMessages` held lines (`Relay::concludeFirstVerdict()`). Before,
+  a client that sent `initialize` at once — Claude Code does — always got the relay's "not running" answer while the
+  application ran, and never the application's own instructions (found 2026-12-13 on a real installation: 287
+  characters of the relay's instructions instead of the application's 1552).
 - **Away**: the relay reads the discovery file every second (`PollInterval`, owner decision). A client of the handshake
   era is answered by the relay itself: `initialize` (its own result, the client's version echoed when known, title
   `<name> (not running)`, instructions saying to start the application), `ping`, an empty `tools/list`, a `tools/call`
@@ -58,9 +65,10 @@ is given as an absolute path at registration (owner decision 2026-12-12: no sear
 STDOUT (base `docs/caution-points.md`); `main()` installs a stderr sink (`sendLogsToStandardError()`) before anything
 else. A program that speaks a protocol on stdout must do the same.
 
-⚠️ **Limitation, accepted (owner decision 2026-12-12)**: a client that connected while the application was down keeps
+⚠️ **Limitation, accepted (owner decision 2026-12-12)**: a client that connected while the application was DOWN keeps
 the relay's `initialize` answer (its instructions, its title) until it reconnects (`/mcp` in Claude Code); the tools
-arrive through `list_changed`, the application's own instructions do not.
+arrive through `list_changed`, the application's own instructions do not. A client started while the application runs
+gets the application's own answer (the first verdict, above).
 
 ### The installer
 
@@ -113,7 +121,9 @@ each status `{"available", "registered", "current", "message", …}`.
   Claude Desktop not installed: refused, NOTHING created. A file over 4 MiB, not a JSON object, or whose
   `mcpServers` is not an object: refused, untouched. Otherwise `mcpServers.<name> = {"command": relay, "args":
   [discovery file, "--name", name]}` is merged in (other keys and servers kept), the previous file copied byte for byte
-  to `claude_desktop_config.json.bak`, the new one written aside then renamed (`IO::filePutContentsAside`). jsoncpp
+  to `claude_desktop_config.json.bak`, the new one written aside then renamed (`IO::filePutContentsAside`, which keeps the
+  replaced file's permissions since 2026-12-13 — before, a 0600 file came back 0664: base `docs/caution-points.md`
+  § *a write aside gave the replaced file the process's default permissions*). jsoncpp
   rewrites the file with sorted keys and tab indentation (owner decision: accepted; values kept). Claude Desktop reads
   the file at its start: the user restarts it.
 - **Lifetime**: the installer owns its thread (declared last); `Controller::onTerminate()` calls `stop()`: a running
@@ -121,7 +131,7 @@ each status `{"available", "registered", "current", "message", …}`.
 
 ### Verified on Linux (2026-12-12, worktree build on engine add89865 / base 0ad1ea0)
 
-- **Relay, mock bench**: `tools/mcp-relay-bench.py --relay <binary>`, 26 / 26 (away answers, parse error, batch,
+- **Relay, mock bench**: `tools/mcp-relay-bench.py --relay <binary>`, 26 / 26 at the time (28 cases since 2026-12-13) (away answers, parse error, batch,
   notification, non-loopback refused, appearance + `list_changed`, byte-for-byte relaying, negotiated version header,
   modern base64 `Mcp-Name`, an SSE answer on one line, a crash mid-call, a stale token, a restart with a new token, exit
   0 within 2 s when stdin closes); 8 parallel runs, 8 / 8.
@@ -145,7 +155,26 @@ each status `{"available", "registered", "current", "message", …}`.
   `Core.lastMCPClientOutcome()` answers "No MCP client operation has ended yet." before any operation, then the outcome
   of install, uninstall and status in turn; one journal line per operation.
 - Not run anywhere: a real Claude Desktop registration (the only Claude Desktop on the three test machines is the
-  user's own, on Linux; macOS and Windows have none, and their status answers "not installed").
+  user's own, on Linux; macOS and Windows have none, and their status answers "not installed"). Run by the user on
+  2026-12-13: below.
+
+### Verified on Linux with a real installation (2026-12-13, the user's own Claude Code and Claude Desktop)
+
+The user installed both from the application's page (a Release build of engine `65d6a393`). Read afterwards:
+- Claude Code: the user-scope entry is the relay of the build directory with the absolute discovery file and
+  `--name <client name>`; the discovery file 0600, the server on its settings port.
+- Claude Desktop: the entry merged; every other key and value identical to the `.bak` (compared as JSON; the keys
+  re-sorted, accepted). **Defect found**: the file was 0600, the new one 0664 — fixed in the base (above).
+- **Defect found** by a probe through the registered relay, `initialize` sent at once: the relay's own answer (title
+  `<name> (not running)`, 287 characters of instructions) while the application ran; sent 2 s later, the application's
+  (1552 characters). Fixed by the first verdict (above).
+- After both fixes: the probe 3 / 3 gets the application's answer with `initialize` sent at once (1552 characters, 320
+  tools); a missing discovery file still answers "not running" in 1 ms; the mock bench 28 / 28 (two new cases: an
+  `initialize` sent at once reaches the running application; a server that never answers is ruled away after 2.0 s) —
+  the former relay fails exactly those two (26 / 28). On a window-less test instance (other ports, validation layer
+  loaded, 0 `VUID-`, 0 `[Error]`): the real bench 3 × 3 / 3 (307 tools), an immediate `initialize` 3 / 3 answered by the
+  application in 1 ms, the former relay `(not running)`.
+- Still unverified: Claude Desktop actually starting the relay and listing the tools.
 
 ### Verified on macOS and Windows (2026-12-12, peer sessions)
 

@@ -133,6 +133,7 @@ namespace EmEn::MCPRelay
 
 	Relay::Relay (std::filesystem::path discoveryFile, std::string name) noexcept
 		: m_pollTimer{m_ioContext},
+		m_firstVerdictTimer{m_ioContext},
 		m_discoveryFile{std::move(discoveryFile)},
 		m_name{std::move(name)}
 	{
@@ -170,6 +171,16 @@ namespace EmEn::MCPRelay
 			this->poll();
 		});
 
+		m_firstVerdictTimer.expires_after(FirstVerdictTimeout);
+		m_firstVerdictTimer.async_wait([this] (const asio::error_code & error) {
+			if ( error || m_stopping )
+			{
+				return;
+			}
+
+			this->concludeFirstVerdict();
+		});
+
 		static_cast< void >(m_ioContext.run());
 
 		m_reader.stop();
@@ -179,6 +190,35 @@ namespace EmEn::MCPRelay
 
 	void
 	Relay::onClientLine (const std::string & line, bool tooLong) noexcept
+	{
+		if ( m_stopping )
+		{
+			return;
+		}
+
+		/* NOTE: held until the relay knows whether the application runs (FirstVerdictTimeout): the client's first
+		 * initialize then reaches the application when it runs. */
+		if ( !m_firstVerdictReached )
+		{
+			m_earlyLines.emplace_back(line, tooLong);
+
+			/* NOTE: posted after the lines already queued: the queue never exceeds MaxPendingMessages, and the verdict
+			 * never calls back into this function. */
+			if ( m_earlyLines.size() == MaxPendingMessages )
+			{
+				asio::post(m_ioContext, [this] {
+					this->concludeFirstVerdict();
+				});
+			}
+
+			return;
+		}
+
+		this->handleClientLine(line, tooLong);
+	}
+
+	void
+	Relay::handleClientLine (const std::string & line, bool tooLong) noexcept
 	{
 		if ( m_stopping )
 		{
@@ -564,6 +604,7 @@ namespace EmEn::MCPRelay
 
 			m_endpoint.reset();
 			this->setApplicationPresent(false);
+			this->concludeFirstVerdict();
 			this->schedulePoll();
 
 			return;
@@ -621,6 +662,7 @@ namespace EmEn::MCPRelay
 
 		if ( m_eventStream == nullptr )
 		{
+			this->concludeFirstVerdict();
 			this->schedulePoll();
 		}
 	}
@@ -639,6 +681,7 @@ namespace EmEn::MCPRelay
 		Logging::info(ClassId, "Connected to " + this->name() + " on " + endpoint.hostHeader + '.');
 
 		this->setApplicationPresent(true);
+		this->concludeFirstVerdict();
 	}
 
 	void
@@ -673,7 +716,29 @@ namespace EmEn::MCPRelay
 
 		m_endpoint.reset();
 		this->setApplicationPresent(false);
+		this->concludeFirstVerdict();
 		this->schedulePoll();
+	}
+
+	void
+	Relay::concludeFirstVerdict () noexcept
+	{
+		if ( m_firstVerdictReached )
+		{
+			return;
+		}
+
+		m_firstVerdictReached = true;
+		m_firstVerdictTimer.cancel();
+
+		/* NOTE: moved out first: a held line may lead to a stop, which must not find the container being iterated. */
+		const auto earlyLines = std::move(m_earlyLines);
+		m_earlyLines.clear();
+
+		for ( const auto & [line, tooLong] : earlyLines )
+		{
+			this->handleClientLine(line, tooLong);
+		}
 	}
 
 	void
@@ -762,6 +827,7 @@ namespace EmEn::MCPRelay
 		m_exitCode = exitCode;
 
 		m_pollTimer.cancel();
+		m_firstVerdictTimer.cancel();
 
 		if ( m_eventStream != nullptr )
 		{

@@ -6,7 +6,8 @@ Two modes:
   mcp-relay-bench.py --relay <binary>
       Against a MOCK application (an HTTP server written here): the relay is driven through every state — the
       application away, appearing, pushing a list change, going away, a stale token, a restart with a new token, a call
-      cut by a crash, the client leaving — and each answer is checked. Needs nothing else.
+      cut by a crash, the client leaving, a client's initialize sent at once, a server that never answers — and each
+      answer is checked. Needs nothing else.
   mcp-relay-bench.py --relay <binary> --discovery <absolute mcp-endpoint.json of a RUNNING application>
       Against a real application: initialize, tools/list, one harmless tools/call, through the relay.
 
@@ -329,7 +330,29 @@ def runMock(relay):
 	start = time.time()
 	code = client.close()
 	check(code == 0 and time.time() - start < 2.0, "the relay ends with its input, exit 0", code)
+
+	# 9. A client starts the relay while the application runs and sends initialize at once (as Claude Code does): it
+	# waits for the relay's first verdict and gets the APPLICATION's answer, never the "not running" one (2026-12-13).
+	early = Client(relay, discovery)
+	answer = initialize(early)
+	check(answer is not None and answer["result"].get("instructions") == "The mock's own instructions.", "an initialize sent at once reaches the running application", answer and answer.get("result", {}).get("serverInfo"))
+	early.close()
 	application.stop()
+
+	# 10. A server that accepts the connection and never answers: the first verdict waits FirstVerdictTimeout (2 s), then
+	# the relay answers as away.
+	silent = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+	silent.bind(("127.0.0.1", 0))
+	silent.listen(4)
+	silentDiscovery = os.path.join(work, "silent-endpoint.json")
+	application.writeDiscovery(silentDiscovery, url=f"http://127.0.0.1:{silent.getsockname()[1]}/mcp")
+	start = time.time()
+	stalled = Client(relay, silentDiscovery)
+	answer = initialize(stalled)
+	elapsed = time.time() - start
+	check(answer is not None and "not running" in answer["result"]["serverInfo"]["title"] and 1.5 <= elapsed <= 4.0, f"a silent server: the first verdict is bounded ({elapsed:.1f} s), then away", answer and answer.get("result", {}).get("serverInfo"))
+	stalled.close()
+	silent.close()
 
 
 def runReal(relay, discovery):
