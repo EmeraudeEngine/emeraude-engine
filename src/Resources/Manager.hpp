@@ -30,13 +30,19 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
-#include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
+#include <iosfwd>
 #include <memory>
 #include <stop_token>
-#include <typeindex>
+#include <string>
+#include <string_view>
 #include <unordered_map>
+#include <vector>
+
+/* Third-party inclusions. */
+#include "json/json.h"
 
 /* Local inclusions for inheritances. */
 #include "ServiceInterface.hpp"
@@ -44,14 +50,27 @@
 
 /* Local inclusions for usages. */
 #include "Mutex.hpp"
-#include "Container.hpp"
+#include "Resources/BaseInformation.hpp"
+#include "Resources/Container.hpp" // IWYU pragma: export (container< T >() hands out a Container< T >: every user of the manager needs it)
 #include "ResourceTrait.hpp"
+#include "ThreadPool.hpp"
+#include "ThreadSafety.hpp"
 
 /* Forward declarations. */
 namespace EmEn
 {
+	class FileSystem;
 	class PrimaryServices;
-	class NetworkManager;
+
+	namespace Audio
+	{
+		class Manager;
+	}
+
+	namespace Graphics
+	{
+		class Renderer;
+	}
 }
 
 namespace EmEn::Resources
@@ -391,7 +410,8 @@ namespace EmEn::Resources
 			 * type-specific resource containers. Logs a fatal error if the requested
 			 * container type does not exist.
 			 *
-			 * @param typeIndex The std::type_index of the resource type.
+			 * @param key The resource type's key (AbstractServiceProvider::containerKey()).
+			 * @param classId The resource type's ClassId, for the error message.
 			 * @return Pointer to the container, or nullptr if not found.
 			 *
 			 * @note This method is used internally by AbstractServiceProvider::container<T>().
@@ -400,7 +420,20 @@ namespace EmEn::Resources
 			 * @since 0.8.35
 			 */
 			[[nodiscard]]
-			ContainerInterface * getContainerInternal (const std::type_index & typeIndex) noexcept override;
+			ContainerInterface * getContainerInternal (size_t key, std::string_view classId) noexcept override;
+
+			/**
+			 * @brief Registers the container of a resource type under its key (containerKey(): FNV1a of its ClassId).
+			 * @note Two resource types with the same ClassId would alias one container in silence (the same failure shape
+			 * as the glTF bench resource-key bug, 87d13636): the second one is refused with a fatal trace, and the
+			 * service does not start (onInitialize()). Defined in Manager.cpp, its only user.
+			 * @tparam resource_t The resource type.
+			 * @param container The container.
+			 * @return bool False when the key is taken.
+			 */
+			template< typename resource_t >
+			[[nodiscard]]
+			bool registerContainer (std::unique_ptr< ContainerInterface > container) noexcept;
 
 			/**
 			 * @brief Retrieves a resource container by its type index (const version).
@@ -409,7 +442,8 @@ namespace EmEn::Resources
 			 * type-specific resource containers. Logs a fatal error if the requested
 			 * container type does not exist.
 			 *
-			 * @param typeIndex The std::type_index of the resource type.
+			 * @param key The resource type's key (AbstractServiceProvider::containerKey()).
+			 * @param classId The resource type's ClassId, for the error message.
 			 * @return Const pointer to the container, or nullptr if not found.
 			 *
 			 * @note This method is used internally by AbstractServiceProvider::container<T>().
@@ -418,7 +452,7 @@ namespace EmEn::Resources
 			 * @since 0.8.35
 			 */
 			[[nodiscard]]
-			const ContainerInterface * getContainerInternal (const std::type_index & typeIndex) const noexcept override;
+			const ContainerInterface * getContainerInternal (size_t key, std::string_view classId) const noexcept override;
 
 			/**
 			 * @brief Reads JSON resource index files to populate resource stores.
@@ -620,8 +654,8 @@ namespace EmEn::Resources
 			PrimaryServices & m_primaryServices;
 			/** @brief Map of resource stores, indexed by store name, containing resource metadata. */
 			std::unordered_map< std::string, std::shared_ptr< std::unordered_map< std::string, BaseInformation > > > m_localStores EMEN_GUARDED_BY(m_localStoresAccess);
-			/** @brief Map of resource containers, indexed by resource type, managing loaded resources. */
-			std::unordered_map< std::type_index, std::unique_ptr< ContainerInterface > > m_containers;
+			/** @brief Map of resource containers, indexed by the resource type's key (containerKey(): FNV1a of its ClassId). */
+			std::unordered_map< size_t, std::unique_ptr< ContainerInterface > > m_containers;
 			/** @brief Mutex protecting concurrent access to m_localStores. */
 			mutable Base::Mutex m_localStoresAccess;
 			/** @brief The peer engine (Core/Resources/Peer/URL), when one is configured. */

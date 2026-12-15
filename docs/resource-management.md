@@ -51,7 +51,9 @@ In production game engines and real-time applications:
 ```cpp
 // src/Resources/Manager.hpp
 class Manager : public ServiceInterface, public ServiceProvider {
-    std::map<std::type_index, std::unique_ptr<ContainerInterface>> m_containers;
+    // Keyed on containerKey< T >() = FNV1a(T::ClassId), computed at compile time (no RTTI, 2026-12-15).
+    // registerContainer< T >() refuses a second type with the same ClassId: the service does not start.
+    std::unordered_map<size_t, std::unique_ptr<ContainerInterface>> m_containers;
     std::unordered_map<std::string, shared_ptr<...>> m_localStores;
 
     // Access a specific resource type's Container

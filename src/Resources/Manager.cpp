@@ -157,15 +157,31 @@ namespace EmEn::Resources
 		}
 	}
 
-	ContainerInterface *
-	Manager::getContainerInternal (const std::type_index & typeIndex) noexcept
+	template< typename resource_t >
+	bool
+	Manager::registerContainer (std::unique_ptr< ContainerInterface > container) noexcept
 	{
-		const auto containerIt = m_containers.find(typeIndex);
+		const auto [containerIt, inserted] = m_containers.emplace(containerKey< resource_t >(), std::move(container));
+
+		if ( !inserted )
+		{
+			TraceFatal{ClassId} << "The resource type '" << resource_t::ClassId << "' has the key of the container '" << containerIt->second->name() << "' (two resource types with the same ClassId): refused.";
+
+			return false;
+		}
+
+		return true;
+	}
+
+	ContainerInterface *
+	Manager::getContainerInternal (size_t key, std::string_view classId) noexcept
+	{
+		const auto containerIt = m_containers.find(key);
 
 		if ( containerIt == m_containers.end() )
 		{
 			/* NOTE: The type names the container (production, 2026-10-16: a bare "Container does not exist !" told nothing). */
-			TraceFatal{ClassId} << "No resource container for the type '" << typeIndex.name() << "' !";
+			TraceFatal{ClassId} << "No resource container for the type '" << classId << "' !";
 
 			return nullptr;
 		}
@@ -174,14 +190,14 @@ namespace EmEn::Resources
 	}
 
 	const ContainerInterface *
-	Manager::getContainerInternal (const std::type_index & typeIndex) const noexcept
+	Manager::getContainerInternal (size_t key, std::string_view classId) const noexcept
 	{
-		const auto containerIt = m_containers.find(typeIndex);
+		const auto containerIt = m_containers.find(key);
 
 		if ( containerIt == m_containers.end() )
 		{
 			/* NOTE: The type names the container (production, 2026-10-16: a bare "Container does not exist !" told nothing). */
-			TraceFatal{ClassId} << "No resource container for the type '" << typeIndex.name() << "' !";
+			TraceFatal{ClassId} << "No resource container for the type '" << classId << "' !";
 
 			return nullptr;
 		}
@@ -808,6 +824,9 @@ namespace EmEn::Resources
 			m_localDataReleaseDelay = std::chrono::duration_cast< std::chrono::steady_clock::duration >(std::chrono::duration< float >{delay});
 		}
 
+		/* NOTE: Every container registered; false when two resource types share a key (registerContainer()). */
+		bool registered = true;
+
 		/* NOTE: Initialize the store service. */
 		{
 			const Base::MutexLock lock{m_localStoresAccess};
@@ -836,51 +855,60 @@ namespace EmEn::Resources
 			/* A peer's resources this engine lacks join the stores BEFORE the containers capture them. */
 			this->connectPeer();
 
-			m_containers.emplace(typeid(Animations::SkeletonResource), std::make_unique< Skeletons >("Skeleton manager", m_primaryServices, *this, this->getLocalStore("Animations")));
-			m_containers.emplace(typeid(Animations::AnimationClipResource), std::make_unique< AnimationClips >("Animation clip manager", m_primaryServices, *this, this->getLocalStore("Animations")));
-			m_containers.emplace(typeid(Audio::SoundResource), std::make_unique< Sounds >("Sound manager", m_primaryServices, *this, this->getLocalStore("Sounds")));
-			m_containers.emplace(typeid(Audio::MusicResource), std::make_unique< Musics >("Music manager", m_primaryServices, *this, this->getLocalStore("Musics")));
-			m_containers.emplace(typeid(Audio::PlaylistResource), std::make_unique< Playlists >("Playlist manager", m_primaryServices, *this, this->getLocalStore("MusicPlaylists")));
-			m_containers.emplace(typeid(Graphics::StarCatalogueResource), std::make_unique< StarCatalogues >("Star catalogue manager", m_primaryServices, *this, this->getLocalStore("StarCatalogues")));
-			m_containers.emplace(typeid(Audio::SoundfontResource), std::make_unique< Soundfonts >("Soundfont manager", m_primaryServices, *this, this->getLocalStore("SoundBanks")));
-			m_containers.emplace(typeid(Graphics::FontResource), std::make_unique< Fonts >("Font manager", m_primaryServices, *this, this->getLocalStore("Fonts")));
-			m_containers.emplace(typeid(Graphics::ImageResource), std::make_unique< Images >("Image manager", m_primaryServices, *this, this->getLocalStore("Images")));
-			m_containers.emplace(typeid(Graphics::CompressedImageResource), std::make_unique< CompressedImages >("Compressed image manager", m_primaryServices, *this, this->getLocalStore("GPUTextures")));
-			m_containers.emplace(typeid(Graphics::CubemapResource), std::make_unique< Cubemaps >("Cubemap manager", m_primaryServices, *this, this->getLocalStore("Cubemaps")));
-			m_containers.emplace(typeid(Graphics::MovieResource), std::make_unique< Movies >("Movie manager", m_primaryServices, *this, this->getLocalStore("Movies")));
-			m_containers.emplace(typeid(Graphics::TextureResource::Texture1D), std::make_unique< Texture1Ds >("Texture 1D manager", m_primaryServices, *this, this->getLocalStore("Images")));
-			m_containers.emplace(typeid(Graphics::TextureResource::Texture2D), std::make_unique< Texture2Ds >("Texture 2D manager", m_primaryServices, *this, this->getLocalStore("Images")));
-			m_containers.emplace(typeid(Graphics::TextureResource::Texture3D), std::make_unique< Texture3Ds >("Texture 3D manager", m_primaryServices, *this, this->getLocalStore("Images")));
+			registered = this->registerContainer< Animations::SkeletonResource >(std::make_unique< Skeletons >("Skeleton manager", m_primaryServices, *this, this->getLocalStore("Animations"))) && registered;
+			registered = this->registerContainer< Animations::AnimationClipResource >(std::make_unique< AnimationClips >("Animation clip manager", m_primaryServices, *this, this->getLocalStore("Animations"))) && registered;
+			registered = this->registerContainer< Audio::SoundResource >(std::make_unique< Sounds >("Sound manager", m_primaryServices, *this, this->getLocalStore("Sounds"))) && registered;
+			registered = this->registerContainer< Audio::MusicResource >(std::make_unique< Musics >("Music manager", m_primaryServices, *this, this->getLocalStore("Musics"))) && registered;
+			registered = this->registerContainer< Audio::PlaylistResource >(std::make_unique< Playlists >("Playlist manager", m_primaryServices, *this, this->getLocalStore("MusicPlaylists"))) && registered;
+			registered = this->registerContainer< Graphics::StarCatalogueResource >(std::make_unique< StarCatalogues >("Star catalogue manager", m_primaryServices, *this, this->getLocalStore("StarCatalogues"))) && registered;
+			registered = this->registerContainer< Audio::SoundfontResource >(std::make_unique< Soundfonts >("Soundfont manager", m_primaryServices, *this, this->getLocalStore("SoundBanks"))) && registered;
+			registered = this->registerContainer< Graphics::FontResource >(std::make_unique< Fonts >("Font manager", m_primaryServices, *this, this->getLocalStore("Fonts"))) && registered;
+			registered = this->registerContainer< Graphics::ImageResource >(std::make_unique< Images >("Image manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;
+			registered = this->registerContainer< Graphics::CompressedImageResource >(std::make_unique< CompressedImages >("Compressed image manager", m_primaryServices, *this, this->getLocalStore("GPUTextures"))) && registered;
+			registered = this->registerContainer< Graphics::CubemapResource >(std::make_unique< Cubemaps >("Cubemap manager", m_primaryServices, *this, this->getLocalStore("Cubemaps"))) && registered;
+			registered = this->registerContainer< Graphics::MovieResource >(std::make_unique< Movies >("Movie manager", m_primaryServices, *this, this->getLocalStore("Movies"))) && registered;
+			registered = this->registerContainer< Graphics::TextureResource::Texture1D >(std::make_unique< Texture1Ds >("Texture 1D manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;
+			registered = this->registerContainer< Graphics::TextureResource::Texture2D >(std::make_unique< Texture2Ds >("Texture 2D manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;
+			registered = this->registerContainer< Graphics::TextureResource::Texture3D >(std::make_unique< Texture3Ds >("Texture 3D manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;
 			/* NOTE: Texture3D reads its data from this container: without it, container() was null and every Texture3D load
 			 * dereferenced it (2026-10-19, docs/caution-points.md § Resources). File formats are not read yet:
 			 * the default volume is generated. */
-			m_containers.emplace(typeid(Graphics::VolumetricImageResource), std::make_unique< VolumetricImages >("Volumetric image manager", m_primaryServices, *this, this->getLocalStore("VolumetricImages")));
-			m_containers.emplace(typeid(Graphics::TextureResource::TextureCubemap), std::make_unique< TextureCubemaps >("Texture cubemap manager", m_primaryServices, *this, this->getLocalStore("Cubemaps")));
-			m_containers.emplace(typeid(Graphics::TextureResource::AnimatedTexture2D), std::make_unique< AnimatedTexture2Ds >("Animated texture 2D manager", m_primaryServices, *this, this->getLocalStore("Movies")));
-			m_containers.emplace(typeid(Graphics::CubemapMovieResource), std::make_unique< CubemapMovies >("Cubemap movie manager", m_primaryServices, *this, this->getLocalStore("CubemapMovies")));
-			m_containers.emplace(typeid(Graphics::TextureResource::AnimatedTextureCubemap), std::make_unique< AnimatedTextureCubemaps >("Animated texture cubemap manager", m_primaryServices, *this, this->getLocalStore("CubemapMovies")));
-			m_containers.emplace(typeid(Graphics::Geometry::VertexResource), std::make_unique< VertexGeometries >("Geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries")));
-			m_containers.emplace(typeid(Graphics::Geometry::IndexedVertexResource), std::make_unique< IndexedVertexGeometries >("Indexed geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries")));
-			m_containers.emplace(typeid(Graphics::Geometry::RawVertexResource), std::make_unique< RawVertexGeometries >("Raw geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries")));
-			m_containers.emplace(typeid(Graphics::Geometry::RawIndexedVertexResource), std::make_unique< RawIndexedVertexGeometries >("Raw indexed geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries")));
-			m_containers.emplace(typeid(Graphics::Geometry::PulledVertexResource), std::make_unique< PulledVertexGeometries >("Pulled vertex geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries")));
-			m_containers.emplace(typeid(Graphics::Geometry::VertexGridResource), std::make_unique< VertexGridGeometries >("Grid geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries")));
-			m_containers.emplace(typeid(Graphics::Material::StandardResource), std::make_unique< StandardMaterials >("Standard material manager", m_primaryServices, *this, this->getLocalStore("Materials")));
-			m_containers.emplace(typeid(Graphics::Material::BeamResource), std::make_unique< BeamMaterials >("Beam material manager", m_primaryServices, *this, this->getLocalStore("Materials")));
-			m_containers.emplace(typeid(Graphics::Material::PathResource), std::make_unique< PathMaterials >("Path material manager", m_primaryServices, *this, this->getLocalStore("Materials")));
-			m_containers.emplace(typeid(Graphics::Material::SkyAtmosphereResource), std::make_unique< SkyAtmosphereMaterials >("Sky atmosphere material manager", m_primaryServices, *this, this->getLocalStore("Materials")));
-			m_containers.emplace(typeid(Graphics::Renderable::MeshResource), std::make_unique< SimpleMeshes >("Simple mesh manager", m_primaryServices, *this, this->getLocalStore("Meshes")));
-			m_containers.emplace(typeid(Graphics::Renderable::MultiLayerMeshResource), std::make_unique< Meshes >("Mesh manager", m_primaryServices, *this, this->getLocalStore("Meshes")));
-			m_containers.emplace(typeid(Graphics::Renderable::SpriteResource), std::make_unique< Sprites >("Sprite manager", m_primaryServices, *this, this->getLocalStore("Sprites")));
-			m_containers.emplace(typeid(Graphics::Renderable::SkyBoxResource), std::make_unique< SkyBoxes >("Skybox manager", m_primaryServices, *this, this->getLocalStore("Backgrounds")));
-			m_containers.emplace(typeid(Graphics::Renderable::DynamicSkyResource), std::make_unique< DynamicSkies >("Dynamic sky manager", m_primaryServices, *this, this->getLocalStore("Backgrounds")));
-			m_containers.emplace(typeid(Graphics::Renderable::BasicGroundResource), std::make_unique< BasicGrounds >("Basic ground manager", m_primaryServices, *this, this->getLocalStore("Grounds")));
-			m_containers.emplace(typeid(Graphics::Renderable::TerrainResource), std::make_unique< Terrains >("Terrain manager", m_primaryServices, *this, this->getLocalStore("Grounds")));
-			m_containers.emplace(typeid(Graphics::Renderable::BasicSeaResource), std::make_unique< BasicSeas >("Basic sea manager", m_primaryServices, *this, this->getLocalStore("Seas")));
+			registered = this->registerContainer< Graphics::VolumetricImageResource >(std::make_unique< VolumetricImages >("Volumetric image manager", m_primaryServices, *this, this->getLocalStore("VolumetricImages"))) && registered;
+			registered = this->registerContainer< Graphics::TextureResource::TextureCubemap >(std::make_unique< TextureCubemaps >("Texture cubemap manager", m_primaryServices, *this, this->getLocalStore("Cubemaps"))) && registered;
+			registered = this->registerContainer< Graphics::TextureResource::AnimatedTexture2D >(std::make_unique< AnimatedTexture2Ds >("Animated texture 2D manager", m_primaryServices, *this, this->getLocalStore("Movies"))) && registered;
+			registered = this->registerContainer< Graphics::CubemapMovieResource >(std::make_unique< CubemapMovies >("Cubemap movie manager", m_primaryServices, *this, this->getLocalStore("CubemapMovies"))) && registered;
+			registered = this->registerContainer< Graphics::TextureResource::AnimatedTextureCubemap >(std::make_unique< AnimatedTextureCubemaps >("Animated texture cubemap manager", m_primaryServices, *this, this->getLocalStore("CubemapMovies"))) && registered;
+			registered = this->registerContainer< Graphics::Geometry::VertexResource >(std::make_unique< VertexGeometries >("Geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries"))) && registered;
+			registered = this->registerContainer< Graphics::Geometry::IndexedVertexResource >(std::make_unique< IndexedVertexGeometries >("Indexed geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries"))) && registered;
+			registered = this->registerContainer< Graphics::Geometry::RawVertexResource >(std::make_unique< RawVertexGeometries >("Raw geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries"))) && registered;
+			registered = this->registerContainer< Graphics::Geometry::RawIndexedVertexResource >(std::make_unique< RawIndexedVertexGeometries >("Raw indexed geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries"))) && registered;
+			registered = this->registerContainer< Graphics::Geometry::PulledVertexResource >(std::make_unique< PulledVertexGeometries >("Pulled vertex geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries"))) && registered;
+			registered = this->registerContainer< Graphics::Geometry::VertexGridResource >(std::make_unique< VertexGridGeometries >("Grid geometry manager", m_primaryServices, *this, this->getLocalStore("Geometries"))) && registered;
+			registered = this->registerContainer< Graphics::Material::StandardResource >(std::make_unique< StandardMaterials >("Standard material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
+			registered = this->registerContainer< Graphics::Material::BeamResource >(std::make_unique< BeamMaterials >("Beam material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
+			registered = this->registerContainer< Graphics::Material::PathResource >(std::make_unique< PathMaterials >("Path material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
+			registered = this->registerContainer< Graphics::Material::SkyAtmosphereResource >(std::make_unique< SkyAtmosphereMaterials >("Sky atmosphere material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
+			registered = this->registerContainer< Graphics::Renderable::MeshResource >(std::make_unique< SimpleMeshes >("Simple mesh manager", m_primaryServices, *this, this->getLocalStore("Meshes"))) && registered;
+			registered = this->registerContainer< Graphics::Renderable::MultiLayerMeshResource >(std::make_unique< Meshes >("Mesh manager", m_primaryServices, *this, this->getLocalStore("Meshes"))) && registered;
+			registered = this->registerContainer< Graphics::Renderable::SpriteResource >(std::make_unique< Sprites >("Sprite manager", m_primaryServices, *this, this->getLocalStore("Sprites"))) && registered;
+			registered = this->registerContainer< Graphics::Renderable::SkyBoxResource >(std::make_unique< SkyBoxes >("Skybox manager", m_primaryServices, *this, this->getLocalStore("Backgrounds"))) && registered;
+			registered = this->registerContainer< Graphics::Renderable::DynamicSkyResource >(std::make_unique< DynamicSkies >("Dynamic sky manager", m_primaryServices, *this, this->getLocalStore("Backgrounds"))) && registered;
+			registered = this->registerContainer< Graphics::Renderable::BasicGroundResource >(std::make_unique< BasicGrounds >("Basic ground manager", m_primaryServices, *this, this->getLocalStore("Grounds"))) && registered;
+			registered = this->registerContainer< Graphics::Renderable::TerrainResource >(std::make_unique< Terrains >("Terrain manager", m_primaryServices, *this, this->getLocalStore("Grounds"))) && registered;
+			registered = this->registerContainer< Graphics::Renderable::BasicSeaResource >(std::make_unique< BasicSeas >("Basic sea manager", m_primaryServices, *this, this->getLocalStore("Seas"))) && registered;
 			/* Procedural only today (the shapes are grown, never read from disk), filed under the store a
 			 * future imported cloud (VDB) would live in. */
-			m_containers.emplace(typeid(Graphics::CloudShapeResource), std::make_unique< CloudShapes >("Cloud shape manager", m_primaryServices, *this, this->getLocalStore("CloudShapes")));
-			m_containers.emplace(typeid(Scenes::DefinitionResource), std::make_unique< SceneDefinitions >("Scene definition manager", m_primaryServices, *this, this->getLocalStore("Scenes")));
+			registered = this->registerContainer< Graphics::CloudShapeResource >(std::make_unique< CloudShapes >("Cloud shape manager", m_primaryServices, *this, this->getLocalStore("CloudShapes"))) && registered;
+			registered = this->registerContainer< Scenes::DefinitionResource >(std::make_unique< SceneDefinitions >("Scene definition manager", m_primaryServices, *this, this->getLocalStore("Scenes"))) && registered;
+		}
+
+		/* NOTE: Two resource types with the same ClassId (a programming error, refused at registration): the service does
+		 * not start. The containers were only constructed, never initialized. */
+		if ( !registered )
+		{
+			m_containers.clear();
+
+			return false;
 		}
 
 		/* NOTE: Transfers flags. */

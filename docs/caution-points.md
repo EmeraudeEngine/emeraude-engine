@@ -9791,7 +9791,7 @@ fixed the same day.
 ## Resources — `container< T >()` is null for an unregistered type (2026-10-19)
 
 `ResourceTrait::container< T >()` returns `nullptr` when `Resources::Manager` registers no container for `T` (the
-`m_containers.emplace(typeid(...))` list in `Manager.cpp`). `Texture3D::load()` called it for `VolumetricImageResource`,
+`registerContainer< T >()` list in `Manager.cpp`; `m_containers.emplace(typeid(...))` until 2026-12-15). `Texture3D::load()` called it for `VolumetricImageResource`,
 which was never registered: every 3D texture load was a null dereference (found by reading while writing the template
 guard; registered now, `Texture3D` checks the pointer). A new resource type is registered in that list, and a
 `container< T >()` call site either checks the pointer or targets a registered type. `ColorBackgroundResource`,

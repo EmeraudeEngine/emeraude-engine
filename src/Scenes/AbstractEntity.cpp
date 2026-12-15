@@ -30,7 +30,6 @@
 #include <algorithm>
 #include <optional>
 #include <ranges>
-#include <typeinfo>
 #include <utility>
 
 /* Local inclusions. */
@@ -620,68 +619,69 @@ namespace EmEn::Scenes
 
 		/* NOTE: Send specific component type notifications.
 		 * This must be done here (in the .cpp) rather than in the template ComponentBuilder::build()
-		 * for a single notification site (it was a requirement of std::any's typeinfo identity in a shared library; Base::Any compares a type-name hash, which does not need it). */
-		auto * pointer = component.get();
+		 * for a single notification site (it was a requirement of std::any's typeinfo identity in a shared library; Base::Any compares a type-name hash, which does not need it).
+		 * The exact type is the component's classUID() (FNV1a of its ClassId): no RTTI. */
+		const auto uid = component->classUID();
 
-		if ( typeid(*pointer) == typeid(Component::Camera) )
+		if ( uid == Component::Camera::getClassUID() )
 		{
 			this->notify(isPrimaryDevice ? PrimaryCameraCreated : CameraCreated, std::static_pointer_cast< Component::Camera >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::Microphone) )
+		else if ( uid == Component::Microphone::getClassUID() )
 		{
 			this->notify(isPrimaryDevice ? PrimaryMicrophoneCreated : MicrophoneCreated, std::static_pointer_cast< Component::Microphone >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::SphericalPushModifier) )
+		else if ( uid == Component::SphericalPushModifier::getClassUID() )
 		{
 			this->notify(ModifierCreated, std::static_pointer_cast< Component::AbstractModifier >(component));
 			this->notify(SphericalPushModifierCreated, std::static_pointer_cast< Component::SphericalPushModifier >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::DirectionalPushModifier) )
+		else if ( uid == Component::DirectionalPushModifier::getClassUID() )
 		{
 			this->notify(ModifierCreated, std::static_pointer_cast< Component::AbstractModifier >(component));
 			this->notify(DirectionalPushModifierCreated, std::static_pointer_cast< Component::DirectionalPushModifier >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::DirectionalLight) )
+		else if ( uid == Component::DirectionalLight::getClassUID() )
 		{
 			this->notify(DirectionalLightCreated, std::static_pointer_cast< Component::DirectionalLight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::PointLight) )
+		else if ( uid == Component::PointLight::getClassUID() )
 		{
 			this->notify(PointLightCreated, std::static_pointer_cast< Component::PointLight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::SpotLight) )
+		else if ( uid == Component::SpotLight::getClassUID() )
 		{
 			this->notify(SpotLightCreated, std::static_pointer_cast< Component::SpotLight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::LineLight) )
+		else if ( uid == Component::LineLight::getClassUID() )
 		{
 			this->notify(LineLightCreated, std::static_pointer_cast< Component::LineLight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::SoundEmitter) )
+		else if ( uid == Component::SoundEmitter::getClassUID() )
 		{
 			this->notify(SoundEmitterCreated, std::static_pointer_cast< Component::SoundEmitter >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::Visual) )
+		else if ( uid == Component::Visual::getClassUID() )
 		{
 			this->notify(VisualCreated, std::static_pointer_cast< Component::Visual >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::MultipleVisuals) )
+		else if ( uid == Component::MultipleVisuals::getClassUID() )
 		{
 			this->notify(MultipleVisualsCreated, std::static_pointer_cast< Component::MultipleVisuals >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::ParticlesEmitter) )
+		else if ( uid == Component::ParticlesEmitter::getClassUID() )
 		{
 			this->notify(ParticlesEmitterCreated, std::static_pointer_cast< Component::ParticlesEmitter >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::Weight) )
+		else if ( uid == Component::Weight::getClassUID() )
 		{
 			this->notify(WeightCreated, std::static_pointer_cast< Component::Weight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::CloudVolume) )
+		else if ( uid == Component::CloudVolume::getClassUID() )
 		{
 			this->notify(CloudVolumeCreated, std::static_pointer_cast< Component::CloudVolume >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::CelestialClock) )
+		else if ( uid == Component::CelestialClock::getClassUID() )
 		{
 			this->notify(CelestialClockCreated, std::static_pointer_cast< Component::CelestialClock >(component));
 		}
@@ -697,43 +697,46 @@ namespace EmEn::Scenes
 		this->forget(pointer);
 		this->forget(&pointer->bodyPhysicalProperties());
 
-		if ( typeid(*pointer) == typeid(Component::Camera) )
+		/* NOTE: The exact type is the component's classUID() (FNV1a of its ClassId): no RTTI. */
+		const auto uid = pointer->classUID();
+
+		if ( uid == Component::Camera::getClassUID() )
 		{
 			this->notify(CameraDestroyed, std::static_pointer_cast< Component::Camera >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::Microphone) )
+		else if ( uid == Component::Microphone::getClassUID() )
 		{
 			this->notify(MicrophoneDestroyed, std::static_pointer_cast< Component::Microphone >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::SphericalPushModifier) || typeid(*pointer) == typeid(Component::DirectionalPushModifier) )
+		else if ( uid == Component::SphericalPushModifier::getClassUID() || uid == Component::DirectionalPushModifier::getClassUID() )
 		{
 			this->notify(ModifierDestroyed, std::static_pointer_cast< Component::AbstractModifier >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::DirectionalLight) )
+		else if ( uid == Component::DirectionalLight::getClassUID() )
 		{
 			this->notify(DirectionalLightDestroyed, std::static_pointer_cast< Component::DirectionalLight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::PointLight) )
+		else if ( uid == Component::PointLight::getClassUID() )
 		{
 			this->notify(PointLightDestroyed, std::static_pointer_cast< Component::PointLight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::SpotLight) )
+		else if ( uid == Component::SpotLight::getClassUID() )
 		{
 			this->notify(SpotLightDestroyed, std::static_pointer_cast< Component::SpotLight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::LineLight) )
+		else if ( uid == Component::LineLight::getClassUID() )
 		{
 			this->notify(LineLightDestroyed, std::static_pointer_cast< Component::LineLight >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::CloudVolume) )
+		else if ( uid == Component::CloudVolume::getClassUID() )
 		{
 			this->notify(CloudVolumeDestroyed, std::static_pointer_cast< Component::CloudVolume >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::CelestialClock) )
+		else if ( uid == Component::CelestialClock::getClassUID() )
 		{
 			this->notify(CelestialClockDestroyed, std::static_pointer_cast< Component::CelestialClock >(component));
 		}
-		else if ( typeid(*pointer) == typeid(Component::ParticlesEmitter) )
+		else if ( uid == Component::ParticlesEmitter::getClassUID() )
 		{
 			/* NOTE: Declared, never sent until 2026-10-24: the scene now keeps a list of the emitters (their own culling). */
 			this->notify(ParticlesEmitterDestroyed, std::static_pointer_cast< Component::ParticlesEmitter >(component));

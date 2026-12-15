@@ -41,7 +41,6 @@
 #include <stop_token>
 #include <string>
 #include <type_traits>
-#include <typeindex>
 #include <utility>
 #include <vector>
 
@@ -129,6 +128,24 @@ namespace EmEn::Resources
 			 * @brief Deleted copy assignment operator (reference members).
 			 */
 			AbstractServiceProvider & operator= (const AbstractServiceProvider &) = delete;
+
+			/**
+			 * @brief Returns the key of a resource type's container: FNV1a of its ClassId, computed at compile time.
+			 * @note Replaces std::type_index (the cascade builds without RTTI, owner decision 2026-12-15). Two resource
+			 * types with the same ClassId would share a key: the manager refuses the second one at registration.
+			 * @tparam resource_t A resource type.
+			 * @return size_t
+			 */
+			template< typename resource_t >
+				requires std::is_base_of_v< ResourceTrait, resource_t >
+			[[nodiscard]]
+			static
+			constexpr
+			size_t
+			containerKey () noexcept
+			{
+				return Base::Hash::FNV1a(resource_t::ClassId);
+			}
 
 			/**
 			 * @brief Deleted move constructor (reference members).
@@ -221,9 +238,7 @@ namespace EmEn::Resources
 			Container< resource_t > *
 			container () noexcept
 			{
-				const std::type_index typeId = typeid(resource_t);
-
-				ContainerInterface * nonTypedContainer = this->getContainerInternal(typeId);
+				ContainerInterface * nonTypedContainer = this->getContainerInternal(containerKey< resource_t >(), resource_t::ClassId);
 
 				return static_cast< Container< resource_t > * >(nonTypedContainer);
 			}
@@ -253,9 +268,7 @@ namespace EmEn::Resources
 			const Container< resource_t > *
 			container () const noexcept
 			{
-				const std::type_index typeId = typeid(resource_t);
-
-				const ContainerInterface * nonTypedContainer = this->getContainerInternal(typeId);
+				const ContainerInterface * nonTypedContainer = this->getContainerInternal(containerKey< resource_t >(), resource_t::ClassId);
 
 				return static_cast< const Container< resource_t > * >(nonTypedContainer);
 			}
@@ -326,10 +339,11 @@ namespace EmEn::Resources
 			 * @brief Returns the container for a specific resource type (internal implementation).
 			 *
 			 * Pure virtual method that must be implemented by derived classes to provide
-			 * the internal mapping between type indices and container instances. This method
+			 * the internal mapping between resource type keys and container instances. This method
 			 * is called by the public template container<T>() methods.
 			 *
-			 * @param typeIndex The std::type_index identifying the resource type.
+			 * @param key The resource type's key: containerKey< resource_t >() (FNV1a of its ClassId, no RTTI).
+			 * @param classId The resource type's ClassId, for the error message.
 			 *
 			 * @return Pointer to the ContainerInterface for the specified type, or nullptr
 			 *		 if no container is registered for this type.
@@ -341,16 +355,17 @@ namespace EmEn::Resources
 			 * @see ContainerInterface
 			 */
 			[[nodiscard]]
-			virtual ContainerInterface * getContainerInternal (const std::type_index & typeIndex) noexcept = 0;
+			virtual ContainerInterface * getContainerInternal (size_t key, std::string_view classId) noexcept = 0;
 
 			/**
 			 * @brief Returns the container for a specific resource type (internal implementation, const).
 			 *
 			 * Const pure virtual method that must be implemented by derived classes to provide
-			 * read-only access to the internal mapping between type indices and container instances.
+			 * read-only access to the internal mapping between resource type keys and container instances.
 			 * This method is called by the public const template container<T>() methods.
 			 *
-			 * @param typeIndex The std::type_index identifying the resource type.
+			 * @param key The resource type's key: containerKey< resource_t >() (FNV1a of its ClassId, no RTTI).
+			 * @param classId The resource type's ClassId, for the error message.
 			 *
 			 * @return Const pointer to the ContainerInterface for the specified type, or nullptr
 			 *		 if no container is registered for this type.
@@ -362,7 +377,7 @@ namespace EmEn::Resources
 			 * @see ContainerInterface
 			 */
 			[[nodiscard]]
-			virtual const ContainerInterface * getContainerInternal (const std::type_index & typeIndex) const noexcept = 0;
+			virtual const ContainerInterface * getContainerInternal (size_t key, std::string_view classId) const noexcept = 0;
 
 		private:
 

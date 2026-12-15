@@ -90,19 +90,26 @@ with the aliasing constructor on the owner's own pointer, never a second ownersh
 
 ### Group C — `typeid` exact-type dispatch
 
-- [ ] `Scenes/AbstractEntity.cpp:445-543` (`linkComponent` / `unlinkComponent` specific
-      notifications): replace the `typeid(*pointer) == typeid(X)` chain with `isComponent(X::ClassId)`
-      (or a per-leaf `classUID()` compare, decision 3). The `.cpp` placement was forced by `std::any`'s
-      typeinfo identity across the DLL boundary; `Base::Any` (type-name hash) no longer needs it.
+**Written 2026-12-15, uncommitted.** `AbstractEntity::linkComponent()` / `unlinkComponent()` read the component's
+`classUID()` once and compare it with each `Component::X::getClassUID()` (26 `typeid` comparisons gone).
 
 ### Group D — `Resources::Manager` type key
 
-- [ ] Key `m_containers` (`Resources/Manager.hpp:610`) on `Base::Hash::FNV1a(resource_t::ClassId)`
-      (all 37 registered resource classes carry `static constexpr auto ClassId`), computed at
-      compile time in `ResourceTrait::container< T >()`; `getContainerInternal()` takes a `size_t`.
-- [ ] **Assert uniqueness at registration** (`emplace` result checked): two identical `ClassId`
-      strings would alias two containers in silence — the same failure shape as the glTF bench
-      resource-key bug (`87d13636`).
+**Written 2026-12-15, uncommitted.** `AbstractServiceProvider::containerKey< T >()` = `FNV1a(T::ClassId)`
+(constexpr); `container< T >()` passes it with `T::ClassId` (for the fatal message) to
+`getContainerInternal(size_t, std::string_view)`; `m_containers` is an `unordered_map< size_t, … >`; the 40
+registrations go through `Manager::registerContainer< T >()`, which refuses a taken key with a fatal trace — the
+service then does not start (`onInitialize()` clears the constructed, never-initialized containers and returns
+false). `<typeindex>` is gone from the engine. IWYU: `Manager.hpp` keeps `Resources/Container.hpp` as an
+`IWYU pragma: export` (every `container< T >()` user needs `Container< T >`; dropping it broke 6 engine and 8
+projet-alpha TUs, and would break any consumer).
+
+**State of the engine (2026-12-15)**: the engine has no `dynamic_cast`, `typeid` or `std::type_index` left;
+`.claude-build-nortti` (GCC 14 Release, `-DEMERAUDE_DISABLE_RTTI=On`) builds and links `libEmeraude.so` — the
+remaining errors are projet-alpha's (16, item `actor-trait-queries-without-rtti`).
+Test instance (Linux, RTX 3070 Ti, window-less, validation layer loaded): `light-and-shadow-debug`,
+`collision-debug`, `liminal` — 82 "service up" lines each (every container), 0 refusal, 0 "No resource
+container", lights and cameras notified, 0 `VUID-`, 0 `[Error]`.
 
 ### Group E — Observer payload
 

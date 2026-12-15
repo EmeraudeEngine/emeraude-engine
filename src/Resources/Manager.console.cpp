@@ -34,7 +34,6 @@
 #include <optional>
 #include <ranges>
 #include <string>
-#include <typeindex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -48,7 +47,6 @@
 #include "Console/Types.hpp"
 #include "FastJSON.hpp"
 #include "PeerStore.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
 #include "SharingServer.hpp"
@@ -256,7 +254,7 @@ namespace EmEn::Resources
 				{"container", "The container id or name (listContainers() lists them), e.g. 'SkyBoxResource'."}
 			},
 			[this] (const std::string & containerName) {
-				for ( const auto & [typeIndex, container] : m_containers )
+				for ( const auto & container : m_containers | std::views::values )
 				{
 					if ( containerName != container->resourceClassId() && containerName != container->name() )
 					{
