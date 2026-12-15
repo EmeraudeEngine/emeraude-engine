@@ -28,6 +28,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <string>

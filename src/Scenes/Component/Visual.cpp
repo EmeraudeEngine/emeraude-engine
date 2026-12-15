@@ -90,9 +90,10 @@ namespace EmEn::Scenes::Component
 				this->updateAnimatedBoundingBox();
 			}
 		}
-		else if ( !m_renderableInterface.expired() )
+		else if ( const std::shared_ptr< const Renderable::Abstract > renderable = m_renderableInterface.lock(); renderable != nullptr )
 		{
-			if ( const auto * skeletalData = dynamic_cast< const Renderable::SkeletalDataTrait * >(m_renderableInterface.lock().get()) )
+			/* NOTE: The renderable is held for the whole block: skeletalData() points into it. */
+			if ( const auto * skeletalData = renderable->skeletalData() )
 			{
 				if ( skeletalData->hasSkeletalData() )
 				{

@@ -134,6 +134,22 @@ namespace EmEn::Graphics::TextureResource
 			 */
 			~Abstract () override = default;
 
+			/** @copydoc EmEn::Vulkan::TextureInterface::asResource() */
+			[[nodiscard]]
+			Resources::ResourceTrait *
+			asResource () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Vulkan::TextureInterface::asResource() const */
+			[[nodiscard]]
+			const Resources::ResourceTrait *
+			asResource () const noexcept override
+			{
+				return this;
+			}
+
 			/**
 			 * @brief Copy constructor.
 			 * @param copy A reference to the copied instance.

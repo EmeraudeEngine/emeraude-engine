@@ -160,7 +160,7 @@ for ( const auto & entry : std::filesystem::directory_iterator{"Paladin/"} ) {
 /* Replace (don't append): base_model.fbx ships with a bind-pose anim_stack
  * which would otherwise sit at index 0 and freeze the auto-play. */
 for ( const auto & meshDesc : sceneData.meshes ) {
-    if ( auto * trait = dynamic_cast<Renderable::SkeletalDataTrait *>(meshDesc.renderable.get()) ) {
+    if ( auto * trait = meshDesc.renderable->skeletalData() ) { /* no RTTI: the virtual accessor */
         trait->setAnimationClips(clips);
     }
 }

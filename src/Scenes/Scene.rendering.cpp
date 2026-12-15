@@ -84,14 +84,15 @@
 #include "Mutex.hpp"
 #include "NodeCrawler.hpp"
 #include "Scenes/AbstractEntity.hpp"
+#include "Scenes/AVConsole/AbstractVirtualDevice.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
 #include "Scenes/BindlessTextureSet.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/DirectionalLight.hpp"
 #include "Scenes/Component/LineLight.hpp"
+#include "Scenes/Component/ParticlesEmitter.hpp"
 #include "Scenes/Component/PointLight.hpp"
 #include "Scenes/Component/SpotLight.hpp"
-#include "Scenes/Component/ParticlesEmitter.hpp"
 #include "Scenes/Component/Visual.hpp"
 #include "Scenes/GroundLevelInterface.hpp"
 #include "Scenes/LightSet.hpp"
@@ -102,7 +103,6 @@
 #include "Scenes/StaticEntity.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
-#include "Vulkan/TextureInterface.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Base
@@ -112,11 +112,6 @@ namespace EmEn::Base
 
 namespace EmEn::Graphics
 {
-}
-
-namespace EmEn::Scenes::AVConsole
-{
-	class AbstractVirtualDevice;
 }
 
 namespace EmEn::Scenes::Component
@@ -1950,10 +1945,10 @@ namespace EmEn::Scenes
 		 * triggered a GPU recovery that discarded every in-flight command buffer
 		 * (kIOGPUCommandBufferCallbackErrorInnocentVictim) and lost the device. Only texture
 		 * render targets can be sampled: the renderType() test keeps the cost off the main
-		 * view/shadow hot paths, the dynamic_cast resolves the TextureInterface subobject. */
+		 * view/shadow hot paths, asTexture() resolves the TextureInterface subobject. */
 		if ( const auto renderTargetType = renderTarget->renderType(); renderTargetType == RenderTargetType::Texture || renderTargetType == RenderTargetType::Cubemap )
 		{
-			if ( const auto * targetTexture = dynamic_cast< const Vulkan::TextureInterface * >(renderTarget.get()) )
+			if ( const auto * targetTexture = std::as_const(*renderTarget).asTexture() )
 			{
 				const auto & renderable = *renderableInstance->renderable();
 				const auto layerCount = renderable.layerCount();
@@ -3020,8 +3015,12 @@ namespace EmEn::Scenes
 
 				const auto & device = *devicePayload;
 
-				if ( const auto renderTarget = std::dynamic_pointer_cast< RenderTarget::Abstract >(device) )
+				if ( auto * const renderTargetPointer = device->asRenderTarget(); renderTargetPointer != nullptr )
 				{
+					/* NOTE: The aliasing constructor shares the device's ownership: the keys of the three lists are the
+					 * same objects they were registered with. */
+					const std::shared_ptr< RenderTarget::Abstract > renderTarget{device, renderTargetPointer};
+
 					/* NOTE: If the conversion is successful, renderTarget is not null. Three independent lists: one lock
 					 * at a time (never two held together, so no order between them). */
 					{

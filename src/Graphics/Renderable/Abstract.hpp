@@ -71,6 +71,8 @@ namespace EmEn
 
 namespace EmEn::Graphics::Renderable
 {
+	class SkeletalDataTrait;
+
 	/** @brief Renderable interface flag bits. */
 	// NOLINTNEXTLINE(performance-enum-size): designed for growth — uint32_t reserves bit headroom for future flag additions.
 	enum EMEN_API RenderableFlagBits : uint32_t
@@ -334,6 +336,33 @@ namespace EmEn::Graphics::Renderable
 			 */
 			[[nodiscard]]
 			virtual uint32_t layerCount () const noexcept = 0;
+
+			/**
+			 * @brief Returns the skeletal data this renderable carries, if its type mixes SkeletalDataTrait in.
+			 * @note Replaces the cross-cast to SkeletalDataTrait (the cascade builds without RTTI): a renderable type
+			 * that mixes the trait in overrides both forms and returns itself. A non-null answer does not mean a
+			 * skeleton is set: read SkeletalDataTrait::hasSkeletalData().
+			 * @return SkeletalDataTrait * nullptr when the renderable type carries no skeletal data.
+			 */
+			[[nodiscard]]
+			virtual
+			SkeletalDataTrait *
+			skeletalData () noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @copydoc skeletalData()
+			 * @return const SkeletalDataTrait * nullptr when the renderable type carries no skeletal data.
+			 */
+			[[nodiscard]]
+			virtual
+			const SkeletalDataTrait *
+			skeletalData () const noexcept
+			{
+				return nullptr;
+			}
 
 			/**
 			 * @brief Returns whether the renderable is opaque to get the way to order it with the render lists.

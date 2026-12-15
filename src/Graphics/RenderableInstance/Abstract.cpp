@@ -715,7 +715,7 @@ namespace EmEn::Graphics::RenderableInstance
 	const Renderable::SkeletalDataTrait *
 	Abstract::skeletalSide (const Renderable::Abstract * renderable) noexcept
 	{
-		return dynamic_cast< const Renderable::SkeletalDataTrait * >(renderable);
+		return renderable != nullptr ? renderable->skeletalData() : nullptr;
 	}
 
 	Renderable::ProgramCacheKey

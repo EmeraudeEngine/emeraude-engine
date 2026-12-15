@@ -183,6 +183,22 @@ namespace EmEn::Graphics
 				this->destroyFromHardware();
 			}
 
+			/** @copydoc EmEn::Vulkan::TextureInterface::asResource() */
+			[[nodiscard]]
+			Resources::ResourceTrait *
+			asResource () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Vulkan::TextureInterface::asResource() const */
+			[[nodiscard]]
+			const Resources::ResourceTrait *
+			asResource () const noexcept override
+			{
+				return this;
+			}
+
 			/**
 			 * @brief Returns the unique identifier for this class [Thread-safe].
 			 * @return size_t

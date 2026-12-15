@@ -196,6 +196,38 @@ namespace EmEn::Graphics::RenderTarget
 				this->setAutomaticRenderingState(true);
 			}
 
+			/** @copydoc EmEn::Graphics::RenderTarget::Abstract::asRenderTarget() */
+			[[nodiscard]]
+			Abstract *
+			asRenderTarget () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Graphics::RenderTarget::Abstract::asRenderTarget() const */
+			[[nodiscard]]
+			const Abstract *
+			asRenderTarget () const noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Graphics::RenderTarget::Abstract::asTexture() */
+			[[nodiscard]]
+			Vulkan::TextureInterface *
+			asTexture () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Graphics::RenderTarget::Abstract::asTexture() const */
+			[[nodiscard]]
+			const Vulkan::TextureInterface *
+			asTexture () const noexcept override
+			{
+				return this;
+			}
+
 			/** @copydoc EmEn::Vulkan::TextureInterface::isCreated() const noexcept */
 			[[nodiscard]]
 			bool

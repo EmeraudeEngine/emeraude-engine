@@ -41,6 +41,11 @@ namespace EmEn::Graphics
 {
 	struct SeaCaustics;
 	struct SeaSurfaceWaves;
+
+	namespace Renderable
+	{
+		class Abstract;
+	}
 }
 
 namespace EmEn::Scenes
@@ -202,6 +207,33 @@ namespace EmEn::Scenes
 			 * @brief Destructs the sea level interface.
 			 */
 			virtual ~SeaLevelInterface () = default;
+
+			/**
+			 * @brief Returns this sea level as a renderable, if it is drawn.
+			 * @note Replaces the cross-cast to Graphics::Renderable::Abstract (the cascade builds without RTTI): a sea level
+			 * that is a renderable overrides both forms and returns itself. To share the sea level's ownership, build the
+			 * renderable's std::shared_ptr with the aliasing constructor on the sea level's own pointer.
+			 * @return Graphics::Renderable::Abstract * nullptr when the sea level is not drawn.
+			 */
+			[[nodiscard]]
+			virtual
+			Graphics::Renderable::Abstract *
+			asRenderable () noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @copydoc asRenderable()
+			 * @return const Graphics::Renderable::Abstract * nullptr when the sea level is not drawn.
+			 */
+			[[nodiscard]]
+			virtual
+			const Graphics::Renderable::Abstract *
+			asRenderable () const noexcept
+			{
+				return nullptr;
+			}
 
 			/**
 			 * @brief Copy constructor (deleted: a polymorphic interface, copying would slice).

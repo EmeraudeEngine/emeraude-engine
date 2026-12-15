@@ -41,6 +41,16 @@
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/Sampler.hpp"
 
+namespace EmEn::Resources
+{
+	class ResourceTrait;
+}
+
+namespace EmEn::Graphics::RenderTarget
+{
+	class Abstract;
+}
+
 namespace EmEn::Vulkan
 {
 	/**
@@ -200,6 +210,60 @@ namespace EmEn::Vulkan
 				static_cast< void >(sceneTimeMS);
 
 				return 0;
+			}
+
+			/**
+			 * @brief Returns this texture as a loadable resource, if its type is one.
+			 * @note Replaces the cross-cast to Resources::ResourceTrait (the cascade builds without RTTI): a texture
+			 * type that is also a resource overrides both forms and returns itself.
+			 * @return Resources::ResourceTrait * nullptr when the texture is not a resource (a render target, a
+			 * dummy, a storage image...).
+			 */
+			[[nodiscard]]
+			virtual
+			Resources::ResourceTrait *
+			asResource () noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @copydoc asResource()
+			 * @return const Resources::ResourceTrait * nullptr when the texture is not a resource.
+			 */
+			[[nodiscard]]
+			virtual
+			const Resources::ResourceTrait *
+			asResource () const noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @brief Returns this texture as a render target, if its type is one.
+			 * @note Replaces the cross-cast to Graphics::RenderTarget::Abstract (the cascade builds without RTTI): a
+			 * render target that is also a texture (RenderTarget::Texture, RenderTarget::ShadowMap) overrides both
+			 * forms and returns itself.
+			 * @return Graphics::RenderTarget::Abstract * nullptr when the texture is not a render target.
+			 */
+			[[nodiscard]]
+			virtual
+			Graphics::RenderTarget::Abstract *
+			asRenderTarget () noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @copydoc asRenderTarget()
+			 * @return const Graphics::RenderTarget::Abstract * nullptr when the texture is not a render target.
+			 */
+			[[nodiscard]]
+			virtual
+			const Graphics::RenderTarget::Abstract *
+			asRenderTarget () const noexcept
+			{
+				return nullptr;
 			}
 
 		protected:

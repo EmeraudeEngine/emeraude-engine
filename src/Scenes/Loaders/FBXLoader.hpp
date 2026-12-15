@@ -33,21 +33,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
 /* Local inclusions for inheritances. */
 #include "Interface.hpp"
 
-/* Local inclusions for usages. */
-#include "Resources/Manager.hpp"
-
 /* Forward declarations. */
-namespace EmEn::Animations
+namespace EmEn::Resources
 {
-	class SkeletonResource;
-	class AnimationClipResource;
+	class Manager;
 }
 
 namespace EmEn::Scenes::Loaders

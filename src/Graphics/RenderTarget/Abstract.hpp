@@ -71,6 +71,7 @@ namespace EmEn
 		}
 
 		class Device;
+		class TextureInterface;
 		class Framebuffer;
 		class RenderPass;
 		class Image;
@@ -132,6 +133,48 @@ namespace EmEn::Graphics::RenderTarget
 			 * @brief Destructs an abstract render target.
 			 */
 			~Abstract () override = default;
+
+			/** @copydoc EmEn::Scenes::AVConsole::AbstractVirtualDevice::asRenderTarget() */
+			[[nodiscard]]
+			Abstract *
+			asRenderTarget () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Scenes::AVConsole::AbstractVirtualDevice::asRenderTarget() const */
+			[[nodiscard]]
+			const Abstract *
+			asRenderTarget () const noexcept override
+			{
+				return this;
+			}
+
+			/**
+			 * @brief Returns this render target as a texture, if it can be sampled.
+			 * @note Replaces the cross-cast to Vulkan::TextureInterface (the cascade builds without RTTI): the render
+			 * targets that are also textures (Texture, ShadowMap) override both forms and return themselves.
+			 * @return Vulkan::TextureInterface * nullptr when the render target cannot be sampled (a view, a bake).
+			 */
+			[[nodiscard]]
+			virtual
+			Vulkan::TextureInterface *
+			asTexture () noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @copydoc asTexture()
+			 * @return const Vulkan::TextureInterface * nullptr when the render target cannot be sampled.
+			 */
+			[[nodiscard]]
+			virtual
+			const Vulkan::TextureInterface *
+			asTexture () const noexcept
+			{
+				return nullptr;
+			}
 
 			/**
 			 * @brief Creates the render target objects in the video memory.

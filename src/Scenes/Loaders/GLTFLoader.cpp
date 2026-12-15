@@ -550,7 +550,7 @@ namespace EmEn::Scenes::Loaders
 					continue;
 				}
 
-				if ( auto * skeletalData = dynamic_cast< Renderable::SkeletalDataTrait * >(m_meshes[meshIdx].get()) )
+				if ( auto * skeletalData = m_meshes[meshIdx]->skeletalData() )
 				{
 					/* NOTE: Each mesh gets its copy of the skin, with the root transform of its own node. */
 					auto skin = analysed->skins[skinIdx].skin;

@@ -49,6 +49,11 @@
 namespace EmEn
 {
 	struct EngineContext;
+
+	namespace Graphics::RenderTarget
+	{
+		class Abstract;
+	}
 }
 
 namespace EmEn::Scenes::AVConsole
@@ -91,6 +96,33 @@ namespace EmEn::Scenes::AVConsole
 			 * @brief Destructs an abstract device.
 			 */
 			virtual ~AbstractVirtualDevice () = default;
+
+			/**
+			 * @brief Returns this device as a render target, if it is one.
+			 * @note Replaces the down-cast to Graphics::RenderTarget::Abstract (the cascade builds without RTTI): the
+			 * render targets override both forms and return themselves. To share the device's ownership, build the
+			 * render target's std::shared_ptr with the aliasing constructor on the device's own pointer.
+			 * @return Graphics::RenderTarget::Abstract * nullptr when the device is not a render target.
+			 */
+			[[nodiscard]]
+			virtual
+			Graphics::RenderTarget::Abstract *
+			asRenderTarget () noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @copydoc asRenderTarget()
+			 * @return const Graphics::RenderTarget::Abstract * nullptr when the device is not a render target.
+			 */
+			[[nodiscard]]
+			virtual
+			const Graphics::RenderTarget::Abstract *
+			asRenderTarget () const noexcept
+			{
+				return nullptr;
+			}
 
 			/**
 			 * @brief Returns the device id.

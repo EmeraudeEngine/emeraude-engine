@@ -676,7 +676,7 @@ namespace EmEn::Scenes
 		bool
 		dumpRenderTargetLayer (Scene & scene, const Graphics::RenderTarget::Abstract & renderTarget, const DumpRequest & request, Console::Outputs & outputs) noexcept
 		{
-			const auto * textureInterface = dynamic_cast< const Vulkan::TextureInterface * >(&renderTarget);
+			const auto * textureInterface = renderTarget.asTexture();
 
 			if ( textureInterface == nullptr || textureInterface->image() == nullptr )
 			{

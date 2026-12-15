@@ -125,7 +125,7 @@ namespace EmEn::Graphics::Material
 		float
 		renderTargetScale (const TextureInterface & texture) noexcept
 		{
-			if ( const auto * renderTarget = dynamic_cast< const RenderTarget::Abstract * >(&texture); renderTarget != nullptr )
+			if ( const auto * renderTarget = texture.asRenderTarget(); renderTarget != nullptr )
 			{
 				return renderTarget->viewMatrices().preExposure();
 			}

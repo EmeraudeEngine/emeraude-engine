@@ -648,7 +648,7 @@ namespace EmEn::Scenes::Loaders
 				continue;
 			}
 
-			if ( auto * skeletalData = dynamic_cast< Renderable::SkeletalDataTrait * >(renderable.get()) )
+			if ( auto * skeletalData = renderable->skeletalData() )
 			{
 				skeletalData->setSkeletalData(skeletons[skinIndex], asset.skins[skinIndex]->skin, clips);
 			}

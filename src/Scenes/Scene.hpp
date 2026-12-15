@@ -77,7 +77,6 @@
 #include "Graphics/Compute/IBLBaker.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/PostProcessStack.hpp"
-#include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/RenderTarget/ImposterBake.hpp"
 #include "Graphics/RenderTarget/ShadowMap.hpp"
@@ -149,6 +148,7 @@ namespace EmEn
 
 	namespace Graphics::Renderable
 	{
+		class Abstract;
 		class AbstractBackground;
 	}
 
@@ -1557,8 +1557,8 @@ namespace EmEn::Scenes
 			 *
 			 * Ground provides ground collision and height queries for
 			 * entities and physics simulation. The renderable is extracted
-			 * via dynamic_pointer_cast if the interface also inherits from
-			 * Graphics::Renderable::Abstract.
+			 * through asRenderable() (no RTTI) when the interface is also a
+			 * Graphics::Renderable::Abstract; it shares the level's ownership.
 			 *
 			 * @param ground Shared pointer to the terrain, or nullptr to clear.
 			 *
@@ -1569,7 +1569,7 @@ namespace EmEn::Scenes
 			setGroundLevel (const std::shared_ptr< GroundLevelInterface > & ground) noexcept
 			{
 				m_groundLevel = ground;
-				m_groundLevelRenderable = std::dynamic_pointer_cast< Graphics::Renderable::Abstract >(ground);
+				m_groundLevelRenderable = renderableOf(ground);
 
 				this->presentGroundToSea();
 
@@ -1710,8 +1710,8 @@ namespace EmEn::Scenes
 			 *
 			 * SeaLevel provides water plane rendering with reflections
 			 * and refraction effects. The renderable is extracted
-			 * via dynamic_pointer_cast if the interface also inherits from
-			 * Graphics::Renderable::Abstract.
+			 * through asRenderable() (no RTTI) when the interface is also a
+			 * Graphics::Renderable::Abstract; it shares the level's ownership.
 			 *
 			 * @param seaLevel Shared pointer to the water surface, or nullptr to clear.
 			 *
@@ -1722,7 +1722,7 @@ namespace EmEn::Scenes
 			setSeaLevel (const std::shared_ptr< SeaLevelInterface > & seaLevel) noexcept
 			{
 				m_seaLevel = seaLevel;
-				m_seaLevelRenderable = std::dynamic_pointer_cast< Graphics::Renderable::Abstract >(seaLevel);
+				m_seaLevelRenderable = renderableOf(seaLevel);
 
 				this->presentGroundToSea();
 
@@ -2902,6 +2902,34 @@ namespace EmEn::Scenes
 			}
 
 		private:
+
+			/**
+			 * @brief Returns the renderable side of a ground or a sea level, sharing its ownership.
+			 * @tparam level_t GroundLevelInterface or SeaLevelInterface.
+			 * @param level A reference to the level smart pointer (may be null).
+			 * @return std::shared_ptr< Graphics::Renderable::Abstract > The aliasing pointer, or nullptr when the level
+			 * is null or not drawn.
+			 */
+			template< typename level_t >
+			[[nodiscard]]
+			static
+			std::shared_ptr< Graphics::Renderable::Abstract >
+			renderableOf (const std::shared_ptr< level_t > & level) noexcept
+			{
+				if ( level == nullptr )
+				{
+					return nullptr;
+				}
+
+				auto * const renderable = level->asRenderable();
+
+				if ( renderable == nullptr )
+				{
+					return nullptr;
+				}
+
+				return std::shared_ptr< Graphics::Renderable::Abstract >{level, renderable};
+			}
 
 			/* ============================================================
 			 * [PRIVATE: OBSERVER]

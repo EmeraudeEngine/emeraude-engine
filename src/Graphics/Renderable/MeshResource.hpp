@@ -164,6 +164,22 @@ namespace EmEn::Graphics::Renderable
 				return 1;
 			}
 
+			/** @copydoc EmEn::Graphics::Renderable::Abstract::skeletalData() */
+			[[nodiscard]]
+			SkeletalDataTrait *
+			skeletalData () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Graphics::Renderable::Abstract::skeletalData() const */
+			[[nodiscard]]
+			const SkeletalDataTrait *
+			skeletalData () const noexcept override
+			{
+				return this;
+			}
+
 			/** @copydoc EmEn::Graphics::Renderable::Abstract::isOpaque(uint32_t) const */
 			[[nodiscard]]
 			bool

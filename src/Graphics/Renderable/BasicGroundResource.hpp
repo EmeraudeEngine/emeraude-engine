@@ -226,6 +226,22 @@ namespace EmEn::Graphics::Renderable
 					NullBoundingSphere;
 			}
 
+			/** @copydoc EmEn::Scenes::GroundLevelInterface::asRenderable() */
+			[[nodiscard]]
+			Abstract *
+			asRenderable () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Scenes::GroundLevelInterface::asRenderable() const */
+			[[nodiscard]]
+			const Abstract *
+			asRenderable () const noexcept override
+			{
+				return this;
+			}
+
 			/** @copydoc EmEn::Scenes::GroundLevelInterface::getLevelAt(const Base::Math::Vector< 3, float > &) const */
 			[[nodiscard]]
 			float getLevelAt (const Base::Math::Vector< 3, float > & worldPosition) const noexcept override;

@@ -535,7 +535,7 @@ namespace EmEn::Scenes::Component
 
 		if ( m_colorProjectionTexture != nullptr && m_bindlessTextureSet != nullptr )
 		{
-			auto * resource = dynamic_cast< Resources::ResourceTrait * >(m_colorProjectionTexture.get());
+			auto * resource = m_colorProjectionTexture->asResource();
 
 			if ( resource != nullptr && resource->isLoaded() )
 			{
@@ -568,7 +568,7 @@ namespace EmEn::Scenes::Component
 			return;
 		}
 
-		auto * resource = dynamic_cast< Resources::ResourceTrait * >(m_colorProjectionTexture.get());
+		const auto * resource = m_colorProjectionTexture != nullptr ? m_colorProjectionTexture->asResource() : nullptr;
 
 		if ( resource != nullptr && resource->isLoaded() )
 		{
@@ -662,7 +662,7 @@ namespace EmEn::Scenes::Component
 
 		if ( m_colorProjectionTexture != nullptr )
 		{
-			auto * resource = dynamic_cast< Resources::ResourceTrait * >(m_colorProjectionTexture.get());
+			auto * resource = m_colorProjectionTexture->asResource();
 
 			if ( resource != nullptr )
 			{

@@ -244,7 +244,7 @@ namespace EmEn::Graphics::Renderable
 		}
 
 		/* Transfer skeletal data if present. */
-		if ( auto * srcSkeletal = dynamic_cast< SkeletalDataTrait * >(meshDesc.renderable.get()) )
+		if ( const auto * srcSkeletal = meshDesc.renderable->skeletalData() )
 		{
 			if ( srcSkeletal->hasSkeletalData() )
 			{

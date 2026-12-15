@@ -124,6 +124,22 @@ namespace EmEn::Graphics::Renderable
 				return this->waterMedium() != nullptr ? &m_bothSides : nullptr;
 			}
 
+			/** @copydoc EmEn::Scenes::SeaLevelInterface::asRenderable() */
+			[[nodiscard]]
+			Abstract *
+			asRenderable () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Scenes::SeaLevelInterface::asRenderable() const */
+			[[nodiscard]]
+			const Abstract *
+			asRenderable () const noexcept override
+			{
+				return this;
+			}
+
 			/** @copydoc EmEn::Scenes::SeaLevelInterface::getLevel() const */
 			[[nodiscard]]
 			float

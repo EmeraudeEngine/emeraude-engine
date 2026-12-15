@@ -211,6 +211,22 @@ namespace EmEn::Graphics::Renderable
 				return static_cast< uint32_t >(m_layers.size());
 			}
 
+			/** @copydoc EmEn::Graphics::Renderable::Abstract::skeletalData() */
+			[[nodiscard]]
+			SkeletalDataTrait *
+			skeletalData () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Graphics::Renderable::Abstract::skeletalData() const */
+			[[nodiscard]]
+			const SkeletalDataTrait *
+			skeletalData () const noexcept override
+			{
+				return this;
+			}
+
 			/** @copydoc EmEn::Graphics::Renderable::Abstract::isOpaque(uint32_t) const */
 			[[nodiscard]]
 			bool isOpaque (uint32_t layerIndex) const noexcept override;

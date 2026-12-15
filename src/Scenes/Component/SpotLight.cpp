@@ -205,7 +205,7 @@ namespace EmEn::Scenes::Component
 		/* If a color projection texture is set, try to register it in bindless now. */
 		if ( this->hasColorProjectionTexture() && this->colorProjectionBindlessIndex() == NoColorProjectionTexture )
 		{
-			auto * resource = dynamic_cast< Resources::ResourceTrait * >(this->colorProjectionTexture().get());
+			auto * resource = this->colorProjectionTexture()->asResource();
 
 			if ( resource != nullptr && resource->isLoaded() )
 			{

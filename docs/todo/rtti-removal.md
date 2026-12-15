@@ -43,24 +43,26 @@ classes.
 
 ### Group A — cross-casts to a mixin trait → virtual accessor on the interface (returns `nullptr` by default)
 
-- [ ] `Renderable::Abstract::skeletalData()` (and const) overridden by `MeshResource` and
-      `MultiLayerMeshResource` (`class … final : public Abstract, public SkeletalDataTrait`).
-      Sites: `RenderableInstance/Abstract.cpp:725,829,851`, `Saphir/Generator/Abstract.hpp:734`,
-      `Scenes/Component/Visual.cpp:73`, `Graphics/Renderable/MeshResource.cpp:165`,
-      `MultiLayerMeshResource.cpp:223`, `Scenes/Loaders/GLTFLoader.cpp:2190`,
-      `FBXLoader.cpp:359`, `Scenes/Viewers/ModelViewer.cpp:180`, plus
-      `docs/subsystems/scenes-loaders/03-implemented-loaders/03-fbxloader.md:121` (documented pattern to
-      rewrite) and 6 projet-alpha sites that follow automatically.
-- [ ] `Vulkan::TextureInterface::asResource()` → `Resources::ResourceTrait *`. Sites:
-      `Scenes/Component/AbstractLightEmitter.cpp:433,517`, `PointLight.cpp:229`,
-      `SpotLight.cpp:202`, `DirectionalLight.cpp:242`.
-- [ ] `RenderTarget::Abstract::asTexture()` → `Vulkan::TextureInterface *`. Sites:
-      `Scenes/Scene.rendering.cpp:1766`, `Scenes/Manager.console.cpp:1663`.
-- [ ] `AVConsole::AbstractVirtualDevice::asRenderTarget()` → `RenderTarget::Abstract *`. Site:
-      `Scenes/Scene.rendering.cpp:2722` (the `shared_ptr` is then rebuilt with the aliasing
-      constructor, never a second ownership).
-- [ ] Ground/sea level interfaces expose `asRenderable()` → `Renderable::Abstract`. Sites:
-      `Scenes/Scene.cpp:58,60`, `Scenes/Scene.hpp:1434,1527`.
+**Written 2026-12-15, uncommitted** (gate: builds, cppcheck, IWYU OK; clang-tidy 8 findings kept on purpose, ledger
+§ `src/Graphics` 7e; test instance below). Every accessor has a non-const and a const form; a `shared_ptr` is rebuilt
+with the aliasing constructor on the owner's own pointer, never a second ownership.
+- `Renderable::Abstract::skeletalData()` → `SkeletalDataTrait *`, overridden by `MeshResource` and
+  `MultiLayerMeshResource` (8 engine sites; `Component::Visual` holds the locked renderable for the whole block).
+- `Vulkan::TextureInterface::asResource()` → `Resources::ResourceTrait *`, overridden by
+  `TextureResource::Abstract` and `CloudShapeResource` (the light emitters' colour projection, 6 sites).
+- `Vulkan::TextureInterface::asRenderTarget()` and `RenderTarget::Abstract::asTexture()`, both overridden by
+  `RenderTarget::Texture` and `RenderTarget::ShadowMap` (`StandardResource.cpp` `renderTargetScale()`,
+  `Scene.rendering.cpp`, `Manager.console.cpp` `dumpRenderTargetLayer()`).
+- `AVConsole::AbstractVirtualDevice::asRenderTarget()`, overridden by `RenderTarget::Abstract` (the video device
+  removal in `Scene::checkAVConsoleNotification()`).
+- `GroundLevelInterface::asRenderable()` / `SeaLevelInterface::asRenderable()`, overridden by
+  `BasicGroundResource`, `TerrainResource`, `AbstractSea`; `Scene::renderableOf()` builds the aliasing pointer
+  (constructor, `setGroundLevel()`, `setSeaLevel()`).
+- Test instance (Linux, RTX 3070 Ti, nvidia 620.70.10, window-less, validation layer loaded): `animation-debug`,
+  `light-and-shadow-debug` (colour projections), `water-world` (ground + sea), `reflexion-debug` (render-to-cubemap,
+  skeletal dragon) — each loaded, exit 0, 0 `VUID-`, 0 `[Error]`, images as expected.
+- Left to projet-alpha's item: its own `dynamic_cast< SkeletalDataTrait * >` (`AnimationDebug.cpp`) now has the
+  accessor to use.
 
 ### Group B — down-casts to a concrete class → `ClassId` check + `static_cast`, wrapped as `as< T >()`
 
@@ -118,7 +120,31 @@ a `const Base::Any &`; the reads already went through `Base::anyValue< T >()` (n
       (the `list(REMOVE_ITEM CEF_COMPILER_FLAGS /GR-)` stays: the base remains the single
       authority, it merely agrees with CEF from now on).
 
-## Owner decisions
+## Inventory by the compiler (2026-12-15)
+
+The cascade configured with `-DEMERAUDE_DISABLE_RTTI=On` (`.claude-build-*` tree, GCC 14, Release) and built with
+`-k 0`: emeraude-base compiles clean; the engine stops on 110 distinct error sites (182 failed objects, cascading
+headers included): `typeid` ~67 (`Scenes/AbstractEntity.cpp` ~52, `Resources/Manager.cpp` ~40 lines with their
+follow-on errors), `dynamic_cast` ~33 (groups A and B). projet-alpha was not reached (it needs the engine library).
+This compiler list replaces the greps above as the inventory: rebuild that tree to see what is left.
+
+## Campaign decisions (owner, 2026-12-15 — consolidation campaign, the base's item first)
+
+The chain is worked now: this item, then projet-alpha's `actor-trait-queries-without-rtti`, then the base's flip.
+- **Decision 2 → exact type, `T` must be `final`**: `as< T >()` / `getComponent< T >()` carry
+  `requires std::is_final_v< T >`; a request for an abstract class is a compile error, never a silent change of
+  behaviour. Every caller on 2026-12-15 asks a leaf type (projet-alpha `LightAndShadowDebug.cpp`: DirectionalLight,
+  PointLight, SpotLight). An is-a query, if one is ever needed, gets an explicit accessor.
+- **Decision 3 → `classUID()` per leaf**: each component returns `FNV1a(ClassId)` (compile time) and
+  `isComponent` / `as< T >()` compare that integer; the `strcmp` goes. ⚠️ `is(id)` must ALSO accept the family id
+  `Component::Abstract::getClassUID()` (FNV1a("Component")): `Node::onNotification()` and
+  `AbstractEntity::onNotification()` recognise any component by it. Elsewhere `classUID()` only feeds log lines.
+- **Groups A and D as written above** (virtual accessors returning `nullptr` by default; containers keyed on
+  `FNV1a(ClassId)`, a duplicate refused at registration).
+- **Delivery: one commit per group** (A, B, C, D, then the no-RTTI validation), each through `gate.py commit` and a
+  test instance, each commit and push on the owner's OK; the peers at the end on the no-RTTI tree.
+
+## Owner decisions (history)
 
 1. ~~Payload type (A/B)~~ — **decided: A (base `Base::Any`), 2026-10-07**; implemented (group E).
 2. **Is-a semantics of `as< T >()` / `getComponent< T >()`.** `dynamic_pointer_cast` accepts

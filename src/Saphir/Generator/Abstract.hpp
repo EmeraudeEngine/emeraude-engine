@@ -761,7 +761,7 @@ namespace EmEn::Saphir::Generator
 					this->enableFlag(IsLightingEnabled);
 				}
 
-				if ( const auto * skeletalData = dynamic_cast< const Graphics::Renderable::SkeletalDataTrait * >(renderableInstance->renderable()) )
+				if ( const auto * skeletalData = renderableInstance->renderable()->skeletalData() )
 				{
 					if ( skeletalData->hasSkeletalData() )
 					{

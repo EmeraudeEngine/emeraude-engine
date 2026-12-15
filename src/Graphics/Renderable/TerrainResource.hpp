@@ -236,6 +236,22 @@ namespace EmEn::Graphics::Renderable
 				return (m_localData->pointCount() * sizeof(float)) + (m_geometry != nullptr ? m_geometry->memoryOccupied() : 0);
 			}
 
+			/** @copydoc EmEn::Scenes::GroundLevelInterface::asRenderable() */
+			[[nodiscard]]
+			Abstract *
+			asRenderable () noexcept override
+			{
+				return this;
+			}
+
+			/** @copydoc EmEn::Scenes::GroundLevelInterface::asRenderable() const */
+			[[nodiscard]]
+			const Abstract *
+			asRenderable () const noexcept override
+			{
+				return this;
+			}
+
 			/** @copydoc EmEn::Scenes::GroundLevelInterface::getLevelAt(const Base::Math::Vector< 3, float > &) const */
 			[[nodiscard]]
 			float

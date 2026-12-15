@@ -238,7 +238,7 @@ namespace EmEn::Scenes::Viewers
 			 * asset in this session, viewer or not. */
 			for ( const auto & meshDescriptor : sceneData.meshes )
 			{
-				if ( auto * skeletalData = dynamic_cast< Renderable::SkeletalDataTrait * >(meshDescriptor.renderable.get()) )
+				if ( auto * skeletalData = meshDescriptor.renderable->skeletalData() )
 				{
 					skeletalData->enableAutoPlayFirstClip(false);
 				}
