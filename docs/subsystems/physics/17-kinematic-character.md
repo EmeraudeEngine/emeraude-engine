@@ -126,6 +126,6 @@ Player's former fly FORCE (500) became a wanted speed of 500 m/s horizontal, wit
   along it — and never moved: the depenetration restores the skin (step 1).
 - macOS: the component had every virtual inline, so the application held its own hidden typeinfo and the engine's
   `dynamic_pointer_cast` to it answered nullptr — no character on macOS. It has an out-of-line destructor (its key
-  function); `docs/caution-points.md`, item `rtti-key-function-audit`.
+  function); `docs/caution-points.md`. Since 2026-12-15 the cast is gone (`isComponent< T >()` on `classUID()`, RTTI off).
 - A step's edge under the rounded bottom looked like a wall to the ground probe; the half-radius fallback probe, still
   behind the step, found the floor 0.2 m lower and snapped the walker back down: edges with a walkable top are support.

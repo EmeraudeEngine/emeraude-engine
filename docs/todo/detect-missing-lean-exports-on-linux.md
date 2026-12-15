@@ -31,7 +31,8 @@ function `Vulkan::probePhysicalDevices()` annotated `EMEN_API` was unresolved at
 
 ## References
 
-- `rtti-key-function-audit` (the `-Wweak-vtables` follow-up of the macOS typeinfo fix): the RTTI-across-the-boundary
-  half of the check above.
+- The weak-vtable census (the closed `rtti-key-function-audit`, in `docs/caution-points.md` § macOS: a dynamic_cast in
+  the engine to a class whose virtuals are ALL inline): the RTTI-across-the-boundary half of the check above, moot
+  while the cascade builds without RTTI.
 - `docs/caution-points.md` § *macOS: typeid, std::any and dynamic_cast across the engine boundary — EMEN_API is
   default visibility on macOS (2026-10-12)*.

@@ -5909,7 +5909,16 @@ II, CP.20); the callers write `const auto deviceLock = device->lockAccess();`. A
 > names, so it works there — the defect is macOS-only and silent. Met with `Component::CharacterController`: on macOS
 > no walker was a character (`nm -m`: two "non-external" typeinfo copies, the framework's and the app's).
 > - Rule: an EMEN_API polymorphic class must have ONE out-of-line virtual function (the destructor, `= default` in its
->   .cpp is enough). The audit of the existing ones: engine item `rtti-key-function-audit`.
+>   .cpp is enough).
+> - The key-function audit (item `rtti-key-function-audit`, 2026-10-02 → closed 2026-12-15 by the owner, when the
+>   cascade went RTTI-free by default; its option (B) — a key function in EVERY polymorphic class, then
+>   `-Wweak-vtables` on clang — was never adopted). Census of 2026-10-12 (Apple clang, engine 9054be48): `-fsyntax-only
+>   -Wno-everything -Wweak-vtables` over the 600 engine + base TUs of `compile_commands.json` found 83 sites — engine 70
+>   (Vulkan 12, Saphir 8, Physics 7, Scenes 6, …), base 9 (`IO::ByteStream` / `FileStream` / `MemoryStream`,
+>   `NameableTrait`, `Network::HTTPHeaders`, `Thread::TaskBase`, `Time::Elapsed::Abstract` / `CPUTime`,
+>   `Time::Statistics::Abstract`) + 4 in Testing. Still worth knowing: without RTTI a weak vtable only costs size (one
+>   copy per image and TU); a consumer that pins `EMERAUDE_DISABLE_RTTI=Off` and casts across the macOS boundary is
+>   exposed again — the same command re-runs the census. `-Wweak-vtables` is clang-only (GCC rejects the option).
 > - A tag check (`isComponent(ClassId)`) does not save a dynamic_cast that follows it. History (2026-12-15, RTTI removal
 >   group B): no cast follows any more — `isComponent< T >()` compares the per-leaf `classUID()` (an FNV1a integer,
 >   the same in every image) and `static_cast`s; the engine has no `dynamic_cast` left and builds without RTTI by

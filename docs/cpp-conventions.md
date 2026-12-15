@@ -377,8 +377,9 @@ Traps:
 - Cost: the group A accessor costs 7 ns per visual where the cross-cast cost 12 to 16 ns
   (`docs/rundb/2026-12-15-i9-14900k-rtti-group-a-skeletal-dispatch.md`); the engine library lost 1.1 MB and the
   testbed executable every `_ZTI` symbol (validation: `docs/rundb/2026-12-15-multi-rtti-free-cascade-validation.md`).
-- Key functions and the macOS cross-image typeinfo: `docs/todo/rtti-key-function-audit.md`, `docs/caution-points.md`
-  § macOS: typeid, std::any and dynamic_cast across the engine boundary.
+- Key functions and the macOS cross-image typeinfo (only a consumer that pins RTTI back on is exposed):
+  `docs/caution-points.md` § macOS: a dynamic_cast in the engine to a class whose virtuals are ALL inline (the census
+  of the weak vtables) and § macOS: typeid, std::any and dynamic_cast across the engine boundary.
 
 ---
 

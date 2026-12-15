@@ -244,7 +244,7 @@ idea in the `docs/todo/` of the repository that must change (ids in § 4).
   `40d347e7`) — ACCEPTED on Windows (31 stations at 0, NVIDIA = AMD, every walker = Linux). macOS found that NO walker
   was a character there: the component had every virtual inline, the application held its own hidden typeinfo and the
   engine's `dynamic_pointer_cast` to it answered nullptr (libc++ compares type_info by address) — fixed by an
-  out-of-line destructor (its key function), `caution-points.md`, item `rtti-key-function-audit`. Then the actors
+  out-of-line destructor (its key function), `caution-points.md` (the cast itself is gone since 2026-12-15, RTTI off). Then the actors
   (projet-alpha `docs/subsystems/actor/06-6-walking-actors.md`): the physical Player, the Paladin and the Fox on the
   controller, the Drone dynamic, the jump a launch speed (the former heights), the landing into `onCollision()`, the
   dead `MovableTrait::setStepHeight()` removed. Measured: citadel's west flight climbed 0 → 9.65 m in 9 s at 1.4 m/s
