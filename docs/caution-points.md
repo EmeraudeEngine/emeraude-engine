@@ -9884,3 +9884,15 @@ COMPARISON with a NaN is fine. **Rule**: in a `constexpr` function meant for `st
 inputs with comparisons BEFORE any arithmetic (`if ( !(x < Max) )` catches NaN, +inf and the out-of-range values in
 one test; never rewrite it as `x >= Max`, which lets a NaN through). A GCC-only build does not prove a `static_assert`:
 the gate's clang build does.
+
+### ⚠️ MSVC's constant evaluator answers TRUE to an ordered comparison with a NaN (MSVC 19.44)
+
+Engine `35df4cba` (the fix above) broke the Windows build: `static_assert(distanceKey(quiet_NaN()) == …)` failed with
+C2607. Isolated by the Windows peer (2026-12-15, MSVC 19.44.35230, `/O2` and `/Od`): in a CONSTANT evaluation,
+`nan < x` and `nan <= x` are true; equality, `nan != nan` and a bit test are right, and the RUNTIME is right. So
+`distanceKey(NaN)` skipped the first test at compile time and returned 0 from `distance <= 0`. GCC and clang never
+show it. **Rule**: a `constexpr` NaN test meant to hold on MSVC tests the BITS
+(`(std::bit_cast< uint32_t >(x) & 0x7FFFFFFFU) > 0x7F800000U`), not an ordered comparison; not `x != x` either
+(clang-tidy misc-redundant-expression). Fixed in `RenderBatch::distanceKey()` with the peer's patch, as received.
+**MSVC is the first compiler of every `static_assert` written on Linux**: a pushed `static_assert` on floating-point
+values waits for the Windows build before it is called proven.

@@ -32,6 +32,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -85,7 +86,9 @@ namespace EmEn::Scenes
 				/* NOTE: A NaN fails every comparison: this negated test sends it, like an infinity and any distance
 				 * from MaxDistance, to the farthest key. Do not rewrite it as ">=", which lets a NaN through. It runs
 				 * BEFORE any arithmetic: no NaN is ever computed (clang refuses that in a constant evaluation). */
-				if ( !(distance < MaxDistance) )
+				/* NOTE: The NaN is ALSO caught by its bits: MSVC 19.44's constant evaluator answers true to an ordered
+				 * comparison with a NaN (runtime is right), so the test above alone fails the NaN static_asserts. */
+				if ( !(distance < MaxDistance) || (std::bit_cast< uint32_t >(distance) & 0x7FFFFFFFU) > 0x7F800000U )
 				{
 					return FarthestDistanceKey;
 				}
