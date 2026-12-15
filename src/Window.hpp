@@ -31,7 +31,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
-#include <cstddef>
+#include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
 #include <array>
 #include <atomic>

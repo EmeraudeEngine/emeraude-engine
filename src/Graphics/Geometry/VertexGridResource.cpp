@@ -27,13 +27,28 @@
 #include "VertexGridResource.hpp"
 
 /* STL inclusions. */
+#include <limits>
+#include <optional>
 #include <utility>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "FastJSON.hpp"
+#include "Graphics/Geometry/Interface.hpp"
+#include "Graphics/Geometry/Types.hpp"
 #include "Graphics/Renderer.hpp"
+#include "Math/Space3D/AACuboid.hpp"
+#include "Math/Vector.hpp"
+#include "Tracer.hpp"
+#include "VertexFactory/GridQuad.hpp"
 #include "Vulkan/DeferredDestructor.hpp"
 #include "Vulkan/TransferManager.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Graphics
+{
+	class ImageResource;
+}
 
 namespace EmEn::Graphics::Geometry
 {

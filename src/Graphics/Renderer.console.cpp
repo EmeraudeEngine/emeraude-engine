@@ -85,7 +85,6 @@
 #include "OverflowCensus.hpp"
 #include "PixelFactory/Types.hpp"
 #include "PrimaryServices.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Time/Statistics/RealTime.hpp"
 #include "VideoFrameConverter.hpp"

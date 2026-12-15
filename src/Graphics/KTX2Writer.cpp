@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include <string>
 #include <vector>
 
 /* Third-party inclusions. */

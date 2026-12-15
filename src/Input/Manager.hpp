@@ -33,8 +33,8 @@
 #include "emeraude_platform.hpp"
 
 /* STL inclusions. */
+#include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
-#include <cstddef>
 #include <array>
 #include <set>
 #include <string>

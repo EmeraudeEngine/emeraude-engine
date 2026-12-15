@@ -32,9 +32,16 @@
 #include <string>
 
 /* Local inclusions for usages. */
-#include "Resources/Container.hpp"
+#include "BlobTrait.hpp"
 #include "Resources/Types.hpp"
 #include "Tracer.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Resources
+{
+	template< typename resource_t >
+	class Container;
+}
 
 namespace EmEn::Graphics::TextureResource
 {

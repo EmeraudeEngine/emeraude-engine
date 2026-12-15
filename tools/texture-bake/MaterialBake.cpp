@@ -29,18 +29,23 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
-#include <cstddef>
+#include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <initializer_list>
 #include <iostream>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
+
+/* Third-party inclusions. */
+#include "json/json.h"
 
 /* Local inclusions. */
 #include "FastJSON.hpp"
@@ -52,6 +57,13 @@
 #include "IO/IO.hpp"
 #include "PixelFactory/TextureName.hpp"
 #include "PixelFactory/Types.hpp"
+#include "StaticVector.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Graphics
+{
+	class TextureCompressor;
+}
 
 /*
  * The material mode of EmeraudeTextureBake (graphics § 40, L3): reads a material definition as the engine does, groups

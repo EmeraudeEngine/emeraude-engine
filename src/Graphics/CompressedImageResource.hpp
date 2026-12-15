@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -43,7 +44,10 @@
 #include "Resources/ResourceTrait.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/TextureCompressor.hpp"
+#include "Hash/FNV1a.hpp"
 #include "KTX2Decoder.hpp"
+#include "Resources/Types.hpp"
 
 /* Forward declarations. */
 namespace EmEn

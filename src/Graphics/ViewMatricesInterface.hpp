@@ -29,10 +29,15 @@
 /* Project configuration. */
 #include "emeraude_export.hpp"
 
+/* STL inclusions. */
+#include <array>
+#include <cstdint>
+#include <string>
+
 /* Local inclusions for usages. */
-#include "Frustum.hpp"
 #include "Math/CartesianFrame.hpp"
-#include "PixelFactory/Color.hpp"
+#include "Math/Matrix.hpp"
+#include "Math/Vector.hpp"
 
 /* Forward declarations. */
 namespace EmEn
@@ -44,6 +49,7 @@ namespace EmEn
 
 	namespace Graphics
 	{
+		class Frustum;
 		class Renderer;
 		class ViewMatricesCascadedUBO;
 	}

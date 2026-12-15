@@ -43,7 +43,6 @@
 #include "Console/Types.hpp"
 #include "FastJSON.hpp"
 #include "Logging/Severity.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Manager.hpp"

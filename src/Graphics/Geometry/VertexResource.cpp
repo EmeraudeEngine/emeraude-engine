@@ -27,15 +27,27 @@
 #include "VertexResource.hpp"
 
 /* STL inclusions. */
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
+#include "Graphics/Geometry/Interface.hpp"
+#include "Graphics/Geometry/Types.hpp"
 #include "Graphics/Renderer.hpp"
 #include "IO/IO.hpp"
+#include "Math/Base.hpp"
+#include "PixelFactory/Color.hpp"
+#include "Resources/BaseInformation.hpp"
+#include "Tracer.hpp"
 #include "VertexFactory/FileIO.hpp"
+#include "VertexFactory/ShapeBuilderOptions.hpp"
 #include "VertexFactory/ShapeGenerator.hpp"
+#include "VertexFactory/ShapeLoadResult.hpp"
+#include "VertexFactory/Types.hpp"
+#include "Vulkan/DeferredDestructor.hpp"
 #include "Vulkan/TransferManager.hpp"
 
 namespace EmEn::Graphics::Geometry

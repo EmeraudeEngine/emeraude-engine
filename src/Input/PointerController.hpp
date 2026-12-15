@@ -39,7 +39,7 @@
 #include "ControllerInterface.hpp"
 
 /* Local inclusions for usages. */
-#include "Types.hpp"
+#include "Input/Types.hpp" // IWYU pragma: export (MouseButton, part of this API, is declared EMEN_API: an opaque redeclaration would drop the attribute)
 
 /* Forward declarations. */
 namespace EmEn

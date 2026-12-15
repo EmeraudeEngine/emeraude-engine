@@ -53,7 +53,6 @@
 #include "PixelFactory/FileIO.hpp"
 #include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/Types.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/Camera.hpp"

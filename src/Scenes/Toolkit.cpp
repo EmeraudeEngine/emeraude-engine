@@ -43,6 +43,7 @@
 #include "Graphics/ImageResource.hpp"
 #include "Graphics/ImposterAtlas.hpp"
 #include "Graphics/Material/StandardResource.hpp"
+#include "Graphics/Renderable/MeshResource.hpp"
 #include "Graphics/RenderTarget/ImposterBake.hpp"
 #include "Graphics/TexturePacker.hpp"
 #include "Graphics/TextureResource/StoreTexture.hpp"

@@ -35,12 +35,12 @@
 #include <deque>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <utility>
 #include <vector>
 
 /* Local inclusions for usages. */
 #include "Mutex.hpp"
+#include "ThreadSafety.hpp"
 
 namespace EmEn::Vulkan
 {

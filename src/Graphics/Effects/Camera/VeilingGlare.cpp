@@ -31,16 +31,25 @@
 #include <cmath>
 #include <string>
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
-#include "Scenes/Component/Camera.hpp"
 #include "Saphir/ShaderManager.hpp"
+#include "Saphir/Types.hpp"
+#include "Scenes/Component/Camera.hpp"
+#include "StaticVector.hpp"
 #include "Tracer.hpp"
-#include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
-#include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/LayoutManager.hpp"
-#include "Vulkan/PipelineLayout.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Vulkan
+{
+	class DescriptorSetLayout;
+}
 
 static constexpr auto TracerTag{"VeilingGlareEffect"};
 
@@ -645,7 +654,6 @@ namespace EmEn::Graphics::Effects::Camera
 		const auto karisLuminanceScale = context.residualExposure > 0.0F ? context.residualExposure : 1.0F / preExposure;
 
 		const auto * inputMaterialProperties = context.materialProperties;
-
 
 		/* Update the per-frame descriptor sets to point to the external input.
 		 * Each frame-in-flight has its own copy to avoid updating a descriptor

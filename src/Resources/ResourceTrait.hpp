@@ -32,7 +32,7 @@
 /* STL inclusions. */
 #include <atomic>
 #include <chrono>
-#include <cstddef>
+#include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -40,6 +40,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -58,6 +59,7 @@
 /* Local inclusions for usages. */
 #include "BaseInformation.hpp"
 #include "ConditionVariable.hpp"
+#include "Hash/FNV1a.hpp"
 #include "Mutex.hpp"
 #include "ThreadPool.hpp"
 #include "ThreadSafety.hpp"

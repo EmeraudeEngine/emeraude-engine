@@ -55,7 +55,6 @@
 #include "Math/Vector.hpp"
 #include "Physics/EnvironmentPhysicalProperties.hpp"
 #include "PrimaryServices.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"

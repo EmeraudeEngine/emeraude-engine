@@ -35,7 +35,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
+#include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -43,6 +43,8 @@
 
 /* Third-party forward declarations (see Device.hpp note). */
 using VmaAllocation = struct VmaAllocation_T *;
+/* NOTE: Buffer.hpp repeats the same forward typedef; IWYU 0.23 credits it to that header. */
+// IWYU pragma: no_include "Vulkan/Buffer.hpp"
 
 /* Third-party inclusions. */
 #include "volk.h"
@@ -52,8 +54,8 @@ using VmaAllocation = struct VmaAllocation_T *;
 
 /* Local inclusions for usages. */
 #include "DeviceMemory.hpp"
-#include "MemoryFamily.hpp"
 #include "ExternalImageDescriptor.hpp" // IWYU pragma: keep (the IS_WINDOWS / IS_MACOS import factories)
+#include "MemoryFamily.hpp"
 #include "PendingSubmissions.hpp"
 #include "PixelFactory/Pixmap.hpp"
 

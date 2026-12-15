@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -39,10 +40,13 @@
 #include <utility>
 #include <vector>
 
+/* Third-party inclusions. */
+#include "json/json.h"
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "FastJSON.hpp"
 #include "Graphics/CompressedImageResource.hpp"
-#include "Graphics/ImageResource.hpp"
 #include "Graphics/KTX2Decoder.hpp"
 #include "Graphics/KTX2Writer.hpp"
 #include "Graphics/Material/Component/Texture.hpp"
@@ -50,6 +54,7 @@
 #include "Graphics/TextureResource/Texture2D.hpp"
 #include "Hash/FNV1a.hpp"
 #include "IO/IO.hpp"
+#include "Logging/Severity.hpp"
 #include "Resources/Container.hpp"
 #include "Tracer.hpp"
 

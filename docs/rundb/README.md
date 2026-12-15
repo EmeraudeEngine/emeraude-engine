@@ -53,3 +53,4 @@ documents, earlier runs).
 | [`2026-12-15-multi-bindless-frames-in-flight-validation.md`](2026-12-15-multi-bindless-frames-in-flight-validation.md) | Consolidation lot B2 (bindless slots rewritten under frames in flight) validated on macOS and Windows |
 | [`2026-12-15-rtx-3070-ti-device-lock-wait-rushmaker.md`](2026-12-15-rtx-3070-ti-device-lock-wait-rushmaker.md) | Render-thread time blocked on the device-wide queue lock, with and without a RushMaker recording |
 | [`2026-12-15-rtx-3070-ti-device-lock-wait-own-fences.md`](2026-12-15-rtx-3070-ti-device-lock-wait-own-fences.md) | The same, after the one-shot callers moved to their own fences (the A/B's after side) |
+| [`2026-12-15-rtx-3500-ada-own-fences-validation.md`](2026-12-15-rtx-3500-ada-own-fences-validation.md) | Consolidation lot B3 (one-shot submissions wait for their own fence) validated on Windows |

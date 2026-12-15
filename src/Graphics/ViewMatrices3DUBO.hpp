@@ -42,6 +42,7 @@
 #include "Constants.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/Frustum.hpp" // IWYU pragma: keep (a std::array< Frustum, CubemapFaceCount > member: complete type)
 #include "Graphics/Types.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
@@ -49,11 +50,6 @@
 /* Forward declarations. */
 namespace EmEn
 {
-	namespace Graphics
-	{
-		class Frustum;
-	}
-
 	namespace Vulkan
 	{
 		class DescriptorSet;

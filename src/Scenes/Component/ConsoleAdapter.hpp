@@ -39,6 +39,7 @@
 #include "Console/ControllableTrait.hpp"
 
 /* Local inclusions for usages. */
+#include "Console/Parameter.hpp"
 #include "Math/Vector.hpp"
 #include "Scenes/Component/Abstract.hpp"
 

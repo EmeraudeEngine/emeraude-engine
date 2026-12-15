@@ -32,7 +32,11 @@
 Runs: `docs/rundb/2026-12-15-rtx-3070-ti-device-lock-wait-rushmaker.md` (before) and
 `docs/rundb/2026-12-15-rtx-3070-ti-device-lock-wait-own-fences.md` (after). The uncapped window-less frame rate did not
 change in either case: the cost was a latency spike on the frames that met the held lock. Not measured: `present()`
-(a window-less run never presents) and a windowed run at the display's rate. Untested on AMD, macOS and Windows.
+(a window-less run never presents) and a windowed run at the display's rate.
+
+Windows (RTX 3500 Ada, MSVC, 2026-12-15, run `docs/rundb/2026-12-15-rtx-3500-ada-own-fences-validation.md`): Release
+and Debug 0 error / 0 warning; the three GPU self-tests match their references; a 631-frame hardware-encoded recording
+under the validation layer, 0 VUID. Untested on AMD and macOS; no timing measured outside Linux.
 
 ### Who waits how (owner decisions 2026-12-15: a fence per caller, owned and reused)
 

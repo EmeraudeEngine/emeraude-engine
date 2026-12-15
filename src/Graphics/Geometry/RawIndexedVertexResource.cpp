@@ -33,7 +33,14 @@
 #include <vector>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
+#include "Graphics/Geometry/Interface.hpp"
+#include "Graphics/Geometry/RawGeometryOptions.hpp"
+#include "Graphics/Geometry/Types.hpp"
 #include "Graphics/Renderer.hpp"
+#include "Math/Vector.hpp"
+#include "Tracer.hpp"
+#include "Vulkan/DeferredDestructor.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/TransferManager.hpp"
 

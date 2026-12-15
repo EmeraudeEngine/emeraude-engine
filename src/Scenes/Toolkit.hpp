@@ -46,11 +46,11 @@
 #include "BlobTrait.hpp"
 #include "Constants.hpp"
 #include "Graphics/CloudShapeResource.hpp"
+#include "Graphics/Geometry/IndexedVertexResource.hpp" // IWYU pragma: keep (a template body converts its default resource: complete type)
 #include "Graphics/Geometry/ResourceGenerator.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
-#include "Graphics/Renderable/MeshResource.hpp"
 #include "Graphics/Renderable/MultiLayerMeshResource.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/RenderTarget/Texture.hpp"
@@ -68,7 +68,6 @@
 #include "Physics/TriangleMeshCollisionModel.hpp"
 #include "PixelFactory/Color.hpp"
 #include "Randomizer.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
@@ -99,11 +98,6 @@ namespace EmEn::Graphics
 	class ImposterAtlas;
 	class ViewMatrices2DUBO;
 	class ViewMatrices3DUBO;
-}
-
-namespace EmEn::Graphics::Geometry
-{
-	class IndexedVertexResource;
 }
 
 namespace EmEn::Scenes

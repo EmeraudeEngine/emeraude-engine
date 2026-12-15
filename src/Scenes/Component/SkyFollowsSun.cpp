@@ -31,6 +31,7 @@
 #include <cmath>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/Renderable/AbstractBackground.hpp"
 #include "Scenes/Component/CelestialClock.hpp"
 #include "Scenes/Scene.hpp"

@@ -27,7 +27,6 @@
 #include "TexturePacker.hpp"
 
 /* STL inclusions. */
-#include <algorithm>
 #include <array>
 #include <functional>
 #include <initializer_list>

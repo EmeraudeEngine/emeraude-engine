@@ -48,6 +48,11 @@ namespace EmEn
 		class AbstractBackground;
 	}
 
+	namespace Scenes
+	{
+		class AbstractEntity;
+	}
+
 	namespace Scenes::Component
 	{
 		class CelestialClock;

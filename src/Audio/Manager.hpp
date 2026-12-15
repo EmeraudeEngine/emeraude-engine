@@ -31,7 +31,7 @@
 
 /* STL inclusions. */
 #include <array>
-#include <cstddef>
+#include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
 #include <map>
 #include <memory>

@@ -35,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 
 /* Local inclusions. */
 #include "Graphics/KTX2Decoder.hpp"

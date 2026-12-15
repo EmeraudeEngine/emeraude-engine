@@ -57,11 +57,12 @@ The freeze does not apply to a DEFECT, whether it is already in progress or foun
 3. ~~`queue-waitidle-holds-the-device-lock`~~ — closed 2026-12-15 (measured first: the rendering thread waited 2.3 to
    2.9 s of a 40 s recording for the device lock; owner decision: every one-shot caller waits for its own fence, owned
    and reused; after: 6 to 7 ms; vulkan doc 27). Follow-up opened: `blas-build-waits-transfer-queues-under-device-lock`.
-   Untested on AMD, macOS and Windows.
+   Verified on Windows (run `2026-12-15-rtx-3500-ada-own-fences-validation`). Untested on AMD and macOS.
 
 **C — debt**
 
-1. `iwyu-debt-since-2026-10-21`.
+1. ~~`iwyu-debt-since-2026-10-21`~~ — closed 2026-12-15: 144 files analysable on Linux, 41 brought clean, converged;
+   `src/Window.windows.cpp` left (no IWYU on Windows; owner decision: close on that residue). Ledger, lot C1 row.
 2. `run-unit-tests.py` is dead: it passes `-DEMERAUDE_ENABLE_TESTS=ON`, which no line of the CMake files reads, and
    the engine has no test directory. The owner chooses whether it is removed or the engine gets a test target.
 3. The latent MDI defects (MDI is off by default): `mdi-batch-cap-drops-draws`, `mdi-draws-instanced-batches-wrong`,

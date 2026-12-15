@@ -37,28 +37,28 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
 
 /* Third-party inclusions. */
+#include "GLFW/glfw3.h"
 #define GLFW_EXPOSE_NATIVE_X11
 #define GLFW_EXPOSE_NATIVE_WAYLAND
 #include "GLFW/glfw3native.h"
-#include <vulkan/vulkan_wayland.h>
 #include <dlfcn.h>
 #include <poll.h>
 #include <wayland-client-core.h>
+#include <wayland-util.h>
 /* NOTE: Under linux, including X.h defines the MACRO "Success"
  * and enter in conflicts with Severity enum. */
 #undef Success
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "IO/IO.hpp"
-#include "PrimaryServices.hpp"
-#include "Vulkan/Instance.hpp"
-#include "Vulkan/Surface.hpp"
-#include "Vulkan/Utility.hpp"
+#include "Tracer.hpp"
 
 namespace
 {
@@ -189,8 +189,6 @@ namespace
 
 namespace EmEn
 {
-	using namespace Vulkan;
-
 	void
 	Window::disableTitleBar () noexcept
 	{
