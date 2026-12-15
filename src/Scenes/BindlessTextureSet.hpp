@@ -69,12 +69,16 @@ namespace EmEn::Scenes
 			static constexpr auto ClassId{"BindlessTextureSet"};
 
 			/**
-			 * @brief A single registered texture: the texture kept alive and its global bindless index.
+			 * @brief A single registered texture: the texture kept alive, its global bindless index and how many
+			 * consecutive slots it holds from that index.
+			 * @note An animated 2D texture holds one slot per frame in flight (Graphics::BindlessTextureManager::texture2DSlotCount()):
+			 * frame f writes and reads globalIndex + f only.
 			 */
 			struct EMEN_API Entry
 			{
 				std::shared_ptr< Vulkan::TextureInterface > texture;
 				uint32_t globalIndex{0};
+				uint32_t slotCount{1};
 			};
 
 			/**
@@ -136,6 +140,9 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Registers a 2D texture (deduplicated by texture instance).
+			 * @note An animated texture gets Graphics::BindlessTextureManager::texture2DSlotCount() consecutive slots,
+			 * taken from the cursor (never from the freed singles): the returned index is the first one, the slot of
+			 * frame f is index + f.
 			 * @param texture A reference to the texture smart pointer.
 			 * @return The global bindless index, or UINT32_MAX if the table is full.
 			 */
@@ -245,8 +252,9 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Registers a texture in one binding bucket (deduplicated).
+			 * @param slotCount How many consecutive slots the texture holds (1, or a block for an animated 2D texture).
 			 */
-			static uint32_t registerInBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, uint32_t > & lookup, std::queue< uint32_t > & freeIndices, uint32_t & nextIndex, uint32_t maxIndex, const std::shared_ptr< Vulkan::TextureInterface > & texture) noexcept;
+			static uint32_t registerInBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, uint32_t > & lookup, std::queue< uint32_t > & freeIndices, uint32_t & nextIndex, uint32_t maxIndex, const std::shared_ptr< Vulkan::TextureInterface > & texture, uint32_t slotCount) noexcept;
 
 			/**
 			 * @brief Unregisters a texture from one binding bucket.

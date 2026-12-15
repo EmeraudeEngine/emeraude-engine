@@ -86,8 +86,15 @@ may wait for an upload still running, was not measured.
   `SkyAtmosphere`, `VideoFrameConverter`, `XRayAnalyzer`, `VideoEncoderH265`): a host wait orders nothing on another
   queue. They read data they produced themselves on the same queue, or textures uploaded long before; move them to
   `waitsFor()` when one of them reads a fresh upload.
-- **Write after READ is not covered**: a re-upload does not wait for the frames in flight that still sample the old
-  content (engine item `gpu-data-rewritten-under-frames-in-flight`).
+- **Write after READ** (2026-12-15, owner decision, consolidation lot B2): a REGION re-upload of a resident image
+  (`ImageTransferOperation::transferRegion()`, the overlay surfaces' bands through `Overlay::Surface::uploadActiveBuffer()`
+  → `Image::writeDataRegion()` → `TransferManager::uploadImageRegion()`) is submitted on the READER's queue, given by
+  the caller (`Renderer::graphicsQueue()`), never on `getPrimaryQueue()`, which ROTATES over the family (16 graphics
+  queues on an NVIDIA RTX). Its first barrier (`FRAGMENT_SHADER` → `TRANSFER`, `SHADER_READ` → `TRANSFER_WRITE`) only
+  orders against work submitted EARLIER ON THE SAME QUEUE: on another queue nothing ordered the write after the
+  pending frames that still sampled the image. Synchronization Validation reported nothing on Linux either way (not
+  measured as a visible defect). A surface with no renderer queue falls back to a full upload. A full re-upload creates
+  a NEW image (the old one retired by the deferred destructor): no write after read.
 
 ### Code references
 

@@ -39,7 +39,7 @@ part of its list, in state-sorted order: whole groups of objects, not the far on
 ## ⚠️ Traps
 
 - The buffers are per frame in flight and written by the CPU while earlier frames may still read them: a growing
-  buffer must follow the frames-in-flight rule (`DeferredDestructor`), see `gpu-data-rewritten-under-frames-in-flight`.
+  buffer must follow the frames-in-flight rule (`DeferredDestructor`), see graphics doc 06-6 § Slots rewritten while frames are in flight.
 - Related, same builder: `mdi-draws-instanced-batches-wrong` (it also takes `geometry(0)`: LOD 0 whatever the
   selected level), `mdi-wrong-texture-after-first-frame`, `lit-lists-drawn-per-batch-without-mdi`.
 

@@ -33,6 +33,7 @@
 #include "emeraude_config.hpp"
 
 /* Local inclusions. */
+#include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/SharedUniformBuffer.hpp"
@@ -620,6 +621,20 @@ namespace EmEn::Scenes::Component
 		}
 		else
 		{
+			/* An animated 2D texture holds one bindless slot per frame in flight, each frame writing only its own
+			 * (Graphics::BindlessTextureManager::texture2DSlotCount()), while the light publishes ONE index per logic
+			 * state, read by every frame: refused rather than read from a slot another frame rewrites (2026-12-15). */
+			if ( Graphics::BindlessTextureManager::texture2DSlotCount(*m_colorProjectionTexture) > 1 )
+			{
+				TraceError{TracerTag} << "An animated 2D texture cannot be a light's color projection (no per-frame index): the projection is ignored.";
+
+				m_colorProjectionBindlessIndex = NoColorProjectionTexture;
+				m_colorProjectionIsCubeArray = false;
+				m_colorProjectionFrameIndex = NoColorProjectionTexture;
+
+				return;
+			}
+
 			m_colorProjectionBindlessIndex = m_bindlessTextureSet->registerTexture2D(m_colorProjectionTexture);
 			m_colorProjectionIsCubeArray = false;
 			m_colorProjectionFrameIndex = NoColorProjectionTexture;

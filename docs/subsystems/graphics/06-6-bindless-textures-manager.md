@@ -23,7 +23,7 @@ The `BindlessTexturesManager` provides a global descriptor set with arrays of te
 >
 > **On scene disable**, `Scenes::Manager::disableActiveScene()` calls
 > `BindlessTextureManager::clearTextureSet(scene.bindlessTextureSet())` (under the exclusive
-> lock): a `device->waitIdle()` then each of that scene's freed dynamic slots is overwritten
+> lock): each of that scene's freed dynamic slots is overwritten (no `waitIdle()`: the switch stays hitch-free)
 > with an engine dummy (2D → dummy color-projection 2D; cube + reserved env slot → default
 > cubemap). This is REQUIRED — the global table outlives a single scene, so a scene that stops
 > being active must leave no descriptor behind, otherwise a later `deleteScene` destroys
@@ -93,8 +93,8 @@ The `BindlessTexturesManager` provides a global descriptor set with arrays of te
 > SSGI push constants, `GIDenoiser::FrameUBOData::iblParams` for RTGI, `RTR::TraceFrameUBOData::iblSlotBase`,
 > `IrradianceProbeVolume` `iblParams`, `VolumetricClouds` `ambient.w` as uint bits). A new reader that indexes a bare
 > slot reads another frame's IBL. The minimal profile keeps the groups in the cube array only (23 entries), the 2D and
-> cube-array arrays keep their 6-slot reserved region. ⚠️ Still rewritten in place while frames are in flight: the
-> animated textures' 2D views, `clearTextureSet()`, the grab pass (item `gpu-data-rewritten-under-frames-in-flight`).
+> cube-array arrays keep their 6-slot reserved region. The other slots a pending frame reads: § Slots rewritten while
+> frames are in flight.
 
 | Slot | Array | Constant | Purpose | Written by |
 |------|-------|----------|---------|------------|
@@ -102,8 +102,8 @@ The `BindlessTexturesManager` provides a global descriptor set with arrays of te
 | 3f + 1 | cube | `IrradianceCubemapSlot` (an offset) | IBL diffuse irradiance (32² RGBA16F, stores E/π), frame f's copy | `Scene::updateEnvironmentIBL()` → `BindlessTextureSet` → `syncTextureSet(f, …)` (default fallback) |
 | 3f + 2 | cube | `PrefilteredCubemapSlot` (an offset) | IBL GGX-prefiltered environment (128² RGBA16F, 6 mips), frame f's copy | same path as 3f + 1 |
 | 3 | 2D | `BRDFLutSlot` | Split-sum BRDF LUT (128² RGBA16F, scale/bias on F0 in RG) | `Renderer::createDefaultResources()` at boot, baked by `Compute::IBLBaker` |
-| 4 | 2D | `GrabPassSlot` | Scene color grab pass | Renderer per frame |
-| 5 | 2D | `GrabPassDepthSlot` | Scene depth grab pass | Renderer per frame |
+| 4 | 2D | `GrabPassSlot` | Scene color grab pass | `Renderer::refreshGrabPass()` at a resize / scene target recreation, after the other frames in flight completed |
+| 5 | 2D | `GrabPassDepthSlot` | Scene depth grab pass | same as slot 4 |
 | 16+ | all | `FirstDynamicSlot` | Dynamic texture allocation (the cube array from `firstDynamicCubeSlot()`, past the IBL groups even in the minimal profile) | per-scene `BindlessTextureSet` |
 | 0+ | 3D | — | Volumetric cloud SHAPES (`Graphics::CloudShapeResource`), Sep 2026 — the 3D array has NO reserved region, its cursor starts at 0 | `Scenes::Component::CloudVolume` → `BindlessTextureSet::registerTexture3D()` → `syncTextureSet()` |
 
@@ -126,6 +126,27 @@ uint32_t index = scene.bindlessTextureSet().registerTexture2D(texture); // globa
 ```cpp
 bindlessManager.syncTextureSet(scene.bindlessTextureSet(), scene.lifetimeMS());
 ```
+
+### Slots rewritten while frames are in flight
+
+> [!IMPORTANT]
+> **A SUBMITTED frame reads a slot when the GPU runs it, not when it was recorded.** The bindings carry
+> `UPDATE_AFTER_BIND | PARTIALLY_BOUND`: `UPDATE_AFTER_BIND` covers updates between the bind and the SUBMISSION only, and
+> `UPDATE_UNUSED_WHILE_PENDING` (not set) would only cover descriptors a pending frame does NOT use. Core validation's
+> pending-update check (`VUID-vkUpdateDescriptorSets-None-03047`) exempts `UPDATE_AFTER_BIND` bindings: the layer stays
+> SILENT on this class, so a new writer must be argued, not tested. The engine's answer, case by case (owner decisions
+> 2026-12-15, consolidation lot B2; the IBL groups 2026-11-03, § Reserved Slots):
+>
+> | Data | What a pending frame reads | Rule |
+> |---|---|---|
+> | IBL cubes | its own group | one group per frame in flight (§ Reserved Slots) |
+> | **Animated 2D textures** (`TextureResource::AnimatedTexture2D`) | its own slot | **one slot per frame in flight**: `BindlessTextureSet::registerTexture2D()` gives the texture `BindlessTextureManager::texture2DSlotCount()` = `MaxFramesInFlight` (5) CONSECUTIVE slots, taken from the cursor (never from the freed singles, which are not contiguous; an unregistration returns them as singles). Frame f's `syncTextureSet(f, …)` writes slot `base + f` only (the current animation frame's 2D view); `SceneMetaData::rebuild(…, frameIndex, …)` writes `base + frameIndex` into frame f's material SSBO (`GPURTMaterialData`, one SSBO per frame in flight). No shader changed. Decided by the TYPE, not `frameCount()`: the count is unknown while the texture loads, and the slots are reserved at registration. The raster never reads these slots (it samples the 2D array with a per-draw layer push constant). |
+> | Animated 2D texture as a light's color projection | — | **refused** (`AbstractLightEmitter::registerColorProjectionInBindless()`, an error trace): a light publishes ONE index per logic state, read by every frame, so it cannot name a per-frame slot. Animated gobos use a cube ARRAY (`AnimatedTextureCubemap`, a layer index). |
+> | Grab pass (`GrabPassSlot`, `GrabPassDepthSlot`) | the images it blitted | **the other frames in flight are waited for** before the slots are rewritten (`Renderer::refreshGrabPass()`): a one-time stall on a rare event (a resize, a scene target recreation, which the per-frame "settle the chain" decision may call mid-run) instead of a pair of slots per frame. The current frame's fence is skipped (`beginFrame()` waited and reset it: nothing would signal it before this frame's submission). The old images stay alive in the deferred destructor. |
+> | `clearTextureSet()` (scene disable / switch) | possibly a parked dummy, or the next scene's texture | **accepted as is**: the slots are allocated PER SCENE from `FirstDynamicSlot`, so the next scene's `syncTextureSet()` rewrites the same indices anyway; at most the frames in flight at the switch — a cut in the picture anyway — can sample a dummy or the next scene's texture, never a destroyed one (`Scenes::Manager::deleteScene()` drains the device before erasing a scene). Its early return (no 2D nor cube entry) skips the IBL reset: harmless, each frame rewrites its own group at its next sync. |
+> | Overlay surface images (a region re-upload) | — | not a slot: the write is ordered on the renderer's queue (vulkan doc 25 § Write after read). |
+>
+> Not measured on AMD (the RTX shows none of these; the IBL case was the AMD RADV one): untested on AMD.
 
 **Updating reserved slots directly (Renderer-owned: grab pass, default env, IBL):**
 ```cpp

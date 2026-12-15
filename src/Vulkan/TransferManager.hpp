@@ -338,6 +338,8 @@ namespace EmEn::Vulkan
 			 * expected to fall back to a full uploadImage().
 			 * @tparam function_t The type of lambda to describe the data to write. Signature: bool (const Buffer &).
 			 * @param targetImage A writable reference to the destination image.
+			 * @param readerQueue A reference to the queue whose frames sample the image (the renderer's graphics queue):
+			 * the region is written on it (ImageTransferOperation::transferRegion()).
 			 * @param requiredBytes The amount of data to write in bytes (the region, not the image).
 			 * @param writeData A reference to a function to write data into the staging buffer.
 			 * @param region The buffer-to-image copy region to update.
@@ -345,7 +347,7 @@ namespace EmEn::Vulkan
 			 */
 			template< typename function_t >
 			bool
-			uploadImageRegion (Image & targetImage, size_t requiredBytes, function_t && writeData, const VkBufferImageCopy & region) noexcept requires (std::is_invocable_v< function_t, const Buffer & >)
+			uploadImageRegion (Image & targetImage, Queue & readerQueue, size_t requiredBytes, function_t && writeData, const VkBufferImageCopy & region) noexcept requires (std::is_invocable_v< function_t, const Buffer & >)
 			{
 				/* [VULKAN-CPU-SYNC] Transfer to GPU (Abusive lock!) */
 				const Base::MutexLock lock{m_transferOperationsAccess};
@@ -378,7 +380,7 @@ namespace EmEn::Vulkan
 					return false;
 				}
 
-				if ( !transferOperation->transferRegion(m_device, targetImage, region) )
+				if ( !transferOperation->transferRegion(m_device, readerQueue, targetImage, region) )
 				{
 					return false;
 				}

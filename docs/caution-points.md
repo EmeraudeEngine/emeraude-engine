@@ -1126,13 +1126,13 @@ sat on one).
 >
 > **AnimatedTexture path:** `AnimatedTexture2D` now pre-creates one
 > `VK_IMAGE_VIEW_TYPE_2D` view per layer (in addition to the main 2D_ARRAY
-> view). `SceneMetaData::rebuild` walks `m_textureRegistrationCache` each
-> frame, detects textures with `frameCount() > 1` (the resource read as an
-> `AnimatedTexture2D` through `ResourceTrait::as< T >()` in `BindlessTextureManager.cpp`, a `dynamic_cast` until
-> 2026-12-15), computes the current frame from `Scene::lifetimeMS()`,
-> and refreshes the bindless slot via `updateTexture2DFromDescriptorInfo`. ⚠️ UPDATE_AFTER_BIND does NOT
-> make this invisible to frames already submitted: a frame pending on the GPU reads the newer view (measured for the
-> IBL slots, 2026-11-03: graphics doc 06-6 § Reserved Slots; the IBL now has one group per frame). Animation in
+> view). `BindlessTextureManager::syncTextureSet()` (each frame) recognizes the texture (the resource read as an
+> `AnimatedTexture2D` through `ResourceTrait::as< T >()`, a `dynamic_cast` until 2026-12-15), computes the current
+> frame from `Scene::lifetimeMS()`, and writes that frame's 2D view (`writeAnimatedTexture2D()`; until May 2026
+> `SceneMetaData::rebuild` did it through `updateTexture2DFromDescriptorInfo`). ⚠️ UPDATE_AFTER_BIND does NOT
+> make this invisible to frames already submitted: a frame pending on the GPU read the newer view. Since 2026-12-15 an
+> animated texture holds ONE SLOT PER FRAME IN FLIGHT (`BindlessTextureManager::texture2DSlotCount()`), frame f writing
+> and naming `base + f` only (graphics doc 06-6 § Slots rewritten while frames are in flight). Animation in
 > reflections stays in sync with the rasterizer's animation state.
 >
 > **Billboard path:** for `Renderable::isSprite()` instances,

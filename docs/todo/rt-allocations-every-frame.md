@@ -41,7 +41,7 @@ Ranked HIGH by the owner on 2026-12-01: "c'est pas bon un alloc à chaque frame"
 ## ⚠️ Traps
 
 - The TLAS of frame N is read by the frame's RT passes: a buffer reused across frames must be one per frame in
-  flight, never rewritten while a frame that reads it is in flight (`gpu-data-rewritten-under-frames-in-flight`).
+  flight, never rewritten while a frame that reads it is in flight (graphics doc 06-6 § Slots rewritten while frames are in flight).
 - The scratch size depends on the instance count and the build flags: a grow-only buffer must be re-queried
   (`vkGetAccelerationStructureBuildSizesKHR`) at each build.
 

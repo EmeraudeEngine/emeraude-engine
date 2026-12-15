@@ -36,7 +36,9 @@
 
 /* Local inclusions. */
 #include "BindlessTextureSet.hpp"
+#include "Constants.hpp"
 #include "GPUMeshMetaData.hpp"
+#include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/Material/GPURTMaterialData.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
@@ -537,6 +539,13 @@ namespace EmEn::Scenes
 						}
 
 						m_textureRegistrationCache.emplace(texturePtr, bindlessIndex);
+					}
+
+					/* An animated texture holds one slot per frame in flight (BindlessTextureManager::texture2DSlotCount()):
+					 * THIS frame's material block names THIS frame's slot, the only one syncTextureSet() writes for it. */
+					if ( BindlessTextureManager::texture2DSlotCount(*texture) > 1 && frameIndex < MaxFramesInFlight )
+					{
+						bindlessIndex += frameIndex;
 					}
 
 					/* Fill the appropriate index and flag in the RT material. */

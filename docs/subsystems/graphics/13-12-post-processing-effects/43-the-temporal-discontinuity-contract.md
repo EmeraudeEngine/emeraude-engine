@@ -177,8 +177,8 @@ SSGI is the same in the three (16.7-16.9 at +0.1 s, 13.8-14.2 at +1 s). Owner de
     40 FPS it is on frames #3-#4, recorded BEFORE the jump ran (frames in flight); at 8 FPS only on the frame just
     before the night, in 4 of 8. Likely the lamps' bulbs (their linked emissive material, synced at the publication,
     scenes doc 16) seen in reflections: a material has no render state slot (its flush may land one frame early), and
-    the 40 FPS case suggests its uniform data is also rewritten under frames in flight — the class of item
-    `gpu-data-rewritten-under-frames-in-flight`. Not proven, not pursued.
+    the 40 FPS case suggests its uniform data is also rewritten under frames in flight — the class of data
+    rewritten under pending frames (graphics doc 06-6 § Slots rewritten while frames are in flight). Not proven, not pursued.
   A second raise 0.1-1.3 s after a jump, clock stopped, in 6 of the 26 (the street lamps' switch, checked every
   logic cycle, is the likely source; not proven).
 - The readout (Linux, RTX 3070 Ti, layer on, `city` TAA alone at 40 FPS): a parked capture 60 frames unmarked;

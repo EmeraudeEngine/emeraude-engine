@@ -327,6 +327,20 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Returns how many consecutive 2D slots a texture holds in a scene's bindless set: MaxFramesInFlight
+			 * for an animated texture (TextureResource::AnimatedTexture2D), 1 otherwise.
+			 * @note An animated texture's slot is rewritten at every frame with the current animation frame's view, and a
+			 * SUBMITTED frame reads a slot when the GPU runs it: one slot per frame in flight, each frame writing only
+			 * its own (owner decision 2026-12-15; the per-frame IBL groups follow the same rule). Decided by the type,
+			 * not the frame count: the count is unknown while the texture loads, and the slots are reserved at
+			 * registration.
+			 * @param texture A reference to the texture.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			static uint32_t texture2DSlotCount (const Vulkan::TextureInterface & texture) noexcept;
+
+			/**
 			 * @brief Mirrors the active scene's bindless texture set into the descriptor table.
 			 * @note This is the single entry point through which scene textures reach the GPU
 			 * descriptor table. The manager READS the per-scene Scenes::BindlessTextureSet — the
@@ -351,8 +365,8 @@ namespace EmEn::Graphics
 			 * an engine-owned dummy texture; every frame's IBL group is reset to the default
 			 * cubemap. Hitch-free: NO device waitIdle here (the leaving scene's textures stay alive
 			 * while dormant). ⚠️ A frame still pending on the GPU reads the rewritten slots
-			 * (UPDATE_AFTER_BIND does not freeze a submitted frame's descriptors): item
-			 * gpu-data-rewritten-under-frames-in-flight. The drain that protects destruction is in
+			 * (UPDATE_AFTER_BIND does not freeze a submitted frame's descriptors), accepted at a scene switch (graphics
+			 * doc 06-6 § Slots rewritten while frames are in flight). The drain that protects destruction is in
 			 * Scenes::Manager::deleteScene, before the scene is erased.
 			 * @param set A reference to the leaving scene's bindless texture set.
 			 */
@@ -534,14 +548,14 @@ namespace EmEn::Graphics
 			void writeIBLGroup (uint32_t frameIndex, const std::array< std::shared_ptr< Vulkan::TextureInterface >, IBLSlotsPerFrame > & group) const noexcept EMEN_REQUIRES(m_indexMutex);
 
 			/**
-			 * @brief Writes the current frame's 2D view of an ANIMATED texture (its main view is a 2D array, invalid for
-			 * sampler2D[]).
-			 * @param arrayIndex The texture's slot in the 2D array.
-			 * @param texture A reference to the texture (any 2D texture: only an AnimatedTexture2D of several frames is
-			 * written here).
+			 * @brief Writes the current animation frame's 2D view of an ANIMATED texture (its main view is a 2D array,
+			 * invalid for sampler2D[]) into the slot of the frame in flight being recorded.
+			 * @note The caller passes THIS frame's slot of the texture's block (texture2DSlotCount()): the frame that read
+			 * it last has completed, while the texture's other slots may still be read by frames pending on the GPU.
+			 * @param arrayIndex The slot of the frame in flight being recorded, in the 2D array.
+			 * @param texture A reference to the texture (an AnimatedTexture2D; anything else is refused).
 			 * @param sceneTimeMS The active scene lifetime in milliseconds.
-			 * @return bool True when the texture was animated and handled here (written or skipped), false when the
-			 * caller writes it as a plain texture.
+			 * @return bool True when a view was written, false when the texture is not animated or not ready (nothing written).
 			 */
 			[[nodiscard]]
 			bool writeAnimatedTexture2D (uint32_t arrayIndex, const Vulkan::TextureInterface & texture, uint32_t sceneTimeMS) const noexcept EMEN_REQUIRES(m_indexMutex);

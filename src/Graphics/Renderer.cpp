@@ -1421,6 +1421,26 @@ namespace EmEn::Graphics
 
 		if ( m_bindlessTextureManager.usable() )
 		{
+			/* ⚠️ A SUBMITTED frame reads GrabPassSlot / GrabPassDepthSlot when the GPU runs it, not when it was recorded:
+			 * UPDATE_AFTER_BIND freezes nothing once a command buffer is submitted. Rewriting the slots while one is
+			 * pending made it sample the new images, which it never blitted into. The other frames in flight are waited
+			 * for first: a one-time stall on a rare event (a resize, a scene target recreation), instead of a pair of
+			 * slots per frame in flight (owner decision 2026-12-15; graphics doc 06-6 § Slots rewritten while frames are in flight).
+			 * The current frame's fence is skipped: beginFrame() waited for it and reset it, nothing will signal it
+			 * before this frame is submitted. At start-up and after a recreateSystem() the device is idle. */
+			for ( size_t frameIndex = 0; frameIndex < m_rendererFrameScope.size(); ++frameIndex )
+			{
+				if ( frameIndex == m_currentFrameIndex )
+				{
+					continue;
+				}
+
+				if ( const auto & fence = m_rendererFrameScope[frameIndex].inFlightFence(); fence != nullptr && !fence->wait(m_timeout) )
+				{
+					TraceError{ClassId} << "The frame #" << frameIndex << " in flight did not complete before the grab pass slots were rewritten !";
+				}
+			}
+
 			static_cast< void >(m_bindlessTextureManager.updateTexture2D(BindlessTextureManager::GrabPassSlot, *m_grabPass));
 
 			if ( m_grabPass->hasDepth() )

@@ -382,7 +382,12 @@ namespace EmEn::Overlay
 		 * upload, which is also what re-arms the region path for the frames after it. */
 		const auto & createInfo = image.createInfo();
 
+		/* The region is written on the queue the renderer submits its frames to, so that it is ordered after the
+		 * frames in flight which still sample the image (ImageTransferOperation::transferRegion()). */
+		auto * const readerQueue = renderer.graphicsQueue();
+
 		if (
+			readerQueue == nullptr ||
 			image.currentImageLayout() != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ||
 			createInfo.arrayLayers != 1 ||
 			createInfo.mipLevels != 1 ||
@@ -433,7 +438,7 @@ namespace EmEn::Overlay
 
 		const MemoryRegion bandMemory{pixmap.data().data() + (bandTop * rowBytes), bandBytes};
 
-		if ( !image.writeDataRegion(renderer.transferManager(), bandMemory, region) )
+		if ( !image.writeDataRegion(renderer.transferManager(), *readerQueue, bandMemory, region) )
 		{
 			TraceWarning{ClassId} << "Partial upload failed for surface '" << this->name() << "', falling back to a full one.";
 

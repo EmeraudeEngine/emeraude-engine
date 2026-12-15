@@ -27,6 +27,7 @@
 #include "BindlessTextureSet.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <utility>
 
 namespace EmEn::Scenes
@@ -34,7 +35,7 @@ namespace EmEn::Scenes
 	using namespace EmEn::Graphics;
 
 	uint32_t
-	BindlessTextureSet::registerInBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, uint32_t > & lookup, std::queue< uint32_t > & freeIndices, uint32_t & nextIndex, uint32_t maxIndex, const std::shared_ptr< Vulkan::TextureInterface > & texture) noexcept
+	BindlessTextureSet::registerInBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, uint32_t > & lookup, std::queue< uint32_t > & freeIndices, uint32_t & nextIndex, uint32_t maxIndex, const std::shared_ptr< Vulkan::TextureInterface > & texture, uint32_t slotCount) noexcept
 	{
 		if ( texture == nullptr )
 		{
@@ -51,7 +52,19 @@ namespace EmEn::Scenes
 
 		uint32_t globalIndex = 0;
 
-		if ( !freeIndices.empty() )
+		if ( slotCount > 1 )
+		{
+			/* A block of consecutive slots comes from the cursor only: the freed singles are not contiguous. Compared
+			 * without an overflow (nextIndex <= maxIndex holds). */
+			if ( nextIndex > maxIndex || maxIndex - nextIndex < slotCount )
+			{
+				return UINT32_MAX;
+			}
+
+			globalIndex = nextIndex;
+			nextIndex += slotCount;
+		}
+		else if ( !freeIndices.empty() )
 		{
 			globalIndex = freeIndices.front();
 			freeIndices.pop();
@@ -66,7 +79,7 @@ namespace EmEn::Scenes
 			globalIndex = nextIndex++;
 		}
 
-		entries.emplace_back(Entry{.texture = texture, .globalIndex = globalIndex});
+		entries.emplace_back(Entry{.texture = texture, .globalIndex = globalIndex, .slotCount = std::max(slotCount, 1U)});
 		lookup.emplace(texturePtr, globalIndex);
 
 		return globalIndex;
@@ -85,12 +98,17 @@ namespace EmEn::Scenes
 		const auto globalIndex = it->second;
 
 		lookup.erase(it);
-		freeIndices.push(globalIndex);
 
 		for ( auto entryIt = entries.begin(); entryIt != entries.end(); ++entryIt )
 		{
 			if ( entryIt->globalIndex == globalIndex )
 			{
+				/* Every slot of a block goes back as a single: a plain texture can take any of them. */
+				for ( uint32_t offset = 0; offset < entryIt->slotCount; ++offset )
+				{
+					freeIndices.push(globalIndex + offset);
+				}
+
 				entries.erase(entryIt);
 
 				break;
@@ -122,7 +140,7 @@ namespace EmEn::Scenes
 	{
 		const Base::MutexLock lock{m_access};
 
-		return this->registerInBucket(m_textures2D, m_lookup2D, m_free2D, m_next2D, m_maxTextures2D, texture);
+		return BindlessTextureSet::registerInBucket(m_textures2D, m_lookup2D, m_free2D, m_next2D, m_maxTextures2D, texture, texture != nullptr ? BindlessTextureManager::texture2DSlotCount(*texture) : 1);
 	}
 
 	uint32_t
@@ -130,7 +148,7 @@ namespace EmEn::Scenes
 	{
 		const Base::MutexLock lock{m_access};
 
-		return this->registerInBucket(m_texturesCube, m_lookupCube, m_freeCube, m_nextCube, m_maxTexturesCube, texture);
+		return BindlessTextureSet::registerInBucket(m_texturesCube, m_lookupCube, m_freeCube, m_nextCube, m_maxTexturesCube, texture, 1);
 	}
 
 	uint32_t
@@ -138,7 +156,7 @@ namespace EmEn::Scenes
 	{
 		const Base::MutexLock lock{m_access};
 
-		return this->registerInBucket(m_texturesCubeArray, m_lookupCubeArray, m_freeCubeArray, m_nextCubeArray, m_maxTexturesCubeArray, texture);
+		return BindlessTextureSet::registerInBucket(m_texturesCubeArray, m_lookupCubeArray, m_freeCubeArray, m_nextCubeArray, m_maxTexturesCubeArray, texture, 1);
 	}
 
 	uint32_t
@@ -146,7 +164,7 @@ namespace EmEn::Scenes
 	{
 		const Base::MutexLock lock{m_access};
 
-		return this->registerInBucket(m_textures3D, m_lookup3D, m_free3D, m_next3D, m_maxTextures3D, texture);
+		return BindlessTextureSet::registerInBucket(m_textures3D, m_lookup3D, m_free3D, m_next3D, m_maxTextures3D, texture, 1);
 	}
 
 	void

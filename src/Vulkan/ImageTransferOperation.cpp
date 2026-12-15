@@ -530,7 +530,7 @@ namespace EmEn::Vulkan
 	}
 
 	bool
-	ImageTransferOperation::transferRegion (const std::shared_ptr< Device > & device, Image & dstImage, const VkBufferImageCopy & region) const noexcept
+	ImageTransferOperation::transferRegion (const std::shared_ptr< Device > & device, Queue & readerQueue, Image & dstImage, const VkBufferImageCopy & region) const noexcept
 	{
 		if constexpr ( IsDebug )
 		{
@@ -598,11 +598,15 @@ namespace EmEn::Vulkan
 
 		if ( m_graphicsCommandBuffer->end() )
 		{
-			auto * queue = device->getPrimaryQueue(QueuePriority::High);
-
-			/* NOTE: A region write waits, on the GPU, for the previous writes of the image: two region uploads on two
-			 * queues of the family (getPrimaryQueue() rotates) were unordered, and the older band could land last —
-			 * 10 SYNC-HAZARD-WRITE-RACING-WRITE on a web-view surface, NVIDIA, 2026-11-10. */
+			/* ⚠️ The region is written on the READER's queue, never on a rotated one (owner decision 2026-12-15; vulkan
+			 * doc 25 § Write after read). The image is resident and sampled by the frames in flight:
+			 * the barrier above (FRAGMENT_SHADER → TRANSFER) only orders against work submitted earlier on the SAME
+			 * queue. On another queue of the family (getPrimaryQueue() rotates: 16 queues on an NVIDIA RTX) nothing
+			 * ordered the layout change and the write after the pending frames that still sampled the image.
+			 * NOTE: A region write also waits, on the GPU, for the previous writes of the image: two region uploads on
+			 * two queues of the family were unordered, and the older band could land last — 10
+			 * SYNC-HAZARD-WRITE-RACING-WRITE on a web-view surface, NVIDIA, 2026-11-10. */
+			auto * queue = &readerQueue;
 			const auto previousWrites = dstImage.pendingWrites();
 
 			uint64_t graphicsValue = 0;

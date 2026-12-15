@@ -559,11 +559,13 @@ namespace EmEn::Vulkan
 			 * @warning Requires a fully uploaded image (VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) -
 			 * returns false otherwise so the caller can fall back to a full writeData().
 			 * @param transferManager A reference to the transfer manager.
+			 * @param readerQueue A reference to the queue whose frames sample the image (the renderer's graphics queue):
+			 * the region is written on it, ordered after the frames already submitted there.
 			 * @param memoryRegion A reference to the source memory region.
 			 * @param region The buffer-to-image copy region to update.
 			 * @return bool
 			 */
-			bool writeDataRegion (TransferManager & transferManager, const MemoryRegion & memoryRegion, const VkBufferImageCopy & region) noexcept;
+			bool writeDataRegion (TransferManager & transferManager, Queue & readerQueue, const MemoryRegion & memoryRegion, const VkBufferImageCopy & region) noexcept;
 
 			/**
 			 * @brief Returns whether the image memory is host visible.

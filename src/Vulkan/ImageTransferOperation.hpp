@@ -31,14 +31,27 @@
 
 /* STL inclusions. */
 #include <chrono>
+#include <cstddef>
 #include <memory>
+#include <vector>
+
+/* Third-party inclusions. */
+#include "volk.h"
 
 /* Local inclusions for usages. */
 #include "Buffer.hpp"
 #include "CommandBuffer.hpp"
-#include "Image.hpp"
 #include "Sync/Fence.hpp"
 #include "Sync/Semaphore.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Vulkan
+{
+	class CommandPool;
+	class Device;
+	class Image;
+	class Queue;
+}
 
 namespace EmEn::Vulkan
 {
@@ -140,12 +153,15 @@ namespace EmEn::Vulkan
 			 * (i.e. it has been fully uploaded at least once). The method refuses anything else rather
 			 * than producing an undefined result - the caller falls back to a full upload.
 			 * @param device A reference to the device smart-pointer.
+			 * @param readerQueue A reference to the queue whose submitted work samples the image (the renderer's): the
+			 * region is written on it, so its barrier orders the write after every frame already submitted there and
+			 * before every frame submitted after it. A graphics-family queue.
 			 * @param dstImage A reference to the destination image (GPU side).
 			 * @param region The buffer-to-image copy region to update.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool transferRegion (const std::shared_ptr< Device > & device, Image & dstImage, const VkBufferImageCopy & region) const noexcept;
+			bool transferRegion (const std::shared_ptr< Device > & device, Queue & readerQueue, Image & dstImage, const VkBufferImageCopy & region) const noexcept;
 
 			/**
 			 * @brief Returns whether the image transfer operation is valid for usage.

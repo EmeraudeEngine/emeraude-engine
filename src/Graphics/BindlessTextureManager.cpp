@@ -549,13 +549,24 @@ namespace EmEn::Graphics
 		 * when the active scene has none, so a scene switch never leaves the previous scene's cubemaps bound. */
 		this->writeIBLGroup(frameIndex, {snapshot.environmentCubemap, snapshot.irradianceCubemap, snapshot.prefilteredCubemap});
 
-		/* 2D textures. Animated textures expose their current-frame 2D view, swapped in every frame. */
+		/* 2D textures. An animated texture holds one slot per frame in flight (texture2DSlotCount()): THIS frame's slot
+		 * receives the current animation frame's 2D view, the slots other pending frames read are left alone. */
 		for ( const auto & entry : snapshot.textures2D )
 		{
 			const auto * texture = entry.texture.get();
 
-			if ( texture == nullptr || !texture->isCreated() || this->writeAnimatedTexture2D(entry.globalIndex, *texture, sceneTimeMS) )
+			if ( texture == nullptr || !texture->isCreated() )
 			{
+				continue;
+			}
+
+			if ( entry.slotCount > 1 )
+			{
+				if ( frameIndex < entry.slotCount )
+				{
+					static_cast< void >(this->writeAnimatedTexture2D(entry.globalIndex + frameIndex, *texture, sceneTimeMS));
+				}
+
 				continue;
 			}
 
@@ -616,14 +627,17 @@ namespace EmEn::Graphics
 		}
 	}
 
+	uint32_t
+	BindlessTextureManager::texture2DSlotCount (const Vulkan::TextureInterface & texture) noexcept
+	{
+		const auto * resource = texture.asResource();
+
+		return resource != nullptr && resource->as< TextureResource::AnimatedTexture2D >() != nullptr ? static_cast< uint32_t >(MaxFramesInFlight) : 1U;
+	}
+
 	bool
 	BindlessTextureManager::writeAnimatedTexture2D (uint32_t arrayIndex, const Vulkan::TextureInterface & texture, uint32_t sceneTimeMS) const noexcept
 	{
-		if ( texture.frameCount() <= 1 )
-		{
-			return false;
-		}
-
 		const auto * resource = texture.asResource();
 		const auto * animated = resource != nullptr ? resource->as< TextureResource::AnimatedTexture2D >() : nullptr;
 
@@ -634,11 +648,11 @@ namespace EmEn::Graphics
 
 		const auto frameView = animated->imageViewForFrame(animated->frameIndexAt(sceneTimeMS));
 
-		/* Animated but not ready this frame: handled (nothing written), never as a plain texture (its main view is a 2D
-		 * array, invalid for sampler2D[]). */
+		/* Not ready this frame: nothing written, never as a plain texture (its main view is a 2D array, invalid for
+		 * sampler2D[]). */
 		if ( frameView == nullptr || animated->sampler() == nullptr )
 		{
-			return true;
+			return false;
 		}
 
 		VkDescriptorImageInfo descriptorInfo{};
@@ -669,8 +683,8 @@ namespace EmEn::Graphics
 
 		/* NOTE: No device waitIdle here — this runs on every scene disable/switch and must stay
 		 * hitch-free; the leaving scene's textures stay alive (the scene goes dormant). ⚠️ A frame
-		 * still pending on the GPU reads the slots rewritten here (item
-		 * gpu-data-rewritten-under-frames-in-flight). The drain that protects actual destruction lives at the
+		 * still pending on the GPU reads the slots rewritten here: accepted at a scene switch (graphics doc 06-6
+		 * § Slots rewritten while frames are in flight). The drain that protects actual destruction lives at the
 		 * destruction site — Scenes::Manager::deleteScene waits idle before erasing the scene. */
 		const Base::MutexLock lock{m_indexMutex};
 
@@ -679,7 +693,11 @@ namespace EmEn::Graphics
 		{
 			for ( const auto & entry : snapshot.textures2D )
 			{
-				static_cast< void >(this->writeTextureToDescriptorSet(Texture2DBinding, entry.globalIndex, *dummy2D));
+				/* Every slot of an animated texture's block. */
+				for ( uint32_t offset = 0; offset < entry.slotCount; ++offset )
+				{
+					static_cast< void >(this->writeTextureToDescriptorSet(Texture2DBinding, entry.globalIndex + offset, *dummy2D));
+				}
 			}
 		}
 

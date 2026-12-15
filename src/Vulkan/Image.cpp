@@ -962,7 +962,7 @@ namespace EmEn::Vulkan
 	}
 
 	bool
-	Image::writeDataRegion (TransferManager & transferManager, const MemoryRegion & memoryRegion, const VkBufferImageCopy & region) noexcept
+	Image::writeDataRegion (TransferManager & transferManager, Queue & readerQueue, const MemoryRegion & memoryRegion, const VkBufferImageCopy & region) noexcept
 	{
 		if ( !this->isCreated() )
 		{
@@ -971,7 +971,7 @@ namespace EmEn::Vulkan
 			return false;
 		}
 
-		return transferManager.uploadImageRegion(*this, memoryRegion.bytes(), [&memoryRegion] (const Buffer & stagingBuffer) {
+		return transferManager.uploadImageRegion(*this, readerQueue, memoryRegion.bytes(), [&memoryRegion] (const Buffer & stagingBuffer) {
 			return stagingBuffer.writeData(memoryRegion);
 		}, region);
 	}
