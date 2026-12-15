@@ -9853,3 +9853,34 @@ some of those files fails only on them: a fresh clone under the same root fails 
 **Rule**: a new docs file keeps its path under about 110 characters from the repository root — its slug is
 short; a longer title goes in the file's `#` heading, not in its name. The same limit bites the build itself: an
 include path of 263 characters failed with MSVC `C1083` in a worktree with junctioned dependencies (2026-11-27).
+
+
+## Scenes — a render list's sort key (2026-12-15)
+
+### ⚠️ A negative float converted to an unsigned key: the translucents were back to front on x86-64 only
+
+**Symptom**: none seen. Found by reading the code (2026-12-01, frame path plan), fixed on 2026-12-15 (consolidation
+campaign, lot B). The four translucent lists filed their batches under `static_cast< uint64_t >(-distance × 1000)`.
+**Mechanism.** A float converted to an integer type that cannot represent it is undefined behaviour ([conv.fpint]).
+The compilers do different things with it: x86-64 converts through the signed instruction (`cvttss2si`) and wraps
+the value to 2^64 − d, which happened to give the right order; arm64 (`fcvtzu`) saturates to 0, so every key was equal
+and the order was the octree walk's. One source line, two behaviours, and no warning from any compiler: only
+UBSan's `-fsanitize=float-cast-overflow` sees it at runtime. A NaN or an infinity converted to an integer is the same
+undefined behaviour, even when the value is positive.
+**Fix**: `RenderBatch::distanceKey()` / `backToFrontKey()` (`docs/subsystems/scenes/15-render-list-categories.md`
+§ Sort keys). The key never comes from a negative value, and every input is bounded before the conversion. Do not
+"fix" it by converting through `int64_t` first: the order then still relies on two's-complement wrap-around.
+**Proof**: the `static_assert`s after `RenderBatch` (order, zero, negative, NaN, infinity, `MaxDistance`), built by
+GCC and clang (`gate.py commit`, 2026-12-15); `light-and-shadow-debug` and `particles` on a window-less test instance
+(Linux, RTX 3070 Ti, NVIDIA 620.70.10, validation layer loaded): 0 `VUID-`, 0 `[Error]`, images checked.
+
+### ⚠️ clang refuses a NaN COMPUTED in a constant expression; GCC accepts it
+
+The first version of `distanceKey()` multiplied before testing (`scaled = distance × 1000`, then `!(scaled < max)`).
+GCC Release evaluated `static_assert(distanceKey(quiet_NaN()) == …)` without complaint; clang (and therefore
+clang-tidy and include-what-you-use) refused it: "static assertion expression is not an integral constant
+expression", because floating-point arithmetic that PRODUCES a NaN is not a constant expression for clang. A
+COMPARISON with a NaN is fine. **Rule**: in a `constexpr` function meant for `static_assert`, test the non-finite
+inputs with comparisons BEFORE any arithmetic (`if ( !(x < Max) )` catches NaN, +inf and the out-of-range values in
+one test; never rewrite it as `x >= Max`, which lets a NaN through). A GCC-only build does not prove a `static_assert`:
+the gate's clang build does.

@@ -1,0 +1,73 @@
+---
+id: consolidation-campaign-2026-12
+title: Consolidation campaign (December 2026) — close proven defects before any new feature
+status: in-progress
+priority: unranked
+scope: engine-wide (renderer core first)
+opened: 2026-12-15
+tags: [campaign, consolidation, freeze]
+---
+
+# Consolidation campaign (December 2026) — close proven defects before any new feature
+
+## Why
+
+Owner decision, 2026-12-15, after a quality review of the engine. The code discipline is high (the gate, Ave Robustus
+II done, 11 `NOLINT` in about 458k lines), but the open-work board grows faster than it closes: from 2026-10-15 to
+2026-12-15, 237 items were opened and 136 closed (96 / 56 since 2026-11-15). On 2026-12-15 the board held 269 items,
+127 of them `high`, with 25 `in-progress` at once. This campaign applies the architecture rule "consolidate before
+expanding": proven defects first, new territory after.
+
+This item only coordinates the campaign. Each defect keeps its own item, and its fix follows the usual cycle: proof
+first, the owner picks the fix, then the gate, the peers when platform code is touched, and the documentation.
+
+## Freeze (owner decision: strict)
+
+While this item is open, **no feature item starts**, and the feature items already `in-progress` stay paused where
+they are: `celestial-clock-real-date-and-place`, `dynamic-sky-aerial-perspective`, `dynamic-sky-stars-and-milky-way`,
+`geometry-content-dedup`, `geometry-lod-storage-architecture`, `intel-igpu-frame-rate-halved`,
+`material-texture-canonical-repack`, `mesh-shading-surface-on-heightfield`, `ocean-fft-surface`,
+`ocean-sheltered-water`, `physics-wheeled-vehicle`, `rt-material-packed-channels`, `terrain-cdlod-heightmap-clipmap`,
+`tile-world-modular-grid`, `underwater-caustics-and-depth-light`, `underwater-light-shafts`, `underwater-view`,
+`volumetric-cloud-entities`.
+
+The freeze does not apply to a DEFECT, whether it is already in progress or found during the campaign.
+
+## Lots, in order (owner decision)
+
+**B — undefined behaviour and synchronization in the renderer**
+
+1. `translucent-sort-key-negative-float-to-unsigned`: undefined behaviour, probably visible on arm64.
+2. `gpu-data-rewritten-under-frames-in-flight`: the animated textures, the grab pass, `clearTextureSet()`, the overlay
+   surfaces.
+3. `queue-waitidle-holds-the-device-lock`: measure first.
+
+**C — debt**
+
+1. `iwyu-debt-since-2026-10-21`.
+2. `run-unit-tests.py` is dead: it passes `-DEMERAUDE_ENABLE_TESTS=ON`, which no line of the CMake files reads, and
+   the engine has no test directory. The owner chooses whether it is removed or the engine gets a test target.
+3. The latent MDI defects (MDI is off by default): `mdi-batch-cap-drops-draws`, `mdi-draws-instanced-batches-wrong`,
+   `mdi-wrong-texture-after-first-frame`. Fix them, or refuse explicitly what the MDI path does not support.
+
+**Candidates for a later lot (not ranked yet; the owner chooses)**
+
+`renderable-flags-read-while-its-loader-writes-them` (an audit of a mechanism ThreadSanitizer reported),
+`beam-and-path-resources-outlive-their-component` (measured: 161 shots leave 161 × 3 resources alive),
+`ground-json-heightmap-read-before-loaded`, `editor-toggle-aborts-a-window-less-instance`,
+`tracer-truncates-a-journal-another-process-writes`.
+
+## Out of scope
+
+The `crash-*` items. Their reports come only from a downstream application that does not use the engine's scenes, so
+they cannot measure what this campaign changes. They stay on the board as they are.
+
+## Exit criterion (proposed default; the owner may change it)
+
+Every item of lots B and C is deleted (fixed, with its knowledge moved to `docs/`) or set to `parked` by the owner,
+with the reason written in it. The freeze ends when this item is deleted.
+
+## References
+
+- `docs/todo/README.md`: the item rules.
+- projet-alpha `.claude/rules/architecture.md`: "Consolidate before expanding".

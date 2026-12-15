@@ -2462,11 +2462,11 @@ namespace EmEn::Scenes
 			}
 			else if ( needsGrabPass )
 			{
-				RenderBatch::create(m_renderLists[isLighted ? TranslucentGBLighted : TranslucentGB], distance * -1.0F, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+				RenderBatch::createBackToFront(isLighted ? m_renderLists[TranslucentGBLighted] : m_renderLists[TranslucentGB], distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
 			}
 			else
 			{
-				RenderBatch::create(m_renderLists[isLighted ? TranslucentLighted : Translucent], distance * -1.0F, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+				RenderBatch::createBackToFront(isLighted ? m_renderLists[TranslucentLighted] : m_renderLists[Translucent], distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
 			}
 		}
 	}

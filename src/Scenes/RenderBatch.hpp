@@ -27,27 +27,92 @@
 #pragma once
 
 /* Project configuration. */
+#include "emeraude_config.hpp"
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 
 /* Local inclusions for usages. */
 #include "Graphics/RenderableInstance/Abstract.hpp"
+#include "Tracer.hpp"
 
 namespace EmEn::Scenes
 {
 	/**
 	 * @brief The RenderBatch class.
+	 * @note A render list is iterated in ascending key order. Its distance keys come from distanceKey() (front to
+	 * back) or backToFrontKey() (back to front), which never convert a value out of the key's range.
 	 */
 	class EMEN_API RenderBatch final
 	{
 		public :
 
+			/** @brief Class identifier. */
+			static constexpr auto ClassId{"RenderBatch"};
+
 			using List = std::multimap< uint64_t, RenderBatch >;
+
+			/** @brief The distance resolution of the keys: one unit per millimetre. */
+			static constexpr auto DistanceMultiplier{1000.0F};
+
+			/** @brief The first distance, in metres, that gets the farthest key (10^15 m: far past any scene). */
+			static constexpr auto MaxDistance{1.0e15F};
+
+			/** @brief The key of the farthest distance: NaN, infinity and every distance from MaxDistance get it. */
+			static constexpr uint64_t FarthestDistanceKey{uint64_t{1} << 63};
+
+			/**
+			 * @brief Quantizes a distance from the camera into an ascending key: the nearer, the smaller.
+			 * @note A float converted to an integer it cannot represent is undefined behaviour ([conv.fpint]; x86-64
+			 * wraps a negative value through a signed conversion, arm64 saturates it to 0). This function never does
+			 * it: a NaN, an infinity or a distance from MaxDistance gives FarthestDistanceKey, a distance of zero or
+			 * below gives 0; below MaxDistance, distance × DistanceMultiplier stays under 10^18 < 2^63. Hot path: no
+			 * trace here, the create functions report a bad distance in Debug.
+			 * @param distance The distance from the camera, in metres.
+			 * @return uint64_t A key in [0, FarthestDistanceKey].
+			 */
+			[[nodiscard]]
+			static
+			constexpr
+			uint64_t
+			distanceKey (float distance) noexcept
+			{
+				/* NOTE: A NaN fails every comparison: this negated test sends it, like an infinity and any distance
+				 * from MaxDistance, to the farthest key. Do not rewrite it as ">=", which lets a NaN through. It runs
+				 * BEFORE any arithmetic: no NaN is ever computed (clang refuses that in a constant evaluation). */
+				if ( !(distance < MaxDistance) )
+				{
+					return FarthestDistanceKey;
+				}
+
+				if ( distance <= 0.0F )
+				{
+					return 0;
+				}
+
+				return static_cast< uint64_t >(distance * DistanceMultiplier);
+			}
+
+			/**
+			 * @brief Quantizes a distance from the camera into a key that orders a list back to front: the farther,
+			 * the smaller.
+			 * @note Same input handling as distanceKey(): a NaN or an infinity is the farthest, drawn first.
+			 * @param distance The distance from the camera, in metres.
+			 * @return uint64_t A key in [max - FarthestDistanceKey, max].
+			 */
+			[[nodiscard]]
+			static
+			constexpr
+			uint64_t
+			backToFrontKey (float distance) noexcept
+			{
+				return std::numeric_limits< uint64_t >::max() - distanceKey(distance);
+			}
 
 			/**
 			 * @brief Constructs a render batch.
@@ -113,7 +178,9 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Static method to instantiate a render batch and register it to a render list.
+			 * @brief Static method to instantiate a render batch and register it to a render list, ordered front to
+			 * back by its distance.
+			 * @pre distance is finite and not negative (checked in Debug only; otherwise see distanceKey()).
 			 * @param renderList A referencer to a render list.
 			 * @param distance The distance of the renderable from the camera.
 			 * @param renderableInstance A pointer to the renderable instance.
@@ -125,9 +192,41 @@ namespace EmEn::Scenes
 			void
 			create (List & renderList, float distance, const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
 			{
+				if constexpr ( IsDebug )
+				{
+					checkDistance(distance);
+				}
+
 				renderList.emplace(
 					std::piecewise_construct,
-					std::forward_as_tuple(static_cast< uint64_t >(distance * DistanceMultiplier)),
+					std::forward_as_tuple(distanceKey(distance)),
+					std::forward_as_tuple(renderableInstance, worldCoordinates, subGeometryIndex, LODLevel)
+				);
+			}
+
+			/**
+			 * @brief Static method to instantiate a render batch and register it to a render list, ordered back to
+			 * front by its distance (the translucent lists).
+			 * @pre distance is finite and not negative (checked in Debug only; otherwise see distanceKey()).
+			 * @param renderList A referencer to a render list.
+			 * @param distance The distance of the renderable from the camera.
+			 * @param renderableInstance A pointer to the renderable instance.
+			 * @param worldCoordinates A pointer to the cartesian frame.
+			 * @param subGeometryIndex The layer index of the renderable.
+			 * @param LODLevel The geometry LOD level for this batch.
+			 */
+			static
+			void
+			createBackToFront (List & renderList, float distance, const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
+			{
+				if constexpr ( IsDebug )
+				{
+					checkDistance(distance);
+				}
+
+				renderList.emplace(
+					std::piecewise_construct,
+					std::forward_as_tuple(backToFrontKey(distance)),
 					std::forward_as_tuple(renderableInstance, worldCoordinates, subGeometryIndex, LODLevel)
 				);
 			}
@@ -144,6 +243,7 @@ namespace EmEn::Scenes
 		 * This ordering minimizes Vulkan state changes: pipeline binds are most expensive,
 		 * followed by descriptor set binds, then geometry (VBO/IBO) binds.
 		 *
+		 * @pre distance is finite and not negative (checked in Debug only; otherwise see distanceKey()).
 		 * @param renderList A reference to a render list.
 		 * @param distance The distance of the renderable from the camera.
 		 * @param renderableInstance A pointer to the renderable instance.
@@ -155,6 +255,11 @@ namespace EmEn::Scenes
 		void
 		createStateSorted (List & renderList, float distance, const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
 		{
+			if constexpr ( IsDebug )
+			{
+				checkDistance(distance);
+			}
+
 			const auto * renderable = renderableInstance->renderable();
 
 			/* Pipeline identity: hash instance flags that affect shader/pipeline selection. */
@@ -189,8 +294,8 @@ namespace EmEn::Scenes
 				}
 			}
 
-			/* Quantized distance: front-to-back for early-Z, clamped to 16 bits. */
-			const auto quantizedDistance = static_cast< uint64_t >(std::min(distance * DistanceMultiplier, static_cast< float >(UINT16_MAX)));
+			/* Quantized distance: front-to-back for early-Z, clamped to 16 bits (a NaN or an infinity is the farthest). */
+			const auto quantizedDistance = std::min(distanceKey(distance), uint64_t{UINT16_MAX});
 
 			/* Compose the 64-bit sort key. */
 			const uint64_t sortKey =
@@ -208,11 +313,39 @@ namespace EmEn::Scenes
 
 	private :
 
-		static constexpr auto DistanceMultiplier{1000.0F};
+		/**
+		 * @brief Reports a distance outside the contract of the create functions (Debug only).
+		 * @param distance The distance from the camera.
+		 */
+		static
+		void
+		checkDistance (float distance) noexcept
+		{
+			/* NOTE: Written so that a NaN fails it (every comparison with a NaN is false). */
+			if ( !(distance >= 0.0F) || !(distance < MaxDistance) ) [[unlikely]]
+			{
+				TraceError{ClassId} << "Distance " << distance << " is negative, not finite or past the key's range: the batch gets the farthest (or the nearest) key.";
+			}
+		}
 
 			const std::shared_ptr< const Graphics::RenderableInstance::Abstract > m_renderableInstance;
 			const Base::Math::CartesianFrame< float > * m_worldCoordinates{nullptr};
 			const uint32_t m_subGeometryIndex;
 			const uint32_t m_LODLevel{0};
 	};
+
+	/* NOTE: The key order, proven at compile time by every compiler. Until 2026-12-15 the translucent lists negated
+	 * the distance and converted it to uint64_t: undefined behaviour, back to front on x86-64 only by accident. */
+	static_assert(RenderBatch::distanceKey(2.0F) == 2000);
+	static_assert(RenderBatch::distanceKey(0.5F) < RenderBatch::distanceKey(2.0F));
+	static_assert(RenderBatch::distanceKey(0.0F) == 0);
+	static_assert(RenderBatch::distanceKey(-1.0F) == 0);
+	static_assert(RenderBatch::distanceKey(RenderBatch::MaxDistance) == RenderBatch::FarthestDistanceKey);
+	static_assert(RenderBatch::distanceKey(9.9e14F) < RenderBatch::FarthestDistanceKey);
+	static_assert(RenderBatch::distanceKey(std::numeric_limits< float >::infinity()) == RenderBatch::FarthestDistanceKey);
+	static_assert(RenderBatch::distanceKey(std::numeric_limits< float >::quiet_NaN()) == RenderBatch::FarthestDistanceKey);
+	static_assert(RenderBatch::backToFrontKey(50.0F) < RenderBatch::backToFrontKey(10.0F));
+	static_assert(RenderBatch::backToFrontKey(10.0F) < RenderBatch::backToFrontKey(0.5F));
+	static_assert(RenderBatch::backToFrontKey(0.0F) == std::numeric_limits< uint64_t >::max());
+	static_assert(RenderBatch::backToFrontKey(std::numeric_limits< float >::quiet_NaN()) < RenderBatch::backToFrontKey(1.0e12F));
 }

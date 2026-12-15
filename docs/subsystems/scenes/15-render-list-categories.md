@@ -60,7 +60,34 @@ installed those pixels are opaque black, never garbage. See [`@Scenes/Loaders/AG
 2. `renderable->requiresGrabPass(layerIndex)` → TranslucentGB/TranslucentGBLighted
 3. Otherwise → Translucent/TranslucentLighted
 
+**Sort keys** (`Scenes/RenderBatch.hpp`). A render list is a `std::multimap< uint64_t, RenderBatch >`, drawn in
+ascending key order; equal keys keep their insertion order. Three functions build the key:
+
+| Function | Lists | Key |
+|---|---|---|
+| `RenderBatch::createStateSorted()` | standard opaques | pipeline \| material \| geometry \| `min(distanceKey(d), 65535)` |
+| `RenderBatch::create()` | special opaques, `Shadows`, the ray-tracing opaque lists | `distanceKey(d)`: front to back |
+| `RenderBatch::createBackToFront()` | the four translucent lists | `backToFrontKey(d)` = `UINT64_MAX − distanceKey(d)`: back to front |
+
+`distanceKey()` is `constexpr` and never converts a value out of range: one unit per millimetre
+(`DistanceMultiplier`), a distance of zero or below gives 0, and a NaN, an infinity or a distance from `MaxDistance`
+(10^15 m) gives `FarthestDistanceKey` (2^63). A translucent with a non-finite distance is therefore drawn first, an
+opaque one last. The distance is a `@pre` of the three create functions (finite, not negative), checked in Debug only
+(`checkDistance()`, a `TraceError`): it is a per-object, per-frame path. `static_assert`s after the class prove the
+order on every compiler that builds the header.
+
+⚠️ **Until 2026-12-15 the translucent lists negated the distance** (`create(list, distance * -1.0F, …)`) and the key
+was `static_cast< uint64_t >(distance * 1000)`: converting a negative float to an unsigned integer is undefined
+behaviour ([conv.fpint]). x86-64 (GCC, clang) converts through the SIGNED instruction (`cvttss2si`) and got the back
+to front order by accident; arm64 (`fcvtzu`, Apple silicon included) saturates to 0, so every translucent key was 0
+and the lists came out in octree-walk order. Proof of the mechanism: clang 19 `-O2` code generation for
+`arm64-apple-macos14`, `aarch64-linux-gnu` and `x86_64-pc-windows-msvc`, and UBSan `-fsanitize=float-cast-overflow`
+on a standalone copy of the key (`-2000 is outside the range of representable values of type 'unsigned long'`). The
+wrong order was never captured on screen on macOS; the owner judged the mechanism proven (2026-12-15). Trap:
+`docs/caution-points.md` § *Scenes — a render list's sort key*.
+
 **Code references:**
+- `RenderBatch.hpp` — `distanceKey()`, `backToFrontKey()`, `create()`, `createBackToFront()`, `createStateSorted()`
 - `Scene.hpp` — Constants and `m_renderLists` array (7 elements)
 - `Scene.rendering.cpp:insertIntoRenderLists()` — 3-way dispatch
 - `Scene.rendering.cpp:populateRenderLists()` — Clear and populate all 6 non-shadow lists

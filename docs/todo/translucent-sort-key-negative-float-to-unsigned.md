@@ -34,7 +34,16 @@ truncated value cannot be represented). What each platform does with it:
 
 A sanitizer sees it: clang's `-fsanitize=float-cast-overflow` reports the conversion.
 
-## What remains
+## Status 2026-12-15 — fixed on Linux, not committed
+
+Owner decisions (2026-12-15): the fix is "`KeyMax − quantized distance`" (`RenderBatch::backToFrontKey()`); a NaN, an
+infinity or a too-large distance maps to the farthest key in the three key functions; the mechanism proof (code
+generation for arm64 / x86-64 and UBSan) is enough, with no capture of the defect before the fix. Done: scenes doc 15
+§ Sort keys, caution points § *Scenes — a render list's sort key*, ledger row of 2026-12-15. Remaining: the peers
+(macOS: the `static_assert`s under AppleClang and a scene with overlapping translucents, now back to front; Windows:
+the `static_assert`s under MSVC `/W4 /WX`, Release and Debug), then delete this item.
+
+## What remains (as written on 2026-12-01)
 
 1. Prove it: a scene with overlapping translucent surfaces at different distances, captured on Linux and on the
    macOS peer, compared. A capture of the order (a debug list of the keys) is stronger than the image.
