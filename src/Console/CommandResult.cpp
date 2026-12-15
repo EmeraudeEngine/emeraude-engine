@@ -28,9 +28,15 @@
 
 /* STL inclusions. */
 #include <iterator>
+#include <memory>
+#include <optional>
+#include <utility>
 
 /* Local inclusions. */
+#include "Console/Output.hpp"
+#include "CoreTypes.hpp"
 #include "Deferral.hpp"
+#include "Logging/Severity.hpp"
 
 namespace EmEn::Console
 {

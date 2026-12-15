@@ -55,7 +55,6 @@
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/Abstract.hpp"

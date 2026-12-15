@@ -88,7 +88,6 @@
 #include "PixelFactory/StreamIO.hpp"
 #include "PixelFactory/Types.hpp"
 #include "PrimaryServices.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "SceneData.hpp"
 #include "Scenes/Loaders/Interface.hpp"

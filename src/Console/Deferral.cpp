@@ -29,6 +29,9 @@
 /* STL inclusions. */
 #include <utility>
 
+/* Local inclusions. */
+#include "Console/CommandResult.hpp"
+
 namespace EmEn::Console
 {
 	Deferral::Deferral (std::shared_ptr< DeferralState > state) noexcept

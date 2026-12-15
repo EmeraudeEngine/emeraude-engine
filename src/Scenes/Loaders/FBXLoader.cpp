@@ -71,7 +71,6 @@
 #include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/StreamIO.hpp"
 #include "PixelFactory/Types.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "SceneData.hpp"
 #include "Scenes/Loaders/LoaderOptions.hpp"

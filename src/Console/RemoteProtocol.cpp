@@ -26,9 +26,20 @@
 
 #include "RemoteProtocol.hpp"
 
+/* STL inclusions. */
+#include <span>
+#include <utility>
+#include <vector>
+
+/* Third-party inclusions. */
+#include "json/json.h"
+
 /* Local inclusions. */
+#include "Console/Output.hpp"
+#include "CoreTypes.hpp"
 #include "FastJSON.hpp"
 #include "IO/IO.hpp"
+#include "Logging/Severity.hpp"
 #include "String.hpp"
 
 namespace EmEn::Console::RemoteProtocol

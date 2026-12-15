@@ -104,7 +104,6 @@
 #include "Overlay/Manager.hpp"
 #include "PostProcessStack.hpp"
 #include "PrimaryServices.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Saphir/Program.hpp"
 #include "SceneRenderTarget.hpp"

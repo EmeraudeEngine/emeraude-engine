@@ -130,7 +130,7 @@ namespace EmEn::Console::MCP
 		std::string
 		programWord (const std::string & path) noexcept
 		{
-			const auto plain = std::all_of(path.cbegin(), path.cend(), [] (char character) {
+			const auto plain = std::ranges::all_of(path, [] (char character) {
 				return ( character >= 'a' && character <= 'z' ) || ( character >= 'A' && character <= 'Z' ) || ( character >= '0' && character <= '9' ) ||
 					character == '/' || character == '\\' || character == ':' || character == '.' || character == '_' || character == '-' || character == '+';
 			});

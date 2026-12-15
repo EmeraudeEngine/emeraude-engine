@@ -55,7 +55,6 @@
 #include "Math/Base.hpp"
 #include "MultiLayerMeshResource.hpp"
 #include "PrimaryServices.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/Loaders/GLTFLoader.hpp"
 #include "Scenes/Loaders/SceneData.hpp"

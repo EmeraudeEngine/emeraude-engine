@@ -110,7 +110,6 @@
 #include "PixelFactory/Reduction.hpp"
 #include "PixelFactory/Types.hpp"
 #include "PrimaryServices.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
