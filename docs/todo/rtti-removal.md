@@ -119,12 +119,18 @@ a `const Base::Any &`; the reads already went through `Base::anyValue< T >()` (n
 
 ### Verification and flip
 
-- [ ] Configure with `-DEMERAUDE_DISABLE_RTTI=On`, build the whole cascade (Linux first), base
-      unit tests green, Vulkan validation layers ON for the runtime check.
+- [x] Linux, 2026-12-15 (GCC 14 Release, engine `develop@121abc83` + the testbed's trait accessors): the whole
+      cascade builds and links with `-DEMERAUDE_DISABLE_RTTI=On`; the base suite built without RTTI passes
+      2947 / 2947; the no-RTTI binary runs eight testbed demos with the validation layer loaded, 0 `VUID-`,
+      0 `[Error]`, and matches the RTTI binary (same pickups, boarding, reload, flashlight state; `asset-loader`
+      capture mean identical to the bit). Sizes and symbols (`nm`): `libEmeraude.so` 78.33 MB → 77.22 MB,
+      `_ZTI` 2908 → 1316 (exported 857 → 16 — what remains comes from the statically linked third-party
+      libraries, not yet attributed one by one), `_ZTS` 2912 → 1307; the testbed executable 5.85 → 5.56 MB,
+      `_ZTI` 616 → 0.
 - [ ] Windows build: `/GR-` turns every leftover `dynamic_cast`/`typeid` on a polymorphic type
       into **C4541**, an error under `/WX` — it is the residue detector. macOS after.
-- [ ] Measure before/after: binary size of `libemeraude-engine` and `projet-alpha`, count of
-      `_ZTS*`/`_ZTI*` symbols (`nm`), and a frame-time A/B on a skeletal scene (Group A hot path).
+- [ ] A frame-time A/B on a skeletal scene (Group A hot path: `skeletalData()` replaced a `dynamic_cast` per
+      skinned instance) — Release, before = an engine tree before `fd163e39`, recorded in the run database.
 - [ ] Docs before deletion: `docs/cpp-conventions.md` (forbidden constructs and their
       replacements), the `docs/subsystems/` topic files of scenes, scenes-loaders
       (`03-implemented-loaders/03-fbxloader.md:121`), resources and graphics; projet-alpha's
