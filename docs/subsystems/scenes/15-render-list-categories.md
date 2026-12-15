@@ -74,7 +74,10 @@ ascending key order; equal keys keep their insertion order. Three functions buil
 (10^15 m) gives `FarthestDistanceKey` (2^63). A translucent with a non-finite distance is therefore drawn first, an
 opaque one last. The distance is a `@pre` of the three create functions (finite, not negative), checked in Debug only
 (`checkDistance()`, a `TraceError`): it is a per-object, per-frame path. `static_assert`s after the class prove the
-order on every compiler that builds the header.
+order on every compiler that builds the header — verified 2026-12-15 under GCC 14, Apple clang (macOS, Apple M6:
+the cascade builds, `particles` draws as on Linux) and MSVC 19.44 `/W4 /WX` (Release and Debug; the NaN is tested by
+its bits: MSVC's constant evaluator answers TRUE to an ordered comparison with a NaN — caution points § *MSVC's
+constant evaluator answers TRUE to an ordered comparison with a NaN*).
 
 ⚠️ **Until 2026-12-15 the translucent lists negated the distance** (`create(list, distance * -1.0F, …)`) and the key
 was `static_cast< uint64_t >(distance * 1000)`: converting a negative float to an unsigned integer is undefined

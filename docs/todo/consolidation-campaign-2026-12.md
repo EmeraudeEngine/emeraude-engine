@@ -40,9 +40,16 @@ The freeze does not apply to a DEFECT, whether it is already in progress or foun
 
 ## Lots, in order (owner decision)
 
+**Closed so far** (2026-12-15): the RTTI chain — base `rtti-free-observer-payload` (the default of
+`EMERAUDE_DISABLE_RTTI` is `On`), engine `rtti-removal`, projet-alpha `actor-trait-queries-without-rtti`
+(`docs/cpp-conventions.md` § No Run-Time Type Information; run `2026-12-15-multi-rtti-free-cascade-validation`);
+`translucent-sort-key-negative-float-to-unsigned` (lot B1). Parked by the owner: base
+`drop-the-monotonic-block-arena-at-macos-14`.
+
 **B — undefined behaviour and synchronization in the renderer**
 
-1. `translucent-sort-key-negative-float-to-unsigned`: undefined behaviour, probably visible on arm64.
+1. ~~`translucent-sort-key-negative-float-to-unsigned`~~ — closed 2026-12-15 (engine `35df4cba` + MSVC hotfix
+   `fd5aa428`, verified on the three OS; scenes doc 15 § Sort keys).
 2. `gpu-data-rewritten-under-frames-in-flight`: the animated textures, the grab pass, `clearTextureSet()`, the overlay
    surfaces.
 3. `queue-waitidle-holds-the-device-lock`: measure first.

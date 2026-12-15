@@ -1127,8 +1127,9 @@ sat on one).
 > **AnimatedTexture path:** `AnimatedTexture2D` now pre-creates one
 > `VK_IMAGE_VIEW_TYPE_2D` view per layer (in addition to the main 2D_ARRAY
 > view). `SceneMetaData::rebuild` walks `m_textureRegistrationCache` each
-> frame, detects textures with `frameCount() > 1` via `dynamic_cast` to
-> `AnimatedTexture2D`, computes the current frame from `Scene::lifetimeMS()`,
+> frame, detects textures with `frameCount() > 1` (the resource read as an
+> `AnimatedTexture2D` through `ResourceTrait::as< T >()` in `BindlessTextureManager.cpp`, a `dynamic_cast` until
+> 2026-12-15), computes the current frame from `Scene::lifetimeMS()`,
 > and refreshes the bindless slot via `updateTexture2DFromDescriptorInfo`. ⚠️ UPDATE_AFTER_BIND does NOT
 > make this invisible to frames already submitted: a frame pending on the GPU reads the newer view (measured for the
 > IBL slots, 2026-11-03: graphics doc 06-6 § Reserved Slots; the IBL now has one group per frame). Animation in
@@ -5911,7 +5912,8 @@ II, CP.20); the callers write `const auto deviceLock = device->lockAccess();`. A
 >   .cpp is enough). The audit of the existing ones: engine item `rtti-key-function-audit`.
 > - A tag check (`isComponent(ClassId)`) does not save a dynamic_cast that follows it. History (2026-12-15, RTTI removal
 >   group B): no cast follows any more — `isComponent< T >()` compares the per-leaf `classUID()` (an FNV1a integer,
->   the same in every image) and `static_cast`s; the engine has no `dynamic_cast` left (item `rtti-removal`).
+>   the same in every image) and `static_cast`s; the engine has no `dynamic_cast` left and builds without RTTI by
+>   default (`docs/cpp-conventions.md` § No Run-Time Type Information).
 > - ⚠️ The root cause is wider than key functions (2026-10-12): the next entry.
 
 ### macOS: typeid, std::any and dynamic_cast across the engine boundary — EMEN_API is default visibility on macOS (2026-10-12)

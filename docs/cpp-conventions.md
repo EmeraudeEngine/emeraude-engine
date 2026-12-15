@@ -351,6 +351,37 @@ std::shared_ptr<Texture> getTexture(const std::string& name)
 
 ---
 
+## No Run-Time Type Information (owner goal 2026-09-08; the default since 2026-12-15)
+
+The cascade builds without RTTI as it builds without exceptions: emeraude-base's `EMERAUDE_DISABLE_RTTI` is `On` by
+default since 2026-12-15 (`-fno-rtti` / `/GR-`). The forbidden constructs and their general replacements are the
+base's table (`emeraude-base/docs/error-handling.md` § RTTI); the engine's type-identity contracts are these:
+
+| Need | The engine's contract |
+|---|---|
+| Narrow an interface to a mixin it may also be (a cross-cast) | A **virtual accessor on the interface**, `nullptr` by default, overridden by the concrete class with `return this;`, both non-const and const forms: `Renderable::Abstract::skeletalData()`, `Vulkan::TextureInterface::asResource()` / `asRenderTarget()`, `RenderTarget::Abstract::asTexture()`, `AVConsole::AbstractVirtualDevice::asRenderTarget()`, `Ground/SeaLevelInterface::asRenderable()`, `Material::Component::Interface::asTexture()`, `ViewMatricesInterface::asCascaded()`, `CollisionModelInterface::asTriangleMesh()`. A `shared_ptr` to the result is the ALIASING constructor on the owner's pointer (`Scene::renderableOf()`), never a second ownership. |
+| Down-cast to a concrete class | An exact-type witness: `Component::Abstract::as< T >()` / `isComponent< T >()`, `AbstractEntity::getComponent< T >()` / `getComponentsOfType< T >()` / `as< T >()`, `ResourceTrait::as< T >()`. They compare `classUID()` and `T::getClassUID()` (= `Base::Hash::FNV1a(T::ClassId)`, compile time), then `static_cast`. **`T` must be `final`** (`requires std::is_final_v< T >`): a request for an abstract class is a compile error, never an is-a answer (owner decision 2026-12-15); an is-a query gets an explicit accessor. |
+| Identify a component in a notification | `classUID()` is per LEAF; `Component::Abstract::is(id)` (final) accepts the leaf id AND the family id `Component::Abstract::getClassUID()` (FNV1a("Component")), which `Node::onNotification()` / `AbstractEntity::onNotification()` use to recognise any component. A new component is `final`, declares `ClassId`, `getClassUID()` and the `classUID()` override (`docs/subsystems/scenes/07-development-patterns.md` § Creating a New Component). |
+| Key a map by type | `FNV1a(T::ClassId)`: `Resources::AbstractServiceProvider::containerKey< T >()`. Two resource types with one `ClassId` would alias one container: `Resources::Manager::registerContainer< T >()` refuses the second with a fatal trace and the service does not start. |
+
+Traps:
+- **`typeid(T)` of a static type is an error too** under GCC / Clang `-fno-rtti` (MSVC accepts it under `/GR-`).
+- **Never replace a cross-cast by a `static_cast`**: `Abstract *` → `SkeletalDataTrait *` are unrelated subobjects (UB
+  that "works" until the layout changes). Never a flag plus an unchecked cast either.
+- **A Linux-only green build proves nothing for `std::any`** (libstdc++ compiles it without RTTI, MSVC refuses `<any>`
+  under `/GR-`); `/GR-` turns any leftover `dynamic_cast` / polymorphic `typeid` into C4541 under `/WX`: the Windows
+  build is the residue detector.
+- **A consumer's own code** compiled with `${EMERAUDE_COMPILE_OPTIONS}` gets `-fno-rtti` too; a third-party header
+  that needs RTTI (an API passing `std::type_info`) takes a per-file `-frtti` on GCC / Clang
+  (`emeraude-base/docs/integration.md` § Options).
+- Cost: the group A accessor costs 7 ns per visual where the cross-cast cost 12 to 16 ns
+  (`docs/rundb/2026-12-15-i9-14900k-rtti-group-a-skeletal-dispatch.md`); the engine library lost 1.1 MB and the
+  testbed executable every `_ZTI` symbol (validation: `docs/rundb/2026-12-15-multi-rtti-free-cascade-validation.md`).
+- Key functions and the macOS cross-image typeinfo: `docs/todo/rtti-key-function-audit.md`, `docs/caution-points.md`
+  § macOS: typeid, std::any and dynamic_cast across the engine boundary.
+
+---
+
 ## Initialization
 
 ### Use Brace Initialization with Default Values
