@@ -31,8 +31,9 @@
 
 /* STL inclusions. */
 #include <algorithm>
-#include <cassert>
 #include <array>
+#include <cassert>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -59,6 +60,7 @@
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/Sampler.hpp"
 #include "Vulkan/ShaderModule.hpp"
+#include "Vulkan/Sync/Fence.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 #include "Vulkan/TextureInterface.hpp"
 #include "Vulkan/Types.hpp"
@@ -407,10 +409,34 @@ void main ()
 		: m_device{device},
 		m_shaderManager{&shaderManager}
 	{
+		const Base::MutexLock lock{m_submitAccess};
 
+		m_submitFence = std::make_unique< Vulkan::Sync::Fence >(m_device, 0);
+		m_submitFence->setIdentifier(ClassId, "Submit", "Fence");
+
+		if ( !m_submitFence->createOnHardware() )
+		{
+			Tracer::error(ClassId, "Unable to create the submission fence: every bake will be refused !");
+
+			m_submitFence = nullptr;
+		}
 	}
 
 	IBLBaker::~IBLBaker () = default;
+
+	bool
+	IBLBaker::submitAndWait (const Vulkan::Queue & queue, const Vulkan::CommandBuffer & commandBuffer) const noexcept
+	{
+		const Base::MutexLock lock{m_submitAccess};
+
+		if ( m_submitFence == nullptr )
+		{
+			return false;
+		}
+
+		/* The device lock is held by the submission only, never during the GPU wait (vulkan doc 27). */
+		return (*m_submitFence).reset() && queue.submit(commandBuffer, Vulkan::SynchInfo{}.withFence(m_submitFence->handle())) && m_submitFence->wait();
+	}
 
 	bool
 	IBLBaker::generateBRDFLut (const IBLTexture & lut) const
@@ -583,7 +609,7 @@ void main ()
 
 		auto * queue = m_device->getGraphicsQueue(Vulkan::QueuePriority::High);
 
-		if ( queue == nullptr || !queue->submit(*commandBuffer) || !queue->waitIdle() )
+		if ( queue == nullptr || !this->submitAndWait(*queue, *commandBuffer) )
 		{
 			Tracer::error(ClassId, "Failed to submit the BRDF LUT bake !");
 
@@ -979,7 +1005,7 @@ void main ()
 
 		auto * queue = m_device->getGraphicsQueue(Vulkan::QueuePriority::High);
 
-		if ( queue == nullptr || !queue->submit(*m_commandBuffer) || !queue->waitIdle() )
+		if ( queue == nullptr || !this->submitAndWait(*queue, *m_commandBuffer) )
 		{
 			Tracer::error(ClassId, "Failed to submit the environment IBL bake !");
 
@@ -1084,7 +1110,7 @@ void main ()
 
 			auto * queue = m_device->getGraphicsQueue(Vulkan::QueuePriority::High);
 
-			if ( queue == nullptr || !queue->submit(commandBuffer) || !queue->waitIdle() )
+			if ( queue == nullptr || !this->submitAndWait(*queue, commandBuffer) )
 			{
 				return;
 			}

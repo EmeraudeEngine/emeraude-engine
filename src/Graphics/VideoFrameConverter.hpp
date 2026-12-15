@@ -32,20 +32,26 @@
 #include <memory>
 #include <vector>
 
-/* Local inclusions. */
-#include "Vulkan/Image.hpp"
+/* Third-party inclusions. */
+#include "volk.h"
 
 namespace EmEn
 {
 	namespace Vulkan
 	{
 		class Device;
+		class Image;
 		class ImageView;
 		class DescriptorSetLayout;
 		class DescriptorPool;
 		class DescriptorSet;
 		class PipelineLayout;
 		class ComputePipeline;
+
+		namespace Sync
+		{
+			class Fence;
+		}
 	}
 
 	namespace Saphir
@@ -68,6 +74,10 @@ namespace EmEn::Graphics
 	 *
 	 * The M3 encode session copies these planes into the multi-planar
 	 * VIDEO_ENCODE_SRC image (aspects PLANE_0 / PLANE_1).
+	 *
+	 * @note One thread at a time (the recorder's encoding thread, or a console self-test on its own instance): every
+	 * submission waits for its OWN fence (m_submitFence), outside the device lock, never for the whole queue
+	 * (vulkan doc 27 § One-shot submissions wait for their own fence).
 	 *
 	 * @version 0.8.52
 	 */
@@ -175,6 +185,7 @@ namespace EmEn::Graphics
 
 			std::shared_ptr< Vulkan::Device > m_device;
 			Saphir::ShaderManager * m_shaderManager{nullptr};
+			std::unique_ptr< Vulkan::Sync::Fence > m_submitFence;
 			std::shared_ptr< Vulkan::Image > m_lumaImage;
 			std::shared_ptr< Vulkan::ImageView > m_lumaView;
 			std::shared_ptr< Vulkan::Image > m_chromaImage;

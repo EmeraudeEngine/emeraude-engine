@@ -169,8 +169,8 @@ frame signals — never a later submit on "a graphics queue". The RushMaker did 
 and its videos stepped back 3-4 frames whenever the GPU ran behind (`docs/caution-points.md`
 § *RushMaker stepped back 3-4 frames*). The one-shot callers that submit then wait for their own work
 (transfers, bakes) are fine. ⚠️ `Queue::waitIdle()` holds the DEVICE-wide mutex for the whole wait,
-blocking every submit and present on every queue meanwhile (item
-`docs/todo/queue-waitidle-holds-the-device-lock.md`).
+blocking every submit and present on every queue meanwhile: such a caller waits for its OWN fence instead, outside
+the lock (`27-one-shot-submissions-wait-for-their-own-fence.md`, 2026-12-15).
 
 **Abandoning a frame is not free.** Once a semaphore has been signaled, something must wait on
 it exactly once. `Queue::submit(const SynchInfo &)` is the engine contract for that: a

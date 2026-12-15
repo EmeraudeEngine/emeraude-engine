@@ -48,6 +48,11 @@ namespace EmEn
 		class PipelineLayout;
 		class ComputePipeline;
 		class CommandBuffer;
+
+		namespace Sync
+		{
+			class Fence;
+		}
 	}
 
 	namespace Saphir
@@ -321,6 +326,9 @@ namespace EmEn::Graphics
 
 			std::shared_ptr< Vulkan::Device > m_device;
 			Saphir::ShaderManager * m_shaderManager;
+			/** @brief Waited by the one-shot submissions (create(), selfTest()) instead of the queue, outside the device
+			 * lock (vulkan doc 27); one of them at a time, on the thread that owns the instance. */
+			std::unique_ptr< Vulkan::Sync::Fence > m_submitFence;
 			OceanWaveParameters m_parameters;
 			std::shared_ptr< Vulkan::Image > m_spectrumImage;
 			std::array< std::shared_ptr< Vulkan::Image >, 2 > m_fieldImages;

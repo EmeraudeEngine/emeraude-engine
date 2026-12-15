@@ -63,6 +63,7 @@
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/ShaderStorageBufferObject.hpp"
+#include "Vulkan/Sync/Fence.hpp"
 #include "Vulkan/Types.hpp"
 
 namespace EmEn::Graphics::Compute
@@ -270,6 +271,9 @@ void main()
 		std::unique_ptr< Vulkan::DescriptorSet > descriptorSet;
 		std::shared_ptr< Vulkan::CommandPool > commandPool;
 		std::unique_ptr< Vulkan::CommandBuffer > commandBuffer;
+		/* Waited by every scan instead of the queue, outside the device lock (vulkan doc 27); one scan at a time, like
+		 * the command buffer it serves. */
+		std::unique_ptr< Vulkan::Sync::Fence > submitFence;
 
 		/* Computed bounds in view space. */
 		std::array< float, 3 > boundsMin{0.0F, 0.0F, 0.0F};
@@ -765,6 +769,17 @@ void main()
 		}
 
 		d.commandBuffer = std::make_unique< Vulkan::CommandBuffer >(d.commandPool, true);
+
+		d.submitFence = std::make_unique< Vulkan::Sync::Fence >(d.device, 0);
+		d.submitFence->setIdentifier(ClassId, "Submit", "Fence");
+
+		if ( !d.submitFence->createOnHardware() )
+		{
+			Tracer::error(ClassId, "Failed to create the submission fence !");
+
+			return false;
+		}
+
 		d.prepared = true;
 
 		TraceInfo{ClassId} << "GPU XRay prepared successfully.";
@@ -850,8 +865,8 @@ void main()
 		auto gpuStart = std::chrono::steady_clock::now();
 
 		auto * queue = d.device->hasComputeQueues() ? d.device->getComputeQueue(Vulkan::QueuePriority::High) : d.device->getGraphicsQueue(Vulkan::QueuePriority::High);
-		static_cast< void >(queue->submit(*d.commandBuffer));
-		static_cast< void >(queue->waitIdle());
+		/* Our own fence, waited outside the device lock (vulkan doc 27); no wait on a refused submission. */
+		static_cast< void >((*d.submitFence).reset() && queue->submit(*d.commandBuffer, Vulkan::SynchInfo{}.withFence(d.submitFence->handle())) && d.submitFence->wait());
 
 		auto gpuEnd = std::chrono::steady_clock::now();
 		auto gpuMs = std::chrono::duration_cast< std::chrono::milliseconds >(gpuEnd - gpuStart).count();
@@ -986,8 +1001,7 @@ void main()
 
 			static_cast< void >(d.commandBuffer->end());
 
-			static_cast< void >(queue->submit(*d.commandBuffer));
-			static_cast< void >(queue->waitIdle());
+			static_cast< void >((*d.submitFence).reset() && queue->submit(*d.commandBuffer, Vulkan::SynchInfo{}.withFence(d.submitFence->handle())) && d.submitFence->wait());
 			static_cast< void >((*d.commandBuffer).reset());
 
 			/* Readback: bulk memcpy packed bits from staging. */

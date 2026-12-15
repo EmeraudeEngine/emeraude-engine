@@ -40,6 +40,7 @@
 
 /* Local inclusions for usages. */
 #include "Mutex.hpp"
+#include "ThreadSafety.hpp"
 
 namespace EmEn::Vulkan
 {
@@ -51,7 +52,13 @@ namespace EmEn::Vulkan
 	class DescriptorSetLayout;
 	class Device;
 	class PipelineLayout;
+	class Queue;
 	class TextureInterface;
+
+	namespace Sync
+	{
+		class Fence;
+	}
 }
 
 namespace EmEn::Saphir
@@ -386,6 +393,18 @@ vec3 faceDirection (uint face, vec2 st)
 
 		private:
 
+			/**
+			 * @brief Submits a recorded command buffer and waits for the baker's OWN fence, outside the device lock
+			 * (vulkan doc 27 § One-shot submissions wait for their own fence), never for the whole queue.
+			 * @note Thread-safe: the fence is guarded by m_submitAccess (the LUT is baked on the thread that builds the
+			 * renderer, the environments on the logic thread).
+			 * @param queue The queue to submit to.
+			 * @param commandBuffer A reference to an ended command buffer.
+			 * @return bool True when the work completed on the GPU.
+			 */
+			[[nodiscard]]
+			bool submitAndWait (const Vulkan::Queue & queue, const Vulkan::CommandBuffer & commandBuffer) const noexcept;
+
 #ifdef EMERAUDE_DEBUG_IBL_FACES
 			/**
 			 * @brief Debug: reads back every mip of a baked texture and writes tonemapped
@@ -408,5 +427,9 @@ vec3 faceDirection (uint face, vec2 st)
 			std::unique_ptr< Vulkan::CommandBuffer > m_commandBuffer;
 			/** @brief Guards the creation of the environment pipelines (ensureEnvironmentPipelines()). */
 			mutable Base::Mutex m_pipelinesAccess;
+			/** @brief Guards the submission fence (submitAndWait()). */
+			mutable Base::Mutex m_submitAccess;
+			/** @brief Waited by every bake instead of the queue (vulkan doc 27); nullptr if its creation failed. */
+			std::unique_ptr< Vulkan::Sync::Fence > m_submitFence EMEN_GUARDED_BY(m_submitAccess);
 	};
 }

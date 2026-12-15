@@ -15,7 +15,7 @@
 	ENTITIES (services, sub-services, threads), DEPS, EVENTS (the ordered run), STATIONS / SYNCS (the metro), FLOWS,
 	NOTES. A change to a start or terminate order, a loop, a stop path, a thread, a lock / queue / fence between
 	threads, a dependency, or a service's structure updates that data in the same session. Code references are
-	SYMBOLS (file + function), never line numbers. Written from the code on 2026-11-28 (engine develop + working tree).
+	SYMBOLS (file + function), never line numbers. Written from the code on 2026-12-15 (engine develop + working tree).
 	The update procedure, its checker (every id, reference, file and symbol) and its screenshots: the `engine-schemas`
 	skill of projet-alpha (.claude/skills/engine-schemas/, plan sheet plans/lifecycle-map.md).
 -->
@@ -251,7 +251,7 @@
 		<h1>Emeraude Lifecycle Map</h1>
 		<p class="muted">One run of the engine, every service and thread in it, who depends on whom, who waits for whom, and
 			what each service holds inside. Pick anything in one view: it stays selected in the others and its details open
-			beside it. Written from the code on 2026-11-28; references are symbols, search them.</p>
+			beside it. Written from the code on 2026-12-15; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -568,7 +568,7 @@ const SYNCS = [
 	["netq", "S6", "Completed transfers and requests", "mutex + events vector, dispatched on the main thread", ["c-p5", "c-m5"], ["netmanager", "apiclient", "threadpool", "t-main"], "Pool workers finish transfers / requests and queue events; dispatchCompleted() runs the observers on the main thread.", "", []],
 	["frontier", "S7", "Upload frontier", "Vulkan timeline semaphores (GPU wait only)", ["c-p3", "c-r6"], ["transfer", "renderer", "threadpool", "t-render"], "Every upload publishes a timeline point per queue; each submit (frame, shadows, RTT, sky, AS builds) waits on the frontier on the GPU. The CPU never waits. The TransferManager lock serializes uploads from loaders, pool and render.", "Each write of an object also waits for that object's pending writes.", ["docs/todo/rt-device-lost-game-logic.md: BLAS builds racing uploads (not reproduced since the frontier)"]],
 	["fence", "S8", "Frame-slot fence", "VkFence per frame in flight + semaphores", ["c-r1", "c-r6"], ["renderer", "t-render"], "beginFrame() waits the slot's fence (60 s → device lost), which also retires the slot's captures, recorder frames and staging buffers. Image-available semaphore per slot, present semaphore per swap-chain image; shadow maps and render-to-textures signal semaphores the main submit waits.", "The frame slot and the image are acquired BEFORE taking the scene lock (a past 60 s deadlock).", []],
-	["device", "S9", "Logical-device access", "std::mutex in Device::lockAccess()", ["c-r6", "c-p2"], ["renderer", "transfer", "threadpool", "t-render", "t-main"], "Serializes every queue submit, present and waitIdle, whatever thread issues them (render, upload workers, main's deleteScene).", "", []],
+	["device", "S9", "Logical-device access", "std::mutex in Device::lockAccess()", ["c-r6", "c-p2"], ["renderer", "transfer", "threadpool", "t-render", "t-main"], "Serializes every queue submit, present and waitIdle, whatever thread issues them (render, upload workers, the recorder's encoding thread, main's deleteScene). Queue::waitIdle() keeps it for the whole GPU wait, blocking every other queue meanwhile; a BLAS build still waits for every transfer queue that way (docs/todo/blas-build-waits-transfer-queues-under-device-lock.md, a stall, not a race).", "Never wait for the GPU under it: a one-shot job (bake, conversion, readback) submits with its own fence and waits for that fence outside the lock (vulkan doc 27, 2026-12-15).", []],
 	["surface", "S10", "Native-surface lock (Wayland)", "recursive_mutex Window::lockNativeSurface()", ["c-r6", "c-m1"], ["window", "t-render", "t-main"], "The rendering thread holds it around present and swap-chain creation; the main thread around the event dispatch. On the main thread nothing but GLFW and event recording runs under it; events are delivered after the release.", "", ["docs/todo/wayland-surface-lost-protocol-error.md (in progress): this lock is the fix"]],
 	["redraw", "S11", "Redraw gate (OnDemand)", "condition_variable_any + m_pendingFrames budget", ["c-m6", "c-r1"], ["t-render", "overlay", "scenes"], "Any thread calls requestRedraw() (budget = frames in flight); the rendering thread waits on the condition with its stop token only in OnDemand mode without an active scene. Renderer::owesFrames() (capture, recording, swap-chain to recreate) also opens it.", "", []],
 	["wake", "S12", "Main-loop wake-ups", "atomic deadline + glfwPostEmptyEvent", ["c-m5", "c-m1"], ["platform", "input", "t-main"], "scheduleMainLoopCycle(delay) stores a deadline (last call wins) that bounds waitSystemEvents(); wakeUpEventsLoop() posts an empty event from any thread (shader failures, immediate requests).", "", []],

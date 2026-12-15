@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <cstring>
 #include <ios>
+#include <span>
 #include <string>
 
 /* Local inclusions. */
@@ -43,6 +44,7 @@
 #include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/Queue.hpp"
+#include "Vulkan/Sync/Fence.hpp"
 #include "Vulkan/Types.hpp"
 #include "Vulkan/Utility.hpp"
 
@@ -217,6 +219,19 @@ namespace EmEn::Vulkan
 		if ( !m_graphicsCommandPool->createOnHardware() || !m_videoCommandPool->createOnHardware() )
 		{
 			Tracer::error(ClassId, "Unable to create the command pools !");
+
+			this->destroy();
+
+			return false;
+		}
+
+		/* The fence both submissions of a frame wait for, instead of the whole queue (vulkan doc 27). */
+		m_submitFence = std::make_unique< Sync::Fence >(m_device, 0);
+		m_submitFence->setIdentifier(ClassId, "Submit", "Fence");
+
+		if ( !m_submitFence->createOnHardware() )
+		{
+			Tracer::error(ClassId, "Unable to create the submission fence !");
 
 			this->destroy();
 
@@ -877,7 +892,8 @@ namespace EmEn::Vulkan
 
 			auto * queue = m_device->getGraphicsQueue(QueuePriority::High);
 
-			if ( queue == nullptr || !queue->submit(*commandBuffer) || !queue->waitIdle() )
+			/* Our own fence, waited outside the device lock (vulkan doc 27). */
+			if ( queue == nullptr || !(*m_submitFence).reset() || !queue->submit(*commandBuffer, SynchInfo{}.withFence(m_submitFence->handle())) || !m_submitFence->wait() )
 			{
 				Tracer::error(ClassId, "The plane-copy submission failed !");
 
@@ -1186,7 +1202,7 @@ namespace EmEn::Vulkan
 
 		auto * videoQueue = m_device->getVideoEncodeQueue(QueuePriority::High);
 
-		if ( videoQueue == nullptr || !videoQueue->submit(*commandBuffer) || !videoQueue->waitIdle() )
+		if ( videoQueue == nullptr || !(*m_submitFence).reset() || !videoQueue->submit(*commandBuffer, SynchInfo{}.withFence(m_submitFence->handle())) || !m_submitFence->wait() )
 		{
 			Tracer::error(ClassId, "The encode submission failed !");
 
@@ -1311,6 +1327,7 @@ namespace EmEn::Vulkan
 		m_sessionMemory.clear();
 		m_videoCommandPool.reset();
 		m_graphicsCommandPool.reset();
+		m_submitFence = nullptr;
 		m_encodedParameters.clear();
 		m_frameIndex = 0;
 		m_gopFrameIndex = 0;

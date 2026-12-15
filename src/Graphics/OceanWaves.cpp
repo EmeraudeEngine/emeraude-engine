@@ -63,6 +63,7 @@
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/ShaderModule.hpp"
+#include "Vulkan/Sync/Fence.hpp"
 #include "Vulkan/Types.hpp"
 
 namespace EmEn::Graphics
@@ -690,6 +691,18 @@ void main ()
 			return false;
 		}
 
+		m_submitFence = std::make_unique< Vulkan::Sync::Fence >(m_device, 0);
+		m_submitFence->setIdentifier(ClassId, "Submit", "Fence");
+
+		if ( !m_submitFence->createOnHardware() )
+		{
+			Tracer::error(ClassId, "Unable to create the submission fence !");
+
+			this->destroy();
+
+			return false;
+		}
+
 		if ( !this->uploadSpectrum() )
 		{
 			Tracer::error(ClassId, "Unable to upload the initial spectrum !");
@@ -705,6 +718,7 @@ void main ()
 	void
 	OceanWaves::destroy () noexcept
 	{
+		m_submitFence = nullptr;
 		m_descriptorSet.reset();
 		m_descriptorPool = nullptr;
 		m_resolvePipeline.reset();
@@ -871,7 +885,8 @@ void main ()
 
 		auto * queue = m_device->getGraphicsQueue(Vulkan::QueuePriority::High);
 
-		if ( queue == nullptr || !queue->submit(*commandBuffer) || !queue->waitIdle() )
+		/* Our own fence, waited outside the device lock (vulkan doc 27). */
+		if ( queue == nullptr || m_submitFence == nullptr || !(*m_submitFence).reset() || !queue->submit(*commandBuffer, Vulkan::SynchInfo{}.withFence(m_submitFence->handle())) || !m_submitFence->wait() )
 		{
 			return false;
 		}
@@ -1077,7 +1092,7 @@ void main ()
 
 		auto * queue = m_device->getGraphicsQueue(Vulkan::QueuePriority::High);
 
-		if ( queue == nullptr || !queue->submit(*commandBuffer) || !queue->waitIdle() )
+		if ( queue == nullptr || m_submitFence == nullptr || !(*m_submitFence).reset() || !queue->submit(*commandBuffer, Vulkan::SynchInfo{}.withFence(m_submitFence->handle())) || !m_submitFence->wait() )
 		{
 			return false;
 		}
@@ -1142,7 +1157,7 @@ void main ()
 
 			auto * queue = m_device->getGraphicsQueue(Vulkan::QueuePriority::High);
 
-			if ( !commandBuffer->end() || queue == nullptr || !queue->submit(*commandBuffer) || !queue->waitIdle() )
+			if ( !commandBuffer->end() || queue == nullptr || m_submitFence == nullptr || !(*m_submitFence).reset() || !queue->submit(*commandBuffer, Vulkan::SynchInfo{}.withFence(m_submitFence->handle())) || !m_submitFence->wait() )
 			{
 				report = "Unable to run the GPU update.";
 

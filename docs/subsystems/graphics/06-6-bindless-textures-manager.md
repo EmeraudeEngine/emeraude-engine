@@ -146,7 +146,15 @@ bindlessManager.syncTextureSet(scene.bindlessTextureSet(), scene.lifetimeMS());
 > | `clearTextureSet()` (scene disable / switch) | possibly a parked dummy, or the next scene's texture | **accepted as is**: the slots are allocated PER SCENE from `FirstDynamicSlot`, so the next scene's `syncTextureSet()` rewrites the same indices anyway; at most the frames in flight at the switch — a cut in the picture anyway — can sample a dummy or the next scene's texture, never a destroyed one (`Scenes::Manager::deleteScene()` drains the device before erasing a scene). Its early return (no 2D nor cube entry) skips the IBL reset: harmless, each frame rewrites its own group at its next sync. |
 > | Overlay surface images (a region re-upload) | — | not a slot: the write is ordered on the renderer's queue (vulkan doc 25 § Write after read). |
 >
-> Not measured on AMD (the RTX shows none of these; the IBL case was the AMD RADV one): untested on AMD.
+> ⚠️ **The cost of a per-frame animated texture**: `MaxFramesInFlight` (5) 2D slots instead of one. Where the device
+> descriptor budget cuts the table (MoltenVK on the Apple M6: 956 2D slots, `docs/caution-points.md` § *A descriptor set
+> larger than maxPerSetDescriptors must be confirmed by vkGetDescriptorSetLayoutSupport*), a scene with many animated
+> textures fills it five times faster; a registration beyond it fails (`registerTexture2D()` returns `UINT32_MAX`).
+>
+> Validated 2026-12-15 on Linux (RTX 3070 Ti), macOS (Apple M6) and Windows (RTX 3500 Ada, the 13 animated textures of
+> `doom-loader` with the ray-traced lane resident): 0 VUID, which proves no regression only (the layer cannot see this
+> class) — `docs/rundb/2026-12-15-multi-bindless-frames-in-flight-validation.md`. Not measured on AMD (the RTX shows none
+> of these; the IBL case was the AMD RADV one): untested on AMD.
 
 **Updating reserved slots directly (Renderer-owned: grab pass, default env, IBL):**
 ```cpp

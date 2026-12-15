@@ -32,15 +32,21 @@
 #include <memory>
 #include <vector>
 
-/* Local inclusions. */
-#include "Vulkan/Buffer.hpp"
-#include "Vulkan/Image.hpp"
+/* Third-party inclusions. */
+#include "volk.h"
 
 namespace EmEn::Vulkan
 {
+	class Buffer;
 	class Device;
 	class CommandBuffer;
 	class CommandPool;
+	class Image;
+
+	namespace Sync
+	{
+		class Fence;
+	}
 
 	/**
 	 * @class VideoEncoderH265
@@ -59,6 +65,10 @@ namespace EmEn::Vulkan
 	 * @note The profile is parametric by design (HDR10 lookahead): Settings selects the
 	 * bit depth — only 8-bit main is implemented today, Main 10 / P010 is the planned
 	 * extension and no API here assumes 8-bit.
+	 *
+	 * @note One thread at a time (the recorder's encoding thread, or a console self-test on its own instance): both
+	 * submissions of encodeFrame() wait for the encoder's OWN fence (m_submitFence), outside the device lock, never for
+	 * a whole queue (vulkan doc 27 § One-shot submissions wait for their own fence).
 	 *
 	 * @version 0.8.52
 	 */
@@ -238,6 +248,7 @@ namespace EmEn::Vulkan
 			/* Command recording. */
 			std::shared_ptr< CommandPool > m_graphicsCommandPool;
 			std::shared_ptr< CommandPool > m_videoCommandPool;
+			std::unique_ptr< Sync::Fence > m_submitFence; ///< Waited by each submission instead of the queue (vulkan doc 27).
 
 			/* GOP state. */
 			uint64_t m_frameIndex{0};

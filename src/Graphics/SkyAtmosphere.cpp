@@ -63,6 +63,7 @@
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/ShaderModule.hpp"
 #include "Vulkan/Sync/BufferMemoryBarrier.hpp"
+#include "Vulkan/Sync/Fence.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 #include "Vulkan/Types.hpp"
 
@@ -1158,7 +1159,11 @@ namespace EmEn::Graphics
 
 		auto * queue = device->getGraphicsQueue(QueuePriority::High);
 
-		if ( queue == nullptr || !queue->submit(*commandBuffer) || !queue->waitIdle() )
+		/* A one-shot bake: its own fence lives with its command pool, and is waited outside the device lock (vulkan doc 27). */
+		Sync::Fence fence{device, 0};
+		fence.setIdentifier(ClassId, m_name, "BakeFence");
+
+		if ( queue == nullptr || !fence.createOnHardware() || !queue->submit(*commandBuffer, SynchInfo{}.withFence(fence.handle())) || !fence.wait() )
 		{
 			TraceError{ClassId} << "Unable to submit the bake of the sky '" << m_name << "' !";
 

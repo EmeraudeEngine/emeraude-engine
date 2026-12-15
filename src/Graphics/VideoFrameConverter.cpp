@@ -32,6 +32,7 @@
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
+#include <span>
 #include <string>
 
 /* Local inclusions. */
@@ -55,6 +56,7 @@
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/ShaderModule.hpp"
+#include "Vulkan/Sync/Fence.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 #include "Vulkan/Types.hpp"
 
@@ -216,6 +218,19 @@ void main ()
 
 		m_width = width;
 		m_height = height;
+
+		/* The fence every submission waits for, instead of the whole queue (vulkan doc 27). */
+		m_submitFence = std::make_unique< Vulkan::Sync::Fence >(m_device, 0);
+		m_submitFence->setIdentifier(ClassId, "Submit", "Fence");
+
+		if ( !m_submitFence->createOnHardware() )
+		{
+			Tracer::error(ClassId, "Unable to create the submission fence !");
+
+			this->destroy();
+
+			return false;
+		}
 
 		/* Plane images: R8 luma (full res) + R8G8 chroma (half res, NV12 layout). */
 		m_lumaImage = std::make_shared< Vulkan::Image >(
@@ -523,6 +538,7 @@ void main ()
 		m_chromaImage.reset();
 		m_lumaView.reset();
 		m_lumaImage.reset();
+		m_submitFence = nullptr;
 		m_width = 0;
 		m_height = 0;
 	}
@@ -596,7 +612,8 @@ void main ()
 
 		auto * queue = m_device->getGraphicsQueue(Vulkan::QueuePriority::High);
 
-		return queue != nullptr && queue->submit(*commandBuffer) && queue->waitIdle();
+		/* Our own fence, waited outside the device lock (vulkan doc 27). */
+		return queue != nullptr && m_submitFence != nullptr && (*m_submitFence).reset() && queue->submit(*commandBuffer, Vulkan::SynchInfo{}.withFence(m_submitFence->handle())) && m_submitFence->wait();
 	}
 
 	bool
@@ -672,7 +689,7 @@ void main ()
 
 		auto * queue = m_device->getGraphicsQueue(Vulkan::QueuePriority::High);
 
-		if ( queue == nullptr || !queue->submit(*commandBuffer) || !queue->waitIdle() )
+		if ( queue == nullptr || m_submitFence == nullptr || !(*m_submitFence).reset() || !queue->submit(*commandBuffer, Vulkan::SynchInfo{}.withFence(m_submitFence->handle())) || !m_submitFence->wait() )
 		{
 			return false;
 		}

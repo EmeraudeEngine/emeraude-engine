@@ -53,8 +53,11 @@ The freeze does not apply to a DEFECT, whether it is already in progress or foun
 2. ~~`gpu-data-rewritten-under-frames-in-flight`~~ — closed 2026-12-15 (owner decisions: animated 2D textures one slot
    per frame in flight, the grab pass waits for the other frames, the overlay region upload on the renderer's queue,
    `clearTextureSet()` accepted; graphics doc 06-6 § Slots rewritten while frames are in flight, vulkan doc 25 § Write
-   after read). Untested on AMD.
-3. `queue-waitidle-holds-the-device-lock`: measure first.
+   after read). Verified on the three OS (run `2026-12-15-multi-bindless-frames-in-flight-validation`). Untested on AMD.
+3. ~~`queue-waitidle-holds-the-device-lock`~~ — closed 2026-12-15 (measured first: the rendering thread waited 2.3 to
+   2.9 s of a 40 s recording for the device lock; owner decision: every one-shot caller waits for its own fence, owned
+   and reused; after: 6 to 7 ms; vulkan doc 27). Follow-up opened: `blas-build-waits-transfer-queues-under-device-lock`.
+   Untested on AMD, macOS and Windows.
 
 **C — debt**
 
