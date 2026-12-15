@@ -33,6 +33,31 @@ case — not re-measured on AMD yet). The same class remains elsewhere:
   reported nothing on Linux (a downstream application's web views, `light-and-shadow-debug`): read why first (the
   frame fence of the slot? the layer's tracking?) before calling it a defect.
 
+## Reading of 2026-12-15 (consolidation campaign, lot B; not measured)
+
+- **The rule.** The bindless bindings carry `UPDATE_AFTER_BIND | PARTIALLY_BOUND` (`BindlessTextureManager.cpp`, the
+  layout creation). `UPDATE_AFTER_BIND` only covers updates between the bind and the SUBMISSION;
+  `UPDATE_UNUSED_WHILE_PENDING` (not set here) would only allow updating descriptors a pending command buffer does NOT
+  use. Rewriting a slot that a submitted frame reads is outside both, so the GPU can read either value. Core
+  validation's pending-update check (`VUID-vkUpdateDescriptorSets-None-03047`) exempts `UPDATE_AFTER_BIND` bindings,
+  which is why the layer stays silent.
+- **Animated textures**: `syncTextureSet()` → `writeAnimatedTexture2D()` rewrites ONE slot per animated texture at every
+  frame (`imageViewForFrame(frameIndexAt(sceneTimeMS))`), so a pending frame can sample a later animation frame. The
+  texture is already a 2D array with one view per frame. Two models: one slot per frame in flight (the IBL model;
+  `MaxFramesInFlight` = 5, the material would read its slot from its per-frame region, graphics doc 05-5 § Per-frame
+  regions), or a `sampler2DArray` slot written once plus the animation layer in the per-frame material block (no
+  descriptor written per frame; Saphir change).
+- **The grab pass**: `Renderer::refreshGrabPass()` retires the old images (alive in the deferred destructor) but
+  rewrites `GrabPassSlot` / `GrabPassDepthSlot` to the new ones, so a pending frame samples an image it did not blit.
+  It runs at a resize and at every `recreateSceneTarget()`, which the per-frame "settle the chain" decision can call
+  in the middle of a run. The IBL model fits: 2 × `MaxFramesInFlight` 2D slots below `FirstDynamicSlot` (16), each
+  frame writing its own pair, the readers adding a frame base like `iblSlotBase`.
+- **`clearTextureSet()`**: the slots are allocated PER SCENE from `FirstDynamicSlot` (`Scenes::BindlessTextureSet`),
+  so two scenes share indices and the next scene's `syncTextureSet()` overwrites them anyway. The parking exists for
+  destruction, which `Scenes::Manager::deleteScene()` already drains. Its early return (no 2D nor cube entry) skips
+  the IBL reset, which is harmless: each frame rewrites its own group at its next sync.
+- **Overlay surfaces**: not read yet.
+
 ## What remains
 
 - For each case, read how it is buffered and say which frames can read it. Measure the visible ones with

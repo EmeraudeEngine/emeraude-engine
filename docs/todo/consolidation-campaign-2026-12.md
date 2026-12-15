@@ -18,6 +18,11 @@ II done, 11 `NOLINT` in about 458k lines), but the open-work board grows faster 
 127 of them `high`, with 25 `in-progress` at once. This campaign applies the architecture rule "consolidate before
 expanding": proven defects first, new territory after.
 
+**Goal (owner, 2026-12-15): until the end of December 2026, close as many items as possible.** The lots below come
+first; after them, the board is worked through for what can be closed: fixed, or found already done or obsolete and
+deleted after its knowledge moved to `docs/`. **Repository order (owner, 2026-12-15): emeraude-base first, then
+emeraude-engine, then projet-alpha.**
+
 This item only coordinates the campaign. Each defect keeps its own item, and its fix follows the usual cycle: proof
 first, the owner picks the fix, then the gate, the peers when platform code is touched, and the documentation.
 
