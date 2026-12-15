@@ -204,15 +204,15 @@ namespace EmEn::Scenes
 			for ( const auto & component : m_components )
 			{
 				/* A kinematic character controller (P4): found here, applied after the loop. */
-				if ( characterController == nullptr && component->isComponent(Component::CharacterController::ClassId) )
+				if ( characterController == nullptr && component->isComponent< Component::CharacterController >() )
 				{
-					characterController = std::dynamic_pointer_cast< Component::CharacterController >(component);
+					characterController = std::static_pointer_cast< Component::CharacterController >(component);
 				}
 
 				/* A wheeled vehicle: this entity is its chassis. */
-				if ( vehicle == nullptr && component->isComponent(Component::Vehicle::ClassId) )
+				if ( vehicle == nullptr && component->isComponent< Component::Vehicle >() )
 				{
-					vehicle = std::dynamic_pointer_cast< Component::Vehicle >(component);
+					vehicle = std::static_pointer_cast< Component::Vehicle >(component);
 				}
 
 				/* Checks render ability, and accumulates the VISUAL extent that the rendering

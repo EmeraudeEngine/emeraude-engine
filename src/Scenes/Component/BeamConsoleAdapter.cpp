@@ -28,8 +28,12 @@
 
 /* STL inclusions. */
 #include <cmath>
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -37,10 +41,23 @@
 
 /* Local inclusions. */
 #include "Beam.hpp"
+#include "Console/ControllableTrait.hpp"
+#include "Console/Parameter.hpp"
+#include "Console/Types.hpp"
 #include "FastJSON.hpp"
+#include "Graphics/Material/BeamResource.hpp"
+#include "Math/CurveShape.hpp"
+#include "Math/Vector.hpp"
+#include "PixelFactory/Color.hpp"
 #include "Scenes/AbstractEntity.hpp"
+#include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Manager.hpp"
-#include "Scenes/Scene.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Scenes
+{
+	class Scene;
+}
 
 namespace EmEn::Scenes::Component
 {
@@ -316,7 +333,7 @@ namespace EmEn::Scenes::Component
 									return;
 								}
 
-								auto * beam = dynamic_cast< Beam * >(found.get());
+								auto * beam = found->as< Beam >();
 
 								if ( beam == nullptr )
 								{

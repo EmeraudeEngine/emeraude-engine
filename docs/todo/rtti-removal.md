@@ -64,24 +64,29 @@ with the aliasing constructor on the owner's own pointer, never a second ownersh
 - Left to projet-alpha's item: its own `dynamic_cast< SkeletalDataTrait * >` (`AnimationDebug.cpp`) now has the
   accessor to use.
 
-### Group B — down-casts to a concrete class → `ClassId` check + `static_cast`, wrapped as `as< T >()`
+### Group B — down-casts to a concrete class → exact-type witness, wrapped as `as< T >()`
 
-- [ ] `Component::Abstract::as< T >()` on top of `isComponent(T::ClassId)`
-      (`Scenes/Component/Abstract.hpp:389`). Sites: `Scenes/Viewers/ModelViewer.cpp:514,537`
-      (Visual, NodeAnimation), `Scenes/AbstractEntity.cpp:162,168` (CharacterController, Vehicle —
-      already behind an `isComponent()` test), `Scenes/Component/BeamConsoleAdapter.cpp:319` (Beam),
-      `Scenes/Component/ConsoleAdapter.hpp:190` (the `component_t` template of every console adapter),
-      `Material/StandardResource.cpp:3187,3364` (`Component::Texture`, a material component — same
-      idea, its own base).
-- [ ] `Resources::ResourceTrait::as< T >()` for `Graphics/BindlessTextureManager.cpp:570`
-      (AnimatedTexture2D) and `MeshResource.cpp:409` / `MultiLayerMeshResource.cpp:695`
-      (`IndexedVertexResource`).
-- [ ] Entity down-casts `AbstractEntity` → `Node` / `StaticEntity` in the scene editor
-      (`Scenes/Editor/Manager.cpp:82,87,105`): an entity-level type witness (or `as< T >()` on
-      `AbstractEntity`) is needed — no `ClassId` check exists at that level yet.
-- [ ] `AbstractEntity::getComponent< T >()` / `getComponents< T >()`
-      (`Scenes/AbstractEntity.hpp:553,582`) rewritten on `as< T >()`; **owner decision 2**
-      fixes whether they keep the is-a semantics of `dynamic_pointer_cast`.
+**Written 2026-12-15, uncommitted** (gate.py commit all OK). The engine has no `dynamic_cast` /
+`dynamic_pointer_cast` left.
+- Components: each of the 21 leaves (all `final`) answers `classUID()` = `getClassUID()` = `FNV1a(ClassId)`;
+  `Component::Abstract::classUID()` is pure, `is(id)` (final) accepts the family id and the leaf id;
+  `isComponent< T >()`, `as< T >()` (+ const) require `std::is_final_v< T >`; the virtual
+  `isComponent(const char *)` and its `strcmp` are gone. Sites: `AbstractEntity.cpp` (character controller,
+  vehicle), `AbstractEntity::getComponent< T >()` / `getComponentsOfType< T >()` (now final-only, exact type),
+  `Scene.cpp`, `Scene.rendering.cpp`, `ModelViewer.cpp`, `ConsoleAdapter::act()`, `BeamConsoleAdapter.cpp`.
+- Resources: `ResourceTrait::as< T >()` (+ const) on the resources' existing per-class `classUID()`:
+  `DynamicSkyResource` (`Renderer.cpp`, `CelestialClock.cpp`, `Scene.lighting.cpp`), `AnimatedTexture2D`
+  (`BindlessTextureManager.cpp`, through `asResource()`), `IndexedVertexResource` (`MeshResource.cpp`,
+  `MultiLayerMeshResource.cpp`, then `static_pointer_cast`).
+- Entities: `AbstractEntity::as< T >()` on `Node` / `StaticEntity`'s `classUID()` (`Editor/Manager.cpp`).
+- Virtual accessors (group A style, not in the first inventory): `Material::Component::Interface::asTexture()`
+  (`StandardResource.cpp` ×2), `ViewMatricesInterface::asCascaded()` (`WaterVolume.cpp`),
+  `CollisionModelInterface::asTriangleMesh()` (`Scene.physics.cpp`).
+- Test instance (Linux, RTX 3070 Ti, window-less, validation layer loaded): `collision-debug` (character
+  controller, vehicle, triangle meshes), `particles`, `liminal` (animated textures), `water-world` (dynamic sky,
+  LOD, cascades) — loaded, exit 0, 0 `VUID-`, 0 `[Error]`; `light-and-shadow-debug` driven by the console:
+  `PointLight.getState(Bulb1, Bulb)` answers its JSON, `DirectionalLight.getState(Bulb1, Bulb)` is refused
+  ("is a PointLight, not a DirectionalLight").
 
 ### Group C — `typeid` exact-type dispatch
 

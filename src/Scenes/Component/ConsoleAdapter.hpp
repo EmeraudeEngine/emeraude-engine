@@ -187,7 +187,7 @@ namespace EmEn::Scenes::Component
 			act (const std::string & entityName, const std::string & componentName, action_t && action) const noexcept
 			{
 				return withComponent(m_sceneManager, entityName, componentName, [&] (Abstract & component) {
-					auto * typed = dynamic_cast< component_t * >(&component);
+					auto * typed = component.template as< component_t >();
 
 					if ( typed == nullptr )
 					{

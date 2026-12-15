@@ -4016,7 +4016,7 @@ namespace EmEn::Graphics::Material
 			{
 				for (const auto & component : m_components | std::views::values)
 				{
-					const auto * texture = dynamic_cast< const Component::Texture * >(component.get());
+					const auto * texture = component->asTexture();
 
 					if ( texture != nullptr && texture->isVolumetricTexture() )
 					{
@@ -4193,7 +4193,12 @@ namespace EmEn::Graphics::Material
 			return true;
 		}
 
-		const auto * component = dynamic_cast< const Texture * >(componentIt->second.get());
+		const auto * component = componentIt->second->asTexture();
+
+		if ( component == nullptr )
+		{
+			return true;
+		}
 
 		if ( !fragmentShader.declare(Declaration::Sampler{materialSet, component->binding(), component->textureType(), component->samplerName()}) )
 		{

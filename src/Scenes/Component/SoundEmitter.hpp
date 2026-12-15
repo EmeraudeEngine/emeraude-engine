@@ -34,7 +34,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <string>
 
@@ -44,6 +43,7 @@
 
 /* Local inclusions for usages. */
 #include "Audio/Source.hpp"
+#include "Hash/FNV1a.hpp"
 #include "Math/CartesianFrame.hpp"
 
 /* Forward declarations. */
@@ -141,12 +141,24 @@ namespace EmEn::Scenes::Component
 				return ClassId;
 			}
 
-			/** @copydoc EmEn::Scenes::Component::Abstract::isComponent() */
+			/**
+			 * @brief Returns the unique identifier for this class [Thread-safe].
+			 * @return size_t
+			 */
 			[[nodiscard]]
-			bool
-			isComponent (const char * classID) const noexcept override
+			static
+			size_t
+			getClassUID () noexcept
 			{
-				return strcmp(ClassId, classID) == 0;
+				return Base::Hash::FNV1a(ClassId);
+			}
+
+			/** @copydoc EmEn::Scenes::Component::Abstract::classUID() const */
+			[[nodiscard]]
+			size_t
+			classUID () const noexcept override
+			{
+				return getClassUID();
 			}
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::move() */

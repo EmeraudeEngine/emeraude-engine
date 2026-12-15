@@ -562,7 +562,8 @@ namespace EmEn::Scenes
 			 * Type-safe retrieval with automatic downcast to the expected component type.
 			 * Returns nullptr if the component doesn't exist or has the wrong type.
 			 *
-			 * @tparam component_t The expected type of the component (must inherit Component::Abstract).
+			 * @tparam component_t The exact type of the component: a final class inheriting Component::Abstract (no
+			 * RTTI: Component::Abstract::isComponent() compares the per-leaf classUID()).
 			 * @param name The name of the component to retrieve.
 			 * @return std::shared_ptr< component_t > Shared pointer to the component cast to component_t, or nullptr if not found or wrong type.
 			 *
@@ -571,7 +572,7 @@ namespace EmEn::Scenes
 			 */
 			template< typename component_t >
 			std::shared_ptr< component_t >
-			getComponent (std::string_view name) noexcept requires (std::is_base_of_v< Component::Abstract, component_t >)
+			getComponent (std::string_view name) noexcept requires (std::is_final_v< component_t > && std::is_base_of_v< Component::Abstract, component_t >)
 			{
 				const Base::MutexLock lock{m_componentsMutex};
 
@@ -579,7 +580,12 @@ namespace EmEn::Scenes
 				{
 					if ( component->name() == name )
 					{
-						return std::dynamic_pointer_cast< component_t >(component);
+						if ( !component->template isComponent< component_t >() )
+						{
+							return nullptr;
+						}
+
+						return std::static_pointer_cast< component_t >(component);
 					}
 				}
 
@@ -589,18 +595,19 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Gets all components of a specific type.
 			 *
-			 * Retrieves all components that can be cast to the specified type. Useful for
+			 * Retrieves all components of the specified type. Useful for
 			 * iterating over all lights, visuals, etc. without knowing their names.
 			 *
-			 * @tparam component_t The type of components to retrieve (must inherit Component::Abstract).
+			 * @tparam component_t The exact type of the components: a final class inheriting Component::Abstract.
 			 * @return Base::StaticVector< std::shared_ptr< component_t >, MaxComponentCount > Vector of all components matching the type (may be empty).
 			 *
 			 * @note This method is thread-safe (protected by m_componentsMutex).
-			 * @note Uses dynamic_pointer_cast, so only returns components that are exactly component_t or derived from it.
+			 * @note Exact type only (no RTTI: the per-leaf classUID() is compared); component_t is final, so nothing
+			 * derives from it.
 			 */
 			template< typename component_t >
 			Base::StaticVector< std::shared_ptr< component_t >, MaxComponentCount >
-			getComponentsOfType () noexcept requires (std::is_base_of_v< Component::Abstract, component_t >)
+			getComponentsOfType () noexcept requires (std::is_final_v< component_t > && std::is_base_of_v< Component::Abstract, component_t >)
 			{
 				const Base::MutexLock lock{m_componentsMutex};
 
@@ -608,9 +615,9 @@ namespace EmEn::Scenes
 
 				for ( const auto & component : m_components )
 				{
-					if ( auto casted = std::dynamic_pointer_cast< component_t >(component) )
+					if ( component->template isComponent< component_t >() )
 					{
-						result.push_back(casted);
+						result.push_back(std::static_pointer_cast< component_t >(component));
 					}
 				}
 
@@ -1083,6 +1090,33 @@ namespace EmEn::Scenes
 			 */
 			[[nodiscard]]
 			virtual bool isMoving () const noexcept = 0;
+
+			/**
+			 * @brief Returns this entity as its exact type (Node, StaticEntity), or nullptr when it is the other.
+			 * @note No RTTI: the entity's classUID() is compared. The type must be a final class.
+			 * @tparam entity_t A final entity class.
+			 * @return entity_t *
+			 */
+			template< typename entity_t >
+			[[nodiscard]]
+			entity_t *
+			as () noexcept requires (std::is_final_v< entity_t > && std::is_base_of_v< AbstractEntity, entity_t >)
+			{
+				return this->classUID() == entity_t::getClassUID() ? static_cast< entity_t * >(this) : nullptr;
+			}
+
+			/**
+			 * @brief Returns this entity as its exact type, or nullptr when it is the other (const version).
+			 * @tparam entity_t A final entity class.
+			 * @return const entity_t *
+			 */
+			template< typename entity_t >
+			[[nodiscard]]
+			const entity_t *
+			as () const noexcept requires (std::is_final_v< entity_t > && std::is_base_of_v< AbstractEntity, entity_t >)
+			{
+				return this->classUID() == entity_t::getClassUID() ? static_cast< const entity_t * >(this) : nullptr;
+			}
 
 			/**
 			 * @brief Publishes current entity state to a render state slot (triple buffer, see RenderStateSlotCount).

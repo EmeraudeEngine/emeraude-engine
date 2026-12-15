@@ -5909,7 +5909,9 @@ II, CP.20); the callers write `const auto deviceLock = device->lockAccess();`. A
 > no walker was a character (`nm -m`: two "non-external" typeinfo copies, the framework's and the app's).
 > - Rule: an EMEN_API polymorphic class must have ONE out-of-line virtual function (the destructor, `= default` in its
 >   .cpp is enough). The audit of the existing ones: engine item `rtti-key-function-audit`.
-> - A tag check (`isComponent(ClassId)`) does not save a dynamic_cast that follows it.
+> - A tag check (`isComponent(ClassId)`) does not save a dynamic_cast that follows it. History (2026-12-15, RTTI removal
+>   group B): no cast follows any more — `isComponent< T >()` compares the per-leaf `classUID()` (an FNV1a integer,
+>   the same in every image) and `static_cast`s; the engine has no `dynamic_cast` left (item `rtti-removal`).
 > - ⚠️ The root cause is wider than key functions (2026-10-12): the next entry.
 
 ### macOS: typeid, std::any and dynamic_cast across the engine boundary — EMEN_API is default visibility on macOS (2026-10-12)

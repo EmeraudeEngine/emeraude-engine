@@ -58,6 +58,11 @@ namespace EmEn
 
 namespace EmEn::Graphics::Material::Component
 {
+	class Texture;
+}
+
+namespace EmEn::Graphics::Material::Component
+{
 	/** @brief The component type enumeration. */
 	enum class EMEN_API Type : uint8_t
 	{
@@ -127,6 +132,20 @@ namespace EmEn::Graphics::Material::Component
 			 */
 			[[nodiscard]]
 			virtual Type type () const noexcept = 0;
+
+			/**
+			 * @brief Returns this component as a texture component, if it is one.
+			 * @note Replaces the down-cast to Component::Texture (the cascade builds without RTTI): Texture overrides it
+			 * and returns itself.
+			 * @return const Texture * nullptr when the component is a colour or a value.
+			 */
+			[[nodiscard]]
+			virtual
+			const Texture *
+			asTexture () const noexcept
+			{
+				return nullptr;
+			}
 
 			/**
 			 * @brief Returns whether this component is opaque.

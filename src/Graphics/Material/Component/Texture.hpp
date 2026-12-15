@@ -185,6 +185,14 @@ namespace EmEn::Graphics::Material::Component
 				return Type::Texture;
 			}
 
+			/** @copydoc EmEn::Graphics::Material::Component::Interface::asTexture() const */
+			[[nodiscard]]
+			const Texture *
+			asTexture () const noexcept override
+			{
+				return this;
+			}
+
 			/** @copydoc EmEn::Graphics::Material::Component::Interface::isOpaque() */
 			[[nodiscard]]
 			bool

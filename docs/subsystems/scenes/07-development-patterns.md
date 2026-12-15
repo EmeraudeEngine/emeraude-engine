@@ -203,7 +203,13 @@ refused and why): `docs/ai-runtime-control.md` § "Driving an entity's component
    nothing — a component leaves by returning `true` from `shouldBeRemoved()`; ANOTHER thread doing it waits for the
    dispatch to end. ⚠️ `forEachComponent()`'s callback still runs UNDER the lock (the render gathers): it must not call
    the entity's component API (a deadlock) — collect, then act.
-1. Inherit from `Component::Abstract` (Abstract.hpp)
+1. Inherit from `Component::Abstract` (Abstract.hpp), as a `final` class with `static constexpr auto ClassId{"…"}`
+   (unique), `getClassUID()` = `Base::Hash::FNV1a(ClassId)` and `classUID()` returning it (2026-12-15, RTTI
+   removal): that integer is the component's type witness. `isComponent< T >()`, `as< T >()`,
+   `AbstractEntity::getComponent< T >()` / `getComponentsOfType< T >()` and the console adapters compare it —
+   EXACT type, `T` final (a request for an abstract class does not compile). `is(id)` also answers the family id
+   `Component::Abstract::getClassUID()` (FNV1a("Component")), which `Node` / `AbstractEntity::onNotification()` use
+   to recognise any component.
 2. Implement `processLogics()` if per-frame logic needed
 3. Implement `move()` if reaction to entity movement needed
 4. Implement `onSuspend()`/`onWakeup()` (pure virtual, mandatory)

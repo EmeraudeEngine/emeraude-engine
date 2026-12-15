@@ -3023,7 +3023,7 @@ namespace EmEn::Graphics
 
 		const auto background = scene.background();
 
-		const auto * dynamicSky = dynamic_cast< const Renderable::DynamicSkyResource * >(background.get());
+		const auto * dynamicSky = (background != nullptr ? std::as_const(*background).as< Renderable::DynamicSkyResource >() : nullptr);
 
 		if ( dynamicSky == nullptr )
 		{

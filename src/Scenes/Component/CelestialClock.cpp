@@ -996,7 +996,7 @@ namespace EmEn::Scenes::Component
 
 		if ( background != nullptr && background->isLoaded() )
 		{
-			if ( const auto * dynamicSky = dynamic_cast< const Graphics::Renderable::DynamicSkyResource * >(background.get()); dynamicSky != nullptr )
+			if ( const auto * dynamicSky = std::as_const(*background).as< Graphics::Renderable::DynamicSkyResource >(); dynamicSky != nullptr )
 			{
 				atmosphere = dynamicSky->atmosphere();
 				material = dynamicSky->skyMaterial();

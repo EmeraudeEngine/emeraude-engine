@@ -31,7 +31,6 @@
 
 /* STL inclusions. */
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
@@ -46,6 +45,7 @@
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/RenderableInstance/Multiple.hpp"
+#include "Hash/FNV1a.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Sphere.hpp"
@@ -155,12 +155,24 @@ namespace EmEn::Scenes::Component
 				return ClassId;
 			}
 
-			/** @copydoc EmEn::Scenes::Component::Abstract::isComponent() */
+			/**
+			 * @brief Returns the unique identifier for this class [Thread-safe].
+			 * @return size_t
+			 */
 			[[nodiscard]]
-			bool
-			isComponent (const char * classID) const noexcept override
+			static
+			size_t
+			getClassUID () noexcept
 			{
-				return strcmp(ClassId, classID) == 0;
+				return Base::Hash::FNV1a(ClassId);
+			}
+
+			/** @copydoc EmEn::Scenes::Component::Abstract::classUID() const */
+			[[nodiscard]]
+			size_t
+			classUID () const noexcept override
+			{
+				return getClassUID();
 			}
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::boundingBox() const */

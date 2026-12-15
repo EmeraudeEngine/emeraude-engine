@@ -45,6 +45,7 @@ namespace EmEn
 	namespace Graphics
 	{
 		class Renderer;
+		class ViewMatricesCascadedUBO;
 	}
 }
 
@@ -87,6 +88,20 @@ namespace EmEn::Graphics
 			 * @brief Destructs the view matrices interface.
 			 */
 			virtual ~ViewMatricesInterface () = default;
+
+			/**
+			 * @brief Returns these view matrices as the cascaded shadow ones, if they are.
+			 * @note Replaces the down-cast to ViewMatricesCascadedUBO (the cascade builds without RTTI):
+			 * ViewMatricesCascadedUBO overrides it and returns itself.
+			 * @return const ViewMatricesCascadedUBO * nullptr for the 2D and 3D view matrices.
+			 */
+			[[nodiscard]]
+			virtual
+			const ViewMatricesCascadedUBO *
+			asCascaded () const noexcept
+			{
+				return nullptr;
+			}
 
 			/**
 			 * @brief Returns the projection matrix.

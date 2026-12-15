@@ -36,6 +36,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /* Local inclusions. */
@@ -483,7 +484,7 @@ namespace EmEn::Scenes
 	Scene::updateDynamicSkyIBL () noexcept
 	{
 		const auto background = m_backgroundResource;
-		const auto * dynamicSky = dynamic_cast< const Graphics::Renderable::DynamicSkyResource * >(background.get());
+		const auto * dynamicSky = (background != nullptr ? std::as_const(*background).as< Graphics::Renderable::DynamicSkyResource >() : nullptr);
 
 		if ( dynamicSky == nullptr )
 		{

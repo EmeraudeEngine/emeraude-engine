@@ -40,6 +40,12 @@
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Vector.hpp"
 
+/* Forward declarations. */
+namespace EmEn::Physics
+{
+	class TriangleMeshCollisionModel;
+}
+
 namespace EmEn::Physics
 {
 	/**
@@ -82,6 +88,20 @@ namespace EmEn::Physics
 			 */
 			[[nodiscard]]
 			virtual CollisionModelType modelType () const noexcept = 0;
+
+			/**
+			 * @brief Returns this model as a static triangle mesh, if it is one.
+			 * @note Replaces the down-cast to TriangleMeshCollisionModel (the cascade builds without RTTI):
+			 * TriangleMeshCollisionModel overrides it and returns itself.
+			 * @return const TriangleMeshCollisionModel * nullptr for the other models.
+			 */
+			[[nodiscard]]
+			virtual
+			const TriangleMeshCollisionModel *
+			asTriangleMesh () const noexcept
+			{
+				return nullptr;
+			}
 
 			/**
 			 * @brief Returns the axis-aligned bounding box in local space.

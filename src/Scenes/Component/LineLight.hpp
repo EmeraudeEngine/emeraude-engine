@@ -33,7 +33,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <span>
 #include <string>
@@ -43,6 +42,7 @@
 #include "AbstractLightEmitter.hpp"
 
 /* Local inclusions for usages. */
+#include "Hash/FNV1a.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Vector.hpp"
 #include "Saphir/LightGenerator.hpp"
@@ -107,12 +107,24 @@ namespace EmEn::Scenes::Component
 				return ClassId;
 			}
 
-			/** @copydoc EmEn::Scenes::Component::Abstract::isComponent() */
+			/**
+			 * @brief Returns the unique identifier for this class [Thread-safe].
+			 * @return size_t
+			 */
 			[[nodiscard]]
-			bool
-			isComponent (const char * classID) const noexcept override
+			static
+			size_t
+			getClassUID () noexcept
 			{
-				return strcmp(ClassId, classID) == 0;
+				return Base::Hash::FNV1a(ClassId);
+			}
+
+			/** @copydoc EmEn::Scenes::Component::Abstract::classUID() const */
+			[[nodiscard]]
+			size_t
+			classUID () const noexcept override
+			{
+				return getClassUID();
 			}
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::move() */

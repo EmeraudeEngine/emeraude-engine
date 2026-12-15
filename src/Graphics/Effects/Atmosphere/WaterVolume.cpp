@@ -701,7 +701,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		/* The sun's shadow cascades (Graphics/Effects/Shared/CSMSamplingGLSL.hpp owns the layout). */
 		{
 			/* A sun that says it casts cascaded shadows and whose map holds no cascade is refused, not trusted. */
-			const auto * cascadedView = dynamic_cast< const ViewMatricesCascadedUBO * >(&std::as_const(*shadowMap).viewMatrices());
+			const auto * cascadedView = std::as_const(*shadowMap).viewMatrices().asCascaded();
 
 			if ( cascadedView == nullptr )
 			{

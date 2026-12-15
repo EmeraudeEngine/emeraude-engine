@@ -87,6 +87,14 @@ namespace EmEn::Graphics
 			 */
 			~ViewMatricesCascadedUBO () override;
 
+			/** @copydoc EmEn::Graphics::ViewMatricesInterface::asCascaded() const */
+			[[nodiscard]]
+			const ViewMatricesCascadedUBO *
+			asCascaded () const noexcept override
+			{
+				return this;
+			}
+
 			/**
 			 * @brief Copy constructor.
 			 * @param copy A reference to the copied instance.

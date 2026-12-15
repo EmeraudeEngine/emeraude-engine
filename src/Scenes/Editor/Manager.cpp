@@ -92,12 +92,17 @@ namespace EmEn::Scenes::Editor
 		std::shared_ptr< AbstractEntity >
 		shareEntity (AbstractEntity * entity) noexcept
 		{
-			if ( auto * node = dynamic_cast< Node * >(entity) )
+			if ( entity == nullptr )
+			{
+				return nullptr;
+			}
+
+			if ( auto * node = entity->as< Node >() )
 			{
 				return node->shared_from_this();
 			}
 
-			if ( auto * staticEntity = dynamic_cast< StaticEntity * >(entity) )
+			if ( auto * staticEntity = entity->as< StaticEntity >() )
 			{
 				return staticEntity->shared_from_this();
 			}
@@ -115,7 +120,7 @@ namespace EmEn::Scenes::Editor
 		bool
 		hasSelectedAncestor (const AbstractEntity & entity, const std::vector< std::shared_ptr< AbstractEntity > > & entities) noexcept
 		{
-			const auto * node = dynamic_cast< const Node * >(&entity);
+			const auto * node = entity.as< Node >();
 
 			if ( node == nullptr )
 			{

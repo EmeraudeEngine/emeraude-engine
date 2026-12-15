@@ -1686,7 +1686,7 @@ namespace EmEn::Scenes
 
 			/* NOTE: The particles emitters are left out: they cast from their own world box, in their own pass below. */
 			entity.forEachComponent([&casterInstances] (const Component::Abstract & component) {
-				if ( component.isComponent(Component::ParticlesEmitter::ClassId) )
+				if ( component.isComponent< Component::ParticlesEmitter >() )
 				{
 					return;
 				}
@@ -2138,7 +2138,7 @@ namespace EmEn::Scenes
 			entityInstances.clear();
 
 			entity.forEachComponent([&entityInstances, skipParticles] (const Component::Abstract & component) {
-				if ( skipParticles && component.isComponent(Component::ParticlesEmitter::ClassId) )
+				if ( skipParticles && component.isComponent< Component::ParticlesEmitter >() )
 				{
 					return;
 				}

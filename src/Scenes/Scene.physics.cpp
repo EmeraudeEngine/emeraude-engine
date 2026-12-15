@@ -1001,7 +1001,7 @@ namespace EmEn::Scenes
 						return;
 					}
 
-					if ( const auto * mesh = dynamic_cast< const TriangleMeshCollisionModel * >(model); mesh != nullptr )
+					if ( const auto * mesh = model->asTriangleMesh(); mesh != nullptr )
 					{
 						/* Its front faces only, as for a body — unless the mesh is two-sided. */
 						mesh->forEachWorldTriangle(candidate.frame, m_region, [this, mesh, &candidate] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, uint8_t /*activeEdges*/) {

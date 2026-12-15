@@ -795,6 +795,34 @@ namespace EmEn::Resources
 			virtual const char * classLabel () const noexcept = 0;
 
 			/**
+			 * @brief Returns this resource as its exact type, or nullptr when it is another.
+			 * @note No RTTI: the resource's classUID() (FNV1a of its ClassId) is compared. The type must be a final class
+			 * (owner decision 2026-12-15): asking for an abstract class does not compile.
+			 * @tparam resource_t A final resource class.
+			 * @return resource_t *
+			 */
+			template< typename resource_t >
+			[[nodiscard]]
+			resource_t *
+			as () noexcept requires (std::is_final_v< resource_t > && std::is_base_of_v< ResourceTrait, resource_t >)
+			{
+				return this->classUID() == resource_t::getClassUID() ? static_cast< resource_t * >(this) : nullptr;
+			}
+
+			/**
+			 * @brief Returns this resource as its exact type, or nullptr when it is another (const version).
+			 * @tparam resource_t A final resource class.
+			 * @return const resource_t *
+			 */
+			template< typename resource_t >
+			[[nodiscard]]
+			const resource_t *
+			as () const noexcept requires (std::is_final_v< resource_t > && std::is_base_of_v< ResourceTrait, resource_t >)
+			{
+				return this->classUID() == resource_t::getClassUID() ? static_cast< const resource_t * >(this) : nullptr;
+			}
+
+			/**
 			 * @brief Loads a fully functional default resource with no external data.
 			 *
 			 * This method creates a default/fallback version of the resource (e.g., a white texture,

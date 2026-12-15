@@ -33,7 +33,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstring>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -46,6 +45,7 @@
 /* Local inclusions for usages. */
 #include "Constants.hpp"
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
+#include "Hash/FNV1a.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
@@ -201,12 +201,24 @@ namespace EmEn::Scenes::Component
 				return this->intensity();
 			}
 
-			/** @copydoc EmEn::Scenes::Component::Abstract::isComponent() */
+			/**
+			 * @brief Returns the unique identifier for this class [Thread-safe].
+			 * @return size_t
+			 */
 			[[nodiscard]]
-			bool
-			isComponent (const char * classID) const noexcept override
+			static
+			size_t
+			getClassUID () noexcept
 			{
-				return strcmp(ClassId, classID) == 0;
+				return Base::Hash::FNV1a(ClassId);
+			}
+
+			/** @copydoc EmEn::Scenes::Component::Abstract::classUID() const */
+			[[nodiscard]]
+			size_t
+			classUID () const noexcept override
+			{
+				return getClassUID();
 			}
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::move() */

@@ -101,6 +101,14 @@ namespace EmEn::Physics
 				return CollisionModelType::TriangleMesh;
 			}
 
+			/** @copydoc CollisionModelInterface::asTriangleMesh() const */
+			[[nodiscard]]
+			const TriangleMeshCollisionModel *
+			asTriangleMesh () const noexcept override
+			{
+				return this;
+			}
+
 			/** @copydoc CollisionModelInterface::getAABB() const */
 			[[nodiscard]]
 			Base::Math::Space3D::AACuboid< float > getAABB () const noexcept override;

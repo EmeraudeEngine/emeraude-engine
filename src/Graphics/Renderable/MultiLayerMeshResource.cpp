@@ -752,7 +752,7 @@ namespace EmEn::Graphics::Renderable
 		}
 		else if ( lodEnabled )
 		{
-			auto sourceGeometry = std::dynamic_pointer_cast< IndexedVertexResource >(m_geometry[0]);
+			auto sourceGeometry = m_geometry[0] != nullptr && m_geometry[0]->as< IndexedVertexResource >() != nullptr ? std::static_pointer_cast< IndexedVertexResource >(m_geometry[0]) : nullptr;
 
 			/* NOTE: The LOD job reads the whole source shape, possibly long after the geometry's upload: it leases it,
 			 * reloading a released one (docs/subsystems/resources/03 § CPU Copies). A shape that cannot come back is not

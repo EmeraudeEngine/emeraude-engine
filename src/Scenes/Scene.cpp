@@ -1250,11 +1250,11 @@ namespace EmEn::Scenes
 		auto hasMicrophone = false;
 
 		const auto inspect = [&hasCamera, &hasMicrophone] (const Component::Abstract & component) {
-			if ( component.isComponent(Component::Camera::ClassId) )
+			if ( component.isComponent< Component::Camera >() )
 			{
 				hasCamera = true;
 			}
-			else if ( component.isComponent(Component::Microphone::ClassId) )
+			else if ( component.isComponent< Component::Microphone >() )
 			{
 				hasMicrophone = true;
 			}

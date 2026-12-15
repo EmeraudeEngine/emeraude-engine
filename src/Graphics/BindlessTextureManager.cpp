@@ -41,6 +41,7 @@
 #include "Graphics/TextureResource/AnimatedTexture2D.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Renderer.hpp"
+#include "Resources/ResourceTrait.hpp"
 #include "Scenes/BindlessTextureSet.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/DescriptorPool.hpp"
@@ -623,7 +624,8 @@ namespace EmEn::Graphics
 			return false;
 		}
 
-		const auto * animated = dynamic_cast< const TextureResource::AnimatedTexture2D * >(&texture);
+		const auto * resource = texture.asResource();
+		const auto * animated = resource != nullptr ? resource->as< TextureResource::AnimatedTexture2D >() : nullptr;
 
 		if ( animated == nullptr )
 		{

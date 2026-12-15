@@ -38,6 +38,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <type_traits>
 
 /* Local inclusions for inheritances. */
 #include "NameableTrait.hpp"
@@ -152,20 +153,25 @@ namespace EmEn::Scenes::Component
 				return Base::Hash::FNV1a("Component");
 			}
 
-			/** @copydoc EmEn::Base::ObservableTrait::classUID() const */
+			/**
+			 * @brief Returns the unique identifier of the component's own class: FNV1a(ClassId) of the leaf.
+			 * @note getClassUID() above is the id of the FAMILY (every component answers is() to it); this one names
+			 * the exact class, the type witness of isComponent() and as() (the cascade builds without RTTI).
+			 * @return size_t
+			 */
 			[[nodiscard]]
-			size_t
-			classUID () const noexcept override
-			{
-				return getClassUID();
-			}
+			size_t classUID () const noexcept override = 0;
 
-			/** @copydoc EmEn::Base::ObservableTrait::is() const */
+			/**
+			 * @brief Returns whether the component is of the family (getClassUID()) or of the exact class (classUID()).
+			 * @param uid A number to identify a kind of class.
+			 * @return bool
+			 */
 			[[nodiscard]]
 			bool
-			is (size_t classUID) const noexcept override
+			is (size_t uid) const noexcept final
 			{
-				return classUID == getClassUID();
+				return uid == getClassUID() || uid == this->classUID();
 			}
 
 			/**
@@ -383,12 +389,46 @@ namespace EmEn::Scenes::Component
 			virtual const char * getComponentType () const noexcept = 0;
 
 			/**
-			 * @brief Checks the type of the current component.
-			 * @param classID A C-string.
+			 * @brief Checks the exact type of the component.
+			 * @note No RTTI: the per-leaf classUID() is compared. The type must be a final class (owner decision
+			 * 2026-12-15): asking for an abstract class does not compile, it never silently changes meaning.
+			 * @tparam component_t A final component class.
 			 * @return bool
 			 */
+			template< typename component_t >
 			[[nodiscard]]
-			virtual bool isComponent (const char * classID) const noexcept = 0;
+			bool
+			isComponent () const noexcept requires (std::is_final_v< component_t > && std::is_base_of_v< Abstract, component_t >)
+			{
+				return this->classUID() == component_t::getClassUID();
+			}
+
+			/**
+			 * @brief Returns this component as its exact type, or nullptr when it is another.
+			 * @copydetails isComponent()
+			 * @tparam component_t A final component class.
+			 * @return component_t *
+			 */
+			template< typename component_t >
+			[[nodiscard]]
+			component_t *
+			as () noexcept requires (std::is_final_v< component_t > && std::is_base_of_v< Abstract, component_t >)
+			{
+				return this->isComponent< component_t >() ? static_cast< component_t * >(this) : nullptr;
+			}
+
+			/**
+			 * @brief Returns this component as its exact type, or nullptr when it is another (const version).
+			 * @tparam component_t A final component class.
+			 * @return const component_t *
+			 */
+			template< typename component_t >
+			[[nodiscard]]
+			const component_t *
+			as () const noexcept requires (std::is_final_v< component_t > && std::is_base_of_v< Abstract, component_t >)
+			{
+				return this->isComponent< component_t >() ? static_cast< const component_t * >(this) : nullptr;
+			}
 
 			/**
 			 * @brief This method is called when the entity is updated by the core logic every cycle.

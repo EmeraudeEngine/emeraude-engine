@@ -559,7 +559,7 @@ namespace EmEn::Scenes::Viewers
 		size_t answered = 0;
 
 		forEachSceneComponent(scene, [&clipName, stopping, &asked, &answered] (Component::Abstract & component) {
-			if ( auto * visual = dynamic_cast< Component::Visual * >(&component) )
+			if ( auto * visual = component.as< Component::Visual >() )
 			{
 				/* ⚠️ May legitimately be null — see above. Index 0 needs no animator anyway: the
 				 * renderable's auto-play flag already leaves a fresh asset at rest. */
@@ -582,7 +582,7 @@ namespace EmEn::Scenes::Viewers
 				return;
 			}
 
-			if ( auto * nodeAnimation = dynamic_cast< Component::NodeAnimation * >(&component) )
+			if ( auto * nodeAnimation = component.as< Component::NodeAnimation >() )
 			{
 				asked++;
 
