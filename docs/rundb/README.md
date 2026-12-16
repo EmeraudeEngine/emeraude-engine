@@ -54,3 +54,4 @@ documents, earlier runs).
 | [`2026-12-15-rtx-3070-ti-device-lock-wait-rushmaker.md`](2026-12-15-rtx-3070-ti-device-lock-wait-rushmaker.md) | Render-thread time blocked on the device-wide queue lock, with and without a RushMaker recording |
 | [`2026-12-15-rtx-3070-ti-device-lock-wait-own-fences.md`](2026-12-15-rtx-3070-ti-device-lock-wait-own-fences.md) | The same, after the one-shot callers moved to their own fences (the A/B's after side) |
 | [`2026-12-15-rtx-3500-ada-own-fences-validation.md`](2026-12-15-rtx-3500-ada-own-fences-validation.md) | Consolidation lot B3 (one-shot submissions wait for their own fence) validated on Windows |
+| [`2026-12-15-multi-iwyu-debt-builds-validation.md`](2026-12-15-multi-iwyu-debt-builds-validation.md) | Consolidation lot C1 (the IWYU debt emptied) built on macOS (libc++) and Windows (MSVC), Release and Debug |

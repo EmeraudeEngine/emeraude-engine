@@ -63,8 +63,11 @@ The freeze does not apply to a DEFECT, whether it is already in progress or foun
 
 1. ~~`iwyu-debt-since-2026-10-21`~~ — closed 2026-12-15: 144 files analysable on Linux, 41 brought clean, converged;
    `src/Window.windows.cpp` left (no IWYU on Windows; owner decision: close on that residue). Ledger, lot C1 row.
-2. `run-unit-tests.py` is dead: it passes `-DEMERAUDE_ENABLE_TESTS=ON`, which no line of the CMake files reads, and
-   the engine has no test directory. The owner chooses whether it is removed or the engine gets a test target.
+   Built clean on macOS and Windows (run `2026-12-15-multi-iwyu-debt-builds-validation`).
+2. ~~`run-unit-tests.py`~~ — removed 2026-12-15 (owner decision). It was not dead but a false green:
+   `EMERAUDE_ENABLE_TESTS` is an emeraude-base option, so the script built `EmeraudeBaseUnitTests`, but `enable_testing()`
+   is called in the base's directory only, and `ctest --test-dir <engine build root>` answered "No tests were found!!!"
+   with exit 0 (checked on a configure probe). The base suite runs from a standalone base build.
 3. The latent MDI defects (MDI is off by default): `mdi-batch-cap-drops-draws`, `mdi-draws-instanced-batches-wrong`,
    `mdi-wrong-texture-after-first-frame`. Fix them, or refuse explicitly what the MDI path does not support.
 
