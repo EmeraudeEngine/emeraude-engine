@@ -47,6 +47,7 @@ All outbound references from this file, grouped by type.
 | Physics System | [`docs/physics-system.md`](../physics-system.md) |
 | Resource Management | [`docs/resource-management.md`](../resource-management.md) |
 | Runtime Session | [`docs/runtime-session.md`](../runtime-session.md) |
+| Release Process | [`docs/release-process.md`](../release-process.md) |
 | Pipeline Caching | [`docs/pipeline-caching-system.md`](../pipeline-caching-system.md) |
 | Toolkit System | [`docs/toolkit-system.md`](../toolkit-system.md) |
 | Scene Loaders & OpenUSD | [`docs/scene-loaders-usd.md`](../scene-loaders-usd.md) |
