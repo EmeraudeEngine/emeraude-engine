@@ -136,6 +136,13 @@ at 10000 objects. So the setting stays off by default; extending MDI (the lit li
 worth it only once that per-object CPU work is known and reduced. The run:
 `docs/rundb/2026-12-16-rtx-3070-ti-mdi-performance.md`.
 
+Why (`perf`, run `2026-12-16-rtx-3070-ti-render-and-logic-thread-profile`, 10000 objects, `ScreenSpace`): the batch
+builder's own per-object work costs MORE than the per-object draws it replaces — `writeCommands()` + `buildSegments()`
+27.4 % of the rendering thread against 17.4 % for `render()`. `buildSegments()` resolves every object's program again
+(`indirectDrawProgram()` → `resolveProgram()`), and `writeCommands()` reads each object's geometry and layer range
+although a batch shares them (only `firstInstance` differs). Both threads' main cost is elsewhere: 60 to 63 % in
+`Scene::populateRenderLists()`, which rebuilds the render lists at every frame.
+
 #### What the former implementation got wrong (removed 2026-12-16, consolidation lot C3)
 
 The former MDI path had its own vertex shader variant (per-draw SSBO read through a buffer device address and

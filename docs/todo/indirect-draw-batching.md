@@ -18,6 +18,14 @@ and cut per-draw CPU overhead.
 ## What remains
 
 - [ ] Batch by pipeline/material through indirect draws.
+- [ ] Cut `MDI::BatchBuilder`'s own per-object cost first. `perf` (run
+  `2026-12-16-rtx-3070-ti-render-and-logic-thread-profile`, 10000 objects): `writeCommands()` + `buildSegments()` take
+  27.4 % of the rendering thread, against 17.4 % for the per-object draws they replace. Two visible causes:
+  - `buildSegments()` resolves every object's program again (`indirectDrawProgram()` → `resolveProgram()`);
+  - `writeCommands()` reads each object's geometry and layer range, although a batch shares them (only
+    `firstInstance` differs).
+
+  Measure with the same protocol (rendering-thread CPU per frame, alternated launch pairs).
 
 ## ⚠️ Traps
 
