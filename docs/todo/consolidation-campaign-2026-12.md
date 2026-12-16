@@ -68,8 +68,13 @@ The freeze does not apply to a DEFECT, whether it is already in progress or foun
    `EMERAUDE_ENABLE_TESTS` is an emeraude-base option, so the script built `EmeraudeBaseUnitTests`, but `enable_testing()`
    is called in the base's directory only, and `ctest --test-dir <engine build root>` answered "No tests were found!!!"
    with exit 0 (checked on a configure probe). The base suite runs from a standalone base build.
-3. The latent MDI defects (MDI is off by default): `mdi-batch-cap-drops-draws`, `mdi-draws-instanced-batches-wrong`,
-   `mdi-wrong-texture-after-first-frame`. Fix them, or refuse explicitly what the MDI path does not support.
+3. ~~The latent MDI defects~~ (`mdi-batch-cap-drops-draws`, `mdi-draws-instanced-batches-wrong`,
+   `mdi-wrong-texture-after-first-frame`) — closed 2026-12-16 (owner decisions: full support; an indirect draw is a
+   regular draw; what cannot join a batch goes through the correct per-object path; the lit lists stay out of it).
+   The MDI shader variant is removed: the batches use the regular programs, each object's InstanceTransforms slot in
+   the command's `firstInstance`, a frame-linear indirect buffer that grows without a cap. Graphics doc 26-17 (with
+   the defects of the former path, two more of them found while rewriting it). Verified on Linux (run
+   `2026-12-16-rtx-3070-ti-mdi-regular-programs`); macOS and Windows pending (the peers, after the push).
 
 **Candidates for a later lot (not ranked yet; the owner chooses)**
 

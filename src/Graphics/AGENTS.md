@@ -88,7 +88,7 @@
 | 15d. A render target can BAKE one subject (Sept 2026) | [`docs/subsystems/graphics/23-15d-a-render-target-can-bake-one-subject.md`](../../docs/subsystems/graphics/23-15d-a-render-target-can-bake-one-subject.md) | 2 KB |
 | 15e. Octahedral imposters — the last rung of a tree (Sept 2026) | [`docs/subsystems/graphics/24-15e-octahedral-imposters-the-last-rung-of-a-tree.md`](../../docs/subsystems/graphics/24-15e-octahedral-imposters-the-last-rung-of-a-tree.md) | 5 KB |
 | 16. Frame Synchronization — Double-Buffering (GPU) and the Logic Triple Buffer | [`docs/subsystems/graphics/25-16-frame-synchronization-double-buffering-and-the-logic-trip.md`](../../docs/subsystems/graphics/25-16-frame-synchronization-double-buffering-and-the-logic-trip.md) | 9 KB |
-| 17. Multi-Draw Indirect (MDI) — GPU-Driven Rendering | [`docs/subsystems/graphics/26-17-multi-draw-indirect-gpu-driven-rendering.md`](../../docs/subsystems/graphics/26-17-multi-draw-indirect-gpu-driven-rendering.md) | 6 KB |
+| 17. Multi-Draw Indirect (MDI) — GPU-Driven Rendering | [`docs/subsystems/graphics/26-17-multi-draw-indirect-gpu-driven-rendering.md`](../../docs/subsystems/graphics/26-17-multi-draw-indirect-gpu-driven-rendering.md) | 10 KB |
 | 18. Navigation | [`docs/subsystems/graphics/27-18-navigation.md`](../../docs/subsystems/graphics/27-18-navigation.md) | 2 KB |
 | 19. Raw Geometry System | [`docs/subsystems/graphics/28-19-raw-geometry-system.md`](../../docs/subsystems/graphics/28-19-raw-geometry-system.md) | 2 KB |
 | GPU Compute Pipeline (Graphics/Compute/) | [`docs/subsystems/graphics/29-gpu-compute-pipeline.md`](../../docs/subsystems/graphics/29-gpu-compute-pipeline.md) | 9 KB |

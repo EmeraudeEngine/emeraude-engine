@@ -2,9 +2,11 @@
 
 ### Overview
 
-MDI reduces CPU overhead for scenes with many objects by:
-1. **Phase 1A (Active)**: State-sorted opaque rendering + redundant bind elimination via `RenderStateTracker`
-2. **Phase 1B (Infrastructure ready, dispatch inactive)**: Per-draw SSBO + `vkCmdDrawIndexedIndirect` for batched objects
+Two layers cut the CPU cost of a scene with many objects:
+1. **State-sorted rendering (always active)**: the opaque lists are sorted by state and a `RenderStateTracker` skips
+   the redundant Vulkan binds between consecutive draws.
+2. **Multi-draw indirect (opt-in, `Core/Graphics/MDI/Enabled`, default false)**: in the UNLIT opaque list, a run of
+   consecutive draws of the same renderable becomes ONE `vkCmdDrawIndexedIndirect`, with the regular programs.
 
 ### Phase 1A — State-Sorted Rendering
 
@@ -35,61 +37,102 @@ Opaque objects are sorted by a composite 64-bit key `(pipeline|material|geometry
 - `Scenes/Scene.rendering.cpp:renderOpaque()` — Phase 1A render loop
 - `Scenes/Scene.rendering.cpp:renderLightedSelection()` — Phase 1A for lighted objects
 
-### Phase 1B — MDI Dispatch (Active)
+### Multi-draw indirect — the batches of the unlit opaque list (rebuilt 2026-12-16)
 
-Per-draw model matrices stored in an SSBO accessed via Buffer Device Address (BDA) + `gl_DrawID`. Indirect draw commands in a `VkBuffer`. Both double-buffered per frame-in-flight.
+**Principle: an indirect draw is a regular draw.** It uses the program the object would be drawn with anyway (the
+`SimplePass` program of the instance-transforms path), so it gets everything that path does — previous model matrix
+(motion vectors), TAA jitter, the animated material frame, wind — and nothing has to be kept in step with a second
+vertex path. Each object's model matrices already sit in the scene's `SceneInstanceTransforms` SSBO ([scenes doc 13](../scenes/13-instance-transforms.md)); its slot travels through the command's `firstInstance`, which becomes
+`gl_InstanceIndex`. No shader variant, no per-draw buffer, no `gl_DrawID`, no `shaderDrawParameters`.
 
-**Vulkan features required** (enabled in `Instance.cpp`):
-- `multiDrawIndirect`, `drawIndirectFirstInstance` (VK 1.0)
-- `shaderInt64` (VK 1.0) — for `uint64_t` BDA reconstruction in GLSL
-- `shaderDrawParameters` (VK 1.1) — for `gl_DrawID`
-- `bufferDeviceAddress` (VK 1.2) — already enabled for RT
+**The pass** (`Scene::renderOpaque()` → `MDI::BatchBuilder::render()`), once per call, in list order:
+1. `buildSegments()` walks the state-sorted list. Consecutive eligible entries sharing a `BatchKey` — program,
+   renderable instance's renderable, layer, LOD level, animation frame (`animationFrameIndex()`) — form one batch, up
+   to the device's `maxDrawIndirectCount`. An ineligible entry, or a batch of one, is drawn on its own. Order is
+   kept: the list is state-sorted, so batches form where the sort already grouped the draws.
+2. `reserveCommands()` makes room in the frame's indirect buffer (grows it if needed, see below).
+3. `writeCommands()` writes one `VkDrawIndexedIndirectCommand` per object (`RenderableInstance::Abstract::
+   indirectCommand()`: the layer's index range, or the whole index buffer for a single layer, `instanceCount` 1,
+   `firstInstance` = the object's InstanceTransforms slot).
+4. The draws are recorded: a batch through `RenderableInstance::Abstract::renderIndirect()` (the regular state bind
+   of the FIRST object of the batch — pipeline, geometry, push constants, view / scene transforms / material /
+   bindless sets — then one indirect call), an individual entry through the tracked `render()`, with the scene
+   transforms set.
 
-**GLSL extensions** (registered in `VertexShader::enableMDI()`):
-- `GL_EXT_buffer_reference` + `GL_EXT_buffer_reference2` (BDA struct + array indexing)
-- `GL_ARB_gpu_shader_int64` (`uint64_t` + `packUint2x32`)
-- `GL_ARB_shader_draw_parameters` (`gl_DrawID`)
+**Eligibility** (`RenderableInstance::Abstract::indirectDrawProgram()`, nullptr = drawn on its own): a unique
+instance (no instance VBO, `instanceCount() == 1`), not a sprite, no infinity view, depth test and write on, an
+indexed geometry that is neither adaptive (LOD selected per node) nor 3D-texture-coordinated, and a resolved program
+on the instance-transforms path with no mesh shader, no billboard and no `PerModel` set (skinning, heightfield).
+Everything else goes through the ordinary per-object path — which is CORRECT, not a degraded fallback: instanced
+batches, sprites and skinned meshes draw exactly as with MDI off.
 
-**MDI push constant layout** (76 bytes):
-```
-[0-3]   perDrawAddrLo  (uint32)
-[4-7]   perDrawAddrHi  (uint32)
-[8-71]  viewProjectionMatrix (mat4)
-[72-75] frameIndex      (float)
-```
+**Why the batch is correct.** The only per-object values of the instance-transforms push block are the model
+matrices (in the SSBO, selected by `firstInstance`) and the animation frame index (part of the batch key). Every
+other piece of state comes from the renderable, which the batch key fixes.
 
-**MDI shader model matrix read:**
-```glsl
-const uint64_t addr = packUint2x32(uvec2(pcMatrices.perDrawAddrLo, pcMatrices.perDrawAddrHi));
-const mat4 M = mat4(PerDrawDataRef(addr)[gl_DrawID].modelMatrix);
-```
+**The indirect buffer** (`Vulkan::IndirectBuffer`, host-visible): one per frame in flight, `InitialCommandCapacity`
+= 1024 commands (20 KiB) at first. ⚠️ It is **frame-linear**: `renderOpaque()` runs several times in one frame
+(each render-to-texture, then each view) and every call appends after the previous ones; `beginFrame(frameIndex)`
+(called by `Renderer` after the frame's fence wait) rewinds it. A call that does not fit grows the buffer to the
+power of two that holds the WHOLE frame so far (cursor + the call); the old buffer goes to the `DeferredDestructor`
+(the draws already recorded this frame still read it) and the cursor restarts at 0 in the new one. ⚠️ Sizing for
+the call alone recreated a buffer of the same size at every frame when several calls each fit but not together. Traced: `Frame slot N: the indirect buffer grew to …`.
+There is no cap: measured to 16384 commands (below).
 
-**Objects excluded from MDI**: Sprites, InfinityView, depth-test/write-disabled, adaptive LOD geometry. These are rendered via Phase 1A fallback.
+**Failure paths** (nothing dropped): a buffer that cannot grow or be mapped, a frame that would need more than 2³²
+commands → the batches of that call are drawn one by one (`refusedDraws`), traced ONCE per episode (re-armed by a
+call whose commands were written: graphics doc 04-4's rule for a failure asked again at every frame). A `render()`
+called outside its `beginFrame()` is a contract fault of the caller: traced every time, same refusal. A batch whose program refuses at record time (`renderIndirect()` returns false) → its objects are
+drawn through `render()`.
 
-**Dispatch status**: Active. `BatchBuilder::dispatch()` is wired into `Scene::renderOpaque()`. For multi-draw batches with a valid MDI program, `vkCmdDrawIndexedIndirect` is issued. Otherwise, ALL objects in the batch are rendered individually via the Phase 1A tracked render fallback.
+**Console**: `Core.RendererService.getMDIStats()` → `indirectCalls`, `indirectDraws`, `individualDraws`,
+`refusedDraws`, `commandCapacity`, `totalDraws`, `indirectRatio` of the last completed frame.
 
-**Multi-layer geometry**: Indirect draw commands use `geometry->subGeometryRange(layerIndex)` for correct `firstIndex`/`indexCount` per layer. Using the full `indexBufferObject()->indexCount()` causes one layer to draw another layer's indices with the wrong material.
+**Vulkan features**: `multiDrawIndirect`, `drawIndirectFirstInstance` (VK 1.0, required by `Vulkan::Instance`).
 
-**Batch storage**: `MDIBatch` stores a `std::vector<const RenderBatch*>` of ALL render batches in the group (not just the representative). This ensures the fallback path renders every object, not just the first.
+**Setting**: `Core/Graphics/MDI/Enabled` (default false: the lit lists, where most objects of a real scene go, are
+not batched — item `lit-lists-drawn-per-batch-without-mdi`).
 
-**Setting**: `Core/Graphics/MDI/Enabled` (default: false)
+#### Measured (2026-12-16, RTX 3070 Ti, Release, validation layer loaded, window-less 1280×720)
 
-**Known limitation (UNVERIFIED since the material merge)**: materials without lighting enabled may not render correctly in the Opaque (non-lighted) list. This is a material/demo configuration issue, not an MDI bug. ⚠️ This note predates the merge, where it meant the DELETED legacy Blinn-Phong material; whether the limitation survived into the single lit material was never checked. Re-verify before trusting it either way.
+Test scene: `balls-of-steel` with `lighting=false` (no light at all: every object goes to the unlit opaque list —
+the demo option exists for this path).
+
+| Scene | MDI | Indirect calls / draws | Individual | Buffer | VUID |
+|---|---|---|---|---|---|
+| `balls=1000`, default pose | on | 1 / 453 | 2 | 1024 | 0 |
+| `balls=5000`, default pose | on | 1 / 2111 | 2 | 4096 | 0 |
+| `balls=10000`, pose (0, 1200, 1500) → origin | on | 1 / 9335 | 2 | 16384 | 0 |
+| `doom-loader` (unique meshes) | on | 0 / 0 | 56 | 1024 | 0 |
+
+Pixel A/B at rest (`balls=1000`, 60 s settle, 3 captures per launch): MDI off against MDI on differs by 0.13 mean,
+0.82 % of pixels by more than 2 levels — inside the floor of two MDI-OFF launches (0.13 to 0.14, 0.97 %).
+`doom-loader`: 0.016 to 0.020 off against on, 0.017 to 0.020 inside a launch. The run:
+`docs/rundb/2026-12-16-rtx-3070-ti-mdi-regular-programs.md`.
+
+#### What the former implementation got wrong (removed 2026-12-16, consolidation lot C3)
+
+The former MDI path had its own vertex shader variant (per-draw SSBO read through a buffer device address and
+`gl_DrawID`, `PerDrawData`, `IsMultiDrawIndirectEnabled`, `getReadyForMDI()`). Its defects, each one gone with it:
+- a fixed 4096-entry buffer: the entries past it were silently not drawn (item `mdi-batch-cap-drops-draws`);
+- instancing and LODs ignored: `instanceCount` 1 and `geometry(0)` whatever the selected level
+  (`mdi-draws-instanced-batches-wrong`);
+- the per-draw and indirect buffers were per frame in flight but NOT frame-linear: each `renderOpaque()` of the same
+  frame (render-to-texture, then views) overwrote what the previous one had recorded;
+- the fallback `render()` was called without the scene transforms set, so an object whose program declares it was
+  skipped;
+- no previous model matrix (wrong motion vectors under MDI), the frame index a "TODO: animated materials";
+- the report of a wrong texture after the first frame (`mdi-wrong-texture-after-first-frame`, palm trunks of
+  `basic-scenery` showing the skybox) was never reproduced on the 2026-10 campaign; that scene has no unlit object
+  any more, and the new path binds exactly the sets of a regular draw.
 
 **Code references:**
-- `MDI/PerDrawData.hpp` — GPU-side struct (mat4 + uint frameIndex + padding = 80 bytes)
-- `MDI/BatchBuilder.hpp/.cpp` — Batch building + dispatch (currently inactive)
-- `Vulkan/IndirectBuffer.hpp` — Buffer with `VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT`
-- `Vulkan/CommandBuffer.cpp:drawIndexedIndirect()` — Wraps `vkCmdDrawIndexedIndirect`
-- `Renderable/ProgramCacheKey.hpp` — `isMDIEnabled` field
-- `Saphir/Generator/Abstract.hpp` — `IsMultiDrawIndirectEnabled` flag
-- `Saphir/AbstractVertexStage.cpp` — MDI paths in all synthesize/prepare methods
-- `Renderer.hpp/.cpp` — `m_MDIBatchBuilder`, `m_MDIEnabled`, init in `onSetup()`
-
-### Extension Registration Ordering (Critical)
-
-> [!WARNING]
-> **GLSL extensions used by BDA (`GL_EXT_buffer_reference`) must be registered in `enableMDI()`,
-> NOT in `onSourceCodeGeneration()`.** The `generateHeaders()` method emits `#extension` directives
-> BEFORE `onSourceCodeGeneration()` runs. Registering extensions in the latter causes the
-> `PerDrawDataRef` struct to appear before the extension directive → compilation error.
+- `MDI/BatchBuilder.hpp/.cpp` — segments, the frame-linear indirect buffer, the statistics
+- `RenderableInstance/Abstract.hpp/.cpp` — `indirectDrawProgram()`, `indirectCommand()`, `renderIndirect()`,
+  `bindTrackedDrawState()` (shared with the tracked `render()`), `animationFrameIndex()`
+- `Scenes/Scene.rendering.cpp:renderOpaque()` — the call
+- `Renderer.cpp` — construction (with the deferred destructor), `beginFrame()`, shutdown order
+- `Renderer.console.cpp` — `getMDIStats`
+- `Vulkan/CommandBuffer.cpp:drawIndexedIndirect()`, `Vulkan/IndirectBuffer.hpp`
+- Traps: `docs/caution-points.md` § *Scenes — a per-frame GPU buffer written by `renderOpaque()`* (frame-linear
+  buffers, a batch draws with the state of its first object)

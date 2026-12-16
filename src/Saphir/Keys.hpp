@@ -974,9 +974,6 @@ namespace EmEn::Saphir
 				 * Pushed per-draw so it is per-frame AND per-render-target by construction:
 				 * only the main view jitters, shadow maps/RTT/cubemaps push zero. */
 				constexpr auto ProjectionJitter{"projectionJitter"};
-				/* NOTE : MDI (Multi-Draw Indirect) BDA address for per-draw SSBO. */
-				constexpr auto PerDrawAddrLo{"perDrawAddrLo"};
-				constexpr auto PerDrawAddrHi{"perDrawAddrHi"};
 				/* NOTE : Specific (overlay, ...) rendering. */
 				constexpr auto TransformationMatrix{"transformationMatrix"};
 				/* NOTE : Animated texture frame index. */
@@ -1054,7 +1051,6 @@ namespace EmEn::Saphir
 			 * the centre line, the segment length, the half width), world units — the round joins and caps' distance. */
 			constexpr auto PathCoordinates{"svPathCoordinates"};
 			constexpr auto SpriteModelMatrix{"svSpriteModelMatrix"};
-			constexpr auto MDIModelMatrix{"svMDIModelMatrix"};
 			constexpr auto InstanceModelMatrix{"svInstanceModelMatrix"};
 			constexpr auto ModelViewMatrix{"svModelViewMatrix"};
 			constexpr auto NormalMatrix{"svNormalMatrix"};

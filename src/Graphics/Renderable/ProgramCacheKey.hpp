@@ -91,8 +91,6 @@ namespace EmEn::Graphics::Renderable
 		bool isDepthWriteDisabled{false};
 		/** @brief Whether bindless textures are enabled (adds a descriptor set). */
 		bool isBindlessEnabled{false};
-		/** @brief Whether MDI (Multi-Draw Indirect) is enabled for this program variant. */
-		bool isMDIEnabled{false};
 		/** @brief Whether skeletal animation is enabled (adds bone SSBO descriptor set). */
 		bool isSkeletalAnimationEnabled{false};
 		/** @brief Whether the instanced VBO carries the previous model matrix (motion history stride). */
@@ -124,7 +122,6 @@ namespace EmEn::Graphics::Renderable
 			hashCombine(materialLayoutHash);
 			hashCombine(static_cast< size_t >(materialFlags));
 			hashCombine(static_cast< size_t >(isBindlessEnabled));
-			hashCombine(static_cast< size_t >(isMDIEnabled));
 			hashCombine(static_cast< size_t >(isSkeletalAnimationEnabled));
 			hashCombine(static_cast< size_t >(isInstanceMotionHistory));
 
@@ -151,7 +148,6 @@ namespace EmEn::Graphics::Renderable
 				materialLayoutHash == other.materialLayoutHash &&
 				materialFlags == other.materialFlags &&
 				isBindlessEnabled == other.isBindlessEnabled &&
-				isMDIEnabled == other.isMDIEnabled &&
 				isSkeletalAnimationEnabled == other.isSkeletalAnimationEnabled &&
 				isInstanceMotionHistory == other.isInstanceMotionHistory;
 		}

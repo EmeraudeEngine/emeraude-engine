@@ -1193,21 +1193,6 @@ namespace EmEn::Vulkan
 			requirements.featuresVK10().*feature = VK_TRUE;
 		};
 
-		const auto & availableFeaturesVK11 = selectedPhysicalDevice->featuresVK11();
-
-		const auto requestOptionalVK11 = [&] (VkBool32 VkPhysicalDeviceVulkan11Features::* feature, const char * featureName, const char * lostCapability) {
-			if ( availableFeaturesVK11.*feature == VK_FALSE )
-			{
-				TraceWarning{ClassId} <<
-					"The physical device '" << selectedPhysicalDevice->propertiesVK10().deviceName <<
-					"' does not advertise '" << featureName << "': not requested, " << lostCapability << " unavailable.";
-
-				return;
-			}
-
-			requirements.featuresVK11().*feature = VK_TRUE;
-		};
-
 		const auto & availableFeaturesVK12 = selectedPhysicalDevice->featuresVK12();
 
 		const auto requestOptionalVK12 = [&] (VkBool32 VkPhysicalDeviceVulkan12Features::* feature, const char * featureName, const char * lostCapability) {
@@ -1236,6 +1221,8 @@ namespace EmEn::Vulkan
 
 			requirements.featuresVK10().*feature = VK_TRUE;
 		};
+
+		const auto & availableFeaturesVK11 = selectedPhysicalDevice->featuresVK11();
 
 		const auto requireVK11 = [&] (VkBool32 VkPhysicalDeviceVulkan11Features::* feature, const char * featureName) {
 			if ( availableFeaturesVK11.*feature == VK_FALSE )
@@ -1301,7 +1288,8 @@ namespace EmEn::Vulkan
 			}
 			requireVK12(&VkPhysicalDeviceVulkan12Features::bufferDeviceAddress, "bufferDeviceAddress"); // Required for buffer device addresses (VBO/IBO for RT, etc.)
 			requestOptionalVK12(&VkPhysicalDeviceVulkan12Features::hostQueryReset, "hostQueryReset", "GPU timing of the shadow maps and render-to-textures");
-			/* Multi-Draw Indirect features - Required for GPU-driven rendering (MDI). */
+			/* Multi-Draw Indirect features (Graphics::MDI::BatchBuilder: the InstanceTransforms slot of each draw travels
+			 * through the command's firstInstance). */
 			requireVK10(&VkPhysicalDeviceFeatures::multiDrawIndirect, "multiDrawIndirect"); // Required for vkCmdDrawIndexedIndirect with drawCount > 1
 			requireVK10(&VkPhysicalDeviceFeatures::drawIndirectFirstInstance, "drawIndirectFirstInstance"); // Required for firstInstance in indirect commands
 			/* ⚠️ Unlike the two above, dropping this one is NOT cosmetic: BDA address reconstruction in
@@ -1318,15 +1306,8 @@ namespace EmEn::Vulkan
 			 * validation rejects the pipeline (VUID-RuntimeSpirv-NonWritable-06340) and the effect fails to
 			 * create. Universally supported on desktop GPUs; the physical-device probe above warns when absent. */
 			requireVK10(&VkPhysicalDeviceFeatures::fragmentStoresAndAtomics, "fragmentStoresAndAtomics");
-			/* ⚠️ Required for gl_DrawID in vertex shaders, which ONLY the Multi-Draw Indirect path uses —
-			 * and MDI is opt-in and OFF by default (`Core/Graphics/MDI/Enabled`,
-			 * DefaultGraphicsMDIEnabled == false). Requesting it unconditionally made the engine refuse
-			 * to create a device, for a path nobody had switched on: measured 2026-09-17 against
-			 * SwiftShader, where this single bit out of the nine non-VK10 features requested here is
-			 * the only one absent (bufferDeviceAddress IS present there). Renderer::onInitialize()
-			 * refuses to build the MDI batch builder when it is missing, so a device without it cannot
-			 * silently render with a wrong per-draw index. */
-			requestOptionalVK11(&VkPhysicalDeviceVulkan11Features::shaderDrawParameters, "shaderDrawParameters", "gl_DrawID, hence the Multi-Draw Indirect path");
+			/* NOTE: 'shaderDrawParameters' (gl_DrawID) is not requested: its only reader, the Multi-Draw Indirect
+			 * shader variant, was removed on 2026-12-16 (multi-draw indirect draws with the regular programs). */
 		}
 
 		/* NOTE: Required at every target: each queue numbers its tracked submissions with a timeline, and an object

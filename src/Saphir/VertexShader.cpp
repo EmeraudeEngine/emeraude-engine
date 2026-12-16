@@ -31,7 +31,7 @@ namespace EmEn::Saphir
 	bool
 	VertexShader::onSourceCodeGeneration (Generator::Abstract & generator, std::stringstream & code, std::string & topInstructions, std::string & outputInstructions) noexcept
 	{
-		if ( !this->generatePerVertexCode(generator, code, topInstructions, outputInstructions) )
+		if ( !this->generatePerVertexCode(generator, topInstructions, outputInstructions) )
 		{
 			return false;
 		}

@@ -41,6 +41,7 @@
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Types.hpp"
+#include "Saphir/Generator/ProgramKey.hpp"
 #include "Saphir/LightGenerator.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
@@ -225,8 +226,7 @@ namespace EmEn::Saphir::Generator
 
 			/**
 			 * @brief Returns whether the program uses the scene InstanceTransforms SSBO set (SetType::PerSceneTransforms).
-			 * @note False for MultiDrawIndirect (matrices come from an indirect VBO) and for cubemap
-			 * targets. For an instanced program, true only when a velocity attachment is present — in
+			 * @note False for cubemap targets. For an instanced program, true only when a velocity attachment is present — in
 			 * that case the set is used solely for the {previousViewProjection,
 			 * previousViewProjectionInfinity} header consumed by the motion-vector pass, never for the
 			 * model matrices (those stay in the per-instance VBO). Otherwise true for classic AND

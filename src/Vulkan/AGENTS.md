@@ -27,7 +27,7 @@ Context for developing the Emeraude Engine Vulkan abstraction layer.
 | Critical: Deferred destruction contract (`DeferredDestructor`) + uploads still running (queue timelines, `PendingSubmissions`, `Device::destroyAfter()`) | [`docs/subsystems/vulkan/12-critical-deferred-destruction-contract.md`](../../docs/subsystems/vulkan/12-critical-deferred-destruction-contract.md) | 6 KB |
 | Critical: Ray Query vs RT Pipeline Stage Flags | [`docs/subsystems/vulkan/13-critical-ray-query-vs-rt-pipeline-stage-flags.md`](../../docs/subsystems/vulkan/13-critical-ray-query-vs-rt-pipeline-stage-flags.md) | 1 KB |
 | External-Memory Image Import (zero-copy CEF accelerated paint) | [`docs/subsystems/vulkan/14-external-memory-image-import.md`](../../docs/subsystems/vulkan/14-external-memory-image-import.md) | 3 KB |
-| Multi-Draw Indirect Support | [`docs/subsystems/vulkan/15-multi-draw-indirect-support.md`](../../docs/subsystems/vulkan/15-multi-draw-indirect-support.md) | 2 KB |
+| Multi-Draw Indirect Support | [`docs/subsystems/vulkan/15-multi-draw-indirect-support.md`](../../docs/subsystems/vulkan/15-multi-draw-indirect-support.md) | 3 KB |
 | Critical Points | [`docs/subsystems/vulkan/16-critical-points.md`](../../docs/subsystems/vulkan/16-critical-points.md) | 2 KB |
 | Detailed Documentation | [`docs/subsystems/vulkan/17-detailed-documentation.md`](../../docs/subsystems/vulkan/17-detailed-documentation.md) | 1 KB |
 | VkPipelineCache — the driver cache the engine now owns (Aug 2026) | [`docs/subsystems/vulkan/18-vkpipelinecache-the-driver-cache-the-engine-now-owns.md`](../../docs/subsystems/vulkan/18-vkpipelinecache-the-driver-cache-the-engine-now-owns.md) | 6 KB |

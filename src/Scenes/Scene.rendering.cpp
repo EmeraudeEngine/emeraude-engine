@@ -1065,37 +1065,11 @@ namespace EmEn::Scenes
 			auto * mdiBatchBuilder = m_AVConsoleManager.graphicsRenderer().MDIBatchBuilder();
 			const auto frameIndex = m_AVConsoleManager.graphicsRenderer().currentFrameIndex();
 
+			/* NOTE: Multi-draw indirect batches what shares everything but the model matrix and draws every other
+			 * entry exactly as the loop below, in the list's order (Graphics::MDI::BatchBuilder). */
 			if ( mdiBatchBuilder != nullptr && mdiBatchBuilder->isReady() && m_renderLists[Opaque].size() > 1 )
 			{
-				mdiBatchBuilder->buildBatches(m_renderLists[Opaque], frameIndex, m_preparedReadStateIndex);
-				mdiBatchBuilder->dispatch(renderTarget, commandBuffer, frameIndex, m_preparedReadStateIndex, m_preparedBindlessManager);
-
-				/* Render objects skipped by MDI (sprites, InfinityView, adaptive LOD). */
-				if ( mdiBatchBuilder->skippedCount() > 0 )
-				{
-					RenderableInstance::RenderStateTracker tracker{};
-
-					for ( const auto & renderBatch : m_renderLists[Opaque] | std::views::values )
-					{
-						const auto * renderable = renderBatch.renderableInstance()->renderable();
-
-						if ( renderable == nullptr )
-						{
-							continue;
-						}
-
-						const auto * geometry = renderable->geometry(0);
-
-						const bool isSkipped = renderable->isSprite()
-							|| renderBatch.renderableInstance()->isUsingInfinityView()
-							|| (geometry != nullptr && geometry->isAdaptiveLOD());
-
-						if ( isSkipped )
-						{
-							renderBatch.renderableInstance()->render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
-						}
-					}
-				}
+				mdiBatchBuilder->render(m_renderLists[Opaque], renderTarget, commandBuffer, frameIndex, m_preparedReadStateIndex, m_preparedBindlessManager, m_preparedInstanceTransformsDS);
 			}
 			else
 			{
@@ -2977,20 +2951,6 @@ namespace EmEn::Scenes
 		 * on-demand target (a "once" probe) is flagged for a re-bake; the app signals its own
 		 * specific changes (movements) through setRenderOutOfDate() itself. */
 		this->signalOnDemandRenderTargets();
-
-		/* Generate MDI shader variants for standard opaque non-lighted objects when MDI is enabled.
-		 * Sprites, InfinityView, and other special objects are excluded — they need per-object
-		 * push constant handling that's incompatible with the MDI push constant layout. */
-		if ( m_AVConsoleManager.graphicsRenderer().isMDIEnabled()
-			&& !renderableInstance->isLightingEnabled()
-			&& renderableInstance->renderable() != nullptr
-			&& !renderableInstance->renderable()->isSprite()
-			&& !renderableInstance->isUsingInfinityView()
-			&& !renderableInstance->isDepthTestDisabled()
-			&& !renderableInstance->isDepthWriteDisabled() )
-		{
-			static_cast< void >(renderableInstance->getReadyForMDI(*this, renderTarget, m_AVConsoleManager.graphicsRenderer()));
-		}
 
 		return true;
 	}

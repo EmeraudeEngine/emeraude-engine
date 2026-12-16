@@ -16,8 +16,8 @@ Two knobs on `RenderTarget::Abstract` answer it:
   card composited over it shows a rectangle of background.
 
 ⚠️ **The filter lives at ONE site**, `Scene::checkRenderableInstanceForRendering()`, which runs
-while `populateRenderLists()` fills the lists — not at the draw sites. The MDI batches
-(`MDIBatchBuilder::buildBatches()`) and the lighted selections (`renderLightedSelection()`) are
+while `populateRenderLists()` fills the lists — not at the draw sites. The multi-draw indirect batches
+(`MDI::BatchBuilder::render()`) and the lighted selections (`renderLightedSelection()`) are
 built FROM those lists, so they inherit the restriction for free. Filtering at draw time instead
 would have meant six sites, and the MDI path would have batched the excluded geometry anyway.
 

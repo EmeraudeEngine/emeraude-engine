@@ -107,8 +107,8 @@ namespace EmEn::Saphir::Generator
 		/** @brief Materials with automatic reflection sample the global bindless texture arrays
 		 * instead of getting a per-material descriptor set. */
 		BindlessTexturesEnabled = 1U << 5,
-		/** @brief Multi-Draw Indirect enabled: model matrix from SSBO via BDA + gl_DrawID instead of push constants. */
-		IsMultiDrawIndirectEnabled = 1U << 6,
+		/* NOTE: 1U << 6 was the Multi-Draw Indirect shader variant, removed 2026-12-16 (multi-draw indirect now draws with
+		 * the regular program). */
 		/** @brief Skeletal animation enabled: bone matrix SSBO and vertex skinning in shaders. */
 		IsSkeletalAnimationEnabled = 1U << 7,
 		/** @brief Instanced motion history: the per-instance VBO carries the previous model matrix (+4 vec4). */
@@ -308,36 +308,6 @@ namespace EmEn::Saphir::Generator
 				{
 					this->disableFlag(BindlessTexturesEnabled);
 				}
-			}
-
-			/**
-			 * @brief Enables Multi-Draw Indirect mode for this generator.
-			 * @note When enabled, model matrices are read from an SSBO via BDA + gl_DrawID
-			 * instead of push constants. Requires GL_EXT_buffer_reference.
-			 * @param state The state.
-			 */
-			void
-			enableMultiDrawIndirect (bool state) noexcept
-			{
-				if ( state )
-				{
-					this->enableFlag(IsMultiDrawIndirectEnabled);
-				}
-				else
-				{
-					this->disableFlag(IsMultiDrawIndirectEnabled);
-				}
-			}
-
-			/**
-			 * @brief Returns whether Multi-Draw Indirect mode is enabled.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			isMultiDrawIndirectEnabled () const noexcept
-			{
-				return this->isFlagEnabled(IsMultiDrawIndirectEnabled);
 			}
 
 			/**
@@ -584,10 +554,9 @@ namespace EmEn::Saphir::Generator
 
 			/**
 			 * @brief Declares the push constant block carrying the transform matrices, according to
-			 * the render target kind and the shader program's instancing/MDI/advanced-matrices state.
+			 * the render target kind and the shader program's instancing/advanced-matrices state.
 			 * @note Same call-timing contract as declareViewUniformBlock(): m_shaderProgram must
-			 * already exist. The exact set of members pushed (M, V, VP, or an MDI buffer-device
-			 * address) varies by configuration to stay within the 128-byte Vulkan minimum guarantee
+			 * already exist. The exact set of members pushed (M, V, VP or MVP) varies by configuration to stay within the 128-byte Vulkan minimum guarantee
 			 * for maxPushConstantsSize; see the implementation for the decision table.
 			 * @param shader A reference to a shader where to declare the uniform block.
 			 * @return bool

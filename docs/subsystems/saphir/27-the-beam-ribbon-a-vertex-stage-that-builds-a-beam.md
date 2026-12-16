@@ -15,7 +15,7 @@ geometry and the unit-segment matrix are gone. The feature as a whole: graphics
   `vertexFrameExpression()` → fixed axes (an unlit emitter). `declarePositionAttribute()` and the rest position declare
   NO attribute for it (the pulled-vertex rule, graphics doc 35 § the VUID trap).
 - **Outputs**: `ShaderVariable::BeamCoordinates` (t, side) and `BeamCoverage` (true width / drawn width).
-- **Exclusive** with skinning, the wind, a heightfield, the imposter and the path ribbon; refused on instancing, MDI,
+- **Exclusive** with skinning, the wind, a heightfield, the imposter and the path ribbon; refused on instancing,
   cubemap and CSM, and without the instance-transforms SSBO (the directory is indexed by the instance slot). The scene
   skips a pulled-vertex instance for a cubemap target before any program generation (graphics doc 33 § Traps).
 

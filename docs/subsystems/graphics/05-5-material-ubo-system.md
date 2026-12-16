@@ -94,7 +94,7 @@ Each `StandardResource` has:
   the count. Every bind passes `Renderer::currentFrameIndex()`: `RenderableInstance::Abstract::castShadows()`
   and both `render()` take a `frameIndex` (after `renderTarget`: never next to `readStateIndex`, the two are
   `uint32_t`), carried to the per-set bind helpers (`bindMaterialSet()` and its siblings) by
-  `RenderPassContext::frameIndex`; the MDI dispatch uses its own. A null set is traced and the draw skipped,
+  `RenderPassContext::frameIndex`; the multi-draw indirect batches go through the same binds. A null set is traced and the draw skipped,
   never dereferenced.
 - **Uploads (`DirtyFrameRegions`).** A setter writes under the material's lock, releases it, then
   calls `markVideoMemoryDirty()`: every region is raised and the material registers ONCE with
@@ -537,7 +537,7 @@ When active, a displaced UV (`pomTexCoords`) is computed at the start of the fra
 - Height map convention: white = high, black = low. POM inverts: `depth = 1.0 - texture().r`.
 - The view vector is built in **WORLD space** and taken to tangent space with **`WorldTBNMatrix`**.
   ⚠️⚠️ NOT `TangentToWorldMatrix`: despite its name it is `NormalMatrix · (T, B, N)` — a **VIEW**-space
-  frame outside MDI, a world one under MDI. The march used it on a world vector and marched in a
+  frame (a world one under the former MDI shader variant, removed 2026-12-16). The march used it on a world vector and marched in a
   direction that turned with the camera: that was the "éclaté" POM of the owner's reports
   (2026-09-08, 2026-09-22). The same misuse survives in the reflection-normal code
   (`reflectionNormal = TangentToWorldMatrix[0] · n.x + … + NormalWorldSpace · n.z`, five sites) — not

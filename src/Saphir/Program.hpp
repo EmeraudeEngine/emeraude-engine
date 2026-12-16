@@ -32,7 +32,11 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
+
+/* Third-party inclusions. */
+#include "volk.h"
 
 /* Local inclusions for inheritances. */
 #include "NameableTrait.hpp"
@@ -41,14 +45,42 @@
 #include "FragmentShader.hpp"
 #include "GeometryShader.hpp"
 #include "MeshShader.hpp"
-#include "TaskShader.hpp"
-#include "Graphics/VertexBufferFormatManager.hpp"
+#include "Saphir/AbstractShader.hpp"
+#include "Saphir/AbstractVertexStage.hpp"
 #include "SetIndexes.hpp"
+#include "TaskShader.hpp"
 #include "TesselationControlShader.hpp"
 #include "TesselationEvaluationShader.hpp"
 #include "Types.hpp"
 #include "VertexShader.hpp"
-#include "Vulkan/GraphicsPipeline.hpp"
+
+/* Forward declarations. */
+namespace EmEn
+{
+	namespace Graphics
+	{
+		namespace Geometry
+		{
+			class Interface;
+		}
+
+		enum class Topology : uint32_t;
+		class VertexBufferFormat;
+		class VertexBufferFormatManager;
+	}
+
+	namespace Saphir::Declaration
+	{
+		class InputPrimitive;
+		class OutputPrimitive;
+	}
+
+	namespace Vulkan
+	{
+		class GraphicsPipeline;
+		class PipelineLayout;
+	}
+}
 
 namespace EmEn::Saphir
 {
@@ -131,15 +163,6 @@ namespace EmEn::Saphir
 			 */
 			[[nodiscard]]
 			bool wasBillBoardingEnabled () const noexcept;
-
-			/**
-			 * @brief Returns whether MDI (Multi-Draw Indirect) was enabled for this program.
-			 * @note Unlike wasInstancingEnabled(), wasAdvancedMatricesEnabled() and wasBillBoardingEnabled(), this
-			 * returns false silently (no error trace) if the vertex shader has not been initialized yet.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool wasMDIEnabled () const noexcept;
 
 			/**
 			 * @brief Returns whether the vertex shader reads its model matrix from the InstanceTransforms SSBO.
@@ -239,11 +262,10 @@ namespace EmEn::Saphir
 			 * @param enableAdvancedMatrices Enable the advanced matrices for the vertex shader.
 			 * @param enableBillBoarding Enable the render of bill boards instead of classic geometry.
 			 * @param enableCubemapMode Enable cubemap multiview rendering mode.
-			 * @param enableMDI Enable Multi-Draw Indirect mode.
 			 * @return VertexShader *
 			 */
 			[[nodiscard]]
-			VertexShader * initVertexShader (const std::string & name, bool enableInstancing, bool enableAdvancedMatrices, bool enableBillBoarding, bool enableCubemapMode = false, bool enableMDI = false) noexcept;
+			VertexShader * initVertexShader (const std::string & name, bool enableInstancing, bool enableAdvancedMatrices, bool enableBillBoarding, bool enableCubemapMode = false) noexcept;
 
 			/**
 			 * @brief Initializes the tesselation control shader and returns it.

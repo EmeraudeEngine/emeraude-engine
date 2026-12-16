@@ -19,7 +19,8 @@
 	allocator's policy (staging release, budget warning, deferred destruction) or to the report updates that data in
 	the same session; a new measurement replaces MEASURES with its date. Code references are SYMBOLS (file +
 	function), never line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
-	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day.
+	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day. The multi-draw indirect per-draw buffers
+	removed from the storage family on 2026-12-16 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/gpu-memory.md).
 -->
@@ -303,7 +304,7 @@
 		<p class="muted">Where the GPU memory goes, and where it moves. Every allocation names its family (what it is for)
 			and the device counts it: created, destroyed, uploaded, written by the CPU. The figures are MEASURED with that
 			ledger, not estimated. Pick a family, a moment or a step: its details open beside it. Written from the code on
-			2026-12-01; references are symbols, search them.</p>
+			2026-12-01 (multi-draw indirect updated on 2026-12-16); references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -354,8 +355,8 @@ const FAMILIES = [
 	{ id: "Uniform", l: "Uniform blocks", what: "Small blocks rewritten by the CPU: the view matrices, the materials, the effects' parameters, the sky.",
 		set: "UniformBufferObject (by its class), SkyAtmosphere's blocks.",
 		code: [["src/Vulkan/UniformBufferObject.hpp", "UniformBufferObject"], ["src/Graphics/ViewMatrices3DUBO.cpp", "ViewMatrices3DUBO::updateVideoMemory()"]] },
-	{ id: "Storage", l: "Storage buffers", what: "Larger tables the CPU fills per frame or per change: instance transforms, scene metadata, lights, the multi-draw per-draw data, the analysers' buffers.",
-		set: "ShaderStorageBufferObject (by its class), the MDI per-draw buffers, the census counters.",
+	{ id: "Storage", l: "Storage buffers", what: "Larger tables the CPU fills per frame or per change: instance transforms, scene metadata, lights, the analysers' buffers.",
+		set: "ShaderStorageBufferObject (by its class), the census counters.",
 		code: [["src/Vulkan/ShaderStorageBufferObject.hpp", "ShaderStorageBufferObject"], ["src/Scenes/SceneInstanceTransforms.cpp", "SceneInstanceTransforms::updateVideoMemory()"]] },
 	{ id: "Indirect", l: "Indirect commands", what: "Draw and dispatch commands the GPU reads (multi-draw indirect).",
 		set: "IndirectBuffer (by its class).",

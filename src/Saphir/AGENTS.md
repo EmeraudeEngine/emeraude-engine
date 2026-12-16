@@ -34,7 +34,6 @@ Context for developing the Emeraude Engine automatic shader generation system.
 | PBR Advanced Material Features | [`docs/subsystems/saphir/13-pbr-advanced-material-features.md`](../../docs/subsystems/saphir/13-pbr-advanced-material-features.md) | 10 KB |
 | Color Projection Code Generation | [`docs/subsystems/saphir/14-color-projection-code-generation.md`](../../docs/subsystems/saphir/14-color-projection-code-generation.md) | 27 KB |
 | SSBO Memory Qualifiers | [`docs/subsystems/saphir/15-ssbo-memory-qualifiers.md`](../../docs/subsystems/saphir/15-ssbo-memory-qualifiers.md) | 2 KB |
-| MDI Shader Generation | [`docs/subsystems/saphir/16-mdi-shader-generation.md`](../../docs/subsystems/saphir/16-mdi-shader-generation.md) | 3 KB |
 | Critical Points | [`docs/subsystems/saphir/17-critical-points.md`](../../docs/subsystems/saphir/17-critical-points.md) | 1 KB |
 | Descriptor set binding contract (Aug 2026) | [`docs/subsystems/saphir/18-descriptor-set-binding-contract.md`](../../docs/subsystems/saphir/18-descriptor-set-binding-contract.md) | 3 KB |
 | Heightfield surface — a vertex stage that BUILDS the surface (Sep 2026) | [`docs/subsystems/saphir/19-heightfield-surface-a-vertex-stage-that-builds-the-surface.md`](../../docs/subsystems/saphir/19-heightfield-surface-a-vertex-stage-that-builds-the-surface.md) | 4 KB |

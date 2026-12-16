@@ -41,7 +41,7 @@ What exists to build it on:
   must be GEOMETRY, never `lineWidth` (`Saphir/Generator/GizmoRendering.cpp` draws at 1 px).
 - `Silhouette` welds by EXACT position: vertices that differ by float noise are not welded and their edges read as
   boundaries; a double-sided card reports its interior edges.
-- The ribbon refuses instancing, MDI, cubemap and CSM (instance-transforms SSBO path only, graphics doc 35).
+- The ribbon refuses instancing, cubemap and CSM (instance-transforms SSBO path only, graphics doc 35).
 
 ## References
 

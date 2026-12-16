@@ -114,7 +114,7 @@ namespace EmEn::Saphir::Generator
 			model = std::string{"ubInstanceTransforms.instanceMatrices["} + meshSurfaceInstanceIndexExpression() + " * 2]";
 		}
 
-		/* The branches of Abstract::declareMatrixPushConstantBlock() (no MDI, no instancing for a surface). */
+		/* The branches of Abstract::declareMatrixPushConstantBlock() (no instancing for a surface). */
 		if ( program.wasAdvancedMatricesEnabled() )
 		{
 			if ( !generator.declareViewUniformBlock(taskShader) )

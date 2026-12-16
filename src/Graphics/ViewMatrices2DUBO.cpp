@@ -103,7 +103,7 @@ namespace EmEn::Graphics
 		{
 			/* NOTE: Serves the JITTERED projection, for the consumers that need the matrix the
 			 * image was actually rasterized with: the post-process effects unprojecting the depth
-			 * buffer, and the push-constant-only paths (MDI, MVP fallbacks) whose CPU-computed
+			 * buffer, and the push-constant-only paths (the MVP fallbacks) whose CPU-computed
 			 * matrix is their only way to jitter — none of them outputs a velocity. Everything
 			 * feeding a velocity clip position MUST use unjitteredProjectionMatrix() instead.
 			 * NOTE: Recomputed per call (8 FMA + a 4x4 copy) — negligible next to the

@@ -33,12 +33,20 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 
 /* Local inclusions for inheritances. */
 #include "AbstractVertexStage.hpp"
 
 /* Local inclusions for usages. */
-#include "Graphics/Types.hpp"
+#include "Saphir/Keys.hpp"
+#include "Saphir/Types.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Graphics
+{
+	enum class VertexAttributeType : std::uint8_t;
+}
 
 namespace EmEn::Saphir
 {
@@ -69,8 +77,8 @@ namespace EmEn::Saphir
 	 * @warning Only usable when Vulkan::Device::meshShadersEnabled(). Stay under the device's ceilings:
 	 * PhysicalDevice::meshShaderProperties() (maxMeshOutputVertices, maxMeshOutputPrimitives,
 	 * maxMeshWorkGroupSize...). A consumer keeps a classic vertex path otherwise (MoltenVK: never, 2026-09-22).
-	 * Not supported here: vertex attributes the source does not provide (reported), MDI, instancing
-	 * attributes, per-primitive outputs.
+	 * Not supported here: vertex attributes the source does not provide (reported), instancing attributes,
+	 * per-primitive outputs.
 	 * @extends EmEn::Saphir::AbstractVertexStage The per-vertex stage feeding the rasterizer.
 	 */
 	class MeshShader final : public AbstractVertexStage

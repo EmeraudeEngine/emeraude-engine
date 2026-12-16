@@ -13,9 +13,9 @@ tags: [performance, mdi, vegetation, measured]
 ## Why
 
 ⚠️ **Corrected 2026-09-25 (code reading of the hang diagnosis): the unlit forest was NOT drawn through MDI.**
-`Core/Graphics/MDI/Enabled` defaults to false, and the MDI `BatchBuilder` cannot draw an instanced batch anyway
-(it hard-codes `instanceCount = 1`, always takes `geometry(0)`, and reads its model matrix from a per-draw SSBO:
-see `mdi-draws-instanced-batches-wrong`). Before the trees were lit, the forest went through the per-batch "Phase
+`Core/Graphics/MDI/Enabled` defaults to false, and the MDI `BatchBuilder` of the time could not draw an instanced
+batch anyway (`instanceCount = 1`, always `geometry(0)`; rebuilt on 2026-12-16, it now draws instanced batches per
+object, correctly — graphics doc 26-17). Before the trees were lit, the forest went through the per-batch "Phase
 1A" loop of the `Opaque` list: ONE `render(SimplePass)` per batch, state-sorted so consecutive batches share a
 pipeline. The `OpaqueLighted` list is drawn by `renderLightedSelection()` batch by batch: one AmbientPass plus one
 DirectionalLightPassCSM (plus one per extra light) for EACH batch. The two pipelines ALTERNATE, and every pipeline
@@ -56,8 +56,9 @@ resolve" step, plus `csm-light-pass-pcf-beyond-cascades`. Left here:
    cost, close this item into those two. Still pending on 2026-10-13 (the loop is unchanged:
    `Scene::renderLightedSelection()`, `src/Scenes/Scene.rendering.cpp:2211`, ambient pass per batch at `:2244`).
 2. Profile what remains: draw count against fragment cost (the PCF loop), imposter batches against mesh batches.
-3. Only then consider indirect draws for the lit lists. That first needs MDI to support instanced batches and LODs
-   at all (`mdi-draws-instanced-batches-wrong`).
+3. Only then consider indirect draws for the lit lists: `MDI::BatchBuilder` (graphics doc 26-17) draws the unlit
+   list with the regular programs since 2026-12-16; the lit lists would need it per pass (ambient, then each light),
+   and the forest's instanced batches would still be drawn per object by it.
 
 ## References
 

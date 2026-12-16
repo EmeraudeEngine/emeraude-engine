@@ -23,7 +23,7 @@ What stays VertexShader-only on purpose: `FragmentShader`/`GeometryShader`/`Tess
 ### The model-view-projection matrix has ONE spelling — `modelViewProjectionMatrixExpression()` (2026-10-31)
 
 The matrix that projects a vertex depends on the path: the pushed MVP, or a local `svModelViewProjectionMatrix`
-prepared for vertex-attribute instancing, MDI, the instance-transforms SSBO, the advanced matrices, a cubemap or the
+prepared for vertex-attribute instancing, the instance-transforms SSBO, the advanced matrices, a cubemap or the
 cascades (`prepareModelViewProjectionMatrix()`). `AbstractVertexStage::modelViewProjectionMatrixExpression()` is the
 one place that chooses it: `synthesizeVertexPositionInScreenSpace()` goes through it, and so must any generator that
 projects MORE than the vertex. ⚠️ `TBNSpaceRendering` spelled its own instanced MVP (`ViewUB(ViewProjectionMatrix)`

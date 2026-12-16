@@ -127,8 +127,8 @@ generated the GLSL again, compiled it again, wrote the whole annotated source to
   naming the program. Same exact key as the cache (`ProgramKey`), same thread rule (the generators), same lifetime (the
   renderer's).
 - One report per failing PROGRAM (its key), not per source: two programs sharing a failing shader report twice.
-- Callers asked again and again stay quiet on a known failure: the post-processor's error, the MDI warning, and the
-  renderer's "unable to execute the direct effects" (once per failing episode, re-armed by a success).
+- Callers asked again and again stay quiet on a known failure: the post-processor's error, the multi-draw indirect
+  buffer's failure (graphics doc 26-17), and the renderer's "unable to execute the direct effects" (once per failing episode, re-armed by a success).
 - `RenderableInstance::Abstract::setBroken(message)` traces when the instance BECOMES broken: the scene's per-frame
   checks called it again for an instance already broken, for each render target, at every frame. The shadow-casting
   refusal names the renderable and the render target, as the rendering one does.

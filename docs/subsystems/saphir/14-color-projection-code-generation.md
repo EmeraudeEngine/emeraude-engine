@@ -92,9 +92,9 @@ transform is rigid, so a world-space ray LENGTH carries over untouched.
 **`ShaderVariable::ModelScale` (`svModelScale`)** is the new synthesizable vertex variable this
 needs: glTF authors `thicknessFactor` in MESH space, so it must be scaled to world units.
 `AbstractVertexStage::synthesizeModelScale()` emits `vec3(length(M[0].xyz), length(M[1].xyz), length(M[2].xyz))`
-as a **flat** output — it is a per-draw/per-instance constant, never per-vertex. ⚠️ Its four branches
-(MDI / instancing attribute / instance-transforms SSBO / push constant) **mirror
-`synthesizeVertexPositionInWorldSpace()`**; a fifth model-matrix path must teach BOTH.
+as a **flat** output — it is a per-draw/per-instance constant, never per-vertex. ⚠️ Its three branches
+(instancing attribute / instance-transforms SSBO / push constant) **mirror
+`synthesizeVertexPositionInWorldSpace()`**; a fourth model-matrix path must teach BOTH.
 
 **The octahedral imposter billboard (Sep 2026)** — `AbstractVertexStage::enableImposterBillboarding(bounds, grid)`
 (set by an imposter material, `StandardResource::setImposterAtlas()`). The quad's [-1, 1]² corners are placed in

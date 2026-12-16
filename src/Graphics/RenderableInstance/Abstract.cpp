@@ -719,7 +719,7 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	Renderable::ProgramCacheKey
-	Abstract::buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassHandle, uint32_t layerIndex, bool isMDIEnabled) const noexcept
+	Abstract::buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassHandle, uint32_t layerIndex) const noexcept
 	{
 		size_t materialLayoutHash = 0;
 		uint32_t materialFlags = 0;
@@ -766,7 +766,6 @@ namespace EmEn::Graphics::RenderableInstance
 			.isDepthTestDisabled = this->isDepthTestDisabled(),
 			.isDepthWriteDisabled = this->isDepthWriteDisabled(),
 			.isBindlessEnabled = isBindlessEnabled,
-			.isMDIEnabled = isMDIEnabled,
 			.isSkeletalAnimationEnabled = isSkeletalAnimationEnabled,
 			.isInstanceMotionHistory = this->isFlagEnabled(EnableInstanceMotionHistory)
 		};
@@ -1273,59 +1272,6 @@ namespace EmEn::Graphics::RenderableInstance
 		return true;
 	}
 
-	bool
-	Abstract::getReadyForMDI (const Scenes::Scene & scene, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, Renderer & renderer) noexcept
-	{
-		if ( m_renderable == nullptr || !m_renderable->isReadyForInstantiation() )
-		{
-			return true;
-		}
-
-		const auto layerCount = m_renderable->layerCount();
-		const auto renderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
-
-		for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
-		{
-			const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, RenderPassType::SimplePass, renderPassHandle, layerIndex, true);
-
-			if ( m_renderable->findCachedProgram(renderTarget, cacheKey) != nullptr )
-			{
-				continue;
-			}
-
-			std::stringstream shaderProgramName;
-			shaderProgramName << "RenderableInstanceMDI" << to_string(RenderPassType::SimplePass);
-
-			Generator::SceneRendering generator{shaderProgramName.str(), renderTarget, this->shared_from_this(), layerIndex, scene, RenderPassType::SimplePass, renderer.primaryServices().settings()};
-
-			generator.enableMultiDrawIndirect(true);
-
-			if ( !generator.generateShaderProgram(renderer) )
-			{
-				/* NOTE: One warning per failing program, not per instance that shares it. */
-				if ( !generator.isKnownFailure() )
-				{
-					TraceWarning{TracerTag} << "Unable to generate MDI shader program for renderable '" << m_renderable->name() << "' layer " << layerIndex;
-				}
-
-				return false;
-			}
-
-			m_renderable->cacheProgram(renderTarget, cacheKey, generator.shaderProgram());
-		}
-
-		return true;
-	}
-
-	std::shared_ptr< Saphir::Program >
-	Abstract::resolveMDIProgram (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t layerIndex) const noexcept
-	{
-		const auto renderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
-		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, RenderPassType::SimplePass, renderPassHandle, layerIndex, true);
-
-		return this->resolveProgram(renderTarget, cacheKey);
-	}
-
 	void
 	Abstract::setBroken (const std::string & errorMessage, const std::source_location & location) noexcept
 	{
@@ -1546,30 +1492,10 @@ namespace EmEn::Graphics::RenderableInstance
 			return;
 		}
 
-		/* For grab-pass layers on render targets with a post-process framebuffer,
-		 * use the post-process render pass handle (pipelines were created for it). */
-		const auto * postProcessFB = renderTarget->postProcessFramebuffer();
-		const bool isGrabPassLayer = postProcessFB != nullptr && m_renderable->requiresGrabPass(layerIndex);
-		const auto renderPassHandle = isGrabPassLayer
-			? reinterpret_cast< uint64_t >(postProcessFB->renderPass()->handle())
-			: reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
-		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, renderPassType, renderPassHandle, layerIndex);
-		const auto program = this->resolveProgram(renderTarget, cacheKey);
+		const auto program = this->resolveRenderingProgram(renderTarget, renderPassType, layerIndex, true);
 
 		if ( program == nullptr )
 		{
-			const auto * material = m_renderable->material(layerIndex);
-
-			TraceWarning{TracerTag} <<
-				"There is no suitable render program for the renderable instance (Maybe in loading stage)!\n"
-				"  Renderable  : " << m_renderable->name() << "\n"
-				"  Material	: " << (material != nullptr ? material->name() : "null") << "\n"
-				"  RenderTarget: " << to_string(renderTarget->renderType()) << " (" << renderTarget->extent().width << "x" << renderTarget->extent().height << ")\n"
-				"  RenderPass  : " << to_string(renderPassType) << "\n"
-				"  Layer	   : " << layerIndex << "\n"
-				"  CacheKey	: ProgramType=Rendering, RPHandle=" << renderPassHandle << ", Lighting=" << (cacheKey.isLightingEnabled ? "yes" : "no") << ", Bindless=" << (cacheKey.isBindlessEnabled ? "yes" : "no") << "\n"
-				"  BrokenState : " << (this->isBroken() ? "YES (shader generation failed earlier)" : "no");
-
 			return;
 		}
 
@@ -1652,6 +1578,42 @@ namespace EmEn::Graphics::RenderableInstance
 			return;
 		}
 
+		const auto program = this->resolveRenderingProgram(renderTarget, renderPassType, layerIndex, true);
+
+		if ( program == nullptr )
+		{
+			return;
+		}
+
+		const auto * geometry = m_renderable->geometry(LODLevel);
+
+		/* Build render pass context. */
+		const RenderPassContext passContext{
+			.commandBuffer = &commandBuffer,
+			.viewMatrices = &renderTarget->viewMatrices(),
+			.readStateIndex = readStateIndex,
+			.frameIndex = frameIndex,
+			.isCubemap = renderTarget->isCubemap()
+		};
+
+		PushConstantContext pushContext{};
+
+		if ( !this->bindTrackedDrawState(passContext, *program, geometry, renderTarget, lightEmitter, renderPassType, layerIndex, LODLevel, worldCoordinates, tracker, bindlessTexturesManager, sceneTransformsDS, pushContext) )
+		{
+			return;
+		}
+
+#ifdef DEBUG
+		tracker.totalDrawCalls++;
+#endif
+
+		/* Issue the draw command (same logic as non-tracked render). */
+		this->drawRenderedGeometry(*geometry, *program, *renderTarget, passContext, pushContext, drawnInstances, worldCoordinates);
+	}
+
+	std::shared_ptr< Saphir::Program >
+	Abstract::resolveRenderingProgram (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, RenderPassType renderPassType, uint32_t layerIndex, bool traceMissing) const noexcept
+	{
 		/* For grab-pass layers on render targets with a post-process framebuffer,
 		 * use the post-process render pass handle (pipelines were created for it). */
 		const auto * postProcessFB = renderTarget->postProcessFramebuffer();
@@ -1662,7 +1624,7 @@ namespace EmEn::Graphics::RenderableInstance
 		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, renderPassType, renderPassHandle, layerIndex);
 		const auto program = this->resolveProgram(renderTarget, cacheKey);
 
-		if ( program == nullptr )
+		if ( program == nullptr && traceMissing )
 		{
 			const auto * material = m_renderable->material(layerIndex);
 
@@ -1675,18 +1637,22 @@ namespace EmEn::Graphics::RenderableInstance
 				"  Layer	   : " << layerIndex << "\n"
 				"  CacheKey	: ProgramType=Rendering, RPHandle=" << renderPassHandle << ", Lighting=" << (cacheKey.isLightingEnabled ? "yes" : "no") << ", Bindless=" << (cacheKey.isBindlessEnabled ? "yes" : "no") << "\n"
 				"  BrokenState : " << (this->isBroken() ? "YES (shader generation failed earlier)" : "no");
-
-			return;
 		}
 
-		const auto * geometry = m_renderable->geometry(LODLevel);
-		const auto pipelineLayout = program->pipelineLayout();
-		const auto pipelineHandle = program->graphicsPipeline()->handle();
+		return program;
+	}
+
+	bool
+	Abstract::bindTrackedDrawState (const RenderPassContext & passContext, const Saphir::Program & program, const Geometry::Interface * geometry, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Scenes::Component::AbstractLightEmitter * lightEmitter, RenderPassType renderPassType, uint32_t layerIndex, uint32_t LODLevel, const CartesianFrame< float > * worldCoordinates, RenderStateTracker & tracker, const BindlessTextureManager * bindlessTexturesManager, const DescriptorSet * sceneTransformsDS, PushConstantContext & pushContext) const noexcept
+	{
+		const auto & commandBuffer = *passContext.commandBuffer;
+		const auto pipelineLayout = program.pipelineLayout();
+		const auto pipelineHandle = program.graphicsPipeline()->handle();
 
 		/* Bind the graphics pipeline only if it changed. */
 		if ( tracker.lastPipeline != pipelineHandle )
 		{
-			commandBuffer.bind(*program->graphicsPipeline());
+			commandBuffer.bind(*program.graphicsPipeline());
 			tracker.lastPipeline = pipelineHandle;
 
 			/* Pipeline change invalidates descriptor set compatibility. */
@@ -1736,23 +1702,14 @@ namespace EmEn::Graphics::RenderableInstance
 		}
 #endif
 
-		/* Build render pass context. */
-		const RenderPassContext passContext{
-			.commandBuffer = &commandBuffer,
-			.viewMatrices = &renderTarget->viewMatrices(),
-			.readStateIndex = readStateIndex,
-			.frameIndex = frameIndex,
-			.isCubemap = renderTarget->isCubemap()
-		};
-
 		/* Build push constant context. */
-		const PushConstantContext pushContext{
+		pushContext = PushConstantContext{
 			.pipelineLayout = pipelineLayout.get(),
 			.layerIndex = layerIndex,
-			.stageFlags = perVertexPushConstantStages(*program),
-			.useAdvancedMatrices = program->wasAdvancedMatricesEnabled(),
-			.useBillboarding = program->wasBillBoardingEnabled(),
-			.useInstanceTransforms = program->wasInstanceTransformsEnabled()
+			.stageFlags = perVertexPushConstantStages(program),
+			.useAdvancedMatrices = program.wasAdvancedMatricesEnabled(),
+			.useBillboarding = program.wasBillBoardingEnabled(),
+			.useInstanceTransforms = program.wasInstanceTransformsEnabled()
 		};
 
 		/* Push constants are always required (unique model matrix per object). */
@@ -1761,7 +1718,7 @@ namespace EmEn::Graphics::RenderableInstance
 		/* NOTE: Every set goes to the index DECLARED by the sealed pipeline layout, never to a
 		 * running counter — a set left unbound can then no longer shift the ones after it.
 		 * See the "Descriptor set binding" contract in src/Saphir/AGENTS.md. */
-		const auto & setIndexes = program->setIndexes();
+		const auto & setIndexes = program.setIndexes();
 
 		/* Bind view UBO (skip if already bound for this pipeline). */
 		bindViewSet(passContext, pushContext, setIndexes, &tracker);
@@ -1770,28 +1727,147 @@ namespace EmEn::Graphics::RenderableInstance
 		if ( !this->bindSceneTransformsSet(passContext, pushContext, setIndexes, *renderTarget, sceneTransformsDS, &tracker) ||
 			 !this->bindLightSet(passContext, pushContext, setIndexes, *renderTarget, lightEmitter, renderPassType, &tracker) )
 		{
-			return;
+			return false;
 		}
 
 		/* Bind the PerModel set: skinning SSBO of a skeletal mesh, or surface of a heightfield. */
 		if ( setIndexes.isSetEnabled(Saphir::SetType::PerModel) && !this->bindPerModelSet(commandBuffer, *pipelineLayout, setIndexes.set(Saphir::SetType::PerModel), LODLevel, *renderTarget) )
 		{
-			return;
+			return false;
 		}
 
 		/* The material UBO and samplers, and the bindless textures (each skipped if already bound). */
 		if ( !this->bindMaterialSet(passContext, pushContext, setIndexes, *renderTarget, &tracker) ||
 			 !this->bindBindlessSet(passContext, pushContext, setIndexes, *renderTarget, bindlessTexturesManager, &tracker) )
 		{
-			return;
+			return false;
+		}
+
+		return true;
+	}
+
+	const Saphir::Program *
+	Abstract::indirectDrawProgram (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t layerIndex, uint32_t LODLevel) const noexcept
+	{
+		/* Per-instance state an indirect batch cannot change between its draws: an instance VBO, a sprite's frame, the
+		 * infinity view's own matrix, the depth flags that key the render lists by distance. */
+		if ( m_renderable == nullptr || this->useModelVertexBufferObject() || this->instanceCount() != 1 ||
+			 m_renderable->isSprite() || this->isUsingInfinityView() || this->isDepthTestDisabled() || this->isDepthWriteDisabled() )
+		{
+			return nullptr;
+		}
+
+		/* The geometry: indexed (vkCmdDrawIndexedIndirect), drawn whole or by layer range — never the levels of an
+		 * adaptive geometry nor the sub-geometry frame of 3D texture coordinates (drawRenderedGeometry()). */
+		const auto * geometry = m_renderable->geometry(LODLevel);
+
+		if ( geometry == nullptr || !geometry->useIndexBuffer() || geometry->isAdaptiveLOD() || geometry->primaryTextureCoordinates3DEnabled() )
+		{
+			return nullptr;
+		}
+
+		/* The program: its model matrix from the InstanceTransforms entry the command's firstInstance selects, no
+		 * mesh shader, no billboard, no PerModel set (a skinning SSBO or a heightfield surface is per instance). */
+		const auto program = this->resolveRenderingProgram(renderTarget, RenderPassType::SimplePass, layerIndex, false);
+
+		if ( program == nullptr || !program->wasInstanceTransformsEnabled() || program->hasMeshShader() || program->wasBillBoardingEnabled() || program->setIndexes().isSetEnabled(Saphir::SetType::PerModel) )
+		{
+			return nullptr;
+		}
+
+		/* NOTE: The renderable's program cache keeps the program alive: the pointer stays valid for the frame. */
+		return program.get();
+	}
+
+	VkDrawIndexedIndirectCommand
+	Abstract::indirectCommand (uint32_t layerIndex, uint32_t LODLevel) const noexcept
+	{
+		VkDrawIndexedIndirectCommand command{};
+
+		const auto * geometry = m_renderable != nullptr ? m_renderable->geometry(LODLevel) : nullptr;
+
+		/* NOTE: indirectDrawProgram() refused these: a zero index count draws nothing. */
+		if ( geometry == nullptr || !geometry->useIndexBuffer() || geometry->indexBufferObject() == nullptr )
+		{
+			return command;
+		}
+
+		/* NOTE: The indexed branches of drawRenderedGeometry() and CommandBuffer::drawWithFirstInstance(). */
+		if ( m_renderable->layerCount() == 1 )
+		{
+			command.indexCount = geometry->indexBufferObject()->indexCount();
+			command.firstIndex = 0;
+		}
+		else
+		{
+			const auto range = geometry->subGeometryRange(layerIndex);
+
+			command.indexCount = range[1];
+			command.firstIndex = range[0];
+		}
+
+		command.instanceCount = 1;
+		command.vertexOffset = 0;
+		command.firstInstance = this->instanceTransformsSlot();
+
+		return command;
+	}
+
+	bool
+	Abstract::renderIndirect (uint32_t readStateIndex, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t frameIndex, uint32_t layerIndex, uint32_t LODLevel, const CommandBuffer & commandBuffer, RenderStateTracker & tracker, const BindlessTextureManager * bindlessTexturesManager, const DescriptorSet * sceneTransformsDS, VkBuffer indirectBuffer, VkDeviceSize offset, uint32_t drawCount) const noexcept
+	{
+		if ( indirectBuffer == VK_NULL_HANDLE || drawCount == 0 )
+		{
+			TraceError{TracerTag} << "An indirect batch of '" << (m_renderable != nullptr ? m_renderable->name() : "null") << "' has no buffer or no draw !";
+
+			return false;
+		}
+
+		const auto program = this->resolveRenderingProgram(renderTarget, RenderPassType::SimplePass, layerIndex, true);
+
+		if ( program == nullptr )
+		{
+			return false;
+		}
+
+		/* NOTE: The model matrices come from the InstanceTransforms entries the commands select: a program reading
+		 * them elsewhere would draw every command of the batch with this instance's matrix. */
+		if ( !program->wasInstanceTransformsEnabled() )
+		{
+			TraceError{TracerTag} << "The program of '" << m_renderable->name() << "' does not read the instance transforms: its indirect batch is refused !";
+
+			return false;
+		}
+
+		const auto * geometry = m_renderable->geometry(LODLevel);
+
+		if ( geometry == nullptr )
+		{
+			return false;
+		}
+
+		const RenderPassContext passContext{
+			.commandBuffer = &commandBuffer,
+			.viewMatrices = &renderTarget->viewMatrices(),
+			.readStateIndex = readStateIndex,
+			.frameIndex = frameIndex,
+			.isCubemap = renderTarget->isCubemap()
+		};
+
+		PushConstantContext pushContext{};
+
+		if ( !this->bindTrackedDrawState(passContext, *program, geometry, renderTarget, nullptr, RenderPassType::SimplePass, layerIndex, LODLevel, nullptr, tracker, bindlessTexturesManager, sceneTransformsDS, pushContext) )
+		{
+			return false;
 		}
 
 #ifdef DEBUG
 		tracker.totalDrawCalls++;
 #endif
 
-		/* Issue the draw command (same logic as non-tracked render). */
-		this->drawRenderedGeometry(*geometry, *program, *renderTarget, passContext, pushContext, drawnInstances, worldCoordinates);
+		commandBuffer.drawIndexedIndirect(indirectBuffer, offset, drawCount, sizeof(VkDrawIndexedIndirectCommand));
+
+		return true;
 	}
 
 	void

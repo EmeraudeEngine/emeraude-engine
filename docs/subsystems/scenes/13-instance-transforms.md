@@ -10,7 +10,7 @@ push constants into a per-instance SSBO indexed by `gl_BaseInstance`, and carry
 `Header {mat4 previousViewProjection; mat4 previousViewProjectionInfinity;}` followed by
 `Entry {mat4 model; mat4 previousModel;}[]`. The header is reserved for the motion-vector pass and
 written **only** by the primary view target (`RenderTargetType::View`); the regular matrix path
-keeps pushing the view-projection matrix through push constants (MDI precedent) and only reads the
+keeps pushing the view-projection matrix through push constants and only reads the
 entries. The second matrix serves the renderables drawn with the **translation-free infinity
 view** (the sky): their current clip position comes from the pushed infinity view, so their
 previous one must match, or the velocity is off by the whole camera translation even on a static
@@ -65,12 +65,13 @@ points are a render-side history (primary view only), like `m_lastModelMatrix`. 
 the DEBUG paths of the primary view in world space (`stageDebugPath()`, `debugPaths()`), which
 `Graphics::PathDebugOverlay` draws after the tone mapping. Graphics doc 35.
 
-**Consumption (milestone 3):** the classic non-instanced scene path (non-MDI, non-cubemap,
+**Consumption (milestone 3):** the classic non-instanced scene path (non-cubemap,
 non-advanced) READS the SSBO: push constants shrink to VP + jitter + frameIndex (76 B, or
 68 B before the TAA jitter member), the model
 matrix comes from `instanceMatrices[gl_InstanceIndex * 2]`, the slot travels through the
 `firstInstance` draw parameter (`CommandBuffer::drawWithFirstInstance()` — instanceCount
-is 1, so `gl_InstanceIndex == firstInstance`, no shaderDrawParameters feature needed).
+is 1, so `gl_InstanceIndex == firstInstance`, no shaderDrawParameters feature needed). The multi-draw indirect
+batches put the same slot in each command's `firstInstance` (graphics doc 26-17).
 The descriptor set is passed from `Scene::prepareRender()`'s cached
 `m_preparedInstanceTransformsDS` down through `render()`. Full shader-side contract
 (incl. the ⚠️ two-condition binding rule): `src/Saphir/AGENTS.md` § "InstanceTransforms

@@ -31,7 +31,7 @@ shader and every synthetic variable comes from the SAME code (§ The per-vertex 
 
 The two other divergence points are DATA set by the concrete stage, never virtuals (owner: overloads, not
 virtuals): the clip-position variable and the InstanceTransforms index (`setInstanceIndexExpression()`,
-`gl_InstanceIndex` for a vertex shader — a mesh workgroup has none). Refused in a mesh stage: MDI, instancing
+`gl_InstanceIndex` for a vertex shader — a mesh workgroup has none). Refused in a mesh stage: instancing
 attributes, billboards, per-primitive outputs. The vertex path was re-proven byte-identical after this step
 (410 generated sources). No generator builds a mesh program yet (step 3).
 ⚠️⚠️ **glslang's mesh limits must be set** (`ShaderManager.cpp`, `maxMeshOutputVerticesEXT` and siblings):

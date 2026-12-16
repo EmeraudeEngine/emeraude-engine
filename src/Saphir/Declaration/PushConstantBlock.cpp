@@ -30,9 +30,15 @@
 #include <algorithm>
 #include <ranges>
 #include <sstream>
+#include <tuple>
+#include <unordered_map>
 
 /* Local inclusions. */
 #include "BaseUtility.hpp"
+#include "BlobTrait.hpp"
+#include "Saphir/Declaration/Member/PushConstant.hpp"
+#include "Saphir/Declaration/Structure.hpp"
+#include "Saphir/Declaration/Types.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Saphir::Declaration
@@ -52,7 +58,7 @@ namespace EmEn::Saphir::Declaration
 
 		/* Push-constant blocks use std430 layout: each member starts at an offset aligned to its
 		 * base alignment (e.g. a mat4 aligns to 16). Summing raw member sizes underestimates the
-		 * block size whenever a smaller member precedes a mat4 — e.g. the MDI block
+		 * block size whenever a smaller member precedes a mat4 — e.g. a block
 		 * (uint, uint, mat4, float): naive sum 76 vs real layout 84 (8 bytes of padding before the
 		 * mat4). A too-small VkPushConstantRange then trips VUID-VkGraphicsPipelineCreateInfo-layout
 		 * (the SPIR-V block is larger than the declared range). For the scalar/vector/matrix types

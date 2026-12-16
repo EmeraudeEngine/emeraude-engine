@@ -284,26 +284,6 @@ namespace EmEn::Saphir
 	}
 
 	void
-	AbstractVertexStage::prepareMDIModelMatrix () noexcept
-	{
-		if ( this->preparationAlreadyDone(ShaderVariable::MDIModelMatrix) )
-		{
-			return;
-		}
-
-		/* NOTE: Extensions are registered in onSourceCodeGeneration() to ensure
-		 * they appear before the PerDrawDataRef declaration in the generated GLSL. */
-
-		std::stringstream code;
-
-		code <<
-			"\t" "const uint64_t perDrawAddr = packUint2x32(uvec2(" << MatrixPC(PushConstant::Component::PerDrawAddrLo) << ", " << MatrixPC(PushConstant::Component::PerDrawAddrHi) << "));" "\n"
-			"\t" "const mat4 " << ShaderVariable::MDIModelMatrix << " = mat4(PerDrawDataRef(perDrawAddr)[gl_DrawID].modelMatrix);" "\n\n";
-
-		m_uniquePreparations.emplace_back(ShaderVariable::MDIModelMatrix, code.str());
-	}
-
-	void
 	AbstractVertexStage::prepareInstanceModelMatrix () noexcept
 	{
 		if ( this->preparationAlreadyDone(ShaderVariable::InstanceModelMatrix) )
@@ -327,9 +307,9 @@ namespace EmEn::Saphir
 	{
 		emitted = false;
 
-		/* NOTE: MDI has no previous matrix source; cubemap/CSM targets never carry a
-		 * velocity attachment. The fragment shader writes a zero velocity instead. */
-		if ( this->isMDIEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() )
+		/* NOTE: Cubemap/CSM targets never carry a velocity attachment. The fragment shader writes a zero velocity
+		 * instead. */
+		if ( this->isCubemapModeEnabled() || this->isCSMModeEnabled() )
 		{
 			return true;
 		}
@@ -532,14 +512,6 @@ namespace EmEn::Saphir
 				code << "\t" "const mat4 " << ShaderVariable::ModelViewMatrix << " = " << MatrixPC(PushConstant::Component::ViewMatrix) << " * " << Attribute::ModelMatrix << ";" "\n";
 			}
 		}
-		else if ( this->isMDIEnabled() )
-		{
-			this->prepareMDIModelMatrix();
-
-			code << "\t" "const mat4 " << ShaderVariable::ModelViewMatrix << " = "
-				<< ViewUB(Keys::UniformBlock::Component::ViewMatrix, false) << " * "
-				<< ShaderVariable::MDIModelMatrix << ";" "\n";
-		}
 		else if ( this->isInstanceTransformsEnabled() )
 		{
 			/* NOTE: Advanced path on the InstanceTransforms SSBO: the view matrix is
@@ -569,25 +541,12 @@ namespace EmEn::Saphir
 
 		std::stringstream code{};
 
-		if ( this->isMDIEnabled() )
+		if ( !this->prepareModelViewMatrix() )
 		{
-			/* MDI pushes only the combined view-projection matrix (BDA per-draw model matrix +
-			 * VP), so there is no separate view matrix available. The MDI vertex shader works
-			 * entirely in world space (world-space position and tangent-to-world outputs), so the
-			 * normal matrix is derived from the world model matrix, not from a model-view matrix. */
-			this->prepareMDIModelMatrix();
-
-			code << "\t" "const mat3 " << ShaderVariable::NormalMatrix << " = transpose(mat3(inverse(" << ShaderVariable::MDIModelMatrix << ")));" "\n";
+			return false;
 		}
-		else
-		{
-			if ( !this->prepareModelViewMatrix() )
-			{
-				return false;
-			}
 
-			code << "\t" "const mat3 " << ShaderVariable::NormalMatrix << " = transpose(mat3(inverse(" << ShaderVariable::ModelViewMatrix << ")));" "\n";
-		}
+		code << "\t" "const mat3 " << ShaderVariable::NormalMatrix << " = transpose(mat3(inverse(" << ShaderVariable::ModelViewMatrix << ")));" "\n";
 
 		m_uniquePreparations.emplace_back(ShaderVariable::NormalMatrix, code.str());
 
@@ -716,16 +675,10 @@ namespace EmEn::Saphir
 				}
 			}
 		}
-		else if ( this->isMDIEnabled() )
-		{
-			this->prepareMDIModelMatrix();
-
-			code << "\t" "const mat4 " << ShaderVariable::ModelViewProjectionMatrix << " = " << MatrixPC(PushConstant::Component::ViewProjectionMatrix) << " * " << ShaderVariable::MDIModelMatrix << ";" "\n";
-		}
 		else if ( this->isInstanceTransformsEnabled() && !this->isAdvancedMatricesEnabled() )
 		{
 			/* NOTE: Classic path on the InstanceTransforms SSBO: the view-projection matrix
-			 * is pushed (MDI precedent), the model matrix comes from the per-instance entry. */
+			 * is pushed, the model matrix comes from the per-instance entry. */
 			this->prepareInstanceModelMatrix();
 
 			code << "\t" "const mat4 " << ShaderVariable::ModelViewProjectionMatrix << " = " << MatrixPC(PushConstant::Component::ViewProjectionMatrix) << " * " << ShaderVariable::InstanceModelMatrix << ";" "\n";
@@ -800,15 +753,7 @@ namespace EmEn::Saphir
 			code << ShaderVariable::PositionWorldSpace << " = ";
 		}
 
-		if ( this->isMDIEnabled() )
-		{
-			this->prepareMDIModelMatrix();
-
-			const auto * const posExpr = this->vertexPositionExpression();
-
-			code << ShaderVariable::MDIModelMatrix << " * vec4(" << posExpr << ", 1.0);" "\n";
-		}
-		else if ( this->isInstancingEnabled() )
+		if ( this->isInstancingEnabled() )
 		{
 			if ( !this->declare(InputAttribute{VertexAttributeType::ModelMatrixR0}) )
 			{
@@ -860,13 +805,7 @@ namespace EmEn::Saphir
 
 		std::string matrixExpression{};
 
-		if ( this->isMDIEnabled() )
-		{
-			this->prepareMDIModelMatrix();
-
-			matrixExpression = ShaderVariable::MDIModelMatrix;
-		}
-		else if ( this->isInstancingEnabled() )
+		if ( this->isInstancingEnabled() )
 		{
 			if ( !this->declare(InputAttribute{VertexAttributeType::ModelMatrixR0}) )
 			{
@@ -980,7 +919,7 @@ namespace EmEn::Saphir
 		/* NOTE: When rendering to a cubemap or CSM, we MUST always prepare the ModelViewProjectionMatrix
 		 * because the push constant contains only the Model matrix, and Projection/View come from the UBO
 		 * indexed by gl_ViewIndex. Without this, the shader would try to read a non-existent MVP from push constants. */
-		if ( this->isMDIEnabled() || this->isInstancingEnabled() || this->isAdvancedMatricesEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() || this->isInstanceTransformsEnabled() )
+		if ( this->isInstancingEnabled() || this->isAdvancedMatricesEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() || this->isInstanceTransformsEnabled() )
 		{
 			if ( !this->prepareModelViewProjectionMatrix() )
 			{
@@ -1362,9 +1301,7 @@ namespace EmEn::Saphir
 			return false;
 		}
 
-		/* NOTE: The one resolution of the world model matrix, shared with the world-space vectors. This
-		 * copy used to have no MDI branch, so an MDI program asking for the world TBN read a push
-		 * constant member that its block does not declare. */
+		/* NOTE: The one resolution of the world model matrix, shared with the world-space vectors. */
 		std::string modelMatrix;
 
 		if ( !this->resolveWorldModelMatrix(modelMatrix) )
@@ -1820,13 +1757,7 @@ namespace EmEn::Saphir
 	bool
 	AbstractVertexStage::resolveWorldModelMatrix (std::string & expression) noexcept
 	{
-		if ( this->isMDIEnabled() )
-		{
-			this->prepareMDIModelMatrix();
-
-			expression = ShaderVariable::MDIModelMatrix;
-		}
-		else if ( this->isInstancingEnabled() )
+		if ( this->isInstancingEnabled() )
 		{
 			if ( !this->declare(InputAttribute{VertexAttributeType::ModelMatrixR0}) )
 			{
@@ -2106,7 +2037,7 @@ namespace EmEn::Saphir
 			return false;
 		}
 
-		/* Registers the model matrix's own preparation (MDI, instance-transforms SSBO) BEFORE this one. */
+		/* Registers the model matrix's own preparation (instance-transforms SSBO) BEFORE this one. */
 		std::string modelMatrix;
 
 		if ( !this->resolveWorldModelMatrix(modelMatrix) )
@@ -2199,9 +2130,9 @@ namespace EmEn::Saphir
 		}
 
 		/* The directory is indexed by the instance slot: the instance-transforms SSBO path only (like the path ribbon). */
-		if ( this->isInstancingEnabled() || this->isMDIEnabled() || !this->isInstanceTransformsEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() )
+		if ( this->isInstancingEnabled() || !this->isInstanceTransformsEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() )
 		{
-			Tracer::error(ClassId, "A beam ribbon is drawn through a unique instance on the instance-transforms SSBO path only (never instanced, MDI, cubemap nor CSM) !");
+			Tracer::error(ClassId, "A beam ribbon is drawn through a unique instance on the instance-transforms SSBO path only (never instanced, cubemap nor CSM) !");
 
 			return false;
 		}
@@ -2294,9 +2225,9 @@ namespace EmEn::Saphir
 		}
 
 		/* The directory is indexed by the instance slot: the instance-transforms SSBO path only. */
-		if ( this->isInstancingEnabled() || this->isMDIEnabled() || !this->isInstanceTransformsEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() )
+		if ( this->isInstancingEnabled() || !this->isInstanceTransformsEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() )
 		{
-			Tracer::error(ClassId, "A path ribbon is drawn through a unique instance on the instance-transforms SSBO path only (never instanced, MDI, cubemap nor CSM) !");
+			Tracer::error(ClassId, "A path ribbon is drawn through a unique instance on the instance-transforms SSBO path only (never instanced, cubemap nor CSM) !");
 
 			return false;
 		}
@@ -2547,7 +2478,7 @@ namespace EmEn::Saphir
 	}
 
 	bool
-	AbstractVertexStage::generatePerVertexCode (Generator::Abstract & generator, std::stringstream & code, std::string & topInstructions, std::string & outputInstructions) noexcept
+	AbstractVertexStage::generatePerVertexCode (Generator::Abstract & generator, std::string & topInstructions, std::string & outputInstructions) noexcept
 	{
 		/* ⚠️ BEFORE the unique instructions: these outputs prepare the normal matrix and the model
 		 * matrix, and generateMainUniqueInstructions() is what emits every preparation — asked after
@@ -2689,20 +2620,6 @@ namespace EmEn::Saphir
 			const auto * base = m_skinningEnabled ? "skinnedPosition" : Attribute::Position;
 
 			topInstructions.insert(displacementPrefixLength, this->generateVegetationWindCode(base));
-		}
-
-		/* MDI: Declare the buffer_reference struct for per-draw SSBO access via BDA.
-		 * Extensions are registered in enableMDI() so they appear in generateHeaders(). */
-		if ( m_MDIEnabled )
-		{
-			code <<
-				"\n" "/* MDI per-draw data (BDA buffer reference). */" "\n"
-				"layout(buffer_reference, std430) readonly buffer PerDrawDataRef" "\n"
-				"{" "\n"
-				"\t" "mat4 modelMatrix;" "\n"
-				"\t" "uint frameIndex;" "\n"
-				"\t" "uint _padding[3];" "\n"
-				"};" "\n\n";
 		}
 
 		return true;

@@ -79,7 +79,8 @@ The classic non-instanced scene path reads its model matrix from the per-scene
 
 - **SetType::PerSceneTransforms** — dedicated set (dynamic index, enabled right after
   PerView by `SceneRendering::prepareUniformSets()` via `useInstanceTransformsSet()`:
-  non-instanced, non-MDI, non-cubemap, scene transforms initialized — classic AND advanced).
+  non-instanced, non-cubemap, scene transforms initialized — classic AND advanced; the multi-draw indirect
+  batches use these same programs, graphics doc 26-17).
 - **GLSL**: `readonly buffer InstanceTransforms { mat4 viewProjection; mat4
   previousViewProjection; mat4 instanceMatrices[]; } ubInstanceTransforms;` — entries
   interleave `{model, previousModel}` (stride 2). The header is reserved for the
@@ -158,8 +159,8 @@ files:
 
 Blocks that carry the jitter: instanced (advanced/billboard → V, classic → VP) and the
 non-instanced InstanceTransforms paths (advanced → V, classic → VP). Blocks that do NOT:
-MDI, cubemap/CSM (nothing is pushed for them), the MVP fallback and the 132 B advanced
-fallback. Those last three bake the jitter into their CPU-computed matrix instead — legal
+cubemap/CSM (nothing is pushed for them), the MVP fallback and the 132 B advanced
+fallback. Those last two bake the jitter into their CPU-computed matrix instead — legal
 **only** because none of them outputs a velocity (the 132 B fallback simply rasterizes
 unjittered: no room for the member, assumed limit).
 
@@ -192,7 +193,7 @@ unjittered: no room for the member, assumed limit).
   instanced branches). The former V + VP + frameIndex block was 132 B. This applies to
   shadow casting too: the ShadowCasting vertex shader declares the view uniform block for
   EVERY instanced program (the PerView set was already enabled/bound for instancing).
-- Plain (non-advanced, non-billboard) instanced still pushes VP; MDI pushes BDA + VP.
+- Plain (non-advanced, non-billboard) instanced still pushes VP.
 
 ### View Matrix Access Pattern
 

@@ -28,12 +28,17 @@
 
 /* STL inclusions. */
 #include <limits>
+#include <unordered_map>
 #include <vector>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Declaration/OutputBlock.hpp"
 #include "Declaration/StageOutput.hpp"
 #include "Declaration/Structure.hpp"
+#include "Graphics/Types.hpp"
+#include "Saphir/AbstractVertexStage.hpp"
+#include "Saphir/Declaration/Member/ShaderBlock.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Saphir
@@ -89,11 +94,10 @@ namespace EmEn::Saphir
 			return false;
 		}
 
-		/* The vertex shader modes that read what a mesh workgroup does not have: a per-draw BDA indexed by
-		 * gl_DrawID, and per-instance attributes. */
-		if ( this->isMDIEnabled() || this->isInstancingEnabled() || this->isBillBoardingEnabled() )
+		/* The vertex shader modes that read what a mesh workgroup does not have: per-instance attributes. */
+		if ( this->isInstancingEnabled() || this->isBillBoardingEnabled() )
 		{
-			TraceError{ClassId} << "The mesh shader '" << this->name() << "' cannot run the MDI, instancing or billboard modes !";
+			TraceError{ClassId} << "The mesh shader '" << this->name() << "' cannot run the instancing or billboard modes !";
 
 			return false;
 		}
@@ -127,7 +131,7 @@ namespace EmEn::Saphir
 
 		/* The shared per-vertex code: every synthetic variable the material, the lights and the shadows asked
 		 * for, exactly as a vertex shader would generate it. */
-		if ( !this->generatePerVertexCode(generator, code, topInstructions, outputInstructions) )
+		if ( !this->generatePerVertexCode(generator, topInstructions, outputInstructions) )
 		{
 			return false;
 		}

@@ -1,14 +1,17 @@
 ## Multi-Draw Indirect Support
 
-The command buffer supports `drawIndexedIndirect()` for GPU-driven rendering. Device features enabled in `Instance.cpp`:
-- `multiDrawIndirect`, `drawIndirectFirstInstance` (VK 1.0)
-- `shaderInt64` (VK 1.0) — `uint64_t` for BDA address reconstruction
+The command buffer supports `drawIndexedIndirect()` (graphics doc 26-17: the multi-draw indirect batches). Device
+features enabled in `Instance.cpp`:
+- `multiDrawIndirect`, `drawIndirectFirstInstance` (VK 1.0, required) — the batches carry each object's
+  InstanceTransforms slot in the command's `firstInstance`
+- `shaderInt64` (VK 1.0, optional) — `uint64_t` for BDA address reconstruction
 - `fragmentStoresAndAtomics` (VK 1.0, Aug 2026) — `imageStore()` from a FRAGMENT shader: the RTR trace writes its per-pixel glossy-cone width map (storage image) beside its colour attachment. ⚠️ Without it the SPIR-V validation rejects the pipeline (`VUID-RuntimeSpirv-NonWritable-06340`) and the effect silently fails to create — the demo then loads no scene.
-- `shaderDrawParameters` (VK 1.1) — `gl_DrawID` in vertex shaders
+- ⚠️ `shaderDrawParameters` (VK 1.1, `gl_DrawID`) is NOT requested since 2026-12-16: its only reader, the former
+  MDI shader variant, was removed. A new reader requests it as an optional feature (SwiftShader lacks it).
 
-**Buffer types for MDI:**
+**Buffers:**
 - `IndirectBuffer` (`IndirectBuffer.hpp`) — `VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT`, host-visible
-- Per-draw SSBO — Created via `Buffer` directly with `VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT` (NOT via `ShaderStorageBufferObject` which lacks the BDA flag)
+- A buffer read through its device address (BDA) is created via `Buffer` directly with `VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT` (NOT via `ShaderStorageBufferObject` which lacks the BDA flag)
 
 > [!WARNING]
 > **`ShaderStorageBufferObject` does NOT include `VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT`.**
@@ -17,7 +20,7 @@ The command buffer supports `drawIndexedIndirect()` for GPU-driven rendering. De
 **Code references:**
 - `CommandBuffer.cpp:drawIndexedIndirect()` — Wraps `vkCmdDrawIndexedIndirect`
 - `IndirectBuffer.hpp` — Convenience buffer subclass
-- `Instance.cpp` — Feature enablement (MDI + shaderInt64 + shaderDrawParameters)
+- `Instance.cpp` — Feature enablement (multi-draw indirect + shaderInt64)
 
 ### `DescriptorSet` write helpers — the layout they write (Sep 2026)
 

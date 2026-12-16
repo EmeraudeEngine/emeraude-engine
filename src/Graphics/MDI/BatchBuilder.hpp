@@ -30,28 +30,36 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
-/* Third-party inclusions. */
-#include "volk.h"
-
 /* Local inclusions for usages. */
-#include "PerDrawData.hpp"
 #include "Scenes/RenderBatch.hpp"
-#include "Vulkan/Buffer.hpp"
-#include "Vulkan/IndirectBuffer.hpp"
 
 namespace EmEn::Vulkan
 {
 	class CommandBuffer;
+	class DeferredDestructor;
+	class DescriptorSet;
 	class Device;
+	class IndirectBuffer;
+}
+
+namespace EmEn::Saphir
+{
+	class Program;
 }
 
 namespace EmEn::Graphics
 {
 	namespace RenderTarget
+	{
+		class Abstract;
+	}
+
+	namespace Renderable
 	{
 		class Abstract;
 	}
@@ -62,34 +70,37 @@ namespace EmEn::Graphics
 namespace EmEn::Graphics::MDI
 {
 	/**
-	 * @brief Describes a group of draws that share the same pipeline, material, and geometry.
-	 *
-	 * Objects within a batch can be drawn with a single vkCmdDrawIndexedIndirect call
-	 * instead of N separate vkCmdDrawIndexed calls.
+	 * @brief The draws of one frame through the multi-draw indirect path, published for the console.
 	 */
-	struct EMEN_API MDIBatch final
+	struct EMEN_API Statistics final
 	{
-		/** @brief Offset into the indirect command buffer (in bytes). */
-		VkDeviceSize indirectOffset{0};
-		/** @brief Number of draw commands in this batch. */
-		uint32_t drawCount{0};
-		/** @brief Index of the first draw in the per-draw SSBO for this batch. */
-		uint32_t firstDrawIndex{0};
-		/** @brief All render batches in this group (for fallback individual rendering). */
-		std::vector< const Scenes::RenderBatch * > renderBatches;
+		/** @brief vkCmdDrawIndexedIndirect calls recorded. */
+		uint32_t indirectCalls{0};
+		/** @brief Objects drawn by those calls. */
+		uint32_t indirectDraws{0};
+		/** @brief Objects drawn one by one (render()), because they cannot join a batch or are alone in theirs. */
+		uint32_t individualDraws{0};
+		/** @brief Objects of a batch drawn one by one because the indirect buffer could not grow. */
+		uint32_t refusedDraws{0};
+		/** @brief The indirect commands the buffer of the frame holds. */
+		uint32_t commandCapacity{0};
 	};
 
 	/**
-	 * @brief Builds and dispatches Multi-Draw Indirect batches for opaque rendering.
+	 * @brief Draws the unlit opaque render list through multi-draw indirect: consecutive draws that share everything
+	 * but their model matrix become ONE vkCmdDrawIndexedIndirect with the regular program.
 	 *
-	 * Analyzes a state-sorted render list, identifies groups of objects that share
-	 * the same pipeline/material/geometry, fills an SSBO with per-draw model matrices
-	 * (accessed via BDA + gl_DrawID), fills an indirect command buffer, and dispatches
-	 * via vkCmdDrawIndexedIndirect.
+	 * The regular program already reads each model matrix (and the previous one, for the motion vectors) from the
+	 * scene's InstanceTransforms SSBO, at the slot the draw's firstInstance gives. An indirect command carries its
+	 * own firstInstance, so a batch is the regular draws of several instances with one bind of the pipeline, the
+	 * geometry, the push constants and the descriptor sets. What cannot share them is drawn exactly as without MDI,
+	 * in the order of the list (RenderableInstance::Abstract::indirectDrawProgram()).
 	 *
-	 * Resources are double-buffered (one set per frame-in-flight) to avoid GPU/CPU sync.
-	 * Falls back to individual draw calls for groups smaller than 2 or when MDI is not
-	 * supported by the device.
+	 * The indirect commands are frame-linear: every render() of a frame (render-to-textures, then the views)
+	 * appends to the buffer of that frame in flight, which grows when needed — the previous one is retired through
+	 * the deferred destructor, still read by the draws already recorded. beginFrame() rewinds it.
+	 *
+	 * @note RENDER thread only, except lastFrameStatistics() (any thread).
 	 */
 	class EMEN_API BatchBuilder final
 	{
@@ -98,12 +109,17 @@ namespace EmEn::Graphics::MDI
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"MDIBatchBuilder"};
 
+			/** @brief The indirect commands each frame in flight holds at first (20 KiB). */
+			static constexpr uint32_t InitialCommandCapacity{1024};
+
 			/**
 			 * @brief Constructs an MDI batch builder.
 			 * @param device A reference to the Vulkan device smart pointer.
-			 * @param framesInFlight Number of concurrent frames (for double/triple buffering).
+			 * @param deferredDestructor A reference to the renderer's deferred destructor, which outlives this object
+			 * (Renderer member declared before it).
+			 * @param framesInFlight Number of frames in flight, above 0.
 			 */
-			BatchBuilder (const std::shared_ptr< Vulkan::Device > & device, uint32_t framesInFlight) noexcept;
+			BatchBuilder (const std::shared_ptr< Vulkan::Device > & device, Vulkan::DeferredDestructor & deferredDestructor, uint32_t framesInFlight) noexcept;
 
 			/**
 			 * @brief Copy constructor (deleted).
@@ -126,113 +142,136 @@ namespace EmEn::Graphics::MDI
 			BatchBuilder & operator= (BatchBuilder &&) = delete;
 
 			/**
-			 * @brief Destructor.
+			 * @brief Destructor. Retires the indirect buffers through the deferred destructor: frames in flight may
+			 * still read them.
 			 */
-			~BatchBuilder () = default;
+			~BatchBuilder ();
 
 			/**
-			 * @brief Creates GPU resources (SSBO + indirect buffers for each frame-in-flight).
-			 * @return True if all buffers were created successfully.
+			 * @brief Creates one indirect buffer per frame in flight and reads the device's maxDrawIndirectCount.
+			 * @return bool False when a buffer could not be created: the renderer then runs without MDI.
 			 */
 			[[nodiscard]]
 			bool createResources () noexcept;
 
 			/**
-			 * @brief Analyzes a state-sorted render list and builds MDI batches.
-			 *
-			 * Groups consecutive render batches that share the same pipeline, material,
-			 * and geometry. Fills the per-draw SSBO with model matrices and the indirect
-			 * buffer with VkDrawIndexedIndirectCommand structs.
-			 *
-			 * @param renderList The state-sorted render list (opaque objects).
-			 * @param frameIndex The current frame-in-flight index.
-			 * @param readStateIndex The double-buffer read state index for matrix retrieval.
-			 * @return The number of MDI batches created.
-			 */
-			uint32_t buildBatches (const Scenes::RenderBatch::List & renderList, uint32_t frameIndex, uint32_t readStateIndex) noexcept;
-
-			/**
-			 * @brief Dispatches the prepared MDI batches as Vulkan draw commands.
-			 *
-			 * For each batch, binds the shared pipeline/material/geometry state once,
-			 * then issues a single vkCmdDrawIndexedIndirect call. Falls back to
-			 * individual draws for batches with only 1 draw.
-			 *
-			 * @param renderTarget The render target for viewport/descriptor setup.
-			 * @param commandBuffer The Vulkan command buffer for recording.
-			 * @param frameIndex The current frame-in-flight index.
-			 * @param readStateIndex The double-buffer read state index.
-			 * @param bindlessTexturesManager Optional bindless texture manager.
-			 */
-			void dispatch (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, uint32_t frameIndex, uint32_t readStateIndex, const BindlessTextureManager * bindlessTexturesManager) const noexcept;
-
-			/**
-			 * @brief Returns the BDA (buffer device address) of the per-draw SSBO for a given frame.
-			 * @param frameIndex The frame-in-flight index.
-			 * @return VkDeviceAddress
-			 */
-			[[nodiscard]]
-			VkDeviceAddress perDrawSSBOAddress (uint32_t frameIndex) const noexcept;
-
-			/**
-			 * @brief Returns the total number of individual draws that were batched in the last buildBatches() call.
-			 * @return uint32_t
-			 */
-			[[nodiscard]]
-			uint32_t
-			totalDrawsBatched () const noexcept
-			{
-				return m_totalDrawsBatched;
-			}
-
-			/**
-			 * @brief Returns the number of individual fallback draws in the last buildBatches() call.
-			 * @return uint32_t
-			 */
-			[[nodiscard]]
-			uint32_t
-			totalFallbackDraws () const noexcept
-			{
-				return m_totalFallbackDraws;
-			}
-
-			/**
-			 * @brief Returns whether MDI resources are ready.
+			 * @brief Returns whether the resources are created.
 			 * @return bool
 			 */
 			[[nodiscard]]
 			bool
 			isReady () const noexcept
 			{
-				return m_isReady;
+				return !m_indirectBuffers.empty();
 			}
 
 			/**
-			 * @brief Returns the number of objects skipped by MDI (sprites, InfinityView, adaptive LOD).
-			 * @return uint32_t
+			 * @brief Starts a frame: publishes the statistics of the previous one and rewinds the indirect commands of
+			 * this frame in flight, whose previous use the renderer's fence wait has completed.
+			 * @note RENDER thread, from Renderer::beginFrame(), before any render() of the frame.
+			 * @param frameIndex The frame in flight about to be recorded.
+			 */
+			void beginFrame (uint32_t frameIndex) noexcept;
+
+			/**
+			 * @brief Records the draws of a state-sorted render list: the batches through vkCmdDrawIndexedIndirect,
+			 * every other entry through RenderableInstance::Abstract::render(), in the order of the list.
+			 * @note RENDER thread, inside the render pass, after the scene's prepareRender() for this target staged
+			 * the instance transforms (the slots the commands carry).
+			 * @param renderList The state-sorted render list (unlit opaque).
+			 * @param renderTarget A reference to the render target.
+			 * @param commandBuffer The command buffer recording the pass.
+			 * @param frameIndex The frame in flight being recorded: the one beginFrame() started.
+			 * @param readStateIndex The render state slot the frame latched.
+			 * @param bindlessTexturesManager A pointer to the bindless texture manager. Can be nullptr.
+			 * @param sceneTransformsDS The scene's InstanceTransforms descriptor set of this frame.
+			 */
+			void render (const Scenes::RenderBatch::List & renderList, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, uint32_t frameIndex, uint32_t readStateIndex, const BindlessTextureManager * bindlessTexturesManager, const Vulkan::DescriptorSet * sceneTransformsDS) noexcept;
+
+			/**
+			 * @brief Returns the statistics of the last completed frame.
+			 * @note Any thread: each counter is published atomically (relaxed); two counters may come from two
+			 * consecutive frames.
+			 * @return Statistics
 			 */
 			[[nodiscard]]
-			uint32_t
-			skippedCount () const noexcept
-			{
-				return m_skippedCount;
-			}
+			Statistics lastFrameStatistics () const noexcept;
 
 		private:
 
+			/** @brief A run of consecutive render list entries drawn the same way. */
+			struct Segment final
+			{
+				/** @brief The first entry in m_entries. */
+				uint32_t firstEntry{0};
+				/** @brief The entries of the run. */
+				uint32_t entryCount{0};
+				/** @brief The index of the first indirect command in the frame's buffer. */
+				uint32_t firstCommand{0};
+				/** @brief Whether the run is one indirect batch (false: each entry through render()). */
+				bool indirect{false};
+			};
+
+			/** @brief What the draws of one batch share. */
+			struct BatchKey final
+			{
+				const Saphir::Program * program{nullptr};
+				const Renderable::Abstract * renderable{nullptr};
+				uint32_t layerIndex{0};
+				uint32_t LODLevel{0};
+				uint32_t animationFrame{0};
+
+				[[nodiscard]]
+				bool operator== (const BatchKey &) const noexcept = default;
+			};
+
+			/**
+			 * @brief Splits the render list into runs (m_entries, m_segments).
+			 * @param renderList The state-sorted render list.
+			 * @param renderTarget A reference to the render target.
+			 * @param readStateIndex The render state slot the frame latched.
+			 * @return uint32_t The indirect commands the batches of two draws or more need.
+			 */
+			[[nodiscard]]
+			uint32_t buildSegments (const Scenes::RenderBatch::List & renderList, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t readStateIndex) noexcept;
+
+			/**
+			 * @brief Makes room for commands after the cursor of the current frame, growing its buffer if needed.
+			 * @param commandCount The commands to append, above 0.
+			 * @return bool False when the buffer could not grow.
+			 */
+			[[nodiscard]]
+			bool reserveCommands (uint32_t commandCount) noexcept;
+
+			/**
+			 * @brief Writes the commands of the batches into the current frame's buffer, from the cursor.
+			 * @return bool False when the buffer could not be mapped.
+			 */
+			[[nodiscard]]
+			bool writeCommands () noexcept;
+
+			/**
+			 * @brief Marks every batch as drawn one by one.
+			 */
+			void dropBatches () noexcept;
+
 			std::shared_ptr< Vulkan::Device > m_device;
-			uint32_t m_framesInFlight;
-			/** @brief Per-draw SSBO (model matrices) with BDA support, one per frame-in-flight. */
-			std::vector< std::unique_ptr< Vulkan::Buffer > > m_perDrawSSBOs;
-			/** @brief Indirect command buffers, one per frame-in-flight. */
+			Vulkan::DeferredDestructor & m_deferredDestructor;
 			std::vector< std::unique_ptr< Vulkan::IndirectBuffer > > m_indirectBuffers;
-			/** @brief Batches computed during buildBatches(). */
-			std::vector< MDIBatch > m_batches;
-			/** @brief Total draws that were grouped into MDI batches. */
-			uint32_t m_totalDrawsBatched{0};
-			/** @brief Total draws that fell back to individual vkCmdDrawIndexed. */
-			uint32_t m_totalFallbackDraws{0};
-			uint32_t m_skippedCount{0};
-			bool m_isReady{false};
+			std::vector< const Scenes::RenderBatch * > m_entries;
+			std::vector< Segment > m_segments;
+			Statistics m_frameStatistics;
+			std::atomic< uint32_t > m_publishedIndirectCalls{0};
+			std::atomic< uint32_t > m_publishedIndirectDraws{0};
+			std::atomic< uint32_t > m_publishedIndividualDraws{0};
+			std::atomic< uint32_t > m_publishedRefusedDraws{0};
+			std::atomic< uint32_t > m_publishedCommandCapacity{0};
+			uint32_t m_framesInFlight;
+			uint32_t m_maxDrawsPerCall{1};
+			uint32_t m_currentFrameIndex{0};
+			uint32_t m_commandCursor{0};
+			bool m_frameStarted{false};
+			/** @brief Whether a failure of the indirect buffer was traced and no batch has been drawn since. */
+			bool m_failureReported{false};
 	};
 }

@@ -220,11 +220,6 @@ namespace EmEn::Saphir::Generator
 	bool
 	SceneRendering::useInstanceTransformsSet () const noexcept
 	{
-		if ( this->isMultiDrawIndirectEnabled() )
-		{
-			return false;
-		}
-
 		if ( this->renderTarget()->isCubemap() )
 		{
 			return false;
@@ -411,8 +406,7 @@ namespace EmEn::Saphir::Generator
 			this->isFlagEnabled(IsInstancingEnabled),
 			this->isAdvancedRendering(),
 			this->isFlagEnabled(IsRenderableFacingCamera),
-			isCubemapTarget,
-			this->isMultiDrawIndirectEnabled()
+			isCubemapTarget
 		);
 		vertexShader->setExtensionBehavior("GL_ARB_separate_shader_objects", "enable");
 
@@ -453,7 +447,7 @@ namespace EmEn::Saphir::Generator
 		}
 
 		/* The modes Program::initVertexShader() sets on a vertex shader, for the ones a surface can have (no
-		 * instancing attributes, no billboard, no MDI): the advanced matrices (the lit passes' view-space frame),
+		 * instancing attributes, no billboard): the advanced matrices (the lit passes' view-space frame),
 		 * and the cubemap mode of a multiview target. */
 		if ( this->isAdvancedRendering() )
 		{

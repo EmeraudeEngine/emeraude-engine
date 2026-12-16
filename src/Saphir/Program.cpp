@@ -27,7 +27,17 @@
 #include "Program.hpp"
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/Geometry/Interface.hpp"
+#include "Graphics/VertexBufferFormatManager.hpp"
+#include "Saphir/FragmentShader.hpp"
+#include "Saphir/GeometryShader.hpp"
+#include "Saphir/MeshShader.hpp"
+#include "Saphir/TaskShader.hpp"
+#include "Saphir/TesselationControlShader.hpp"
+#include "Saphir/TesselationEvaluationShader.hpp"
+#include "Saphir/Types.hpp"
+#include "Saphir/VertexShader.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Saphir
@@ -161,14 +171,6 @@ namespace EmEn::Saphir
 	}
 
 	bool
-	Program::wasMDIEnabled () const noexcept
-	{
-		const auto * stage = this->perVertexStage();
-
-		return stage != nullptr && stage->isMDIEnabled();
-	}
-
-	bool
 	Program::wasInstanceTransformsEnabled () const noexcept
 	{
 		const auto * stage = this->perVertexStage();
@@ -177,7 +179,7 @@ namespace EmEn::Saphir
 	}
 
 	VertexShader *
-	Program::initVertexShader (const std::string & name, bool enableInstancing, bool enableAdvancedMatrices, bool enableBillBoarding, bool enableCubemapMode, bool enableMDI) noexcept
+	Program::initVertexShader (const std::string & name, bool enableInstancing, bool enableAdvancedMatrices, bool enableBillBoarding, bool enableCubemapMode) noexcept
 	{
 		if ( m_vertexShader != nullptr )
 		{
@@ -206,11 +208,6 @@ namespace EmEn::Saphir
 		if ( enableCubemapMode )
 		{
 			m_vertexShader->enableCubemapMode();
-		}
-
-		if ( enableMDI )
-		{
-			m_vertexShader->enableMDI();
 		}
 
 		return m_vertexShader.get();

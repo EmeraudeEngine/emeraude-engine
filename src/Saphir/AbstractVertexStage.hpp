@@ -303,33 +303,6 @@ namespace EmEn::Saphir
 			}
 
 			/**
-			 * @brief Enables Multi-Draw Indirect mode.
-			 */
-			void
-			enableMDI () noexcept
-			{
-				m_MDIEnabled = true;
-
-				/* Register extensions early so generateHeaders() emits them
-				 * before the BDA struct declaration in onSourceCodeGeneration(). */
-				this->setExtensionBehavior("GL_EXT_buffer_reference", "enable");
-				this->setExtensionBehavior("GL_EXT_buffer_reference2", "enable");
-				this->setExtensionBehavior("GL_ARB_gpu_shader_int64", "enable");
-				this->setExtensionBehavior("GL_ARB_shader_draw_parameters", "enable");
-			}
-
-			/**
-			 * @brief Returns whether MDI mode is enabled.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			isMDIEnabled () const noexcept
-			{
-				return m_MDIEnabled;
-			}
-
-			/**
 			 * @brief Enables the InstanceTransforms SSBO as the model matrix source.
 			 * @note The model matrix is read from the scene InstanceTransforms SSBO entry
 			 * indexed by gl_InstanceIndex (== the firstInstance draw parameter — this path
@@ -383,7 +356,7 @@ namespace EmEn::Saphir
 			 * @note MUST mirror Generator::Abstract::declareMatrixPushConstantBlock(): the
 			 * ProjectionJitter member exists in the instanced and InstanceTransforms blocks only.
 			 * Cubemap/CSM targets are excluded because nothing is pushed for them (their
-			 * view-projection comes from the view UBO, indexed by gl_ViewIndex or the pushed cascade index), and MDI plus the
+			 * view-projection comes from the view UBO, indexed by gl_ViewIndex or the pushed cascade index), and the
 			 * push-constant-only fallbacks are excluded because they keep the jitter baked in
 			 * their CPU-computed matrices — none of them outputs a velocity.
 			 * @return bool
@@ -392,7 +365,7 @@ namespace EmEn::Saphir
 			bool
 			isProjectionJitterPushed () const noexcept
 			{
-				if ( m_MDIEnabled || m_cubemapModeEnabled || m_csmModeEnabled )
+				if ( m_cubemapModeEnabled || m_csmModeEnabled )
 				{
 					return false;
 				}
@@ -435,7 +408,7 @@ namespace EmEn::Saphir
 
 			/**
 			 * @brief Gives the GLSL expression of this stage's model-view-projection matrix, whatever path builds it
-			 * (the pushed matrix, or the local one prepared for instancing, MDI, the instance-transforms SSBO, the
+			 * (the pushed matrix, or the local one prepared for instancing, the instance-transforms SSBO, the
 			 * advanced matrices, a cubemap or the cascades).
 			 * @note ⚠️ The ONE place that chooses it: synthesizeVertexPositionInScreenSpace() and a generator that
 			 * projects more than the vertex (TBNSpaceRendering, its tangent frame) both go through here. The TBN view
@@ -564,7 +537,7 @@ namespace EmEn::Saphir
 			 * pair of the instance-transforms header (`windTimes.xy`).
 			 * @note Must be switched on BEFORE the velocity synthesis (Material::Interface::prepareVertexStage()).
 			 * Exclusive with skinning, the vegetation wind, a heightfield surface, the imposter billboard and the path
-			 * ribbon; the instance-transforms SSBO path only (never instanced, MDI, cubemap nor CSM).
+			 * ribbon; the instance-transforms SSBO path only (never instanced, cubemap nor CSM).
 			 * @param shapeExpression A GLSL vec4 expression: (half width, arc amplitude, arc frequency, octaves).
 			 * @param motionExpression A GLSL vec4 expression: (seed, re-strike rate in Hz, drift, unused).
 			 */
@@ -592,7 +565,7 @@ namespace EmEn::Saphir
 			 * points read from the scene's path SSBO through the instance slot's directory entry.
 			 * @note Must be switched on BEFORE the velocity synthesis (Material::Interface::prepareVertexStage()).
 			 * Needs the instance-transforms SSBO path (the directory is indexed by the instance slot): a program without
-			 * it (instanced, MDI, cubemap, CSM) refuses the ribbon. Exclusive with every other vertex source.
+			 * it (instanced, cubemap, CSM) refuses the ribbon. Exclusive with every other vertex source.
 			 * @param styleExpression A GLSL vec4 expression: (half width, 1 if in pixels, 1 if round, miter limit).
 			 * @param placementExpression A GLSL vec4 expression: (depth offset toward the eye in world units, the up vector
 			 * of a flat ribbon in the entity's space — zero = facing the eye).
@@ -749,17 +722,16 @@ namespace EmEn::Saphir
 
 			/**
 			 * @brief Generates everything the stages share: the synthesized instructions and the displacement
-			 * chain (heightfield, skinning, wind) into the main() instruction strings, and the MDI struct into
-			 * `code`. It does NOT declare the vertex inputs nor the outputs: that is the concrete stage's part
-			 * (plain `in`/`out` for a vertex shader, per-vertex arrays for a mesh shader).
+			 * chain (heightfield, skinning, wind) into the main() instruction strings. It does NOT declare the
+			 * vertex inputs nor the outputs: that is the concrete stage's part (plain `in`/`out` for a vertex shader,
+			 * per-vertex arrays for a mesh shader).
 			 * @param generator A reference to the generator.
-			 * @param code The stage-specific declaration stream.
 			 * @param topInstructions The top instructions of main().
 			 * @param outputInstructions The output instructions of main().
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool generatePerVertexCode (Generator::Abstract & generator, std::stringstream & code, std::string & topInstructions, std::string & outputInstructions) noexcept;
+			bool generatePerVertexCode (Generator::Abstract & generator, std::string & topInstructions, std::string & outputInstructions) noexcept;
 
 			/**
 			 * @brief Names the variable the clip-space position is written to.
@@ -892,15 +864,6 @@ namespace EmEn::Saphir
 			bool prepareSpriteModelMatrix () noexcept;
 
 			/**
-			 * @brief Creates a local variable for the model matrix read from the per-draw
-			 * BDA SSBO (PerDrawDataRef), indexed by gl_DrawID.
-			 * @note MDI-only path; the caller must have enabled MDI (enableMDI()) so the
-			 * buffer_reference GLSL extensions and the PerDrawDataRef struct are emitted.
-			 * Never fails: it only appends GLSL (once).
-			 */
-			void prepareMDIModelMatrix () noexcept;
-
-			/**
 			 * @brief Creates a local variable for the model matrix read from the InstanceTransforms SSBO.
 			 * @note Indexed by gl_InstanceIndex (instanceCount is always 1 on this path).
 			 * Never fails: it only appends GLSL (once).
@@ -916,7 +879,7 @@ namespace EmEn::Saphir
 			 * PreviousModelMatrix attribute (instanced with motion history) or falls back to the
 			 * current model matrix (instanced without history, billboards — camera-only velocity;
 			 * skinned meshes use the CURRENT pose until double skinning exists).
-			 * Requires the InstanceTransforms SSBO GLSL block to be declared. Not available for MDI.
+			 * Requires the InstanceTransforms SSBO GLSL block to be declared.
 			 * @param generator A reference to the shader generator (output locations).
 			 * @param emitted Set to true when the outputs were emitted, false when unavailable.
 			 * @return bool False on a declaration error only.
@@ -964,7 +927,7 @@ namespace EmEn::Saphir
 			 * @note glTF authors some quantities in MESH space — KHR_materials_volume's
 			 * thicknessFactor above all — while the shading that consumes them works in world
 			 * space. This carries the per-axis scale of whichever model matrix the current path
-			 * uses (MDI, instancing attribute, instance-transforms SSBO or the push constant), so
+			 * uses (instancing attribute, instance-transforms SSBO or the push constant), so
 			 * a fragment shader can convert without knowing which path produced the vertex.
 			 * @warning Flat-interpolated: it is a per-draw/per-instance constant, never per-vertex.
 			 * @param generator A reference to the shader generator.
@@ -1179,7 +1142,6 @@ namespace EmEn::Saphir
 			bool m_uprightBillBoardingEnabled{false};
 			bool m_cubemapModeEnabled{false};
 			bool m_csmModeEnabled{false};
-			bool m_MDIEnabled{false};
 			bool m_skinningEnabled{false};
 			bool m_vegetationWindEnabled{false};
 			bool m_vegetationFlutterEnabled{false};

@@ -1293,7 +1293,7 @@ namespace EmEn::Graphics
 			return Console::CommandResult::success(IO::toU8String(filepath));
 		}, Console::CommandHint::ReadOnly);
 
-		this->bindCommand("getMDIStats", "Returns Multi-Draw Indirect statistics from the last frame as JSON (batched/fallback/skipped counts, batched ratio %).", [this] () {
+		this->bindCommand("getMDIStats", "Returns the multi-draw indirect statistics of the last frame as JSON (indirect calls, objects drawn by them, objects drawn one by one, objects refused by a full indirect buffer, the buffer's capacity, the share of objects drawn indirectly in %).", [this] () {
 			std::stringstream json;
 
 			if ( !m_MDIEnabled || m_MDIBatchBuilder == nullptr )
@@ -1305,20 +1305,19 @@ namespace EmEn::Graphics
 				return Console::CommandResult::json(json.str());
 			}
 
-			const auto * builder = m_MDIBatchBuilder.get();
-			const auto batched = builder->totalDrawsBatched();
-			const auto fallback = builder->totalFallbackDraws();
-			const auto skipped = builder->skippedCount();
-			const auto total = batched + fallback;
-			const double batchedRatio = total > 0 ? 100.0 * static_cast< double >(batched) / static_cast< double >(total) : 0.0;
+			const auto statistics = m_MDIBatchBuilder->lastFrameStatistics();
+			const auto total = static_cast< uint64_t >(statistics.indirectDraws) + statistics.individualDraws;
+			const double indirectRatio = total > 0 ? 100.0 * static_cast< double >(statistics.indirectDraws) / static_cast< double >(total) : 0.0;
 
 			json << R"({"enabled":true,)"
-				<< R"("ready":)" << ( builder->isReady() ? "true" : "false" ) << ","
-				<< R"("totalDrawsBatched":)" << batched << ","
-				<< R"("totalFallbackDraws":)" << fallback << ","
-				<< R"("skippedCount":)" << skipped << ","
+				<< R"("ready":)" << ( m_MDIBatchBuilder->isReady() ? "true" : "false" ) << ","
+				<< R"("indirectCalls":)" << statistics.indirectCalls << ","
+				<< R"("indirectDraws":)" << statistics.indirectDraws << ","
+				<< R"("individualDraws":)" << statistics.individualDraws << ","
+				<< R"("refusedDraws":)" << statistics.refusedDraws << ","
+				<< R"("commandCapacity":)" << statistics.commandCapacity << ","
 				<< R"("totalDraws":)" << total << ","
-				<< R"("batchedRatio":)" << std::fixed << std::setprecision(2) << batchedRatio
+				<< R"("indirectRatio":)" << std::fixed << std::setprecision(2) << indirectRatio
 				<< "}";
 
 			return Console::CommandResult::json(json.str());

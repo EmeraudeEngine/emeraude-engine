@@ -378,8 +378,9 @@ What it does not do, in the order it will hurt:
 3. **Motion history paid on static content** — 64 bytes/instance that never change.
 
 Beyond cell-level culling, the next step is GPU-driven: a compute pass culling and selecting LOD
-per instance into a compacted list, behind `vkCmdDrawIndexedIndirect`. The engine already has
-dormant MDI infrastructure (`Core/Graphics/MDI/Enabled`, default false, one known bug).
+per instance into a compacted list, behind `vkCmdDrawIndexedIndirect`. The engine already batches the
+UNLIT opaque list through `vkCmdDrawIndexedIndirect` (`Core/Graphics/MDI/Enabled`, default false, graphics doc
+26-17): one command per object, no GPU culling, and instanced batches are drawn per object.
 
 ### 4.6 Translating an instancer — the three traps, all paid
 

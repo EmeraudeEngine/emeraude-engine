@@ -4589,9 +4589,10 @@ writes a jittered projection, `archiveStateAfterRendering()` archives the **clea
 velocity clip positions need no subtraction at all.
 
 **The invariant to preserve: NO matrix ever carries the jitter.** It is the whole reason the
-velocity outputs are correct, and it is easy to break — three code paths bake a CPU-computed
+velocity outputs are correct, and it is easy to break — two code paths bake a CPU-computed
 matrix into their push constants and must therefore stay jitter-consumers only (they output
-no velocity): MDI, the MVP fallback, and the 132 B advanced fallback (which, having no room
+no velocity): the MVP fallback and the 132 B advanced fallback (the former MDI variant, the third one, was
+removed on 2026-12-16) (which, having no room
 for a jitter member, is simply rasterized unjittered — assumed limit).
 
 **Lockstep is not optional.** The push block layout is declared in
@@ -5487,7 +5488,7 @@ Owner reports, 2026-09-08 and 2026-09-22: the parallax "looks blown out" (*écla
 defects and one data defect, each enough to produce it on its own:
 
 1. **Wrong space.** The tangent-space view vector was `transpose(TangentToWorldMatrix) · (camera − P)world`.
-   `TangentToWorldMatrix` is `NormalMatrix · (T, B, N)`, a VIEW-space frame outside MDI: the march
+   `TangentToWorldMatrix` is `NormalMatrix · (T, B, N)`, a VIEW-space frame: the march
    direction turned with the camera. Now `WorldTBNMatrix`. ⚠️ The name lies; read the synthesis
    (`AbstractVertexStage::synthesizeTangentToWorldMatrix()`) before using it on a world vector — the
    reflection-normal code still does, unattributed.
@@ -9909,3 +9910,24 @@ show it. **Rule**: a `constexpr` NaN test meant to hold on MSVC tests the BITS
 (clang-tidy misc-redundant-expression). Fixed in `RenderBatch::distanceKey()` with the peer's patch, as received.
 **MSVC is the first compiler of every `static_assert` written on Linux**: a pushed `static_assert` on floating-point
 values waits for the Windows build before it is called proven.
+
+## Scenes — a per-frame GPU buffer written by `renderOpaque()` (2026-12-16)
+
+### ⚠️ One frame calls the scene's draw passes several times: a buffer they write must be FRAME-LINEAR
+
+`Scene::renderOpaque()` runs once per render-to-texture and once per view in the SAME frame, all recorded before the
+frame is submitted. A host-written buffer that each call fills from offset 0 — even one per frame in flight — is
+overwritten by the next call before the GPU reads the first: the former multi-draw indirect buffers did exactly that
+(removed 2026-12-16, consolidation lot C3). The rule: append from a cursor that the frame's start rewinds
+(`MDI::BatchBuilder::beginFrame()`, called by `Renderer` after the fence wait), and when the buffer must grow in the
+middle of a frame, RETIRE the old one through the `DeferredDestructor` (the calls already recorded read it) and size
+the new one for the whole frame so far — sized for the last call alone, it was recreated at every frame.
+Graphics doc 26-17.
+
+### ⚠️ A batch draws with the state of its FIRST object
+
+An indirect batch binds once (pipeline, push constants, sets) then draws every object. Only what differs per object
+in a way the command carries may vary inside it: the InstanceTransforms slot (`firstInstance`). Anything else
+per-object — a push-constant value, a per-model set — must be part of the batch key (`MDI::BatchBuilder::BatchKey`:
+the animation frame index is) or exclude the object (`RenderableInstance::Abstract::indirectDrawProgram()`: a
+`PerModel` set is). A new per-object push value on the instance-transforms path must be added to one or the other.

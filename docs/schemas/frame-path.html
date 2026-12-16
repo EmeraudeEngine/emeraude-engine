@@ -20,7 +20,8 @@
 	(tokens, layout, drawer) is the lifecycle map's, its stylesheet is copied here.
 	Written from the code on 2026-11-29 (engine develop); open points linked to their items on 2026-12-01; the stages
 	linked to the plans written since on 2026-12-03; the translucent sort key's open point closed on 2026-12-15; the grab-pass wait and the animated textures' per-frame slots
-	on 2026-12-15.
+	on 2026-12-15; multi-draw indirect rebuilt on the regular programs, its two open points closed, on 2026-12-16
+	(uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -328,7 +329,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -622,9 +623,10 @@ const SWITCHES = [
 		facts: [],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
 	{ id: "mdi", by: "launch", l: "Multi-draw indirect", def: "off", key: "Core/Graphics/MDI/Enabled", changes: ["opaque"],
-		s: "The unlit opaque list is drawn as a few indirect batches built on the CPU instead of one draw per object.",
-		facts: ["It covers the unlit opaque list only; sprites, the background and adaptive geometries are still drawn one by one."],
-		code: [["src/Graphics/MDI/BatchBuilder.cpp", "BatchBuilder::buildBatches()"]] },
+		s: "In the unlit opaque list, consecutive draws of the same object kind become one indirect call, with the same shader programs as one draw per object.",
+		facts: ["It covers the unlit opaque list only: the lit lists, sprites, the background, instanced, skinned and adaptive geometries are drawn one by one, exactly as with the switch off.",
+			"Each object's slot in the scene's instance transforms travels in its indirect command; the commands of the whole frame follow each other in one buffer per frame in flight, rewound after the frame's fence wait and grown without a cap."],
+		code: [["src/Graphics/MDI/BatchBuilder.cpp", "BatchBuilder::render()"], ["src/Graphics/MDI/BatchBuilder.cpp", "BatchBuilder::beginFrame()"], ["src/Graphics/RenderableInstance/Abstract.cpp", "Abstract::indirectDrawProgram()"]] },
 	{ id: "msaa", by: "launch", l: "Multisampling", def: "1 sample", key: "Core/Video/Framebuffer/Samples", changes: ["opaque"],
 		s: "Applies to the swap-chain's own pass, so to the DIRECT path only: the internal target is always one sample, and the chain relies on temporal anti-aliasing.",
 		facts: [],
@@ -710,8 +712,6 @@ const NOTES = [
 	["todo", "A failed final draw has no answer", "When the final full-screen draw cannot be executed the frame goes on with a warning. The code asks what should really be done."],
 	["todo", "The publication copies everything", "The logic publishes the whole state every cycle; the code notes that only what changed could be copied."],
 	["todo", "Slot 19 is empty", "A slot after the tone mapping is reserved; nothing occupies it."],
-	["found", "Past 4096 draws, multi-draw indirect stops", "The batch builder stops at its capacity; the loop that follows only redraws the kinds it skipped on purpose. Entries beyond the cap would not be drawn. Multi-draw indirect is off by default. Confirmed in the code on 2026-12-01: item `mdi-batch-cap-drops-draws`."],
-	["found", "Multi-draw indirect ignores the level of detail", "Its batches always take the first geometry level. Already an item: `mdi-draws-instanced-batches-wrong`."],
 	["doc", "scene-graph-architecture.md describes two buffers", "It names two frames and an atomic swap between members that do not exist: the code has three slots. It also lists the physics first in the logic order; the code resolves collisions last."],
 	["doc", "post-processing-pipeline.md, the camera effects' place", "It says they are inserted before the first effect that runs after the tone mapping; the code orders every effect by its slot."],
 	["doc", "graphics-system.md, the opaque order", "It says front to back; the code sorts by pipeline, material and geometry first."]
@@ -881,7 +881,7 @@ function renderNotes () {
 	const blocks = [["limit", "How it is today", "Each one is a property of the design — a place where a decision changes the frame."], ["found", "Seen while reading the code", "Noticed while writing this page. A look decides whether each one is a defect: the ones confirmed in the code name their item."],
 		["todo", "Marked in the code", "Questions the code asks itself."], ["doc", "Documents that disagree with the code", "This page follows the code."]];
 	view.innerHTML = `<div class="view-head"><h2>Open points</h2><p class="muted">What the path shows when one looks at it whole. A good place to look for what could be improved.</p></div>
-		${blocks.map(([kind, title, intro]) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
+		${blocks.filter(([kind]) => NOTES.some(n => n[0] === kind)).map(([kind, title, intro]) => `<div class="view-head"><h3>${title}</h3><p class="muted">${intro}</p></div><div class="notes">${NOTES.filter(n => n[0] === kind).map(([, t, d]) =>
 			`<div class="note ${kind}"><b>${esc(t)}</b><span>${md(d)}</span></div>`).join("")}</div>`).join("")}`;
 }
 

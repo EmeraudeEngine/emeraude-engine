@@ -21,12 +21,11 @@ and cut per-draw CPU overhead.
 
 ## ⚠️ Traps
 
-- MDI already exists and is **OFF by default** with one known defect — see
-  `mdi-wrong-texture-after-first-frame.md`. Do not build a second indirect path without settling
-  that one first.
-- Two more open MDI items bear on any batching: `mdi-draws-instanced-batches-wrong` (the MDI path ignores
-  instancing and LODs) and `lit-lists-drawn-per-batch-without-mdi` (the LIT lists bypass MDI entirely, ~45 ms on a
-  forest).
+- Multi-draw indirect already exists for the UNLIT opaque list (**OFF by default**, `Core/Graphics/MDI/Enabled`;
+  rebuilt 2026-12-16 on the regular programs, graphics doc 26-17). Extend `MDI::BatchBuilder`, never build a second
+  indirect path. What it does not cover yet: the LIT lists (`lit-lists-drawn-per-batch-without-mdi`, ~45 ms on a
+  forest) and the instanced batches (drawn per object: an indirect command per instance VBO needs the instance VBO
+  bound per batch).
 - Dynamic rendering (`vulkan-sync2-dynamic-rendering.md`) is the lever that makes ordering by
   pipeline layout worthwhile.
 

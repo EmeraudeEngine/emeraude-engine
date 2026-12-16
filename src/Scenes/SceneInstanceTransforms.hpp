@@ -78,8 +78,8 @@ namespace EmEn::Scenes
 	 * (required for sprites, whose model matrix depends on the camera position).
 	 * @note The header {viewProjection, previousViewProjection} is written by the primary view
 	 * target only (RenderTargetType::View) and is reserved for the velocity/motion-vector pass;
-	 * the regular matrix path pushes the view-projection matrix through push constants (MDI
-	 * precedent) and only reads the entries.
+	 * the regular matrix path pushes the view-projection matrix through push constants and only
+	 * reads the entries (a multi-draw indirect batch selects one per command, through its firstInstance).
 	 */
 	class EMEN_API SceneInstanceTransforms final
 	{

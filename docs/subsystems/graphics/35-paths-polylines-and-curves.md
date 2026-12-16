@@ -207,8 +207,9 @@ either lane. Open item: `docs/todo/path-ghost-in-indirect-diffuse-history.md`.
 - **The shadow-casting programs never call `prepareVertexStage()`**: before 2026-09-30 they drew a path as an
   ordinary mesh — a position attribute with no vertex buffer, garbage (a spurious outline, 0 VUID). A path casts no
   shadow (`disableShadowCasting()`); the selection outline now builds its ribbon (§ The selection outline below).
-- **Instance-transforms SSBO path only**: `preparePathRibbon()` refuses instancing, MDI, cubemap and CSM (the
-  directory is indexed by the instance slot, `gl_InstanceIndex`). A path is absent from reflection cubemaps: ⚠️ the
+- **Instance-transforms SSBO path only**: `preparePathRibbon()` refuses instancing, cubemap and CSM (the
+  directory is indexed by the instance slot, `gl_InstanceIndex`; a multi-draw indirect command carries that slot
+  in its `firstInstance`, graphics doc 26-17). A path is absent from reflection cubemaps: ⚠️ the
   scene SKIPS a pulled-vertex instance for a cubemap target (`Scene::checkRenderableInstanceForRendering()`, since
   2026-09-30) — refused by the vertex stage, the instance was marked broken and REMOVED from the scene as soon as a
   reflection probe existed (reproduced with the beams, which share the route: graphics doc 33 § Traps).

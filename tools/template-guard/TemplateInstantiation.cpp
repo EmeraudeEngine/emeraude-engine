@@ -236,7 +236,6 @@
 #include "Graphics/LTCTables.hpp"
 #include "Graphics/LTCTexture.hpp"
 #include "Graphics/MDI/BatchBuilder.hpp"
-#include "Graphics/MDI/PerDrawData.hpp"
 #include "Graphics/Material/BeamResource.hpp"
 #include "Graphics/Material/Component/Color.hpp"
 #include "Graphics/Material/Component/Interface.hpp"

@@ -27,409 +27,356 @@
 #include "BatchBuilder.hpp"
 
 /* STL inclusions. */
-#include <array>
-#include <cstring>
+#include <algorithm>
+#include <limits>
 #include <ranges>
 #include <utility>
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions. */
 #include "BlobTrait.hpp"
-#include "Graphics/BindlessTextureManager.hpp"
-#include "Graphics/MDI/PerDrawData.hpp"
-#include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
-#include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Types.hpp"
-#include "Graphics/ViewMatricesInterface.hpp"
-#include "Math/CartesianFrame.hpp"
-#include "Math/Matrix.hpp"
-#include "Saphir/Program.hpp"
 #include "Tracer.hpp"
-#include "Vulkan/Buffer.hpp"
-#include "Vulkan/CommandBuffer.hpp"
-#include "Vulkan/DescriptorSet.hpp"
+#include "Vulkan/DeferredDestructor.hpp"
 #include "Vulkan/Device.hpp"
-#include "Vulkan/GraphicsPipeline.hpp"
 #include "Vulkan/IndirectBuffer.hpp"
-#include "Vulkan/MemoryFamily.hpp"
-#include "Vulkan/PipelineLayout.hpp"
+#include "Vulkan/PhysicalDevice.hpp"
 
 namespace EmEn::Graphics::MDI
 {
-	using namespace Base::Math;
+	static_assert(sizeof(VkDrawIndexedIndirectCommand) == 20, "The indirect command stride is the packed VkDrawIndexedIndirectCommand.");
 
-	BatchBuilder::BatchBuilder (const std::shared_ptr< Vulkan::Device > & device, uint32_t framesInFlight) noexcept
+	BatchBuilder::BatchBuilder (const std::shared_ptr< Vulkan::Device > & device, Vulkan::DeferredDestructor & deferredDestructor, uint32_t framesInFlight) noexcept
 		: m_device{device},
+		m_deferredDestructor{deferredDestructor},
 		m_framesInFlight{framesInFlight}
 	{
-		m_batches.reserve(256);
+		m_entries.reserve(InitialCommandCapacity);
+		m_segments.reserve(InitialCommandCapacity);
+	}
+
+	BatchBuilder::~BatchBuilder ()
+	{
+		/* NOTE: The renderer may release the builder while frames in flight still read the commands. */
+		for ( auto & indirectBuffer : m_indirectBuffers )
+		{
+			m_deferredDestructor.retireObject(std::move(indirectBuffer));
+		}
 	}
 
 	bool
 	BatchBuilder::createResources () noexcept
 	{
-		if ( m_device == nullptr )
+		if ( m_device == nullptr || m_framesInFlight == 0 )
 		{
-			Tracer::error(ClassId, "No Vulkan device provided !");
+			Tracer::error(ClassId, "No Vulkan device or no frame in flight !");
 
 			return false;
 		}
 
-		constexpr VkDeviceSize perDrawSSBOSize = MaxMDIDraws * sizeof(PerDrawData);
-		constexpr VkDeviceSize indirectBufferSize = MaxMDIDraws * sizeof(VkDrawIndexedIndirectCommand);
+		/* NOTE: multiDrawIndirect is a required feature, so the limit is at least 2^16 - 1; one draw per call
+		 * otherwise, and no batch ever forms. */
+		m_maxDrawsPerCall = std::max(m_device->physicalDevice()->propertiesVK10().limits.maxDrawIndirectCount, 1U);
 
-		m_perDrawSSBOs.resize(m_framesInFlight);
-		m_indirectBuffers.resize(m_framesInFlight);
+		std::vector< std::unique_ptr< Vulkan::IndirectBuffer > > indirectBuffers;
+		indirectBuffers.reserve(m_framesInFlight);
 
 		for ( uint32_t frame = 0; frame < m_framesInFlight; ++frame )
 		{
-			/* Create per-draw SSBO with BDA support (STORAGE + SHADER_DEVICE_ADDRESS).
-			 * Host-visible for CPU-side writes of model matrices each frame. */
-			m_perDrawSSBOs[frame] = std::make_unique< Vulkan::Buffer >(
-				m_device, 0, perDrawSSBOSize,
-				VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-				true
-			);
-			m_perDrawSSBOs[frame]->setMemoryFamily(Vulkan::MemoryFamily::Storage, ClassId);
+			auto indirectBuffer = std::make_unique< Vulkan::IndirectBuffer >(m_device, static_cast< VkDeviceSize >(InitialCommandCapacity) * sizeof(VkDrawIndexedIndirectCommand));
 
-			if ( !m_perDrawSSBOs[frame]->createOnHardware() )
+			if ( !indirectBuffer->createOnHardware() )
 			{
-				Tracer::error(ClassId, "Failed to create per-draw SSBO !");
+				Tracer::error(ClassId, "Failed to create an indirect buffer !");
 
 				return false;
 			}
 
-			/* Create indirect command buffer. */
-			m_indirectBuffers[frame] = std::make_unique< Vulkan::IndirectBuffer >(m_device, indirectBufferSize);
-
-			if ( !m_indirectBuffers[frame]->createOnHardware() )
-			{
-				Tracer::error(ClassId, "Failed to create indirect buffer !");
-
-				return false;
-			}
+			indirectBuffers.emplace_back(std::move(indirectBuffer));
 		}
 
-		m_isReady = true;
+		m_indirectBuffers = std::move(indirectBuffers);
 
-		Tracer::success(ClassId, "MDI resources created successfully (per-draw SSBO + indirect buffers).");
+		TraceSuccess{ClassId} << "Multi-draw indirect ready: " << m_framesInFlight << " indirect buffers of " << InitialCommandCapacity << " commands, " << m_maxDrawsPerCall << " draws per call at most.";
 
 		return true;
 	}
 
-	uint32_t
-	BatchBuilder::buildBatches (const Scenes::RenderBatch::List & renderList, uint32_t frameIndex, uint32_t /*readStateIndex*/) noexcept
+	void
+	BatchBuilder::beginFrame (uint32_t frameIndex) noexcept
 	{
-		if ( !m_isReady || renderList.empty() )
-		{
-			return 0;
-		}
+		m_publishedIndirectCalls.store(m_frameStatistics.indirectCalls, std::memory_order_relaxed);
+		m_publishedIndirectDraws.store(m_frameStatistics.indirectDraws, std::memory_order_relaxed);
+		m_publishedIndividualDraws.store(m_frameStatistics.individualDraws, std::memory_order_relaxed);
+		m_publishedRefusedDraws.store(m_frameStatistics.refusedDraws, std::memory_order_relaxed);
+		m_publishedCommandCapacity.store(m_frameStatistics.commandCapacity, std::memory_order_relaxed);
 
-		m_batches.clear();
-		m_totalDrawsBatched = 0;
-		m_totalFallbackDraws = 0;
-		m_skippedCount = 0;
+		m_frameStatistics = Statistics{};
+		m_currentFrameIndex = frameIndex;
+		m_commandCursor = 0;
+		m_frameStarted = frameIndex < m_indirectBuffers.size();
+	}
 
-		auto * perDrawData = m_perDrawSSBOs[frameIndex]->mapMemoryAs< PerDrawData >();
-		auto * indirectCmds = m_indirectBuffers[frameIndex]->mapMemoryAs< VkDrawIndexedIndirectCommand >();
+	Statistics
+	BatchBuilder::lastFrameStatistics () const noexcept
+	{
+		return Statistics{
+			.indirectCalls = m_publishedIndirectCalls.load(std::memory_order_relaxed),
+			.indirectDraws = m_publishedIndirectDraws.load(std::memory_order_relaxed),
+			.individualDraws = m_publishedIndividualDraws.load(std::memory_order_relaxed),
+			.refusedDraws = m_publishedRefusedDraws.load(std::memory_order_relaxed),
+			.commandCapacity = m_publishedCommandCapacity.load(std::memory_order_relaxed)
+		};
+	}
 
-		if ( perDrawData == nullptr || indirectCmds == nullptr )
-		{
-			Tracer::error(ClassId, "Failed to map MDI buffers !");
+	uint32_t
+	BatchBuilder::buildSegments (const Scenes::RenderBatch::List & renderList, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t readStateIndex) noexcept
+	{
+		m_entries.clear();
+		m_segments.clear();
 
-			return 0;
-		}
-
-		uint32_t totalDrawIndex = 0;
-
-		/* Track the current batch state to detect group boundaries. */
-		const Renderable::Abstract * currentRenderable = nullptr;
-		const Material::Interface * currentMaterial = nullptr;
-		const Geometry::Interface * currentGeometry = nullptr;
-		uint32_t currentLayerIndex = UINT32_MAX;
+		BatchKey currentKey{};
+		bool batchOpen = false;
 
 		for ( const auto & renderBatch : renderList | std::views::values )
 		{
-			if ( totalDrawIndex >= MaxMDIDraws )
-			{
-				break;
-			}
-
 			const auto & instance = renderBatch.renderableInstance();
-			const auto * renderable = instance->renderable();
 
-			if ( renderable == nullptr )
+			/* NOTE: Skipped as the regular loop would fail on it: render() needs the renderable. */
+			if ( instance == nullptr || instance->renderable() == nullptr )
 			{
 				continue;
 			}
 
-			/* Skip objects that require per-object special handling incompatible with MDI. */
-			if ( renderable->isSprite() || instance->isUsingInfinityView() )
-			{
-				m_skippedCount++;
-				continue;
-			}
+			/* NOTE: A render list holds far fewer than 2^32 entries (one per visible layer). */
+			const auto entryIndex = static_cast< uint32_t >(m_entries.size());
 
-			const auto * geometry = renderable->geometry(0);
-
-			if ( geometry != nullptr && geometry->isAdaptiveLOD() )
-			{
-				m_skippedCount++;
-				continue;
-			}
+			m_entries.emplace_back(&renderBatch);
 
 			const auto layerIndex = renderBatch.subGeometryIndex();
-			const auto * material = renderable->material(layerIndex);
+			const auto LODLevel = renderBatch.LODLevel();
+			const auto * program = instance->indirectDrawProgram(renderTarget, layerIndex, LODLevel);
 
-			if ( material == nullptr || geometry == nullptr )
+			if ( program == nullptr )
+			{
+				m_segments.emplace_back(Segment{.firstEntry = entryIndex, .entryCount = 1, .firstCommand = 0, .indirect = false});
+				batchOpen = false;
+
+				continue;
+			}
+
+			const BatchKey key{
+				.program = program,
+				.renderable = instance->renderable(),
+				.layerIndex = layerIndex,
+				.LODLevel = LODLevel,
+				.animationFrame = instance->animationFrameIndex(readStateIndex, layerIndex)
+			};
+
+			if ( batchOpen && key == currentKey && m_segments.back().entryCount < m_maxDrawsPerCall )
+			{
+				++m_segments.back().entryCount;
+
+				continue;
+			}
+
+			m_segments.emplace_back(Segment{.firstEntry = entryIndex, .entryCount = 1, .firstCommand = 0, .indirect = true});
+			currentKey = key;
+			batchOpen = true;
+		}
+
+		/* A batch of one draw is the regular draw: only the batches of two or more take commands. */
+		uint32_t commandCount = 0;
+
+		for ( auto & segment : m_segments )
+		{
+			if ( segment.indirect && segment.entryCount < 2 )
+			{
+				segment.indirect = false;
+			}
+
+			if ( segment.indirect )
+			{
+				commandCount += segment.entryCount;
+			}
+		}
+
+		return commandCount;
+	}
+
+	bool
+	BatchBuilder::reserveCommands (uint32_t commandCount) noexcept
+	{
+		auto & indirectBuffer = m_indirectBuffers[m_currentFrameIndex];
+		const auto capacity = static_cast< uint64_t >(indirectBuffer->bytes() / sizeof(VkDrawIndexedIndirectCommand));
+		const auto required = static_cast< uint64_t >(m_commandCursor) + commandCount;
+
+		if ( required <= capacity )
+		{
+			return true;
+		}
+
+		/* NOTE: The draws already recorded this frame read the current buffer: it is retired, never rewritten, and
+		 * the new one starts empty. The deferred destructor releases the old one once no frame can read it.
+		 * ⚠️ Sized for the WHOLE frame so far (cursor + this call), not for this call alone: several renderOpaque()
+		 * calls of one frame that each fit but not together would otherwise recreate a buffer of the same size at
+		 * every frame. */
+		uint64_t newCapacity = std::max< uint64_t >(capacity, InitialCommandCapacity);
+
+		while ( newCapacity < required )
+		{
+			newCapacity *= 2;
+		}
+
+		if ( newCapacity > std::numeric_limits< uint32_t >::max() )
+		{
+			if ( !std::exchange(m_failureReported, true) )
+			{
+				TraceError{ClassId} << "The indirect commands of one frame would exceed 2^32 (" << required << " asked) ! The batches are drawn one by one (traced once until they are drawn again).";
+			}
+
+			return false;
+		}
+
+		auto newBuffer = std::make_unique< Vulkan::IndirectBuffer >(m_device, newCapacity * sizeof(VkDrawIndexedIndirectCommand));
+
+		if ( !newBuffer->createOnHardware() )
+		{
+			if ( !std::exchange(m_failureReported, true) )
+			{
+				TraceError{ClassId} << "Unable to grow the indirect buffer of frame #" << m_currentFrameIndex << " to " << newCapacity << " commands ! The batches are drawn one by one (traced once until they are drawn again).";
+			}
+
+			return false;
+		}
+
+		TraceInfo{ClassId} << "Frame slot " << m_currentFrameIndex << ": the indirect buffer grew to " << newCapacity << " commands (" << commandCount << " asked, " << m_commandCursor << " already written).";
+
+		m_deferredDestructor.retireObject(std::move(indirectBuffer));
+		indirectBuffer = std::move(newBuffer);
+		m_commandCursor = 0;
+
+		return true;
+	}
+
+	bool
+	BatchBuilder::writeCommands () noexcept
+	{
+		const auto & indirectBuffer = m_indirectBuffers[m_currentFrameIndex];
+		auto * commands = indirectBuffer->mapMemoryAs< VkDrawIndexedIndirectCommand >();
+
+		if ( commands == nullptr )
+		{
+			if ( !std::exchange(m_failureReported, true) )
+			{
+				TraceError{ClassId} << "Unable to map the indirect buffer of frame #" << m_currentFrameIndex << " ! The batches are drawn one by one (traced once until they are drawn again).";
+			}
+
+			return false;
+		}
+
+		uint32_t written = 0;
+
+		for ( auto & segment : m_segments )
+		{
+			if ( !segment.indirect )
 			{
 				continue;
 			}
 
-			/* Detect batch boundary: new group when renderable, material, geometry, or layer changes. */
-			if ( renderable != currentRenderable || material != currentMaterial ||
-				geometry != currentGeometry || layerIndex != currentLayerIndex )
+			segment.firstCommand = m_commandCursor;
+
+			for ( uint32_t index = 0; index < segment.entryCount; ++index )
 			{
-				/* Start a new batch. */
-				MDIBatch batch{};
-				batch.indirectOffset = totalDrawIndex * sizeof(VkDrawIndexedIndirectCommand);
-				batch.firstDrawIndex = totalDrawIndex;
-				batch.drawCount = 0;
+				const auto * entry = m_entries[segment.firstEntry + index];
 
-				m_batches.push_back(std::move(batch));
+				commands[m_commandCursor] = entry->renderableInstance()->indirectCommand(entry->subGeometryIndex(), entry->LODLevel());
 
-				currentRenderable = renderable;
-				currentMaterial = material;
-				currentGeometry = geometry;
-				currentLayerIndex = layerIndex;
-			}
-
-			/* Fill per-draw data (model matrix). */
-			const auto * worldCoordinates = renderBatch.worldCoordinates();
-
-			if ( worldCoordinates != nullptr )
-			{
-				perDrawData[totalDrawIndex].modelMatrix = worldCoordinates->getModelMatrix();
-			}
-			else
-			{
-				/* Identity matrix for objects at origin. */
-				perDrawData[totalDrawIndex].modelMatrix = Matrix< 4, float >::identity();
-			}
-
-			perDrawData[totalDrawIndex].frameIndex = 0; /* TODO: animated materials */
-
-			/* Fill indirect draw command using sub-geometry range for multi-layer support. */
-			const auto subRange = geometry->subGeometryRange(layerIndex);
-
-			indirectCmds[totalDrawIndex].indexCount = subRange[1];
-			indirectCmds[totalDrawIndex].instanceCount = 1;
-			indirectCmds[totalDrawIndex].firstIndex = subRange[0];
-			indirectCmds[totalDrawIndex].vertexOffset = 0;
-			indirectCmds[totalDrawIndex].firstInstance = 0;
-
-			/* Add this render batch to the group and increment draw count. */
-			m_batches.back().renderBatches.push_back(&renderBatch);
-			m_batches.back().drawCount++;
-			totalDrawIndex++;
-		}
-
-		/* Unmap buffers. */
-		m_perDrawSSBOs[frameIndex]->unmapMemory();
-		m_indirectBuffers[frameIndex]->unmapMemory();
-
-		m_perDrawSSBOs[frameIndex]->noteHostWritten(totalDrawIndex * sizeof(PerDrawData));
-		m_indirectBuffers[frameIndex]->noteHostWritten(totalDrawIndex * sizeof(VkDrawIndexedIndirectCommand));
-
-		/* Count batched vs fallback draws. */
-		for ( const auto & batch : m_batches )
-		{
-			if ( batch.drawCount > 1 )
-			{
-				m_totalDrawsBatched += batch.drawCount;
-			}
-			else
-			{
-				m_totalFallbackDraws += batch.drawCount;
+				++m_commandCursor;
+				++written;
 			}
 		}
 
-		return static_cast< uint32_t >(m_batches.size());
+		indirectBuffer->unmapMemory();
+		indirectBuffer->noteHostWritten(static_cast< VkDeviceSize >(written) * sizeof(VkDrawIndexedIndirectCommand));
+
+		return true;
 	}
 
 	void
-	BatchBuilder::dispatch (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, uint32_t frameIndex, uint32_t readStateIndex, const BindlessTextureManager * bindlessTexturesManager) const noexcept
+	BatchBuilder::dropBatches () noexcept
 	{
-		if ( !m_isReady || m_batches.empty() )
+		for ( auto & segment : m_segments )
 		{
-			return;
-		}
-
-		const auto bdaAddress = this->perDrawSSBOAddress(frameIndex);
-
-		RenderableInstance::RenderStateTracker tracker{};
-
-		for ( const auto & batch : m_batches )
-		{
-			if ( batch.renderBatches.empty() )
+			if ( segment.indirect )
 			{
-				continue;
-			}
-
-			const auto & firstBatch = *batch.renderBatches[0];
-			const auto & instance = firstBatch.renderableInstance();
-			const auto layerIndex = firstBatch.subGeometryIndex();
-
-			/* Multi-draw batch with valid MDI program: use vkCmdDrawIndexedIndirect. */
-			if ( batch.drawCount > 1 && bdaAddress != 0 )
-			{
-				const auto program = instance->resolveMDIProgram(renderTarget, layerIndex);
-				/* NOTE: buildBatches() refused a null geometry, but nothing guarantees it here (the renderable may change it
-				 * between the build and this dispatch): without one, the batch takes the individual path below, which checks
-				 * it (MSVC /analyze C6011, 2026-10-19). */
-				const auto * geometry = program != nullptr ? instance->renderable()->geometry(0) : nullptr;
-
-				if ( program != nullptr && geometry != nullptr )
-				{
-					const auto pipelineLayout = program->pipelineLayout();
-					const auto pipelineHandle = program->graphicsPipeline()->handle();
-
-					/* Bind pipeline. */
-					if ( tracker.lastPipeline != pipelineHandle )
-					{
-						commandBuffer.bind(*program->graphicsPipeline());
-						tracker.lastPipeline = pipelineHandle;
-						tracker.invalidateDescriptorSets();
-					}
-
-					/* Viewport. */
-					if ( !tracker.viewportSet )
-					{
-						renderTarget->setViewport(commandBuffer);
-						tracker.viewportSet = true;
-					}
-
-					/* Geometry. */
-					if ( tracker.lastGeometry != static_cast< const void * >(geometry) || tracker.lastLayerIndex != layerIndex )
-					{
-						commandBuffer.bind(*geometry, layerIndex);
-						tracker.lastGeometry = geometry;
-						tracker.lastLayerIndex = layerIndex;
-					}
-
-					/* Push MDI constants in the std430 layout the shader declares:
-					 *   uint perDrawAddrLo  @ 0
-					 *   uint perDrawAddrHi  @ 4
-					 *   (8 bytes padding — a mat4 has 16-byte base alignment)
-					 *   mat4 viewProjection @ 16
-					 *   float frameIndex    @ 80
-					 * Total 84 bytes. Writing the matrix at offset 8 (naive 76-byte layout) makes the
-					 * GPU read it from the wrong place → garbage transforms; the range size must also
-					 * match the layout (now 84, see PushConstantBlock::bytes()). */
-					{
-						const auto & viewMatrix = renderTarget->viewMatrices().viewMatrix(readStateIndex, false, 0);
-						const auto & projectionMatrix = renderTarget->viewMatrices().projectionMatrix(readStateIndex);
-						const auto viewProjectionMatrix = projectionMatrix * viewMatrix;
-
-						const auto bdaLo = static_cast< uint32_t >(bdaAddress & 0xFFFFFFFFUL);
-						const auto bdaHi = static_cast< uint32_t >((bdaAddress >> 32) & 0xFFFFFFFFUL);
-
-						std::array< float, 21 > buffer{};
-						std::memcpy(buffer.data(), &bdaLo, sizeof(uint32_t));
-						std::memcpy(&buffer[1], &bdaHi, sizeof(uint32_t));
-						/* buffer[2], buffer[3] : 8 bytes of std430 padding before the mat4. */
-						std::memcpy(&buffer[4], viewProjectionMatrix.data(), 64);
-						buffer[20] = 0.0F;
-
-						vkCmdPushConstants(commandBuffer.handle(), pipelineLayout->handle(), VK_SHADER_STAGE_VERTEX_BIT, 0, 84, buffer.data());
-					}
-
-					/* Descriptor sets. */
-					uint32_t setOffset = 0;
-
-					const auto * viewDS = renderTarget->viewMatrices().descriptorSet();
-
-					if ( tracker.lastViewDS != viewDS->handle() )
-					{
-						commandBuffer.bind(*viewDS, *pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, setOffset);
-						tracker.lastViewDS = viewDS->handle();
-					}
-
-					setOffset++;
-
-					const auto * material = instance->renderable()->material(layerIndex);
-
-					if ( material != nullptr )
-					{
-						/* The material's set of THIS frame in flight: each reads its own region of the block. */
-						const auto * materialDS = material->descriptorSet(frameIndex);
-
-						if ( materialDS == nullptr )
-						{
-							TraceError{ClassId} << "The material '" << material->name() << "' has no descriptor set for frame #" << frameIndex << " ! Batch skipped.";
-
-							continue;
-						}
-
-						if ( tracker.lastMaterialDS != materialDS->handle() )
-						{
-							commandBuffer.bind(*materialDS, *pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, setOffset);
-							tracker.lastMaterialDS = materialDS->handle();
-						}
-
-						setOffset++;
-					}
-
-					/* Bind the bindless textures descriptor set (set 2). MDI samples ALL material
-					 * textures through the global bindless table — per-draw material descriptor sets
-					 * cannot be rebound inside a single indirect call — so the MDI pipeline always
-					 * statically uses this set. Without it: VUID-vkCmdDrawIndexedIndirect-None-08600. */
-					if ( bindlessTexturesManager != nullptr && bindlessTexturesManager->descriptorSet() != nullptr )
-					{
-						const auto * bindlessDS = bindlessTexturesManager->descriptorSet();
-
-						if ( tracker.lastBindlessDS != bindlessDS->handle() )
-						{
-							commandBuffer.bind(*bindlessDS, *pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, setOffset);
-							tracker.lastBindlessDS = bindlessDS->handle();
-						}
-
-						setOffset++;
-					}
-
-					/* THE indirect draw call — N objects in one Vulkan command. */
-					commandBuffer.drawIndexedIndirect(
-						m_indirectBuffers[frameIndex]->handle(),
-						batch.indirectOffset,
-						batch.drawCount,
-						sizeof(VkDrawIndexedIndirectCommand)
-					);
-
-					continue;
-				}
-			}
-
-			/* Fallback: render ALL objects in the batch individually. */
-			for ( const auto * rb : batch.renderBatches )
-			{
-				rb->renderableInstance()->render(readStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, rb->subGeometryIndex(), rb->worldCoordinates(), commandBuffer, tracker, rb->LODLevel(), bindlessTexturesManager);
+				m_frameStatistics.refusedDraws += segment.entryCount;
+				segment.indirect = false;
 			}
 		}
 	}
 
-	VkDeviceAddress
-	BatchBuilder::perDrawSSBOAddress (uint32_t frameIndex) const noexcept
+	void
+	BatchBuilder::render (const Scenes::RenderBatch::List & renderList, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, uint32_t frameIndex, uint32_t readStateIndex, const BindlessTextureManager * bindlessTexturesManager, const Vulkan::DescriptorSet * sceneTransformsDS) noexcept
 	{
-		if ( !m_isReady || frameIndex >= m_framesInFlight )
+		const auto commandCount = this->buildSegments(renderList, renderTarget, readStateIndex);
+
+		if ( commandCount > 0 )
 		{
-			return 0;
+			/* NOTE: A contract fault of the caller: the commands would overwrite a buffer a frame in flight reads. */
+			if ( !m_frameStarted || frameIndex != m_currentFrameIndex )
+			{
+				TraceError{ClassId} << "render() for frame #" << frameIndex << " outside its beginFrame() (frame #" << m_currentFrameIndex << ") ! The batches are drawn one by one.";
+
+				this->dropBatches();
+			}
+			else if ( !this->reserveCommands(commandCount) || !this->writeCommands() )
+			{
+				this->dropBatches();
+			}
+			else
+			{
+				/* NOTE: A failure of the indirect buffer is traced once per episode: the next one is traced again. */
+				m_failureReported = false;
+			}
 		}
 
-		VkBufferDeviceAddressInfo addressInfo{};
-		addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-		addressInfo.pNext = nullptr;
-		addressInfo.buffer = m_perDrawSSBOs[frameIndex]->handle();
+		if ( m_frameStarted )
+		{
+			m_frameStatistics.commandCapacity = static_cast< uint32_t >(m_indirectBuffers[m_currentFrameIndex]->bytes() / sizeof(VkDrawIndexedIndirectCommand));
+		}
 
-		return vkGetBufferDeviceAddress(m_device->handle(), &addressInfo);
+		RenderableInstance::RenderStateTracker tracker{};
+
+		for ( const auto & segment : m_segments )
+		{
+			if ( segment.indirect )
+			{
+				const auto * first = m_entries[segment.firstEntry];
+				const auto offset = static_cast< VkDeviceSize >(segment.firstCommand) * sizeof(VkDrawIndexedIndirectCommand);
+
+				if ( first->renderableInstance()->renderIndirect(readStateIndex, renderTarget, frameIndex, first->subGeometryIndex(), first->LODLevel(), commandBuffer, tracker, bindlessTexturesManager, sceneTransformsDS, m_indirectBuffers[m_currentFrameIndex]->handle(), offset, segment.entryCount) )
+				{
+					m_frameStatistics.indirectCalls++;
+					m_frameStatistics.indirectDraws += segment.entryCount;
+
+					continue;
+				}
+
+				/* NOTE: renderIndirect() traced why; its instances take the regular path below. */
+			}
+
+			for ( uint32_t index = 0; index < segment.entryCount; ++index )
+			{
+				const auto * entry = m_entries[segment.firstEntry + index];
+
+				entry->renderableInstance()->render(readStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, entry->subGeometryIndex(), entry->worldCoordinates(), commandBuffer, tracker, entry->LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+
+				m_frameStatistics.individualDraws++;
+			}
+		}
 	}
 }

@@ -1370,23 +1370,59 @@ namespace EmEn::Graphics::RenderableInstance
 			void renderTBNSpace (uint32_t readStateIndex, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t layerIndex, const Base::Math::CartesianFrame< float > * worldCoordinates, const Vulkan::CommandBuffer & commandBuffer) const noexcept;
 
 			/**
-			 * @brief Prepares MDI shader program variants for this instance.
-			 * @param scene The scene context.
-			 * @param renderTarget The render target.
-			 * @param renderer The renderer.
-			 * @return True if MDI programs were generated successfully.
+			 * @brief Returns the program a layer of this instance is drawn with in a render target's simple pass, when
+			 * that draw can join a multi-draw indirect batch (Graphics::MDI::BatchBuilder).
+			 * @note An indirect batch binds ONE pipeline, one geometry, one set of push constants and one set of
+			 * descriptor sets for all its draws: only the model matrix may change between them, and it does through the
+			 * InstanceTransforms slot each indirect command carries (firstInstance). A draw qualifies when nothing else
+			 * of it is per instance: a unique instance (no instance VBO, one instance), no sprite, no InfinityView, depth
+			 * test and write on, an indexed geometry that is neither adaptive nor 3D-textured, a resolved program on the
+			 * InstanceTransforms SSBO without a mesh shader, billboarding or PerModel set (skinning, heightfield). The
+			 * program pointer identifies the pipeline of a batch; it is never dereferenced by the caller.
+			 * @note RENDER thread, after this frame's Scenes::Scene::prepareRender() staged the instance transforms.
+			 * @param renderTarget A reference to the render target.
+			 * @param layerIndex The renderable layer index.
+			 * @param LODLevel The geometry LOD level the render list selected.
+			 * @return const Saphir::Program * The program, or nullptr when the draw must go through render().
 			 */
 			[[nodiscard]]
-			bool getReadyForMDI (const Scenes::Scene & scene, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, Renderer & renderer) noexcept;
+			const Saphir::Program * indirectDrawProgram (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t layerIndex, uint32_t LODLevel) const noexcept;
 
 			/**
-			 * @brief Resolves the MDI program variant for this instance.
-			 * @param renderTarget The render target.
-			 * @param layerIndex The material layer index.
-			 * @return The resolved MDI program, or nullptr if not found.
+			 * @brief Returns the indirect command that draws a layer of this instance exactly as render() would.
+			 * @note Mirrors the indexed branches of drawRenderedGeometry(): the whole index buffer for a single-layer
+			 * renderable, the layer's sub-geometry range otherwise, one instance whose firstInstance is this frame's
+			 * InstanceTransforms slot.
+			 * @pre indirectDrawProgram() returned a program for the same layer and LOD in this frame.
+			 * @param layerIndex The renderable layer index.
+			 * @param LODLevel The geometry LOD level.
+			 * @return VkDrawIndexedIndirectCommand
 			 */
 			[[nodiscard]]
-			std::shared_ptr< Saphir::Program > resolveMDIProgram (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t layerIndex) const noexcept;
+			VkDrawIndexedIndirectCommand indirectCommand (uint32_t layerIndex, uint32_t LODLevel) const noexcept;
+
+			/**
+			 * @brief Draws a batch of indirect commands with this instance's state: pipeline, geometry, push constants
+			 * and descriptor sets, exactly as the tracked render() binds them, then one vkCmdDrawIndexedIndirect.
+			 * @note RENDER thread. Every command of the range must draw an instance that indirectDrawProgram() gave the
+			 * same program, geometry, layer, material and animation frame as this one (Graphics::MDI::BatchBuilder).
+			 * @param readStateIndex The render state-valid index to read data.
+			 * @param renderTarget A reference to the render target smart pointer.
+			 * @param frameIndex The frame in flight being recorded: selects the material's descriptor set.
+			 * @param layerIndex The renderable layer index.
+			 * @param LODLevel The geometry LOD level.
+			 * @param commandBuffer A reference to the command buffer recording draw commands.
+			 * @param tracker A reference to the state tracker for redundant bind elimination.
+			 * @param bindlessTexturesManager A pointer to the bindless texture manager. Can be nullptr.
+			 * @param sceneTransformsDS The scene's InstanceTransforms descriptor set of this frame.
+			 * @param indirectBuffer The buffer holding the indirect commands.
+			 * @param offset The byte offset of the first command.
+			 * @param drawCount The number of commands, above 0 and within the device's maxDrawIndirectCount.
+			 * @return bool False when the batch was not drawn (no program, a set missing): the caller draws its
+			 * instances one by one.
+			 */
+			[[nodiscard]]
+			bool renderIndirect (uint32_t readStateIndex, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t frameIndex, uint32_t layerIndex, uint32_t LODLevel, const Vulkan::CommandBuffer & commandBuffer, RenderStateTracker & tracker, const BindlessTextureManager * bindlessTexturesManager, const Vulkan::DescriptorSet * sceneTransformsDS, VkBuffer indirectBuffer, VkDeviceSize offset, uint32_t drawCount) const noexcept;
 
 			/**
 			 * @brief Returns whether this instance is animated with frames.
@@ -1466,14 +1502,29 @@ namespace EmEn::Graphics::RenderableInstance
 			uint32_t
 			frameIndexFor (const RenderPassContext & passContext, const PushConstantContext & pushContext) const noexcept
 			{
-				const auto * material = this->renderable()->material(pushContext.layerIndex);
+				return this->animationFrameIndex(passContext.readStateIndex, pushContext.layerIndex);
+			}
+
+			/**
+			 * @brief Returns the frame index of a layer at the animation time of a render state slot.
+			 * @note RENDER thread. The value frameIndexFor() pushes for that slot and layer: a multi-draw indirect batch
+			 * groups only the draws that push the same one.
+			 * @param readStateIndex The render state slot a frame latched.
+			 * @param layerIndex The material layer.
+			 * @return uint32_t Zero for a static layer, which is also its only valid index.
+			 */
+			[[nodiscard]]
+			uint32_t
+			animationFrameIndex (uint32_t readStateIndex, uint32_t layerIndex) const noexcept
+			{
+				const auto * material = this->renderable()->material(layerIndex);
 
 				if ( material == nullptr || !material->isAnimated() )
 				{
 					return 0;
 				}
 
-				const auto slot = static_cast< std::ptrdiff_t >(passContext.readStateIndex % m_publishedAnimationTimesMS.size());
+				const auto slot = static_cast< std::ptrdiff_t >(readStateIndex % m_publishedAnimationTimesMS.size());
 
 				return material->frameIndexAt(*std::next(m_publishedAnimationTimesMS.cbegin(), slot));
 			}
@@ -1767,11 +1818,10 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @param renderPassType The render pass type.
 			 * @param renderPassHandle The Vulkan render pass handle for pipeline compatibility.
 			 * @param layerIndex The material layer index.
-			 * @param isMDIEnabled Whether the program is drawn through multi-draw indirect. Default false.
 			 * @return Renderable::ProgramCacheKey
 			 */
 			[[nodiscard]]
-			Renderable::ProgramCacheKey buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassHandle, uint32_t layerIndex, bool isMDIEnabled = false) const noexcept;
+			Renderable::ProgramCacheKey buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassHandle, uint32_t layerIndex) const noexcept;
 
 			/**
 			 * @brief Returns the skeletal side of a renderable (its SkeletalDataTrait), or nullptr.
@@ -1789,6 +1839,40 @@ namespace EmEn::Graphics::RenderableInstance
 			 */
 			[[nodiscard]]
 			std::shared_ptr< Saphir::Program > resolveProgram (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderable::ProgramCacheKey & cacheKey) const noexcept;
+
+			/**
+			 * @brief Resolves the rendering program of a layer in a render target's pass: the post-process render pass
+			 * of a grab-pass layer, the target's own otherwise.
+			 * @param renderTarget A reference to the render target.
+			 * @param renderPassType The render pass type.
+			 * @param layerIndex The renderable layer index.
+			 * @param traceMissing Whether a missing program is traced (a draw), or silent (a query).
+			 * @return std::shared_ptr< Saphir::Program > The program, or nullptr.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Saphir::Program > resolveRenderingProgram (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, RenderPassType renderPassType, uint32_t layerIndex, bool traceMissing) const noexcept;
+
+			/**
+			 * @brief Binds everything a tracked draw needs, skipping what the tracker says is bound: the pipeline, the
+			 * viewport, the geometry, the push constants, the view, scene transforms, light, PerModel, material and
+			 * bindless sets.
+			 * @param passContext The pass being recorded.
+			 * @param program The resolved program.
+			 * @param geometry The geometry of the LOD drawn.
+			 * @param renderTarget A reference to the render target.
+			 * @param lightEmitter A pointer to an optional light emitter.
+			 * @param renderPassType The render pass type.
+			 * @param layerIndex The renderable layer index.
+			 * @param LODLevel The geometry LOD level.
+			 * @param worldCoordinates A pointer to the world coordinates (unused on the InstanceTransforms path).
+			 * @param tracker A reference to the state tracker.
+			 * @param bindlessTexturesManager A pointer to the bindless texture manager. Can be nullptr.
+			 * @param sceneTransformsDS The scene's InstanceTransforms descriptor set. Can be nullptr.
+			 * @param pushContext The push-constant context, filled for the draw that follows.
+			 * @return bool False when a set the sealed layout declares is missing: no draw then.
+			 */
+			[[nodiscard]]
+			bool bindTrackedDrawState (const RenderPassContext & passContext, const Saphir::Program & program, const Geometry::Interface * geometry, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Scenes::Component::AbstractLightEmitter * lightEmitter, RenderPassType renderPassType, uint32_t layerIndex, uint32_t LODLevel, const Base::Math::CartesianFrame< float > * worldCoordinates, RenderStateTracker & tracker, const BindlessTextureManager * bindlessTexturesManager, const Vulkan::DescriptorSet * sceneTransformsDS, PushConstantContext & pushContext) const noexcept;
 
 			/** @brief Entry in the instance-local resolved program cache. */
 			struct ResolvedProgram final
