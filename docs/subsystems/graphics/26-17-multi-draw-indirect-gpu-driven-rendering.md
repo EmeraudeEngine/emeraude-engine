@@ -102,13 +102,22 @@ the demo option exists for this path).
 |---|---|---|---|---|---|
 | `balls=1000`, default pose | on | 1 / 453 | 2 | 1024 | 0 |
 | `balls=5000`, default pose | on | 1 / 2111 | 2 | 4096 | 0 |
-| `balls=10000`, pose (0, 1200, 1500) → origin | on | 1 / 9335 | 2 | 16384 | 0 |
+| `balls=10000`, pose asked (0, 1200, 1500) → origin, clamped by the boundary (below) | on | 1 / 9335 | 2 | 16384 | 0 |
 | `doom-loader` (unique meshes) | on | 0 / 0 | 56 | 1024 | 0 |
 
 Pixel A/B at rest (`balls=1000`, 60 s settle, 3 captures per launch): MDI off against MDI on differs by 0.13 mean,
 0.82 % of pixels by more than 2 levels — inside the floor of two MDI-OFF launches (0.13 to 0.14, 0.97 %).
 `doom-loader`: 0.016 to 0.020 off against on, 0.017 to 0.020 inside a launch. The run:
 `docs/rundb/2026-12-16-rtx-3070-ti-mdi-regular-programs.md`.
+
+⚠️ `Act.setPosition(0, 1200, 1500)` does not stay there: the world boundaries hold the player's capsule
+(`Scene::insideBoundaries()`, physics doc 06), and macOS read the position back at (0, 126.25, 127.75) 4 s later. The
+10000-ball rows were measured from that clamped pose.
+
+Verified on macOS (Apple M6, MoltenVK) and Windows (RTX 3500 Ada) on the same heads: 0 VUID, one indirect call of 9552 /
+9647 draws at 10000 balls, the buffer grown to 16384 (through 2048 and 4096: the balls are added over several frames),
+the pixel A/B off against on inside each machine's floor between two launches, conformance 2190 / 0. The run:
+`docs/rundb/2026-12-16-multi-mdi-regular-programs-validation.md`. Untested on AMD.
 
 #### What the former implementation got wrong (removed 2026-12-16, consolidation lot C3)
 
