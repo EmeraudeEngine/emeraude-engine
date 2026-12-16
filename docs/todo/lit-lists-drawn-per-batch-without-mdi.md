@@ -59,6 +59,9 @@ resolve" step, plus `csm-light-pass-pcf-beyond-cascades`. Left here:
 3. Only then consider indirect draws for the lit lists: `MDI::BatchBuilder` (graphics doc 26-17) draws the unlit
    list with the regular programs since 2026-12-16; the lit lists would need it per pass (ambient, then each light),
    and the forest's instanced batches would still be drawn per object by it.
+   ⚠️ Measured 2026-12-16 (run `2026-12-16-rtx-3070-ti-mdi-performance`): on the unlit list, MDI saves NO CPU on the rendering thread
+   (10000 objects: 8.97 against 8.93 ms per frame) and 6 to 9 % of the GPU ScenePass. The per-object work outside the
+   draw call dominates: profile it before extending MDI.
 
 ## References
 

@@ -119,6 +119,23 @@ Verified on macOS (Apple M6, MoltenVK) and Windows (RTX 3500 Ada) on the same he
 the pixel A/B off against on inside each machine's floor between two launches, conformance 2190 / 0. The run:
 `docs/rundb/2026-12-16-multi-mdi-regular-programs-validation.md`. Untested on AMD.
 
+#### What it saves (measured 2026-12-16, RTX 3070 Ti, Release, no validation layer, VSync off)
+
+`balls-of-steel lighting=false`, 3 alternated off / on launch pairs per count, a 10 s window at a fixed pose. Means:
+
+| Objects drawn | Rendering thread CPU / frame, off → on | GPU ScenePass, off → on | FPS, off → on |
+|---|---|---|---|
+| ~610 (1000 balls) | 0.60 → 0.61 ms | 0.194 → 0.190 ms | 540 → 541 |
+| ~4450 (5000 balls) | 3.18 → 3.21 ms | 0.434 → 0.410 ms | 314 → 311 |
+| ~9960 (10000 balls) | 8.97 → 8.93 ms | 1.001 → 0.912 ms | 111.5 → 112.0 |
+| ~9950, `ScreenSpace` lane | 5.34 → 5.35 ms | 0.773 → 0.722 ms | 187 → 187 |
+
+**MDI saves no CPU here**: the draw recording it removes is a small part of the rendering thread's per-object
+work, which saturates that thread at 10000 objects and sets the frame rate. It saves 6 to 9 % of the GPU ScenePass
+at 10000 objects. So the setting stays off by default; extending MDI (the lit lists, `indirect-draw-batching`) is
+worth it only once that per-object CPU work is known and reduced. The run:
+`docs/rundb/2026-12-16-rtx-3070-ti-mdi-performance.md`.
+
 #### What the former implementation got wrong (removed 2026-12-16, consolidation lot C3)
 
 The former MDI path had its own vertex shader variant (per-draw SSBO read through a buffer device address and

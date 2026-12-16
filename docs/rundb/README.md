@@ -57,3 +57,4 @@ documents, earlier runs).
 | [`2026-12-15-multi-iwyu-debt-builds-validation.md`](2026-12-15-multi-iwyu-debt-builds-validation.md) | Consolidation lot C1 (the IWYU debt emptied) built on macOS (libc++) and Windows (MSVC), Release and Debug |
 | [`2026-12-16-rtx-3070-ti-mdi-regular-programs.md`](2026-12-16-rtx-3070-ti-mdi-regular-programs.md) | Consolidation lot C3: multi-draw indirect on the regular programs — draw counts, growth past the former 4096 cap, pixel A/B against MDI off |
 | [`2026-12-16-multi-mdi-regular-programs-validation.md`](2026-12-16-multi-mdi-regular-programs-validation.md) | Consolidation lot C3 validated on macOS (MoltenVK) and Windows: builds, draw counts, buffer growth, pixel A/B, conformance |
+| [`2026-12-16-rtx-3070-ti-mdi-performance.md`](2026-12-16-rtx-3070-ti-mdi-performance.md) | What multi-draw indirect saves on the unlit opaque list: rendering-thread CPU and GPU ScenePass, 1000 to 10000 objects, two lighting lanes |
