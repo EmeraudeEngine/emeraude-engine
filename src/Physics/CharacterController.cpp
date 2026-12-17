@@ -31,6 +31,9 @@
 #include <cmath>
 #include <numbers>
 
+/* Local inclusions. */
+#include "Math/Base.hpp"
+
 namespace EmEn::Physics
 {
 	using namespace Base::Math;
@@ -114,7 +117,7 @@ namespace EmEn::Physics
 			return false;
 		}
 
-		m_walkableCosine = std::cos(degrees * (std::numbers::pi_v< float > / 180.0F));
+		m_walkableCosine = cosine(degrees * (std::numbers::pi_v< float > / 180.0F));
 
 		return true;
 	}

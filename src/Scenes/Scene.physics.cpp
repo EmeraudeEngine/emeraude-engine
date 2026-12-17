@@ -53,6 +53,7 @@
 #include "Component/Vehicle.hpp"
 #include "Constants.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
+#include "Math/Base.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
@@ -406,10 +407,10 @@ namespace EmEn::Scenes
 		Vector< 3, float >
 		rotatedAbout (const Vector< 3, float > & vector, const Vector< 3, float > & axis, float angle) noexcept
 		{
-			const auto cosine = std::cos(angle);
-			const auto sine = std::sin(angle);
+			const auto cosAngle = cosine(angle);
+			const auto sinAngle = sine(angle);
 
-			return (vector * cosine) + (Vector< 3, float >::crossProduct(axis, vector) * sine) + (axis * (Vector< 3, float >::dotProduct(axis, vector) * (1.0F - cosine)));
+			return (vector * cosAngle) + (Vector< 3, float >::crossProduct(axis, vector) * sinAngle) + (axis * (Vector< 3, float >::dotProduct(axis, vector) * (1.0F - cosAngle)));
 		}
 
 		/** @brief A fast body sweeps when it moved more than this fraction of its round core in one step. */
@@ -1369,7 +1370,7 @@ namespace EmEn::Scenes
 				const auto motion = down * wheelSettings.suspensionMaxLength;
 				const auto swept = sweptCapsuleBounds(Space3D::Capsule< float >{attachment, attachment, wheelSettings.radius}, motion);
 				/* A contact whose normal deviates more than the slope limit from the suspension's up is not the road. */
-				const auto minimumCosine = std::cos(settings.maxSlopeAngle);
+				const auto minimumCosine = cosine(settings.maxSlopeAngle);
 
 				/* The earliest hit: the ground's triangles, then every other solid; and the grip its surface gives the tyre
 				 * (ContactProperties::tyreGrip). */

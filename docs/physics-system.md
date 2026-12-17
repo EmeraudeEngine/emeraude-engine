@@ -230,6 +230,17 @@ See: `Physics/AGENTS.md` → "Critical: Collision Normal Convention" for bug pat
 - **Grounded marking:** Only mark grounded if collision normal is ~vertical (Y > 0.7 threshold)
 - **Static-only grounding:** ConstraintSolver only grounds against non-movable bodies
 - **Boundary re-clip:** Critical to prevent impulse resolution pushing entities out of world
+- **The same bits on every OS (opt-in, 2026-12-17):** built with emeraude-base's `EMERAUDE_PORTABLE_FLOATING_POINT`
+  (no FMA contraction, correctly rounded float trigonometry; Off by default, On in the downstream testbed), the physics
+  bench is bit-identical on Linux x86-64, macOS arm64 and Windows MSVC, every station and every cycle. What keeps it so:
+  every float `sin` / `cos` / `tan` / `atan2` of the step goes through `Math::sine()`, `cosine()`, `tangent()`,
+  `arcTangent2()` (the solver's slip angles, the vehicle's steering, `rotatedAbout()`, the slope and walkable
+  cosines, and the base's rotation builders the integration calls), never `std::sin` and the like. `acos`, `asin`,
+  `exp`, `pow` have no port: the step's `pow` / `exp` (`Physics.hpp`: the angular drag factor, whose exponent is exactly
+  1 at the physics rate, and the atmosphere's density) did not make the bench part; a new transcendental call in the
+  step is a cross-OS risk to measure with the bench on the three machines before it lands. Without the option the promise is the same
+  machine and binary only (`physics-bench.py --compare` by cycle). `docs/physics-overhaul.md` decision 3, emeraude-base
+  source-tree doc 32.
 
 ## Design Principles Summary
 

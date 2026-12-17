@@ -52,19 +52,26 @@ instead of 42, `BenchCarStraight` becomes bit-identical, at no measurable CPU co
 `2026-12-17-apple-m6-fp-contract-off-bench`, `2026-12-17-apple-m6-fp-contract-off-cpu-cost`). The 13 left overlap
 MSVC's 8 (both against glibc): the math functions are the next suspect.
 
+⚠️ The math functions CONFIRMED and replaced (2026-12-17, owner: the option is renamed
+`EMERAUDE_PORTABLE_FLOATING_POINT` and also routes the physics' float `sin` / `cos` / `tan` / `atan2` through
+emeraude-base's correctly rounded port of CORE-MATH, source-tree doc 32): glibc, Apple's libm and the MSVC UCRT round
+those functions differently on millions of floats (run `2026-12-17-multi-libm-float-trig-cross-os-drift`); with the
+option the bench is bit-identical on the three OS, 53 of 53 stations, every cycle (the port's run in `docs/rundb/`).
+
 ## What remains
 
-- Re-read the downstream testbed's rest pose on macOS with the option On (the testbed's default build): if the
-  16 mm gap is gone, this item reduces to the residual math-library drift.
+- Re-read the downstream testbed's rest pose on the three machines with `EMERAUDE_PORTABLE_FLOATING_POINT` On (the
+  testbed's default build): the bench being bit-identical, the pose should be too. If it is, the item is closed (its
+  knowledge goes to `docs/physics-system.md`, below); if not, the scene reaches code the bench does not.
 - Record the SAME trajectory on Linux and Windows: the chassis' pose and speed at every scene cycle from the scene's
   start to the sleep (the macOS reads above are the reference), and each wheel's suspension length, load and contact at
   rest on the three machines. Find the first cycle where they part, and which quantity parts first.
-- Then the cause of what remains. Candidates, none tested: the standard library's math functions, an iteration over an unordered
+- Then the cause of what remains, if anything does. Candidates, none tested: an iteration over an unordered
   container that orders the contacts or the wheels differently per standard library, the sleep of the body freezing
   the suspension at a different phase of its settling, the tyres' static friction holding the landing's last slide
   (the pose differs in X and Z too).
-- State the contract in `docs/physics-system.md` once known: what the engine promises between two machines (the
-  same rest pose within a tolerance at least), next to the per-cycle determinism it already verifies on one machine
+- State the contract in `docs/physics-system.md`: with the option, the same bits on the three OS; without it, the same
+  machine and binary only — next to the per-cycle determinism it already verifies on one machine
   (`physics-bench.py --compare`).
 
 ## ⚠️ Traps

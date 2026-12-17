@@ -67,10 +67,12 @@ is a piecewise-linear function (base `Math::PiecewiseLinear`).
 ### Determinism
 The wheels are solved in the vehicle's creation order, its wheels in their declaration order; the casts keep the
 earliest hit with the static world's ties broken as in step 4b.
-Across machines: with the cascade built without floating-point contraction (emeraude-base option
-`EMERAUDE_DISABLE_FP_CONTRACTION`, Off by default, On in the downstream testbed; 2026-12-17, `docs/physics-overhaul.md`
-decision 3): `BenchCarStraight` is then bit-identical on arm64 (Apple M6) and x86-64 (GCC) over its 5400 cycles; MSVC
-still differs from GCC on it from the first cycles (17.544 against 17.547 m/s at cycle 300).
+Across machines: with the cascade built with emeraude-base's `EMERAUDE_PORTABLE_FLOATING_POINT` (Off by default, On in
+the downstream testbed; 2026-12-17, `docs/physics-overhaul.md` decision 3: no FMA contraction, correctly rounded float
+trigonometry) every vehicle station of the bench is bit-identical on arm64 (Apple M6), x86-64 GCC and x86-64 MSVC over
+its cycles. The slip angles and the Ackermann steering call `Math::arcTangent2()` / `tangent()` for that: MSVC's
+`atan2f` alone made `BenchCarStraight` part from GCC in the first cycles (17.544 against 17.547 m/s at cycle 300; with
+the option 17.546606935736595 m/s on the three OS).
 
 ### Use (2026-10-02)
 - The chassis: a movable, collidable entity with its collision model, its mass and inertia set on the COMPONENT

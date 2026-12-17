@@ -33,6 +33,9 @@
 #include <numbers>
 #include <utility>
 
+/* Local inclusions. */
+#include "Math/Base.hpp"
+
 namespace EmEn::Physics
 {
 	using namespace Base::Math;
@@ -330,8 +333,8 @@ namespace EmEn::Physics
 		/* The inner wheel takes the input's angle (< π/2, VehicleSettings::isValid()); the turn centre lies on the
 		 * non-steering axle, where its axle line crosses it; every steering wheel aims its own axle at that centre. */
 		const auto innerAngle = std::abs(m_right) * m_settings.wheels[inner].maxSteerAngle;
-		const auto centre = innerPlace + (m_geometry[inner].ahead / std::tan(innerAngle));
-		const auto ownAngle = std::atan2(m_geometry[wheelIndex].ahead, centre - (side * m_geometry[wheelIndex].right));
+		const auto centre = innerPlace + (m_geometry[inner].ahead / tangent(innerAngle));
+		const auto ownAngle = arcTangent2(m_geometry[wheelIndex].ahead, centre - (side * m_geometry[wheelIndex].right));
 		const auto ackermann = -side * std::min(ownAngle, wheel.maxSteerAngle);
 
 		return parallel + ((ackermann - parallel) * m_settings.ackermann);
