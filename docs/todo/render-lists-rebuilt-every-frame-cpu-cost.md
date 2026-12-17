@@ -2,7 +2,7 @@
 id: render-lists-rebuilt-every-frame-cpu-cost
 title: The render lists are rebuilt from scratch at every frame — 60 % of the rendering thread at 10000 objects
 status: open
-priority: unranked
+priority: low
 scope: Scenes/Scene.rendering.cpp (prepareRender, populateRenderLists, insertIntoRenderLists), Scenes/RenderBatch, Scenes/SceneMetaData
 opened: 2026-12-16
 tags: [performance, cpu, render-thread, render-lists, measured]

@@ -1,7 +1,7 @@
 ---
 id: physics-body-pinned-on-the-boundary-never-sleeps
 title: A body pinned on the scene's boundary keeps a velocity and never goes to sleep
-status: open
+status: in-progress
 priority: high
 scope: Scenes/Scene.physics.cpp
 opened: 2026-11-24
@@ -23,18 +23,22 @@ stayed there, at Z = 127.5 — the 128 m boundary less their 0.5 m radius.
 - `grounded: false`, `groundedSource: None`, `simulationPaused: false`: they are never put to sleep, so the physics
   steps them on every cycle for as long as the scene lives. The three balls that stopped elsewhere are paused.
 
-`Scene::clipInsideBoundaries()` (`Scene.physics.cpp`) puts the position back inside the boundary, axis by axis
-(`setXPosition()` / `setYPosition()` / `setZPosition()`), and does not touch the velocity. A defect, hence `high` by
-default; never ranked by the owner.
+⚠️ The first reading blamed `Scene::clipInsideBoundaries()`: it had no caller (removed 2026-12-16). The real path was
+step 7 of `Scene::resolveCollisions()`: `accumulateBoundaryCorrection()`, then `applyCollisionResponse()`, which
+BOUNCED the body with its own restitution (0.85 for a ball) and no friction, after the solver, at every step. The solver
+pushed a pile against the wall, the bounce gave the energy back: 544 balls of 1000 still awake after 90 s, every one
+within 3 m of a wall (census of 2026-12-16).
+
+Owner decision (2026-12-16): the walls are SOLVER CONTACTS — six half-spaces of the static world (base
+`Contacts/HalfSpace.hpp`, `NarrowPhase::generateHalfSpace()`, step 3b) and obstacles of the continuous collision
+(`NarrowPhase::sweepHalfSpace()`, step 4b); step 7 is a position-only safety net. Done in a worktree: 5 balls awake at
+90 s, 1 at 240 s (rolling down a groove) (`docs/subsystems/physics/02-physics-specific-rules.md` step 3b).
 
 ## What remains
 
-- Read why the body is not grounded there: it rests against the boundary and, by its constant height, on something
-  — the ground's edge, or the clip alone holding it against gravity.
-- Decide with the owner what the boundary IS for a dynamic body: a wall (the velocity into it is removed, a contact
-  the sleep logic sees), or only a clip (then what puts a clipped body to sleep).
-- Verify on `balls-of-steel`: every ball paused once it has stopped, the boundary's included; the count of bodies
-  stepped falls to zero.
+- Land the change (base, engine), the logic-thread A/B and the run file
+  (`docs/rundb/2026-12-16-rtx-3070-ti-world-box-walls-sleep.md`), then the peers (macOS, Windows): the base tests and a
+  census on `balls-of-steel`. Delete this item after them.
 
 ## References
 

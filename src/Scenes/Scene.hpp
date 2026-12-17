@@ -3491,25 +3491,11 @@ namespace EmEn::Scenes
 			void resolveCollisions (std::vector< std::shared_ptr< AbstractEntity > > & movedEntities, std::vector< PhysicsImpact > & impacts) const noexcept;
 
 			/**
-			 * @brief Hard clips an entity inside the world boundaries (safety).
-			 *
-			 * Forces the entity position to be within [-m_boundary, +m_boundary] on all axes.
-			 * This is a safety measure applied after physics resolution to prevent entities
-			 * from escaping the simulation area.
-			 *
-			 * @param entity The entity to clip.
-			 *
-			 * @note Only call for entities in sectors touching the root border (optimization).
-			 * @see detectBoundaryCollision() for physics response.
-			 * @version 0.8.39
-			 */
-			void clipInsideBoundaries (const std::shared_ptr< AbstractEntity > & entity) const noexcept;
-
-			/**
 			 * @brief Accumulates position correction from boundary collisions.
 			 *
-			 * Detects boundary collisions and accumulates the correction vector.
-			 * Also tracks the dominant collision (deepest penetration) for velocity bounce.
+			 * Detects boundary collisions and accumulates the correction vector, and tracks the deepest one. The solver
+			 * meets the world box's walls as contacts (resolveCollisions() step 3b) and a fast body meets them in the
+			 * continuous collision (step 4b); this is only the safety net of its step 7, for a body found past them anyway.
 			 *
 			 * @param entity The entity to test.
 			 * @param positionCorrection [out] Accumulated position correction vector.

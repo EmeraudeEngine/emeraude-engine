@@ -42,6 +42,25 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
 3. **Ground**: `GroundLevelInterface::visitTriangles()` under every active body — its RENDERED triangles, one manifold
    per triangle (keys: creation number, `GroundKey`, triangle feature id + 1), through
    `NarrowPhase::generateGround()`: ONE-SIDED — a manifold whose normal would push the body down is dropped.
+3b. **The world box** (2026-12-16, owner decision): its six walls are HALF-SPACES of the static world, met by the
+   solver like the ground — `NarrowPhase::generateHalfSpace()` (base `Contacts/HalfSpace.hpp`) for every active body
+   whose world box comes within the speculative margin of a wall (keys: creation number, `BoundaryKey`, wall 1-6); the
+   ground's default material (μ 1, e 0, combined with the body's). A body resting on the world's FLOOR grounds with
+   `GroundedSource::Boundary`; a body striking a wall reports an impact like any contact. A FAST body meets the walls in
+   step 4b like the ground (`NarrowPhase::sweepHalfSpace()`: its point nearest the solid reaches the plane).
+   ⚠️ Without that sweep (a first version), the safety net of step 7 put a fast body back ON the wall with its velocity,
+   and the solver took the whole impact on a box's four corners in one step: `collision-debug`'s BenchBulletBox,
+   face-on at 40 m/s, left spinning at 10 rad/s with a 1.5 m/s lateral drift (the same box landing at 42 m/s on the
+   ground, swept, does not turn: 0.04 rad/s). With it, the three bullets bounce in the same step as before, 5 mm short
+   of the wall, without a spin; the 46 other stations of `physics-bench` are identical to the cycle.
+   ⚠️ Until then the walls were only a clip AFTER the solver that also bounced the body with its OWN restitution and no
+   friction, at every step: a pile the solver pushed against a wall gained energy there each step and never slept —
+   `balls-of-steel` balls=1000: 544 balls still awake after 90 s, every one within 3 m of a wall (351 against it); with
+   the walls in the solver (and in step 4b) 5 at 90 s and 1 at 240 s, rolling down the groove between a wall and a
+   slope steeper than 45° (engine `docs/rundb/2026-12-16-rtx-3070-ti-world-box-walls-sleep.md`).
+   ⚠️ A sphere touches a plane at ONE point: a spin about the contact normal is braked by nothing (no torsional
+   friction, no rolling resistance in `SoftStepSolver`) — the last ball of that census spins at 0.17 rad/s about the
+   wall's normal, over the 0.05 rad/s sleep threshold, while it rolls.
 4. **Solve**: manifolds sorted by key, `Physics::SoftStepSolver::step()` (4 sub-steps: gravity, warm start, soft solve,
    integrate, relax; restitution 4 passes; impulses cached by feature id). Materials: friction = √(μA μB),
    restitution = max(eA, eB); the ground's default material is μ 1, e 0.
@@ -63,7 +82,10 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    unchanged by this: only `NodeCollision` is added.
 5. **Write back** the dynamic bodies (velocities, `moveFromPhysics()`, `rotateFromPhysics()` with a WORLD axis), then
    the impacts (an approach above 0.05 m/s) are COLLECTED and the grounded state set from the manifolds (a contact
-   within ~45° of gravity), then the **world boundaries**: the former clip + bounce, after the solver.
+   within ~45° of gravity), then the **world boundaries' safety net** (step 7): a body found more than the speculative
+   margin past a wall anyway (it started the step there, or was moved there by other means: the contacts of step 3b and
+   the sweep of step 4b hold the others) is moved back onto it, its POSITION only — its velocity into the wall is the
+   wall contact's business at the next step (2026-12-16; before, the clip + bounce described in step 3b's warning).
    ⚠️ **An impact is measured per PAIR of entities, along the pair's RESULTANT impulse** (2026-10-28): the manifolds of
    one pair (the bodies and their keys — the static world is one body for the ground and every static entity), each
    normal weighted by its points' impulses, the approach = the largest −(resultant direction · the point's pre-solve

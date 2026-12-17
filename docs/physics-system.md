@@ -39,17 +39,14 @@ This separation allows each type to have **clear, non-overlapping collision sema
 
 **Why It Exists:** Prevents entities from escaping the game world. Since invisible walls don't exist in reality, we fake physics for better game feel rather than attempting realistic simulation.
 
-**Collision Behavior:**
-- **Hard clipping:** Position is corrected to prevent escape (absolute constraint).
-- **Velocity inversion:** Velocity is manually inverted or dampened to avoid jarring stops (e.g., hitting at 250 km/h).
-- **NO manifolds:** Boundaries do NOT generate contact manifolds for the physics solver.
-- **NO realistic physics:** This is purely for game design.
-
-**Implementation Guidelines:**
-- Check boundaries AFTER ground collision.
-- Apply hard position correction: `entity->clampToBoundary(boundary)`.
-- Manually invert/dampen velocity: `velocity = -velocity * dampening`.
-- Never route boundary collisions through the constraint solver.
+**Collision Behavior (2026-12-16, owner decision: the walls are solver contacts):**
+- **Six half-spaces of the static world**: the solver meets them as it meets the ground (friction, stacking, sleep,
+  impacts) — `Scene::resolveCollisions()` step 3b, `NarrowPhase::generateHalfSpace()`; a fast body meets them in the
+  continuous collision like the ground (step 4b, `NarrowPhase::sweepHalfSpace()`).
+- **Safety net**: a body found past a wall anyway is moved back onto it, its position only (step 7). A kinematic character is clamped by `Scene::insideBoundaries()`.
+- ⚠️ HISTORY: until 2026-12-16 the boundaries were "NO manifolds, a hard clip + a manual velocity inversion after the
+  solver". That bounce, at every step, with the body's own restitution and no friction, kept every pile against a wall
+  awake forever (`docs/subsystems/physics/02-physics-specific-rules.md` step 3b).
 
 ## Entity Type 2: Ground (Scene Area Resource)
 
@@ -201,6 +198,8 @@ For each movable entity, once, at the sector that OWNS it:
 4. Re-clip involved entities:
    → Impulse resolution may push entities outside boundaries
    → clipInsideBoundaries() for all involved entities
+   ⚠️ HISTORY: clipInsideBoundaries() lost its last caller with P2 and was removed
+   (2026-12-16); the walls are solver contacts (step 3b of the current step).
 ```
 
 ### Node Sleep/Wake System

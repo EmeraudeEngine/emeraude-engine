@@ -2,7 +2,7 @@
 id: octree-refiling-saturates-the-logic-thread
 title: Re-filing entities in the octrees takes 70 % of the logic thread with 10000 resting balls
 status: open
-priority: unranked
+priority: low
 scope: Scenes/Scene.entities.cpp (checkEntityLocationInOctrees), Scenes/OctreeSector.hpp (updateOrInsert, erase), Scenes/Scene.cpp (processLogics)
 opened: 2026-12-16
 tags: [performance, cpu, logic-thread, octree, physics, measured]
@@ -25,12 +25,19 @@ walks the subtree, with `std::unordered_set` lookups at each sector. It runs for
 every body the physics step moved (`m_physicsMovedEntities`).
 
 Two causes, not separated yet:
-1. too many entities re-filed per cycle: bodies that never sleep, see `physics-body-pinned-on-the-boundary-never-sleeps`;
-   or bodies reported as moved by a sub-millimetre jitter;
+1. too many entities re-filed per cycle: bodies that never slept at the boundary (fixed 2026-12-16), or bodies
+   reported as moved by a sub-millimetre jitter, or simply thousands of bodies still falling;
 2. a re-file that costs too much: `OctreeSector::update()` exists and searches along the path the current volume would
    take, but `checkEntityLocationInOctrees()` does not use it.
 
 The logic thread is where the game logic runs: a saturated thread there delays everything else on it.
+
+⚠️ Read on 2026-12-16 (run `2026-12-16-rtx-3070-ti-world-box-walls-sleep`): at 5000 balls the scene runs only 6 to 8
+physics cycles per SECOND (1017 cycles 90 s after the load, 2029 to 2390 at 300 s): the "60 s after the load" above is
+about 8 s of simulated time, the balls had NOT landed, and a random sample of 64 is still all awake at 300 s. The
+saturation is the cost of a cycle while thousands of bodies MOVE, before any sleep can help. Cause 1's "bodies that never
+sleep" (the boundary) is fixed by the world box's walls in the solver (2026-12-16): at 1000 balls every ball sleeps by
+240 s; at 5000 the logic thread is unchanged (978 against 970 ms per s) because nothing has settled yet.
 
 ## What remains
 

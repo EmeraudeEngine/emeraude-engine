@@ -157,60 +157,39 @@ namespace EmEn::Scenes
 
 			return model == nullptr || model->modelType() != CollisionModelType::TriangleMesh;
 		}
-
-		/**
-		 * @brief Applies complete collision response: velocity bounce + grounded state.
-		 * @param movable The movable trait to update.
-		 * @param surfaceNormal The dominant collision surface normal.
-		 * @param groundPenetration The ground penetration depth (0 if no direct ground collision).
-		 * @param dominantSource The source of the dominant collision (Ground, Boundary, or Entity).
-		 * @param groundedOnEntity Pointer to the entity we collided with (if source is Entity).
-		 */
-		void
-		applyCollisionResponse (MovableTrait * movable, const Vector< 3, float > & surfaceNormal, float groundPenetration, GroundedSource dominantSource, const MovableTrait * groundedOnEntity) noexcept
-		{
-			auto velocity = movable->linearVelocity();
-			const float vn = Vector< 3, float >::dotProduct(velocity, surfaceNormal);
-
-			/* Apply velocity bounce if moving into surface.
-			 * vn > 0 means velocity is going INTO the surface (same direction as normal). */
-			if ( vn > 0.0F )
-			{
-				velocity -= surfaceNormal * vn * (1.0F + movable->getBodyPhysicalProperties().bounciness());
-				movable->setLinearVelocity(velocity);
-			}
-
-			/* Apply grounded response if standing on a surface.
-			 * Surface is considered "ground" if:
-			 * - Direct ground collision (groundPenetration > 0), OR
-			 * - Normal points downward (Y < -0.7 in Y-up = surface faces up) */
-			constexpr auto GroundNormalThreshold{0.7F}; /* ~45 degrees */
-			const bool isOnSurface = (groundPenetration > 0.0F) || (surfaceNormal[Y] < -GroundNormalThreshold);
-
-			/* Only apply grounded response if not bouncing away (velocity Y near zero or negative). */
-			if ( isOnSurface && velocity[Y] <= 0.1F )
-			{
-				velocity[Y] = 0.0F;
-				movable->setLinearVelocity(velocity);
-
-				/* Set grounded with appropriate source.
-				 * Priority: Ground > Boundary > Entity (ground is always ground if detected). */
-				if ( groundPenetration > 0.0F )
-				{
-					movable->setGrounded(GroundedSource::Ground);
-				}
-				else
-				{
-					movable->setGrounded(dominantSource, groundedOnEntity);
-				}
-			}
-		}
 	}
 
 	namespace
 	{
 		/** @brief The persistent key B of a ground manifold (no entity has this creation number). */
 		constexpr uint64_t GroundKey{std::numeric_limits< uint64_t >::max()};
+
+		/** @brief The persistent key B of a world-box wall manifold (its sub key is the wall: 1 to 6); no entity has this
+		 * creation number either. */
+		constexpr uint64_t BoundaryKey{std::numeric_limits< uint64_t >::max() - 1};
+
+		/** @brief The free side of each wall of the world box (its normal, out of the solid); every wall's offset is
+		 * -boundary (the wall at +B along +X has the normal -X: dot(-X, p) = -B on it). The order is the walls' sub key - 1. */
+		constexpr std::array< std::array< float, 3 >, 6 > WorldBoxWallNormals{{
+			{-1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F},
+			{0.0F, -1.0F, 0.0F}, {0.0F, 1.0F, 0.0F},
+			{0.0F, 0.0F, -1.0F}, {0.0F, 0.0F, 1.0F}
+		}};
+
+		/**
+		 * @brief Returns the normal of a wall of the world box.
+		 * @pre wall < WorldBoxWallNormals.size().
+		 * @param wall The wall's index.
+		 * @return Vector< 3, float >
+		 */
+		[[nodiscard]]
+		Vector< 3, float >
+		worldBoxWallNormal (size_t wall) noexcept
+		{
+			const auto & normal = WorldBoxWallNormals[wall];
+
+			return {normal[X], normal[Y], normal[Z]};
+		}
 
 		/** @brief The default ground material (P2: GroundLevelInterface carries none): the body's own feel dominates. */
 		constexpr float GroundFriction{1.0F};
@@ -1756,6 +1735,55 @@ namespace EmEn::Scenes
 		}
 
 		/* ============================================================
+		 * 3b. THE WORLD BOX: its six walls are half-spaces of the static world, met by the solver like the ground
+		 * (friction, stacking, sleep). Until 2026-12-16 they were only a clip after the solver, which bounced a body with
+		 * its own restitution and no friction at every step: a pile pushed against a wall by the solver gained energy
+		 * there each step and never slept (544 balls of 1000 awake after 90 s, every one within 3 m of a wall). Step 7
+		 * stays as the safety net. The walls take the ground's default material.
+		 * ============================================================ */
+		{
+			const float reach = m_boundary - SpeculativeContactMargin;
+			Space3D::ContactManifold< float > wallContact;
+
+			for ( size_t index = 1; index < bodies.size(); ++index )
+			{
+				if ( !isActive(static_cast< uint32_t >(index)) )
+				{
+					continue;
+				}
+
+				const auto & entity = bodyEntities[index];
+
+				if ( !entity->hasCollisionModel() )
+				{
+					continue;
+				}
+
+				const auto frame = entity->getWorldCoordinates();
+				const auto * model = entity->collisionModel();
+				const auto bounds = model->getAABB(frame);
+
+				/* Most bodies are far from every wall: their box decides before any contact is generated. */
+				if ( bounds.maximum(X) < reach && bounds.minimum(X) > -reach && bounds.maximum(Y) < reach && bounds.minimum(Y) > -reach && bounds.maximum(Z) < reach && bounds.minimum(Z) > -reach )
+				{
+					continue;
+				}
+
+				const auto & material = entity->bodyPhysicalProperties();
+				const auto friction = std::sqrt(material.stickiness() * GroundFriction);
+				const auto restitution = std::max(material.bounciness(), GroundRestitution);
+
+				for ( size_t wall = 0; wall < WorldBoxWallNormals.size(); ++wall )
+				{
+					if ( NarrowPhase::generateHalfSpace(*model, frame, worldBoxWallNormal(wall), -m_boundary, SoftStepSolver::SpeculativeMargin, wallContact) )
+					{
+						appendManifold(wallContact, static_cast< uint32_t >(index), 0, entity->creationNumber(), BoundaryKey, wall + 1, friction, restitution, manifolds);
+					}
+				}
+			}
+		}
+
+		/* ============================================================
 		 * 4. SOLVE, in a deterministic order.
 		 * ============================================================ */
 		std::ranges::sort(manifolds, [] (const auto & lhs, const auto & rhs) {
@@ -1910,6 +1938,25 @@ namespace EmEn::Scenes
 					earliest = sweep.earliest();
 					normal = sweep.normal();
 					point = sweep.point();
+					restitution = std::max(material.bounciness(), GroundRestitution);
+				}
+			}
+
+			/* The world box's walls (2026-12-16): the solver meets them as contacts (step 3b), a fast body is met here like
+			 * on the ground. Without it, the safety net of step 7 put a fast body back on the wall with its velocity, and
+			 * the solver took the whole impact on a box's four corners at once: a box striking a wall face-on at 40 m/s
+			 * left it spinning at 10 rad/s (collision-debug BenchBulletBox). */
+			for ( size_t wall = 0; wall < WorldBoxWallNormals.size(); ++wall )
+			{
+				const auto wallNormal = worldBoxWallNormal(wall);
+				float wallFraction = 1.0F;
+				Vector< 3, float > wallPoint;
+
+				if ( NarrowPhase::sweepHalfSpace(*model, frame, motion, wallNormal, -m_boundary, wallFraction, wallPoint) && wallFraction < earliest )
+				{
+					earliest = wallFraction;
+					normal = wallNormal;
+					point = wallPoint;
 					restitution = std::max(material.bounciness(), GroundRestitution);
 				}
 			}
@@ -2255,6 +2302,11 @@ namespace EmEn::Scenes
 				{
 					bodyA.movable->setGrounded(GroundedSource::Ground);
 				}
+				else if ( manifold.keyB == BoundaryKey )
+				{
+					/* Only the world box's floor can be under a body (its normal is the only one along gravity). */
+					bodyA.movable->setGrounded(GroundedSource::Boundary);
+				}
 				else
 				{
 					bodyA.movable->setGrounded(GroundedSource::Entity, bodyB.movable);
@@ -2268,7 +2320,10 @@ namespace EmEn::Scenes
 		}
 
 		/* ============================================================
-		 * 7. THE WORLD BOUNDARIES: hard clip + bounce, after the solver (owner, P2).
+		 * 7. THE WORLD BOUNDARIES' SAFETY NET: a body neither the contacts (step 3b) nor the continuous collision (step
+		 * 4b) held inside the world box — one that started the step past a wall, a body moved there by other means — is
+		 * put back on the wall. Its position only: its velocity into the wall is met by that wall's contact at the next
+		 * step. Within the speculative margin, the contact is the solver's own.
 		 * ============================================================ */
 		for ( size_t index = 1; index < bodies.size(); ++index )
 		{
@@ -2281,21 +2336,17 @@ namespace EmEn::Scenes
 
 			const auto & entity = bodyEntities[index];
 			Vector< 3, float > positionCorrection{0.0F, 0.0F, 0.0F};
-			Vector< 3, float > dominantNormal{0.0F, 0.0F, 0.0F};
+			Vector< 3, float > deepestNormal{0.0F, 0.0F, 0.0F};
 			float maxPenetration = 0.0F;
 
-			this->accumulateBoundaryCorrection(entity, positionCorrection, dominantNormal, maxPenetration);
+			this->accumulateBoundaryCorrection(entity, positionCorrection, deepestNormal, maxPenetration);
 
-			if ( maxPenetration <= 0.0F )
+			if ( maxPenetration <= SoftStepSolver::SpeculativeMargin )
 			{
 				continue;
 			}
 
-			/* Only the world box's FLOOR grounds (its normal points down, from the body into the wall). */
-			const auto source = dominantNormal[Y] < -SupportCosine ? GroundedSource::Boundary : GroundedSource::None;
-
 			body.movable->moveFromPhysics(positionCorrection);
-			applyCollisionResponse(body.movable, dominantNormal, 0.0F, source, nullptr);
 
 			if ( std::ranges::find(movedEntities, entity) == movedEntities.end() )
 			{
@@ -2389,154 +2440,6 @@ namespace EmEn::Scenes
 				bodies[index].movable->setSleepIsland(islandKeys[root]);
 				bodyEntities[index]->pauseSimulation(true);
 			}
-		}
-	}
-
-	void
-	Scene::clipInsideBoundaries (const std::shared_ptr< AbstractEntity > & entity) const noexcept
-	{
-		const auto position = entity->getWorldCoordinates().position();
-
-		/* No collision model means Point behavior. */
-		if ( !entity->hasCollisionModel() )
-		{
-			if ( position[X] > m_boundary )
-			{
-				entity->setXPosition(m_boundary, TransformSpace::World);
-			}
-			else if ( position[X] < -m_boundary )
-			{
-				entity->setXPosition(-m_boundary, TransformSpace::World);
-			}
-
-			if ( position[Y] > m_boundary )
-			{
-				entity->setYPosition(m_boundary, TransformSpace::World);
-			}
-			else if ( position[Y] < -m_boundary )
-			{
-				entity->setYPosition(-m_boundary, TransformSpace::World);
-			}
-
-			if ( position[Z] > m_boundary )
-			{
-				entity->setZPosition(m_boundary, TransformSpace::World);
-			}
-			else if ( position[Z] < -m_boundary )
-			{
-				entity->setZPosition(-m_boundary, TransformSpace::World);
-			}
-
-			return;
-		}
-
-		const auto * model = entity->collisionModel();
-		const auto worldCoords = entity->getWorldCoordinates();
-
-		switch ( model->modelType() )
-		{
-			case CollisionModelType::Point :
-			{
-				if ( position[X] > m_boundary )
-				{
-					entity->setXPosition(m_boundary, TransformSpace::World);
-				}
-				else if ( position[X] < -m_boundary )
-				{
-					entity->setXPosition(-m_boundary, TransformSpace::World);
-				}
-
-				if ( position[Y] > m_boundary )
-				{
-					entity->setYPosition(m_boundary, TransformSpace::World);
-				}
-				else if ( position[Y] < -m_boundary )
-				{
-					entity->setYPosition(-m_boundary, TransformSpace::World);
-				}
-
-				if ( position[Z] > m_boundary )
-				{
-					entity->setZPosition(m_boundary, TransformSpace::World);
-				}
-				else if ( position[Z] < -m_boundary )
-				{
-					entity->setZPosition(-m_boundary, TransformSpace::World);
-				}
-			}
-				break;
-
-			case CollisionModelType::Sphere :
-			{
-				const auto aabb = model->getAABB(worldCoords);
-				const auto radius = aabb.width() * 0.5F;
-				const auto limit = m_boundary - radius;
-
-				if ( position[X] > limit )
-				{
-					entity->setXPosition(limit, TransformSpace::World);
-				}
-				else if ( position[X] < -limit )
-				{
-					entity->setXPosition(-limit, TransformSpace::World);
-				}
-
-				if ( position[Y] > limit )
-				{
-					entity->setYPosition(limit, TransformSpace::World);
-				}
-				else if ( position[Y] < -limit )
-				{
-					entity->setYPosition(-limit, TransformSpace::World);
-				}
-
-				if ( position[Z] > limit )
-				{
-					entity->setZPosition(limit, TransformSpace::World);
-				}
-				else if ( position[Z] < -limit )
-				{
-					entity->setZPosition(-limit, TransformSpace::World);
-				}
-			}
-				break;
-
-			/* A mesh is clamped by its world box, as a box (it moves only as a kinematic node). A capsule too: against an
-			 * axis-aligned plane its world box touches exactly where the capsule does. */
-			case CollisionModelType::TriangleMesh :
-			case CollisionModelType::Box :
-			case CollisionModelType::Capsule :
-			{
-				const auto aabb = model->getAABB(worldCoords);
-
-				if ( aabb.maximum(X) > m_boundary )
-				{
-					entity->moveX(m_boundary - aabb.maximum(X), TransformSpace::World);
-				}
-				else if ( aabb.minimum(X) < -m_boundary )
-				{
-					entity->moveX(-m_boundary - aabb.minimum(X), TransformSpace::World);
-				}
-
-				if ( aabb.maximum(Y) > m_boundary )
-				{
-					entity->moveY(m_boundary - aabb.maximum(Y), TransformSpace::World);
-				}
-				else if ( aabb.minimum(Y) < -m_boundary )
-				{
-					entity->moveY(-m_boundary - aabb.minimum(Y), TransformSpace::World);
-				}
-
-				if ( aabb.maximum(Z) > m_boundary )
-				{
-					entity->moveZ(m_boundary - aabb.maximum(Z), TransformSpace::World);
-				}
-				else if ( aabb.minimum(Z) < -m_boundary )
-				{
-					entity->moveZ(-m_boundary - aabb.minimum(Z), TransformSpace::World);
-				}
-			}
-				break;
 		}
 	}
 

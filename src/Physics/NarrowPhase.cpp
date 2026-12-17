@@ -28,23 +28,26 @@
 
 /* STL inclusions. */
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 /* Local inclusions. */
+#include "BoxCollisionModel.hpp"
+#include "CapsuleCollisionModel.hpp"
+#include "CollisionModelInterface.hpp"
+#include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Contacts/BoxBox.hpp"
 #include "Math/Space3D/Contacts/BoxTriangle.hpp"
 #include "Math/Space3D/Contacts/CapsuleBox.hpp"
 #include "Math/Space3D/Contacts/CapsuleTriangle.hpp"
+#include "Math/Space3D/Contacts/HalfSpace.hpp"
 #include "Math/Space3D/Contacts/RoundShapes.hpp"
 #include "Math/Space3D/Contacts/SphereBox.hpp"
 #include "Math/Space3D/Contacts/SphereTriangle.hpp"
 #include "Math/Space3D/OrientedBox.hpp"
-#include "BoxCollisionModel.hpp"
-#include "CapsuleCollisionModel.hpp"
-#include "CollisionModelInterface.hpp"
-#include "SphereCollisionModel.hpp"
+#include "Math/Space3D/Sphere.hpp"
 #include "Math/Space3D/TriangleMesh.hpp"
+#include "SphereCollisionModel.hpp"
 
 namespace EmEn::Physics
 {
@@ -332,6 +335,99 @@ namespace EmEn::Physics
 
 			return false;
 		}
+
+		return true;
+	}
+
+	bool
+	NarrowPhase::generateHalfSpace (const CollisionModelInterface & modelA, const CartesianFrame< float > & frameA, const Vector< 3, float > & normal, float offset, float margin, ContactManifold< float > & manifold) noexcept
+	{
+		manifold.clear();
+
+		const auto shape = toWorldShape(modelA, frameA, margin);
+
+		if ( !shape.valid )
+		{
+			return false;
+		}
+
+		switch ( shape.kind )
+		{
+			case WorldShape::Kind::Sphere :
+				return computeHalfSpaceContactManifold(shape.sphere, normal, offset, manifold);
+
+			case WorldShape::Kind::Box :
+				return computeHalfSpaceContactManifold(shape.box, normal, offset, manifold);
+
+			case WorldShape::Kind::Capsule :
+				return computeHalfSpaceContactManifold(shape.capsule, normal, offset, manifold);
+		}
+
+		return false;
+	}
+
+	bool
+	NarrowPhase::sweepHalfSpace (const CollisionModelInterface & modelA, const CartesianFrame< float > & frameA, const Vector< 3, float > & motion, const Vector< 3, float > & normal, float offset, float & fraction, Vector< 3, float > & point) noexcept
+	{
+		const auto shape = toWorldShape(modelA, frameA, 0.0F);
+
+		if ( !shape.valid )
+		{
+			return false;
+		}
+
+		/* The shape's point nearest the solid (the support point along -normal). */
+		Vector< 3, float > support;
+
+		switch ( shape.kind )
+		{
+			case WorldShape::Kind::Sphere :
+				support = shape.sphere.position() - (normal * shape.sphere.radius());
+				break;
+
+			case WorldShape::Kind::Box :
+			{
+				/* The first corner of the lowest projection: deterministic on a tie (a face parallel to the plane). */
+				constexpr size_t CornerCount{8};
+
+				support = shape.box.corner(0);
+				float lowest = Vector< 3, float >::dotProduct(normal, support);
+
+				for ( size_t index = 1; index < CornerCount; ++index )
+				{
+					const auto corner = shape.box.corner(index);
+
+					if ( const auto projection = Vector< 3, float >::dotProduct(normal, corner); projection < lowest )
+					{
+						lowest = projection;
+						support = corner;
+					}
+				}
+			}
+				break;
+
+			case WorldShape::Kind::Capsule :
+			{
+				const Vector< 3, float > start = shape.capsule.startPoint();
+				const Vector< 3, float > end = shape.capsule.endPoint();
+				const auto & nearest = Vector< 3, float >::dotProduct(normal, end) < Vector< 3, float >::dotProduct(normal, start) ? end : start;
+
+				support = nearest - (normal * shape.capsule.radius());
+			}
+				break;
+		}
+
+		const auto startDistance = Vector< 3, float >::dotProduct(normal, support) - offset;
+		const auto approach = Vector< 3, float >::dotProduct(normal, motion);
+
+		/* Already on or in the solid, leaving or sliding along it, or still short of it at the end of the motion. */
+		if ( startDistance < 0.0F || !(approach < 0.0F) || startDistance + approach > 0.0F )
+		{
+			return false;
+		}
+
+		fraction = startDistance / -approach;
+		point = support + (motion * fraction);
 
 		return true;
 	}

@@ -41,8 +41,8 @@ Callers must specify the source when setting grounded:
 // In Scene.physics.cpp (the physics step, section 6: from the solved manifolds)
 movable->setGrounded(GroundedSource::Ground);                  // a ground triangle under it
 movable->setGrounded(GroundedSource::Entity, otherMovable);    // a static (nullptr), kinematic or dynamic support
-// ... and in the boundary pass (section 7), through applyCollisionResponse():
-movable->setGrounded(GroundedSource::Boundary);
+movable->setGrounded(GroundedSource::Boundary);                // the world box's floor (a BoundaryKey manifold)
 ```
 
-See: `Scene.physics.cpp:resolveCollisions()` (sections 6 and 7), `applyCollisionResponse()`
+See: `Scene.physics.cpp:resolveCollisions()` (section 6). Until 2026-12-16 `Boundary` was set by the boundary pass
+(section 7, `applyCollisionResponse()`, removed): the walls are solver contacts now (section 3b).
