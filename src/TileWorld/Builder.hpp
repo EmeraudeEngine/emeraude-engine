@@ -41,6 +41,7 @@
 
 /* Local inclusions for usages. */
 #include "Math/Vector.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "VertexFactory/Shape.hpp"
 #include "VertexFactory/ShapeBuilder.hpp"
 
@@ -74,8 +75,9 @@ namespace EmEn::TileWorld
 	{
 		std::string name;
 		std::shared_ptr< Graphics::Material::Interface > material;
-		float bounciness{0.0F}; /**< Physics::BodyPhysicalProperties::contactMaterial(). */
-		float stickiness{0.5F};
+		/** The contact of the slot's entities (AbstractEntity::setContactProperties()); nothing: its material's
+		 * (Graphics::Material::Interface::physicalMaterial()), else the default. */
+		std::optional< Physics::ContactProperties > contact;
 		bool collidable{true}; /**< False: drawn only, no collision model (road markings a centimetre above the asphalt, a debug overlay): the bodies pass through it. */
 	};
 

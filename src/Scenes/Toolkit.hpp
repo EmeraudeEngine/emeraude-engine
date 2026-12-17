@@ -64,7 +64,7 @@
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Physics/Physics.hpp"
 #include "Physics/SphereCollisionModel.hpp" // IWYU pragma: keep (a template body builds one: complete type)
-#include "Physics/SurfacePhysicalProperties.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "Physics/TriangleMeshCollisionModel.hpp"
 #include "PixelFactory/Color.hpp"
 #include "Randomizer.hpp"
@@ -1050,7 +1050,7 @@ namespace EmEn::Scenes
 			 * @param entityName A reference to a string.
 			 * @param shape A reference to a vertex factory shape.
 			 * @param materialResource A reference to a material smart pointer. Default material resource.
-			 * @param physicalProperties A reference to a body physical properties (its contact material). Default properties.
+			 * @param physicalProperties A reference to a body physical properties. Default properties (massless: a static solid). Its contact is the material's, or AbstractEntity::setContactProperties().
 			 * @param twoSided Whether the back faces collide too (a thin panel, an open surface). Default false.
 			 * @param enableLighting Enable the lighting. Default true.
 			 * @return BuiltEntity< entity_t, Component::Visual >
@@ -1345,14 +1345,12 @@ namespace EmEn::Scenes
 					return {};
 				}
 
-				const auto density = materialResource == nullptr ? 1.0F : materialResource->surfacePhysicalProperties().density();
+				const auto density = materialResource == nullptr ? 1.0F : materialResource->physicalMaterial().density();
 
 				const BodyPhysicalProperties bodyPhysicalProperties{
 					size[X] * size[Y] * size[Z] * density * SI::Kilogram< float >,
 					size[X] * size[Y],
 					DragCoefficient::Cube< float >,
-					Half< float >,
-					Half< float >,
 					Half< float >,
 					{}
 				};
@@ -1411,14 +1409,12 @@ namespace EmEn::Scenes
 					return {};
 				}
 
-				const auto density = materialResource == nullptr ? 1.0F : materialResource->surfacePhysicalProperties().density();
+				const auto density = materialResource == nullptr ? 1.0F : materialResource->physicalMaterial().density();
 
 				const BodyPhysicalProperties bodyPhysicalProperties{
 					sphereVolume(radius) * density * SI::Kilogram< float >,
 					circleArea(radius) * SI::Meter< float >,
 					DragCoefficient::Sphere< float >,
-					Half< float >,
-					Half< float >,
 					Half< float >,
 					{}
 				};

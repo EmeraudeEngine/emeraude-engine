@@ -38,7 +38,6 @@
 #include "json/json.h"
 
 /* Local inclusions. */
-#include "Console/CommandResult.hpp"
 #include "Console/ControllableTrait.hpp"
 #include "Console/Parameter.hpp"
 #include "Console/Types.hpp"
@@ -149,11 +148,9 @@ namespace EmEn::Scenes::Component
 			state["entity"] = weight.parentEntity().name();
 			state["type"] = Weight::ClassId;
 			state["mass"] = static_cast< double >(physics.mass());
-			state["surface"] = static_cast< double >(physics.surface());
+			state["frontalArea"] = static_cast< double >(physics.frontalArea());
 			state["dragCoefficient"] = static_cast< double >(physics.dragCoefficient());
 			state["angularDragCoefficient"] = static_cast< double >(physics.angularDragCoefficient());
-			state["bounciness"] = static_cast< double >(physics.bounciness());
-			state["stickiness"] = static_cast< double >(physics.stickiness());
 			/* The explicit centre of mass (the entity's frame), null when it is the collision shape's centroid. */
 			state["centerOfMass"] = physics.centerOfMass().has_value() ? toJSON(physics.centerOfMass().value()) : Json::Value{Json::nullValue};
 
@@ -363,7 +360,7 @@ namespace EmEn::Scenes::Component
 					const Console::Parameter entity{entityParameter("the weight")};
 					const Console::Parameter component{componentParameter(Weight::ClassId)};
 
-					this->bindCommand("getState", "Returns the state of a weight as JSON: the physical properties it gives its entity (mass in kg, surface in m², drag, bounciness, stickiness, the explicit centre of mass or null) and its collision bounds (metres).",
+					this->bindCommand("getState", "Returns the state of a weight as JSON: the body properties it gives its entity (mass in kg, frontal area in m², drag, angular drag, the explicit centre of mass or null; the contact is the entity's) and its collision bounds (metres).",
 						{entity, component},
 						[this] (const std::string & entityName, const std::string & componentName) {
 							return this->act(entityName, componentName, [] (Weight & weight) {

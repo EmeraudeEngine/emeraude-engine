@@ -112,6 +112,9 @@ namespace EmEn::Physics
 				/** The accumulated rotation of the step (world, applied on the left). */
 				Base::Math::Quaternion< float > deltaRotation;
 				float inverseMass{0.0F};
+				/** The radius a rolling resistance acts with: a sphere's or a capsule's (metres, world scale), 0 for a shape
+				 * that does not roll (a box, a mesh, the static world). */
+				float rollingRadius{0.0F};
 				/** Whether gravity applies (a dynamic body with a mass, not in free fly). */
 				bool gravity{false};
 				/** Whether the solver moves it (a dynamic body); a kinematic body only carries a velocity. */
@@ -159,6 +162,16 @@ namespace EmEn::Physics
 				uint32_t bodyB{0};
 				float friction{0.0F};
 				float restitution{0.0F};
+				/** The rolling resistance coefficient (ContactProperties::combine()): the torque resisting a roll is at most
+				 * rollingResistance × the larger rolling radius of the two bodies × the manifold's normal load. */
+				float rollingResistance{0.0F};
+				/* Solver state (prepare()): the rolling constraint, along the two tangents (a roll is an angular velocity in
+				 * the tangent plane; a spin about the normal is not resisted). */
+				float rollingLever{0.0F};
+				float rollingMass1{0.0F};
+				float rollingMass2{0.0F};
+				float rollingImpulse1{0.0F};
+				float rollingImpulse2{0.0F};
 			};
 
 			/**
@@ -264,6 +277,8 @@ namespace EmEn::Physics
 			{
 				Base::StaticVector< CachedPoint, 4 > points;
 				uint64_t lastStep{0};
+				float rollingImpulse1{0.0F};
+				float rollingImpulse2{0.0F};
 			};
 
 			/** @brief The persistent key of a manifold. */

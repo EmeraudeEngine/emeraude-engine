@@ -28,17 +28,34 @@
 
 /* STL inclusions. */
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 /* Third-party inclusions. */
 #include "json/json.h"
 
 /* Local inclusions. */
+#include "Animations/PlaybackWrap.hpp"
+#include "Console/ControllableTrait.hpp"
+#include "Console/Parameter.hpp"
+#include "Console/Types.hpp"
 #include "Constants.hpp"
 #include "FastJSON.hpp"
-#include "Scenes/AbstractEntity.hpp"
 #include "NodeAnimation.hpp"
 #include "ParticlesEmitter.hpp"
+#include "Physics/BodyPhysicalProperties.hpp"
+#include "Scenes/AbstractEntity.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Scenes
+{
+	class Manager;
+}
 
 namespace EmEn::Scenes::Component
 {
@@ -157,11 +174,9 @@ namespace EmEn::Scenes::Component
 
 			Json::Value particle{Json::objectValue};
 			particle["mass"] = static_cast< double >(physics.mass());
-			particle["surface"] = static_cast< double >(physics.surface());
+			particle["frontalArea"] = static_cast< double >(physics.frontalArea());
 			particle["dragCoefficient"] = static_cast< double >(physics.dragCoefficient());
 			particle["angularDragCoefficient"] = static_cast< double >(physics.angularDragCoefficient());
-			particle["bounciness"] = static_cast< double >(physics.bounciness());
-			particle["stickiness"] = static_cast< double >(physics.stickiness());
 			state["particlePhysics"] = std::move(particle);
 
 			return FastJSON::stringify(state);

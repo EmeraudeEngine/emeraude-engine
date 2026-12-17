@@ -26,10 +26,16 @@
 
 #include "Particle.hpp"
 
+/* STL inclusions. */
+#include <memory>
+
 /* Local inclusions. */
-#include "CollisionModelInterface.hpp"
+#include "BaseUtility.hpp"
+#include "Physics/BodyPhysicalProperties.hpp"
+#include "Physics/EnvironmentPhysicalProperties.hpp"
+#include "Physics/Physics.hpp"
+#include "Scenes/Component/AbstractModifier.hpp" // IWYU pragma: keep (used through the generic lambda given to Scene::forEachModifiers())
 #include "Scenes/Scene.hpp"
-#include "Scenes/Component/AbstractModifier.hpp"
 
 namespace EmEn::Physics
 {
@@ -358,7 +364,7 @@ namespace EmEn::Physics
 			particleProperties.dragCoefficient(),
 			envProperties.atmosphericDensity(),
 			linearSpeed,
-			particleProperties.surface(),
+			particleProperties.frontalArea(),
 			particleProperties.inverseMass(),
 			WorldPhysicsUpdateCycleDurationS< float >
 		);

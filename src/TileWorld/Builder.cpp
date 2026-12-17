@@ -39,7 +39,6 @@
 #include "BlobTrait.hpp"
 #include "Layout.hpp"
 #include "Math/Matrix.hpp"
-#include "Physics/BodyPhysicalProperties.hpp"
 #include "Relief.hpp"
 #include "Scenes/StaticEntity.hpp"
 #include "Scenes/Toolkit.hpp"
@@ -305,9 +304,9 @@ namespace EmEn::TileWorld
 	std::optional< uint32_t >
 	Builder::declareSurface (SurfaceSlot slot) noexcept
 	{
-		if ( m_surfaces.size() >= MaxSurfaceSlots || slot.material == nullptr || !std::isfinite(slot.bounciness) || !std::isfinite(slot.stickiness) )
+		if ( m_surfaces.size() >= MaxSurfaceSlots || slot.material == nullptr || (slot.contact.has_value() && !slot.contact->isValid()) )
 		{
-			TraceError{TracerTag} << "declareSurface('" << slot.name << "'): refused (" << MaxSurfaceSlots << " slots at most, a material, finite contact values) !";
+			TraceError{TracerTag} << "declareSurface('" << slot.name << "'): refused (" << MaxSurfaceSlots << " slots at most, a material, a valid contact) !";
 
 			return std::nullopt;
 		}
@@ -710,15 +709,14 @@ namespace EmEn::TileWorld
 			}
 
 			const auto & surface = m_surfaces[mesh.slot];
-			const auto contact = Physics::BodyPhysicalProperties::contactMaterial(surface.bounciness, surface.stickiness);
 			auto name = std::string{namePrefix} + std::to_string(mesh.region) + "." + surface.name;
 
 			toolkit.setCursor(mesh.origin[X], mesh.origin[Y], mesh.origin[Z]);
 
 			/* A drawn-only slot (road markings, a debug overlay) gets no collision model: the bodies pass through it. */
 			const auto built = surface.collidable ?
-				toolkit.generateTriangleMeshInstance< Scenes::StaticEntity >(name, mesh.shape, surface.material, contact) :
-				toolkit.generateRenderableInstance< Scenes::StaticEntity >(name, mesh.shape, surface.material, contact);
+				toolkit.generateTriangleMeshInstance< Scenes::StaticEntity >(name, mesh.shape, surface.material) :
+				toolkit.generateRenderableInstance< Scenes::StaticEntity >(name, mesh.shape, surface.material);
 
 			if ( !built.isValid() )
 			{
@@ -731,6 +729,12 @@ namespace EmEn::TileWorld
 			if ( !surface.collidable )
 			{
 				built.entity()->setCollidable(false);
+			}
+
+			/* Checked by declareSurface(). */
+			if ( surface.contact.has_value() )
+			{
+				static_cast< void >(built.entity()->setContactProperties(surface.contact.value()));
 			}
 
 			++created;

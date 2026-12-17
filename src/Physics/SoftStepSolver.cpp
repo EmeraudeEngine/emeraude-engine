@@ -60,6 +60,31 @@ namespace EmEn::Physics
 			return inverse > 0.0F ? 1.0F / inverse : 0.0F;
 		}
 
+		/** @brief The effective mass of a rotation about an axis: 1 / (a·IA a + a·IB a). */
+		[[nodiscard]]
+		float
+		angularEffectiveMass (const SoftStepSolver::Body & bodyA, const SoftStepSolver::Body & bodyB, const Vec3 & axis) noexcept
+		{
+			const float inverse = Vec3::dotProduct(axis, bodyA.inverseInertia * axis) + Vec3::dotProduct(axis, bodyB.inverseInertia * axis);
+
+			return inverse > 0.0F ? 1.0F / inverse : 0.0F;
+		}
+
+		/** @brief Applies an angular impulse L: −L to A, +L to B (only a dynamic body changes). */
+		void
+		applyAngularImpulse (SoftStepSolver::Body & bodyA, SoftStepSolver::Body & bodyB, const Vec3 & impulse) noexcept
+		{
+			if ( bodyA.dynamic )
+			{
+				bodyA.angularVelocity -= bodyA.inverseInertia * impulse;
+			}
+
+			if ( bodyB.dynamic )
+			{
+				bodyB.angularVelocity += bodyB.inverseInertia * impulse;
+			}
+		}
+
 		/** @brief The velocity of B relative to A at the anchors. */
 		[[nodiscard]]
 		Vec3
@@ -126,6 +151,25 @@ namespace EmEn::Physics
 				cached = &found->second;
 			}
 
+			/* The rolling resistance (Box2D v3's, in 3D): only when a rolling shape takes part. */
+			manifold.rollingLever = manifold.rollingResistance * std::max(bodyA.rollingRadius, bodyB.rollingRadius);
+			manifold.rollingMass1 = 0.0F;
+			manifold.rollingMass2 = 0.0F;
+			manifold.rollingImpulse1 = 0.0F;
+			manifold.rollingImpulse2 = 0.0F;
+
+			if ( manifold.rollingLever > 0.0F )
+			{
+				manifold.rollingMass1 = angularEffectiveMass(bodyA, bodyB, manifold.tangent1);
+				manifold.rollingMass2 = angularEffectiveMass(bodyA, bodyB, manifold.tangent2);
+
+				if ( cached != nullptr )
+				{
+					manifold.rollingImpulse1 = cached->rollingImpulse1;
+					manifold.rollingImpulse2 = cached->rollingImpulse2;
+				}
+			}
+
 			for ( auto & point : manifold.points )
 			{
 				point.anchorA = point.position - bodyA.position;
@@ -174,6 +218,11 @@ namespace EmEn::Physics
 				const Vec3 impulse = (manifold.normal * point.normalImpulse) + (manifold.tangent1 * point.tangentImpulse1) + (manifold.tangent2 * point.tangentImpulse2);
 
 				applyImpulse(bodyA, bodyB, point.anchorA, point.anchorB, impulse);
+			}
+
+			if ( manifold.rollingLever > 0.0F )
+			{
+				applyAngularImpulse(bodyA, bodyB, (manifold.tangent1 * manifold.rollingImpulse1) + (manifold.tangent2 * manifold.rollingImpulse2));
 			}
 		}
 	}
@@ -246,11 +295,49 @@ namespace EmEn::Physics
 			}
 		};
 
+		/* The rolling resistance, once the manifold's points are solved (Box2D v3's b2SolveContact order): the relative
+		 * angular velocity in the tangent plane driven to 0, the angular impulse bounded by a disc of radius
+		 * rollingResistance × rolling radius × the normal load (a torque μr · r · N over the sub-step). */
+		const auto solveRolling = [&bodies] (Manifold & manifold) {
+			auto & bodyA = bodies[manifold.bodyA];
+			auto & bodyB = bodies[manifold.bodyB];
+			float normalLoad = 0.0F;
+
+			for ( const auto & point : manifold.points )
+			{
+				normalLoad += point.normalImpulse;
+			}
+
+			const Vec3 spin = bodyB.angularVelocity - bodyA.angularVelocity;
+			float rolling1 = manifold.rollingImpulse1 - (manifold.rollingMass1 * Vec3::dotProduct(manifold.tangent1, spin));
+			float rolling2 = manifold.rollingImpulse2 - (manifold.rollingMass2 * Vec3::dotProduct(manifold.tangent2, spin));
+			const float maxRolling = manifold.rollingLever * normalLoad;
+			const float lengthSquared = (rolling1 * rolling1) + (rolling2 * rolling2);
+
+			if ( lengthSquared > maxRolling * maxRolling )
+			{
+				const float scale = lengthSquared > 0.0F ? maxRolling / std::sqrt(lengthSquared) : 0.0F;
+
+				rolling1 *= scale;
+				rolling2 *= scale;
+			}
+
+			applyAngularImpulse(bodyA, bodyB, (manifold.tangent1 * (rolling1 - manifold.rollingImpulse1)) + (manifold.tangent2 * (rolling2 - manifold.rollingImpulse2)));
+
+			manifold.rollingImpulse1 = rolling1;
+			manifold.rollingImpulse2 = rolling2;
+		};
+
 		for ( auto & manifold : manifolds )
 		{
 			for ( auto & point : manifold.points )
 			{
 				solvePoint(manifold, point);
+			}
+
+			if ( manifold.rollingLever > 0.0F )
+			{
+				solveRolling(manifold);
 			}
 		}
 	}
@@ -528,6 +615,8 @@ namespace EmEn::Physics
 
 			cached.points.clear();
 			cached.lastStep = m_stepCount;
+			cached.rollingImpulse1 = manifold.rollingImpulse1;
+			cached.rollingImpulse2 = manifold.rollingImpulse2;
 
 			for ( const auto & point : manifold.points )
 			{

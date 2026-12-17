@@ -54,7 +54,11 @@
 namespace EmEn::Physics
 {
 	/**
-	 * @brief Class defining physical properties of an object.
+	 * @brief Class defining the physical properties of a BODY: its mass, its inertia, its centre of mass and how the
+	 * air drags it.
+	 * @note What its surface gives a contact (friction, restitution, rolling resistance) is not the body's: it is the
+	 * physical material's (Physics::PhysicalMaterial, Physics::ContactProperties), read by
+	 * AbstractEntity::contactProperties() (owner decision 2026-12-17).
 	 * @note [OBS][SHARED-OBSERVABLE]
 	 * @extends EmEn::Base::ObservableTrait This notifies each physical property changes.
 	 */
@@ -67,30 +71,24 @@ namespace EmEn::Physics
 
 			/* JSON keys */
 			static constexpr auto MassKey{"Mass"};
-			static constexpr auto SurfaceKey{"Surface"};
+			static constexpr auto FrontalAreaKey{"FrontalArea"};
 			static constexpr auto DragCoefficientKey{"DragCoefficient"};
 			static constexpr auto AngularDragCoefficientKey{"AngularDragCoefficient"};
-			static constexpr auto BouncinessKey{"Bounciness"};
-			static constexpr auto StickinessKey{"Stickiness"};
 			static constexpr auto InertiaKey{"Inertia"};
 
 			/* Variables defaults. */
 			static constexpr auto DefaultMass{0.0F};
-			static constexpr auto DefaultSurface{0.0F};
+			static constexpr auto DefaultFrontalArea{0.0F};
 			static constexpr auto DefaultDragCoefficient{DragCoefficient::Sphere< float >};
 			static constexpr auto DefaultAngularDragCoefficient{0.1F};
-			static constexpr auto DefaultBounciness{0.5F};
-			static constexpr auto DefaultStickiness{0.5F};
 
 			/** @brief Observable notification codes. */
 			enum NotificationCode : std::uint8_t
 			{
 				MassChanged,
-				SurfaceChanged,
+				FrontalAreaChanged,
 				DragCoefficientChanged,
 				AngularDragCoefficientChanged,
-				BouncinessChanged,
-				StickinessChanged,
 				InertiaTensorChanged,
 				CenterOfMassChanged,
 				PropertiesChanged,
@@ -106,45 +104,22 @@ namespace EmEn::Physics
 			/**
 			 * @brief Constructs a body physical properties.
 			 * @param mass The mass in kilograms.
-			 * @param surface The average surface in square meters.
+			 * @param frontalArea The area the body presents to the air, in square metres (the drag's reference area).
 			 * @param dragCoefficient The drag coefficient.
 			 * @param angularDragCoefficient The angular drag coefficient.
-			 * @param bounciness A scalar of the bounciness of the object when hitting something. Default 50%.
-			 * @param stickiness A scalar of the stickiness of the object when hitting something. Default 50%.
 			 * @param inertiaTensor An explicit inertia tensor, or nothing (`{}`, the default) to derive it from the
 			 * collision shape and the mass (physics overhaul P3, decision 8c).
 			 */
 			explicit
-			BodyPhysicalProperties (float mass, float surface, float dragCoefficient, float angularDragCoefficient, float bounciness = DefaultBounciness, float stickiness = DefaultStickiness, const std::optional< Base::Math::Matrix< 3, float > > & inertiaTensor = std::nullopt) noexcept
+			BodyPhysicalProperties (float mass, float frontalArea, float dragCoefficient, float angularDragCoefficient, const std::optional< Base::Math::Matrix< 3, float > > & inertiaTensor = std::nullopt) noexcept
 				: m_mass{mass},
 				m_inverseMass{mass > 0.0F ? 1.0F / mass : 0.0F},
-				m_surface{surface},
+				m_frontalArea{frontalArea},
 				m_dragCoefficient{dragCoefficient},
 				m_angularDragCoefficient{angularDragCoefficient},
-				m_bounciness{bounciness},
-				m_stickiness{stickiness},
 				m_inertiaTensor{inertiaTensor}
 			{
 
-			}
-
-			/**
-			 * @brief Builds the properties of a MASSLESS surface: only its contact material.
-			 * @note For a static solid (a wall, a rock, a building): the solver treats a non-movable
-			 * body as infinitely heavy, so a mass would only be fiction. The entity is made solid by
-			 * AbstractEntity::setCollidable(true); these properties give its contacts their feel.
-			 * AbstractEntity::onComponentsUpdated() reads the contact material of a massless entity
-			 * from the components that shape its collider.
-			 * @param bounciness A scalar of the bounciness of the surface when hit.
-			 * @param stickiness A scalar of the stickiness of the surface when hit.
-			 * @return BodyPhysicalProperties
-			 */
-			[[nodiscard]]
-			static
-			BodyPhysicalProperties
-			contactMaterial (float bounciness, float stickiness) noexcept
-			{
-				return BodyPhysicalProperties{DefaultMass, DefaultSurface, DefaultDragCoefficient, DefaultAngularDragCoefficient, bounciness, stickiness};
 			}
 
 			/**
@@ -217,23 +192,23 @@ namespace EmEn::Physics
 			}
 
 			/**
-			 * @brief Sets the surface of the body in square meters.
-			 * @note This should be an approximation of average surface.
-			 * @param value The surface in square meters, finite and non-negative (else refused with a warning).
+			 * @brief Sets the frontal area of the body in square metres: the area it presents to the air, the drag's
+			 * reference area.
+			 * @param value The area in square metres, finite and non-negative (else refused with a warning).
 			 * @param fireEvents Controls whether event are fired or not when setting the property. Default true.
 			 * @return bool
 			 */
-			bool setSurface (float value, bool fireEvents = true) noexcept;
+			bool setFrontalArea (float value, bool fireEvents = true) noexcept;
 
 			/**
-			 * @brief Returns the surface of the body in square meters.
+			 * @brief Returns the frontal area of the body in square metres.
 			 * @return float
 			 */
 			[[nodiscard]]
 			float
-			surface () const noexcept
+			frontalArea () const noexcept
 			{
-				return m_surface;
+				return m_frontalArea;
 			}
 
 			/**
@@ -274,44 +249,6 @@ namespace EmEn::Physics
 			angularDragCoefficient () const noexcept
 			{
 				return m_angularDragCoefficient;
-			}
-
-			/**
-			 * @brief Sets the bounciness of the body when hitting something.
-			 * @param value A scalar from 0.0 to 1.0 (NaN or out of range: refused with a warning).
-			 * @param fireEvents Controls whether event are fired or not when setting the property. Default true.
-			 * @return bool
-			 */
-			bool setBounciness (float value, bool fireEvents = true) noexcept;
-
-			/**
-			 * @brief Returns the bounciness of the body.
-			 * @return float
-			 */
-			[[nodiscard]]
-			float
-			bounciness () const noexcept
-			{
-				return m_bounciness;
-			}
-
-			/**
-			 * @brief Sets the stickiness of the body when hitting something.
-			 * @param value A scalar from 0.0 to 1.0 (NaN or out of range: refused with a warning).
-			 * @param fireEvents Controls whether event are fired or not when setting the property. Default true.
-			 * @return bool
-			 */
-			bool setStickiness (float value, bool fireEvents = true) noexcept;
-
-			/**
-			 * @brief Returns the stickiness of the body.
-			 * @return float
-			 */
-			[[nodiscard]]
-			float
-			stickiness () const noexcept
-			{
-				return m_stickiness;
 			}
 
 			/**
@@ -379,20 +316,17 @@ namespace EmEn::Physics
 			/**
 			 * @brief Sets physical properties at once.
 			 * @param mass The mass in kilograms.
-			 * @param surface The average surface in square meters.
+			 * @param frontalArea The frontal area in square metres.
 			 * @param dragCoefficient The drag coefficient.
 			 * @param angularDragCoefficient The angular drag coefficient.
-			 * @param bounciness A scalar of the bounciness of the body when hitting something.
-			 * @param stickiness A scalar of the stickiness of the body when hitting something.
 			 * @param inertiaTensor An explicit inertia tensor, or nothing (`{}`) to derive it from the collision shape.
 			 * @return bool
 			 */
-			bool setProperties (float mass, float surface, float dragCoefficient, float angularDragCoefficient, float bounciness, float stickiness, const std::optional< Base::Math::Matrix< 3, float > > & inertiaTensor) noexcept;
+			bool setProperties (float mass, float frontalArea, float dragCoefficient, float angularDragCoefficient, const std::optional< Base::Math::Matrix< 3, float > > & inertiaTensor) noexcept;
 
 			/**
 			 * @brief Sets physical properties at once from JSON data.
-			 * @note Reads the keys Mass, Surface, DragCoefficient, AngularDragCoefficient, Bounciness and Stickiness
-			 * (finite numbers, each checked by its setter; an absent key keeps its value). The inertia tensor is set from
+			 * @note Reads the keys Mass, FrontalArea, DragCoefficient and AngularDragCoefficient (finite numbers, each checked by its setter; an absent key keeps its value). The inertia tensor is set from
 			 * code only (setInertiaTensor()): InertiaKey is not read.
 			 * @param data A reference to a JSON value (an object).
 			 * @return bool
@@ -407,7 +341,7 @@ namespace EmEn::Physics
 			bool
 			setProperties (const BodyPhysicalProperties & other) noexcept
 			{
-				auto changes = this->setProperties(other.m_mass, other.m_surface, other.m_dragCoefficient, other.m_angularDragCoefficient, other.m_bounciness, other.m_stickiness, other.m_inertiaTensor);
+				auto changes = this->setProperties(other.m_mass, other.m_frontalArea, other.m_dragCoefficient, other.m_angularDragCoefficient, other.m_inertiaTensor);
 
 				if ( other.m_centerOfMass.has_value() ? this->setCenterOfMass(other.m_centerOfMass.value()) : this->resetCenterOfMass() )
 				{
@@ -418,7 +352,7 @@ namespace EmEn::Physics
 			}
 
 			/**
-			 * @brief Merges physical properties. Mass will be summed, the bigger surface will be kept and the drag coefficient, bounciness and stickiness will be averaged.
+			 * @brief Merges physical properties. Mass will be summed, the bigger frontal area will be kept and the drag coefficients will be averaged.
 			 * @note Two explicit inertia tensors are summed (exact for a common centre of mass); one explicit tensor
 			 * is kept; none stays derived. Two explicit centres of mass are averaged by mass; one is kept; none stays the
 			 * shape's.
@@ -434,11 +368,9 @@ namespace EmEn::Physics
 			{
 				m_mass = DefaultMass;
 				m_inverseMass = 0.0F;
-				m_surface = DefaultSurface;
+				m_frontalArea = DefaultFrontalArea;
 				m_dragCoefficient = DefaultDragCoefficient;
 				m_angularDragCoefficient = DefaultAngularDragCoefficient;
-				m_bounciness = DefaultBounciness;
-				m_stickiness = DefaultStickiness;
 				m_inertiaTensor.reset();
 				m_centerOfMass.reset();
 			}
@@ -455,11 +387,9 @@ namespace EmEn::Physics
 
 			float m_mass{DefaultMass};
 			float m_inverseMass{0.0F};
-			float m_surface{DefaultSurface};
+			float m_frontalArea{DefaultFrontalArea};
 			float m_dragCoefficient{DefaultDragCoefficient};
 			float m_angularDragCoefficient{DefaultAngularDragCoefficient};
-			float m_bounciness{DefaultBounciness};
-			float m_stickiness{DefaultStickiness};
 			/** Nothing = derived from the collision shape and the mass (P3). */
 			std::optional< Base::Math::Matrix< 3, float > > m_inertiaTensor;
 			/** Nothing = the collision shape's centroid. */

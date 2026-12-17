@@ -27,13 +27,11 @@ AbstractEntity uses minimal flags for physics control:
   walks the whole tree (an expanded root holds no element to test first).
 - ⚠️ `setCollidable()` notifies through `shared_from_this()`: call it on an entity already owned by a
   shared pointer (after the Toolkit or the scene created it).
-- **The contact material of a massless solid** (owner decision, same day): declare it with
-  `BodyPhysicalProperties::contactMaterial(bounciness, stickiness)` on the component. When NO
-  component has a mass, `onComponentsUpdated()` averages the bounciness and stickiness of the
-  components that shape the collider (`contributesToEntityExtents()`); it used to leave the defaults
-  (0.5 / 0.5) whatever was declared — the other half of what the fictitious mass carried
-  (`Liminal`'s stone: bounciness 0.05). A mass of 0 now has an inverse of 0 in the constructor and in
-  `setMass()` (it was +inf).
+- **The contact of a massless solid**: since 2026-12-17 the contact is the SURFACE's, massive or not —
+  `AbstractEntity::contactProperties()`, from the entity's override or its first shaping component's physical
+  material ([`20-physical-material-and-contact.md`](20-physical-material-and-contact.md)). From 2026-09-28 to
+  2026-12-17 a massless solid declared it with `BodyPhysicalProperties::contactMaterial(bounciness, stickiness)`
+  (removed). A mass of 0 has an inverse of 0 in the constructor and in `setMass()` (it was +inf).
 
 **Removed flags** (now derived from actual state):
 - ~~`HasBodyPhysicalProperties`~~ → Use `bodyPhysicalProperties().mass() > 0`

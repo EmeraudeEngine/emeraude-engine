@@ -27,8 +27,10 @@
 #include "Weight.hpp"
 
 /* Local inclusions. */
+#include "Math/Base.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Scenes/Scene.hpp"
+#include "Variant.hpp"
 
 namespace EmEn::Scenes::Component
 {
@@ -50,8 +52,8 @@ namespace EmEn::Scenes::Component
 				this->bodyPhysicalProperties().setMass(value.asFloat());
 				return true;
 
-			case Surface :
-				this->bodyPhysicalProperties().setSurface(value.asFloat());
+			case FrontalArea :
+				this->bodyPhysicalProperties().setFrontalArea(value.asFloat());
 				return true;
 
 			case DragCoefficient :
@@ -60,14 +62,6 @@ namespace EmEn::Scenes::Component
 
 			case AngularDragCoefficient :
 				this->bodyPhysicalProperties().setAngularDragCoefficient(value.asFloat());
-				return true;
-
-			case Bounciness :
-				this->bodyPhysicalProperties().setBounciness(value.asFloat());
-				return true;
-
-			case Stickiness :
-				this->bodyPhysicalProperties().setStickiness(value.asFloat());
 				return true;
 
 			default :

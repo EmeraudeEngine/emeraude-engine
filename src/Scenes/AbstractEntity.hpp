@@ -36,6 +36,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -62,6 +63,7 @@
 #include "Mutex.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Physics/CollisionModelInterface.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
 
@@ -481,8 +483,9 @@ namespace EmEn::Scenes
 			 * @brief Returns the physical properties (read-only) [PHYSICS].
 			 *
 			 * Physical properties are aggregated from all components with physical
-			 * properties enabled (mass, drag, bounciness, etc.). Properties are
+			 * properties enabled (mass, drag, inertia, centre of mass). Properties are
 			 * automatically updated when components are added/removed or modified.
+			 * What the entity's surface gives a contact is contactProperties().
 			 *
 			 * @return const Physics::BodyPhysicalProperties & Reference to aggregated properties.
 			 *
@@ -960,6 +963,49 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Returns what the entity's surface gives a contact (friction, restitution, rolling resistance)
+			 * [PHYSICS].
+			 * @note Resolved, in order: the entity's own override (setContactProperties()), else the contact the
+			 * physical material of its first component that shapes the collider declares (the first layer of what it
+			 * draws: Graphics::Material::Interface::physicalMaterial()), else Physics::DefaultBodyContact. The contact
+			 * solver combines it with the other side's (Physics::ContactProperties::combine()).
+			 * @note LOGIC thread (the physics step reads it); a material's contact is read when the components update
+			 * (a component that finished loading included): declare it before the entity is built.
+			 * @return const Physics::ContactProperties &
+			 */
+			[[nodiscard]]
+			const Physics::ContactProperties &
+			contactProperties () const noexcept
+			{
+				return m_contactProperties;
+			}
+
+			/**
+			 * @brief Overrides the contact of this entity's surface, whatever its material declares [PHYSICS].
+			 * @note For a per-body feel on a SHARED material (the toolkit's colours, a store material): a contact
+			 * declared on the material would change every body drawn with it. Same thread as contactProperties().
+			 * @param contact A reference to the contact properties (Physics::ContactProperties::isValid()).
+			 * @return bool False (and a warning) when refused: nothing changed.
+			 */
+			bool setContactProperties (const Physics::ContactProperties & contact) noexcept;
+
+			/**
+			 * @brief Withdraws the override: the material's contact (or the default) applies again [PHYSICS].
+			 */
+			void clearContactProperties () noexcept;
+
+			/**
+			 * @brief Returns whether the entity's contact is its own override [PHYSICS].
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			hasContactPropertiesOverride () const noexcept
+			{
+				return m_contactOverride.has_value();
+			}
+
+			/**
 			 * @brief Decides whether this entity participates in collision detection [PHYSICS].
 			 *
 			 * This is the AUTHOR's decision and it is final: onComponentsUpdated() no longer derives
@@ -1386,7 +1432,8 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Recalculates entity properties when components change.
 			 *
-			 * Aggregates physical properties (mass, drag, bounciness) from all components,
+			 * Aggregates the body's physical properties (mass, drag, inertia) from all components, resolves the
+			 * surface's contact (contactProperties()),
 			 * updates flags (IsRenderable, IsCollidable, HasBodyPhysicalProperties),
 			 * and triggers onContentModified() hook.
 			 *
@@ -1398,6 +1445,15 @@ namespace EmEn::Scenes
 			 * @note This is the central orchestrator for entity state consistency.
 			 */
 			void updateEntityProperties () noexcept;
+
+			/**
+			 * @brief Resolves contactProperties() from the override, the material's contact and the default.
+			 */
+			void
+			resolveContact () noexcept
+			{
+				m_contactProperties = m_contactOverride.value_or(m_materialContact.value_or(Physics::DefaultBodyContact));
+			}
 
 			/**
 			 * @brief Refreshes ONLY the collision model shape from the component bounding
@@ -1643,6 +1699,9 @@ namespace EmEn::Scenes
 			 * list, WITHOUT this lock, so a component calling back its entity takes it afresh (CP.22). */
 			mutable Base::Mutex m_componentsMutex; ///< Protects m_components and the dispatch state.
 			Physics::BodyPhysicalProperties m_bodyPhysicalProperties;  ///< Aggregated physical properties (mass, drag, etc.).
+			std::optional< Physics::ContactProperties > m_contactOverride; ///< The author's contact (setContactProperties()), if any (LOGIC thread).
+			std::optional< Physics::ContactProperties > m_materialContact; ///< The contact the surface material declares, if any (updateEntityProperties(), LOGIC thread).
+			Physics::ContactProperties m_contactProperties{Physics::DefaultBodyContact}; ///< The resolved contact (resolveContact(), LOGIC thread).
 			std::unique_ptr< Physics::CollisionModelInterface > m_collisionModel; ///< Collision model for narrow-phase detection.
 			std::shared_ptr< Component::CharacterController > m_characterController EMEN_GUARDED_BY(m_componentsMutex); ///< The kinematic character controller component, if any (under m_componentsMutex).
 			std::shared_ptr< Component::Vehicle > m_vehicle EMEN_GUARDED_BY(m_componentsMutex); ///< The vehicle component, if any (under m_componentsMutex).

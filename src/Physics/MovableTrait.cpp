@@ -27,9 +27,14 @@
 #include "MovableTrait.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
+#include <cstddef>
 #include <limits>
 
 /* Local inclusions. */
+#include "Physics/BodyPhysicalProperties.hpp"
+#include "Physics/EnvironmentPhysicalProperties.hpp"
+#include "Physics/Physics.hpp"
 
 namespace EmEn::Physics
 {
@@ -110,7 +115,7 @@ namespace EmEn::Physics
 				objectProperties.dragCoefficient(),
 				envProperties.atmosphericDensity(),
 				m_linearSpeed,
-				objectProperties.surface(),
+				objectProperties.frontalArea(),
 				objectProperties.inverseMass(),
 				WorldPhysicsUpdateCycleDurationS< float >
 			);

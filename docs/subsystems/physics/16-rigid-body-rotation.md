@@ -55,6 +55,13 @@ before / after identical to the bit.
 ("the fraction of ω lost per logic cycle", default 0.1) and is integrated exactly for any step (decision 8e). At the
 fixed cycle it is bit-for-bit the former `1 − c`.
 
+⚠️ Per CYCLE means a viscous rate of −ln(1 − c) × 60 per second: **c = 0.5 is 41.6 /s** (half of the spin lost every
+cycle: a brake, not a drag), 0.1 is 6.3 /s, 0.05 is 3.1 /s, 0.01 is 0.6 /s. A ball rolling down a slope reaches the
+terminal speed where this rate balances gravity: with c = 0.5, `Actor::Ball` crept down a groove at 0.012 m/s and never
+slept (runs `2026-12-17-rtx-3070-ti-groove-ball-angular-drag-probe` and `…-groove-balls-rolling-resistance-and-light-angular-drag`).
+Stopping a roll is the ROLLING RESISTANCE's job (doc 20), Coulomb-like and bounded by the load; the angular drag is
+the air's, small.
+
 ### Removed in P3 (no caller)
 
 `MovableTrait::applyAngularImpulse()`, `updateInverseWorldInertia()`, `inverseWorldInertia()` (the cache was refreshed

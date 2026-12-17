@@ -70,12 +70,14 @@ Now the character is told too — `Component::CharacterController::Struck`, data
   bench stays bit-identical run to run (`collision-debug`, 49 stations, 3 launches, 98 fields: 0 differing sample).
 - ONE event per collision: the solver takes the body's whole approach in the step of the hit; the next step sees a
   body at rest against the character, under the threshold a consumer cares about.
-- ⚠️ The body's REBOUND is the pair's restitution, the LARGER of the two bouncinesses: a character whose
-  `BodyPhysicalProperties` say 0.8 throws a car back at three quarters of its speed (measured: 37.8 m/s in, 28.6 m/s
-  out, backwards). A character's bounciness had no visible effect before a heavy body met it — check it.
+- ⚠️ The body's REBOUND is the pair's restitution, the LARGER of the two: a character whose contact says 0.8 throws a
+  car back at three quarters of its speed (measured: 37.8 m/s in, 28.6 m/s out, backwards). A character's restitution
+  had no visible effect before a heavy body met it — check it. Since 2026-12-17 a character takes its contact from its
+  mesh's material, not from its `Weight`: set it on the entity (`setContactProperties()`,
+  [`20-physical-material-and-contact.md`](20-physical-material-and-contact.md)).
 
 Measured (projet-alpha's `city`, a driverless car of 1888 kg driven by `setVehicleInput()` into a standing character
-of bounciness 0.1, window-less, validation layer loaded, 0 `VUID-`, 0 `[Error]`):
+of restitution 0.1, window-less, validation layer loaded, 0 `VUID-`, 0 `[Error]`):
 
 | Run-up | Car at the hit | Event | The car after |
 |---|---|---|---|

@@ -63,8 +63,8 @@ namespace EmEn::Physics
 		}
 
 		m_mass = value;
-		/* A null mass has a null inverse (reset() agrees): 1/0 was +inf, and a massless contact
-		 * material (see contactMaterial()) goes through here. */
+		/* A null mass has a null inverse (reset() agrees): 1/0 was +inf, and a massless static solid
+		 * goes through here. */
 		m_inverseMass = m_mass > 0.0F ? 1.0F / m_mass : 0.0F;
 
 		if ( fireEvents )
@@ -77,25 +77,25 @@ namespace EmEn::Physics
 	}
 
 	bool
-	BodyPhysicalProperties::setSurface (float value, bool fireEvents) noexcept
+	BodyPhysicalProperties::setFrontalArea (float value, bool fireEvents) noexcept
 	{
 		if ( !std::isfinite(value) || value < 0.0F )
 		{
-			Tracer::warning(ClassId, "Surface must be finite and non-negative !");
+			Tracer::warning(ClassId, "The frontal area must be finite and non-negative !");
 
 			return false;
 		}
 
-		if ( value == m_surface )
+		if ( value == m_frontalArea )
 		{
 			return false;
 		}
 
-		m_surface = value;
+		m_frontalArea = value;
 
 		if ( fireEvents )
 		{
-			this->notify(SurfaceChanged, m_surface);
+			this->notify(FrontalAreaChanged, m_frontalArea);
 			this->notify(PropertiesChanged);
 		}
 
@@ -155,59 +155,7 @@ namespace EmEn::Physics
 	}
 
 	bool
-	BodyPhysicalProperties::setBounciness (float value, bool fireEvents) noexcept
-	{
-		if ( std::isnan(value) || value < 0.0F || value > 1.0F )
-		{
-			Tracer::warning(ClassId, "Bounciness must be a scalar value [0.0 -> 1.0].");
-
-			return false;
-		}
-
-		if ( value == m_bounciness )
-		{
-			return false;
-		}
-
-		m_bounciness = clampToUnit(value);
-
-		if ( fireEvents )
-		{
-			this->notify(BouncinessChanged, m_bounciness);
-			this->notify(PropertiesChanged);
-		}
-
-		return true;
-	}
-
-	bool
-	BodyPhysicalProperties::setStickiness (float value, bool fireEvents) noexcept
-	{
-		if ( std::isnan(value) || value < 0.0F || value > 1.0F )
-		{
-			Tracer::warning(ClassId, "Stickiness must be a scalar value [0.0 -> 1.0].");
-
-			return false;
-		}
-
-		if ( value == m_stickiness )
-		{
-			return false;
-		}
-
-		m_stickiness = value;
-
-		if ( fireEvents )
-		{
-			this->notify(StickinessChanged, m_stickiness);
-			this->notify(PropertiesChanged);
-		}
-
-		return true;
-	}
-
-	bool
-	BodyPhysicalProperties::setProperties (float mass, float surface, float dragCoefficient, float angularDragCoefficient, float bounciness, float stickiness, const std::optional< Matrix< 3, float > > & inertiaTensor) noexcept
+	BodyPhysicalProperties::setProperties (float mass, float frontalArea, float dragCoefficient, float angularDragCoefficient, const std::optional< Matrix< 3, float > > & inertiaTensor) noexcept
 	{
 		auto changes = false;
 
@@ -218,9 +166,9 @@ namespace EmEn::Physics
 			changes = true;
 		}
 
-		if ( this->setSurface(surface, false) )
+		if ( this->setFrontalArea(frontalArea, false) )
 		{
-			this->notify(SurfaceChanged, m_surface);
+			this->notify(FrontalAreaChanged, m_frontalArea);
 
 			changes = true;
 		}
@@ -235,20 +183,6 @@ namespace EmEn::Physics
 		if ( this->setAngularDragCoefficient(angularDragCoefficient, false) )
 		{
 			this->notify(AngularDragCoefficientChanged, m_angularDragCoefficient);
-
-			changes = true;
-		}
-
-		if ( this->setBounciness(bounciness, false) )
-		{
-			this->notify(BouncinessChanged, m_bounciness);
-
-			changes = true;
-		}
-
-		if ( this->setStickiness(stickiness, false) )
-		{
-			this->notify(StickinessChanged, m_stickiness);
 
 			changes = true;
 		}
@@ -277,13 +211,11 @@ namespace EmEn::Physics
 			int notificationCode = std::numeric_limits< int >::max();
 		};
 
-		constexpr std::array< property_t, 6 > properties{{
+		constexpr std::array< property_t, 4 > properties{{
 			{.jsonKey = MassKey, .method = &BodyPhysicalProperties::setMass, .notificationCode = MassChanged},
-			{.jsonKey = SurfaceKey, .method = &BodyPhysicalProperties::setSurface, .notificationCode = SurfaceChanged},
+			{.jsonKey = FrontalAreaKey, .method = &BodyPhysicalProperties::setFrontalArea, .notificationCode = FrontalAreaChanged},
 			{.jsonKey = DragCoefficientKey, .method = &BodyPhysicalProperties::setDragCoefficient, .notificationCode = DragCoefficientChanged},
-			{.jsonKey = AngularDragCoefficientKey, .method = &BodyPhysicalProperties::setAngularDragCoefficient, .notificationCode = AngularDragCoefficientChanged},
-			{.jsonKey = BouncinessKey, .method = &BodyPhysicalProperties::setBounciness, .notificationCode = BouncinessChanged},
-			{.jsonKey = StickinessKey, .method = &BodyPhysicalProperties::setStickiness, .notificationCode = StickinessChanged}
+			{.jsonKey = AngularDragCoefficientKey, .method = &BodyPhysicalProperties::setAngularDragCoefficient, .notificationCode = AngularDragCoefficientChanged}
 		}};
 
 		/* NOTE: jsoncpp's member access aborts on anything but an object (or null). */
@@ -355,11 +287,9 @@ namespace EmEn::Physics
 		m_mass += other.m_mass;
 		/* The setMass() rule: a null mass has a null inverse (two massless bodies made 1/0 = +inf). */
 		m_inverseMass = m_mass > 0.0F ? 1.0F / m_mass : 0.0F;
-		m_surface = std::max(other.m_surface, m_surface);
+		m_frontalArea = std::max(other.m_frontalArea, m_frontalArea);
 		m_dragCoefficient = (m_dragCoefficient + other.m_dragCoefficient) * Half< float >;
 		m_angularDragCoefficient = (m_angularDragCoefficient + other.m_angularDragCoefficient) * Half< float >;
-		m_bounciness = (m_bounciness + other.m_bounciness) * Half< float >;
-		m_stickiness = (m_stickiness + other.m_stickiness) * Half< float >;
 		/* Explicit tensors add up (exact about a common centre of mass); a derived one stays derived. */
 		if ( other.m_inertiaTensor.has_value() )
 		{
@@ -475,11 +405,9 @@ namespace EmEn::Physics
 	{
 		out << "Body physical properties :" "\n"
 			"Mass : " << obj.m_mass << " Kg (Inverse: " << obj.m_inverseMass << ")" << "\n"
-			"Surface : " << obj.m_surface << " m²" << "\n"
+			"Frontal area : " << obj.m_frontalArea << " m²" << "\n"
 			"Drag coefficient : " << obj.m_dragCoefficient << "\n"
 			"Angular drag coefficient : " << obj.m_angularDragCoefficient << "\n"
-			"Bounciness : " << obj.m_bounciness << "\n"
-			"Stickiness : " << obj.m_stickiness << "\n"
 			"Inertia tensor : ";
 
 		if ( obj.m_inertiaTensor.has_value() )

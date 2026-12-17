@@ -45,7 +45,7 @@
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Mutex.hpp"
-#include "Physics/SurfacePhysicalProperties.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "PixelFactory/Color.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
@@ -232,20 +232,20 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::LightGenerator & lightGenerator, Saphir::FragmentShader & fragmentShader) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::surfacePhysicalProperties() const noexcept */
+			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() const noexcept */
 			[[nodiscard]]
-			const Physics::SurfacePhysicalProperties &
-			surfacePhysicalProperties () const noexcept override
+			const Physics::PhysicalMaterial &
+			physicalMaterial () const noexcept override
 			{
-				return m_physicalSurfaceProperties;
+				return m_physicalMaterial;
 			}
 
-			/** @copydoc EmEn::Graphics::Material::Interface::surfacePhysicalProperties() noexcept */
+			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() noexcept */
 			[[nodiscard]]
-			Physics::SurfacePhysicalProperties &
-			surfacePhysicalProperties () noexcept override
+			Physics::PhysicalMaterial &
+			physicalMaterial () noexcept override
 			{
-				return m_physicalSurfaceProperties;
+				return m_physicalMaterial;
 			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::frameCount() const noexcept */
@@ -557,7 +557,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto PlanetSurfaceOffset{12UL};
 			static constexpr auto PropertiesSize{16UL};
 
-			Physics::SurfacePhysicalProperties m_physicalSurfaceProperties;
+			Physics::PhysicalMaterial m_physicalMaterial;
 			/* NOTE: Guards the UBO copy: written by the setters (logic, console, loading threads), read by the flush
 			 * (render thread). */
 			mutable Base::Mutex m_propertiesAccess;

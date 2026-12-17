@@ -57,7 +57,7 @@
 #include "Hash/FNV1a.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
-#include "Physics/SurfacePhysicalProperties.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Resources/ResourceTrait.hpp"
@@ -407,13 +407,13 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::LightGenerator & lightGenerator, Saphir::FragmentShader & fragmentShader) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::surfacePhysicalProperties() const */
+			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() const */
 			[[nodiscard]]
-			const Physics::SurfacePhysicalProperties & surfacePhysicalProperties () const noexcept override;
+			const Physics::PhysicalMaterial & physicalMaterial () const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::surfacePhysicalProperties() */
+			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() */
 			[[nodiscard]]
-			Physics::SurfacePhysicalProperties & surfacePhysicalProperties () noexcept override;
+			Physics::PhysicalMaterial & physicalMaterial () noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::frameCount() */
 			[[nodiscard]]
@@ -2405,7 +2405,7 @@ namespace EmEn::Graphics::Material
 			/** @brief At most one texture binding per component type (m_components holds one component per type). */
 			static constexpr size_t MaxTextureBindings{static_cast< size_t >(ComponentType::SheenRoughness) + 1};
 
-			Physics::SurfacePhysicalProperties m_physicalSurfaceProperties;
+			Physics::PhysicalMaterial m_physicalMaterial;
 			std::unordered_map< ComponentType, std::unique_ptr< Component::Interface > > m_components;
 			/** @brief The components declared by their source, in the JSON definition format, until the load finishes (L5). */
 			Json::Value m_declaredSources{Json::objectValue};

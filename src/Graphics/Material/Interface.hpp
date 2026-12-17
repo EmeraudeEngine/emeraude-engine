@@ -69,7 +69,7 @@ namespace EmEn
 
 	namespace Physics
 	{
-		class SurfacePhysicalProperties;
+		class PhysicalMaterial;
 	}
 
 	namespace Saphir
@@ -691,17 +691,17 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @brief Returns the physical surface properties.
-			 * @return const Physics::SurfacePhysicalProperties &
+			 * @return const Physics::PhysicalMaterial &
 			 */
 			[[nodiscard]]
-			virtual const Physics::SurfacePhysicalProperties & surfacePhysicalProperties () const noexcept = 0;
+			virtual const Physics::PhysicalMaterial & physicalMaterial () const noexcept = 0;
 
 			/**
 			 * @brief Returns the physical surface properties.
-			 * @return Physics::SurfacePhysicalProperties &
+			 * @return Physics::PhysicalMaterial &
 			 */
 			[[nodiscard]]
-			virtual Physics::SurfacePhysicalProperties & surfacePhysicalProperties () noexcept = 0;
+			virtual Physics::PhysicalMaterial & physicalMaterial () noexcept = 0;
 
 			/**
 			 * @brief Returns the number of frames.

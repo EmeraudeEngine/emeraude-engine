@@ -5890,7 +5890,8 @@ II, CP.20); the callers write `const auto deviceLock = device->lockAccess();`. A
 > a component linked, removed, or its geometry finishing an ASYNCHRONOUS load. A
 > `entity->bodyPhysicalProperties().setProperties(…)` is therefore silently replaced; `AbstractEntity.hpp` warns it,
 > nothing enforces it. The toolkit's generators give the visual component its own properties: mass = volume × density,
-> bounciness and stickiness 0.5, and the IDENTITY inertia tensor whatever the mass and the size (`{}` is a default
+> angular drag 0.5 (the contact, bounciness and stickiness 0.5 until 2026-12-17, is the surface's since: the next
+> entry), and the IDENTITY inertia tensor whatever the mass and the size (`{}` is a default
 > `Matrix< 3 >`, which is the identity; `Toolkit::generateCuboidInstance()`, `generateSphereInstance()`).
 > - Measured on the `collision-debug` bench: a ball declared e = 1.0 on its entity bounced exactly like one declared
 >   e = 0.5 (rebound / impact 0.48, the default), whatever the order of `setProperties()` and `enableVisualDebug()`.
@@ -5952,6 +5953,20 @@ II, CP.20); the callers write `const auto deviceLock = device->lockAccess();`. A
 > - Census tool: `nm -m <app> | grep __ZTIN4EmEn` lists the engine typeinfos the application defines itself.
 >   ⚠️ `nm` shows the same "non-external (was a private external)" before and after the fix: the mark is in the data,
 >   not in the symbol. Read it at run time: the second pointer-sized word of a `std::type_info`, bit 63.
+
+### Physics: the contact is the SURFACE's — a body's friction / restitution is its entity's override or its material's, and a material is SHARED (2026-12-17)
+
+> [!CAUTION]
+> Friction, restitution and rolling resistance left `BodyPhysicalProperties` (owner decision 2026-12-17): the contact is
+> `AbstractEntity::contactProperties()` — the entity's override (`setContactProperties()`), else the contact the
+> physical material of its FIRST collider-shaping component declares, else `DefaultBodyContact` (0.5 / 0.5 / 0).
+> - ⚠️ A graphics material is ONE instance per process (the toolkit's colours, every store material): a contact declared
+>   on it changes every body drawn with it, in every demo loaded afterwards. A per-body feel is the entity's override.
+> - ⚠️ An actor shaped by a store mesh with its mass in a `Weight` takes the MESH material's contact — until
+>   2026-12-17 it took the average of its massive components (the weight's): the walkers, the player and the drone
+>   carry an override since.
+> - Proof that the refactor changed nothing: `physics-bench` identical to the cycle (the rundb run of 2026-12-17).
+> Detail: `docs/subsystems/physics/20-physical-material-and-contact.md`.
 
 ### Physics: a triangle ground is a SURFACE — a body that crosses it in one step is pushed THROUGH it (fixed 2026-10-02)
 

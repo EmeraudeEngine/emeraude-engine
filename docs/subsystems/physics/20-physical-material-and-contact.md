@@ -1,0 +1,108 @@
+## The physical material and the contact (2026-12-17)
+
+> Owner decision 2026-12-17 ("on rétablit les propriétés de surface au premier plan et on refactorise ça correctement"):
+> what a SURFACE gives a contact lives in the physical material, never in the body. Item
+> `docs/todo/physical-material-carries-the-contact.md` while it is open.
+
+### Who holds what
+
+| Property | Holder | Why |
+|---|---|---|
+| mass, inertia tensor, centre of mass | `Physics::BodyPhysicalProperties` (on each component, aggregated by the entity) | the body's |
+| frontal area (`FrontalArea`, was `Surface`), drag, angular drag | `BodyPhysicalProperties` | how the AIR drags the body |
+| density | `Physics::PhysicalMaterial` (every graphics material: `Material::Interface::physicalMaterial()`) | the matter's: the toolkit's generators take mass = volume × density |
+| friction, restitution, rolling resistance | `Physics::ContactProperties`, declared OPTIONALLY by a `PhysicalMaterial`, or overridden by the entity | the surface's |
+
+The state of the art separates them the same way: Box2D v3 `b2SurfaceMaterial` (friction, restitution, rolling
+resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object friction / rolling friction.
+
+### Where a contact's values come from
+
+- **A body or a static entity**: `AbstractEntity::contactProperties()`, resolved in this order:
+  1. the entity's override, `setContactProperties()` (cleared by `clearContactProperties()`);
+  2. the contact the physical material of its FIRST component that shapes the collider
+     (`contributesToEntityExtents()`) and draws something declares — the material of its renderable's first layer;
+  3. `Physics::DefaultBodyContact`: friction 0.5, restitution 0.5, rolling resistance 0 (the former defaults).
+- **The ground**: `Scene::groundContactProperties()`, the contact the ground renderable's first-layer material declares
+  once LOADED, else `Physics::DefaultStaticWorldContact` (friction 1.0, restitution 0: the body's own feel dominates —
+  the former `GroundFriction` / `GroundRestitution` constants). Read once per physics step. One surface for the whole
+  ground: per triangle / per terrain zone is not supported.
+- **The world box's six walls**: `Scene::boundaryContactProperties()`, set by `setBoundaryContactProperties()`,
+  default `DefaultStaticWorldContact`.
+- **The pair**: `ContactProperties::combine()` — friction = the geometric mean (P2), restitution = the larger (P2),
+  rolling resistance = the larger (2026-12-17: a rubber ball keeps its resistance on a floor that declares none).
+  The same rule for body × body, body × static, body × ground, body × wall, and the continuous collision's
+  restitution.
+
+### Declaring it
+
+- In a material file: an optional `"PhysicalMaterial"` object — `"Density"` (kg/m³, > 0), `"Friction"` (≥ 0),
+  `"Restitution"` ([0, 1]), `"RollingResistance"` (≥ 0). The contact is declared when one of its three keys is present
+  (the others take `DefaultBodyContact`'s values). A refused object is reported (`[Error]`) and leaves the defaults:
+  the material still draws. Read by `StandardResource::load()`.
+- In code: `material.physicalMaterial().setContact({.friction = …, .restitution = …})` on a material the caller OWNS
+  (an actor's own material: `Actor::Ball`, `Battery`, `HealthPack`), `entity->setContactProperties({…})` otherwise.
+- TileWorld: `SurfaceSlot::contact` (optional) is applied as each built entity's override; without it the slot's
+  material speaks (owner, 2026-12-17: kept — a per-world feel without touching the shared store materials).
+
+### ⚠️ Traps
+
+- ⚠️ **A graphics material is a SHARED resource**: the toolkit's coloured materials, every store material
+  (`Walls/StoneWall001`…) are one instance per process, reused by every demo. A contact declared on one changes every
+  body drawn with it, in every scene loaded afterwards. A per-body or per-demo feel is the ENTITY's override — which is
+  why the testbed's demos (Liminal, Citadel, Labyrinth, City, the bench) use `setContactProperties()`.
+- ⚠️ **The material's contact is read when the components update** (`updateEntityProperties()`, which a component
+  finishing its load triggers): declare it before the entity is built. A `setContact()` on a material whose entities
+  exist reaches them only at their next component update.
+- ⚠️ **The FIRST shaping component's material decides**, not an average: an actor whose collider is shaped by its mesh
+  (a store mesh) and whose mass is a `Weight` component takes the MESH material's contact, never the weight's — the
+  walkers (`Revenant`, `Paladin`, `Fox`), the player and the drone override it on the entity. Until 2026-12-17 the
+  contact was the average of the massive components' bounciness / stickiness.
+- ⚠️ **The mesh JSON's `Mass`, `Surface`, `Bounciness`, `Stickiness` keys were never read**:
+  `BodyPhysicalProperties::setProperties(const Json::Value &)` has no caller (found 2026-12-17; item
+  `mesh-json-physical-keys-are-never-read`).
+- A particle never collides: `ParticlesEmitter::setParticlePhysicalProperties()` takes no contact.
+- The console: `Weight`'s and `ParticlesEmitter`'s states report `frontalArea` (was `surface`); `bounciness` and
+  `stickiness` are gone from them.
+
+### Proof
+
+`physics-bench` (collision-debug, 52 stations, 1800 cycles) identical TO THE CYCLE before and after the refactor
+(the run file in `docs/rundb/`).
+
+## The rolling resistance (2026-12-17, owner decision; uncommitted at the time of writing)
+
+Box2D v3's rolling resistance (Erin Catto, MIT: `contact.c` `b2UpdateContact()`, `contact_solver.c`), in 3D:
+
+- **Where**: `SoftStepSolver`, per MANIFOLD, after its points (normal, then friction), in both passes (soft solve and
+  relax), warm-started from the contact cache (`CachedManifold::rollingImpulse1/2`).
+- **What**: the relative angular velocity of the two bodies IN THE TANGENT PLANE (the manifold's two tangents) is driven
+  to 0 by an angular impulse, clamped to a disc of radius `rollingResistance × rolling radius × Σ normal impulses` of
+  the manifold (a torque μr · r · N over the sub-step). A spin about the contact NORMAL is not resisted (Box2D is 2D:
+  it has no such axis; a torsional friction is a separate question, not built).
+- **The rolling radius** (`SoftStepSolver::Body::rollingRadius`): a sphere's or a capsule's radius at world scale
+  (`NarrowPhase::coreRadius()`), 0 for every other shape and for the static world; the manifold uses the LARGER of
+  its two bodies' (Box2D's rule). The coefficient is the pair's `combine()` (the larger).
+- **Cost**: none where nothing declares it — `rollingLever > 0` gates the solve and the warm start; every station
+  without it stayed identical to the cycle.
+
+### What it does (measured, `collision-debug` row 10, `BenchGrooveBall*`, rolling resistance 0.05)
+
+| Ball (slope) | angular drag 0.5, no rolling resistance | rolling resistance 0.05, angular drag 0.01 |
+|---|---|---|
+| A (60°) | creeps down the groove at 0.0215 m/s, never sleeps | rolls down at ≈ 0.77 m/s, leaves the slope, asleep on the ground at cycle 1258 |
+| B (75°) | creeps at 0.0055 m/s, never sleeps | held in the groove, asleep from the first cycle |
+| C (85°) | slides off, asleep on the ground | slides off, asleep on the ground |
+
+Runs: `2026-12-17-rtx-3070-ti-rolling-resistance-groove-balls`, `…-torsion-probe-groove-balls`,
+`…-groove-ball-angular-drag-probe`, `…-groove-balls-rolling-resistance-and-light-angular-drag`.
+
+### ⚠️ Traps
+
+- ⚠️ **A rolling resistance does not stop a ball on a slope steeper than about atan(μr)** (0.05 → 2.9°): a ball in a
+  20° groove rolls down, as a real one does. B is held only because its narrow wedge multiplies the normal loads.
+- ⚠️ **An angular drag of 0.5 hides everything**: it is per cycle (doc 16 § Angular drag, 41.6 /s), so a ball reaches
+  a terminal crawl on any slope and never sleeps. With the rolling resistance, `Actor::Ball` went to 0.01
+  (owner, 2026-12-17).
+- A torsion probe (the normal axis clamped like the roll, removed) also stopped ball A, but only through a 2.5 cm
+  lever: a real contact's torsion is μ · N times a patch radius of about a millimetre for a hard ball.

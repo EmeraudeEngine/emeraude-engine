@@ -36,8 +36,8 @@
 #include "Any.hpp"
 #include "BlobTrait.hpp"
 #include "Component/Camera.hpp"
-#include "Component/CharacterController.hpp"
 #include "Component/CelestialClock.hpp"
+#include "Component/CharacterController.hpp"
 #include "Component/CloudVolume.hpp"
 #include "Component/DirectionalLight.hpp"
 #include "Component/DirectionalPushModifier.hpp"
@@ -52,7 +52,8 @@
 #include "Component/Vehicle.hpp"
 #include "Component/Visual.hpp"
 #include "Component/Weight.hpp"
-#include "Math/Base.hpp"
+#include "Graphics/Renderable/Abstract.hpp"
+#include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Math/Matrix.hpp"
 #include "Physics/BoxCollisionModel.hpp"
 #include "Physics/CapsuleCollisionModel.hpp"
@@ -61,7 +62,6 @@
 #include "Scene.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractModifier.hpp"
-#include "Scenes/LocatableInterface.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Scenes
@@ -161,23 +161,73 @@ namespace EmEn::Scenes
 		return scene.allocateEntityNumber();
 	}
 
+	namespace
+	{
+		/**
+		 * @brief Returns the material a component draws its surface with: the first layer of its renderable.
+		 * @param component A reference to the component.
+		 * @return const Graphics::Material::Interface * nullptr when the component draws nothing (yet).
+		 */
+		[[nodiscard]]
+		const Material::Interface *
+		surfaceMaterialOf (const Component::Abstract & component) noexcept
+		{
+			const auto instance = component.getRenderableInstance();
+
+			if ( instance == nullptr )
+			{
+				return nullptr;
+			}
+
+			const auto * renderable = instance->renderable();
+
+			if ( renderable == nullptr || renderable->layerCount() == 0 )
+			{
+				return nullptr;
+			}
+
+			return renderable->material(0);
+		}
+	}
+
+	bool
+	AbstractEntity::setContactProperties (const ContactProperties & contact) noexcept
+	{
+		if ( !contact.isValid() )
+		{
+			TraceWarning{TracerTag} << "Entity '" << this->name() << "' : a contact needs a finite friction >= 0, a restitution in [0, 1] and a finite rolling resistance >= 0 (refused) !";
+
+			return false;
+		}
+
+		m_contactOverride = contact;
+		this->resolveContact();
+
+		return true;
+	}
+
+	void
+	AbstractEntity::clearContactProperties () noexcept
+	{
+		m_contactOverride.reset();
+		this->resolveContact();
+	}
+
 	void
 	AbstractEntity::updateEntityProperties () noexcept
 	{
 		auto physicalEntityCount = 0;
 
-		auto surface = 0.0F;
+		auto frontalArea = 0.0F;
 		auto mass = 0.0F;
 		auto dragCoefficient = 0.0F;
 		auto angularDragCoefficient = 0.0F;
-		auto bounciness = 0.0F;
-		auto stickiness = 0.0F;
 		std::optional< Matrix< 3, float > > inertiaTensor;
 		std::optional< Vector< 3, float > > centerOfMass;
 
-		auto masslessShapeCount = 0;
-		auto masslessBounciness = 0.0F;
-		auto masslessStickiness = 0.0F;
+		/* The physical material of the first component that shapes the collider and draws one (resolveContact()). */
+		std::optional< ContactProperties > materialContact;
+		auto materialFound = false;
 
 		this->setRenderingAbilityState(false);
 
@@ -232,13 +282,11 @@ namespace EmEn::Scenes
 				/* Gets physical properties of a component. */
 				if ( const auto & physicalProperties = component->bodyPhysicalProperties(); !physicalProperties.isMassNull() )
 				{
-					surface += physicalProperties.surface();
+					frontalArea += physicalProperties.frontalArea();
 					mass += physicalProperties.mass();
 
 					dragCoefficient += physicalProperties.dragCoefficient();
 					angularDragCoefficient += physicalProperties.angularDragCoefficient();
-					bounciness += physicalProperties.bounciness();
-					stickiness += physicalProperties.stickiness();
 					/* An explicit tensor is kept for a single physical component; several components leave it to the
 					 * physics, derived from the entity's collision shape and its total mass (P3, decision 8c). */
 					inertiaTensor = physicalEntityCount == 0 ? physicalProperties.inertiaTensor() : std::nullopt;
@@ -258,15 +306,16 @@ namespace EmEn::Scenes
 					continue;
 				}
 
-				/* The contact material of a MASSLESS shape (BodyPhysicalProperties::contactMaterial()):
-				 * a static solid has no mass to declare, but its contacts still have a feel. Only the
-				 * components that shape the collider speak for its surface. */
-				if ( const auto & physicalProperties = component->bodyPhysicalProperties(); physicalProperties.isMassNull() )
+				/* The surface of the entity: the physical material of the FIRST component that shapes the collider
+				 * and draws a material (its first layer). Only those components speak for the surface the others
+				 * touch (owner decision 2026-12-17). */
+				if ( !materialFound )
 				{
-					masslessBounciness += physicalProperties.bounciness();
-					masslessStickiness += physicalProperties.stickiness();
-
-					masslessShapeCount++;
+					if ( const auto * material = surfaceMaterialOf(*component); material != nullptr )
+					{
+						materialContact = material->physicalMaterial().contact();
+						materialFound = true;
+					}
 				}
 
 				/* NOTE: If no collision model we create a default AABB — unless the model was withdrawn
@@ -309,11 +358,9 @@ namespace EmEn::Scenes
 
 			m_bodyPhysicalProperties.setProperties(
 				mass,
-				surface,
+				frontalArea,
 				dragCoefficient / div,
 				angularDragCoefficient / div,
-				clampToUnit(bounciness / div),
-				clampToUnit(stickiness / div),
 				inertiaTensor
 			);
 
@@ -329,18 +376,12 @@ namespace EmEn::Scenes
 		else
 		{
 			m_bodyPhysicalProperties.reset();
-
-			/* No mass anywhere: the contact material comes from the massless shapes. It used to stay
-			 * at the defaults (bounciness and stickiness 0.5), whatever the author declared — a stone
-			 * wall could only feel like stone by carrying a fictitious mass. */
-			if ( masslessShapeCount > 0 )
-			{
-				const auto div = static_cast< float >(masslessShapeCount);
-
-				m_bodyPhysicalProperties.setBounciness(clampToUnit(masslessBounciness / div), false);
-				m_bodyPhysicalProperties.setStickiness(clampToUnit(masslessStickiness / div), false);
-			}
 		}
+
+		/* The entity's surface, massive or not: a static solid has no mass to declare, but its contacts still have a
+		 * feel. */
+		m_materialContact = materialContact;
+		this->resolveContact();
 
 		/* A kinematic character: a capsule standing on the origin, and a solid whatever its mass (unless the author
 		 * decided otherwise). */

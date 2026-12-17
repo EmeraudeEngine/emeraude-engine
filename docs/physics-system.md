@@ -17,7 +17,7 @@ This document provides detailed architecture for the physics system, including e
 - **Hard Clipping**: Direct position correction that prevents entities from penetrating boundaries or ground, ensuring absolute constraint enforcement.
 - **Velocity Inversion**: Manual velocity reversal applied for game design purposes (e.g., bouncing off invisible boundaries).
 - **Impulse**: Instantaneous change in momentum applied to an entity (force × time), used to resolve collisions realistically.
-- **Restitution (Bounciness)**: Material property coefficient [0.0-1.0] that determines energy preservation in collisions (0 = no bounce, 1 = perfect bounce).
+- **Restitution** (the engine's former "bounciness"): surface property [0.0-1.0] that determines energy preservation in collisions (0 = no bounce, 1 = perfect bounce). With the friction (former "stickiness") and the rolling resistance it is the physical material's contact, never the body's: `docs/subsystems/physics/20-physical-material-and-contact.md`.
 - **GroundResource**: Interface that provides ground height queries at any 2D coordinate: `(X, Z) → Y height`.
 
 ## Design Philosophy: Why 4 Entity Types?

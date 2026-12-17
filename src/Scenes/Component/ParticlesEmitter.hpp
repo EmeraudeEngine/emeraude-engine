@@ -221,21 +221,20 @@ namespace EmEn::Scenes::Component
 			 * @brief Sets the physical properties basis for each particle.
 			 * @note This is different from the physical properties of the component.
 			 * @param mass The mass in kilograms.
-			 * @param surface The average surface in square meters.
+			 * @param frontalArea The frontal area in square metres (the drag's reference area).
 			 * @param dragCoefficient The drag coefficient.
 			 * @param angularDrag The angular drag coefficient.
-			 * @param bounciness A bounciness scalar of the object when hitting something. Default 50%.
-			 * @param stickiness A stickiness scalar of the object when hitting something. Default 50%.
+			 * @note A particle never collides: it has no contact properties.
 			 */
 			void
-			setParticlePhysicalProperties (float mass, float surface, float dragCoefficient, float angularDrag, float bounciness = 0.5F, float stickiness = 0.5F) noexcept
+			setParticlePhysicalProperties (float mass, float frontalArea, float dragCoefficient, float angularDrag) noexcept
 			{
-				if ( !this->acceptsFinite("setParticlePhysicalProperties", mass, surface, dragCoefficient, angularDrag, bounciness, stickiness) )
+				if ( !this->acceptsFinite("setParticlePhysicalProperties", mass, frontalArea, dragCoefficient, angularDrag) )
 				{
 					return;
 				}
 
-				m_particlePhysicalProperties.setProperties(mass, surface, dragCoefficient, angularDrag, bounciness, stickiness, {});
+				m_particlePhysicalProperties.setProperties(mass, frontalArea, dragCoefficient, angularDrag, {});
 			}
 
 			/**

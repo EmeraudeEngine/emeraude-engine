@@ -52,6 +52,7 @@
 #include "Component/CharacterController.hpp"
 #include "Component/Vehicle.hpp"
 #include "Constants.hpp"
+#include "Graphics/Renderable/Abstract.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
@@ -73,6 +74,7 @@
 #include "Physics/EnvironmentPhysicalProperties.hpp"
 #include "Physics/MovableTrait.hpp"
 #include "Physics/NarrowPhase.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "Physics/PointCollisionModel.hpp"
 #include "Physics/SoftStepSolver.hpp"
 #include "Physics/TriangleMeshCollisionModel.hpp"
@@ -191,10 +193,6 @@ namespace EmEn::Scenes
 			return {normal[X], normal[Y], normal[Z]};
 		}
 
-		/** @brief The default ground material (P2: GroundLevelInterface carries none): the body's own feel dominates. */
-		constexpr float GroundFriction{1.0F};
-		constexpr float GroundRestitution{0.0F};
-
 		/** @brief A support is a contact whose normal is within ~45° of the gravity direction. */
 		constexpr float SupportCosine{0.7F};
 
@@ -207,7 +205,7 @@ namespace EmEn::Scenes
 		 * @brief Converts a base contact manifold into a solver manifold (the margin is removed from the depth).
 		 */
 		void
-		appendManifold (const Space3D::ContactManifold< float > & contact, uint32_t bodyA, uint32_t bodyB, uint64_t keyA, uint64_t keyB, uint64_t keySub, float friction, float restitution, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
+		appendManifold (const Space3D::ContactManifold< float > & contact, uint32_t bodyA, uint32_t bodyB, uint64_t keyA, uint64_t keyB, uint64_t keySub, const ContactProperties & surface, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
 		{
 			if ( contact.empty() )
 			{
@@ -221,8 +219,9 @@ namespace EmEn::Scenes
 			manifold.keySub = keySub;
 			manifold.bodyA = bodyA;
 			manifold.bodyB = bodyB;
-			manifold.friction = friction;
-			manifold.restitution = restitution;
+			manifold.friction = surface.friction;
+			manifold.restitution = surface.restitution;
+			manifold.rollingResistance = surface.rollingResistance;
 
 			for ( const auto & point : contact.points() )
 			{
@@ -311,14 +310,13 @@ namespace EmEn::Scenes
 		{
 			public:
 
-				GroundContactCollector (const CollisionModelInterface & model, const CartesianFrame< float > & frame, uint32_t bodyIndex, uint64_t creationNumber, float friction, float restitution, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
+				GroundContactCollector (const CollisionModelInterface & model, const CartesianFrame< float > & frame, uint32_t bodyIndex, uint64_t creationNumber, const ContactProperties & surface, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
 					: m_model{model},
 					m_frame{frame},
 					m_manifolds{manifolds},
 					m_creationNumber{creationNumber},
 					m_bodyIndex{bodyIndex},
-					m_friction{friction},
-					m_restitution{restitution}
+					m_surface{surface}
 				{
 
 				}
@@ -330,7 +328,7 @@ namespace EmEn::Scenes
 					if ( NarrowPhase::generateGround(m_model, m_frame, triangle, SoftStepSolver::SpeculativeMargin, m_contact) )
 					{
 						/* A = the body, B = the static world; the sub key tells the triangles apart. */
-						appendManifold(m_contact, m_bodyIndex, 0, m_creationNumber, GroundKey, static_cast< uint64_t >(featureId) + 1, m_friction, m_restitution, m_manifolds);
+						appendManifold(m_contact, m_bodyIndex, 0, m_creationNumber, GroundKey, static_cast< uint64_t >(featureId) + 1, m_surface, m_manifolds);
 					}
 				}
 
@@ -342,8 +340,7 @@ namespace EmEn::Scenes
 				Space3D::ContactManifold< float > m_contact;
 				uint64_t m_creationNumber;
 				uint32_t m_bodyIndex;
-				float m_friction;
-				float m_restitution;
+				ContactProperties m_surface;
 		};
 
 		/**
@@ -1079,6 +1076,9 @@ namespace EmEn::Scenes
 			return;
 		}
 
+		/* The ground's surface, once for the step. */
+		const auto groundSurface = this->groundContactProperties();
+
 		/* Declared after the lock, so released before it: what the step notifies waits for processLogics(). */
 		const PhysicsStepMark stepMark{m_physicsStepThread};
 
@@ -1229,6 +1229,12 @@ namespace EmEn::Scenes
 			body.centerOffset = rotation * localCenterOfMass(movable->getBodyPhysicalProperties(), model, frame.scalingFactor());
 			body.position = frame.position() + body.centerOffset;
 			body.orientation = frame.toQuaternion();
+
+			/* The rolling shapes (owner decision 2026-12-17): a sphere, a capsule. */
+			if ( model != nullptr && (model->modelType() == CollisionModelType::Sphere || model->modelType() == CollisionModelType::Capsule) )
+			{
+				body.rollingRadius = NarrowPhase::coreRadius(*model, frame);
+			}
 
 			if ( isSolvedBody(*entity, movable) )
 			{
@@ -1528,7 +1534,7 @@ namespace EmEn::Scenes
 
 				if ( approach < 0.0F )
 				{
-					const auto restitution = std::max(entity->bodyPhysicalProperties().bounciness(), GroundRestitution);
+					const auto restitution = ContactProperties::combine(entity->contactProperties(), groundSurface).restitution;
 
 					body.linearVelocity -= normal * ((1.0F + restitution) * approach);
 				}
@@ -1583,11 +1589,8 @@ namespace EmEn::Scenes
 				return;
 			}
 
-			const auto & materialA = first->bodyPhysicalProperties();
-			const auto & materialB = second->bodyPhysicalProperties();
-			/* Box2D's mixing: friction = geometric mean, restitution = the larger (owner, P2). */
-			const float friction = std::sqrt(materialA.stickiness() * materialB.stickiness());
-			const float restitution = std::max(materialA.bounciness(), materialB.bounciness());
+			/* Each side's surface, combined (ContactProperties::combine(): Box2D's mixing, owner P2 and 2026-12-17). */
+			const auto surface = ContactProperties::combine(first->contactProperties(), second->contactProperties());
 
 			/* A TRIANGLE MESH (P5): one manifold per triangle met, the sub key tells them apart. Two meshes never meet. */
 			const bool meshA = modelA->modelType() == CollisionModelType::TriangleMesh;
@@ -1621,7 +1624,7 @@ namespace EmEn::Scenes
 					}
 
 					touched = true;
-					appendManifold(contact, indexA, indexB, first->creationNumber(), second->creationNumber(), static_cast< uint64_t >(triangleIndex) + 1, friction, restitution, manifolds);
+					appendManifold(contact, indexA, indexB, first->creationNumber(), second->creationNumber(), static_cast< uint64_t >(triangleIndex) + 1, surface, manifolds);
 				});
 
 				if ( !touched )
@@ -1652,7 +1655,7 @@ namespace EmEn::Scenes
 
 			if ( !meshA && !meshB )
 			{
-				appendManifold(contact, indexA, indexB, first->creationNumber(), second->creationNumber(), 0, friction, restitution, manifolds);
+				appendManifold(contact, indexA, indexB, first->creationNumber(), second->creationNumber(), 0, surface, manifolds);
 			}
 		};
 
@@ -1724,11 +1727,10 @@ namespace EmEn::Scenes
 
 				const auto frame = entity->getWorldCoordinates();
 				const auto * model = entity->collisionModel();
-				const auto & material = entity->bodyPhysicalProperties();
 				const auto bounds = model->getAABB(frame);
 				const Space3D::AACuboid< float > region{bounds.maximum() + Vector< 3, float >{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin}, bounds.minimum() - Vector< 3, float >{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin}};
 
-				GroundContactCollector collector{*model, frame, static_cast< uint32_t >(index), entity->creationNumber(), std::sqrt(material.stickiness() * GroundFriction), std::max(material.bounciness(), GroundRestitution), manifolds};
+				GroundContactCollector collector{*model, frame, static_cast< uint32_t >(index), entity->creationNumber(), ContactProperties::combine(entity->contactProperties(), groundSurface), manifolds};
 
 				static_cast< void >(m_groundLevel->visitTriangles(region, collector));
 			}
@@ -1739,7 +1741,7 @@ namespace EmEn::Scenes
 		 * (friction, stacking, sleep). Until 2026-12-16 they were only a clip after the solver, which bounced a body with
 		 * its own restitution and no friction at every step: a pile pushed against a wall by the solver gained energy
 		 * there each step and never slept (544 balls of 1000 awake after 90 s, every one within 3 m of a wall). Step 7
-		 * stays as the safety net. The walls take the ground's default material.
+		 * stays as the safety net. The walls give the scene's boundary contact (setBoundaryContactProperties()).
 		 * ============================================================ */
 		{
 			const float reach = m_boundary - SpeculativeContactMargin;
@@ -1769,15 +1771,13 @@ namespace EmEn::Scenes
 					continue;
 				}
 
-				const auto & material = entity->bodyPhysicalProperties();
-				const auto friction = std::sqrt(material.stickiness() * GroundFriction);
-				const auto restitution = std::max(material.bounciness(), GroundRestitution);
+				const auto surface = ContactProperties::combine(entity->contactProperties(), m_boundaryContact);
 
 				for ( size_t wall = 0; wall < WorldBoxWallNormals.size(); ++wall )
 				{
 					if ( NarrowPhase::generateHalfSpace(*model, frame, worldBoxWallNormal(wall), -m_boundary, SoftStepSolver::SpeculativeMargin, wallContact) )
 					{
-						appendManifold(wallContact, static_cast< uint32_t >(index), 0, entity->creationNumber(), BoundaryKey, wall + 1, friction, restitution, manifolds);
+						appendManifold(wallContact, static_cast< uint32_t >(index), 0, entity->creationNumber(), BoundaryKey, wall + 1, surface, manifolds);
 					}
 				}
 			}
@@ -1925,7 +1925,7 @@ namespace EmEn::Scenes
 			/* The body the earliest hit belongs to (0: a mesh's triangle, the ground): a kinematic character is told (below). */
 			uint32_t metBody = 0;
 			Space3D::CastHit< float > hit;
-			const auto & material = entity->bodyPhysicalProperties();
+			const auto & bodySurface = entity->contactProperties();
 
 			/* The ground's triangles. */
 			if ( m_groundLevel != nullptr )
@@ -1938,7 +1938,7 @@ namespace EmEn::Scenes
 					earliest = sweep.earliest();
 					normal = sweep.normal();
 					point = sweep.point();
-					restitution = std::max(material.bounciness(), GroundRestitution);
+					restitution = ContactProperties::combine(bodySurface, groundSurface).restitution;
 				}
 			}
 
@@ -1957,7 +1957,7 @@ namespace EmEn::Scenes
 					earliest = wallFraction;
 					normal = wallNormal;
 					point = wallPoint;
-					restitution = std::max(material.bounciness(), GroundRestitution);
+					restitution = ContactProperties::combine(bodySurface, m_boundaryContact).restitution;
 				}
 			}
 
@@ -1981,7 +1981,7 @@ namespace EmEn::Scenes
 							earliest = candidate.fraction();
 							normal = candidate.normal();
 							point = candidate.point();
-							restitution = std::max(material.bounciness(), bodyEntities[obstacle.index]->bodyPhysicalProperties().bounciness());
+							restitution = ContactProperties::combine(bodySurface, bodyEntities[obstacle.index]->contactProperties()).restitution;
 							metBody = 0;
 						}
 					});
@@ -1994,7 +1994,7 @@ namespace EmEn::Scenes
 					earliest = hit.fraction();
 					normal = hit.normal();
 					point = hit.point();
-					restitution = std::max(material.bounciness(), bodyEntities[obstacle.index]->bodyPhysicalProperties().bounciness());
+					restitution = ContactProperties::combine(bodySurface, bodyEntities[obstacle.index]->contactProperties()).restitution;
 					dynamicTarget = obstacle.dynamic ? obstacle.index : 0;
 					metBody = obstacle.index;
 				}
@@ -2441,6 +2441,40 @@ namespace EmEn::Scenes
 				bodyEntities[index]->pauseSimulation(true);
 			}
 		}
+	}
+
+	bool
+	Scene::setBoundaryContactProperties (const ContactProperties & contact) noexcept
+	{
+		if ( !contact.isValid() )
+		{
+			TraceWarning{ClassId} << "The boundary contact needs a finite friction >= 0, a restitution in [0, 1] and a finite rolling resistance >= 0 (refused) !";
+
+			return false;
+		}
+
+		m_boundaryContact = contact;
+
+		return true;
+	}
+
+	ContactProperties
+	Scene::groundContactProperties () const noexcept
+	{
+		if ( m_groundLevelRenderable == nullptr || m_groundLevelRenderable->layerCount() == 0 )
+		{
+			return DefaultStaticWorldContact;
+		}
+
+		const auto * material = m_groundLevelRenderable->material(0);
+
+		/* A material still loading is written by its loader: read only once it is loaded. */
+		if ( material == nullptr || !material->isLoaded() )
+		{
+			return DefaultStaticWorldContact;
+		}
+
+		return material->physicalMaterial().contactOr(DefaultStaticWorldContact);
 	}
 
 	void

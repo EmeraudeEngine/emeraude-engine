@@ -1483,6 +1483,10 @@ namespace EmEn::Graphics::Material
 			return this->setLoadSuccess(false);
 		}
 
+		/* The matter and the contact of the surface (optional "PhysicalMaterial" object). A refused object is reported
+		 * and leaves the defaults: the material still draws. */
+		static_cast< void >(m_physicalMaterial.load(data));
+
 		/* Parse optional dispersion value (simple float, not a full component). */
 		if ( data.isMember(DispersionString) )
 		{
@@ -2731,7 +2735,7 @@ namespace EmEn::Graphics::Material
 		this->resetFlags();
 
 		/* Reset member variables. */
-		m_physicalSurfaceProperties.reset();
+		m_physicalMaterial.reset();
 		/* NOTE: Before the components: the bindings point at them. */
 		m_textureBindings.clear();
 		m_components.clear();
@@ -2755,16 +2759,16 @@ namespace EmEn::Graphics::Material
 		return this->isComponentPresent(ComponentType::Reflection) || this->isComponentPresent(ComponentType::Refraction) || m_isUsingEnvironmentCubemap || m_isUsingEnvironmentCubemapForRefraction || m_isUsingEnvironmentCubemapForTransmission || m_isUsingGrabPassForTransmission || m_useParallaxOcclusionMapping;
 	}
 
-	const Physics::SurfacePhysicalProperties &
-	StandardResource::surfacePhysicalProperties () const noexcept
+	const Physics::PhysicalMaterial &
+	StandardResource::physicalMaterial () const noexcept
 	{
-		return m_physicalSurfaceProperties;
+		return m_physicalMaterial;
 	}
 
-	Physics::SurfacePhysicalProperties &
-	StandardResource::surfacePhysicalProperties () noexcept
+	Physics::PhysicalMaterial &
+	StandardResource::physicalMaterial () noexcept
 	{
-		return m_physicalSurfaceProperties;
+		return m_physicalMaterial;
 	}
 
 	uint32_t

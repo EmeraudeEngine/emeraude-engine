@@ -30,7 +30,8 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
-#include <cstddef>
+#include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
+#include <cstdint>
 #include <string>
 
 /* Local inclusions for inheritances. */
@@ -38,7 +39,15 @@
 
 /* Local inclusions for usages. */
 #include "Hash/FNV1a.hpp"
+#include "Math/Space3D/AACuboid.hpp"
+#include "Math/Space3D/Sphere.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Scenes
+{
+	class AbstractEntity;
+}
 
 namespace EmEn::Scenes::Component
 {
@@ -57,11 +66,9 @@ namespace EmEn::Scenes::Component
 			enum EMEN_API AnimationID : uint8_t
 			{
 				Mass,
-				Surface,
+				FrontalArea,
 				DragCoefficient,
-				AngularDragCoefficient,
-				Bounciness,
-				Stickiness
+				AngularDragCoefficient
 			};
 
 			/**

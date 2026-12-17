@@ -5,6 +5,7 @@ status: blocked
 priority: high
 scope: Physics/SoftStepSolver (friction), Scenes/Scene.physics.cpp (steps 3b, 4, 8)
 opened: 2026-12-17
+blocked-by: [physical-material-carries-the-contact]
 tags: [physics, sleep, friction, rolling, defect, measured]
 ---
 
@@ -63,13 +64,25 @@ independent of the speed: Coulomb-like), which stops a ball on a gentle enough s
 
 ## What remains
 
-- The owner decides (options in the 2026-12-17 report): a rolling resistance in `SoftStepSolver` (Box2D v3's
-  `rollingResistance` is the reference), a sleep test on the body's surface speed (Box2D v3: `sleepThreshold` against
-  `max(|v|, |ω| · maxExtent)`), both, or none (the ball moves, it is right to stay awake).
+- Owner decision (2026-12-17): a ROLLING RESISTANCE, Box2D v3's model in 3D (a torque impulse against the relative
+  angular velocity off the normal, bounded by μr · r · ΣN), for the rolling shapes (sphere, capsule), combined as the
+  larger of the two; `Actor::Ball` and the groove stations at 0.05. It lives in the physical material: item
+  `physical-material-carries-the-contact` first (owner: "on rétablit les propriétés de surface au premier plan").
 - Then the stations again (`BenchGrooveBallA/B/C` asleep, or the decided behaviour), the census, `physics-bench`.
+- Measured 2026-12-17 in a worktree (uncommitted; runs `2026-12-17-rtx-3070-ti-rolling-resistance-groove-balls`,
+  `…-torsion-probe-groove-balls`, `…-groove-ball-angular-drag-probe`): the rolling resistance (tangent plane, 0.05)
+  puts B to sleep at once and leaves the 49 other stations identical to the cycle; A still creeps at a terminal speed
+  (0.0120 m/s), which is the ANGULAR DRAG's: `ω ← ω · (1 − c)` per 60 Hz cycle, 41.6 /s at c = 0.5. At c = 0.05 A rolls
+  down the groove at 0.144 m/s and nearly leaves the slope in 60 s. A torsion bounded like the roll (a probe, removed)
+  also stops A, but only through an unphysical 2.5 cm lever. Owner decision (2026-12-17): lower the angular drag of
+  `Actor::Ball` and of the stations to 0.01, no torsion. Then the three stations sleep (A rolls off and sleeps on the
+  ground at cycle 1258, B at once, C on the ground).
+- Left: the balls-of-steel census with the new values, the gate, the owner's commit, the peers.
 
 ## References
 
 - Run `2026-12-16-rtx-3070-ti-world-box-walls-sleep` (the census, its § Observations).
 - `docs/subsystems/physics/02-physics-specific-rules.md` step 3b and step 8 (the sleep thresholds).
-- `Actor::Ball` (projet-alpha `src/Actor/Ball.cpp`): radius 0.5 m, bounciness 0.85, stickiness 0.15, angular drag 0.5.
+- `Actor::Ball` (projet-alpha `src/Actor/Ball.cpp`): radius 0.5 m; until 2026-12-17 bounciness 0.85, stickiness 0.15,
+  angular drag 0.5; since, its material's contact (restitution 0.85, friction 0.15, rolling resistance 0.05) and an
+  angular drag of 0.01 (owner decision, run `2026-12-17-rtx-3070-ti-groove-balls-rolling-resistance-and-light-angular-drag`).

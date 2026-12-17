@@ -97,6 +97,7 @@
 #include "OctreeSector.hpp"
 #include "OrbitController.hpp"
 #include "Physics/EnvironmentPhysicalProperties.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "Physics/SoftStepSolver.hpp"
 #include "PhysicsRecorder.hpp"
 #include "Randomizer.hpp"
@@ -1123,6 +1124,36 @@ namespace EmEn::Scenes
 			{
 				m_environmentPhysicalProperties = properties;
 			}
+
+			/**
+			 * @brief Sets what the world box's six walls give a contact (the scene boundary's surface).
+			 * @note Same protocol as setEnvironmentPhysicalProperties(): before the scene runs, or from its logic
+			 * thread. Default Physics::DefaultStaticWorldContact (the body's own feel dominates).
+			 * @param contact A reference to the contact properties (Physics::ContactProperties::isValid()).
+			 * @return bool False (and a warning) when refused: nothing changed.
+			 */
+			bool setBoundaryContactProperties (const Physics::ContactProperties & contact) noexcept;
+
+			/**
+			 * @brief Returns what the world box's walls give a contact.
+			 * @return const Physics::ContactProperties &
+			 */
+			[[nodiscard]]
+			const Physics::ContactProperties &
+			boundaryContactProperties () const noexcept
+			{
+				return m_boundaryContact;
+			}
+
+			/**
+			 * @brief Returns what the ground gives a contact: the contact its material (the first layer of the ground's
+			 * renderable, once loaded) declares, else Physics::DefaultStaticWorldContact.
+			 * @note LOGIC thread (the physics step reads it once per step). One surface for the whole ground: a surface
+			 * per triangle or per terrain zone is not supported.
+			 * @return Physics::ContactProperties
+			 */
+			[[nodiscard]]
+			Physics::ContactProperties groundContactProperties () const noexcept;
 
 			/**
 			 * @brief Returns the physical environment properties (const).
@@ -3801,6 +3832,7 @@ namespace EmEn::Scenes
 			Base::Randomizer< int > m_integerRandomizer;
 			/** @brief Half-size of cubic scene boundary in meters. */
 			float m_boundary{0};
+			Physics::ContactProperties m_boundaryContact{Physics::DefaultStaticWorldContact}; ///< The world box walls' surface (setBoundaryContactProperties()).
 			/** @brief Logic cycles processed: THE clock, lifetimeUS() and lifetimeMS() are derived from it when read.
 			 * Counted by the logic thread (processLogics()), read by any thread: atomic, relaxed (a clock, no ordering
 			 * with another datum). */
