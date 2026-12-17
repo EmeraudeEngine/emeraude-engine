@@ -96,6 +96,14 @@ resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object fri
   new `BenchCarLowGrip` (BenchCarStraight's twin on a 0.3-grip slab) accelerates at 0.314 of the straight car and brakes
   at 0.298 g — the curve's sliding μ 1.0 × 0.3; the straight car's own braking (0.69 g) is limited by its brake torque,
   not by its grip, so the braking ratio is 0.43, not 0.3.
+- **Peers** (engine `08e8223a`, projet-alpha `df604ec2`; runs `2026-12-17-apple-m6-tyre-grip-validation`,
+  `2026-12-17-rtx-3500-ada-tyre-grip-validation`): macOS (AppleClang, arm64) and Windows (MSVC `/W4 /WX`, Release and
+  Debug) build without a warning; `BenchCarLowGrip` gives Linux's numbers on both (5.508 m/s at cycle 300, 5.17 m of
+  braking); on each OS the 52 older stations are identical to the bit to a build of the heads before the lot, so the
+  × 1 stays exact where AppleClang contracts multiply-adds too.
+- A downstream use: projet-alpha's `city` gives its grass slot 0.45 and keeps 1 elsewhere (owner, 2026-12-17); its
+  car on the lawn starts at 0.58 and stops at 0.55 of what it does on the road beside it (the run is in projet-alpha's
+  rundb).
 - ⚠️ **One grip for the whole ground**, like the rest of its contact: a terrain's grass and its road grip alike until
   the ground carries per-zone surfaces.
 

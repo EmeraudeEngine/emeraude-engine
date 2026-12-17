@@ -176,6 +176,14 @@ bench 49 stations, the 48 older identical in full state run against run (Windows
 `BenchCarFlipped` rests on its roof at y 0.250 with its four wheels out of contact (suspension 0.5) on Linux, macOS
 and Windows; 0 `VUID-`.
 
+The tyre grip (engine `08e8223a`, alpha `df604ec2`, 2026-12-17; physics doc 20 § The tyre grip) was accepted on the
+three OS: 0 warning (MSVC Release and Debug, AppleClang Release); on each OS the 52 older stations identical to the bit
+to a build of the heads before it. `BenchCarLowGrip` 5.508 m/s at cycle 300 and 5.17 m of braking on the three;
+`BenchCarStraight` 17.547 / 17.600 / 17.544 m/s (Linux / macOS / Windows), braking 18.42 / 18.54 / 18.42 m — macOS and
+Windows rock once at the stop and sleep at cycle 480. Bit for bit, macOS differs from Linux on 42 of 53 stations and
+Windows (MSVC) on 7 (runs `2026-12-17-apple-m6-tyre-grip-validation`, `2026-12-17-rtx-3500-ada-tyre-grip-validation`):
+the comparison across OS is on outcomes, never on bits.
+
 ### ⚠️ Traps and limits
 - **The suspension is solved like a contact's separation**: `prepareWheels()` keeps an ADJUSTED length (the cast
   length minus the anchors' current offset along the normal) and every sub-step measures it against the moved anchors.

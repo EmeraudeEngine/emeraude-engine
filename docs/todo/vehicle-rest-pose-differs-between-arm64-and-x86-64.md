@@ -38,6 +38,13 @@ The owner ranked it a defect (2026-11-22): one vehicle, one ground, two rest hei
 equilibrium; 16 mm is far beyond a rounding difference, so on one side at least the body sleeps away from it, or the
 two machines do not resolve the same contacts.
 
+⚠️ Windows equals Linux only to four decimals, not to the bit (2026-12-17, runs
+`2026-12-17-rtx-3500-ada-tyre-grip-validation`, `2026-12-17-apple-m6-tyre-grip-validation`): over a whole
+`physics-bench`, MSVC differs from GCC on 7 of 53 stations (`BenchCarStraight` from the first recorded cycle, then
+`BenchSlopeBall`, `BenchMeshBullet`, `BenchGrooveBallA`…), AppleClang on arm64 on 42. The per-cycle bench files of the
+three machines at the same heads are the trajectories to compare for the first parting cycle (the full-grip straight car
+parts earliest on both).
+
 ## What remains
 
 - Record the SAME trajectory on Linux and Windows: the chassis' pose and speed at every scene cycle from the scene's
