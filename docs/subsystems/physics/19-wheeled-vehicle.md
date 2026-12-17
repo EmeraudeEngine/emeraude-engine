@@ -67,7 +67,8 @@ is a piecewise-linear function (base `Math::PiecewiseLinear`).
 ### Determinism
 The wheels are solved in the vehicle's creation order, its wheels in their declaration order; the casts keep the
 earliest hit with the static world's ties broken as in step 4b.
-Across machines: the cascade builds without floating-point contraction (2026-12-17, `docs/physics-overhaul.md`
+Across machines: with the cascade built without floating-point contraction (emeraude-base option
+`EMERAUDE_DISABLE_FP_CONTRACTION`, Off by default, On in the downstream testbed; 2026-12-17, `docs/physics-overhaul.md`
 decision 3): `BenchCarStraight` is then bit-identical on arm64 (Apple M6) and x86-64 (GCC) over its 5400 cycles; MSVC
 still differs from GCC on it from the first cycles (17.544 against 17.547 m/s at cycle 300).
 

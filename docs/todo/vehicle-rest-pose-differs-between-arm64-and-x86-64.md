@@ -45,7 +45,8 @@ two machines do not resolve the same contacts.
 three machines at the same heads are the trajectories to compare for the first parting cycle (the full-grip straight car
 parts earliest on both).
 
-⚠️ Floating-point contraction TESTED and removed (2026-12-17, owner: the whole cascade builds with `-ffp-contract=off`,
+⚠️ Floating-point contraction TESTED and removed (2026-12-17, owner: the emeraude-base option
+`EMERAUDE_DISABLE_FP_CONTRACTION` adds `-ffp-contract=off`, Off by default and On in the downstream testbed,
 emeraude-base `docs/integration.md` § 2): on the Apple M6 the bench then differs from x86-64 (GCC) on 13 stations
 instead of 42, `BenchCarStraight` becomes bit-identical, at no measurable CPU cost (runs
 `2026-12-17-apple-m6-fp-contract-off-bench`, `2026-12-17-apple-m6-fp-contract-off-cpu-cost`). The 13 left overlap
@@ -53,7 +54,7 @@ MSVC's 8 (both against glibc): the math functions are the next suspect.
 
 ## What remains
 
-- Re-read the downstream testbed's rest pose on macOS with the flag (a build from the commit that carries it): if the
+- Re-read the downstream testbed's rest pose on macOS with the option On (the testbed's default build): if the
   16 mm gap is gone, this item reduces to the residual math-library drift.
 - Record the SAME trajectory on Linux and Windows: the chassis' pose and speed at every scene cycle from the scene's
   start to the sleep (the macOS reads above are the reference), and each wheel's suspension length, load and contact at

@@ -16,7 +16,8 @@ idea in the `docs/todo/` of the repository that must change (ids in § 4).
    not depend on bit-exact arithmetic to be CORRECT (no equality tests on floats, no reliance on a specific rounding),
    and the reproducibility target is the same machine + the same binary + the same inputs. Bit-exact results across
    the three OS are not a goal.
-   Refined 2026-12-17 (owner): the cascade builds with `-ffp-contract=off` (emeraude-base `docs/integration.md` § 2),
+   Refined 2026-12-17 (owner): an application can build the cascade with `-ffp-contract=off` (emeraude-base option
+   `EMERAUDE_DISABLE_FP_CONTRACTION`, Off by default, `docs/integration.md` § 2; the downstream testbed turns it On),
    so arm64 no longer fuses multiply-adds that x86-64 cannot: the bench's arm64 drift fell from 42 to 13 stations of 53
    (Windows/MSVC: 8), at no measurable cost. Bit-exact results across the OS are still not a goal; the remaining drift
    is probably the C libraries' math functions (item `vehicle-rest-pose-differs-between-arm64-and-x86-64`).
