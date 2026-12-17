@@ -5,6 +5,30 @@
 2.  **Pit of Success:** Make the right way easier than the wrong way (e.g. Fail-safe resources).
 3.  **No Gulf:** Avoid complexity in user-facing APIs.
 
+### Benchmark — runtime parity with Unreal Engine and Unity (owner, 2026-12-17)
+4.  **Every graphics and technical decision is weighed against its Unreal Engine 5 and Unity (HDRP / URP) equivalent;
+    the engine's runtime must equal or exceed theirs.** Owner: *"tout décision graphique et technique doivent prendre
+    en compte l'équivalence unreal engine ou unity, je veux un runtime de qualité équivalent ou supérieur, c'est un
+    terme à comprendre dans chaque décision, sinon le travail que je fais ne sers à rien."*
+    -   **Scope: the RUNTIME**, what the end user sees and feels: image quality (lighting, shadows, materials,
+        anti-aliasing, post-processing), temporal stability, frame time and frame pacing, input latency, loading and
+        streaming, physics, animation, audio, memory, robustness. The editors and the tooling breadth are not the
+        benchmark; their effect on the runtime is.
+    -   **Name the equivalent in every proposal**: what UE5 and Unity do for the same problem (technique, quality, cost),
+        and where the proposed choice stands — equal, better, or below. Each option of a decision put to the owner
+        carries that line.
+    -   **Below the reference is never silent**: a choice short of parity states the gap, why, and what would close it;
+        the owner decides. A "good enough" that stays below UE / Unity does not close an item.
+    -   **Compared on the target hardware** (the RTX 3070 Ti 8 GB, the 16 GB unified-memory Apple M6): the engine's
+        result against UE / Unity at a stated quality preset on the same class of hardware — parity at a cost the
+        modest target can pay, never by asking for more hardware.
+    -   **Sources**: their public documentation, GDC / SIGGRAPH talks, papers, and measurements. Never their code: the
+        Unreal Engine source is under its EULA and Unity's reference source is not open — both are incompatible with
+        the LGPLv3 ([`06-3b-licensing.md`](06-3b-licensing.md)); an idea from a public publication is cited.
+    -   **Not a reference for the code**: the robustness bar stays mission-critical (Ave Robustus, the
+        `mission-critical-cpp` doctrine) — UE and Unity are the benchmark for what the runtime delivers, never for how
+        its code is written.
+
 ### Constraints
 1.  **Coordinates:** **Y-UP** is absolute law (`+X` right, `+Y` up, `-Z` forward). Gravity is a **vector** pulling toward `-Y` (`EnvironmentPhysicalProperties::DownDirection`), never a signed scalar — read the direction, never assume it.
 2.  **Vulkan:** NEVER call Vulkan directly. Use `Graphics/` abstractions.

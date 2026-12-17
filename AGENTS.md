@@ -18,6 +18,9 @@ foundation library [emeraude-base](dependencies/emeraude-base/AGENTS.md) (`EmEn:
   flight; `…Color` material names are sRGB; normal maps follow the Khronos convention; `LC_NUMERIC` is `"C"`;
   a resource shared across scenes is owned once at device level.
   → [`docs/agents/05-3-core-axioms.md`](docs/agents/05-3-core-axioms.md)
+- **Runtime parity with Unreal Engine 5 and Unity**: every graphics and technical decision names their equivalent
+  and must equal or exceed it at runtime; a gap is stated and decided by the owner, never silent.
+  → [`docs/agents/05-3-core-axioms.md`](docs/agents/05-3-core-axioms.md) § Benchmark
 - **Industrial quality, no workaround, escalate architectural choices to the owner, documentation in the same
   session and signalled to the user.** → [`docs/agents/12-8-code-generation-directives.md`](docs/agents/12-8-code-generation-directives.md)
 - **LGPLv3**: never integrate incompatible code; cite every open-source contribution.
