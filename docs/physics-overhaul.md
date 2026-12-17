@@ -398,7 +398,8 @@ measured unless stated; P0 measures it.
   `simulationPaused`, a position constant to the fourth decimal for the 70 s that follow). On `terrain`, the
   player — a kinematic character since 2026-10-31 — stands on its slope for 79 s without moving by a tenth of a
   millimetre (the creep of −2.3 m in 75 s recorded for that demo is gone). ⚠️ The two other balls never rest for
-  ANOTHER reason: pinned on the scene's boundary (item `physics-body-pinned-on-the-boundary-never-sleeps`).
+  ANOTHER reason: pinned on the scene's boundary — the boundary bounced them after the solver at every step; fixed
+  2026-12-16, the walls are solver contacts (`docs/subsystems/physics/02-physics-specific-rules.md` step 3b).
 - An AABB tests its 4 bottom corners only; a sphere tests the height under its centre only.
 
 ### F. Walking

@@ -58,9 +58,12 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    `balls-of-steel` balls=1000: 544 balls still awake after 90 s, every one within 3 m of a wall (351 against it); with
    the walls in the solver (and in step 4b) 5 at 90 s and 1 at 240 s, rolling down the groove between a wall and a
    slope steeper than 45° (engine `docs/rundb/2026-12-16-rtx-3070-ti-world-box-walls-sleep.md`).
-   ⚠️ A sphere touches a plane at ONE point: a spin about the contact normal is braked by nothing (no torsional
-   friction, no rolling resistance in `SoftStepSolver`) — the last ball of that census spins at 0.17 rad/s about the
-   wall's normal, over the 0.05 rad/s sleep threshold, while it rolls.
+   ⚠️ The last ball of that census spins at 0.17 rad/s about the wall's normal, constant over 10 s, over the 0.05 rad/s
+   sleep threshold, although its angular drag (0.5 per cycle) would stop a free spin in a few cycles. It ROLLS down the groove
+   between the wall and the slope, about the line through its two contacts (reproduced 2026-12-17, projet-alpha
+   `collision-debug` stations `BenchGrooveBallA/B/C`), at the terminal speed where the viscous angular drag balances
+   gravity: no rolling resistance stops it — engine item `ball-against-a-wall-keeps-spinning-and-never-sleeps` (the run
+   file's "no torsional friction" was wrong).
 4. **Solve**: manifolds sorted by key, `Physics::SoftStepSolver::step()` (4 sub-steps: gravity, warm start, soft solve,
    integrate, relax; restitution 4 passes; impulses cached by feature id). Materials: friction = √(μA μB),
    restitution = max(eA, eB); the ground's default material is μ 1, e 0.

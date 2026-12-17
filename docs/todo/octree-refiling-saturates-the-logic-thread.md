@@ -58,4 +58,5 @@ sleep" (the boundary) is fixed by the world box's walls in the solver (2026-12-1
 ## References
 
 - Runs: `2026-12-16-rtx-3070-ti-mdi-performance`, `2026-12-16-rtx-3070-ti-render-and-logic-thread-profile`.
-- Items: `physics-body-pinned-on-the-boundary-never-sleeps`, `physics-octree-drops-an-entity-outside-the-boundary`.
+- Items: `physics-octree-drops-an-entity-outside-the-boundary`, `ball-against-a-wall-keeps-spinning-and-never-sleeps`.
+- The world box's walls as solver contacts (2026-12-16, `docs/subsystems/physics/02-physics-specific-rules.md` step 3b).
