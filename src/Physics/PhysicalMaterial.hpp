@@ -48,7 +48,8 @@ namespace EmEn::Physics
 	 * @brief What a surface gives a body touching it: the feel of a contact.
 	 * @note Every value is finite: friction >= 0 (a Coulomb coefficient, may exceed 1), restitution in [0, 1],
 	 * rollingResistance >= 0 (the rolling resistance coefficient: the torque that resists a roll is at most
-	 * rollingResistance × the normal load × the rolling radius). PhysicalMaterial::setContact() refuses anything else.
+	 * rollingResistance × the normal load × the rolling radius), tyreGrip >= 0 (the share of a tyre's own grip this
+	 * surface gives). PhysicalMaterial::setContact() refuses anything else.
 	 */
 	struct ContactProperties final
 	{
@@ -58,6 +59,11 @@ namespace EmEn::Physics
 		float restitution{0.5F};
 		/** The rolling resistance coefficient (0: a roll is never resisted). */
 		float rollingResistance{0.0F};
+		/** The grip a vehicle's TYRE finds on this surface, relative to the dry asphalt its friction curves describe:
+		 * the curves are scaled by it (1: dry asphalt, the curves as they are; ice about 0.1). Separate from the Coulomb
+		 * friction of the bodies, which models another pairing (owner decision 2026-12-17; PhysX gives its tyres a
+		 * friction per material too). Read by the wheels only: never combined between two bodies. */
+		float tyreGrip{1.0F};
 
 		/**
 		 * @brief Returns whether every value is in its range.
@@ -69,7 +75,8 @@ namespace EmEn::Physics
 		{
 			return std::isfinite(friction) && friction >= 0.0F &&
 				std::isfinite(restitution) && restitution >= 0.0F && restitution <= 1.0F &&
-				std::isfinite(rollingResistance) && rollingResistance >= 0.0F;
+				std::isfinite(rollingResistance) && rollingResistance >= 0.0F &&
+				std::isfinite(tyreGrip) && tyreGrip >= 0.0F;
 		}
 
 		/**
@@ -77,7 +84,8 @@ namespace EmEn::Physics
 		 * friction and the restitution, Box2D's mixing; 2026-12-17 for the rolling resistance).
 		 * @note The friction is the geometric mean (a frictionless side makes the contact frictionless), the
 		 * restitution and the rolling resistance the larger of the two (a bouncy ball bounces on a dull floor; a rubber
-		 * ball keeps its rolling resistance on a floor that declares none).
+		 * ball keeps its rolling resistance on a floor that declares none). The tyre grip is no property of a pair (a
+		 * wheel reads the surface it touches, alone): the combination keeps the neutral 1.
 		 * @param sideA A reference to the contact properties of one side.
 		 * @param sideB A reference to the contact properties of the other side.
 		 * @return ContactProperties
@@ -90,7 +98,8 @@ namespace EmEn::Physics
 			return {
 				.friction = std::sqrt(sideA.friction * sideB.friction),
 				.restitution = std::max(sideA.restitution, sideB.restitution),
-				.rollingResistance = std::max(sideA.rollingResistance, sideB.rollingResistance)
+				.rollingResistance = std::max(sideA.rollingResistance, sideB.rollingResistance),
+				.tyreGrip = 1.0F
 			};
 		}
 
@@ -100,11 +109,11 @@ namespace EmEn::Physics
 	};
 
 	/** @brief The contact of a body whose material declares none: today's neutral feel (owner decision 2026-12-17). */
-	inline constexpr ContactProperties DefaultBodyContact{.friction = 0.5F, .restitution = 0.5F, .rollingResistance = 0.0F};
+	inline constexpr ContactProperties DefaultBodyContact{.friction = 0.5F, .restitution = 0.5F, .rollingResistance = 0.0F, .tyreGrip = 1.0F};
 
 	/** @brief The contact of the static world (the ground, the world box's walls) when its material declares none: the
 	 * body's own feel dominates (the former GroundFriction 1.0 / GroundRestitution 0). */
-	inline constexpr ContactProperties DefaultStaticWorldContact{.friction = 1.0F, .restitution = 0.0F, .rollingResistance = 0.0F};
+	inline constexpr ContactProperties DefaultStaticWorldContact{.friction = 1.0F, .restitution = 0.0F, .rollingResistance = 0.0F, .tyreGrip = 1.0F};
 
 	/**
 	 * @brief The physical material of a surface: the matter it is made of (its density) and the contact it gives.
@@ -128,6 +137,7 @@ namespace EmEn::Physics
 			static constexpr auto JKFriction{"Friction"};
 			static constexpr auto JKRestitution{"Restitution"};
 			static constexpr auto JKRollingResistance{"RollingResistance"};
+			static constexpr auto JKTyreGrip{"TyreGrip"};
 
 			/** @brief The density of a material that declares none (kg/m³, water). */
 			static constexpr auto DefaultDensity{1000.0F};
@@ -202,8 +212,8 @@ namespace EmEn::Physics
 
 			/**
 			 * @brief Reads the material's "PhysicalMaterial" object (trust boundary: a material file).
-			 * @note Every key is optional ("Density", "Friction", "Restitution", "RollingResistance"). The contact is
-			 * declared when one of its three keys is present, the others taking DefaultBodyContact's values. A value of
+			 * @note Every key is optional ("Density", "Friction", "Restitution", "RollingResistance", "TyreGrip"). The
+			 * contact is declared when one of its four keys is present, the others taking DefaultBodyContact's values. A value of
 			 * the wrong type or out of its range refuses the whole object (an error, nothing changed). No object: true,
 			 * nothing changed.
 			 * @param data A reference to the material's JSON object (its "PhysicalMaterial" member is read).

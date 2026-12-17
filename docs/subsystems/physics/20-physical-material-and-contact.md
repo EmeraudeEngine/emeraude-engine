@@ -13,6 +13,7 @@
 | frontal area (`FrontalArea`, was `Surface`), drag, angular drag | `BodyPhysicalProperties` | how the AIR drags the body |
 | density | `Physics::PhysicalMaterial` (every graphics material: `Material::Interface::physicalMaterial()`) | the matter's: the toolkit's generators take mass = volume × density |
 | friction, restitution, rolling resistance | `Physics::ContactProperties`, declared OPTIONALLY by a `PhysicalMaterial`, or overridden by the entity | the surface's |
+| tyre grip (2026-12-17) | `ContactProperties::tyreGrip`, same holders | the surface's, for a vehicle's TYRE only (§ The tyre grip) |
 
 The state of the art separates them the same way: Box2D v3 `b2SurfaceMaterial` (friction, restitution, rolling
 resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object friction / rolling friction.
@@ -33,12 +34,12 @@ resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object fri
 - **The pair**: `ContactProperties::combine()` — friction = the geometric mean (P2), restitution = the larger (P2),
   rolling resistance = the larger (2026-12-17: a rubber ball keeps its resistance on a floor that declares none).
   The same rule for body × body, body × static, body × ground, body × wall, and the continuous collision's
-  restitution.
+  restitution. The tyre grip is never combined (a wheel reads the surface it touches; `combine()` returns 1).
 
 ### Declaring it
 
 - In a material file: an optional `"PhysicalMaterial"` object — `"Density"` (kg/m³, > 0), `"Friction"` (≥ 0),
-  `"Restitution"` ([0, 1]), `"RollingResistance"` (≥ 0). The contact is declared when one of its three keys is present
+  `"Restitution"` ([0, 1]), `"RollingResistance"` (≥ 0), `"TyreGrip"` (≥ 0). The contact is declared when one of its four keys is present
   (the others take `DefaultBodyContact`'s values). A refused object is reported (`[Error]`) and leaves the defaults:
   the material still draws. Read by `StandardResource::load()`.
 - In code: `material.physicalMaterial().setContact({.friction = …, .restitution = …})` on a material the caller OWNS
@@ -70,6 +71,33 @@ resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object fri
 
 `physics-bench` (collision-debug, 52 stations, 1800 cycles) identical TO THE CYCLE before and after the refactor
 (the run file in `docs/rundb/`).
+
+## The tyre grip (2026-12-17, owner decisions; item `tyre-friction-ignores-the-road-surface`)
+
+- **What**: `ContactProperties::tyreGrip` (default 1, finite, ≥ 0) is the grip a vehicle's tyre finds on the surface,
+  relative to the dry asphalt its friction curves describe: the wheel's curves (their values AND their peaks, the
+  friction ellipse's axes) are multiplied by it. 1 = the curves as they are; ice ≈ 0.1. Declared like the rest of the
+  contact (the entity's override, the material's `"TyreGrip"`, a TileWorld `SurfaceSlot::contact`); the ground's comes
+  from `groundContactProperties()`.
+- **Why a separate field** (owner: "Separate tyre grip"): the Coulomb `friction` is tuned for bodies sliding on each
+  other (projet-alpha's city: asphalt 0.8, grass 0.6, chosen for boxes); a tyre on a surface is another pairing. Scaling
+  the curves by `friction` would have cut the city car's grip by 20 %; Jolt's default (the geometric mean
+  `sqrt(μ_tyre × μ_body)`, `VehicleConstraint::mCombineFriction`, MIT, body default 0.2) changes every car and leaves a
+  tyre 22 % of its grip on ice (0.05). PhysX gives its tyres a friction per material too (cited from memory).
+- **Where** (engine): the wheel cast keeps the surface of its earliest hit (`Scene::resolveCollisions()` § 1d: the
+  ground's or the hit entity's `contactProperties().tyreGrip`) in `SoftStepSolver::Wheel::surfaceGrip`; the solver
+  multiplies the curves' coefficients and peaks by it (`prepareWheels()` and every sub-step); the vehicle keeps it in
+  `WheelState::surfaceGrip` (1 off the ground), and the traction control and the ABS cap at μ_peak × that grip × the
+  load × the radius (the last step's grip, as the load: owner, "the aids follow the surface"). Each wheel reads its own
+  surface: a split-μ road brakes each side at its grip.
+- The console: `getNodePhysics()`'s `vehicle.wheels[].surfaceGrip`.
+- **Proof** (2026-12-17, run `docs/rundb/2026-12-17-rtx-3070-ti-tyre-grip-low-grip-slab.md`): the 52 older bench
+  stations identical to the bit over 5400 cycles (× 1 is exact: a surface that declares no grip changes nothing); the
+  new `BenchCarLowGrip` (BenchCarStraight's twin on a 0.3-grip slab) accelerates at 0.314 of the straight car and brakes
+  at 0.298 g — the curve's sliding μ 1.0 × 0.3; the straight car's own braking (0.69 g) is limited by its brake torque,
+  not by its grip, so the braking ratio is 0.43, not 0.3.
+- ⚠️ **One grip for the whole ground**, like the rest of its contact: a terrain's grass and its road grip alike until
+  the ground carries per-zone surfaces.
 
 ## The rolling resistance (2026-12-17, owner decision; engine 3f762c77)
 

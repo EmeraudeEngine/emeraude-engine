@@ -62,8 +62,8 @@ namespace EmEn::Physics
 		if ( !contact.isValid() )
 		{
 			TraceWarning{ClassId} <<
-				"A contact needs a finite friction >= 0, a restitution in [0, 1] and a finite rolling resistance >= 0 "
-				"(friction " << contact.friction << ", restitution " << contact.restitution << ", rolling resistance " << contact.rollingResistance << " refused) !";
+				"A contact needs a finite friction >= 0, a restitution in [0, 1], a finite rolling resistance >= 0 and a finite tyre grip >= 0 "
+				"(friction " << contact.friction << ", restitution " << contact.restitution << ", rolling resistance " << contact.rollingResistance << ", tyre grip " << contact.tyreGrip << " refused) !";
 
 			return false;
 		}
@@ -114,8 +114,9 @@ namespace EmEn::Physics
 		std::optional< float > friction;
 		std::optional< float > restitution;
 		std::optional< float > rollingResistance;
+		std::optional< float > tyreGrip;
 
-		if ( !readMember(JKDensity, density) || !readMember(JKFriction, friction) || !readMember(JKRestitution, restitution) || !readMember(JKRollingResistance, rollingResistance) )
+		if ( !readMember(JKDensity, density) || !readMember(JKFriction, friction) || !readMember(JKRestitution, restitution) || !readMember(JKRollingResistance, rollingResistance) || !readMember(JKTyreGrip, tyreGrip) )
 		{
 			return false;
 		}
@@ -129,17 +130,18 @@ namespace EmEn::Physics
 
 		std::optional< ContactProperties > contact;
 
-		if ( friction.has_value() || restitution.has_value() || rollingResistance.has_value() )
+		if ( friction.has_value() || restitution.has_value() || rollingResistance.has_value() || tyreGrip.has_value() )
 		{
 			contact = ContactProperties{
 				.friction = friction.value_or(DefaultBodyContact.friction),
 				.restitution = restitution.value_or(DefaultBodyContact.restitution),
-				.rollingResistance = rollingResistance.value_or(DefaultBodyContact.rollingResistance)
+				.rollingResistance = rollingResistance.value_or(DefaultBodyContact.rollingResistance),
+				.tyreGrip = tyreGrip.value_or(DefaultBodyContact.tyreGrip)
 			};
 
 			if ( !contact->isValid() )
 			{
-				TraceError{ClassId} << "'" << JKPhysicalMaterial << "' needs a friction >= 0, a restitution in [0, 1] and a rolling resistance >= 0 !";
+				TraceError{ClassId} << "'" << JKPhysicalMaterial << "' needs a friction >= 0, a restitution in [0, 1], a rolling resistance >= 0 and a tyre grip >= 0 !";
 
 				return false;
 			}
@@ -169,7 +171,8 @@ namespace EmEn::Physics
 			out <<
 				"Friction : " << obj.m_contact->friction << "\n"
 				"Restitution : " << obj.m_contact->restitution << "\n"
-				"Rolling resistance : " << obj.m_contact->rollingResistance << "\n";
+				"Rolling resistance : " << obj.m_contact->rollingResistance << "\n"
+				"Tyre grip : " << obj.m_contact->tyreGrip << "\n";
 		}
 		else
 		{

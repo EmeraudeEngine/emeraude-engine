@@ -186,7 +186,7 @@ namespace EmEn::Scenes
 				info << R"(,"steerAngle":)" << jsonNumber(wheel.steerAngle) << R"(,"slipRatio":)" << jsonNumber(wheel.slipRatio) << R"(,"slipAngle":)" << jsonNumber(wheel.slipAngle);
 				info << R"(,"suspensionImpulse":)" << jsonNumber(wheel.suspensionImpulse) << R"(,"longitudinalImpulse":)" << jsonNumber(wheel.longitudinalImpulse) << R"(,"lateralImpulse":)" << jsonNumber(wheel.lateralImpulse);
 				info << R"(,"driveTorque":)" << jsonNumber(wheel.driveTorque) << R"(,"brakeTorque":)" << jsonNumber(wheel.brakeTorque);
-				info << R"(,"longitudinalSpeed":)" << jsonNumber(wheel.longitudinalSpeed) << R"(,"load":)" << jsonNumber(wheel.load) << R"(,"tractionFactor":)" << jsonNumber(wheel.tractionFactor) << R"(,"brakeFactor":)" << jsonNumber(wheel.brakeFactor) << '}';
+				info << R"(,"longitudinalSpeed":)" << jsonNumber(wheel.longitudinalSpeed) << R"(,"load":)" << jsonNumber(wheel.load) << R"(,"surfaceGrip":)" << jsonNumber(wheel.surfaceGrip) << R"(,"tractionFactor":)" << jsonNumber(wheel.tractionFactor) << R"(,"brakeFactor":)" << jsonNumber(wheel.brakeFactor) << '}';
 				separator = ",";
 			}
 

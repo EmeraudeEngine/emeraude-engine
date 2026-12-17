@@ -50,6 +50,8 @@ Bullet's `btRaycastVehicle` (zlib) as references — no code taken. Work item: `
    - the LATERAL friction: the contact point's side velocity driven to 0, bounded by μ_lat(slip angle) × the suspension
      impulse; both bounded together by the friction ELLIPSE on the curves' PEAKS (what the tyre gives at most). The
      slips and the coefficients are taken every sub-step, for the surface speed of the case solved (2026-10-31);
+   - every μ above (the curves' values and their peaks) is multiplied by the grip of the surface the wheel touches
+     (`ContactProperties::tyreGrip`, 1 by default: 2026-12-17, physics doc 20 § The tyre grip);
    - the BRAKE (2026-10-31): a braked wheel is first solved HELD still (the slip against a wheel that does not turn, the
      bodies alone along the rolling direction), kept only when the brake can give the angular impulse that holds it,
      the road's included: β' = β − I·ω + Δλ·r, |β'| ≤ T·h. Otherwise the wheel TURNS: the friction with its spin taking
@@ -90,7 +92,8 @@ earliest hit with the static world's ties broken as in step 4b.
 
 ### Electronic aids (2026-10-31, the hold 2026-11-22; `VehicleSettings::aids`, off by default)
 - **Traction control** (`tractionControl`): each driven wheel's drive torque at most `tractionGripShare` (0.8) of what
-  its tyre transmits at its peak: μ_peak(longitudinal curve) × its load × its radius. **Anti-lock brakes**
+  its tyre transmits at its peak: μ_peak(longitudinal curve) × the surface's tyre grip (`WheelState::surfaceGrip`, the
+  last step's, since 2026-12-17) × its load × its radius. **Anti-lock brakes**
   (`antiLockBrakes`): each wheel's SERVICE brake at most `brakeGripShare` (0.8) of the same, at a ground speed of
   `minimumSpeed` (1 m/s) or more (below it the car stops and holds); the hand brake is never capped (a hand-brake turn).
 - **Hold at a standstill** (`holdAtStandstill`, 2026-11-22, owner decision: "an aid of the engine's vehicle"): without
@@ -120,7 +123,8 @@ earliest hit with the static world's ties broken as in step 4b.
 - `getNodePhysics(name)` gains a `vehicle` object: `engineRPM`, `gear`, `clutch` and per wheel `contact`,
   `suspensionLength`, `angularVelocity`, `steerAngle`, `slipRatio`, `slipAngle`, the suspension / longitudinal /
   lateral impulses and the contact point; since 2026-10-31 `driveTorque`, `brakeTorque`, `longitudinalSpeed` (the
-  ground speed at the contact), `load` (N) and the aids' `tractionFactor` / `brakeFactor`.
+  ground speed at the contact), `load` (N) and the aids' `tractionFactor` / `brakeFactor`; since 2026-12-17
+  `surfaceGrip` (the tyre grip of the surface under it, 1 off the ground).
 - `setVehicleInput(name, forward, right, brake, handBrake)`.
 
 ### Measured (`collision-debug` ROW 9, z +62 to +85; Linux RTX 3070 Ti, 2026-10-02)
@@ -133,6 +137,7 @@ bit-identical to the reference of decision 14 (the cars do not disturb them).
 | `BenchCarIdle` | none | settles on its suspension at y 0.8207 (0.371 m of suspension, 12.9 cm of sag), then SLEEPS (no drift) |
 | `BenchCarStraight` | full throttle from cycle 60, full brake from cycle 300 | 2.1 / 6.5 / 10.8 / 14.85 m/s after 1 / 2 / 3 / 4 s, squatting 1.4°; stops in 2.33 s over 17.4 m (≈ 6.4 m/s², 0.65 g, the wheels locked) diving 2.2°; at rest straight, asleep. **Since 2026-10-31** (the ellipse on the peaks, the held / turning brake): 17.55 m/s at cycle 300 (the spinning rear tyres transmit their grip), stops at cycle 430 over 18.46 m (0.85 g, the wheels rolling), then holds |
 | `BenchCarTurn` | half throttle, half steering to the RIGHT from cycle 60 | a steady circle to the right: 9.28 m/s, yaw rate −0.860 rad/s (R = v / ω = 10.8 m), the body rolled 7.5° OUTWARDS; the mirror of the left turn measured before the sign fix (+0.860, the same speed and roll). **Since 2026-10-31**: 9.47 m/s, −0.832 rad/s, R 11.4 m, roll 7.6° |
+| `BenchCarLowGrip` (2026-12-17, z 74) | BenchCarStraight's script, on a 30 × 4 m static slab whose surface gives `tyreGrip` 0.3 | its wheels read `surfaceGrip` 0.3 (the straight car's 1); 5.51 m/s at cycle 300 (0.314 of the straight car's 17.55), stops at cycle 413 over 5.19 m (0.298 g: the curve's sliding μ 1.0 × 0.3), straight (yaw −0.17°), asleep on the slab |
 | `BenchCarFlipped` (2026-10-03) | none; built turned 180° about its forward | falls on its roof and rests at y 0.25 (up (0, −1, 0)), its four wheels in the air (`contact` false, suspension 0.5). Without `maxSlopeAngle`: two wheels in contact at a suspension length of 0 (their casts start inside the ground); the CarConcept on its roof reported all four (macOS) |
 
 The visuals were checked on screenshots: the wheels on the ground at the idle sag, the spokes left at their spin

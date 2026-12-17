@@ -556,7 +556,8 @@ namespace EmEn::Physics
 				continue;
 			}
 
-			/* What the tyre can transmit at its peak: μ_peak × its load × its radius. */
+			/* What the tyre can transmit at its peak: μ_peak × the surface's grip × its load × its radius (the last step's
+			 * grip, as the load). */
 			float peakFriction = 0.0F;
 
 			for ( const auto & [slip, friction] : wheelSettings.longitudinalFriction.points() )
@@ -564,7 +565,7 @@ namespace EmEn::Physics
 				peakFriction = std::max(peakFriction, friction);
 			}
 
-			const auto peakTorque = peakFriction * std::max(wheel.load, 0.0F) * wheelSettings.radius;
+			const auto peakTorque = peakFriction * wheel.surfaceGrip * std::max(wheel.load, 0.0F) * wheelSettings.radius;
 
 			/* Traction control: the drive torque capped, its sign kept. */
 			if ( aids.tractionControl && wheel.driveTorque != 0.0F )

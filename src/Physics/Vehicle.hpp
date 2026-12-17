@@ -228,6 +228,9 @@ namespace EmEn::Physics
 				 * force, N), slips and impulses (what the solver gave; the impulses are its last sub-step's). */
 				float longitudinalSpeed{0.0F};
 				float load{0.0F};
+				/** The grip the surface under it gave its tyre at the last step (ContactProperties::tyreGrip; 1 off the
+				 * ground): the solver scales the curves by it, the aids' caps follow it. */
+				float surfaceGrip{1.0F};
 				float slipRatio{0.0F};
 				float slipAngle{0.0F};
 				float suspensionImpulse{0.0F};

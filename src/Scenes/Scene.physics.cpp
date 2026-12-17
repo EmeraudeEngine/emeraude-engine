@@ -1371,9 +1371,11 @@ namespace EmEn::Scenes
 				/* A contact whose normal deviates more than the slope limit from the suspension's up is not the road. */
 				const auto minimumCosine = std::cos(settings.maxSlopeAngle);
 
-				/* The earliest hit: the ground's triangles, then every other solid. */
+				/* The earliest hit: the ground's triangles, then every other solid; and the grip its surface gives the tyre
+				 * (ContactProperties::tyreGrip). */
 				bool found = false;
 				uint32_t groundIndex = 0;
+				float surfaceGrip = 1.0F;
 				Space3D::CastHit< float > hit;
 
 				if ( m_groundLevel != nullptr )
@@ -1386,6 +1388,7 @@ namespace EmEn::Scenes
 					{
 						hit = cast.hit();
 						found = true;
+						surfaceGrip = groundSurface.tyreGrip;
 					}
 				}
 
@@ -1435,6 +1438,7 @@ namespace EmEn::Scenes
 						hit = candidate;
 						found = true;
 						groundIndex = bodyIndices[obstacle.get()];
+						surfaceGrip = obstacle->contactProperties().tyreGrip;
 					}
 				}
 
@@ -1442,6 +1446,7 @@ namespace EmEn::Scenes
 
 				wheel.chassis = index;
 				wheel.ground = groundIndex;
+				wheel.surfaceGrip = surfaceGrip;
 				wheel.longitudinalFriction = &wheelSettings.longitudinalFriction;
 				wheel.lateralFriction = &wheelSettings.lateralFriction;
 				wheel.suspensionMaxLength = wheelSettings.suspensionMaxLength;
@@ -1813,6 +1818,7 @@ namespace EmEn::Scenes
 			state.contact = wheel.contact;
 			state.contactPoint = wheel.contactPoint;
 			state.contactNormal = wheel.normal;
+			state.surfaceGrip = wheel.contact ? wheel.surfaceGrip : 1.0F;
 			state.suspensionLength = wheel.suspensionLength;
 			state.longitudinalSpeed = wheel.contact ? wheel.longitudinalSpeed : 0.0F;
 			/* The load: the suspension's impulse is its last sub-step's. */

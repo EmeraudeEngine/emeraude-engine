@@ -381,8 +381,10 @@ namespace EmEn::Physics
 			wheel.longitudinalSpeed = longitudinal;
 			wheel.slipRatio = ((wheel.angularVelocity * wheel.radius) - longitudinal) / std::max(std::abs(longitudinal), WheelSlipSpeedFloor);
 			wheel.slipAngle = std::abs(longitudinal) > 0.0F || std::abs(lateral) > 0.0F ? std::atan2(std::abs(lateral), std::abs(longitudinal)) * (180.0F / std::numbers::pi_v< float >) : 0.0F;
-			wheel.longitudinalCoefficient = wheel.longitudinalFriction != nullptr ? std::max(0.0F, wheel.longitudinalFriction->value(std::abs(wheel.slipRatio))) : 0.0F;
-			wheel.lateralCoefficient = wheel.lateralFriction != nullptr ? std::max(0.0F, wheel.lateralFriction->value(wheel.slipAngle)) : 0.0F;
+			/* The tyre's curves scaled by the surface's grip (ContactProperties::tyreGrip; × 1 is exact: a surface that
+			 * declares none changes nothing). */
+			wheel.longitudinalCoefficient = wheel.longitudinalFriction != nullptr ? std::max(0.0F, wheel.longitudinalFriction->value(std::abs(wheel.slipRatio))) * wheel.surfaceGrip : 0.0F;
+			wheel.lateralCoefficient = wheel.lateralFriction != nullptr ? std::max(0.0F, wheel.lateralFriction->value(wheel.slipAngle)) * wheel.surfaceGrip : 0.0F;
 			wheel.longitudinalPeak = 0.0F;
 			wheel.lateralPeak = 0.0F;
 
@@ -401,6 +403,9 @@ namespace EmEn::Physics
 					wheel.lateralPeak = std::max(wheel.lateralPeak, friction);
 				}
 			}
+
+			wheel.longitudinalPeak *= wheel.surfaceGrip;
+			wheel.lateralPeak *= wheel.surfaceGrip;
 		}
 	}
 
@@ -510,8 +515,8 @@ namespace EmEn::Physics
 			const auto tyreImpulses = [&wheel, contactSpeed, sideSlip] (float mass, float surfaceSpeed) {
 				wheel.slipRatio = (surfaceSpeed - contactSpeed) / std::max(std::abs(contactSpeed), WheelSlipSpeedFloor);
 				wheel.slipAngle = std::abs(contactSpeed) > 0.0F || std::abs(sideSlip) > 0.0F ? std::atan2(std::abs(sideSlip), std::abs(contactSpeed)) * (180.0F / std::numbers::pi_v< float >) : 0.0F;
-				wheel.longitudinalCoefficient = wheel.longitudinalFriction != nullptr ? std::max(0.0F, wheel.longitudinalFriction->value(std::abs(wheel.slipRatio))) : 0.0F;
-				wheel.lateralCoefficient = wheel.lateralFriction != nullptr ? std::max(0.0F, wheel.lateralFriction->value(wheel.slipAngle)) : 0.0F;
+				wheel.longitudinalCoefficient = wheel.longitudinalFriction != nullptr ? std::max(0.0F, wheel.longitudinalFriction->value(std::abs(wheel.slipRatio))) * wheel.surfaceGrip : 0.0F;
+				wheel.lateralCoefficient = wheel.lateralFriction != nullptr ? std::max(0.0F, wheel.lateralFriction->value(wheel.slipAngle)) * wheel.surfaceGrip : 0.0F;
 
 				const auto maxLongitudinal = wheel.longitudinalCoefficient * wheel.suspensionImpulse;
 				const auto maxLateral = wheel.lateralCoefficient * wheel.suspensionImpulse;

@@ -196,6 +196,9 @@ namespace EmEn::Physics
 				const Base::Math::PiecewiseLinear< float, 16 > * lateralFriction{nullptr};
 				uint32_t chassis{0};
 				uint32_t ground{0};
+				/** The grip the surface under the wheel gives its tyre (ContactProperties::tyreGrip): the curves' values
+				 * and peaks are scaled by it (1: the curves as they are). Finite, >= 0. */
+				float surfaceGrip{1.0F};
 				/** The suspension's length at the step's start and its maximum (its rest: the spring pushes towards it). */
 				float suspensionLength{0.0F};
 				/** The length as a function of the motion: length = adjusted + n · (moved chassis point − moved ground
