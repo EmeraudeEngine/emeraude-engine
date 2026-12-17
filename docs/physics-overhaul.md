@@ -16,6 +16,10 @@ idea in the `docs/todo/` of the repository that must change (ids in § 4).
    not depend on bit-exact arithmetic to be CORRECT (no equality tests on floats, no reliance on a specific rounding),
    and the reproducibility target is the same machine + the same binary + the same inputs. Bit-exact results across
    the three OS are not a goal.
+   Refined 2026-12-17 (owner): the cascade builds with `-ffp-contract=off` (emeraude-base `docs/integration.md` § 2),
+   so arm64 no longer fuses multiply-adds that x86-64 cannot: the bench's arm64 drift fell from 42 to 13 stations of 53
+   (Windows/MSVC: 8), at no measurable cost. Bit-exact results across the OS are still not a goal; the remaining drift
+   is probably the C libraries' math functions (item `vehicle-rest-pose-differs-between-arm64-and-x86-64`).
 4. **Order**: P0 → P1 → P2 → P3 → P4, then P5 (§ 4). Solid contacts first, the walker on top of them.
 5. **P1 design (owner, 2026-10-01)**: (a) contacts live in a new header-only `Math/Space3D/Contacts/` folder of
    emeraude-base — a manifold type (one normal, up to 4 points, each with its depth and a stable feature id) and one

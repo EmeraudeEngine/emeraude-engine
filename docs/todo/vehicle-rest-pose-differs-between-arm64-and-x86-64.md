@@ -45,13 +45,20 @@ two machines do not resolve the same contacts.
 three machines at the same heads are the trajectories to compare for the first parting cycle (the full-grip straight car
 parts earliest on both).
 
+⚠️ Floating-point contraction TESTED and removed (2026-12-17, owner: the whole cascade builds with `-ffp-contract=off`,
+emeraude-base `docs/integration.md` § 2): on the Apple M6 the bench then differs from x86-64 (GCC) on 13 stations
+instead of 42, `BenchCarStraight` becomes bit-identical, at no measurable CPU cost (runs
+`2026-12-17-apple-m6-fp-contract-off-bench`, `2026-12-17-apple-m6-fp-contract-off-cpu-cost`). The 13 left overlap
+MSVC's 8 (both against glibc): the math functions are the next suspect.
+
 ## What remains
 
+- Re-read the downstream testbed's rest pose on macOS with the flag (a build from the commit that carries it): if the
+  16 mm gap is gone, this item reduces to the residual math-library drift.
 - Record the SAME trajectory on Linux and Windows: the chassis' pose and speed at every scene cycle from the scene's
   start to the sleep (the macOS reads above are the reference), and each wheel's suspension length, load and contact at
   rest on the three machines. Find the first cycle where they part, and which quantity parts first.
-- Then the cause. Candidates, none tested: floating-point contraction (arm64 fuses a multiply-add by default, x86-64
-  does not without FMA: `-ffp-contract`), the standard library's math functions, an iteration over an unordered
+- Then the cause of what remains. Candidates, none tested: the standard library's math functions, an iteration over an unordered
   container that orders the contacts or the wheels differently per standard library, the sleep of the body freezing
   the suspension at a different phase of its settling, the tyres' static friction holding the landing's last slide
   (the pose differs in X and Z too).
