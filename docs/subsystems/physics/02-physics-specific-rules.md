@@ -63,7 +63,7 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    between the wall and the slope, about the line through its two contacts (reproduced 2026-12-17, projet-alpha
    `collision-debug` stations `BenchGrooveBallA/B/C`), at the terminal speed where the viscous angular drag balances
    gravity: no rolling resistance stops it — engine item `ball-against-a-wall-keeps-spinning-and-never-sleeps` (the run
-   file's "no torsional friction" was wrong). Since 2026-12-17 (uncommitted at the time of writing) the solver has a
+   file's "no torsional friction" was wrong; the item closed 2026-12-17). Since engine 3f762c77 (2026-12-17) the solver has a
    rolling resistance and `Actor::Ball` an angular drag of 0.01 instead of 0.5: the three groove stations sleep (doc 20
    § The rolling resistance).
 4. **Solve**: manifolds sorted by key, `Physics::SoftStepSolver::step()` (4 sub-steps: gravity, warm start, soft solve,

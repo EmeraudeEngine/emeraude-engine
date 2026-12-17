@@ -5,7 +5,6 @@ status: open
 priority: unranked
 scope: Physics/Vehicle, Physics/SoftStepSolver (wheels)
 opened: 2026-12-17
-blocked-by: [physical-material-carries-the-contact]
 tags: [physics, vehicle, materials]
 ---
 

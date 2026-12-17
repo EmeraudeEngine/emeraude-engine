@@ -2,7 +2,8 @@
 
 > Owner decision 2026-12-17 ("on rétablit les propriétés de surface au premier plan et on refactorise ça correctement"):
 > what a SURFACE gives a contact lives in the physical material, never in the body. Item
-> `docs/todo/physical-material-carries-the-contact.md` while it is open.
+> `physical-material-carries-the-contact` closed 2026-12-17 (engine 3f762c77, validated on Linux, macOS and Windows:
+> runs `2026-12-17-apple-m6-physical-material-rolling-validation`, `2026-12-17-rtx-3500-ada-physical-material-rolling-validation`).
 
 ### Who holds what
 
@@ -70,7 +71,7 @@ resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object fri
 `physics-bench` (collision-debug, 52 stations, 1800 cycles) identical TO THE CYCLE before and after the refactor
 (the run file in `docs/rundb/`).
 
-## The rolling resistance (2026-12-17, owner decision; uncommitted at the time of writing)
+## The rolling resistance (2026-12-17, owner decision; engine 3f762c77)
 
 Box2D v3's rolling resistance (Erin Catto, MIT: `contact.c` `b2UpdateContact()`, `contact_solver.c`), in 3D:
 
