@@ -20,6 +20,12 @@ way the engine itself is not built with hidden visibility, so every symbol stays
 shows on the Windows peer, one repository further (2026-10-11: a new free
 function `Vulkan::probePhysicalDevices()` annotated `EMEN_API` was unresolved at a lean-exports downstream link).
 
+Second instance (2026-12-18): a consumer's new call to the static `Graphics::FrameCapture::firstFreeStem()`, a class
+that carried no macro at all. The Linux gate (GCC, clang, clang-tidy, cppcheck) and the macOS build were green; the
+tree was pushed and did not link on Windows (`LNK2019`) until the Windows build ran — found by the peer run, fixed the
+same day (`docs/windows-export-api.md` § 7). A FULL-exports miss this time, not a LEAN one: the check below must cover
+both sets.
+
 ## What remains
 
 - A Linux check build: the engine with `-fvisibility=hidden -fvisibility-inlines-hidden` and the lean (then full)

@@ -384,3 +384,11 @@ The genuinely exposed case is the standalone exported RAII holder with no such m
       LEAN), nothing on Linux and macOS. Promoted: `Console::ControllableTrait`, `CommandResult`, `CommandSignature`
       and those free functions, `Parameter`, and `Argument` (a command taking a raw argument calls its `as*()`).
       `MCP::Configuration` needs nothing: an application only calls its inline setters.
+- [x] **`Graphics::FrameCapture` exported, `EMEN_API` (2026-12-18)** — a consumer's translation unit calls the static
+      `FrameCapture::firstFreeStem()` (the free capture stem its own files share with the screenshots and the dumps)
+      and the class carried no macro: `LNK2019` at that consumer's link (MSVC 14.44), nothing on Linux and macOS, so a
+      PUSHED tree did not link on Windows until the Windows build ran (the second such instance:
+      `docs/todo/detect-missing-lean-exports-on-linux.md`). The macro is on the TYPE (§ 3), never on the one member;
+      the class already had its out-of-line constructor and destructor and its deleted copies and moves (§ 6).
+      Verified on Windows (MSVC 14.44, Release, `/W4 /WX`): 0 error, 0 warning, `dumpbin /exports` lists the class's
+      members.

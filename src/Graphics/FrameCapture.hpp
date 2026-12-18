@@ -26,6 +26,9 @@
 
 #pragma once
 
+/* Project configuration. */
+#include "emeraude_export.hpp"
+
 /* STL inclusions. */
 #include <array>
 #include <atomic>
@@ -81,7 +84,7 @@ namespace EmEn::Graphics
 	 * @warning With a MAILBOX present mode a presented image may be replaced before it is displayed: the capture
 	 * holds every image SUBMITTED for presentation, which is what the renderer produced frame after frame.
 	 */
-	class FrameCapture final
+	class EMEN_API FrameCapture final
 	{
 		public:
 
