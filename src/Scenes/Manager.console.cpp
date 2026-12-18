@@ -1641,7 +1641,7 @@ namespace EmEn::Scenes
 							explicit SurfaceProbe (const Math::Vector< 3, float > & point) noexcept : m_x{point.x()}, m_z{point.z()} { }
 
 							void
-							onTriangle (const Math::Space3D::Triangle< float > & triangle, uint32_t /*featureId*/) noexcept override
+							onTriangle (const Math::Space3D::Triangle< float > & triangle, uint32_t /*featureId*/, const Physics::TriangleSurroundingsInterface & /*surroundings*/) noexcept override
 							{
 								if ( !m_found )
 								{

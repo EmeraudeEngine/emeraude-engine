@@ -39,6 +39,7 @@
 #include "Math/Space3D/Contacts/ContactManifold.hpp"
 #include "Math/Space3D/Triangle.hpp"
 #include "Math/Vector.hpp"
+#include "TriangleSurroundingsInterface.hpp"
 
 namespace EmEn::Physics
 {
@@ -102,15 +103,30 @@ namespace EmEn::Physics
 			 * @note A height-field ground is the top of a solid, not a thin shell (owner, 2026-10-02): a manifold whose normal
 			 * would push A DOWN is dropped (a body whose centre crossed a triangle got a normal pointing down and was pushed
 			 * through). A body under the ground is put back on it by the scene before its contacts (heightOverGround()).
+			 * @note A manifold whose normal is not the triangle's face normal — on an edge or a corner of the triangle —
+			 * gets the normal the ground carries there: the face normal on a flat or a concave edge and out of the cone of
+			 * the faces around a convex edge or a corner, its depths projected on it (base `correctInternalEdgeNormal()`,
+			 * EdgeContactTolerances). A body that rolls or slides over the ground is not kicked by the edge of the
+			 * triangle ahead of it.
+			 * @note The contacts of ONE ROUND body (a sphere, a point, a capsule) with the ground are moreover judged
+			 * TOGETHER (SurfaceContactFilter): a face contact is final at once; one on an edge or a corner waits in the
+			 * filter, which drops it when the body already rests on the face beside — a second contact placed on that
+			 * edge brakes a rolling ball (a solver reads its spin there). A BOX's manifold is always final at once: its
+			 * points are real supports, which the filter would drop.
 			 * @param modelA A reference to model A.
 			 * @param frameA A reference to A's world frame.
 			 * @param triangle A reference to the world ground triangle (its up side is the side of +Y).
+			 * @param surroundings A reference to what surrounds that triangle (GroundTriangleVisitor::onTriangle()).
 			 * @param margin The speculative margin added to A (m), >= 0.
+			 * @param filter A reference to the filter of this body's contacts with the ground: once every triangle was
+			 * visited, its flush() hands out the manifolds it kept.
+			 * @param key The value the filter gives back with this triangle's manifold.
 			 * @param manifold A reference to the manifold written (cleared first).
-			 * @return bool True when the inflated shape touches the triangle.
+			 * @return bool True when `manifold` is final and to be taken NOW; false when the inflated shape does not touch
+			 * the triangle, or when the filter keeps the manifold (of a round body) for its flush().
 			 */
 			[[nodiscard]]
-			static bool generateGround (const CollisionModelInterface & modelA, const Base::Math::CartesianFrame< float > & frameA, const Base::Math::Space3D::Triangle< float > & triangle, float margin, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
+			static bool generateGround (const CollisionModelInterface & modelA, const Base::Math::CartesianFrame< float > & frameA, const Base::Math::Space3D::Triangle< float > & triangle, const TriangleSurroundingsInterface & surroundings, float margin, SurfaceContactFilter & filter, uint64_t key, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
 
 			/**
 			 * @brief Generates the contacts of a collision model (A) and a HALF-SPACE (B): a wall of the scene's world box.
@@ -217,32 +233,57 @@ namespace EmEn::Physics
 			static bool capsuleContacts (const Base::Math::Space3D::Capsule< float > & capsule, const CollisionModelInterface & model, const Base::Math::CartesianFrame< float > & frame, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
 
 			/**
-			 * @brief Generates the contacts of a world capsule (A) and a ground triangle (B), one-sided as generateGround().
+			 * @brief Generates the contacts of a world capsule (A) and a ground triangle (B), one-sided as generateGround()
+			 * and judged with the capsule's other ground contacts as there.
 			 * @param capsule A reference to the world capsule.
 			 * @param triangle A reference to the world ground triangle.
+			 * @param surroundings A reference to what surrounds that triangle.
+			 * @param filter A reference to the filter of this capsule's contacts with the ground (flush() after the visit).
+			 * @param key The value the filter gives back with this triangle's manifold.
 			 * @param manifold A reference to the manifold written (cleared first), normal from A to B.
-			 * @return bool True when they overlap and the contact pushes the capsule up.
+			 * @return bool True when `manifold` is final and to be taken NOW; false when there is no contact that pushes the
+			 * capsule up, or when the filter keeps the manifold for its flush().
 			 */
 			[[nodiscard]]
-			static bool capsuleGroundContacts (const Base::Math::Space3D::Capsule< float > & capsule, const Base::Math::Space3D::Triangle< float > & triangle, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
+			static bool capsuleGroundContacts (const Base::Math::Space3D::Capsule< float > & capsule, const Base::Math::Space3D::Triangle< float > & triangle, const TriangleSurroundingsInterface & surroundings, SurfaceContactFilter & filter, uint64_t key, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
+
+			/**
+			 * @brief Filters a sweep's hit on a GROUND triangle: one-sided (a triangle met from under it, or edge-on, stops
+			 * nothing), its normal judged as generateGround() does (the face normal when the ground does not carry it).
+			 * @param triangle A reference to the world ground triangle hit.
+			 * @param surroundings A reference to what surrounds that triangle.
+			 * @param hit A reference to the hit (its normal may be replaced).
+			 * @return bool False when the hit does not hold the caster up (to ignore).
+			 */
+			[[nodiscard]]
+			static bool acceptGroundHit (const Base::Math::Space3D::Triangle< float > & triangle, const TriangleSurroundingsInterface & surroundings, Base::Math::Space3D::CastHit< float > & hit) noexcept;
 
 			/**
 			 * @brief Generates the contacts of a body (A) and ONE world triangle of a triangle-mesh model (B), P5.
-			 * @note One-sided unless two-sided (the front face only pushes a body out of its front); a contact on an
-			 * inactive (flat or concave) edge or vertex takes the face normal, so a body crossing two coplanar triangles
-			 * does not bump on their shared edge.
+			 * @note One-sided unless two-sided (the front face only pushes a body out of its front). A contact on an edge
+			 * or a corner gets the normal the mesh carries there — the face normal on an inactive (flat or concave) edge
+			 * and out of the cone of the faces around an active edge or a corner (base `correctInternalEdgeNormal()`,
+			 * EdgeContactTolerances): a body crossing two coplanar triangles does not bump on their shared edge, and a
+			 * body resting on a real convex edge keeps the edge's own normal.
+			 * @note As generateGround() does, the contacts of ONE ROUND body with ONE mesh are moreover judged TOGETHER
+			 * (SurfaceContactFilter): a face contact is final at once, one on an edge or a corner waits in the filter,
+			 * which drops it when the body already rests on the face beside and keeps a convex edge's contact once. A
+			 * BOX's manifold is always final at once.
 			 * @param model A reference to the body's collision model.
 			 * @param frame A reference to the body's world frame.
 			 * @param worldTriangle A reference to the world triangle (TriangleMeshCollisionModel::forEachWorldTriangle()).
 			 * @param faceNormal Its unit world front normal.
-			 * @param activeEdges Its active edge flags.
+			 * @param surroundings A reference to what surrounds that triangle, in world space.
 			 * @param twoSided Whether its back face collides too.
 			 * @param margin The speculative margin (m).
+			 * @param filter A reference to the filter of this body's contacts with this mesh (flush() after the visit).
+			 * @param key The value the filter gives back with this triangle's manifold.
 			 * @param manifold A reference to the manifold written, normal from A to B.
-			 * @return bool
+			 * @return bool True when `manifold` is final and to be taken NOW; false when there is no contact, or when the
+			 * filter keeps the manifold (of a round body) for its flush().
 			 */
 			[[nodiscard]]
-			static bool generateMeshTriangle (const CollisionModelInterface & model, const Base::Math::CartesianFrame< float > & frame, const Base::Math::Space3D::Triangle< float > & worldTriangle, const Base::Math::Vector< 3, float > & faceNormal, uint8_t activeEdges, bool twoSided, float margin, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
+			static bool generateMeshTriangle (const CollisionModelInterface & model, const Base::Math::CartesianFrame< float > & frame, const Base::Math::Space3D::Triangle< float > & worldTriangle, const Base::Math::Vector< 3, float > & faceNormal, const TriangleSurroundingsInterface & surroundings, bool twoSided, float margin, SurfaceContactFilter & filter, uint64_t key, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
 
 			/**
 			 * @brief Generates the contacts of a world capsule (A) and one world triangle of a mesh (B), as
@@ -250,25 +291,28 @@ namespace EmEn::Physics
 			 * @param capsule A reference to the world capsule.
 			 * @param worldTriangle A reference to the world triangle.
 			 * @param faceNormal Its unit world front normal.
-			 * @param activeEdges Its active edge flags.
+			 * @param surroundings A reference to what surrounds that triangle, in world space.
 			 * @param twoSided Whether its back face collides too.
+			 * @param filter A reference to the filter of this capsule's contacts with this mesh (flush() after the visit).
+			 * @param key The value the filter gives back with this triangle's manifold.
 			 * @param manifold A reference to the manifold written (cleared first), normal from A to B.
-			 * @return bool
+			 * @return bool True when `manifold` is final and to be taken NOW; false when there is no contact, or when the
+			 * filter keeps the manifold for its flush().
 			 */
 			[[nodiscard]]
-			static bool capsuleMeshTriangleContacts (const Base::Math::Space3D::Capsule< float > & capsule, const Base::Math::Space3D::Triangle< float > & worldTriangle, const Base::Math::Vector< 3, float > & faceNormal, uint8_t activeEdges, bool twoSided, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
+			static bool capsuleMeshTriangleContacts (const Base::Math::Space3D::Capsule< float > & capsule, const Base::Math::Space3D::Triangle< float > & worldTriangle, const Base::Math::Vector< 3, float > & faceNormal, const TriangleSurroundingsInterface & surroundings, bool twoSided, SurfaceContactFilter & filter, uint64_t key, Base::Math::Space3D::ContactManifold< float > & manifold) noexcept;
 
 			/**
-			 * @brief Filters a sweep's hit on a mesh triangle: one-sided unless two-sided, its normal corrected on an
-			 * inactive edge or vertex (the face normal).
+			 * @brief Filters a sweep's hit on a mesh triangle: one-sided unless two-sided, its normal judged as
+			 * generateMeshTriangle() does (the face normal when the mesh does not carry it).
 			 * @param worldTriangle A reference to the world triangle hit.
 			 * @param faceNormal Its unit world front normal.
-			 * @param activeEdges Its active edge flags.
+			 * @param surroundings A reference to what surrounds that triangle, in world space.
 			 * @param twoSided Whether its back face collides too.
 			 * @param hit A reference to the hit (its normal may be replaced).
 			 * @return bool False when the hit is on the back of a one-sided triangle (to ignore).
 			 */
 			[[nodiscard]]
-			static bool acceptMeshHit (const Base::Math::Space3D::Triangle< float > & worldTriangle, const Base::Math::Vector< 3, float > & faceNormal, uint8_t activeEdges, bool twoSided, Base::Math::Space3D::CastHit< float > & hit) noexcept;
+			static bool acceptMeshHit (const Base::Math::Space3D::Triangle< float > & worldTriangle, const Base::Math::Vector< 3, float > & faceNormal, const TriangleSurroundingsInterface & surroundings, bool twoSided, Base::Math::Space3D::CastHit< float > & hit) noexcept;
 	};
 }

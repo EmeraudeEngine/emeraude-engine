@@ -80,6 +80,7 @@
 #include "Physics/PointCollisionModel.hpp"
 #include "Physics/SoftStepSolver.hpp"
 #include "Physics/TriangleMeshCollisionModel.hpp"
+#include "Physics/TriangleSurroundingsInterface.hpp"
 #include "Physics/Vehicle.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/GroundLevelInterface.hpp"
@@ -254,7 +255,7 @@ namespace EmEn::Scenes
 				}
 
 				void
-				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/) noexcept override
+				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/, const TriangleSurroundingsInterface & /*surroundings*/) noexcept override
 				{
 					/* The first triangle in the grid order: deterministic for a centre on a shared edge. */
 					if ( !m_found && NarrowPhase::heightOverGround(m_model, m_frame, triangle, m_height, m_normal) )
@@ -324,21 +325,47 @@ namespace EmEn::Scenes
 				}
 
 				void
-				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t featureId) noexcept override
+				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t featureId, const TriangleSurroundingsInterface & surroundings) noexcept override
 				{
-					/* One-sided (NarrowPhase::generateGround()). */
-					if ( NarrowPhase::generateGround(m_model, m_frame, triangle, SoftStepSolver::SpeculativeMargin, m_contact) )
+					/* The sub key tells the triangles apart. */
+					const auto key = static_cast< uint64_t >(featureId) + 1;
+
+					/* One-sided; a face contact is final, any other waits in the filter (NarrowPhase::generateGround()). */
+					if ( NarrowPhase::generateGround(m_model, m_frame, triangle, surroundings, SoftStepSolver::SpeculativeMargin, m_filter, key, m_contact) )
 					{
-						/* A = the body, B = the static world; the sub key tells the triangles apart. */
-						appendManifold(m_contact, m_bodyIndex, 0, m_creationNumber, GroundKey, static_cast< uint64_t >(featureId) + 1, m_surface, m_manifolds);
+						this->append(m_contact, key);
 					}
+				}
+
+				/**
+				 * @brief Ends the visit: the contacts the filter kept — on an edge or a corner that no face contact of
+				 * this body covers — become manifolds, after the face contacts.
+				 * @warning To call once the ground's triangles were visited: until then those contacts are not in.
+				 */
+				void
+				finish () noexcept
+				{
+					m_filter.flush([this] (const Space3D::ContactManifold< float > & kept, const uint64_t & key) {
+						this->append(kept, key);
+					});
 				}
 
 			private:
 
+				/**
+				 * @brief Appends a manifold of the body (A) with the static world (B).
+				 */
+				void
+				append (const Space3D::ContactManifold< float > & contact, uint64_t key) noexcept
+				{
+					appendManifold(contact, m_bodyIndex, 0, m_creationNumber, GroundKey, key, m_surface, m_manifolds);
+				}
+
 				const CollisionModelInterface & m_model;
 				const CartesianFrame< float > & m_frame;
 				std::vector< SoftStepSolver::Manifold > & m_manifolds;
+				/* The body's contacts with the ground, judged together. */
+				SurfaceContactFilter m_filter{EdgeContactTolerances};
 				Space3D::ContactManifold< float > m_contact;
 				uint64_t m_creationNumber;
 				uint32_t m_bodyIndex;
@@ -363,14 +390,15 @@ namespace EmEn::Scenes
 				}
 
 				void
-				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/) noexcept override
+				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/, const TriangleSurroundingsInterface & surroundings) noexcept override
 				{
 					Space3D::CastHit< float > hit;
 
-					/* The ground is solid below (its normal up), and the wheel only takes a contact its suspension faces
+					/* The ground is solid below (its normal up) and answers with the normal it carries at the contact
+					 * (NarrowPhase::acceptGroundHit()); of that normal, the wheel only takes a contact its suspension faces
 					 * (VehicleSettings::maxSlopeAngle). */
-					if ( !Space3D::castSphere(m_sphere, m_motion, triangle, hit) || hit.normal()[Y] <= 0.0F ||
-						Vector< 3, float >::dotProduct(hit.normal(), m_wheelUp) < m_minimumCosine || (m_found && hit.fraction() >= m_hit.fraction()) )
+					if ( !Space3D::castSphere(m_sphere, m_motion, triangle, hit) || (m_found && hit.fraction() >= m_hit.fraction()) ||
+						!NarrowPhase::acceptGroundHit(triangle, surroundings, hit) || Vector< 3, float >::dotProduct(hit.normal(), m_wheelUp) < m_minimumCosine )
 					{
 						return;
 					}
@@ -436,25 +464,23 @@ namespace EmEn::Scenes
 				}
 
 				void
-				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/) noexcept override
+				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/, const TriangleSurroundingsInterface & surroundings) noexcept override
 				{
 					Space3D::CastHit< float > hit;
 
 					/* Touching at the start is the contacts' business, not a crossing; and the ground is one-sided: a triangle
 					 * met from UNDER it stops nothing (the recovery, step 1b, lifts a body under the ground). Without the
 					 * second rule a ball stopped every step by a triangle the contacts ignored stayed frozen while gravity
-					 * kept adding to its velocity — 110 m/s after 25 s. */
-					if ( !NarrowPhase::sweepCore(m_model, m_frame, m_motion, triangle, hit) || hit.startedInside() || hit.normal()[Y] <= 0.0F )
+					 * kept adding to its velocity — 110 m/s after 25 s. The hit then takes the normal the ground carries
+					 * there (NarrowPhase::acceptGroundHit(), as the contacts do). */
+					if ( !NarrowPhase::sweepCore(m_model, m_frame, m_motion, triangle, hit) || hit.startedInside() || !(hit.fraction() < m_earliest) || !NarrowPhase::acceptGroundHit(triangle, surroundings, hit) )
 					{
 						return;
 					}
 
-					if ( hit.fraction() < m_earliest )
-					{
-						m_earliest = hit.fraction();
-						m_normal = hit.normal();
-						m_point = hit.point();
-					}
+					m_earliest = hit.fraction();
+					m_normal = hit.normal();
+					m_point = hit.point();
 				}
 
 				/**
@@ -560,11 +586,11 @@ namespace EmEn::Scenes
 								}
 
 								void
-								onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/) noexcept override
+								onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/, const TriangleSurroundingsInterface & surroundings) noexcept override
 								{
 									Space3D::CastHit< float > cast;
 
-									if ( !NarrowPhase::sweepCapsule(m_caster, m_move, triangle, cast) || cast.startedInside() || cast.normal()[Y] <= 0.0F || cast.fraction() >= m_result.fraction )
+									if ( !NarrowPhase::sweepCapsule(m_caster, m_move, triangle, cast) || cast.startedInside() || cast.fraction() >= m_result.fraction || !NarrowPhase::acceptGroundHit(triangle, surroundings, cast) )
 									{
 										return;
 									}
@@ -616,7 +642,7 @@ namespace EmEn::Scenes
 							const auto & mesh = static_cast< const TriangleMeshCollisionModel & >(*entity->collisionModel());
 							bool met = false;
 
-							mesh.forEachWorldTriangle(frame, region, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, uint8_t activeEdges) {
+							mesh.forEachWorldTriangle(frame, region, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, const TriangleSurroundingsInterface & surroundings) {
 								Space3D::CastHit< float > candidate;
 
 								if ( !NarrowPhase::sweepCapsule(capsule, motion, triangle, candidate) || candidate.startedInside() || candidate.fraction() >= hit.fraction || (met && candidate.fraction() >= cast.fraction()) )
@@ -624,7 +650,7 @@ namespace EmEn::Scenes
 									return;
 								}
 
-								if ( NarrowPhase::acceptMeshHit(triangle, faceNormal, activeEdges, mesh.isTwoSided(), candidate) )
+								if ( NarrowPhase::acceptMeshHit(triangle, faceNormal, surroundings, mesh.isTwoSided(), candidate) )
 								{
 									cast = candidate;
 									met = true;
@@ -686,24 +712,39 @@ namespace EmEn::Scenes
 								}
 
 								void
-								onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/) noexcept override
+								onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/, const TriangleSurroundingsInterface & surroundings) noexcept override
 								{
 									Space3D::ContactManifold< float > manifold;
 
-									if ( NarrowPhase::capsuleGroundContacts(m_caster, triangle, manifold) )
+									if ( NarrowPhase::capsuleGroundContacts(m_caster, triangle, surroundings, m_filter, 0, manifold) )
 									{
 										m_onContact(manifold);
 									}
+								}
+
+								/**
+								 * @brief Ends the visit: the contacts the filter kept are applied, after the face contacts.
+								 */
+								void
+								finish () noexcept
+								{
+									m_filter.flush([this] (const Space3D::ContactManifold< float > & kept, const uint64_t & /*key*/) {
+										m_onContact(kept);
+									});
 								}
 
 							private:
 
 								const Space3D::Capsule< float > & m_caster;
 								const decltype(apply) & m_onContact;
+								/* The capsule's contacts with the ground, judged together. */
+								SurfaceContactFilter m_filter{EdgeContactTolerances};
 						};
 
 						Overlap visitor{capsule, apply};
 						static_cast< void >(m_ground->visitTriangles(region, visitor));
+
+						visitor.finish();
 					}
 
 					for ( size_t index = 0; index < m_entities.size(); ++index )
@@ -733,12 +774,18 @@ namespace EmEn::Scenes
 						if ( entity->collisionModel()->modelType() == CollisionModelType::TriangleMesh )
 						{
 							const auto & mesh = static_cast< const TriangleMeshCollisionModel & >(*entity->collisionModel());
+							/* The capsule's contacts with THIS mesh, judged together. */
+							SurfaceContactFilter filter{EdgeContactTolerances};
 
-							mesh.forEachWorldTriangle(frame, region, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, uint8_t activeEdges) {
-								if ( NarrowPhase::capsuleMeshTriangleContacts(capsule, triangle, faceNormal, activeEdges, mesh.isTwoSided(), contact) )
+							mesh.forEachWorldTriangle(frame, region, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, const TriangleSurroundingsInterface & surroundings) {
+								if ( NarrowPhase::capsuleMeshTriangleContacts(capsule, triangle, faceNormal, surroundings, mesh.isTwoSided(), filter, 0, contact) )
 								{
 									apply(contact);
 								}
+							});
+
+							filter.flush([&apply] (const Space3D::ContactManifold< float > & kept, const uint64_t & /*key*/) {
+								apply(kept);
 							});
 						}
 						else if ( NarrowPhase::capsuleContacts(capsule, *entity->collisionModel(), frame, contact) )
@@ -982,7 +1029,7 @@ namespace EmEn::Scenes
 					if ( const auto * mesh = model->asTriangleMesh(); mesh != nullptr )
 					{
 						/* Its front faces only, as for a body — unless the mesh is two-sided. */
-						mesh->forEachWorldTriangle(candidate.frame, m_region, [this, mesh, &candidate] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, uint8_t /*activeEdges*/) {
+						mesh->forEachWorldTriangle(candidate.frame, m_region, [this, mesh, &candidate] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, const TriangleSurroundingsInterface & /*surroundings*/) {
 							this->meetTriangle(triangle, faceNormal, mesh->isTwoSided(), candidate.entity);
 						});
 
@@ -1046,7 +1093,7 @@ namespace EmEn::Scenes
 				}
 
 				void
-				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/) noexcept override
+				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t /*featureId*/, const TriangleSurroundingsInterface & /*surroundings*/) noexcept override
 				{
 					const auto faceNormal = Vector< 3, float >::crossProduct(triangle.pointB() - triangle.pointA(), triangle.pointC() - triangle.pointA());
 
@@ -1444,10 +1491,12 @@ namespace EmEn::Scenes
 					{
 						const auto & mesh = static_cast< const TriangleMeshCollisionModel & >(*model);
 
-						mesh.forEachWorldTriangle(obstacleFrame, swept, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, uint8_t activeEdges) {
+						mesh.forEachWorldTriangle(obstacleFrame, swept, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, const TriangleSurroundingsInterface & surroundings) {
 							Space3D::CastHit< float > triangleHit;
 
-							if ( NarrowPhase::sweepCapsule(caster, motion, triangle, triangleHit) && Vector< 3, float >::dotProduct(triangleHit.normal(), up) >= minimumCosine && (!met || triangleHit.fraction() < candidate.fraction()) && NarrowPhase::acceptMeshHit(triangle, faceNormal, activeEdges, mesh.isTwoSided(), triangleHit) )
+							/* The slope limit judges the normal the mesh carries at the contact (acceptMeshHit() may replace
+							 * the cast's own by the face normal), as on the ground. */
+							if ( NarrowPhase::sweepCapsule(caster, motion, triangle, triangleHit) && (!met || triangleHit.fraction() < candidate.fraction()) && NarrowPhase::acceptMeshHit(triangle, faceNormal, surroundings, mesh.isTwoSided(), triangleHit) && Vector< 3, float >::dotProduct(triangleHit.normal(), up) >= minimumCosine )
 							{
 								candidate = triangleHit;
 								met = true;
@@ -1641,21 +1690,34 @@ namespace EmEn::Scenes
 				const auto bounds = bodyModel->getAABB(bodyFrame);
 				const Vector< 3, float > margin{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin};
 				bool touched = false;
+				/* The body's contacts with THIS mesh, judged together. */
+				SurfaceContactFilter filter{EdgeContactTolerances};
 
-				mesh.forEachWorldTriangle(meshFrame, Space3D::AACuboid< float >{bounds.maximum() + margin, bounds.minimum() - margin}, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t triangleIndex, uint8_t activeEdges) {
-					if ( !NarrowPhase::generateMeshTriangle(*bodyModel, bodyFrame, triangle, faceNormal, activeEdges, mesh.isTwoSided(), SpeculativeContactMargin, contact) )
-					{
-						return;
-					}
-
-					/* The manifold goes from A to B: from the body to the mesh, flipped when the mesh is A. */
+				/* The generators answer from the body to the mesh: the manifold goes from A to B, flipped when the mesh is A. */
+				const auto take = [&] (Space3D::ContactManifold< float > taken, uint64_t key) {
 					if ( meshA )
 					{
-						contact.flip();
+						taken.flip();
 					}
 
 					touched = true;
-					appendManifold(contact, indexA, indexB, first->creationNumber(), second->creationNumber(), static_cast< uint64_t >(triangleIndex) + 1, surface, manifolds);
+					appendManifold(taken, indexA, indexB, first->creationNumber(), second->creationNumber(), key, surface, manifolds);
+				};
+
+				mesh.forEachWorldTriangle(meshFrame, Space3D::AACuboid< float >{bounds.maximum() + margin, bounds.minimum() - margin}, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t triangleIndex, const TriangleSurroundingsInterface & surroundings) {
+					/* The sub key tells the triangles apart. */
+					const auto key = static_cast< uint64_t >(triangleIndex) + 1;
+
+					/* A face contact is final; any other waits in the filter (NarrowPhase::generateMeshTriangle()). */
+					if ( NarrowPhase::generateMeshTriangle(*bodyModel, bodyFrame, triangle, faceNormal, surroundings, mesh.isTwoSided(), SpeculativeContactMargin, filter, key, contact) )
+					{
+						take(contact, key);
+					}
+				});
+
+				/* The contacts on an edge or a corner that no face contact of this body covers, after the face contacts. */
+				filter.flush([&take] (const Space3D::ContactManifold< float > & kept, const uint64_t & key) {
+					take(kept, key);
 				});
 
 				if ( !touched )
@@ -1764,6 +1826,8 @@ namespace EmEn::Scenes
 				GroundContactCollector collector{*model, frame, static_cast< uint32_t >(index), entity->creationNumber(), ContactProperties::combine(entity->contactProperties(), groundSurface), manifolds};
 
 				static_cast< void >(m_groundLevel->visitTriangles(region, collector));
+
+				collector.finish();
 			}
 		}
 
@@ -2005,10 +2069,10 @@ namespace EmEn::Scenes
 					/* A mesh: its earliest front-face hit (P5). */
 					const auto & mesh = static_cast< const TriangleMeshCollisionModel & >(*obstacle.model);
 
-					mesh.forEachWorldTriangle(obstacle.frame, sweptBounds, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, uint8_t activeEdges) {
+					mesh.forEachWorldTriangle(obstacle.frame, sweptBounds, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, const TriangleSurroundingsInterface & surroundings) {
 						Space3D::CastHit< float > candidate;
 
-						if ( NarrowPhase::sweepCore(*model, frame, motion, triangle, candidate) && !candidate.startedInside() && candidate.fraction() < earliest && NarrowPhase::acceptMeshHit(triangle, faceNormal, activeEdges, mesh.isTwoSided(), candidate) )
+						if ( NarrowPhase::sweepCore(*model, frame, motion, triangle, candidate) && !candidate.startedInside() && candidate.fraction() < earliest && NarrowPhase::acceptMeshHit(triangle, faceNormal, surroundings, mesh.isTwoSided(), candidate) )
 						{
 							earliest = candidate.fraction();
 							normal = candidate.normal();

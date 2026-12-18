@@ -278,7 +278,8 @@ idea in the `docs/todo/` of the repository that must change (ids in § 4).
   engine `Physics::TriangleMeshCollisionModel` + `Toolkit::generateTriangleMeshInstance()`, ROW 7 of the bench
   (`subsystems/physics/18-triangle-mesh-statics.md`): a box crosses 288 coplanar triangles with y exactly constant, a
   mesh ramp = a box ramp to the cycle, mesh stairs climbed, one-sided and two-sided panels as expected, an 80 m/s ball
-  stopped by a zero-thickness mesh panel. Found on the way: `ground-kicks-fast-rolling-ball` (the flat ground).
+  stopped by a zero-thickness mesh panel. Found on the way: the flat ground kicked that ball as it rolled back —
+  the internal edges of the ground, fixed 2026-12-18 (`subsystems/physics/21-internal-edges.md`).
 - **P5 ACCEPTED on macOS M2** (2026-10-02, base `daea2d6`, engine `d4f38cfe`, alpha `1493e92f`): 2282 base tests (13/13
   mesh); bench 40 stations, run 2 = run 1 = a third run, 0 differing; ROW 7 = Linux (MeshSlider y 1.0000 all along,
   mesh ramp max y 3.0966, stairs 1.5100, UpBall apex 4.2463, UpBallTwo 2.4990, the bullet stopped at x 74.495); the old

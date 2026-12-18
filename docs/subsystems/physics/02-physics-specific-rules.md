@@ -28,7 +28,8 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    `Physics::NarrowPhase::generate()` → a base `Space3D::ContactManifold` (normal A → B). A sleeping body touched by an
    active one — or by a MOVING kinematic one (a platform, a character, faster than 1 mm/s) — wakes; the rest of its
    island wakes at step 1c of the next step. A body ↔ TRIANGLE MESH pair gives one manifold per triangle met
-   (one-sided, internal edges corrected — `18-triangle-mesh-statics.md`).
+   (one-sided — `18-triangle-mesh-statics.md`), each judged on the surface it belongs to: the internal-edge rule,
+   `21-internal-edges.md` (2026-12-18; a round body's manifolds on one mesh are judged together, so fewer may come out).
    A pair of two members of the STATIC WORLD (no collision model, or not movable: index 0) is skipped BEFORE its two
    body-index lookups, and a sector holding nothing else is skipped whole — such a pair never yielded anything (the
    active test returned), the other pairs keep their order (2026-10-28). `city` at side 128 (2669 static meshes) spent
@@ -43,6 +44,13 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
 3. **Ground**: `GroundLevelInterface::visitTriangles()` under every active body — its RENDERED triangles, one manifold
    per triangle (keys: creation number, `GroundKey`, triangle feature id + 1), through
    `NarrowPhase::generateGround()`: ONE-SIDED — a manifold whose normal would push the body down is dropped.
+   Each triangle comes with its SURROUNDINGS (`GroundTriangleVisitor::onTriangle(triangle, featureId, surroundings)`)
+   and its manifold is judged on the surface (2026-12-18, `21-internal-edges.md`): a normal the surface does not
+   carry at that point — the near edge of the triangle AHEAD of a rolling or sliding body — becomes the face normal,
+   and a ROUND body's manifolds are judged together (`GroundContactCollector`'s filter, flushed after the visit): the
+   edge contact beside the face the body rests on is dropped. ⚠️ Until then nothing was done: on FLAT ground a ball
+   rolling at 5 m/s was kicked, braked and deflected at the cell sides, and a box sliding from 8 m/s stopped after
+   5.6 m instead of 23 m (`21-internal-edges.md` § Measured).
 3b. **The world box** (2026-12-16, owner decision): its six walls are HALF-SPACES of the static world, met by the
    solver like the ground — `NarrowPhase::generateHalfSpace()` (base `Contacts/HalfSpace.hpp`) for every active body
    whose world box comes within the speculative margin of a wall (keys: creation number, `BoundaryKey`, wall 1-6); the
@@ -72,11 +80,17 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    `ContactProperties::combine()` — friction = √(μA μB), restitution = max(eA, eB), rolling resistance = max; the
    ground's and the walls' default contact is μ 1, e 0 (doc 20). The rolling resistance is solved per manifold after
    its points (doc 20 § The rolling resistance).
+   ⚠️ **A point's separation is followed through the sub-steps with its anchor TURNED with its body**
+   (`SoftStepSolver::solveContacts()`): right for a box's corner, wrong for a ball, whose lowest point does not move
+   when it spins. A rolling ball's contact reads as separated in the last sub-steps and the ball rides under its
+   height at rest — 3.6 mm at 5 m/s, 28 mm at 40 m/s (measured 2026-12-18, a 0.5 m ball) — ending every cycle with a
+   vertical velocity that is not 0. OPEN: item `rolling-ball-rides-lower-with-its-spin`.
 4b. **Continuous collision** (P5, 2026-10-02): a dynamic body that moved more than half its core size in the step
    (`NarrowPhase::coreRadius()`: a sphere's or a capsule's radius, a box's smallest half extent, 0 for a point) sweeps
    ITSELF along its motion (`NarrowPhase::sweepCore()`: a sphere, a capsule, a point's ray, a BOX by its faces, edges
    and corners — base `castBox()`, GJK, decision 14) against the ground triangles (one-sided: a triangle met from under
-   it stops nothing), the static, kinematic and sleeping bodies, and the OTHER DYNAMIC BODIES at their end-of-step pose
+   it stops nothing; the hit's normal is the one the surface carries there — `NarrowPhase::acceptGroundHit()`,
+   `acceptMeshHit()` for a mesh, `21-internal-edges.md`), the static, kinematic and sleeping bodies, and the OTHER DYNAMIC BODIES at their end-of-step pose
    (translated; decision 14, Box2D v3's "bullet" method for every fast body — found through a one-axis sweep and prune
    along X, a total order). ONLY A CROSSING is stopped — the body's centre ending the step on the far side of the surface
    met: it is put back 5 mm short of the contact and its approaching velocity bounces off the hit normal with the pair's
@@ -101,8 +115,10 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    each manifold's own normal, a box meeting a thin FACETED shape (an octagonal lamp post: FACET normals at its convex
    edges, the internal-edge correction) read 2.9 m/s out of a 7.5 m/s dead stop — a car's crash was silent depending
    on the facet met (projet-alpha, city). After: 7.6 / 6.5 / 7.6 / 7.0 m/s reported for 7.5 / 6.4 / 7.5 / 7.0 m/s at
-   four lateral offsets. The motion is unchanged: only the reported speed. The contact normal itself stays the facet's
-   at a convex edge: engine item `mesh-convex-edge-contact-normal`.
+   four lateral offsets. The motion is unchanged: only the reported speed. Since 2026-12-18 the two triangles that
+   OWN the facing edge keep the box's normal (`21-internal-edges.md`); the same facets' other triangles still answer
+   their facet normal, so the measure per pair stays necessary — what is left of engine item
+   `mesh-convex-edge-contact-normal`, blocked by `per-triangle-manifolds-not-reduced-per-pair`.
 8. **Islands and sleep** (P5, decision 13): a union-find over the step's contacts links the awake dynamic bodies (the
    static world and the kinematic bodies do not link), rebuilt EVERY step (Jolt's `IslandBuilder`, Bullet's
    `btSimulationIslandManager`). A body is slow below 5 cm/s and 0.05 rad/s; an island whose bodies have ALL been slow

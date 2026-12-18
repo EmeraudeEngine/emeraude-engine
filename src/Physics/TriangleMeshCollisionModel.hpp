@@ -33,11 +33,13 @@
 
 /* Local inclusions for inheritances. */
 #include "CollisionModelInterface.hpp"
+#include "TriangleSurroundingsInterface.hpp"
 
 /* Local inclusions for usages. */
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Space3D/AACuboid.hpp"
+#include "Math/Space3D/Contacts/InternalEdge.hpp"
 #include "Math/Space3D/Triangle.hpp"
 #include "Math/Space3D/TriangleMesh.hpp"
 #include "VertexFactory/Shape.hpp"
@@ -60,8 +62,8 @@ namespace EmEn::Physics
 	{
 		public:
 
-			/** @brief Jolt's default: a convex edge under 5° is flat (inactive). */
-			static constexpr float DefaultActiveEdgeCosine{0.99619470F};
+			/** @brief A convex edge under 5° is flat (inactive): Physics::ActiveEdgeCosine, what a ground applies too. */
+			static constexpr float DefaultActiveEdgeCosine{ActiveEdgeCosine};
 
 			/** @brief The bounds are thickened by this much (m) on each side: a flat mesh has a valid box. */
 			static constexpr float BoundsPadding{0.001F};
@@ -200,7 +202,8 @@ namespace EmEn::Physics
 			/**
 			 * @brief Calls a function with every triangle, IN WORLD SPACE, whose bounds may overlap a world box.
 			 * @tparam function_t A callable taking (const Triangle< float > & worldTriangle, const Vector< 3, float > &
-			 * worldFaceNormal, uint32_t triangleIndex, uint8_t activeEdges).
+			 * worldFaceNormal, uint32_t triangleIndex, const TriangleSurroundingsInterface & surroundings): what surrounds
+			 * that triangle in world space (its active edges, its neighbours), valid during the call only.
 			 * @param worldFrame The entity's world frame.
 			 * @param worldRegion The world box.
 			 * @param function The callable.
@@ -238,7 +241,7 @@ namespace EmEn::Physics
 						normal = -normal;
 					}
 
-					function(world, normal, index, m_mesh->activeEdges(index));
+					function(world, normal, index, WorldSurroundings{*m_mesh, transform, index});
 				});
 			}
 
@@ -268,6 +271,82 @@ namespace EmEn::Physics
 
 				/** @brief The local box enclosing a world box (its 8 corners taken back). */
 				void localBounds (const Base::Math::Vector< 3, float > & worldMinimum, const Base::Math::Vector< 3, float > & worldMaximum, Base::Math::Vector< 3, float > & localMinimum, Base::Math::Vector< 3, float > & localMaximum) const noexcept;
+			};
+
+			/**
+			 * @brief What surrounds one triangle of the mesh, IN WORLD SPACE: the mesh's own answers taken through the
+			 * entity's frame (forEachWorldTriangle()).
+			 * @note The active edge flags are those the mesh was built with, in its own space: a non-uniform scaling
+			 * changes the angle between two faces, not their flag. A mirroring frame keeps them (it keeps convexity).
+			 */
+			class WorldSurroundings final : public TriangleSurroundingsInterface
+			{
+				public:
+
+					/**
+					 * @brief Constructs the surroundings of a triangle.
+					 * @pre triangleIndex < mesh.triangleCount().
+					 * @param mesh A reference to the mesh; it outlives this.
+					 * @param transform A reference to the entity's frame; it outlives this.
+					 * @param triangleIndex The triangle.
+					 */
+					WorldSurroundings (const Base::Math::Space3D::TriangleMesh< float > & mesh, const WorldTransform & transform, uint32_t triangleIndex) noexcept
+						: m_mesh{&mesh},
+						m_transform{&transform},
+						m_triangleIndex{triangleIndex}
+					{
+
+					}
+
+					/** @copydoc TriangleSurroundingsInterface::isEdgeActive() */
+					[[nodiscard]]
+					bool
+					isEdgeActive (uint32_t edge) const noexcept override
+					{
+						return m_mesh->isEdgeActive(m_triangleIndex, edge);
+					}
+
+					/** @copydoc TriangleSurroundingsInterface::apexAcross() */
+					[[nodiscard]]
+					bool
+					apexAcross (uint32_t edge, Base::Math::Vector< 3, float > & apex) const noexcept override
+					{
+						Base::Math::Vector< 3, float > local;
+
+						if ( !m_mesh->apexAcross(m_triangleIndex, edge, local) )
+						{
+							return false;
+						}
+
+						apex = m_transform->toWorld(local);
+
+						return true;
+					}
+
+					/** @copydoc TriangleSurroundingsInterface::fanAround() */
+					[[nodiscard]]
+					bool
+					fanAround (uint32_t corner, Base::Math::Space3D::InternalEdge::Fan< float > & fan) const noexcept override
+					{
+						if ( !m_mesh->fanAround(m_triangleIndex, corner, fan) )
+						{
+							return false;
+						}
+
+						for ( auto & vertex : fan )
+						{
+							vertex = m_transform->toWorld(vertex);
+						}
+
+						return true;
+					}
+
+				private:
+
+					/* NOTE: Non-owning: the mesh and the frame of the visit that hands this out. */
+					const Base::Math::Space3D::TriangleMesh< float > * m_mesh;
+					const WorldTransform * m_transform;
+					uint32_t m_triangleIndex;
 			};
 
 			std::shared_ptr< const Base::Math::Space3D::TriangleMesh< float > > m_mesh;

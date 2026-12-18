@@ -381,6 +381,7 @@
 #include "Physics/SoftStepSolver.hpp"
 #include "Physics/SphereCollisionModel.hpp"
 #include "Physics/TriangleMeshCollisionModel.hpp"
+#include "Physics/TriangleSurroundingsInterface.hpp"
 #include "Physics/Vehicle.hpp"
 #include "PlatformManager.hpp"
 #include "PlatformSpecific/Desktop/Commands.hpp"

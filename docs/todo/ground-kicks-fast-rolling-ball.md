@@ -1,32 +1,36 @@
 ---
 id: ground-kicks-fast-rolling-ball
-title: A ball rolling fast on the flat ground is kicked upward at some points (ghost contacts?)
-status: open
+title: A ball rolling fast on the flat ground is kicked upward — fixed on Linux, to validate on Windows and macOS
+status: in-progress
 priority: high
 scope: Scenes/Scene.physics.cpp (ground contacts, continuous pass), Physics/NarrowPhase
 opened: 2026-10-02
 tags: [physics, physics-overhaul, ground]
 ---
 
-# A ball rolling fast on the flat ground is kicked upward at some points (ghost contacts?)
+# A ball rolling fast on the flat ground is kicked upward — fixed on Linux, to validate on Windows and macOS
 
 ## Why
 
-Seen on `collision-debug`'s `BenchMeshBullet` (P5, 2026-10-02): after its bounce off the mesh wall, the 0.5 m ball rolls
-back on the FLAT pavement ground at −37 m/s along z = 26, and is kicked upward three times where nothing stands — cycle
-26 at x 61.6 (vy −0.08 → +5.96, vx −37 → −29.9), cycle 102 at x 24.0 (vy +4.69), cycle 161 at x 4.5 — and drifts in z
-(26 → 29.8). `BenchBulletBall`, rolling back at the same speed along z = −91 after its bounce off the box wall, is never
-kicked. Deterministic (the same cycles in every run). Not the mesh: the wall hit itself is clean (stopped at x 74.495).
+Seen on the testbed's `collision-debug` (`BenchMeshBullet`, 2026-10-02): after its bounce off a mesh wall, a 0.5 m ball
+coming back along the FLAT ground at 37 m/s was kicked upward where nothing stands (+4.69 m/s at scene cycle 102) and
+drifted 3.8 m off its lane.
+
+**The cause and the fix (2026-12-18)**: the ground is met triangle by triangle, and the triangle ahead of the ball
+answered at its near edge with a normal leaning back — a ghost contact. Every site that meets a triangle of the ground
+(and of a mesh) now judges the contact against the triangle's surroundings; a round body's contacts with one surface
+are judged together and the ghost is dropped. The mechanism, the sites, the measurements and the traps:
+[`../subsystems/physics/21-internal-edges.md`](../subsystems/physics/21-internal-edges.md); the run:
+[`../rundb/2026-12-18-rtx-3070-ti-internal-edges-bench-before-after.md`](../rundb/2026-12-18-rtx-3070-ti-internal-edges-bench-before-after.md).
+On Linux the ball is never kicked again and keeps its lane to the bit; a ball rolling at 5 m/s keeps its speed and its
+height over 184 m; a box sliding from 8 m/s stops after 23.06 m (theory 23.07 m).
 
 ## What remains
 
-- [ ] Find the source: a speculative contact with the ground triangle AHEAD whose closest feature is its near edge (a
-  leaning normal: the classic internal-edge ghost contact; the ground has no active-edge flags), or the continuous pass
-  (step 4b) meeting a ground edge with a leaning normal, or the ground recovery (1b). Record the manifolds of those
-  cycles (which triangles, which normals).
-- [ ] If it is the edges: give the ground's contacts the triangle mesh's correction (`Space3D::TriangleMesh::
-  correctInternalEdgeNormal()`), the ground's edges inactive where flat — decide with the owner what a convex ridge does.
+- [ ] Windows (MSVC) and macOS (AppleClang) have not compiled this code: builds without a warning, the base suite, the
+  physics bench identical BY CYCLE to the Linux run on the 58 stations, the `city` replay file recorded on Linux
+  replayed to the same digests. Then delete this file.
 
 ## References
 
-- Engine `docs/subsystems/physics/18-triangle-mesh-statics.md` (the active edges), `docs/physics-overhaul.md` § 1b (P5).
+- `docs/subsystems/physics/21-internal-edges.md` holds everything that must survive this item.

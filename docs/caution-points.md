@@ -5987,6 +5987,34 @@ II, CP.20); the callers write `const auto deviceLock = device->lockAccess();`. A
 >   `BenchFastBall` / `BenchFastBox` (`collision-debug`, 95 m drops).
 > - A wall or a thin solid still tunnels at those speeds: continuous collision is P5 (`physics-continuous-collision`).
 
+### Physics: a surface is met TRIANGLE BY TRIANGLE — the triangle ahead answers at its near edge, a ghost contact (fixed 2026-12-18)
+
+> [!CAUTION]
+> A triangle answers a body as if it stood alone. For the triangle AHEAD of a rolling or sliding body the closest
+> feature is its near edge, with a normal leaning back against the motion: on a flat run of triangles nothing stands
+> there. Symptoms, on FLAT ground: a ball rolling at 5 m/s kicked upward 50 times, braked to 1.5 m/s and 16 m off its
+> lane; a box sliding from 8 m/s stopped after 5.6 m instead of 23 m, pushed 4.6 m aside; a ball without spin
+> bouncing over a grid line thrown sideways at its second bounce (+0.96 m/s on X and on Z); a small box landing
+> at 1.8 m/s stopped dead and thrown up.
+> - Fix: every site that meets a triangle of the ground or of a mesh hands the triangle's SURROUNDINGS to the
+>   internal-edge rule (`Physics::TriangleSurroundingsInterface`; the five sites, the measurements and the comparison
+>   with other engines: [`subsystems/physics/21-internal-edges.md`](subsystems/physics/21-internal-edges.md)).
+> - ⚠️ **Replacing the normal is not enough for a ball**: the contact keeps its POINT, up to 14 cm ahead of the
+>   centre of a 0.5 m ball; with the face normal there, the solver reads the ball's spin as an approach speed and
+>   still kicks (+0.6 m/s in one cycle, 9 m of drift). A round body's contacts with one surface are judged together
+>   and the ghost is DROPPED (`Physics::SurfaceContactFilter`).
+> - ⚠️ **Dropping is not safe for a box**: a contact only one triangle reports is not always a face contact (a box on
+>   its edge along a grid line sank through the ground when every unsupported contact was dropped; the two-pass
+>   filter applied to boxes multiplied a sliding box's drift by 3.8). A box keeps one manifold per triangle, with
+>   the corrected normal — below what Jolt, PhysX and Chaos do: item `per-triangle-manifolds-not-reduced-per-pair`.
+> - ⚠️ **A mechanical-energy census does not see it**: a ghost contact redirects and brakes, it adds no energy
+>   (largest gain in one cycle on the bench of before: 0.001 J/kg for the ball kicked 50 times).
+>   Measure a lane, a height and a speed against the theory (`collision-debug` ROW 11: `BenchGroundRoll`,
+>   `BenchGroundSlide`, `BenchRidgeBall`, `BenchRidgeSlowBall`).
+> - ⚠️ **The point to judge is the triangle's OWN point** (`position − normal × depth / 2`), not the manifold's
+>   point halfway between the two shapes: with a speculative gap the halfway point leaves the edge, the contact is
+>   read as a face contact and a REAL convex edge loses its normal (the mesh rule before that date).
+
 ### A float range check written `v < MIN || v > MAX` lets NaN through (2026-10-01, triad 10b)
 
 > [!CAUTION]

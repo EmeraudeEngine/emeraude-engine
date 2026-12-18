@@ -36,6 +36,10 @@ Bullet's `btRaycastVehicle` (zlib) as references — no code taken. Work item: `
    length; no hit: the wheel hangs at its maximum length. A hit whose normal deviates more than
    `VehicleSettings::maxSlopeAngle` (80° by default, Jolt's `VehicleCollisionTester::mMaxSlopeAngle`) from the
    wheel's suspension up is ignored (2026-10-03): an overturned or capsized car's wheels touch nothing.
+   The normal of a hit on the ground or on a mesh is the one the SURFACE carries at that point (2026-12-18,
+   [`21-internal-edges.md`](21-internal-edges.md)): a wheel's sphere meeting the near edge of the next triangle of a
+   flat road gets the road's normal, not a normal leaning back against the car — and the slope limit judges that
+   final normal. Measured: `BenchCarStraight` stops 4.7 mm from where it did, `BenchCarTurn` is 8 cm away after 90 s.
 2. **Drive train** (before the solver): the engine RPM from the driven wheels' spin through the differentials and the
    gear (clutch engaged), the automatic gearbox's decision, the engine torque from its curve × the throttle, split to the
    driven wheels by the differentials; the brake torques.

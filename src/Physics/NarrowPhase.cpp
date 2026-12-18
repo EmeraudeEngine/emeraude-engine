@@ -41,13 +41,14 @@
 #include "Math/Space3D/Contacts/CapsuleBox.hpp"
 #include "Math/Space3D/Contacts/CapsuleTriangle.hpp"
 #include "Math/Space3D/Contacts/HalfSpace.hpp"
+#include "Math/Space3D/Contacts/InternalEdge.hpp"
 #include "Math/Space3D/Contacts/RoundShapes.hpp"
 #include "Math/Space3D/Contacts/SphereBox.hpp"
 #include "Math/Space3D/Contacts/SphereTriangle.hpp"
 #include "Math/Space3D/OrientedBox.hpp"
 #include "Math/Space3D/Sphere.hpp"
-#include "Math/Space3D/TriangleMesh.hpp"
 #include "SphereCollisionModel.hpp"
+#include "TriangleSurroundingsInterface.hpp"
 
 namespace EmEn::Physics
 {
@@ -210,6 +211,44 @@ namespace EmEn::Physics
 			return false;
 		}
 
+		/**
+		 * @brief Ends the contact of a world shape with ONE triangle of a collision surface: its normal becomes the one
+		 * the surface carries there, and the answer says whether the manifold is final now.
+		 * @note A ROUND shape — a sphere, a capsule — touches a surface where its centre or its axis projects: what a
+		 * triangle beside answers on its own edge is no second support, and a solver reads the body's spin there. Its
+		 * contacts with one surface are judged TOGETHER by the filter (SurfaceContactFilter).
+		 * @note A BOX's points are real supports, each one where the body is. The filter covers a triangle by its
+		 * vertices and would drop the supports only one triangle reports (measured: collision-debug `BenchSlopeBox`, a
+		 * box landing on four coplanar triangles lost two of them). Its manifold is judged with this triangle alone,
+		 * and final.
+		 * @param shape A reference to the world shape the manifold was generated with.
+		 * @param triangle A reference to the world triangle.
+		 * @param faceNormal A reference to its unit front normal.
+		 * @param surroundings A reference to what surrounds that triangle.
+		 * @param filter A reference to the filter of this body's contacts with the surface.
+		 * @param key The value the filter gives back with this triangle's manifold.
+		 * @param manifold A reference to the manifold, A (the shape) ↔ B (the triangle).
+		 * @return bool True when `manifold` is final and to be taken now; false when the filter keeps it for its flush().
+		 */
+		[[nodiscard]]
+		bool
+		judgeOnSurface (const WorldShape & shape, const Triangle< float > & triangle, const Vector< 3, float > & faceNormal, const TriangleSurroundingsInterface & surroundings, SurfaceContactFilter & filter, uint64_t key, ContactManifold< float > & manifold) noexcept
+		{
+			switch ( shape.kind )
+			{
+				case WorldShape::Kind::Sphere :
+				case WorldShape::Kind::Capsule :
+					return filter.add(triangle, faceNormal, surroundings, manifold, key);
+
+				case WorldShape::Kind::Box :
+					static_cast< void >(correctInternalEdgeNormal(triangle, faceNormal, surroundings, EdgeContactTolerances, manifold));
+
+					return !manifold.empty();
+			}
+
+			return false;
+		}
+
 		/** @brief The centre of a world shape. */
 		[[nodiscard]]
 		Vector< 3, float >
@@ -304,7 +343,7 @@ namespace EmEn::Physics
 	}
 
 	bool
-	NarrowPhase::generateGround (const CollisionModelInterface & modelA, const CartesianFrame< float > & frameA, const Triangle< float > & triangle, float margin, ContactManifold< float > & manifold) noexcept
+	NarrowPhase::generateGround (const CollisionModelInterface & modelA, const CartesianFrame< float > & frameA, const Triangle< float > & triangle, const TriangleSurroundingsInterface & surroundings, float margin, SurfaceContactFilter & filter, uint64_t key, ContactManifold< float > & manifold) noexcept
 	{
 		manifold.clear();
 
@@ -336,7 +375,9 @@ namespace EmEn::Physics
 			return false;
 		}
 
-		return true;
+		/* A box's manifold is final. A round body's is final by a face; on an edge or a corner (the edge of the triangle
+		 * AHEAD of a rolling ball) it waits in the filter for the body's other contacts with the ground. */
+		return judgeOnSurface(shape, triangle, upward, surroundings, filter, key, manifold);
 	}
 
 	bool
@@ -620,7 +661,7 @@ namespace EmEn::Physics
 	}
 
 	bool
-	NarrowPhase::capsuleGroundContacts (const Capsule< float > & capsule, const Triangle< float > & triangle, ContactManifold< float > & manifold) noexcept
+	NarrowPhase::capsuleGroundContacts (const Capsule< float > & capsule, const Triangle< float > & triangle, const TriangleSurroundingsInterface & surroundings, SurfaceContactFilter & filter, uint64_t key, ContactManifold< float > & manifold) noexcept
 	{
 		manifold.clear();
 
@@ -653,13 +694,50 @@ namespace EmEn::Physics
 			return false;
 		}
 
+		return filter.add(triangle, upward, surroundings, manifold, key);
+	}
+
+	bool
+	NarrowPhase::acceptGroundHit (const Triangle< float > & triangle, const TriangleSurroundingsInterface & surroundings, CastHit< float > & hit) noexcept
+	{
+		/* The hit normal points from the triangle back to the caster. The ground is the top of a solid: met from under
+		 * it, or edge-on, it stops nothing. */
+		if ( hit.normal()[Y] <= 0.0F )
+		{
+			return false;
+		}
+
+		Vector< 3, float > upward;
+
+		/* A triangle without a face has no normal to give: the hit stays as the cast found it. */
+		if ( !TriangleDetail::unitNormal(triangle, upward) )
+		{
+			return true;
+		}
+
+		if ( upward[Y] < 0.0F )
+		{
+			upward = -upward;
+		}
+
+		auto normal = hit.normal();
+
+		if ( correctInternalEdgeNormal(triangle, upward, surroundings, EdgeContactTolerances, hit.point(), normal) )
+		{
+			hit = CastHit< float >{hit.fraction(), hit.point(), normal, hit.startedInside()};
+		}
+
 		return true;
 	}
 
 	bool
-	NarrowPhase::generateMeshTriangle (const CollisionModelInterface & model, const CartesianFrame< float > & frame, const Triangle< float > & worldTriangle, const Vector< 3, float > & faceNormal, uint8_t activeEdges, bool twoSided, float margin, ContactManifold< float > & manifold) noexcept
+	NarrowPhase::generateMeshTriangle (const CollisionModelInterface & model, const CartesianFrame< float > & frame, const Triangle< float > & worldTriangle, const Vector< 3, float > & faceNormal, const TriangleSurroundingsInterface & surroundings, bool twoSided, float margin, SurfaceContactFilter & filter, uint64_t key, ContactManifold< float > & manifold) noexcept
 	{
-		if ( !NarrowPhase::generate(model, frame, worldTriangle, margin, manifold) )
+		manifold.clear();
+
+		const auto shape = toWorldShape(model, frame, margin);
+
+		if ( !shape.valid || !contactsOfTriangle(shape, worldTriangle, manifold) )
 		{
 			return false;
 		}
@@ -672,13 +750,11 @@ namespace EmEn::Physics
 			return false;
 		}
 
-		static_cast< void >(TriangleMesh< float >::correctInternalEdgeNormal(worldTriangle, faceNormal, activeEdges, manifold));
-
-		return true;
+		return judgeOnSurface(shape, worldTriangle, faceNormal, surroundings, filter, key, manifold);
 	}
 
 	bool
-	NarrowPhase::capsuleMeshTriangleContacts (const Capsule< float > & capsule, const Triangle< float > & worldTriangle, const Vector< 3, float > & faceNormal, uint8_t activeEdges, bool twoSided, ContactManifold< float > & manifold) noexcept
+	NarrowPhase::capsuleMeshTriangleContacts (const Capsule< float > & capsule, const Triangle< float > & worldTriangle, const Vector< 3, float > & faceNormal, const TriangleSurroundingsInterface & surroundings, bool twoSided, SurfaceContactFilter & filter, uint64_t key, ContactManifold< float > & manifold) noexcept
 	{
 		manifold.clear();
 
@@ -703,13 +779,11 @@ namespace EmEn::Physics
 			return false;
 		}
 
-		static_cast< void >(TriangleMesh< float >::correctInternalEdgeNormal(worldTriangle, faceNormal, activeEdges, manifold));
-
-		return true;
+		return filter.add(worldTriangle, faceNormal, surroundings, manifold, key);
 	}
 
 	bool
-	NarrowPhase::acceptMeshHit (const Triangle< float > & worldTriangle, const Vector< 3, float > & faceNormal, uint8_t activeEdges, bool twoSided, CastHit< float > & hit) noexcept
+	NarrowPhase::acceptMeshHit (const Triangle< float > & worldTriangle, const Vector< 3, float > & faceNormal, const TriangleSurroundingsInterface & surroundings, bool twoSided, CastHit< float > & hit) noexcept
 	{
 		/* The hit normal points from the triangle back to the caster: a front-face hit leans with the face normal. */
 		if ( !twoSided && Vector< 3, float >::dotProduct(hit.normal(), faceNormal) <= 0.0F )
@@ -719,7 +793,7 @@ namespace EmEn::Physics
 
 		auto normal = hit.normal();
 
-		if ( TriangleMesh< float >::correctInternalEdgeNormal(worldTriangle, faceNormal, activeEdges, hit.point(), normal) )
+		if ( correctInternalEdgeNormal(worldTriangle, faceNormal, surroundings, EdgeContactTolerances, hit.point(), normal) )
 		{
 			hit = CastHit< float >{hit.fraction(), hit.point(), normal, hit.startedInside()};
 		}

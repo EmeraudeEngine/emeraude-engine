@@ -30,14 +30,113 @@
 #include <cstddef>
 #include <cstdint>
 
+/* Local inclusions for inheritances. */
+#include "Physics/TriangleSurroundingsInterface.hpp"
+
 /* Local inclusions for usages. */
 #include "Math/Space3D/AACuboid.hpp"
+#include "Math/Space3D/Contacts/InternalEdge.hpp"
+#include "Math/Space3D/Contacts/SphereTriangle.hpp"
 #include "Math/Space3D/Triangle.hpp"
+#include "Math/Vector.hpp"
 #include "VertexFactory/Grid.hpp"
 #include "GroundLevelInterface.hpp"
 
 namespace EmEn::Scenes
 {
+	/**
+	 * @brief Which triangle of a ground grid: its cell and its half, as Grid::forEachTriangleInRegion() names it.
+	 * @note Three integers of one type: they are given by name (designated initializers), never by position.
+	 */
+	struct GridTriangleIndex final
+	{
+		/** @brief The cell's index on X. */
+		uint32_t cellX{0};
+		/** @brief The cell's index on Z. */
+		uint32_t cellZ{0};
+		/** @brief The triangle of the cell: 0 or 1. */
+		uint32_t half{0};
+	};
+
+	/**
+	 * @brief What surrounds one triangle of a ground grid (visitGridTriangles()).
+	 * @note Its neighbours are the grid's own (Grid::triangleApexAcross(), Grid::triangleFanAround()). A grid stores no
+	 * flag: an edge's activity is computed when it is asked, by the rule a triangle mesh applies when it is built (base
+	 * InternalEdge::isSharedEdgeActive(), Physics::ActiveEdgeCosine) — asked for a contact on an edge or a corner
+	 * only, whose normal is not the face's.
+	 */
+	class GridTriangleSurroundings final : public Physics::TriangleSurroundingsInterface
+	{
+		public:
+
+			/**
+			 * @brief Constructs the surroundings of a triangle of a grid.
+			 * @param grid A reference to the grid; it outlives this.
+			 * @param triangle A reference to the triangle as Grid::forEachTriangleInRegion() gives it; it outlives this.
+			 * @param index A reference to which triangle of the grid it is (copied).
+			 */
+			GridTriangleSurroundings (const Base::VertexFactory::Grid< float > & grid, const Base::Math::Space3D::Triangle< float > & triangle, const GridTriangleIndex & index) noexcept
+				: m_grid{&grid},
+				m_triangle{&triangle},
+				m_index{index}
+			{
+
+			}
+
+			/** @copydoc Physics::TriangleSurroundingsInterface::isEdgeActive() */
+			[[nodiscard]]
+			bool
+			isEdgeActive (uint32_t edge) const noexcept override
+			{
+				using Base::Math::Space3D::InternalEdge::cornerOf;
+				using Base::Math::Space3D::TriangleDetail::unitNormal;
+
+				Base::Math::Vector< 3, float > apex;
+
+				/* A border of the ground: the edge is the surface's own. */
+				if ( !m_grid->triangleApexAcross(m_index.cellX, m_index.cellZ, m_index.half, edge, apex) )
+				{
+					return true;
+				}
+
+				const auto & start = cornerOf(*m_triangle, edge);
+				const auto & end = cornerOf(*m_triangle, (edge + 1U) % 3U);
+				Base::Math::Vector< 3, float > normal;
+				Base::Math::Vector< 3, float > across;
+
+				/* The triangle across runs the shared edge the other way: (end, start, apex) winds up as this one does. */
+				if ( !unitNormal(*m_triangle, normal) || !unitNormal(Base::Math::Space3D::Triangle< float >{end, start, apex}, across) )
+				{
+					return false;
+				}
+
+				return Base::Math::Space3D::InternalEdge::isSharedEdgeActive({.normal = normal, .normalAcross = across, .onEdge = start, .apexAcross = apex}, Physics::ActiveEdgeCosine);
+			}
+
+			/** @copydoc Physics::TriangleSurroundingsInterface::apexAcross() */
+			[[nodiscard]]
+			bool
+			apexAcross (uint32_t edge, Base::Math::Vector< 3, float > & apex) const noexcept override
+			{
+				return m_grid->triangleApexAcross(m_index.cellX, m_index.cellZ, m_index.half, edge, apex);
+			}
+
+			/** @copydoc Physics::TriangleSurroundingsInterface::fanAround() */
+			[[nodiscard]]
+			bool
+			fanAround (uint32_t corner, Base::Math::Space3D::InternalEdge::Fan< float > & fan) const noexcept override
+			{
+				return m_grid->triangleFanAround(m_index.cellX, m_index.cellZ, m_index.half, corner, fan);
+			}
+
+		private:
+
+			/* NOTE: Non-owning: the grid and the triangle of the visit that hands this out. */
+			const Base::VertexFactory::Grid< float > * m_grid;
+			const Base::Math::Space3D::Triangle< float > * m_triangle;
+			GridTriangleIndex m_index;
+	};
+
 	/**
 	 * @brief Visits the triangles of a ground grid under a world region (the shared body of the grounds'
 	 * GroundLevelInterface::visitTriangles()).
@@ -55,10 +154,11 @@ namespace EmEn::Scenes
 		const auto & maximum = worldRegion.maximum();
 		const auto cellsPerSide = static_cast< uint32_t >(grid.squaredQuadCount());
 
-		return grid.forEachTriangleInRegion(minimum[Base::Math::X], minimum[Base::Math::Z], maximum[Base::Math::X], maximum[Base::Math::Z], [&visitor, cellsPerSide] (const auto & pointA, const auto & pointB, const auto & pointC, auto cellX, auto cellZ, uint8_t half) {
+		return grid.forEachTriangleInRegion(minimum[Base::Math::X], minimum[Base::Math::Z], maximum[Base::Math::X], maximum[Base::Math::Z], [&grid, &visitor, cellsPerSide] (const auto & pointA, const auto & pointB, const auto & pointC, auto cellX, auto cellZ, uint8_t half) {
 			const auto featureId = (((static_cast< uint32_t >(cellZ) * cellsPerSide) + static_cast< uint32_t >(cellX)) * 2U) + half;
+			const Base::Math::Space3D::Triangle< float > triangle{pointA, pointB, pointC};
 
-			visitor.onTriangle(Base::Math::Space3D::Triangle< float >{pointA, pointB, pointC}, featureId);
+			visitor.onTriangle(triangle, featureId, GridTriangleSurroundings{grid, triangle, {.cellX = static_cast< uint32_t >(cellX), .cellZ = static_cast< uint32_t >(cellZ), .half = half}});
 		});
 	}
 

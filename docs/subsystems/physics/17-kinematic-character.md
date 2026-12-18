@@ -53,6 +53,15 @@ character->controller().jump(5.0F);                               // a launch sp
    walkable top, else a half-radius probe looks for the floor under the character (a walker standing against a 50°
    ramp stays grounded).
 
+**The normals it reads are the surface's** (2026-12-18, [`21-internal-edges.md`](21-internal-edges.md)): every sweep
+(`SceneCharacterWorld::sweep()`: the slide, the step-up, the ground probe) and the depenetration
+(`penetrationCorrection()`) judge a hit or a contact on the ground or on a mesh against the triangle's surroundings.
+A hit on the near edge of a triangle of a FLAT run answers the face normal, so the walkable test and the slide plane
+never read a leaning normal where the surface is flat; a REAL edge (a step's nose, a ridge) keeps its leaning normal,
+and step 4's edge handling still applies. Measured on `collision-debug`: the walkers' trajectories move by 0.25 µm at
+most (3 nm on the flat ground) — the rule changes nothing a walker could feel there, it removes the dependence on
+which triangle the sweep met first.
+
 ### The node's velocity mirrors the motion achieved (2026-12-18)
 
 Until 2026-12-18 a character's node read a ZERO velocity while it walked or flew (`MovableTrait::linearVelocity()`,

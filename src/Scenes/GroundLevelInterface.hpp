@@ -43,6 +43,11 @@ namespace EmEn::Graphics::Renderable
 	class Abstract;
 }
 
+namespace EmEn::Physics
+{
+	class TriangleSurroundingsInterface;
+}
+
 namespace EmEn::Scenes
 {
 	/**
@@ -62,8 +67,11 @@ namespace EmEn::Scenes
 			 * @param triangle A reference to the triangle in world space, its winding normal pointing UP.
 			 * @param featureId An identifier of the triangle, stable while the ground does not change (its cell and half),
 			 * for the contact manifolds' feature ids.
+			 * @param surroundings A reference to what surrounds that triangle on the ground (its active edges, its
+			 * neighbours): what the judgement of a contact normal reads (NarrowPhase::generateGround()). Valid during
+			 * the call only.
 			 */
-			virtual void onTriangle (const Base::Math::Space3D::Triangle< float > & triangle, uint32_t featureId) noexcept = 0;
+			virtual void onTriangle (const Base::Math::Space3D::Triangle< float > & triangle, uint32_t featureId, const Physics::TriangleSurroundingsInterface & surroundings) noexcept = 0;
 
 		protected:
 
