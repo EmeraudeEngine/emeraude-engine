@@ -33,9 +33,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 /* Local inclusions for inheritances. */
@@ -45,13 +45,21 @@
 #include "ObservableTrait.hpp"
 
 /* Local inclusions for usages. */
-#include "Mutex.hpp"
 #include "AbstractVirtualDevice.hpp"
+#include "CoreTypes.hpp"
+#include "Hash/FNV1a.hpp"
+#include "Mutex.hpp"
+#include "ThreadSafety.hpp"
 #include "Types.hpp"
 
-namespace EmEn
+namespace EmEn::Audio
 {
-	class Settings;
+	class Manager;
+}
+
+namespace EmEn::Graphics
+{
+	class Renderer;
 }
 
 namespace EmEn::Scenes::AVConsole
@@ -81,7 +89,6 @@ namespace EmEn::Scenes::AVConsole
 				/* Enumeration boundary. */
 				MaxEnum
 			};
-
 
 			/** @brief Observable class identification. */
 			static constexpr auto ClassId{"AVConsoleManager"};
@@ -382,8 +389,12 @@ namespace EmEn::Scenes::AVConsole
 			 * @note Disconnects every source currently feeding the primary output, then
 			 * connects the requested one. The physical camera contract completes the cut:
 			 * see Scene::switchToCamera() which also transfers the active-camera authority.
+			 * Before the primary output exists (a scene built but not enabled yet), the cut is PENDING: the source
+			 * becomes the primary input, and autoConnectPrimaryVideoDevices() connects it at the scene's first
+			 * enable() — the equivalent of a view target set before play starts.
 			 * @param sourceDeviceId The identifier of the new source video device.
-			 * @return bool Whether the switch succeeded.
+			 * @return bool Whether the switch succeeded (or is pending); false for an unknown device or one that
+			 * cannot be a source.
 			 */
 			[[nodiscard]]
 			bool switchPrimaryVideoSource (const std::string & sourceDeviceId) noexcept;

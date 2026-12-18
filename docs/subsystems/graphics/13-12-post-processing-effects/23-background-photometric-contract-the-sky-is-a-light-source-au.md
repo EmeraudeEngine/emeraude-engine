@@ -315,6 +315,14 @@ through `AVConsole::Manager::switchPrimaryVideoSource()`, which disconnects ever
 source feeding the primary output) AND the photographic authority (active camera). One
 call: image + look together. Validated on Sponza with fixed showcase cameras carrying
 different presets (KeyPad8 cycle in the projet-alpha demos).
+A cut made BEFORE the scene's first `enable()` (2026-12-18, owner decision: a pending cut, the equivalent of a UE5
+view target set before `BeginPlay` or a Unity camera enabled before `Start`) is honoured: with no primary output declared
+yet, `switchPrimaryVideoSource()` makes the camera the primary INPUT and returns true, and `Scene::enable()`'s
+`autoConnectPrimaryVideoDevices()` connects it (`autoSelectPrimaryInputVideoDevice()` keeps an input already chosen);
+the active camera is set at once. Before, the cut was refused (`There is no output primary video device declared !`) and
+a scene built with its player already at a vehicle's wheel started on the walker's camera. A device that can only be a
+target (`ConnexionType::Input`) is refused. Verified on Linux (a downstream testbed's city seated at the wheel before
+its scene runs: `ChaseCamera_… is connected to 'VulkanSwapChain_…'` at the enable, no `[Error]`).
 
 **One look, several cameras** (`Component::Camera::copyPhotographicSetup(const Camera & source)`, 2026-11-22):
 each camera keeps its own setup, so a cut swaps the whole look — right for showcase cameras carrying different

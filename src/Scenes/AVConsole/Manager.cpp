@@ -31,6 +31,10 @@
 #include <sstream>
 
 /* Local inclusions. */
+#include "Any.hpp"
+#include "BlobTrait.hpp"
+#include "Scenes/AVConsole/AbstractVirtualDevice.hpp"
+#include "Scenes/AVConsole/Types.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Scenes::AVConsole
@@ -401,13 +405,6 @@ namespace EmEn::Scenes::AVConsole
 		{
 			const Base::MutexLock lock{m_deviceAccess};
 
-			if ( m_primaryOutputVideoDeviceId.empty() )
-			{
-				Tracer::error(ClassId, "There is no output primary video device declared !");
-
-				return false;
-			}
-
 			const auto sourceDevice = this->getVideoDeviceNoLock(sourceDeviceId);
 
 			if ( sourceDevice == nullptr )
@@ -415,6 +412,25 @@ namespace EmEn::Scenes::AVConsole
 				TraceError{ClassId} << "Unable to find virtual video device '" << sourceDeviceId << "' to switch to !";
 
 				return false;
+			}
+
+			/* A cut before the primary output exists (a scene built but not enabled yet): the source becomes the primary
+			 * input, and autoConnectPrimaryVideoDevices() connects it when the scene is enabled for the first time
+			 * (autoSelectPrimaryInputVideoDevice() keeps an input already chosen). */
+			if ( m_primaryOutputVideoDeviceId.empty() )
+			{
+				if ( sourceDevice->allowedConnexionType() == ConnexionType::Input )
+				{
+					TraceError{ClassId} << "The virtual video device '" << sourceDeviceId << "' is not a source: it cannot be cut to !";
+
+					return false;
+				}
+
+				m_primaryInputVideoDeviceId = sourceDeviceId;
+
+				TraceDebug{ClassId} << "No primary video output yet: '" << sourceDeviceId << "' will be connected to it when it is declared.";
+
+				return true;
 			}
 
 			targetDeviceId = m_primaryOutputVideoDeviceId;
