@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -40,11 +41,14 @@
 
 /* Local inclusions for usages. */
 #include "Hash/FNV1a.hpp"
+#include "Mutex.hpp"
 #include "Physics/Vehicle.hpp"
 #include "StaticVector.hpp"
+#include "ThreadSafety.hpp"
 
 namespace EmEn::Scenes
 {
+	class AbstractEntity;
 	class Node;
 }
 
@@ -73,6 +77,22 @@ namespace EmEn::Scenes::Component
 				float right{0.0F};
 				float brake{0.0F};
 				float handBrake{0.0F};
+			};
+
+			/** @brief The most entries an input recording holds: one hour of a driver changing an input every cycle at 60 Hz. */
+			static constexpr size_t MaxRecordedInputs{216000};
+
+			/** @brief What an input recording gives back (takeInputRecording()). */
+			struct InputRecording final
+			{
+				/** @brief The entries, run-length: one per cycle whose inputs differ (to the bit) from the previous entry's. */
+				std::vector< ScriptedInput > entries;
+				/** @brief The cycle the recording began on. */
+				uint64_t firstCycle{0};
+				/** @brief The cycle after the last one recorded. */
+				uint64_t endCycle{0};
+				/** @brief MaxRecordedInputs was reached: the recording stopped there. */
+				bool truncated{false};
 			};
 
 			/**
@@ -153,7 +173,7 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @copydoc EmEn::Scenes::Component::Abstract::processLogics()
-			 * @note The input script's entry for this cycle, then the wheel nodes from the last physics step.
+			 * @note The wheel nodes from the last physics step (the input script is applied by stepInputs()).
 			 */
 			void processLogics (const Scene & scene) noexcept override;
 
@@ -192,12 +212,37 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @brief Sets an input script: each entry applies from its physics cycle on (the entries in increasing cycles).
-			 * @note An empty script leaves the inputs to setInput().
+			 * @note While a script is set it is the AUTHORITY over the inputs: stepInputs() applies its entry right before the
+			 * drive train, so a driver's setInput() earlier in the cycle never reaches the physics. An empty script leaves the
+			 * inputs to setInput(). Any thread.
 			 * @param script The entries.
 			 * @return bool False (nothing changed) for decreasing cycles or a non-finite value.
 			 */
 			[[nodiscard]]
 			bool setInputScript (std::vector< ScriptedInput > script) noexcept;
+
+			/**
+			 * @brief Starts recording the inputs the drive train uses, from the next stepInputs() on, replacing a previous
+			 * recording. Any thread.
+			 * @note The memory is reserved here (MaxRecordedInputs entries): stepInputs() never allocates.
+			 */
+			void startInputRecording () noexcept;
+
+			/**
+			 * @brief Stops the recording and gives it back (the component no longer holds it). Any thread.
+			 * @return InputRecording Empty entries when nothing was recorded.
+			 */
+			[[nodiscard]]
+			InputRecording takeInputRecording () noexcept;
+
+			/**
+			 * @brief The inputs of one physics cycle, called by the scene's physics step for every vehicle, before its drive
+			 * train (asleep or not): the script's entry for this cycle when a script is set, then the inputs recorded when a
+			 * recording runs — what is recorded is exactly what the drive train uses.
+			 * @pre The logic thread (the physics step).
+			 * @param cycle The scene cycle being stepped.
+			 */
+			void stepInputs (uint64_t cycle) noexcept;
 
 		private:
 
@@ -216,6 +261,10 @@ namespace EmEn::Scenes::Component
 
 			Physics::VehicleController m_controller;
 			Base::StaticVector< std::weak_ptr< Node >, 8 > m_wheelNodes;
-			std::vector< ScriptedInput > m_script;
+			/** @brief Guards the script and the recording: set and taken from any thread, used by the physics step. */
+			mutable Base::Mutex m_inputsAccess;
+			std::vector< ScriptedInput > m_script EMEN_GUARDED_BY(m_inputsAccess);
+			InputRecording m_recording EMEN_GUARDED_BY(m_inputsAccess);
+			bool m_recordingInputs EMEN_GUARDED_BY(m_inputsAccess){false};
 	};
 }

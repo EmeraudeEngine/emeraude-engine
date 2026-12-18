@@ -38,6 +38,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Layout.hpp"
+#include "Math/Base.hpp"
 #include "Math/Matrix.hpp"
 #include "Relief.hpp"
 #include "Scenes/StaticEntity.hpp"
@@ -262,7 +263,7 @@ namespace EmEn::TileWorld
 			const auto at = [&] (uint32_t step, float radius) {
 				const auto angle = arc.startAngle + (arc.sweep * static_cast< float >(step) / static_cast< float >(steps));
 
-				return pointAt(centreX + (radius * std::cos(angle)), centreZ + (radius * std::sin(angle)));
+				return pointAt(centreX + (radius * cosine(angle)), centreZ + (radius * sine(angle)));
 			};
 
 			for ( uint32_t ring = 0; ring < rings; ++ring )

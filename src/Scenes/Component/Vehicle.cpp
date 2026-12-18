@@ -27,11 +27,16 @@
 #include "Vehicle.hpp"
 
 /* STL inclusions. */
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 /* Local inclusions. */
+#include "Math/CartesianFrame.hpp"
+#include "Math/Vector.hpp"
 #include "Scenes/Node.hpp"
-#include "Scenes/Scene.hpp"
 
 namespace EmEn::Scenes::Component
 {
@@ -71,18 +76,42 @@ namespace EmEn::Scenes::Component
 			}
 		}
 
+		const Base::MutexLock lock{m_inputsAccess};
+
 		m_script = std::move(script);
 
 		return true;
 	}
 
 	void
-	Vehicle::processLogics (const Scene & scene) noexcept
+	Vehicle::startInputRecording () noexcept
 	{
-		/* The script's entry for this cycle (the last one started). */
+		const Base::MutexLock lock{m_inputsAccess};
+
+		m_recording = InputRecording{};
+		/* Every entry is reserved here: stepInputs() never allocates on the logic thread. */
+		m_recording.entries.reserve(MaxRecordedInputs);
+		m_recordingInputs = true;
+	}
+
+	Vehicle::InputRecording
+	Vehicle::takeInputRecording () noexcept
+	{
+		const Base::MutexLock lock{m_inputsAccess};
+
+		m_recordingInputs = false;
+
+		return std::exchange(m_recording, InputRecording{});
+	}
+
+	void
+	Vehicle::stepInputs (uint64_t cycle) noexcept
+	{
+		const Base::MutexLock lock{m_inputsAccess};
+
+		/* The script's entry for this cycle (the last one started): it wins over any setInput() of this cycle. */
 		if ( !m_script.empty() )
 		{
-			const auto cycle = scene.cycle();
 			const ScriptedInput * current = nullptr;
 
 			for ( const auto & entry : m_script )
@@ -101,6 +130,54 @@ namespace EmEn::Scenes::Component
 			}
 		}
 
+		if ( !m_recordingInputs )
+		{
+			return;
+		}
+
+		const ScriptedInput now{
+			.fromCycle = cycle,
+			.forward = m_controller.forwardInput(),
+			.right = m_controller.rightInput(),
+			.brake = m_controller.brakeInput(),
+			.handBrake = m_controller.handBrakeInput()
+		};
+
+		/* Compared to the BIT: a replay must give the drive train the same bits (−0 and +0 included). */
+		const auto sameBits = [] (const ScriptedInput & lhs, const ScriptedInput & rhs) noexcept {
+			return std::bit_cast< uint32_t >(lhs.forward) == std::bit_cast< uint32_t >(rhs.forward) &&
+				std::bit_cast< uint32_t >(lhs.right) == std::bit_cast< uint32_t >(rhs.right) &&
+				std::bit_cast< uint32_t >(lhs.brake) == std::bit_cast< uint32_t >(rhs.brake) &&
+				std::bit_cast< uint32_t >(lhs.handBrake) == std::bit_cast< uint32_t >(rhs.handBrake);
+		};
+
+		auto & entries = m_recording.entries;
+
+		if ( entries.empty() )
+		{
+			m_recording.firstCycle = cycle;
+		}
+
+		if ( entries.empty() || !sameBits(entries.back(), now) )
+		{
+			/* Within the capacity reserved by startInputRecording(): the recording stops when it is full. */
+			if ( entries.size() >= MaxRecordedInputs )
+			{
+				m_recording.truncated = true;
+				m_recordingInputs = false;
+
+				return;
+			}
+
+			entries.push_back(now);
+		}
+
+		m_recording.endCycle = cycle + 1;
+	}
+
+	void
+	Vehicle::processLogics (const Scene & /*scene*/) noexcept
+	{
 		/* The wheel nodes: on the suspension, steered about it, spinning about their axle. */
 		const auto & settings = m_controller.settings();
 		const auto & wheels = m_controller.wheels();

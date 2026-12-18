@@ -99,6 +99,7 @@
 #include "Physics/EnvironmentPhysicalProperties.hpp"
 #include "Physics/PhysicalMaterial.hpp"
 #include "Physics/SoftStepSolver.hpp"
+#include "PhysicsDigest.hpp"
 #include "PhysicsRecorder.hpp"
 #include "Randomizer.hpp"
 #include "RenderBatch.hpp"
@@ -1023,8 +1024,10 @@ namespace EmEn::Scenes
 			 * @note Reroutes the primary video source through the AVConsole, then transfers
 			 * the active-camera role. Each camera keeps its own photographic setup
 			 * (optics, exposure, DoF/HDR, lens effects): cutting swaps the whole look.
+			 * A cut made before the scene is enabled for the first time is honoured at that enable() (the camera is
+			 * the one the scene starts on), as a view target set before play starts (AVConsole::Manager::switchPrimaryVideoSource()).
 			 * @param camera A reference to the camera smart pointer to cut to.
-			 * @return bool Whether the cut succeeded.
+			 * @return bool Whether the cut succeeded (or is pending until the first enable()).
 			 */
 			[[nodiscard]]
 			bool switchToCamera (const std::shared_ptr< Component::Camera > & camera) noexcept;
@@ -1274,6 +1277,18 @@ namespace EmEn::Scenes
 			physicsRecorder () noexcept
 			{
 				return m_physicsRecorder;
+			}
+
+			/**
+			 * @brief Returns the per-cycle physics digest of this scene (a replay's proof: the same digests, the same bits).
+			 * @note Thread-safe: start / stop / take from any thread, sampled by the logic thread after the collisions.
+			 * @return PhysicsDigest &
+			 */
+			[[nodiscard]]
+			PhysicsDigest &
+			physicsDigest () noexcept
+			{
+				return m_physicsDigest;
 			}
 
 			/**
@@ -3823,6 +3838,8 @@ namespace EmEn::Scenes
 			mutable std::vector< std::pair< float, uint32_t > > m_continuousDynamicOrder;
 			/** @brief Per-cycle physics recording of chosen root nodes (a measurement tool, sampled by processLogics()). */
 			PhysicsRecorder m_physicsRecorder;
+			/** @brief Per-cycle digest of the physics state (a replay's proof, sampled by processLogics()). */
+			PhysicsDigest m_physicsDigest;
 			/** @brief The next entity creation number (AbstractEntity::creationNumber()). Mutable: an entity is constructed
 			 * from a const Scene reference; atomic: entities may be created from several threads. */
 			mutable std::atomic< uint64_t > m_entityCreationCounter{0};

@@ -36,6 +36,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Layout.hpp"
+#include "Math/Base.hpp"
 #include "PortableRandom.hpp"
 #include "Relief.hpp"
 #include "TileInterface.hpp"
@@ -254,10 +255,10 @@ namespace EmEn::TileWorld
 			for ( uint32_t step = 0; step < steps; ++step )
 			{
 				const auto angle = zone.arc.startAngle + marginAngle + ((static_cast< float >(step) + 0.5F + (parameters.jitter * unit(generator))) * stepAngle);
-				const auto [outX, outZ] = worldPlanar(frame.context, std::cos(angle), std::sin(angle));
+				const auto [outX, outZ] = worldPlanar(frame.context, cosine(angle), sine(angle));
 				const OwnPoint point{
-					.x = static_cast< float >(zone.arc.centreX) + (radius * std::cos(angle)),
-					.z = static_cast< float >(zone.arc.centreZ) + (radius * std::sin(angle))
+					.x = static_cast< float >(zone.arc.centreX) + (radius * cosine(angle)),
+					.z = static_cast< float >(zone.arc.centreZ) + (radius * sine(angle))
 				};
 
 				if ( !collector.add(frame, point, Vector< 3, float >{(outX - originX) * sign, 0.0F, (outZ - originZ) * sign}, static_cast< uint32_t >(generator())) )

@@ -530,6 +530,8 @@ firstCycle + count)`. Console / MCP (`Core.SceneManagerService`):
 - The logic thread never allocates (start() reserves nodes × cycles) and never writes the file (save() does, on the
   console thread, outside the lock). An idle recorder costs one atomic load per cycle (`m_armed`).
 - A name absent when the recording begins is recorded with `"found": false`.
+- To PROVE two runs equal rather than to read trajectories, the scene's per-cycle digest (one 64-bit value per cycle
+  over every body, 2026-12-18) is cheaper and covers every body: `docs/subsystems/scenes/28-physics-digest-and-replay.md`.
 - `tools/physics-bench.py` uses it by default (`--first-cycle 60`, i.e. from 1 s); `--poll` keeps the P0 method.
 - **First measurement (Linux, RTX 3070 Ti, 5 launches × 1800 cycles × 17 stations)**: the 5 runs are BIT-IDENTICAL on
   every cycle of every station (0 differing samples, `DynTopCube`, the stack and the twin included). The isolated

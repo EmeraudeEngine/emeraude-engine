@@ -85,7 +85,14 @@ the option 17.546606935736595 m/s on the three OS).
 - `Scenes::Component::Vehicle` (`src/Scenes/Component/Vehicle.hpp`) on the chassis: `controller().setup(settings)`;
   the inputs through `controller().setInput(forward, right, brake, handBrake)` (clamped, a non-finite one refused) or
   an input SCRIPT (`setInputScript()`: `ScriptedInput{fromCycle, forward, right, brake, handBrake}`, by physics cycle —
-  a deterministic driver; it overrides the inputs every cycle).
+  a deterministic driver). The script is the AUTHORITY: since 2026-12-18 it is applied by `stepInputs(cycle)`, which the
+  physics step calls (`Scene.physics.cpp`, step 1d) right before `wantsToMove()` / `prepareStep()`, so it overrides what
+  any `setInput()` gave during that cycle's logic (a player's driver logic included); before, `processLogics()` applied
+  it, and a logic running after the component could still overwrite it. `stepInputs()` also RECORDS the inputs the drive
+  train uses when `startInputRecording()` armed it (run-length: one entry per change of one of the four floats, compared
+  bitwise; at most `MaxRecordedInputs`, 216000 = one hour at 60 Hz, then `truncated`); `takeInputRecording()` returns and
+  disarms it. The replay built on it: `docs/subsystems/scenes/28-physics-digest-and-replay.md`. Moving the script
+  changed no bit of the physics bench (Linux, 53 stations × 5400 cycles, 0 differing sample).
 - The visual wheels: a child node of the chassis per wheel, `attachWheelNode(index, node)`; the component sets its
   frame every cycle (attachment + suspension direction × length, the steering about the chassis' up, the spin about the
   axle, chassis-local X when the forward is −Z). Make it `setCollidable(false)`: the wheels are the vehicle's casts.

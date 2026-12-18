@@ -349,6 +349,22 @@ namespace EmEn::Physics
 				return m_brake;
 			}
 
+			/** @brief Returns the steering (−1 left to 1 right) as setInput() left it. */
+			[[nodiscard]]
+			float
+			rightInput () const noexcept
+			{
+				return m_right;
+			}
+
+			/** @brief Returns the hand brake (0 to 1) as setInput() left it. */
+			[[nodiscard]]
+			float
+			handBrakeInput () const noexcept
+			{
+				return m_handBrake;
+			}
+
 			/**
 			 * @brief Returns whether the vehicle holds itself at a standstill: its service brakes applied by the aid
 			 * (VehicleAidSettings::holdAtStandstill), as the last step decided. A consumer's brake lights follow it.

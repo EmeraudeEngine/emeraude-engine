@@ -63,6 +63,10 @@ option the bench is bit-identical on the three OS, 53 of 53 stations, every cycl
 - Re-read the downstream testbed's rest pose on the three machines with `EMERAUDE_PORTABLE_FLOATING_POINT` On (the
   testbed's default build): the bench being bit-identical, the pose should be too. If it is, the item is closed (its
   knowledge goes to `docs/physics-system.md`, below); if not, the scene reaches code the bench does not.
+  The tool exists since 2026-12-18 (`docs/subsystems/scenes/28-physics-digest-and-replay.md`): the testbed's car is
+  the one of its `city` demo; ONE replay file recorded on Linux (`record=true`), replayed on Windows and macOS
+  (`replay=<file>` alone), gives the first differing scene cycle over every body — the rest pose included — instead
+  of a pose read once asleep. Linux replays its own file bit for bit (run `2026-12-18-rtx-3070-ti-city-replay-determinism`).
 - Record the SAME trajectory on Linux and Windows: the chassis' pose and speed at every scene cycle from the scene's
   start to the sleep (the macOS reads above are the reference), and each wheel's suspension length, load and contact at
   rest on the three machines. Find the first cycle where they part, and which quantity parts first.

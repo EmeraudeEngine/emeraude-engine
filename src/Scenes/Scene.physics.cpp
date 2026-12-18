@@ -1316,9 +1316,10 @@ namespace EmEn::Scenes
 		}
 
 		/* ============================================================
-		 * 1d. VEHICLES (decisions 15): each vehicle's drive train, then each wheel's SPHERE CAST along its suspension
-		 * (the ground, the statics — meshes included — and the other bodies, never its chassis); the wheels join the
-		 * solver. A driver at the controls (a throttle, a steering not reached yet) wakes the chassis.
+		 * 1d. VEHICLES (decisions 15): each vehicle's inputs (Vehicle::stepInputs()), its drive train, then each wheel's
+		 * SPHERE CAST along its suspension (the ground, the statics — meshes included — and the other bodies, never its
+		 * chassis); the wheels join the solver. A driver at the controls (a throttle, a steering not reached yet) wakes
+		 * the chassis.
 		 * ============================================================ */
 		auto & wheels = m_physicsWheels;
 		auto & wheelOwners = m_physicsWheelOwners;
@@ -1335,6 +1336,10 @@ namespace EmEn::Scenes
 			{
 				continue;
 			}
+
+			/* This cycle's inputs: the vehicle's script (the authority while one is set), then its input recording. Before
+			 * the wake-up test: a scripted start wakes the chassis as a driver's does. */
+			vehicle->stepInputs(m_cycle);
 
 			auto & controller = vehicle->controller();
 			auto & body = bodies[index];

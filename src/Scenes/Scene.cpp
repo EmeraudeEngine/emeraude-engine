@@ -67,6 +67,7 @@
 #include "Scenes/NodeCrawler.hpp"
 #include "Scenes/OctreeSector.hpp"
 #include "Scenes/OrbitController.hpp"
+#include "Scenes/PhysicsDigest.hpp"
 #include "Scenes/PhysicsRecorder.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SceneMetaData.hpp"
@@ -596,6 +597,9 @@ namespace EmEn::Scenes
 
 		/* The end-of-cycle physics state, recorded only while a recording is armed (a measurement tool). */
 		m_physicsRecorder.sample(*this);
+
+		/* The end-of-cycle digest of the step's bodies, only while a digest recording is armed (a replay's proof). */
+		m_physicsDigest.sample(m_cycle, m_physicsBodyEntities);
 
 		if ( m_groundLevel != nullptr )
 		{
