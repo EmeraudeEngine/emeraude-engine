@@ -105,7 +105,10 @@ controller's step (`Scene::resolveCollisions()` step 0):
 Measured (`collision-debug`, the bench of 90 s recorded every cycle, against the run of the day before — run
 `2026-12-18-rtx-3070-ti-physics-overflow-and-character-velocity`): the 9 character stations differ, in
 `linearVelocity` ONLY; position, orientation, angular velocity and sleep flag are identical on the 53 stations over
-the 5400 cycles — nothing moves a character twice.
+the 5400 cycles — nothing moves a character twice. On the three OS (run
+`2026-12-18-multi-overflow-and-character-velocity-three-os`, the pushed heads): that bench is identical per station,
+per cycle and per field on Linux (GCC), Windows (MSVC) and macOS arm64 (AppleClang) — 286 200 common samples between
+Linux and macOS, 281 642 with Windows, 0 differing — so the mirrored velocity has the same bits on the three.
 
 | Station | Before | After |
 |---|---|---|

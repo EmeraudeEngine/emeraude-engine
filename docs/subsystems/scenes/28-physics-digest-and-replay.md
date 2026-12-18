@@ -79,3 +79,9 @@ Run `docs/rundb/2026-12-18-multi-city-replay-three-os.md` (the same heads on the
 On): one 16 s drive recorded on Linux x86-64 (GCC) replayed on Windows x86-64 (MSVC 14.44) and on macOS arm64
 (AppleClang) — `the same physics digests on all 983 common cycles` on both; the files the replays wrote equal each
 other further: 1448 cycles on the three, 1847 between Windows and macOS. Not run on AMD hardware.
+
+Run `docs/rundb/2026-12-18-multi-overflow-and-character-velocity-three-os.md` (the heads AFTER a kinematic character's
+node got its mirrored velocity, which the digest hashes — the file above no longer compares, it diverges at cycle 0): a
+new reference of the same drive, recorded on Linux, replays to `the same physics digests on all 985 common cycles` on
+Windows and on macOS; the replays' own files equal each other on 1446 cycles on the three, 1807 between Windows and
+macOS.

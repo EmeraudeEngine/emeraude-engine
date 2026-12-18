@@ -97,7 +97,10 @@ are inside the box at the END OF THE CYCLE of the teleport (z = 498.99, y = 499.
 fall under gravity (−0.1635 m/s per cycle) and land; the flying character put at x = −3000 stands at x = −499.75; two
 warnings, one per body. The physics bench is unchanged by cycle (`collision-debug`, 53 stations, 5400 cycles: 0
 differing sample on the 44 stations that are not characters — the characters' velocity changed on purpose the same
-day, [`17-kinematic-character.md`](17-kinematic-character.md) § The node's velocity).
+day, [`17-kinematic-character.md`](17-kinematic-character.md) § The node's velocity). Windows (MSVC) and macOS
+(AppleClang) build it with 0 warning and their bench and replay equal Linux's bit for bit (run
+`2026-12-18-multi-overflow-and-character-velocity-three-os`) — with an EMPTY overflow: the teleport itself was run on
+Linux only.
 
 Unreal Engine 5 destroys an actor that leaves the world bounds (`KillZ`, `bEnableWorldBoundsChecks`); Unity's PhysX
 warns "out of bounds of the broadphase" and the body no longer collides. Here nothing is lost and nothing is

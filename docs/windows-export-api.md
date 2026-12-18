@@ -391,4 +391,5 @@ The genuinely exposed case is the standalone exported RAII holder with no such m
       `docs/todo/detect-missing-lean-exports-on-linux.md`). The macro is on the TYPE (§ 3), never on the one member;
       the class already had its out-of-line constructor and destructor and its deleted copies and moves (§ 6).
       Verified on Windows (MSVC 14.44, Release, `/W4 /WX`): 0 error, 0 warning, `dumpbin /exports` lists the class's
-      members.
+      members. The pushed tree (a4c8c299) then built and linked there with NO local patch
+      (`docs/rundb/2026-12-18-multi-overflow-and-character-velocity-three-os.md`).
