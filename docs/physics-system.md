@@ -241,6 +241,18 @@ See: `Physics/AGENTS.md` → "Critical: Collision Normal Convention" for bug pat
   step is a cross-OS risk to measure with the bench on the three machines before it lands. Without the option the promise is the same
   machine and binary only (`physics-bench.py --compare` by cycle). `docs/physics-overhaul.md` decision 3, emeraude-base
   source-tree doc 32.
+  The cross-OS instrument is the replay file (`docs/subsystems/scenes/28-physics-digest-and-replay.md`): one drive
+  recorded on Linux replays to the same per-cycle digests of EVERY body on Windows and macOS (2026-12-18, run
+  `2026-12-18-multi-city-replay-three-os`: 983 cycles of the reference, 1847 between Windows and macOS).
+  History, what the option removed (2026-11-22, the defect that started it): one car dropped on one ground came to
+  rest 15.8 mm lower on macOS arm64 — (27.7815, 0.1384, −8.0260) — than on Linux and Windows x86-64 —
+  (27.7749, 0.1542, −8.0292) — asleep and stable on each, and Windows equalled Linux to four decimals only. Without
+  FMA contraction the bench went from 42 differing stations to 13 on arm64 (and the straight-line car became
+  bit-identical); the float trigonometry of glibc, Apple's libm and the UCRT, which round differently on millions of
+  floats, was the rest (runs `2026-12-17-apple-m6-fp-contract-off-bench`,
+  `2026-12-17-multi-libm-float-trig-cross-os-drift`). ⚠️ Compare poses of ONE engine version only, read once the body
+  sleeps, counted in CYCLES (a demoted macOS process ran at a fifth of its logic rate: `docs/caution-points.md`
+  § *macOS: App Nap demoted a window-less process after 30 s*).
 
 ## Design Principles Summary
 
