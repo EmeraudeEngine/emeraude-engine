@@ -199,7 +199,11 @@ to a build of the heads before it. `BenchCarLowGrip` 5.508 m/s at cycle 300 and 
 `BenchCarStraight` 17.547 / 17.600 / 17.544 m/s (Linux / macOS / Windows), braking 18.42 / 18.54 / 18.42 m — macOS and
 Windows rock once at the stop and sleep at cycle 480. Bit for bit, macOS differs from Linux on 42 of 53 stations and
 Windows (MSVC) on 7 (runs `2026-12-17-apple-m6-tyre-grip-validation`, `2026-12-17-rtx-3500-ada-tyre-grip-validation`):
-the comparison across OS is on outcomes, never on bits.
+the comparison across OS was then on outcomes, never on bits. HISTORY since the same day: with emeraude-base's
+correctly rounded trigonometry and `EMERAUDE_PORTABLE_FLOATING_POINT`, the bench — the cars included — is
+bit-identical on the three OS (run `2026-12-17-multi-correctly-rounded-trig-port-validation`; again on 2026-12-18,
+runs `2026-12-18-multi-overflow-and-character-velocity-three-os` and `2026-12-18-multi-internal-edges-three-os`): a
+difference across OS is now a finding.
 
 ### ⚠️ Traps and limits
 - **The suspension is solved like a contact's separation**: `prepareWheels()` keeps an ADJUSTED length (the cast

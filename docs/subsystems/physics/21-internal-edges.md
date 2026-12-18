@@ -4,8 +4,9 @@ A dynamic body, a character's capsule, a swept shape and a wheel all meet the gr
 AT A TIME, and a triangle answers as if it stood alone: the closest feature of the triangle AHEAD of a rolling or
 sliding body is its near edge, with a normal that leans back against the motion. On a flat surface that contact is a
 GHOST — it kicks, brakes and deflects a body where nothing stands; on a real convex edge the same kind of normal is
-the true one. Until 2026-12-18 the ground did nothing about it, and the mesh's correction also flattened the normal of
-a real convex edge. The ground's defect is fixed; the mesh's is reduced to what a BOX still gets (item
+the true one. Until 2026-12-18 the ground did nothing about it (a ball kicked upward on the flat ground was first
+seen on 2026-10-02 — item `ground-kicks-fast-rolling-ball`, closed once the fix was validated on the three OS), and
+the mesh's correction also flattened the normal of a real convex edge. The ground's defect is fixed; the mesh's is reduced to what a BOX still gets (item
 `mesh-convex-edge-contact-normal`).
 
 The two mechanisms are emeraude-base's: `Contacts/InternalEdge.hpp` (the cone rule) and
@@ -122,6 +123,13 @@ with the new stations) and after. 22 stations are identical to the bit; 36 diffe
   is FLAT, so no before / after exists on a ground with relief (the grid's neighbour queries are unit-tested WITH
   heights in the base).
 
+### On the three OS (2026-12-18)
+
+Windows (MSVC, Release and Debug) and macOS (AppleClang, arm64) build this code without a warning and compute the
+same physics as Linux to the bit: the 58 bench stations on every common cycle, and the drive over the city's relief
+replayed to the same digests on its 983 cycles — no contact took another branch on another compiler. Run
+[`../../rundb/2026-12-18-multi-internal-edges-three-os.md`](../../rundb/2026-12-18-multi-internal-edges-three-os.md).
+
 ### Against other engines (their public sources and API references, read 2026-12-18; none was run on these scenes)
 
 | Engine | A sphere or a capsule on a mesh | A box or a convex shape on a mesh |
@@ -136,8 +144,7 @@ and what remains of `mesh-convex-edge-contact-normal` waits for it.
 
 ### Not proven
 
-- Windows (MSVC) and macOS (AppleClang) have not compiled this code yet (designated initializers, `std::optional`,
-  `std::ranges`); the bench and the replay were run on Linux only. Not run on AMD hardware.
+- Not run on AMD hardware; the engine was not run under a sanitizer (the base's suite was, ASan + UBSan and TSan).
 - No before / after on a ground with relief (above). A station on such a ground is an open item of the testbed.
 - A mesh whose entity frame scales it non-uniformly keeps the flags of its own space.
 

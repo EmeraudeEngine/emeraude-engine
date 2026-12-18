@@ -79,7 +79,9 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    integrate, relax; restitution 4 passes; impulses cached by feature id). The contact of a pair:
    `ContactProperties::combine()` — friction = √(μA μB), restitution = max(eA, eB), rolling resistance = max; the
    ground's and the walls' default contact is μ 1, e 0 (doc 20). The rolling resistance is solved per manifold after
-   its points (doc 20 § The rolling resistance).
+   its points (doc 20 § The rolling resistance). Both passes (the soft solve and the relax) solve the normal, the
+   friction and the rolling resistance: Box2D v3.1's structure. Box2D v3.2 split them — a soft push of the normal only,
+   then the friction in the rigid relax (item `soft-step-solver-box2d-3-2-push-and-relax`, not ranked).
    ⚠️ **A point's separation is followed through the sub-steps with its anchor TURNED with its body**
    (`SoftStepSolver::solveContacts()`): right for a box's corner, wrong for a ball, whose lowest point does not move
    when it spins. A rolling ball's contact reads as separated in the last sub-steps and the ball rides under its
