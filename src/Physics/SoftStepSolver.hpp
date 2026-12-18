@@ -126,9 +126,19 @@ namespace EmEn::Physics
 			{
 				/** The world contact point (halfway between the surfaces), as generated. */
 				Base::Math::Vector< 3, float > position;
-				/** The anchors from each body's position (computed by prepare). */
+				/** The world point each side's separation is followed by through the sub-steps: a ROUND shape's core point
+				 * under the contact (NarrowPhase::roundShape(): a sphere's centre, the closest point of a capsule's
+				 * segment), the contact point itself for any other side. A round surface stays at its radius from its core
+				 * however the body turns: a ball's lowest point does not turn with the ball (owner, 2026-12-18). */
+				Base::Math::Vector< 3, float > coreA;
+				Base::Math::Vector< 3, float > coreB;
+				/** The anchors from each body's position (computed by prepare): the lever arms of the impulses. */
 				Base::Math::Vector< 3, float > anchorA;
 				Base::Math::Vector< 3, float > anchorB;
+				/** The cores from each body's position (computed by prepare): what solveContacts() turns with each body to
+				 * follow the separation. Equal to the anchors on a side that is not round. */
+				Base::Math::Vector< 3, float > coreAnchorA;
+				Base::Math::Vector< 3, float > coreAnchorB;
 				/** The velocity of B relative to A at the point before the solve (prepare): the impact events measure the
 				 * approach along the pair's RESULTANT impulse with it, not along one facet's normal. */
 				Base::Math::Vector< 3, float > relativeVelocityVector;

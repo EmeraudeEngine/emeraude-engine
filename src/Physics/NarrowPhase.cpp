@@ -567,6 +567,46 @@ namespace EmEn::Physics
 		return core.isCapsule ? core.capsule.radius() : core.sphere.radius();
 	}
 
+	std::optional< Capsule< float > >
+	NarrowPhase::roundShape (const CollisionModelInterface & model, const CartesianFrame< float > & frame) noexcept
+	{
+		/* A box or a mesh is not round: nothing to build (a box-box pair is the common one). */
+		switch ( model.modelType() )
+		{
+			case CollisionModelType::Point :
+			case CollisionModelType::Sphere :
+			case CollisionModelType::Capsule :
+				break;
+
+			case CollisionModelType::Box :
+			case CollisionModelType::TriangleMesh :
+				return std::nullopt;
+		}
+
+		/* The world shape of the contacts, without the speculative margin (the margin moves no core). */
+		const auto shape = toWorldShape(model, frame, 0.0F);
+
+		if ( !shape.valid )
+		{
+			return std::nullopt;
+		}
+
+		switch ( shape.kind )
+		{
+			case WorldShape::Kind::Sphere :
+				/* A sphere, or a point model (a sphere of radius 0): a capsule of zero length at its centre. */
+				return Capsule< float >{shape.sphere.position(), shape.sphere.position(), shape.sphere.radius()};
+
+			case WorldShape::Kind::Capsule :
+				return shape.capsule;
+
+			case WorldShape::Kind::Box :
+				break;
+		}
+
+		return std::nullopt;
+	}
+
 	bool
 	NarrowPhase::sweepCore (const CollisionModelInterface & modelA, const CartesianFrame< float > & frameA, const Vector< 3, float > & motion, const CollisionModelInterface & modelB, const CartesianFrame< float > & frameB, CastHit< float > & hit) noexcept
 	{

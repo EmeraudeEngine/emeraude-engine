@@ -205,10 +205,30 @@ namespace EmEn::Scenes
 		constexpr float ImpactSpeedThreshold{0.05F};
 
 		/**
+		 * @brief Who a contact is between, as the solver sees it: the bodies, the warm start's keys of the pair, and each
+		 * side's round shape (NarrowPhase::roundShape(): nothing for a box, a mesh, the ground or a wall).
+		 */
+		struct ContactSides final
+		{
+			std::optional< Space3D::Capsule< float > > roundA;
+			std::optional< Space3D::Capsule< float > > roundB;
+			uint64_t keyA{0};
+			uint64_t keyB{0};
+			uint32_t bodyA{0};
+			uint32_t bodyB{0};
+		};
+
+		/**
 		 * @brief Converts a base contact manifold into a solver manifold (the margin is removed from the depth).
+		 * @param contact A reference to the base manifold, from A to B.
+		 * @param sides A reference to who the contact is between.
+		 * @param keySub The sub key that tells apart the manifolds of one pair (a ground or mesh triangle, a wall), 0 for
+		 * a pair of shapes.
+		 * @param surface A reference to the pair's combined contact.
+		 * @param manifolds A reference to the solver manifolds the new one is appended to.
 		 */
 		void
-		appendManifold (const Space3D::ContactManifold< float > & contact, uint32_t bodyA, uint32_t bodyB, uint64_t keyA, uint64_t keyB, uint64_t keySub, const ContactProperties & surface, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
+		appendManifold (const Space3D::ContactManifold< float > & contact, const ContactSides & sides, uint64_t keySub, const ContactProperties & surface, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
 		{
 			if ( contact.empty() )
 			{
@@ -217,11 +237,11 @@ namespace EmEn::Scenes
 
 			SoftStepSolver::Manifold manifold;
 			manifold.normal = contact.normal();
-			manifold.keyA = keyA;
-			manifold.keyB = keyB;
+			manifold.keyA = sides.keyA;
+			manifold.keyB = sides.keyB;
 			manifold.keySub = keySub;
-			manifold.bodyA = bodyA;
-			manifold.bodyB = bodyB;
+			manifold.bodyA = sides.bodyA;
+			manifold.bodyB = sides.bodyB;
 			manifold.friction = surface.friction;
 			manifold.restitution = surface.restitution;
 			manifold.rollingResistance = surface.rollingResistance;
@@ -230,6 +250,9 @@ namespace EmEn::Scenes
 			{
 				SoftStepSolver::Point solverPoint;
 				solverPoint.position = point.position();
+				/* The separation is followed by each side's core: a round shape's core point under the contact. */
+				solverPoint.coreA = sides.roundA.has_value() ? sides.roundA->closestPointOnAxis(point.position()) : point.position();
+				solverPoint.coreB = sides.roundB.has_value() ? sides.roundB->closestPointOnAxis(point.position()) : point.position();
 				/* Shape A was inflated by the speculative margin: the true separation is margin − depth. */
 				solverPoint.separation = SoftStepSolver::SpeculativeMargin - point.depth();
 				solverPoint.featureId = point.featureId();
@@ -317,8 +340,7 @@ namespace EmEn::Scenes
 					: m_model{model},
 					m_frame{frame},
 					m_manifolds{manifolds},
-					m_creationNumber{creationNumber},
-					m_bodyIndex{bodyIndex},
+					m_sides{.roundA = NarrowPhase::roundShape(model, frame), .roundB = std::nullopt, .keyA = creationNumber, .keyB = GroundKey, .bodyA = bodyIndex, .bodyB = 0},
 					m_surface{surface}
 				{
 
@@ -358,7 +380,7 @@ namespace EmEn::Scenes
 				void
 				append (const Space3D::ContactManifold< float > & contact, uint64_t key) noexcept
 				{
-					appendManifold(contact, m_bodyIndex, 0, m_creationNumber, GroundKey, key, m_surface, m_manifolds);
+					appendManifold(contact, m_sides, key, m_surface, m_manifolds);
 				}
 
 				const CollisionModelInterface & m_model;
@@ -367,8 +389,8 @@ namespace EmEn::Scenes
 				/* The body's contacts with the ground, judged together. */
 				SurfaceContactFilter m_filter{EdgeContactTolerances};
 				Space3D::ContactManifold< float > m_contact;
-				uint64_t m_creationNumber;
-				uint32_t m_bodyIndex;
+				/* The body (A) and the static world (B): their keys, the body's round shape. */
+				ContactSides m_sides;
 				ContactProperties m_surface;
 		};
 
@@ -1693,6 +1715,10 @@ namespace EmEn::Scenes
 				/* The body's contacts with THIS mesh, judged together. */
 				SurfaceContactFilter filter{EdgeContactTolerances};
 
+				/* Who the contacts are between: the body's round shape on its side, a mesh is never round. */
+				const auto bodyRound = NarrowPhase::roundShape(*bodyModel, bodyFrame);
+				const ContactSides sides{.roundA = meshA ? std::nullopt : bodyRound, .roundB = meshA ? bodyRound : std::nullopt, .keyA = first->creationNumber(), .keyB = second->creationNumber(), .bodyA = indexA, .bodyB = indexB};
+
 				/* The generators answer from the body to the mesh: the manifold goes from A to B, flipped when the mesh is A. */
 				const auto take = [&] (Space3D::ContactManifold< float > taken, uint64_t key) {
 					if ( meshA )
@@ -1701,7 +1727,7 @@ namespace EmEn::Scenes
 					}
 
 					touched = true;
-					appendManifold(taken, indexA, indexB, first->creationNumber(), second->creationNumber(), key, surface, manifolds);
+					appendManifold(taken, sides, key, surface, manifolds);
 				};
 
 				mesh.forEachWorldTriangle(meshFrame, Space3D::AACuboid< float >{bounds.maximum() + margin, bounds.minimum() - margin}, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t triangleIndex, const TriangleSurroundingsInterface & surroundings) {
@@ -1748,7 +1774,7 @@ namespace EmEn::Scenes
 
 			if ( !meshA && !meshB )
 			{
-				appendManifold(contact, indexA, indexB, first->creationNumber(), second->creationNumber(), 0, surface, manifolds);
+				appendManifold(contact, {.roundA = NarrowPhase::roundShape(*modelA, frameA), .roundB = NarrowPhase::roundShape(*modelB, frameB), .keyA = first->creationNumber(), .keyB = second->creationNumber(), .bodyA = indexA, .bodyB = indexB}, 0, surface, manifolds);
 			}
 		};
 
@@ -1867,12 +1893,14 @@ namespace EmEn::Scenes
 				}
 
 				const auto surface = ContactProperties::combine(entity->contactProperties(), m_boundaryContact);
+				/* The body (A) and the static world (B): a wall is never round. */
+				const ContactSides sides{.roundA = NarrowPhase::roundShape(*model, frame), .roundB = std::nullopt, .keyA = entity->creationNumber(), .keyB = BoundaryKey, .bodyA = static_cast< uint32_t >(index), .bodyB = 0};
 
 				for ( size_t wall = 0; wall < WorldBoxWallNormals.size(); ++wall )
 				{
 					if ( NarrowPhase::generateHalfSpace(*model, frame, worldBoxWallNormal(wall), -m_boundary, SoftStepSolver::SpeculativeMargin, wallContact) )
 					{
-						appendManifold(wallContact, static_cast< uint32_t >(index), 0, entity->creationNumber(), BoundaryKey, wall + 1, surface, manifolds);
+						appendManifold(wallContact, sides, wall + 1, surface, manifolds);
 					}
 				}
 			}

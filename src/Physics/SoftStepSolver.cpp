@@ -175,8 +175,10 @@ namespace EmEn::Physics
 			{
 				point.anchorA = point.position - bodyA.position;
 				point.anchorB = point.position - bodyB.position;
-				/* The separation as a function of the motion: s = adjusted + n · ((pB + dB) − (pA + dA)). */
-				point.adjustedSeparation = point.separation - Vec3::dotProduct(manifold.normal, point.anchorB - point.anchorA);
+				point.coreAnchorA = point.coreA - bodyA.position;
+				point.coreAnchorB = point.coreB - bodyB.position;
+				/* The separation as a function of the motion, followed by the cores: s = adjusted + n · ((cB + dB) − (cA + dA)). */
+				point.adjustedSeparation = point.separation - Vec3::dotProduct(manifold.normal, point.coreAnchorB - point.coreAnchorA);
 				point.normalMass = effectiveMass(bodyA, bodyB, point.anchorA, point.anchorB, manifold.normal);
 				point.tangentMass1 = effectiveMass(bodyA, bodyB, point.anchorA, point.anchorB, manifold.tangent1);
 				point.tangentMass2 = effectiveMass(bodyA, bodyB, point.anchorA, point.anchorB, manifold.tangent2);
@@ -240,9 +242,10 @@ namespace EmEn::Physics
 			auto & bodyB = bodies[manifold.bodyB];
 
 			{
-				/* The current separation from the step's motion so far. */
-				const Vec3 movedA = bodyA.deltaPosition + bodyA.deltaRotation.rotatedVector(point.anchorA);
-				const Vec3 movedB = bodyB.deltaPosition + bodyB.deltaRotation.rotatedVector(point.anchorB);
+				/* The current separation from the step's motion so far, followed by each side's core (Point::coreA): a
+				 * box's corner turns with the box, a ball's lowest point does not turn with the ball. */
+				const Vec3 movedA = bodyA.deltaPosition + bodyA.deltaRotation.rotatedVector(point.coreAnchorA);
+				const Vec3 movedB = bodyB.deltaPosition + bodyB.deltaRotation.rotatedVector(point.coreAnchorB);
 				const float separation = point.adjustedSeparation + Vec3::dotProduct(manifold.normal, movedB - movedA);
 
 				float bias = 0.0F;

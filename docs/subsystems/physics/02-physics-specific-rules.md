@@ -82,11 +82,12 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    its points (doc 20 § The rolling resistance). Both passes (the soft solve and the relax) solve the normal, the
    friction and the rolling resistance: Box2D v3.1's structure. Box2D v3.2 split them — a soft push of the normal only,
    then the friction in the rigid relax (item `soft-step-solver-box2d-3-2-push-and-relax`, not ranked).
-   ⚠️ **A point's separation is followed through the sub-steps with its anchor TURNED with its body**
-   (`SoftStepSolver::solveContacts()`): right for a box's corner, wrong for a ball, whose lowest point does not move
-   when it spins. A rolling ball's contact reads as separated in the last sub-steps and the ball rides under its
-   height at rest — 3.6 mm at 5 m/s, 28 mm at 40 m/s (measured 2026-12-18, a 0.5 m ball) — ending every cycle with a
-   vertical velocity that is not 0. OPEN: item `rolling-ball-rides-lower-with-its-spin`.
+   ⚠️ **A point's separation is followed through the sub-steps by each side's CORE, turned with its body**
+   (`SoftStepSolver::solveContacts()`, owner 2026-12-18): a round side's core point under the contact (a sphere's
+   centre, the closest point of a capsule's segment — `NarrowPhase::roundShape()`), the contact point itself for any
+   other side, so a box's corner still turns with the box; the lever arms stay the contact anchors. Doc 22
+   (`22-round-core-separation.md`). HISTORY: before 2026-12-18 every anchor turned with its body, and a rolling ball
+   rode under its height at rest (3.6 mm at 5 m/s, 28 mm at 40 m/s).
 4b. **Continuous collision** (P5, 2026-10-02): a dynamic body that moved more than half its core size in the step
    (`NarrowPhase::coreRadius()`: a sphere's or a capsule's radius, a box's smallest half extent, 0 for a point) sweeps
    ITSELF along its motion (`NarrowPhase::sweepCore()`: a sphere, a capsule, a point's ray, a BOX by its faces, edges

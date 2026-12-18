@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <cstdint>
+#include <optional>
 
 /* Local inclusions for usages. */
 #include "Math/CartesianFrame.hpp"
@@ -170,6 +171,21 @@ namespace EmEn::Physics
 			 */
 			[[nodiscard]]
 			static float coreRadius (const CollisionModelInterface & model, const Base::Math::CartesianFrame< float > & frame) noexcept;
+
+			/**
+			 * @brief Returns a ROUND model in the world as a capsule — its core segment and its radius: a capsule as it
+			 * is, a sphere as a capsule of zero length at its centre, a point model as one of zero length and radius.
+			 * @note The contact solver follows a contact's separation through its sub-steps by the core point under the
+			 * contact (`Capsule::closestPointOnAxis()`, `SoftStepSolver::Point::coreA`): a round surface stays at its
+			 * radius from its core however the body turns — a ball's lowest point does not turn with the ball (owner,
+			 * 2026-12-18). Not the swept core of the continuous collision (coreRadius(), sweepCore()): a box has none here.
+			 * @param model A reference to the collision model.
+			 * @param frame A reference to its world frame.
+			 * @return std::optional< Base::Math::Space3D::Capsule< float > > Nothing for a box, a triangle mesh or an
+			 * unusable shape.
+			 */
+			[[nodiscard]]
+			static std::optional< Base::Math::Space3D::Capsule< float > > roundShape (const CollisionModelInterface & model, const Base::Math::CartesianFrame< float > & frame) noexcept;
 
 			/**
 			 * @brief Sweeps A (translated) along a motion against a collision model B.

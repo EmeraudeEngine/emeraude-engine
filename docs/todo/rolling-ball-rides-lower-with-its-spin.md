@@ -1,7 +1,7 @@
 ---
 id: rolling-ball-rides-lower-with-its-spin
 title: A rolling ball rides inside the ground, deeper as it spins faster — the solver turns a sphere's contact anchor with the body
-status: open
+status: in-progress
 priority: high
 scope: Physics/SoftStepSolver (solveContacts, prepare), Physics/NarrowPhase (the contact point of a round shape)
 opened: 2026-12-18
@@ -40,27 +40,41 @@ What it costs today: a fast ball rides in the ground (2.8 cm at 40 m/s), and a r
 vertical velocity (a measurement trap). Not measured: what it does to a rolling ball's friction, the contact being
 solved in a part of the sub-steps only.
 
-Unreal Engine 5 / Unity: NOT compared. No other engine was run on this scene, and how Chaos, PhysX and Jolt follow a
-round body's contact between solver iterations was not read — the first thing to do. A ball that sinks with its speed
-would be below any of them; the claim waits for the reading.
+Unreal Engine 5 / Unity / Jolt / Box2D — their public sources, read 2026-12-18. None was run on this scene: what
+follows is what their code computes, not a measurement.
+- **Box2D** (the solver followed here; tags v3.1.0 and v3.2.0, `src/contact_solver.c`, `src/manifold.c`): the SAME
+  formula. A circle's manifold point is halfway between the two surfaces (`b2CollideCircles()`), the anchors are
+  fixed, and a sub-step's separation rotates them with the body (`ds = dp + rot(dqB, rB) - rot(dqA, rA)`, for every
+  shape). Its note "fixed anchors for Jacobians for better behavior on rolling shapes (circles & capsules)" is about
+  the lever arms: the separation still turns the anchor. The defect comes with the reference, it is not a porting
+  mistake.
+- **PhysX**, temporal Gauss-Seidel solver (`DyTGSContactPrep.cpp`, `solveDynamicContactsStep()`; Unity's built-in
+  3D physics is an integration of PhysX, and which solver runs is a project setting): an iteration's separation is
+  the prepared one, plus the accumulated LINEAR motion along the normal, plus the accumulated angular motion dotted
+  with the prepared `ra x n` — the rotation to the FIRST order. A sphere's anchor is along the normal, `ra x n` is
+  zero: its spin does not move its separation. PhysX's other solver (projected Gauss-Seidel) was not read.
+- **Jolt** (`ContactConstraintManager.cpp`): a contact's velocity bias is set once, when the constraint is prepared
+  (`CalculateNonPenetrationConstraintProperties()`: zero for a touching contact, the gap over the step for a
+  speculative one), and is not followed between the velocity iterations; its position pass turns the body-local
+  contact points and corrects beyond a 2 cm slop (`PhysicsSettings::mPenetrationSlop`).
+- **Chaos** (UE5): not read — its source is under Epic's licence, and nothing found in its public API reference
+  describes this level.
+
+By what their code computes, a ball's spin does not enter its contact in PhysX's temporal solver nor in Jolt's
+velocity solve: the engine is BELOW both here, at Box2D's level.
 
 ## What remains
 
-- [ ] Read the references first (ideas, never code; cite them): Box2D v3 `contact_solver.c` — the solver followed
-  here — for how it anchors a circle's manifold point; Jolt's contact constraint (the local contact points of a
-  sphere); PhysX and Chaos for a rolling sphere on a mesh.
-- [ ] Owner decision — WHICH fix. Candidates to weigh once the references are read:
-  - the anchor of a ROUND shape is its core point (a sphere's centre, the point of a capsule's inner segment) plus a
-    radius along the contact normal: the core turns with the body, the radius part does not. Exact for a sphere and
-    for a capsule rolling about its axis; one more vector per point, or a flag and the radius;
-  - recompute the true separation from the shapes at every sub-step: exact for every shape, four narrow phases per
-    step;
-  - anything else the references show.
-- [ ] Decide what a capsule and a point model get (a point model is a sphere world shape).
-- [ ] Proof: `BenchGroundRoll` at 5, 10, 20 and 40 m/s (the height at rest's, the end-of-cycle vertical velocity 0,
-  the speed and the lane kept), `BenchRidgeBall` over its ridge (a real separation must still separate), the balls on
-  a slope and on a mesh, the box stations identical BY CYCLE (a box's anchors must keep turning), the `city` replay
-  digests re-recorded on the three OS.
+Fixed on Linux, 2026-12-18 — the owner's decision ("the core of the model": the engine takes each round side's core
+from its collision model, the solver follows the separation by that core, a box keeps exactly its anchor). The
+mechanism, the contract, the parity and the traps are in
+[`../subsystems/physics/22-round-core-separation.md`](../subsystems/physics/22-round-core-separation.md); the
+measurements in run [`../rundb/2026-12-18-rtx-3070-ti-rolling-ball-round-core.md`](../rundb/2026-12-18-rtx-3070-ti-rolling-ball-round-core.md)
+(the ball at its height at rest at the four speeds, the ridge ball still flying, 36 bench stations identical to the
+bit, the city replay unchanged).
+
+- [ ] Windows and macOS, on the committed tree: the physics bench and the city replay identical to Linux by cycle
+  (the round stations included). Then this item is deleted (its knowledge is in doc 22).
 
 ## ⚠️ Traps
 
@@ -78,3 +92,8 @@ would be below any of them; the claim waits for the reading.
   (where a sphere's contact point is placed).
 - [`../subsystems/physics/21-internal-edges.md`](../subsystems/physics/21-internal-edges.md) § Not proven (where it was
   found).
+- E. Catto, Box2D (MIT, github.com/erincatto/box2d): `src/contact_solver.c`, `src/manifold.c`, tags v3.1.0 and
+  v3.2.0. NVIDIA PhysX (Apache-2.0 by its file headers, github.com/NVIDIA-Omniverse/PhysX):
+  `physx/source/lowleveldynamics/src/DyTGSContactPrep.cpp`. J. Rouwe, Jolt Physics (MIT,
+  github.com/jrouwe/JoltPhysics): `Jolt/Physics/Constraints/ContactConstraintManager.cpp`,
+  `Jolt/Physics/PhysicsSettings.h`. Unity manual, "Built-in 3D physics" (docs.unity.com). Ideas only, no code taken.

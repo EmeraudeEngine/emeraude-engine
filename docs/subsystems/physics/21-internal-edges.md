@@ -92,7 +92,7 @@ with the new stations) and after. 22 stations are identical to the bit; 36 diffe
 
 | Station | What it is | Before | After |
 |---|---|---|---|
-| `BenchGroundRoll` | a 0.5 m ball rolling at 5 m/s on the FLAT ground between two grid lines, no angular drag; a wall 190 m away | 50 upward kicks of more than 0.2 m/s in one cycle (up to 0.69), braked to 4.62 m/s after one second and 1.53 m/s after 38 s, 8.9 m off its lane when it should reach the wall, 16.3 m in the end — it never reaches it | 5.022 m/s all the way (5.0224 to 5.0227), its height constant within 0.03 mm (0.4961 m: 3.6 mm under its height at rest — § Traps, the rolling ball), no kick, 6.4 mm off its lane over the 184 m recorded; meets the wall at cycle 2264 (where its spin lifts it 10 cm against the wall, as friction must), asleep at 2311 |
+| `BenchGroundRoll` | a 0.5 m ball rolling at 5 m/s on the FLAT ground between two grid lines, no angular drag; a wall 190 m away | 50 upward kicks of more than 0.2 m/s in one cycle (up to 0.69), braked to 4.62 m/s after one second and 1.53 m/s after 38 s, 8.9 m off its lane when it should reach the wall, 16.3 m in the end — it never reaches it | 5.022 m/s all the way (5.0224 to 5.0227), its height constant within 0.03 mm (0.4961 m: 3.6 mm under its height at rest — § Traps, the rolling ball), no kick, 6.4 mm off its lane over the 184 m recorded; meets the wall at cycle 2264 (where its spin lifts it 10 cm against the wall, as friction must), asleep at 2311 (since the round core of 2026-12-18: 0.4997 m, on its lane to the bit, rolling back from the wall — `22-round-core-separation.md`) |
 | `BenchGroundSlide` | a 1 m box sliding flat from 8 m/s, combined friction 0.14 (theory: 23.07 m in 5.77 s) | stopped after 5.6 m (cycle 157), pushed 4.6 m aside, lifted 3.6 cm, tilted up to 3.7° | 23.06 m in a straight line (0.9 mm aside), 1.387 m/s² = μ g, never lifted (0.03 mm) nor tilted, stopped at cycle 346, asleep at 372 |
 | `BenchRidgeBall` | a ball rolling at 9 m/s up a 5° slope of ONE mesh, over its ridge (a 10° break: an active edge), between two rows of cells | kicked on the way up (+1.1 m/s in one cycle, twice, before the ridge), 6.6 m/s at the ridge, drifting sideways at 0.48 m/s: 42 m of drift in the end | loses 0.0102 m/s per cycle (5/7 g sin 5° = 0.61 m/s²), 7.94 m/s at the ridge (cycle 106), leaves on its tangent, 16 cycles of free flight, lands 2.24 m further; its lane kept to the bit over the roof and down to the wall |
 | `BenchRidgeSlowBall` | the same at 2.5 m/s, along a row of vertices | 10.4 m of lateral drift | passes the ridge VERTEX at 1.19 m/s (theory 1.20) without leaving the surface — its vertical velocity turns by at most 0.049 m/s per cycle; lane kept to the bit; asleep at cycle 659 |
@@ -150,9 +150,10 @@ and what remains of `mesh-convex-edge-contact-normal` waits for it.
 
 ### Traps
 
-- **A ROLLING ball reads neither "height = radius" nor "vertical velocity 0"** — found here, older than this
-  change, NOT fixed by it: the solver turns a sphere's contact anchor with the spinning ball, the contact reads as
-  separated in the last sub-steps, and the ball rides under its height at rest (3.6 mm at 5 m/s, 7 mm at 10 m/s,
+- HISTORY (fixed 2026-12-18 by the round core, `22-round-core-separation.md`: the ball now rides at its height at
+  rest, its vertical velocity 0). **A ROLLING ball read neither "height = radius" nor "vertical velocity 0"** — found
+  here, older than this change, NOT fixed by it: the solver turned a sphere's contact anchor with the spinning ball,
+  the contact read as separated in the last sub-steps, and the ball rode under its height at rest (3.6 mm at 5 m/s, 7 mm at 10 m/s,
   16 mm at 20 m/s, 28 mm at 40 m/s), ending every cycle with the vertical velocity of the sub-steps of gravity left
   unanswered (−0.0817 m/s at 5 m/s: two; −0.15 m/s at most at 40 m/s). Before this change the ghost contacts carried
   or kicked the ball instead and hid it.
