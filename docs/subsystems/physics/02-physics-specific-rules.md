@@ -19,8 +19,9 @@ with no torque and a per-tick friction multiplier; phase 2: Node ↔ Node throug
 Their defects and the measurements that replaced them: `docs/physics-overhaul.md` § 2 and § 6.
 
 ONE pipeline, once per logic cycle, under the physics octree lock:
-1. **Bodies**, every physics-octree element once, sorted by `AbstractEntity::creationNumber()`; index 0 is the static
-   world (ground, static entities). A movable Node is DYNAMIC (asleep when paused); a non-movable Node is KINEMATIC
+1. **Bodies**, every physics-octree element once plus the entities the octree could not file (entirely outside the
+   world box: `m_physicsOctreeOverflow`, `06-critical-ground-and-boundary-conventions.md`), sorted by
+   `AbstractEntity::creationNumber()`; index 0 is the static world (ground, static entities). A movable Node is DYNAMIC (asleep when paused); a non-movable Node is KINEMATIC
    (infinite mass, the velocity of its own motion between two cycles — what rests on it is carried).
 2. **Pairs** from `OctreeSector::forEachSector()`'s pairing contract (owned × owned, owned × inherited, each pair once,
    NO dedup set), in canonical order (A = the lower creation number), AABB pre-filter, then

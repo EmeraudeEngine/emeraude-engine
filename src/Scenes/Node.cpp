@@ -894,6 +894,13 @@ namespace EmEn::Scenes
 		 * free-fell through the ground (a paladin's corpse, 2026-10-07). It stays where it is until a model is set. */
 		if ( !this->isMovable() || !this->isCollidable() || this->isCollisionModelWithdrawn() )
 		{
+			/* A kinematic character that is no body any more is no longer stepped by its controller: the velocity that
+			 * mirrored its last motion (Scene::resolveCollisions(), step 0) would say it still moves, for ever. */
+			if ( this->hasVelocity() && this->characterController() != nullptr )
+			{
+				this->setKinematicLinearVelocity({});
+			}
+
 			return false;
 		}
 

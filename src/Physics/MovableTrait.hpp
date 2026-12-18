@@ -110,6 +110,21 @@ namespace EmEn::Physics
 			}
 
 			/**
+			 * @brief Records the linear velocity of a motion the body did NOT integrate itself: a kinematic character,
+			 * moved by its controller in the scene's physics step.
+			 * @note Unlike setLinearVelocity(), nothing is woken (no onImpulse(), the pause flag is left alone): the value
+			 * mirrors a motion already done, for the readers of the body's velocity (the audio Doppler, a camera's motion,
+			 * gameplay). A kinematic body is never moved from it.
+			 * @param velocity A reference to a vector: the motion achieved, per second.
+			 */
+			void
+			setKinematicLinearVelocity (const Base::Math::Vector< 3, float > & velocity) noexcept
+			{
+				m_linearVelocity = velocity;
+				m_linearSpeed = m_linearVelocity.length();
+			}
+
+			/**
 			 * @brief Sets the angular velocity around a vector.
 			 * @param velocity A reference to a vector.
 			 */

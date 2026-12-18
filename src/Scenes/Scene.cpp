@@ -202,6 +202,7 @@ namespace EmEn::Scenes
 			/* NOTE: Releasing octrees provoked by the smart-pointer reset. */
 			//this->destroyOctrees();
 			m_physicsOctree = nullptr;
+			m_physicsOctreeOverflow.clear();
 			m_renderingOctree = nullptr;
 			m_renderingOctreeOverflow.clear();
 		}
@@ -732,14 +733,29 @@ namespace EmEn::Scenes
 		/* Transfer all elements from the previous octree to the new one: EVERY sector's own elements, not the root's
 		 * (an element lives in the deepest sector that contains it; the root owns only what straddles its first split,
 		 * and this transferred almost nothing — the same defect the rendering octree's rebuild had). */
+		std::vector< std::shared_ptr< AbstractEntity > > elements;
+
 		if ( keepElements )
 		{
-			m_physicsOctree->forEachElement([&newOctree] (const std::shared_ptr< AbstractEntity > & element) {
-				if ( element->isCollidable() )
-				{
-					static_cast< void >(newOctree->insert(element));
-				}
+			m_physicsOctree->forEachElement([&elements] (const std::shared_ptr< AbstractEntity > & element) {
+				elements.emplace_back(element);
 			});
+
+			for ( const auto & element : m_physicsOctreeOverflow | std::views::values )
+			{
+				elements.emplace_back(element);
+			}
+		}
+
+		/* What the new bounds cannot file joins the overflow, which the physics step always gathers. */
+		m_physicsOctreeOverflow.clear();
+
+		for ( const auto & element : elements )
+		{
+			if ( element->isCollidable() && !newOctree->insert(element) )
+			{
+				m_physicsOctreeOverflow.emplace(element->creationNumber(), element);
+			}
 		}
 
 		m_physicsOctree = nullptr;
@@ -1411,6 +1427,7 @@ namespace EmEn::Scenes
 			const Base::MutexLock lock{m_physicsOctreeAccess};
 
 			m_physicsOctree = nullptr;
+			m_physicsOctreeOverflow.clear();
 		}
 	}
 }

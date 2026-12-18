@@ -16,7 +16,9 @@ character->controller().setWantedVelocity(direction * walkSpeed); // each tick, 
 character->controller().jump(5.0F);                               // a launch speed, only when grounded
 ```
 
-- The node is MOVED, not simulated: its `MovableTrait` velocity, forces and gravity are not used. Its feet are its origin.
+- The node is MOVED, not simulated: its `MovableTrait` forces and gravity are not used, and its linear velocity is
+  never integrated — since 2026-12-18 it MIRRORS the motion the controller achieved (§ The node's velocity). Its feet
+  are its origin.
 - The entity takes a capsule collision model (`controller().localCapsule()`) and is collidable whatever its mass. It is a
   KINEMATIC body for the solver: infinite mass, the velocity of its motion — dynamic bodies meet it as a moving solid.
 - The capsule model follows the controller's size: set at the link, rebuilt by the physics step when `setSize()` changed
@@ -50,6 +52,78 @@ character->controller().jump(5.0F);                               // a launch sp
    it and snaps it down (stairs and slopes down stay grounded); a steep hit is accepted when it is a step's edge with a
    walkable top, else a half-radius probe looks for the floor under the character (a walker standing against a 50°
    ramp stays grounded).
+
+### The node's velocity mirrors the motion achieved (2026-12-18)
+
+Until 2026-12-18 a character's node read a ZERO velocity while it walked or flew (`MovableTrait::linearVelocity()`,
+`Node::getWorldVelocity()`, the top-level `linearVelocity` of `getNodePhysics()`): only the controller knew its
+motion, and every reader of a node's velocity saw a still node. The engine's readers, all through
+`Component::Abstract::getWorldVelocity()` (the node's velocity, composed with its parents'):
+- `Component::Microphone` → `Audio::HardwareOutput::updateDeviceFromCoordinates()`: the OpenAL listener's
+  `AL_VELOCITY` (the listener's Doppler);
+- `Component::SoundEmitter::updateSource()`, with its velocity distortion enabled → `Audio::Source::setVelocity()`
+  (the source's Doppler);
+- `Component::Camera` → its render target's view (`ViewMatrices*UBO::updateViewCoordinates()`: the view's velocity);
+- the light emitters → their shadow maps' views;
+- a game's own readers (`linearVelocity()`, `linearSpeed()`, `getWorldVelocity()`).
+
+Owner decision (2026-12-18): the node's velocity is **the motion achieved**, written by the scene after the
+controller's step (`Scene::resolveCollisions()` step 0):
+
+`velocity = (position reached − position at the start of the step) × 60`
+
+- What the character DID, not what it wanted: zero against a wall, the platform's motion on a platform, the fall of
+  a walker that left a ledge. `controller().velocity()` (the `character.velocity` of `getNodePhysics()`) stays the
+  controller's own velocity.
+- Measured from where the step started INSIDE the world box (`insideBoundaries()` of the start): the way back of a
+  character put outside the box is a correction, not a motion — a teleport to x = −3000 reads a velocity of exactly 0.
+  A teleport between two steps is not a motion either (the start is read at the step).
+- Written with `MovableTrait::setKinematicLinearVelocity()`: no `onImpulse()`, the pause flag is left alone. Nothing
+  integrates it: a character is a kinematic body (`isSolvedBody()` is false), whose solver velocity comes from its
+  positions as before.
+- A character that is no body any more (made non-collidable — a driver seated in a vehicle —, its model withdrawn, not
+  movable) is not stepped: `Node::onProcessLogics()` zeroes the mirror at its next cycle, else it would say for ever
+  that the character still moves.
+- ⚠️ The node's own force pipeline still runs on it between two steps (`Node::onProcessLogics()`: the scene's
+  modifiers, the air drag of `updateSimulation()`): a CHILD node reading its parent's velocity in the next cycle
+  (`getWorldVelocity()`: a head carrying the camera and the microphone) reads the mirror less one cycle of drag
+  (of the order of 0.1 % at 10 m/s for a body of 80 kg and 0.7 m² — computed from the drag law, not measured) plus
+  one cycle of a modifier's acceleration. The end-of-cycle readers (the recorder,
+  the digest, the console) read it exact. Before, a modifier's force piled up in that velocity without limit.
+- ⚠️ It is a per-cycle difference of positions, so what the controller does in ONE cycle shows as a speed: a step-up
+  of 26 cm done in one cycle reads +15.8 m/s for that cycle (`BenchWalkMeshRamp`, bench cycle 2382); a 0.29 m stair
+  starts with one cycle at +3.36 m/s, then keeps rising for 21 more cycles, from 1.95 m/s down to 0 (`BenchWalkStairs`).
+  Unreal's walking `Velocity` is horizontal on the ground (its vertical part is removed while walking), and both
+  Unreal and Unity take the audio listener's velocity from its transform, per frame: the same one-cycle values.
+- ⚠️ Its resolution is the position's: one ulp of the coordinate × 60. A walker at 1 m/s reads 0.999985 up to
+  x = 64 m and 1.000214 beyond; a character standing on a slope whose height cycles over three values one ulp apart
+  reads ± 0.7 to 1.4 · 10⁻⁵ m/s, never exactly 0 (`BenchStandSlope`: a position written every cycle, so an octree
+  re-file every cycle too — a behaviour of before, which the mirror makes visible).
+- ⚠️ The physics digest hashes it (`28-physics-digest-and-replay.md`): a replay file recorded before 2026-12-18
+  differs from this build as soon as a character moves.
+
+Measured (`collision-debug`, the bench of 90 s recorded every cycle, against the run of the day before — run
+`2026-12-18-rtx-3070-ti-physics-overflow-and-character-velocity`): the 9 character stations differ, in
+`linearVelocity` ONLY; position, orientation, angular velocity and sleep flag are identical on the 53 stations over
+the 5400 cycles — nothing moves a character twice.
+
+| Station | Before | After |
+|---|---|---|
+| `BenchWalkFlat`, wants 1 m/s for ever | 0 | 1 m/s (0.99998, then 1.0002 past x = 64 m) for 3523 cycles, then exactly 0 for the 1877 that follow: it stands against the world box's wall (x = 99.70) and still WANTS 1 m/s |
+| `BenchWalkPlatform`, carried, wants 0 | 0 | the platform's motion: 2.13 to 2.27 m/s while it moves, exactly 0 while it pauses |
+| `BenchWalkSteep`, against a 50° ramp | 0 | 1 m/s for the 109 cycles of the approach, then 2.8 · 10⁻⁷ m/s (median): its height moves by an ulp |
+| `BenchWalkOnBox`, standing | 0 | exactly 0, 5400 cycles |
+| `BenchStandSlope`, standing on a 30° ramp | 0 | ± 0.7 to 1.4 · 10⁻⁵ m/s, every cycle |
+| `BenchWalkRamp`, off the ramp's end | 0 | the fall, −0.1635 m/s more each cycle down to −7.36 m/s |
+
+Runtime checks of the same day, on the final binary: the bench again (identical to the first run of the change on
+the 53 stations), and a downstream testbed's city (window-less, keys injected): the player's node reads 1.40 m/s
+while walking; stepping into a car WHILE walking, exactly 0 at the next read (0.1 s later) and while the car drives at
+12 m/s; stepped out, 1.40 m/s again, then exactly 0 once stopped.
+
+Not covered — a seated driver reads 0 while its vehicle moves (its node is placed at the seat each cycle, it is no
+body): its listener has no Doppler. Unreal and Unity derive the listener's velocity from its transform, so they have
+it.
 
 ### Struck by a dynamic body (2026-11-21)
 

@@ -3740,6 +3740,10 @@ namespace EmEn::Scenes
 			mutable uint64_t m_renderingGatherStamp EMEN_GUARDED_BY(m_renderingOctreeAccess){0};
 			/** @brief Octree for physics broad-phase collision. @note Uses shared_ptr due to enable_shared_from_this. */
 			std::shared_ptr< OctreeSector< AbstractEntity, true > > m_physicsOctree EMEN_GUARDED_BY(m_physicsOctreeAccess);
+			/** @brief The collidable entities the physics octree could not file (entirely outside the scene boundary,
+			 * a teleport): the physics step still gathers them, so a moving one is brought back inside (2026-12-18).
+			 * Keyed by creation number: walked in the same order on every platform. Guarded by m_physicsOctreeAccess. */
+			mutable std::map< uint64_t, std::shared_ptr< AbstractEntity > > m_physicsOctreeOverflow EMEN_GUARDED_BY(m_physicsOctreeAccess);
 			/** @brief Slots of m_sceneVisualComponents. ⚠️ The BACKGROUND is deliberately kept
 			 * OUT of the ray-tracing lists (see prepareRender): it is a backdrop shell, and in
 			 * the TLAS it walls the scene in so no ray can ever reach the sky. */

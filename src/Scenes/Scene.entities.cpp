@@ -295,6 +295,7 @@ namespace EmEn::Scenes
 			if ( m_physicsOctree != nullptr )
 			{
 				m_physicsOctree->erase(staticEntity, false);
+				m_physicsOctreeOverflow.erase(staticEntity->creationNumber());
 			}
 		}
 
@@ -517,11 +518,31 @@ namespace EmEn::Scenes
 				return;
 			}
 
-			const Base::MutexLock lock{m_physicsOctreeAccess};
+			/* An entity entirely outside the boundary (a teleport) is not filed: the overflow keeps it in the physics
+			 * step, which brings a moving body back inside (the boundary walls); a character is clamped by its own
+			 * step. Before 2026-12-18 it was in no sector, silently never stepped again. */
+			bool leftTheBounds = false;
 
-			if ( m_physicsOctree != nullptr )
 			{
-				m_physicsOctree->updateOrInsert(entity);
+				const Base::MutexLock lock{m_physicsOctreeAccess};
+
+				if ( m_physicsOctree != nullptr )
+				{
+					if ( m_physicsOctree->updateOrInsert(entity) )
+					{
+						m_physicsOctreeOverflow.erase(entity->creationNumber());
+					}
+					else
+					{
+						leftTheBounds = m_physicsOctreeOverflow.emplace(entity->creationNumber(), entity).second;
+					}
+				}
+			}
+
+			/* Traced once, when it leaves the bounds — never silent — and after the lock is released (CP.22). */
+			if ( leftTheBounds )
+			{
+				TraceWarning{ClassId} << "The entity '" << entity->name() << "' is entirely outside the scene boundary (" << entity->getWorldCoordinates().position() << ", boundary " << m_boundary << " m): the physics step keeps it and brings a moving body back inside.";
 			}
 		}
 	}
@@ -555,6 +576,7 @@ namespace EmEn::Scenes
 			if ( m_physicsOctree != nullptr )
 			{
 				m_physicsOctree->erase(entity, false);
+				m_physicsOctreeOverflow.erase(entity->creationNumber());
 			}
 		}
 
@@ -610,6 +632,7 @@ namespace EmEn::Scenes
 					if ( m_physicsOctree != nullptr )
 					{
 						m_physicsOctree->erase(node, false);
+						m_physicsOctreeOverflow.erase(node->creationNumber());
 					}
 				}
 			}

@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -1111,6 +1112,16 @@ namespace EmEn::Scenes
 			}
 		});
 
+		/* The entities entirely outside the boundary (checkEntityLocationInOctrees()): bodies too, so the boundary
+		 * walls bring a moving one back inside. They meet no other body (the broad phase walks the octree). */
+		for ( const auto & entity : m_physicsOctreeOverflow | std::views::values )
+		{
+			if ( entity->hasCollisionModel() )
+			{
+				bodyEntities.push_back(entity);
+			}
+		}
+
 		std::ranges::sort(bodyEntities, [] (const auto & lhs, const auto & rhs) {
 			return lhs->creationNumber() < rhs->creationNumber();
 		});
@@ -1181,6 +1192,10 @@ namespace EmEn::Scenes
 			SceneCharacterWorld world{bodyEntities, index, m_groundLevel.get(), m_kinematicLastPositions, PhysicsStepSeconds};
 			const auto feet = entity->getWorldCoordinates().position();
 			const auto reached = this->insideBoundaries(*entity, controller.step(world, feet, upward, gravityLength, PhysicsStepSeconds));
+			/* The motion the character ACHIEVED in this step, per second: zero against a wall whatever it wanted, the
+			 * platform's motion on a platform. Measured from where the step started INSIDE the world box: the way back of a
+			 * character put outside it (a teleport) is a correction, not a motion. */
+			const auto achievedVelocity = (reached - this->insideBoundaries(*entity, feet)) * (1.0F / PhysicsStepSeconds);
 
 			if ( (reached - feet).lengthSquared() > 0.0F )
 			{
@@ -1188,9 +1203,14 @@ namespace EmEn::Scenes
 				movedEntities.push_back(entity);
 			}
 
-			/* The grounded state the game already reads (MovableTrait). */
+			/* The velocity and the grounded state the game already reads (MovableTrait). */
 			if ( auto * movable = entity->getMovableTrait(); movable != nullptr )
 			{
+				/* The node's velocity MIRRORS that motion (2026-12-18): it read 0 while the character walked, so the
+				 * Doppler of its microphone and of its sound emitters, its camera's motion and the game saw a still node.
+				 * Never integrated: a character is a kinematic body (isSolvedBody()), moved by its controller only. */
+				movable->setKinematicLinearVelocity(achievedVelocity);
+
 				if ( controller.isGrounded() )
 				{
 					movable->setGrounded(controller.supportKey() == GroundKey ? GroundedSource::Ground : GroundedSource::Entity);

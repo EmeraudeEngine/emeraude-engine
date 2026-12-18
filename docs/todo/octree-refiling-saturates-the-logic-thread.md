@@ -50,13 +50,15 @@ sleep" (the boundary) is fixed by the world box's walls in the solver (2026-12-1
 
 ## ⚠️ Traps
 
-- An entity entirely outside the root's bounds is dropped by `insert()` (item
-  `physics-octree-drops-an-entity-outside-the-boundary`): a cheaper re-file must not widen that hole.
+- An entity entirely outside the root's bounds is refused by `insert()`; since 2026-12-18
+  `checkEntityLocationInOctrees()` keeps it in `m_physicsOctreeOverflow`, which the physics step gathers
+  (`docs/subsystems/physics/06-critical-ground-and-boundary-conventions.md` § An entity put entirely outside the world
+  box): a cheaper re-file must keep that answer (the `bool` of `updateOrInsert()`) and the overflow's upkeep.
 - `updateOrInsert()`'s comment explains why the former fast path was wrong (the root no longer holds every element).
 - `onEntityContentModified()` defers its re-file while the physics step holds the octree lock.
 
 ## References
 
 - Runs: `2026-12-16-rtx-3070-ti-mdi-performance`, `2026-12-16-rtx-3070-ti-render-and-logic-thread-profile`.
-- Items: `physics-octree-drops-an-entity-outside-the-boundary`, `ball-against-a-wall-keeps-spinning-and-never-sleeps`.
+- Items: `ball-against-a-wall-keeps-spinning-and-never-sleeps`.
 - The world box's walls as solver contacts (2026-12-16, `docs/subsystems/physics/02-physics-specific-rules.md` step 3b).

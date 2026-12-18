@@ -63,6 +63,42 @@ The step gathers its bodies from that octree, so the character was never stepped
 - The `Capsule` case of `clipInsideBoundaries()` (removed 2026-12-16: no caller) / `accumulateBoundaryCorrection()` (an
   empty `TODO`) now shares the box case: against an axis-aligned plane the capsule's world box touches exactly where the
   capsule does.
-- ⚠️ Still true for any entity moved ENTIRELY outside by other means (a teleport, a script): it leaves the physics
-  octree silently (the rendering octree keeps an overflow set, the physics one does not) — engine item
-  `physics-octree-drops-an-entity-outside-the-boundary`.
+- An entity moved ENTIRELY outside by other means (a teleport, a script) left the physics octree silently until
+  2026-12-18: next section.
+
+### An entity put entirely outside the world box stays a body: the physics octree's overflow (2026-12-18)
+
+`OctreeSector::insert()` refuses an element whose volume is entirely outside the root, and
+`Scene::checkEntityLocationInOctrees()` ignored that answer for the physics octree: a collidable entity put outside
+the box (`setNodePosition()`, a game's own `setPosition()`) was in NO sector, and the physics step, which gathers its
+bodies from the octree, never met it again — no gravity, no contact, and no trace. Measured on the binary of before
+(projet-alpha's `physics-debug`, boundary 500 m, run `2026-12-18-rtx-3070-ti-physics-overflow-and-character-velocity`):
+a 1 m ball put at z = 5000 and a barrel put at y = 2000 read the same position and a zero velocity for the 6 s that
+follow, awake, with 0 line in the log.
+
+Owner decision (2026-12-18), the rendering octree's own contract: **an overflow**.
+- `Scene::m_physicsOctreeOverflow` (a `std::map` keyed by the creation number, guarded by `m_physicsOctreeAccess`)
+  holds every collidable entity the physics octree could not file. `checkEntityLocationInOctrees()` puts it there when
+  `updateOrInsert()` answers false and takes it out when a later re-file succeeds; the removal paths
+  (`removeStaticEntity()`, `Node::SubNodeDeleting`, `onEntityContentModified()` for an entity made non-collidable or
+  whose model is withdrawn) erase it from both, like the rendering overflow — a stale entry would keep the entity
+  alive; `rebuildPhysicsOctree()` transfers it.
+- `Scene::resolveCollisions()` step 1 gathers the overflow's entities with the octree's: bodies like the others
+  (creation order), so the world box's walls (step 3b) and the safety net (step 7) bring a MOVING body back inside
+  and it is re-filed. They meet no other body while they are out (the pairs come from the sectors); a static entity
+  put outside stays in the overflow, inert.
+- **Never silent**: one `[Warning]` when an entity leaves the bounds (its name, its position, the boundary), written
+  after the lock is released.
+- A kinematic character is clamped by its own step (`insideBoundaries()`, above), which runs before the re-file: it
+  never reaches the overflow.
+
+Measured after (same scene, same commands, recorded every cycle with `recordNodePhysics()`): the ball and the barrel
+are inside the box at the END OF THE CYCLE of the teleport (z = 498.99, y = 499.11: 0 recorded cycle outside), then
+fall under gravity (−0.1635 m/s per cycle) and land; the flying character put at x = −3000 stands at x = −499.75; two
+warnings, one per body. The physics bench is unchanged by cycle (`collision-debug`, 53 stations, 5400 cycles: 0
+differing sample on the 44 stations that are not characters — the characters' velocity changed on purpose the same
+day, [`17-kinematic-character.md`](17-kinematic-character.md) § The node's velocity).
+
+Unreal Engine 5 destroys an actor that leaves the world bounds (`KillZ`, `bEnableWorldBoundsChecks`); Unity's PhysX
+warns "out of bounds of the broadphase" and the body no longer collides. Here nothing is lost and nothing is
+destroyed.

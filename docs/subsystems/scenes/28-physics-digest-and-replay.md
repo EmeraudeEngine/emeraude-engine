@@ -11,8 +11,8 @@ Windows and macOS, the first of the "known Unreal Engine 5 / Unity defects are t
 not the inputs, and Chaos promises no cross-platform determinism; Unity Physics (DOTS) is deterministic on one
 architecture only, PhysX not at all. Cross-platform lockstep in those ecosystems is Photon Quantum's, on fixed point.
 Here: an input replay in IEEE float, proven per cycle, with emeraude-base's `EMERAUDE_PORTABLE_FLOATING_POINT`
-(`docs/physics-system.md` § The same bits on every OS). Proven on Linux; the three-OS replay of one file is the open
-step (item `vehicle-rest-pose-differs-between-arm64-and-x86-64`).
+(`docs/physics-system.md` § The same bits on every OS). Proven on the three OS (2026-12-18): one file recorded on
+Linux replays to the same digests, every cycle, on Windows (MSVC) and macOS (arm64) — § Measurements.
 
 ### The digest — `Scenes/PhysicsDigest.hpp`
 
@@ -27,6 +27,12 @@ step (item `vehicle-rest-pose-differs-between-arm64-and-x86-64`).
   `stop()` disarms. `start()` / `take()` from any thread (a mutex); `sample()` on the logic thread. Idle cost: one atomic
   load per cycle. The static `digest(span)` computes one cycle's value (tests).
 - ⚠️ It covers what the physics simulates: a node moved by an animation or a script without a body is not in it.
+- ⚠️ It hashes what a body's velocity HOLDS: changing that meaning changes the digests, with the same physics. Since
+  2026-12-18 a kinematic character's velocity mirrors its motion (`docs/subsystems/physics/17-kinematic-character.md`
+  § The node's velocity): a file recorded before it diverges on the cycles where a character moves — the reference
+  city on scene cycles 0 to 9 (its revenants are created 0.1 m above the road and fall), bit-identical from cycle 10
+  to the end (run `2026-12-18-rtx-3070-ti-physics-overflow-and-character-velocity`). The verdict line then says
+  "diverges from scene cycle 0": record a new file after such a change, never compare across it.
 
 ### The vehicle's inputs
 
@@ -68,3 +74,8 @@ The reference consumer is a downstream testbed's city (`record=true` writes the 
 Run `docs/rundb/2026-12-18-rtx-3070-ti-city-replay-determinism.md` (Linux x86-64, GCC, the portable option On):
 a 17 s drive recorded (accelerator, boost, both turns, brake): four replays identical on all 1047 cycles; one steering
 input moved by ONE ulp at cycle 490: the replay diverges at cycle 490 exactly.
+
+Run `docs/rundb/2026-12-18-multi-city-replay-three-os.md` (the same heads on the three machines, the portable option
+On): one 16 s drive recorded on Linux x86-64 (GCC) replayed on Windows x86-64 (MSVC 14.44) and on macOS arm64
+(AppleClang) — `the same physics digests on all 983 common cycles` on both; the files the replays wrote equal each
+other further: 1448 cycles on the three, 1847 between Windows and macOS. Not run on AMD hardware.
