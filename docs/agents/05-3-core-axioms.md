@@ -28,6 +28,14 @@
     -   **Not a reference for the code**: the robustness bar stays mission-critical (Ave Robustus, the
         `mission-critical-cpp` doctrine) — UE and Unity are the benchmark for what the runtime delivers, never for how
         its code is written.
+    -   **No legacy, so their known defects are targets** (owner, 2026-12-17): no shipped game and no existing content
+        depends on this engine, so there is no behaviour to keep for compatibility. The one exception is a downstream
+        application that uses the overlay: a change must never require a change from it. Everything else is planned
+        on that freedom: a contract is changed to get it right, never kept to avoid a break. Each KNOWN defect or
+        limitation of UE5 and Unity (from their documentation, issue trackers, talks, measurements) is a target to
+        fix, on the three OS — Linux, macOS, Windows — never on one platform only. First instance: bit-identical
+        physics across platforms and compilers (CPU floating point made portable, emeraude-base source-tree doc 32),
+        which neither Chaos nor Unity Physics promises across platforms.
 
 ### Constraints
 1.  **Coordinates:** **Y-UP** is absolute law (`+X` right, `+Y` up, `-Z` forward). Gravity is a **vector** pulling toward `-Y` (`EnvironmentPhysicalProperties::DownDirection`), never a signed scalar — read the direction, never assume it.
