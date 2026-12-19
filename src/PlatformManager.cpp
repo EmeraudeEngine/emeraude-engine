@@ -30,7 +30,9 @@
 #include "emeraude_platform.hpp"
 
 /* STL inclusions. */
+#include <cstdint> // IWYU pragma: keep (the macOS branch: uint32_t)
 #include <filesystem>
+#include <string_view> // IWYU pragma: keep (the macOS branch: isSwitchPresent() with two names)
 
 /* Third-party inclusions. */
 #include "GLFW/glfw3.h"
@@ -137,7 +139,11 @@ namespace EmEn
 		PlatformSpecific::disableWindowStateRestoration();
 
 		/* NOTE: Before glfwInit() (the monitors are listed there, and GLFW skips a sleeping display): a launch while the
-		 * display sleeps must still find a monitor (owner decision 2026-10-11). */
+		 * display sleeps must still find a monitor (owner decision 2026-10-11). A window-less run creates no window and
+		 * lists no monitor (Window::onInitialize() returns before its monitor check, every monitor getter answers its
+		 * window-less value): it leaves the displays asleep (owner decision 2026-12-19, the switch read here like in
+		 * Window, Graphics::Renderer and Input::Manager). */
+		if ( !arguments.isSwitchPresent("-W", "--window-less") )
 		{
 			constexpr uint32_t DisplayWakeTimeoutMilliseconds{5000};
 

@@ -398,7 +398,8 @@ namespace EmEn::PlatformSpecific
 	 * launch while the display sleeps found "no monitor" and the window service failed (macOS peer, 2026-10-11). A
 	 * local user-activity assertion (IOPMAssertionDeclareUserActivity(kIOPMUserActiveLocal), what `caffeinate -u` does)
 	 * wakes the display like a key press; it is released before returning, the display then follows the user's idle
-	 * timer again. Owner decision 2026-10-11: the engine wakes the display to start.
+	 * timer again. Owner decision 2026-10-11: the engine wakes the display to start a run that opens a window; a
+	 * window-less run never calls it (owner decision 2026-12-19: an unattended run must not light the screens up).
 	 * @note Must run before glfwInit() (the monitors are listed there). Polls every 50 ms up to the time limit.
 	 * @param timeoutMilliseconds The longest wait for a display to wake, in milliseconds.
 	 * @return DisplayWakeResult

@@ -6391,6 +6391,14 @@ window exists — a downstream application left open must not keep the user's di
 "Every display was asleep : woken to create the window." 0.30 s after the launch, scene loaded at 1.74 s, exit 0;
 `pmset -g assertions` lists "Emeraude engine: a window is open" during the run and nothing after; with the setting
 false, no assertion. A 38-demo sweep ran with the display left to the engine.
+A window-less run does NOT wake them (owner decision 2026-12-19, item macos-window-less-launch-wakes-the-displays):
+it creates no window and lists no monitor (`Window::onInitialize()` returns before `checkMonitors()`, the monitor
+getters answer their window-less values), so `PlatformManager::onInitialize()` skips `wakeDisplays()` when `-W` /
+`--window-less` is present (a fourth local read of the switch, like `Window`, `Graphics::Renderer` and `Input::Manager`).
+Proof on the M6 (Release, macOS 27.2.1, 2026-12-19, the only display asleep, read with `CGDisplayIsAsleep()`): the fixed
+binary window-less keeps it asleep before, during and after the run, no "woken" line, scene loaded, exit 0, 0 VUID; the
+unpatched binary window-less wakes it ("Every display was asleep : woken to create the window."); the fixed binary
+WITH a window after `pmset displaysleepnow` still wakes it and finds "1 monitor(s)", exit 0, 0 VUID.
 Windows (2026-10-11): the same `DisplaySleepInhibitor` holds a power request object (`PowerCreateRequest()` +
 `PowerSetRequest(PowerRequestDisplayRequired)`, cleared and closed by `release()` / the destructor), chosen over
 `SetThreadExecutionState()` because it belongs to the object, not to the calling thread. `powercfg /requests` needs an
