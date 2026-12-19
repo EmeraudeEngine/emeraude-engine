@@ -574,3 +574,11 @@ if ( EMERAUDE_ENABLE_TSAN )
 	add_executable(EmeraudeInputStateStress ${CMAKE_CURRENT_SOURCE_DIR}/tools/stress/InputStateStress.cpp)
 	target_link_libraries(EmeraudeInputStateStress PRIVATE ${PROJECT_NAME})
 endif ()
+
+## The tools compile in the engine's ISO dialect: CMake's default (EXTENSIONS ON) would give them -std=gnu++20, where a GNU
+# extension used by mistake compiles on GCC / Clang and fails on MSVC only (owner decision 2026-12-19).
+foreach ( toolTarget IN ITEMS EmeraudeTemplateGuard EmeraudeStartupFaultInjection EmeraudeTextureBake EmeraudeMCPRelay EmeraudeTrackMixerStress EmeraudeOverlayResizeStress EmeraudeResourceJobsStress EmeraudeInputStateStress )
+	if ( TARGET ${toolTarget} )
+		set_target_properties(${toolTarget} PROPERTIES C_EXTENSIONS Off CXX_EXTENSIONS Off)
+	endif ()
+endforeach ()
