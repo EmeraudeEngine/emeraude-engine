@@ -28,6 +28,10 @@ the user's captures folder after two scenarios:
 They had to be found by listing the folder before the run and then deleted by hand. The same run on Linux and Windows
 leaves the same files.
 
+The same report reached the board twice on 2026-12-12; the second item (`mcp-conformance-leaves-files-in-the-captures-folder`,
+the bench's view of it) was merged here by the board audit of 2026-12-19. Whether this is a defect (wrong) or tooling
+(inconvenient) is the owner's ranking.
+
 ## What remains
 
 Owner's choice (none is decided):
