@@ -35,7 +35,7 @@
 #include <cstddef>
 #include <memory>
 #include <ranges>
-#include <string_view> // IWYU pragma: keep (asked by include-what-you-use on macOS, libc++; libstdc++ reaches it through another header)
+#include <string_view> // IWYU pragma: keep (string literals converted to std::string_view at the Tracer, Arguments and Settings calls; libc++ asks for it, libstdc++ reaches it through another header)
 #include <thread>
 
 /* Third-party inclusions. */
