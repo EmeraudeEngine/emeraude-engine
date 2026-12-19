@@ -406,6 +406,26 @@ namespace EmEn::PlatformSpecific
 	 */
 	[[nodiscard]]
 	DisplayWakeResult wakeDisplays (uint32_t timeoutMilliseconds) noexcept;
+
+	/** @brief The outcome of requestMicrophoneAccess(). */
+	enum class MicrophoneAccess : uint8_t
+	{
+		Granted,   /**< The user gave the application the microphone: it can be opened now. */
+		Requested, /**< Never asked before: the system's dialog was requested, asynchronously; open it again once answered. */
+		Denied     /**< Denied by the user or restricted by a policy (System Settings > Privacy & Security > Microphone). */
+	};
+
+	/**
+	 * @brief Reads whether the application may open the microphone (TCC), and asks the user when it was never asked.
+	 * @details Opening a capture device without the user's answer blocks in CoreAudio until someone answers the system's
+	 * dialog: a start-up waited 404 s on it (macOS peer, 2026-12-01). Owner decision 2026-12-19, the camera's rule
+	 * (VideoCaptureDevice::open(), 2026-10-01): an undetermined access is requested asynchronously and this attempt is
+	 * refused; a denied or restricted one is refused. Never blocks.
+	 * @note The application's Info.plist must carry NSMicrophoneUsageDescription. Any thread.
+	 * @return MicrophoneAccess
+	 */
+	[[nodiscard]]
+	MicrophoneAccess requestMicrophoneAccess () noexcept;
 #endif
 
 #if IS_MACOS || IS_WINDOWS

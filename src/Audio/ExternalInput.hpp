@@ -34,7 +34,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stop_token>
-#include <thread>
+#include <string>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -59,6 +59,9 @@ namespace EmEn::Audio
 {
 	/**
 	 * @brief Class that define a device to grab audio from outside the engine like a real microphone.
+	 * @details The service only lists the capture devices at initialization: the selected one is opened at the first
+	 * recording, and stays open until the service terminates (owner decision 2026-12-19: a start-up never opens the
+	 * user's microphone, and never waits for the macOS permission dialog — it waited 404 s on 2026-12-01).
 	 * @extends EmEn::ServiceInterface This is a service.
 	 */
 	class EMEN_API ExternalInput final : public ServiceInterface
@@ -99,7 +102,9 @@ namespace EmEn::Audio
 			/**
 			 * @brief Starts the recording in memory mode.
 			 * @note Samples are accumulated in RAM. Use saveRecord() to write them to disk.
-			 * @return bool False without a capture device, while already recording, or when the system refused the
+			 * @note Opens the capture device at the first recording (openDevice()). Main thread.
+			 * @return bool False when the service is not usable, the device could not be opened (on macOS: the microphone
+			 * access not granted yet, see openDevice()), while already recording, or when the system refused the
 			 * recording thread (traced): nothing records then.
 			 */
 			[[nodiscard]]
@@ -109,8 +114,9 @@ namespace EmEn::Audio
 			 * @brief Starts the recording in streaming mode.
 			 * @details Samples are written directly to a WAV file as they are captured.
 			 * The file header is patched when stop() is called.
+			 * @note Opens the capture device at the first recording (openDevice()), before the file. Main thread.
 			 * @param outputPath The output WAV file path.
-			 * @return true if the file was opened and the recording thread started.
+			 * @return true if the device and the file were opened and the recording thread started.
 			 */
 			[[nodiscard]]
 			bool start (const std::filesystem::path & outputPath) noexcept;
@@ -143,6 +149,18 @@ namespace EmEn::Audio
 			 * @return bool
 			 */
 			bool selectDevice () noexcept;
+
+			/**
+			 * @brief Opens the selected capture device, once: a device already open is kept.
+			 * @details On macOS, the microphone access is read first (PlatformSpecific::requestMicrophoneAccess()): an
+			 * access never asked is requested asynchronously and this opening is refused, a denied one is refused — the
+			 * opening never waits for the user's answer.
+			 * @note Main thread, never while recording (the capture thread reads the device).
+			 * @return bool False when the service is not usable, the access is not granted, or OpenAL refused the device
+			 * (each traced).
+			 */
+			[[nodiscard]]
+			bool openDevice () noexcept;
 
 			/**
 			 * @brief The capture thread: moves the captured samples into the recording every 5 ms until its stop is
@@ -186,6 +204,9 @@ namespace EmEn::Audio
 			std::filesystem::path m_outputPath;
 			std::ofstream m_outputFileStream;
 			uint32_t m_streamByteCount{0};
+			/* NOTE: The capture buffer of the device, in samples: read from the settings at initialization, used at the
+			 * opening. */
+			ALCsizei m_bufferSampleCount{0};
 			/* Common. */
 			bool m_showInformation{false};
 			/* NOTE: Main thread only (the capture thread stops through its stop token: no shared flag). */

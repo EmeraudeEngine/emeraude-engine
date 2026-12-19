@@ -26,11 +26,16 @@
 
 #include "ExternalInput.hpp"
 
+/* Project configuration. */
+#include "emeraude_platform.hpp"
+
 /* STL inclusions. */
+#include <algorithm> // IWYU pragma: keep (std::ranges::find_if is <algorithm>'s by the standard; libstdc++ defines it in a header <ranges> re-exports)
 #include <chrono>
 #include <cstddef>
 #include <memory>
 #include <ranges>
+#include <string_view> // IWYU pragma: keep (asked by include-what-you-use on macOS, libc++; libstdc++ reaches it through another header)
 #include <thread>
 
 /* Third-party inclusions. */
@@ -39,6 +44,9 @@
 /* Local inclusions. */
 #include "Arguments.hpp"
 #include "BlobTrait.hpp"
+#if IS_MACOS
+	#include "PlatformSpecific/Helpers.hpp"
+#endif
 #include "PrimaryServices.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
@@ -178,12 +186,63 @@ namespace EmEn::Audio
 			m_frequency = WaveFactory::Frequency::PCM48000Hz;
 		}
 
-		/* NOTE: Opening the output input device. */
+		/* NOTE: The range above bounds it (at most 1024 KiB of samples): no overflow. */
+		m_bufferSampleCount = static_cast< ALCsizei >(bufferSize * 1024);
+
+		/* NOTE: The device is NOT opened here (owner decision 2026-12-19): the first recording opens it (openDevice()). A
+		 * start-up opened the user's microphone at every launch, test instances included, and on macOS waited for the
+		 * permission dialog (404 s, 2026-12-01). */
+		TraceInfo{ClassId} << "The input audio device '" << m_selectedDeviceName << "' will be opened at the first recording.";
+
+		return true;
+	}
+
+	bool
+	ExternalInput::openDevice () noexcept
+	{
+		if ( m_device != nullptr )
+		{
+			return true;
+		}
+
+		if ( !this->usable() )
+		{
+			TraceError{ClassId} << "The audio capture service is not available ('" << AudioCaptureEnableKey << "' false, or no capture device) !";
+
+			return false;
+		}
+
+#if IS_MACOS
+		/* NOTE: The camera's rule (owner decision 2026-12-19): CoreAudio waits for the user's answer inside
+		 * alcCaptureOpenDevice() when the access was never asked, so it is asked here, asynchronously. */
+		auto accessGranted = false;
+
+		switch ( PlatformSpecific::requestMicrophoneAccess() )
+		{
+			case PlatformSpecific::MicrophoneAccess::Granted :
+				accessGranted = true;
+				break;
+
+			case PlatformSpecific::MicrophoneAccess::Requested :
+				TraceWarning{ClassId} << "Microphone access requested: grant it, then start the recording again.";
+				break;
+
+			case PlatformSpecific::MicrophoneAccess::Denied :
+				TraceError{ClassId} << "Microphone access is denied (System Settings > Privacy & Security > Microphone) !";
+				break;
+		}
+
+		if ( !accessGranted )
+		{
+			return false;
+		}
+#endif
+
 		m_device.reset(alcCaptureOpenDevice(
 			m_selectedDeviceName.c_str(),
 			static_cast< ALuint >(m_frequency.hz()),
 			AL_FORMAT_MONO16,
-			bufferSize * 1024
+			m_bufferSampleCount
 		));
 
 		if ( m_device == nullptr )
@@ -193,7 +252,7 @@ namespace EmEn::Audio
 			return false;
 		}
 
-		TraceSuccess{ClassId} << "The input audio device '" << alcGetString(m_device.get(), ALC_CAPTURE_DEVICE_SPECIFIER) << "' selected !";
+		TraceSuccess{ClassId} << "The input audio device '" << alcGetString(m_device.get(), ALC_CAPTURE_DEVICE_SPECIFIER) << "' opened !";
 
 		return true;
 	}
@@ -231,7 +290,7 @@ namespace EmEn::Audio
 	bool
 	ExternalInput::start () noexcept
 	{
-		if ( m_device == nullptr || m_isRecording )
+		if ( m_isRecording || !this->openDevice() )
 		{
 			return false;
 		}
@@ -249,7 +308,7 @@ namespace EmEn::Audio
 	bool
 	ExternalInput::start (const std::filesystem::path & outputPath) noexcept
 	{
-		if ( m_device == nullptr || m_isRecording )
+		if ( m_isRecording || !this->openDevice() )
 		{
 			return false;
 		}

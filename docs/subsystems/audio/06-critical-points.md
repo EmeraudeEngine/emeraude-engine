@@ -66,7 +66,7 @@
   the same `Frequency::fromHz()`: any rate in that range is now accepted (only the ten standard rates were before),
   outside it the 48 kHz default is used with a warning. `Manager` keeps the rate the OpenAL context actually reports
   (`ALC_FREQUENCY`); a reported rate outside the range is ignored with a warning (it used to become Invalid silently).
-- **Microphone privacy**: `Core/Audio/Capture/Enable` must be explicitly `true` before any microphone access. Default is `false`. Voice-over (`Core/RushMaker/EnableVoiceOver`) depends on this gate.
+- **Microphone privacy**: `Core/Audio/Capture/Enable` must be explicitly `true` before any microphone access. Default is `false`. Voice-over (`Core/RushMaker/EnableVoiceOver`) depends on this gate. Even enabled, the device is opened only at the first recording, and on macOS only once the user granted the access (never waited for): [12-externalinput.md](12-externalinput.md) § Opening (2026-12-19).
 - **Available devices in settings**: Both playback (`Core/Audio/AvailableDevices`) and capture (`Core/Audio/Capture/AvailableDevices`) device lists are written to settings on each startup for easy device switching via settings file editing
 
 ### MusicResource reads audio tags from audio containers only (2026-10-18)

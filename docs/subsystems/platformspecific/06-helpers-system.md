@@ -36,7 +36,7 @@ const bool useKdialog = hasKdialog() && (!hasZenity() || isKdeDesktop());
 | `createConsole(title)` | Creates debug console window |
 | `attachToParentConsole()` | Attaches to parent console |
 
-### macOS Helpers (`Helpers.mac.cpp`, `AppKitDefaults.mac.mm`, `ProcessActivity.mac.mm`)
+### macOS Helpers (`Helpers.mac.cpp`, `AppKitDefaults.mac.mm`, `ProcessActivity.mac.mm`, `MicrophoneAccess.mac.mm`)
 
 No string helper here: Objective-C provides native string handling, and an NSString conversion is done inline with `stringWithUTF8String:`. An Objective-C++ helper (`.mm`) is compiled with ARC and typed into the explicit macOS list of `cmake/PrepareEngineSourceFiles.cmake`.
 
@@ -47,6 +47,7 @@ No string helper here: Objective-C provides native string handling, and an NSStr
 | `wakeDisplays(timeout)` | Wakes the displays when EVERY online display sleeps, before `glfwInit()` (GLFW skips a sleeping display). `docs/caution-points.md` § *macOS: a sleeping display is woken to start* |
 | `DisplaySleepInhibitor` (macOS, Windows) | RAII token: the display stays awake while held (`Window`, setting `Core/Video/Window/PreventDisplaySleep`). Same section |
 | `ProcessActivity` | RAII token: the process is declared ACTIVE to macOS while held (`NSProcessInfo beginActivityWithOptions:reason:`, user initiated + latency critical, the system's idle sleep still allowed; `ProcessActivity.mac.mm`). Held by `PlatformManager` from `onInitialize()` (before `glfwInit()`) to `onTerminate()`, in EVERY run: without it App Nap demotes a process that shows no window 30 s after its launch. `docs/caution-points.md` § *macOS: App Nap demoted a window-less process after 30 s* |
+| `requestMicrophoneAccess()` | Reads the microphone access (TCC: `[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]`) and answers `MicrophoneAccess::Granted` / `Requested` / `Denied`; an access never asked is requested ASYNCHRONOUSLY (`requestAccessForMediaType:completionHandler:`), never waited for (`MicrophoneAccess.mac.mm`). Called by `Audio::ExternalInput::openDevice()` before `alcCaptureOpenDevice()`, which otherwise blocks in CoreAudio until the user answers the dialog. Audio doc [12-externalinput.md](../audio/12-externalinput.md) § Opening |
 | `setCurrentThreadTimeConstraint(period, computation)` | Puts the calling thread under the Mach time-constraint policy (the logic thread, on itself). `docs/caution-points.md` § *macOS coalesces every non-real-time timed wait* |
 
 ---
