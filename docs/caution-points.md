@@ -6730,8 +6730,8 @@ resident), a window-less instance launched at 1280 × 720 with the validation la
 size asked and `screenshot()` an image of that size every time: 0 VUID, 0 `[Error]`, 0 `[Fatal]`, exit 0.
 
 ⚠️ What that does NOT cover: a real window (a resize that comes from the compositor, Wayland or X11), a launch from
-window settings of another size, Windows, macOS, an Intel device (`intel-hang-render-thread-frees-memory-during-resize`
-is its own item). A crash met there is a new finding, not this one.
+window settings of another size, Windows, macOS, an Intel device (the Intel resize-storm hang of 2026-10-14, closed
+as not reproducible on 2026-12-19: Vulkan doc 12, its History). A crash met there is a new finding, not this one.
 
 ### Fixed: GNOME dropped the Wayland connection during a long load — a silent close, a 60 s stall, a crash at exit (Sep 2026)
 

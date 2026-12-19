@@ -64,14 +64,35 @@
 > its condition). The mark must precede the wait: an object retired during it may belong to work submitted meanwhile.
 > Any other device-idle wait on the render thread may do the same.
 >
-> Since then the Intel iGPU hard hang of a resize storm (a render-thread `vkFreeMemory` from `tick()` deadlocking the
-> driver against its asynchronous present, Windows, driver 101.7088, 11 of 11 launches on 2026-10-14) no longer
-> reproduces: 0 hang in 10 launches, 380 bursts of 20 resizes, 2 564 recreations, the same driver, the menu unpaced
-> (Windows, Intel UHD, 2026-12-19). ⚠️ That is no proof the hang is gone: the same bench at the heads BEFORE this change
-> (engine 1c01630f) did not hang either, 0 in 200 bursts (runs `docs/rundb/2026-12-19-uhd-raptor-lake-resize-storm-*`;
-> item `intel-hang-render-thread-frees-memory-during-resize` stays open). ⚠️ To reproduce a
-> no-scene storm at a high present rate, set `Core/Video/FrameRateLimit` very high (100 000) in a settings copy: the
-> software limiter replaces the 60 Hz no-scene pacing, which otherwise hides any rate-dependent defect.
+> **History — the Intel iGPU hard hang of a resize storm (reported 2026-10-14, closed 2026-12-19 as not
+> reproducible).** Windows, Intel RaptorLake-S iGPU forced, driver 101.7088. Recipe: no demo, `Stage.openMenu()`, then
+> bursts of 20 back-to-back `Core.WindowService.resize` calls (1280×720 / 1440×810 / 1600×900 / 1366×768, ending at
+> 1280×720), 3 s apart. The application froze for good within the first 1-3 bursts in 11 of 11 launches, with or without
+> the validation layer; NVIDIA on the same machine never hanged. The symbolized stacks were the same in every capture:
+> - the render thread: `Renderer::renderFrame()` → `DeferredDestructor::tick()` → `GrabPass::destroy()` (once
+>   `~LTCTexture`) → `vmaDestroyImage` → `VmaDeviceMemoryBlock::Destroy` → `vkFreeMemory`, waiting on a condition
+>   variable inside the driver;
+> - the driver's present thread: `DrvSwapBuffers` → `DrvPresentBuffers`, `RtlAcquireSRWLockShared`;
+> - the main thread: inside whatever driver entry it had reached (`glfwSetWindowSizeWin32` → `NtUserSetWindowPos` → a
+>   window hook of the driver, or `Overlay::Manager::onWindowResized()` → … → `vkQueueSubmit`).
+>
+> The reading was a driver deadlock between `vkFreeMemory` (the VMA block emptied by the old-size images a recreation
+> retired) and the asynchronous present of a window being resized, with the bare menu presenting unpaced at ~4 800 FPS.
+> It was never proven: keeping VMA's empty blocks for one run was the planned experiment.
+>
+> What the 2026-12-19 series established (Windows peer, same machine, same driver, runs
+> `docs/rundb/2026-12-19-uhd-raptor-lake-resize-storm-*`):
+> - at the current heads, 0 hang in 10 launches, 380 bursts, 2 564 recreations, the menu unpaced;
+> - at the heads BEFORE the change above (engine 1c01630f), 0 hang in 200 bursts;
+> - at the report's own heads (engine 900846fe, projet-alpha of that date, its own web engine), 0 hang in 200 bursts.
+>   There the menu presents at 263-451 FPS, against ~4 800 FPS in the report. The code does not explain that gap; Windows
+>   (whose build of 2026-10-14 was not recorded) and possibly the display conditions changed.
+>
+> So the defect cannot be reproduced at all, and the change above is not proven to be its cure. **A new hang on Intel
+> during a resize is a new finding**: take the stacks first (`windows-build-and-run` skill § 4 in the testbed), then try
+> the VMA empty-block experiment. ⚠️ To reproduce a no-scene storm at a high present rate, set
+> `Core/Video/FrameRateLimit` very high (100 000) in a settings copy: the software limiter replaces the 60 Hz no-scene
+> pacing, which otherwise hides any rate-dependent defect.
 >
 > Known candidates NOT yet migrated: `Overlay::Surface` framebuffer recreation,
 > material/shared-UBO teardown paths, `LightSet::terminate()` (scene teardown — currently
