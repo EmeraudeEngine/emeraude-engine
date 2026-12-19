@@ -95,10 +95,26 @@ throwaway patches, 3 launches per point: the whole cost is the explicit `dFdx`/`
 filter's arithmetic alone is free, and every derivative form costs the same (fine or coarse, of the normal map or of
 the interpolated TBN axis, before or after the reach discards). The compiler's statistics
 (`VK_KHR_pipeline_executable_properties`) show no cause on the directional pass (same SIMD widths, no spill, ±3
-instructions); on the point and spot passes the block does cost codegen (SIMD32 lost, SIMD16 spills of 448-1216
-bytes), not timed. **Owner decision: the cost is accepted** — the alternatives were the G-buffer's filtered roughness
-read back in the light pass (a same-render-pass read) and a texture-space prefilter (Toksvig / LEAN). Details: item
-`intel-igpu-frame-rate-halved`.
+instructions); on the point and spot passes the block does cost codegen (the mid-size variants lose their SIMD32
+executable, the `Full` / `ShadowMap` SIMD16 variants spill 448-1216 bytes of scratch). The directional pass has no
+`discard`, so its cost is not helper lanes after a discard; the hardware mechanism was not identified (no vendor
+profiler was used). **Owner decision 2026-11-02: the
+cost is accepted** — the alternatives were the G-buffer's filtered roughness read back in the light pass (a
+same-render-pass read) and a texture-space prefilter (Toksvig / LEAN).
+**The point and spot passes, timed (2026-12-19, Windows, the same Intel iGPU and driver, engine 71e6a3c6, Release,
+window-less 1280×720, layer off, GPU profiler on):** one binary with a throwaway switch that gave ONLY the point and
+spot passes the raw roughness (the clear coat's too), arms alternated A B A B A B, one cache directory per arm, per
+launch the median of 16 `getGPUTimings()` readings after the compiles settled. The stub was proven in the shaders (the
+SPIR-V keeps the names): `pbrFilteredRoughnessNormalDdx` in 24 / 24 point and 24 / 24 spot fragment shaders with the
+block, 0 / 24 and 0 / 24 without, 30 / 30 directional in both. `light-and-shadow-debug` (a sun with CSM, a point light
+and a spot light, both shadowed): ScenePass **52.83 → 52.51 ms (−0.32, 0.6 %)**, arms not overlapping, twice (the
+first series −0.31); the frame 93.73 → 93.36. `labyrinth` (ceiling spots without shadows): 6.33 → 6.15, inside the
+spread of one arm (0.43 ms): not measurable. The codegen loss seen in the compiler's statistics does not turn into a
+larger cost than the directional one. **Owner decision 2026-12-19: accepted** as for the directional passes; the block
+stays GLOBAL. Unity HDRP and UE5 make it opt-in per material (HDRP's "Geometric Specular Anti-aliasing", the same
+screen-space variance kernel; UE5 through the material); this measurement does not justify a per-material switch.
+The run: `docs/rundb/2026-12-19-uhd-raptor-lake-direct-specular-aa-point-spot.md`. The whole Intel bisect it belongs
+to: graphics doc 13-12 § 46 (`46-the-intel-igpu-frame-time-bisect.md`).
 **Completed the same day — every specular consumer of the roughness, except the sheen** (closes the item
 `specular-antialiasing-at-the-source`, opened 2026-09-23):
 - the AMBIENT pass filters ONE roughness (`LightGenerator::AmbientFilteredRoughness`) read by the split-sum lookup AND the

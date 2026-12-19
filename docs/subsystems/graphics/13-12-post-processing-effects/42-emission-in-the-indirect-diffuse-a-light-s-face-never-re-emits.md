@@ -60,6 +60,12 @@ the light link where it can be.
 > more full-resolution RGBA16F target in the G-buffer, its bandwidth on every frame. RTGI has no such limit: it adds
 > the emission separately and keeps the face's reflected light.
 
+> [!NOTE]
+> **Its cost: one material-properties fetch per SSGI hit (engine f85402e1).** Measured in the Intel bisect of
+> 2026-11-02 (graphics doc 13-12 § 46; Windows, Intel Raptor Lake iGPU, driver 32.0.101.7088, `reflexion-debug` at
+> 1280×720, 3 launches per point): `SSGIEffect/internal` **14.21 → 14.62 ms (+0.41)** on the Intel, **+0.075 ms** on an
+> RTX 3070 Ti. **Accepted by the owner, 2026-12-19**, as the cost of a quality feature.
+
 > [!WARNING]
 > **Read the colour and the flag from the SAME texel.** The first build read the hit colour with a filtered
 > `texture()` and the flag with `texelFetch()`: at a panel's edge the flag said "wall" while the bilinear colour already

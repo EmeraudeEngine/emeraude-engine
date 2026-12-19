@@ -139,7 +139,7 @@ and is now honoured. A scene's medium density is the scene's.
 
 The matrix reconstruction made SSGI's march pay a full matrix product at every step and every refinement step (the
 former scalar path: a division). Measured by Windows-PA, Intel Raptor Lake iGPU, `reflexion-debug` at 1280×720, layer
-off, 3 launches each (the October engine through a bisect, graphics item `intel-igpu-frame-rate-halved`):
+off, 3 launches each (the October engine through a bisect: [§ 46](46-the-intel-igpu-frame-time-bisect.md)):
 `SSGIEffect/internal` 13.35 ms (engine 21aa2bdf) → **14.08 ms** (e64e67da, this section's port); +0.02 ms on an RTX
 3070 Ti, inside its noise. A pure-arithmetic cost a modest GPU feels and a large one does not.
 

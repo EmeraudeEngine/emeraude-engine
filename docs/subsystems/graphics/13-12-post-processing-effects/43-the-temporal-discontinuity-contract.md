@@ -6,7 +6,7 @@
 `lighting-change-converges-over-frames`): TAA's large-change test (§ 06), the GI denoiser's pooled anti-lag and its
 reset (§ 16), the sky's immediate IBL cycle (graphics doc 42 § The environment). The first two GUESSED, every frame and
 for every pixel, an event the engine already knows — and paid for it every frame: on an Intel Raptor Lake iGPU
-(1280×720, `reflexion-debug`) TAA +0.92 ms and the anti-lag +0.83 ms (item `intel-igpu-frame-rate-halved`). Owner
+(1280×720, `reflexion-debug`) TAA +0.92 ms and the anti-lag +0.83 ms (the Intel bisect, [§ 46](46-the-intel-igpu-frame-time-bisect.md)). Owner
 decision 2026-11-02: **unify the WHEN, keep each effect's HOW** — "sometimes divide to rule, sometimes unite to be
 stronger: a middle ground". One signal, raised by the code that knows; each consumer keeps its own validated test, run
 only on the frames the signal marks.
