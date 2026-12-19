@@ -6,6 +6,7 @@ priority: high
 scope: src/Graphics/Renderer.cpp
 opened: 2026-10-21
 tags: [crash, crash-report-auto, crash-swap-chain]
+needs: [crash-reports]
 ---
 
 # Crash reports: Fatal in RendererService — Unable to refresh the swap-chain!

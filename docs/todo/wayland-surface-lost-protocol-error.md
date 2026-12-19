@@ -6,6 +6,7 @@ priority: high
 scope: Platform/Window
 opened: 2026-08-04
 tags: [wayland, glfw, intermittent, measured]
+needs: [linux, nvidia, amd, person]
 ---
 
 # Wayland — a compositor protocol error kills the surface mid-load

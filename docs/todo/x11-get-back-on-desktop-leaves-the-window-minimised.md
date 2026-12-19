@@ -6,6 +6,7 @@ priority: high
 scope: src/Window.cpp (getBackOnDesktop, isIconified), the GLFW fork (x11_window.c: restore)
 opened: 2026-11-15
 tags: [window, x11, xwayland, console, measured-once]
+needs: [linux, person]
 ---
 
 # On X11 Window::getBackOnDesktop() leaves a minimised window minimised

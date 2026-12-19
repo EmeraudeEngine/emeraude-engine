@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/Effects/Lighting/RTR
 opened: 2026-08-30
 tags: [ray-tracing, reflections, measurement]
+needs: [ray-tracing]
 ---
 
 # RTR glossy cone — account for the reflector's curvature

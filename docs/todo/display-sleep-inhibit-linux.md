@@ -6,6 +6,7 @@ priority: unranked
 scope: src/PlatformSpecific (DisplaySleepInhibitor), src/Window.cpp
 opened: 2026-10-11
 tags: [window, power, cross-platform]
+needs: [linux]
 ---
 
 # Keep the display awake while the window is open on Linux

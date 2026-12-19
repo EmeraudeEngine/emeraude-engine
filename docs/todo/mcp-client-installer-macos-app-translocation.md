@@ -6,6 +6,7 @@ priority: unranked
 scope: src/Console/Controller.cpp (startMCPClientOperation), src/Console/MCP/ClientInstaller
 opened: 2026-12-14
 tags: [mcp, macos, installer]
+needs: [macos, person]
 ---
 
 # MCP client installer — a translocated macOS application registers a relay path that vanishes

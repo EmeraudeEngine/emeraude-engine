@@ -6,6 +6,7 @@ priority: high
 scope: src/Window.linux.cpp (Wayland), the swap-chain presentation on Wayland
 opened: 2026-11-18
 tags: [crash, crash-report-auto, crash-wayland, linux, wayland, freeze, startup]
+needs: [crash-reports]
 ---
 
 # Crash reports: Wayland explicit sync error 'Missing buffer' freezes the main loop at startup on Linux

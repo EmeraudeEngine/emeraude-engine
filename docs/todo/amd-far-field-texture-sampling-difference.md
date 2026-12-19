@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/TextureResource samplers (anisotropy, LOD), Vulkan/Sampler
 opened: 2026-09-22
 tags: [amd, sampling, cross-platform-bench]
+needs: [amd]
 ---
 
 # The far field of a tiled ground samples differently on AMD, with repeat lines toward the horizon

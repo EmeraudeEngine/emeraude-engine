@@ -6,6 +6,7 @@ priority: high
 scope: src/Core.cpp, src/Vulkan
 opened: 2026-10-21
 tags: [crash, crash-report-auto, crash-silent-start]
+needs: [crash-reports]
 ---
 
 # Crash reports: Silent death at SessionOpened on linux

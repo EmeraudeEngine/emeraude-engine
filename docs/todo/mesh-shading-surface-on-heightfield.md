@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/Geometry (CDLODTerrainResource, MeshShadingSurface), Saphir/Generator (HeightfieldSurfaceHelper, MeshShadingSurfaceHelper)
 opened: 2026-09-27
 tags: [mesh-shaders, relief, terrain, cdlod, heightfield]
+needs: [nvidia]
 ---
 
 # Real displaced micro-geometry on a heightfield terrain (TerrainResource) through task + mesh shaders

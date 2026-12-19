@@ -6,6 +6,7 @@ priority: medium
 scope: Vulkan/RayTracing
 opened: unknown
 tags: [ray-tracing, scalability, measured]
+needs: [ray-tracing]
 ---
 
 # BLAS build queue saturation under heavy GPU load

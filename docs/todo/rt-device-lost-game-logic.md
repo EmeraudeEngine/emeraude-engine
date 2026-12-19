@@ -6,6 +6,7 @@ priority: medium
 scope: Vulkan/RayTracing
 opened: 2026-07-26
 tags: [ray-tracing, intermittent, measured]
+needs: [ray-tracing]
 ---
 
 # Ray tracing — intermittent DEVICE_LOST in the `game-logic` demo

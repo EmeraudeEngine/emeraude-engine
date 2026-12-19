@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Renderer
 opened: 2026-09-24
 tags: [capture, console]
+needs: [windows]
 ---
 
 # A screenshot requested right after a scene switch stays pending and its file is lost

@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/Renderer, Graphics/RayTracing, Graphics/PostProcessStack
 opened: 2026-12-01
 tags: [ray-tracing, lighting-lanes, gpu-memory, performance, measurement]
+needs: [ray-tracing]
 ---
 
 # Under the lane "Auto", the screen-space lane still pays the TLAS build, the probe refresh and the ray-tracing structures

@@ -6,6 +6,7 @@ priority: high
 scope: Vulkan/DeferredDestructor, Graphics/Renderer (GrabPass recreation), Vulkan memory (VMA block release), Overlay resize path
 opened: 2026-10-14
 tags: [vulkan, intel, windows, resize, deadlock, defect]
+needs: [windows, intel-igpu]
 ---
 
 # Intel iGPU hard hang — a render-thread vkFreeMemory deadlocks the driver during a resize storm

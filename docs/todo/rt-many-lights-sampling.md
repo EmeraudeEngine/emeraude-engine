@@ -6,6 +6,7 @@ priority: medium
 scope: Scenes/LightSet, Graphics RT effects
 opened: 2026-10-06
 tags: [raytracing, lighting]
+needs: [ray-tracing]
 ---
 
 # RT lane — sample many lights instead of keeping the 128 closest

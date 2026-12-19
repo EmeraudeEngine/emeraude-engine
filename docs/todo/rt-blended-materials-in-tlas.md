@@ -6,6 +6,7 @@ priority: high
 scope: Scenes/SceneMetaData, Graphics/Effects/Lighting (RTGI, RTAO, RTR, ContactShadows)
 opened: 2026-08-30
 tags: [ray-tracing, transparency, measurement]
+needs: [ray-tracing]
 ---
 
 # Measure the BLEND-as-cutout rule for rays on RTGI, RTAO and decals

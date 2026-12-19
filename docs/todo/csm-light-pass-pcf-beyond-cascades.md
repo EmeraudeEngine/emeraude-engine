@@ -6,6 +6,7 @@ priority: medium
 scope: Saphir/LightGenerator.ShadowMap (CSM sampling), Scenes (lit lists)
 opened: 2026-09-25
 tags: [shadows, performance, vegetation]
+needs: [quiet-machine]
 ---
 
 # The CSM light pass runs its PCF loop on fragments beyond the last cascade — the far imposters pay it for nothing

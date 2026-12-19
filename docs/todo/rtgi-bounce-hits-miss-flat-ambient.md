@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Effects/Lighting/RTGI (hit shading)
 opened: 2026-09-25
 tags: [ray-tracing, gi, ambient, parity]
+needs: [ray-tracing]
 ---
 
 # RTGI's bounce hits add no flat scene ambient — the only traced consumer without it

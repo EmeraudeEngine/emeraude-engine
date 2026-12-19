@@ -6,6 +6,7 @@ priority: high
 scope: Vulkan driver
 opened: 2026-11-10
 tags: [crash, crash-report-auto, crash-vulkan-driver]
+needs: [crash-reports]
 ---
 
 # NVIDIA Vulkan driver — read access violation inside the driver

@@ -6,6 +6,7 @@ priority: low
 scope: Platform/Window
 opened: unknown
 tags: [linux, nvidia, third-party]
+needs: [linux, nvidia, person]
 ---
 
 # Linux/X11 multi-monitor freeze with the NVIDIA proprietary driver

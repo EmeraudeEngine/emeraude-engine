@@ -6,6 +6,7 @@ priority: unranked
 scope: Scenes (Scene::publishStateForRendering(), AbstractEntity::publishStateForRendering(), StaticEntity / Node::onPublishStateForRendering(), the components' publication)
 opened: 2026-11-16
 tags: [performance, measured]
+needs: [quiet-machine]
 ---
 
 # The scene publishes every entity again at every logic cycle — 4.7 ms per cycle on a terrain of 13072 static entities

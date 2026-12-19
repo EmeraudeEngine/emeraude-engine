@@ -6,6 +6,7 @@ priority: high
 scope: Vulkan/SwapChain, Window (GLFW Wayland), Core startup
 opened: 2026-10-11
 tags: [vulkan, wayland, intel, defect]
+needs: [linux, nvidia, intel-igpu]
 ---
 
 # An Intel iGPU presenting to a Wayland session driven by the NVIDIA GPU dies instead of failing cleanly

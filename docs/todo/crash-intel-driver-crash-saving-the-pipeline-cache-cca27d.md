@@ -6,6 +6,7 @@ priority: high
 scope: src/Graphics/Renderer.cpp
 opened: 2026-11-10
 tags: [crash, crash-report-auto, crash-vulkan-driver]
+needs: [crash-reports]
 ---
 
 # Intel Vulkan driver — crash in vkGetPipelineCacheData while the pipeline cache is saved at exit

@@ -6,6 +6,7 @@ priority: high
 scope: Vulkan/Instance
 opened: 2026-10-15
 tags: [vulkan, startup, windows, defect]
+needs: [windows, amd]
 ---
 
 # The physical device enumeration treats VK_INCOMPLETE as a failure and stops the engine

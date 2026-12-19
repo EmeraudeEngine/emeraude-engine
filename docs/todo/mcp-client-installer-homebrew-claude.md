@@ -6,6 +6,7 @@ priority: unranked
 scope: src/Console/Controller.cpp (startMCPClientOperation, the known locations)
 opened: 2026-12-12
 tags: [mcp, macos, installer]
+needs: [macos]
 ---
 
 # MCP client installer — find a Homebrew claude on macOS

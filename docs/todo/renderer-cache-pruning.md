@@ -2,7 +2,7 @@
 id: renderer-cache-pruning
 title: Prune the on-disk renderer caches automatically
 status: open
-priority: medium
+priority: high
 scope: Graphics/Renderer, Vulkan/Device (the pipeline cache)
 opened: unknown
 tags: [cache, housekeeping]
@@ -23,6 +23,12 @@ Two shapes of it, both of which pruning must cover:
 2. **Entries whose FILENAME stops being produced** because a content-addressed key scheme changed
    — the texture-cache key fix orphaned 40 entries here. Orphaned, not invalidated: nothing ever
    opens them, so no header check can catch them.
+   **2026-12-19, every user at once**: emeraude-base's `Hash::FNV1a()` now hashes unsigned octets (a plain `char`
+   is unsigned on Linux arm64 only, base doc 02 § Hash), so every key of `TextureCache::cacheKey()` (a hash of the
+   decoded pixels, nearly all bytes >= 0x80) and of `GPUTextureSet::sourceHash()` changed on x86-64, Windows and
+   macOS: each texture is encoded once more and the whole former cache stays on disk, unreachable (3 143 entries,
+   6.8 GB on the Linux workstation). Owner, 2026-12-19: keep the reference FNV-1a and raise this item to high, done
+   next (UE5 versions its DDC keys and deletes the files unused for N days; Unity bounds its caches by LRU).
 
 Both were cleared by passing the switch by hand, which is exactly what a mechanism should make
 unnecessary.

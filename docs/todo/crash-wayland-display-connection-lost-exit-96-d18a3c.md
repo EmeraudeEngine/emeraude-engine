@@ -6,6 +6,7 @@ priority: high
 scope: Window/Platform
 opened: 2026-11-10
 tags: [crash, crash-report-auto, crash-wayland]
+needs: [crash-reports]
 ---
 
 # Wayland — the compositor drops the connection in production (exit code 96)

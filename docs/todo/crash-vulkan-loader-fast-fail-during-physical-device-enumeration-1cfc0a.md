@@ -6,6 +6,7 @@ priority: high
 scope: src/Vulkan/Instance.cpp (preparePhysicalDevices), src/Vulkan/PhysicalDevice.cpp
 opened: 2026-11-18
 tags: [crash, crash-report-auto, crash-vulkan-driver, vulkan, loader, startup, windows]
+needs: [crash-reports]
 ---
 
 # Crash reports: the Vulkan loader fast-fails while the physical devices are enumerated (the device list changes during enumeration)

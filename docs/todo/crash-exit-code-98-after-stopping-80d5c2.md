@@ -6,6 +6,7 @@ priority: high
 scope: src/Core.cpp, src/Vulkan/Device.cpp
 opened: 2026-10-21
 tags: [crash, crash-report-auto, crash-device-lost]
+needs: [crash-reports]
 ---
 
 # Crash reports: Exit code 98 after Stopping

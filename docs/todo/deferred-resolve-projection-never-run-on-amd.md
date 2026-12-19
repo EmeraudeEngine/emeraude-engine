@@ -6,6 +6,7 @@ priority: unranked
 scope: src/Graphics/DeferredLightResolve.cpp (the bindless table as a second set), the AMD peer
 opened: 2026-11-23
 tags: [amd, radv, deferred-lights, projection, validation]
+needs: [amd]
 ---
 
 # The deferred resolve's light projection was never run on AMD (RADV)

@@ -6,6 +6,7 @@ priority: high
 scope: src/Scenes/LightSet.cpp (the RT light list), src/Graphics/Effects/Shared/TracedLightGLSL.hpp, RTR, RTGI, IrradianceProbeVolume
 opened: 2026-11-23
 tags: [ray-tracing, lights, projection, rtr, rtgi]
+needs: [ray-tracing]
 ---
 
 # The traced lanes shade a directional light's projection and a point light's animated cubemap with the light's full emission

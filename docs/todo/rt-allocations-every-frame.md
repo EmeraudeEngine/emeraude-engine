@@ -6,6 +6,7 @@ priority: high
 scope: Vulkan/AccelerationStructureBuilder, Graphics/Renderer (TLAS build)
 opened: 2026-12-01
 tags: [ray-tracing, gpu-memory, allocation, measurement]
+needs: [ray-tracing]
 ---
 
 # The TLAS build allocates and frees three GPU allocations every frame, even in a scene where nothing moves

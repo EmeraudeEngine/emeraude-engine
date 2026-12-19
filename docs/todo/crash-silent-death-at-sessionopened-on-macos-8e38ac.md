@@ -6,6 +6,7 @@ priority: high
 scope: unknown
 opened: 2026-11-10
 tags: [crash, crash-report-auto, crash-silent-start]
+needs: [crash-reports]
 ---
 
 # Crash reports: Silent death at SessionOpened on macos

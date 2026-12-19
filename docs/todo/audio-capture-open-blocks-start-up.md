@@ -6,6 +6,7 @@ priority: high
 scope: Audio/ExternalInput
 opened: 2026-12-01
 tags: [audio, macos, start-up, privacy, defect]
+needs: [macos]
 ---
 
 # Opening the audio capture device at start-up blocked the start for 404 s on macOS — and every launch opens the microphone

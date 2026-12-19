@@ -6,6 +6,7 @@ priority: high
 scope: Scenes (Scene.rendering.cpp RT list, SceneMetaData TLAS build), Graphics/RenderableInstance/Multiple
 opened: 2026-09-25
 tags: [ray-tracing, tlas, vegetation, instancing]
+needs: [ray-tracing]
 ---
 
 # Verify (then fix) the TLAS holding ONE instance per MultipleVisuals component — a grove traced as one tree

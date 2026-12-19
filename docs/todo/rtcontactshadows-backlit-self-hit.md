@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Effects/Lighting/RTContactShadows
 opened: 2026-09-25
 tags: [ray-tracing, contact-shadows, vegetation]
+needs: [ray-tracing]
 ---
 
 # RTContactShadows crushes a back-lit leaf — its ray hits the pixel's own card

@@ -6,6 +6,7 @@ priority: unranked
 scope: src/Graphics (RayTracing, SkinnedGeometryProcessor, AccelerationStructureBuilder), src/Scenes (the TLAS selection)
 opened: 2026-11-21
 tags: [ray-tracing, performance, vram, skinning]
+needs: [ray-tracing]
 ---
 
 # A skinned instance pays its ray-tracing structure every frame, far away and out of view

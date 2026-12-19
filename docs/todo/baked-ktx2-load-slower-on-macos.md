@@ -6,6 +6,7 @@ priority: unranked
 scope: Graphics/KTX2Decoder, CompressedImageResource, Scenes/Loaders/GLTFLoader (the KTX2 load path), macOS
 opened: 2026-10-21
 tags: [textures, loading, macos, texture-packing]
+needs: [macos, quiet-machine]
 ---
 
 # A baked GLB loads slower than its UASTC version on macOS

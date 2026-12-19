@@ -6,6 +6,7 @@ priority: unranked
 scope: Vulkan/AccelerationStructureBuilder, Vulkan/Device
 opened: 2026-12-15
 tags: [vulkan, threading, lock, ray-tracing, stall]
+needs: [ray-tracing]
 ---
 
 # A BLAS build waits for every transfer queue with Queue::waitIdle(), under the device-wide lock

@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics (SSGI, ScenePass, the GI anti-lag, TAA) on the Intel Raptor Lake iGPU
 opened: 2026-11-02
 tags: [performance, intel, windows]
+needs: [windows, intel-igpu, quiet-machine]
 ---
 
 # The Windows Intel iGPU's frame time since October — not halved, a few attributable costs

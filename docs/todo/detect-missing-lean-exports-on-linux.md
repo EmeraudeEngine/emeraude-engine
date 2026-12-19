@@ -6,6 +6,7 @@ priority: unranked
 scope: CMakeLists.txt (export options), src/emeraude_export.hpp
 opened: 2026-10-11
 tags: [build, windows, exports, tooling]
+needs: [linux]
 ---
 
 # Catch a missing EMEN_LEAN_API / EMEN_API annotation on Linux, before the Windows link does

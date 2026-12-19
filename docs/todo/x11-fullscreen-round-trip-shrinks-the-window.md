@@ -6,6 +6,7 @@ priority: high
 scope: src/Window.cpp (switchToFullscreenMode, switchToWindowedMode, getSize), the GLFW fork (x11_window.c)
 opened: 2026-11-15
 tags: [window, x11, xwayland, fullscreen, measured-once]
+needs: [linux]
 ---
 
 # On X11 a fullscreen round trip brings the window back 74 pixels shorter than its stored size

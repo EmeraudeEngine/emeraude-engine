@@ -6,6 +6,7 @@ priority: high
 scope: src/Vulkan/SwapChain.cpp
 opened: 2026-10-21
 tags: [crash, crash-report-auto, crash-swap-chain]
+needs: [crash-reports]
 ---
 
 # Crash reports: Fatal in VulkanSwapChain — Unable to create the swap-chain : VK_ERROR_OUT_OF_HOST_MEMORY !

@@ -6,6 +6,7 @@ priority: low
 scope: Saphir/AbstractVertexStage (vegetation wind), Scenes/SceneInstanceTransforms
 opened: 2026-09-25
 tags: [vegetation, wind, performance]
+needs: [quiet-machine]
 ---
 
 # Stop computing the vegetation wind where its motion is smaller than a pixel

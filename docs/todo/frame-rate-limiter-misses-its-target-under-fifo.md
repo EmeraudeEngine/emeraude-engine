@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Renderer (applyFrameRateLimit)
 opened: 2026-10-14
 tags: [renderer, pacing, macos, windows, defect]
+needs: [macos, quiet-machine]
 ---
 
 # FrameRateLimit misses its target under FIFO (macOS 26, Windows Intel 22 for 30): the software limiter is relative to the frame start

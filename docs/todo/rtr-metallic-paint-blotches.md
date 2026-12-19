@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Effects/Lighting (RTR, its denoiser), the metallic / clear-coat path
 opened: 2026-10-03
 tags: [ray-tracing, reflections, denoise, metal, clearcoat]
+needs: [ray-tracing]
 ---
 
 # The RT lane's reflections blotch a curved metallic paint (CarConcept in citadel)

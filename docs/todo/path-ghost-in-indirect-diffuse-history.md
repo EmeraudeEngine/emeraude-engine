@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Effects/Lighting (IndirectDiffuse temporal history, both lanes: SSGI and RTGI), Graphics/Renderer (markInvalidTemporalHistory)
 opened: 2026-10-13
 tags: [graphics, temporal, paths, gi, defect]
+needs: [ray-tracing]
 ---
 
 # A path's old shape survives in the indirect-diffuse temporal history after a point-count change

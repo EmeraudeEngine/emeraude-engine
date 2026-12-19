@@ -27,9 +27,24 @@ scope: Graphics/PostProcessing            # subsystem, or repo-relative path
 opened: 2026-08-26    # YYYY-MM-DD, or "unknown" for items inherited from the old TODO.md
 blocked-by: [csm-rework]                  # optional, list of ids
 tags: [vulkan, shaders]                   # optional
+needs: [macos, person]                    # optional, see `needs` below
 ---
 ```
 
+- `needs` — what the work REQUIRES of the machine that does it (owner, 2026-12-19), so each session picks the items it
+  can finish: every value is needed at once (a list is an AND). Absent = no special need: any machine that builds and
+  runs the cascade. Name capabilities, never machines (no host name in a repository): the table that maps each
+  capability to the machines that have it is the user-level `machines.md` (Claude's memory), so a machine bought or
+  sold changes no item. An item whose steps need different things lists the need of its NEXT step and says the rest
+  in **What remains**. The vocabulary (a new value is added here first):
+  - `linux`, `macos`, `windows` — the operating system;
+  - `arm64` — an arm64 CPU (with `linux`: Linux arm64, where plain `char` is unsigned);
+  - `nvidia`, `amd`, `intel-igpu` — the GPU and its driver family (`amd` is RADV);
+  - `ray-tracing` — a device with the Vulkan ray-tracing extensions;
+  - `quiet-machine` — an otherwise idle machine (a timing or memory measurement);
+  - `crash-reports` — read access to the crash-report mirror of the downstream application the reports come from;
+  - `person` — someone physically at the machine: a click, a key, looking at the screen, a gamepad, a password at the
+    console. Without it the work is done alone (window-less instance, console / MCP, SSH).
 - `status: parked` — deliberately not being worked on (an owner decision), kept so nobody
   re-opens the investigation by accident. It must say *why* in the body.
 - `status: blocked` — waiting on another item (`blocked-by`) or on an owner decision.

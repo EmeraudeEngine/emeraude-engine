@@ -6,6 +6,7 @@ priority: high
 scope: Scenes/Scene.physics.cpp (resolveCollisions), Scenes/Scene.cpp (processLogics), Physics/TriangleMeshCollisionModel
 opened: 2026-10-29
 tags: [physics, performance, scale, measured]
+needs: [linux, quiet-machine]
 ---
 
 # The physics step gathers, sorts and bounds EVERY collidable entity each tick, the static ones included

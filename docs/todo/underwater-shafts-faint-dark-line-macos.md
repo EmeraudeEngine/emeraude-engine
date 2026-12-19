@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Effects/Atmosphere (WaterVolume, the marched variants)
 opened: 2026-11-25
 tags: [water, ocean, defect, macos, moltenvk]
+needs: [macos]
 ---
 
 # A faint dark line across the shafts' glow toward the sun, on macOS

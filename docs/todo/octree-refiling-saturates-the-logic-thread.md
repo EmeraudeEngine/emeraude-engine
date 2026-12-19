@@ -6,6 +6,7 @@ priority: low
 scope: Scenes/Scene.entities.cpp (checkEntityLocationInOctrees), Scenes/OctreeSector.hpp (updateOrInsert, erase), Scenes/Scene.cpp (processLogics)
 opened: 2026-12-16
 tags: [performance, cpu, logic-thread, octree, physics, measured]
+needs: [quiet-machine]
 ---
 
 # Re-filing entities in the octrees takes 70 % of the logic thread with 10000 resting balls

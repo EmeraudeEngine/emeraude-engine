@@ -6,6 +6,7 @@ priority: unranked
 scope: Graphics/TextureCompressor
 opened: 2026-10-20
 tags: [textures, compression, texture-packing]
+needs: [quiet-machine]
 ---
 
 # A finer BC7 for the textures with alpha

@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Effects/Lighting (RTGI, RTR), Graphics/IrradianceProbeVolume, Graphics/Material/GPURTMaterialData
 opened: 2026-09-25
 tags: [ray-tracing, vegetation, two-sided]
+needs: [ray-tracing]
 ---
 
 # RT hit shading is one-sided on the unoriented vertex normal — a leaf hit from behind is lit from its far side

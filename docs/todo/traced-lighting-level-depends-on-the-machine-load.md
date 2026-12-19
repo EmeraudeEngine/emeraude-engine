@@ -6,6 +6,7 @@ priority: high
 scope: Graphics (the indirect diffuse chain — Effects/Lighting/RTGI, GIDenoiser, IrradianceProbeVolume — and the auto-exposure of Effects/Camera/ToneMapping); to isolate
 opened: 2026-11-15
 tags: [defect, wrong-result, frame-rate-dependence, global-illumination, measurement]
+needs: [ray-tracing, quiet-machine]
 ---
 
 # The ray-traced lane's picture depends on the machine's CPU load — the metered scene average moves from 107 to 118 nits
