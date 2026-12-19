@@ -14,7 +14,8 @@ tags: [sky, astronomy, clock, time, geolocation, design]
 
 The owner's plan (2026-10-25), after the stars lot: a sky generated for a time of day AND a position on the planet,
 able to show the real sky of the moment — the sun, the Moon in its real phase, the planets, the stars — wherever the
-application runs. The first consumer is projet-alpha's WaterWorld (its item `waterworld-dynamic-sky`).
+application runs. The first consumer is projet-alpha's WaterWorld (its former item `waterworld-dynamic-sky`, delivered
+by 2026-10-29).
 
 The planet model (`TimeModel::Planet`) keeps a latitude, days since the vernal equinox and a local solar time, with
 generic Keplerian astronomy (emeraude-base `Math/Astronomy.hpp`); the calendar (`TimeModel::Calendar`, below) is the
