@@ -461,6 +461,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				binding(shaftBindings.curvature + 2U) + "uniform sampler2D wvCurvature2;\n" +
 				binding(shaftBindings.shelter) + "uniform sampler2D wvShelter;\n" +
 				binding(shaftBindings.shafts) + "uniform WvShaftBlock\n{\n\tvec4 sunSource;\n\tvec4 sunDirection;\n\tvec4 cameraForward;\n\tvec4 cascadeSizes;\n\tvec4 shelterRectangle;\n\tvec4 shelteredShares;\n\tvec4 tuning;\n} wvShafts;\n" +
+				/* cppcheck-suppress duplicateExpressionTernary ; two expansions with other bindings (2, 7 and 4, 10), which cppcheck reads as one. */
 				(movingSurface ? ShadowCascadesMoving : ShadowCascadesAtRest) +
 				EMEN_MARCH_DITHER_GLSL +
 				SeaCausticsGLSL::sourceGLSL() +

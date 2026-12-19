@@ -24,9 +24,6 @@
 
 #include "AbstractNodeController.hpp"
 
-/* STL inclusions. */
-#include <utility>
-
 namespace EmEn::Scenes
 {
 	void
@@ -60,7 +57,8 @@ namespace EmEn::Scenes
 		{
 			const Base::MutexLock lock{m_nodeAccess};
 
-			released = std::exchange(m_controlledNode, nullptr);
+			/* NOTE: A swap, not std::exchange(): cppcheck 2.22 reads the latter's result as the new value. */
+			released.swap(m_controlledNode);
 		}
 
 		if ( released != nullptr )
@@ -82,7 +80,7 @@ namespace EmEn::Scenes
 				return false;
 			}
 
-			released = std::exchange(m_controlledNode, nullptr);
+			released.swap(m_controlledNode);
 		}
 
 		this->onNodeReleased();

@@ -1497,6 +1497,7 @@ namespace EmEn::Scenes
 		/* NOTE: A program that could not be generated refused the instance for this target, and no more: it keeps being
 		 * rendered, its component is not removed. Anything else that keeps it from getting ready (a structural failure:
 		 * no renderable, GPU resources that cannot be created) marks it as broken. */
+		/* cppcheck-suppress knownConditionTrueFalse ; getRenderableInstanceReadyForShadowCasting() above may refuse it for this target. */
 		if ( !renderableInstance->isRefusedForShadowCasting(renderTarget, renderer) )
 		{
 			std::stringstream ss;

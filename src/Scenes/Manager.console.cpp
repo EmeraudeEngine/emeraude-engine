@@ -2102,6 +2102,7 @@ namespace EmEn::Scenes
 
 					activeScene->playSoundAt(Math::Vector< 3, float >{positionX, positionY, positionZ}, resource, soundGain, soundPitch);
 
+					/* cppcheck-suppress knownConditionTrueFalse ; playSoundAt() between the two reads adds a voice. */
 					if ( activeScene->activeWorldSoundCount() <= playingBefore )
 					{
 						return Console::CommandResult::warning("The sound '" + sound + "' was not played: no free world voice or no free audio source.");

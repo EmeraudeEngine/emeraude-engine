@@ -49,8 +49,6 @@
 #include "Graphics/Renderable/Types.hpp"
 #include "Graphics/Types.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
-#include "Math/Base.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/Loaders/GLTFLoader.hpp"
@@ -64,7 +62,6 @@
 namespace EmEn::Graphics::Renderable
 {
 	using namespace Base;
-	using namespace Base::Math;
 	using namespace Graphics::Geometry;
 	using namespace Graphics::Material;
 
@@ -666,6 +663,7 @@ namespace EmEn::Graphics::Renderable
 			{
 				/* NOTE: Copies, the vector grows under them. */
 				const auto material = m_layers[0].material();
+				/* cppcheck-suppress redundantCopyLocalConst ; a copy on purpose: the vector grows below, a reference would dangle. */
 				const auto options = m_layers[0].rasterizationOptions();
 				const auto flags = m_layers[0].flags();
 

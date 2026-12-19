@@ -92,7 +92,6 @@
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/VolumetricImageResource.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
 #include "Net/Manager.hpp"
 #include "Network/Hostname.hpp"
 #include "Network/URI.hpp"
@@ -855,7 +854,7 @@ namespace EmEn::Resources
 			/* A peer's resources this engine lacks join the stores BEFORE the containers capture them. */
 			this->connectPeer();
 
-			registered = this->registerContainer< Animations::SkeletonResource >(std::make_unique< Skeletons >("Skeleton manager", m_primaryServices, *this, this->getLocalStore("Animations"))) && registered;
+			registered = this->registerContainer< Animations::SkeletonResource >(std::make_unique< Skeletons >("Skeleton manager", m_primaryServices, *this, this->getLocalStore("Animations")));
 			registered = this->registerContainer< Animations::AnimationClipResource >(std::make_unique< AnimationClips >("Animation clip manager", m_primaryServices, *this, this->getLocalStore("Animations"))) && registered;
 			registered = this->registerContainer< Audio::SoundResource >(std::make_unique< Sounds >("Sound manager", m_primaryServices, *this, this->getLocalStore("Sounds"))) && registered;
 			registered = this->registerContainer< Audio::MusicResource >(std::make_unique< Musics >("Music manager", m_primaryServices, *this, this->getLocalStore("Musics"))) && registered;

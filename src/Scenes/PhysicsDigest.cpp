@@ -193,25 +193,25 @@ namespace EmEn::Scenes
 				continue;
 			}
 
-			Fnv1a64 hash;
-			hash.text(body->name());
+			Fnv1a64 bodyHash;
+			bodyHash.text(body->name());
 
 			const auto frame = body->getWorldCoordinates();
 
-			hash.vector(frame.position());
-			hash.vector(frame.upwardVector());
-			hash.vector(frame.backwardVector());
+			bodyHash.vector(frame.position());
+			bodyHash.vector(frame.upwardVector());
+			bodyHash.vector(frame.backwardVector());
 
 			if ( const auto * movable = body->getMovableTrait(); movable != nullptr )
 			{
-				hash.vector(movable->linearVelocity());
-				hash.vector(movable->angularVelocity());
+				bodyHash.vector(movable->linearVelocity());
+				bodyHash.vector(movable->angularVelocity());
 			}
 
-			hash.byte(body->isSimulationPaused() ? 1U : 0U);
+			bodyHash.byte(body->isSimulationPaused() ? 1U : 0U);
 
 			/* NOTE: Unsigned: the sum wraps modulo 2^64, by definition. */
-			sum += mix(hash.value());
+			sum += mix(bodyHash.value());
 		}
 
 		return sum;

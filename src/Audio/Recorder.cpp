@@ -407,6 +407,7 @@ namespace EmEn::Audio
 		{
 			/* NOTE: A request the render thread has not taken is withdrawn. One it is serving stays its own: it
 			 * publishes the state it reaches, and isRecording() says it. */
+			/* cppcheck-suppress knownConditionTrueFalse ; the render thread writes the state while waitFor() releases the lock. */
 			if ( m_recordingState == RecordingState::StartRequested )
 			{
 				m_recordingState = RecordingState::Idle;
@@ -417,6 +418,7 @@ namespace EmEn::Audio
 			return false;
 		}
 
+		/* cppcheck-suppress knownConditionTrueFalse ; the render thread writes it while waitFor() releases the lock. */
 		if ( !m_requestSucceeded )
 		{
 			return false;
@@ -453,6 +455,7 @@ namespace EmEn::Audio
 			return false;
 		}
 
+		/* cppcheck-suppress knownConditionTrueFalse ; the render thread writes it while waitFor() releases the lock. */
 		if ( !m_requestSucceeded )
 		{
 			return false;

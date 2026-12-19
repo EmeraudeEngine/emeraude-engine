@@ -250,11 +250,11 @@ namespace EmEn::Scenes
 		 * the keypad. */
 		struct Binding final
 		{
-			decltype(Input::ButtonDPadUp) button;
-			Axis axis;
-			float sign;
-			TransformSpace space;
-			bool rotation;
+			decltype(Input::ButtonDPadUp) button{};
+			Axis axis{};
+			float sign{0.0F};
+			TransformSpace space{};
+			bool rotation{false};
 		};
 
 		using Page = std::array< Binding, 6 >;

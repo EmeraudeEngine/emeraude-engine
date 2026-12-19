@@ -885,7 +885,12 @@ namespace EmEn::Scenes
 			bool
 			takeRenderBoxChange () noexcept
 			{
-				return std::exchange(m_renderBoxReshaped, false);
+				/* NOTE: Not std::exchange(): cppcheck 2.22 reads its result as the new value (always false at every caller). */
+				const bool reshaped = m_renderBoxReshaped;
+
+				m_renderBoxReshaped = false;
+
+				return reshaped;
 			}
 
 			/**
