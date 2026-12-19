@@ -45,10 +45,12 @@ there too, more quietly.
   `journal.previous.log` (same SHA-256); D killed by `SIGKILL` leaves no lock: E takes `journal.log` and keeps D's
   journal, without its footer, as `journal.previous.log` (same SHA-256). Every run: 0 VUID, the one usual `[Error]`
   (no audio input device), exit 0 for A, B, C, E.
+- Measured on macOS the same day (Apple M6, Release, window-less, the same five launches): every expectation met, the
+  base's `IOFileLock.*` 10/10; one unrelated stall of B's shutdown in its pipeline-cache restore, not reproduced
+  (run `docs/rundb/2026-12-19-apple-m6-tracer-journal-lock-five-launches.md`).
 
 ## What remains
 
-- macOS runtime check of the same five launches (the base tests `IOFileLock.*` cover the lock itself).
 - The downstream crash reporter: `journal-*.log` already collects the slots; to read THIS run's journal it takes
   `Tracer::logFilepath()` (a downstream application change, agreed in the same delivery: the trap below).
 - Then close this item (its knowledge is in `docs/tracer-system.md` and base source-tree § 35).
