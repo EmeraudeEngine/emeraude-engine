@@ -3,7 +3,7 @@
 > Owner decision, 2026-12-18 ("the core of the model"): the engine takes each ROUND side's core from its collision
 > model, and the contact solver follows a point's separation through the sub-steps by that core; emeraude-base, its
 > contact generators and the internal-edge rule do not change; a box keeps exactly its anchor. Fixes item
-> `rolling-ball-rides-lower-with-its-spin` (open until Windows and macOS confirm it).
+> `rolling-ball-rides-lower-with-its-spin` (closed 2026-12-18: the same bits on the three OS).
 
 ## The defect it fixes
 
@@ -67,10 +67,17 @@ and a rolling ball rode under its height at rest: 3.6 mm at 5 m/s, 7.1 mm at 10,
   Different design; no spin term in the velocity solve.
 - **Chaos** (UE5): not read (Epic's licence); its public API reference does not describe this level.
 
+## On the three OS (2026-12-18)
+
+Windows (MSVC, Release and Debug) and macOS (AppleClang, arm64) build it without a warning and compute the same
+physics as Linux to the bit: the 58 bench stations on every common cycle (the 22 with a ball included), and the drive
+over the city's relief replayed to the same digests. Run
+[`../../rundb/2026-12-18-multi-round-core-three-os.md`](../../rundb/2026-12-18-multi-round-core-three-os.md).
+
 ## Not proven
 
-- Windows and macOS (the peers' bench and replay, pending at the time of writing).
-- AMD hardware.
+- AMD hardware; the engine under a sanitizer.
+- A ball on the GROUND's relief (the bench's ground is flat; the city's drive holds no round body).
 - A DYNAMIC capsule rolling about its axis, and a point model: no bench station holds one (the walkers' capsules are
   kinematic).
 

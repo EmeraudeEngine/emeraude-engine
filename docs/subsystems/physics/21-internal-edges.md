@@ -26,8 +26,8 @@ stands against other engines.
    `remove-active-edge-flags-from-triangle-mesh` (unranked).
 4. **The contacts of a ROUND body with one surface are judged TOGETHER** (the two-pass filter): a contact on an edge
    or a corner is dropped when the body already rests on the face beside. A BOX keeps rule 1 alone, triangle by
-   triangle, until its contacts are rebuilt per pair — item `per-triangle-manifolds-not-reduced-per-pair`, the owner's
-   "separate item, next".
+   triangle; since 2026-12-19 a box contact that rule 1 turns to the face normal is generated again along the face,
+   and every body's contacts with one surface are merged per direction (`23-manifold-merge.md`).
 
 ### What a triangle answers about its surroundings
 
@@ -102,7 +102,7 @@ with the new stations) and after. 22 stations are identical to the bit; 36 diffe
 | `BenchGrooveBallC` | a ball without spin dropped from 8 m on the flat ground, exactly over a grid line | bounces straight once, then is thrown sideways at its second bounce (+0.96 m/s on X and on Z, cycle 201) and ends 7.5 m away | bounces on the spot: ONE value of x and of z over the 5400 cycles |
 | `BenchSlopeBall`, `BenchBulletPairA` / `B` | balls ending their run on the flat ground | 2.6 to 4.2 cm off their lane | on their lane to the bit (ONE value of z over the 5400 cycles) |
 | `BenchPostBox` | the flat face of a box at 2.9 m/s onto the facing EDGE of an 8-sided mesh post (facets 12.5° and 32.5° off its course) | stops against it, yaw rate up to 0.058 rad/s | the same stop (1.4 mm apart), yaw rate up to 0.009 rad/s. ⚠️ This station does not discriminate: the two facet contacts pinned the box as the true normal does. The proof is the base test `ABoxFaceOnAConvexRidgeKeepsItsNormal`, which fails on the code of before. |
-| `BenchBoxFlat` | a 1 m box dropped flat from 5 m over a grid vertex | tilts 1.38° at the impact, rests 1.2 cm aside | tilts 0.98°, rests 3.1 cm aside — BELOW the reference, item `per-triangle-manifolds-not-reduced-per-pair` |
+| `BenchBoxFlat` | a 1 m box dropped flat from 5 m over a grid vertex | tilts 1.38° at the impact, rests 1.2 cm aside | tilts 0.98°, rests 3.1 cm aside — BELOW the reference then; 0.15° and 1.4 cm since the merge of 2026-12-19 (`23-manifold-merge.md`) |
 
 - Identical to the bit: the drops and the bounces (`BenchBallHalf`, `BenchBallFull`, `BenchFastBall`, `BenchFastBox`,
   `BenchBuriedBall`, `BenchBuriedBox`), the bullets against the wall, the box sliding on a floor of coplanar mesh
@@ -137,10 +137,11 @@ replayed to the same digests on its 983 cycles — no contact took another branc
 | Jolt Physics (MIT) | `InternalEdgeRemovingCollector` (after P. Terdiman, "Contact generation for meshes"): face contacts at once, the others delayed, deepest first, dropped on voided features. Without it, `ActiveEdges::FixNormal()` alone — the triangle normal on an inactive edge, the generator's normal KEPT on an active one, with no cone test. | The same collector: its hits carry the supporting faces of both shapes. Then the manifolds of a body pair with close normals (cos 5°) are merged and pruned to 4 points (`PhysicsSettings::mUseManifoldReduction`, on by default). |
 | NVIDIA PhysX — Unity's built-in 3D physics | Sphere: edge and vertex contacts delayed, kept only on a feature no earlier contact used. Capsule: no such pass, a normal picked per triangle from convex-edge flags. | Patches of triangles whose normals are within 5° are linked, each patch reduced; up to 6 manifolds of 6 points per pair (`GuPersistentContactManifold.h`). |
 | Unreal Engine 5, Chaos | `FMeshContactGenerator`: the triangles a shape may overlap are collected with their connectivity, the contacts generated then processed together (normals auto-corrected, an edge or vertex contact too far from a valid normal rejected). | `FContactTriangleCollector`: the edge contacts pruned with the edges of the face contacts, the vertex contacts with the vertices of the face and edge contacts, then the set reduced "to a minimum manifold" (the contacts much shallower than the deepest one removed). |
-| This engine | The cone rule, then the two-pass filter: the same family as Jolt's collector and PhysX's sphere path — and applied to a capsule, which PhysX does not do. On an active edge the cone rule is STRICTER than Jolt's `FixNormal()` (a normal outside the cone of the two faces is refused). | The cone rule alone, triangle by triangle: no contact dropped, none merged, none reduced. **BELOW the three**: a 1 m box at rest on a 1 m grid carries 7 manifolds and 25 points for a contact 4 points describe; dropped flat it tilts by 1° and rests 3 cm aside; pushed 3 cm past a convex edge it can take the normal of a facet 57.5° off its course. |
+| This engine | The cone rule, then the two-pass filter: the same family as Jolt's collector and PhysX's sphere path — and applied to a capsule, which PhysX does not do. On an active edge the cone rule is STRICTER than Jolt's `FixNormal()` (a normal outside the cone of the two faces is refused). | (2026-12-18; closed on 2026-12-19 by the merge, `23-manifold-merge.md`) The cone rule alone, triangle by triangle: no contact dropped, none merged, none reduced. **BELOW the three**: a 1 m box at rest on a 1 m grid carries 7 manifolds and 25 points for a contact 4 points describe; dropped flat it tilts by 1° and rests 3 cm aside; pushed 3 cm past a convex edge it can take the normal of a facet 57.5° off its course. |
 
-The gap for boxes is stated, not closed: it is item `per-triangle-manifolds-not-reduced-per-pair` (priority high),
-and what remains of `mesh-convex-edge-contact-normal` waits for it.
+The gap for boxes was item `per-triangle-manifolds-not-reduced-per-pair`: the merge of 2026-12-19 puts the engine at
+the three's level (`23-manifold-merge.md` § Against other engines); what remains of `mesh-convex-edge-contact-normal`
+waited for it.
 
 ### Not proven
 
@@ -157,7 +158,8 @@ and what remains of `mesh-convex-edge-contact-normal` waits for it.
   16 mm at 20 m/s, 28 mm at 40 m/s), ending every cycle with the vertical velocity of the sub-steps of gravity left
   unanswered (−0.0817 m/s at 5 m/s: two; −0.15 m/s at most at 40 m/s). Before this change the ghost contacts carried
   or kicked the ball instead and hid it.
-  Item `rolling-ball-rides-lower-with-its-spin`; run `2026-12-18-rtx-3070-ti-rolling-ball-sink-vs-spin`.
+  Item `rolling-ball-rides-lower-with-its-spin` (closed 2026-12-18, `22-round-core-separation.md`); run
+  `2026-12-18-rtx-3070-ti-rolling-ball-sink-vs-spin`.
 - **A mechanical-energy census does not see a ghost contact**: a ghost redirects and brakes, it adds no energy. On
   the bench of BEFORE, the largest gain of mechanical energy in one cycle is 0.001 J/kg for `BenchGroundRoll` (kicked
   50 times) and 0 for `BenchMeshBullet` (thrown up at 4.69 m/s). Measure a LANE, a height and a speed against the

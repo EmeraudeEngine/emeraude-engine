@@ -1,7 +1,7 @@
 ---
 id: per-triangle-manifolds-not-reduced-per-pair
 title: A body on the ground or on a mesh gets one manifold per triangle — a box dropped flat tilts at the impact
-status: open
+status: in-progress
 priority: high
 scope: Scenes/Scene.physics.cpp (ground and mesh manifolds), Physics/NarrowPhase, Physics/SoftStepSolver
 opened: 2026-12-18
@@ -55,21 +55,52 @@ What the internal-edge work measured about boxes (2026-12-18):
   `mesh-convex-edge-contact-normal`, which waits for this one): each triangle is judged alone, and nothing says
   that two of them describe the same face of the box.
 
+## Owner decisions (2026-12-18)
+
+- **The merge rule** ("Normale à 5°"): the manifolds of one (body, surface) pair whose normals are within 5° (Jolt's
+  and PhysX's value) are ONE manifold, with the normal of the deepest of them; a body across a real ridge keeps one
+  manifold per side.
+- **The reduction** ("Gregorius de la base"): the one `BoxBox` and `BoxTriangle` use (the deepest point, the farthest
+  from it, the two largest triangle areas on either side; ties on the feature id), taken out of their detail and made
+  public beside `ContactManifold` in emeraude-base.
+- **The warm start** ("Groupe + traits boîte"): a merged manifold finds the previous step's manifold of the same pair
+  whose normal is within 5° (the best aligned); a point that names a feature of the BODY alone (a box's corner, a
+  sphere's one point) keeps an id without its triangle — a corner keeps its id whatever triangle reports it, and two
+  points with the same id are one point (the deeper kept).
+- **The deep first contact** ("Corriger puis fusionner"): the cone rule corrects a box's contact as today, then it
+  joins the group of its normal; a box does NOT go through the two-pass filter (it dropped real supports, lot 2: a
+  slide's drift 6.6 → 25 cm). To discuss again after the measurement.
+- **Every shape** ("Toutes formes", Jolt's and Chaos' scope): a ball's points in one group become one point with a
+  stable id — its warm start survives the change of triangle, its rolling resistance counts once instead of once per
+  triangle. Every ball station moves.
+- **The algorithm lives in emeraude-base** ("Base + tests"): a generic merge, proven by its unit tests; each
+  generator says which of its ids name a feature of its shape alone; the engine only wires it to the ground and to
+  the meshes.
+- **The minor defaults** (accepted as proposed): a point that does not name a feature of the shape alone keeps an id
+  with its triangle, so a solver point's id is 64 bits; the solver's cache is ordered by pair, to find the previous
+  group within 5°; at most 8 groups per pair, a ninth normal passes unmerged as today; the reduction is incremental
+  (4 kept + 4 new → 4: bounded, deterministic; Jolt prunes beyond 32 points); a point's depth is not projected on
+  the group's normal (at most 0.4 % at 5°).
+
+## Owner decisions (2026-12-19)
+
+- **A box meets the face across an internal edge** ("Recalculer le long de la face"): when the cone rule turns a box's
+  contact to the face normal, the contact is generated again along that face (base
+  `computeContactManifoldAlongFace()`), not projected — the projected side contacts took a corner's place in the
+  merge (`BenchBoxEdge` rested tilted by 0.25°).
+- **`BenchBoxEdge` is rolled 40°** ("Station à 40°"): at 45° exact contacts keep the box balanced on its edge.
+
 ## What remains
 
-- [ ] Owner decision — the merge rule: which manifolds of a (body, surface) pair are merged (same normal within a
-  tolerance), how the points are reduced to 4 (deepest point, then the largest area — as `BoxBox` does), and which
-  feature ids the merged points carry (the warm start matches points by feature id from one step to the next: an id
-  that changes every step loses the accumulated impulse and makes resting contacts jitter).
-- [ ] The deep first contact: decide whether a triangle whose answer is not its face normal may contribute to a merged
-  manifold at all.
-- [ ] Once a pair's contacts are ONE reduced set, decide whether a box goes through the two-pass filter as round
-  bodies do (`NarrowPhase::judgeOnSurface()` sends a box to the cone rule alone today) — Chaos' collector and
-  Jolt's prune first, then reduce.
-- [ ] Proof: `BenchBoxFlat` (tilt, lateral drift: 0.98° and 3.1 cm today), `BenchSlopeBox`, `BenchBoxEdge`,
-  `BenchGroundSlide` (must stay 23.06 m, straight), the stacks (`BenchStackA` – `E`), a box resting on a mesh,
-  `BenchPostBox` pushed PAST the post's edge (today's station does not discriminate), the solver's row count per step
-  on a ground scene, and the `city` replay digests re-recorded on the three OS.
+- Done on Linux (2026-12-19), uncommitted: the base (the public reduction, the classifiers, the merge, the face
+  regenerated, 17 tests), the engine (64-bit ids, the cache by pair and its lookup by normal, the ground's and the
+  meshes' merge, the face met before the one-sided rule), the proof (`docs/subsystems/physics/23-manifold-merge.md`,
+  run `docs/rundb/2026-12-19-rtx-3070-ti-manifold-merge.md`).
+- [ ] The peers, after the owner's push: Windows and macOS build it, run the base suite, record the bench identical to
+  Linux by cycle, and replay the new `city` reference to the same digests.
+- [ ] Not done, the owner to decide: `BenchPostBox` pushed PAST the post's edge (today's station does not
+  discriminate; it is item `mesh-convex-edge-contact-normal`'s); the residual 0.15° tilt of `BenchBoxFlat` at the
+  impact, which arises in the solve (doc 23 § Traps).
 
 ## ⚠️ Traps
 

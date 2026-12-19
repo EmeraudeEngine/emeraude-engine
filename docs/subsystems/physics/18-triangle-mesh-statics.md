@@ -54,9 +54,9 @@ A building, a staircase or a ramp collides as ITS TRIANGLES instead of a box (ow
 ### Traps
 - Rolling back on the ground afterwards, `BenchMeshBullet` was kicked upward on the FLAT ground (not the mesh) until
   2026-12-18: the ground had no internal-edge rule. Fixed ([`21-internal-edges.md`](21-internal-edges.md), § Measured).
-- A BOX on a mesh still gets one manifold per triangle, none merged or reduced (item
-  `per-triangle-manifolds-not-reduced-per-pair`): past a convex edge it can take the normal of a facet beside the
-  one it faces (what is left of item `mesh-convex-edge-contact-normal`).
+- A body's manifolds with one mesh are merged per direction since 2026-12-19 (`23-manifold-merge.md`). Past a
+  convex edge a BOX can still take the normal of a facet beside the one it faces, as its own group (what is left of
+  item `mesh-convex-edge-contact-normal`).
 - A mesh's border is an ACTIVE edge: a mesh laid flush on the ground, or two meshes meant to continue each other,
   meet a body with a real edge. A ridge built from two shapes must share its vertices to the bit (the mesh joins its
   triangles by position).

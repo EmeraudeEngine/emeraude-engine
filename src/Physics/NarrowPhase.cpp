@@ -220,7 +220,7 @@ namespace EmEn::Physics
 		 * @note A BOX's points are real supports, each one where the body is. The filter covers a triangle by its
 		 * vertices and would drop the supports only one triangle reports (measured: collision-debug `BenchSlopeBox`, a
 		 * box landing on four coplanar triangles lost two of them). Its manifold is judged with this triangle alone,
-		 * and final.
+		 * and final; meetFaceAcrossInternalEdge() already gave it the face where the triangle's edge is internal.
 		 * @param shape A reference to the world shape the manifold was generated with.
 		 * @param triangle A reference to the world triangle.
 		 * @param faceNormal A reference to its unit front normal.
@@ -241,12 +241,43 @@ namespace EmEn::Physics
 					return filter.add(triangle, faceNormal, surroundings, manifold, key);
 
 				case WorldShape::Kind::Box :
-					static_cast< void >(correctInternalEdgeNormal(triangle, faceNormal, surroundings, EdgeContactTolerances, manifold));
-
 					return !manifold.empty();
 			}
 
 			return false;
+		}
+
+		/**
+		 * @brief Gives a BOX's contact with ONE triangle of a collision surface the triangle's FACE when the triangle's
+		 * edge there is internal (correctInternalEdgeNormal(): the surface is smooth across it): the contact is generated
+		 * again along the face normal, on the side of the box's centre (computeContactManifoldAlongFace(): the box's
+		 * bottom over the triangle, at its true depth). Nothing for another shape.
+		 * @note Why again: the corrected contact only PROJECTS its depths on the new normal. A box's side face that met a
+		 * triangle beside, turned upward, keeps about none of its depth, at a place off the box's bottom: merged with the
+		 * other contacts of the surface (Base mergeSurfaceContacts()), it took the place of a corner the box rested on
+		 * (collision-debug `BenchBoxEdge` came to rest tilted by 0.25°; owner, 2026-12-19: "Recalculer le long de la
+		 * face").
+		 * @note Called BEFORE the one-sided rule, which then judges the face contact: across an internal edge, the
+		 * separating axis can lie along the surface, its normal leaning by a hair to either side (a box tilted by 0.1°);
+		 * judged as it came, the one-sided rule dropped it, and a corner with it (collision-debug `BenchBoxFlat`,
+		 * 2026-12-19). The box's side is its centre's, as the generator's face case decides it — never the sign of that
+		 * hair, which the corrected normal carries.
+		 * @param shape A reference to the world shape the manifold was generated with.
+		 * @param triangle A reference to the world triangle.
+		 * @param faceNormal A reference to its unit front normal.
+		 * @param surroundings A reference to what surrounds that triangle.
+		 * @param manifold A reference to the manifold, A (the shape) ↔ B (the triangle). Emptied when the box's facing
+		 * side does not go through the triangle's plane over it.
+		 */
+		void
+		meetFaceAcrossInternalEdge (const WorldShape & shape, const Triangle< float > & triangle, const Vector< 3, float > & faceNormal, const TriangleSurroundingsInterface & surroundings, ContactManifold< float > & manifold) noexcept
+		{
+			if ( shape.kind != WorldShape::Kind::Box || !correctInternalEdgeNormal(triangle, faceNormal, surroundings, EdgeContactTolerances, manifold) )
+			{
+				return;
+			}
+
+			static_cast< void >(computeContactManifoldAlongFace(shape.box, triangle, shape.box.center() - triangle.pointA(), manifold));
 		}
 
 		/** @brief The centre of a world shape. */
@@ -367,8 +398,11 @@ namespace EmEn::Physics
 			return false;
 		}
 
+		/* A box across an internal edge meets the face, before the one-sided rule judges it. */
+		meetFaceAcrossInternalEdge(shape, triangle, upward, surroundings, manifold);
+
 		/* One-sided: the ground may only push a body up (the normal A → B points down). */
-		if ( Vector< 3, float >::dotProduct(manifold.normal(), upward) > 0.0F )
+		if ( manifold.empty() || Vector< 3, float >::dotProduct(manifold.normal(), upward) > 0.0F )
 		{
 			manifold.clear();
 
@@ -565,6 +599,29 @@ namespace EmEn::Physics
 		}
 
 		return core.isCapsule ? core.capsule.radius() : core.sphere.radius();
+	}
+
+	std::optional< uint32_t >
+	NarrowPhase::surfaceShapeFeature (const CollisionModelInterface & model, uint32_t featureId) noexcept
+	{
+		/* The generator each model meets a triangle with (toWorldShape(), contactsOfTriangle()). */
+		switch ( model.modelType() )
+		{
+			case CollisionModelType::Point :
+			case CollisionModelType::Sphere :
+				return sphereTriangleShapeFeature(featureId);
+
+			case CollisionModelType::Box :
+				return boxTriangleShapeFeature(featureId);
+
+			case CollisionModelType::Capsule :
+				return capsuleTriangleShapeFeature(featureId);
+
+			case CollisionModelType::TriangleMesh :
+				return std::nullopt;
+		}
+
+		return std::nullopt;
 	}
 
 	std::optional< Capsule< float > >
@@ -782,8 +839,11 @@ namespace EmEn::Physics
 			return false;
 		}
 
+		/* A box across an internal edge meets the face, before the one-sided rule judges it. */
+		meetFaceAcrossInternalEdge(shape, worldTriangle, faceNormal, surroundings, manifold);
+
 		/* One-sided: the front face only pushes a body out of its front (the normal A → B points into the face). */
-		if ( !twoSided && Vector< 3, float >::dotProduct(manifold.normal(), faceNormal) > 0.0F )
+		if ( manifold.empty() || (!twoSided && Vector< 3, float >::dotProduct(manifold.normal(), faceNormal) > 0.0F) )
 		{
 			manifold.clear();
 

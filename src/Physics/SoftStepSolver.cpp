@@ -135,6 +135,39 @@ namespace EmEn::Physics
 		}
 	}
 
+	const SoftStepSolver::CachedManifold *
+	SoftStepSolver::findCached (const Manifold & manifold) const noexcept
+	{
+		if ( !manifold.warmStartByNormal )
+		{
+			const auto found = m_cache.find({manifold.keyA, manifold.keyB, manifold.keySub});
+
+			return found != m_cache.end() ? &found->second : nullptr;
+		}
+
+		/* The pair's entries are neighbours in the ordered cache. */
+		const CachedManifold * best = nullptr;
+		float bestCosine = GroupNormalCosine;
+
+		for ( auto entry = m_cache.lower_bound({manifold.keyA, manifold.keyB, 0}); entry != m_cache.end() && entry->first.keyA == manifold.keyA && entry->first.keyB == manifold.keyB; ++entry )
+		{
+			if ( !entry->second.warmStartByNormal )
+			{
+				continue;
+			}
+
+			const float cosine = Vec3::dotProduct(entry->second.normal, manifold.normal);
+
+			if ( cosine >= GroupNormalCosine && (best == nullptr || cosine > bestCosine) )
+			{
+				best = &entry->second;
+				bestCosine = cosine;
+			}
+		}
+
+		return best;
+	}
+
 	void
 	SoftStepSolver::prepare (const std::vector< Body > & bodies, std::vector< Manifold > & manifolds) noexcept
 	{
@@ -145,12 +178,7 @@ namespace EmEn::Physics
 
 			tangentBasis(manifold.normal, manifold.tangent1, manifold.tangent2);
 
-			const CachedManifold * cached = nullptr;
-
-			if ( const auto found = m_cache.find({manifold.keyA, manifold.keyB, manifold.keySub}); found != m_cache.end() )
-			{
-				cached = &found->second;
-			}
+			const CachedManifold * cached = this->findCached(manifold);
 
 			/* The rolling resistance (Box2D v3's, in 3D): only when a rolling shape takes part. */
 			manifold.rollingLever = manifold.rollingResistance * std::max(bodyA.rollingRadius, bodyB.rollingRadius);
@@ -623,9 +651,11 @@ namespace EmEn::Physics
 			auto & cached = m_cache[{manifold.keyA, manifold.keyB, manifold.keySub}];
 
 			cached.points.clear();
+			cached.normal = manifold.normal;
 			cached.lastStep = m_stepCount;
 			cached.rollingImpulse1 = manifold.rollingImpulse1;
 			cached.rollingImpulse2 = manifold.rollingImpulse2;
+			cached.warmStartByNormal = manifold.warmStartByNormal;
 
 			for ( const auto & point : manifold.points )
 			{

@@ -6006,7 +6006,9 @@ II, CP.20); the callers write `const auto deviceLock = device->lockAccess();`. A
 > - ⚠️ **Dropping is not safe for a box**: a contact only one triangle reports is not always a face contact (a box on
 >   its edge along a grid line sank through the ground when every unsupported contact was dropped; the two-pass
 >   filter applied to boxes multiplied a sliding box's drift by 3.8). A box keeps one manifold per triangle, with
->   the corrected normal — below what Jolt, PhysX and Chaos do: item `per-triangle-manifolds-not-reduced-per-pair`.
+>   the corrected normal; since 2026-12-19 those of one surface are merged per direction, and a corrected box
+>   contact is generated again along the face first — its projected depths had let a side contact take a real
+>   corner's place ([`subsystems/physics/23-manifold-merge.md`](subsystems/physics/23-manifold-merge.md) § Traps).
 > - ⚠️ **A mechanical-energy census does not see it**: a ghost contact redirects and brakes, it adds no energy
 >   (largest gain in one cycle on the bench of before: 0.001 J/kg for the ball kicked 50 times).
 >   Measure a lane, a height and a speed against the theory (`collision-debug` ROW 11: `BenchGroundRoll`,

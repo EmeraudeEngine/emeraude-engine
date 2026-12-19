@@ -28,9 +28,9 @@
 
 /* STL inclusions. */
 #include <array>
-#include <cstddef>
+#include <compare>
 #include <cstdint>
-#include <unordered_map>
+#include <map>
 #include <vector>
 
 /* Project configuration. */
@@ -89,6 +89,13 @@ namespace EmEn::Physics
 
 			/** @brief The speculative margin (m): a contact is created (and solved) up to this gap. */
 			static constexpr float SpeculativeMargin{0.02F};
+
+			/**
+			 * @brief The cosine of the angle (5°) under which the manifolds of one body with one surface are ONE contact
+			 * (Base mergeSurfaceContacts()), and under which a merged manifold finds its previous step's (owner,
+			 * 2026-12-18: Jolt's and PhysX's value).
+			 */
+			static constexpr float GroupNormalCosine{0.9961947F};
 
 			/**
 			 * @brief A body as the solver sees it. Index 0 of the body list is the static world (ground, static entities).
@@ -154,7 +161,10 @@ namespace EmEn::Physics
 				float maxNormalImpulse{0.0F};
 				/** The normal relative speed before the solve (negative = approaching), for the restitution. */
 				float relativeVelocity{0.0F};
-				uint32_t featureId{0};
+				/** The features that made the point, what the warm start matches from one step to the next: a generator's
+				 * id, or a merged manifold's (Base mergedFeatureId(): a feature of the body alone, or one with its
+				 * triangle in the high word). */
+				uint64_t featureId{0};
 			};
 
 			/** @brief A contact manifold between body A and body B (normal from A to B). */
@@ -164,7 +174,8 @@ namespace EmEn::Physics
 				Base::Math::Vector< 3, float > tangent1;
 				Base::Math::Vector< 3, float > tangent2;
 				Base::StaticVector< Point, 4 > points;
-				/** The persistent key: the creation numbers of A and B, and a sub key (a ground triangle's feature id + 1). */
+				/** The persistent key: the creation numbers of A and B, and a sub key (a wall, a triangle + 1: the deepest
+				 * member's for a merged manifold). */
 				uint64_t keyA{0};
 				uint64_t keyB{0};
 				uint64_t keySub{0};
@@ -182,6 +193,10 @@ namespace EmEn::Physics
 				float rollingMass2{0.0F};
 				float rollingImpulse1{0.0F};
 				float rollingImpulse2{0.0F};
+				/** A manifold of a body with a surface merged along one direction (Base mergeSurfaceContacts()): its warm
+				 * start is the previous step's merged manifold of the same pair whose normal is within GroupNormalCosine
+				 * (the best aligned), whatever triangle names it; any other manifold finds its own key. */
+				bool warmStartByNormal{false};
 			};
 
 			/**
@@ -279,7 +294,7 @@ namespace EmEn::Physics
 			/** @brief The impulses of one point kept between steps. */
 			struct CachedPoint final
 			{
-				uint32_t featureId{0};
+				uint64_t featureId{0};
 				float normalImpulse{0.0F};
 				float tangentImpulse1{0.0F};
 				float tangentImpulse2{0.0F};
@@ -289,12 +304,16 @@ namespace EmEn::Physics
 			struct CachedManifold final
 			{
 				Base::StaticVector< CachedPoint, 4 > points;
+				/** The manifold's normal, for a merged manifold's lookup by normal. */
+				Base::Math::Vector< 3, float > normal;
 				uint64_t lastStep{0};
 				float rollingImpulse1{0.0F};
 				float rollingImpulse2{0.0F};
+				/** Whether it was a merged manifold (Manifold::warmStartByNormal): only those answer a lookup by normal. */
+				bool warmStartByNormal{false};
 			};
 
-			/** @brief The persistent key of a manifold. */
+			/** @brief The persistent key of a manifold: ordered by pair, so the manifolds of one pair are neighbours. */
 			struct CacheKey final
 			{
 				uint64_t keyA{0};
@@ -302,27 +321,17 @@ namespace EmEn::Physics
 				uint64_t keySub{0};
 
 				[[nodiscard]]
-				bool
-				operator== (const CacheKey & other) const noexcept
-				{
-					return keyA == other.keyA && keyB == other.keyB && keySub == other.keySub;
-				}
+				auto operator<=> (const CacheKey & other) const noexcept = default;
 			};
 
-			/** @brief Hashes a CacheKey (only lookups; iteration order never matters). */
-			struct CacheKeyHash final
-			{
-				[[nodiscard]]
-				size_t
-				operator() (const CacheKey & key) const noexcept
-				{
-					uint64_t hash = key.keyA * 0x9E3779B97F4A7C15ULL;
-					hash ^= key.keyB + 0x9E3779B97F4A7C15ULL + (hash << 6U) + (hash >> 2U);
-					hash ^= key.keySub + 0x9E3779B97F4A7C15ULL + (hash << 6U) + (hash >> 2U);
-
-					return static_cast< size_t >(hash);
-				}
-			};
+			/**
+			 * @brief Finds the impulses a manifold starts from: the cached manifold of its own key, or for a merged
+			 * manifold the previous step's merged manifold of the same pair whose normal is within GroupNormalCosine
+			 * (the best aligned; of two as aligned, the lower sub key).
+			 * @return const CachedManifold * nullptr when there is none.
+			 */
+			[[nodiscard]]
+			const CachedManifold * findCached (const Manifold & manifold) const noexcept;
 
 			/**
 			 * @brief Computes the anchors, the effective masses and the pre-solve speed; warm-starts from the cache.
@@ -371,7 +380,9 @@ namespace EmEn::Physics
 			 */
 			void storeImpulses (const std::vector< Manifold > & manifolds) noexcept;
 
-			std::unordered_map< CacheKey, CachedManifold, CacheKeyHash > m_cache;
+			/** The impulses of the last step's manifolds. Ordered (by pair, then sub key): a lookup by normal walks one
+			 * pair's entries; nothing iterates it for a result otherwise (owner, 2026-12-18). */
+			std::map< CacheKey, CachedManifold > m_cache;
 			uint64_t m_stepCount{0};
 	};
 }

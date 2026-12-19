@@ -62,6 +62,7 @@
 #include "Math/Space3D/Capsule.hpp"
 #include "Math/Space3D/Casts/ShapeCast.hpp"
 #include "Math/Space3D/Contacts/ContactManifold.hpp"
+#include "Math/Space3D/Contacts/ManifoldMerge.hpp"
 #include "Math/Space3D/Intersections/SegmentTriangle.hpp"
 #include "Math/Space3D/Segment.hpp"
 #include "Math/Space3D/Sphere.hpp"
@@ -255,12 +256,98 @@ namespace EmEn::Scenes
 				solverPoint.coreB = sides.roundB.has_value() ? sides.roundB->closestPointOnAxis(point.position()) : point.position();
 				/* Shape A was inflated by the speculative margin: the true separation is margin − depth. */
 				solverPoint.separation = SoftStepSolver::SpeculativeMargin - point.depth();
+				solverPoint.featureId = static_cast< uint64_t >(point.featureId());
+
+				manifold.points.push_back(solverPoint);
+			}
+
+			manifolds.push_back(manifold);
+		}
+
+		/**
+		 * @brief Converts the manifold of a body with a surface merged along one direction into a solver manifold.
+		 * @note Its sub key is its deepest member's triangle + 1, what the plain path gives that triangle; a merged
+		 * manifold (grouped()) finds its previous step's by its normal (SoftStepSolver::Manifold::warmStartByNormal), a
+		 * manifold that passed alone by its key.
+		 * @param merged A reference to the merged manifold, from the body to the surface.
+		 * @param sides A reference to who the contact is between.
+		 * @param flipped Whether the surface is A (a mesh entity created first): the normal is reversed.
+		 * @param surface A reference to the pair's combined contact.
+		 * @param manifolds A reference to the solver manifolds the new one is appended to.
+		 */
+		void
+		appendMergedManifold (const Space3D::MergedManifold< float > & merged, const ContactSides & sides, bool flipped, const ContactProperties & surface, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
+		{
+			if ( merged.points().empty() )
+			{
+				return;
+			}
+
+			SoftStepSolver::Manifold manifold;
+			manifold.normal = flipped ? -merged.normal() : merged.normal();
+			manifold.keyA = sides.keyA;
+			manifold.keyB = sides.keyB;
+			manifold.keySub = static_cast< uint64_t >(merged.triangle()) + 1;
+			manifold.bodyA = sides.bodyA;
+			manifold.bodyB = sides.bodyB;
+			manifold.friction = surface.friction;
+			manifold.restitution = surface.restitution;
+			manifold.rollingResistance = surface.rollingResistance;
+			manifold.warmStartByNormal = merged.grouped();
+
+			for ( const auto & point : merged.points() )
+			{
+				SoftStepSolver::Point solverPoint;
+				solverPoint.position = point.position();
+				solverPoint.coreA = sides.roundA.has_value() ? sides.roundA->closestPointOnAxis(point.position()) : point.position();
+				solverPoint.coreB = sides.roundB.has_value() ? sides.roundB->closestPointOnAxis(point.position()) : point.position();
+				solverPoint.separation = SoftStepSolver::SpeculativeMargin - point.depth();
 				solverPoint.featureId = point.featureId();
 
 				manifold.points.push_back(solverPoint);
 			}
 
 			manifolds.push_back(manifold);
+		}
+
+		/**
+		 * @brief Merges one body's contacts with one surface per direction and appends them to the solver's manifolds.
+		 * @note The contacts within SoftStepSolver::GroupNormalCosine (5°) of one another are ONE contact of up to four
+		 * points, those the body itself owns (a box's corner, a sphere's point) once (owner, 2026-12-18: Jolt's
+		 * manifold reduction, Chaos's triangle collector, PhysX's patches). Their order makes nothing: the merge sorts
+		 * them.
+		 * @param model A reference to the body's collision model (what its points' ids name).
+		 * @param contacts A reference to the body's contacts with the surface, one per triangle, from the body to the
+		 * surface. Reordered.
+		 * @param sides A reference to who the contact is between.
+		 * @param flipped Whether the surface is A.
+		 * @param surface A reference to the pair's combined contact.
+		 * @param manifolds A reference to the solver manifolds.
+		 * @return size_t The number of manifolds appended.
+		 */
+		size_t
+		appendSurfaceContacts (const CollisionModelInterface & model, std::vector< Space3D::SurfaceContact< float > > & contacts, const ContactSides & sides, bool flipped, const ContactProperties & surface, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
+		{
+			const auto before = manifolds.size();
+
+			Space3D::mergeSurfaceContacts(std::span{contacts}, SoftStepSolver::GroupNormalCosine, [&model] (uint32_t featureId) noexcept {
+				return NarrowPhase::surfaceShapeFeature(model, featureId);
+			}, [&] (const Space3D::MergedManifold< float > & merged) noexcept {
+				appendMergedManifold(merged, sides, flipped, surface, manifolds);
+			});
+
+			return manifolds.size() - before;
+		}
+
+		/**
+		 * @brief The triangle of a surface sub key (triangle + 1).
+		 * @pre key is in [1, 2^32].
+		 */
+		[[nodiscard]]
+		uint32_t
+		triangleOfKey (uint64_t key) noexcept
+		{
+			return static_cast< uint32_t >(key - 1);
 		}
 
 		/**
@@ -336,14 +423,15 @@ namespace EmEn::Scenes
 		{
 			public:
 
-				GroundContactCollector (const CollisionModelInterface & model, const CartesianFrame< float > & frame, uint32_t bodyIndex, uint64_t creationNumber, const ContactProperties & surface, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
+				GroundContactCollector (const CollisionModelInterface & model, const CartesianFrame< float > & frame, uint32_t bodyIndex, uint64_t creationNumber, const ContactProperties & surface, std::vector< Space3D::SurfaceContact< float > > & contacts, std::vector< SoftStepSolver::Manifold > & manifolds) noexcept
 					: m_model{model},
 					m_frame{frame},
+					m_contacts{contacts},
 					m_manifolds{manifolds},
 					m_sides{.roundA = NarrowPhase::roundShape(model, frame), .roundB = std::nullopt, .keyA = creationNumber, .keyB = GroundKey, .bodyA = bodyIndex, .bodyB = 0},
 					m_surface{surface}
 				{
-
+					m_contacts.clear();
 				}
 
 				void
@@ -355,36 +443,32 @@ namespace EmEn::Scenes
 					/* One-sided; a face contact is final, any other waits in the filter (NarrowPhase::generateGround()). */
 					if ( NarrowPhase::generateGround(m_model, m_frame, triangle, surroundings, SoftStepSolver::SpeculativeMargin, m_filter, key, m_contact) )
 					{
-						this->append(m_contact, key);
+						m_contacts.emplace_back(m_contact, featureId);
 					}
 				}
 
 				/**
 				 * @brief Ends the visit: the contacts the filter kept — on an edge or a corner that no face contact of
-				 * this body covers — become manifolds, after the face contacts.
+				 * this body covers — join the face contacts, then they become manifolds merged per direction
+				 * (appendSurfaceContacts()).
 				 * @warning To call once the ground's triangles were visited: until then those contacts are not in.
 				 */
 				void
 				finish () noexcept
 				{
 					m_filter.flush([this] (const Space3D::ContactManifold< float > & kept, const uint64_t & key) {
-						this->append(kept, key);
+						m_contacts.emplace_back(kept, triangleOfKey(key));
 					});
+
+					static_cast< void >(appendSurfaceContacts(m_model, m_contacts, m_sides, false, m_surface, m_manifolds));
 				}
 
 			private:
 
-				/**
-				 * @brief Appends a manifold of the body (A) with the static world (B).
-				 */
-				void
-				append (const Space3D::ContactManifold< float > & contact, uint64_t key) noexcept
-				{
-					appendManifold(contact, m_sides, key, m_surface, m_manifolds);
-				}
-
 				const CollisionModelInterface & m_model;
 				const CartesianFrame< float > & m_frame;
+				/* The body's contacts with the ground, one per triangle, until they are merged. */
+				std::vector< Space3D::SurfaceContact< float > > & m_contacts;
 				std::vector< SoftStepSolver::Manifold > & m_manifolds;
 				/* The body's contacts with the ground, judged together. */
 				SurfaceContactFilter m_filter{EdgeContactTolerances};
@@ -1159,6 +1243,7 @@ namespace EmEn::Scenes
 		auto & bodies = m_physicsBodies;
 		auto & bodyEntities = m_physicsBodyEntities;
 		auto & manifolds = m_physicsManifolds;
+		auto & surfaceContacts = m_physicsSurfaceContacts;
 		auto & bodyIndices = m_physicsBodyIndices;
 
 		bodies.clear();
@@ -1694,7 +1779,8 @@ namespace EmEn::Scenes
 			/* Each side's surface, combined (ContactProperties::combine(): Box2D's mixing, owner P2 and 2026-12-17). */
 			const auto surface = ContactProperties::combine(first->contactProperties(), second->contactProperties());
 
-			/* A TRIANGLE MESH (P5): one manifold per triangle met, the sub key tells them apart. Two meshes never meet. */
+			/* A TRIANGLE MESH (P5): one contact per triangle met, merged per direction (appendSurfaceContacts()). Two
+			 * meshes never meet. */
 			const bool meshA = modelA->modelType() == CollisionModelType::TriangleMesh;
 			const bool meshB = modelB->modelType() == CollisionModelType::TriangleMesh;
 
@@ -1711,42 +1797,33 @@ namespace EmEn::Scenes
 				const auto & bodyFrame = meshA ? frameB : frameA;
 				const auto bounds = bodyModel->getAABB(bodyFrame);
 				const Vector< 3, float > margin{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin};
-				bool touched = false;
-				/* The body's contacts with THIS mesh, judged together. */
+				/* The body's contacts with THIS mesh, judged together, then merged. */
 				SurfaceContactFilter filter{EdgeContactTolerances};
+
+				surfaceContacts.clear();
 
 				/* Who the contacts are between: the body's round shape on its side, a mesh is never round. */
 				const auto bodyRound = NarrowPhase::roundShape(*bodyModel, bodyFrame);
 				const ContactSides sides{.roundA = meshA ? std::nullopt : bodyRound, .roundB = meshA ? bodyRound : std::nullopt, .keyA = first->creationNumber(), .keyB = second->creationNumber(), .bodyA = indexA, .bodyB = indexB};
 
-				/* The generators answer from the body to the mesh: the manifold goes from A to B, flipped when the mesh is A. */
-				const auto take = [&] (Space3D::ContactManifold< float > taken, uint64_t key) {
-					if ( meshA )
-					{
-						taken.flip();
-					}
-
-					touched = true;
-					appendManifold(taken, sides, key, surface, manifolds);
-				};
-
 				mesh.forEachWorldTriangle(meshFrame, Space3D::AACuboid< float >{bounds.maximum() + margin, bounds.minimum() - margin}, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t triangleIndex, const TriangleSurroundingsInterface & surroundings) {
-					/* The sub key tells the triangles apart. */
+					/* The filter's key tells the triangles apart. */
 					const auto key = static_cast< uint64_t >(triangleIndex) + 1;
 
 					/* A face contact is final; any other waits in the filter (NarrowPhase::generateMeshTriangle()). */
 					if ( NarrowPhase::generateMeshTriangle(*bodyModel, bodyFrame, triangle, faceNormal, surroundings, mesh.isTwoSided(), SpeculativeContactMargin, filter, key, contact) )
 					{
-						take(contact, key);
+						surfaceContacts.emplace_back(contact, triangleIndex);
 					}
 				});
 
-				/* The contacts on an edge or a corner that no face contact of this body covers, after the face contacts. */
-				filter.flush([&take] (const Space3D::ContactManifold< float > & kept, const uint64_t & key) {
-					take(kept, key);
+				/* The contacts on an edge or a corner that no face contact of this body covers. */
+				filter.flush([&surfaceContacts] (const Space3D::ContactManifold< float > & kept, const uint64_t & key) {
+					surfaceContacts.emplace_back(kept, triangleOfKey(key));
 				});
 
-				if ( !touched )
+				/* The generators answer from the body to the mesh: the manifold goes from A to B, flipped when the mesh is A. */
+				if ( appendSurfaceContacts(*bodyModel, surfaceContacts, sides, meshA, surface, manifolds) == 0 )
 				{
 					return;
 				}
@@ -1849,7 +1926,7 @@ namespace EmEn::Scenes
 				const auto bounds = model->getAABB(frame);
 				const Space3D::AACuboid< float > region{bounds.maximum() + Vector< 3, float >{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin}, bounds.minimum() - Vector< 3, float >{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin}};
 
-				GroundContactCollector collector{*model, frame, static_cast< uint32_t >(index), entity->creationNumber(), ContactProperties::combine(entity->contactProperties(), groundSurface), manifolds};
+				GroundContactCollector collector{*model, frame, static_cast< uint32_t >(index), entity->creationNumber(), ContactProperties::combine(entity->contactProperties(), groundSurface), surfaceContacts, manifolds};
 
 				static_cast< void >(m_groundLevel->visitTriangles(region, collector));
 

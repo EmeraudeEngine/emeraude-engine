@@ -29,7 +29,8 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    active one — or by a MOVING kinematic one (a platform, a character, faster than 1 mm/s) — wakes; the rest of its
    island wakes at step 1c of the next step. A body ↔ TRIANGLE MESH pair gives one manifold per triangle met
    (one-sided — `18-triangle-mesh-statics.md`), each judged on the surface it belongs to: the internal-edge rule,
-   `21-internal-edges.md` (2026-12-18; a round body's manifolds on one mesh are judged together, so fewer may come out).
+   `21-internal-edges.md` (2026-12-18; a round body's manifolds on one mesh are judged together, so fewer may come out);
+   then those within 5° of one another are ONE manifold of up to 4 points (2026-12-19, `23-manifold-merge.md`).
    A pair of two members of the STATIC WORLD (no collision model, or not movable: index 0) is skipped BEFORE its two
    body-index lookups, and a sector holding nothing else is skipped whole — such a pair never yielded anything (the
    active test returned), the other pairs keep their order (2026-10-28). `city` at side 128 (2669 static meshes) spent
@@ -48,7 +49,8 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    and its manifold is judged on the surface (2026-12-18, `21-internal-edges.md`): a normal the surface does not
    carry at that point — the near edge of the triangle AHEAD of a rolling or sliding body — becomes the face normal,
    and a ROUND body's manifolds are judged together (`GroundContactCollector`'s filter, flushed after the visit): the
-   edge contact beside the face the body rests on is dropped. ⚠️ Until then nothing was done: on FLAT ground a ball
+   edge contact beside the face the body rests on is dropped. The body's ground manifolds within 5° are then merged
+   into one (2026-12-19, `23-manifold-merge.md`). ⚠️ Until 2026-12-18 nothing was done: on FLAT ground a ball
    rolling at 5 m/s was kicked, braked and deflected at the cell sides, and a box sliding from 8 m/s stopped after
    5.6 m instead of 23 m (`21-internal-edges.md` § Measured).
 3b. **The world box** (2026-12-16, owner decision): its six walls are HALF-SPACES of the static world, met by the

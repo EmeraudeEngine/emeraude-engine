@@ -188,6 +188,18 @@ namespace EmEn::Physics
 			static std::optional< Base::Math::Space3D::Capsule< float > > roundShape (const CollisionModelInterface & model, const Base::Math::CartesianFrame< float > & frame) noexcept;
 
 			/**
+			 * @brief Returns the feature of the BODY alone that the id of one of its contact points with a triangle names,
+			 * if any — what the merge of its contacts with a surface keeps as one point whatever triangle reports it
+			 * (`Base::Math::Space3D::mergeSurfaceContacts()`): a box's corner, a sphere's (or a point model's) one point;
+			 * never for a capsule. The classifier of the generator the model meets a triangle with.
+			 * @param model A reference to the body's collision model.
+			 * @param featureId The id of a point of its manifold with a triangle (generateGround(), generateMeshTriangle()).
+			 * @return std::optional< uint32_t > Nothing for a point the triangle made too, and for a triangle mesh.
+			 */
+			[[nodiscard]]
+			static std::optional< uint32_t > surfaceShapeFeature (const CollisionModelInterface & model, uint32_t featureId) noexcept;
+
+			/**
 			 * @brief Sweeps A (translated) along a motion against a collision model B.
 			 * @note A sphere, a capsule or a point sweeps itself; a BOX sweeps its faces, edges and corners (base
 			 * `castBox()`, GJK — P5, decision 14; before 2026-10-02 its inscribed sphere, which stopped later).

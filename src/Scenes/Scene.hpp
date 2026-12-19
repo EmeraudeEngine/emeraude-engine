@@ -90,6 +90,7 @@
 #include "LightSet.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Space3D/AACuboid.hpp"
+#include "Math/Space3D/Contacts/ManifoldMerge.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
 #include "Node.hpp"
@@ -3808,6 +3809,9 @@ namespace EmEn::Scenes
 			mutable std::vector< Physics::SoftStepSolver::Body > m_physicsBodies;
 			mutable std::vector< std::shared_ptr< AbstractEntity > > m_physicsBodyEntities;
 			mutable std::vector< Physics::SoftStepSolver::Manifold > m_physicsManifolds;
+			/** @brief One body's contacts with one surface (the ground, a mesh), one per triangle, before they are merged
+			 * per direction (Base mergeSurfaceContacts()); emptied for each body and surface. */
+			mutable std::vector< Base::Math::Space3D::SurfaceContact< float > > m_physicsSurfaceContacts;
 			mutable std::unordered_map< const AbstractEntity *, uint32_t > m_physicsBodyIndices;
 			/** @brief Per candidate of the octree sector being paired, whether it belongs to the static world (reused storage). */
 			mutable std::vector< uint8_t > m_physicsSectorStatic;
