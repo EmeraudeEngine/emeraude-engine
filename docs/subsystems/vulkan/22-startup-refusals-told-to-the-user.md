@@ -105,6 +105,13 @@ NVIDIA `https://www.nvidia.com/drivers`, AMD `https://www.amd.com/en/support/dow
   (Intel packing), Linux NVIDIA; Apple M6 through MoltenVK (2026-10-15).
 - Possible improvement, not open work (owner informed): a Windows TaskDialog with hyperlinks would make the driver URLs
   clickable.
+- Windows, the unstable list (RTX 3500 Ada + Intel UHD, driver 596.58 / 101.7088, Release, validation layer loaded,
+  2026-12-19): `EmeraudeStartupFaultInjection --inject-unstable-device-list` traces "The physical device list never
+  settled", queries no device and refuses the startup as "Graphics driver too old" naming both GPUs by their OS names
+  and driver versions ("NVIDIA RTX 3500 Ada Generation Laptop GPU, Intel(R) UHD Graphics", 32.0.15.9658,
+  32.0.101.7088), "Core level terminated", exit 97 in 1.4 s, 0 VUID. The reference run of the same build: "2 physical
+  device(s) found", no retry warning, exit 0, 0 VUID. ⚠️ The injection forces the refusal without retrying: its trace
+  reads "0 retries, last answer VK_SUCCESS", where a real case reads "8 retries, last answer VK_INCOMPLETE".
 - ⚠️ Not verified: a real `VK_INCOMPLETE` machine (Windows AMD hybrid laptops), a real outdated driver, an Intel Mac.
 - ⚠️ DXGI / IOKit names differ from Vulkan's ("Intel(R) UHD Graphics" vs "Intel(R) RaptorLake-S Mobile Graphics
   Controller"): match the two lists by the LUID / the vendor and device ids, never by name.

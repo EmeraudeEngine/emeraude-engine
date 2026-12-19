@@ -84,6 +84,13 @@ Archives:
 - 7 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
+## Audit (2026-12-19, Windows)
+
+The fix is in `develop` (`25ca1409`). Windows, RTX 3500 Ada + Intel UHD, Release, validation layer:
+`EmeraudeStartupFaultInjection --inject-unstable-device-list` queries no device, refuses the startup as "Graphics
+driver too old" naming both GPUs, exit 97, 0 VUID (`docs/subsystems/vulkan/22-startup-refusals-told-to-the-user.md`
+§ Verified). The proof stays the reports of the release that ships it.
+
 ## What remains
 
 - Read the journals of the archives counted above (in the downstream application's crash-report mirror).

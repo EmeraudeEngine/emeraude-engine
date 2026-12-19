@@ -97,6 +97,14 @@ by the first Fatal, before the exit code. Closed now, the 22 no-device reports w
 regressions. It closes once the tool tells exit 97 apart (a downstream application item)
 and the 8.0.3 reports show no `VK_INCOMPLETE`. Confirmed by the owner on 2026-11-14: it stays open until both.
 
+## Audit (2026-12-19, Windows)
+
+Both fixes are in `develop` (`7dfbe4c0`: `Vulkan::enumerate()`; `25ca1409`: a list that never settles is refused).
+Windows, RTX 3500 Ada + Intel UHD, Release: the normal startup finds "2 physical device(s) found" without a retry
+warning; `--inject-unstable-device-list` refuses the startup as an outdated driver, exit 97, 0 VUID
+(`docs/subsystems/vulkan/22-startup-refusals-told-to-the-user.md` § Verified). Still no machine answering a real
+`VK_INCOMPLETE`: the closing conditions of 2026-11-14 (above) are unchanged.
+
 ## What remains
 
 - [ ] A run on a machine that answers `VK_INCOMPLETE` (a Windows AMD hybrid laptop, as in the reports): no reproduction
