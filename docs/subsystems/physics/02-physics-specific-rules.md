@@ -123,7 +123,7 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    four lateral offsets. The motion is unchanged: only the reported speed. Since 2026-12-18 the two triangles that
    OWN the facing edge keep the box's normal (`21-internal-edges.md`); the same facets' other triangles still answer
    their facet normal, so the measure per pair stays necessary — what is left of engine item
-   `mesh-convex-edge-contact-normal`, blocked by `per-triangle-manifolds-not-reduced-per-pair`.
+   `mesh-convex-edge-contact-normal` (unblocked since the merge of 2026-12-19, `23-manifold-merge.md`).
 8. **Islands and sleep** (P5, decision 13): a union-find over the step's contacts links the awake dynamic bodies (the
    static world and the kinematic bodies do not link), rebuilt EVERY step (Jolt's `IslandBuilder`, Bullet's
    `btSimulationIslandManager`). A body is slow below 5 cm/s and 0.05 rad/s; an island whose bodies have ALL been slow

@@ -108,3 +108,4 @@ documents, earlier runs).
 | [`2026-12-18-rtx-3070-ti-rolling-ball-round-core.md`](2026-12-18-rtx-3070-ti-rolling-ball-round-core.md) | A round shape's separation followed by its core — the rolling ball at four speeds, the whole bench by cycle and the city replay, before / after |
 | [`2026-12-18-rtx-3070-ti-rolling-ball-sink-vs-spin.md`](2026-12-18-rtx-3070-ti-rolling-ball-sink-vs-spin.md) | A rolling ball rides lower as it spins faster — a free-rolling 0.5 m ball at 5, 10, 20 and 40 m/s on flat ground |
 | [`2026-12-19-rtx-3070-ti-manifold-merge.md`](2026-12-19-rtx-3070-ti-manifold-merge.md) | The contacts of a body with a surface merged per direction — the physics bench before / after, the solver's rows, a replayed drive |
+| [`2026-12-19-multi-manifold-merge-three-os.md`](2026-12-19-multi-manifold-merge-three-os.md) | The manifold merge on Windows and macOS — builds, the base suite, the physics bench and a replayed drive identical to Linux |

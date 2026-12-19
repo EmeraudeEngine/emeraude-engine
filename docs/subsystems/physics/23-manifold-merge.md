@@ -1,6 +1,8 @@
 ## The contacts of a body with a surface merged per direction (2026-12-19)
 
-> Item `per-triangle-manifolds-not-reduced-per-pair` (high). The algorithm is emeraude-base's
+> Item `per-triangle-manifolds-not-reduced-per-pair` (high), closed on 2026-12-19 once proven on the three OS (run
+> `2026-12-19-multi-manifold-merge-three-os`); its owner decisions are kept below (§ The owner's decisions, as
+> given). The algorithm is emeraude-base's
 > (`Contacts/ManifoldMerge.hpp`, base doc `34-math-space3d-manifold-merge.md`); this file says how the engine wires
 > it, what it changed in the physics, and what the proof measured. Run:
 > [`../../rundb/2026-12-19-rtx-3070-ti-manifold-merge.md`](../../rundb/2026-12-19-rtx-3070-ti-manifold-merge.md).
@@ -108,9 +110,66 @@ The 58 stations over 5400 cycles (`physics-bench.py`); before = the tree of run
 | NVIDIA PhysX — Unity's built-in 3D physics | Patches of a mesh's triangles within 5° linked, each reduced; up to 6 manifolds of 6 points per pair. | Equal: 8 groups of 4 points per (body, surface). |
 | Unreal Engine 5, Chaos | `FContactTriangleCollector`: the contacts pruned by the features of the face contacts, then reduced to a minimum manifold. | Equal: duplicates are one point by their id, then the reduction. |
 
+The sources behind the table, as read on 2026-12-18 (moved from the closed item):
+
+- **Chaos** (UE5): `FContactTriangleCollector` "holds the contacts produced when colliding a convex shape against a
+  non-convex triangular mesh, and provides methods to reduce the total set of contact points down to a minimum
+  manifold" — `ProcessContacts()` ("reduces the set of contacts to a minimum"), `PhiTolerance` ("we remove contacts
+  that are shallower by this much compared to the deepest contact"), the edge contacts pruned with the edges of the
+  face contacts, the vertex contacts with the vertices of the face and edge contacts.
+- **PhysX** (Unity's built-in 3D physics; `GuPersistentContactManifold.h`): the triangles' patches whose normals are
+  within 5° are linked (`refineContactPatchConnective`), a patch's contacts are reduced for a box or a convex hull
+  against a mesh (`reduceBatchContactsConvex`), and a pair keeps at most 6 manifolds of 6 points.
+- **Jolt**: the manifolds of a body pair whose normals are within 5° are combined
+  (`PhysicsSettings::mUseManifoldReduction`, on by default; `mContactNormalCosMaxDeltaRotation`), then pruned to 4
+  points (`PruneContactPoints`: "no more than 4 are needed for a stable solution"); its
+  `InternalEdgeRemovingCollector` drops a convex shape's ghost hits before that, on hits that carry the supporting
+  FACES of both shapes.
+
 ### Not proven
 
-- The peers (Windows, macOS) have not run this code yet; not run on AMD hardware.
-- No relief-ground station compares before and after (the bench's ground is flat).
+- Not run on AMD hardware. (Windows and macOS: built without a warning, the base suite passed, the bench and the
+  `city` replay identical to Linux to the bit — run `2026-12-19-multi-manifold-merge-three-os`, 2026-12-19.)
+- No relief-ground station compares before and after (the bench's ground is flat); a car's drive on the relief is
+  proven identical on the three OS, not compared with the code before.
 - The cost of the merge per step was not measured (the solver works on about 8 to 10 times fewer surface rows).
-- The residual 0.15° tilt of `BenchBoxFlat` (above).
+- The residual 0.15° tilt of `BenchBoxFlat` (above): item `symmetric-impact-tilts-a-box-in-the-solve` (high,
+  2026-12-19).
+
+### The owner's decisions, as given (moved from the closed item)
+
+#### 2026-12-18
+
+- **The merge rule** ("Normale à 5°"): the manifolds of one (body, surface) pair whose normals are within 5° (Jolt's
+  and PhysX's value) are ONE manifold, with the normal of the deepest of them; a body across a real ridge keeps one
+  manifold per side.
+- **The reduction** ("Gregorius de la base"): the one `BoxBox` and `BoxTriangle` use (the deepest point, the farthest
+  from it, the two largest triangle areas on either side; ties on the feature id), taken out of their detail and made
+  public beside `ContactManifold` in emeraude-base.
+- **The warm start** ("Groupe + traits boîte"): a merged manifold finds the previous step's manifold of the same pair
+  whose normal is within 5° (the best aligned); a point that names a feature of the BODY alone (a box's corner, a
+  sphere's one point) keeps an id without its triangle — a corner keeps its id whatever triangle reports it, and two
+  points with the same id are one point (the deeper kept).
+- **The deep first contact** ("Corriger puis fusionner"): the cone rule corrects a box's contact as today, then it
+  joins the group of its normal; a box does NOT go through the two-pass filter (it dropped real supports, lot 2: a
+  slide's drift 6.6 → 25 cm). To discuss again after the measurement.
+- **Every shape** ("Toutes formes", Jolt's and Chaos' scope): a ball's points in one group become one point with a
+  stable id — its warm start survives the change of triangle, its rolling resistance counts once instead of once per
+  triangle. Every ball station moves.
+- **The algorithm lives in emeraude-base** ("Base + tests"): a generic merge, proven by its unit tests; each
+  generator says which of its ids name a feature of its shape alone; the engine only wires it to the ground and to
+  the meshes.
+- **The minor defaults** (accepted as proposed): a point that does not name a feature of the shape alone keeps an id
+  with its triangle, so a solver point's id is 64 bits; the solver's cache is ordered by pair, to find the previous
+  group within 5°; at most 8 groups per pair, a ninth normal passes unmerged as today; the reduction is incremental
+  (4 kept + 4 new → 4: bounded, deterministic; Jolt prunes beyond 32 points); a point's depth is not projected on
+  the group's normal (at most 0.4 % at 5°).
+
+#### 2026-12-19
+
+- **A box meets the face across an internal edge** ("Recalculer le long de la face"): when the cone rule turns a box's
+  contact to the face normal, the contact is generated again along that face (base
+  `computeContactManifoldAlongFace()`), not projected — the projected side contacts took a corner's place in the
+  merge (`BenchBoxEdge` rested tilted by 0.25°).
+- **`BenchBoxEdge` is rolled 40°** ("Station à 40°"): at 45° exact contacts keep the box balanced on its edge.
+

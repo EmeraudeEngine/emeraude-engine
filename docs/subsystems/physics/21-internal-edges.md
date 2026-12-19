@@ -139,7 +139,7 @@ replayed to the same digests on its 983 cycles — no contact took another branc
 | Unreal Engine 5, Chaos | `FMeshContactGenerator`: the triangles a shape may overlap are collected with their connectivity, the contacts generated then processed together (normals auto-corrected, an edge or vertex contact too far from a valid normal rejected). | `FContactTriangleCollector`: the edge contacts pruned with the edges of the face contacts, the vertex contacts with the vertices of the face and edge contacts, then the set reduced "to a minimum manifold" (the contacts much shallower than the deepest one removed). |
 | This engine | The cone rule, then the two-pass filter: the same family as Jolt's collector and PhysX's sphere path — and applied to a capsule, which PhysX does not do. On an active edge the cone rule is STRICTER than Jolt's `FixNormal()` (a normal outside the cone of the two faces is refused). | (2026-12-18; closed on 2026-12-19 by the merge, `23-manifold-merge.md`) The cone rule alone, triangle by triangle: no contact dropped, none merged, none reduced. **BELOW the three**: a 1 m box at rest on a 1 m grid carries 7 manifolds and 25 points for a contact 4 points describe; dropped flat it tilts by 1° and rests 3 cm aside; pushed 3 cm past a convex edge it can take the normal of a facet 57.5° off its course. |
 
-The gap for boxes was item `per-triangle-manifolds-not-reduced-per-pair`: the merge of 2026-12-19 puts the engine at
+The gap for boxes was item `per-triangle-manifolds-not-reduced-per-pair` (closed 2026-12-19): the merge of 2026-12-19 puts the engine at
 the three's level (`23-manifold-merge.md` § Against other engines); what remains of `mesh-convex-edge-contact-normal`
 waited for it.
 

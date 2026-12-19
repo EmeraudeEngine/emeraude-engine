@@ -1,11 +1,10 @@
 ---
 id: mesh-convex-edge-contact-normal
 title: A box pushed past a mesh's CONVEX edge still gets the normals of the facets beside it
-status: blocked
+status: open
 priority: high
 scope: Physics/NarrowPhase (generateMeshTriangle, judgeOnSurface), emeraude-base Contacts/InternalEdge
 opened: 2026-10-28
-blocked-by: [per-triangle-manifolds-not-reduced-per-pair]
 tags: [physics, collision, defect]
 ---
 
@@ -47,17 +46,26 @@ and takes the oblique pushes.
 
 Unreal Engine 5 / Unity: Chaos, PhysX and Jolt all process the triangle contacts of a (convex shape, mesh) pair
 TOGETHER — pruned against the features of the face contacts, linked or merged when their normals are within 5°,
-reduced to a few points (the names and the quotes: item `per-triangle-manifolds-not-reduced-per-pair`). Here each
-triangle is judged alone, and nothing says that four manifolds describe one face of the box: BELOW the three.
+reduced to a few points (the names and the quotes: `../subsystems/physics/23-manifold-merge.md` § Against other
+engines). Since 2026-12-19 the engine merges too (that file): the manifolds of one (body, surface) pair within 5° are
+one manifold of 4 points. It does not settle this case: the facets beside the facing edge stand 12.5° and 32.5° off
+it (45° between facets), so by the 5° rule each of their other triangles is its OWN group and still pushes along its
+facet's normal (deduced from the rule, not measured on a post yet).
+The PRUNING — a contact whose features a face contact already covers — is what Chaos (`FContactTriangleCollector`)
+and Jolt's `InternalEdgeRemovingCollector` do and the engine does not: still BELOW both here.
 
 ## What remains
 
-- [ ] Blocked by `per-triangle-manifolds-not-reduced-per-pair`: once the contacts of a (box, mesh) pair are ONE set, a
-  contact through a vertex or a flat edge, where another triangle of the pair already answers with a supported normal,
-  is dropped or merged instead of being judged alone. The rule is that item's owner decision.
+- [ ] The rule, an owner decision (unblocked on 2026-12-19: the contacts of a (body, surface) pair now reach the
+  engine as ONE set, merged per direction — `../subsystems/physics/23-manifold-merge.md`,
+  `Scene::appendSurfaceContacts()`): a group met through a vertex or a flat edge, whose points a group with a supported normal already covers, is
+  dropped or folded into it instead of pushing along its facet's normal (Chaos's pruning by the features of the face
+  contacts).
 - [ ] A bench station that DISCRIMINATES: a body heavy or fast enough to pass the post's edge within one step, hit
   centred and off-centre; measure the lateral velocity and the yaw rate after the hit (expected: none when centred).
-  The lamp post of the testbed's `city` demo is the real case.
+  The lamp post of the testbed's `city` demo is the real case. `BenchPostBox` still stops before the edge with the
+  merge (largest tilt 0.17°, ends flat: run `docs/rundb/2026-12-19-rtx-3070-ti-manifold-merge.md`) — it does not
+  discriminate.
 - [ ] The impact event stays measured per pair, along the resultant impulse, whatever this item becomes.
 
 ## ⚠️ Traps
