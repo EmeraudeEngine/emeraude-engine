@@ -64,6 +64,13 @@
 > its condition). The mark must precede the wait: an object retired during it may belong to work submitted meanwhile.
 > Any other device-idle wait on the render thread may do the same.
 >
+> Since then the Intel iGPU hard hang of a resize storm (a render-thread `vkFreeMemory` from `tick()` deadlocking the
+> driver against its asynchronous present, Windows, driver 101.7088, 11 of 11 launches on 2026-10-14) no longer
+> reproduces: 0 hang in 10 launches, 380 bursts of 20 resizes, 2 564 recreations, the same driver, the menu unpaced
+> (Windows, Intel UHD, 2026-12-19). ⚠️ To reproduce a
+> no-scene storm at a high present rate, set `Core/Video/FrameRateLimit` very high (100 000) in a settings copy: the
+> software limiter replaces the 60 Hz no-scene pacing, which otherwise hides any rate-dependent defect.
+>
 > Known candidates NOT yet migrated: `Overlay::Surface` framebuffer recreation,
 > material/shared-UBO teardown paths, `LightSet::terminate()` (scene teardown — currently
 > in-place).

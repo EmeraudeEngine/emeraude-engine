@@ -39,6 +39,10 @@ and the bare menu rendered unpaced (~4 800 FPS before 6bdef322 — re-measure on
 
 ## What remains
 
+- **Owner, 2026-12-19: a positive control before closing.** Rebuild a head older than `79b4533f` (the parent of it,
+  or the head of the 2026-10-14 report) and replay the bench of the audit below on the same iGPU and driver: if it hangs,
+  the bench is proven and the item closes on the audit; if it does not, the bench cannot catch the defect, the item stays
+  open and says so. "Not reproduced" is not "absent".
 - Re-measured at b70090cb (bare menu paced, ~64 FPS on Intel then): **0 hang in 75 bursts, 5 launches** (Windows peer,
   2026-10-14) — most likely MASKED by the lower present rate, not fixed: a scene, another refresh rate or another load
   can bring the rate back. Keep the item open; reproduce with a scene loaded (unpaced) before concluding.
@@ -51,6 +55,39 @@ and the bare menu rendered unpaced (~4 800 FPS before 6bdef322 — re-measure on
 
 - A single 20-resize burst per phase does NOT reproduce it (the peer's earlier runs): several bursts, menu open, no demo.
 - Force the Intel GPU through a settings COPY, `--disable-settings-autosave` always.
+
+## Audit (2026-12-19, Windows) — not reproduced; closure waits for the positive control
+
+Windows, Intel RaptorLake-S iGPU forced through a settings COPY (`ForceGPU`), **the same driver as the report
+(101.7088)**, `EnableVSync = false` (`VK_PRESENT_MODE_IMMEDIATE_KHR`), Release, engine `c4124146` (+ the tracer patch,
+which touches no rendering path), windowed (a resize needs a window). The report's recipe: no demo,
+`Stage.openMenu()`, bursts of 20 back-to-back `Core.WindowService.resize` cycling 1280x720 / 1440x810 / 1600x900 /
+1366x768, ending at 1280x720, 3 s apart; then the `default` demo loaded and the same bursts.
+
+| Runs | Menu present rate | Bursts | Swap-chain recreations | Hangs |
+|---|---|---|---|---|
+| 1 launch, menu paced (60 Hz, by design) + `default` | 60 FPS / 44 FPS | 15 + 15 | 94 | 0 |
+| 1 launch, `coordinates-debug` | 30 FPS | 40 | 82 | 0 |
+| 6 launches, menu UNPACED (`FrameRateLimit = 100000`) + `default` | 215-451 FPS / 43-45 FPS | 5 x 40 + 30 | 122-152 each | 0 |
+| 2 launches, the same with 150 ms between resizes (one recreation per resize) | 372-376 FPS / 44-45 FPS | 2 x 40 | 771, 769 | 0 |
+
+The report hanged in 11 of 11 launches within the first 1-3 bursts. Here: **0 hang in 10 launches, 380 bursts,
+2 564 swap-chain recreations**, every console answer within the burst, every exit 0; 0 `VUID-`, 0 `[Error]` (one of
+the unpaced launches ran with `VK_LAYER_KHRONOS_validation`, proven loaded by `VK_LOADER_DEBUG=layer`).
+
+Why it is most likely gone, not only masked:
+- the masking the 2026-10-14 re-measure feared (a paced menu) is removed here: the software limiter at 100 000 FPS
+  replaces the 60 Hz no-scene pacing (`Core::updateNoScenePacing()` stands down when the limiter is on), and the menu
+  ran at 215-451 FPS through every burst;
+- the release path of the report's stack changed: since `79b4533f` (2026-11-19), what a swap-chain recreation retires
+  (the old GrabPass, scene target, LTC images) is released by `Renderer::recreateRenderingSubSystem()` right after its
+  `waitIdle()` (`retirementMark()` / `releaseRetiredUpTo()`), no longer by `DeferredDestructor::tick()` of a later
+  frame racing the driver's asynchronous present of a resizing window.
+
+Not reached: the report's ~4 800 FPS bare menu no longer exists (the CEF menu renders at ~350 FPS on this iGPU even
+unpaced); the vkFreeMemory link was never proven, and with no reproduction the "keep VMA's empty blocks" experiment
+has nothing to compare. A new hang on Intel during a resize is a new finding (stacks first: `windows-build-and-run`
+skill § 4).
 
 ## References
 

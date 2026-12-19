@@ -78,6 +78,31 @@ Archives:
 - **Stack**: only `nvoglv64.dll` frames, no engine frame.
 - Found on 2026-11-10 once the crash-report tool named the causes of driver crashes without symbols.
 
+## Measured (2026-12-19, Windows hybrid): the unselected NVIDIA driver keeps a thread of its own
+
+Windows, i7-13850HX, Intel UHD (RaptorLake-S, driver 101.7088) + NVIDIA RTX 3500 Ada Laptop (driver 596.58) — the
+same hybrid layout as the report whose selected device is an Intel UHD 770. projet-alpha Release, engine `c4124146`,
+window-less, the modules and every thread's start address read from outside the process 10 s after startup, then
+15 s after loading `default`:
+
+| Selected device | NVIDIA modules loaded | Threads started in `nvoglv64.dll` | Threads started in `nvcuda64.dll` |
+|---|---|---|---|
+| Intel, forced (`ForceGPU`) | `nvoglv64.dll`, `nvgpucomp64.dll` | **1**, for the whole run | 0 |
+| NVIDIA (the default choice) | `nvoglv64.dll`, `nvgpucomp64.dll` | 8 | 3 |
+
+So on a hybrid machine running on the Intel device, NVIDIA's Vulkan driver (`nvoglv64.dll`, its ICD) is loaded by the
+instance — the Vulkan loader loads every ICD at `vkCreateInstance()` / `vkEnumeratePhysicalDevices()` and keeps them
+until `vkDestroyInstance()` — and it runs a thread of its own for the whole run. A crash on that thread has only driver
+frames, which matches the report's stack (no engine frame, `ntdll` and `KERNELBASE` in between). Not traced: whether
+an engine call still reaches the unselected driver after the selection (only the thread counts were read).
+
+What the engine could do, NOT decided (owner): select the device on a probe instance, destroy it, then create the real
+instance with the loader restricted to the chosen driver (`VK_LOADER_DRIVERS_SELECT`, loader 1.3.234+; set in the
+process environment before `vkCreateInstance()`), so an unselected driver never runs in the process. Cost: a second
+instance at startup and a dependency on the loader's filter. Unreal Engine 5 and Unity: no such filter is known from
+their public documentation (not researched further), so they likely carry the same exposure. Of the 3 reports only ONE is the hybrid case (one ran on the RTX 3060 it selected, one names
+no GPU), so it would answer a third of this item at most: wait for more reports before deciding.
+
 ## What remains
 
 - With more reports: compare the driver versions; on the hybrid machine, check what calls into the unselected

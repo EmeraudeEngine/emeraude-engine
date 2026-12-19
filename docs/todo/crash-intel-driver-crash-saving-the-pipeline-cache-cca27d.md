@@ -105,6 +105,9 @@ it comes back on more machines, compare the driver versions: an old-driver warni
 
 ## What remains
 
+- None of the reports so far ran the mitigation (checked 2026-12-19): the downstream application's 8.0.5, the last
+  version with reports, shipped engine `7a91488a` (tag 1.3.0, 2026-11-12), which predates `9f9ef6dd` (2026-11-15; first
+  tag containing it: 1.3.1). Its builds for every OS were made before `9f9ef6dd` existed.
 - On the reports of the first release which ships it: at most one report of this signature per machine and driver
   version, then none; the journal of the launch after it holds "The previous run crashed while saving the pipeline
   cache". Then delete the item.
