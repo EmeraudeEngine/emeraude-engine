@@ -85,8 +85,10 @@
 > - at the current heads, 0 hang in 10 launches, 380 bursts, 2 564 recreations, the menu unpaced;
 > - at the heads BEFORE the change above (engine 1c01630f), 0 hang in 200 bursts;
 > - at the report's own heads (engine 900846fe, projet-alpha of that date, its own web engine), 0 hang in 200 bursts.
->   There the menu presents at 263-451 FPS, against ~4 800 FPS in the report. The code does not explain that gap; Windows
->   (whose build of 2026-10-14 was not recorded) and possibly the display conditions changed.
+>   There the menu presents at 263-451 FPS, against ~4 800 FPS in the report. The code does not explain that gap. Windows
+>   kept its base build (26H2, 26300, installed 2026-10-09) but took cumulative updates since (KB5121794 on 2026-10-14
+>   itself, then KB5135565, KB5137299 and KB5143579, the last two in December; the revision of the report's day is
+>   unknown: run `2026-12-20-uhd-raptor-lake-resize-storm-windows-build`), and the display conditions may have changed.
 >
 > So the defect cannot be reproduced at all, and the change above is not proven to be its cure. **A new hang on Intel
 > during a resize is a new finding**: take the stacks first (`windows-build-and-run` skill § 4 in the testbed), then try
