@@ -1,7 +1,7 @@
 ---
 id: act-load-blocks-main-thread
 title: A built-in act is loaded on the main thread, which stops answering the window system for its whole duration
-status: in-progress
+status: open
 priority: high
 scope: projet-alpha Stage/Loader, engine Core (main loop)
 opened: 2026-09-25
@@ -69,6 +69,19 @@ connection*), and it still leaves the compositor's `xdg_wm_base.ping` unanswered
   file, cleanly (2026-11-13: exit 0, 0 loss, 0 VUID, the failure traced by the worker).
 - [ ] Peers (macOS-PA, Windows-PA): a built-in load with the window answering (move the pointer during terrain's load).
 - [ ] Then delete this item (its knowledge lives in projet-alpha's caution-points and `src/AGENTS.md`).
+
+## Audit (2026-12-19)
+
+STALE: the fix is in (projet-alpha `Stage::buildPumpingWindow()`, used by both of the Stage's build paths;
+`AbstractDemo::pumpEventsUntil()` is gone from both trees), nothing moved here since 2026-11-15.
+What is really left, in order:
+1. `world-lobby` and `jungle-ruins` through the Stage's worker, on a machine whose data checkout has
+   `data-stores/USD/` (the Linux workstation has it): a window-less test instance per demo, validation ON — the act
+   builds, 0 VUID, clean `Core.shutdown()`. No person needed.
+2. The peers' "window answering during the load" check needs a person moving the pointer during `terrain`'s load
+   (macOS, Windows): it waits until someone is at those machines. A console command sent during the load (refused
+   with the warning, answered at once) is the part a session can check alone.
+3. Then delete this item.
 
 ## Former plan
 
