@@ -28,6 +28,9 @@ idea in the `docs/todo/` of the repository that must change (ids in § 4).
    calls the wrappers, never `std::sin` and the like, and a change that breaks the three-OS identity is a regression to
    explain. Correctness still never depends on bit-exact arithmetic (no equality tests on floats), and without the
    option the target stays the same machine + the same binary + the same inputs.
+   Refined 2026-12-19 (owner): `-ffp-contract=off` left the option and is unconditional in emeraude-base's GCC / Clang
+   flags (Linux arm64 GCC, whose default fuses across statements, failed the base's golden tests without it; base
+   `docs/integration.md` § Portable floating point). The option keeps the correctly rounded trigonometry.
 4. **Order**: P0 → P1 → P2 → P3 → P4, then P5 (§ 4). Solid contacts first, the walker on top of them.
 5. **P1 design (owner, 2026-10-01)**: (a) contacts live in a new header-only `Math/Space3D/Contacts/` folder of
    emeraude-base — a manifold type (one normal, up to 4 points, each with its depth and a stable feature id) and one

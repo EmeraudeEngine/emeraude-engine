@@ -231,7 +231,9 @@ See: `Physics/AGENTS.md` → "Critical: Collision Normal Convention" for bug pat
 - **Static-only grounding:** ConstraintSolver only grounds against non-movable bodies
 - **Boundary re-clip:** Critical to prevent impulse resolution pushing entities out of world
 - **The same bits on every OS (opt-in, 2026-12-17):** built with emeraude-base's `EMERAUDE_PORTABLE_FLOATING_POINT`
-  (no FMA contraction, correctly rounded float trigonometry; Off by default, On in the downstream testbed), the physics
+  (correctly rounded float trigonometry; Off by default, On in the downstream testbed) and its `-ffp-contract=off`
+  (no FMA contraction: part of the option until 2026-12-19, unconditional on GCC / Clang since, base
+  `docs/integration.md`), the physics
   bench is bit-identical on Linux x86-64, macOS arm64 and Windows MSVC, every station and every cycle. What keeps it so:
   every float `sin` / `cos` / `tan` / `atan2` of the step goes through `Math::sine()`, `cosine()`, `tangent()`,
   `arcTangent2()` (the solver's slip angles, the vehicle's steering, `rotatedAbout()`, the slope and walkable
