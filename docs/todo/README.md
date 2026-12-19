@@ -38,6 +38,10 @@ tags: [vulkan, shaders]                   # optional
   a validation error, a race, a wrong result or image, a lie in a log) is opened at `priority: high` without asking.
   Only a non-defect (a feature, a performance or memory gain, tooling, a clean-up, an investigation) waits for the
   owner's ranking — `unranked` until then. When it is unclear whether an item is a defect, ask.
+- **What becomes an item** (owner, 2026-12-19): a measured residual is opened as an item only when it is a defect a
+  user can see, or when it leaves the engine BELOW Unreal Engine 5 / Unity. Otherwise it is written in the
+  "Known gaps" section of its topic doc, with its measurement and the run that gave it. A result below UE5 / Unity is
+  still never silent and never closes an item.
 
 ## Body layout
 
