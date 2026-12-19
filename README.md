@@ -148,7 +148,8 @@ You normally do **not** build the engine on its own: an application clones it (s
 [projet-nihil](https://github.com/EmeraudeEngine/projet-nihil/blob/main/README.md)). Build it
 standalone to work on the engine itself.
 
-**Linux:**
+**Linux** (x86_64 or arm64, derived from the compiler's target; any other architecture stops the configure —
+emeraude-base `docs/integration.md` § 1):
 ```bash
 git clone --recurse-submodules https://github.com/EmeraudeEngine/emeraude-engine.git
 cd emeraude-engine

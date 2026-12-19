@@ -108,13 +108,28 @@ set(EMERAUDE_SOURCE_DIR ${TEMP_DIR} CACHE STRING "Emeraude-Engine source directo
 get_filename_component(TEMP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/dependencies ABSOLUTE)
 set(EMERAUDE_DEPENDENCIES_DIR ${TEMP_DIR} CACHE STRING "Emeraude-Engine dependencies directory.")
 
+# The target architecture on Linux and Windows, DERIVED like emeraude-base derives it (its docs/integration.md § 1),
+# never assumed: a hard-coded "x86_64" made a Linux arm64 configure use the x86_64 external dependencies (2026-12-19).
+# The value reaches the base, which refuses anything but x86_64 / arm64. macOS takes CMAKE_OSX_ARCHITECTURES below.
+if ( NOT APPLE AND NOT DEFINED APP_ARCH )
+	if ( MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID )
+		set(_emeraude_target_processor "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
+	else ()
+		set(_emeraude_target_processor "${CMAKE_SYSTEM_PROCESSOR}")
+	endif ()
+	string(TOLOWER "${_emeraude_target_processor}" _emeraude_target_processor_lower)
+	if ( _emeraude_target_processor_lower MATCHES "^(x86_64|amd64|x64)$" )
+		set(APP_ARCH "x86_64")
+	elseif ( _emeraude_target_processor_lower MATCHES "^(aarch64|arm64)$" )
+		set(APP_ARCH "arm64")
+	else ()
+		message(FATAL_ERROR "[EmeraudeEngine] Unsupported target architecture '${_emeraude_target_processor}' (CMAKE_SYSTEM_PROCESSOR '${CMAKE_SYSTEM_PROCESSOR}'): the external dependencies are published for x86_64 and arm64 only.")
+	endif ()
+endif ()
+
 # Common libraries directory
 if ( UNIX AND NOT APPLE )
 	message("[EmeraudeEngine] Linux platform detected !")
-
-	if ( NOT DEFINED APP_ARCH )
-		set(APP_ARCH "x86_64")
-	endif ()
 
 	message("[EmeraudeEngine] Linux platform targets arch ${APP_ARCH}")
 elseif ( APPLE )
@@ -137,10 +152,6 @@ elseif ( APPLE )
 	message("[EmeraudeEngine] Apple platform targets arch ${APP_ARCH} with SDK ${APP_OSX_DEPLOYMENT_TARGET}")
 elseif ( MSVC )
 	message("[EmeraudeEngine] Windows platform detected !")
-
-	if ( NOT DEFINED APP_ARCH )
-		set(APP_ARCH "x86_64")
-	endif ()
 
 	message("[EmeraudeEngine] Windows platform targets arch ${APP_ARCH}")
 
