@@ -1,7 +1,7 @@
 ---
 id: tracer-truncates-a-journal-another-process-writes
 title: The tracer truncates a journal that another process is still writing when it cannot rotate it
-status: open
+status: in-progress
 priority: high
 scope: Tracer
 opened: 2026-10-22
@@ -26,14 +26,32 @@ journal of another run" — this truncation is a likely source. Linux/macOS rena
 running instance keeps writing into the renamed `.previous` file and a crash report of the new run reads the wrong one
 there too, more quietly.
 
+## Fixed (2026-12-19, Windows peer; owner decisions the same day)
+
+- A lock held by the writer, on the three OS: `Base::IO::FileLock` (new in emeraude-base, `flock` / `LockFileEx`,
+  base `docs/subsystems/source-tree/35-io-file-lock.md`) on the empty file beside the journal,
+  `Tracer::lockFilepath()` = `journal-main.log.lock`, taken BEFORE the rotation and released after the footer.
+- A counter suffix when the name is held (UE5's `Project_2.log`): `Tracer::slotLogFilepath()`, `journal-main_2.log` up
+  to `_8` (`Tracer::MaxLogFileSlots`); a journal that cannot be renamed is never truncated, the next name is tried;
+  `Tracer::logFilepath()` gives the name written. `docs/tracer-system.md` § Log File.
+- Measured on Windows (RTX 3500 Ada, Release, five launches given the same `--enable-log`): before, the second
+  instance replaced the running one's 21 993 lines with its own; after, the running journal stays whole (its header,
+  then its footer), the second writes `journal_2.log` and says so in it; a later run takes `journal.log` again and keeps
+  the previous one as `journal.previous.log` (same SHA-256); a run killed by `taskkill /F` leaves no lock (the next run
+  takes `journal.log`, the killed run's journal kept whole, without its footer).
+- Measured on Linux the same day (RTX 3070 Ti, GCC 14 Release, window-less, the same five launches): A alone writes
+  `journal.log` beside a 0-byte `journal.log.lock`; B started beside it writes `journal_2.log` (and says so in it),
+  while A's head stays byte-identical and A ends with its own footer, one header; C after A keeps A's journal as
+  `journal.previous.log` (same SHA-256); D killed by `SIGKILL` leaves no lock: E takes `journal.log` and keeps D's
+  journal, without its footer, as `journal.previous.log` (same SHA-256). Every run: 0 VUID, the one usual `[Error]`
+  (no audio input device), exit 0 for A, B, C, E.
+
 ## What remains
 
-- When the journal cannot be rotated (or is held by another live process), write this run's journal to a distinct
-  name (e.g. with the process id) instead of truncating the other one; never open a journal in truncate mode over a
-  file the rename could not move. Decide how a reader (the downstream crash reporter, which zips `journal-*.log`)
-  finds it.
-- Check the same on Linux/macOS: detect a journal another live process holds (an advisory lock on the file?) rather
-  than relying on the rename failing.
+- macOS runtime check of the same five launches (the base tests `IOFileLock.*` cover the lock itself).
+- The downstream crash reporter: `journal-*.log` already collects the slots; to read THIS run's journal it takes
+  `Tracer::logFilepath()` (a downstream application change, agreed in the same delivery: the trap below).
+- Then close this item (its knowledge is in `docs/tracer-system.md` and base source-tree § 35).
 
 ## ⚠️ Traps
 

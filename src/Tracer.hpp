@@ -29,10 +29,14 @@
 /* Project configuration. */
 #include "emeraude_config.hpp"
 #include "emeraude_export.hpp"
+#include "emeraude_platform.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <functional>
+#include <iosfwd>
 #include <memory>
 #include <source_location>
 #include <string>
@@ -45,6 +49,7 @@
 
 /* Local inclusions for usages. */
 #include "CoreTypes.hpp"
+#include "Logging/Severity.hpp"
 #include "Mutex.hpp"
 
 namespace EmEn
@@ -58,7 +63,6 @@ namespace EmEn
 {
 	/* Engine-internal logger machinery — full definitions live in TracerLogger.hpp,
 	 * which is only pulled by Tracer.cpp and other engine-side logging code. */
-	class TracerEntry;
 	class TracerLogger;
 
 	/**
@@ -96,6 +100,10 @@ namespace EmEn
 
 			/** @brief ANSI Control Sequence Introducer for terminal formatting. */
 			static constexpr auto CSI{"\033["};
+
+			/** @brief How many journal names enableLogger() tries, the asked one included ("journal-main.log", then
+			 * "journal-main_2.log" up to "journal-main_8.log"), before a run goes without a journal. */
+			static constexpr uint32_t MaxLogFileSlots{8};
 
 			/** @brief Deleted copy constructor (singleton pattern). */
 			Tracer (const Tracer & copy) noexcept = delete;
@@ -428,7 +436,8 @@ namespace EmEn
 			 * before the extension ("journal-main.log" becomes "journal-main.previous.log"), so the complete log of
 			 * the previous run (e.g. one that crashed) survives the next launch. One generation is kept.
 			 *
-			 * @param logFilepath The path of a log file, as given to enableLogger().
+			 * @param logFilepath The path of a log file, as given to enableLogger(), or one of its slots
+			 * (slotLogFilepath(): "journal-main_2.log" keeps "journal-main_2.previous.log").
 			 * @return std::filesystem::path
 			 * @version 1.0.0
 			 */
@@ -436,17 +445,47 @@ namespace EmEn
 			static std::filesystem::path previousLogFilepath (const std::filesystem::path & logFilepath) noexcept;
 
 			/**
+			 * @brief Returns the journal name of a slot: the path itself for slot 1, then "_<slot>" before the extension
+			 * ("journal-main.log" slot 2 is "journal-main_2.log").
+			 * @param logFilepath The path of a log file, as given to enableLogger().
+			 * @param slot The slot, from 1 to MaxLogFileSlots (0 is taken as 1).
+			 * @return std::filesystem::path
+			 * @version 1.5.1
+			 */
+			[[nodiscard]]
+			static std::filesystem::path slotLogFilepath (const std::filesystem::path & logFilepath, uint32_t slot) noexcept;
+
+			/**
+			 * @brief Returns the lock file of a journal: its name followed by ".lock" ("journal-main.log.lock").
+			 *
+			 * The process that writes a journal holds an exclusive lock on this empty file (Base::IO::FileLock) until its
+			 * logger stops; the system drops it when the process ends, a crash included. The file is never deleted.
+			 *
+			 * @param logFilepath The path of a journal (a slot of enableLogger()).
+			 * @return std::filesystem::path
+			 * @version 1.5.1
+			 */
+			[[nodiscard]]
+			static std::filesystem::path lockFilepath (const std::filesystem::path & logFilepath) noexcept;
+
+			/**
 			 * @brief Enables file logging with the specified log file path.
 			 *
-			 * Creates a TracerLogger instance and starts the worker thread to write
-			 * log entries to the specified file. If a logger is already active, this
-			 * method returns immediately. An existing file is first renamed to
-			 * previousLogFilepath() (replacing the older one), so the journal of the
-			 * previous run is kept complete instead of being truncated.
+			 * Creates a TracerLogger instance and starts the worker thread to write log entries to the journal. If a
+			 * logger is already active, this method returns immediately.
+			 *
+			 * The journal belongs to ONE live process (engine item tracer-truncates-a-journal-another-process-writes,
+			 * owner decisions 2026-12-19): the slots of slotLogFilepath() are tried in turn, from 1 to MaxLogFileSlots.
+			 * A slot whose lockFilepath() another process holds is skipped (its journal is being written). The first
+			 * free one is locked, its existing journal renamed to previousLogFilepath() (replacing the older one), then
+			 * written from its start; a journal that cannot be renamed (Windows: another program holds it open) is never
+			 * truncated: the next slot is tried. A lock file that cannot be created is warned about and the slot used
+			 * all the same (the rename still protects a journal held open). When the run does not write the asked name,
+			 * its journal says so in a warning; logFilepath() gives the name written.
 			 *
 			 * @pre No other thread traces yet (startup): m_logger is read unlocked by trace() on every thread.
 			 * @param filepath The path to the log file to create/open.
-			 * @return true if logging was successfully enabled, false on failure.
+			 * @return true if logging was successfully enabled, false on failure (every slot held, or the logger refused).
 			 * @version 0.8.38
 			 */
 			bool enableLogger (const std::filesystem::path & filepath) noexcept;
@@ -462,6 +501,16 @@ namespace EmEn
 			{
 				return m_logger != nullptr;
 			}
+
+			/**
+			 * @brief Returns the journal this process writes: the name enableLogger() was given, or one of its slots
+			 * when another live process held it (slotLogFilepath()).
+			 * @pre Read after the startup, like isLoggerEnabled(): the logger is created and destroyed by one thread.
+			 * @return std::filesystem::path Empty when no logger is active.
+			 * @version 1.5.1
+			 */
+			[[nodiscard]]
+			std::filesystem::path logFilepath () const noexcept;
 
 			/**
 			 * @brief Returns this process's identifier, registered when the tracer was built.
@@ -681,6 +730,15 @@ namespace EmEn
 			explicit Tracer (PrivateToken token) noexcept;
 
 		private:
+
+			/**
+			 * @brief Renames an existing journal to previousLogFilepath() (replacing the older one).
+			 * @param logFilepath The journal.
+			 * @return bool True when there was nothing to rename or the rename succeeded; false (traced) when the journal
+			 * could not be moved: it must then not be overwritten.
+			 */
+			[[nodiscard]]
+			bool rotateLogFile (const std::filesystem::path & logFilepath) const noexcept;
 
 			/**
 			 * @brief Applies ANSI color codes to a message based on severity level.

@@ -44,6 +44,7 @@
 
 /* Local inclusions for usages. */
 #include "CoreTypes.hpp"
+#include "IO/FileLock.hpp"
 #include "Mutex.hpp"
 #include "Thread.hpp"
 
@@ -208,9 +209,11 @@ namespace EmEn
 			 *
 			 * @param filepath The path to the log file (moved into the logger).
 			 * @param logFormat The output format for log entries (Text, JSON, or HTML). Defaults to Text.
+			 * @param journalLock The lock of the journal (Tracer::lockFilepath()), held until the logger is destroyed, after
+			 * the footer is written; an empty token when no lock could be taken. Defaults to none.
 			 * @version 0.8.39
 			 */
-			explicit TracerLogger (std::filesystem::path filepath, LogFormat logFormat = LogFormat::Text) noexcept;
+			explicit TracerLogger (std::filesystem::path filepath, LogFormat logFormat = LogFormat::Text, Base::IO::FileLock journalLock = {}) noexcept;
 
 			/**
 			 * @brief Destructs the trace logger and ensures clean shutdown.
@@ -278,6 +281,18 @@ namespace EmEn
 			 */
 			void clear () noexcept;
 
+			/**
+			 * @brief Returns the journal written.
+			 * @return const std::filesystem::path &
+			 * @version 1.5.1
+			 */
+			[[nodiscard]]
+			const std::filesystem::path &
+			filepath () const noexcept
+			{
+				return m_filepath;
+			}
+
 		private:
 
 			/**
@@ -313,6 +328,9 @@ namespace EmEn
 			void writeFooter (std::ostream & file) const noexcept;
 
 			std::filesystem::path m_filepath;
+			/* NOTE: Released when the logger is destroyed: after the destructor's body joined the writing thread and
+			 * wrote the footer, so another process never takes the journal while this one still writes it. */
+			Base::IO::FileLock m_journalLock;
 			std::queue< TracerEntry > m_entries EMEN_GUARDED_BY(m_entriesAccess);
 			LogFormat m_logFormat;
 			/** @brief The log file written on each trace's thread when the system refused the writing thread. */

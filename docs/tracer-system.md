@@ -188,6 +188,18 @@ flushed after each batch, so the lines written before a crash are on disk).
   It first renames it to `Tracer::previousLogFilepath(path)` — `journal-main.log` → `journal-main.previous.log`,
   replacing the older one — so the complete log of the previous run survives the next launch. This is what lets
   an application report a crash at the next startup (as a downstream application does).
+- **One journal, one live process** (since 1.5.1, engine item `tracer-truncates-a-journal-another-process-writes`,
+  owner decisions 2026-12-19). The process that writes a journal holds an exclusive lock on the empty file beside it,
+  `Tracer::lockFilepath()` = `journal-main.log.lock` (`Base::IO::FileLock`: `flock` / `LockFileEx`, released after the
+  footer is written, dropped by the system when the process dies; the file is never deleted). `enableLogger()` tries
+  the names of `Tracer::slotLogFilepath()` in turn — `journal-main.log`, then `journal-main_2.log` up to
+  `journal-main_8.log` (`Tracer::MaxLogFileSlots`, the model of UE5's `Project_2.log`): a name whose lock another
+  process holds is skipped; the first free one is locked, rotated (`journal-main_2.previous.log`), then written. A
+  journal that cannot be renamed (Windows: another program holds it open) is never truncated either: the next name is
+  tried. A lock file that cannot be created is warned about and the name used anyway. A run that writes another name
+  says so in its own journal ("The log file '…' belongs to another running process … : this run writes '…'"), and
+  `Tracer::logFilepath()` gives the name written — what a crash reporter reads for THIS run; the pattern
+  `journal-*.log` covers every name. Eight names held: no journal for that run (a warning on the console).
 
 - **Closing** (since 1.0.0): `~PrimaryServices()` calls `disableLogger()` once its services are destroyed, which
   writes the pending entries and the `====== Log file closed properly ======` footer while `main()` still runs. Left to
@@ -197,9 +209,10 @@ flushed after each batch, so the lines written before a crash are on disk).
 > [!WARNING]
 > ⚠️ **The rotation happens in the `Core` constructor**, before any application code runs: the journal of the
 > crashed run is `journal-<name>.previous.*` from then on, not `journal-<name>.*`.
-> ⚠️ Two instances of one application share the same journal names: the second one rotates (and then rewrites)
-> the journal of the first. On Windows the rename of a file the other instance holds open fails; the failure is
-> traced as a warning and the file is truncated as before.
+> ⚠️ Two instances of one application ask for the same journal names: since 1.5.1 the second one writes
+> `journal-<name>_2.*` (one journal per live process, above). Before, it rotated the running one's journal (Linux,
+> macOS: the first instance went on writing into `.previous`) or truncated it (Windows: the rename fails on an open
+> file; measured 2026-12-19, 21 993 lines of the running instance lost).
 
 ## Implementation Details
 

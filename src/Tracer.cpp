@@ -30,12 +30,20 @@
 #include "emeraude_config.hpp"
 
 /* STL inclusions. */
-#include <cstring>
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iostream>
-#include <ranges>
+#include <optional>
+#include <queue>
 #include <sstream>
+#include <stop_token>
+#include <string>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 /* Third-party inclusions. */
@@ -48,10 +56,13 @@
 
 /* Local inclusions. */
 #include "Arguments.hpp"
-#include "IO/IO.hpp"
 #include "FileSystem.hpp"
-#include "String.hpp"
+#include "IO/FileLock.hpp"
+#include "IO/IO.hpp"
 #include "Logging/Logging.hpp"
+#include "String.hpp"
+#include "Thread.hpp"
+#include "ThreadSafety.hpp"
 #if IS_WINDOWS
 #include "PlatformSpecific/Helpers.hpp"
 #endif
@@ -71,8 +82,9 @@ namespace EmEn
 		return *instance;
 	}
 
-	TracerLogger::TracerLogger (std::filesystem::path filepath, LogFormat logFormat) noexcept
+	TracerLogger::TracerLogger (std::filesystem::path filepath, LogFormat logFormat, Base::IO::FileLock journalLock) noexcept
 		: m_filepath{std::move(filepath)},
+		m_journalLock{std::move(journalLock)},
 		m_logFormat{logFormat}
 	{
 		std::fstream file{m_filepath, std::ios::out | std::ios::trunc};
@@ -524,6 +536,58 @@ namespace EmEn
 		return previousFilepath;
 	}
 
+	std::filesystem::path
+	Tracer::slotLogFilepath (const std::filesystem::path & logFilepath, uint32_t slot) noexcept
+	{
+		if ( slot <= 1 )
+		{
+			return logFilepath;
+		}
+
+		auto slotFilepath = logFilepath;
+		slotFilepath.replace_filename(IO::u8path(IO::toU8String(logFilepath.stem()) + "_" + std::to_string(slot) + IO::toU8String(logFilepath.extension())));
+
+		return slotFilepath;
+	}
+
+	std::filesystem::path
+	Tracer::lockFilepath (const std::filesystem::path & logFilepath) noexcept
+	{
+		auto lockFilepath = logFilepath;
+		lockFilepath.replace_filename(IO::u8path(IO::toU8String(logFilepath.filename()) + ".lock"));
+
+		return lockFilepath;
+	}
+
+	bool
+	Tracer::rotateLogFile (const std::filesystem::path & logFilepath) const noexcept
+	{
+		std::error_code errorCode;
+
+		if ( !std::filesystem::exists(logFilepath, errorCode) )
+		{
+			return true;
+		}
+
+		/* NOTE: Keep the complete journal of the previous run instead of truncating it: after a crash, it is the only
+		 * record of what happened, and the relaunch would otherwise erase it before anyone could read it. */
+		const auto previousFilepath = previousLogFilepath(logFilepath);
+
+		std::filesystem::rename(logFilepath, previousFilepath, errorCode);
+
+		if ( !errorCode )
+		{
+			return true;
+		}
+
+		std::stringstream message;
+		message << "Unable to keep the previous log file '" << IO::toU8String(logFilepath) << "' as '" << IO::toU8String(previousFilepath) << "' (" << Base::IO::systemErrorText(errorCode) << ") : it is not overwritten, the next journal name is tried.";
+
+		this->trace(Severity::Warning, ClassId, message.str());
+
+		return false;
+	}
+
 	bool
 	Tracer::enableLogger (const std::filesystem::path & filepath) noexcept
 	{
@@ -532,35 +596,73 @@ namespace EmEn
 			return true;
 		}
 
-		/* NOTE: Keep the complete journal of the previous run instead of truncating it: after a crash, it is the only
-		 * record of what happened, and the relaunch would otherwise erase it before anyone could read it. */
-		if ( std::error_code errorCode; std::filesystem::exists(filepath, errorCode) )
+		/* NOTE: A journal belongs to ONE live process (engine item tracer-truncates-a-journal-another-process-writes,
+		 * 2026-12-19: a second instance truncated the running one's journal on Windows, and moved it to ".previous" on
+		 * Linux and macOS). The lock file is taken BEFORE the rotation: holding it, no other live process writes this
+		 * journal, so renaming then truncating it is safe. */
+		for ( uint32_t slot = 1; slot <= MaxLogFileSlots; ++slot )
 		{
-			const auto previousFilepath = previousLogFilepath(filepath);
+			const auto candidate = slotLogFilepath(filepath, slot);
+			auto journalLock = Base::IO::FileLock::tryAcquire(lockFilepath(candidate));
 
-			std::filesystem::rename(filepath, previousFilepath, errorCode);
+			if ( journalLock.status() == Base::IO::FileLockStatus::Held )
+			{
+				continue;
+			}
 
-			if ( errorCode )
+			if ( !journalLock.owns() )
 			{
 				std::stringstream message;
-				message << "Unable to keep the previous log file as '" << IO::toU8String(previousFilepath) << "' (" << Base::IO::systemErrorText(errorCode) << "), it will be overwritten.";
+				message << "Unable to lock the log file '" << IO::toU8String(candidate) << "' (" << Base::IO::systemErrorText(journalLock.error()) << ") : it is used without a lock.";
 
 				this->trace(Severity::Warning, ClassId, message.str());
 			}
-		}
 
-		m_logger = std::make_unique< TracerLogger >(filepath, m_logFormat);
+			if ( !this->rotateLogFile(candidate) )
+			{
+				continue;
+			}
 
-		if ( m_logger->start() )
-		{
+			m_logger = std::make_unique< TracerLogger >(candidate, m_logFormat, std::move(journalLock));
+
+			if ( !m_logger->start() )
+			{
+				m_logger.reset();
+
+				this->trace(Severity::Error, ClassId, "Unable to enable the tracer logger!");
+
+				return false;
+			}
+
+			/* NOTE: Traced once the logger runs, so the journal itself tells a reader why it carries another name. */
+			if ( slot > 1 )
+			{
+				std::stringstream message;
+				message << "The log file '" << IO::toU8String(filepath) << "' belongs to another running process (or could not be rotated) : this run writes '" << IO::toU8String(candidate) << "'.";
+
+				this->trace(Severity::Warning, ClassId, message.str());
+			}
+
 			return true;
 		}
 
-		m_logger.reset();
+		std::stringstream message;
+		message << "Every journal name of '" << IO::toU8String(filepath) << "' (" << MaxLogFileSlots << ") belongs to another running process or could not be rotated : this run writes no log file.";
 
-		this->trace(Severity::Error, ClassId, "Unable to enable the tracer logger!");
+		this->trace(Severity::Warning, ClassId, message.str());
 
 		return false;
+	}
+
+	std::filesystem::path
+	Tracer::logFilepath () const noexcept
+	{
+		if ( m_logger == nullptr )
+		{
+			return {};
+		}
+
+		return m_logger->filepath();
 	}
 
 	void
