@@ -140,9 +140,12 @@ written, and dropped (owner decision, the same day):
 - a synchronous startup would cost about 34 500 writes with a flush each here (the lines a startup traces before
   "The application successfully started.", 1073 ms median) for a gain which cannot be measured.
 
-⚠️ Not measured on Windows, where these reports come from: its console output is not flushed line by line when
-redirected, so the same reference does not exist there. If the question comes back, measure it there first (a tool
-which pushes lines then dies at once, and counts what the file holds).
+Measured on Windows too (2026-12-19, run `docs/rundb/2026-12-19-i7-13850hx-journal-loss-on-terminate-process.md`): a
+harness linked to the engine traces 10 000 numbered lines then calls `TerminateProcess()` on itself, 50 runs per pace.
+At a startup-like rate (one line every 73 µs) the file lacks 0 lines in 49 runs of 50, 10 lines once; every 10 µs, 0
+in 48, at most 3. Only a burst traced right before the death loses hundreds (median 716.5 of 10 000, the writer
+thread's backlog). The held lines are always an in-order prefix. So the last journal line of a Windows report bounds
+the dying step within a few lines, as on Linux; no engine change.
 
 ## The first dumps (2026-11-18): 8 of the 13 reports of the newest version are not the engine's
 

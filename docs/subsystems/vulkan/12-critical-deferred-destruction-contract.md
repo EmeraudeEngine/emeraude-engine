@@ -67,7 +67,9 @@
 > Since then the Intel iGPU hard hang of a resize storm (a render-thread `vkFreeMemory` from `tick()` deadlocking the
 > driver against its asynchronous present, Windows, driver 101.7088, 11 of 11 launches on 2026-10-14) no longer
 > reproduces: 0 hang in 10 launches, 380 bursts of 20 resizes, 2 564 recreations, the same driver, the menu unpaced
-> (Windows, Intel UHD, 2026-12-19). ⚠️ To reproduce a
+> (Windows, Intel UHD, 2026-12-19). ⚠️ That is no proof the hang is gone: the same bench at the heads BEFORE this change
+> (engine 1c01630f) did not hang either, 0 in 200 bursts (runs `docs/rundb/2026-12-19-uhd-raptor-lake-resize-storm-*`;
+> item `intel-hang-render-thread-frees-memory-during-resize` stays open). ⚠️ To reproduce a
 > no-scene storm at a high present rate, set `Core/Video/FrameRateLimit` very high (100 000) in a settings copy: the
 > software limiter replaces the 60 Hz no-scene pacing, which otherwise hides any rate-dependent defect.
 >

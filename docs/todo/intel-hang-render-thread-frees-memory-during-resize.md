@@ -40,10 +40,15 @@ and the bare menu rendered unpaced (~4 800 FPS before 6bdef322 — re-measure on
 
 ## What remains
 
-- **Owner, 2026-12-19: a positive control before closing.** Rebuild a head older than `79b4533f` (the parent of it,
-  or the head of the 2026-10-14 report) and replay the bench of the audit below on the same iGPU and driver: if it hangs,
-  the bench is proven and the item closes on the audit; if it does not, the bench cannot catch the defect, the item stays
-  open and says so. "Not reproduced" is not "absent".
+- **The positive control (owner, 2026-12-19) did NOT hang**: the audit's bench at the heads before `79b4533f`
+  (projet-alpha b1cc317, engine 1c01630f, base f3f6334), same iGPU and driver, 5 launches, 200 bursts, 0 hang (run
+  `docs/rundb/2026-12-19-uhd-raptor-lake-resize-storm-positive-control.md`). **This bench cannot catch the defect**: the
+  audit below proves nothing either way, and the item stays open. A difference seen, not proven: the report's menu
+  presented at ~4 800 FPS, the menu of those heads at ~380 FPS on the iGPU even unpaced.
+- Next, an owner decision: replay at the report's own head `900846fe` (2026-10-13, 11 of 11 hangs then), with
+  projet-alpha of that date, its older web-engine archive (~370 MB download) and that era's ext-deps (which may no
+  longer build). A hang there proves the bench on today's driver and OS, and the audit becomes a proof; no hang there
+  says the environment changed (driver, OS, the menu's cost) and the defect cannot be reproduced at all.
 - Re-measured at b70090cb (bare menu paced, ~64 FPS on Intel then): **0 hang in 75 bursts, 5 launches** (Windows peer,
   2026-10-14) — most likely MASKED by the lower present rate, not fixed: a scene, another refresh rate or another load
   can bring the rate back. Keep the item open; reproduce with a scene loaded (unpaced) before concluding.
@@ -57,7 +62,7 @@ and the bare menu rendered unpaced (~4 800 FPS before 6bdef322 — re-measure on
 - A single 20-resize burst per phase does NOT reproduce it (the peer's earlier runs): several bursts, menu open, no demo.
 - Force the Intel GPU through a settings COPY, `--disable-settings-autosave` always.
 
-## Audit (2026-12-19, Windows) — not reproduced; closure waits for the positive control
+## Audit (2026-12-19, Windows) — not reproduced, and the positive control did not hang either
 
 Windows, Intel RaptorLake-S iGPU forced through a settings COPY (`ForceGPU`), **the same driver as the report
 (101.7088)**, `EnableVSync = false` (`VK_PRESENT_MODE_IMMEDIATE_KHR`), Release, engine `c4124146` (+ the tracer patch,
@@ -76,7 +81,9 @@ The report hanged in 11 of 11 launches within the first 1-3 bursts. Here: **0 ha
 2 564 swap-chain recreations**, every console answer within the burst, every exit 0; 0 `VUID-`, 0 `[Error]` (one of
 the unpaced launches ran with `VK_LAYER_KHRONOS_validation`, proven loaded by `VK_LOADER_DEBUG=layer`).
 
-Why it is most likely gone, not only masked:
+The peer's reading was "most likely gone, not only masked" (below); the positive control (What remains) did not hang
+either, so this bench cannot tell. Run `docs/rundb/2026-12-19-uhd-raptor-lake-resize-storm-current-head.md`.
+Why it looked gone:
 - the masking the 2026-10-14 re-measure feared (a paced menu) is removed here: the software limiter at 100 000 FPS
   replaces the 60 Hz no-scene pacing (`Core::updateNoScenePacing()` stands down when the limiter is on), and the menu
   ran at 215-451 FPS through every burst;
