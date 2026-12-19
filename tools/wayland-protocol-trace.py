@@ -11,7 +11,9 @@ tool extracts it.
 
 Usage:
     # Capture: run until a protocol error reproduces, keep only the failing log
-    python3 wayland-protocol-trace.py --capture --runs 12 -- ./projet-alpha --load-demo game-logic --disable-cef
+    # (the application's own test switches go after "--": its settings never written, its journal elsewhere)
+    python3 wayland-protocol-trace.py --capture --runs 12 -- ./projet-alpha --load-demo game-logic --disable-cef \
+        --disable-settings-autosave --enable-log=/tmp/wayland-trace-journal.log
 
     # Analyse a log captured earlier (or any WAYLAND_DEBUG=1 output)
     python3 wayland-protocol-trace.py --analyse /tmp/wayland-trace-7.log

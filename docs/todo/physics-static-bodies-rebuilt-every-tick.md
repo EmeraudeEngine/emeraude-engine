@@ -27,6 +27,13 @@ Measured on projet-alpha's `city` at side 128 (2026-10-29), the first street-pro
 The demo was fixed on its side: one instanced entity per region instead of one entity per merged mesh. The engine
 cost stays: the next demo with many static solids (buildings, props) pays it again.
 
+## Audit (2026-12-19): unchanged in the code
+
+`Scene::resolveCollisions()` (engine `c4124146`) still walks every sector (`forEachSector`), gathers every entity with
+a collision model, sorts them by creation number and gives each static one a body slot (`bodyIndices[entity] = 0`,
+`bodies.emplace_back()`), at every tick: step 1 "THE BODIES". Nothing of the candidates below was done; the item
+stands.
+
 ## What remains
 
 - [ ] Profile the logic thread on `city 128,1,12,0` (day, spawn, `ab-cpu`-style CPU per frame plus a `gdb` sampling

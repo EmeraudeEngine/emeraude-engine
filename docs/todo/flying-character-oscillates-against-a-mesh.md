@@ -18,6 +18,15 @@ origin. z went 1.50 → -0.40 (inside the model), was thrown back to +0.33, swun
 about 0.4 s after the release — identical on 2 runs (final z 0.166782). Against a wall (simple-room) the same flight
 stops cleanly at the wall. So the push-out against this model is an oscillation, not a stop.
 
+## Audit (2026-12-19, Linux): still there, and worse while the key is held
+
+RTX 3070 Ti, Release, engine `c4124146`, a window-less `geometry-loader` (default geometry, the ethereal player at
+(0, -0.895, 1.5)). Driven through the console on one connection: `Core.InputManagerService.keyDown(87)` for 1 s, then
+`keyUp(87)`, sampling `Core.SceneManagerService.Act.getPosition()` every 40 ms. While W is held, z swings between
+-0.22 and +0.30 about every 0.27 s (in and out of the model, never stopped at its face); once released it settles at
+0.3334 in about 0.5 s. It reproduces after the contacts merge of 2026-12-19 (not measured before it, so no claim on
+its effect). Not yet read: the character's own sweep and depenetration in `CharacterController::fly()`.
+
 ## What remains
 
 - Find what the character collides with there (the model's collision shape: a box, a triangle mesh?) and why the
