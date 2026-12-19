@@ -30,13 +30,11 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdio> // FIXME: Remove this
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <utility>
 
@@ -410,46 +408,66 @@ namespace EmEn::PlatformSpecific
 
 			return device;
 		}
+
+		/**
+		 * @brief Reads a string value of the kernel by its sysctl name.
+		 * @note sysctlbyname() fails (ENOMEM) rather than truncate when the value does not fit the buffer; the length it
+		 * answers counts the terminating NUL, which strnlen() leaves out.
+		 * @param name The sysctl name, e.g. "kern.osproductversion".
+		 * @return std::optional< std::string > The value, or std::nullopt when the call fails or answers an empty value.
+		 */
+		[[nodiscard]]
+		std::optional< std::string >
+		sysctlString (const char * name) noexcept
+		{
+			std::array< char, 256 > buffer{};
+			size_t length = buffer.size();
+
+			if ( sysctlbyname(name, buffer.data(), &length, nullptr, 0) != 0 )
+			{
+				return std::nullopt;
+			}
+
+			const auto size = strnlen(buffer.data(), std::min(length, buffer.size()));
+
+			if ( size == 0 )
+			{
+				return std::nullopt;
+			}
+
+			return std::string{buffer.data(), size};
+		}
 	}
 
 	bool
 	SystemInfo::fetchOSInformation () noexcept
 	{
-		char OSVersion[32];
-		size_t OSVersionLength = sizeof(OSVersion) - 1;
-		int OSVersionName[] = {CTL_KERN, KERN_OSRELEASE};
+		/* NOTE: The kernel (Darwin) release, e.g. "27.2.0", is the system version. */
+		const auto darwinRelease = sysctlString("kern.osrelease");
 
-		if ( sysctl(OSVersionName, 2, OSVersion, &OSVersionLength, nullptr, 0) == -1 )
+		if ( !darwinRelease )
 		{
 			return false;
 		}
 
-		// FIXME: Remove the unsafe sscanf() C method;
-		uint32_t major, minor;
+		m_OSInformation.systemVersion = darwinRelease.value();
 
-		if ( sscanf(OSVersion, "%u.%u", &major, &minor) != 2 )
+		/* NOTE: The product version comes from the system itself ("kern.osproductversion", macOS 10.13.4 and later; the
+		 * engine requires macOS 13.0): the marketing number is not a function of the Darwin number (Darwin 25.6 is
+		 * macOS 26.6, Darwin 27.2.0 is macOS 27.2.1), so no offset table guesses it. Measured on macOS 27.2.1 (Darwin
+		 * 27.2.0, Apple M6, 2026-12-19): the engine reads "27.2.1", the same as `sw_vers -productVersion`, no
+		 * compatibility version (10.16) answered to a binary built for the 13.0 deployment target.
+		 * Owner decision (2026-12-19): when the value is missing, the name states the Darwin release alone and never
+		 * a guessed marketing number. */
+		if ( const auto productVersion = sysctlString("kern.osproductversion"); productVersion )
 		{
-			return false;
-		}
-
-		if ( major >= 25 )
-		{
-			/* NOTE: macOS 26 (Tahoe) jumped from 15 to the year number while Darwin went from 24 to 25: Darwin 25 is
-			 * macOS 26 (measured: Darwin 25.6 = macOS 26.6, which the old "- 9" called 16.6, 2026-10-05). */
-			m_OSInformation.systemName = (std::stringstream{} << "Apple macOS " << (major + 1) << '.' << minor).str();
-			m_OSInformation.systemVersion = (std::stringstream{} << major << '.' << minor).str();
-		}
-		else if ( major >= 20 )
-		{
-			// macOS 11 to 15
-			m_OSInformation.systemName = (std::stringstream{} << "Apple macOS " << (major - 9) << '.' << minor).str();
-			m_OSInformation.systemVersion = (std::stringstream{} << major << '.' << minor).str();
+			m_OSInformation.systemName = "Apple macOS " + productVersion.value();
 		}
 		else
 		{
-			// macOS 10.1.1 and newer
-			m_OSInformation.systemName = (std::stringstream{} << "Apple Mac OS X " << (major - 4) << '.' << minor).str();
-			m_OSInformation.systemVersion = (std::stringstream{} << "10." << major << '.' << minor).str();
+			TraceError{SystemInfo::ClassId} << "Unable to read the macOS product version (kern.osproductversion) !";
+
+			m_OSInformation.systemName = "Apple macOS (Darwin " + darwinRelease.value() + ")";
 		}
 
 		/* NOTE: Get the computer name. */
