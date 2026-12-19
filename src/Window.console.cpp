@@ -98,7 +98,34 @@ namespace EmEn
 			return Console::CommandResult::success("Window restore requested (getState() gives the state applied).");
 		}, Console::CommandHint::Idempotent);
 
-		this->bindCommand("getState", "Returns the window state as JSON (size, position, framebuffer, scale, whether it is minimised).", [this] () {
+		/* NOTE: Owner decision 2026-12-19: the window system's own maximise, typed, so an AI or a test reaches it without
+		 * the user interface (on macOS it is -[NSWindow zoom:], what Window > Zoom does, and a locked session refuses
+		 * the menu to scripting). */
+		this->bindCommand("maximize", "Maximises the window the window system's way (macOS: the zoom of Window > Zoom); does nothing to a window already maximised; getState() then says \"maximized\": true. Refused in window-less mode.", [this] () {
+			if ( m_windowLess )
+			{
+				return Console::CommandResult::error("There is no window to maximise in window-less mode.");
+			}
+
+			this->maximizeSize();
+
+			/* NOTE: The REQUEST: the window system applies it asynchronously (an animation on macOS). getState() reads the
+			 * state applied. */
+			return Console::CommandResult::success("Window maximise requested (getState() gives the state applied).");
+		}, Console::CommandHint::Idempotent);
+
+		this->bindCommand("restore", "Brings a maximised window back to its size and place before maximize(); does nothing to a window which is not maximised. Refused in window-less mode.", [this] () {
+			if ( m_windowLess )
+			{
+				return Console::CommandResult::error("There is no window to restore in window-less mode.");
+			}
+
+			this->restoreSize();
+
+			return Console::CommandResult::success("Window restore requested (getState() gives the state applied).");
+		}, Console::CommandHint::Idempotent);
+
+		this->bindCommand("getState", "Returns the window state as JSON (size, position, framebuffer, scale, whether it is minimised or maximised).", [this] () {
 			const auto & state = this->state();
 
 			/* NOTE: A JSON document, not a stream: a stream wrote a non-finite scale as "nan" and followed the global
@@ -114,6 +141,9 @@ namespace EmEn
 			json["contentYScale"] = static_cast< double >(std::isfinite(state.contentYScale) ? state.contentYScale : 0.0F);
 			/* NOTE: As the window system reports it (GLFW_ICONIFIED): always false on Wayland and in window-less mode. */
 			json["iconified"] = this->isIconified();
+			/* NOTE: As the window system reports it (GLFW_MAXIMIZED: on macOS, -[NSWindow isZoomed]): always false in
+			 * window-less mode. */
+			json["maximized"] = this->isSizeMaximized();
 
 			return Console::CommandResult::json(Base::FastJSON::stringify(json));
 		}, Console::CommandHint::ReadOnly);

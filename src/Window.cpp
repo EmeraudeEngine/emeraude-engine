@@ -1927,6 +1927,27 @@ namespace EmEn
 			&_this->m_state.borderBottomSize
 		);
 
+		/* NOTE: macOS: a zoom (-[NSWindow zoom:]: Window > Zoom, the green button, glfwMaximizeWindow()) moves the window
+		 * as it resizes it, and GLFW calls back the size only, never the position: getState() kept the place before the
+		 * zoom through every maximize / restore (Apple M6, macOS 27.2.1, 2026-12-19). The position is read with the size.
+		 * GLFW calls this back on the main thread (from glfwPollEvents()), the thread that reads the cached state
+		 * (console commands, Core::onWindowChanged()). Linux and Windows call the position back themselves. */
+		if constexpr ( IsMacOS )
+		{
+			int xPosition = 0;
+			int yPosition = 0;
+
+			glfwGetWindowPos(window, &xPosition, &yPosition);
+
+			if ( xPosition != _this->m_state.windowXPosition || yPosition != _this->m_state.windowYPosition )
+			{
+				_this->m_state.windowXPosition = xPosition;
+				_this->m_state.windowYPosition = yPosition;
+
+				_this->raiseNotification(OSNotifiesWindowMovedTo);
+			}
+		}
+
 		_this->raiseNotification(OSNotifiesWindowResized);
 	}
 

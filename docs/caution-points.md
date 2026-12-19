@@ -9684,6 +9684,25 @@ calls `PlatformSpecific::disableWindowStateRestoration()` (`AppKitDefaults.mac.m
 argument value still wins). Proof on the M6: two crashes in a row, then an unattended launch loads its scene in 2 s, AppKit
 logs "ApplePersistenceIgnoreState: Existing state will not be touched", `defaults read` finds nothing persisted.
 
+### macOS: a zoom moves the window without a position callback — the position is read with the size (2026-12-19)
+
+A zoom (`-[NSWindow zoom:]`: Window > Zoom, the green button with Option, `glfwMaximizeWindow()`) moves the window as it
+resizes it, and GLFW's Cocoa backend posts no `windowDidMove:` for it: only `windowDidResize:`, so only the size and
+framebuffer callbacks (GLFW 3.5 `cocoa_window.m`). `Window` refreshed its position from the position callback alone:
+`getState()` kept the place before the zoom through every maximise / restore, and so did every reader of the cached state
+(`Core::onWindowChanged()` → `updateNoScenePacing()` picks the monitor holding the window's centre, the saved window
+position at the exit). `Window::windowSizeCallback()` now reads `glfwGetWindowPos()` on macOS (`if constexpr ( IsMacOS )`)
+and raises `OSNotifiesWindowMovedTo` when it changed, before `OSNotifiesWindowResized`. Linux and Windows call the
+position back themselves and are untouched. Thread: GLFW calls it back on the main thread, from `glfwPollEvents()`, the
+thread that reads the cached state (the console commands, `Core::onWindowChanged()`).
+Reached through the typed commands `Core.WindowService.maximize()` / `restore()` (owner decision 2026-12-19: a locked
+session refuses Window > Zoom to scripting, System Events then sees no window). Proof on the M6 (macOS 27.2.1, the
+display's 1920×1080 points, `collision-debug`, a window, the validation layer loaded, 0 VUID), the engine's
+`getState()` against the window server's frame (`CGWindowListCopyWindowInfo`, frame top-left, title bar 32 points):
+before the fix, five maximise / restore cycles all reported 556,171 while the frame went to 0,30 (1920×960) and back;
+after it, every maximise reported 0,62 (the content's top-left: 30 + 32) and every restore 556,171, the window server
+agreeing each time. `getState()` also says `"maximized"` (`GLFW_MAXIMIZED`, on macOS `-[NSWindow isZoomed]`).
+
 ---
 
 ## Concurrency / ThreadSanitizer

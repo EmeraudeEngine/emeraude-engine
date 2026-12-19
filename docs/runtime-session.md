@@ -73,7 +73,7 @@ Core
 ├── ResourcesManagerService (listContainers, listResources)
 ├── SceneManagerService     (createScene, setGround, setBackground, addMesh, etc.)
 ├── SettingsService         (getJson, set, save, print)
-└── WindowService           (resize, getState)
+└── WindowService           (resize, getState, iconify, getBackOnDesktop, maximize, restore)
 ```
 
 ## 3. Référence des commandes
@@ -93,6 +93,8 @@ Core
 | `Core.WindowService.getState()` | État courant (JSON) |
 | `Core.WindowService.iconify()` | Minimise the window (`getState()` then says `"iconified"`, except on Wayland) |
 | `Core.WindowService.getBackOnDesktop()` | Restore a minimised window |
+| `Core.WindowService.maximize()` | Maximise the window the window system's way (macOS: the zoom of Window > Zoom); `getState()` then says `"maximized"` |
+| `Core.WindowService.restore()` | Bring a maximised window back to its size and place before `maximize()` |
 
 ### Ressources
 
