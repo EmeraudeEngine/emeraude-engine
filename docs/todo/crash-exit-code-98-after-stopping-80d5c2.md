@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Core.cpp, src/Vulkan/Device.cpp
 opened: 2026-10-21
-tags: [crash, crash-report-auto]
+tags: [crash, crash-report-auto, crash-device-lost]
 ---
 
 # Crash reports: Exit code 98 after Stopping
@@ -73,7 +73,7 @@ Archives:
 - **Machines**: ≈9 (reports grouped by CPU + RAM + OS fingerprint on 2026-10-21; several reports per machine
   when every launch fails).
 - **Reading**: Exit code 98 = `Core::DeviceLostExitCode`: the GPU device was lost and the engine stopped cleanly (`stopOnDeviceLoss()`). A real incident (driver reset, TDR), reported on purpose.
-- **Next step**: Read the `DEVICE LOST` diagnostics (checkpoints) in the journals: one recurring GPU marker = an engine command to fix; scattered = driver / hardware. Linked: `crash-exit-code-98-after-applicationready-39d5f0`.
+- **Next step**: Read the `DEVICE LOST` diagnostics (checkpoints) in the journals: one recurring GPU marker = an engine command to fix; scattered = driver / hardware. Linked: `crash-exit-code-98-after-applicationready-39d5f0` (closed 2026-12-19, § Sibling closed below).
 - **Plan**: `CrashReport Solucius`, wave W5 — a plan of the downstream application.
 
 ## 8.0.3 status (checked 2026-10-21)
@@ -109,6 +109,15 @@ Checked against the changes between 8.0.2 and 8.0.3 in the four repositories (th
   post-process, composite, overlay, end), the sky, shadow maps and render-to-textures, the overlay accelerated
   uploads / imported-frame copies, every transfer (`docs/subsystems/vulkan/02-vulkan-specific-rules.md` § GPU
   device-lost diagnostics). NVIDIA only.
+
+## Sibling closed (2026-12-19): exit 98 after `ApplicationReady`
+
+`crash-exit-code-98-after-applicationready-39d5f0` (1 report, 1 machine, 8.0.2) was closed on 2026-12-19 on the
+owner's word: too rare for its own item; the crash-report tool flags a new report of it as a regression. Its journal
+(read 2026-11-11): Windows 11, AMD RX 7700 XT (2.0.416); two overlay transition buffers committed, then `Queue::submit`
+DEVICE_LOST right after `ApplicationReady`, `device_fault` "Device lost detected" without an address, no checkpoints on
+that driver, the accelerated-copy submit of an overlay surface failing, the stop (98). The last error before the
+death: a failed accelerated-frame import for the splash. No marker: same family as this item.
 
 ## What remains
 

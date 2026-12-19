@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Window.linux.cpp (Wayland), the swap-chain presentation on Wayland
 opened: 2026-11-18
-tags: [crash, crash-report-auto, linux, wayland, freeze, startup]
+tags: [crash, crash-report-auto, crash-wayland, linux, wayland, freeze, startup]
 ---
 
 # Crash reports: Wayland explicit sync error 'Missing buffer' freezes the main loop at startup on Linux
@@ -38,9 +38,12 @@ error", 2026-11-14) — a checkout must have its submodule updated (`git submodu
 Arch one shows "Missing buffer"; the Zorin one (repeated stalls that resume) is another freeze. **Close this item on the
 reports of the first release built after 2026-11-14.**
 
-**Sibling (2026-11-19):** `crash-wayland-explicit-sync-no-buffer-freezes-at-corestarted-81a754` — the same
-protocol error worded "Release or Acquire point set but no buffer attached", the freeze at `CoreStarted`, from the same
-pre-fix release; close both together.
+**Sibling (2026-11-19), closed on 2026-12-19 on the owner's word (a single report):**
+`crash-wayland-explicit-sync-no-buffer-freezes-at-corestarted-81a754` — the same protocol error worded "Release or
+Acquire point set but no buffer attached" (`wp_linux_drm_syncobj_surface_v1`), then `VK_ERROR_SURFACE_LOST_KHR` and the
+main loop frozen at `CoreStarted`; Fedora Linux 44 Workstation, NVIDIA RTX 3060 (driver 615.71.09), from the same
+pre-fix release (its Breakpad symbols hold neither `Window::refuseDispatchOnLostDisplay` nor
+`Window::deliverRecordedEvents`, checked 2026-11-19). The crash-report tool flags a new report of it as a regression.
 
 ## Why
 

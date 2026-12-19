@@ -9591,7 +9591,8 @@ stops if it is missing), and the engine **links no Vulkan library at all** (owne
   writing it, an antivirus scanning it) is loaded again `Loader::SharingViolationRetryCount` (8) times,
   `SharingViolationRetryInterval` (250 ms) apart; if the lock lasts, the error names it ("another program keeps the file
   locked … wait for it to finish") and the startup fails as before (owner decision 2026-11-12; production 2026-11-03,
-  one report: the platform manager's Fatal after "error 32"). Windows peer (engine 7e21d7e0, the file held with share
+  one report: the platform manager's Fatal after "error 32"; its item closed on 2026-12-19 on the owner's word, before a
+  release's reports confirmed it, the crash-report tool flagging a recurrence). Windows peer (engine 7e21d7e0, the file held with share
   mode 0): released 1 s after the warning → loaded 1.3 s later, a normal start, 0 VUID; held → the named error, exit 1.
 - The validation layer is copied to `<build>/vulkan/explicit_layer.d/` (macOS `Contents/Resources/vulkan/
   explicit_layer.d/`). `PlatformManager::prepareVulkanLoaderEnvironment()` puts that directory first in

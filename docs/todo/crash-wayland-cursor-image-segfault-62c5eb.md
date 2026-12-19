@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: dependencies/glfw/src/wl_window.c
 opened: 2026-11-10
-tags: [crash, crash-report-auto]
+tags: [crash, crash-report-auto, crash-wayland]
 ---
 
 # Wayland — segfault in libwayland-client while GLFW sets the cursor image

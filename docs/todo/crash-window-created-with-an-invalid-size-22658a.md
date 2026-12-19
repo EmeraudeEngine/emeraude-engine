@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Window.cpp
 opened: 2026-10-21
-tags: [crash, crash-report-auto]
+tags: [crash, crash-report-auto, crash-window]
 ---
 
 # Window — created with an invalid size (0x0, 144x0)

@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Graphics/Renderer
 opened: 2026-11-10
-tags: [crash, crash-report-auto]
+tags: [crash, crash-report-auto, crash-swap-chain]
 ---
 
 # Swap-chain — creation fails at startup (RendererService)

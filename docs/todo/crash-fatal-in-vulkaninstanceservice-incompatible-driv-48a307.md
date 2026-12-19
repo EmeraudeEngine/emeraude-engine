@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Vulkan/Instance.cpp
 opened: 2026-10-21
-tags: [crash, crash-report-auto]
+tags: [crash, crash-report-auto, crash-vulkan-driver]
 ---
 
 # Crash reports: Fatal in VulkanInstanceService — Incompatible driver !

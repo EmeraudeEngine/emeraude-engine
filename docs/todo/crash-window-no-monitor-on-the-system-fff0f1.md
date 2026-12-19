@@ -5,7 +5,7 @@ status: in-progress
 priority: high
 scope: Window
 opened: 2026-11-10
-tags: [crash, crash-report-auto]
+tags: [crash, crash-report-auto, crash-window]
 ---
 
 # Window — "There is no monitor on the system" is a Fatal

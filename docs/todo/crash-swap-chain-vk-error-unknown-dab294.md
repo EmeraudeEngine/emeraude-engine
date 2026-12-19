@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Vulkan/SwapChain
 opened: 2026-11-10
-tags: [crash, crash-report-auto]
+tags: [crash, crash-report-auto, crash-swap-chain]
 ---
 
 # Swap-chain — creation answers VK_ERROR_UNKNOWN (Radeon RX 580)

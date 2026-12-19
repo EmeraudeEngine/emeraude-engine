@@ -50,3 +50,26 @@ tags: [vulkan, shaders]                   # optional
 - Reference code as `path/to/File.cpp:123`, and cross-reference other items by `id`.
 - Adding an item is not a substitute for fixing an engine defect in the engine
   (see `AGENTS.md` § Co-Development Rule).
+
+## Crash-report items (`crash-*`)
+
+A downstream application's crash-report tool writes one `crash-<what>-<signature>.md` item per cause (tag
+`crash-report-auto`). Each file is that cause's anchor and holds exactly one cause: the tool finds the item by its single
+`**Signature:**` line, rewrites the block between its `crash-reports` markers at every run, and counts a signature
+whose file is gone as CLOSED (a later report of it is flagged as a regression). Never merge two of them into one
+file, never edit inside the markers.
+
+Related causes are worked as a family through a tag (owner decision, 2026-12-19); list one with
+`/usr/bin/grep -l 'crash-<family>' docs/todo/crash-*.md`:
+
+| Tag | Causes | What they share |
+|---|---|---|
+| `crash-swap-chain` | 8 | the swap-chain (or its depth buffer) cannot be created or refreshed: `VulkanSwapChain` / `RendererService` Fatals, every `VK_ERROR_*` it returned |
+| `crash-silent-start` | 3 | a silent death at `SessionOpened`, per OS |
+| `crash-wayland` | 3 | the Wayland window path: a lost display connection (exit 96), the explicit-sync freeze, the cursor image |
+| `crash-vulkan-driver` | 4 | inside the Vulkan driver or loader: an incompatible driver, access violations in a driver, a loader fast fail |
+| `crash-window` | 2 | the window cannot be created: an invalid size, no monitor |
+| `crash-device-lost` | 1 | the device lost (exit 98) |
+
+A cause seen once on one machine can be closed on the owner's word (2026-12-19: six of them); its knowledge moves
+first to the topic doc or to a sibling item of its family, and the tool reports it again if it recurs.

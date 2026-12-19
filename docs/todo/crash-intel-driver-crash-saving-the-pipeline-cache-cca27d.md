@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Graphics/Renderer.cpp
 opened: 2026-11-10
-tags: [crash, crash-report-auto]
+tags: [crash, crash-report-auto, crash-vulkan-driver]
 ---
 
 # Intel Vulkan driver — crash in vkGetPipelineCacheData while the pipeline cache is saved at exit
@@ -95,6 +95,13 @@ Archives:
   Linux by fault injection (nine launches). "Save earlier" was rejected (a death at exit would move into the
   session); a list of drivers was not needed. Verified on macOS and Windows the same day (peers' round 7, a marker
   created by hand, six launches each: vulkan doc 18).
+
+## Sibling closed (2026-12-19): a write access violation in an Intel driver thread
+
+`crash-intel-vulkan-driver-write-access-violation-feb826` (1 report, 1 Windows machine, 8.0.4, during use) was closed
+on 2026-12-19 on the owner's word; the crash-report tool flags a new report of it as a regression. Intel Iris Xe,
+driver 101.4502 (old); only `igvk64.dll` frames (and `RPCRT4.dll`): a thread of the driver itself, no engine frame. If
+it comes back on more machines, compare the driver versions: an old-driver warning at startup may be the only lever.
 
 ## What remains
 

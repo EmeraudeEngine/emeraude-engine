@@ -114,4 +114,22 @@ dialog *opening*, not by any nested pumping:
 > hole above. The reentrant request must be refused (or deferred by the caller until the first
 > dialog closes).
 
+### A field report: seven openings, then the quit stalled (2026-11-19, unexplained)
+
+One production report (Windows 11 Pro, RTX 4090 driver 617.14 + an AMD integrated GPU): at about 32 s of uptime an
+open-file dialog is requested and `OpenFile::showDialog()` traces `SHCreateItemFromParsingName failed for the default
+directory !`; the main loop then does not cycle for 18 s (expected: the caller waits in the pumping wait above, and a
+downstream main-loop watchdog counts an open dialog as a stall). Six more requests follow within 18 s, the last three
+less than a second apart, each with the same error, and five `Stop requested by the window system (close request)` in
+between; `QuitRequested` at 74 s, the main loop stalls 11 s, the run ends without a clean exit. The user's behaviour
+suggests the dialog was not visible to them. Read from the code, not reproduced. Its item was closed on 2026-12-19 on
+the owner's word (a single report; the crash-report tool flags a recurrence as a regression). Questions left open:
+
+- Is the dialog shown (on screen, in front of its owner) when `SetFolder()` is skipped because the default directory
+  was rejected?
+- How do new requests arrive while the main thread waits on one (the reentrance refusal above answers `false` to a
+  nested call; seven requests were traced)?
+- A close request pumped during the wait cannot complete before the dialog returns: should it cancel the dialog?
+- The error trace names neither the directory nor the `HRESULT`: both would help the next report.
+
 ---
