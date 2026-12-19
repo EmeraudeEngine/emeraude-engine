@@ -6,6 +6,7 @@ priority: low
 scope: Scenes/Toolkit (vegetation), Graphics
 opened: 2026-09-25
 tags: [vegetation, lod, imposters, terrain, performance]
+needs: [quiet-machine]
 ---
 
 # Far-field forest canopy — one coarse baked shell per wooded tile

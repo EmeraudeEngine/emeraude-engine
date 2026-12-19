@@ -6,6 +6,7 @@ priority: high
 scope: Net (Manager) / PrimaryServices in helper processes
 opened: 2026-09-30
 tags: [net, cef, multi-process, race]
+needs: [cef]
 ---
 
 # CEF helper processes start the download manager and sweep / evict the cache the main process is using

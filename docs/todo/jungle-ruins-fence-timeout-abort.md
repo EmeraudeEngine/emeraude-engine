@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Renderer, scene loaders (USD), vegetation rendering
 opened: 2026-08-09
 tags: [usd, measured, release-only, performance]
+needs: [ram-16g]
 ---
 
 # jungle-ruins' first full-vegetation frame exceeds the 60 s fence timeout

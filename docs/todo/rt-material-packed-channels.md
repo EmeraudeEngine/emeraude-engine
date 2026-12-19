@@ -7,6 +7,7 @@ scope: Graphics/Material (GPURTMaterialData), RT shaders (RTR, RTGI, alpha test,
 opened: 2026-10-20
 blocked-by: [material-texture-canonical-repack]
 tags: [raytracing, material, texture-packing]
+needs: [ray-tracing]
 ---
 
 # RT parity with the packed textures

@@ -2,7 +2,7 @@
 id: mcp-relay-locked-during-a-windows-update
 title: MCP relay — a running relay blocks the application's update on Windows
 status: open
-priority: unranked
+priority: high
 scope: tools/mcp-relay, src/Console/MCP/ClientInstaller (and the applications' installers)
 opened: 2026-12-14
 tags: [mcp, windows, installer, packaging]

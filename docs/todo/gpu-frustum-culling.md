@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/Culling
 opened: unknown
 tags: [gpu-driven, compute, performance]
+needs: [quiet-machine]
 ---
 
 # GPU frustum culling

@@ -2,7 +2,7 @@
 id: sky-body-surfaces-non-blocking
 title: The sky never waits for a body's surface map — a uniform disc first, the map when it is ready
 status: open
-priority: unranked
+priority: high
 scope: Graphics/Material (SkyAtmosphereResource), Graphics/Renderable (DynamicSkyResource), Scenes/Component (CelestialClock)
 opened: 2026-10-25
 tags: [sky, moon, planets, loading, design]

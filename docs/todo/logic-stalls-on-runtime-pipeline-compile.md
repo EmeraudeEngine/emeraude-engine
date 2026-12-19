@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics (program generation, Scene render-list walk), Vulkan (GraphicsPipeline, the pipeline cache), Core (render thread, scene loading)
 opened: 2026-10-03
 tags: [macos, moltenvk, pipeline-cache, stall, threads]
+needs: [macos]
 ---
 
 # The render thread stalls on every pipeline compiled at first use (P1, warm the scene's pipelines in parallel at load)

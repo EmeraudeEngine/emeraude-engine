@@ -6,6 +6,7 @@ priority: unranked
 scope: Physics/TriangleMeshCollisionModel (WorldSurroundings, fromShape), emeraude-base Math/Space3D/TriangleMesh (the flags, build)
 opened: 2026-12-18
 tags: [physics, collision, triangle-mesh, cleanup]
+needs: [quiet-machine]
 ---
 
 # Remove the stored active-edge flags of a triangle mesh — compute an edge's activity when asked, as the ground does

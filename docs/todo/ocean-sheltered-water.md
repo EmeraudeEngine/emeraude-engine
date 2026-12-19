@@ -6,6 +6,7 @@ priority: unranked
 scope: Graphics/Geometry, Saphir/Generator, Scenes
 opened: 2026-11-24
 tags: [water, ocean, terrain, waves]
+needs: [macos]
 ---
 
 # An ocean is as rough in a basin enclosed by land as in the open sea

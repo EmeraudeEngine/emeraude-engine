@@ -2,7 +2,7 @@
 id: camera-debug-model-in-its-own-target
 title: A camera created with its debug model seems to render that model into its own target
 status: open
-priority: unranked
+priority: high
 scope: Scenes/Toolkit (generatePerspectiveCamera, generateTexture2DRenderer: showModel), Scenes/AbstractEntity.debug (the camera's visual debug), Graphics/RenderTarget (excludeFromRendering)
 opened: 2026-11-15
 tags: [render-target, visual-debug, camera, toolkit]

@@ -6,6 +6,7 @@ priority: high
 scope: Console/RemoteListener, Console/MCP, Core
 opened: 2026-11-15
 tags: [console, mcp, main-loop, verification]
+needs: [person]
 ---
 
 # While the engine is paused, a remote-console or MCP command waits for the next OS event

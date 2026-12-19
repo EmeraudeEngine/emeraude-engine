@@ -6,6 +6,7 @@ priority: low
 scope: Vulkan
 opened: unknown
 tags: [vulkan, performance]
+needs: [quiet-machine]
 ---
 
 # Implement VK_KHR_synchronization2 and VK_KHR_dynamic_rendering

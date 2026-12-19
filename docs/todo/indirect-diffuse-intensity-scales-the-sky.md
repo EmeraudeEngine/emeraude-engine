@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics (Effects/Lighting RTGI, SSGI combines), Scenes (indirect-diffuse ownership)
 opened: 2026-09-14
 tags: [rendering, lighting, photometry, owner-decision]
+needs: [ray-tracing]
 ---
 
 # `IndirectDiffuse/Intensity` scales the sky term

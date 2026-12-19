@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/RenderTarget/ImposterBake, Scenes/Toolkit (bakeTreeImposter), Saphir program generation
 opened: 2026-09-25
 tags: [vegetation, imposter, stall, startup]
+needs: [quiet-machine]
 ---
 
 # The lit imposter bake rig compiles ~28 programs per variant synchronously on the render thread

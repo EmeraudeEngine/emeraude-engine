@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/Compute/IBLBaker, Scenes/Scene (updateEnvironmentIBL), Graphics/Renderer (initialization)
 opened: 2026-10-13
 tags: [macos, moltenvk, stall, threads, pipeline]
+needs: [macos]
 ---
 
 # The IBL baker's two compute pipelines are created on the logic thread (P3)

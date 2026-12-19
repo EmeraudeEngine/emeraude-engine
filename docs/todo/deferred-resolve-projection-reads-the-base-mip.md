@@ -2,7 +2,7 @@
 id: deferred-resolve-projection-reads-the-base-mip
 title: The deferred resolve samples a light's projection at its base mip level — a fine picture seen from far may alias where the forward pass did not
 status: open
-priority: unranked
+priority: high
 scope: src/Graphics/DeferredLightResolve.cpp (the projection term of the fragment shader)
 opened: 2026-11-23
 tags: [deferred-lights, projection, aliasing]

@@ -6,6 +6,7 @@ priority: low
 scope: Graphics/Renderable (imposters), Scenes (vegetation)
 opened: 2026-09-25
 tags: [vegetation, lod, imposter]
+needs: [quiet-machine]
 ---
 
 # A last level beyond the octahedral imposters — a single coloured point

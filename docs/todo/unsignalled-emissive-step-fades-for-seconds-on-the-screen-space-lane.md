@@ -2,10 +2,11 @@
 id: unsignalled-emissive-step-fades-for-seconds-on-the-screen-space-lane
 title: An emissive material switched off without a lighting mark — its own pixels fade for 2.3 s on macOS's screen-space lane, in one frame on Linux's ray-traced lane; the cause is not established
 status: open
-priority: unranked
+priority: high
 scope: src/Graphics/Effects (TAA, the glare, the screen-space lane's indirect passes), the temporal-discontinuity contract
 opened: 2026-11-23
 tags: [temporal, emissive, taa, macos, screen-space]
+needs: [linux]
 ---
 
 # An emissive material switched off without a lighting mark: 2.3 s of fade on one lane, one frame on the other

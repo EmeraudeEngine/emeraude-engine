@@ -2,7 +2,7 @@
 id: resize-storm-presents-no-frame
 title: During a window resize storm no frame is presented (every frame recreates the swap-chain, then drops)
 status: open
-priority: unranked
+priority: high
 scope: src/Graphics/Renderer.cpp (renderFrame() drop path, retryDegradedSwapChain(), recreateRenderingSubSystem())
 opened: 2026-11-19
 tags: [resize, swap-chain, presentation]

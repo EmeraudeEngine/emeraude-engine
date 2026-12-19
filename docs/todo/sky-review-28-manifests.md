@@ -6,6 +6,7 @@ priority: medium
 scope: Scenes/Sky
 opened: 2026-07-29
 tags: [ibl, review, owner-gate]
+needs: [person]
 ---
 
 # Unfreeze the review of the 28 sky manifests

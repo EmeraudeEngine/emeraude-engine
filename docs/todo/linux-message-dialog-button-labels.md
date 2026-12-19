@@ -2,10 +2,11 @@
 id: linux-message-dialog-button-labels
 title: The Linux and macOS message dialogs show English button labels whatever the language of their text
 status: open
-priority: unranked
+priority: high
 scope: PlatformSpecific/Desktop/Dialog/Message.linux.cpp, Message.mac.mm
 opened: 2026-10-07
 tags: [dialog, i18n, linux, macos]
+needs: [linux, person]
 ---
 
 # The Linux and macOS message dialogs show English button labels whatever the language of their text

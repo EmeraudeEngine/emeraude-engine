@@ -7,6 +7,7 @@ blocked-by: [tlas-one-instance-per-multiple-visuals, rt-thin-two-sided-hit-norma
 scope: Graphics/Material (StandardResource), Saphir (LightGenerator light + ambient passes), RT hit shaders (RTGI, RTR, IrradianceProbeVolume), ImposterAtlas/ImposterBake, glTF loader, Scenes::Toolkit vegetation material
 opened: 2026-09-25
 tags: [vegetation, lighting, material, gltf, ray-tracing]
+needs: [ray-tracing]
 ---
 
 # Leaf translucency — a thin diffuse transmission lobe (KHR_materials_diffuse_transmission) in both lanes

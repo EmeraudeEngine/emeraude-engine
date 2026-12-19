@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/Geometry, Graphics/Renderable/TerrainResource, Saphir
 opened: 2026-09-22
 tags: [terrain, cdlod, clipmap, saphir, ray-tracing]
+needs: [person]
 ---
 
 # CDLOD terrain over a height clipmap — owner review in motion, re-centre cost, cones, R16 quantum (delivered 2026-09-22)

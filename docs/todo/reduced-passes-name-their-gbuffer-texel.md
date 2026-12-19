@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Effects/Lighting, Graphics/GIDenoiser
 opened: 2026-09-13
 tags: [defect, ray-tracing, screen-space, g-buffer, resolution]
+needs: [ray-tracing]
 ---
 
 # Every reduced pass names its G-buffer texel through the shared helper

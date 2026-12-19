@@ -2,7 +2,7 @@
 id: remove-emissive-luminance-anchor
 title: Remove the glTF loader's EmissiveLuminanceAnchor (2000 nits per unit) to honour the emissive-unit decision
 status: open
-priority: unranked
+priority: high
 scope: Scenes/Loaders/GLTFLoader
 opened: 2026-10-31
 tags: [gltf, photometry, emissive]

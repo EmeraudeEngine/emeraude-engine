@@ -2,7 +2,7 @@
 id: test-instance-captures-land-in-the-user-folder
 title: An isolated test instance still writes its captures into the user's captures folder
 status: open
-priority: unranked
+priority: high
 scope: src/FileSystem.cpp, tools/mcp-conformance.py
 opened: 2026-12-12
 tags: [tooling, mcp, file-system, test-instance]

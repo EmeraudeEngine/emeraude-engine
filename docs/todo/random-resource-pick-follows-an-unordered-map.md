@@ -2,7 +2,7 @@
 id: random-resource-pick-follows-an-unordered-map
 title: Resources::Container::getRandomResource() — the pick is the same at every launch and differs from one OS to another
 status: open
-priority: unranked
+priority: high
 scope: Resources/Container (getRandomResource()), emeraude-base Utility::quickRandom() (its only source of randomness)
 opened: 2026-11-15
 tags: [portability, randomness, cross-os, peers]

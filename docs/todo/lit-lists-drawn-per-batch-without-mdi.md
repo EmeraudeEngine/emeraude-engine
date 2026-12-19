@@ -6,6 +6,7 @@ priority: high
 scope: Scenes/Scene.rendering, Graphics/MDI
 opened: 2026-09-25
 tags: [performance, mdi, vegetation, measured]
+needs: [quiet-machine]
 ---
 
 # The LIT render lists are drawn batch by batch, outside multi-draw-indirect — lighting a forest costs ~45 ms

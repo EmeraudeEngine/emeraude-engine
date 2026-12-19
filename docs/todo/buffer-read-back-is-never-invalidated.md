@@ -2,7 +2,7 @@
 id: buffer-read-back-is-never-invalidated
 title: A mapped buffer the GPU wrote is read without invalidating its memory
 status: open
-priority: unranked
+priority: high
 scope: src/Vulkan/Buffer
 opened: 2026-12-01
 tags: [vulkan, read-back, portability]

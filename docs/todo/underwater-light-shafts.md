@@ -6,6 +6,7 @@ priority: unranked
 scope: Graphics/Effects/Atmosphere
 opened: 2026-11-23
 tags: [water, ocean, participating-medium, volumetric]
+needs: [person]
 ---
 
 # Light shafts under the sea — the sun's beams coming down from the surface

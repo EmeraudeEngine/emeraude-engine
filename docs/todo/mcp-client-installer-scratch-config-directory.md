@@ -2,7 +2,7 @@
 id: mcp-client-installer-scratch-config-directory
 title: MCP client installer — a run with --config-directory overwrites the user's real registration
 status: open
-priority: unranked
+priority: high
 scope: src/Console/Controller.cpp (startMCPClientOperation), src/Console/MCP/ClientInstaller
 opened: 2026-12-14
 tags: [mcp, installer, test-isolation]

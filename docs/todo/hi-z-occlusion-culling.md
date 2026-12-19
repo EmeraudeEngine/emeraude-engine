@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/Culling
 opened: unknown
 tags: [gpu-driven, performance]
+needs: [quiet-machine]
 ---
 
 # Hi-Z occlusion culling

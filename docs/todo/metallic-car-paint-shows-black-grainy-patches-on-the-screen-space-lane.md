@@ -6,6 +6,7 @@ priority: high
 scope: Graphics/Effects/Lighting (the ScreenSpace lane's reflections), the metallic / clear-coat path
 opened: 2026-11-28
 tags: [rendering, reflections, ssr, metal, clearcoat, macos]
+needs: [linux]
 ---
 
 # A metallic car paint shows black grainy patches by day on a machine without the ray-traced lane

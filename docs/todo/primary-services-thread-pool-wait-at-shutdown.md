@@ -2,7 +2,7 @@
 id: primary-services-thread-pool-wait-at-shutdown
 title: PrimaryServices still calls ThreadPool::wait() at shutdown, against the shutdown-sequence doctrine
 status: open
-priority: unranked
+priority: high
 scope: PrimaryServices, docs/subsystems/source-tree/09-shutdown-sequence.md
 opened: 2026-11-15
 tags: [shutdown, threadpool, doc-vs-code, owner-decision]

@@ -6,6 +6,7 @@ priority: unranked
 scope: Scenes/Component (NodeAnimation, Vehicle), Scenes (Node)
 opened: 2026-11-26
 tags: [scenes, animation, performance]
+needs: [quiet-machine]
 ---
 
 # A node animation notifies once per written node — quadratic on a deep animated chain, and it keeps the physics awake

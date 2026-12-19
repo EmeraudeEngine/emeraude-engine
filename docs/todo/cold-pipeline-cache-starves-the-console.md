@@ -2,7 +2,7 @@
 id: cold-pipeline-cache-starves-the-console
 title: With a cold pipeline cache, the console stops answering for more than 30 s after the scene loads
 status: open
-priority: unranked
+priority: high
 scope: Vulkan pipeline creation (the pipeline cache), the console / remote listener while pipelines are created
 opened: 2026-11-02
 tags: [pipeline-cache, console, startup]

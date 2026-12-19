@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/Renderer
 opened: unknown
 tags: [gpu-driven, performance]
+needs: [quiet-machine]
 ---
 
 # Indirect draw / draw-call batching

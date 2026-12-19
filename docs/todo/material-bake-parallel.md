@@ -6,6 +6,7 @@ priority: unranked
 scope: tools/texture-bake/MaterialBake.cpp
 opened: 2026-10-22
 tags: [textures, tools]
+needs: [quiet-machine]
 ---
 
 # Bake the materials of a store in parallel

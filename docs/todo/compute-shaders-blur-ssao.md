@@ -6,6 +6,7 @@ priority: medium
 scope: Graphics/PostProcessing
 opened: unknown
 tags: [compute, performance]
+needs: [quiet-machine]
 ---
 
 # Move blur and SSAO to compute shaders

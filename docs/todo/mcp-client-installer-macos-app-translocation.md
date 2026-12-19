@@ -2,7 +2,7 @@
 id: mcp-client-installer-macos-app-translocation
 title: MCP client installer — a translocated macOS application registers a relay path that vanishes
 status: open
-priority: unranked
+priority: high
 scope: src/Console/Controller.cpp (startMCPClientOperation), src/Console/MCP/ClientInstaller
 opened: 2026-12-14
 tags: [mcp, macos, installer]

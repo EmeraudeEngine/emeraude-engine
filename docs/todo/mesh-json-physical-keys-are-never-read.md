@@ -2,7 +2,7 @@
 id: mesh-json-physical-keys-are-never-read
 title: The physical keys of the mesh JSON files are never read (Mass, Surface, Bounciness, Stickiness)
 status: open
-priority: unranked
+priority: high
 scope: Physics (BodyPhysicalProperties::setProperties(const Json::Value &)), mesh resource loading; projet-alpha.data mesh JSON (35 files)
 opened: 2026-12-17
 tags: [physics, data, json, dead-code, materials]

@@ -2,7 +2,7 @@
 id: headless-device-requires-the-swap-chain-extension
 title: A graphics device created without a window still requires and enables VK_KHR_swapchain
 status: open
-priority: unranked
+priority: high
 scope: src/Vulkan/Instance
 opened: 2026-12-01
 tags: [vulkan, headless, off-screen]

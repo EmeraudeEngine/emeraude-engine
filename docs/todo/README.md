@@ -36,12 +36,16 @@ needs: [macos, person]                    # optional, see `needs` below
   runs the cascade. Name capabilities, never machines (no host name in a repository): the table that maps each
   capability to the machines that have it is the user-level `machines.md` (Claude's memory), so a machine bought or
   sold changes no item. An item whose steps need different things lists the need of its NEXT step and says the rest
-  in **What remains**. The vocabulary (a new value is added here first):
+  in **What remains**. A validation on several peer OS (macOS AND Windows) names the NEXT OS still to run; the session
+  that runs it replaces the value by the following one (owner, 2026-12-19: one lane holds the item at a time). The
+  vocabulary (a new value is added here first):
   - `linux`, `macos`, `windows` — the operating system;
   - `arm64` — an arm64 CPU (with `linux`: Linux arm64, where plain `char` is unsigned);
   - `nvidia`, `amd`, `intel-igpu` — the GPU and its driver family (`amd` is RADV);
   - `ray-tracing` — a device with the Vulkan ray-tracing extensions;
   - `quiet-machine` — an otherwise idle machine (a timing or memory measurement);
+  - `cef` — the work runs the Chromium Embedded Framework itself (a CEF tool, its helper processes); added 2026-12-19;
+  - `ram-16g` — at least 16 GB of memory (a load that does not fit in 8 GB); added 2026-12-19;
   - `crash-reports` — read access to the crash-report mirror of the downstream application the reports come from;
   - `person` — someone physically at the machine: a click, a key, looking at the screen, a gamepad, a password at the
     console. Without it the work is done alone (window-less instance, console / MCP, SSH).
