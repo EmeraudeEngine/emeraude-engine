@@ -50,9 +50,25 @@ refuses) and `Renderer::captureFramebuffer()` (deleted).
   to idle, writing and publishing nothing (`A timed-out capture was cancelled and its frames
   released.`). It used to stay ARMED: the next request was refused "A capture is already in
   progress" and its late result went to nobody — seen on Windows right after a runtime scene switch
-  (item `screenshot-lost-across-scene-switch`: WHY no frame reached the capture in 5 s there is not
-  reproduced on Linux). Stress-tested with a 20 ms timeout: 20 cancellations in a row, 20 releases,
+  (why no frame came: the next point). Stress-tested with a 20 ms timeout: 20 cancellations in a row, 20 releases,
   0 VUID. A request while a cancelled capture drains answers "retry in a moment".
+- ⚠️⚠️ **A capture right after a switch to a scene whose pipelines are COLD waits for the render thread's
+  compile frame** (the former item `screenshot-lost-across-scene-switch`, closed 2026-12-19 as a symptom of
+  `logic-stalls-on-runtime-pipeline-compile`, P1 — the cure). The render thread creates every pipeline of the new
+  scene at first use, INSIDE its frame (`Scene::prepareRender()` → `populateRenderLists()` → … →
+  `GraphicsPipeline::createOnHardware()`), and presents nothing until the frame ends; the capture's 5 s run out and
+  it answers honestly `Screenshot failed: No frame was presented within 5000 ms: the capture was cancelled.`
+  The requests that follow answer "frames still on the GPU: retry" until that frame retires. Measured on Windows
+  (2026-12-19, Intel UHD Raptor Lake-S, driver 32.0.101.7088, scenes never compiled on that iGPU: the Intel driver
+  keeps its own disk shader cache, so an empty engine cache directory is not cold): after `basic-scenery` reported
+  itself loaded, the render thread created 34 pipelines (10.8 s, up to 600 ms each) and the frames of the cancelled
+  capture were released 12.15 s later, 0.02 s after the last creation; `citadel`: 156 creations over 81.5 s, a
+  screenshot sent at once and another one 20.6 s later both timed out. The stacks during the wait (the P1 item holds
+  them) rule out a deadlock: the main thread sleeps in `FrameCapture::waitForCompletion()`, nothing waits on it.
+  On the RTX 3500 Ada the same switches answer in 0.24-1.47 s, a request sent DURING the switch included (menu open
+  or not, 42 of 42), and warm switches on the Intel in 0.77-2.75 s (FIFO, 21 of 21). Not a capture defect: a
+  screenshot is the next frame rendered, as in UE5 and Unity; a scene that compiles nothing on render (P1) has no
+  such window.
 - ⚠️ With MAILBOX presentation a submitted image may be replaced before it is displayed: the capture
   holds what the renderer produced, frame after frame.
 - RushMaker records its video copy on the same hook since 2026-09-25 (§ 10, *Pipeline*): it used to

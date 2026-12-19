@@ -53,21 +53,66 @@ The M6 diagnosis proposed four cures (P1-P4); the owner chose P2 first. They are
 P1 here; P2 step 2 (pruning the pipeline cache) in `renderer-cache-pruning`; P3
 `ibl-compute-pipelines-created-on-the-logic-thread`; P4 `label-effect-and-compute-pipelines`.
 
+## Windows, Intel iGPU (2026-12-19) — what the stall costs a user
+
+Windows 11 26H2, Intel UHD Raptor Lake-S (driver 32.0.101.7088, forced through a settings copy), engine 71e6a3c6,
+Release, windowed, scenes never compiled on that iGPU (the Intel driver keeps its own disk shader cache: an empty
+engine cache directory is NOT cold, a scene compiled once on it creates its pipelines under the 50 ms threshold
+afterwards):
+
+Times are from the journal, relative to the target scene's "Scene '…' loaded !" line; every slow creation (≥ 50 ms,
+all cache MISS) is on the render thread:
+
+| Run | Render-thread creations | Effect |
+|---|---|---|
+| `basic-scenery` (from `forest`, menu open) | 34 after the load (10.8 s, up to 600 ms each), the last at 12.13 s | the `screenshot()` sent at once times out (5 s), the next two answer "retry"; the cancelled capture's frames are released at 12.15 s |
+| `citadel` (from `forest`, menu open) | 156, from 0.30 s to 81.81 s | a `screenshot()` at 0.04 s and another at 20.58 s both time out; `Core.shutdown()` at 25.60 s waits until 81.91 s (100 of the 156 creations come after it) |
+| `sponza` (from `forest`, menu open), then `Stage.loadDemo(forest)` at 2.01 s | 58 between that request and its answer (27.0 s), the last at 31.02 s | the switch back answers at 31.60 s: 29.60 s |
+
+Stack samples (suspend, `GetThreadContext`, `StackWalk64`, names from the engine's exports, so a frame inside an
+unexported function shows the nearest export; 0.1 s per sample, five samples 1.1 s apart):
+- render thread, during `sponza`'s compiles (24 frames deep, all five samples): `Core::renderingTask()` →
+  `Renderer::renderFrame()` → `renderFrameWithInternal()` → `Scene::prepareRender()` → `populateRenderLists()` →
+  `checkRenderableInstanceForRendering()` → `getRenderableInstanceReadyForRendering()` →
+  `RenderableInstance::Abstract::getReadyForRender()` → (unexported frames) → `Renderer::finalizeGraphicsPipeline()` →
+  `GraphicsPipeline::finalize()` → `createOnHardware()` → `vkCreateGraphicsPipelines` → the Intel driver. During
+  `citadel`'s (a 14-frame cut): the same top frames or the Intel compiler (`igc64.dll`), 234-375 ms of CPU per
+  1.1 s, the rest waiting inside the driver (`NtGdiDdDDIWaitForSynchronizationObjectFromCpu`). Its thread id is the
+  one every "Slow pipeline creation … on thread N" line names;
+- main thread, during `citadel`'s screenshot: `Core::run()` → `Console::Controller::poll()` → `executeCommand()` →
+  `Renderer::captureFrames()` → `FrameCapture::waitForCompletion()`, asleep on its condition variable in 4 samples of 5
+  (the fifth after the timeout, back in the message wait): it waits for a frame, nothing waits on it;
+- logic thread, then: running its cycles (`Core::logicsTask()` → `Scene::processLogics()`), not blocked.
+The capture times out because no frame is presented (graphics doc 10-9b § frame capture); the switch and the shutdown
+wait because the render thread holds the active scene's shared lock across the compiles (item
+`cold-pipeline-cache-starves-the-console`, with the `sponza` stacks of the main and logic threads).
+
 ## What remains
 
 - **Design with the owner** (not started): warm the scene's pipelines IN PARALLEL at load, behind the loading screen
   (the thread pool), so the render thread finds them ready; as the fallback, an instance whose pipeline is missing at
   first use gets it built ASYNCHRONOUSLY and is skipped until ready, never compiled inline on the render thread.
+  The reference engines do both: UE5's PSO precaching (5.1+) requests a component's pipeline states when it is
+  loaded, compiles them asynchronously on worker threads and, by default, does not draw a primitive whose PSO is not
+  ready yet (`r.PSOPrecache.ProxyCreationWhenPSOReady`), plus a bundled PSO cache recorded offline and warmed at
+  start-up; Unity warms up recorded variants behind the loading screen (`ShaderVariantCollection.WarmUp()`, Unity 6
+  `GraphicsStateCollection.WarmUp()`), and without it the first use stalls its render thread too.
+- If P1 keeps a SYNCHRONOUS fallback anywhere, it runs outside the active scene's lock (`withSharedActiveScene`):
+  a compile under that lock blocks every exclusive access of the main and logic threads (item
+  `cold-pipeline-cache-starves-the-console`).
 - What the warm-up must enumerate: every program an instance of the scene will request (each render pass type and
   light-pass permutation per material and layer), the same keys `generateShaderProgram()` builds — no second list.
 - Proof: the M6 cold runs above (sponza, citadel) with 0 missed frame over 50 ms from compiles on the render thread,
-  and the same on a cold restore; Linux and Windows unchanged; 0 `VUID-`.
+  and the same on a cold restore; the Windows Intel switches above with a `screenshot()` answered within its 5 s and
+  the switch back answering at once; Linux (NVIDIA) unchanged; 0 `VUID-`.
 - It would cure `imposter-bake-lit-rig-compiles-on-render-thread` too (the lit bake rig's synchronous compiles).
 
 ## ⚠️ Traps
 
 - Linux hides the problem: NVIDIA compiles in under 1 ms. Reproduce on macOS with the Metal cache moved aside (the
-  directories above), or on Linux with a temporary delay in every pipeline creation (the 2026-10-03 proof used 150 ms).
+  directories above), on Windows with the Intel iGPU and a scene never compiled on it (each attempt warms the driver's
+  own cache: one cold scene per attempt; the driver cache serves the whole user session, never empty it), or on Linux
+  with a temporary delay in every pipeline creation (the 2026-10-03 proof used 150 ms).
 - An engine-cache MISS is harmless when the Metal cache already holds the MSL (under 50 ms on the M6): a cold Metal cache
   is the condition, not a cold engine cache.
 - Never hold a lock the logic thread takes across a preparation that may generate a program or create a pipeline
