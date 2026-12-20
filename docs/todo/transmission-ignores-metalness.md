@@ -15,10 +15,10 @@ needs: [linux]
 
 Found by the macOS peer session on `TransmissionTest` (2026-09-22). The "Metallic Transmission" row renders
 as a uniform clear sphere, where the reference shows tinted mirror stripes. From reading the code only: the
-Reflection + Transmission branch of `src/Saphir/LightGenerator.cpp:1025-1066` uses a dielectric-only reflectance
+Reflection + Transmission branch of `LightGenerator::generateAmbientFragmentShader()` (`src/Saphir/LightGenerator.cpp`) uses a dielectric-only reflectance
 (`fresnelDielectric` from `dielectricF0Expression()`) and never scales the transmission by (1 − metalness) — still
 true on 2026-10-13. Only the DIFFUSE leg is already weighted by (1 − metalness) · (1 − transmission)
-(`diffuseWeightShaderExpression()`, `:95-115`). The glTF PBR model: a metal does not transmit.
+(`LightGenerator::diffuseWeightShaderExpression()`). The glTF PBR model: a metal does not transmit.
 
 ## Confirmed on Linux (2026-11-24, RTX 3070 Ti, engine `develop` 74beadf5)
 

@@ -23,9 +23,9 @@ actual displacement (foot planting, no foot sliding, animation-driven speed).
 
 ## State (2026-10-13)
 
-- `stripRootMotion` acts only in `FBXLoader::loadAnimationClipsOnly()` (`src/Scenes/Loaders/FBXLoader.cpp:1683-1692`,
-  the root joints' translation zeroed). The glTF loader ignores it and warns
-  (`src/Scenes/Loaders/GLTFLoader.cpp:1981-1987`): a glTF clip always keeps its root motion today, so the new mode must
+- `stripRootMotion` acts only in `FBXLoader::loadAnimationClipsOnly()` (moved: the root joints' translation is zeroed in
+  `FBX::analyseClipsOnly()`, `src/Scenes/Loaders/FBXParser.cpp`, which `loadAnimationClipsOnly()` calls since engine 5332a95e). The glTF loader ignores it and warns
+  (`GLTFLoader::load()`, `src/Scenes/Loaders/GLTFLoader.cpp`): a glTF clip always keeps its root motion today, so the new mode must
   cover glTF clips too.
 
 ## Origin

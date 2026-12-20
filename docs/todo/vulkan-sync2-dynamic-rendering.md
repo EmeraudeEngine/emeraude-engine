@@ -19,10 +19,10 @@ draws by pipeline layout and cutting binding cost.
 ## State (2026-10-13)
 
 - `synchronization2` is enabled ONLY when the H.265 video-encode extensions are present
-  (`src/Vulkan/Instance.cpp:1265`) and used only by the encoder's layout transitions
-  (`src/Vulkan/VideoEncoderH265.cpp:764`, `vkCmdPipelineBarrier2`); every other barrier is sync1.
+  (`src/Vulkan/Instance.cpp`, `Instance::createGraphicsDevice()`) and used only by the encoder's layout transitions
+  (`src/Vulkan/VideoEncoderH265.cpp`, `VideoEncoderH265::encodeFrame()`, `vkCmdPipelineBarrier2`); every other barrier is sync1.
 - Dynamic rendering is absent (the ImGui overlay sets `UseDynamicRendering = false`,
-  `src/Overlay/Manager.cpp:1023`).
+  `src/Overlay/Manager.cpp`, `Overlay::Manager::initImGUI()`).
 
 ## What remains
 

@@ -17,10 +17,14 @@ carried by `Saphir::Generator::Abstract`'s `HighQualityEnabled` flag, and `Scene
 it **unconditionally** — every program is generated at FULL quality today.
 
 What it gates: Fresnel-gated reflection, thin-surface transmission with Fresnel, and parallax
-occlusion mapping. Also, in `src/Graphics/Material/StandardResource.cpp` (`generator.highQualityEnabled()`, l.3239-4683):
-the bindless environment-cubemap reflection / refraction / transmission sampling (l.3575-3793), the clear-coat normal's
-environment sample (l.4481), the grab-pass screen-space transmission (l.4592) and the water column it measures
-(depth-based opacity and shore foam, l.4683) — a distance switch changes water and transmission too.
+occlusion mapping. Also, in `src/Graphics/Material/StandardResource.cpp` (`generator.highQualityEnabled()`, from
+`StandardResource::generateVertexShaderCode()` to `generateShoreFoamFragmentShader()`):
+the bindless environment-cubemap reflection / refraction / transmission sampling (`generateBindlessReflectionFragmentShader()`,
+`generateBindlessRefractionFragmentShader()`, `generateBindlessTransmissionFragmentShader()`), the clear-coat normal's
+environment sample (in `generateFragmentShaderCode()`), the grab-pass screen-space transmission
+(`generateGrabPassTransmissionFragmentShader()`, chosen in `generateFragmentShaderCode()`) and the water column it measures
+(depth-based opacity and shore foam, `generateShoreFoamFragmentShader()`) — a distance switch changes water and
+transmission too.
 
 ## What remains
 

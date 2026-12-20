@@ -19,12 +19,12 @@ G-buffer needs **1**. Expected impact: −75 % geometry draws. UE5 does it in on
 
 ## Verified state (2026-09-08)
 
-- **The MRT attachments already exist.** `src/Graphics/Renderer.cpp:1313-1361` creates normals, material
-  properties, albedo, velocity and (since) the reactive mask (`:1143-1176` are their accessors), and the shader
+- **The MRT attachments already exist.** `Renderer::recreateSceneTarget()` (`src/Graphics/Renderer.cpp`) creates normals, material
+  properties, albedo, velocity and (since) the reactive mask (`Renderer::currentSceneNormalsImage()` … `currentSceneReactiveImage()` are their accessors), and the shader
   generator detects the layout from `colorAttachmentCount` against a **FIXED** MRT layout. The groundwork is not
   missing.
 - **What is still multi-pass is the LIGHTING, and that is where the draws go.** `RenderPassType`
-  (`src/Graphics/Types.hpp:94-117`) enumerates 17 values plus `None` — `SimplePass`, `AmbientPass`, one family
+  (`src/Graphics/Types.hpp`) enumerates 17 values plus `None` — `SimplePass`, `AmbientPass`, one family
   per light type and shadow/colour-map combination, and `LineLightPass` — and an object is re-rasterised **once
   per pass**. So
   "4 draws per object" is ambient + 3 lights, not four G-buffer subpasses. Going to 1 means
@@ -117,9 +117,9 @@ for shadowed / projected lights and for translucent lists.
 Sponza (RTX 3070 Ti, 2880×1620): `ScenePass` 45.5 → 13.8 ms (resolve 0.64 ms), frame 111 → 80 ms,
 0 VUID; night fidelity and its decomposition in the reference doc. A/B: `setDeferredPunctualLights`.
 
-The eligibility gate is `Scenes::LightSet::isDeferredPunctualLight()` (`src/Scenes/LightSet.hpp:517`): enabled,
+The eligibility gate is `Scenes::LightSet::isDeferredPunctualLight()` (`src/Scenes/LightSet.hpp`): enabled,
 no colour projection, no active shadow; the resolve applies it to point and spot lights only
-(`src/Graphics/DeferredLightResolve.cpp:941`, `:951`).
+(`DeferredLightResolve::prepare()`, its point-light and spot-light loops, `src/Graphics/DeferredLightResolve.cpp`).
 
 What remains, in order:
 
