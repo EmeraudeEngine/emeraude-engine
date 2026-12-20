@@ -99,4 +99,18 @@ namespace EmEn::Scenes::Component
 
 		return movable->getWorldVelocity();
 	}
+
+	bool
+	Abstract::isOrderedBefore (const Abstract & left, const Abstract & right) noexcept
+	{
+		const auto leftEntity = left.m_parentEntity.creationNumber();
+		const auto rightEntity = right.m_parentEntity.creationNumber();
+
+		if ( leftEntity != rightEntity )
+		{
+			return leftEntity < rightEntity;
+		}
+
+		return left.m_linkOrdinal < right.m_linkOrdinal;
+	}
 }

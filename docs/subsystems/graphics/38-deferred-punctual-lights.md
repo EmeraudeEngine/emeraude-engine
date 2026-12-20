@@ -111,6 +111,22 @@ the instance setter in `onBuilding()` found no instance, and the A/B ran without
 - The 128 used to be the first 128 of the light SET's order — a `std::set` of `shared_ptr`, i.e. ADDRESS order,
   wherever the lamps were. Ties are broken by the walk order, and the kept ones are put back in that order: a scene
   under 128 visible lights fills the buffer exactly as before.
+- **The walk order is the emitter's, not the address (2026-12-20).** The five sets of `LightSet` (`m_lights` and one per
+  type) are ordered by `Component::LinkOrder`: the entity's `creationNumber()`, then the component's link ordinal
+  (`component-builder-pattern.md` § The link ordinal). Until then they were ordered by `shared_ptr` ADDRESS, so three
+  results changed between runs and OS with the heap: which lights are kept past `MaxLights` / `MaxRTLights` when several
+  have an equal rank (the `order` tie-break of the selection is the walk index), the order of the light buffers, and
+  the scene's main directional light when none is set (the first of `m_directionalLights`). Owner decision 2026-12-20:
+  "LightSet orders by the emitter (entity creationNumber, then component index), never by address". The vectors of
+  `const AbstractLightEmitter *` that `DeferredLightResolve` keeps sorted by pointer (`lights()`, `invisibleLights()`)
+  serve `binary_search` membership only: their order reaches no result. Proof: item `results-that-depend-on-a-tie-order`.
+- `Core.RendererService.getDeferredLightSelection()` (2026-12-20) lists the resolved lights in BUFFER order as JSON
+  (entity creation number and name, link ordinal, component name, point or spot, and the frame's `visible` count). The
+  render thread copies the selection in `prepare()` only when the console asked for it (`requestSelection()`: an
+  atomic request flag, then the copy under `m_selectionAccess`; the names never change and the light set holds the
+  lights for the whole `prepare()`), so the answer is ONE CALL LATE: each call returns the frame prepared after the
+  previous call (`frameSerial`) and asks for the next. A scene to read it at an equal rank: projet-alpha's
+  `light-and-shadow-debug light-ring=N` (N point lights around the start pose, every one ranked 0).
 - The RT light SSBO (`LightSet::updateVideoMemory()`, `MaxRTLights` 128) ranks the same way around the main camera
   (`Scene::updateVideoMemory()` passes `mainRenderTarget()->viewMatrices().position()`), directional lights first,
   WITHOUT a frustum test (rays leave the screen). A stopgap: light sampling is the real answer (item

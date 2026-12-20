@@ -56,6 +56,7 @@
 #include "Mutex.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
+#include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/AbstractLightEmitter.hpp"
 #include "Scenes/Component/PointLight.hpp"
 #include "Scenes/Component/SpotLight.hpp"
@@ -1171,6 +1172,32 @@ void main()
 				std::ranges::sort(m_candidates, {}, &Candidate::order);
 			}
 
+			/* The console's readout (requestSelection()), in the buffer order step 3 writes: copied only when asked, so a
+			 * frame nobody asks about pays nothing. The names never change (NameableTrait) and the light set holds the
+			 * lights for the whole prepare(). */
+			if ( m_selectionRequested.exchange(false, std::memory_order_acq_rel) )
+			{
+				const Base::MutexLock selectionLock{m_selectionAccess};
+
+				m_selection.frameSerial = m_renderer.renderedFrameSerial();
+				m_selection.visible = static_cast< uint32_t >(visibleCount);
+				m_selection.lights.clear();
+				m_selection.lights.reserve(m_candidates.size());
+
+				for ( const auto & candidate : m_candidates )
+				{
+					const auto & entity = candidate.light->parentEntity();
+
+					m_selection.lights.emplace_back(SelectedLight{
+						.entityName = entity.name(),
+						.componentName = candidate.light->name(),
+						.entityCreationNumber = entity.creationNumber(),
+						.linkOrdinal = candidate.light->linkOrdinal(),
+						.isSpot = candidate.isSpot
+					});
+				}
+			}
+
 			/* 3. The snapshot and the buffer, in the SAME order; the snapshot is then sorted for the forward skip's
 			 * lookup (the buffer order is free, the lookup only asks "is this light in it"). At most MaxLights
 			 * candidates remain: every emplace_back() below is within capacity. */
@@ -1454,5 +1481,21 @@ void main()
 		m_sampler.reset();
 
 		m_sharedResourcesCreated = false;
+	}
+
+	DeferredLightResolve::Selection
+	DeferredLightResolve::requestSelection () noexcept
+	{
+		Selection selection;
+
+		{
+			const Base::MutexLock lock{m_selectionAccess};
+
+			selection = m_selection;
+		}
+
+		m_selectionRequested.store(true, std::memory_order_release);
+
+		return selection;
 	}
 }

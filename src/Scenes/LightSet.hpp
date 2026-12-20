@@ -507,10 +507,10 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Returns the light emitter list.
-			 * @return const std::set< std::shared_ptr< Component::DirectionalLight > > &
+			 * @return const std::set< std::shared_ptr< Component::AbstractLightEmitter >, Component::LinkOrder > &
 			 */
 			[[nodiscard]]
-			const std::set< std::shared_ptr< Component::AbstractLightEmitter > > &
+			const std::set< std::shared_ptr< Component::AbstractLightEmitter >, Component::LinkOrder > &
 			lights () const noexcept EMEN_REQUIRES(m_lightsAccess)
 			{
 				return m_lights;
@@ -518,10 +518,10 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Returns the directional light list.
-			 * @return const std::set< std::shared_ptr< Component::DirectionalLight > > &
+			 * @return const std::set< std::shared_ptr< Component::DirectionalLight >, Component::LinkOrder > &
 			 */
 			[[nodiscard]]
-			const std::set< std::shared_ptr< Component::DirectionalLight > > &
+			const std::set< std::shared_ptr< Component::DirectionalLight >, Component::LinkOrder > &
 			directionalLights () const noexcept EMEN_REQUIRES(m_lightsAccess)
 			{
 				return m_directionalLights;
@@ -555,10 +555,10 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Returns the spotlight list.
-			 * @return const std::set< std::shared_ptr< Component::PointLight > > &
+			 * @return const std::set< std::shared_ptr< Component::PointLight >, Component::LinkOrder > &
 			 */
 			[[nodiscard]]
-			const std::set< std::shared_ptr< Component::PointLight > > &
+			const std::set< std::shared_ptr< Component::PointLight >, Component::LinkOrder > &
 			pointLights () const noexcept EMEN_REQUIRES(m_lightsAccess)
 			{
 				return m_pointLights;
@@ -566,10 +566,10 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Returns the point light list.
-			 * @return const std::set< std::shared_ptr< Component::SpotLight > > &
+			 * @return const std::set< std::shared_ptr< Component::SpotLight >, Component::LinkOrder > &
 			 */
 			[[nodiscard]]
-			const std::set< std::shared_ptr< Component::SpotLight > > &
+			const std::set< std::shared_ptr< Component::SpotLight >, Component::LinkOrder > &
 			spotLights () const noexcept EMEN_REQUIRES(m_lightsAccess)
 			{
 				return m_spotLights;
@@ -657,10 +657,10 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Returns the line light list.
-			 * @return const std::set< std::shared_ptr< Component::LineLight > > &
+			 * @return const std::set< std::shared_ptr< Component::LineLight >, Component::LinkOrder > &
 			 */
 			[[nodiscard]]
-			const std::set< std::shared_ptr< Component::LineLight > > &
+			const std::set< std::shared_ptr< Component::LineLight >, Component::LinkOrder > &
 			lineLights () const noexcept EMEN_REQUIRES(m_lightsAccess)
 			{
 				return m_lineLights;
@@ -883,11 +883,14 @@ namespace EmEn::Scenes
 			 */
 			void retireLight (const std::shared_ptr< Component::AbstractLightEmitter > & light) noexcept;
 
-			std::set< std::shared_ptr< Component::AbstractLightEmitter > > m_lights EMEN_GUARDED_BY(m_lightsAccess);
-			std::set< std::shared_ptr< Component::DirectionalLight > > m_directionalLights EMEN_GUARDED_BY(m_lightsAccess);
-			std::set< std::shared_ptr< Component::PointLight > > m_pointLights EMEN_GUARDED_BY(m_lightsAccess);
-			std::set< std::shared_ptr< Component::SpotLight > > m_spotLights EMEN_GUARDED_BY(m_lightsAccess);
-			std::set< std::shared_ptr< Component::LineLight > > m_lineLights EMEN_GUARDED_BY(m_lightsAccess);
+			/* NOTE: Ordered by the emitter (Component::LinkOrder: the entity's creation number, then the component's link
+			 * ordinal), never by address: every walk of these sets (the light buffers, the MaxLights / MaxRTLights selection at an
+			 * equal rank, the main directional light) is the same on every run and OS (owner decision 2026-12-20). */
+			std::set< std::shared_ptr< Component::AbstractLightEmitter >, Component::LinkOrder > m_lights EMEN_GUARDED_BY(m_lightsAccess);
+			std::set< std::shared_ptr< Component::DirectionalLight >, Component::LinkOrder > m_directionalLights EMEN_GUARDED_BY(m_lightsAccess);
+			std::set< std::shared_ptr< Component::PointLight >, Component::LinkOrder > m_pointLights EMEN_GUARDED_BY(m_lightsAccess);
+			std::set< std::shared_ptr< Component::SpotLight >, Component::LinkOrder > m_spotLights EMEN_GUARDED_BY(m_lightsAccess);
+			std::set< std::shared_ptr< Component::LineLight >, Component::LinkOrder > m_lineLights EMEN_GUARDED_BY(m_lightsAccess);
 			std::weak_ptr< Component::DirectionalLight > m_mainDirectionalLight EMEN_GUARDED_BY(m_lightsAccess);
 			/** @brief The main directional light per render state slot: written by publishStateForRendering() (logic
 			 * thread, the slot it owns), read by publishedMainLight() (render thread, the slot the frame latched). */

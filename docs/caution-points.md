@@ -10024,3 +10024,21 @@ in a way the command carries may vary inside it: the InstanceTransforms slot (`f
 per-object — a push-constant value, a per-model set — must be part of the batch key (`MDI::BatchBuilder::BatchKey`:
 the animation frame index is) or exclude the object (`RenderableInstance::Abstract::indirectDrawProgram()`: a
 `PerModel` set is). A new per-object push value on the instance-transforms path must be added to one or the other.
+
+## Scenes — an order that follows the heap (2026-12-20)
+
+### ⚠️ An ordered container of components keyed by ADDRESS, or a walk of an `unordered_*` container, differs between runs
+
+A `std::set< std::shared_ptr< T > >` walks in address order, a `std::unordered_set` in the standard library's and the
+heap's: anything decided by that walk — which lights pass a budget at an equal rank, the order of equal keys in a
+render list — changes between launches and OS. The stable identity of a component is (entity `creationNumber()`,
+component `linkOrdinal()`), as `Component::LinkOrder`; an entity's alone is its `creationNumber()`. Fixed in `LightSet`
+and `Scene::gatherRenderingCandidates()`; the sweep and what stays open: item `results-that-depend-on-a-tie-order`.
+
+### ⚠️ A comparator that reads a component's parent entity requires the component to leave the container BEFORE its entity dies
+
+`Component::LinkOrder` reads `parentEntity().creationNumber()` at every comparison of an insert, a `find()` or an
+`erase()` — the address order never dereferenced anything. A container fed by the entity's notifications is safe
+(`Node::destroyTree()` and the scene's static entity removal clear the components first, each unlink notifies); a
+container filled any other way must remove its components before their entity is destroyed.
+`component-builder-pattern.md` § The link ordinal.

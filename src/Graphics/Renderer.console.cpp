@@ -939,6 +939,33 @@ namespace EmEn::Graphics
 			return Console::CommandResult::success(message.str());
 		});
 
+		this->bindCommand("getDeferredLightSelection", "Returns as JSON the lights the deferred resolve shaded in one frame (DeferredLightResolve), in light-buffer order: per light its entity's creation number and name, the component's link ordinal and name, point or spot. The frame is the one prepared after the PREVIOUS call (frameSerial): the first call after a start answers frameSerial 0, call again once a frame has been rendered. Two launches of one scene give the same list: the selection and its order follow the emitters, never the addresses.", [this] () {
+			const auto selection = m_deferredLightResolve.requestSelection();
+
+			Json::Value lights{Json::arrayValue};
+
+			for ( const auto & light : selection.lights )
+			{
+				Json::Value entry{Json::objectValue};
+				entry["entityCreationNumber"] = static_cast< Json::UInt64 >(light.entityCreationNumber);
+				entry["entity"] = light.entityName;
+				entry["linkOrdinal"] = static_cast< Json::UInt >(light.linkOrdinal);
+				entry["component"] = light.componentName;
+				entry["type"] = light.isSpot ? "spot" : "point";
+				lights.append(std::move(entry));
+			}
+
+			Json::Value report{Json::objectValue};
+			report["frameSerial"] = static_cast< Json::UInt64 >(selection.frameSerial);
+			report["visible"] = static_cast< Json::UInt >(selection.visible);
+			report["resolved"] = static_cast< Json::UInt >(selection.lights.size());
+			report["maxLights"] = static_cast< Json::UInt >(DeferredLightResolve::MaxLights);
+			report["resolveEnabled"] = m_deferredPunctualLightsEnabled.load(std::memory_order_relaxed);
+			report["lights"] = std::move(lights);
+
+			return Console::CommandResult::json(FastJSON::stringify(report));
+		}, Console::CommandHint::ReadOnly);
+
 		this->bindCommand("setDeferredLightTileCulling", "Switches the tile culling of the deferred resolve on or off (DeferredLightResolve, 16 x 16 tiles). Off, every tile holds every resolved light: the per-pixel loop of before. The exactness A/B — both frames must be bit-identical, only the DeferredLights time differs.",
 			{
 				{"enabled", "1 (true) culls per tile (the default), 0 (false) gives every tile every light."}

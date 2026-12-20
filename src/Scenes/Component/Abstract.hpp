@@ -186,6 +186,35 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
+			 * @brief Returns the component's link ordinal in its entity: 1 for the first component the entity linked,
+			 * then 2, 3, … in link order.
+			 * @note Set ONCE by AbstractEntity::linkComponent() under the entity's component lock, before the component is
+			 * published (ComponentCreated and the typed notifications); never reused, never renumbered: unlinking an
+			 * earlier component leaves it as it is. 0 before the link (a ComponentBuilder setup function runs before it).
+			 * Immutable once published: read without a lock from any thread that received the component.
+			 * @note With the parent's AbstractEntity::creationNumber(), it names a component in its scene the same way on
+			 * every run and OS, where an address does not: LinkOrder.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t
+			linkOrdinal () const noexcept
+			{
+				return m_linkOrdinal;
+			}
+
+			/**
+			 * @brief Whether a component comes before another in the stable component order: the parent entity's
+			 * creation number (AbstractEntity::creationNumber()), then the link ordinal (linkOrdinal()).
+			 * @pre Both components are linked to entities of the same scene (creation numbers are per scene).
+			 * @param left A reference to a component.
+			 * @param right A reference to a component.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			static bool isOrderedBefore (const Abstract & left, const Abstract & right) noexcept;
+
+			/**
 			 * @brief Returns the engine context from the parent entity's scene.
 			 * @return const EngineContext &
 			 */
@@ -653,8 +682,28 @@ namespace EmEn::Scenes::Component
 
 			const AbstractEntity & m_parentEntity;
 			Physics::BodyPhysicalProperties m_bodyPhysicalProperties;
+			uint32_t m_linkOrdinal{0}; ///< Set once by AbstractEntity::linkComponent() before publication (linkOrdinal()).
 			/** @brief recordResourceLoaded() (any thread) / consumeResourceLoaded() (the logic thread). */
 			std::atomic< bool > m_resourceLoadedPending{false};
 			bool m_contributesToEntityExtents{true}; ///< Whether AbstractEntity::updateEntityProperties() feeds this component's extent to the entity's RENDER and COLLISION extents. @see setContributesToEntityExtents()
+	};
+
+	/**
+	 * @brief The stable component order as a comparator for ordered containers of std::shared_ptr< component_t >:
+	 * Abstract::isOrderedBefore() (the parent entity's creation number, then the link ordinal).
+	 * @note An ordered container of components keyed by ADDRESS walks in heap order, which changes between runs and OS
+	 * (LightSet: which lights win past MaxLights at an equal rank, the light-buffer order). The key of a linked
+	 * component never changes, so find() and erase() stay valid for its whole life in the container.
+	 * @pre Every element is non-null and linked (linkOrdinal() > 0) to an entity of ONE scene.
+	 */
+	struct LinkOrder
+	{
+		template< typename component_t >
+		[[nodiscard]]
+		bool
+		operator() (const std::shared_ptr< component_t > & left, const std::shared_ptr< component_t > & right) const noexcept requires (std::is_base_of_v< Abstract, component_t >)
+		{
+			return Abstract::isOrderedBefore(*left, *right);
+		}
 	};
 }

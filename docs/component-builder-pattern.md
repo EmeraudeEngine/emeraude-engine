@@ -117,11 +117,40 @@ namespace EmEn::Scenes
 │    .build(args...)                                          │
 │    ├─ Create component: make_shared<T>(name, entity, args) │
 │    ├─ Execute setup function (if provided)                 │
-│    ├─ Add to entity: addComponent(component)               │
+│    ├─ Link to entity: linkComponent(component)             │
+│    │   (hands out the link ordinal, under the entity lock) │
 │    ├─ Send notifications                                   │
 │    └─ Return shared_ptr<T>                                 │
 └─────────────────────────────────────────────────────────────┘
 ```
+
+### The link ordinal — a component's stable identity (2026-12-20)
+
+`AbstractEntity::linkComponent()` hands each component its **link ordinal** (`Component::Abstract::linkOrdinal()`):
+1 for the first component the entity links, then 2, 3, … It is written once, under the entity's `m_componentsMutex`,
+BEFORE the component is published (`ComponentCreated` and the typed notifications), and never again:
+- never reused: the entity's counter (`m_nextLinkOrdinal`) only grows, so a component linked after a removal never takes
+  the removed one's value;
+- never renumbered: unlinking an earlier component leaves the later ones as they are (a position in `m_components` is
+  NOT an identity: `erase()` shifts it);
+- 0 before the link, so a `setup()` function reads 0;
+- a second link of the same component is refused (`TraceError`, `build()` returns `nullptr`), and so is a link once the
+  counter would reach its maximum (after 2^32 − 2 links on one entity).
+
+With the parent's `AbstractEntity::creationNumber()`, the ordinal names a component in its scene **the same way on every
+run and OS**, where its address does not. `Component::LinkOrder` is that order as a comparator for ordered containers of
+`std::shared_ptr< component_t >` (`Abstract::isOrderedBefore()`: creation number, then ordinal). The key of a linked
+component never changes, so `find()` / `erase()` stay valid while it is in the container. ⚠️ The comparator READS the
+parent entity: an element must leave its container before its entity dies — the case of every container fed by the
+entity's notifications (`Node::destroyTree()` and the scene's static entity removal clear the components first, and each
+unlink notifies).
+
+Users: `LightSet` (its five light sets, graphics doc 38 § the selection). Owner decision 2026-12-20 (item
+`results-that-depend-on-a-tie-order`): "a stable key", the emitter's creation number then this ordinal, never the
+address. Parity: Unreal Engine 5 makes a component's `FName` unique per actor (`MakeUniqueObjectName`), the closest
+equivalent; Unity's `GetInstanceID()` is unique but allocation-ordered, not stable across runs.
+
+Proof (Windows, MSVC Release, 2026-12-20, a throwaway probe in a demo's `onBuilding()`): see the item's table.
 
 ---
 

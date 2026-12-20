@@ -1523,7 +1523,9 @@ namespace EmEn::Scenes
 			 *
 			 * @param component Shared pointer to the component to link.
 			 * @param isPrimaryDevice True if this is a primary Camera/Microphone (triggers PrimaryCameraCreated/PrimaryMicrophoneCreated).
-			 * @return bool True if component was linked successfully, false if m_components is full (MaxComponentCount reached).
+			 * @return bool True if component was linked successfully, false if m_components is full (MaxComponentCount reached),
+			 * the component was already linked, or the entity ran out of link ordinals (2^32 - 1 links).
+			 * @post On success, the component holds its link ordinal (Component::Abstract::linkOrdinal()) BEFORE any notification.
 			 *
 			 * @note This method must be in .cpp to ensure a single notification site (it was a requirement of std::any's typeinfo identity across the shared library; Base::Any compares a type-name hash, which does not need it).
 			 */
@@ -1730,6 +1732,7 @@ namespace EmEn::Scenes
 			std::thread::id m_componentDispatchThread EMEN_GUARDED_BY(m_componentsMutex);
 			/** @brief The threads waiting in awaitComponentDispatch(): the dispatch end notifies only when there is one. */
 			uint32_t m_componentDispatchWaiters EMEN_GUARDED_BY(m_componentsMutex){0};
+			uint32_t m_nextLinkOrdinal EMEN_GUARDED_BY(m_componentsMutex){1}; ///< The next Component::Abstract::linkOrdinal() linkComponent() hands out: never reused.
 			bool m_dispatchingComponentLogics EMEN_GUARDED_BY(m_componentsMutex){false};	   ///< True while processLogics() runs the components (on a copy of the list, without the lock).
 			bool m_containerMoveDeferred EMEN_GUARDED_BY(m_componentsMutex){false};			///< A move arrived during the component loop: dispatch m_deferredMoveCoordinates after it.
 			bool m_contentRefreshDeferred EMEN_GUARDED_BY(m_componentsMutex){false};		   ///< A content refresh was asked during the component loop: updateEntityProperties() runs after it (deferContentRefreshDuringDispatch()).

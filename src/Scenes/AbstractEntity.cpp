@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -646,6 +647,25 @@ namespace EmEn::Scenes
 
 				return false;
 			}
+
+			/* NOTE: A link ordinal is handed out once: a component linked twice would carry two identities. */
+			if ( component->m_linkOrdinal != 0 ) [[unlikely]]
+			{
+				TraceError{TracerTag} << "Refusing to link the component '" << component->name() << "' to entity '" << this->name() << "' : it is already linked !";
+
+				return false;
+			}
+
+			if ( m_nextLinkOrdinal == std::numeric_limits< uint32_t >::max() ) [[unlikely]]
+			{
+				TraceError{TracerTag} << "Refusing to link the component '" << component->name() << "' to entity '" << this->name() << "' : no link ordinal left !";
+
+				return false;
+			}
+
+			/* NOTE: Written before the component is published (the notifications below), never again: the stable
+			 * order of the components (Component::LinkOrder) reads it without a lock. */
+			component->m_linkOrdinal = m_nextLinkOrdinal++;
 
 			m_components.push_back(component);
 		}

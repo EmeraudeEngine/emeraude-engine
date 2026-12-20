@@ -90,7 +90,7 @@ namespace EmEn::Scenes
 		 */
 		template< typename light_t >
 		void
-		refuseUncreatedLights (Scene & scene, std::set< std::shared_ptr< light_t > > & lights, std::set< std::shared_ptr< Component::AbstractLightEmitter > > & allLights, std::vector< std::shared_ptr< light_t > > & refused, const char * label) noexcept
+		refuseUncreatedLights (Scene & scene, std::set< std::shared_ptr< light_t >, Component::LinkOrder > & lights, std::set< std::shared_ptr< Component::AbstractLightEmitter >, Component::LinkOrder > & allLights, std::vector< std::shared_ptr< light_t > > & refused, const char * label) noexcept
 		{
 			for ( auto lightIt = lights.begin(); lightIt != lights.end(); )
 			{

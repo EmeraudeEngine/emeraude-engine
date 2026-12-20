@@ -8,7 +8,7 @@ This document provides detailed architecture for the Scene Graph system, the org
 - **StaticEntity**: Immovable entity stored in a flat map (not a tree). Optimized for static geometry like buildings. No physics overhead, but supports components.
 - **AbstractEntity**: Common base class for Node and StaticEntity. Manages component attachment and lifecycle.
 - **CartesianFrame**: Transformation representation storing position + 3 orthonormal basis vectors (X, Y, Z axes). One axis computed via cross product of the other two.
-- **Component**: Modular behavior/data attached to entities. Examples: Visual, Light, Camera, SoundEmitter. Each component has a unique name within its entity.
+- **Component**: Modular behavior/data attached to entities. Examples: Visual, Light, Camera, SoundEmitter. A component's name is NOT checked for uniqueness in its entity (two components may share one); its stable identity is (the entity's `creationNumber()`, its `linkOrdinal()`): [`component-builder-pattern.md`](component-builder-pattern.md) § The link ordinal.
 - **LocatableInterface**: Interface providing position/rotation/scale access. Implemented by both StaticEntity (directly) and MovableTrait (which Node uses).
 - **MovableTrait**: Physics-enabled trait adding velocity, forces, mass, and integration. Inherits from LocatableInterface. Used by Nodes for dynamic behavior.
 - **Double Buffering**: Technique where each Node/StaticEntity maintains two CartesianFrame states (active + render) for thread-safe rendering.

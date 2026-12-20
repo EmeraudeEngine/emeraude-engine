@@ -34,7 +34,12 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
+
+/* Local inclusions for usages. */
+#include "Mutex.hpp"
+#include "ThreadSafety.hpp"
 
 namespace EmEn
 {
@@ -221,6 +226,43 @@ namespace EmEn::Graphics
 				uint32_t dropped{0};
 			};
 
+			/** @brief One light of a published selection (requestSelection()). */
+			struct SelectedLight
+			{
+				/** @brief The name of the light's entity. */
+				std::string entityName;
+				/** @brief The name of the light component. */
+				std::string componentName;
+				/** @brief The entity's creation number in its scene (Scenes::AbstractEntity::creationNumber()). */
+				uint64_t entityCreationNumber{0};
+				/** @brief The component's link ordinal in its entity (Scenes::Component::Abstract::linkOrdinal()). */
+				uint32_t linkOrdinal{0};
+				/** @brief True for a spot light, false for a point light. */
+				bool isSpot{false};
+			};
+
+			/** @brief The lights one prepare() resolved, in light-buffer order (requestSelection()). */
+			struct Selection
+			{
+				/** @brief The resolved lights, in the order of the light buffer the shader reads. */
+				std::vector< SelectedLight > lights;
+				/** @brief Renderer::renderedFrameSerial() of the frame whose prepare() copied it; 0 = none copied yet. */
+				uint64_t frameSerial{0};
+				/** @brief The eligible and visible lights that competed for the MaxLights places, that frame. */
+				uint32_t visible{0};
+			};
+
+			/**
+			 * @brief Returns the last selection a prepare() copied, then asks the NEXT prepare() to copy a new one.
+			 * @note Thread-safe (the console thread). The render thread copies the selection only when asked (an atomic
+			 * request flag, then the copy under m_selectionAccess), so a frame nobody asks about pays nothing. The answer
+			 * is therefore one request late: the first call after a start answers frameSerial 0 — call again once a
+			 * frame has been rendered. Its frameSerial says which frame it is.
+			 * @return Selection
+			 */
+			[[nodiscard]]
+			Selection requestSelection () noexcept;
+
 			/**
 			 * @brief Switches the tile culling on or off (the exactness A/B: off, every tile holds every resolved light,
 			 * which is the per-pixel loop of before; the two frames must be bit-identical).
@@ -351,7 +393,13 @@ namespace EmEn::Graphics
 			std::atomic< uint32_t > m_statisticDistant{0};
 			std::atomic< uint32_t > m_statisticResolved{0};
 			std::atomic< uint32_t > m_statisticDropped{0};
+			Base::Mutex m_selectionAccess; ///< Protects m_selection.
+			/** @brief The selection the console asked for (requestSelection()): written by the render thread in prepare(),
+			 * read by the console thread. */
+			Selection m_selection EMEN_GUARDED_BY(m_selectionAccess);
 			std::atomic< bool > m_tileCullingEnabled{true};
+			/** @brief The console asked for a selection: the next prepare() copies it (exchange acq_rel on both sides). */
+			std::atomic< bool > m_selectionRequested{false};
 			uint32_t m_tileCountX{0};
 			uint32_t m_tileCountY{0};
 			bool m_sharedResourcesCreated{false};

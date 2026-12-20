@@ -791,7 +791,7 @@ clients cannot steal each other's target, as the MCP specification recommends. D
 
 ```bash
 python3 tools/remote-console.py "Core.SceneManagerService.listEntities()"            # JSON: every node + static entity, its ADDRESS, its components
-python3 tools/remote-console.py "Core.SceneManagerService.listEntityComponents(Bulb1)"  # JSON: [{"name":"Bulb","type":"PointLight"}]
+python3 tools/remote-console.py "Core.SceneManagerService.listEntityComponents(Bulb1)"  # JSON: [{"name":"Bulb","type":"PointLight","linkOrdinal":1}]
 python3 tools/remote-console.py "Core.SceneManagerService.PointLight.setLuminousPower(Bulb1, Bulb, 800)"
 python3 tools/remote-console.py "Core.SceneManagerService.Camera.getActive()"         # the rendering camera: "address" + "name"
 python3 tools/remote-console.py "Core.SceneManagerService.highlightEntity(Bulb1)"      # the selection OUTLINE (full visible, dimmed hidden), replaces the set
@@ -1560,6 +1560,8 @@ python3 tools/remote-console.py "Core.RendererService.lsfunc()"  # List service 
 | | `resetOverflowCensus()` | Open a new census statistics window |
 | | `testOverflowCensus()` | Census positive control: `PASS` / `FAIL` with both tuples |
 | | `getFrameDiagnostics()` | Last frame's metering + overflow census (JSON) |
+| | `getDeferredLightStatistics()` | What the last prepared frame did with the unshadowed, unprojected point and spot lights: eligible, outside the frustum, beyond their draw distance, resolved (max `DeferredLightResolve::MaxLights`), dropped beyond the budget (graphics doc 38) |
+| | `getDeferredLightSelection()` | JSON of the lights the deferred resolve shaded in one frame, in light-buffer order: per light `entityCreationNumber`, `entity`, `linkOrdinal`, `component`, `type`; plus `frameSerial`, `visible`, `resolved`, `maxLights`, `resolveEnabled`. ⚠️ One call LATE: each call answers the frame prepared after the PREVIOUS call and asks for the next one (the render thread copies only when asked); the first call after a start answers `frameSerial` 0. Two launches of one scene answer the same list (graphics doc 38 § the selection; `light-and-shadow-debug light-ring=N` puts N lights at one rank) |
 | **WindowService** | `resize(w, h)` | Resize window |
 | | `getState()` | Window state (JSON) |
 | **SettingsService** | `getJson()` | All settings (JSON) |

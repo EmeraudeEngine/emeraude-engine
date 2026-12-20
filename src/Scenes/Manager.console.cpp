@@ -886,7 +886,7 @@ namespace EmEn::Scenes
 			return result;
 		}, Console::CommandHint::ReadOnly);
 
-		this->bindCommand("listEntityComponents", "Lists the components of one entity of the ACTIVE scene as JSON (name and type): the names the component commands take.",
+		this->bindCommand("listEntityComponents", "Lists the components of one entity of the ACTIVE scene as JSON (name, type and link ordinal): the names the component commands take; the link ordinal is the component's stable identity in its entity, never reused nor renumbered.",
 			{
 				{"entity", "The entity address: its name when unique, else the shortest unique path suffix Parent/Child (listEntities() gives every address)."}
 			},
@@ -910,6 +910,7 @@ namespace EmEn::Scenes
 						Json::Value item{Json::objectValue};
 						item["name"] = component.name();
 						item["type"] = component.getComponentType();
+						item["linkOrdinal"] = static_cast< Json::UInt >(component.linkOrdinal());
 						components.append(std::move(item));
 					});
 

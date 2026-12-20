@@ -89,6 +89,43 @@ on a standalone copy of the key (`-2000 is outside the range of representable va
 wrong order was never captured on screen on macOS; the owner judged the mechanism proven (2026-12-15). Trap:
 `docs/caution-points.md` § *Scenes — a render list's sort key*.
 
+### Tie order — equal keys draw in creation order (2026-12-20)
+
+A list keeps insertion order between equal keys (`std::multimap::emplace` inserts at the end of the equal range), and
+`distanceKey()` quantizes to the millimetre: two batches within 1 mm of the same distance, two layers of one instance,
+every instance of a key collapsed by `min(…, 65535)`, are a TIE drawn in the order they were inserted. That order is the
+order of the candidates: `Scene::gatherRenderingCandidates()` walks the octree's sectors and its overflow, which are
+`std::unordered_set< std::shared_ptr< AbstractEntity > >` — the standard library's and the heap's order, different between
+runs and OS. For two equidistant translucent batches that is a different picture.
+
+**Fix**: `gatherRenderingCandidates()` sorts what it gathered by `AbstractEntity::creationNumber()` (outside the octree
+lock), so every gather — the view, each shadow cascade, the TLAS — hands out the scene's own creation order. The scenes
+without a rendering octree walk `m_staticEntities` (a `std::map` by name) and the node tree (`Node::m_children`, a
+`std::map` by name): already the same on every run. Owner decision 2026-12-20: "a creationNumber tie-break. Its
+per-frame cost is measured and reported before adoption."
+
+Two variants were measured (Windows, i7-13850HX 28 threads, RTX 3500 Ada Laptop, NVIDIA 32.0.15.9658, MSVC 19.44
+Release, window-less, no validation layer, machine otherwise idle; five alternated launches per variant, per launch the
+median of the CPU time of the render-list population over 600-frame windows, a throwaway probe around
+`populateRenderLists()` and `populateShadowCastingRenderList()`):
+
+| Demo | No tie-break | (i) sort the candidates | (ii) key `{order, creationNumber}` | Spread between launches |
+|---|---|---|---|---|
+| `forest` | 420.1 µs | 390.2 µs | 392.9 µs | 256 – 435 µs (one side) |
+| `city` | 607.8 µs | 616.7 µs (+1.5 %) | 629.1 µs (+3.5 %) | 584 – 652 µs |
+
+Both are inside the noise, and the frame time does not move (`forest` 21.2 – 21.8 ms, `city` 12.0 – 12.1 ms per frame,
+GPU-bound). (i) was taken: the cheaper on `city`, one place, no change to `RenderBatch`, and it also orders the shadow
+and ray-tracing gathers. Proof of the order: item `results-that-depend-on-a-tie-order`.
+
+### Known gaps
+
+- **The standard opaques' order is address-defined by design.** `createStateSorted()` puts the low 16 bits of the
+  MATERIAL and GEOMETRY addresses in the key (bits 47–16), to group the draws by state: their order changes between runs
+  and OS with the heap, whatever the tie-break, and the creation order only decides inside one equal key. It shows only
+  at exact coplanarity (two opaque surfaces at the same depth, where the depth test keeps the first drawn). Owner
+  decision 2026-12-20: "document" — the address bits stay, as a performance order.
+
 **Code references:**
 - `RenderBatch.hpp` — `distanceKey()`, `backToFrontKey()`, `create()`, `createBackToFront()`, `createStateSorted()`
 - `Scene.hpp` — Constants and `m_renderLists` array (7 elements)

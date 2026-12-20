@@ -3198,6 +3198,8 @@ namespace EmEn::Scenes
 			 * `terrain`, in the view, each cascade, the TLAS and the imposter bake.
 			 * @note Collects under m_renderingOctreeAccess, then returns: the caller walks the components with no
 			 * octree lock held (an entity's component lock is never taken inside the octree's).
+			 * @post The candidates are in ascending AbstractEntity::creationNumber() order, the same on every run and
+			 * OS: the render lists keep insertion order between equal keys (scenes doc 15 § Tie order).
 			 * @tparam accept_t (const Base::Math::Space3D::AACuboid< float > &) -> bool: may the volume see this box.
 			 * @param acceptsBox Whether the volume touches a sector's box.
 			 * @param candidates The output, cleared first.
@@ -3208,22 +3210,32 @@ namespace EmEn::Scenes
 			{
 				candidates.clear();
 
-				const Base::MutexLock lock{m_renderingOctreeAccess};
-
-				const auto stamp = ++m_renderingGatherStamp;
-
-				if ( m_renderingOctree != nullptr )
 				{
-					Scene::walkRenderingSector(*m_renderingOctree, acceptsBox, stamp, candidates);
-				}
+					const Base::MutexLock lock{m_renderingOctreeAccess};
 
-				for ( const auto & entity : m_renderingOctreeOverflow )
-				{
-					if ( entity->markCollectedByRenderingGather(stamp) )
+					const auto stamp = ++m_renderingGatherStamp;
+
+					if ( m_renderingOctree != nullptr )
 					{
-						candidates.emplace_back(entity);
+						Scene::walkRenderingSector(*m_renderingOctree, acceptsBox, stamp, candidates);
+					}
+
+					for ( const auto & entity : m_renderingOctreeOverflow )
+					{
+						if ( entity->markCollectedByRenderingGather(stamp) )
+						{
+							candidates.emplace_back(entity);
+						}
 					}
 				}
+
+				/* NOTE: The sectors and the overflow are unordered_sets of shared_ptr: their walk order is the standard
+				 * library's and the heap's. The render lists keep insertion order between equal keys, so equidistant
+				 * batches (within 1 mm) drew in an order that changed between runs and OS. The creation order is the
+				 * scene's own (2026-12-20, item results-that-depend-on-a-tie-order). Sorted outside the octree lock. */
+				std::ranges::sort(candidates, {}, [] (const std::shared_ptr< AbstractEntity > & entity) {
+					return entity->creationNumber();
+				});
 			}
 
 			/**
