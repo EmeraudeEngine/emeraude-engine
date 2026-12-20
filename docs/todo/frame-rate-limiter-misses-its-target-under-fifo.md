@@ -1,12 +1,12 @@
 ---
 id: frame-rate-limiter-misses-its-target-under-fifo
 title: FrameRateLimit misses its target under FIFO (macOS 26, Windows Intel 22 for 30): the software limiter is relative to the frame start
-status: open
+status: in-progress
 priority: high
 scope: Graphics/Renderer (applyFrameRateLimit)
 opened: 2026-10-14
 tags: [renderer, pacing, macos, windows, defect]
-needs: [macos, quiet-machine]
+needs: [windows]
 ---
 
 # FrameRateLimit misses its target under FIFO (macOS 26, Windows Intel 22 for 30): the software limiter is relative to the frame start
@@ -32,12 +32,22 @@ from `renderedFrame` over 8 s; uncapped ~370 FPS). Linux on the same protocol (R
 390 at 390. So the macOS shortfall does not need a blocking present: the relative deadline plus the sleep's own
 overshoot on macOS may be enough (not instrumented). Run `2026-12-07-apple-m6-auto-exposure-dead-band-fix.md`.
 
+2026-12-20, macOS (M6, window-less, `sky-lab`): the cause is measured and fixed. The sleep of the RELATIVE deadline
+overshot by 4.3-6.6 ms (macOS coalesces the waits of a non-real-time thread); limit 30 / 48 / 60 gave 25.7 / 39.2 /
+48.9 FPS. Owner decision: an absolute deadline from an integer frame index (a late frame does not wait, a debt over 4
+periods re-anchors), plus the time-constraint policy on the render thread while a limit is set — the logics thread's
+rule. Result: 30.0 / 48.0 / 60.0 over three launches, 0 VUID. Graphics doc `07-7-frame-rate-limiter.md`, run
+`docs/rundb/2026-12-20-apple-m6-frame-rate-limiter-absolute-deadline.md`.
+
 ## What remains
 
-- Instrument on macOS (frame start, present return, sleep) to confirm the drift.
-- Candidate (owner decision): an absolute deadline advancing by the period, a late frame not sleeping — the rule the
-  no-scene pacing now follows (`Core::renderingTask()`, ecc9a246). Re-measure MAILBOX and FIFO on the three OS, scene
-  and bare menu.
+- **Windows** (next): the Intel iGPU, FIFO only, 165 Hz, bare menu and a scene, `FrameRateLimit = 30` (was 22.0), and
+  NVIDIA MAILBOX (was 30.0) — the absolute deadline is on every OS.
+- **Linux**: window-less, measured 2026-12-20 with the absolute deadline: 29.94-30.07 / 47.91-47.96 / 59.87-60.06 at
+  30 / 48 / 60 (RTX 3070 Ti, 0 VUID; run `2026-12-20-rtx-3070-ti-frame-rate-limiter-absolute-deadline`). Left: FIFO
+  and MAILBOX on a window (30 / 60).
+- **macOS on a window** (FIFO, 60 Hz display, the bare menu at 30): needs the display on, not measured window-less.
+- The item closes when those three hold the limit.
 
 ## References
 

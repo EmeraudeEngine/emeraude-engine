@@ -11,10 +11,27 @@ Optional software frame rate limiter for precise FPS control.
 | `144` | Limit to 144 FPS |
 | etc. | Target FPS value |
 
-**Implementation:**
-- Hybrid sleep + busy-wait for precision
-- Sleep for bulk of remaining time (saves CPU)
-- Busy-wait for final ~1ms (timing accuracy)
+**Implementation** (`Renderer::applyFrameRateLimit()`, at the end of `renderFrame()`, render thread):
+- An **absolute deadline** (2026-12-20, owner decision): deadline N = origin + N × 1e9 / limit ns, recomputed from an
+  integer frame index (never accumulated). A late wake-up shortens the next wait instead of adding to every frame. A
+  frame that ends past its deadline does not wait; a debt above 4 periods (a load, a pause) re-anchors the origin
+  instead of a burst. The first limited frame anchors the origin.
+- `sleep_until(deadline − 1 ms)`, then a `yield()` spin to the deadline (the timer's own resolution).
+- **macOS**: `Core::renderingTask()` puts the render thread under the time-constraint policy
+  (`PlatformSpecific::setCurrentThreadTimeConstraint(period, period / 2)`) when a limit is set — the logics thread's rule,
+  `docs/caution-points.md` § *macOS coalesces every non-real-time timed wait*. A refusal is a warning; the deadline alone
+  still keeps the average rate. The limit is read once at the renderer's initialization.
+- ⚠️ **Before 2026-12-20 the deadline was RELATIVE** to the frame's start (`beginFrame()`): every overshoot of the sleep
+  was added to every frame. On macOS (Apple M6, window-less, no vertical-sync wait) the sleep overshot by 4.3-6.6 ms on
+  average (10 ms at most; 85 % of the sleeps by more than 2 ms): a limit of 30 / 48 / 60 gave 25.7 / 39.2 / 48.9 FPS. Now
+  29.93-30.07 / 47.92-48.12 / 59.93-60.07 over 3 launches, the render thread at priority 97R in `ps -M`, 0 VUID (run
+  `docs/rundb/2026-12-20-apple-m6-frame-rate-limiter-absolute-deadline.md`). Linux (RTX 3070 Ti, window-less): 29.94-30.07
+  / 47.91-47.96 / 59.87-60.06, as before the change (run `docs/rundb/2026-12-20-rtx-3070-ti-frame-rate-limiter-absolute-deadline.md`).
+- The deadline is split into whole seconds and a remainder (`N / limit` s + `(N % limit) × 1e9 / limit` ns): `N × 1e9`
+  would wrap 64 bits after 1.8e10 frames (213 days at 1000 FPS); the split is exact for 292 years.
+- Parity: Unreal Engine 5 (`t.MaxFPS`: a sleep, then a short spin) and Unity (`Application.targetFrameRate`) pace the
+  CPU with a timed wait too; the absolute deadline keeps the average rate on every OS and the real-time wake-up keeps
+  each frame regular on macOS. Not measured against them on the same machine.
 
 **When to use:**
 - Linux with compositor (GNOME/KDE): VSync OFF + FrameRateLimit ON
@@ -24,5 +41,7 @@ Optional software frame rate limiter for precise FPS control.
 **Code references:**
 - `Renderer.cpp:renderFrame()` - Frame limiting logic at end of function
 - `Renderer.cpp:onInitialize()` - Setting initialization
-- `Renderer.hpp:m_frameRateLimit`, `m_frameDuration`, `m_frameStartTime`
+- `Renderer.hpp:m_frameRateLimit`, `m_frameDuration`, `m_frameLimiterOrigin`, `m_framesSinceLimiterOrigin`,
+  `frameRateLimitPeriod()`
+- `Core.cpp:renderingTask()` - the macOS time-constraint policy of the render thread
 - `SettingKeys.hpp:VideoFrameRateLimitKey`

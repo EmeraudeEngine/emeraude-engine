@@ -7358,6 +7358,10 @@ Linux (RTX 3070 Ti, `forest`, 2026-10-12, the deadline only): 600 / 600 / 601 cy
 ⚠️ Measure a tick rate with a COUNTER (`getNodePhysics().sceneCycle` over wall-clock seconds), never by eye; the physics
 bench compares BY CYCLE (`physics-bench.py --compare`), so the rate changes its wall-clock pace, never its results.
 ⚠️ That policy holds only while the process is not put to sleep by App Nap: the next section.
+**The render thread's frame rate limiter had the same defect (2026-12-20):** `Renderer::applyFrameRateLimit()` slept to a
+deadline RELATIVE to the frame's start; window-less on the M6 the sleep overshot by 4.3-6.6 ms and a limit of 30 / 48 / 60
+gave 25.7 / 39.2 / 48.9 FPS. Same fix, same rule (an absolute deadline from an integer frame index; the time-constraint
+policy on the render thread while a limit is set): 30.0 / 48.0 / 60.0. Graphics doc 07-7.
 
 ### macOS: App Nap demoted a window-less process after 30 s — the engine declares itself active (2026-11-22)
 

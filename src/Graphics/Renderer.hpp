@@ -1774,6 +1774,18 @@ namespace EmEn::Graphics
 				return m_frameDuration.count() > 0;
 			}
 
+			/**
+			 * @brief Returns the period of the software frame rate limiter (Core/Video/FrameRateLimit, read once at
+			 * initialization).
+			 * @return std::chrono::nanoseconds Zero when the limiter is disabled.
+			 */
+			[[nodiscard]]
+			std::chrono::nanoseconds
+			frameRateLimitPeriod () const noexcept
+			{
+				return m_frameDuration;
+			}
+
 			[[nodiscard]]
 			uint32_t
 			pipelineBuiltCount () const noexcept
@@ -1912,11 +1924,16 @@ namespace EmEn::Graphics
 			void renderFrameWithInternal (const std::shared_ptr< Scenes::Scene > & scene, const Overlay::Manager & overlayManager, const Scenes::Editor::Manager * editorManager, RendererFrameScope & currentFrameScope, const std::shared_ptr< Vulkan::CommandBuffer > & commandBuffer) noexcept;
 
 			/**
-			 * @brief Applies software frame rate limiting if enabled.
-			 * @note Uses sleep for the bulk of the wait and busy-wait for the final
-			 * microseconds to achieve precise timing.
+			 * @brief Applies software frame rate limiting if enabled: waits for the frame's ABSOLUTE deadline.
+			 * @note The deadline of frame N is recomputed from an origin (origin + N / limit seconds, exact in
+			 * nanoseconds), never accumulated, so a late wake-up shortens the next wait instead of adding to every frame.
+			 * A frame that ends past its deadline does not wait; a debt above MaximumFrameLimiterDebt periods re-anchors
+			 * the origin instead of a burst. Sleeps until one millisecond before the deadline, then yields until it.
+			 * On macOS the render thread also runs under the time-constraint policy while the limiter is on
+			 * (Core::renderingTask()): every other wait there is coalesced by 4 to 10 ms.
+			 * @note Render thread only.
 			 */
-			void applyFrameRateLimit () const noexcept;
+			void applyFrameRateLimit () noexcept;
 
 			/**
 			 * @brief Recreates the internal scene render target on resize.
@@ -2106,12 +2123,15 @@ namespace EmEn::Graphics
 			/** @brief Position in the Halton (2,3) projection jitter sequence (TAA), advanced once per rendered frame. */
 			uint32_t m_temporalJitterIndex{0};
 			const uint64_t m_timeout{std::chrono::duration_cast< std::chrono::nanoseconds >(std::chrono::milliseconds(60'000)).count()};
-			std::chrono::high_resolution_clock::time_point m_frameStartTime;
+			/** @brief The frame rate limiter's origin: deadline N = origin + N periods (render thread only). */
+			std::chrono::steady_clock::time_point m_frameLimiterOrigin;
 			std::chrono::steady_clock::time_point m_lastMemoryBudgetCheck;
 			/** @brief One bit per heap reported over budget, so each crossing is traced once. */
 			uint64_t m_overBudgetHeaps{0};
 			std::chrono::nanoseconds m_frameDuration{0}; // 0 = frame limiter disabled
 			uint32_t m_frameRateLimit{0}; // 0 = disabled, otherwise FPS target
+			/** @brief The frames limited since m_frameLimiterOrigin (render thread only). */
+			uint64_t m_framesSinceLimiterOrigin{0};
 			/** @brief Monotonic rendered-frame counter feeding the skinning frame cursor (render thread only). */
 			uint64_t m_skinningFrameCursor{0};
 			std::atomic< uint32_t > m_pipelineBuiltCount{0};

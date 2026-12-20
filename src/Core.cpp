@@ -336,6 +336,21 @@ namespace EmEn
 		/* NOTE: The next frame deadline while no scene is active (Continuous mode). */
 		std::chrono::steady_clock::time_point nextNoSceneFrame{};
 
+#if IS_MACOS
+		/* NOTE: The frame rate limiter waits on this thread for an absolute deadline (Renderer::applyFrameRateLimit()), and
+		 * a non-real-time wait of a macOS thread is coalesced by 4 to 10 ms (a limit of 30 gave 25.7 FPS on an M6): the
+		 * time-constraint policy, as the logics thread, with a budget of half a period (fail-safe: the kernel demotes a
+		 * thread that keeps running longer; the deadline alone still keeps the average rate). The limit is read once at
+		 * the renderer's initialization. See docs/caution-points.md (Platform-Specific). */
+		if ( const auto period = m_graphicsRenderer.frameRateLimitPeriod(); period.count() > 0 )
+		{
+			if ( !PlatformSpecific::setCurrentThreadTimeConstraint(period, period / 2) )
+			{
+				Tracer::warning(ClassId, "[THREAD] The rendering thread runs without the time-constraint policy: limited frames may end late (the average frame rate stays on the limit).");
+			}
+		}
+#endif
+
 		/* NOTE: On-demand safety re-check period (one 60 FPS frame). On timeout the thread merely
 		 * re-evaluates the predicate; it does not force a frame, so the GPU stays idle at rest. */
 		constexpr std::chrono::duration< double > onDemandTimeout{1.0 / OnDemandRenderingSafetyRefreshHz< double >};

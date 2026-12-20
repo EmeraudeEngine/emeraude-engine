@@ -43,6 +43,7 @@
 #include <limits>
 #include <numbers>
 #include <ranges>
+#include <ratio>
 #include <span>
 #include <string>
 #include <thread>
@@ -93,7 +94,6 @@
 #include "IBLTexture.hpp"
 #include "IO/IO.hpp"
 #include "IrradianceProbeVolume.hpp"
-#include "Logging/Severity.hpp"
 #include "LTCTexture.hpp"
 #include "Material/Interface.hpp"
 #include "Material/SkyAtmosphereResource.hpp"
@@ -1832,30 +1832,59 @@ namespace EmEn::Graphics
 	}
 
 	void
-	Renderer::applyFrameRateLimit () const noexcept
+	Renderer::applyFrameRateLimit () noexcept
 	{
 		if ( !this->isSoftwareFrameLimiterEnabled() )
 		{
 			return;
 		}
 
-		const auto elapsed = std::chrono::high_resolution_clock::now() - m_frameStartTime;
+		/* NOTE: A debt above this many periods (a long load, a pause, a stalled system) is given up instead of a burst of
+		 * unlimited frames. */
+		constexpr uint64_t MaximumFrameLimiterDebt{4};
 
-		if ( elapsed >= m_frameDuration )
+		const auto now = std::chrono::steady_clock::now();
+
+		/* NOTE: The first limited frame anchors the origin. */
+		if ( m_framesSinceLimiterOrigin == 0 && m_frameLimiterOrigin == std::chrono::steady_clock::time_point{} )
 		{
+			m_frameLimiterOrigin = now;
+
 			return;
 		}
 
-		/* Sleep for most of the remaining time (leave 1ms for busy-wait precision). */
-		if ( const auto remainingTime = m_frameDuration - elapsed; remainingTime > std::chrono::milliseconds(1) )
+		/* ⚠️ An ABSOLUTE deadline, recomputed from the origin (exact: N × 1e9 / limit ns). The former deadline was RELATIVE
+		 * to each frame's start, so every overshoot of the wait was added to every frame: macOS coalesces the waits of a
+		 * non-real-time thread by 4 to 10 ms, and a limit of 30 / 48 / 60 gave 25.7 / 39.2 / 48.9 FPS on an Apple M6,
+		 * window-less (2026-12-20, docs/caution-points.md).
+		 * NOTE: N × 1e9 would wrap 64 bits after 1.8e10 frames (213 days at 1000 FPS): split into whole seconds and the
+		 * remainder (remainder < limit ≤ 1e9, so remainder × 1e9 < 1e18), exact and without a wrap for 292 years. The
+		 * limit is in [1, 1e9] here (a larger one leaves m_frameDuration zero: the limiter is off). */
+		++m_framesSinceLimiterOrigin;
+
+		const uint64_t limit = m_frameRateLimit;
+		const auto wholeSeconds = m_framesSinceLimiterOrigin / limit;
+		const auto remainderNanoseconds = (m_framesSinceLimiterOrigin % limit) * 1'000'000'000ULL / limit;
+		const auto deadline = m_frameLimiterOrigin + std::chrono::seconds{static_cast< std::chrono::seconds::rep >(wholeSeconds)} + std::chrono::nanoseconds{static_cast< std::chrono::nanoseconds::rep >(remainderNanoseconds)};
+
+		if ( now >= deadline )
 		{
-			std::this_thread::sleep_for(remainingTime - std::chrono::milliseconds(1));
+			if ( now - deadline > m_frameDuration * MaximumFrameLimiterDebt )
+			{
+				m_frameLimiterOrigin = now;
+				m_framesSinceLimiterOrigin = 0;
+			}
+
+			return;
 		}
 
-		/* Busy-wait for the final portion to achieve precise timing.
-		 * NOTE: yield() hints the OS to schedule other threads, reducing CPU waste.
-		 * If frame timing becomes inconsistent, comment out the yield(). */
-		while ( std::chrono::high_resolution_clock::now() - m_frameStartTime < m_frameDuration )
+		/* Sleep until one millisecond before the deadline, then yield until it (the timer's own resolution). */
+		if ( const auto sleepUntil = deadline - std::chrono::milliseconds{1}; now < sleepUntil )
+		{
+			std::this_thread::sleep_until(sleepUntil);
+		}
+
+		while ( std::chrono::steady_clock::now() < deadline )
 		{
 			std::this_thread::yield();
 		}
@@ -1924,12 +1953,6 @@ namespace EmEn::Graphics
 		if ( this->isDeviceLost() )
 		{
 			return false;
-		}
-
-		/* NOTE: Record frame start time for the optional frame limiter. */
-		if ( this->isSoftwareFrameLimiterEnabled() )
-		{
-			m_frameStartTime = std::chrono::high_resolution_clock::now();
 		}
 
 		/* 1. A degraded swap-chain drops the frame: renderFrame() recreates it, inside the scene lock (the

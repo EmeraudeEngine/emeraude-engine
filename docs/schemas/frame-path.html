@@ -21,7 +21,7 @@
 	Written from the code on 2026-11-29 (engine develop); open points linked to their items on 2026-12-01; the stages
 	linked to the plans written since on 2026-12-03; the translucent sort key's open point closed on 2026-12-15; the grab-pass wait and the animated textures' per-frame slots
 	on 2026-12-15; multi-draw indirect rebuilt on the regular programs, its two open points closed, on 2026-12-16
-	(uncommitted when written).
+	(uncommitted when written); the frame rate limiter's absolute deadline on 2026-12-20.
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -329,7 +329,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -517,8 +517,8 @@ const STAGES = {
 		facts: ["A window-less run presents into an engine-owned swap-chain of 2 or 3 images: the same frame, no display."],
 		code: [["src/Vulkan/SwapChain.cpp", "SwapChain::present()"], ["src/Vulkan/SwapChain.cpp", "SwapChain::choosePresentMode()"]] },
 	limiter: { l: "Frame limiter", sub: "sleep to the frame's deadline", phase: "out", gpu: false, when: "A frame-rate limit is set.", direct: "same",
-		s: "When a limit is set, the thread sleeps for the rest of the frame's duration, measured from the beginning of the frame.",
-		facts: [],
+		s: "When a limit is set, the thread sleeps to the frame's absolute deadline: an origin plus the frame's index times the period, so a late wake-up shortens the next wait. A frame already late does not wait.",
+		facts: ["On macOS the rendering thread runs under the time-constraint policy while a limit is set: an ordinary wait there wakes 4 to 10 ms late."],
 		code: [["src/Graphics/Renderer.cpp", "Renderer::applyFrameRateLimit()"]] }
 };
 
@@ -636,8 +636,8 @@ const SWITCHES = [
 		facts: ["Vertical sync without triple buffering: FIFO, the present waits for the display.", "No vertical sync: immediate, when the driver has it.", "Read once, when the swap-chain is created."],
 		code: [["src/Vulkan/SwapChain.cpp", "SwapChain::choosePresentMode()"]] },
 	{ id: "limit", by: "launch", l: "A frame-rate limit", def: "0 — none", key: "Core/Video/FrameRateLimit", adds: ["limiter"],
-		s: "The rendering thread sleeps at the end of each frame.",
-		facts: [],
+		s: "The rendering thread sleeps at the end of each frame, to an absolute deadline.",
+		facts: ["Read once at start.", "On macOS the rendering thread then runs under the time-constraint policy."],
 		code: [["src/Graphics/Renderer.cpp", "Renderer::applyFrameRateLimit()"]] },
 	{ id: "capture", by: "live", l: "A capture is armed", def: "none", adds: ["capture"],
 		s: "A screenshot, a temporal capture or a video recording adds a copy of the finished image to the frame.",
@@ -685,7 +685,7 @@ const SYNCS = [
 		s: "Blocks until the display's next refresh in the FIFO modes; returns at once in mailbox and immediate. On a windowed run it also holds the window's surface lock.",
 		facts: ["With no scene and a non-blocking present, the loop paces itself on an absolute deadline instead."], code: [["src/Graphics/Renderer.cpp", "Renderer::isPresentBlocking()"]] },
 	{ id: "limiter", l: "Frame limiter", kind: "wait", lanes: ["render"], x: 985,
-		s: "A sleep, then a short spin, to the frame's deadline. Only when a limit is set.",
+		s: "A sleep, then a short spin, to the frame's absolute deadline. Only when a limit is set.",
 		facts: [], code: [["src/Graphics/Renderer.cpp", "Renderer::applyFrameRateLimit()"]] },
 	{ id: "captureWait", l: "A screenshot's caller", kind: "wait", lanes: ["main", "render"], x: 1045,
 		s: "The thread that asks for a capture — the console, on the main thread — waits until the frames are copied and retired.",
