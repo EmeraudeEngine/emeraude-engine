@@ -19,7 +19,7 @@
 | 6. Architecture | [`docs/subsystems/console/06-6-architecture.md`](../../docs/subsystems/console/06-6-architecture.md) | 2 KB |
 | 7. Adding New Commands | [`docs/subsystems/console/07-7-adding-new-commands.md`](../../docs/subsystems/console/07-7-adding-new-commands.md) | 2 KB |
 | 7b. The MCP Server (`MCP/`, 2026-09-27) | [`docs/subsystems/console/08-7b-the-mcp-server.md`](../../docs/subsystems/console/08-7b-the-mcp-server.md) | 4 KB |
-| 7c. The MCP relay and the client installer (`tools/mcp-relay/`, `MCP/ClientInstaller`, 2026-12-12) | [`docs/subsystems/console/08-7c-the-mcp-relay.md`](../../docs/subsystems/console/08-7c-the-mcp-relay.md) | 11 KB |
+| 7c. The MCP relay and the client installer (`tools/mcp-relay/`, `MCP/ClientInstaller`, 2026-12-12), shipping it on Windows (2026-12-20) | [`docs/subsystems/console/08-7c-the-mcp-relay.md`](../../docs/subsystems/console/08-7c-the-mcp-relay.md) | 24 KB |
 | 8. CEF Integration (JavaScript) | [`docs/subsystems/console/09-8-cef-integration.md`](../../docs/subsystems/console/09-8-cef-integration.md) | 1 KB |
 | 9. JSON Scene Input | [`docs/subsystems/console/10-9-json-scene-input.md`](../../docs/subsystems/console/10-9-json-scene-input.md) | 1 KB |
 | Critical Points | [`docs/subsystems/console/11-critical-points.md`](../../docs/subsystems/console/11-critical-points.md) | 3 KB |

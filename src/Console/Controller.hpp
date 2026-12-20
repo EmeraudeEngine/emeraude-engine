@@ -507,6 +507,17 @@ namespace EmEn::Console
 			bool startMCPServer () noexcept;
 
 			/**
+			 * @brief Windows: deletes the `emeraude-mcp-relay.exe.old` an update left beside the binary. An installer
+			 * replaces a relay that an AI client still runs by renaming it there first (console doc 08-7c § Shipping on
+			 * Windows); that file stays locked until its client stops the old relay. Elsewhere: nothing (an installer
+			 * renames the new file over the running one, which keeps its unlinked file: nothing is left behind).
+			 * @note Main thread, once, from onInitialize(): one file-system call, nothing when the file is absent. Best
+			 * effort: a refused removal (the old relay still runs, or the directory is not writable by this user) is an
+			 * information line, and the next start tries again.
+			 */
+			void removeStaleMCPRelay () const noexcept;
+
+			/**
 			 * @brief Removes the discovery file, then stops the MCP server (clients are disconnected). Main thread only.
 			 */
 			void stopMCPServer () noexcept;

@@ -129,6 +129,65 @@ each status `{"available", "registered", "current", "message", …}`.
 - **Lifetime**: the installer owns its thread (declared last); `Controller::onTerminate()` calls `stop()`: a running
   `claude` is killed (`ProcessOutcome::Stopped`), the thread joined, the deferral released without completion.
 
+### Shipping on Windows — updating a relay an AI client is running (owner decisions 2026-12-20)
+
+An AI client starts the relay when the CLIENT starts and keeps it for its whole session, application open or closed;
+it is registered by absolute path, `binaryDirectory()/emeraude-mcp-relay.exe`. Windows locks a running executable, so
+an application installer that overwrites the files beside the application's binary fails on the relay while Claude
+Code or Claude Desktop is open. **The recipe for the applications' installers** (owner decision 2026-12-20, option 1:
+no change to the relay or to its registration):
+
+- **Rename the running relay, then write the new one**: `emeraude-mcp-relay.exe` → `emeraude-mcp-relay.exe.old` in the
+  same directory, then the new `emeraude-mcp-relay.exe` under the registered name. Or stage the new version in a
+  sibling directory and swap the two directories by rename. A running image may be renamed (Windows maps it with
+  share-delete), never overwritten, deleted or replaced by `MoveFileEx(…, MOVEFILE_REPLACE_EXISTING)`.
+- **Same volume only**: a rename across volumes is a copy and a deletion, and the deletion is refused.
+- **The `.old` left over** cannot be deleted while its relay runs. It is removed by whichever comes first: the
+  application at its next start (`Console::Controller::removeStaleMCPRelay()`, from `Controller::onInitialize()` on the
+  main thread: one `std::filesystem::remove()` with an `error_code`, nothing when the file is absent, an information
+  line when the removal is refused — the old relay still runs, or the user cannot write in a per-machine install
+  directory — and the next start tries again; Windows only: on Linux and macOS an installer renames the new file over
+  the running one, which keeps its unlinked file, and nothing is left behind; POSIX semantics, not measured), the
+  installer's next run, or a delete scheduled at reboot (`MoveFileEx(…, MOVEFILE_DELAY_UNTIL_REBOOT)`, NSIS
+  `Delete /REBOOTOK`; administrator rights, so a per-machine install only). ⚠️ In a per-machine install
+  (`Program Files`) the application, run by a plain user, cannot delete it: the installer must.
+- **Compatibility across versions**: the renamed relay keeps serving its client, on the OLD binary, until that client
+  restarts (the next client start runs the new file: the registered path did not change). Meanwhile an old relay
+  talks to the NEW application: the discovery file's format and the transparent forwarding (§ The relay) must stay
+  compatible across versions, or an update needs the AI clients restarted.
+- The fallback any installer framework gives (MSI's FilesInUse dialog, the Restart Manager, Inno Setup's
+  `CloseApplications`): name the process that holds the file and ask the user to close the AI clients.
+- Set aside (2026-12-20): a relay that quits on its own after a long absence of the application (the client then shows
+  the server failed until restarted, and an update made while the application is closed, the usual case, gains
+  nothing), and a versioned relay re-registered at each update (a registration "not current" after every update, or
+  the user's AI client configuration rewritten without asking, and the old copies piling up).
+
+Measured on Windows (2026-12-19; Windows 11 26H2, NTFS, one volume; the relay of engine 71e6a3c6, Release, MSVC 19.44,
+which imports `WS2_32.dll` and `KERNEL32.dll` only, so only the `.exe` is locked). For each case a fresh copy, started
+with piped stdin / stdout and NO discovery file (the state under a client while the application is closed), answered
+`ping` before and after the operation, then exited 0 within 0.03 s when its stdin closed:
+
+| Operation on the RUNNING relay | Result | After the relay exited |
+|---|---|---|
+| overwrite in place | refused (`PermissionError`) | OK |
+| delete | refused (access denied, 5) | OK |
+| `MoveFileEx(staged, relay, MOVEFILE_REPLACE_EXISTING)` | refused (5) | OK |
+| rename the running `.exe` to `.exe.old`, then write the new `.exe` under the old name | **OK** | — |
+| delete that `.old` while the relay still runs | refused (5) | OK |
+| rename the whole install directory | **OK** | — |
+| delete the install directory | refused (5) | OK |
+
+The start-up cleanup, verified on Windows (2026-12-20, MSVC Release, engine 85752b14 + this change; three window-less
+launches of a build tree): no `.old` → no line; a stale `.old` → `Removed <binary directory>\emeraude-mcp-relay.exe.old,
+the MCP relay an update replaced.` (Info) and the file gone; a `.old` RUNNING as a relay → `Kept … (<the system's
+text, "Accès refusé." on that French Windows>): an AI client still runs it, or this user cannot write there. The next
+start tries again.` (Info), the file kept, the relay alive, then deleted once it exited. No other `[Error]` than the
+wave-writer run's usual "no audio input device".
+
+**Not proven (needs a person at the machine)**: a real installer run while a logged-in Claude Desktop holds the
+relay, then the new relay taken at Claude Desktop's restart — item `mcp-relay-locked-during-a-windows-update`, kept
+for that proof alone.
+
 ### Verified on Linux (2026-12-12, worktree build on engine add89865 / base 0ad1ea0)
 
 - **Relay, mock bench**: `tools/mcp-relay-bench.py --relay <binary>`, 26 / 26 at the time (28 cases since 2026-12-13) (away answers, parse error, batch,

@@ -169,6 +169,9 @@ namespace EmEn::Console
 			TraceInfo{ClassId} << "MCP server disabled (" << MCPEnabledKey << " = false).";
 		}
 
+		/* NOTE: whatever the server's state: the relay serves the AI clients, not this run. */
+		this->removeStaleMCPRelay();
+
 		auto remoteListenerEnabled = settings.getOrSetDefault< bool >(ConsoleEnableRemoteListenerKey, DefaultConsoleEnableRemoteListener);
 		m_remoteListenerAddress = settings.getOrSetDefault< std::string >(ConsoleRemoteListenerAddressKey, DefaultConsoleRemoteListenerAddress);
 		m_remoteListenerPort = settings.getOrSetDefault< uint16_t >(ConsoleRemoteListenerPortKey, DefaultConsoleRemoteListenerPort);
@@ -196,6 +199,28 @@ namespace EmEn::Console
 		}
 
 		return true;
+	}
+
+	void
+	Controller::removeStaleMCPRelay () const noexcept
+	{
+		if constexpr ( IsWindows )
+		{
+			const auto staleRelay = m_primaryServices.fileSystem().binaryDirectory() / ( std::string{MCP::ClientInstaller::RelayName} + ".exe.old" );
+			std::error_code errorCode;
+
+			/* NOTE: one call: remove() answers false with no error when the file is absent, the usual case. Not
+			 * IO::eraseFile(), which reports a refusal as an error: here a refusal is expected (owner decision
+			 * 2026-12-20: a notice). */
+			if ( std::filesystem::remove(staleRelay, errorCode) )
+			{
+				TraceInfo{ClassId} << "Removed " << IO::toU8String(staleRelay) << ", the MCP relay an update replaced.";
+			}
+			else if ( errorCode )
+			{
+				TraceInfo{ClassId} << "Kept " << IO::toU8String(staleRelay) << ", the MCP relay an update replaced (" << IO::systemErrorText(errorCode) << "): an AI client still runs it, or this user cannot write there. The next start tries again.";
+			}
+		}
 	}
 
 	bool

@@ -20,7 +20,7 @@
 	to Console::Controller's MCP start / stop / discovery file, to the settings keys Core/MCP/*, to MCP::Configuration,
 	to the relay (tools/mcp-relay/), to Console::MCP::ClientInstaller or to the console commands that drive them updates
 	that data in the same session. Code references are SYMBOLS (file + function), never line numbers. The visual
-	language is the lifecycle map's, its stylesheet is copied here. Written from the code on 2026-12-13 (engine develop).
+	language is the lifecycle map's, its stylesheet is copied here. Written from the code on 2026-12-20 (engine develop).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/mcp-in-an-application.md).
 -->
@@ -362,7 +362,7 @@
 			application registers that relay with Claude Code and Claude Desktop, what differs on each OS, where the trust
 			boundaries are, and what a final application does to ship it. Inside a call (the server, the commands, the
 			tools): <a href="mcp-map.html">the MCP map</a>. Pick anything: its details open beside it. Written from the code
-			on 2026-12-13; references are symbols, search them.</p>
+			on 2026-12-20; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -540,6 +540,7 @@ const PER_OS = [
 	{ l: "Claude Desktop's file", linux: "`~/.config/Claude/` (the community build; no official one)", macos: "`~/Library/Application Support/Claude/`", windows: "`%APPDATA%\\Claude\\`", note: "`claude_desktop_config.json` in that directory; the directory missing = not installed.", code: [["src/Console/Controller.cpp", "Controller::startMCPClientOperation"]] },
 	{ l: "Running `claude`", linux: "`posix_spawn()`, no shell", macos: "`posix_spawn()`, no shell", windows: "`CreateProcessW()`, no console window, quoted for `CommandLineToArgvW()`", note: "Empty stdin, the caller's environment, no other handle inherited; a 60 s timeout; killed on a stop.", code: [["base:src/Process.hpp", "runProcess"]] },
 	{ l: "The relay's input", linux: "`poll()` every 100 ms", macos: "`poll()` every 100 ms", windows: "`PeekNamedPipe()` on a pipe; `wmain` (UTF-16 arguments)", note: "The reader thread stops within 100 ms when the relay ends.", code: [["tools/mcp-relay/StandardStreams.cpp", "StandardStreams"], ["tools/mcp-relay/main.cpp", "main"]] },
+	{ l: "Updating the relay while a client runs it", linux: "the new file renamed over the running one (POSIX: the old one keeps its unlinked file)", macos: "the same", windows: "locked: rename the running `.exe` to `.exe.old`, then write the new one (same volume); the application removes the `.old` at its next start", note: "Windows refuses to overwrite, delete or replace a running image, but lets it be renamed (measured 2026-12-19). The old relay serves its client until that client restarts, talking to the NEW application meanwhile: the discovery file and the forwarding stay compatible across versions.", code: [["src/Console/Controller.cpp", "Controller::removeStaleMCPRelay"]] },
 	{ l: "Verified (2026-12-12)", linux: "RTX 3070 Ti: benches, a test instance, `claude` from PATH and from a known place; on 2026-12-13 a real Claude Code and Claude Desktop registration", macos: "Apple M6: benches 26 / 26 and 3 / 3, install / status / uninstall through `claude` in PATH", windows: "RTX 3500 Ada Laptop: the same, and `claude.exe` found only at its known place", note: "Never run: a real Claude Desktop registration. Details: console doc 08-7c § Verified.", code: [["src/Console/MCP/ClientInstaller.cpp", "ClientInstaller::run"]] }
 ];
 
@@ -563,6 +564,7 @@ const CHECKLIST = [
 	{ l: "Choose the default", what: "Leave it closed (the engine's default) and offer a switch, or open it by default knowingly.", gives: "The user decides; the choice is saved.", view: "config" },
 	{ l: "Build the relay with the application", what: "`add_dependencies(<application> EmeraudeMCPRelay)`; on macOS, its `RUNTIME_OUTPUT_DIRECTORY` inside the bundle (`Contents/MacOS`).", gives: "`emeraude-mcp-relay` beside the binary, where the installer looks.", view: "os" },
 	{ l: "Package it", what: "The installer or the archive of the application ships the relay beside the executable, signed with it where the OS asks.", gives: "An install that works on a user's machine, not only in a build tree.", view: "os" },
+	{ l: "Update it on Windows", what: "The installer renames the running `emeraude-mcp-relay.exe` to `emeraude-mcp-relay.exe.old`, then writes the new one under the registered name, on the same volume; never an overwrite, which fails while an AI client runs the relay.", gives: "An update that succeeds with Claude Code or Claude Desktop open; the application removes the `.old` at its next start.", view: "os" },
 	{ l: "Offer the switch", what: "A button calling `Core.setMCPEnabled(enabled)`; `Core.remoteConsoleStatus()` gives the endpoint and the file's path (never the token).", gives: "The user opens and closes the door.", view: "config" },
 	{ l: "Offer the registration", what: "Buttons calling `Core.installMCPClient(\"claude-code\" | \"claude-desktop\")`, `uninstallMCPClient`, `mcpClientStatus`; listen to `MCPClientsChanged` in `onCoreNotification()`, show the message, and the `command` when it failed.", gives: "One click instead of a terminal; the line to type when the click cannot do it.", view: "install" },
 	{ l: "Say what the user does next", what: "Claude Desktop reads its file at its start: restart it. Claude Code: a new session, or `/mcp` in a running one.", gives: "No \"it did not work\" that was only a client to restart.", view: "install" },
@@ -575,6 +577,7 @@ const NOTES = [
 	["todo", "Homebrew's `claude` on macOS", "An application started from the Finder or the Dock lacks Homebrew's prefixes in its PATH: a Claude Code installed by Homebrew is \"not found\" and the user gets the line to type. Item `mcp-client-installer-homebrew-claude` (owner decision pending)."],
 	["todo", "The conformance bench writes into the user's captures", "Each run of `tools/mcp-conformance.py` leaves a screenshot and a GPU memory report in the real captures folder, even with `--config-directory`. Item `test-instance-captures-land-in-the-user-folder`."],
 	["todo", "Two ways to run a program", "The installer runs `claude` through the base's `runProcess()` (a timeout, an empty stdin, the output captured); the engine's desktop commands still use their own `runProcessAndWait()` / `runProcessCapturingOutput()` (no timeout, the caller's streams). Item `desktop-commands-on-base-process`."],
+	["todo", "A Windows update under a running Claude Desktop: not yet seen", "The rename-then-write recipe was measured on a relay started by hand (2026-12-19); an installer run while a logged-in Claude Desktop holds the relay, then the new relay taken at its restart, needs a person at the machine. Item `mcp-relay-locked-during-a-windows-update`."],
 	["limit", "Claude Desktop starting the relay: not yet seen", "The registration was run for real on Linux on 2026-12-13 (the entry merged, every other value kept, the permissions kept since that day's fix); that Claude Desktop then starts the relay and lists the tools is not verified yet."],
 	["limit", "Instructions read while away stay", "A client that connected while the application was DOWN keeps the relay's `initialize` answer (its title, its instructions) until it reconnects; the tools arrive through `list_changed`, the application's own guide does not. Accepted (owner decision 2026-12-12)."],
 	["limit", "A crash leaves the file", "Its port answers nothing or a 401: the relay stays away, says why once, and reads the file again every second until a new run rewrites it. Nothing else cleans it."],
@@ -583,6 +586,7 @@ const NOTES = [
 	["limit", "A same-user process can read the token", "The file is private to the user, not to the application: any program the user runs can read it and drive the application while it is open. The switch is the user's protection."],
 	["aside", "No `.mcpb` package, no Node", "An in-application button registers the relay instead (owner decision 2026-12-12)."],
 	["aside", "Claude Code's files are never written", "Its CLI only: its file format is its own and changes (owner decision 2026-12-12)."],
+	["aside", "No self-quitting relay, no versioned relay", "For a Windows update: a relay that quits after a long absence of the application (the client shows it failed until restarted), or a versioned copy re-registered at each update (the user's client configuration rewritten), were set aside for the rename-then-write recipe (owner decision 2026-12-20)."],
 	["aside", "No search for the discovery file", "The relay gets the file's absolute path at registration: no environment variable, no search (owner decision 2026-12-12)."],
 	["aside", "The relay was preferred to an HTTP registration", "An HTTP registration names a port and a token that change at every start; the relay names a file that does not move."]
 ];
