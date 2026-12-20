@@ -10047,6 +10047,18 @@ rule (a total order, ties broken by an index): emeraude-base `docs/subsystems/so
 container filled any other way must remove its components before their entity is destroyed.
 `component-builder-pattern.md` § The link ordinal.
 
+### ⚠️ macOS only: a constraint on a comparator's DECLARATION is evaluated where the key type may be incomplete
+
+**Symptom** (AppleClang, libc++, 2026-12-20; Linux and Windows never see it): `Scene.cpp` stopped compiling with
+`incomplete type 'EmEn::Scenes::Component::PointLight' used in … is_base_of` (also `SpotLight`, `LineLight`), then
+`the specified comparator type does not provide a viable const call operator` in `<set>`, from `LightSet () noexcept = default;`.
+**Mechanism:** libc++'s `~set()` static-asserts that the comparator is callable on `const` keys (its non-const comparator
+diagnostic). Asking that evaluates `Component::LinkOrder::operator()`'s constraints at the container's declaration, and
+`LightSet.hpp` only forward-declares the light types: `std::is_base_of_v` on an incomplete type is a hard error.
+libstdc++ has no such check. **Rule:** no constraint on a comparator's declaration that needs a complete key type; check
+it in the BODY (`static_assert`), which is instantiated only where the comparison runs, on complete types. Proof: the
+macOS Release build of the cascade (engine `7b591c8a` + this fix: 0 error, 0 warning).
+
 ### ⚠️ An `unordered_map` keyed by an ENUM walks in another order on Windows; one keyed by `const char *` follows the linker
 
 `std::hash` of an enumeration is the identity in libstdc++ and libc++, but FNV-1a over the bytes in MSVC's STL: the same

@@ -703,8 +703,15 @@ namespace EmEn::Scenes::Component
 		template< typename component_t >
 		[[nodiscard]]
 		bool
-		operator() (const std::shared_ptr< component_t > & left, const std::shared_ptr< component_t > & right) const noexcept requires (std::is_base_of_v< Abstract, component_t >)
+		operator() (const std::shared_ptr< component_t > & left, const std::shared_ptr< component_t > & right) const noexcept
 		{
+			/* NOTE: Checked in the body, never as a requires-clause on the declaration: libc++'s std::set destructor
+			 * asks whether the comparator is callable on const keys (its non-const comparator diagnostic), which
+			 * evaluates a constraint at the container's declaration, where LightSet.hpp only forward-declares the
+			 * light types: std::is_base_of_v on an incomplete type is a hard error (AppleClang, libc++ 2026-12-20).
+			 * The body is instantiated where the comparison runs, on complete types. */
+			static_assert(std::is_base_of_v< Abstract, component_t >, "LinkOrder orders scene components only.");
+
 			return Abstract::isOrderedBefore(*left, *right);
 		}
 	};
