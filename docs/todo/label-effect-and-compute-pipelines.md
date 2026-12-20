@@ -21,7 +21,7 @@ e.g. `RenderableInstanceSpotLightPassFull`). Everything else prints "an unlabell
   directly, not through a Saphir generator).
 
 The macOS cold-cache runs printed 46 "an unlabelled pipeline" lines: those stalls could not be attributed
-(the two on the logic thread are item `ibl-compute-pipelines-created-on-the-logic-thread`).
+(the two on the logic thread are P3, folded into `logic-stalls-on-runtime-pipeline-compile` § P3).
 
 Split out of `logic-stalls-on-runtime-pipeline-compile` (2026-10-13; it was P4 of the M6 diagnosis).
 
@@ -42,4 +42,4 @@ Split out of `logic-stalls-on-runtime-pipeline-compile` (2026-10-13; it was P4 o
 ## References
 
 - `logic-stalls-on-runtime-pipeline-compile` (P1, where the report is described),
-  `ibl-compute-pipelines-created-on-the-logic-thread` (P3), `renderer-cache-pruning` (P2 step 2).
+  `renderer-cache-pruning` (P2 step 2).

@@ -5,7 +5,6 @@ status: in-progress
 priority: unranked
 scope: Graphics/Material (GPURTMaterialData), RT shaders (RTR, RTGI, alpha test, irradiance probes)
 opened: 2026-10-20
-blocked-by: [material-texture-canonical-repack]
 tags: [raytracing, material, texture-packing]
 needs: [ray-tracing]
 ---
@@ -27,6 +26,8 @@ lives in the albedo's A and the data maps share one texture (graphics § 39), RT
 - Any other packed role RT reads gets the same treatment when it is packed: today RT reads albedo, normal, roughness
   / metalness (channels already carried), emission, opacity — none other is packed.
 - The UV transform parity (RT uses the raw `hitUV`) is a separate known gap.
+- No longer blocked (2026-12-20, owner decision after the board audit): `material-texture-canonical-repack` has every
+  lot done and validated on the three OS.
 
 ## References
 

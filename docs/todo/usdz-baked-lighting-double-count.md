@@ -2,7 +2,7 @@
 id: usdz-baked-lighting-double-count
 title: USDZ WorldLobby — suspected double counting of baked lighting
 status: open
-priority: medium
+priority: high
 scope: Scenes/Loaders/USDLoader
 opened: 2026-08-10
 tags: [usd, photometry, measured]

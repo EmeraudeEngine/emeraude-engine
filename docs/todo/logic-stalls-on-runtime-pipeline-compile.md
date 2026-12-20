@@ -1,9 +1,9 @@
 ---
 id: logic-stalls-on-runtime-pipeline-compile
 title: The render thread stalls on every pipeline compiled at first use (P1, warm the scene's pipelines in parallel at load)
-status: open
+status: in-progress
 priority: medium
-scope: Graphics (program generation, Scene render-list walk), Vulkan (GraphicsPipeline, the pipeline cache), Core (render thread, scene loading)
+scope: Graphics (program generation, Scene render-list walk, IBLBaker), Vulkan (GraphicsPipeline, the pipeline cache), Core (render thread, scene loading)
 opened: 2026-10-03
 tags: [macos, moltenvk, pipeline-cache, stall, threads]
 needs: [macos]
@@ -44,14 +44,14 @@ thread.
   <native id> (a pipeline cache HIT / MISS)`. The label is the generator's pass (e.g.
   `RenderableInstanceSpotLightPassFull`). Linux proof: threshold 0, 548 creations on a cold cache, all MISS with valid
   feedback, all under 1 ms. On the M2 the thread IDs matched `sample`'s: 422 creations on render, 22 on main at
-  start-up, 2 on the logic thread (item `ibl-compute-pipelines-created-on-the-logic-thread`).
+  start-up, 2 on the logic thread (P3, folded in here: § P3 below).
 - **P2 step 1 done** (engine `d58de797`, 2026-10-12): the pipeline cache is restored on a worker, the main thread no
   longer freezes 114 s in `vkCreatePipelineCache` on a cold Metal cache — `docs/subsystems/vulkan/18-vkpipelinecache-the-driver-cache-the-engine-now-owns.md`
   § "The asynchronous restore".
 
 The M6 diagnosis proposed four cures (P1-P4); the owner chose P2 first. They are one item each now:
-P1 here; P2 step 2 (pruning the pipeline cache) in `renderer-cache-pruning`; P3
-`ibl-compute-pipelines-created-on-the-logic-thread`; P4 `label-effect-and-compute-pipelines`.
+P1 here; P2 step 2 (pruning the pipeline cache) in `renderer-cache-pruning`; P3 folded back in here (2026-12-20,
+§ P3 below); P4 `label-effect-and-compute-pipelines`.
 
 ## Windows, Intel iGPU (2026-12-19) — what the stall costs a user
 
@@ -87,9 +87,76 @@ The capture times out because no frame is presented (graphics doc 10-9b § frame
 wait because the render thread holds the active scene's shared lock across the compiles (item
 `cold-pipeline-cache-starves-the-console`, with the `sponza` stacks of the main and logic threads).
 
+## macOS, Apple M6 (2026-12-20) — how far the compiles parallelize, and what a scene asks for
+
+Run `2026-12-20-apple-m6-moltenvk-pipeline-compile-concurrency` (the macOS lane, MoltenVK 1.4.2 from ext-deps, a
+standalone Vulkan program: 96 unique pipelines of about 105 ms each, a nonce in every shader keeps the Metal cache cold,
+two repetitions within 2 %):
+
+| Pipeline cache | 1 thread | 2 | 4 | 8 threads |
+|---|---|---|---|---|
+| `VK_NULL_HANDLE` | 10.07 s | 6.22 s | 3.40 s | 2.38 s (4.2×) |
+| one `VkPipelineCache` per thread | 10.38 s | 6.20 s | 3.39 s | 2.41 s (4.3×) |
+| ONE shared cache (the engine today, `Device::pipelineCache()`) | 10.34 s | 5.39 s | 4.80 s | 4.82 s (2.1× cap) |
+
+- The shared cache caps at 2.1×: MoltenVK holds its `_shaderCacheLock` around the SPIR-V → MSL conversion and the
+  library creation (read in upstream `MVKShaderModule.mm`).
+- Metal alone (240 of the engine's own MSL sources, `newLibraryWithSource`): 46.1 s on 1 thread → 11.7 s on 6 (3.9×),
+  flat beyond 6; `maximumConcurrentCompilationTaskCount` = 6, `shouldMaximizeConcurrentCompilation` changes nothing.
+  The Metal compiler service: about 0.09 GB on 1 thread, 0.23 GB on 8.
+- Not measured: an in-engine warm-up on 1 against 8 threads (the engine has none to switch yet).
+
+What a scene requests, read in the code at engine `acc5102a`:
+- `Scene::prepareRenderPassTypes()` gives EVERY lit instance 15 render pass types, whatever lights the scene holds ("the
+  light set is not what this list is keyed on"). Cold M6 counts by label: each of the 15 lit passes 8× in `sponza`,
+  17× in `citadel`; `sponza` has one directional light, so about 13 of the 15 permutations — about 87 % of its 14.6 s
+  — are never drawn.
+- The renderer's program key holds the renderable's NAME: the same material, layout and vertex format never share a
+  program across two renderables.
+- Thread safety in place: `m_programs` and `m_graphicsPipelines` sit under `m_programCachesAccess`, NOT held during the
+  compile; the per-renderable cache and `m_readyTargets` are render-thread state.
+
+## Owner decisions (2026-12-20, asked by the macOS lane, each with its UE5 / Unity equivalent)
+
+1. **Variants: "Selon les lumières"** — the warm-up compiles only the passes of the light types the scene holds; a light
+   type that appears later gets its variants compiled in the background, and meanwhile that light does not light the
+   waiting objects. (Unity's traced variant prewarm, `GraphicsStateCollection`; in UE5's deferred renderer the light
+   type is not a material permutation.)
+2. **A skipped instance: "Rien, ombre comprise"** — an object and its shadow appear together, once every pass of every
+   target it needs is ready: never partial lighting, never a shadow without its object. (UE5
+   `r.PSOPrecache.ProxyCreationWhenPSOReady=1`, delay strategy 0.)
+3. **The load: "Attente plafonnée"** — "Scene loaded" waits for the warm-up up to a cap, the rest goes on asynchronously
+   under rule 2. Estimates, cold on the M6: `sponza` about 0.5 s, `citadel` about 2.5 s. The cap's value (e.g. 10 s) is
+   to be confirmed with the owner with the design.
+4. **Threads: "ThreadPool, plafond pilote"** — the base `ThreadPool`, capped at Metal's
+   `maximumConcurrentCompilationTaskCount` on macOS (6) and at cores − 2 elsewhere; one `VkPipelineCache` per task,
+   merged into the saved blob (as `Device::getPipelineCacheData()` already merges the restored and the live caches);
+   no new thread.
+5. **P3 folded in** ("Fusionner", 2026-12-20): the warm-up also creates the scene-independent pipelines — the IBL
+   baker's two compute pipelines (below), the overlay's and the post-processing's — on a worker at load. Item
+   `ibl-compute-pipelines-created-on-the-logic-thread` is closed into this one.
+
+## P3 — the IBL baker's two compute pipelines on the LOGIC thread (folded in 2026-12-20)
+
+- Two COMPUTE pipelines are created on the logic thread itself, right after "Scene will use environment cubemap …":
+  124 and 144 ms on a macOS M2 (2026-10-03), 88–97 ms on the Mac mini M6 on a cold miss (2026-10-12), reported as "an
+  unlabelled pipeline" by `reportPipelineCreation()` (thread id = the logic thread). On NVIDIA (Linux) under 1 ms.
+- The path (re-read at engine `acc5102a`): `Scene::processLogics()` → `Scene::updateEnvironmentIBL()`
+  (`Scene.lighting.cpp`) → `IBLBaker::bakeEnvironment()` → `IBLBaker::createEnvironmentBindings()` →
+  `IBLBaker::ensureEnvironmentPipelines()` (`Graphics/Compute/IBLBaker.cpp`; `ProbeConvolver` calls it too), which
+  creates `m_prefilterPipeline` and `m_irradiancePipeline` lazily at the first bake. The baker itself is built at
+  renderer initialization (`Renderer::createDefaultResources()`, beside the BRDF LUT bake). Their shaders are fixed
+  sources (`PrefilterShaderSource`, `IrradianceShaderSource`): nothing scene-dependent.
+- Only the pipeline creation moves; the bake's GPU work stays where it is. Proof: macOS with a cold Metal cache, no
+  `Slow pipeline creation` on the logic thread; the IBL output unchanged (the same capture on Linux).
+- Until `label-effect-and-compute-pipelines` is done the two print "an unlabelled pipeline": identify them by the
+  thread id and the preceding "Scene will use environment cubemap" line.
+
 ## What remains
 
-- **Design with the owner** (not started): warm the scene's pipelines IN PARALLEL at load, behind the loading screen
+- **The design** (2026-12-20: the macOS lane writes it on the owner's decisions above — contracts, threads, owners, the
+  cap — and puts it to the owner before any code; `Renderer.cpp` / `Device.cpp` are free, alpha-PA's
+  `renderer-cache-pruning` lands there first). The original intent: warm the scene's pipelines IN PARALLEL at load, behind the loading screen
   (the thread pool), so the render thread finds them ready; as the fallback, an instance whose pipeline is missing at
   first use gets it built ASYNCHRONOUSLY and is skipped until ready, never compiled inline on the render thread.
   The reference engines do both: UE5's PSO precaching (5.1+) requests a component's pipeline states when it is
@@ -122,5 +189,6 @@ wait because the render thread holds the active scene's shared lock across the c
 
 - engine `docs/caution-points.md` § "Fixed: the render thread held an entity's components lock across a pipeline compile".
 - engine `docs/subsystems/vulkan/18-vkpipelinecache-the-driver-cache-the-engine-now-owns.md`.
-- Items `renderer-cache-pruning` (P2 step 2), `ibl-compute-pipelines-created-on-the-logic-thread` (P3),
-  `label-effect-and-compute-pipelines` (P4), `imposter-bake-lit-rig-compiles-on-render-thread`.
+- Items `renderer-cache-pruning` (P2 step 2), `label-effect-and-compute-pipelines` (P4),
+  `imposter-bake-lit-rig-compiles-on-render-thread`.
+- Runs `2026-12-20-apple-m6-moltenvk-pipeline-compile-concurrency`.

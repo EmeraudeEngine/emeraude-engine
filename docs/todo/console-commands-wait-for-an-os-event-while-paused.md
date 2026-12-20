@@ -6,7 +6,6 @@ priority: high
 scope: Console/RemoteListener, Console/MCP, Core
 opened: 2026-11-15
 tags: [console, mcp, main-loop, verification]
-needs: [person]
 ---
 
 # While the engine is paused, a remote-console or MCP command waits for the next OS event
@@ -31,7 +30,8 @@ Read from the code only: not reproduced at runtime. Re-read at engine acc5102a (
 
 A pause does not need the keyboard: the console's `keyPress` command reaches Core-level bindings, and
 `Core::onKeyPress()` pauses on `KeyPause` (GLFW 284). Only the "with mouse motion" half of the reproduction needs
-someone at the machine.
+someone at the machine (owner decision 2026-12-20: `needs: [person]` dropped; the console pauses the engine itself,
+so the measurement without mouse motion needs no one).
 
 ## What remains
 

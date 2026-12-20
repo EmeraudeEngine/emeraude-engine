@@ -31,8 +31,9 @@ of the engine. The base's sweep is in its own item.
   proven harmless (the reason written in its topic doc).
 - The three rows "to judge" (the owner): `RenderTargetAccessList`, the unload passes, `getFirstElementNamed()`; and
   the random resource pick (its own item `random-resource-pick-follows-an-unordered-map`).
-- The other OS on the materials: the Windows peer compares its generated GLSL of DamagedHelmet with Linux's (MSVC's
-  enumeration hash is the one that parted the walk); then the three OS on the city replay of these heads.
+- ~~The other OS on the materials~~ DONE 2026-12-20 (run `2026-12-20-multi-tie-order-three-os`): Windows generates
+  Linux's 37 shaders of DamagedHelmet byte for byte (with the same post-processing keys), and the city replay gives the
+  same physics digests on all 1162 common cycles on Linux, Windows and macOS.
 
 ## Sweep of `src/` — state on 2026-12-20
 

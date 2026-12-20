@@ -78,7 +78,7 @@ what the engine knows. Options, back to the owner with the step-1 numbers:
   costs about a cold compile anyway).
 
 The render-thread side of the same diagnosis is `logic-stalls-on-runtime-pipeline-compile` (P1); the other two cures
-are `ibl-compute-pipelines-created-on-the-logic-thread` (P3) and `label-effect-and-compute-pipelines` (P4).
+are P3 (folded into `logic-stalls-on-runtime-pipeline-compile` on 2026-12-20) and `label-effect-and-compute-pipelines` (P4).
 
 ## Note — not an item
 
