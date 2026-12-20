@@ -27,6 +27,9 @@ Optional software frame rate limiter for precise FPS control.
   29.93-30.07 / 47.92-48.12 / 59.93-60.07 over 3 launches, the render thread at priority 97R in `ps -M`, 0 VUID (run
   `docs/rundb/2026-12-20-apple-m6-frame-rate-limiter-absolute-deadline.md`). Linux (RTX 3070 Ti, window-less): 29.94-30.07
   / 47.91-47.96 / 59.87-60.06, as before the change (run `docs/rundb/2026-12-20-rtx-3070-ti-frame-rate-limiter-absolute-deadline.md`).
+  Windows on a window: the Intel iGPU, FIFO only at 165 Hz, 29.94-30.06 at 30 (22.0 with the relative deadline: 1/30 s
+  is 5.5 vertical blanks there) and NVIDIA MAILBOX on the limit too (run
+  `docs/rundb/2026-12-20-multi-frame-rate-limiter-windows-on-a-window.md`).
 - The deadline is split into whole seconds and a remainder (`N / limit` s + `(N % limit) × 1e9 / limit` ns): `N × 1e9`
   would wrap 64 bits after 1.8e10 frames (213 days at 1000 FPS); the split is exact for 292 years.
 - Parity: Unreal Engine 5 (`t.MaxFPS`: a sleep, then a short spin) and Unity (`Application.targetFrameRate`) pace the

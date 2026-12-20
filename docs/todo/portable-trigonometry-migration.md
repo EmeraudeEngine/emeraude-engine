@@ -1,6 +1,6 @@
 ---
 id: portable-trigonometry-migration
-title: Route the remaining direct trigonometric calls of emeraude-engine through the Math wrappers
+title: Route the remaining direct trigonometric, exponential, logarithm and power calls of emeraude-engine through the Math wrappers
 status: open
 priority: unranked
 scope: src/Graphics, src/Scenes, src/Animations
@@ -8,7 +8,7 @@ opened: 2026-12-18
 tags: [determinism, floating-point, math, gate]
 ---
 
-# Route the remaining direct trigonometric calls of emeraude-engine through the Math wrappers
+# Route the remaining direct trigonometric, exponential, logarithm and power calls of emeraude-engine through the Math wrappers
 
 ## Why
 
@@ -21,40 +21,24 @@ the replay testbed proves); the files below were frozen as found, in projet-alph
 by the gate step `portable-math` (projet-alpha `tools/gate/gate.py`, in the `commit` profile): a new direct call fails the
 gate, an entry's count only goes DOWN.
 
+## Since 2026-12-20: the exponentials, logarithms and powers too
+
+Owner decision 2026-12-20 ("Étendre l'item trigo"): this item also owns the direct `std::exp` / `exp2` / `log` / `log2`
+/ `log10` / `pow` / `tanh` calls, routed through `Math::exponential()` / `exponential2()` / `logarithm()` /
+`logarithm2()` / `logarithm10()` / `power()` / `hyperbolicTangent()` (emeraude-base, the same day: CORE-MATH's binary32
+functions; MSVC's UCRT is not correctly rounded on any of them, emeraude-base run
+`2026-12-20-i7-13850hx-msvc-ucrt-exp-log-pow`). The gate's `portable-math` step counts them since that day; their
+entries carry this item's name. UE5 and Unity call the platform's libm on the CPU: neither gives these bits across OS. Read on 2026-12-20, none of the exponential sites reaches the physics today: `getAngularDragFactor()`'s one caller
+(`MovableTrait`) passes `WorldPhysicsUpdateCycleDurationS` as the time step, an exponent of exactly 1;
+`getStandardPressure()` and `getAirDensity()` have no caller; `Scene`'s `pow` gains are audio.
+
 ## What remains
 
-Migrate each file (a `double` stays a `double`: the wrappers send it to the standard library), then lower or remove its
-allow-list entry in projet-alpha's `tools/gate/portable-math-allowlist.txt` in the same change:
-
-- `src/Animations/FlameFlicker.cpp` — 3 line(s)
-- `src/Animations/LampFlicker.cpp` — 2 line(s)
-- `src/Graphics/CubemapMovieResource.cpp` — 6 line(s)
-- `src/Graphics/CubemapResource.cpp` — 4 line(s)
-- `src/Graphics/IrradianceProbeVolume.cpp` — 4 line(s)
-- `src/Graphics/Material/StandardResource.cpp` — 2 line(s)
-- `src/Graphics/MoonSurfacePhotometry.cpp` — 11 line(s)
-- `src/Graphics/MovieResource.cpp` — 2 line(s)
-- `src/Graphics/OceanWaves.cpp` — 4 line(s)
-- `src/Graphics/Photometry.hpp` — 1 line(s)
-- `src/Graphics/SkyAtmosphere.cpp` — 6 line(s)
-- `src/Graphics/SkyEnvironment.cpp` — 2 line(s)
-- `src/Graphics/StarCatalogueResource.cpp` — 3 line(s)
-- `src/Graphics/ViewMatricesInterface.cpp` — 1 line(s)
-- `src/Scenes/Component/Camera.cpp` — 1 line(s)
-- `src/Scenes/Component/CelestialClock.cpp` — 3 line(s)
-- `src/Scenes/Component/SpotLight.cpp` — 4 line(s)
-- `src/Scenes/Component/SpotLight.hpp` — 1 line(s)
-- `src/Scenes/Editor/Gizmo/Abstract.cpp` — 1 line(s)
-- `src/Scenes/Editor/Manager.cpp` — 1 line(s)
-- `src/Scenes/EffectsToolkit/CameraPresets.cpp` — 1 line(s)
-- `src/Scenes/Loaders/WADParser.cpp` — 1 line(s)
-- `src/Scenes/OrbitController.cpp` — 4 line(s)
-- `src/Scenes/Scene.lighting.cpp` — 1 line(s)
-- `src/Scenes/Scene.rendering.cpp` — 1 line(s)
-- `src/Scenes/Viewers/ImageViewer.cpp` — 1 line(s)
-- `src/Scenes/Viewers/ModelViewer.cpp` — 1 line(s)
-
-72 lines in 27 files on 2026-12-18.
+Migrate each file (a `double` stays a `double`: the wrappers send it to the standard library; a structural square or
+cube is a multiplication, never a `pow()`), then lower or remove its entry in projet-alpha's
+`tools/gate/portable-math-allowlist.txt` in the same change. The allow-list is the authoritative list, file by file
+with its count: 54 files, 145 lines for emeraude-engine on 2026-12-20 (trigonometry and the exponential family
+together).
 
 ## ⚠️ Traps
 

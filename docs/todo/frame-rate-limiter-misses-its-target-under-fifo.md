@@ -6,7 +6,7 @@ priority: high
 scope: Graphics/Renderer (applyFrameRateLimit)
 opened: 2026-10-14
 tags: [renderer, pacing, macos, windows, defect]
-needs: [windows]
+needs: [linux]
 ---
 
 # FrameRateLimit misses its target under FIFO (macOS 26, Windows Intel 22 for 30): the software limiter is relative to the frame start
@@ -41,8 +41,9 @@ rule. Result: 30.0 / 48.0 / 60.0 over three launches, 0 VUID. Graphics doc `07-7
 
 ## What remains
 
-- **Windows** (next): the Intel iGPU, FIFO only, 165 Hz, bare menu and a scene, `FrameRateLimit = 30` (was 22.0), and
-  NVIDIA MAILBOX (was 30.0) — the absolute deadline is on every OS.
+- **Windows**: done 2026-12-20 on a window — Intel FIFO 165 Hz 29.94-30.06 at 30 (was 22.0) and 59.81-60.05 at 60 on
+  the bare menu; NVIDIA MAILBOX 29.96-30.12 / 59.92-60.08; `sky-lab` at 60 on the Intel stops at its GPU ceiling (45.6
+  unlimited); 0 VUID (run `2026-12-20-multi-frame-rate-limiter-windows-on-a-window`).
 - **Linux**: window-less, measured 2026-12-20 with the absolute deadline: 29.94-30.07 / 47.91-47.96 / 59.87-60.06 at
   30 / 48 / 60 (RTX 3070 Ti, 0 VUID; run `2026-12-20-rtx-3070-ti-frame-rate-limiter-absolute-deadline`). Left: FIFO
   and MAILBOX on a window (30 / 60).

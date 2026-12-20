@@ -73,7 +73,6 @@
 #include "Graphics/Types.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Helpers.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Base.hpp"
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/TextureName.hpp"
@@ -1926,8 +1925,8 @@ namespace EmEn::Graphics::Material
 		/* NOTE: Starts at 1 because there is the UBO in the first place. */
 		uint32_t nextBinding = 1;
 
-		/* NOTE: Walked in ComponentType order, never in the unordered_map's: the bindings, the layout and the
-		 * generated code must not depend on the hash table's iteration order. */
+		/* NOTE: Walked in ComponentType order (m_components is a std::map since 2026-12-20; this loop already kept that
+		 * order before): the bindings, the layout and the generated code never depend on a container's walk. */
 		for ( size_t typeIndex = 0; typeIndex < MaxTextureBindings; ++typeIndex )
 		{
 			const auto componentType = static_cast< ComponentType >(typeIndex);
@@ -2990,7 +2989,7 @@ namespace EmEn::Graphics::Material
 			usages.push_back({textureComponent->textureResource(), componentType, textureComponent->binding(), textureComponent->sourceChannel()});
 		}
 
-		/* NOTE: m_components is an unordered_map: sort for a stable report. */
+		/* NOTE: Sorted by binding for the report (m_components walks in ComponentType order). */
 		std::ranges::sort(usages, std::ranges::less{}, &TextureUsage::binding);
 
 		return usages;

@@ -53,6 +53,7 @@
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
 #include "PixelFactory/Color.hpp"
+#include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractLightEmitter.hpp"
 #include "ThreadSafety.hpp"
 #include "Vulkan/DescriptorSet.hpp"

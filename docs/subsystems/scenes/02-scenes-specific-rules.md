@@ -393,7 +393,8 @@ float influenceStrength(const Vector<3,float>& worldPosition);
 ```
 
 **How modifiers work:**
-1. `Scene::forEachModifiers()` iterates all modifiers
+1. `Scene::forEachModifiers()` iterates all modifiers, in a stable order (entity `creationNumber()`, then the
+   modifier's `linkOrdinal()`: the forces are summed in that order, so it may never follow an address; 2026-12-20)
 2. For entities: calls `modifier->getForceAppliedTo(*this)` - entity passed directly
 3. For particles: calls `modifier->getForceAppliedTo(worldCoordinates, m_size * 0.5F)` - radius passed
 4. Modifier internally dispatches to correct `influenceStrength()` overload

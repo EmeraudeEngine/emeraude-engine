@@ -27,7 +27,10 @@
 #include "Abstract.hpp"
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "CoreTypes.hpp"
+#include "Graphics/RenderableInstance/Abstract.hpp"
+#include "Physics/MovableTrait.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Scene.hpp"
 #include "Tracer.hpp"

@@ -37,10 +37,10 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <stop_token>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -2406,7 +2406,11 @@ namespace EmEn::Graphics::Material
 			static constexpr size_t MaxTextureBindings{static_cast< size_t >(ComponentType::SheenRoughness) + 1};
 
 			Physics::PhysicalMaterial m_physicalMaterial;
-			std::unordered_map< ComponentType, std::unique_ptr< Component::Interface > > m_components;
+			/* NOTE: A std::map, walked in ComponentType order on every OS (owner decision 2026-12-20). An unordered_map's walk
+			 * followed std::hash< ComponentType >: the identity in libstdc++ and libc++, FNV-1a over the bytes in MSVC's
+			 * STL. It decided which map kept its UVW transform past UVWTransformSlots, which animated map frameCount()
+			 * answered, and the order of the generated GLSL declarations (item results-that-depend-on-a-tie-order). */
+			std::map< ComponentType, std::unique_ptr< Component::Interface > > m_components;
 			/** @brief The components declared by their source, in the JSON definition format, until the load finishes (L5). */
 			Json::Value m_declaredSources{Json::objectValue};
 			Base::StaticVector< TextureBinding, MaxTextureBindings > m_textureBindings;

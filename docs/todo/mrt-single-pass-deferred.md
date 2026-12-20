@@ -117,8 +117,9 @@ for shadowed / projected lights and for translucent lists.
 Sponza (RTX 3070 Ti, 2880×1620): `ScenePass` 45.5 → 13.8 ms (resolve 0.64 ms), frame 111 → 80 ms,
 0 VUID; night fidelity and its decomposition in the reference doc. A/B: `setDeferredPunctualLights`.
 
-The eligibility gate is `Scenes::LightSet::isDeferredPunctualLight()` (`src/Scenes/LightSet.hpp`): enabled,
-no colour projection, no active shadow; the resolve applies it to point and spot lights only
+The eligibility gate is `Scenes::LightSet::isDeferredPunctualLight()` (`src/Scenes/LightSet.hpp`): enabled in the
+frame's slot, a colour projection only when the resolve can sample it (a spot's picture, a point light's still cubemap:
+since 2026-11-22; before, no projection at all), no active shadow; the resolve applies it to point and spot lights only
 (`DeferredLightResolve::prepare()`, its point-light and spot-light loops, `src/Graphics/DeferredLightResolve.cpp`).
 
 What remains, in order:

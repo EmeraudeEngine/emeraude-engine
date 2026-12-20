@@ -4457,7 +4457,9 @@ renderer's master switch) and every lit instance failed to compile its ambient p
 swapchain: `'viewMatrix' : no such field in structure 'pcMatrices'`, 132 failures in one run. Then
 `[Warning][AbstractEntity] Removing automatically a component from entity 'Building…'`: the failure
 latched the instances broken and their `Visual` components were DELETED — pressing KeyPad4 again
-brought the post-processing back, not the city (item `program-failure-destroys-visual`).
+brought the post-processing back, not the city. Since 2026-11-15 (`ea6ea425`) a failed program refuses its
+instance for that render target only and never removes a component: `docs/subsystems/graphics/04-4-caching-architecture.md`
+§ A failed program refuses its instance for ONE render target.
 
 **Cause:** since `52f642f9` (2026-09-22, double-sided normals turned toward the viewer) the LIT
 ambient pass always synthesizes `NormalViewSpace`/`PositionViewSpace`, i.e. `svModelViewMatrix`. But
@@ -10033,7 +10035,9 @@ A `std::set< std::shared_ptr< T > >` walks in address order, a `std::unordered_s
 heap's: anything decided by that walk — which lights pass a budget at an equal rank, the order of equal keys in a
 render list — changes between launches and OS. The stable identity of a component is (entity `creationNumber()`,
 component `linkOrdinal()`), as `Component::LinkOrder`; an entity's alone is its `creationNumber()`. Fixed in `LightSet`
-and `Scene::gatherRenderingCandidates()`; the sweep and what stays open: item `results-that-depend-on-a-tie-order`.
+and `Scene::gatherRenderingCandidates()`; the sweep and what stays open: item `results-that-depend-on-a-tie-order`. The
+orders the standard library itself leaves open (an unstable sort's ties, a walk of an unordered container) and the base's
+rule (a total order, ties broken by an index): emeraude-base `docs/subsystems/source-tree/36-orders-the-standard-leaves-open.md`.
 
 ### ⚠️ A comparator that reads a component's parent entity requires the component to leave the container BEFORE its entity dies
 
@@ -10042,3 +10046,16 @@ and `Scene::gatherRenderingCandidates()`; the sweep and what stays open: item `r
 (`Node::destroyTree()` and the scene's static entity removal clear the components first, each unlink notifies); a
 container filled any other way must remove its components before their entity is destroyed.
 `component-builder-pattern.md` § The link ordinal.
+
+### ⚠️ An `unordered_map` keyed by an ENUM walks in another order on Windows; one keyed by `const char *` follows the linker
+
+`std::hash` of an enumeration is the identity in libstdc++ and libc++, but FNV-1a over the bytes in MSVC's STL: the same
+`unordered_map< ComponentType, … >` walks in one order on Linux and macOS and in another on Windows.
+`StandardResource::m_components` decided by that walk which map kept its UVW transform past the slots, which animated map
+`frameCount()` answered, and the order of the generated GLSL declarations (hence the SPIR-V). And `std::hash< const char * >`
+hashes the POINTER: Saphir's structure declarations, keyed by string literals, came out in the order of the literals'
+addresses — another order per build and per OS, two equal names at two addresses being two keys. Both fixed on
+2026-12-20 (a `std::map` by `ComponentType`; a vector in declaration order, names compared by their characters). Rule:
+a walk that emits text, assigns slots or picks "the first" never walks an unordered container; a string key is never a
+pointer. Scene modifiers likewise: `Scene::m_modifiers` is keyed by `ModifierKey` (creation number, link ordinal), since
+`forEachModifiers()` sums forces in its order.

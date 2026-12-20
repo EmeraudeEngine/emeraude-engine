@@ -251,6 +251,11 @@ The GLSL struct is generated to match this layout exactly.
 > ⚠️ The UV transform table has **four** slots (the identity + three distinct transforms, which covers
 > every one of 1347 measured materials) and serves every ComponentType since 2026-09-14; a material
 > declaring more distinct transforms falls back to the identity for the surplus and says so once.
+> WHICH components keep their transform is decided by walking `StandardResource::m_components` in
+> `ComponentType` order (a `std::map` since 2026-12-20): the same on the three OS. It was an
+> `unordered_map`, whose walk differs on Windows (MSVC hashes an enumeration with FNV-1a, libstdc++ and
+> libc++ with the identity) — the same walk also picks the animated map `frameCount()` answers and the
+> order of the generated GLSL declarations (`caution-points.md` § An `unordered_map` keyed by an ENUM).
 
 > [!CAUTION]
 > **Slots 32-37 (the KHR_materials_volume group) carry ENGINE defaults that are NOT glTF's.**

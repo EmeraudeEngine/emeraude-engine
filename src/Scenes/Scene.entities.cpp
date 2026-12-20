@@ -65,6 +65,7 @@
 #include "Scenes/BindlessTextureSet.hpp"
 #include "Scenes/CloudSet.hpp"
 #include "Scenes/Component/Abstract.hpp"
+#include "Scenes/Component/AbstractModifier.hpp"
 #include "Scenes/Component/Camera.hpp" // IWYU pragma: keep (shared_ptr< Component::Camera > converts to its AVConsole base: the complete type)
 #include "Scenes/Component/CelestialClock.hpp"
 #include "Scenes/Component/CloudVolume.hpp" // IWYU pragma: keep (shared_ptr< Component::CloudVolume > converts to its base: the complete type)
@@ -86,7 +87,6 @@ namespace EmEn::Base
 
 namespace EmEn::Scenes::Component
 {
-	class AbstractModifier;
 	class LineLight;
 	class PointLight;
 	class SpotLight;
@@ -96,6 +96,23 @@ namespace EmEn::Scenes
 {
 	using namespace Base;
 	using namespace Base::Math;
+
+	namespace
+	{
+		/**
+		 * @brief Returns a modifier's key in the scene's modifier list (ModifierKey).
+		 * @pre The modifier is linked to its entity: AbstractEntity::linkComponent() gave it its link ordinal before the
+		 * ModifierCreated notification.
+		 * @param modifier A reference to a modifier.
+		 * @return ModifierKey
+		 */
+		[[nodiscard]]
+		ModifierKey
+		modifierKey (const Component::AbstractModifier & modifier) noexcept
+		{
+			return {.entityCreationNumber = modifier.parentEntity().creationNumber(), .linkOrdinal = modifier.linkOrdinal()};
+		}
+	}
 
 	std::shared_ptr< Node >
 	Scene::findNode (const std::string & nodeName) const noexcept
@@ -656,16 +673,23 @@ namespace EmEn::Scenes
 		switch ( notificationCode )
 		{
 			case AbstractEntity::ModifierCreated :
-				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::AbstractModifier > >(data, ClassId) )
+				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::AbstractModifier > >(data, ClassId); payload != nullptr && *payload != nullptr )
 				{
-					m_modifiers.emplace(*payload);
+					if ( !m_modifiers.try_emplace(modifierKey(**payload), *payload).second ) [[unlikely]]
+					{
+						TraceError{ClassId} << "The modifier '" << (*payload)->name() << "' of entity '" << (*payload)->parentEntity().name() << "' has the key of another modifier: not listed !";
+					}
 				}
 				return true;
 
 			case AbstractEntity::ModifierDestroyed :
-				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::AbstractModifier > >(data, ClassId) )
+				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::AbstractModifier > >(data, ClassId); payload != nullptr && *payload != nullptr )
 				{
-					m_modifiers.erase(*payload);
+					/* NOTE: Only this modifier's entry: a key held by another one (the error above) stays. */
+					if ( const auto entry = m_modifiers.find(modifierKey(**payload)); entry != m_modifiers.end() && entry->second.lock() == *payload )
+					{
+						m_modifiers.erase(entry);
+					}
 				}
 
 				return true;

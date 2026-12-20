@@ -35,6 +35,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -295,16 +296,36 @@ namespace EmEn::Scenes
 	using RenderTargetAccessList = std::set< std::weak_ptr< Graphics::RenderTarget::Abstract >, std::owner_less<> >;
 
 	/**
+	 * @brief A scene modifier's place in the stable component order (Component::LinkOrder): its entity's creation number,
+	 * then its link ordinal in that entity. The same on every run and OS, where an address is not; it never changes while
+	 * the modifier is linked.
+	 */
+	struct ModifierKey final
+	{
+		/** @brief AbstractEntity::creationNumber() of the modifier's entity. */
+		uint64_t entityCreationNumber{0};
+		/** @brief Component::Abstract::linkOrdinal() of the modifier. */
+		uint32_t linkOrdinal{0};
+
+		[[nodiscard]]
+		auto operator<=> (const ModifierKey &) const noexcept = default;
+	};
+
+	/**
 	 * @brief Unique non-owner list of scene modifiers for faster access.
 	 *
 	 * Modifiers are components that apply forces or effects to entities
 	 * (gravity wells, wind zones, etc.). This list provides O(log n) access
 	 * for applying modifiers during physics simulation.
 	 *
+	 * @note Keyed by ModifierKey, never by address: forEachModifiers() sums the modifiers' forces in this order, and a
+	 * float sum in heap order gave a body pushed by two modifiers other bits from one run to the next (owner decision
+	 * 2026-12-20, item results-that-depend-on-a-tie-order). A weak_ptr cannot be the key itself: an expired one has no
+	 * entity to compare.
 	 * @see forEachModifiers() Iterates all active modifiers.
 	 * @see Component::AbstractModifier For the modifier interface.
 	 */
-	using ModifierAccessList = std::set< std::weak_ptr< Component::AbstractModifier >, std::owner_less<> >;
+	using ModifierAccessList = std::map< ModifierKey, std::weak_ptr< Component::AbstractModifier > >;
 
 	/**
 	 * @brief Main container class that manages a complete 3D scene with entities, rendering, physics and audio.
@@ -1493,7 +1514,8 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Iterates all scene modifiers (force fields, wind zones, etc.).
 			 *
-			 * Automatically locks weak_ptr and skips expired modifiers.
+			 * Automatically locks weak_ptr and skips expired modifiers. The order is ModifierKey's: the same on every run
+			 * and OS, so the forces a body receives are summed in the same order.
 			 *
 			 * @tparam function_t Callable with signature: void(const AbstractModifier&)
 			 * @param process Callback receiving each valid modifier.
@@ -1505,9 +1527,9 @@ namespace EmEn::Scenes
 			forEachModifiers (function_t && process) const noexcept
 				requires (std::is_invocable_v< function_t, const Component::AbstractModifier & >)
 			{
-				for ( const auto & modifierWeak : m_modifiers )
+				for ( const auto & entry : m_modifiers )
 				{
-					if ( const auto modifier = modifierWeak.lock() )
+					if ( const auto modifier = entry.second.lock() )
 					{
 						/* NOTE: called once per modifier: never forwarded. */
 						process(*modifier);

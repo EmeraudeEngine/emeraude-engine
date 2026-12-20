@@ -33,11 +33,33 @@ Two shapes of it, both of which pruning must cover:
 Both were cleared by passing the switch by hand, which is exactly what a mechanism should make
 unnecessary.
 
+## Owner decisions
+
+2026-12-19 (UE5 versions its DDC keys and deletes the files unused for N days; Unity bounds its caches by LRU):
+- **"Tampon + LRU + âge"**: a schema stamp per directory (a missing or wrong stamp empties it), a use stamp touched on
+  every hit, then pruning by age and by LRU;
+- **"Au démarrage, en tâche de fond"**: one sweep at startup, on a thread the Renderer owns, never on a frame;
+- **"Primitive dans la base"**: the mechanism is emeraude-base's (`IO/CacheDirectory.hpp`), the engine only calls it;
+- **"Un budget commun"**: the texture cache and the SPIR-V cache share ONE size budget (`Core/Cache/MaxSizeGiB`,
+  10 GiB) and one age limit (`Core/Cache/MaxUnusedDays`, 30); 0 = no limit;
+- **"Tout vider"**: an absent or wrong stamp empties the directory;
+- **"Pipeline cache et downloads hors lot"**: the `VkPipelineCache` (an opaque blob, below) and the download cache are
+  not part of this lot.
+
+2026-12-20: **"Cache coupé pour la session"** — when `ensureCacheSchema()` fails on a directory (disk full, not
+writable, the stamp cannot be written), that cache is disabled until the next launch, with a warning: no entry of an
+unknown schema is ever read (UE5 disables its local DDC the same way and goes on without it).
+
 ## What remains
 
-- [ ] **One** mechanism for every `~/.cache/<app>/` renderer directory (age / total size / stale
-  format version), not one per cache.
-- [ ] The `VkPipelineCache` too — next section (its own constraints, to bring back to the owner).
+- [x] The base primitive: emeraude-base `IO/CacheDirectory.hpp` (`ensureCacheSchema()`, `touchCacheEntry()`,
+  `pruneCacheDirectories()`), develop b76acf0, source-tree doc 37.
+- [ ] The engine side: `ensureCacheSchema()` on the texture cache and the SPIR-V cache before their first use (a
+  failure disables that cache for the session); `touchCacheEntry()` on every hit (`TextureCache::tryLoad()`,
+  `ShaderManager::checkBinaryFromCache()`); a vanished entry is a silent miss and leaves the index; one startup sweep
+  on a `Base::Thread` the Renderer owns, under the two settings above; a report line; the rundb of the first sweep
+  on the Linux workstation (the 6.8 GB of orphaned texture entries).
+- [ ] The `VkPipelineCache` — next section: moved to its own item when this lot closes.
 
 ## The pipeline cache (P2 step 2 of the M6 diagnosis, folded in 2026-10-13)
 

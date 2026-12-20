@@ -34,7 +34,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <cstddef>
 #include <memory>
 #include <span>
 #include <string>
@@ -47,17 +46,20 @@
 #include "Animations/AnimatableInterface.hpp"
 
 /* Local inclusions for usages. */
-#include "CoreTypes.hpp"
+#include "Hash/FNV1a.hpp"
+#include "json/json.h"
+#include "Math/CartesianFrame.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Vector.hpp"
+#include "Physics/BodyPhysicalProperties.hpp"
 #include "PixelFactory/Color.hpp"
-#include "Physics/MovableTrait.hpp"
-#include "json/json.h"
 
 /* Forward declarations. */
 namespace EmEn
 {
+	struct EngineContext;
+
 	namespace Graphics
 	{
 		namespace Renderable

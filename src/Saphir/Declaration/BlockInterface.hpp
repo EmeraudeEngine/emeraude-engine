@@ -27,12 +27,16 @@
 #pragma once
 
 /* STL inclusions. */
-#include <unordered_map>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
 
 /* Local inclusions for inheritances. */
 #include "Interface.hpp"
 
 /* Local inclusions for usages. */
+#include "Saphir/Keys.hpp"
 #include "Structure.hpp"
 
 namespace EmEn::Saphir::Declaration
@@ -112,11 +116,12 @@ namespace EmEn::Saphir::Declaration
 			}
 
 			/**
-			 * @brief Returns a list of structure in use in this block.
-			 * @return const std::unordered_map< Key, Structure > &
+			 * @brief Returns the structures in use in this block, in DECLARATION order (addStructureDeclaration()): a
+			 * structure that uses another is declared after it, so the emitted GLSL compiles in that order.
+			 * @return const std::vector< std::pair< std::string, Structure > > &
 			 */
 			[[nodiscard]]
-			const std::unordered_map< Key, Structure > &
+			const std::vector< std::pair< std::string, Structure > > &
 			structureDeclaration () const noexcept
 			{
 				return m_structureDeclarations;
@@ -140,8 +145,8 @@ namespace EmEn::Saphir::Declaration
 			}
 
 			/**
-			 * @brief Adds a structure declaration in use in this block.
-			 * @param name A C-string to set the name of the structure.
+			 * @brief Adds a structure declaration in use in this block, after the ones already declared.
+			 * @param name A C-string to set the name of the structure. Compared by its characters, never by its address.
 			 * @param structure A reference to a structure.
 			 * @return bool
 			 */
@@ -152,6 +157,10 @@ namespace EmEn::Saphir::Declaration
 			Key m_name;
 			std::string m_instanceName;
 			uint32_t m_arraySize;
-			std::unordered_map< Key, Structure > m_structureDeclarations;
+			/* NOTE: A vector in declaration order, never an unordered_map keyed by the name's ADDRESS: that walk followed the
+			 * string literals' addresses, another order per build and per OS, and a structure using another one compiled
+			 * or not by that order (owner decision 2026-12-20, item results-that-depend-on-a-tie-order). Few entries:
+			 * the duplicate check is a linear search. */
+			std::vector< std::pair< std::string, Structure > > m_structureDeclarations;
 	};
 }

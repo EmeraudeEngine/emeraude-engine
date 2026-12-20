@@ -26,7 +26,13 @@
 
 #include "BlockInterface.hpp"
 
+/* STL inclusions. */
+#include <algorithm>
+#include <string_view>
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
+#include "Saphir/Declaration/Structure.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Saphir::Declaration
@@ -36,14 +42,23 @@ namespace EmEn::Saphir::Declaration
 	bool
 	BlockInterface::addStructureDeclaration (Key name, const Structure & structure) noexcept
 	{
-		if ( m_structureDeclarations.contains(name) )
+		if ( name == nullptr ) [[unlikely]]
+		{
+			TraceError{"BlockInterface"} << "A structure declaration needs a name !";
+
+			return false;
+		}
+
+		const std::string_view nameView{name};
+
+		if ( std::ranges::any_of(m_structureDeclarations, [nameView] (const auto & declaration) { return declaration.first == nameView; }) )
 		{
 			TraceError{"BlockInterface"} << "This block interface has already declared a structure named '" << name << "' !";
 
 			return false;
 		}
 
-		m_structureDeclarations.emplace(name, structure);
+		m_structureDeclarations.emplace_back(std::string{nameView}, structure);
 
 		return true;
 	}

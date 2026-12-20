@@ -467,6 +467,13 @@ uniformBlock.addArrayMember(structure, 6);
 
 **Key insight:** Structure's instance name is metadata for member naming, NOT part of struct declaration output.
 
+**Declaration order (2026-12-20):** a block (`BlockInterface`: uniform, storage, push-constant, input and output
+blocks) emits its `struct` declarations in the order they were ADDED (`structureDeclaration()` is a vector of
+(name, structure) pairs), so a structure that uses another is declared after it, the same text on every OS and build.
+A second structure of the same NAME (compared by its characters) is refused. It was an `unordered_map` keyed by the
+name's `const char *`: the order of the string literals' addresses, another one per build and per OS
+(`caution-points.md` § An `unordered_map` keyed by an ENUM walks in another order on Windows).
+
 ### Variable Access Helpers
 
 Saphir provides helper functions to generate correct GLSL variable access patterns:

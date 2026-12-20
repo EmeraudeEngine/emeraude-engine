@@ -44,9 +44,9 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
 #include "Graphics/Frustum.hpp"
-#include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/SceneRenderTarget.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
@@ -57,6 +57,7 @@
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
+#include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractLightEmitter.hpp"
 #include "Scenes/Component/PointLight.hpp"
 #include "Scenes/Component/SpotLight.hpp"

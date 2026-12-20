@@ -406,6 +406,8 @@ bool intersectsX = localPos[X] + halfExtentX >= -m_xSize && localPos[X] - halfEx
 
 ### Performance Note
 
-Currently, modifiers are stored in a flat set (`m_modifiers`) and iterated for every entity each frame. This is O(entities × modifiers).
+Currently, modifiers are stored in one ordered map (`m_modifiers`, keyed by `ModifierKey`: the entity's
+`creationNumber()`, then the modifier's `linkOrdinal()`; a stable order since 2026-12-20, as the forces are summed in it)
+and iterated for every entity each frame. This is O(entities × modifiers).
 
 **Future optimization:** Integrate modifiers into the physics octree for O(log n) spatial queries, similar to entity collision detection.
