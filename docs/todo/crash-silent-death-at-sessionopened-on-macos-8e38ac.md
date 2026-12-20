@@ -57,7 +57,32 @@ Archives:
 
 ## Triage (2026-11-10)
 
-- **Owner**: the engine, like its Windows and Linux siblings (`476d7f`, `c91e92`). 1 machine, 8.0.3.
+- **Owner**: the engine, like its Windows and Linux siblings (`476d7f`, `c91e92`). 1 machine, 8.0.3. **Superseded on
+  2026-12-20**, below.
+
+## Re-triage (2026-12-20): the downstream application
+
+Owner decision 2026-12-20 ("Vers l'app aval"): the owner of this death is the downstream application; the engine does
+not change for it.
+
+- **Code audit** (the macOS peer, engine 75366da6): `*** Core level created ***` is the LAST line of
+  `Core::initializeBaseLevel()`, which the `Core` constructor runs. After it, the engine runs nothing until the
+  application calls `Core::run()`, whose first steps (`onBeforeCoreSecondaryServicesInitialization()`,
+  `initializeCoreLevel()`: the window, the Vulkan device) left no line, and the selected GPU is unknown. The lines after
+  the engine's are the application's own (its embedded browser's preference callbacks): the death is in the
+  application's start-up, between the `Core` constructor and `run()`.
+- **The archives** (the downstream application's crash-report mirror, read 2026-12-20):
+  - all 4 sessions ran the application bundle straight from its mounted install disk image (`/Volumes/…`), not from
+    an installed copy;
+  - that is 4 of the 5 macOS deaths at SessionOpened in the mirror, while only about 28 of the ~212 macOS sessions it
+    holds ran from a disk image;
+  - no archive holds a system crash report (`.ips`), and the only `minidumps` field is empty, which points to a
+    voluntary exit or a kill rather than a signal;
+  - no report since 8.0.5.
+- The asynchronous journal may have lost the very last lines (item `tracer-loses-its-last-lines-at-a-silent-death`):
+  the ORDER of the lines kept still holds.
+- The full story, the application's own names included, lives in the downstream application's repository. This item
+  closes once that repository has taken it.
 
 ## Journal read (2026-11-11, 1 of 1, 8.0.3)
 
