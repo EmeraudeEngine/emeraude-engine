@@ -33,7 +33,7 @@ Beams (`Component::Beam`, `Material::BeamResource`) — Half-Life `env_beam` / `
 - **A texture scrolled along the beam** (HL's texture scroll rate): today the look is analytic (profile, noise).
 - **A life / fade-out**: a beam that dies after a time, its luminance faded.
 - **"Strike again time"**: a RANDOM interval between arcs; today `setArcMotion(seed, restrikeRate, drift)` re-strikes
-  at a fixed rate (`BeamResource.hpp:418`).
+  at a fixed rate (`Material/BeamResource.hpp` `BeamResource::setArcMotion()`: `restrikeRate` arcs per second).
 - **JSON declaration of a beam** in a scene definition (today: C++ and the console / MCP adapter only).
 
 ## ⚠️ Traps

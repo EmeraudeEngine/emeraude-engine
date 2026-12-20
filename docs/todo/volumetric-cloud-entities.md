@@ -89,7 +89,8 @@ Described in `src/Graphics/AGENTS.md` § *The clouds' shadow on the world*, `src
 2. **Placing from a JSON scene and from the console** (only C++ `Toolkit::generateCloud()` and the
    editor gizmo exist): a JSON component key and a `SceneManagerService` command. Partly done: since 7181503f
    an EXISTING cloud is driven from the console / MCP — `Core.SceneManagerService.CloudVolume.getState` /
-   `setLook` (`src/Scenes/Component/EnvironmentConsoleAdapters.cpp:139` `stateOf()`, `:336` the adapter). Still
+   `setLook` (`src/Scenes/Component/EnvironmentConsoleAdapters.cpp`: `stateOf(const CloudVolume &)`, the adapter
+   `CloudVolumeConsoleAdapter`). Still
    missing: the JSON component key and a command that CREATES a cloud.
 3. **Cost**: the pass is full resolution. Half resolution + a depth-aware upsample + a temporal
    accumulation is the known lever (the Horizon Zero Dawn reprojection) — measure the need first

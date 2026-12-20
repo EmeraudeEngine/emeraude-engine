@@ -29,9 +29,10 @@ capped at 10 by the layer's duplicate limit, so the errors are probably raised o
 - `VUID-vkCmdEncodeVideoKHR-pEncodeInfo-10811`: the source picture is in TRANSFER_DST_OPTIMAL, not
   VIDEO_ENCODE_SRC_KHR.
 
-`src/Vulkan/VideoEncoderH265.cpp:670-710` uploads the NV12 planes "ON THE VIDEO QUEUE" (comment `:681`): a
-`vkCmdPipelineBarrier` (`:695`), two `vkCmdCopyBufferToImage` (`:704`, `:710`) recorded in a command buffer from
-`m_videoCommandPool` (created on the encode family, `:151`; the command buffer at `:670`). NVIDIA's encode family (#4)
+Before `b53c63b5`, `src/Vulkan/VideoEncoderH265.cpp` `VideoEncoderH265::encodeFrame()` uploaded the NV12 planes
+"ON THE VIDEO QUEUE" (its comment): a `vkCmdPipelineBarrier`, two `vkCmdCopyBufferToImage` recorded in a command
+buffer from `m_videoCommandPool` (created on the encode family in `VideoEncoderH265::create()`). NVIDIA's encode
+family (#4)
 apparently also exposes TRANSFER, which is why it passes there (181 pictures, 0 VUID). AMD's family #3 does not.
 
 ## Done (2026-10-15, engine b53c63b5)

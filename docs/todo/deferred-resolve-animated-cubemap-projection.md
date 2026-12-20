@@ -25,7 +25,8 @@ animated cubemap was measured: this is a performance gain to rank, not a wrong p
 ## What remains
 
 - Declare the cubemap-array binding of the bindless table in the resolve's fragment shader, carry the frame index in
-  `DeferredProjectionData` (`textureBoost.z` and `.w` are free, `src/Graphics/DeferredLightResolve.cpp:122`), a third
+  `DeferredProjectionData` (`textureBoost.z` and `.w` are free: `DeferredLightResolve::prepare()` fills
+  `{index, boost, 0, 0}` for a spot and for a point light, `src/Graphics/DeferredLightResolve.cpp`), a third
   kind in `DeferredLightData::cone[2]`.
 - Accept the light in the predicate; prove the picture against the forward pass with
   `Core.RendererService.setDeferredPunctualLights(0 | 1)` at a pinned exposure, as for the spots.

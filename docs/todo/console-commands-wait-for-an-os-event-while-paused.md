@@ -14,17 +14,24 @@ needs: [person]
 ## Why
 
 Found while drawing `docs/schemas/lifecycle-map.html` (synchronization S5 / S12). The network threads only QUEUE a command
-(`src/Console/RemoteListener.cpp:466` `m_commandsQueue.push`, `src/Console/MCP/Server.cpp:491`
-`m_pendingRequests.emplace_back`); the main thread executes it in `Controller::poll()` from
-`Core::executeMainLoopCycle()` (`src/Core.cpp:1814`). Nothing on the network side wakes the main loop:
+(`src/Console/RemoteListener.cpp` `RemoteListener::enqueueCommand()`, `m_commandsQueue.push`; `src/Console/MCP/Server.cpp`
+`Server::enqueue()`, `m_pendingRequests.emplace_back`); the main thread executes it in `Controller::poll()` from
+`Core::executeMainLoopCycle()` (`src/Core.cpp`). Nothing on the network side wakes the main loop:
 `Input::Manager::wakeUpEventsLoop()` is called only by the shader-failure path and `scheduleMainLoopCycle()`.
 
 - Running: the wait is bounded by 1 / `DefaultMainLoopFrequencyHz` (100 Hz → 10 ms). Harmless.
-- PAUSED: the inner loop calls `waitSystemEvents(mainLoopWaitTimeout(0.0))` (`src/Core.cpp:795`), and a fallback of
+- PAUSED: the inner loop calls `waitSystemEvents(mainLoopWaitTimeout(0.0))` (`src/Core.cpp` `Core::run()`, the
+  `while ( m_paused )` loop), and a fallback of
   0.0 means "wait indefinitely" unless a cycle was scheduled. A command sent while paused (the Pause key) is then
   executed only when some OS event arrives — including `Core.resume()` itself.
 
-Read from the code only: not reproduced at runtime.
+Read from the code only: not reproduced at runtime. Re-read at engine acc5102a (2026-12-20): unchanged — neither
+`RemoteListener::enqueueCommand()` nor `Server::enqueue()` calls `Input::Manager::wakeUpEventsLoop()` or
+`Core::scheduleMainLoopCycle()`, and the paused loop still waits on `mainLoopWaitTimeout(0.0)`.
+
+A pause does not need the keyboard: the console's `keyPress` command reaches Core-level bindings, and
+`Core::onKeyPress()` pauses on `KeyPause` (GLFW 284). Only the "with mouse motion" half of the reproduction needs
+someone at the machine.
 
 ## What remains
 

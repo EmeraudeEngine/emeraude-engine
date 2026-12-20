@@ -38,9 +38,9 @@ les données sources."
 
 ## References
 
-- `src/Graphics/Geometry/CDLODTerrainResource.cpp:544` `levelHeight()` (the level-0 quantisation),
-  `:1501` `generateRayTracingProxy()`.
-- `src/Graphics/Renderable/TerrainResource.hpp:88` `m_localData` (`Grid< float >`), `:215` its memory
-  count, `:221` `getLevelAt()`; `TerrainResource.cpp:89` `visitTriangles()` → `src/Scenes/GroundTriangles.hpp`
-  `visitGridTriangles()`.
+- `src/Graphics/Geometry/CDLODTerrainResource.cpp` `CDLODTerrainResource::levelHeight()` (the level-0 quantisation),
+  `CDLODTerrainResource::generateRayTracingProxy()`.
+- `src/Graphics/Renderable/TerrainResource.hpp` `m_localData` (`Grid< float >`), its memory count in
+  `memoryOccupied()`, `getLevelAt()`; `TerrainResource.cpp` `TerrainResource::visitTriangles()` →
+  `src/Scenes/GroundTriangles.hpp` `visitGridTriangles()`.
 - The rendering side: item `terrain-cdlod-heightmap-clipmap`.

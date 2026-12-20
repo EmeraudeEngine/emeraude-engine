@@ -122,14 +122,14 @@ item 4. The camera-driven geomorph slide stays out of the velocity, as the terra
 - The teardown VUIDs after a scene delete/create (the inactive scene's FFT ocean still updated) are fixed by engine
   `f3c5284f` (only drawn surfaces update; retirement through `Renderer::deferredDestructor()`), validated on 3 OS
   (same report, § 6c).
-- Users: `water-world`, and `citadel` as a lake (projet-alpha `src/Builtin/Citadel.cpp:292`). `terrain` still uses
-  `BasicSeaResource` (`src/Builtin/Terrain.cpp:173`): plan step 5 is not done there.
+- Users: `water-world`, and `citadel` as a lake (projet-alpha `src/Builtin/Citadel.cpp` `Citadel::onSetupSeaLevel()`). `terrain` still uses
+  `BasicSeaResource` (`src/Builtin/Terrain.cpp` `Terrain::onSetupSeaLevel()`): plan step 5 is not done there.
 
 Still to do: the GPU cost (the profiler was off), mipmaps of the cascades (every copy region of
 `src/Graphics/OceanWaves.cpp` is `mipLevel = 0`; the far pixels fade the small cascades instead), the shore
 (depth-based opacity with waves), the image and cost on macOS, `terrain` taking the ocean (step 5), the CPU level for
-buoyancy (step 6: `OceanResource::getLevelAt()` still answers the flat level,
-`src/Graphics/Renderable/OceanResource.hpp:226-234`), the docs.
+buoyancy (step 6: `OceanResource` does not override `getLevelAt()` and still answers the flat level of
+`AbstractSea::getLevelAt()`, as the class's `@note` in `src/Graphics/Renderable/OceanResource.hpp` says), the docs.
 
 ## ⚠️ Traps
 

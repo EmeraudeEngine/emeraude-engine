@@ -21,15 +21,17 @@ of that, the geometry itself stays).
 Two defects:
 
 1. The decimation does not reduce disconnected cards. The automatic LOD runs base `ShapeDecimator` (QEM,
-   Garland & Heckbert) at `src/Graphics/Renderable/MeshResource.cpp:481` and
-   `src/Graphics/Renderable/MultiLayerMeshResource.cpp:767` — NOT `ShapeSimplifier` (meshoptimizer, with its
-   `allowSloppy` fallback), which only the USD loader uses (`src/Scenes/Loaders/USDLoader.cpp:1712-1726`). The
+   Garland & Heckbert) in `src/Graphics/Renderable/MeshResource.cpp` `MeshResource::generateLODLevel()` and
+   `src/Graphics/Renderable/MultiLayerMeshResource.cpp` `MultiLayerMeshResource::generateLODLevel()` (both started by
+   their `startAutomaticLOD()`) — NOT `ShapeSimplifier` (meshoptimizer, with its
+   `allowSloppy` fallback), which only the USD loader uses (`src/Scenes/Loaders/USDLoader.cpp` `USDLoader::buildLevelsOfDetail()`). The
    decimator multiplies the cost of every boundary / UV-seam edge by `boundaryPenaltyWeight` (default 1000,
-   base `src/VertexFactory/ShapeDecimator.hpp:73-77`, applied in `applyBoundaryAndSeamPenalties()`): every edge of
+   emeraude-base `src/VertexFactory/ShapeDecimator.hpp`, the `ShapeDecimator` constructor's `boundaryPenaltyWeight`
+   parameter, applied in `applyBoundaryAndSeamPenalties()`): every edge of
    a disconnected leaf card is a boundary edge, which most likely explains the identical counts (to confirm).
 2. The "LOD n ready for '…' (N triangles, P %)" success log prints the TARGET ratio, not the achieved one: three
-   identical counts were logged as 33 %, 10 % and 3 % (`MeshResource.cpp:534`, `MultiLayerMeshResource.cpp:821`
-   print `ratio * 100`).
+   identical counts were logged as 33 %, 10 % and 3 % (the two `generateLODLevel()` success traces print
+   `ratio * 100`).
 
 ## What remains
 

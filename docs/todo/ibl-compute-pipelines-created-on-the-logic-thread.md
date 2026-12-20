@@ -18,11 +18,12 @@ Two COMPUTE pipelines are created on the LOGIC thread itself, right after "Scene
 "an unlabelled pipeline" by `reportPipelineCreation()` (thread ID = the logic thread). A logic tick that long is a
 visible hitch; on NVIDIA (Linux) the same creations take under 1 ms.
 
-The path, by reading (2026-10-13): `Scene::processLogics()` (`src/Scenes/Scene.cpp:401`) → `updateEnvironmentIBL()`
-→ `IBLBaker::bakeEnvironment()` (`src/Scenes/Scene.lighting.cpp:337`) → `IBLBaker::ensureEnvironmentPipelines()`
-(`src/Graphics/Compute/IBLBaker.cpp:608`, called at `:729`), which creates `m_prefilterPipeline` and
-`m_irradiancePipeline` lazily (`:671`, `:674`) the first time an environment is baked. The baker itself is built at
-renderer initialization (`src/Graphics/Renderer.cpp:431`, where the BRDF LUT is baked).
+The path, by reading (2026-10-13, re-read at engine acc5102a): `Scene::processLogics()` (`src/Scenes/Scene.cpp`) →
+`Scene::updateEnvironmentIBL()` (`src/Scenes/Scene.lighting.cpp`) → `IBLBaker::bakeEnvironment()` →
+`IBLBaker::createEnvironmentBindings()` → `IBLBaker::ensureEnvironmentPipelines()` (all in
+`src/Graphics/Compute/IBLBaker.cpp`; `ProbeConvolver` calls it too), which creates `m_prefilterPipeline` and
+`m_irradiancePipeline` lazily the first time an environment is baked. The baker itself is built at
+renderer initialization (`src/Graphics/Renderer.cpp` `Renderer::createDefaultResources()`, where the BRDF LUT is baked).
 
 Split out of `logic-stalls-on-runtime-pipeline-compile` (2026-10-13; it was P3 of the M6 diagnosis).
 

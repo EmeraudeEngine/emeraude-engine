@@ -16,7 +16,8 @@ A GPU capture and the validation layers cannot be used in the same run. That is 
 one moment we most want validation is while investigating what a capture shows. Today the
 workaround is documented (`docs/caution-points.md` § Build / Compiler, *A RenderDoc capture NEEDS the validation layers OFF (and X11)*: force X11, run the capture without
 the validation layer — today with `--set-vk-layers=` (an empty value runs without any layer, for this run only, settings
-untouched: `src/Core.cpp:865`, `docs/subsystems/vulkan/20-validation-layers-for-one-run.md`)) but **nobody knows which side is
+untouched: the `set-vk-layers` argument registered in `src/Core.cpp` `Core::initializeBaseLevel()`, read by
+`src/Vulkan/Instance.cpp` `Instance::readSettings()`; `docs/subsystems/vulkan/20-validation-layers-for-one-run.md`)) but **nobody knows which side is
 wrong**, and the wrong reading is cheap to reach: the VUIDs name our own draw call, so they read
 like an engine layout bug.
 

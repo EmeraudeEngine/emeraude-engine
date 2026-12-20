@@ -72,10 +72,11 @@ Measured at the pushed adaptive grid's pose: ScenePass 3.27 ms (SS lane) / 2.32 
   measure on the source grid before touching the shader. Since base 56b47c8 the diamond-square no longer
   makes cone tips (4-point cubic subdivision, base `docs/caution-points.md` § Diamond-square, test
   `AlgorithmsDiamondSquare.TheCoarsePointsAreNoConeTips`): re-look at the procedural relief (projet-alpha
-  `terrain` relief option, index 3, = 1) and close this step if no cone is left.
+  `terrain` option `relief=diamond-square`) and close this step if no cone is left.
 - [ ] Decide the R16 quantum once lit gentle slopes have been looked at closely. The default `terrain`
-  relief is now the `land003` heightmap, 1200 m (projet-alpha `src/Builtin/Terrain.cpp:77`): ≈ 1.8 cm per
-  step; the 6 cm over 4000 m case is only the procedural relief (relief option = 1).
+  relief is now the `land003` heightmap, 1200 m (projet-alpha `src/Builtin/Terrain.cpp`, the `relief` option's
+  default `ReliefHeightmap`): ≈ 1.8 cm per step; the 6 cm over 4000 m case is only the procedural relief
+  (`relief=diamond-square`).
 
 The storage side (heights as `Grid< float >`, 56-byte vertices) is the separate item
 `terrain-pack-vertex-and-height-data`.

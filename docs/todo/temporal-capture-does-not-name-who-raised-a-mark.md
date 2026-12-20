@@ -12,7 +12,7 @@ tags: [tooling, temporal-discontinuity, console]
 
 ## Why
 
-`Renderer.temporalCapture` writes `"temporalDiscontinuity": true | false` per frame (`src/Graphics/FrameCapture.cpp:614`)
+`Renderer.temporalCapture` writes `"temporalDiscontinuity": true | false` per frame (`src/Graphics/FrameCapture.cpp` `FrameCapture::writeFiles()`)
 — the only readout of the temporal-discontinuity contract (graphics doc 13-12 § 43). The mark has nine producers (a
 light added, an emission step, the ambient, a background, two IBL paths, the sky's immediate cycle, another scene, the
 public `Scene::raiseTemporalDiscontinuity()`); the JSON does not say which one raised. Three investigations ended on

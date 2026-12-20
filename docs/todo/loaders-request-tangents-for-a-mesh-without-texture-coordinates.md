@@ -55,5 +55,5 @@ that is valid.
 
 ## References
 
-- Base `docs/subsystems/vertexfactory/07-critical-attention-points.md` (the tangent frame, `setTangent()`'s W).
+- emeraude-base `docs/subsystems/vertexfactory/07-critical-attention-points.md` (the tangent frame, `setTangent()`'s W).
 - Scenes doc 19 (the loaders).

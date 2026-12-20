@@ -14,8 +14,9 @@ tags: [graphics, lighting, shadows, line-light, beams]
 
 `Scenes::Component::LineLight` (a Lambertian tube along a polyline, LTC diffuse + GGX specular; a beam drives one
 through `Beam::setLight`) shipped on 2026-09-30 with **no shadow in the first pass** (owner decision of that evening):
-`src/Scenes/Component/LineLight.hpp:50` (the class contract), `:150` and `:168` (`setPCFRadius()` / `setShadowBias()`
-ignored, "A line light casts no shadow"), `createShadowDescriptorSet()` (`:290`) does nothing. The tube therefore
+`src/Scenes/Component/LineLight.hpp` (the contract in the documentation of `class LineLight`; `setPCFRadius()` /
+`setShadowBias()` ignored, "A line light casts no shadow"; `shadowMap()` answers `nullptr`), `createShadowDescriptorSet()`
+does nothing. The tube therefore
 lights through walls, in the raster pass and in the traced effects alike (graphics doc 36 § Limits and traps: "The
 next pass (owner decision pending)").
 

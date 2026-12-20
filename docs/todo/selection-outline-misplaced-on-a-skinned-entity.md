@@ -27,12 +27,23 @@ the entity's published world coordinates. A skinned mesh drawn WITHOUT its bone 
 node's scale, not the skeleton's — "a frozen mannequin", as the ray-tracing path already notes for a static structure
 of a skinned geometry. That is what the picture looks like; it is a reading of the picture, not a measurement.
 
+## Read in the code (2026-12-20, engine acc5102a)
+
+- The program: `Scene::renderSelectionDepth()` draws through `RenderableInstance::Abstract::castShadows()` with the
+  depth-only programs of `Saphir::Generator::ShadowCasting`, which the selection target borrows on purpose (its
+  `onGraphicsPipelineConfiguration()` drops the bias and the clamp for `RenderTargetType::SelectionDepth`). That
+  generator calls `enableSkinning()` and declares the `SkinningMatrices` SSBO whenever `isSkeletalAnimationEnabled()`
+  holds: the same skinning code as the shadow maps.
+- The set: `castShadows()` binds the PerModel set through `Abstract::bindPerModelSet()`, which binds
+  `flushSkinningMatrices()` (the staged pose, uploaded once per frame), or traces a missing "PerModel (skinning)" set.
+- So the code does not show a selection pass without the skinning program or without the bone set. Still unsettled:
+  whether `isSkeletalAnimationEnabled()` holds for the program generated for THIS target, and what the bound section
+  holds when this pass records (the pose of this frame or another one).
+
 ## What remains
 
-- Establish the cause: does the depth-only program of the selection depth target skin (the shadow maps' programs
-  do), and is the instance's skinning set bound and flushed for that pass (`flushSkinningMatrices()` — the frame's
-  section)? A RenderDoc capture of the selection depth pass settles it (the vertex shader of the fox's draw, its
-  bound sets).
+- Establish the cause: a RenderDoc capture of the selection depth pass settles the two points above (the vertex
+  shader of the fox's draw — does it skin? — and the content of its bound PerModel set).
 - Compare with a NON-skinned entity of the same scene (the paladins are skinned too; highlight a static one in
   another scene) to bound the defect to skinning.
 - Fix in the engine where the pass or the program lacks the pose; no special case in the outline.

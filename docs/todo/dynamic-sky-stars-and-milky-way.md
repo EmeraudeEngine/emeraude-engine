@@ -98,7 +98,7 @@ pass (magnitude → illuminance, B−V → colour, the sidereal rotation, transm
 ## ⚠️ Traps
 
 - ⚠️ **A physical night is close to black**: a moonless sky is ~2e-4 nits and the auto-exposure
-  multiplier stops at `maxExposure` 100 (`ToneMapping.hpp:122`). The artistic night lift, a raised
+  multiplier stops at `maxExposure` 100 (`ToneMapping.hpp`: `ToneMapping::Parameters::maxExposure`). The artistic night lift, a raised
   `maxExposure`, or both are an owner choice. Measure before choosing.
 - ⚠️ The stars must not enter the IBL bake at full weight: thousands of points are noise in the
   prefiltered mips. Their total contribution is negligible anyway (~1e-3 lx).

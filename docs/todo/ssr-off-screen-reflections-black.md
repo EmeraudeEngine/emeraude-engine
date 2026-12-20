@@ -30,17 +30,21 @@ BEHIND it (off-screen by construction).
 
 - Every SSR ray of that bench misses (the reflected room is behind the camera) and takes the miss branch:
   `envColor = textureLod(prefiltered, R, roughness × PrefilteredMaxLod) × skyLuminance`
-  (`src/Graphics/Effects/Lighting/SSR.cpp:740`), weighted by `envFallbackIntensity` (0.3, `SSR.hpp:91`) × fresnel
+  (`src/Graphics/Effects/Lighting/SSR.cpp`, the miss branch of `SSRResolveFragmentBody`), weighted by
+  `envFallbackIntensity` (0.3, `SSR::Parameters` in `SSR.hpp`) × fresnel
   × roughness fade.
-- `skyLuminance` is `FrameContext::skyLuminance` (`SSR.cpp:1684-1686`, passed at `PostProcessor.cpp:1459`), the scene
-  background's luminance — **0 when the scene has no background** (`Renderer.cpp:97-107`, `sceneSkyLuminance()`).
+- `skyLuminance` is `FrameContext::skyLuminance` (`SSR::recordPreDenoisePasses()`, filled by
+  `PostProcessor::executeIndirectPostProcessEffects()`, whose `skyLuminance` argument the `Renderer` frame paths pass
+  as `sceneSkyLuminance(scenePtr)`), the scene background's luminance — **0 when the scene has no background**
+  (`Renderer.cpp`, the free function `sceneSkyLuminance()`).
   The bindless environment slot always holds something (the engine default cubemap, `+DefaultTextureCubemap` in the
   log), but it is multiplied by 0.
 - The `Reflections` bench enables no background (only the `LensFlare` bench does: projet-alpha
-  `src/Builtin/PostProcessorEffectDebug.cpp:59-71`) and is a room closed on every side (floor, ceiling, walls:
-  `PostProcessorEffectDebug.cpp:175-192`). SSR's miss fallback is therefore 0 there by construction. RTR shows the
+  `src/Builtin/PostProcessorEffectDebug.cpp`, the `PostProcessorEffectDebug` constructor's `enableBasicBackground()`
+  for `Bench::LensFlare`) and is a room closed on every side (floor, ceiling, walls:
+  `PostProcessorEffectDebug::buildReflectionsBench()`). SSR's miss fallback is therefore 0 there by construction. RTR shows the
   panels because its rays HIT the room's walls.
-- The scale by the sky luminance is deliberate (the comment at `SSR.cpp:737-739`: a normalized cubemap injected
+- The scale by the sky luminance is deliberate (the comment above `envColor` in the miss branch: a normalized cubemap injected
   into a chain that lives in nits was a constant, invisible under a bright sky); it mirrors the RTR miss path.
 
 So the slot is not broken: an off-screen reflection has no screen sample, and the only fallback is the sky, which
@@ -94,7 +98,9 @@ bench where hits fade at the screen edge under a sky, and measure.
 
 ## References
 
-- `src/Graphics/Effects/Lighting/SSR.cpp:727-748` (miss branch), `SSR.hpp:91`, `SSR.cpp:1684-1686`
-- `src/Graphics/PostProcessor.cpp:1459`, `src/Graphics/Renderer.cpp:97-107`
+- `src/Graphics/Effects/Lighting/SSR.cpp`: `SSRResolveFragmentBody` (miss branch), `SSR::recordPreDenoisePasses()`;
+  `SSR.hpp` `SSR::Parameters::envFallbackIntensity`
+- `src/Graphics/PostProcessor.cpp` `PostProcessor::executeIndirectPostProcessEffects()`, `src/Graphics/Renderer.cpp`
+  `sceneSkyLuminance()`
 - `docs/reflection-pipeline.md` (the reflection paths, the cubemap probe and its suspension rule)
 - projet-alpha `src/Builtin/PostProcessorEffectDebug.cpp` (the bench)

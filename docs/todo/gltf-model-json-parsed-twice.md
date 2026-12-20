@@ -16,6 +16,13 @@ Rule C step 3 (2026-10-12) added a trust-boundary check before fastgltf: `load()
 `locateBuffers()`, which reads and parses the same JSON again. Load time only, but a `.gltf` carrying large `data:` URIs
 pays the file read and the JSON parse twice.
 
+Still true at engine acc5102a (2026-12-20), after the loader's analysis / materialization split (`130624e6`):
+`readModelJSON()`, `locateBuffers()` and their types (`ModelJSON`, `BufferLocation`) are still free functions and
+types of `src/Scenes/Loaders/GLTFLoader.cpp`'s anonymous namespace, and `GLTFLoader::load()` reads the JSON, then
+`GLTFLoader::loadImages()` → `locateBuffers()` reads it again. fastgltf's own parse moved to `GLTF::parse()`
+(`src/Scenes/Loaders/GLTFParser.cpp`): `loadImages()` now receives the analysed `GLTF::Asset`, which holds the
+parsed fastgltf asset (`GLTF::Asset::gltf`).
+
 ## What remains
 - Parse once in `load()` and hand the result to `loadImages()` / `locateBuffers()` (the types are in the .cpp's
   anonymous namespace: a private member or an extra parameter of a private function). Allocatus Reduxus: prove the

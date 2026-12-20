@@ -14,7 +14,7 @@ tags: [sky, atmosphere, fog, clouds, design]
 
 Under a dynamic sky, a distant mountain must turn blue by day and pink at sunset, and a cloud must
 be lit by the sun's REAL colour and by the sky's ambient. `AtmosphericFog`, `VolumetricClouds` and
-`VolumetricScattering` take the sun as a colour × lux today (`VolumetricClouds.hpp:153-156`), with
+`VolumetricScattering` take the sun as a colour × lux today (`VolumetricClouds.hpp`: `VolumetricClouds::FrameBlock::sunIlluminance`), with
 their own models. If they keep separate models, the horizon does not match the sky drawn behind
 it.
 

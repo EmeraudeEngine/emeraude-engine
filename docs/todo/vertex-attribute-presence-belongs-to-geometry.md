@@ -74,10 +74,11 @@ the refactor above would retire both.
 
 ## References
 
-- `src/Graphics/Material/StandardResource.cpp:2215`, `:3203`, `:4152` (`usingVertexColors()` call sites),
-  `src/Saphir/AbstractVertexStage.cpp:1124` `synthesizeVertexColor()`,
-  `src/Graphics/RenderableInstance/Abstract.cpp:688` `buildProgramCacheKey()`,
-  `src/Graphics/Renderable/ProgramCacheKey.hpp:68-99` (the key: `materialFlags`, no geometry flag),
-  `src/Scenes/Loaders/GLTFLoader.cpp:3439` (the `…-vc` variant), `:3460` (the `…-uv0` variant).
+- `src/Graphics/Material/StandardResource.cpp`: the `usingVertexColors()` call sites in `albedoExpression()`,
+  `generateVertexShaderCode()` and `generateFragmentShaderCode()`,
+  `src/Saphir/AbstractVertexStage.cpp` `AbstractVertexStage::synthesizeVertexColor()`,
+  `src/Graphics/RenderableInstance/Abstract.cpp` `Abstract::buildProgramCacheKey()`,
+  `src/Graphics/Renderable/ProgramCacheKey.hpp` `struct ProgramCacheKey` (the key: `materialFlags`, no geometry flag),
+  `src/Scenes/Loaders/GLTFLoader.cpp` `GLTFLoader::loadMaterials()` (the `…-vc` and `…-uv0` variants).
 - [`docs/subsystems/scenes-loaders/03-implemented-loaders/01-gltfloader.md`](../subsystems/scenes-loaders/03-implemented-loaders/01-gltfloader.md)
   § *Known gaps (glTF 2.0)*.

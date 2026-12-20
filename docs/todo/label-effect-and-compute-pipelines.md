@@ -13,11 +13,11 @@ tags: [diagnostics, pipeline, macos]
 ## Why
 
 `reportPipelineCreation()` names a slow pipeline (≥ 50 ms) by a label kept in Release, so a stall can be traced to its
-pass. Only the Saphir generator sets one (`src/Saphir/Generator/Abstract.cpp:192`, `graphicsPipeline->setLabel(this->name())`,
-e.g. `RenderableInstanceSpotLightPassFull`). Everything else prints "an unlabelled pipeline" (`src/Vulkan/Utility.cpp:295`):
-- `src/Vulkan/ComputePipeline.cpp:89` passes an EMPTY label (`std::string{}`): every compute pipeline is unlabelled
+pass. Only the Saphir generator sets one (`src/Saphir/Generator/Abstract.cpp` `Abstract::createGraphicsPipeline()`, `graphicsPipeline->setLabel(this->name())`,
+e.g. `RenderableInstanceSpotLightPassFull`). Everything else prints "an unlabelled pipeline" (`src/Vulkan/Utility.cpp` `reportPipelineCreation()`):
+- `src/Vulkan/ComputePipeline.cpp` `ComputePipeline::createOnHardware()` passes an EMPTY label (`std::string{}`): every compute pipeline is unlabelled
   (`ComputePipeline` has no label at all);
-- `src/Vulkan/GraphicsPipeline.cpp:1086` passes `m_label`, which stays empty for an effect's own pipeline (built
+- `src/Vulkan/GraphicsPipeline.cpp` `GraphicsPipeline::createOnHardware()` passes `m_label`, which stays empty for an effect's own pipeline (built
   directly, not through a Saphir generator).
 
 The macOS cold-cache runs printed 46 "an unlabelled pipeline" lines: those stalls could not be attributed
@@ -27,8 +27,8 @@ Split out of `logic-stalls-on-runtime-pipeline-compile` (2026-10-13; it was P4 o
 
 ## What remains
 
-- Give `ComputePipeline` a label (the same `setLabel()` / `m_label` contract as `GraphicsPipeline`) and pass it at
-  `ComputePipeline.cpp:89`.
+- Give `ComputePipeline` a label (the same `setLabel()` / `m_label` contract as `GraphicsPipeline`) and pass it in
+  `ComputePipeline::createOnHardware()`.
 - Label every pipeline built outside Saphir at its creation site — the compute ones today: `IBLBaker`, `CDLODTerrainResource`,
   `SkinnedGeometryProcessor`, `IrradianceProbeVolume`, `DeferredLightResolve`, `OceanWaves`, `VideoFrameConverter`,
   `OverflowCensus`, `XRayAnalyzer`, the `SSR` / `RTR` effects — and every effect's own graphics pipeline: a stable name

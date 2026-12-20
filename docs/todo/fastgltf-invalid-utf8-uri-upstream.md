@@ -37,8 +37,8 @@ The item is done once the issue (or the pull request) is filed: record its URL i
 ## ⚠️ Traps
 
 - **The engine's own pre-check stays, whatever upstream answers** (owner decision 2026-10-12, rule C): `GLTFLoader::load()`
-  refuses the asset BEFORE fastgltf through `findNonUTF8URI()` (`src/Scenes/Loaders/GLTFLoader.cpp:185`, called at
-  `:1994`): every `buffers[]` and `images[]` uri, percent-decoded (`Base::Network::PercentEncoding::decode()`), must pass
+  refuses the asset BEFORE fastgltf through `findNonUTF8URI()` (a free function of `src/Scenes/Loaders/GLTFLoader.cpp`,
+  called by `GLTFLoader::load()`): every `buffers[]` and `images[]` uri, percent-decoded (`Base::Network::PercentEncoding::decode()`), must pass
   `Base::String::isValidUTF8()`, else a TraceError names the uri. An upstream fix is a second layer, never a reason to
   remove it (an older fastgltf, or another path API, would bring the abort back).
 - The JSON is valid UTF-8 (simdjson checks it): only a percent-escape smuggles an invalid byte in, so the reproduction

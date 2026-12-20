@@ -13,7 +13,7 @@ tags: [physics, vulkan, investigation, clean-up]
 ## Why
 
 Found while drawing `docs/schemas/lifecycle-map.html` (Internals → Physics::Manager). `Manager::onInitialize()`
-(`src/Physics/Manager.cpp:53`) picks a compute device and starts a TransferManager, a LayoutManager, a descriptor pool
+(`src/Physics/Manager.cpp`) picks a compute device and starts a TransferManager, a LayoutManager, a descriptor pool
 and a command pool ("physics acceleration"). No consumer was found: outside `Core`, nothing calls
 `Core::physicsManager()` (engine and projet-alpha), and the simulation runs scene-side on the logic thread
 (`Scene::processLogics()`, `src/Scenes/Scene.physics.cpp`: SoftStepSolver, NarrowPhase).

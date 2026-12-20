@@ -16,7 +16,8 @@ needs: [linux]
 The engine is a shared library; on Windows only the annotated symbols are exported (export-all hit the PE limit of
 65535 exports, 2026-08-05). `EMERAUDE_USE_FULL_EXPORTS` exports `EMEN_API` + `EMEN_LEAN_API`, `EMERAUDE_USE_LEAN_EXPORTS`
 only `EMEN_LEAN_API`. On Linux both options are off and the macros expand to nothing; on macOS they always give
-default visibility since `2e2685549` (one typeinfo across the two images, `src/emeraude_export.hpp:38-67`). Either
+default visibility since `2e2685549` (one typeinfo across the two images, `src/emeraude_export.hpp`: the macOS note
+and the `defined(__APPLE__)` branch of `EMEN_LEAN_API` / `EMEN_API`). Either
 way the engine itself is not built with hidden visibility, so every symbol stays visible and a missing annotation only
 shows on the Windows peer, one repository further (2026-10-11: a new free
 function `Vulkan::probePhysicalDevices()` annotated `EMEN_API` was unresolved at a lean-exports downstream link).

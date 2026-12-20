@@ -16,10 +16,11 @@ Found while analysing the TAA trails (2026-09-26); no owner report of it yet. Ev
 the RTGI/SSGI denoisers, the motion blur, a future upscaler) reprojects with the velocity G-buffer. Two
 kinds of content write a wrong one:
 
-- **Particles report zero object motion**: `ParticlesEmitter.hpp:87` (its `RenderableInstance::Multiple` is built with flags `None`), and sprites are excluded from the motion
-  history (`RenderableInstance/Multiple.cpp:74`). A moving particle is reprojected as if it stood still.
+- **Particles report zero object motion**: `ParticlesEmitter.hpp`, the `ParticlesEmitter` constructor (its `RenderableInstance::Multiple` is built through the instance-count constructor, which passes the flags `0` — `None`), and sprites are excluded from the motion
+  history (`RenderableInstance/Multiple.cpp`, the instance-locations `Multiple::Multiple()` constructor: `EnableInstanceMotionHistory && !isSprite()`). A moving particle is reprojected as if it stood still.
 - **Translucent surfaces overwrite the velocity and depth of what is behind them** (G-buffer blending off,
-  `Saphir/Generator/SceneRendering.cpp:1156-1177`). The opaque surface seen through them loses its own motion
+  `Saphir/Generator/SceneRendering.cpp` `SceneRendering::onGraphicsPipelineConfiguration()`, the G-buffer blend
+  states: a translucent material's G-buffer attachments get `blendEnable = VK_FALSE`). The opaque surface seen through them loses its own motion
   and depth.
 
 ## What remains

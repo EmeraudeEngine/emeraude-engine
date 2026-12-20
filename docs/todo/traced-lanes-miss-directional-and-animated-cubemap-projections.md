@@ -20,8 +20,8 @@ says `NoProjection` and the traced lanes keep the light's FULL emission while th
 
 | Light | Why it was left out | Where |
 |---|---|---|
-| A DIRECTIONAL light with a colour projection | its matrix depends on the block layout (classic or cascaded); a cascaded light does not project in the raster either | `src/Scenes/LightSet.cpp:905` |
-| A POINT light with an ANIMATED cubemap (a frame of a cubemap array) | the traced lanes do not bind the cubemap-array table | `src/Scenes/LightSet.cpp:972` |
+| A DIRECTIONAL light with a colour projection | its matrix depends on the block layout (classic or cascaded); a cascaded light does not project in the raster either | `src/Scenes/LightSet.cpp` `LightSet::updateVideoMemory()`, the directional entries (`projectionKind = NoProjection`) |
+| A POINT light with an ANIMATED cubemap (a frame of a cubemap array) | the traced lanes do not bind the cubemap-array table | `src/Scenes/LightSet.cpp` `LightSet::updateVideoMemory()`, the point-light entries (`CubemapProjection` only when `ColorProjectionFrameIndexOffset` holds no frame) |
 
 It is the defect the spot lights had: a headlight whose pattern lets 2.4 % of its cone through lit the reflections 42
 times too much (a car's bonnet read 50.95 / 255 with the beam, 9.72 without, 18.68 once the projection was carried).

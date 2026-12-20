@@ -13,7 +13,7 @@ needs: [windows, amd]
 
 ## Why
 
-`Instance::preparePhysicalDevices()` (`src/Vulkan/Instance.cpp:345`) calls `vkEnumeratePhysicalDevices()` twice
+`Instance::preparePhysicalDevices()` (`src/Vulkan/Instance.cpp`) calls `vkEnumeratePhysicalDevices()` twice
 (count, then fill) and accepts only `VK_SUCCESS` from each. `VK_INCOMPLETE` is a **success code** (positive
 `VkResult`): the returned data is valid, the list simply changed or did not fit, and the caller is expected to query
 again. The engine logs it as an error, reports "No physical device available !" and the Vulkan instance service fails:
@@ -92,7 +92,8 @@ Checked against the changes between 8.0.2 and 8.0.3 in the four repositories (th
 
 The four sibling causes fixed by 1.0.1 were closed on 2026-10-22 on the owner's word
 (`docs/subsystems/vulkan/22-startup-refusals-told-to-the-user.md` § What the production reports showed). Not this one:
-its signature is the Fatal "No physical device available !" (`src/Vulkan/Instance.cpp:320`), which 1.0.1 still traces
+its signature is the Fatal "No physical device available !" (`src/Vulkan/Instance.cpp` `Instance::onInitialize()`, when
+`preparePhysicalDevices()` fails), which 1.0.1 still traces
 for a machine with no device at all before the `NoVulkanDriver` dialog and exit 97 — and the downstream tool classifies
 by the first Fatal, before the exit code. Closed now, the 22 no-device reports would come back on 8.0.3 as false
 regressions. It closes once the tool tells exit 97 apart (a downstream application item)

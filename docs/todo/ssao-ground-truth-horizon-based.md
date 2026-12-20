@@ -19,6 +19,20 @@ none — answered for water by `setAOResponse(0)`, not for terrain or any bumpy 
 ambient occlusion integrates the visible horizon angles per slice with the cosine weighting of the true AO integral and
 a thickness heuristic; it is the screen-space state of the art (UE, HDRP, Call of Duty).
 
+## What exists already (read 2026-12-20, engine acc5102a)
+
+The engine already runs a GTAO horizon search, for the SKY, not for the AO slot: SSGI's sky-visibility pass
+(`src/Graphics/Effects/Lighting/SSGI.cpp`, the comment above its horizon pass). It cites the same paper and takes Intel
+XeGTAO (MIT) as its implementation reference ("the slice integral, the arc formula and the bent-normal integrals below
+are transcribed from it"). Per pixel it walks N slices on both sides through `ViewReconstructionGLSL`, integrates the arc
+between the two horizons against the normal's cosine lobe (the visibility V) and takes the arc's mean direction (the
+bent normal); the trace pass scales the irradiance cubemap sampled along the bent normal by V. Its settings are the
+`Core/Graphics/PostProcessing/IndirectDiffuse/ScreenSpace/SkyVisibility*` keys (`SettingKeys.hpp`: `Enabled`,
+`Radius` 16, `SliceCount` 3, `StepCount` 6, `FalloffRange` 0.2); its documentation and acceptance table are in
+`docs/subsystems/graphics/13-12-post-processing-effects/18-the-screen-space-sky-visibility-the-gtao-horizon-search-that.md`
+(the code comment still points to `src/Graphics/AGENTS.md`, which routes there). It is a starting point for the work
+below; how much of it an AO effect shares is not decided.
+
 ## What remains
 
 - Implement GTAO (Jimenez, Wu, Pesce, Jarabo, "Practical Real-Time Strategies for Accurate Indirect Occlusion",

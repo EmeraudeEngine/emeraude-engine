@@ -12,7 +12,8 @@ tags: [tracer, logging, crash-report, windows, defect]
 
 ## Why
 
-`Tracer::enableLogger()` (`src/Tracer.cpp:528`) renames the existing journal to `<name>.previous.<ext>` before
+`Tracer::enableLogger()` (`src/Tracer.cpp`; the rename is now `Tracer::rotateLogFile()`, which it calls per journal
+slot) renames the existing journal to `<name>.previous.<ext>` before
 opening a new one. When the rename fails it only warns ("Unable to keep the previous log file as '…' (…), it will be
 overwritten.") and `TracerLogger` opens the same path, truncating it. On Windows the rename fails precisely when
 another process of the same application is still writing that journal (a sharing violation): the second process
