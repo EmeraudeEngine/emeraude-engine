@@ -18,7 +18,7 @@ tags: [tracer, journal, crash, diagnostics]
 exactly the ones a crash report needs.
 
 The silent-death reports read this way on all three OS (items `crash-silent-death-at-sessionopened-on-windows-476d7f`,
-`-linux-c91e92`, `-macos-8e38ac`). The ORDER of the lines that reached the file still holds; what came after them is
+`-linux-c91e92`; the macOS one, `8e38ac`, moved to the downstream application's repository on 2026-12-21, its owner). The ORDER of the lines that reached the file still holds; what came after them is
 unknown. Raised by the macOS peer during the audit of `8e38ac` (2026-12-20). Owner decision 2026-12-20: an engine item,
 high (a diagnostics defect).
 
