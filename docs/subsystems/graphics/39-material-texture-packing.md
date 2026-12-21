@@ -589,13 +589,28 @@ layer on (0 `VUID-`). MiB = the device memory of the loaded textures, each image
 - **The ocean normal map** (`BuiltinOceanNormalMap`, `AnimatedTexture2D`): 120 layers × 1024², 11 mips, RGBA8
   UNORM UNCOMPRESSED = 640.3 MiB, 86 % of the scene's textures (BC7 since 2026-10-20: § Animated textures in BC7).
 
+## Known gaps (2026-12-21, the item `material-texture-canonical-repack` closed)
+
+Owner decision 2026-12-20 ("Fermer les deux"): every lot of the repack is done and validated on the three OS
+(L2a-L2d, D10, the RT opacity channel); what follows is neither a defect a user sees nor a gap to UE5 / Unity, so it
+lives here, not on the board.
+- **Paths never exercised at runtime**: the release of a packed image's CPU copy and its recomposition
+  (`releasesLocalData()`, `reloadLocalDataFromOwnSource()`: needs a reload of a released packed image, e.g. by a
+  readback); the L2c paths through the shared `TexturePacker` (the FBX loader with separate maps, the Toolkit foliage with
+  a `-alpha` image): no store asset reaches them. Built and run on the three OS (engine d35ca2f4), never driven.
+- **D7, the `TextureCache` key**: hash of the final pixels + the package descriptor, `TextureCache::Version` bumped. Not
+  needed today: the pixel hash alone already tells a packed image apart.
+- **The binary-mask detection** measures the image's ALPHA channel, whatever channel the opacity reads (graphics § 08-8).
+- **The albedo + opacity BC7 cost** (macOS: 0.66 against a 0.21 noise on Grid003's panels): kept by the owner
+  (2026-10-20); the encoder tuning is item `bc7-quality-for-textures-with-alpha`.
+
 ## The lots (`docs/todo/`)
 
 1. ~~Measure first~~ — DONE, validated on the 3 OS 2026-10-20 (`getTextureMemory`; `jungle-ruins` to measure once its
    USD textures load).
 2. ~~SourceChannel ignored by most components~~ — DONE, validated on the 3 OS 2026-10-20 (graphics § 08-8).
 3. ~~One binding per distinct texture~~ — DONE, validated on the 3 OS 2026-10-20 (§ One binding per distinct texture).
-4. `material-texture-canonical-repack` — D2, D4, D6, D7, recipe release.
+4. ~~`material-texture-canonical-repack`~~ — DONE and closed 2026-12-21; what it left is § Known gaps.
 5. ~~`texture-footprint-ratios-per-kind`~~ — D5 DONE 2026-10-21 (§ GPU footprint per kind); ~~`mip-chain-quality-filter`~~
    DONE 2026-10-21 (§ The mip filter), validated on the three OS.
 6. `rt-material-packed-channels` — the RT parity.

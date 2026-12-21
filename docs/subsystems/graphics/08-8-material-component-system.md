@@ -60,7 +60,7 @@ packed into one image (AO in G, height in B, roughness in A, noise in R) read th
 below the 0.99 of a second reference launch; the same image WITHOUT the key (everything reads the noise) — mean |d|
 8.73, 42.9 % of the pixels off by more than 8. The RT alpha test still reads opacity `.r` (item
 `rt-material-packed-channels`), and the binary-mask detection still measures the image's ALPHA channel whatever
-channel the opacity reads (item `material-texture-canonical-repack`).
+channel the opacity reads (graphics § 39 § Known gaps).
 
 > [!WARNING]
 > **Reading the wrong channel does not fail — it flattens.** The RED channel of a packed glTF

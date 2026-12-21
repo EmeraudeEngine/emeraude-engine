@@ -313,7 +313,7 @@ idea in the `docs/todo/` of the repository that must change (ids in § 4).
   `Physics::VehicleController` (drive train), the wheels in `SoftStepSolver`, `Component::Vehicle`, step 1d (the sphere
   casts), the console (`getNodePhysics().vehicle`, `setVehicleInput`); bench ROW 9 (idle, straight + brake, a right
   turn), 48 stations × 3 launches bit-identical, the 45 older unchanged. Design, measurements and traps:
-  `subsystems/physics/19-wheeled-vehicle.md`; item `physics-wheeled-vehicle`.
+  `subsystems/physics/19-wheeled-vehicle.md` (item `physics-wheeled-vehicle`, closed 2026-12-21).
 - **The vehicle ACCEPTED on macOS M2 and Windows** (2026-10-02, base `1e3728f`, engine `9360d863`, alpha `89595b75`;
   Windows needed `1ab2bbb9`, the `VehicleSettings` export — MSVC LNK2019, invisible on ELF / Mach-O): 48 stations × 2
   runs at 0 differing, the 45 older bit-identical, the cars within 0.3 % across OS (probably the math library, not proven), 0 VUID. The
@@ -451,7 +451,7 @@ Each phase is measured on projet-alpha's `collision-debug` stations (P0), then v
 | P3 rotation | engine | `physics-oriented-box-collision-model`, `rotational-physics` — both CLOSED 2026-10-02 (§ 1b) |
 | P4 walking | engine, then projet-alpha | `kinematic-character-controller` — CLOSED 2026-10-11, engine side done 2026-10-02 (superseded `physics-step-up-pass`, closed 2026-10-02: citadel's stairs climbed), projet-alpha `actors-kinematic-character-migration` |
 | P5 | engine (+ base for the mesh and GJK) | `physics-continuous-collision`, `physics-triangle-mesh-static-shapes`, `physics-simulation-islands` — all CLOSED 2026-10-02 (§ 1b) |
-| Bonus: vehicle | engine (+ base for the curves) | `physics-wheeled-vehicle` — in progress (§ 1b) |
+| Bonus: vehicle | engine (+ base for the curves) | done, closed 2026-12-21 (§ 1b; the stations left: doc 19 § Known gaps) |
 
 ## 5. What must survive the overhaul
 

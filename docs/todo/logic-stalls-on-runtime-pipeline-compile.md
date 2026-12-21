@@ -89,7 +89,7 @@ wait because the render thread holds the active scene's shared lock across the c
 
 ## macOS, Apple M6 (2026-12-20) — how far the compiles parallelize, and what a scene asks for
 
-Run `2026-12-20-apple-m6-moltenvk-pipeline-compile-concurrency` (the macOS lane, MoltenVK 1.4.2 from ext-deps, a
+Run `2026-12-20-apple-m6-moltenvk-pipeline-compile-concurrency` (the macOS lane, machine idle beside the harness, load about 1.5 on 12 cores; MoltenVK 1.4.2 from ext-deps, a
 standalone Vulkan program: 96 unique pipelines of about 105 ms each, a nonce in every shader keeps the Metal cache cold,
 two repetitions within 2 %):
 
@@ -135,6 +135,34 @@ What a scene requests, read in the code at engine `acc5102a`:
 5. **P3 folded in** ("Fusionner", 2026-12-20): the warm-up also creates the scene-independent pipelines — the IBL
    baker's two compute pipelines (below), the overlay's and the post-processing's — on a worker at load. Item
    `ibl-compute-pipelines-created-on-the-logic-thread` is closed into this one.
+
+## Owner decisions, the design round (2026-12-21, asked by the macOS lane)
+
+6. **Where the wait lives**: the render thread draws ONLY the overlay (the CEF menu or a HUD), not the scene, while the
+   warm-up runs on the pool, until it ends or the cap; main and logic threads stay free, the console answers; nothing
+   for the application to do. (UE5: the loading screen during the PSO precache.)
+7. **The cap**: 10 s by default, a SETTING (its key named at code time).
+8. **Variant granularity "Type + options"**: only the variants the present lights really use (a directional with CSM
+   and no projection compiles the CSM variant only); an option changed in game gets its variant in the background
+   under decision 1. (Unity: one variant per used keyword set.) Replaces the "15 pass types per lit instance" of
+   `Scene::prepareRenderPassTypes()`; `LightSet`'s own notifications (no subscriber today) can drive a light-set signature.
+9. **The renderable's NAME in the program key**: KEPT in this lot; a separate item (not opened yet) first measures how
+   many programs would be shared (sponza, citadel) and what the generator reads from the resource. (UE5 / Unity share
+   PSOs per material + vertex format: the target.)
+10. **An instance already drawn that gains a new target** (a new shadowed light, a new render-to-texture camera) STAYS
+   drawn; only the novelty waits. (UE5: an existing proxy is never removed.)
+11. **Compute scope "Contrat + tous"**: an engine contract by which every pipeline owner (effect, generator, service)
+   declares what it will compile, and the warm-up creates them all on the pool; the ~15 compute sites (SSR, RTR, sky,
+   atmosphere, ocean, CDLOD terrain, skinning, irradiance probes, deferred resolve…) move in this lot. (UE5: the precache
+   of global-pass compute PSOs.)
+
+Still open, not asked: the compute contract's interface; what the overlay shows during the warm-up; whether the warm-up
+also waits for pending resource loads (no API today). The macOS lane's outline (not agreed as contracts): a warm-up
+object owned by the Scene (a task group its destructor stops and waits for), started after `Manager::activateScene()`
+releases the exclusive lock, once the shadow-map targets exist; the preparation of `getReadyForRender()` split into a
+thread-safe "generate" half on the pool and a render-thread "mark ready" half; a missing program becomes a silent
+"pending" state (today `render()` warns and `castShadows()` traces an error); `createOnHardware()` takes the cache as a
+parameter. Work stopped on 2026-12-21 (owner: close what is in progress, start nothing new): no code.
 
 ## P3 — the IBL baker's two compute pipelines on the LOGIC thread (folded in 2026-12-20)
 

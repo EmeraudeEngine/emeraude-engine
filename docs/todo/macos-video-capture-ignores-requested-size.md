@@ -50,6 +50,11 @@ delivered the requested 640×480.
 - [ ] Log the size actually delivered (the first frame's `CVPixelBufferGetWidth` / `Height`), on the three OS.
 - [ ] Re-test on macOS: the frames have the requested size, and the log line matches them.
 
+State on 2026-12-21: the macOS lane holds a patch (not integrated; `VideoCaptureDevice.mac.mm`: the closest format
+covering the request, set through `setActiveFormat`, a log line requested / format / delivered; and platformspecific
+doc 11), sha256 `04179f59b12b49b8ff9b383db8128b9661e26670866cce3d9458ac00e8ee700d`, applying on engine `18e009ad`; its
+gate was OK. Its runtime proof is missing: the camera's privacy grant on the Mac needs a person at the machine.
+
 ## References
 
 - `src/PlatformSpecific/VideoCaptureDevice.mac.mm` `open()` (the preset block, then `addInput:`).

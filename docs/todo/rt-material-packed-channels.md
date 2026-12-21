@@ -26,7 +26,7 @@ lives in the albedo's A and the data maps share one texture (graphics § 39), RT
 - Any other packed role RT reads gets the same treatment when it is packed: today RT reads albedo, normal, roughness
   / metalness (channels already carried), emission, opacity — none other is packed.
 - The UV transform parity (RT uses the raw `hitUV`) is a separate known gap.
-- No longer blocked (2026-12-20, owner decision after the board audit): `material-texture-canonical-repack` has every
+- No longer blocked (2026-12-20, owner decision after the board audit): `material-texture-canonical-repack` (closed 2026-12-21) has every
   lot done and validated on the three OS.
 
 ## References

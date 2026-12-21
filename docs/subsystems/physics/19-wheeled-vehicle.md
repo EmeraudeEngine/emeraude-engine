@@ -2,7 +2,7 @@
 
 Owner decisions 15 (`docs/physics-overhaul.md`): sphere-cast wheels, slip-curve tyres, a complete drive train, the wheels
 solved in the solver. The model follows Jolt's `VehicleConstraint` / `WheeledVehicleController` (J. Rouwé, MIT) and
-Bullet's `btRaycastVehicle` (zlib) as references — no code taken. Work item: `docs/todo/physics-wheeled-vehicle.md`.
+Bullet's `btRaycastVehicle` (zlib) as references — no code taken. Work item `physics-wheeled-vehicle`: closed 2026-12-21 (§ Known gaps).
 
 ### What a vehicle is
 - A DYNAMIC rigid chassis (a Node with its collision model, mass and P3 inertia): it pitches, rolls, skids and overturns.
@@ -204,6 +204,12 @@ correctly rounded trigonometry and `EMERAUDE_PORTABLE_FLOATING_POINT`, the bench
 bit-identical on the three OS (run `2026-12-17-multi-correctly-rounded-trig-port-validation`; again on 2026-12-18,
 runs `2026-12-18-multi-overflow-and-character-velocity-three-os` and `2026-12-18-multi-internal-edges-three-os`): a
 difference across OS is now a finding.
+
+### Known gaps (2026-12-21, the item `physics-wheeled-vehicle` closed)
+
+V1 to V4, the bench ROW 9, the brake fix and the slope limit are validated on the three OS (§ Validated). Owner decision
+2026-12-20 ("Fermer les deux"): the stations the owner had put "after" are not a defect, so they live here — a ramp, a
+bump, a car meeting a dynamic body. The overturn case exists (`BenchCarFlipped`).
 
 ### ⚠️ Traps and limits
 - **The suspension is solved like a contact's separation**: `prepareWheels()` keeps an ADJUSTED length (the cast
