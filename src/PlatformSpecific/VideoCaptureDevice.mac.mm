@@ -224,7 +224,6 @@ namespace EmEn::PlatformSpecific
 
 namespace EmEn::PlatformSpecific
 {
-	/* The platform-specific context (VideoCaptureDevice::m_platformContext). */
 	namespace
 	{
 		/**
@@ -303,6 +302,7 @@ namespace EmEn::PlatformSpecific
 		}
 	}
 
+	/* The platform-specific context (VideoCaptureDevice::m_platformContext). */
 	struct VideoCaptureDevice::PlatformContext
 	{
 		AVCaptureSession * session{nil};
