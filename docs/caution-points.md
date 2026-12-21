@@ -7308,6 +7308,18 @@ AVFoundation's `startRunning` is asynchronous. The macOS `VideoCaptureDevice::op
 
 **File:** `PlatformSpecific/VideoCaptureDevice.mac.mm:waitForFirstFrame:`
 
+### macOS: a video data output scales to the session preset — `setActiveFormat:` alone does not set the frame size (2026-12-21)
+
+On iOS, `setActiveFormat:` switches the session to `AVCaptureSessionPresetInputPriority` and the outputs follow the
+device's format. **macOS has no such preset** (`API_UNAVAILABLE(macos)` in `AVCaptureSessionPreset.h`): the session
+keeps its preset (`AVCaptureSessionPresetHigh` by default) and an `AVCaptureVideoDataOutput` whose `videoSettings` hold
+no size SCALES every frame to it. Measured on the M6 with a USB camera: the active format set to 640×480 (read back as
+640×480 once running), the frames 1920×1080. **Rule:** configure input, output and format in one
+`beginConfiguration` / `commitConfiguration`, set `kCVPixelBufferWidthKey` / `kCVPixelBufferHeightKey` of the output to
+the chosen format's size, set the active format last (under `lockForConfiguration`), and log the size of the first
+`CVPixelBuffer`, never the request. Topic doc: `docs/subsystems/platformspecific/11-video-capture-system.md` § The
+requested size; run `docs/rundb/2026-12-21-apple-m6-video-capture-requested-size.md`.
+
 ---
 
 ### Fixed: the shutdown hung for minutes on Windows — writer starvation on `std::shared_mutex` (Sep 2026)

@@ -39,8 +39,11 @@
 #include "Tracer.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 /* System inclusions. */
@@ -75,6 +78,8 @@ namespace EmEn::PlatformSpecific
   height:(uint32_t &)outHeight;
 
 - (bool)waitForFirstFrame:(uint32_t)timeoutMs;
+
+- (CMVideoDimensions)latestFrameDimensions;
 
 @end
 
@@ -202,11 +207,102 @@ namespace EmEn::PlatformSpecific
 	});
 }
 
+/* NOTE: The size of the frames delivered so far ({0, 0} before the first one). */
+- (CMVideoDimensions)latestFrameDimensions
+{
+	const std::scoped_lock lock{_frameMutex};
+
+	if ( !_firstFrameReceived )
+	{
+		return CMVideoDimensions{0, 0};
+	}
+
+	return CMVideoDimensions{static_cast< int32_t >(_frameWidth), static_cast< int32_t >(_frameHeight)};
+}
+
 @end
 
 namespace EmEn::PlatformSpecific
 {
 	/* The platform-specific context (VideoCaptureDevice::m_platformContext). */
+	namespace
+	{
+		/**
+		 * @brief Picks the device format closest to the requested size (owner decision 2026-12-19).
+		 * @details The exact size first; otherwise the smallest format at least as large in both dimensions (nothing below
+		 * the request is lost); otherwise, every format being smaller, the largest one. Among formats of the same size, the
+		 * one with the highest frame rate. Parity: Unity's WebCamTexture takes the requested size as a hint and picks the
+		 * closest supported mode; the size delivered is reported, never the request.
+		 * @param device The capture device.
+		 * @param requestedWidth The requested width in pixels.
+		 * @param requestedHeight The requested height in pixels.
+		 * @return AVCaptureDeviceFormat * nil when the device lists no video format.
+		 */
+		AVCaptureDeviceFormat *
+		closestFormat (AVCaptureDevice * device, uint32_t requestedWidth, uint32_t requestedHeight) noexcept
+		{
+			AVCaptureDeviceFormat * best{nil};
+			int64_t bestArea{0};
+			double bestRate{0.0};
+			bool bestCovers{false};
+
+			NSArray< AVCaptureDeviceFormat * > * const formats = [device formats];
+
+			for ( NSUInteger formatIndex = 0; formatIndex < [formats count]; ++formatIndex )
+			{
+				AVCaptureDeviceFormat * const format = formats[formatIndex];
+
+				const auto dimensions = CMVideoFormatDescriptionGetDimensions([format formatDescription]);
+
+				if ( dimensions.width <= 0 || dimensions.height <= 0 )
+				{
+					continue;
+				}
+
+				const auto area = static_cast< int64_t >(dimensions.width) * dimensions.height;
+				const auto covers = std::cmp_greater_equal(dimensions.width, requestedWidth) && std::cmp_greater_equal(dimensions.height, requestedHeight);
+				double rate = 0.0;
+
+				NSArray< AVFrameRateRange * > * const ranges = [format videoSupportedFrameRateRanges];
+
+				for ( NSUInteger rangeIndex = 0; rangeIndex < [ranges count]; ++rangeIndex )
+				{
+					rate = std::max(rate, [ranges[rangeIndex] maxFrameRate]);
+				}
+
+				bool better = false;
+
+				if ( best == nil )
+				{
+					better = true;
+				}
+				else if ( covers != bestCovers )
+				{
+					better = covers;
+				}
+				else if ( area != bestArea )
+				{
+					/* NOTE: Covering: the smallest that covers. Not covering: the largest. */
+					better = covers ? area < bestArea : area > bestArea;
+				}
+				else
+				{
+					better = rate > bestRate;
+				}
+
+				if ( better )
+				{
+					best = format;
+					bestArea = area;
+					bestRate = rate;
+					bestCovers = covers;
+				}
+			}
+
+			return best;
+		}
+	}
+
 	struct VideoCaptureDevice::PlatformContext
 	{
 		AVCaptureSession * session{nil};
@@ -349,58 +445,62 @@ namespace EmEn::PlatformSpecific
 				return false;
 			}
 
-			/* Create and configure the session. */
+			/* Create the session. */
 			context->session = [[AVCaptureSession alloc] init];
 
-			/* Select session preset based on requested resolution. */
-			if ( requestedWidth <= 640 && requestedHeight <= 480 )
-			{
-				if ( [context->session canSetSessionPreset:AVCaptureSessionPreset640x480] )
-				{
-					[context->session setSessionPreset:AVCaptureSessionPreset640x480];
-				}
-			}
-			else if ( requestedWidth <= 1280 && requestedHeight <= 720 )
-			{
-				if ( [context->session canSetSessionPreset:AVCaptureSessionPreset1280x720] )
-				{
-					[context->session setSessionPreset:AVCaptureSessionPreset1280x720];
-				}
-			}
-			else if ( requestedWidth <= 1920 && requestedHeight <= 1080 )
-			{
-				if ( [context->session canSetSessionPreset:AVCaptureSessionPreset1920x1080] )
-				{
-					[context->session setSessionPreset:AVCaptureSessionPreset1920x1080];
-				}
-			}
-			else
-			{
-				if ( [context->session canSetSessionPreset:AVCaptureSessionPresetHigh] )
-				{
-					[context->session setSessionPreset:AVCaptureSessionPresetHigh];
-				}
-			}
+			/* NOTE: The size is the DEVICE's format, chosen once the device is in the session (owner decision 2026-12-19).
+			 * macOS has no AVCaptureSessionPresetInputPriority: the session keeps its preset (High), and a video data
+			 * output without a size scales every frame to it (a 640x480 active format delivered 1920x1080 frames,
+			 * 2026-12-21). So the input, the output and the active format are configured in one transaction, the
+			 * output's size is pinned to the chosen format (no scaling: the frames are the camera's), and the format
+			 * logged is the one the device reports once the session runs. */
+			[context->session beginConfiguration];
 
 			/* Add input to session. */
 			if ( ![context->session canAddInput:context->input] )
 			{
-				TraceError{TracerTag} << "Cannot add capture input to session for '" << devicePath << "'.";
+				[context->session commitConfiguration];
 
+				TraceError{TracerTag} << "Cannot add capture input to session for '" << devicePath << "'.";
 
 				return false;
 			}
 
 			[context->session addInput:context->input];
 
-			/* Create and configure video data output. */
+			AVCaptureDeviceFormat * const format = closestFormat(device, requestedWidth, requestedHeight);
+			CMVideoDimensions formatDimensions{0, 0};
+
+			if ( format != nil )
+			{
+				formatDimensions = CMVideoFormatDescriptionGetDimensions([format formatDescription]);
+			}
+			else
+			{
+				TraceWarning{TracerTag} << "The device '" << devicePath << "' lists no video format: its current format is kept.";
+			}
+
+			/* Create and configure video data output: BGRA, at the chosen format's size when there is one. */
 			context->output = [[AVCaptureVideoDataOutput alloc] init];
 			[context->output setAlwaysDiscardsLateVideoFrames:YES];
 
-			/* Request BGRA pixel format. */
-			NSDictionary * videoSettings = @{
-				(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA)
-			};
+			NSDictionary * videoSettings = nil;
+
+			if ( formatDimensions.width > 0 && formatDimensions.height > 0 )
+			{
+				videoSettings = @{
+					(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
+					(__bridge NSString *)kCVPixelBufferWidthKey : @(formatDimensions.width),
+					(__bridge NSString *)kCVPixelBufferHeightKey : @(formatDimensions.height)
+				};
+			}
+			else
+			{
+				videoSettings = @{
+					(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA)
+				};
+			}
+
 			[context->output setVideoSettings:videoSettings];
 
 			/* Create delegate and serial dispatch queue. */
@@ -412,13 +512,32 @@ namespace EmEn::PlatformSpecific
 			/* Add output to session. */
 			if ( ![context->session canAddOutput:context->output] )
 			{
-				TraceError{TracerTag} << "Cannot add capture output to session for '" << devicePath << "'.";
+				[context->session commitConfiguration];
 
+				TraceError{TracerTag} << "Cannot add capture output to session for '" << devicePath << "'.";
 
 				return false;
 			}
 
 			[context->session addOutput:context->output];
+
+			/* The active format last, once every input and output is in: commitConfiguration applies it with them. */
+			if ( format != nil )
+			{
+				NSError * lockError = nil;
+
+				if ( [device lockForConfiguration:&lockError] )
+				{
+					[device setActiveFormat:format];
+					[device unlockForConfiguration];
+				}
+				else
+				{
+					TraceWarning{TracerTag} << "Unable to configure '" << devicePath << "' (" << toStdString([lockError localizedDescription]) << "): its current format is kept.";
+				}
+			}
+
+			[context->session commitConfiguration];
 
 			/* Start the capture session. */
 			[context->session startRunning];
@@ -427,14 +546,19 @@ namespace EmEn::PlatformSpecific
 			{
 				TraceError{TracerTag} << "Capture session failed to start for '" << devicePath << "'.";
 
-
 				return false;
 			}
 
+			/* NOTE: The format the device REPORTS once the session runs, not the one asked for. */
+			const auto activeDimensions = CMVideoFormatDescriptionGetDimensions([[device activeFormat] formatDescription]);
+			const auto formatWidth = static_cast< uint32_t >(std::max(activeDimensions.width, 0));
+			const auto formatHeight = static_cast< uint32_t >(std::max(activeDimensions.height, 0));
+
 			/* Store context and update state. */
 			m_platformContext = std::move(context);
-			m_width = requestedWidth;
-			m_height = requestedHeight;
+			/* NOTE: The chosen format until the first frame says what is delivered (below). */
+			m_width = formatWidth;
+			m_height = formatHeight;
 			m_isOpen = true;
 
 			/* Wait for the first frame to arrive from the camera before returning.
@@ -446,7 +570,15 @@ namespace EmEn::PlatformSpecific
 					<< "The device is open but capture may not be ready yet.";
 			}
 
-			TraceInfo{TracerTag} << "Video capture device '" << devicePath << "' opened successfully on macOS ("
+			/* NOTE: The size DELIVERED, read from the first frame: the log used to give the request. */
+			if ( const auto delivered = [m_platformContext->delegate latestFrameDimensions]; delivered.width > 0 && delivered.height > 0 )
+			{
+				m_width = static_cast< uint32_t >(delivered.width);
+				m_height = static_cast< uint32_t >(delivered.height);
+			}
+
+			TraceInfo{TracerTag} << "Video capture device '" << devicePath << "' opened successfully on macOS (requested "
+				<< requestedWidth << "x" << requestedHeight << ", format " << formatWidth << "x" << formatHeight << ", delivered "
 				<< m_width << "x" << m_height << ").";
 		}
 
