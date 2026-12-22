@@ -250,7 +250,7 @@ stages, and the state of ONE execution of the chain is an object:
 | Stage | Where | What it does |
 |---|---|---|
 | The census of the frame | `PostProcessor::prepareFrameCensus()` | arms the overflow census (HDR chain only), first, as before |
-| The chain's clock | `PostProcessor::chainFrameClock(closesFrame)` | elapsed time; the previous rendered frame's duration, closed once per FRAME (not per half of a cut frame) |
+| The chain's clock | `PostProcessor::chainFrameClock(closesFrame)` | elapsed time; the previous rendered frame's duration, closed once per FRAME (not per half of a cut frame). For what a camera adapts (exposure, auto-focus). ⚠️ What belongs to the scene (the clouds' boiling, a lens style's grain) reads `Renderer::animationTime()`, which stands still during a pause |
 | The view block | `PostProcessor::writeViewReconstruction(frameView)` | writes this frame's `ViewReconstructionGLSL` buffer from the frame's view |
 | The G-buffer | `GBufferInputs` (file-local) | the six grab-pass adapters and one pointer per attachment, null when absent |
 | The context | in the executor | the `FrameContext` every effect receives, then the `FrameCapabilities` of the occupant gate |

@@ -1615,6 +1615,30 @@ namespace EmEn::Graphics
 			Json::Value textureMemoryReport (size_t top) const noexcept;
 
 			/**
+			 * @brief Moves the animation time to the frame about to be drawn [RENDER THREAD], once per frame.
+			 * @param running False when the engine is paused: the time stands still, and the pause never enters it.
+			 * @see animationTime()
+			 */
+			void advanceAnimationTime (bool running) noexcept;
+
+			/**
+			 * @brief Returns the time of what moves on the drawing side without any logic: the ocean's waves, the clouds'
+			 * boiling, the grain and the flicker of the lens effects [Thread-safe].
+			 * @details The wall clock of a RUNNING engine: it stands still during a pause, so a frame drawn meanwhile (a menu
+			 * opened, a window restored) shows the scene as it was. One value for a whole frame.
+			 * @note Unreal Engine: the material Time node, unless "Ignore Pause" is set; Unity: _Time when timeScale is 0.
+			 * @warning Never for what a camera adapts (the exposure, the focus): it settles during a pause too, on the
+			 * frames' own duration (PostProcessor::PushConstants).
+			 * @return std::chrono::nanoseconds
+			 */
+			[[nodiscard]]
+			std::chrono::nanoseconds
+			animationTime () const noexcept
+			{
+				return std::chrono::nanoseconds{m_animationTimeNS.load(std::memory_order_relaxed)};
+			}
+
+			/**
 			 * @brief Waits for the next frame slot and acquires the swap-chain image it will render to [RENDER THREAD].
 			 * @note ⚠️⚠️ Called OUTSIDE the active scene lock (Core::renderingTask()), and that is the point of it:
 			 * vkAcquireNextImageKHR waits on the PRESENTATION ENGINE, without any bound but its 60 s timeout. Done
@@ -2123,6 +2147,10 @@ namespace EmEn::Graphics
 			/** @brief Position in the Halton (2,3) projection jitter sequence (TAA), advanced once per rendered frame. */
 			uint32_t m_temporalJitterIndex{0};
 			const uint64_t m_timeout{std::chrono::duration_cast< std::chrono::nanoseconds >(std::chrono::milliseconds(60'000)).count()};
+			/** @brief animationTime(): an integer sum, which never drifts. Written by the render thread (advanceAnimationTime()). */
+			std::atomic< std::chrono::nanoseconds::rep > m_animationTimeNS{0};
+			/** @brief When the previous frame of a running engine began, none after a pause (render thread only). */
+			std::optional< std::chrono::steady_clock::time_point > m_previousRunningFrame;
 			/** @brief The frame rate limiter's origin: deadline N = origin + N periods (render thread only). */
 			std::chrono::steady_clock::time_point m_frameLimiterOrigin;
 			std::chrono::steady_clock::time_point m_lastMemoryBudgetCheck;

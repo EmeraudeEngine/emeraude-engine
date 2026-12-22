@@ -77,8 +77,8 @@ pointer) and switched its player's input flags from the main thread while the ho
 reports — and could destroy that object while the hook was still running on it (`disableActiveScene()` waits for the
 scene's accesses, never for the hook). `betweenLogicCycles(change)` takes the cycle lock: the change lands between two
 cycles, and once it returned the hook no longer runs on what the change removed. The rules:
-- any thread but the logic thread; the caller waits for the cycle in flight (one cycle at most; nothing while the logic
-  thread is paused or stopped); shared accesses are allowed inside;
+- any thread but the logic thread; the caller waits for the cycle in flight (one cycle at most, one publication during a
+  pause; nothing while the logic thread is stopped); shared accesses are allowed inside;
 - ⚠️ never from inside an access of the active scene, shared or exclusive — a rendering frame holds the shared one for
   its whole duration: `enableScene()` / `disableActiveScene()` / `deleteScene()` announce their write lock WITHOUT the
   cycle lock, so the cycle in flight may be waiting for that announced writer, which waits for the frame's shared

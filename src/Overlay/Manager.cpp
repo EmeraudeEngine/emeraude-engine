@@ -66,7 +66,6 @@
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Input/Manager.hpp"
-#include "Math/Base.hpp"
 #include "Overlay/FramebufferProperties.hpp"
 #include "Overlay/Surface.hpp"
 #include "PrimaryServices.hpp"
@@ -88,7 +87,6 @@
 namespace EmEn::Overlay
 {
 	using namespace Base;
-	using namespace Base::Math;
 	using namespace Base::VertexFactory;
 	using namespace Saphir;
 	using namespace Graphics;
@@ -338,7 +336,7 @@ namespace EmEn::Overlay
 			);
 
 			/* NOTE: Propagate the redraw requester so this screen and every surface it creates can
-			 * wake the on-demand rendering thread on any visual mutation. No-op in continuous rendering. */
+			 * wake the rendering thread on any visual mutation, when the engine draws on demand. */
 			screen->setRedrawRequester([weakLink = std::weak_ptr< RedrawLink >{m_redrawLink}] {
 				const auto redrawLink = weakLink.lock();
 
@@ -904,6 +902,10 @@ namespace EmEn::Overlay
 
 		if ( !this->isEnabled() || nothingToRender )
 		{
+#ifdef IMGUI_ENABLED
+			m_ImGUIScreenDrawn = false;
+#endif
+
 			return;
 		}
 
@@ -975,6 +977,8 @@ namespace EmEn::Overlay
 		const bool hasVisibleImGUIScreen = std::ranges::any_of(m_ImGUIScreens | std::views::values, [] (const auto & screen) {
 			return screen->isVisible();
 		});
+
+		m_ImGUIScreenDrawn = m_ImGUIInitialized && hasVisibleImGUIScreen;
 
 		if ( m_ImGUIInitialized && hasVisibleImGUIScreen )
 		{

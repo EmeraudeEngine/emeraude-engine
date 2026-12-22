@@ -137,9 +137,15 @@ namespace EmEn::Console
 
 		if ( commandIt != m_commands.cend() )
 		{
-			const auto & binding = commandIt->second.binding();
+			const auto & command = commandIt->second;
 
-			return binding(expression.arguments(), outputs);
+			/* NOTE: Before the call: the command may destroy this object (an act unloaded, a scene deleted). */
+			if ( !hasHint(command.signature().hints(), CommandHint::ReadOnly) )
+			{
+				expression.recordStateCommand();
+			}
+
+			return command.binding()(expression.arguments(), outputs);
 		}
 
 		outputs.emplace_back(Severity::Error, std::stringstream{} << "Object command '" << expression.commandName() << "()' not found !");

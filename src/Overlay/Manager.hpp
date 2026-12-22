@@ -31,18 +31,16 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
-#include <cstdint>
-#include <cstddef>
+#include <array>
 #include <atomic>
 #include <chrono>
-#include <array>
+#include <cstdint>
+#include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
-
 
 /* Local inclusions for inheritances. */
 #include "ServiceInterface.hpp"
@@ -52,18 +50,27 @@
 #include "Input/PointerListenerInterface.hpp"
 
 /* Local inclusions for usages. */
-#include "Input/Manager.hpp"
+#include "FramebufferProperties.hpp"
+#include "Hash/FNV1a.hpp"
 #include "Mutex.hpp"
 #include "ScopedRegistration.hpp"
-#include "FramebufferProperties.hpp"
+#include "ThreadSafety.hpp"
 
 /* Forward declarations. */
 namespace EmEn
 {
+	class PrimaryServices;
+
 	namespace Graphics::RenderTarget
 	{
 		class Abstract;
 	}
+
+	namespace Input
+	{
+		class Manager;
+	}
+
 	namespace Vulkan
 	{
 		class LayoutManager;
@@ -94,10 +101,6 @@ namespace EmEn
 		class ImGUIScreen;
 #endif
 	}
-}
-namespace EmEn::Saphir
-{
-	class Program;
 }
 
 namespace EmEn::Overlay
@@ -221,12 +224,24 @@ namespace EmEn::Overlay
 			}
 
 			/**
+			 * @brief Returns whether the last frame drew an ImGUI screen [Thread-safe].
+			 * @note An ImGUI screen has no repaint event of its own: whoever draws on demand and shows one keeps drawing.
+			 * @return bool Always false in a build without ImGUI.
+			 */
+			[[nodiscard]]
+			bool
+			isImGUIScreenDrawn () const noexcept
+			{
+				return m_ImGUIScreenDrawn;
+			}
+
+			/**
 			 * @brief Requests a re-render of the overlay.
 			 * @details Emits the RedrawRequested notification so an observer (typically the engine
-			 * Core) can wake its on-demand rendering thread. Called internally on every visual
-			 * mutation: surface content/geometry/visibility/stack-order (via the requester propagated
-			 * to screens and surfaces) and screen lifecycle/visibility. Harmless in continuous
-			 * rendering (observers simply ignore it). May also be called by application code that
+			 * Core) can wake its rendering thread when it draws on demand. Called internally on every
+			 * visual mutation: surface content/geometry/visibility/stack-order (via the requester
+			 * propagated to screens and surfaces) and screen lifecycle/visibility. Harmless while every
+			 * frame is drawn (observers simply ignore it). May also be called by application code that
 			 * changes the overlay in a way not covered by the built-in triggers.
 			 * @note Never emitted under m_physicalRepresentationUpdateMutex (Ave Robustus II, CP.31/32; owner decision
 			 * 2026-10-13; docs/caution-points.md § "Overlay lock order"): a request made on the thread running
@@ -685,6 +700,9 @@ namespace EmEn::Overlay
 			 * its own GLFW callbacks). */
 			mutable std::atomic_bool m_ImGUICapturesPointer{false};
 #endif
+			/** @brief isImGUIScreenDrawn(), latched by the render thread at each frame (mutable: the const render pass latches
+			 * it); it stays false in a build without ImGUI. */
+			mutable std::atomic_bool m_ImGUIScreenDrawn{false};
 
 			/* NOTE: Diagnostic only, render thread. @see Surface::UploadStatistics and the setting
 			 * Core/Video/Overlay/EnableUploadStatistics (read once at initialization). */

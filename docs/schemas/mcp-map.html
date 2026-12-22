@@ -17,7 +17,8 @@
 	brings what), PATTERNS, CHECKLIST, NOTES. A change to the server's threads, to the tool naming, to the announcement,
 	to the Parameter / CommandResult / CommandHint / CommandExposure contract updates that data in the same session.
 	Code references are SYMBOLS (file + function), never line numbers. The visual language (tokens, layout, drawer) is
-	the lifecycle map's, its stylesheet is copied here. Written from the code on 2026-12-12 (engine develop).
+	the lifecycle map's, its stylesheet is copied here. Written from the code on 2026-12-12 (engine develop); the
+	`ReadOnly` hint on 2026-12-22.
 	Around a call (who opens the server, the discovery file and the relay across launches, the registration with the AI
 	clients, per OS, trust boundaries, shipping): mcp-in-an-application.html, which links back here.
 	The update procedure, its checker (every reference, file and symbol, the data's consistency) and its screenshots:
@@ -313,7 +314,7 @@
 			the typed console, so what an application declares once is what a human types, what the help prints and what
 			an AI calls. Around a call — who opens the server, how a client follows the application across its launches,
 			the registration with the AI clients, per OS, shipping: <a href="mcp-in-an-application.html">MCP in an
-			application</a>. Pick anything: its details open beside it. Written from the code on 2026-12-12; references are
+			application</a>. Pick anything: its details open beside it. Written from the code on 2026-12-12, the ReadOnly hint on 2026-12-22; references are
 			symbols, search them.</p>
 	</div>
 </header>
@@ -432,7 +433,7 @@ const PARTS = {
 	title: { l: "Title", s: "A short human label, for a client that draws the parameter as a control (a form, a menu).", code: [["src/Console/Parameter.hpp", "titled()"]] },
 	constraint: { l: "Constraint", s: "Bounds on a number (`atLeast`, `atMost`) or the only values a text accepts, each with what it means (`amongChoices`). ENFORCED by the console for every command, before the callable runs, and published in the schema.", code: [["src/Console/Parameter.hpp", "amongChoices()"], ["src/Console/Parameter.cpp", "Parameter::accepts()"]] },
 	result: { l: "Result", s: "What the command answers: a sentence, a JSON document, or a file. An AI reads it as the tool result; the console prints it.", code: [["src/Console/CommandResult.hpp", "CommandResult"]] },
-	hint: { l: "Hint", s: "`ReadOnly`, `Destructive`, `Idempotent`: how a machine client may treat the command. Advice to the client, never enforced by the engine.", code: [["src/Console/Types.hpp", "CommandHint"]] },
+	hint: { l: "Hint", s: "`ReadOnly`, `Destructive`, `Idempotent`: how a machine client may treat the command. Advice to the client, never enforced by the engine, which reads one itself: a command without `ReadOnly` wakes an engine that draws on demand, a paused one included.", code: [["src/Console/Types.hpp", "CommandHint"], ["src/Console/Controller.hpp", "StateCommandExecuted"]] },
 	exposure: { l: "Exposure", s: "`Tool` (the default) or `ConsoleOnly`. Unlike a hint it IS enforced: a console-only command is in no tool list and cannot be called by an AI. It is not a security boundary: the console still runs it.", code: [["src/Console/Types.hpp", "CommandExposure"]] }
 };
 /* [text, part?] segments. An illustrative command, in the shape of the renderer's frame capture. */

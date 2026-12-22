@@ -43,10 +43,12 @@
 #include "Console/Argument.hpp"
 #include "Console/Command.hpp"
 #include "Console/CommandResult.hpp"
+#include "Console/CommandSignature.hpp"
 #include "Console/Controller.hpp"
 #include "Console/Deferral.hpp"
 #include "Console/MCP/Configuration.hpp"
 #include "Console/Output.hpp"
+#include "Console/Types.hpp"
 #include "CoreTypes.hpp"
 #include "FastJSON.hpp"
 #include "Identification.hpp"
@@ -624,12 +626,12 @@ namespace EmEn::Console::MCP
 		});
 	}
 
-	void
+	bool
 	Server::processPendingRequests (const Controller & controller) noexcept
 	{
 		if ( !m_http.isRunning() )
 		{
-			return;
+			return false;
 		}
 
 		this->expireWaitingCalls();
@@ -654,9 +656,10 @@ namespace EmEn::Console::MCP
 
 		if ( requests.empty() )
 		{
-			return;
+			return false;
 		}
 
+		auto ranStateCommand = false;
 		auto collection = collectTools(controller, m_configuration, m_maxToolNameLength);
 		auto toolsRevision = Controller::consoleTreeRevision();
 
@@ -749,6 +752,12 @@ namespace EmEn::Console::MCP
 
 			if ( jsonToArguments(toolIt->command()->signature(), member(request.params, "arguments"), arguments, error) )
 			{
+				/* NOTE: Before the call: the command may destroy the object that holds it (an act unloaded). */
+				if ( !hasHint(toolIt->command()->signature().hints(), CommandHint::ReadOnly) )
+				{
+					ranStateCommand = true;
+				}
+
 				succeeded = toolIt->command()->binding()(arguments, outputs);
 			}
 			else
@@ -781,6 +790,8 @@ namespace EmEn::Console::MCP
 
 			this->postToolResult(request.connection, request.id, request.modern, name, succeeded, std::move(outputs));
 		}
+
+		return ranStateCommand;
 	}
 
 	void

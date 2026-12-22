@@ -104,6 +104,9 @@ namespace EmEn::Console
 				/** @brief An MCP client operation ended (startMCPClientOperation()); the data is its outcome, a JSON
 				 * std::string: {"operation", "client", "ok", "message", "command"?, "status": {"claude-code": …}}. */
 				MCPClientsChanged,
+				/** @brief A command that does not declare itself read-only (CommandHint::ReadOnly) was run, from the console or
+				 * as an MCP tool: what the application shows may have changed. No data. */
+				StateCommandExecuted,
 				/* Enumeration boundary. */
 				MaxEnum
 			};

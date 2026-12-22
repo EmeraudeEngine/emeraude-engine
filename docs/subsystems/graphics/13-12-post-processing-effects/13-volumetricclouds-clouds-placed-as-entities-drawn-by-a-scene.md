@@ -43,7 +43,7 @@ marched the sorted clouds ONE AFTER THE OTHER, and two overlapping clouds swappe
 order along the line where their box entries meet: a STRAIGHT SEAM through both (owner-reported on
 `forest`, 2026-09-24, once the clouds were 70-130 m and overlapped). Per cloud and per step: empty air skipped by the G channel at mip 0; density = the shape eroded at its shell by a
 32³ tileable billowy Worley texture (`Base::Algorithms::WorleyNoise`, owned by the effect, drifting
-UP — the boiling); the sun = an optical depth marched toward it INSIDE the cloud on mip 1.5 × the
+UP — the boiling, on `Renderer::animationTime()`: it stands still during a pause); the sun = an optical depth marched toward it INSIDE the cloud on mip 1.5 × the
 CSM visibility (the trees shadow the inside of a cloud) × a dual-lobe Henyey-Greenstein (0.8 / −0.3,
 70 %) × 4 multiple-scattering octaves (Wrenninge et al. 2013: energy, extinction and anisotropy
 halved per octave); the ambient = the baked irradiance cubemap's +Y × the sky luminance on top, the

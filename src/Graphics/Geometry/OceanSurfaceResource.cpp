@@ -377,7 +377,7 @@ namespace EmEn::Graphics::Geometry
 			return false;
 		}
 
-		m_startTime = std::chrono::steady_clock::now();
+		m_startTime = this->serviceProvider().graphicsRenderer().animationTime();
 
 		/* The renderer runs the FFT every frame from now on. */
 		this->serviceProvider().graphicsRenderer().registerSurfaceGeometry(std::static_pointer_cast< Interface >(this->shared_from_this()));
@@ -978,7 +978,7 @@ namespace EmEn::Graphics::Geometry
 		}
 
 		/* The FFT of this frame's time. */
-		const auto elapsed = std::chrono::duration< double >(std::chrono::steady_clock::now() - m_startTime).count();
+		const auto elapsed = std::chrono::duration< double >(this->serviceProvider().graphicsRenderer().animationTime() - m_startTime).count();
 		const auto time = static_cast< float >(std::fmod(elapsed, ClockWrapSeconds));
 		const auto & commandBuffer = m_commandBuffers[frameIndex];
 

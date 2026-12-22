@@ -1944,6 +1944,26 @@ namespace EmEn::Graphics
 		});
 	}
 
+	void
+	Renderer::advanceAnimationTime (bool running) noexcept
+	{
+		if ( !running )
+		{
+			m_previousRunningFrame.reset();
+
+			return;
+		}
+
+		const auto now = std::chrono::steady_clock::now();
+
+		if ( m_previousRunningFrame.has_value() )
+		{
+			m_animationTimeNS.fetch_add(std::chrono::duration_cast< std::chrono::nanoseconds >(now - *m_previousRunningFrame).count(), std::memory_order_relaxed);
+		}
+
+		m_previousRunningFrame = now;
+	}
+
 	bool
 	Renderer::beginFrame () noexcept
 	{

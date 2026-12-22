@@ -376,12 +376,12 @@ Program selection uses bitwise index: `(premultipliedAlpha ? 1 : 0) | (isUsingBG
 
 ### On-Demand Redraw Signal
 
-Supports the engine's `RenderingMode::OnDemand` (see [`../AGENTS.md`](../../../src/AGENTS.md) § Core - On-Demand
-Rendering). The overlay is the main dynamic content in an overlay-centric app, so it is the primary
+Supports the engine's `RenderingMode::OnDemand` and a paused engine, which draws on demand in both modes (see
+[`../AGENTS.md`](../../../src/AGENTS.md) § Core - On-Demand Rendering). The overlay is the main dynamic content in an overlay-centric app, so it is the primary
 source of "the screen changed, re-render" signals.
 
 - **`Manager::RedrawRequested`** notification + **`Manager::requestRedraw()`** (emits it). `Core`
-  observes the manager and turns it into `Core::requestRedraw()`. Harmless in `Continuous` mode
+  observes the manager and turns it into a few frames (`Core::scheduleFrames()`). Harmless while every frame is drawn
   (observers ignore it). Application code may also call `requestRedraw()` for a change not covered below.
 - **Propagated requester callback** (`std::function< void () >`): `Manager::createScreen` installs a
   `[this]{ requestRedraw(); }` on each `UIScreen` (`UIScreen::setRedrawRequester`), which forwards it to
@@ -405,7 +405,8 @@ source of "the screen changed, re-render" signals.
 > it is also called from `processUpdates`). This avoids the render thread re-arming its own redraw.
 >
 > **ImGUI screens are NOT wired** (immediate-mode, separate `m_ImGUIScreens`): an animating ImGUI overlay
-> needs an explicit `Manager::requestRedraw()` or `Continuous` mode.
+> needs an explicit `Manager::requestRedraw()` or `Continuous` mode. A PAUSED engine draws for as long as one is shown
+> (`Manager::isImGUIScreenDrawn()`, latched by `render()`).
 
 ### Resize & scale notifications
 

@@ -222,6 +222,26 @@ namespace EmEn
 		{
 			if ( m_paused )
 			{
+				/* NOTE: Nothing moves during a pause, but what a frame shows may still change from outside the logic (the
+				 * window's proportions, a console command, a panel): while the picture settles, the state is published again,
+				 * without any logic. By this thread, the one that writes the render state, and as ONE unit against the changes
+				 * made between two cycles, like a running cycle. A scene that has not run its first cycle is not installed yet:
+				 * it stays unpublished, hence not drawn (Scene::hasPublishedStateForRendering()). */
+				if ( this->isPausedPictureSettling() )
+				{
+					m_sceneManager.withLogicCycle([this] {
+						m_sceneManager.withSharedActiveScene([this] (const auto & activeScene) {
+							if ( activeScene->hasPublishedStateForRendering() )
+							{
+								activeScene->publishStateForRendering();
+							}
+
+							/* NOTE: The editor works in a pause too: its gizmo follows the selection. */
+							m_sceneManager.editorManager().processLogics();
+						}, true);
+					});
+				}
+
 				/* NOTE: Fake an engine cycle update based on 30Hz. */
 				std::this_thread::sleep_for(std::chrono::milliseconds{33});
 
@@ -266,11 +286,12 @@ namespace EmEn
 							/* Tells the system one snapshot of the logic is ready to be synced. */
 							activeScene->publishStateForRendering();
 						}
+
+						/* Editor logic update (gizmo scale, hover). Inside the scene's shared access, like a frame: the editor is
+						 * switched on and off under the exclusive one (Scenes::Manager::toggleEditorMode(), disableActiveScene()). */
+						m_sceneManager.editorManager().processLogics();
 					}, true);
 				});
-
-				/* Editor logic update (gizmo scale, hover). */
-				m_sceneManager.editorManager().processLogics();
 
 				/* The release pass of the uploaded resources' CPU copies (about once a second, when enabled). */
 				m_resourceManager.releaseIdleLocalData();
@@ -302,9 +323,29 @@ namespace EmEn
 	void
 	Core::requestRedraw () noexcept
 	{
-		/* NOTE: In continuous mode the rendering thread never sleeps, so there is nothing to
-		 * wake and nothing to budget. */
-		if ( m_renderingMode != RenderingMode::OnDemand )
+		/* NOTE: What a paused engine shows changed: its picture is published (logicsTask()) and drawn (renderingTask()) until
+		 * it has settled. */
+		if ( m_paused )
+		{
+			m_pausedPictureDeadlineNS = std::chrono::duration_cast< std::chrono::nanoseconds >((std::chrono::steady_clock::now() + PausedPictureSettlingTime).time_since_epoch()).count();
+		}
+
+		this->scheduleFrames();
+	}
+
+	bool
+	Core::isPausedPictureSettling () const noexcept
+	{
+		/* NOTE: An ImGUI panel has no repaint event of its own, and what it sets belongs to the scene or to its camera. */
+		return m_overlayManager.isImGUIScreenDrawn() || std::chrono::steady_clock::now().time_since_epoch() < std::chrono::nanoseconds{m_pausedPictureDeadlineNS.load()};
+	}
+
+	void
+	Core::scheduleFrames () noexcept
+	{
+		/* NOTE: In continuous mode a running engine draws at every iteration, so there is nothing to wake and nothing to
+		 * budget. A PAUSED engine draws on demand whatever its mode (renderingTask()). */
+		if ( m_renderingMode != RenderingMode::OnDemand && !m_paused )
 		{
 			return;
 		}
@@ -357,18 +398,6 @@ namespace EmEn
 
 		while ( !stopToken.stop_requested() )
 		{
-			/* NOTE: Check the pause flag BEFORE taking the lock.
-			 * This prevents deadlock: the main thread sets m_paused=true, then waits for
-			 * the lock. If we check m_paused first, we release quickly without blocking
-			 * on potentially long Vulkan operations while holding the lock. */
-			if ( m_paused )
-			{
-				/* NOTE: Fake a frame rendering time based on an ideal 30 FPS rendering. */
-				std::this_thread::sleep_for(std::chrono::milliseconds{33});
-
-				continue;
-			}
-
 			/* NOTE: A lost device draws and uploads nothing anymore (the overlay uploads included): the main loop stops
 			 * the engine (stopOnDeviceLoss()), this thread idles until then. */
 			if ( m_graphicsRenderer.isDeviceLost() )
@@ -378,12 +407,17 @@ namespace EmEn
 				continue;
 			}
 
-			/* NOTE: On-demand rendering gate. When enabled and there is no active 3D scene, the
-			 * rendering thread sleeps until a redraw is requested (overlay/WebView repaint, window
-			 * event, scene enable/disable, or an explicit requestRedraw()) instead of rendering every
-			 * iteration. An active scene bypasses the gate entirely (v1: an active scene is treated as
-			 * always-dirty and renders continuously). The wait uses a 60 FPS-period safety timeout so a
-			 * missed dirty signal self-heals within one frame rather than freezing the display.
+			/* NOTE: On-demand rendering gate. The rendering thread sleeps until a redraw is requested
+			 * (overlay/WebView repaint, window event, scene enable/disable, or an explicit
+			 * requestRedraw()) instead of rendering every iteration, in two cases:
+			 *  - RenderingMode::OnDemand without an active 3D scene. An active scene bypasses the gate
+			 *    (v1: an active scene is treated as always-dirty and renders continuously);
+			 *  - a PAUSED engine, whatever its mode (owner decision 2026-12-22): its scene stands still, so
+			 *    it is drawn when something changes what it shows, until the picture has settled
+			 *    (isPausedPictureSettling()), and the GPU rests meanwhile. No frame at all during a pause
+			 *    left a restored window black and a menu opened over it invisible.
+			 * The wait uses a 60 FPS-period safety timeout so a missed dirty signal self-heals within
+			 * one frame rather than freezing the display; it also sees the end of the pause.
 			 * ⚠️ The renderer's own debts (Renderer::owesFrames(): an armed frame capture, a video recording, a degraded
 			 * swap-chain whose recreation attempts run only in frames)
 			 * open the gate too, and nothing signals them: the safety timeout picks them up. A screenshot waits
@@ -391,12 +425,18 @@ namespace EmEn
 			 * (the WebView repaints), so a gate blind to the capture let every screenshot time out
 			 * (a downstream application, 2026-09-30). A capture also needs framesInFlight() frames past its copy to
 			 * retire it. */
-			if ( m_renderingMode == RenderingMode::OnDemand && !m_sceneManager.hasActiveScene() )
+			const bool paused = m_paused;
+
+			if ( paused || ( m_renderingMode == RenderingMode::OnDemand && !m_sceneManager.hasActiveScene() ) )
 			{
+				/* NOTE: Asked BEFORE the lock below: it takes the scene's shared access, and whoever holds the exclusive one may
+				 * be asking for a redraw. */
+				const bool sceneStandsStill = paused && m_sceneManager.hasActiveScene();
+
 				Base::MutexLock lock{m_redrawMutex};
 
-				const auto mustRender = [this] {
-					return m_pendingFrames.load(std::memory_order_relaxed) > 0 || m_graphicsRenderer.owesFrames();
+				const auto mustRender = [this, sceneStandsStill] {
+					return m_pendingFrames.load(std::memory_order_relaxed) > 0 || m_graphicsRenderer.owesFrames() || ( sceneStandsStill && this->isPausedPictureSettling() );
 				};
 
 				if ( !mustRender() )
@@ -405,7 +445,7 @@ namespace EmEn
 					static_cast< void >(m_redrawCondition.wait_for(lock, stopToken, onDemandTimeout, mustRender));
 				}
 
-				/* NOTE: Woke on the safety timeout with nothing to draw (and still no scene): idle again. */
+				/* NOTE: Woke on the safety timeout with nothing to draw: idle again. */
 				if ( !mustRender() )
 				{
 					continue;
@@ -419,6 +459,9 @@ namespace EmEn
 			/* Wayland: the compositor drops a client that leaves its socket unread (1 MiB), and the main thread
 			 * does not read it while it loads a scene — the presents keep sending events (Window::drainDisplayConnection()). */
 			m_window.drainDisplayConnection();
+
+			/* NOTE: What moves without the logic (the ocean's waves, the clouds) stands still with it. */
+			m_graphicsRenderer.advanceAnimationTime(!paused);
 
 			static_cast< void >(m_graphicsRenderer.beginFrame());
 
@@ -477,8 +520,7 @@ namespace EmEn
 				m_frameScene = nullptr;
 			}, false);
 
-			/* NOTE: Consume one frame from the on-demand budget. Harmless in continuous mode
-			 * (the budget stays at zero) and while a scene is active (the gate is bypassed). */
+			/* NOTE: Consume one frame from the on-demand budget. Harmless while the gate is bypassed. */
 			if ( m_pendingFrames.load(std::memory_order_relaxed) > 0 )
 			{
 				m_pendingFrames.fetch_sub(1, std::memory_order_relaxed);
@@ -608,7 +650,7 @@ namespace EmEn
 		}
 
 		/* NOTE: The surface was recreated (resize, scale change): force a redraw so the new
-		 * framebuffer is repainted in on-demand mode. No-op in continuous mode. */
+		 * framebuffer is repainted when the engine draws on demand. */
 		this->requestRedraw();
 
 		this->notify(SurfaceRefreshed);
@@ -817,7 +859,7 @@ namespace EmEn
 			 * too. The logic and rendering threads idle on the flag by themselves; the scene's timers are told here. */
 			this->updateSceneTimersPause();
 
-			/* NOTE: No frame is drawn while paused: there is nothing to count. */
+			/* NOTE: A paused engine draws on demand: a frame rate would mean nothing. */
 			if ( m_enableStatistics && !m_paused )
 			{
 				auto currentTime = std::chrono::steady_clock::now();
@@ -887,10 +929,14 @@ namespace EmEn
 
 		m_coreMessages.pop();
 
-		/* NOTE: The main loop also shows a message while the engine is paused: that pause must survive the dialog. */
+		/* NOTE: The main loop also shows a message while the engine is paused: that pause, and who may lift it, must survive
+		 * the dialog. */
 		const auto wasPaused = m_paused.load(std::memory_order_acquire);
 
-		this->pause();
+		if ( !wasPaused )
+		{
+			this->pause();
+		}
 
 		dialog.execute(this->window());
 
@@ -910,7 +956,10 @@ namespace EmEn
 		 * deliberately set (the Pause key) must not be lifted on the way out. */
 		const auto wasPaused = m_paused.load(std::memory_order_acquire);
 
-		this->pause();
+		if ( !wasPaused )
+		{
+			this->pause();
+		}
 
 		if ( m_consoleController.isRemoteListenerRunning() )
 		{
@@ -1725,7 +1774,10 @@ namespace EmEn
 	void
 	Core::pause () noexcept
 	{
-		if ( m_paused  )
+		/* NOTE: A pause asked for is the caller's, even over the window's: the window does not lift it any more. */
+		m_pausedByWindow = false;
+
+		if ( m_paused )
 		{
 			return;
 		}
@@ -1739,11 +1791,17 @@ namespace EmEn
 
 		/* Pause the core engine last. */
 		m_paused = true;
+
+		/* NOTE: From here on the engine draws on demand: the picture of the pause, with what it changed (an overlay shown by
+		 * onCorePaused()). */
+		this->requestRedraw();
 	}
 
 	void
 	Core::resume () noexcept
 	{
+		m_pausedByWindow = false;
+
 		if ( !m_paused )
 		{
 			return;
@@ -2853,8 +2911,15 @@ namespace EmEn
 	bool
 	Core::onKeyPress (int32_t key, int32_t scancode, int32_t modifiers, bool repeat) noexcept
 	{
-		/* NOTE: Pause the engine. */
-		if ( !repeat && key == KeyPause )
+		/* NOTE: A key may change what a paused engine shows (a view option of the application, a panel). */
+		if ( m_paused )
+		{
+			this->requestRedraw();
+		}
+
+		/* NOTE: Pause the engine: a default key, like those of onKeyRelease(). It used to answer in an application that had
+		 * refused them, whose interface then froze (owner decision 2026-12-22). */
+		if ( !m_preventDefaultKeyBehaviors && !repeat && key == KeyPause )
 		{
 			if ( m_paused )
 			{
@@ -2875,6 +2940,12 @@ namespace EmEn
 	bool
 	Core::onKeyRelease (int32_t key, int32_t scancode, int32_t modifiers) noexcept
 	{
+		/* NOTE: As in onKeyPress(). */
+		if ( m_paused )
+		{
+			this->requestRedraw();
+		}
+
 		/* NOTE: When the shift modifiers are pressed,
 		 * the core level has the priority to check the key released. */
 		if ( isKeyboardModifierPressed(ModKeyShift, modifiers) )
@@ -3392,6 +3463,11 @@ namespace EmEn
 					/* NOTE: Hard cord termination of the program! */
 					std::terminate();
 
+				case Console::Controller::StateCommandExecuted :
+					/* NOTE: A light moved, a camera set, an entity removed: nothing else tells it to an engine that draws on demand. */
+					this->requestRedraw();
+					break;
+
 				case Console::Controller::MCPClientsChanged :
 					/* NOTE: the outcome of an MCP client operation is the application's to show (its interface). */
 					return this->onCoreNotification(observable, notificationCode, data);
@@ -3439,17 +3515,25 @@ namespace EmEn
 			{
 				case Window::OSNotifiesWindowGetFocus :
 				case Window::OSNotifiesWindowVisible :
-					this->resume();
+					/* NOTE: The window lifts the pause it set, never another one: the user's, the application's or a dialog's
+					 * must survive a trip to another window (owner decision 2026-12-22). */
+					if ( m_pausedByWindow )
+					{
+						this->resume();
+					}
+
 					/* NOTE: The window became visible/focused again: repaint once so a freshly
-					 * revealed surface is not left showing a stale image in on-demand mode. */
-					this->requestRedraw();
+					 * revealed surface is not left showing a stale image when the engine draws on demand. */
+					this->scheduleFrames();
 					break;
 
 				case Window::OSNotifiesWindowLostFocus :
 				case Window::OSNotifiesWindowHidden :
-					if ( m_pausable )
+					if ( m_pausable && !m_paused )
 					{
 						this->pause();
+
+						m_pausedByWindow = true;
 					}
 					break;
 
@@ -3457,11 +3541,17 @@ namespace EmEn
 				 * In on-demand rendering the render thread is asleep, so it would never notice the degraded
 				 * swap-chain nor recreate it (the WindowContentRefreshed -> onWindowChanged -> requestRedraw
 				 * path only fires AFTER a recreation, which never happens). Wake it here so it processes the
-				 * resize; onWindowChanged() then re-budgets a redraw at the new size. No-op in continuous mode. */
+				 * resize; onWindowChanged() then re-budgets a redraw at the new size. */
 				case Window::OSNotifiesFramebufferResized :
 					/* NOTE: Commented for excessive logs. */
 					//Tracer::debug(ClassId, "The GLFW API detected a framebuffer content size change.");
 					this->requestRedraw();
+					break;
+
+				/* NOTE: The window system asks for the content again (X11 without a compositor: an uncovered area
+				 * keeps the picture of what covered it). */
+				case Window::OSRequestsToRefreshContent :
+					this->scheduleFrames();
 					break;
 
 				/* NOTE: The surface content scale changed (window moved to a monitor with a different
@@ -3645,9 +3735,9 @@ namespace EmEn
 			{
 				case Overlay::Manager::RedrawRequested :
 					/* NOTE: The overlay signaled a visual change (surface content/geometry/visibility/order,
-					 * or a screen lifecycle/visibility change). Wake the on-demand rendering thread. No-op in
-					 * continuous rendering. */
-					this->requestRedraw();
+					 * or a screen lifecycle/visibility change). Wake the on-demand rendering thread. The scene under it
+					 * did not change: a paused one has nothing to settle. */
+					this->scheduleFrames();
 					break;
 
 				default:
@@ -3672,11 +3762,22 @@ namespace EmEn
 					break;
 
 				case Scenes::Manager::SceneEnabled :
+					/* NOTE: A scene starts running (owner decision 2026-12-22): it needs its first cycles to be installed, and
+					 * would leave the window without a picture until the resume. The window's own pause stays: it is about the
+					 * window, not about a scene. */
+					if ( !m_pausedByWindow )
+					{
+						this->resume();
+					}
+
+					/* NOTE: On-demand rendering: wake the rendering thread so it starts drawing the scene without the
+					 * safety-timeout latency. */
+					this->requestRedraw();
+					break;
+
 				case Scenes::Manager::SceneDisabled :
-					/* NOTE: On-demand rendering. Enabling a scene must wake the rendering thread so it
-					 * starts drawing it without the safety-timeout latency; disabling one must trigger a
-					 * final frame so the display falls back to the bare clear color instead of keeping the
-					 * last rendered scene image. No-op in continuous mode. */
+					/* NOTE: On-demand rendering: a final frame, so the display falls back to the bare clear color instead of
+					 * keeping the last rendered scene image. */
 					this->requestRedraw();
 					break;
 

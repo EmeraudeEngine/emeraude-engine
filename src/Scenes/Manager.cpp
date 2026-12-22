@@ -598,12 +598,6 @@ namespace EmEn::Scenes
 			return false;
 		}
 
-		/* NOTE: Deactivate the editor before releasing the scene. */
-		if ( m_editorManager.isActive() )
-		{
-			m_editorManager.deactivate();
-		}
-
 		std::shared_ptr< Scene > disabledScene;
 
 		{
@@ -617,6 +611,13 @@ namespace EmEn::Scenes
 			if ( m_activeScene == nullptr )
 			{
 				return false;
+			}
+
+			/* NOTE: Deactivate the editor before releasing the scene, under the exclusive access like toggleEditorMode(): a
+			 * frame draws its gizmos, whose program and geometry are released here, and a logic cycle reads its state. */
+			if ( m_editorManager.isActive() )
+			{
+				m_editorManager.deactivate();
 			}
 
 			/* NOTE: Drop this scene's textures from the global bindless descriptor table before it stops

@@ -80,9 +80,9 @@ pixel it covers. RTX 3070 Ti, 2880x1620, `geometry-generator`:
 - `recordComposite()` grows the area by `ceil(width) + 1` px and scissors the fullscreen triangle to it.
 
 ⚠️ Traps:
-- **Whole screen when the box is unknown**: the slot still tags the PREVIOUS selection (1-2 frames after a change), or
-  the logic is PAUSED (no publication since the change: `Core.cpp` skips `publishStateForRendering()`). Always
-  correct, only slower.
+- **Whole screen when the box is unknown**: the slot still tags the PREVIOUS selection (1-2 frames after a change).
+  Always correct, only slower. During a pause too: since 2026-12-22 the state is published again when something changes
+  (source-tree doc 02 § *Drawing during a pause*).
 - **The render box must cover what the GPU draws.** A vertex that leaves `m_renderBoundingBox` (skinning beyond the
   bind-pose bounds, strong wind) is outlined only inside the scissor — the same box the octree culls with, so such an
   entity would already pop. Grow the component's bounds, never the margin.

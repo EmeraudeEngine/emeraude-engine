@@ -1079,13 +1079,17 @@ python3 tools/remote-console.py "Core.SceneManagerService.setNodeLookAt(Camera, 
 
 ### While the engine is paused
 
-The Pause key stops the logic, the rendering and the scene's timers, never the console: every command is served as usual
+The Pause key stops the logic and the scene's timers, never the console: every command is served as usual
 (3 to 25 ms, since 2026-12-22; before, none was until the next window event). `Core.InputManagerService.keyPress(284, 0)`
 pauses, and resumes when sent again.
-- What a command changes in the scene is seen after the resume only: no logic cycle and no frame runs.
-- `screenshot()` answers an error after 5 s ("No frame was presented within 5000 ms"), `temporalCapture()` after 10 s and
-  more; both hold the main thread meanwhile. Resume first.
-- A demo can be loaded: it stands still until the resume.
+- What a command changes is seen at once (a light, the exposure, a node moved), and is the picture the resume shows: any
+  command that is not read-only publishes the scene again and draws it for 3 s, the time for the automatic exposure and
+  the temporal anti-aliasing to settle. Wait 3 s before a comparison. Then nothing is drawn (since 2026-12-22; before, no
+  frame ran during a pause).
+- `screenshot()`, `temporalCapture()` and a recording work as usual. The waves, the clouds and the film grain stand still.
+- What needs the logic waits for the resume: an animation, the physics, an object that finishes loading.
+- Loading a demo or enabling a scene lifts the pause.
+- To count the frames drawn: `renderedFrame` in `Core.RendererService.getFrameDiagnostics()`, read-only, asks for none.
 
 ### Isolating the physical simulation
 

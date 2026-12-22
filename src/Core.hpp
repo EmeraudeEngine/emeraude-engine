@@ -441,13 +441,14 @@ namespace EmEn
 			 * Core::requestRedraw()); otherwise the rendering thread sleeps and the GPU stays idle.
 			 * OnDemand suits overlay-centric applications (e.g. a CEF-based UI) where most frames
 			 * are identical, while Continuous suits animated 3D real-time rendering.
+			 * @note A PAUSED engine draws on demand in both modes, its active scene included (Core::pause()).
 			 * @note Only the rendering thread is affected; the main event loop keeps ticking (it
 			 * still drives, for instance, a windowless consumer's SendExternalBeginFrame cadence).
 			 * @see setRenderingMode(), requestRedraw()
 			 */
 			enum class RenderingMode : uint8_t
 			{
-				Continuous, ///< Render every loop iteration (default; game-style, GPU always active).
+				Continuous, ///< Render every loop iteration (default; game-style, GPU always active), except during a pause.
 				OnDemand ///< Render only when the frame content changed; sleep otherwise.
 			};
 
@@ -504,20 +505,25 @@ namespace EmEn
 			int run () noexcept;
 
 			/**
-			 * @brief Pauses the engine: the logic, the rendering and the timers of the active scene stand still.
+			 * @brief Pauses the engine: the logic and the timers of the active scene stand still, and so does its picture.
 			 * @details The main loop keeps running at its cadence (mainLoopFrequencyHz()): the window, the remote console, the
 			 * MCP server, a termination signal, a stop and its deadline, a lost device and onCoreMainLoopCycle() are served as
 			 * usual. Broadcasts the ExecutionPaused notification to all observers. Does nothing when already paused.
-			 * @warning No frame is drawn during a pause: the window keeps its last image, a menu cannot be shown over it.
+			 * @note resume() lifts it, and so does a scene that becomes active: a scene starts running. The window, when it gets the
+			 * focus back or becomes visible again, lifts the pauses it set itself, never this one.
+			 * @note The engine then draws on demand, whatever its RenderingMode: an overlay repaint (a menu), a window restored
+			 * or resized, a key, a console command or MCP tool that is not read-only, a screenshot, requestRedraw(). The frames
+			 * show the scene where it stopped — the ocean's waves and the clouds included (Graphics::Renderer::animationTime())
+			 * — and the GPU rests between two requests. A video recording goes on.
+			 * @note What needs the logic waits for the end of the pause: an animation, the physics, an object that finishes loading.
 			 * @see resume()
 			 * @see NotificationCode::ExecutionPaused
 			 */
 			void pause () noexcept;
 
 			/**
-			 * @brief Resumes the logic, the rendering and the timers of the active scene after a pause.
+			 * @brief Resumes the logic and the timers of the active scene after a pause, whoever set it.
 			 * @details Broadcasts the ExecutionResumed notification to all observers. Does nothing when not paused.
-			 * @note The engine also calls it when the window gets the focus back or becomes visible again, whoever paused.
 			 * @see pause()
 			 * @see NotificationCode::ExecutionResumed
 			 */
@@ -1253,9 +1259,11 @@ namespace EmEn
 			 * @details In RenderingMode::OnDemand this wakes the (possibly sleeping) rendering
 			 * thread and schedules enough frames to refresh every swap-chain image, so a
 			 * multi-buffered swap-chain never presents a stale buffer. In RenderingMode::Continuous
-			 * it is a cheap no-op (the thread already renders every iteration). Call it whenever
-			 * something affecting the rendered image changed outside the engine's own triggers
-			 * (overlay repaint, window event, scene enable/disable are already wired internally).
+			 * it is a cheap no-op (the thread already renders every iteration). During a pause, in both
+			 * modes, the state of the active scene is also published again, and drawn until the picture
+			 * has settled (PausedPictureSettlingTime). Call it whenever something affecting the rendered
+			 * image changed outside the engine's own triggers (overlay repaint, window event, key, console
+			 * command, scene enable/disable are already wired internally).
 			 * @see setRenderingMode()
 			 */
 			void requestRedraw () noexcept;
@@ -1341,8 +1349,8 @@ namespace EmEn
 			/**
 			 * @brief Disables default keyboard handling by the Core.
 			 * @details When enabled, the Core will not process unhandled keyboard events
-			 * (like F11 for fullscreen). Use this when your application handles all
-			 * keyboard input directly.
+			 * (like Escape, which stops the application) nor the Pause key, which it otherwise takes
+			 * before the application. Use this when your application handles all keyboard input directly.
 			 * @warning Only enable this if your application provides complete keyboard handling.
 			 */
 			void
@@ -1381,8 +1389,8 @@ namespace EmEn
 			 * @brief Sets the rendering thread pacing mode. The default is RenderingMode::Continuous.
 			 * @details In RenderingMode::OnDemand the rendering thread sleeps until a redraw is
 			 * requested (see requestRedraw()), leaving the GPU idle when nothing changes on screen.
-			 * An active 3D scene forces continuous rendering regardless. Set this before the engine
-			 * main loop starts, typically in the sub-application constructor.
+			 * An active 3D scene forces continuous rendering regardless, except during a pause. Set this
+			 * before the engine main loop starts, typically in the sub-application constructor.
 			 * @param mode The rendering mode.
 			 * @see requestRedraw()
 			 */
@@ -1667,6 +1675,22 @@ namespace EmEn
 			 * ApplicationSurfaceRefreshed notification.
 			 */
 			void onWindowChanged () noexcept;
+
+			/**
+			 * @brief Budgets the frames that refresh every swap-chain image and wakes the rendering thread [Thread-safe].
+			 * @details What requestRedraw() does, minus the settling of a paused scene: for a change of the overlay or of the
+			 * window alone. A no-op while the rendering thread draws at every iteration (a running engine in continuous mode).
+			 */
+			void scheduleFrames () noexcept;
+
+			/**
+			 * @brief Returns whether what a paused engine shows changed less than PausedPictureSettlingTime ago, or an ImGUI
+			 * screen is on display [Thread-safe].
+			 * @details Meanwhile the logic thread publishes the active scene's state again and the rendering thread draws it.
+			 * @return bool Without meaning when the engine is not paused.
+			 */
+			[[nodiscard]]
+			bool isPausedPictureSettling () const noexcept;
 
 			/**
 			 * @brief Computes the frame period of the rendering loop while no scene is active, in Continuous mode.
@@ -2329,9 +2353,13 @@ namespace EmEn
 			 * source), at most MaxPendingShaderFailures: written by the thread that compiled the shader, taken by the main
 			 * loop (dispatchShaderCompilationFailures()). */
 			std::vector< std::pair< std::string, std::string > > m_pendingShaderFailures EMEN_GUARDED_BY(m_pendingShaderFailuresAccess);
-			/* On-demand rendering (used only in RenderingMode::OnDemand). @see setRenderingMode(), requestRedraw() */
+			/* On-demand rendering (RenderingMode::OnDemand, or a pause in any mode). @see setRenderingMode(), pause(), requestRedraw() */
+			/** @brief How long a paused engine draws its scene after a change, for the picture to settle: the automatic exposure
+			 * closes 99 % of a gap in 3 s (time constants of 0.5 and 0.67 s), the temporal anti-aliasing in as much at 35-45 FPS. */
+			static constexpr std::chrono::seconds PausedPictureSettlingTime{3};
 			Base::Mutex m_redrawMutex; ///< Guards the redraw condition variable / pending-frame budget against lost wakeups.
 			std::condition_variable_any m_redrawCondition; ///< Wakes the sleeping rendering thread when a redraw is requested (_any: its wait also takes the loops' stop token).
+			std::atomic< int64_t > m_pausedPictureDeadlineNS{0}; ///< When the picture of a paused engine has settled after its last change (steady clock). Written by requestRedraw(), any thread. @see isPausedPictureSettling()
 			std::atomic< uint32_t > m_pendingFrames{0}; ///< Frames still owed before the rendering thread may idle (multi-buffer refresh budget).
 			RenderingMode m_renderingMode{RenderingMode::Continuous}; ///< Rendering thread pacing mode. @see setRenderingMode()
 			std::atomic< int64_t > m_noScenePeriodNS{0}; ///< Frame period without an active scene (Continuous mode). Written by the main thread (updateNoScenePacing()), read by the rendering thread.
@@ -2356,11 +2384,12 @@ namespace EmEn
 			/* Control flags. */
 			std::atomic< bool > m_isMainLoopRunning{true}; ///< Main loop active flag (atomic for thread-safe access).
 			std::atomic< bool > m_paused{false}; ///< Current pause state (atomic for thread-safe access).
+			std::atomic< bool > m_pausedByWindow{false}; ///< The window set the current pause, so it lifts it when it comes back. An explicit pause() or resume() clears it (atomic as m_paused).
 			std::atomic< bool > m_physicalSimulationEnabled{true}; ///< Whether Scene::processLogics() runs resolveCollisions(). Debug affordance, written from the console thread and read by the logic thread, hence atomic. @see enablePhysicalSimulation()
 			SettingsKeyRestoration m_settingsKeyRestoration; ///< Settings entries read back from the backup on a reset. @see resetSettingsIfOutdated(), executeResetSettings()
 			bool m_willNotRun{false};
 			bool m_resetSettingsOnNewVersion{false}; ///< Reset settings when the file was written by an older engine version. @see resetSettingsIfOutdated()
-			bool m_pausable{false}; ///< Whether pause is currently allowed.
+			bool m_pausable{false}; ///< Whether the window pauses the engine when it loses the focus or is hidden. Off: nothing sets it yet.
 			bool m_showHelp{false}; ///< Help display requested via --help.
 			std::vector< std::string > m_viewerClipNames; ///< Clips of the asset in the model viewer, empty otherwise.
 			size_t m_viewerAnimationIndex{0}; ///< Position in the viewer animation cycle, 0 being the rest pose.

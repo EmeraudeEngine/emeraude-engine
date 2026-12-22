@@ -683,8 +683,8 @@ namespace EmEn::Overlay
 			 * @details Fires the installed redraw requester only. Use when the on-screen result changed
 			 * but the GPU texture is already current, so no re-upload is needed - only a re-composite.
 			 * The canonical case is a memory-mapped CEF paint that writes pixels straight into device
-			 * memory (directPaint): it needs the on-demand rendering thread woken, but must NOT trigger
-			 * the CPU->GPU upload path that setVideoMemoryOutdated() would. No-op in continuous rendering.
+			 * memory (directPaint): it needs the rendering thread woken when the engine draws on demand, but
+			 * must NOT trigger the CPU->GPU upload path that setVideoMemoryOutdated() would.
 			 * @see setVideoMemoryOutdated(), setRedrawRequester()
 			 */
 			void

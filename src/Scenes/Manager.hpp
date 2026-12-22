@@ -483,7 +483,7 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Runs one logic cycle — the active scene's logic, the application's (Core::onCoreProcessLogics()) and the
 			 * publication for rendering — as ONE unit against the exclusive accesses: withExclusiveActiveScene() lands
-			 * between two cycles, never inside one.
+			 * between two cycles, never inside one. During a pause a cycle is the publication alone.
 			 * @note LOGIC THREAD (Core::logicsTask()). The cycle takes its own shared accesses inside.
 			 * @warning The cycle must never take an exclusive access (withExclusiveActiveScene()) on its thread: it would
 			 * wait for itself — a contract fault, traced and aborted.
@@ -510,9 +510,9 @@ namespace EmEn::Scenes
 			 * @details For the state the application's logic hook reads every cycle and another thread changes (an active
 			 * game object swapped or removed, an input switch): changed here, the hook sees it before or after, never
 			 * during, and once the call returned the hook no longer runs on what the change removed — it can be destroyed.
-			 * @note Any thread but the logic thread. The caller waits for the cycle in flight to end (one cycle at most);
-			 * with the logic thread paused or stopped, it does not wait. Shared accesses (withSharedActiveScene()) are
-			 * allowed inside.
+			 * @note Any thread but the logic thread. The caller waits for the cycle in flight to end (one cycle at most, one
+			 * publication during a pause); with the logic thread stopped, it does not wait. Shared accesses
+			 * (withSharedActiveScene()) are allowed inside.
 			 * @warning Never from inside a shared or an exclusive access of the active scene (a rendering frame holds the
 			 * shared one): the cycle in flight may be waiting for an announced writer, which waits for that access.
 			 * @warning Not re-entrant, and never from inside the logic cycle: the cycle lock is not recursive. Asked on the

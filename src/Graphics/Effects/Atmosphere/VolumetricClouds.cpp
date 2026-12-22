@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -973,7 +974,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		block.cameraForward = {-viewMatrix(2, 0), -viewMatrix(2, 1), -viewMatrix(2, 2), static_cast< float >(m_parameters.stepCount)};
 
 		/* ---- The clouds, from their PUBLISHED state. ---- */
-		const auto census = gatherClouds(*clouds, frameView.readStateIndex(), context.constants.time, block.clouds);
+		const auto census = gatherClouds(*clouds, frameView.readStateIndex(), std::chrono::duration< float >(renderer.animationTime()).count(), block.clouds);
 		const auto cloudCount = census.drawn;
 
 		if ( census.overflow && !m_tooManyCloudsReported )

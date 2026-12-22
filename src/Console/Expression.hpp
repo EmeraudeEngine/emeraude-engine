@@ -130,6 +130,27 @@ namespace EmEn::Console
 			}
 
 			/**
+			 * @brief Records that this expression runs a command that may change the state (no CommandHint::ReadOnly).
+			 * @note Called by the object that runs the command, BEFORE it runs: the command may destroy that object.
+			 */
+			void
+			recordStateCommand () noexcept
+			{
+				m_ranStateCommand = true;
+			}
+
+			/**
+			 * @brief Returns whether this expression ran a command that may change the state.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			ranStateCommand () const noexcept
+			{
+				return m_ranStateCommand;
+			}
+
+			/**
 			 * @brief STL streams printable object.
 			 * @param out A reference to the stream output.
 			 * @param obj A reference to the object to print.
@@ -173,5 +194,6 @@ namespace EmEn::Console
 			std::string m_commandName;
 			Arguments m_arguments;
 			size_t m_identifierLevel{0};
+			bool m_ranStateCommand{false};
 	};
 }

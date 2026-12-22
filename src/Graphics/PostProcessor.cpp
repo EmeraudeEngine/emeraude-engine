@@ -2373,13 +2373,11 @@ namespace EmEn::Graphics
 			vkCmdSetScissor(commandBuffer.handle(), 0, 1, &scissor);
 
 			/* Push constants. */
-			static const auto startTime = std::chrono::steady_clock::now();
-			const auto elapsedTime = std::chrono::duration< float >(std::chrono::steady_clock::now() - startTime).count();
-
 			const PushConstants pc{
 				.frameWidth = static_cast< float >(extent.width),
 				.frameHeight = static_cast< float >(extent.height),
-				.time = elapsedTime,
+				/* The grain, the flicker, the tape noise: they stand still with the picture of a pause. */
+				.time = std::chrono::duration< float >(m_renderer.animationTime()).count(),
 				/* Direct (lens) chain: no temporal consumer, no frame delta needed. */
 				.deltaTime = 0.0F
 			};

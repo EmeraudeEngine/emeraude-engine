@@ -839,9 +839,10 @@ namespace EmEn::Console
 			this->notify(MCPClientsChanged, std::move(finished->outcome));
 		}
 
-		if ( m_MCPServer != nullptr )
+		/* NOTE: The tools run their command's binding themselves, not through executeCommand(). */
+		if ( m_MCPServer != nullptr && m_MCPServer->processPendingRequests(*this) )
 		{
-			m_MCPServer->processPendingRequests(*this);
+			this->notify(StateCommandExecuted);
 		}
 
 		/* A restart asked by a console command is applied here, before draining: the command's
@@ -875,6 +876,8 @@ namespace EmEn::Console
 				if ( !pending.command.empty() && pending.command[0] == '{' && m_jsonHandler )
 				{
 					succeeded = m_jsonHandler(pending.command, outputs);
+
+					this->notify(StateCommandExecuted);
 				}
 				else
 				{
@@ -934,7 +937,15 @@ namespace EmEn::Console
 		}
 
 		/* Send the command to this object. */
-		return objectIt->second->execute(expression, outputs);
+		const auto succeeded = objectIt->second->execute(expression, outputs);
+
+		/* NOTE: Whatever it answered: a command that failed may have changed a part of the state. */
+		if ( expression.ranStateCommand() )
+		{
+			this->notify(StateCommandExecuted);
+		}
+
+		return succeeded;
 	}
 
 	bool

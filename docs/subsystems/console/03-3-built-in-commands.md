@@ -85,7 +85,10 @@ MCP server turns into a tool schema (§ 7b The MCP Server). Full pattern in § 7
 - **Description**: what the command does, capital, final period, no "Usage:" (generated). Each
   `Parameter` description states the meaning **and the unit** ("in metres", "in EV").
 - **Hints** (`Console::CommandHint::ReadOnly | Destructive | Idempotent`): how a machine client may
-  treat the command. Shown in the `help` dump.
+  treat the command. Shown in the `help` dump. The engine reads one of them itself (2026-12-22): a command WITHOUT
+  `ReadOnly`, from the console or as an MCP tool, makes the controller notify `Controller::StateCommandExecuted` once it
+  ran, and `Core` draws when it draws on demand (source-tree doc 02 § *Drawing during a pause*). Declare `ReadOnly` on
+  every command that changes nothing.
 - **Exposure** (`Console::CommandExposure::Tool | ConsoleOnly`, the LAST argument of `bindCommand`, after the hints;
   default `Tool`): unlike a hint it is ENFORCED — a `ConsoleOnly` command is not an MCP tool. `help` prints
   `[console only : not an MCP tool]`, `describeCommands()` gives `"exposure": "tool" | "consoleOnly"`. See § 7b.

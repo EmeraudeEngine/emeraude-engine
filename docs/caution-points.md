@@ -6726,6 +6726,29 @@ archive is "mapped" again. ⚠️ The PUBLISHED macOS dependency release predate
 > stands down while the present blocks — `Renderer::isPresentBlocking()` (FIFO, FIFO_RELAXED; never for a headless
 > swap-chain), read by `Core::renderingTask()` on the rendering thread. MAILBOX / IMMEDIATE keep it.
 
+### ⚠️ Drawing while the logic stands still: what broke the picture of a pause (2026-12-22)
+
+> **Context:** a paused engine draws on demand (source-tree doc 02 § *Drawing during a pause*). A frame of a paused scene
+> is not "the last frame again": each of these gave a wrong picture before the pause drew right.
+> - **A clock of its own on the drawing side.** The ocean read `std::chrono::steady_clock::now()`: a menu opened then closed
+>   during a pause, and the waves had moved (4.9 / 255 on average between two pictures of one pause, 0.01 since). What
+>   belongs to the scene reads `Graphics::Renderer::animationTime()`; what the camera adapts (exposure, auto-focus) keeps
+>   the frames' duration.
+> - **A frame alone, without a publication.** The renderer reads published states only: a window resized during a pause
+>   was drawn with the former projection. And ONE publication with the frames in flight is not enough: the exposure and the
+>   temporal anti-aliasing need about 3 s to reach the picture the resume shows.
+> - **A publication outside `Scenes::Manager::withLogicCycle()`.** A change made through `betweenLogicCycles()` holds the
+>   cycle lock only, not the scene's: it would be published halfway.
+> - **A scene published before its first logic cycle.** Not installed yet (octrees, extents, lighting): a demo loaded during
+>   a pause then showed an over-exposed or half black picture. `Scene::hasPublishedStateForRendering()` keeps it off the
+>   screen, and enabling a scene lifts the pause.
+> - **`hasActiveScene()` asked while holding `Core::m_redrawMutex`.** It takes the scene's shared access, and whoever holds
+>   the exclusive one may be inside `requestRedraw()`, waiting for that mutex.
+> - **What the main thread writes at a key, read by a loop that did not run in a pause before.** ThreadSanitizer, on the
+>   first pause drawn with the editor and the camera panel: the editor's state read by the logic thread with no access held,
+>   an ImGUI screen's visibility in a plain word. Both races existed while running too; their protocols are in scenes doc
+>   12's table.
+
 ### Fixed: a resize burst left the swap-chain at an intermediate size for good on Wayland — a lost update of its status (2026-10-14)
 
 > [!CAUTION]
@@ -7231,7 +7254,8 @@ with the display's events dispatched first through an empty queue, the error rea
 >   (milliseconds to seconds: the rendering thread must not wait behind another thread's compilation): two threads
 >   asking for the same new pipeline may both compile it, and the second ADOPTS the cached one (its own is destroyed).
 >   The same holds for a program: the first cached stays, `cacheProgram()` answers false to the second.
-> - `toggleEditorMode()` takes the exclusive access of the scene itself; an application's compass key does the same
+> - `toggleEditorMode()` takes the exclusive access of the scene itself, and `disableActiveScene()` closes the editor inside
+>   its own (2026-12-22: it did so before taking it); an application's compass key does the same
 >   (`Scenes::Manager::withExclusiveActiveScene()`), as stated on `Scene::enableCompassDisplay()`: on the ACTIVE
 >   scene, under the exclusive access; on a scene still being built, any single thread.
 > - Found behind the first report: `Compass::render()` and the three gizmos polled `geometry->isCreated()` at every

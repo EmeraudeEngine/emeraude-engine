@@ -21,7 +21,8 @@
 	Written from the code on 2026-11-29 (engine develop); open points linked to their items on 2026-12-01; the stages
 	linked to the plans written since on 2026-12-03; the translucent sort key's open point closed on 2026-12-15; the grab-pass wait and the animated textures' per-frame slots
 	on 2026-12-15; multi-draw indirect rebuilt on the regular programs, its two open points closed, on 2026-12-16
-	(uncommitted when written); the frame rate limiter's absolute deadline on 2026-12-20.
+	(uncommitted when written); the frame rate limiter's absolute deadline on 2026-12-20; the on-demand gate during a
+	pause on 2026-12-22 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -329,7 +330,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -658,8 +659,8 @@ const LANES = [
 ];
 const SYNCS = [
 	{ id: "gate", l: "On-demand gate", kind: "wait", lanes: ["render"], x: 150,
-		s: "With no active scene and on-demand rendering, the thread sleeps until something asks for a redraw. An active scene bypasses it: it is drawn continuously.",
-		facts: ["A safety re-check every 1/60 s picks up what nothing signals: an armed capture, a recording."], code: [["src/Core.cpp", "Core::requestRedraw()"]] },
+		s: "With no active scene and on-demand rendering, or during a pause, the thread sleeps until something asks for a redraw. A running scene bypasses it: it is drawn continuously.",
+		facts: ["During a pause, a change (a menu, the window, a key, a command) draws the scene for 3 s, the time for the exposure and the anti-aliasing to settle, then the GPU rests. The waves, the clouds and the film grain stand still.", "A safety re-check every 1/60 s picks up what nothing signals: an armed capture, a recording."], code: [["src/Core.cpp", "Core::requestRedraw()"], ["src/Core.cpp", "Core::isPausedPictureSettling()"], ["src/Graphics/Renderer.cpp", "Renderer::advanceAnimationTime()"]] },
 	{ id: "fence", l: "The frame slot's fence", kind: "wait", lanes: ["render", "gpu"], x: 250,
 		s: "The frame waits for the GPU to finish the frame that last used its slot. This is where a GPU that cannot keep up slows the CPU down: at most as many frames in flight as swap-chain images.",
 		facts: ["Bounded: 60 s, then the device is declared lost."], code: [["src/Graphics/Renderer.cpp", "Renderer::beginFrame()"]] },

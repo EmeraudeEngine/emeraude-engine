@@ -213,22 +213,67 @@ hook), called once per iteration of the one main loop, whose wait takes its time
 loop of its own for it: at every cycle, paused or not, it serves the window events, the remote console and the MCP
 server, a termination signal, a stop and its deadline, a lost device or display, `onCoreMainLoopCycle()`. Unreal
 Engine and Unity keep their main loop running during a pause too.
-- **What stands still**: the logic thread and the rendering thread idle on the flag by themselves (33 ms steps), and the
-  timers of the active scene are stopped (`updateSceneTimersPause()`, at every cycle: a scene that becomes active during the
-  pause is stopped as well, then restarted with it).
+- **What stands still**: the logic thread idles on the flag by itself (33 ms steps); the timers of the active scene are
+  stopped (`updateSceneTimersPause()`, at every cycle); so is what moves without the logic, the waves and the clouds (the
+  animation time, below).
+- **Who lifts it** (owner decisions, 2026-12-22):
+  - `resume()`: the Pause key, the application;
+  - a scene that becomes active (`SceneEnabled`): a scene starts running. It needs its first logic cycles to be installed
+    (octrees, extents, lighting) and left the window black until the resume. Unreal Engine opens a level unpaused; in Unity
+    `Time.timeScale` stays at 0 across a scene load, and the application has to set it back;
+  - the window, for the pauses IT set only (`m_pausedByWindow`), when it gets the focus back or becomes visible again. It
+    sets none today: `m_pausable` has no setter. Until then it lifted ANY pause: leaving the window and coming back, or
+    closing one of the engine's own dialogs, ended the user's. In Unreal Engine (`t.IdleWhenNotForeground`) and Unity
+    (`Application.runInBackground`) the focus does not touch the game's pause either.
+- **The Pause key is a default key** (owner decision, 2026-12-22): `preventDefaultKeyBehaviors()` refuses it with the
+  others. An application that handles its keys itself used to freeze on it.
 - **Before**, an inner `while ( m_paused )` loop waited for a window event without any limit: a signal, a console
   command or `shutdown()` sent during a pause was not served (still running 8 s later), and the pause could not be
   lifted from the console. A stop now takes 0.3 to 0.7 s, a command 3 to 25 ms. The price: the main thread keeps its
   100 Hz, 0.3 to 1.7 % of a core instead of 0 (the whole process 2.5 to 3.5 % instead of 1.3 to 1.7, against 115 running).
-  `docs/rundb/2026-12-22-rtx-3070-ti-paused-engine-one-main-loop.md`.
-- ⚠️ **No frame is drawn during a pause** (below Unreal Engine and Unity, which keep rendering): the window keeps its last
-  image, also after a resize, and a pause menu cannot be shown over the scene. `screenshot()` answers an error after 5 s,
-  during which the main thread serves nothing else.
+  `docs/rundb/2026-12-22-rtx-3070-ti-paused-engine-one-main-loop.md`; the same day on macOS (a stop in 0.15 to 0.17 s) and
+  on Windows (about 0.5 s, the end of a session included): `…-apple-m6-…-validation.md`, `…-rtx-3500-ada-…-validation.md`.
+- ⚠️ **On a laptop, the stop after a long pause is slower**: 1.7 to 2.0 s after 20 s of pause (Windows, RTX 3500 Ada), of
+  which 1.3 to 1.4 s in the stop of `VulkanInstanceService` (0.17 s without a pause). Hypothesis, not proven: the driver
+  wakes a GPU that went to sleep, nothing being drawn.
 - ⚠️ **The audio goes on**: the music and the sounds already started are the application's to pause, in `onCorePaused()`
   (its contract said the engine did it; the music was measured running, 2026-12-22). Unity's `timeScale = 0` does the same
   (`AudioListener.pause` is apart); Unreal Engine pauses every sound but the interface's.
-- ⚠️ **The window lifts any pause when it gets the focus back or becomes visible again**: item
-  `a-window-focus-gain-lifts-the-user-pause`.
+
+### Core - Drawing during a pause (owner decision 2026-12-22)
+
+A paused engine draws ON DEMAND, whatever its `RenderingMode` and with its scene: when something changes what it shows,
+until the picture has settled; then nothing is drawn and the GPU rests. Unreal Engine and Unity keep drawing at their full
+rate: the same picture, more energy. Until then no frame was drawn at all: a restored window stayed black, a menu opened
+over the scene was invisible, `screenshot()` failed after 5 s.
+
+| What changed | What is drawn |
+|---|---|
+| The overlay (a menu, a web page), the window restored, focused or uncovered (`OSRequestsToRefreshContent`) | `scheduleFrames()`: `framesInFlight()` frames of the state already published |
+| The window resized or rescaled, a key, a console command or an MCP tool that is not `ReadOnly`, the pause itself, `requestRedraw()` from the application | `requestRedraw()`: the scene is published again at 30 Hz and drawn, until `PausedPictureSettlingTime` (3 s) after the last change |
+| An ImGUI screen on display (the camera panel, the scene editor) | the same, for as long as it is shown (`Overlay::Manager::isImGUIScreenDrawn()`): it has no repaint event, and what it sets belongs to the scene |
+| A screenshot, a temporal capture, a video recording, a swap-chain to recreate | what `Renderer::owesFrames()` asks |
+
+- **Why the scene is published again**: the projection follows the window, a command moves a light or the camera, and the
+  renderer reads published states only. Without it, a window resized during a pause showed a wrong picture until the
+  resume. The paused branch of `logicsTask()` publishes, WITHOUT any logic: the logic thread is the one that writes the
+  render state. ⚠️ Inside `Scenes::Manager::withLogicCycle()`, like a running cycle: a change made through
+  `betweenLogicCycles()` holds only that lock, and would otherwise be published halfway. The editor's logic (its gizmo
+  follows the selection) runs there too, inside the scene's shared access.
+- **Why 3 s**: the automatic exposure closes 99 % of a gap in that time (time constants of 0.5 and 0.67 s), the
+  temporal anti-aliasing needs as much at 35-45 FPS. A paused picture is then the one the resume shows.
+- **What moves without the logic**: `Graphics::Renderer::animationTime()`, the wall clock of a RUNNING engine, one value
+  per frame. The ocean's waves, the clouds' boiling, the grain and the flicker of the lens effects read it, and stand
+  still. Unreal Engine: the material `Time` node, unless "Ignore Pause"; Unity: `_Time` with `timeScale` 0. ⚠️ Never
+  `std::chrono::steady_clock::now()` for something that belongs to the scene: two pictures of one pause then differ. What
+  the camera adapts (the exposure, the auto-focus) keeps the frames' own duration: it must settle during a pause.
+- **The commands** are announced by `Console::Controller::StateCommandExecuted`, from the console and from the MCP server,
+  whatever they answered: a command that changes nothing declares `CommandHint::ReadOnly`, or it wakes the engine for 3 s.
+- ⚠️ `renderingTask()` asks `hasActiveScene()` BEFORE taking `m_redrawMutex`: whoever holds the scene's exclusive access
+  may be asking for a redraw, which takes that mutex.
+- **Known gap** (below Unreal Engine and Unity): an object that finishes loading during a pause appears at the resume. Its
+  extents are the logic's to derive (scenes doc 12).
+- Measurements: `docs/rundb/2026-12-22-rtx-3070-ti-paused-engine-draws-on-demand.md`.
 
 ### Core - On-Demand Rendering
 
@@ -245,18 +290,19 @@ for animated 3D real-time rendering.
 - Stores a *budget* of frames to render (= `Renderer::framesInFlight()`, i.e. the swap-chain image
   count) so **every** swap-chain image is refreshed — rendering a single frame per change would leave
   the other buffers stale on a multi-buffered swap-chain (flicker). Then it wakes the render thread via
-  a condition variable. In `Continuous` mode it is a cheap no-op.
-- The render-thread gate (`Core::renderingTask`) mirrors the existing `m_paused` fast-path: in
-  `OnDemand` **and** with no active 3D scene, it waits on the condition variable (bounded by a hard
-  60 FPS-period safety timeout — a *re-check* granularity, **not** a forced-render floor, so the GPU
-  stays idle) instead of rendering. An **active 3D scene bypasses the gate entirely** (v1 rule: an
-  active scene is treated as always-dirty and renders continuously). One frame of the budget is
-  consumed per rendered frame; when it reaches zero (and no scene) the thread idles again.
+  a condition variable. In a running `Continuous` engine it is a cheap no-op.
+- The render-thread gate (`Core::renderingTask`): in `OnDemand` **and** with no active 3D scene, or
+  while the engine is **paused** (any mode, any scene: the section above), it waits on the condition
+  variable (bounded by a hard 60 FPS-period safety timeout — a *re-check* granularity, **not** a
+  forced-render floor, so the GPU stays idle) instead of rendering. A **running 3D scene bypasses the
+  gate entirely** (v1 rule: an active scene is treated as always-dirty and renders continuously). One
+  frame of the budget is consumed per rendered frame; when it reaches zero the thread idles again.
 
-**Redraw triggers wired into Core** (all no-ops in `Continuous`):
+**Redraw triggers wired into Core** (all no-ops in a running `Continuous` engine; `scheduleFrames()` is
+`requestRedraw()` without the settling of a paused scene, for what does not change the scene):
 - **Overlay change** — `Core` observes `Overlay::Manager`; a `RedrawRequested` notification (emitted on
   any surface content/geometry/visibility/stack-order change and any screen lifecycle/visibility change,
-  see [`Overlay/AGENTS.md`](../../../src/Overlay/AGENTS.md) § On-Demand Redraw Signal) → `requestRedraw()`.
+  see [`Overlay/AGENTS.md`](../../../src/Overlay/AGENTS.md) § On-Demand Redraw Signal) → `scheduleFrames()`.
 - **Scene enable/disable** — `SceneEnabled`/`SceneDisabled` → `requestRedraw()` (start drawing a new
   scene without latency; render the final bare clear-color frame when the last scene is disabled).
   Since 2026-09-30 (triad 6c) `Scenes::Manager` emits `SceneCreated` / `SceneDestroyed` after releasing its scene-list
@@ -266,9 +312,11 @@ for animated 3D real-time rendering.
   still fires under the list lock (they disable from inside it).
 - **Window** — framebuffer resize / content-scale change (wakes the sleeping render thread so it can
   recreate the swap-chain that `Renderer::onNotification` just marked degraded — otherwise, idle, it
-  would never notice), surface recreated (`onWindowChanged`), and focus/visibility regained → `requestRedraw()`.
-- **Explicit** — application/native code (or the remote console) may call `requestRedraw()` for changes
-  not covered by the built-in triggers.
+  would never notice), surface recreated (`onWindowChanged`) → `requestRedraw()`; focus/visibility regained, content
+  asked again by the window system → `scheduleFrames()`.
+- **Commands** — a console command or an MCP tool that is not `ReadOnly` (`StateCommandExecuted`) → `requestRedraw()`.
+- **Keys** — during a pause only → `requestRedraw()`.
+- **Explicit** — application/native code may call `requestRedraw()` for changes not covered by the built-in triggers.
 
 **The renderer's own debts open the gate too (2026-09-30)** — `Renderer::owesFrames()`: an armed frame
 capture (`FrameCapture::needsFrames()`, true from `arm()` until the copies are retired, a cancelled capture
@@ -290,11 +338,11 @@ when `scene == nullptr`, so the guaranteed initial frame (seeded by a `requestRe
 is just the clear color plus whatever the overlay draws.
 
 **Caveat**: ImGUI overlay screens (immediate-mode, `Overlay::Manager::m_ImGUIScreens`) are **not** covered
-by the redraw signal — a continuously-animating ImGUI screen needs an explicit `requestRedraw()` or
-`Continuous` mode. A downstream application's production UI is WebView-based (`UIScreen` surfaces), which **is** covered.
+by the redraw signal — in `OnDemand`, a continuously-animating ImGUI screen needs an explicit `requestRedraw()` or
+`Continuous` mode (a paused engine draws while one is shown). A downstream application's production UI is WebView-based (`UIScreen` surfaces), which **is** covered.
 
-**Files**: `Core.cpp` (`renderingTask` gate, `requestRedraw`, `onNotification` overlay/scene cases,
-`onWindowChanged`), `Core.hpp` (`RenderingMode`, `setRenderingMode`, redraw members), `Constants.hpp`
+**Files**: `Core.cpp` (`renderingTask` gate, `logicsTask` paused branch, `requestRedraw`, `scheduleFrames`,
+`isPausedPictureSettling`, `onNotification`, `onWindowChanged`), `Core.hpp` (`RenderingMode`, `setRenderingMode`, redraw members), `Constants.hpp`
 (`OnDemandRenderingSafetyRefreshHz`).
 
 ### Core - Shutdown Policy

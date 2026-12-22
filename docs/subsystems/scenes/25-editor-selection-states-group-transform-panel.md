@@ -20,6 +20,11 @@ graphics doc 34), the gizmo is only a TOOL acting on it. `EditorState`:
   sees half a set).
 - `m_state`, `m_gizmoMode`, `m_transformSpace` are atomics: keys (main thread), panel buttons (render thread) and
   `processLogics()` (logic thread) all touch them. `m_gizmoShown` tells `render()` whether to draw.
+- Whether the editor is on, its scene and its view are written under the EXCLUSIVE access of the active scene
+  (`Scenes::Manager::toggleEditorMode()`, `disableActiveScene()`) and read inside a shared one: a frame, and
+  `processLogics()` which runs inside the logic cycle's own access (2026-12-22, scenes doc 12's table).
+- The editor works during a pause: the selection, the outline, the gizmo and the panel (source-tree doc 02, *Core -
+  Drawing during a pause*).
 
 ### Group transformation (owner decision: "par rapport au centre des objets sélectionnés")
 - **Pivot** = the MEAN of the selected entities' world positions (`selectionPivot()`, Blender's "median point"). The

@@ -201,8 +201,10 @@ namespace EmEn::Console::MCP
 			 * @brief Runs the queued requests that need the console tree, and announces a changed tool list.
 			 * @note MAIN THREAD ONLY (Controller::poll()).
 			 * @param controller The console controller.
+			 * @return bool True when a command that does not declare itself read-only was run (Controller::StateCommandExecuted).
 			 */
-			void processPendingRequests (const Controller & controller) noexcept;
+			[[nodiscard]]
+			bool processPendingRequests (const Controller & controller) noexcept;
 
 		private:
 

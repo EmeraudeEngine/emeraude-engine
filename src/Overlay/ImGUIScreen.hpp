@@ -33,8 +33,9 @@
 #ifdef IMGUI_ENABLED
 
 /* STL inclusions. */
-#include <string>
+#include <atomic>
 #include <functional>
+#include <string>
 
 /* Local inclusions for inheritances. */
 #include "NameableTrait.hpp"
@@ -65,7 +66,8 @@ namespace EmEn::Overlay
 			}
 
 			/**
-			 * @brief Sets the UI screen visibility.
+			 * @brief Sets the UI screen visibility [Thread-safe].
+			 * @note Set by the main thread (a key), read by the rendering thread (Overlay::Manager::render()).
 			 * @param state The state
 			 */
 			void
@@ -75,7 +77,7 @@ namespace EmEn::Overlay
 			}
 
 			/**
-			 * @brief Returns whether the UI screen is visible.
+			 * @brief Returns whether the UI screen is visible [Thread-safe].
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -100,7 +102,7 @@ namespace EmEn::Overlay
 		private:
 
 			std::function< void () > m_drawFunction;
-			bool m_isVisible{false};
+			std::atomic_bool m_isVisible{false};
 	};
 }
 

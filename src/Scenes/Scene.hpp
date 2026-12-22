@@ -2588,8 +2588,8 @@ namespace EmEn::Scenes
 			 * @brief Returns the world render bounding box of each highlighted entity, as published for the frame being drawn.
 			 * @note Render thread. publishStateForRendering() (logic thread) copies each box together with the entity it was
 			 * taken from, so it matches the pose the scene pass draws. One box per live highlighted entity; an INVALID one
-			 * means none is known for that entity (just added, or the logic has been paused since): the caller then covers
-			 * the whole screen.
+			 * means none is known for that entity (just added, not published since): the caller then covers the whole
+			 * screen.
 			 * @return std::vector< Base::Math::Space3D::AACuboid< float > >
 			 */
 			[[nodiscard]]

@@ -159,6 +159,8 @@ namespace EmEn::Scenes::Editor
 			 * @note Screen-to-world computations read the main render target extent at
 			 * event time (physical pixels, the pointer event coordinate space), so no
 			 * viewport dimensions are captured here and window resizes are followed.
+			 * @pre MAIN THREAD, under the exclusive access of the active scene (Scenes::Manager::toggleEditorMode()): a frame
+			 * and a logic cycle read the editor inside their shared access.
 			 * @param scene A reference to the scene to edit.
 			 * @param viewMatrices A reference to the view matrices for the main camera.
 			 */
@@ -166,6 +168,7 @@ namespace EmEn::Scenes::Editor
 
 			/**
 			 * @brief Deactivates the editor mode, clears selection and destroys gizmos.
+			 * @pre MAIN THREAD, under the exclusive access of the active scene (see activate()).
 			 */
 			void deactivate () noexcept;
 
@@ -181,7 +184,9 @@ namespace EmEn::Scenes::Editor
 			}
 
 			/**
-			 * @brief Updates editor logic each frame (gizmo screen scale, hover).
+			 * @brief Updates the editor logic (gizmo screen scale, hover): once per logic cycle, and in a pause while the picture
+			 * settles.
+			 * @pre LOGIC THREAD, inside the shared access of the active scene (Core::logicsTask()).
 			 */
 			void processLogics () noexcept;
 
@@ -454,7 +459,8 @@ namespace EmEn::Scenes::Editor
 			Base::ScopedRegistration m_keyboardRegistration;
 			Base::ScopedRegistration m_pointerRegistration;
 
-			/* Scene context. */
+			/* Scene context. With m_active: written under the exclusive access of the active scene (activate(), deactivate()), read
+			 * inside a shared one by a frame and by a logic cycle. */
 			Scene * m_scene{nullptr};
 			const Graphics::ViewMatricesInterface * m_viewMatrices{nullptr};
 

@@ -171,7 +171,7 @@ namespace EmEn::Overlay
 			 * @brief Installs the callback invoked whenever this screen (or one of its surfaces)
 			 * changes in a way that affects the rendered image.
 			 * @details Set by the Overlay::Manager; propagated to every surface created afterwards.
-			 * Used by the on-demand rendering mode to wake the rendering thread; empty in continuous mode.
+			 * Wakes the rendering thread when the engine draws on demand (Core::RenderingMode::OnDemand, or a pause).
 			 * @param requester A callable invoked on every visual mutation, or an empty function to detach.
 			 */
 			void
