@@ -771,7 +771,7 @@ namespace EmEn
 			/* EventInput: Update user events.
 			 * DirectInput: Copy the state of every input device to use it in the engine cycle.
 			 * NOTE: The regular timeout is bounded by a pending scheduleMainLoopCycle() deadline. */
-			m_inputManager.waitSystemEvents(this->mainLoopWaitTimeout(m_mainLoopEventTimeoutSeconds));
+			m_inputManager.waitSystemEvents(this->mainLoopWaitTimeout());
 
 			if constexpr ( FaultInjectionEnabled )
 			{
@@ -812,32 +812,13 @@ namespace EmEn
 
 			this->executeMainLoopCycle();
 
-			/* NOTE: Checks whether the engine is running or paused.
-			 * If not, we wait for a wake-up event with a blocking function. */
-			if ( m_paused )
-			{
-				/* Stop all timers of an active scene. */
-				m_sceneManager.withExclusiveActiveScene([&] (const auto & activeScene) {
-					activeScene->pauseTimers();
-				}, true);
+			/* NOTE: The pause is a STATE of this loop, never a loop of its own (owner decision 2026-12-22): whatever is served
+			 * above — the window, the signals, the consoles, a stop and its deadline, a lost device — is served while paused
+			 * too. The logic and rendering threads idle on the flag by themselves; the scene's timers are told here. */
+			this->updateSceneTimersPause();
 
-				/* Wait until an event release the pause state. */
-				while ( m_paused )
-				{
-					this->executeMainLoopCycle();
-
-					/* NOTE: The indefinite wait is bounded by a pending scheduleMainLoopCycle()
-					 * deadline, so external pumps (e.g., CEF UI) stay serviced while paused. */
-					m_inputManager.waitSystemEvents(this->mainLoopWaitTimeout(0.0));
-				}
-
-				/* Restart all timers of the active scene. */
-				m_sceneManager.withExclusiveActiveScene([&] (const auto & activeScene) {
-					activeScene->resumeTimers();
-				}, true);
-			}
-
-			if ( m_enableStatistics )
+			/* NOTE: No frame is drawn while paused: there is nothing to count. */
+			if ( m_enableStatistics && !m_paused )
 			{
 				auto currentTime = std::chrono::steady_clock::now();
 
@@ -906,11 +887,17 @@ namespace EmEn
 
 		m_coreMessages.pop();
 
+		/* NOTE: The main loop also shows a message while the engine is paused: that pause must survive the dialog. */
+		const auto wasPaused = m_paused.load(std::memory_order_acquire);
+
 		this->pause();
 
 		dialog.execute(this->window());
 
-		this->resume();
+		if ( !wasPaused )
+		{
+			this->resume();
+		}
 	}
 
 	void
@@ -1784,8 +1771,7 @@ namespace EmEn
 		if ( delayMS <= 0 )
 		{
 			/* NOTE: Immediate request — wake the main loop, which may be blocked in
-			 * waitSystemEvents() for up to 1/mainLoopFrequencyHz() seconds, or
-			 * indefinitely while paused. */
+			 * waitSystemEvents() for up to 1/mainLoopFrequencyHz() seconds. */
 			Input::Manager::wakeUpEventsLoop();
 		}
 	}
@@ -1816,7 +1802,7 @@ namespace EmEn
 			return;
 		}
 
-		/* The main loop may be waiting for a system event (without a limit while paused). */
+		/* The main loop may be waiting for a system event. */
 		Input::Manager::wakeUpEventsLoop();
 	}
 
@@ -1873,14 +1859,37 @@ namespace EmEn
 		this->onCoreMainLoopCycle();
 	}
 
+	void
+	Core::updateSceneTimersPause () noexcept
+	{
+		if ( m_paused )
+		{
+			/* NOTE: At every cycle, on timers already stopped too: a scene that becomes active during the pause is stopped as
+			 * well. The exclusive access waits for the logic cycle under way, whose new timers are stopped with the others. */
+			m_sceneManager.withExclusiveActiveScene([] (const auto & activeScene) {
+				activeScene->pauseTimers();
+			}, true);
+
+			m_sceneTimersPaused = true;
+		}
+		else if ( m_sceneTimersPaused )
+		{
+			m_sceneManager.withExclusiveActiveScene([] (const auto & activeScene) {
+				activeScene->resumeTimers();
+			}, true);
+
+			m_sceneTimersPaused = false;
+		}
+	}
+
 	double
-	Core::mainLoopWaitTimeout (double fallbackSeconds) const noexcept
+	Core::mainLoopWaitTimeout () const noexcept
 	{
 		const auto dueTimeMS = m_scheduledCycleDueTimeMS.load(std::memory_order_acquire);
 
 		if ( dueTimeMS == MainLoopCycleNotScheduled )
 		{
-			return fallbackSeconds;
+			return m_mainLoopEventTimeoutSeconds;
 		}
 
 		/* NOTE: glfwWaitEventsTimeout() requires a strictly positive timeout; an already
@@ -1889,14 +1898,7 @@ namespace EmEn
 
 		const auto remainingSeconds = std::max(static_cast< double >(dueTimeMS - Base::Time::elapsedMilliseconds()) * 0.001, MinimalWaitSeconds);
 
-		/* NOTE: A fallback of 0.0 means "wait indefinitely" (pause loop): the pending
-		 * deadline becomes the timeout, otherwise the tightest of the two wins. */
-		if ( fallbackSeconds <= 0.0 )
-		{
-			return remainingSeconds;
-		}
-
-		return std::min(fallbackSeconds, remainingSeconds);
+		return std::min(m_mainLoopEventTimeoutSeconds, remainingSeconds);
 	}
 
 	void

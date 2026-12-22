@@ -23,8 +23,8 @@ steps below run without it (`docs/caution-points.md` § *The system's stop*).
 A signal received during the start-up waits for the first cycle of the main loop, so for the end of `onCoreStarted()`
 (2026-12-22). A start-up that fails has no main loop: `run()` puts the previous handlers back before the refusal is told
 to the user, and `tellStartupRefusal()` only logs it when a signal is already pending (neither `onStartupRefused()` nor
-the dialog). ⚠️ Open: a PAUSED engine takes neither a signal nor the console's stop (item
-`paused-engine-ignores-the-system-stop`).
+the dialog). A PAUSED engine takes every request of the table as a running one does (2026-12-22): the pause is a state of
+the main loop (`02-main-components.md` § *The pause is a state of the main loop*).
 
 `proceedStop()`: notifies `ExecutionStopping`; stops a running audio / video rush (`stopAudioVideoRecording()`);
 requests the stop of the two loops (`m_loopsStop.request_stop()` — the stop token also wakes a rendering thread asleep

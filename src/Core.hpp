@@ -504,20 +504,20 @@ namespace EmEn
 			int run () noexcept;
 
 			/**
-			 * @brief Pauses the engine main loop.
-			 * @details Suspends logic processing and rendering while keeping the window
-			 * responsive. Useful for game pause menus. Broadcasts ExecutionPaused
-			 * notification to all observers.
-			 * @note The engine must be pausable (controlled by internal state).
+			 * @brief Pauses the engine: the logic, the rendering and the timers of the active scene stand still.
+			 * @details The main loop keeps running at its cadence (mainLoopFrequencyHz()): the window, the remote console, the
+			 * MCP server, a termination signal, a stop and its deadline, a lost device and onCoreMainLoopCycle() are served as
+			 * usual. Broadcasts the ExecutionPaused notification to all observers. Does nothing when already paused.
+			 * @warning No frame is drawn during a pause: the window keeps its last image, a menu cannot be shown over it.
 			 * @see resume()
 			 * @see NotificationCode::ExecutionPaused
 			 */
 			void pause () noexcept;
 
 			/**
-			 * @brief Resumes the engine main loop after a pause.
-			 * @details Restores normal engine operation. Broadcasts ExecutionResumed
-			 * notification to all observers.
+			 * @brief Resumes the logic, the rendering and the timers of the active scene after a pause.
+			 * @details Broadcasts the ExecutionResumed notification to all observers. Does nothing when not paused.
+			 * @note The engine also calls it when the window gets the focus back or becomes visible again, whoever paused.
 			 * @see pause()
 			 * @see NotificationCode::ExecutionResumed
 			 */
@@ -1793,26 +1793,32 @@ namespace EmEn
 
 			/**
 			 * @brief Executes the body of one main-loop cycle.
-			 * @details Single definition shared by the running and paused loops: polls the
-			 * console controller, hands the recorded shader compilation failures to the application,
-			 * consumes a pending scheduleMainLoopCycle() request when due,
-			 * then calls the onCoreMainLoopCycle() application hook.
+			 * @details Polls the console controller, hands the recorded shader compilation failures to the
+			 * application, consumes a pending scheduleMainLoopCycle() request when due,
+			 * then calls the onCoreMainLoopCycle() application hook. Paused or not, at the same cadence.
 			 * @see scheduleMainLoopCycle()
 			 * @see onCoreMainLoopCycle()
 			 */
 			void executeMainLoopCycle () noexcept;
 
 			/**
+			 * @brief Makes the timers of the active scene follow the pause: stopped while the engine is paused, restarted after.
+			 * @details Called at every main-loop cycle: a scene that becomes active during the pause is stopped too. The one it
+			 * replaces keeps its timers stopped, for whoever enables it again to restart.
+			 * @note Main thread.
+			 * @see pause()
+			 */
+			void updateSceneTimersPause () noexcept;
+
+			/**
 			 * @brief Computes the wait timeout for the next main-loop iteration, in seconds.
-			 * @details Returns the fallback timeout bounded by the deadline of a pending
-			 * scheduleMainLoopCycle() request, so the request is honored even when the fallback
-			 * is longer, or infinite as in the pause loop.
-			 * @param fallbackSeconds The regular timeout in seconds, 0.0 meaning "wait indefinitely".
+			 * @details The regular timeout (mainLoopFrequencyHz()), shortened by the deadline of a pending
+			 * scheduleMainLoopCycle() request.
 			 * @return double
 			 * @see scheduleMainLoopCycle()
 			 */
 			[[nodiscard]]
-			double mainLoopWaitTimeout (double fallbackSeconds) const noexcept;
+			double mainLoopWaitTimeout () const noexcept;
 
 			/**
 			 * @brief Refreshes the pointer-coordinate scaling according to the current surface content scale.
@@ -2094,9 +2100,8 @@ namespace EmEn
 			virtual bool onCoreStarted (const Arguments & arguments, Settings & settings) noexcept = 0;
 
 			/**
-			 * @brief Hook called every main loop iteration.
-			 * @details Override in derived classes for per-frame custom processing.
-			 * Called after input processing and before rendering.
+			 * @brief Hook called at every main-loop cycle (mainLoopFrequencyHz()), after the input processing.
+			 * @note Called while the engine is paused too, at the same cadence: test it there if the work must stand still.
 			 */
 			virtual
 			void
@@ -2121,7 +2126,8 @@ namespace EmEn
 			/**
 			 * @brief Called when the engine is paused.
 			 * @details Pause game-specific systems (timers, AI, etc.) here.
-			 * Physics and audio are paused automatically by the engine.
+			 * The logic (physics, animations), the rendering and the active scene's timers stand still by themselves.
+			 * The audio does not: the music and the sounds already started go on, unless the application pauses them here.
 			 * @see pause()
 			 */
 			virtual
@@ -2310,6 +2316,7 @@ namespace EmEn
 			std::optional< std::chrono::steady_clock::time_point > m_systemStopDeadline; ///< Set by requestSystemStop(): past it, the stop proceeds whatever the application answers. Main thread only.
 			bool m_runtimeFailureInjected{false}; ///< injectRuntimeFailure() did its work (test builds). Main thread only.
 			bool m_deviceLossStopIssued{false}; ///< stopOnDeviceLoss() or stopOnDisplayLoss() ran (one-shot). Main thread only.
+			bool m_sceneTimersPaused{false}; ///< The pause stopped the timers of the active scene. @see updateSceneTimersPause(). Main thread only.
 			std::optional< PlatformSpecific::TerminationSignalCatcher > m_terminationSignals; ///< Catches SIGTERM / SIGHUP / SIGINT from the beginning of run() to the end of the main loop. Main thread only.
 			uint32_t m_mainLoopFrequency{DefaultMainLoopFrequencyHz< uint32_t >}; ///< Main event-loop tick ceiling (Hz), set at construction. @see mainLoopFrequencyHz()
 			double m_mainLoopEventTimeoutSeconds{1.0 / DefaultMainLoopFrequencyHz< double >}; ///< Precomputed 1/Hz wait timeout passed to waitSystemEvents().

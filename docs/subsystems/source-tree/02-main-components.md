@@ -172,8 +172,8 @@ initialization (exit 1, no file); an existing copy with the switch keeps its byt
 
 ### Core - External Main-Loop Cycle Scheduling
 
-`onCoreMainLoopCycle()` runs at the loop's own cadence (100 Hz ceiling when active, **only on OS
-events while paused**). Subsystems integrated into that hook whose work is scheduled from other
+`onCoreMainLoopCycle()` runs at the loop's own cadence (100 Hz ceiling, paused or not: § *The pause*
+below). Subsystems integrated into that hook whose work is scheduled from other
 threads (typical case: an external message pump such as CEF's
 `CefBrowserProcessHandler::OnScheduleMessagePumpWork()` with `external_message_pump = 1`) need a
 way to control *when* the next cycle runs. That is `scheduleMainLoopCycle()`:
@@ -190,8 +190,7 @@ void Core::scheduleMainLoopCycle (int64_t delayMS) noexcept;
 - A new request **replaces** any pending one (last call wins) — matches the CEF
   `OnScheduleMessagePumpWork` contract.
 - Only tightens the next wake-up, never delays it: the regular cadence stays the floor.
-- **Works while paused**: the pause loop's indefinite `waitSystemEvents()` is bounded by the
-  pending deadline, so an external pump (e.g., CEF UI) stays serviced during engine pause.
+- **Works while paused**, like the rest of the loop: an external pump (e.g., CEF UI) stays serviced.
 - The wait itself is `Window::waitEvents()` (2026-11-13): on Wayland its blocking part runs outside the
   native-surface lock the rendering thread takes to present, and an indefinite wait is bounded to 10 ms there
   (GLFW's timers are served at each pass). Engine `docs/caution-points.md` § *Fixed: a buffer-less commit of the
@@ -205,8 +204,31 @@ void Core::scheduleMainLoopCycle (int64_t delayMS) noexcept;
 **Implementation**: atomic monotonic deadline (`m_scheduledCycleDueTimeMS`, sentinel
 `MainLoopCycleNotScheduled`). The cycle body is defined once in the private, non-virtual
 `executeMainLoopCycle()` (console poll → CAS-consume a due request → `onCoreMainLoopCycle()`
-hook), called by both the running and paused loops; both wait sites compute their timeout
-through `mainLoopWaitTimeout()`. Clock: `Base::Time::elapsedMilliseconds()` (steady).
+hook), called once per iteration of the one main loop, whose wait takes its timeout from
+`mainLoopWaitTimeout()`. Clock: `Base::Time::elapsedMilliseconds()` (steady).
+
+### Core - The pause is a state of the main loop (owner decision 2026-12-22)
+
+`pause()` / `resume()` (the Pause key, the engine's own dialogs, the application) set one flag. The main loop has no
+loop of its own for it: at every cycle, paused or not, it serves the window events, the remote console and the MCP
+server, a termination signal, a stop and its deadline, a lost device or display, `onCoreMainLoopCycle()`. Unreal
+Engine and Unity keep their main loop running during a pause too.
+- **What stands still**: the logic thread and the rendering thread idle on the flag by themselves (33 ms steps), and the
+  timers of the active scene are stopped (`updateSceneTimersPause()`, at every cycle: a scene that becomes active during the
+  pause is stopped as well, then restarted with it).
+- **Before**, an inner `while ( m_paused )` loop waited for a window event without any limit: a signal, a console
+  command or `shutdown()` sent during a pause was not served (still running 8 s later), and the pause could not be
+  lifted from the console. A stop now takes 0.3 to 0.7 s, a command 3 to 25 ms. The price: the main thread keeps its
+  100 Hz, 0.3 to 1.7 % of a core instead of 0 (the whole process 2.5 to 3.5 % instead of 1.3 to 1.7, against 115 running).
+  `docs/rundb/2026-12-22-rtx-3070-ti-paused-engine-one-main-loop.md`.
+- ⚠️ **No frame is drawn during a pause** (below Unreal Engine and Unity, which keep rendering): the window keeps its last
+  image, also after a resize, and a pause menu cannot be shown over the scene. `screenshot()` answers an error after 5 s,
+  during which the main thread serves nothing else.
+- ⚠️ **The audio goes on**: the music and the sounds already started are the application's to pause, in `onCorePaused()`
+  (its contract said the engine did it; the music was measured running, 2026-12-22). Unity's `timeScale = 0` does the same
+  (`AudioListener.pause` is apart); Unreal Engine pauses every sound but the interface's.
+- ⚠️ **The window lifts any pause when it gets the focus back or becomes visible again**: item
+  `a-window-focus-gain-lifts-the-user-pause`.
 
 ### Core - On-Demand Rendering
 

@@ -4112,6 +4112,9 @@ slot with the middle one. See `src/Scenes/AGENTS.md` → Frame Synchronization.
 >     session reaches the dialog's own process too: 0.03 to 0.06 s.
 >   - ⚠️ Exit 0 alone does not prove a clean stop: Chromium's SIGTERM handler gives it too. Look for `The system requests
 >     the stop` and `Log file closed properly`. `docs/rundb/2026-12-22-rtx-3070-ti-termination-signal-during-startup.md`.
+>   - macOS, the same day: 10 signals out of 10, the refused start-up only logged
+>     (`docs/rundb/2026-12-22-apple-m6-termination-signal-during-startup-validation.md`). Windows has no such signal: its
+>     stops and its refused start-up are unchanged (`docs/rundb/2026-12-22-rtx-3500-ada-termination-signal-lot-validation.md`).
 > - ⚠️ **The signal reaches the helper processes too** (2026-12-22). The end of a session, `systemctl stop`, a task
 >   runner signal the whole process TREE; the figures above are for a signal sent to the main process alone. The helpers
 >   then died at once (their SIGTERM / SIGHUP were at the default action) while the application was stopping in order.
@@ -4138,8 +4141,16 @@ slot with the middle one. See `src/Scenes/AGENTS.md` → Frame Synchronization.
 >     `_exit(128 + signal)` there, as Chromium's own handler does. Tested with namespaces alone: the CEF testbed runs
 >     without the sandbox.
 >   - `docs/rundb/2026-12-22-multi-termination-signal-sender.md` holds the measurements.
-> - ⚠️ **A paused engine takes no termination signal** (open: item `paused-engine-ignores-the-system-stop`): the inner
->   loop of `Core::run()` (`while ( m_paused )`) never looks at it. Until 2026-12-22 this line said "at the next event".
+> - ⚠️ **One signal is enough: a second SIGTERM during the shutdown cuts it short.** The previous handlers are back once the
+>   main loop has ended (the application's own teardown runs with them). Two SIGTERM 0.1 s apart, paused or not: with CEF
+>   exit 0 without `CefShutdown()` nor `Log file closed properly`, without CEF exit −15; 1 ms apart, both are caught and
+>   the stop is complete. Two SIGHUP or two SIGINT with CEF: complete (Linux, 2026-12-22; not a regression, the engine of
+>   before ends the same way on two SIGTERM).
+> - **A paused engine takes a termination signal like a running one** (fixed on 2026-12-22). Until then the pause had a
+>   loop of its own in `Core::run()`, which served neither a signal, nor the stop deadline, nor the console, and waited for
+>   a window event without any limit: a session that ended during a pause ended in a SIGKILL. ⚠️ Never add a second loop
+>   beside the main one: whatever it forgets to serve is lost for as long as it runs. Source-tree doc 02
+>   § *The pause is a state of the main loop*.
 > - **macOS "quit" Apple Event** (AppleScript `quit`, the end of the user session): AppKit's default handler called
 >   `[NSApp terminate:]`, GLFW's delegate answered `NSTerminateCancel` and the engine then stopped on its own — the
 >   sender got "User canceled" (-128) (macOS peer, packaged build, 2026-10-11). `Window` (macOS) installs its own
