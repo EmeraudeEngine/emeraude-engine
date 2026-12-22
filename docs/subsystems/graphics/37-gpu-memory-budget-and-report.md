@@ -32,6 +32,20 @@ target. In Release the Vulkan identifiers are compiled out, but since 2026-12-01
 SIZE remain the evidence inside a family. Many allocations of the SAME size are copies — that is how JungleRuins' 6 trees × 65 were found
 (`docs/scene-loaders-usd.md`, item `geometry-content-dedup`).
 
+**A release is read on `allocatedMiB`, never on `usageMiB`** (measured 2026-12-22, RTX 3070 Ti, Apple M6, RTX 3500 Ada Laptop). A heap's
+`usageMiB` is the driver's view (VK_EXT_memory_budget) and follows VMA's RESERVED blocks (`reservedMiB` ≈ `usageMiB`
+− 10 to 30 MiB on every reading), not its live allocations. After a scene is deleted, `allocatedMiB` comes back to the
+start level (68 → 97-99 MiB on Linux, 59 → 87-88 MiB on macOS) while `reservedMiB` stays at ~230-740 MiB on Linux and
+~360-870 MiB on macOS: VMA keeps emptied device-memory blocks and reuses them for the next allocations. It is bounded
+(a plateau, ~640 MiB on Linux, ~780 MiB on the M6, no growth over four scenes loaded and deleted in turn) and the same
+on the three OS — not a leak, and not a driver or MoltenVK retention. Windows (RTX 3500 Ada Laptop) keeps MORE:
+`usageMiB` − `reservedMiB` is a flat 53-102 MiB there, and 1265 MiB of emptied blocks were left after sponza was
+deleted (why — block sizes, the heap layout — is not established).
+Runs: [`docs/rundb/2026-12-22-multi-vma-empty-blocks-after-scene-deletion.md`](../../rundb/2026-12-22-multi-vma-empty-blocks-after-scene-deletion.md)
+(Linux, macOS), [`docs/rundb/2026-12-22-rtx-3500-ada-vma-empty-blocks-after-scene-deletion.md`](../../rundb/2026-12-22-rtx-3500-ada-vma-empty-blocks-after-scene-deletion.md) (Windows).
+Known gap: nothing hands those empty blocks back to the system — another process on the GPU cannot use them, and on
+unified memory (Apple M6, 16 GB) they are taken from the system RAM too.
+
 The console answers after the frame: a scene that loses its device right after loading cannot be asked. A demo can
 write the report itself at the end of its load (`device()->memoryDetailedStatisticsJSON()`).
 
