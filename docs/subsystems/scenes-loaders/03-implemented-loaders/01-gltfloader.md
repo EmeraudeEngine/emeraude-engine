@@ -170,8 +170,8 @@ accessor would redo the same work over and over. Every accessor read takes the
 > before the release; the lights, cameras and nodes read no accessor. An accessor
 > read added to one of those three, or anywhere after the reset, is a use-after-free through
 > `MeshoptBufferAdapter::cache`. (First checked for an unattributed 2026-08-11 SIGILL at idle on the compressed
-> Sponza: nothing tied it to the loader; it most likely was the CEF `MemoryInfra` trap that projet-alpha's board
-> tracks, `cef-memoryinfra-check-sigill`.)
+> Sponza: nothing tied it to the loader; it most likely was the CEF `MemoryInfra` trap, a Chromium `CHECK` in the
+> official CEF build that projet-alpha fixed on 2026-12-22 by taking ext-deps-generator's patched CEF.)
 
 **KTX2 stays block-compressed from disk to VkImage.** `KTX2Decoder` transcodes UASTC/ETC1S to
 **BC7** and the mip chain is uploaded verbatim — no decode to pixels, no `TextureCompressor` pass,

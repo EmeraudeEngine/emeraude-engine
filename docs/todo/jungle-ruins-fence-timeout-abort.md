@@ -54,5 +54,6 @@ written yet: re-measure at the owner's window size and at several poses before d
 ## References
 
 - `docs/scene-loaders-usd.md`, `geometry-content-dedup.md`, `renderer-fail-fast-on-device-loss.md`.
-- Same temporal signature: `wayland-surface-lost-protocol-error.md`; the projet-alpha item `cef-memoryinfra-check-sigill`
-  (which absorbed `compressed-gltf-sigill-at-idle`, 2026-10-13).
+- Same temporal signature: `wayland-surface-lost-protocol-error.md`; the projet-alpha SIGILL in CEF's `MemoryInfra`
+  thread (which absorbed `compressed-gltf-sigill-at-idle`, 2026-10-13), since closed: a Chromium `CHECK` in the official
+  CEF build, fixed on 2026-12-22 by taking ext-deps-generator's patched CEF (projet-alpha `docs/caution-points.md`).
