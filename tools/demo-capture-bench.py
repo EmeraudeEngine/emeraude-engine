@@ -321,7 +321,7 @@ def main():
 			try:
 				app.wait(timeout=30)
 			except subprocess.TimeoutExpired:
-				# A single TERM is ignored by the application on purpose.
+				# A signal is a clean stop, which an application that hangs never serves: SIGKILL after it.
 				app.send_signal(signal.SIGINT)
 
 				try:

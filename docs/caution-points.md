@@ -4081,10 +4081,11 @@ slot with the middle one. See `src/Scenes/AGENTS.md` → Frame Synchronization.
 > handshake may run), its veto only lasts `Core::SystemStopGracePeriod` (3 s, owner decision), then the stop proceeds
 > with exit code 0 — the system ended the run, it did not crash (a downstream crash reporter must not report it). No
 > veto counting, no force-quit dialog during a system stop.
-> - **Linux / macOS**: `PlatformSpecific::TerminationSignalCatcher` (RAII, built in `Core::run()` AFTER
->   `CefInitialize()`, reset after the main loop) catches SIGTERM / SIGHUP / SIGINT; the handler stores the signal in a
->   lock-free atomic, the main loop takes it each cycle. Measured before: CEF's own handlers ended the process at once
->   on SIGTERM (no shutdown, the session left "abnormal") and ignored SIGHUP / SIGINT. After: projet-alpha SIGTERM /
+> - **Linux / macOS**: `PlatformSpecific::TerminationSignalCatcher` (RAII, built at the start of `Core::run()`, AFTER
+>   `CefInitialize()`, taken back by `reinstall()` before the main loop, reset after it) catches SIGTERM / SIGHUP /
+>   SIGINT; the handler stores the signal in a lock-free atomic, the main loop takes it each cycle. Measured before: CEF's
+>   own handlers ended the process at once on SIGTERM (no shutdown, the session left "abnormal") and ignored SIGHUP /
+>   SIGINT. After: projet-alpha SIGTERM /
 >   SIGHUP / SIGINT → clean stop in 0.77 s, exit 0; a downstream CEF application: its JavaScript acknowledged within
 >   0.8 s, "Session closed normally".
 > - **Windows**: no POSIX signal reaches a GUI process; `Window::windowProc()` (the GLFW procedure, now always
@@ -4093,6 +4094,24 @@ slot with the middle one. See `src/Scenes/AGENTS.md` → Frame Synchronization.
 >   (→ `OSEndsSession` → `Core::onCoreSessionEnding()`, synchronous: the process may be killed as soon as it returns,
 >   so the application records there what must survive). The original procedure is restored before the window is
 >   destroyed.
+> - ⚠️ **During the start-up too** (2026-12-22). The catcher was built just before the main loop: from `CefInitialize()`
+>   to there, Chromium's handlers answered. SIGHUP / SIGINT were lost (still running 8 s later, 40 s on a heavy scene);
+>   SIGTERM gave exit 0 but cut the run short (no engine stop, no `CefShutdown()`, journal not closed). Without CEF the
+>   default action killed the process. Now `Core::run()` builds it first thing, and `reinstall()` takes the signals back
+>   just before the main loop from any library that installed its own handler during the load. After: 12 signals out of
+>   12 on a light scene (SIGTERM / SIGHUP / SIGINT, at two moments, to the process alone or to its whole tree), exit 0
+>   with the complete shutdown, no helper left.
+>   - The first cycle of the main loop serves the stop, so AFTER the load: 0.50 to 24.35 s after the signal over nine
+>     scenes (the longest load ended 20.36 s after it).
+>   - ⚠️ A start-up that hangs no longer dies from Ctrl+C or SIGTERM, even repeated (before, a second SIGINT or SIGHUP
+>     killed it): use Ctrl+\ (SIGQUIT keeps its default action) or `kill -KILL`. A script that stops an instance which never
+>     came up must escalate to SIGKILL.
+>   - A REFUSED start-up: with a signal pending the refusal is only logged, without `onStartupRefused()` nor a dialog (exit
+>     97 in 0.11 to 0.18 s). Without one, the previous handlers are back before the dialog: SIGTERM ends it at once, except
+>     with CEF, whose handlers need the main thread the dialog holds (still running 8 s later, as before). The end of a
+>     session reaches the dialog's own process too: 0.03 to 0.06 s.
+>   - ⚠️ Exit 0 alone does not prove a clean stop: Chromium's SIGTERM handler gives it too. Look for `The system requests
+>     the stop` and `Log file closed properly`. `docs/rundb/2026-12-22-rtx-3070-ti-termination-signal-during-startup.md`.
 > - ⚠️ **The signal reaches the helper processes too** (2026-12-22). The end of a session, `systemctl stop`, a task
 >   runner signal the whole process TREE; the figures above are for a signal sent to the main process alone. The helpers
 >   then died at once (their SIGTERM / SIGHUP were at the default action) while the application was stopping in order.
@@ -4119,8 +4138,8 @@ slot with the middle one. See `src/Scenes/AGENTS.md` → Frame Synchronization.
 >     `_exit(128 + signal)` there, as Chromium's own handler does. Tested with namespaces alone: the CEF testbed runs
 >     without the sandbox.
 >   - `docs/rundb/2026-12-22-multi-termination-signal-sender.md` holds the measurements.
-> - A paused engine (`Core::pause()`) waits on the system events without a timeout: a signal is then taken at the next
->   event.
+> - ⚠️ **A paused engine takes no termination signal** (open: item `paused-engine-ignores-the-system-stop`): the inner
+>   loop of `Core::run()` (`while ( m_paused )`) never looks at it. Until 2026-12-22 this line said "at the next event".
 > - **macOS "quit" Apple Event** (AppleScript `quit`, the end of the user session): AppKit's default handler called
 >   `[NSApp terminate:]`, GLFW's delegate answered `NSTerminateCancel` and the engine then stopped on its own — the
 >   sender got "User canceled" (-128) (macOS peer, packaged build, 2026-10-11). `Window` (macOS) installs its own

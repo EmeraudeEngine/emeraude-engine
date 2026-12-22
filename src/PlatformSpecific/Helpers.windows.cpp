@@ -664,6 +664,12 @@ namespace EmEn::PlatformSpecific
 
 	TerminationSignalCatcher::~TerminationSignalCatcher () = default;
 
+	void
+	TerminationSignalCatcher::reinstall () noexcept
+	{
+
+	}
+
 	const char *
 	TerminationSignalCatcher::takePendingSignalName () noexcept
 	{

@@ -119,22 +119,7 @@ namespace EmEn::PlatformSpecific
 
 	TerminationSignalCatcher::TerminationSignalCatcher () noexcept
 	{
-		struct sigaction action{};
-		action.sa_handler = onTerminationSignal;
-		action.sa_flags = SA_RESTART;
-		sigemptyset(&action.sa_mask);
-
-		for ( auto & caughtSignal : m_signals )
-		{
-			if ( sigaction(caughtSignal.number, &action, &caughtSignal.previousAction) == 0 )
-			{
-				caughtSignal.installed = true;
-			}
-			else
-			{
-				TraceWarning{ClassId} << "Unable to catch the signal #" << caughtSignal.number << " : the system may end the process without a clean stop.";
-			}
-		}
+		this->reinstall();
 	}
 
 	TerminationSignalCatcher::~TerminationSignalCatcher ()
@@ -145,6 +130,36 @@ namespace EmEn::PlatformSpecific
 			{
 				static_cast< void >(sigaction(caughtSignal.number, &caughtSignal.previousAction, nullptr));
 			}
+		}
+	}
+
+	void
+	TerminationSignalCatcher::reinstall () noexcept
+	{
+		struct sigaction action{};
+		action.sa_handler = onTerminationSignal;
+		action.sa_flags = SA_RESTART;
+		sigemptyset(&action.sa_mask);
+
+		for ( auto & caughtSignal : m_signals )
+		{
+			struct sigaction replacedAction{};
+
+			if ( sigaction(caughtSignal.number, &action, &replacedAction) != 0 )
+			{
+				TraceWarning{ClassId} << "Unable to catch the signal #" << caughtSignal.number << " : the system may end the process without a clean stop.";
+
+				continue;
+			}
+
+			/* NOTE: This object's own handler is never the one to restore: the destructor would leave it in place, and every
+			 * later signal would be recorded for nobody. */
+			if ( (replacedAction.sa_flags & SA_SIGINFO) != 0 || replacedAction.sa_handler != onTerminationSignal )
+			{
+				caughtSignal.previousAction = replacedAction;
+			}
+
+			caughtSignal.installed = true;
 		}
 	}
 

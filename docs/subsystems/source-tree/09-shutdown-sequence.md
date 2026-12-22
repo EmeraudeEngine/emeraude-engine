@@ -12,13 +12,19 @@ Three ways in, one way through (`proceedStop()`):
 |---|---|---|
 | `stop(exitCode)` — the user (window close, a key, the application's own code) | `onBeforeCoreStop()` may VETO; after `MaxStopVetoCount` vetoes AND `ForceQuitMinimumDelay` (10 s) since the first one, a "Force Quit / Wait More" dialog (one at a time; "Wait More" grants a new grace period) | `proceedStop()` |
 | `requestStop(EXIT_SUCCESS, StopOrigin::Console)` — the console's `exit` (the remote console, an MCP client; also the bare built-in `exit`), 2026-12-10 | may VETO, counted as above, but **never the dialog** (modal on the main thread, which also serves the console and the MCP server: the caller hung until the user answered). The caller forces instead: `exit(force=true)` → `forceStopFromConsole()`, accepted only once a veto is `ForceQuitMinimumDelay` old (owner decisions 2026-12-10) | `proceedStop()`; forced: `ForceQuitExitCode` (99) and a last `onBeforeCoreStop()`, as "Force Quit" |
-| `requestSystemStop(reason)` — a termination signal caught by the main loop (SIGTERM / SIGHUP / SIGINT) | asked as for `stop()`, but a veto only lasts until `SystemStopGracePeriod`; no veto counting, no dialog | `checkSystemStopDeadline()` forces `proceedStop()` at the deadline (exit code 0: the system ended the run) — unless the application cancels it first (`cancelStopRequest()`: its user said Cancel; macOS's "quit" Apple Event is answered "user canceled") |
+| `requestSystemStop(reason)` — a termination signal (SIGTERM / SIGHUP / SIGINT) caught since the beginning of `run()`, the start-up included, and taken by the main loop's cycle | asked as for `stop()`, but a veto only lasts until `SystemStopGracePeriod`; no veto counting, no dialog | `checkSystemStopDeadline()` forces `proceedStop()` at the deadline (exit code 0: the system ended the run) — unless the application cancels it first (`cancelStopRequest()`: its user said Cancel; macOS's "quit" Apple Event is answered "user canceled") |
 | `stopOnDeviceLoss()` — the graphics device is lost | told (`onBeforeCoreStop()`, it may save its data), cannot refuse | `proceedStop()` with `DeviceLostExitCode` |
 | `stopOnDisplayLoss()` — the display connection died (`Window::OSLostDisplayConnection`: GLFW's close request while `Window::isDisplayConnectionLost()`, Wayland) | same, cannot refuse | `proceedStop()` with `DisplayLostExitCode` (96) |
 
 A termination signal usually reaches the whole process TREE (end of a session, systemd, a task runner): a child process
 that must live until the application has stopped calls `PlatformSpecific::acceptTerminationFromParentOnly()`, else the
 steps below run without it (`docs/caution-points.md` § *The system's stop*).
+
+A signal received during the start-up waits for the first cycle of the main loop, so for the end of `onCoreStarted()`
+(2026-12-22). A start-up that fails has no main loop: `run()` puts the previous handlers back before the refusal is told
+to the user, and `tellStartupRefusal()` only logs it when a signal is already pending (neither `onStartupRefused()` nor
+the dialog). ⚠️ Open: a PAUSED engine takes neither a signal nor the console's stop (item
+`paused-engine-ignores-the-system-stop`).
 
 `proceedStop()`: notifies `ExecutionStopping`; stops a running audio / video rush (`stopAudioVideoRecording()`);
 requests the stop of the two loops (`m_loopsStop.request_stop()` — the stop token also wakes a rendering thread asleep
@@ -66,6 +72,7 @@ its `TaskHandle` / `TaskGroup` (`waitForAll()`), which neither sees nor waits fo
 ## Measured
 
 Shutdown request → "Core level terminated", Release, 2026-10-16/17: 0.25-0.65 s on the bench demos (Linux, macOS),
-0.8-1.6 s on Windows (CEF's own `CefShutdown()` included); `terrain` 1.7 s (its scene destruction); a run in on-demand
+0.8-1.6 s on Windows (CEF's own `CefShutdown()` included); a signal at the beginning of a load, nine scenes: 0.5 to
+24.4 s, the load included (`docs/rundb/2026-12-22-rtx-3070-ti-termination-signal-during-startup.md`); `terrain` 1.7 s (its scene destruction); a run in on-demand
 mode stopped while the rendering thread sleeps: 0.74 s (Linux). A quit right after a software rush waits for its
 encode (12.7 s measured on an Apple M6).

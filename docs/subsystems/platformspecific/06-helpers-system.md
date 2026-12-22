@@ -29,7 +29,7 @@ Windows sends no POSIX termination signal to a GUI application: both exist there
 
 | Name | Purpose |
 |----------|---------|
-| `TerminationSignalCatcher` | The APPLICATION's side (RAII, held by `Core::run()`): SIGTERM / SIGHUP / SIGINT are recorded and become a clean stop. `docs/caution-points.md` § *The system's stop* |
+| `TerminationSignalCatcher` | The APPLICATION's side (RAII, held by `Core::run()` from its beginning to the end of the main loop): SIGTERM / SIGHUP / SIGINT are recorded and become a clean stop, at the end of the load for one received during the start-up. `reinstall()`, just before the main loop, takes them back from a library that installed its own handlers meanwhile. `docs/caution-points.md` § *The system's stop* |
 | `acceptTerminationFromParentOnly()` | A CHILD process's side: the same three signals end it only when its parent sent them, so a signal sent to the whole process tree does not take the helpers away in the middle of the application's stop. A CEF helper calls it in `CefApp::OnBeforeCommandLineProcessing()`. Same section |
 
 ### Windows Helpers (`Helpers.windows.cpp`)

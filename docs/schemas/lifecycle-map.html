@@ -389,6 +389,7 @@ const EVENTS = [
 	["base", "s", "user", "User"],
 	["base", "m", null, "Startup mode decided: Continue, ToolsMode or Error"],
 	["core", "m", null, "run(): Error → exit 1; ToolsMode → executeToolsMode()"],
+	["core", "m", null, "Termination signal catcher installed (SIGTERM / SIGHUP / SIGINT)", "From here to the end of the main loop a signal is only recorded: one that comes during the start-up is served by the first main-loop cycle, once the load is finished. If the start-up fails, the previous handlers come back before the user is told."],
 	["core", "h", null, "onBeforeCoreSecondaryServicesInitialization(): true ends the run", "The application's last word before any window or GPU exists. Returning true calls terminate() and ends the run."],
 	["core", "s", "platform", "PlatformManager: glfwInit()"],
 	["core", "h", null, "targetVulkanAPIVersion() (default 1.3; --vulkan-api-target can only lower it)"],
@@ -419,14 +420,14 @@ const EVENTS = [
 	["core", "s", "notifier", "Notifier"],
 	["core", "s", "t-notifier", "Notifier 500 ms timer thread"],
 	["core", "s", "scenes", "Scenes::Manager"],
-	["core", "m", null, "Core level initialized (on failure: exit 97 or 1, terminate() releases what started)", "On a failure, diagnoseStartupRefusal(): for a hardware / driver cause, onStartupRefused() (application hook) or a native dialog with the vendor's driver page, then exit 97. Otherwise EXIT_FAILURE. terminate() releases the secondary services already started, in reverse."],
+	["core", "m", null, "Core level initialized (on failure: exit 97 or 1, terminate() releases what started)", "On a failure, diagnoseStartupRefusal(): for a hardware / driver cause, onStartupRefused() (application hook) or a native dialog with the vendor's driver page, then exit 97; only logged when a termination signal was already caught. Otherwise EXIT_FAILURE. terminate() releases the secondary services already started, in reverse."],
 	["start", "m", null, "updateNoScenePacing(): the rendering pace without an active scene"],
 	["start", "s", "t-logic", "Logic thread started (m_loopsStop token)"],
 	["start", "s", "t-render", "Rendering thread started (m_loopsStop token)", "If the system refuses a thread: stop(EXIT_FAILURE). The stop source is a Core member, so a stop() that came earlier ends both loops at once."],
 	["start", "h", null, "onCoreStarted(arguments, settings): false → stop(1)"],
 	["start", "s", "userservices", "Application user services enabled"],
 	["start", "n", null, "EnteringMainLoop"],
-	["start", "m", null, "Termination signal catcher installed (SIGTERM / SIGHUP / SIGINT)", "Installed only now, after any library the application initialized (whose own handlers could end the process at once). Restored after the main loop."],
+	["start", "m", null, "Termination signals taken back (reinstall())", "A library started since may have put its own handlers in their place, and one that ends the process at once would cut the shutdown. The previous handlers come back after the main loop."],
 	["run", "m", null, "Main loop · logic 60 Hz · frames (see Threads & synchronization)"],
 	["run", "h", null, "onCoreMainLoopCycle() each main cycle · onCoreProcessLogics() each logic cycle"],
 	["run", "m", "scenes", "A scene is enabled and becomes active; drawn after its first publication"],
@@ -614,7 +615,7 @@ const FLOWS = [
 
 const STOP_DOORS = [
 	["stop(exitCode)", "the user: window close, Shift+Esc, Core.shutdown()", "onBeforeCoreStop() may veto. After 3 vetoes AND 10 s since the first: a Force Quit / Wait More dialog (exit 99 on Force Quit)."],
-	["requestSystemStop()", "SIGTERM / SIGHUP / SIGINT, session end, macOS Quit", "Asked as a normal stop; a veto lasts 3000 ms, then the stop proceeds with exit 0. The application may cancel it (cancelStopRequest()). A signal usually reaches the whole process tree: a child process leaves it to the application (acceptTerminationFromParentOnly())."],
+	["requestSystemStop()", "SIGTERM / SIGHUP / SIGINT, session end, macOS Quit", "Asked as a normal stop; a veto lasts 3000 ms, then the stop proceeds with exit 0. The application may cancel it (cancelStopRequest()). A signal sent during the start-up waits for the end of the load. It usually reaches the whole process tree: a child process leaves it to the application (acceptTerminationFromParentOnly()). Open: a paused engine does not take it."],
 	["stopOnDeviceLoss()", "the graphics device is lost, or the swap-chain given up", "Told, never asked: onGraphicsFailure(), onBeforeCoreStop() (answer ignored, last chance to save). Exit 98."],
 	["stopOnDisplayLoss()", "the display server connection died (Wayland)", "Same, exit 96."],
 	["stopOnVideoMemoryExhaustion()", "swap-chain given up after a video-memory refusal", "Same, plus the engine's dialog unless onGraphicsFailure() returns true. Exit 95."]
@@ -626,7 +627,7 @@ const EXITS = [
 const HOOKS = [
 	["onBeforeCoreSecondaryServicesInitialization()", "main", "before any window or GPU; true ends the run"],
 	["targetVulkanAPIVersion()", "main", "read once before the Vulkan instance"],
-	["onStartupRefused(refusal)", "main", "the GPU / driver refused the start; true = no engine dialog; exit 97"],
+	["onStartupRefused(refusal)", "main", "the GPU / driver refused the start; true = no engine dialog; exit 97; not called once a termination signal was caught"],
 	["onCoreStarted(arguments, settings)", "main", "after the loops started; false → stop(1)"],
 	["onCoreMainLoopCycle()", "main", "every main-loop cycle, also while paused"],
 	["onCoreProcessLogics(cycle)", "logic", "every logic cycle, before the publication; shared accesses only"],
@@ -646,6 +647,7 @@ const NOTES = [
 	["note", "Resources holds references to two later services", "Resources::Manager (primary, started at the base level) is constructed with references to Graphics::Renderer and Audio::Manager (secondary, started later, terminated earlier), and the Renderer holds one back to Resources. That is why terminate() stops the resource jobs first and unloads resources after every secondary service. The architecture graph draws these back-references in amber."],
 	["note", "Physics::Manager's compute context has no consumer found", "It sets up a compute device, transfer and layout sub-services, but the simulation is scene-side on the logic thread. Scaffolding for a GPU physics path, or dead weight: to confirm."],
 	["note", "Network commands wait for the main-loop timeout", "Nothing was found that wakes the main loop when a TCP or MCP command arrives (not certain): a command would wait up to one main-loop period."],
+	["note", "A paused engine takes no stop", "While the engine is paused, the inner loop of Core::run() neither takes a caught signal nor checks the stop deadline, and its wait for a window event has no limit: SIGTERM, SIGHUP and Core.shutdown() are not served (measured on Linux on 2026-12-22; the window's close button works). docs/todo/paused-engine-ignores-the-system-stop.md."],
 	["race", "Related open items", "docs/todo/wayland-surface-lost-protocol-error.md (in progress, S10), docs/todo/rt-device-lost-game-logic.md (likely covered by the upload frontier). Closed on 2026-11-16 as a limit of the software Vulkan driver, not an engine race: a ray-traced scene kills llvmpipe (docs/caution-points.md, the software device gives a ray-query hit the identity of another instance)."]
 ];
 

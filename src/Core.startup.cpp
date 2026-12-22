@@ -44,6 +44,7 @@
 #include "BlobTrait.hpp"
 #include "PlatformSpecific/Desktop/Dialog/Message.hpp"
 #include "PlatformSpecific/Desktop/Dialog/Types.hpp"
+#include "PlatformSpecific/Helpers.hpp"
 #include "PlatformSpecific/SystemInfo.hpp"
 #include "PlatformSpecific/Types.hpp"
 #include "PrimaryServices.hpp"
@@ -336,6 +337,15 @@ namespace EmEn
 	Core::tellStartupRefusal (const StartupRefusal & refusal) noexcept
 	{
 		TraceFatal{ClassId} << "Startup refused (" << refusal.title << "): " << refusal.message;
+
+		/* NOTE: A termination signal was caught during the start-up: the system already ends this run, so neither the
+		 * application's hook nor the dialog waits for someone to read it. */
+		if ( const auto * signalName = PlatformSpecific::TerminationSignalCatcher::takePendingSignalName(); signalName != nullptr )
+		{
+			TraceInfo{ClassId} << "The system requested the stop (" << signalName << ") : the refused startup is only logged.";
+
+			return;
+		}
 
 		if ( this->onStartupRefused(refusal) )
 		{

@@ -580,13 +580,14 @@ namespace EmEn::PlatformSpecific
 	 * @brief Catches the termination signals (SIGTERM, SIGHUP, SIGINT) while it exists, so the engine stops cleanly
 	 * instead of dying with the user session (owner decision 2026-10-11).
 	 * @details Linux / macOS: the handlers are installed by the constructor and the previous ones (Chromium's, when
-	 * CEF is used: they ended the process at once on SIGTERM and ignored SIGHUP / SIGINT, measured) restored by the
+	 * CEF is used: they end the process at once on SIGTERM and lose SIGHUP / SIGINT, measured) restored by the
 	 * destructor. A handler only stores the signal number in a lock-free atomic — the one async-signal-safe
 	 * operation; the main loop takes it with takePendingSignalName(). That atomic is a process-wide static: a signal
 	 * handler cannot reach an object (the sanctioned exception to the no-global-state rule, like the libjpeg error
 	 * callback). Windows: no POSIX termination signal reaches a GUI application; the end of the session arrives as
 	 * window messages (Window: WM_QUERYENDSESSION / WM_ENDSESSION) — this object does nothing there.
-	 * @note Construct it on the main thread after CefInitialize() (whose handlers it overrides), once.
+	 * @note Construct it once, on the main thread, after CefInitialize() (whose handlers it overrides). A library started
+	 * later may put its own handlers in place of these: reinstall() takes the signals back.
 	 */
 	class TerminationSignalCatcher final
 	{
@@ -609,6 +610,14 @@ namespace EmEn::PlatformSpecific
 
 			/** @brief Restores the previous handlers. */
 			~TerminationSignalCatcher ();
+
+			/**
+			 * @brief Installs the handlers again, over those a library may have put in their place since.
+			 * @details A handler found there becomes the one the destructor restores. No signal can fall between the two:
+			 * each handler is exchanged at once, and a signal already caught stays pending.
+			 * @note Main thread.
+			 */
+			void reinstall () noexcept;
 
 			/**
 			 * @brief Takes the termination signal caught since the last call, if any.

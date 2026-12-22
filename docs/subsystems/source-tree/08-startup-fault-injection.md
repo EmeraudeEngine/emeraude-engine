@@ -75,6 +75,11 @@ dependencies/emeraude-engine/tools/stress/startup-fault-sweep.sh $PWD/.claude-bu
   libraries only (fontconfig, dbus: global caches kept until exit). Never a frame of the cascade.
 - Run on lavapipe (`VK_DRIVER_FILES`): the NVIDIA driver leaves one 56-byte allocation from a module already unloaded
   at exit ("unknown module", not suppressible by name; absent with lavapipe).
+- On X11 (a private `Xvfb` keeps the runner's windows off the user's screen), preload the X11 libraries GLFW opens
+  (`LD_PRELOAD`: libX11, libXi, libXcursor, libXrandr, libXinerama, libXxf86vm, libXrender, libXext, libX11-xcb, libxcb).
+  GLFW unloads them at its end, and their own caches then read as leaks from an "unknown module": the same 46145 bytes
+  in the 11 runs that fail between the Vulkan instance and the overlay, 0 once preloaded (2026-12-22). The sweeps
+  recorded below ran on Wayland.
 
 ### Found and fixed by the first sweep (2026-10-16, Linux)
 
@@ -97,6 +102,9 @@ dependencies/emeraude-engine/tools/stress/startup-fault-sweep.sh $PWD/.claude-bu
   video input, recorders, physics, audio, track mixer, system notification, notifier;
 - 0 validation message, 0 ASan error, 0 leak of the cascade.
 - The reference run: every service up, exit 0, 0 leak of the cascade.
+
+Again on 2026-12-22 (X11, the termination signals caught from the beginning of `run()`): 34 services (`RayTracingService`
+since), 20 refusals and 14 degradations, each under 2.2 s, 0 validation message, 0 ASan error, 0 leak.
 
 ### Verified on Windows (Window-PA, RTX 3500 Ada, MSVC, engine 74a1edc5, 2026-10-16)
 

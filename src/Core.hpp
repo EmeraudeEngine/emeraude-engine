@@ -493,6 +493,9 @@ namespace EmEn
 			 *
 			 * The main loop continues until stop() is called or a fatal error occurs.
 			 *
+			 * @note Linux / macOS: a termination signal (SIGTERM, SIGHUP, SIGINT) received since the beginning of this method
+			 * is a clean system stop (requestSystemStop()). One received during the start-up waits for the first cycle of the
+			 * main loop, so for the end of onCoreStarted().
 			 * @return int Exit code (0 for success).
 			 * @see stop()
 			 * @see onCoreStarted()
@@ -2046,6 +2049,8 @@ namespace EmEn
 			 * its own native dialog and exits with IncompatibleSystemExitCode.
 			 * @details The application may show its own message (its wording, its translations) and record the refusal in
 			 * its reports; returning true replaces the engine's dialog. The window may not exist yet.
+			 * @note Linux / macOS: not called when a termination signal was caught during the start-up. The system already ends
+			 * this run and a dialog would hold it: the refusal is only logged, the exit code is the same.
 			 * @param refusal The classified refusal.
 			 * @return bool True when the application told the user itself (the engine shows nothing).
 			 */
@@ -2305,7 +2310,7 @@ namespace EmEn
 			std::optional< std::chrono::steady_clock::time_point > m_systemStopDeadline; ///< Set by requestSystemStop(): past it, the stop proceeds whatever the application answers. Main thread only.
 			bool m_runtimeFailureInjected{false}; ///< injectRuntimeFailure() did its work (test builds). Main thread only.
 			bool m_deviceLossStopIssued{false}; ///< stopOnDeviceLoss() or stopOnDisplayLoss() ran (one-shot). Main thread only.
-			std::optional< PlatformSpecific::TerminationSignalCatcher > m_terminationSignals; ///< Catches SIGTERM / SIGHUP / SIGINT during the main loop (run()). Main thread only.
+			std::optional< PlatformSpecific::TerminationSignalCatcher > m_terminationSignals; ///< Catches SIGTERM / SIGHUP / SIGINT from the beginning of run() to the end of the main loop. Main thread only.
 			uint32_t m_mainLoopFrequency{DefaultMainLoopFrequencyHz< uint32_t >}; ///< Main event-loop tick ceiling (Hz), set at construction. @see mainLoopFrequencyHz()
 			double m_mainLoopEventTimeoutSeconds{1.0 / DefaultMainLoopFrequencyHz< double >}; ///< Precomputed 1/Hz wait timeout passed to waitSystemEvents().
 			/* External main-loop cycle scheduling. @see scheduleMainLoopCycle() */

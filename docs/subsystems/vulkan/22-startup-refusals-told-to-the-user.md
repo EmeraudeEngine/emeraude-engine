@@ -85,6 +85,12 @@ hardware — so a crash reporter can tell "incompatible system" from a crash. Dr
 NVIDIA `https://www.nvidia.com/drivers`, AMD `https://www.amd.com/en/support/download/drivers.html`, Intel
 `https://www.intel.com/content/www/us/en/support/detect.html`.
 
+⚠️ **Not told when a termination signal was caught during the start-up** (2026-12-22): the system already ends this run and
+a dialog would hold it. Neither the hook nor the native dialog runs, the exit code is the same, the journal holds the
+refusal (`Startup refused (…)`, then `… : the refused startup is only logged.`). An application that records the refusal
+in its hook has no record of that run. Known gap: while the dialog waits, a SIGTERM sent to the process alone is not
+served when CEF is embedded (Linux too, not only the macOS alert below): `docs/caution-points.md` § *The system's stop*.
+
 ### Verified (Linux, RTX 3070 Ti + Intel RPL-S + llvmpipe, validation layer, 2026-10-15)
 
 - Normal startup unchanged: "3 physical device(s) found", the device line, 0 VUID.

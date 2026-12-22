@@ -661,15 +661,27 @@ namespace EmEn
 				return this->executeToolsMode();
 
 			case StartupMode::Continue :
+				/* NOTE: From here on a termination signal is kept for the main loop, whose first cycle makes a clean system stop of
+				 * it (requestSystemStop()): a start-up under way is finished, then stopped. Left to the handlers of an
+				 * application embedding CEF (CefInitialize(), before run()), SIGHUP and SIGINT were lost, and SIGTERM ended the
+				 * process without any shutdown. The tools mode has no main loop: its signals are left alone. */
+				m_terminationSignals.emplace();
+
 				/* NOTE: Let the application stop the run. */
 				if ( this->onBeforeCoreSecondaryServicesInitialization() )
 				{
+					m_terminationSignals.reset();
+
 					return this->terminate();
 				}
 
 				/* NOTE: Finish the core initialization with secondary services. */
 				if ( !this->initializeCoreLevel() )
 				{
+					/* NOTE: No main loop will take a signal anymore: the previous handlers come back, before a dialog that waits
+					 * for a person. One caught until now is taken by tellStartupRefusal(). */
+					m_terminationSignals.reset();
+
 					/* NOTE: A startup refused for the graphics hardware or its driver is TOLD to the user (owner decision
 					 * 2026-10-15): the application's hook, else a native dialog; then a dedicated exit code. */
 					const auto refusal = this->diagnoseStartupRefusal();
@@ -746,10 +758,12 @@ namespace EmEn
 
 		auto lastTop = std::chrono::steady_clock::now();
 
-		/* NOTE: Installed here, after CefInitialize() in an application embedding CEF (whose own handlers ended the process
-		 * at once on SIGTERM): a termination signal becomes a clean system stop (requestSystemStop()). Restored after the
-		 * main loop. */
-		m_terminationSignals.emplace();
+		/* NOTE: Taken back from any library the application started meanwhile. The previous handlers come back after the main
+		 * loop. */
+		if ( m_terminationSignals.has_value() )
+		{
+			m_terminationSignals->reinstall();
+		}
 
 		/* NOTE: This is the engine main loop. */
 		while ( m_isMainLoopRunning )
