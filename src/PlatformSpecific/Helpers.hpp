@@ -632,6 +632,34 @@ namespace EmEn::PlatformSpecific
 #endif
 	};
 
+	/**
+	 * @brief Makes this CHILD process leave the termination signals (SIGTERM, SIGHUP, SIGINT) to its parent: from this
+	 * call on, one of them ends it only when the parent process sent it; from anyone else it is ignored.
+	 * @details The end of a user session, systemd or a task runner signals the WHOLE process tree at once. The
+	 * application catches its own signal (TerminationSignalCatcher) and stops in order; it still needs its helper
+	 * processes meanwhile (a web page that answers before the stop). With Chromium on Linux it is worse (measured
+	 * 2026-12-22): its zygote dies too, no helper can be launched any more, and after nine failed launches of its GPU
+	 * process it ends the application with a fatal error in the middle of the stop. Chromium makes its helpers ignore
+	 * SIGINT for that very reason, not the two others.
+	 * Linux / macOS: a handler compares the sender of the signal with the parent's identifier, read by this call. The
+	 * parent's own signal ends the process through the default action, so the parent still sees a process ended by that
+	 * signal. SIGKILL is not concerned. A program started by this process gets the default actions back, which an
+	 * ignored signal would not give. Windows: no POSIX termination signal, nothing to do.
+	 * @note Call it once in the child, on its main thread, AFTER the libraries that write their own signal handlers. A CEF
+	 * helper calls it in CefApp::OnBeforeCommandLineProcessing(): CefExecuteProcess() resets every handler just before,
+	 * and the processes forked by Chromium's zygote inherit both the handler and the parent's identifier.
+	 * @note It holds until the process ends: the child must end by itself when its parent disappears (a Chromium helper
+	 * does, its channel closes). In a PID namespace of its own (a Chromium sandbox) every outside process reads as 0,
+	 * the parent included: any outside sender is then obeyed, as without this call. The first process of that namespace
+	 * ends with the exit code 128 + the signal's number: the kernel gives it no default action.
+	 * @note macOS does not name the sender of a signal that had to wait (it was blocked, or the process was stopped): it
+	 * may be the parent's, so it is obeyed. Linux names it.
+	 * @warning The parent's signal can be lost: the system merges two identical signals that wait together, so one sent
+	 * right after a stranger's goes with it (within about 0.1 ms on Linux; it happens on macOS too). A parent that must be
+	 * sure sends SIGKILL after a delay, as Chromium does 2 s after it releases a helper.
+	 */
+	EMEN_API void acceptTerminationFromParentOnly () noexcept;
+
 #if IS_LINUX || IS_MACOS
 	/**
 	 * @brief Runs a program (looked up in PATH) with its arguments and waits for its end.

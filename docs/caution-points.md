@@ -4093,6 +4093,32 @@ slot with the middle one. See `src/Scenes/AGENTS.md` → Frame Synchronization.
 >   (→ `OSEndsSession` → `Core::onCoreSessionEnding()`, synchronous: the process may be killed as soon as it returns,
 >   so the application records there what must survive). The original procedure is restored before the window is
 >   destroyed.
+> - ⚠️ **The signal reaches the helper processes too** (2026-12-22). The end of a session, `systemctl stop`, a task
+>   runner signal the whole process TREE; the figures above are for a signal sent to the main process alone. The helpers
+>   then died at once (their SIGTERM / SIGHUP were at the default action) while the application was stopping in order.
+>   With CEF on Linux that ended the APPLICATION: the zygote is dead, no helper can be launched any more, Chromium counts
+>   nine failed launches of its GPU process and calls `LOG(FATAL)` ("GPU process isn't usable. Goodbye.", `trap int3` in
+>   the main thread, exit −5 / 133) — 9 times out of 9 on an RTX 3070 Ti, 0.3 to 1.5 s after the signal, so an idle
+>   stop loses the race as well. macOS has no zygote: the helpers are relaunched and the stop completes (0 crash in 4),
+>   without its web page. Fix: every child process that must outlive the stop calls
+>   **`PlatformSpecific::acceptTerminationFromParentOnly()`** (a CEF helper: in `CefApp::OnBeforeCommandLineProcessing()`,
+>   not in its `main()`, `CefExecuteProcess()` resets the handlers). It then obeys these signals from its parent only
+>   (`si_pid`; ⚠️ never test `si_code == SI_USER`, macOS delivers 0). After: 14 tree-wide stops, 14 exits 0. A real CEF
+>   renderer and GPU process ignore a third process's SIGTERM and end within 3 ms of the application's. Known
+>   consequence: a `kill <helper>` typed by a person is ignored, `kill -KILL` is needed.
+>   - ⚠️ **macOS forgets who sent a signal that had to WAIT** (it was blocked, or the process was stopped): `si_pid` is
+>     then 0, for the parent's too. A filter that only compares `si_pid` with the parent ignored the parent's SIGTERM
+>     1600 times out of 1600 on a stopped child. So 0 is obeyed on macOS (owner, 2026-12-22), and there only: Linux
+>     keeps the sender (1200 out of 1200), its 0 is the kernel (Ctrl+C, a terminal closed) or a process outside the PID
+>     namespace, never the parent.
+>   - ⚠️ **Two identical signals that wait together become one**, on both systems: the parent's SIGTERM, sent within about
+>     0.1 ms after a stranger's, is lost with it. No filter can see it; the parent must follow with SIGKILL after a
+>     delay (Chromium does, 2 s after it releases a helper: `base::EnsureProcessTerminated()`).
+>   - ⚠️ **PID 1 of a PID namespace has no default action** (Linux; a Chromium sandbox puts its helpers there): putting
+>     `SIG_DFL` back and raising the signal again does nothing, the child then ignored even its parent. It ends with
+>     `_exit(128 + signal)` there, as Chromium's own handler does. Tested with namespaces alone: the CEF testbed runs
+>     without the sandbox.
+>   - `docs/rundb/2026-12-22-multi-termination-signal-sender.md` holds the measurements.
 > - A paused engine (`Core::pause()`) waits on the system events without a timeout: a signal is then taken at the next
 >   event.
 > - **macOS "quit" Apple Event** (AppleScript `quit`, the end of the user session): AppKit's default handler called

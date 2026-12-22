@@ -23,6 +23,15 @@ Platform-specific utility functions are centralized in `Helpers.hpp` with separa
 const bool useKdialog = hasKdialog() && (!hasZenity() || isKdeDesktop());
 ```
 
+### Termination signals, Linux and macOS (`TerminationSignals.posix.cpp`)
+
+Windows sends no POSIX termination signal to a GUI application: both exist there and do nothing (`Helpers.windows.cpp`).
+
+| Name | Purpose |
+|----------|---------|
+| `TerminationSignalCatcher` | The APPLICATION's side (RAII, held by `Core::run()`): SIGTERM / SIGHUP / SIGINT are recorded and become a clean stop. `docs/caution-points.md` § *The system's stop* |
+| `acceptTerminationFromParentOnly()` | A CHILD process's side: the same three signals end it only when its parent sent them, so a signal sent to the whole process tree does not take the helpers away in the middle of the application's stop. A CEF helper calls it in `CefApp::OnBeforeCommandLineProcessing()`. Same section |
+
 ### Windows Helpers (`Helpers.windows.cpp`)
 
 | Function | Purpose |

@@ -16,6 +16,10 @@ Three ways in, one way through (`proceedStop()`):
 | `stopOnDeviceLoss()` — the graphics device is lost | told (`onBeforeCoreStop()`, it may save its data), cannot refuse | `proceedStop()` with `DeviceLostExitCode` |
 | `stopOnDisplayLoss()` — the display connection died (`Window::OSLostDisplayConnection`: GLFW's close request while `Window::isDisplayConnectionLost()`, Wayland) | same, cannot refuse | `proceedStop()` with `DisplayLostExitCode` (96) |
 
+A termination signal usually reaches the whole process TREE (end of a session, systemd, a task runner): a child process
+that must live until the application has stopped calls `PlatformSpecific::acceptTerminationFromParentOnly()`, else the
+steps below run without it (`docs/caution-points.md` § *The system's stop*).
+
 `proceedStop()`: notifies `ExecutionStopping`; stops a running audio / video rush (`stopAudioVideoRecording()`);
 requests the stop of the two loops (`m_loopsStop.request_stop()` — the stop token also wakes a rendering thread asleep
 in on-demand mode, so it exits at once); lowers the main loop flag; notifies `ExecutionStopped`.

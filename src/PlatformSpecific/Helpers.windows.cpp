@@ -670,6 +670,13 @@ namespace EmEn::PlatformSpecific
 		return nullptr;
 	}
 
+	/* NOTE: Same reason: a child process receives no POSIX termination signal either. */
+	void
+	acceptTerminationFromParentOnly () noexcept
+	{
+
+	}
+
 	DisplaySleepInhibitor::~DisplaySleepInhibitor ()
 	{
 		this->release();

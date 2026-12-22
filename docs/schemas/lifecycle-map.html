@@ -224,7 +224,7 @@
 	.note { border-left: 3px solid var(--warn); padding: 10px 14px; display: grid; gap: 4px; background: var(--surface); border-radius: 0 8px 8px 0; }
 	.note.race { border-left-color: var(--fatal); }
 	.stopdoors { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
-	.door { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 4px; align-content: start; font-size: 0.84rem; }
+	.door { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 4px; align-content: start; font-size: 0.84rem; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 	.door b { font-family: var(--font-display); font-size: 0.95rem; }
 	table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
 	th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -614,7 +614,7 @@ const FLOWS = [
 
 const STOP_DOORS = [
 	["stop(exitCode)", "the user: window close, Shift+Esc, Core.shutdown()", "onBeforeCoreStop() may veto. After 3 vetoes AND 10 s since the first: a Force Quit / Wait More dialog (exit 99 on Force Quit)."],
-	["requestSystemStop()", "SIGTERM / SIGHUP / SIGINT, session end, macOS Quit", "Asked as a normal stop; a veto lasts 3000 ms, then the stop proceeds with exit 0. The application may cancel it (cancelStopRequest())."],
+	["requestSystemStop()", "SIGTERM / SIGHUP / SIGINT, session end, macOS Quit", "Asked as a normal stop; a veto lasts 3000 ms, then the stop proceeds with exit 0. The application may cancel it (cancelStopRequest()). A signal usually reaches the whole process tree: a child process leaves it to the application (acceptTerminationFromParentOnly())."],
 	["stopOnDeviceLoss()", "the graphics device is lost, or the swap-chain given up", "Told, never asked: onGraphicsFailure(), onBeforeCoreStop() (answer ignored, last chance to save). Exit 98."],
 	["stopOnDisplayLoss()", "the display server connection died (Wayland)", "Same, exit 96."],
 	["stopOnVideoMemoryExhaustion()", "swap-chain given up after a video-memory refusal", "Same, plus the engine's dialog unless onGraphicsFailure() returns true. Exit 95."]

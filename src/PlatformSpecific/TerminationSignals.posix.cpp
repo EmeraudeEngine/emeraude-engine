@@ -26,11 +26,20 @@
 
 #include "Helpers.hpp"
 
+/* Project configuration. */
+#include "emeraude_platform.hpp"
+
 /* STL inclusions. */
+#include <array>
 #include <atomic>
 #include <csignal>
 
+/* Third-party inclusions. */
+#include <sys/types.h>
+#include <unistd.h>
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Tracer.hpp"
 
 namespace
@@ -38,7 +47,15 @@ namespace
 	/* NOTE: The only state a signal handler may touch: a lock-free atomic (async-signal-safe). 0 = none pending. */
 	std::atomic< int > s_pendingSignal{0};
 
-	static_assert(std::atomic< int >::is_always_lock_free, "A signal handler may only store into a lock-free atomic.");
+	/* NOTE: In a child process: the one process whose termination signals are obeyed. Written once, before the handler that
+	 * reads it is installed. */
+	std::atomic< pid_t > s_parentProcess{0};
+
+	/* NOTE: The shell's convention for a process ended by a signal: this value plus the signal's number. */
+	constexpr int SignalExitCodeBase{128};
+
+	static_assert(std::atomic< int >::is_always_lock_free, "A signal handler may only use a lock-free atomic.");
+	static_assert(std::atomic< pid_t >::is_always_lock_free, "A signal handler may only use a lock-free atomic.");
 }
 
 /* NOTE: C language linkage (a sigaction handler is a C function) with INTERNAL linkage (static): no exported symbol,
@@ -55,6 +72,41 @@ extern "C"
 	onTerminationSignal (int signalNumber) noexcept
 	{
 		s_pendingSignal.store(signalNumber, std::memory_order_relaxed);
+	}
+
+	/**
+	 * @brief The signal handler of a child process: obeys its parent, ignores every other sender.
+	 * @param signalNumber The caught signal.
+	 * @param information What the system knows of the signal, its sender included.
+	 */
+	static
+	void
+	onChildTerminationSignal (int signalNumber, siginfo_t * information, void * /*context*/) noexcept
+	{
+		/* NOTE: 0 = no sender given. macOS answers it for every signal that had to wait (blocked, or the process was
+		 * stopped), the parent's included: obeyed, as without this filter. Linux keeps the sender of a signal that waited;
+		 * its 0 is the kernel (a terminal closed) or a process outside the PID namespace (a container stopped from its
+		 * host): ignored, unless the parent itself is outside (its identifier is then 0 too). */
+		const bool senderUnknown = EmEn::IsMacOS && information->si_pid == 0;
+
+		if ( !senderUnknown && information->si_pid != s_parentProcess.load() )
+		{
+			return;
+		}
+
+		/* NOTE: The first process of a PID namespace (Linux, a Chromium sandbox): the kernel drops there every signal left at
+		 * its default action, the one raised below included. It ends with the shell's exit code for that signal instead, as
+		 * with Chromium's own handler. */
+		if ( getpid() == 1 )
+		{
+			_exit(SignalExitCodeBase + signalNumber);
+		}
+
+		/* NOTE: Ended by the signal's DEFAULT action, never by _exit(): the parent reads "ended by SIGTERM", not an exit code
+		 * it would take for a failure. The signal raised here stays blocked until this handler returns. Both calls are
+		 * async-signal-safe (POSIX). */
+		static_cast< void >(signal(signalNumber, SIG_DFL));
+		static_cast< void >(raise(signalNumber));
 	}
 }
 
@@ -115,6 +167,25 @@ namespace EmEn::PlatformSpecific
 
 			default :
 				return "a termination signal";
+		}
+	}
+
+	void
+	acceptTerminationFromParentOnly () noexcept
+	{
+		s_parentProcess.store(getppid());
+
+		struct sigaction action{};
+		action.sa_sigaction = onChildTerminationSignal;
+		action.sa_flags = SA_SIGINFO | SA_RESTART;
+		sigemptyset(&action.sa_mask);
+
+		for ( const auto signalNumber : std::array{SIGTERM, SIGHUP, SIGINT} )
+		{
+			if ( sigaction(signalNumber, &action, nullptr) != 0 )
+			{
+				TraceWarning{ClassId} << "Unable to leave the signal #" << signalNumber << " to the parent process : anyone may end this child process with it.";
+			}
 		}
 	}
 }
