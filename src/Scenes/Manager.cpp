@@ -55,7 +55,6 @@
 #include "IO/IO.hpp"
 #include "Logging/Severity.hpp"
 #include "PrimaryServices.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
 #include "Scenes/Editor/Manager.hpp"
@@ -456,7 +455,22 @@ namespace EmEn::Scenes
 
 				sceneIt->second->AVConsoleManager().graphicsRenderer().device()->waitIdle("Manager::deleteScene");
 
+				/* NOTE: The manager must hold the LAST reference: the scene is destroyed by this erase, here, under the
+				 * exclusive access and after the drain. A caller still holding it breaks both guarantees: the scene dies
+				 * later, wherever its last holder lets it go, and the resources purge that follows SceneDestroyed runs
+				 * while the scene still uses its resources, so it releases none of them (a downstream act holding its
+				 * scene left gigabytes of VRAM cached, 2026-12-22). Reported, never silent. */
+				const std::weak_ptr< Scene > deletedScene{sceneIt->second};
+
 				m_scenes.erase(sceneIt);
+
+				if ( const auto useCount = deletedScene.use_count(); useCount > 0 )
+				{
+					TraceError{ClassId} <<
+						"The scene '" << sceneName << "' is still held " << useCount << " time(s) after its deletion ! "
+						"It is destroyed later, outside the GPU drain, and the resources purge that follows releases none of its resources. "
+						"Release every reference to a scene before deleteScene().";
+				}
 			}
 		}
 

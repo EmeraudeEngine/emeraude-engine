@@ -309,6 +309,11 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Disables and delete a scene.
+			 * @details The scene is destroyed here, under the exclusive access and after a GPU drain, then SceneDestroyed
+			 * is emitted (Core answers it with Resources::Manager::unloadUnusedResources()).
+			 * @pre The manager holds the scene's LAST reference: the caller released every other `shared_ptr` to it
+			 * (an application object owning its scene drops it first). Otherwise the scene dies later, outside the drain,
+			 * and the purge releases none of its resources — reported by an error, the scene is still removed.
 			 * @param sceneName The scene name.
 			 * @return bool
 			 */

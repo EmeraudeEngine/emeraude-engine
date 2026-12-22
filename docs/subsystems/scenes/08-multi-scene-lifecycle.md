@@ -39,6 +39,22 @@ controller). The scene stays loaded (dormant) unless also deleted.
 referenced the scene's textures/buffers complete before destruction. The drain is on delete, not
 disable, precisely so scene **switching stays seamless**.
 
+**The manager must hold the scene's LAST reference when `deleteScene()` erases it** (contract made explicit
+2026-12-22). The erase is meant to DESTROY the scene, there, under the exclusive access and after the drain; then
+`SceneDestroyed` is emitted and `Core` answers it with `Resources::Manager::unloadUnusedResources()`, which releases
+every resource nobody else uses (`use_count() == 1`). A caller still holding a `shared_ptr< Scene >` (an application
+object owning its scene, a copy kept for a callback) breaks both: the scene dies later, wherever its last holder lets
+it go (outside the drain), and the purge runs while the scene still uses its textures, geometries and acceleration
+structures, so it releases NONE of them — and nothing purges again until the next scene destruction. `deleteScene()`
+now checks it through a `weak_ptr` right after the erase and reports
+`The scene '<name>' is still held N time(s) after its deletion !` (`TraceError`; the scene is still removed from the
+manager). `onTerminate()` had the same check (`use_count() > 1`) before. Measured from a downstream testbed whose
+"unload all" deleted each scene while its game object still held it: 3086 MiB of VRAM left cached after the five
+scenes were gone, 728 MiB after a manual `unloadUnusedResources()` (1192 resources); the holder released first,
+792 MiB without any manual purge, and 0 such error over five scenarios (RTX 3070 Ti, Release, validation ON: 0 VUID).
+An application owning its scenes therefore drops its reference BEFORE `deleteScene()` — and a delete must never be
+followed by a manual purge to "fix" it: the error names the holder's fault.
+
 **Writer preference** (fixed 2026-09-24, owner decision): every exclusive section on
 `m_activeSceneSharedAccess` — `disableActiveScene`, `enableScene`, `deleteScene`,
 `withExclusiveActiveScene` — first builds an `ExclusiveAccessAnnouncement`, BEFORE its
