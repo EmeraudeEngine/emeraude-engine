@@ -68,7 +68,8 @@ pool worker. The density is the material's when it `isLoaded()`, else `PhysicalM
 - Unreal Engine 5 computes the mass from the body's shape and the density of its physical material (its Physical Materials
   reference); Unity's `Rigidbody.SetDensity()` computes it from the colliders when it is called (its Scripting API).
 
-Proof: `docs/rundb/2026-12-23-rtx-3070-ti-mass-follows-the-material-density.md`.
+Proof: `docs/rundb/2026-12-23-rtx-3070-ti-mass-follows-the-material-density.md`; the same masses on macOS and Windows
+(`…-apple-m6-…-validation.md`, `…-rtx-3500-ada-…-validation.md`, the same day).
 
 ### ⚠️ Traps
 
