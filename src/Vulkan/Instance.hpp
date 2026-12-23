@@ -521,26 +521,11 @@ namespace EmEn::Vulkan
 			/**
 			 * @brief Finds a suitable depth/stencil buffer format.
 			 * @param device A reference to a device smart pointer.
-			 * @param depthBits The bit depth for depth buffer.
-			 * @param stencilBits The bit depth for stencil buffer.
-			 * @return VkFormat
-			 */
-			[[nodiscard]]
-			static VkFormat findDepthStencilFormat (const std::shared_ptr< Vulkan::Device > & device, uint32_t depthBits, uint32_t stencilBits) noexcept;
-
-			/**
-			 * @brief Finds a suitable depth/stencil buffer format.
-			 * @param device A reference to a device smart pointer.
 			 * @param precision A reference to a framebuffer precision structure.
 			 * @return VkFormat
 			 */
 			[[nodiscard]]
-			static
-			VkFormat
-			findDepthStencilFormat (const std::shared_ptr< Device > & device, const Graphics::FramebufferPrecisions & precision) noexcept
-			{
-				return findDepthStencilFormat(device, precision.depthBits(), precision.stencilBits());
-			}
+			static VkFormat findDepthStencilFormat (const std::shared_ptr< Device > & device, const Graphics::FramebufferPrecisions & precision) noexcept;
 
 			/**
 			 * @brief Returns a list of supported validations layers with the current system from a requested list.
@@ -639,14 +624,12 @@ namespace EmEn::Vulkan
 			void recordDeviceRefusal (const PhysicalDevice & physicalDevice, DeviceRefusal::Reason reason, std::string detail) noexcept;
 
 			/**
-			 * @brief Builds the ranking keys of a compatible device.
-			 * @param device A reference to the device smart pointer.
-			 * @param score The mode's score.
-			 * @param enumerationIndex The device's index in m_physicalDevices.
+			 * @brief Completes the ranking keys of a compatible device: its type, its memory, whether it is a translation layer.
+			 * @param scored The device with its score and its enumeration index, named by the caller. @pre The device is not null.
 			 * @return ScoredPhysicalDevice
 			 */
 			[[nodiscard]]
-			static ScoredPhysicalDevice makeScoredDevice (const std::shared_ptr< PhysicalDevice > & device, size_t score, size_t enumerationIndex) noexcept;
+			static ScoredPhysicalDevice makeScoredDevice (ScoredPhysicalDevice scored) noexcept;
 
 			/**
 			 * @brief Sorts the devices from the worst to the BEST (the last). A translation layer always ranks below every

@@ -34,6 +34,7 @@
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <span>
 #include <sstream>
 #include <vector>
 
@@ -436,7 +437,8 @@ namespace EmEn::Overlay
 		region.imageExtent.height = bandHeight;
 		region.imageExtent.depth = 1;
 
-		const MemoryRegion bandMemory{pixmap.data().data() + (bandTop * rowBytes), bandBytes};
+		const auto band = std::span{pixmap.data()}.subspan(bandTop * rowBytes, bandBytes);
+		const MemoryRegion bandMemory{band.data(), band.size_bytes()};
 
 		if ( !image.writeDataRegion(renderer.transferManager(), *readerQueue, bandMemory, region) )
 		{
@@ -1143,19 +1145,21 @@ namespace EmEn::Overlay
 	}
 
 #if IS_WINDOWS || IS_MACOS
-	/**
-	 * @brief Platform dispatch of the external image import — the surrounding copy/sync logic
-	 * in the two importAccelerated*Frame() methods is platform-neutral.
-	 */
-	static
-	std::shared_ptr< Vulkan::Image >
-	importExternalImage (const std::shared_ptr< Vulkan::Device > & device, const Vulkan::ExternalImageDescriptor & descriptor) noexcept
+	namespace
 	{
+		/**
+		 * @brief Platform dispatch of the external image import — the surrounding copy/sync logic
+		 * in the two importAccelerated*Frame() methods is platform-neutral.
+		 */
+		std::shared_ptr< Vulkan::Image >
+		importExternalImage (const std::shared_ptr< Vulkan::Device > & device, const Vulkan::ExternalImageDescriptor & descriptor) noexcept
+		{
 #if IS_WINDOWS
-		return Vulkan::Image::importFromWin32Handle(device, descriptor);
+			return Vulkan::Image::importFromWin32Handle(device, descriptor);
 #else
-		return Vulkan::Image::importFromIOSurface(device, descriptor);
+			return Vulkan::Image::importFromIOSurface(device, descriptor);
 #endif
+		}
 	}
 #endif
 
@@ -1392,7 +1396,7 @@ namespace EmEn::Overlay
 			return false;
 		}
 
-		if ( !m_acceleratedFence->reset() )
+		if ( !(*m_acceleratedFence).reset() )
 		{
 			TraceError{ClassId} << "Unable to reset the accelerated-copy fence for the surface '" << this->name() << "' !";
 
@@ -1656,7 +1660,7 @@ namespace EmEn::Overlay
 			return false;
 		}
 
-		if ( !m_acceleratedFence->reset() || !m_acceleratedCommandBuffer->begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT) )
+		if ( !(*m_acceleratedFence).reset() || !m_acceleratedCommandBuffer->begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT) )
 		{
 			TraceError{ClassId} << "Unable to prepare the accelerated-copy command buffer for the popup of surface '" << this->name() << "' !";
 

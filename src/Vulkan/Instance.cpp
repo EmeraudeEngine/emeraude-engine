@@ -653,9 +653,9 @@ namespace EmEn::Vulkan
 
 		const auto * glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
 
-		for ( uint32_t index = 0; index < glfwExtensionCount; index++ )
+		for ( const auto * glfwExtension : std::span{glfwExtensions, glfwExtensionCount} )
 		{
-			m_requiredInstanceExtensions.emplace_back(glfwExtensions[index]);
+			m_requiredInstanceExtensions.emplace_back(glfwExtension);
 		}
 
 		/* NOTE: EnableDebug is the master switch for the debug-utils channel: object/label naming
@@ -751,8 +751,11 @@ namespace EmEn::Vulkan
 	}
 
 	VkFormat
-	Instance::findDepthStencilFormat (const std::shared_ptr< Device > & device, uint32_t depthBits, uint32_t stencilBits) noexcept
+	Instance::findDepthStencilFormat (const std::shared_ptr< Device > & device, const Graphics::FramebufferPrecisions & precision) noexcept
 	{
+		const auto depthBits = precision.depthBits();
+		const auto stencilBits = precision.stencilBits();
+
 		std::vector< VkFormat > formats{};
 
 		switch ( depthBits )
@@ -811,12 +814,10 @@ namespace EmEn::Vulkan
 	}
 
 	Instance::ScoredPhysicalDevice
-	Instance::makeScoredDevice (const std::shared_ptr< PhysicalDevice > & device, size_t score, size_t enumerationIndex) noexcept
+	Instance::makeScoredDevice (ScoredPhysicalDevice scored) noexcept
 	{
-		ScoredPhysicalDevice scored{};
-		scored.device = device;
-		scored.score = score;
-		scored.enumerationIndex = enumerationIndex;
+		const auto & device = scored.device;
+
 		scored.translationLayer = device->isTranslationLayer();
 
 		switch ( device->propertiesVK10().deviceType )
@@ -952,7 +953,7 @@ namespace EmEn::Vulkan
 
 			this->modulateDeviceScoring(physicalDevice->propertiesVK10(), score);
 
-			auto scored = Instance::makeScoredDevice(physicalDevice, score, enumerationIndex);
+			auto scored = Instance::makeScoredDevice({.device = physicalDevice, .score = score, .enumerationIndex = enumerationIndex});
 
 			if ( scored.translationLayer )
 			{
@@ -1737,7 +1738,7 @@ namespace EmEn::Vulkan
 
 			TraceInfo{ClassId} << "Physical device '" << physicalDevice->propertiesVK10().deviceName << "' reached score of " << score;
 
-			scoredDevices.emplace_back(Instance::makeScoredDevice(physicalDevice, score, enumerationIndex));
+			scoredDevices.emplace_back(Instance::makeScoredDevice({.device = physicalDevice, .score = score, .enumerationIndex = enumerationIndex}));
 		}
 
 		this->rankDevices(scoredDevices);
