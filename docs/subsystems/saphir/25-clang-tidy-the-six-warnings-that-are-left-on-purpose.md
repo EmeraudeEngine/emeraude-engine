@@ -31,4 +31,5 @@ instead of being silently resolved against an empty search stack.
 ⚠️ **The day hand-written GLSL sources become a thing** for scene programs (an inherited wish, dropped from the board
 on 2026-10-13 with the never-called `setSourceCode()` / `loadSourceCode()`; the effects already compile raw GLSL through
 `ShaderManager::getShaderModuleFromSourceCode()`), a real includer plugs in exactly there — written against an actual
-specification (which directories, which search policy, what caching), not copied from a sample.
+specification (which directories, which search policy, what caching), not copied from a sample. The wish was reopened on
+2026-12-23: that specification is `docs/saphir-v2-proposal.md` § 6.

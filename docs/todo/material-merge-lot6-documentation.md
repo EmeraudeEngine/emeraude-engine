@@ -33,7 +33,6 @@ that no longer exists in any form.
 | `docs/subsystems/scenes-loaders/03-implemented-loaders/04-wadloader.md` | 5 |
 | `docs/subsystems/graphics/08-8-material-component-system.md` | 4 |
 | `docs/subsystems/saphir/12-legacy-specular-energy-normalisation.md` (history, kept on purpose) | 3 |
-| `docs/saphir-v2-proposal.md` | 3 |
 | `docs/subsystems/vulkan/04-critical-layoutmanager-thread-safety.md`, `docs/subsystems/graphics/05-5-material-ubo-system.md`, `docs/ai-runtime-control.md` | 2 each |
 | `docs/windows-export-api.md`, `docs/shadow-mapping.md`, `docs/reflection-pipeline.md`, `docs/pipeline-caching-system.md`, `docs/subsystems/saphir/10-ibl-ambient-pass.md`, `docs/subsystems/saphir/11-…`, `docs/subsystems/graphics/13-12-…/23-…`, `docs/graphics-system.md`, `docs/agents/rules-digest-from-projet-alpha.md`, `docs/agents/02-1a-foundation-emeraude-base.md` | 1 each |
 

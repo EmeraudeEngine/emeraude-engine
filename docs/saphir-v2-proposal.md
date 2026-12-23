@@ -1,446 +1,226 @@
-# Saphir 2.0 - Reflective Architecture Proposal
+# Saphir 2.0 — materials and effects from supplied shaders
 
-**Status:** Proposal
-**Date:** 2025-11-26
-**Author:** LondNoir + Claude
+**Status:** design; the material contract is decided, nothing is implemented.
+**First version:** 2025-11-26. **Revised:** 2026-12-23, against the code of that day (read, not measured or run).
 
-## Objectives
+Goal: write a material or a post-process effect as a GLSL file plus parameters, without a C++ class, while Saphir
+keeps the lighting, the shadows, the G-buffer and every variant.
 
-1. Make Saphir more **reflective** - able to query Materials and Geometries rather than receiving generated code
-2. Allow injection of **custom shaders** that can be analyzed
-3. Simplify creation of new Material types
-4. Improve validation and debugging
+## 1. Decisions
 
----
+| Date | Decision (owner) |
+|---|---|
+| 2026-10-13 | Hand-written GLSL for scene programs dropped from the board, with the never-called `setSourceCode()` / `loadSourceCode()` |
+| 2026-12-23 | The need is reopened. A supplied material fills a **`surface()`** function (§ 4). Entirely free vertex / fragment shaders are not offered |
+| 2026-12-23 | A supplied material is a **new resource class** with its own class id, not a `"Shader"` key in the `StandardResource` format: that class is already 8350 lines, and the two formats share almost no field |
+| 2026-12-23 | The home-made parser, `#pragma saphir` and the full `MaterialDescriptor` migration of the 2025 version are dropped (reasons below) |
+| 2026-12-23 | **Failure**: a magenta material on a first load; on a reload, the last valid program stays |
+| 2026-12-23 | **Hot reload**: a setting, available in Release too, off by default (a look is tuned at the real speed) |
+| 2026-12-23 | **Shipped applications**: the sources compile on the user's machine, with the SPIR-V cache; SPIR-V prepared ahead comes later. Until then the first launch pays the compilation, **below** Unreal and Unity, which compile ahead |
+| 2026-12-23 | **Parameters**: per material first; per object is a later lot of its own (it touches the instance data) |
 
-## Problems with Current Architecture
+Why no free shaders for materials: such a shader would have to write its own lighting, shadows, G-buffer outputs,
+motion vectors and reactive mask, for every pass, and would break each time the engine changes one of them.
 
-### 1. Material as Code Generator
+**Kept from the 2025 version:** GLSL fragments supplied by the user, declared inputs, validation against the geometry.
 
-Currently, each Material directly implements generation:
+**Dropped:**
+- **The home-made GLSL parser and the `#pragma saphir` syntax.** The parameters are declared in JSON, which the
+  material format already uses, and glslang already reports the errors of the GLSL.
+- **The full migration to a `MaterialDescriptor`.** It would rewrite `StandardResource` (8350 lines of `.cpp`) for no
+  gain at runtime, and supplied shaders do not need it.
 
-```cpp
-class Interface {
-    virtual bool generateVertexShaderCode(...) = 0;
-    virtual bool generateFragmentShaderCode(...) = 0;
-    virtual bool setupLightGenerator(...) = 0;
-};
-```
+## 2. Where Saphir stands
 
-**Problems:**
-- Saphir cannot "see" what a Material does
-- Logic duplication between BasicResource and StandardResource
-- Difficult to optimize or validate generated code
-- Impossible to inject custom GLSL
+| Domain | Through Saphir? |
+|---|---|
+| Scene objects, shadows, overlay, gizmos (mesh shaders, heightfield, ocean included) | Yes: generated GLSL |
+| Direct effects (`DirectPostProcessEffect`: FXAA, vignetting, grain…) | Yes: each effect appends its GLSL to one generated pass |
+| Indirect effects and compute (SSR, RTR, TAA, clouds, IBL…) | Compilation only: raw GLSL in C++ strings, about 40 `.cpp` calling `ShaderManager::getShaderModuleFromSourceCode()` |
 
-### 2. Current Flow
+Generating a fullscreen or compute pass from a material and a geometry would bring nothing: the third row is a
+legitimate use. Its defects are elsewhere:
 
-```
-Material::Interface ──────────────┐
-  • generateVertexShaderCode()    │
-  • generateFragmentShaderCode()  │
-  • setupLightGenerator()         ├──► SceneRendering ──► Program ──► GLSL
-  • fragmentColor()               │        Generator
-                                  │
-Geometry::Interface ──────────────┤
-  • vertex attributes             │
-                                  │
-LightGenerator ───────────────────┘
-  • declareSurface*()
-  • generate*ShaderCode()
-```
+- its GLSL lives in C++ strings, shared through the `Effects/Shared/*GLSL.hpp` headers, without `#include`;
+- **it bypasses the shader caches**: `getShaderModuleFromSourceCode()` neither reads nor writes the SPIR-V cache (a
+  `TODO` in the function says so), so each call compiles again. The cost at startup is not measured.
 
-Material is a **black box** that produces code. Saphir assembles but does not understand.
+Other findings:
 
----
+- **A new kind of material needs a C++ class** implementing `Material::Interface`.
+- **The program cache key is fragile**: an input left out of it serves an old shader without any error. Audit:
+  [`todo/program-cache-key-codegen-inputs-audit.md`](todo/program-cache-key-codegen-inputs-audit.md).
+- **The SPIR-V optimizer and validator are off** (`ShaderManager::compile()`: `disableOptimizer = true`,
+  `validate = false`). Whether the optimizer helps on our drivers is unknown: an A/B decides.
 
-## Proposal: Reflective Architecture
+## 3. The equivalents
 
-### Central Concept: MaterialDescriptor
+| | Unreal Engine 5 | Unity | This design |
+|---|---|---|---|
+| Custom surface code, engine lighting | Material graph, *Custom* HLSL node | Shader Graph, *Custom Function* node; surface shaders (Built-in pipeline) | `surface()` in a GLSL file |
+| Custom fullscreen effect | Post-process material | Fullscreen Shader Graph, custom pass | effect file (§ 5) |
+| Node editor | Yes | Yes | **No: below.** Not planned here |
+| Custom material seen in ray-traced reflections | Lumen hit lighting evaluates the material | HDRP ray tracing evaluates the shader | **Declared fallback values: below** (§ 4.4) |
 
-A Material no longer generates code - it **declares** its properties via a semantic descriptor:
+This table is from general knowledge: check it against their public documentation before relying on a detail.
 
-```cpp
-struct TextureSlot
-{
-    std::string samplerName;           // GLSL sampler name
-    uint32_t uvChannel = 0;            // UV channel (0 = primary, 1 = secondary)
-    bool uses3DCoordinates = false;    // Cubemap or 3D texture
-    std::optional<std::string> scale;  // Optional scale variable
-};
+## 4. Materials: the `surface()` contract
 
-struct MaterialDescriptor
-{
-    // === Surface properties (optional textures) ===
-    std::optional<TextureSlot> albedo;          // diffuse/base color
-    std::optional<TextureSlot> normal;          // normal map
-    std::optional<TextureSlot> roughness;       // roughness (PBR)
-    std::optional<TextureSlot> metallic;        // metallic (PBR)
-    std::optional<TextureSlot> ao;              // ambient occlusion
-    std::optional<TextureSlot> emissive;        // self-illumination
-    std::optional<TextureSlot> opacity;         // alpha/transparency
-    std::optional<TextureSlot> displacement;    // height/displacement map
-
-    // === Constant colors/values (if no texture) ===
-    std::optional<Color> albedoColor;
-    std::optional<Color> emissiveColor;
-    float roughnessValue = 0.5f;
-    float metallicValue = 0.0f;
-    float opacityValue = 1.0f;
-    float normalScale = 1.0f;
-
-    // === Behavior ===
-    ShadingModel shadingModel = ShadingModel::PBR;  // PBR, Phong, Gouraud, Unlit
-    BlendingMode blending = BlendingMode::None;
-    bool doubleSided = false;
-    bool alphaTest = false;
-    float alphaCutoff = 0.5f;
-    bool receivesShadows = true;
-
-    // === Requirements inferred automatically ===
-    [[nodiscard]] GeometryRequirements inferRequirements() const noexcept;
-};
-```
-
-### New Generation Flow
-
-```
-Material ──► MaterialDescriptor ──┐
-                                  │
-Geometry ──► GeometryCapabilities ├──► Saphir::Analyzer ──► GLSL
-                                  │         │
-CustomShader ──► ShaderFragment ──┘         ├── Infer geometry requirements
-                   (new)                    ├── Validate compatibility
-                                            ├── Select shading model
-                                            └── Generate optimal code
-```
-
-**Saphir becomes intelligent:**
-- It **reads** the MaterialDescriptor
-- It **infers** requirements (normals, tangents, UVs...)
-- It **validates** against GeometryCapabilities
-- It **generates** optimal code
-
----
-
-## Custom Shader Support
-
-### Concept: ShaderFragment
-
-An analyzable GLSL fragment with metadata:
-
-```cpp
-class ShaderFragment
-{
-public:
-    // === Parsing ===
-    [[nodiscard]] static
-    std::optional<ShaderFragment> parse(const std::string& glslCode) noexcept;
-
-    [[nodiscard]] static
-    std::optional<ShaderFragment> loadFromFile(const std::string& path) noexcept;
-
-    // === Introspection ===
-
-    // What the fragment REQUIRES (inputs)
-    [[nodiscard]] const std::vector<ShaderInput>& inputs() const noexcept;
-
-    // What the fragment PRODUCES (outputs)
-    [[nodiscard]] const std::vector<ShaderOutput>& outputs() const noexcept;
-
-    // Uniforms/samplers used
-    [[nodiscard]] const std::vector<UniformRequirement>& uniforms() const noexcept;
-
-    // Functions defined
-    [[nodiscard]] const std::vector<FunctionSignature>& functions() const noexcept;
-
-    // === Code ===
-    [[nodiscard]] const std::string& code() const noexcept;
-
-    // === Validation ===
-    [[nodiscard]] bool isCompatibleWith(const GeometryCapabilities& geo) const noexcept;
-    [[nodiscard]] std::vector<std::string> getMissingRequirements(const GeometryCapabilities& geo) const noexcept;
-};
-```
-
-### GLSL Syntax with Saphir Pragmas
+### 4.1 The GLSL file
 
 ```glsl
-// water_surface.glsl
-#pragma saphir version 1
-#pragma saphir type fragment
+#include "Common/Noise.glsl"
 
-// Required inputs declaration
-#pragma saphir input vec3 worldPosition
-#pragma saphir input vec3 worldNormal
-#pragma saphir input vec2 texCoord0
-
-// Produced outputs declaration
-#pragma saphir output vec4 finalColor
-
-// Custom uniforms declaration
-#pragma saphir uniform sampler2D waterNormalMap
-#pragma saphir uniform sampler2D foamTexture
-#pragma saphir uniform float time
-#pragma saphir uniform float waveScale
-#pragma saphir uniform float waveSpeed
-#pragma saphir uniform vec3 waterColor
-#pragma saphir uniform float opacity
-
-// Custom fragment entry point
-void saphir_fragment()
+void surface (in SurfaceInput i, inout Surface s)
 {
-    // UV animation
-    vec2 animatedUV = texCoord0 + vec2(time * waveSpeed);
-    vec2 distortedUV = animatedUV + sin(worldPosition.xz * waveScale) * 0.02;
-
-    // Normal mapping with two layers
-    vec3 normal1 = texture(waterNormalMap, distortedUV).xyz * 2.0 - 1.0;
-    vec3 normal2 = texture(waterNormalMap, distortedUV * 0.5 + 0.3).xyz * 2.0 - 1.0;
-    vec3 combinedNormal = normalize(normal1 + normal2);
-
-    // Fresnel effect
-    vec3 viewDir = normalize(cameraPosition - worldPosition);
-    float fresnel = pow(1.0 - max(dot(viewDir, worldNormal), 0.0), 3.0);
-
-    // Foam at edges (example)
-    float foam = texture(foamTexture, texCoord0 * 4.0).r;
-
-    // Final color
-    vec3 color = mix(waterColor, vec3(1.0), foam * 0.3);
-    color = mix(color, vec3(0.8, 0.9, 1.0), fresnel * 0.5);
-
-    finalColor = vec4(color, opacity);
+	s.albedo = texture(uRock, i.uv).rgb;
+	s.roughness = mix(0.9, 0.1, uWetness);
+	s.normal = texture(uRockNormal, i.uv).xyz * 2.0 - 1.0;
 }
 ```
 
-### Saphir Analysis
+The author never writes `main()`, a `layout(…)` qualifier, a descriptor set or an output.
 
-When Saphir parses this file:
+- **`SurfaceInput`**: what the fragment receives. Candidates: `uv`, `uv1`, world position, world normal, vertex colour,
+  view direction, time. Only the inputs a material declares are synthesized: each one costs an interpolant and may
+  require a vertex attribute.
+- **`Surface`**: filled with defaults before the call, so a shader writes only what it changes. Each field feeds one
+  existing `LightGenerator::declareSurface*()`:
 
-1. **Metadata extraction:**
-   - Required inputs: `worldPosition`, `worldNormal`, `texCoord0`
-   - Produced outputs: `finalColor`
-   - Uniforms: 7 declared
+| Field | Fed to | Default |
+|---|---|---|
+| `vec3 albedo` | `declareSurfaceAlbedo()` | 0.5 |
+| `float opacity` | `declareSurfaceOpacity()`, alpha test | 1.0 |
+| `vec3 normal` | `declareSurfaceNormal()` | (0, 0, 1) |
+| `float roughness` | `declareSurfaceRoughness()` | 0.5 |
+| `float metalness` | `declareSurfaceMetalness()` | 0.0 |
+| `float ambientOcclusion` | `declareSurfaceAmbientOcclusion()` | 1.0 |
+| `vec3 emissive` | `declareSurfaceAutoIllumination()` | 0.0 |
 
-2. **Validation against Geometry:**
-   ```
-   Geometry provides: [position, normal, uv0, tangent]
-   Fragment requires: [worldPosition, worldNormal, texCoord0]
-   OK Compatible
-   ```
+`normal` is in **tangent space**, Khronos convention (+Y up): the light generator turns it by the TBN matrix.
+Clear coat, sheen, transmission, anisotropy, iridescence and subsurface have their own `declareSurface*()`; they come
+later, one opt-in group at a time.
 
-3. **Pipeline integration:**
-   - Generates standard vertex shader (transformations)
-   - Injects uniforms into descriptor set
-   - Assembles `saphir_fragment()` into `main()`
+⚠️ `declareSurface*()` takes a variable NAME, never an expression (`docs/subsystems/saphir/11-…`): Saphir copies the
+fields into named variables after the call.
 
----
+⚠️ The scene programs have no general time value today. `time` exists in the post-process push constants, and the wind
+times in the instance-transforms block. An animated material needs one in the view block.
 
-## Revised Material Interface
+### 4.2 The material file
 
-```cpp
-class Interface : public Resources::ResourceTrait
+It has its own resource class (§ 1), beside `StandardResource`, and names its shader. The class name and the syntax
+below are proposals:
+
+```json
 {
-public:
-    // === NEW: Reflective API ===
-
-    /**
-     * @brief Returns the semantic descriptor of the material.
-     * @note Saphir will use this descriptor to generate code.
-     */
-    [[nodiscard]]
-    virtual MaterialDescriptor descriptor() const noexcept = 0;
-
-    /**
-     * @brief Returns an optional custom fragment shader.
-     * @note If present, Saphir integrates it instead of generating.
-     */
-    [[nodiscard]]
-    virtual std::optional<ShaderFragment> customFragment() const noexcept
-    {
-        return std::nullopt;  // By default, Saphir generates everything
-    }
-
-    /**
-     * @brief Returns an optional custom vertex shader.
-     * @note Rare, but useful for special effects (vertex displacement).
-     */
-    [[nodiscard]]
-    virtual std::optional<ShaderFragment> customVertex() const noexcept
-    {
-        return std::nullopt;
-    }
-
-    // === DEPRECATED: Old API (backward compatibility) ===
-
-    [[deprecated("Use descriptor() instead")]]
-    [[nodiscard]]
-    virtual bool generateVertexShaderCode(
-        Saphir::Generator::Abstract & generator,
-        Saphir::VertexShader & vertexShader
-    ) const noexcept;
-
-    [[deprecated("Use descriptor() instead")]]
-    [[nodiscard]]
-    virtual bool generateFragmentShaderCode(
-        Saphir::Generator::Abstract & generator,
-        Saphir::LightGenerator & lightGenerator,
-        Saphir::FragmentShader & fragmentShader
-    ) const noexcept;
-
-    [[deprecated("Use descriptor() instead")]]
-    [[nodiscard]]
-    virtual bool setupLightGenerator(Saphir::LightGenerator & lightGenerator) const noexcept;
-};
-```
-
----
-
-## Saphir::Analyzer - The New Core
-
-```cpp
-namespace Saphir
-{
-    class Analyzer
-    {
-    public:
-        /**
-         * @brief Analyzes a MaterialDescriptor and generates shader code.
-         */
-        [[nodiscard]]
-        GenerationResult analyze(
-            const MaterialDescriptor& material,
-            const GeometryCapabilities& geometry,
-            const SceneContext& scene
-        ) noexcept;
-
-        /**
-         * @brief Analyzes a custom ShaderFragment.
-         */
-        [[nodiscard]]
-        ValidationResult validate(
-            const ShaderFragment& fragment,
-            const GeometryCapabilities& geometry
-        ) noexcept;
-
-        /**
-         * @brief Generates final code by combining descriptor + custom fragment.
-         */
-        [[nodiscard]]
-        GenerationResult generate(
-            const MaterialDescriptor& material,
-            const std::optional<ShaderFragment>& customFragment,
-            const GeometryCapabilities& geometry,
-            const SceneContext& scene
-        ) noexcept;
-    };
-
-    struct GenerationResult
-    {
-        bool success;
-        std::string vertexShaderCode;
-        std::string fragmentShaderCode;
-        std::vector<std::string> warnings;
-        std::vector<std::string> errors;
-
-        // Statistics for debugging
-        struct Stats {
-            uint32_t textureCount;
-            uint32_t uniformCount;
-            uint32_t inputCount;
-            bool usesNormalMapping;
-            bool usesPBR;
-            bool usesCustomFragment;
-        } stats;
-    };
-
-    struct ValidationResult
-    {
-        bool compatible;
-        std::vector<std::string> missingInputs;
-        std::vector<std::string> warnings;
-    };
+	"Shader": "Terrain/WetRock.glsl",
+	"Inputs": ["UV", "WorldPosition"],
+	"Parameters": {
+		"uWetness": { "Type": "Float", "Default": 0.3, "Min": 0.0, "Max": 1.0 },
+		"uRock": { "Type": "Texture2D", "Data": { "Name": "Grounds/Rock-albedo" }, "ColorSpace": "sRGB" },
+		"uRockNormal": { "Type": "Texture2D", "Data": { "Name": "Grounds/Rock-normal" }, "ColorSpace": "Linear" }
+	},
+	"Blending": "None",
+	"AlphaThreshold": 0.0,
+	"RayTracing": { "Albedo": [0.35, 0.33, 0.30], "Roughness": 0.6, "Metalness": 0.0 }
 }
 ```
 
----
+Saphir derives the material uniform block (std140 offsets included), the samplers and the descriptor set layout from
+`Parameters`. A changed value updates the block and never compiles a shader.
 
-## Before/After Comparison
+### 4.3 How it plugs in
 
-| Aspect | Saphir 1.x | Saphir 2.0 |
-|--------|------------|------------|
-| **Reflection** | Material = black box | Introspectable descriptor |
-| **Custom shaders** | Impossible | Injectable GLSL fragments |
-| **Validation** | Runtime (potential crash) | Compile-time + clear logs |
-| **New Material** | Implement 4 methods | Fill a descriptor |
-| **Debugging** | Difficult | Readable descriptor + stats |
-| **Optimization** | Manual | Auto dead code elimination |
-| **Learning curve** | Understand entire architecture | Fill a struct |
+A new `Material::Interface` implementation, beside `StandardResource`:
 
----
+- `generateFragmentShaderCode()` emits the structures, the parameters, the user source, then the call to `surface()`;
+- `setupLightGenerator()` declares the variables of the table above;
+- `generateShadowAlphaTestCode()` calls the same `surface()` when the alpha test is on, so the shadow matches the
+  cutout;
+- the geometry is checked against `Inputs`, and refused with a message naming the missing attribute.
 
-## Implementation Plan
+**Vertex displacement** is a later lot: a second optional function, `displace()`. It must run in the scene pass, the
+shadow pass AND the previous-frame position (motion vectors), or the object leaves its shadow and ghosts. The two
+expressions to go through are `AbstractVertexStage::vertexPositionExpression()` and
+`previousVertexPositionExpression()`.
 
-### Phase 1: MaterialDescriptor (Foundation)
+### 4.4 Ray tracing: a known gap
 
-- [ ] Create `Saphir/MaterialDescriptor.hpp`
-- [ ] Define `TextureSlot`, `ShadingModel`, etc. structures
-- [ ] Implement `inferRequirements()`
-- [ ] Unit tests
+The traced lanes shade a hit from `GPURTMaterialData`; they do not run the material's shader. Without a declaration the
+default is a grey dielectric (`Interface::exportRTMaterialData()`). The `RayTracing` block supplies constants, and may
+later name the textures to use. A procedural pattern will therefore not appear in a traced reflection or in RTGI: this
+stays **below Unreal and Unity**. What would close it: running `surface()` at the hit (its cost on the RTX 3070 Ti is
+unknown), or baking its result into textures.
 
-### Phase 2: Saphir::Analyzer (Core)
+## 5. Effects from a file
 
-- [ ] Create `Saphir/Analyzer.hpp/.cpp`
-- [ ] Implement generation from MaterialDescriptor
-- [ ] Support models: Unlit, Phong, PBR
-- [ ] Integrate with existing LightGenerator
-- [ ] Tests with simple Materials
+One generic `DirectPostProcessEffect` loads a GLSL file and its parameters:
 
-### Phase 3: ShaderFragment (Custom Shaders)
+```glsl
+void effect (in EffectInput i, inout vec4 color)
+{
+	color.rgb = mix(color.rgb, vec3(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))), uAmount);
+}
+```
 
-- [ ] Define `#pragma saphir` pragma syntax
-- [ ] Implement lightweight GLSL parser
-- [ ] Create `Saphir/ShaderFragment.hpp/.cpp`
-- [ ] Input/output validation
-- [ ] Pipeline injection
-- [ ] Tests with custom shaders
+- The contract already works for an application: projet-alpha's `BitmapMonochromeEffect` is a consumer-side effect.
+- Available today: the colour, the screen coordinates, the frame size, the time. The generated pass binds the colour
+  only: an effect reading the depth or the normals needs more bindings.
+- Parameters need a binding too: the pass has no per-effect uniform block, and today's effects write their values as
+  GLSL literals, which means a new program for each change.
+- ⚠️ The program key identifies an effect by its **object address** (`PostProcessing::computeProgramCacheKey()`). A
+  reloaded file on the same object keeps its key: the source hash must join it.
+- Several effects share one `main()`: two files defining the same function name must not collide.
 
-### Phase 4: BasicResource/StandardResource Migration
+Multi-pass effects (their own targets, history, half resolution) stay in C++ through `IndirectPostProcessEffect`.
 
-- [ ] Add `descriptor()` to BasicResource
-- [ ] Add `descriptor()` to StandardResource
-- [ ] Route SceneRendering to Analyzer if `descriptor()` available
-- [ ] Maintain backward compatibility with old methods
-- [ ] Non-regression tests
+## 6. The common base: GLSL sources as files
 
-### Phase 5: Deprecation and Cleanup
+- **A shader source resource**, in a data store of its own, loaded like every other resource.
+- **An includer** replacing `glslang::TShader::ForbidIncluder` for these sources only; generated GLSL keeps refusing
+  an `#include`. It is written against this specification, never copied from a sample
+  (`docs/subsystems/saphir/25-…`, § *The shader includer*):
+  - a path is relative to the shader store and goes through `Base::IO::confinedPath()` (absolute and `..` refused);
+  - each file is included once; a cycle and an excessive depth are refused.
+- **Errors in the author's file**: `#line` directives, so that a message gives the file and line the author wrote, not
+  those of the generated source.
+- **The hash of the RESOLVED source** (includes expanded) and of the parameter layout enters every program key,
+  including the shadow generator's.
+- **A trust boundary** (Ave Robustus): sizes bounded, JSON read through `FastJSON`, a refusal instead of a crash. The
+  confinement protects the file system, not the GPU: a supplied shader can still loop long enough to lose the device.
+- **A failure stays visible and harmless**: an explicit error, and the magenta material (§ 1).
+- **Hot reload** (a setting, off by default): a changed file recompiles off the render thread; the running program is replaced only
+  when the new one compiles. A failed program is remembered (`Renderer::rememberFailedProgram()`): the new source hash
+  gives a new key, so a corrected file is tried again.
+- **The raw GLSL of the existing effects** gains from the same base (SPIR-V cache, `#include`), but moving it into
+  files is a separate decision.
 
-- [ ] Mark old methods `[[deprecated]]`
-- [ ] Migrate all internal code to descriptors
-- [ ] Document new API
-- [ ] Update `docs/saphir-shader-system.md`
-- [ ] Remove legacy code (future version)
+## 7. Lots
 
----
+| # | Lot | Item | Done when |
+|---|---|---|---|
+| 1 | Program cache key audit (high) | [`program-cache-key-codegen-inputs-audit`](todo/program-cache-key-codegen-inputs-audit.md) | every input that changes the GLSL is in the key |
+| 2 | Sources as files: resource, includer, `#line`, SPIR-V cache for raw sources, hot reload | [`saphir-shader-source-files`](todo/saphir-shader-source-files.md) | an error names the author's file and line; an edited file shows without a relaunch |
+| 3 | Effects from a file, with live parameters | [`saphir-effects-from-files`](todo/saphir-effects-from-files.md) | `BitmapMonochromeEffect` rewritten as a file, same image |
+| 4 | `surface()` materials, alpha-tested shadows and ray-tracing fallback included | [`saphir-surface-materials`](todo/saphir-surface-materials.md) | a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes |
+| 5 | `displace()`: vertex displacement in the scene, shadow and motion passes | [`saphir-displace-function`](todo/saphir-displace-function.md) | no detached shadow, no ghosting under TAA |
 
-## Open Questions
+Lot 1 comes first: with supplied sources, the key's weakness would become a daily defect. Each lot is verified on Linux,
+Windows and macOS (MoltenVK), 0 `VUID-`. The optimizer A/B (§ 2) is independent of the lots.
 
-1. **Pragma syntax** - `#pragma saphir` or different format (JSON header, GLSL attributes)?
+Later, without an item yet: parameters per object, and SPIR-V prepared ahead for shipped applications.
 
-2. **Custom level** - Allow custom vertex or only fragment?
+## 8. Still to settle
 
-3. **Hot-reload** - Reload ShaderFragments on the fly during development?
-
-4. **Material inheritance** - Can a Material inherit from another descriptor?
-
-5. **Compute shaders** - Integrate in same system or separate?
-
----
+The class name of the supplied material and the exact JSON syntax (§ 4.2, § 5) are proposals: the owner decides them
+when lots 3 and 4 start.
 
 ## References
 
-- Current architecture: `docs/saphir-shader-system.md`
-- Material interface: `src/Graphics/Material/Interface.hpp`
-- Generators: `src/Saphir/Generator/`
-- LightGenerator: `src/Saphir/LightGenerator.hpp`
+- Current architecture: [`saphir-shader-system.md`](saphir-shader-system.md); caches:
+  [`pipeline-caching-system.md`](pipeline-caching-system.md); material JSON:
+  [`material-json-format.md`](material-json-format.md)
+- Code: `src/Graphics/Material/Interface.hpp`, `src/Saphir/LightGenerator.hpp`, `src/Saphir/ShaderManager.cpp`,
+  `src/Saphir/Generator/SceneRendering.cpp`, `src/Saphir/Generator/ShadowCasting.cpp`,
+  `src/Saphir/Generator/PostProcessing.cpp`, `src/Graphics/DirectPostProcessEffect.hpp`
