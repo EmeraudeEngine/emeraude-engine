@@ -76,6 +76,22 @@ namespace EmEn::Input
 	using namespace Base;
 	using namespace Vulkan;
 
+	namespace
+	{
+		/**
+		 * @brief Makes a string of GLFW printable: a device's name or GUID is a null pointer once it is gone, and
+		 * streaming a null 'const char *' reads address zero.
+		 * @param string The string GLFW answered, or nullptr.
+		 * @return const char *
+		 */
+		[[nodiscard]]
+		const char *
+		printable (const char * string) noexcept
+		{
+			return string != nullptr ? string : "unknown";
+		}
+	}
+
 	void
 	Manager::linkWindowCallbacks (bool enableKeyboard, bool enablePointer) noexcept
 	{
@@ -836,13 +852,13 @@ namespace EmEn::Input
 			case GLFW_CONNECTED :
 				if ( glfwJoystickIsGamepad(jid) == GLFW_TRUE )
 				{
-					TraceInfo{ClassId} << "Gamepad '" << glfwGetGamepadName(jid) << "' (GUID:" <<  glfwGetJoystickGUID(jid) << ") connected at slot #" << jid << " !";
+					TraceInfo{ClassId} << "Gamepad '" << printable(glfwGetGamepadName(jid)) << "' (GUID:" << printable(glfwGetJoystickGUID(jid)) << ") connected at slot #" << jid << " !";
 
 					m_gamepadIDs.emplace(jid);
 				}
 				else
 				{
-					TraceInfo{ClassId} << "Joystick '" << glfwGetJoystickName(jid) << "' (GUID:" <<  glfwGetJoystickGUID(jid) << ") connected at slot #" << jid << " !";
+					TraceInfo{ClassId} << "Joystick '" << printable(glfwGetJoystickName(jid)) << "' (GUID:" << printable(glfwGetJoystickGUID(jid)) << ") connected at slot #" << jid << " !";
 
 					m_joystickIDs.emplace(jid);
 				}
@@ -971,7 +987,7 @@ namespace EmEn::Input
 
 				if ( m_showInformation )
 				{
-					TraceSuccess{ClassId} << "Gamepad '" << glfwGetGamepadName(jid) << "' (GUID:" <<  glfwGetJoystickGUID(jid) << ") available at slot #" << jid;
+					TraceSuccess{ClassId} << "Gamepad '" << printable(glfwGetGamepadName(jid)) << "' (GUID:" << printable(glfwGetJoystickGUID(jid)) << ") available at slot #" << jid;
 				}
 			}
 			else
@@ -980,7 +996,7 @@ namespace EmEn::Input
 
 				if ( m_showInformation )
 				{
-					TraceSuccess{ClassId} << "Joystick '" << glfwGetJoystickName(jid) << "' (GUID:" <<  glfwGetJoystickGUID(jid) << ") available at slot #" << jid;
+					TraceSuccess{ClassId} << "Joystick '" << printable(glfwGetJoystickName(jid)) << "' (GUID:" << printable(glfwGetJoystickGUID(jid)) << ") available at slot #" << jid;
 				}
 			}
 		}

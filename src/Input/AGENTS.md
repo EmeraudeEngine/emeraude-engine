@@ -234,6 +234,10 @@ Whether scaling is enabled is decided by **`Core::updatePointerScaling()`** (`Co
   gamepad axis inversion and the gamepad `isButtonReleased()` bug fixed 2026-09-30:
   [`docs/subsystems/input/01-controller-queries-are-a-trust-boundary.md`](../../docs/subsystems/input/01-controller-queries-are-a-trust-boundary.md).
 
+- **A GLFW device name or GUID can be a null pointer** (the device is gone): never stream it as is, a null
+  `const char *` crashes in `strlen()`. `printable()` in `Manager.cpp` (crash of a controller that connects and
+  disconnects in a loop, fixed 2026-12-23).
+
 - **Registrations are tokens** — `addKeyboardListener()` / `addPointerListener()` return a `Base::ScopedRegistration`
   held by the owner; a dispatch never walks a list that changes; the GLFW callbacks reach the manager through the
   window's callback context (no static instance):
