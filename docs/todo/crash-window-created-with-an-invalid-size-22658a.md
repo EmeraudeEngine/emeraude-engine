@@ -22,14 +22,14 @@ needs: [crash-reports]
 | | |
 |---|---|
 | Machines | 10 — per version: 8.0.2 ×1, 8.0.3 ×6, 8.0.4 ×3 |
-| Reports | 12 (first 2026-10-16, last 2026-11-09) |
-| Versions | 8.0.3 ×8, 8.0.4 ×3, 8.0.2 ×1 |
-| Platforms | windows ×12 |
-| OS | Windows 11 Home Single Language ×4, Windows 11 Pro ×4, Windows 11 Home ×3, Windows 10 Pro ×1 |
-| GPU (selected) | unknown ×12 |
-| ANGLE backend | d3d11 ×12 |
-| Died at milestone | SessionOpened ×12 |
-| Single-instance lock | not recorded ×9, Acquired ×3 |
+| Reports | 13 (first 2026-10-16, last 2026-11-21) |
+| Versions | 8.0.3 ×9, 8.0.4 ×3, 8.0.2 ×1 |
+| Platforms | windows ×13 |
+| OS | Windows 11 Home Single Language ×5, Windows 11 Pro ×4, Windows 11 Home ×3, Windows 10 Pro ×1 |
+| GPU (selected) | unknown ×13 |
+| ANGLE backend | d3d11 ×13 |
+| Died at milestone | SessionOpened ×13 |
+| Single-instance lock | not recorded ×10, Acquired ×3 |
 
 - **Cause (normalized):** `WindowService: Trying to create a window with invalid size (<n>x<n>) !`
 - **Where:** `vendors/emeraude-engine/src/Window.cpp` — `EmEn::Window::create`
@@ -37,7 +37,7 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×12 `died at SessionOpened`
+- ×13 `died at SessionOpened`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
@@ -53,7 +53,7 @@ Traces of the main journal (normalized, latest report; around the Fatal trace wh
 
 Archives:
 
-- 12 archive(s), in the downstream application's crash-report mirror.
+- 13 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage

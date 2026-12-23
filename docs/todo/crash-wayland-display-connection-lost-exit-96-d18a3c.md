@@ -19,15 +19,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 44 — per version: 8.0.4 ×39, 8.0.5 ×6 |
-| Reports | 55 (first 2026-11-04, last 2026-11-19) |
-| Versions | 8.0.4 ×49, 8.0.5 ×6 |
-| Platforms | linux ×55 |
-| OS | CachyOS ×22, Ubuntu 26.04.1 LTS ×9, Bazzite ×6, Omarchy ×3, Arch Linux ×2, Fedora Linux 44 (KDE Plasma Desktop Edition) ×2, … (9 more) |
-| GPU (selected) | AMD Radeon RX 7800 XT (RADV NAVI32) (driver 26.2.6) ×3, NVIDIA GeForce GTX 1060 6GB (driver 580.178.04) ×3, NVIDIA GeForce RTX 5080 (driver 620.70.06) ×3, AMD Radeon RX 6900 XT (RADV NAVI21) (driver 26.2.6) ×2, AMD Radeon RX 7900 XTX (RADV NAVI31) (driver 26.2.6) ×2, NVIDIA GeForce GTX 860M (driver 580.178.04) ×2, … (39 more) |
-| ANGLE backend | vulkan ×55 |
-| Died at milestone | Stopping ×55 |
-| Single-instance lock | Acquired ×55 |
+| Machines | 121 — per version: 8.0.4 ×53, 8.0.5 ×72 |
+| Reports | 180 (first 2026-11-04, last 2026-12-22) |
+| Versions | 8.0.5 ×106, 8.0.4 ×74 |
+| Platforms | linux ×180 |
+| OS | CachyOS ×69, Ubuntu 26.04.1 LTS ×35, Pop!_OS 24.04 LTS ×16, Bazzite ×14, Omarchy ×9, Fedora Linux 45 (KDE Plasma Desktop Edition) ×8, … (17 more) |
+| GPU (selected) | AMD Radeon RX 7800 XT (RADV NAVI32) (driver 26.3.1) ×9, NVIDIA GeForce GTX 1060 6GB (driver 580.178.04) ×6, NVIDIA GeForce GTX 860M (driver 580.178.04) ×6, AMD Radeon RX 9070 XT (RADV GFX1201) (driver 26.2.7) ×5, AMD Radeon RX 7900 XTX (RADV NAVI31) (driver 26.3.1) ×4, AMD Radeon RX 9060 XT (RADV GFX1200) (driver 26.3.1) ×4, … (108 more) |
+| ANGLE backend | vulkan ×180 |
+| Died at milestone | Stopping ×180 |
+| Single-instance lock | Acquired ×180 |
 
 - **Cause (normalized):** `exit code 96 after Stopping`
 - **Where:** no source location
@@ -35,11 +35,12 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×34 `Core: The connection to the display server is lost (on Wayland a compositor protocol error, printed on stderr by libwayland) : the engine stops no`
-- ×14 `VulkanQueue: Unable to present an image : VK_ERROR_SURFACE_LOST_KHR !`
-- ×4 `Core: Display connection lost: The connection to the display was lost: the application must close.`
-- ×2 `VulkanSwapChain: Error from the swap-chain : VK_ERROR_SURFACE_LOST_KHR !`
-- ×1 `RendererService: Unable to refresh the swap-chain (attempt <n>/<n>), retrying every <n> ms.`
+- ×82 `Core: Display connection lost: The connection to the display was lost: the application must close.`
+- ×51 `Core: The connection to the display server is lost (on Wayland a compositor protocol error, printed on stderr by libwayland) : the engine stops no`
+- ×39 `VulkanQueue: Unable to present an image : VK_ERROR_SURFACE_LOST_KHR !`
+- ×4 `RendererService: Unable to refresh the swap-chain (attempt <n>/<n>), retrying every <n> ms.`
+- ×3 `VulkanSwapChain: Error from the swap-chain : VK_ERROR_SURFACE_LOST_KHR !`
+- ×1 `no journal`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
@@ -56,7 +57,7 @@ Traces of the main journal (normalized, latest report; around the Fatal trace wh
 
 Archives:
 
-- 55 archive(s), in the downstream application's crash-report mirror.
+- 180 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-11-10)

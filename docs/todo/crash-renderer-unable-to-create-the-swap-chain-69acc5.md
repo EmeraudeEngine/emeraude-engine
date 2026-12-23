@@ -19,15 +19,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 3 — per version: 8.0.4 ×3 |
-| Reports | 7 (first 2026-11-09, last 2026-11-15) |
-| Versions | 8.0.4 ×7 |
-| Platforms | windows ×7 |
-| OS | Windows 10 Pro ×5, Windows 10 Home Single Language ×1, Windows 11 Pro ×1 |
-| GPU (selected) | unknown ×7 |
-| ANGLE backend | d3d11 ×7 |
-| Died at milestone | SessionOpened ×7 |
-| Single-instance lock | Acquired ×7 |
+| Machines | 8 — per version: 8.0.4 ×4, 8.0.5 ×1, 8.0.7 ×4 |
+| Reports | 19 (first 2026-11-09, last 2026-12-20) |
+| Versions | 8.0.4 ×10, 8.0.7 ×8, 8.0.5 ×1 |
+| Platforms | windows ×15, linux ×4 |
+| OS | Windows 10 Pro ×5, Windows 11 Home Single Language ×5, Debian GNU/Linux 13 (trixie) ×4, Windows 11 Home ×2, Windows 11 Pro ×2, Windows 10 Home Single Language ×1 |
+| GPU (selected) | unknown ×19 |
+| ANGLE backend | d3d11 ×15, vulkan ×4 |
+| Died at milestone | SessionOpened ×19 |
+| Single-instance lock | Acquired ×19 |
 
 - **Cause (normalized):** `RendererService: Unable to create the swap-chain!`
 - **Where:** `vendors/emeraude-engine/src/Graphics/Renderer.cpp` — `EmEn::Graphics::Renderer::initializeRenderingStack`
@@ -35,7 +35,7 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×7 `died at SessionOpened`
+- ×19 `died at SessionOpened`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
@@ -52,7 +52,7 @@ Traces of the main journal (normalized, latest report; around the Fatal trace wh
 
 Archives:
 
-- 7 archive(s), in the downstream application's crash-report mirror.
+- 19 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-11-10)

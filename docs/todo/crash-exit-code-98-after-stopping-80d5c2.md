@@ -22,15 +22,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 96 — per version: 8.0.2 ×36, 8.0.3 ×34, 8.0.4 ×25, 8.0.5 ×1 |
-| Reports | 142 (first 2026-10-16, last 2026-11-19) |
-| Versions | 8.0.2 ×56, 8.0.3 ×56, 8.0.4 ×29, 8.0.5 ×1 |
-| Platforms | windows ×131, macos ×8, linux ×3 |
-| OS | Windows 11 Pro ×62, Windows 11 Home ×38, Windows 10 Home Single Language ×10, Windows 10 Home ×9, Windows 10 Pro ×9, Apple macOS 26.5 ×5, … (7 more) |
-| GPU (selected) | Apple M1 (driver MoltenVK 1.4.2) ×8, NVIDIA GeForce GTX 1050 Ti (driver 581.80) ×8, Intel(R) Arc(TM) 140V GPU (16GB) (driver 101.8132) ×7, AMD Radeon Pro WX 3100 (driver 2.0.250) ×4, AMD Radeon RX 9070 XT (driver 2.0.416) ×4, NVIDIA GeForce MX150 (driver 511.69) ×4, … (76 more) |
-| ANGLE backend | d3d11 ×131, metal ×8, vulkan ×3 |
-| Died at milestone | Stopping ×142 |
-| Single-instance lock | not recorded ×112, Acquired ×30 |
+| Machines | 201 — per version: 8.0.2 ×43, 8.0.3 ×48, 8.0.4 ×40, 8.0.5 ×61, 8.0.7 ×14 |
+| Reports | 287 (first 2026-10-16, last 2026-12-23) |
+| Versions | 8.0.3 ×76, 8.0.5 ×72, 8.0.2 ×64, 8.0.4 ×55, 8.0.7 ×20 |
+| Platforms | windows ×259, macos ×23, linux ×5 |
+| OS | Windows 11 Pro ×108, Windows 11 Home ×96, Windows 10 Pro ×16, Windows 10 Home Single Language ×14, Windows 10 Home ×13, Apple macOS 26.2 ×9, … (13 more) |
+| GPU (selected) | Apple M1 (driver MoltenVK 1.4.2) ×18, NVIDIA GeForce GTX 1050 Ti (driver 581.80) ×8, Intel(R) Arc(TM) 140V GPU (16GB) (driver 101.8132) ×7, NVIDIA GeForce RTX 2060 (driver 555.97) ×7, NVIDIA GeForce RTX 5060 Laptop GPU (driver 573.1) ×7, AMD Radeon RX 9070 XT (driver 2.0.416) ×6, … (164 more) |
+| ANGLE backend | d3d11 ×259, metal ×23, vulkan ×5 |
+| Died at milestone | Stopping ×287 |
+| Single-instance lock | Acquired ×147, not recorded ×140 |
 
 - **Cause (normalized):** `exit code 98 after Stopping`
 - **Where:** no source location
@@ -38,17 +38,17 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×80 `Core: The graphics device is lost or the renderer is no longer usable : the engine stops now (exit code <n>).`
-- ×17 `WebView: [CEF-ACCEL] Unable to import the accelerated frame for 'View3D' (<n>x<n>px) !`
-- ×14 `UIManagerService: Failed to create the startup error overlay web view !`
-- ×12 `OverlayManagerService: Failed to process screen 'ApplicationUI' updates!`
-- ×5 `UIManagerService: The browser of the web-view 'ViewLib' did not complete its close within <n> ms : left to CEF.`
-- ×5 `WebView: [CEF-ACCEL] Unable to import the accelerated frame for 'ViewFile' (<n>x<n>px) !`
-- ×2 `VulkanDevice: DEVICE LOST (Queue::present) — GPU diagnostics follow: [checkpoints] last GPU markers reached per queue: - queue <hex> stage=<hex> marker='t`
-- ×2 `WebView: [CEF-ACCEL] Unable to create the D3D11.<n> device used to open shared texture handles !`
-- ×1 `Core: *** Core level terminated ***`
-- ×1 `VulkanDevice: DEVICE LOST (Fence::wait) — GPU diagnostics follow: [device_fault] extension not available on this driver. [checkpoints] last GPU markers re`
-- … 3 other(s), 3 report(s)
+- ×113 `Core: The graphics device is lost or the renderer is no longer usable : the engine stops now (exit code <n>).`
+- ×31 `WebView: [CEF-ACCEL] Unable to import the accelerated frame for 'View3D' (<n>x<n>px) !`
+- ×20 `OverlayManagerService: Failed to process screen 'ApplicationUI' updates!`
+- ×20 `UIManagerService: Failed to create the startup error overlay web view !`
+- ×11 `Core: Graphics card not responding: The graphics card stopped responding (NVIDIA GeForce RTX <n> Laptop GPU): the application must close.`
+- ×11 `UIManagerService: The browser of the web-view 'ViewLib' did not complete its close within <n> ms : left to CEF.`
+- ×7 `Core: Graphics card not responding: The graphics card stopped responding (NVIDIA GeForce RTX <n>): the application must close.`
+- ×7 `WebView: [CEF-ACCEL] Unable to import the accelerated frame for 'ViewFile' (<n>x<n>px) !`
+- ×6 `Core: Graphics card not responding: The graphics card stopped responding (NVIDIA GeForce RTX <n> Ti): the application must close.`
+- ×4 `Core: Graphics card not responding: The graphics card stopped responding (AMD Radeon RX <n> XT): the application must close.`
+- … 45 other(s), 57 report(s)
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
@@ -65,7 +65,7 @@ Traces of the main journal (normalized, latest report; around the Fatal trace wh
 
 Archives:
 
-- 142 archive(s), in the downstream application's crash-report mirror.
+- 287 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-10-21)

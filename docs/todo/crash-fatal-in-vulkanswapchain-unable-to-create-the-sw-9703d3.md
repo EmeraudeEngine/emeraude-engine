@@ -22,15 +22,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 8 — per version: 8.0.2 ×4, 8.0.3 ×4 |
-| Reports | 8 (first 2026-10-20, last 2026-11-17) |
-| Versions | 8.0.2 ×4, 8.0.3 ×4 |
-| Platforms | windows ×8 |
-| OS | Windows 11 Pro ×4, Windows 11 Home ×3, Windows 11 Home Single Language ×1 |
-| GPU (selected) | NVIDIA GeForce RTX 3050 Laptop GPU (driver 617.42) ×1, NVIDIA GeForce RTX 4060 Ti (driver 610.88) ×1, NVIDIA GeForce RTX 4090 (driver 621.1) ×1, NVIDIA GeForce RTX 5070 Laptop GPU (driver 610.60) ×1, NVIDIA GeForce RTX 5070 Ti (driver 610.88) ×1, NVIDIA GeForce RTX 5070 Ti (driver 617.14) ×1, … (2 more) |
-| ANGLE backend | d3d11 ×8 |
-| Died at milestone | Stopping ×4, ApplicationStarted ×2, QuitRequested ×2 |
-| Single-instance lock | not recorded ×8 |
+| Machines | 11 — per version: 8.0.2 ×6, 8.0.3 ×5 |
+| Reports | 11 (first 2026-10-20, last 2026-11-30) |
+| Versions | 8.0.2 ×6, 8.0.3 ×5 |
+| Platforms | windows ×11 |
+| OS | Windows 11 Pro ×7, Windows 11 Home ×3, Windows 11 Home Single Language ×1 |
+| GPU (selected) | NVIDIA GeForce RTX 2080 Ti (driver 610.88) ×1, NVIDIA GeForce RTX 3050 Laptop GPU (driver 617.42) ×1, NVIDIA GeForce RTX 3080 (driver 610.88) ×1, NVIDIA GeForce RTX 4060 Ti (driver 610.88) ×1, NVIDIA GeForce RTX 4090 (driver 621.1) ×1, NVIDIA GeForce RTX 5070 Laptop GPU (driver 610.60) ×1, … (5 more) |
+| ANGLE backend | d3d11 ×11 |
+| Died at milestone | Stopping ×5, ApplicationStarted ×4, QuitRequested ×2 |
+| Single-instance lock | not recorded ×11 |
 
 - **Cause (normalized):** `VulkanSwapChain: Unable to create the swap-chain : VK_ERROR_OUT_OF_DEVICE_MEMORY !`
 - **Where:** `vendors/emeraude-engine/src/Vulkan/SwapChain.cpp` — `EmEn::Vulkan::SwapChain::createBaseSwapChain`
@@ -38,8 +38,8 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×4 `died at Stopping`
-- ×2 `died at ApplicationStarted`
+- ×5 `died at Stopping`
+- ×4 `died at ApplicationStarted`
 - ×2 `died at QuitRequested`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
@@ -57,7 +57,7 @@ Traces of the main journal (normalized, latest report; around the Fatal trace wh
 
 Archives:
 
-- 8 archive(s), in the downstream application's crash-report mirror.
+- 11 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-10-21)

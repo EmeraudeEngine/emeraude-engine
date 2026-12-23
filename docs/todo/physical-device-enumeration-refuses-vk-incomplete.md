@@ -48,15 +48,15 @@ Plan: `CrashReport Solucius` (a plan of the downstream application).
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 24 — per version: 8.0.2 ×23, 8.0.3 ×1 |
-| Reports | 67 (first 2026-10-15, last 2026-11-09) |
-| Versions | 8.0.2 ×66, 8.0.3 ×1 |
-| Platforms | windows ×67 |
-| OS | Windows 10 Pro ×25, Windows 11 Home ×21, Windows 10 Home ×17, Windows 11 Pro ×3, Windows 10 Education ×1 |
-| GPU (selected) | unknown ×67 |
-| ANGLE backend | d3d11 ×67 |
-| Died at milestone | SessionOpened ×66, CEFInitializationFailed ×1 |
-| Single-instance lock | not recorded ×67 |
+| Machines | 25 — per version: 8.0.2 ×23, 8.0.3 ×1, 8.0.5 ×1 |
+| Reports | 69 (first 2026-10-15, last 2026-11-28) |
+| Versions | 8.0.2 ×67, 8.0.3 ×1, 8.0.5 ×1 |
+| Platforms | windows ×69 |
+| OS | Windows 10 Pro ×27, Windows 11 Home ×21, Windows 10 Home ×17, Windows 11 Pro ×3, Windows 10 Education ×1 |
+| GPU (selected) | unknown ×69 |
+| ANGLE backend | d3d11 ×69 |
+| Died at milestone | SessionOpened ×68, CEFInitializationFailed ×1 |
+| Single-instance lock | not recorded ×68, Acquired ×1 |
 
 - **Cause (normalized):** `VulkanInstanceService: No physical device available !`
 - **Where:** `vendors/emeraude-engine/src/Vulkan/Instance.cpp` — `EmEn::Vulkan::Instance::onInitialize`
@@ -64,7 +64,7 @@ Plan: `CrashReport Solucius` (a plan of the downstream application).
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×66 `died at SessionOpened`
+- ×68 `died at SessionOpened`
 - ×1 `died at CEFInitializationFailed`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
@@ -72,14 +72,46 @@ Traces of the main journal (normalized, latest report; around the Fatal trace wh
 ```
 [a line of the downstream application, redacted] (×4)
 [Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) PlatformManagerService service up!
-[VulkanInstanceService][Error] (vendors/emeraude-engine/src/Vulkan/Instance.cpp `EmEn::Vulkan::Instance::preparePhysicalDevices`) Unable to get physical device count : VK_INCOMPLETE !
+[VulkanInstanceService][Error] (vendors/emeraude-engine/src/Vulkan/Instance.cpp `EmEn::Vulkan::Instance::preparePhysicalDevices`) Unable to enumerate the physical devices : VK_ERROR_INITIALIZATION_FAILED !
 [VulkanInstanceService][Fatal] (vendors/emeraude-engine/src/Vulkan/Instance.cpp `EmEn::Vulkan::Instance::onInitialize`) No physical device available !
-[Core][Fatal] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) VulkanInstanceService service failed to execute!
+[VulkanInstanceService][Info] (vendors/emeraude-engine/src/Vulkan/Instance.cpp `EmEn::Vulkan::Instance::onInitialize`) The Vulkan instance was released by the failed service itself (the loader is still open).
+```
+
+Native stacks of the latest report (minidumps, crashing thread; `?` = guessed by stack scanning):
+
+```
+EXCEPTION_ACCESS_VIOLATION_EXEC in the browser process
+ 0   ? + 0x000000007164ab24
+ 1 ? ntdll.dll + 0x000000000005432b
+ 2 ? ntdll.dll + 0x0000000000041352
+ 3 ? KERNELBASE.dll + 0x000000000003313e
+ 4 ? KERNELBASE.dll + 0x000000000005a48d
+ 5 ? KERNEL32.DLL + 0x0000000000022bcf
+ 6 ? libcef.dll!base::win::internal::ScopedHandleVerifier::CloseHandle(void*) [scoped_handle_verifier.cc:178]
+ 7 ? libcef.dll!partition_alloc::internal::StackTopRegistry::NotifyThreadDestroyed() [src/partition_alloc/stack/stack.cc:169]
+ 8 ? libcef.dll!base::win::HandleTraits::CloseHandle(void*) [scoped_handle.cc:38]
+ 9 ? libcef.dll!base::(anonymous namespace)::ThreadFunc(void*) [platform_thread_win.cc:131]
+10 ? ntdll.dll + 0x00000000000048dd
+11 ? KERNEL32.DLL + 0x00000000000154e8
+
+EXCEPTION_ACCESS_VIOLATION_READ in the browser process
+ 0   nvoglv64.dll + 0x0000000000963844
+ 1 ? kernel32.dll + 0x0000000000016b52
+ 2 ? nvoglv64.dll + 0x0000000000961a10
+ 3 ? ntdll.dll + 0x000000000000676f
+ 4 ? nvoglv64.dll + 0x0000000000c19570
+ 5 ? nvoglv64.dll + 0x0000000001fdbbcf
+ 6 ? nvoglv64.dll + 0x0000000000999fba
+ 7 ? nvoglv64.dll + 0x0000000001fdbbff
+ 8 ? nvoglv64.dll + 0x0000000001fdbbcf
+ 9 ? nvoglv64.dll + 0x0000000000c1afaa
+10 ? nvoglv64.dll + 0x0000000000ba51a5
+11 ? nvoglv64.dll + 0x0000000000ba62d6
 ```
 
 Archives:
 
-- 67 archive(s), in the downstream application's crash-report mirror.
+- 69 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## 8.0.3 status (checked 2026-10-21)

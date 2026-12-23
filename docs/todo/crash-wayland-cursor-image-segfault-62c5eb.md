@@ -21,15 +21,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 2 — per version: 8.0.4 ×2 |
-| Reports | 9 (first 2026-11-04, last 2026-11-17) |
-| Versions | 8.0.4 ×9 |
-| Platforms | linux ×9 |
-| OS | CachyOS ×7, Manjaro Linux ×2 |
-| GPU (selected) | NVIDIA GeForce RTX 3060 Ti (driver 620.70.06) ×7, AMD Radeon RX 6600 (RADV NAVI23) (driver 26.2.4) ×2 |
-| ANGLE backend | vulkan ×9 |
-| Died at milestone | ApplicationStarted ×9 |
-| Single-instance lock | Acquired ×9 |
+| Machines | 7 — per version: 8.0.4 ×5, 8.0.5 ×3 |
+| Reports | 16 (first 2026-11-04, last 2026-11-28) |
+| Versions | 8.0.4 ×13, 8.0.5 ×3 |
+| Platforms | linux ×16 |
+| OS | CachyOS ×10, Manjaro Linux ×2, Ubuntu 26.04.1 LTS ×2, Nobara Linux 44 (KDE Plasma Desktop Edition) ×1, Pop!_OS 24.04 LTS ×1 |
+| GPU (selected) | NVIDIA GeForce RTX 3060 Ti (driver 620.70.06) ×8, AMD Radeon RX 6600 (RADV NAVI23) (driver 26.2.4) ×2, AMD Radeon 890M (RADV STRIX1) (driver 26.0.8) ×1, AMD Radeon RX 7800 XT (RADV NAVI32) (driver 26.3.1) ×1, NVIDIA GeForce RTX 3060 Ti (driver 620.73.04) ×1, NVIDIA GeForce RTX 5070 Laptop GPU (driver 595.99.02) ×1, … (2 more) |
+| ANGLE backend | vulkan ×16 |
+| Died at milestone | ApplicationStarted ×16 |
+| Single-instance lock | Acquired ×16 |
 
 - **Cause (normalized):** `SIGSEGV / SEGV_MAPERR in the browser process: libwayland-client.so.0`
 - **Where:** `libwayland-client.so.0` (no symbols: a driver or a system library)
@@ -37,35 +37,45 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×9 `browser process, then the run died at ApplicationStarted`
+- ×16 `browser process, then the run died at ApplicationStarted`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
 ```
-[VulkanTransferManagerService][Info] (vendors/emeraude-engine/src/Vulkan/TransferManager.cpp `EmEn::Vulkan::TransferManager::releaseIdleStagingBuffers`) <n> staging buffer released (<n> MiB), <n> buffer and <n> image transfer operations kept.
-[WindowService][Info] (vendors/emeraude-engine/src/Window.cpp `EmEn::Window::monitorConfigurationChanged`) New monitor removed from the configuration ! (×2)
-[WindowService][Error] (vendors/emeraude-engine/src/Window.cpp `EmEn::Window::getDesktopSize`) Unable to query the primary monitor ! (×5)
+[a line of the downstream application, redacted] (×3)
+[VulkanTransferManagerService][Info] (vendors/emeraude-engine/src/Vulkan/TransferManager.cpp `EmEn::Vulkan::TransferManager::releaseIdleStagingBuffers`) <n> staging buffers released (<n> MiB), <n> buffer and <n> image transfer operations kept.
+[a line of the downstream application, redacted] (×4)
 ```
 
 Native stacks of the latest report (minidumps, crashing thread; `?` = guessed by stack scanning):
 
 ```
 SIGSEGV / SEGV_MAPERR in the browser process
- 0   libwayland-client.so.0 + 0x0000000000005704
+ 0   libwayland-client.so.0 + 0x00000000000083a4
  1 ? libEmeraude.so.1!setCursorImage [dependencies/glfw/src/wl_window.c:1283]
  2 ? libEmeraude.so.1!handleEvents [dependencies/glfw/src/wl_window.c:1473]
- 3 ? libEmeraude.so.1!_glfwWaitEventsTimeoutWayland [dependencies/glfw/src/wl_window.c:2951]
- 4 ? libEmeraude.so.1!EmEn::Input::Manager::waitSystemEvents(double) const [src/Input/Manager.cpp:898]
- 5 ? libEmeraude.so.1!EmEn::Core::run() [src/Core.cpp:716]
- 6 ? <a frame of the downstream application>
- 7 ? libc.so.6 + 0x0000000000027d0d
- 8 ? ? + 0x00007fff5432915e
+ 3 ? libEmeraude.so.1!_glfwPollEventsWayland [dependencies/glfw/src/wl_window.c:2941]
+ 4 ? libEmeraude.so.1!std::_Function_handler<void (), EmEn::PlatformSpecific::Desktop::Dialog::OpenFile::execute(EmEn::Window&, bool)::{lambda()#<n>}>::_M_invoke(std::_Any_data const [std_function.h:290]
+ 5 ? libEmeraude.so.1!EmEn::PlatformSpecific::executeCommandPumpingEvents(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, int&, std::function< [src/PlatformSpecific/Helpers.linux.cpp:185]
+ 6 ? libEmeraude.so.1!EmEn::PlatformSpecific::Desktop::Dialog::OpenFile::execute(EmEn::Window&, bool) [src/PlatformSpecific/Desktop/Dialog/OpenFile.linux.cpp:151]
+ 7 ? <a frame of the downstream application>
+ 8 ? <a frame of the downstream application>
+ 9 ? <a frame of the downstream application>
+10 ? <a frame of the downstream application>
+11 ? <a frame of the downstream application>
 ```
 
 Archives:
 
-- 9 archive(s), in the downstream application's crash-report mirror.
+- 16 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
+
+## Other signatures of this cause (merged 2026-12-23)
+
+- **Same cause:** `29c926b6bc352010` — 1 machine(s), 8.0.4: the same defect, another crash point
+- **Same cause:** `26e6cf1aed10d716` — 1 machine(s), 8.0.7: the same defect, another crash point
+- **Same cause:** `146353e1c1fb8172` — 1 machine(s), 8.0.5: the same defect, another crash point
+
 
 ## Triage (2026-11-10)
 

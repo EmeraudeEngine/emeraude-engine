@@ -21,15 +21,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 3 — per version: 8.0.4 ×3 |
-| Reports | 3 (first 2026-11-06, last 2026-11-14) |
-| Versions | 8.0.4 ×3 |
-| Platforms | windows ×3 |
-| OS | Windows 10 Home ×1, Windows 10 Pro ×1, Windows 11 Pro ×1 |
-| GPU (selected) | Intel(R) UHD Graphics 770 (driver 101.6129) ×1, NVIDIA GeForce RTX 3060 (driver 610.62) ×1, unknown ×1 |
-| ANGLE backend | d3d11 ×3 |
-| Died at milestone | ApplicationStarted ×2, CoreStarted ×1 |
-| Single-instance lock | Acquired ×3 |
+| Machines | 6 — per version: 8.0.4 ×3, 8.0.5 ×2, 8.0.7 ×1 |
+| Reports | 9 (first 2026-11-06, last 2026-12-21) |
+| Versions | 8.0.7 ×4, 8.0.4 ×3, 8.0.5 ×2 |
+| Platforms | windows ×9 |
+| OS | Windows 11 Pro ×6, Windows 10 Home ×1, Windows 10 Pro ×1, Windows 11 Home ×1 |
+| GPU (selected) | NVIDIA GeForce RTX 3070 Ti Laptop GPU (driver 621.47) ×4, Intel(R) UHD Graphics 770 (driver 101.6129) ×1, NVIDIA GeForce GTX 1060 (driver 566.36) ×1, NVIDIA GeForce RTX 3060 (driver 610.62) ×1, NVIDIA GeForce RTX 3080 (driver 616.92) ×1, unknown ×1 |
+| ANGLE backend | d3d11 ×9 |
+| Died at milestone | ApplicationStarted ×8, CoreStarted ×1 |
+| Single-instance lock | Acquired ×9 |
 
 - **Cause (normalized):** `EXCEPTION_ACCESS_VIOLATION_READ in the browser process: nvoglv64.dll`
 - **Where:** `nvoglv64.dll` (no symbols: a driver or a system library)
@@ -37,38 +37,43 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×2 `browser process, then the run died at ApplicationStarted`
+- ×8 `browser process, then the run died at ApplicationStarted`
 - ×1 `browser process, then the run died at CoreStarted`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
 ```
-[SystemNotificationService][Info] (vendors/emeraude-engine/src/SystemNotification.cpp `EmEn::SystemNotification::onInitialize`) System notification service initialized.
-[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) SystemNotificationService service up!
-[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) OverlayManagerService service up!
-[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) SceneManagerService service up!
-[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) Engine at core level initialized ! Now initialization at the application level ...
-[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::run`) Engine at application level initialized !
-[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::updateNoScenePacing`) Without an active scene, the Continuous rendering loop is paced at <n> Hz (by the present itself when it blocks).
-[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::run`) Core level execution started !
+[VulkanSwapChain][Error] (vendors/emeraude-engine/src/Vulkan/SwapChain.cpp `EmEn::Vulkan::SwapChain::createFramebuffer`) Unable to create the swap-chain images !
+[VulkanSwapChain][Error] (vendors/emeraude-engine/src/Vulkan/SwapChain.cpp `EmEn::Vulkan::SwapChain::recreate`) Unable to complete the framebuffer !
+[VulkanDeviceMemory][Error] (vendors/emeraude-engine/src/Vulkan/DeviceMemory.cpp `EmEn::Vulkan::DeviceMemory::createOnHardware`) Unable to allocate <n> bytes (alignment:<n> bytes) in the device memory <n> : VK_ERROR_OUT_OF_DEVICE_MEMORY !
+[VulkanImage][Error] (vendors/emeraude-engine/src/Vulkan/Image.cpp `EmEn::Vulkan::Image::importFromWin32Handle`) Unable to import the external D3D11 texture memory (handle @@00000000000011D0) !
+[a line of the downstream application, redacted]
+[VulkanDeviceMemory][Error] (vendors/emeraude-engine/src/Vulkan/DeviceMemory.cpp `EmEn::Vulkan::DeviceMemory::createOnHardware`) Unable to allocate <n> bytes (alignment:<n> bytes) in the device memory <n> : VK_ERROR_OUT_OF_DEVICE_MEMORY !
+[VulkanImage][Error] (vendors/emeraude-engine/src/Vulkan/Image.cpp `EmEn::Vulkan::Image::importFromWin32Handle`) Unable to import the external D3D11 texture memory (handle @@00000000000011D0) !
+[a line of the downstream application, redacted]
 ```
 
 Native stacks of the latest report (minidumps, crashing thread; `?` = guessed by stack scanning):
 
 ```
 EXCEPTION_ACCESS_VIOLATION_READ in the browser process
- 0   nvoglv64.dll + 0x0000000000cb7b30
- 1 ? ntdll.dll + 0x000000000002b44c
- 2 ? nvoglv64.dll + 0x0000000000c49b2b
- 3 ? nvoglv64.dll + 0x0000000000c48ed9
- 4 ? nvoglv64.dll + 0x0000000000c7c008
- 5 ? KERNELBASE.dll + 0x000000000005f212
- 6 ? nvoglv64.dll + 0x0000000000c7b14b
+ 0   nvoglv64.dll + 0x0000000000e0b2af
+ 1 ? nvoglv64.dll + 0x0000000000dc9d32
+ 2 ? nvoglv64.dll + 0x0000000000dc9d32
+ 3 ? nvoglv64.dll + 0x0000000000dc6be4
+ 4 ? nvoglv64.dll + 0x0000000000dc9f62
+ 5 ? nvoglv64.dll + 0x0000000000dc8dd2
+ 6 ? nvoglv64.dll + 0x0000000000dc8f40
+ 7 ? nvoglv64.dll + 0x0000000000dc8980
+ 8 ? nvoglv64.dll + 0x0000000000e15f62
+ 9 ? nvoglv64.dll + 0x0000000000e041e0
+10 ? nvoglv64.dll + 0x0000000000dfd3b9
+11 ? nvoglv64.dll + 0x00000000010b4cf7
 ```
 
 Archives:
 
-- 3 archive(s), in the downstream application's crash-report mirror.
+- 9 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-11-10)

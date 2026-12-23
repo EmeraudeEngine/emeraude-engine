@@ -22,15 +22,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 8 — per version: 8.0.2 ×1, 8.0.3 ×2, 8.0.4 ×5 |
-| Reports | 8 (first 2026-10-15, last 2026-11-19) |
-| Versions | 8.0.4 ×5, 8.0.3 ×2, 8.0.2 ×1 |
-| Platforms | linux ×8 |
-| OS | Ubuntu 26.04.1 LTS ×3, Fedora Linux 44 (Workstation Edition) ×1, Pop!_OS 24.04 LTS ×1, SteamOS ×1, Ubuntu 24.04.4 LTS ×1, Ubuntu 25.10 ×1 |
-| GPU (selected) | unknown ×8 |
-| ANGLE backend | default ×6, vulkan ×2 |
-| Died at milestone | SessionOpened ×8 |
-| Single-instance lock | Acquired ×5, not recorded ×3 |
+| Machines | 15 — per version: 8.0.2 ×1, 8.0.3 ×3, 8.0.4 ×6, 8.0.5 ×5 |
+| Reports | 16 (first 2026-10-15, last 2026-12-11) |
+| Versions | 8.0.4 ×6, 8.0.5 ×6, 8.0.3 ×3, 8.0.2 ×1 |
+| Platforms | linux ×16 |
+| OS | Ubuntu 26.04.1 LTS ×4, Arch Linux ×2, Ubuntu 25.10 ×2, CachyOS ×1, Fedora Linux 44 (Workstation Edition) ×1, Fedora Linux 45 (Workstation Edition) ×1, … (5 more) |
+| GPU (selected) | unknown ×16 |
+| ANGLE backend | default ×14, vulkan ×2 |
+| Died at milestone | SessionOpened ×16 |
+| Single-instance lock | Acquired ×12, not recorded ×4 |
 
 - **Cause (normalized):** `died at SessionOpened on linux`
 - **Where:** no source location
@@ -38,29 +38,28 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×2 `CrashReporter: Requesting an upload URL for the crash report 'crash-report-<n>-<n>.zip' from 'https:<path>' (attempt <n>/<n>, ticket #<n>).`
-- ×2 `CrashReporter: Session token '<path>' written.`
+- ×3 `Application: Crash report question in 'english' (preferred language: 'en-US').`
+- ×3 `CrashReporter: Requesting an upload URL for the crash report 'crash-report-<n>-<n>.zip' from 'https:<path>' (attempt <n>/<n>, ticket #<n>).`
+- ×3 `CrashReporter: Session token '<path>' written.`
+- ×2 `no journal`
 - ×1 `Application: Crash report question in 'portuguese' (preferred language: 'pt-BR').`
+- ×1 `Application: The user declined to send the crash report, it stays at '<path>'.`
+- ×1 `NetAPIClientService: 'https:<path>' (ticket #<n>) answered HTTP <n> (<n> bytes).`
 - ×1 `NetAPIClientService: 'https:<path>' (ticket #<n>) failed: Unreachable.`
 - ×1 `VulkanInstanceService: Vulkan Video H.<n> encode extensions detected and enabled (hardware RushMaker path).`
-- ×1 `no journal`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
 ```
-[RendererService][Success] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) TextureCompressorService service up!
-[RendererService][Success] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) TextureCacheService service up!
-[IndexedVertexResource][Warning] (vendors/emeraude-engine/src/Graphics/Geometry/IndexedVertexResource.cpp `EmEn::Graphics::Geometry::IndexedVertexResource::createOnHardware`) The buffers are already in video memory ! Use processLogics() instead.
-[RendererService][Success] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) PostProcessorService service up!
-[RendererService][Warning] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) GraphicsExternalInputService service failed or disabled at startup!
-[RendererService][Warning] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) GraphicsRecorderService service failed or disabled at startup!
-[Network::TLSConnection][Error] (vendors/emeraude-engine/src/Tracer.cpp `EmEn::Tracer::earlySetup`) tunnelThroughProxy(), the proxy refused the tunnel (status <n>).
-[NetAPIClientService][Error] (vendors/emeraude-engine/src/Net/APIClient.cpp `EmEn::Net::APIClient::performRequest`) 'https:<path>' (ticket #<n>) failed: Unreachable.
+[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeBaseLevel`) ResourcesManagerService service up !
+[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeBaseLevel`) UserService service up !
+[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeBaseLevel`) *** Core level created ***
+[a line of the downstream application, redacted] (×5)
 ```
 
 Archives:
 
-- 8 archive(s), in the downstream application's crash-report mirror.
+- 16 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-10-21)

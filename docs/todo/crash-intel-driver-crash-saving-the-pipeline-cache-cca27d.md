@@ -21,15 +21,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 3 — per version: 8.0.4 ×2, 8.0.5 ×1 |
-| Reports | 11 (first 2026-11-09, last 2026-11-19) |
-| Versions | 8.0.4 ×8, 8.0.5 ×3 |
-| Platforms | windows ×11 |
-| OS | Windows 11 Home ×11 |
-| GPU (selected) | Intel(R) UHD Graphics 630 (driver 100.7925) ×6, Intel(R) UHD Graphics (driver 100.7926) ×3, Intel(R) UHD Graphics 620 (driver 100.7927) ×2 |
-| ANGLE backend | d3d11 ×11 |
-| Died at milestone | Stopping ×11 |
-| Single-instance lock | Acquired ×11 |
+| Machines | 17 — per version: 8.0.4 ×4, 8.0.5 ×11, 8.0.7 ×2 |
+| Reports | 66 (first 2026-11-09, last 2026-12-21) |
+| Versions | 8.0.5 ×46, 8.0.4 ×18, 8.0.7 ×2 |
+| Platforms | windows ×66 |
+| OS | Windows 10 Pro ×37, Windows 11 Home ×24, Windows 10 Home ×2, Windows 11 Pro ×2, Windows 10 Enterprise ×1 |
+| GPU (selected) | Intel(R) HD Graphics 530 (driver 100.8142) ×19, Intel(R) HD Graphics 510 (driver 100.8142) ×11, Intel(R) UHD Graphics 630 (driver 100.7925) ×8, Intel(R) UHD Graphics (driver 100.7926) ×7, Intel(R) UHD Graphics 630 (driver 100.7528) ×6, Intel(R) Iris(R) Plus Graphics (driver 100.7926) ×3, … (6 more) |
+| ANGLE backend | d3d11 ×66 |
+| Died at milestone | Stopping ×65, ApplicationStarted ×1 |
+| Single-instance lock | Acquired ×66 |
 
 - **Cause (normalized):** `EXCEPTION_ACCESS_VIOLATION_READ in the browser process: igvk64.dll`
 - **Where:** `igvk64.dll` (no symbols: a driver or a system library)
@@ -37,7 +37,8 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×11 `browser process, then the run died at Stopping`
+- ×65 `browser process, then the run died at Stopping`
+- ×1 `browser process, then the run died at ApplicationStarted`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
@@ -56,23 +57,23 @@ Native stacks of the latest report (minidumps, crashing thread; `?` = guessed by
 
 ```
 EXCEPTION_ACCESS_VIOLATION_READ in the browser process
- 0   igvk64.dll + 0x00000000008181be
- 1 ? igvk64.dll + 0x00000000006552b9
+ 0   igvk64.dll + 0x000000000082a35c
+ 1 ? igvk64.dll + 0x000000000065da62
  2 ? Emeraude.dll!_malloc_base(unsigned long long) [src/appcrt/heap/malloc_base.cpp:34]
- 3 ? ? + 0x000001f09bb5aef7
- 4 ? igvk64.dll + 0x0000000000653cbe
+ 3 ? ? + 0x0000025b904cdba7
+ 4 ? igvk64.dll + 0x000000000065c31e
  5 ? Emeraude.dll!std::vector<unsigned char,std::allocator<unsigned char> >::assign(const unsigned long long, unsigned char const&) [vector:1362]
- 6 ? Emeraude.dll!EmEn::Vulkan::(anonymous namespace)::readPipelineCacheData(VkDevice_T*, VkPipelineCache_T*, std::vector<unsigned char,std::allocator<unsigned char> >&) [vendors/emeraude-engine/src/Vulkan/Device.cpp:1320]
- 7 ? Emeraude.dll!EmEn::Vulkan::Device::getPipelineCacheData(std::vector<unsigned char,std::allocator<unsigned char> >&) const [vendors/emeraude-engine/src/Vulkan/Device.cpp:1392]
- 8 ? Emeraude.dll!EmEn::Graphics::Renderer::savePipelineCache() const [vendors/emeraude-engine/src/Graphics/Renderer.cpp:3910]
- 9 ? Emeraude.dll!EmEn::Graphics::Renderer::onTerminate() [vendors/emeraude-engine/src/Graphics/Renderer.cpp:1042]
-10 ? Emeraude.dll!EmEn::Core::terminate() [vendors/emeraude-engine/src/Core.cpp:2019]
-11 ? Emeraude.dll!EmEn::Core::run() [vendors/emeraude-engine/src/Core.cpp:823]
+ 6 ? Emeraude.dll!EmEn::Vulkan::(anonymous namespace)::readPipelineCacheData(VkDevice_T*, VkPipelineCache_T*, std::vector<unsigned char,std::allocator<unsigned char> >&) [vendors/emeraude-engine/src/Vulkan/Device.cpp:1328]
+ 7 ? Emeraude.dll!EmEn::Vulkan::Device::getPipelineCacheData(std::vector<unsigned char,std::allocator<unsigned char> >&) const [vendors/emeraude-engine/src/Vulkan/Device.cpp:1400]
+ 8 ? Emeraude.dll!EmEn::Graphics::Renderer::savePipelineCache() const [vendors/emeraude-engine/src/Graphics/Renderer.cpp:4658]
+ 9 ? Emeraude.dll!EmEn::Graphics::Renderer::onTerminate() [vendors/emeraude-engine/src/Graphics/Renderer.cpp:1099]
+10 ? Emeraude.dll!EmEn::Core::terminate() [vendors/emeraude-engine/src/Core.cpp:2284]
+11 ? Emeraude.dll!EmEn::Core::run() [vendors/emeraude-engine/src/Core.cpp:861]
 ```
 
 Archives:
 
-- 11 archive(s), in the downstream application's crash-report mirror.
+- 66 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-11-10)

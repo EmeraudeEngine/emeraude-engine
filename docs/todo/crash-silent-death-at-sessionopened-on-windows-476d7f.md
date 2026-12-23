@@ -22,15 +22,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 99 — per version: 8.0.2 ×46, 8.0.3 ×26, 8.0.4 ×24, 8.0.5 ×3 |
-| Reports | 147 (first 2026-10-15, last 2026-11-19) |
-| Versions | 8.0.2 ×80, 8.0.3 ×31, 8.0.4 ×30, 8.0.5 ×6 |
-| Platforms | windows ×147 |
-| OS | Windows 11 Home ×57, Windows 11 Pro ×50, Windows 10 Pro ×17, Windows 10 Home ×10, Windows 11 Home Single Language ×8, Windows 10 Home Single Language ×2, … (3 more) |
-| GPU (selected) | unknown ×147 |
-| ANGLE backend | d3d11 ×93, default ×54 |
-| Died at milestone | SessionOpened ×147 |
-| Single-instance lock | not recorded ×111, Acquired ×36 |
+| Machines | 132 — per version: 8.0.2 ×49, 8.0.3 ×31, 8.0.4 ×33, 8.0.5 ×17, 8.0.7 ×5 |
+| Reports | 198 (first 2026-10-15, last 2026-12-21) |
+| Versions | 8.0.2 ×89, 8.0.3 ×41, 8.0.4 ×39, 8.0.5 ×23, 8.0.7 ×6 |
+| Platforms | windows ×198 |
+| OS | Windows 11 Home ×82, Windows 11 Pro ×62, Windows 10 Pro ×24, Windows 10 Home ×14, Windows 11 Home Single Language ×9, Windows 10 Home Single Language ×2, … (3 more) |
+| GPU (selected) | unknown ×198 |
+| ANGLE backend | d3d11 ×132, default ×66 |
+| Died at milestone | SessionOpened ×198 |
+| Single-instance lock | not recorded ×130, Acquired ×68 |
 
 - **Cause (normalized):** `died at SessionOpened on windows`
 - **Where:** no source location
@@ -38,34 +38,31 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×40 `CrashReporter: Session token '<path>' written.`
-- ×22 `NetAPIClientService: 'https:<path>' (ticket #<n>) answered HTTP <n> (<n> bytes).`
-- ×15 `ShaderManagerService: The shader 'OverlayRenderingFragmentShader' (<n> bytes) loaded from binary cache !`
-- ×11 `RendererService: GraphicsRecorderService service failed or disabled at startup!`
-- ×8 `Application: [CEF-ACCEL] DirectComposition disabled (the windowed DevTools present path is incompatible with the process-wide shared-texture state).`
-- ×5 `Core: WindowService service up!`
-- ×5 `CrashReporter: Requesting an upload URL for the crash report 'crash-report-<n>-<n>.zip' from 'https:<path>' (attempt <n>/<n>, ticket #<n>).`
-- ×4 `Core: PlatformManagerService service up!`
-- ×4 `VulkanInstanceService: <n> physical device(s) found.`
-- ×4 `VulkanInstanceService: The physical device 'Intel(R) UHD Graphics <n>' is missing 'descriptorIndexing' feature !`
-- … 18 other(s), 29 report(s)
+- ×45 `CrashReporter: Session token '<path>' written.`
+- ×26 `NetAPIClientService: 'https:<path>' (ticket #<n>) answered HTTP <n> (<n> bytes).`
+- ×18 `ShaderManagerService: The shader 'OverlayRenderingFragmentShader' (<n> bytes) loaded from binary cache !`
+- ×15 `RendererService: GraphicsRecorderService service failed or disabled at startup!`
+- ×11 `Core: PlatformManagerService service up!`
+- ×11 `Core: WindowService service up!`
+- ×10 `Application: [CEF-ACCEL] DirectComposition disabled (the windowed DevTools present path is incompatible with the process-wide shared-texture state).`
+- ×7 `Application: A request context preference has been changed !`
+- ×6 `CrashReporter: Requesting an upload URL for the crash report 'crash-report-<n>-<n>.zip' from 'https:<path>' (attempt <n>/<n>, ticket #<n>).`
+- ×6 `VulkanInstanceService: <n> physical device(s) found.`
+- … 25 other(s), 43 report(s)
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
 ```
-[RendererService][Success] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) VertexBufferFormatManagerService service up!
-[TextureCompressorService][Success] (vendors/emeraude-engine/src/Graphics/TextureCompressor.cpp `EmEn::Graphics::TextureCompressor::onInitialize`) BC7 encoder initialized.
-[RendererService][Success] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) TextureCompressorService service up!
-[RendererService][Success] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) TextureCacheService service up!
-[IndexedVertexResource][Warning] (vendors/emeraude-engine/src/Graphics/Geometry/IndexedVertexResource.cpp `EmEn::Graphics::Geometry::IndexedVertexResource::createOnHardware`) The buffers are already in video memory ! Use processLogics() instead.
-[RendererService][Success] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) PostProcessorService service up!
-[RendererService][Warning] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) GraphicsExternalInputService service failed or disabled at startup!
-[RendererService][Warning] (vendors/emeraude-engine/src/Graphics/Renderer.cpp `EmEn::Graphics::Renderer::initializeSubServices`) GraphicsRecorderService service failed or disabled at startup!
+[a line of the downstream application, redacted] (×4)
+[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) PlatformManagerService service up!
+[VulkanInstanceService][Info] (vendors/emeraude-engine/src/Vulkan/Instance.cpp `EmEn::Vulkan::Instance::preparePhysicalDevices`) <n> physical device(s) found.
+[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) VulkanInstanceService service up!
+[Core][Success] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) WindowService service up!
 ```
 
 Archives:
 
-- 147 archive(s), in the downstream application's crash-report mirror.
+- 198 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-10-21)

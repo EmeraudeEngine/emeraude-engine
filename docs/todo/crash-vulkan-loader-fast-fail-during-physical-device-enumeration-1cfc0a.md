@@ -35,15 +35,15 @@ turn into a startup refusal).
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 1 — per version: 8.0.5 ×1 |
-| Reports | 7 (first 2026-11-17, last 2026-11-18) |
-| Versions | 8.0.5 ×7 |
-| Platforms | windows ×7 |
-| OS | Windows 11 Home ×7 |
-| GPU (selected) | unknown ×7 |
-| ANGLE backend | d3d11 ×7 |
-| Died at milestone | SessionOpened ×7 |
-| Single-instance lock | Acquired ×7 |
+| Machines | 3 — per version: 8.0.5 ×3 |
+| Reports | 16 (first 2026-11-17, last 2026-12-11) |
+| Versions | 8.0.5 ×16 |
+| Platforms | windows ×16 |
+| OS | Windows 11 Home ×14, Windows 11 Pro ×2 |
+| GPU (selected) | unknown ×16 |
+| ANGLE backend | d3d11 ×16 |
+| Died at milestone | SessionOpened ×16 |
+| Single-instance lock | Acquired ×16 |
 
 - **Cause (normalized):** `EXCEPTION_STACK_BUFFER_OVERRUN / FAST_FAIL_FATAL_APP_EXIT in the browser process: vulkan-1.dll`
 - **Where:** `vulkan-1.dll` (no symbols: a driver or a system library)
@@ -51,7 +51,7 @@ turn into a startup refusal).
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×7 `browser process, then the run died at SessionOpened`
+- ×16 `browser process, then the run died at SessionOpened`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
@@ -82,7 +82,7 @@ EXCEPTION_STACK_BUFFER_OVERRUN / FAST_FAIL_FATAL_APP_EXIT in the browser process
 
 Archives:
 
-- 7 archive(s), in the downstream application's crash-report mirror.
+- 16 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Audit (2026-12-19, Windows)

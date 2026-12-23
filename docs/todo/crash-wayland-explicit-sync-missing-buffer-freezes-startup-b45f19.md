@@ -51,15 +51,15 @@ pre-fix release (its Breakpad symbols hold neither `Window::refuseDispatchOnLost
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 2 — per version: 8.0.5 ×2 |
-| Reports | 3 (first 2026-11-17, last 2026-11-18) |
-| Versions | 8.0.5 ×3 |
-| Platforms | linux ×3 |
-| OS | Arch Linux ×2, Zorin OS 18.1 ×1 |
-| GPU (selected) | AMD Radeon RX 6900 XT (RADV NAVI21) (driver 26.2.7) ×2, NVIDIA GeForce GTX 960 (driver 580.178.04) ×1 |
-| ANGLE backend | vulkan ×3 |
-| Died at milestone | ApplicationStarted ×3 |
-| Single-instance lock | Acquired ×3 |
+| Machines | 40 — per version: 8.0.5 ×32, 8.0.6 ×1, 8.0.7 ×8 |
+| Reports | 55 (first 2026-11-17, last 2026-12-22) |
+| Versions | 8.0.5 ×38, 8.0.7 ×16, 8.0.6 ×1 |
+| Platforms | linux ×55 |
+| OS | Ubuntu 26.04.1 LTS ×22, CachyOS ×11, Arch Linux ×8, Pop!_OS 24.04 LTS ×4, EndeavourOS ×2, Bazzite ×1, … (7 more) |
+| GPU (selected) | NVIDIA GeForce RTX 3060 Laptop GPU (driver 620.73.04) ×6, AMD Radeon RX 6600 XT (RADV NAVI23) (driver 26.2.6) ×2, AMD Radeon RX 6900 XT (RADV NAVI21) (driver 26.2.7) ×2, Intel(R) Iris(R) Xe Graphics (ADL GT2) (driver 26.0.8) ×2, Intel(R) Iris(R) Xe Graphics (TGL GT2) (driver 26.2.4) ×2, Intel(R) UHD Graphics 620 (KBL GT2) (driver 25.2.8) ×2, … (37 more) |
+| ANGLE backend | vulkan ×54, gl ×1 |
+| Died at milestone | ApplicationStarted ×43, QuitRequested ×7, Stopping ×5 |
+| Single-instance lock | Acquired ×55 |
 
 - **Cause (normalized):** `main loop frozen at ApplicationStarted on linux`
 - **Where:** no source location
@@ -67,21 +67,34 @@ pre-fix release (its Breakpad symbols hold neither `Window::refuseDispatchOnLost
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×2 `Wayland: libwayland: wp_linux_drm_syncobj_surface_v1#<n>: error <n>: Missing buffer`
-- ×1 `Time::Elapsed::PrintScopeRealTime: logicsTask : <n> ms`
+- ×15 `CrashReporter: The main loop has not cycled for <n> s (milestone 'ApplicationStarted').`
+- ×7 `VulkanQueue: Unable to present an image : VK_ERROR_SURFACE_LOST_KHR !`
+- ×5 `GLFW: Wayland: Failed to encode keysym as UTF-<n> (errno:<n>)`
+- ×4 `Wayland: libwayland: wp_linux_drm_syncobj_surface_v1#<n>: error <n>: Missing buffer`
+- ×3 `Core: Stop requested by the window system (close request).`
+- ×3 `UIManagerService: Unable to show a system notification !`
+- ×3 `Wayland: libwayland: wp_linux_drm_syncobj_surface_v1#<n>: error <n>: Release or Acquire point set but no buffer attached`
+- ×2 `Application: Core updated the application surface.`
+- ×2 `Core: *** Core level terminated ***`
+- ×2 `Time::Elapsed::PrintScopeRealTime: logicsTask : <n> ms`
+- … 7 other(s), 9 report(s)
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
 ```
-[VulkanTransferManagerService][Info] (vendors/emeraude-engine/src/Vulkan/TransferManager.cpp `EmEn::Vulkan::TransferManager::releaseIdleStagingBuffers`) <n> staging buffers released (<n> MiB), <n> buffer and <n> image transfer operations kept. (×5)
-[VulkanTransferManagerService][Info] (vendors/emeraude-engine/src/Vulkan/TransferManager.cpp `EmEn::Vulkan::TransferManager::releaseIdleStagingBuffers`) <n> staging buffer released (<n> MiB), <n> buffer and <n> image transfer operations kept.
-[Wayland][Error] (vendors/emeraude-engine/src/Window.linux.cpp `{anonymous}::waylandLogHandler`) libwayland: wp_linux_drm_syncobj_surface_v1#<n>: error <n>: Missing buffer
-[a line of the downstream application, redacted]
+[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::onNotification`) Stop requested by the window system (close request).
+[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::proceedStop`) ************************************************************** Engine is about to stop (User exit code: <n>) ! **************************************************************
+[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::onNotification`) Stop requested by the window system (close request).
+[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::proceedStop`) ************************************************************** Engine is about to stop (User exit code: <n>) ! **************************************************************
+[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::onNotification`) Stop requested by the window system (close request).
+[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::proceedStop`) ************************************************************** Engine is about to stop (User exit code: <n>) ! **************************************************************
+[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::onNotification`) Stop requested by the window system (close request).
+[Core][Info] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::proceedStop`) ************************************************************** Engine is about to stop (User exit code: <n>) ! **************************************************************
 ```
 
 Archives:
 
-- 3 archive(s), in the downstream application's crash-report mirror.
+- 55 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## What remains

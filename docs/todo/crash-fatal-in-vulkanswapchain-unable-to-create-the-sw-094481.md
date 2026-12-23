@@ -22,15 +22,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 3 — per version: 8.0.2 ×2, 8.0.3 ×1 |
-| Reports | 3 (first 2026-10-17, last 2026-10-27) |
-| Versions | 8.0.2 ×2, 8.0.3 ×1 |
-| Platforms | windows ×3 |
-| OS | Windows 10 Pro ×2, Windows 11 Home ×1 |
-| GPU (selected) | AMD Radeon RX 6700 XT (driver 2.0.353) ×1, AMD Radeon RX 6800 XT (driver 2.0.353) ×1, Intel(R) Iris(R) Xe Graphics (driver 101.7080) ×1 |
-| ANGLE backend | d3d11 ×3 |
-| Died at milestone | Stopping ×3 |
-| Single-instance lock | not recorded ×3 |
+| Machines | 4 — per version: 8.0.2 ×2, 8.0.3 ×2 |
+| Reports | 4 (first 2026-10-17, last 2026-11-20) |
+| Versions | 8.0.2 ×2, 8.0.3 ×2 |
+| Platforms | windows ×4 |
+| OS | Windows 10 Pro ×2, Windows 11 Home ×1, Windows 11 Pro ×1 |
+| GPU (selected) | AMD Radeon RX 6700 XT (driver 2.0.353) ×1, AMD Radeon RX 6800 XT (driver 2.0.353) ×1, AMD Radeon RX 7600 (driver 2.0.416) ×1, Intel(R) Iris(R) Xe Graphics (driver 101.7080) ×1 |
+| ANGLE backend | d3d11 ×4 |
+| Died at milestone | Stopping ×4 |
+| Single-instance lock | not recorded ×4 |
 
 - **Cause (normalized):** `VulkanSwapChain: Unable to create the swap-chain : VK_ERROR_DEVICE_LOST !`
 - **Where:** `vendors/emeraude-engine/src/Vulkan/SwapChain.cpp` — `EmEn::Vulkan::SwapChain::createBaseSwapChain`
@@ -38,22 +38,20 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×3 `died at Stopping`
+- ×4 `died at Stopping`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
 ```
-[GLFW][Error] Win32: Failed to query display settings (errno:<n>)
-[GLFW][Error] Win32: Failed to query monitor DPI (errno:<n>)
-[WindowService][Info] (vendors/emeraude-engine/src/Window.cpp `EmEn::Window::monitorConfigurationChanged`) New monitor removed from the configuration !
-[WindowService][Error] (vendors/emeraude-engine/src/Window.cpp `EmEn::Window::getDesktopSize`) Unable to query the primary monitor ! (×3)
+[WindowService][Error] (vendors/emeraude-engine/src/Window.cpp `EmEn::Window::getDesktopSize`) Unable to query the primary monitor ! (×5)
+[WindowService][Info] (vendors/emeraude-engine/src/Window.cpp `EmEn::Window::monitorConfigurationChanged`) New monitor added to the configuration !
 [VulkanSwapChain][Fatal] (vendors/emeraude-engine/src/Vulkan/SwapChain.cpp `EmEn::Vulkan::SwapChain::createBaseSwapChain`) Unable to create the swap-chain : VK_ERROR_DEVICE_LOST !
 [VulkanSwapChain][Error] (vendors/emeraude-engine/src/Vulkan/SwapChain.cpp `EmEn::Vulkan::SwapChain::recreate`) Unable to recreate the base of the swap-chain !
 ```
 
 Archives:
 
-- 3 archive(s), in the downstream application's crash-report mirror.
+- 4 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-10-21)

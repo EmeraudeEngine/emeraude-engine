@@ -22,15 +22,15 @@ needs: [crash-reports]
 <!-- crash-reports:begin -->
 | | |
 |---|---|
-| Machines | 74 — per version: 8.0.2 ×72, 8.0.4 ×2 |
-| Reports | 251 (first 2026-10-15, last 2026-11-17) |
-| Versions | 8.0.2 ×248, 8.0.4 ×3 |
-| Platforms | windows ×251 |
-| OS | Windows 10 Pro ×97, Windows 11 Pro ×65, Windows 10 Home ×52, Windows 11 Home ×11, Windows 10 Home Single Language ×10, Windows 10 Enterprise ×9, … (4 more) |
-| GPU (selected) | unknown ×251 |
-| ANGLE backend | d3d11 ×251 |
-| Died at milestone | SessionOpened ×251 |
-| Single-instance lock | not recorded ×248, Acquired ×3 |
+| Machines | 80 — per version: 8.0.2 ×74, 8.0.4 ×2, 8.0.5 ×2, 8.0.7 ×2 |
+| Reports | 263 (first 2026-10-15, last 2026-12-19) |
+| Versions | 8.0.2 ×254, 8.0.4 ×3, 8.0.5 ×3, 8.0.7 ×3 |
+| Platforms | windows ×262, linux ×1 |
+| OS | Windows 10 Pro ×101, Windows 11 Pro ×66, Windows 10 Home ×54, Windows 11 Home ×15, Windows 10 Home Single Language ×10, Windows 10 Enterprise ×9, … (5 more) |
+| GPU (selected) | unknown ×263 |
+| ANGLE backend | d3d11 ×262, vulkan ×1 |
+| Died at milestone | SessionOpened ×263 |
+| Single-instance lock | not recorded ×254, Acquired ×9 |
 
 - **Cause (normalized):** `VulkanInstanceService: Incompatible driver !`
 - **Where:** `vendors/emeraude-engine/src/Vulkan/Instance.cpp` — `EmEn::Vulkan::Instance::onInitialize`
@@ -38,7 +38,7 @@ needs: [crash-reports]
 
 Last error before the death (else the last trace), by number of reports:
 
-- ×251 `died at SessionOpened`
+- ×263 `died at SessionOpened`
 
 Traces of the main journal (normalized, latest report; around the Fatal trace when there is one):
 
@@ -49,9 +49,41 @@ Traces of the main journal (normalized, latest report; around the Fatal trace wh
 [Core][Fatal] (vendors/emeraude-engine/src/Core.cpp `EmEn::Core::initializeCoreLevel`) VulkanInstanceService service failed to execute!
 ```
 
+Native stacks of the latest report (minidumps, crashing thread; `?` = guessed by stack scanning):
+
+```
+EXCEPTION_ACCESS_VIOLATION_EXEC in the browser process
+ 0   ? + 0x0000000056a2007c
+ 1 ? ntdll.dll + 0x000000000005f3b4
+ 2 ? ntdll.dll + 0x0000000000017497
+ 3 ? KERNELBASE.dll + 0x000000000002ec44
+ 4 ? KERNELBASE.dll + 0x000000000006a78d
+ 5 ? KERNEL32.DLL + 0x0000000000024e7f
+ 6 ? libcef.dll!base::win::internal::ScopedHandleVerifier::CloseHandle(void*) [scoped_handle_verifier.cc:178]
+ 7 ? libcef.dll!partition_alloc::internal::StackTopRegistry::NotifyThreadDestroyed() [src/partition_alloc/stack/stack.cc:169]
+ 8 ? libcef.dll!base::win::HandleTraits::CloseHandle(void*) [scoped_handle.cc:38]
+ 9 ? libcef.dll!base::(anonymous namespace)::ThreadFunc(void*) [platform_thread_win.cc:131]
+10 ? ntdll.dll + 0x000000000004ec6d
+11 ? KERNEL32.DLL + 0x000000000001712c
+
+EXCEPTION_ACCESS_VIOLATION_READ in the browser process
+ 0   nvoglv64.dll + 0x00000000009daf14
+ 1 ? nvoglv64.dll + 0x0000000001b888cf
+ 2 ? nvoglv64.dll + 0x0000000000a52190
+ 3 ? nvoglv64.dll + 0x0000000001b888cf
+ 4 ? nvoglv64.dll + 0x0000000001b888af
+ 5 ? nvoglv64.dll + 0x00000000009db00b
+ 6 ? nvoglv64.dll + 0x0000000001b888af
+ 7 ? nvoglv64.dll + 0x0000000000a51671
+ 8 ? nvoglv64.dll + 0x0000000001b888af
+ 9 ? nvoglv64.dll + 0x0000000001b8887f
+10 ? nvoglv64.dll + 0x0000000001b888af
+11 ? nvoglv64.dll + 0x00000000009db531
+```
+
 Archives:
 
-- 251 archive(s), in the downstream application's crash-report mirror.
+- 263 archive(s), in the downstream application's crash-report mirror.
 <!-- crash-reports:end -->
 
 ## Triage (2026-10-21)
