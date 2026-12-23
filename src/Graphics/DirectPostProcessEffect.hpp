@@ -39,6 +39,7 @@
 namespace EmEn::Graphics
 {
 	class MergedPostProcessEffect;
+	class ShaderEffect;
 
 	/**
 	 * @brief An effect of the FINAL image, after the tone mapping: what a camera (lens effects) or a scene's stack (display effects)
@@ -92,6 +93,42 @@ namespace EmEn::Graphics
 			asMerged () const noexcept
 			{
 				return nullptr;
+			}
+
+			/**
+			 * @brief Returns the effect written in a GLSL file this is, nullptr for a C++ one.
+			 * @return const ShaderEffect *
+			 */
+			[[nodiscard]]
+			virtual
+			const ShaderEffect *
+			asShaderEffect () const noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @brief Returns whether this effect reads the depth of the scene.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			requiresDepth () const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Returns whether this effect reads the normals of the scene.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			requiresNormals () const noexcept
+			{
+				return false;
 			}
 
 		protected:

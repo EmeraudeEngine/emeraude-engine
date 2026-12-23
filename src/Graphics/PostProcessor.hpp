@@ -43,11 +43,17 @@
 /* Local inclusions for usages. */
 #include "DirectPostProcessEffect.hpp"
 #include "MergedPostProcessEffect.hpp"
+#include "ShaderEffectResource.hpp"
 #include "StaticVector.hpp"
 
 namespace EmEn
 {
 	class PrimaryServices;
+
+	namespace Base
+	{
+		class TaskGroup;
+	}
 
 	namespace Vulkan
 	{
@@ -82,6 +88,7 @@ namespace EmEn
 		class OverflowCensus;
 		class PostProcessStack;
 		class Renderer;
+		class ShaderEffect;
 
 		namespace Geometry
 		{
@@ -149,7 +156,12 @@ namespace EmEn::Graphics
 			/** @brief The binding of the merged effects' values in the final pass's descriptor set. */
 			static constexpr uint32_t EffectValuesBinding{4};
 
-			/** @brief The most effects merged in one image. */
+			/** @brief The bindings an effect written in a file can read: the depth, the normals, the view (ViewReconstructionGLSL). */
+			static constexpr uint32_t DepthBinding{1};
+			static constexpr uint32_t NormalsBinding{2};
+			static constexpr uint32_t ViewBinding{5};
+
+			/** @brief The most display and lens effects drawn in one image. */
 			static constexpr uint32_t MaxMergedEffects{32};
 
 			/**
@@ -457,11 +469,12 @@ namespace EmEn::Graphics
 			 * pass as long as they work on the pixel the ones before them left. An effect that reads the image itself in place of
 			 * that pixel (MergedPostProcessEffect::overrideFragmentFetching()) starts a new pass, and reads the result of the
 			 * previous one: merged, it erased it. Each pass but the last goes to a working image, made when it is first needed and
-			 * retired when it no longer is.
+			 * retired when it no longer is. An effect written in a file (ShaderEffect) always has a pass of its own.
 			 * @param commandBuffer A reference to the active command buffer.
 			 * @param effects The effects, in order. ⚠️ They must stay alive as long as the GPU uses the frame.
+			 * @param frameView The view of the frame, for the effects that read the depth. nullptr without a scene.
 			 */
-			void prepareDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const DirectEffectList & effects) noexcept;
+			void prepareDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const DirectEffectList & effects, const FrameView * frameView) noexcept;
 
 			/**
 			 * @brief RENDER THREAD. Draws the last pass of the display and lens effects as a fullscreen quad, or the image unchanged.
@@ -528,7 +541,18 @@ namespace EmEn::Graphics
 			{
 				uint32_t firstEffect{0};
 				uint32_t effectCount{0};
+				bool isShaderEffect{false}; ///< firstEffect is then a place in m_frameShaderEffects, and the pass has this one only.
 			};
+
+			/** @brief An effect written in a file, as it is at one frame. */
+			struct ShaderEffectEntry
+			{
+				std::shared_ptr< const ShaderEffectResource > resource;
+				std::shared_ptr< const ShaderEffectResource::Content > source; ///< The version that compiled.
+				std::array< uint32_t, ShaderEffectResource::MaxParameterWords > values{};
+			};
+
+			static_assert(sizeof(ShaderEffectEntry::values) <= sizeof(MergedEffectValues), "The values of a file effect must fit in the region of a pass.");
 
 			/** @brief The working images: a pass reads one and writes the other. */
 			static constexpr size_t WorkingImageCount{2};
@@ -537,10 +561,32 @@ namespace EmEn::Graphics
 			static constexpr uint32_t WorkingImagesIdleLimit{600};
 
 			/**
-			 * @brief Captures the enabled effects of the frame in m_frameEffects.
+			 * @brief Captures the enabled effects of the frame, and distributes them in passes (m_framePasses).
 			 * @param effects The effects, in order.
 			 */
 			void captureDirectEffects (const DirectEffectList & effects) noexcept;
+
+			/**
+			 * @brief Captures an effect written in a file, when it can be drawn.
+			 * @param effect The effect.
+			 * @return bool False when it is not drawn at this frame: loading, never compiled yet, or without what it requires.
+			 */
+			bool captureShaderEffect (const ShaderEffect & effect) noexcept;
+
+			/**
+			 * @brief Starts the compilation of a new version of an effect file on the thread pool, if there is one.
+			 * @param resource The effect file, loaded.
+			 */
+			void buildShaderEffect (const std::shared_ptr< ShaderEffectResource > & resource) noexcept;
+
+			/**
+			 * @brief Gives the depth, the normals and the view to the descriptor set of a pass that draws an effect file.
+			 * @param pass The pass.
+			 * @param descriptorSet The set the pass binds.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool writeShaderEffectInputs (const DirectPass & pass, const Vulkan::DescriptorSet & descriptorSet) const noexcept;
 
 			/**
 			 * @brief Writes the values of the effects of a pass in its region of the frame's buffer.
@@ -666,6 +712,8 @@ namespace EmEn::Graphics
 			std::array< std::unique_ptr< IntermediateRenderTarget >, WorkingImageCount > m_workingImages;
 			/* The effects of the frame and their state, captured once by prepareDirectPostProcessEffects(). */
 			Base::StaticVector< MergedEffectEntry, MaxMergedEffects > m_frameEffects;
+			Base::StaticVector< ShaderEffectEntry, MaxMergedEffects > m_frameShaderEffects;
+			Base::StaticVector< DirectPass, MaxMergedEffects > m_framePasses;
 			/* What the final pass draws, and what it binds (owned by m_descriptorSets or m_workingDescriptorSets). */
 			DirectPass m_finalPass;
 			const Vulkan::DescriptorSet * m_finalDescriptorSet{nullptr};
@@ -702,5 +750,8 @@ namespace EmEn::Graphics
 			bool m_workingPassFailureTraced{false};
 			/** @brief Whether a temporal discontinuity marks the frame (setFrameTemporalDiscontinuity()). */
 			bool m_frameTemporalDiscontinuity{false};
+			/* The compilations of the effect files. LAST: destroyed first, it stops and waits for them. Made by onInitialize(),
+			 * a group that was stopped admits nothing more. */
+			std::unique_ptr< Base::TaskGroup > m_shaderEffectBuilds;
 	};
 }

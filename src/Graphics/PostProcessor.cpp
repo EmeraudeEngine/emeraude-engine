@@ -37,6 +37,7 @@
 #include <iterator>
 #include <limits>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <utility>
 
@@ -77,7 +78,10 @@
 #include "SeaImmersion.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
+#include "ShaderEffect.hpp"
+#include "ShaderEffectResource.hpp"
 #include "StaticVector.hpp"
+#include "ThreadPool.hpp"
 #include "Tracer.hpp"
 #include "VertexFactory/ShapeGenerator.hpp"
 #include "ViewMatricesInterface.hpp"
@@ -779,6 +783,8 @@ namespace EmEn::Graphics
 			return false;
 		}
 
+		m_shaderEffectBuilds = std::make_unique< Base::TaskGroup >();
+
 		return true;
 	}
 
@@ -791,7 +797,12 @@ namespace EmEn::Graphics
 			m_overflowCensus.reset();
 		}
 
+		/* The compilations use the services that stop after this one. */
+		m_shaderEffectBuilds.reset();
+
 		m_finalDescriptorSet = nullptr;
+		m_framePasses.clear();
+		m_frameShaderEffects.clear();
 		m_frameEffects.clear();
 		m_workingDescriptorSets.clear();
 		m_descriptorSets.clear();
@@ -1012,6 +1023,18 @@ namespace EmEn::Graphics
 			for ( auto & descriptorSet : m_descriptorSets )
 			{
 				m_renderer.deferredDestructor().retireObject(std::move(descriptorSet));
+			}
+
+			/* ⚠️ The sets of the next passes too: one that drew an effect file keeps the depth and the normals of the previous
+			 * grab pass, even bound for an effect that reads neither. They are made again when a pass needs them. */
+			for ( auto & descriptorSets : m_workingDescriptorSets )
+			{
+				for ( auto & descriptorSet : descriptorSets )
+				{
+					m_renderer.deferredDestructor().retireObject(std::move(descriptorSet));
+				}
+
+				descriptorSets.clear();
 			}
 
 			m_descriptorSets.clear();
@@ -2318,33 +2341,182 @@ namespace EmEn::Graphics
 		bool overflow = false;
 
 		m_frameEffects.clear();
+		m_frameShaderEffects.clear();
+		m_framePasses.clear();
 
 		/* What the effects are at THIS frame: a program's key, its code and its values come from this one capture. */
 		for ( const auto & effect : effects )
 		{
-			const auto * merged = effect != nullptr && effect->isEnabled() ? effect->asMerged() : nullptr;
-
-			if ( merged == nullptr )
+			if ( effect == nullptr || !effect->isEnabled() )
 			{
 				continue;
 			}
 
-			if ( m_frameEffects.full() )
+			/* NOTE: One limit for both families: there is never more passes than effects, nor than regions of values. */
+			if ( m_frameEffects.size() + m_frameShaderEffects.size() >= MaxMergedEffects )
 			{
 				overflow = true;
 
 				break;
 			}
 
+			if ( const auto * shaderEffect = effect->asShaderEffect(); shaderEffect != nullptr )
+			{
+				if ( this->captureShaderEffect(*shaderEffect) )
+				{
+					m_framePasses.emplace_back(DirectPass{.firstEffect = static_cast< uint32_t >(m_frameShaderEffects.size()) - 1, .effectCount = 1, .isShaderEffect = true});
+				}
+
+				continue;
+			}
+
+			const auto * merged = effect->asMerged();
+
+			if ( merged == nullptr )
+			{
+				continue;
+			}
+
+			/* ⚠️ Every effect of a pass reads the SAME image. One that replaces the pixel by its own reading erased what the ones
+			 * before it had done, without an error: the lens styles lost the anti-aliasing and the sharpening (2026-12-23). */
+			if ( m_framePasses.empty() || m_framePasses.back().isShaderEffect || merged->overrideFragmentFetching() )
+			{
+				m_framePasses.emplace_back(DirectPass{.firstEffect = static_cast< uint32_t >(m_frameEffects.size())});
+			}
+
+			++m_framePasses.back().effectCount;
+
 			merged->captureState(m_frameEffects.emplace_back(MergedEffectEntry{.effect = merged}).state);
 		}
 
 		if ( overflow && !m_mergedEffectsOverflowTraced )
 		{
-			TraceError{ClassId} << "The final image takes at most " << MaxMergedEffects << " merged effects: the next ones are not drawn !";
+			TraceError{ClassId} << "The final image takes at most " << MaxMergedEffects << " display and lens effects: the next ones are not drawn !";
 		}
 
 		m_mergedEffectsOverflowTraced = overflow;
+	}
+
+	bool
+	PostProcessor::captureShaderEffect (const ShaderEffect & effect) noexcept
+	{
+		const auto & resource = effect.resource();
+
+		if ( resource == nullptr || !resource->isLoaded() || m_grabPass == nullptr )
+		{
+			return false;
+		}
+
+		this->buildShaderEffect(resource);
+
+		auto source = resource->runningSource();
+
+		/* NOTE: The images it requires come with the next scene target (Renderer): the effect waits for them. */
+		if ( source == nullptr || ( resource->requiresDepth() && !m_grabPass->hasDepth() ) || ( resource->requiresNormals() && !m_grabPass->hasNormals() ) )
+		{
+			return false;
+		}
+
+		auto & entry = m_frameShaderEffects.emplace_back(ShaderEffectEntry{.resource = resource, .source = std::move(source)});
+
+		effect.captureValues(entry.values);
+
+		return true;
+	}
+
+	void
+	PostProcessor::buildShaderEffect (const std::shared_ptr< ShaderEffectResource > & resource) noexcept
+	{
+		using BuildResult = ShaderEffectResource::BuildResult;
+
+		const auto threadPool = m_primaryServices.threadPool();
+
+		if ( m_shaderEffectBuilds == nullptr || threadPool == nullptr )
+		{
+			return;
+		}
+
+		auto content = resource->claimBuild();
+
+		if ( content == nullptr )
+		{
+			return;
+		}
+
+		/* NOTE: Only the GLSL to SPIR-V half, by far the longest: it needs no render pass, which the render thread may retire
+		 * meanwhile. The modules stay in the shader manager, where directPassProgram() finds them. The renderer outlives the
+		 * job: onTerminate() waits for it. */
+		auto build = [&renderer = m_renderer, resource, content, geometry = m_quadGeometry, sRGBTarget = m_renderer.swapChainEncodesSRGB()] (const std::stop_token & stopToken) {
+			auto result = BuildResult::Compiled;
+
+			/* The working images take the codes as they are; the final target may encode them. */
+			for ( const auto encoded : {false, true} )
+			{
+				if ( encoded && !sRGBTarget )
+				{
+					continue;
+				}
+
+				if ( stopToken.stop_requested() )
+				{
+					result = BuildResult::Abandoned;
+
+					break;
+				}
+
+				/* NOTE: No render target: only the pipeline reads it, and holding it here could destroy it away from the render
+				 * thread. */
+				Saphir::Generator::PostProcessing generator{nullptr, geometry};
+				generator.setShaderEffect(resource, content);
+				generator.setSRGBTarget(encoded);
+
+				if ( !generator.compileShaders(renderer) )
+				{
+					result = BuildResult::Refused;
+
+					break;
+				}
+			}
+
+			if ( result == BuildResult::Refused )
+			{
+				TraceError{ClassId} << "The shader effect '" << resource->name() << "' does not compile: " << (resource->runningSource() != nullptr ? "its last valid version stays" : "it is not drawn") << " !";
+			}
+
+			resource->finishBuild(content, result);
+		};
+
+		if ( !threadPool->submit(*m_shaderEffectBuilds, std::move(build)) )
+		{
+			resource->finishBuild(content, BuildResult::Abandoned);
+		}
+	}
+
+	bool
+	PostProcessor::writeShaderEffectInputs (const DirectPass & pass, const Vulkan::DescriptorSet & descriptorSet) const noexcept
+	{
+		if ( !pass.isShaderEffect )
+		{
+			return true;
+		}
+
+		const auto & resource = *m_frameShaderEffects[pass.firstEffect].resource;
+
+		if ( resource.requiresDepth() )
+		{
+			const auto frameIndex = m_renderer.currentFrameIndex();
+
+			if (
+				frameIndex >= m_viewUBOs.size() ||
+				!descriptorSet.writeCombinedImageSampler(DepthBinding, *m_grabPass->depthImage(), *m_grabPass->depthImageView(), *m_grabPass->depthSampler()) ||
+				!descriptorSet.writeUniformBufferObject(ViewBinding, *m_viewUBOs[frameIndex])
+			)
+			{
+				return false;
+			}
+		}
+
+		return !resource.requiresNormals() || descriptorSet.writeCombinedImageSampler(NormalsBinding, *m_grabPass->normalsImage(), *m_grabPass->normalsImageView(), *m_grabPass->normalsSampler());
 	}
 
 	bool
@@ -2353,6 +2525,13 @@ namespace EmEn::Graphics
 		if ( frameIndex >= m_effectValuesUBOs.size() || passIndex >= MaxMergedEffects )
 		{
 			return false;
+		}
+
+		if ( pass.isShaderEffect )
+		{
+			const auto & words = m_frameShaderEffects[pass.firstEffect].values;
+
+			return m_effectValuesUBOs[frameIndex]->writeData(Vulkan::MemoryRegion{words.data(), sizeof(words), passIndex * sizeof(MergedEffectValues)});
 		}
 
 		MergedEffectValues values{};
@@ -2451,7 +2630,10 @@ namespace EmEn::Graphics
 		/* The images may have been made again since this frame slot was last used, whose fence was waited. */
 		for ( size_t passIndex = 1; passIndex < passCount; ++passIndex )
 		{
-			if ( !descriptorSets[passIndex - 1]->writeCombinedImageSampler(0, **std::next(m_workingImages.cbegin(), static_cast< std::ptrdiff_t >((passIndex - 1) % WorkingImageCount))) )
+			if (
+				!descriptorSets[passIndex - 1]->writeCombinedImageSampler(0, **std::next(m_workingImages.cbegin(), static_cast< std::ptrdiff_t >((passIndex - 1) % WorkingImageCount))) ||
+				!this->writeShaderEffectInputs(m_framePasses[passIndex], *descriptorSets[passIndex - 1])
+			)
 			{
 				return false;
 			}
@@ -2461,7 +2643,7 @@ namespace EmEn::Graphics
 	}
 
 	void
-	PostProcessor::prepareDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const DirectEffectList & effects) noexcept
+	PostProcessor::prepareDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const DirectEffectList & effects, const FrameView * frameView) noexcept
 	{
 		const auto frameIndex = m_renderer.currentFrameIndex();
 
@@ -2470,19 +2652,7 @@ namespace EmEn::Graphics
 
 		this->captureDirectEffects(effects);
 
-		/* ⚠️ Every effect of a pass reads the SAME image. One that replaces the pixel by its own reading erased what the ones
-		 * before it had done, without an error: the lens styles lost the anti-aliasing and the sharpening (2026-12-23). */
-		Base::StaticVector< DirectPass, MaxMergedEffects > passes;
-
-		for ( uint32_t index = 0; index < m_frameEffects.size(); ++index )
-		{
-			if ( passes.empty() || m_frameEffects[index].effect->overrideFragmentFetching() )
-			{
-				passes.emplace_back(DirectPass{.firstEffect = index, .effectCount = 0});
-			}
-
-			++passes.back().effectCount;
-		}
+		const auto & passes = m_framePasses;
 
 		const auto workingPasses = passes.size() > 1;
 
@@ -2510,6 +2680,19 @@ namespace EmEn::Graphics
 			}
 		}
 
+		/* The view the depth is read through. The chain wrote the same one, if it ran. */
+		if ( frameView != nullptr && std::ranges::any_of(m_frameShaderEffects, [] (const auto & entry) {return entry.resource->requiresDepth();}) )
+		{
+			static_cast< void >(this->writeViewReconstruction(*frameView));
+		}
+
+		if ( !this->writeShaderEffectInputs(passes.front(), *m_finalDescriptorSet) )
+		{
+			TraceError{ClassId} << "Unable to give its inputs to an effect written in a file: the image is drawn without the effects !";
+
+			return;
+		}
+
 		/* What is drawn if the working passes cannot be: the first pass alone, in the final one. */
 		m_finalPass = passes.front();
 
@@ -2523,7 +2706,7 @@ namespace EmEn::Graphics
 		const auto fail = [this, &passes] () noexcept {
 			if ( !std::exchange(m_workingPassFailureTraced, true) )
 			{
-				TraceError{ClassId} << "Unable to prepare the working passes of the effects: only " << passes.front().effectCount << " of the " << m_frameEffects.size() << " effects are drawn !";
+				TraceError{ClassId} << "Unable to prepare the working passes of the effects: only " << passes.front().effectCount << " of the " << (m_frameEffects.size() + m_frameShaderEffects.size()) << " effects are drawn !";
 			}
 		};
 
@@ -2578,12 +2761,20 @@ namespace EmEn::Graphics
 	std::shared_ptr< Saphir::Program >
 	PostProcessor::directPassProgram (const DirectPass & pass, const Vulkan::Framebuffer * framebuffer, bool sRGBTarget) const noexcept
 	{
-		const auto effects = std::span{m_frameEffects}.subspan(pass.firstEffect, pass.effectCount);
+		const auto effects = pass.isShaderEffect ? std::span< const MergedEffectEntry >{} : std::span< const MergedEffectEntry >{m_frameEffects}.subspan(pass.firstEffect, pass.effectCount);
 		const auto renderTarget = m_renderer.mainRenderTarget();
 
 		/* The Renderer::m_programs cache deduplicates: same render pass + same effects = cache hit. */
 		Saphir::Generator::PostProcessing generator{renderTarget, m_quadGeometry};
 		generator.setEffects(effects);
+
+		if ( pass.isShaderEffect )
+		{
+			const auto & entry = m_frameShaderEffects[pass.firstEffect];
+
+			generator.setShaderEffect(entry.resource, entry.source);
+		}
+
 		generator.setSRGBTarget(sRGBTarget);
 
 		if ( framebuffer != nullptr )
@@ -2605,7 +2796,7 @@ namespace EmEn::Graphics
 		}
 
 		/* The program WITHOUT effects is the one that failed: nothing to fall back to. */
-		if ( effects.empty() )
+		if ( pass.effectCount == 0 )
 		{
 			return nullptr;
 		}
@@ -2632,7 +2823,7 @@ namespace EmEn::Graphics
 
 		if ( !reported )
 		{
-			TraceWarning{ClassId} << "The final image is drawn WITHOUT " << effects.size() << " of its display and lens effect(s): their program could not be generated (Core.RendererService.retryFailedPrograms() tries again).";
+			TraceWarning{ClassId} << "The final image is drawn WITHOUT " << pass.effectCount << " of its display and lens effect(s): their program could not be generated (Core.RendererService.retryFailedPrograms() tries again).";
 		}
 
 		return fallbackGenerator.shaderProgram();
@@ -2731,6 +2922,7 @@ namespace EmEn::Graphics
 			descriptorSetLayout->declareCombinedImageSampler(2, VK_SHADER_STAGE_FRAGMENT_BIT);
 			descriptorSetLayout->declareCombinedImageSampler(3, VK_SHADER_STAGE_FRAGMENT_BIT);
 			descriptorSetLayout->declareUniformBuffer(EffectValuesBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
+			descriptorSetLayout->declareUniformBuffer(ViewBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
 
 			if ( !layoutManager.createDescriptorSetLayout(descriptorSetLayout) )
 			{

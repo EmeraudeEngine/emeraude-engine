@@ -83,6 +83,7 @@
 #include "Graphics/Renderable/SkyBoxResource.hpp"
 #include "Graphics/Renderable/SpriteResource.hpp"
 #include "Graphics/Renderable/TerrainResource.hpp"
+#include "Graphics/ShaderEffectResource.hpp"
 #include "Graphics/StarCatalogueResource.hpp"
 #include "Graphics/TextureResource/AnimatedTexture2D.hpp"
 #include "Graphics/TextureResource/AnimatedTextureCubemap.hpp"
@@ -900,6 +901,7 @@ namespace EmEn::Resources
 			 * future imported cloud (VDB) would live in. */
 			registered = this->registerContainer< Graphics::CloudShapeResource >(std::make_unique< CloudShapes >("Cloud shape manager", m_primaryServices, *this, this->getLocalStore("CloudShapes"))) && registered;
 			registered = this->registerContainer< Saphir::ShaderSourceResource >(std::make_unique< ShaderSources >("Shader source manager", m_primaryServices, *this, this->getLocalStore("Shaders"))) && registered;
+			registered = this->registerContainer< Graphics::ShaderEffectResource >(std::make_unique< ShaderEffects >("Shader effect manager", m_primaryServices, *this, this->getLocalStore("ShaderEffects"))) && registered;
 			registered = this->registerContainer< Scenes::DefinitionResource >(std::make_unique< SceneDefinitions >("Scene definition manager", m_primaryServices, *this, this->getLocalStore("Scenes"))) && registered;
 		}
 

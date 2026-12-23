@@ -283,6 +283,11 @@ namespace EmEn::Saphir
 		 * the structures and the resources, which only held because no function read any of them. */
 		AbstractShader::generateDeclarations(code, this->functionDeclarations(), "Functions");
 
+		if ( !m_suppliedCode.empty() )
+		{
+			code << m_suppliedCode << '\n';
+		}
+
 		/* NOTE: Generate the main() function code. */
 		code <<
 			 "void main ()" "\n"

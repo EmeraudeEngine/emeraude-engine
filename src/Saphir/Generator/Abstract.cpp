@@ -449,6 +449,16 @@ namespace EmEn::Saphir::Generator
 		return true;
 	}
 
+	bool
+	Abstract::compileShaders (Renderer & renderer) noexcept
+	{
+		m_shaderProgram = std::make_shared< Program >(this->name(), DefaultGLSLVersion, DefaultGLSLProfile);
+
+		this->prepareUniformSets(m_shaderProgram->setIndexes());
+
+		return this->onGenerateShadersCode(*m_shaderProgram) && !renderer.shaderManager().getShaderModules(renderer.device(), m_shaderProgram, this->generatorClassId()).empty();
+	}
+
 	void
 	Abstract::verifyCachedProgram (Renderer & renderer, const Program & cachedProgram, const std::string & GLSLVersion, const std::string & GLSLProfile) noexcept
 	{

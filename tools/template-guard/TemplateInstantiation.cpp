@@ -303,6 +303,9 @@
 #include "Graphics/SelectionDepthTarget.hpp"
 #include "Graphics/SelectionOutline.hpp"
 #include "Graphics/SharedUBOManager.hpp"
+#include "Graphics/ShaderEffect.hpp"
+#include "Graphics/ShaderEffectParameter.hpp"
+#include "Graphics/ShaderEffectResource.hpp"
 #include "Graphics/SharedUniformBuffer.hpp"
 #include "Graphics/SkinnedGeometryProcessor.hpp"
 #include "Graphics/SkyAtmosphere.hpp"
@@ -703,6 +706,7 @@ template class EmEn::Resources::Container< EmEn::Graphics::Renderable::SkyBoxRes
 template class EmEn::Resources::Container< EmEn::Audio::SoundResource >;
 template class EmEn::Resources::Container< EmEn::Audio::SoundfontResource >;
 template class EmEn::Resources::Container< EmEn::Saphir::ShaderSourceResource >;
+template class EmEn::Resources::Container< EmEn::Graphics::ShaderEffectResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::SpriteResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Material::StandardResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::TerrainResource >;

@@ -160,7 +160,7 @@ unknown), or baking its result into textures.
 ## 5. Effects from a file
 
 A `ShaderEffect` (on a camera, its own values) uses a `ShaderEffectResource`: a JSON file that names a GLSL file and declares its
-parameters. Decisions and progress: [the item](todo/saphir-effects-from-files.md).
+parameters. How it works: [graphics doc 13-12 § 48](subsystems/graphics/13-12-post-processing-effects/48-effects-written-in-a-file.md).
 
 ```glsl
 void effect (in EffectInput i, inout vec4 color)
@@ -169,7 +169,8 @@ void effect (in EffectInput i, inout vec4 color)
 }
 ```
 
-- The contract already works for an application: projet-alpha's `BitmapMonochromeEffect` is a consumer-side effect.
+- projet-alpha's 1-bit style, once a C++ class, is a file since 2026-12-23.
+- It works on the final image. A second place, before the tone mapping: [the item](todo/shader-effects-before-the-tone-mapping.md).
 - Each file effect has its own full-screen pass, never merged: no name collision, and it reads the result of the previous ones.
 - The depth and the normals are bound on request.
 - The C++ effects are `MergedPostProcessEffect`, with live values
@@ -203,7 +204,7 @@ Built by lot 2; how it works: [`subsystems/saphir/28-shader-sources-as-files.md`
 |---|---|---|---|
 | 1 | Program cache key audit | done 2026-12-23: [`pipeline-caching-system.md`](pipeline-caching-system.md) § *Identities* | every input that changes the GLSL is in the key |
 | 2 | Sources as files: resource, includer, `#line`, SPIR-V cache for raw sources, hot reload | done 2026-12-23: [`28-shader-sources-as-files.md`](subsystems/saphir/28-shader-sources-as-files.md) | an error names the author's file and line; an edited file is read again without a relaunch |
-| 3 | Effects from a file, with live parameters | [`saphir-effects-from-files`](todo/saphir-effects-from-files.md) | `BitmapMonochromeEffect` rewritten as a file, same image; an edited file shows without a relaunch |
+| 3 | Effects from a file, with live parameters | Linux done 2026-12-23, Windows and macOS left: [`saphir-effects-from-files`](todo/saphir-effects-from-files.md) | `BitmapMonochromeEffect` rewritten as a file, same image; an edited file shows without a relaunch |
 | 4 | `surface()` materials, alpha-tested shadows and ray-tracing fallback included | [`saphir-surface-materials`](todo/saphir-surface-materials.md) | a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes |
 | 5 | `displace()`: vertex displacement in the scene, shadow and motion passes | [`saphir-displace-function`](todo/saphir-displace-function.md) | no detached shadow, no ghosting under TAA |
 

@@ -28,13 +28,16 @@
 
 /* STL inclusions. */
 #include <algorithm>
-#include <cstdint>
+#include <string>
+#include <utility>
 
 /* Local inclusions. */
+#include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/MergedPostProcessEffect.hpp"
 #include "Graphics/PostProcessor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
+#include "Graphics/ShaderEffectResource.hpp"
 #include "Graphics/Types.hpp"
 #include "Saphir/Code.hpp"
 #include "Saphir/Declaration/InputAttribute.hpp"
@@ -208,7 +211,14 @@ namespace EmEn::Saphir::Generator
 
 		const char * const outputOpen = m_sRGBTarget ? "toLinearColor(" : "(";
 
-		if ( m_effects.empty() )
+		if ( m_shaderEffect != nullptr )
+		{
+			this->generateShaderEffectCode(*fragmentShader, program.setIndex(SetType::PerModel));
+
+			Code{*fragmentShader, Location::Output} <<
+				ShaderVariable::OutputFragment << " = " << outputOpen << PostProcessor::Fragment << ");";
+		}
+		else if ( m_effects.empty() )
 		{
 			/* Passthrough: sample GrabPass and output unchanged. */
 			Code{*fragmentShader, Location::Output} <<
@@ -277,6 +287,83 @@ namespace EmEn::Saphir::Generator
 		}
 
 		return fragmentShader->generateSourceCode(*this);
+	}
+
+	void
+	PostProcessing::generateShaderEffectCode (FragmentShader & fragmentShader, uint32_t set) const noexcept
+	{
+		std::string code;
+
+		const auto declare = [&code, set] (uint32_t binding, const char * layout, const std::string & declaration) {
+			code += "layout(set = " + std::to_string(set) + ", binding = " + std::to_string(binding) + layout + ") uniform " + declaration + "\n";
+		};
+
+		if ( const auto & members = m_shaderEffect->parametersGLSL(); !members.empty() )
+		{
+			/* NOTE: Without an instance name, the author reads 'uBrightness'. */
+			declare(PostProcessor::EffectValuesBinding, ", std140", "EmEffectParameters\n{\n" + members + "};\n");
+		}
+
+		code +=
+			"struct EffectInput" "\n"
+			"{" "\n"
+			"\t" "vec2 uv; /* This pixel in the image, 0 to 1. */" "\n"
+			"\t" "vec2 resolution; /* The image, in pixels. */" "\n"
+			"\t" "float time; /* In seconds. It stands still in a pause. */" "\n"
+			"};" "\n\n"
+			"/* The image the effects before this one left. */" "\n"
+			"vec4 emSceneColor (vec2 uv)" "\n"
+			"{" "\n"
+			"\t" "return textureLod(" + std::string{Uniform::PrimarySampler} + ", uv, 0.0);" "\n"
+			"}" "\n\n";
+
+		if ( m_shaderEffect->requiresDepth() )
+		{
+			declare(PostProcessor::DepthBinding, "", "sampler2D emDepthTexture;\n");
+
+			code += ViewReconstructionGLSL::sourceGLSL(set, PostProcessor::ViewBinding);
+			code +=
+				"/* The value of the depth buffer, 1 where nothing was drawn. Never filtered: a depth between two surfaces is none. */" "\n"
+				"float emRawDepth (vec2 uv)" "\n"
+				"{" "\n"
+				"\t" "ivec2 size = textureSize(emDepthTexture, 0);" "\n"
+				"\t" "return texelFetch(emDepthTexture, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).r;" "\n"
+				"}" "\n\n"
+				"/* The distance along the view axis, in metres. */" "\n"
+				"float emSceneDepth (vec2 uv)" "\n"
+				"{" "\n"
+				"\t" "return emViewDepth(uv, emRawDepth(uv));" "\n"
+				"}" "\n\n"
+				"bool emIsSky (vec2 uv)" "\n"
+				"{" "\n"
+				"\t" "return emRawDepth(uv) >= 1.0;" "\n"
+				"}" "\n\n";
+		}
+
+		if ( m_shaderEffect->requiresNormals() )
+		{
+			declare(PostProcessor::NormalsBinding, "", "sampler2D emNormalsTexture;\n");
+
+			code +=
+				"/* The view-space normal (the camera looks down -Z), vec3(0) where there is none. */" "\n"
+				"vec3 emSceneNormal (vec2 uv)" "\n"
+				"{" "\n"
+				"\t" "ivec2 size = textureSize(emNormalsTexture, 0);" "\n"
+				"\t" "vec3 normal = texelFetch(emNormalsTexture, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).xyz;" "\n"
+				"\t" "float squaredLength = dot(normal, normal);" "\n"
+				"\t" "return squaredLength < 0.0001 ? vec3(0.0) : normal * inversesqrt(squaredLength);" "\n"
+				"}" "\n\n";
+		}
+
+		code += m_shaderEffectSource->code;
+
+		fragmentShader.setSuppliedCode(std::move(code));
+
+		Code{fragmentShader, Location::Top} << "vec4 " << PostProcessor::Fragment << " = emSceneColor(" << ShaderVariable::Primary2DTextureCoordinates << ");";
+		Code{fragmentShader} <<
+			"effect(EffectInput(" << ShaderVariable::Primary2DTextureCoordinates << ", " <<
+			PostProcessingPC(PushConstant::Component::FrameSize) << ", " <<
+			PostProcessingPC(PushConstant::Component::Time) << "), " << PostProcessor::Fragment << ");";
 	}
 
 	bool
@@ -412,6 +499,17 @@ namespace EmEn::Saphir::Generator
 			key.add(entry.effect->cacheIdentity());
 			key.add(entry.state.structure());
 			key.add(entry.state.values().size());
+		}
+
+		/* An effect written in a file: its text by its hash, then what the engine declares around it. */
+		key.add(m_shaderEffect != nullptr);
+
+		if ( m_shaderEffect != nullptr )
+		{
+			key.add(m_shaderEffectSource->hash);
+			key.add(std::hash< std::string >{}(m_shaderEffect->parametersGLSL()));
+			key.add(m_shaderEffect->requiresDepth());
+			key.add(m_shaderEffect->requiresNormals());
 		}
 
 		/* The output's decode (an `_SRGB` target): a codegen input. */

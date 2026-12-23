@@ -27,9 +27,11 @@
 #pragma once
 
 /* STL inclusions. */
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 
 /* Third-party inclusions. */
 #include "volk.h"
@@ -41,11 +43,13 @@
 #include "Graphics/Geometry/Interface.hpp"
 #include "Saphir/Generator/ProgramKey.hpp"
 #include "Saphir/SetIndexes.hpp"
+#include "Saphir/ShaderSource.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Graphics
 {
 	struct MergedEffectEntry;
+	class ShaderEffectResource;
 }
 
 namespace EmEn::Graphics::RenderTarget
@@ -55,6 +59,7 @@ namespace EmEn::Graphics::RenderTarget
 
 namespace EmEn::Saphir
 {
+	class FragmentShader;
 	class Program;
 }
 
@@ -102,6 +107,18 @@ namespace EmEn::Saphir::Generator
 			setEffects (std::span< const Graphics::MergedEffectEntry > effects) noexcept
 			{
 				m_effects = effects;
+			}
+
+			/**
+			 * @brief Sets the effect written in a file the shader is made of, alone: setEffects() is then not used.
+			 * @param resource The effect file, loaded.
+			 * @param content The version of its GLSL source.
+			 */
+			void
+			setShaderEffect (std::shared_ptr< const Graphics::ShaderEffectResource > resource, std::shared_ptr< const ShaderSource::Content > content) noexcept
+			{
+				m_shaderEffect = std::move(resource);
+				m_shaderEffectSource = std::move(content);
 			}
 
 			/**
@@ -163,7 +180,16 @@ namespace EmEn::Saphir::Generator
 			[[nodiscard]]
 			bool generateFragmentShader (Program & program) noexcept;
 
+			/**
+			 * @brief Generates the code of the effect written in a file, in the fragment shader.
+			 * @param fragmentShader The fragment shader, its image and its push constants declared.
+			 * @param set The index of the set of the pass.
+			 */
+			void generateShaderEffectCode (FragmentShader & fragmentShader, uint32_t set) const noexcept;
+
 			std::span< const Graphics::MergedEffectEntry > m_effects;
+			std::shared_ptr< const Graphics::ShaderEffectResource > m_shaderEffect;
+			std::shared_ptr< const ShaderSource::Content > m_shaderEffectSource;
 			bool m_sRGBTarget{false};
 	};
 }

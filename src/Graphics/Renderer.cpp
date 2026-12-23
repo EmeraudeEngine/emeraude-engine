@@ -322,6 +322,39 @@ namespace
 
 		return combined;
 	}
+
+	/**
+	 * @brief Returns what the display effects of the scene and the lens effects of the camera read beside the image.
+	 * @note A disabled effect counts, as in the chain: enabling it must not make the scene target again.
+	 * @param stack The post-process stack of the scene. nullptr allowed.
+	 * @param camera The active camera. nullptr allowed.
+	 * @return EmEn::Graphics::Renderer::FinalPassRequirements
+	 */
+	EmEn::Graphics::Renderer::FinalPassRequirements
+	finalPassRequirements (const EmEn::Graphics::PostProcessStack * stack, const EmEn::Scenes::Component::Camera * camera) noexcept
+	{
+		EmEn::Graphics::Renderer::FinalPassRequirements requirements;
+
+		const auto collect = [&requirements] (const auto & effects) {
+			for ( const auto & effect : effects )
+			{
+				requirements.depth = requirements.depth || ( effect != nullptr && effect->requiresDepth() );
+				requirements.normals = requirements.normals || ( effect != nullptr && effect->requiresNormals() );
+			}
+		};
+
+		if ( stack != nullptr )
+		{
+			collect(stack->displayEffects());
+		}
+
+		if ( const auto lensEffects = camera != nullptr ? camera->lensEffects() : nullptr; lensEffects != nullptr )
+		{
+			collect(*lensEffects);
+		}
+
+		return requirements;
+	}
 }
 
 namespace EmEn::Graphics
@@ -2373,14 +2406,25 @@ namespace EmEn::Graphics
 			m_postProcessingActive = false;
 		}
 
+		/* The display and lens effects can read the depth and the normals too. A change of what they need retires the scene
+		 * target, which the block below makes again. */
+		const auto finalRequirements = finalPassRequirements(stack, scene != nullptr ? scene->activeCamera().get() : nullptr);
+
+		if ( std::exchange(m_finalPassRequirements, finalRequirements) != finalRequirements && m_sceneTarget != nullptr )
+		{
+			m_deferredDestructor.retireAction([target = std::move(m_sceneTarget)] {
+				target->destroyRenderTarget();
+			});
+		}
+
 		if ( m_postProcessingActive && m_sceneTarget == nullptr && stack != nullptr )
 		{
 			/* Pre-update cached requirements so recreateSceneTarget() picks up
 			 * correct formats (HDR color, normals MRT) before creating the target. */
 			m_postProcessor.updateCachedRequirements(
 				stack->requiresHDR(),
-				stack->requiresDepth(),
-				stack->requiresNormals(),
+				stack->requiresDepth() || finalRequirements.depth,
+				stack->requiresNormals() || finalRequirements.normals,
 				stack->requiresMaterialProperties(),
 				stack->requiresAlbedo(),
 				stack->requiresVelocity());
@@ -2390,8 +2434,8 @@ namespace EmEn::Graphics
 				if ( !m_postProcessor.configure(
 					std::static_pointer_cast< RenderTarget::Abstract >(m_sceneTarget),
 					stack->requiresHDR(),
-					stack->requiresDepth(),
-					stack->requiresNormals(),
+					stack->requiresDepth() || finalRequirements.depth,
+					stack->requiresNormals() || finalRequirements.normals,
 					stack->requiresMaterialProperties(),
 					stack->requiresAlbedo(),
 					stack->requiresVelocity()) )
@@ -2700,7 +2744,9 @@ namespace EmEn::Graphics
 			auto & lensEffectsSnapshot = m_lensEffectsSnapshots[this->currentFrameIndex()];
 			lensEffectsSnapshot = composeFinalPassEffects(scenePtr->postProcessStack(), camera.get());
 
-			m_postProcessor.prepareDirectPostProcessEffects(*commandBuffer, lensEffectsSnapshot != nullptr ? *lensEffectsSnapshot : EmptyLensEffects);
+			const auto finalView = scenePtr != nullptr && m_finalPassRequirements.depth ? std::optional{this->frameView(*scenePtr)} : std::nullopt;
+
+			m_postProcessor.prepareDirectPostProcessEffects(*commandBuffer, lensEffectsSnapshot != nullptr ? *lensEffectsSnapshot : EmptyLensEffects, finalView.has_value() ? &*finalView : nullptr);
 
 			commandBuffer->beginRenderPass(*m_swapChain->postProcessFramebuffer(), m_swapChain->renderArea(), m_swapChainClearColors, VK_SUBPASS_CONTENTS_INLINE);
 
@@ -2977,7 +3023,9 @@ namespace EmEn::Graphics
 		auto & lensEffectsSnapshot = *std::next(m_lensEffectsSnapshots.begin(), static_cast< std::ptrdiff_t >(this->currentFrameIndex()));
 		lensEffectsSnapshot = composeFinalPassEffects(scenePtr != nullptr ? scenePtr->postProcessStack() : nullptr, camera.get());
 
-		m_postProcessor.prepareDirectPostProcessEffects(*commandBuffer, lensEffectsSnapshot != nullptr ? *lensEffectsSnapshot : EmptyLensEffects);
+		const auto finalView = scenePtr != nullptr && m_finalPassRequirements.depth ? std::optional{this->frameView(*scenePtr)} : std::nullopt;
+
+		m_postProcessor.prepareDirectPostProcessEffects(*commandBuffer, lensEffectsSnapshot != nullptr ? *lensEffectsSnapshot : EmptyLensEffects, finalView.has_value() ? &*finalView : nullptr);
 
 		/* RP-final (swap-chain offscreen-composite, UNDEFINED + CLEAR): Draw the PP fullscreen
 		 * quad + overlay, then transition the swap-chain color to PRESENT_SRC_KHR.

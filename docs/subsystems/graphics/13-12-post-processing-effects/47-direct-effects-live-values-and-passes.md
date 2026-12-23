@@ -2,7 +2,7 @@
 
 The display effects of the scene's stack, then the lens effects of the camera, are drawn after the chain.
 `DirectPostProcessEffect` is what a camera or a stack lists; `MergedPostProcessEffect` is its C++ family, whose effects
-append their GLSL to a shared shader. Lot 3 of [`saphir-v2-proposal.md`](../../../saphir-v2-proposal.md).
+append their GLSL to a shared shader. The other family, effects written in a file: [topic 48](48-effects-written-in-a-file.md). Lot 3 of [`saphir-v2-proposal.md`](../../../saphir-v2-proposal.md).
 
 ### Values are live
 
@@ -56,4 +56,8 @@ the first pass alone is drawn, in the final one, with one error per episode.
 
 Linux, RTX 3070 Ti, 0 `VUID-`, the layer loaded: the generated GLSL of 36 variants identical to the one before, once the values
 are put back. Saturation 0, then `Pixelation(1)`, then `VerticalJitter(0)`: grey (mean channel spread 0.00), in colour before
-(15.6 and 18.6). Two `FXAASharpen`: drawn. The 13 presets: drawn, no error. Not verified: Windows, macOS, AMD.
+(15.6 and 18.6). Two `FXAASharpen`: drawn. The 13 presets: drawn, no error.
+macOS (Apple M6, MoltenVK 1.4.2), engine `develop` 07e369bd: the same 20 cases, grey 0.00, 0 `VUID-`; `DirectEffects` + `FinalComposite`
+about 0.021 ms without an effect, 0.034 with one more pass, 0.044 with two (Release, 1280 × 720, 3 launches).
+Windows (RTX 3500 Ada, driver 597.34), same head: the same 20 cases, 2 launches, grey 0.00, 0 `VUID-`. Values set from another thread while
+the effect is drawn, under ThreadSanitizer (Linux, llvmpipe): 0 report. Not verified: AMD.

@@ -606,6 +606,17 @@ namespace EmEn::Saphir::Generator
 			bool generateShaderProgram (Graphics::Renderer & renderer, const std::string & GLSLVersion = DefaultGLSLVersion, const std::string & GLSLProfile = DefaultGLSLProfile) noexcept;
 
 			/**
+			 * @brief Generates the shaders of the program and compiles them, without a pipeline.
+			 * @note For a compilation away from the render thread: the shader manager keeps the modules, so generateShaderProgram()
+			 * with the same inputs has only the pipeline left to create. Neither the program cache nor the known failures are
+			 * read or written. No render pass is used: nothing the render thread may retire meanwhile.
+			 * @param renderer A reference to the graphics renderer.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool compileShaders (Graphics::Renderer & renderer) noexcept;
+
+			/**
 			 * @brief Sets an override framebuffer for pipeline creation.
 			 * @note When set, createGraphicsPipeline() uses this framebuffer's render pass
 			 * and sample count (forced to 1x) instead of the main render target's.

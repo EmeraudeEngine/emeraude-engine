@@ -27,8 +27,11 @@
 #pragma once
 
 /* STL inclusions. */
+#include <cstddef>
 #include <filesystem>
+#include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -49,6 +52,11 @@
 #include "Types.hpp"
 
 /* Forward declarations. */
+namespace EmEn::Saphir::Declaration
+{
+	class Interface;
+}
+
 namespace EmEn::Saphir::Generator
 {
 	class Abstract;
@@ -168,6 +176,17 @@ namespace EmEn::Saphir
 			 * @return bool
 			 */
 			bool declare (const Declaration::PushConstantBlock & declaration) noexcept;
+
+			/**
+			 * @brief Sets GLSL written by an author (a file of the shader store), emitted after every declaration, right before main().
+			 * @note The errors of that text keep the file and the line of the author (Base::SourceIncludeResolver).
+			 * @param code The GLSL code [std::move].
+			 */
+			void
+			setSuppliedCode (std::string code) noexcept
+			{
+				m_suppliedCode = std::move(code);
+			}
 
 			/**
 			 * @brief Returns the list of specialization constant declarations.
@@ -454,6 +473,7 @@ namespace EmEn::Saphir
 			std::string m_GLSLProfile;
 			std::string m_sourceCode;
 			std::string m_mainEpilogue;
+			std::string m_suppliedCode;
 			size_t m_sourceCodeHash{0};
 			std::vector< std::string > m_headers;
 			std::vector< Declaration::SpecializationConstant > m_specializationConstants; /* Special case before compilation */

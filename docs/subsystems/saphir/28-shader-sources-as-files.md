@@ -2,7 +2,7 @@
 
 A GLSL file of the `Shaders` data store is a resource, `Saphir::ShaderSourceResource` (container `ShaderSources`), named
 by its path in the store without the extension. Lot 2 of [`saphir-v2-proposal.md`](../../saphir-v2-proposal.md);
-**nothing in the engine uses one yet**: effects (lot 3) then materials (lot 4) do.
+used by the effects written in a file (lot 3, [graphics topic 48](../graphics/13-12-post-processing-effects/48-effects-written-in-a-file.md)), then by the materials (lot 4).
 
 | Class | Role |
 |---|---|

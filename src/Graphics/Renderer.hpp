@@ -265,6 +265,16 @@ namespace EmEn::Graphics
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"RendererService"};
 
+			/** @brief What the display and lens effects read beside the image. */
+			struct FinalPassRequirements
+			{
+				bool depth{false};
+				bool normals{false};
+
+				[[nodiscard]]
+				bool operator== (const FinalPassRequirements & operand) const noexcept = default;
+			};
+
 			/** @brief The launch switch which creates the depth images of the shadow maps readable back (isDepthReadbackEnabled()). */
 			static constexpr auto DepthReadbackArgument{"--enable-depth-readback"};
 
@@ -2229,6 +2239,8 @@ namespace EmEn::Graphics
 			/** @brief Whether the failure of the final post-processing pass was traced already (render thread; a success
 			 * re-arms it): the pass is asked at every frame. */
 			bool m_directPostProcessFailureTraced{false};
+			/* What the display and lens effects read beside the image, as the scene target was made for. */
+			FinalPassRequirements m_finalPassRequirements;
 			/* A failed recreation of the current episode followed an allocation refused for lack of video memory. */
 			bool m_swapChainFailingForVideoMemory{false};
 			/** @brief Settings: may the ACTIVE CAMERA materialize its depth of field / motion blur?
