@@ -34,6 +34,7 @@
 #include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <string>
@@ -51,9 +52,11 @@
 #include "FrameView.hpp"
 #include "Geometry/IndexedVertexResource.hpp"
 #include "GrabPass.hpp"
+#include "Graphics/DirectPostProcessEffect.hpp"
 #include "Graphics/EffectSlot.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
 #include "Graphics/RayTracing.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/SeaSurfaceWaves.hpp"
@@ -84,17 +87,12 @@
 #include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/GPUProfiler.hpp"
 #include "Vulkan/LayoutManager.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 #include "Vulkan/TextureInterface.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
-
-/* Forward declarations. */
-namespace EmEn::Graphics
-{
-	class DirectPostProcessEffect;
-}
 
 namespace
 {
@@ -793,8 +791,21 @@ namespace EmEn::Graphics
 			m_overflowCensus.reset();
 		}
 
+		m_finalDescriptorSet = nullptr;
+		m_frameEffects.clear();
+		m_workingDescriptorSets.clear();
 		m_descriptorSets.clear();
 		m_viewUBOs.clear();
+		m_effectValuesUBOs.clear();
+
+		for ( auto & image : m_workingImages )
+		{
+			if ( image != nullptr )
+			{
+				image->destroy();
+				image.reset();
+			}
+		}
 
 		m_quadGeometry.reset();
 
@@ -956,6 +967,31 @@ namespace EmEn::Graphics
 			return false;
 		}
 
+		/* The merged effects' values, one buffer per frame in flight, one region per pass (at most one pass per effect): their
+		 * size never changes, made once. */
+		if ( const auto frameCount = m_renderer.framesInFlight(); m_effectValuesUBOs.size() != frameCount )
+		{
+			m_effectValuesUBOs.clear();
+			m_effectValuesUBOs.reserve(frameCount);
+
+			for ( uint32_t frameIndex = 0; frameIndex < frameCount; ++frameIndex )
+			{
+				auto uniformBufferObject = std::make_unique< Vulkan::UniformBufferObject >(m_renderer.device(), VkDeviceSize{MaxMergedEffects} * sizeof(MergedEffectValues), static_cast< uint32_t >(sizeof(MergedEffectValues)));
+				uniformBufferObject->setIdentifier(ClassId, "EffectValues-F" + std::to_string(frameIndex), "UniformBufferObject");
+
+				if ( !uniformBufferObject->createOnHardware() )
+				{
+					TraceError{ClassId} << "Unable to create the effect values buffer of frame #" << frameIndex << " !";
+
+					m_effectValuesUBOs.clear();
+
+					return false;
+				}
+
+				m_effectValuesUBOs.emplace_back(std::move(uniformBufferObject));
+			}
+		}
+
 		/* Create one descriptor set per frame-in-flight so that each frame can safely
 		 * update its own descriptor without conflicting with pending command buffers. */
 		{
@@ -971,6 +1007,8 @@ namespace EmEn::Graphics
 			const auto frameCount = m_renderer.framesInFlight();
 
 			/* Retire the previous per-frame descriptor sets for the same reason. */
+			m_finalDescriptorSet = nullptr;
+
 			for ( auto & descriptorSet : m_descriptorSets )
 			{
 				m_renderer.deferredDestructor().retireObject(std::move(descriptorSet));
@@ -996,6 +1034,15 @@ namespace EmEn::Graphics
 				if ( !descriptorSet->writeCombinedImageSampler(0, *m_grabPass->image(), *m_grabPass->imageView(), *m_grabPass->sampler()) )
 				{
 					TraceError{ClassId} << "Unable to write the grab pass color texture to the post-processor descriptor set !";
+
+					m_descriptorSets.clear();
+
+					return false;
+				}
+
+				if ( !descriptorSet->writeUniformBufferObject(EffectValuesBinding, *m_effectValuesUBOs[frameIndex]) )
+				{
+					TraceError{ClassId} << "Unable to write the effect values buffer to the post-processor descriptor set !";
 
 					m_descriptorSets.clear();
 
@@ -2265,144 +2312,404 @@ namespace EmEn::Graphics
 
 	/* GPU execution — single-pass camera lens effects. */
 
-	bool
-	PostProcessor::executeDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const std::vector< std::shared_ptr< DirectPostProcessEffect > > & lensEffects) const noexcept
+	void
+	PostProcessor::captureDirectEffects (const DirectEffectList & effects) noexcept
 	{
-		/* Generate or retrieve the shader program via the PostProcessing generator.
-		 * The Renderer::m_programs cache (hash map) handles deduplication automatically.
-		 * Same camera + same effects = cache hit O(1). */
-		const auto renderTarget = m_renderer.mainRenderTarget();
+		bool overflow = false;
 
-		const auto * overlayFB = m_renderer.overlayFramebuffer();
+		m_frameEffects.clear();
 
-		Saphir::Generator::PostProcessing generator{renderTarget, m_quadGeometry};
-
-		/* Pass the current effects list to the generator. */
-		generator.setEffectsList(lensEffects);
-		generator.setSRGBTarget(m_renderer.swapChainEncodesSRGB());
-
-		/* Use the post-process framebuffer (single-sample). */
-		if ( overlayFB != nullptr )
+		/* What the effects are at THIS frame: a program's key, its code and its values come from this one capture. */
+		for ( const auto & effect : effects )
 		{
-			generator.setPipelineFramebuffer(overlayFB);
+			const auto * merged = effect != nullptr && effect->isEnabled() ? effect->asMerged() : nullptr;
+
+			if ( merged == nullptr )
+			{
+				continue;
+			}
+
+			if ( m_frameEffects.full() )
+			{
+				overflow = true;
+
+				break;
+			}
+
+			merged->captureState(m_frameEffects.emplace_back(MergedEffectEntry{.effect = merged}).state);
 		}
 
-		std::shared_ptr< Saphir::Program > program;
+		if ( overflow && !m_mergedEffectsOverflowTraced )
+		{
+			TraceError{ClassId} << "The final image takes at most " << MaxMergedEffects << " merged effects: the next ones are not drawn !";
+		}
+
+		m_mergedEffectsOverflowTraced = overflow;
+	}
+
+	bool
+	PostProcessor::writeEffectValues (const DirectPass & pass, uint32_t passIndex, uint32_t frameIndex) const noexcept
+	{
+		if ( frameIndex >= m_effectValuesUBOs.size() || passIndex >= MaxMergedEffects )
+		{
+			return false;
+		}
+
+		MergedEffectValues values{};
+		std::ptrdiff_t offset = 0;
+
+		/* One effect after the other, without a gap: the order the generator numbers them in. */
+		for ( const auto & entry : std::span{m_frameEffects}.subspan(pass.firstEffect, pass.effectCount) )
+		{
+			std::ranges::copy(entry.state.values(), std::next(values.begin(), offset));
+
+			offset += static_cast< std::ptrdiff_t >(entry.state.values().size());
+		}
+
+		return m_effectValuesUBOs[frameIndex]->writeData(Vulkan::MemoryRegion{values.data(), sizeof(values), passIndex * sizeof(values)});
+	}
+
+	void
+	PostProcessor::retireWorkingImages () noexcept
+	{
+		for ( auto & image : m_workingImages )
+		{
+			if ( image != nullptr )
+			{
+				/* NOTE: shared_ptr capture: retireAction() stores a std::function, which requires a copyable callable. */
+				m_renderer.deferredDestructor().retireAction([retired = std::shared_ptr< IntermediateRenderTarget >{std::move(image)}] () {
+					retired->destroy();
+				});
+			}
+		}
+	}
+
+	bool
+	PostProcessor::prepareWorkingPasses (size_t passCount) noexcept
+	{
+		const auto frameIndex = m_renderer.currentFrameIndex();
+
+		/* NOTE: Display codes. 10 bits per channel cost what 8 cost, and leave room for an effect that stretches them. */
+		constexpr auto WorkingFormat{VK_FORMAT_A2B10G10R10_UNORM_PACK32};
+
+		const auto & extent = m_renderer.mainRenderTarget()->extent();
+
+		if ( const auto & first = m_workingImages.front(); first != nullptr && ( first->width() != extent.width || first->height() != extent.height ) )
+		{
+			this->retireWorkingImages();
+		}
+
+		for ( size_t index = 0; index < std::min(passCount - 1, WorkingImageCount); ++index )
+		{
+			auto & image = *std::next(m_workingImages.begin(), static_cast< std::ptrdiff_t >(index));
+
+			if ( image != nullptr )
+			{
+				continue;
+			}
+
+			auto newImage = std::make_unique< IntermediateRenderTarget >();
+			newImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
+
+			if ( !newImage->create(m_renderer, extent.width, extent.height, WorkingFormat, "DirectEffects" + std::to_string(index)) )
+			{
+				return false;
+			}
+
+			image = std::move(newImage);
+		}
+
+		/* The first pass binds the frame's own set (m_descriptorSets): one less than the passes. */
+		if ( m_workingDescriptorSets.size() <= frameIndex )
+		{
+			m_workingDescriptorSets.resize(frameIndex + 1);
+		}
+
+		auto & descriptorSets = m_workingDescriptorSets[frameIndex];
+
+		while ( descriptorSets.size() < passCount - 1 )
+		{
+			const auto passIndex = descriptorSets.size() + 1;
+			const auto descriptorSetLayout = getDescriptorSetLayout(m_renderer.layoutManager());
+
+			if ( descriptorSetLayout == nullptr )
+			{
+				return false;
+			}
+
+			auto descriptorSet = std::make_unique< Vulkan::DescriptorSet >(m_renderer.descriptorPool(), descriptorSetLayout);
+			descriptorSet->setIdentifier(ClassId, "DirectEffects-F" + std::to_string(frameIndex) + "-P" + std::to_string(passIndex), "DescriptorSet");
+
+			if ( !descriptorSet->create() || !descriptorSet->writeUniformBufferObject(EffectValuesBinding, *m_effectValuesUBOs[frameIndex], static_cast< uint32_t >(passIndex)) )
+			{
+				return false;
+			}
+
+			descriptorSets.emplace_back(std::move(descriptorSet));
+		}
+
+		/* The images may have been made again since this frame slot was last used, whose fence was waited. */
+		for ( size_t passIndex = 1; passIndex < passCount; ++passIndex )
+		{
+			if ( !descriptorSets[passIndex - 1]->writeCombinedImageSampler(0, **std::next(m_workingImages.cbegin(), static_cast< std::ptrdiff_t >((passIndex - 1) % WorkingImageCount))) )
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	void
+	PostProcessor::prepareDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const DirectEffectList & effects) noexcept
+	{
+		const auto frameIndex = m_renderer.currentFrameIndex();
+
+		m_finalPass = {};
+		m_finalDescriptorSet = frameIndex < m_descriptorSets.size() ? m_descriptorSets[frameIndex].get() : nullptr;
+
+		this->captureDirectEffects(effects);
+
+		/* ⚠️ Every effect of a pass reads the SAME image. One that replaces the pixel by its own reading erased what the ones
+		 * before it had done, without an error: the lens styles lost the anti-aliasing and the sharpening (2026-12-23). */
+		Base::StaticVector< DirectPass, MaxMergedEffects > passes;
+
+		for ( uint32_t index = 0; index < m_frameEffects.size(); ++index )
+		{
+			if ( passes.empty() || m_frameEffects[index].effect->overrideFragmentFetching() )
+			{
+				passes.emplace_back(DirectPass{.firstEffect = index, .effectCount = 0});
+			}
+
+			++passes.back().effectCount;
+		}
+
+		const auto workingPasses = passes.size() > 1;
+
+		if ( workingPasses )
+		{
+			m_workingImagesIdleFrames = 0;
+		}
+		else if ( m_workingImages.front() != nullptr && ++m_workingImagesIdleFrames > WorkingImagesIdleLimit )
+		{
+			this->retireWorkingImages();
+		}
+
+		if ( passes.empty() || m_finalDescriptorSet == nullptr )
+		{
+			return;
+		}
+
+		for ( uint32_t passIndex = 0; passIndex < passes.size(); ++passIndex )
+		{
+			if ( !this->writeEffectValues(passes[passIndex], passIndex, frameIndex) )
+			{
+				TraceError{ClassId} << "Unable to write the values of the merged effects: the image is drawn without them !";
+
+				return;
+			}
+		}
+
+		/* What is drawn if the working passes cannot be: the first pass alone, in the final one. */
+		m_finalPass = passes.front();
+
+		if ( !workingPasses )
+		{
+			m_workingPassFailureTraced = false;
+
+			return;
+		}
+
+		const auto fail = [this, &passes] () noexcept {
+			if ( !std::exchange(m_workingPassFailureTraced, true) )
+			{
+				TraceError{ClassId} << "Unable to prepare the working passes of the effects: only " << passes.front().effectCount << " of the " << m_frameEffects.size() << " effects are drawn !";
+			}
+		};
+
+		if ( !this->prepareWorkingPasses(passes.size()) )
+		{
+			fail();
+
+			return;
+		}
+
+		const Vulkan::GPUProfiler::ScopedZone profilingZone{m_renderer.gpuProfiler(), commandBuffer, "DirectEffects"};
+		const auto & workingSets = m_workingDescriptorSets[frameIndex];
+		/* NOTE: A program is keyed by its render pass: every working pass takes the one of the first image, which is compatible
+		 * with the other's, or each effect would be compiled for both. */
+		const auto * programFramebuffer = &m_workingImages.front()->framebuffer();
+		const auto * descriptorSet = m_finalDescriptorSet;
+
+		for ( size_t passIndex = 0; passIndex + 1 < passes.size(); ++passIndex )
+		{
+			const auto & target = **std::next(m_workingImages.cbegin(), static_cast< std::ptrdiff_t >(passIndex % WorkingImageCount));
+			const auto program = this->directPassProgram(passes[passIndex], programFramebuffer, false);
+
+			if ( program == nullptr )
+			{
+				fail();
+
+				return;
+			}
+
+			target.beginRenderPass(commandBuffer);
+
+			this->drawDirectPass(commandBuffer, *program, *descriptorSet);
+
+			target.endRenderPass(commandBuffer);
+
+			/* NOTE: The render pass declares this dependency already; MoltenVK needs it said between two of its encoders
+			 * (IndirectPostProcessEffect::recordFullscreenPass()). */
+			commandBuffer.pipelineBarrier(
+				Vulkan::Sync::ImageMemoryBarrier{*target.image(), VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			);
+
+			descriptorSet = workingSets[passIndex].get();
+		}
+
+		m_finalPass = passes.back();
+		m_finalDescriptorSet = descriptorSet;
+		m_workingPassFailureTraced = false;
+	}
+
+	std::shared_ptr< Saphir::Program >
+	PostProcessor::directPassProgram (const DirectPass & pass, const Vulkan::Framebuffer * framebuffer, bool sRGBTarget) const noexcept
+	{
+		const auto effects = std::span{m_frameEffects}.subspan(pass.firstEffect, pass.effectCount);
+		const auto renderTarget = m_renderer.mainRenderTarget();
+
+		/* The Renderer::m_programs cache deduplicates: same render pass + same effects = cache hit. */
+		Saphir::Generator::PostProcessing generator{renderTarget, m_quadGeometry};
+		generator.setEffects(effects);
+		generator.setSRGBTarget(sRGBTarget);
+
+		if ( framebuffer != nullptr )
+		{
+			generator.setPipelineFramebuffer(framebuffer);
+		}
 
 		if ( generator.generateShaderProgram(m_renderer) )
 		{
-			program = generator.shaderProgram();
+			return generator.shaderProgram();
 		}
-		else
+
+		/* NOTE: Asked at every frame: a failure the renderer remembers was reported when it happened. */
+		const auto reported = generator.isKnownFailure();
+
+		if ( !reported )
 		{
-			/* NOTE: Asked at every frame: a failure the renderer remembers was reported when it happened. */
-			const auto reported = generator.isKnownFailure();
-
-			if ( !reported )
-			{
-				TraceError{ClassId} << "Unable to generate the post-processing shader program !";
-			}
-
-			/* The program WITHOUT effects is the one that failed: nothing to fall back to. */
-			if ( lensEffects.empty() )
-			{
-				return false;
-			}
-
-			/* The picture is not lost with its effects: the pass falls back to the program WITHOUT effects (the image
-			 * shown unchanged), which no effect can break. This pass draws the final image: without it, nothing reaches
-			 * the screen. */
-			Saphir::Generator::PostProcessing fallbackGenerator{renderTarget, m_quadGeometry};
-			fallbackGenerator.setSRGBTarget(m_renderer.swapChainEncodesSRGB());
-
-			if ( overlayFB != nullptr )
-			{
-				fallbackGenerator.setPipelineFramebuffer(overlayFB);
-			}
-
-			if ( !fallbackGenerator.generateShaderProgram(m_renderer) )
-			{
-				if ( !fallbackGenerator.isKnownFailure() )
-				{
-					TraceError{ClassId} << "Unable to generate the post-processing shader program without effects either: the final image cannot be drawn !";
-				}
-
-				return false;
-			}
-
-			if ( !reported )
-			{
-				TraceWarning{ClassId} << "The final image is drawn WITHOUT its " << lensEffects.size() << " display and lens effect(s): their program could not be generated (Core.RendererService.retryFailedPrograms() tries again).";
-			}
-
-			program = fallbackGenerator.shaderProgram();
+			TraceError{ClassId} << "Unable to generate the post-processing shader program !";
 		}
+
+		/* The program WITHOUT effects is the one that failed: nothing to fall back to. */
+		if ( effects.empty() )
+		{
+			return nullptr;
+		}
+
+		/* The picture is not lost with its effects: the pass falls back to the program WITHOUT effects (the image shown
+		 * unchanged), which no effect can break. Without it, nothing reaches the screen. */
+		Saphir::Generator::PostProcessing fallbackGenerator{renderTarget, m_quadGeometry};
+		fallbackGenerator.setSRGBTarget(sRGBTarget);
+
+		if ( framebuffer != nullptr )
+		{
+			fallbackGenerator.setPipelineFramebuffer(framebuffer);
+		}
+
+		if ( !fallbackGenerator.generateShaderProgram(m_renderer) )
+		{
+			if ( !fallbackGenerator.isKnownFailure() )
+			{
+				TraceError{ClassId} << "Unable to generate the post-processing shader program without effects either: the final image cannot be drawn !";
+			}
+
+			return nullptr;
+		}
+
+		if ( !reported )
+		{
+			TraceWarning{ClassId} << "The final image is drawn WITHOUT " << effects.size() << " of its display and lens effect(s): their program could not be generated (Core.RendererService.retryFailedPrograms() tries again).";
+		}
+
+		return fallbackGenerator.shaderProgram();
+	}
+
+	void
+	PostProcessor::drawDirectPass (const Vulkan::CommandBuffer & commandBuffer, const Saphir::Program & program, const Vulkan::DescriptorSet & descriptorSet) const noexcept
+	{
+		commandBuffer.bind(*program.graphicsPipeline());
+
+		/* Set dynamic viewport and scissor based on current render target extent. */
+		const auto & extent = m_renderer.mainRenderTarget()->extent();
+
+		const VkViewport viewport{
+			.x = 0.0F,
+			.y = 0.0F,
+			.width = static_cast< float >(extent.width),
+			.height = static_cast< float >(extent.height),
+			.minDepth = 0.0F,
+			.maxDepth = 1.0F
+		};
+		vkCmdSetViewport(commandBuffer.handle(), 0, 1, &viewport);
+
+		const VkRect2D scissor{
+			.offset = {
+				.x = 0,
+				.y = 0
+			},
+			.extent = {
+				.width = extent.width,
+				.height = extent.height
+			}
+		};
+		vkCmdSetScissor(commandBuffer.handle(), 0, 1, &scissor);
+
+		const PushConstants pc{
+			.frameWidth = static_cast< float >(extent.width),
+			.frameHeight = static_cast< float >(extent.height),
+			/* The grain, the flicker, the tape noise: they stand still with the picture of a pause. */
+			.time = std::chrono::duration< float >(m_renderer.animationTime()).count(),
+			/* Direct (lens) chain: no temporal consumer, no frame delta needed. */
+			.deltaTime = 0.0F
+		};
+
+		vkCmdPushConstants(
+			commandBuffer.handle(),
+			program.pipelineLayout()->handle(),
+			VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+			0,
+			sizeof(PushConstants),
+			&pc
+		);
+
+		commandBuffer.bind(descriptorSet, *program.pipelineLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS, 0);
+
+		/* Bind and draw the fullscreen quad. */
+		commandBuffer.bind(*m_quadGeometry, 0);
+		commandBuffer.draw(*m_quadGeometry, 0, 1);
+	}
+
+	bool
+	PostProcessor::executeDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer) const noexcept
+	{
+		if ( m_finalDescriptorSet == nullptr )
+		{
+			return false;
+		}
+
+		/* The post-process framebuffer (single-sample). */
+		const auto program = this->directPassProgram(m_finalPass, m_renderer.overlayFramebuffer(), m_renderer.swapChainEncodesSRGB());
 
 		if ( program == nullptr )
 		{
 			return false;
 		}
 
-		/* Bind the graphics pipeline. */
-		commandBuffer.bind(*program->graphicsPipeline());
-
-		/* Set dynamic viewport and scissor based on current render target extent. */
-		{
-			const auto & extent = renderTarget->extent();
-
-			const VkViewport viewport{
-				.x = 0.0F,
-				.y = 0.0F,
-				.width = static_cast< float >(extent.width),
-				.height = static_cast< float >(extent.height),
-				.minDepth = 0.0F,
-				.maxDepth = 1.0F
-			};
-			vkCmdSetViewport(commandBuffer.handle(), 0, 1, &viewport);
-
-			const VkRect2D scissor{
-				.offset = {
-					.x = 0,
-					.y = 0
-				},
-				.extent = {
-					.width = extent.width,
-					.height = extent.height
-				}
-			};
-			vkCmdSetScissor(commandBuffer.handle(), 0, 1, &scissor);
-
-			/* Push constants. */
-			const PushConstants pc{
-				.frameWidth = static_cast< float >(extent.width),
-				.frameHeight = static_cast< float >(extent.height),
-				/* The grain, the flicker, the tape noise: they stand still with the picture of a pause. */
-				.time = std::chrono::duration< float >(m_renderer.animationTime()).count(),
-				/* Direct (lens) chain: no temporal consumer, no frame delta needed. */
-				.deltaTime = 0.0F
-			};
-
-			vkCmdPushConstants(
-				commandBuffer.handle(),
-				program->pipelineLayout()->handle(),
-				VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-				0,
-				sizeof(PushConstants),
-				&pc
-			);
-		}
-
-		/* Bind the current frame's GrabPass descriptor set. */
-		commandBuffer.bind(
-			*m_descriptorSets[m_renderer.currentFrameIndex()],
-			*program->pipelineLayout(),
-			VK_PIPELINE_BIND_POINT_GRAPHICS,
-			0
-		);
-
-		/* Bind and draw the fullscreen quad. */
-		commandBuffer.bind(*m_quadGeometry, 0);
-		commandBuffer.draw(*m_quadGeometry, 0, 1);
+		this->drawDirectPass(commandBuffer, *program, *m_finalDescriptorSet);
 
 		return true;
 	}
@@ -2423,6 +2730,7 @@ namespace EmEn::Graphics
 			descriptorSetLayout->declareCombinedImageSampler(1, VK_SHADER_STAGE_FRAGMENT_BIT);
 			descriptorSetLayout->declareCombinedImageSampler(2, VK_SHADER_STAGE_FRAGMENT_BIT);
 			descriptorSetLayout->declareCombinedImageSampler(3, VK_SHADER_STAGE_FRAGMENT_BIT);
+			descriptorSetLayout->declareUniformBuffer(EffectValuesBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
 
 			if ( !layoutManager.createDescriptorSetLayout(descriptorSetLayout) )
 			{

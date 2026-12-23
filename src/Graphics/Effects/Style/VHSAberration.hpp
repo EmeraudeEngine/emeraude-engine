@@ -33,19 +33,22 @@
 #include <algorithm>
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The VHS tracking aberration lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 *
 	 * Simulates the iconic VHS tape tracking error: a band of horizontal
 	 * displacement and luminance noise that scrolls near the bottom of the frame,
 	 * characteristic of worn analog videotapes from the 1980s.
 	 */
-	class EMEN_API VHSAberration final : public DirectPostProcessEffect
+	class EMEN_API VHSAberration final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -63,9 +66,12 @@ namespace EmEn::Graphics::Effects::Style
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the overall effect intensity.
@@ -205,20 +211,12 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::requestScreenSize() */
-			[[nodiscard]]
-			bool
-			requestScreenSize () const noexcept override
-			{
-				return true;
-			}
-
-			float m_intensity{0.5F};
-			float m_bandHeight{0.08F};
-			float m_displacement{0.02F};
-			float m_scrollSpeed{0.15F};
-			bool m_headSwitchingEnabled{false};
-			float m_headSwitchHeight{0.025F};
-			float m_headSwitchBrightness{0.7F};
+			LiveValue< float > m_intensity{0.5F};
+			LiveValue< float > m_bandHeight{0.08F};
+			LiveValue< float > m_displacement{0.02F};
+			LiveValue< float > m_scrollSpeed{0.15F};
+			LiveValue< bool > m_headSwitchingEnabled{false};
+			LiveValue< float > m_headSwitchHeight{0.025F};
+			LiveValue< float > m_headSwitchBrightness{0.7F};
 	};
 }

@@ -27,6 +27,7 @@
 #include "PhosphorBloom.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,14 +43,33 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			Threshold,
+			Spread
+		};
+	}
+
+	void
+	PhosphorBloom::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::Threshold >(m_threshold);
+		state.set< Parameter::Spread >(m_spread);
+	}
+
 	bool
-	PhosphorBloom::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	PhosphorBloom::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("CRT phosphor bloom effect.");
 
 		/* Step 1: Compute texel size from frame dimensions. */
 		Code{fragmentShader} <<
-			"vec2 pbTexel = " << m_spread << " / " << PostProcessingPC(PushConstant::Component::FrameSize) << ";";
+			"vec2 pbTexel = " << parameters.get< Parameter::Spread >() << " / " << PostProcessingPC(PushConstant::Component::FrameSize) << ";";
 
 		/* Step 2: 9-tap weighted cross filter (4 + 2*4 + 1*4 = 20 weight total).
 		 * Center weighted x4, cardinal neighbors x2, diagonal neighbors x1. */
@@ -67,8 +87,8 @@ namespace EmEn::Graphics::Effects::Style
 
 		/* Step 3: Extract bright areas above threshold and add as bloom. */
 		Code{fragmentShader} <<
-			"vec3 pbBright = max(pbBlur - vec3(" << m_threshold << "), vec3(0.0));" << Line::End <<
-			PostProcessor::Fragment << ".rgb += pbBright * " << m_intensity << ";" << Line::End <<
+			"vec3 pbBright = max(pbBlur - vec3(" << parameters.get< Parameter::Threshold >() << "), vec3(0.0));" << Line::End <<
+			PostProcessor::Fragment << ".rgb += pbBright * " << parameters.get< Parameter::Intensity >() << ";" << Line::End <<
 			PostProcessor::Fragment << ".rgb = clamp(" << PostProcessor::Fragment << ".rgb, 0.0, 1.0);";
 
 		return true;

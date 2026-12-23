@@ -26,6 +26,10 @@
 
 #include "FXAASharpen.hpp"
 
+/* STL inclusions. */
+#include <cstdint>
+#include <string>
+
 /* Local inclusions. */
 #include "Graphics/Effects/Resolve/FXAA.hpp"
 #include "Graphics/PostProcessor.hpp"
@@ -38,8 +42,29 @@ namespace EmEn::Graphics::Effects::Resolve
 	using namespace Saphir;
 	using namespace Saphir::Keys;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			SubpixelQuality,
+			EdgeThreshold,
+			EdgeThresholdMin,
+			Sharpness
+		};
+	}
+
+	void
+	FXAASharpen::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::SubpixelQuality >(m_subpixelQuality);
+		state.set< Parameter::EdgeThreshold >(m_edgeThreshold);
+		state.set< Parameter::EdgeThresholdMin >(m_edgeThresholdMin);
+		state.set< Parameter::Sharpness >(m_sharpness);
+	}
+
 	bool
-	FXAASharpen::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	FXAASharpen::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("FXAA 3.11 + CAS sharpening (fetch override).");
 
@@ -51,7 +76,7 @@ namespace EmEn::Graphics::Effects::Resolve
 		/* Anti-aliased center color. */
 		Code{fragmentShader} <<
 			"vec3 fxsCenter = em_fxaa(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << ", 1.0 / " << PostProcessingPC(PushConstant::Component::FrameSize) << ", "
-			<< m_parameters.subpixelQuality << ", " << m_parameters.edgeThreshold << ", " << m_parameters.edgeThresholdMin << ");";
+			<< parameters.get< Parameter::SubpixelQuality >() << ", " << parameters.get< Parameter::EdgeThreshold >() << ", " << parameters.get< Parameter::EdgeThresholdMin >() << ");";
 
 		/* CAS 5-tap cross from the original texture (post-FXAA neighbors are the original
 		 * texels — FXAA only shifts the center sample, not neighbors). Same math as the
@@ -73,7 +98,7 @@ namespace EmEn::Graphics::Effects::Resolve
 
 		Code{fragmentShader} <<
 			"float fxsPeak = max(1.0 - fxsContrast, 0.0);" << Line::End <<
-			"float fxsWeight = fxsPeak * fxsPeak * " << m_parameters.sharpness << ";" << Line::End <<
+			"float fxsWeight = fxsPeak * fxsPeak * " << parameters.get< Parameter::Sharpness >() << ";" << Line::End <<
 			"vec3 fxsAverage = (fxsNorth + fxsSouth + fxsEast + fxsWest) * 0.25;" << Line::End <<
 			PostProcessor::Fragment << " = vec4(clamp(fxsCenter + (fxsCenter - fxsAverage) * fxsWeight, 0.0, 1.0), 1.0);";
 

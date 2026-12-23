@@ -27,6 +27,7 @@
 #include "Flicker.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,15 +43,32 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			Speed
+		};
+	}
+
+	void
+	Flicker::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::Speed >(m_speed);
+	}
+
 	bool
-	Flicker::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	Flicker::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Flicker effect (arc-lamp projector luminosity instability).");
 
 		/* Step 1: Discrete frame seed (snaps to film frame rate).
 		 * All pixels in the same frame get the same seed → uniform flicker. */
 		Code{fragmentShader} <<
-			"float flkFrame = floor(" << PostProcessingPC(PushConstant::Component::Time) << " * " << m_speed << ");";
+			"float flkFrame = floor(" << PostProcessingPC(PushConstant::Component::Time) << " * " << parameters.get< Parameter::Speed >() << ");";
 
 		/* Step 2: Dave Hoskins hash on the frame seed.
 		 * Produces a pseudo-random value per frame, no sin() artifacts. */
@@ -63,7 +81,7 @@ namespace EmEn::Graphics::Effects::Style
 		 * (noise - 0.5) centers the variation around 0, so the image
 		 * can get slightly brighter or darker per frame. */
 		Code{fragmentShader} <<
-			PostProcessor::Fragment << ".rgb *= 1.0 + (flkNoise - 0.5) * " << m_intensity << ";";
+			PostProcessor::Fragment << ".rgb *= 1.0 + (flkNoise - 0.5) * " << parameters.get< Parameter::Intensity >() << ";";
 
 		return true;
 	}

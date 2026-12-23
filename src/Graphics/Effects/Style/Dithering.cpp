@@ -27,6 +27,7 @@
 #include "Dithering.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,12 +43,28 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity
+		};
+	}
+
+	void
+	Dithering::captureState (MergedEffectState & state) const noexcept
+	{
+		state.setStructure(static_cast< uint32_t >(m_matrixSize.get()));
+		state.set< Parameter::Intensity >(m_intensity);
+	}
+
 	bool
-	Dithering::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	Dithering::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Ordered Bayer dithering effect.");
 
-		switch ( m_matrixSize )
+		switch ( parameters.structure() )
 		{
 			case 2:
 			{
@@ -62,7 +79,7 @@ namespace EmEn::Graphics::Effects::Style
 					");" << Line::Blank <<
 
 					"float ditThreshold = bayer2[ditY * 2 + ditX];" << Line::End <<
-					PostProcessor::Fragment << ".rgb += (ditThreshold - 0.5) * " << m_intensity << ";";
+					PostProcessor::Fragment << ".rgb += (ditThreshold - 0.5) * " << parameters.get< Parameter::Intensity >() << ";";
 				break;
 			}
 
@@ -85,7 +102,7 @@ namespace EmEn::Graphics::Effects::Style
 					");" << Line::Blank <<
 
 					"float ditThreshold = bayer8[ditY * 8 + ditX];" << Line::End <<
-					PostProcessor::Fragment << ".rgb += (ditThreshold - 0.5) * " << m_intensity << ";";
+					PostProcessor::Fragment << ".rgb += (ditThreshold - 0.5) * " << parameters.get< Parameter::Intensity >() << ";";
 				break;
 			}
 
@@ -104,7 +121,7 @@ namespace EmEn::Graphics::Effects::Style
 					");" << Line::Blank <<
 
 					"float ditThreshold = bayer4[ditY * 4 + ditX];" << Line::End <<
-					PostProcessor::Fragment << ".rgb += (ditThreshold - 0.5) * " << m_intensity << ";";
+					PostProcessor::Fragment << ".rgb += (ditThreshold - 0.5) * " << parameters.get< Parameter::Intensity >() << ";";
 				break;
 			}
 		}

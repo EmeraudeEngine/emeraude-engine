@@ -191,7 +191,7 @@ nothing could bring a destroyed component back.
 - **The final pass falls back.** `PostProcessor::executeDirectPostProcessEffects()` draws the image the screen shows;
   when the program composed from the display and lens effects cannot be generated, it draws with the program WITHOUT
   effects (the generator's passthrough, which no effect can break) — one error, one warning ("The final image is drawn
-  WITHOUT its N display and lens effect(s)"), then silence. Only when that one fails too is there no picture (the
+  WITHOUT N of its display and lens effect(s)"), then silence. Each pass of them falls back alone. Only when that one fails too is there no picture (the
   renderer's warning, once per episode).
 
 Measured (Linux, RTX 3070 Ti, GCC Release with the fault injection, the validation layer loaded, an empty cache

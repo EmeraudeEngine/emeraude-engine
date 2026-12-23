@@ -27,6 +27,7 @@
 #include "FrameMasking.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,8 +43,25 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			CornerRadius,
+			EdgeSoftness
+		};
+	}
+
+	void
+	FrameMasking::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::CornerRadius >(m_cornerRadius);
+		state.set< Parameter::EdgeSoftness >(m_edgeSoftness);
+	}
+
 	bool
-	FrameMasking::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	FrameMasking::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("CRT frame masking effect (rounded corners).");
 
@@ -57,13 +75,13 @@ namespace EmEn::Graphics::Effects::Style
 		/* Step 2: Signed distance field for a rounded rectangle.
 		 * The half-extents are shrunk by cornerRadius so the rounding stays inside the screen. */
 		Code{fragmentShader} <<
-			"vec2 fmHalf = vec2(fmAspect * 0.5, 0.5) - vec2(" << m_cornerRadius << ");" << Line::End <<
+			"vec2 fmHalf = vec2(fmAspect * 0.5, 0.5) - vec2(" << parameters.get< Parameter::CornerRadius >() << ");" << Line::End <<
 			"vec2 fmD = abs(fmCenter) - fmHalf;" << Line::End <<
-			"float fmDist = length(max(fmD, 0.0)) + min(max(fmD.x, fmD.y), 0.0) - " << m_cornerRadius << ";";
+			"float fmDist = length(max(fmD, 0.0)) + min(max(fmD.x, fmD.y), 0.0) - " << parameters.get< Parameter::CornerRadius >() << ";";
 
 		/* Step 3: Apply soft black mask at the edges. */
 		Code{fragmentShader} <<
-			"float fmMask = 1.0 - smoothstep(-" << m_edgeSoftness << ", 0.0, fmDist);" << Line::End <<
+			"float fmMask = 1.0 - smoothstep(-" << parameters.get< Parameter::EdgeSoftness >() << ", 0.0, fmDist);" << Line::End <<
 			PostProcessor::Fragment << ".rgb *= fmMask;";
 
 		return true;

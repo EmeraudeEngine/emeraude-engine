@@ -20,6 +20,16 @@ Critical warnings, known pitfalls, and hard-won lessons for Emeraude Engine deve
 
 ## Graphics/Material System
 
+### Fixed: the lens styles erased the anti-aliasing — an effect that re-reads the image after others (2026-12-23)
+
+**Symptom**: none reported, no error: 8 of the 13 camera presets had no FXAA nor sharpening. Found by a test that listed
+`FXAASharpen` twice (that one did not compile).
+**Cause.** The direct effects shared one shader and one source image; `ChromaticAberration`, `Pixelation` and `VerticalJitter`
+write the pixel from the SOURCE, so what came before them was computed, then lost. "At most one per stack" was written in a
+comment, and the presets broke it.
+**Fix.** Such an effect starts a pass and reads the previous one's result (graphics doc 13-12 § 47).
+**Rule**: an effect that writes the fragment without having read it returns `true` from `overrideFragmentFetching()`.
+
 ### Fixed: a half-resolution pass read the G-buffer on a texel CORNER — SSGI's 10 px grid at 1280 × 720 (2026-11-24)
 
 **Symptom** (`jungle-ruins content=full-stage`, the screen-space lane, Windows and Linux): a thin line every 10 px across and

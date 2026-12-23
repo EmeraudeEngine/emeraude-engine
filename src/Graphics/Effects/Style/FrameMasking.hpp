@@ -30,18 +30,21 @@
 #include "emeraude_export.hpp"
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The CRT frame masking lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 *
 	 * Simulates the rounded corners of a CRT tube bezel by applying
 	 * a soft black mask using a signed distance field rounded rectangle.
 	 */
-	class EMEN_API FrameMasking final : public DirectPostProcessEffect
+	class EMEN_API FrameMasking final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -59,9 +62,12 @@ namespace EmEn::Graphics::Effects::Style
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the corner radius.
@@ -99,15 +105,7 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::requestScreenSize() */
-			[[nodiscard]]
-			bool
-			requestScreenSize () const noexcept override
-			{
-				return true;
-			}
-
-			float m_cornerRadius{0.04F};
-			float m_edgeSoftness{0.01F};
+			LiveValue< float > m_cornerRadius{0.04F};
+			LiveValue< float > m_edgeSoftness{0.01F};
 	};
 }

@@ -55,7 +55,8 @@
 
 The table above lists the effects that own render targets (the multi-pass family). The DIRECT effects
 (`Graphics::DirectPostProcessEffect`) own none: each one generates GLSL injected into the FINAL post-process
-fragment shader — zero extra pass, zero target. The final pass runs after the chain above, so behind a
+fragment shader — zero extra pass, zero target, unless one re-reads the image after others
+([topic 47](47-direct-effects-live-values-and-passes.md)). The final pass runs after the chain above, so behind a
 `ToneMapping` they work on display-referred values (the `Resolve` ones are written for that):
 
 | Directory | Effects |

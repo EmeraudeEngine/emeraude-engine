@@ -33,19 +33,22 @@
 #include <algorithm>
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The vertical jitter lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 *
 	 * Simulates the mechanical instability of the pull-down claw mechanism in film
 	 * projectors, causing random micro-displacement of the entire image vertically
 	 * on each frame. Especially visible on worn prints.
 	 */
-	class EMEN_API VerticalJitter final : public DirectPostProcessEffect
+	class EMEN_API VerticalJitter final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -63,9 +66,12 @@ namespace EmEn::Graphics::Effects::Style
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the jitter intensity (max UV displacement vertical).
@@ -107,7 +113,7 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::overrideFragmentFetching() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::overrideFragmentFetching() */
 			[[nodiscard]]
 			bool
 			overrideFragmentFetching () const noexcept override
@@ -115,15 +121,7 @@ namespace EmEn::Graphics::Effects::Style
 				return true;
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::requestScreenSize() */
-			[[nodiscard]]
-			bool
-			requestScreenSize () const noexcept override
-			{
-				return true;
-			}
-
-			float m_intensity{0.002F};
-			float m_speed{24.0F};
+			LiveValue< float > m_intensity{0.002F};
+			LiveValue< float > m_speed{24.0F};
 	};
 }

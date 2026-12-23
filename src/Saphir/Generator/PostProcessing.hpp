@@ -28,8 +28,8 @@
 
 /* STL inclusions. */
 #include <memory>
+#include <span>
 #include <string>
-#include <vector>
 
 /* Third-party inclusions. */
 #include "volk.h"
@@ -45,7 +45,7 @@
 /* Forward declarations. */
 namespace EmEn::Graphics
 {
-	class DirectPostProcessEffect;
+	struct MergedEffectEntry;
 }
 
 namespace EmEn::Graphics::RenderTarget
@@ -95,13 +95,13 @@ namespace EmEn::Saphir::Generator
 			}
 
 			/**
-			 * @brief Sets the list of framebuffer effects for shader generation.
-			 * @param effectsList The list of effects.
+			 * @brief Sets the effects merged in the shader, in order, with their state of this frame.
+			 * @param effects The effects. The caller keeps them until the program is generated.
 			 */
 			void
-			setEffectsList (const std::vector< std::shared_ptr< Graphics::DirectPostProcessEffect > > & effectsList) noexcept
+			setEffects (std::span< const Graphics::MergedEffectEntry > effects) noexcept
 			{
-				m_effectsList = effectsList;
+				m_effects = effects;
 			}
 
 			/**
@@ -163,7 +163,7 @@ namespace EmEn::Saphir::Generator
 			[[nodiscard]]
 			bool generateFragmentShader (Program & program) noexcept;
 
-			std::vector< std::shared_ptr< Graphics::DirectPostProcessEffect > > m_effectsList;
+			std::span< const Graphics::MergedEffectEntry > m_effects;
 			bool m_sRGBTarget{false};
 	};
 }

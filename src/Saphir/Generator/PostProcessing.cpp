@@ -27,10 +27,11 @@
 #include "PostProcessing.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <cstdint>
 
 /* Local inclusions. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
 #include "Graphics/PostProcessor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -41,6 +42,7 @@
 #include "Saphir/Declaration/Sampler.hpp"
 #include "Saphir/Declaration/StageOutput.hpp"
 #include "Saphir/Declaration/Types.hpp"
+#include "Saphir/Declaration/UniformBlock.hpp"
 #include "Saphir/FragmentShader.hpp"
 #include "Saphir/Generator/Abstract.hpp"
 #include "Saphir/Generator/ProgramKey.hpp"
@@ -206,7 +208,7 @@ namespace EmEn::Saphir::Generator
 
 		const char * const outputOpen = m_sRGBTarget ? "toLinearColor(" : "(";
 
-		if ( m_effectsList.empty() )
+		if ( m_effects.empty() )
 		{
 			/* Passthrough: sample GrabPass and output unchanged. */
 			Code{*fragmentShader, Location::Output} <<
@@ -214,21 +216,38 @@ namespace EmEn::Saphir::Generator
 		}
 		else
 		{
+			/* The values of the effects, packed one effect after the other (PostProcessor::mergeEffects()). The length is the one
+			 * the code reads: the buffer behind has the room of the longest list. */
+			uint32_t valueCount = 0;
+
+			for ( const auto & entry : m_effects )
+			{
+				valueCount += static_cast< uint32_t >(entry.state.values().size());
+			}
+
+			if ( valueCount > 0 )
+			{
+				Declaration::UniformBlock uniformBlock{program.setIndex(SetType::PerModel), PostProcessor::EffectValuesBinding, Declaration::MemoryLayout::Std140, UniformBlock::Type::Effects, UniformBlock::Effects};
+
+				if ( !uniformBlock.addArrayMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::EffectValues, (valueCount + 3) / 4) )
+				{
+					return false;
+				}
+
+				if ( !fragmentShader->declare(uniformBlock) )
+				{
+					return false;
+				}
+			}
+
 			/* Declare the working fragment variable. */
 			Code{*fragmentShader, Location::Top} << "vec4 " << PostProcessor::Fragment << ";";
 
 			/* Fetch the fragment from the GrabPass texture (unless an effect overrides fetching). */
 			{
-				bool fetchOverridden = false;
-
-				for ( const auto & effect : m_effectsList )
-				{
-					if ( effect->overrideFragmentFetching() )
-					{
-						fetchOverridden = true;
-						break;
-					}
-				}
+				const bool fetchOverridden = std::ranges::any_of(m_effects, [] (const auto & entry) {
+					return entry.effect->overrideFragmentFetching();
+				});
 
 				if ( !fetchOverridden )
 				{
@@ -238,14 +257,18 @@ namespace EmEn::Saphir::Generator
 			}
 
 			/* Apply each effect in order. */
-			for ( const auto & effect : m_effectsList )
+			uint32_t firstValue = 0;
+
+			for ( const auto & entry : m_effects )
 			{
-				if ( !effect->generateFragmentShaderCode(*this, *fragmentShader) )
+				if ( !entry.effect->generateFragmentShaderCode(*this, *fragmentShader, MergedEffectParameters{entry.state, firstValue}) )
 				{
 					Tracer::error(ClassId, "Unable to generate fragment shader code for a post-processing effect !");
 
 					return false;
 				}
+
+				firstValue += static_cast< uint32_t >(entry.state.values().size());
 			}
 
 			/* Output the processed fragment. */
@@ -381,12 +404,14 @@ namespace EmEn::Saphir::Generator
 		}
 
 		/* Each effect by its identity, never by its address: this cache outlives the effects, and a freed address comes back
-		 * for another one. */
-		key.add(m_effectsList.size());
+		 * for another one. Then its choices, and the room of its values, which places the next effect's: never a value. */
+		key.add(m_effects.size());
 
-		for ( const auto & effect : m_effectsList )
+		for ( const auto & entry : m_effects )
 		{
-			key.add(effect->cacheIdentity());
+			key.add(entry.effect->cacheIdentity());
+			key.add(entry.state.structure());
+			key.add(entry.state.values().size());
 		}
 
 		/* The output's decode (an `_SRGB` target): a codegen input. */

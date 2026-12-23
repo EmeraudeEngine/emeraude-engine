@@ -27,6 +27,7 @@
 #include "Vignetting.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,8 +43,34 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			InnerRadius,
+			OuterRadius,
+			Exponent,
+			InverseExponent
+		};
+	}
+
+	void
+	Vignetting::captureState (MergedEffectState & state) const noexcept
+	{
+		/* A roundness of 1 is the circle, x² + y². */
+		const float exponent = m_roundness * 2.0F;
+
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::InnerRadius >(m_radius);
+		state.set< Parameter::OuterRadius >(m_radius + m_softness);
+		state.set< Parameter::Exponent >(exponent);
+		state.set< Parameter::InverseExponent >(1.0F / exponent);
+	}
+
 	bool
-	Vignetting::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	Vignetting::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Vignetting effect (parametric radial darkening).");
 
@@ -59,20 +86,16 @@ namespace EmEn::Graphics::Effects::Style
 
 		/* Step 3: Compute distance from center using configurable roundness.
 		 * roundness=1.0 gives a circle (Euclidean), roundness=2.0 approaches a rectangle. */
-		if ( m_roundness == 1.0F )
-		{
-			Code{fragmentShader} <<
-				"float vigDist = length(vigUV);";
-		}
-		else
-		{
-			Code{fragmentShader} <<
-				"float vigDist = pow(pow(abs(vigUV.x), " << (m_roundness * 2.0F) << ") + pow(abs(vigUV.y), " << (m_roundness * 2.0F) << "), " << (1.0F / (m_roundness * 2.0F)) << ");";
-		}
+		Code{fragmentShader} <<
+			"float vigDist = length(vigUV);" << Line::End <<
+			"if ( " << parameters.get< Parameter::Exponent >() << " != 2.0 )" << Line::End <<
+			"{" << Line::End <<
+			"	vigDist = pow(pow(abs(vigUV.x), " << parameters.get< Parameter::Exponent >() << ") + pow(abs(vigUV.y), " << parameters.get< Parameter::Exponent >() << "), " << parameters.get< Parameter::InverseExponent >() << ");" << Line::End <<
+			"}";
 
 		/* Step 4: Smoothstep falloff from radius to radius+softness. */
 		Code{fragmentShader} <<
-			"float vigFactor = 1.0 - smoothstep(" << m_radius << ", " << (m_radius + m_softness) << ", vigDist) * " << m_intensity << ";";
+			"float vigFactor = 1.0 - smoothstep(" << parameters.get< Parameter::InnerRadius >() << ", " << parameters.get< Parameter::OuterRadius >() << ", vigDist) * " << parameters.get< Parameter::Intensity >() << ";";
 
 		/* Step 5: Apply vignette to fragment. */
 		Code{fragmentShader} <<

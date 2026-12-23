@@ -40,6 +40,11 @@
 /* Local inclusions for inheritances. */
 #include "ServiceInterface.hpp"
 
+/* Local inclusions for usages. */
+#include "DirectPostProcessEffect.hpp"
+#include "MergedPostProcessEffect.hpp"
+#include "StaticVector.hpp"
+
 namespace EmEn
 {
 	class PrimaryServices;
@@ -48,6 +53,7 @@ namespace EmEn
 	{
 		class CommandBuffer;
 		class DescriptorSet;
+		class Framebuffer;
 		class UniformBufferObject;
 		class DescriptorSetLayout;
 		class LayoutManager;
@@ -70,9 +76,9 @@ namespace EmEn
 	{
 		class CombinePass;
 		class DenoisePass;
-		class DirectPostProcessEffect;
 		class FrameView;
 		class GrabPass;
+		class IntermediateRenderTarget;
 		class OverflowCensus;
 		class PostProcessStack;
 		class Renderer;
@@ -91,6 +97,11 @@ namespace EmEn
 	namespace Resources
 	{
 		class Manager;
+	}
+
+	namespace Saphir
+	{
+		class Program;
 	}
 }
 
@@ -134,6 +145,12 @@ namespace EmEn::Graphics
 
 			/* GLSL variables. */
 			static constexpr auto Fragment{"em_Fragment"};
+
+			/** @brief The binding of the merged effects' values in the final pass's descriptor set. */
+			static constexpr uint32_t EffectValuesBinding{4};
+
+			/** @brief The most effects merged in one image. */
+			static constexpr uint32_t MaxMergedEffects{32};
 
 			/**
 			 * @brief Push constants matching the GLSL pcPostProcessing layout.
@@ -435,15 +452,26 @@ namespace EmEn::Graphics
 			void recordWriteBack (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::TextureInterface & chainOutput) const noexcept;
 
 			/**
-			 * @brief Executes single-pass camera lens effects as a fullscreen quad.
-			 * @note Must be called inside an active render pass.
-			 * Generates or retrieves a cached shader program from the effects list,
-			 * then renders a fullscreen quad with that program.
+			 * @brief RENDER THREAD. Captures the display and lens effects of the frame and records every pass of them but the last.
+			 * @note Must be called outside any render pass, after the chain, before the final pass. Effects are merged into one
+			 * pass as long as they work on the pixel the ones before them left. An effect that reads the image itself in place of
+			 * that pixel (MergedPostProcessEffect::overrideFragmentFetching()) starts a new pass, and reads the result of the
+			 * previous one: merged, it erased it. Each pass but the last goes to a working image, made when it is first needed and
+			 * retired when it no longer is.
 			 * @param commandBuffer A reference to the active command buffer.
-			 * @param lensEffects The camera's lens effects list (maybe empty for passthrough).
+			 * @param effects The effects, in order. ⚠️ They must stay alive as long as the GPU uses the frame.
+			 */
+			void prepareDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const DirectEffectList & effects) noexcept;
+
+			/**
+			 * @brief RENDER THREAD. Draws the last pass of the display and lens effects as a fullscreen quad, or the image unchanged.
+			 * @note Must be called inside the final render pass, after prepareDirectPostProcessEffects(). The effects' values were
+			 * captured there: a value never changes the program. A disabled effect is not drawn.
+			 * @param commandBuffer A reference to the active command buffer.
 			 * @return bool
 			 */
-			bool executeDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const std::vector< std::shared_ptr< DirectPostProcessEffect > > & lensEffects) const noexcept;
+			[[nodiscard]]
+			bool executeDirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer) const noexcept;
 
 			/* Overflow census (scene-colour pre-exposure, step B1a). */
 
@@ -491,6 +519,70 @@ namespace EmEn::Graphics
 			static std::shared_ptr< Vulkan::DescriptorSetLayout > getDescriptorSetLayout (Vulkan::LayoutManager & layoutManager) noexcept;
 
 		private:
+
+			/** @brief The values of the merged effects of one pass: four to a vec4, as the shader reads them. */
+			using MergedEffectValues = std::array< float, static_cast< size_t >(MaxMergedEffects) * MergedEffectState::MaxValues >;
+
+			/** @brief The effects of one full-screen pass, among those of the frame. */
+			struct DirectPass
+			{
+				uint32_t firstEffect{0};
+				uint32_t effectCount{0};
+			};
+
+			/** @brief The working images: a pass reads one and writes the other. */
+			static constexpr size_t WorkingImageCount{2};
+
+			/** @brief Frames without a working pass before the working images are retired. */
+			static constexpr uint32_t WorkingImagesIdleLimit{600};
+
+			/**
+			 * @brief Captures the enabled effects of the frame in m_frameEffects.
+			 * @param effects The effects, in order.
+			 */
+			void captureDirectEffects (const DirectEffectList & effects) noexcept;
+
+			/**
+			 * @brief Writes the values of the effects of a pass in its region of the frame's buffer.
+			 * @param pass The pass.
+			 * @param passIndex The index of the pass, lower than MaxMergedEffects.
+			 * @param frameIndex The frame in flight, whose fence was waited.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool writeEffectValues (const DirectPass & pass, uint32_t passIndex, uint32_t frameIndex) const noexcept;
+
+			/**
+			 * @brief Makes the working images and the descriptor sets of the passes that read them.
+			 * @param passCount The number of passes, the final one included. At least 2.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool prepareWorkingPasses (size_t passCount) noexcept;
+
+			/**
+			 * @brief Retires the working images: a frame in flight may still use them.
+			 */
+			void retireWorkingImages () noexcept;
+
+			/**
+			 * @brief Returns the program of a pass, or the one that draws the image unchanged when the effects' cannot be made.
+			 * @param pass The pass.
+			 * @param framebuffer The framebuffer the pass draws in. nullptr for the main render target's own.
+			 * @param sRGBTarget Whether the framebuffer encodes on write.
+			 * @return std::shared_ptr< Saphir::Program > nullptr when no program can be made.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Saphir::Program > directPassProgram (const DirectPass & pass, const Vulkan::Framebuffer * framebuffer, bool sRGBTarget) const noexcept;
+
+			/**
+			 * @brief Records the full-screen quad of a pass.
+			 * @pre Inside a render pass compatible with the program.
+			 * @param commandBuffer A reference to the active command buffer.
+			 * @param program The program of the pass.
+			 * @param descriptorSet The image the pass reads and its values.
+			 */
+			void drawDirectPass (const Vulkan::CommandBuffer & commandBuffer, const Saphir::Program & program, const Vulkan::DescriptorSet & descriptorSet) const noexcept;
 
 			/** @copydoc EmEn::ServiceInterface::onInitialize() */
 			bool onInitialize () noexcept override;
@@ -566,6 +658,18 @@ namespace EmEn::Graphics
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_descriptorSets;
 			/** @brief One view reconstruction buffer per frame in flight (FrameContext::view, ViewReconstructionGLSL). */
 			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_viewUBOs;
+			/* The values of the merged effects, one buffer per frame in flight, one region per pass. */
+			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_effectValuesUBOs;
+			/* What the passes that read a working image bind, per frame in flight: made when first needed. */
+			std::vector< std::vector< std::unique_ptr< Vulkan::DescriptorSet > > > m_workingDescriptorSets;
+			/* nullptr as long as no pass needs them. Same exported-pimpl constraint as m_grabPass. */
+			std::array< std::unique_ptr< IntermediateRenderTarget >, WorkingImageCount > m_workingImages;
+			/* The effects of the frame and their state, captured once by prepareDirectPostProcessEffects(). */
+			Base::StaticVector< MergedEffectEntry, MaxMergedEffects > m_frameEffects;
+			/* What the final pass draws, and what it binds (owned by m_descriptorSets or m_workingDescriptorSets). */
+			DirectPass m_finalPass;
+			const Vulkan::DescriptorSet * m_finalDescriptorSet{nullptr};
+			uint32_t m_workingImagesIdleFrames{0};
 			std::shared_ptr< Geometry::IndexedVertexResource > m_quadGeometry;
 			/** @brief Timestamp of the previous indirect-chain execution, for PushConstants::deltaTime.
 			 * Mutable because the chain executes from a const method (same idiom as
@@ -592,6 +696,10 @@ namespace EmEn::Graphics
 			bool m_cachedRequiresVelocity{false};
 			/* The census creation failed once: it is never retried (the failure is traced where it happens). */
 			bool m_overflowCensusCreationFailed{false};
+			/* More merged effects than the pass takes: traced once per episode, the pass runs at every frame. */
+			bool m_mergedEffectsOverflowTraced{false};
+			/* The effects could not all be drawn: traced once per episode, for the same reason. */
+			bool m_workingPassFailureTraced{false};
 			/** @brief Whether a temporal discontinuity marks the frame (setFrameTemporalDiscontinuity()). */
 			bool m_frameTemporalDiscontinuity{false};
 	};

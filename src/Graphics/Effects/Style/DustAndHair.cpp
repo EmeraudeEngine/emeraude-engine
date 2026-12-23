@@ -27,6 +27,7 @@
 #include "DustAndHair.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,8 +43,27 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			DustCount,
+			HairCount
+		};
+	}
+
+	void
+	DustAndHair::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::DustCount >(m_dustCount);
+		state.set< Parameter::HairCount >(m_hairCount);
+	}
+
 	bool
-	DustAndHair::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	DustAndHair::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Dust and hair effect (projector gate debris shadows).");
 
@@ -62,7 +82,7 @@ namespace EmEn::Graphics::Effects::Style
 		 * Particles persist for ~0.5s (seed changes at 2Hz). */
 		Code{fragmentShader} <<
 			"float dhDark = 0.0;" << Line::End <<
-			"for (int dhI = 0; dhI < " << static_cast< int >(m_dustCount) << "; dhI++)" << Line::End <<
+			"for (int dhI = 0; dhI < int(" << parameters.get< Parameter::DustCount >() << "); dhI++)" << Line::End <<
 			"{" << Line::End <<
 			"\tfloat dhS = float(dhI) * 73.13 + dhDustSeed * 37.7;" << Line::End <<
 			"\tvec3 dhP = fract(vec3(dhS) * vec3(0.1031, 0.1030, 0.0973));" << Line::End <<
@@ -77,7 +97,7 @@ namespace EmEn::Graphics::Effects::Style
 		 * Each fiber is a multi-segment polyline. Distance from the fragment to
 		 * each segment is accumulated. Fibers persist for ~3s (seed changes at 0.3Hz). */
 		Code{fragmentShader} <<
-			"for (int dhJ = 0; dhJ < " << static_cast< int >(m_hairCount) << "; dhJ++)" << Line::End <<
+			"for (int dhJ = 0; dhJ < int(" << parameters.get< Parameter::HairCount >() << "); dhJ++)" << Line::End <<
 			"{" << Line::End <<
 			"\tfloat dhHS = float(dhJ) * 131.7 + dhHairSeed * 53.3;" << Line::End <<
 			"\tvec3 dhHP = fract(vec3(dhHS) * vec3(0.1031, 0.1030, 0.0973));" << Line::End <<
@@ -103,7 +123,7 @@ namespace EmEn::Graphics::Effects::Style
 
 		/* Step 5: Apply combined darkening to fragment. */
 		Code{fragmentShader} <<
-			PostProcessor::Fragment << ".rgb *= 1.0 - clamp(dhDark, 0.0, 1.0) * " << m_intensity << ";";
+			PostProcessor::Fragment << ".rgb *= 1.0 - clamp(dhDark, 0.0, 1.0) * " << parameters.get< Parameter::Intensity >() << ";";
 
 		return true;
 	}
@@ -111,9 +131,9 @@ namespace EmEn::Graphics::Effects::Style
 	void
 	DustAndHair::setDustCount (float count) noexcept
 	{
-		if ( count < 0.0F )
+		if ( count < 0.0F || count > MaxCount )
 		{
-			Tracer::warning(ClassId, "Dust count must be >= 0 !");
+			Tracer::warning(ClassId, "Dust count must be in range [0, 256] !");
 
 			return;
 		}
@@ -124,9 +144,9 @@ namespace EmEn::Graphics::Effects::Style
 	void
 	DustAndHair::setHairCount (float count) noexcept
 	{
-		if ( count < 0.0F )
+		if ( count < 0.0F || count > MaxCount )
 		{
-			Tracer::warning(ClassId, "Hair count must be >= 0 !");
+			Tracer::warning(ClassId, "Hair count must be in range [0, 256] !");
 
 			return;
 		}

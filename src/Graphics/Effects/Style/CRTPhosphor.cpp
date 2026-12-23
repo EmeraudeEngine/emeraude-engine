@@ -27,6 +27,7 @@
 #include "CRTPhosphor.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,15 +43,32 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			Scale
+		};
+	}
+
+	void
+	CRTPhosphor::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::Scale >(m_scale);
+	}
+
 	bool
-	CRTPhosphor::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	CRTPhosphor::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("CRT phosphor grid effect (aperture grille).");
 
 		/* Step 1: Compute horizontal position within a 3-pixel RGB triad.
 		 * Each triad has one R, one G, and one B phosphor column. */
 		Code{fragmentShader} <<
-			"float cpX = mod(gl_FragCoord.x / " << m_scale << ", 3.0);";
+			"float cpX = mod(gl_FragCoord.x / " << parameters.get< Parameter::Scale >() << ", 3.0);";
 
 		/* Step 2: Build per-channel mask using smoothstep transitions.
 		 * R is bright in [0..0.8], G in [1.0..1.8], B in [2.0..2.8].
@@ -63,13 +81,13 @@ namespace EmEn::Graphics::Effects::Style
 
 		/* Step 3: Vertical gap between phosphor rows (subtle horizontal banding). */
 		Code{fragmentShader} <<
-			"float cpY = mod(gl_FragCoord.y / " << m_scale << ", 2.0);" << Line::End <<
+			"float cpY = mod(gl_FragCoord.y / " << parameters.get< Parameter::Scale >() << ", 2.0);" << Line::End <<
 			"float cpRowGap = 0.85 + 0.15 * smoothstep(0.0, 0.3, cpY) * (1.0 - smoothstep(1.7, 2.0, cpY));" << Line::End <<
 			"cpMask *= cpRowGap;";
 
 		/* Step 4: Mix the phosphor mask with the original image. */
 		Code{fragmentShader} <<
-			PostProcessor::Fragment << ".rgb = mix(" << PostProcessor::Fragment << ".rgb, " << PostProcessor::Fragment << ".rgb * cpMask, " << m_intensity << ");";
+			PostProcessor::Fragment << ".rgb = mix(" << PostProcessor::Fragment << ".rgb, " << PostProcessor::Fragment << ".rgb * cpMask, " << parameters.get< Parameter::Intensity >() << ");";
 
 		return true;
 	}

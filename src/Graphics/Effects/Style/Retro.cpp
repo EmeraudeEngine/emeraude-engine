@@ -27,6 +27,7 @@
 #include "Retro.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,13 +43,28 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			LastLevel
+		};
+	}
+
+	void
+	Retro::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::LastLevel >(static_cast< float >(m_levels.get() - 1));
+	}
+
 	bool
-	Retro::generateFragmentShaderCode (Generator::Abstract & /*generator*/, Saphir::FragmentShader & fragmentShader) const noexcept
+	Retro::generateFragmentShaderCode (Generator::Abstract & /*generator*/, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Retro color quantization effect.");
 
 		Code{fragmentShader} <<
-			"float rtScale = 1.0 / float(" << (m_levels - 1) << ");" << Line::Blank <<
+			"float rtScale = 1.0 / float(" << parameters.get< Parameter::LastLevel >() << ");" << Line::Blank <<
 
 			"float rtR = clamp(floor(" << PostProcessor::Fragment << ".r / rtScale + 0.5) * rtScale, 0.0, 1.0);" << Line::End <<
 			"float rtG = clamp(floor(" << PostProcessor::Fragment << ".g / rtScale + 0.5) * rtScale, 0.0, 1.0);" << Line::End <<

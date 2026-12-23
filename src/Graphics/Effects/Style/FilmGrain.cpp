@@ -27,6 +27,7 @@
 #include "FilmGrain.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,8 +43,25 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			Size
+		};
+	}
+
+	void
+	FilmGrain::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::Size >(m_size);
+	}
+
 	bool
-	FilmGrain::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	FilmGrain::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Film grain effect (two-layer silver halide simulation).");
 
@@ -61,7 +79,7 @@ namespace EmEn::Graphics::Effects::Style
 		/* Step 3: Coarse grain layer (crystal clumps, low frequency).
 		 * Simulates silver halide crystal clusters on the film emulsion. */
 		Code{fragmentShader} <<
-			"vec3 fgP2 = fract(vec3((floor(gl_FragCoord.xy / " << m_size << ") + fgFrame * 37.0).xyx) * 0.1031);" << Line::End <<
+			"vec3 fgP2 = fract(vec3((floor(gl_FragCoord.xy / " << parameters.get< Parameter::Size >() << ") + fgFrame * 37.0).xyx) * 0.1031);" << Line::End <<
 			"fgP2 += dot(fgP2, fgP2.yzx + 33.33);" << Line::End <<
 			"float fgCoarse = fract((fgP2.x + fgP2.y) * fgP2.z);";
 
@@ -74,7 +92,7 @@ namespace EmEn::Graphics::Effects::Style
 		Code{fragmentShader} <<
 			"float fgLuma = dot(" << PostProcessor::Fragment << ".rgb, vec3(0.2126, 0.7152, 0.0722));" << Line::End <<
 			"float fgMidtoneMask = 4.0 * fgLuma * (1.0 - fgLuma);" << Line::End <<
-			"float fgGrain = (fgNoise - 0.5) * " << m_intensity << " * (0.3 + 0.7 * fgMidtoneMask);";
+			"float fgGrain = (fgNoise - 0.5) * " << parameters.get< Parameter::Intensity >() << " * (0.3 + 0.7 * fgMidtoneMask);";
 
 		/* Step 6: Apply grain to fragment. */
 		Code{fragmentShader} <<

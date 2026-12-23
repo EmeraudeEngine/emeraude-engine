@@ -30,18 +30,21 @@
 #include "emeraude_export.hpp"
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The pixelation lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 *
 	 * Simulates the blocky pixels of low-resolution displays by snapping
 	 * UV coordinates to a grid before sampling, producing visible pixel blocks.
 	 */
-	class EMEN_API Pixelation final : public DirectPostProcessEffect
+	class EMEN_API Pixelation final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -59,9 +62,12 @@ namespace EmEn::Graphics::Effects::Style
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the pixel block size in screen pixels.
@@ -82,7 +88,7 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::overrideFragmentFetching() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::overrideFragmentFetching() */
 			[[nodiscard]]
 			bool
 			overrideFragmentFetching () const noexcept override
@@ -90,14 +96,6 @@ namespace EmEn::Graphics::Effects::Style
 				return true;
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::requestScreenSize() */
-			[[nodiscard]]
-			bool
-			requestScreenSize () const noexcept override
-			{
-				return true;
-			}
-
-			float m_pixelSize{4.0F};
+			LiveValue< float > m_pixelSize{4.0F};
 	};
 }

@@ -744,6 +744,7 @@ namespace EmEn::Saphir
 			constexpr auto View{"ubView"};
 			constexpr auto Material{"ubMaterial"};
 			constexpr auto Light{"ubLight"};
+			constexpr auto Effects{"ubEffects"};
 
 			namespace Type
 			{
@@ -754,6 +755,7 @@ namespace EmEn::Saphir
 				constexpr auto StandardMaterial{"StandardMaterial"};
 				constexpr auto PBRMaterial{"PBRMaterial"};
 				constexpr auto BeamMaterial{"BeamMaterial"};
+				constexpr auto Effects{"Effects"};
 				constexpr auto PathMaterial{"PathMaterial"};
 				constexpr auto SkyAtmosphereMaterial{"SkyAtmosphereMaterial"};
 				constexpr auto DirectionalLight{"DirectionalLight"};
@@ -829,6 +831,8 @@ namespace EmEn::Saphir
 				 * constant per material would be pure waste. Neutral is (1, 0, 0, 0). */
 				constexpr auto DiffuseUVWTransform{"diffuseUVWTransform"};
 				constexpr auto OpacityUVWTransform{"opacityUVWTransform"};
+				/* The values of the merged effects of a pass, four to a vec4. */
+				constexpr auto EffectValues{"values"};
 				/* Material specific (PBR) */
 				constexpr auto AlbedoColor{"albedoColor"};
 				constexpr auto Roughness{"roughness"};

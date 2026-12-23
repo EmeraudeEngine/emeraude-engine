@@ -33,15 +33,18 @@
 #include <algorithm>
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The color grading lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 */
-	class EMEN_API ColorGrading final : public DirectPostProcessEffect
+	class EMEN_API ColorGrading final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -53,9 +56,12 @@ namespace EmEn::Graphics::Effects::Style
 			 */
 			explicit ColorGrading () noexcept = default;
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the saturation level.
@@ -192,12 +198,12 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			float m_saturation{1.0F};
-			float m_hue{0.0F};
-			float m_brightness{0.0F};
-			float m_contrast{1.0F};
-			float m_gamma{1.0F};
-			float m_temperature{6500.0F};
-			float m_tint{0.0F};
+			LiveValue< float > m_saturation{1.0F};
+			LiveValue< float > m_hue{0.0F};
+			LiveValue< float > m_brightness{0.0F};
+			LiveValue< float > m_contrast{1.0F};
+			LiveValue< float > m_gamma{1.0F};
+			LiveValue< float > m_temperature{6500.0F};
+			LiveValue< float > m_tint{0.0F};
 	};
 }

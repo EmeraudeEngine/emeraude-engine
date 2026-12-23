@@ -29,19 +29,22 @@
 /* Project configuration. */
 #include "emeraude_export.hpp"
 
+/* STL inclusions. */
+#include <array>
+
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
-#include "Math/Vector.hpp"
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The chromatic aberration lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 */
-	class EMEN_API ChromaticAberration final : public DirectPostProcessEffect
+	class EMEN_API ChromaticAberration final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -54,9 +57,12 @@ namespace EmEn::Graphics::Effects::Style
 			 */
 			explicit ChromaticAberration (float intensity = 0.005F) noexcept;
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the aberration intensity (maximum UV offset magnitude).
@@ -141,7 +147,7 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::overrideFragmentFetching() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::overrideFragmentFetching() */
 			[[nodiscard]]
 			bool
 			overrideFragmentFetching () const noexcept override
@@ -149,12 +155,12 @@ namespace EmEn::Graphics::Effects::Style
 				return true;
 			}
 
-			float m_intensity{0.005F};
-			bool m_radial{false};
-			bool m_barrelEnabled{false};
-			float m_barrelStrength{0.1F};
-			Base::Math::Vector< 2, float > m_redOffset;
-			Base::Math::Vector< 2, float > m_greenOffset;
-			Base::Math::Vector< 2, float > m_blueOffset;
+			LiveValue< float > m_intensity{0.005F};
+			LiveValue< bool > m_radial{false};
+			LiveValue< bool > m_barrelEnabled{false};
+			LiveValue< float > m_barrelStrength{0.1F};
+			std::array< LiveValue< float >, 2 > m_redOffset;
+			std::array< LiveValue< float >, 2 > m_greenOffset;
+			std::array< LiveValue< float >, 2 > m_blueOffset;
 	};
 }

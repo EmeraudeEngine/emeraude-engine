@@ -33,18 +33,21 @@
 #include <algorithm>
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The dithering lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 *
 	 * Applies ordered Bayer dithering to simulate the limited color depth
 	 * of 8-bit and 16-bit era hardware. Uses a 4x4 Bayer matrix by default.
 	 */
-	class EMEN_API Dithering final : public DirectPostProcessEffect
+	class EMEN_API Dithering final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -62,9 +65,12 @@ namespace EmEn::Graphics::Effects::Style
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the dithering intensity.
@@ -106,15 +112,7 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::requestScreenSize() */
-			[[nodiscard]]
-			bool
-			requestScreenSize () const noexcept override
-			{
-				return true;
-			}
-
-			float m_intensity{0.15F};
-			int m_matrixSize{4};
+			LiveValue< float > m_intensity{0.15F};
+			LiveValue< int > m_matrixSize{4};
 	};
 }

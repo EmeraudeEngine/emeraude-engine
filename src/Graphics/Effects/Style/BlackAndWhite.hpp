@@ -29,10 +29,16 @@
 /* Project configuration. */
 #include "emeraude_export.hpp"
 
+/* STL inclusions. */
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 
@@ -40,9 +46,9 @@ namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The black and white lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 */
-	class EMEN_API BlackAndWhite final : public DirectPostProcessEffect
+	class EMEN_API BlackAndWhite final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -81,9 +87,12 @@ namespace EmEn::Graphics::Effects::Style
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the luminance calculation mode.
@@ -113,18 +122,20 @@ namespace EmEn::Graphics::Effects::Style
 			void
 			setChannelWeights (const Base::Math::Vector< 3, float > & weights) noexcept
 			{
-				m_channelWeights = weights;
+				m_channelWeights[0] = weights[0];
+				m_channelWeights[1] = weights[1];
+				m_channelWeights[2] = weights[2];
 			}
 
 			/**
 			 * @brief Returns the custom RGB channel weights.
-			 * @return const Base::Math::Vector< 3, float > &
+			 * @return Base::Math::Vector< 3, float >
 			 */
 			[[nodiscard]]
-			const Base::Math::Vector< 3, float > &
+			Base::Math::Vector< 3, float >
 			channelWeights () const noexcept
 			{
-				return m_channelWeights;
+				return {m_channelWeights[0].get(), m_channelWeights[1].get(), m_channelWeights[2].get()};
 			}
 
 			/**
@@ -189,18 +200,20 @@ namespace EmEn::Graphics::Effects::Style
 			void 
 			setTint (const Base::PixelFactory::Color< float > & color) noexcept
 			{
-				m_tint = color;
+				m_tint[0] = color.red();
+				m_tint[1] = color.green();
+				m_tint[2] = color.blue();
 			}
 
 			/**
 			 * @brief Returns the tint color.
-			 * @return const Base::PixelFactory::Color< float > &
+			 * @return Base::PixelFactory::Color< float >
 			 */
 			[[nodiscard]]
-			const Base::PixelFactory::Color< float > &
+			Base::PixelFactory::Color< float >
 			tint () const noexcept
 			{
-				return m_tint;
+				return {m_tint[0].get(), m_tint[1].get(), m_tint[2].get(), 1.0F};
 			}
 
 			/**
@@ -226,12 +239,12 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			Mode m_mode{Mode::LumaRec709};
-			Base::Math::Vector< 3, float > m_channelWeights{0.2126F, 0.7152F, 0.0722F};
-			float m_brightness{0.0F};
-			float m_contrast{1.0F};
-			float m_gamma{1.0F};
-			Base::PixelFactory::Color< float > m_tint{Base::PixelFactory::White};
-			uint32_t m_levels{0};
+			LiveValue< Mode > m_mode{Mode::LumaRec709};
+			std::array< LiveValue< float >, 3 > m_channelWeights{LiveValue{0.2126F}, LiveValue{0.7152F}, LiveValue{0.0722F}};
+			LiveValue< float > m_brightness{0.0F};
+			LiveValue< float > m_contrast{1.0F};
+			LiveValue< float > m_gamma{1.0F};
+			std::array< LiveValue< float >, 3 > m_tint{LiveValue{1.0F}, LiveValue{1.0F}, LiveValue{1.0F}};
+			LiveValue< uint32_t > m_levels{0};
 	};
 }

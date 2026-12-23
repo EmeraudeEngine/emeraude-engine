@@ -33,24 +33,30 @@
 #include <algorithm>
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The dust and hair lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 *
 	 * Simulates dust particles and hair fibers deposited in the projector gate,
 	 * cast as semi-transparent shadows onto the projected image. Dust particles
 	 * appear and disappear quickly, while hair fibers persist longer.
 	 */
-	class EMEN_API DustAndHair final : public DirectPostProcessEffect
+	class EMEN_API DustAndHair final : public MergedPostProcessEffect
 	{
 		public:
 
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"DustAndHair"};
+
+			/** @brief The most particles, or fibers, one image can have: each one is computed at every pixel. */
+			static constexpr auto MaxCount{256.0F};
 
 			/**
 			 * @brief Constructs a dust and hair lens effect.
@@ -63,9 +69,12 @@ namespace EmEn::Graphics::Effects::Style
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the overall intensity (density/opacity).
@@ -90,7 +99,7 @@ namespace EmEn::Graphics::Effects::Style
 
 			/**
 			 * @brief Sets the number of dust particles.
-			 * @param count Number of particles (default 8.0).
+			 * @param count Number of particles (default 8.0), at most MaxCount.
 			 */
 			void setDustCount (float count) noexcept;
 
@@ -107,7 +116,7 @@ namespace EmEn::Graphics::Effects::Style
 
 			/**
 			 * @brief Sets the number of hair fibers.
-			 * @param count Number of fibers (default 2.0).
+			 * @param count Number of fibers (default 2.0), at most MaxCount.
 			 */
 			void setHairCount (float count) noexcept;
 
@@ -124,24 +133,8 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::requestScreenCoordinates() */
-			[[nodiscard]]
-			bool
-			requestScreenCoordinates () const noexcept override
-			{
-				return true;
-			}
-
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::requestScreenSize() */
-			[[nodiscard]]
-			bool
-			requestScreenSize () const noexcept override
-			{
-				return true;
-			}
-
-			float m_intensity{0.3F};
-			float m_dustCount{8.0F};
-			float m_hairCount{2.0F};
+			LiveValue< float > m_intensity{0.3F};
+			LiveValue< float > m_dustCount{8.0F};
+			LiveValue< float > m_hairCount{2.0F};
 	};
 }

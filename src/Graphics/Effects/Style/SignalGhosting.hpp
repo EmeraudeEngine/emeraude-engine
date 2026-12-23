@@ -33,19 +33,22 @@
 #include <algorithm>
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Style
 {
 	/**
 	 * @brief The signal ghosting lens effect class.
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This is a framebuffer effect.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This is a framebuffer effect.
 	 *
 	 * Simulates the ghost image (multipath reception) seen on analog TV,
 	 * where a faint duplicate of the image appears offset to the right
 	 * due to reflected antenna signals arriving with a delay.
 	 */
-	class EMEN_API SignalGhosting final : public DirectPostProcessEffect
+	class EMEN_API SignalGhosting final : public MergedPostProcessEffect
 	{
 		public:
 
@@ -63,9 +66,12 @@ namespace EmEn::Graphics::Effects::Style
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
 
 			/**
 			 * @brief Sets the ghost opacity.
@@ -128,8 +134,8 @@ namespace EmEn::Graphics::Effects::Style
 
 		private:
 
-			float m_intensity{0.12F};
-			float m_offset{0.015F};
-			bool m_secondGhostEnabled{false};
+			LiveValue< float > m_intensity{0.12F};
+			LiveValue< float > m_offset{0.015F};
+			LiveValue< bool > m_secondGhostEnabled{false};
 	};
 }

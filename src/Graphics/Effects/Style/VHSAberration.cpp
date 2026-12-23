@@ -27,6 +27,7 @@
 #include "VHSAberration.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,8 +43,34 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			BandHalf,
+			Displacement,
+			ScrollSpeed,
+			HeadSwitchHeight,
+			HeadSwitchBrightness
+		};
+	}
+
+	void
+	VHSAberration::captureState (MergedEffectState & state) const noexcept
+	{
+		state.setStructure(m_headSwitchingEnabled ? 1U : 0U);
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::BandHalf >(m_bandHeight * 0.5F);
+		state.set< Parameter::Displacement >(m_displacement);
+		state.set< Parameter::ScrollSpeed >(m_scrollSpeed);
+		state.set< Parameter::HeadSwitchHeight >(m_headSwitchHeight);
+		state.set< Parameter::HeadSwitchBrightness >(m_headSwitchBrightness);
+	}
+
 	bool
-	VHSAberration::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	VHSAberration::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("VHS tracking aberration effect.");
 
@@ -56,8 +83,8 @@ namespace EmEn::Graphics::Effects::Style
 		 * The band slowly drifts upward from the bottom, wrapping around.
 		 * fract() keeps it in [0..1] range, creating endless scrolling. */
 		Code{fragmentShader} <<
-			"float vhsBandCenter = fract(" << PostProcessingPC(PushConstant::Component::Time) << " * " << m_scrollSpeed << ");" << Line::End <<
-			"float vhsBandHalf = " << (m_bandHeight * 0.5F) << ";";
+			"float vhsBandCenter = fract(" << PostProcessingPC(PushConstant::Component::Time) << " * " << parameters.get< Parameter::ScrollSpeed >() << ");" << Line::End <<
+			"float vhsBandHalf = " << parameters.get< Parameter::BandHalf >() << ";";
 
 		/* Step 3: Compute distance from band center with wrapping.
 		 * This handles the wrap-around case when the band crosses the 0/1 boundary. */
@@ -80,7 +107,7 @@ namespace EmEn::Graphics::Effects::Style
 		/* Step 6: Apply horizontal UV displacement within the band.
 		 * Displaced pixels are re-sampled from the color buffer. */
 		Code{fragmentShader} <<
-			"float vhsOffset = vhsMask * vhsShift * " << m_displacement << " * " << m_intensity << ";" << Line::End <<
+			"float vhsOffset = vhsMask * vhsShift * " << parameters.get< Parameter::Displacement >() << " * " << parameters.get< Parameter::Intensity >() << ";" << Line::End <<
 			"vec2 vhsDisplacedUV = vhsUV + vec2(vhsOffset, 0.0);" << Line::End <<
 			"vhsDisplacedUV.x = clamp(vhsDisplacedUV.x, 0.0, 1.0);" << Line::End <<
 			"vec3 vhsDisplaced = texture(" << Uniform::PrimarySampler << ", vhsDisplacedUV).rgb;";
@@ -92,11 +119,11 @@ namespace EmEn::Graphics::Effects::Style
 			"vec3 vhsNP = fract(vec3(vhsNoiseSeed) * vec3(0.1031, 0.1030, 0.0973));" << Line::End <<
 			"vhsNP += dot(vhsNP, vhsNP.yzx + 33.33);" << Line::End <<
 			"float vhsNoise = fract((vhsNP.x + vhsNP.y) * vhsNP.z);" << Line::End <<
-			"float vhsLumaNoise = (vhsNoise - 0.5) * 0.3 * vhsMask * " << m_intensity << ";";
+			"float vhsLumaNoise = (vhsNoise - 0.5) * 0.3 * vhsMask * " << parameters.get< Parameter::Intensity >() << ";";
 
 		/* Step 8: Mix displaced color with original based on band mask. */
 		Code{fragmentShader} <<
-			PostProcessor::Fragment << ".rgb = mix(" << PostProcessor::Fragment << ".rgb, vhsDisplaced, vhsMask * " << m_intensity << ");" << Line::End <<
+			PostProcessor::Fragment << ".rgb = mix(" << PostProcessor::Fragment << ".rgb, vhsDisplaced, vhsMask * " << parameters.get< Parameter::Intensity >() << ");" << Line::End <<
 			PostProcessor::Fragment << ".rgb += vec3(vhsLumaNoise);";
 
 		/* Step 9 (optional): Head switching sync error at the very bottom of the frame.
@@ -104,7 +131,7 @@ namespace EmEn::Graphics::Effects::Style
 		 * head drum switches between two heads once per field. This causes a sharp bright
 		 * horizontal line with a brutal horizontal sync loss below it.
 		 * The image tears sideways and a bright white flash marks the switch point. */
-		if ( m_headSwitchingEnabled )
+		if ( parameters.structure() != 0 )
 		{
 			fragmentShader.addComment("VHS head switching sync error (bottom of frame).");
 
@@ -118,7 +145,7 @@ namespace EmEn::Graphics::Effects::Style
 				"float hsJitter = sin(hsTime * 17.3) * 0.004 + sin(hsTime * 31.7) * 0.002;" << Line::End <<
 				"float hsStepPos = 0.72 + sin(hsTime * 2.3) * 0.06 + sin(hsTime * 5.7) * 0.03;" << Line::End <<
 				"float hsHeadStep = smoothstep(hsStepPos - 0.04, hsStepPos + 0.04, vhsUV.x) * 0.007;" << Line::End <<
-				"float hsSwitchY = 1.0 - " << m_headSwitchHeight << " + hsJitter + hsHeadStep;";
+				"float hsSwitchY = 1.0 - " << parameters.get< Parameter::HeadSwitchHeight >() << " + hsJitter + hsHeadStep;";
 
 			/* Two separate zones with different spreads:
 			 * - The tear zone (image displacement) is wide and bleeds far below the switch point.
@@ -130,7 +157,7 @@ namespace EmEn::Graphics::Effects::Style
 			/* Horizontal sync loss: below the switch line, the entire image is shifted sideways.
 			 * The shift amount oscillates sluggishly (analog PLL trying to re-lock). */
 			Code{fragmentShader} <<
-				"float hsSyncShift = (sin(hsTime * 4.3) * 0.5 + sin(hsTime * 9.7) * 0.25 + 0.35) * " << m_headSwitchBrightness << ";" << Line::End <<
+				"float hsSyncShift = (sin(hsTime * 4.3) * 0.5 + sin(hsTime * 9.7) * 0.25 + 0.35) * " << parameters.get< Parameter::HeadSwitchBrightness >() << ";" << Line::End <<
 				"vec2 hsTornUV = vhsUV + vec2(hsTearMask * hsSyncShift * 0.12, 0.0);" << Line::End <<
 				"hsTornUV.x = fract(hsTornUV.x);" << Line::End <<
 				"vec3 hsTornColor = texture(" << Uniform::PrimarySampler << ", hsTornUV).rgb;";
@@ -146,7 +173,7 @@ namespace EmEn::Graphics::Effects::Style
 			Code{fragmentShader} <<
 				"float hsBurnGlow = smoothstep(hsSwitchY - 0.002, hsSwitchY, vhsY) * (1.0 - smoothstep(hsSwitchY, hsSwitchY + 0.003, vhsY));" << Line::End <<
 				"float hsWaveX = 0.7 + 0.3 * sin(vhsUV.x * 6.0 + hsTime * 3.0);" << Line::End <<
-				"float hsDodge = hsBurnGlow * hsWaveX * " << m_headSwitchBrightness << " * 0.99;" << Line::End <<
+				"float hsDodge = hsBurnGlow * hsWaveX * " << parameters.get< Parameter::HeadSwitchBrightness >() << " * 0.99;" << Line::End <<
 				PostProcessor::Fragment << ".rgb = clamp(" << PostProcessor::Fragment << ".rgb / max(vec3(1.0 - hsDodge), vec3(0.01)), 0.0, 1.0);";
 		}
 

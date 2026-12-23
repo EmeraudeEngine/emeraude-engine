@@ -28,10 +28,10 @@
 
 /* Local inclusions. */
 #include "Graphics/Effects/Style/BlackAndWhite.hpp"
-#include "Graphics/Effects/Style/CRTPhosphor.hpp"
 #include "Graphics/Effects/Style/ChromaBleeding.hpp"
 #include "Graphics/Effects/Style/ChromaticAberration.hpp"
 #include "Graphics/Effects/Style/ColorGrading.hpp"
+#include "Graphics/Effects/Style/CRTPhosphor.hpp"
 #include "Graphics/Effects/Style/Dithering.hpp"
 #include "Graphics/Effects/Style/DustAndHair.hpp"
 #include "Graphics/Effects/Style/FilmGrain.hpp"
@@ -42,9 +42,11 @@
 #include "Graphics/Effects/Style/Retro.hpp"
 #include "Graphics/Effects/Style/Scanlines.hpp"
 #include "Graphics/Effects/Style/SignalGhosting.hpp"
-#include "Graphics/Effects/Style/VHSAberration.hpp"
 #include "Graphics/Effects/Style/VerticalJitter.hpp"
+#include "Graphics/Effects/Style/VHSAberration.hpp"
 #include "Graphics/Effects/Style/Vignetting.hpp"
+#include "Math/CorrectlyRounded.hpp"
+#include "PixelFactory/Types.hpp"
 
 namespace EmEn::Scenes::EffectsToolkit::StylePresets
 {
@@ -57,7 +59,7 @@ namespace EmEn::Scenes::EffectsToolkit::StylePresets
 	Hitchcock60s () noexcept
 	{
 		/* 1. Chromatic aberration: very subtle barrel distortion from vintage 60s lenses.
-		 * Must be first because it overrides fragment fetching.
+		 * First: it overrides fragment fetching, so an effect placed before it costs one more pass.
 		 * No radial fringing — classic cinema lenses were well-corrected for that. */
 		auto chromaticEffect = std::make_shared< ChromaticAberration >(0.002F);
 		chromaticEffect->enableBarrelDistortion(true);
@@ -114,7 +116,7 @@ namespace EmEn::Scenes::EffectsToolkit::StylePresets
 	GoldenHour () noexcept
 	{
 		/* 1. Chromatic aberration: subtle warm barrel softness from vintage anamorphic lenses.
-		 * Must be first because it overrides fragment fetching. */
+		 * First: it overrides fragment fetching, so an effect placed before it costs one more pass. */
 		auto chromaticEffect = std::make_shared< ChromaticAberration >(0.003F);
 		chromaticEffect->enableBarrelDistortion(true);
 		chromaticEffect->setBarrelStrength(0.02F);
@@ -152,7 +154,7 @@ namespace EmEn::Scenes::EffectsToolkit::StylePresets
 	BlueHour () noexcept
 	{
 		/* 1. Chromatic aberration: subtle radial fringing from wide-aperture low-light shooting.
-		 * Must be first because it overrides fragment fetching. */
+		 * First: it overrides fragment fetching, so an effect placed before it costs one more pass. */
 		auto chromaticEffect = std::make_shared< ChromaticAberration >(0.004F);
 		chromaticEffect->enableRadial(true);
 
@@ -224,7 +226,7 @@ namespace EmEn::Scenes::EffectsToolkit::StylePresets
 	VHSToAnalog80s () noexcept
 	{
 		/* 1. Chromatic aberration: radial RGB fringing + barrel distortion (CRT glass curvature).
-		 * Must be first because it overrides fragment fetching. */
+		 * First: it overrides fragment fetching, so an effect placed before it costs one more pass. */
 		auto chromaticEffect = std::make_shared< ChromaticAberration >(0.02F);
 		chromaticEffect->enableRadial(true);
 		chromaticEffect->enableBarrelDistortion(true);
@@ -291,10 +293,9 @@ namespace EmEn::Scenes::EffectsToolkit::StylePresets
 	Analog80s () noexcept
 	{
 		/* 1. Chromatic aberration: radial RGB fringing + barrel distortion (CRT glass curvature).
-		 * Must be first because it overrides fragment fetching. */
+		 * First: it overrides fragment fetching, so an effect placed before it costs one more pass. */
 		auto chromaticEffect = std::make_shared< ChromaticAberration >(0.02F);
 		chromaticEffect->enableRadial(true);
-
 
 		chromaticEffect->enableBarrelDistortion(true);
 		chromaticEffect->setBarrelStrength(0.12F);
@@ -379,7 +380,7 @@ namespace EmEn::Scenes::EffectsToolkit::StylePresets
 	SatelliteToAnalog80s () noexcept
 	{
 		/* 1. Chromatic aberration: radial RGB fringing + barrel distortion (CRT glass curvature).
-		 * Must be first because it overrides fragment fetching. */
+		 * First: it overrides fragment fetching, so an effect placed before it costs one more pass. */
 		auto chromaticEffect = std::make_shared< ChromaticAberration >(0.02F);
 		chromaticEffect->enableRadial(true);
 		chromaticEffect->enableBarrelDistortion(true);
@@ -448,7 +449,7 @@ namespace EmEn::Scenes::EffectsToolkit::StylePresets
 	Retro8Bits () noexcept
 	{
 		/* 1. Pixelation: blocky low-resolution pixel grid.
-		 * Must be first because it overrides fragment fetching (snaps UV before sampling). */
+		 * First: it overrides fragment fetching, so an effect placed before it costs one more pass (snaps UV before sampling). */
 		auto pixelation = std::make_shared< Pixelation >(4.0F);
 
 		/* 2. Retro color quantization: reduce to 8 levels per channel (512 colors). */

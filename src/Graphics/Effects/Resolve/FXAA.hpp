@@ -30,7 +30,10 @@
 #include "emeraude_export.hpp"
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Saphir
 {
@@ -46,18 +49,18 @@ namespace EmEn::Graphics::Effects::Resolve
 	 * Successor of the retired Effects::Resolve::FXAA single-pass effect.
 	 * Add it to the scene through PostProcessStack::addDisplayEffect().
 	 * @warning This effect OVERRIDES the fragment fetching (it reconstructs the anti-aliased
-	 * color from the neighborhood): at most ONE fetch-overriding display effect per stack.
+	 * color from the neighborhood): placed after other effects, it starts a full-screen pass.
 	 * Based on Timothy Lottes' FXAA 3.11 (NVIDIA).
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This effect generates fragment shader code.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This effect generates fragment shader code.
 	 */
-	class EMEN_API FXAA final : public DirectPostProcessEffect
+	class EMEN_API FXAA final : public MergedPostProcessEffect
 	{
 		public:
 
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"DisplayFXAA"};
 
-			/** @brief Effect parameters, baked into the generated shader. */
+			/** @brief Effect parameters. */
 			struct EMEN_API Parameters
 			{
 				float subpixelQuality{0.75F};	/**< 0=off, 0.75=default, 1=max subpixel AA */
@@ -71,31 +74,48 @@ namespace EmEn::Graphics::Effects::Resolve
 			 */
 			explicit
 			FXAA (const Parameters & parameters) noexcept
-				: m_parameters{parameters}
+				: m_subpixelQuality{parameters.subpixelQuality},
+				m_edgeThreshold{parameters.edgeThreshold},
+				m_edgeThresholdMin{parameters.edgeThresholdMin}
 			{
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
+
+			/**
+			 * @brief Sets the effect parameters.
+			 * @param parameters A reference to the parameters.
+			 */
+			void
+			setParameters (const Parameters & parameters) noexcept
+			{
+				m_subpixelQuality = parameters.subpixelQuality;
+				m_edgeThreshold = parameters.edgeThreshold;
+				m_edgeThresholdMin = parameters.edgeThresholdMin;
+			}
 
 			/**
 			 * @brief Returns the effect parameters.
-			 * @return const Parameters &
+			 * @return Parameters
 			 */
 			[[nodiscard]]
-			const Parameters &
+			Parameters
 			parameters () const noexcept
 			{
-				return m_parameters;
+				return {.subpixelQuality = m_subpixelQuality, .edgeThreshold = m_edgeThreshold, .edgeThresholdMin = m_edgeThresholdMin};
 			}
 
 			/**
 			 * @brief Declares the em_fxaaLuma()/em_fxaa() GLSL functions into a fragment shader.
 			 * @note Shared with the FXAASharpen display effect, which calls em_fxaa() before
-			 * its own sharpening code. Declaring twice in the same shader is invalid GLSL —
-			 * hence the "at most one fetch-overriding display effect" rule.
+			 * its own sharpening code. Both override the fragment fetching, so
+			 * they are never in the same shader, where declaring twice is invalid GLSL.
 			 * @param fragmentShader A reference to the fragment shader being generated.
 			 * @return bool
 			 */
@@ -104,7 +124,7 @@ namespace EmEn::Graphics::Effects::Resolve
 
 		private:
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::overrideFragmentFetching() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::overrideFragmentFetching() */
 			[[nodiscard]]
 			bool
 			overrideFragmentFetching () const noexcept override
@@ -112,6 +132,8 @@ namespace EmEn::Graphics::Effects::Resolve
 				return true;
 			}
 
-			Parameters m_parameters{};
+			LiveValue< float > m_subpixelQuality{0.75F};
+			LiveValue< float > m_edgeThreshold{0.166F};
+			LiveValue< float > m_edgeThresholdMin{0.0833F};
 	};
 }

@@ -26,6 +26,10 @@
 
 #include "FXAA.hpp"
 
+/* STL inclusions. */
+#include <cstdint>
+#include <string>
+
 /* Local inclusions. */
 #include "Graphics/PostProcessor.hpp"
 #include "Saphir/Code.hpp"
@@ -37,6 +41,17 @@ namespace EmEn::Graphics::Effects::Resolve
 {
 	using namespace Saphir;
 	using namespace Saphir::Keys;
+
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			SubpixelQuality,
+			EdgeThreshold,
+			EdgeThresholdMin
+		};
+	}
 
 	bool
 	FXAA::declareFunctions (FragmentShader & fragmentShader) noexcept
@@ -198,8 +213,16 @@ namespace EmEn::Graphics::Effects::Resolve
 		return true;
 	}
 
+	void
+	FXAA::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::SubpixelQuality >(m_subpixelQuality);
+		state.set< Parameter::EdgeThreshold >(m_edgeThreshold);
+		state.set< Parameter::EdgeThresholdMin >(m_edgeThresholdMin);
+	}
+
 	bool
-	FXAA::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	FXAA::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("FXAA 3.11 Quality 12 anti-aliasing (fetch override).");
 
@@ -210,7 +233,7 @@ namespace EmEn::Graphics::Effects::Resolve
 
 		Code{fragmentShader} <<
 			PostProcessor::Fragment << " = vec4(em_fxaa(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << ", 1.0 / " << PostProcessingPC(PushConstant::Component::FrameSize) << ", "
-			<< m_parameters.subpixelQuality << ", " << m_parameters.edgeThreshold << ", " << m_parameters.edgeThresholdMin << "), 1.0);";
+			<< parameters.get< Parameter::SubpixelQuality >() << ", " << parameters.get< Parameter::EdgeThreshold >() << ", " << parameters.get< Parameter::EdgeThresholdMin >() << "), 1.0);";
 
 		return true;
 	}

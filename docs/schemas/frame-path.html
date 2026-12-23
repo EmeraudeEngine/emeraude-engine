@@ -22,7 +22,7 @@
 	linked to the plans written since on 2026-12-03; the translucent sort key's open point closed on 2026-12-15; the grab-pass wait and the animated textures' per-frame slots
 	on 2026-12-15; multi-draw indirect rebuilt on the regular programs, its two open points closed, on 2026-12-16
 	(uncommitted when written); the frame rate limiter's absolute deadline on 2026-12-20; the on-demand gate during a
-	pause on 2026-12-22 (uncommitted when written).
+	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -330,7 +330,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -492,10 +492,10 @@ const STAGES = {
 		facts: ["The overflow census, when enabled, is taken just before this slot.", "Slot 19, after the tone mapping, is reserved: nothing occupies it."],
 		code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMapping"]] },
 
-	finalQuad: { l: "Final effects", sub: "one full-screen draw", phase: "final", gpu: true, direct: "none", reads: ["toneMapped", "chainTargets", "ppGrab"], writes: ["swap"],
-		s: "The chain's output is drawn into the swap-chain image by one full-screen shader, compiled from two lists: the scene's display effects (anti-aliasing, sharpening) then the camera's lens effects (vignetting, grain, grading, the retro looks).",
-		facts: ["However many of these effects there are, they cost one pass.", "If the shader cannot be generated, the image is drawn without them."],
-		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::executeDirectPostProcessEffects()"], ["src/Graphics/Renderer.cpp", "composeFinalPassEffects()"]] },
+	finalQuad: { l: "Final effects", sub: "one full-screen draw, or a few", phase: "final", gpu: true, direct: "none", reads: ["toneMapped", "chainTargets", "ppGrab"], writes: ["swap"],
+		s: "The chain's output is drawn into the swap-chain image by a full-screen shader, compiled from two lists: the scene's display effects (anti-aliasing, sharpening) then the camera's lens effects (vignetting, grain, grading, the retro looks).",
+		facts: ["Effects that work on the pixel share one pass. One that reads the image again (anti-aliasing, chromatic aberration, pixels, jitter) after others starts a new pass, through a working image made only then.", "Changing the value of an effect never compiles a shader.", "If the shader cannot be generated, the image is drawn without them."],
+		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::prepareDirectPostProcessEffects()"], ["src/Graphics/PostProcessor.cpp", "PostProcessor::executeDirectPostProcessEffects()"], ["src/Graphics/Renderer.cpp", "composeFinalPassEffects()"]] },
 	helpers: { l: "Outline, gizmos, helpers", sub: "over the finished image", phase: "final", gpu: true, when: "Something is highlighted, the editor is active, or a debug helper is on.", direct: "same", reads: ["selDepth", "ppGrab"], writes: ["swap"],
 		s: "The selection outline, the debug paths, the compass, the editor's gizmos — in display colours, after the tone mapping: neither exposed nor blurred by what precedes.",
 		facts: [],

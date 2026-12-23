@@ -27,6 +27,7 @@
 #include "SignalGhosting.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,24 +43,46 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			Offset,
+			SecondIntensity,
+			SecondOffset
+		};
+	}
+
+	void
+	SignalGhosting::captureState (MergedEffectState & state) const noexcept
+	{
+		state.setStructure(m_secondGhostEnabled ? 1U : 0U);
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::Offset >(m_offset);
+		state.set< Parameter::SecondIntensity >(m_intensity * 0.35F);
+		state.set< Parameter::SecondOffset >(m_offset * 2.5F);
+	}
+
 	bool
-	SignalGhosting::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	SignalGhosting::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Signal ghosting effect (multipath reception).");
 
 		/* Primary ghost: a faint duplicate shifted to the right. */
 		Code{fragmentShader} <<
-			"vec3 sgGhost = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << " + vec2(" << m_offset << ", 0.0)).rgb;" << Line::End <<
-			PostProcessor::Fragment << ".rgb += (sgGhost - " << PostProcessor::Fragment << ".rgb) * " << m_intensity << ";";
+			"vec3 sgGhost = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << " + vec2(" << parameters.get< Parameter::Offset >() << ", 0.0)).rgb;" << Line::End <<
+			PostProcessor::Fragment << ".rgb += (sgGhost - " << PostProcessor::Fragment << ".rgb) * " << parameters.get< Parameter::Intensity >() << ";";
 
 		/* Optional second ghost: further offset, more attenuated. */
-		if ( m_secondGhostEnabled )
+		if ( parameters.structure() != 0 )
 		{
 			fragmentShader.addComment("Second ghost (weaker, further offset).");
 
 			Code{fragmentShader} <<
-				"vec3 sgGhost2 = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << " + vec2(" << (m_offset * 2.5F) << ", 0.0)).rgb;" << Line::End <<
-				PostProcessor::Fragment << ".rgb += (sgGhost2 - " << PostProcessor::Fragment << ".rgb) * " << (m_intensity * 0.35F) << ";";
+				"vec3 sgGhost2 = texture(" << Uniform::PrimarySampler << ", " << ShaderVariable::Primary2DTextureCoordinates << " + vec2(" << parameters.get< Parameter::SecondOffset >() << ", 0.0)).rgb;" << Line::End <<
+				PostProcessor::Fragment << ".rgb += (sgGhost2 - " << PostProcessor::Fragment << ".rgb) * " << parameters.get< Parameter::SecondIntensity >() << ";";
 		}
 
 		return true;

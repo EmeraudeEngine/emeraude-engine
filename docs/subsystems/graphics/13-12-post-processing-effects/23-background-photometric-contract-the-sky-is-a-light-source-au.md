@@ -157,8 +157,8 @@ global registration any more (Ave Robustus II P5, owner decision 2026-10-16 — 
 `setCustomStyle()` + `CameraPreset::Custom` token was a process-wide mutable slot, read and
 written without a lock); a consumer that cycles styles keeps its own (projet-alpha's KeyPad5/6
 cycle lists the 13 tokens, then applies its style directly). The factory may return
-effect classes OWNED BY THE APPLICATION (subclass `DirectPostProcessEffect`, override
-`generateFragmentShaderCode()` — the whole surface is public/EMEN_API): validated with
+effect classes OWNED BY THE APPLICATION (subclass `MergedPostProcessEffect`, override
+`captureState()` and `generateFragmentShaderCode()` — the whole surface is public/EMEN_API): validated with
 projet-alpha's `BitmapMonochromeEffect` (1-bit ordered-dither, its own GLSL — the engine
 never knows the type). NOTE: a style with no HDR feeds RAW LINEAR values to the lens
 effects — threshold-like effects usually want `HDR = true` so the auto-exposure

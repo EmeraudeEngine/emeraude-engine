@@ -26,6 +26,10 @@
 
 #include "Sharpen.hpp"
 
+/* STL inclusions. */
+#include <cstdint>
+#include <string>
+
 /* Local inclusions. */
 #include "Graphics/PostProcessor.hpp"
 #include "Saphir/Code.hpp"
@@ -37,8 +41,23 @@ namespace EmEn::Graphics::Effects::Resolve
 	using namespace Saphir;
 	using namespace Saphir::Keys;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Sharpness
+		};
+	}
+
+	void
+	Sharpen::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::Sharpness >(m_sharpness);
+	}
+
 	bool
-	Sharpen::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	Sharpen::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Adaptive contrast sharpening (CAS-style, 5-tap cross).");
 
@@ -66,7 +85,7 @@ namespace EmEn::Graphics::Effects::Resolve
 		 * then highpass sharpening (center minus neighborhood average). */
 		Code{fragmentShader} <<
 			"float shrpPeak = max(1.0 - shrpContrast, 0.0);" << Line::End <<
-			"float shrpWeight = shrpPeak * shrpPeak * " << m_parameters.sharpness << ";" << Line::End <<
+			"float shrpWeight = shrpPeak * shrpPeak * " << parameters.get< Parameter::Sharpness >() << ";" << Line::End <<
 			"vec3 shrpAverage = (shrpNorth + shrpSouth + shrpEast + shrpWest) * 0.25;" << Line::End <<
 			PostProcessor::Fragment << " = vec4(clamp(shrpCenter + (shrpCenter - shrpAverage) * shrpWeight, 0.0, 1.0), 1.0);";
 

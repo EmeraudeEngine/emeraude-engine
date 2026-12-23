@@ -30,33 +30,21 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
-#include <cstdint>
 #include <memory>
 #include <vector>
 
 /* Local inclusions for inheritances. */
 #include "PostProcessEffect.hpp"
 
-/* Local inclusions for usages. */
-#include "Vulkan/CacheIdentity.hpp"
-
-namespace EmEn::Saphir
-{
-	namespace Generator
-	{
-		class Abstract;
-	}
-
-	class VertexShader;
-	class FragmentShader;
-}
-
 namespace EmEn::Graphics
 {
+	class MergedPostProcessEffect;
+
 	/**
-	 * @brief Abstract interface for single-pass fragment shader post-processing effects.
-	 * @note These effects are compiled into a single shader program and applied in one draw call.
-	 * They generate GLSL code that is injected into the post-processing fragment shader.
+	 * @brief An effect of the FINAL image, after the tone mapping: what a camera (lens effects) or a scene's stack (display effects)
+	 * lists, in order.
+	 * @note Two families: MergedPostProcessEffect, C++ effects merged in the shader of the final pass, and ShaderEffect, an effect
+	 * written in a GLSL file, drawn in a pass of its own.
 	 * @extends EmEn::Graphics::PostProcessEffect This is a post-process effect.
 	 */
 	class EMEN_API DirectPostProcessEffect : public PostProcessEffect
@@ -95,64 +83,16 @@ namespace EmEn::Graphics
 			~DirectPostProcessEffect () override = default;
 
 			/**
-			 * @brief Returns the identity of this effect for the key of the final pass's program, which outlives it.
-			 * @note A copied or assigned effect takes a new one: its parameters are literals of the generated GLSL.
-			 * @return uint64_t
-			 */
-			[[nodiscard]]
-			uint64_t
-			cacheIdentity () const noexcept
-			{
-				return m_cacheIdentity.value();
-			}
-
-			/**
-			 * @brief Says if this effect is overriding the way fragment are fetched from the color buffer.
-			 * @note Override this method to return true for the final effect.
-			 * @return bool
+			 * @brief Returns the merged effect this is, nullptr for an effect drawn in a pass of its own.
+			 * @return const MergedPostProcessEffect *
 			 */
 			[[nodiscard]]
 			virtual
-			bool
-			overrideFragmentFetching () const noexcept
+			const MergedPostProcessEffect *
+			asMerged () const noexcept
 			{
-				return false;
+				return nullptr;
 			}
-
-			/**
-			 * @brief Says this shader needs screen coordinates. Geometry texture coordinates attribute will be available.
-			 * @note Override this method to return true for the final effect.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			virtual
-			bool
-			requestScreenCoordinates () const noexcept
-			{
-				return false;
-			}
-
-			/**
-			 * @brief Says this shader needs screen sizes. em_FrameSize will be available.
-			 * @note Override this method to return true for the final effect.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			virtual
-			bool
-			requestScreenSize () const noexcept
-			{
-				return false;
-			}
-
-			/**
-			 * @brief Generates the code responsible for the fragment shader.
-			 * @param generator A reference to the graphics shader generator.
-			 * @param fragmentShader A reference to the fragment shader.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			virtual bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept = 0;
 
 		protected:
 
@@ -160,10 +100,6 @@ namespace EmEn::Graphics
 			 * @brief Constructs a direct post-process effect.
 			 */
 			DirectPostProcessEffect () noexcept = default;
-
-		private:
-
-			Vulkan::CacheIdentity m_cacheIdentity;
 	};
 
 	/**

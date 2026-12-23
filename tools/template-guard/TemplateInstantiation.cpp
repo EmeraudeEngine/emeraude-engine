@@ -235,6 +235,7 @@
 #include "Graphics/KTX2Writer.hpp"
 #include "Graphics/LTCTables.hpp"
 #include "Graphics/LTCTexture.hpp"
+#include "Graphics/LiveValue.hpp"
 #include "Graphics/MDI/BatchBuilder.hpp"
 #include "Graphics/Material/BeamResource.hpp"
 #include "Graphics/Material/Component/Color.hpp"
@@ -249,6 +250,7 @@
 #include "Graphics/Material/PathResource.hpp"
 #include "Graphics/Material/SkyAtmosphereResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
 #include "Graphics/MipChain.hpp"
 #include "Graphics/MoonSurfacePhotometry.hpp"
 #include "Graphics/MovieResource.hpp"
@@ -653,7 +655,14 @@
 /* Local inclusions for the instantiations below. */
 #include "Logging/Severity.hpp"
 
+/* STL inclusions. */
+#include <cstdint>
+
 /* Every class template, with the arguments the cascade uses. */
+template class EmEn::Graphics::LiveValue< bool >;
+template class EmEn::Graphics::LiveValue< float >;
+template class EmEn::Graphics::LiveValue< int >;
+template class EmEn::Graphics::LiveValue< uint32_t >;
 template class EmEn::Graphics::RenderTarget::ShadowMap< EmEn::Graphics::ViewMatrices2DUBO >;
 template class EmEn::Graphics::RenderTarget::ShadowMap< EmEn::Graphics::ViewMatrices3DUBO >;
 template class EmEn::Graphics::RenderTarget::ShadowMap< EmEn::Graphics::ViewMatricesCascadedUBO >;

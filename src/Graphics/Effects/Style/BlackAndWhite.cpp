@@ -27,11 +27,12 @@
 #include "BlackAndWhite.hpp"
 
 /* STL inclusions. */
-#include <cmath>
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
 #include "Graphics/PostProcessor.hpp"
+#include "Logging/Severity.hpp"
 #include "Saphir/Code.hpp"
 #include "Saphir/FragmentShader.hpp"
 #include "Saphir/Keys.hpp"
@@ -44,13 +45,47 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			RedWeight,
+			GreenWeight,
+			BlueWeight,
+			Contrast,
+			Brightness,
+			Gamma,
+			Levels,
+			RedTint,
+			GreenTint,
+			BlueTint
+		};
+	}
+
+	void
+	BlackAndWhite::captureState (MergedEffectState & state) const noexcept
+	{
+		state.setStructure(static_cast< uint32_t >(m_mode.get()));
+		state.set< Parameter::RedWeight >(m_channelWeights[0]);
+		state.set< Parameter::GreenWeight >(m_channelWeights[1]);
+		state.set< Parameter::BlueWeight >(m_channelWeights[2]);
+		state.set< Parameter::Contrast >(m_contrast);
+		state.set< Parameter::Brightness >(m_brightness);
+		state.set< Parameter::Gamma >(m_gamma);
+		state.set< Parameter::Levels >(static_cast< float >(m_levels.get()));
+		state.set< Parameter::RedTint >(m_tint[0]);
+		state.set< Parameter::GreenTint >(m_tint[1]);
+		state.set< Parameter::BlueTint >(m_tint[2]);
+	}
+
 	bool
-	BlackAndWhite::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	BlackAndWhite::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Black and white effect.");
 
 		/* Step 1: Luminance calculation (depends on mode). */
-		switch ( m_mode )
+		switch ( static_cast< Mode >(parameters.structure()) )
 		{
 			case Mode::LumaRec709 :
 				Code{fragmentShader} <<
@@ -84,31 +119,31 @@ namespace EmEn::Graphics::Effects::Style
 
 			case Mode::CustomWeights :
 				Code{fragmentShader} <<
-					"float bwLuma = dot(" << PostProcessor::Fragment << ".rgb, vec3(" << m_channelWeights[0] << ", " << m_channelWeights[1] << ", " << m_channelWeights[2] << "));";
+					"float bwLuma = dot(" << PostProcessor::Fragment << ".rgb, vec3(" << parameters.get< Parameter::RedWeight >() << ", " << parameters.get< Parameter::GreenWeight >() << ", " << parameters.get< Parameter::BlueWeight >() << "));";
 				break;
 		}
 
 		/* Step 2: Contrast + Brightness (always emitted, noop when default). */
 		Code{fragmentShader} <<
-			"bwLuma = clamp((bwLuma - 0.5) * " << m_contrast << " + 0.5 + " << m_brightness << ", 0.0, 1.0);";
+			"bwLuma = clamp((bwLuma - 0.5) * " << parameters.get< Parameter::Contrast >() << " + 0.5 + " << parameters.get< Parameter::Brightness >() << ", 0.0, 1.0);";
 
-		/* Step 3: Gamma (only emitted if != 1.0). */
-		if ( std::abs(m_gamma - 1.0F) > 0.001F )
-		{
-			Code{fragmentShader} <<
-				"bwLuma = pow(bwLuma, 1.0 / " << m_gamma << ");";
-		}
+		/* Step 3: Gamma (nothing at 1.0). */
+		Code{fragmentShader} <<
+			"if ( abs(" << parameters.get< Parameter::Gamma >() << " - 1.0) > 0.001 )" << Line::End <<
+			"{" << Line::End <<
+			"	bwLuma = pow(bwLuma, 1.0 / " << parameters.get< Parameter::Gamma >() << ");" << Line::End <<
+			"}";
 
-		/* Step 4: Posterize (only emitted if levels > 0). */
-		if ( m_levels > 0 )
-		{
-			Code{fragmentShader} <<
-				"bwLuma = floor(bwLuma * " << m_levels << ".0 + 0.5) / " << m_levels << ".0;";
-		}
+		/* Step 4: Posterize (nothing at 0 level). */
+		Code{fragmentShader} <<
+			"if ( " << parameters.get< Parameter::Levels >() << " > 0.0 )" << Line::End <<
+			"{" << Line::End <<
+			"	bwLuma = floor(bwLuma * " << parameters.get< Parameter::Levels >() << " + 0.5) / " << parameters.get< Parameter::Levels >() << ";" << Line::End <<
+			"}";
 
 		/* Step 5: Tint + output. */
 		Code{fragmentShader} <<
-			PostProcessor::Fragment << " = vec4(vec3(bwLuma) * vec3(" << m_tint.red() << ", " << m_tint.green() << ", " << m_tint.blue() << "), " << PostProcessor::Fragment << ".a);";
+			PostProcessor::Fragment << " = vec4(vec3(bwLuma) * vec3(" << parameters.get< Parameter::RedTint >() << ", " << parameters.get< Parameter::GreenTint >() << ", " << parameters.get< Parameter::BlueTint >() << "), " << PostProcessor::Fragment << ".a);";
 
 		return true;
 	}

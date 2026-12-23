@@ -27,6 +27,7 @@
 #include "Scanlines.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,20 +43,41 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			Period,
+			LineStart,
+			LineEnd
+		};
+	}
+
+	void
+	Scanlines::captureState (MergedEffectState & state) const noexcept
+	{
+		const float lineWidth = m_lineWidth;
+
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::Period >(lineWidth + m_gapWidth);
+		state.set< Parameter::LineStart >(lineWidth - 0.5F);
+		state.set< Parameter::LineEnd >(lineWidth + 0.5F);
+	}
+
 	bool
-	Scanlines::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	Scanlines::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("CRT scanline effect.");
 
 		/* Compute the scanline period and determine where in the cycle the current pixel falls.
 		 * smoothstep creates a soft transition between bright scanline and dark gap. */
-		const auto period = m_lineWidth + m_gapWidth;
-
 		Code{fragmentShader} <<
-			"float slPeriod = " << period << ";" << Line::End <<
+			"float slPeriod = " << parameters.get< Parameter::Period >() << ";" << Line::End <<
 			"float slPhase = mod(gl_FragCoord.y, slPeriod);" << Line::End <<
-			"float slDark = smoothstep(" << (m_lineWidth - 0.5F) << ", " << (m_lineWidth + 0.5F) << ", slPhase);" << Line::End <<
-			PostProcessor::Fragment << ".rgb *= 1.0 - slDark * " << m_intensity << ";";
+			"float slDark = smoothstep(" << parameters.get< Parameter::LineStart >() << ", " << parameters.get< Parameter::LineEnd >() << ", slPhase);" << Line::End <<
+			PostProcessor::Fragment << ".rgb *= 1.0 - slDark * " << parameters.get< Parameter::Intensity >() << ";";
 
 		return true;
 	}

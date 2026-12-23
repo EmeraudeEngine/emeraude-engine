@@ -159,7 +159,8 @@ unknown), or baking its result into textures.
 
 ## 5. Effects from a file
 
-One generic `DirectPostProcessEffect` loads a GLSL file and its parameters:
+A `ShaderEffect` (on a camera, its own values) uses a `ShaderEffectResource`: a JSON file that names a GLSL file and declares its
+parameters. Decisions and progress: [the item](todo/saphir-effects-from-files.md).
 
 ```glsl
 void effect (in EffectInput i, inout vec4 color)
@@ -169,13 +170,11 @@ void effect (in EffectInput i, inout vec4 color)
 ```
 
 - The contract already works for an application: projet-alpha's `BitmapMonochromeEffect` is a consumer-side effect.
-- Available today: the colour, the screen coordinates, the frame size, the time. The generated pass binds the colour
-  only: an effect reading the depth or the normals needs more bindings.
-- Parameters need a binding too: the pass has no per-effect uniform block, and today's effects write their values as
-  GLSL literals, which means a new program for each change.
-- ⚠️ The program key identifies an effect by its **object** (`cacheIdentity()`, `PostProcessing::computeProgramCacheKey()`). A
-  reloaded file on the same object keeps its key: the source hash must join it.
-- Several effects share one `main()`: two files defining the same function name must not collide.
+- Each file effect has its own full-screen pass, never merged: no name collision, and it reads the result of the previous ones.
+- The depth and the normals are bound on request.
+- The C++ effects are `MergedPostProcessEffect`, with live values
+  ([graphics doc 13-12 § 47](subsystems/graphics/13-12-post-processing-effects/47-direct-effects-live-values-and-passes.md)).
+- The source hash joins the program key: a reloaded file on the same object is another program.
 
 Multi-pass effects (their own targets, history, half resolution) stay in C++ through `IndirectPostProcessEffect`.
 

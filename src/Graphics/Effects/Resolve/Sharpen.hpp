@@ -30,7 +30,10 @@
 #include "emeraude_export.hpp"
 
 /* Local inclusions for inheritances. */
-#include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/MergedPostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Graphics/LiveValue.hpp"
 
 namespace EmEn::Graphics::Effects::Resolve
 {
@@ -41,16 +44,16 @@ namespace EmEn::Graphics::Effects::Resolve
 	 * the final fullscreen pass — it costs zero extra render pass, zero render target.
 	 * Successor of the retired Effects::Resolve::Sharpen single-pass effect.
 	 * Add it to the scene through PostProcessStack::addDisplayEffect().
-	 * @extends EmEn::Graphics::DirectPostProcessEffect This effect generates fragment shader code.
+	 * @extends EmEn::Graphics::MergedPostProcessEffect This effect generates fragment shader code.
 	 */
-	class EMEN_API Sharpen final : public DirectPostProcessEffect
+	class EMEN_API Sharpen final : public MergedPostProcessEffect
 	{
 		public:
 
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"DisplaySharpen"};
 
-			/** @brief Effect parameters, baked into the generated shader. */
+			/** @brief Effect parameters. */
 			struct EMEN_API Parameters
 			{
 				float sharpness{0.5F}; /**< 0.0 = off, 0.5 = moderate, 1.0+ = strong */
@@ -67,28 +70,41 @@ namespace EmEn::Graphics::Effects::Resolve
 			 */
 			explicit
 			Sharpen (const Parameters & parameters) noexcept
-				: m_parameters{parameters}
+				: m_sharpness{parameters.sharpness}
 			{
 
 			}
 
-			/** @copydoc EmEn::Graphics::DirectPostProcessEffect::generateFragmentShaderCode() */
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::captureState() */
+			void captureState (MergedEffectState & state) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::MergedPostProcessEffect::generateFragmentShaderCode() */
 			[[nodiscard]]
-			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept override;
+
+			/**
+			 * @brief Sets the effect parameters.
+			 * @param parameters A reference to the parameters.
+			 */
+			void
+			setParameters (const Parameters & parameters) noexcept
+			{
+				m_sharpness = parameters.sharpness;
+			}
 
 			/**
 			 * @brief Returns the effect parameters.
-			 * @return const Parameters &
+			 * @return Parameters
 			 */
 			[[nodiscard]]
-			const Parameters &
+			Parameters
 			parameters () const noexcept
 			{
-				return m_parameters;
+				return {.sharpness = m_sharpness};
 			}
 
 		private:
 
-			Parameters m_parameters{};
+			LiveValue< float > m_sharpness{0.5F};
 	};
 }

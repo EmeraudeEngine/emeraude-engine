@@ -606,8 +606,9 @@ namespace EmEn::Graphics
 			 * @note Display effects (anti-aliasing, sharpening) are display-referred and
 			 * single-pass by nature: instead of paying a render pass + render target each,
 			 * they generate GLSL into the final post-process shader, BEFORE the camera's
-			 * lens effects (film grain or scanlines must not be sharpened). At most ONE
-			 * fetch-overriding effect (FXAA, FXAASharpen) per stack.
+			 * lens effects (film grain or scanlines must not be sharpened). An effect
+			 * that overrides the fragment fetching (FXAA, FXAASharpen) starts a pass of its own when
+			 * others come before it (PostProcessor::prepareDirectPostProcessEffects()).
 			 * @param effect A shared pointer to the display effect.
 			 */
 			void

@@ -27,6 +27,7 @@
 #include "VerticalJitter.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,22 +43,39 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			Speed
+		};
+	}
+
+	void
+	VerticalJitter::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::Speed >(m_speed);
+	}
+
 	bool
-	VerticalJitter::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	VerticalJitter::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Vertical jitter effect (film pull-down claw mechanical instability).");
 
 		/* Step 1: Discrete frame seed (snaps to film frame rate).
 		 * Use a different seed offset (171.0) than Flicker to avoid correlation. */
 		Code{fragmentShader} <<
-			"float vjFrame = floor(" << PostProcessingPC(PushConstant::Component::Time) << " * " << m_speed << ") + 171.0;";
+			"float vjFrame = floor(" << PostProcessingPC(PushConstant::Component::Time) << " * " << parameters.get< Parameter::Speed >() << ") + 171.0;";
 
 		/* Step 2: Dave Hoskins hash on the frame seed.
 		 * Produces a pseudo-random value per frame for vertical displacement. */
 		Code{fragmentShader} <<
 			"vec3 vjH = fract(vec3(vjFrame) * vec3(0.1031, 0.1030, 0.0973));" << Line::End <<
 			"vjH += dot(vjH, vjH.yzx + 33.33);" << Line::End <<
-			"float vjOffset = (fract((vjH.x + vjH.y) * vjH.z) - 0.5) * " << m_intensity << ";";
+			"float vjOffset = (fract((vjH.x + vjH.y) * vjH.z) - 0.5) * " << parameters.get< Parameter::Intensity >() << ";";
 
 		/* Step 3: Displace UV vertically and re-sample the color buffer.
 		 * This overrides fragment fetching — we replace the fragment entirely. */

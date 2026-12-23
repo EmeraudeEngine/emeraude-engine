@@ -27,6 +27,7 @@
 #include "Pixelation.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,15 +43,30 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			PixelSize
+		};
+	}
+
+	void
+	Pixelation::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::PixelSize >(m_pixelSize);
+	}
+
 	bool
-	Pixelation::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	Pixelation::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Pixelation effect (low-resolution pixel blocks).");
 
 		/* Snap UV coordinates to a grid defined by pixel size / screen resolution.
 		 * Center sampling within each grid cell for correct block appearance. */
 		Code{fragmentShader} <<
-			"vec2 pixGrid = vec2(" << m_pixelSize << ") / " << PostProcessingPC(PushConstant::Component::FrameSize) << ";" << Line::End <<
+			"vec2 pixGrid = vec2(" << parameters.get< Parameter::PixelSize >() << ") / " << PostProcessingPC(PushConstant::Component::FrameSize) << ";" << Line::End <<
 			"vec2 pixUV = floor(" << ShaderVariable::Primary2DTextureCoordinates << " / pixGrid) * pixGrid + pixGrid * 0.5;" << Line::End <<
 			PostProcessor::Fragment << " = texture(" << Uniform::PrimarySampler << ", pixUV);";
 

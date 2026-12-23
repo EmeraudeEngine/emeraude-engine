@@ -27,6 +27,7 @@
 #include "ChromaBleeding.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -42,14 +43,31 @@ namespace EmEn::Graphics::Effects::Style
 	using namespace Saphir::Keys;
 	using namespace Graphics;
 
+	namespace
+	{
+		/** @brief The values the code reads. */
+		enum class Parameter : std::uint8_t
+		{
+			Intensity,
+			Spread
+		};
+	}
+
+	void
+	ChromaBleeding::captureState (MergedEffectState & state) const noexcept
+	{
+		state.set< Parameter::Intensity >(m_intensity);
+		state.set< Parameter::Spread >(m_spread);
+	}
+
 	bool
-	ChromaBleeding::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader) const noexcept
+	ChromaBleeding::generateFragmentShaderCode (Generator::Abstract & /*generator*/, FragmentShader & fragmentShader, const MergedEffectParameters & parameters) const noexcept
 	{
 		fragmentShader.addComment("Chroma bleeding effect (NTSC/PAL low-bandwidth chroma).");
 
 		/* Step 1: Compute horizontal texel offset for chroma sampling. */
 		Code{fragmentShader} <<
-			"vec2 cbTexel = vec2(" << m_spread << " / " << PostProcessingPC(PushConstant::Component::FrameSize) << ".x, 0.0);";
+			"vec2 cbTexel = vec2(" << parameters.get< Parameter::Spread >() << " / " << PostProcessingPC(PushConstant::Component::FrameSize) << ".x, 0.0);";
 
 		/* Step 2: Extract sharp luminance from current processed pixel. */
 		Code{fragmentShader} <<
@@ -79,7 +97,7 @@ namespace EmEn::Graphics::Effects::Style
 
 		/* Step 6: Mix with original based on intensity. */
 		Code{fragmentShader} <<
-			PostProcessor::Fragment << ".rgb = mix(" << PostProcessor::Fragment << ".rgb, cbResult, " << m_intensity << ");";
+			PostProcessor::Fragment << ".rgb = mix(" << PostProcessor::Fragment << ".rgb, cbResult, " << parameters.get< Parameter::Intensity >() << ");";
 
 		return true;
 	}

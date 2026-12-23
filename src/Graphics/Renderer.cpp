@@ -2690,10 +2690,8 @@ namespace EmEn::Graphics
 				m_postProcessor.executeIndirectPostProcessEffects(*commandBuffer, *scenePtr->postProcessStack(), this->frameView(*scenePtr), &scenePtr->lightSet(), scenePtr->activeCamera().get(), sceneSkyLuminance(scenePtr), sceneAtmosphericMedium(scenePtr), sceneCloudSet(scenePtr), sceneDeclaredSea(scenePtr));
 			}
 
-			commandBuffer->beginRenderPass(*m_swapChain->postProcessFramebuffer(), m_swapChain->renderArea(), m_swapChainClearColors, VK_SUBPASS_CONTENTS_INLINE);
-
-			/* Process the final-pass effects (single-pass): the scene stack's display effects
-			 * (AA, sharpening) followed by the camera lens effects, compiled into one shader.
+			/* The display and lens effects: the scene stack's display effects (AA, sharpening) followed by the camera
+			 * lens effects. Every pass of them but the last is recorded here, outside the final render pass.
 			 * The snapshot is RETAINED in this frame's slot: it only drops when the slot is
 			 * reused (fence passed), so effects removed meanwhile survive until the GPU is
 			 * done with them. */
@@ -2702,7 +2700,11 @@ namespace EmEn::Graphics
 			auto & lensEffectsSnapshot = m_lensEffectsSnapshots[this->currentFrameIndex()];
 			lensEffectsSnapshot = composeFinalPassEffects(scenePtr->postProcessStack(), camera.get());
 
-			if ( !m_postProcessor.executeDirectPostProcessEffects(*commandBuffer, lensEffectsSnapshot != nullptr ? *lensEffectsSnapshot : EmptyLensEffects) )
+			m_postProcessor.prepareDirectPostProcessEffects(*commandBuffer, lensEffectsSnapshot != nullptr ? *lensEffectsSnapshot : EmptyLensEffects);
+
+			commandBuffer->beginRenderPass(*m_swapChain->postProcessFramebuffer(), m_swapChain->renderArea(), m_swapChainClearColors, VK_SUBPASS_CONTENTS_INLINE);
+
+			if ( !m_postProcessor.executeDirectPostProcessEffects(*commandBuffer) )
 			{
 				/* TODO: What we need to really do here, when it occurs? */
 				/* NOTE: Traced once per failing episode: this pass is asked at every frame. */
@@ -2967,6 +2969,16 @@ namespace EmEn::Graphics
 			m_postProcessor.executeIndirectPostProcessEffects(*commandBuffer, *scenePtr->postProcessStack(), this->frameView(*scenePtr), &scenePtr->lightSet(), scenePtr->activeCamera().get(), sceneSkyLuminance(scenePtr), sceneAtmosphericMedium(scenePtr), sceneCloudSet(scenePtr), sceneDeclaredSea(scenePtr), cutFrame ? ChainPhase::PostTranslucency : ChainPhase::Whole);
 		}
 
+		/* The display and lens effects: the scene stack's display effects (AA, sharpening) followed by the camera lens
+		 * effects. Every pass of them but the last is recorded here, outside the final render pass.
+		 * Same snapshot-retention contract as the direct swap-chain path: the slot keeps the list alive for the
+		 * in-flight frame. */
+		const auto camera = scenePtr != nullptr ? scenePtr->activeCamera() : nullptr;
+		auto & lensEffectsSnapshot = *std::next(m_lensEffectsSnapshots.begin(), static_cast< std::ptrdiff_t >(this->currentFrameIndex()));
+		lensEffectsSnapshot = composeFinalPassEffects(scenePtr != nullptr ? scenePtr->postProcessStack() : nullptr, camera.get());
+
+		m_postProcessor.prepareDirectPostProcessEffects(*commandBuffer, lensEffectsSnapshot != nullptr ? *lensEffectsSnapshot : EmptyLensEffects);
+
 		/* RP-final (swap-chain offscreen-composite, UNDEFINED + CLEAR): Draw the PP fullscreen
 		 * quad + overlay, then transition the swap-chain color to PRESENT_SRC_KHR.
 		 * This single pass performs the UNDEFINED -> attachment layout transitions itself,
@@ -2982,15 +2994,7 @@ namespace EmEn::Graphics
 
 		commandBuffer->beginRenderPass(*m_swapChain->offscreenCompositeFramebuffer(), m_swapChain->renderArea(), m_swapChainClearColors, VK_SUBPASS_CONTENTS_INLINE);
 
-		/* Process the final-pass effects (single-pass): the scene stack's display effects
-		 * (AA, sharpening) followed by the camera lens effects, compiled into one shader.
-		 * Same snapshot-retention contract as the direct swap-chain path: the slot keeps
-		 * the list alive for the in-flight frame. */
-		const auto camera = scenePtr != nullptr ? scenePtr->activeCamera() : nullptr;
-		auto & lensEffectsSnapshot = m_lensEffectsSnapshots[this->currentFrameIndex()];
-		lensEffectsSnapshot = composeFinalPassEffects(scenePtr != nullptr ? scenePtr->postProcessStack() : nullptr, camera.get());
-
-		if ( !m_postProcessor.executeDirectPostProcessEffects(*commandBuffer, lensEffectsSnapshot != nullptr ? *lensEffectsSnapshot : EmptyLensEffects) )
+		if ( !m_postProcessor.executeDirectPostProcessEffects(*commandBuffer) )
 		{
 			/* TODO: What we need to really do here, when it occurs? */
 			/* NOTE: Traced once per failing episode: this pass is asked at every frame. */
