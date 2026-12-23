@@ -66,4 +66,5 @@ the fix, taken 0.8 s after the release with it, one refusal traced.
 The same control demo passes on Windows (RTX 3500 Ada, driver 597.34; LF and CRLF give the same text and line numbers; a
 folder named with accents and Japanese) and on macOS (Apple M6, MoltenVK 1.4.2). The binary cache, launch 1 then 2, shaders
 compiled: `global-illumination` 94 then 0 and `water-world` 234 then 0 on Windows, 101 then 0 and 191 then 0 on macOS.
-Not verified: the fix of the locked file on Windows, AMD.
+The locked file, with the fix: Windows (held without sharing for 2.5 s, 9 replays) taken 0.89 to 0.98 s after the release,
+macOS (3 replays) 0.67 to 1.06 s, one refusal and one new version each time. Not verified: AMD.

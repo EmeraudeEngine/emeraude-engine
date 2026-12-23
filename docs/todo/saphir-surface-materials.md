@@ -1,11 +1,10 @@
 ---
 id: saphir-surface-materials
 title: Saphir — materials from a supplied surface() function
-status: blocked
+status: open
 priority: unranked
 scope: Graphics/Material, Saphir
 opened: 2026-12-23
-blocked-by: [saphir-shader-source-files]
 tags: [shaders, materials, saphir-v2]
 ---
 

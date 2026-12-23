@@ -1,11 +1,10 @@
 ---
 id: saphir-effects-from-files
 title: Saphir — post-process effects from a GLSL file with live parameters
-status: blocked
+status: open
 priority: unranked
 scope: Saphir/Generator/PostProcessing, Graphics
 opened: 2026-12-23
-blocked-by: [saphir-shader-source-files]
 tags: [shaders, post-processing, saphir-v2]
 ---
 
