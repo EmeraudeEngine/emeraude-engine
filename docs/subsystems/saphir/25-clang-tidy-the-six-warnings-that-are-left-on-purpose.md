@@ -11,25 +11,12 @@ the remaining six are deliberate, so **do not "fix" them**:
   is didactic.
 ⚠️ Everything else is fixed, never silenced — no NOLINT, no check disabled.
 
-### The shader includer: there is none, on purpose
+### The shader includer: glslang has none, on purpose
 
-Saphir **generates** its GLSL: no source handed to glslang ever carries an `#include`, and no
-include directory was ever registered (the single `pushExternalLocalDirectory()` call had been
-commented out for as long as it existed). glslang nevertheless requires an `Includer` argument
-for `preprocess()` and `parse()`, so `ShaderManager` passes glslang's own no-op
-`glslang::TShader::ForbidIncluder`.
+`ShaderManager` passes glslang's own no-op `glslang::TShader::ForbidIncluder`, and keeps it now that shaders can be
+files: a supplied source is assembled with its includes BEFORE it reaches glslang (owner decision, 2026-12-23), see
+[`28-shader-sources-as-files.md`](28-shader-sources-as-files.md). Generated GLSL never carries an `#include`, and one
+appearing by accident fails.
 
-That replaced a copied `DirStackFileIncluder` (deleted Aug 2026) whose class name and comment
-came verbatim from glslang's `StandAlone/` sample while the file carried only the Emeraude
-header — a licensing loose end, four unfixable `cppcoreguidelines-owning-memory` warnings (the
-Includer contract is raw-pointer based: glslang frees the `IncludeResult *` itself), and code
-that was never once executed.
-
-`ForbidIncluder` is also the safer behaviour: an `#include` appearing by accident now FAILS
-instead of being silently resolved against an empty search stack.
-
-⚠️ **The day hand-written GLSL sources become a thing** for scene programs (an inherited wish, dropped from the board
-on 2026-10-13 with the never-called `setSourceCode()` / `loadSourceCode()`; the effects already compile raw GLSL through
-`ShaderManager::getShaderModuleFromSourceCode()`), a real includer plugs in exactly there — written against an actual
-specification (which directories, which search policy, what caching), not copied from a sample. The wish was reopened on
-2026-12-23: that specification is `docs/saphir-v2-proposal.md` § 6.
+The copied `DirStackFileIncluder` (glslang's `StandAlone/` sample, deleted Aug 2026) must not come back: a licensing loose
+end, four unfixable `cppcoreguidelines-owning-memory` warnings, and never once executed.

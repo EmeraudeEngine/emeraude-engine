@@ -1,0 +1,55 @@
+## Shader sources as files (2026-12-23)
+
+A GLSL file of the `Shaders` data store is a resource, `Saphir::ShaderSourceResource` (container `ShaderSources`), named
+by its path in the store without the extension. Lot 2 of [`saphir-v2-proposal.md`](../../saphir-v2-proposal.md);
+**nothing in the engine uses one yet**: effects (lot 3) then materials (lot 4) do.
+
+| Class | Role |
+|---|---|
+| `Base::SourceIncludeResolver` | One text from a file and its includes; translates the compiler's messages back (base doc 38) |
+| `ShaderSource` | One file in use: its current text, hash and revision; reads its files again |
+| `ShaderSourceWatcher` | Every living source: reads again on demand, or from its own thread; owned by `ShaderManager` |
+| `ShaderSourceResource` | The resource around a `ShaderSource` |
+
+### Rules
+
+- **An include path is relative to the store**, whatever the including file: `#include "Common/Noise.glsl"`, only at the
+  beginning of a line, only with quotes. The first data directory that holds the file wins.
+- **`Emeraude/` is reserved** for the files embedded in the engine binary (`embeddedFiles()` in `ShaderSource.cpp`, empty
+  today). A store cannot provide nor replace one.
+- **Local files only**: a shader downloaded from an URL is not in the store, so it is refused.
+- **A refused text is not a failed resource**: the resource is Loaded, its `content()` is `nullptr` and `lastError()` says
+  why. The author corrects the file and the content appears, without a relaunch. A user treats a source without content as
+  a failed shader (magenta material on a first load).
+- **`Content::hash`** covers the text with its includes: it goes into the program keys of lots 3 and 4. A user compares
+  `revision()` with the one it built from; there is no signal, because it would come from the watching thread.
+
+### Reading again
+
+- `Core.RendererService.reloadShaderSources()` reads every source in use, and answers with the refusals.
+- `Core/Graphics/Shader/EnableHotReload` (default `false`, read at startup, Release too) starts a thread that looks every
+  500 ms at the date and size of the files IN USE, a missing include counted. A change is taken once two looks agree: many
+  editors empty a file, then write it. Seen 0.7 s after the edit (Linux).
+- The version in use stays until the new text is accepted. Compiling it away from the render thread and keeping the
+  running PROGRAM until then belongs to the user of the source (lots 3 and 4): `ShaderManager` can compile from any thread.
+
+### Errors
+
+`#line` gives glslang a number per file (derived from its path, so the text and its SPIR-V cache are the same at every
+launch); `ShaderManager::printCompilationErrors()` turns it back into `ERROR: Common/Noise.glsl:3: …`, under that line.
+⚠️ Until 2026-12-23 every reported line was wrong for generated GLSL too: the empty lines were removed before the parse,
+and glslang's file number was taken for a column.
+
+### ⚠️ Traps
+
+- A file name's case matters on Linux and not on Windows: an include with the wrong case works there only.
+- Two files that differ by their extension only have the same resource name. Use `.glsl`.
+- `#version` belongs to the generated text around the source, never to a file.
+
+### Verified (Linux, RTX 3070 Ti, Release, 0 `VUID-`)
+
+A control demo, linked outside the repository, compiled a source while its files were edited: an error in an include, an
+error after the includes, a file emptied then written, an include deleted then restored, a path out of the store, an
+unknown embedded file, a cycle. With the setting on, then off with the command.
+ThreadSanitizer, 2026-12-23: three readers, a forced reading every 7 ms, sources created and destroyed, files edited and
+deleted for 8 s: 0 report, no incoherent text. Not verified yet: Windows, macOS, AMD.

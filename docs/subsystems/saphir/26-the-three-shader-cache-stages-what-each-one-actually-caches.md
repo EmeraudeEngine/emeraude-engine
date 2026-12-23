@@ -115,6 +115,17 @@ different blob count: 342 blobs written on the first run and all 342 reloaded on
 no stray `.tmp`; a blob corrupted in its data and another with a falsified toolchain hash were
 both rejected and recompiled — 2 rejected, 340 reused, no crash.
 
+**Raw sources too, since 2026-12-23.** `getShaderModuleFromSourceCode()` (the effects, the compute passes) used to compile
+at every launch: 45 sources in `global-illumination`. They share the cache and its checks now; the hash covers the stage
+and the source, and only the binary is shared, never the module. `global-illumination`, RTX 3070 Ti, Release, warm caches:
+the final pass is reached 0.89 s after the launch instead of 1.03 s
+([`rundb`](../../rundb/2026-12-23-rtx-3070-ti-raw-shader-binary-cache.md)); the 68 binaries common to both versions are
+identical. Two things had to change for it:
+- ⚠️ `extractHashFromFilepath()` refused any name holding an `_`: `RTAO_Trace_FS_<hash>.bin` would have been written at every
+  launch and never found again. The LAST `_` is the separator;
+- a mutex (`m_cacheAccess`) protects the two indexes, a binary written in a session is served in the same session, and each
+  write has its own temporary name: a shader may be compiled from any thread.
+
 ### Stage 3 — the `VkPipelineCache` — it EXISTS now (engine commit `e583df40`)
 
 ⚠️ This file used to state "There is NO VkPipelineCache". **That is obsolete** — do not act on

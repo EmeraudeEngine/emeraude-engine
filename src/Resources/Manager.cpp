@@ -101,6 +101,7 @@
 #include "Resources/Container.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
+#include "Saphir/ShaderSourceResource.hpp"
 #include "Scenes/DefinitionResource.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
@@ -898,6 +899,7 @@ namespace EmEn::Resources
 			/* Procedural only today (the shapes are grown, never read from disk), filed under the store a
 			 * future imported cloud (VDB) would live in. */
 			registered = this->registerContainer< Graphics::CloudShapeResource >(std::make_unique< CloudShapes >("Cloud shape manager", m_primaryServices, *this, this->getLocalStore("CloudShapes"))) && registered;
+			registered = this->registerContainer< Saphir::ShaderSourceResource >(std::make_unique< ShaderSources >("Shader source manager", m_primaryServices, *this, this->getLocalStore("Shaders"))) && registered;
 			registered = this->registerContainer< Scenes::DefinitionResource >(std::make_unique< SceneDefinitions >("Scene definition manager", m_primaryServices, *this, this->getLocalStore("Scenes"))) && registered;
 		}
 

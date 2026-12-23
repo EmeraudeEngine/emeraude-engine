@@ -32,10 +32,12 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -54,12 +56,15 @@
 #include "FaultInjection.hpp"
 #include "FileSystem.hpp"
 #include "IO/IO.hpp"
+#include "Mutex.hpp"
 #include "PrimaryServices.hpp"
 #include "Program.hpp"
+#include "Saphir/ShaderSourceWatcher.hpp"
 #include "Saphir/Types.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
 #include "SourceCodeParser.hpp"
+#include "SourceIncludeResolver.hpp"
 #include "String.hpp"
 #include "TokenFormatter.hpp"
 #include "Tracer.hpp"
@@ -77,13 +82,10 @@ namespace EmEn::Saphir
 	struct ShaderManager::GLSLangContext
 	{
 		TBuiltInResource builtInResource{};
-		/* Saphir GENERATES its GLSL: no source it hands to glslang ever carries an #include
-		 * directive, and no include directory is ever registered. glslang still requires an
-		 * Includer for preprocess()/parse(), so its own no-op one is the right answer — and it
-		 * FAILS an include instead of silently resolving it against an empty search stack,
-		 * which is what we want if a directive ever appears by accident.
-		 * ⚠️ The day hand-written GLSL sources become a thing (see TODO.md), this is where a
-		 * real includer plugs in — written against an actual specification, not copied. */
+		/* No source handed to glslang ever carries an #include directive: Saphir generates its GLSL, and a supplied file
+		 * is assembled with its includes before it gets here (Base::SourceIncludeResolver, owner decision 2026-12-23).
+		 * glslang still requires an Includer for preprocess()/parse(): its own no-op one FAILS an include, which is what
+		 * we want if a directive ever appears by accident. */
 		glslang::TShader::ForbidIncluder includer;
 		EProfile profile{ECoreProfile}; // ENoProfile
 		int defaultVersion{100};
@@ -343,13 +345,23 @@ namespace EmEn::Saphir
 		builtInResource.limits.generalVariableIndexing = true;
 		builtInResource.limits.generalConstantMatrixVectorIndexing = true;
 
+		/* NOTE: A convenience for the author of a shader: without its thread, the engine runs and the console command remains. */
+		if ( m_primaryServices.settings().getOrSetDefault< bool >(HotReloadEnabledKey, DefaultHotReloadEnabled) && !m_sourceWatcher.start() )
+		{
+			Tracer::warning(ClassId, "Unable to start the thread that watches the shader files: use Core.RendererService.reloadShaderSources().");
+		}
+
 		return true;
 	}
 
 	bool
 	ShaderManager::onTerminate () noexcept
 	{
+		m_sourceWatcher.stop();
+
 		glslang::FinalizeProcess();
+
+		const MutexLock lock{m_cacheAccess};
 
 		m_cachedShaderBinaries.clear();
 		m_shaderModules.clear();
@@ -457,18 +469,18 @@ namespace EmEn::Saphir
 	}
 
 	bool
-	ShaderManager::cacheShaderBinary (const AbstractShader & shader, const std::vector< uint32_t > & binaryCode) const noexcept
+	ShaderManager::cacheShaderBinary (const BinaryKey & key, const std::vector< uint32_t > & binaryCode) noexcept
 	{
 		if ( !m_binaryCacheEnabled )
 		{
 			return true;
 		}
 
-		const auto cacheFilepath = this->generateShaderBinaryCacheFilepath(shader);
+		const auto cacheFilepath = this->generateShaderBinaryCacheFilepath(key);
 
 		if ( cacheFilepath.empty() )
 		{
-			TraceError{ClassId} << "Unable to get a proper binary cache path for shader '" << shader.name() << "' !";
+			TraceError{ClassId} << "Unable to get a proper binary cache path for shader '" << key.name << "' !";
 
 			return false;
 		}
@@ -478,11 +490,11 @@ namespace EmEn::Saphir
 		ShaderBinaryFileHeader header{};
 		header.magic = ShaderBinaryMagic;
 		header.formatVersion = ShaderBinaryFormatVersion;
-		header.sourceHash = shader.hash();
+		header.sourceHash = key.sourceHash;
 		header.dataSize = blobSize;
 		header.dataHash = hashBytes(binaryCode.data(), blobSize);
 		header.toolchainHash = toolchainIdentity(m_targetAPIVersion);
-		header.shaderType = static_cast< uint32_t >(shader.type());
+		header.shaderType = static_cast< uint32_t >(key.type);
 		header.reserved = 0;
 
 		std::vector< uint8_t > fileContent(sizeof(header) + blobSize);
@@ -491,12 +503,15 @@ namespace EmEn::Saphir
 
 		/* ⚠️ Written aside then renamed: a SIGKILL — the documented shutdown fallback — must not
 		 * be able to leave a truncated blob behind for the next launch to load. */
+		/* NOTE: One name per write: two threads may compile the same source. */
+		static std::atomic_uint32_t s_writeCount{0};
+
 		auto temporaryPath = cacheFilepath;
-		temporaryPath += ".tmp";
+		temporaryPath += "." + std::to_string(s_writeCount.fetch_add(1, std::memory_order_relaxed)) + ".tmp";
 
 		if ( !IO::filePutContents(temporaryPath, fileContent) )
 		{
-			TraceError{ClassId} << "Unable to write the shader binary code to file '" << temporaryPath << "' for shader '" << shader.name() << "' !";
+			TraceError{ClassId} << "Unable to write the shader binary code to file '" << temporaryPath << "' for shader '" << key.name << "' !";
 
 			return false;
 		}
@@ -511,38 +526,60 @@ namespace EmEn::Saphir
 			return false;
 		}
 
+		const MutexLock lock{m_cacheAccess};
+
+		m_cachedShaderBinaries.insert_or_assign(key.sourceHash, cacheFilepath);
+
 		return true;
 	}
 
+	void
+	ShaderManager::discardCachedBinary (const BinaryKey & key, const std::filesystem::path & filepath) noexcept
+	{
+		IO::eraseFile(filepath);
+
+		const MutexLock lock{m_cacheAccess};
+
+		m_cachedShaderBinaries.erase(key.sourceHash);
+	}
+
 	bool
-	ShaderManager::checkBinaryFromCache (const AbstractShader & shader, std::vector< uint32_t > & binaryCode) noexcept
+	ShaderManager::checkBinaryFromCache (const BinaryKey & key, std::vector< uint32_t > & binaryCode) noexcept
 	{
 		if ( !m_binaryCacheEnabled )
 		{
 			return false;
 		}
 
-		const auto binaryIt = m_cachedShaderBinaries.find(shader.hash());
+		std::filesystem::path filepath;
 
-		if ( binaryIt == m_cachedShaderBinaries.cend() )
 		{
-			return false;
+			const MutexLock lock{m_cacheAccess};
+
+			const auto binaryIt = m_cachedShaderBinaries.find(key.sourceHash);
+
+			if ( binaryIt == m_cachedShaderBinaries.cend() )
+			{
+				return false;
+			}
+
+			filepath = binaryIt->second;
 		}
 
 		std::vector< uint8_t > fileContent;
 
-		if ( !IO::fileGetContents(binaryIt->second, fileContent) )
+		if ( !IO::fileGetContents(filepath, fileContent) )
 		{
-			TraceError{ClassId} << "Unable to read the shader binary code from file '" << binaryIt->second << "' !";
+			TraceError{ClassId} << "Unable to read the shader binary code from file '" << filepath << "' !";
 
 			return false;
 		}
 
 		if ( fileContent.size() <= sizeof(ShaderBinaryFileHeader) )
 		{
-			TraceWarning{ClassId} << "The shader binary file '" << binaryIt->second << "' is truncated ! Discarding it.";
+			TraceWarning{ClassId} << "The shader binary file '" << filepath << "' is truncated ! Discarding it.";
 
-			IO::eraseFile(binaryIt->second);
+			this->discardCachedBinary(key, filepath);
 
 			return false;
 		}
@@ -560,8 +597,8 @@ namespace EmEn::Saphir
 		const auto rejected =
 			header.magic != ShaderBinaryMagic ||
 			header.formatVersion != ShaderBinaryFormatVersion ||
-			header.sourceHash != shader.hash() ||
-			header.shaderType != static_cast< uint32_t >(shader.type()) ||
+			header.sourceHash != key.sourceHash ||
+			header.shaderType != static_cast< uint32_t >(key.type) ||
 			header.dataSize != blobSize ||
 			header.toolchainHash != toolchainIdentity(m_targetAPIVersion) ||
 			blobSize < sizeof(uint32_t) ||
@@ -570,9 +607,9 @@ namespace EmEn::Saphir
 
 		if ( rejected )
 		{
-			TraceDebug{ClassId} << "The cached binary of shader '" << shader.name() << "' is stale or corrupt ! Recompiling.";
+			TraceDebug{ClassId} << "The cached binary of shader '" << key.name << "' is stale or corrupt ! Recompiling.";
 
-			IO::eraseFile(binaryIt->second);
+			this->discardCachedBinary(key, filepath);
 
 			return false;
 		}
@@ -583,9 +620,9 @@ namespace EmEn::Saphir
 		/* Last sanity check, on the SPIR-V itself: a valid module always starts with its magic. */
 		if ( binaryCode.front() != SpirVMagicWord )
 		{
-			TraceWarning{ClassId} << "The cached binary of shader '" << shader.name() << "' is not SPIR-V ! Discarding it.";
+			TraceWarning{ClassId} << "The cached binary of shader '" << key.name << "' is not SPIR-V ! Discarding it.";
 
-			IO::eraseFile(binaryIt->second);
+			this->discardCachedBinary(key, filepath);
 			binaryCode.clear();
 
 			return false;
@@ -618,9 +655,13 @@ namespace EmEn::Saphir
 		const auto shaderHash = shader.hash();
 
 		/* Checks in a loaded shader list with the hash. */
-		if ( const auto shaderIt = m_shaderModules.find(shaderHash); shaderIt != m_shaderModules.cend() )
 		{
-			return shaderIt->second;
+			const MutexLock lock{m_cacheAccess};
+
+			if ( const auto shaderIt = m_shaderModules.find(shaderHash); shaderIt != m_shaderModules.cend() )
+			{
+				return shaderIt->second;
+			}
 		}
 
 		/* Dump the generated source for inspection. ⚠️ Done BEFORE the binary-cache check on
@@ -631,42 +672,17 @@ namespace EmEn::Saphir
 			TraceWarning{ClassId} << "Unable to dump the generated source of shader '" << shader.name() << "' !";
 		}
 
-		std::vector< uint32_t > binaryCode;
+		auto shaderModule = this->buildShaderModule(device, {.name = shader.name(), .type = shader.type(), .sourceHash = shaderHash}, shader.sourceCode());
 
-		/* Checks in cached binaries to prevent a compilation. */
-		if ( this->checkBinaryFromCache(shader, binaryCode) )
+		if ( shaderModule == nullptr )
 		{
-			const auto bytes = binaryCode.size() * sizeof(uint32_t);
-
-			TraceSuccess{ClassId} << "The shader '" << shader.name() << "' (" << bytes << " bytes) loaded from binary cache !";
-		}
-		/* If not, we compile it. */
-		else
-		{
-			if ( !this->compile(shader, binaryCode) )
-			{
-				TraceError{ClassId} << "Unable to compile shader '" << shader.name() << "' !";
-
-				return {};
-			}
-
-			if ( !this->cacheShaderBinary(shader, binaryCode) )
-			{
-				TraceWarning{ClassId} << "Unable to write the binary code of shader '" << shader.name() << "' to the cache !";
-			}
-		}
-
-		auto shaderModule = std::make_shared< ShaderModule >(device, ShaderManager::vkShaderType(shader.type()), binaryCode);
-		shaderModule->setIdentifier(ClassId, shader.name(), "ShaderModule");
-
-		if ( !shaderModule->createOnHardware() )
-		{
-			Tracer::error(ClassId, "Unable to create a shader module !");
-
 			return {};
 		}
 
-		/* Save a copy into loaded shaders with the associated vulkan shader module. */
+		/* Save a copy into loaded shaders with the associated vulkan shader module. When another thread built the same one
+		 * meanwhile, its module is kept and served. */
+		const MutexLock lock{m_cacheAccess};
+
 		const auto [newShader, success] = m_shaderModules.emplace(shaderHash, shaderModule);
 
 		return newShader->second;
@@ -682,19 +698,43 @@ namespace EmEn::Saphir
 			return {};
 		}
 
-		// TODO: This version do not use cache or save.
+		/* NOTE: The module is not shared, unlike a generated shader's: only its binary is cached. The stage is part of the
+		 * hash because it is not in a raw source: the same text may be asked for two stages. */
+		std::string identity{to_cstring(shaderType)};
+		identity += '\n';
+		identity += sourceCode;
 
+		return this->buildShaderModule(device, {.name = shaderName, .type = shaderType, .sourceHash = std::hash< std::string >{}(identity)}, sourceCode);
+	}
+
+	std::shared_ptr< ShaderModule >
+	ShaderManager::buildShaderModule (const std::shared_ptr< Device > & device, const BinaryKey & key, const std::string & sourceCode) noexcept
+	{
 		std::vector< uint32_t > binaryCode;
 
-		if ( !this->compile(shaderName, shaderType, sourceCode, binaryCode) )
+		/* Checks in cached binaries to prevent a compilation. */
+		if ( this->checkBinaryFromCache(key, binaryCode) )
 		{
-			TraceError{ClassId} << "Unable to compile shader '" << shaderName << "' !";
+			TraceSuccess{ClassId} << "The shader '" << key.name << "' (" << binaryCode.size() * sizeof(uint32_t) << " bytes) loaded from binary cache !";
+		}
+		/* If not, we compile it. */
+		else
+		{
+			if ( !this->compile(key.name, key.type, sourceCode, binaryCode) )
+			{
+				TraceError{ClassId} << "Unable to compile shader '" << key.name << "' !";
 
-			return {};
+				return {};
+			}
+
+			if ( !this->cacheShaderBinary(key, binaryCode) )
+			{
+				TraceWarning{ClassId} << "Unable to write the binary code of shader '" << key.name << "' to the cache !";
+			}
 		}
 
-		auto shaderModule = std::make_shared< ShaderModule >(device, ShaderManager::vkShaderType(shaderType), binaryCode);
-		shaderModule->setIdentifier(ClassId, shaderName, "ShaderModule");
+		auto shaderModule = std::make_shared< ShaderModule >(device, ShaderManager::vkShaderType(key.type), binaryCode);
+		shaderModule->setIdentifier(ClassId, key.name, "ShaderModule");
 
 		if ( !shaderModule->createOnHardware() )
 		{
@@ -773,6 +813,8 @@ namespace EmEn::Saphir
 				continue;
 			}
 
+			const MutexLock lock{m_cacheAccess};
+
 			m_cachedShaderBinaries.emplace(hash, filepath);
 		}
 	}
@@ -820,6 +862,8 @@ namespace EmEn::Saphir
 			}
 		}
 
+		const MutexLock lock{m_cacheAccess};
+
 		m_cachedShaderBinaries.clear();
 	}
 
@@ -860,16 +904,18 @@ namespace EmEn::Saphir
 	}
 
 	std::filesystem::path
-	ShaderManager::generateShaderBinaryCacheFilepath (const AbstractShader & shader) const noexcept
+	ShaderManager::generateShaderBinaryCacheFilepath (const BinaryKey & key) const noexcept
 	{
-		const auto & name = shader.name();
-		const auto hashStr = std::to_string(shader.hash());
+		std::string filename{key.name};
 
-		std::string filename;
-		filename.reserve(name.size() + hashStr.size() + 6);
-		filename += name;
+		/* NOTE: A raw source's name is free text: what a file name cannot hold on one of the OS is replaced. The hash tells
+		 * two names apart. */
+		std::ranges::replace_if(filename, [] (char character) {
+			return static_cast< unsigned char >(character) < 0x20U || std::string_view{"<>:\"/\\|?*"}.find(character) != std::string_view::npos;
+		}, '-');
+
 		filename += '_';
-		filename += hashStr;
+		filename += std::to_string(key.sourceHash);
 		filename += ".bin";
 
 		auto filepath = m_shadersBinariesDirectory;
@@ -881,20 +927,16 @@ namespace EmEn::Saphir
 	size_t
 	ShaderManager::extractHashFromFilepath (const std::filesystem::path & filepath) noexcept
 	{
-		/* NOTE: Equivalent to String::explode(filename, '_').size() == 2, i.e. the filename
-		 * must contain exactly one '_' (separating the shader name from "<hash>.<ext>"),
-		 * done here without allocating the intermediate std::vector< std::string >. */
+		/* NOTE: The LAST '_' separates the name from the hash: a name may hold others ("RTAO_Trace_FS"), and dots. */
 		const auto filename = Base::IO::toU8String(filepath.filename());
+		const auto underscorePos = filename.rfind('_');
 
-		const auto underscorePos = filename.find('_');
-
-		if ( underscorePos == std::string::npos || underscorePos != filename.rfind('_') )
+		if ( underscorePos == std::string::npos )
 		{
 			return 0;
 		}
 
-		/* NOTE: Equivalent to String::explode(tmpA[1], '.').size() == 2, i.e. exactly one '.'
-		 * after the underscore (separating "<hash>" from "<ext>"). */
+		/* Exactly one '.' after it, between the hash and the extension. */
 		const auto dotPos = filename.find('.', underscorePos + 1);
 
 		if ( dotPos == std::string::npos || dotPos != filename.rfind('.') )
@@ -954,20 +996,6 @@ namespace EmEn::Saphir
 	}
 
 	bool
-	ShaderManager::compile (const AbstractShader & shader, std::vector< uint32_t > & binaryCode) noexcept
-	{
-		/* NOTE: The shader must have a source code before a compilation can occur. */
-		if ( !shader.isGenerated() )
-		{
-			TraceError{ClassId} << "The shader '" << shader.name() << "' has an empty source code !";
-
-			return false;
-		}
-
-		return this->compile(shader.name(), shader.type(), shader.sourceCode(), binaryCode);
-	}
-
-	bool
 	ShaderManager::compile (const std::string & shaderName, ShaderType type, const std::string & sourceCode, std::vector< uint32_t > & binaryCode) noexcept
 	{
 		/* NOTE: The shader must have a source code before a compilation can occur. */
@@ -985,17 +1013,16 @@ namespace EmEn::Saphir
 
 		/* NOTE: Test builds only (EMERAUDE_FAULT_INJECTION): the compiler receives this shader's source with an error
 		 * directive, so the real failure path runs (the log, the notification, the application's hook). */
-		std::string injectedSourceCode;
+		std::string compiledSourceCode = SourceIncludeResolver::restoreGeneratedLines(sourceCode);
 
 		if ( FaultInjection::shaderCompilationFailureInjected(shaderName, sourceCode) )
 		{
-			injectedSourceCode = sourceCode;
-			injectedSourceCode += "\n#error Injected by the fault injection (--inject-shader-compilation-failure).\n";
+			compiledSourceCode += "\n#error Injected by the fault injection (--inject-shader-compilation-failure).\n";
 		}
 
 		/* NOTE: Convert shader shaderType to GLSLang shaderType. */
 		const auto shaderType = toGLSLangShaderType(type);
-		const auto * sourceCodeCString = injectedSourceCode.empty() ? sourceCode.c_str() : injectedSourceCode.c_str();
+		const auto * sourceCodeCString = compiledSourceCode.c_str();
 
 		glslang::TShader glslShader{shaderType};
 		glslShader.setStrings(&sourceCodeCString, 1);
@@ -1023,22 +1050,25 @@ namespace EmEn::Saphir
 
 		if ( !glslShader.preprocess(&m_glslang->builtInResource, m_glslang->defaultVersion, m_glslang->profile, m_glslang->forceDefaultVersionAndProfile, m_glslang->forwardCompatible, m_glslang->messageFilter, &preprocessedSource, m_glslang->includer) )
 		{
-			this->printCompilationErrors(shaderIdentifier, preprocessedSource, glslShader.getInfoLog());
+			this->printCompilationErrors(shaderIdentifier, compiledSourceCode, glslShader.getInfoLog());
 
 			return false;
 		}
 
-		preprocessedSource.erase(std::ranges::unique(preprocessedSource, [] (char chrA, char chrB) {
-			return chrA == '\n' && chrB == '\n';
-		}).begin(),preprocessedSource.end());
-
 		if ( this->showSourceCode() )
 		{
 			/* NOTE: Show the pre-processed version of the source code by GLSlang.
-			 * This can be helpful when trying to understand a shader compilation error. */
+			 * This can be helpful when trying to understand a shader compilation error.
+			 * The empty lines go away from this print only: in the parsed source they keep the line numbers right. */
+			auto printedSource = preprocessedSource;
+
+			printedSource.erase(std::ranges::unique(printedSource, [] (char chrA, char chrB) {
+				return chrA == '\n' && chrB == '\n';
+			}).begin(), printedSource.end());
+
 			TraceDebug{ClassId} << "\n"
 				"/****** START OF PRE-PROCESSED GLSL " << shaderIdentifier << " CODE ******/" "\n" <<
-				SourceCodeParser::parse(preprocessedSource, 0, true) <<
+				SourceCodeParser::parse(printedSource, 0, true) <<
 				"/****** END OF PRE-PROCESSED GLSL " << shaderIdentifier << " CODE ******/" "\n";
 		}
 
@@ -1049,7 +1079,7 @@ namespace EmEn::Saphir
 
 		if ( !glslShader.parse(&m_glslang->builtInResource, m_glslang->defaultVersion, m_glslang->profile, m_glslang->forceDefaultVersionAndProfile, m_glslang->forwardCompatible, m_glslang->messageFilter, m_glslang->includer) )
 		{
-			this->printCompilationErrors(shaderIdentifier, preprocessedSource, glslShader.getInfoLog());
+			this->printCompilationErrors(shaderIdentifier, compiledSourceCode, glslShader.getInfoLog());
 
 			return false;
 		}
@@ -1060,7 +1090,7 @@ namespace EmEn::Saphir
 
 		if ( !program.link(m_glslang->messageFilter) )
 		{
-			this->printCompilationErrors(shaderIdentifier, preprocessedSource, glslShader.getInfoLog());
+			this->printCompilationErrors(shaderIdentifier, compiledSourceCode, glslShader.getInfoLog());
 
 			return false;
 		}
@@ -1096,35 +1126,14 @@ namespace EmEn::Saphir
 	ShaderManager::printCompilationErrors (const std::string & shaderIdentifier, const std::string & sourceCode, const char * log) noexcept
 	{
 		SourceCodeParser parser{sourceCode, 5, false};
+		const SourceIncludeResolver::Translator translator{sourceCode};
 
 		for ( const auto & error : String::explode(log, '\n') )
 		{
-			if ( std::ranges::count(error, ':') > 1 )
-			{
-				const auto chunks = String::explode(error, ':');
+			/* NOTE: A line 0 (no known position) is a footer. The compiler gives no column. */
+			const auto message = translator.translate(error);
 
-				size_t line = 0;
-				size_t column = 0;
-
-				const auto & lineStr = chunks[2];
-				const auto & colStr = chunks[1];
-
-				auto [ptrL, ecL] = std::from_chars(lineStr.data(), lineStr.data() + lineStr.size(), line);
-				auto [ptrC, ecC] = std::from_chars(colStr.data(), colStr.data() + colStr.size(), column);
-
-				if ( ecL == std::errc{} && ecC == std::errc{} )
-				{
-					parser.annotate(line, column, error);
-				}
-				else
-				{
-					parser.annotate(error);
-				}
-			}
-			else
-			{
-				parser.annotate(error);
-			}
+			parser.annotate(message.line, 0, message.text);
 		}
 
 		const std::string annotatedSourceCode = parser.getParsedSourceCode();

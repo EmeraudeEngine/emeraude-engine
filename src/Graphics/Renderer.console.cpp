@@ -86,6 +86,8 @@
 #include "PixelFactory/Types.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Manager.hpp"
+#include "Saphir/ShaderManager.hpp"
+#include "Saphir/ShaderSourceWatcher.hpp"
 #include "Time/Statistics/RealTime.hpp"
 #include "VideoFrameConverter.hpp"
 #include "Vulkan/Device.hpp"
@@ -1194,6 +1196,19 @@ namespace EmEn::Graphics
 			}
 
 			return Console::CommandResult::success(std::to_string(count) + " failed shader program(s) forgotten: each one is generated again at its next request.");
+		});
+
+		this->bindCommand("reloadShaderSources", "Reads again every shader file in use (the 'Shaders' data store) with what it includes, whatever the setting Core/Graphics/Shader/EnableHotReload. A file that cannot be used is named, with the line and the reason, and its previous version is kept.", [this] () {
+			const auto report = m_shaderManager.sourceWatcher().reloadAll();
+
+			std::string answer = std::to_string(report.sourceCount) + " shader source(s) read, " + std::to_string(report.updatedCount) + " changed, " + std::to_string(report.errors.size()) + " refused.";
+
+			for ( const auto & error : report.errors )
+			{
+				answer += "\n" + error;
+			}
+
+			return report.errors.empty() ? Console::CommandResult::success(answer) : Console::CommandResult::error(answer);
 		});
 
 		this->bindCommand("getStatus", "Returns renderer statistics (FPS, frame time, resolution).", [this] () {

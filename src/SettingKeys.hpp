@@ -1462,6 +1462,9 @@ namespace EmEn
 			constexpr auto DefaultPipelineCacheEnabled{true};
 			constexpr auto BinaryCacheEnabledKey{"Core/Graphics/Shader/EnableBinaryCache"};
 			constexpr auto DefaultBinaryCacheEnabled{true};
+			/* Read the shader files in use again when they change on disk (a thread looks at their dates). Read at startup. */
+			constexpr auto HotReloadEnabledKey{"Core/Graphics/Shader/EnableHotReload"};
+			constexpr auto DefaultHotReloadEnabled{false};
 
 		/* RushMaker (in-engine screencast / video recorder) */
 		/* Enable video / audio capture in RushMaker (shared default). */

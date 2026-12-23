@@ -18,6 +18,10 @@ keeps the lighting, the shadows, the G-buffer and every variant.
 | 2026-12-23 | **Hot reload**: a setting, available in Release too, off by default (a look is tuned at the real speed) |
 | 2026-12-23 | **Shipped applications**: the sources compile on the user's machine, with the SPIR-V cache; SPIR-V prepared ahead comes later. Until then the first launch pays the compilation, **below** Unreal and Unity, which compile ahead |
 | 2026-12-23 | **Parameters**: per material first; per object is a later lot of its own (it touches the instance data) |
+| 2026-12-23 | **Includes**: assembled by the engine before glslang, which keeps refusing `#include`; each file under a guard, so an include in an inactive `#if` does not remove the next one |
+| 2026-12-23 | **Changed files**: a thread reads the dates of the files in use, plus a console command that forces the reading |
+| 2026-12-23 | **Engine library**: the prefix `Emeraude/` is reserved for files embedded in the binary; its content comes with lots 3 and 4 |
+| 2026-12-23 | **Store**: `Shaders`, reused; its four unused files are deleted |
 
 Why no free shaders for materials: such a shader would have to write its own lighting, shadows, G-buffer outputs,
 motion vectors and reactive mask, for every pass, and would break each time the engine changes one of them.
@@ -177,14 +181,12 @@ Multi-pass effects (their own targets, history, half resolution) stay in C++ thr
 
 ## 6. The common base: GLSL sources as files
 
-- **A shader source resource**, in a data store of its own, loaded like every other resource.
-- **An includer** replacing `glslang::TShader::ForbidIncluder` for these sources only; generated GLSL keeps refusing
-  an `#include`. It is written against this specification, never copied from a sample
-  (`docs/subsystems/saphir/25-…`, § *The shader includer*):
-  - a path is relative to the shader store and goes through `Base::IO::confinedPath()` (absolute and `..` refused);
-  - each file is included once; a cycle and an excessive depth are refused.
-- **Errors in the author's file**: `#line` directives, so that a message gives the file and line the author wrote, not
-  those of the generated source.
+Built by lot 2; how it works: [`subsystems/saphir/28-shader-sources-as-files.md`](subsystems/saphir/28-shader-sources-as-files.md).
+
+- **A shader source resource**, in the `Shaders` data store, loaded like every other resource.
+- **Includes** relative to the store, confined, guarded; a cycle and an excessive depth are refused. Generated GLSL keeps
+  refusing an `#include`.
+- **Errors in the author's file**: a message gives the file and line the author wrote.
 - **The hash of the RESOLVED source** (includes expanded) and of the parameter layout enters every program key,
   including the shadow generator's.
 - **A trust boundary** (Ave Robustus): sizes bounded, JSON read through `FastJSON`, a refusal instead of a crash. The
@@ -201,8 +203,8 @@ Multi-pass effects (their own targets, history, half resolution) stay in C++ thr
 | # | Lot | Item | Done when |
 |---|---|---|---|
 | 1 | Program cache key audit | done 2026-12-23: [`pipeline-caching-system.md`](pipeline-caching-system.md) § *Identities* | every input that changes the GLSL is in the key |
-| 2 | Sources as files: resource, includer, `#line`, SPIR-V cache for raw sources, hot reload | [`saphir-shader-source-files`](todo/saphir-shader-source-files.md) | an error names the author's file and line; an edited file shows without a relaunch |
-| 3 | Effects from a file, with live parameters | [`saphir-effects-from-files`](todo/saphir-effects-from-files.md) | `BitmapMonochromeEffect` rewritten as a file, same image |
+| 2 | Sources as files: resource, includer, `#line`, SPIR-V cache for raw sources, hot reload | [`saphir-shader-source-files`](todo/saphir-shader-source-files.md) | an error names the author's file and line; an edited file is read again without a relaunch |
+| 3 | Effects from a file, with live parameters | [`saphir-effects-from-files`](todo/saphir-effects-from-files.md) | `BitmapMonochromeEffect` rewritten as a file, same image; an edited file shows without a relaunch |
 | 4 | `surface()` materials, alpha-tested shadows and ray-tracing fallback included | [`saphir-surface-materials`](todo/saphir-surface-materials.md) | a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes |
 | 5 | `displace()`: vertex displacement in the scene, shadow and motion passes | [`saphir-displace-function`](todo/saphir-displace-function.md) | no detached shadow, no ghosting under TAA |
 

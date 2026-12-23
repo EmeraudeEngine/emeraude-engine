@@ -5629,6 +5629,16 @@ calls `setRadius()` when a loader declared a range (`LightDescriptor::range > 0`
 lights land in exactly that state. Worth knowing before blaming a radius for a dark scene: the
 symptom of a zero radius is an **over**-lit room, never an under-lit one.
 
+### Every line number of a GLSL error was wrong, and a cache entry whose name holds an `_` was never found (2026-12-23, FIXED)
+
+- `ShaderManager::compile()` removed the empty lines of the preprocessed source BEFORE the parse: glslang then counted lines
+  nobody could see, and `printCompilationErrors()` took its file number for a column. The empty lines go away from the
+  printed source only.
+- `extractHashFromFilepath()` wanted exactly one `_` in `<name>_<hash>.bin`. No generated shader has another one, so nothing
+  showed it; `RTAO_Trace_FS` would have been compiled and written again at every launch, with an error line each time.
+
+Details: `docs/subsystems/saphir/28-shader-sources-as-files.md` and `26-…` § Stage 2.
+
 ### The shader caches are ON by default — and what keeps that safe (Aug 2026)
 
 Two caches and one dump sit on the shader path. Their defaults live in `SettingKeys.hpp`:

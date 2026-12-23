@@ -463,6 +463,9 @@
 #include "Saphir/Program.hpp"
 #include "Saphir/SetIndexes.hpp"
 #include "Saphir/ShaderManager.hpp"
+#include "Saphir/ShaderSource.hpp"
+#include "Saphir/ShaderSourceResource.hpp"
+#include "Saphir/ShaderSourceWatcher.hpp"
 #include "Saphir/TaskShader.hpp"
 #include "Saphir/TesselationControlShader.hpp"
 #include "Saphir/TesselationEvaluationShader.hpp"
@@ -690,6 +693,7 @@ template class EmEn::Resources::Container< EmEn::Animations::SkeletonResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::SkyBoxResource >;
 template class EmEn::Resources::Container< EmEn::Audio::SoundResource >;
 template class EmEn::Resources::Container< EmEn::Audio::SoundfontResource >;
+template class EmEn::Resources::Container< EmEn::Saphir::ShaderSourceResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::SpriteResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Material::StandardResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::TerrainResource >;
