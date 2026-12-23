@@ -7316,7 +7316,10 @@ with the display's events dispatched first through an empty queue, the error rea
 > **The lesson**: `TaskHandle::reset()` alone would have lost the file without a word: a job stopped before its start never runs.
 > **Proof**: a clean run proves nothing, the write usually ends in time (6 launches of 6 on Linux, on 32, 4 and 2 threads). The job held by
 > the debugger, before its start or at its first line: 4 launches of 4 crashed before, 6 of 6 exit cleanly after, every file whole
-> (`docs/rundb/2026-12-23-rtx-3070-ti-shutdown-while-a-capture-is-written.md`, the method in its Setup).
+> (`docs/rundb/2026-12-23-rtx-3070-ti-shutdown-while-a-capture-is-written.md`, the method in its Setup). On an Apple M6 no debugger is
+> needed: `water-world` on an empty cache folder, the capture 1.5 to 4 s after the start, 7 launches of 7 reached the wait and exited
+> cleanly (`docs/rundb/2026-12-23-apple-m6-shutdown-while-a-capture-is-written-validation.md`). On the Windows machine that crashed, 4 of 4
+> (`docs/rundb/2026-12-23-rtx-3500-ada-shutdown-while-a-capture-is-written-validation.md`).
 
 ### A render target with nothing to render is SUSPENDED, it is not "not ready" (2026-11-14)
 
