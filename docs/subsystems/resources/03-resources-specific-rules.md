@@ -124,9 +124,18 @@ the resource, never only in the data:
   (`skeletalAnimationFormat()` is shared by both) and the sub-geometries as groups — what the GPU draws, not the
   original shape (base `vertexfactory/07`). Leases today: the texture uploads
   (Texture1D / 2D / Cubemap, the animated textures through `MovieResource::leaseFrameImages()` /
-  `CubemapMovieResource::leaseFrameCubemaps()`), the automatic LOD jobs, the ground / terrain displacement, the
+  `CubemapMovieResource::leaseFrameCubemaps()`), the check of a movie's frames at the end of its load
+  (`MovieResource::checkFrames()`, since 2026-12-23), the automatic LOD jobs, the ground / terrain displacement, the
   cursor, projet-alpha's terrain heightmap. ⚠️ Reading `localData()` / `data()` / `faces()` of a releasable
   resource WITHOUT a lease races the release.
+- ⚠️ **A resource being loaded may show images that are not new**: the purge of a scene change drops what nobody holds, and a
+  release pass in progress holds every image of the store (its snapshot). They survive, and a new movie finds them with
+  their pixels released, or being released. `checkFrames()` compared them without a lease until 2026-12-23, and refused a
+  movie at random (`docs/caution-points.md` § *an animated texture missing at random*). Its lease costs no reload of its
+  own: the upload of the animated texture needs the same pixels right after, within the grace delay.
+  Known gap: `Container::getResource(name, false)` answers an image that ANOTHER thread is still loading as it is. A
+  movie that shares an image with such a load is refused (an empty frame) and its texture shows the default movie.
+  No movie of the testbed shares its images; `addDependency()` on the frames would close it.
 - A new per-frame or late reader of a CPU copy adds its value to that metadata — or declares the resource
   "CPU too" — instead of reading the data.
 - Verified 2026-10-04 (citadel, a local probe): with every image's pixels, every cubemap's faces and every

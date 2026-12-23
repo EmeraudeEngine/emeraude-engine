@@ -55,6 +55,15 @@ takeDefaultData()`: they take their type's DEFAULT data (image, volume, cubemap,
 default one and the asset still renders. A new resource type with a sensible fallback overrides the hook; the default
 is the safe one.
 
+⚠️ The default data must pass its type's own upload: four channels or one (`TextureCompressor::compress()`,
+`MipChain::build()`). The default movie had three until 2026-12-23: the animated texture that took it failed, then its
+`Default` resource, then the material and the sprite — nothing drawn, and 30 lines of errors in Release for one missing
+image. It is RGBA now, as every other default, and the errors are the four that name the image. The hook covers a dependency
+that failed; a texture that fails at its OWN upload fails its material. So what the upload cannot take is refused by the
+movie, by name (`MovieResource::checkFrames()`: an empty frame 0, a channel count other than 4 or 1, frames of different
+sizes or channel counts), and the texture shows the default movie: red, green and blue in turn in Debug, a noise in Release.
+That noise differs at each launch: five new entries in the texture cache each time.
+
 ### Container API Methods (v0.8+)
 
 | Method | Purpose |

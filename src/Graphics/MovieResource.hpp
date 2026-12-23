@@ -397,10 +397,10 @@ namespace EmEn::Graphics
 			 * @note The in-memory counterpart of the JSON paths: a procedural or format-specific
 			 * producer (a WAD materializer building a Doom flipbook out of palette-decoded patches,
 			 * for instance) has no file to point at and no reason to serialize one.
-			 * @warning EVERY frame must share the same dimensions. Vulkan::Image::create() takes the
-			 * extent from frame 0 and concatenates every frame's bytes into one staging buffer
-			 * WITHOUT validating the rest, so a mismatched frame silently corrupts the upload. This
-			 * method rejects the load instead.
+			 * @warning EVERY frame must share the same dimensions and channel count, four (RGBA) or one
+			 * (grey-scale). Vulkan::Image::create() takes the extent from frame 0 and concatenates every
+			 * frame's bytes into one staging buffer WITHOUT validating the rest, so a mismatched frame
+			 * silently corrupts the upload. This method rejects the load instead.
 			 * @param frames The frames, each a pixmap and its duration in milliseconds. Moved from.
 			 * @return bool
 			 */
@@ -467,14 +467,25 @@ namespace EmEn::Graphics
 		private:
 
 			/**
-			 * @brief Checks that every frame has the dimensions and the channel count of frame 0: the upload reads the
-			 * extent and the format from frame 0 and concatenates every frame (a grey-scale image file keeps one channel
-			 * since graphics § 39, D8 step 2).
+			 * @brief Checks that the frames can be uploaded: frame 0 is not empty and has four channels or one, and every
+			 * frame has its dimensions and its channel count. The upload reads the extent and the format from frame 0 and
+			 * concatenates every frame (a grey-scale image file keeps one channel since graphics § 39, D8 step 2).
+			 * @note Reads the pixels of the store images the frames show under a lease, reloading the released ones
+			 * (blocking: a loading thread only).
 			 * @param frames The frames.
-			 * @return bool False, with an error naming the first different frame.
+			 * @return bool False, with an error naming the movie and the frame.
 			 */
 			[[nodiscard]]
-			bool checkFramesAreUniform (const std::vector< Frame > & frames) const noexcept;
+			bool checkFrames (const std::vector< Frame > & frames) const noexcept;
+
+			/**
+			 * @brief Takes a lease on every store image some frames show, as leaseFrameImages().
+			 * @param frames The frames.
+			 * @param leases The leases, appended.
+			 * @return bool False when one of those images could not come back.
+			 */
+			[[nodiscard]]
+			static bool leaseImages (const std::vector< Frame > & frames, std::vector< LocalDataLease > & leases) noexcept;
 
 			/** @copydoc EmEn::Resources::ResourceTrait::onDependenciesLoaded() */
 			[[nodiscard]]

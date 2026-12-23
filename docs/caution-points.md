@@ -7288,6 +7288,21 @@ with the display's events dispatched first through an empty queue, the error rea
 > first — and stated as the virtual's `@pre`. An override may read, without a lock, only what the loader writes before
 > the status becomes Loaded.
 
+### Fixed: an animated texture missing at random after a scene change (2026-12-23)
+
+> **Symptom**: no explosion, no fire in a scene that had them one launch before, and in the log
+> `Unable to load the movie 'explosion002': frame 9 is 0x0 with 3 channel(s) but frame 0 is 128x128 with 4 !`.
+> **Mechanism**: a movie SHOWS store images. A scene change purges them, unless a release pass is running at that moment
+> (5 s after their upload, `ResourceTrait::releaseLocalDataIfIdle()`): its snapshot holds them. The new movie then finds
+> them, and compared them without a lease while the pass went on emptying them. All released, the check passed (every
+> frame 0x0); half released, it refused. The replacement failed too: the default movie had three channels, which no
+> upload takes.
+> **Fixed**: `MovieResource::checkFrames()` takes the leases first, and the default movie is RGBA (resources docs 03 § CPU
+> Copies and 04 § *When a dependency FAILS*).
+> **Proof**: the window lasts as long as a pass spends on these images, so 150 scene changes in Release showed nothing.
+> Slowed to 20 ms per image with the debugger, Release on an RTX 3070 Ti: 3 launches of 3 lost one to three movies
+> before, 0 of 3 after (`docs/rundb/2026-12-23-rtx-3070-ti-movie-frames-leased-at-their-check.md`, the method in its Setup).
+
 ### A render target with nothing to render is SUSPENDED, it is not "not ready" (2026-11-14)
 
 > An imposter bake target is ready only while a job is queued; once its 20 atlases were baked (`terrain`), the renderer
@@ -9947,7 +9962,8 @@ Measured on Linux (GCC 14, NVIDIA 3070 Ti):
   loads it without (`Vulkan/Loader.cpp`, `__SANITIZE_THREAD__` / `__SANITIZE_ADDRESS__`).
 - **Uninstrumented code reads as races**: OpenAL Soft (a prebuilt static library inside libEmeraude: `Voice::mix`,
   `Voice::prepare`, and since 2026-11-15 its allocator, `^al::allocator<`), glib / gio, Mesa / LLVM (libgomp too until OpenMP left the base, 2026-10-29). They are in
-  `resources/tsan_suppressions.txt`; never suppress a frame of the cascade.
+  `resources/tsan_suppressions.txt`; never suppress a frame of the cascade. Not in the file, seen once (2026-12-23): the
+  state of the reverb (`ReverbStateFactory::create()`), read by the recorder's thread.
 - `ALSOFT_DRIVERS=null` keeps OpenAL silent; `--window-less` needs no display.
 - **macOS (M6, Apple clang)**: MoltenVK runs under TSan without crashing, so no software device is needed. But the stress
   executable is not an app bundle: stage `libvulkan.1.dylib` and `libMoltenVK.dylib` in `<build>/Frameworks` and set

@@ -364,6 +364,7 @@ store holds 79 of them (100 Mpx: 384 MiB as RGBA, 96 MiB as one channel); `land0
   Vulkan (`Texture2D::supportsGreyScaleColour()`): without it, the uncompressed fallback of `Texture2D` / `Texture1D`
   uploads the RGBA expansion, and an animated texture with grey colour frames is refused (the BC path takes them).
 - `MovieResource` refuses frames of different channel counts (as it refused different sizes): the upload concatenates them.
+  Since 2026-12-23 it also refuses, by name, a channel count the upload does not take (neither 4 nor 1).
 - `CursorAtlas` expands to RGBA for GLFW.
 - `ImageResource::isGrayScale()` (the channel mode) is now true for those files; no caller depends on it.
 Measured (Linux): `relief` + Sand002 (its AO and height are L files) within noise (1.25, noise 1.3), the same formats;

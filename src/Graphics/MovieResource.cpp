@@ -44,7 +44,6 @@
 #include "FastJSON.hpp"
 #include "ImageResource.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Resources/Container.hpp"
 #include "String.hpp"
@@ -90,7 +89,7 @@ namespace EmEn::Graphics
 
 			for ( size_t frameIndex = 0; frameIndex < frameCountDefault; frameIndex++ )
 			{
-				if ( !m_frames[frameIndex].ownedPixmap().initialize(size, size, PixelFactory::ChannelMode::RGB) )
+				if ( !m_frames[frameIndex].ownedPixmap().initialize(size, size, PixelFactory::ChannelMode::RGBA) )
 				{
 					TraceError{ClassId} << "Unable to load the default pixmap for frame #" << frameIndex << " !";
 
@@ -116,7 +115,7 @@ namespace EmEn::Graphics
 
 			for ( size_t frameIndex = 0; frameIndex < frameCountDefault; frameIndex++ )
 			{
-				if ( !m_frames[frameIndex].ownedPixmap().initialize(size, size, PixelFactory::ChannelMode::RGB) ||
+				if ( !m_frames[frameIndex].ownedPixmap().initialize(size, size, PixelFactory::ChannelMode::RGBA) ||
 					 !m_frames[frameIndex].ownedPixmap().noise(true) )
 				{
 					return this->setLoadSuccess(false);
@@ -339,8 +338,8 @@ namespace EmEn::Graphics
 	bool
 	MovieResource::onDependenciesLoaded (const std::stop_token & /*stopToken*/) noexcept
 	{
-		/* NOTE: The frames of a definition come from image resources, loaded only now: the same checks as load(frames). */
-		if ( !this->checkFramesAreUniform(m_frames) )
+		/* NOTE: The frames of a definition come from image resources: the same checks as load(frames). */
+		if ( !this->checkFrames(m_frames) )
 		{
 			return false;
 		}
@@ -351,14 +350,41 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	MovieResource::checkFramesAreUniform (const std::vector< Frame > & frames) const noexcept
+	MovieResource::checkFrames (const std::vector< Frame > & frames) const noexcept
 	{
 		if ( frames.empty() )
 		{
 			return true;
 		}
 
+		/* NOTE: A frame may show an image left by the scene before, whose pixels another worker releases at this moment
+		 * (ResourceTrait::releaseLocalDataIfIdle()). Under a lease they stay while they are compared, and those already gone
+		 * are loaded again first. Without it, a movie half released was refused ("frame 9 is 0x0 … but frame 0 is 128x128"). */
+		std::vector< LocalDataLease > leases;
+
+		if ( !MovieResource::leaseImages(frames, leases) )
+		{
+			TraceError{ClassId} << "Unable to load the movie '" << this->name() << "': the pixels of one of its images were released and cannot be loaded again !";
+
+			return false;
+		}
+
 		const auto & first = frames.front().pixmap();
+
+		if ( !first.isValid() )
+		{
+			TraceError{ClassId} << "Unable to load the movie '" << this->name() << "': frame 0 is empty !";
+
+			return false;
+		}
+
+		/* NOTE: What the two upload paths take (TextureCompressor::compress(), MipChain::build()). */
+		if ( first.colorCount() != 4 && first.colorCount() != 1 )
+		{
+			TraceError{ClassId} << "Unable to load the movie '" << this->name() << "': frame 0 has " << first.colorCount() << " channel(s), an animated texture takes 4 (RGBA) or 1 (grey-scale) !";
+
+			return false;
+		}
 
 		for ( size_t frameIndex = 0; frameIndex < frames.size(); ++frameIndex )
 		{
@@ -655,21 +681,10 @@ namespace EmEn::Graphics
 			return false;
 		}
 
-		/* ⚠️ Uniform dimensions are a HARD requirement of the upload path, which reads the extent
-		 * from frame 0 and then concatenates every frame blindly. Refusing here turns a silent
+		/* ⚠️ Uniform frames are a HARD requirement of the upload path, which reads the extent and the
+		 * format from frame 0 and then concatenates every frame blindly. Refusing here turns a silent
 		 * texture corruption into a load failure with a name in the log. */
-		const auto width = frames[0].pixmap().width();
-		const auto height = frames[0].pixmap().height();
-
-		if ( width == 0 || height == 0 )
-		{
-			TraceError{ClassId} << "Unable to load the movie '" << this->name() << "': frame 0 is empty !";
-
-			return this->setLoadSuccess(false);
-		}
-
-		/* NOTE: The channel count too: a grey-scale image file keeps one channel (graphics § 39, D8 step 2). */
-		if ( !this->checkFramesAreUniform(frames) )
+		if ( !this->checkFrames(frames) )
 		{
 			return this->setLoadSuccess(false);
 		}
@@ -686,7 +701,15 @@ namespace EmEn::Graphics
 	bool
 	MovieResource::leaseFrameImages (std::vector< LocalDataLease > & leases) const noexcept
 	{
-		for ( const auto & frame : m_frames )
+		return MovieResource::leaseImages(m_frames, leases);
+	}
+
+	bool
+	MovieResource::leaseImages (const std::vector< Frame > & frames, std::vector< LocalDataLease > & leases) noexcept
+	{
+		leases.reserve(leases.size() + frames.size());
+
+		for ( const auto & frame : frames )
 		{
 			if ( frame.image() == nullptr )
 			{

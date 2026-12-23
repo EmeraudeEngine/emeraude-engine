@@ -620,7 +620,10 @@ half written), and says nothing of the surface: the entity's contact is `Physics
 
 Proof of the layers (Linux, 2026-12-23, `docs/rundb/2026-12-23-rtx-3070-ti-mesh-layers-read-once-published.md`):
 ThreadSanitizer reported the read in 8 runs of 12 before, in none of 12 after; the physics bench is identical to the bit
-over 313 200 samples; 50 balls linked while their mesh was loading rebound with the restitution their material declares.
+over 313 200 samples; 50 balls linked while their mesh was loading rebound with the restitution their material declares. macOS and
+Windows, the same day (`…-apple-m6-window-less-lock-and-mesh-layers-validation.md`,
+`…-rtx-3500-ada-pointer-lock-and-mesh-layers-validation.md`): the same restitution, 21 scene changes each without a crash; no
+ThreadSanitizer there.
 
 **Known gap**: the ground's GRID. `BasicGroundResource::getLevelAt()`, `getNormalAt()`, `visitTriangles()` and
 `TerrainResource::visitTriangles()` test a pointer, not the publication. Nothing races today: every path builds the ground

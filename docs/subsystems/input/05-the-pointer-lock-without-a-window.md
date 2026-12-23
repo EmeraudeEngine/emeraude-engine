@@ -36,3 +36,6 @@ selects an entity and outlines it, the same key closes it.
 
 Measured (Linux, 2026-12-23, `docs/rundb/2026-12-23-rtx-3070-ti-pointer-lock-without-a-window.md`): window-less, the two keys
 ended the process before, exit 0 and 0 `VUID-` after. With a window (X11), `pointerState` gives the same answers before and after.
+The same day on macOS and on Windows (`…-apple-m6-window-less-lock-and-mesh-layers-validation.md`,
+`…-rtx-3500-ada-pointer-lock-and-mesh-layers-validation.md`): no crash left, Release and Debug; with a window, both answer as
+Linux. Not run: Wayland.

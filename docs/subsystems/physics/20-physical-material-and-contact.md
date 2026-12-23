@@ -60,6 +60,9 @@ resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object fri
   at the next logic cycle (2026-12-23; before, it read the layers while the loader wrote them: scenes doc 12, rule 5).
   Measured: 50 `Actor::Ball` of the testbed's `game-logic`, linked before their mesh is loaded, dropped from 10 m: they
   leave the ground at 0.8499 of their arrival speed (declared 0.85; the default body gives 0.5).
+  ⚠️ One to three of the 50 rebound a cycle later or differ at the seventh digit, never the same ones from one launch to the
+  next: the demo draws their places at random and these fall against a building, which pushes them out (5 of 5 in two
+  recordings). Compare the most common rebound, never the extremes.
 - ⚠️ **The FIRST shaping component's material decides**, not an average: an actor whose collider is shaped by its mesh
   (a store mesh) and whose mass is a `Weight` component takes the MESH material's contact, never the weight's — the
   walkers (`Revenant`, `Paladin`, `Fox`), the player and the drone override it on the entity. Until 2026-12-17 the
