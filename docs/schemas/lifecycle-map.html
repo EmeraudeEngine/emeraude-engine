@@ -461,7 +461,7 @@ const EVENTS = [
 	["terminate", "e", "t-arec", "Audio Recorder thread joined (the Recorder goes last)"],
 	["terminate", "e", "audio", "Audio::Manager: context and device closed"],
 	["terminate", "e", "physics", "Physics::Manager"],
-	["terminate", "m", "renderer", "Renderer: frame fences waited, device waitIdle, pipeline cache joined and saved", "requestShutdown() waits every frame fence → device waitIdle → capture abandoned → joins m_pipelineCacheRestore → savePipelineCache() → deferred destructor closed → MDI, profiler, samplers, pipelines, programs, default resources, RT objects, descriptor pool, frame scopes, swap-chain, scene target."],
+	["terminate", "m", "renderer", "Renderer: frame fences waited, device waitIdle, pipeline cache joined and saved", "requestShutdown() waits every frame fence → device waitIdle → a capture not taken yet is abandoned, one being written is finished (its files are written whole) → joins m_pipelineCacheRestore → savePipelineCache() → deferred destructor closed → MDI, profiler, samplers, pipelines, programs, default resources, RT objects, descriptor pool, frame scopes, swap-chain, scene target."],
 	["terminate", "e", "raytracing", "RayTracing: probes, skinning, sets, builder (started last, terminated first)"],
 	["terminate", "e", "recorder", "Recorder (joins the rushes still encoding)"],
 	["terminate", "e", "extinput", "ExternalInput"],

@@ -7303,6 +7303,21 @@ with the display's events dispatched first through an empty queue, the error rea
 > Slowed to 20 ms per image with the debugger, Release on an RTX 3070 Ti: 3 launches of 3 lost one to three movies
 > before, 0 of 3 after (`docs/rundb/2026-12-23-rtx-3070-ti-movie-frames-leased-at-their-check.md`, the method in its Setup).
 
+### Fixed: a shutdown while a capture is being written crashed (2026-12-23)
+
+> **Symptom**: `screenshot()` answers `The capture did not complete in time: its files are still being written.`, the application is
+> closed within the next seconds, and it dies (0xC0000005, SIGSEGV) after
+> `[VMA] Assertion failed: m_pMetadata->IsEmpty() && "Some allocations were not freed before destruction of this memory block!"` and
+> `VUID-vkDestroyDevice-device-05137`. Seen on Windows, 3 launches of 4 with an empty cache folder.
+> **Mechanism**: a pool job writes the files and owns the staging buffers. `Renderer::onTerminate()` only called
+> `FrameCapture::abandon()`, which ignores a capture being written; the job's handle waited in the destructor of the capture, a member of
+> the renderer, destroyed after the device. The job then mapped, or released, a buffer of a destroyed allocator.
+> **Fixed**: `FrameCapture::finish()`, called while the device is alive (graphics doc `10-9b`).
+> **The lesson**: `TaskHandle::reset()` alone would have lost the file without a word: a job stopped before its start never runs.
+> **Proof**: a clean run proves nothing, the write usually ends in time (6 launches of 6 on Linux, on 32, 4 and 2 threads). The job held by
+> the debugger, before its start or at its first line: 4 launches of 4 crashed before, 6 of 6 exit cleanly after, every file whole
+> (`docs/rundb/2026-12-23-rtx-3070-ti-shutdown-while-a-capture-is-written.md`, the method in its Setup).
+
 ### A render target with nothing to render is SUSPENDED, it is not "not ready" (2026-11-14)
 
 > An imposter bake target is ready only while a job is queued; once its 20 atlases were baked (`terrain`), the renderer

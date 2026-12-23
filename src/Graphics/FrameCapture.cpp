@@ -489,10 +489,51 @@ namespace EmEn::Graphics
 	}
 
 	void
+	FrameCapture::finish (const std::string & reason) noexcept
+	{
+		this->abandon(reason);
+
+		const bool writing = !m_writer.finished();
+
+		if ( writing )
+		{
+			TraceInfo{ClassId} << "A capture is still being written: waiting for its files...";
+		}
+
+		/* A running writer ends its files; one that had not started never runs, and its frames are still here. */
+		m_writer.reset();
+
+		bool leftToWrite = false;
+
+		{
+			const Base::MutexLock lock{m_access};
+
+			leftToWrite = m_state == State::Writing && !m_frames.empty();
+		}
+
+		if ( leftToWrite )
+		{
+			this->writeFiles();
+		}
+
+		if ( writing || leftToWrite )
+		{
+			const Base::MutexLock lock{m_access};
+
+			/* Nobody waits for this result any more: a failure is told here, or never. */
+			if ( !m_result.error.empty() )
+			{
+				TraceError{ClassId} << m_result.error;
+			}
+		}
+	}
+
+	void
 	FrameCapture::writeFiles () noexcept
 	{
 		/* The capture is taken out under the lock, then read back and encoded without it: while it is Writing, every
-		 * other path refuses (arm() wants Idle, abandon() wants Armed), and the copies make that provable. */
+		 * other path refuses (arm() wants Idle, abandon() wants Armed) or waits (finish()), and the copies make that
+		 * provable. */
 		std::vector< CapturedFrame > frames;
 		std::filesystem::path directory;
 		int64_t stem{0};

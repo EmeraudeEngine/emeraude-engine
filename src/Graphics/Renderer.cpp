@@ -1067,7 +1067,8 @@ namespace EmEn::Graphics
 		/* NOTE: Final device idle to ensure all GPU work is complete. */
 		m_device->waitIdle("Renderer::onTerminate()");
 
-		m_frameCapture.abandon("The renderer is shutting down.");
+		/* NOTE: A capture still being written holds staging buffers: its files are finished while the device exists. */
+		m_frameCapture.finish("The renderer is shutting down.");
 
 		/* NOTE: The restore must have returned before its caches are read (or the device destroyed). It cannot
 		 * be interrupted inside the driver: a shutdown during it waits for it (owner decision 2026-10-12). */

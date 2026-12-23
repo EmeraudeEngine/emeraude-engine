@@ -53,7 +53,8 @@ In this order (each step traced, a failing service counted, the exit code `EXIT_
 4. Vulkan debug builds (`VulkanTrackingDebugEnabled`): every Vulkan object still alive is listed and counted as an error.
 
 `terminate()` is idempotent; the services' own `onTerminate()` stop and join what they started (examples: the recorder
-joins the rushes still encoding — announced, a rush is never cut, graphics `11-10-video-recording.md`; the console
+joins the rushes still encoding — announced, a rush is never cut, graphics `11-10-video-recording.md`; the renderer
+finishes the files of a capture before the device goes, graphics `10-9b-frame-capture-screenshot-and-temporal-capture.md`; the console
 controller detaches every registered object, console `11-critical-points.md`).
 
 ## 4. `~Core()`
@@ -68,6 +69,9 @@ It waits until the WHOLE pool is idle — every owner's tasks, not the caller's 
 `ThreadPool.hpp`) lists its limits: it may return while other threads keep enqueuing, and called from a pool task it
 deadlocks once the pool is saturated. That is why the shutdown no longer calls it: an object waits for ITS work through
 its `TaskHandle` / `TaskGroup` (`waitForAll()`), which neither sees nor waits for anyone else's.
+
+⚠️ A handle that waits in its owner's DESTRUCTOR is not enough when the job uses something that dies before the owner: the renderer's
+members are destroyed after the device (2026-12-23, the capture's writer). Such a job is ended in `onTerminate()`.
 
 ## Measured
 

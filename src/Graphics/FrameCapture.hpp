@@ -269,11 +269,22 @@ namespace EmEn::Graphics
 			void onFrameSlotRetired (uint32_t frameSlot) noexcept;
 
 			/**
-			 * @brief Abandons an armed or running capture (the swap-chain is being recreated, or the renderer stops).
+			 * @brief Abandons an ARMED capture (the swap-chain is being recreated). A capture already handed to its writer is
+			 * left alone: its frames are complete, its files will be written.
 			 * @warning The GPU must be idle, or the frames of the capture retired.
 			 * @param reason Why.
 			 */
 			void abandon (const std::string & reason) noexcept;
+
+			/**
+			 * @brief Ends the capture in progress before the device goes: an armed capture is abandoned, one being written is
+			 * written WHOLE, on the calling thread when its job had not started yet. On return no staging buffer is left.
+			 * @note Blocks for the read-back, the encoding and the files (a temporal capture: up to MaxCaptureBytes). It never
+			 * waits for the pool's other jobs: a queued writer is taken back from the pool.
+			 * @pre The device is alive and idle, and the rendering thread has ended: nothing arms or feeds a capture any more.
+			 * @param reason Why, told to the waiter of an armed capture.
+			 */
+			void finish (const std::string & reason) noexcept;
 
 		private:
 
@@ -349,7 +360,8 @@ namespace EmEn::Graphics
 			/* The waiter gave up: release the frames once the GPU is done with them, write nothing, publish nothing. */
 			bool m_cancelled EMEN_GUARDED_BY(m_access){false};
 			/* NOTE: LAST (Ave Robustus II): the file writer reads the members above through `this`; destroyed first, its
-			 * handle waits for it (writing is not interrupted: the files of a capture are written whole). */
+			 * handle waits for it (writing is not interrupted: the files of a capture are written whole). That wait is too
+			 * late for the staging buffers, whose device is gone by then: finish() ends the writer before. */
 			Base::TaskHandle m_writer;
 	};
 }

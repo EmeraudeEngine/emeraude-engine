@@ -69,6 +69,12 @@ refuses) and `Renderer::captureFramebuffer()` (deleted).
   or not, 42 of 42), and warm switches on the Intel in 0.77-2.75 s (FIFO, 21 of 21). Not a capture defect: a
   screenshot is the next frame rendered, as in UE5 and Unity; a scene that compiles nothing on render (P1) has no
   such window.
+- ⚠️⚠️ **A shutdown finishes the files first** (fixed 2026-12-23): `Renderer::onTerminate()` calls `FrameCapture::finish()` while the
+  device is alive. An armed capture is abandoned. One being written is written whole; when its job had not started yet, it is
+  taken back from the pool and written on the spot, so the shutdown never waits for the pool's other jobs and no file is lost. The
+  log says `A capture is still being written: waiting for its files...`, and a failure to write is logged there, nobody waiting for
+  the answer any more. Before, the write outlived the device and crashed (`docs/caution-points.md` § *a shutdown while a capture is
+  being written crashed*). `abandon()` leaves a capture that is being written alone: a swap-chain recreation does not lose it.
 - ⚠️ With MAILBOX presentation a submitted image may be replaced before it is displayed: the capture
   holds what the renderer produced, frame after frame.
 - RushMaker records its video copy on the same hook since 2026-09-25 (§ 10, *Pipeline*): it used to
