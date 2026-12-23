@@ -29,7 +29,10 @@ by its path in the store without the extension. Lot 2 of [`saphir-v2-proposal.md
 - `Core.RendererService.reloadShaderSources()` reads every source in use, and answers with the refusals.
 - `Core/Graphics/Shader/EnableHotReload` (default `false`, read at startup, Release too) starts a thread that looks every
   500 ms at the date and size of the files IN USE, a missing include counted. A change is taken once two looks agree: many
-  editors empty a file, then write it. Seen 0.7 s after the edit (Linux).
+  editors empty a file, then write it. Seen 0.6 to 1.1 s after the edit on the three OS, written in place or replaced by
+  rename.
+- A file that exists but cannot be read (Windows: another process holds it without sharing) is refused once, then tried at
+  every look (`WatchedFile::isUnread`) and taken when it is released.
 - The version in use stays until the new text is accepted. Compiling it away from the render thread and keeping the
   running PROGRAM until then belongs to the user of the source (lots 3 and 4): `ShaderManager` can compile from any thread.
 
@@ -42,14 +45,25 @@ and glslang's file number was taken for a column.
 
 ### ⚠️ Traps
 
+- **A stamp says nothing about a reading that failed** (found on Windows, 2026-12-23): the date and size of a locked file are
+  readable, so the refused version looked already read and was never taken after the release. Fixed by `isUnread`.
+- A file replaced by one with the SAME date and size (`cp -p`, a restored backup) is not seen by the thread;
+  `reloadShaderSources()` reads it.
+- `reloadShaderSources()` reads at once, without the two looks: called in the middle of a save, it can take an include that is
+  still empty. The thread, or the next call, takes the final text.
 - A file name's case matters on Linux and not on Windows: an include with the wrong case works there only.
 - Two files that differ by their extension only have the same resource name. Use `.glsl`.
 - `#version` belongs to the generated text around the source, never to a file.
 
-### Verified (Linux, RTX 3070 Ti, Release, 0 `VUID-`)
+### Verified (0 `VUID-`)
 
-A control demo, linked outside the repository, compiled a source while its files were edited: an error in an include, an
+Linux, RTX 3070 Ti: a control demo, linked outside the repository, compiled a source while its files were edited: an error in an include, an
 error after the includes, a file emptied then written, an include deleted then restored, a path out of the store, an
 unknown embedded file, a cycle. With the setting on, then off with the command.
 ThreadSanitizer, 2026-12-23: three readers, a forced reading every 7 ms, sources created and destroyed, files edited and
-deleted for 8 s: 0 report, no incoherent text. Not verified yet: Windows, macOS, AMD.
+deleted for 8 s: 0 report, no incoherent text. The locked file, reproduced by removing the right to read: never taken before
+the fix, taken 0.8 s after the release with it, one refusal traced.
+The same control demo passes on Windows (RTX 3500 Ada, driver 597.34; LF and CRLF give the same text and line numbers; a
+folder named with accents and Japanese) and on macOS (Apple M6, MoltenVK 1.4.2). The binary cache, launch 1 then 2, shaders
+compiled: `global-illumination` 94 then 0 and `water-world` 234 then 0 on Windows, 101 then 0 and 191 then 0 on macOS.
+Not verified: the fix of the locked file on Windows, AMD.

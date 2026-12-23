@@ -96,7 +96,8 @@ namespace EmEn::Saphir
 			/**
 			 * @brief Returns whether a file changed since the last read(), and is no longer being written.
 			 * @note A change is reported once the files are found identical by two successive calls: many editors empty a file
-			 * before they write it.
+			 * before they write it. A file that could not be read counts as changed as soon as it can be: its date and its size
+			 * stay the ones already seen.
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -156,6 +157,7 @@ namespace EmEn::Saphir
 			{
 				std::string path;
 				FileStamp stamp;
+				bool isUnread{false}; ///< It exists but could not be read (Windows: another process holds it).
 			};
 
 			/** @brief Returns the location of a store file, in the first data directory that has it. */

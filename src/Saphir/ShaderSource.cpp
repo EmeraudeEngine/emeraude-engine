@@ -185,9 +185,12 @@ namespace EmEn::Saphir
 
 		auto result = SourceIncludeResolver::resolve(m_path, [&] (const std::string & path) {
 			/* NOTE: The stamp is taken before the content: a file written in between is seen as changed. */
-			askedFiles.emplace_back(WatchedFile{.path = path, .stamp = this->stampOf(path)});
+			const auto stamp = this->stampOf(path);
+			auto text = this->readFile(path);
 
-			return this->readFile(path);
+			askedFiles.emplace_back(WatchedFile{.path = path, .stamp = stamp, .isUnread = stamp.exists && !text});
+
+			return text;
 		}, error);
 
 		/* NOTE: On a refusal too: the correction may come from any file that was asked for, the missing one included. */
@@ -230,7 +233,7 @@ namespace EmEn::Saphir
 		{
 			const auto & stamp = stamps.emplace_back(this->stampOf(file.path));
 
-			changed = changed || stamp != file.stamp;
+			changed = changed || stamp != file.stamp || (file.isUnread && this->readFile(file.path));
 		}
 
 		if ( !changed )
