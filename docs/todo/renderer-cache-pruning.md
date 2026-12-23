@@ -70,6 +70,11 @@ measured 153 s). Step 1 (engine `d58de797`, 2026-10-12) moved that restore to a 
 the main thread no longer waits, but the worker still pays for every demo's pipelines. Data point: sponza alone saves
 a 4.8 MB cache; the all-demo cache is 40.7 MB — sponza pays for citadel's.
 
+The file is ONE for every device: a run on another GPU replaces it by its own, and the next run on the first one starts
+empty ("The stored pipeline cache does not match this device or driver"). Seen on 2026-12-22, a test on the software device
+(88 bytes) over the cache of an RTX 3070 Ti; a laptop that changes GPU pays it at every change. A file per device
+(vendor, device) would end it, whatever the option below.
+
 The blob is OPAQUE: one `VkPipelineCache` cannot be trimmed entry by entry, so pruning needs several caches keyed by
 what the engine knows. Options, back to the owner with the step-1 numbers:
 - (a) a size / age cap at save (the whole blob dropped past it);

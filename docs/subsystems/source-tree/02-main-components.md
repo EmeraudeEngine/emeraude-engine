@@ -234,8 +234,9 @@ Engine and Unity keep their main loop running during a pause too.
   `docs/rundb/2026-12-22-rtx-3070-ti-paused-engine-one-main-loop.md`; the same day on macOS (a stop in 0.15 to 0.17 s) and
   on Windows (about 0.5 s, the end of a session included): `…-apple-m6-…-validation.md`, `…-rtx-3500-ada-…-validation.md`.
 - ⚠️ **On a laptop, the stop after a long pause is slower**: 1.7 to 2.0 s after 20 s of pause (Windows, RTX 3500 Ada), of
-  which 1.3 to 1.4 s in the stop of `VulkanInstanceService` (0.17 s without a pause). Hypothesis, not proven: the driver
-  wakes a GPU that went to sleep, nothing being drawn.
+  which 1.2 to 1.4 s in the stop of `VulkanInstanceService` (0.17 s without a pause). The driver wakes a GPU that went to
+  sleep, nothing being drawn: with one picture drawn a second before, the stop takes 0.5 to 0.6 s (proven the same day, three
+  launches of each). Probably the same for any engine at rest (`RenderingMode::OnDemand`): not measured.
 - ⚠️ **The audio goes on**: the music and the sounds already started are the application's to pause, in `onCorePaused()`
   (its contract said the engine did it; the music was measured running, 2026-12-22). Unity's `timeScale = 0` does the same
   (`AudioListener.pause` is apart); Unreal Engine pauses every sound but the interface's.
@@ -273,7 +274,11 @@ over the scene was invisible, `screenshot()` failed after 5 s.
   may be asking for a redraw, which takes that mutex.
 - **Known gap** (below Unreal Engine and Unity): an object that finishes loading during a pause appears at the resume. Its
   extents are the logic's to derive (scenes doc 12).
-- Measurements: `docs/rundb/2026-12-22-rtx-3070-ti-paused-engine-draws-on-demand.md`.
+- **Two pictures of one pause** are identical (0.003 over 255), unless the temporal anti-aliasing is on: they then differ by
+  about 0.1, on the contours, when they fall on two phases of its 8-frame jitter, as in a running scene that stands still.
+  Not a sign that something moves: `docs/rundb/2026-12-22-rtx-3070-ti-two-pictures-of-one-pause.md`.
+- Measurements: `docs/rundb/2026-12-22-rtx-3070-ti-paused-engine-draws-on-demand.md`; the same day on macOS and on Windows, 0
+  frame at rest and the pause kept by every event of the window: `…-apple-m6-…-validation.md`, `…-rtx-3500-ada-…-validation.md`.
 
 ### Core - On-Demand Rendering
 
