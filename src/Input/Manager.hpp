@@ -393,12 +393,15 @@ namespace EmEn::Input
 			/**
 			 * @brief Hides the mouse cursor, and the manager will only serve listeners in relative mode.
 			 * @note The mouse move event will give the difference on the X and Y axis.
+			 * @note Without a window (window-less mode), the lock is a state alone: isPointerLocked() answers it, no cursor
+			 * is touched.
 			 */
 			void lockPointer () noexcept;
 
 			/**
 			 * @brief Shows the mouse cursor, and the manager will only serve listeners in absolute mode.
 			 * @note The mouse move event will give the absolute pointer XY coordinates on the screen.
+			 * @note Without a window (window-less mode), the state alone, as lockPointer().
 			 */
 			void unlockPointer () noexcept;
 

@@ -26,7 +26,7 @@ resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object fri
      (`contributesToEntityExtents()`) and draws something declares — the material of its renderable's first layer;
   3. `Physics::DefaultBodyContact`: friction 0.5, restitution 0.5, rolling resistance 0 (the former defaults).
 - **The ground**: `Scene::groundContactProperties()`, the contact the ground renderable's first-layer material declares
-  once LOADED, else `Physics::DefaultStaticWorldContact` (friction 1.0, restitution 0: the body's own feel dominates —
+  once the ground is PUBLISHED (its load over, `isReadyForInstantiation()`), else `Physics::DefaultStaticWorldContact` (friction 1.0, restitution 0: the body's own feel dominates —
   the former `GroundFriction` / `GroundRestitution` constants). Read once per physics step. One surface for the whole
   ground: per triangle / per terrain zone is not supported.
 - **The world box's six walls**: `Scene::boundaryContactProperties()`, set by `setBoundaryContactProperties()`,
@@ -56,6 +56,10 @@ resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object fri
 - ⚠️ **The material's contact is read when the components update** (`updateEntityProperties()`, which a component
   finishing its load triggers): declare it before the entity is built. A `setContact()` on a material whose entities
   exist reaches them only at their next component update.
+- **An entity linked while its mesh is loading** has `DefaultBodyContact` until that load ends, then the material's contact
+  at the next logic cycle (2026-12-23; before, it read the layers while the loader wrote them: scenes doc 12, rule 5).
+  Measured: 50 `Actor::Ball` of the testbed's `game-logic`, linked before their mesh is loaded, dropped from 10 m: they
+  leave the ground at 0.8499 of their arrival speed (declared 0.85; the default body gives 0.5).
 - ⚠️ **The FIRST shaping component's material decides**, not an average: an actor whose collider is shaped by its mesh
   (a store mesh) and whose mass is a `Weight` component takes the MESH material's contact, never the weight's — the
   walkers (`Revenant`, `Paladin`, `Fox`), the player and the drone override it on the entity. Until 2026-12-17 the

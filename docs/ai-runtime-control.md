@@ -645,6 +645,10 @@ through `Input::Manager::injectKeyEvent()` **never reaches a Core-level binding*
 > Since 2026-10-23 the pair also holds the POLLED state (`PointerController::isButtonPressed()`: a weapon
 > firing while the button is held), and `mouseWheel(x, y, yOffset)` scrolls
 > (`docs/subsystems/input/04-console-pointer-injection.md`). `mouseClick` stays events-only.
+>
+> Since 2026-12-23 the scene editor and the pointer lock work in a window-less instance too: `keyPress(292, 1)` opens the
+> editor, `mouseClick` selects and outlines an entity, `screenshot()` shows it
+> (`docs/subsystems/input/05-the-pointer-lock-without-a-window.md`). Before, that key ended the process.
 
 on `keyPress(32, 0)`, which cycled nothing). On 2026-09-13 the consumer projet-alpha injected F9
 (`keyPress(298, 0)`) and its `Application::onCoreKeyRelease()` toggled the compass on screen — the

@@ -1172,7 +1172,8 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Returns what the ground gives a contact: the contact its material (the first layer of the ground's
-			 * renderable, once loaded) declares, else Physics::DefaultStaticWorldContact.
+			 * renderable, once published: Graphics::Renderable::Abstract::isReadyForInstantiation()) declares, else
+			 * Physics::DefaultStaticWorldContact.
 			 * @note LOGIC thread (the physics step reads it once per step). One surface for the whole ground: a surface
 			 * per triangle or per terrain zone is not supported.
 			 * @return Physics::ContactProperties

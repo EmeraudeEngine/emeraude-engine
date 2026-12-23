@@ -59,7 +59,6 @@
 #include "Input/KeyboardController.hpp"
 #include "Input/KeyboardListenerInterface.hpp"
 #include "Input/PointerListenerInterface.hpp"
-#include "Input/Types.hpp"
 #include "IO/IO.hpp"
 #include "JoystickController.hpp"
 #include "Logging/Severity.hpp"
@@ -1227,15 +1226,18 @@ namespace EmEn::Input
 	void
 	Manager::lockPointer () noexcept
 	{
-		auto * window = m_window.handle();
-
-		glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-
-		if ( glfwRawMouseMotionSupported() == GLFW_TRUE )
+		/* NOTE: Without a window there is no cursor to hide: the lock is the state alone. GLFW takes a null window for a
+		 * programming error: an assertion in Debug, a null dereference in Release. */
+		if ( auto * window = m_window.handle(); window != nullptr )
 		{
-			TraceSuccess{ClassId} << "Raw mouse motion enabled!";
+			glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
-			glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+			if ( glfwRawMouseMotionSupported() == GLFW_TRUE )
+			{
+				TraceSuccess{ClassId} << "Raw mouse motion enabled!";
+
+				glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+			}
 		}
 
 		m_pointerLocked = true;
@@ -1244,13 +1246,15 @@ namespace EmEn::Input
 	void
 	Manager::unlockPointer () noexcept
 	{
-		auto * window = m_window.handle();
-
-		glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-
-		if ( glfwRawMouseMotionSupported() == GLFW_TRUE )
+		/* NOTE: Without a window, the state alone: see lockPointer(). */
+		if ( auto * window = m_window.handle(); window != nullptr )
 		{
-			glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+			glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+
+			if ( glfwRawMouseMotionSupported() == GLFW_TRUE )
+			{
+				glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+			}
 		}
 
 		m_pointerLocked = false;

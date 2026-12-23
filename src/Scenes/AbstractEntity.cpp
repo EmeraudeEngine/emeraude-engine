@@ -167,7 +167,8 @@ namespace EmEn::Scenes
 		/**
 		 * @brief Returns the material a component draws its surface with: the first layer of its renderable.
 		 * @param component A reference to the component.
-		 * @return const Graphics::Material::Interface * nullptr when the component draws nothing (yet).
+		 * @return const Graphics::Material::Interface * nullptr when the component draws nothing (yet): no renderable,
+		 * or one still loading.
 		 */
 		[[nodiscard]]
 		const Material::Interface *
@@ -182,7 +183,10 @@ namespace EmEn::Scenes
 
 			const auto * renderable = instance->renderable();
 
-			if ( renderable == nullptr || renderable->layerCount() == 0 )
+			/* NOTE: Nothing of a renderable is read before its publication: a pool worker may still be adding its layers.
+			 * Nothing is lost: the end of the load makes the component notify its entity (ComponentContentModified),
+			 * which derives its properties again. */
+			if ( renderable == nullptr || !renderable->isReadyForInstantiation() || renderable->layerCount() == 0 )
 			{
 				return nullptr;
 			}

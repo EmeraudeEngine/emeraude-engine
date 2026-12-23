@@ -2662,7 +2662,8 @@ namespace EmEn::Scenes
 	ContactProperties
 	Scene::groundContactProperties () const noexcept
 	{
-		if ( m_groundLevelRenderable == nullptr || m_groundLevelRenderable->layerCount() == 0 )
+		/* NOTE: Nothing of a renderable is read before its publication: a pool worker may still be building the ground. */
+		if ( m_groundLevelRenderable == nullptr || !m_groundLevelRenderable->isReadyForInstantiation() || m_groundLevelRenderable->layerCount() == 0 )
 		{
 			return DefaultStaticWorldContact;
 		}

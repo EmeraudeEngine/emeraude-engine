@@ -6905,7 +6905,7 @@ After: 0 `WL:` line, no close request, a start in 9 s with the validation ON and
 > notifies its entity, which derives its properties once after its component dispatch. ⚠️ A scene NOT enabled yet has
 > no cycle: its builder calls `Scene::settleLoadedContent()` before reading an extent (the model viewer waited 5 s for
 > nothing at every opening, 2026-11-17). A constructor computes first and subscribes LAST; nothing
-> of a renderable (bounding volumes, scale, flags) is read before `isReadyForInstantiation()`. Scenes doc 12 § *A
+> of a renderable (bounding volumes, scale, flags, layers, materials) is read before `isReadyForInstantiation()`. Scenes doc 12 § *A
 > resource's load reaches a scene object on the logic thread* — ThreadSanitizer reported 3 to 7 races per run before.
 > ⚠️ The same applies to an application callback a loader calls: `LoaderOptions::onMeshLoaded` receives resources whose
 > creation functions still run on pool tasks (scenes doc 19): it reads identities, a declarative option configures.
@@ -6914,6 +6914,9 @@ After: 0 `WL:` line, no close request, a start in 9 s with the validation ON and
 > the next (102 to 108 nits metered over four launches of one scene, 104.0 to 105.2 after) — the light family now has
 > ONE logic cycle, `AbstractLightEmitter::processLogics()` (final) with the hook `onProcessLightLogics()`. A sound
 > emitter's awaited play starts in `processLogics()`; `stop()` and `clear()` cancel it.
+> **2026-12-23**: the layers. Since 2026-12-17 an entity asked its mesh for the first layer's material as soon as it was
+> linked, while a pool worker was adding that layer to a `std::vector`: a read of freed memory was possible, rare, at the
+> load of a scene. ThreadSanitizer: 8 runs of 12 before, 0 of 12 after. Three readers tested nothing (scenes doc 12, rule 5).
 
 ### TSan on a machine whose display GPU runs the NVIDIA driver (2026-11-13)
 

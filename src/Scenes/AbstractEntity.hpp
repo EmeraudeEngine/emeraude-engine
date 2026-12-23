@@ -975,7 +975,8 @@ namespace EmEn::Scenes
 			 * draws: Graphics::Material::Interface::physicalMaterial()), else Physics::DefaultBodyContact. The contact
 			 * solver combines it with the other side's (Physics::ContactProperties::combine()).
 			 * @note LOGIC thread (the physics step reads it); a material's contact is read when the components update
-			 * (a component that finished loading included): declare it before the entity is built.
+			 * (a component that finished loading included): declare it before the entity is built. A component whose
+			 * renderable is still loading does not speak yet: the contact is derived again when its load ends.
 			 * @return const Physics::ContactProperties &
 			 */
 			[[nodiscard]]

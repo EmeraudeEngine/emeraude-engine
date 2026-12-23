@@ -1923,9 +1923,17 @@ namespace EmEn::Scenes
 		 * view/shadow hot paths, asTexture() resolves the TextureInterface subobject. */
 		if ( const auto renderTargetType = renderTarget->renderType(); renderTargetType == RenderTargetType::Texture || renderTargetType == RenderTargetType::Cubemap )
 		{
+			const auto & renderable = *renderableInstance->renderable();
+
+			/* NOTE: Nothing of a renderable is read before its publication: a pool worker may still be adding its layers.
+			 * It is not drawn before it either. */
+			if ( !renderable.isReadyForInstantiation() )
+			{
+				return true; // Continue
+			}
+
 			if ( const auto * targetTexture = std::as_const(*renderTarget).asTexture() )
 			{
-				const auto & renderable = *renderableInstance->renderable();
 				const auto layerCount = renderable.layerCount();
 
 				for ( uint32_t layerIndex = 0; layerIndex < layerCount; ++layerIndex )

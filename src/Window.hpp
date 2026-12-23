@@ -291,7 +291,8 @@ namespace EmEn
 
 			/**
 			 * @brief Returns the handle of the GLFW window object.
-			 * @return GLFWwindow *
+			 * @return GLFWwindow * nullptr without a window: in window-less mode (the service is usable all the same), before
+			 * the service started and once it ended. GLFW does not accept it.
 			 */
 			[[nodiscard]]
 			GLFWwindow *
@@ -301,8 +302,7 @@ namespace EmEn
 			}
 
 			/**
-			 * @brief Returns the handle of the GLFW window object.
-			 * @return GLFWwindow *
+			 * @copydoc handle() const
 			 */
 			[[nodiscard]]
 			GLFWwindow *

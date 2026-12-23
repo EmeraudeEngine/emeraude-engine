@@ -251,6 +251,10 @@ Whether scaling is enabled is decided by **`Core::updatePointerScaling()`** (`Co
 - **The console holds a POLLED button and turns the wheel** — `mousePress` / `mouseRelease` write the injected
   button state (OR-ed into the hardware copy, the keyboard's model), `mouseClick` stays event-only; `mouseWheel`:
   [`docs/subsystems/input/04-console-pointer-injection.md`](../../docs/subsystems/input/04-console-pointer-injection.md).
+
+- **The pointer lock is a state; the cursor follows it when there is a window** — `lockPointer()` / `unlockPointer()` call
+  GLFW only when `Window::handle()` is not null: the editor and the mouse lock work in a window-less instance:
+  [`docs/subsystems/input/05-the-pointer-lock-without-a-window.md`](../../docs/subsystems/input/05-the-pointer-lock-without-a-window.md).
 - **No built-in mapping**: Application responsible for action mapping
 - **Dual approach**: Choose events (reactive) or polling (direct) based on need
 - **GLFW dependency**: Input wraps GLFW, follows its limitations/capabilities

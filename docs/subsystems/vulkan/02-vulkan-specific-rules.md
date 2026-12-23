@@ -299,8 +299,8 @@ a premultiplied pixel before the decode and premultiplies it again after.
   134 / 255 (runs `docs/rundb/2026-12-03-rtx-3070-ti-photometric-chain.md`, window-less, and
   `…-photometric-chain-window-1080p.md`, a 1920 × 1080 Wayland window).
 - Not verified: the fallback itself (no surface met lacks the format), a window on macOS and Windows, X11, full screen,
-  the editor's gizmos at runtime (same generator as the compass; toggling the editor aborts a window-less instance,
-  item `editor-toggle-aborts-a-window-less-instance`).
+  the editor's gizmos at runtime (same generator as the compass; since 2026-12-23 the editor opens in a window-less
+  instance too, `docs/subsystems/input/05-the-pointer-lock-without-a-window.md`).
 
 **Code references:**
 - `SwapChain.cpp:chooseSurfaceFormat()` - Format selection logic

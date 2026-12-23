@@ -332,6 +332,9 @@ namespace EmEn::Graphics::Renderable
 
 			/**
 			 * @brief Returns the number of layouts to render the whole object.
+			 * @pre The renderable is published (isReadyForInstantiation()), or the caller is its own load: until then a pool
+			 * worker may be adding layers, which moves them in memory. This holds for every accessor by layer: isOpaque(),
+			 * requiresGrabPass(), material(), layerRasterizationOptions().
 			 * @return uint32_t
 			 */
 			[[nodiscard]]
@@ -405,6 +408,7 @@ namespace EmEn::Graphics::Renderable
 			/**
 			 * @brief Returns the material of the renderable.
 			 * @note This can be nullptr.
+			 * @pre As layerCount(): the renderable is published, or the caller is its own load.
 			 * @param layerIndex The index of the layer.
 			 * @return const Material::Interface *
 			 */

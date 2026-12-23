@@ -602,11 +602,30 @@ The contract:
    before — and answers the null box until then. `MeshResource::boundingBox()` tests its own published level count,
    which is true as soon as the geometry is ATTACHED: not enough, the geometry may still be loading.
 
+   **Its layers and their materials too** (2026-12-23). `MultiLayerMeshResource::m_layers` is a plain vector that a pool
+   worker grows: one layer in `load()`, then one per sub-geometry at the end of the load. Three readers outside the load
+   asked for `layerCount()` and `material()` at once; they test `isReadyForInstantiation()` first now:
+   - `surfaceMaterialOf()`: the contact an entity derives in `updateEntityProperties()`, as soon as a component is linked;
+   - `Scene::groundContactProperties()`: every physics step;
+   - `Scene::checkRenderableInstanceForRendering()`: the rendering thread, for a target a material may sample (a probe).
+
+   The other readers work on an instance ready to render, so on a published renderable: `setReadyForInstantiation(false)`
+   is called at the start of a load, never after its publication. A new reader tests the flag, or says why it need not.
+
 What it changes for an application: an entity gets its extents (visible, collidable, filed in the octrees) at the logic
 cycle that FOLLOWS the end of the load — one cycle later at most — and not at all while the logic is paused (a paused
 engine publishes its state again when it draws, without any logic: source-tree doc 02 § *Drawing during a pause*); a
 component built on a renderable not published yet contributes an empty extent until then (it did before too, or a box
-half written).
+half written), and says nothing of the surface: the entity's contact is `Physics::DefaultBodyContact` until then.
+
+Proof of the layers (Linux, 2026-12-23, `docs/rundb/2026-12-23-rtx-3070-ti-mesh-layers-read-once-published.md`):
+ThreadSanitizer reported the read in 8 runs of 12 before, in none of 12 after; the physics bench is identical to the bit
+over 313 200 samples; 50 balls linked while their mesh was loading rebound with the restitution their material declares.
+
+**Known gap**: the ground's GRID. `BasicGroundResource::getLevelAt()`, `getNormalAt()`, `visitTriangles()` and
+`TerrainResource::visitTriangles()` test a pointer, not the publication. Nothing races today: every path builds the ground
+on the thread that gives it to the scene (`DefinitionResource`, the console, the testbed's demos). A ground taken from a
+store container, which loads on a pool worker, would.
 
 Audit of the other `LoadFinished` handlers: `CloudVolume::registerShape()` is written for the loading thread (its
 published state is one atomic, the registration is idempotent and the bindless set is locked). `SoundEmitter` and
