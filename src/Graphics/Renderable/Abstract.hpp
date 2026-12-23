@@ -51,6 +51,7 @@
 #include "ProgramCacheKey.hpp"
 #include "SharedMutex.hpp"
 #include "ThreadSafety.hpp"
+#include "Vulkan/CacheIdentity.hpp"
 
 /* Forward declarations. */
 namespace EmEn
@@ -132,6 +133,19 @@ namespace EmEn::Graphics::Renderable
 			 * the engine only (one typeinfo for the dynamic casts to Renderable::Abstract, docs/caution-points.md).
 			 */
 			~Abstract () override;
+
+			/**
+			 * @brief Returns the identity of this renderable for the key of a cache that outlives it (the renderer's
+			 * programs): two renderables can carry the same name, at once or one after the other.
+			 * @note It stands for everything fixed by the load: the geometry, the materials, the rasterization options.
+			 * @return uint64_t
+			 */
+			[[nodiscard]]
+			uint64_t
+			cacheIdentity () const noexcept
+			{
+				return m_cacheIdentity.value();
+			}
 
 			/**
 			 * @brief Sets the uniform scale of the renderable.
@@ -291,14 +305,14 @@ namespace EmEn::Graphics::Renderable
 			bool hasAnyCachedPrograms (const std::shared_ptr< const RenderTarget::Abstract > & renderTarget) const noexcept;
 
 			/**
-			 * @brief Checks if a render target has any cached programs for a specific render pass handle.
+			 * @brief Checks if a render target has any cached programs for a specific render pass.
 			 * @note This is used to validate that cached programs are still valid after a render pass recreation (e.g., window resize).
 			 * @param renderTarget A reference to the render target.
-			 * @param renderPassHandle The current render pass handle to check against.
+			 * @param renderPassIdentity The identity of the current render pass (Vulkan::RenderPass::cacheIdentity()).
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool hasAnyCachedProgramsForRenderPass (const std::shared_ptr< const RenderTarget::Abstract > & renderTarget, uint64_t renderPassHandle) const noexcept;
+			bool hasAnyCachedProgramsForRenderPass (const std::shared_ptr< const RenderTarget::Abstract > & renderTarget, uint64_t renderPassIdentity) const noexcept;
 
 			/**
 			 * @brief Returns the generation of the program cache: bumped by every removal (clearProgramCache(),
@@ -489,6 +503,7 @@ namespace EmEn::Graphics::Renderable
 			mutable RenderTargetProgramCache m_programCache EMEN_GUARDED_BY(m_programCacheMutex);
 			/** @brief Bumped by every removal from m_programCache (programCacheGeneration()). */
 			mutable std::atomic< uint32_t > m_programCacheGeneration{0};
+			Vulkan::CacheIdentity m_cacheIdentity;
 			float m_uniformScale = 1.0F;
 			uint32_t m_vegetationFoliageLayer{NoFoliageLayer};
 			/** @brief Whether the geometry is fully usable by the GPU, thus ready to make instances: written by the

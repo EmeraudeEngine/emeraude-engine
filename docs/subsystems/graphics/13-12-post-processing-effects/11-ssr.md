@@ -197,7 +197,7 @@
 >
 > ⚠️ That literal is NOT keyed by the program caches, which hash descriptor layout + material FLAG
 > BITS and never plain values. It is safe here only because the global key also hashes the
-> **renderable's name** (`SceneRendering::computeProgramCacheKey()` point 3), so two materials with
+> **renderable's identity** (`SceneRendering::computeProgramCacheKey()` point 3), so two materials with
 > different `Amount`s on different renderables cannot collide. The residual hazard is narrow but
 > real: swapping a material for a differently-valued one on the SAME renderable keeps the same key
 > and reuses the program built with the OLD literal.

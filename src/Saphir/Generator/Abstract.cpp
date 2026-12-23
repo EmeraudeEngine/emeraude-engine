@@ -26,6 +26,9 @@
 
 #include "Abstract.hpp"
 
+/* Project configuration. */
+#include "emeraude_config.hpp"
+
 /* STL inclusions. */
 #include <algorithm>
 #include <mutex>
@@ -407,6 +410,14 @@ namespace EmEn::Saphir::Generator
 
 			if ( isCompatible )
 			{
+				if constexpr ( IsDebug )
+				{
+					if ( this->verifiesCachedPrograms() )
+					{
+						this->verifyCachedProgram(renderer, *cachedProgram, GLSLVersion, GLSLProfile);
+					}
+				}
+
 				m_shaderProgram = cachedProgram;
 				renderer.notifyProgramReused();
 				return true;
@@ -436,6 +447,27 @@ namespace EmEn::Saphir::Generator
 		renderer.cacheProgram(programCacheKey, m_shaderProgram);
 
 		return true;
+	}
+
+	void
+	Abstract::verifyCachedProgram (Renderer & renderer, const Program & cachedProgram, const std::string & GLSLVersion, const std::string & GLSLProfile) noexcept
+	{
+		if ( !this->buildShaderProgram(renderer, GLSLVersion, GLSLProfile) )
+		{
+			TraceError{TracerTag} << "The program cache served '" << this->name() << "' (" << this->generatorClassId() << ") for a request whose own program cannot be generated: an input is missing from its key !";
+
+			return;
+		}
+
+		/* NOTE: The renderer shares a pipeline between two EQUAL requests (Renderer::finalizeGraphicsPipeline(): the shader
+		 * modules, the layout and every fixed state, compared exactly). Another pipeline object is another program. */
+		if ( m_shaderProgram->graphicsPipeline() != cachedProgram.graphicsPipeline() )
+		{
+			TraceError{TracerTag} <<
+				"The program cache served the wrong program for '" << this->name() << "' (" << this->generatorClassId() << ")"
+				", renderable '" << (this->isRenderableInstanceAvailable() && this->getRenderable() != nullptr ? this->getRenderable()->name() : std::string{"none"}) << "', layer " << m_layerIndex << ": "
+				"an input that changes the shaders or the pipeline is missing from computeProgramCacheKey() !";
+		}
 	}
 
 	bool

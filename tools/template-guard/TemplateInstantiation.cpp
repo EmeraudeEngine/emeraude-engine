@@ -584,6 +584,7 @@
 #include "Vulkan/AccelerationStructureBuilder.hpp"
 #include "Vulkan/Buffer.hpp"
 #include "Vulkan/BufferTransferOperation.hpp"
+#include "Vulkan/CacheIdentity.hpp"
 #include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/CommandPool.hpp"
 #include "Vulkan/ComputePipeline.hpp"

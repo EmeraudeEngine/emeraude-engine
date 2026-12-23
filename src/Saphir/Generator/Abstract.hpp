@@ -661,6 +661,19 @@ namespace EmEn::Saphir::Generator
 		protected:
 
 			/**
+			 * @brief Returns whether a program found in the cache is built again and compared (Debug configuration only).
+			 * @note False for a generator asked at every frame: the check would generate its GLSL at every frame.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			verifiesCachedPrograms () const noexcept
+			{
+				return true;
+			}
+
+			/**
 			 * @brief Constructs an abstract shader program generator without a renderable instance.
 			 * @note No renderable-instance-derived flag (instancing, lighting, skeletal animation, ...)
 			 * is set by this overload; isRenderableInstanceAvailable() will return false.
@@ -868,6 +881,18 @@ namespace EmEn::Saphir::Generator
 			 */
 			[[nodiscard]]
 			bool buildShaderProgram (Graphics::Renderer & renderer, const std::string & GLSLVersion, const std::string & GLSLProfile) noexcept;
+
+			/**
+			 * @brief Builds the program of this request again and reports, as an error, a cached one that is not the same:
+			 * an input that computeProgramCacheKey() forgot (Debug configuration only).
+			 * @note It reports and changes nothing: the caller serves the cached program, as a Release build does.
+			 * @post shaderProgram() is the rebuilt program: the caller sets it again.
+			 * @param renderer A reference to the graphics renderer.
+			 * @param cachedProgram A reference to the program found in the cache.
+			 * @param GLSLVersion The GLSL version in use.
+			 * @param GLSLProfile The GLSL profile in use.
+			 */
+			void verifyCachedProgram (Graphics::Renderer & renderer, const Program & cachedProgram, const std::string & GLSLVersion, const std::string & GLSLProfile) noexcept;
 
 			std::shared_ptr< const Graphics::RenderTarget::Abstract > m_renderTarget;
 			std::shared_ptr< const Graphics::RenderableInstance::Abstract > m_renderableInstance;

@@ -1190,8 +1190,9 @@ namespace EmEn::Vulkan
 	{
 		Base::ExactKey key{ClassId};
 
-		/* The render pass handle to ensure pipelines are not shared across incompatible render passes. */
-		key.add(static_cast< const void * >(renderPass.handle()));
+		/* The render pass identity to ensure pipelines are not shared across incompatible render passes (never its handle:
+		 * the pipelines outlive the render pass, and the driver gives a freed handle again). */
+		key.add(renderPass.cacheIdentity());
 
 		/* The pipeline layout. CRITICAL: two pipelines that differ ONLY by their layout —
 		 * e.g. same shaders/state but different push-constant range (billboard PC[0,132) vs simple

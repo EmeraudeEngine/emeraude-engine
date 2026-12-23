@@ -6,7 +6,7 @@
 >
 > This includes: `ProgramCacheKey`, `computeProgramCacheKey()`, `GraphicsPipeline::getKey()`, `m_programs`, `m_graphicsPipelines`, or any code involving render pass compatibility.
 >
-> **Common AI mistake**: Forgetting `renderPassHandle` in cache keys causes Vulkan validation errors that are extremely difficult to debug.
+> **Common AI mistake**: Forgetting `renderPassIdentity` in cache keys, or keying on an address, a handle or a name instead of `cacheIdentity()`, causes Vulkan validation errors that are extremely difficult to debug.
 
 
 ## Where the content is (router)

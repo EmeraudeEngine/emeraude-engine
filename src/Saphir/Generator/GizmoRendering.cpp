@@ -280,7 +280,7 @@ namespace EmEn::Saphir::Generator
 	{
 		ProgramKey key{ClassId};
 
-		/* 1. Render pass handle (critical for pipeline compatibility). */
+		/* 1. Render pass identity (critical for pipeline compatibility). */
 		{
 			const auto * fb = this->pipelineFramebuffer();
 
@@ -291,7 +291,7 @@ namespace EmEn::Saphir::Generator
 
 			if ( fb != nullptr )
 			{
-				key.add(static_cast< const void * >(fb->renderPass()->handle()));
+				key.add(fb->renderPass()->cacheIdentity());
 			}
 		}
 

@@ -29,9 +29,6 @@
 /* STL inclusions. */
 #include <algorithm>
 
-/* Local inclusions. */
-#include "Math/Base.hpp"
-
 /* Forward declarations. */
 namespace EmEn::Graphics::Renderable
 {
@@ -41,7 +38,6 @@ namespace EmEn::Graphics::Renderable
 namespace EmEn::Graphics::Renderable
 {
 	using namespace Base;
-	using namespace Base::Math;
 	using namespace Resources;
 
 	Abstract::~Abstract () = default;
@@ -110,7 +106,7 @@ namespace EmEn::Graphics::Renderable
 	}
 
 	bool
-	Abstract::hasAnyCachedProgramsForRenderPass (const std::shared_ptr< const RenderTarget::Abstract > & renderTarget, uint64_t renderPassHandle) const noexcept
+	Abstract::hasAnyCachedProgramsForRenderPass (const std::shared_ptr< const RenderTarget::Abstract > & renderTarget, uint64_t renderPassIdentity) const noexcept
 	{
 		const Base::SharedMutexReadLock lock{m_programCacheMutex};
 
@@ -124,8 +120,8 @@ namespace EmEn::Graphics::Renderable
 		/* NOTE: Check if any cached program has a matching render pass handle.
 		 * This is necessary because after a window resize, the render pass is recreated
 		 * with a new handle, making previously cached programs invalid. */
-		return std::ranges::any_of(renderTargetIt->second, [renderPassHandle] (const auto & entry) {
-			return entry.first.renderPassHandle == renderPassHandle;
+		return std::ranges::any_of(renderTargetIt->second, [renderPassIdentity] (const auto & entry) {
+			return entry.first.renderPassIdentity == renderPassIdentity;
 		});
 	}
 

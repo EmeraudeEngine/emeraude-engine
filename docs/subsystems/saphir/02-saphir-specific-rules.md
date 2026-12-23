@@ -37,12 +37,12 @@ Cache Program ◄────────────────────┘
 ```
 
 > [!CRITICAL]
-> **computeProgramCacheKey() MUST include renderPassHandle!**
+> **computeProgramCacheKey() MUST include renderPassIdentity!**
 >
-> Each generator's `computeProgramCacheKey()` MUST include the render pass handle as the FIRST
-> hash component. This is required because Vulkan pipelines are tied to specific render passes.
+> Each generator's `computeProgramCacheKey()` MUST include the render pass identity as the FIRST
+> component. This is required because Vulkan pipelines are tied to specific render passes.
 >
-> Without renderPassHandle, pipelines created for offscreen rendering (1 sample) would be
+> Without renderPassIdentity, pipelines created for offscreen rendering (1 sample) would be
 > incorrectly reused for main view rendering (4 samples), causing validation errors.
 
 ### computeProgramCacheKey() Requirements
@@ -50,27 +50,31 @@ Cache Program ◄────────────────────┘
 Every generator must implement `computeProgramCacheKey()` with these MANDATORY components:
 
 ```cpp
-size_t MyGenerator::computeProgramCacheKey () const noexcept
+ProgramKey MyGenerator::computeProgramCacheKey () const noexcept
 {
-    size_t hash = Hash::FNV1a(ClassId);  // Generator type identifier
+    ProgramKey key{ClassId};  // Generator type identifier
 
-    // 1. MANDATORY: Render pass handle (pipeline compatibility)
+    // 1. MANDATORY: Render pass identity (pipeline compatibility)
     if ( const auto * framebuffer = this->renderTarget()->framebuffer(); framebuffer != nullptr )
     {
-        hashCombine(hash, reinterpret_cast< size_t >(framebuffer->renderPass()->handle()));
+        key.add(framebuffer->renderPass()->cacheIdentity());
     }
 
     // 2. MANDATORY: Render target type (cubemap vs single layer)
-    hashCombine(hash, static_cast< size_t >(this->renderTarget()->isCubemap()));
+    key.add(this->renderTarget()->isCubemap());
 
-    // 3. Generator-specific parameters...
-    // (renderable name, layer index, flags, etc.)
+    // 3. Everything else that changes the GLSL or the PIPELINE STATES (the program holds its pipeline):
+    // renderable identity, instance depth states, layer index, flags, scene inputs, settings...
 
-    return hash;
+    return key;
 }
 ```
 
-**Required includes** for accessing render pass handle:
+⚠️ An object enters a key by its `cacheIdentity()`, never by its address, its Vulkan handle or its name. A forgotten input
+is an `[Error]` in Debug (`served the wrong program`): run a Debug build after touching a generator
+([`pipeline-caching-system.md`](../../pipeline-caching-system.md) § *Identities* and § *A forgotten input*).
+
+**Required includes** for accessing the render pass identity:
 ```cpp
 #include "Vulkan/Framebuffer.hpp"
 #include "Vulkan/RenderPass.hpp"

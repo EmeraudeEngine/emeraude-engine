@@ -34,6 +34,7 @@
 
 /* Local inclusions for usages. */
 #include "Declaration/UniformBlock.hpp"
+#include "ExactKey.hpp"
 #include "Graphics/Types.hpp"
 #include "Saphir/Keys.hpp"
 #include "SettingKeys.hpp"
@@ -150,6 +151,21 @@ namespace EmEn::Saphir
 				m_PCFEnabled{settings.getOrSetDefault< bool >(GraphicsShadowMappingEnablePCFKey, DefaultGraphicsShadowMappingEnablePCF)}
 			{
 
+			}
+
+			/**
+			 * @brief Adds to a program key the settings this generator writes in the GLSL (the shadow filtering).
+			 * @warning A new setting read by the constructor and written in the source is added here.
+			 * @param key A reference to the key.
+			 */
+			void
+			addCodegenInputs (Base::ExactKey & key) const noexcept
+			{
+				key.add(m_PCFEnabled);
+				key.add(m_PCFMethod);
+				key.add(m_PCFSample);
+				key.add(m_normalOffsetScale);
+				key.add(m_cascadeBlendRatio);
 			}
 
 			/** @brief The GLSL float the sea term leaves for the reactive mask: how far a temporal pass should give up its

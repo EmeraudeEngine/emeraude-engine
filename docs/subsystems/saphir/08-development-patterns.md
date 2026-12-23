@@ -4,7 +4,7 @@
 1. Inherit from `Generator::Abstract`
 2. Implement `computeProgramCacheKey()` - **REQUIRED** for cache system
 3. Implement `prepareUniformSets()`, `onGenerateShadersCode()`, `onCreateDataLayouts()`, `onGraphicsPipelineConfiguration()`
-4. Cache key must include all parameters that affect shader output
+4. Cache key must include all parameters that affect the shader output or the pipeline states; a Debug run reports a forgotten one (`served the wrong program`)
 
 ### Extending an Existing Generator
 1. Identify generator type (Scene/Overlay/Shadow)

@@ -17,7 +17,7 @@ When a `RenderableInstance` needs to be drawn, the system follows this exact seq
 │    File: Graphics/RenderableInstance/Abstract.cpp                   │
 │                                                                     │
 │    → Builds ProgramCacheKey with:                                   │
-│      - programType, renderPassType, renderPassHandle (!)            │
+│      - programType, renderPassType, renderPassIdentity (!)          │
 │      - layerIndex, isInstancing, isLightingEnabled...               │
 │                                                                     │
 │    → Looks up Renderable::m_programCache[cacheKey]                  │
@@ -33,7 +33,7 @@ When a `RenderableInstance` needs to be drawn, the system follows this exact seq
 │                                                                     │
 │    → Generator (SceneRendering, etc.) computes key via              │
 │      computeProgramCacheKey() which includes:                       │
-│      - renderPassHandle (!), isCubemap, renderableName              │
+│      - renderPassIdentity (!), isCubemap, renderable identity       │
 │      - layerIndex, renderPassType, flags...                         │
 │                                                                     │
 │    → Looks up Renderer::m_programs[generatorCacheKey]               │
@@ -60,7 +60,7 @@ When a `RenderableInstance` needs to be drawn, the system follows this exact seq
 │    File: Graphics/Renderer.cpp → finalizeGraphicsPipeline()         │
 │                                                                     │
 │    → GraphicsPipeline::getKey(renderPass) builds the EXACT key of:  │
-│      - renderPassHandle (!)                                         │
+│      - renderPassIdentity (!)                                       │
 │      - shader stages, vertex input, topology                        │
 │      - rasterization, depth/stencil, color blend states...          │
 │                                                                     │
@@ -88,17 +88,17 @@ When a `RenderableInstance` needs to be drawn, the system follows this exact seq
 ```
 
 > [!CRITICAL]
-> **renderPassHandle is MANDATORY in ALL cache keys!**
+> **renderPassIdentity is MANDATORY in ALL cache keys!**
 >
 > Vulkan pipelines are tied to specific render passes. A pipeline created for render pass A
 > (e.g., offscreen 1 sample) CANNOT be used with render pass B (e.g., main view 4 samples).
 >
-> ALL THREE cache levels must include renderPassHandle:
-> 1. `ProgramCacheKey::renderPassHandle` (Renderable level)
+> ALL THREE cache levels must include renderPassIdentity:
+> 1. `ProgramCacheKey::renderPassIdentity` (Renderable level)
 > 2. `Generator::computeProgramCacheKey()` (Renderer program cache)
 > 3. `GraphicsPipeline::getKey(renderPass)` (Renderer pipeline cache)
 >
-> Missing renderPassHandle in ANY cache causes Vulkan validation errors:
+> Missing renderPassIdentity in ANY cache causes Vulkan validation errors:
 > - "sample count mismatch"
 > - "format mismatch"
 > - "VkRenderPass incompatible"
@@ -373,7 +373,7 @@ Each `Renderable::Abstract` maintains a program cache per render target:
 **ProgramCacheKey** identifies a unique program configuration:
 - `programType`: Rendering, ShadowCasting, TBNSpace
 - `renderPassType`: Ambient, directional, point, spot lights
-- **`renderPassHandle`**: VkRenderPass handle (CRITICAL for pipeline compatibility)
+- **`renderPassIdentity`**: `Vulkan::RenderPass::cacheIdentity()`, never the handle, which the driver reuses (CRITICAL for pipeline compatibility)
 - `layerIndex`: Material layer
 - `isInstancing`: Unique vs Multiple rendering
 - `isLightingEnabled`, `isDepthTestDisabled`, `isDepthWriteDisabled`: Instance flags
@@ -394,31 +394,31 @@ See: `Renderable::Abstract::findCachedProgram()`, `cacheProgram()`, `ProgramCach
 ### Window Resize and Render Pass Handle Invalidation
 
 > [!CRITICAL]
-> **When the window is resized, the swapchain is recreated with a NEW render pass handle!**
+> **When the window is resized, the swapchain is recreated with a NEW render pass!**
 >
-> This means ALL cached programs for the main view become stale because their `ProgramCacheKey::renderPassHandle` no longer matches the current render pass.
+> This means ALL cached programs for the main view become stale because their `ProgramCacheKey::renderPassIdentity` no longer matches the current render pass.
 
 **Problem scenario (before fix):**
-1. Window resize → swapchain recreated → new render pass handle
+1. Window resize → swapchain recreated → new render pass
 2. `isReadyToRender()` checked `hasAnyCachedPrograms()` → returned `true` (old programs exist)
-3. `render()` tried to find program with NEW handle → failed
+3. `render()` tried to find program with the NEW identity → failed
 4. Error: "There is no suitable render program for the renderable instance"
 
 **Solution:**
-The `isReadyToRender()` function now validates that cached programs have a matching render pass handle:
+The `isReadyToRender()` function now validates that cached programs have a matching render pass:
 
 ```cpp
 bool Abstract::isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget) const noexcept
 {
     // ...
-    const auto renderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
-    return m_renderable->hasAnyCachedProgramsForRenderPass(renderTarget, renderPassHandle);
+    const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
+    return m_renderable->hasAnyCachedProgramsForRenderPass(renderTarget, renderPassIdentity);
 }
 ```
 
 **Code references:**
-- `Renderable/Abstract.cpp:hasAnyCachedProgramsForRenderPass()` - Validates render pass handle against cached keys
-- `RenderableInstance/Abstract.cpp:isReadyToRender()` - Uses handle validation
+- `Renderable/Abstract.cpp:hasAnyCachedProgramsForRenderPass()` - Validates the render pass identity against cached keys
+- `RenderableInstance/Abstract.cpp:isReadyToRender()` - Uses that validation
 - `Vulkan/SwapChain.cpp:recreate()` - Creates new render pass on resize
 
 **Since 2026-10-28 the per-frame readiness is lock-free** (owner: the CPU of a 3 600-instance city). Each instance

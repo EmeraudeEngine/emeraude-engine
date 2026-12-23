@@ -5,7 +5,6 @@ status: blocked
 priority: unranked
 scope: Saphir, Resources
 opened: 2026-12-23
-blocked-by: [program-cache-key-codegen-inputs-audit]
 tags: [shaders, saphir-v2]
 ---
 

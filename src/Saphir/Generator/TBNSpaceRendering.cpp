@@ -28,6 +28,7 @@
 
 /* Local inclusions. */
 #include "Graphics/Renderable/Abstract.hpp"
+#include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Types.hpp"
 #include "Saphir/Code.hpp"
@@ -343,10 +344,10 @@ namespace EmEn::Saphir::Generator
 	{
 		ProgramKey key{ClassId};
 
-		/* 1. Render pass handle (critical for pipeline compatibility). */
+		/* 1. Render pass identity (critical for pipeline compatibility). */
 		if ( const auto * framebuffer = this->renderTarget()->framebuffer(); framebuffer != nullptr )
 		{
-			key.add(static_cast< const void * >(framebuffer->renderPass()->handle()));
+			key.add(framebuffer->renderPass()->cacheIdentity());
 		}
 
 		/* 2. Render target type (cubemap vs single layer). */
@@ -359,8 +360,12 @@ namespace EmEn::Saphir::Generator
 
 			if ( renderable != nullptr )
 			{
-				key.add(renderable->name());
+				key.add(renderable->cacheIdentity());
 			}
+
+			/* The depth states of the instance (GraphicsPipeline::configureDepthStencilState()). */
+			key.add(this->getRenderableInstance()->isDepthTestDisabled());
+			key.add(this->getRenderableInstance()->isDepthWriteDisabled());
 		}
 
 		/* 4. Layer index. */

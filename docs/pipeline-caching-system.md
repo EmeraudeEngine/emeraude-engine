@@ -67,7 +67,7 @@ File: Graphics/RenderableInstance/Abstract.cpp
 ProgramCacheKey key;
 key.programType = ProgramType::Rendering;
 key.renderPassType = RenderPassType::SimplePass;
-key.renderPassHandle = framebuffer->renderPass()->handle();  // CRITICAL!
+key.renderPassIdentity = framebuffer->renderPass()->cacheIdentity();  // CRITICAL!
 key.layerIndex = 0;
 key.isInstancing = false;
 // ...
@@ -127,7 +127,7 @@ vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 vkCmdDraw(commandBuffer, ...);
 ```
 
-## Critical Rule: renderPassHandle
+## Critical Rule: renderPassIdentity
 
 > **Vulkan pipelines are tied to specific render passes.**
 
@@ -139,7 +139,7 @@ A pipeline created for render pass A **CANNOT** be used with render pass B if th
 
 ### The Bug This Prevents
 
-Without `renderPassHandle` in cache keys:
+Without `renderPassIdentity` in cache keys:
 
 1. Offscreen rendering creates pipeline for RenderPass A (1 sample, RGBA)
 2. Main view rendering requests same material
@@ -148,13 +148,13 @@ Without `renderPassHandle` in cache keys:
 
 ### Required Implementation
 
-**ALL THREE cache levels MUST include renderPassHandle:**
+**ALL THREE cache levels MUST include renderPassIdentity:**
 
 #### 1. ProgramCacheKey (Renderable level)
 ```cpp
 // File: Graphics/Renderable/ProgramCacheKey.hpp
 struct ProgramCacheKey {
-    uint64_t renderPassHandle{0};  // MANDATORY
+    uint64_t renderPassIdentity{0};  // MANDATORY
     // ... other fields
 };
 ```
@@ -169,10 +169,10 @@ ProgramKey MyGenerator::computeProgramCacheKey() const noexcept
     // MANDATORY: First component after the class identifier
     if (const auto* fb = this->renderTarget()->framebuffer(); fb != nullptr)
     {
-        key.add(static_cast<const void*>(fb->renderPass()->handle()));
+        key.add(fb->renderPass()->cacheIdentity());
     }
 
-    // ... every other input that changes the generated GLSL (values, enums, the renderable's name)
+    // ... every other input that changes the generated GLSL or the pipeline (values, enums, the renderable's identity)
     return key;
 }
 ```
@@ -201,8 +201,8 @@ Base::ExactKey GraphicsPipeline::getKey(const RenderPass& renderPass) const noex
 {
     Base::ExactKey key{ClassId};
 
-    // MANDATORY: the render pass handle first
-    key.add(static_cast< const void * >(renderPass.handle()));
+    // MANDATORY: the render pass identity first
+    key.add(renderPass.cacheIdentity());
 
     // ... the layout, the shader stages (specialization constants included), every state, by value
     return key;
@@ -228,43 +228,73 @@ When implementing `computeProgramCacheKey()` in generators:
 #include "Vulkan/RenderPass.hpp"
 ```
 
+## Identities: never an address, a handle or a name
+
+These caches outlive what their keys describe. A Vulkan handle or an address comes back for another object once freed,
+and two resources can carry one name. A key therefore takes `cacheIdentity()` — a `Vulkan::CacheIdentity`, a number
+given once per run and never reused — from the render pass, the renderable and the direct post-process effect:
+
+- `Vulkan::RenderPass` renews it at each creation on the hardware;
+- a COPIED or ASSIGNED effect takes a new one: its parameters are literals of the generated GLSL;
+- the counter is defined in the engine's library: in a header, an application's module would have its own on Windows.
+
+## A forgotten input is reported in Debug
+
+On a cache hit, a Debug build generates the program again and compares its pipeline with the cached one
+(`Saphir::Generator::Abstract::verifyCachedProgram()`). A difference is an `[Error]`: `The program cache served the
+wrong program for '…'`. It reports only: the cached program is still served, as in Release. The final pass opts out
+(`verifiesCachedPrograms()`): it asks at every frame. So a Debug run's build and reuse counters include the check:
+compare counters in Release only.
+
+Before 2026-12-23 the keys held the renderable's NAME, the effects' addresses, the render pass handle, and neither the
+instance's depth states nor the scene's inputs. Reproduced in one scene: a filled and a wireframe ground of the same name
+were both drawn filled, and a sprite took the depth state of the first instance (16 wrong hits, 0 after). The reuse
+did not change (Linux RTX 3070 Ti, Release, programs built and pipelines built, the same before and after): `city`
+8744 / 464, `sponza` 7174 / 176, `post-processor-effect-debug` then `water-world` 667 / 191, `animation-debug` then
+`relief` twice 203 / 150.
+
+Known gap: a shadow filtering setting changed live reaches the renderables prepared after it only
+(`Renderable::ProgramCacheKey` does not hold those settings). An A/B on one is made by relaunching.
+
 ## Cache Key Components by Generator
 
 ### SceneRendering
 | Component | Purpose |
 |-----------|---------|
-| `renderPassHandle` | Pipeline compatibility |
+| `renderPassIdentity` | Pipeline compatibility |
 | `isCubemap` | Render target type |
-| `renderableName` | Geometry + material identity |
+| `renderable->cacheIdentity()` | Geometry, materials and rasterization options |
+| Instance depth test / depth write | The program holds its pipeline, and two instances of one renderable can differ |
 | `layerIndex` | Material layer |
 | `renderPassType` | Ambient, directional, point, spot |
 | `flags` | Instancing, lighting, facing camera |
 | `materialLayoutHash` | Material descriptor layout (pipeline compatibility) |
 | `materialFlags` | **Material codegen flag bits** — same layout, structurally different GLSL (e.g. the alpha-test discard) must not share a program (Aug 2026) |
-| `staticLighting` | Scene lighting state |
+| `isLightingRequested()`, `useInstanceTransformsSet()` | What the scene decides |
+| `LightGenerator::addCodegenInputs()` | The shadow filtering settings, written as literals and branches (PCF, normal offset, cascade blend) |
 
 ### ShadowCasting
 | Component | Purpose |
 |-----------|---------|
-| `renderPassHandle` | Pipeline compatibility |
+| `renderPassIdentity` | Pipeline compatibility |
 | `isCubemap` | Point light vs directional |
-| `renderableName` | Geometry identity |
+| `renderable->cacheIdentity()` | Geometry, materials and rasterization options |
 | `layerIndex` | Material layer |
 | `flags` | Instancing, facing camera |
 | `materialLayoutHash` + `materialFlags` | Only when alpha-tested shadows are needed: which alpha source feeds the shadow discard (Aug 2026) |
 
 > [!IMPORTANT]
-> **Values are still not part of any key.** The `materialFlags` addition (mirrored in
+> **Material values are still not part of any key.** The `materialFlags` addition (mirrored in
 > `Renderable::ProgramCacheKey`) discriminates the *structural* shape of the generated GLSL. A
 > per-material VALUE (an alpha cutoff, a scale…) must reach the shader through the material UBO —
-> never as a baked literal — or two materials sharing layout and flags could exchange programs.
+> never as a baked literal — or a material changed on ONE renderable keeps the program built with the old value.
 > Precedent: `StandardResource`'s `AlphaThreshold` UBO slot; counter-example kept fixed: `BasicResource`'s
 > 0.5 cutoff (its 12-float block is full).
 
 ### OverlayRendering
 | Component | Purpose |
 |-----------|---------|
-| `renderPassHandle` | Pipeline compatibility |
+| `renderPassIdentity` | Pipeline compatibility |
 | `isCubemap` | Render target type |
 | `premultipliedAlpha` | Blend state |
 | `isBGRASurface` | Fragment shader swizzle |
@@ -272,15 +302,16 @@ When implementing `computeProgramCacheKey()` in generators:
 ### TBNSpaceRendering
 | Component | Purpose |
 |-----------|---------|
-| `renderPassHandle` | Pipeline compatibility |
+| `renderPassIdentity` | Pipeline compatibility |
 | `isCubemap` | Render target type |
-| `renderableName` | Geometry identity |
+| `renderable->cacheIdentity()` | Geometry, materials and rasterization options |
 | `layerIndex` | Material layer |
 | `flags` | Instancing, facing camera |
+| Instance depth test / depth write | The program holds its pipeline |
 
 ## Debugging Cache Issues
 
-### Symptoms of Missing renderPassHandle
+### Symptoms of Missing renderPassIdentity
 
 ```
 VUID-VkGraphicsPipelineCreateInfo-renderPass-00xxx
@@ -291,7 +322,7 @@ Validation Error: VkRenderPass 0x... is not compatible
 
 ### Diagnosis Steps
 
-1. **Check all three cache levels** include renderPassHandle
+1. **Check all three cache levels** include renderPassIdentity
 2. **Verify includes** are present in generator .cpp files
 3. **Add logging** to see cache hits/misses:
 

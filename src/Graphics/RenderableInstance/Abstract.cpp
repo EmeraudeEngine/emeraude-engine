@@ -719,7 +719,7 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	Renderable::ProgramCacheKey
-	Abstract::buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassHandle, uint32_t layerIndex) const noexcept
+	Abstract::buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassIdentity, uint32_t layerIndex) const noexcept
 	{
 		size_t materialLayoutHash = 0;
 		uint32_t materialFlags = 0;
@@ -757,7 +757,7 @@ namespace EmEn::Graphics::RenderableInstance
 		return Renderable::ProgramCacheKey{
 			.programType = programType,
 			.renderPassType = renderPassType,
-			.renderPassHandle = renderPassHandle,
+			.renderPassIdentity = renderPassIdentity,
 			.layerIndex = layerIndex,
 			.materialLayoutHash = materialLayoutHash,
 			.materialFlags = materialFlags,
@@ -767,7 +767,8 @@ namespace EmEn::Graphics::RenderableInstance
 			.isDepthWriteDisabled = this->isDepthWriteDisabled(),
 			.isBindlessEnabled = isBindlessEnabled,
 			.isSkeletalAnimationEnabled = isSkeletalAnimationEnabled,
-			.isInstanceMotionHistory = this->isFlagEnabled(EnableInstanceMotionHistory)
+			.isInstanceMotionHistory = this->isFlagEnabled(EnableInstanceMotionHistory),
+			.isUsingInfinityView = this->isUsingInfinityView()
 		};
 	}
 
@@ -790,12 +791,12 @@ namespace EmEn::Graphics::RenderableInstance
 
 		static_assert(sizeof(VkRenderPass) == sizeof(uint64_t), "A render pass handle is the 64-bit key of the program cache.");
 
-		const auto renderPassHandle = std::bit_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
+		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 		const auto generation = m_renderable->programCacheGeneration();
 
 		/* Found ready before, for this target, its render pass and the cache as it is: nothing removed since. */
-		if ( std::ranges::any_of(m_shadowReadyTargets, [&renderTarget, renderPassHandle, generation] (const ReadyTarget & readyTarget) {
-			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassHandle == renderPassHandle && readyTarget.programCacheGeneration == generation;
+		if ( std::ranges::any_of(m_shadowReadyTargets, [&renderTarget, renderPassIdentity, generation] (const ReadyTarget & readyTarget) {
+			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassIdentity == renderPassIdentity && readyTarget.programCacheGeneration == generation;
 		}) )
 		{
 			return true;
@@ -806,7 +807,7 @@ namespace EmEn::Graphics::RenderableInstance
 
 		for ( uint32_t layerIndex = 0; layerIndex < layerCount; ++layerIndex )
 		{
-			const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::ShadowCasting, RenderPassType::SimplePass, renderPassHandle, layerIndex);
+			const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::ShadowCasting, RenderPassType::SimplePass, renderPassIdentity, layerIndex);
 
 			if ( m_renderable->findCachedProgram(renderTarget, cacheKey) == nullptr )
 			{
@@ -819,12 +820,12 @@ namespace EmEn::Graphics::RenderableInstance
 			return readyTarget.renderTarget == renderTarget.get();
 		}); readyIt != m_shadowReadyTargets.end() )
 		{
-			readyIt->renderPassHandle = renderPassHandle;
+			readyIt->renderPassIdentity = renderPassIdentity;
 			readyIt->programCacheGeneration = generation;
 		}
 		else
 		{
-			m_shadowReadyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassHandle = renderPassHandle, .programCacheGeneration = generation});
+			m_shadowReadyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassIdentity = renderPassIdentity, .programCacheGeneration = generation});
 		}
 
 		return true;
@@ -839,11 +840,11 @@ namespace EmEn::Graphics::RenderableInstance
 			return false;
 		}
 
-		const auto renderPassHandle = std::bit_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
+		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 		const auto retryCount = renderer.failedProgramsRetryCount();
 
-		return std::ranges::any_of(refusals, [&renderTarget, renderPassHandle, retryCount] (const RefusedTarget & refusedTarget) {
-			return refusedTarget.renderTarget == renderTarget.get() && refusedTarget.renderPassHandle == renderPassHandle && refusedTarget.retryCount == retryCount;
+		return std::ranges::any_of(refusals, [&renderTarget, renderPassIdentity, retryCount] (const RefusedTarget & refusedTarget) {
+			return refusedTarget.renderTarget == renderTarget.get() && refusedTarget.renderPassIdentity == renderPassIdentity && refusedTarget.retryCount == retryCount;
 		});
 	}
 
@@ -852,7 +853,7 @@ namespace EmEn::Graphics::RenderableInstance
 	{
 		const RefusedTarget refusal{
 			.renderTarget = renderTarget.get(),
-			.renderPassHandle = std::bit_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle()),
+			.renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity(),
 			.retryCount = renderer.failedProgramsRetryCount()
 		};
 
@@ -900,15 +901,15 @@ namespace EmEn::Graphics::RenderableInstance
 		/* NOTE: THIS instance's programs were made ready for this target and its CURRENT render pass (a resize recreates
 		 * it with a new handle: the programs are stale, the instance is prepared again). Not "the renderable has a
 		 * program": its cache is shared by instances whose keys differ (see the declaration). */
-		const auto renderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
+		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 
 		/* NOTE: And nothing was removed from the renderable's cache since (a cleared cache makes the instance prepare again
 		 * rather than draw with nothing): its generation, a lock-free read — the cache lookup under its lock it replaced ran
 		 * for every instance of every frame. */
 		const auto generation = m_renderable->programCacheGeneration();
 
-		return std::ranges::any_of(m_readyTargets, [&renderTarget, renderPassHandle, generation] (const ReadyTarget & readyTarget) {
-			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassHandle == renderPassHandle && readyTarget.programCacheGeneration == generation;
+		return std::ranges::any_of(m_readyTargets, [&renderTarget, renderPassIdentity, generation] (const ReadyTarget & readyTarget) {
+			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassIdentity == renderPassIdentity && readyTarget.programCacheGeneration == generation;
 		});
 	}
 
@@ -997,11 +998,11 @@ namespace EmEn::Graphics::RenderableInstance
 			}
 		}
 
-		const auto renderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
+		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 
 		for ( uint32_t layerIndex = 0; layerIndex < layerCount; ++layerIndex )
 		{
-			const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::ShadowCasting, RenderPassType::SimplePass, renderPassHandle, layerIndex);
+			const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::ShadowCasting, RenderPassType::SimplePass, renderPassIdentity, layerIndex);
 
 			/* Try to find a cached program from the Renderable. */
 			if ( m_renderable->findCachedProgram(renderTarget, cacheKey) != nullptr )
@@ -1100,14 +1101,14 @@ namespace EmEn::Graphics::RenderableInstance
 			}
 		}
 
-		const auto mainRenderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
+		const auto mainRenderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 
 		/* If the render target provides a post-process framebuffer (e.g. SwapChain),
 		 * grab-pass layers must create pipelines matching that single-sample render pass. */
 		const auto * postProcessFB = renderTarget->postProcessFramebuffer();
-		const auto postProcessRPHandle = postProcessFB != nullptr
-			? reinterpret_cast< uint64_t >(postProcessFB->renderPass()->handle())
-			: mainRenderPassHandle;
+		const auto postProcessRenderPassIdentity = postProcessFB != nullptr
+			? postProcessFB->renderPass()->cacheIdentity()
+			: mainRenderPassIdentity;
 
 		for ( const auto renderPassType : renderPassTypes )
 		{
@@ -1115,9 +1116,9 @@ namespace EmEn::Graphics::RenderableInstance
 			{
 				/* Select the correct render pass based on whether this layer uses grab pass. */
 				const bool isGrabPassLayer = postProcessFB != nullptr && m_renderable->requiresGrabPass(layerIndex);
-				const auto renderPassHandle = isGrabPassLayer ? postProcessRPHandle : mainRenderPassHandle;
+				const auto renderPassIdentity = isGrabPassLayer ? postProcessRenderPassIdentity : mainRenderPassIdentity;
 
-				const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, renderPassType, renderPassHandle, layerIndex);
+				const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, renderPassType, renderPassIdentity, layerIndex);
 
 				/* Try to find a cached program from the Renderable. */
 				if ( m_renderable->findCachedProgram(renderTarget, cacheKey) != nullptr )
@@ -1181,12 +1182,12 @@ namespace EmEn::Graphics::RenderableInstance
 			return readyTarget.renderTarget == renderTarget.get();
 		}); readyIt != m_readyTargets.end() )
 		{
-			readyIt->renderPassHandle = mainRenderPassHandle;
+			readyIt->renderPassIdentity = mainRenderPassIdentity;
 			readyIt->programCacheGeneration = programCacheGeneration;
 		}
 		else
 		{
-			m_readyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassHandle = mainRenderPassHandle, .programCacheGeneration = programCacheGeneration});
+			m_readyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassIdentity = mainRenderPassIdentity, .programCacheGeneration = programCacheGeneration});
 		}
 
 		/* NOTE: A device without the geometry stage (MoltenVK) cannot build the TBN space program: never attempted. */
@@ -1201,7 +1202,7 @@ namespace EmEn::Graphics::RenderableInstance
 
 			for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
 			{
-				const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::TBNSpace, RenderPassType::SimplePass, mainRenderPassHandle, layerIndex);
+				const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::TBNSpace, RenderPassType::SimplePass, mainRenderPassIdentity, layerIndex);
 
 				/* Try to find a cached program from the Renderable. */
 				if ( m_renderable->findCachedProgram(renderTarget, cacheKey) != nullptr )
@@ -1243,11 +1244,11 @@ namespace EmEn::Graphics::RenderableInstance
 		}
 
 		const auto layerCount = m_renderable->layerCount();
-		const auto renderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
+		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 
 		for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
 		{
-			const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::TBNSpace, RenderPassType::SimplePass, renderPassHandle, layerIndex);
+			const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::TBNSpace, RenderPassType::SimplePass, renderPassIdentity, layerIndex);
 
 			/* Try to find a cached program from the Renderable. */
 			if ( m_renderable->findCachedProgram(renderTarget, cacheKey) != nullptr )
@@ -1328,7 +1329,7 @@ namespace EmEn::Graphics::RenderableInstance
 		for ( const auto & entry : m_resolvedPrograms )
 		{
 			if ( entry.renderTargetId == renderTargetId &&
-				entry.renderPassHandle == cacheKey.renderPassHandle &&
+				entry.renderPassIdentity == cacheKey.renderPassIdentity &&
 				entry.programType == cacheKey.programType &&
 				entry.renderPassType == cacheKey.renderPassType &&
 				entry.layerIndex == cacheKey.layerIndex )
@@ -1344,7 +1345,7 @@ namespace EmEn::Graphics::RenderableInstance
 		{
 			m_resolvedPrograms.emplace_back(ResolvedProgram{
 				.renderTargetId = renderTargetId,
-				.renderPassHandle = cacheKey.renderPassHandle,
+				.renderPassIdentity = cacheKey.renderPassIdentity,
 				.programType = cacheKey.programType,
 				.renderPassType = cacheKey.renderPassType,
 				.layerIndex = cacheKey.layerIndex,
@@ -1387,8 +1388,8 @@ namespace EmEn::Graphics::RenderableInstance
 			return;
 		}
 
-		const auto renderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
-		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::ShadowCasting, RenderPassType::SimplePass, renderPassHandle, layerIndex);
+		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
+		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::ShadowCasting, RenderPassType::SimplePass, renderPassIdentity, layerIndex);
 		const auto program = this->resolveProgram(renderTarget, cacheKey);
 
 		if ( program == nullptr )
@@ -1398,7 +1399,7 @@ namespace EmEn::Graphics::RenderableInstance
 				"  Renderable  : " << m_renderable->name() << "\n"
 				"  RenderTarget: " << to_string(renderTarget->renderType()) << " (" << renderTarget->extent().width << "x" << renderTarget->extent().height << ")\n"
 				"  Layer	   : " << layerIndex << "\n"
-				"  CacheKey	: ProgramType=ShadowCasting, RPHandle=" << renderPassHandle << "\n"
+				"  CacheKey	: ProgramType=ShadowCasting, RenderPass=" << renderPassIdentity << "\n"
 				"  BrokenState : " << (this->isBroken() ? "YES (shader generation failed earlier)" : "no");
 
 			return;
@@ -1618,10 +1619,10 @@ namespace EmEn::Graphics::RenderableInstance
 		 * use the post-process render pass handle (pipelines were created for it). */
 		const auto * postProcessFB = renderTarget->postProcessFramebuffer();
 		const bool isGrabPassLayer = postProcessFB != nullptr && m_renderable->requiresGrabPass(layerIndex);
-		const auto renderPassHandle = isGrabPassLayer
-			? reinterpret_cast< uint64_t >(postProcessFB->renderPass()->handle())
-			: reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
-		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, renderPassType, renderPassHandle, layerIndex);
+		const auto renderPassIdentity = isGrabPassLayer
+			? postProcessFB->renderPass()->cacheIdentity()
+			: renderTarget->framebuffer()->renderPass()->cacheIdentity();
+		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, renderPassType, renderPassIdentity, layerIndex);
 		const auto program = this->resolveProgram(renderTarget, cacheKey);
 
 		if ( program == nullptr && traceMissing )
@@ -1635,7 +1636,7 @@ namespace EmEn::Graphics::RenderableInstance
 				"  RenderTarget: " << to_string(renderTarget->renderType()) << " (" << renderTarget->extent().width << "x" << renderTarget->extent().height << ")\n"
 				"  RenderPass  : " << to_string(renderPassType) << "\n"
 				"  Layer	   : " << layerIndex << "\n"
-				"  CacheKey	: ProgramType=Rendering, RPHandle=" << renderPassHandle << ", Lighting=" << (cacheKey.isLightingEnabled ? "yes" : "no") << ", Bindless=" << (cacheKey.isBindlessEnabled ? "yes" : "no") << "\n"
+				"  CacheKey	: ProgramType=Rendering, RenderPass=" << renderPassIdentity << ", Lighting=" << (cacheKey.isLightingEnabled ? "yes" : "no") << ", Bindless=" << (cacheKey.isBindlessEnabled ? "yes" : "no") << "\n"
 				"  BrokenState : " << (this->isBroken() ? "YES (shader generation failed earlier)" : "no");
 		}
 
@@ -2151,8 +2152,8 @@ namespace EmEn::Graphics::RenderableInstance
 			return;
 		}
 
-		const auto renderPassHandle = reinterpret_cast< uint64_t >(renderTarget->framebuffer()->renderPass()->handle());
-		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::TBNSpace, RenderPassType::SimplePass, renderPassHandle, layerIndex);
+		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
+		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::TBNSpace, RenderPassType::SimplePass, renderPassIdentity, layerIndex);
 		const auto program = this->resolveProgram(renderTarget, cacheKey);
 
 		if ( program == nullptr )

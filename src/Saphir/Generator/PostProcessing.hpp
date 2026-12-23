@@ -119,6 +119,15 @@ namespace EmEn::Saphir::Generator
 
 		private:
 
+			/** @copydoc EmEn::Saphir::Generator::Abstract::verifiesCachedPrograms()
+			 * @note The final pass asks for its program at every frame. */
+			[[nodiscard]]
+			bool
+			verifiesCachedPrograms () const noexcept override
+			{
+				return false;
+			}
+
 			/** @copydoc EmEn::Saphir::Generator::Abstract::prepareUniformSets() */
 			void
 			prepareUniformSets (SetIndexes & setIndexes) noexcept override

@@ -1338,23 +1338,23 @@ namespace EmEn::Saphir::Generator
 	{
 		ProgramKey key{ClassId};
 
-		/* 1. Render pass handle (critical for pipeline compatibility). */
+		/* 1. Render pass identity (critical for pipeline compatibility). */
 		if ( const auto * framebuffer = this->renderTarget()->framebuffer(); framebuffer != nullptr )
 		{
-			key.add(static_cast< const void * >(framebuffer->renderPass()->handle()));
+			key.add(framebuffer->renderPass()->cacheIdentity());
 		}
 
 		/* 2. Render target type (cubemap vs single layer). */
 		key.add(this->renderTarget()->isCubemap());
 
-		/* 3. Renderable identity (geometry + material combination via resource name). */
+		/* 3. Renderable identity: its geometry, its materials and its rasterization options. */
 		if ( this->isRenderableInstanceAvailable() )
 		{
 			const auto * renderable = this->getRenderable();
 
 			if ( renderable != nullptr )
 			{
-				key.add(renderable->name());
+				key.add(renderable->cacheIdentity());
 
 				/* The wind changes the vertex stage, so it changes the program; so does the flutter of the foliage layer. */
 				key.add(renderable->hasVegetationWind());
@@ -1366,6 +1366,14 @@ namespace EmEn::Saphir::Generator
 			key.add(this->isHeightfieldSurfaceEnabled());
 			key.add(this->isOceanSurfaceEnabled());
 			key.add(this->isMeshShadingSurfaceEnabled());
+		}
+
+		/* 3b. The depth states of the INSTANCE (GraphicsPipeline::configureDepthStencilState()): two instances of one
+		 * renderable can differ. The program holds its pipeline. */
+		if ( const auto * renderableInstance = this->getRenderableInstance(); renderableInstance != nullptr )
+		{
+			key.add(renderableInstance->isDepthTestDisabled());
+			key.add(renderableInstance->isDepthWriteDisabled());
 		}
 
 		/* 4. Layer index. */
@@ -1383,6 +1391,11 @@ namespace EmEn::Saphir::Generator
 		 * the previous run is served and the change never appears. Which is exactly what happened
 		 * the first time this instrument was switched on: the frame came back untouched, twice. */
 		key.add(this->debugMaterialPropertiesLane());
+
+		/* 6c. What the scene decides, and the shadow filtering settings: literals and branches of the generated source. */
+		key.add(this->isLightingRequested());
+		key.add(this->useInstanceTransformsSet());
+		m_lightGenerator.addCodegenInputs(key);
 
 		/* 7. Material layout signature to separate incompatible pipelines (e.g. Standard Refl/Refract). */
 		if ( this->materialEnabled() )

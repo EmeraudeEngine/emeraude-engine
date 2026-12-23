@@ -31,13 +31,25 @@
 
 /* STL inclusions. */
 #include <bit>
+#include <cstdint>
 #include <memory>
+
+/* Third-party inclusions. */
+#include "volk.h"
 
 /* Local inclusions for inheritances. */
 #include "AbstractDeviceDependentObject.hpp"
 
 /* Local inclusions for usages. */
+#include "CacheIdentity.hpp"
 #include "RenderSubPass.hpp"
+#include "StaticVector.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Vulkan
+{
+	class Device;
+}
 
 namespace EmEn::Vulkan
 {
@@ -164,6 +176,18 @@ namespace EmEn::Vulkan
 			}
 
 			/**
+			 * @brief Returns the identity of this render pass for a cache key, renewed by each creation on the hardware.
+			 * @note Use it instead of handle() in a key: a destroyed render pass gives its handle back to the driver.
+			 * @return uint64_t
+			 */
+			[[nodiscard]]
+			uint64_t
+			cacheIdentity () const noexcept
+			{
+				return m_cacheIdentity.value();
+			}
+
+			/**
 			 * @brief Returns the render-pass createInfo.
 			 * @return VkRenderPassCreateInfo
 			 */
@@ -251,6 +275,7 @@ namespace EmEn::Vulkan
 			bool createOnHardwareV2 () noexcept;
 
 			VkRenderPass m_handle{VK_NULL_HANDLE};
+			CacheIdentity m_cacheIdentity;
 			VkRenderPassCreateInfo m_createInfo{};
 			Base::StaticVector< VkAttachmentDescription, 8 > m_attachmentDescriptions;
 			Base::StaticVector< RenderSubPass, 4 > m_renderSubPasses;

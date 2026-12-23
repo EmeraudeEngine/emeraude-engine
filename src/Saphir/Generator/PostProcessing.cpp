@@ -365,7 +365,7 @@ namespace EmEn::Saphir::Generator
 	{
 		ProgramKey key{ClassId};
 
-		/* Render pass handle (critical for pipeline compatibility). */
+		/* Render pass identity (critical for pipeline compatibility). */
 		{
 			const auto * fb = this->pipelineFramebuffer();
 
@@ -376,19 +376,17 @@ namespace EmEn::Saphir::Generator
 
 			if ( fb != nullptr )
 			{
-				key.add(static_cast< const void * >(fb->renderPass()->handle()));
+				key.add(fb->renderPass()->cacheIdentity());
 			}
 		}
 
-		/* Include each effect instance's identity in the hash.
-		 * Using the object address guarantees uniqueness: each call to setEffectsList()
-		 * creates new shared_ptr instances, so different parameter sets always produce
-		 * different cache keys — even when the effect types are identical. */
+		/* Each effect by its identity, never by its address: this cache outlives the effects, and a freed address comes back
+		 * for another one. */
 		key.add(m_effectsList.size());
 
 		for ( const auto & effect : m_effectsList )
 		{
-			key.add(static_cast< const void * >(effect.get()));
+			key.add(effect->cacheIdentity());
 		}
 
 		/* The output's decode (an `_SRGB` target): a codegen input. */

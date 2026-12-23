@@ -30,11 +30,15 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <memory>
 #include <vector>
 
 /* Local inclusions for inheritances. */
 #include "PostProcessEffect.hpp"
+
+/* Local inclusions for usages. */
+#include "Vulkan/CacheIdentity.hpp"
 
 namespace EmEn::Saphir
 {
@@ -91,6 +95,18 @@ namespace EmEn::Graphics
 			~DirectPostProcessEffect () override = default;
 
 			/**
+			 * @brief Returns the identity of this effect for the key of the final pass's program, which outlives it.
+			 * @note A copied or assigned effect takes a new one: its parameters are literals of the generated GLSL.
+			 * @return uint64_t
+			 */
+			[[nodiscard]]
+			uint64_t
+			cacheIdentity () const noexcept
+			{
+				return m_cacheIdentity.value();
+			}
+
+			/**
 			 * @brief Says if this effect is overriding the way fragment are fetched from the color buffer.
 			 * @note Override this method to return true for the final effect.
 			 * @return bool
@@ -144,6 +160,10 @@ namespace EmEn::Graphics
 			 * @brief Constructs a direct post-process effect.
 			 */
 			DirectPostProcessEffect () noexcept = default;
+
+		private:
+
+			Vulkan::CacheIdentity m_cacheIdentity;
 	};
 
 	/**

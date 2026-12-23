@@ -1816,12 +1816,12 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @brief Builds a program cache key for this instance's current configuration.
 			 * @param programType The type of program.
 			 * @param renderPassType The render pass type.
-			 * @param renderPassHandle The Vulkan render pass handle for pipeline compatibility.
+			 * @param renderPassIdentity The render pass identity (Vulkan::RenderPass::cacheIdentity()) for pipeline compatibility.
 			 * @param layerIndex The material layer index.
 			 * @return Renderable::ProgramCacheKey
 			 */
 			[[nodiscard]]
-			Renderable::ProgramCacheKey buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassHandle, uint32_t layerIndex) const noexcept;
+			Renderable::ProgramCacheKey buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassIdentity, uint32_t layerIndex) const noexcept;
 
 			/**
 			 * @brief Returns the skeletal side of a renderable (its SkeletalDataTrait), or nullptr.
@@ -1878,7 +1878,7 @@ namespace EmEn::Graphics::RenderableInstance
 			struct ResolvedProgram final
 			{
 				uint64_t renderTargetId{0};
-				uint64_t renderPassHandle{0};
+				uint64_t renderPassIdentity{0};
 				Renderable::ProgramType programType{Renderable::ProgramType::Rendering};
 				RenderPassType renderPassType{RenderPassType::SimplePass};
 				uint32_t layerIndex{0};
@@ -1907,7 +1907,7 @@ namespace EmEn::Graphics::RenderableInstance
 			struct ReadyTarget final
 			{
 				const RenderTarget::Abstract * renderTarget{nullptr};
-				uint64_t renderPassHandle{0};
+				uint64_t renderPassIdentity{0};
 				/** @brief The renderable's program cache generation read BEFORE the programs were made ready
 				 * (Renderable::Abstract::programCacheGeneration()): a removal since makes the instance prepare again. */
 				uint32_t programCacheGeneration{0};
@@ -1918,7 +1918,7 @@ namespace EmEn::Graphics::RenderableInstance
 			struct RefusedTarget final
 			{
 				const RenderTarget::Abstract * renderTarget{nullptr};
-				uint64_t renderPassHandle{0};
+				uint64_t renderPassIdentity{0};
 				uint32_t retryCount{0};
 			};
 

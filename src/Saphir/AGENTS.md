@@ -4,7 +4,7 @@
 > [!CRITICAL]
 > **Before modifying ANY generator or cache code, READ [`docs/pipeline-caching-system.md`](../../docs/pipeline-caching-system.md) FIRST!**
 >
-> Key rule: `computeProgramCacheKey()` MUST include `renderPassHandle` as its first hash component.
+> Key rule: `computeProgramCacheKey()` MUST include the render pass's `cacheIdentity()` first, then every input of the GLSL and of the pipeline states; a Debug run reports a forgotten one.
 > Forgetting this causes Vulkan validation errors: "sample count mismatch", "format mismatch".
 
 Context for developing the Emeraude Engine automatic shader generation system.

@@ -686,10 +686,10 @@ namespace EmEn::Saphir::Generator
 		 * pays for an atomic refcount increment/decrement on top of the virtual dispatch. */
 		const auto renderTarget = this->renderTarget();
 
-		/* 1. Render pass handle (critical for pipeline compatibility). */
+		/* 1. Render pass identity (critical for pipeline compatibility). */
 		if ( const auto * framebuffer = renderTarget->framebuffer(); framebuffer != nullptr )
 		{
-			key.add(static_cast< const void * >(framebuffer->renderPass()->handle()));
+			key.add(framebuffer->renderPass()->cacheIdentity());
 		}
 
 		/* 2. Render target type (cubemap vs single layer vs CSM). */
@@ -705,7 +705,7 @@ namespace EmEn::Saphir::Generator
 
 			if ( renderable != nullptr )
 			{
-				key.add(renderable->name());
+				key.add(renderable->cacheIdentity());
 
 				/* The wind changes the vertex stage AND adds a descriptor set to the layout, so it
 				 * changes the program. The name alone would already separate a tree from anything

@@ -57,7 +57,7 @@ namespace EmEn::Graphics::Renderable
 	 * This key uniquely identifies a shader program configuration based on:
 	 * - The type of program (rendering, shadow casting, TBN debug)
 	 * - The render pass type (ambient, directional light, etc.)
-	 * - The render pass handle (for Vulkan render pass compatibility)
+	 * - The render pass identity (for Vulkan render pass compatibility)
 	 * - The material layer index
 	 * - The material codegen state (descriptor layout hash + material flag bits)
 	 * - Instance-specific flags that affect shader generation
@@ -71,8 +71,8 @@ namespace EmEn::Graphics::Renderable
 		ProgramType programType{ProgramType::Rendering};
 		/** @brief The render pass type for rendering programs. */
 		RenderPassType renderPassType{RenderPassType::SimplePass};
-		/** @brief The Vulkan render pass handle for pipeline compatibility. */
-		uint64_t renderPassHandle{0};
+		/** @brief The render pass identity (Vulkan::RenderPass::cacheIdentity()) for pipeline compatibility. */
+		uint64_t renderPassIdentity{0};
 		/** @brief The material layer index. */
 		uint32_t layerIndex{0};
 		/** @brief Hash of the material descriptor set layout to ensure pipeline compatibility. */
@@ -95,6 +95,8 @@ namespace EmEn::Graphics::Renderable
 		bool isSkeletalAnimationEnabled{false};
 		/** @brief Whether the instanced VBO carries the previous model matrix (motion history stride). */
 		bool isInstanceMotionHistory{false};
+		/** @brief Whether the instance is drawn with the infinity view (another velocity code). */
+		bool isUsingInfinityView{false};
 
 		/**
 		 * @brief Computes a hash value for this key.
@@ -113,7 +115,7 @@ namespace EmEn::Graphics::Renderable
 
 			hashCombine(static_cast< size_t >(programType));
 			hashCombine(static_cast< size_t >(renderPassType));
-			hashCombine(static_cast< size_t >(renderPassHandle));
+			hashCombine(static_cast< size_t >(renderPassIdentity));
 			hashCombine(static_cast< size_t >(layerIndex));
 			hashCombine(static_cast< size_t >(isInstancing));
 			hashCombine(static_cast< size_t >(isLightingEnabled));
@@ -124,6 +126,7 @@ namespace EmEn::Graphics::Renderable
 			hashCombine(static_cast< size_t >(isBindlessEnabled));
 			hashCombine(static_cast< size_t >(isSkeletalAnimationEnabled));
 			hashCombine(static_cast< size_t >(isInstanceMotionHistory));
+			hashCombine(static_cast< size_t >(isUsingInfinityView));
 
 			return h;
 		}
@@ -139,7 +142,7 @@ namespace EmEn::Graphics::Renderable
 		{
 			return programType == other.programType &&
 				renderPassType == other.renderPassType &&
-				renderPassHandle == other.renderPassHandle &&
+				renderPassIdentity == other.renderPassIdentity &&
 				layerIndex == other.layerIndex &&
 				isInstancing == other.isInstancing &&
 				isLightingEnabled == other.isLightingEnabled &&
@@ -149,7 +152,8 @@ namespace EmEn::Graphics::Renderable
 				materialFlags == other.materialFlags &&
 				isBindlessEnabled == other.isBindlessEnabled &&
 				isSkeletalAnimationEnabled == other.isSkeletalAnimationEnabled &&
-				isInstanceMotionHistory == other.isInstanceMotionHistory;
+				isInstanceMotionHistory == other.isInstanceMotionHistory &&
+				isUsingInfinityView == other.isUsingInfinityView;
 		}
 	};
 }

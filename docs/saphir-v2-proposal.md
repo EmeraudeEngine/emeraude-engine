@@ -48,8 +48,8 @@ legitimate use. Its defects are elsewhere:
 Other findings:
 
 - **A new kind of material needs a C++ class** implementing `Material::Interface`.
-- **The program cache key is fragile**: an input left out of it serves an old shader without any error. Audit:
-  [`todo/program-cache-key-codegen-inputs-audit.md`](todo/program-cache-key-codegen-inputs-audit.md).
+- **An input left out of the program cache key serves an old shader.** Audited on 2026-12-23: the missing inputs were
+  added, and a Debug build reports a wrong hit ([`pipeline-caching-system.md`](pipeline-caching-system.md)).
 - **The SPIR-V optimizer and validator are off** (`ShaderManager::compile()`: `disableOptimizer = true`,
   `validate = false`). Whether the optimizer helps on our drivers is unknown: an A/B decides.
 
@@ -169,7 +169,7 @@ void effect (in EffectInput i, inout vec4 color)
   only: an effect reading the depth or the normals needs more bindings.
 - Parameters need a binding too: the pass has no per-effect uniform block, and today's effects write their values as
   GLSL literals, which means a new program for each change.
-- ⚠️ The program key identifies an effect by its **object address** (`PostProcessing::computeProgramCacheKey()`). A
+- ⚠️ The program key identifies an effect by its **object** (`cacheIdentity()`, `PostProcessing::computeProgramCacheKey()`). A
   reloaded file on the same object keeps its key: the source hash must join it.
 - Several effects share one `main()`: two files defining the same function name must not collide.
 
@@ -200,7 +200,7 @@ Multi-pass effects (their own targets, history, half resolution) stay in C++ thr
 
 | # | Lot | Item | Done when |
 |---|---|---|---|
-| 1 | Program cache key audit (high) | [`program-cache-key-codegen-inputs-audit`](todo/program-cache-key-codegen-inputs-audit.md) | every input that changes the GLSL is in the key |
+| 1 | Program cache key audit | done 2026-12-23: [`pipeline-caching-system.md`](pipeline-caching-system.md) § *Identities* | every input that changes the GLSL is in the key |
 | 2 | Sources as files: resource, includer, `#line`, SPIR-V cache for raw sources, hot reload | [`saphir-shader-source-files`](todo/saphir-shader-source-files.md) | an error names the author's file and line; an edited file shows without a relaunch |
 | 3 | Effects from a file, with live parameters | [`saphir-effects-from-files`](todo/saphir-effects-from-files.md) | `BitmapMonochromeEffect` rewritten as a file, same image |
 | 4 | `surface()` materials, alpha-tested shadows and ray-tracing fallback included | [`saphir-surface-materials`](todo/saphir-surface-materials.md) | a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes |

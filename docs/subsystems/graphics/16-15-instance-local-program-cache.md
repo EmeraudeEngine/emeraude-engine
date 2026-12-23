@@ -7,7 +7,7 @@
 ### Architecture
 
 The `Renderable::Abstract` stores compiled shader programs in a `std::unordered_map` keyed
-by `ProgramCacheKey` (render pass handle + material hash). Looking up this map every draw call
+by `ProgramCacheKey` (render pass identity + material hash). Looking up this map every draw call
 was measured at 13.32% of CPU time (perf profiling).
 
 **Solution:** Each `RenderableInstance::Abstract` caches resolved programs locally:
@@ -21,7 +21,7 @@ struct ResolvedProgram {
 StaticVector< ResolvedProgram, 16 > m_resolvedPrograms;
 ```
 
-`resolveProgram(renderPassHandle, layerIndex)` checks the local cache first (linear scan of
+`resolveProgram(renderPassIdentity, layerIndex)` checks the local cache first (linear scan of
 up to 16 entries — cache-friendly). On miss, it falls back to the `Renderable`'s map (protected
 by `std::shared_mutex` for concurrent reads) and caches the result locally.
 

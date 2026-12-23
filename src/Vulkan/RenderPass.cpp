@@ -29,9 +29,13 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
+#include "CacheIdentity.hpp"
 #include "Device.hpp"
+#include "RenderSubPass.hpp"
 #include "Tracer.hpp"
 #include "Utility.hpp"
 
@@ -140,6 +144,8 @@ namespace EmEn::Vulkan
 
 			return false;
 		}
+
+		m_cacheIdentity.renew();
 
 		this->setVulkanObjectName(this->device()->handle(), VK_OBJECT_TYPE_RENDER_PASS, reinterpret_cast< uint64_t >(m_handle));
 
@@ -340,6 +346,8 @@ namespace EmEn::Vulkan
 
 			return false;
 		}
+
+		m_cacheIdentity.renew();
 
 		this->setVulkanObjectName(this->device()->handle(), VK_OBJECT_TYPE_RENDER_PASS, reinterpret_cast< uint64_t >(m_handle));
 
