@@ -252,6 +252,11 @@ were both drawn filled, and a sprite took the depth state of the first instance 
 did not change (Linux RTX 3070 Ti, Release, programs built and pipelines built, the same before and after): `city`
 8744 / 464, `sponza` 7174 / 176, `post-processor-effect-debug` then `water-world` 667 / 191, `animation-debug` then
 `relief` twice 203 / 150.
+Windows (RTX 3500 Ada) and macOS (M6), the same day: 0 wrong hit and 0 `VUID-` over six demos in Debug; `sponza` 7174 / 176 on
+Windows, 4789 / 176 on macOS (no ray-tracing lane).
+
+⚠️ `city` follows the wall clock: its counts change with the hour. On one binary, 8744 / 464 by day (street lamps out),
+8346 / 456 at night (lamps lit; Windows the same). Compare two runs of the same hour: the log says `lit` or `out`.
 
 Known gap: a shadow filtering setting changed live reaches the renderables prepared after it only
 (`Renderable::ProgramCacheKey` does not hold those settings). An A/B on one is made by relaunching.
