@@ -7321,6 +7321,18 @@ with the display's events dispatched first through an empty queue, the error rea
 > cleanly (`docs/rundb/2026-12-23-apple-m6-shutdown-while-a-capture-is-written-validation.md`). On the Windows machine that crashed, 4 of 4
 > (`docs/rundb/2026-12-23-rtx-3500-ada-shutdown-while-a-capture-is-written-validation.md`).
 
+### Fixed: a body took the density of a material still loading (2026-12-23)
+
+> **Symptom**: a cuboid or a sphere of the toolkit, on a store material that declares a `"Density"`, weighed volume × 1000 kg/m³, the
+> default. No store material of the testbed declares one: nothing showed.
+> **Mechanism**: `generateCuboidInstance()` and `generateSphereInstance()` read the density once, right after `getResource()`, which
+> answers while a pool worker reads the file. By reading, a data race on a plain `float` too.
+> **Fix**: the body keeps its solid volume and the entity computes the mass again when the material is published
+> (`BodyPhysicalProperties::setMassFromVolume()`; physics doc 20 § *The mass that follows the matter*). An authored mass wins.
+> **The lesson**: a value DERIVED from a resource is derived where the end of its load is handled, never where the resource is asked for.
+> **Proof**: a 0.5 m³ block on a material of 2417 kg/m³ stayed at 500 kg before, takes 1208.5 kg after
+> (`docs/rundb/2026-12-23-rtx-3070-ti-mass-follows-the-material-density.md`).
+
 ### A render target with nothing to render is SUSPENDED, it is not "not ready" (2026-11-14)
 
 > An imposter bake target is ready only while a job is queued; once its 20 atlases were baked (`terrain`), the renderer

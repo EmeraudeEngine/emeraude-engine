@@ -11,7 +11,7 @@
 |---|---|---|
 | mass, inertia tensor, centre of mass | `Physics::BodyPhysicalProperties` (on each component, aggregated by the entity) | the body's |
 | frontal area (`FrontalArea`, was `Surface`), drag, angular drag | `BodyPhysicalProperties` | how the AIR drags the body |
-| density | `Physics::PhysicalMaterial` (every graphics material: `Material::Interface::physicalMaterial()`) | the matter's: the toolkit's generators take mass = volume × density |
+| density | `Physics::PhysicalMaterial` (every graphics material: `Material::Interface::physicalMaterial()`) | the matter's: the mass of a generated cuboid or sphere follows it (§ The mass that follows the matter) |
 | friction, restitution, rolling resistance | `Physics::ContactProperties`, declared OPTIONALLY by a `PhysicalMaterial`, or overridden by the entity | the surface's |
 | tyre grip (2026-12-17) | `ContactProperties::tyreGrip`, same holders | the surface's, for a vehicle's TYRE only (§ The tyre grip) |
 
@@ -46,6 +46,29 @@ resistance), PhysX `PxMaterial`, Jolt `PhysicsMaterial`, Bullet's per-object fri
   (an actor's own material: `Actor::Ball`, `Battery`, `HealthPack`), `entity->setContactProperties({…})` otherwise.
 - TileWorld: `SurfaceSlot::contact` (optional) is applied as each built entity's override; without it the slot's
   material speaks (owner, 2026-12-17: kept — a per-world feel without touching the shared store materials).
+
+### The mass that follows the matter (2026-12-23, owner decisions)
+
+`BodyPhysicalProperties` holds its mass one of two ways:
+
+- **authored**: `setMass()`, `setProperties()` with a mass. Nothing computes it again;
+- **from the matter**: `setMassFromVolume(volume, density)` keeps the solid volume (`solidVolume()`), and
+  `updateMassFromDensity()` computes volume × density again. `AbstractEntity::updateEntityProperties()` calls it for each component
+  whose renderable is published, with the density of its first layer's material (the material its contact is read from).
+
+`Toolkit::generateCuboidInstance()` and `generateSphereInstance()` use the second one: a store material may still be loading on a
+pool worker. The density is the material's when it `isLoaded()`, else `PhysicalMaterial::DefaultDensity` until the load ends.
+
+- **An authored mass always wins**, even set to the value the body already has: the volume is forgotten.
+- **Without a material** the default one is drawn, and its density applies (1000 kg/m³). Until 2026-12-23 it was 1 kg/m³: a 1 m cube
+  weighed 1 kg.
+- ⚠️ **Until the load ends the mass is provisional**: a collision during that time uses it (owner decision, rather than a frozen
+  body or a scene build that waits). A body that must have its mass from its first cycle declares it.
+- ⚠️ A `setDensity()` on a material whose entities exist reaches them at their next component update only, like the contact.
+- Unreal Engine 5 computes the mass from the body's shape and the density of its physical material (its Physical Materials
+  reference); Unity's `Rigidbody.SetDensity()` computes it from the colliders when it is called (its Scripting API).
+
+Proof: `docs/rundb/2026-12-23-rtx-3070-ti-mass-follows-the-material-density.md`.
 
 ### ⚠️ Traps
 

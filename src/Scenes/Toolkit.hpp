@@ -1320,10 +1320,12 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Generates a cuboid mesh instance with computed physics properties.
 			 * @note Shortcut to Toolkit::generateRenderableInstance(). The TBN space and one texture coordinates will be enabled.
+			 * @note The mass is volume × the density of the material, provisional (PhysicalMaterial::DefaultDensity) while
+			 * the material is loading. A mass set on the component afterwards wins (BodyPhysicalProperties::setMassFromVolume()).
 			 * @tparam entity_t The type of entity, a scene node or a static entity. Default, 'StaticEntity'.
 			 * @param entityName A reference to a string.
 			 * @param size The dimension of the cuboid.
-			 * @param materialResource A material resource. Default random.
+			 * @param materialResource A material resource. Default material resource.
 			 * @param enableLighting Enable the lighting. Default true.
 			 * @return BuiltEntity< entity_t, Component::Visual >
 			 */
@@ -1345,15 +1347,14 @@ namespace EmEn::Scenes
 					return {};
 				}
 
-				const auto density = materialResource == nullptr ? 1.0F : materialResource->physicalMaterial().density();
-
-				const BodyPhysicalProperties bodyPhysicalProperties{
-					size[X] * size[Y] * size[Z] * density * SI::Kilogram< float >,
+				BodyPhysicalProperties bodyPhysicalProperties{
+					0.0F,
 					size[X] * size[Y],
 					DragCoefficient::Cube< float >,
 					Half< float >,
 					{}
 				};
+				bodyPhysicalProperties.setMassFromVolume(size[X] * size[Y] * size[Z], publishedDensity(materialResource));
 
 				return this->generateRenderableInstance< entity_t >(entityName, geometryResource, materialResource, bodyPhysicalProperties, enableLighting);
 			}
@@ -1361,10 +1362,12 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Generates a cube mesh instance with computed physics properties.
 			 * @note Shortcut to Toolkit::generateRenderableInstance(). The TBN space and one texture coordinates will be enabled.
+			 * @note The mass is volume × the density of the material, provisional (PhysicalMaterial::DefaultDensity) while
+			 * the material is loading. A mass set on the component afterwards wins (BodyPhysicalProperties::setMassFromVolume()).
 			 * @tparam entity_t The type of entity, a scene node or a static entity. Default, 'StaticEntity'.
 			 * @param entityName A reference to a string.
 			 * @param size The uniform size of the cube.
-			 * @param materialResource A material resource. Default random.
+			 * @param materialResource A material resource. Default material resource.
 			 * @param enableLighting Enable the lighting. Default true.
 			 * @return BuiltEntity< entity_t, Component::Visual >
 			 */
@@ -1379,10 +1382,12 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Generates a sphere mesh instance with computed physics properties.
 			 * @note Shortcut to Toolkit::generateRenderableInstance(). The TBN space and one texture coordinates will be enabled.
+			 * @note The mass is volume × the density of the material, provisional (PhysicalMaterial::DefaultDensity) while
+			 * the material is loading. A mass set on the component afterwards wins (BodyPhysicalProperties::setMassFromVolume()).
 			 * @tparam entity_t The type of entity, a scene node or a static entity. Default, 'StaticEntity'.
 			 * @param entityName A reference to a string.
 			 * @param radius The sphere radius, in METRES (its geometry, not a light).
-			 * @param materialResource A reference to a material smart pointer. Default nullptr.
+			 * @param materialResource A reference to a material smart pointer. Default material resource.
 			 * @param useGeodesic Use a geodesic sphere instead of a classic one. Default, 'false'.
 			 * @param enableLighting Enable the lighting. Default true.
 			 * @param quality The tessellation quality of the sphere. For classic spheres, maps to both slices and stacks. For geodesic spheres, maps to the subdivision depth. Default 16.
@@ -1409,15 +1414,14 @@ namespace EmEn::Scenes
 					return {};
 				}
 
-				const auto density = materialResource == nullptr ? 1.0F : materialResource->physicalMaterial().density();
-
-				const BodyPhysicalProperties bodyPhysicalProperties{
-					sphereVolume(radius) * density * SI::Kilogram< float >,
+				BodyPhysicalProperties bodyPhysicalProperties{
+					0.0F,
 					circleArea(radius) * SI::Meter< float >,
 					DragCoefficient::Sphere< float >,
 					Half< float >,
 					{}
 				};
+				bodyPhysicalProperties.setMassFromVolume(sphereVolume(radius), publishedDensity(materialResource));
 
 				auto entity = this->generateRenderableInstance< entity_t >(entityName, geometryResource, materialResource, bodyPhysicalProperties, enableLighting);
 
@@ -1582,6 +1586,22 @@ namespace EmEn::Scenes
 			 */
 			[[nodiscard]]
 			float viewDistanceSetting () const noexcept;
+
+			/**
+			 * @brief Returns the density of a material already loaded, else the provisional one
+			 * (PhysicalMaterial::DefaultDensity).
+			 * @note The worker that loads a store material writes its density: it is read after the publication only. The
+			 * entity computes the mass again once the material is there (BodyPhysicalProperties::setMassFromVolume()).
+			 * @param materialResource A reference to a material smart pointer. May be null: the default material.
+			 * @return float kg/m³.
+			 */
+			[[nodiscard]]
+			static
+			float
+			publishedDensity (const std::shared_ptr< Graphics::Material::Interface > & materialResource) noexcept
+			{
+				return materialResource != nullptr && materialResource->isLoaded() ? materialResource->physicalMaterial().density() : Physics::PhysicalMaterial::DefaultDensity;
+			}
 
 			/* Flag names. */
 			static constexpr auto Debug{0UL};

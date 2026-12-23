@@ -609,6 +609,10 @@ The contract:
    - `Scene::groundContactProperties()`: every physics step;
    - `Scene::checkRenderableInstanceForRendering()`: the rendering thread, for a target a material may sample (a probe).
 
+   The toolkit's generators read a MATERIAL before any renderable exists, for its density: they test its `isLoaded()` (an atomic
+   stored last), and the entity computes the mass again once the mesh is published (physics doc 20 § *The mass that follows the
+   matter*).
+
    The other readers work on an instance ready to render, so on a published renderable: `setReadyForInstantiation(false)`
    is called at the start of a load, never after its publication. A new reader tests the flag, or says why it need not.
 

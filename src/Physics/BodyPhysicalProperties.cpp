@@ -48,7 +48,7 @@ namespace EmEn::Physics
 	using namespace Base::Math;
 
 	bool
-	BodyPhysicalProperties::setMass (float value, bool fireEvents) noexcept
+	BodyPhysicalProperties::writeMass (float value) noexcept
 	{
 		if ( !std::isfinite(value) || value < 0.0F )
 		{
@@ -67,6 +67,23 @@ namespace EmEn::Physics
 		 * goes through here. */
 		m_inverseMass = m_mass > 0.0F ? 1.0F / m_mass : 0.0F;
 
+		return true;
+	}
+
+	bool
+	BodyPhysicalProperties::setMass (float value, bool fireEvents) noexcept
+	{
+		/* An accepted value is the author's, the current one included: it follows no material any more. */
+		if ( std::isfinite(value) && value >= 0.0F )
+		{
+			m_solidVolume.reset();
+		}
+
+		if ( !this->writeMass(value) )
+		{
+			return false;
+		}
+
 		if ( fireEvents )
 		{
 			this->notify(MassChanged, m_mass);
@@ -74,6 +91,50 @@ namespace EmEn::Physics
 		}
 
 		return true;
+	}
+
+	bool
+	BodyPhysicalProperties::setMassFromVolume (float volume, float density, bool fireEvents) noexcept
+	{
+		if ( !std::isfinite(volume) || volume < 0.0F || !std::isfinite(density) || density <= 0.0F )
+		{
+			TraceWarning{ClassId} << "A mass needs a finite volume >= 0 and a finite density > 0 (volume " << volume << ", density " << density << " refused) !";
+
+			return false;
+		}
+
+		m_solidVolume = volume;
+
+		if ( !this->updateMassFromDensity(density) )
+		{
+			return false;
+		}
+
+		if ( fireEvents )
+		{
+			this->notify(MassChanged, m_mass);
+			this->notify(PropertiesChanged);
+		}
+
+		return true;
+	}
+
+	bool
+	BodyPhysicalProperties::updateMassFromDensity (float density) noexcept
+	{
+		if ( !m_solidVolume.has_value() )
+		{
+			return false;
+		}
+
+		if ( !std::isfinite(density) || density <= 0.0F )
+		{
+			TraceWarning{ClassId} << "The density must be finite and positive (" << density << " refused) !";
+
+			return false;
+		}
+
+		return this->writeMass(m_solidVolume.value() * density);
 	}
 
 	bool
@@ -285,6 +346,7 @@ namespace EmEn::Physics
 		}
 
 		m_mass += other.m_mass;
+		m_solidVolume.reset();
 		/* The setMass() rule: a null mass has a null inverse (two massless bodies made 1/0 = +inf). */
 		m_inverseMass = m_mass > 0.0F ? 1.0F / m_mass : 0.0F;
 		m_frontalArea = std::max(other.m_frontalArea, m_frontalArea);

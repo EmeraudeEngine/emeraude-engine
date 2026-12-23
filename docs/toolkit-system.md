@@ -92,7 +92,8 @@ All mesh generators automatically:
 - Create geometry via `Geometry::ResourceGenerator` (with TBN + UV enabled)
 - Create a `SimpleMeshResource` or `MeshResource` (depending on sub-geometry count)
 - Attach a `Component::Visual` with lighting enabled by default
-- Compute `BodyPhysicalProperties` from geometry dimensions and material density
+- Cuboids and spheres only: compute `BodyPhysicalProperties` from the dimensions and the material's density, computed again when a
+  material still loading is ready; a mass set afterwards wins (`docs/subsystems/physics/20-physical-material-and-contact.md`)
 
 ### Cameras
 

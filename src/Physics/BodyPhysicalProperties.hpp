@@ -151,11 +151,45 @@ namespace EmEn::Physics
 
 			/**
 			 * @brief Sets the mass of the body.
+			 * @note An authored mass wins: the body no longer follows the density of its material (setMassFromVolume()),
+			 * even when the value is the one it already had.
 			 * @param value The mass in kilograms, finite and non-negative (else refused with a warning).
 			 * @param fireEvents Controls whether event are fired or not when setting the property. Default true.
 			 * @return bool
 			 */
 			bool setMass (float value, bool fireEvents = true) noexcept;
+
+			/**
+			 * @brief Makes the mass FOLLOW the matter: solid volume × density, now and each time the density is told
+			 * again (updateMassFromDensity()).
+			 * @note For a body built while its material may still be loading: the density given here is provisional, the
+			 * entity tells the material's own once it is published (AbstractEntity::updateEntityProperties()). An authored
+			 * mass (setMass(), setProperties() with a mass) ends it.
+			 * @param volume The volume of matter in cubic metres, finite and non-negative (else refused with a warning).
+			 * @param density The density in kg/m³, finite and positive (else refused with a warning).
+			 * @param fireEvents Controls whether event are fired or not when setting the property. Default true.
+			 * @return bool Whether the mass changed.
+			 */
+			bool setMassFromVolume (float volume, float density, bool fireEvents = true) noexcept;
+
+			/**
+			 * @brief Computes the mass again from the solid volume, when the mass follows the matter.
+			 * @note Does nothing on an authored mass. Never notifies: the caller is the entity deriving its own properties.
+			 * @param density The density in kg/m³, finite and positive (else refused with a warning).
+			 * @return bool Whether the mass changed.
+			 */
+			bool updateMassFromDensity (float density) noexcept;
+
+			/**
+			 * @brief Returns the volume of matter the mass follows, or nothing when the mass is authored.
+			 * @return const std::optional< float > & Cubic metres.
+			 */
+			[[nodiscard]]
+			const std::optional< float > &
+			solidVolume () const noexcept
+			{
+				return m_solidVolume;
+			}
 
 			/**
 			 * @brief Returns the mass of the body in kilograms.
@@ -334,14 +368,20 @@ namespace EmEn::Physics
 			bool setProperties (const Json::Value & data) noexcept;
 
 			/**
-			 * @brief Sets physical properties at once from another one, its explicit centre of mass included.
+			 * @brief Sets physical properties at once from another one, its explicit centre of mass and the solid volume
+			 * its mass follows included.
 			 * @param other A reference to another properties.
 			 * @return bool
 			 */
 			bool
 			setProperties (const BodyPhysicalProperties & other) noexcept
 			{
+				/* NOTE: Read first (other may be this object) and written last: an authored mass forgets the volume. */
+				const auto solidVolume = other.m_solidVolume;
+
 				auto changes = this->setProperties(other.m_mass, other.m_frontalArea, other.m_dragCoefficient, other.m_angularDragCoefficient, other.m_inertiaTensor);
+
+				m_solidVolume = solidVolume;
 
 				if ( other.m_centerOfMass.has_value() ? this->setCenterOfMass(other.m_centerOfMass.value()) : this->resetCenterOfMass() )
 				{
@@ -355,7 +395,7 @@ namespace EmEn::Physics
 			 * @brief Merges physical properties. Mass will be summed, the bigger frontal area will be kept and the drag coefficients will be averaged.
 			 * @note Two explicit inertia tensors are summed (exact for a common centre of mass); one explicit tensor
 			 * is kept; none stays derived. Two explicit centres of mass are averaged by mass; one is kept; none stays the
-			 * shape's.
+			 * shape's. The summed mass is authored: it follows no material any more.
 			 * @warning  This is an approximation method.
 			 * @note This method do not trigger any notification.
 			 * @param other A reference to PhysicalProperties.
@@ -373,9 +413,17 @@ namespace EmEn::Physics
 				m_angularDragCoefficient = DefaultAngularDragCoefficient;
 				m_inertiaTensor.reset();
 				m_centerOfMass.reset();
+				m_solidVolume.reset();
 			}
 
 		private:
+
+			/**
+			 * @brief Writes the mass and its inverse, without touching the solid volume.
+			 * @param value The mass in kilograms (checked: finite, non-negative).
+			 * @return bool Whether the mass changed. False (and a warning) when refused.
+			 */
+			bool writeMass (float value) noexcept;
 
 			/**
 			 * @brief STL streams printable object.
@@ -394,6 +442,8 @@ namespace EmEn::Physics
 			std::optional< Base::Math::Matrix< 3, float > > m_inertiaTensor;
 			/** Nothing = the collision shape's centroid. */
 			std::optional< Base::Math::Vector< 3, float > > m_centerOfMass;
+			/** Nothing = the mass is authored; else the volume (m³) it is computed from (setMassFromVolume()). */
+			std::optional< float > m_solidVolume;
 	};
 
 	/**

@@ -193,6 +193,29 @@ namespace EmEn::Scenes
 
 			return renderable->material(0);
 		}
+
+		/**
+		 * @brief Computes the mass of a component again when it follows the matter it is drawn with
+		 * (Physics::BodyPhysicalProperties::setMassFromVolume()).
+		 * @note Nothing until the renderable is published: the mass stays provisional, and the end of the load derives
+		 * the entity again. Silent: the entity is deriving its properties.
+		 * @param component A reference to the component.
+		 */
+		void
+		settleMassFromMaterial (Component::Abstract & component) noexcept
+		{
+			auto & properties = component.bodyPhysicalProperties();
+
+			if ( !properties.solidVolume().has_value() )
+			{
+				return;
+			}
+
+			if ( const auto * material = surfaceMaterialOf(component); material != nullptr )
+			{
+				properties.updateMassFromDensity(material->physicalMaterial().density());
+			}
+		}
 	}
 
 	bool
@@ -284,7 +307,9 @@ namespace EmEn::Scenes
 					}
 				}
 
-				/* Gets physical properties of a component. */
+				/* Gets physical properties of a component, its mass first brought up to its material's density. */
+				settleMassFromMaterial(*component);
+
 				if ( const auto & physicalProperties = component->bodyPhysicalProperties(); !physicalProperties.isMassNull() )
 				{
 					frontalArea += physicalProperties.frontalArea();
