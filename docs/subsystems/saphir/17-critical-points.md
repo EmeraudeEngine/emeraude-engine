@@ -21,5 +21,5 @@
 - An optimisation pass keeps the generated GLSL byte-identical and never touches program-cache keys. Validate with a
   pixel diff against a reference capture; differences of a few LSB on a handful of pixels are the capture's temporal
   noise, not a change.
-- clang-tidy over `src/Saphir/` mostly reports included emeraude-base headers (`HeaderFilterRegex: 'src/.*'`):
+- clang-tidy over `src/Saphir/` mostly reports included emeraude-base headers (`HeaderFilterRegex: 'src[\\/].*'`):
   filter the output on `/src/Saphir/`.

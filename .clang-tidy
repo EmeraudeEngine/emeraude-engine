@@ -30,7 +30,8 @@ Checks: >
   -readability-trailing-comma,
   -clang-diagnostic-unreachable-code
 WarningsAsErrors: '*'
-HeaderFilterRegex: 'src/.*'
+# NOTE: Both separators: on Windows a header is spelled <root>\src\UI/Name.hpp, and 'src/.*' hid its findings.
+HeaderFilterRegex: 'src[\\/].*'
 FormatStyle: file
 ExtraArgs:
   - '-Wno-unknown-warning-option'
