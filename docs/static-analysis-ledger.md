@@ -799,6 +799,10 @@ python3 <projet-alpha>/tools/iwyu-apply.py . <touched list> pass.txt guard.txt
 Then the forward declarations it prints (in the file's `/* Forward declarations. */` block), a build of the three
 cascades (GCC Release and Debug, clang with `-Wdocumentation`), and a second IWYU pass: it must converge.
 
+⚠️ **2026-12-23 — `--check_also` takes the path as the include search spells it**: through projet-alpha's `dependencies/` links, not the real path.
+Given the real path, IWYU judges nothing and says nothing: the gate reported 0 for every engine header touched without its `.cpp`. Fixed in the
+gate; 224 engine headers are not IWYU-clean (cleaned when a lot touches them).
+
 ⚠️ **Traps met on the first lot (2026-10-19):**
 - `vpx/vpx_integer.h` only includes `<stdint.h>`: mapped to `"vpx/vpx_encoder.h"`, it sent EVERY integer type to
   libvpx (`AnimationClipResource.hpp` asked for the video encoder). Mapped to `<cstdint>`.
