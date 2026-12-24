@@ -138,7 +138,7 @@ namespace EmEn::MCPRelay
 				{
 					if ( m_hasData && !m_dropEvent )
 					{
-						m_handler(std::move(m_data));
+						m_handler(std::exchange(m_data, std::string{}));
 					}
 
 					m_data.clear();

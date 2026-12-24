@@ -130,7 +130,7 @@ namespace EmEn::MCPRelay
 		m_serverEndpoint{serverEndpointOf(endpoint)},
 		m_requestBytes{requestBytesOf(endpoint, request)},
 		m_parser{limitsFor(request.maxBodyBytes)},
-		m_handlers{std::move(handlers)},
+		m_handlers{std::make_shared< ExchangeHandlers >(std::move(handlers))},
 		m_idleTimeout{request.idleTimeout}
 	{
 
@@ -274,15 +274,24 @@ namespace EmEn::MCPRelay
 	void
 	Exchange::deliver (Network::HTTPResponseParser::Result result) noexcept
 	{
+		/* NOTE: a handler may end this exchange (the client is gone: Relay::stop() cancels it). finish() then lets the
+		 * handlers go: held here, the running one and the decoder it feeds are not destroyed under its feet. */
+		const auto handlers = m_handlers;
+
+		if ( handlers == nullptr )
+		{
+			return;
+		}
+
 		if ( !m_headersDelivered && m_parser.headersComplete() )
 		{
 			m_headersDelivered = true;
 
-			if ( m_handlers.onHeaders )
+			if ( handlers->onHeaders )
 			{
 				const auto & response = m_parser.response();
 
-				m_handlers.onHeaders(response.codeResponse(), response.value("content-type"));
+				handlers->onHeaders(response.codeResponse(), response.value("content-type"));
 			}
 		}
 
@@ -295,12 +304,13 @@ namespace EmEn::MCPRelay
 		{
 			const auto chunk = std::exchange(body, std::string{});
 
-			if ( m_handlers.onBody )
+			if ( handlers->onBody )
 			{
-				m_handlers.onBody(chunk);
+				handlers->onBody(chunk);
 			}
 		}
 
+		/* cppcheck-suppress knownConditionTrueFalse ; onBody() may have ended this exchange (Relay::stop()). */
 		if ( m_finished )
 		{
 			return;
@@ -357,15 +367,9 @@ namespace EmEn::MCPRelay
 		m_socket.close(ec);
 
 		/* NOTE: the handler may drop the owner's last reference: the pending completions still hold this exchange. */
-		if ( auto onEnd = std::move(m_handlers.onEnd); onEnd )
+		if ( const auto handlers = std::exchange(m_handlers, nullptr); handlers != nullptr && handlers->onEnd )
 		{
-			m_handlers = {};
-
-			onEnd(end);
-		}
-		else
-		{
-			m_handlers = {};
+			handlers->onEnd(end);
 		}
 	}
 }

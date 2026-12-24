@@ -59,7 +59,12 @@ is given as an absolute path at registration (owner decision 2026-12-12: no sear
   and kept away until the file changes.
 - **Threads**: ONE io thread runs everything (`Relay::run()`); the stdin reader only posts lines to it. Every handler
   that captures `this` is queued in the `io_context`, declared first (destroyed last), so none runs after `run()`
-  returned. The relay exits 0 when stdin closes.
+  returned. The relay exits 0 when stdin closes, 1 when the client closed stdout.
+- **A handler may end its own exchange**: `Relay::sendText()` on a closed stdout calls `stop()`, which cancels the
+  exchange whose event is being written. `Exchange::deliver()` therefore holds the handlers while it calls them;
+  `finish()` only lets go of its own reference. ⚠️ Until 2026-12-24 `finish()` destroyed them at once: the running
+  handler, its state and the `SSEDecoder` still on the stack (heap-use-after-free in `SSEDecoder::endLine()`, by an
+  event of the presence stream as by an event-stream answer).
 
 ⚠️ **Nothing may reach stdout but protocol messages**: the base's default log sink writes Debug / Info / Success to
 STDOUT (base `docs/caution-points.md`); `main()` installs a stderr sink (`sendLogsToStandardError()`) before anything
@@ -190,7 +195,7 @@ for that proof alone.
 
 ### Verified on Linux (2026-12-12, worktree build on engine add89865 / base 0ad1ea0)
 
-- **Relay, mock bench**: `tools/mcp-relay-bench.py --relay <binary>`, 26 / 26 at the time (28 cases since 2026-12-13) (away answers, parse error, batch,
+- **Relay, mock bench**: `tools/mcp-relay-bench.py --relay <binary>`, 26 / 26 at the time (28 cases since 2026-12-13, 29 since 2026-12-24) (away answers, parse error, batch,
   notification, non-loopback refused, appearance + `list_changed`, byte-for-byte relaying, negotiated version header,
   modern base64 `Mcp-Name`, an SSE answer on one line, a crash mid-call, a stale token, a restart with a new token, exit
   0 within 2 s when stdin closes); 8 parallel runs, 8 / 8.
@@ -236,6 +241,9 @@ The user installed both from the application's page (a Release build of engine `
 - macOS and Windows (2026-12-13, peers, engine `c4d0ec72`): builds 0 warning (Windows Release and Debug), mock bench
   28 / 28 on both (the silent server ruled away at 2.0 s), real bench on a window-less test instance 3 × 3 / 3 (307
   tools), 0 `VUID-`.
+- The client closing stdout during an event (2026-12-24, Linux): the mock bench 29 / 29 with the AddressSanitizer and the
+  Release relays; the former relay fails the new case under AddressSanitizer (28 / 29). Without AddressSanitizer that case
+  only checks the exit code. macOS and Windows not run yet.
 - Still unverified: Claude Desktop actually starting the relay and listing the tools.
 
 ### Verified on macOS and Windows (2026-12-12, peer sessions)

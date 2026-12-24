@@ -82,7 +82,9 @@ namespace EmEn::MCPRelay
 
 	/**
 	 * @brief The handlers of an exchange, all called on the io_context's thread.
-	 * @note onEnd is called exactly once, last; onHeaders at most once, before any onBody.
+	 * @note onEnd is called exactly once, the last to START; onHeaders at most once, before any onBody.
+	 * @note A handler may cancel its own exchange: onEnd then runs inside it, and the handlers (with what they hold) live
+	 * until the calling one returned.
 	 */
 	struct ExchangeHandlers final
 	{
@@ -172,7 +174,8 @@ namespace EmEn::MCPRelay
 			asio::ip::tcp::endpoint m_serverEndpoint;
 			std::string m_requestBytes;
 			Base::Network::HTTPResponseParser m_parser;
-			ExchangeHandlers m_handlers;
+			/* Shared with deliver() while it calls a handler; empty once the exchange ended. */
+			std::shared_ptr< ExchangeHandlers > m_handlers;
 			std::array< char, ReadChunkSize > m_buffer{};
 			std::chrono::milliseconds m_idleTimeout;
 			bool m_connected{false};

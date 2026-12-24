@@ -732,8 +732,7 @@ namespace EmEn::MCPRelay
 		m_firstVerdictTimer.cancel();
 
 		/* NOTE: moved out first: a held line may lead to a stop, which must not find the container being iterated. */
-		const auto earlyLines = std::move(m_earlyLines);
-		m_earlyLines.clear();
+		const auto earlyLines = std::exchange(m_earlyLines, {});
 
 		for ( const auto & [line, tooLong] : earlyLines )
 		{
