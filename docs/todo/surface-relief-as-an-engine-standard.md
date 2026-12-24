@@ -51,6 +51,34 @@ once, then the distance decides:
   distance is a quality setting, with a default per class of device, and never a constant written in a material.
 - The technique chosen is said once in the log, and can be forced for one run, to compare them on one machine.
 
+### One quality slider, in pixels (owner, 2026-12-24)
+
+"il faudra aussi une règlette uniforme de qualité selon la distance et automatiquement selon la résolution".
+
+- ONE setting for the relief, the same meaning for every technique and every material: the size a triangle of the relief may
+  have ON THE SCREEN, in pixels. The distance and the resolution then follow by themselves: the engine derives the
+  subdivision, and the distance where the geometry stops (where the relief itself falls under about a pixel) from the height
+  of the render target, the field of view and the depth of the relief.
+- DECIDED (owner, 2026-12-24): the thresholds between the techniques are sizes on the screen too, never metres. "si on fait un
+  rendu sur une carte postale, la logique de mètres n'est pas pertinente, ça doit être une distance fonction de la résolution
+  qui donne l'échelle de passage aux différentes techniques de relief". The measure is the depth of the relief in pixels,
+  `depth × lines / (2 × tan(fov / 2) × distance)`: geometry above a first threshold, parallax down to a second one, the normal
+  map below. A material gives the depth of its relief and no distance: `ParallaxHandover`, in metres, goes away, and
+  the default fade of the parallax (8 to 18 m) with it.
+  Example, 14 mm of relief, 53° of vertical field of view: 1 pixel deep at 23 m on 1620 lines, 10 m on 720, 4 m on 300.
+- The engine turns the thresholds into METRES for the resolution, the field of view and the material ("la résolution doit donner
+  une distance en mètre pertinente", owner, 2026-12-24): that is the distance the shaders use and the log says.
+- The lines are those of the target being drawn (a reflection, a thumbnail, a capture), not those of the window.
+- Today the density is a constant ANGLE (4 mm of quad per metre of distance, `MeshShadingSurfaceDetail`), blind to the
+  resolution: about 5 pixels per quad at 1620 lines, so about 2 at 720, triangles paid for and not seen. The handover distances
+  are metres written in the material, blind to both.
+- The parallax takes the same setting: its layer count and its fade follow the size of the relief on the screen.
+- A cap in triangles or in milliseconds stays, for a slow GPU at a high resolution.
+- ⚠️ A shadow map subdivides for the main camera, never for the size of the map.
+
+Unreal Engine 5: Nanite aims at a triangle size in pixels (`r.Nanite.MaxPixelsPerEdge`), its tessellation at a dicing rate in
+pixels. Same principle.
+
 Open point, to decide on a measurement: with the geometry pushed to 10 or 15 m, is the parallax still needed on a device with
 mesh shaders? Without it: two techniques instead of three, one handover less.
 
