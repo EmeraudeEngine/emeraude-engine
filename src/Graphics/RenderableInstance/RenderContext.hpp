@@ -88,7 +88,7 @@ namespace EmEn::Graphics::RenderableInstance
 		 * When true, the rendering uses Vulkan multiview extension where:
 		 * - All 6 cubemap faces are rendered in a single pass
 		 * - View/Projection matrices are stored in a UBO array indexed by gl_ViewIndex
-		 * - Push constants only need to provide the Model matrix (Unique) or nothing (Multiple)
+		 * - Push constants only need to provide the Model matrix and the frame index (Unique) or the frame index alone (Multiple)
 		 */
 		bool isCubemap{false};
 

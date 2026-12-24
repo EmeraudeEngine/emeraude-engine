@@ -159,7 +159,7 @@ files:
 
 Blocks that carry the jitter: instanced (advanced/billboard → V, classic → VP) and the
 non-instanced InstanceTransforms paths (advanced → V, classic → VP). Blocks that do NOT:
-cubemap/CSM (nothing is pushed for them), the MVP fallback and the 132 B advanced
+cubemap/CSM (no jitter is pushed for them; the frame index is, `Multiple::pushFrameIndexAlone()`), the MVP fallback and the 132 B advanced
 fallback. Those last two bake the jitter into their CPU-computed matrix instead — legal
 **only** because none of them outputs a velocity (the 132 B fallback simply rasterizes
 unjittered: no room for the member, assumed limit).

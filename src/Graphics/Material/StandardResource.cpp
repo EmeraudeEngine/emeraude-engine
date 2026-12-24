@@ -4014,23 +4014,25 @@ namespace EmEn::Graphics::Material
 				return false;
 			}
 
-			/* If any texture component uses volumetric textures (e.g., AnimatedTexture2D)
-			 * and the geometry only has 2D UVs, add the 3D coordinate fallback. */
-			if ( !this->primaryTextureCoordinatesUses3D() )
+			/* Each texture samples with its own variable (textCoords()): the 3D coordinates for a flipbook or a volume
+			 * texture, the 2D ones for any other. The material's primary variable was requested above; the other one is
+			 * requested here when a texture reads it, and only then (an animated albedo under a 2D normal map, a 2D albedo
+			 * under an animated one). The vertex stage passes the geometry's 3D coordinates through or builds
+			 * (UV, frame index) (AbstractVertexStage::synthesizeVertexTextureCoordinates()). */
+			const bool primaryIs3D = this->primaryTextureCoordinatesUses3D();
+
+			for (const auto & component : m_components | std::views::values)
 			{
-				for (const auto & component : m_components | std::views::values)
+				const auto * texture = component->asTexture();
+
+				if ( texture != nullptr && texture->isVolumetricTexture() != primaryIs3D )
 				{
-					const auto * texture = component->asTexture();
-
-					if ( texture != nullptr && texture->isVolumetricTexture() )
+					if ( !vertexShader.requestSynthesizeInstruction(primaryIs3D ? ShaderVariable::Primary2DTextureCoordinates : ShaderVariable::Primary3DTextureCoordinates) )
 					{
-						if ( !addVolumetricTextureFallback(generator, vertexShader, *geometry) )
-						{
-							return false;
-						}
-
-						break;
+						return false;
 					}
+
+					break;
 				}
 			}
 		}

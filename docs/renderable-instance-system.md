@@ -273,7 +273,7 @@ render(readStateIndex, renderTarget, lightEmitter, renderPassType,
     7. For each SetType the SEALED layout declares (program->setIndexes()), bind its
        descriptor set at the DECLARED index — PerView, PerSceneTransforms, PerLight,
        PerModel (skinning), PerModelLayer (material), PerBindless
-    8. commandBuffer.draw(geometry, layerIndex/frameIndex, instanceCount)
+    8. commandBuffer.draw(geometry, layerIndex, instanceCount)
 }
 ```
 
@@ -316,10 +316,22 @@ Every pass of a frame — the shadow maps, the colour passes — therefore draws
 a value the logic thread is writing (scenes doc 12 § *Plain state shared by the logic and rendering threads*; the time
 was one plain member written by one thread and read by the other until 2026-11-16).
 
+**The frame index travels in the push constants, never in the draw** (2026-12-24). It is the member every matrix block
+ends its matrices with (`Saphir::Generator::Abstract::declareMatrixPushConstantBlock()`), written by EVERY push of
+`Unique` and `Multiple`, the depth-only passes and the cubemaps included; the vertex stage builds the texture array's
+coordinates from it, `vec3(uv, frameIndex)` (`Saphir::AbstractVertexStage::synthesizeVertexTextureCoordinates()`). The
+sub-geometry argument of a draw is the material LAYER:
+
 ```cpp
-// The frame index of the layer being drawn, at the animation time of the frame's render state.
-commandBuffer.draw(*geometry, this->frameIndexFor(passContext, pushContext), drawnInstances);
+// The layer's frame, at the animation time of the frame's render state: pushed after the matrix.
+buffer[Matrix4Alignment] = static_cast< float >(this->frameIndexFor(passContext, pushContext));
+// The draw names a layer, never a frame.
+commandBuffer.draw(*geometry, pushContext.layerIndex, drawnInstances);
 ```
+
+⚠️ Until 2026-12-24 an animated SPRITE was the exception: its geometry baked one quad group per frame slot (120) and
+its draw selected the group. The ray-traced lane traced the 120 of them (`caution-points.md` § *Every sub-geometry of a
+renderable is TRACED*). A sprite is one quad now, animated like any other renderable.
 
 ## Lifecycle and Notifications
 
@@ -375,13 +387,13 @@ the render thread.
 #### Cubemap Rendering Mode
 
 When `passContext.isCubemap` is true:
-- Only pushes the Model matrix (M)
+- Pushes the Model matrix (M), then the frame index
 - View/Projection matrices are in a UBO indexed by `gl_ViewIndex`
 - Enables multiview rendering for all 6 cubemap faces in a single pass
 
 ```cpp
-// Classic 2D: Push MVP (or V + M for advanced)
-// Cubemap: Push only M (VP in UBO[gl_ViewIndex])
+// Classic 2D: Push MVP (or V + M for advanced), then the frame index
+// Cubemap: Push M, then the frame index (VP in UBO[gl_ViewIndex])
 ```
 
 ### RenderableInstance::Multiple
@@ -416,14 +428,14 @@ updateVideoMemory();
 #### Cubemap Rendering Mode
 
 When `passContext.isCubemap` is true:
-- No push constants are needed at all
+- No matrix is pushed: the frame index alone, at its place in the instanced block (`pushFrameIndexAlone()`)
 - Model matrices are already in the VBO (per-instance data)
 - View/Projection matrices are in a UBO indexed by `gl_ViewIndex`
 - Most efficient path for GPU instancing with cubemap multiview
 
 ```cpp
-// Classic 2D: Push VP (Model in VBO)
-// Cubemap: Push nothing (Model in VBO, VP in UBO[gl_ViewIndex])
+// Classic 2D: Push VP + jitter + frame index (Model in VBO)
+// Cubemap: Push the frame index alone (Model in VBO, VP in UBO[gl_ViewIndex])
 ```
 
 ## Transformation Matrix
@@ -504,8 +516,8 @@ The RenderableInstance system supports cubemap multiview rendering through the `
 1. **RenderTarget detection**: `renderTarget->isCubemap()` returns true for cubemap targets
 2. **Context propagation**: `passContext.isCubemap` is set based on render target type
 3. **Push constant adaptation**:
-   - `Unique`: Pushes only Model matrix (VP in UBO)
-   - `Multiple`: Pushes nothing (Model in VBO, VP in UBO)
+   - `Unique`: Pushes the Model matrix, then the frame index (VP in UBO)
+   - `Multiple`: Pushes the frame index alone (Model in VBO, VP in UBO)
 4. **Shader access**: `gl_ViewIndex` (0-5) selects the appropriate face's VP matrix
 
 ### Matrix Distribution
@@ -522,9 +534,9 @@ The push constant layout must match between CPU (`pushMatricesForRendering()`) a
 
 | Mode | CPU Pushes | Shader Expects |
 |------|------------|----------------|
-| Standard MVP | `modelViewProjectionMatrix` (64 bytes) | `mat4 modelViewProjectionMatrix` |
-| Advanced | `viewMatrix` + `modelMatrix` (128 bytes) | `mat4 viewMatrix; mat4 modelMatrix` |
-| Cubemap | `modelMatrix` only (64 bytes) | `mat4 modelMatrix` |
+| Standard MVP | `modelViewProjectionMatrix` + `frameIndex` (68 bytes) | `mat4 modelViewProjectionMatrix; float frameIndex` |
+| Advanced | `viewMatrix` + `modelMatrix` + `frameIndex` (132 bytes) | `mat4 viewMatrix; mat4 modelMatrix; float frameIndex` |
+| Cubemap | `modelMatrix` + `frameIndex` (68 bytes) | `mat4 modelMatrix; float frameIndex` |
 
 **Files involved:**
 - CPU: `RenderableInstance/Unique.cpp:pushMatricesForRendering()`

@@ -20,6 +20,32 @@ What stays VertexShader-only on purpose: `FragmentShader`/`GeometryShader`/`Tess
 `VertexBufferFormatManager::getVertexBufferFormat()` (only a vertex shader has vertex attributes) and
 `Program::vertexShader()`.
 
+### 3D primary texture coordinates have ONE rule — `synthesizeVertexTextureCoordinates()` (2026-12-24)
+
+A request for `sv3DTexCoord0` (`requestSynthesizeInstruction(ShaderVariable::Primary3DTextureCoordinates)`) is answered
+by the stage, the same way in every pass and for every material class (owner decision):
+
+| The surface | `sv3DTexCoord0` |
+|---|---|
+| its geometry carries 3D primary coordinates (`Geometry::Enable3DPrimaryTextureCoordinates`) | the attribute, passed through |
+| a renderable's geometry with 2D UVs | `vec3(<2D attribute>, <matrix push constants>.frameIndex)` |
+| a synthesized surface (heightfield, ocean: no UV attribute) | `vec3(hfTextureCoordinates, <matrix push constants>.frameIndex)` |
+| a generator without a renderable (overlay, gizmo) | the attribute: no geometry to ask |
+
+The frame index is the member `Generator::Abstract::declareMatrixPushConstantBlock()` appends to every matrix block,
+and `RenderableInstance::Unique` / `Multiple` write it in every pass (`renderable-instance-system.md` § Texture
+Animation): a flipbook reads the layer of its texture array there, and a static material pushes 0.
+
+⚠️ The rule used to live BESIDE the stage, in a helper the colour pass alone called
+(`Material::addVolumetricTextureFallback()`, removed): the shadow pass asked the stage directly, got the 3D attribute,
+and an animated cutout on a 2D-UV geometry had no shadow program. A material asks for the variable and nothing else;
+a new pass has nothing to remember. `Material::checkPrimaryTextureCoordinates()` checks the linkage (the surface gives
+primary coordinates) and requests the material's primary variable; a material that also samples with the other one
+requests it itself, when a texture reads it (`StandardResource::generateVertexShaderCode()`).
+
+Proof (an animated cutout on a 2D-UV mesh, the three kinds of shadow map, before and after):
+[`rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-quad-delivered.md`](../../rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-quad-delivered.md).
+
 ### The model-view-projection matrix has ONE spelling — `modelViewProjectionMatrixExpression()` (2026-10-31)
 
 The matrix that projects a vertex depends on the path: the pushed MVP, or a local `svModelViewProjectionMatrix`

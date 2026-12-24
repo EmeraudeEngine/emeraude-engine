@@ -52,7 +52,6 @@
 #include "Graphics/TextureResource/StoreTexture.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
 #include "Graphics/Types.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Space3D/Point.hpp"
 #include "Math/Vector.hpp"
 #include "Resources/Container.hpp"
@@ -80,7 +79,7 @@ namespace EmEn::Graphics::Renderable
 
 		this->setReadyForInstantiation(false);
 
-		if ( !this->prepareGeometry(false, false, false) )
+		if ( !this->prepareGeometry(false, false) )
 		{
 			Tracer::error(ClassId, "Unable to get default Geometry to generate the default Sprite !");
 
@@ -240,7 +239,6 @@ namespace EmEn::Graphics::Renderable
 			return this->setLoadSuccess(false);
 		}
 
-		const auto isAnimated = Material::getFillingTypeFromJSON(data) == FillingType::AnimatedTexture;
 		const auto centerAtBottom = FastJSON::getValue< bool >(data, JKCenterAtBottom).value_or(false);
 		const auto flip = FastJSON::getValue< bool >(data, JKFlip).value_or(false);
 
@@ -253,7 +251,7 @@ namespace EmEn::Graphics::Renderable
 			TraceWarning{ClassId} << "Unknown billboard mode '" << billboard << "' (Spherical or Upright): spherical !";
 		}
 
-		if ( !this->prepareGeometry(isAnimated, centerAtBottom, flip) )
+		if ( !this->prepareGeometry(centerAtBottom, flip) )
 		{
 			Tracer::error(ClassId, "Unable to get default Geometry to generate the default Sprite !");
 
@@ -276,7 +274,7 @@ namespace EmEn::Graphics::Renderable
 			return false;
 		}
 
-		if ( !this->prepareGeometry(material->isAnimated(), centerAtBottom, flip) )
+		if ( !this->prepareGeometry(centerAtBottom, flip) )
 		{
 			Tracer::error(ClassId, "Unable to get default Geometry to generate the default Sprite !");
 
@@ -297,24 +295,28 @@ namespace EmEn::Graphics::Renderable
 	}
 
 	bool
-	SpriteResource::prepareGeometry (bool isAnimated, bool centerAtBottom, bool flip) noexcept
+	SpriteResource::prepareGeometry (bool centerAtBottom, bool flip) noexcept
 	{
 		const std::scoped_lock lock{s_lockGeometryLoading};
 
 		std::stringstream resourceName;
-		resourceName << "QuadSprite" << isAnimated << centerAtBottom << flip;
+		resourceName << "QuadSprite" << centerAtBottom << flip;
 
-		uint32_t flags = Geometry::EnableNormal | Geometry::EnablePrimaryTextureCoordinates;
-
-		if ( isAnimated )
-		{
-			flags |= Geometry::Enable3DPrimaryTextureCoordinates;
-		}
+		/* NOTE: ONE quad on 2D texture coordinates, whatever the material. An animated sprite reads its frame like every
+		 * other animated material: the layer of its texture array is the frame index of the matrix push constants
+		 * (Saphir::AbstractVertexStage::synthesizeVertexTextureCoordinates() builds vec3(uv, frameIndex), in every pass).
+		 * ⚠️ Until 2026-12-24 an animated sprite baked 120 COINCIDENT quad groups, one per frame slot, each carrying its
+		 * frame in a third texture coordinate, and the draw selected the group. The rasterizer drew one of them; the
+		 * acceleration structure held the 120, and every ray crossing the sprite was handed up to 120 alpha-test candidates:
+		 * one fire multiplied the traced reflections by 8 and the traced indirect diffuse by 6.6
+		 * (docs/rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-traced-quad.md). Never bake a per-frame copy of a
+		 * geometry: whatever is in the vertex buffer of a traced renderable is in its acceleration structure. */
+		constexpr uint32_t flags = Geometry::EnableNormal | Geometry::EnablePrimaryTextureCoordinates;
 
 		/* NOTE: Must be sync to get the geometry ASAP. */
 		m_geometry = this->serviceProvider().container< Geometry::IndexedVertexResource >()
-			->getOrCreateResource(resourceName.str(), [isAnimated, centerAtBottom, flip] (auto & geometryResource) {
-				Shape< float, uint32_t > shape{2 * MaxFrames};
+			->getOrCreateResource(resourceName.str(), [centerAtBottom, flip] (auto & geometryResource) {
+				Shape< float, uint32_t > shape{2};
 
 				ShapeBuilder< float, uint32_t > builder{shape};
 				builder.beginConstruction(ConstructionMode::TriangleStrip);
@@ -338,13 +340,7 @@ namespace EmEn::Graphics::Renderable
 				const Vector< 3, float > positionC{ 0.5F, centerAtBottom ? 0.0F : -0.5F, 0.0F};
 				const Vector< 3, float > positionD{ 0.5F, centerAtBottom ? 1.0F :  0.5F, 0.0F};
 
-				if ( isAnimated )
-				{
-					for ( uint32_t frameIndex = 0; frameIndex < MaxFrames; frameIndex++ )
-					{
-						const auto depth = static_cast< float >(frameIndex);
-
-						builder.newGroup();
+				builder.newGroup();
 
 				/* ⚠️⚠️ EMISSION ORDER IS A, C, B, D — NOT A, B, C, D, and it is the SECOND half of the
 				 * Y-up fallout. The strip's first triangle is emitted in the order given, so A, B, C
@@ -359,44 +355,21 @@ namespace EmEn::Graphics::Renderable
 				 * Measured, not reasoned: reverting to A, B, C, D makes every sprite vanish again.
 				 * A, C, B, D covers the same two triangles with the winding matching the normal, and
 				 * each vertex keeps its own UV so the mapping is untouched. */
-						builder.setPosition(positionA);
-						builder.setTextureCoordinates(Ua, 1.0F, depth);
-						builder.newVertex();
+				builder.setPosition(positionA);
+				builder.setTextureCoordinates(Ua, 1.0F, 0.0F);
+				builder.newVertex();
 
-						builder.setPosition(positionC);
-						builder.setTextureCoordinates(Ub, 1.0F, depth);
-						builder.newVertex();
+				builder.setPosition(positionC);
+				builder.setTextureCoordinates(Ub, 1.0F, 0.0F);
+				builder.newVertex();
 
-						builder.setPosition(positionB);
-						builder.setTextureCoordinates(Ua, 0.0F, depth);
-						builder.newVertex();
+				builder.setPosition(positionB);
+				builder.setTextureCoordinates(Ua, 0.0F, 0.0F);
+				builder.newVertex();
 
-						builder.setPosition(positionD);
-						builder.setTextureCoordinates(Ub, 0.0F, depth);
-						builder.newVertex();
-					}
-				}
-				else
-				{
-					builder.newGroup();
-
-					/* ⚠️ A, C, B, D — see the note in the animated branch above. */
-					builder.setPosition(positionA);
-					builder.setTextureCoordinates(Ua, 1.0F, 0.0F);
-					builder.newVertex();
-
-					builder.setPosition(positionC);
-					builder.setTextureCoordinates(Ub, 1.0F, 0.0F);
-					builder.newVertex();
-
-					builder.setPosition(positionB);
-					builder.setTextureCoordinates(Ua, 0.0F, 0.0F);
-					builder.newVertex();
-
-					builder.setPosition(positionD);
-					builder.setTextureCoordinates(Ub, 0.0F, 0.0F);
-					builder.newVertex();
-				}
+				builder.setPosition(positionD);
+				builder.setTextureCoordinates(Ub, 0.0F, 0.0F);
+				builder.newVertex();
 
 				builder.endConstruction();
 

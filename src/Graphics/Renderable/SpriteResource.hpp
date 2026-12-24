@@ -59,7 +59,9 @@ namespace EmEn::Graphics::Renderable
 {
 	/**
 	 * @brief This class provides a high-level object to describe a sprite (2D) in the 3D world.
-	 * @note The animation is limited to 120 frames.
+	 * @note An animated sprite is ONE quad on 2D texture coordinates: its frame is a layer of its material's texture
+	 * array, selected by the frame index of the matrix push constants like every animated material. The animation
+	 * has as many frames as that texture (the former limit of 120 was the number of quads baked, one per frame).
 	 * @extends EmEn::Graphics::Renderable::Abstract Adds the ability to be rendered in the 3D world.
 	 */
 	class EMEN_API SpriteResource final : public Abstract
@@ -288,14 +290,16 @@ namespace EmEn::Graphics::Renderable
 			bool onDependenciesLoaded (const std::stop_token & stopToken) noexcept override;
 
 			/**
-			 * @brief Prepares the geometry resource for the sprite.
-			 * @note This geometry resource will be shared between all sprites.
-			 * @param isAnimated Set texture coordinates to 3D if so.
+			 * @brief Prepares the geometry resource for the sprite: ONE quad on 2D texture coordinates.
+			 * @note This geometry resource is shared between all sprites of the same anchor and flip, animated or not:
+			 * the frame of an animated sprite is the frame index of the matrix push constants, never a property of
+			 * the geometry (the ray-traced lane holds every sub-geometry of a renderable in its acceleration structure).
 			 * @param centerAtBottom Set the geometry center at the bottom for specific sprites.
 			 * @param flip Flip the UV on X axis.
 			 * @return bool
 			 */
-			bool prepareGeometry (bool isAnimated, bool centerAtBottom, bool flip) noexcept;
+			[[nodiscard]]
+			bool prepareGeometry (bool centerAtBottom, bool flip) noexcept;
 
 			/**
 			 * @brief Attaches the material resource.
@@ -305,8 +309,6 @@ namespace EmEn::Graphics::Renderable
 			bool setMaterial (const std::shared_ptr< Material::Interface > & materialResource) noexcept;
 
 			static inline std::mutex s_lockGeometryLoading;
-
-			static constexpr uint32_t MaxFrames{120};
 
 			/** @brief Rotation-invariant volumes covering every orientation the billboard can take. */
 			Base::Math::Space3D::AACuboid< float > m_billboardBoundingBox;

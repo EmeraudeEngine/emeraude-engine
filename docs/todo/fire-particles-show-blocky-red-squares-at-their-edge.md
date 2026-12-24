@@ -26,6 +26,18 @@ The owner ranked it a defect. Nothing was measured beyond the pictures: which pa
 
 ## What remains
 
+- **Lead (2026-12-24, by reading, NOT measured): the source picture and its dynamic range, not a pass.** The
+  testbed's `fire001` is 60 frames of 64 × 64 texels on a 16-colour palette (`file` on its frames: "4-bit
+  colormap"), drawn `Add` at `EmissiveStrength` 5000 on a quad several metres high: one texel covers many pixels.
+  The unlit path writes `texel × 5000` nits, so a dark red palette entry (128, 0, 0) is still ~1 080 nits in its red
+  channel (~230 nits of luminance), far above a night exposure. The default tone mapper is Narkowicz's ACES fit,
+  per channel, without the colour matrices (`Effects/Camera/ToneMapping.cpp`): a pure red stays a saturated red at
+  any luminance, it never desaturates toward white. The bilinear ramp between an edge texel and its transparent
+  neighbour then saturates over most of its width, and the texel's footprint reads as a hard square of red or
+  orange. It fits what was seen: axis-aligned squares of a few sizes, on both lanes and three systems. Check first:
+  the squares' size against one texel of the 64 × 64 frame at the capture's distance; the same pose with the
+  emissive strength lowered until the edge sits under the shoulder (the squares must become a soft ramp); the
+  `Reinhard` operator against `ACESFilmic`.
 - Locate the pass: disable the post-process effects one at a time on the live scene
   (`Core.SceneManagerService.PostProcess.*`: `getStatus`, `disable`, `select`) and capture the fire each time; then the
   particles alone (their material, their flipbook texture's format) — a RenderDoc capture of the particles' draw and of

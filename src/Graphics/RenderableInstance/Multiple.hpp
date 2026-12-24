@@ -225,16 +225,21 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @par Matrix Distribution
 			 * | Mode	  | Push Constants | VBO Content | UBO Content				   |
 			 * |-----------|----------------|-------------|-------------------------------|
-			 * | Cubemap   | (none)		 | M per inst. | VP[6] indexed by gl_ViewIndex |
-			 * | Billboard | V + VP		 | pos + scale | -							 |
-			 * | Simple	| VP only		| M per inst. | -							 |
+			 * | Cubemap   | frameIndex		 | M per inst. | VP[6] indexed by gl_ViewIndex |
+			 * | Billboard | V + jitter + frameIndex | pos + scale | projection from the view block |
+			 * | Simple	| VP + jitter + frameIndex | M per inst. | -							 |
 			 *
 			 * @par Key Difference from Unique
 			 * Multiple stores Model matrices in a VBO (one per instance), so we never
-			 * push M via push constants. For cubemap, this means NO push constants at all.
+			 * push M via push constants. For cubemap, this means no MATRIX at all.
+			 *
+			 * @par Frame index
+			 * Every mode pushes the frame index of the layer's flipbook, the member that ends the matrices and the jitter
+			 * (offset 72; a cascade's index follows it): the cutout of an
+			 * animated material samples it in the depth-only pass too (pushFrameIndexAlone() for a cubemap).
 			 *
 			 * @par Billboard Mode
-			 * Sprites need both V (for orientation) and VP (for final transform).
+			 * Sprites get V alone (76 bytes with the jitter and the frame index); the shader takes the projection from the view block.
 			 * The VBO contains position + scale, not full matrices.
 			 */
 			void pushMatricesForShadowCasting (const RenderPassContext & passContext, const PushConstantContext & pushContext, const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept override;
@@ -245,22 +250,33 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @par Matrix Distribution
 			 * | Mode			  | Push Constants | VBO Content | UBO Content				   |
 			 * |-------------------|----------------|-------------|-------------------------------|
-			 * | Cubemap		   | (none)		 | M per inst. | VP[6] indexed by gl_ViewIndex |
-			 * | Advanced/Billboard| V + VP		 | M per inst. | -							 |
-			 * | Simple			| VP only		| M per inst. | -							 |
+			 * | Cubemap		   | frameIndex		 | M per inst. | VP[6] indexed by gl_ViewIndex |
+			 * | Advanced/Billboard| V + jitter + frameIndex | M per inst. | projection from the view block |
+			 * | Simple			| VP + jitter + frameIndex | M per inst. | -							 |
 			 *
 			 * @par Key Difference from Unique
 			 * Multiple stores Model matrices in a VBO (one per instance), so we never
-			 * push M via push constants. For cubemap, this means NO push constants at all
+			 * push M via push constants. For cubemap, this means no MATRIX at all
 			 * - the most efficient path for GPU instancing.
 			 *
 			 * @par Mode Selection
-			 * - **Cubemap**: Zero push constants (M in VBO, VP in UBO)
+			 * - **Cubemap**: the frame index alone (M in VBO, VP in UBO), pushFrameIndexAlone()
 			 * - **Advanced**: Lighting needs V for world-space reconstruction
 			 * - **Billboard**: V needed to compute camera-facing orientation
 			 * - **Simple**: Just VP, shader computes final position as VP * M * vertex
 			 */
 			void pushMatricesForRendering (const RenderPassContext & passContext, const PushConstantContext & pushContext, const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept override;
+
+			/**
+			 * @brief Pushes the frame index of the layer's flipbook alone, at its place in the instanced block.
+			 * @note RENDER thread, while a pass is recorded. For the targets that push no matrix (a cubemap): until
+			 * 2026-12-24 they pushed nothing, and an animated material read a frame index nobody had written.
+			 * @pre pushContext.pipelineLayout is the layout of the bound program, whose push-constant range covers the
+			 * instanced block (V|VP + jitter + frameIndex, 76 bytes).
+			 * @param passContext The pass being recorded.
+			 * @param pushContext The draw being recorded.
+			 */
+			void pushFrameIndexAlone (const RenderPassContext & passContext, const PushConstantContext & pushContext) const noexcept;
 
 			/** @copydoc EmEn::Graphics::RenderableInstance::Abstract::instanceCount() */
 			[[nodiscard]]

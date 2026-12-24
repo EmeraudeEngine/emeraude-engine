@@ -175,48 +175,12 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		if ( material.primaryTextureCoordinatesUses3D() )
-		{
-			if ( geometry.primaryTextureCoordinates3DEnabled() )
-			{
-				/* Geometry natively provides 3D texture coordinates (e.g., animated sprites). */
-				if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::Primary3DTextureCoordinates) )
-				{
-					return false;
-				}
-			}
-			else if ( geometry.primaryTextureCoordinatesEnabled() )
-			{
-				/* Fallback: geometry has 2D UVs only. Synthesize 2D passthrough,
-				 * then construct vec3(uv, frameIndex) from push constant. */
-				if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::Primary2DTextureCoordinates) )
-				{
-					return false;
-				}
-
-				if ( !addVolumetricTextureFallback(generator, vertexShader, geometry) )
-				{
-					return false;
-				}
-			}
-			else
-			{
-				TraceError{material.classLabel()} <<
-					"The geometry '" << geometry.name() << "' has no primary texture coordinates "
-					"for material '" << material.name() << "' !";
-
-				return false;
-			}
-		}
-		else
-		{
-			if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::Primary2DTextureCoordinates) )
-			{
-				return false;
-			}
-		}
-
-		return true;
+		/* NOTE: The material's primary variable, and nothing else. The stage gives the 3D coordinates of every surface
+		 * that has primary ones: the geometry's own, or (UV, frame index) built from its 2D ones — a flipbook's frame,
+		 * pushed with the matrices of every pass (AbstractVertexStage::synthesizeVertexTextureCoordinates(), the ONE
+		 * place of that rule). A material that also samples with the other variable asks for it itself
+		 * (StandardResource::generateVertexShaderCode()). */
+		return vertexShader.requestSynthesizeInstruction(material.primaryTextureCoordinatesUses3D() ? ShaderVariable::Primary3DTextureCoordinates : ShaderVariable::Primary2DTextureCoordinates);
 	}
 
 	bool
@@ -285,36 +249,6 @@ namespace EmEn::Graphics::Material
 				return false;
 			}
 		}
-
-		return true;
-	}
-
-	bool
-	addVolumetricTextureFallback (Generator::Abstract & generator, AbstractVertexStage & vertexShader, const Geometry::Interface & geometry) noexcept
-	{
-		/* If geometry already has 3D UVs or has no UVs at all, nothing to do.
-		 * ⚠️ A SYNTHESIZED surface (a heightfield terrain, an ocean) has no UV attribute but provides UVs: asking the
-		 * vertex BUFFER (primaryTextureCoordinatesEnabled()) left its animated textures without sv3DTexCoord0 — an
-		 * undeclared identifier in the fragment stage (found on the FFT ocean's animated normal map, 2026-09-28). */
-		if ( geometry.primaryTextureCoordinates3DEnabled() || !geometry.surfaceProvidesPrimaryTextureCoordinates() )
-		{
-			return true;
-		}
-
-		/* The 2D coordinates the 3D ones are built from (idempotent; a synthesized surface only emits them on request). */
-		if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::Primary2DTextureCoordinates) )
-		{
-			return false;
-		}
-
-		/* Declare the 3D texture coordinate output. */
-		if ( !vertexShader.declare(Declaration::StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector3, ShaderVariable::Primary3DTextureCoordinates, GLSL::Smooth}) )
-		{
-			return false;
-		}
-
-		/* Build sv3DTexCoord0 from 2D coords + push constant frame index. */
-		Code{vertexShader, Location::Output} << ShaderVariable::Primary3DTextureCoordinates << " = vec3(" << ShaderVariable::Primary2DTextureCoordinates << ", " << MatrixPC(PushConstant::Component::FrameIndex) << ");";
 
 		return true;
 	}

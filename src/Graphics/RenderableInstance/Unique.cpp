@@ -81,19 +81,20 @@ namespace EmEn::Graphics::RenderableInstance
 
 		this->applyLocalTransformation(modelMatrix, passContext.readStateIndex);
 
+		/* ⚠️ The frame index FOLLOWS the matrix in every branch (offset 64, the member
+		 * Saphir::Generator::Abstract::declareMatrixPushConstantBlock() appends to every block): the cutout of an animated
+		 * material samples its flipbook in the depth-only pass too. Until 2026-12-24 these two branches pushed the matrix
+		 * alone and such a cutout read a frame index nobody had written. A cascade's index comes after it (offset 68) and
+		 * is pushed by its pass: these 68 bytes stop before it. */
+		std::array< float, Matrix4Alignment + 1 > buffer{};
+		buffer[Matrix4Alignment] = static_cast< float >(this->frameIndexFor(passContext, pushContext));
+
 		/* For cubemap/CSM rendering, View/Projection matrices are in UBO indexed by gl_ViewIndex.
 		 * We only push the Model matrix. A classic 2D program that reads the view-projection matrix in its view block
 		 * (the cutout of a material whose surface reads the world space) takes the same push. */
 		if ( passContext.isCubemap || passContext.isCSM || pushContext.useViewBlockViewProjection )
 		{
-			vkCmdPushConstants(
-				passContext.commandBuffer->handle(),
-				pushContext.pipelineLayout->handle(),
-				pushContext.stageFlags,
-				0,
-				MatrixBytes,
-				modelMatrix.data()
-			);
+			std::memcpy(buffer.data(), modelMatrix.data(), MatrixBytes);
 		}
 		else
 		{
@@ -104,15 +105,17 @@ namespace EmEn::Graphics::RenderableInstance
 			const auto & projectionMatrix = passContext.viewMatrices->unjitteredProjectionMatrix(passContext.readStateIndex);
 			const auto modelViewProjectionMatrix = projectionMatrix * viewMatrix * modelMatrix;
 
-			vkCmdPushConstants(
-				passContext.commandBuffer->handle(),
-				pushContext.pipelineLayout->handle(),
-				pushContext.stageFlags,
-				0,
-				MatrixBytes,
-				modelViewProjectionMatrix.data()
-			);
+			std::memcpy(buffer.data(), modelViewProjectionMatrix.data(), MatrixBytes);
 		}
+
+		vkCmdPushConstants(
+			passContext.commandBuffer->handle(),
+			pushContext.pipelineLayout->handle(),
+			pushContext.stageFlags,
+			0,
+			MatrixBytes + sizeof(float),
+			buffer.data()
+		);
 	}
 
 	void

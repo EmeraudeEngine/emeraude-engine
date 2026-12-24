@@ -1766,8 +1766,9 @@ namespace EmEn::Graphics::RenderableInstance
 	const Saphir::Program *
 	Abstract::indirectDrawProgram (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t layerIndex, uint32_t LODLevel) const noexcept
 	{
-		/* Per-instance state an indirect batch cannot change between its draws: an instance VBO, a sprite's frame, the
-		 * infinity view's own matrix, the depth flags that key the render lists by distance. */
+		/* Per-instance state an indirect batch cannot change between its draws: an instance VBO, a sprite's camera-facing
+		 * matrix (computed per view on the CPU, worldModelMatrix()), the infinity view's own matrix, the depth flags that
+		 * key the render lists by distance. */
 		if ( m_renderable == nullptr || this->useModelVertexBufferObject() || this->instanceCount() != 1 ||
 			 m_renderable->isSprite() || this->isUsingInfinityView() || this->isDepthTestDisabled() || this->isDepthWriteDisabled() )
 		{
@@ -1775,10 +1776,10 @@ namespace EmEn::Graphics::RenderableInstance
 		}
 
 		/* The geometry: indexed (vkCmdDrawIndexedIndirect), drawn whole or by layer range — never the levels of an
-		 * adaptive geometry nor the sub-geometry frame of 3D texture coordinates (drawRenderedGeometry()). */
+		 * adaptive geometry (drawRenderedGeometry()). */
 		const auto * geometry = m_renderable->geometry(LODLevel);
 
-		if ( geometry == nullptr || !geometry->useIndexBuffer() || geometry->isAdaptiveLOD() || geometry->primaryTextureCoordinates3DEnabled() )
+		if ( geometry == nullptr || !geometry->useIndexBuffer() || geometry->isAdaptiveLOD() )
 		{
 			return nullptr;
 		}
@@ -1909,14 +1910,8 @@ namespace EmEn::Graphics::RenderableInstance
 
 			drawAdaptiveGeometry(geometry, singleView ? &renderTarget.viewMatrices().frustum(passContext.readStateIndex, 0) : nullptr, renderTarget.viewMatrices().position(passContext.readStateIndex), worldCoordinates, commandBuffer, drawnInstances, firstInstance, pushContext, program);
 		}
-		/* ⚠️ See the note in castShadows(): the third argument is the SUB-GEOMETRY index. Only a
-		 * sprite, which bakes one quad group per frame and enables 3D primary texture coordinates,
-		 * addresses its frames that way. A flipbook on 2D UVs is driven by the frameIndex push
-		 * constant and needs its LAYER index here. */
-		else if ( geometry.primaryTextureCoordinates3DEnabled() )
-		{
-			commandBuffer.drawWithFirstInstance(geometry, firstInstance, this->frameIndexFor(passContext, pushContext), drawnInstances);
-		}
+		/* ⚠️ See the note in drawShadowCaster(): the third argument of the last branch is the SUB-GEOMETRY index, the
+		 * material LAYER — never an animation frame, which every flipbook reads in the frameIndex push constant. */
 		else if ( m_renderable->layerCount() == 1 )
 		{
 			commandBuffer.drawWithFirstInstance(geometry, firstInstance, drawnInstances);
@@ -1932,13 +1927,13 @@ namespace EmEn::Graphics::RenderableInstance
 	{
 		const auto & commandBuffer = *passContext.commandBuffer;
 
-		/* ⚠️ The third argument is the SUB-GEOMETRY index, not a frame index. The two coincide
-		 * for a SPRITE only: SpriteResource bakes one quad group per frame AND enables 3D primary
-		 * texture coordinates, so selecting its sub-geometry IS selecting its frame. Every other
-		 * animated renderable drives its flipbook through the frameIndex PUSH CONSTANT on a
-		 * Texture2DArray, and its sub-geometry index must stay the LAYER index.
-		 * Discriminating on material->isAnimated() conflated the two and silently made every
-		 * animated layer of a multi-layer mesh draw layer 0's triangles. */
+		/* ⚠️ The third argument of a draw is the SUB-GEOMETRY index, the material LAYER — never an animation frame.
+		 * Every animated renderable, a sprite included, drives its flipbook through the frameIndex PUSH CONSTANT on a
+		 * Texture2DArray (pushMatricesForShadowCasting(), pushMatricesForRendering()).
+		 * Discriminating on material->isAnimated() conflated the two and silently made every animated layer of a
+		 * multi-layer mesh draw layer 0's triangles. Until 2026-12-24 a sprite was the one exception: it baked one
+		 * quad group per frame slot and its sub-geometry WAS its frame — 120 coincident quads the ray-traced lane
+		 * then traced one by one (SpriteResource::prepareGeometry()). */
 		/* The shadow of a mesh-shading surface is its displaced geometry, subdivided for the MAIN camera (the
 		 * receiver's), like a heightfield's levels. */
 		if ( geometry != nullptr && program.hasMeshShader() )
@@ -1958,10 +1953,6 @@ namespace EmEn::Graphics::RenderableInstance
 			}
 
 			drawAdaptiveGeometry(*geometry, casterVolume.has_value() ? &casterVolume.value() : nullptr, lodViewPosition, worldCoordinates, commandBuffer, drawnInstances, 0, pushContext, program);
-		}
-		else if ( geometry != nullptr && geometry->primaryTextureCoordinates3DEnabled() )
-		{
-			commandBuffer.draw(*geometry, this->frameIndexFor(passContext, pushContext), drawnInstances);
 		}
 		else if ( pushContext.useInstanceTransforms )
 		{

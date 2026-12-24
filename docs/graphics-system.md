@@ -111,6 +111,19 @@ photometric exposure.
 class — a `MultiLayerMeshResource` created with that flag faces the camera too. Facing the camera and
 being lit were always separable; only the material choice tied them together.
 
+## Animated sprite — ONE quad, the frame in the push constants (2026-12-24)
+
+A sprite's geometry is one quad on 2D texture coordinates (`SpriteResource::prepareGeometry()`: `QuadSprite<anchor at
+the bottom><flipped>`, shared by every sprite of that anchor and flip, animated or not). An animated sprite is animated
+by its MATERIAL, like any animated mesh: the texture is an array, the frame is the frame index of the matrix push
+constants, and the vertex stage builds `vec3(uv, frameIndex)` (saphir topic 05 § *3D primary texture coordinates have
+ONE rule*). The flipbook has as many frames as its texture.
+
+⚠️ From `Version 0.7.1` (2025-01-16) to 2026-12-24 an animated sprite baked 120 coincident quad groups, one per frame
+slot, the frame in a third texture coordinate, and its draw selected the group. Free for the rasterizer; the ray-traced
+lane traced the 120 (`caution-points.md` § *Every sub-geometry of a renderable is TRACED*). Never bake a per-frame copy
+of a geometry.
+
 ## Sprite billboard — `"Billboard": "Upright"` (2026-09-28)
 
 A sprite faces the camera in one of two ways, declared in its manifest:

@@ -79,9 +79,9 @@ geomorph and per-node draw path:
   UNDISPLACED lattice point, each cascade faded where the vertex spacing cannot hold it), `declareOceanSurface()` with
   `hfPixelNormalAt()` — the choppy surface's normal per pixel through the heightfield per-pixel frame.
 - `Renderable::OceanResource` (a `SeaLevelInterface`, still answering the FLAT level); `water-world` uses it.
-- Engine defect found on the way: `Material::addVolumetricTextureFallback()` asked the vertex BUFFER for UVs, so an
-  animated texture on any synthesized surface (terrain or ocean) had no `sv3DTexCoord0` (shader compile error); it asks
-  `surfaceProvidesPrimaryTextureCoordinates()` now.
+- Engine defect found on the way, fixed: an animated texture on any synthesized surface (terrain or ocean) had no
+  `sv3DTexCoord0` (shader compile error), the vertex BUFFER being asked for its UVs. The vertex stage builds it since
+  2026-12-24 (`Saphir::AbstractVertexStage::synthesizeVertexTextureCoordinates()`).
 - Measured on `water-world` (RTX 3070 Ti, validation on): 0 VUID, no shader error; the sea reaches the horizon (the
   256 m plane's hard edge is gone); 30 % of the sea pixels move by more than 10/255 in one second.
 

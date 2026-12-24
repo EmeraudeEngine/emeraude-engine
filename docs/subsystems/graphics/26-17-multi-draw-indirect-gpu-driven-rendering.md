@@ -61,7 +61,7 @@ vertex path. Each object's model matrices already sit in the scene's `SceneInsta
 
 **Eligibility** (`RenderableInstance::Abstract::indirectDrawProgram()`, nullptr = drawn on its own): a unique
 instance (no instance VBO, `instanceCount() == 1`), not a sprite, no infinity view, depth test and write on, an
-indexed geometry that is neither adaptive (LOD selected per node) nor 3D-texture-coordinated, and a resolved program
+indexed geometry that is not adaptive (LOD selected per node), and a resolved program
 on the instance-transforms path with no mesh shader, no billboard and no `PerModel` set (skinning, heightfield).
 Everything else goes through the ordinary per-object path — which is CORRECT, not a degraded fallback: instanced
 batches, sprites and skinned meshes draw exactly as with MDI off.

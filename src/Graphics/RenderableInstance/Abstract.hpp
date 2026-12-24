@@ -1382,7 +1382,7 @@ namespace EmEn::Graphics::RenderableInstance
 			 * descriptor sets for all its draws: only the model matrix may change between them, and it does through the
 			 * InstanceTransforms slot each indirect command carries (firstInstance). A draw qualifies when nothing else
 			 * of it is per instance: a unique instance (no instance VBO, one instance), no sprite, no InfinityView, depth
-			 * test and write on, an indexed geometry that is neither adaptive nor 3D-textured, a resolved program on the
+			 * test and write on, an indexed geometry that is not adaptive, a resolved program on the
 			 * InstanceTransforms SSBO without a mesh shader, billboarding or PerModel set (skinning, heightfield). The
 			 * program pointer identifies the pipeline of a batch; it is never dereferenced by the caller.
 			 * @note RENDER thread, after this frame's Scenes::Scene::prepareRender() staged the instance transforms.
@@ -1499,7 +1499,7 @@ namespace EmEn::Graphics::RenderableInstance
 			/**
 			 * @brief Returns the frame index of the layer a draw is about to render, at the animation time of the
 			 * render state its frame latched.
-			 * @note RENDER thread, while the push constants or the draw of a pass are written.
+			 * @note RENDER thread, while the push constants of a pass are written (a draw never takes a frame).
 			 * @param passContext The pass being recorded: its render state slot (RenderPassContext::readStateIndex).
 			 * @param pushContext The draw being recorded: its material layer (PushConstantContext::layerIndex).
 			 * @return uint32_t Zero for a static layer, which is also its only valid index.
@@ -1598,7 +1598,7 @@ namespace EmEn::Graphics::RenderableInstance
 			 *
 			 * Each subclass implements a different strategy based on how it stores Model matrices:
 			 * - **Unique**: Computes M from worldCoordinates, pushes M (cubemap) or MVP (classic)
-			 * - **Multiple**: M is in VBO, pushes VP (classic) or nothing (cubemap)
+			 * - **Multiple**: M is in VBO, pushes VP (classic) or the frame index alone (cubemap)
 			 *
 			 * @param passContext The render pass context (command buffer, view matrices, cubemap flag).
 			 * @param pushContext The push constant context (pipeline layout, stage flags, shader options).
@@ -1613,7 +1613,7 @@ namespace EmEn::Graphics::RenderableInstance
 			 *
 			 * Each subclass implements a different strategy based on how it stores Model matrices:
 			 * - **Unique**: Computes M from worldCoordinates, pushes M/V+M/MVP depending on mode
-			 * - **Multiple**: M is in VBO, pushes V+VP/VP or nothing (cubemap)
+			 * - **Multiple**: M is in VBO, pushes V/VP or the frame index alone (cubemap)
 			 *
 			 * @param passContext The render pass context (command buffer, view matrices, cubemap flag).
 			 * @param pushContext The push constant context (pipeline layout, stage flags, shader options).
@@ -1767,7 +1767,7 @@ namespace EmEn::Graphics::RenderableInstance
 
 			/**
 			 * @brief Issues the draw of a rendered layer: a mesh-shading surface, an adaptive geometry by its selected
-			 * ranges, a sprite's frame, or the layer's sub-geometry.
+			 * ranges, or the layer's sub-geometry.
 			 * @param geometry A reference to the geometry of the drawn level.
 			 * @param program A reference to the program bound for the draw.
 			 * @param renderTarget A reference to the render target.
@@ -1780,7 +1780,7 @@ namespace EmEn::Graphics::RenderableInstance
 
 			/**
 			 * @brief Issues the draw of a shadow caster: a mesh-shading surface, an adaptive geometry culled to the
-			 * pass's caster volume, a sprite's frame, a pulled-vertex path, or the layer's sub-geometry.
+			 * pass's caster volume, a pulled-vertex path, or the layer's sub-geometry.
 			 * @param geometry A pointer to the geometry of the drawn level (the branches after the first two expect it).
 			 * @param program A reference to the shadow program bound for the draw.
 			 * @param renderTarget A reference to the shadow map render target.

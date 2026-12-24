@@ -30,14 +30,17 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <memory>
 
 /* Local inclusions for inheritances. */
 #include "Abstract.hpp"
-#include "Graphics/Renderable/Abstract.hpp"
 
-/* Local inclusions for usages. */
-#include "Math/CartesianFrame.hpp"
+/* Forward declarations. */
+namespace EmEn::Graphics::Renderable
+{
+	class Abstract;
+}
 
 namespace EmEn::Graphics::RenderableInstance
 {
@@ -106,6 +109,11 @@ namespace EmEn::Graphics::RenderableInstance
 			 *
 			 * For classic 2D shadow maps, we compute and push the combined MVP matrix
 			 * to minimize push constant size.
+			 *
+			 * @par Frame index
+			 * The frame index of the layer's flipbook follows the matrix (offset 64; offset 72, after the jitter, on the instance-transforms
+			 * path): the cutout of an
+			 * animated material samples it in the depth-only pass too.
 			 */
 			void pushMatricesForShadowCasting (const RenderPassContext & passContext, const PushConstantContext & pushContext, const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept override;
 

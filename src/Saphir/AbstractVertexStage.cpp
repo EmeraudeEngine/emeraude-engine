@@ -45,6 +45,7 @@
 #include "Declaration/StageOutput.hpp"
 #include "Generator/Abstract.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
+#include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/OceanSurface.hpp"
 #include "Graphics/Types.hpp"
 #include "ImposterGLSL.hpp"
@@ -1099,7 +1100,34 @@ namespace EmEn::Saphir
 		}
 		else if ( std::strcmp(TCVariableName, ShaderVariable::Primary3DTextureCoordinates) == 0 )
 		{
-			if ( !this->declare(InputAttribute{VertexAttributeType::Primary3DTextureCoordinates}) )
+			/* ⚠️ ONE RULE, HERE, for every pass and every material (owner, 2026-12-24). A geometry that carries 3D
+			 * primary coordinates passes them through. Any other surface of a renderable gets (UV, frame index): the
+			 * layer of a flipbook's texture array, the member every matrix push-constant block ends its matrices with
+			 * (Generator::Abstract::declareMatrixPushConstantBlock()) and every instance writes in every pass. A static
+			 * material pushes 0: a volume texture on such a surface reads its first slice.
+			 * Until then this branch declared the 3D ATTRIBUTE whatever the geometry, and the colour pass alone built
+			 * the pair beside it: on a 2D-UV geometry the depth-only pass of an animated cutout had no program ("The
+			 * vertex shader '…' needs 3D primary texture coordinates attributes version, but the geometry '…' do not provide these.", then "Unable to generate
+			 * the shadow-casting program: the instance casts no shadow in this render target.").
+			 * A synthesized surface (a heightfield, an ocean) has no UV attribute and still gives UVs: the stage's own,
+			 * never the vertex buffer's (the FFT ocean's animated normal map lost sv3DTexCoord0 that way, 2026-09-28).
+			 * A generator without a renderable (an overlay, a gizmo) has no geometry to ask:
+			 * it keeps the attribute, and the vertex buffer format refuses it when its flags lack it. */
+			const auto * geometry = generator.getGeometryInterface();
+			const bool builtFromFrameIndex = m_heightfieldSurfaceEnabled || (geometry != nullptr && !geometry->primaryTextureCoordinates3DEnabled());
+
+			if ( builtFromFrameIndex )
+			{
+				if ( m_heightfieldSurfaceEnabled )
+				{
+					m_heightfieldTextureCoordinatesRequested = true;
+				}
+				else if ( !this->declare(InputAttribute{VertexAttributeType::Primary2DTextureCoordinates}) )
+				{
+					return false;
+				}
+			}
+			else if ( !this->declare(InputAttribute{VertexAttributeType::Primary3DTextureCoordinates}) )
 			{
 				return false;
 			}
@@ -1109,9 +1137,18 @@ namespace EmEn::Saphir
 				return false;
 			}
 
-			outputInstructions.append((std::stringstream{} <<
-				'\t' << TCVariableName << " = " << Attribute::Primary3DTextureCoordinates << ";" "\n"
-			).str());
+			if ( builtFromFrameIndex )
+			{
+				outputInstructions.append((std::stringstream{} <<
+					'\t' << TCVariableName << " = vec3(" << (m_heightfieldSurfaceEnabled ? "hfTextureCoordinates" : Attribute::Primary2DTextureCoordinates) << ", " << MatrixPC(PushConstant::Component::FrameIndex) << ");" "\n"
+				).str());
+			}
+			else
+			{
+				outputInstructions.append((std::stringstream{} <<
+					'\t' << TCVariableName << " = " << Attribute::Primary3DTextureCoordinates << ";" "\n"
+				).str());
+			}
 		}
 		else if ( std::strcmp(TCVariableName, ShaderVariable::Secondary2DTextureCoordinates) == 0 )
 		{

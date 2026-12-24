@@ -659,7 +659,7 @@ namespace EmEn::Vulkan
 			 * @brief Draws a sub-geometry with an explicit firstInstance value.
 			 * @param geometry A reference to the geometry.
 			 * @param firstInstance The firstInstance draw parameter (InstanceTransforms slot).
-			 * @param subGeometryIndex The sub-geometry index (layer or animation frame).
+			 * @param subGeometryIndex The sub-geometry index (the material layer; never an animation frame).
 			 * @param instanceCount The number of instances.
 			 */
 			void drawWithFirstInstance (const Graphics::Geometry::Interface & geometry, uint32_t firstInstance, uint32_t subGeometryIndex, uint32_t instanceCount) const noexcept;

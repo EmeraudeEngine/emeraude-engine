@@ -437,13 +437,26 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	void
+	Multiple::pushFrameIndexAlone (const RenderPassContext & passContext, const PushConstantContext & pushContext) const noexcept
+	{
+		/* The instanced block is V|VP + jitter + frameIndex (Saphir::Generator::Abstract::declareMatrixPushConstantBlock()):
+		 * the frame index sits after the matrix and the two jitter floats, whatever the target. */
+		constexpr uint32_t FrameIndexOffset{MatrixBytes + (2U * sizeof(float))};
+
+		const auto frameIndex = static_cast< float >(this->frameIndexFor(passContext, pushContext));
+
+		vkCmdPushConstants(passContext.commandBuffer->handle(), pushContext.pipelineLayout->handle(), pushContext.stageFlags, FrameIndexOffset, sizeof(float), &frameIndex);
+	}
+
+	void
 	Multiple::pushMatricesForShadowCasting (const RenderPassContext & passContext, const PushConstantContext & pushContext, const CartesianFrame< float > * /*worldCoordinates*/) const noexcept
 	{
-		/* For cubemap rendering, View/Projection matrices are in UBO indexed by gl_ViewIndex.
-		 * Model matrices are already in the VBO, so nothing to push! */
+		/* For cubemap rendering, View/Projection matrices are in UBO indexed by gl_ViewIndex and the model matrices are
+		 * already in the VBO: no matrix to push. */
 		if ( passContext.isCubemap )
 		{
-			/* No push constants needed for cubemap instancing. */
+			this->pushFrameIndexAlone(passContext, pushContext);
+
 			return;
 		}
 
@@ -492,11 +505,12 @@ namespace EmEn::Graphics::RenderableInstance
 	void
 	Multiple::pushMatricesForRendering (const RenderPassContext & passContext, const PushConstantContext & pushContext, const CartesianFrame< float > * /*worldCoordinates*/) const noexcept
 	{
-		/* For cubemap rendering, View/Projection matrices are in UBO indexed by gl_ViewIndex.
-		 * Model matrices are already in the VBO, so nothing to push! */
+		/* For cubemap rendering, View/Projection matrices are in UBO indexed by gl_ViewIndex and the model matrices are
+		 * already in the VBO: no matrix to push. */
 		if ( passContext.isCubemap )
 		{
-			/* No push constants needed for cubemap instancing. */
+			this->pushFrameIndexAlone(passContext, pushContext);
+
 			return;
 		}
 

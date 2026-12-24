@@ -29,8 +29,13 @@
 /* Project configuration. */
 #include "emeraude_export.hpp"
 
+/* STL inclusions. */
+#include <optional>
+
+/* Third-party inclusions. */
+#include "json/json.h"
+
 /* Local inclusions for usages. */
-#include "FastJSON.hpp"
 #include "Graphics/Types.hpp"
 #include "PixelFactory/Color.hpp"
 
@@ -107,6 +112,9 @@ namespace EmEn::Graphics::Material
 
 	/**
 	 * @brief Checks primary texture coordinates linkage between the material and the geometry.
+	 * @note A material whose primary coordinates are 3D (a flipbook, a volume texture) is served on every surface that
+	 * gives primary coordinates: the vertex stage passes the geometry's 3D ones through, or builds (UV, frame index)
+	 * from the 2D ones (Saphir::AbstractVertexStage::synthesizeVertexTextureCoordinates()).
 	 * @param generator A reference to the shader manager.
 	 * @param vertexShader A reference to the vertex shader.
 	 * @param material A reference to the material.
@@ -126,17 +134,6 @@ namespace EmEn::Graphics::Material
 	 */
 	[[nodiscard]]
 	EMEN_API bool checkSecondaryTextureCoordinates (Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, const Interface & material, const Geometry::Interface & geometry) noexcept;
-
-	/**
-	 * @brief Adds a 3D texture coordinate fallback for volumetric textures when geometry only has 2D UVs.
-	 * @note Declares sv3DTexCoord0 output and constructs it from sv2DTexCoord0 + push constant frameIndex.
-	 * @param generator A reference to the shader generator.
-	 * @param vertexShader A reference to the vertex shader.
-	 * @param geometry A reference to the geometry.
-	 * @return bool
-	 */
-	[[nodiscard]]
-	EMEN_API bool addVolumetricTextureFallback (Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, const Geometry::Interface & geometry) noexcept;
 
 	/**
 	 * @brief Parses the base of a component structure from JSON data.

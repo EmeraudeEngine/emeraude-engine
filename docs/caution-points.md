@@ -661,6 +661,40 @@ under a threshold (owner decision: accumulated, not instantaneous). What the fir
 
 ## Ray Tracing / Acceleration Structures
 
+### Every sub-geometry of a renderable is TRACED: a geometry never carries a group the rasterizer alone selects (2026-12-24)
+
+**Symptom:** one animated sprite in view multiplied the cost of the traced passes; nothing in screen space. The fire of
+the testbed's `game-logic` (ONE sprite, `fire001`, and a shadow-less point light): 52-55 ms a frame while it burns,
+18 ms once it has died, `RTREffect/trace` 27-29 ms against 3.1 ms and `RTGIEffect/trace` 11.9-12.7 ms against 3.1 ms
+(RTX 3070 Ti, 2880×1620 in a window, 2026-09-26). A retired explosion sprite left in the TLAS cost ~110 ms the same way.
+**Mechanism:** `SpriteResource::prepareGeometry()` baked 120 COINCIDENT quad groups (`MaxFrames`), one per animation
+frame slot, each carrying its frame in a third texture coordinate, and the draw selected the group of the current frame
+(sub-geometry index = frame). The rasterizer drew one of them. `Geometry::Interface::buildAccelerationStructure()` makes
+one BLAS geometry per sub-geometry, and the instance of a blended or alpha-tested material is `FORCE_NO_OPAQUE`: every
+ray crossing the sprite was handed up to 120 candidates through `rtCandidateIsSolid()` (a sub-geometry row, a material
+row, three indices, three UVs, one texture sample each); on a transparent texel none is confirmed, so none shortens the
+ray. Each animated sprite also took 120 rows of `SceneMetaData::MaxRTSubGeometries` (16 384: 136 sprites filled it).
+**Fix (owner, 2026-12-24: one quad everywhere):** an animated sprite is ONE quad on 2D coordinates; its frame is the
+frame index of the matrix push constants, like every animated material (§ *Saphir — 3D primary texture coordinates are
+the vertex stage's rule, in every pass*). The three draw branches that read "3D primary coordinates" as "the
+sub-geometry IS the frame" are gone (`RenderableInstance::Abstract`: `indirectDrawProgram()`, `drawRenderedGeometry()`,
+`drawShadowCaster()`): the sub-geometry argument of a draw is the material LAYER, never a frame. A flipbook has as many frames
+as its texture, no longer 120.
+**Measured, the mechanism** (an instrument that traced the first group only, same picture path otherwise; RTX 3070 Ti,
+1280×720 without a window, Release, medians of three launches a side): `RTREffect/trace` 2.057 → 0.255 ms,
+`RTGIEffect/trace` 2.892 → 0.440 ms, frame 9.66 → 4.91 ms. "Sprite + its light" is not above "sprite alone": the light
+costs nothing, and one alpha-tested quad costs nothing measurable.
+[`rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-traced-quad.md`](rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-traced-quad.md).
+**Measured, the delivered change** (same protocol, validation layer off): `RTREffect/trace` 1.955 → 0.252 ms,
+`RTGIEffect/trace` 2.856 → 0.429 ms, frame 9.54 → 4.84 ms; the traced reflection of a sprite follows its animation as
+before. [`rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-quad-delivered.md`](rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-quad-delivered.md).
+⚠️ **Rule:** whatever sits in the vertex and index buffers of a traced renderable sits in its acceleration structure.
+A per-frame or per-state copy baked as extra sub-geometries is traced whole, by every ray type.
+⚠️ **Not settled here:** `disableShadowCasting()` does not reach the rays (every TLAS instance and every ray query use
+the mask `0xFF`): a shadow or occlusion ray is still stopped by a sprite's solid texels. Measured on a cutout sprite in
+the sun, its shadow-map shadow removed: 3 741 ground pixels darker by more than 8 levels, 967 without the traced contact
+shadows, 76 without the traced ambient occlusion either (noise: 110 / 110 / 18). Item `ray-types-have-no-visibility-mask`.
+
 ### Opacity micromaps measured on Sponza's cypress: correct, but NO gain — the cost is the foliage traversal (2026-10-05)
 
 The cypress leaves (`LeafSpring`, ~1.35 M alpha-tested card triangles) cost ~20 ms of RTGI trace and ~9 ms of RTR
@@ -1088,10 +1122,11 @@ sat on one).
 > took material 0 — `Humans/OldMan` carries seven. The table has no per-instance ceiling;
 > only the scene total is bounded (`SceneMetaData::MaxRTSubGeometries`).
 >
-> **Caveat — animated sprites:** the procedural sprite quad builder emits one group per
-> animation frame slot (`MaxFrames = 120`), so the BLAS carries many more geometries than
-> the renderable has materials (1). Each still gets a row, with the correct first index;
-> a row past the renderable's last material slot takes material 0.
+> **Caveat — more groups than materials:** a geometry may carry more sub-geometries than its
+> renderable has materials. Each still gets a row, with the correct first index; a row past the
+> renderable's last material slot takes material 0. Until 2026-12-24 the animated sprite was that
+> case, with 120 groups — one per animation frame slot — all of them traced: § *Every sub-geometry
+> of a renderable is TRACED*, at the head of this section.
 >
 > **Files involved:**
 > - `Vulkan/AccelerationStructureBuilder.{hpp,cpp}` — `buildBLAS` takes
@@ -10328,6 +10363,36 @@ addresses — another order per build and per OS, two equal names at two address
 a walk that emits text, assigns slots or picks "the first" never walks an unordered container; a string key is never a
 pointer. Scene modifiers likewise: `Scene::m_modifiers` is keyed by `ModifierKey` (creation number, link ordinal), since
 `forEachModifiers()` sums forces in its order.
+
+## Saphir — 3D primary texture coordinates are the vertex stage's rule, in every pass (2026-12-24)
+
+**Symptom:** an animated cutout — a flipbook with an alpha test, or a binary opacity — on a geometry with 2D UVs casts NO
+shadow. The log holds `The vertex shader '<generator>VertexShader' needs 3D primary texture coordinates attributes
+version, but the geometry '<name>' do not provide these.` (`VertexBufferFormatManager`), then `Unable to generate the shadow-casting program: the instance casts no
+shadow in this render target.` The colour pass is right. Every mesh was concerned, not the sprites: their geometry
+carried 3D coordinates (the 120 quads of § *Every sub-geometry of a renderable is TRACED*).
+**Mechanism:** a flipbook's texture is an array and its frame is the third coordinate.
+`AbstractVertexStage::synthesizeVertexTextureCoordinates()` answered a request for `sv3DTexCoord0` by declaring the 3D
+vertex ATTRIBUTE, whatever the geometry. The colour pass alone knew the other way, beside the stage
+(`Material::addVolumetricTextureFallback()`: `vec3(uv, frameIndex)`); `StandardResource::generateShadowVertexCode()`
+asked the stage directly. Two pushes were missing too: `Unique::pushMatricesForShadowCasting()` wrote the frame index
+in its instance-transforms branch only, and `Multiple` pushed nothing at all into a cubemap, colour pass included.
+**Fix (owner: the rule lives in the stage, not in each material):** the stage passes a geometry's 3D coordinates through
+and builds `vec3(uv, frameIndex)` for every other surface of a renderable — a heightfield's synthesized UVs included.
+The helper is gone: no pass has anything to remember (a material requests the variable each of its textures reads).
+Every instance pushes the frame index in every pass, at the offset `Generator::Abstract::declareMatrixPushConstantBlock()` gives it: 64 after M or MVP
+(`Unique`), 72 in the instanced block (`Multiple::pushFrameIndexAlone()` for a cubemap).
+⚠️ A static material pushes 0: a real volume texture (`Texture3D`) on a 2D-UV surface reads its slice w = 0, as it did
+in the colour pass.
+⚠️ A generator without a renderable (an overlay, a gizmo) keeps the attribute: it has no geometry to ask; the
+vertex buffer format refuses it when its flags lack the 3D coordinates.
+⚠️ A material whose PRIMARY coordinates are 3D on a synthesized surface was refused ("has no primary texture
+coordinates"); it is served now, by the same rule.
+**Proof** (`light-and-shadow-debug`, a flipbook cutout on a 2D-UV quad mesh, Release, validation layer loaded, 0 `VUID-`):
+before, 0 texel of the mesh in the sun's cascade, the point light's cubemap and the spot's map, with the two log lines
+above; after, 1 629-1 680 / 14 212-14 691 / 630-641 texels, and over 14 pauses each map changes exactly when the picture
+on screen does. The animated sprite keeps its shadows, texel for texel at the same frame.
+[`rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-quad-delivered.md`](rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-quad-delivered.md).
 
 ## Saphir — a depth-only program on a classic 2D target has no model matrix (2026-12-24)
 

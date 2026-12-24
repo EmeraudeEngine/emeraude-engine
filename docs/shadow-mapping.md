@@ -190,6 +190,17 @@ Contract*.
 **Code reference:** `Saphir/Generator/ShadowCasting.cpp` (fragment shader generation),
 `Graphics/Material/StandardResource.cpp:requiresAlphaTestedShadows()`.
 
+### The shadow of an ANIMATED cutout follows its frame (2026-12-24)
+
+A flipbook's opacity is a layer of a texture array: the shadow discard samples it at `vec3(uv, frameIndex)`, the frame
+the colour pass shows (one animation time per render state, `renderable-instance-system.md` § Texture Animation). The
+depth-only pass gets both halves like any other pass: the vertex stage builds the coordinates
+(`AbstractVertexStage::synthesizeVertexTextureCoordinates()`) and the instance pushes the frame index after its matrix,
+in the three kinds of shadow map (`Unique::pushMatricesForShadowCasting()`, `Multiple::pushFrameIndexAlone()` for an
+instanced cubemap). ⚠️ Until that day an animated cutout on a geometry with 2D UVs had no shadow program at all and
+cast nothing (`caution-points.md` § *Saphir — 3D primary texture coordinates are the vertex stage's rule, in every
+pass*); only the sprites cast one, through 120 baked quads.
+
 ### The shadow of a cutout that reads the view or the world space (2026-12-24)
 
 A material written in a file ([graphics topic 46](subsystems/graphics/46-materials-written-in-a-file.md)) cuts its

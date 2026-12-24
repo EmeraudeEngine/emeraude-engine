@@ -270,7 +270,11 @@ namespace EmEn::Scenes
 				 * the order are the BLAS's, never the renderable's layer count: the two differ
 				 * whenever a partition was declined (single sub-geometry, TriangleStrip CPU-index
 				 * fallback) or whenever the geometry carries more groups than the renderable has
-				 * materials (an animated sprite's per-frame quad groups).
+				 * materials.
+				 * ⚠️ Every group is TRACED: a geometry never carries a group the rasterizer alone
+				 * selects (until 2026-12-24 an animated sprite baked 120 coincident quads, one per
+				 * frame slot, and a ray crossing it was handed up to 120 alpha-test candidates;
+				 * Graphics::Renderable::SpriteResource::prepareGeometry()).
 				 *
 				 * Each row carries the geometry's FIRST INDEX — the BLAS was built with a
 				 * primitiveOffset per geometry, so a hit shader must add it back before indexing
@@ -340,7 +344,7 @@ namespace EmEn::Scenes
 					}
 
 					/* A BLAS geometry past the renderable's last material slot takes the first
-					 * material — the animated sprite's frame groups all share one. */
+					 * material. */
 					const auto * subMaterial = renderable->material(subGeo < materialSlotCount ? subGeo : 0);
 
 					if ( subMaterial != nullptr )
