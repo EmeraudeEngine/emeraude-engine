@@ -167,5 +167,14 @@ namespace EmEn::Graphics::RenderableInstance
 		 * selected by the firstInstance draw parameter (read as gl_InstanceIndex).
 		 */
 		bool useInstanceTransforms{false};
+
+		/**
+		 * @brief Whether a classic 2D depth pass pushes its model matrix alone.
+		 *
+		 * When true, the program reads the view-projection matrix in the 2D view block
+		 * (Saphir::AbstractVertexStage::enableViewProjectionFromViewBlock()): the model matrix is pushed
+		 * as for a cubemap and a cascaded shadow map, instead of the model-view-projection matrix.
+		 */
+		bool useViewBlockViewProjection{false};
 	};
 }

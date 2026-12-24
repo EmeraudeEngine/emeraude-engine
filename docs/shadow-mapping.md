@@ -179,13 +179,50 @@ Expect **hard, ragged shadow edges**: the cutout is binary, so the texture's ant
 texels (8.7 % of the palm's mask) collapse to all-or-nothing at the map's texel scale. PCF softens
 them and is off by default.
 
-The shadow discard uses the **same fixed 0.5 cutoff** as the colour pass, so the two agree by
-construction (the third path, `GPURTMaterialData::alphaCutoff`, agrees too). The cutoff is not
-configurable on purpose — the reasons live with the flag's contract in
-[`src/Graphics/AGENTS.md`](../src/Graphics/AGENTS.md) § 5, "Alpha Test — the Binary Cutout Contract".
+The shadow discard uses the **same cutoff** as the colour pass, so the two agree by construction (the
+third path, `GPURTMaterialData::alphaCutoff`, agrees too). History: the cutoff was a fixed 0.5 until
+2026-10-05; it is now a value of the material's block (the `AlphaThreshold` key,
+[`material-json-format.md`](material-json-format.md)), compared against the uniform in the three paths —
+the flag's contract is in
+[`05-5-material-ubo-system.md`](subsystems/graphics/05-5-material-ubo-system.md) § *Alpha Test — the Binary Cutout
+Contract*.
 
 **Code reference:** `Saphir/Generator/ShadowCasting.cpp` (fragment shader generation),
 `Graphics/Material/StandardResource.cpp:requiresAlphaTestedShadows()`.
+
+### The shadow of a cutout that reads the view or the world space (2026-12-24)
+
+A material written in a file ([graphics topic 46](subsystems/graphics/46-materials-written-in-a-file.md)) cuts its
+shadow with the same `surface()` as its picture, which may read the time, the world position or the world normal. The
+depth-only program of a **classic 2D** map had neither: no view set, and a push block holding the
+model-view-projection matrix already multiplied. A cubemap and a cascaded map push the model matrix and bind their
+view block; nothing changed for them.
+
+| The material answers | `Generator::ShadowCasting` then |
+|---|---|
+| `Interface::shadowPassReadsView()` (the time) | enables `SetType::PerView` in the classic 2D program: the fragment stage reads `animationTime` in the view block |
+| `Interface::shadowPassReadsWorldSpace()` (`WorldPosition`, `WorldNormal`) | enables it too, and `AbstractVertexStage::enableViewProjectionFromViewBlock()`: the program pushes the **model matrix alone** and multiplies it by `viewProjectionMatrix`, the last member of the 2D view block |
+
+- **`viewProjectionMatrix`** (`ViewMatrices2DUBO::ViewProjectionMatrixOffset`, byte 160): the view's unjittered projection ×
+  its regular view, written at each upload by `ViewMatrices2DUBO::updateVideoMemory()`. The 2D view block grew from
+  160 to 224 bytes for it; every 2D view has it (a camera's too: the selection depth pass draws through the main view
+  with this generator). Unreal's shadow depth pass of a *Masked* material and Unity's `ShadowCaster` pass give the
+  world position the same way.
+- **Only the programs that ask change** (owner, 2026-12-24): `ShadowCasting::readsViewProjectionFromViewBlock()` is
+  true for a unique instance on the pushed-matrix path — never an instanced renderable (an instanced MESH has its model
+  matrix as a vertex attribute, the world space already worked; ⚠️ an instanced SPRITE has no such attribute and its
+  world space is wrong in every pass, item [`lit-particles-pipeline`](todo/lit-particles-pipeline.md)), a
+  pulled-vertex geometry (the instance-transforms entry), a
+  mesh-shading surface nor the infinity view (the block holds the regular view). `Unique::pushMatricesForShadowCasting()`
+  follows the program (`PushConstantContext::useViewBlockViewProjection`).
+- ⚠️ **The instance-transforms table is not an answer here**: it is staged in `Scene::prepareRender()`, after the
+  shadow maps are drawn. A depth pass that reads a model matrix there reads the previous frame's.
+- Not kept (owner, 2026-12-24): the same form for every 2D depth program (one more set bound per draw, every spot
+  shadow and the selection outline to validate again); the model-view-projection matrix plus the model matrix's three
+  rows in the push block (116 of the 128 guaranteed bytes: a heightfield no longer fits); a refusal at the load.
+- Verified (Linux, RTX 3070 Ti, 0 `VUID-`): topic 46 § Verified, part 3. Before, the classic 2D program of such a
+  material failed to compile (`'modelMatrix' : no such field in structure 'pcMatrices'`) and the object cast no
+  shadow in the spot's map.
 
 ## Cascaded Shadow Maps (CSM) — STATUS: WORKING, NOT YET POLISHED (Aug 2026)
 
@@ -280,6 +317,15 @@ luminance of the lower half of the frame, / 255; `off` = the shadow maps):
 - `water-world`: the waves move, hence three captures a state. With `setSeaLight(0)` (the seabed lit as in the air, nothing moves on it):
   128.9 before and after with the shadow maps, 139.6 without them after the fix (the view is not quite the same with and without them:
   compare before with after).
+- The ray-traced lane ([run](rundb/2026-12-24-rtx-3070-ti-directional-light-ray-traced-lane.md), same card): `light-and-shadow-debug` gives
+  the same means to the hundredth (169.76 / 64.76 with the shadow maps, 177.82 / 67.01 without; **67.01** / 67.01 before). `water-world`
+  without shadow maps, its effects active: 62.4 to 65.2 / 6.9 before (the volume lit, the seabed dark), 82.5 to 85.8 / 6.9 after.
+- macOS, Apple M6, MoltenVK 1.4.2 ([run](rundb/2026-12-24-apple-m6-directional-light-one-uniform-block-validation.md), 2026-12-24): the
+  means of Linux within 0.3 level in every case (169.5 / 64.7 with the shadow maps, 177.6 / 66.9 without, `terrain` 73.9 / 10.2 cascaded
+  and classic, largest pixel difference between the two 2 levels), 0 `VUID-`. The four `mat4` at the end of the block show no problem there.
+  Windows (RTX 3500 Ada, MSVC): within 0.3 level of Linux too, 177.53 against 66.87 without the sun, the shadow maps off live or at
+  launch, in Debug, and in the ray-traced lane with its effects running (166.13 against 63.20); 0 `VUID-`
+  ([run](rundb/2026-12-24-rtx-3500-ada-directional-light-one-uniform-block-validation.md)). AMD: not run.
 
 ### What was broken, and what each defect cost
 

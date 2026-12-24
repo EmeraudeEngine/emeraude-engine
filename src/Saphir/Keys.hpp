@@ -792,6 +792,9 @@ namespace EmEn::Saphir
 				/* The frame's first bindless IBL slot (BindlessTextureManager::iblSlotBase()): every reader of the environment,
 				 * irradiance and prefiltered cubemaps indexes texturesCube[iblSlotBase + <slot>]. */
 				constexpr auto IBLSlotBase{"iblSlotBase"};
+				/* The time of what a shader animates, in seconds, folded on one hour (Graphics::Renderer::shaderTime()): the
+				 * same value in every view of a frame, the shadow maps included. */
+				constexpr auto AnimationTime{"animationTime"};
 				/* Material specific (Phong) */
 				constexpr auto AmbientColor{"ambientColor"};
 				constexpr auto DiffuseColor{"diffuseColor"};

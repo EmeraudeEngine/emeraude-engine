@@ -727,8 +727,11 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	ViewMatricesCascadedUBO::updateVideoMemory (uint32_t readStateIndex, uint32_t frameIndex) const noexcept
+	ViewMatricesCascadedUBO::updateVideoMemory (const ViewUploadContext & upload) const noexcept
 	{
+		const auto readStateIndex = upload.readStateIndex;
+		const auto frameIndex = upload.frameIndex;
+
 		if ( readStateIndex >= m_renderState.size() || frameIndex >= m_uniformBufferObjects.size() )
 		{
 			Tracer::error(ClassId, "Index overflow !");
@@ -755,6 +758,8 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[PreExposureOffset] = m_preExposure;
 		/* The frame's IBL group in the bindless table (render-thread state too: the region IS the frame in flight). */
 		std::span{pointer, ViewUBOElementCount}[IBLSlotBaseOffset] = std::bit_cast< float >(BindlessTextureManager::iblSlotBase(frameIndex));
+		/* The time of the frame (render-thread state too): the same in every view, a shadow map follows the picture. */
+		std::span{pointer, ViewUBOElementCount}[AnimationTimeOffset] = upload.animationTime;
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
 

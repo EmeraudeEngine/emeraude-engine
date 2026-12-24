@@ -25,30 +25,66 @@ and keep the engine's lighting. Lot 4 of [`docs/saphir-v2-proposal.md`](../saphi
 
 From lot 3, unless the owner objects: the keys `Source`, `Requires`, `Parameters`, the `u` prefix, an input not required is not computed.
 
+Part 3 (2026-12-24):
+- **Opacity**: a cutout with a fixed threshold only, the key `AlphaThreshold` of the standard material (Unreal's Masked, Unity's Alpha
+  Clipping). The hashed cutout is not asked for. Blending is **part 4** of this item: until then the engine stays below Unreal
+  (Translucent) and Unity (Surface Type Transparent) there, and the item stays open.
+- **The shadow of a cutout**: the shadow pass calls the same `surface()`. A cutout which requires `ViewDirection` is **refused at
+  load**, with the reason: a shadow map has no camera. Unreal and Unity accept it and give the light's eye, so the shadow leaves the
+  picture (their known defect). Not kept: the light's eye; the main camera's position brought to every shadow pass.
+- **The clock of `i.time`**: `Renderer::animationTime()`, the one of the ocean and of the clouds (every drawn frame, still during a
+  pause, not reset by a scene change), folded on one hour as the ocean's. Not kept: `Scene::lifetimeUS()`, which steps at 60 Hz.
+  Unreal's Time node and Unity's `_Time` advance the same way and lose their precision after hours.
+- **The reactive mask**: the author's, per pixel, an output `reactive` of `Surface` (0 keeps the history, below 0.5 weakens it, above
+  drops it), read when the material requires `Time`. Unreal has a flag for the whole material (Has Pixel Animation), Unity nothing for
+  an opaque surface.
+- **Its default: 0.49** (measured with the temporal anti-aliasing on: at 0 a scrolling pattern loses its contrast, at 1 the still
+  parts lose their anti-aliasing; graphics topic 46).
+- **A cutout whose surface reads the world position or normal, in a classic 2D shadow map**: that program pushes the model matrix
+  alone and reads the view-projection matrix at the end of the 2D view block, for the materials that ask only. Not kept: the same
+  form for every 2D depth program; two matrices pushed; a refusal at the load.
+- **The words of the `RayTracing` block**: `SourceChannel` (the standard material's word for a colour channel; its `Channel` is the
+  UV set) and `Factor`.
+- Without an objection from the owner: the threshold is a value of the material's block, the same in the picture, the shadow and the
+  rays, and a variant may change it or give one to an opaque parent; a cutout without an `Opacity` role nor a texture as `Albedo`
+  warns once at the load.
+
+From the review of part 3 (2026-12-24, four readers and four verifiers on the uncommitted change; the refusals are the owner's):
+- **An `Opacity` number or `Float` parameter beside an `Albedo` texture is refused at the load**: the rays' one rule reads the alpha
+  of that texture first, the number would never be looked at. Not kept: a bit in the record that makes the number win (the common
+  ray test changes); leaving it and saying so. Unreal and Unity evaluate the material's mask at each ray.
+- **A role that names a texture needs `"UV"` in `Requires`**, refused at the load otherwise. Not kept: the engine turning the
+  requirement on by itself.
+- **The `Factor` of a `Roughness` or of a `Metalness` goes from 0 to 1**: a number above 1 is refused at the load, a `Float`
+  parameter raised above 1 live counts as 1. Not kept: saying so only; bounding the product in the ray shaders.
+- **An instanced sprite's world space** (wrong in every pass, older than this part): its own lot, item
+  [`lit-particles-pipeline`](lit-particles-pipeline.md), which already described the lit path of the same hole.
+- Without an objection from the owner: a variant cannot take its parent's threshold away (`"AlphaThreshold": null` is refused, as in
+  a material without parent); an author's TEXTURE named `AlphaThreshold` is refused like a value of that name; `i.time` stays
+  below 3600 (the last 122 microseconds of the hour answer the last float below it).
+
 ## Done
 
 [Graphics topic 46](../subsystems/graphics/46-materials-written-in-a-file.md), with its measurements and its known gaps:
 - part 1, the opaque material, on Linux, Windows and macOS (2026-12-24);
-- part 2, the live editing and the magenta material, on Linux, Windows and macOS (2026-12-24); then the defects a review found
-  in it, corrected on Linux.
-
-## What the study found (2026-12-24, code read)
-
-- Three lanes are free after `IBLSlotBase` in the 2D, cubemap and cascaded view blocks: the time fits without growing them. A plain
-  2D shadow map binds no view block (`ShadowCasting::prepareUniformSets()`): an animated cutout must enable it.
+- part 2, the live editing and the magenta material, on Linux, Windows and macOS (2026-12-24), with the defects a review found
+  in it;
+- part 3, the cutout and its shadow, the time, the reactive mask and the `RayTracing` block, on Linux (2026-12-24).
 
 ## What remains
 
-Part 3, cutout, time, ray tracing:
-- [ ] `opacity`, and `generateShadowAlphaTestCode()` calling the same `surface()` when the alpha test is on.
-- [ ] The time in the view block; the reactive mask of a material that uses it.
-- [ ] The `RayTracing` block, exported through `exportRTMaterialData()` and `collectRTTextures()`.
+Part 3:
+- [ ] Verify it on Windows and macOS (MoltenVK: the lane without ray tracing), 0 `VUID-`: the cutout and its three kinds of shadow
+  map, the world-space cutout in the spot's map, the time, the `RayTracing` block (Windows), the refusals.
+- [ ] Not run on Linux either: an instanced renderable with a world-space cutout; a live `setParameter()` followed in a traced
+  reflection.
 
-Both:
-- [ ] Verify the corrections of part 2, then part 3, on Windows and macOS (MoltenVK), 0 `VUID-`.
+Part 4, blending:
+- [ ] `BlendingMode`: out of the G-buffer, lit forward, sorted; a cutout at 0.5 for the rays, no shadow. Until then the engine is
+  **below** Unreal (*Translucent*) and Unity (*Surface Type Transparent*).
 
-**Done when** a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes (reached without ray
-tracing on Linux).
+**Done when** a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes (reached on Linux for
+an opaque and a cutout material; the rays through the `RayTracing` block).
 
 ## ⚠️ Traps
 

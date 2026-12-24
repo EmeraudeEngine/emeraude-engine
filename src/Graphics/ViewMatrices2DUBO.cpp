@@ -506,8 +506,11 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	ViewMatrices2DUBO::updateVideoMemory (uint32_t readStateIndex, uint32_t frameIndex) const noexcept
+	ViewMatrices2DUBO::updateVideoMemory (const ViewUploadContext & upload) const noexcept
 	{
+		const auto readStateIndex = upload.readStateIndex;
+		const auto frameIndex = upload.frameIndex;
+
 		if constexpr ( IsDebug )
 		{
 			if ( readStateIndex >= m_renderState.size() )
@@ -538,12 +541,24 @@ namespace EmEn::Graphics
 			return false;
 		}
 
-		std::memcpy(pointer, m_renderState[readStateIndex].bufferData.data(), m_renderState[readStateIndex].bufferData.size() * sizeof(float));
+		/* NOTE: In range: checked above in Debug, a contract of the caller otherwise (the scene's render-state index). */
+		const auto & frameState = *std::next(m_renderState.begin(), static_cast< std::ptrdiff_t >(readStateIndex));
+
+		std::memcpy(pointer, frameState.bufferData.data(), frameState.bufferData.size() * sizeof(float));
+
+		/* The view-projection matrix of the frame, UNJITTERED like the projection above (see the caution below) and on the
+		 * regular view: what a depth pass that pushes its model matrix alone multiplies it by. One product per view and
+		 * per frame, here and not in the logic state: the projection and the view are set by separate calls. */
+		const auto viewProjection = frameState.projection * frameState.view;
+
+		std::memcpy(std::span{pointer, ViewUBOElementCount}.subspan(ViewProjectionMatrixOffset, Matrix4Alignment).data(), viewProjection.data(), Matrix4Alignment * sizeof(float));
 
 		/* The pre-exposure is render-thread state, not logic state: it overrides the slot the copy above carried. */
 		std::span{pointer, ViewUBOElementCount}[PreExposureOffset] = m_preExposure;
 		/* The frame's IBL group in the bindless table (render-thread state too: the region IS the frame in flight). */
 		std::span{pointer, ViewUBOElementCount}[IBLSlotBaseOffset] = std::bit_cast< float >(BindlessTextureManager::iblSlotBase(frameIndex));
+		/* The time of the frame (render-thread state too): the same in every view, a shadow map follows the picture. */
+		std::span{pointer, ViewUBOElementCount}[AnimationTimeOffset] = upload.animationTime;
 
 		/* [CAUTION] The TAA jitter NEVER goes in here. This buffer has one region per frame in flight since
 		 * 2026-08-26, so a frame-varying value is safe in it (the world position, the velocity, the pre-exposure);
@@ -556,7 +571,7 @@ namespace EmEn::Graphics
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
 
-		uniformBufferObject->noteHostWritten(std::next(m_renderState.begin(), static_cast< std::ptrdiff_t >(readStateIndex))->bufferData.size() * sizeof(float));
+		uniformBufferObject->noteHostWritten(frameState.bufferData.size() * sizeof(float));
 
 		return true;
 	}

@@ -29,8 +29,11 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstddef>
 #include <filesystem>
 #include <initializer_list>
+#include <iterator>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -46,7 +49,9 @@
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/OceanSurface.hpp"
+#include "Graphics/Material/Component/Texture.hpp"
 #include "Graphics/Material/DirtyFrameRegions.hpp"
+#include "Graphics/Material/GPURTMaterialData.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/Material/ShaderReloader.hpp"
 #include "Graphics/Renderer.hpp"
@@ -75,6 +80,12 @@
 #include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/LayoutManager.hpp"
 
+/* Forward declarations. */
+namespace EmEn::Base::PixelFactory
+{
+	enum class Channel : uint8_t;
+}
+
 namespace EmEn::Graphics::Material
 {
 	using namespace Base;
@@ -93,12 +104,48 @@ namespace EmEn::Graphics::Material
 		constexpr auto SurfaceEmissive{"SurfaceEmissiveColor"};
 		constexpr auto SurfaceEmissiveAmount{"SurfaceEmissiveAmount"};
 
+		/* The places of the roles in the per-role arrays. */
+		constexpr auto AlbedoRole{static_cast< size_t >(RTTextureRole::Albedo)};
+		constexpr auto RoughnessRole{static_cast< size_t >(RTTextureRole::Roughness)};
+		constexpr auto MetalnessRole{static_cast< size_t >(RTTextureRole::Metalness)};
+		constexpr auto EmissionRole{static_cast< size_t >(RTTextureRole::Emission)};
+		constexpr auto OpacityRole{static_cast< size_t >(RTTextureRole::Opacity)};
+
+		/** @brief Whether a role of the "RayTracing" block is a colour. */
+		[[nodiscard]]
+		constexpr
+		bool
+		isColorRole (RTTextureRole role) noexcept
+		{
+			return role == RTTextureRole::Albedo || role == RTTextureRole::Emission;
+		}
+
+		/** @brief Whether a role of the "RayTracing" block is one number from 0 to 1. */
+		[[nodiscard]]
+		constexpr
+		bool
+		isScalarRole (RTTextureRole role) noexcept
+		{
+			return role == RTTextureRole::Roughness || role == RTTextureRole::Metalness || role == RTTextureRole::Opacity;
+		}
+
 		/* The types of parameter that are textures. */
 		constexpr std::string_view Texture2DType{"Texture2D"};
 		constexpr std::string_view NormalMapType{"NormalMap"};
 
 		/* The call of surface(), and what it finds in 's'. */
-		constexpr auto SurfaceCall{"Surface emSurface = Surface(vec3(0.5), 1.0, vec3(0.0, 0.0, 1.0), 0.5, 0.0, 1.0, vec3(0.0)); surface(emInput, emSurface);"};
+		constexpr auto SurfaceCall{"Surface emSurface = Surface(vec3(0.5), 1.0, vec3(0.0, 0.0, 1.0), 0.5, 0.0, 1.0, vec3(0.0), EmDefaultReactive); surface(emInput, emSurface);"};
+
+		/* What 's.reactive' holds when surface() does not write it: how much the temporal anti-aliasing distrusts its history
+		 * on a material that animates with the time. 0.49 (owner, 2026-12-24, on a measurement: graphics doc 46): the largest
+		 * GRADED request — less history, no mark for the next frame (the mark starts above 0.5, Effects/Resolve/TAA.cpp) — the
+		 * value a directional light writes over the caustics of a sea. At 0 a scrolling pattern lost its contrast (90 against
+		 * 147); at 1 the still parts of the material lost their anti-aliasing. An author writes 0 where nothing moves.
+		 * GLSL text: a number through std::to_string() follows the locale. */
+		constexpr std::string_view DefaultReactive{"0.49"};
+
+		/* The member of the surface the reactive mask reads. */
+		constexpr auto SurfaceReactive{"emSurface.reactive"};
 
 		/* What the engine declares beside the author's text in one program or another, and that no prefix of the engine marks:
 		 * the probe refuses an author's declaration of the same name, as the program that has it would. */
@@ -124,6 +171,10 @@ namespace EmEn::Graphics::Material
 		});
 
 		constexpr std::string_view NeutralSurface{"void surface (in SurfaceInput i, inout Surface s) { }\n"};
+
+		/* The test of a cutout: the threshold is the parameter the key "AlphaThreshold" declares, a value of the block
+		 * (never a literal: changing it compiles nothing). */
+		constexpr auto CutoutTest{"if ( emSurface.opacity < uAlphaThreshold ) { discard; }"};
 	}
 
 	ShaderResource::ShaderResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept
@@ -229,6 +280,7 @@ namespace EmEn::Graphics::Material
 		/* What the variants change, the nearest one winning. */
 		Json::Value values{Json::objectValue};
 		Json::Value physicalMaterial;
+		std::optional< Json::Value > alphaThreshold;
 		Json::Value current{data};
 
 		for ( size_t depth = 0; depth <= MaxParents; ++depth )
@@ -236,6 +288,12 @@ namespace EmEn::Graphics::Material
 			if ( physicalMaterial.isNull() && current.isMember(Physics::PhysicalMaterial::JKPhysicalMaterial) )
 			{
 				physicalMaterial = current[Physics::PhysicalMaterial::JKPhysicalMaterial];
+			}
+
+			/* NOTE: Kept whatever it holds, a null too: parseAlphaThreshold() refuses what is not a number. */
+			if ( !alphaThreshold.has_value() && current.isMember(JKAlphaThreshold) )
+			{
+				alphaThreshold = current[JKAlphaThreshold];
 			}
 
 			if ( current.isMember(JKParameters) && !current[JKParameters].isObject() )
@@ -256,12 +314,17 @@ namespace EmEn::Graphics::Material
 					current[Physics::PhysicalMaterial::JKPhysicalMaterial] = physicalMaterial;
 				}
 
+				if ( alphaThreshold.has_value() )
+				{
+					current[JKAlphaThreshold] = *alphaThreshold;
+				}
+
 				return current;
 			}
 
-			if ( current.isMember(JKSource) || current.isMember(JKRequires) )
+			if ( current.isMember(JKSource) || current.isMember(JKRequires) || current.isMember(JKRayTracing) )
 			{
-				return refuse("a material with a 'Parent' has neither 'Source' nor 'Requires'");
+				return refuse("a material with a 'Parent' has neither 'Source', 'Requires' nor 'RayTracing'");
 			}
 
 			const auto parameters = current.get(JKParameters, Json::Value{Json::objectValue});
@@ -303,7 +366,7 @@ namespace EmEn::Graphics::Material
 
 		for ( const auto & key : data.getMemberNames() )
 		{
-			constexpr std::array< std::string_view, 4 > Keys{JKSource, JKRequires, JKParameters, Physics::PhysicalMaterial::JKPhysicalMaterial};
+			constexpr std::array< std::string_view, 6 > Keys{JKSource, JKRequires, JKParameters, JKAlphaThreshold, JKRayTracing, Physics::PhysicalMaterial::JKPhysicalMaterial};
 
 			if ( std::ranges::find(Keys, key) == Keys.cend() )
 			{
@@ -311,7 +374,7 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		if ( !this->parseRequirements(data) || !this->parseParameters(data) )
+		if ( !this->parseRequirements(data) || !this->parseParameters(data) || !this->parseAlphaThreshold(data) || !this->parseRayTracing(data) )
 		{
 			return false;
 		}
@@ -351,14 +414,15 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		constexpr std::array< std::pair< std::string_view, Requirement >, 7 > Requirements{{
+		constexpr std::array< std::pair< std::string_view, Requirement >, 8 > Requirements{{
 			{"UV", Requirement::UV},
 			{"UV1", Requirement::UV1},
 			{"TangentSpace", Requirement::TangentSpace},
 			{"WorldPosition", Requirement::WorldPosition},
 			{"WorldNormal", Requirement::WorldNormal},
 			{"VertexColor", Requirement::VertexColor},
-			{"ViewDirection", Requirement::ViewDirection}
+			{"ViewDirection", Requirement::ViewDirection},
+			{"Time", Requirement::Time}
 		}};
 
 		/* NOTE: Through a span: the iterator of an array is a pointer or a class, depending on the standard library. */
@@ -371,7 +435,7 @@ namespace EmEn::Graphics::Material
 
 			if ( requirementIt == known.end() )
 			{
-				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor or ViewDirection !";
+				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection or Time !";
 
 				return false;
 			}
@@ -523,7 +587,401 @@ namespace EmEn::Graphics::Material
 			return refuse("it cannot be loaded");
 		}
 
-		m_textures.emplace_back(name, std::move(resource));
+		m_textures.emplace_back(name, std::move(resource), isNormalMap);
+
+		return true;
+	}
+
+	bool
+	ShaderResource::parseAlphaThreshold (const Json::Value & data) noexcept
+	{
+		if ( !data.isMember(JKAlphaThreshold) )
+		{
+			return true;
+		}
+
+		const auto threshold = FastJSON::getValue< float >(data, JKAlphaThreshold);
+
+		if ( !threshold.has_value() || *threshold < 0.0F || *threshold > 1.0F )
+		{
+			TraceError{ClassId} << "The '" << JKAlphaThreshold << "' of the shader material '" << this->name() << "' must be a number from 0 to 1 !";
+
+			return false;
+		}
+
+		/* The shadow of a cutout is drawn by the same surface(), and a shadow map has no camera (owner, 2026-12-24). */
+		if ( this->needs(Requirement::ViewDirection) )
+		{
+			TraceError{ClassId} << "The shader material '" << this->name() << "' is refused: a cutout ('" << JKAlphaThreshold << "') cannot require 'ViewDirection', its shadow is drawn without a camera !";
+
+			return false;
+		}
+
+		/* NOTE: A value or a texture: both are declared 'uAlphaThreshold', beside the engine's own. */
+		if ( m_parameters.find(JKAlphaThreshold) != nullptr || std::ranges::find(m_textures, JKAlphaThreshold, &TextureParameter::name) != m_textures.end() )
+		{
+			TraceError{ClassId} << "The shader material '" << this->name() << "' is refused: with the key '" << JKAlphaThreshold << "', the engine declares the parameter of that name !";
+
+			return false;
+		}
+
+		Json::Value node{Json::objectValue};
+		node[ShaderParameterList::JKType] = to_cstring(ShaderParameterType::Float);
+		node[ShaderParameterList::JKValue] = static_cast< double >(*threshold);
+		node[ShaderParameterList::JKMin] = 0.0;
+		node[ShaderParameterList::JKMax] = 1.0;
+
+		if ( const auto * refusal = m_parameters.add(JKAlphaThreshold, node); refusal != nullptr )
+		{
+			TraceError{ClassId} << "The '" << JKAlphaThreshold << "' of the shader material '" << this->name() << "' is refused: " << refusal << " !";
+
+			return false;
+		}
+
+		if ( const auto * parameter = m_parameters.find(JKAlphaThreshold); parameter != nullptr )
+		{
+			const MutexLock lock{m_valuesAccess};
+
+			this->writeValue(*parameter, parameter->defaultValue);
+		}
+
+		/* The opaque render list, the depth write and the G-buffer are kept (Material::AlphaTestEnabled). */
+		this->enableFlag(AlphaTestEnabled);
+
+		return true;
+	}
+
+	bool
+	ShaderResource::parseRayTracing (const Json::Value & data) noexcept
+	{
+		static_assert(static_cast< size_t >(RTTextureRole::Opacity) + 1 == RayTracingRoleCount, "One role of the block per RTTextureRole.");
+
+		if ( data.isMember(JKRayTracing) )
+		{
+			const auto & block = data[JKRayTracing];
+
+			if ( !block.isObject() )
+			{
+				TraceError{ClassId} << "The '" << JKRayTracing << "' of the shader material '" << this->name() << "' is not an object !";
+
+				return false;
+			}
+
+			constexpr std::array< std::pair< std::string_view, RTTextureRole >, RayTracingRoleCount > Roles{{
+				{"Albedo", RTTextureRole::Albedo},
+				{"Normal", RTTextureRole::Normal},
+				{"Roughness", RTTextureRole::Roughness},
+				{"Metalness", RTTextureRole::Metalness},
+				{"Emissive", RTTextureRole::Emission},
+				{"Opacity", RTTextureRole::Opacity}
+			}};
+
+			/* NOTE: Through a span: the iterator of an array is a pointer or a class, depending on the standard library. */
+			const std::span known{Roles};
+
+			for ( const auto & key : block.getMemberNames() )
+			{
+				const auto roleIt = std::ranges::find(known, std::string_view{key}, &std::pair< std::string_view, RTTextureRole >::first);
+
+				if ( roleIt == known.end() )
+				{
+					TraceError{ClassId} << "The '" << JKRayTracing << "' of the shader material '" << this->name() << "' names '" << key << "', which is not Albedo, Normal, Roughness, Metalness, Emissive or Opacity !";
+
+					return false;
+				}
+
+				/* NOTE: In range: one entry per RTTextureRole (the assertion above). */
+				auto & target = *std::next(m_rayTracingRoles.begin(), static_cast< std::ptrdiff_t >(roleIt->second));
+
+				if ( !this->parseRayTracingRole(roleIt->second, key, block[key], target) )
+				{
+					return false;
+				}
+			}
+
+			/* The one rule of the rays reads the alpha of an albedo texture before the number of the record
+			 * (rtCandidateIsSolid()): that number would never be looked at (owner, 2026-12-24). */
+			const auto opacitySource = m_rayTracingRoles[OpacityRole].source;
+
+			if ( m_rayTracingRoles[AlbedoRole].source == RayTracingRole::Source::Texture
+				&& ( opacitySource == RayTracingRole::Source::Constant || opacitySource == RayTracingRole::Source::Parameter ) )
+			{
+				this->traceRayTracingRefusal("Opacity", "a number or a 'Float' parameter cannot go with a texture as 'Albedo', whose alpha the rays cut by: name an opacity texture, or leave 'Opacity' out");
+
+				return false;
+			}
+		}
+
+		/* The rays cut a cutout by an opacity texture, else by the alpha of the albedo texture (RTAlphaTestGLSL.hpp): with
+		 * neither, every ray meets the whole triangle. */
+		if ( this->isFlagEnabled(AlphaTestEnabled)
+			&& m_rayTracingRoles[OpacityRole].source == RayTracingRole::Source::None
+			&& m_rayTracingRoles[AlbedoRole].source != RayTracingRole::Source::Texture )
+		{
+			TraceWarning{ClassId} <<
+				"The shader material '" << this->name() << "' is a cutout the rays see whole: its '" << JKRayTracing << "' gives neither an 'Opacity' "
+				"nor a texture as 'Albedo'. Its reflection and its traced shadow are the ones of the full geometry.";
+		}
+
+		return true;
+	}
+
+	struct ShaderResource::RayTracingReference final
+	{
+		std::string parameter; ///< The name of a value parameter or of a texture of the material.
+		std::optional< uint8_t > sourceChannel; ///< "SourceChannel", when the file gives one.
+		const Json::Value * factor{nullptr}; ///< "Factor", when the file gives one: a node of the definition being read.
+	};
+
+	void
+	ShaderResource::traceRayTracingRefusal (std::string_view key, const char * reason) const noexcept
+	{
+		TraceError{ClassId} << "The '" << key << "' of the '" << JKRayTracing << "' of the shader material '" << this->name() << "' is refused: " << reason << " !";
+	}
+
+	bool
+	ShaderResource::parseRayTracingRole (RTTextureRole role, std::string_view key, const Json::Value & node, RayTracingRole & target) const noexcept
+	{
+		target = RayTracingRole{};
+
+		if ( !node.isString() && !node.isObject() )
+		{
+			return this->parseRayTracingConstant(role, key, node, target);
+		}
+
+		RayTracingReference reference;
+
+		if ( !this->parseRayTracingReference(key, node, reference) || !this->bindRayTracingSource(role, key, reference, target) )
+		{
+			return false;
+		}
+
+		return reference.factor == nullptr || this->bindRayTracingFactor(role, key, *reference.factor, target);
+	}
+
+	bool
+	ShaderResource::parseRayTracingConstant (RTTextureRole role, std::string_view key, const Json::Value & node, RayTracingRole & target) const noexcept
+	{
+		/* A colour. */
+		if ( node.isArray() )
+		{
+			if ( !isColorRole(role) || node.size() != 3 )
+			{
+				this->traceRayTracingRefusal(key, "a colour is three numbers, for 'Albedo' and 'Emissive' only");
+
+				return false;
+			}
+
+			const auto red = FastJSON::asValue< float >(node[Json::ArrayIndex{0}]);
+			const auto green = FastJSON::asValue< float >(node[Json::ArrayIndex{1}]);
+			const auto blue = FastJSON::asValue< float >(node[Json::ArrayIndex{2}]);
+
+			if ( !red.has_value() || !green.has_value() || !blue.has_value() || *red < 0.0F || *green < 0.0F || *blue < 0.0F )
+			{
+				this->traceRayTracingRefusal(key, "a colour is three numbers, none below 0");
+
+				return false;
+			}
+
+			target.constant = {*red, *green, *blue, 1.0F};
+			target.source = RayTracingRole::Source::Constant;
+
+			return true;
+		}
+
+		/* A number. */
+		const auto value = FastJSON::asValue< float >(node);
+
+		if ( !isScalarRole(role) || !value.has_value() || *value < 0.0F || *value > 1.0F )
+		{
+			this->traceRayTracingRefusal(key, "a number from 0 to 1 is for 'Roughness', 'Metalness' and 'Opacity'; the others take a colour or the name of a parameter");
+
+			return false;
+		}
+
+		target.constant = {*value, 0.0F, 0.0F, 1.0F};
+		target.source = RayTracingRole::Source::Constant;
+
+		return true;
+	}
+
+	bool
+	ShaderResource::parseRayTracingReference (std::string_view key, const Json::Value & node, RayTracingReference & reference) const noexcept
+	{
+		/* The name of a parameter, alone. */
+		if ( node.isString() )
+		{
+			reference.parameter = FastJSON::asValue< std::string >(node).value_or(std::string{});
+		}
+		/* An object which says how it is read. */
+		else if ( node.isObject() )
+		{
+			for ( const auto & member : node.getMemberNames() )
+			{
+				if ( member != JKParameter && member != Component::Texture::JKSourceChannel && member != JKFactor )
+				{
+					this->traceRayTracingRefusal(key, "its object holds 'Parameter', and optionally 'SourceChannel' and 'Factor'");
+
+					return false;
+				}
+			}
+
+			reference.parameter = FastJSON::getValue< std::string >(node, JKParameter).value_or(std::string{});
+
+			if ( node.isMember(Component::Texture::JKSourceChannel) )
+			{
+				const auto channel = FastJSON::getValue< uint32_t >(node, Component::Texture::JKSourceChannel);
+
+				if ( !channel.has_value() || *channel > 3 )
+				{
+					this->traceRayTracingRefusal(key, "its 'SourceChannel' is 0 (red), 1 (green), 2 (blue) or 3 (alpha)");
+
+					return false;
+				}
+
+				reference.sourceChannel = static_cast< uint8_t >(*channel);
+			}
+
+			if ( node.isMember(JKFactor) )
+			{
+				reference.factor = &node[JKFactor];
+			}
+		}
+
+		if ( reference.parameter.empty() )
+		{
+			this->traceRayTracingRefusal(key, "it names no parameter");
+
+			return false;
+		}
+
+		return true;
+	}
+
+	bool
+	ShaderResource::bindRayTracingSource (RTTextureRole role, std::string_view key, const RayTracingReference & reference, RayTracingRole & target) const noexcept
+	{
+		const bool isScalar = isScalarRole(role);
+
+		/* A value parameter: read at each export, so a live change follows. */
+		if ( const auto * parameter = m_parameters.find(reference.parameter); parameter != nullptr )
+		{
+			const auto type = parameter->defaultValue.type();
+			const bool fits = isScalar ?
+				type == ShaderParameterType::Float :
+				isColorRole(role) && ( type == ShaderParameterType::Color || type == ShaderParameterType::Vector3 || type == ShaderParameterType::Vector4 );
+
+			if ( !fits )
+			{
+				this->traceRayTracingRefusal(key, "a value parameter is a 'Float' for 'Roughness', 'Metalness' and 'Opacity', a 'Color', 'Vector3' or 'Vector4' for 'Albedo' and 'Emissive'; 'Normal' takes a 'NormalMap'");
+
+				return false;
+			}
+
+			if ( reference.sourceChannel.has_value() )
+			{
+				this->traceRayTracingRefusal(key, "a 'SourceChannel' goes with a texture");
+
+				return false;
+			}
+
+			target.valueOffset = parameter->offset;
+			target.valueWords = std::min(wordCount(type), 3U);
+			target.source = RayTracingRole::Source::Parameter;
+
+			return true;
+		}
+
+		/* One of the material's textures. */
+		const auto textureIt = std::ranges::find(m_textures, reference.parameter, &TextureParameter::name);
+
+		if ( textureIt == m_textures.end() )
+		{
+			this->traceRayTracingRefusal(key, "it names no parameter of the material");
+
+			return false;
+		}
+
+		/* A ray reads a texture at the primary coordinates of the geometry, and only this requirement makes the engine refuse a
+		 * geometry which has none (checkPrimaryTextureCoordinates(); owner, 2026-12-24). */
+		if ( !this->needs(Requirement::UV) )
+		{
+			this->traceRayTracingRefusal(key, "it names a texture, which a ray reads at the primary coordinates of the geometry: the material must require 'UV'");
+
+			return false;
+		}
+
+		if ( textureIt->isNormalMap != ( role == RTTextureRole::Normal ) )
+		{
+			this->traceRayTracingRefusal(key, "'Normal' takes a 'NormalMap' texture, and the other roles a 'Texture2D'");
+
+			return false;
+		}
+
+		if ( reference.sourceChannel.has_value() && !isScalar )
+		{
+			this->traceRayTracingRefusal(key, "a 'SourceChannel' is for 'Roughness', 'Metalness' and 'Opacity'");
+
+			return false;
+		}
+
+		target.texture = textureIt->resource;
+		target.sourceChannel = reference.sourceChannel.value_or(0);
+		target.source = RayTracingRole::Source::Texture;
+
+		return true;
+	}
+
+	bool
+	ShaderResource::bindRayTracingFactor (RTTextureRole role, std::string_view key, const Json::Value & factorNode, RayTracingRole & target) const noexcept
+	{
+		/* What multiplies the texel of a roughness or of a metalness, and the colour or the texel of an emission (in nits). */
+		const bool takesFactor = role == RTTextureRole::Emission
+			|| ( ( role == RTTextureRole::Roughness || role == RTTextureRole::Metalness ) && target.source == RayTracingRole::Source::Texture );
+
+		if ( !takesFactor )
+		{
+			this->traceRayTracingRefusal(key, "a 'Factor' goes with 'Emissive', or with the texture of a 'Roughness' or of a 'Metalness'");
+
+			return false;
+		}
+
+		if ( factorNode.isString() )
+		{
+			const auto factorName = FastJSON::asValue< std::string >(factorNode);
+			const auto * parameter = factorName.has_value() ? m_parameters.find(*factorName) : nullptr;
+
+			if ( parameter == nullptr || parameter->defaultValue.type() != ShaderParameterType::Float )
+			{
+				this->traceRayTracingRefusal(key, "its 'Factor' names no 'Float' parameter of the material");
+
+				return false;
+			}
+
+			target.factorOffset = parameter->offset;
+
+			return true;
+		}
+
+		const auto factor = FastJSON::asValue< float >(factorNode);
+
+		if ( !factor.has_value() || *factor < 0.0F )
+		{
+			this->traceRayTracingRefusal(key, "its 'Factor' is a number, not below 0, or the name of a 'Float' parameter");
+
+			return false;
+		}
+
+		/* The record holds the factor of the texel of a roughness or of a metalness, and the picture bounds the product, not
+		 * the factor: above 1 the two would differ (owner, 2026-12-24). */
+		if ( role != RTTextureRole::Emission && *factor > 1.0F )
+		{
+			this->traceRayTracingRefusal(key, "the 'Factor' of a 'Roughness' or of a 'Metalness' goes from 0 to 1");
+
+			return false;
+		}
+
+		target.factor = *factor;
 
 		return true;
 	}
@@ -1048,6 +1506,9 @@ namespace EmEn::Graphics::Material
 			declare(binding++, "", "sampler2D u" + texture.name + ";");
 		}
 
+		code += "\nconst float EmDefaultReactive = ";
+		code += DefaultReactive;
+		code += ";\n";
 		code += "\nstruct SurfaceInput\n{\n";
 
 		const std::initializer_list< std::pair< Requirement, const char * > > inputs{
@@ -1056,7 +1517,8 @@ namespace EmEn::Graphics::Material
 			{Requirement::WorldPosition, "vec3 worldPosition; /* In metres. */"},
 			{Requirement::WorldNormal, "vec3 worldNormal; /* Of the geometry. */"},
 			{Requirement::VertexColor, "vec4 vertexColor;"},
-			{Requirement::ViewDirection, "vec3 viewDirection; /* From the surface to the eye, world space. */"}
+			{Requirement::ViewDirection, "vec3 viewDirection; /* From the surface to the eye, world space. */"},
+			{Requirement::Time, "float time; /* In seconds, from 0 to 3600: it stands still during a pause. */"}
 		};
 
 		for ( const auto & [requirement, member] : inputs )
@@ -1079,6 +1541,7 @@ namespace EmEn::Graphics::Material
 			"\t" "float metalness;" "\n"
 			"\t" "float ambientOcclusion;" "\n"
 			"\t" "vec3 emissive; /* In nits. */" "\n"
+			"\t" "float reactive; /* From 0 to 1: how much the anti-aliasing forgets its history. Read with \"Time\" only. */" "\n"
 			"};" "\n\n"
 			"/* The normal of a 'NormalMap' texture: it only stores X and Y. The strength scales them. */" "\n"
 			"vec3 emNormalMap (sampler2D normalMap, vec2 uv, float strength)" "\n"
@@ -1150,39 +1613,10 @@ namespace EmEn::Graphics::Material
 
 		fragmentShader.setSuppliedCode(this->declarationsGLSL(generator.shaderProgram()->setIndex(SetType::PerModelLayer), m_sourceContent.get()));
 
-		Code{fragmentShader, Location::Top} << "SurfaceInput emInput;" << Line::End << "emInput.emReserved = 0.0;";
-
-		if ( this->needs(Requirement::UV) )
+		if ( !this->writeSurfaceCall(generator, fragmentShader) )
 		{
-			Code{fragmentShader, Location::Top} << "emInput.uv = " << ShaderVariable::Primary2DTextureCoordinates << ";";
+			return false;
 		}
-
-		if ( this->needs(Requirement::UV1) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.uv1 = " << ShaderVariable::Secondary2DTextureCoordinates << ";";
-		}
-
-		if ( this->needs(Requirement::WorldPosition) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.worldPosition = " << ShaderVariable::PositionWorldSpace << ".xyz;";
-		}
-
-		if ( this->needs(Requirement::WorldNormal) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.worldNormal = normalize(" << ShaderVariable::NormalWorldSpace << ");";
-		}
-
-		if ( this->needs(Requirement::VertexColor) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.vertexColor = " << ShaderVariable::PrimaryVertexColor << ";";
-		}
-
-		if ( this->needs(Requirement::ViewDirection) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.viewDirection = normalize(" << EnvironmentReflection::CameraWorldPosition << " - " << ShaderVariable::PositionWorldSpace << ".xyz);";
-		}
-
-		Code{fragmentShader, Location::Top} << SurfaceCall;
 
 		if ( m_isDrawnAsError )
 		{
@@ -1230,5 +1664,217 @@ namespace EmEn::Graphics::Material
 		Code{fragmentShader, Location::Top} << "const vec4 " << EnvironmentReflection::SurfaceReflectionColor << " = vec4(0.0);";
 
 		return true;
+	}
+
+	bool
+	ShaderResource::writeSurfaceCall (const Generator::Abstract & generator, FragmentShader & fragmentShader) const noexcept
+	{
+		Code{fragmentShader, Location::Top} << "SurfaceInput emInput;" << Line::End << "emInput.emReserved = 0.0;";
+
+		if ( this->needs(Requirement::UV) )
+		{
+			Code{fragmentShader, Location::Top} << "emInput.uv = " << ShaderVariable::Primary2DTextureCoordinates << ";";
+		}
+
+		if ( this->needs(Requirement::UV1) )
+		{
+			Code{fragmentShader, Location::Top} << "emInput.uv1 = " << ShaderVariable::Secondary2DTextureCoordinates << ";";
+		}
+
+		if ( this->needs(Requirement::WorldPosition) )
+		{
+			Code{fragmentShader, Location::Top} << "emInput.worldPosition = " << ShaderVariable::PositionWorldSpace << ".xyz;";
+		}
+
+		if ( this->needs(Requirement::WorldNormal) )
+		{
+			Code{fragmentShader, Location::Top} << "emInput.worldNormal = normalize(" << ShaderVariable::NormalWorldSpace << ");";
+		}
+
+		if ( this->needs(Requirement::VertexColor) )
+		{
+			Code{fragmentShader, Location::Top} << "emInput.vertexColor = " << ShaderVariable::PrimaryVertexColor << ";";
+		}
+
+		/* NOTE: Never in a shadow map: a cutout cannot require it (parseAlphaThreshold()). */
+		if ( this->needs(Requirement::ViewDirection) )
+		{
+			Code{fragmentShader, Location::Top} << "emInput.viewDirection = normalize(" << EnvironmentReflection::CameraWorldPosition << " - " << ShaderVariable::PositionWorldSpace << ".xyz);";
+		}
+
+		if ( this->needs(Requirement::Time) )
+		{
+			if ( !generator.declareViewUniformBlock(fragmentShader) )
+			{
+				TraceError{ClassId} << "Unable to give the time to the shader material '" << this->name() << "' !";
+
+				return false;
+			}
+
+			Code{fragmentShader, Location::Top} << "emInput.time = " << ViewUB(UniformBlock::Component::AnimationTime, false) << ";";
+		}
+
+		Code{fragmentShader, Location::Top} << SurfaceCall;
+
+		if ( this->isFlagEnabled(AlphaTestEnabled) )
+		{
+			Code{fragmentShader, Location::Top} << CutoutTest;
+		}
+
+		return true;
+	}
+
+	std::string
+	ShaderResource::reactiveMaskExpression () const noexcept
+	{
+		return this->needs(Requirement::Time) ? std::string{SurfaceReactive} : std::string{};
+	}
+
+	bool
+	ShaderResource::generateShadowVertexCode (const Generator::Abstract & /*generator*/, AbstractVertexStage & vertexShader) const noexcept
+	{
+		/* NOTE: The tangent space is not among them: surface() gives its normal in it, the stage converts nothing for it. */
+		const std::initializer_list< std::pair< Requirement, const char * > > variables{
+			{Requirement::UV, ShaderVariable::Primary2DTextureCoordinates},
+			{Requirement::UV1, ShaderVariable::Secondary2DTextureCoordinates},
+			{Requirement::VertexColor, ShaderVariable::PrimaryVertexColor},
+			{Requirement::WorldPosition, ShaderVariable::PositionWorldSpace},
+			{Requirement::WorldNormal, ShaderVariable::NormalWorldSpace}
+		};
+
+		for ( const auto & [requirement, variable] : variables )
+		{
+			if ( this->needs(requirement) && !vertexShader.requestSynthesizeInstruction(variable) )
+			{
+				TraceError{ClassId} << "Unable to give '" << variable << "' to the shadow of the shader material '" << this->name() << "' !";
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	bool
+	ShaderResource::generateShadowAlphaTestCode (const Generator::Abstract & generator, FragmentShader & fragmentShader) const noexcept
+	{
+		fragmentShader.setSuppliedCode(this->declarationsGLSL(generator.shaderProgram()->setIndex(SetType::PerModelLayer), m_sourceContent.get()));
+
+		return this->writeSurfaceCall(generator, fragmentShader);
+	}
+
+	void
+	ShaderResource::exportRTMaterialData (GPURTMaterialData & outData) const noexcept
+	{
+		outData = GPURTMaterialData{};
+
+		/* What a role is worth at the moment of the export. */
+		struct RoleValue final
+		{
+			std::array< float, 3 > value{};
+			float factor{1.0F};
+		};
+
+		/* One consistent copy of the values of the moment: this runs on the render thread, setParameter() on any. */
+		std::array< RoleValue, RayTracingRoleCount > values{};
+		const auto * thresholdParameter = this->isFlagEnabled(AlphaTestEnabled) ? m_parameters.find(JKAlphaThreshold) : nullptr;
+
+		{
+			const MutexLock lock{m_valuesAccess};
+
+			const std::span words{m_values};
+
+			std::ranges::transform(m_rayTracingRoles, values.begin(), [words] (const RayTracingRole & role) {
+				RoleValue current;
+
+				if ( role.source == RayTracingRole::Source::Parameter )
+				{
+					/* NOTE: In range: the place and the size of a parameter of the list, at most three words (bindRayTracingSource()). */
+					std::ranges::transform(words.subspan(role.valueOffset, role.valueWords), current.value.begin(), [] (uint32_t word) {
+						return std::bit_cast< float >(word);
+					});
+				}
+				else
+				{
+					std::copy_n(role.constant.begin(), current.value.size(), current.value.begin());
+				}
+
+				current.factor = std::max(role.factorOffset.has_value() ? std::bit_cast< float >(words[*role.factorOffset]) : role.factor, 0.0F);
+
+				return current;
+			});
+
+			if ( thresholdParameter != nullptr )
+			{
+				outData.flags |= GPURTMaterialData::IsAlphaTest;
+				outData.alphaCutoff = std::bit_cast< float >(words[thresholdParameter->offset]);
+			}
+		}
+
+		const auto isValue = [] (const RayTracingRole & role) {
+			return role.source == RayTracingRole::Source::Constant || role.source == RayTracingRole::Source::Parameter;
+		};
+
+		/* NOTE: An albedo texture replaces this colour for a ray; the alpha is what cuts a cutout without any texture. */
+		if ( isValue(m_rayTracingRoles[AlbedoRole]) )
+		{
+			std::ranges::transform(values[AlbedoRole].value, outData.albedo.begin(), [] (float component) {
+				return std::max(component, 0.0F);
+			});
+		}
+
+		if ( isValue(m_rayTracingRoles[OpacityRole]) )
+		{
+			outData.albedo[3] = std::clamp(values[OpacityRole].value[0], 0.0F, 1.0F);
+		}
+
+		/* A value, or the factor of the texel (GPURTMaterialData: 'factor * texel'). A number above 1 is refused at the load
+		 * (bindRayTracingFactor()); a Float parameter raised above 1 live counts as 1. */
+		const auto scalar = [&isValue] (const RayTracingRole & declared, const RoleValue & current, float fallback) {
+			if ( isValue(declared) )
+			{
+				return std::clamp(current.value[0], 0.0F, 1.0F);
+			}
+
+			return declared.source == RayTracingRole::Source::Texture ? std::min(current.factor, 1.0F) : fallback;
+		};
+
+		outData.roughness = scalar(m_rayTracingRoles[RoughnessRole], values[RoughnessRole], outData.roughness);
+		outData.metalness = scalar(m_rayTracingRoles[MetalnessRole], values[MetalnessRole], outData.metalness);
+
+		/* The emission, in nits: the colour times the factor, times the texel when a texture is named. */
+		if ( const auto & emission = m_rayTracingRoles[EmissionRole]; emission.source != RayTracingRole::Source::None )
+		{
+			const auto strength = values[EmissionRole].factor;
+			const auto & color = values[EmissionRole].value;
+			const bool textured = emission.source == RayTracingRole::Source::Texture;
+
+			outData.emissionColor = textured ?
+				std::array< float, 4 >{1.0F, 1.0F, 1.0F, 1.0F} :
+				std::array< float, 4 >{std::max(color[0], 0.0F), std::max(color[1], 0.0F), std::max(color[2], 0.0F), 1.0F};
+			outData.emissiveStrength = strength;
+
+			if ( strength > 0.0F && ( textured || outData.emissionColor[0] + outData.emissionColor[1] + outData.emissionColor[2] > 0.0F ) )
+			{
+				outData.flags |= GPURTMaterialData::IsEmissive;
+			}
+		}
+	}
+
+	void
+	ShaderResource::collectRTTextures (std::vector< RTTextureSlot > & outSlots) const noexcept
+	{
+		/* NOTE: m_rayTracingRoles is in the order of RTTextureRole. */
+		uint8_t index = 0;
+
+		for ( const auto & role : m_rayTracingRoles )
+		{
+			if ( role.source == RayTracingRole::Source::Texture && role.texture != nullptr )
+			{
+				outSlots.push_back({static_cast< RTTextureRole >(index), static_cast< PixelFactory::Channel >(role.sourceChannel), role.texture});
+			}
+
+			++index;
+		}
 	}
 }

@@ -305,8 +305,8 @@ namespace EmEn::Graphics
 			 * the next frame's with it. */
 			void archiveStateAfterRendering (uint32_t readStateIndex) noexcept override;
 
-			/** @copydoc EmEn::Graphics::ViewMatricesInterface::updateVideoMemory(uint32_t) const */
-			bool updateVideoMemory (uint32_t readStateIndex, uint32_t frameIndex) const noexcept override;
+			/** @copydoc EmEn::Graphics::ViewMatricesInterface::updateVideoMemory() */
+			bool updateVideoMemory (const ViewUploadContext & upload) const noexcept override;
 
 			/** @copydoc EmEn::Graphics::ViewMatricesInterface::destroy() */
 			void destroy () noexcept override;
@@ -322,7 +322,7 @@ namespace EmEn::Graphics
 			friend EMEN_API std::ostream & operator<< (std::ostream & out, const ViewMatrices2DUBO & obj);
 
 			/** @brief Total number of elements in the UBO buffer. */
-			static constexpr auto ViewUBOElementCount = Matrix4Alignment + (6 * VectorAlignment);
+			static constexpr auto ViewUBOElementCount = (2 * Matrix4Alignment) + (6 * VectorAlignment);
 			/** @brief Total size in bytes of the UBO buffer. */
 			static constexpr auto ViewUBOSize = ViewUBOElementCount * sizeof(float);
 
@@ -355,6 +355,16 @@ namespace EmEn::Graphics
 			/** @brief Offset of the frame's first bindless IBL slot (a uint, BindlessTextureManager::iblSlotBase()), the first
 			 * lane of its own vec4: render-thread state, written for the frame region at each upload. */
 			static constexpr auto IBLSlotBaseOffset{PreExposureOffset + 1UL};
+			/** @brief Offset of the animation time in the buffer (seconds, Renderer::shaderTime()), the second lane of that
+			 * vec4: render-thread state, written at each upload. */
+			static constexpr auto AnimationTimeOffset{IBLSlotBaseOffset + 1UL};
+			/** @brief Offset of the view-projection matrix in the buffer, the LAST member of the block: the unjittered
+			 * projection × the regular view, written at each upload. A depth pass that pushes its model matrix alone reads
+			 * it (Saphir::AbstractVertexStage::enableViewProjectionFromViewBlock()). */
+			static constexpr auto ViewProjectionMatrixOffset{Matrix4Alignment + (6UL * VectorAlignment)};
+			static_assert(AnimationTimeOffset < ViewProjectionMatrixOffset, "The animation time must stay before the view-projection matrix.");
+			static_assert((ViewProjectionMatrixOffset * sizeof(float)) % 16UL == 0UL, "std140: a mat4 starts on a multiple of 16 bytes.");
+			static_assert(ViewProjectionMatrixOffset + Matrix4Alignment == ViewUBOElementCount, "The view-projection matrix is the last member of the view block.");
 
 			/**
 			 * @brief Internal state structure holding view matrices and related data.
@@ -383,7 +393,14 @@ namespace EmEn::Graphics
 					/* Light ambient intensity, environment luminance, IBL diffuse weight, unused.
 					 * ⚠️ The IBL diffuse weight defaults to 1 (the raster owns the diffuse IBL);
 					 * a zero default would black out every ambient pass until a scene pushes one. */
-					0.0F, 0.0F, 1.0F, 0.0F
+					0.0F, 0.0F, 1.0F, 0.0F,
+					/* The bindless IBL slot base, the animation time, unused, unused: render-thread state, written at each upload. */
+					0.0F, 0.0F, 0.0F, 0.0F,
+					/* The view-projection matrix: written at each upload from the projection and the view above. */
+					1.0F, 0.0F, 0.0F, 0.0F,
+					0.0F, 1.0F, 0.0F, 0.0F,
+					0.0F, 0.0F, 1.0F, 0.0F,
+					0.0F, 0.0F, 0.0F, 1.0F
 				};
 				uint32_t viewEpoch{0}; /**< Which view this is: stepped when another camera feeds it (breakFrameHistory()), published with the matrices. */
 			};

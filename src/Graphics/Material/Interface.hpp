@@ -784,6 +784,35 @@ namespace EmEn::Graphics::Material
 			}
 
 			/**
+			 * @brief Returns whether the code generateShadowAlphaTestCode() writes reads the view's uniform block.
+			 * @note The depth-only program of a classic shadow map has no view set otherwise: the generator enables it for
+			 * such a material (Saphir::Generator::ShadowCasting).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual bool
+			shadowPassReadsView () const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Returns whether the code generateShadowVertexCode() asks for needs the model matrix: a position or a
+			 * vector in world space.
+			 * @note The depth-only program of a classic 2D shadow map pushes the model-view-projection matrix already
+			 * multiplied: for such a material the generator makes it push the model matrix alone and read the
+			 * view-projection in the view's block, as a cubemap and a cascaded shadow map do
+			 * (Saphir::Generator::ShadowCasting).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual bool
+			shadowPassReadsWorldSpace () const noexcept
+			{
+				return false;
+			}
+
+			/**
 			 * @brief Returns how far from the camera this material's relief is still real GEOMETRY on a mesh-shading
 			 * surface: the end of its geometry-to-parallax handover band, beyond which the surface is flat.
 			 * @note A terrain's detail window needs a flat border to meet the CDLOD: it is only cut out when this reach

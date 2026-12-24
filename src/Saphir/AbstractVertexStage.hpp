@@ -303,6 +303,33 @@ namespace EmEn::Saphir
 			}
 
 			/**
+			 * @brief Makes a classic 2D depth pass read its view-projection matrix in the view's uniform block, the model
+			 * matrix being pushed alone: the form of a cubemap and of a cascaded shadow map.
+			 * @note For a depth-only program whose fragment stage needs a world-space position or vector (the cutout of a
+			 * material written in a file that requires "WorldPosition" or "WorldNormal"): the classic form pushes the
+			 * model-view-projection matrix already multiplied, which holds no model matrix. The view's block must be
+			 * declared, and its set bound (Generator::ShadowCasting does both).
+			 * @pre A unique instance on the pushed-matrix path: never instanced, never on the instance-transforms SSBO,
+			 * never a cubemap nor a cascaded shadow map, never the infinity view (the block holds the regular view).
+			 */
+			void
+			enableViewProjectionFromViewBlock () noexcept
+			{
+				m_viewProjectionFromViewBlockEnabled = true;
+			}
+
+			/**
+			 * @brief Returns whether the view-projection matrix is read in the 2D view block.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isViewProjectionFromViewBlockEnabled () const noexcept
+			{
+				return m_viewProjectionFromViewBlockEnabled;
+			}
+
+			/**
 			 * @brief Enables the InstanceTransforms SSBO as the model matrix source.
 			 * @note The model matrix is read from the scene InstanceTransforms SSBO entry
 			 * indexed by gl_InstanceIndex (== the firstInstance draw parameter — this path
@@ -365,7 +392,7 @@ namespace EmEn::Saphir
 			bool
 			isProjectionJitterPushed () const noexcept
 			{
-				if ( m_cubemapModeEnabled || m_csmModeEnabled )
+				if ( m_cubemapModeEnabled || m_csmModeEnabled || m_viewProjectionFromViewBlockEnabled )
 				{
 					return false;
 				}
@@ -1142,6 +1169,7 @@ namespace EmEn::Saphir
 			bool m_uprightBillBoardingEnabled{false};
 			bool m_cubemapModeEnabled{false};
 			bool m_csmModeEnabled{false};
+			bool m_viewProjectionFromViewBlockEnabled{false};
 			bool m_skinningEnabled{false};
 			bool m_vegetationWindEnabled{false};
 			bool m_vegetationFlutterEnabled{false};

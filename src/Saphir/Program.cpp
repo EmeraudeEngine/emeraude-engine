@@ -178,6 +178,14 @@ namespace EmEn::Saphir
 		return stage != nullptr && stage->isInstanceTransformsEnabled();
 	}
 
+	bool
+	Program::wasViewProjectionFromViewBlockEnabled () const noexcept
+	{
+		const auto * stage = this->perVertexStage();
+
+		return stage != nullptr && stage->isViewProjectionFromViewBlockEnabled();
+	}
+
 	VertexShader *
 	Program::initVertexShader (const std::string & name, bool enableInstancing, bool enableAdvancedMatrices, bool enableBillBoarding, bool enableCubemapMode) noexcept
 	{

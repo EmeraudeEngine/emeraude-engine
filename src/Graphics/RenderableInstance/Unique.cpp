@@ -82,8 +82,9 @@ namespace EmEn::Graphics::RenderableInstance
 		this->applyLocalTransformation(modelMatrix, passContext.readStateIndex);
 
 		/* For cubemap/CSM rendering, View/Projection matrices are in UBO indexed by gl_ViewIndex.
-		 * We only push the Model matrix. */
-		if ( passContext.isCubemap || passContext.isCSM )
+		 * We only push the Model matrix. A classic 2D program that reads the view-projection matrix in its view block
+		 * (the cutout of a material whose surface reads the world space) takes the same push. */
+		if ( passContext.isCubemap || passContext.isCSM || pushContext.useViewBlockViewProjection )
 		{
 			vkCmdPushConstants(
 				passContext.commandBuffer->handle(),

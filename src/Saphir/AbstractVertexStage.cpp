@@ -643,6 +643,14 @@ namespace EmEn::Saphir
 					<< MatrixPC(PushConstant::Component::ModelMatrix) << ";" "\n";
 			}
 		}
+		/* NOTE: A classic 2D depth pass that pushes its model matrix alone (enableViewProjectionFromViewBlock()): the
+		 * view's unjittered projection × view is the last member of the 2D view block. */
+		else if ( this->isViewProjectionFromViewBlockEnabled() )
+		{
+			code << "\t" "const mat4 " << ShaderVariable::ModelViewProjectionMatrix << " = "
+				<< ViewUB(Keys::UniformBlock::Component::ViewProjectionMatrix, false) << " * "
+				<< MatrixPC(PushConstant::Component::ModelMatrix) << ";" "\n";
+		}
 		else if ( this->isInstancingEnabled() )
 		{
 			if ( this->isBillBoardingEnabled() )
@@ -919,7 +927,7 @@ namespace EmEn::Saphir
 		/* NOTE: When rendering to a cubemap or CSM, we MUST always prepare the ModelViewProjectionMatrix
 		 * because the push constant contains only the Model matrix, and Projection/View come from the UBO
 		 * indexed by gl_ViewIndex. Without this, the shader would try to read a non-existent MVP from push constants. */
-		if ( this->isInstancingEnabled() || this->isAdvancedMatricesEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() || this->isInstanceTransformsEnabled() )
+		if ( this->isInstancingEnabled() || this->isAdvancedMatricesEnabled() || this->isCubemapModeEnabled() || this->isCSMModeEnabled() || this->isInstanceTransformsEnabled() || this->isViewProjectionFromViewBlockEnabled() )
 		{
 			if ( !this->prepareModelViewProjectionMatrix() )
 			{

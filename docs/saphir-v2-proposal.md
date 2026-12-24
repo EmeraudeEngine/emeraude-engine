@@ -1,6 +1,7 @@
 # Saphir 2.0 — materials and effects from supplied shaders
 
-**Status:** lots 1 to 3 done, lot 4 in progress (opaque materials and their live editing work).
+**Status:** lots 1 to 3 done, lot 4 in progress (opaque and cutout materials, their live editing, the time and what the rays see
+work; a blended surface remains).
 **First version:** 2025-11-26. **Revised:** 2026-12-23, against the code of that day (read, not measured or run).
 
 Goal: write a material or a post-process effect as a GLSL file plus parameters, without a C++ class, while Saphir
@@ -23,6 +24,7 @@ keeps the lighting, the shadows, the G-buffer and every variant.
 | 2026-12-23 | **Engine library**: the prefix `Emeraude/` is reserved for files embedded in the binary; its content comes with lots 3 and 4 |
 | 2026-12-23 | **Store**: `Shaders`, reused; its four unused files are deleted |
 | 2026-12-24 | **Lot 4**: `Material::ShaderResource`; variants through a `Parent` key; the time in this lot; constants and named textures for the rays. Detail and syntax: [the item](todo/saphir-surface-materials.md), which replaces § 4.2 where they differ |
+| 2026-12-24 | **Lot 4, part 3**: a cutout with a fixed threshold (`AlphaThreshold`), its shadow drawn by the same `surface()` (a cutout that requires `ViewDirection` is refused); `i.time` on the renderer's animation clock, folded on one hour; a `reactive` output of `Surface`, per pixel, 0.49 by default; the `RayTracing` block names constants, parameters and textures per role (`SourceChannel`, `Factor`). Syntax and measurements: [graphics topic 46](subsystems/graphics/46-materials-written-in-a-file.md) |
 
 Why no free shaders for materials: such a shader would have to write its own lighting, shadows, G-buffer outputs,
 motion vectors and reactive mask, for every pass, and would break each time the engine changes one of them.

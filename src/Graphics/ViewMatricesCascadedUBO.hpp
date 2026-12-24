@@ -255,8 +255,8 @@ namespace EmEn::Graphics
 			/** @copydoc EmEn::Graphics::ViewMatricesInterface::publishStateForRendering(uint32_t) */
 			void publishStateForRendering (uint32_t writeStateIndex) noexcept override;
 
-			/** @copydoc EmEn::Graphics::ViewMatricesInterface::updateVideoMemory(uint32_t) const */
-			bool updateVideoMemory (uint32_t readStateIndex, uint32_t frameIndex) const noexcept override;
+			/** @copydoc EmEn::Graphics::ViewMatricesInterface::updateVideoMemory() */
+			bool updateVideoMemory (const ViewUploadContext & upload) const noexcept override;
 
 			/** @copydoc EmEn::Graphics::ViewMatricesInterface::destroy() */
 			void destroy () noexcept override;
@@ -413,7 +413,7 @@ namespace EmEn::Graphics
 			 * 320	 16	  vec4 viewProperties (width, height, near, far)
 			 * 336	 16	  vec4 ambientLightColor
 			 * 352	 16	  vec4 (ambientLightIntensity, environmentLuminance, iblDiffuseWeight, preExposure)
-			 * 368	 16	  (uint iblSlotBase, padding...)
+			 * 368	 16	  (uint iblSlotBase, float animationTime at 372, two lanes free)
 			 * Total: 384 bytes (std140 aligned)
 			 */
 
@@ -466,6 +466,10 @@ namespace EmEn::Graphics
 			/** @brief Offset of the frame's first bindless IBL slot (a uint, BindlessTextureManager::iblSlotBase()), the first
 			 * lane of its own vec4: render-thread state, written for the frame region at each upload. */
 			static constexpr auto IBLSlotBaseOffset{PreExposureOffset + 1UL};
+			/** @brief Offset of the animation time in the buffer (seconds, Renderer::shaderTime()), the second lane of that
+			 * vec4: render-thread state, written at each upload. */
+			static constexpr auto AnimationTimeOffset{IBLSlotBaseOffset + 1UL};
+			static_assert(AnimationTimeOffset < ViewUBOElementCount, "The animation time must stay inside the view block.");
 
 			/**
 			 * @brief Internal state structure holding view matrices and cascade data.

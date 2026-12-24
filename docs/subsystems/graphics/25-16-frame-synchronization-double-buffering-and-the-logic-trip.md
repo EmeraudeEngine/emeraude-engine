@@ -64,8 +64,9 @@ thread ticks twice between two frames, no slot index is "the previous frame". Te
 
 `ViewMatrices2DUBO`, `ViewMatrices3DUBO` and `ViewMatricesCascadedUBO` each own **one buffer and one
 descriptor set per frame in flight** (`00a7b9cf0`, 2026-08-26; the cascaded one since its creation).
-`updateVideoMemory(readStateIndex, frameIndex)` writes region `frameIndex` and publishes it to
-`descriptorSet()`. A frame-varying value is therefore SAFE in a view UBO: the world position and the
+`updateVideoMemory(const ViewUploadContext &)` — the render state to read, the region to write and the time of
+the frame, one context for every view of a frame (2026-12-24; two indices before) — writes region `frameIndex` and
+publishes it to `descriptorSet()`. A frame-varying value is therefore SAFE in a view UBO: the world position and the
 velocity are, and so is the **pre-exposure** (`setPreExposure()`, scene-colour pre-exposure step 4,
 2026-10-24), the factor every scene program multiplies its radiance by.
 

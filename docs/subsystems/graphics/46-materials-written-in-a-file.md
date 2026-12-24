@@ -1,7 +1,7 @@
 # Materials written in a GLSL file (2026-12-24)
 
 A lit material without a C++ class: a JSON file of the `Materials` store names a GLSL file whose `surface()` says what the surface
-is. The engine keeps the lighting, the shadows received, the reflections and the G-buffer. Lot 4, part 1, of
+is. The engine keeps the lighting, the shadows received and cast, the reflections and the G-buffer. Lot 4, parts 1 to 3, of
 [`saphir-v2-proposal.md`](../../saphir-v2-proposal.md); what remains: [the item](../../todo/saphir-surface-materials.md).
 The same idea for the image: [topic 48 of the effects](13-12-post-processing-effects/48-effects-written-in-a-file.md).
 Reference: Unreal's *Custom* node and material instances, Unity's *Custom Function* node.
@@ -13,7 +13,7 @@ Reference: Unreal's *Custom* node and material instances, Unity's *Custom Functi
 | `Material::getStoreMaterial()` | THE choice of a material's class by a mesh, a ground, a terrain, a scene or a console command |
 | `Material::EnvironmentReflection` | The reflection of the environment, shared with `StandardResource` |
 
-Owner decisions: the item. Opaque only in this part.
+Owner decisions: the item. Opaque or cutout; a blended surface is part 4.
 
 ## Writing one
 
@@ -52,13 +52,15 @@ reach its variants, **below** Unreal's material instances.
 | `albedo`, `emissive` | 0.5, 0 | Linear; the emission in nits |
 | `normal` | (0, 0, 1) | Tangent space, +Y up. Read only with `"Requires": ["TangentSpace"]` |
 | `roughness`, `metalness`, `ambientOcclusion` | 0.5, 0, 1 | Brought back to [0, 1] |
-| `opacity` | 1 | Not read yet (part 3) |
+| `opacity` | 1 | Read with `"AlphaThreshold"` only: [a cutout](#a-cutout) |
+| `reactive` | 0.49 | Read with `"Requires": ["Time"]` only: [the reactive mask](#the-time-and-the-reactive-mask) |
 
 | `Requires` | In the GLSL |
 |---|---|
 | `UV`, `UV1` | `i.uv`, `i.uv1` |
 | `WorldPosition`, `WorldNormal`, `ViewDirection` | `i.worldPosition` (metres), `i.worldNormal` (of the geometry), `i.viewDirection` (toward the eye) |
 | `VertexColor` | `i.vertexColor` |
+| `Time` | `i.time`, in seconds, from 0 to 3600 |
 | `TangentSpace` | `s.normal` counts |
 
 - An input that is not required does not exist: the GLSL is refused. A geometry without a required attribute is refused, and the
@@ -70,6 +72,109 @@ reach its variants, **below** Unreal's material instances.
 - `setParameter()` changes a value for everything drawn with the material, at the next frame, without a compilation.
 - `"PhysicalMaterial"` is read as for `StandardResource`.
 
+## A cutout
+
+`"AlphaThreshold": 0.5` at the root, the key of `StandardResource`: a fragment whose `s.opacity` is below the threshold is not drawn.
+Unreal's *Masked*, Unity's *Alpha Clipping*; the hashed cutout is not offered, a blended surface is part 4.
+
+- The material stays in the opaque list, writes the depth and the G-buffer, and is lit by the deferred lights.
+- **Its shadow is drawn by the same `surface()`**: the shadow follows whatever the function computes, a texture, the world position
+  or the time. A cutout which requires `ViewDirection` is **refused at the load**: a shadow map has no camera (owner, 2026-12-24;
+  Unreal and Unity give the light's eye there, and the shadow leaves the picture).
+- The threshold is the `Float` parameter `AlphaThreshold` of the block, declared by the engine (an author's parameter of that name,
+  a value or a texture, is refused): one value for the picture, the shadow and the rays, changed live by
+  `setParameter("AlphaThreshold", …)` without a compilation.
+- A **variant** may change the threshold, or give one to an opaque parent (the nearest wins): Unreal's material instance does the
+  same with its *Opacity Mask Clip Value* and its blend mode. A variant that only changes the value shares its parent's program;
+  one that turns an opaque parent into a cutout has its own. A variant cannot take the threshold away: `"AlphaThreshold": null` is
+  refused like in a material without parent (a number from 0 to 1).
+
+## The time and the reactive mask
+
+`"Requires": ["Time"]` gives `i.time`: `Renderer::shaderTime()`, the clock of the ocean and of the clouds
+(`Renderer::animationTime()`: every drawn frame, **still during a pause**, kept across a scene change) folded on one hour, so a
+`float` keeps its precision. Unreal's *Time* node and Unity's `_Time` are not folded and lose theirs after hours. The same value in
+every view of a frame: the shadow of an animated cutout moves with it.
+
+`s.reactive` tells the temporal anti-aliasing how much to forget its history at that pixel, where the picture changes without
+anything moving (a scrolling texture has no motion vector): 0 keeps the history, up to 0.5 weakens it, above drops it and marks the
+pixel for the next frame (`Interface::reactiveMaskExpression()`, `Effects/Resolve/TAA.cpp`). It is read when the material requires
+`Time`, and only then. Unreal has one flag for the whole material (*Has Pixel Animation*; *Responsive AA* for a translucent one),
+Unity nothing for an opaque surface: there a scrolling texture smears until the author acts.
+
+**The default is 0.49** (owner, 2026-12-24, on the measurement below): an author who writes nothing gets a sharp animation. Write
+`s.reactive = 0.0` where nothing changes, a value above 0.5 where everything does.
+
+| Temporal anti-aliasing on, 140 frames a second | `reactive` 0 | 0.49 | 1 |
+|---|---|---|---|
+| Bands scrolling at 57 pixels a second (0.4 a frame): contrast (146 when still) | 90 | 145 | 148 |
+| … pixels between the dark and the bright level | 65 % | 10 % | 8 % |
+| The same bands, still: change between two captures, levels out of 255 | 0.20 | 2.0 | 5.2 |
+
+⚠️ Without the temporal anti-aliasing (`Core/Graphics/PostProcessing/TemporalAA/Enabled`) nothing reads the mask: the six cases are
+the same picture.
+
+## What the rays see: the `RayTracing` block
+
+A ray does not run `surface()`: it reads one record of constants and textures per material (`GPURTMaterialData`). The block gives
+that record, role by role; without it a traced reflection sees a grey dielectric (albedo 0.5, roughness 0.5).
+
+```json
+{
+	"Source": "Materials/Lantern",
+	"Requires": ["UV", "TangentSpace"],
+	"AlphaThreshold": 0.5,
+	"Parameters": {
+		"Paint": { "Type": "Texture2D", "Value": "Props/Lantern-albedo", "ColorSpace": "sRGB" },
+		"Relief": { "Type": "NormalMap", "Value": "Props/Lantern-normal" },
+		"Packed": { "Type": "Texture2D", "Value": "Props/Lantern-orm" },
+		"Glow": { "Type": "Color", "Value": [1.0, 0.6, 0.2, 1.0] },
+		"GlowAmount": { "Type": "Float", "Value": 20000.0, "Min": 0.0 }
+	},
+	"RayTracing": {
+		"Albedo": "Paint",
+		"Normal": "Relief",
+		"Roughness": { "Parameter": "Packed", "SourceChannel": 1 },
+		"Metalness": { "Parameter": "Packed", "SourceChannel": 2, "Factor": 0.8 },
+		"Emissive": { "Parameter": "Glow", "Factor": "GlowAmount" }
+	}
+}
+```
+
+| Role | Takes |
+|---|---|
+| `Albedo` | three numbers (linear, not below 0), a `Color` / `Vector3` / `Vector4` parameter, or a `Texture2D` |
+| `Normal` | a `NormalMap` |
+| `Roughness`, `Metalness` | a number from 0 to 1, a `Float` parameter, or a `Texture2D` |
+| `Emissive` | three numbers, a colour parameter or a `Texture2D`; in nits once multiplied by its `Factor` (1 without one) |
+| `Opacity` | a `Texture2D`: what a cutout is cut by. A number from 0 to 1 or a `Float` parameter only when `Albedo` is not a texture: one opacity for the whole surface |
+
+- A role is a value, the name of a parameter, or `{ "Parameter": …, "SourceChannel": …, "Factor": … }`. `SourceChannel` (0 red to
+  3 alpha, the word of `StandardResource`; red without it) picks the channel of the texture of a `Roughness`, a `Metalness` or an
+  `Opacity`. `Factor`, a number not below 0 or the name of a `Float` parameter, multiplies an `Emissive`, and the texel of a
+  `Roughness` or of a `Metalness` (owner, 2026-12-24, for the two words). For a `Roughness` and a `Metalness` it goes **from 0 to
+  1**: a number above 1 is refused at the load, and a `Float` parameter raised above 1 live counts as 1 (owner, 2026-12-24: the
+  record holds the factor of the texel, and the picture bounds the product, not the factor).
+- **A role that names a texture needs `"UV"` in `Requires`** (owner, 2026-12-24), even when `surface()` never reads `i.uv` (a
+  triplanar material): a ray reads a texture at the primary coordinates of the geometry, and only that requirement makes the
+  engine refuse a geometry which has none, as it does for a `StandardResource`. Refused at the load otherwise.
+- A parameter named by a role is read **live**: `setParameter()` reaches the record at its next export
+  (`exportRTMaterialData()`, under the values' lock). A role given as a number does not change.
+- **A cutout**: the rays cut it by its `Opacity` texture, else by the alpha of its `Albedo` texture, against the same threshold: the
+  one rule of every material (`rtCandidateIsSolid()`, [post-processing 26](13-12-post-processing-effects/26-every-ray-query-judges-its-alpha-tested-candidates-rtalphate.md)).
+  - With neither texture and no `Opacity`, the rays see the whole triangle, and the load says so once (a warning, in every
+    lighting lane).
+  - With no texture and an `Opacity` given as a number or a `Float` parameter, the surface has ONE opacity: the rays see the whole
+    object or nothing of it, as the picture does when `surface()` writes that parameter into `s.opacity`.
+  - ⚠️ An `Opacity` given as a number or a `Float` parameter beside an `Albedo` texture is **refused at the load** (owner,
+    2026-12-24): the rule above reads the alpha of that texture and would never look at the number, the object would leave the
+    picture and stay in its reflection. Unreal and Unity evaluate the material's opacity mask at each ray: the engine stays below
+    them there (the rays do not run `surface()`, § Known gaps).
+- A **variant** has no `RayTracing` block (refused): it takes its ancestor's, read with its own values.
+- An unknown role, a wrong type, a `SourceChannel` out of 0 to 3 or without a texture, a `Factor` where none applies: each refused
+  with its reason (twelve wrong blocks run, `BadRT*` of the run below; the refusals of a texture without `"UV"`, of an `Opacity`
+  number beside an `Albedo` texture and of a `Factor` above 1 came with the review of the same day, § Verified).
+
 ## How it works
 
 - **The environment is always reflected** (`useEnvironmentCubemap()`), as in Unreal and Unity; a `StandardResource` asks for it with
@@ -79,6 +184,17 @@ reach its variants, **below** Unreal's material instances.
   part of the three program keys. The layout alone is not enough: it only tells the size of the block and the number of textures.
   Two variants have the same identity and share one program. ⚠️ A new class of material whose GLSL is not entirely told by its layout
   and its flags MUST override it.
+- **One call for the picture and the shadow**: `ShaderResource::writeSurfaceCall()` fills `emInput`, calls `surface()` and writes
+  the cutout test; `generateFragmentShaderCode()` and `generateShadowAlphaTestCode()` both use it, and
+  `generateShadowVertexCode()` asks the vertex stage for what `Requires` lists.
+- **The depth-only program of a classic 2D shadow map has no view set and no model matrix**: it pushes the model-view-projection
+  matrix alone. A material says what its shadow needs through `Interface::shadowPassReadsView()` (the time) and
+  `Interface::shadowPassReadsWorldSpace()` (`WorldPosition`, `WorldNormal`), and `Generator::ShadowCasting` then binds the view set,
+  and for the second pushes the model matrix alone: [`shadow-mapping.md`](../../shadow-mapping.md) § *The shadow of a cutout that
+  reads the view or the world space*. A cubemap and a cascaded map already had both.
+- **The time is in the three view blocks** (`animationTime`, a free lane after `iblSlotBase`: none of them grew for it), written at
+  each upload by `ViewMatricesInterface::updateVideoMemory()`: `Scene::updateVideoMemory()` builds one `ViewUploadContext`
+  per frame, with one `Renderer::shaderTime()` for every view of the frame.
 
 ## Editing the file while the material is drawn
 
@@ -152,6 +268,33 @@ one material and its variant:
   shadow maps switched during an edit, the pause (drawn after 0.57 to 1.04 s) and the magenta without lighting, as on Linux.
 - ⚠️ Not seen yet: AMD.
 
+Part 3 (Linux, RTX 3070 Ti, 2026-12-24, every run 0 `VUID-`, 0 error, clean exit; the numbers and the commands:
+[the run](../../rundb/2026-12-24-rtx-3070-ti-file-material-cutout-time-ray-tracing.md)). `light-and-shadow-debug`, three crates,
+mean difference out of 255:
+
+- **Cutout**, lane without ray tracing, eight captures a side: standard / file 0.005 to 0.027, as the captures of one launch (0.007
+  to 0.027); the shadows of the sun, the bulb and the spot are cut. A variant at 0.95 matches the standard one at 0.95; a variant
+  that gives a threshold to an opaque parent matches the cutout written directly (0.006 to 0.027).
+- **World space in the shadow**: a cutout by the height draws its cut shadow in the three kinds of map, each light alone. A cutout
+  that lets everything pass matches the opaque material, light by light: 0.000 to 0.008, all lights 0.000 to 0.011 (one launch:
+  0.001 to 0.010). Before the model-pushed form, its classic 2D program did not compile and the spot's shadow was missing.
+- **Time**: a crate blinking every two seconds and its shadow are in step in eight captures; three captures in a pause are the same
+  picture (0.015 to 0.016).
+- **Rays**, ray-traced lane, mirror ground, a cutout, a textured rock with its normal map and an emissive metal: standard / file
+  with the block 0.037 to 0.048 (one launch: 0.035 to 0.037); without the block 4.3, 11.6 % of the pixels beyond 4 levels.
+- Seventeen wrong definitions, each refused with its reason (five thresholds, twelve `RayTracing` blocks).
+- **After the review of the same day** (four readers, four verifiers, on the uncommitted change; same machine, 0 `VUID-`, 0 error
+  besides the refusals, clean exit; [the run](../../rundb/2026-12-24-rtx-3070-ti-file-material-review-refusals.md)): six more wrong
+  definitions, each refused with its reason — an author's texture named
+  `AlphaThreshold`, a variant's `"AlphaThreshold": null`, a role's texture without `"UV"`, an `Opacity` number then an `Opacity`
+  `Float` parameter beside an `Albedo` texture, a `Factor` of 2 on a `Roughness`. Before the three refusals the last four loaded
+  without a word (run on the binary of before). Five definitions that must still load do, in both lighting lanes: the same
+  material without the block, an `Opacity` number and an `Opacity` parameter without an albedo texture, a `Factor` of 1, an
+  `Emissive` factor of 5. The seventeen refusals above give the same 68 error lines as before, and the ray-traced comparison is
+  unchanged (standard / file 0.034 to 0.048, one launch 0.040 to 0.049, at most 0.13 % of the pixels beyond 4 levels).
+- ⚠️ Not run: Windows, macOS, AMD; an instanced renderable with a world-space cutout (an instanced MESH reads right; an instanced
+  sprite does not, § Known gaps); a live `setParameter()` followed in a traced reflection.
+
 ## Known gaps
 
 - **A new version stops the picture for one long frame**: a text the driver has never compiled takes
@@ -162,8 +305,21 @@ one material and its variant:
   compiles them aside.
 - Only the GLSL is read again, not the JSON: a new parameter or texture needs a new load.
 - The programs of the previous versions stay in the caches until the end of the run.
-- **Ray tracing**: a traced reflection sees the default grey dielectric (part 3).
+- **Ray tracing**: a ray does not run `surface()`. A computed or animated pattern, a tiling or a scroll of the coordinates do not
+  appear in a traced reflection or in the traced global illumination: the rays read the roles' textures at the mesh's own
+  coordinates. **Below** Unreal and Unity, which evaluate the material at the hit. A broken (magenta) material still gives its
+  declared roles to the rays.
+- **A world-space cutout in a classic 2D shadow map** is not handled for the infinity view nor for a mesh-shading surface
+  (`ShadowCasting::readsViewProjectionFromViewBlock()`): its program fails to compile there, the object casts no shadow in that map,
+  and the log says so.
+- A shadow map rendered once (`setShadowMapRenderedOnce()`) keeps the cutout of the frame it was rendered at: an animated cutout
+  then has a still shadow.
+- **On an instanced sprite** (particles) a file material has no valid program: its vertex stage reads a per-instance model matrix
+  a sprite's instance buffer does not hold, in the picture as in the shadow of a world-space cutout. Read from the code, not run:
+  the sprites of the stores build their own material, only application code gives one a file material. The same hole as a lit
+  particle emitter's, item [`lit-particles-pipeline`](../../todo/lit-particles-pipeline.md).
+- A variant cannot make a cutout parent opaque again (no way to take a threshold away).
 - An author's function with the name of a GLSL built-in (`max`, `mix`…) replaces it for the engine's code of that program too.
 - The expansion of the macros has no limit (item [`glsl-macro-expansion-is-not-bounded`](../../todo/glsl-macro-expansion-is-not-bounded.md)).
-- A material that needs the time, a cutout or a transparency: part 3.
+- A blended (transparent) surface: part 4.
 - Nothing lowers `HighQualityEnabled` today: the low-quality branch and the one without bindless textures were never run.

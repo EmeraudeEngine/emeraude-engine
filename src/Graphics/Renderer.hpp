@@ -30,8 +30,10 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -1657,6 +1659,33 @@ namespace EmEn::Graphics
 			animationTime () const noexcept
 			{
 				return std::chrono::nanoseconds{m_animationTimeNS.load(std::memory_order_relaxed)};
+			}
+
+			/** @brief The period shaderTime() is folded on. */
+			static constexpr std::chrono::hours ShaderTimePeriod{1};
+
+			/**
+			 * @brief Returns animationTime() as the seconds a shader reads: the view blocks' 'animationTime', the 'i.time' of
+			 * a material written in a file [Thread-safe].
+			 * @details Folded on ShaderTimePeriod, with integers: a 32-bit float tells a quarter of a millisecond at 3600 s,
+			 * and would lose the frame after a few days of an unfolded clock. What a shader animates with it jumps once an
+			 * hour, unless its period divides the hour.
+			 * @note The last 122 microseconds of the period round up to the period itself in a float: they answer the last
+			 * float below it, so the bound stays open.
+			 * @note Unreal Engine: the material Time node with a Period; Unity: _Time, which is not folded and degrades.
+			 * @return float In [0, 3600).
+			 */
+			[[nodiscard]]
+			float
+			shaderTime () const noexcept
+			{
+				/* The float just below the period: the one before it in the order of the bits (a positive, finite float). */
+				constexpr float Period{std::chrono::duration< float >(ShaderTimePeriod).count()};
+				constexpr float LastShaderTime{std::bit_cast< float >(std::bit_cast< uint32_t >(Period) - 1U)};
+
+				static_assert(LastShaderTime < Period, "The last shader time is below the period.");
+
+				return std::min(static_cast< float >(std::chrono::duration< double >(this->animationTime() % ShaderTimePeriod).count()), LastShaderTime);
 			}
 
 			/**

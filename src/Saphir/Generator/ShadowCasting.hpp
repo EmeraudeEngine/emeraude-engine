@@ -40,6 +40,7 @@
 /* Local inclusions for usages. */
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
+#include "Saphir/Generator/ProgramKey.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Graphics::RenderTarget
@@ -135,6 +136,19 @@ namespace EmEn::Saphir::Generator
 			 */
 			[[nodiscard]]
 			bool isPulledVertexGeometry () const noexcept;
+
+			/**
+			 * @brief Checks if this classic 2D depth program pushes its model matrix alone and reads the view-projection
+			 * matrix in the view's block, as a cubemap and a cascaded shadow map do.
+			 * @note For a cutout whose surface reads the world space (Material::Interface::shadowPassReadsWorldSpace()),
+			 * drawn through a unique instance on the pushed-matrix path: the classic model-view-projection push holds no
+			 * model matrix. Every other 2D depth program keeps its layout. Never with the infinity view (the block holds the
+			 * regular view), an instanced renderable (the model matrix is a vertex attribute), a pulled-vertex geometry
+			 * (the instance-transforms entry) nor a mesh-shading surface.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool readsViewProjectionFromViewBlock () const noexcept;
 
 			/**
 			 * @brief Generates the vertex shader stage of the graphics pipeline.

@@ -542,33 +542,39 @@ namespace EmEn::Scenes
 	{
 		const uint32_t readStateIndex = m_frameReadStateIndex;
 		const auto frameIndex = m_AVConsoleManager.graphicsRenderer().currentFrameIndex();
+		/* Read once: every view of the frame, its shadow maps included, animates with the same time. */
+		const Graphics::ViewUploadContext upload{
+			.readStateIndex = readStateIndex,
+			.frameIndex = frameIndex,
+			.animationTime = m_AVConsoleManager.graphicsRenderer().shaderTime()
+		};
 
 		/* NOTE: The iteration helpers lock the lists; an empty list costs one lock and no call. */
 		if ( shadowMapEnabled )
 		{
-			this->forEachRenderToShadowMap([readStateIndex, frameIndex] (const auto & renderTarget) {
-				if ( !renderTarget->viewMatrices().updateVideoMemory(readStateIndex, frameIndex) )
+			this->forEachRenderToShadowMap([upload] (const auto & renderTarget) {
+				if ( !renderTarget->viewMatrices().updateVideoMemory(upload) )
 				{
-					TraceError{ClassId} << "Failed to update the video memory of the render target (Shadow map) from readStateIndex #" << readStateIndex << " !";
+					TraceError{ClassId} << "Failed to update the video memory of the render target (Shadow map) from readStateIndex #" << upload.readStateIndex << " !";
 				}
 			});
 		}
 
 		if ( renderToTextureEnabled )
 		{
-			this->forEachRenderToTexture([readStateIndex, frameIndex] (const auto & renderTarget) {
-				if ( !renderTarget->viewMatrices().updateVideoMemory(readStateIndex, frameIndex) )
+			this->forEachRenderToTexture([upload] (const auto & renderTarget) {
+				if ( !renderTarget->viewMatrices().updateVideoMemory(upload) )
 				{
-					TraceError{ClassId} << "Failed to update the video memory of the render target (Texture) from readStateIndex #" << readStateIndex << " !";
+					TraceError{ClassId} << "Failed to update the video memory of the render target (Texture) from readStateIndex #" << upload.readStateIndex << " !";
 				}
 			});
 		}
 
 		/* NOTE: There should be at least the swap chain! */
-		this->forEachRenderToView([readStateIndex, frameIndex] (const auto & renderTarget) {
-			if ( !renderTarget->viewMatrices().updateVideoMemory(readStateIndex, frameIndex) )
+		this->forEachRenderToView([upload] (const auto & renderTarget) {
+			if ( !renderTarget->viewMatrices().updateVideoMemory(upload) )
 			{
-				TraceError{ClassId} << "Failed to update the video memory of the render target (View) from readStateIndex #" << readStateIndex << " !";
+				TraceError{ClassId} << "Failed to update the video memory of the render target (View) from readStateIndex #" << upload.readStateIndex << " !";
 			}
 		});
 

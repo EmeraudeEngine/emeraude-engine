@@ -99,6 +99,26 @@ namespace EmEn::Saphir::Generator
 		return geometry != nullptr && geometry->vertexBufferObject() == nullptr;
 	}
 
+	bool
+	ShadowCasting::readsViewProjectionFromViewBlock () const noexcept
+	{
+		if ( this->isFlagEnabled(IsInstancingEnabled) || this->isUsingInfinityView() || this->isMeshShadingSurfaceEnabled() || this->isPulledVertexGeometry() )
+		{
+			return false;
+		}
+
+		const auto renderTarget = this->renderTarget();
+
+		if ( renderTarget->isCubemap() || renderTarget->isCascadedShadowMap() )
+		{
+			return false;
+		}
+
+		const auto * material = this->getMaterialInterface();
+
+		return material != nullptr && material->requiresAlphaTestedShadows() && material->shadowPassReadsWorldSpace();
+	}
+
 	void
 	ShadowCasting::prepareUniformSets (SetIndexes & setIndexes) noexcept
 	{
@@ -120,6 +140,16 @@ namespace EmEn::Saphir::Generator
 			const auto renderTarget = this->renderTarget();
 
 			if ( renderTarget->isCubemap() || renderTarget->isCascadedShadowMap() )
+			{
+				setIndexes.enableSet(SetType::PerView);
+			}
+			/* A cutout whose surface reads the view (the animation time of a material written in a file). */
+			else if ( const auto * material = this->getMaterialInterface(); material != nullptr && material->requiresAlphaTestedShadows() && material->shadowPassReadsView() )
+			{
+				setIndexes.enableSet(SetType::PerView);
+			}
+			/* A cutout whose surface reads the world space: the view-projection matrix is in the view's block. */
+			else if ( this->readsViewProjectionFromViewBlock() )
 			{
 				setIndexes.enableSet(SetType::PerView);
 			}
@@ -399,6 +429,15 @@ namespace EmEn::Saphir::Generator
 			vertexShader->enableInstanceTransforms();
 		}
 
+		/* A cutout whose surface reads the world space, in a classic 2D target: the model matrix is pushed alone and the
+		 * view-projection matrix read in the view's block — BEFORE the push block's declaration, which follows it. */
+		const bool viewBlockViewProjection = this->readsViewProjectionFromViewBlock();
+
+		if ( viewBlockViewProjection )
+		{
+			vertexShader->enableViewProjectionFromViewBlock();
+		}
+
 		if ( !this->declareMatrixPushConstantBlock(*vertexShader) )
 		{
 			return false;
@@ -409,7 +448,7 @@ namespace EmEn::Saphir::Generator
 		 * projection × the pushed view matrix (the V + VP push block was 132 B, above the
 		 * 128 B Vulkan minimum guarantee). The PerView set is already enabled and bound
 		 * for every instanced shadow program. */
-		if ( readsViewMatrixArray || this->isFlagEnabled(IsInstancingEnabled) || pulledVertices )
+		if ( readsViewMatrixArray || this->isFlagEnabled(IsInstancingEnabled) || pulledVertices || viewBlockViewProjection )
 		{
 			if ( !this->declareViewUniformBlock(*vertexShader) )
 			{

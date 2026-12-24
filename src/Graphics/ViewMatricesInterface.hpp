@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -57,6 +58,18 @@ namespace EmEn
 
 namespace EmEn::Graphics
 {
+	/**
+	 * @brief What a view uniform block is written from, for one frame.
+	 * @note Built once per frame (Scenes::Scene::updateVideoMemory()): every view of the frame, its shadow maps
+	 * included, gets the same one.
+	 */
+	struct ViewUploadContext final
+	{
+		uint32_t readStateIndex{0}; ///< The render state-valid index to read data.
+		uint32_t frameIndex{0}; ///< The frame-in-flight region to write, and the one descriptorSet() will address until the next call.
+		float animationTime{0.0F}; ///< The time the shaders animate with, in seconds (Renderer::shaderTime()): written as it is in the block ('animationTime').
+	};
+
 	/** 
 	 * @brief Defines an abstract way to describe a view with coordinates and matrices to use with Vulkan.
 	 */
@@ -497,19 +510,18 @@ namespace EmEn::Graphics
 			/**
 			 * @brief Updates the video memory.
 			 * @note This is done just before a rendering.
-			 * @param readStateIndex The render state-valid index to read data.
-			 * @param frameIndex The frame-in-flight region to write, and the one descriptorSet()
-			 * will address until the next call.
-			 * @note ⚠️ A view UBO whose payload changes every frame MUST honour frameIndex with one
+			 * @param upload The render state to read, the frame-in-flight region to write and the time of the frame.
+			 * @note ⚠️ A view UBO whose payload changes every frame MUST honour ViewUploadContext::frameIndex with one
 			 * GPU region per frame-in-flight. The host writes this memory at frame begin while up to
 			 * framesInFlight() - 1 submitted frames are still reading it, so a single region is a
 			 * write-after-read hazard — see the [CAUTION] block in ViewMatrices2DUBO::updateVideoMemory().
 			 * The three views honour it (the 2D and 3D ones since 2026-08-26: their world position and
 			 * velocity change every frame while the camera moves, and the pre-exposure is a per-frame value).
+			 * The time is one value for every view of a frame, so a shadow map and the picture agree.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			virtual bool updateVideoMemory (uint32_t readStateIndex, uint32_t frameIndex) const noexcept = 0;
+			virtual bool updateVideoMemory (const ViewUploadContext & upload) const noexcept = 0;
 
 			/**
 			 * @brief RENDER THREAD. Sets the pre-exposure the programs drawing into this view multiply their radiance by

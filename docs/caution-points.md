@@ -10289,3 +10289,29 @@ addresses — another order per build and per OS, two equal names at two address
 a walk that emits text, assigns slots or picks "the first" never walks an unordered container; a string key is never a
 pointer. Scene modifiers likewise: `Scene::m_modifiers` is keyed by `ModifierKey` (creation number, link ordinal), since
 `forEachModifiers()` sums forces in its order.
+
+## Saphir — a depth-only program on a classic 2D target has no model matrix (2026-12-24)
+
+**Symptom:** an object casts its shadow from the sun and from a bulb, not from a spot; the log holds
+`'modelMatrix' : no such field in structure 'pcMatrices'` for `ShadowCastingVertexShader`, then `Unable to generate the
+shadow-casting program: the instance casts no shadow in this render target`. Met with the cutout of a material written in a
+file that requires `WorldPosition` (graphics topic 46).
+**Mechanism:** `Generator::Abstract::declareMatrixPushConstantBlock()` gives a classic 2D program the model-view-projection
+matrix already multiplied; only a cubemap and a cascaded map push the model matrix. Anything the shadow's vertex stage
+derives from the model matrix (`PositionWorldSpace`, `NormalWorldSpace`) does not compile there. Nor does a classic 2D depth
+program bind the view set: a fragment stage that reads the view block (the time) needs it enabled.
+**Fix:** the material says what its shadow needs (`Material::Interface::shadowPassReadsView()`,
+`shadowPassReadsWorldSpace()`) and `Generator::ShadowCasting` gives that program the view set and the model-pushed form
+(`AbstractVertexStage::enableViewProjectionFromViewBlock()`): [`shadow-mapping.md`](shadow-mapping.md) § *The shadow of a
+cutout that reads the view or the world space*.
+⚠️ **Do not read the model matrix in the instance-transforms table from a shadow pass**: `Scene::updateVideoMemory()` runs
+just before `Renderer::renderShadowMaps()`, and every `Scene::prepareRender()` — which stages the instances' entries — runs
+after it. The entry a shadow pass would read is the previous frame's (the vegetation wind is staged in
+`updateVideoMemory()` for that reason).
+**Proof:** topic 46 § Verified, part 3 (the three kinds of shadow map, each light alone, 0 `VUID-`).
+
+### ⚠️ A reactive mask measured without the temporal anti-aliasing measures nothing
+
+`Material::Interface::reactiveMaskExpression()` is read by the temporal anti-aliasing alone
+(`Effects/Resolve/TAA.cpp`). With `Core/Graphics/PostProcessing/TemporalAA/Enabled` off, six runs at `reactive` 0, 0.49 and
+1, on a scrolling and on a still pattern, gave the same picture (2026-12-24). Read the setting of the copy before the series.

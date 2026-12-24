@@ -1440,7 +1440,9 @@ namespace EmEn::Graphics::RenderableInstance
 			.useBillboarding = program->wasBillBoardingEnabled(),
 			/* A pulled-vertex geometry (a path, drawn by the selection depth pass): its model matrix and its points are
 			 * the instance's entry in the instance-transforms SSBO (Saphir::Generator::ShadowCasting). */
-			.useInstanceTransforms = program->wasInstanceTransformsEnabled()
+			.useInstanceTransforms = program->wasInstanceTransformsEnabled(),
+			/* A cutout whose surface reads the world space, in a classic 2D target: the model matrix alone. */
+			.useViewBlockViewProjection = program->wasViewProjectionFromViewBlockEnabled()
 		};
 
 		/* NOTE: Every set goes to the index DECLARED by the sealed pipeline layout, never to a
@@ -1448,10 +1450,14 @@ namespace EmEn::Graphics::RenderableInstance
 		 * See the "Descriptor set binding" contract in src/Saphir/AGENTS.md. */
 		const auto & setIndexes = program->setIndexes();
 
-		/* NOTE: The view UBO is part of the layout when:
-		 * - Renderable instance uses GPU instancing (needs view matrix from UBO)
+		/* NOTE: The view UBO is bound when the sealed layout holds it. Saphir::Generator::ShadowCasting::prepareUniformSets()
+		 * decides, and is the list to read:
+		 * - Renderable instance uses GPU instancing (needs view matrix from UBO), or its geometry pulls its vertices
 		 * - OR render target is a cubemap (multiview needs 6 view matrices from UBO indexed by gl_ViewIndex)
-		 * - OR render target is a CSM (N cascade view matrices from UBO, selected by the pushed cascade index) */
+		 * - OR render target is a CSM (N cascade view matrices from UBO, selected by the pushed cascade index)
+		 * - OR, in a classic 2D or a selection depth target, the material is a cutout whose surface reads the time
+		 *   (Material::Interface::shadowPassReadsView()) or the world space (the view-projection matrix of the block,
+		 *   ShadowCasting::readsViewProjectionFromViewBlock()). */
 		bindViewSet(passContext, pushContext, setIndexes, nullptr);
 
 		/* Bind the scene instance transforms SSBO. On THIS pass it carries nothing but the wind

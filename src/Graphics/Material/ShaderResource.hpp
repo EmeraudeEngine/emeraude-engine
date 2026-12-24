@@ -31,7 +31,6 @@
 
 /* STL inclusions. */
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -68,6 +67,11 @@ namespace EmEn
 		class Renderer;
 		class SharedUniformBuffer;
 
+		namespace Material
+		{
+			enum class RTTextureRole : uint8_t;
+		}
+
 		namespace TextureResource
 		{
 			class Abstract;
@@ -82,7 +86,13 @@ namespace EmEn
 
 	namespace Saphir
 	{
+		class FragmentShader;
 		class ShaderSourceResource;
+
+		namespace Generator
+		{
+			class Abstract;
+		}
 	}
 
 	namespace Vulkan
@@ -112,7 +122,10 @@ namespace EmEn::Graphics::Material
 	 * { "Parent": "WetRock", "Parameters": { "Wetness": 0.9 } }
 	 * @endcode
 	 *
-	 * @note Opaque. The GLSL file can be edited while the material is drawn (ShaderReloader). A file that does not compile at
+	 * @note Opaque, or a cutout: with the key "AlphaThreshold" (0 to 1), a pixel whose `opacity` is below it is not drawn, in
+	 * the picture and in the shadow maps, which call the same surface(). The threshold is the parameter of that name, changed
+	 * like the others. A cutout cannot require "ViewDirection": a shadow map has no camera.
+	 * @note The GLSL file can be edited while the material is drawn (ShaderReloader). A file that does not compile at
 	 * the load gives a magenta material.
 	 * @see docs/subsystems/graphics (materials written in a file)
 	 * @extends EmEn::Graphics::Material::Interface The material contract.
@@ -138,6 +151,9 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKRequires{"Requires"};
 			static constexpr auto JKParameters{"Parameters"};
 			static constexpr auto JKColorSpace{"ColorSpace"};
+			static constexpr auto JKRayTracing{"RayTracing"};
+			static constexpr auto JKParameter{"Parameter"};
+			static constexpr auto JKFactor{"Factor"};
 
 			/** @brief The most textures one material can declare. */
 			static constexpr size_t MaxTextures{12};
@@ -306,6 +322,71 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::LightGenerator & lightGenerator, Saphir::FragmentShader & fragmentShader) const noexcept override;
 
+			/** @copydoc EmEn::Graphics::Material::Interface::requiresAlphaTestedShadows() */
+			[[nodiscard]]
+			bool
+			requiresAlphaTestedShadows () const noexcept override
+			{
+				return this->isFlagEnabled(AlphaTestEnabled);
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::generateShadowVertexCode()
+			 * @note Asks the vertex stage for what surface() requires: the shadow pass calls the same function.
+			 */
+			[[nodiscard]]
+			bool generateShadowVertexCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader) const noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::generateShadowAlphaTestCode()
+			 * @note The same surface() and the same threshold as the picture.
+			 */
+			[[nodiscard]]
+			bool generateShadowAlphaTestCode (const Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::shadowPassReadsView()
+			 * @note The animation time is in the view's block.
+			 */
+			[[nodiscard]]
+			bool
+			shadowPassReadsView () const noexcept override
+			{
+				return this->needs(Requirement::Time);
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::shadowPassReadsWorldSpace()
+			 * @note A cutout that requires "WorldPosition" or "WorldNormal".
+			 */
+			[[nodiscard]]
+			bool
+			shadowPassReadsWorldSpace () const noexcept override
+			{
+				return this->needs(Requirement::WorldPosition) || this->needs(Requirement::WorldNormal);
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::reactiveMaskExpression()
+			 * @note What surface() left in 's.reactive', for a material that requires "Time" only: without the time, the
+			 * picture of a surface only changes with what moves, which the motion vectors follow.
+			 */
+			[[nodiscard]]
+			std::string reactiveMaskExpression () const noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::exportRTMaterialData()
+			 * @note What the "RayTracing" block declares, a grey dielectric for the roles it leaves out, and the threshold of
+			 * a cutout. A role that names a parameter gives its value of the moment (setParameter()).
+			 */
+			void exportRTMaterialData (GPURTMaterialData & outData) const noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::collectRTTextures()
+			 * @note The textures the roles of the "RayTracing" block name, read by the rays at the mesh's own coordinates.
+			 */
+			void collectRTTextures (std::vector< RTTextureSlot > & outSlots) const noexcept override;
+
 			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() const */
 			[[nodiscard]]
 			const Physics::PhysicalMaterial &
@@ -411,7 +492,8 @@ namespace EmEn::Graphics::Material
 				WorldPosition = 1U << 3U,
 				WorldNormal = 1U << 4U,
 				VertexColor = 1U << 5U,
-				ViewDirection = 1U << 6U
+				ViewDirection = 1U << 6U,
+				Time = 1U << 7U
 			};
 
 			/** @brief A texture the material declares. Its binding is its place in the list, after the uniform block. */
@@ -419,7 +501,39 @@ namespace EmEn::Graphics::Material
 			{
 				std::string name; ///< As the JSON file writes it: the GLSL reads it with a 'u' before.
 				std::shared_ptr< TextureResource::Abstract > resource;
+				bool isNormalMap{false};
 			};
+
+			/** @brief The roles of the "RayTracing" block: the ones of RTTextureRole. */
+			static constexpr size_t RayTracingRoleCount{6};
+
+			/**
+			 * @brief What the rays see of one role of the material: nothing declared, a constant, the value of a parameter
+			 * at the moment of the export, or one of the material's textures.
+			 * @note surface() is not run by a ray: the roles are what the author says the surface looks like from afar.
+			 */
+			struct RayTracingRole final
+			{
+				enum class Source : uint8_t
+				{
+					None,
+					Constant,
+					Parameter,
+					Texture
+				};
+
+				std::array< float, 4 > constant{0.0F, 0.0F, 0.0F, 1.0F}; ///< Source::Constant.
+				std::shared_ptr< TextureResource::Abstract > texture; ///< Source::Texture: one of m_textures.
+				float factor{1.0F}; ///< What multiplies a texel, or the colour of the emission, when no parameter gives it.
+				uint32_t valueOffset{0}; ///< Source::Parameter: the place of the value in m_values, in words.
+				uint32_t valueWords{0}; ///< Source::Parameter: how many words the value takes.
+				std::optional< uint32_t > factorOffset; ///< The place in m_values of the Float parameter that gives the factor.
+				uint8_t sourceChannel{0}; ///< Source::Texture, a scalar role: the channel of the texel, 0 (red) to 3 (alpha).
+				Source source{Source::None};
+			};
+
+			/** @brief What a role of the "RayTracing" block names in the file, before it is looked for in the material. */
+			struct RayTracingReference;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::create() */
 			[[nodiscard]]
@@ -495,6 +609,92 @@ namespace EmEn::Graphics::Material
 			bool parseParameters (const Json::Value & data) noexcept;
 
 			/**
+			 * @brief Reads the "AlphaThreshold" key: the material becomes a cutout, its threshold a parameter of that name.
+			 * @pre parseRequirements() and parseParameters() ran.
+			 * @param data The definition.
+			 * @return bool False, traced, for a value outside 0 to 1, a cutout that requires the view direction, or a
+			 * parameter of the same name, a value or a texture.
+			 */
+			[[nodiscard]]
+			bool parseAlphaThreshold (const Json::Value & data) noexcept;
+
+			/**
+			 * @brief Reads the "RayTracing" block: what the rays see of the material, role by role.
+			 * @pre parseRequirements(), parseParameters() and parseAlphaThreshold() ran.
+			 * @param data The definition.
+			 * @return bool False, traced, for an unknown role, a value of the wrong form, a name that is no parameter of the
+			 * material, a parameter of the wrong type, or an "Opacity" given as a number or a Float parameter beside a texture
+			 * as "Albedo" (no ray would read it).
+			 */
+			[[nodiscard]]
+			bool parseRayTracing (const Json::Value & data) noexcept;
+
+			/**
+			 * @brief Reads one role of the "RayTracing" block.
+			 * @param role The role.
+			 * @param key The name of the role in the file, for the messages.
+			 * @param node Its value: a number, a colour, the name of a parameter, or an object with "Parameter".
+			 * @param target The declaration of that role, reset first.
+			 * @return bool False, traced, when it is refused.
+			 */
+			[[nodiscard]]
+			bool parseRayTracingRole (RTTextureRole role, std::string_view key, const Json::Value & node, RayTracingRole & target) const noexcept;
+
+			/**
+			 * @brief Reads a role given as a constant: three numbers for a colour, one number for a scalar.
+			 * @param role The role.
+			 * @param key The name of the role in the file, for the messages.
+			 * @param node Its value, neither a string nor an object.
+			 * @param target The declaration of that role.
+			 * @return bool False, traced, when it is refused.
+			 */
+			[[nodiscard]]
+			bool parseRayTracingConstant (RTTextureRole role, std::string_view key, const Json::Value & node, RayTracingRole & target) const noexcept;
+
+			/**
+			 * @brief Reads a role given as the name of a parameter, alone or in an object which says how it is read.
+			 * @param key The name of the role in the file, for the messages.
+			 * @param node Its value.
+			 * @param reference What it names, a non-empty parameter name on success.
+			 * @return bool False, traced, when it is refused.
+			 */
+			[[nodiscard]]
+			bool parseRayTracingReference (std::string_view key, const Json::Value & node, RayTracingReference & reference) const noexcept;
+
+			/**
+			 * @brief Gives a role the value parameter or the texture a reference names.
+			 * @pre parseRequirements() and parseParameters() ran.
+			 * @param role The role.
+			 * @param key The name of the role in the file, for the messages.
+			 * @param reference What the file names.
+			 * @param target The declaration of that role.
+			 * @return bool False, traced, for a name that is no parameter of the material, a parameter of the wrong type, or a
+			 * texture in a material that does not require the primary texture coordinates.
+			 */
+			[[nodiscard]]
+			bool bindRayTracingSource (RTTextureRole role, std::string_view key, const RayTracingReference & reference, RayTracingRole & target) const noexcept;
+
+			/**
+			 * @brief Gives a role its factor: a number, or the name of a Float parameter.
+			 * @pre bindRayTracingSource() ran on that role.
+			 * @param role The role.
+			 * @param key The name of the role in the file, for the messages.
+			 * @param factorNode The value of "Factor".
+			 * @param target The declaration of that role.
+			 * @return bool False, traced, when the role takes no factor or the value is refused: below 0, or above 1 for a
+			 * roughness or a metalness.
+			 */
+			[[nodiscard]]
+			bool bindRayTracingFactor (RTTextureRole role, std::string_view key, const Json::Value & factorNode, RayTracingRole & target) const noexcept;
+
+			/**
+			 * @brief Traces why a role of the "RayTracing" block is refused.
+			 * @param key The name of the role in the file.
+			 * @param reason The reason, ending the sentence "… is refused: ".
+			 */
+			void traceRayTracingRefusal (std::string_view key, const char * reason) const noexcept;
+
+			/**
 			 * @brief Reads a texture parameter, and makes it a dependency.
 			 * @param name Its name.
 			 * @param node Its description.
@@ -554,6 +754,17 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			std::string declarationsGLSL (uint32_t materialSet, const Saphir::ShaderSource::Content * content) const noexcept;
 
+			/**
+			 * @brief Writes, at the top of main(), the inputs of surface(), its call, and the test of a cutout.
+			 * @note The picture and the shadow maps: one text, so the two cannot disagree.
+			 * @pre The stage declares the variables the requirements read (generateVertexShaderCode(), generateShadowVertexCode()).
+			 * @param generator The generator of the program: it declares the view's block for the time.
+			 * @param fragmentShader The fragment shader, declarationsGLSL() given as its supplied code.
+			 * @return bool False when the view's block cannot be declared.
+			 */
+			[[nodiscard]]
+			bool writeSurfaceCall (const Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept;
+
 			/** @brief Writes a value in the block. */
 			void writeValue (const ShaderParameter & parameter, const ShaderValue & value) noexcept EMEN_REQUIRES(m_valuesAccess);
 
@@ -569,6 +780,7 @@ namespace EmEn::Graphics::Material
 			Base::ScopedRegistration m_reloadRegistration; ///< Its end stops following the file.
 			ShaderParameterList m_parameters;
 			std::vector< TextureParameter > m_textures;
+			std::array< RayTracingRole, RayTracingRoleCount > m_rayTracingRoles; ///< In the order of RTTextureRole.
 			Physics::PhysicalMaterial m_physicalMaterial;
 			mutable Base::Mutex m_valuesAccess;
 			std::array< uint32_t, ShaderParameterList::MaxWords > m_values EMEN_GUARDED_BY(m_valuesAccess){};

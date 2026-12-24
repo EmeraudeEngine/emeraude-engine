@@ -614,9 +614,10 @@ namespace EmEn::Saphir::Generator
 			/* NOTE: In cubemap/CSM mode, the projection and view matrices come from the UBO (indexed by gl_ViewIndex
 			 * for a cubemap, by the pushed cascade index for a CSM).
 			 * We only need to push the model matrix (M) alone. The CPU code pushes only the model matrix at offset 0. */
-			if ( m_renderTarget->isCubemap() || m_renderTarget->isCascadedShadowMap() )
+			if ( m_renderTarget->isCubemap() || m_renderTarget->isCascadedShadowMap() || m_shaderProgram->wasViewProjectionFromViewBlockEnabled() )
 			{
-				/* NOTE: Push only the model matrix (M). */
+				/* NOTE: Push only the model matrix (M). The third case is a classic 2D depth pass whose fragment stage
+				 * needs a world-space position or vector: its view-projection is the last member of the 2D view block. */
 				pushConstantBlock.addMember(Declaration::VariableType::Matrix4, PushConstant::Component::ModelMatrix);
 			}
 			else if ( m_shaderProgram->wasAdvancedMatricesEnabled() )
@@ -839,6 +840,7 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::IBLDiffuseWeight);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreExposure);
 			uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
+			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
 
 			return shader.declare(uniformBlock);
 		}
@@ -857,7 +859,8 @@ namespace EmEn::Saphir::Generator
 			 * float environmentLuminance - offset 356
 			 * float iblDiffuseWeight - offset 360
 			 * float preExposure - offset 364
-			 * uint iblSlotBase - offset 368 */
+			 * uint iblSlotBase - offset 368
+			 * float animationTime - offset 372 */
 			Declaration::UniformBlock uniformBlock{setIndex, binding, Declaration::MemoryLayout::Std140, UniformBlock::Type::CSMView, UniformBlock::View};
 			uniformBlock.addArrayMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CascadeViewProjectionMatrices, 4);
 			uniformBlock.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::CascadeSplitDistances);
@@ -871,6 +874,7 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::IBLDiffuseWeight);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreExposure);
 			uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
+			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
 
 			return shader.declare(uniformBlock);
 		}
@@ -886,6 +890,11 @@ namespace EmEn::Saphir::Generator
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::IBLDiffuseWeight);
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreExposure);
 		uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
+		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
+		/* The LAST member (byte 160, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
+		 * projection × view, for the depth pass that pushes its model matrix alone
+		 * (AbstractVertexStage::enableViewProjectionFromViewBlock()). */
+		uniformBlock.addMember(Declaration::VariableType::Matrix4, UniformBlock::Component::ViewProjectionMatrix);
 
 		return shader.declare(uniformBlock);
 	}

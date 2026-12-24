@@ -32,6 +32,22 @@ is ~1 nit, black at dusk): no smoke on `citadel` until this is fixed.
   locations 9 and 10 are `ModelMatrixR0` / `ModelMatrixR1` of the vertex attribute enum
   (`src/Graphics/Types.hpp`, `enum class VertexAttributeType`) — the per-instance model matrix rows, which the particle VBO does
   not carry.
+  Found (2026-12-24, by reading, in the review of the file materials): the WORLD SPACE of the vertex stage.
+  `AbstractVertexStage::synthesizeVertexPositionInWorldSpace()` and `resolveWorldModelMatrix()` test `isInstancingEnabled()`
+  alone, declare `InputAttribute{ModelMatrixR0}` and write `vaModelMatrix * …`; `declare(InputAttribute)` accepts a matrix
+  attribute as soon as instancing is on. For a billboard, `VertexBufferFormatManager::getVertexBufferFormat()` declares
+  `ModelPosition` and `ModelScaling` only in binding 1 (a sprite's instance buffer holds nothing else), and nothing compares the
+  stage's inputs with the format. Whatever asks an instanced sprite for `PositionWorldSpace` or a world-space vector reaches it:
+  the lit path, and a material written in a file (`Material::ShaderResource` asks for the world position in its picture
+  program whatever it requires, and in its shadow program for a cutout that requires `WorldPosition` / `WorldNormal`).
+  The fix to make: split the instancing branch of those functions (and of `synthesizeModelScale()`, which reads the same
+  attribute) on `isBillBoardingEnabled()` — `prepareSpriteModelMatrix()` then `ShaderVariable::SpriteModelMatrix`, as
+  `prepareModelViewProjectionMatrix()` does and as the light-space position was fixed in June 2026
+  (`docs/caution-points.md` § *Lit Sprite Shadow-Map Vertex Shader*); and make `declare(InputAttribute)` refuse a model
+  matrix attribute when billboarding is on, so that a forgotten path fails at generation with a trace.
 - [ ] Make the lit path valid for particles, or refuse it explicitly.
+- [ ] Prove it with a material written in a file too (owner, 2026-12-24: its own lot): an instanced sprite carrying one, in the
+  picture and in the three kinds of shadow map, 0 `VUID-`. The sprites of the stores build their own material: only application
+  code gives a sprite a file material today (`SpriteResource::load(material, …)`), so the proof needs a scene of its own.
 - [ ] Then the store's `smoke_001` manifest can be declared lit, and `citadel` gets its smoke back (projet-alpha
   `src/Builtin/Citadel.cpp`: the "No smoke" note in `Citadel::onBuilding()` documents the omission).

@@ -173,6 +173,15 @@ namespace EmEn::Saphir
 			bool wasInstanceTransformsEnabled () const noexcept;
 
 			/**
+			 * @brief Returns whether the per-vertex stage reads the view-projection matrix in the 2D view block, the model
+			 * matrix being pushed alone (AbstractVertexStage::enableViewProjectionFromViewBlock()).
+			 * @note Returns false silently (no error trace) if the per-vertex stage has not been initialized yet.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool wasViewProjectionFromViewBlockEnabled () const noexcept;
+
+			/**
 			 * @brief Returns whether the vertex shader builds a heightfield surface (Graphics::Geometry::HeightfieldSurface).
 			 * @note Returns false silently if the vertex shader has not been initialized yet.
 			 * @return bool
