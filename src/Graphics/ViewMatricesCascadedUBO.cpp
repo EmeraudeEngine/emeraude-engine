@@ -760,6 +760,7 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[IBLSlotBaseOffset] = std::bit_cast< float >(BindlessTextureManager::iblSlotBase(frameIndex));
 		/* The time of the frame (render-thread state too): the same in every view, a shadow map follows the picture. */
 		std::span{pointer, ViewUBOElementCount}[AnimationTimeOffset] = upload.animationTime;
+		std::span{pointer, ViewUBOElementCount}[PreviousAnimationTimeOffset] = upload.previousAnimationTime;
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
 

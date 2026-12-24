@@ -713,6 +713,22 @@ namespace EmEn::Graphics::Renderable
 			}
 		}
 
+		/* A material that moves the vertices: the bounding volumes hold the farthest any layer may put them. */
+		if ( const auto * geometry = this->geometry(0); geometry != nullptr )
+		{
+			float distance = 0.0F;
+
+			for ( uint32_t layerIndex = 0; layerIndex < this->layerCount(); ++layerIndex )
+			{
+				if ( const auto * material = this->material(layerIndex); material != nullptr )
+				{
+					distance = std::max(distance, material->maxVertexDisplacement());
+				}
+			}
+
+			this->publishDisplacedBounds(geometry->boundingBox(), geometry->boundingSphere(), distance);
+		}
+
 		/* LOD 0 is ready — mark the renderable as instantiable immediately. */
 		this->setReadyForInstantiation(true);
 

@@ -1441,7 +1441,7 @@ namespace EmEn::Graphics::RenderableInstance
 			/* A pulled-vertex geometry (a path, drawn by the selection depth pass): its model matrix and its points are
 			 * the instance's entry in the instance-transforms SSBO (Saphir::Generator::ShadowCasting). */
 			.useInstanceTransforms = program->wasInstanceTransformsEnabled(),
-			/* A cutout whose surface reads the world space, in a classic 2D target: the model matrix alone. */
+			/* A cutout whose surface reads the world space, or a material that moves the vertices, in a classic 2D target: the model matrix alone. */
 			.useViewBlockViewProjection = program->wasViewProjectionFromViewBlockEnabled()
 		};
 
@@ -1457,7 +1457,8 @@ namespace EmEn::Graphics::RenderableInstance
 		 * - OR render target is a CSM (N cascade view matrices from UBO, selected by the pushed cascade index)
 		 * - OR, in a classic 2D or a selection depth target, the material is a cutout whose surface reads the time
 		 *   (Material::Interface::shadowPassReadsView()) or the world space (the view-projection matrix of the block,
-		 *   ShadowCasting::readsViewProjectionFromViewBlock()). */
+		 *   ShadowCasting::readsViewProjectionFromViewBlock())
+		 * - OR, in the same targets, the material moves the vertices (ShadowCasting::materialDisplacesVertices()). */
 		bindViewSet(passContext, pushContext, setIndexes, nullptr);
 
 		/* Bind the scene instance transforms SSBO. On THIS pass it carries nothing but the wind
@@ -1474,7 +1475,7 @@ namespace EmEn::Graphics::RenderableInstance
 			return;
 		}
 
-		/* Bind material descriptor set for alpha-tested shadows. */
+		/* Bind the material descriptor set: an alpha-tested shadow, or a material that moves the vertices. */
 		if ( !this->bindMaterialSet(passContext, pushContext, setIndexes, *renderTarget, nullptr) )
 		{
 			return;

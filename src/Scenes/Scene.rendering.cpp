@@ -543,10 +543,18 @@ namespace EmEn::Scenes
 		const uint32_t readStateIndex = m_frameReadStateIndex;
 		const auto frameIndex = m_AVConsoleManager.graphicsRenderer().currentFrameIndex();
 		/* Read once: every view of the frame, its shadow maps included, animates with the same time. */
+		const auto shaderTime = m_AVConsoleManager.graphicsRenderer().shaderTime();
+		/* NOTE: The clock goes backwards when it is folded (once an hour): no motion is reported for that frame. The previous
+		 * time stays in the range the author of a displace() is told, never below zero. */
+		const auto previousShaderTime = std::min(m_previousShaderTime.value_or(shaderTime), shaderTime);
+
+		m_previousShaderTime = shaderTime;
+
 		const Graphics::ViewUploadContext upload{
 			.readStateIndex = readStateIndex,
 			.frameIndex = frameIndex,
-			.animationTime = m_AVConsoleManager.graphicsRenderer().shaderTime()
+			.animationTime = shaderTime,
+			.previousAnimationTime = previousShaderTime
 		};
 
 		/* NOTE: The iteration helpers lock the lists; an empty list costs one lock and no call. */
@@ -2552,7 +2560,7 @@ namespace EmEn::Scenes
 
 			if ( batchCoordinates != nullptr )
 			{
-				const auto & localSphere = renderBatch.renderableInstance()->renderable()->boundingSphere();
+				const auto & localSphere = renderBatch.renderableInstance()->renderable()->visibleBoundingSphere();
 				const auto & scale = batchCoordinates->scalingFactor();
 				const auto worldRadius = localSphere.radius() * std::max({scale[0], scale[1], scale[2]});
 

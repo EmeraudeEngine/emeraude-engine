@@ -173,6 +173,15 @@ namespace EmEn::Graphics::Material
 
 		constexpr std::string_view NeutralSurface{"void surface (in SurfaceInput i, inout Surface s) { }\n"};
 
+		/* What a material whose "Displace" file does not compile draws with: the vertices stay. */
+		constexpr std::string_view NeutralDisplace{"void displace (in DisplaceInput i, inout Displacement d) { }\n"};
+
+		/* What the vertex stages declare beside the author's displace(), on top of EngineNames (the attributes have the
+		 * 'va' prefix, the pushed block's instance the 'pc' one). */
+		constexpr auto VertexEngineNames = std::to_array< std::string_view >({
+			"InstanceTransforms", "ubInstanceTransforms", "SkinningMatrices", "ubSkinningMatrices", PushConstant::Type::Matrices
+		});
+
 		/* The test of a cutout: the threshold is the parameter the key "AlphaThreshold" declares, a value of the block
 		 * (never a literal: changing it compiles nothing). */
 		constexpr auto CutoutTest{"if ( emSurface.opacity < uAlphaThreshold ) { discard; }"};
@@ -288,6 +297,7 @@ namespace EmEn::Graphics::Material
 		Json::Value physicalMaterial;
 		std::optional< Json::Value > alphaThreshold;
 		std::optional< Json::Value > blendingMode;
+		std::optional< Json::Value > maxDisplacement;
 		Json::Value current{data};
 
 		for ( size_t depth = 0; depth <= MaxParents; ++depth )
@@ -306,6 +316,12 @@ namespace EmEn::Graphics::Material
 			if ( !blendingMode.has_value() && current.isMember(JKBlendingMode) )
 			{
 				blendingMode = current[JKBlendingMode];
+			}
+
+			/* A variant that raises the amplitude of displace() says how far it now goes. */
+			if ( !maxDisplacement.has_value() && current.isMember(JKMaxDisplacement) )
+			{
+				maxDisplacement = current[JKMaxDisplacement];
 			}
 
 			if ( current.isMember(JKParameters) && !current[JKParameters].isObject() )
@@ -336,12 +352,18 @@ namespace EmEn::Graphics::Material
 					current[JKBlendingMode] = *blendingMode;
 				}
 
+				/* NOTE: On an ancestor without a "Displace" file, parseDisplacement() refuses it. */
+				if ( maxDisplacement.has_value() )
+				{
+					current[JKMaxDisplacement] = *maxDisplacement;
+				}
+
 				return current;
 			}
 
-			if ( current.isMember(JKSource) || current.isMember(JKRequires) || current.isMember(JKRayTracing) )
+			if ( current.isMember(JKSource) || current.isMember(JKRequires) || current.isMember(JKRayTracing) || current.isMember(JKDisplace) )
 			{
-				return refuse("a material with a 'Parent' has neither 'Source', 'Requires' nor 'RayTracing'");
+				return refuse("a material with a 'Parent' has neither 'Source', 'Requires', 'RayTracing' nor 'Displace'");
 			}
 
 			const auto parameters = current.get(JKParameters, Json::Value{Json::objectValue});
@@ -383,7 +405,7 @@ namespace EmEn::Graphics::Material
 
 		for ( const auto & key : data.getMemberNames() )
 		{
-			constexpr std::array< std::string_view, 7 > Keys{JKSource, JKRequires, JKParameters, JKAlphaThreshold, JKBlendingMode, JKRayTracing, Physics::PhysicalMaterial::JKPhysicalMaterial};
+			constexpr std::array< std::string_view, 9 > Keys{JKSource, JKRequires, JKParameters, JKAlphaThreshold, JKBlendingMode, JKRayTracing, JKDisplace, JKMaxDisplacement, Physics::PhysicalMaterial::JKPhysicalMaterial};
 
 			if ( std::ranges::find(Keys, key) == Keys.cend() )
 			{
@@ -411,7 +433,60 @@ namespace EmEn::Graphics::Material
 
 		m_source = sources->getResource(*sourceName);
 
-		return this->addDependency(m_source);
+		return this->addDependency(m_source) && this->parseDisplacement(data);
+	}
+
+	bool
+	ShaderResource::parseDisplacement (const Json::Value & data) noexcept
+	{
+		const bool hasFile = data.isMember(JKDisplace);
+		const bool hasDistance = data.isMember(JKMaxDisplacement);
+
+		if ( !hasFile && !hasDistance )
+		{
+			return true;
+		}
+
+		/* NOTE: The bounding volumes of what the material draws grow by that distance (owner, 2026-12-24): without it, a
+		 * displaced object would vanish at the edge of the screen. */
+		if ( hasFile != hasDistance )
+		{
+			TraceError{ClassId} << "The shader material '" << this->name() << "' gives '" << (hasFile ? JKDisplace : JKMaxDisplacement) << "' without '" << (hasFile ? JKMaxDisplacement : JKDisplace) << "': a file of displace() and the farthest it moves a vertex come together !";
+
+			return false;
+		}
+
+		const auto fileName = FastJSON::getValue< std::string >(data, JKDisplace);
+
+		if ( !fileName.has_value() || fileName->empty() )
+		{
+			TraceError{ClassId} << "The '" << JKDisplace << "' of the shader material '" << this->name() << "' must be the name of a GLSL file !";
+
+			return false;
+		}
+
+		const auto distance = FastJSON::getValue< float >(data, JKMaxDisplacement);
+
+		if ( !distance.has_value() || *distance <= 0.0F )
+		{
+			TraceError{ClassId} << "The '" << JKMaxDisplacement << "' of the shader material '" << this->name() << "' must be a number above 0 !";
+
+			return false;
+		}
+
+		auto * sources = this->serviceProvider().container< ShaderSourceResource >();
+
+		if ( sources == nullptr || !sources->isResourceExists(*fileName) )
+		{
+			TraceError{ClassId} << "The shader material '" << this->name() << "' asks for the shader source '" << *fileName << "' ('" << JKDisplace << "'), which does not exist !";
+
+			return false;
+		}
+
+		m_displaceSource = sources->getResource(*fileName);
+		m_maxDisplacement = *distance;
+
+		return this->addDependency(m_displaceSource);
 	}
 
 	bool
@@ -1192,59 +1267,104 @@ namespace EmEn::Graphics::Material
 		/* The neutral material has no file. */
 		if ( m_source == nullptr )
 		{
-			this->takeVersion(nullptr);
+			this->takeVersion(ShaderFile::Surface, nullptr);
 
 			return true;
 		}
 
-		const auto & source = m_source->source();
+		/* NOTE: Every version is taken BEFORE the first registration: from there, the render thread may give a new version of
+		 * a file at any frame, and takeVersion() is not synchronized. */
+		const auto surfaceRevision = this->takeFirstVersion(renderer, ShaderFile::Surface);
+
+		if ( !surfaceRevision.has_value() )
+		{
+			return false;
+		}
+
+		std::optional< uint32_t > displaceRevision;
+
+		if ( m_displaceSource != nullptr )
+		{
+			displaceRevision = this->takeFirstVersion(renderer, ShaderFile::Displace);
+
+			if ( !displaceRevision.has_value() )
+			{
+				return false;
+			}
+		}
+
+		const auto self = std::static_pointer_cast< ShaderResource >(this->shared_from_this());
+
+		m_reloadRegistration = renderer.shaderMaterialReloader().add(self, m_source->source(), *surfaceRevision, ShaderFile::Surface);
+
+		if ( displaceRevision.has_value() )
+		{
+			m_displaceReloadRegistration = renderer.shaderMaterialReloader().add(self, m_displaceSource->source(), *displaceRevision, ShaderFile::Displace);
+		}
+
+		return true;
+	}
+
+	std::optional< uint32_t >
+	ShaderResource::takeFirstVersion (Renderer & renderer, ShaderFile file) noexcept
+	{
+		const bool isSurface = file == ShaderFile::Surface;
+		const auto & source = (isSurface ? m_source : m_displaceSource)->source();
 
 		if ( source == nullptr )
 		{
-			return false;
+			return std::nullopt;
 		}
 
 		/* NOTE: The number first: a version read in between is given again, never missed. */
 		const auto revision = source->revision();
 		const auto content = source->content();
 
-		if ( content != nullptr && renderer.shaderManager().compiles(this->probeName(), ShaderType::FragmentShader, this->probeGLSL(content.get())) )
+		if ( content != nullptr && renderer.shaderManager().compiles(this->probeName(file), isSurface ? ShaderType::FragmentShader : ShaderType::VertexShader, this->probeGLSL(file, content.get())) )
 		{
-			this->takeVersion(content);
+			this->takeVersion(file, content);
 		}
 		else
 		{
-			TraceError{ClassId} << "The GLSL file of the shader material '" << this->name() << "' cannot be used: the material is drawn in magenta until the file is corrected !";
+			TraceError{ClassId} << "The GLSL file '" << (isSurface ? JKSource : JKDisplace) << "' of the shader material '" << this->name() << "' cannot be used: the material is drawn in magenta until the file is corrected !";
 
-			m_isDrawnAsError = true;
+			(isSurface ? m_isSurfaceRefused : m_isDisplaceRefused) = true;
 
-			this->takeVersion(nullptr);
+			this->takeVersion(file, nullptr);
 		}
 
-		m_reloadRegistration = renderer.shaderMaterialReloader().add(std::static_pointer_cast< ShaderResource >(this->shared_from_this()), source, revision);
-
-		return true;
+		return revision;
 	}
 
 	void
-	ShaderResource::takeVersion (const std::shared_ptr< const ShaderSource::Content > & content) noexcept
+	ShaderResource::takeVersion (ShaderFile file, const std::shared_ptr< const ShaderSource::Content > & content) noexcept
 	{
-		m_sourceContent = content;
+		const bool isSurface = file == ShaderFile::Surface;
+
+		(isSurface ? m_sourceContent : m_displaceContent) = content;
 
 		if ( content != nullptr )
 		{
-			m_isDrawnAsError = false;
+			(isSurface ? m_isSurfaceRefused : m_isDisplaceRefused) = false;
 		}
 
-		/* NOTE: The declarations hold the author's text, the parameters, the textures and the inputs. The set is not part of
+		/* NOTE: The declarations hold the author's texts, the parameters, the textures and the inputs. The set is not part of
 		 * the material: the key of the program tells it otherwise. */
-		m_codegenIdentity = std::hash< std::string >{}(this->declarationsGLSL(0, content.get()) + (m_isDrawnAsError ? "error" : "") + to_cstring(m_blendingMode));
+		auto identity = this->declarationsGLSL(0, m_sourceContent.get());
+
+		if ( this->displacesVertices() )
+		{
+			identity += this->displaceDeclarationsGLSL(0, m_displaceContent.get());
+		}
+
+		m_codegenIdentity = std::hash< std::string >{}(identity + (this->isDrawnAsError() ? "error" : "") + to_cstring(m_blendingMode));
 	}
 
 	void
 	ShaderResource::destroy () noexcept
 	{
 		m_reloadRegistration.reset();
+		m_displaceReloadRegistration.reset();
 
 		/* First: no change registers the material any more. */
 		m_dirtyRegions.disarm();
@@ -1262,7 +1382,8 @@ namespace EmEn::Graphics::Material
 	ShaderResource::getSharedUniformBufferIdentifier () const noexcept
 	{
 		/* The size of the block and the count of textures: all the shared buffer and the layout depend on. */
-		return ClassId + std::to_string(this->blockWordCount()) + "Words" + std::to_string(m_textures.size()) + "Textures";
+		/* And the stages that read them: displace() runs in the vertex one. */
+		return ClassId + std::to_string(this->blockWordCount()) + "Words" + std::to_string(m_textures.size()) + "Textures" + (this->displacesVertices() ? "Displaced" : "");
 	}
 
 	bool
@@ -1301,11 +1422,13 @@ namespace EmEn::Graphics::Material
 
 		auto newLayout = layoutManager.prepareNewDescriptorSetLayout(identifier);
 		newLayout->setIdentifier(ClassId, identifier, "DescriptorSetLayout");
-		newLayout->declareUniformBuffer(0, VK_SHADER_STAGE_FRAGMENT_BIT);
+		const VkShaderStageFlags stages = this->displacesVertices() ? VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT;
+
+		newLayout->declareUniformBuffer(0, stages);
 
 		for ( uint32_t binding = 1; binding <= m_textures.size(); ++binding )
 		{
-			newLayout->declareCombinedImageSampler(binding, VK_SHADER_STAGE_FRAGMENT_BIT);
+			newLayout->declareCombinedImageSampler(binding, stages);
 		}
 
 		if ( !layoutManager.createDescriptorSetLayout(newLayout) )
@@ -1445,7 +1568,7 @@ namespace EmEn::Graphics::Material
 	ShaderResource::fragmentColor () const noexcept
 	{
 		/* NOTE: Without a lighting, only this colour is drawn: the magenta is an emission. */
-		return m_isDrawnAsError ? SurfaceEmissive : SurfaceAlbedo;
+		return this->isDrawnAsError() ? SurfaceEmissive : SurfaceAlbedo;
 	}
 
 	Declaration::UniformBlock
@@ -1565,8 +1688,74 @@ namespace EmEn::Graphics::Material
 		return isHighQuality || EnvironmentReflection::declareReflectionCoordinates(generator, vertexShader);
 	}
 
+	bool
+	ShaderResource::generateVertexDisplacementCode (const Generator::Abstract & generator, AbstractVertexStage & vertexShader) const noexcept
+	{
+		if ( !this->displacesVertices() )
+		{
+			return true;
+		}
+
+		const auto * geometry = generator.getGeometryInterface();
+
+		if ( geometry == nullptr )
+		{
+			TraceError{ClassId} << "No geometry to displace with the shader material '" << this->name() << "' !";
+
+			return false;
+		}
+
+		/* NOTE: Checked here for every program: this runs before generateVertexShaderCode() in the scene pass, and a
+		 * shadow map draws the same geometry without calling it. The stage reads the ATTRIBUTES of the vertex. */
+		const std::initializer_list< std::pair< bool, const char * > > missing{
+			{!geometry->surfaceProvidesNormal(), "normal"},
+			{this->needs(Requirement::UV) && !geometry->primaryTextureCoordinatesEnabled(), "primary texture coordinates"},
+			{this->needs(Requirement::VertexColor) && !geometry->vertexColorEnabled(), "vertex color"}
+		};
+
+		for ( const auto & [isMissing, what] : missing )
+		{
+			if ( isMissing )
+			{
+				TraceError{ClassId} << "The geometry '" << geometry->name() << "' has no " << what << ", which the displacement of the shader material '" << this->name() << "' requires !";
+
+				return false;
+			}
+		}
+
+		/* NOTE: The set of the material is not given to a mesh stage (createDescriptorSetLayout()): refused rather than
+		 * read from a stage its layout does not name. */
+		if ( generator.shaderProgram()->hasMeshShader() )
+		{
+			TraceError{ClassId} << "The geometry '" << geometry->name() << "' is drawn by a mesh shader: the displacement of the shader material '" << this->name() << "' is not supported there !";
+
+			return false;
+		}
+
+		std::string time;
+		std::string previousTime;
+
+		if ( this->needs(Requirement::Time) )
+		{
+			if ( !generator.declareViewUniformBlock(vertexShader) )
+			{
+				TraceError{ClassId} << "Unable to give the time to the displacement of the shader material '" << this->name() << "' !";
+
+				return false;
+			}
+
+			time = ViewUB(UniformBlock::Component::AnimationTime, false);
+			previousTime = ViewUB(UniformBlock::Component::PreviousAnimationTime, false);
+		}
+
+		vertexShader.setSuppliedCode(this->displaceDeclarationsGLSL(generator.shaderProgram()->setIndex(SetType::PerModelLayer), m_displaceContent.get()));
+		vertexShader.enableMaterialDisplacement(std::move(time), std::move(previousTime), this->needs(Requirement::UV), this->needs(Requirement::VertexColor));
+
+		return true;
+	}
+
 	std::string
-	ShaderResource::declarationsGLSL (uint32_t materialSet, const ShaderSource::Content * content) const noexcept
+	ShaderResource::resourcesGLSL (uint32_t materialSet) const noexcept
 	{
 		std::string code;
 
@@ -1584,6 +1773,100 @@ namespace EmEn::Graphics::Material
 		{
 			declare(binding++, "", "sampler2D u" + texture.name + ";");
 		}
+
+		code +=
+			"\n"
+			"/* The normal of a 'NormalMap' texture: it only stores X and Y. The strength scales them. */" "\n"
+			"vec3 emNormalMap (sampler2D normalMap, vec2 uv, float strength)" "\n"
+			"{" "\n"
+			"\t" "vec2 xy = texture(normalMap, uv).rg * 2.0 - 1.0;" "\n"
+			"\t" "return normalize(vec3(xy * strength, sqrt(max(1.0 - dot(xy, xy), 0.0))));" "\n"
+			"}" "\n\n"
+			"vec3 emNormalMap (sampler2D normalMap, vec2 uv)" "\n"
+			"{" "\n"
+			"\t" "return emNormalMap(normalMap, uv, 1.0);" "\n"
+			"}" "\n\n";
+
+		return code;
+	}
+
+	std::string
+	ShaderResource::displaceDeclarationsGLSL (uint32_t materialSet, const ShaderSource::Content * content) const noexcept
+	{
+		auto code = this->resourcesGLSL(materialSet);
+
+		code +=
+			"\n" "struct DisplaceInput" "\n"
+			"{" "\n"
+			"\t" "vec3 position; /* Object space, after the skinning and the wind. */" "\n"
+			"\t" "vec3 normal; /* Object space. */" "\n"
+			"\t" "vec3 worldPosition; /* Of 'position', in metres: a phase read there is continuous between objects. */" "\n";
+
+		if ( this->needs(Requirement::UV) )
+		{
+			code += "\t" "vec2 uv;" "\n";
+		}
+
+		if ( this->needs(Requirement::VertexColor) )
+		{
+			code += "\t" "vec4 vertexColor;" "\n";
+		}
+
+		if ( this->needs(Requirement::Time) )
+		{
+			code += "\t" "float time; /* The one of surface(). */" "\n";
+		}
+
+		code +=
+			"};" "\n\n"
+			"struct Displacement" "\n"
+			"{" "\n"
+			"\t" "vec3 position; /* Object space: where the vertex goes. */" "\n"
+			"\t" "vec3 normal; /* Object space: left as it is, the lighting keeps the shape of the geometry. */" "\n"
+			"};" "\n\n";
+
+		code += content != nullptr ? std::string_view{content->code} : NeutralDisplace;
+
+		/* What the stage calls (AbstractVertexStage::enableMaterialDisplacement()). */
+		code += "\nvoid ";
+		code += AbstractVertexStage::DisplaceFunction;
+		code +=
+			" (in vec3 position, in vec3 normal, in vec2 uv, in vec4 vertexColor, in mat4 modelMatrix, in float time, out vec3 displacedPosition, out vec3 displacedNormal)" "\n"
+			"{" "\n"
+			"\t" "DisplaceInput emInput;" "\n"
+			"\t" "emInput.position = position;" "\n"
+			"\t" "emInput.normal = normal;" "\n"
+			"\t" "emInput.worldPosition = (modelMatrix * vec4(position, 1.0)).xyz;" "\n";
+
+		if ( this->needs(Requirement::UV) )
+		{
+			code += "\t" "emInput.uv = uv;" "\n";
+		}
+
+		if ( this->needs(Requirement::VertexColor) )
+		{
+			code += "\t" "emInput.vertexColor = vertexColor;" "\n";
+		}
+
+		if ( this->needs(Requirement::Time) )
+		{
+			code += "\t" "emInput.time = time;" "\n";
+		}
+
+		code +=
+			"\t" "Displacement emDisplacement = Displacement(position, normal);" "\n"
+			"\t" "displace(emInput, emDisplacement);" "\n"
+			"\t" "displacedPosition = emDisplacement.position;" "\n"
+			"\t" "displacedNormal = emDisplacement.normal;" "\n"
+			"}" "\n";
+
+		return code;
+	}
+
+	std::string
+	ShaderResource::declarationsGLSL (uint32_t materialSet, const ShaderSource::Content * content) const noexcept
+	{
+		auto code = this->resourcesGLSL(materialSet);
 
 		code += "\nconst float EmDefaultReactive = ";
 		code += DefaultReactive;
@@ -1621,17 +1904,7 @@ namespace EmEn::Graphics::Material
 			"\t" "float ambientOcclusion;" "\n"
 			"\t" "vec3 emissive; /* In nits. */" "\n"
 			"\t" "float reactive; /* From 0 to 1: how much the anti-aliasing forgets its history. Read with \"Time\" only. */" "\n"
-			"};" "\n\n"
-			"/* The normal of a 'NormalMap' texture: it only stores X and Y. The strength scales them. */" "\n"
-			"vec3 emNormalMap (sampler2D normalMap, vec2 uv, float strength)" "\n"
-			"{" "\n"
-			"\t" "vec2 xy = texture(normalMap, uv).rg * 2.0 - 1.0;" "\n"
-			"\t" "return normalize(vec3(xy * strength, sqrt(max(1.0 - dot(xy, xy), 0.0))));" "\n"
-			"}" "\n\n"
-			"vec3 emNormalMap (sampler2D normalMap, vec2 uv)" "\n"
-			"{" "\n"
-			"\t" "return emNormalMap(normalMap, uv, 1.0);" "\n"
-			"}" "\n\n";
+			"};" "\n\n";
 
 		code += content != nullptr ? std::string_view{content->code} : NeutralSurface;
 
@@ -1639,7 +1912,7 @@ namespace EmEn::Graphics::Material
 	}
 
 	std::string
-	ShaderResource::probeGLSL (const ShaderSource::Content * content) const noexcept
+	ShaderResource::probeGLSL (ShaderFile file, const ShaderSource::Content * content) const noexcept
 	{
 		/* NOTE: The headers are the ones of the generated programs, so the same syntax is accepted. */
 		std::string code{"#version "};
@@ -1650,15 +1923,29 @@ namespace EmEn::Graphics::Material
 		code += GLSL::Extension::NonUniformQualifier;
 		code += " : ";
 		code += GLSL::Extension::Require;
-		code += "\n\nlayout(location = 0) out vec4 emProbeColor;\n\n";
+		code += "\n\n";
 
-		for ( const auto engineName : EngineNames )
-		{
+		const auto reserve = [&code] (std::string_view engineName) {
 			code += "const float ";
 			code += engineName;
 			code += " = 0.0;\n";
+		};
+
+		std::ranges::for_each(EngineNames, reserve);
+
+		if ( file == ShaderFile::Displace )
+		{
+			std::ranges::for_each(VertexEngineNames, reserve);
+
+			code += this->displaceDeclarationsGLSL(0, content);
+			code += "\nvoid main ()\n{\n\tvec3 emPosition;\n\tvec3 emNormal;\n\t";
+			code += AbstractVertexStage::DisplaceFunction;
+			code += "(vec3(0.0), vec3(0.0, 0.0, 1.0), vec2(0.0), vec4(1.0), mat4(1.0), 0.0, emPosition, emNormal);\n\tgl_Position = vec4(emPosition + emNormal, 1.0);\n}\n";
+
+			return code;
 		}
 
+		code += "layout(location = 0) out vec4 emProbeColor;\n\n";
 		code += this->declarationsGLSL(0, content);
 		code += "\nvoid main ()\n{\n\tSurfaceInput emInput;\n\temInput.emReserved = 0.0;\n\t";
 		code += SurfaceCall;
@@ -1668,13 +1955,15 @@ namespace EmEn::Graphics::Material
 	}
 
 	std::string
-	ShaderResource::probeName () const noexcept
+	ShaderResource::probeName (ShaderFile file) const noexcept
 	{
-		std::string name{"MaterialSurface "};
+		const bool isSurface = file == ShaderFile::Surface;
 
-		if ( m_source != nullptr )
+		std::string name{isSurface ? "MaterialSurface " : "MaterialDisplace "};
+
+		if ( const auto & source = isSurface ? m_source : m_displaceSource; source != nullptr )
 		{
-			name += m_source->name();
+			name += source->name();
 		}
 
 		return name;
@@ -1697,7 +1986,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		if ( m_isDrawnAsError )
+		if ( this->isDrawnAsError() )
 		{
 			if ( !generator.declareViewUniformBlock(fragmentShader) )
 			{

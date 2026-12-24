@@ -116,7 +116,29 @@ namespace EmEn::Saphir::Generator
 
 		const auto * material = this->getMaterialInterface();
 
-		return material != nullptr && material->requiresAlphaTestedShadows() && material->shadowPassReadsWorldSpace();
+		if ( material == nullptr )
+		{
+			return false;
+		}
+
+		/* NOTE: A material that displaces the vertices too: its displace() reads the model matrix. */
+		return material->displacesVertices() || ( material->requiresAlphaTestedShadows() && material->shadowPassReadsWorldSpace() );
+	}
+
+	bool
+	ShadowCasting::materialDisplacesVertices () const noexcept
+	{
+		/* NOTE: A mesh-shading surface displaces by its own stages; a pulled-vertex geometry has no vertex to displace. What
+		 * is drawn at infinity (a sky) has no model matrix its depth program could give to displace(): its shadow, if it
+		 * casts one, is the one of the geometry. */
+		if ( this->isMeshShadingSurfaceEnabled() || this->isPulledVertexGeometry() || this->isUsingInfinityView() )
+		{
+			return false;
+		}
+
+		const auto * material = this->getMaterialInterface();
+
+		return material != nullptr && material->displacesVertices();
 	}
 
 	void
@@ -148,7 +170,7 @@ namespace EmEn::Saphir::Generator
 			{
 				setIndexes.enableSet(SetType::PerView);
 			}
-			/* A cutout whose surface reads the world space: the view-projection matrix is in the view's block. */
+			/* A cutout whose surface reads the world space, or a material that moves the vertices: the view-projection matrix is in the view's block. */
 			else if ( this->readsViewProjectionFromViewBlock() )
 			{
 				setIndexes.enableSet(SetType::PerView);
@@ -178,7 +200,7 @@ namespace EmEn::Saphir::Generator
 
 		/* Enable the material set for alpha-tested shadows, and for a mesh-shading surface: its stages displace by
 		 * the material's height map (UBO + height sampler). */
-		if ( this->needsAlphaTestedShadows() || this->isMeshShadingSurfaceEnabled() )
+		if ( this->needsAlphaTestedShadows() || this->isMeshShadingSurfaceEnabled() || this->materialDisplacesVertices() )
 		{
 			setIndexes.enableSet(SetType::PerModelLayer);
 		}
@@ -285,7 +307,7 @@ namespace EmEn::Saphir::Generator
 		}
 
 		/* Add the material descriptor set layout for alpha-tested shadows, or a mesh-shading surface. */
-		if ( (needsAlphaTest || this->isMeshShadingSurfaceEnabled()) && setIndexes.isSetEnabled(SetType::PerModelLayer) )
+		if ( (needsAlphaTest || this->isMeshShadingSurfaceEnabled() || this->materialDisplacesVertices()) && setIndexes.isSetEnabled(SetType::PerModelLayer) )
 		{
 			auto descriptorSetLayout = this->getMaterialInterface()->descriptorSetLayout();
 
@@ -429,7 +451,7 @@ namespace EmEn::Saphir::Generator
 			vertexShader->enableInstanceTransforms();
 		}
 
-		/* A cutout whose surface reads the world space, in a classic 2D target: the model matrix is pushed alone and the
+		/* A cutout whose surface reads the world space, or a material that moves the vertices, in a classic 2D target: the model matrix is pushed alone and the
 		 * view-projection matrix read in the view's block — BEFORE the push block's declaration, which follows it. */
 		const bool viewBlockViewProjection = this->readsViewProjectionFromViewBlock();
 
@@ -493,6 +515,15 @@ namespace EmEn::Saphir::Generator
 			ssbo.setAccessQualifier(Declaration::AccessQualifier::ReadOnly);
 			ssbo.addMember(Declaration::VariableType::Matrix4, "bones[]");
 			vertexShader->declare(ssbo);
+		}
+
+		/* A material that displaces its vertices: the depth written here is the one of the displaced surface. After the
+		 * skinning and the wind, whose result it displaces. */
+		if ( this->materialDisplacesVertices() && !this->getMaterialInterface()->generateVertexDisplacementCode(*this, *vertexShader) )
+		{
+			Tracer::error(ClassId, "Unable to generate the displacement of the material in the shadow pass !");
+
+			return false;
 		}
 
 		/* Request the screen space position output.
@@ -787,6 +818,18 @@ namespace EmEn::Saphir::Generator
 			/* Material codegen flag bits: same layout, structurally different shadow GLSL
 			 * (e.g. which alpha source feeds the discard) must not share a cached program. */
 			key.add(material->flags());
+			key.add(material->codegenIdentity());
+		}
+		/* 7. A material that displaces the vertices: its set, and the text of its displace(). */
+		else if ( material != nullptr && material->displacesVertices() )
+		{
+			key.add(true);
+
+			if ( const auto & layout = material->descriptorSetLayout(); layout != nullptr )
+			{
+				key.add(layout->getHash());
+			}
+
 			key.add(material->codegenIdentity());
 		}
 

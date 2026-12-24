@@ -217,6 +217,12 @@ view block; nothing changed for them.
   follows the program (`PushConstantContext::useViewBlockViewProjection`).
 - ⚠️ **The instance-transforms table is not an answer here**: it is staged in `Scene::prepareRender()`, after the
   shadow maps are drawn. A depth pass that reads a model matrix there reads the previous frame's.
+- **A material that displaces its vertices** (`Interface::displacesVertices()`, the `displace()` of a material written
+  in a file) takes the same form in a classic 2D map, whatever its cutout: its depth program binds the view set (the
+  time), the material's set (its block and textures, read by the vertex stage) and pushes the model matrix alone
+  (`ShadowCasting::materialDisplacesVertices()`); in a cubemap and a cascaded map it only adds the material's set. The
+  program key then holds the set's layout and `codegenIdentity()`. Never for a mesh-shading surface, a pulled-vertex
+  geometry nor the infinity view: their shadow stays the one of the geometry.
 - Not kept (owner, 2026-12-24): the same form for every 2D depth program (one more set bound per draw, every spot
   shadow and the selection outline to validate again); the model-view-projection matrix plus the model matrix's three
   rows in the push block (116 of the 128 guaranteed bytes: a heightfield no longer fits); a refusal at the load.

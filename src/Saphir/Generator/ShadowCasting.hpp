@@ -151,6 +151,15 @@ namespace EmEn::Saphir::Generator
 			bool readsViewProjectionFromViewBlock () const noexcept;
 
 			/**
+			 * @brief Returns whether the material of the layer displaces the vertices this program draws: the shadow map
+			 * must hold the displaced surface (Material::Interface::displacesVertices()).
+			 * @note The program then holds the material's set, and a model matrix its vertex stage can read.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool materialDisplacesVertices () const noexcept;
+
+			/**
 			 * @brief Generates the vertex shader stage of the graphics pipeline.
 			 * @note For cubemap shadow maps, the vertex shader uses multiview rendering with gl_ViewIndex
 			 *	   to select the correct view matrix from the UBO, instead of using a geometry shader.

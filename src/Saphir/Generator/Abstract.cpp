@@ -841,6 +841,7 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreExposure);
 			uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
+			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
 
 			return shader.declare(uniformBlock);
 		}
@@ -860,7 +861,8 @@ namespace EmEn::Saphir::Generator
 			 * float iblDiffuseWeight - offset 360
 			 * float preExposure - offset 364
 			 * uint iblSlotBase - offset 368
-			 * float animationTime - offset 372 */
+			 * float animationTime - offset 372
+			 * float previousAnimationTime - offset 376 */
 			Declaration::UniformBlock uniformBlock{setIndex, binding, Declaration::MemoryLayout::Std140, UniformBlock::Type::CSMView, UniformBlock::View};
 			uniformBlock.addArrayMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CascadeViewProjectionMatrices, 4);
 			uniformBlock.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::CascadeSplitDistances);
@@ -875,6 +877,7 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreExposure);
 			uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
+			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
 
 			return shader.declare(uniformBlock);
 		}
@@ -891,6 +894,7 @@ namespace EmEn::Saphir::Generator
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreExposure);
 		uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
+		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
 		/* The LAST member (byte 160, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
 		 * projection × view, for the depth pass that pushes its model matrix alone
 		 * (AbstractVertexStage::enableViewProjectionFromViewBlock()). */

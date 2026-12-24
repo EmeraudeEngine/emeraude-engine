@@ -145,10 +145,58 @@ namespace EmEn::Scenes::Component
 				return getClassUID();
 			}
 
-			/** @copydoc EmEn::Scenes::Component::Abstract::renderBoundingBox() const */
+			/**
+			 * @copydoc EmEn::Scenes::Component::Abstract::renderBoundingBox() const
+			 * @note What is drawn: a material that moves the vertices grows it by its declared maximum.
+			 */
 			[[nodiscard]]
 			const Base::Math::Space3D::AACuboid< float > &
 			renderBoundingBox () const noexcept override
+			{
+				/* Skinned mesh with a live pose: the ANIMATED box (joints + flesh margin,
+				 * see updateAnimatedBoundingBox), because the bind-pose box culls whatever
+				 * the animation moves outside of it. */
+				if ( m_visibleAnimatedBoundingBox.isValid() )
+				{
+					return m_visibleAnimatedBoundingBox;
+				}
+
+				/* A mesh drawn at its uniform scale is bounded at it too (refreshScaledBounds()). */
+				if ( m_visibleScaledBoundingBox.isValid() )
+				{
+					return m_visibleScaledBoundingBox;
+				}
+
+				const auto * renderable = this->publishedRenderable();
+
+				return renderable != nullptr ? renderable->visibleBoundingBox() : NullBoundingBox;
+			}
+
+			/**
+			 * @copydoc EmEn::Scenes::Component::Abstract::renderBoundingSphere() const
+			 * @note What is drawn: a material that moves the vertices grows it by its declared maximum.
+			 */
+			[[nodiscard]]
+			const Base::Math::Space3D::Sphere< float > &
+			renderBoundingSphere () const noexcept override
+			{
+				if ( m_visibleScaledBoundingBox.isValid() )
+				{
+					return m_visibleScaledBoundingSphere;
+				}
+
+				const auto * renderable = this->publishedRenderable();
+
+				return renderable != nullptr ? renderable->visibleBoundingSphere() : NullBoundingSphere;
+			}
+
+			/**
+			 * @copydoc EmEn::Scenes::Component::Abstract::localBoundingBox() const
+			 * @note The physics is fitted to the geometry: it does not see the displacement of a material (owner, 2026-12-24).
+			 */
+			[[nodiscard]]
+			const Base::Math::Space3D::AACuboid< float > &
+			localBoundingBox () const noexcept override
 			{
 				/* Skinned mesh with a live pose: the ANIMATED box (joints + flesh margin,
 				 * see updateAnimatedBoundingBox), because the bind-pose box culls whatever
@@ -169,10 +217,13 @@ namespace EmEn::Scenes::Component
 				return renderable != nullptr ? renderable->boundingBox() : NullBoundingBox;
 			}
 
-			/** @copydoc EmEn::Scenes::Component::Abstract::renderBoundingSphere() const */
+			/**
+			 * @copydoc EmEn::Scenes::Component::Abstract::localBoundingSphere() const
+			 * @note The physics is fitted to the geometry: it does not see the displacement of a material (owner, 2026-12-24).
+			 */
 			[[nodiscard]]
 			const Base::Math::Space3D::Sphere< float > &
-			renderBoundingSphere () const noexcept override
+			localBoundingSphere () const noexcept override
 			{
 				if ( m_scaledBoundingBox.isValid() )
 				{
@@ -272,6 +323,10 @@ namespace EmEn::Scenes::Component
 			/** @brief The renderable's bounds at the mesh's uniform scale (invalid at a unit scale). */
 			Base::Math::Space3D::AACuboid< float > m_scaledBoundingBox;
 			Base::Math::Space3D::Sphere< float > m_scaledBoundingSphere;
+			/* The same volumes, grown by the displacement of the materials (Renderable::Abstract::visibleBoundingBox()). */
+			Base::Math::Space3D::AACuboid< float > m_visibleAnimatedBoundingBox;
+			Base::Math::Space3D::AACuboid< float > m_visibleScaledBoundingBox;
+			Base::Math::Space3D::Sphere< float > m_visibleScaledBoundingSphere;
 			/** @brief Per-axis flesh margin beyond the joints, measured once on the asset. */
 			Base::Math::Vector< 3, float > m_fleshMargin;
 			bool m_fleshMarginComputed{false};

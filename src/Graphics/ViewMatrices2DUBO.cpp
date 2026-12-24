@@ -559,6 +559,7 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[IBLSlotBaseOffset] = std::bit_cast< float >(BindlessTextureManager::iblSlotBase(frameIndex));
 		/* The time of the frame (render-thread state too): the same in every view, a shadow map follows the picture. */
 		std::span{pointer, ViewUBOElementCount}[AnimationTimeOffset] = upload.animationTime;
+		std::span{pointer, ViewUBOElementCount}[PreviousAnimationTimeOffset] = upload.previousAnimationTime;
 
 		/* [CAUTION] The TAA jitter NEVER goes in here. This buffer has one region per frame in flight since
 		 * 2026-08-26, so a frame-varying value is safe in it (the world position, the velocity, the pre-exposure);

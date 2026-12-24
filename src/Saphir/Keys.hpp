@@ -795,6 +795,9 @@ namespace EmEn::Saphir
 				/* The time of what a shader animates, in seconds, folded on one hour (Graphics::Renderer::shaderTime()): the
 				 * same value in every view of a frame, the shadow maps included. */
 				constexpr auto AnimationTime{"animationTime"};
+				/* The one the previous frame was drawn with: a vertex moved by the time builds its previous position from it
+				 * (the motion vectors of a material's displace()). */
+				constexpr auto PreviousAnimationTime{"previousAnimationTime"};
 				/* Material specific (Phong) */
 				constexpr auto AmbientColor{"ambientColor"};
 				constexpr auto DiffuseColor{"diffuseColor"};

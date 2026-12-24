@@ -198,7 +198,7 @@ namespace EmEn::Scenes::Component
 			return;
 		}
 
-		const auto & sourceBox = renderable->boundingBox();
+		const auto & sourceBox = renderable->visibleBoundingBox();
 
 		if ( !sourceBox.isValid() )
 		{

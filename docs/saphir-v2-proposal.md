@@ -146,10 +146,12 @@ A new `Material::Interface` implementation, beside `StandardResource`:
   cutout;
 - the geometry is checked against `Inputs`, and refused with a message naming the missing attribute.
 
-**Vertex displacement** is a later lot: a second optional function, `displace()`. It must run in the scene pass, the
-shadow pass AND the previous-frame position (motion vectors), or the object leaves its shadow and ghosts. The two
-expressions to go through are `AbstractVertexStage::vertexPositionExpression()` and
-`previousVertexPositionExpression()`.
+**Vertex displacement** is lot 5: a second optional function, `displace()`, in a second file (key `"Displace"`, with a
+mandatory `"MaxDisplacement"`). It runs in the scene pass, the shadow pass AND the previous-frame position (motion vectors),
+or the object would leave its shadow and ghost. The expressions it goes through are
+`AbstractVertexStage::vertexPositionExpression()`, `previousVertexPositionExpression()` and `vertexFrameExpression()`. Its
+contract, settled by the owner on 2026-12-24: [topic 46](subsystems/graphics/46-materials-written-in-a-file.md) § *Moving the
+vertices*.
 
 ### 4.4 Ray tracing: a known gap
 
@@ -208,7 +210,7 @@ Built by lot 2; how it works: [`subsystems/saphir/28-shader-sources-as-files.md`
 | 2 | Sources as files: resource, includer, `#line`, SPIR-V cache for raw sources, hot reload | done 2026-12-23: [`28-shader-sources-as-files.md`](subsystems/saphir/28-shader-sources-as-files.md) | an error names the author's file and line; an edited file is read again without a relaunch |
 | 3 | Effects from a file, with live parameters | done 2026-12-24 on the three OS: [topic 48](subsystems/graphics/13-12-post-processing-effects/48-effects-written-in-a-file.md) | `BitmapMonochromeEffect` rewritten as a file, same image; an edited file shows without a relaunch |
 | 4 | `surface()` materials, alpha-tested shadows and ray-tracing fallback included | [`saphir-surface-materials`](todo/saphir-surface-materials.md); opaque materials and live editing: [topic 46](subsystems/graphics/46-materials-written-in-a-file.md) | a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes |
-| 5 | `displace()`: vertex displacement in the scene, shadow and motion passes | [`saphir-displace-function`](todo/saphir-displace-function.md) | no detached shadow, no ghosting under TAA |
+| 5 | `displace()`: vertex displacement in the scene, shadow and motion passes | written and verified on Linux 2026-12-24, Windows and macOS to come: [`saphir-displace-function`](todo/saphir-displace-function.md), [topic 46](subsystems/graphics/46-materials-written-in-a-file.md) § *Moving the vertices* | no detached shadow, no ghosting under TAA |
 
 Lot 1 comes first: with supplied sources, the key's weakness would become a daily defect. Each lot is verified on Linux,
 Windows and macOS (MoltenVK), 0 `VUID-`. The optimizer A/B (§ 2) is independent of the lots.
@@ -217,7 +219,7 @@ Later, without an item yet: parameters per object, and SPIR-V prepared ahead for
 
 ## 8. Still to settle
 
-The contract of `displace()` (lot 5).
+Nothing: the contract of `displace()` (lot 5) was settled on 2026-12-24 (§ 4.3).
 
 ## References
 

@@ -3905,6 +3905,10 @@ namespace EmEn::Scenes
 			 * it to build the previous vertex position; feeding it the current time reports zero
 			 * velocity for a moving vertex and the foliage smears under TAA. */
 			float m_previousWindTime{0.0F};
+			/* NOTE: The animation time the PREVIOUS frame was drawn with (Renderer::shaderTime()), for the same reason: a vertex
+			 * a material moves with the time ('displace()') builds its previous position from it. Render thread only
+			 * (updateVideoMemory()). Empty before the first frame. */
+			std::optional< float > m_previousShaderTime;
 			/** @brief Number of logic cycles executed. */
 			size_t m_cycle{0};
 

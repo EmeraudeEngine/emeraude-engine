@@ -78,6 +78,7 @@ namespace EmEn::Graphics::Material
 	{
 		std::shared_ptr< ShaderResource > material;
 		std::shared_ptr< Build > build;
+		ShaderFile file{ShaderFile::Surface};
 	};
 
 	struct ShaderReloader::Registry final
@@ -89,6 +90,7 @@ namespace EmEn::Graphics::Material
 			std::shared_ptr< ShaderSource > source;
 			std::shared_ptr< Build > build; ///< The compilation in progress, if any.
 			uint32_t revision{0}; ///< The last version tried.
+			ShaderFile file{ShaderFile::Surface}; ///< Which file of the material the source is.
 		};
 
 		Mutex access;
@@ -107,7 +109,7 @@ namespace EmEn::Graphics::Material
 	ShaderReloader::~ShaderReloader () = default;
 
 	ScopedRegistration
-	ShaderReloader::add (const std::shared_ptr< ShaderResource > & material, const std::shared_ptr< ShaderSource > & source, uint32_t revision) noexcept
+	ShaderReloader::add (const std::shared_ptr< ShaderResource > & material, const std::shared_ptr< ShaderSource > & source, uint32_t revision, ShaderFile file) noexcept
 	{
 		if ( material == nullptr || source == nullptr )
 		{
@@ -118,7 +120,7 @@ namespace EmEn::Graphics::Material
 
 		const auto id = m_registry->nextId++;
 
-		m_registry->entries.emplace_back(Registry::Entry{.id = id, .material = material, .source = source, .build = nullptr, .revision = revision});
+		m_registry->entries.emplace_back(Registry::Entry{.id = id, .material = material, .source = source, .build = nullptr, .revision = revision, .file = file});
 
 		return ScopedRegistration{[weakRegistry = std::weak_ptr{m_registry}, id] {
 			if ( const auto registry = weakRegistry.lock(); registry != nullptr )
@@ -166,7 +168,7 @@ namespace EmEn::Graphics::Material
 
 				if ( auto material = entry.material.lock(); material != nullptr )
 				{
-					finished.emplace_back(Work{.material = std::move(material), .build = entry.build});
+					finished.emplace_back(Work{.material = std::move(material), .build = entry.build, .file = entry.file});
 				}
 
 				entry.build.reset();
@@ -188,7 +190,7 @@ namespace EmEn::Graphics::Material
 			{
 				entry.build = std::make_shared< Build >(std::move(content));
 
-				started.emplace_back(Work{.material = std::move(material), .build = entry.build});
+				started.emplace_back(Work{.material = std::move(material), .build = entry.build, .file = entry.file});
 			}
 		}
 	}
@@ -198,12 +200,12 @@ namespace EmEn::Graphics::Material
 	{
 		bool isChanged = false;
 
-		for ( const auto & [material, build] : finished )
+		for ( const auto & [material, build, file] : finished )
 		{
 			switch ( build->state.load(std::memory_order_acquire) )
 			{
 				case Build::State::Compiled :
-					material->takeVersion(build->content);
+					material->takeVersion(file, build->content);
 
 					isChanged = true;
 
@@ -233,27 +235,30 @@ namespace EmEn::Graphics::Material
 		{
 			std::string name;
 			std::vector< std::shared_ptr< Build > > builds;
+			ShaderType type{ShaderType::FragmentShader};
 		};
 
 		/* NOTE: The variants of a material give the same text: it is compiled, and its errors are written, once. */
 		std::unordered_map< std::string, Group > groups;
 
-		for ( const auto & [material, build] : started )
+		/* NOTE: The text of a surface() is a fragment shader, the one of a displace() a vertex shader: never the same. */
+		for ( const auto & [material, build, file] : started )
 		{
-			auto & group = groups[material->probeGLSL(build->content.get())];
-			group.name = material->probeName();
+			auto & group = groups[material->probeGLSL(file, build->content.get())];
+			group.name = material->probeName(file);
+			group.type = file == ShaderFile::Surface ? ShaderType::FragmentShader : ShaderType::VertexShader;
 			group.builds.emplace_back(build);
 		}
 
 		for ( const auto & [sourceCode, group] : groups )
 		{
 			/* NOTE: The task owns all it uses, but the shader manager: stop() comes before its end. */
-			auto task = [&shaderManager = m_shaderManager, name = group.name, code = sourceCode, builds = group.builds] (const std::stop_token & stopToken) {
+			auto task = [&shaderManager = m_shaderManager, name = group.name, type = group.type, code = sourceCode, builds = group.builds] (const std::stop_token & stopToken) {
 				auto state = Build::State::Abandoned;
 
 				if ( !stopToken.stop_requested() )
 				{
-					state = shaderManager.compiles(name, ShaderType::FragmentShader, code) ? Build::State::Compiled : Build::State::Refused;
+					state = shaderManager.compiles(name, type, code) ? Build::State::Compiled : Build::State::Refused;
 				}
 
 				for ( const auto & build : builds )

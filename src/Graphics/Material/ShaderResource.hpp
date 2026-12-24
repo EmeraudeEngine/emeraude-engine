@@ -104,6 +104,13 @@ namespace EmEn
 
 namespace EmEn::Graphics::Material
 {
+	/** @brief The GLSL files of a material written in a file (ShaderResource). */
+	enum class ShaderFile : uint8_t
+	{
+		Surface, ///< "Source": surface(), compiled in the fragment stage.
+		Displace ///< "Displace": displace(), compiled in the vertex stage.
+	};
+
 	/**
 	 * @brief A lit material whose surface is computed by a `surface()` function written in a GLSL file.
 	 *
@@ -125,7 +132,11 @@ namespace EmEn::Graphics::Material
 	 * @note Opaque, or a cutout: with the key "AlphaThreshold" (0 to 1), a pixel whose `opacity` is below it is not drawn, in
 	 * the picture and in the shadow maps, which call the same surface(). The threshold is the parameter of that name, changed
 	 * like the others. A cutout cannot require "ViewDirection": a shadow map has no camera.
-	 * @note The GLSL file can be edited while the material is drawn (ShaderReloader). A file that does not compile at
+	 * @note The vertices may move: the key "Displace" names a second GLSL file whose `displace()` runs in the vertex stage,
+	 * after the skinning and the wind, in the picture, the shadow maps and the motion vectors; "MaxDisplacement" (mandatory
+	 * then, above 0, in the units of the object) is how far it moves a vertex at most, and what the bounding volumes of a
+	 * mesh grow by. The rays and the physics do not see it.
+	 * @note The GLSL files can be edited while the material is drawn (ShaderReloader). A file that does not compile at
 	 * the load gives a magenta material.
 	 * @see docs/subsystems/graphics (materials written in a file)
 	 * @extends EmEn::Graphics::Material::Interface The material contract.
@@ -154,6 +165,8 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKRayTracing{"RayTracing"};
 			static constexpr auto JKParameter{"Parameter"};
 			static constexpr auto JKFactor{"Factor"};
+			static constexpr auto JKDisplace{"Displace"};
+			static constexpr auto JKMaxDisplacement{"MaxDisplacement"};
 
 			/** @brief The most textures one material can declare. */
 			static constexpr size_t MaxTextures{12};
@@ -265,7 +278,7 @@ namespace EmEn::Graphics::Material
 			bool
 			isDrawnAsError () const noexcept
 			{
-				return m_isDrawnAsError;
+				return m_isSurfaceRefused || m_isDisplaceRefused;
 			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::updateVideoMemory() */
@@ -330,6 +343,25 @@ namespace EmEn::Graphics::Material
 				/* NOTE: A blended surface casts the shadow of a cutout at 0.5, or none (castsNoShadow()): both discard. */
 				return this->isFlagEnabled(AlphaTestEnabled) || this->isFlagEnabled(BlendingEnabled);
 			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::maxVertexDisplacement()
+			 * @note The "MaxDisplacement" of the file, which a "Displace" file makes mandatory.
+			 */
+			[[nodiscard]]
+			float
+			maxVertexDisplacement () const noexcept override
+			{
+				return m_maxDisplacement;
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::generateVertexDisplacementCode()
+			 * @note The stage calls the displace() of the "Displace" file, with the time of surface() and the one of the
+			 * previous frame when the material requires "Time".
+			 */
+			[[nodiscard]]
+			bool generateVertexDisplacementCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader) const noexcept override;
 
 			/**
 			 * @copydoc EmEn::Graphics::Material::Interface::generateShadowVertexCode()
@@ -632,6 +664,16 @@ namespace EmEn::Graphics::Material
 			bool parseBlendingMode (const Json::Value & data) noexcept;
 
 			/**
+			 * @brief Reads "Displace" and "MaxDisplacement": the GLSL file of displace(), a dependency, and how far it moves a
+			 * vertex at most.
+			 * @param data The description of the material.
+			 * @return bool False, traced, when one key comes without the other, the distance is not a number above 0, or the
+			 * file does not exist.
+			 */
+			[[nodiscard]]
+			bool parseDisplacement (const Json::Value & data) noexcept;
+
+			/**
 			 * @brief Returns whether the material casts no shadow in a shadow map: a blended surface whose surface() reads
 			 * the view direction, which a shadow map does not have (owner, 2026-12-24).
 			 * @return bool
@@ -743,33 +785,61 @@ namespace EmEn::Graphics::Material
 			 * @note It declares the names of the engine without a reserved prefix (EngineNames). The author's macros end with the
 			 * text (Base::SourceIncludeResolver), here as in the programs.
 			 * @note Constant once the resource is loaded, for one version.
-			 * @param content The version. The neutral surface when it is null.
+			 * @note For ShaderFile::Displace: a whole vertex shader that does nothing but call displace().
+			 * @param file Which file of the material.
+			 * @param content The version. The neutral surface, or the neutral displacement, when it is null.
 			 * @return std::string
 			 */
 			[[nodiscard]]
-			std::string probeGLSL (const Saphir::ShaderSource::Content * content) const noexcept;
+			std::string probeGLSL (ShaderFile file, const Saphir::ShaderSource::Content * content) const noexcept;
 
 			/**
 			 * @brief Returns the name of the shader of probeGLSL(), for the messages: it holds the one of the file.
+			 * @param file Which file of the material.
 			 * @return std::string
 			 */
 			[[nodiscard]]
-			std::string probeName () const noexcept;
+			std::string probeName (ShaderFile file) const noexcept;
 
 			/**
-			 * @brief Draws with a version of the file.
+			 * @brief Draws with a version of a file.
 			 * @note Render thread between two frames, or the creation.
+			 * @param file Which file of the material.
 			 * @param content A version that compiles, or nullptr for the magenta material.
 			 */
-			void takeVersion (const std::shared_ptr< const Saphir::ShaderSource::Content > & content) noexcept;
+			void takeVersion (ShaderFile file, const std::shared_ptr< const Saphir::ShaderSource::Content > & content) noexcept;
 
 			/**
-			 * @brief Reads the first version of the file, and follows the next ones.
+			 * @brief Reads the first version of the files, and follows the next ones.
 			 * @param renderer A reference to the graphics renderer.
 			 * @return bool False when the material names no usable resource.
 			 */
 			[[nodiscard]]
 			bool createVersion (Renderer & renderer) noexcept;
+
+			/**
+			 * @brief Reads the first version of one file. createVersion() then follows the next ones.
+			 * @pre The material names that file.
+			 * @param renderer A reference to the graphics renderer.
+			 * @param file Which file of the material.
+			 * @return std::optional< uint32_t > The revision read, or nothing when the resource holds no source.
+			 */
+			[[nodiscard]]
+			std::optional< uint32_t > takeFirstVersion (Renderer & renderer, ShaderFile file) noexcept;
+
+			/** @brief Returns what both stages get: the declarations of the parameters' block and of the textures, in a set, and emNormalMap(). */
+			[[nodiscard]]
+			std::string resourcesGLSL (uint32_t materialSet) const noexcept;
+
+			/**
+			 * @brief Returns everything the vertex stage gets before main(): the parameters, the structures, the author's
+			 * displace(), then the function the stage calls (Saphir::AbstractVertexStage::DisplaceFunction).
+			 * @param materialSet The set of the material in the program.
+			 * @param content The version. The neutral displacement when it is null.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			std::string displaceDeclarationsGLSL (uint32_t materialSet, const Saphir::ShaderSource::Content * content) const noexcept;
 
 			/** @brief Returns the bytes of the uniform block, as 32-bit words: a multiple of four, never 0. */
 			[[nodiscard]]
@@ -803,6 +873,9 @@ namespace EmEn::Graphics::Material
 			std::shared_ptr< Saphir::ShaderSourceResource > m_source;
 			std::shared_ptr< const Saphir::ShaderSource::Content > m_sourceContent; ///< The version drawn. Null: the neutral surface.
 			Base::ScopedRegistration m_reloadRegistration; ///< Its end stops following the file.
+			std::shared_ptr< Saphir::ShaderSourceResource > m_displaceSource; ///< The file of displace(). Null: the vertices stay.
+			std::shared_ptr< const Saphir::ShaderSource::Content > m_displaceContent; ///< The version drawn. Null: no displacement.
+			Base::ScopedRegistration m_displaceReloadRegistration; ///< Its end stops following the file of displace().
 			ShaderParameterList m_parameters;
 			std::vector< TextureParameter > m_textures;
 			std::array< RayTracingRole, RayTracingRoleCount > m_rayTracingRoles; ///< In the order of RTTextureRole.
@@ -819,9 +892,11 @@ namespace EmEn::Graphics::Material
 			DirtyFrameRegions m_dirtyRegions; ///< The regions still holding an older block, and the flush registration.
 			size_t m_codegenIdentity{0};
 			BlendingMode m_blendingMode{BlendingMode::None}; ///< Written by the load, read once created.
+			float m_maxDisplacement{0.0F}; ///< "MaxDisplacement", above 0 with a "Displace" file. Written by the load.
 			uint32_t m_sharedUBOIndex{0};
 			uint8_t m_requirements{0}; ///< Requirement bits.
-			bool m_isDrawnAsError{false};
+			bool m_isSurfaceRefused{false}; ///< No version of the "Source" file compiled yet.
+			bool m_isDisplaceRefused{false}; ///< No version of the "Displace" file compiled yet.
 	};
 }
 

@@ -48,6 +48,7 @@
 #include "Graphics/RasterizationOptions.hpp" // IWYU pragma: export (layerRasterizationOptions(), and every renderable stores one by value)
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Sphere.hpp"
+#include "Math/Vector.hpp"
 #include "ProgramCacheKey.hpp"
 #include "SharedMutex.hpp"
 #include "ThreadSafety.hpp"
@@ -440,6 +441,7 @@ namespace EmEn::Graphics::Renderable
 
 			/**
 			 * @brief Returns the bounding box surrounding the renderable.
+			 * @note The box of the GEOMETRY, what the physics is fitted to. A visibility test reads visibleBoundingBox().
 			 * @return const Base::Math::Space3D::AACuboid< float > &
 			 */
 			[[nodiscard]]
@@ -452,7 +454,87 @@ namespace EmEn::Graphics::Renderable
 			[[nodiscard]]
 			virtual const Base::Math::Space3D::Sphere< float > & boundingSphere () const noexcept = 0;
 
+			/**
+			 * @brief Returns the box of everything the renderable may draw: boundingBox(), grown by the farthest its
+			 * materials move a vertex. For the visibility tests only, never for the physics.
+			 * @return const Base::Math::Space3D::AACuboid< float > &
+			 */
+			[[nodiscard]]
+			const Base::Math::Space3D::AACuboid< float > &
+			visibleBoundingBox () const noexcept
+			{
+				return m_boundsDisplaced.load(std::memory_order_acquire) ? m_displacedBoundingBox : this->boundingBox();
+			}
+
+			/**
+			 * @brief Returns the sphere of everything the renderable may draw. See visibleBoundingBox().
+			 * @return const Base::Math::Space3D::Sphere< float > &
+			 */
+			[[nodiscard]]
+			const Base::Math::Space3D::Sphere< float > &
+			visibleBoundingSphere () const noexcept
+			{
+				return m_boundsDisplaced.load(std::memory_order_acquire) ? m_displacedBoundingSphere : this->boundingSphere();
+			}
+
+			/**
+			 * @brief Returns by how much visibleBoundingBox() is larger than boundingBox() on each side, in the units of the object.
+			 * @return float 0 when nothing displaces.
+			 */
+			[[nodiscard]]
+			float
+			visibleBoundsMargin () const noexcept
+			{
+				return m_boundsDisplaced.load(std::memory_order_acquire) ? m_displacedBoundsMargin : 0.0F;
+			}
+
 		protected:
+
+			/**
+			 * @brief Grows the visible bounding volumes by the farthest the materials move a vertex
+			 * (Material::Interface::maxVertexDisplacement()), and publishes them: the visibility tests then keep an object
+			 * whose displaced surface is still in view.
+			 * @note The rays and the physics do not see the displacement: boundingBox() stays the one of the geometry.
+			 * @pre Called at most once, by the thread that finishes the load, before setReadyForInstantiation(true).
+			 * @param box The bounding box of the geometry. It may be flat (a plane), never empty.
+			 * @param sphere The bounding sphere of the geometry.
+			 * @param distance The farthest a vertex moves, in the units of the object. Nothing happens at 0 or below.
+			 */
+			void
+			publishDisplacedBounds (const Base::Math::Space3D::AACuboid< float > & box, const Base::Math::Space3D::Sphere< float > & sphere, float distance) noexcept
+			{
+				if ( !( distance > 0.0F ) || m_boundsDisplaced.load(std::memory_order_acquire) )
+				{
+					return;
+				}
+
+				/* NOTE: Not AACuboid::isValid(), which refuses a box flat on one axis: a plane is displaced too. An empty box
+				 * has its minimum above its maximum. */
+				for ( size_t axis = 0; axis < 3; ++axis )
+				{
+					if ( !( box.maximum(axis) >= box.minimum(axis) ) )
+					{
+						return;
+					}
+				}
+
+				const Base::Math::Vector< 3, float > margin{distance, distance, distance};
+
+				Base::Math::Space3D::AACuboid< float > grown;
+				grown.set(box.maximum() + margin, box.minimum() - margin);
+
+				if ( !grown.isValid() )
+				{
+					return;
+				}
+
+				m_displacedBoundingBox = grown;
+				m_displacedBoundingSphere = Base::Math::Space3D::Sphere< float >{sphere.radius() + distance, sphere.position()};
+				m_displacedBoundsMargin = distance;
+
+				/* The volumes are written: publish them (pairs with the acquire loads of the readers). */
+				m_boundsDisplaced.store(true, std::memory_order_release);
+			}
 
 			/**
 			 * @brief Constructs a renderable object.
@@ -509,6 +591,12 @@ namespace EmEn::Graphics::Renderable
 			/** @brief Whether the geometry is fully usable by the GPU, thus ready to make instances: written by the
 			 * thread that finishes the load (a pool worker), read by the logic and the rendering threads. */
 			std::atomic< bool > m_readyForInstantiation{false};
+			/* The bounding volumes grown by what the materials move the vertices by (publishDisplacedBounds()): written once
+			 * by the thread that finishes the load, then published by m_boundsDisplaced. */
+			Base::Math::Space3D::AACuboid< float > m_displacedBoundingBox;
+			Base::Math::Space3D::Sphere< float > m_displacedBoundingSphere;
+			float m_displacedBoundsMargin{0.0F};
+			std::atomic< bool > m_boundsDisplaced{false};
 			/** @brief enableVegetationWind(): written by the creator before the publication, read after. */
 			bool m_vegetationWind{false};
 			/** @brief setUprightBillboard(): written by the load before the publication, read after. */

@@ -56,6 +56,7 @@ namespace EmEn
 namespace EmEn::Graphics::Material
 {
 	class ShaderResource;
+	enum class ShaderFile : uint8_t;
 
 	/**
 	 * @brief Gives the materials written in a file the new versions of their file, while they are drawn.
@@ -95,10 +96,11 @@ namespace EmEn::Graphics::Material
 			 * @param source Its file.
 			 * @param revision The version of the file the material already tried (Saphir::ShaderSource::revision()), read BEFORE
 			 * its content.
+			 * @param file Which file of the material it is: surface(), or displace().
 			 * @return Base::ScopedRegistration
 			 */
 			[[nodiscard]]
-			Base::ScopedRegistration add (const std::shared_ptr< ShaderResource > & material, const std::shared_ptr< Saphir::ShaderSource > & source, uint32_t revision) noexcept;
+			Base::ScopedRegistration add (const std::shared_ptr< ShaderResource > & material, const std::shared_ptr< Saphir::ShaderSource > & source, uint32_t revision, ShaderFile file) noexcept;
 
 			/**
 			 * @brief Gives the materials the versions that compiled, and starts the compilation of the new ones.

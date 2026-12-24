@@ -413,7 +413,7 @@ namespace EmEn::Graphics
 			 * 320	 16	  vec4 viewProperties (width, height, near, far)
 			 * 336	 16	  vec4 ambientLightColor
 			 * 352	 16	  vec4 (ambientLightIntensity, environmentLuminance, iblDiffuseWeight, preExposure)
-			 * 368	 16	  (uint iblSlotBase, float animationTime at 372, two lanes free)
+			 * 368	 16	  (uint iblSlotBase, float animationTime at 372, float previousAnimationTime at 376, one lane free)
 			 * Total: 384 bytes (std140 aligned)
 			 */
 
@@ -470,6 +470,9 @@ namespace EmEn::Graphics
 			 * vec4: render-thread state, written at each upload. */
 			static constexpr auto AnimationTimeOffset{IBLSlotBaseOffset + 1UL};
 			static_assert(AnimationTimeOffset < ViewUBOElementCount, "The animation time must stay inside the view block.");
+			/** @brief Offset of the previous frame's animation time, the third lane of that vec4 (ViewUploadContext::previousAnimationTime). */
+			static constexpr auto PreviousAnimationTimeOffset{AnimationTimeOffset + 1UL};
+			static_assert(PreviousAnimationTimeOffset < ViewUBOElementCount, "The previous animation time must stay inside the view block.");
 
 			/**
 			 * @brief Internal state structure holding view matrices and cascade data.

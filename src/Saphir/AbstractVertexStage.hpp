@@ -480,6 +480,52 @@ namespace EmEn::Saphir
 				return m_vegetationWindEnabled;
 			}
 
+			/** @brief The GLSL function a material's displacement is: the stage calls it, the material's supplied code defines it. */
+			static constexpr auto DisplaceFunction{"emDisplace"};
+
+			/**
+			 * @brief Enables the displacement of the vertex by its material: the last link of the chain, skinning -> wind ->
+			 * material -> every consumer (the scene, the shadow maps, the previous position of the motion vectors).
+			 * @note The stage calls, at the top of main() and in OBJECT space:
+			 * @code
+			 * void emDisplace (in vec3 position, in vec3 normal, in vec2 uv, in vec4 vertexColor, in mat4 modelMatrix,
+			 *                  in float time, out vec3 displacedPosition, out vec3 displacedNormal);
+			 * @endcode
+			 * once with the current position, model matrix and time, and once more with the previous ones when the motion
+			 * vectors are written. The tangent and the binormal follow the normal it gives (Gram-Schmidt); a null normal keeps
+			 * the one of the geometry.
+			 * @pre The supplied code of the stage (setSuppliedCode()) defines DisplaceFunction with that signature.
+			 * @pre The geometry has normals; with @p readsTextureCoordinates, primary texture coordinates; with
+			 * @p readsVertexColor, vertex colors.
+			 * @pre @p time and @p previousTime name what the stage declares (the view's block), or are empty.
+			 * @warning A heightfield, an imposter, a beam, a path and a billboard have a position of their own: the generation
+			 * of the stage fails for them.
+			 * @param time The GLSL expression of the time, in seconds. Empty: 0.
+			 * @param previousTime The GLSL expression of the time of the previous frame. Empty: 0.
+			 * @param readsTextureCoordinates Whether 'uv' is the primary texture coordinates (else zero).
+			 * @param readsVertexColor Whether 'vertexColor' is the vertex color (else white).
+			 */
+			void
+			enableMaterialDisplacement (std::string time, std::string previousTime, bool readsTextureCoordinates, bool readsVertexColor) noexcept
+			{
+				m_displacementTime = std::move(time);
+				m_previousDisplacementTime = std::move(previousTime);
+				m_displacementReadsTextureCoordinates = readsTextureCoordinates;
+				m_displacementReadsVertexColor = readsVertexColor;
+				m_materialDisplacementEnabled = true;
+			}
+
+			/**
+			 * @brief Returns whether the material displaces the vertex.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isMaterialDisplacementEnabled () const noexcept
+			{
+				return m_materialDisplacementEnabled;
+			}
+
 			/**
 			 * @brief Enables the leaf FLUTTER on top of the wind: this stage draws the renderable's foliage layer.
 			 * @note The flutter is weighted by the card's V (1 at the petiole, 0 at the tip: TreeSkinner's leaf cards), so
@@ -793,6 +839,15 @@ namespace EmEn::Saphir
 			 */
 			[[nodiscard]]
 			std::string generateVegetationWindCode (const char * baseExpression) const noexcept;
+
+			/**
+			 * @brief Returns the GLSL block displacing the vertex by its material, put after the skinning and the wind.
+			 * @pre m_vertexAttributes is complete (generateMainUniqueInstructions() ran), the normal declared.
+			 * @param modelMatrix The expression of the model matrix, usable at the top of main().
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			std::string generateMaterialDisplacementCode (const std::string & modelMatrix) const noexcept;
 
 			/**
 			 * @brief Returns the GLSL block placing and displacing a heightfield vertex, prefixed to main().
@@ -1163,6 +1218,11 @@ namespace EmEn::Saphir
 			std::string m_pathPlacementExpression;
 			const char * m_positionOutput{"gl_Position"};
 			const char * m_instanceIndexExpression{"gl_InstanceIndex"};
+			/* The material's displacement (enableMaterialDisplacement()). */
+			std::string m_displacementTime;
+			std::string m_previousDisplacementTime;
+			/** @brief The previous model matrix the velocity synthesis resolved: usable at the top of main() unless a billboard. */
+			std::string m_previousModelMatrixExpression;
 			bool m_instancingEnabled{false};
 			bool m_advancedMatricesEnabled{false};
 			bool m_billBoardingEnabled{false};
@@ -1187,6 +1247,11 @@ namespace EmEn::Saphir
 			bool m_heightfieldFrameRequested{false};
 			bool m_heightfieldTextureCoordinatesRequested{false};
 			bool m_previousWindRequired{false};
+			bool m_materialDisplacementEnabled{false};
+			bool m_displacementReadsTextureCoordinates{false};
+			bool m_displacementReadsVertexColor{false};
+			/** @brief Whether the velocity outputs need the vertex displaced as at the previous frame (set by the velocity synthesis). */
+			bool m_previousDisplacementRequired{false};
 			bool m_previousOceanRequired{false};
 			bool m_instanceTransformsEnabled{false};
 			bool m_infinityViewEnabled{false};

@@ -68,6 +68,7 @@ namespace EmEn::Graphics
 		uint32_t readStateIndex{0}; ///< The render state-valid index to read data.
 		uint32_t frameIndex{0}; ///< The frame-in-flight region to write, and the one descriptorSet() will address until the next call.
 		float animationTime{0.0F}; ///< The time the shaders animate with, in seconds (Renderer::shaderTime()): written as it is in the block ('animationTime').
+		float previousAnimationTime{0.0F}; ///< The one the previous frame was drawn with ('previousAnimationTime'): what a vertex moved by the time builds its previous position from.
 	};
 
 	/** 

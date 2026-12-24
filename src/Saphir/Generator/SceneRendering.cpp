@@ -623,6 +623,15 @@ namespace EmEn::Saphir::Generator
 			vertexShader.declare(ssbo);
 		}
 
+		/* A material that displaces its vertices: the last link of the chain, after the skinning and the wind.
+		 * ⚠️ BEFORE everything below: the velocity outputs take the expression of the position at the moment they are
+		 * synthesized (synthesizeVelocityClipPositions()) — enabled later, a displaced vertex reported no motion and left
+		 * trails under the temporal anti-aliasing (2026-12-24). */
+		if ( this->materialEnabled() && !this->getMaterialInterface()->generateVertexDisplacementCode(*this, vertexShader) )
+		{
+			return false;
+		}
+
 		/* NOTE: The position is always required and available. */
 		if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::PositionScreenSpace) )
 		{

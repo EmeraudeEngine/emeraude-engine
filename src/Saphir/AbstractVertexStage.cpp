@@ -399,6 +399,13 @@ namespace EmEn::Saphir
 			m_previousWindRequired = true;
 		}
 
+		/* And a material that moves its vertices with the time: displaced again, as at the previous frame. */
+		if ( m_materialDisplacementEnabled )
+		{
+			m_previousDisplacementRequired = true;
+			m_previousModelMatrixExpression = previousModelMatrix;
+		}
+
 		/* An ocean moves too: its previous position is the lattice point displaced by the PREVIOUS frame's cascades
 		 * (Graphics::OceanWaves keeps them). Reported as the current one, the waves and their whitecaps smeared into
 		 * streaks under TAA. */
@@ -1697,6 +1704,25 @@ namespace EmEn::Saphir
 			}
 		}
 
+		/* The frame follows the normal the material's displacement gives (generateMaterialDisplacementCode()). */
+		if ( m_materialDisplacementEnabled )
+		{
+			switch ( vectorType )
+			{
+				case VertexAttributeType::Tangent :
+					return "displacedTangent";
+
+				case VertexAttributeType::Binormal :
+					return "displacedBinormal";
+
+				case VertexAttributeType::Normal :
+					return "displacedNormal";
+
+				default :
+					return nullptr;
+			}
+		}
+
 		switch ( vectorType )
 		{
 			case VertexAttributeType::Tangent :
@@ -1961,8 +1987,13 @@ namespace EmEn::Saphir
 			return "hfPosition";
 		}
 
-		/* The chain is skinning -> wind -> consumers: the wind displaces what the skinning
-		 * produced, never the raw attribute. */
+		/* The chain is skinning -> wind -> material -> consumers: each link displaces what the previous
+		 * one produced, never the raw attribute. */
+		if ( m_materialDisplacementEnabled )
+		{
+			return "displacedPosition";
+		}
+
 		if ( m_vegetationWindEnabled )
 		{
 			return "windPosition";
@@ -2010,6 +2041,11 @@ namespace EmEn::Saphir
 		if ( m_pathRibbonEnabled )
 		{
 			return "previousPathPosition";
+		}
+
+		if ( m_materialDisplacementEnabled )
+		{
+			return "previousDisplacedPosition";
 		}
 
 		if ( m_vegetationWindEnabled )
@@ -2369,6 +2405,82 @@ namespace EmEn::Saphir
 		return code;
 	}
 
+	std::string
+	AbstractVertexStage::generateMaterialDisplacementCode (const std::string & modelMatrix) const noexcept
+	{
+		/* What the previous links of the chain produced. */
+		const auto chained = [this] (const char * wind, const char * skinned) -> std::string {
+			if ( m_vegetationWindEnabled )
+			{
+				return wind;
+			}
+
+			return m_skinningEnabled ? skinned : Attribute::Position;
+		};
+
+		const auto position = chained("windPosition", "skinnedPosition");
+		const auto previousPosition = chained("previousWindPosition", "previousSkinnedPosition");
+		const std::string normal{m_skinningEnabled ? "skinnedNormal" : Attribute::Normal};
+		const std::string tangent{m_skinningEnabled ? "skinnedTangent" : Attribute::Tangent};
+		const std::string binormal{m_skinningEnabled ? "skinnedBinormal" : Attribute::Binormal};
+		const std::string textureCoordinates{m_displacementReadsTextureCoordinates ? std::string{Attribute::Primary2DTextureCoordinates} + ".xy" : "vec2(0.0)"};
+		const std::string color{m_displacementReadsVertexColor ? Attribute::Color : "vec4(1.0)"};
+		const std::string function{DisplaceFunction};
+
+		/* The previous pose has its own normal: a vertex pushed along it reports the turn of the bone. */
+		const std::string previousNormal{m_skinningEnabled ? "previousSkinnedNormal" : Attribute::Normal};
+
+		const auto call = [&function, &textureCoordinates, &color] (const std::string & from, const std::string & along, const std::string & matrix, const std::string & time, const char * toPosition, const char * toNormal) {
+			return function + '(' + from + ", " + along + ", " + textureCoordinates + ", " + color + ", " + matrix + ", " + (time.empty() ? "0.0" : time) + ", " + toPosition + ", " + toNormal + ");" "\n";
+		};
+
+		/* NOTE: A null normal (the material wrote nothing usable) keeps the one of the geometry. */
+		std::string code =
+			"\t" "/* The displacement of the material. */" "\n"
+			"\t" "vec3 displacedPosition;" "\n"
+			"\t" "vec3 displacedNormal;" "\n"
+			"\t" + call(position, normal, modelMatrix, m_displacementTime, "displacedPosition", "displacedNormal") +
+			"\t" "displacedNormal = dot(displacedNormal, displacedNormal) > 1.0e-12 ? normalize(displacedNormal) : " + normal + ";" "\n";
+
+		const bool hasTangent = m_vertexAttributes.contains(Graphics::VertexAttributeType::Tangent);
+
+		/* The frame stays orthogonal to the new normal (Gram-Schmidt), and keeps its handedness. */
+		if ( hasTangent )
+		{
+			code +=
+				"\t" "vec3 displacedTangent = " + tangent + " - displacedNormal * dot(displacedNormal, " + tangent + ");" "\n"
+				"\t" "displacedTangent = dot(displacedTangent, displacedTangent) > 1.0e-12 ? normalize(displacedTangent) : " + tangent + ";" "\n";
+		}
+
+		if ( m_vertexAttributes.contains(Graphics::VertexAttributeType::Binormal) )
+		{
+			if ( hasTangent )
+			{
+				code += "\t" "vec3 displacedBinormal = cross(displacedNormal, displacedTangent) * (dot(cross(" + normal + ", " + tangent + "), " + binormal + ") < 0.0 ? -1.0 : 1.0);" "\n";
+			}
+			else
+			{
+				code +=
+					"\t" "vec3 displacedBinormal = " + binormal + " - displacedNormal * dot(displacedNormal, " + binormal + ");" "\n"
+					"\t" "displacedBinormal = dot(displacedBinormal, displacedBinormal) > 1.0e-12 ? normalize(displacedBinormal) : " + binormal + ";" "\n";
+			}
+		}
+
+		if ( m_previousDisplacementRequired )
+		{
+			code +=
+				"\t" "vec3 previousDisplacedPosition;" "\n"
+				"\t" "{" "\n"
+				"\t\t" "vec3 previousDisplacedNormal;" "\n"
+				"\t\t" + call(previousPosition, previousNormal, m_previousModelMatrixExpression.empty() ? modelMatrix : m_previousModelMatrixExpression, m_previousDisplacementTime, "previousDisplacedPosition", "previousDisplacedNormal") +
+				"\t" "}" "\n";
+		}
+
+		code += "\n";
+
+		return code;
+	}
+
 	bool
 	AbstractVertexStage::generateMainUniqueInstructions (Generator::Abstract & generator, std::string & topInstructions, std::string & outputInstructions) noexcept
 	{
@@ -2541,6 +2653,35 @@ namespace EmEn::Saphir
 			topInstructions.insert(0, this->generateHeightfieldSurfaceCode());
 		}
 
+		/* The material's displacement reads the position, the normal, and maybe the texture coordinates and the colour
+		 * of the vertex; a consumer that never asked for them would leave them undeclared.
+		 * ⚠️ BEFORE the skinning code: it writes 'skinnedNormal' only for a declared normal, which the displacement of a
+		 * skinned mesh reads in a shadow map, where nothing else asks for it. */
+		if ( m_materialDisplacementEnabled )
+		{
+			if ( m_heightfieldSurfaceEnabled || m_imposterBillboardEnabled || m_beamRibbonEnabled || m_pathRibbonEnabled || this->isBillBoardingEnabled() )
+			{
+				Tracer::error(ClassId, "A heightfield, an imposter, a beam, a path or a billboard cannot be displaced by its material !");
+
+				return false;
+			}
+
+			if ( !this->declare(InputAttribute{VertexAttributeType::Position}) || !this->declare(InputAttribute{VertexAttributeType::Normal}) )
+			{
+				return false;
+			}
+
+			if ( m_displacementReadsTextureCoordinates && !this->declare(InputAttribute{VertexAttributeType::Primary2DTextureCoordinates}) )
+			{
+				return false;
+			}
+
+			if ( m_displacementReadsVertexColor && !this->declare(InputAttribute{VertexAttributeType::VertexColor}) )
+			{
+				return false;
+			}
+		}
+
 		/* Skeletal skinning: compute skinned position/normal/tangent/binormal at the top of main().
 		 * This runs AFTER generateMainUniqueInstructions so m_vertexAttributes is fully populated.
 		 * The code is PREPENDED to topInstructions so it executes before any synthesis code. */
@@ -2587,6 +2728,11 @@ namespace EmEn::Saphir
 			if ( hasNormal )
 			{
 				skinCode += "\t" "vec3 skinnedNormal = normalize(skinMatrix3 * " + std::string{Keys::Attribute::Normal} + ");" "\n";
+
+				if ( m_previousSkinningRequired && m_previousDisplacementRequired )
+				{
+					skinCode += "\t" "vec3 previousSkinnedNormal = normalize(mat3(prevSkinMatrix) * " + std::string{Keys::Attribute::Normal} + ");" "\n";
+				}
 			}
 
 			if ( hasTangent )
@@ -2627,7 +2773,39 @@ namespace EmEn::Saphir
 
 			const auto * base = m_skinningEnabled ? "skinnedPosition" : Attribute::Position;
 
-			topInstructions.insert(displacementPrefixLength, this->generateVegetationWindCode(base));
+			const auto windCode = this->generateVegetationWindCode(base);
+
+			topInstructions.insert(displacementPrefixLength, windCode);
+
+			displacementPrefixLength += windCode.size();
+		}
+
+		/* The material's displacement goes AFTER the wind, for the same reason. */
+		if ( m_materialDisplacementEnabled )
+		{
+			/* NOTE: The expression itself, never the variable resolveWorldModelMatrix() prepares: that one is declared
+			 * further down in main(). */
+			std::string modelMatrix;
+
+			if ( this->isInstancingEnabled() )
+			{
+				if ( !this->declare(InputAttribute{VertexAttributeType::ModelMatrixR0}) )
+				{
+					return false;
+				}
+
+				modelMatrix = Attribute::ModelMatrix;
+			}
+			else if ( this->isInstanceTransformsEnabled() && !this->isCubemapModeEnabled() && !this->isCSMModeEnabled() )
+			{
+				modelMatrix = "ubInstanceTransforms.instanceMatrices[" + std::string{m_instanceIndexExpression} + " * 2]";
+			}
+			else
+			{
+				modelMatrix = MatrixPC(PushConstant::Component::ModelMatrix);
+			}
+
+			topInstructions.insert(displacementPrefixLength, this->generateMaterialDisplacementCode(modelMatrix));
 		}
 
 		return true;

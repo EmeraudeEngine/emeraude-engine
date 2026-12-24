@@ -363,6 +363,9 @@ namespace EmEn::Graphics
 			 * it (Saphir::AbstractVertexStage::enableViewProjectionFromViewBlock()). */
 			static constexpr auto ViewProjectionMatrixOffset{Matrix4Alignment + (6UL * VectorAlignment)};
 			static_assert(AnimationTimeOffset < ViewProjectionMatrixOffset, "The animation time must stay before the view-projection matrix.");
+			/** @brief Offset of the previous frame's animation time, the third lane of that vec4 (ViewUploadContext::previousAnimationTime). */
+			static constexpr auto PreviousAnimationTimeOffset{AnimationTimeOffset + 1UL};
+			static_assert(PreviousAnimationTimeOffset < ViewProjectionMatrixOffset, "The previous animation time must stay before the view-projection matrix.");
 			static_assert((ViewProjectionMatrixOffset * sizeof(float)) % 16UL == 0UL, "std140: a mat4 starts on a multiple of 16 bytes.");
 			static_assert(ViewProjectionMatrixOffset + Matrix4Alignment == ViewUBOElementCount, "The view-projection matrix is the last member of the view block.");
 
@@ -394,7 +397,7 @@ namespace EmEn::Graphics
 					 * ⚠️ The IBL diffuse weight defaults to 1 (the raster owns the diffuse IBL);
 					 * a zero default would black out every ambient pass until a scene pushes one. */
 					0.0F, 0.0F, 1.0F, 0.0F,
-					/* The bindless IBL slot base, the animation time, unused, unused: render-thread state, written at each upload. */
+					/* The bindless IBL slot base, the animation time, the previous animation time, unused: render-thread state, written at each upload. */
 					0.0F, 0.0F, 0.0F, 0.0F,
 					/* The view-projection matrix: written at each upload from the projection and the view above. */
 					1.0F, 0.0F, 0.0F, 0.0F,

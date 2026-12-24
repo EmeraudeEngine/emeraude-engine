@@ -19,7 +19,9 @@ dislocated the trees (emeraude-base `VertexFactory/AGENTS.md` § the channels).
 precedent exactly: a computed variable replaces the position attribute. The nine copies of
 `m_skinningEnabled ? "skinnedPosition" : Attribute::Position` became
 `VertexShader::vertexPositionExpression()` and `previousVertexPositionExpression()` — a third
-displacement stage is learnt once now, not nine times.
+displacement stage is learnt once now, not nine times. That third stage exists since 2026-12-24: the
+`displace()` of a material written in a file comes after the wind
+([topic 46](46-materials-written-in-a-file.md) § *Moving the vertices*).
 
 **Where the state lives:** in the `Scenes::SceneInstanceTransforms` header, beside
 `previousViewProjection` — per-frame state, and its PREVIOUS value where the motion-vector pass

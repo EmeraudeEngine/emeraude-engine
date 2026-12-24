@@ -869,6 +869,49 @@ namespace EmEn::Graphics::Material
 			}
 
 			/**
+			 * @brief Returns how far, at most, this material moves a vertex from its place in the geometry, in the units of
+			 * the object: what the bounding volumes of a renderable drawn with it grow by.
+			 * @note 0 for a material that leaves the vertices where they are.
+			 * @return float
+			 */
+			[[nodiscard]]
+			virtual float
+			maxVertexDisplacement () const noexcept
+			{
+				return 0.0F;
+			}
+
+			/**
+			 * @brief Returns whether this material moves the vertices: every program that draws the geometry then calls
+			 * generateVertexDisplacementCode() — the scene and the shadow maps.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			displacesVertices () const noexcept
+			{
+				return this->maxVertexDisplacement() > 0.0F;
+			}
+
+			/**
+			 * @brief Makes a vertex stage displace its vertices as this material says
+			 * (Saphir::AbstractVertexStage::enableMaterialDisplacement()).
+			 * @note Called by the generators themselves (Saphir::Generator::SceneRendering, ShadowCasting), BEFORE anything
+			 * reads the position of the vertex: the motion vectors are written from the expression of the position at the
+			 * moment they are asked for. Never from generateVertexShaderCode(), which comes later.
+			 * @pre The program holds the view's set and the material's one, and a model matrix the stage can read.
+			 * @param generator The shader generator.
+			 * @param vertexShader The vertex shader to write to.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual bool
+			generateVertexDisplacementCode ([[maybe_unused]] const Saphir::Generator::Abstract & generator, [[maybe_unused]] Saphir::AbstractVertexStage & vertexShader) const noexcept
+			{
+				return true;
+			}
+
+			/**
 			 * @brief Generates vertex shader code for shadow pass (texture coordinates output).
 			 * @note Override this in derived classes that need texture coordinates in shadow pass.
 			 * @param generator The shader generator.

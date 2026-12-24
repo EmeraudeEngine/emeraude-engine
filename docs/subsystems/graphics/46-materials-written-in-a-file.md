@@ -1,8 +1,9 @@
 # Materials written in a GLSL file (2026-12-24)
 
 A lit material without a C++ class: a JSON file of the `Materials` store names a GLSL file whose `surface()` says what the surface
-is. The engine keeps the lighting, the shadows received and cast, the reflections and the G-buffer. Lot 4, parts 1 to 3, of
-[`saphir-v2-proposal.md`](../../saphir-v2-proposal.md); what remains: [the item](../../todo/saphir-surface-materials.md).
+is, and maybe a second one whose `displace()` moves its vertices. The engine keeps the lighting, the shadows received and cast,
+the reflections and the G-buffer. Lots 4 and 5 of [`saphir-v2-proposal.md`](../../saphir-v2-proposal.md); what remains:
+[the item of `surface()`](../../todo/saphir-surface-materials.md), [the item of `displace()`](../../todo/saphir-displace-function.md).
 The same idea for the image: [topic 48 of the effects](13-12-post-processing-effects/48-effects-written-in-a-file.md).
 Reference: Unreal's *Custom* node and material instances, Unity's *Custom Function* node.
 
@@ -13,7 +14,7 @@ Reference: Unreal's *Custom* node and material instances, Unity's *Custom Functi
 | `Material::getStoreMaterial()` | THE choice of a material's class by a mesh, a ground, a terrain, a scene or a console command |
 | `Material::EnvironmentReflection` | The reflection of the environment, shared with `StandardResource` |
 
-Owner decisions: the item. Opaque, cutout or blended (§ A blended surface).
+Owner decisions: the items. Opaque, cutout or blended (§ A blended surface); its vertices moved or not (§ Moving the vertices).
 
 ## Writing one
 
@@ -206,6 +207,83 @@ that record, role by role; without it a traced reflection sees a grey dielectric
   reaches is the item [`file-material-multiply-filter`](../../todo/file-material-multiply-filter.md), with what a first attempt
   met.
 
+## Moving the vertices: `displace()`
+
+`"Displace"` names a SECOND GLSL file, compiled in the vertex stage only; `"MaxDisplacement"` says the farthest it moves a vertex.
+Unreal's *World Position Offset* with its *Max World Position Offset Displacement*, Unity's vertex stage of a Shader Graph. Owner
+decisions, 2026-12-24 ([the item](../../todo/saphir-displace-function.md)).
+
+```json
+{
+	"Source": "Materials/Flag",
+	"Displace": "Materials/FlagWave",
+	"MaxDisplacement": 0.25,
+	"Requires": ["UV", "Time"],
+	"Parameters": { "Amplitude": { "Type": "Float", "Value": 0.25, "Min": 0.0, "Max": 0.25 } }
+}
+```
+
+```glsl
+void displace (in DisplaceInput i, inout Displacement d)
+{
+	d.position += i.normal * uAmplitude * i.uv.x * sin(i.time * 3.0 + i.worldPosition.x);
+}
+```
+
+| `DisplaceInput` | |
+|---|---|
+| `position`, `normal` | **Object space**, after the skinning and the wind |
+| `worldPosition` | Of `position`, in metres, read only: a phase read there is continuous from one object to the next |
+| `uv`, `vertexColor`, `time` | With `UV`, `VertexColor`, `Time` in `"Requires"` — ONE list for both files |
+
+| `Displacement` | Starts as | |
+|---|---|---|
+| `position` | the vertex | Object space: where the vertex goes |
+| `normal` | the geometry's | Object space. The author writes it or leaves it: nothing derives it (Unity's model; Unreal does not correct it either) |
+
+- **The last link of one chain**: skinning, then the wind, then `displace()`, then every consumer — the picture, the three kinds
+  of shadow map, and the previous position of the motion vectors (`AbstractVertexStage::vertexPositionExpression()`,
+  `previousVertexPositionExpression()`, `vertexFrameExpression()`). The shadow is the one of the displaced surface.
+- **The parameters and the textures are the ones of `surface()`**: the block and the samplers are declared in both stages
+  (the set's layout takes the vertex stage only for a material that displaces). A texture is read there at its first level.
+- **`MaxDisplacement` is mandatory**, a number above 0, in the units of the object (it grows with the object's scale, as the
+  displacement does): the VISIBLE bounding box and sphere of a mesh grow by it at the load
+  (`Renderable::Abstract::publishDisplacedBounds()`, `visibleBoundingBox()`; a flat mesh too), so an object whose displaced surface is still in view is still drawn.
+  ⚠️ A value below what `displace()` really does makes the object vanish near the edge of the screen and of the shadow maps;
+  nothing checks it. A parameter that scales the displacement gets a `"Max"` that keeps it inside.
+- **The normal**: a null one keeps the geometry's; the tangent is made orthogonal to the new normal (Gram-Schmidt) and the
+  binormal keeps its handedness, so a normal map stays right on a displaced surface.
+- **The time is `i.time` of `surface()`**. When the motion vectors are written, `displace()` runs a second time with the previous
+  position, the previous model matrix and the time of the previous frame (`previousAnimationTime` of the three view blocks,
+  `Scene::updateVideoMemory()`): a moving vertex reports its motion, the temporal anti-aliasing keeps it sharp. On the
+  frame of the hourly fold of the clock the previous time is the current one: no motion for that frame, and `i.time` never goes
+  below 0. A pause reports no motion.
+  ⚠️ `"Time"` in `"Requires"` also makes `surface()` [reactive](#the-time-and-the-reactive-mask) (0.49 by default): where only the
+  vertices move, write `s.reactive = 0.0` — they have motion vectors, the history can be kept.
+- **A variant** may give its own `MaxDisplacement` (it raised the amplitude; the nearest wins), never a `Displace` file: refused,
+  as `Source`. A `MaxDisplacement` on a family without a `Displace` file is refused.
+- **Refused at the load**, each with its reason: one of the two keys without the other; a `Displace` that is not the name of an
+  existing source; a `MaxDisplacement` that is not a number above 0.
+- **Refused when the program is made** (the object is not drawn, the error names it): a geometry without a normal, or without
+  the texture coordinates or the vertex colour `"Requires"` lists; a terrain, an ocean, an imposter, a beam, a path and a
+  billboard (a sprite), whose position is their own; what is drawn by a mesh shader (a displaced grid, a terrain's detail window),
+  whose stage is not given the material's set (owner, 2026-12-24).
+- **The file is probed alone, as a vertex shader** (`MaterialDisplace <file>`), and followed like the first one: each file has its
+  registration in `Material::ShaderReloader` (`ShaderFile::Surface`, `ShaderFile::Displace`). A `Displace` file that does not
+  compile draws the material in magenta and leaves the vertices in place; an edit with an error keeps the last valid version.
+  The reserved names of a `displace()` file: the ones of `surface()`, plus what starts with `va` or `pc`, and `Matrices`,
+  `InstanceTransforms`, `SkinningMatrices` (`VertexEngineNames`).
+- **In a shadow map** the depth program of a displacing material holds the view set (the time), the material's set (its block
+  and textures) and a model matrix: the classic 2D one pushes the model matrix alone, as for a world-space cutout
+  (`ShadowCasting::materialDisplacesVertices()`, `readsViewProjectionFromViewBlock()`). Its key holds the layout and
+  `codegenIdentity()`, which hashes both texts.
+- ⚠️ **A generator enables the displacement BEFORE anything reads the position** (`Interface::generateVertexDisplacementCode()`,
+  called by `Generator::SceneRendering` and `ShadowCasting` themselves): the velocity outputs take the expression of the position
+  at the moment they are synthesized. Enabled from `generateVertexShaderCode()`, which comes later, the displaced vertex
+  reported no motion and the object left trails under the temporal anti-aliasing (found by the measurement, 2026-12-24).
+- **Cost**: one call of `displace()` per vertex and per pass that draws the object, two in the pass that writes the motion
+  vectors. No buffer, no extra pass.
+
 ## How it works
 
 - **The environment is always reflected** (`useEnvironmentCubemap()`), as in Unreal and Unity; a `StandardResource` asks for it with
@@ -225,7 +303,8 @@ that record, role by role; without it a traced reflection sees a grey dielectric
   reads the view or the world space*. A cubemap and a cascaded map already had both.
 - **The time is in the three view blocks** (`animationTime`, a free lane after `iblSlotBase`: none of them grew for it), written at
   each upload by `ViewMatricesInterface::updateVideoMemory()`: `Scene::updateVideoMemory()` builds one `ViewUploadContext`
-  per frame, with one `Renderer::shaderTime()` for every view of the frame.
+  per frame, with one `Renderer::shaderTime()` for every view of the frame. `previousAnimationTime`, the next free lane, is the
+  value the previous frame was drawn with (§ Moving the vertices).
 
 ## Editing the file while the material is drawn
 
@@ -238,8 +317,8 @@ With `Core/Graphics/Shader/EnableHotReload`, or on demand with `Core.RendererSer
 | is saved with a valid text | the new version, 0.6 to 1.2 s after the save (the watcher looks twice, 0.5 s apart), in a pause too |
 | is saved with an error | the last valid version; the message gives the author's file and line, once for all the variants |
 
-- **The probe** (`ShaderResource::probeGLSL()`): the author's text and the material's declarations, alone in a small fragment
-  shader. It tells whether a version compiles without touching the programs in use. At the load it runs on the loader thread;
+- **The probe** (`ShaderResource::probeGLSL()`): the author's text and the material's declarations, alone in a small shader
+  of its own stage: a fragment one for `surface()`, a vertex one for `displace()`. It tells whether a version compiles without touching the programs in use. At the load it runs on the loader thread;
   afterwards on the thread pool (`Material::ShaderReloader`, owned by the renderer).
 - **A version is taken between two frames**, on the rendering thread: a frame draws one version. `ShaderReloader::generation()`
   then changes, and every instance prepares again (`isReadyToRender()`, `isReadyToCastShadows()`, the refusals). Only the programs
@@ -338,7 +417,24 @@ mean difference out of 255:
   see the default surface, not the glass. At 0.3 the two differ by the shadow alone, as decided (2.1 to 3.2, sun and spot). `Add`,
   a variant back to `"None"`, a blended surface that reads the view direction and a blended foliage draw as expected, by eye. Six
   wrong definitions are refused, each with its reason. The part 3 series gives its same refusals (68 and 24 error lines).
-- ⚠️ Not run: AMD; part 4 on Windows and macOS; a standard / file comparison of a blended FOLIAGE; two blended surfaces crossing;
+- **Part 4 on Windows and macOS** (engine `953c96a2`, 2026-12-24): Release and Debug 0 error and 0 warning on both; RTX 3500 Ada,
+  13 launches in both lanes, and Apple M6 (MoltenVK, the lane without ray tracing), 11 launches: each exit 0, 0 `VUID-`, the
+  layer proven. The glass at 0.6, standard / file, stays within the spread of one material on both (all lights 0.019 to 0.115
+  and 0.009 to 0.133; a few pixels beyond 4 levels, as many between two captures of one material); ray-traced on Windows, with
+  the block 0.032 to 0.121, without it 0.39 to 0.41. At 0.3 the two differ by the shadow alone (3.2), as decided. The six
+  refusals each with its reason. ⚠️ A sun-alone pair falls near 0.01 or near 0.10 on both machines, inside one material too:
+  never read one pair. Runs: [RTX 3500 Ada](../../rundb/2026-12-24-rtx-3500-ada-file-material-part-4-validation.md),
+  [Apple M6](../../rundb/2026-12-24-apple-m6-file-material-part-4-validation.md).
+- **`displace()`**: a crate lifted by 1.6 m against the same crate really placed there, 0.007 to 0.037 with all lights, 0.006 to
+  0.019 under the sun alone, 0.007 to 0.013 the spot, at most 0.001 the bulb: the spread of one launch. Under the temporal
+  anti-aliasing a shaking crate is reprojected in every capture and leaves no trail. An object 60 m out of view displaced back
+  into it is drawn, a flat one too; with a `MaxDisplacement` too small it is culled. The collision box keeps the geometry's
+  height (1.01 for 2.61 visible). Nine wrong definitions refused, and a mesh-shader surface. Live editing: a valid version taken,
+  a broken one leaves the picture. 35 launches, parts 3 and 4 unchanged. Run:
+  [RTX 3070 Ti](../../rundb/2026-12-24-rtx-3070-ti-file-material-displace.md).
+- ⚠️ Not run for `displace()`: a skinned or a wind-blown mesh, an instanced renderable, a multi-layer mesh with one displacing
+  layer, a cubemap or render-to-texture view, Windows, macOS.
+- ⚠️ Not run: AMD; a standard / file comparison of a blended FOLIAGE; two blended surfaces crossing;
   an instanced renderable with a world-space cutout (an instanced MESH reads right; an instanced sprite does not, § Known gaps);
   a live `setParameter()` followed in a traced reflection.
 
@@ -360,7 +456,7 @@ mean difference out of 255:
   (`ShadowCasting::readsViewProjectionFromViewBlock()`): its program fails to compile there, the object casts no shadow in that map,
   and the log says so.
 - A shadow map rendered once (`setShadowMapRenderedOnce()`) keeps the cutout of the frame it was rendered at: an animated cutout
-  then has a still shadow.
+  then has a still shadow, and so has an object a `displace()` moves with the time.
 - **On an instanced sprite** (particles) a file material has no valid program: its vertex stage reads a per-instance model matrix
   a sprite's instance buffer does not hold, in the picture as in the shadow of a world-space cutout. Read from the code, not run:
   the sprites of the stores build their own material, only application code gives one a file material. The same hole as a lit
@@ -371,6 +467,18 @@ mean difference out of 255:
   (their default too), writes no motion vector (item
   [`particles-and-translucents-report-no-motion`](../../todo/particles-and-translucents-report-no-motion.md)) and has no
   refraction.
+- **The rays do not see `displace()`**: the acceleration structures hold the geometry as it is in its buffers, as for the wind
+  (owner, 2026-09-21). In the ray-traced lane the shadows, the reflections and the indirect light of a displaced object are
+  those of its undisplaced shape. Unity HDRP is the same for a vertex animation of a Shader Graph; Unreal has a per-object
+  option (*Evaluate World Position Offset in Ray Tracing*) that rebuilds the structure every frame: **below** Unreal there.
+- **The physics, the picking and the tangent-space debug view do not see `displace()`** either. Only the visible volumes
+  grow by `MaxDisplacement`: the automatic collision shape is fitted to the geometry (`Component::Visual::localBoundingBox()`; owner,
+  2026-12-24, as Unreal and Unity).
+- The bounds grow once, when the mesh finishes its load: a live edit of the `Displace` file that moves a vertex farther than
+  `MaxDisplacement`, or a material given to the mesh afterwards, does not grow them.
+- **A mesh-shading surface refuses `displace()`**: Unreal's Nanite takes a World Position Offset, **below** it there.
+- `displace()` on a geometry without a vertex buffer or on what is drawn at infinity (a sky) is not in its shadow map: that depth program draws the geometry as it is.
+- A variant cannot name another `Displace` file than its family's.
 - An author's function with the name of a GLSL built-in (`max`, `mix`…) replaces it for the engine's code of that program too.
 - The expansion of the macros has no limit (item [`glsl-macro-expansion-is-not-bounded`](../../todo/glsl-macro-expansion-is-not-bounded.md)).
 - Nothing lowers `HighQualityEnabled` today: the low-quality branch and the one without bindless textures were never run.

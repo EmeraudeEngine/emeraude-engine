@@ -51,8 +51,6 @@
 #include "Graphics/Renderable/SkeletalDataTrait.hpp"
 #include "Graphics/Renderable/Types.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
-#include "Math/Base.hpp"
 #include "MultiLayerMeshResource.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Manager.hpp"
@@ -67,7 +65,6 @@
 namespace EmEn::Graphics::Renderable
 {
 	using namespace Base;
-	using namespace Base::Math;
 	using namespace Graphics::Geometry;
 	using namespace Graphics::Material;
 
@@ -403,6 +400,12 @@ namespace EmEn::Graphics::Renderable
 
 				return false;
 			}
+		}
+
+		/* A material that moves the vertices: the bounding volumes hold the farthest it may put them. */
+		if ( const auto * geometry = this->geometry(0); geometry != nullptr && m_material != nullptr )
+		{
+			this->publishDisplacedBounds(geometry->boundingBox(), geometry->boundingSphere(), m_material->maxVertexDisplacement());
 		}
 
 		/* LOD 0 is ready — mark the renderable as instantiable immediately. */

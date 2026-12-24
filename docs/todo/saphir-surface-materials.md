@@ -88,7 +88,7 @@ Part 4, blending (2026-12-24, before the code):
   in it;
 - part 3, the cutout and its shadow, the time, the reactive mask and the `RayTracing` block, on Linux, Windows and macOS
   (2026-12-24);
-- part 4, the blended surface (`Normal`, `Add`), on Linux (2026-12-24).
+- part 4, the blended surface (`Normal`, `Add`), on Linux, Windows and macOS (2026-12-24).
 
 ## What remains
 
@@ -100,10 +100,12 @@ Part 3:
   purpose in the ledger.
 
 Part 4, blending:
-- [ ] Verify it on Windows and macOS, 0 `VUID-`: the standard / file glass, `Add`, the shadow at 0.5, the refusals.
+- [ ] The warning "is a cutout or a blended surface the rays see whole" is printed on a machine without ray tracing too (seen
+  on the Apple M6): to silence there, or to keep (the owner decides).
 
-**Done when** a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes (reached on Linux for
-an opaque, a cutout and a blended material; the rays through the `RayTracing` block).
+**Done when** a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes (reached on Linux and on
+Windows for an opaque, a cutout and a blended material, the rays through the `RayTracing` block; on macOS in the lane without
+ray tracing, the only one MoltenVK has).
 
 ## ⚠️ Traps
 

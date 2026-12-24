@@ -187,6 +187,12 @@ namespace EmEn::Scenes::Component
 
 		m_animatedBoundingBox.set((jointsBox.maximum() + m_fleshMargin) * scale, (jointsBox.minimum() - m_fleshMargin) * scale);
 
+		/* What a material moves is drawn outside of that box, on every side. */
+		const auto margin = m_renderableInstance->renderable()->visibleBoundsMargin();
+		const Vector< 3, float > visibleMargin{m_fleshMargin[X] + margin, m_fleshMargin[Y] + margin, m_fleshMargin[Z] + margin};
+
+		m_visibleAnimatedBoundingBox.set((jointsBox.maximum() + visibleMargin) * scale, (jointsBox.minimum() - visibleMargin) * scale);
+
 		/* The entity refreshes its collision model shape and its render box (the frustum culling volume). */
 		this->notify(ComponentBoundariesModified);
 	}
@@ -210,18 +216,24 @@ namespace EmEn::Scenes::Component
 		const auto scale = this->meshScale();
 		const auto * renderable = this->publishedRenderable();
 
-		if ( scale == 1.0F || renderable == nullptr || !renderable->boundingBox().isValid() )
-		{
-			m_scaledBoundingBox.reset();
+		m_scaledBoundingBox.reset();
+		m_visibleScaledBoundingBox.reset();
 
+		if ( scale == 1.0F || renderable == nullptr )
+		{
 			return;
 		}
 
-		const auto & box = renderable->boundingBox();
-		const auto & sphere = renderable->boundingSphere();
+		const auto apply = [scale] (const Space3D::AACuboid< float > & box, const Space3D::Sphere< float > & sphere, Space3D::AACuboid< float > & scaledBox, Space3D::Sphere< float > & scaledSphere) {
+			if ( box.isValid() )
+			{
+				scaledBox.set(box.maximum() * scale, box.minimum() * scale);
+				scaledSphere = Space3D::Sphere< float >{sphere.radius() * scale, sphere.position() * scale};
+			}
+		};
 
-		m_scaledBoundingBox.set(box.maximum() * scale, box.minimum() * scale);
-		m_scaledBoundingSphere = Space3D::Sphere< float >{sphere.radius() * scale, sphere.position() * scale};
+		apply(renderable->boundingBox(), renderable->boundingSphere(), m_scaledBoundingBox, m_scaledBoundingSphere);
+		apply(renderable->visibleBoundingBox(), renderable->visibleBoundingSphere(), m_visibleScaledBoundingBox, m_visibleScaledBoundingSphere);
 	}
 
 	bool
