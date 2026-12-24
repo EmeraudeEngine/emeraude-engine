@@ -305,13 +305,13 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @copydoc EmEn::Graphics::Material::Interface::deferredLightingEligible()
-			 * @note Always: opaque, and no lobe the deferred resolve does not model.
+			 * @note Unless it blends: no lobe the deferred resolve does not model, and that resolve lights opaque pixels.
 			 */
 			[[nodiscard]]
 			bool
 			deferredLightingEligible () const noexcept override
 			{
-				return true;
+				return !this->isFlagEnabled(BlendingEnabled);
 			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::generateVertexShaderCode() */
@@ -327,7 +327,8 @@ namespace EmEn::Graphics::Material
 			bool
 			requiresAlphaTestedShadows () const noexcept override
 			{
-				return this->isFlagEnabled(AlphaTestEnabled);
+				/* NOTE: A blended surface casts the shadow of a cutout at 0.5, or none (castsNoShadow()): both discard. */
+				return this->isFlagEnabled(AlphaTestEnabled) || this->isFlagEnabled(BlendingEnabled);
 			}
 
 			/**
@@ -339,7 +340,8 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @copydoc EmEn::Graphics::Material::Interface::generateShadowAlphaTestCode()
-			 * @note The same surface() and the same threshold as the picture.
+			 * @note The same surface() and the same threshold as the picture; 0.5 for a blended surface, the rays' own rule
+			 * (GPURTMaterialData::RTBlendedCutoff). A blended surface that requires the view direction discards everything.
 			 */
 			[[nodiscard]]
 			bool generateShadowAlphaTestCode (const Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept override;
@@ -352,7 +354,7 @@ namespace EmEn::Graphics::Material
 			bool
 			shadowPassReadsView () const noexcept override
 			{
-				return this->needs(Requirement::Time);
+				return this->needs(Requirement::Time) && !this->castsNoShadow();
 			}
 
 			/**
@@ -363,7 +365,7 @@ namespace EmEn::Graphics::Material
 			bool
 			shadowPassReadsWorldSpace () const noexcept override
 			{
-				return this->needs(Requirement::WorldPosition) || this->needs(Requirement::WorldNormal);
+				return ( this->needs(Requirement::WorldPosition) || this->needs(Requirement::WorldNormal) ) && !this->castsNoShadow();
 			}
 
 			/**
@@ -429,7 +431,7 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @copydoc EmEn::Graphics::Material::Interface::enableBlending()
-			 * @note Refused with a warning: the material is opaque.
+			 * @note Refused with a warning: the key "BlendingMode" of the definition decides.
 			 */
 			void enableBlending (BlendingMode mode) noexcept override;
 
@@ -438,7 +440,7 @@ namespace EmEn::Graphics::Material
 			BlendingMode
 			blendingMode () const noexcept override
 			{
-				return BlendingMode::None;
+				return this->isFlagEnabled(BlendingEnabled) ? m_blendingMode : BlendingMode::None;
 			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::fragmentColor() */
@@ -619,8 +621,31 @@ namespace EmEn::Graphics::Material
 			bool parseAlphaThreshold (const Json::Value & data) noexcept;
 
 			/**
+			 * @brief Reads the "BlendingMode" key: "Normal" and "Add" make the material a blended surface, drawn after the
+			 * opaque ones, back to front, and lit forward; "None" leaves it opaque. "Multiply" is refused: a lit surface
+			 * writes a radiance, not a factor.
+			 * @pre parseRequirements() and parseAlphaThreshold() ran.
+			 * @param data The definition.
+			 * @return bool False, traced, for an unknown mode or a mode beside "AlphaThreshold".
+			 */
+			[[nodiscard]]
+			bool parseBlendingMode (const Json::Value & data) noexcept;
+
+			/**
+			 * @brief Returns whether the material casts no shadow in a shadow map: a blended surface whose surface() reads
+			 * the view direction, which a shadow map does not have (owner, 2026-12-24).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			castsNoShadow () const noexcept
+			{
+				return this->isFlagEnabled(BlendingEnabled) && this->needs(Requirement::ViewDirection);
+			}
+
+			/**
 			 * @brief Reads the "RayTracing" block: what the rays see of the material, role by role.
-			 * @pre parseRequirements(), parseParameters() and parseAlphaThreshold() ran.
+			 * @pre parseRequirements(), parseParameters(), parseAlphaThreshold() and parseBlendingMode() ran.
 			 * @param data The definition.
 			 * @return bool False, traced, for an unknown role, a value of the wrong form, a name that is no parameter of the
 			 * material, a parameter of the wrong type, or an "Opacity" given as a number or a Float parameter beside a texture
@@ -793,6 +818,7 @@ namespace EmEn::Graphics::Material
 			Renderer * m_renderer{nullptr}; ///< Set by create(): the flusher of the changed values (owned by the engine).
 			DirtyFrameRegions m_dirtyRegions; ///< The regions still holding an older block, and the flush registration.
 			size_t m_codegenIdentity{0};
+			BlendingMode m_blendingMode{BlendingMode::None}; ///< Written by the load, read once created.
 			uint32_t m_sharedUBOIndex{0};
 			uint8_t m_requirements{0}; ///< Requirement bits.
 			bool m_isDrawnAsError{false};

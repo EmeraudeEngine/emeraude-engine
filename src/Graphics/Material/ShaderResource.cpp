@@ -103,6 +103,7 @@ namespace EmEn::Graphics::Material
 		constexpr auto SurfaceAmbientOcclusion{"SurfaceAmbientOcclusion"};
 		constexpr auto SurfaceEmissive{"SurfaceEmissiveColor"};
 		constexpr auto SurfaceEmissiveAmount{"SurfaceEmissiveAmount"};
+		constexpr auto SurfaceOpacity{"SurfaceOpacityAmount"};
 
 		/* The places of the roles in the per-role arrays. */
 		constexpr auto AlbedoRole{static_cast< size_t >(RTTextureRole::Albedo)};
@@ -175,6 +176,11 @@ namespace EmEn::Graphics::Material
 		/* The test of a cutout: the threshold is the parameter the key "AlphaThreshold" declares, a value of the block
 		 * (never a literal: changing it compiles nothing). */
 		constexpr auto CutoutTest{"if ( emSurface.opacity < uAlphaThreshold ) { discard; }"};
+
+		/* The shadow of a blended surface: a depth map holds no partial occlusion, and the rays cut it at the same 0.5. */
+		constexpr auto BlendedShadowTest{"if ( emSurface.opacity < 0.5 ) { discard; }"};
+
+		static_assert(GPURTMaterialData::RTBlendedCutoff == 0.5F, "BlendedShadowTest writes the rays' cutoff of a blended surface.");
 	}
 
 	ShaderResource::ShaderResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept
@@ -281,6 +287,7 @@ namespace EmEn::Graphics::Material
 		Json::Value values{Json::objectValue};
 		Json::Value physicalMaterial;
 		std::optional< Json::Value > alphaThreshold;
+		std::optional< Json::Value > blendingMode;
 		Json::Value current{data};
 
 		for ( size_t depth = 0; depth <= MaxParents; ++depth )
@@ -294,6 +301,11 @@ namespace EmEn::Graphics::Material
 			if ( !alphaThreshold.has_value() && current.isMember(JKAlphaThreshold) )
 			{
 				alphaThreshold = current[JKAlphaThreshold];
+			}
+
+			if ( !blendingMode.has_value() && current.isMember(JKBlendingMode) )
+			{
+				blendingMode = current[JKBlendingMode];
 			}
 
 			if ( current.isMember(JKParameters) && !current[JKParameters].isObject() )
@@ -317,6 +329,11 @@ namespace EmEn::Graphics::Material
 				if ( alphaThreshold.has_value() )
 				{
 					current[JKAlphaThreshold] = *alphaThreshold;
+				}
+
+				if ( blendingMode.has_value() )
+				{
+					current[JKBlendingMode] = *blendingMode;
 				}
 
 				return current;
@@ -366,7 +383,7 @@ namespace EmEn::Graphics::Material
 
 		for ( const auto & key : data.getMemberNames() )
 		{
-			constexpr std::array< std::string_view, 6 > Keys{JKSource, JKRequires, JKParameters, JKAlphaThreshold, JKRayTracing, Physics::PhysicalMaterial::JKPhysicalMaterial};
+			constexpr std::array< std::string_view, 7 > Keys{JKSource, JKRequires, JKParameters, JKAlphaThreshold, JKBlendingMode, JKRayTracing, Physics::PhysicalMaterial::JKPhysicalMaterial};
 
 			if ( std::ranges::find(Keys, key) == Keys.cend() )
 			{
@@ -374,7 +391,7 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		if ( !this->parseRequirements(data) || !this->parseParameters(data) || !this->parseAlphaThreshold(data) || !this->parseRayTracing(data) )
+		if ( !this->parseRequirements(data) || !this->parseParameters(data) || !this->parseAlphaThreshold(data) || !this->parseBlendingMode(data) || !this->parseRayTracing(data) )
 		{
 			return false;
 		}
@@ -652,6 +669,60 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
+	ShaderResource::parseBlendingMode (const Json::Value & data) noexcept
+	{
+		if ( !data.isMember(JKBlendingMode) )
+		{
+			return true;
+		}
+
+		constexpr std::array< std::pair< std::string_view, BlendingMode >, 3 > Modes{{
+			{NoneString, BlendingMode::None},
+			{NormalBlendingString, BlendingMode::Normal},
+			{AddBlendingString, BlendingMode::Add}
+		}};
+
+		const std::span known{Modes};
+		const auto name = FastJSON::getValue< std::string >(data, JKBlendingMode);
+		const auto modeIt = name.has_value() ? std::ranges::find(known, std::string_view{*name}, &std::pair< std::string_view, BlendingMode >::first) : known.end();
+
+		if ( modeIt == known.end() )
+		{
+			/* NOTE: No 'Screen': the scene target holds nits, where that operator subtracts (BlendingMode, Graphics/Types.hpp).
+			 * No 'Multiply': a lit surface writes a radiance, in nits, and multiplying the picture by it burns it; a filter
+			 * no light reaches is the item 'file-material-multiply-filter' (owner, 2026-12-24). */
+			TraceError{ClassId} << "The '" << JKBlendingMode << "' of the shader material '" << this->name() << "' must be 'None', 'Normal' or 'Add' !";
+
+			return false;
+		}
+
+		if ( modeIt->second == BlendingMode::None )
+		{
+			return true;
+		}
+
+		if ( this->isFlagEnabled(AlphaTestEnabled) )
+		{
+			TraceError{ClassId} << "The shader material '" << this->name() << "' is refused: a blended surface ('" << JKBlendingMode << "') cannot be a cutout ('" << JKAlphaThreshold << "') too !";
+
+			return false;
+		}
+
+		/* The translucent render lists, back to front, lit forward; out of the deferred lights (deferredLightingEligible()). */
+		m_blendingMode = modeIt->second;
+		this->enableFlag(BlendingEnabled);
+
+		if ( this->castsNoShadow() )
+		{
+			TraceWarning{ClassId} <<
+				"The shader material '" << this->name() << "' is a blended surface that requires 'ViewDirection': it casts no shadow in "
+				"the shadow maps, which have no camera.";
+		}
+
+		return true;
+	}
+
+	bool
 	ShaderResource::parseRayTracing (const Json::Value & data) noexcept
 	{
 		static_assert(static_cast< size_t >(RTTextureRole::Opacity) + 1 == RayTracingRoleCount, "One role of the block per RTTextureRole.");
@@ -714,12 +785,12 @@ namespace EmEn::Graphics::Material
 
 		/* The rays cut a cutout by an opacity texture, else by the alpha of the albedo texture (RTAlphaTestGLSL.hpp): with
 		 * neither, every ray meets the whole triangle. */
-		if ( this->isFlagEnabled(AlphaTestEnabled)
+		if ( ( this->isFlagEnabled(AlphaTestEnabled) || this->isFlagEnabled(BlendingEnabled) )
 			&& m_rayTracingRoles[OpacityRole].source == RayTracingRole::Source::None
 			&& m_rayTracingRoles[AlbedoRole].source != RayTracingRole::Source::Texture )
 		{
 			TraceWarning{ClassId} <<
-				"The shader material '" << this->name() << "' is a cutout the rays see whole: its '" << JKRayTracing << "' gives neither an 'Opacity' "
+				"The shader material '" << this->name() << "' is a cutout or a blended surface the rays see whole: its '" << JKRayTracing << "' gives neither an 'Opacity' "
 				"nor a texture as 'Albedo'. Its reflection and its traced shadow are the ones of the full geometry.";
 		}
 
@@ -1167,7 +1238,7 @@ namespace EmEn::Graphics::Material
 
 		/* NOTE: The declarations hold the author's text, the parameters, the textures and the inputs. The set is not part of
 		 * the material: the key of the program tells it otherwise. */
-		m_codegenIdentity = std::hash< std::string >{}(this->declarationsGLSL(0, content.get()) + (m_isDrawnAsError ? "error" : ""));
+		m_codegenIdentity = std::hash< std::string >{}(this->declarationsGLSL(0, content.get()) + (m_isDrawnAsError ? "error" : "") + to_cstring(m_blendingMode));
 	}
 
 	void
@@ -1367,7 +1438,7 @@ namespace EmEn::Graphics::Material
 	void
 	ShaderResource::enableBlending (BlendingMode /*mode*/) noexcept
 	{
-		TraceWarning{ClassId} << "The shader material '" << this->name() << "' is opaque, the blending is ignored !";
+		TraceWarning{ClassId} << "The blending of the shader material '" << this->name() << "' is the '" << JKBlendingMode << "' of its definition, the request is ignored !";
 	}
 
 	std::string
@@ -1412,8 +1483,16 @@ namespace EmEn::Graphics::Material
 		lightGenerator.declareSurfaceIBLIntensity("1.0");
 		lightGenerator.declareSurfaceAutoIllumination(SurfaceEmissive, SurfaceEmissiveAmount);
 		lightGenerator.declareSurfaceAmbientOcclusion(SurfaceAmbientOcclusion, "1.0");
-		/* Opaque, and no lobe the resolve does not model: deferredLightingEligible() says the same. */
-		lightGenerator.declareDeferredLightingCondition("true");
+		/* No lobe the resolve does not model, but it lights opaque pixels: deferredLightingEligible() says the same. */
+		if ( this->isFlagEnabled(BlendingEnabled) )
+		{
+			lightGenerator.declareSurfaceOpacity(SurfaceOpacity);
+			lightGenerator.declareDeferredLightingCondition("false");
+		}
+		else
+		{
+			lightGenerator.declareDeferredLightingCondition("true");
+		}
 
 		return true;
 	}
@@ -1643,6 +1722,11 @@ namespace EmEn::Graphics::Material
 			/* The indirect lighting leaves an emissive pixel alone: 0 where nothing is emitted. */
 			"const float " << SurfaceEmissiveAmount << " = dot(" << SurfaceEmissive << ".rgb, vec3(1.0)) > 0.0 ? 1.0 : 0.0;";
 
+		if ( this->isFlagEnabled(BlendingEnabled) )
+		{
+			Code{fragmentShader, Location::Top} << "const float " << SurfaceOpacity << " = clamp(emSurface.opacity, 0.0, 1.0);";
+		}
+
 		if ( this->needs(Requirement::TangentSpace) )
 		{
 			Code{fragmentShader, Location::Top} << "const vec3 " << SurfaceNormal << " = dot(emSurface.normal, emSurface.normal) > 1.0e-12 ? emSurface.normal : vec3(0.0, 0.0, 1.0);";
@@ -1742,6 +1826,12 @@ namespace EmEn::Graphics::Material
 			{Requirement::WorldNormal, ShaderVariable::NormalWorldSpace}
 		};
 
+		/* Nothing is drawn: surface() is not called (generateShadowAlphaTestCode()). */
+		if ( this->castsNoShadow() )
+		{
+			return true;
+		}
+
 		for ( const auto & [requirement, variable] : variables )
 		{
 			if ( this->needs(requirement) && !vertexShader.requestSynthesizeInstruction(variable) )
@@ -1758,9 +1848,27 @@ namespace EmEn::Graphics::Material
 	bool
 	ShaderResource::generateShadowAlphaTestCode (const Generator::Abstract & generator, FragmentShader & fragmentShader) const noexcept
 	{
+		/* A shadow map has no camera for a surface() that reads the view direction (owner, 2026-12-24). */
+		if ( this->castsNoShadow() )
+		{
+			Code{fragmentShader, Location::Top} << "discard;";
+
+			return true;
+		}
+
 		fragmentShader.setSuppliedCode(this->declarationsGLSL(generator.shaderProgram()->setIndex(SetType::PerModelLayer), m_sourceContent.get()));
 
-		return this->writeSurfaceCall(generator, fragmentShader);
+		if ( !this->writeSurfaceCall(generator, fragmentShader) )
+		{
+			return false;
+		}
+
+		if ( this->isFlagEnabled(BlendingEnabled) )
+		{
+			Code{fragmentShader, Location::Top} << BlendedShadowTest;
+		}
+
+		return true;
 	}
 
 	void
@@ -1809,6 +1917,12 @@ namespace EmEn::Graphics::Material
 				outData.flags |= GPURTMaterialData::IsAlphaTest;
 				outData.alphaCutoff = std::bit_cast< float >(words[thresholdParameter->offset]);
 			}
+		}
+
+		/* A ray cannot blend: it meets a blended surface where its opacity reaches RTBlendedCutoff. */
+		if ( this->isFlagEnabled(BlendingEnabled) )
+		{
+			outData.flags |= GPURTMaterialData::IsBlended;
 		}
 
 		const auto isValue = [] (const RayTracingRole & role) {
@@ -1871,7 +1985,7 @@ namespace EmEn::Graphics::Material
 		{
 			if ( role.source == RayTracingRole::Source::Texture && role.texture != nullptr )
 			{
-				outSlots.push_back({static_cast< RTTextureRole >(index), static_cast< PixelFactory::Channel >(role.sourceChannel), role.texture});
+				outSlots.push_back({.role = static_cast< RTTextureRole >(index), .channel = static_cast< PixelFactory::Channel >(role.sourceChannel), .texture = role.texture});
 			}
 
 			++index;

@@ -63,28 +63,47 @@ From the review of part 3 (2026-12-24, four readers and four verifiers on the un
   a material without parent); an author's TEXTURE named `AlphaThreshold` is refused like a value of that name; `i.time` stays
   below 3600 (the last 122 microseconds of the hour answer the last float below it).
 
+Part 4, blending (2026-12-24, before the code):
+- **The key `BlendingMode`** with `Normal` and `Add` (Unreal: Translucent, Additive; Unity HDRP: Alpha, Additive). No `Screen`:
+  the pipeline has none on purpose. Refused beside `AlphaThreshold`. `Multiply` was first chosen with them, on a wrong statement
+  of mine (the standard material does not read the key, and a lit surface writes nits, not a factor: the picture burnt); then
+  chosen as an unlit filter; then, the filter brightening the ray-traced lane, **set aside by the owner**: "met multiply en item,
+  s'il ne sert qu'aux sprites dans l'idée, on verra plus tard" → refused at the load, item `file-material-multiply-filter`.
+- **A blended surface that requires `ViewDirection` is loaded and casts no shadow** (a warning at the load). Not kept: refused as
+  a cutout is (no glass whose opacity follows the view angle); a full shadow.
+- **Its shadow: a cutout at 0.5 drawn by the same `surface()`**, the shadow program of part 3 with a fixed threshold, in step with
+  the rays' rule for a blended material. Not kept: no shadow (Unreal's default, and what this item said until now); the standard
+  material's rule, which would depend on the `RayTracing` block.
+- **The depth: as the engine does today**, written unless the instance turns it off. Unreal and Unity do not write it for a
+  transparent surface by default: a gap of the whole engine, item `translucent-surfaces-write-depth`, not treated here. Not kept: a
+  `DepthWrite` key of the file material alone.
+- **A variant may give, change or take away the mode** (`"None"`), as Unreal's material instance does with its blend mode: the
+  GLSL is the same, the pipeline changes.
+
 ## Done
 
 [Graphics topic 46](../subsystems/graphics/46-materials-written-in-a-file.md), with its measurements and its known gaps:
 - part 1, the opaque material, on Linux, Windows and macOS (2026-12-24);
 - part 2, the live editing and the magenta material, on Linux, Windows and macOS (2026-12-24), with the defects a review found
   in it;
-- part 3, the cutout and its shadow, the time, the reactive mask and the `RayTracing` block, on Linux (2026-12-24).
+- part 3, the cutout and its shadow, the time, the reactive mask and the `RayTracing` block, on Linux, Windows and macOS
+  (2026-12-24);
+- part 4, the blended surface (`Normal`, `Add`), on Linux (2026-12-24).
 
 ## What remains
 
 Part 3:
-- [ ] Verify it on Windows and macOS (MoltenVK: the lane without ray tracing), 0 `VUID-`: the cutout and its three kinds of shadow
-  map, the world-space cutout in the spot's map, the time, the `RayTracing` block (Windows), the refusals.
-- [ ] Not run on Linux either: an instanced renderable with a world-space cutout; a live `setParameter()` followed in a traced
+- [ ] Not run on any OS: an instanced renderable with a world-space cutout; a live `setParameter()` followed in a traced
   reflection.
+- [ ] macOS, include-what-you-use (libc++) asks for includes in 15 engine files of part 3 that Linux's run accepts (`<string_view>`
+  in ten of them; six others to judge): the list is in the Apple M6 run file. To apply and build on the three OS, or to keep on
+  purpose in the ledger.
 
 Part 4, blending:
-- [ ] `BlendingMode`: out of the G-buffer, lit forward, sorted; a cutout at 0.5 for the rays, no shadow. Until then the engine is
-  **below** Unreal (*Translucent*) and Unity (*Surface Type Transparent*).
+- [ ] Verify it on Windows and macOS, 0 `VUID-`: the standard / file glass, `Add`, the shadow at 0.5, the refusals.
 
 **Done when** a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes (reached on Linux for
-an opaque and a cutout material; the rays through the `RayTracing` block).
+an opaque, a cutout and a blended material; the rays through the `RayTracing` block).
 
 ## ⚠️ Traps
 

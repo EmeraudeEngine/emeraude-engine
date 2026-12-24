@@ -13,7 +13,7 @@ Reference: Unreal's *Custom* node and material instances, Unity's *Custom Functi
 | `Material::getStoreMaterial()` | THE choice of a material's class by a mesh, a ground, a terrain, a scene or a console command |
 | `Material::EnvironmentReflection` | The reflection of the environment, shared with `StandardResource` |
 
-Owner decisions: the item. Opaque or cutout; a blended surface is part 4.
+Owner decisions: the item. Opaque, cutout or blended (§ A blended surface).
 
 ## Writing one
 
@@ -75,7 +75,7 @@ reach its variants, **below** Unreal's material instances.
 ## A cutout
 
 `"AlphaThreshold": 0.5` at the root, the key of `StandardResource`: a fragment whose `s.opacity` is below the threshold is not drawn.
-Unreal's *Masked*, Unity's *Alpha Clipping*; the hashed cutout is not offered, a blended surface is part 4.
+Unreal's *Masked*, Unity's *Alpha Clipping*; the hashed cutout is not offered.
 
 - The material stays in the opaque list, writes the depth and the G-buffer, and is lit by the deferred lights.
 - **Its shadow is drawn by the same `surface()`**: the shadow follows whatever the function computes, a texture, the world position
@@ -175,11 +175,42 @@ that record, role by role; without it a traced reflection sees a grey dielectric
   with its reason (twelve wrong blocks run, `BadRT*` of the run below; the refusals of a texture without `"UV"`, of an `Opacity`
   number beside an `Albedo` texture and of a `Factor` above 1 came with the review of the same day, § Verified).
 
+## A blended surface
+
+`"BlendingMode": "Normal"` or `"Add"` at the root (owner, 2026-12-24): Unreal's *Translucent* and *Additive*, Unity HDRP's
+*Alpha* and *Additive*. `s.opacity`, bounded to [0, 1], is the alpha.
+
+- The material leaves the opaque list for the translucent ones: drawn after the opaque surfaces, back to front by object, lit
+  forward, one pass per light, each weighted by the alpha. It is not eligible to the deferred lights
+  (`deferredLightingEligible()`). `Normal` blends over the picture, `Add` adds its light to it.
+- **Refused**: `"Multiply"` (below), `"Screen"` and any other word; a `BlendingMode` beside an `AlphaThreshold`, the variant's
+  included. ⚠️ `StandardResource` does not read this key: its `Opacity` component arms `Normal` and nothing else; `Add` and
+  `Multiply` were only reached by the sprites until now.
+- **Its shadow is the one of a cutout at 0.5**, drawn by the same `surface()` (`BlendedShadowTest`): a depth map holds no partial
+  occlusion, and the rays cut a blended surface at the same 0.5 (`GPURTMaterialData::RTBlendedCutoff`, tied by a `static_assert`).
+  A uniform glass at 0.6 casts a full shadow, at 0.3 none. ⚠️ Not the rule of `StandardResource`, which cuts only when it has an
+  alpha texture and casts a full shadow otherwise: the same glass at 0.3 differs by its shadow, on purpose.
+- **A blended surface that requires `ViewDirection` is loaded and casts no shadow** in the shadow maps (`castsNoShadow()`; a
+  warning at the load): its shadow program discards everything, `surface()` is not called there. A cutout with that requirement
+  is still refused. Unreal's default for a *Translucent* material.
+- **The depth is written**, unless the instance turns it off, as for every blended material of the engine. Unreal and Unity do not
+  write it by default (item [`translucent-surfaces-write-depth`](../../todo/translucent-surfaces-write-depth.md)).
+- **The rays**: the material carries `GPURTMaterialData::IsBlended`; a ray meets it where the opacity the `RayTracing` block gives
+  reaches 0.5. Without an `Opacity` role or an albedo texture the rays see the whole geometry (the warning of a cutout).
+- A **variant** may give, change or take the mode away (`"BlendingMode": "None"`); the nearest wins. The mode is part of
+  `codegenIdentity()`: two variants of one file in `Normal` and in `Add` have the same flags and the same GLSL, and would have
+  shared one program, whose pipeline holds the blend state.
+- `enableBlending()` from code is ignored with a warning: the definition decides.
+- **`Multiply` is refused**: a file material is lit, it writes a radiance in nits, and the pipeline's `Multiply` multiplies the
+  picture by what is written (measured: the mean of the picture from 42 to 148 out of 255, burnt white). A filter no light
+  reaches is the item [`file-material-multiply-filter`](../../todo/file-material-multiply-filter.md), with what a first attempt
+  met.
+
 ## How it works
 
 - **The environment is always reflected** (`useEnvironmentCubemap()`), as in Unreal and Unity; a `StandardResource` asks for it with
   `"Reflection": {"Type": "Automatic"}`. IOR 1.5: F0 = 0.04 for a dielectric.
-- **Deferred lights**: always eligible (opaque, no advanced lobe): `surface()` runs once for them ([topic 38](38-deferred-punctual-lights.md)).
+- **Deferred lights**: eligible unless blended (no advanced lobe): `surface()` runs once for them ([topic 38](38-deferred-punctual-lights.md)).
 - **Program identity**: `Interface::codegenIdentity()`, the hash of the author's text with its includes and of all the declarations, is
   part of the three program keys. The layout alone is not enough: it only tells the size of the block and the number of textures.
   Two variants have the same identity and share one program. ⚠️ A new class of material whose GLSL is not entirely told by its layout
@@ -292,8 +323,24 @@ mean difference out of 255:
   material without the block, an `Opacity` number and an `Opacity` parameter without an albedo texture, a `Factor` of 1, an
   `Emissive` factor of 5. The seventeen refusals above give the same 68 error lines as before, and the ray-traced comparison is
   unchanged (standard / file 0.034 to 0.048, one launch 0.040 to 0.049, at most 0.13 % of the pixels beyond 4 levels).
-- ⚠️ Not run: Windows, macOS, AMD; an instanced renderable with a world-space cutout (an instanced MESH reads right; an instanced
-  sprite does not, § Known gaps); a live `setParameter()` followed in a traced reflection.
+- **Part 3 on Windows and macOS** (engine `e9fa441a`, 2026-12-24): Release and Debug 0 error and 0 warning on both; RTX 3500 Ada,
+  16 launches, and Apple M6 (MoltenVK, the lane without ray tracing), 19 launches: each exit 0, 0 `VUID-`, the layer proven; the
+  cutout matches the standard one within the noise of one launch on both; the world-space cutout in the 224-byte 2D block draws
+  its half shadow on both; the 17 + 6 refusals each with its reason. Runs:
+  [RTX 3500 Ada](../../rundb/2026-12-24-rtx-3500-ada-file-material-part-3-validation.md),
+  [Apple M6](../../rundb/2026-12-24-apple-m6-file-material-part-3-validation.md). ⚠️ Both saw the SHADOW of a blinking cutout
+  follow the crate in a fade: the temporal anti-aliasing converging on the ground (about 0.45 s, measured on the M6 with the
+  effect on and off), not the shadow pass.
+- **A blended surface** ([run](../../rundb/2026-12-24-rtx-3070-ti-file-material-blending.md)): a glass at opacity 0.6 written
+  as a file matches the `StandardResource` one, one crate a launch: lane without ray tracing 0.000 to 0.035 for 0.001 to 0.035
+  inside one launch, no pixel beyond 4 levels; ray-traced lane, with its `RayTracing` block, 0.003 to 0.097 for 0.004 to 0.096,
+  at most 0.05 % beyond 4. ⚠️ Without that block the ray-traced lane differs (0.37 to 0.48, up to 3.3 % beyond 4): the rays then
+  see the default surface, not the glass. At 0.3 the two differ by the shadow alone, as decided (2.1 to 3.2, sun and spot). `Add`,
+  a variant back to `"None"`, a blended surface that reads the view direction and a blended foliage draw as expected, by eye. Six
+  wrong definitions are refused, each with its reason. The part 3 series gives its same refusals (68 and 24 error lines).
+- ⚠️ Not run: AMD; part 4 on Windows and macOS; a standard / file comparison of a blended FOLIAGE; two blended surfaces crossing;
+  an instanced renderable with a world-space cutout (an instanced MESH reads right; an instanced sprite does not, § Known gaps);
+  a live `setParameter()` followed in a traced reflection.
 
 ## Known gaps
 
@@ -318,8 +365,12 @@ mean difference out of 255:
   a sprite's instance buffer does not hold, in the picture as in the shadow of a world-space cutout. Read from the code, not run:
   the sprites of the stores build their own material, only application code gives one a file material. The same hole as a lit
   particle emitter's, item [`lit-particles-pipeline`](../../todo/lit-particles-pipeline.md).
-- A variant cannot make a cutout parent opaque again (no way to take a threshold away).
+- A variant cannot make a cutout parent opaque again (no way to take a threshold away), nor blended.
+- **A blended surface costs one pass per light and per object**, as every blended material of the engine: Unreal and Unity HDRP
+  light a transparent surface in one pass. **Below** them as soon as many lights reach it. It is sorted by object, not by pixel
+  (their default too), writes no motion vector (item
+  [`particles-and-translucents-report-no-motion`](../../todo/particles-and-translucents-report-no-motion.md)) and has no
+  refraction.
 - An author's function with the name of a GLSL built-in (`max`, `mix`…) replaces it for the engine's code of that program too.
 - The expansion of the macros has no limit (item [`glsl-macro-expansion-is-not-bounded`](../../todo/glsl-macro-expansion-is-not-bounded.md)).
-- A blended (transparent) surface: part 4.
 - Nothing lowers `HighQualityEnabled` today: the low-quality branch and the one without bindless textures were never run.

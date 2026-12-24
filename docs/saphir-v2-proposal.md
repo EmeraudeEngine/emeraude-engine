@@ -127,7 +127,7 @@ times in the instance-transforms block. An animated material needs one in the vi
 		"uRock": { "Type": "Texture2D", "Data": { "Name": "Grounds/Rock-albedo" }, "ColorSpace": "sRGB" },
 		"uRockNormal": { "Type": "Texture2D", "Data": { "Name": "Grounds/Rock-normal" }, "ColorSpace": "Linear" }
 	},
-	"Blending": "None",
+	"BlendingMode": "None",
 	"AlphaThreshold": 0.0,
 	"RayTracing": { "Albedo": [0.35, 0.33, 0.30], "Roughness": 0.6, "Metalness": 0.0 }
 }
