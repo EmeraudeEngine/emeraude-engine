@@ -340,8 +340,10 @@ def runMock(relay):
 
 	# 9b. The client closes the relay's OUTPUT and an event arrives: the relay ends with exit 1, from inside the handler
 	# that writes. Until 2026-12-24 that handler's decoder was freed under it: only an AddressSanitizer build shows it.
+	# Its log goes to a file: a sanitizer's report fills a pipe nobody reads, and the relay would block on it.
+	deafLog = tempfile.TemporaryFile()
 	readEnd, writeEnd = os.pipe()
-	deaf = subprocess.Popen([relay, discovery, "--name", "Mock"], stdin=subprocess.PIPE, stdout=writeEnd, stderr=subprocess.PIPE, bufsize=0)
+	deaf = subprocess.Popen([relay, discovery, "--name", "Mock"], stdin=subprocess.PIPE, stdout=writeEnd, stderr=deafLog, bufsize=0)
 	os.close(writeEnd)
 	deaf.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "bench", "version": "1"}}}).encode("utf-8") + b"\n")
 	os.read(readEnd, 65536)
@@ -354,9 +356,12 @@ def runMock(relay):
 		deaf.wait(5.0)
 	except subprocess.TimeoutExpired:
 		deaf.kill()
-	errors = deaf.stderr.read()
+		deaf.wait()
+	deafLog.seek(0)
+	errors = deafLog.read()
+	deafLog.close()
 	deaf.stdin.close()
-	check(deaf.returncode == 1 and b"Sanitizer" not in errors, "the client closes the relay's output during an event: exit 1, no memory error", (deaf.returncode, errors[-600:]))
+	check(deaf.returncode == 1 and b"Sanitizer" not in errors, "the client closes the relay's output during an event: exit 1, no memory error", (deaf.returncode, errors[max(errors.find(b"ERROR: "), 0):][:600]))
 	application.stop()
 
 	# 10. A server that accepts the connection and never answers: the first verdict waits FirstVerdictTimeout (2 s), then

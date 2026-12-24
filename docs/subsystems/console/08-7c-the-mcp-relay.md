@@ -243,7 +243,11 @@ The user installed both from the application's page (a Release build of engine `
   tools), 0 `VUID-`.
 - The client closing stdout during an event (2026-12-24, Linux): the mock bench 29 / 29 with the AddressSanitizer and the
   Release relays; the former relay fails the new case under AddressSanitizer (28 / 29). Without AddressSanitizer that case
-  only checks the exit code. macOS and Windows not run yet.
+  only checks the exit code.
+  macOS (Apple M6, AppleClang 21) and Windows (MSVC 19.44), the same day, engine 1f349ffb: builds Release and Debug 0 / 0,
+  mock bench 29 / 29 in Release and Debug and under AddressSanitizer, no report; the relay of 32391917 fails the new case
+  alone under AddressSanitizer on both, in `SSEDecoder::endLine()`. MSVC's AddressSanitizer exits with 1, the exit code
+  the case expects: only the search for its report tells them apart.
 - Still unverified: Claude Desktop actually starting the relay and listing the tools.
 
 ### Verified on macOS and Windows (2026-12-12, peer sessions)
