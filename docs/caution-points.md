@@ -6989,10 +6989,17 @@ After: 0 `WL:` line, no close request, a start in 9 s with the validation ON and
 
 ### The software device (llvmpipe, Mesa 25.0.7) gives a ray-query hit the identity of another instance — a driver limit (2026-11-16)
 
-> **2026-12-24: not seen with Mesa 26.** With 256-bit vectors and the two traced effects ON, `global-illumination` runs 30 s and
-> shuts down cleanly on 26.2.8 and on 26.3.3, `light-and-shadow-debug` (50 s) and `sponza` (67 s) on 26.3.3; the same day, the same three
-> scenes die on 25.0.7. One run each: before dropping the two keys of the recipe below on a Mesa 26, repeat it.
+> **2026-12-24: STILL THERE with Mesa 26** (a first note of that day said "not seen", after one run per scene). With 256-bit vectors
+> and every traced effect ON, `sponza` dies by SIGSEGV on 26.3.3 (2 of 2) and on 26.2.8 (1 of 1); under gdb the fault is the same:
+> a `vpgatherqd` in a `llvmpipe-N` thread. `animation-debug` on 26.3.3 died in 2 runs of 15 (SIGSEGV, place not captured). Keep the
+> recipe below. Run `docs/rundb/2026-12-24-multi-llvmpipe-shutdown-waits-for-the-frame.md`.
 > ⚠️ A device of 4 lanes on Mesa 25.1 to 26.2 never traces at all: next section.
+>
+> ⚠️ **A shutdown that takes 30 s there is not a hang.** `vkQueueSubmit()` of llvmpipe blocks until the batch that signals the
+> binary semaphore it waits for has been EXECUTED. The rendering thread therefore stays in `SwapChain::present()`, inside the
+> scene's shared access, for the whole frame, and `Scenes::Manager::disableActiveScene()` waits for that frame: up to 36 s for a
+> ray-traced one. Wait minutes, not seconds, before killing such a run, and look at the CPU time of the `llvmpipe-N` threads. The
+> screen-space lane stopped in 0.5 s, and so did the RTX 3070 Ti.
 >
 > **Symptom.** A ray-traced scene on the Mesa software device (`llvmpipe (LLVM 19.1.7, 256 bits)`, Mesa 25.0.7,
 > `libvulkan_lvp.so`) dies by SIGSEGV within seconds, in a `llvmpipe-N` rasterizer thread, inside the driver's generated
