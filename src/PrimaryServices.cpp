@@ -371,12 +371,11 @@ namespace EmEn
 	void
 	PrimaryServices::Impl::terminate () noexcept
 	{
-		if ( m_threadPool != nullptr )
-		{
-			m_threadPool->wait();
-		}
-
-		/* Terminate primary services. */
+		/* NOTE: No ThreadPool::wait() here (owner decision 2026-12-24): each service stops and waits for ITS OWN jobs. That
+		 * wait ran every queued API call and download before anything could stop them (22 s for 96 slow calls). A task
+		 * nobody owns still runs: the pool's destructor finishes the queue.
+		 * The reverse order matters: the downloads are interrupted first, which frees the workers for the API calls'
+		 * grace period (Net::APIClient::onTerminate()). */
 		for ( auto * service : std::ranges::reverse_view(m_servicesEnabled) )
 		{
 			if ( service->terminate() )

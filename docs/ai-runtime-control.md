@@ -736,9 +736,8 @@ and then `reason` names the cause (`TLSFailure`, `Unreachable`, `Timeout`, `BadR
 A ticket that is not held — never issued, released, or dropped by the retention ceiling — is `Unknown`, with a
 `note` saying so (it read `Error` / `Success` before 2026-11-08).
 
-⚠️ **`cancel()` does not interrupt anything on the wire.** The HTTPS client is synchronous and has
-no cancellation point: a call already in flight runs to completion on its worker and its response
-is thrown away. `cancel()` frees the caller, not the socket.
+⚠️ **`cancel()` interrupts the exchange, it does not undo it** (2026-12-24). The connection is closed at once and the
+ticket turns `Cancelled`; the server may already have received, and acted upon, a call which had left.
 
 ⚠️ **Responses are held in RAM and are NOT kept forever.** `Core/Net/API/MaxRetainedTickets`
 (default 64) drops the **oldest terminal** tickets when nobody releases them — possibly one whose

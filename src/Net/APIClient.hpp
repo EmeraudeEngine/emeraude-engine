@@ -34,9 +34,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <map>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -282,9 +282,10 @@ namespace EmEn::Net
 
 			/**
 			 * @brief Abandons a ticket: its result is dropped and no notification is emitted [Thread-safe].
-			 * @note ⚠️ The exchange itself is NOT interrupted. HTTPSClient is synchronous and has no
-			 * cancellation point, so a call already on the wire runs to completion on its worker
-			 * and its response is thrown away on arrival. This frees the caller, not the socket.
+			 * @note The exchange in progress is interrupted at once — its connection is closed and its worker freed —
+			 * and a call still queued never leaves. ⚠️ The server may still have received, and acted upon, a call
+			 * which had left: a cancelled write is not an undone write.
+			 * @note ⚠️ A name resolution in flight ends only when the system resolver answers or gives up.
 			 * @param ticket A ticket from request().
 			 * @return bool False when the ticket is unknown or already cancelled.
 			 */
@@ -476,11 +477,16 @@ namespace EmEn::Net
 			/** @brief TLS context + HTTPS client, confined to the TU. */
 			struct Impl;
 
+			/** @brief How long the calls already issued, the queued ones included, may still take once the service
+			 * terminates; what is left is then interrupted (owner decision 2026-12-24). Nothing pending, no wait. */
+			static constexpr std::chrono::milliseconds ShutdownGracePeriod{2000};
+
 			/**
 			 * @brief Worker body: performs one exchange and records the outcome.
 			 * @param ticket The ticket.
+			 * @param shutdownToken The token of the service's requests: its stop interrupts the exchange.
 			 */
-			void performRequest (int ticket) noexcept;
+			void performRequest (int ticket, const std::stop_token & shutdownToken) noexcept;
 
 			/**
 			 * @brief Drops the oldest terminal tickets until the retention ceiling is met.
@@ -523,8 +529,8 @@ namespace EmEn::Net
 			bool m_retentionWarned{false};
 			/* NOTE: Destroyed before the ObservableTrait base: its ObserverTrait destructor detaches it from this service. */
 			NotificationLog m_notificationLog;
-			/* NOTE: LAST (Ave Robustus II): the requests read the members above through `this`; onTerminate() stops and
-			 * waits for them, and the group's destruction again for any other path. */
+			/* NOTE: LAST (Ave Robustus II): the requests read the members above through `this`; onTerminate() leaves them
+			 * ShutdownGracePeriod, then stops and waits for them, and the group's destruction again for any other path. */
 			Base::TaskGroup m_requests;
 	};
 }

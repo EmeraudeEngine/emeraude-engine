@@ -43,9 +43,16 @@ if ( apiClient.requestStatus(ticket) == APIRequestStatus::Done )
   failed call whose reason was "Success" (found by the runtime run below). `requestFailure()` is meaningful only
   for an `Error` ticket. A consumer's `switch` over `APIRequestStatus` must handle `Unknown` (a `default:` already
   does: a downstream application that polls the status treats it as before).
-- **`cancel(ticket)` frees the caller, not the socket.** `HTTPSClient` is synchronous and has no
-  cancellation point: a call already on the wire runs to completion on its worker and its response
-  is thrown away on arrival. A cancelled ticket emits **no** notification.
+- **`cancel(ticket)` interrupts the exchange** (owner decision 2026-12-24; before, it only dropped the response and the
+  exchange held its worker to the end). The connection is closed wherever it waits — connect, handshake, write, read —
+  and the ticket turns `Cancelled` at once; a call still queued never leaves. ⚠️ The server may have received, and acted
+  upon, a call which had left: a cancelled write is not an undone write. ⚠️ A name resolution in flight ends only when
+  the system resolver answers. A cancelled ticket emits **no** notification.
+- **Three things end an exchange**: `cancel()`, the caller's own `HTTPRequestOptions::stopToken` (the ticket is then
+  `Error`, reason `Cancelled`, and notified), the end of the service. `HTTPSClient` takes ONE token: `performRequest()`
+  gives it the item's (`APIRequestItem::interruption()`) and relays the two others to it.
+- **At the shutdown**, the calls already issued get 2 s, the queued ones included, then are interrupted
+  (`APIClient::ShutdownGracePeriod`; [`../source-tree/09-shutdown-sequence.md`](../source-tree/09-shutdown-sequence.md) § 4).
 - **Authentication is set at runtime**, `setDefaultHeader("Authorization", "Bearer …")`, merged
   under the per-call headers (a per-call header of the same name wins). ⚠️ **Deliberately not read
   from `Settings`**: a token in `settings.json` would sit in cleartext on disk and be dumped by
@@ -126,7 +133,7 @@ cannot give on demand; 0 `VUID-`):
   `RequestsFinished`; every one `onOwnerThread: true`; a 70-call burst wrapped the 64-entry ring exactly (210
   received, 146 dropped, sequences 147-210 kept);
 - **`cancel()`** of the only call in flight (a 3 s reply): `Cancelled`, NO `ResponseReceived`, `RequestsFinished`
-  still emitted when the exchange ended (3.0 s); a second `cancel()` refused; `release()` refused while in flight;
+  still emitted when the exchange ended (3.0 s — at once since 2026-12-24); a second `cancel()` refused; `release()` refused while in flight;
   cancelling one of two: the other `ResponseReceived`, ONE `RequestsFinished` after both;
 - **JSON**: a JSON body → `jsonParsed: true`; a body declaring `application/json` that is not → `Done` 200,
   `jsonParsed: false`;

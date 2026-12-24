@@ -36,6 +36,7 @@
 #include <optional>
 #include <stop_token>
 #include <string_view>
+#include <utility>
 
 /* Third-party inclusions. */
 #include "asio/ssl.hpp"
@@ -186,8 +187,7 @@ namespace EmEn::Net
 	bool
 	APIClient::onTerminate () noexcept
 	{
-		/* ⚠️ ThreadPool::wait() does not prevent a concurrent enqueue, and the other services
-		 * terminate inside that window: a request() landing here would hand a worker a client that
+		/* ⚠️ A pool job of another owner may still be running: a request() landing here would hand a worker a client that
 		 * is about to be destroyed. From now on every call is refused. */
 		{
 			const Base::MutexLock lock{m_itemsAccess};
@@ -195,8 +195,14 @@ namespace EmEn::Net
 			m_shuttingDown = true;
 		}
 
-		/* NOTE: The client owns its requests (m_requests): the running ones finish (a request in progress is not
-		 * interrupted), the queued ones are discarded — their items are cleared just below. Main thread. */
+		/* NOTE: The client owns its requests (m_requests). Owner decision 2026-12-24: the calls already issued, the queued
+		 * ones included, get a short grace — a report posted just before quitting still leaves — then the running ones are
+		 * interrupted and the queued ones dropped. Their items are cleared just below. Main thread. */
+		if ( !m_requests.waitForAll(ShutdownGracePeriod) )
+		{
+			TraceWarning{ClassId} << m_requests.pendingCount() << " API call(s) not finished " << ShutdownGracePeriod.count() << " ms after the shutdown: interrupted.";
+		}
+
 		m_requests.requestStop();
 		m_requests.waitForAll();
 
@@ -385,7 +391,7 @@ namespace EmEn::Net
 		/* ⚠️ A refusal (the pool or the client stopping) must fail the ticket: ignoring it would leave the ticket Pending
 		 * forever and whatever waits on it would never reach a terminal state. `this` is safe: the client owns the
 		 * request (m_requests). */
-		if ( !threadPool->submit(m_requests, [this, ticket] (const std::stop_token &) { this->performRequest(ticket); }) )
+		if ( !threadPool->submit(m_requests, [this, ticket] (const std::stop_token & shutdownToken) { this->performRequest(ticket, shutdownToken); }) )
 		{
 			TraceError{ClassId} << "The thread pool refused the task, '" << url.redacted() << "' fails.";
 
@@ -417,11 +423,12 @@ namespace EmEn::Net
 	}
 
 	void
-	APIClient::performRequest (int ticket) noexcept
+	APIClient::performRequest (int ticket, const std::stop_token & shutdownToken) noexcept
 	{
 		Network::HTTPRequest::Method method{Network::HTTPRequest::Method::GET};
 		Network::URI url;
 		Network::HTTPRequestOptions options;
+		std::stop_source interruption{std::nostopstate};
 
 		{
 			const Base::MutexLock lock{m_itemsAccess};
@@ -448,7 +455,8 @@ namespace EmEn::Net
 				return;
 			}
 
-			if ( m_shuttingDown || m_impl->client == nullptr )
+			/* NOTE: Not m_shuttingDown: a call issued before the shutdown still leaves during the grace period. */
+			if ( m_impl->client == nullptr )
 			{
 				itemIt->second.setError(Network::DownloadOutcome::BadRequest, 0);
 				--m_inFlight;
@@ -462,6 +470,8 @@ namespace EmEn::Net
 			url = itemIt->second.url();
 			/* Copied, not referenced: the mutex is released for the whole exchange. */
 			options = itemIt->second.options();
+			/* Swapped, never assigned: the static analyzer reads the library's assignment as leaving its target moved from. */
+			std::stop_source{itemIt->second.interruption()}.swap(interruption);
 
 			itemIt->second.setInFlight();
 		}
@@ -469,8 +479,21 @@ namespace EmEn::Net
 		TraceInfo{ClassId} << "Calling " << Network::HTTPRequest::method(method) << " '" << url.redacted() << "' (ticket #" << ticket << ") ...";
 
 		Network::DownloadReport report;
+		std::optional< Network::HTTPResult > result;
 
-		auto result = m_impl->client->request(method, url, std::move(options), &report);
+		{
+			/* Three things end this exchange at once: cancel(), through the item's own source; the token the caller put in
+			 * its options; the end of the service. The client takes ONE token: the last two are relayed to the first.
+			 * The callbacks' destructors wait for one in flight: `interruption` outlives them. */
+			const auto callerToken = std::exchange(options.stopToken, interruption.get_token());
+			const auto interrupt = [&interruption] () {
+				interruption.request_stop();
+			};
+			const std::stop_callback onCallerStop{callerToken, interrupt};
+			const std::stop_callback onShutdown{shutdownToken, interrupt};
+
+			result = m_impl->client->request(method, url, std::move(options), &report);
+		}
 
 		/* Parsed HERE, on the worker: a megabyte of JSON decoded on the main thread is a dropped
 		 * frame, and the whole point of the ticket is that nothing blocks the loop. */
@@ -527,8 +550,16 @@ namespace EmEn::Net
 			{
 				item.setError(report.outcome, report.statusCode);
 
-				TraceError{ClassId} << "'" << url.redacted() << "' (ticket #" << ticket << ") failed: " << Network::to_cstring(report.outcome)
-					<< ( report.statusCode > 0 ? " (HTTP " + std::to_string(report.statusCode) + ")" : std::string{} ) << ".";
+				if ( report.outcome == Network::DownloadOutcome::Cancelled )
+				{
+					/* Asked for, by the caller's token or by the shutdown: not a failure. */
+					TraceInfo{ClassId} << "'" << url.redacted() << "' (ticket #" << ticket << ") interrupted.";
+				}
+				else
+				{
+					TraceError{ClassId} << "'" << url.redacted() << "' (ticket #" << ticket << ") failed: " << Network::to_cstring(report.outcome)
+						<< ( report.statusCode > 0 ? " (HTTP " + std::to_string(report.statusCode) + ")" : std::string{} ) << ".";
+				}
 			}
 
 			--m_inFlight;
@@ -671,16 +702,25 @@ namespace EmEn::Net
 	bool
 	APIClient::cancel (int ticket) noexcept
 	{
-		const Base::MutexLock lock{m_itemsAccess};
+		std::stop_source interruption{std::nostopstate};
 
-		const auto itemIt = m_items.find(ticket);
-
-		if ( itemIt == m_items.end() || itemIt->second.isCancelled() )
 		{
-			return false;
+			const Base::MutexLock lock{m_itemsAccess};
+
+			const auto itemIt = m_items.find(ticket);
+
+			if ( itemIt == m_items.end() || itemIt->second.isCancelled() )
+			{
+				return false;
+			}
+
+			itemIt->second.setCancelled();
+
+			std::stop_source{itemIt->second.interruption()}.swap(interruption);
 		}
 
-		itemIt->second.setCancelled();
+		/* NOTE: Outside the guard: request_stop() runs the connection's wake-up on this thread. */
+		interruption.request_stop();
 
 		return true;
 	}

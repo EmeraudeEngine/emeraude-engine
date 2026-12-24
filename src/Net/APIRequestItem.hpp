@@ -32,8 +32,10 @@
 
 /* STL inclusions. */
 #include <cstdint>
+#include <stop_token>
 #include <string>
 #include <utility>
+#include <vector>
 
 /* Third-party inclusions. */
 #include "json/json.h"
@@ -198,9 +200,8 @@ namespace EmEn::Net
 
 			/**
 			 * @brief Returns whether the caller abandoned this ticket.
-			 * @note The transfer is NOT interrupted — the HTTPS client is synchronous and has no
-			 * cancellation point. This only says the result must be dropped on arrival and no
-			 * notification emitted.
+			 * @note The result must be dropped on arrival and no notification emitted. The exchange itself is ended
+			 * through interruption(), by whoever cancels.
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -208,6 +209,19 @@ namespace EmEn::Net
 			isCancelled () const noexcept
 			{
 				return m_cancelled;
+			}
+
+			/**
+			 * @brief Returns the source whose stop ends this call's exchange at once, wherever it waits.
+			 * @note A copy shares the same stop state: take one under the client's mutex, request the stop once the mutex
+			 * is released (request_stop() runs the connection's wake-up on the calling thread).
+			 * @return const std::stop_source &
+			 */
+			[[nodiscard]]
+			const std::stop_source &
+			interruption () const noexcept
+			{
+				return m_interruption;
 			}
 
 			/**
@@ -325,6 +339,7 @@ namespace EmEn::Net
 
 			Base::Network::URI m_url;
 			Base::Network::HTTPRequestOptions m_options;
+			std::stop_source m_interruption;
 			Base::Network::HTTPResponse m_response;
 			std::string m_responseBody;
 			Json::Value m_json;

@@ -370,7 +370,7 @@ namespace EmEn::Net
 				return Console::CommandResult::success("Ticket released.");
 			}, Console::CommandHint::Destructive);
 
-		this->bindCommand("cancel", "Abandons a ticket: its result is dropped and no notification is emitted. The exchange itself is NOT interrupted.",
+		this->bindCommand("cancel", "Abandons a ticket: its exchange is interrupted, its result dropped and no notification emitted. The server may already have received the call.",
 			{
 				{"ticket", "The ticket number."}
 			},
@@ -380,8 +380,8 @@ namespace EmEn::Net
 					return Console::CommandResult::error("Unknown ticket, or it was already cancelled.");
 				}
 
-				/* Saying "cancelled" alone would suggest the socket was closed. It was not. */
-				return Console::CommandResult::success("Ticket abandoned; a call already on the wire still runs to completion, its response is dropped.");
+				/* Saying "cancelled" alone would suggest the server never saw the call. It may have. */
+				return Console::CommandResult::success("Ticket abandoned, its exchange interrupted; the server may already have received the call.");
 			}, Console::CommandHint::Destructive);
 
 		this->bindCommand("setHeader", "Sets a header sent with every subsequent call (where an Authorization belongs), e.g. setHeader(Authorization, Bearer xxx).",

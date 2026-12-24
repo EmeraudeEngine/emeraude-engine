@@ -302,8 +302,8 @@ const ENTITIES = {
 	"systeminfo": { l: "SystemInfo", k: "primary", fail: "fatal", s: "OS, CPU, memory, GPU inventory.", code: [["src/PlatformSpecific/SystemInfo.cpp", "SystemInfo"]] },
 	"threadpool": { l: "ThreadPool", k: "thread", th: "pool", s: "Not a service: a shared_ptr created by PrimaryServices with hardware_concurrency() workers (a fixed count in thread-pool debug builds). Every job is owned by its submitter through a TaskGroup / TaskHandle, which stops and waits it.", code: [["src/PrimaryServices.cpp", "PrimaryServices::Impl::initialize()"], ["base:src/ThreadPool.hpp", "ThreadPool"]],
 		inside: [["Job owners", ["Resource containers (TaskGroup m_tasks)", "ResourceTrait resource jobs (reload)", "Resources::Manager local-data release pass (TaskHandle)", "MeshResource LOD job", "Net::Manager transfers (TaskGroup)", "APIClient requests (TaskGroup)", "Shader effects and shader materials: the compilation of a new version of their file (TaskGroup)", "FrameCapture writer (TaskHandle) + PNG parallelFor", "PeerStore"]], ["Contracts (abort on violation)", ["TaskGroup::waitForAll() on a pool worker", "A task waiting for its own handle or group", "ThreadPool::wait() waits for the WHOLE pool: not a shutdown tool"]]] },
-	"apiclient": { l: "Net::APIClient", k: "primary", fail: "fatal", s: "Web API client, ticket based. Requests run as a TaskGroup on the pool; responses are handed back on the main thread (dispatchCompleted()).", notifies: "RequestStarted, ResponseReceived, RequestsFinished (Core does not observe them)", code: [["src/Net/APIClient.cpp", "APIClient"]] },
-	"netmanager": { l: "Net::Manager", k: "primary", fail: "fatal", s: "HTTPS download service: TLS trust store, URL-keyed disk cache under a budget, peer tokens. Transfers are a TaskGroup on the pool; events are dispatched on the main thread.", notifies: "DownloadingStarted, FileDownloaded, DownloadingFinished, Progress (observed by Core, nothing done)", code: [["src/Net/Manager.cpp", "Manager::onInitialize()"], ["src/Net/Manager.cpp", "Manager::dispatchCompleted()"]],
+	"apiclient": { l: "Net::APIClient", k: "primary", fail: "fatal", s: "Web API client, ticket based. Requests run as a TaskGroup on the pool; responses are handed back on the main thread (dispatchCompleted()). cancel() closes the connection at once. At the shutdown the calls already issued get 2 s, then are interrupted.", notifies: "RequestStarted, ResponseReceived, RequestsFinished (Core does not observe them)", code: [["src/Net/APIClient.cpp", "APIClient"]] },
+	"netmanager": { l: "Net::Manager", k: "primary", fail: "fatal", s: "HTTPS download service: TLS trust store, URL-keyed disk cache under a budget, peer tokens. Transfers are a TaskGroup on the pool, interrupted at the shutdown; events are dispatched on the main thread.", notifies: "DownloadingStarted, FileDownloaded, DownloadingFinished, Progress (observed by Core, nothing done)", code: [["src/Net/Manager.cpp", "Manager::onInitialize()"], ["src/Net/Manager.cpp", "Manager::dispatchCompleted()"]],
 		inside: [["Net", ["Manager: downloads, cache index", "APIClient: REST requests", "TCPClient / TCPServer (asio), UDPClient", "SerialPort, WiFiScanner, NetworkInterfaces"]]] },
 	"console": { l: "Console::Controller", k: "coreprimary", fail: "fatal", owns: ["t-remote", "t-mcp"], s: "Typed console commands on every ControllableTrait object. Network commands are queued and executed on the main thread by poll(), once per main-loop cycle.", notifies: "Exit → stop(); HardExit → std::terminate(); StateCommandExecuted (a command or an MCP tool that is not read-only) → requestRedraw()", code: [["src/Console/Controller.cpp", "Controller::onInitialize()"], ["src/Console/Controller.cpp", "Controller::poll()"]], docs: ["ai-runtime-control.md"],
 		inside: [["Commands", ["Registry of ControllableTrait objects", "Command, CommandSignature, Parameter, Argument, CommandResult", "Expression: the parsed command line", "JSON scene handler (given by Core to Scenes::Manager)"]], ["Transports", ["RemoteListener: TCP (asio), its own network thread, per-client queue cap", "RemoteProtocol", "MCP::Server: HTTP /mcp on a base HTTPServer thread; requests answered from poll()", "MCP::Protocol: every typed command is an MCP tool"]]] },
@@ -490,9 +490,8 @@ const EVENTS = [
 	["dtor", "e", "t-mcp", "MCP server stopped and joined"],
 	["dtor", "e", "t-remote", "TCP listener stopped and joined"],
 	["dtor", "e", "console", "Console::Controller: every object detached"],
-	["dtor", "m", "threadpool", "ThreadPool::wait() (see Open points)"],
-	["dtor", "e", "netmanager", "Net::Manager: transfers stopped, cache index written"],
-	["dtor", "e", "apiclient", "APIClient: requests stopped"],
+	["dtor", "e", "netmanager", "Net::Manager: transfers interrupted, cache index written"],
+	["dtor", "e", "apiclient", "APIClient: 2 s for the calls already issued, then interrupted"],
 	["dtor", "e", "systeminfo", "SystemInfo"],
 	["dtor", "e", "settings", "Settings: written when autosave is on"],
 	["dtor", "e", "filesystem", "FileSystem"],
@@ -554,11 +553,11 @@ const STATIONS = [
 	["s-m1", "main", 1040, "proceedStop()", ["t-main"], "ExecutionStopping, rush stopped, m_loopsStop.request_stop(), loop flag lowered, ExecutionStopped."],
 	["s-m2", "main", 1120, "join render · logic", ["t-main", "t-render", "t-logic"], "ExitingMainLoop; the rendering thread is joined first, then the logic thread."],
 	["s-m3", "main", 1200, "terminate()", ["t-main", "resources", "renderer", "audio", "scenes", "userservices"], "Resources' jobs first; user, then secondary services in reverse; resources unloaded after each."],
-	["s-m4", "main", 1285, "~Core()", ["t-main", "console", "threadpool", "settings"], "Core's primary list, then PrimaryServices (pool wait, services in reverse), then the log file."],
+	["s-m4", "main", 1285, "~Core()", ["t-main", "console", "threadpool", "settings"], "Core's primary list, then PrimaryServices (services in reverse: downloads interrupted, then up to 2 s for the API calls already issued), then the log file."],
 	["s-l1", "logic", 1060, "stop token → exits", ["t-logic"], "The cycle in flight finishes; the loop sees the token."],
 	["s-r1", "render", 1060, "stop token → waitIdle", ["t-render", "renderer"], "Ends with device waitIdle and the pipeline / program statistics."],
 	["s-p1", "pool", 1200, "jobs stopped by owners", ["threadpool", "resources"], "Each owner's TaskGroup / TaskHandle: requestStop, then waitForAll."],
-	["s-p2", "pool", 1290, "wait() · destroyed", ["threadpool"], "PrimaryServices::Impl::terminate() then ~PrimaryServices."],
+	["s-p2", "pool", 1290, "network ended · destroyed", ["threadpool", "netmanager", "apiclient"], "The two network services stop their own jobs in PrimaryServices::Impl::terminate(); ~PrimaryServices destroys the pool, which first runs any task nobody owns."],
 	["s-o1", "own", 1200, "joined by owners", ["t-mixer", "t-arec", "t-notifier", "t-encoder", "t-pcache", "t-shaderwatch"], "Each service's onTerminate() stops and joins what it started."],
 	["s-o2", "own", 1290, "TracerLogger last", ["t-tracer", "t-mcp", "t-remote"], "Console threads in ~Core(), the logger in ~PrimaryServices."]
 ];
@@ -647,7 +646,6 @@ const HOOKS = [
 ];
 
 const NOTES = [
-	["note", "PrimaryServices still drains the thread pool", "PrimaryServices::Impl::terminate() calls m_threadPool->wait() before releasing the primary services, while docs/subsystems/source-tree/09-shutdown-sequence.md says the shutdown no longer calls ThreadPool::wait(). Every job owner is gone at that point, so it should return at once. Keep it (a last guard) or remove it (it hides an owner that forgot its jobs): an owner decision."],
 	["note", "Resources holds references to two later services", "Resources::Manager (primary, started at the base level) is constructed with references to Graphics::Renderer and Audio::Manager (secondary, started later, terminated earlier), and the Renderer holds one back to Resources. That is why terminate() stops the resource jobs first and unloads resources after every secondary service. The architecture graph draws these back-references in amber."],
 	["note", "Physics::Manager's compute context has no consumer found", "It sets up a compute device, transfer and layout sub-services, but the simulation is scene-side on the logic thread. Scaffolding for a GPU physics path, or dead weight: to confirm."],
 	["note", "Network commands wait for the main-loop timeout", "Nothing wakes the main loop when a TCP or MCP command arrives: it waits for the next cycle, at most one main-loop period (10 ms at 100 Hz), paused or not. Measured answers: 3 to 25 ms."],

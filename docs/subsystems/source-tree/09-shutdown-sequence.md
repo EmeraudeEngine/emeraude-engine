@@ -61,7 +61,16 @@ controller detaches every registered object, console `11-critical-points.md`).
 
 1. A safety net (decision D3-a): a path that left user or secondary services registered calls `terminate()` here,
    before the primary services they depend on. A normal run has emptied both lists: nothing happens.
-2. The primary services, in reverse order of their start, then `PrimaryServices::terminate()`.
+2. The primary services, in reverse order of their start, then `PrimaryServices::terminate()`. There the network
+   services end what is still on the wire (owner decisions 2026-12-24):
+   - `Net::Manager` first: a download in progress is interrupted at once (its partial file removed), a queued one
+     dropped — it is a cache, the next run fetches again. The cache index is written.
+   - `Net::APIClient` next: the calls already issued, the queued ones included, get `ShutdownGracePeriod` (2 s) to
+     finish — a report posted just before quitting still leaves — then the running ones are interrupted and the queued
+     ones dropped, with ONE warning line that counts them. Nothing pending, no wait. The same two steps as Unreal
+     Engine's HTTP flush at shutdown (a soft limit, then the requests are cancelled).
+   - ⚠️ What a stop cannot end: a name resolution in flight (`getaddrinfo()`), held until the system resolver answers
+     or gives up (glibc: 5 s × 2 by default).
 
 ## `ThreadPool::wait()` is not a shutdown tool
 
@@ -69,6 +78,11 @@ It waits until the WHOLE pool is idle — every owner's tasks, not the caller's 
 `ThreadPool.hpp`) lists its limits: it may return while other threads keep enqueuing, and called from a pool task it
 deadlocks once the pool is saturated. That is why the shutdown no longer calls it: an object waits for ITS work through
 its `TaskHandle` / `TaskGroup` (`waitForAll()`), which neither sees nor waits for anyone else's.
+
+`PrimaryServices::Impl::terminate()` still called it until 2026-12-24, before its services could stop anything: the whole
+network queue ran to its end first, 64 of 96 API calls being SENT after the quit request (22 s, § Measured). A task
+nobody owns (a raw `ThreadPool::enqueue()`) is still run: the pool's destructor finishes its queue, in
+`~PrimaryServices`, after `Net::Manager` and `Net::APIClient` are destroyed — such a task must touch neither.
 
 ⚠️ A handle that waits in its owner's DESTRUCTOR is not enough when the job uses something that dies before the owner: the renderer's
 members are destroyed after the device (2026-12-23, the capture's writer). Such a job is ended in `onTerminate()`.
@@ -78,5 +92,6 @@ members are destroyed after the device (2026-12-23, the capture's writer). Such 
 Shutdown request → "Core level terminated", Release, 2026-10-16/17: 0.25-0.65 s on the bench demos (Linux, macOS),
 0.8-1.6 s on Windows (CEF's own `CefShutdown()` included); a signal at the beginning of a load, nine scenes: 0.5 to
 24.4 s, the load included (`docs/rundb/2026-12-22-rtx-3070-ti-termination-signal-during-startup.md`); `terrain` 1.7 s (its scene destruction); a run in on-demand
-mode stopped while the rendering thread sleeps: 0.74 s (Linux). A quit right after a software rush waits for its
+mode stopped while the rendering thread sleeps: 0.74 s (Linux). With network exchanges in flight, before and after
+2026-12-24: `docs/rundb/2026-12-24-rtx-3070-ti-quit-with-network-exchanges.md`. A quit right after a software rush waits for its
 encode (12.7 s measured on an Apple M6).

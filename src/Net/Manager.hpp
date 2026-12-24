@@ -36,9 +36,11 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 /* Local inclusions for inheritances. */
@@ -47,16 +49,24 @@
 #include "Console/ControllableTrait.hpp"
 
 /* Local inclusions for usages. */
-#include "DownloadItem.hpp"
+#include "DownloadItem.hpp" // IWYU pragma: keep (m_items holds the items by value: a complete type)
+#include "Hash/FNV1a.hpp"
 #include "Mutex.hpp"
-#include "Network/URI.hpp"
+#include "Net/Types.hpp"
+#include "Network/HTTPSClient.hpp"
 #include "ThreadPool.hpp"
+#include "ThreadSafety.hpp"
 
 /* Forward declarations. */
 namespace EmEn
 {
 	class FileSystem;
 	class Settings;
+
+	namespace Base::Network
+	{
+		class URI;
+	}
 }
 
 namespace EmEn::Net
@@ -332,8 +342,9 @@ namespace EmEn::Net
 			/**
 			 * @brief Worker body: fetches one ticket and records the outcome.
 			 * @param ticket The ticket.
+			 * @param stopToken The token of the manager's transfers: its stop interrupts the transfer.
 			 */
-			void performDownload (int ticket) noexcept;
+			void performDownload (int ticket, const std::stop_token & stopToken) noexcept;
 
 			/**
 			 * @brief Drops the least recently used cached files until the budget is met.

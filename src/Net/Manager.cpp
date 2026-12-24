@@ -208,8 +208,7 @@ namespace EmEn::Net
 	bool
 	Manager::onTerminate () noexcept
 	{
-		/* ⚠️ ThreadPool::wait() does not prevent a concurrent enqueue, and the other services
-		 * terminate inside that window: a download() landing here would hand a worker a client
+		/* ⚠️ A pool job of another owner may still be running: a download() landing here would hand a worker a client
 		 * that is about to be destroyed. From now on every request is refused. */
 		{
 			const Base::MutexLock lock{m_itemsAccess};
@@ -217,9 +216,10 @@ namespace EmEn::Net
 			m_shuttingDown = true;
 		}
 
-		/* NOTE: The manager owns its transfers (m_transfers): the running ones finish (a transfer in progress is not
-		 * interrupted), the queued ones are discarded. Their tickets stay non-terminal: nothing waits for them any more,
-		 * the resource containers stopped first (Core::terminate()). Main thread. */
+		/* NOTE: The manager owns its transfers (m_transfers): the running ones are interrupted (their partial file removed),
+		 * the queued ones dropped — a cache the next run fills again (owner decision 2026-12-24). Their tickets stay
+		 * non-terminal: nothing waits for them any more, the resource containers stopped first (Core::terminate()).
+		 * Main thread. */
 		m_transfers.requestStop();
 		m_transfers.waitForAll();
 
@@ -718,7 +718,7 @@ namespace EmEn::Net
 		/* ⚠️ A refusal (the pool or the manager stopping) must fail the ticket: ignoring it left the ticket Transferring
 		 * forever and the resource waiting on it never reached a terminal state. `this` is safe: the manager owns the
 		 * transfer (m_transfers). */
-		if ( !threadPool->submit(m_transfers, [this, ticket] (const std::stop_token &) { this->performDownload(ticket); }) )
+		if ( !threadPool->submit(m_transfers, [this, ticket] (const std::stop_token & stopToken) { this->performDownload(ticket, stopToken); }) )
 		{
 			TraceError{ClassId} << "The thread pool refused the task, '" << url.redacted() << "' fails.";
 
@@ -738,7 +738,7 @@ namespace EmEn::Net
 	}
 
 	void
-	Manager::performDownload (int ticket) noexcept
+	Manager::performDownload (int ticket, const std::stop_token & stopToken) noexcept
 	{
 		Network::URI url;
 		std::filesystem::path filepath;
@@ -795,6 +795,7 @@ namespace EmEn::Net
 
 		Network::DownloadReport report;
 		Network::HTTPRequestOptions requestOptions;
+		requestOptions.stopToken = stopToken;
 
 		{
 			const Base::MutexLock lock{m_peersAccess};
@@ -826,6 +827,10 @@ namespace EmEn::Net
 
 				success = false;
 			}
+		}
+		else if ( report.outcome == Network::DownloadOutcome::Cancelled )
+		{
+			TraceInfo{ClassId} << "Download of '" << url.redacted() << "' (ticket #" << ticket << ") interrupted: the service is stopping.";
 		}
 		else
 		{
@@ -923,6 +928,8 @@ namespace EmEn::Net
 			if ( m_indexDirty )
 			{
 				indexContent = this->serializeCacheIndex();
+				/* Cleared with the copy, never after the write: a download completing meanwhile raises it again. */
+				m_indexDirty = false;
 			}
 		}
 
@@ -935,15 +942,13 @@ namespace EmEn::Net
 		 * does real disk I/O — holding the mutex made a worker wait on a frame's write. */
 		if ( !indexContent.empty() )
 		{
-			if ( this->writeCacheIndex(indexContent) )
-			{
-				const Base::MutexLock lock{m_itemsAccess};
-
-				m_indexDirty = false;
-			}
-			else
+			if ( !this->writeCacheIndex(indexContent) )
 			{
 				TraceError{ClassId} << "Unable to write the download cache index.";
+
+				const Base::MutexLock lock{m_itemsAccess};
+
+				m_indexDirty = true;
 			}
 		}
 

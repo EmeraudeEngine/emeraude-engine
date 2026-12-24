@@ -204,6 +204,10 @@ directory holding it wins, as for a local load. Every refusal is a 404 (a traver
   directory fetch takes the siblings).
 - One peer only (`Core/Resources/Peer/URL`).
 - The index is merged once, at start-up: a resource the peer gains later needs a restart.
+- `PeerStore::fetch()` and the two jobs of `SharingServer` go to the pool through a raw `ThreadPool::enqueue()`, with a
+  flag or a count of their own that the destructor waits for. A job still QUEUED at that moment is therefore waited for
+  behind everything queued before it, where a `TaskHandle` / `TaskGroup` would drop it (read in the code on 2026-12-24,
+  never met: the resource jobs are stopped first, which empties the queue). To convert with the next change here.
 
 ## Validated on the three OS (2026-11-15: the stop token, the polled digest)
 
