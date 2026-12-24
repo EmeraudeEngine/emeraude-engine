@@ -1413,6 +1413,12 @@ namespace EmEn::Vulkan
 
 				Tracer::info(ClassId, "Ray tracing extensions detected and enabled (VK_KHR_acceleration_structure + VK_KHR_ray_query).");
 			}
+			else if ( physicalDevice->hasBrokenAccelerationStructureBuild() )
+			{
+				TraceWarning{ClassId} <<
+					"Ray tracing is turned off on '" << physicalDevice->deviceName() << "': its driver (Mesa " << physicalDevice->DriverVersionString() << ") "
+					"writes out of bounds when it builds an acceleration structure. Mesa 26.3 fixes it.";
+			}
 			else
 			{
 				Tracer::info(ClassId, "Ray tracing not supported by this device.");

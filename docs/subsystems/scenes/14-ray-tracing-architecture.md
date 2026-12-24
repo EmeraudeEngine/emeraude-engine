@@ -1,6 +1,9 @@
 ## Ray Tracing Architecture (SceneMetaData)
 
 `SceneMetaData` manages all scene-level RT resources. It is inert when the device lacks RT support.
+A device that advertises ray tracing can still be refused it: Mesa's software device with 4 lanes, versions 25.1 to 26.2
+(`PhysicalDevice::hasBrokenAccelerationStructureBuild()`, `docs/caution-points.md` § *writes out of bounds when it builds an
+acceleration structure with 4 lanes*, 2026-12-24).
 
 ### The session, the frame, the effect family (2026-11-15, owner decisions)
 

@@ -6989,6 +6989,11 @@ After: 0 `WL:` line, no close request, a start in 9 s with the validation ON and
 
 ### The software device (llvmpipe, Mesa 25.0.7) gives a ray-query hit the identity of another instance — a driver limit (2026-11-16)
 
+> **2026-12-24: not seen with Mesa 26.** With 256-bit vectors and the two traced effects ON, `global-illumination` runs 30 s and
+> shuts down cleanly on 26.2.8 and on 26.3.3, `light-and-shadow-debug` (50 s) and `sponza` (67 s) on 26.3.3; the same day, the same three
+> scenes die on 25.0.7. One run each: before dropping the two keys of the recipe below on a Mesa 26, repeat it.
+> ⚠️ A device of 4 lanes on Mesa 25.1 to 26.2 never traces at all: next section.
+>
 > **Symptom.** A ray-traced scene on the Mesa software device (`llvmpipe (LLVM 19.1.7, 256 bits)`, Mesa 25.0.7,
 > `libvulkan_lvp.so`) dies by SIGSEGV within seconds, in a `llvmpipe-N` rasterizer thread, inside the driver's generated
 > shader code (a `vpgatherqd`, no symbol), 0 VUID before it. After the start line: `animation-debug` 0.8 s,
@@ -7042,6 +7047,37 @@ After: 0 `WL:` line, no close request, a start in 9 s with the validation ON and
 > a clean engine exit, `sponza` dies.
 > What only those effects execute stays out of a sanitizer's reach on a machine whose hardware driver does not
 > survive the sanitizer.
+
+### The software device (llvmpipe, Mesa 25.1 to 26.2) writes out of bounds when it builds an acceleration structure with 4 lanes — ray tracing is turned off there (2026-12-24)
+
+> **Symptom.** On Linux arm64 the engine died of a SIGSEGV a few seconds after its start on `llvmpipe (LLVM 19.1.7, 128 bits)`
+> (Mesa 26.2.8), in the driver's generated code, on the store of one float; 0 VUID before it; last line `The resource 'OverlayQuad'
+> (IndexedVertexResource) has no more dependency to wait for loading !`. Seen first on a Raspberry Pi 5, whose own GPU the engine refuses
+> (`The physical device 'V3D 7.1.10.2' is missing 'descriptorIndexing' feature !`; it also leaves 26 of the 55 Vulkan 1.0 features
+> unadvertised), so that llvmpipe is the only device left.
+>
+> **Mechanism: Mesa, not the engine.** The driver sorts the leaves of an acceleration structure with a radix sort compiled for 8 lanes
+> (`lvp_radix_sort_config`, `subgroup_size_log2 = 3`, in `lvp_acceleration_structure.c`), whatever the device has: 8 with 256-bit vectors
+> (AVX2), 4 with 128-bit ones (every arm64 processor). With 4, the scatter pass writes at wrong addresses. In Mesa 25.1.0-rc1 to 26.2.8;
+> absent from 25.0.7; Mesa 26.3.0 replaced that sort. No upstream report is needed.
+>
+> **Proof** (run `docs/rundb/2026-12-24-multi-llvmpipe-acceleration-structure-sort.md`): a standalone Vulkan program — one acceleration
+> structure, not a line of the engine — crashes 40 times of 40 on the Raspberry Pi and 49 of 50 on x86_64 forced to 128 bits; on x86_64,
+> the same Mesa with the three values set from the real width never does (50 runs), nor does 26.3.3 (50 runs).
+>
+> **The engine's answer** (owner, 2026-12-24): `Vulkan::PhysicalDevice::hasBrokenAccelerationStructureBuild()` — the llvmpipe driver id, a
+> subgroup size other than 8, a driver version in [25.1.0, 26.3.0[ — makes `supportsRayTracing()` answer false. The ray-tracing extensions are
+> not requested, the session takes the screen-space lane, even with `LightingLane = RayTracing`, and one warning says why. Every other
+> device and every other Mesa keeps its ray tracing: the sanitizer runs on a 256-bit llvmpipe still cover the traced code.
+> Unreal Engine skips the software devices when it chooses by itself (a reply on its forum, not checked further); whether this engine
+> should is a separate decision.
+> Validated on the Raspberry Pi 5 (SIGSEGV before, 4 runs of 60 s with exit 0 after, 0 VUID) and on x86_64 (run
+> `docs/rundb/2026-12-24-multi-llvmpipe-ray-tracing-guard-validation.md`).
+>
+> **To reproduce an arm64 llvmpipe on x86_64**: `VK_DRIVER_FILES=<lvp_icd.json>` + `LP_NATIVE_VECTOR_WIDTH=128`. ⚠️ Also set
+> `LP_NUM_THREADS=2`: with 32 rasterizer threads the defective build passes now and then, and one launch proves nothing.
+> ⚠️ Not `LP_NATIVE_VECTOR_WIDTH=512`: on a processor without AVX-512 the engine dies within a second on 26.2.8, ray tracing off included (not
+> analysed). The driver never takes more than 256 bits by itself (`lp_bld_init_common.c`), so no user meets it.
 
 ### Fixed: a buffer-less commit of the window surface from the main thread raced the driver's present — Wayland explicit sync (2026-11-13)
 

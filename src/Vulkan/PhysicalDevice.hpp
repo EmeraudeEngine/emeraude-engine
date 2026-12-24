@@ -32,6 +32,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -362,7 +363,33 @@ namespace EmEn::Vulkan
 			}
 
 			/**
-			 * @brief Returns whether the physical device supports hardware ray tracing (ray query + acceleration structures).
+			 * @brief Returns whether this device writes out of bounds when it builds an acceleration structure: Mesa's software
+			 * device (llvmpipe) from 25.1 to 26.2, when its vectors do not hold 8 values (every arm64 processor: 4).
+			 * @note Its sort of the acceleration structure's leaves is written for 8 lanes (`lvp_radix_sort_config`), whatever
+			 * the device has: the process dies on a SIGSEGV at the first build, without a validation message. Mesa 26.3
+			 * replaced that sort. Measured on arm64 and on x86_64 (docs/caution-points.md, 2026-12-24).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			hasBrokenAccelerationStructureBuild () const noexcept
+			{
+				constexpr Base::Version FirstBrokenVersion{25, 1, 0};
+				constexpr Base::Version FirstFixedVersion{26, 3, 0};
+				constexpr uint32_t SortLaneCount{8};
+
+				const auto driverVersion = this->DriverVersion();
+
+				return m_propertiesVK12.driverID == VK_DRIVER_ID_MESA_LLVMPIPE
+					&& m_propertiesVK11.subgroupSize != SortLaneCount
+					&& driverVersion >= FirstBrokenVersion
+					&& driverVersion < FirstFixedVersion;
+			}
+
+			/**
+			 * @brief Returns whether the physical device supports ray tracing (ray query + acceleration structures) and can be
+			 * trusted with it.
+			 * @see hasBrokenAccelerationStructureBuild()
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -370,7 +397,8 @@ namespace EmEn::Vulkan
 			supportsRayTracing () const noexcept
 			{
 				return m_accelerationStructureFeatures.accelerationStructure == VK_TRUE
-					&& m_rayQueryFeatures.rayQuery == VK_TRUE;
+					&& m_rayQueryFeatures.rayQuery == VK_TRUE
+					&& !this->hasBrokenAccelerationStructureBuild();
 			}
 
 			/**
