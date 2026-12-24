@@ -426,7 +426,9 @@ records what ITS OWN preparation succeeded for — `m_readyTargets` for the rend
 `m_shadowReadyTargets` for the shadow programs (`isReadyToCastShadows()`'s first success) — as (target, render pass
 handle, **program cache generation**). The generation (`Renderable::Abstract::programCacheGeneration()`, an atomic bumped
 by `clearProgramCache()` / `clearAllProgramCaches()`, never by an addition) is read BEFORE the preparation, so a removal
-during it prepares again. `isReadyToRender()` and the shadow fast path compare the three: no lock, no key, no cache
+during it prepares again. Since 2026-12-24 a fourth number is part of it, `Material::ShaderReloader::generation()`: it changes when
+an edited material file is taken ([topic 46](46-materials-written-in-a-file.md)). `isReadyToRender()` and the shadow fast path
+compare them: no lock, no key, no cache
 lookup (they took the cache's shared lock and walked the target's programs, or built a key with a `dynamic_cast` and a
 layout hash per layer, for every instance of every list of every frame). Two more per-draw costs went the same way:
 `DescriptorSetLayout::getHash()` is computed once at creation (the bindings cannot change after it), and the instance

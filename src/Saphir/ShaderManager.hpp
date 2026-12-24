@@ -261,6 +261,19 @@ namespace EmEn::Saphir
 			std::shared_ptr< Vulkan::ShaderModule > getShaderModuleFromSourceCode (const std::shared_ptr< Vulkan::Device > & device, const std::string & shaderName, ShaderType shaderType, const std::string & sourceCode) noexcept;
 
 			/**
+			 * @brief Returns whether a source code compiles. No Vulkan object is made.
+			 * @note The errors are traced, with the author's file and line. A valid binary goes to the disk cache: the same
+			 * text is not compiled at the next launch.
+			 * @note Thread-safe.
+			 * @param shaderName A reference to a string.
+			 * @param shaderType The type of shader.
+			 * @param sourceCode A reference to a string.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool compiles (const std::string & shaderName, ShaderType shaderType, const std::string & sourceCode) noexcept;
+
+			/**
 			 * @brief Returns shader modules corresponding to a program.
 			 * @note If the program declares specialization constants, the fragment shader
 			 * module's boolean constants are set from Program::fragmentSpecializationConstantsBool()
@@ -292,6 +305,26 @@ namespace EmEn::Saphir
 				ShaderType type{ShaderType::VertexShader};
 				size_t sourceHash{0};
 			};
+
+			/**
+			 * @brief Returns the identity of the binary of a source that no generator made.
+			 * @param shaderName The name of the shader.
+			 * @param shaderType The type of shader.
+			 * @param sourceCode The source code.
+			 * @return BinaryKey
+			 */
+			[[nodiscard]]
+			static BinaryKey rawSourceKey (const std::string & shaderName, ShaderType shaderType, const std::string & sourceCode) noexcept;
+
+			/**
+			 * @brief Gets the binary of a source from the disk cache, or by compiling it.
+			 * @param key The identity of the binary.
+			 * @param sourceCode The source code.
+			 * @param binaryCode The binary, written.
+			 * @return bool False when it does not compile.
+			 */
+			[[nodiscard]]
+			bool buildBinaryCode (const BinaryKey & key, const std::string & sourceCode, std::vector< uint32_t > & binaryCode) noexcept;
 
 			/**
 			 * @brief Builds a shader module from the cached binary of a source, or by compiling it.

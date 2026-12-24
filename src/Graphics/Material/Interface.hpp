@@ -540,6 +540,8 @@ namespace EmEn::Graphics::Material
 			/**
 			 * @brief Returns what tells the generated GLSL of this material from the one of another with the same descriptor set
 			 * layout and the same flags.
+			 * @note Constant while a frame is drawn. A material that changes it (an edited file) does it between two frames, and
+			 * Material::ShaderReloader::generation() tells it to what was prepared before.
 			 * @note Part of the three program keys (Renderable::ProgramCacheKey, Saphir::Generator::SceneRendering and
 			 * ShadowCasting). A material whose GLSL is not entirely told by its layout and its flags MUST override it.
 			 * @return size_t 0 by default.

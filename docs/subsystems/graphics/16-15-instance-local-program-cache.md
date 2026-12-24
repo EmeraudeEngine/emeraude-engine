@@ -28,6 +28,9 @@ by `std::shared_mutex` for concurrent reads) and caches the result locally.
 **Cache invalidation:** `m_resolvedPrograms` is cleared on swap-chain recreation (render pass
 handle changes) via `invalidateProgramCache()`.
 
+An entry also holds the material's `codegenIdentity()` (2026-12-24): a material whose GLSL file was edited asks the
+`Renderable`'s map again and the entry is replaced, so an old version neither is drawn nor takes one of the 16 places.
+
 **Measured impact:** Cache lookup -83% (from 13.32% to 2.20% of CPU time).
 
 **Thread safety:** `Renderable::Abstract::m_programs` uses `std::shared_mutex` — shared lock

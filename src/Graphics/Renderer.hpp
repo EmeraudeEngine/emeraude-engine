@@ -63,6 +63,7 @@
 #include "FrameCapture.hpp"
 #include "FrameDiagnostics.hpp"
 #include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/Material/ShaderReloader.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Math/Base.hpp"
 #include "Mutex.hpp"
@@ -497,6 +498,28 @@ namespace EmEn::Graphics
 			shaderManager () const noexcept
 			{
 				return m_shaderManager;
+			}
+
+			/**
+			 * @brief Returns the reference to what gives the materials written in a file their new versions.
+			 * @return Material::ShaderReloader &
+			 */
+			[[nodiscard]]
+			Material::ShaderReloader &
+			shaderMaterialReloader () noexcept
+			{
+				return m_shaderMaterialReloader;
+			}
+
+			/**
+			 * @brief Returns the reference to what gives the materials written in a file their new versions.
+			 * @return const Material::ShaderReloader &
+			 */
+			[[nodiscard]]
+			const Material::ShaderReloader &
+			shaderMaterialReloader () const noexcept
+			{
+				return m_shaderMaterialReloader;
 			}
 
 			/**
@@ -2067,6 +2090,8 @@ namespace EmEn::Graphics
 			/* NOTE: Declared AFTER the compressor: it binds a reference to it. */
 			TextureCache m_textureCache{m_primaryServices, m_textureCompressor};
 			PostProcessor m_postProcessor{m_primaryServices, m_resourcesManager};
+			/** @brief The files of the materials written in GLSL, read again while they are drawn. */
+			Material::ShaderReloader m_shaderMaterialReloader{m_shaderManager};
 			/** @brief The session's ray tracing (the structure builder, the set layout and per-frame sets, the skinned
 			 * geometry processor, the irradiance probe volume): a sub-service started only when the device traces and
 			 * the lighting lane may need it. */

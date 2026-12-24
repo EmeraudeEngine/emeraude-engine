@@ -856,7 +856,7 @@ namespace EmEn::Saphir
 				}
 
 				return code +
-					"const vec3 " + variableName + " = mix(" + schlick + ", evalIridescence(1.0, " +
+					"const vec3 " + variableName + " = mix(" + schlick + ", emEvalIridescence(1.0, " +
 					m_surfaceIridescenceIOR + ", " + NdotVExpression + ", " + this->iridescenceThicknessExpression() + ", " + F0 + "), " +
 					m_surfaceIridescenceFactor + ");\n";
 			}
@@ -1084,7 +1084,7 @@ namespace EmEn::Saphir
 
 			/**
 			 * @brief Declares the thin-film iridescence functions (Belcour & Barla 2017, the Khronos Sample Viewer's
-			 * formulation): `evalIridescence(outsideIOR, filmIOR, cosTheta1, thicknessNm, baseF0)` and its spectral
+			 * formulation): `emEvalIridescence(outsideIOR, filmIOR, cosTheta1, thicknessNm, baseF0)` and its spectral
 			 * helper. ONE definition for the direct light and the ambient pass.
 			 * @param fragmentShader A reference to the fragment shader.
 			 */

@@ -34,7 +34,10 @@ used by the effects written in a file (lot 3, [graphics topic 48](../graphics/13
 - A file that exists but cannot be read (Windows: another process holds it without sharing) is refused once, then tried at
   every look (`WatchedFile::isUnread`) and taken when it is released.
 - The version in use stays until the new text is accepted. Compiling it away from the render thread and keeping the
-  running PROGRAM until then belongs to the user of the source (lots 3 and 4): `ShaderManager` can compile from any thread.
+  running PROGRAM until then belongs to the user of the source: `ShaderManager` can compile from any thread, and
+  `ShaderManager::compiles()` only tells whether a text does. The effects:
+  [topic 48](../graphics/13-12-post-processing-effects/48-effects-written-in-a-file.md); the materials:
+  [topic 46](../graphics/46-materials-written-in-a-file.md).
 
 ### Errors
 

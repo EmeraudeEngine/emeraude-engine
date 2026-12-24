@@ -45,6 +45,7 @@
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Material/DirtyFrameRegions.hpp"
 #include "Graphics/Material/Interface.hpp"
+#include "Graphics/Material/ShaderReloader.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/SharedUniformBuffer.hpp"
 #include "Graphics/TextureResource/Abstract.hpp"
@@ -62,7 +63,10 @@
 #include "Saphir/LightGenerator.hpp"
 #include "Saphir/Program.hpp"
 #include "Saphir/SetIndexes.hpp"
+#include "Saphir/ShaderManager.hpp"
+#include "Saphir/ShaderSource.hpp"
 #include "Saphir/ShaderSourceResource.hpp"
+#include "Saphir/Types.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
@@ -89,6 +93,20 @@ namespace EmEn::Graphics::Material
 		/* The types of parameter that are textures. */
 		constexpr std::string_view Texture2DType{"Texture2D"};
 		constexpr std::string_view NormalMapType{"NormalMap"};
+
+		/* The call of surface(), and what it finds in 's'. */
+		constexpr auto SurfaceCall{"Surface emSurface = Surface(vec3(0.5), 1.0, vec3(0.0, 0.0, 1.0), 0.5, 0.0, 1.0, vec3(0.0)); surface(emInput, emSurface);"};
+
+		/* What the engine declares beside the author's text in one program or another, and that no prefix of the engine marks:
+		 * the probe refuses an author's declaration of the same name, as the program that has it would. */
+		constexpr std::array EngineNames{
+			UniformBlock::Type::View, UniformBlock::Type::CubemapView, UniformBlock::Type::CSMView,
+			UniformBlock::Type::DirectionalLight, UniformBlock::Type::DirectionalLightCSM, UniformBlock::Type::PointLight,
+			UniformBlock::Type::SpotLight, UniformBlock::Type::LineLight,
+			"LightBlock", "DirectionWorldSpace", ShaderVariable::PositionLightSpace, EnvironmentReflection::CameraWorldPosition,
+			Uniform::ShadowMapSampler, Uniform::ShadowMapArraySampler, Uniform::ColorProjectionSampler,
+			Bindless::Textures2D, Bindless::TexturesCube, Bindless::TexturesCubeArray
+		};
 
 		constexpr std::string_view NeutralSurface{"void surface (in SurfaceInput i, inout Surface s) { }\n"};
 	}
@@ -576,12 +594,6 @@ namespace EmEn::Graphics::Material
 		});
 	}
 
-	std::string_view
-	ShaderResource::surfaceCode () const noexcept
-	{
-		return m_sourceContent != nullptr ? std::string_view{m_sourceContent->code} : NeutralSurface;
-	}
-
 	uint32_t
 	ShaderResource::blockWordCount () const noexcept
 	{
@@ -593,18 +605,6 @@ namespace EmEn::Graphics::Material
 	{
 		m_renderer = &renderer;
 
-		if ( m_source != nullptr )
-		{
-			m_sourceContent = m_source->source() != nullptr ? m_source->source()->content() : nullptr;
-
-			if ( m_sourceContent == nullptr )
-			{
-				TraceError{ClassId} << "The GLSL file of the shader material '" << this->name() << "' is not usable !";
-
-				return false;
-			}
-		}
-
 		for ( const auto & texture : m_textures )
 		{
 			if ( !texture.resource->isCreated() && !texture.resource->createTexture(renderer, stopToken) )
@@ -614,10 +614,6 @@ namespace EmEn::Graphics::Material
 				return false;
 			}
 		}
-
-		/* NOTE: The declarations hold the author's text, the parameters, the textures and the inputs. The set is not part of
-		 * the material: the key of the program tells it otherwise. */
-		m_codegenIdentity = std::hash< std::string >{}(this->declarationsGLSL(0));
 
 		const auto identifier = this->getSharedUniformBufferIdentifier();
 
@@ -635,12 +631,69 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
+		return this->createVersion(renderer);
+	}
+
+	bool
+	ShaderResource::createVersion (Renderer & renderer) noexcept
+	{
+		/* The neutral material has no file. */
+		if ( m_source == nullptr )
+		{
+			this->takeVersion(nullptr);
+
+			return true;
+		}
+
+		const auto & source = m_source->source();
+
+		if ( source == nullptr )
+		{
+			return false;
+		}
+
+		/* NOTE: The number first: a version read in between is given again, never missed. */
+		const auto revision = source->revision();
+		const auto content = source->content();
+
+		if ( content != nullptr && renderer.shaderManager().compiles(this->probeName(), ShaderType::FragmentShader, this->probeGLSL(content.get())) )
+		{
+			this->takeVersion(content);
+		}
+		else
+		{
+			TraceError{ClassId} << "The GLSL file of the shader material '" << this->name() << "' cannot be used: the material is drawn in magenta until the file is corrected !";
+
+			m_isDrawnAsError = true;
+
+			this->takeVersion(nullptr);
+		}
+
+		m_reloadRegistration = renderer.shaderMaterialReloader().add(std::static_pointer_cast< ShaderResource >(this->shared_from_this()), source, revision);
+
 		return true;
+	}
+
+	void
+	ShaderResource::takeVersion (const std::shared_ptr< const ShaderSource::Content > & content) noexcept
+	{
+		m_sourceContent = content;
+
+		if ( content != nullptr )
+		{
+			m_isDrawnAsError = false;
+		}
+
+		/* NOTE: The declarations hold the author's text, the parameters, the textures and the inputs. The set is not part of
+		 * the material: the key of the program tells it otherwise. */
+		m_codegenIdentity = std::hash< std::string >{}(this->declarationsGLSL(0, content.get()) + (m_isDrawnAsError ? "error" : ""));
 	}
 
 	void
 	ShaderResource::destroy () noexcept
 	{
+		m_reloadRegistration.reset();
+
 		/* First: no change registers the material any more. */
 		m_dirtyRegions.disarm();
 
@@ -952,7 +1005,7 @@ namespace EmEn::Graphics::Material
 	}
 
 	std::string
-	ShaderResource::declarationsGLSL (uint32_t materialSet) const noexcept
+	ShaderResource::declarationsGLSL (uint32_t materialSet, const ShaderSource::Content * content) const noexcept
 	{
 		std::string code;
 
@@ -1014,9 +1067,51 @@ namespace EmEn::Graphics::Material
 			"\t" "return emNormalMap(normalMap, uv, 1.0);" "\n"
 			"}" "\n\n";
 
-		code += this->surfaceCode();
+		code += content != nullptr ? std::string_view{content->code} : NeutralSurface;
 
 		return code;
+	}
+
+	std::string
+	ShaderResource::probeGLSL (const ShaderSource::Content * content) const noexcept
+	{
+		/* NOTE: The headers are the ones of the generated programs, so the same syntax is accepted. */
+		std::string code{"#version "};
+		code += Generator::Abstract::DefaultGLSLVersion;
+		code += ' ';
+		code += Generator::Abstract::DefaultGLSLProfile;
+		code += "\n#extension ";
+		code += GLSL::Extension::NonUniformQualifier;
+		code += " : ";
+		code += GLSL::Extension::Require;
+		code += "\n\nlayout(location = 0) out vec4 emProbeColor;\n\n";
+
+		for ( const auto * const engineName : EngineNames )
+		{
+			code += "const float ";
+			code += engineName;
+			code += " = 0.0;\n";
+		}
+
+		code += this->declarationsGLSL(0, content);
+		code += "\nvoid main ()\n{\n\tSurfaceInput emInput;\n\temInput.emReserved = 0.0;\n\t";
+		code += SurfaceCall;
+		code += "\n\temProbeColor = vec4(emSurface.albedo, emSurface.opacity);\n}\n";
+
+		return code;
+	}
+
+	std::string
+	ShaderResource::probeName () const noexcept
+	{
+		std::string name{"MaterialSurface "};
+
+		if ( m_source != nullptr )
+		{
+			name += m_source->name();
+		}
+
+		return name;
 	}
 
 	bool
@@ -1029,7 +1124,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		fragmentShader.setSuppliedCode(this->declarationsGLSL(generator.shaderProgram()->setIndex(SetType::PerModelLayer)));
+		fragmentShader.setSuppliedCode(this->declarationsGLSL(generator.shaderProgram()->setIndex(SetType::PerModelLayer), m_sourceContent.get()));
 
 		Code{fragmentShader, Location::Top} << "SurfaceInput emInput;" << Line::End << "emInput.emReserved = 0.0;";
 
@@ -1063,11 +1158,25 @@ namespace EmEn::Graphics::Material
 			Code{fragmentShader, Location::Top} << "emInput.viewDirection = normalize(" << EnvironmentReflection::CameraWorldPosition << " - " << ShaderVariable::PositionWorldSpace << ".xyz);";
 		}
 
+		Code{fragmentShader, Location::Top} << SurfaceCall;
+
+		if ( m_isDrawnAsError )
+		{
+			if ( !generator.declareViewUniformBlock(fragmentShader) )
+			{
+				return false;
+			}
+
+			/* NOTE: Divided by the pre-exposure the program applies: as visible at night as in the sun. */
+			Code{fragmentShader, Location::Top} <<
+				"emSurface.albedo = vec3(0.0);" << Line::End <<
+				"emSurface.roughness = 1.0;" << Line::End <<
+				"emSurface.emissive = vec3(1.0, 0.0, 1.0) / max(" << ViewUB(UniformBlock::Component::PreExposure, false) << ", 1.0e-9);";
+		}
+
 		/* NOTE: The results are bounded: a negative albedo or a roughness beyond 1 would spread through the history and the
 		 * bloom. */
 		Code{fragmentShader, Location::Top} <<
-			"Surface emSurface = Surface(vec3(0.5), 1.0, vec3(0.0, 0.0, 1.0), 0.5, 0.0, 1.0, vec3(0.0));" << Line::End <<
-			"surface(emInput, emSurface);" << Line::End <<
 			"const vec4 " << SurfaceAlbedo << " = vec4(max(emSurface.albedo, vec3(0.0)), 1.0);" << Line::End <<
 			"const float " << SurfaceRoughness << " = clamp(emSurface.roughness, 0.0, 1.0);" << Line::End <<
 			"const float " << SurfaceMetalness << " = clamp(emSurface.metalness, 0.0, 1.0);" << Line::End <<

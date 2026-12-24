@@ -292,10 +292,11 @@ namespace EmEn::Graphics::RenderableInstance
 			/**
 			 * @brief Returns whether this instance is ready to cast shadows.
 			 * @param renderTarget A reference to a render target smart pointer.
+			 * @param renderer A reference to the graphics renderer (the generation of the material files).
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool isReadyToCastShadows (const std::shared_ptr< RenderTarget::Abstract > & renderTarget) const noexcept;
+			bool isReadyToCastShadows (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer) const noexcept;
 
 			/**
 			 * @brief Returns whether this instance is ready for rendering into a target: ITS OWN programs were made ready
@@ -308,10 +309,11 @@ namespace EmEn::Graphics::RenderableInstance
 			 * ("There is no suitable render program …", ~30 frames per missile).
 			 * @note Render thread (the render lists, as getReadyForRender()).
 			 * @param renderTarget A reference to a render target smart pointer.
+			 * @param renderer A reference to the graphics renderer (the generation of the material files).
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget) const noexcept;
+			bool isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer) const noexcept;
 
 			/**
 			 * @brief Returns whether a rendering program of this instance could not be generated for this render target:
@@ -1882,6 +1884,8 @@ namespace EmEn::Graphics::RenderableInstance
 				Renderable::ProgramType programType{Renderable::ProgramType::Rendering};
 				RenderPassType renderPassType{RenderPassType::SimplePass};
 				uint32_t layerIndex{0};
+				/** @brief A material written in a file changes it when the file is edited: the program is another one. */
+				size_t materialCodegenIdentity{0};
 				std::shared_ptr< Saphir::Program > program;
 			};
 
@@ -1911,15 +1915,19 @@ namespace EmEn::Graphics::RenderableInstance
 				/** @brief The renderable's program cache generation read BEFORE the programs were made ready
 				 * (Renderable::Abstract::programCacheGeneration()): a removal since makes the instance prepare again. */
 				uint32_t programCacheGeneration{0};
+				/** @brief The generation of the material files then (Material::ShaderReloader::generation()): an edited file
+				 * makes the instance prepare again. */
+				uint32_t materialFileGeneration{0};
 			};
 			/** @brief A render target for which a program of this instance could not be generated, the render pass it was
-			 * tried for and the renderer's retry count then (Renderer::failedProgramsRetryCount()): another render pass or
-			 * another count lifts the refusal. The pointer is compared, never dereferenced. */
+			 * tried for, the renderer's retry count then (Renderer::failedProgramsRetryCount()) and the generation of the
+			 * material files (Material::ShaderReloader::generation()): another one of them lifts the refusal. The pointer is compared, never dereferenced. */
 			struct RefusedTarget final
 			{
 				const RenderTarget::Abstract * renderTarget{nullptr};
 				uint64_t renderPassIdentity{0};
 				uint32_t retryCount{0};
+				uint32_t materialFileGeneration{0};
 			};
 
 			/**

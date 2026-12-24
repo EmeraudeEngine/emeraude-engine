@@ -854,7 +854,7 @@ namespace EmEn::Scenes
 				}
 
 				/* The depth-only programs of THIS target are generated on first use, here, on the render thread. */
-				if ( !instance->isReadyToCastShadows(renderTarget) && (!instance->getReadyForShadowCasting(renderTarget, renderer) || !instance->isReadyToCastShadows(renderTarget)) )
+				if ( !instance->isReadyToCastShadows(renderTarget, renderer) && (!instance->getReadyForShadowCasting(renderTarget, renderer) || !instance->isReadyToCastShadows(renderTarget, renderer)) )
 				{
 					continue;
 				}
@@ -1469,7 +1469,7 @@ namespace EmEn::Scenes
 		}
 
 		/* Check whether the renderable instance is ready for shadow casting. */
-		if ( renderableInstance->isReadyToCastShadows(renderTarget) )
+		if ( renderableInstance->isReadyToCastShadows(renderTarget, m_AVConsoleManager.graphicsRenderer()) )
 		{
 			return false; // Render
 		}
@@ -1957,7 +1957,7 @@ namespace EmEn::Scenes
 		}
 
 		/* Check whether the renderable instance is ready for shadow casting. */
-		if ( renderableInstance->isReadyToRender(renderTarget) )
+		if ( renderableInstance->isReadyToRender(renderTarget, m_AVConsoleManager.graphicsRenderer()) )
 		{
 			return false; // Render
 		}
@@ -2890,7 +2890,7 @@ namespace EmEn::Scenes
 	Scene::getRenderableInstanceReadyForShadowCasting (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const std::shared_ptr< RenderTarget::Abstract > & renderTarget) const noexcept
 	{
 		/* If the object is ready to shadow cast, there is nothing more to do! */
-		if ( renderableInstance->isReadyToCastShadows(renderTarget) )
+		if ( renderableInstance->isReadyToCastShadows(renderTarget, m_AVConsoleManager.graphicsRenderer()) )
 		{
 			return true;
 		}
@@ -2929,7 +2929,7 @@ namespace EmEn::Scenes
 		}
 
 		/* If the object is ready to render, there is nothing more to do! */
-		if ( renderableInstance->isReadyToRender(renderTarget) )
+		if ( renderableInstance->isReadyToRender(renderTarget, m_AVConsoleManager.graphicsRenderer()) )
 		{
 			return true;
 		}

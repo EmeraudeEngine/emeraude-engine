@@ -44,6 +44,7 @@
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Geometry/MeshShadingSurface.hpp"
+#include "Graphics/Material/ShaderReloader.hpp"
 #include "Graphics/Renderable/SkeletalDataTrait.hpp"
 #include "Graphics/RenderableInstance/PathPoints.hpp"
 #include "Graphics/RenderableInstance/RenderContext.hpp"
@@ -776,7 +777,7 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	bool
-	Abstract::isReadyToCastShadows (const std::shared_ptr< RenderTarget::Abstract > & renderTarget) const noexcept
+	Abstract::isReadyToCastShadows (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer) const noexcept
 	{
 		if ( m_renderable == nullptr || !m_renderable->isReadyForInstantiation() )
 		{
@@ -796,10 +797,12 @@ namespace EmEn::Graphics::RenderableInstance
 
 		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 		const auto generation = m_renderable->programCacheGeneration();
+		const auto fileGeneration = renderer.shaderMaterialReloader().generation();
 
-		/* Found ready before, for this target, its render pass and the cache as it is: nothing removed since. */
-		if ( std::ranges::any_of(m_shadowReadyTargets, [&renderTarget, renderPassIdentity, generation] (const ReadyTarget & readyTarget) {
-			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassIdentity == renderPassIdentity && readyTarget.programCacheGeneration == generation;
+		/* Found ready before, for this target, its render pass, the cache and the material files as they are: nothing
+		 * removed since. */
+		if ( std::ranges::any_of(m_shadowReadyTargets, [&renderTarget, renderPassIdentity, generation, fileGeneration] (const ReadyTarget & readyTarget) {
+			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassIdentity == renderPassIdentity && readyTarget.programCacheGeneration == generation && readyTarget.materialFileGeneration == fileGeneration;
 		}) )
 		{
 			return true;
@@ -825,10 +828,11 @@ namespace EmEn::Graphics::RenderableInstance
 		{
 			readyIt->renderPassIdentity = renderPassIdentity;
 			readyIt->programCacheGeneration = generation;
+			readyIt->materialFileGeneration = fileGeneration;
 		}
 		else
 		{
-			m_shadowReadyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassIdentity = renderPassIdentity, .programCacheGeneration = generation});
+			m_shadowReadyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassIdentity = renderPassIdentity, .programCacheGeneration = generation, .materialFileGeneration = fileGeneration});
 		}
 
 		return true;
@@ -845,9 +849,10 @@ namespace EmEn::Graphics::RenderableInstance
 
 		const auto renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 		const auto retryCount = renderer.failedProgramsRetryCount();
+		const auto fileGeneration = renderer.shaderMaterialReloader().generation();
 
-		return std::ranges::any_of(refusals, [&renderTarget, renderPassIdentity, retryCount] (const RefusedTarget & refusedTarget) {
-			return refusedTarget.renderTarget == renderTarget.get() && refusedTarget.renderPassIdentity == renderPassIdentity && refusedTarget.retryCount == retryCount;
+		return std::ranges::any_of(refusals, [&renderTarget, renderPassIdentity, retryCount, fileGeneration] (const RefusedTarget & refusedTarget) {
+			return refusedTarget.renderTarget == renderTarget.get() && refusedTarget.renderPassIdentity == renderPassIdentity && refusedTarget.retryCount == retryCount && refusedTarget.materialFileGeneration == fileGeneration;
 		});
 	}
 
@@ -857,7 +862,8 @@ namespace EmEn::Graphics::RenderableInstance
 		const RefusedTarget refusal{
 			.renderTarget = renderTarget.get(),
 			.renderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity(),
-			.retryCount = renderer.failedProgramsRetryCount()
+			.retryCount = renderer.failedProgramsRetryCount(),
+			.materialFileGeneration = renderer.shaderMaterialReloader().generation()
 		};
 
 		if ( const auto refusedIt = std::ranges::find_if(refusals, [&renderTarget] (const RefusedTarget & refusedTarget) {
@@ -885,7 +891,7 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	bool
-	Abstract::isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget) const noexcept
+	Abstract::isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer) const noexcept
 	{
 		if ( m_renderable == nullptr || !m_renderable->isReadyForInstantiation() )
 		{
@@ -910,9 +916,11 @@ namespace EmEn::Graphics::RenderableInstance
 		 * rather than draw with nothing): its generation, a lock-free read — the cache lookup under its lock it replaced ran
 		 * for every instance of every frame. */
 		const auto generation = m_renderable->programCacheGeneration();
+		/* NOTE: A material written in a file gets other programs when its file is edited. */
+		const auto fileGeneration = renderer.shaderMaterialReloader().generation();
 
-		return std::ranges::any_of(m_readyTargets, [&renderTarget, renderPassIdentity, generation] (const ReadyTarget & readyTarget) {
-			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassIdentity == renderPassIdentity && readyTarget.programCacheGeneration == generation;
+		return std::ranges::any_of(m_readyTargets, [&renderTarget, renderPassIdentity, generation, fileGeneration] (const ReadyTarget & readyTarget) {
+			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassIdentity == renderPassIdentity && readyTarget.programCacheGeneration == generation && readyTarget.materialFileGeneration == fileGeneration;
 		});
 	}
 
@@ -1187,10 +1195,11 @@ namespace EmEn::Graphics::RenderableInstance
 		{
 			readyIt->renderPassIdentity = mainRenderPassIdentity;
 			readyIt->programCacheGeneration = programCacheGeneration;
+			readyIt->materialFileGeneration = renderer.shaderMaterialReloader().generation();
 		}
 		else
 		{
-			m_readyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassIdentity = mainRenderPassIdentity, .programCacheGeneration = programCacheGeneration});
+			m_readyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassIdentity = mainRenderPassIdentity, .programCacheGeneration = programCacheGeneration, .materialFileGeneration = renderer.shaderMaterialReloader().generation()});
 		}
 
 		/* NOTE: A device without the geometry stage (MoltenVK) cannot build the TBN space program: never attempted. */
@@ -1329,7 +1338,7 @@ namespace EmEn::Graphics::RenderableInstance
 		const auto renderTargetId = reinterpret_cast< uint64_t >(renderTarget.get());
 
 		/* Fast path: linear scan on the small instance-local cache. */
-		for ( const auto & entry : m_resolvedPrograms )
+		for ( auto & entry : m_resolvedPrograms )
 		{
 			if ( entry.renderTargetId == renderTargetId &&
 				entry.renderPassIdentity == cacheKey.renderPassIdentity &&
@@ -1337,6 +1346,13 @@ namespace EmEn::Graphics::RenderableInstance
 				entry.renderPassType == cacheKey.renderPassType &&
 				entry.layerIndex == cacheKey.layerIndex )
 			{
+				/* The file of the material was edited: this program draws its previous version. */
+				if ( entry.materialCodegenIdentity != cacheKey.materialCodegenIdentity )
+				{
+					entry.program = m_renderable->findCachedProgram(renderTarget, cacheKey);
+					entry.materialCodegenIdentity = cacheKey.materialCodegenIdentity;
+				}
+
 				return entry.program;
 			}
 		}
@@ -1352,6 +1368,7 @@ namespace EmEn::Graphics::RenderableInstance
 				.programType = cacheKey.programType,
 				.renderPassType = cacheKey.renderPassType,
 				.layerIndex = cacheKey.layerIndex,
+				.materialCodegenIdentity = cacheKey.materialCodegenIdentity,
 				.program = program
 			});
 		}

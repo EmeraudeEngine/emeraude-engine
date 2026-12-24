@@ -15,7 +15,7 @@
 	ENTITIES (services, sub-services, threads), DEPS, EVENTS (the ordered run), STATIONS / SYNCS (the metro), FLOWS,
 	NOTES. A change to a start or terminate order, a loop, a stop path, a thread, a lock / queue / fence between
 	threads, a dependency, or a service's structure updates that data in the same session. Code references are
-	SYMBOLS (file + function), never line numbers. Written from the code on 2026-12-23 (engine develop + working tree).
+	SYMBOLS (file + function), never line numbers. Written from the code on 2026-12-24 (engine develop + working tree).
 	The update procedure, its checker (every id, reference, file and symbol) and its screenshots: the `engine-schemas`
 	skill of projet-alpha (.claude/skills/engine-schemas/, plan sheet plans/lifecycle-map.md).
 -->
@@ -251,7 +251,7 @@
 		<h1>Emeraude Lifecycle Map</h1>
 		<p class="muted">One run of the engine, every service and thread in it, who depends on whom, who waits for whom, and
 			what each service holds inside. Pick anything in one view: it stays selected in the others and its details open
-			beside it. Written from the code on 2026-12-23; references are symbols, search them.</p>
+			beside it. Written from the code on 2026-12-24; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -301,7 +301,7 @@ const ENTITIES = {
 	"settings": { l: "Settings", k: "primary", fail: "fatal when --settings-filepath / --settings-filename names a missing file, otherwise error (defaults used)", s: "Loads settings.json, then Tracer::lateSetup() (log file, tag filter). Written back on terminate when autosave is on.", code: [["src/Settings.cpp", "Settings::onInitialize()"]] },
 	"systeminfo": { l: "SystemInfo", k: "primary", fail: "fatal", s: "OS, CPU, memory, GPU inventory.", code: [["src/PlatformSpecific/SystemInfo.cpp", "SystemInfo"]] },
 	"threadpool": { l: "ThreadPool", k: "thread", th: "pool", s: "Not a service: a shared_ptr created by PrimaryServices with hardware_concurrency() workers (a fixed count in thread-pool debug builds). Every job is owned by its submitter through a TaskGroup / TaskHandle, which stops and waits it.", code: [["src/PrimaryServices.cpp", "PrimaryServices::Impl::initialize()"], ["base:src/ThreadPool.hpp", "ThreadPool"]],
-		inside: [["Job owners", ["Resource containers (TaskGroup m_tasks)", "ResourceTrait resource jobs (reload)", "Resources::Manager local-data release pass (TaskHandle)", "MeshResource LOD job", "Net::Manager transfers (TaskGroup)", "APIClient requests (TaskGroup)", "FrameCapture writer (TaskHandle) + PNG parallelFor", "PeerStore"]], ["Contracts (abort on violation)", ["TaskGroup::waitForAll() on a pool worker", "A task waiting for its own handle or group", "ThreadPool::wait() waits for the WHOLE pool: not a shutdown tool"]]] },
+		inside: [["Job owners", ["Resource containers (TaskGroup m_tasks)", "ResourceTrait resource jobs (reload)", "Resources::Manager local-data release pass (TaskHandle)", "MeshResource LOD job", "Net::Manager transfers (TaskGroup)", "APIClient requests (TaskGroup)", "Shader effects and shader materials: the compilation of a new version of their file (TaskGroup)", "FrameCapture writer (TaskHandle) + PNG parallelFor", "PeerStore"]], ["Contracts (abort on violation)", ["TaskGroup::waitForAll() on a pool worker", "A task waiting for its own handle or group", "ThreadPool::wait() waits for the WHOLE pool: not a shutdown tool"]]] },
 	"apiclient": { l: "Net::APIClient", k: "primary", fail: "fatal", s: "Web API client, ticket based. Requests run as a TaskGroup on the pool; responses are handed back on the main thread (dispatchCompleted()).", notifies: "RequestStarted, ResponseReceived, RequestsFinished (Core does not observe them)", code: [["src/Net/APIClient.cpp", "APIClient"]] },
 	"netmanager": { l: "Net::Manager", k: "primary", fail: "fatal", s: "HTTPS download service: TLS trust store, URL-keyed disk cache under a budget, peer tokens. Transfers are a TaskGroup on the pool; events are dispatched on the main thread.", notifies: "DownloadingStarted, FileDownloaded, DownloadingFinished, Progress (observed by Core, nothing done)", code: [["src/Net/Manager.cpp", "Manager::onInitialize()"], ["src/Net/Manager.cpp", "Manager::dispatchCompleted()"]],
 		inside: [["Net", ["Manager: downloads, cache index", "APIClient: REST requests", "TCPClient / TCPServer (asio), UDPClient", "SerialPort, WiFiScanner, NetworkInterfaces"]]] },
@@ -354,7 +354,7 @@ const ENTITIES = {
 	"t-arec": { l: "Audio loopback render", k: "thread", th: "own", s: "Renders the game audio for rushes (5 ms pace); owns the rush's audio file: opens, writes, completes and closes it.", code: [["src/Audio/Recorder.cpp", "Recorder"]] },
 	"t-ainput": { l: "Audio capture", k: "thread", th: "own", opt: true, s: "Microphone voice-over, only while recording.", code: [["src/Audio/ExternalInput.cpp", "ExternalInput"]] },
 	"t-notifier": { l: "Notifier timer", k: "thread", th: "own", s: "Base::Time::TimedEvent (500 ms) expiring the on-screen notifications.", code: [["src/Notifier.cpp", "Notifier::onInitialize()"]] },
-	"t-shaderwatch": { l: "Shader file watcher", k: "thread", th: "own", opt: true, s: "Only with Core/Graphics/Shader/EnableHotReload: looks every 500 ms at the date and size of the shader files in use, and reads a changed one again. The version in use stays until the new text is accepted. Stopped and joined in ShaderManager::onTerminate().", code: [["src/Saphir/ShaderSourceWatcher.cpp", "ShaderSourceWatcher::run()"]], docs: ["subsystems/saphir/28-shader-sources-as-files.md"] }
+	"t-shaderwatch": { l: "Shader file watcher", k: "thread", th: "own", opt: true, s: "Only with Core/Graphics/Shader/EnableHotReload: looks every 500 ms at the date and size of the shader files in use, and reads a changed one again. The version in use stays until the new text compiles, checked on the pool; the rendering thread takes it between two frames. Stopped and joined in ShaderManager::onTerminate().", code: [["src/Saphir/ShaderSourceWatcher.cpp", "ShaderSourceWatcher::run()"]], docs: ["subsystems/saphir/28-shader-sources-as-files.md"] }
 };
 
 /* Constructor dependencies (Core.hpp member initializers): who holds a reference to whom. "ps" = PrimaryServices. */
@@ -463,7 +463,7 @@ const EVENTS = [
 	["terminate", "e", "t-arec", "Audio Recorder thread joined (the Recorder goes last)"],
 	["terminate", "e", "audio", "Audio::Manager: context and device closed"],
 	["terminate", "e", "physics", "Physics::Manager"],
-	["terminate", "m", "renderer", "Renderer: frame fences waited, device waitIdle, pipeline cache joined and saved", "requestShutdown() waits every frame fence → device waitIdle → a capture not taken yet is abandoned, one being written is finished (its files are written whole) → joins m_pipelineCacheRestore → savePipelineCache() → deferred destructor closed → MDI, profiler, samplers, pipelines, programs, default resources, RT objects, descriptor pool, frame scopes, swap-chain, scene target."],
+	["terminate", "m", "renderer", "Renderer: frame fences waited, device waitIdle, pipeline cache joined and saved", "requestShutdown() waits every frame fence → device waitIdle → the material files being compiled stopped and waited → a capture not taken yet is abandoned, one being written is finished (its files are written whole) → joins m_pipelineCacheRestore → savePipelineCache() → deferred destructor closed → MDI, profiler, samplers, pipelines, programs, default resources, RT objects, descriptor pool, frame scopes, swap-chain, scene target."],
 	["terminate", "e", "raytracing", "RayTracing: probes, skinning, sets, builder (started last, terminated first)"],
 	["terminate", "e", "recorder", "Recorder (joins the rushes still encoding)"],
 	["terminate", "e", "extinput", "ExternalInput"],

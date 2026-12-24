@@ -22,7 +22,8 @@
 	linked to the plans written since on 2026-12-03; the translucent sort key's open point closed on 2026-12-15; the grab-pass wait and the animated textures' per-frame slots
 	on 2026-12-15; multi-draw indirect rebuilt on the regular programs, its two open points closed, on 2026-12-16
 	(uncommitted when written); the frame rate limiter's absolute deadline on 2026-12-20; the on-demand gate during a
-	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23 (uncommitted when written).
+	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23; the edited
+	material files on 2026-12-24 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -330,7 +331,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files on 2026-12-24; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -401,8 +402,8 @@ const STAGES = {
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::beginRenderFrame()"], ["src/Graphics/Renderer.cpp", "Renderer::prepareFrameJitter()"]] },
 	upload: { l: "Upload the frame's data", sub: "views, lights, materials", phase: "prepare", gpu: false, direct: "same",
 		s: "The CPU writes this frame's region of the persistent buffers: each target's view matrices, the lights, the materials and geometries that changed, the wind. After the fence, so no frame still in flight reads what is being written.",
-		facts: ["The overlay uploads its surfaces just before the frame, through staged transfers."],
-		code: [["src/Scenes/Scene.rendering.cpp", "Scene::updateVideoMemory()"], ["src/Graphics/Renderer.cpp", "Renderer::renderFrame()"]] },
+		facts: ["The overlay uploads its surfaces just before the frame, through staged transfers.", "A material whose GLSL file was edited takes its new version here, once it compiles: the whole frame draws one version."],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::updateVideoMemory()"], ["src/Graphics/Renderer.cpp", "Renderer::renderFrame()"], ["src/Graphics/Material/ShaderReloader.cpp", "ShaderReloader::update()"]] },
 
 	sky: { l: "Physical sky", sub: "atmosphere tables, environment", phase: "offscreen", gpu: true, when: "The scene's background is a physical sky.", direct: "same", plan: "The physical sky",
 		s: "The sky's precomputation for this frame, in its own command buffer: the atmosphere's tables, the aerial perspective volume, the environment the image-based lighting reads. First, because the probes below draw the sky too.",

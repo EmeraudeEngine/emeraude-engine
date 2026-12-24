@@ -176,7 +176,7 @@ IOR (weighted by `KHR_materials_specular`'s factor when present). **Never write 
 an ambient branch again.**
 
 ⚠️ **Iridescence REPLACES the Fresnel term, it is not layered on top** — the thin film *is* the
-reflectance of the interface. Hence `mix(schlick, evalIridescence(...), iridescenceFactor)`.
+reflectance of the interface. Hence `mix(schlick, emEvalIridescence(...), iridescenceFactor)`.
 
 ⚠️ The term is now a **vec3** everywhere (a film is per-wavelength), so the complements are
 `vec3(1.0) - F`, not `1.0 - F`. `mix(vec3, vec3, vec3)` is valid GLSL and carries the film per

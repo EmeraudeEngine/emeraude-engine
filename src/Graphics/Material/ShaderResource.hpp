@@ -112,13 +112,15 @@ namespace EmEn::Graphics::Material
 	 * { "Parent": "WetRock", "Parameters": { "Wetness": 0.9 } }
 	 * @endcode
 	 *
-	 * @note Opaque. The text of the GLSL file is the one of the creation.
+	 * @note Opaque. The GLSL file can be edited while the material is drawn (ShaderReloader). A file that does not compile at
+	 * the load gives a magenta material.
 	 * @see docs/subsystems/graphics (materials written in a file)
 	 * @extends EmEn::Graphics::Material::Interface The material contract.
 	 */
 	class EMEN_LEAN_API ShaderResource final : public Interface
 	{
 		friend class Resources::Container< ShaderResource >;
+		friend class ShaderReloader;
 
 		using ResourceTrait::load;
 
@@ -237,6 +239,18 @@ namespace EmEn::Graphics::Material
 			 */
 			[[nodiscard]]
 			std::optional< ShaderValue > parameter (std::string_view name) const noexcept;
+
+			/**
+			 * @brief Returns whether the material is drawn in magenta: no version of its file compiled yet.
+			 * @note Render thread.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isDrawnAsError () const noexcept
+			{
+				return m_isDrawnAsError;
+			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::updateVideoMemory() */
 			bool updateVideoMemory (uint32_t frameIndex) noexcept override;
@@ -498,9 +512,37 @@ namespace EmEn::Graphics::Material
 				return (m_requirements & static_cast< uint8_t >(requirement)) != 0U;
 			}
 
-			/** @brief Returns the text of the GLSL file, or the one of the neutral material. */
+			/**
+			 * @brief Returns a whole fragment shader that does nothing but call surface(): the text of a version compiles in the
+			 * programs of the material when it compiles in this one.
+			 * @note Constant once the resource is loaded, for one version.
+			 * @param content The version. The neutral surface when it is null.
+			 * @return std::string
+			 */
 			[[nodiscard]]
-			std::string_view surfaceCode () const noexcept;
+			std::string probeGLSL (const Saphir::ShaderSource::Content * content) const noexcept;
+
+			/**
+			 * @brief Returns the name of the shader of probeGLSL(), for the messages: it holds the one of the file.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			std::string probeName () const noexcept;
+
+			/**
+			 * @brief Draws with a version of the file.
+			 * @note Render thread between two frames, or the creation.
+			 * @param content A version that compiles, or nullptr for the magenta material.
+			 */
+			void takeVersion (const std::shared_ptr< const Saphir::ShaderSource::Content > & content) noexcept;
+
+			/**
+			 * @brief Reads the first version of the file, and follows the next ones.
+			 * @param renderer A reference to the graphics renderer.
+			 * @return bool False when the material names no usable resource.
+			 */
+			[[nodiscard]]
+			bool createVersion (Renderer & renderer) noexcept;
 
 			/** @brief Returns the bytes of the uniform block, as 32-bit words: a multiple of four, never 0. */
 			[[nodiscard]]
@@ -508,7 +550,7 @@ namespace EmEn::Graphics::Material
 
 			/** @brief Returns everything put before main(): the parameters, the structures, the helpers, then the author's text. */
 			[[nodiscard]]
-			std::string declarationsGLSL (uint32_t materialSet) const noexcept;
+			std::string declarationsGLSL (uint32_t materialSet, const Saphir::ShaderSource::Content * content) const noexcept;
 
 			/** @brief Writes a value in the block. */
 			void writeValue (const ShaderParameter & parameter, const ShaderValue & value) noexcept EMEN_REQUIRES(m_valuesAccess);
@@ -521,7 +563,8 @@ namespace EmEn::Graphics::Material
 			void requestFlush () noexcept;
 
 			std::shared_ptr< Saphir::ShaderSourceResource > m_source;
-			std::shared_ptr< const Saphir::ShaderSource::Content > m_sourceContent; ///< The version of the creation.
+			std::shared_ptr< const Saphir::ShaderSource::Content > m_sourceContent; ///< The version drawn. Null: the neutral surface.
+			Base::ScopedRegistration m_reloadRegistration; ///< Its end stops following the file.
 			ShaderParameterList m_parameters;
 			std::vector< TextureParameter > m_textures;
 			Physics::PhysicalMaterial m_physicalMaterial;
@@ -538,6 +581,7 @@ namespace EmEn::Graphics::Material
 			size_t m_codegenIdentity{0};
 			uint32_t m_sharedUBOIndex{0};
 			uint8_t m_requirements{0}; ///< Requirement bits.
+			bool m_isDrawnAsError{false};
 	};
 }
 

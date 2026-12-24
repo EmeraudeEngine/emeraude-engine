@@ -1094,6 +1094,9 @@ namespace EmEn::Graphics
 			this->requestShutdown();
 		}
 
+		/* The compilations use the shader manager, a sub-service stopped below. */
+		m_shaderMaterialReloader.stop();
+
 		/* NOTE: From here, a destruction behind a pending upload waits for it in place: the queue is flushed below. */
 		m_device->setDeferredDestructor(nullptr);
 
@@ -2236,6 +2239,8 @@ namespace EmEn::Graphics
 			/* Materials whose dynamic properties changed: the region of THIS frame in flight, after its fence
 			 * (the other regions may still be read by the frames in flight). */
 			this->flushMaterialVideoMemoryUpdates();
+			/* The edited files of the materials: before the first pass, so that a frame draws one version. */
+			m_shaderMaterialReloader.update(m_primaryServices.threadPool().get());
 			this->flushGeometryVideoMemoryUpdates();
 			this->updateSurfaceGeometries(scene->frameReadStateIndex());
 

@@ -63,8 +63,8 @@ Stretches specular highlights along a direction (brushed metal, hair, vinyl reco
 | `anisotropyRotation` | 30 | 0-1 | Direction rotation (maps to 0-2π) |
 
 **BRDF functions (compile-time conditional):**
-- `distributionGGXAniso(T, B, N, H, at, ab)` — Anisotropic GGX NDF
-- `visibilityAniso(T, B, N, V, L, at, ab)` — Smith height-correlated anisotropic visibility (Heitz 2014)
+- `emDistributionGGXAniso(T, B, N, H, at, ab)` — Anisotropic GGX NDF
+- `emVisibilityAniso(T, B, N, V, L, at, ab)` — Smith height-correlated anisotropic visibility (Heitz 2014)
 
 **Key implementation details:**
 - **Roughness squaring**: `alphaRoughness = roughness²`, then **`at = mix(alphaRoughness, 1.0, aniso²)`, `ab = clamp(alphaRoughness, 0.001, 1.0)`** — `KHR_materials_anisotropy`'s own formula, verbatim from the extension's implementation notes and the Khronos Sample Renderer's `brdf.glsl`, which agree word for word. It widens ONE axis toward the isotropic ceiling instead of scaling both apart.

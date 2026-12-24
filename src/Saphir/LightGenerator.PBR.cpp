@@ -43,7 +43,6 @@
 #include "Graphics/Effects/Shared/SeaCausticsGLSL.hpp"
 #include "Graphics/OceanWaves.hpp"
 #include "Graphics/Types.hpp"
-#include "Math/Base.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Declaration/Types.hpp"
@@ -56,7 +55,6 @@
 namespace EmEn::Saphir
 {
 	using namespace Base;
-	using namespace Base::Math;
 	using namespace Base::PixelFactory;
 	using namespace Graphics;
 	using namespace Saphir::Keys;
@@ -102,7 +100,7 @@ namespace EmEn::Saphir
 	{
 		/* Fresnel-Schlick approximation. */
 		{
-			Declaration::Function fresnelSchlick{"fresnelSchlick", GLSL::FloatVector3};
+			Declaration::Function fresnelSchlick{"emFresnelSchlick", GLSL::FloatVector3};
 			fresnelSchlick.addInParameter(GLSL::Float, "cosTheta");
 			fresnelSchlick.addInParameter(GLSL::FloatVector3, "F0");
 			Code{fresnelSchlick, Location::Output} << "return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);";
@@ -112,7 +110,7 @@ namespace EmEn::Saphir
 
 		/* Normal Distribution Function (GGX/Trowbridge-Reitz). */
 		{
-			Declaration::Function distributionGGX{"distributionGGX", GLSL::Float};
+			Declaration::Function distributionGGX{"emDistributionGGX", GLSL::Float};
 			distributionGGX.addInParameter(GLSL::FloatVector3, "N");
 			distributionGGX.addInParameter(GLSL::FloatVector3, "H");
 			distributionGGX.addInParameter(GLSL::Float, "roughness");
@@ -129,7 +127,7 @@ namespace EmEn::Saphir
 
 		/* Geometry function (Schlick-GGX). */
 		{
-			Declaration::Function geometrySchlickGGX{"geometrySchlickGGX", GLSL::Float};
+			Declaration::Function geometrySchlickGGX{"emGeometrySchlickGGX", GLSL::Float};
 			geometrySchlickGGX.addInParameter(GLSL::Float, "NdotV");
 			geometrySchlickGGX.addInParameter(GLSL::Float, "roughness");
 			Code{geometrySchlickGGX, Location::Output} <<
@@ -142,7 +140,7 @@ namespace EmEn::Saphir
 
 		/* Geometry function (Smith's method). */
 		{
-			Declaration::Function geometrySmith{"geometrySmith", GLSL::Float};
+			Declaration::Function geometrySmith{"emGeometrySmith", GLSL::Float};
 			geometrySmith.addInParameter(GLSL::FloatVector3, "N");
 			geometrySmith.addInParameter(GLSL::FloatVector3, "V");
 			geometrySmith.addInParameter(GLSL::FloatVector3, "L");
@@ -150,7 +148,7 @@ namespace EmEn::Saphir
 			Code{geometrySmith, Location::Output} <<
 				"float NdotV = max(dot(N, V), 0.0);" << Line::End <<
 				"float NdotL = max(dot(N, L), 0.0);" << Line::End <<
-				"return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);";
+				"return emGeometrySchlickGGX(NdotV, roughness) * emGeometrySchlickGGX(NdotL, roughness);";
 
 			fragmentShader.declare(geometrySmith);
 		}
@@ -158,7 +156,7 @@ namespace EmEn::Saphir
 		/* Charlie Normal Distribution Function (for sheen/cloth). */
 		if ( m_useSheen )
 		{
-			Declaration::Function distributionCharlie{"distributionCharlie", GLSL::Float};
+			Declaration::Function distributionCharlie{"emDistributionCharlie", GLSL::Float};
 			distributionCharlie.addInParameter(GLSL::FloatVector3, "N");
 			distributionCharlie.addInParameter(GLSL::FloatVector3, "H");
 			distributionCharlie.addInParameter(GLSL::Float, "roughness");
@@ -175,7 +173,7 @@ namespace EmEn::Saphir
 		/* Ashikhmin visibility function (for sheen/cloth). */
 		if ( m_useSheen )
 		{
-			Declaration::Function visibilityAshikhmin{"visibilityAshikhmin", GLSL::Float};
+			Declaration::Function visibilityAshikhmin{"emVisibilityAshikhmin", GLSL::Float};
 			visibilityAshikhmin.addInParameter(GLSL::Float, "NdotV");
 			visibilityAshikhmin.addInParameter(GLSL::Float, "NdotL");
 			Code{visibilityAshikhmin, Location::Output} <<
@@ -187,7 +185,7 @@ namespace EmEn::Saphir
 		/* Anisotropic GGX Normal Distribution Function. */
 		if ( m_useAnisotropy )
 		{
-			Declaration::Function distributionGGXAniso{"distributionGGXAniso", GLSL::Float};
+			Declaration::Function distributionGGXAniso{"emDistributionGGXAniso", GLSL::Float};
 			distributionGGXAniso.addInParameter(GLSL::FloatVector3, "N");
 			distributionGGXAniso.addInParameter(GLSL::FloatVector3, "H");
 			distributionGGXAniso.addInParameter(GLSL::FloatVector3, "T");
@@ -209,7 +207,7 @@ namespace EmEn::Saphir
 		 * Reference: Heitz 2014, "Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs". */
 		if ( m_useAnisotropy )
 		{
-			Declaration::Function visibilityAniso{"visibilityAniso", GLSL::Float};
+			Declaration::Function visibilityAniso{"emVisibilityAniso", GLSL::Float};
 			visibilityAniso.addInParameter(GLSL::FloatVector3, "T");
 			visibilityAniso.addInParameter(GLSL::FloatVector3, "B");
 			visibilityAniso.addInParameter(GLSL::FloatVector3, "N");
@@ -899,19 +897,19 @@ namespace EmEn::Saphir
 			{
 				Code{fragmentShader} <<
 					"/* Cook-Torrance BRDF components (anisotropic + iridescence). */" << Line::End <<
-					"const float NDF = distributionGGXAniso(N, H, T, B, at, ab);" << Line::End <<
-					"const float V_aniso = visibilityAniso(T, B, N, V, L, at, ab);" << Line::End <<
-					"const vec3 F_base = fresnelSchlick(max(dot(H, V), 0.0), F0);" << Line::End <<
-					"const vec3 F_iridescence = evalIridescence(1.0, iridescenceIOR, max(dot(H, V), 0.0), iridescenceThickness, F0);" << Line::End <<
+					"const float NDF = emDistributionGGXAniso(N, H, T, B, at, ab);" << Line::End <<
+					"const float V_aniso = emVisibilityAniso(T, B, N, V, L, at, ab);" << Line::End <<
+					"const vec3 F_base = emFresnelSchlick(max(dot(H, V), 0.0), F0);" << Line::End <<
+					"const vec3 F_iridescence = emEvalIridescence(1.0, iridescenceIOR, max(dot(H, V), 0.0), iridescenceThickness, F0);" << Line::End <<
 					"const vec3 F = mix(F_base, F_iridescence, iridescenceFactor);" << Line::Blank;
 			}
 			else
 			{
 				Code{fragmentShader} <<
 					"/* Cook-Torrance BRDF components (anisotropic). */" << Line::End <<
-					"const float NDF = distributionGGXAniso(N, H, T, B, at, ab);" << Line::End <<
-					"const float V_aniso = visibilityAniso(T, B, N, V, L, at, ab);" << Line::End <<
-					"const vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);" << Line::Blank;
+					"const float NDF = emDistributionGGXAniso(N, H, T, B, at, ab);" << Line::End <<
+					"const float V_aniso = emVisibilityAniso(T, B, N, V, L, at, ab);" << Line::End <<
+					"const vec3 F = emFresnelSchlick(max(dot(H, V), 0.0), F0);" << Line::Blank;
 			}
 
 			/* Specular contribution (visibility already includes 1/(4*NdotV*NdotL)). */
@@ -926,19 +924,19 @@ namespace EmEn::Saphir
 			{
 				Code{fragmentShader} <<
 					"/* Cook-Torrance BRDF components (iridescence). */" << Line::End <<
-					"const float NDF = distributionGGX(N, H, " << roughness << ");" << Line::End <<
-					"const float G = geometrySmith(N, V, L, " << roughness << ");" << Line::End <<
-					"const vec3 F_base = fresnelSchlick(max(dot(H, V), 0.0), F0);" << Line::End <<
-					"const vec3 F_iridescence = evalIridescence(1.0, iridescenceIOR, max(dot(H, V), 0.0), iridescenceThickness, F0);" << Line::End <<
+					"const float NDF = emDistributionGGX(N, H, " << roughness << ");" << Line::End <<
+					"const float G = emGeometrySmith(N, V, L, " << roughness << ");" << Line::End <<
+					"const vec3 F_base = emFresnelSchlick(max(dot(H, V), 0.0), F0);" << Line::End <<
+					"const vec3 F_iridescence = emEvalIridescence(1.0, iridescenceIOR, max(dot(H, V), 0.0), iridescenceThickness, F0);" << Line::End <<
 					"const vec3 F = mix(F_base, F_iridescence, iridescenceFactor);" << Line::Blank;
 			}
 			else
 			{
 				Code{fragmentShader} <<
 					"/* Cook-Torrance BRDF components. */" << Line::End <<
-					"const float NDF = distributionGGX(N, H, " << roughness << ");" << Line::End <<
-					"const float G = geometrySmith(N, V, L, " << roughness << ");" << Line::End <<
-					"const vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);" << Line::Blank;
+					"const float NDF = emDistributionGGX(N, H, " << roughness << ");" << Line::End <<
+					"const float G = emGeometrySmith(N, V, L, " << roughness << ");" << Line::End <<
+					"const vec3 F = emFresnelSchlick(max(dot(H, V), 0.0), F0);" << Line::Blank;
 			}
 
 			/* Compute the specular contribution. */
@@ -1236,9 +1234,9 @@ namespace EmEn::Saphir
 				"/* Clear coat second specular lobe. */" << Line::End <<
 				"const float ccRoughness = " << PBRClearCoatFilteredRoughness << ";" << Line::End <<
 				"const float ccFactor = " << m_surfaceClearCoatFactor << ";" << Line::End <<
-				"const vec3 Fc = fresnelSchlick(max(dot(H, V), 0.0), vec3(0.04));" << Line::End <<
-				"const float Dc = distributionGGX(Ncc, H, ccRoughness);" << Line::End <<
-				"const float Gc = geometrySmith(Ncc, V, L, ccRoughness);" << Line::End <<
+				"const vec3 Fc = emFresnelSchlick(max(dot(H, V), 0.0), vec3(0.04));" << Line::End <<
+				"const float Dc = emDistributionGGX(Ncc, H, ccRoughness);" << Line::End <<
+				"const float Gc = emGeometrySmith(Ncc, V, L, ccRoughness);" << Line::End <<
 				"const vec3 ccSpec = (Dc * Gc * Fc) / (4.0 * max(dot(Ncc, V), 0.0) * max(dot(Ncc, L), 0.0) + 0.0001);" << Line::Blank <<
 				"/* SSS wrap diffuse with clear coat energy conservation. */" << Line::End <<
 				"const float sssIntensity = " << m_surfaceSubsurfaceIntensity << ";" << Line::End <<
@@ -1285,9 +1283,9 @@ namespace EmEn::Saphir
 				"/* Clear coat second specular lobe. */" << Line::End <<
 				"const float ccRoughness = " << PBRClearCoatFilteredRoughness << ";" << Line::End <<
 				"const float ccFactor = " << m_surfaceClearCoatFactor << ";" << Line::End <<
-				"const vec3 Fc = fresnelSchlick(max(dot(H, V), 0.0), vec3(0.04));" << Line::End <<
-				"const float Dc = distributionGGX(Ncc, H, ccRoughness);" << Line::End <<
-				"const float Gc = geometrySmith(Ncc, V, L, ccRoughness);" << Line::End <<
+				"const vec3 Fc = emFresnelSchlick(max(dot(H, V), 0.0), vec3(0.04));" << Line::End <<
+				"const float Dc = emDistributionGGX(Ncc, H, ccRoughness);" << Line::End <<
+				"const float Gc = emGeometrySmith(Ncc, V, L, ccRoughness);" << Line::End <<
 				"const vec3 ccSpec = (Dc * Gc * Fc) / (4.0 * max(dot(Ncc, V), 0.0) * max(dot(Ncc, L), 0.0) + 0.0001);" << Line::Blank <<
 				"/* Apply PBR lighting with clear coat energy conservation. */" << Line::End <<
 				"const vec3 baseLighting = (kD * " << albedo << " / 3.14159265 + specular) * (vec3(1.0) - ccFactor * Fc);" << Line::End <<
@@ -1358,8 +1356,8 @@ namespace EmEn::Saphir
 				"/* Sheen lobe (Charlie NDF + Ashikhmin visibility). */" << Line::End <<
 				"const vec3 sheenColor = " << m_surfaceSheenColor << ".rgb;" << Line::End <<
 				"const float sheenRoughness = " << m_surfaceSheenRoughness << ";" << Line::End <<
-				"const float Dsheen = distributionCharlie(N, H, sheenRoughness);" << Line::End <<
-				"const float Vsheen = visibilityAshikhmin(max(dot(N, V), 0.0), NdotL);" << Line::End <<
+				"const float Dsheen = emDistributionCharlie(N, H, sheenRoughness);" << Line::End <<
+				"const float Vsheen = emVisibilityAshikhmin(max(dot(N, V), 0.0), NdotL);" << Line::End <<
 				"const vec3 sheenSpec = sheenColor * Dsheen * Vsheen;" << Line::End <<
 				"/* Energy conservation: approximate directional albedo of the sheen layer. */" << Line::End <<
 				"const float sheenDFG = 0.157 * sheenRoughness + 0.04;" << Line::End <<

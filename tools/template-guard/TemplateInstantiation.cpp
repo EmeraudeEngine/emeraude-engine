@@ -249,6 +249,7 @@
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/Material/Materials.hpp"
 #include "Graphics/Material/PathResource.hpp"
+#include "Graphics/Material/ShaderReloader.hpp"
 #include "Graphics/Material/ShaderResource.hpp"
 #include "Graphics/Material/SkyAtmosphereResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"

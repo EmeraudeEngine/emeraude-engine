@@ -698,13 +698,58 @@ namespace EmEn::Saphir
 			return {};
 		}
 
-		/* NOTE: The module is not shared, unlike a generated shader's: only its binary is cached. The stage is part of the
-		 * hash because it is not in a raw source: the same text may be asked for two stages. */
+		/* NOTE: The module is not shared, unlike a generated shader's: only its binary is cached. */
+		return this->buildShaderModule(device, rawSourceKey(shaderName, shaderType, sourceCode), sourceCode);
+	}
+
+	bool
+	ShaderManager::compiles (const std::string & shaderName, ShaderType shaderType, const std::string & sourceCode) noexcept
+	{
+		if ( !this->usable() )
+		{
+			return false;
+		}
+
+		std::vector< uint32_t > binaryCode;
+
+		return this->buildBinaryCode(rawSourceKey(shaderName, shaderType, sourceCode), sourceCode, binaryCode);
+	}
+
+	ShaderManager::BinaryKey
+	ShaderManager::rawSourceKey (const std::string & shaderName, ShaderType shaderType, const std::string & sourceCode) noexcept
+	{
+		/* NOTE: The stage is part of the hash because it is not in a raw source: the same text may be asked for two stages. */
 		std::string identity{to_cstring(shaderType)};
 		identity += '\n';
 		identity += sourceCode;
 
-		return this->buildShaderModule(device, {.name = shaderName, .type = shaderType, .sourceHash = std::hash< std::string >{}(identity)}, sourceCode);
+		return {.name = shaderName, .type = shaderType, .sourceHash = std::hash< std::string >{}(identity)};
+	}
+
+	bool
+	ShaderManager::buildBinaryCode (const BinaryKey & key, const std::string & sourceCode, std::vector< uint32_t > & binaryCode) noexcept
+	{
+		/* Checks in cached binaries to prevent a compilation. */
+		if ( this->checkBinaryFromCache(key, binaryCode) )
+		{
+			TraceSuccess{ClassId} << "The shader '" << key.name << "' (" << binaryCode.size() * sizeof(uint32_t) << " bytes) loaded from binary cache !";
+
+			return true;
+		}
+
+		if ( !this->compile(key.name, key.type, sourceCode, binaryCode) )
+		{
+			TraceError{ClassId} << "Unable to compile shader '" << key.name << "' !";
+
+			return false;
+		}
+
+		if ( !this->cacheShaderBinary(key, binaryCode) )
+		{
+			TraceWarning{ClassId} << "Unable to write the binary code of shader '" << key.name << "' to the cache !";
+		}
+
+		return true;
 	}
 
 	std::shared_ptr< ShaderModule >
@@ -712,25 +757,9 @@ namespace EmEn::Saphir
 	{
 		std::vector< uint32_t > binaryCode;
 
-		/* Checks in cached binaries to prevent a compilation. */
-		if ( this->checkBinaryFromCache(key, binaryCode) )
+		if ( !this->buildBinaryCode(key, sourceCode, binaryCode) )
 		{
-			TraceSuccess{ClassId} << "The shader '" << key.name << "' (" << binaryCode.size() * sizeof(uint32_t) << " bytes) loaded from binary cache !";
-		}
-		/* If not, we compile it. */
-		else
-		{
-			if ( !this->compile(key.name, key.type, sourceCode, binaryCode) )
-			{
-				TraceError{ClassId} << "Unable to compile shader '" << key.name << "' !";
-
-				return {};
-			}
-
-			if ( !this->cacheShaderBinary(key, binaryCode) )
-			{
-				TraceWarning{ClassId} << "Unable to write the binary code of shader '" << key.name << "' to the cache !";
-			}
+			return {};
 		}
 
 		auto shaderModule = std::make_shared< ShaderModule >(device, ShaderManager::vkShaderType(key.type), binaryCode);

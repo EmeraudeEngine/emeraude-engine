@@ -38,7 +38,6 @@
 #include "Declaration/Sampler.hpp"
 #include "Generator/Abstract.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
-#include "Math/Base.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Declaration/Types.hpp"
@@ -52,7 +51,6 @@
 namespace EmEn::Saphir
 {
 	using namespace Base;
-	using namespace Base::Math;
 	using namespace Base::PixelFactory;
 	using namespace Graphics;
 	using namespace Saphir::Keys;
@@ -846,7 +844,7 @@ namespace EmEn::Saphir
 		 * used `R23 = baseF0` — the base's reflectance against AIR as the FILM-to-BASE term — so a base with
 		 * F0 = 0 gave R23 = 0 and an achromatic film, a base IOR equal to the film's still reflected, and there
 		 * was no interface phase shift (IridescenceDielectricSpheres / IridescenceMetallicSpheres, macOS bench). */
-		Declaration::Function evalSensitivity{"evalIridescenceSensitivity", GLSL::FloatVector3};
+		Declaration::Function evalSensitivity{"emEvalIridescenceSensitivity", GLSL::FloatVector3};
 		evalSensitivity.addInParameter(GLSL::Float, "OPD");
 		evalSensitivity.addInParameter(GLSL::FloatVector3, "shift");
 		Code{evalSensitivity, Location::Output} <<
@@ -863,7 +861,7 @@ namespace EmEn::Saphir
 
 		fragmentShader.declare(evalSensitivity);
 
-		Declaration::Function evalIridescence{"evalIridescence", GLSL::FloatVector3};
+		Declaration::Function evalIridescence{"emEvalIridescence", GLSL::FloatVector3};
 		evalIridescence.addInParameter(GLSL::Float, "outsideIOR");
 		evalIridescence.addInParameter(GLSL::Float, "iridescenceIOR");
 		evalIridescence.addInParameter(GLSL::Float, "cosTheta1");
@@ -901,7 +899,7 @@ namespace EmEn::Saphir
 			"vec3 Cm = Rs - vec3(T121);" << Line::End <<
 			"for ( int m = 1; m <= 2; ++m ) {" << Line::End <<
 			"	Cm *= r123;" << Line::End <<
-			"	I += Cm * 2.0 * evalIridescenceSensitivity(float(m) * OPD, float(m) * phi);" << Line::End <<
+			"	I += Cm * 2.0 * emEvalIridescenceSensitivity(float(m) * OPD, float(m) * phi);" << Line::End <<
 			"}" << Line::End <<
 			"/* Out-of-gamut values are clamped, as the reference does. */" << Line::End <<
 			"return max(I, vec3(0.0));";
@@ -944,7 +942,7 @@ namespace EmEn::Saphir
 
 		if ( m_enableAmbientNoise )
 		{
-			Declaration::Function random{"random", GLSL::Float};
+			Declaration::Function random{"emRandom", GLSL::Float};
 			random.addInParameter(GLSL::FloatVector2, "st");
 			Code{random, Location::Output} << "return fract(sin(dot(st, vec2(12.9898, 78.233))) * 43758.5453123);";
 
@@ -953,7 +951,7 @@ namespace EmEn::Saphir
 				return;
 			}
 
-			intensity = "(" + this->ambientLightIntensity() + " * random(gl_FragCoord.xy))";
+			intensity = "(" + this->ambientLightIntensity() + " * emRandom(gl_FragCoord.xy))";
 		}
 		else
 		{

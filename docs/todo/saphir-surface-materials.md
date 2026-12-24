@@ -27,21 +27,16 @@ From lot 3, unless the owner objects: the keys `Source`, `Requires`, `Parameters
 
 ## Done
 
-Part 1, the opaque material, on Linux (2026-12-24): [graphics topic 46](../subsystems/graphics/46-materials-written-in-a-file.md), with
-its measurements and its known gaps.
+[Graphics topic 46](../subsystems/graphics/46-materials-written-in-a-file.md), with its measurements and its known gaps:
+- part 1, the opaque material, on Linux, Windows and macOS (2026-12-24);
+- part 2, the live editing and the magenta material, on Linux (2026-12-24).
 
 ## What the study found (2026-12-24, code read)
 
-- A program that fails is refused and its object is not drawn (`RenderableInstance::Abstract::getReadyForRender()`): there is no
-  magenta fallback. Plan: a new text is first compiled in a small probe program, off the rendering thread, and adopted only if it
-  passes; otherwise the version in use stays, or a built-in magenta `surface()` on a first load.
 - Three lanes are free after `IBLSlotBase` in the 2D, cubemap and cascaded view blocks: the time fits without growing them. A plain
   2D shadow map binds no view block (`ShadowCasting::prepareUniformSets()`): an animated cutout must enable it.
 
 ## What remains
-
-Part 2, live editing:
-- [ ] The probe compilation, the magenta material, the reload of an edited file.
 
 Part 3, cutout, time, ray tracing:
 - [ ] `opacity`, and `generateShadowAlphaTestCode()` calling the same `surface()` when the alpha test is on.
@@ -49,7 +44,7 @@ Part 3, cutout, time, ray tracing:
 - [ ] The `RayTracing` block, exported through `exportRTMaterialData()` and `collectRTTextures()`.
 
 Both:
-- [ ] Verify on Windows and macOS (MoltenVK), 0 `VUID-`.
+- [ ] Verify part 2, then part 3, on Windows and macOS (MoltenVK), 0 `VUID-`.
 
 **Done when** a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes (reached without ray
 tracing on Linux).
