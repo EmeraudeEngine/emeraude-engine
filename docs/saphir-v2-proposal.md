@@ -22,6 +22,7 @@ keeps the lighting, the shadows, the G-buffer and every variant.
 | 2026-12-23 | **Changed files**: a thread reads the dates of the files in use, plus a console command that forces the reading |
 | 2026-12-23 | **Engine library**: the prefix `Emeraude/` is reserved for files embedded in the binary; its content comes with lots 3 and 4 |
 | 2026-12-23 | **Store**: `Shaders`, reused; its four unused files are deleted |
+| 2026-12-24 | **Lot 4**: `Material::ShaderResource`; variants through a `Parent` key; the time in this lot; constants and named textures for the rays. Detail and syntax: [the item](todo/saphir-surface-materials.md), which replaces § 4.2 where they differ |
 
 Why no free shaders for materials: such a shader would have to write its own lighting, shadows, G-buffer outputs,
 motion vectors and reactive mask, for every pass, and would break each time the engine changes one of them.
@@ -204,7 +205,7 @@ Built by lot 2; how it works: [`subsystems/saphir/28-shader-sources-as-files.md`
 |---|---|---|---|
 | 1 | Program cache key audit | done 2026-12-23: [`pipeline-caching-system.md`](pipeline-caching-system.md) § *Identities* | every input that changes the GLSL is in the key |
 | 2 | Sources as files: resource, includer, `#line`, SPIR-V cache for raw sources, hot reload | done 2026-12-23: [`28-shader-sources-as-files.md`](subsystems/saphir/28-shader-sources-as-files.md) | an error names the author's file and line; an edited file is read again without a relaunch |
-| 3 | Effects from a file, with live parameters | Linux done 2026-12-23, Windows and macOS left: [`saphir-effects-from-files`](todo/saphir-effects-from-files.md) | `BitmapMonochromeEffect` rewritten as a file, same image; an edited file shows without a relaunch |
+| 3 | Effects from a file, with live parameters | done 2026-12-24 on the three OS: [topic 48](subsystems/graphics/13-12-post-processing-effects/48-effects-written-in-a-file.md) | `BitmapMonochromeEffect` rewritten as a file, same image; an edited file shows without a relaunch |
 | 4 | `surface()` materials, alpha-tested shadows and ray-tracing fallback included | [`saphir-surface-materials`](todo/saphir-surface-materials.md) | a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes |
 | 5 | `displace()`: vertex displacement in the scene, shadow and motion passes | [`saphir-displace-function`](todo/saphir-displace-function.md) | no detached shadow, no ghosting under TAA |
 
@@ -215,8 +216,7 @@ Later, without an item yet: parameters per object, and SPIR-V prepared ahead for
 
 ## 8. Still to settle
 
-The class name of the supplied material and the exact JSON syntax (§ 4.2, § 5) are proposals: the owner decides them
-when lots 3 and 4 start.
+The contract of `displace()` (lot 5).
 
 ## References
 
