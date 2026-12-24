@@ -104,7 +104,7 @@ namespace EmEn::Graphics::Material
 		 * the probe refuses an author's declaration of the same name, as the program that has it would. */
 		constexpr auto EngineNames = std::to_array< std::string_view >({
 			UniformBlock::Type::View, UniformBlock::Type::CubemapView, UniformBlock::Type::CSMView,
-			UniformBlock::Type::DirectionalLight, UniformBlock::Type::DirectionalLightCSM, UniformBlock::Type::PointLight,
+			UniformBlock::Type::DirectionalLight, UniformBlock::Type::PointLight,
 			UniformBlock::Type::SpotLight, UniformBlock::Type::LineLight,
 			"LightBlock", "DirectionWorldSpace", ShaderVariable::PositionLightSpace, EnvironmentReflection::CameraWorldPosition,
 			Uniform::ShadowMapSampler, Uniform::ShadowMapArraySampler, Uniform::ColorProjectionSampler,

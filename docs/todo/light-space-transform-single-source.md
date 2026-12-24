@@ -45,9 +45,6 @@ The four sites:
   `halfSide = (far * 0.5F) * getAspectRatio()`. The two agree **iff the map is square**, which every
   map is today. A non-square shadow map would silently misregister — fold this into the single
   recipe rather than leaving it to be discovered.
-- **Dormant, `getUniformBlockCSM()`**: the GLSL array is declared with `cascadeCount` while the C++
-  offsets assume **4** matrices hard-coded. Every call uses the default `= 4`, so it is harmless
-  today; passing 2 or 3 silently shifts the rest of the block.
 - **`Toolkit::generateDirectionalLight` selects CSM purely by ARGUMENT COUNT** — `(name, colour,
   lux, 2048, 4, 0.5F)` is CSM, `(name, colour, lux, 2048, 140.0F)` is the classic map. The two are
   easy to confuse and the failure is silent. Worth settling in the same pass.

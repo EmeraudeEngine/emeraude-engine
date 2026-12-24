@@ -926,6 +926,32 @@ namespace EmEn::Graphics
 					"Deferred punctual lights OFF from the next frame: every point and spot light is drawn by forward passes.");
 			}, Console::CommandHint::Idempotent);
 
+		this->bindCommand("setShadowMapsEnabled", "Switches the shadow maps of every light on or off, for this run: the setting Core/Graphics/ShadowMapping/Enabled gives the value at launch and is not written. Off, no shadow map is rendered nor sampled, and every light lights without shadow (the ray-traced shadows are not concerned).",
+			{
+				{"enabled", "1 (true) renders and samples the shadow maps, 0 (false) lights without them."}
+			},
+			[this] (bool enabled) {
+				/* Read by the render thread at its next frame, once for the whole frame. */
+				this->enableShadowMaps(enabled);
+
+				return Console::CommandResult::success(enabled ?
+					"Shadow maps ON from the next frame." :
+					"Shadow maps OFF from the next frame: every light lights without shadow.");
+			}, Console::CommandHint::Idempotent);
+
+		this->bindCommand("setRenderToTexturesEnabled", "Switches the renders to textures on or off, for this run (reflection probes, surveillance screens, every render target a scene samples). Off, each one keeps its last picture. On at launch, no setting holds it.",
+			{
+				{"enabled", "1 (true) updates the render targets, 0 (false) freezes them."}
+			},
+			[this] (bool enabled) {
+				/* Read by the render thread at its next frame, once for the whole frame. */
+				this->enableRenderToTextures(enabled);
+
+				return Console::CommandResult::success(enabled ?
+					"Renders to textures ON from the next frame." :
+					"Renders to textures OFF from the next frame: each render target keeps its last picture.");
+			}, Console::CommandHint::Idempotent);
+
 		this->bindCommand("getDeferredLightStatistics", "Returns what the last frame did with the unshadowed, unprojected point and spot lights (DeferredLightResolve): how many were eligible, how many missed the camera frustum and how many were beyond their draw distance (both drawn by nobody), how many the resolve shaded (at most DeferredLightResolve::MaxLights = 1024, the closest to the camera, tile-culled), and how many visible ones beyond that budget were dropped (the farthest, drawn by nobody).", [this] () {
 			const auto statistics = m_deferredLightResolve.statistics();
 
@@ -1211,7 +1237,7 @@ namespace EmEn::Graphics
 			return report.errors.empty() ? Console::CommandResult::success(answer) : Console::CommandResult::error(answer);
 		});
 
-		this->bindCommand("getStatus", "Returns renderer statistics (FPS, frame time, resolution).", [this] () {
+		this->bindCommand("getStatus", "Returns renderer statistics (FPS, frame time, resolution), then whether the shadow maps and the renders to textures are on.", [this] () {
 			const auto & stats = this->statistics();
 
 			std::stringstream status;
@@ -1225,6 +1251,9 @@ namespace EmEn::Graphics
 				const auto extent = m_swapChain->extent();
 				status << "  Resolution: " << extent.width << "x" << extent.height << "\n";
 			}
+
+			status << "  Shadow maps: " << ( this->isShadowMapsEnabled() ? "on" : "off" ) << "\n";
+			status << "  Renders to textures: " << ( this->isRenderToTexturesEnabled() ? "on" : "off" ) << "\n";
 
 			return Console::CommandResult::info(status.str());
 		}, Console::CommandHint::ReadOnly);

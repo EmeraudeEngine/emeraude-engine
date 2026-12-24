@@ -431,7 +431,7 @@ namespace EmEn::Graphics
 			 * @brief Cascade count, lane .x of the cascadeProperties vec4.
 			 * @note ⚠️ Lane .y used to be a shadowBias, removed Aug 2026: written by nobody, read by
 			 * nobody, exposed to shaders all the same. The per-cascade bias lives on the LIGHT side
-			 * (DirectionalLight::CSM_ShadowBiasOffset), because the light is what owns a user-facing
+			 * (DirectionalLight::ShadowBiasOffset), because the light is what owns a user-facing
 			 * setShadowBias(). Do not put a second one back here — two knobs on the same quantity is
 			 * how a compensation stack starts, and this engine has already had to delete one.
 			 * Lanes .y, .z and .w are RESERVED. Removing the vec4 itself is a different change: it

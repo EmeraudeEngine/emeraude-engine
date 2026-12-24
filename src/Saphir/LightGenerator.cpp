@@ -38,6 +38,7 @@
 #include "Declaration/Sampler.hpp"
 #include "Generator/Abstract.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/ViewMatricesCascadedUBO.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Declaration/Types.hpp"
@@ -396,11 +397,12 @@ namespace EmEn::Saphir
 		{
 			case LightType::Directional :
 			{
-				/* ⚠️ The FULL layout, whatever the pass declares it needs (Sep 2026): the clouds' shadow
-				 * members sit at the END of the block, and the C++ side
-				 * (Scenes::Component::DirectionalLight::m_buffer) always carries every field. A block
-				 * that dropped the unused shadow / projection members would move the cloud members to
-				 * another offset than the one the light writes. Declaring an unread member costs nothing. */
+				/* ⚠️ ONE layout for every directional light and every directional pass, the full one: the light publishes
+				 * its block without knowing which pass will read it. The cascades had a block of their own until
+				 * 2026-12-24: with the shadow maps off, a cascaded sun was drawn by the pass without shadow, which read its
+				 * colour, its direction and its intensity among the cascade matrices, and the sun lit nothing.
+				 * Declaring an unread member costs nothing. The C++ side is Scenes::Component::DirectionalLight::m_buffer;
+				 * Scenes::LightSet::initialize() compares the two sizes. */
 				Declaration::UniformBlock block{set, binding, Declaration::MemoryLayout::Std140, UniformBlock::Type::DirectionalLight, UniformBlock::Light};
 				block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::Color);
 				block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::DirectionWorldSpace);
@@ -410,6 +412,7 @@ namespace EmEn::Saphir
 				block.addMember(Declaration::VariableType::Matrix4, UniformBlock::Component::ViewProjectionMatrix);
 				block.addMember(Declaration::VariableType::Float, UniformBlock::Component::PCFRadius);
 				block.addMember(Declaration::VariableType::Float, UniformBlock::Component::ShadowBias);
+				block.addMember(Declaration::VariableType::Float, UniformBlock::Component::CascadeCount);
 				block.addMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CloudShadowMatrix);
 				block.addMember(Declaration::VariableType::Float, UniformBlock::Component::CloudShadowIndex);
 
@@ -421,6 +424,10 @@ namespace EmEn::Saphir
 				block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaTextures);
 				block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaTuning);
 				block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaSurface);
+
+				/* The cascades: always MaxCascadeCount of them, the count says how many are read. */
+				block.addArrayMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CascadeViewProjectionMatrices, MaxCascadeCount);
+				block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::CascadeSplitDistances);
 
 				return block;
 			}
@@ -494,54 +501,6 @@ namespace EmEn::Saphir
 
 		/* TODO: Fix this! */
 		return {0, 0, Declaration::MemoryLayout::Std140, nullptr, nullptr};
-	}
-
-	Declaration::UniformBlock
-	LightGenerator::getUniformBlockCSM (uint32_t set, uint32_t binding, uint32_t cascadeCount) noexcept
-	{
-		/*
-		 * CSM UBO Layout (std140):
-		 * mat4[4] cascadeViewProjectionMatrices (256 bytes)
-		 * vec4 cascadeSplitDistances (16 bytes)
-		 * vec4 (cascadeCount, shadowBias, reserved, reserved) (16 bytes)
-		 * vec4 color (16 bytes)
-		 * vec4 directionWorldSpace (16 bytes)
-		 * float intensity (4 bytes + padding to 16)
-		 * mat4 cloudShadowMatrix (64 bytes)
-		 * float cloudShadowIndex (4 bytes + padding to 16)
-		 * vec4[7] the sea's light (112 bytes)
-		 */
-		Declaration::UniformBlock block{set, binding, Declaration::MemoryLayout::Std140, UniformBlock::Type::DirectionalLightCSM, UniformBlock::Light};
-
-		/* Array of cascade view-projection matrices. */
-		block.addArrayMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CascadeViewProjectionMatrices, cascadeCount);
-
-		/* Cascade split distances (view-space depths where cascades transition). */
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::CascadeSplitDistances);
-
-		/* Cascade count and shadow bias packed into a vec4. */
-		block.addMember(Declaration::VariableType::Float, UniformBlock::Component::CascadeCount);
-		block.addMember(Declaration::VariableType::Float, UniformBlock::Component::ShadowBias);
-
-		/* Standard directional light properties. */
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::Color);
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::DirectionWorldSpace);
-		block.addMember(Declaration::VariableType::Float, UniformBlock::Component::Intensity);
-
-		/* The volumetric clouds' shadow (Sep 2026): mat4 at float 84, the bindless slot at float 100. */
-		block.addMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CloudShadowMatrix);
-		block.addMember(Declaration::VariableType::Float, UniformBlock::Component::CloudShadowIndex);
-
-		/* How the sea lets the light through (Nov 2026): seven vec4, see Keys.hpp. */
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaWater);
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaCascades);
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaShelter);
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaShares);
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaTextures);
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaTuning);
-		block.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaSurface);
-
-		return block;
 	}
 
 	bool
@@ -668,17 +627,7 @@ namespace EmEn::Saphir
 			return false;
 		}
 
-		/* CSM uses a specialized uniform block. */
-		const bool useCSM = renderPassUsesCSM(m_renderPassType);
-
-		if ( useCSM )
-		{
-			if ( !vertexShader.declare(LightGenerator::getUniformBlockCSM(lightSetIndex, 0)) )
-			{
-				return false;
-			}
-		}
-		else if ( !vertexShader.declare(LightGenerator::getUniformBlock(lightSetIndex, 0, *lightType, enableShadowMap, enableColorProjection)) )
+		if ( !vertexShader.declare(LightGenerator::getUniformBlock(lightSetIndex, 0, *lightType, enableShadowMap, enableColorProjection)) )
 		{
 			return false;
 		}
@@ -815,17 +764,7 @@ namespace EmEn::Saphir
 				return false;
 		}
 
-		/* CSM uses a specialized uniform block. */
-		const bool useCSM = renderPassUsesCSM(m_renderPassType);
-
-		if ( useCSM )
-		{
-			if ( !fragmentShader.declare(LightGenerator::getUniformBlockCSM(lightSetIndex, 0)) )
-			{
-				return false;
-			}
-		}
-		else if ( !fragmentShader.declare(LightGenerator::getUniformBlock(lightSetIndex, 0, lightType, enableShadowMap, enableColorProjection)) )
+		if ( !fragmentShader.declare(LightGenerator::getUniformBlock(lightSetIndex, 0, lightType, enableShadowMap, enableColorProjection)) )
 		{
 			return false;
 		}

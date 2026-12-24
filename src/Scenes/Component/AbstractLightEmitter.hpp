@@ -284,11 +284,11 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
-			 * @brief Element count of the LARGEST light uniform block (the CSM one).
-			 * @note Keep in sync with DirectionalLight::CSM_BufferSize — LightSet sizes the shared
-			 * UBO on the same maximum.
+			 * @brief Element count of the LARGEST light uniform block (the directional one).
+			 * @note Equal to DirectionalLight::BufferSize (a static_assert there), and to the block the shaders declare
+			 * (LightSet::initialize() checks it).
 			 */
-			static constexpr auto MaxUniformBlockElementCount{132UL};
+			static constexpr auto MaxUniformBlockElementCount{148UL};
 
 			/**
 			 * @brief Upper bound on frame-in-flight regions a light UBO can be split into.

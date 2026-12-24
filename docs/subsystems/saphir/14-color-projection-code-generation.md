@@ -31,12 +31,12 @@ directional program for a term most scenes never use. Instead:
   light's `cloudShadowIndex` (a `uint` stored as float bits, `floatBitsToUint`) is not `0xFFFFFFFF`,
   `exp(-min(B, G · max(d − R, 0)))` from the map at `cloudShadowMatrix · worldPosition` — a UNIFORM
   branch. `cloudShadow` multiplies the light's radiance next to `projectionColor`.
-- **The light block** (`LightGenerator::getUniformBlock*()`): the Directional block now ALWAYS
-  declares its full layout — colour, direction, intensity, colour-projection index, boost,
-  view-projection matrix, PCF radius, shadow bias, then `cloudShadowMatrix` (float 32) and
-  `cloudShadowIndex` (float 48); the CSM block appends them at 84 and 100. ⚠️ It used to shrink with
-  the variant's features, which would have moved the two cloud members per variant; the C++ side
-  (`DirectionalLight` offsets) writes ONE layout per block kind, and the two must stay in lockstep.
+- **The light block** (`LightGenerator::getUniformBlock()`): the Directional block ALWAYS declares its full
+  layout, whatever the pass and whether the light is cascaded or not (one block since 2026-12-24): colour, direction,
+  intensity, colour-projection index, boost, view-projection matrix, PCF radius, shadow bias, cascade count,
+  `cloudShadowMatrix` (float 32), `cloudShadowIndex` (float 48), the sea's light, the cascades. ⚠️ A light does not know
+  which pass will read its block: a layout that depends on the pass or on the light gives a light that lights nothing,
+  without a message ([`../../shadow-mapping.md`](../../shadow-mapping.md) § *One uniform block for every directional light*).
 
 ### Emission on the UNLIT path — `emissionMultiplier()` MULTIPLIES, it does not ADD
 

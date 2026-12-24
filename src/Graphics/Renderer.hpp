@@ -777,7 +777,8 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief Controls the state of shadow maps rendering.
-			 * @note Any thread: an atomic switch the rendering thread reads (m_shadowMapsEnabled).
+			 * @note Any thread: an atomic switch the rendering thread reads (m_shadowMapsEnabled). For this run only: the
+			 * setting (GraphicsShadowMappingEnabledKey) is its value at launch, never written. Console: setShadowMapsEnabled().
 			 * @param state The state.
 			 */
 			void
@@ -861,7 +862,8 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief Controls the state of rendering to textures.
-			 * @note Any thread: an atomic switch the rendering thread reads (m_renderToTexturesEnabled).
+			 * @note Any thread: an atomic switch the rendering thread reads (m_renderToTexturesEnabled). Console:
+			 * setRenderToTexturesEnabled().
 			 * @param state The state.
 			 */
 			void
@@ -879,20 +881,6 @@ namespace EmEn::Graphics
 			isRenderToTexturesEnabled () const noexcept
 			{
 				return m_renderToTexturesEnabled.load(std::memory_order_relaxed);
-			}
-
-			/**
-			 * @brief Toggles offscreen-rendering.
-			 * @note ONE thread toggles (the main thread: Core's key handler): the read and the two stores are not one
-			 * operation. The rendering thread reads each switch once per frame.
-			 */
-			void
-			toggleOffscreenRendering () noexcept
-			{
-				const bool enabled = !m_renderToTexturesEnabled.load(std::memory_order_relaxed);
-
-				m_renderToTexturesEnabled.store(enabled, std::memory_order_relaxed);
-				m_shadowMapsEnabled.store(enabled, std::memory_order_relaxed);
 			}
 
 			/**
@@ -2351,7 +2339,7 @@ namespace EmEn::Graphics
 			std::vector< std::weak_ptr< Geometry::Interface > > m_surfaceGeometries EMEN_GUARDED_BY(m_surfaceGeometriesAccess); ///< Geometries whose surface follows the camera every frame.
 			bool m_motionBlurAllowed{false};
 			/* The four switches below are written by another thread than the one that reads them at every frame — the main
-			 * thread (Core's offscreen-rendering key, the console), a scene being built (the tangent-space display, the grab
+			 * thread (the console), a scene being built (the tangent-space display, the grab
 			 * pass forced on) against the rendering thread: atomics, relaxed (each a switch on its own). */
 			std::atomic< bool > m_shadowMapsEnabled{true};
 			std::atomic< bool > m_renderToTexturesEnabled{true};

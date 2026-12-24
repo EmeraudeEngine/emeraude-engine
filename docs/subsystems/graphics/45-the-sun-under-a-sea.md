@@ -56,7 +56,7 @@ of the refracted wavefront).
 | A texture over objects that already exist (an image, one view, a sampler) | `Graphics::ImageViewTexture` (the imposter atlas' local copy of it was replaced by it) |
 | RENDER THREAD, every frame before the bindless sync: the textures filed in the scene's bindless set (re-filed when the sea or its GPU resources change), the sea's light noted | `Scenes::Scene::syncSeaLight()`, called by `Graphics::Renderer` |
 | LOGIC THREAD, every tick: every directional light takes it | `Scenes::Scene::updateSeaLight()` → `Component::DirectionalLight::updateSeaLight()` |
-| Seven vec4 at the END of both directional blocks (classic: floats 52-79, cascaded: 104-131; `MaxUniformBlockElementCount` 104 → 132) | `Scenes::SeaLight`, `Saphir::Keys::UniformBlock::Component::SeaWater` … `SeaSurface` |
+| Seven vec4 of the directional block, floats 52-79 (one layout, cascaded or not, since 2026-12-24: [`../../shadow-mapping.md`](../../shadow-mapping.md)) | `Scenes::SeaLight`, `Saphir::Keys::UniformBlock::Component::SeaWater` … `SeaSurface` |
 | The traced lanes (RTR, RTGI, the irradiance probes): the transmission and the absorption, WITHOUT the caustics (a traced hit takes their mean, 1) and from the level at rest; one more vec4 a traced light entry (nine → ten) | `Scenes::LightSet::GPULightData`, `emTracedLightThroughSea()` (`TracedLightGLSL.hpp`) |
 
 VRAM: the curvature array is 256² × 3 layers × RGBA16F with its mips, about 2.1 MiB. A lit pixel under the sea

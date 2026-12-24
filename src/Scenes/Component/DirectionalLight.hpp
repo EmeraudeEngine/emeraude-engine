@@ -112,6 +112,7 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @brief Constructs a directional light with Cascaded Shadow Mapping (CSM).
+			 * @note A resolution of 0 gives a light without a shadow map, which lights like the one of the classic constructor.
 			 * @note CSM automatically derives coverage from the main camera frustum.
 			 *	   Each cascade covers a portion of the view frustum, providing higher
 			 *	   shadow resolution near the camera and lower resolution far away.
@@ -527,7 +528,7 @@ namespace EmEn::Scenes::Component
 			/** @brief The emission of a directional light as one render state slot published it. */
 			struct PublishedEmission
 			{
-				/** @brief The emitted chromaticity (unit luminance), as the classic block carries it. */
+				/** @brief The emitted chromaticity (unit luminance), as the block carries it. */
 				Base::Math::Vector< 3, float > chromaticity;
 				/** @brief The direction the light rays travel (resolveDirection()). */
 				Base::Math::Vector< 3, float > direction;
@@ -537,9 +538,9 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @brief Returns the emission the frame was published with [RENDER THREAD].
-			 * @note Independent of the published block's layout: a CSM block carries the emission only while
-			 * updateCascades() refits it (a shadow-casting light), the classic buffer always does (setDirection(),
-			 * onColorChange(), onIntensityChange()). The RT light buffer reads it (LightSet::updateVideoMemory()).
+			 * @note Written at every publication, a light that is off included, while the published block follows the
+			 * generation (AbstractLightEmitter::requestVideoMemoryUpdate(): nothing while the light is off). The RT light
+			 * buffer reads it (LightSet::updateVideoMemory()).
 			 * @pre readStateIndex < RenderStateSlotCount.
 			 * @param readStateIndex The render state slot latched by the frame.
 			 * @return const PublishedEmission &
@@ -563,7 +564,9 @@ namespace EmEn::Scenes::Component
 			bool createShadowDescriptorSet (Scene & scene) noexcept override;
 
 			/**
-			 * @brief Computes and writes the light space matrix into the UBO buffer.
+			 * @brief Computes and writes the light space matrix into the UBO buffer: the classic shadow map's, which the colour
+			 * projection uses too.
+			 * @pre The light is not cascaded: it has no coverage, and its matrix would not be finite.
 			 */
 			void updateLightSpaceMatrix () noexcept;
 
@@ -622,68 +625,38 @@ namespace EmEn::Scenes::Component
 			 */
 			friend EMEN_API std::ostream & operator<< (std::ostream & out, const DirectionalLight & obj);
 
-			/* Uniform buffer object offset to write data (std140 layout).
-			 * Layer 0 (base):
-			 *   vec4 Color: floats 0-3
-			 *   vec4 Direction: floats 4-7
-			 *   float Intensity: float 8
-			 *   float padding: floats 9-11
-			 * Layer 1 (color projection / shadow):
-			 *   mat4 ViewProjectionMatrix: floats 12-27
-			 * Layer 2 (shadow):
-			 *   float PCFRadius: float 28
-			 *   float ShadowBias: float 29
-			 *   float padding: floats 30-31
-			 * Layer 3 (volumetric clouds' shadow, Sep 2026):
-			 *   mat4 CloudShadowMatrix: floats 32-47
-			 *   float CloudShadowIndex: float 48 (bit pattern)
-			 *   float padding: floats 49-51
-			 *
-			 * Layer 4 (the sea's light, Nov 2026):
-			 *   vec4[7] SeaWater .. SeaSurface: floats 52-79 (writeUniformBlock())
-			 */
-			/* Classic buffer layout offsets. */
+			/* The offsets of the uniform block, in floats (std140): ONE layout for every directional light, the one
+			 * Saphir::LightGenerator::getUniformBlock() declares in every directional pass.
+			 *   vec4 color: 0-3
+			 *   vec4 direction: 4-7
+			 *   float intensity: 8, colour projection index: 9 (bit pattern), colour projection boost: 10
+			 *   mat4 viewProjectionMatrix: 12-27 (the classic shadow map and the colour projection)
+			 *   float PCFRadius: 28, shadow bias: 29, cascade count: 30 (0 without cascades)
+			 *   mat4 cloudShadowMatrix: 32-47
+			 *   float cloudShadowIndex: 48 (bit pattern)
+			 *   vec4[7] the sea's light: 52-79 (writeUniformBlock())
+			 *   mat4[4] cascadeViewProjectionMatrices: 80-143
+			 *   vec4 cascadeSplitDistances: 144-147 */
 			static constexpr auto ColorOffset{0UL};
 			static constexpr auto DirectionOffset{4UL};
 			static constexpr auto IntensityOffset{8UL};
+			static constexpr auto ColorProjectionIndexOffset{9UL};
+			static constexpr auto ColorProjectionBoostOffset{10UL};
 			static constexpr auto LightMatrixOffset{12UL};
 			static constexpr auto PCFRadiusOffset{28UL};
 			static constexpr auto ShadowBiasOffset{29UL};
-			static constexpr auto ColorProjectionIndexOffset{9UL};
-			static constexpr auto ColorProjectionBoostOffset{10UL};
+			static constexpr auto CascadeCountOffset{30UL};
 			static constexpr auto CloudShadowMatrixOffset{32UL};
 			static constexpr auto CloudShadowIndexOffset{48UL};
 			static constexpr auto SeaLightOffset{52UL};
 			static constexpr auto SeaLightElementCount{28UL};
-			static constexpr auto BufferSize{80UL};
+			static constexpr auto CascadeMatricesOffset{80UL};
+			static constexpr auto CascadeSplitDistancesOffset{CascadeMatricesOffset + (Graphics::MaxCascadeCount * 16UL)};
+			static constexpr auto BufferSize{CascadeSplitDistancesOffset + 4UL};
 
-			/* CSM buffer layout offsets (matches shader UBO):
-			 * mat4[4] cascadeViewProjectionMatrices: floats 0-63
-			 * vec4 cascadeSplitDistances: floats 64-67
-			 * float cascadeCount: float 68
-			 * float shadowBias: float 69
-			 * vec4 padding: floats 70-71
-			 * vec4 color: floats 72-75
-			 * vec4 direction: floats 76-79
-			 * float intensity: float 80
-			 * vec3 padding: floats 81-83
-			 * mat4 cloudShadowMatrix: floats 84-99 (Sep 2026)
-			 * float cloudShadowIndex: float 100 (bit pattern)
-			 * vec3 padding: floats 101-103
-			 * vec4[7] the sea's light: floats 104-131 (Nov 2026) */
-			static constexpr auto CSM_CascadeMatricesOffset{0UL};
-			static constexpr auto CSM_SplitDistancesOffset{64UL};
-			static constexpr auto CSM_CascadeCountOffset{68UL};
-			static constexpr auto CSM_ShadowBiasOffset{69UL};
-			static constexpr auto CSM_ColorOffset{72UL};
-			static constexpr auto CSM_DirectionOffset{76UL};
-			static constexpr auto CSM_IntensityOffset{80UL};
-			static constexpr auto CSM_CloudShadowMatrixOffset{84UL};
-			static constexpr auto CSM_CloudShadowIndexOffset{100UL};
-			static constexpr auto CSM_SeaLightOffset{104UL};
-			static constexpr auto CSM_BufferSize{132UL};
-
-			static_assert(CSM_BufferSize == AbstractLightEmitter::MaxUniformBlockElementCount, "The CSM block is the largest light block: keep MaxUniformBlockElementCount on it.");
+			static_assert(SeaLightOffset + SeaLightElementCount == CascadeMatricesOffset, "The cascades follow the sea's light.");
+			static_assert(Graphics::MaxCascadeCount == 4, "The split distances are ONE vec4: more cascades need another member in the block.");
+			static_assert(BufferSize == AbstractLightEmitter::MaxUniformBlockElementCount, "The directional block is the largest light block: keep MaxUniformBlockElementCount on it.");
 
 			std::shared_ptr< Graphics::RenderTarget::Abstract > m_shadowMap; /* NOTE: std::shared_ptr< Graphics::RenderTarget::ShadowMap< Graphics::ViewMatrices2DUBO > > */
 			std::unique_ptr< Vulkan::DescriptorSet > m_shadowDescriptorSet;
@@ -693,6 +666,7 @@ namespace EmEn::Scenes::Component
 			float m_lambda{Graphics::DefaultCascadeLambda};
 			uint32_t m_cascadeCount{Graphics::MaxCascadeCount};
 			float m_CSMScale{1.0F};
+			/** @brief The uniform block as the setters and updateCascades() leave it: the ONE copy the light publishes. LOGIC THREAD. */
 			std::array< float, BufferSize > m_buffer{
 				/* Light color. */
 				/* The emitted chromaticity (unit luminance), never the authored colour: AbstractLightEmitter::setColor(). */
@@ -706,17 +680,17 @@ namespace EmEn::Scenes::Component
 				0.0F, 1.0F, 0.0F, 0.0F,
 				0.0F, 0.0F, 1.0F, 0.0F,
 				0.0F, 0.0F, 0.0F, 1.0F,
-				/* Shadow properties. */
+				/* Shadow properties (the cascade count: updateCascades()). */
 				m_PCFRadius, m_shadowBias, 0.0F, 0.0F,
-				/* Cloud shadow matrix (identity) and slot (none) — written by writeCloudShadow(). */
+				/* Cloud shadow matrix (identity) and slot (none) — written by writeUniformBlock(). */
 				1.0F, 0.0F, 0.0F, 0.0F,
 				0.0F, 1.0F, 0.0F, 0.0F,
 				0.0F, 0.0F, 1.0F, 0.0F,
 				0.0F, 0.0F, 0.0F, 1.0F,
 				0.0F, 0.0F, 0.0F, 0.0F
-				/* The sea's light (none: the zeros that follow) — written by writeUniformBlock(). */
+				/* The sea's light (none), written by writeUniformBlock(), then the cascades (none), written by
+				 * updateCascades(): the zeros that follow. */
 			};
-			std::array< float, CSM_BufferSize > m_CSMBuffer{}; /**< CSM-specific buffer for cascade data. */
 			/** @brief The cloud shadow matrix, world -> (u, v, depth along the light), column-major. LOGIC THREAD. */
 			std::array< float, 16 > m_cloudShadowMatrix{1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
 			/** @brief The emission published per render state slot: written by publishStateForRendering() (logic thread),

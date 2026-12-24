@@ -2,7 +2,18 @@
 
 The `Renderer` provides a global shadow mapping enable/disable via `isShadowMapsEnabled()`.
 
-**Setting key:** `GraphicsShadowMappingEnabledKey` (`Core/Graphics/Renderer/ShadowMappingEnabled`)
+**Setting key:** `GraphicsShadowMappingEnabledKey` (`Core/Graphics/ShadowMapping/Enabled`), the value at launch.
+
+**Live, for the run** (2026-12-24, the setting is never written):
+
+| Command | What it does |
+|---|---|
+| `Core.RendererService.setShadowMapsEnabled(0\|1)` | the shadow maps of every light: off, none is rendered nor sampled and every light lights without shadow; the ray-traced shadows are not concerned |
+| `Core.RendererService.setRenderToTexturesEnabled(0\|1)` | the renders to textures (probes, screens): off, each one keeps its last picture |
+| `Core.RendererService.getStatus()` | says whether each one is on |
+
+They replace the shortcut Shift+R of `Core`, a debug one of 2025 which switched the two together, in no help page, and which the
+scene editor uses for its rotation gizmo: one press did both. In Unreal the counterpart is a console command too (`ShowFlag.DynamicShadows`).
 
 **Integration with Scene:**
 The Scene checks this setting when selecting `RenderPassType` for each light. The pass type is selected from a 4-branch matrix:

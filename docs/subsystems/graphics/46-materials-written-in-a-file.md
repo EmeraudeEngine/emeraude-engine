@@ -148,7 +148,9 @@ one material and its variant:
   save, the refused ones without a long frame (21 to 29 ms); clean exits.
 - Windows (RTX 3500 Ada, driver 597.34, both lanes, 0 `VUID-`): the same scenarios, the version drawn 0.7 to 1.3 s after the save, the
   refused ones without a long frame (20 ms, two at 66 ms at most); clean exits.
-- ⚠️ Not seen yet: AMD; the corrections after the review on Windows and macOS.
+- The corrections after the review, on macOS and on Windows (the machines above, 2026-12-24, 0 `VUID-`): the macros, the refusals, the
+  shadow maps switched during an edit, the pause (drawn after 0.57 to 1.04 s) and the magenta without lighting, as on Linux.
+- ⚠️ Not seen yet: AMD.
 
 ## Known gaps
 

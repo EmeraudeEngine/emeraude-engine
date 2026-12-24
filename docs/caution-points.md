@@ -2169,8 +2169,9 @@ CONSTANT of the engine is decoded (material albedo and emission constants, the v
 would have made `Marble`'s ball and its own light drift apart in hue) — and the intensity stays the true lux / cd.
 
 Traps met on the way:
-- **Two directional writers**: `onColorChange()` fills the classic block, `updateCascades()` refills the CSM block
-  from the colour every tick. Normalising only the first would have left every CSM sun on the old convention.
+- **Two directional writers**: `onColorChange()` filled the classic block, `updateCascades()` refilled the CSM block
+  from the colour every tick. Normalising only the first would have left every CSM sun on the old convention. (One block and
+  one writer since 2026-12-24: the two blocks also left a cascaded sun unlit without its shadow map.)
 - **A channel exceeds 1** (pure blue 13.85): any clamping `Color< float >` on the path silently undoes it — the
   probe-volume ambient (`IrradianceProbeVolume::FrameInputs::ambient`) was one, and ALREADY capped every probe ambient
   above 1 lx at 1 (fixed, together with its missing 1/π: the raster and RTR divide the ambient illuminance by π, the
@@ -9722,9 +9723,9 @@ validation ON): 0 TBN error, 0 VUID; the TBN lines drawn (TBN on vs off: 75 770 
   the reason in the adapter. Each setter answers the component's new state, so a client sees what was
   applied.
 - **Worse — a creation-time switch flipped live:** `enableShadowCasting(false)` on the `forest` CSM sun put
-  the whole floor INTO shadow (mean 121 → 104 with the lighting family off, zero VUID): the flag only gates
-  the cascade fitting while the map is still drawn and sampled. No shadow on/off command exists; item
-  `light-shadow-runtime-toggle`. Test a new setter on a real scene, both ways, before exposing it.
+  the whole floor INTO shadow (mean 121 → 104 with the lighting family off, zero VUID). The cause written that day (the map
+  still sampled) was wrong: the pass without shadow read a cascaded sun's block at the wrong offsets, and the sun lit nothing
+  (fixed on 2026-12-24, `docs/shadow-mapping.md` § *One uniform block for every directional light*). Test a new setter on a real scene, both ways, before exposing it.
 
 ### A flat collision mesh had an INVALID box — `AACuboid::isValid()` refuses zero thickness (Oct 2026)
 

@@ -2573,19 +2573,17 @@ namespace EmEn::Scenes
 				 * CSM uses a specialized pass type for cascaded shadow map sampling.
 				 * Also check the global shadow mapping setting from the renderer. */
 				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance->isShadowReceivingEnabled();
-				const bool useColorProjection = light->hasColorProjectionTexture();
+				/* NOTE: A cascaded light never projects its colour, its shadow drawn or not. The two are mutually exclusive
+				 * by contract (docs/shadow-mapping.md): the projection is addressed by the one light-space matrix of the
+				 * classic shadow map, and a cascaded light has none (no coverage), so the pass with the shadow and the pass
+				 * without it must agree. */
+				const bool useColorProjection = light->hasColorProjectionTexture() && !light->usesCSM();
 
 				auto passType = RenderPassType::None;
 
 				if ( useShadow && useColorProjection )
 				{
-					/* NOTE: A cascaded light keeps its shadow and drops the projection. The two
-					 * are mutually exclusive by contract (docs/shadow-mapping.md): the light-space
-					 * position is resolved per cascade in the fragment shader and cannot address a
-					 * single projection texture, and the CSM light block declares no projection
-					 * member. Asking for both used to name a pass whose shader cannot compile,
-					 * which broke the whole renderable instance — shadow is the load-bearing half. */
-					passType = light->usesCSM() ? RenderPassType::DirectionalLightPassCSM : RenderPassType::DirectionalLightPassFull;
+					passType = RenderPassType::DirectionalLightPassFull;
 				}
 				else if ( useShadow )
 				{
@@ -2871,9 +2869,8 @@ namespace EmEn::Scenes
 				 * list is keyed on.
 				 * NOTE: DirectionalLightPassFullCSM is deliberately absent. CSM and colour
 				 * projection are mutually exclusive by contract (a per-cascade light-space
-				 * position cannot address one projection texture, cf. docs/shadow-mapping.md),
-				 * and the CSM light block carries no colour-projection member — generating it
-				 * only produces a shader that cannot compile. */
+				 * position cannot address one projection texture, cf. docs/shadow-mapping.md):
+				 * renderLightedSelection() never asks for it. */
 				renderPassTypes.emplace_back(RenderPassType::DirectionalLightPassCSM);
 
 				/* Full pass types (shadow + color projection). */

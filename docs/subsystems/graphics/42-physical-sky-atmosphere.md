@@ -735,5 +735,4 @@ none of which the sun's scattering gives: item `dynamic-sky-stars-and-milky-way`
   follows the sky (`getState()`'s `sun.model` is `atmosphere`): before the sky is loaded the light comes from the
   empirical model, and an 8K run read 1.157 for 1.002.
 - The moon lights carry NO shadow map (`Toolkit::generateCelestialClock()`): two shadowing directional lights would double
-  the shadow cost at dusk; a shadowed moon would be an option to add. And a CSM directional light adds no light at all
-  when shadow mapping is off (item `sun-unlit-without-shadow-mapping`): the moons inherit it.
+  the shadow cost at dusk; a shadowed moon would be an option to add.

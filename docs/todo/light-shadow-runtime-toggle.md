@@ -1,6 +1,6 @@
 ---
 id: light-shadow-runtime-toggle
-title: Switching a light's shadow off at runtime puts the scene IN shadow instead of out of it
+title: The shadow of one light switched at runtime — the engine lights right, no command exposes it
 status: open
 priority: high
 scope: Scenes/Component/AbstractLightEmitter, Scenes/Scene.lighting.cpp, shadow passes
@@ -8,34 +8,32 @@ opened: 2026-09-27
 tags: [shadows, lights, csm, console]
 ---
 
-# Switching a light's shadow off at runtime puts the scene IN shadow instead of out of it
+# The shadow of one light switched at runtime — the engine lights right, no command exposes it
 
 ## Why
 
-`AbstractLightEmitter::enableShadowCasting(bool)` is public but has only ever been called with `true`, at
-light creation (`DirectionalLight.cpp`, `PointLight.cpp`, `SpotLight.cpp`). Called with `false` on a
-running scene, it does NOT stop the shadow: measured on `forest` (2026-09-27, validation layers on, zero
-VUID), the CSM sun switched "off" darkened the whole frame — mean luminance 121 → 104 with the lighting
-family off (`setLightingMode("None")`), the floor entirely shadowed, the foliage dark — and switching it
-back on restored the image. The flag only gates the cascade FITTING (`Scene::updateCSMCascades()`,
-`DirectionalLight::move()`) and the RT shadow-ray flag (`LightSet` `pad0`); the shadow pass keeps drawing
-the map and the raster shaders keep sampling it with cascades that are no longer refreshed.
+`AbstractLightEmitter::enableShadowCasting(bool)` is public but the engine calls it with `true` only, at the creation of a light. Called
+with `false` on a running scene, it darkened the frame: on `forest` (2026-09-27), the cascaded sun switched "off" took the mean luminance
+from 121 to 104 and the floor looked entirely shadowed. The console command that would have exposed it (`<Light>.setShadowCasting`) was
+withdrawn before its release for that reason.
 
-The console command that would have exposed it (`<Light>.setShadowCasting`) was withdrawn before release
-for that reason.
+**The defect is fixed (2026-12-24), and its cause was not the one written here.** The item said that the light passes went on sampling a
+map nobody refits. They do not: `Scene::renderLightedSelection()` takes the pass without shadow as soon as the flag is off. That pass read
+the block of a cascaded sun at the wrong offsets, and the sun lit nothing. With one block for every directional light
+([`../shadow-mapping.md`](../shadow-mapping.md) § *One uniform block for every directional light*), measured on
+`light-and-shadow-debug`: the sun which stops casting lights without shadow (177.3 / 255 in the lower half of the frame, 169.8 with
+its shadow, 64.8 without the sun), and the picture of before comes back when it casts again.
 
 ## What remains
 
-1. Decide whether a runtime shadow on/off is wanted at all (an owner decision: it may stay a
-   creation-time property, in which case `enableShadowCasting()` should become non-public or refuse
-   `false` after creation).
-2. If wanted: the raster shaders must read a per-light "shadowed" flag (the light UBO) and return full
-   visibility when it is off, the shadow pass must skip the light, and the CSM/light-space matrices must
-   be refreshed again when it is switched back on — then add the console command back.
-
-- Since 2026-10-05 a switched-OFF light suspends its shadow map (`docs/shadow-mapping.md` § When a shadow map is
-  rendered), but "casts no shadow" deliberately does not: the shaders still sample the map. A runtime shadow
-  switch would suspend it too, once the shaders read the per-light flag.
+- [ ] The owner decides whether a command switches the shadow of ONE light (Unreal: `Cast Shadows` of a light, Unity: `Light.shadows`, both at
+      runtime). The shadow maps of every light already have theirs (`Core.RendererService.setShadowMapsEnabled()`).
+- [ ] If so, before exposing it (read in the code, not measured):
+      - the matrix of a classic directional light and of a spot follows a move only while the light casts (`DirectionalLight::move()`,
+        `SpotLight::move()`): it must be computed again when the light casts again;
+      - the shadow map is still rendered for nothing: suspend it, once its other readers are checked (`VolumetricScattering`,
+        `VolumetricClouds`, `WaterVolume` march the sun's cascades, which are not refitted any more);
+      - a point and a spot light, never tried.
 
 ## ⚠️ Traps
 

@@ -382,8 +382,8 @@ namespace EmEn::Scenes::Component
 
 		/* Off: the light draws nothing, so nothing samples its map. It keeps its content; a light switched back on
 		 * renders it on the next frame, before the frame that lights with it.
-		 * ⚠️ NOT on "casts no shadow": switched off at runtime, the raster shaders keep sampling the map (engine item
-		 * light-shadow-runtime-toggle), and a suspended map would freeze what they read. */
+		 * NOT on "casts no shadow": the light passes stop sampling the map, other readers may not (the volumetric effects):
+		 * engine item light-shadow-runtime-toggle. */
 		shadowMap->suspendRendering(!this->isEnabled());
 
 		/* Continuous (the default) or on demand. Switching to on demand keeps the pending render of a continuous map

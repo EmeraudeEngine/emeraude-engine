@@ -105,8 +105,8 @@ were extracted rather than re-typed a fifth time:
   No scene had both a medium and a CSM sun. The sun is now cascaded (owner decision:
   `2048, 4, 0.5F, csmScale 80` — 10 km view distance / 80 = 125 m of covered depth, matching the
   100 m box the classic map covered). ⚠️ That switch also broke the scene's former option 0, which passed
-  resolution 0 to the CSM overload and collapsed the whole frame — see
-  [`csm-light-zero-resolution-kills-lighting.md`](csm-light-zero-resolution-kills-lighting.md).
+  resolution 0 to the CSM overload and collapsed the whole frame (fixed on 2026-12-24: such a light lights without
+  shadow, [`../shadow-mapping.md`](../shadow-mapping.md) § *One uniform block for every directional light*).
 - ⚠️ The medium's `phaseAnisotropy` had **never been set by anything**, because nothing read it
   (AtmosphericFog has its own `inscatterExponent`). Its 0.0 default is ISOTROPIC, which a physical
   integrator renders as a uniform glow with no shaft at all. The scene now declares 0.7.

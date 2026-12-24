@@ -29,7 +29,7 @@
 /* STL inclusions. */
 #include <bit>
 #include <cmath>
-#include <cstring>
+#include <cstddef>
 #include <iterator>
 #include <span>
 
@@ -167,8 +167,9 @@ namespace EmEn::Scenes::Component
 
 		this->setDirection(worldCoordinates);
 
-		/* NOTE: Update light matrice for advanced light effects. */
-		if ( this->isShadowCastingEnabled() || this->hasColorProjectionTexture() )
+		/* NOTE: Update light matrice for advanced light effects.
+		 * A cascaded light has none: no coverage to build it from, and no pass which reads it (Scene::renderLightedSelection()). */
+		if ( !m_usesCSM && ( this->isShadowCastingEnabled() || this->hasColorProjectionTexture() ) )
 		{
 			this->updateLightSpaceMatrix();
 		}
@@ -464,48 +465,24 @@ namespace EmEn::Scenes::Component
 
 		viewMatrices.updateFromMainCameraFrustum(lightDirection, scaledCorners, nearPlane, CSMFarPlane);
 
-		/* Copy cascade data to the Light UBO buffer for shader access during scene rendering. */
+		/* The cascades, in the light's block: the matrices and the depths where they end. */
 		for ( uint32_t cascadeIndex = 0; cascadeIndex < m_cascadeCount; ++cascadeIndex )
 		{
 			const auto & matrix = viewMatrices.cascadeViewProjectionMatrix(cascadeIndex);
 
-			std::memcpy(&m_CSMBuffer[CSM_CascadeMatricesOffset + (static_cast< size_t >(cascadeIndex) * 16)], matrix.data(), 16 * sizeof(float));
+			std::copy_n(matrix.data(), 16, std::next(m_buffer.begin(), static_cast< std::ptrdiff_t >(CascadeMatricesOffset + (static_cast< size_t >(cascadeIndex) * 16))));
+			*std::next(m_buffer.begin(), static_cast< std::ptrdiff_t >(CascadeSplitDistancesOffset + cascadeIndex)) = viewMatrices.splitDistance(cascadeIndex);
 		}
 
-		/* Copy split distances. */
-		for ( uint32_t cascadeIndex = 0; cascadeIndex < m_cascadeCount; ++cascadeIndex )
-		{
-			m_CSMBuffer[CSM_SplitDistancesOffset + cascadeIndex] = viewMatrices.splitDistance(cascadeIndex);
-		}
+		m_buffer[CascadeCountOffset] = static_cast< float >(m_cascadeCount);
 
-		/* Set cascade count and shadow bias. */
-		m_CSMBuffer[CSM_CascadeCountOffset] = static_cast< float >(m_cascadeCount);
-		m_CSMBuffer[CSM_ShadowBiasOffset] = m_shadowBias;
+		/* The direction the cascades were fitted with (useDirectionVector() may have changed it without a move). */
+		this->setDirection(worldCoordinates);
 
-		/* Copy light properties. */
-		/* ⚠️ The SECOND writer of a directional light's colour (onColorChange() fills the classic block only): the
-		 * emitted chromaticity here too, or every CSM sun keeps the old convention. */
-		m_CSMBuffer[CSM_ColorOffset + 0] = this->emissionChromaticity()[Math::X];
-		m_CSMBuffer[CSM_ColorOffset + 1] = this->emissionChromaticity()[Math::Y];
-		m_CSMBuffer[CSM_ColorOffset + 2] = this->emissionChromaticity()[Math::Z];
-		m_CSMBuffer[CSM_ColorOffset + 3] = 1.0F;
-
-		m_CSMBuffer[CSM_DirectionOffset + 0] = lightDirection.x();
-		m_CSMBuffer[CSM_DirectionOffset + 1] = lightDirection.y();
-		m_CSMBuffer[CSM_DirectionOffset + 2] = lightDirection.z();
-		m_CSMBuffer[CSM_DirectionOffset + 3] = 0.0F;
-
-		m_CSMBuffer[CSM_IntensityOffset] = this->intensity();
-
-		/* ⚠️⚠️ WITHOUT THIS THE WHOLE FUNCTION IS A NO-OP AS FAR AS THE GPU IS CONCERNED, and that
-		 * was the real cause of "a CSM light contributes NO light at all" — filed for months as an
-		 * early return on a null shadow map, which it never was.
-		 * updateVideoMemory() uploads only when this flag is set, and nothing else raises it for a
-		 * light that does not MOVE: the only upload ever performed was the one from
-		 * createOnHardware(), at a point where this function had not run yet and m_CSMBuffer was
-		 * all zeros — black colour, zero intensity, null matrices. Measured on reflexion-debug
-		 * (pinned exposure, one pose): ground mean 73.7 in classic mode against 16.2 in CSM, the
-		 * remainder being the ambient term alone.
+		/* ⚠️⚠️ WITHOUT THIS THE WHOLE FUNCTION IS A NO-OP AS FAR AS THE GPU IS CONCERNED: a light publishes its block only
+		 * when its generation moved (AbstractLightEmitter::publishStateForRendering()), and nothing else raises it for a
+		 * light that does not MOVE. It was the real cause of "a CSM light contributes NO light at all", filed for months as
+		 * an early return on a null shadow map (ground mean 73.7 classic, 16.2 CSM on reflexion-debug).
 		 * Every frame is correct and not wasteful: the cascade matrices are re-fitted to the camera
 		 * frustum on every logic tick, so their GPU copy is stale by construction otherwise. */
 		this->requestVideoMemoryUpdate();
@@ -545,17 +522,6 @@ namespace EmEn::Scenes::Component
 			m_seaLight.fadeDepth, m_seaLight.enabled ? 1.0F : 0.0F, m_seaLight.temporalResponse, 0.0F,
 			std::bit_cast< float >(m_seaLight.displacementSlots[0]), std::bit_cast< float >(m_seaLight.displacementSlots[1]), std::bit_cast< float >(m_seaLight.displacementSlots[2]), m_seaLight.reach
 		};
-
-		if ( m_usesCSM )
-		{
-			std::copy_n(m_cloudShadowMatrix.data(), m_cloudShadowMatrix.size(), m_CSMBuffer.data() + CSM_CloudShadowMatrixOffset);
-			m_CSMBuffer[CSM_CloudShadowIndexOffset] = std::bit_cast< float >(m_cloudShadowIndex);
-			std::copy_n(seaLight.begin(), seaLight.size(), std::next(m_CSMBuffer.begin(), CSM_SeaLightOffset));
-
-			std::copy_n(m_CSMBuffer.data(), m_CSMBuffer.size(), destination);
-
-			return;
-		}
 
 		m_buffer[ColorProjectionIndexOffset] = std::bit_cast< float >(this->colorProjectionBindlessIndex());
 		m_buffer[ColorProjectionBoostOffset] = this->colorProjectionBoost();
@@ -654,9 +620,8 @@ namespace EmEn::Scenes::Component
 			return;
 		}
 
-		/* From the classic buffer whatever the layout the block was published with: every setter keeps its emission,
-		 * while a CSM block gets it only from updateCascades() (a shadow-casting light). Written on every call, the base
-		 * class's generation skip aside: seven floats. */
+		/* From the live buffer, on every call, the base class's generation skip aside (a light that is off publishes no new
+		 * block): seven floats. */
 		auto & emission = *std::next(m_publishedEmissions.begin(), writeStateIndex);
 		emission.chromaticity = {m_buffer[ColorOffset + 0], m_buffer[ColorOffset + 1], m_buffer[ColorOffset + 2]};
 		emission.direction = {m_buffer[DirectionOffset + 0], m_buffer[DirectionOffset + 1], m_buffer[DirectionOffset + 2]};
@@ -667,11 +632,10 @@ namespace EmEn::Scenes::Component
 	DirectionalLight::cloudShadowMatrix (uint32_t readStateIndex) const noexcept
 	{
 		const auto & block = this->publishedBlock(readStateIndex);
-		const auto offset = m_usesCSM ? CSM_CloudShadowMatrixOffset : CloudShadowMatrixOffset;
 
 		Matrix< 4, float > matrix;
 
-		std::copy_n(block.data() + offset, 16, matrix.data());
+		std::copy_n(std::next(block.begin(), CloudShadowMatrixOffset), 16, matrix.data());
 
 		return matrix;
 	}
@@ -681,16 +645,14 @@ namespace EmEn::Scenes::Component
 	{
 		const auto & block = this->publishedBlock(readStateIndex);
 
-		return std::bit_cast< uint32_t >(block[m_usesCSM ? CSM_CloudShadowIndexOffset : CloudShadowIndexOffset]);
+		return std::bit_cast< uint32_t >(block[CloudShadowIndexOffset]);
 	}
 
 	std::optional< std::array< float, 4 > >
 	DirectionalLight::publishedSeaWater (uint32_t readStateIndex) const noexcept
 	{
 		const auto & block = this->publishedBlock(readStateIndex);
-		const auto offset = m_usesCSM ? CSM_SeaLightOffset : SeaLightOffset;
-
-		const auto seaLight = std::span< const float >{block}.subspan(offset, SeaLightElementCount);
+		const auto seaLight = std::span< const float >{block}.subspan(SeaLightOffset, SeaLightElementCount);
 
 		/* The sixth vec4 (the tuning) holds 1 in its second float when a sea is carried: writeUniformBlock(). */
 		if ( seaLight[21] < 0.5F )

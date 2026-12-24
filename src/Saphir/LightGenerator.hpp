@@ -1056,6 +1056,7 @@ namespace EmEn::Saphir
 
 			/**
 			 * @brief Returns a uniform block for a light type.
+			 * @note A directional light has ONE layout, whatever the pass: neither useShadowMap nor useColorProjection changes it.
 			 * @param set The set index.
 			 * @param binding The binding point in the set.
 			 * @param lightType The type of light.
@@ -1069,16 +1070,6 @@ namespace EmEn::Saphir
 			 */
 			[[nodiscard]]
 			static Declaration::UniformBlock getUniformBlock (uint32_t set, uint32_t binding, Graphics::LightType lightType, bool useShadowMap, bool useColorProjection) noexcept;
-
-			/**
-			 * @brief Returns a uniform block for a directional light with Cascaded Shadow Maps.
-			 * @param set The set index.
-			 * @param binding The binding point in the set.
-			 * @param cascadeCount The number of cascades (1-4).
-			 * @return Declaration::UniformBlock
-			 */
-			[[nodiscard]]
-			static Declaration::UniformBlock getUniformBlockCSM (uint32_t set, uint32_t binding, uint32_t cascadeCount = 4) noexcept;
 
 		private:
 

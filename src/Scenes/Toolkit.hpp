@@ -55,7 +55,6 @@
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/RenderTarget/Texture.hpp"
 #include "Graphics/Types.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Base.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
@@ -747,7 +746,7 @@ namespace EmEn::Scenes
 			 * @param entityName The used for the node and the light emitter component.
 			 * @param color The color of the light.
 			 * @param intensity The ILLUMINANCE on a surface facing the light, in lux (direct sunlight 100000, overcast 10000, an office interior ~500, full moon 0.25).
-			 * @param shadowMapResolution The shadow map resolution per cascade.
+			 * @param shadowMapResolution The shadow map resolution per cascade. 0 = no shadow map: the light lights without shadow.
 			 * @param cascadeCount The number of cascades (1-4).
 			 * @param lambda The split factor (0 = linear, 1 = logarithmic, 0.5 = balanced).
 			 * @param csmScale The zoom scale for CSM coverage (1.0 = full frustum, 2.0 = zoom x2, 4.0 = zoom x4). Default is 1.0.

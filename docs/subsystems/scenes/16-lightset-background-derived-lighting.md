@@ -173,8 +173,7 @@ render thread the moment a barrel exploded):
   from each light's `publishedBlock(readStateIndex)` (point and spot: position, radius, colour, intensity, the spot's
   forward axis and cone cosines — the offsets `DeferredLightResolve::prepare()` decodes) and, for a directional light,
   `DirectionalLight::publishedEmission(readStateIndex)` (chromaticity, `resolveDirection()`'s direction, intensity,
-  copied from the CLASSIC buffer at each publication: a CSM block carries the emission only while
-  `updateCascades()` refits it, i.e. for a shadow-casting light). **Why:** the single host-mapped buffer was rewritten
+  copied from the light's buffer at each publication, a light that is off included). **Why:** the single host-mapped buffer was rewritten
   every frame while RTGI, RTR and the probes of the submitted frames still traced it, and it read the LIVE
   coordinates, colour and intensity on the render thread (a data race with the logic thread). Measured on Linux
   (RTX 3070 Ti, `basic-scenery`, the flying point lights, a temporary probe comparing the two per frame): the former

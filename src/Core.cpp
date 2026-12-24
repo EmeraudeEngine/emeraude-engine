@@ -3104,13 +3104,6 @@ namespace EmEn
 					}
 					return true;
 
-				case KeyR :
-					Tracer::info(ClassId, "Toggling offscreen rendering ...");
-
-					m_graphicsRenderer.toggleOffscreenRendering();
-
-					return true;
-
 				case KeyPad1 :
 					m_window.setGamma(0.8F);
 					return true;

@@ -184,7 +184,7 @@ refused and why): `docs/ai-runtime-control.md` § "Driving an entity's component
   `SpotLight_setEnabled`); a TYPE named like another console object is a collision.
 - Engine fixes found while writing them: `DirectionalPushModifier::setCustomDirection()` /
   `disableCustomDirection()` had their flag calls INVERTED (a custom direction was overwritten by the
-  next `move()`), fixed 2026-09-27; runtime shadow toggle → item `light-shadow-runtime-toggle`;
+  next `move()`), fixed 2026-09-27; the shadow of one light switched at runtime → item `light-shadow-runtime-toggle`;
   `ParticlesEmitter::start(duration)` armed a MICROSECOND timer documented in milliseconds, on its own thread with a raw
   `this` capture: since 2026-10-12 the duration is milliseconds counted down in LOGIC CYCLES by `processLogics()`
   (an atomic, compare-exchanged against a concurrent start()/stop(); `millisecondsToLogicCycles()` (Constants.hpp) rounds up, 1000 ms = 60

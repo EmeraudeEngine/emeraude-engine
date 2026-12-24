@@ -122,7 +122,7 @@ the array for both.
 | Step | Thread | Where |
 |---|---|---|
 | The map's frame: an orthonormal frame around the propagation direction, centred on the camera and **snapped to the texel grid** (a map sliding by a fraction of a texel re-samples every cloud edge each frame, the shadows crawl); depth measured from the camera's plane, so a half float carries it | logic | `DirectionalLight::updateCloudShadow()`, called by `Scene::updateCloudShadows()` after the CSM update — the MAIN sun only, every other directional light gets `disableCloudShadow()` |
-| The matrix and the slot are published with the light block (triple-buffered state) | logic → render | `DirectionalLight` layouts: classic `CloudShadowMatrixOffset` 32 / `CloudShadowIndexOffset` 48 (52 floats), CSM 84 / 100 (104 floats = `AbstractLightEmitter::MaxUniformBlockElementCount`) |
+| The matrix and the slot are published with the light block (triple-buffered state) | logic → render | `DirectionalLight`: `CloudShadowMatrixOffset` 32 / `CloudShadowIndexOffset` 48, one layout, cascaded or not, since 2026-12-24 |
 | The map is created (settings, once), registered in the scene's bindless 2D array, and recorded **before the scene pass**, only on a frame whose PUBLISHED sun block already reads it | render | `CloudSet::recordShadowMap()` via `Scene::recordCloudShadowMap()`, profiler zone `CloudShadowMap`, in both `Renderer::renderFrame*` paths after the TLAS build |
 | The lookup | GPU | every PBR directional pass (classic and CSM) when bindless is on: one `PositionWorldSpace` varying, a UNIFORM branch on `floatBitsToUint(cloudShadowIndex) != 0xFFFFFFFF`, the transmittance multiplies the radiance (`LightGenerator.PBR.cpp`) |
 

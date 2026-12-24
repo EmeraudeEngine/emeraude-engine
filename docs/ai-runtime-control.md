@@ -843,9 +843,8 @@ The commands run under EXCLUSIVE access to the active scene, so they wait at mos
 
 **What is deliberately NOT drivable** — a setter that the engine clamps or ignores is REFUSED with the
 reason, never applied halfway:
-- **Shadow on/off**: `enableShadowCasting()` is a creation-time switch. Flipped at runtime it only froze
-  the CSM fitting while the map was still drawn and sampled — the whole `forest` floor went INTO shadow
-  (engine item `light-shadow-runtime-toggle`). `setPCFRadius`/`setShadowBias` refuse a light built
+- **The shadow of ONE light**: `enableShadowCasting()` has no command; what remains to be settled first is in the engine item
+  `light-shadow-runtime-toggle`. Every shadow map at once: `Core.RendererService.setShadowMapsEnabled()`. `setPCFRadius`/`setShadowBias` refuse a light built
   without a shadow map; `setProjectionBoost` refuses a light without a projection texture.
 - **Visual lighting / shadow casting / ray tracing**: decided when the instance is built (shader
   generation, ray-tracing lists) — reported by `getState`, not settable.
@@ -1572,7 +1571,9 @@ python3 tools/remote-console.py "Core.RendererService.lsfunc()"  # List service 
 | | *(moving the targeted node)* | Removed on 2026-09-27: `setNodePosition(name, x, y, z)` moves a node and names it explicitly |
 | | *(JSON input)* | Send `{...}` to create scene from JSON |
 | **RendererService** | `screenshot()` | Capture framebuffer to PNG |
-| | `getStatus()` | FPS, frame time, resolution |
+| | `getStatus()` | FPS, frame time, resolution; whether the shadow maps and the renders to textures are on |
+| | `setShadowMapsEnabled(1\|0)` | The shadow maps of every light, for the run (the setting `Core/Graphics/ShadowMapping/Enabled` is the value at launch, never written): 0 = every light lights without shadow |
+| | `setRenderToTexturesEnabled(1\|0)` | The renders to textures (probes, screens), for the run: 0 = each one keeps its last picture |
 | | `setPostProcessorEnabled(1\|0)` | The post-processing master switch (`PostProcessor::enable()`): 0 sends every frame down the DIRECT swap-chain path (no scene target, no exposure: a photometric frame clips to white) — a diagnostic of that path; the effects' A/B is `PostProcess.bypassSceneEffects` |
 | | `setOverflowCensus(1\|0)` | Arm / disarm the overflow census (NaN / Inf / fp16-ceiling counts) |
 | | `resetOverflowCensus()` | Open a new census statistics window |

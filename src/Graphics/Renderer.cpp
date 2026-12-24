@@ -2244,7 +2244,7 @@ namespace EmEn::Graphics
 			this->flushGeometryVideoMemoryUpdates();
 			this->updateSurfaceGeometries(scene->frameReadStateIndex());
 
-			/* Read ONCE for the frame: the main thread may toggle them meanwhile (toggleOffscreenRendering()), and the
+			/* Read ONCE for the frame: the console may switch them meanwhile (setShadowMapsEnabled()), and the
 			 * video memory updated for a target must be the one of a target this frame renders. */
 			const bool shadowMapsEnabled = this->isShadowMapsEnabled();
 			const bool renderToTexturesEnabled = this->isRenderToTexturesEnabled();

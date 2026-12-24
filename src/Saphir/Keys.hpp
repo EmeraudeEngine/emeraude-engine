@@ -760,7 +760,6 @@ namespace EmEn::Saphir
 				constexpr auto ShaderMaterial{"ShaderMaterial"};
 				constexpr auto SkyAtmosphereMaterial{"SkyAtmosphereMaterial"};
 				constexpr auto DirectionalLight{"DirectionalLight"};
-				constexpr auto DirectionalLightCSM{"DirectionalLightCSM"};
 				constexpr auto PointLight{"PointLight"};
 				constexpr auto SpotLight{"SpotLight"};
 				constexpr auto LineLight{"LineLight"};

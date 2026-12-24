@@ -29,11 +29,11 @@ When the global setting is disabled:
 3. **Shadow samplers unused**: Descriptor sets still contain dummy shadow textures at binding 1, but the shader never samples them
 
 **Code references:**
-- `Scenes/Scene.rendering.cpp:978` - Global setting check in `renderLightedSelection()`
-- `Scenes/Scene.rendering.cpp:1003` - Directional light pass selection
-- `Scenes/Scene.rendering.cpp:1034` - Point light pass selection
-- `Scenes/Scene.rendering.cpp:1064` - Spotlight pass selection
-- `Graphics/Renderer.cpp:isShadowMapsEnabled()` - Setting accessor
+- `Scenes/Scene.rendering.cpp`, `Scene::renderLightedSelection()` - the switch read, then the pass of each light
+- `Graphics/Renderer.hpp`, `Renderer::isShadowMapsEnabled()` / `enableShadowMaps()` - the switch itself
+
+**Live**: `Core.RendererService.setShadowMapsEnabled(0|1)` for the run; the setting gives the value at launch and is never written.
+See [`subsystems/graphics/09-9-shadow-mapping-color-projection-global-control.md`](subsystems/graphics/09-9-shadow-mapping-color-projection-global-control.md).
 
 ### Why Global Control Matters
 
@@ -197,7 +197,7 @@ configurable on purpose — the reasons live with the flag's contract in
 >
 > | | Defect | Fix |
 > |---|---|---|
-> | 4a | `updateCascades()` filled `m_CSMBuffer` every frame but **never called `requestVideoMemoryUpdate()`**, and `AbstractLightEmitter::updateVideoMemory()` uploads nothing without that flag | The only upload ever performed was the one from `createOnHardware()`, when the buffer is **all zeros** — black colour, zero intensity, null matrices. Hence "no light at all", permanently, for a static light. Ground mean 16.2 vs 73.7 classic; 69.8 after | **FIXED** `c7eef938` |
+> | 4a | `updateCascades()` filled the light's block (`m_CSMBuffer` then) every frame but **never called `requestVideoMemoryUpdate()`**, and `AbstractLightEmitter::updateVideoMemory()` uploads nothing without that flag | The only upload ever performed was the one from `createOnHardware()`, when the buffer is **all zeros** — black colour, zero intensity, null matrices. Hence "no light at all", permanently, for a static light. Ground mean 16.2 vs 73.7 classic; 69.8 after | **FIXED** `c7eef938` |
 > | 4b | `computeCascadeProjection()` passed `minZ - margin` / `maxZ + margin` as the ortho near/far, but those are **view-space z coordinates** while `orthographicProjection()` expects positive **distances** | Cascade depth outside [0,1]: casters clipped out of the map, and the `projCoords.z` guard failing at sampling time, leaving `shadowFactor = 1.0`. No shadow, ever — independently of 4a | **FIXED** `8c6417f0` — `near = -maxZ - margin`, `far = -minZ + margin`. ⚠️ `frustumCenter` is still computed and never used: the light camera sits at the world origin, contrary to its own comment |
 | 4c | The shadow-pass `distance > viewDistance` culling measured from the light ENTITY while the cascades are fitted to the MAIN CAMERA | On `reflexion-debug` the sun sits 999 m away against a 500 m viewDistance, so EVERY caster was rejected and the map rendered empty. The frustum half of the same condition was already skipped for CSM; the distance half was not | **FIXED** `882e5f29` — the perf half is done since 2026-09-24: each cascade culls its casters by RECEIVERS (§ *One pass per cascade*) |
 | 4d | `cascadeScale` (the light's `csmScale`) was unreachable from `BackgroundLightingOptions`, pinning coverage to the whole camera frustum | Shadows present in the map, **sub-texel on screen** — reads as "still broken" once 4a-4c are fixed. Cost this investigation two wrong conclusions | **FIXED** `864e6582` — covered depth = viewDistance / cascadeScale; pick it from the scene |
@@ -228,7 +228,58 @@ configurable on purpose — the reasons live with the flag's contract in
 >
 > `Toolkit::generateDirectionalLight` selects CSM purely by ARGUMENT COUNT — `(name, colour, lux,
 > 2048, 4, 0.5F)` is CSM, `(name, colour, lux, 2048, 140.0F)` is the classic map. The two are
-> easy to confuse and the failure is silent.
+> easy to confuse and the failure is silent. A resolution of 0 means the same thing for both since 2026-12-24: no shadow map, and
+> the light lights without shadow.
+
+### One uniform block for every directional light (2026-12-24)
+
+`LightGenerator::getUniformBlock(LightType::Directional)` declares ONE layout in every directional pass, and
+`DirectionalLight::m_buffer` is the one buffer behind it (148 floats, 592 bytes; the offsets are listed in `DirectionalLight.hpp`):
+
+| Floats | Content |
+|---|---|
+| 0-10 | colour, direction, intensity, colour-projection index and boost |
+| 12-27 | the light-space matrix: the classic shadow map and the colour projection |
+| 28-30 | PCF radius, shadow bias, cascade count (0 without cascades) |
+| 32-48 | the clouds' shadow: matrix and slot |
+| 52-79 | the sea's light |
+| 80-147 | the four cascade matrices, then the split distances |
+
+**Why one.** A cascaded light had a block of its own, written whatever the pass that read it. The pass WITHOUT shadow
+(`DirectionalLightPass`) declares the classic members, so it read the colour, the direction and the intensity of a cascaded sun in the
+matrix of its first cascade. The descriptor was valid: no `VUID-`, no message, and a sun that lit nothing. Every road to that pass was
+concerned: the shadow maps switched off, a light of resolution 0, `enableShadowCasting(false)`, an instance with
+`disableShadowReceiving()`, a colour projection. A variant of the cascaded pass without shadow was the other way: one more program for
+each material, and two writers left. The cost: an element of the shared buffer goes from 528 to 592 bytes for each frame in flight,
+and a classic light uploads 272 bytes more when it changes.
+
+**What keeps the two sides together**: a `static_assert` between `BufferSize` and `MaxUniformBlockElementCount`, and
+`LightSet::initialize()`, which refuses to build the light set when the block the shaders declare has not the size the lights write.
+
+**Measured** ([run](rundb/2026-12-24-rtx-3070-ti-directional-light-one-uniform-block.md), 2026-12-24, RTX 3070 Ti, screen-space lane, exposure pinned at sunny-16, `bypassSceneEffects(1)`, 0 `VUID-`; mean
+luminance of the lower half of the frame, / 255; `off` = the shadow maps):
+
+| Scene | Sun | Before, sun on / off | After, sun on / off |
+|---|---|---|---|
+| `terrain` (frozen noon, no forest, no clouds, no sea) | cascaded, shadow maps on | 66.9 / 10.2 | 66.9 / 10.2 |
+| | cascaded, off | **10.2** / 10.2 | 74.0 / 10.2 |
+| | classic, off | 74.0 / 10.2 | 74.0 / 10.2 |
+| `light-and-shadow-debug` | cascaded, off | **67.0** / 67.0 | 177.8 / 67.0 |
+| | cascaded, off, with a colour projection texture | **34.5** / 34.5 | 169.8 / 34.5 |
+| | cascaded, resolution 0 (a build of the demo changed for the test) | dark, item of 2026-09-08 | 177.3 / 64.8 |
+| | cascaded, `enableShadowCasting(false)` while it runs (same) | not run | 177.3 / 64.8 |
+| `water-world`, from under water, the seabed at 3.4 m (the light term of the sea on) | cascaded, shadow maps on | 97.1 to 98.3 / 4.3 | 96.6 to 97.7 / 4.3 |
+| | cascaded, off | **2.4** / 2.4 | 104.5 to 108.0 / 2.4 |
+
+- `terrain` without shadow maps: the cascaded sun and the classic one give the same means to the hundredth, over the frame (67.11) and over its
+  lower half (73.97).
+- The shadow maps switched off, then on again: the picture of before (no pixel further than 24 levels on `terrain`, 0.014 % on
+  `light-and-shadow-debug`, the noise of two captures). Launched with the setting off, then switched on: the picture with shadows.
+- Resolution 0 and `enableShadowCasting(false)` give the same means, over the whole frame (95.75) and over its lower half: a light with
+  no map and a light which stops casting are the same light.
+- `water-world`: the waves move, hence three captures a state. With `setSeaLight(0)` (the seabed lit as in the air, nothing moves on it):
+  128.9 before and after with the shadow maps, 139.6 without them after the fix (the view is not quite the same with and without them:
+  compare before with after).
 
 ### What was broken, and what each defect cost
 
@@ -236,21 +287,21 @@ configurable on purpose — the reasons live with the flag's contract in
 |---|---|---|---|
 | 1 | `Scene::prepareRenderPassTypes()` never emitted `DirectionalLightPassCSM`, while `renderLightedSelection()` selects it as soon as `light->usesCSM()` | Program lookup missed at draw time → the whole directional pass was skipped. No diffuse, no specular, NO shadow. Only the ambient pass survived, so the scene looked flatly ambient-lit | **FIXED** |
 | 2 | `generateCSMShadowMapCode()` emitted `ubView.viewMatrix`, which the 2D view block does not declare (the view matrix travels as a PUSH CONSTANT, vertex stage only) | The CSM fragment shader could not compile. `setBroken()` on the instance then removed the renderable from rendering entirely — a disappearing ground and a frozen animated material | **FIXED** — reads `svPositionViewSpace.z`, requested `ToNextStage` in all four light generators |
-| 3 | `LightSet::initialize()` sized the shared directional UBO on the CLASSIC block (~120 B) while a CSM light always uploads the CSM block (324 B) | Cascade splits, cascade count, shadow bias and the light's own colour / direction / intensity were truncated away and never reached the GPU | **FIXED** — sized on `max(classic, CSM)` |
+| 3 | `LightSet::initialize()` sized the shared directional UBO on the CLASSIC block (~120 B) while a CSM light always uploads the CSM block (324 B) | Cascade splits, cascade count, shadow bias and the light's own colour / direction / intensity were truncated away and never reached the GPU | **FIXED** — sized on `max(classic, CSM)`, then one block for both (2026-12-24) |
 | 4 | ~~The CSM block's colour / direction / intensity are written **only** inside `DirectionalLight::updateCascades()`, which returns early when `m_shadowMap == nullptr`~~ **WRONG CAUSE — re-attributed Aug 2026 to 4a-4d** | Measured live after fixes 1-3: the ground still receives no sun from a CSM light. Switching the same scene to the classic constructor lights it correctly — an A/B on `water-world` with everything else unchanged | **CLOSED** — the symptom was real, the cause was not. Kept as a record of the wrong lead |
-| 4a | `updateCascades()` fills `m_CSMBuffer` every frame but **never calls `requestVideoMemoryUpdate()`**, and `AbstractLightEmitter::updateVideoMemory()` uploads nothing without that flag. The early return is NOT the cause: when `shadowMapResolution > 0` the map exists and the function runs to completion | The only upload ever performed is the one from `createOnHardware()`, at a point where `updateCascades()` has not run yet and `m_CSMBuffer` is **all zeros** — black colour, zero intensity, null matrices. Hence "no light at all", permanently, for a STATIC light | **FIXED** `c7eef938` (pushed) — `updateCascades()` now ends on `requestVideoMemoryUpdate()`. The falsifiable prediction that isolated this cause from every other: a CSM light in **continuous motion** lit correctly even while a static one stayed black, because `move()` raises the flag every frame |
+| 4a | `updateCascades()` fills the light's block (`m_CSMBuffer` then) every frame but **never calls `requestVideoMemoryUpdate()`**, and `AbstractLightEmitter::updateVideoMemory()` uploads nothing without that flag. The early return is NOT the cause: when `shadowMapResolution > 0` the map exists and the function runs to completion | The only upload ever performed is the one from `createOnHardware()`, at a point where `updateCascades()` has not run yet and that buffer is **all zeros** — black colour, zero intensity, null matrices. Hence "no light at all", permanently, for a STATIC light | **FIXED** `c7eef938` (pushed) — `updateCascades()` now ends on `requestVideoMemoryUpdate()`. The falsifiable prediction that isolated this cause from every other: a CSM light in **continuous motion** lit correctly even while a static one stayed black, because `move()` raises the flag every frame |
 | 4b | `ViewMatricesCascadedUBO::computeCascadeProjection()` passes `minZ - margin` / `maxZ + margin` as the ortho near/far, but those are **view-space z coordinates** (negative in front of the camera) while `orthographicProjection()` expects positive **distances** | Cascade depth lands outside [0,1]: casters are clipped out of the map at render time, and at sampling time the `projCoords.z >= 0 && <= 1` guard fails, leaving `shadowFactor = 1.0`. No shadow, ever — independently of 4a | **FIXED** `8c6417f0` (pushed). The bounds were first corrected to `near = -maxZ - margin`, `far = -minZ + margin` (sign **and** order inverted); the rotation-invariant fit then superseded that by **anchoring the light camera on the snapped centre**, which makes the near plane trivially the camera and the range exactly `3 × radius`. `frustumCenter` is no longer dead — it is what the camera is anchored on |
 
 ### The CSM ⊕ colour-projection contract is now enforced in code
 
-CSM and colour projection are mutually exclusive: the light-space position is resolved per cascade
-in the fragment shader and cannot address a single projection texture, and `getUniformBlockCSM()`
-declares no `colorProjectionBoost` / `ColorProjectionIndex` member. `DirectionalLightPassFullCSM`
-therefore names a shader that **cannot compile**.
+CSM and colour projection are mutually exclusive: the projection is addressed by the one light-space matrix of the classic
+shadow map, and a cascaded light has none (it has no coverage; its position is resolved per cascade in the fragment shader).
 
 - `prepareRenderPassTypes()` deliberately does NOT pre-generate `DirectionalLightPassFullCSM`.
-- `renderLightedSelection()` falls back to `DirectionalLightPassCSM` when a CSM light also carries a
-  colour projection texture: the shadow is the load-bearing half, the projection is dropped.
+- `renderLightedSelection()` ignores the colour projection texture of a cascaded light, its shadow drawn or not:
+  `DirectionalLightPassCSM` with the shadow, `DirectionalLightPass` without it. Until 2026-12-24 the shadow maps switched off made it
+  take `DirectionalLightPassColorMap`: another picture than with the shadows, addressed by a matrix which did not exist.
+- `DirectionalLight::move()` computes no light-space matrix for a cascaded light: a coverage of 0 divides by zero.
 
 Previously, asking for both produced a compile failure that broke the entire renderable instance.
 
@@ -354,11 +405,11 @@ projCoords.z -= ubLight.shadowBias * cascadeInverseRadius / 3.0;
 
 After the bounding-sphere fit the orthographic X scale is exactly `1/radius` and the light view is a
 rotation plus a translation, so `length(row0)` recovers `1/radius`; the depth range is `3 × radius`
-by construction. That keeps the uniform block untouched — its layout is described by hand in **three**
-places and a silent truncation has already shipped from editing one of them.
+by construction. That keeps the uniform block untouched — its layout is described by hand on both sides (the shaders' and the
+light's) and a silent truncation has already shipped from editing one of them.
 
 ✅ **Two dead bias slots existed; one is live, the other is gone (Aug 2026).** The light-side
-`CSM_ShadowBiasOffset` is wired. The view-side `ViewMatricesCascadedUBO::ShadowBiasOffset` — written
+`ShadowBiasOffset` is wired. The view-side `ViewMatricesCascadedUBO::ShadowBiasOffset` — written
 by nobody, read by nobody, exposed to shaders all the same — has been removed.
 
 ⚠️ **It cost nothing, and the note that said otherwise was wrong.** This file previously warned that
@@ -436,9 +487,9 @@ exactly what the warning forbids. Point-light cubemap shadows share the shape (6
 | # | Defect | Status |
 |---|---|---|
 | A2 | The light UBO (`SharedUniformBuffer`) was single-instance, host-written every frame while up to `framesInFlight()-1` submitted frames were still reading it; and the scene upload ran **before** the frame's in-flight fence. | **FIXED** — one UBO region per frame-in-flight, folded into the existing dynamic offset; the upload moved behind the fence. The cascaded VIEW UBO carries one buffer and one descriptor set per frame-in-flight (it is not a dynamic-offset buffer, so the frame dimension cannot be folded into an offset). The 2D and 3D views keep ONE region and declare the frame index explicitly ignored: they carry no frame-varying value, which their own `[CAUTION]` block enforces. |
-| A1 | **FIXED.** Not CSM-only: EVERY light's sampling matrix was outside the contract. The CSM matrix existed **twice, on two different regimes**: the rasterising copy is published (`m_renderState[readStateIndex]`), the sampling copy (`DirectionalLight::m_CSMBuffer`) is not. `cascadeViewProjectionMatrix()` has **no `readStateIndex` overload** and serves `m_logicState`, unlike every other accessor in that class. The claim that **no light emitter had ever overridden `publishStateForRendering()`** is what changed: `AbstractLightEmitter` now overrides it (`AbstractLightEmitter.cpp:102`), writing the block into one published slot per frame-in-flight, gated on a logic generation. `cascadeViewProjectionMatrix()` still has no `readStateIndex` overload and still serves `m_logicState` — which is **correct and not a residual race**: its only caller, `DirectionalLight::updateCascades()`, runs on the LOGIC thread and publishes afterwards. Re-verified 2026-09-08. | **FIXED** |
+| A1 | **FIXED.** Not CSM-only: EVERY light's sampling matrix was outside the contract. The CSM matrix existed **twice, on two different regimes**: the rasterising copy is published (`m_renderState[readStateIndex]`), the sampling copy (in the light's block, `DirectionalLight::m_CSMBuffer` then) is not. `cascadeViewProjectionMatrix()` has **no `readStateIndex` overload** and serves `m_logicState`, unlike every other accessor in that class. The claim that **no light emitter had ever overridden `publishStateForRendering()`** is what changed: `AbstractLightEmitter` now overrides it (`AbstractLightEmitter.cpp:102`), writing the block into one published slot per frame-in-flight, gated on a logic generation. `cascadeViewProjectionMatrix()` still has no `readStateIndex` overload and still serves `m_logicState` — which is **correct and not a residual race**: its only caller, `DirectionalLight::updateCascades()`, runs on the LOGIC thread and publishes afterwards. Re-verified 2026-09-08. | **FIXED** |
 | A3 | `m_renderStateIndex` was loaded **independently four times** inside one rendered frame. A frame straddling a publish rasterised the shadow map with tick N and the colour buffer with tick N+1. | **FIXED** — `Scene::beginRenderFrame()` latches once, every consumer reads the latch |
-| A4 | `m_CSMBuffer` was written by the logic thread and memcpy'd by the render thread with no synchronisation. | **FIXED** by A1 — the render thread now reads a published slot, and the publish/`m_renderStateIndex` release-acquire pair is the edge |
+| A4 | The light's block (`m_CSMBuffer` then) was written by the logic thread and memcpy'd by the render thread with no synchronisation. | **FIXED** by A1 — the render thread now reads a published slot, and the publish/`m_renderStateIndex` release-acquire pair is the edge |
 | A5 | `Scene::updateCSMCascades()` tested a mutex-guarded container, released the lock, then walked `LightSet::directionalLights()` **unguarded**. | **FIXED** — `LightSet::forEachDirectionalLight()` |
 
 ### ✅ FIXED (Aug 2026) — and what the measurement taught
@@ -708,9 +759,8 @@ light->refreshShadowMap();              // The light or a caster moved: render i
 - ⚠️ **Rendered once means NOT followed** (owner, 2026-10-05: that is why it is an option, off by default): an
   animated caster keeps the shadow of the pose it had at the render, a moved light keeps its first map.
 - Refused for a cascaded directional map (`shadowMapFollowsTheView()`): it is refitted to the camera every frame.
-- ⚠️ "Casts no shadow" (`enableShadowCasting(false)`) does NOT suspend the map: switched at runtime the raster
-  shaders keep sampling it (engine item `light-shadow-runtime-toggle`), and a suspended map would freeze what they
-  read.
+- "Casts no shadow" (`enableShadowCasting(false)`) does not suspend the map: it is still rendered, though no light pass samples
+  it any more (item `light-shadow-runtime-toggle`, which also holds what remains before a console command).
 - The render target's update flags (`m_automaticRendering`, `m_renderOutOfDate`, the suspension) are atomics: the
   logic thread sets them, the render thread reads them.
 - Volumetric scattering lit a switched-off sun with its cascaded map; it now scatters nothing from a sun that is off
@@ -830,7 +880,7 @@ projectionColor = texture(uBindlessTextures2D[nonuniformEXT(cpIdx)], projCoords.
 | Directional | 2D projection via ViewProjectionMatrix (non-CSM only) | `sampler2D[]` (binding 1) |
 | Point | Cubemap lookup via DirectionWorldSpace | `samplerCube[]` (binding 3) |
 
-**Note:** CSM directional lights cannot use color projection (CSM computes light-space position per-cascade in the fragment shader, which is incompatible with a single projection texture).
+**Note:** CSM directional lights cannot use color projection, their shadow drawn or not (CSM computes light-space position per-cascade in the fragment shader, which is incompatible with a single projection texture).
 
 ### When No Texture Assigned
 

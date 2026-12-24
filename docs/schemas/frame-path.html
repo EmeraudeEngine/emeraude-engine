@@ -23,7 +23,7 @@
 	on 2026-12-15; multi-draw indirect rebuilt on the regular programs, its two open points closed, on 2026-12-16
 	(uncommitted when written); the frame rate limiter's absolute deadline on 2026-12-20; the on-demand gate during a
 	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23; the edited
-	material files on 2026-12-24 (uncommitted when written).
+	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -331,7 +331,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files on 2026-12-24; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -605,9 +605,9 @@ const SWITCHES = [
 		facts: ["The console can switch the SELECTED lane while running, but only a session started with ray tracing has anything to trace.", "A slot that cannot trace falls back to its screen-space sibling after 120 frames.", "`None` runs no lighting slot at all."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::installLightingFamily()"]] },
 	{ id: "shadowsOff", by: "live", l: "Shadow maps off", def: "on", key: "Core/Graphics/ShadowMapping/Enabled", removes: ["shadows"], changes: ["opaque"],
-		s: "No shadow map is rendered, nor its data uploaded. The same console switch also stops the render-to-textures.",
-		facts: [],
-		code: [["src/Graphics/Renderer.hpp", "toggleOffscreenRendering()"]] },
+		s: "No shadow map is rendered, nor its data uploaded: every light lights without shadow. The console switches it for the run, the setting gives the value at launch.",
+		facts: ["The renders to textures have a switch of their own (`setRenderToTexturesEnabled`): off, each one keeps its last picture."],
+		code: [["src/Graphics/Renderer.console.cpp", "setShadowMapsEnabled"]] },
 	{ id: "deferredOff", by: "live", l: "Deferred lights off", def: "on", key: "Core/Graphics/DeferredPunctualLights/Enabled", removes: ["deferred"], changes: ["opaque", "translucent"],
 		s: "The scene pass is no longer cut: every small light gets its own forward pass over each batch it reaches. The A/B of the two paths, same frame.",
 		facts: [],

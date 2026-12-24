@@ -274,10 +274,8 @@ namespace EmEn::Scenes::Component
 				}, Console::CommandHint::Idempotent);
 
 			/* ⚠️ The two shadow commands REFUSE a light built without a shadow map: the map is allocated at creation
-			 * only. There is deliberately NO shadow on/off command: AbstractLightEmitter::enableShadowCasting() is a
-			 * creation-time switch — flipped at runtime it only freezes the CSM cascade fitting while the shadow map
-			 * is still drawn and sampled, which put a whole forest floor in shadow (measured 2026-09-27; engine item
-			 * light-shadow-runtime-toggle). */
+			 * only. There is NO command which switches the shadow of ONE light: what remains to be settled before it is in
+			 * the engine item light-shadow-runtime-toggle. Every shadow map at once: RendererService.setShadowMapsEnabled(). */
 			adapter.bindCommand("setPCFRadius", "Sets the soft-edge filter radius of a light's shadow (percentage-closer filtering). Refused for a light built without a shadow map.",
 				{
 					EntityParameter,
