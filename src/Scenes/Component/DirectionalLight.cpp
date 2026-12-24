@@ -471,7 +471,7 @@ namespace EmEn::Scenes::Component
 			const auto & matrix = viewMatrices.cascadeViewProjectionMatrix(cascadeIndex);
 
 			std::copy_n(matrix.data(), 16, std::next(m_buffer.begin(), static_cast< std::ptrdiff_t >(CascadeMatricesOffset + (static_cast< size_t >(cascadeIndex) * 16))));
-			*std::next(m_buffer.begin(), static_cast< std::ptrdiff_t >(CascadeSplitDistancesOffset + cascadeIndex)) = viewMatrices.splitDistance(cascadeIndex);
+			*std::next(m_buffer.begin(), static_cast< std::ptrdiff_t >(CascadeSplitDistancesOffset + static_cast< size_t >(cascadeIndex))) = viewMatrices.splitDistance(cascadeIndex);
 		}
 
 		m_buffer[CascadeCountOffset] = static_cast< float >(m_cascadeCount);
