@@ -27,7 +27,9 @@ small bounce. Handing the indirect diffuse over therefore dims the sky by ~20 %,
 
 **Measured again** under the dynamic sky's own IBL (macOS-PA, Apple M6, ScreenSpace lane, 2026-10-25, sky-lab,
 exposure pinned): the twilight floor converges to **~2/3** of its IBL-only level once SSGI owns the indirect diffuse
-(42/28/41 against 63/42/60) — the same transfer loss, on a sky-only scene.
+(42/28/41 against 63/42/60). ⚠️ That figure held TWO losses: this knob, and the horizon search that hid part of the sky from
+an open floor (fixed on 2026-12-24, graphics doc 13-12 § 18). Without the second one, `default`'s open floor reads 150 to 152
+at 0.8 and 165 to 167 at 1.0, which is its level without any indirect diffuse: the knob is all that is left.
 
 ## The question for the owner
 

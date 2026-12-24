@@ -30,8 +30,9 @@ bent normal); the trace pass scales the irradiance cubemap sampled along the ben
 `Core/Graphics/PostProcessing/IndirectDiffuse/ScreenSpace/SkyVisibility*` keys (`SettingKeys.hpp`: `Enabled`,
 `Radius` 16, `SliceCount` 3, `StepCount` 6, `FalloffRange` 0.2); its documentation and acceptance table are in
 `docs/subsystems/graphics/13-12-post-processing-effects/18-the-screen-space-sky-visibility-the-gtao-horizon-search-that.md`
-(the code comment still points to `src/Graphics/AGENTS.md`, which routes there). It is a starting point for the work
-below; how much of it an AO effect shares is not decided.
+Since 2026-12-24 an open plane reads V = 1 there from every view (same document, the section on the
+invariant): the sea and the bumpy ground of this item are that case. It is a starting point for the work below; how much
+of it an AO effect shares is not decided.
 
 ## What remains
 

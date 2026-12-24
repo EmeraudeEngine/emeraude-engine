@@ -89,8 +89,7 @@ namespace
 	 * (2026-09-13, upper gallery, exposure PINNED at f/11 - 1/250 s - ISO 100, 2880x1620, 0 VUID):
 	 * 11.2/255 mean on the traced lane against 52.8 on the screen-space one, the galleries lit as
 	 * if the courtyard had no roof. With this pass: 29.2. The acceptance table (including the
-	 * open-sky case, where the sky term equals the raster leg it replaces to the bit) is in
-	 * src/Graphics/AGENTS.md, section "The screen-space sky visibility".
+	 * open-sky case) is in the graphics doc 13-12 § 18.
 	 *
 	 * WHAT IT COMPUTES. Per pixel, N slices (planes through the view vector) are walked on BOTH
 	 * sides; each depth sample updates that side's HORIZON (the highest angle from the view vector
@@ -98,6 +97,18 @@ namespace
 	 * the surface normal, is the visibility V; the mean direction of that arc is the BENT NORMAL.
 	 * The trace pass then samples the baked irradiance cubemap along the bent normal and scales it
 	 * by V — the sky irradiance the pixel actually receives.
+	 *
+	 * ⚠️ THE INVARIANT (2026-12-24, graphics doc 13-12 § 18): an open plane under the sky reads V = 1 from EVERY view.
+	 * V must not depend on the camera — the denoiser's history lays two views side by side, and an error that follows
+	 * the view draws the old edge of the screen on a plain floor. Three rules hold it:
+	 * - the slices are uniform around the VIEW VECTOR, not on the screen as in XeGTAO (same correction as Mirko Salm's
+	 *   GT-VBAO, https://www.shadertoy.com/view/XXGSDd, 2024; derived here, no code taken);
+	 * - a sample lies ON the surface AND in its slice: the stored depth is interpolated at the sample's own UV
+	 *   (sampleHorizonCos()). XeGTAO moves the sample to the centre of its nearest texel instead, out of the slice;
+	 * - V is the visible arc over the OPEN one, summed on the same slices: their noise cancels, instead of being cut on
+	 *   one side by a clamp to 1.
+	 * It holds for a normal on the eye's side, or tilted a little past it by a normal map: the arc integrals are not
+	 * defined for a surface seen from behind.
 	 *
 	 * ⚠️ An occluder OFF SCREEN is invisible to this search (a roof behind the camera). That is the
 	 * structural limit of the lane, not a defect of this pass: out-of-frame samples are skipped
@@ -162,6 +173,52 @@ vec2 hash2 (uvec2 p)
 	return vec2(float(h & 0xffffu), float((h >> 16u) & 0xffffu)) * (1.0 / 65535.0);
 }
 
+/* The horizon a sample raises on its side of a slice: the cosine of its angle to V, or lowHorizonCos (the tangent plane)
+ * when it raises nothing.
+ * THE POINT. The value a depth buffer stores is affine in the screen UV over a plane, in perspective as in orthographic:
+ * interpolated between the four texels around the UV, it is the plane's own. The nearest texel's depth unprojected at the
+ * sample's UV is a point beside the surface, and a horizon search keeps the highest one: a floor then hides the sky from
+ * itself (graphics doc 13-12 § 18). Written a + (b - a) * t: four equal depths give that depth, to the bit, which
+ * mix() does not promise. The gather reads the corner its four texels share: its footprint cannot disagree with the
+ * weights by a rounding.
+ * THE FADE (falloff: x = slope, y = offset) reads the farther of two distances: the point's, and the front-most of the
+ * four texels'. Across a silhouette the point floats in the gap between the two surfaces. With its own distance alone, an
+ * object out of the radius put an occluder inside it, on the view ray, and a dark halo on the wall behind.
+ * ⚠️ Out of the image, a sample is SKIPPED, never clamped — see the header. The background occludes nothing. */
+float sampleHorizonCos (vec2 uv, ivec2 gbufferSize, vec3 P, vec3 V, float lowHorizonCos, vec2 falloff)
+{
+	vec2 position = uv * vec2(gbufferSize) - 0.5;
+
+	if (any(lessThan(position, vec2(0.0))) || any(greaterThan(position, vec2(gbufferSize - ivec2(1)))))
+	{
+		return lowHorizonCos;
+	}
+
+	vec2 firstTexel = floor(position);
+	vec2 weight = position - firstTexel;
+	/* x = (0, 1), y = (1, 1), z = (1, 0), w = (0, 0). */
+	vec4 quad = textureGather(depthTex, (firstTexel + 1.0) / vec2(gbufferSize), 0);
+	float frontDepth = min(min(quad.x, quad.y), min(quad.z, quad.w));
+
+	if (frontDepth >= 1.0)
+	{
+		return lowHorizonCos;
+	}
+
+	vec2 rows = quad.wx + (quad.zy - quad.wx) * weight.x;
+	vec3 delta = reconstructPosition(uv, rows.x + (rows.y - rows.x) * weight.y) - P;
+	float deltaLength = length(delta);
+
+	if (deltaLength <= 0.00001)
+	{
+		return lowHorizonCos;
+	}
+
+	float fadeDistance = max(deltaLength, distance(reconstructPosition(uv, frontDepth), P));
+
+	return mix(lowHorizonCos, dot(delta / deltaLength, V), clamp(fadeDistance * falloff.x + falloff.y, 0.0, 1.0));
+}
+
 void main()
 {
 	/* The G-buffer texel this pixel stands for (GBufferTexelGLSL): at half resolution vUV is the corner four texels
@@ -198,15 +255,15 @@ void main()
 	vec3 P = reconstructPosition(centerUV, centerDepth);
 	/* Reconstruction space: the view-space normal with Z negated. */
 	vec3 N = normalize(vec3(rawN.x, rawN.y, -rawN.z));
-	/* The direction from the surface back to the eye — the axis every slice turns around. */
-	vec3 V = normalize(-P);
+	/* The direction from the surface back to the eye — the axis every slice turns around. An orthographic camera (its clip
+	 * w does not depend on the depth) sees every pixel along the view axis: from P, the samples left their slice there. */
+	vec3 V = emView.projection[2][3] == 0.0 ? vec3(0.0, 0.0, -1.0) : normalize(-P);
 
 	/* Distance falloff of an occluder, XeGTAO's affine form. ⚠️ The fraction is SMALL here on
 	 * purpose (0.2 by default, not XeGTAO's 0.615): a far roof must occlude the sky at full
 	 * strength, and the fade exists only to keep geometry from popping as it crosses the radius. */
 	float falloffRange = max(falloffFraction * radius, 0.0001);
-	float falloffMul = -1.0 / falloffRange;
-	float falloffAdd = (radius * (1.0 - falloffFraction)) / falloffRange + 1.0;
+	vec2 falloff = vec2(-1.0, radius * (1.0 - falloffFraction)) / falloffRange + vec2(0.0, 1.0);
 
 	vec2 noise = hash2(uvec2(gl_FragCoord.xy));
 
@@ -220,47 +277,44 @@ void main()
 	/* The view-space displacement of ONE whole UV unit along each screen axis, at the centre's depth-buffer value. At a
 	 * constant depth value the view Z is constant and the view XY are affine in the UV — in perspective (jittered or
 	 * not) as in orthographic — so these differences are exact, not a local approximation, and the out-of-screen UV is
-	 * only an operand of the matrix. They replace the former `2 * tanHalfFovY * aspect * z` scalars. */
+	 * only an operand of the matrix. uvToViewY carries the projection's Y direction. The inverse gives the UV of a
+	 * displacement in that plane. */
 	vec2 uvToViewX = reconstructPosition(centerUV + vec2(1.0, 0.0), centerDepth).xy - P.xy;
 	vec2 uvToViewY = reconstructPosition(centerUV + vec2(0.0, 1.0), centerDepth).xy - P.xy;
+	mat2 viewToUV = inverse(mat2(uvToViewX, uvToViewY));
 
-	float visibility = 0.0;
+	/* Two directions that make an orthonormal frame with V: the plane the slices are spread in. */
+	vec3 sliceX = normalize(cross(V, abs(V.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	vec3 sliceY = cross(V, sliceX);
+
+	/* What one step of the stored depth spans here, in metres along the view axis (one float ulp; the rule of SSAO's
+	 * depthStepMetres()). It grows as the square of the distance, a texel as the distance: far away it is the larger. */
+	float depthStep = abs(reconstructPosition(centerUV, min(centerDepth + exp2(floor(log2(max(centerDepth, 1.0e-30))) - 23.0), 1.0)).z - P.z);
+
+	float visibleArc = 0.0;
+	float openArc = 0.0;
 	vec3 bentNormal = vec3(0.0);
 
 	for (uint slice = 0u; slice < sliceCount; ++slice)
 	{
 		float phi = (float(slice) + noise.x) / float(sliceCount) * PI;
-		vec2 omega = vec2(cos(phi), sin(phi));
 
-		/* The screen direction, mapped into reconstruction space at CONSTANT depth: a UV step
-		 * (du, dv) moves the point by du * uvToViewX + dv * uvToViewY (see above the loop), so the
-		 * plane direction is that vector normalized — and the inverse mapping gives the UV step of
-		 * one world unit, uvPerUnit below. uvToViewY carries the projection's Y direction: get its
-		 * sign wrong and the two horizons of a slice are attributed to the wrong sides. */
-		vec2 dirScale = omega.x * uvToViewX + omega.y * uvToViewY;
-		float dirLength = length(dirScale);
+		/* The slice: (V, sliceTangent) spans its plane, ORTHONORMAL as the arc integrals below assume, and axisVec is
+		 * the plane's normal. ⚠️ phi turns around V. Uniform on the SCREEN instead, the slices crowd along the
+		 * long side of the image (its aspect) and across the ray of a pixel away from the centre: their mean then
+		 * depends on the view — 0.80 for an open floor seen edge-on at the centre of a 16:9 image, where it must be 1. */
+		vec3 sliceTangent = sliceX * cos(phi) + sliceY * sin(phi);
 
-		if (dirLength < 0.000001)
-		{
-			continue;
-		}
+		/* Where the slice goes on the screen: the tangent brought along the ray into the plane of constant depth. It
+		 * cannot vanish (a projection along V never shortens a vector perpendicular to V), and V.z is never 0 on a
+		 * visible point. uvPerUnit is the UV of one world unit in that direction. */
+		vec2 uvPerUnit = viewToUV * normalize(sliceTangent.xy - V.xy * (sliceTangent.z / V.z));
 
-		vec3 directionVec = vec3(dirScale / dirLength, 0.0);
-		float uvPerUnit = 1.0 / dirLength;
-
-		/* The slice frame: (V, sliceTangent) spans the plane, axisVec is its normal.
-		 * ⚠️ sliceTangent is NORMALIZED, where XeGTAO rotates the raw screen direction instead —
-		 * an approximation that is exact only at the centre of the frame. The arc integrals below
-		 * assume an ORTHONORMAL frame. */
-		vec3 sliceTangent = directionVec - dot(directionVec, V) * V;
-		float sliceTangentLength = length(sliceTangent);
-
-		if (sliceTangentLength < 0.0001)
-		{
-			continue;
-		}
-
-		sliceTangent /= sliceTangentLength;
+		/* The shortest step: one texel along the direction's longer axis (XeGTAO's minimum is 1.3), and four steps of the
+		 * stored depth. Under it two depths differ by their rounding: the point found stands anywhere above the surface. A
+		 * slope 2 km away read V = 0.91 instead of 1 with the texel alone. */
+		vec2 texelsPerUnit = abs(uvPerUnit * vec2(gbufferSize));
+		float shortestStep = max(1.0 / max(texelsPerUnit.x, texelsPerUnit.y), 4.0 * depthStep);
 
 		vec3 axisVec = cross(sliceTangent, V);
 		/* The normal projected into the slice plane, and its angle to the view vector. */
@@ -286,37 +340,10 @@ void main()
 		{
 			/* Quadratic step distribution: detail in the near field, reach in the far one. */
 			float stepNorm = (float(step) + noise.y) / float(stepCount);
-			vec2 uvOffset = omega * (radius * stepNorm * stepNorm * uvPerUnit);
+			vec2 uvOffset = uvPerUnit * max(radius * stepNorm * stepNorm, shortestStep);
 
-			vec2 sampleUV0 = centerUV + uvOffset;
-			vec2 sampleUV1 = centerUV - uvOffset;
-
-			/* ⚠️ SKIPPED, never clamped — see the header. */
-			if (all(greaterThanEqual(sampleUV0, vec2(0.0))) && all(lessThanEqual(sampleUV0, vec2(1.0))))
-			{
-				vec3 delta = reconstructPosition(sampleUV0, texture(depthTex, sampleUV0).r) - P;
-				float deltaLength = length(delta);
-
-				if (deltaLength > 0.00001)
-				{
-					float weight = clamp(deltaLength * falloffMul + falloffAdd, 0.0, 1.0);
-					float sampleCos = mix(lowHorizonCos0, dot(delta / deltaLength, V), weight);
-					horizonCos0 = max(horizonCos0, sampleCos);
-				}
-			}
-
-			if (all(greaterThanEqual(sampleUV1, vec2(0.0))) && all(lessThanEqual(sampleUV1, vec2(1.0))))
-			{
-				vec3 delta = reconstructPosition(sampleUV1, texture(depthTex, sampleUV1).r) - P;
-				float deltaLength = length(delta);
-
-				if (deltaLength > 0.00001)
-				{
-					float weight = clamp(deltaLength * falloffMul + falloffAdd, 0.0, 1.0);
-					float sampleCos = mix(lowHorizonCos1, dot(delta / deltaLength, V), weight);
-					horizonCos1 = max(horizonCos1, sampleCos);
-				}
-			}
+			horizonCos0 = max(horizonCos0, sampleHorizonCos(centerUV + uvOffset, gbufferSize, P, V, lowHorizonCos0, falloff));
+			horizonCos1 = max(horizonCos1, sampleHorizonCos(centerUV - uvOffset, gbufferSize, P, V, lowHorizonCos1, falloff));
 		}
 
 		/* The two horizon angles, signed around the view vector and clamped to the hemisphere of
@@ -324,10 +351,12 @@ void main()
 		float h0 = n + clamp(-acos(clamp(horizonCos1, -1.0, 1.0)) - n, -PI_HALF, PI_HALF);
 		float h1 = n + clamp(acos(clamp(horizonCos0, -1.0, 1.0)) - n, -PI_HALF, PI_HALF);
 
-		/* Visibility: the cosine-weighted arc integral of the unoccluded part of the slice. */
+		/* Visibility: the cosine-weighted arc integral of the unoccluded part of the slice, and the same integral with
+		 * nothing in the way (both horizons on the tangent plane). */
 		float iarc0 = (cosNorm + 2.0 * h0 * sinN - cos(2.0 * h0 - n)) * 0.25;
 		float iarc1 = (cosNorm + 2.0 * h1 * sinN - cos(2.0 * h1 - n)) * 0.25;
-		visibility += projectedNormalLength * (iarc0 + iarc1);
+		visibleArc += projectedNormalLength * (iarc0 + iarc1);
+		openArc += projectedNormalLength * (cosNorm + n * sinN);
 
 		/* Bent normal: the same arc, integrated as a DIRECTION — t0 along the slice tangent, t1
 		 * along the view vector (XeGTAO's closed forms). */
@@ -336,7 +365,11 @@ void main()
 		bentNormal += (sliceTangent * t0 + V * t1) * projectedNormalLength;
 	}
 
-	visibility = clamp(visibility / float(sliceCount), 0.0, 1.0);
+	/* openArc averages 1 over every direction, but three slices give 0.91 to 1.05 on a surface seen edge-on. Dividing by
+	 * it, instead of by sliceCount, gives exactly 1 when no sample rises above the tangent plane, and keeps 0 when both
+	 * horizons reach the view vector. It is ~0 when nothing was measured: ONE slice that misses the normal, or a normal
+	 * turned away from the eye. */
+	float visibility = openArc > 0.0001 ? clamp(visibleArc / openArc, 0.0, 1.0) : 1.0;
 
 	/* Reconstruction space -> view space (Z back) -> world space, for the irradiance lookup. */
 	vec3 bentNormalWorld = invViewRot * vec3(N.x, N.y, -N.z);

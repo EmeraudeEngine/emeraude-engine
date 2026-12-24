@@ -50,6 +50,9 @@ attachments the old way in every stage and was left alone: the lattice does not 
 untouched). The other reduced passes — `RTGI`, `RTAO`, `RTR`, `SSR`, `RTContactShadows`, `GIDenoiser` — are engine
 item `reduced-passes-name-their-gbuffer-texel`.
 
+⚠️ The levels below with SSGI on predate 2026-12-24: the horizon search then darkened every open ground (§ 18); the
+lattice measures do not depend on it. Its SAMPLES are no longer nearest reads either: § 18.
+
 #### Measured (2026-11-24, Linux, RTX 3070 Ti, `jungle-ruins --demo-options content=full-stage`, window-less, screen-space lane, exposure pinned at f/11 – 1/250 s – ISO 100, validation layer loaded: 0 VUID, no shader that fails to compile)
 
 The column profile is the mean luma of rows 400-700; "×N" is the spectrum of its first difference at a period over

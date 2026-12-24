@@ -21,7 +21,8 @@ a **GTAO horizon search** — Jimenez, Wu, Pesce, Jarabo, *"Practical Realtime S
 Indirect Occlusion"* (SIGGRAPH 2016 courses); implementation reference **Intel XeGTAO** (MIT). Per
 pixel, `SkyVisibilitySliceCount` planes through the view vector are walked on both sides; each depth
 sample raises that side's horizon; the cosine-weighted arc between the two horizons is the
-visibility **V**, and the mean direction of that arc is the **bent normal**. The trace pass then adds
+visibility **V**, and the mean direction of that arc is the **bent normal**. Since 2026-12-24 the slices, the samples
+and V obey an invariant, § *An open plane reads V = 1 from every view* below. The trace pass then adds
 
 ```glsl
 indirectLight += texture(texturesCube[iblSlotBase + IrradianceCubemapSlot], bentNormalWorld).rgb * skyLuminance * V;
@@ -40,8 +41,9 @@ the raster leg goes to 0.
 > would reflect a world with no sky light — trading one incoherence for another. Composited at
 > `IndirectDiffuse`, the reflections see it. Owner decision, 2026-09-13.
 
-**Acceptance measurements** (Sponza, SS lane, pinned exposure, validation layers on, **0 VUID**,
-values linearised through the gamma and the ACES fit before any ratio):
+**Acceptance measurements** (2026-09-13, Sponza, SS lane, pinned exposure, validation layers on, **0 VUID**,
+values linearised through the gamma and the ACES fit before any ratio). ⚠️ HISTORY: taken with the estimator of before
+2026-12-24, whose V was too low on an open surface. The four poses measured again are in the section on the invariant:
 
 | Test | Sky term OFF | Sky term ON | Reading |
 |---|---|---|---|
@@ -102,6 +104,86 @@ same pose sequence) — **≈ 1.0 ms** for 3 slices × 6 steps × 2 sides at hal
 >   surface point directly, in 30 seconds, and settles which estimator is right. Reasoning from a
 >   floor plan ("a courtyard is open") is what produced the false premise.
 
+#### An open plane reads V = 1 from every view (2026-12-24)
+
+> [!CAUTION]
+> **THE DEFECT.** After a camera turn, a straight step crossed a plain floor on the old edge of the screen, for ~110
+> frames (`default`, 17 to 23 levels over 255 on the first picture). The denoiser's history was not the cause: it lays two
+> views side by side, and V depended on the view. The same open floor read 128 to 131 from one pose and 108 to 115 from
+> another, against 161 to 165 in the traced lane.
+
+**The invariant.** Under a sky nothing hides, a plane has V = 1 whatever the camera. Three errors broke it (the first
+is the published GTAO's and XeGTAO's too):
+
+| Error | What it did | The rule since |
+|---|---|---|
+| The slice angle was uniform in UV | The slices crowd along the long side of the image and across the ray of a pixel away from the centre: an open floor seen edge-on at the centre of a 16:9 image averages 0.80 | The angle is uniform around the VIEW VECTOR, in an orthonormal frame with V; the slice is then projected to the screen (same correction as M. Salm's GT-VBAO, Shadertoy XXGSDd, 2024; derived here, no code taken) |
+| A sample took the depth of its nearest texel, at its own UV | A point beside the surface; the search keeps the highest, so a floor hides the sky from itself | The stored depth is interpolated between the four texels at the sample's UV: it is affine in the UV over a plane, so the point is ON the plane and IN the slice |
+| V was `min(1, sum / sliceCount)` | Three slices give 0.91 to 1.05: the clamp cuts their noise on one side only | V = visible arc / open arc, summed on the same slices: exactly 1 when nothing rises above the tangent plane, 0 when both horizons reach the view vector |
+
+Four details keep it, each one found by a measurement that failed without it:
+
+- **The shortest step** is one texel AND four steps of the stored depth (the rule of SSAO's `depthStepMetres()`): the step
+  of a D32 value grows as the square of the distance. With the texel alone a slope 2 km away read 0.91.
+- **`a + (b - a) * t`, never `mix()`**, for the interpolation: on four EQUAL depths `mix()` may be off by one step of the
+  depth. A wall that faces the camera 2 km away read 0.66 with it (llvmpipe), 1.000 without.
+- **The distance fade reads the front-most of the four texels** when it is farther than the point. Across a silhouette the
+  interpolated point floats in the gap; with its own distance, an object out of the radius put an occluder inside it, on
+  the view ray: a dark halo (0.92 at 3 × 6, 0.74 at 8 × 32) on a wall 20 m behind.
+- **An orthographic camera** sees every pixel along the view axis: the slices turn around (0, 0, −1) there, not around the
+  direction to the origin (an open floor read down to 0.71 with the other corrections alone).
+
+**Measured on planes** (the shader itself, both `ProjectionForm`, on llvmpipe; V must be 1; mean / minimum):
+
+| Case | Before 2026-12-24 | Now |
+|---|---|---|
+| Floor 1.7 m under the camera, pitch 2 / 5 / 20 degrees | 0.80 / 0.81 / 0.85 | 1.000 / 1.00 |
+| Its last row under the sky | 0.44 to 0.53 | 1.000 / 1.00 |
+| Edge of a roof against the sky, first texel | 0.74 to 0.87 | 1.000 / 1.00 |
+| Wall 20 m behind an object 30 m away, 0 to 3 texels from its edge | 0.989 / 0.95 | 1.000 / 1.00 |
+| Slope of 5 / 45 / 75 degrees at 1 km | 0.980 / 0.830 / 0.565 | 0.994 / 0.996 / 1.000 (minimum 0.96) |
+| The same at 4 km | 0.989 / 0.831 / 0.565 | 1.000 / 1.00 |
+| Orthographic floor, pitch 35 / 60 / 90 degrees | 0.69 to 0.90 | 1.000 / 1.00 |
+
+**Measured on the demos** (1280 × 720, screen-space lane, exposure pinned, 0 VUID; run
+[`2026-12-24-multi-ssgi-horizon-search-corrected`](../../../rundb/2026-12-24-multi-ssgi-horizon-search-corrected.md)):
+
+- `default`: the step after an instant turn 21.6 → −0.1; the floor 127 to 131 and 108 to 115 → 150 to 151 and 152 from the
+  two poses. What is left to the traced lane (161 to 165) is `IndirectDiffuse/Intensity` = 0.8: at 1.0 the floor reads
+  165 to 167, the level without any indirect diffuse (item `indirect-diffuse-intensity-scales-the-sky`).
+- The bent normal of an open floor is the floor's normal (0.0 degree; it leaned by 9 to 13 degrees in the mean before, by 35
+  at most; measured on the planes).
+- `sponza`, frame mean, before / now / traced: gallery 29.7 / 30.7 / 10.8; roof 89.8 / 89.9 / 84.5; vault 32.6 / 33.9 /
+  5.5; arcade 54.6 / 58.6 / 3.0. What is left there is the off-screen occluder below.
+- `jungle-ruins`: the ground 54.7 to 64.5 → 71.8 to 74.9; the far relief keeps its grain (5.5 % of pixels over 3 levels from
+  their neighbours' median → 5.8 %; the snap to the texel's centre refused on 2026-11-25: 23.3 %).
+
+**Cost** of `SSGIEffect/internal` at 1280 × 720: RTX 3070 Ti 0.730 → 0.740 ms, Intel UHD 770 7.99 → 8.56 ms (+7 %; the frame
+14.88 → 15.42); medians of 6 and 5 launches a side, alternated.
+
+**The history stays at 64 frames** (owner, 2026-12-24). A shorter one during a turn left the first picture as wrong (17
+levels) and only shortened what follows. UE5's Lumen screen probe gather accumulates 10 frames by default, NVIDIA's NRD 30;
+neither publishes a shorter history for a camera turn.
+
+**Known gaps** (none hidden, none an item):
+
+- **The default 3 slices × 6 steps under-estimate a small occluder**, and a little differently from each view: on a floor
+  0.3 m from a wall 1 m high the exact V is 0.65, the default gives 0.75 to 0.86 and 16 × 64 gives 0.64 to 0.66 (a numerical
+  transcription of the shader, five views). The false occlusion of before hid it (0.54 to 0.85). The contact itself is
+  the ambient occlusion's and the contact shadows' work.
+- **A closed room is not at 0**: the walls off the screen and the cone behind the camera stay open. A box 6 × 6 × 12 m seen
+  from inside reads 0.71 (0.67 before).
+- **A normal turned away from the eye** (a normal map at grazing view): 22 degrees past it V is 0.03 under the exact value,
+  35 degrees past it up to 0.12; from ~45 the arc integrals are not defined and V is noise (it was ~0 before). The
+  ambient pass turns its normal toward the viewer; the unlit pass does not (`LightGenerator`,
+  `RenderPassType::SimplePass`).
+- `ProjectionForm::Matrix` (a projection that is not sparse: none today) is as right on average and less exact far away
+  (minimum 0.75 at 1 km, 0.41 at 2 km), its matrix product rounding more.
+
+⚠️ **Two traps of this measurement.** Count in FRAMES: at 600 FPS the history's 110 frames last 0.2 s and nobody sees the
+step (`Core/Video/FrameRateLimit` = 5 or 60 in a settings copy shows it). In `jungle-ruins` the traced lane falls back to this
+one: `PostProcess.getStatus()` says so, the log does not; it is no reference there.
+
 **Settings** (`Core/Graphics/PostProcessing/IndirectDiffuse/ScreenSpace/`): `SkyVisibilityEnabled`
 (the A/B of the whole defect — off restores the raster's unoccluded leg), `SkyVisibilityRadius`
 (**16 m**, and ⚠️ NOT `IndirectDiffuse/MaxDistance`: that one is the BOUNCE range, 8 m, and the two
@@ -113,10 +195,12 @@ occlude the sky at full strength however far it is — the fade only smooths the
 range, the same choice as the SSGI range fade).
 
 > [!NOTE]
-> **Two deliberate deviations from XeGTAO**, both documented in the shader: the slice frame uses a
-> NORMALISED tangent (XeGTAO rotates the raw screen direction, an approximation exact only at the
-> centre of the frame), and `FinalValuePower` (2.2) is NOT applied — it is a look control for an
-> artistic AO, and this V is a physical visibility that multiplies a light source.
+> **The deliberate deviations from XeGTAO**, documented in the shader: the slices turn around the view vector (XeGTAO's
+> are uniform on the screen); the depth is interpolated at the sample's UV (XeGTAO moves the sample to its texel's
+> centre, and warns against a linear read: the front-most fade above is the answer to its reason); V is divided by the
+> open arc, not by the slice count; the shortest step also follows the depth's own resolution (XeGTAO: 1.3 pixels);
+> and `FinalValuePower` (2.2) is NOT applied — it is a look control for an artistic AO, and this V is a physical
+> visibility that multiplies a light source.
 > **`SSAO` was deliberately left untouched** (owner decision, 2026-09-13): it keeps its short-range
 > hemisphere kernel for its own multiply. Sharing one visibility between the two effects is a
 > separate item, `docs/todo/ssao-consumes-the-sky-visibility-lane.md`.

@@ -30,6 +30,20 @@ comment, and the presets broke it.
 **Fix.** Such an effect starts a pass and reads the previous one's result (graphics doc 13-12 § 47).
 **Rule**: an effect that writes the fragment without having read it returns `true` from `overrideFragmentFetching()`.
 
+### Fixed: SSGI's horizon search hid the sky from an open floor, more or less with the view (2026-12-24)
+
+**Symptom** (`default`, screen-space lane): after a camera turn, a straight step across a plain floor, on the old edge of
+the screen, for ~110 frames. Every open ground was too dark (128 where the traced lane gives 162).
+**Cause.** The visibility V of an open plane is 1 from every view; it was not. The slices were uniform on the SCREEN, a
+sample carried its nearest texel's depth at another UV, and a clamp to 1 cut the noise on one side. The history only laid
+two wrong values side by side: shortening it hides nothing on the first picture.
+**Fix.** Slices uniform around the view vector, the depth interpolated at the sample's UV, V = visible arc / open arc
+(graphics doc 13-12 § 18: the measurements, the known gaps).
+**Rules.** Test a screen-space visibility on a plane FIRST, from several views, at 1 m and at 2 km, at a silhouette, under
+an orthographic camera: the answer is known without a reference picture. A point interpolated between two depths across a
+silhouette exists nowhere: never let it carry a full weight. `mix(a, a, t)` is not `a`: write `a + (b - a) * t`. A defect
+the temporal history SHOWS is not the history's until the raw estimate is proven the same in both views.
+
 ### Fixed: a half-resolution pass read the G-buffer on a texel CORNER — SSGI's 10 px grid at 1280 × 720 (2026-11-24)
 
 **Symptom** (`jungle-ruins content=full-stage`, the screen-space lane, Windows and Linux): a thin line every 10 px across and
@@ -1467,8 +1481,7 @@ sat on one).
 > **The fix**: SSGI runs a **GTAO horizon search** (Jimenez et al., SIGGRAPH 2016; Intel XeGTAO as
 > the implementation reference) and composites `irradianceCube(bentNormal) * skyLuminance * V` inside
 > its trace, so the sky rides its existing SVGF denoiser. It then claims the ownership like RTGI.
-> Full description, settings and acceptance table: `src/Graphics/AGENTS.md` § "The screen-space sky
-> visibility".
+> Full description, settings and acceptance table: graphics doc 13-12 § 18.
 
 **Three traps this defect and its measurement have already sprung:**
 
@@ -1489,7 +1502,7 @@ sat on one).
   takes 30 seconds and it is exact. Reasoning instead — "a courtyard is open, so `V = sin(atan(W/2H))`
   ≈ 0.45" — put a 12× error into a published table and opened an item against the wrong lane: that
   Sponza floor is under the arcade and really sees **V ≥ 0.036**, which is what the traced lane
-  delivers. See `src/Graphics/AGENTS.md` § "The screen-space sky visibility".
+  delivers. See graphics doc 13-12 § 18.
 - ⚠️⚠️ **`global-illumination` is NOT a bench for a sky term.** The demo declares no background and
   `setAmbientLightIntensity(0)`, so `FrameContext::skyLuminance` is 0 AND the reserved irradiance
   cube slot holds the engine's default **black** 16² cubemap: every sky term, raster or effect, is

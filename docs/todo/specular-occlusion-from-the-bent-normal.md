@@ -18,7 +18,8 @@ because no post-process replaces them. A rough metal inside a closed room theref
 a full, unoccluded environment.
 
 Since Sep 2026 the screen-space lane produces exactly what a specular occlusion needs — a bent
-normal and a cosine-weighted visibility V, half-res, per pixel (`SSGI_SkyVisibility`). The standard
+normal and a cosine-weighted visibility V, half-res, per pixel (`SSGI_SkyVisibility`; its bent normal is the plane's own
+normal on an open floor since 2026-12-24, it leaned by 9 to 13 degrees in the mean before, 35 at most). The standard
 term is in Lagarde & de Rousiers, "Moving Frostbite to PBR" (2014), § specular occlusion.
 
 ## What remains

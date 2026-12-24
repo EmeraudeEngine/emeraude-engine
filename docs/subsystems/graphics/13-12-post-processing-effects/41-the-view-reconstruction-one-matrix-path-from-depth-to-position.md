@@ -68,7 +68,8 @@ one.
 > the centre's depth-buffer value — `reconstructPosition(uv + (1, 0)) − P` and `(0, 1)`. At a constant depth value
 > the view Z is constant and the view X, Y are AFFINE in the UV, in perspective (jittered or not) as in
 > orthographic, so the difference is exact, not a local approximation; the out-of-screen UV is only an operand of
-> the matrix.
+> the matrix. Since 2026-12-24 it uses the INVERSE of that map: a slice is chosen around the view vector, then brought to
+> the screen (§ 18, *An open plane reads V = 1 from every view*).
 
 > [!WARNING]
 > **The reconstruction space of the screen-space family** (SSAO, SSR, SSGI) is view X, Y and a POSITIVE Z (the
