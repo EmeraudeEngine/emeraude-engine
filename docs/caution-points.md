@@ -7086,6 +7086,25 @@ After: 0 `WL:` line, no close request, a start in 9 s with the validation ON and
 > ⚠️ Not `LP_NATIVE_VECTOR_WIDTH=512`: on a processor without AVX-512 the engine dies within a second on 26.2.8, ray tracing off included (not
 > analysed). The driver never takes more than 256 bits by itself (`lp_bld_init_common.c`), so no user meets it.
 
+### The software device (llvmpipe) draws a line along the edges of a cubemap read with anisotropic filtering — a driver defect, nothing to change here (2026-12-24)
+
+> **Symptom.** On llvmpipe, a line one pixel wide where two faces of the sky's cube meet: with the 85° field of view of `default` at
+> 1280 x 720 and the camera along -Z, columns 247 and 1032, brighter or darker than its surroundings according to the picture. Also a row of
+> bright dots near a corner of the cube. Seen first on a Raspberry Pi 5. A hardware device (RTX 3070 Ti) does not have it.
+>
+> **Mechanism: Mesa, not the engine.** `lp_build_sample_aniso()` (`lp_bld_sample_soa.c`) spaces its samples by the difference between the
+> face coordinates of neighbouring pixels, taken AFTER each pixel was projected on its own face. Across an edge those coordinates belong to
+> two faces: the difference is almost a whole face, and the pixel reads colours far away from its place. In 26.2.8, 26.3.3 and the `main`
+> branch of 2026-12-24 (read, not run), the number of samples and the level of detail are right: they come from the derivatives
+> `lp_build_cube_lookup()` computes for each face. In 25.0.7 the number of samples comes from the wrong difference too: the line is wider.
+>
+> **Proof** (run `docs/rundb/2026-12-24-multi-llvmpipe-anisotropic-cube-edge.md`): the line goes away with the anisotropy off, and with a Mesa
+> 26.3.3 whose samples use the derivatives of the face (the patch is in the run file). Not reported upstream.
+>
+> **What to do**: for a clean picture on llvmpipe, `Core/Graphics/Texture/AnisotropyLevels` = 1 in a settings copy. ⚠️ Without it, never
+> take a line on the edges of a cube there for a defect of the cubemap, of its conversion from a panorama, or of the engine.
+> Not checked: AMD, Intel and Apple devices.
+
 ### Fixed: a buffer-less commit of the window surface from the main thread raced the driver's present — Wayland explicit sync (2026-11-13)
 
 > **Symptom (owner, Ubuntu 26.04, GNOME 50.1 / mutter 50.1, NVIDIA 595.99.02 beside an AMD iGPU, libdecor 0.2.5 GTK
