@@ -515,6 +515,8 @@ namespace EmEn::Graphics::Material
 			/**
 			 * @brief Returns a whole fragment shader that does nothing but call surface(): the text of a version compiles in the
 			 * programs of the material when it compiles in this one.
+			 * @note It declares the names of the engine without a reserved prefix (EngineNames). The author's macros end with the
+			 * text (Base::SourceIncludeResolver), here as in the programs.
 			 * @note Constant once the resource is loaded, for one version.
 			 * @param content The version. The neutral surface when it is null.
 			 * @return std::string

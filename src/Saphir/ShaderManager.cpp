@@ -36,6 +36,7 @@
 #include <charconv>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -346,7 +347,11 @@ namespace EmEn::Saphir
 		builtInResource.limits.generalConstantMatrixVectorIndexing = true;
 
 		/* NOTE: A convenience for the author of a shader: without its thread, the engine runs and the console command remains. */
-		if ( m_primaryServices.settings().getOrSetDefault< bool >(HotReloadEnabledKey, DefaultHotReloadEnabled) && !m_sourceWatcher.start() )
+		if ( m_primaryServices.settings().getOrSetDefault< bool >(HotReloadEnabledKey, DefaultHotReloadEnabled) &&
+			/* NOTE: 'this' is safe here: this object owns the watcher, whose destructor joins its thread. */
+			!m_sourceWatcher.start([this] {
+				this->notifyVersionChanged();
+			}) )
 		{
 			Tracer::warning(ClassId, "Unable to start the thread that watches the shader files: use Core.RendererService.reloadShaderSources().");
 		}
@@ -1119,7 +1124,7 @@ namespace EmEn::Saphir
 
 		if ( !program.link(m_glslang->messageFilter) )
 		{
-			this->printCompilationErrors(shaderIdentifier, compiledSourceCode, glslShader.getInfoLog());
+			this->printCompilationErrors(shaderIdentifier, compiledSourceCode, program.getInfoLog());
 
 			return false;
 		}

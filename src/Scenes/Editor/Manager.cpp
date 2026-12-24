@@ -146,6 +146,10 @@ namespace EmEn::Scenes::Editor
 		m_resourceManager{resourceManager},
 		m_notifier{notifier}
 	{
+		/* NOTE: A listener listens from its construction: a closed editor does not. Its Shift+R created a gizmo nothing destroyed. */
+		this->enableKeyboardListening(false);
+		this->enablePointerListening(false);
+
 		/* NOTE: Register once. Listening is controlled by enableKeyboardListening/enablePointerListening. */
 		m_keyboardRegistration = m_inputManager.addKeyboardListener(this);
 		m_pointerRegistration = m_inputManager.addPointerListener(this);
@@ -478,48 +482,7 @@ namespace EmEn::Scenes::Editor
 
 		m_gizmoMode = mode;
 
-		/* NOTE: Ensure the gizmo for the new mode is ready. */
-		if ( !this->ensureGizmoCreated() )
-		{
-			Tracer::warning(ClassId, "Failed to create gizmo for new mode.");
-		}
-
 		TraceInfo{ClassId} << "Gizmo mode: " << static_cast< int >(mode);
-	}
-
-	bool
-	Manager::ensureGizmoCreated () noexcept
-	{
-		auto & renderer = m_resourceManager.graphicsRenderer();
-
-		switch ( m_gizmoMode )
-		{
-			case GizmoMode::Translate :
-			{
-				if ( !m_translateGizmo.isCreated() )
-				{
-					return m_translateGizmo.create(renderer, m_resourceManager, renderer.mainRenderTarget());
-				}
-
-				return true;
-			}
-
-			case GizmoMode::Rotate :
-			{
-				if ( !m_rotateGizmo.isCreated() )
-				{
-					return m_rotateGizmo.create(renderer, m_resourceManager, renderer.mainRenderTarget());
-				}
-
-				return true;
-			}
-
-			case GizmoMode::Scale :
-				/* TODO: Implement scale gizmo. */
-				return false;
-		}
-
-		return false;
 	}
 
 	Segment< float >

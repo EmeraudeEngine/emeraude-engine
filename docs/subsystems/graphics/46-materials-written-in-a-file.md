@@ -88,7 +88,7 @@ With `Core/Graphics/Shader/EnableHotReload`, or on demand with `Core.RendererSer
 | The file | What is drawn |
 |---|---|
 | does not compile at the load, or an include is missing | magenta, at any exposure, until the file is corrected |
-| is saved with a valid text | the new version, about 0.7 s after the save (0.5 s of it is the watcher's period) |
+| is saved with a valid text | the new version, 0.6 to 1.2 s after the save (the watcher looks twice, 0.5 s apart), in a pause too |
 | is saved with an error | the last valid version; the message gives the author's file and line, once for all the variants |
 
 - **The probe** (`ShaderResource::probeGLSL()`): the author's text and the material's declarations, alone in a small fragment
@@ -97,11 +97,16 @@ With `Core/Graphics/Shader/EnableHotReload`, or on demand with `Core.RendererSer
 - **A version is taken between two frames**, on the rendering thread: a frame draws one version. `ShaderReloader::generation()`
   then changes, and every instance prepares again (`isReadyToRender()`, `isReadyToCastShadows()`, the refusals). Only the programs
   of the edited material are new: the others are found in the caches.
-- ⚠️ **Reserved names**: the author's text shares one program with the engine's. What starts with `em`, `sv`, `ub`, `ltc` or `gl_`
-  belongs to the engine. Its generic functions got the `em` prefix for that reason (`emFresnelSchlick()`, `emRandom()`…): an author
+- ⚠️ **Reserved names**: the author's text shares one program with the engine's. What starts with `em`, `sv`, `ub`, `ltc`, `hf`, `oc`
+  or `gl_` belongs to the engine. Its generic functions got the `em` prefix for that reason (`emFresnelSchlick()`, `emRandom()`…): an author
   can name their own `random()`. The engine's names without a prefix (`View`, `PointLight`, `LightBlock`…, `EngineNames` in
   `ShaderResource.cpp`) are declared in the probe, which refuses them at once. **A new global name in the lighting code gets the
   `em` prefix, or a place in that list**: otherwise a text the probe accepts leaves its object undrawn.
+- **A parameter** whose GLSL name (`u` + its name) is the engine's is refused at the load: its declaration is in every version, the
+  magenta one included.
+- **The author's macros end with the text** (`#undef`, base source-tree doc 38): a `#define N 4` does not reach the engine's code.
+- **`layout` is refused**, with the file and the line, in a material and in an effect: the compiler accepts a resource the pipeline
+  layout does not have, and the driver then reads anything.
 - ⚠️ The probe does not know the geometry: a text it accepts is still refused by a geometry without a required attribute, and that
   object alone is not drawn.
 
@@ -134,16 +139,29 @@ one material and its variant:
 - A valid edit changes the material and its variant; an error leaves the picture as it was (0.026, as two captures of one state: 0.038),
   with one message that names `L4/Rock.glsl:8`; the correction is then taken.
 - Three scenes destroyed while a new version compiled, and a stop of the engine during another: clean exits.
-- ⚠️ Not seen yet: AMD; the live editing on Windows and macOS.
+- After a review (the same day, each defect reproduced on the former code first): `#define N 4` and `#define F0 0.04` are drawn as the
+  original (0.019; the object vanished before); `layout`, `hfHeight` and a recursion are refused with the file or the reason, the
+  picture stays (0.008 to 0.035); a file saved in a pause is drawn 0.6 to 0.7 s later (never before); a file edited while the shadow maps are off
+  keeps its shadowed lights when they come back (0.037; 2019 draws without a program before); a broken material on an object
+  without a lighting is magenta (black before).
+- macOS (Apple M6, MoltenVK 1.4.2, lane without ray tracing, 0 `VUID-`): the same scenarios, the version drawn 0.6 to 1.1 s after the
+  save, the refused ones without a long frame (21 to 29 ms); clean exits.
+- Windows (RTX 3500 Ada, driver 597.34, both lanes, 0 `VUID-`): the same scenarios, the version drawn 0.7 to 1.3 s after the save, the
+  refused ones without a long frame (20 ms, two at 66 ms at most); clean exits.
+- ⚠️ Not seen yet: AMD; the corrections after the review on Windows and macOS.
 
 ## Known gaps
 
-- **A new version stops the picture for one long frame**: 55 to 65 ms for two materials (idle machine, validation on). The probe is
+- **A new version stops the picture for one long frame**: a text the driver has never compiled takes
+  **0.40 s** (RTX 3070 Ti, Linux, idle), **0.6 to 0.75 s** (RTX 3500 Ada, Windows), **1.6 to 2.0 s** (Apple M6), its pipelines created one
+  after the other. ⚠️ A known text takes 20 to 145 ms, the driver's own cache serves it: measure with a constant drawn at random. The probe is
   compiled aside, the real programs are not: they are made on the rendering thread, as for any object seen the first time
   (item [`logic-stalls-on-runtime-pipeline-compile`](../../todo/logic-stalls-on-runtime-pipeline-compile.md)). **Below** Unreal, which
   compiles them aside.
 - Only the GLSL is read again, not the JSON: a new parameter or texture needs a new load.
 - The programs of the previous versions stay in the caches until the end of the run.
 - **Ray tracing**: a traced reflection sees the default grey dielectric (part 3).
+- An author's function with the name of a GLSL built-in (`max`, `mix`…) replaces it for the engine's code of that program too.
+- The expansion of the macros has no limit (item [`glsl-macro-expansion-is-not-bounded`](../../todo/glsl-macro-expansion-is-not-bounded.md)).
 - A material that needs the time, a cutout or a transparency: part 3.
 - Nothing lowers `HighQualityEnabled` today: the low-quality branch and the one without bindless textures were never run.

@@ -891,7 +891,7 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	bool
-	Abstract::isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer) const noexcept
+	Abstract::isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer, bool shadowMapsEnabled) const noexcept
 	{
 		if ( m_renderable == nullptr || !m_renderable->isReadyForInstantiation() )
 		{
@@ -919,8 +919,10 @@ namespace EmEn::Graphics::RenderableInstance
 		/* NOTE: A material written in a file gets other programs when its file is edited. */
 		const auto fileGeneration = renderer.shaderMaterialReloader().generation();
 
-		return std::ranges::any_of(m_readyTargets, [&renderTarget, renderPassIdentity, generation, fileGeneration] (const ReadyTarget & readyTarget) {
-			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassIdentity == renderPassIdentity && readyTarget.programCacheGeneration == generation && readyTarget.materialFileGeneration == fileGeneration;
+		return std::ranges::any_of(m_readyTargets, [&renderTarget, renderPassIdentity, generation, fileGeneration, shadowMapsEnabled] (const ReadyTarget & readyTarget) {
+			return readyTarget.renderTarget == renderTarget.get() && readyTarget.renderPassIdentity == renderPassIdentity && readyTarget.programCacheGeneration == generation && readyTarget.materialFileGeneration == fileGeneration &&
+				/* The programs of the shadowed lights are prepared only while the shadow maps are on. */
+				( readyTarget.shadowMapsEnabled || !shadowMapsEnabled );
 		});
 	}
 
@@ -1047,7 +1049,76 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	bool
-	Abstract::getReadyForRender (const Scenes::Scene & scene, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const StaticVector< RenderPassType, MaxPassCount > & renderPassTypes, Renderer & renderer) noexcept
+	Abstract::prepareRenderingProgram (const Scenes::Scene & scene, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, RenderPassType renderPassType, uint32_t layerIndex, Renderer & renderer) noexcept
+	{
+		/* If the render target provides a post-process framebuffer (e.g. SwapChain),
+		 * grab-pass layers must create pipelines matching that single-sample render pass. */
+		const auto * postProcessFB = renderTarget->postProcessFramebuffer();
+		const bool isGrabPassLayer = postProcessFB != nullptr && m_renderable->requiresGrabPass(layerIndex);
+		const auto renderPassIdentity = (isGrabPassLayer ? postProcessFB : renderTarget->framebuffer())->renderPass()->cacheIdentity();
+
+		const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, renderPassType, renderPassIdentity, layerIndex);
+
+		/* Try to find a cached program from the Renderable. */
+		if ( m_renderable->findCachedProgram(renderTarget, cacheKey) != nullptr )
+		{
+			return true;
+		}
+
+		/* Generate a new program. */
+		std::stringstream shaderProgramName;
+		shaderProgramName << "RenderableInstance" << to_string(renderPassType);
+
+		Generator::SceneRendering generator{shaderProgramName.str(), renderTarget, this->shared_from_this(), layerIndex, scene, renderPassType, renderer.primaryServices().settings()};
+
+		/* For grab-pass layers, override the pipeline framebuffer to the post-process
+		 * single-sample framebuffer so the pipeline sample count matches. */
+		if ( isGrabPassLayer )
+		{
+			generator.setPipelineFramebuffer(postProcessFB);
+		}
+
+		const auto * material = m_renderable->material(layerIndex);
+
+		/* Enable bindless textures flag if:
+		 * 1. The material uses automatic reflection, OR the instance is lit (the
+		 *	ambient pass reads the IBL reserved slots — irradiance, prefiltered,
+		 *	BRDF LUT). Keep in sync with buildProgramCacheKey and the set binding.
+		 * 2. The bindless textures manager is initialized and available */
+		if ( material != nullptr && (material->useEnvironmentCubemap() || this->isLightingEnabled()) && renderer.bindlessTextureManager().usable() )
+		{
+			generator.enableBindlessTextures(true);
+		}
+
+		if ( !generator.generateShaderProgram(renderer) )
+		{
+			std::stringstream errorMessage;
+			errorMessage <<
+				"Unable to generate the shader program !\n"
+				"  Renderable  : " << m_renderable->name() << "\n"
+				"  Material	: " << (material != nullptr ? material->name() : "null") << "\n"
+				"  RenderTarget: " << to_string(renderTarget->renderType()) << " (" << renderTarget->extent().width << "x" << renderTarget->extent().height << ")\n"
+				"  RenderPass  : " << to_string(renderPassType) << "\n"
+				"  Layer	   : " << layerIndex << "\n"
+				"The instance is not drawn in this render target; the others keep it.";
+
+			/* NOTE: Refused for THIS target and not prepared for it again (isRefusedForRendering()); it is NOT
+			 * broken: the other targets keep it, its shadow too, and its component is not removed. */
+			refuse(m_refusedTargets, renderTarget, renderer);
+
+			Tracer::error(TracerTag, errorMessage.str());
+
+			return false;
+		}
+
+		/* Cache the program on the Renderable for future instances. */
+		m_renderable->cacheProgram(renderTarget, cacheKey, generator.shaderProgram());
+
+		return true;
+	}
+
+	bool
+	Abstract::getReadyForRender (const Scenes::Scene & scene, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const StaticVector< RenderPassType, MaxPassCount > & renderPassTypes, Renderer & renderer, bool shadowMapsEnabled) noexcept
 	{
 		if ( m_renderable == nullptr )
 		{
@@ -1114,77 +1185,14 @@ namespace EmEn::Graphics::RenderableInstance
 
 		const auto mainRenderPassIdentity = renderTarget->framebuffer()->renderPass()->cacheIdentity();
 
-		/* If the render target provides a post-process framebuffer (e.g. SwapChain),
-		 * grab-pass layers must create pipelines matching that single-sample render pass. */
-		const auto * postProcessFB = renderTarget->postProcessFramebuffer();
-		const auto postProcessRenderPassIdentity = postProcessFB != nullptr
-			? postProcessFB->renderPass()->cacheIdentity()
-			: mainRenderPassIdentity;
-
 		for ( const auto renderPassType : renderPassTypes )
 		{
 			for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
 			{
-				/* Select the correct render pass based on whether this layer uses grab pass. */
-				const bool isGrabPassLayer = postProcessFB != nullptr && m_renderable->requiresGrabPass(layerIndex);
-				const auto renderPassIdentity = isGrabPassLayer ? postProcessRenderPassIdentity : mainRenderPassIdentity;
-
-				const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::Rendering, renderPassType, renderPassIdentity, layerIndex);
-
-				/* Try to find a cached program from the Renderable. */
-				if ( m_renderable->findCachedProgram(renderTarget, cacheKey) != nullptr )
+				if ( !this->prepareRenderingProgram(scene, renderTarget, renderPassType, layerIndex, renderer) )
 				{
-					continue;
-				}
-
-				/* Generate a new program. */
-				std::stringstream shaderProgramName;
-				shaderProgramName << "RenderableInstance" << to_string(renderPassType);
-
-				Generator::SceneRendering generator{shaderProgramName.str(), renderTarget, this->shared_from_this(), layerIndex, scene, renderPassType, renderer.primaryServices().settings()};
-
-				/* For grab-pass layers, override the pipeline framebuffer to the post-process
-				 * single-sample framebuffer so the pipeline sample count matches. */
-				if ( isGrabPassLayer )
-				{
-					generator.setPipelineFramebuffer(postProcessFB);
-				}
-
-				/* Enable bindless textures flag if:
-				 * 1. The material uses automatic reflection, OR the instance is lit (the
-				 *	ambient pass reads the IBL reserved slots — irradiance, prefiltered,
-				 *	BRDF LUT). Keep in sync with buildProgramCacheKey and the set binding.
-				 * 2. The bindless textures manager is initialized and available */
-				if ( const auto * material = m_renderable->material(layerIndex); material != nullptr && (material->useEnvironmentCubemap() || this->isLightingEnabled()) && renderer.bindlessTextureManager().usable() )
-				{
-					generator.enableBindlessTextures(true);
-				}
-
-				if ( !generator.generateShaderProgram(renderer) )
-				{
-					const auto * material = m_renderable->material(layerIndex);
-
-					std::stringstream errorMessage;
-					errorMessage <<
-						"Unable to generate the shader program !\n"
-						"  Renderable  : " << m_renderable->name() << "\n"
-						"  Material	: " << (material != nullptr ? material->name() : "null") << "\n"
-						"  RenderTarget: " << to_string(renderTarget->renderType()) << " (" << renderTarget->extent().width << "x" << renderTarget->extent().height << ")\n"
-						"  RenderPass  : " << to_string(renderPassType) << "\n"
-						"  Layer	   : " << layerIndex << "\n"
-						"The instance is not drawn in this render target; the others keep it.";
-
-					/* NOTE: Refused for THIS target and not prepared for it again (isRefusedForRendering()); it is NOT
-					 * broken: the other targets keep it, its shadow too, and its component is not removed. */
-					refuse(m_refusedTargets, renderTarget, renderer);
-
-					Tracer::error(TracerTag, errorMessage.str());
-
 					return false;
 				}
-
-				/* Cache the program on the Renderable for future instances. */
-				m_renderable->cacheProgram(renderTarget, cacheKey, generator.shaderProgram());
 			}
 		}
 
@@ -1196,45 +1204,18 @@ namespace EmEn::Graphics::RenderableInstance
 			readyIt->renderPassIdentity = mainRenderPassIdentity;
 			readyIt->programCacheGeneration = programCacheGeneration;
 			readyIt->materialFileGeneration = renderer.shaderMaterialReloader().generation();
+			readyIt->shadowMapsEnabled = shadowMapsEnabled;
 		}
 		else
 		{
-			m_readyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassIdentity = mainRenderPassIdentity, .programCacheGeneration = programCacheGeneration, .materialFileGeneration = renderer.shaderMaterialReloader().generation()});
+			m_readyTargets.push_back({.renderTarget = renderTarget.get(), .renderPassIdentity = mainRenderPassIdentity, .programCacheGeneration = programCacheGeneration, .materialFileGeneration = renderer.shaderMaterialReloader().generation(), .shadowMapsEnabled = shadowMapsEnabled});
 		}
 
 		/* NOTE: A device without the geometry stage (MoltenVK) cannot build the TBN space program: never attempted. */
 		if ( this->isDisplayTBNSpaceEnabled() && renderer.isTBNSpaceRenderingAvailable() )
 		{
-			if ( this->geometryLacksTangentSpace() )
-			{
-				this->refuseTBNSpace("its geometry has no tangent space in its vertex buffer", false);
-
-				return true;
-			}
-
-			for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
-			{
-				const auto cacheKey = this->buildProgramCacheKey(Renderable::ProgramType::TBNSpace, RenderPassType::SimplePass, mainRenderPassIdentity, layerIndex);
-
-				/* Try to find a cached program from the Renderable. */
-				if ( m_renderable->findCachedProgram(renderTarget, cacheKey) != nullptr )
-				{
-					continue;
-				}
-
-				/* Generate a new program. */
-				Generator::TBNSpaceRendering generator{renderTarget, this->shared_from_this(), layerIndex};
-
-				if ( !generator.generateShaderProgram(renderer) )
-				{
-					this->refuseTBNSpace("the TBN space program generation failed", true);
-
-					break;
-				}
-
-				/* Cache the program on the Renderable for future instances. */
-				m_renderable->cacheProgram(renderTarget, cacheKey, generator.shaderProgram());
-			}
+			/* NOTE: A refusal concerns this display only, which reports it: the instance is ready. */
+			static_cast< void >(this->getReadyForTBNSpace(renderTarget, renderer));
 		}
 
 		return true;
@@ -1349,7 +1330,15 @@ namespace EmEn::Graphics::RenderableInstance
 				/* The file of the material was edited: this program draws its previous version. */
 				if ( entry.materialCodegenIdentity != cacheKey.materialCodegenIdentity )
 				{
-					entry.program = m_renderable->findCachedProgram(renderTarget, cacheKey);
+					auto program = m_renderable->findCachedProgram(renderTarget, cacheKey);
+
+					/* NOTE: Not kept: the program may be prepared later (the shadow maps switched on). */
+					if ( program == nullptr )
+					{
+						return nullptr;
+					}
+
+					entry.program = std::move(program);
 					entry.materialCodegenIdentity = cacheKey.materialCodegenIdentity;
 				}
 

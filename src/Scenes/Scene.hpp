@@ -35,7 +35,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <compare>
+#include <compare> // IWYU pragma: keep (the defaulted operator<=> of ModifierKey)
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -3516,10 +3516,11 @@ namespace EmEn::Scenes
 			 * select appropriate render passes.
 			 *
 			 * @param renderableInstance Instance to analyze.
+			 * @param shadowMapsEnabled Whether the passes of the shadowed lights are wanted.
 			 * @return Vector of applicable render pass types.
 			 */
 			[[nodiscard]]
-			Base::StaticVector< Graphics::RenderPassType, Graphics::MaxPassCount > prepareRenderPassTypes (const Graphics::RenderableInstance::Abstract & renderableInstance) const noexcept;
+			Base::StaticVector< Graphics::RenderPassType, Graphics::MaxPassCount > prepareRenderPassTypes (const Graphics::RenderableInstance::Abstract & renderableInstance, bool shadowMapsEnabled) const noexcept;
 
 			/**
 			 * @brief Prepares a renderable instance for shadow map rendering.

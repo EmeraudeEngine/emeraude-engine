@@ -310,19 +310,21 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @note Render thread (the render lists, as getReadyForRender()).
 			 * @param renderTarget A reference to a render target smart pointer.
 			 * @param renderer A reference to the graphics renderer (the generation of the material files).
+			 * @param shadowMapsEnabled Whether the programs of the shadowed lights are needed.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer) const noexcept;
+			bool isReadyToRender (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer, bool shadowMapsEnabled) const noexcept;
 
 			/**
 			 * @brief Returns whether a rendering program of this instance could not be generated for this render target:
 			 * the instance is not prepared for it again — it stays in the other targets, nothing is removed — until the
-			 * target's render pass is recreated or Renderer::retryFailedPrograms() is asked.
+			 * target's render pass is recreated, Renderer::retryFailedPrograms() is asked, or a new version of a material's file
+			 * is drawn (Material::ShaderReloader::generation()).
 			 * @note A failed program is not a broken instance (isBroken(): a structural failure, the component is removed).
 			 * @note Render thread (the render lists, as getReadyForRender()).
 			 * @param renderTarget A reference to a render target smart pointer.
-			 * @param renderer A reference to the graphics renderer (its retry count).
+			 * @param renderer A reference to the graphics renderer (its retry count, the generation of the material files).
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -331,10 +333,11 @@ namespace EmEn::Graphics::RenderableInstance
 			/**
 			 * @brief Returns whether a shadow-casting program of this instance could not be generated for this render
 			 * target: the instance casts no shadow there, and is not prepared for it again until the target's render pass
-			 * is recreated or Renderer::retryFailedPrograms() is asked. Its rendering is untouched.
+			 * is recreated, Renderer::retryFailedPrograms() is asked, or a new version of a material's file is drawn
+			 * (Material::ShaderReloader::generation()). Its rendering is untouched.
 			 * @note Render thread (the shadow lists, as getReadyForShadowCasting()).
 			 * @param renderTarget A reference to a render target smart pointer.
-			 * @param renderer A reference to the graphics renderer (its retry count).
+			 * @param renderer A reference to the graphics renderer (its retry count, the generation of the material files).
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -1059,6 +1062,7 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @param renderTarget A reference to the render target.
 			 * @param renderPassTypes A list of render pass types to prepare (e.g., Opaque, Transparent).
 			 * @param renderer A writable reference to the graphics renderer for shader generation.
+			 * @param shadowMapsEnabled Whether renderPassTypes holds the passes of the shadowed lights (isReadyToRender()).
 			 * @return true if preparation succeeded or is pending (renderable not ready yet).
 			 * @return false if an error occurred (instance marked as broken).
 			 *
@@ -1071,7 +1075,7 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @version 0.8.35
 			 */
 			[[nodiscard]]
-			bool getReadyForRender (const Scenes::Scene & scene, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Base::StaticVector< RenderPassType, MaxPassCount > & renderPassTypes, Renderer & renderer) noexcept;
+			bool getReadyForRender (const Scenes::Scene & scene, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Base::StaticVector< RenderPassType, MaxPassCount > & renderPassTypes, Renderer & renderer, bool shadowMapsEnabled) noexcept;
 
 			/**
 			 * @brief Ensures TBN space debug programs are generated and cached for this instance.
@@ -1815,6 +1819,20 @@ namespace EmEn::Graphics::RenderableInstance
 			bool prepareSkinningResources (Renderer & renderer) noexcept;
 
 			/**
+			 * @brief Makes sure the renderable holds the program of a render pass type for a layer: found, or generated.
+			 * @note Render thread (getReadyForRender()). A failed generation refuses the render target (isRefusedForRendering()).
+			 * @pre The renderable is ready for instantiation, the render target is created.
+			 * @param scene A reference to the scene.
+			 * @param renderTarget A reference to the render target smart pointer.
+			 * @param renderPassType The render pass type.
+			 * @param layerIndex The material layer index.
+			 * @param renderer A writable reference to the graphics renderer.
+			 * @return bool False when the program cannot be generated.
+			 */
+			[[nodiscard]]
+			bool prepareRenderingProgram (const Scenes::Scene & scene, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, RenderPassType renderPassType, uint32_t layerIndex, Renderer & renderer) noexcept;
+
+			/**
 			 * @brief Builds a program cache key for this instance's current configuration.
 			 * @param programType The type of program.
 			 * @param renderPassType The render pass type.
@@ -1918,6 +1936,9 @@ namespace EmEn::Graphics::RenderableInstance
 				/** @brief The generation of the material files then (Material::ShaderReloader::generation()): an edited file
 				 * makes the instance prepare again. */
 				uint32_t materialFileGeneration{0};
+				/** @brief Whether the programs of the shadowed lights are among them: switched on later, the shadow maps make
+				 * the instance prepare again. */
+				bool shadowMapsEnabled{false};
 			};
 			/** @brief A render target for which a program of this instance could not be generated, the render pass it was
 			 * tried for, the renderer's retry count then (Renderer::failedProgramsRetryCount()) and the generation of the

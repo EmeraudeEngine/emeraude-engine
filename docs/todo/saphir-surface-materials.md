@@ -29,7 +29,8 @@ From lot 3, unless the owner objects: the keys `Source`, `Requires`, `Parameters
 
 [Graphics topic 46](../subsystems/graphics/46-materials-written-in-a-file.md), with its measurements and its known gaps:
 - part 1, the opaque material, on Linux, Windows and macOS (2026-12-24);
-- part 2, the live editing and the magenta material, on Linux (2026-12-24).
+- part 2, the live editing and the magenta material, on Linux, Windows and macOS (2026-12-24); then the defects a review found
+  in it, corrected on Linux.
 
 ## What the study found (2026-12-24, code read)
 
@@ -44,7 +45,7 @@ Part 3, cutout, time, ray tracing:
 - [ ] The `RayTracing` block, exported through `exportRTMaterialData()` and `collectRTTextures()`.
 
 Both:
-- [ ] Verify part 2, then part 3, on Windows and macOS (MoltenVK), 0 `VUID-`.
+- [ ] Verify the corrections of part 2, then part 3, on Windows and macOS (MoltenVK), 0 `VUID-`.
 
 **Done when** a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes (reached without ray
 tracing on Linux).

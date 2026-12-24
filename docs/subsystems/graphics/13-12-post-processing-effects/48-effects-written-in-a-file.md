@@ -53,6 +53,8 @@ camera->addLensEffect(effect);
 - `Min` and `Max` hold for each component. A default out of them refuses the file; a value set out of them is brought back.
 - `Requires` makes the scene produce these images; a change of what the camera's effects need makes the scene target again.
   ⚠️ They carry the jitter of the temporal anti-aliasing while the colour no longer does: a thin line drawn from them can shimmer.
+- The text is read as a material's (topic 46): `layout` is refused with its file and line, and a macro ends with the text, so an
+  author's `#define` never reaches the engine's GLSL below it (2026-12-24).
 - The JSON file is read once. The GLSL file can be edited while it is drawn, with `Core/Graphics/Shader/EnableHotReload` or
   `reloadShaderSources()`.
 

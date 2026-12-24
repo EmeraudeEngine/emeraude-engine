@@ -27,9 +27,11 @@
 #include "ShaderSourceWatcher.hpp"
 
 /* STL inclusions. */
+#include <functional>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -44,7 +46,7 @@ namespace EmEn::Saphir
 	using namespace Base;
 
 	bool
-	ShaderSourceWatcher::start () noexcept
+	ShaderSourceWatcher::start (std::function< void () > onUpdate) noexcept
 	{
 		if ( m_thread.joinable() )
 		{
@@ -52,8 +54,8 @@ namespace EmEn::Saphir
 		}
 
 		/* NOTE: 'this' is safe here: this object owns the thread, and its destructor joins it. */
-		return m_thread.start([this] (const std::stop_token & stopToken) {
-			this->run(stopToken);
+		return m_thread.start([this, callback = std::move(onUpdate)] (const std::stop_token & stopToken) {
+			this->run(stopToken, callback);
 		});
 	}
 
@@ -144,10 +146,12 @@ namespace EmEn::Saphir
 	}
 
 	void
-	ShaderSourceWatcher::run (const std::stop_token & stopToken) noexcept
+	ShaderSourceWatcher::run (const std::stop_token & stopToken, const std::function< void () > & onUpdate) noexcept
 	{
 		while ( !stopToken.stop_requested() )
 		{
+			Report report;
+
 			for ( const auto & source : this->livingSources() )
 			{
 				if ( stopToken.stop_requested() )
@@ -157,10 +161,13 @@ namespace EmEn::Saphir
 
 				if ( source->isOutdated() )
 				{
-					Report report;
-
 					ShaderSourceWatcher::reload(*source, report);
 				}
+			}
+
+			if ( report.updatedCount > 0 && onUpdate )
+			{
+				onUpdate();
 			}
 
 			MutexLock lock{m_wakeUpAccess};

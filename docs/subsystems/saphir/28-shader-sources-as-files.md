@@ -18,11 +18,16 @@ used by the effects written in a file (lot 3, [graphics topic 48](../graphics/13
 - **`Emeraude/` is reserved** for the files embedded in the engine binary (`embeddedFiles()` in `ShaderSource.cpp`, empty
   today). A store cannot provide nor replace one.
 - **Local files only**: a shader downloaded from an URL is not in the store, so it is refused.
+- **The word `layout` is refused** (2026-12-24): the engine declares the inputs, the outputs and the resources. The macros of the files end with
+  them (base doc 38).
 - **A refused text is not a failed resource**: the resource is Loaded, its `content()` is `nullptr` and `lastError()` says
   why. The author corrects the file and the content appears, without a relaunch. A user treats a source without content as
   a failed shader (magenta material on a first load).
 - **`Content::hash`** covers the text with its includes: it goes into the program keys of lots 3 and 4. A user compares
-  `revision()` with the one it built from; there is no signal, because it would come from the watching thread.
+  `revision()` with the one it built from, once a frame; it gets no signal, because it would come from the watching thread.
+- **A paused engine draws nothing**, so nobody would compare: `ShaderManager` notifies `ShaderVersionChanged`, from the watching thread for a
+  new version and from the pool when a material's version is compiled; `Core` answers with `requestRedraw()` (source-tree doc 02,
+  *Drawing during a pause*).
 
 ### Reading again
 

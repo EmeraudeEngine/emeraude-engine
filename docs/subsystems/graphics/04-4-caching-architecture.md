@@ -185,7 +185,11 @@ nothing could bring a destroyed component back.
   program: the instance is absent from that target, drawn in the others, and still casts its shadow.
 - **What lifts a refusal**: the target's render pass recreated (a resize: the program's key changes), or
   `Core.RendererService.retryFailedPrograms()` — `Renderer::failedProgramsRetryCount()` is an atomic count the instance
-  compares, so the retry reaches an instance that had stopped asking.
+  compares, so the retry reaches an instance that had stopped asking. Or, since 2026-12-24, a new version of a material written in a
+  file (`Material::ShaderReloader::generation()`, topic 46).
+- **What makes a READY instance prepare again** (`ReadyTarget`): the same render pass and file generation, a removal from the program
+  cache, and the shadow maps switched on when it was prepared without them (2026-12-24: the programs of the shadowed lights were
+  never made, and `resolveProgram()` kept a missing program as final). It no longer keeps a miss.
 - **Broken stays structural**: no renderable, GPU resources that cannot be created (the skinning buffer, the instance
   VBO), no render pass type. Those still remove the component, as before.
 - **The final pass falls back.** `PostProcessor::executeDirectPostProcessEffects()` draws the image the screen shows;

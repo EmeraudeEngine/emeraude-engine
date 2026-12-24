@@ -251,7 +251,7 @@ over the scene was invisible, `screenshot()` failed after 5 s.
 | What changed | What is drawn |
 |---|---|
 | The overlay (a menu, a web page), the window restored, focused or uncovered (`OSRequestsToRefreshContent`) | `scheduleFrames()`: `framesInFlight()` frames of the state already published |
-| The window resized or rescaled, a key, a console command or an MCP tool that is not `ReadOnly`, the pause itself, `requestRedraw()` from the application | `requestRedraw()`: the scene is published again at 30 Hz and drawn, until `PausedPictureSettlingTime` (3 s) after the last change |
+| The window resized or rescaled, a key, a console command or an MCP tool that is not `ReadOnly`, a shader file with a new version (`ShaderVersionChanged`), the pause itself, `requestRedraw()` from the application | `requestRedraw()`: the scene is published again at 30 Hz and drawn, until `PausedPictureSettlingTime` (3 s) after the last change |
 | An ImGUI screen on display (the camera panel, the scene editor) | the same, for as long as it is shown (`Overlay::Manager::isImGUIScreenDrawn()`): it has no repaint event, and what it sets belongs to the scene |
 | A screenshot, a temporal capture, a video recording, a swap-chain to recreate | what `Renderer::owesFrames()` asks |
 

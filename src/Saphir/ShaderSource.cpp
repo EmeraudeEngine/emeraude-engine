@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <filesystem>
@@ -72,6 +73,11 @@ namespace EmEn::Saphir
 		{
 			return {};
 		}
+
+		/* NOTE: The compiler accepts a resource the pipeline layout does not have, and the driver then reads anything. */
+		constexpr std::array RefusedWords{
+			SourceIncludeResolver::RefusedWord{.word = "layout", .reason = "the engine declares the inputs, the outputs and the resources, from the JSON definition"}
+		};
 	}
 
 	ShaderSource::ShaderSource (std::string path, const std::vector< std::filesystem::path > & dataDirectories) noexcept
@@ -191,7 +197,7 @@ namespace EmEn::Saphir
 			askedFiles.emplace_back(WatchedFile{.path = path, .stamp = stamp, .isUnread = stamp.exists && !text});
 
 			return text;
-		}, error);
+		}, error, RefusedWords);
 
 		/* NOTE: On a refusal too: the correction may come from any file that was asked for, the missing one included. */
 		m_watchedFiles = std::move(askedFiles);

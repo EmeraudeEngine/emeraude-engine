@@ -3678,6 +3678,10 @@ namespace EmEn
 				}
 					break;
 
+				case Saphir::ShaderManager::ShaderVersionChanged :
+					this->requestRedraw();
+					break;
+
 				default:
 					TraceDebug{ClassId} << "Event #" << notificationCode << " from '" << Saphir::ShaderManager::ClassId << "' ignored or unknown.";
 					break;

@@ -33,6 +33,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -90,10 +91,11 @@ namespace EmEn::Saphir
 
 			/**
 			 * @brief Starts the thread. Nothing happens when it already runs.
+			 * @param onUpdate Called by the thread, without a lock, when sources have a new version. It outlives the thread.
 			 * @return bool False when the system refused the thread.
 			 */
 			[[nodiscard]]
-			bool start () noexcept;
+			bool start (std::function< void () > onUpdate) noexcept;
 
 			/** @brief Stops the thread and joins it. The sources stay known. */
 			void stop () noexcept;
@@ -122,7 +124,7 @@ namespace EmEn::Saphir
 			static void reload (ShaderSource & source, Report & report) noexcept;
 
 			/** @brief The body of the thread. */
-			void run (const std::stop_token & stopToken) noexcept;
+			void run (const std::stop_token & stopToken, const std::function< void () > & onUpdate) noexcept;
 
 			Base::Mutex m_sourcesAccess; ///< Never held while a file is read.
 			std::vector< std::weak_ptr< ShaderSource > > m_sources EMEN_GUARDED_BY(m_sourcesAccess);

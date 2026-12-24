@@ -115,9 +115,20 @@ namespace EmEn::Saphir
 			{
 				ShaderCompilationSucceed, ///< A shader was successfully compiled to SPIR-V.
 				ShaderCompilationFailed, ///< A shader failed to compile; see the class note for the payload.
+				ShaderVersionChanged, ///< A shader file in use has a new version, or one was just compiled: it is taken by the next frame, which a paused engine must draw.
 				/* Enumeration boundary. */
 				MaxEnum
 			};
+
+			/**
+			 * @brief Notifies ShaderVersionChanged.
+			 * @note Thread-safe. The caller holds no lock.
+			 */
+			void
+			notifyVersionChanged () noexcept
+			{
+				this->notify(ShaderVersionChanged);
+			}
 
 			/**
 			 * @brief Constructs the shader manager.

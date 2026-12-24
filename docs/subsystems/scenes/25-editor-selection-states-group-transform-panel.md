@@ -23,6 +23,8 @@ graphics doc 34), the gizmo is only a TOOL acting on it. `EditorState`:
 - Whether the editor is on, its scene and its view are written under the EXCLUSIVE access of the active scene
   (`Scenes::Manager::toggleEditorMode()`, `disableActiveScene()`) and read inside a shared one: a frame, and
   `processLogics()` which runs inside the logic cycle's own access (2026-12-22, scenes doc 12's table).
+- ⚠️ A closed editor does not listen: its constructor switches its two listeners off (they are on by default), and `setGizmoMode()`
+  only stores the mode: `activate()` creates the three gizmos, `deactivate()` destroys them (2026-12-24, `docs/caution-points.md` § *a key made the closed editor create a gizmo*).
 - The editor works during a pause: the selection, the outline, the gizmo and the panel (source-tree doc 02, *Core -
   Drawing during a pause*).
 

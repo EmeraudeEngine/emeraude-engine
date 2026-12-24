@@ -408,13 +408,6 @@ namespace EmEn::Scenes::Editor
 			 */
 			void beginDrag () noexcept;
 
-			/**
-			 * @brief Creates the gizmo for the current mode if not already created.
-			 * @return bool True if the gizmo is ready.
-			 */
-			[[nodiscard]]
-			bool ensureGizmoCreated () noexcept;
-
 			/* Input listener overrides. */
 
 			/** @copydoc EmEn::Input::PointerListenerInterface::onPointerMove() */

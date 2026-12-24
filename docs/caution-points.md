@@ -7330,6 +7330,19 @@ with the display's events dispatched first through an empty queue, the error rea
 > Slowed to 20 ms per image with the debugger, Release on an RTX 3070 Ti: 3 launches of 3 lost one to three movies
 > before, 0 of 3 after (`docs/rundb/2026-12-23-rtx-3070-ti-movie-frames-leased-at-their-check.md`, the method in its Setup).
 
+### Fixed: a key made the closed editor create a gizmo, and the exit crashed (2026-12-24)
+
+**Symptom**: a crash at the very end of the run, `vmaDestroyBuffer < Vulkan::Buffer::destroyFromHardware < ~IndexedVertexResource <
+Gizmo::Rotate < Editor::Manager < Core`, once in a downstream application's production reports (macOS); with the validation,
+`VUID-vkDestroyDevice-device-05137` first.
+**Cause**. A keyboard or pointer listener listens from its construction (`KeyboardListenerInterface::m_enabled` is `true`), and the
+editor registers in its constructor: closed, it answered Shift+T and Shift+R, and created the buffers of a gizmo. Only
+`deactivate()` destroys them, and it does nothing for an editor that was never opened: they outlived the device.
+**Fix**. The constructor switches both listeners off, and `setGizmoMode()` only stores the mode:
+`activate()` had created the three gizmos already.
+**Proof** (Linux): two Shift+R then an exit, exit code -11 and 2 `VUID-` before, 0 and 0 after; the same stack read in the core file.
+**Rule**: an object that registers a listener before it needs it switches it off in the same place.
+
 ### Fixed: a shutdown while a capture is being written crashed (2026-12-23)
 
 > **Symptom**: `screenshot()` answers `The capture did not complete in time: its files are still being written.`, the application is

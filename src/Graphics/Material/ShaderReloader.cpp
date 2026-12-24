@@ -260,6 +260,12 @@ namespace EmEn::Graphics::Material
 				{
 					build->state.store(state, std::memory_order_release);
 				}
+
+				/* A paused engine has stopped drawing if the compilation was long. */
+				if ( state == Build::State::Compiled )
+				{
+					shaderManager.notifyVersionChanged();
+				}
 			};
 
 			if ( !threadPool.submit(*m_builds, std::move(task)) )

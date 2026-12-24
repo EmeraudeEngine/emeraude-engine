@@ -1483,7 +1483,7 @@ namespace EmEn::Scenes
 		const auto & renderer = m_AVConsoleManager.graphicsRenderer();
 
 		/* A shadow-casting program of this instance could not be generated for this target: it casts no shadow there and
-		 * is not prepared again (until the target is recreated or Renderer::retryFailedPrograms()). */
+		 * is not prepared again (what lifts it: isRefusedForShadowCasting()). */
 		if ( renderableInstance->isRefusedForShadowCasting(renderTarget, renderer) )
 		{
 			return true; // Continue
@@ -1957,7 +1957,7 @@ namespace EmEn::Scenes
 		}
 
 		/* Check whether the renderable instance is ready for shadow casting. */
-		if ( renderableInstance->isReadyToRender(renderTarget, m_AVConsoleManager.graphicsRenderer()) )
+		if ( renderableInstance->isReadyToRender(renderTarget, m_AVConsoleManager.graphicsRenderer(), m_AVConsoleManager.graphicsRenderer().isShadowMapsEnabled()) )
 		{
 			return false; // Render
 		}
@@ -1971,7 +1971,7 @@ namespace EmEn::Scenes
 		const auto & renderer = m_AVConsoleManager.graphicsRenderer();
 
 		/* A rendering program of this instance could not be generated for this target: it is not drawn there and is not
-		 * prepared again (until the target is recreated or Renderer::retryFailedPrograms()). The other targets keep it. */
+		 * prepared again (what lifts it: isRefusedForRendering()). The other targets keep it. */
 		if ( renderableInstance->isRefusedForRendering(renderTarget, renderer) )
 		{
 			return true; // Continue
@@ -2835,7 +2835,7 @@ namespace EmEn::Scenes
 	}
 
 	StaticVector< RenderPassType, MaxPassCount >
-	Scene::prepareRenderPassTypes (const RenderableInstance::Abstract & renderableInstance) const noexcept
+	Scene::prepareRenderPassTypes (const RenderableInstance::Abstract & renderableInstance, bool shadowMapsEnabled) const noexcept
 	{
 		const Base::MutexLock lock{m_lightSet.mutex()};
 
@@ -2859,7 +2859,7 @@ namespace EmEn::Scenes
 			renderPassTypes.emplace_back(RenderPassType::PointLightPassColorMap);
 			renderPassTypes.emplace_back(RenderPassType::SpotLightPassColorMap);
 
-			if ( m_AVConsoleManager.graphicsRenderer().isShadowMapsEnabled() )
+			if ( shadowMapsEnabled )
 			{
 				renderPassTypes.emplace_back(RenderPassType::DirectionalLightPassShadowMap);
 				renderPassTypes.emplace_back(RenderPassType::PointLightPassShadowMap);
@@ -2928,8 +2928,11 @@ namespace EmEn::Scenes
 			}
 		}
 
+		/* NOTE: Read once: another thread switches it. */
+		const auto shadowMapsEnabled = m_AVConsoleManager.graphicsRenderer().isShadowMapsEnabled();
+
 		/* If the object is ready to render, there is nothing more to do! */
-		if ( renderableInstance->isReadyToRender(renderTarget, m_AVConsoleManager.graphicsRenderer()) )
+		if ( renderableInstance->isReadyToRender(renderTarget, m_AVConsoleManager.graphicsRenderer(), shadowMapsEnabled) )
 		{
 			return true;
 		}
@@ -2941,7 +2944,7 @@ namespace EmEn::Scenes
 		}
 
 		/* NOTE: Check how many render passes this renderable instance needs. */
-		const auto renderPassTypes = this->prepareRenderPassTypes(*renderableInstance);
+		const auto renderPassTypes = this->prepareRenderPassTypes(*renderableInstance, shadowMapsEnabled);
 
 		if ( renderPassTypes.empty() )
 		{
@@ -2950,7 +2953,7 @@ namespace EmEn::Scenes
 			return false;
 		}
 
-		if ( !renderableInstance->getReadyForRender(*this, renderTarget, renderPassTypes, m_AVConsoleManager.graphicsRenderer()) )
+		if ( !renderableInstance->getReadyForRender(*this, renderTarget, renderPassTypes, m_AVConsoleManager.graphicsRenderer(), shadowMapsEnabled) )
 		{
 			return false;
 		}

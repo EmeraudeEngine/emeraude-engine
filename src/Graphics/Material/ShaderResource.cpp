@@ -33,6 +33,7 @@
 #include <initializer_list>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <utility>
 
 /* Third-party inclusions. */
@@ -42,7 +43,9 @@
 #include "BlobTrait.hpp"
 #include "EnvironmentReflection.hpp"
 #include "FastJSON.hpp"
+#include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
+#include "Graphics/Geometry/OceanSurface.hpp"
 #include "Graphics/Material/DirtyFrameRegions.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/Material/ShaderReloader.hpp"
@@ -99,14 +102,26 @@ namespace EmEn::Graphics::Material
 
 		/* What the engine declares beside the author's text in one program or another, and that no prefix of the engine marks:
 		 * the probe refuses an author's declaration of the same name, as the program that has it would. */
-		constexpr std::array EngineNames{
+		constexpr auto EngineNames = std::to_array< std::string_view >({
 			UniformBlock::Type::View, UniformBlock::Type::CubemapView, UniformBlock::Type::CSMView,
 			UniformBlock::Type::DirectionalLight, UniformBlock::Type::DirectionalLightCSM, UniformBlock::Type::PointLight,
 			UniformBlock::Type::SpotLight, UniformBlock::Type::LineLight,
 			"LightBlock", "DirectionWorldSpace", ShaderVariable::PositionLightSpace, EnvironmentReflection::CameraWorldPosition,
 			Uniform::ShadowMapSampler, Uniform::ShadowMapArraySampler, Uniform::ColorProjectionSampler,
-			Bindless::Textures2D, Bindless::TexturesCube, Bindless::TexturesCubeArray
-		};
+			Bindless::Textures2D, Bindless::TexturesCube, Bindless::TexturesCubeArray,
+			Struct::CubemapFace,
+			/* The surface of a terrain. */
+			Geometry::HeightfieldSurface::HeightsSamplerName, Geometry::HeightfieldSurface::NormalsSamplerName,
+			Geometry::HeightfieldSurface::UniformBlockName, Geometry::HeightfieldSurface::UniformBlockInstance,
+			Geometry::HeightfieldSurface::PixelPositionVarying, Geometry::HeightfieldSurface::PixelToWorldVarying, Geometry::HeightfieldSurface::PixelToViewVarying,
+			"hfHeight", "hfNormalAt", "hfPixelNormalAt",
+			/* The surface of an ocean. */
+			Geometry::OceanSurface::DisplacementSamplerName, Geometry::OceanSurface::SlopesSamplerName, Geometry::OceanSurface::PreviousDisplacementSamplerName,
+			Geometry::OceanSurface::PreviousPositionVariable, Geometry::OceanSurface::FoamSamplerName, Geometry::OceanSurface::ShelterSamplerName,
+			Geometry::OceanSurface::SurfaceRiseFunction, Geometry::OceanSurface::WhitecapFunction,
+			Geometry::OceanSurface::UniformBlockName, Geometry::OceanSurface::UniformBlockInstance, Geometry::OceanSurface::LatticePositionVariable,
+			"ocShelterAt", "ocCascadeWeight", "ocDisplacementAt", "ocPreviousDisplacementAt", "ocNormalAt", "ocFoamBSpline"
+		});
 
 		constexpr std::string_view NeutralSurface{"void surface (in SurfaceInput i, inout Surface s) { }\n"};
 	}
@@ -413,6 +428,14 @@ namespace EmEn::Graphics::Material
 		/* NOTE: jsoncpp sorts the names: the same file always gives the same block and the same bindings. */
 		for ( const auto & name : list.getMemberNames() )
 		{
+			/* NOTE: Even the magenta would not compile with it: the declaration is in every version of the program. */
+			if ( std::ranges::find(EngineNames, "u" + name) != EngineNames.end() )
+			{
+				TraceError{ClassId} << "The parameter '" << name << "' of the shader material '" << this->name() << "' is refused: 'u" << name << "' is a name of the engine !";
+
+				return false;
+			}
+
 			const auto & node = list[name];
 			const auto type = node.isObject() ? FastJSON::getValue< std::string >(node, ShaderParameterList::JKType) : std::nullopt;
 
@@ -892,7 +915,8 @@ namespace EmEn::Graphics::Material
 	std::string
 	ShaderResource::fragmentColor () const noexcept
 	{
-		return SurfaceAlbedo;
+		/* NOTE: Without a lighting, only this colour is drawn: the magenta is an emission. */
+		return m_isDrawnAsError ? SurfaceEmissive : SurfaceAlbedo;
 	}
 
 	Declaration::UniformBlock
@@ -1086,7 +1110,7 @@ namespace EmEn::Graphics::Material
 		code += GLSL::Extension::Require;
 		code += "\n\nlayout(location = 0) out vec4 emProbeColor;\n\n";
 
-		for ( const auto * const engineName : EngineNames )
+		for ( const auto engineName : EngineNames )
 		{
 			code += "const float ";
 			code += engineName;

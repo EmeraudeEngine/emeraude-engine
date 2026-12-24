@@ -116,6 +116,11 @@ What a scene requests, read in the code at engine `acc5102a`:
 - Thread safety in place: `m_programs` and `m_graphicsPipelines` sit under `m_programCachesAccess`, NOT held during the
   compile; the per-renderable cache and `m_readyTargets` are render-thread state.
 
+**The live editing of a material's file hits it too** (2026-12-24, graphics topic 46): each valid version the driver has never seen creates its
+pipelines on the render thread (15 on the Apple M6), without a picture meanwhile: 1.6 to 2.0 s there, 0.6 to 0.75 s on an RTX 3500 Ada
+(Windows), 0.40 s on an RTX 3070 Ti (Linux). NVIDIA is not free either: "under 1 ms" above is its disk cache, for a known text.
+The GLSL is compiled aside and costs nothing. An author meets it at every save: the warm-up should serve this path as well, the former version staying on the screen until the new pipelines are ready.
+
 ## Owner decisions (2026-12-20, asked by the macOS lane, each with its UE5 / Unity equivalent)
 
 1. **Variants: "Selon les lumières"** — the warm-up compiles only the passes of the light types the scene holds; a light
