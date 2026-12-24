@@ -47,7 +47,7 @@
 #include "Mutex.hpp"
 #include "Resources/Types.hpp"
 #include "Saphir/ShaderSource.hpp"
-#include "ShaderEffectParameter.hpp"
+#include "ShaderParameter.hpp"
 #include "ThreadSafety.hpp"
 
 /* Forward declarations. */
@@ -99,23 +99,10 @@ namespace EmEn::Graphics
 			static constexpr auto JKSource{"Source"};
 			static constexpr auto JKRequires{"Requires"};
 			static constexpr auto JKParameters{"Parameters"};
-			static constexpr auto JKType{"Type"};
-			static constexpr auto JKValue{"Value"};
-			static constexpr auto JKMin{"Min"};
-			static constexpr auto JKMax{"Max"};
 
 			/** @brief What an effect can ask for in "Requires". */
 			static constexpr std::string_view RequireDepth{"Depth"};
 			static constexpr std::string_view RequireNormals{"Normals"};
-
-			/** @brief The most parameters one effect can declare. */
-			static constexpr size_t MaxParameters{32};
-
-			/** @brief The most 32-bit words the parameters can take: MaxParameters vectors of four. */
-			static constexpr size_t MaxParameterWords{MaxParameters * ShaderEffectValue::MaxWords};
-
-			/** @brief The most characters of a parameter's name. */
-			static constexpr size_t MaxNameLength{48};
 
 			using Content = Saphir::ShaderSource::Content;
 
@@ -193,13 +180,13 @@ namespace EmEn::Graphics
 			/**
 			 * @brief Returns the parameters, in the order of the uniform block.
 			 * @pre The resource is loaded: the list no longer changes.
-			 * @return const std::vector< ShaderEffectParameter > &
+			 * @return const std::vector< ShaderParameter > &
 			 */
 			[[nodiscard]]
-			const std::vector< ShaderEffectParameter > &
+			const std::vector< ShaderParameter > &
 			parameters () const noexcept
 			{
-				return m_parameters;
+				return m_parameters.items();
 			}
 
 			/**
@@ -211,7 +198,7 @@ namespace EmEn::Graphics
 			const std::string &
 			parametersGLSL () const noexcept
 			{
-				return m_parametersGLSL;
+				return m_parameters.membersGLSL();
 			}
 
 			/**
@@ -293,19 +280,8 @@ namespace EmEn::Graphics
 			[[nodiscard]]
 			bool parseParameters (const Json::Value & data) noexcept;
 
-			/**
-			 * @brief Reads one parameter.
-			 * @param name Its name.
-			 * @param node Its description.
-			 * @param parameter The parameter to fill.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseParameter (const std::string & name, const Json::Value & node, ShaderEffectParameter & parameter) const noexcept;
-
 			std::shared_ptr< Saphir::ShaderSourceResource > m_source;
-			std::vector< ShaderEffectParameter > m_parameters;
-			std::string m_parametersGLSL;
+			ShaderParameterList m_parameters;
 			mutable Base::Mutex m_buildAccess;
 			std::shared_ptr< const Content > m_runningSource EMEN_GUARDED_BY(m_buildAccess);
 			std::shared_ptr< const Content > m_refusedSource EMEN_GUARDED_BY(m_buildAccess);

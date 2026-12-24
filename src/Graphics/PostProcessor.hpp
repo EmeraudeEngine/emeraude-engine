@@ -42,6 +42,7 @@
 
 /* Local inclusions for usages. */
 #include "DirectPostProcessEffect.hpp"
+#include "Graphics/ShaderParameter.hpp"
 #include "MergedPostProcessEffect.hpp"
 #include "ShaderEffectResource.hpp"
 #include "StaticVector.hpp"
@@ -549,7 +550,7 @@ namespace EmEn::Graphics
 			{
 				std::shared_ptr< const ShaderEffectResource > resource;
 				std::shared_ptr< const ShaderEffectResource::Content > source; ///< The version that compiled.
-				std::array< uint32_t, ShaderEffectResource::MaxParameterWords > values{};
+				std::array< uint32_t, ShaderParameterList::MaxWords > values{};
 			};
 
 			static_assert(sizeof(ShaderEffectEntry::values) <= sizeof(MergedEffectValues), "The values of a file effect must fit in the region of a pass.");

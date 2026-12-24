@@ -39,7 +39,6 @@
 #include "BaseUtility.hpp"
 #include "BlobTrait.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Base.hpp"
 #include "Math/Vector.hpp"
 #include "Resources/ResourceTrait.hpp"
@@ -50,6 +49,7 @@
 #include "FastJSON.hpp"
 #include "Graphics/ImageResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
+#include "Graphics/Material/StoreMaterial.hpp"
 #include "Scenes/DefinitionResource.hpp"
 #include "Types.hpp"
 
@@ -336,13 +336,9 @@ namespace EmEn::Graphics::Renderable
 		}
 
 		/* Gets the resource from the geometry store. */
-		std::shared_ptr< Material::Interface > materialResource;
+		const auto materialResource = Material::getStoreMaterial(this->serviceProvider(), *materialType, *materialName);
 
-		if ( *materialType == Material::StandardResource::ClassId )
-		{
-			materialResource = this->serviceProvider().container< Material::StandardResource >()->getResource(*materialName);
-		}
-		else
+		if ( materialResource == nullptr )
 		{
 			TraceWarning{ClassId} << "Material resource type '" << *materialType << "' for basic ground '" << this->name() << "' is not handled !";
 		}

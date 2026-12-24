@@ -15,6 +15,8 @@ the log says so once.
   - the mesh vertex source: grid and SKIRT vertices, the flat grid's own UV and frame, and the depth from
     `Material::Interface::generateSurfaceDisplacementCode()`;
   - the primitive source: the flat grid's winding, skirts in both windings.
+  - ⚠️ `generateSurfaceDisplacementCode()` is asked FIRST: a material without a relief has neither the handover band nor the height
+    scale in its block, which is then not read; every tile is one quad (2026-12-24, found with a material written in a file).
 - Push constants: the matrices block gains `meshSurfaceGrid` (origin, tile size, UV per metre) and `meshSurfaceView`
   (camera, then the InstanceTransforms slot as raw bits — a mesh stage has no `gl_InstanceIndex`) at
   `Program::meshSurfacePushConstantOffset()` (80, 112 B in all). The draw is

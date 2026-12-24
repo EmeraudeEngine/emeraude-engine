@@ -1408,6 +1408,7 @@ namespace EmEn::Saphir::Generator
 			/* 8. Material codegen flag bits: two materials can share a descriptor layout yet
 			 * generate structurally different GLSL (e.g. the alpha-test discard). */
 			key.add(this->getMaterialInterface()->flags());
+			key.add(this->getMaterialInterface()->codegenIdentity());
 		}
 
 		return key;

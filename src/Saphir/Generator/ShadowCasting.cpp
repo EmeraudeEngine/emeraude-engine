@@ -748,6 +748,7 @@ namespace EmEn::Saphir::Generator
 			/* Material codegen flag bits: same layout, structurally different shadow GLSL
 			 * (e.g. which alpha source feeds the discard) must not share a cached program. */
 			key.add(material->flags());
+			key.add(material->codegenIdentity());
 		}
 
 		return key;

@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 
@@ -81,6 +82,8 @@ namespace EmEn::Graphics::Renderable
 		 * layout yet generate structurally different GLSL (e.g. the alpha-test discard), so the
 		 * codegen-driving flags must discriminate the cached program. */
 		uint32_t materialFlags{0};
+		/** @brief What the layout and the flags do not tell of the material's GLSL (Material::Interface::codegenIdentity()). */
+		size_t materialCodegenIdentity{0};
 		/** @brief Whether the instance uses GPU instancing (Multiple vs Unique). */
 		bool isInstancing{false};
 		/** @brief Whether lighting code is enabled. */
@@ -123,6 +126,7 @@ namespace EmEn::Graphics::Renderable
 			hashCombine(static_cast< size_t >(isDepthWriteDisabled));
 			hashCombine(materialLayoutHash);
 			hashCombine(static_cast< size_t >(materialFlags));
+			hashCombine(materialCodegenIdentity);
 			hashCombine(static_cast< size_t >(isBindlessEnabled));
 			hashCombine(static_cast< size_t >(isSkeletalAnimationEnabled));
 			hashCombine(static_cast< size_t >(isInstanceMotionHistory));
@@ -150,6 +154,7 @@ namespace EmEn::Graphics::Renderable
 				isDepthWriteDisabled == other.isDepthWriteDisabled &&
 				materialLayoutHash == other.materialLayoutHash &&
 				materialFlags == other.materialFlags &&
+				materialCodegenIdentity == other.materialCodegenIdentity &&
 				isBindlessEnabled == other.isBindlessEnabled &&
 				isSkeletalAnimationEnabled == other.isSkeletalAnimationEnabled &&
 				isInstanceMotionHistory == other.isInstanceMotionHistory &&

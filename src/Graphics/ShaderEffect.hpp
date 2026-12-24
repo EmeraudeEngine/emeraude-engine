@@ -44,7 +44,7 @@
 
 /* Local inclusions for usages. */
 #include "Mutex.hpp"
-#include "ShaderEffectParameter.hpp"
+#include "ShaderParameter.hpp"
 #include "ThreadSafety.hpp"
 
 /* Forward declarations. */
@@ -133,7 +133,7 @@ namespace EmEn::Graphics
 			 * @param value The value, of the declared type.
 			 * @return bool False for an unknown name, another type or a value that is not finite.
 			 */
-			bool setParameter (std::string_view name, const ShaderEffectValue & value) noexcept;
+			bool setParameter (std::string_view name, const ShaderValue & value) noexcept;
 
 			/**
 			 * @brief Sets the value of a parameter from a type that has a parameter type.
@@ -143,25 +143,25 @@ namespace EmEn::Graphics
 			 * @return bool
 			 */
 			template< typename value_t >
-			requires std::is_constructible_v< ShaderEffectValue, const value_t & > && (!std::is_same_v< value_t, ShaderEffectValue >)
+			requires std::is_constructible_v< ShaderValue, const value_t & > && (!std::is_same_v< value_t, ShaderValue >)
 			bool
 			setParameter (std::string_view name, const value_t & value) noexcept
 			{
-				return this->setParameter(name, ShaderEffectValue{value});
+				return this->setParameter(name, ShaderValue{value});
 			}
 
 			/**
 			 * @brief Returns the value of a parameter.
 			 * @param name The name of the parameter.
-			 * @return std::optional< ShaderEffectValue > Nothing for an unknown name, or while the file is loading.
+			 * @return std::optional< ShaderValue > Nothing for an unknown name, or while the file is loading.
 			 */
 			[[nodiscard]]
-			std::optional< ShaderEffectValue > parameter (std::string_view name) const noexcept;
+			std::optional< ShaderValue > parameter (std::string_view name) const noexcept;
 
 			/**
 			 * @brief RENDER THREAD. Copies the values as the uniform block of the shader holds them.
 			 * @pre The resource is loaded.
-			 * @param words The block, in 32-bit words, at least ShaderEffectResource::MaxParameterWords.
+			 * @param words The block, in 32-bit words, at least ShaderParameterList::MaxWords.
 			 */
 			void captureValues (std::span< uint32_t > words) const noexcept;
 
@@ -171,13 +171,13 @@ namespace EmEn::Graphics
 			void resolveValues () const noexcept EMEN_REQUIRES(m_valuesAccess);
 
 			/** @brief Sets a value of the loaded resource. */
-			bool assign (std::string_view name, ShaderEffectValue value) const noexcept EMEN_REQUIRES(m_valuesAccess);
+			bool assign (std::string_view name, ShaderValue value) const noexcept EMEN_REQUIRES(m_valuesAccess);
 
 			const std::shared_ptr< ShaderEffectResource > m_resource;
 			mutable Base::Mutex m_valuesAccess;
 			/* Mutable: the values exist only once the file is loaded, so the first reading resolves them. */
-			mutable std::vector< ShaderEffectValue > m_values EMEN_GUARDED_BY(m_valuesAccess); ///< In the order of the parameters.
-			mutable std::vector< std::pair< std::string, ShaderEffectValue > > m_pendingValues EMEN_GUARDED_BY(m_valuesAccess); ///< Set while loading.
+			mutable std::vector< ShaderValue > m_values EMEN_GUARDED_BY(m_valuesAccess); ///< In the order of the parameters.
+			mutable std::vector< std::pair< std::string, ShaderValue > > m_pendingValues EMEN_GUARDED_BY(m_valuesAccess); ///< Set while loading.
 			mutable bool m_resolved EMEN_GUARDED_BY(m_valuesAccess){false};
 	};
 }

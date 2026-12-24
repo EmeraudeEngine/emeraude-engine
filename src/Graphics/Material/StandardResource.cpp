@@ -51,6 +51,7 @@
 #include "Component/Interface.hpp"
 #include "Component/Texture.hpp"
 #include "Component/Value.hpp"
+#include "EnvironmentReflection.hpp"
 #include "FastJSON.hpp"
 #include "GPURTMaterialData.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
@@ -4117,13 +4118,10 @@ namespace EmEn::Graphics::Material
 					vertexShader.requestSynthesizeInstruction(ShaderVariable::WorldTBNMatrix);
 				}
 
-				/* NOTE: Camera world position is read directly from View UBO instead of computing inverse(ViewMatrix).
-				 * IMPORTANT: PositionWorldSpace is NOT per-face data, it's shared for the whole cubemap,
-				 * so we always use 'false' for isCubemap parameter. */
-				vertexShader.declare(Declaration::StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector3, "CameraWorldPosition", GLSL::Flat});
-
-				Code(vertexShader) <<
-					"CameraWorldPosition = " << ViewUB(UniformBlock::Component::PositionWorldSpace, false) << ".xyz;";
+				if ( !EnvironmentReflection::declareCameraPosition(generator, vertexShader) )
+				{
+					return false;
+				}
 			}
 			else
 			{
@@ -4132,14 +4130,10 @@ namespace EmEn::Graphics::Material
 
 				if ( this->isComponentPresent(ComponentType::Reflection) || m_isUsingEnvironmentCubemap )
 				{
-					vertexShader.declare(Declaration::StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector3, ShaderVariable::ReflectionTextureCoordinates, GLSL::Smooth});
-
-					/* NOTE: The world is Y-UP: a world direction samples the cubemap as-is (the former Y negation is gone).
-					 * IMPORTANT: PositionWorldSpace is NOT per-face data, it's shared for the whole cubemap,
-					 * so we always use 'false' for isCubemap parameter. */
-					Code(vertexShader) <<
-						"vec3 reflectDir = reflect(normalize(" << ShaderVariable::PositionWorldSpace << ".xyz - " << ViewUB(UniformBlock::Component::PositionWorldSpace, false) << ".xyz), " << ShaderVariable::NormalWorldSpace << ");" << Line::End <<
-						ShaderVariable::ReflectionTextureCoordinates << " = reflectDir;";
+					if ( !EnvironmentReflection::declareReflectionCoordinates(generator, vertexShader) )
+					{
+						return false;
+					}
 				}
 
 				if ( this->isComponentPresent(ComponentType::Refraction) || m_isUsingEnvironmentCubemapForRefraction )
@@ -4175,10 +4169,10 @@ namespace EmEn::Graphics::Material
 			if ( !this->isComponentPresent(ComponentType::Reflection) && !m_isUsingEnvironmentCubemap
 				&& !this->isComponentPresent(ComponentType::Refraction) && !m_isUsingEnvironmentCubemapForRefraction )
 			{
-				vertexShader.declare(Declaration::StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector3, "CameraWorldPosition", GLSL::Flat});
-
-				Code(vertexShader) <<
-					"CameraWorldPosition = " << ViewUB(UniformBlock::Component::PositionWorldSpace, false) << ".xyz;";
+				if ( !EnvironmentReflection::declareCameraPosition(generator, vertexShader) )
+				{
+					return false;
+				}
 			}
 		}
 
@@ -4262,27 +4256,7 @@ namespace EmEn::Graphics::Material
 	void
 	StandardResource::declareEnvironmentFrame (FragmentShader & fragmentShader) const noexcept
 	{
-		/* The frame every environment consumer reads (reflection, refraction, transmission, the clear coat's
-		 * incident vector), declared ONCE per fragment shader by whichever of them comes first.
-		 * ⚠️ WORLD space end to end: the cubemaps are sampled by world directions. The normal-mapped normal used
-		 * to be TangentToWorldMatrix[0] · n.x + TangentToWorldMatrix[1] · n.y + NormalWorldSpace · n.z — two
-		 * VIEW-space columns and a world one (TangentToWorldMatrix is NormalMatrix · (T, B, N) outside MDI).
-		 * ⚠️ TWO-SIDED: turned toward the viewer by the rule the direct light already uses
-		 * (LightGenerator.PBR.cpp, `N = dot(N, V) < 0.0 ? -N : N`, with V = -I). Unturned, a back face kept
-		 * a normal pointing away: NdotV clamped to 0, the Fresnel pinned at 1 and F0 was lost — the back of a
-		 * gold double-sided plate reflected as an untinted mirror (NormalTangentTest_back, macOS and Linux,
-		 * 2026-09-22; glTF 2.0: a double-sided back face shades with its normal reversed). */
-		Code{fragmentShader, Location::Top} <<
-			"const vec3 reflectionI = normalize(" << ShaderVariable::PositionWorldSpace << ".xyz - CameraWorldPosition);" << Line::End <<
-			"const vec3 reflectionNormalRaw = " << (this->isComponentPresent(ComponentType::Normal)
-				? std::string{"normalize("} + ShaderVariable::WorldTBNMatrix + " * " + SurfaceNormalVector + ")"
-				: std::string{"normalize("} + ShaderVariable::NormalWorldSpace + ")") << ";" << Line::End <<
-			/* ⚠️ The side is the GEOMETRIC normal's (the world frame's third column), the sign goes on the perturbed
-			 * one: decided by the perturbed normal, a texel leaning away from a grazing view was mirrored on a front
-			 * face (docs/caution-points.md § Two-sided normals, 2026-09-28). */
-			"const vec3 reflectionNormal = dot(" << (this->isComponentPresent(ComponentType::Normal)
-				? std::string{ShaderVariable::WorldTBNMatrix} + "[2]"
-				: std::string{"reflectionNormalRaw"}) << ", reflectionI) > 0.0 ? -reflectionNormalRaw : reflectionNormalRaw;";
+		EnvironmentReflection::declareFrame(fragmentShader, this->isComponentPresent(ComponentType::Normal) ? SurfaceNormalVector : "");
 	}
 
 	const char *
@@ -4437,87 +4411,16 @@ namespace EmEn::Graphics::Material
 	bool
 	StandardResource::generateBindlessReflectionFragmentShader (const Generator::Abstract & generator, FragmentShader & fragmentShader) const noexcept
 	{
-		/* NOTE: For automatic reflection with bindless textures, we use the scene's environment
-		 * cubemap from the bindless array. No per-material reflection component is needed. */
+		/* The roughness is the one of setupLightGenerator(): the component's variable, which already folds the source
+		 * channel, the inversion and the factor, else the value of the material block. */
+		const auto componentIt = m_components.find(ComponentType::Roughness);
 
-		/* Get the bindless set index from the program. */
-		const auto bindlessSetIndex = generator.shaderProgram()->setIndex(SetType::PerBindless);
-
-		/* Enable the nonuniform qualifier extension. */
-		fragmentShader.setExtensionBehavior(GLSL::Extension::NonUniformQualifier, GLSL::Extension::Require);
-
-		/* The frame's IBL group comes from the view block (ViewIBLCubeIndex()): idempotent. */
-		if ( !generator.declareViewUniformBlock(fragmentShader) )
-		{
-			return false;
-		}
-
-		/* Declare the global bindless cubemap array (unbounded). Several features and
-		 * subsystems (materials, LightGenerator) declare it on use; a re-declaration is a
-		 * silent no-op (see the Saphir declare de-duplication contract). */
-		if ( !fragmentShader.declare(Declaration::Sampler{
-			bindlessSetIndex,
-			BindlessTextureManager::TextureCubeBinding,
-			GLSL::SamplerCube,
-			Bindless::TexturesCube,
-			Declaration::Sampler::UnboundedArray}) )
-		{
-			TraceError{ClassId} << "Failed to declare bindless cubemap sampler array !";
-
-			return false;
-		}
-
-		/* Roughness expression driving the prefiltered LOD — same source of truth as
-		 * setupLightGenerator(): the roughness texture component when present (declared at
-		 * Location::Top by the component generation, which already folds the source channel,
-		 * inversion and factor into the variable), the material UBO value otherwise. */
-		const auto roughnessExpression = [this] () -> std::string {
-			const auto componentIt = m_components.find(ComponentType::Roughness);
-
-			if ( componentIt != m_components.cend() )
-			{
-				return componentIt->second->variableName();
-			}
-
-			return MaterialUB(UniformBlock::Component::Roughness);
-		}();
-
-		/* The prefiltered chain maps roughness 0..1 onto its mip levels (mip 0 is an exact
-		 * copy of the environment: perfect mirrors keep their sharpness). */
-		const auto prefilteredLOD = [] (const std::string & roughness) {
-			return "clamp(" + roughness + ", 0.0, 1.0) * " + std::to_string(IBLTexture::PrefilteredMipLevels - 1) + ".0";
-		};
-
-		/* Generate the reflection sampling code using bindless textures. */
-		if ( generator.highQualityEnabled() )
-		{
-			/* The environment frame (world-space normal facing the viewer + incident vector): ONE definition. */
-			this->declareEnvironmentFrame(fragmentShader);
-
-			/* The LOD follows the roughness WIDENED by the normal's pixel variance (geometric specular antialiasing,
-			 * 2026-10-27, the light passes' code): a normal-mapped surface whose normal varies within the pixel reflects
-			 * a blurrier environment than its material says. Differentiated on the UNTURNED normal. */
-			const auto reflectionLOD = prefilteredLOD(SurfaceReflectionRoughness);
-
-			/* NOTE: The world is Y-UP: a world direction samples the cubemap as-is (the former Y negation is gone). */
-			Code(fragmentShader, Location::Top) <<
-				LightGenerator::specularAntialiasedRoughness({.outputVariable = SurfaceReflectionRoughness, .normalExpression = "reflectionNormalRaw", .roughnessExpression = roughnessExpression}) << Line::End <<
-				"const vec3 reflectDir = reflect(reflectionI, reflectionNormal);" << Line::End <<
-				"const vec3 " << ShaderVariable::ReflectionTextureCoordinates << " = reflectDir;" << Line::End <<
-				"const vec4 " << SurfaceReflectionColor << " = textureLod(" << Bindless::TexturesCube << "[" << GLSL::Functions::NonUniformEXT << "(" << ViewIBLCubeIndex(BindlessTextureManager::PrefilteredCubemapSlot) << ")]" << ", " << ShaderVariable::ReflectionTextureCoordinates << ", " << reflectionLOD << ");";
-		}
-		else
-		{
-			/* Low quality: use pre-computed reflection coordinates from vertex shader.
-			 * NOTE: Reflection direction was already computed in vertex shader and passed via ReflectionTextureCoordinates.
-			 * No antialiased roughness here: the low-quality path has no environment frame (no per-pixel normal). */
-			const auto reflectionLOD = prefilteredLOD(roughnessExpression);
-
-			Code(fragmentShader, Location::Top) <<
-				"const vec4 " << SurfaceReflectionColor << " = textureLod(" << Bindless::TexturesCube << "[" << GLSL::Functions::NonUniformEXT << "(" << ViewIBLCubeIndex(BindlessTextureManager::PrefilteredCubemapSlot) << ")]" << ", " << ShaderVariable::ReflectionTextureCoordinates << ", " << reflectionLOD << ");";
-		}
-
-		return true;
+		return EnvironmentReflection::generateReflection(
+			generator,
+			fragmentShader,
+			this->isComponentPresent(ComponentType::Normal) ? SurfaceNormalVector : "",
+			componentIt != m_components.cend() ? std::string{componentIt->second->variableName()} : MaterialUB(UniformBlock::Component::Roughness)
+		);
 	}
 
 	bool

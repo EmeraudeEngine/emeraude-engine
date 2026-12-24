@@ -44,6 +44,7 @@
 #include "Graphics/Geometry/IndexedVertexResource.hpp"
 #include "Graphics/Geometry/VertexResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
+#include "Graphics/Material/StoreMaterial.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/Renderable/SkeletalDataTrait.hpp"
 #include "Graphics/Renderable/Types.hpp"
@@ -298,32 +299,30 @@ namespace EmEn::Graphics::Renderable
 	std::shared_ptr< Material::Interface >
 	MultiLayerMeshResource::parseLayer (Resources::AbstractServiceProvider & serviceProvider, const Json::Value & data) noexcept
 	{
-		/* NOTE: StandardResource is the only material type left, so the type key no longer
-		 * dispatches anything. It is still read to keep the on-disk meshes honest: the legacy
-		 * "MaterialBasicResource" name is accepted as a synonym (those JSONs were authored
-		 * before the merge), an absent key means the default type, and anything else is a
-		 * genuine typo worth a warning instead of a silent fallback. */
+		/* NOTE: The legacy "MaterialBasicResource" (written before the two lit materials were merged) and an absent key
+		 * mean StandardResource; anything else is a typo, worth a warning. */
 		constexpr auto LegacyBasicMaterialClassId{"MaterialBasicResource"};
 
-		const auto materialType = FastJSON::getValue< std::string >(data, JKMaterialType);
+		auto materialType = FastJSON::getValue< std::string >(data, JKMaterialType).value_or(StandardResource::ClassId);
 
-		if ( materialType && materialType.value() != StandardResource::ClassId && materialType.value() != LegacyBasicMaterialClassId )
+		if ( !Material::isStoreMaterial(materialType) )
 		{
-			TraceWarning{ClassId} << "Material resource type '" << materialType.value() << "' is not handled ! Using '" << StandardResource::ClassId << "' instead.";
+			if ( materialType != LegacyBasicMaterialClassId )
+			{
+				TraceWarning{ClassId} << "Material resource type '" << materialType << "' is not handled ! Using '" << StandardResource::ClassId << "' instead.";
+			}
+
+			materialType = StandardResource::ClassId;
 		}
 
 		const auto materialResourceName = FastJSON::getValue< std::string >(data, JKMaterialName);
 
-		auto * container = serviceProvider.container< StandardResource >();
-
 		if ( !materialResourceName )
 		{
-			TraceError{ClassId} << "The key '" << JKMaterialName << "' for '" << StandardResource::ClassId << "' is not present or not a string !";
-
-			return container->getDefaultResource();
+			TraceError{ClassId} << "The key '" << JKMaterialName << "' for '" << materialType << "' is not present or not a string !";
 		}
 
-		return container->getResource(materialResourceName.value());
+		return Material::getStoreMaterial(serviceProvider, materialType, materialResourceName.value_or(Resources::Default));
 	}
 
 	RasterizationOptions

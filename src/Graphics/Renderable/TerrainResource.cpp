@@ -34,7 +34,6 @@
 #include "Graphics/Geometry/HeightfieldDetailSurfaceResource.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/Renderable/MeshResource.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Base.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Scenes/GroundTriangles.hpp"
@@ -49,6 +48,7 @@
 #include "FastJSON.hpp"
 #include "Graphics/ImageResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
+#include "Graphics/Material/StoreMaterial.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Scenes/DefinitionResource.hpp"
 #include "Types.hpp"
@@ -292,7 +292,7 @@ namespace EmEn::Graphics::Renderable
 		/* Checks material type. */
 		const auto materialType = FastJSON::getValue< std::string >(data, JKMaterialType);
 
-		if ( !materialType || materialType != Material::StandardResource::ClassId )
+		if ( !materialType || !Material::isStoreMaterial(*materialType) )
 		{
 			TraceError{ClassId} << "Material resource type '" << materialType.value_or("<missing>") << "' for terrain '" << this->name() << "' is not handled !";
 
@@ -312,25 +312,12 @@ namespace EmEn::Graphics::Renderable
 		/* The material. */
 		const auto materialName = FastJSON::getValue< std::string >(data, JKMaterialName);
 
-		const auto resolveMaterial = [&] (auto * materials) -> std::shared_ptr< Material::Interface > {
-			if ( !materialName )
-			{
-				TraceWarning{ClassId} << "The key '" << JKMaterialName << "' is not present or not a string !";
+		if ( !materialName )
+		{
+			TraceWarning{ClassId} << "The key '" << JKMaterialName << "' is not present or not a string, using the default material !";
+		}
 
-				return materials->getDefaultResource();
-			}
-
-			if ( auto resource = materials->getResource(materialName.value()); resource != nullptr )
-			{
-				return resource;
-			}
-
-			TraceError{ClassId} << "Material '" << materialName.value() << "' is not available in data stores, using default one !";
-
-			return materials->getDefaultResource();
-		};
-
-		const auto materialResource = resolveMaterial(this->serviceProvider().container< Material::StandardResource >());
+		const auto materialResource = Material::getStoreMaterial(this->serviceProvider(), *materialType, materialName.value_or(Resources::Default));
 
 		if ( !this->setMaterial(materialResource) )
 		{

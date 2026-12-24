@@ -28,19 +28,36 @@
 
 /* STL inclusions. */
 #include <optional>
+#include <utility>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
+#include "FastJSON.hpp"
+#include "Graphics/Material/ShaderResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
+#include "Graphics/Material/StoreMaterial.hpp"
+#include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/Renderable/BasicGroundResource.hpp"
 #include "Graphics/Renderable/MultiLayerMeshResource.hpp"
 #include "Graphics/Renderable/SkyBoxResource.hpp"
-#include "FastJSON.hpp"
+#include "Graphics/RenderableInstance/Abstract.hpp"
+#include "Math/CartesianFrame.hpp"
+#include "Math/Matrix.hpp"
+#include "Math/Vector.hpp"
+#include "Physics/EnvironmentPhysicalProperties.hpp"
+#include "Physics/Physics.hpp"
+#include "PixelFactory/Color.hpp"
 #include "Resources/Manager.hpp"
+#include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/Camera.hpp"
 #include "Scenes/Component/Microphone.hpp"
 #include "Scenes/Component/Visual.hpp"
+#include "Scenes/LightSet.hpp"
+#include "Scenes/Node.hpp"
 #include "Scenes/Scene.hpp"
+#include "Scenes/StaticEntity.hpp"
 #include "Tracer.hpp"
+#include "VertexFactory/Grid.hpp"
 
 namespace EmEn::Scenes
 {
@@ -350,11 +367,14 @@ namespace EmEn::Scenes
 			const auto matType = FastJSON::getValue< std::string >(mat, TypeKey).value_or("Basic");
 			const auto matResource = FastJSON::getValue< std::string >(mat, ResourceKey).value_or("");
 
-			/* One lit material: the legacy "Basic", "Standard" and "PBR" type strings are
-			 * accepted as synonyms of the single StandardResource (material merge, Lot 4). */
+			/* "Standard" and "PBR" are synonyms of StandardResource, "Shader" is a surface written in a GLSL file. */
 			if ( ( matType == "Standard" || matType == "PBR" ) && !matResource.empty() )
 			{
 				materialResource = materials->getResource(matResource);
+			}
+			else if ( matType == "Shader" && !matResource.empty() )
+			{
+				materialResource = Material::getStoreMaterial(this->serviceProvider(), Material::ShaderResource::ClassId, matResource);
 			}
 			else
 			{

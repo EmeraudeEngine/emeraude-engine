@@ -79,6 +79,7 @@
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/Material/SkyAtmosphereResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
+#include "Graphics/Material/StoreMaterial.hpp"
 #include "Graphics/RasterizationOptions.hpp"
 #include "Graphics/Renderable/AbstractBackground.hpp"
 #include "Graphics/Renderable/BasicGroundResource.hpp"
@@ -1080,7 +1081,7 @@ namespace EmEn::Scenes
 					}
 					else
 					{
-						materialResource = m_resourceManager.container< Graphics::Material::StandardResource >()->getResource(matName);
+						materialResource = Graphics::Material::getStoreMaterial(m_resourceManager, Graphics::Material::storeMaterialClass(m_resourceManager, matName), matName);
 					}
 
 					if ( materialResource == nullptr )
@@ -1307,7 +1308,7 @@ namespace EmEn::Scenes
 				}
 				else
 				{
-					materialResource = m_resourceManager.container< Graphics::Material::StandardResource >()->getResource(matName);
+					materialResource = Graphics::Material::getStoreMaterial(m_resourceManager, Graphics::Material::storeMaterialClass(m_resourceManager, matName), matName);
 				}
 
 				if ( materialResource == nullptr )

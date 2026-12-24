@@ -41,7 +41,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
-#include "Graphics/ShaderEffectParameter.hpp"
+#include "Graphics/ShaderParameter.hpp"
 #include "ShaderEffectResource.hpp"
 #include "Tracer.hpp"
 
@@ -70,7 +70,7 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	ShaderEffect::setParameter (std::string_view name, const ShaderEffectValue & value) noexcept
+	ShaderEffect::setParameter (std::string_view name, const ShaderValue & value) noexcept
 	{
 		if ( m_resource == nullptr )
 		{
@@ -101,7 +101,7 @@ namespace EmEn::Graphics
 		}
 
 		/* NOTE: More names than a file can declare: some are wrong, and a file that failed would let them grow forever. */
-		if ( m_pendingValues.size() >= ShaderEffectResource::MaxParameters )
+		if ( m_pendingValues.size() >= ShaderParameterList::MaxParameters )
 		{
 			return false;
 		}
@@ -111,7 +111,7 @@ namespace EmEn::Graphics
 		return true;
 	}
 
-	std::optional< ShaderEffectValue >
+	std::optional< ShaderValue >
 	ShaderEffect::parameter (std::string_view name) const noexcept
 	{
 		if ( m_resource == nullptr || !m_resource->isLoaded() )
@@ -124,7 +124,7 @@ namespace EmEn::Graphics
 		this->resolveValues();
 
 		const auto & parameters = m_resource->parameters();
-		const auto parameterIt = std::ranges::find(parameters, name, &ShaderEffectParameter::name);
+		const auto parameterIt = std::ranges::find(parameters, name, &ShaderParameter::name);
 
 		if ( parameterIt == parameters.cend() )
 		{
@@ -180,10 +180,10 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	ShaderEffect::assign (std::string_view name, ShaderEffectValue value) const noexcept
+	ShaderEffect::assign (std::string_view name, ShaderValue value) const noexcept
 	{
 		const auto & parameters = m_resource->parameters();
-		const auto parameterIt = std::ranges::find(parameters, name, &ShaderEffectParameter::name);
+		const auto parameterIt = std::ranges::find(parameters, name, &ShaderParameter::name);
 
 		if ( parameterIt == parameters.cend() )
 		{

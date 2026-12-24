@@ -723,6 +723,7 @@ namespace EmEn::Graphics::RenderableInstance
 	{
 		size_t materialLayoutHash = 0;
 		uint32_t materialFlags = 0;
+		size_t materialCodegenIdentity = 0;
 		bool isBindlessEnabled = false;
 
 		if ( m_renderable != nullptr )
@@ -737,6 +738,7 @@ namespace EmEn::Graphics::RenderableInstance
 				/* Codegen-driving flag bits: same layout, structurally different GLSL
 				 * (e.g. the alpha-test discard) must not share a cached program. */
 				materialFlags = material->flags();
+				materialCodegenIdentity = material->codegenIdentity();
 
 				/* Bindless is required by the automatic environment reflections AND by every
 				 * lit program: the ambient pass reads the IBL reserved slots (irradiance,
@@ -761,6 +763,7 @@ namespace EmEn::Graphics::RenderableInstance
 			.layerIndex = layerIndex,
 			.materialLayoutHash = materialLayoutHash,
 			.materialFlags = materialFlags,
+			.materialCodegenIdentity = materialCodegenIdentity,
 			.isInstancing = this->useModelVertexBufferObject(),
 			.isLightingEnabled = this->isLightingEnabled(),
 			.isDepthTestDisabled = this->isDepthTestDisabled(),

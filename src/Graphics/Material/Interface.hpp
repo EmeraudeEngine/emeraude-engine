@@ -538,6 +538,21 @@ namespace EmEn::Graphics::Material
 			}
 
 			/**
+			 * @brief Returns what tells the generated GLSL of this material from the one of another with the same descriptor set
+			 * layout and the same flags.
+			 * @note Part of the three program keys (Renderable::ProgramCacheKey, Saphir::Generator::SceneRendering and
+			 * ShadowCasting). A material whose GLSL is not entirely told by its layout and its flags MUST override it.
+			 * @return size_t 0 by default.
+			 */
+			[[nodiscard]]
+			virtual
+			size_t
+			codegenIdentity () const noexcept
+			{
+				return 0;
+			}
+
+			/**
 			 * @brief Exports this material as a normalized PBR representation for ray tracing shaders.
 			 * @note Each material type overrides this to convert its properties to the unified
 			 *	   GPURTMaterialData format. Only properties visible in reflections are exported.

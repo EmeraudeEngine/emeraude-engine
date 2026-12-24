@@ -31,14 +31,16 @@
 #include <string_view>
 
 /* Local inclusions for usages. */
+#include "ShaderResource.hpp"
 #include "StandardResource.hpp"
 
 namespace EmEn::Graphics::Material
 {
-	/* The materials a MESH may be built with: StandardResource (Cook-Torrance) alone. Material::Interface is the
-	 * extension contract for structurally different models; BeamResource is one (its vertex stage builds the
+	/* The materials a MESH may be built with: StandardResource (Cook-Torrance) and ShaderResource (the same lighting, the
+	 * surface written in a GLSL file). Material::Interface is the extension contract for structurally different models; BeamResource is one (its vertex stage builds the
 	 * geometry), drawn by Scenes::Component::Beam only, hence absent from this list. */
-	constexpr auto Types = std::array< std::string_view, 1 >{
-		StandardResource::ClassId
+	constexpr auto Types = std::array< std::string_view, 2 >{
+		StandardResource::ClassId,
+		ShaderResource::ClassId
 	};
 }

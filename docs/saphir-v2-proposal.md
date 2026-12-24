@@ -1,6 +1,6 @@
 # Saphir 2.0 — materials and effects from supplied shaders
 
-**Status:** design; the material contract is decided, nothing is implemented.
+**Status:** lots 1 to 3 done, lot 4 in progress (opaque materials work).
 **First version:** 2025-11-26. **Revised:** 2026-12-23, against the code of that day (read, not measured or run).
 
 Goal: write a material or a post-process effect as a GLSL file plus parameters, without a C++ class, while Saphir
@@ -114,8 +114,7 @@ times in the instance-transforms block. An animated material needs one in the vi
 
 ### 4.2 The material file
 
-It has its own resource class (§ 1), beside `StandardResource`, and names its shader. The class name and the syntax
-below are proposals:
+⚠️ First design. The syntax in use is in [graphics topic 46](subsystems/graphics/46-materials-written-in-a-file.md).
 
 ```json
 {
@@ -206,7 +205,7 @@ Built by lot 2; how it works: [`subsystems/saphir/28-shader-sources-as-files.md`
 | 1 | Program cache key audit | done 2026-12-23: [`pipeline-caching-system.md`](pipeline-caching-system.md) § *Identities* | every input that changes the GLSL is in the key |
 | 2 | Sources as files: resource, includer, `#line`, SPIR-V cache for raw sources, hot reload | done 2026-12-23: [`28-shader-sources-as-files.md`](subsystems/saphir/28-shader-sources-as-files.md) | an error names the author's file and line; an edited file is read again without a relaunch |
 | 3 | Effects from a file, with live parameters | done 2026-12-24 on the three OS: [topic 48](subsystems/graphics/13-12-post-processing-effects/48-effects-written-in-a-file.md) | `BitmapMonochromeEffect` rewritten as a file, same image; an edited file shows without a relaunch |
-| 4 | `surface()` materials, alpha-tested shadows and ray-tracing fallback included | [`saphir-surface-materials`](todo/saphir-surface-materials.md) | a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes |
+| 4 | `surface()` materials, alpha-tested shadows and ray-tracing fallback included | [`saphir-surface-materials`](todo/saphir-surface-materials.md); opaque materials: [topic 46](subsystems/graphics/46-materials-written-in-a-file.md) | a `StandardResource` material rewritten as a file gives the same image, in both lighting lanes |
 | 5 | `displace()`: vertex displacement in the scene, shadow and motion passes | [`saphir-displace-function`](todo/saphir-displace-function.md) | no detached shadow, no ghosting under TAA |
 
 Lot 1 comes first: with supplied sources, the key's weakness would become a daily defect. Each lot is verified on Linux,

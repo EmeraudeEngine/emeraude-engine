@@ -9,7 +9,7 @@ Reference: Unreal's post-process materials, Unity's Fullscreen Shader Graph.
 |---|---|
 | `ShaderEffectResource` | The JSON file (store `ShaderEffects`, container `ShaderEffects`): the source, the parameters and their defaults. Shared |
 | `ShaderEffect` | What a camera or a stack lists: a resource, and its own values |
-| `ShaderEffectValue`, `ShaderEffectParameter` | A typed value; a declared parameter and its place in the block |
+| `ShaderValue`, `ShaderParameter`, `ShaderParameterList` | A typed value; a declared parameter and its place in the block; the list, shared with the [materials](../46-materials-written-in-a-file.md) |
 
 Owner decisions (2026-12-23): one full-screen pass per file effect, never merged; the parameters in a JSON resource; the depth and
 the normals on request, at the final point; two families under `DirectPostProcessEffect`.

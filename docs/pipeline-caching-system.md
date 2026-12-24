@@ -236,6 +236,8 @@ given once per run and never reused — from the render pass, the renderable and
 
 - `Vulkan::RenderPass` renews it at each creation on the hardware;
 - a COPIED or ASSIGNED effect takes a new one: its parameters are literals of the generated GLSL;
+- a **material** gives `Material::Interface::codegenIdentity()` to the three keys: what its layout and its flags do not tell of its GLSL
+  (0 by default; the author's text and the declarations for [a material written in a file](subsystems/graphics/46-materials-written-in-a-file.md));
 - the counter is defined in the engine's library: in a header, an application's module would have its own on Windows.
 
 ## A forgotten input is reported in Debug

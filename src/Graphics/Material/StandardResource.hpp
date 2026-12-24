@@ -53,6 +53,7 @@
 /* Local inclusions for usages. */
 #include "Constants.hpp"
 #include "DirtyFrameRegions.hpp"
+#include "EnvironmentReflection.hpp"
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Math/Vector.hpp"
@@ -176,9 +177,9 @@ namespace EmEn::Graphics::Material
 			static constexpr auto SurfaceRoughness{"SurfaceRoughness"};
 			static constexpr auto SurfaceMetalness{"SurfaceMetalness"};
 			static constexpr auto SurfaceNormalVector{"SurfaceNormalVector"};
-			static constexpr auto SurfaceReflectionColor{"SurfaceReflectionColor"};
+			static constexpr auto SurfaceReflectionColor{EnvironmentReflection::SurfaceReflectionColor};
 			/** @brief The base roughness after the geometric specular antialiasing, along the world normal: the prefiltered environment's LOD. */
-			static constexpr auto SurfaceReflectionRoughness{"SurfaceReflectionRoughness"};
+			static constexpr auto SurfaceReflectionRoughness{EnvironmentReflection::SurfaceReflectionRoughness};
 			static constexpr auto SurfaceRefractionColor{"SurfaceRefractionColor"};
 			static constexpr auto SurfaceAutoIlluminationColor{"SurfaceAutoIlluminationColor"};
 			static constexpr auto SurfaceAmbientOcclusion{"SurfaceAmbientOcclusion"};

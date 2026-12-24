@@ -142,8 +142,6 @@ namespace EmEn::Saphir::Generator
 	{
 		const std::string grid{MatrixPC(PushConstant::Component::MeshSurfaceGrid)};
 		const std::string view{MatrixPC(PushConstant::Component::MeshSurfaceView)};
-		const std::string handover{MaterialUB(UniformBlock::Component::ParallaxHandover)};
-		const std::string heightScale{MaterialUB(UniformBlock::Component::HeightScale)};
 		const std::string tile{MeshSurfacePayload};
 		const auto meshletQuads = std::to_string(MeshShadingSurface::MeshletQuads);
 		const auto maxSubdivision = std::to_string(MeshShadingSurface::MaxTileSubdivision);
@@ -154,11 +152,24 @@ namespace EmEn::Saphir::Generator
 		taskShader.setTaskPayload(payloadDeclaration());
 		meshShader.setTaskPayload(payloadDeclaration());
 
-		/* The task stage reads the handover band (material UBO). */
-		if ( !generator.declareMaterialUniformBlock(material, taskShader, 0) )
+		/* The material's relief. ⚠️ Without one, the material block is NOT read: only a material with a relief promises the
+		 * handover band and the height scale in it, and its descriptor set to the task stage (Material::ShaderResource has
+		 * neither; found on the `terrain` demo, 2026-12-24). The surface is then its base alone: one quad per tile. */
+		std::string displacement;
+
+		const bool hasRelief = material.generateSurfaceDisplacementCode(generator, meshShader, "msUV", "msUVStep", "msMetresPerUV", "msDistance", "msDepth", displacement);
+
+		if ( !hasRelief )
+		{
+			displacement = "const float msDepth = 0.0;";
+		}
+		else if ( !generator.declareMaterialUniformBlock(material, taskShader, 0) )
 		{
 			return false;
 		}
+
+		const std::string handover{MaterialUB(UniformBlock::Component::ParallaxHandover)};
+		const std::string heightScale{hasRelief ? std::string{MaterialUB(UniformBlock::Component::HeightScale)} : std::string{"0.0"}};
 
 		/* ---- TASK: one workgroup per tile. ----
 		 * A tile's subdivision is a pure function of its box and the camera: a tile evaluates its four NEIGHBOURS with the
@@ -195,11 +206,20 @@ namespace EmEn::Saphir::Generator
 				"const vec2 nearest = clamp(" << view << ".xz, origin, origin + vec2(" << grid << ".z));" << Line::End <<
 				"return length(vec3(nearest.x, clamp(" << view << ".y, range.x, range.y), nearest.y) - " << view << ".xyz);";
 
-			/* Geometry share of the relief at a distance: 1 − smoothstep over the handover band, 1 without one. */
+			/* Geometry share of the relief at a distance: 1 − smoothstep over the handover band, 1 without a band, 0 without
+			 * a relief. */
 			Declaration::Function share{"msGeometryShare", GLSL::Float};
 			share.addInParameter(GLSL::Float, "tileDistance");
-			Code{share, Location::Output} <<
-				"return " << handover << ".y > " << handover << ".x ? 1.0 - smoothstep(" << handover << ".x, " << handover << ".y, tileDistance) : 1.0;";
+
+			if ( hasRelief )
+			{
+				Code{share, Location::Output} <<
+					"return " << handover << ".y > " << handover << ".x ? 1.0 - smoothstep(" << handover << ".x, " << handover << ".y, tileDistance) : 1.0;";
+			}
+			else
+			{
+				Code{share, Location::Output} << "return 0.0;";
+			}
 
 			/* Quads per tile side at a distance: a power of two, one beyond the handover band. */
 			Declaration::Function subdivision{"msTileSubdivision", GLSL::UnsignedInteger};
@@ -278,14 +298,7 @@ namespace EmEn::Saphir::Generator
 			"barrier();" << Line::End <<
 			"EmitMeshTasksEXT(tileCulled ? 0u : meshletsPerSide * meshletsPerSide, 1u, 1u);";
 
-		/* ---- MESH: the material's displacement, then the vertex and primitive sources. ---- */
-		std::string displacement;
-
-		if ( !material.generateSurfaceDisplacementCode(generator, meshShader, "msUV", "msUVStep", "msMetresPerUV", "msDistance", "msDepth", displacement) )
-		{
-			displacement = "const float msDepth = 0.0;";
-		}
-
+		/* ---- MESH: the material's displacement (asked above), then the vertex and primitive sources. ---- */
 		/* The meshlet: its place in the tile, the skirt edges it owns (W, E, N, S bits) and its counts. */
 		std::stringstream counts;
 		counts <<
