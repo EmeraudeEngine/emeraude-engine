@@ -2551,10 +2551,15 @@ namespace EmEn::Scenes
 		auto & translucentList = isLighted ? m_renderLists[TranslucentLighted] : m_renderLists[Translucent];
 		const auto layerCount = renderable->layerCount();
 
+		/* One layer may be drawn coarser than the others, down to the coarsest level the renderable holds. */
+		const auto layerBias = renderableInstance->layerLevelOfDetailBias();
+		const auto biasedLODLevel = layerBias.levels == 0 ? LODLevel : std::max(LODLevel, std::min(LODLevel + layerBias.levels, std::max(renderable->levelOfDetailCount(), 1U) - 1U));
+
 		for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
 		{
 			const auto isOpaque = renderable->isOpaque(layerIndex);
 			const auto needsGrabPass = renderable->requiresGrabPass(layerIndex);
+			const auto layerLODLevel = layerIndex == layerBias.layerIndex ? biasedLODLevel : LODLevel;
 
 			if ( isOpaque )
 			{
@@ -2567,20 +2572,20 @@ namespace EmEn::Scenes
 
 				if ( isSpecial )
 				{
-					RenderBatch::create(opaqueList, distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+					RenderBatch::create(opaqueList, distance, renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 				}
 				else
 				{
-					RenderBatch::createStateSorted(opaqueList, distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+					RenderBatch::createStateSorted(opaqueList, distance, renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 				}
 			}
 			else if ( needsGrabPass )
 			{
-				RenderBatch::createBackToFront(grabPassList, distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+				RenderBatch::createBackToFront(grabPassList, distance, renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 			}
 			else
 			{
-				RenderBatch::createBackToFront(translucentList, distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+				RenderBatch::createBackToFront(translucentList, distance, renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 			}
 		}
 	}

@@ -463,9 +463,11 @@ namespace EmEn::Scenes
 		const auto levelCount = tree->levelOfDetailCount();
 		const auto unusedLevelCount = levelCount > Renderable::MaxLODLevels ? levelCount - Renderable::MaxLODLevels : 0U;
 
+		/* The leaves of that level, the branches of a coarser one: far away, a tree is its foliage and its trunk (owner, 2026-12-25). With
+		 * its twigs, the picture of a `Colonized` tree had bark on 45 % of its covered texels, and a redder hue than its meshes. */
 		const auto copiesVisual = rig->componentBuilder< Component::MultipleVisuals >("ImposterCopies")
 			.setup([unusedLevelCount] (Component::MultipleVisuals & visuals) {
-				visuals.getRenderableInstance()->setBakeOnly()->setShadowOnlyLevelOfDetailCount(unusedLevelCount)->disableShadowCasting()->disableRayTracing();
+				visuals.getRenderableInstance()->setBakeOnly()->setShadowOnlyLevelOfDetailCount(unusedLevelCount)->setLayerLevelOfDetailBias({.layerIndex = TreeMesh< float >::BarkGroup, .levels = ImposterBarkLevelBias})->disableShadowCasting()->disableRayTracing();
 			})
 			.build(tree, copies, Graphics::RenderableInstance::Lighting::Lit);
 
@@ -486,11 +488,10 @@ namespace EmEn::Scenes
 				return false;
 			}
 
-			/* Foliage and bark in one card: the leaves dominate a canopy seen from afar. Their own roughness (0.5,
-			 * vegetationMaterial()) as the mesh shades it at that distance: its normals vary within the pixel, and the geometric
-			 * specular antialiasing adds its ceiling (LightGenerator::specularAntialiasedRoughness()): (0.5^4 + 0.18)^(1/4). The
-			 * normals of the card are averaged, they vary no more: at 0.6 it shone 1.6 times as much as the mesh. */
-			imposterMaterial.setRoughnessComponent(0.7F);
+			/* Foliage and bark in one card: the leaves dominate a canopy seen from afar. Their own roughness (vegetationMaterial()):
+			 * a pixel lights one texel of the atlas drawn at random, so the normals vary from one pixel to the next like the mesh's,
+			 * and the geometric specular antialiasing adds its ceiling to both (LightGenerator::specularAntialiasedRoughness()). */
+			imposterMaterial.setRoughnessComponent(0.5F);
 			imposterMaterial.setMetalnessComponent(0.0F);
 
 			return imposterMaterial.setManualLoadSuccess(true);

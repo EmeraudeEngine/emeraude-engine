@@ -39,6 +39,9 @@ LODLevel = clamp(MaxLODLevels × (1 - screenSize / threshold), 0, MaxLODLevels-1
 level the renderable holds, and harder with the distance while the camera turns
 ([topic 47](47-perceptual-quality-factor.md)). A set of instances is chosen for its NEAREST object. A level good enough for a
 shadow but not for the eye is kept out of the view by `RenderableInstance::Abstract::setShadowOnlyLevelOfDetailCount()`.
+One LAYER can be drawn coarser than the others in the view, with `setLayerLevelOfDetailBias({.layerIndex, .levels})` (2026-12-25; the bark of a baked
+tree, [topic 24-15e](24-15e-octahedral-imposters-the-last-rung-of-a-tree.md)); the shadow passes and ray tracing do not read it. The state of a visual on the
+console reports it (`coarserLayer`).
 
 The threshold is read from `ScreenCoverageThreshold` at scene init (cached in `m_LODScreenCoverageThreshold`).
 

@@ -1280,7 +1280,7 @@ namespace EmEn::Scenes
 			 * @note The bake: a BAKE-ONLY entity (RenderableInstance::setBakeOnly()) holding 64 copies of the tree, one
 			 * per view, each rotated so its view direction faces the scene's imposter bake camera and scaled to a unit
 			 * sphere, laid on the 8 × 8 grid the camera sees (Scene::imposterBakeTarget()); the target renders it with
-			 * the tree's own programs, at the last level of the setting's ladder, and copies the albedo and normals into the atlas. The entity stays: it
+			 * the tree's own programs, at the last level of the setting's ladder (its branches coarser: ImposterBarkLevelBias), and copies the albedo and normals into the atlas. The entity stays: it
 			 * costs nothing once baked, it is drawn nowhere else.
 			 * @note ⚠️⚠️ The copies are built Lighting::Lit (2026-09-25): only the LIT branch of the scene generator writes the
 			 * tree's real view-space normal into the G-buffer; an unlit rig baked a constant (0, 0, 1) normal atlas, and the
@@ -1288,7 +1288,7 @@ namespace EmEn::Scenes
 			 * is OFF there (the copies do not sway) — which is why its programs must request the vertex colour for the
 			 * vegetation's baked occlusion on their own (SceneRendering.cpp; it failed to compile the first time).
 			 * @param label The variant's name (resource names derive from it).
-			 * @param tree A reference to the tree renderable (Toolkit::generateTreeRenderable()).
+			 * @param tree A reference to the tree renderable (Toolkit::generateTreeRenderable()): its layers are the groups of a TreeMesh.
 			 * @param bounds The tree's bounding sphere, object space (the LOD 0 shape's).
 			 * @return TreeImposter Both null on failure (traced).
 			 */
@@ -1682,6 +1682,12 @@ namespace EmEn::Scenes
 			/** @brief The bake camera stands this far in front of the plane of the copies, in metres (inside the
 			 * orthographic box, whose depth is its side). */
 			static constexpr float ImposterCameraDistance{280.0F};
+			/**
+			 * @brief How many levels of detail coarser than its leaves the branches of a tree are baked with.
+			 * @note Two levels past the last one of the setting's ladder: the branches thinner than 16 % of the trunk are gone
+			 * (Base::VertexFactory::TreeSkinningOptions::coarsened()). A tree which holds fewer levels keeps the branches of its last one.
+			 */
+			static constexpr uint32_t ImposterBarkLevelBias{2};
 
 			Resources::Manager & m_resourceManager;
 			std::shared_ptr< Scene > m_scene;

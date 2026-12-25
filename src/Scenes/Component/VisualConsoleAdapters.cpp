@@ -103,6 +103,10 @@ namespace EmEn::Scenes::Component
 			state["shadowLevelOfDetailBias"] = instance->shadowLevelOfDetailBias();
 			state["shadowOnlyLevelOfDetailCount"] = instance->shadowOnlyLevelOfDetailCount();
 
+			const auto layerBias = instance->layerLevelOfDetailBias();
+			state["coarserLayer"]["layerIndex"] = layerBias.layerIndex;
+			state["coarserLayer"]["levels"] = layerBias.levels;
+
 			return state;
 		}
 

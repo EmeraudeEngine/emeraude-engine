@@ -110,4 +110,42 @@ namespace EmEn::Saphir::ImposterGLSL
 
 		return shader.declare(encode) && shader.declare(decode) && shader.declare(frame) && shader.declare(cellDirection) && shader.declare(atlasCoordinates);
 	}
+
+	/**
+	 * @brief Declares imposterDrawnTexel(vec2 coordinates, vec2 atlasSize, float level, float draw): one texel of a mipmapped
+	 * atlas, drawn with the weight it has in the trilinear filter: ivec3(texel, mip level).
+	 * @note The average over the draws is the filter itself, but of what is COMPUTED from the texel: a crown lit from the average of
+	 * its normals is one smooth sheet, a crown lit leaf by leaf keeps its bright and its dark leaves. Pharr, Wronski, Salvi &
+	 * Fajardo, "Filtering After Shading with Stochastic Texture Filtering", Proc. ACM Comput. Graph. Interact. Tech. 7(1), 2024.
+	 * One draw serves the three choices, stretched back to [0, 1] after each.
+	 * @param shader A reference to the shader.
+	 * @return bool
+	 */
+	[[nodiscard]]
+	inline
+	bool
+	declareTexelDraw (AbstractShader & shader) noexcept
+	{
+		using namespace Keys;
+
+		Declaration::Function drawnTexel{"imposterDrawnTexel", GLSL::SIntVector3};
+		drawnTexel.addInParameter(GLSL::FloatVector2, "coordinates");
+		drawnTexel.addInParameter(GLSL::FloatVector2, "atlasSize");
+		drawnTexel.addInParameter(GLSL::Float, "level");
+		drawnTexel.addInParameter(GLSL::Float, "draw");
+		Code{drawnTexel, Location::Output} <<
+			"const float between = fract(level);" << Line::End <<
+			"const bool coarser = draw < between;" << Line::End <<
+			"const int mip = int(level) + (coarser ? 1 : 0);" << Line::End <<
+			"const float levelDraw = coarser ? draw / between : (draw - between) / (1.0 - between);" << Line::End <<
+			"const vec2 size = max(floor(atlasSize * exp2(-float(mip))), vec2(1.0));" << Line::End <<
+			"const vec2 position = coordinates * size - 0.5;" << Line::End <<
+			"const vec2 share = fract(position);" << Line::End <<
+			"const bool right = levelDraw < share.x;" << Line::End <<
+			"const float columnDraw = right ? levelDraw / share.x : (levelDraw - share.x) / (1.0 - share.x);" << Line::End <<
+			"const vec2 texel = floor(position) + vec2(right ? 1.0 : 0.0, columnDraw < share.y ? 1.0 : 0.0);" << Line::End <<
+			"return ivec3(ivec2(clamp(texel, vec2(0.0), size - 1.0)), mip);";
+
+		return shader.declare(drawnTexel);
+	}
 }

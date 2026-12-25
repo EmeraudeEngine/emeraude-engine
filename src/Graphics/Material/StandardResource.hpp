@@ -201,10 +201,15 @@ namespace EmEn::Graphics::Material
 			/** @brief How far in front of its card an imposter stands, in radii (LightGenerator::declareSurfaceRelief()). */
 			static constexpr auto SurfaceImposterRelief{"SurfaceImposterRelief"};
 			/** @brief How far behind its relief an imposter casts its shadow, in radii (GLSL literal).
-			 * @note The surface which receives it is the BLEND of three views, the one which casts it is ONE of them, drawn per texel: the
-			 * nearest of a few draws is always in front of their mean, and the crown darkened itself. Set against the real trees with
-			 * the same shadows (`terrain`, 2026-12-25): without a margin the far woods were 9 % too dark, with it within 3 %. */
-			static constexpr auto ImposterShadowMargin{"0.05"};
+			 * @note The surface which receives it and the one which casts it are each ONE view of three, drawn apart: a leaf in front in one
+			 * view darkened the crown it belongs to in another. Set against the real trees with the same shadows (`terrain`,
+			 * 2026-12-25): twice what the blend of the three views needed on the receiving side. */
+			static constexpr auto ImposterShadowMargin{"0.10"};
+			/** @brief The mip level an imposter is lit from, against the one of the size of its texels on the screen (GLSL literal).
+			 * @note One level finer: a texel of the finer one is fewer leaves averaged BEFORE the light, and the draw and the temporal
+			 * antialiasing do the average after it. Unreal gives its materials a negative mip bias under its temporal
+			 * upscaler for the same reason. */
+			static constexpr auto ImposterLevelBias{"-1.0"};
 			static constexpr auto SurfaceSubsurfaceColor{"SurfaceSubsurfaceColor"};
 			static constexpr auto SurfaceSubsurfaceThickness{"SurfaceSubsurfaceThickness"};
 			static constexpr auto SurfaceSheenColor{"SurfaceSheenColor"};
@@ -2170,11 +2175,9 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @brief Returns the statement of SurfaceImposterRelief: how far in front of its card an imposter stands, in radii.
-			 * @param depth The GLSL float expression of the bake's depth, premultiplied by the coverage: of one view, or blended over
-			 * the three.
+			 * @param depth The GLSL float expression of the bake's depth in one view, premultiplied by the coverage.
 			 * @param coverage The GLSL float expression of the coverage, the same way.
-			 * @param tilt The GLSL float expression of how far the card stands in front of the plane of the view, in radii. "0.0" for
-			 * the blend of the three views: the weights bring their directions back onto the card's own, the tilts cancel out.
+			 * @param tilt The GLSL float expression of how far the card stands in front of the plane of that view, in radii.
 			 * @return std::string
 			 */
 			[[nodiscard]]
@@ -2193,11 +2196,36 @@ namespace EmEn::Graphics::Material
 			bool enableImposterBillboarding (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, bool shadowPass = false) const noexcept;
 
 			/**
+			 * @brief Declares hashedDraws(vec3 anchor): two independent uniform draws in ]0, 1], the same ones wherever the anchor is seen
+			 * from, about one new pair per pixel.
+			 * @note It reads derivatives: call it in UNIFORM control flow, never inside a branch.
+			 * @param fragmentShader A reference to the fragment shader.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			static bool declareHashedDraws (Saphir::FragmentShader & fragmentShader) noexcept;
+
+			/**
+			 * @brief Returns the statements that draw ONE of the three views of an imposter, with the weight it has in their blend:
+			 * imposterDraws (x for the cutout, y spent on the view), imposterViewEnds, imposterView, imposterCoordinates,
+			 * imposterAtlasSize and imposterLevel.
+			 * @note Stochastic texture filtering: Pharr, Wronski, Salvi & Fajardo, "Filtering After Shading with Stochastic Texture
+			 * Filtering", Proc. ACM Comput. Graph. Interact. Tech. 7(1), 2024.
+			 * @pre declareHashedDraws(), and the vertex stage of enableImposterBillboarding().
+			 * @param sampler The GLSL name of one of the two atlases (they have the same size).
+			 * @param levelBias What is added to the mip level (GLSL literal).
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			static std::string imposterViewDrawStatements (const std::string & sampler, const std::string & levelBias) noexcept;
+
+			/**
 			 * @brief Returns the GLSL statement discarding the fragment when @a alpha fails the cutout, and declares
 			 * what that statement needs in @a fragmentShader.
 			 * @note The ONE place the fixed and the hashed cutouts are spelled, for the three sites that test an alpha:
 			 * the albedo alpha, the opacity component and the shadow pass. The hashed threshold reads derivatives:
 			 * the statement must be emitted in UNIFORM control flow, never inside a branch.
+			 * @pre On an imposter, imposterViewDrawStatements() was emitted before: its draw is the threshold.
 			 * @param fragmentShader A reference to the fragment shader.
 			 * @param alpha The GLSL expression of the alpha under test.
 			 * @return std::string An empty string when a declaration failed.

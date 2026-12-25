@@ -20,11 +20,9 @@ switch is 0.98 to 1.04 ([the run](../rundb/2026-12-25-rtx-3070-ti-imposter-shado
 
 ## What remains
 
-- **The hue of the `Colonized` species**: 5 to 15 % redder as an imposter. Its atlas holds bark on 45 % of its covered texels, a tree seen as a mesh at the
-  same distance shows less of it. Established on 2026-12-25: the picture is the closer one to the finest level, the coarse meshes have dropped their
-  twigs. The owner does not want the twigs back on the far trees ("au loin c'est surtout le feuillage qui donne corps à l'arbre, avec le tronc
-  principal"), and a bake from a coarser level darkens the woods: what is left is a bake of the leaves of one level with the bark of a
-  coarser one.
+- **The woods seen from 460 m are 7 % darker as pictures than as meshes**, right behind the switch (right from 330 m). They are lit after the filter since
+  2026-12-25 and their bark is coarser than their leaves (graphics topic 24-15e), which settled the lost contrast and the red hue of the `Colonized` species
+  ([the run](../rundb/2026-12-25-rtx-3070-ti-imposter-lit-after-the-filter.md)); the light was 6 % too low before. Cause not looked for.
 - **The conifers between 150 and 250 m**: 12 % less light as imposters than as meshes, on a slope in the shade. The level 3 meshes are brighter still, so
   the pictures are the dark side; cause not looked for.
 - **Per species, sun high and low**: at the switch distance, same pose, pinned exposure, frozen wind (`Scene::setVegetationWind(dir, 0, 0)`), mesh and

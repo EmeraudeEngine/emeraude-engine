@@ -627,6 +627,42 @@ namespace EmEn::Graphics::RenderableInstance
 				return m_shadowOnlyLevelOfDetailCount;
 			}
 
+			/** @brief One layer of the renderable, and how many levels of detail coarser than the others the view draws it. */
+			struct LayerLevelOfDetailBias final
+			{
+				/** @brief The layer. */
+				uint32_t layerIndex{0};
+				/** @brief The number of extra levels, 0 for the level of the other layers. */
+				uint32_t levels{0};
+			};
+
+			/**
+			 * @brief Draws ONE layer of the renderable coarser than the others in the view, down to the coarsest level it holds.
+			 * @note The picture of a far tree takes its leaves from one level and its branches from a coarser one
+			 * (Scenes::Toolkit::bakeTreeImposter()): no geometry of its own.
+			 * @note To set before the instance is drawn. The shadow passes and ray tracing do not read it.
+			 * @param bias The layer and its extra levels. The default draws every layer with the selected level.
+			 * @return Abstract *
+			 */
+			Abstract *
+			setLayerLevelOfDetailBias (LayerLevelOfDetailBias bias) noexcept
+			{
+				m_layerLevelOfDetailBias = bias;
+
+				return this;
+			}
+
+			/**
+			 * @brief Returns the layer drawn coarser than the others in the view (setLayerLevelOfDetailBias()).
+			 * @return LayerLevelOfDetailBias
+			 */
+			[[nodiscard]]
+			LayerLevelOfDetailBias
+			layerLevelOfDetailBias () const noexcept
+			{
+				return m_layerLevelOfDetailBias;
+			}
+
 			/**
 			 * @brief Returns whether shadow casting is enabled for this instance.
 			 * @return bool
@@ -2023,6 +2059,8 @@ namespace EmEn::Graphics::RenderableInstance
 			uint32_t m_shadowLevelOfDetailBias{0};
 			/** @brief Levels of detail, from the coarsest, that only the shadow is drawn with, 0 for none. */
 			uint32_t m_shadowOnlyLevelOfDetailCount{0};
+			/** @brief The layer drawn coarser than the others in the view (setLayerLevelOfDetailBias()). */
+			LayerLevelOfDetailBias m_layerLevelOfDetailBias{};
 			/** @brief Distance from the camera under which the instance is not drawn. */
 			float m_drawNearDistance{0.0F};
 			/** @brief Distance from the camera beyond which the instance is not drawn, 0 for no limit. */

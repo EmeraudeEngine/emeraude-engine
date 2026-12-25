@@ -3317,20 +3317,15 @@ namespace EmEn::Graphics::Material
 				return false;
 			}
 
-			/* ONE of the three views around the direction to the light, drawn at random by its weight, where the colour pass blends
-			 * them: a shadow is averaged over many texels anyway, and three reads of each atlas per texel were the cost of the
-			 * pass (2026-12-25). The noise is the one of the cutout, moved off the card's plane so that the two draws are
-			 * independent. Stochastic texture filtering: Pharr, Wronski, Salvi & Fajardo, "Filtering After Shading with Stochastic
-			 * Texture Filtering", Proc. ACM Comput. Graph. Interact. Tech. 7(1), 2024. The level is computed before the draw: the
-			 * derivatives of drawn coordinates are noise. */
+			if ( !StandardResource::declareHashedDraws(fragmentShader) )
+			{
+				return false;
+			}
+
+			/* ONE of the three views around the direction to the light, but every texel of its filter: a shadow is averaged over
+			 * many texels anyway, and three reads of each atlas per texel were the cost of the pass (2026-12-25). */
 			Code{fragmentShader, Location::Top} <<
-				"const float imposterDraw = hashedAlphaThreshold(" << ShaderVariable::RestPositionModelSpace << " + vec3(0.0, 0.0, 1.0));" << Line::End <<
-				"const int imposterView = imposterDraw <= " << ShaderVariable::ImposterWeights << ".x ? 0 : (imposterDraw <= " << ShaderVariable::ImposterWeights << ".x + " << ShaderVariable::ImposterWeights << ".y ? 1 : 2);" << Line::End <<
-				"const vec2 imposterCoordinates = imposterView == 0 ? " << ShaderVariable::ImposterAtlasCoordinates0 << " : (imposterView == 1 ? " << ShaderVariable::ImposterAtlasCoordinates1 << " : " << ShaderVariable::ImposterAtlasCoordinates2 << ");" << Line::End <<
-				"const vec2 imposterTexels = vec2(textureSize(" << component->samplerName() << ", 0));" << Line::End <<
-				"const vec2 imposterTexelsX = dFdx(" << ShaderVariable::ImposterAtlasCoordinates0 << ") * imposterTexels;" << Line::End <<
-				"const vec2 imposterTexelsY = dFdy(" << ShaderVariable::ImposterAtlasCoordinates0 << ") * imposterTexels;" << Line::End <<
-				"const float imposterLevel = 0.5 * log2(max(max(dot(imposterTexelsX, imposterTexelsX), dot(imposterTexelsY, imposterTexelsY)), 1.0e-8));" << Line::End <<
+				imposterViewDrawStatements(component->samplerName(), "0.0") << Line::End <<
 				"const float " << SurfaceOpacityAmount << " = textureLod(" << component->samplerName() << ", imposterCoordinates, imposterLevel).a;" << Line::End <<
 				imposterReliefStatement("textureLod(" + std::string{normals->samplerName()} + ", imposterCoordinates, imposterLevel).w", SurfaceOpacityAmount, std::string{ShaderVariable::ImposterViewTilts} + "[imposterView]");
 		}
@@ -3362,6 +3357,64 @@ namespace EmEn::Graphics::Material
 		return true;
 	}
 
+	bool
+	StandardResource::declareHashedDraws (FragmentShader & fragmentShader) noexcept
+	{
+		/* Two draws per lattice cell. PCG3D, Jarzynski & Olano, "Hash Functions for GPU Rendering", JCGT 9(3),
+		 * 2020 (https://jcgt.org/published/0009/03/02/): an INTEGER hash, so every vendor draws the same
+		 * pattern — the sine hash of the paper below depends on the precision of sin() at large arguments. The
+		 * int-to-uint constructor keeps the bit pattern of a negative cell. */
+		Declaration::Function hashCell{"alphaHashCell", GLSL::FloatVector2};
+		hashCell.addInParameter(GLSL::FloatVector3, "cell");
+		Code{hashCell, Location::Output} <<
+			"uvec3 v = uvec3(ivec3(cell)) * 1664525u + 1013904223u;" << Line::End <<
+			"v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;" << Line::End <<
+			"v ^= v >> 16u;" << Line::End <<
+			"v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;" << Line::End <<
+			"return vec2(v.xy >> 8u) * (1.0 / 16777216.0);";
+
+		/* Hashed alpha testing: Chris Wyman & Morgan McGuire, "Hashed Alpha Testing", I3D 2017 (and the JCGT
+		 * 2017 extended version, https://jcgt.org/published/0006/02/01/), listing 1 with the anisotropic
+		 * refinement left out. The lattice is sized so that one cell covers about one PIXEL, from the screen
+		 * derivatives of the anchor; the two power-of-two lattices around that size are blended so the pattern
+		 * does not pop when the distance crosses a power of two, and the blend of two uniform values is
+		 * remapped back to a UNIFORM distribution (the three cases), without which a blended threshold would
+		 * keep more or less than the alpha. Both draws go through the same steps at once: x and y are independent. */
+		Declaration::Function draws{"hashedDraws", GLSL::FloatVector2};
+		draws.addInParameter(GLSL::FloatVector3, "anchor");
+		Code{draws, Location::Output} <<
+			"const float maxDerivative = max(max(length(dFdx(anchor)), length(dFdy(anchor))), 1.0e-8);" << Line::End <<
+			"const float scaleLevel = log2(1.0 / maxDerivative);" << Line::End <<
+			"const vec2 scales = vec2(exp2(floor(scaleLevel)), exp2(ceil(scaleLevel)));" << Line::End <<
+			"const float blend = fract(scaleLevel);" << Line::End <<
+			"const vec2 x = mix(alphaHashCell(floor(scales.x * anchor)), alphaHashCell(floor(scales.y * anchor)), blend);" << Line::End <<
+			"const float a = min(blend, 1.0 - blend);" << Line::End <<
+			"const float spread = max(2.0 * a * (1.0 - a), 1.0e-6);" << Line::End <<
+			"const vec2 low = x * x / spread;" << Line::End <<
+			"const vec2 middle = (x - 0.5 * a) / max(1.0 - a, 1.0e-6);" << Line::End <<
+			"const vec2 high = 1.0 - (1.0 - x) * (1.0 - x) / spread;" << Line::End <<
+			"const vec2 uniformDraws = mix(mix(middle, low, lessThan(x, vec2(a))), high, greaterThanEqual(x, vec2(1.0 - a)));" << Line::End <<
+			"return clamp(uniformDraws, vec2(1.0e-6), vec2(1.0));";
+
+		return fragmentShader.declare(hashCell) && fragmentShader.declare(draws);
+	}
+
+	std::string
+	StandardResource::imposterViewDrawStatements (const std::string & sampler, const std::string & levelBias) noexcept
+	{
+		/* The level is computed before the draw, from the coordinates of one view: the derivatives of drawn ones are noise. */
+		return (std::stringstream{} <<
+			"const vec2 imposterDraws = hashedDraws(" << ShaderVariable::RestPositionModelSpace << ");\n"
+			"\tconst vec2 imposterViewEnds = vec2(" << ShaderVariable::ImposterWeights << ".x, " << ShaderVariable::ImposterWeights << ".x + " << ShaderVariable::ImposterWeights << ".y);\n"
+			"\tconst int imposterView = imposterDraws.y <= imposterViewEnds.x ? 0 : (imposterDraws.y <= imposterViewEnds.y ? 1 : 2);\n"
+			"\tconst vec2 imposterCoordinates = imposterView == 0 ? " << ShaderVariable::ImposterAtlasCoordinates0 << " : (imposterView == 1 ? " << ShaderVariable::ImposterAtlasCoordinates1 << " : " << ShaderVariable::ImposterAtlasCoordinates2 << ");\n"
+			"\tconst vec2 imposterAtlasSize = vec2(textureSize(" << sampler << ", 0));\n"
+			"\tconst vec2 imposterTexelsX = dFdx(" << ShaderVariable::ImposterAtlasCoordinates0 << ") * imposterAtlasSize;\n"
+			"\tconst vec2 imposterTexelsY = dFdy(" << ShaderVariable::ImposterAtlasCoordinates0 << ") * imposterAtlasSize;\n"
+			"\tconst float imposterLevel = clamp(0.5 * log2(max(max(dot(imposterTexelsX, imposterTexelsX), dot(imposterTexelsY, imposterTexelsY)), 1.0e-8)) + " << levelBias << ", 0.0, float(textureQueryLevels(" << sampler << ") - 1));"
+		).str();
+	}
+
 	std::string
 	StandardResource::alphaCutoutStatement (FragmentShader & fragmentShader, const std::string & alpha) const noexcept
 	{
@@ -3370,47 +3423,18 @@ namespace EmEn::Graphics::Material
 			return "if ( " + alpha + " < " + MaterialUB(UniformBlock::Component::AlphaThreshold) + " ) { discard; }";
 		}
 
-		/* One hash per lattice cell. PCG3D, Jarzynski & Olano, "Hash Functions for GPU Rendering", JCGT 9(3),
-		 * 2020 (https://jcgt.org/published/0009/03/02/): an INTEGER hash, so every vendor draws the same
-		 * pattern — the sine hash of the paper below depends on the precision of sin() at large arguments. The
-		 * int-to-uint constructor keeps the bit pattern of a negative cell. */
-		Declaration::Function alphaHashCell{"alphaHashCell", GLSL::Float};
-		alphaHashCell.addInParameter(GLSL::FloatVector3, "cell");
-		Code{alphaHashCell, Location::Output} <<
-			"uvec3 v = uvec3(ivec3(cell)) * 1664525u + 1013904223u;" << Line::End <<
-			"v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;" << Line::End <<
-			"v ^= v >> 16u;" << Line::End <<
-			"v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;" << Line::End <<
-			"return float(v.x >> 8u) * (1.0 / 16777216.0);";
+		/* An imposter has already drawn the view it reads (imposterViewDrawStatements()): the same draw serves the cutout. */
+		if ( this->isFlagEnabled(ImposterAtlasEnabled) )
+		{
+			return "if ( " + alpha + " < imposterDraws.x ) { discard; }";
+		}
 
-		/* Hashed alpha testing: Chris Wyman & Morgan McGuire, "Hashed Alpha Testing", I3D 2017 (and the JCGT
-		 * 2017 extended version, https://jcgt.org/published/0006/02/01/), listing 1 with the anisotropic
-		 * refinement left out. The lattice is sized so that one cell covers about one PIXEL, from the screen
-		 * derivatives of the anchor; the two power-of-two lattices around that size are blended so the pattern
-		 * does not pop when the distance crosses a power of two, and the blend of two uniform values is
-		 * remapped back to a UNIFORM distribution (the three cases), without which a blended threshold would
-		 * keep more or less than the alpha. */
-		Declaration::Function hashedAlphaThreshold{"hashedAlphaThreshold", GLSL::Float};
-		hashedAlphaThreshold.addInParameter(GLSL::FloatVector3, "anchor");
-		Code{hashedAlphaThreshold, Location::Output} <<
-			"const float maxDerivative = max(max(length(dFdx(anchor)), length(dFdy(anchor))), 1.0e-8);" << Line::End <<
-			"const float scaleLevel = log2(1.0 / maxDerivative);" << Line::End <<
-			"const vec2 scales = vec2(exp2(floor(scaleLevel)), exp2(ceil(scaleLevel)));" << Line::End <<
-			"const vec2 hashes = vec2(alphaHashCell(floor(scales.x * anchor)), alphaHashCell(floor(scales.y * anchor)));" << Line::End <<
-			"const float blend = fract(scaleLevel);" << Line::End <<
-			"const float x = mix(hashes.x, hashes.y, blend);" << Line::End <<
-			"const float a = min(blend, 1.0 - blend);" << Line::End <<
-			"const float spread = max(2.0 * a * (1.0 - a), 1.0e-6);" << Line::End <<
-			"const vec3 cases = vec3(x * x / spread, (x - 0.5 * a) / max(1.0 - a, 1.0e-6), 1.0 - (1.0 - x) * (1.0 - x) / spread);" << Line::End <<
-			"const float threshold = x < 1.0 - a ? (x < a ? cases.x : cases.y) : cases.z;" << Line::End <<
-			"return clamp(threshold, 1.0e-6, 1.0);";
-
-		if ( !fragmentShader.declare(alphaHashCell) || !fragmentShader.declare(hashedAlphaThreshold) )
+		if ( !StandardResource::declareHashedDraws(fragmentShader) )
 		{
 			return {};
 		}
 
-		return "if ( " + alpha + " < hashedAlphaThreshold(" + ShaderVariable::RestPositionModelSpace + ") ) { discard; }";
+		return "if ( " + alpha + " < hashedDraws(" + ShaderVariable::RestPositionModelSpace + ").x ) { discard; }";
 	}
 
 	bool
@@ -5056,12 +5080,14 @@ namespace EmEn::Graphics::Material
 		 * Always generated (including ambient pass) because the MRT needs the perturbed normal
 		 * for post-process effects (RTR, SSR, SSAO, RTAO). */
 		if ( !this->generateTextureComponentFragmentShader(ComponentType::Normal, [this] (FragmentShader & shader, const Texture * component) {
-			/* An imposter's normal atlas holds, per view, the normal in THAT view's camera space (the bake's own
-			 * view space): each sample goes back to object space through its view's frame, the three are blended,
-			 * then expressed in the billboard's tangent space, which the standard TBN turns into the world normal. */
+			/* An imposter: the light of ONE texel, drawn with the weight the filter gives it (its view, its mip level, its place), where
+			 * the filter would light the average of the leaves around it: a crown of bright and dark leaves became a smooth, dull
+			 * one, with 0.42 of contrast for 0.69 on the trees it stands for (`terrain`, 2026-12-25). Its normal is in THAT view's
+			 * camera space (the bake's own view space): it goes back to object space through the view's frame, then to the
+			 * billboard's tangent space, which the standard TBN turns into the world normal. */
 			if ( this->isFlagEnabled(ImposterAtlasEnabled) )
 			{
-				if ( !ImposterGLSL::declareFunctions(shader) )
+				if ( !ImposterGLSL::declareFunctions(shader) || !ImposterGLSL::declareTexelDraw(shader) || !StandardResource::declareHashedDraws(shader) )
 				{
 					return false;
 				}
@@ -5070,13 +5096,14 @@ namespace EmEn::Graphics::Material
 				const std::string grid = MaterialUB(UniformBlock::Component::ImposterGrid) + ".x";
 
 				Code{shader, Location::Top} <<
-					"const vec4 imposterNormal0 = texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates0 << ");" << Line::End <<
-					"const vec4 imposterNormal1 = texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates1 << ");" << Line::End <<
-					"const vec4 imposterNormal2 = texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates2 << ");" << Line::End <<
-					"const vec3 imposterNormalObject = " <<
-						ShaderVariable::ImposterWeights << ".x * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell0 << ", " << grid << ")) * imposterNormal0.xyz) + " <<
-						ShaderVariable::ImposterWeights << ".y * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell1 << ", " << grid << ")) * imposterNormal1.xyz) + " <<
-						ShaderVariable::ImposterWeights << ".z * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell2 << ", " << grid << ")) * imposterNormal2.xyz);" << Line::End <<
+					imposterViewDrawStatements(sampler, ImposterLevelBias) << Line::End <<
+					/* What is left of the draw inside the share of its view is a draw again. */
+					"const float imposterViewStart = imposterView == 0 ? 0.0 : imposterViewEnds[imposterView - 1];" << Line::End <<
+					"const float imposterTexelDraw = clamp((imposterDraws.y - imposterViewStart) / max(" << ShaderVariable::ImposterWeights << "[imposterView], 1.0e-6), 0.0, 1.0);" << Line::End <<
+					"const ivec3 imposterTexel = imposterDrawnTexel(imposterCoordinates, imposterAtlasSize, imposterLevel, imposterTexelDraw);" << Line::End <<
+					"const vec3 imposterViewDirection = imposterCellDirection(imposterView == 0 ? " << ShaderVariable::ImposterCell0 << " : (imposterView == 1 ? " << ShaderVariable::ImposterCell1 << " : " << ShaderVariable::ImposterCell2 << "), " << grid << ");" << Line::End <<
+					"const vec4 imposterNormalTexel = texelFetch(" << sampler << ", imposterTexel.xy, imposterTexel.z);" << Line::End <<
+					"const vec3 imposterNormalObject = imposterCellFrame(imposterViewDirection) * imposterNormalTexel.xyz;" << Line::End <<
 					"const vec3 imposterNormalTangent = vec3(dot(imposterNormalObject, " << ShaderVariable::ImposterFrameRight << "), dot(imposterNormalObject, " << ShaderVariable::ImposterFrameUp << "), dot(imposterNormalObject, " << ShaderVariable::ImposterFrameBack << "));" << Line::End <<
 					"const vec3 " << component->variableName() << " = dot(imposterNormalTangent, imposterNormalTangent) > 1.0e-12 ? normalize(imposterNormalTangent) : vec3(0.0, 0.0, 1.0);";
 
@@ -5107,22 +5134,18 @@ namespace EmEn::Graphics::Material
 		 * so a value-dependent variant could serve one material's program to another.
 		 * DefaultAlbedoColor is White precisely so this stays an identity when untouched. */
 		if ( !this->generateTextureComponentFragmentShader(ComponentType::Albedo, [this] (FragmentShader & shader, const Texture * component) {
-			/* An imposter's albedo atlas is PREMULTIPLIED by its coverage (the bake clears to 0, the mips average the
-			 * two together): the three views are blended premultiplied, then the colour is divided by the blended
-			 * coverage, which stays the alpha the cutout tests. */
+			/* An imposter: the texel drawn with the normal (above). The atlas is PREMULTIPLIED by its coverage (the bake clears to 0,
+			 * the mips average the two together): the colour is divided by it, and it stays the alpha the cutout tests. */
 			if ( this->isFlagEnabled(ImposterAtlasEnabled) )
 			{
-				const std::string sampler{component->samplerName()};
-
 				Code{shader, Location::Top} <<
-					"const vec4 imposterAlbedoBlend = " <<
-						ShaderVariable::ImposterWeights << ".x * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates0 << ") + " <<
-						ShaderVariable::ImposterWeights << ".y * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates1 << ") + " <<
-						ShaderVariable::ImposterWeights << ".z * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates2 << ");" << Line::End <<
-					"const vec4 " << component->variableName() << " = vec4(imposterAlbedoBlend.rgb / max(imposterAlbedoBlend.a, 1.0e-4), imposterAlbedoBlend.a) * " << MaterialUB(UniformBlock::Component::AlbedoColor) << ";" << Line::End <<
+					"const vec4 imposterAlbedoTexel = texelFetch(" << component->samplerName() << ", imposterTexel.xy, imposterTexel.z);" << Line::End <<
+					"const vec4 " << component->variableName() << " = vec4(imposterAlbedoTexel.rgb / max(imposterAlbedoTexel.a, 1.0e-4), imposterAlbedoTexel.a) * " << MaterialUB(UniformBlock::Component::AlbedoColor) << ";" << Line::End <<
 					/* The normals are premultiplied by the same coverage: what is left of their length says how much they agree. */
-					"const float " << SurfaceImposterNormalAgreement << " = clamp(length(imposterNormalObject) / max(imposterAlbedoBlend.a, 1.0e-4), 0.0, 1.0);" << Line::End <<
-					imposterReliefStatement("dot(" + std::string{ShaderVariable::ImposterWeights} + ", vec3(imposterNormal0.w, imposterNormal1.w, imposterNormal2.w))", "imposterAlbedoBlend.a", "0.0");
+					"const float " << SurfaceImposterNormalAgreement << " = clamp(length(imposterNormalObject) / max(imposterAlbedoTexel.a, 1.0e-4), 0.0, 1.0);" << Line::End <<
+					/* The rest position of a card is its corner, in radii: how far this point stands in front of the plane of the view. */
+					"const float imposterViewTilt = dot(" << ShaderVariable::ImposterFrameRight << " * " << ShaderVariable::RestPositionModelSpace << ".x + " << ShaderVariable::ImposterFrameUp << " * " << ShaderVariable::RestPositionModelSpace << ".y, imposterViewDirection);" << Line::End <<
+					imposterReliefStatement("imposterNormalTexel.w", "imposterAlbedoTexel.a", "imposterViewTilt");
 
 				return true;
 			}

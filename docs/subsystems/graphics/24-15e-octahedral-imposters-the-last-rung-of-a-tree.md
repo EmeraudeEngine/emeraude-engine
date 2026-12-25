@@ -38,15 +38,15 @@ The pieces, and the one-line reason for each:
   (20 m). ⚠️⚠️ The camera stands FAR (280 m): the LOD is chosen by DISTANCE, not by image size — an orthographic
   camera does not change the latter — so the bake draws the last level of the setting's ladder
   (`Renderable::MaxLODLevels`), held there since 2026-12-25: the levels past it, which the view now reaches with the distance,
-  made the forest of `terrain` 2 to 4 % darker from above. Baked at
+  made the forest of `terrain` 2 to 4 % darker from above. The BARK alone is taken two levels coarser (§ *The leaves of one level, the branches of
+  another*). Baked at
   LOD 0, the small cards of an aspen or a pine fell under a pixel of a 128 px view and vanished (atlas coverage 3.9 %
   and 2.1 %, against 18.3 % for the broadleaf). Returns the atlas and a `MeshResource` quad with the imposter material.
 - **`StandardResource::setImposterAtlas(atlas, bounds)`** (flag `ImposterAtlasEnabled`, UBO `imposterBounds` /
   `imposterGrid`) — the vertex stage builds the billboard (`AbstractVertexStage::enableImposterBillboarding()`,
-  Saphir `AGENTS.md`); the albedo lambda blends the three views premultiplied then divides by the blended coverage;
-  the normal lambda brings each view's normal back to object space through that view's frame, blends, and expresses
-  it in the billboard's tangent space, which the standard TBN turns into the world normal. Hashed cutout anchored on
-  the quad corner.
+  Saphir `AGENTS.md`); the normal lambda draws ONE texel of the atlas (§ *Lit after the filter*), brings its normal back to object space through
+  the frame of its view and expresses it in the billboard's tangent space, which the standard TBN turns into the world normal; the albedo lambda
+  reads the same texel and divides it by its coverage. Hashed cutout anchored on the quad corner.
 - **`RenderableInstance::setDrawDistanceRange(near, far)`** + **`disableRayTracing()`** — the switch: the mesh visual
   [0, d], its imposter sibling [d, 0]; the ray-tracing lists honour the far limit too (what is no longer drawn as a
   mesh leaves the TLAS). Console `Core.SceneManagerService.writeImposterAtlases()` writes every baked albedo atlas.
@@ -58,6 +58,40 @@ forest 117 186 instances for **234 372 triangles** (1.09 billion at LOD 3 withou
 ⚠️⚠️ **The mip chain of every BC7 texture was a bilinear resample, not a mip filter** — found through the bare pines
 of the conifer atlas, fixed in emeraude-base (`Processor::downsample()`, `TextureCompressor` `generateMip()`,
 `TextureCache::Version` 3). See `docs/caution-points.md` § *The BC7 mip chain lost the mean*.
+
+### Lit after the filter (2026-12-25)
+
+The texture filter averages the normals of neighbouring leaves BEFORE the light is computed: a crown of bright and dark leaves became a smooth, dull
+one. On `terrain`, the finest detail of the woods (1 pixel) had a contrast of 0.42 as pictures for 0.69 as meshes from 460 m high, 0.30 for 0.51 from 330 m.
+The fix is filtering after shading: light ONE texel, drawn with the weight the filter gives it, and let the temporal antialiasing average the light
+(M. Pharr, B. Wronski, M. Salvi & M. Fajardo, *Filtering After Shading with Stochastic Texture Filtering*, Proc. ACM Comput. Graph. Interact. Tech.
+7(1), 2024). Unreal's octahedral impostors blend their three views before the light.
+
+- **One hash per pixel, two independent draws** (`StandardResource::declareHashedDraws()`, GLSL `hashedDraws()`): x decides the cutout, y the view
+  (`imposterViewDrawStatements()`, shared with the shadow pass), then, stretched back to [0, 1], the mip level and the texel
+  (`ImposterGLSL::declareTexelDraw()`, GLSL `imposterDrawnTexel()`). Anchored on the card, not on the screen: a still tree does not boil.
+- **One mip level finer than the screen asks** (`StandardResource::ImposterLevelBias`, -1): fewer leaves averaged before the light. Same reason as the
+  negative mip bias of Unreal under its temporal upscaler.
+- **The relief is that of the drawn view**, so it needs the tilt of that view, as the shadow pass does; the blend of three views cancelled it.
+- **The roughness is the leaves' own, 0.5**: the normals vary from one pixel to the next again, and the geometric specular antialiasing adds its ceiling
+  to the pictures as to the meshes. It was 0.7 while the normals were averaged. Contrast 0.63 to 0.64, light 0.920 to 0.925 at 460 m.
+- **Result** ([the run](../../rundb/2026-12-25-rtx-3070-ti-imposter-lit-after-the-filter.md)): contrast 0.64 for 0.69 on the meshes at 460 m, 0.50 for 0.51 at
+  330 m; 5 % more images per second at both, the same at 760 m (the sun's shadow maps cost 3.4 ms instead of 4.6 at 460 m; the scene pass at 760 m
+  0.4 ms more).
+- ⚠️ **It relies on the temporal antialiasing**: without it, the grain of the draw stays in the picture. A step of 0.1 m aside changes the pictures by
+  0.42 to 0.48 of their mean light, the meshes by 0.51 to 0.60, the blended pictures of before by 0.16 to 0.25: they shimmer more than before and less than
+  the trees they stand for (the owner looked at it in motion and kept it, 2026-12-25).
+- **Verified** on Linux, NVIDIA, both lighting lanes, 0 `VUID-`. Not yet on Windows, macOS, Intel nor AMD.
+- **Left**: at 460 m the pictures are 7 % darker than the meshes (they were 6 % darker before), not explained.
+
+### The leaves of one level, the branches of another (2026-12-25, owner)
+
+"Au loin c'est surtout le feuillage qui donne corps à l'arbre, avec le tronc principal": the picture of a tree does not need its twigs. The bake draws the
+leaves at the last level of the setting's ladder and the bark `Toolkit::ImposterBarkLevelBias` (2) levels coarser, from the levels the tree already holds
+(`RenderableInstance::Abstract::setLayerLevelOfDetailBias()`): no geometry of its own, where a mesh made for the bake was 70 MB more on `terrain`.
+The branches thinner than 16 % of the trunk are gone. The species `Colonized` is the one that changes (9 162 triangles of bark to 1 650): with bark on 45 % of
+its covered texels, its pictures were redder than its meshes. Red over green: 0.96 before, 0.89 now, 0.91 on the meshes at 460 m; 0.98, 0.89 and 0.96 at
+330 m, where the pictures are now the greener ones.
 
 ### The light of an imposter (2026-12-25)
 
@@ -72,8 +106,7 @@ sun on the side it receives nothing where half of them are lit.
   declareSurfaceNormalAgreement()`): half the sum of the mean of `n·l` (exact: agreement × cosine) and of the mean of `|n·l|`, taken from
   the second moment of a cosine-power lobe folded toward the viewer. Within 0.02 of a Monte Carlo of 400 000 leaves, for every agreement
   from 0.5 to 1 and every angle; an agreement of 1 gives the plain clamped cosine back.
-- **The specular lobe** keeps the average normal, with the roughness the mesh reaches at that distance: 0.7 (`bakeTreeImposter()`),
-  the 0.5 of the leaves plus the ceiling of the geometric specular antialiasing, widened by the spread of the normals
+- **The specular lobe** keeps the average normal of the texel, with the roughness of the leaves widened by the spread of the normals
   (`pbrSpreadRoughness`, `LightGenerator.PBR.cpp`): the leaves of a crown do not shine in one direction. On a leafy slope the imposters
   had 1.18 times the light of the meshes without it, 1.08 with it.
 - **Measured** ([the run](../../rundb/2026-12-25-rtx-3070-ti-imposter-light-from-the-spread-of-its-normals.md)): on `terrain`, across the switch at
@@ -98,10 +131,10 @@ the light of the same woods in meshes. `setShadowCastingDistance()` on the impos
   - the light pass looks up the shadow from there (`LightGenerator::declareSurfaceRelief()`), not from the card.
 - **The unit is the radius of the bounding sphere.** `ImposterAtlas::setDepthRange()` says what the depths 0 and 1 of the bake stand for; the material
   carries it in `imposterGrid.zw`. The near plane of the bake touches the spheres (`bakeTreeImposter()`), or 8 bits are not enough.
-- **A shadow texel reads ONE of the three views**, drawn by its blend weight (stochastic texture filtering: Pharr, Wronski, Salvi & Fajardo, 2024),
-  and corrects its depth by the tilt between the card and the plane of that view (`svImposterViewTilts`). The PCF averages the draw away.
-- **The margin of 0.05 radius** (`StandardResource::ImposterShadowMargin`): the surface lit is the BLEND of three views, the one that casts is one of
-  them, and the nearest of a few draws is in front of their mean. Without it the far woods were 9 % too dark.
+- **A shadow texel reads ONE of the three views**, drawn by its blend weight (§ *Lit after the filter*, but every texel of the filter), and corrects its depth by the tilt between the card and the plane of that view (`svImposterViewTilts`). The PCF averages the draw away.
+- **The margin of 0.10 radius** (`StandardResource::ImposterShadowMargin`): the surface lit and the one that casts are each ONE view of three, drawn
+  apart, and a leaf in front in one view darkens the crown it belongs to in another. Without a margin the far woods were 9 % too dark. It was 0.05
+  while the surface lit was the blend of the three views.
 - **Its cost is the reads of the atlas, not the depth written.** Sun shadow maps of `terrain` at 460 m, ms: 3.03 without, 4.01 flat, 6.50 with the three
   views, 4.97 with one, 4.63 with one and the 8-bit normals. Writing `gl_FragDepth` is 0.07 of it. Tried and taken back, no gain:
   a conservative depth (`depth_greater`, 6.50 to 6.55), a card fitted to the box of the tree (−2 %).
@@ -109,7 +142,10 @@ the light of the same woods in meshes. `setShadowCastingDistance()` on the impos
 - ⚠️ **The meshes are a reference only near the switch.** Farther, they are drawn with their coarsest level, a few leaves six times too
   large and too bright: 0.81 on the conifers says nothing about the imposters.
 - **Not covered**: a far imposter seen by a ray (none is in the TLAS), and the lamps' shadows on an imposter, never looked at.
-  `city` and `citadel` still disable the shadow of theirs. Verified on NVIDIA only, both lighting lanes.
+  `city` and `citadel` still disable the shadow of theirs. Verified in both lighting lanes on NVIDIA (Linux, Windows), in the
+  screen-space one on [Apple M6](../../rundb/2026-12-25-apple-m6-imposter-shadows-validation.md) and Intel; never on AMD.
+- ⚠️ **On Windows (RTX 3500 Ada) they cost 11 % of the images per second at 460 m and 17 % at 760 m**, with a GPU a third idle: item
+  `far-shadows-frame-pace-on-windows`, [the run](../../rundb/2026-12-25-rtx-3500-ada-imposter-shadows-validation.md).
 
 ### Where to switch (2026-12-25)
 
@@ -119,8 +155,8 @@ of them: a RING of large leaves around the camera. Nearer is better on both coun
 per second at 460 m, 43 to 49 at 330 m, nothing at 760 m). For a tree 20 m tall, an atlas texel is then about 1.5 pixels wide on a 1620-line screen.
 Tried and taken back:
 
-- **Baking from a coarser level**, the one the meshes show at the switch: the hue comes closer (a coarse tree has lost its red-brown twigs, its picture
-  has them), and the woods get 8 % darker with one level, 14 % with two.
+- **Baking the whole tree from a coarser level**, the one the meshes show at the switch: the hue comes closer (a coarse tree has lost its red-brown
+  twigs, its picture has them), and the woods get 8 % darker with one level, 14 % with two. The bark alone is coarser since (above).
 - **More leaves on the last meshes** (two levels fewer for the view): 40 images per second instead of 49, and the ring still shows.
 - **Keeping the bark of the coarse levels**: emeraude-base `docs/subsystems/vertexfactory/02-architecture.md`.
 
@@ -128,7 +164,8 @@ What the closer switch gives up: **the wind**. An imposter never sways, and betw
 on a 1620-line screen (item `vegetation-wind-subpixel-cutoff`): that motion now stops at 150 m. Not looked at in motion. The traced lane loses the trees
 between the two distances too, one instance per cell and variant today (item `tlas-one-instance-per-multiple-visuals`).
 
-What still shows at the switch from a low viewpoint: the picture is smoother and more olive than the meshes, on the `Colonized` trees most.
+What still shows at the switch from a low viewpoint: the leaves of the last meshes are larger than those of the pictures, and the pictures of the
+`Colonized` trees are a little greener. They were smoother and more olive until the two sections above.
 
 ### Traps of the imposter bake
 
