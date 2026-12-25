@@ -54,6 +54,8 @@ namespace EmEn::Scenes::Component
 	void
 	Visual::onResourceLoaded () noexcept
 	{
+		m_awaitingRenderable = false;
+
 		/* The renderable's scale and bounds are final, and the entity derives its own extents from them. */
 		this->refreshScaledBounds();
 
@@ -138,6 +140,19 @@ namespace EmEn::Scenes::Component
 		}
 
 		this->updateAnimations(scene.cycle());
+	}
+
+	bool
+	Visual::needsLogics () const noexcept
+	{
+		/* NOTE: A broken instance waits for its removal (shouldBeRemoved()). The animator of a skinned mesh is created by
+		 * the first processLogics() that finds the renderable loaded. */
+		return
+			m_awaitingRenderable ||
+			m_skeletalAnimator != nullptr ||
+			this->hasAnimations() ||
+			m_renderableInstance->isBroken() ||
+			m_renderableInstance->isAnimated();
 	}
 
 	void

@@ -1317,22 +1317,25 @@ namespace EmEn::Scenes
 	void
 	Scene::publishStateForRendering () noexcept
 	{
-		/* TODO: Check to copy only relevant data to speed up the transfer. */
 		/* NOTE: The logic thread's own slot: never the one the render thread latched, never the middle one. */
 		const uint32_t nextTarget = m_writeSlot;
 
 		/* State synchronisation measurement: announced BEFORE the first byte of the slot is written. */
 		m_slotWriteGenerations[nextTarget].fetch_add(1, std::memory_order_seq_cst);
 
-		/* Synchronize static entities.
+		/* Synchronize static entities: only those that changed since they were last in the three slots, or change at every
+		 * cycle. An entity leaves the list once each slot holds its state (StaticEntity::publishAndRest()): the slots do not
+		 * come round in turn, a slot the renderer keeps may miss several publications.
+		 * NOTE: Collected again: what the application changed since processLogics() is published in this same slot.
 		 * NOTE: Lock order: the static entity list, then each entity's component list (as the render loops). */
 		{
 			const Base::MutexLock lock{m_staticEntitiesAccess};
 
-			for ( const auto & staticEntity : std::ranges::views::values(m_staticEntities) )
-			{
-				staticEntity->publishStateForRendering(nextTarget);
-			}
+			this->collectRequestedStaticEntities();
+
+			std::erase_if(m_activeStaticEntities, [nextTarget] (const std::shared_ptr< StaticEntity > & staticEntity) {
+				return staticEntity->publishAndRest(nextTarget);
+			});
 		}
 
 		/* Synchronize scene nodes. */

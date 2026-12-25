@@ -26,8 +26,18 @@
 
 #include "StaticEntity.hpp"
 
+/* STL inclusions. */
+#include <algorithm>
+#include <atomic>
+#include <utility>
+
 /* Local inclusions. */
+#include "Any.hpp"
+#include "ObservableTrait.hpp"
+#include "Physics/BodyPhysicalProperties.hpp"
+#include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Scene.hpp"
+#include "Variant.hpp"
 
 namespace EmEn::Scenes
 {
@@ -150,6 +160,90 @@ namespace EmEn::Scenes
 		{
 			this->notify(EntityContentModified, self);
 		}
+
+		this->requestLogics();
+	}
+
+	void
+	StaticEntity::requestLogics () const noexcept
+	{
+		/* NOTE: Null while the entity is being built (the scene asks once it holds it) and while it is being destroyed. */
+		auto self = this->weak_from_this();
+
+		if ( self.expired() )
+		{
+			return;
+		}
+
+		/* The total order of these operations and of publishAndRest()'s is what makes a request impossible to lose: either
+		 * the entity is seen at rest here, and queued, or the logic thread sees the request before it leaves the entity. */
+		m_pendingWork.fetch_or(EverySlotPending | LogicsPending, std::memory_order_seq_cst);
+
+		if ( !m_active.exchange(true, std::memory_order_seq_cst) )
+		{
+			this->parentScene().requestStaticEntityLogics(std::move(self));
+		}
+	}
+
+	bool
+	StaticEntity::needsLogics () const noexcept
+	{
+		if ( this->hasAnimations() || this->isLastExtentFromCollisionModel() )
+		{
+			return true;
+		}
+
+		bool needed = false;
+
+		this->forEachComponent([&needed] (const Component::Abstract & component) {
+			needed = needed || component.needsLogics();
+		});
+
+		return needed;
+	}
+
+	bool
+	StaticEntity::runLogicCycle (const Scene & scene, size_t engineCycle) noexcept
+	{
+		m_pendingWork.fetch_and(~LogicsPending, std::memory_order_seq_cst);
+
+		return this->processLogics(scene, engineCycle);
+	}
+
+	bool
+	StaticEntity::publishAndRest (uint32_t writeStateIndex) noexcept
+	{
+		m_pendingWork.fetch_and(~(1U << writeStateIndex), std::memory_order_seq_cst);
+
+		this->publishStateForRendering(writeStateIndex);
+
+		if ( m_pendingWork.load(std::memory_order_seq_cst) != 0 || this->needsLogics() )
+		{
+			return false;
+		}
+
+		m_active.store(false, std::memory_order_seq_cst);
+
+		if ( m_pendingWork.load(std::memory_order_seq_cst) == 0 )
+		{
+			return true;
+		}
+
+		/* A change came in between. Its author has queued the entity (it is active again: leave it to the requests), or saw
+		 * it still active and relies on this list: it stays. */
+		return m_active.exchange(true, std::memory_order_seq_cst);
+	}
+
+	bool
+	StaticEntity::isPublicationCurrent () const noexcept
+	{
+		return std::ranges::all_of(m_renderStateCoordinates, [this] (const CartesianFrame< float > & published) {
+			return
+				published.position() == m_logicStateCoordinates.position() &&
+				published.downwardVector() == m_logicStateCoordinates.downwardVector() &&
+				published.backwardVector() == m_logicStateCoordinates.backwardVector() &&
+				published.scalingFactor() == m_logicStateCoordinates.scalingFactor();
+		});
 	}
 
 	bool

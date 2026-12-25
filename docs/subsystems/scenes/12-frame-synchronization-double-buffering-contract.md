@@ -389,8 +389,8 @@ binary, the mean of 600 logic cycles): `terrain`, 13072 static entities — 4.5 
 extent of EVERY entity at EVERY publication cost 5.9 to 6.6 ms on `terrain` (about 100 ns per entity): hence the copy
 of the previous publication's extent when nothing changed. The rendering thread no longer computes a box per entity
 and per target; that gain was not measured. ⚠️ The publication itself — 4.7 ms per logic cycle on `terrain` before
-this change, every static entity published again at every cycle — is the larger cost (item
-`scene-publication-republishes-every-entity-at-every-cycle`).
+this change, every static entity published again at every cycle — was the larger cost: since 2026-12-25 only the static
+entities that changed, or change at every cycle, are published ([doc 29](29-static-entities-at-rest.md)).
 
 **The view's planes (2026-11-16, owner decisions) — proof, and the second sweep.** Linux, engine f10bc200 + the
 change. ThreadSanitizer, the same recipe: `city` no longer reports the cascaded shadow map's far plane (1 report left,

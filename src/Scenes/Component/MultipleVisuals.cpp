@@ -141,6 +141,8 @@ namespace EmEn::Scenes::Component
 	void
 	MultipleVisuals::onResourceLoaded () noexcept
 	{
+		m_awaitingRenderable = false;
+
 		/* The renderable's own box was empty until its load ended, so the union computed at construction was empty
 		 * too: without this refresh the component keeps an invalid visual extent and gets culled as a point. */
 		this->updateRenderBounds();
@@ -167,6 +169,18 @@ namespace EmEn::Scenes::Component
 		this->updateAnimations(scene.cycle());
 
 		m_renderableInstance->updateVideoMemory();
+	}
+
+	bool
+	MultipleVisuals::needsLogics () const noexcept
+	{
+		/* NOTE: A broken instance waits for its removal (shouldBeRemoved()); an upload that failed is tried again. */
+		return
+			m_awaitingRenderable ||
+			this->hasAnimations() ||
+			m_renderableInstance->isBroken() ||
+			m_renderableInstance->isAnimated() ||
+			!m_renderableInstance->isVideoMemoryUpToDate();
 	}
 
 	void

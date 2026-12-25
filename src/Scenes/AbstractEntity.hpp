@@ -658,6 +658,19 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Asks for a visit of the entity by the next logic cycle, and for its publication into every render state
+			 * slot: something the logic or a frame reads has changed.
+			 * @note Nothing by default: a node is visited at every cycle. A static entity is not (StaticEntity::requestLogics()).
+			 * @note ANY thread, AFTER the change was written.
+			 */
+			virtual
+			void
+			requestLogics () const noexcept
+			{
+
+			}
+
+			/**
 			 * @brief Executes a function per component with thread-safe access (const version).
 			 *
 			 * Const overload for read-only iteration over components.
@@ -1275,6 +1288,18 @@ namespace EmEn::Scenes
 			}
 
 		protected:
+
+			/**
+			 * @brief Returns whether the last published extent came from the collision model.
+			 * @note LOGIC thread.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isLastExtentFromCollisionModel () const noexcept
+			{
+				return m_lastExtentSlot < m_publishedRenderExtents.size() && this->publishedRenderExtent(m_lastExtentSlot).kind == RenderExtentKind::CollisionBox;
+			}
 
 			/**
 			 * @brief Publishes the entity's own coordinates into a render state slot.

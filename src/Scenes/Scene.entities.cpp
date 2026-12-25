@@ -258,7 +258,102 @@ namespace EmEn::Scenes
 
 		this->observe(staticEntity.get());
 
+		/* Its first logic cycle and its first publications. */
+		staticEntity->requestLogics();
+
 		return staticEntity;
+	}
+
+	void
+	Scene::requestStaticEntityLogics (std::weak_ptr< const StaticEntity > staticEntity) const noexcept
+	{
+		const Base::MutexLock lock{m_requestedStaticEntitiesAccess};
+
+		m_requestedStaticEntities.push_back(std::move(staticEntity));
+	}
+
+	void
+	Scene::collectRequestedStaticEntities () noexcept
+	{
+		std::vector< std::weak_ptr< const StaticEntity > > requests;
+
+		{
+			const Base::MutexLock lock{m_requestedStaticEntitiesAccess};
+
+			if ( m_requestedStaticEntities.empty() )
+			{
+				return;
+			}
+
+			requests.swap(m_requestedStaticEntities);
+		}
+
+		for ( const auto & request : requests )
+		{
+			const auto requested = request.lock();
+
+			if ( requested == nullptr )
+			{
+				continue;
+			}
+
+			/* NOTE: By identity: the scene may have removed the entity since, and given its name to another one. */
+			if ( const auto staticEntityIt = m_staticEntities.find(requested->name()); staticEntityIt != m_staticEntities.end() && staticEntityIt->second == requested )
+			{
+				m_activeStaticEntities.push_back(staticEntityIt->second);
+			}
+		}
+
+		/* The order of the walk is the one of the whole map, whatever the order of the requests: a scene runs the same way
+		 * with or without entities at rest. */
+		std::ranges::sort(m_activeStaticEntities, {}, [] (const std::shared_ptr< StaticEntity > & staticEntity) -> const std::string & {
+			return staticEntity->name();
+		});
+	}
+
+	void
+	Scene::patrolStaticEntities () noexcept
+	{
+		if ( m_staticEntities.empty() )
+		{
+			return;
+		}
+
+		const auto count = (m_staticEntities.size() + StaticEntityPatrolCycles - 1) / StaticEntityPatrolCycles;
+
+		auto staticEntityIt = m_staticEntities.upper_bound(m_patrolledStaticEntity);
+
+		for ( size_t index = 0; index < count; ++index )
+		{
+			if ( staticEntityIt == m_staticEntities.end() )
+			{
+				staticEntityIt = m_staticEntities.begin();
+			}
+
+			const auto & staticEntity = staticEntityIt->second;
+
+			if ( !staticEntity->isActive() )
+			{
+				if ( staticEntity->needsLogics() )
+				{
+					staticEntity->requestLogics();
+				}
+				else if constexpr ( IsDebug )
+				{
+					/* Read again after the comparison: a change made by another thread meanwhile is no fault. */
+					if ( !staticEntity->isPublicationCurrent() && !staticEntity->isActive() )
+					{
+						TraceError{ClassId} << "The static entity '" << staticEntity->name() << "' changed without asking for its publication (StaticEntity::requestLogics()) !";
+
+						staticEntity->requestLogics();
+					}
+				}
+			}
+
+			m_patrolledStaticEntity = staticEntityIt->first;
+
+			++staticEntityIt;
+		}
 	}
 
 	bool
@@ -330,6 +425,8 @@ namespace EmEn::Scenes
 			{
 				m_staticEntities.erase(staticEntityIt);
 			}
+
+			std::erase(m_activeStaticEntities, staticEntity);
 		}
 
 		return true;
@@ -392,7 +489,7 @@ namespace EmEn::Scenes
 		}
 		else
 		{
-			output << "Static entity count: " << m_staticEntities.size() << "\n";
+			output << "Static entity count: " << m_staticEntities.size() << " (in the logic cycle: " << m_activeStaticEntities.size() << ")" "\n";
 
 			if ( showTree )
 			{

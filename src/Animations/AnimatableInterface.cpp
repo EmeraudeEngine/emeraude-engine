@@ -30,7 +30,10 @@
 #include <ranges>
 
 /* Local inclusions. */
+#include "Animations/AnimationInterface.hpp"
+#include "BlobTrait.hpp"
 #include "Tracer.hpp"
+#include "Variant.hpp"
 
 namespace EmEn::Animations
 {

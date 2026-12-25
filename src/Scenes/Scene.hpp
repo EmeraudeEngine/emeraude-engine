@@ -1292,6 +1292,13 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Queues a static entity for the next logic cycle and the next publication.
+			 * @note Called by StaticEntity::requestLogics() only, once per activation. ANY thread.
+			 * @param staticEntity The entity [std::move].
+			 */
+			void requestStaticEntityLogics (std::weak_ptr< const StaticEntity > staticEntity) const noexcept;
+
+			/**
 			 * @brief Returns the per-cycle physics recorder of this scene (a measurement tool).
 			 * @note Thread-safe: start / stop / status / write from the console thread, sampled by the logic thread.
 			 * @return PhysicsRecorder &
@@ -2363,6 +2370,27 @@ namespace EmEn::Scenes
 			[[nodiscard]]
 			StateSyncStatistics stateSyncStatistics (bool reset) noexcept;
 
+			/** @brief How many static entities the scene holds, and how many of them its logic cycle visits. */
+			struct StaticEntityActivity final
+			{
+				size_t total{0};
+				size_t active{0}; ///< Visited and published at every cycle; the others are at rest (StaticEntity::requestLogics()).
+			};
+
+			/**
+			 * @brief Returns how many static entities are at rest and how many are not.
+			 * @note Thread-safe.
+			 * @return StaticEntityActivity
+			 */
+			[[nodiscard]]
+			StaticEntityActivity
+			staticEntityActivity () const noexcept
+			{
+				const Base::MutexLock lock{m_staticEntitiesAccess};
+
+				return {.total = m_staticEntities.size(), .active = m_activeStaticEntities.size()};
+			}
+
 			/**
 			 * @brief Returns whether the logic thread has published the scene's state at least once.
 			 * @note ⚠️⚠️ Until then the render thread's slot of the triple buffer (m_frameReadStateIndex, 0) has never
@@ -3137,6 +3165,22 @@ namespace EmEn::Scenes
 			void suspendAllEntities () noexcept;
 
 			/**
+			 * @brief Moves the static entities asked for (requestStaticEntityLogics()) into the active list, in the order of
+			 * m_staticEntities.
+			 * @note LOGIC thread, before each walk of the active list.
+			 */
+			void collectRequestedStaticEntities () noexcept EMEN_REQUIRES(m_staticEntitiesAccess);
+
+			/**
+			 * @brief Checks a few static entities at rest: one that has work again is asked for.
+			 * @details The safety net of StaticEntity::requestLogics(). The rendering thread breaks an instance without
+			 * knowing its entity, and a change that forgets to ask must not freeze its entity for good. Every static entity is
+			 * checked once in StaticEntityPatrolCycles.
+			 * @note LOGIC thread.
+			 */
+			void patrolStaticEntities () noexcept EMEN_REQUIRES(m_staticEntitiesAccess);
+
+			/**
 			 * @brief Gives the world sounds' voices back to the audio pool.
 			 * @param finishedOnly True: only the voices whose sound ended (each logic cycle); false: all of them (a
 			 * suspension, the destruction — a world sound is an event of the moment, never resumed).
@@ -3681,6 +3725,12 @@ namespace EmEn::Scenes
 			std::shared_ptr< Node > m_rootNode;
 			/** @brief Map of static entities by name. O(log n) lookup. */
 			std::map< std::string , std::shared_ptr< StaticEntity > > m_staticEntities EMEN_GUARDED_BY(m_staticEntitiesAccess);
+			/** @brief The static entities the logic cycle visits and publishes, in the order of m_staticEntities. The others are at rest (StaticEntity::requestLogics()). */
+			std::vector< std::shared_ptr< StaticEntity > > m_activeStaticEntities EMEN_GUARDED_BY(m_staticEntitiesAccess);
+			/** @brief The name of the last static entity patrolStaticEntities() checked. */
+			std::string m_patrolledStaticEntity EMEN_GUARDED_BY(m_staticEntitiesAccess);
+			/** @brief The static entities asked for since the last collection (requestStaticEntityLogics()). */
+			mutable std::vector< std::weak_ptr< const StaticEntity > > m_requestedStaticEntities EMEN_GUARDED_BY(m_requestedStaticEntitiesAccess);
 			/** @brief Scene background (skybox, procedural sky). May be null. */
 			std::shared_ptr< Graphics::Renderable::AbstractBackground > m_backgroundResource;
 			/** @brief Options of a requested background lighting derivation. */
@@ -3822,6 +3872,8 @@ namespace EmEn::Scenes
 			 * OUT of the ray-tracing lists (see prepareRender): it is a backdrop shell, and in
 			 * the TLAS it walls the scene in so no ray can ever reach the sky. */
 			static constexpr size_t BackgroundVisualIndex{0};
+			/** @brief The logic cycles patrolStaticEntities() takes to check every static entity: about one second. */
+			static constexpr size_t StaticEntityPatrolCycles{64};
 			static constexpr size_t GroundVisualIndex{1};
 			static constexpr size_t SeaLevelVisualIndex{2};
 			/** @brief The ground's detail window (GroundLevelInterface::detailRenderable()), out of the ray-tracing lists. */
@@ -3974,6 +4026,8 @@ namespace EmEn::Scenes
 			mutable Base::Mutex m_sceneNodesAccess;
 			/** @brief Mutex protecting static entity map. */
 			mutable Base::Mutex m_staticEntitiesAccess;
+			/** @brief Mutex protecting the requests of static entities. Taken last: nothing is called while it is held. */
+			mutable Base::Mutex m_requestedStaticEntitiesAccess;
 			/** @brief Mutex protecting rendering octree. */
 			mutable Base::Mutex m_renderingOctreeAccess;
 			/** @brief Mutex protecting physics octree. */

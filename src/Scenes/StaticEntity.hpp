@@ -30,14 +30,14 @@
 #include "emeraude_export.hpp"
 #include "Constants.hpp"
 
-
 /* Project configuration. */
 #include "emeraude_config.hpp"
 
 /* STL inclusions. */
-#include <cstddef>
-#include <cstdint>
 #include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
 #include <string>
 
 /* Local inclusions for inheritances. */
@@ -46,7 +46,19 @@
 
 /* Local inclusions for usages. */
 #include "Graphics/Frustum.hpp"
-#include "Variant.hpp"
+#include "Hash/FNV1a.hpp"
+#include "Math/CartesianFrame.hpp"
+#include "Math/Matrix.hpp"
+#include "Math/Space3D/AACuboid.hpp"
+#include "Math/Vector.hpp"
+#include "Physics/CollisionModelInterface.hpp"
+#include "Tracer.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Scenes
+{
+	class Scene;
+}
 
 namespace EmEn::Scenes
 {
@@ -632,7 +644,76 @@ namespace EmEn::Scenes
 				return m_logicStateCoordinates.getInfinityViewMatrix();
 			}
 
+			/**
+			 * @copydoc EmEn::Scenes::AbstractEntity::requestLogics() const
+			 * @details A static entity that has nothing to do is AT REST: the scene leaves it out of its logic cycle and of
+			 * its publication, the three render state slots hold its state (runLogicCycle(), publishAndRest()). Everything that
+			 * changes it calls this method: its coordinates, its components, their content or their bounds, an animation.
+			 * @note Lock-free when the entity is already active.
+			 */
+			void requestLogics () const noexcept override;
+
+			/**
+			 * @brief Returns whether the scene visits the entity at every logic cycle, or is about to.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isActive () const noexcept
+			{
+				return m_active.load(std::memory_order_acquire);
+			}
+
+			/**
+			 * @brief Returns whether the entity has work of its own at every logic cycle, whatever changed: an animation, a
+			 * component that needs it, or an extent taken from a collision model (its shape changes without notice).
+			 * @note LOGIC thread.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool needsLogics () const noexcept;
+
+			/**
+			 * @brief Runs one logic cycle of the entity, answering the request that brought it.
+			 * @note LOGIC thread, the scene only (Scene::processLogics()).
+			 * @param scene A reference to the scene.
+			 * @param engineCycle The current engine cycle.
+			 * @return bool True when the entity has moved (AbstractEntity::processLogics()).
+			 */
+			bool runLogicCycle (const Scene & scene, size_t engineCycle) noexcept;
+
+			/**
+			 * @brief Publishes the entity into a render state slot, then lays it at rest when nothing is left to do.
+			 * @note LOGIC thread, the scene only (Scene::publishStateForRendering()).
+			 * @param writeStateIndex The slot to write to.
+			 * @return bool True when the scene must take the entity out of its active list: at rest, or asked for again
+			 * meanwhile by another thread, which has put it in the scene's requests.
+			 */
+			[[nodiscard]]
+			bool publishAndRest (uint32_t writeStateIndex) noexcept;
+
+			/**
+			 * @brief Returns whether every render state slot holds the current coordinates of the entity.
+			 * @note LOGIC thread, a check of the entities at rest (Scene::patrolStaticEntities()).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isPublicationCurrent () const noexcept;
+
 		private:
+
+			/** @brief One bit per render state slot that does not hold the last state of the entity. */
+			static constexpr uint32_t EverySlotPending{(1U << RenderStateSlotCount) - 1U};
+
+			/** @brief The bit of a logic cycle asked for. */
+			static constexpr uint32_t LogicsPending{1U << RenderStateSlotCount};
+
+			/** @brief Called when an animation was added to the entity: it needs every cycle. */
+			void
+			onAnimationAdded () noexcept override
+			{
+				this->requestLogics();
+			}
 
 			/** @copydoc EmEn::Scenes::AbstractEntity::onUnhandledNotification() */
 			bool onUnhandledNotification (const ObservableTrait * observable, int notificationCode, const Base::Any & data) noexcept override;
@@ -646,6 +727,8 @@ namespace EmEn::Scenes
 			{
 				/* Dispatch the movement to every component of the node. */
 				this->onContainerMove(m_logicStateCoordinates);
+
+				this->requestLogics();
 			}
 
 			/** @copydoc EmEn::Animations::AnimatableInterface::playAnimation() */
@@ -674,5 +757,12 @@ namespace EmEn::Scenes
 			 * RenderStateSlotCount — two slots were NOT enough, the logic lapped the renderer).
 			 */
 			std::array< Base::Math::CartesianFrame< float >, RenderStateSlotCount > m_renderStateCoordinates{};
+
+			/** @brief What is left to do since the last change (EverySlotPending, LogicsPending). Set by the author of a change,
+			 * AFTER it; each bit cleared by the logic thread BEFORE the work it stands for. */
+			mutable std::atomic< uint32_t > m_pendingWork{EverySlotPending | LogicsPending};
+
+			/** @brief The entity is in the scene's active list, or in its requests: whoever turns it on queues the entity. */
+			mutable std::atomic< bool > m_active{false};
 	};
 }

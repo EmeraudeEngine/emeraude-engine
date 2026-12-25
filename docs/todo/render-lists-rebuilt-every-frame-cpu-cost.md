@@ -33,6 +33,8 @@ At every frame, for every entity, `populateRenderLists()`:
 frame at 50 images per second while the GPU is loaded at 58 to 71 %. Of its 19.3 to 20.3 ms per image,
 `populateRenderLists()` takes about 5.5, and `populateShadowCastingRenderList()` 3.2 to 3.8: it searches the
 octree and prepares its casters again for each cascade of the sun. Recording the opaque draws takes 6.5 to 7.
+On the i9-14900K the same scene takes 9.7 to 9.9 ms, 44 % of it for the two functions (run
+`2026-12-25-rtx-3070-ti-terrain-render-and-logic-threads`).
 
 `SceneMetaData::rebuild()` adds 4.8 %. Multi-draw indirect cannot help while this dominates (graphics doc 26-17
 § What it saves).

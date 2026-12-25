@@ -3747,6 +3747,22 @@ the first scene frame is 101 007 instances / 40.6 M triangles, screenshots compl
 must be polled from the FIRST frame: sampled at 30 s, this one looked like a "pre-bake" cost for hours.
 
 
+### A static entity is at rest until something asks for it — a change that does not signal is never drawn (2026-12-25)
+
+> **Symptom to expect:** a static object keeps its old place, size or look after a change, or follows it a second late.
+
+Since 2026-12-25 the logic cycle and the publication visit only the static entities that have something to do
+([scenes doc 29](subsystems/scenes/29-static-entities-at-rest.md)). Two traps for whoever touches them:
+
+- **A new setter, or a component that answers false to `needsLogics()`, must ask for the visit** (`requestLogics()`, or
+  a notification that leads to it), AFTER the change is written. Nothing repairs a forgotten one in Release (the patrol
+  only brings back an entity that NEEDS cycles); a Debug build names it: `changed without asking for its
+  publication`.
+- **Three publications are not "the three slots"**: the slots do not come round in turn. While the renderer keeps one,
+  the logic alternates between the other two, and the kept one may miss any number of publications. Hence one bit per
+  slot, cleared when THAT slot is written. The same holds for any "publish it N times then stop" scheme.
+
+
 ### Fixed: a post-process occupant filed AFTER the stack's creation was never created (Sep 2026)
 
 **Symptom:** the scene-driven cloud pass was listed by `getStatus()` as `Clouds: VolumetricCloudsEffect`

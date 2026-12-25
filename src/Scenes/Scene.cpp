@@ -239,6 +239,7 @@ namespace EmEn::Scenes
 			m_backgroundResource.reset();
 
 			/* NOTE: Release all shared_ptr */
+			m_activeStaticEntities.clear();
 			m_staticEntities.clear();
 
 			/* NOTE: Destroy the node tree and reset the root node. */
@@ -502,15 +503,18 @@ namespace EmEn::Scenes
 			controller->update();
 		}
 
-		/* Update scene static entities logics. */
+		/* Update scene static entities logics: only those that have something to do, the others are at rest. */
 		{
 			const Base::MutexLock lock{m_staticEntitiesAccess};
 
-			for ( const auto & staticEntity : std::ranges::views::values(m_staticEntities) )
+			this->patrolStaticEntities();
+			this->collectRequestedStaticEntities();
+
+			for ( const auto & staticEntity : m_activeStaticEntities )
 			{
 				/* Refiled when it reports a move, and when what it draws changed its box without one (a beam or a path
 				 * whose points moved): else it stays in the sector of its first box and is culled with it. */
-				const auto moved = staticEntity->processLogics(*this, engineCycle);
+				const auto moved = staticEntity->runLogicCycle(*this, engineCycle);
 				const auto reshaped = staticEntity->takeRenderBoxChange();
 
 				if ( moved || reshaped )

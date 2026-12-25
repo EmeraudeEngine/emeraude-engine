@@ -25,7 +25,7 @@
 	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23; the edited
 	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written); the perceptual
 	quality factor, the opaque order by bands of distance and the casters' level of detail, then the flames, then the
-	animation time in the published state, on 2026-12-25 (uncommitted when written).
+	animation time in the published state, then the static entities at rest, on 2026-12-25 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -333,7 +333,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames and the animation time in the published state on 2026-12-25; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state and the static entities at rest on 2026-12-25; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -377,7 +377,7 @@ const PHASES = [
  * `writes` / `reads`: IMAGES ids. */
 const STAGES = {
 	sceneLogic: { l: "Scene logic", sub: "entities move", phase: "logic", gpu: false, direct: "same",
-		s: "The scene's own cycle: controllers, static entities, nodes, visuals, then the collisions. Entities are refiled in the octrees; the camera pushes its position to every render target it is connected to; the shadow cascades are refitted. Nothing here touches the GPU.",
+		s: "The scene's own cycle: controllers, the static entities that have something to do, nodes, visuals, then the collisions. Entities are refiled in the octrees; the camera pushes its position to every render target it is connected to; the shadow cascades are refitted. Nothing here touches the GPU.",
 		facts: ["A skinned pose is only STAGED here: it is uploaded by the rendering thread, once per rendered frame.", "The cycle has an absolute deadline recomputed from an origin, never accumulated; a late cycle catches up, up to 4 cycles."],
 		code: [["src/Core.cpp", "Core::logicsTask()"], ["src/Scenes/Scene.cpp", "Scene::processLogics()"]] },
 	appLogic: { l: "Application logic", sub: "the application's rules", phase: "logic", gpu: false, app: true, direct: "same",
@@ -385,8 +385,8 @@ const STAGES = {
 		facts: ["Shared accesses to the scene only: an exclusive one here is a contract fault."],
 		code: [["src/Core.hpp", "onCoreProcessLogics()"]] },
 	publish: { l: "Publish the state", sub: "one snapshot, three slots", phase: "logic", gpu: false, direct: "same",
-		s: "The logic copies what a frame needs — every entity's coordinates, the animation time of what moves (the waves of a sea included), the lights, each target's view matrices and frustum — into its write slot, then exchanges that slot with the published one in a single atomic operation. The rendering thread never reads a state being written.",
-		facts: ["Three slots: one being written, one published, one being read by the frame. Neither thread waits for the other.", "The logic, the application's logic and the publication are ONE unit: a console command lands between two cycles, never inside one."],
+		s: "The logic copies what a frame needs — the coordinates of the entities (a static one only until the three slots hold them), the animation time of what moves (the waves of a sea included), the lights, each target's view matrices and frustum — into its write slot, then exchanges that slot with the published one in a single atomic operation. The rendering thread never reads a state being written.",
+		facts: ["Three slots: one being written, one published, one being read by the frame. Neither thread waits for the other.", "A static entity with nothing to do is at rest: neither visited nor published until it asks, after a change.", "The logic, the application's logic and the publication are ONE unit: a console command lands between two cycles, never inside one."],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::publishStateForRendering()"], ["src/Scenes/Manager.hpp", "withLogicCycle()"]] },
 
 	fence: { l: "Wait for the frame slot", sub: "the fence of its last use", phase: "begin", gpu: false, direct: "same",

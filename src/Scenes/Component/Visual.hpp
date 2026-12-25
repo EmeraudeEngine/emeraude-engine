@@ -90,6 +90,10 @@ namespace EmEn::Scenes::Component
 
 				this->observe(renderable.get());
 
+				/* Until onResourceLoaded(): the end of the load is recorded by its own thread, which cannot ask the entity for
+				 * a visit (the entity may be going away meanwhile). */
+				m_awaitingRenderable = !publishedBefore && renderable != nullptr;
+
 				/* Check-then-act: published between the two lines above, its notification may have reached nobody. The
 				 * logic thread refreshes (processLogics()); recording twice is harmless. */
 				if ( !publishedBefore && renderable != nullptr && renderable->isReadyForInstantiation() )
@@ -245,6 +249,13 @@ namespace EmEn::Scenes::Component
 			/** @copydoc EmEn::Scenes::Component::Abstract::processLogics() */
 			void processLogics (const Scene & scene) noexcept override;
 
+			/**
+			 * @copydoc EmEn::Scenes::Component::Abstract::needsLogics() const
+			 * @note False for a loaded, still visual: a fence, a tree, a wall.
+			 */
+			[[nodiscard]]
+			bool needsLogics () const noexcept override;
+
 			/** @copydoc EmEn::Scenes::Component::Abstract::publishStateForRendering(uint32_t)
 			 * @note Publishes the animation time of an animated instance: the frames draw the flipbook frame of the
 			 * render state they latched. */
@@ -330,5 +341,7 @@ namespace EmEn::Scenes::Component
 			/** @brief Per-axis flesh margin beyond the joints, measured once on the asset. */
 			Base::Math::Vector< 3, float > m_fleshMargin;
 			bool m_fleshMarginComputed{false};
+			/** @brief The renderable was still loading at the construction and onResourceLoaded() has not run yet. */
+			bool m_awaitingRenderable{false};
 	};
 }

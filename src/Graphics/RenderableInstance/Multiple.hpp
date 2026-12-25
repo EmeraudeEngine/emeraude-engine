@@ -206,6 +206,19 @@ namespace EmEn::Graphics::RenderableInstance
 			bool updateVideoMemory () noexcept;
 
 			/**
+			 * @brief Returns whether the video memory holds the last local data (updateVideoMemory() has nothing to do).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isVideoMemoryUpToDate () const noexcept
+			{
+				const Base::MutexLock lock{m_localDataAccess};
+
+				return m_positionsSynchronized;
+			}
+
+			/**
 			 * @brief Reset the local data.
 			 */
 			void

@@ -105,6 +105,7 @@ namespace EmEn::Scenes
 				 * the same tick. */
 				case Component::Abstract::ComponentBoundariesModified :
 					m_boundariesDirty = true;
+					this->requestLogics();
 					break;
 
 				default:

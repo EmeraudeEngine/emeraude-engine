@@ -2422,6 +2422,10 @@ namespace EmEn::Scenes
 						info << "  Latch-to-end: mean " << (statistics.latchToEndMSSum / frames) << " ms, max " << statistics.latchToEndMSMax << " ms\n";
 					}
 
+					const auto activity = activeScene->staticEntityActivity();
+
+					info << "  Static entities: " << activity.total << ", published at every logic cycle: " << activity.active << " (the others are at rest)\n";
+
 					return Console::CommandResult::info(info.str());
 				});
 			});

@@ -31,12 +31,21 @@
 
 /* STL inclusions. */
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <utility>
 
-/* Local inclusions for usages. */
-#include "AnimationInterface.hpp"
-#include "Variant.hpp"
+/* Forward declarations. */
+namespace EmEn::Animations
+{
+	class AnimationInterface;
+}
+
+namespace EmEn::Base
+{
+	class Variant;
+}
 
 namespace EmEn::Animations
 {
@@ -87,7 +96,26 @@ namespace EmEn::Animations
 			bool
 			addAnimation (uint8_t animationID, const std::shared_ptr< AnimationInterface > & animation) noexcept
 			{
-				return m_animations.emplace(animationID, animation).second;
+				if ( !m_animations.emplace(animationID, animation).second )
+				{
+					return false;
+				}
+
+				this->onAnimationAdded();
+
+				return true;
+			}
+
+			/**
+			 * @brief Returns whether at least one animation is registered, playing or not: a paused one can be resumed by
+			 * whoever holds it, without telling this object.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			hasAnimations () const noexcept
+			{
+				return !m_animations.empty();
 			}
 
 			/**
@@ -118,6 +146,17 @@ namespace EmEn::Animations
 			 * @brief Constructs a default animatable interface.
 			 */
 			AnimatableInterface () noexcept = default;
+
+			/**
+			 * @brief Called when an animation was added: the object needs updateAnimations() at every cycle from now on.
+			 * Nothing by default.
+			 */
+			virtual
+			void
+			onAnimationAdded () noexcept
+			{
+
+			}
 
 		private:
 

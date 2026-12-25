@@ -128,7 +128,9 @@ What remains, in order:
 - [ ] Line lights (LTC) in the resolve (the LTC tables as one more binding).
 - [ ] The SUN (directional, CSM shadow) in the resolve: the step that brings an eligible batch to ONE
       geometry pass (ambient only) — the item's title. Sponza's `ScenePass` at 0 lamps is 8.9 ms for
-      2 passes per batch.
+      2 passes per batch. It has a CPU share too: the two passes of a batch alternate their pipelines and bind every
+      descriptor set again, 3100 batches twice on `terrain`, where the driver takes a quarter of the rendering thread
+      (run `2026-12-25-rtx-3070-ti-terrain-render-and-logic-threads`).
 - [ ] Shadowed / projected point and spot lights in the resolve (shadow maps sampled per light).
 - Tiled light culling: DONE 2026-10-06 (`labyrinth`'s 548 lamps needed it; `MaxLights` 1024, one bit per light per
   tile, bit-identical to the per-pixel loop) — reference doc § Tiled culling.

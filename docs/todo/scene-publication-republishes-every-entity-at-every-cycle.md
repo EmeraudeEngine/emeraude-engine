@@ -1,6 +1,6 @@
 ---
 id: scene-publication-republishes-every-entity-at-every-cycle
-title: The scene publishes every entity again at every logic cycle — 4.7 ms per cycle on a terrain of 13072 static entities
+title: The scene publishes every node, and every static entity that holds a light, again at every logic cycle
 status: open
 priority: unranked
 scope: Scenes (Scene::publishStateForRendering(), AbstractEntity::publishStateForRendering(), StaticEntity / Node::onPublishStateForRendering(), the components' publication)
@@ -9,11 +9,11 @@ tags: [performance, measured]
 needs: [quiet-machine]
 ---
 
-# The scene publishes every entity again at every logic cycle — 4.7 ms per cycle on a terrain of 13072 static entities
+# The scene publishes every node, and every static entity that holds a light, again at every logic cycle
 
 ## Why
 
-`Scene::publishStateForRendering()` walks every static entity and every node at the end of each logic cycle; each one
+(As it was before 2026-12-25; what changed is below.) `Scene::publishStateForRendering()` walks every static entity and every node at the end of each logic cycle; each one
 copies its coordinates into the render state slot, publishes its render extent and dispatches the publication to its
 components (a copy of the component list under the entity's lock) — whether anything changed or not. The code carries
 the note itself: "TODO: Check to copy only relevant data to speed up the transfer".
@@ -35,18 +35,21 @@ components have something to do or not. On `terrain` the two together fill the l
 - On an i7-13850HX (screen-space lane, camera still, 60 s per run, 73 438 visuals) nearly every cycle is over it: 1996 to 2060 of them, median 28.9 to 29.9 ms.
   The logic runs at about 34 cycles per second instead of 60. The same with and without the lot of 2026-12-25.
 
+- ⚠️ **The world runs in slow motion there**, it is not only the thread that is late: past a debt of four cycles `Core::logicsTask()` gives the missed time up. 34 cycles
+  per second instead of 60 is a sea, a wind and a physics at 57 % of their speed (read in the code, the cycles counted; run `2026-12-25-rtx-3070-ti-terrain-render-and-logic-threads`).
+
+## What is done (2026-12-25)
+
+The static entities: one with nothing to do is at rest, neither visited nor published until it asks (owner decision: each object signals its
+own change; mechanism and contract in scenes doc 29). On `terrain` the logic thread went from 98 to 100 % of a core to 1.3 %, and no cycle is
+over its budget any more (run `2026-12-25-rtx-3070-ti-static-entities-at-rest`).
+
 ## What remains
 
-- The same question for `processLogics()`: an entity whose components have no logic of their own needs no visit.
-- Not ranked by the owner (a performance gain, not a defect).
-- Decide the design (owner): an entity that changed nothing since its last publication still has to be right in the
-  slot being written — the triple buffer rotates, so "unchanged" means "the same as the slot written LAST", and a slot
-  not written for two cycles holds an older state. Candidates: a dirty count per entity (the number of slots still to
-  refresh after a change), a list of the entities that changed in the cycle, or a publication by copy of the previous
-  slot's whole block.
-- The component dispatch is a large share by reading (a lock and a copy of the component list per entity and per
-  cycle): measure the share of each part before choosing.
-- An optimization order: the three plans apply (`docs/plans/README.md`) — proof by an A/B of the logic cycle.
+- **The nodes** are still visited and published at every cycle. `city` holds few of them; no measured scene suffers from it.
+- **The lights** keep their entity active, disabled or not (`needsLogics()` true): 548 of the 665 static entities of `labyrinth`, 501 of the
+  745 of `city`. Their cost was not measured.
+- The logic thread of the i7-13850HX, where the slow motion was seen, was not measured with the change.
 
 ## ⚠️ Traps
 
@@ -61,4 +64,5 @@ components have something to do or not. On `terrain` the two together fill the l
 
 ## References
 
+- Scenes doc 29: the static entities at rest.
 - Scenes doc 12 § *Plain state shared by the logic and rendering threads* (the measurement, with the render extent).

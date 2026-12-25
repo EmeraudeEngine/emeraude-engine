@@ -15,7 +15,7 @@
 	ENTITIES (services, sub-services, threads), DEPS, EVENTS (the ordered run), STATIONS / SYNCS (the metro), FLOWS,
 	NOTES. A change to a start or terminate order, a loop, a stop path, a thread, a lock / queue / fence between
 	threads, a dependency, or a service's structure updates that data in the same session. Code references are
-	SYMBOLS (file + function), never line numbers. Written from the code on 2026-12-24 (engine develop + working tree).
+	SYMBOLS (file + function), never line numbers. Written from the code on 2026-12-25 (engine develop + working tree).
 	The update procedure, its checker (every id, reference, file and symbol) and its screenshots: the `engine-schemas`
 	skill of projet-alpha (.claude/skills/engine-schemas/, plan sheet plans/lifecycle-map.md).
 -->
@@ -251,7 +251,7 @@
 		<h1>Emeraude Lifecycle Map</h1>
 		<p class="muted">One run of the engine, every service and thread in it, who depends on whom, who waits for whom, and
 			what each service holds inside. Pick anything in one view: it stays selected in the others and its details open
-			beside it. Written from the code on 2026-12-24; references are symbols, search them.</p>
+			beside it. Written from the code on 2026-12-25; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -528,9 +528,9 @@ const STATIONS = [
 	["c-m5", "main", 810, "Net / API dispatch · shader failures", ["t-main", "netmanager", "apiclient", "shadermanager"], "Observers of completed transfers and API requests run here, whatever worker finished them; queued shader-compilation failures go to the application hook."],
 	["c-m6", "main", 920, "onCoreMainLoopCycle()", ["t-main", "userservices"], "The application's main-loop hook. Runs while paused too, at the same cadence. updateSceneTimersPause() follows it: the active scene's timers stop and restart with the pause."],
 	["c-l1", "logic", 400, "withLogicCycle", ["t-logic", "scenes"], "Takes the logic-cycle lock for the whole cycle: scene logic, application logic and publication form one unit against exclusive accesses."],
-	["c-l2", "logic", 510, "Scene::processLogics()", ["t-logic", "scenes", "physics", "input"], "Under a SHARED access to the active scene: actors, the node controllers (they apply what their input callbacks recorded on the main thread, S22; a gamepad is read from the input atomics, S4), physics (resolveCollisions), animations."],
+	["c-l2", "logic", 510, "Scene::processLogics()", ["t-logic", "scenes", "physics", "input"], "Under a SHARED access to the active scene: actors, the node controllers (they apply what their input callbacks recorded on the main thread, S22; a gamepad is read from the input atomics, S4), physics (resolveCollisions), animations. A static entity with nothing to do is at rest and is not visited."],
 	["c-l3", "logic", 620, "onCoreProcessLogics()", ["t-logic", "userservices"], "The application's logic, BEFORE the publication so its changes reach the same render slot. Shared accesses only."],
-	["c-l4", "logic", 730, "publishStateForRendering()", ["t-logic", "scenes"], "Under a second SHARED access: writes its slot, then exchanges it with the published one (FreshPublication), only if the scene processed is still active. Then the editor's logic (gizmo scale, hover), under the same access: the editor is switched on and off under the exclusive one."],
+	["c-l4", "logic", 730, "publishStateForRendering()", ["t-logic", "scenes"], "Under a second SHARED access: writes its slot (of the static entities, only those that changed or change at every cycle), then exchanges it with the published one (FreshPublication), only if the scene processed is still active. Then the editor's logic (gizmo scale, hover), under the same access: the editor is switched on and off under the exclusive one."],
 	["c-l5", "logic", 840, "releaseIdleLocalData()", ["t-logic", "resources"], "Schedules the release pass of idle CPU copies, at most once a second."],
 	["c-l6", "logic", 950, "sleep_until(next)", ["t-logic"], "Absolute deadline origin + N/60 s, recomputed from the cycle count; a debt above 4 cycles is given up."],
 	["c-r1", "render", 370, "beginFrame(): fence · acquire", ["t-render", "renderer"], "Outside the scene lock: waits the frame slot's in-flight fence (60 s timeout = device lost), retires the slot (profiler, captures, recorder, staging buffers), checks the memory budget, acquires the next image."],

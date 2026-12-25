@@ -468,6 +468,24 @@ namespace EmEn::Scenes::Component
 			virtual void processLogics (const Scene & scene) noexcept = 0;
 
 			/**
+			 * @brief Returns whether the component has something to do, or to publish, at EVERY logic cycle.
+			 * @details A static entity none of whose components needs it is left out of the logic cycle and of the
+			 * publication until something changes (StaticEntity::requestLogics()).
+			 * @note ⚠️ True by default, the safe answer: the component is visited at every cycle. A class answers false only
+			 * when each change of its state, outside of processLogics(), reaches its entity: a notification
+			 * (ComponentContentModified, ComponentBoundariesModified), an animation added, or requestLogics() itself.
+			 * @note LOGIC thread, under the entity's component lock: never call the entity's component API here.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			needsLogics () const noexcept
+			{
+				return true;
+			}
+
+			/**
 			 * @brief Acts, once, on the end of a load recorded by recordResourceLoaded(): onResourceLoaded().
 			 * @note The thread that OWNS the component: the logic thread for a running scene (every component calls it
 			 * from its processLogics()), the thread that builds the scene while it is not enabled yet
@@ -678,6 +696,12 @@ namespace EmEn::Scenes::Component
 			 * @param setter The name of the setter.
 			 */
 			void traceNonFiniteValue (const char * setter) const noexcept;
+
+			/**
+			 * @copydoc EmEn::Animations::AnimatableInterface::onAnimationAdded()
+			 * @note Asks the entity for a visit: it may be at rest.
+			 */
+			void onAnimationAdded () noexcept final;
 
 			/* Allow AbstractEntity to call onSuspend()/onWakeup() on components. */
 			friend class Scenes::AbstractEntity;

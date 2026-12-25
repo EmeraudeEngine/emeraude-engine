@@ -65,6 +65,12 @@ namespace EmEn::Scenes::Component
 		return m_parentEntity.hasMovableAbility();
 	}
 
+	void
+	Abstract::onAnimationAdded () noexcept
+	{
+		m_parentEntity.requestLogics();
+	}
+
 	const EngineContext &
 	Abstract::engineContext () const noexcept
 	{
