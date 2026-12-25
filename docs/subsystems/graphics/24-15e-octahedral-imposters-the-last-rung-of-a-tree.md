@@ -6,8 +6,8 @@ Owner decisions 2026-09-23: ALBEDO + NORMAL atlases lit at
 RUNTIME (the `terrain` sun is animated), HEMI-octahedral views, 8 × 8 views of 128 px, the 64 views of a variant in
 ONE render, the 12 variants over consecutive frames, a SIBLING visual gated by distance rather than a fifth LOD slot
 (every LOD shares its layer's material), a switch at a distance in metres with a HASHED cross-fade band (a hard cut
-today: item `imposter-hashed-cross-fade-band`), and the imposter out of shadows and ray tracing (beyond the switch the
-mesh leaves the TLAS; the imposter never enters it). Open refinements: items `imposter-hashed-cross-fade-band`,
+today: item `imposter-hashed-cross-fade-band`), and the imposter out of ray tracing (beyond the switch the
+mesh leaves the TLAS; the imposter never enters it). It was out of the shadows too until 2026-12-25: § *The shadow of an imposter*. Open refinements: items `imposter-hashed-cross-fade-band`,
 `imposter-lighting-validation-against-mesh`, `imposter-per-view-parallax`, `imposter-atlas-block-compression`,
 `imposter-bake-wind-frozen`.
 
@@ -15,7 +15,9 @@ The pieces, and the one-line reason for each:
 
 - **`Graphics::ImposterAtlas`** — two GPU-only textures, cleared at creation (coverage 0: an imposter drawn before
   its bake discards everything). ALBEDO `RGBA8_SRGB`, rgb PREMULTIPLIED by coverage (the bake clears to 0, the mips
-  average both — the shader divides); NORMAL `RGBA16F`, the normal in the view space of the cell's own camera.
+  average both — the shader divides); NORMAL `ImposterAtlas::normalFormat()`, the normal in the view space of the cell's own camera and, in
+  `w`, the DEPTH of the bake (premultiplied like the rest): 8 bits signed per channel (`RGBA8_SNORM`) where the device draws into it,
+  filters it and blits it, else `RGBA16F`, twice the memory (Vulkan guarantees neither use of the first).
   `recordBake()` copies a bake into mip 0 and builds 5 mips by blits in the SAME submission (no read-back); the chain
   stops at 8 px per view, below which neighbouring views bleed together.
 - **`RenderTarget::ImposterBake`** — the scene pass's MRT order (colour, normals, material properties, albedo) plus
@@ -71,12 +73,62 @@ sun on the side it receives nothing where half of them are lit.
   the second moment of a cosine-power lobe folded toward the viewer. Within 0.02 of a Monte Carlo of 400 000 leaves, for every agreement
   from 0.5 to 1 and every angle; an agreement of 1 gives the plain clamped cosine back.
 - **The specular lobe** keeps the average normal, with the roughness the mesh reaches at that distance: 0.7 (`bakeTreeImposter()`),
-  the 0.5 of the leaves plus the ceiling of the geometric specular antialiasing.
+  the 0.5 of the leaves plus the ceiling of the geometric specular antialiasing, widened by the spread of the normals
+  (`pbrSpreadRoughness`, `LightGenerator.PBR.cpp`): the leaves of a crown do not shine in one direction. On a leafy slope the imposters
+  had 1.18 times the light of the meshes without it, 1.08 with it.
 - **Measured** ([the run](../../rundb/2026-12-25-rtx-3070-ti-imposter-light-from-the-spread-of-its-normals.md)): on `terrain`, across the switch at
-  250 m, the imposters had 1.24 times the light of the meshes they replace, and have 0.97 to 0.98.
+  250 m, the imposters had 1.24 times the light of the meshes they replace. ⚠️ The "0.97 to 0.98" that run gives after the change is too good: its
+  mask kept the green pixels only. Without that mask, a leafy slope reads 1.18, then 1.08 with the specular lobe above; with the shadows below, 0.98 to 1.04
+  ([the run of the shadows](../../rundb/2026-12-25-rtx-3070-ti-imposter-shadows-and-switch-distance.md)).
 - **Not covered**: the punctual lights resolved from the G-buffer, which holds one normal, and the ambient.
 - ⚠️ A mesh seen from the same place must count the sun once, or the comparison is wrong: `docs/caution-points.md` § *the light passes had a depth
   margin*.
+
+### The shadow of an imposter (2026-12-25)
+
+Beyond the switch nothing cast a shadow, neither on the ground nor from a tree onto the next: right behind it, the woods had 1.49 to 1.61 times
+the light of the same woods in meshes. `setShadowCastingDistance()` on the imposter visual makes it cast its own, as Unreal's octahedral impostors do
+(depth in the atlas, pixel depth offset; R. Brucks).
+
+- **The card faces the light** in a shadow pass (`AbstractVertexStage::enableImposterBillboarding(…, shadowPass)`), and the eye in the others.
+  Two flat cards that cross each other shadow themselves along a STRAIGHT LINE: every far tree was cut in two. So the atlas holds the depth of the bake,
+  and both sides use it:
+  - the shadow pass writes `gl_FragDepth` where the leaves are (`ShadowCasting.cpp`, `Material::Interface::shadowReliefExpression()`), a
+    point light's cubemap its linear distance;
+  - the light pass looks up the shadow from there (`LightGenerator::declareSurfaceRelief()`), not from the card.
+- **The unit is the radius of the bounding sphere.** `ImposterAtlas::setDepthRange()` says what the depths 0 and 1 of the bake stand for; the material
+  carries it in `imposterGrid.zw`. The near plane of the bake touches the spheres (`bakeTreeImposter()`), or 8 bits are not enough.
+- **A shadow texel reads ONE of the three views**, drawn by its blend weight (stochastic texture filtering: Pharr, Wronski, Salvi & Fajardo, 2024),
+  and corrects its depth by the tilt between the card and the plane of that view (`svImposterViewTilts`). The PCF averages the draw away.
+- **The margin of 0.05 radius** (`StandardResource::ImposterShadowMargin`): the surface lit is the BLEND of three views, the one that casts is one of
+  them, and the nearest of a few draws is in front of their mean. Without it the far woods were 9 % too dark.
+- **Its cost is the reads of the atlas, not the depth written.** Sun shadow maps of `terrain` at 460 m, ms: 3.03 without, 4.01 flat, 6.50 with the three
+  views, 4.97 with one, 4.63 with one and the 8-bit normals. Writing `gl_FragDepth` is 0.07 of it. Tried and taken back, no gain:
+  a conservative depth (`depth_greater`, 6.50 to 6.55), a card fitted to the box of the tree (−2 %).
+- **Result** right behind the switch, against the meshes: 0.98 to 1.04 (1.49 to 1.61 without). `terrain`: 7 to 10 % fewer images per second.
+- ⚠️ **The meshes are a reference only near the switch.** Farther, they are drawn with their coarsest level, a few leaves six times too
+  large and too bright: 0.81 on the conifers says nothing about the imposters.
+- **Not covered**: a far imposter seen by a ray (none is in the TLAS), and the lamps' shadows on an imposter, never looked at.
+  `city` and `citadel` still disable the shadow of theirs. Verified on NVIDIA only, both lighting lanes.
+
+### Where to switch (2026-12-25)
+
+A ladder that halves the leaves at each level leaves 3 to 6 % of them on the last meshes, four to six times as large, beside pictures baked with 12 %
+of them: a RING of large leaves around the camera. Nearer is better on both counts: `terrain` went from 250 to 150 m (the distance
+`city` and `citadel` use), the ring is gone from above and the meshes it replaces cost more than the pictures (47 to 59 images
+per second at 460 m, 43 to 49 at 330 m, nothing at 760 m). For a tree 20 m tall, an atlas texel is then about 1.5 pixels wide on a 1620-line screen.
+Tried and taken back:
+
+- **Baking from a coarser level**, the one the meshes show at the switch: the hue comes closer (a coarse tree has lost its red-brown twigs, its picture
+  has them), and the woods get 8 % darker with one level, 14 % with two.
+- **More leaves on the last meshes** (two levels fewer for the view): 40 images per second instead of 49, and the ring still shows.
+- **Keeping the bark of the coarse levels**: emeraude-base `docs/subsystems/vertexfactory/02-architecture.md`.
+
+What the closer switch gives up: **the wind**. An imposter never sways, and between 150 and 250 m the trunks and the branches still move by 2 to 5 pixels
+on a 1620-line screen (item `vegetation-wind-subpixel-cutoff`): that motion now stops at 150 m. Not looked at in motion. The traced lane loses the trees
+between the two distances too, one instance per cell and variant today (item `tlas-one-instance-per-multiple-visuals`).
+
+What still shows at the switch from a low viewpoint: the picture is smoother and more olive than the meshes, on the `Colonized` trees most.
 
 ### Traps of the imposter bake
 

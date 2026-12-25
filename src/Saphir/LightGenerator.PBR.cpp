@@ -682,6 +682,33 @@ namespace EmEn::Saphir
 		{
 			fragmentShader.addComment("Compute the shadow influence over the light factor.");
 
+			/* Where the surface is, which is not where the geometry is when it has a relief (declareSurfaceRelief()). */
+			std::string shadowPositionWorldSpace{std::string{ShaderVariable::PositionWorldSpace} + ".xyz"};
+			std::string shadowPositionLightSpace{ShaderVariable::PositionLightSpace};
+			std::string shadowDirectionWorldSpace{"DirectionWorldSpace"};
+
+			if ( !m_surfaceRelief.empty() )
+			{
+				if ( lightType == LightType::Point )
+				{
+					shadowDirectionWorldSpace = "reliefDirectionWorldSpace";
+
+					Code{fragmentShader} << "const vec4 " << shadowDirectionWorldSpace << " = DirectionWorldSpace - vec4(" << m_surfaceRelief << ", 0.0);";
+				}
+				else if ( useCSM )
+				{
+					shadowPositionWorldSpace = "reliefPositionWorldSpace";
+
+					Code{fragmentShader} << "const vec3 " << shadowPositionWorldSpace << " = " << ShaderVariable::PositionWorldSpace << ".xyz + " << m_surfaceRelief << ";";
+				}
+				else
+				{
+					shadowPositionLightSpace = "reliefPositionLightSpace";
+
+					Code{fragmentShader} << "const vec4 " << shadowPositionLightSpace << " = " << ShaderVariable::PositionLightSpace << " + " << LightUB(UniformBlock::Component::ViewProjectionMatrix) << " * vec4(" << m_surfaceRelief << ", 0.0);";
+				}
+			}
+
 			switch ( lightType )
 			{
 				case LightType::Directional :
@@ -692,7 +719,7 @@ namespace EmEn::Saphir
 						 * matrices / split distances from the light UBO. */
 						Code{fragmentShader} << this->generateCSMShadowMapCode(
 							Uniform::ShadowMapSampler,
-							std::string(ShaderVariable::PositionWorldSpace) + ".xyz",
+							shadowPositionWorldSpace,
 							std::string(ShaderVariable::PositionViewSpace),
 							LightUB(UniformBlock::Component::CascadeViewProjectionMatrices),
 							LightUB(UniformBlock::Component::CascadeSplitDistances),
@@ -705,11 +732,11 @@ namespace EmEn::Saphir
 					}
 					else if ( m_PCFEnabled )
 					{
-						Code{fragmentShader} << this->generate2DShadowMapPCFCode(Uniform::ShadowMapSampler, ShaderVariable::PositionLightSpace, std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::Blank;
+						Code{fragmentShader} << this->generate2DShadowMapPCFCode(Uniform::ShadowMapSampler, shadowPositionLightSpace, std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::Blank;
 					}
 					else
 					{
-						Code{fragmentShader} << this->generate2DShadowMapCode(Uniform::ShadowMapSampler, ShaderVariable::PositionLightSpace) << Line::Blank;
+						Code{fragmentShader} << this->generate2DShadowMapCode(Uniform::ShadowMapSampler, shadowPositionLightSpace) << Line::Blank;
 					}
 					break;
 
@@ -719,22 +746,22 @@ namespace EmEn::Saphir
 					 * nearFar.y = radius is used to convert stored depth to world-space distance. */
 					if ( m_PCFEnabled )
 					{
-						Code{fragmentShader} << this->generate3DShadowMapPCFCode(Uniform::ShadowMapSampler, "DirectionWorldSpace", "vec2(0.1, " + this->lightRadius() + ")", std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::End;
+						Code{fragmentShader} << this->generate3DShadowMapPCFCode(Uniform::ShadowMapSampler, shadowDirectionWorldSpace, "vec2(0.1, " + this->lightRadius() + ")", std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::End;
 					}
 					else
 					{
-						Code{fragmentShader} << this->generate3DShadowMapCode(Uniform::ShadowMapSampler, "DirectionWorldSpace", "vec2(0.1, " + this->lightRadius() + ")") << Line::End;
+						Code{fragmentShader} << this->generate3DShadowMapCode(Uniform::ShadowMapSampler, shadowDirectionWorldSpace, "vec2(0.1, " + this->lightRadius() + ")") << Line::End;
 					}
 					break;
 
 				case LightType::Spot :
 					if ( m_PCFEnabled )
 					{
-						Code{fragmentShader} << this->generate2DShadowMapPCFCode(Uniform::ShadowMapSampler, ShaderVariable::PositionLightSpace, std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::End;
+						Code{fragmentShader} << this->generate2DShadowMapPCFCode(Uniform::ShadowMapSampler, shadowPositionLightSpace, std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::End;
 					}
 					else
 					{
-						Code{fragmentShader} << this->generate2DShadowMapCode(Uniform::ShadowMapSampler, ShaderVariable::PositionLightSpace) << Line::End;
+						Code{fragmentShader} << this->generate2DShadowMapCode(Uniform::ShadowMapSampler, shadowPositionLightSpace) << Line::End;
 					}
 					break;
 
@@ -754,7 +781,23 @@ namespace EmEn::Saphir
 		/* Get the surface properties. */
 		const std::string albedo = m_surfaceAlbedo.empty() ? "vec3(1.0)" : m_surfaceAlbedo + ".rgb";
 		/* The antialiased roughness declared at the top of the shader (every lobe of the base layer reads it). */
-		const std::string roughness{PBRFilteredRoughness};
+		std::string roughness{PBRFilteredRoughness};
+
+		/* A surface which stands for many (declareSurfaceNormalAgreement()): one lobe around the mean normal shines as one smooth
+		 * sheet, up to five times as much as its leaves with the sun behind the viewer. The spread of the normals widens the lobe:
+		 * the concentration of a von Mises-Fisher lobe from the length a of its mean, k = a (3 - a^2) / (1 - a^2) (Banerjee et al.,
+		 * *Clustering on the Unit Hypersphere using von Mises-Fisher Distributions*, JMLR 6, 2005), then alpha'^2 = alpha^2 + 2 / k. An
+		 * agreement of 1 gives the roughness back. */
+		if ( !m_surfaceNormalAgreement.empty() )
+		{
+			roughness = "pbrSpreadRoughness";
+
+			Code{fragmentShader} <<
+				"const float pbrAgreementSquared = " << m_surfaceNormalAgreement << " * " << m_surfaceNormalAgreement << ";" << Line::End <<
+				"const float pbrNormalSpread = 2.0 * (1.0 - pbrAgreementSquared) / max(" << m_surfaceNormalAgreement << " * (3.0 - pbrAgreementSquared), 1.0e-3);" << Line::End <<
+				"const float pbrFilteredAlpha = " << PBRFilteredRoughness << " * " << PBRFilteredRoughness << ";" << Line::End <<
+				"const float " << roughness << " = sqrt(sqrt(clamp(pbrFilteredAlpha * pbrFilteredAlpha + pbrNormalSpread, 0.0, 1.0)));" << Line::Blank;
+		}
 		const std::string metalness = m_surfaceMetalness.empty() ? "0.0" : m_surfaceMetalness;
 
 		/* Compute the view direction and normal.

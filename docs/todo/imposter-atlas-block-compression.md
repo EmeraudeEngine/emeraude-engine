@@ -1,6 +1,6 @@
 ---
 id: imposter-atlas-block-compression
-title: Octahedral imposters — compress the atlases (BC7 / BC5), ~200 MB uncompressed today
+title: Octahedral imposters — compress the atlases (BC7), 8 bytes per texel uncompressed today
 status: open
 priority: medium
 scope: Graphics (ImposterAtlas), emeraude-base TextureCompressor
@@ -12,8 +12,9 @@ tags: [vegetation, lod, imposter, memory]
 
 ## Why
 
-12 variants × (albedo RGBA8 + normal RGBA16F, 5 mips) ≈ 200 MB of VRAM uncompressed (graphics § 15e). The 8 GB VRAM
-ceiling is a design constraint; BC7 (albedo + coverage) and BC5 (normal XY) would divide it.
+Per variant, 1024² × (albedo RGBA8 + normal and depth RGBA8 since 2026-12-25, 5 mips) ≈ 11 MB of VRAM uncompressed, 16 MB where the device
+falls back to RGBA16F (graphics § 15e). The 8 GB VRAM ceiling is a design constraint; BC7 would divide it by four. ⚠️ The normal texture uses its four
+channels: the length of the normal is the spread of the leaves and `w` is the depth, so BC5 (two channels) loses both.
 
 ## What remains
 

@@ -82,6 +82,7 @@ namespace EmEn::Graphics::TextureResource
 
 namespace EmEn::Saphir
 {
+	class AbstractVertexStage;
 	class FragmentShader;
 }
 
@@ -197,6 +198,13 @@ namespace EmEn::Graphics::Material
 			static constexpr auto SurfaceSubsurfaceIntensity{"SurfaceSubsurfaceIntensity"};
 			/** @brief How much the normals an imposter averages agree (LightGenerator::declareSurfaceNormalAgreement()). */
 			static constexpr auto SurfaceImposterNormalAgreement{"SurfaceImposterNormalAgreement"};
+			/** @brief How far in front of its card an imposter stands, in radii (LightGenerator::declareSurfaceRelief()). */
+			static constexpr auto SurfaceImposterRelief{"SurfaceImposterRelief"};
+			/** @brief How far behind its relief an imposter casts its shadow, in radii (GLSL literal).
+			 * @note The surface which receives it is the BLEND of three views, the one which casts it is ONE of them, drawn per texel: the
+			 * nearest of a few draws is always in front of their mean, and the crown darkened itself. Set against the real trees with
+			 * the same shadows (`terrain`, 2026-12-25): without a margin the far woods were 9 % too dark, with it within 3 %. */
+			static constexpr auto ImposterShadowMargin{"0.05"};
 			static constexpr auto SurfaceSubsurfaceColor{"SurfaceSubsurfaceColor"};
 			static constexpr auto SurfaceSubsurfaceThickness{"SurfaceSubsurfaceThickness"};
 			static constexpr auto SurfaceSheenColor{"SurfaceSheenColor"};
@@ -383,6 +391,25 @@ namespace EmEn::Graphics::Material
 			/** @copydoc EmEn::Graphics::Material::Interface::requiresAlphaTestedShadows() */
 			[[nodiscard]]
 			bool requiresAlphaTestedShadows () const noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::shadowPassReadsWorldSpace()
+			 * @note An imposter builds its card from the model matrix and from where the light looks.
+			 */
+			[[nodiscard]]
+			bool
+			shadowPassReadsWorldSpace () const noexcept override
+			{
+				return this->isFlagEnabled(ImposterAtlasEnabled);
+			}
+
+			/** @copydoc EmEn::Graphics::Material::Interface::shadowReliefExpression() */
+			[[nodiscard]]
+			std::string
+			shadowReliefExpression () const noexcept override
+			{
+				return this->isFlagEnabled(ImposterAtlasEnabled) ? '(' + std::string{SurfaceImposterRelief} + " - " + ImposterShadowMargin + ')' : std::string{};
+			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::generateShadowVertexCode() */
 			[[nodiscard]]
@@ -2142,6 +2169,30 @@ namespace EmEn::Graphics::Material
 			const Component::Texture * alphaSourceTextureComponent () const noexcept;
 
 			/**
+			 * @brief Returns the statement of SurfaceImposterRelief: how far in front of its card an imposter stands, in radii.
+			 * @param depth The GLSL float expression of the bake's depth, premultiplied by the coverage: of one view, or blended over
+			 * the three.
+			 * @param coverage The GLSL float expression of the coverage, the same way.
+			 * @param tilt The GLSL float expression of how far the card stands in front of the plane of the view, in radii. "0.0" for
+			 * the blend of the three views: the weights bring their directions back onto the card's own, the tilts cancel out.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			static std::string imposterReliefStatement (const std::string & depth, const std::string & coverage, const std::string & tilt) noexcept;
+
+			/**
+			 * @brief Makes a vertex stage build the octahedral imposter's card (Saphir::AbstractVertexStage::enableImposterBillboarding()):
+			 * declares the material uniform block it reads the bounds and the grid from. For the colour and the shadow passes.
+			 * @pre The material is an imposter (setImposterAtlas()) and the program has the material set.
+			 * @param generator A reference to the shader generator.
+			 * @param vertexShader A reference to the vertex stage.
+			 * @param shadowPass The stage belongs to a shadow pass, which writes the depth of the relief. Default false.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool enableImposterBillboarding (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, bool shadowPass = false) const noexcept;
+
+			/**
 			 * @brief Returns the GLSL statement discarding the fragment when @a alpha fails the cutout, and declares
 			 * what that statement needs in @a fragmentShader.
 			 * @note The ONE place the fixed and the hashed cutouts are spelled, for the three sites that test an alpha:
@@ -2264,7 +2315,7 @@ namespace EmEn::Graphics::Material
 			 * vec4 parallaxParameters	  (offset 116-119) - POM (max layers, fade start, fade end, unused)
 			 * vec4 parallaxHandover		(offset 120-123) - geometry-to-parallax handover (start, end) of a mesh-shading surface
 			 * vec4 imposterBounds		  (offset 124-127) - octahedral imposter: bounding sphere (centre.xyz, radius), object space
-			 * vec4 imposterGrid			(offset 128-131) - octahedral imposter: (views per side, 1 / views per side, unused, unused)
+			 * vec4 imposterGrid			(offset 128-131) - octahedral imposter: (views per side, 1 / views per side, relief at the bake's near plane, at its far plane)
 			 * vec4 shoreFoamColor		  (offset 132-135) - shore foam (colour.rgb linear, coverage)
 			 * vec4 shoreFoamParameters	 (offset 136-139) - shore foam (band width m, pattern cells per metre, roughness, unused)
 			 * vec4 lightFaceParameters	 (offset 140-143) - light face (1 = the visible face of light sources, unused ×3)
@@ -2330,7 +2381,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto ParallaxHandoverOffset{120UL};
 			/** @brief Octahedral imposter vec4: the object's bounding sphere (centre.xyz, radius), object space. */
 			static constexpr auto ImposterBoundsOffset{124UL};
-			/** @brief Octahedral imposter vec4: (views per side, 1 / views per side, unused, unused). */
+			/** @brief Octahedral imposter vec4: (views per side, 1 / views per side, relief at the bake's near plane, at its far plane). */
 			static constexpr auto ImposterGridOffset{128UL};
 			/** @brief Shore foam vec4: (colour.rgb linear, coverage 0-1). */
 			static constexpr auto ShoreFoamColorOffset{132UL};

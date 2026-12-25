@@ -37,6 +37,7 @@
 #include "volk.h"
 
 /* Local inclusions. */
+#include "Math/Vector.hpp"
 #include "emeraude_export.hpp"
 
 /* Forward declarations. */
@@ -67,8 +68,10 @@ namespace EmEn::Graphics
 	 * copies them here and builds the mip chain in the same submission: no read-back, no CPU pass.
 	 *  - ALBEDO: sRGB, rgb = the albedo PREMULTIPLIED by the coverage (the bake clears to 0, so every mip keeps
 	 *    sum(albedo × coverage) / n in rgb and the coverage in alpha) — the shader divides rgb by alpha;
-	 *  - NORMAL: RGBA16F, xyz = the normal in the view space of the cell's own camera (Math::imposterCellFrame()),
-	 *    unnormalized in the mips — the shader normalizes; w is the G-buffer's roughness/metalness packing, unused.
+	 *  - NORMAL: normalFormat(), xyz = the normal in the view space of the cell's own camera (Math::imposterCellFrame()),
+	 *    unnormalized in the mips — the shader normalizes; w = the DEPTH of the bake (0 at its near plane, 1 at its far one),
+	 *    premultiplied by the coverage like the rest — the shader divides it by the coverage, then depthRange() turns it into
+	 *    the relief: how far the object stands in front of the card or behind it. No image of its own: the channel was free.
 	 * @note Created CLEARED (every mip, coverage 0): an imposter drawn before its bake discards every pixel.
 	 */
 	class EMEN_API ImposterAtlas final
@@ -81,8 +84,15 @@ namespace EmEn::Graphics
 			/** @brief The albedo texture format, and the bake's albedo attachment format. */
 			static constexpr VkFormat AlbedoFormat{VK_FORMAT_R8G8B8A8_SRGB};
 
-			/** @brief The normal texture format, and the bake's normals attachment format. */
-			static constexpr VkFormat NormalFormat{VK_FORMAT_R16G16B16A16_SFLOAT};
+			/**
+			 * @brief The normal texture format, and the bake's normals attachment format: 8 bits signed, half the memory of FallbackNormalFormat.
+			 * @note A shadow pass reads this texture for its depth: at 64 bits per texel that read was 0.7 ms of the 1.9 ms of the far
+			 * shadows of a forest (RTX 3070 Ti, 2026-12-25). See normalFormat().
+			 */
+			static constexpr VkFormat PreferredNormalFormat{VK_FORMAT_R8G8B8A8_SNORM};
+
+			/** @brief The normal format where the preferred one is no colour attachment, or cannot be blitted: Vulkan guarantees neither. */
+			static constexpr VkFormat FallbackNormalFormat{VK_FORMAT_R16G16B16A16_SFLOAT};
 
 			/** @brief Views per side of the atlas (owner decision: 8 × 8). */
 			static constexpr uint32_t DefaultGridSize{8};
@@ -116,6 +126,14 @@ namespace EmEn::Graphics
 			ImposterAtlas (ImposterAtlas && copy) noexcept = delete;
 			ImposterAtlas & operator= (const ImposterAtlas & copy) noexcept = delete;
 			ImposterAtlas & operator= (ImposterAtlas && copy) noexcept = delete;
+
+			/**
+			 * @brief Returns the format of the normal texture and of the bake's normals attachment on this device.
+			 * @param renderer A reference to the graphics renderer, its device created.
+			 * @return VkFormat PreferredNormalFormat, or FallbackNormalFormat where the device does not draw into it, filter it and blit it.
+			 */
+			[[nodiscard]]
+			static VkFormat normalFormat (Renderer & renderer) noexcept;
 
 			/**
 			 * @brief Creates both textures on the GPU, cleared.
@@ -210,6 +228,31 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Declares what the depth of the bake means: the relief at its near plane and at its far one.
+			 * @note Before the atlas is given to its material, which copies it (Material::StandardResource::setImposterAtlas()).
+			 * @param atNearPlane The signed distance from the bake's near plane to the centre of the bounding sphere, positive
+			 * toward the camera, in units of the sphere's radius.
+			 * @param atFarPlane The same at the far plane.
+			 */
+			void
+			setDepthRange (float atNearPlane, float atFarPlane) noexcept
+			{
+				m_depthRange = {atNearPlane, atFarPlane};
+			}
+
+			/**
+			 * @brief Returns the relief at the near plane (x) and at the far plane (y) of the bake, in radii of the bounding
+			 * sphere; both 0 (a flat object) until setDepthRange().
+			 * @return const Base::Math::Vector< 2, float > &
+			 */
+			[[nodiscard]]
+			const Base::Math::Vector< 2, float > &
+			depthRange () const noexcept
+			{
+				return m_depthRange;
+			}
+
+			/**
 			 * @brief Returns whether a bake has been recorded into the atlas. Thread-safe.
 			 * @return bool
 			 */
@@ -228,7 +271,7 @@ namespace EmEn::Graphics
 			 * the queue — the frame's own main pass included.
 			 * @param commandBuffer The bake target's command buffer, outside any render pass.
 			 * @param albedoSource The bake's albedo attachment (AlbedoFormat, size() × size()).
-			 * @param normalSource The bake's normals attachment (NormalFormat, size() × size()).
+			 * @param normalSource The bake's normals attachment (normalFormat(), size() × size()).
 			 */
 			void recordBake (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::Image & albedoSource, const Vulkan::Image & normalSource) noexcept;
 
@@ -256,6 +299,7 @@ namespace EmEn::Graphics
 			std::shared_ptr< Vulkan::Image > m_normalImage;
 			std::shared_ptr< Vulkan::TextureInterface > m_albedoTexture;
 			std::shared_ptr< Vulkan::TextureInterface > m_normalTexture;
+			Base::Math::Vector< 2, float > m_depthRange{0.0F, 0.0F};
 			uint32_t m_gridSize;
 			uint32_t m_cellSize;
 			uint32_t m_mipLevels;

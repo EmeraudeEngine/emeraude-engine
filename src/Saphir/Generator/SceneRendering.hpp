@@ -136,6 +136,8 @@ namespace EmEn::Saphir::Generator
 						m_hasReactiveAttachment = colorCount > 5;
 					}
 				}
+
+				m_storesDepthWithNormals = renderTarget->storesDepthWithNormals();
 			}
 
 			/**
@@ -291,6 +293,8 @@ namespace EmEn::Saphir::Generator
 			bool m_hasAlbedoAttachment{false};
 			bool m_hasVelocityAttachment{false};
 			bool m_hasReactiveAttachment{false};
+			/** @brief The normals attachment's fourth channel takes the depth (RenderTarget::Abstract::storesDepthWithNormals()). */
+			bool m_storesDepthWithNormals{false};
 			/** @brief Whether the vertex shader emitted the velocity clip-position outputs. */
 			bool m_velocityOutputsEmitted{false};
 	};

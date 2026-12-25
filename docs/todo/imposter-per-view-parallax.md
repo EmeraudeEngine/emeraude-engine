@@ -12,13 +12,14 @@ tags: [vegetation, lod, imposter]
 
 ## Why
 
-The atlas stores no depth, so the three blended views are combined without per-view parallax: a mild ghosting when the
+The colour pass does not use the depth of the atlas, so the three blended views are combined without per-view parallax: a mild ghosting when the
 eye turns fast around a near imposter (graphics § 15e).
 
 ## What remains
 
-- Store a depth (or height) channel in the bake and apply Brucks' ray–plane step per view before the three samples.
-- Measure the cost (one more texture fetch per view) and the ghosting before/after on `terrain`.
+- The depth is there since 2026-12-25 (`w` of the normal texture, `ImposterAtlas::depthRange()`, read by the shadow pass): apply Brucks' ray–plane
+  step per view before the three samples.
+- Measure the cost (the depth has to be read before the coordinates are known: one more fetch per view) and the ghosting before/after on `terrain`.
 
 ## References
 

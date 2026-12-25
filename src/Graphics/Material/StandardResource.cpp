@@ -2703,8 +2703,8 @@ namespace EmEn::Graphics::Material
 				/* Parallax handover (geometry-to-parallax start, end, unused, unused): 0, 0 = none. Only a
 				 * mesh-shading surface reads it (setParallaxHandover()). */
 				0.0F, 0.0F, 0.0F, 0.0F,
-				/* Octahedral imposter bounds (centre.xyz, radius) and grid (views per side, 1 / views, unused,
-				 * unused). Read only by an imposter material (setImposterAtlas()). */
+				/* Octahedral imposter bounds (centre.xyz, radius) and grid (views per side, 1 / views, relief at the bake's near
+				 * plane and at its far plane, in radii). Read only by an imposter material (setImposterAtlas()). */
 				0.0F, 0.0F, 0.0F, 1.0F,
 				2.0F, 0.5F, 0.0F, 0.0F,
 				/* Shore foam colour (rgb, coverage) and parameters (band width m, cells per metre, roughness, unused). Read only
@@ -3197,8 +3197,35 @@ namespace EmEn::Graphics::Material
 		return this->isFlagEnabled(AlphaTestEnabled) || this->blendingMode() == BlendingMode::Normal;
 	}
 
+	std::string
+	StandardResource::imposterReliefStatement (const std::string & depth, const std::string & coverage, const std::string & tilt) noexcept
+	{
+		/* Clamped to the bounding sphere: a texel almost empty divides noise by noise. */
+		const std::string range = MaterialUB(UniformBlock::Component::ImposterGrid);
+
+		return "const float " + std::string{SurfaceImposterRelief} + " = clamp(mix(" + range + ".z, " + range + ".w, " + depth + " / max(" + coverage + ", 1.0e-4)) - " + tilt + ", -1.0, 1.0);";
+	}
+
 	bool
-	StandardResource::generateShadowVertexCode (const Saphir::Generator::Abstract & /*generator*/, Saphir::AbstractVertexStage & vertexShader) const noexcept
+	StandardResource::enableImposterBillboarding (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, bool shadowPass) const noexcept
+	{
+		/* The material UBO is read by the vertex stage too (its binding is visible there). */
+		const uint32_t materialSet = generator.shaderProgram()->setIndex(SetType::PerModelLayer);
+
+		if ( !vertexShader.declare(this->getUniformBlock(materialSet, 0)) )
+		{
+			TraceError{ClassId} << "Unable to declare the material uniform block in the vertex stage of the imposter '" << this->name() << "' !";
+
+			return false;
+		}
+
+		vertexShader.enableImposterBillboarding(MaterialUB(UniformBlock::Component::ImposterBounds), MaterialUB(UniformBlock::Component::ImposterGrid), shadowPass);
+
+		return true;
+	}
+
+	bool
+	StandardResource::generateShadowVertexCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader) const noexcept
 	{
 		const auto * component = this->alphaSourceTextureComponent();
 
@@ -3207,16 +3234,27 @@ namespace EmEn::Graphics::Material
 			return true;
 		}
 
-		/* Request texture coordinates output to the fragment shader. */
-		const auto * textureCoordVar = component->isVolumetricTexture()
-			? ShaderVariable::Primary3DTextureCoordinates
-			: ShaderVariable::Primary2DTextureCoordinates;
-
-		if ( !vertexShader.requestSynthesizeInstruction(textureCoordVar) )
+		/* An imposter: the card faces the light, gives the atlas coordinates itself, and says what its relief does to the depth. */
+		if ( this->isFlagEnabled(ImposterAtlasEnabled) )
 		{
-			TraceError{ClassId} << "Unable to synthesize texture coordinates for the shadow vertex shader of PBR material '" << this->name() << "' !";
+			if ( !this->enableImposterBillboarding(generator, vertexShader, true) )
+			{
+				return false;
+			}
+		}
+		else
+		{
+			/* Request texture coordinates output to the fragment shader. */
+			const auto * textureCoordVar = component->isVolumetricTexture()
+				? ShaderVariable::Primary3DTextureCoordinates
+				: ShaderVariable::Primary2DTextureCoordinates;
 
-			return false;
+			if ( !vertexShader.requestSynthesizeInstruction(textureCoordVar) )
+			{
+				TraceError{ClassId} << "Unable to synthesize texture coordinates for the shadow vertex shader of PBR material '" << this->name() << "' !";
+
+				return false;
+			}
 		}
 
 		/* The hashed cutout anchors its threshold on the rest position: the shadow map must drop the SAME
@@ -3259,15 +3297,55 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		const auto * texCoordVariable = component->isVolumetricTexture()
-			? ShaderVariable::Primary3DTextureCoordinates
-			: ShaderVariable::Primary2DTextureCoordinates;
+		if ( this->isFlagEnabled(ImposterAtlasEnabled) )
+		{
+			const auto normalIt = m_components.find(ComponentType::Normal);
 
-		/* Sample the alpha source: the opacity component reads its source channel, the albedo
-		 * fallback reads its alpha channel — the same sources the colour pass tests. */
-		const char * channel = this->isComponentPresent(ComponentType::Opacity) ? component->sourceChannelSwizzle() : "a";
+			if ( normalIt == m_components.cend() || normalIt->second == nullptr || normalIt->second->type() != Type::Texture )
+			{
+				TraceError{ClassId} << "The imposter '" << this->name() << "' has no normal atlas !";
 
-		Code{fragmentShader, Location::Top} << "const float " << SurfaceOpacityAmount << " = texture(" << component->samplerName() << ", " << texCoordVariable << ")." << channel << ";";
+				return false;
+			}
+
+			const auto * normals = static_cast< const Texture * >(normalIt->second.get());
+
+			if ( !fragmentShader.declare(Declaration::Sampler{materialSet, normals->binding(), normals->textureType(), normals->samplerName()}) )
+			{
+				TraceError{ClassId} << "Unable to declare the normal atlas for the shadow of the imposter '" << this->name() << "' !";
+
+				return false;
+			}
+
+			/* ONE of the three views around the direction to the light, drawn at random by its weight, where the colour pass blends
+			 * them: a shadow is averaged over many texels anyway, and three reads of each atlas per texel were the cost of the
+			 * pass (2026-12-25). The noise is the one of the cutout, moved off the card's plane so that the two draws are
+			 * independent. Stochastic texture filtering: Pharr, Wronski, Salvi & Fajardo, "Filtering After Shading with Stochastic
+			 * Texture Filtering", Proc. ACM Comput. Graph. Interact. Tech. 7(1), 2024. The level is computed before the draw: the
+			 * derivatives of drawn coordinates are noise. */
+			Code{fragmentShader, Location::Top} <<
+				"const float imposterDraw = hashedAlphaThreshold(" << ShaderVariable::RestPositionModelSpace << " + vec3(0.0, 0.0, 1.0));" << Line::End <<
+				"const int imposterView = imposterDraw <= " << ShaderVariable::ImposterWeights << ".x ? 0 : (imposterDraw <= " << ShaderVariable::ImposterWeights << ".x + " << ShaderVariable::ImposterWeights << ".y ? 1 : 2);" << Line::End <<
+				"const vec2 imposterCoordinates = imposterView == 0 ? " << ShaderVariable::ImposterAtlasCoordinates0 << " : (imposterView == 1 ? " << ShaderVariable::ImposterAtlasCoordinates1 << " : " << ShaderVariable::ImposterAtlasCoordinates2 << ");" << Line::End <<
+				"const vec2 imposterTexels = vec2(textureSize(" << component->samplerName() << ", 0));" << Line::End <<
+				"const vec2 imposterTexelsX = dFdx(" << ShaderVariable::ImposterAtlasCoordinates0 << ") * imposterTexels;" << Line::End <<
+				"const vec2 imposterTexelsY = dFdy(" << ShaderVariable::ImposterAtlasCoordinates0 << ") * imposterTexels;" << Line::End <<
+				"const float imposterLevel = 0.5 * log2(max(max(dot(imposterTexelsX, imposterTexelsX), dot(imposterTexelsY, imposterTexelsY)), 1.0e-8));" << Line::End <<
+				"const float " << SurfaceOpacityAmount << " = textureLod(" << component->samplerName() << ", imposterCoordinates, imposterLevel).a;" << Line::End <<
+				imposterReliefStatement("textureLod(" + std::string{normals->samplerName()} + ", imposterCoordinates, imposterLevel).w", SurfaceOpacityAmount, std::string{ShaderVariable::ImposterViewTilts} + "[imposterView]");
+		}
+		else
+		{
+			const auto * texCoordVariable = component->isVolumetricTexture()
+				? ShaderVariable::Primary3DTextureCoordinates
+				: ShaderVariable::Primary2DTextureCoordinates;
+
+			/* Sample the alpha source: the opacity component reads its source channel, the albedo
+			 * fallback reads its alpha channel — the same sources the colour pass tests. */
+			const char * channel = this->isComponentPresent(ComponentType::Opacity) ? component->sourceChannelSwizzle() : "a";
+
+			Code{fragmentShader, Location::Top} << "const float " << SurfaceOpacityAmount << " = texture(" << component->samplerName() << ", " << texCoordVariable << ")." << channel << ";";
+		}
 
 		/* Discard fragments failing the cutout. */
 		const auto cutout = this->alphaCutoutStatement(fragmentShader, SurfaceOpacityAmount);
@@ -3591,6 +3669,7 @@ namespace EmEn::Graphics::Material
 		if ( this->isFlagEnabled(ImposterAtlasEnabled) )
 		{
 			lightGenerator.declareSurfaceNormalAgreement(SurfaceImposterNormalAgreement);
+			lightGenerator.declareSurfaceRelief((std::stringstream{} << '(' << ShaderVariable::ImposterReliefAxis << " * " << SurfaceImposterRelief << ')').str());
 		}
 
 		/* Subsurface Scattering component */
@@ -3982,20 +4061,10 @@ namespace EmEn::Graphics::Material
 
 		const auto * geometry = generator.getGeometryInterface();
 
-		/* An imposter is a billboard the vertex stage builds from the bounds and the grid: the material UBO is
-		 * read by the vertex stage too (its binding is visible there). */
-		if ( this->isFlagEnabled(ImposterAtlasEnabled) )
+		/* An imposter is a billboard the vertex stage builds from the bounds and the grid. */
+		if ( this->isFlagEnabled(ImposterAtlasEnabled) && !this->enableImposterBillboarding(generator, vertexShader) )
 		{
-			const uint32_t materialSet = generator.shaderProgram()->setIndex(SetType::PerModelLayer);
-
-			if ( !vertexShader.declare(this->getUniformBlock(materialSet, 0)) )
-			{
-				TraceError{ClassId} << "Unable to declare the material uniform block in the vertex stage of the imposter '" << this->name() << "' !";
-
-				return false;
-			}
-
-			vertexShader.enableImposterBillboarding(MaterialUB(UniformBlock::Component::ImposterBounds), MaterialUB(UniformBlock::Component::ImposterGrid));
+			return false;
 		}
 
 		/* The hashed cutout anchors its threshold on the rest position (see alphaCutoutStatement()). On an imposter
@@ -5001,10 +5070,13 @@ namespace EmEn::Graphics::Material
 				const std::string grid = MaterialUB(UniformBlock::Component::ImposterGrid) + ".x";
 
 				Code{shader, Location::Top} <<
+					"const vec4 imposterNormal0 = texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates0 << ");" << Line::End <<
+					"const vec4 imposterNormal1 = texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates1 << ");" << Line::End <<
+					"const vec4 imposterNormal2 = texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates2 << ");" << Line::End <<
 					"const vec3 imposterNormalObject = " <<
-						ShaderVariable::ImposterWeights << ".x * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell0 << ", " << grid << ")) * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates0 << ").xyz) + " <<
-						ShaderVariable::ImposterWeights << ".y * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell1 << ", " << grid << ")) * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates1 << ").xyz) + " <<
-						ShaderVariable::ImposterWeights << ".z * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell2 << ", " << grid << ")) * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates2 << ").xyz);" << Line::End <<
+						ShaderVariable::ImposterWeights << ".x * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell0 << ", " << grid << ")) * imposterNormal0.xyz) + " <<
+						ShaderVariable::ImposterWeights << ".y * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell1 << ", " << grid << ")) * imposterNormal1.xyz) + " <<
+						ShaderVariable::ImposterWeights << ".z * (imposterCellFrame(imposterCellDirection(" << ShaderVariable::ImposterCell2 << ", " << grid << ")) * imposterNormal2.xyz);" << Line::End <<
 					"const vec3 imposterNormalTangent = vec3(dot(imposterNormalObject, " << ShaderVariable::ImposterFrameRight << "), dot(imposterNormalObject, " << ShaderVariable::ImposterFrameUp << "), dot(imposterNormalObject, " << ShaderVariable::ImposterFrameBack << "));" << Line::End <<
 					"const vec3 " << component->variableName() << " = dot(imposterNormalTangent, imposterNormalTangent) > 1.0e-12 ? normalize(imposterNormalTangent) : vec3(0.0, 0.0, 1.0);";
 
@@ -5049,7 +5121,8 @@ namespace EmEn::Graphics::Material
 						ShaderVariable::ImposterWeights << ".z * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates2 << ");" << Line::End <<
 					"const vec4 " << component->variableName() << " = vec4(imposterAlbedoBlend.rgb / max(imposterAlbedoBlend.a, 1.0e-4), imposterAlbedoBlend.a) * " << MaterialUB(UniformBlock::Component::AlbedoColor) << ";" << Line::End <<
 					/* The normals are premultiplied by the same coverage: what is left of their length says how much they agree. */
-					"const float " << SurfaceImposterNormalAgreement << " = clamp(length(imposterNormalObject) / max(imposterAlbedoBlend.a, 1.0e-4), 0.0, 1.0);";
+					"const float " << SurfaceImposterNormalAgreement << " = clamp(length(imposterNormalObject) / max(imposterAlbedoBlend.a, 1.0e-4), 0.0, 1.0);" << Line::End <<
+					imposterReliefStatement("dot(" + std::string{ShaderVariable::ImposterWeights} + ", vec3(imposterNormal0.w, imposterNormal1.w, imposterNormal2.w))", "imposterAlbedoBlend.a", "0.0");
 
 				return true;
 			}
@@ -6590,6 +6663,8 @@ namespace EmEn::Graphics::Material
 
 			m_materialProperties[ImposterGridOffset] = gridSize;
 			m_materialProperties[ImposterGridOffset + 1] = 1.0F / gridSize;
+			m_materialProperties[ImposterGridOffset + 2] = atlas->depthRange()[X];
+			m_materialProperties[ImposterGridOffset + 3] = atlas->depthRange()[Y];
 		}
 
 		this->enableFlag(ImposterAtlasEnabled);

@@ -241,6 +241,12 @@ view block; nothing changed for them.
   material failed to compile (`'modelMatrix' : no such field in structure 'pcMatrices'`) and the object cast no
   shadow in the spot's map.
 
+### The shadow of a flat card that stands for a volume (2026-12-25)
+
+An octahedral imposter writes its own depth in the shadow pass (`Material::Interface::shadowReliefExpression()`) and looks its shadow up from its
+relief (`LightGenerator::declareSurfaceRelief()`): two flat cards that cross would cut every tree along a straight line. Mechanism, cost and
+what was tried: graphics topic [24-15e](subsystems/graphics/24-15e-octahedral-imposters-the-last-rung-of-a-tree.md) § *The shadow of an imposter*.
+
 ## Cascaded Shadow Maps (CSM) — STATUS: WORKING, NOT YET POLISHED (Aug 2026)
 
 > [!IMPORTANT]

@@ -95,6 +95,18 @@ namespace EmEn::Graphics::RenderTarget
 	{
 		public:
 
+			/**
+			 * @brief The box the bake camera sees.
+			 */
+			struct ViewBox final
+			{
+				/** @brief The side of the square it sees, and its far plane, in metres. */
+				float side{0.0F};
+				/** @brief The near plane, in metres. The atlas keeps the depth on 8 bits (ImposterAtlas::normalFormat()): the closer to the
+				 * subjects, the finer. */
+				float nearPlane{0.01F};
+			};
+
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"ImposterBake"};
 
@@ -121,9 +133,9 @@ namespace EmEn::Graphics::RenderTarget
 			/**
 			 * @brief LOGIC THREAD. Places the orthographic camera. Call it before the first job.
 			 * @param frame The camera frame (it looks along its -Z).
-			 * @param boxSide The side of the square the camera sees, and its depth range, in metres.
+			 * @param box What the camera sees.
 			 */
-			void configureCamera (const Base::Math::CartesianFrame< float > & frame, float boxSide) noexcept;
+			void configureCamera (const Base::Math::CartesianFrame< float > & frame, const ViewBox & box) noexcept;
 
 			/**
 			 * @brief Queues a bake. Thread-safe.
@@ -210,6 +222,14 @@ namespace EmEn::Graphics::RenderTarget
 			isRefreshedWhenContentArrives () const noexcept override
 			{
 				return false;
+			}
+
+			/** @copydoc EmEn::Graphics::RenderTarget::Abstract::storesDepthWithNormals() */
+			[[nodiscard]]
+			bool
+			storesDepthWithNormals () const noexcept override
+			{
+				return true;
 			}
 
 			/** @copydoc EmEn::Scenes::AVConsole::AbstractVirtualDevice::videoType() */
@@ -309,6 +329,8 @@ namespace EmEn::Graphics::RenderTarget
 			std::vector< std::weak_ptr< ImposterAtlas > > m_bakedAtlases EMEN_GUARDED_BY(m_jobsAccess);
 			/** @brief The renderer's (set by onCreate(), non-owning: the renderer outlives its targets). */
 			Vulkan::DeferredDestructor * m_deferredDestructor{nullptr};
+			/** @brief The near plane of configureCamera(), which a change of the view distance keeps. */
+			float m_nearPlane{0.01F};
 			std::atomic_bool m_hasJobs{false};
 			bool m_isCreated{false};
 	};

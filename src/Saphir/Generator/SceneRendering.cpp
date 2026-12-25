@@ -872,7 +872,14 @@ namespace EmEn::Saphir::Generator
 						Code{*fragmentShader, Location::Output} << LightGenerator::specularAntialiasedRoughness({.outputVariable = "saaFiltered", .normalExpression = normalExpr, .roughnessExpression = roughnessExpr});
 					}
 
-					Code{*fragmentShader, Location::Output} << ShaderVariable::OutputNormal << " = vec4(" << normalExpr << ", saaFiltered + round(clamp(" << metalnessExpr << ", 0.0, 1.0)) * 2.0);";
+					if ( m_storesDepthWithNormals )
+					{
+						Code{*fragmentShader, Location::Output} << ShaderVariable::OutputNormal << " = vec4(" << normalExpr << ", gl_FragCoord.z);";
+					}
+					else
+					{
+						Code{*fragmentShader, Location::Output} << ShaderVariable::OutputNormal << " = vec4(" << normalExpr << ", saaFiltered + round(clamp(" << metalnessExpr << ", 0.0, 1.0)) * 2.0);";
+					}
 				}
 				else
 				{
@@ -1403,6 +1410,9 @@ namespace EmEn::Saphir::Generator
 		 * the previous run is served and the change never appears. Which is exactly what happened
 		 * the first time this instrument was switched on: the frame came back untouched, twice. */
 		key.add(this->debugMaterialPropertiesLane());
+
+		/* What the fourth channel of the normals attachment takes: another output statement. */
+		key.add(m_storesDepthWithNormals);
 
 		/* 6c. What the scene decides, and the shadow filtering settings: literals and branches of the generated source. */
 		key.add(this->isLightingRequested());

@@ -604,7 +604,8 @@ namespace EmEn::Saphir
 			 * the same normal, 0.5 for leaves turned every way and all facing the viewer.
 			 * @note For a surface which stands for many (an imposter): the mean direction alone lights it as one smooth sheet, up
 			 * to twice too much with the sun behind the viewer, and not at all with the sun on the side. The diffuse term
-			 * of the direct light then takes the mean of the clamped cosines of its normals instead of the cosine of their mean.
+			 * of the direct light then takes the mean of the clamped cosines of its normals instead of the cosine of their mean, and its
+			 * specular lobe is widened by the spread of these normals.
 			 * The clear coat, the subsurface and the line lights ignore it.
 			 * @param variableName A reference to a string for the GLSL variable, a float in [0, 1].
 			 */
@@ -612,6 +613,18 @@ namespace EmEn::Saphir
 			declareSurfaceNormalAgreement (const std::string & variableName) noexcept
 			{
 				m_surfaceNormalAgreement = variableName;
+			}
+
+			/**
+			 * @brief Declares how far the surface stands from the geometry drawn, for the look-up in the shadow maps.
+			 * @note For a flat geometry which shows a volume (an imposter): looked up where the card stands, the shadow of the
+			 * object on itself is the straight line where its card crosses the one that faces the light.
+			 * @param expression A GLSL vec3 expression in world space, from the geometry to the surface. Read several times.
+			 */
+			void
+			declareSurfaceRelief (const std::string & expression) noexcept
+			{
+				m_surfaceRelief = expression;
 			}
 
 			/**
@@ -1400,6 +1413,7 @@ namespace EmEn::Saphir
 			std::string m_surfaceClearCoatRoughness;
 			std::string m_surfaceClearCoatNormal;
 			std::string m_surfaceNormalAgreement;
+			std::string m_surfaceRelief;
 			std::string m_surfaceClearCoatReflectionNormal;
 			std::string m_surfaceClearCoatReflectionColor;
 			/* SSS-specific variables. */

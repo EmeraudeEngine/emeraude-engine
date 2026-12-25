@@ -96,7 +96,7 @@ as a **flat** output — it is a per-draw/per-instance constant, never per-verte
 (instancing attribute / instance-transforms SSBO / push constant) **mirror
 `synthesizeVertexPositionInWorldSpace()`**; a fourth model-matrix path must teach BOTH.
 
-**The octahedral imposter billboard (Sep 2026)** — `AbstractVertexStage::enableImposterBillboarding(bounds, grid)`
+**The octahedral imposter billboard (Sep 2026)** — `AbstractVertexStage::enableImposterBillboarding(bounds, grid, shadowPass)`
 (set by an imposter material, `StandardResource::setImposterAtlas()`). The quad's [-1, 1]² corners are placed in
 OBJECT space around the bounding sphere, facing the eye brought back through the inverse model matrix, so the
 standard matrices, the velocity and the TBN downstream apply unchanged; it is a unique preparation registered right
@@ -106,6 +106,9 @@ the direction to the eye and outputs `svImposterUV0..2` (smooth), `svImposterWei
 billboard frame as three `vec3` (`svImposterRight|Up|Back` — a `mat3` varying takes three locations). The GLSL of the
 hemi-octahedral mapping is `Saphir/ImposterGLSL.hpp`: ⚠️⚠️ a SECOND implementation of emeraude-base
 `Math/OctahedralMapping.hpp`, transcribed line by line — the unit tests guard the C++ one only; change both at once.
+Since 2026-12-25 it also outputs `svImposterReliefAxis`, one radius toward the eye in world space, and in a shadow pass `svImposterReliefDepth`
+(what that radius adds to the clip-space z and w; not in a cubemap pass) and `svImposterViewTilts`. In a shadow pass the "eye" is the light:
+`viewpointExpression()` brings it back from the view-projection matrix, by the sign of a conventional depth (item `reversed-z-depth`).
 
 **`ShaderVariable::RestPositionModelSpace` (`svRestPositionModelSpace`, Sep 2026)** is the raw position
 ATTRIBUTE, before skinning, the vegetation wind and any displacement — deliberately not

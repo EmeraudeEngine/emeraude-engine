@@ -885,7 +885,7 @@ namespace EmEn::Saphir
 				constexpr auto VolumeReflectance{"volumeReflectance"};
 				/** @brief Octahedral imposter: the object's bounding sphere (centre.xyz, radius), object space. */
 				constexpr auto ImposterBounds{"imposterBounds"};
-				/** @brief Octahedral imposter: (views per side, 1 / views per side, unused, unused). */
+				/** @brief Octahedral imposter: (views per side, 1 / views per side, relief at the bake's near plane, at its far plane), the relief in radii. */
 				constexpr auto ImposterGrid{"imposterGrid"};
 				/** @brief Beam (Material::BeamResource): (radiance.rgb = linear colour × luminance in nits, core exponent). */
 				constexpr auto BeamRadiance{"beamRadiance"};
@@ -1059,6 +1059,12 @@ namespace EmEn::Saphir
 			constexpr auto ImposterFrameRight{"svImposterRight"};
 			constexpr auto ImposterFrameUp{"svImposterUp"};
 			constexpr auto ImposterFrameBack{"svImposterBack"};
+			/* The relief of an imposter: one radius of its bounding sphere from the card toward the eye (world space), and, in a
+			 * shadow pass, what it adds to the clip-space z and w, and how far the card stands in front of the plane of each of the
+			 * three views, in radii. */
+			constexpr auto ImposterReliefAxis{"svImposterReliefAxis"};
+			constexpr auto ImposterReliefDepth{"svImposterReliefDepth"};
+			constexpr auto ImposterViewTilts{"svImposterViewTilts"};
 			/* Beam ribbon (AbstractVertexStage::enableBeamRibbon()): (t along the beam, side across it in [-1, 1]),
 			 * and the coverage of a beam thinner than a pixel (its drawn width is clamped, its light scaled down). */
 			constexpr auto BeamCoordinates{"svBeamCoordinates"};

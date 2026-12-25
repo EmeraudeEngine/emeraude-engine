@@ -40,9 +40,11 @@
 #include "PixelFactory/Pixmap.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
+#include "Vulkan/Device.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/MemoryFamily.hpp"
+#include "Vulkan/PhysicalDevice.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 #include "Vulkan/TextureInterface.hpp"
 #include "Vulkan/TransferManager.hpp"
@@ -132,6 +134,22 @@ namespace EmEn::Graphics
 
 	ImposterAtlas::~ImposterAtlas () = default;
 
+	VkFormat
+	ImposterAtlas::normalFormat (Renderer & renderer) noexcept
+	{
+		constexpr VkFormatFeatureFlags Needs{
+			VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+			VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+			VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+			VK_FORMAT_FEATURE_BLIT_SRC_BIT |
+			VK_FORMAT_FEATURE_BLIT_DST_BIT
+		};
+
+		const auto properties = renderer.device()->physicalDevice()->getFormatProperties(PreferredNormalFormat);
+
+		return (properties.optimalTilingFeatures & Needs) == Needs ? PreferredNormalFormat : FallbackNormalFormat;
+	}
+
 	bool
 	ImposterAtlas::create (Renderer & renderer) noexcept
 	{
@@ -162,7 +180,7 @@ namespace EmEn::Graphics
 		std::shared_ptr< ImageView > normalView;
 
 		if ( !createAtlasImage(renderer, AlbedoFormat, this->size(), m_mipLevels, m_name + "/Albedo", m_albedoImage, albedoView) ||
-			 !createAtlasImage(renderer, NormalFormat, this->size(), m_mipLevels, m_name + "/Normal", m_normalImage, normalView) )
+			 !createAtlasImage(renderer, normalFormat(renderer), this->size(), m_mipLevels, m_name + "/Normal", m_normalImage, normalView) )
 		{
 			return false;
 		}

@@ -415,6 +415,22 @@ namespace EmEn::Graphics::RenderTarget
 			}
 
 			/**
+			 * @brief Returns whether the fourth channel of the normals attachment takes the depth of the fragment (gl_FragCoord.z)
+			 * instead of the roughness and the metalness.
+			 * @note False by default: the post-process effects read their packing there. The bake of an imposter has no effect
+			 * and keeps the depth with the normals (Graphics::ImposterAtlas). It changes the generated source: the program cache
+			 * key of Saphir::Generator::SceneRendering holds it.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			storesDepthWithNormals () const noexcept
+			{
+				return false;
+			}
+
+			/**
 			 * @brief RENDER THREAD. Records whether the render being recorded drew anything (Scene::prepareRender()).
 			 * @note Set by the renderer right after the scene prepared this target, read by recordPostRenderCompute():
 			 * a bake must not copy an empty render.

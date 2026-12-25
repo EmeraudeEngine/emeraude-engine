@@ -71,7 +71,7 @@ and the owner saw the near trees pop back at each stop, though it was as fast.
 
 Not connected, on purpose: the CDLOD terrain (its ranges already double at each level; 52 000 triangles in view on `terrain`,
 nothing to gain); the imposter distance (a closer switch darkened the near forest when it was tried, before the light of the meshes and of the imposters was made
-to agree the same day, [topic 24-15e](24-15e-octahedral-imposters-the-last-rung-of-a-tree.md): not tried again since); the size
+to agree the same day; `terrain` switches at 150 m instead of 250 since, at every speed: [topic 24-15e](24-15e-octahedral-imposters-the-last-rung-of-a-tree.md)); the size
 of the reflection targets (fixed when they are built).
 
 ## Measured

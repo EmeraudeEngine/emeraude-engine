@@ -576,18 +576,27 @@ namespace EmEn::Saphir
 			 * position and the frame are read through vertexPositionExpression()/vertexFrameExpression() like the
 			 * heightfield's. The stage also picks the three atlas views around the direction to the eye (the
 			 * hemi-octahedral lattice, Saphir `ImposterGLSL.hpp`) and outputs, for the fragment: their flat cells and
-			 * weights, the fragment's atlas coordinates in each of them, and the billboard frame (ShaderVariable::
-			 * Imposter*). The frame is imposterCellFrame() of the direction to the eye: the view the atlas holds.
+			 * weights, the fragment's atlas coordinates in each of them, the billboard frame and its relief axis (ShaderVariable::
+			 * Imposter*). The frame is imposterCellFrame() of the direction to the eye: the view the atlas holds. The relief axis
+			 * is one radius toward the eye, in world space: the atlas says how many the object stands in front of the card.
+			 * @note In a shadow pass the eye is the LIGHT (viewpointExpression()): the card faces it and shows the views the
+			 * atlas holds from there, so the shadow has the outline of the object seen by the light.
+			 * @pre The view's uniform block is declared in this stage.
 			 * @note Exclusive with skinning, the vegetation wind and a heightfield surface.
 			 * @param boundsExpression A GLSL vec4 expression: the bounding sphere (centre.xyz, radius), object space.
 			 * @param gridExpression A GLSL vec4 expression whose x is the number of views per side.
+			 * @param shadowPass For a shadow pass, which writes the depth of the relief from one view drawn at random: outputs how far
+			 * the card stands in front of the plane of each view (ShaderVariable::ImposterViewTilts) and, but in a cubemap whose
+			 * depth is a distance, what one radius of relief adds to the clip-space z and w (ShaderVariable::ImposterReliefDepth).
+			 * Default false.
 			 */
 			void
-			enableImposterBillboarding (std::string boundsExpression, std::string gridExpression) noexcept
+			enableImposterBillboarding (std::string boundsExpression, std::string gridExpression, bool shadowPass = false) noexcept
 			{
 				m_imposterBoundsExpression = std::move(boundsExpression);
 				m_imposterGridExpression = std::move(gridExpression);
 				m_imposterBillboardEnabled = true;
+				m_imposterShadowPassEnabled = shadowPass;
 			}
 
 			/**
@@ -855,6 +864,25 @@ namespace EmEn::Saphir
 			 */
 			[[nodiscard]]
 			std::string generateHeightfieldSurfaceCode () const noexcept;
+
+			/**
+			 * @brief Returns the view-projection matrix of a pass which draws in one view only: the camera's, the light's or the
+			 * cascade's, as a GLSL mat4 expression.
+			 * @pre The view's uniform block is declared in this stage, and the pass does not draw in a cubemap.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			std::string viewProjectionExpression () const noexcept;
+
+			/**
+			 * @brief Returns the point the view looks from, as a GLSL vec4 in world space: the eye with w = 1, or, with w = 0, the
+			 * unnormalized direction TOWARD the viewer when the view is orthographic (a directional light, a cascade).
+			 * @note What faces the viewer takes it from here, so that it faces the LIGHT in a shadow pass.
+			 * @pre The view's uniform block is declared in this stage.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			std::string viewpointExpression () const noexcept;
 
 			/**
 			 * @brief Registers the imposter billboard block as a unique preparation, AFTER the model matrix it reads,
@@ -1237,6 +1265,7 @@ namespace EmEn::Saphir
 			bool m_heightfieldBaseEnabled{false};
 			bool m_oceanSurfaceEnabled{false};
 			bool m_imposterBillboardEnabled{false};
+			bool m_imposterShadowPassEnabled{false};
 			bool m_beamRibbonEnabled{false};
 			/** @brief Whether the velocity outputs need the previous beam ribbon position (set by the velocity synthesis). */
 			bool m_previousBeamRequired{false};

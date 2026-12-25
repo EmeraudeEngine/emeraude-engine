@@ -351,6 +351,18 @@ namespace EmEn::Saphir::Generator
 			}
 		}
 
+		/* A flat caster which stands for a volume (an imposter): the map holds the depth of the volume, in front of the card or behind
+		 * it. ⚠️ Not in the depth of a selection, compared with the scene's, which holds the card. */
+		const auto * reliefMaterial = needsAlphaTest ? this->getMaterialInterface() : nullptr;
+		const auto relief = reliefMaterial != nullptr && this->renderTarget()->renderType() != Graphics::RenderTargetType::SelectionDepth ? reliefMaterial->shadowReliefExpression() : std::string{};
+
+		if ( !relief.empty() && !isCubemap )
+		{
+			Code{*fragmentShader} << "const float reliefClipW = 1.0 / gl_FragCoord.w;";
+			Code{*fragmentShader} << "const float relief = " << relief << ";";
+			Code{*fragmentShader} << "gl_FragDepth = clamp((gl_FragCoord.z * reliefClipW + relief * " << ShaderVariable::ImposterReliefDepth << ".x) / (reliefClipW + relief * " << ShaderVariable::ImposterReliefDepth << ".y), 0.0, 1.0);";
+		}
+
 		/* Cubemap shadow maps: write linear depth. */
 		if ( isCubemap )
 		{
@@ -362,6 +374,11 @@ namespace EmEn::Saphir::Generator
 
 			/* Main: Write linear depth to gl_FragDepth. */
 			Code{*fragmentShader} << "float linearDepth = length(" << ShaderVariable::PositionViewSpace << ".xyz);";
+
+			if ( !relief.empty() )
+			{
+				Code{*fragmentShader} << "linearDepth = max(linearDepth - " << relief << " * length(" << ShaderVariable::ImposterReliefAxis << "), 0.0);";
+			}
 
 			/* NOTE: layout(std140, set = X, binding = Y) uniform View { ... float farDistance; ... } ubView; */
 			/* The far distance is at offset 27 (floats) in the UBO buffer data array. */

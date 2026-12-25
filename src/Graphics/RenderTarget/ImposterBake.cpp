@@ -54,9 +54,6 @@ namespace EmEn::Graphics::RenderTarget
 	{
 		/** @brief The colour attachment and the material properties: required by the fixed MRT order, never read. */
 		constexpr VkFormat DiscardedColorFormat{VK_FORMAT_R8G8B8A8_UNORM};
-
-		/** @brief The near plane of the bake camera, in metres. */
-		constexpr float BakeNearPlane{0.01F};
 	}
 
 	ImposterBake::ImposterBake (const std::string & name, uint32_t size) noexcept
@@ -85,11 +82,13 @@ namespace EmEn::Graphics::RenderTarget
 	ImposterBake::~ImposterBake () = default;
 
 	void
-	ImposterBake::configureCamera (const CartesianFrame< float > & frame, float boxSide) noexcept
+	ImposterBake::configureCamera (const CartesianFrame< float > & frame, const ViewBox & box) noexcept
 	{
 		const auto size = static_cast< float >(this->extent().width);
 
-		m_viewMatrices.updateOrthographicViewProperties(size, size, BakeNearPlane, boxSide);
+		m_nearPlane = box.nearPlane;
+
+		m_viewMatrices.updateOrthographicViewProperties(size, size, m_nearPlane, box.side);
 
 		this->updateDeviceFromCoordinates(frame, {});
 	}
@@ -155,7 +154,7 @@ namespace EmEn::Graphics::RenderTarget
 	{
 		const auto size = static_cast< float >(this->extent().width);
 
-		m_viewMatrices.updateOrthographicViewProperties(size, size, BakeNearPlane, meters);
+		m_viewMatrices.updateOrthographicViewProperties(size, size, m_nearPlane, meters);
 	}
 
 	void
@@ -331,7 +330,7 @@ namespace EmEn::Graphics::RenderTarget
 		m_deferredDestructor = &renderer.deferredDestructor();
 
 		if ( !this->createAttachment(renderer, DiscardedColorFormat, 0, "ColorImage", m_colorImage, m_colorImageView) ||
-			 !this->createAttachment(renderer, ImposterAtlas::NormalFormat, VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "NormalsImage", m_normalsImage, m_normalsImageView) ||
+			 !this->createAttachment(renderer, ImposterAtlas::normalFormat(renderer), VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "NormalsImage", m_normalsImage, m_normalsImageView) ||
 			 !this->createAttachment(renderer, DiscardedColorFormat, 0, "MaterialPropertiesImage", m_materialPropertiesImage, m_materialPropertiesImageView) ||
 			 !this->createAttachment(renderer, ImposterAtlas::AlbedoFormat, VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "AlbedoImage", m_albedoImage, m_albedoImageView) )
 		{
@@ -413,7 +412,7 @@ namespace EmEn::Graphics::RenderTarget
 		/* The two attachments the atlas is copied from end in TRANSFER_SRC; the other two are never read. */
 		const std::array< std::pair< VkFormat, bool >, 4 > colorAttachments{{
 			{DiscardedColorFormat, false},
-			{ImposterAtlas::NormalFormat, true},
+			{ImposterAtlas::normalFormat(renderer), true},
 			{DiscardedColorFormat, false},
 			{ImposterAtlas::AlbedoFormat, true}
 		}};

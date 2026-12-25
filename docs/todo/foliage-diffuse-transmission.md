@@ -97,7 +97,7 @@ owner-chosen proxy; D deferred.**
      - ⚠️ a STORE material of the same name wins over `Toolkit::vegetationMaterial()`, and a `<name>-normal`
        image is taken when it exists.
    - Geometric vs shading normal for the far lobe.
-   - The imposter policy: glow evenly, density attenuation, or fade toward 250 m.
+   - The imposter policy: glow evenly, density attenuation, or fade toward the switch (150 m in `terrain`).
    - The RTContactShadows fix.
    - Approval of the RT normal-orientation change, which CHANGES today's traced foliage.
 2. Prerequisites — each already its own item, listed in `blocked-by` (`tlas-one-instance-per-multiple-visuals`,

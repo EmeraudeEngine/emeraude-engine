@@ -22,8 +22,8 @@ tip bend of `terrain` (`setVegetationWind(…, 0.4, 0.6)`) falls under a pixel a
 flutter at about a hundred metres.
 
 ⚠️ Today it would change little: the wind is scene-wide (ONE header in the instance-transforms SSBO) and
-`terrain`'s trees become octahedral IMPOSTERS at 250 m, which never sway (`AbstractVertexStage`: "an imposter
-billboard cannot be … blown by the wind"). What sways at 100-250 m is the mesh LODs, whose trunk and branch
+`terrain`'s trees become octahedral IMPOSTERS at 150 m (250 until 2026-12-25), which never sway (`AbstractVertexStage`: "an imposter
+billboard cannot be … blown by the wind"). What sways at 100-150 m is the mesh LODs, whose trunk and branch
 motion is still 2-5 px there. The saving is the FLUTTER term of the far mesh LODs.
 
 ## What remains

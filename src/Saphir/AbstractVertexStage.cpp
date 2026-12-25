@@ -2098,6 +2098,43 @@ namespace EmEn::Saphir
 		return Attribute::Position;
 	}
 
+	std::string
+	AbstractVertexStage::viewProjectionExpression () const noexcept
+	{
+		if ( this->isCSMModeEnabled() )
+		{
+			return std::string{Keys::UniformBlock::View} + "." + Keys::UniformBlock::Component::CascadeViewProjectionMatrices + "[" + MatrixPC(PushConstant::Component::CascadeIndex) + "]";
+		}
+
+		return ViewUB(Keys::UniformBlock::Component::ViewProjectionMatrix, false);
+	}
+
+	std::string
+	AbstractVertexStage::viewpointExpression () const noexcept
+	{
+		auto eye = "vec4(" + ViewUB(Keys::UniformBlock::Component::PositionWorldSpace, false) + ".xyz, 1.0)";
+
+		/* A cubemap looks from one point, whatever the face. */
+		if ( this->isCubemapModeEnabled() )
+		{
+			return eye;
+		}
+
+		/* An orthographic view has no eye: it looks along one direction, the one its depth grows along (the third row of the
+		 * view-projection matrix, the depth going from 0 at the near plane to 1 at the far one). ⚠️ A reversed depth turns the sign. */
+		const auto viewProjection = this->viewProjectionExpression();
+		auto towardOrthographicViewer = "vec4(-" + viewProjection + "[0][2], -" + viewProjection + "[1][2], -" + viewProjection + "[2][2], 0.0)";
+
+		/* A cascade is always orthographic, and the position its view block holds is the one of the light's entity. */
+		if ( this->isCSMModeEnabled() )
+		{
+			return towardOrthographicViewer;
+		}
+
+		/* A 2D view is a camera, a spot light (perspective: the last term of the projection is 0) or a directional light (1). */
+		return ViewUB(Keys::UniformBlock::Component::ProjectionMatrix, false) + "[3][3] == 0.0 ? " + eye + " : " + towardOrthographicViewer;
+	}
+
 	bool
 	AbstractVertexStage::prepareImposterBillboard (Generator::Abstract & generator) noexcept
 	{
@@ -2126,7 +2163,7 @@ namespace EmEn::Saphir
 			return false;
 		}
 
-		const std::array< std::pair< const char *, const char * >, 10 > outputs{{
+		const std::array< std::pair< const char *, const char * >, 11 > outputs{{
 			{ShaderVariable::ImposterAtlasCoordinates0, GLSL::FloatVector2},
 			{ShaderVariable::ImposterAtlasCoordinates1, GLSL::FloatVector2},
 			{ShaderVariable::ImposterAtlasCoordinates2, GLSL::FloatVector2},
@@ -2136,7 +2173,8 @@ namespace EmEn::Saphir
 			{ShaderVariable::ImposterCell2, GLSL::FloatVector2},
 			{ShaderVariable::ImposterFrameRight, GLSL::FloatVector3},
 			{ShaderVariable::ImposterFrameUp, GLSL::FloatVector3},
-			{ShaderVariable::ImposterFrameBack, GLSL::FloatVector3}
+			{ShaderVariable::ImposterFrameBack, GLSL::FloatVector3},
+			{ShaderVariable::ImposterReliefAxis, GLSL::FloatVector3}
 		}};
 
 		for ( size_t index = 0; index < outputs.size(); ++index )
@@ -2145,6 +2183,19 @@ namespace EmEn::Saphir
 			const auto * interpolation = index < 3 ? GLSL::Smooth : GLSL::Flat;
 
 			if ( !this->declare(StageOutput{generator.getNextShaderVariableLocation(), outputs[index].second, outputs[index].first, interpolation}) )
+			{
+				return false;
+			}
+		}
+
+		if ( m_imposterShadowPassEnabled )
+		{
+			if ( !this->isCubemapModeEnabled() && !this->declare(StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector2, ShaderVariable::ImposterReliefDepth, GLSL::Flat}) )
+			{
+				return false;
+			}
+
+			if ( !this->declare(StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector3, ShaderVariable::ImposterViewTilts, GLSL::Smooth}) )
 			{
 				return false;
 			}
@@ -2162,10 +2213,10 @@ namespace EmEn::Saphir
 		code <<
 			"\t" "/* Octahedral imposter billboard, in object space. */" "\n"
 			"\t" "const mat4 imposterModel = " << modelMatrix << ";" "\n"
-			"\t" "const vec3 imposterEye = (inverse(imposterModel) * vec4(" << ViewUB(Keys::UniformBlock::Component::PositionWorldSpace, false) << ".xyz, 1.0)).xyz;" "\n"
+			"\t" "const vec4 imposterViewpoint = " << this->viewpointExpression() << ";" "\n"
 			"\t" "const vec4 imposterBounds = " << m_imposterBoundsExpression << ";" "\n"
 			"\t" "const float imposterGridSize = " << m_imposterGridExpression << ".x;" "\n"
-			"\t" "const vec3 imposterToEye = imposterEye - imposterBounds.xyz;" "\n"
+			"\t" "const vec3 imposterToEye = (inverse(imposterModel) * imposterViewpoint).xyz - (imposterBounds.xyz * imposterViewpoint.w);" "\n"
 			"\t" "const mat3 imposterBillboard = imposterCellFrame(dot(imposterToEye, imposterToEye) > 0.0 ? imposterToEye : vec3(0.0, 0.0, 1.0));" "\n"
 			"\t" "const vec3 imposterPosition = imposterBounds.xyz + (imposterBillboard[0] * " << position << ".x + imposterBillboard[1] * " << position << ".y) * imposterBounds.w;" "\n"
 			"\t" "const vec3 imposterTangent = imposterBillboard[0];" "\n"
@@ -2185,10 +2236,24 @@ namespace EmEn::Saphir
 			"\t" << ShaderVariable::ImposterFrameRight << " = imposterBillboard[0];" "\n"
 			"\t" << ShaderVariable::ImposterFrameUp << " = imposterBillboard[1];" "\n"
 			"\t" << ShaderVariable::ImposterFrameBack << " = imposterBillboard[2];" "\n"
+			"\t" << ShaderVariable::ImposterReliefAxis << " = (imposterModel * vec4(imposterBillboard[2] * imposterBounds.w, 0.0)).xyz;" "\n"
 			"\t" "const vec3 imposterOffset = imposterPosition - imposterBounds.xyz;" "\n"
 			"\t" << ShaderVariable::ImposterAtlasCoordinates0 << " = imposterAtlasCoordinates(" << ShaderVariable::ImposterCell0 << ", imposterOffset, imposterBounds.w, imposterGridSize);" "\n"
 			"\t" << ShaderVariable::ImposterAtlasCoordinates1 << " = imposterAtlasCoordinates(" << ShaderVariable::ImposterCell1 << ", imposterOffset, imposterBounds.w, imposterGridSize);" "\n"
 			"\t" << ShaderVariable::ImposterAtlasCoordinates2 << " = imposterAtlasCoordinates(" << ShaderVariable::ImposterCell2 << ", imposterOffset, imposterBounds.w, imposterGridSize);" "\n\n";
+
+		if ( m_imposterShadowPassEnabled )
+		{
+			code << "\t" << ShaderVariable::ImposterViewTilts << " = vec3("
+				"dot(imposterOffset, imposterCellDirection(" << ShaderVariable::ImposterCell0 << ", imposterGridSize)), "
+				"dot(imposterOffset, imposterCellDirection(" << ShaderVariable::ImposterCell1 << ", imposterGridSize)), "
+				"dot(imposterOffset, imposterCellDirection(" << ShaderVariable::ImposterCell2 << ", imposterGridSize))) / imposterBounds.w;" "\n\n";
+
+			if ( !this->isCubemapModeEnabled() )
+			{
+				code << "\t" << ShaderVariable::ImposterReliefDepth << " = (" << this->viewProjectionExpression() << " * vec4(" << ShaderVariable::ImposterReliefAxis << ", 0.0)).zw;" "\n\n";
+			}
+		}
 
 		m_uniquePreparations.emplace_back("imposterPosition", code.str());
 

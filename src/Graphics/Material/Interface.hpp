@@ -828,6 +828,20 @@ namespace EmEn::Graphics::Material
 			}
 
 			/**
+			 * @brief Returns how far in front of the geometry the surface stands in a shadow pass, as a GLSL float expression in
+			 * radii of an imposter (ShaderVariable::ImposterReliefAxis is one of them), empty when the geometry is the surface.
+			 * @note The variables it reads are the ones generateShadowAlphaTestCode() emitted. The shadow map then holds the depth
+			 * of the surface (Saphir::Generator::ShadowCasting).
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			virtual std::string
+			shadowReliefExpression () const noexcept
+			{
+				return {};
+			}
+
+			/**
 			 * @brief Returns the depth of this material's relief: what its height map digs under the surface, black to white.
 			 * @note A terrain turns it into metres, and into pixels for each view: where it is geometry, parallax or its
 			 * normal map alone (Graphics::ReliefThresholds, Renderable::TerrainResource).

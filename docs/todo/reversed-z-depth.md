@@ -49,6 +49,8 @@ not show it.
 - Every place that hard-codes `1.0` as "the sky / nothing drawn" (depth == 1) flips to `0.0`: grep for it, it is the
   classic regression of a reversed-Z port.
 - Depth bias changes sign; slope-scaled bias must be re-tuned.
+- `AbstractVertexStage::viewpointExpression()` brings the light of a shadow pass back from the view-projection matrix: a reversed depth turns
+  its sign, and the imposters would show the light their back. `ShadowCasting.cpp` writes their `gl_FragDepth` from the same matrix.
 - `temporal-upscalers-fsr-xess-dlss` needs to know the convention (its § Depth).
 
 ## References

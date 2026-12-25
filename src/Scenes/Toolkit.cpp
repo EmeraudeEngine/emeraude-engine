@@ -399,7 +399,13 @@ namespace EmEn::Scenes
 		const auto gridSide = cellSide * static_cast< float >(gridSize);
 		const Vector< 3, float > rigOrigin{0.0F, -0.5F * m_scene->boundary(), 0.0F};
 
-		bakeTarget->configureCamera(CartesianFrame< float >{rigOrigin + Vector< 3, float >{0.0F, 0.0F, ImposterCameraDistance}}, gridSide);
+		/* The bake keeps its depth with its normals, on 8 bits: the near plane touches the spheres of the copies. What the depth means,
+		 * in radii of these spheres: 1 at the near plane, where the front of a sphere is, down to the far plane, behind them. */
+		constexpr auto NearPlane = ImposterCameraDistance - ImposterRigRadius;
+
+		bakeTarget->configureCamera(CartesianFrame< float >{rigOrigin + Vector< 3, float >{0.0F, 0.0F, ImposterCameraDistance}}, {.side = gridSide, .nearPlane = NearPlane});
+
+		atlas->setDepthRange((ImposterCameraDistance - NearPlane) / ImposterRigRadius, (ImposterCameraDistance - gridSide) / ImposterRigRadius);
 
 		const auto radius = bounds.radius() * ImposterMargin;
 		const auto scale = ImposterRigRadius / radius;

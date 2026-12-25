@@ -34,6 +34,6 @@ Only step 1 (the measurement) is missing. Blocks `foliage-diffuse-transmission`.
 
 ## ⚠️ Traps
 
-- Imposters are excluded from the TLAS by design (`disableRayTracing()`): only the mesh range (≤ 250 m on `terrain`)
+- Imposters are excluded from the TLAS by design (`disableRayTracing()`): only the mesh range (≤ 150 m on `terrain`)
   would be multiplied.
 - The BLAS holds REST-POSE triangles (owner decision 2026-09-21): the wind never reaches the traced lane.

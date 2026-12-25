@@ -39,3 +39,6 @@ scenes doc 26) casts its own. Until then only the view lists honoured the range:
 detailed meshes and their proxies, at every distance (Windows-PA, 3773 shadow batches from an aerial pose). Measured
 after (`city 128,1,12,0`, Linux): aerial pose 3904 → 1426 shadow batches, spawn 3782 → 1908.
 
+Since 2026-12-25 an octahedral imposter can cast its own shadow: its visual gets `setDrawDistanceRange(switch, end)` and
+`setShadowCastingDistance()` as far as the last cascade reaches (`terrain`: 2000 m). Graphics topic 24-15e § *The shadow of an imposter*.
+
