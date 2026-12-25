@@ -10474,6 +10474,19 @@ above; after, 1 629-1 680 / 14 212-14 691 / 630-641 texels, and over 14 pauses e
 on screen does. The animated sprite keeps its shadows, texel for texel at the same frame.
 [`rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-quad-delivered.md`](rundb/2026-12-24-rtx-3070-ti-animated-sprite-one-quad-delivered.md).
 
+## Scenes — the flipbooks of the scene's own visuals stood still (2026-12-25)
+
+**Symptom:** the sea of `terrain` and the water of `liminal` do not move (owner: "comment se fait-il que l'eau est figée ?"). No message in the log. An
+animated sprite in the same scene plays normally, and so does the FFT ocean, which has no flipbook.
+**Mechanism:** since 2026-11-16 a draw reads the animation time its component PUBLISHED into the render state slot (scenes topic 12).
+`Scene::publishStateForRendering()` published the static entities and the nodes; the background, the ground, the ground detail and the sea are components of the
+scene itself (`Scene::m_sceneVisualComponents`), in no entity, and nothing published them. Their time stayed 0, their flipbook on its first frame.
+**Fix:** the scene publishes `m_sceneVisualComponents` with the rest.
+⚠️ A state moved to a render state slot needs EVERY owner of a component to publish it: the entities, and the scene for its own.
+**Proof** (Release, `--window-less`, camera still, mean change between captures taken two seconds apart, of 255, lower half of the picture): `terrain` with
+`forest=false,clouds=false` 0.003 before, 5.2 to 5.9 after; `liminal` 0.02 to 0.04 before, 0.89 to 1.03 after; 0 `VUID-`.
+Linux, NVIDIA. Not looked at: an animated background or ground (no demo has one).
+
 ## Saphir — a depth-only program on a classic 2D target has no model matrix (2026-12-24)
 
 **Symptom:** an object casts its shadow from the sun and from a bulb, not from a spot; the log holds

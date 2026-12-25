@@ -1345,6 +1345,16 @@ namespace EmEn::Scenes
 			}
 		}
 
+		/* The background, the ground and the sea belong to no entity: nothing above reached them. Without it, their flipbooks
+		 * (the waves of a sea) stay on their first frame. */
+		for ( const auto & component : m_sceneVisualComponents )
+		{
+			if ( component != nullptr )
+			{
+				component->publishStateForRendering(nextTarget);
+			}
+		}
+
 		/* The main directional light of the slot, AFTER the entities: the record is that light's own publication. */
 		m_lightSet.publishStateForRendering(nextTarget);
 

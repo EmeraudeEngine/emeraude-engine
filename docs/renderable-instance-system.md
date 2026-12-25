@@ -308,6 +308,9 @@ index: each layer's flipbook has its own frame count, so the index is resolved p
   `processLogics()` (`Visual`, `MultipleVisuals`, `ParticlesEmitter`).
 - **The component publishes it with its state**: `publishAnimationTime(writeStateIndex)`, from its
   `publishStateForRendering()` — one time per render state slot.
+- ⚠️ **The background, the ground, the ground detail and the sea are components of the SCENE, in no entity**: `Scene::publishStateForRendering()` publishes
+  them on its own (`m_sceneVisualComponents`). Until 2026-12-25 it did not, and the waves of a `BasicSeaResource` stood still (`docs/caution-points.md`
+  § *the flipbooks of the scene's own visuals stood still*).
 - **A draw reads the time of the render state its frame latched**:
   `frameIndexFor(passContext, pushContext)` (the pass's slot, the draw's layer) → `material->frameIndexAt(time)`; zero for a static layer,
   which is also its only valid index.
