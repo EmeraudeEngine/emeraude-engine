@@ -50,6 +50,10 @@ tags: [participating-medium, hdr, fire, explosion, procedural]
 > - **An object of a scene can switch between the sprite and the volume** (2026-12-25): the engine keeps both usable side by
 >   side, for the same fire or blast, at the same size and with the same luminous power; the switch itself belongs to the
 >   application's actors.
+> - **The black body keeps its real contrast, with a knob** (2026-12-25): the luminance follows the real law by default (a rim at
+>   1000 K is almost black beside a core at 2000 K); one contrast value per volume softens it for a filmic or an arcade look.
+> - **An artist's ramp is a named file** (2026-12-25): a small JSON resource of the data stores, shared by several fires, edited
+>   without a build. No second way through the code.
 
 ## Why
 
@@ -110,7 +114,12 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
 - [ ] With the first volume that emits (lot 2 or 3), not before: nothing could prove them on clouds alone. Each entry
   of the block carries its kind; the march branches on it and integrates a medium that emits without absorbing — today
   `if ( sigmaT > 0.0 )` integrates nothing for it — the clouds' path left as it is; the second quota.
-- [ ] Lot 2, the emission ramp: the black body from ~800 K with its luminance, an artist's ramp, lumens → emission.
+- [ ] Lot 2, the emission ramp:
+  - [x] the black body from 800 K to 6500 K with its luminance, the contrast, an artist's ramp from a file (2026-12-25, graphics
+    doc 48, base source-tree doc 39);
+  - [ ] with the first volume that emits, for the same reason as above: the texture of the ramps (one row each, the row a volume
+    carries), and the lumens → emission: `lumens / (4π × the integral of the ramp's light times the density over the volume)`, the
+    integral taken with the volume's own contrast.
 - [ ] Lot 3, the flame, then lot 4, the blast (its evolution in time), each at a PINNED exposure on both lanes, with
   its companion light.
 - [ ] Lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); lot 6,

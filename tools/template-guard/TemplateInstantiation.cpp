@@ -194,6 +194,7 @@
 #include "Graphics/Effects/Style/VHSAberration.hpp"
 #include "Graphics/Effects/Style/VerticalJitter.hpp"
 #include "Graphics/Effects/Style/Vignetting.hpp"
+#include "Graphics/EmissionRampResource.hpp"
 #include "Graphics/ExternalInput.hpp"
 #include "Graphics/FontResource.hpp"
 #include "Graphics/FrameCapture.hpp"
@@ -707,6 +708,7 @@ template class EmEn::Resources::Container< EmEn::Graphics::Material::PathResourc
 template class EmEn::Resources::Container< EmEn::Graphics::Material::ShaderResource >;
 template class EmEn::Resources::Container< EmEn::Audio::PlaylistResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::StarCatalogueResource >;
+template class EmEn::Resources::Container< EmEn::Graphics::EmissionRampResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::PulledVertexResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::RawIndexedVertexResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::RawVertexResource >;

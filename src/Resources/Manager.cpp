@@ -63,6 +63,7 @@
 #include "Graphics/CompressedImageResource.hpp"
 #include "Graphics/CubemapMovieResource.hpp"
 #include "Graphics/CubemapResource.hpp"
+#include "Graphics/EmissionRampResource.hpp"
 #include "Graphics/FontResource.hpp"
 #include "Graphics/Geometry/IndexedVertexResource.hpp"
 #include "Graphics/Geometry/PulledVertexResource.hpp"
@@ -863,6 +864,7 @@ namespace EmEn::Resources
 			registered = this->registerContainer< Audio::MusicResource >(std::make_unique< Musics >("Music manager", m_primaryServices, *this, this->getLocalStore("Musics"))) && registered;
 			registered = this->registerContainer< Audio::PlaylistResource >(std::make_unique< Playlists >("Playlist manager", m_primaryServices, *this, this->getLocalStore("MusicPlaylists"))) && registered;
 			registered = this->registerContainer< Graphics::StarCatalogueResource >(std::make_unique< StarCatalogues >("Star catalogue manager", m_primaryServices, *this, this->getLocalStore("StarCatalogues"))) && registered;
+			registered = this->registerContainer< Graphics::EmissionRampResource >(std::make_unique< EmissionRamps >("Emission ramp manager", m_primaryServices, *this, this->getLocalStore("EmissionRamps"))) && registered;
 			registered = this->registerContainer< Audio::SoundfontResource >(std::make_unique< Soundfonts >("Soundfont manager", m_primaryServices, *this, this->getLocalStore("SoundBanks"))) && registered;
 			registered = this->registerContainer< Graphics::FontResource >(std::make_unique< Fonts >("Font manager", m_primaryServices, *this, this->getLocalStore("Fonts"))) && registered;
 			registered = this->registerContainer< Graphics::ImageResource >(std::make_unique< Images >("Image manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;
