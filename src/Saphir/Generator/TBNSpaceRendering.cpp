@@ -322,7 +322,7 @@ namespace EmEn::Saphir::Generator
 			}
 		}
 
-		if ( !graphicsPipeline.configureRasterizationState(RenderPassType::SimplePass) )
+		if ( !graphicsPipeline.configureRasterizationState() )
 		{
 			Tracer::error(ClassId, "Unable to configure the graphics pipeline rasterization state !");
 

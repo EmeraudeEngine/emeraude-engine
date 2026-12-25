@@ -195,6 +195,8 @@ namespace EmEn::Graphics::Material
 			/** @brief The coat roughness after the geometric specular antialiasing, along the coat's world normal: its environment LOD. */
 			static constexpr auto SurfaceClearCoatReflectionRoughness{"SurfaceClearCoatReflectionRoughness"};
 			static constexpr auto SurfaceSubsurfaceIntensity{"SurfaceSubsurfaceIntensity"};
+			/** @brief How much the normals an imposter averages agree (LightGenerator::declareSurfaceNormalAgreement()). */
+			static constexpr auto SurfaceImposterNormalAgreement{"SurfaceImposterNormalAgreement"};
 			static constexpr auto SurfaceSubsurfaceColor{"SurfaceSubsurfaceColor"};
 			static constexpr auto SurfaceSubsurfaceThickness{"SurfaceSubsurfaceThickness"};
 			static constexpr auto SurfaceSheenColor{"SurfaceSheenColor"};

@@ -480,8 +480,11 @@ namespace EmEn::Scenes
 				return false;
 			}
 
-			/* Foliage and bark in one card: the leaves dominate a canopy seen from afar. */
-			imposterMaterial.setRoughnessComponent(0.6F);
+			/* Foliage and bark in one card: the leaves dominate a canopy seen from afar. Their own roughness (0.5,
+			 * vegetationMaterial()) as the mesh shades it at that distance: its normals vary within the pixel, and the geometric
+			 * specular antialiasing adds its ceiling (LightGenerator::specularAntialiasedRoughness()): (0.5^4 + 0.18)^(1/4). The
+			 * normals of the card are averaged, they vary no more: at 0.6 it shone 1.6 times as much as the mesh. */
+			imposterMaterial.setRoughnessComponent(0.7F);
 			imposterMaterial.setMetalnessComponent(0.0F);
 
 			return imposterMaterial.setManualLoadSuccess(true);

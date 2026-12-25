@@ -242,7 +242,8 @@ namespace EmEn::Vulkan
 
 			/**
 			 * @brief Generates rasterization state into the graphics pipeline createInfo.
-			 * @param renderPassType The render pass type.
+			 * @note No pass gets a depth margin of its own: only the renderable's options give one, the same in every pass. A light
+			 * pass adds its light, so a margin over the ambient pass would add the surfaces hidden within it too.
 			 * @param options A pointer to rasterization options. Default none.
 			 * @param flags Flags value for this stage. Default 0.
 			 * @param mirroredViewport The pass renders through a MIRRORED projection, so the
@@ -252,7 +253,7 @@ namespace EmEn::Vulkan
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool configureRasterizationState (Graphics::RenderPassType renderPassType, const Graphics::RasterizationOptions * options = nullptr, VkPipelineRasterizationStateCreateFlags flags = 0, bool mirroredViewport = false) noexcept;
+			bool configureRasterizationState (const Graphics::RasterizationOptions * options = nullptr, VkPipelineRasterizationStateCreateFlags flags = 0, bool mirroredViewport = false) noexcept;
 
 			/**
 			 * @brief Generates rasterization state into the graphics pipeline createInfo.

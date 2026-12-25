@@ -600,6 +600,21 @@ namespace EmEn::Saphir
 			}
 
 			/**
+			 * @brief Declares how much the normals averaged in the surface normal agree: the length of their mean, 1 for one and
+			 * the same normal, 0.5 for leaves turned every way and all facing the viewer.
+			 * @note For a surface which stands for many (an imposter): the mean direction alone lights it as one smooth sheet, up
+			 * to twice too much with the sun behind the viewer, and not at all with the sun on the side. The diffuse term
+			 * of the direct light then takes the mean of the clamped cosines of its normals instead of the cosine of their mean.
+			 * The clear coat, the subsurface and the line lights ignore it.
+			 * @param variableName A reference to a string for the GLSL variable, a float in [0, 1].
+			 */
+			void
+			declareSurfaceNormalAgreement (const std::string & variableName) noexcept
+			{
+				m_surfaceNormalAgreement = variableName;
+			}
+
+			/**
 			 * @brief Declares the clear coat's OWN environment reflection for the ambient pass.
 			 * @warning ⚠️ Declared from the MATERIAL's fragment generation, never from
 			 * setupLightGenerator(): the two variables only exist when the material actually emits
@@ -1384,6 +1399,7 @@ namespace EmEn::Saphir
 			std::string m_surfaceClearCoatFactor;
 			std::string m_surfaceClearCoatRoughness;
 			std::string m_surfaceClearCoatNormal;
+			std::string m_surfaceNormalAgreement;
 			std::string m_surfaceClearCoatReflectionNormal;
 			std::string m_surfaceClearCoatReflectionColor;
 			/* SSS-specific variables. */

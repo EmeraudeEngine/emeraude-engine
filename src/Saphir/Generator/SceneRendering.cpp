@@ -416,6 +416,10 @@ namespace EmEn::Saphir::Generator
 			vertexShader->enableUprightBillBoarding();
 		}
 
+		/* The light passes redraw the surface of the ambient pass and add to it, with no depth margin (owner decision 2026-12-25):
+		 * the programs of these passes must agree on the position to the bit. A mesh-shading surface has one mesh stage for all. */
+		vertexShader->enableInvariantPosition();
+
 		if ( !this->configurePerVertexStage(program, *vertexShader) )
 		{
 			return false;
@@ -1193,7 +1197,7 @@ namespace EmEn::Saphir::Generator
 		}
 
 		/* A cubemap target renders through a mirrored projection — the front face must follow. */
-		if ( !graphicsPipeline.configureRasterizationState(m_renderPassType, renderable->layerRasterizationOptions(this->layerIndex()), 0, this->renderTarget()->isCubemap()) )
+		if ( !graphicsPipeline.configureRasterizationState(renderable->layerRasterizationOptions(this->layerIndex()), 0, this->renderTarget()->isCubemap()) )
 		{
 			Tracer::error(ClassId, "Unable to configure the graphics pipeline rasterization state !");
 

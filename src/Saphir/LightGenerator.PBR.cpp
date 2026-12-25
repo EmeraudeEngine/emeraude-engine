@@ -971,6 +971,22 @@ namespace EmEn::Saphir
 			"/* Final NdotL factor. */" << Line::End <<
 			"const float NdotL = max(dot(N, L), 0.0);" << Line::Blank;
 
+		/* A surface which stands for many (declareSurfaceNormalAgreement()): the mean of max(n.l, 0) over its normals. It is half the
+		 * sum of the mean of n.l, exact from the mean normal, and of the mean of |n.l|, taken from the second moment of a cosine-power lobe
+		 * folded toward the viewer (an agreement a gives the order-2 coefficient (2a - 1) / (2 - a)). Within 0.02 of a
+		 * Monte Carlo for every agreement from 0.5 to 1 and every angle; a = 1 gives the plain clamped cosine back. */
+		std::string diffuseCosine{"NdotL"};
+
+		if ( !m_surfaceNormalAgreement.empty() )
+		{
+			diffuseCosine = "diffuseNdotL";
+
+			Code{fragmentShader} <<
+				"const float normalSecondMoment = clamp((2.0 * " << m_surfaceNormalAgreement << " - 1.0) / (2.0 - " << m_surfaceNormalAgreement << "), 0.0, 1.0);" << Line::End <<
+				"const float meanNormalCosine = dot(N, L);" << Line::End <<
+				"const float diffuseNdotL = max(0.5 * (" << m_surfaceNormalAgreement << " * meanNormalCosine + sqrt(0.25 * (1.0 - normalSecondMoment) + normalSecondMoment * meanNormalCosine * meanNormalCosine)), 0.0);" << Line::Blank;
+		}
+
 		/* NOTE: Color projection. Default vec3(1.0) is a no-op on multiply.
 		 * When enabled, the texture is sampled using projection coordinates. */
 		{
@@ -1305,7 +1321,7 @@ namespace EmEn::Saphir
 		{
 			Code{fragmentShader} <<
 				"/* Apply PBR lighting. */" << Line::End <<
-				m_fragmentColor << ".rgb += (kD * " << albedo << " / 3.14159265 + specular) * radiance * NdotL;";
+				m_fragmentColor << ".rgb += (kD * " << albedo << " / 3.14159265 * " << diffuseCosine << " + specular * NdotL) * radiance;";
 		}
 
 		/* THE VOLUME SEEN IN ITS INTERFACE'S MIRROR (declareSurfaceVolumeInterface(): a sea seen from under it). On the

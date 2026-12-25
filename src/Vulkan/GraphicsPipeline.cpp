@@ -274,7 +274,7 @@ namespace EmEn::Vulkan
 	}
 
 	bool
-	GraphicsPipeline::configureRasterizationState (RenderPassType renderPassType, const RasterizationOptions * options, VkPipelineRasterizationStateCreateFlags flags, bool mirroredViewport) noexcept
+	GraphicsPipeline::configureRasterizationState (const RasterizationOptions * options, VkPipelineRasterizationStateCreateFlags flags, bool mirroredViewport) noexcept
 	{
 		m_rasterizationState.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
 		m_rasterizationState.pNext = nullptr;
@@ -348,58 +348,22 @@ namespace EmEn::Vulkan
 				: VK_FRONT_FACE_COUNTER_CLOCKWISE;
 		}
 
-		switch ( renderPassType )
+		/* The depth margin of the renderable, the same in every pass: the light passes redraw the surface of the ambient one, to the bit.
+		 * ⚠️ Never give a light pass a margin of its own: it adds its light, so the surfaces hidden within the margin are added too (the
+		 * far trees of a forest received the sun about five times, until 2026-12-25). */
+		if ( options != nullptr && options->isDepthBiasEnabled() )
 		{
-			case RenderPassType::DirectionalLightPass:
-			case RenderPassType::DirectionalLightPassShadowMap:
-			case RenderPassType::DirectionalLightPassCSM:
-			case RenderPassType::DirectionalLightPassColorMap:
-			case RenderPassType::DirectionalLightPassFull:
-			case RenderPassType::DirectionalLightPassFullCSM:
-			case RenderPassType::PointLightPass:
-			case RenderPassType::PointLightPassShadowMap:
-			case RenderPassType::PointLightPassColorMap:
-			case RenderPassType::PointLightPassFull:
-			case RenderPassType::SpotLightPass:
-			case RenderPassType::SpotLightPassShadowMap:
-			case RenderPassType::SpotLightPassColorMap:
-			case RenderPassType::SpotLightPassFull:
-			case RenderPassType::LineLightPass:
-				if ( options != nullptr && options->isDepthBiasEnabled() )
-				{
-					m_rasterizationState.depthBiasEnable = VK_TRUE;
-					m_rasterizationState.depthBiasConstantFactor = options->depthBiasConstantFactor();
-					m_rasterizationState.depthBiasClamp = options->depthBiasClamp();
-					m_rasterizationState.depthBiasSlopeFactor = options->depthBiasSlopeFactor();
-				}
-				else
-				{
-					/* NOTE: Default behavior to remove artefact when adding light over the ambient pass. */
-					m_rasterizationState.depthBiasEnable = VK_TRUE;
-					m_rasterizationState.depthBiasConstantFactor = 0.0F;
-					m_rasterizationState.depthBiasClamp = 0.0F;
-					m_rasterizationState.depthBiasSlopeFactor = -1.0F;
-				}
-				break;
-
-			case RenderPassType::SimplePass :
-			case RenderPassType::AmbientPass :
-			default:
-				if ( options != nullptr && options->isDepthBiasEnabled() )
-				{
-					m_rasterizationState.depthBiasEnable = VK_TRUE;
-					m_rasterizationState.depthBiasConstantFactor = options->depthBiasConstantFactor();
-					m_rasterizationState.depthBiasClamp = options->depthBiasClamp();
-					m_rasterizationState.depthBiasSlopeFactor = options->depthBiasSlopeFactor();
-				}
-				else
-				{
-					m_rasterizationState.depthBiasEnable = VK_FALSE;
-					m_rasterizationState.depthBiasConstantFactor = 0.0F;
-					m_rasterizationState.depthBiasClamp = 0.0F;
-					m_rasterizationState.depthBiasSlopeFactor = 0.0F;
-				}
-				break;
+			m_rasterizationState.depthBiasEnable = VK_TRUE;
+			m_rasterizationState.depthBiasConstantFactor = options->depthBiasConstantFactor();
+			m_rasterizationState.depthBiasClamp = options->depthBiasClamp();
+			m_rasterizationState.depthBiasSlopeFactor = options->depthBiasSlopeFactor();
+		}
+		else
+		{
+			m_rasterizationState.depthBiasEnable = VK_FALSE;
+			m_rasterizationState.depthBiasConstantFactor = 0.0F;
+			m_rasterizationState.depthBiasClamp = 0.0F;
+			m_rasterizationState.depthBiasSlopeFactor = 0.0F;
 		}
 
 		m_rasterizationState.lineWidth = 1.0F;

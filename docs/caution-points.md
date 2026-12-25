@@ -3414,6 +3414,32 @@ Registrations are tokens and a dispatch never walks a shrinking list since 2026-
 
 ## Scene Rendering
 
+### Fixed: the light passes had a depth margin — a dense surface received each light several times (2026-12-25)
+
+- **Symptom**: far trees too bright, the more so with the distance; the ivy of Sponza brighter in forward than in the deferred
+  resolve; bright dotted lines in the folds of a relief. On `terrain`, the far trees drawn as meshes were up to ten times brighter
+  than their imposters, and the imposters were blamed.
+- **Mechanism**: every light still drawn forward redraws the geometry over the ambient pass, tests the depth `LESS_OR_EQUAL`, and
+  ADDS its light. Since 2025-12-03 these passes had a slope-scaled depth bias of −1, "to remove artefact": every hidden fragment
+  within that margin of the visible one passed the test too. A canopy holds many leaves within it, and a leaf seen edge-on far away
+  widens it.
+- **Measured** ([the run](rundb/2026-12-25-rtx-3070-ti-light-passes-without-a-margin.md)), with a light that gives the same value to every surface: a far
+  tree of `terrain` counted the sun 4.5 to 5.5 times, its imposter (one card) once.
+- **Fix** (owner decision 2026-12-25): no pass has a margin of its own (`GraphicsPipeline::configureRasterizationState()` no longer
+  takes the pass type); a margin asked for by the renderable (`RasterizationOptions`: a decal) applies to all its passes alike.
+  What the margin hid is prevented at its source: the vertex shaders of the scene declare `invariant gl_Position`
+  (`VertexShader::enableInvariantPosition()`), so that two programs computing the position with the same expressions give the same
+  bits.
+- **⚠️ The contract**: the ambient pass and the light passes must compute the position with the SAME expressions. A pass which
+  takes another path to it (another matrix, a displacement of its own) loses its light in speckles.
+- **⚠️ What is left**: two surfaces with the SAME depth value both pass. One step of the depth buffer is about 2.4 m at 2 km (a
+  conventional projection, near plane at 0.1 m): a tree drawn as a mesh beyond it still counts the sun 1.3 to 1.6 times. Item
+  `reversed-z-depth`.
+- **⚠️ To measure it again**: the lamps at NIGHT (in daylight they are invisible, and so is the leak), at an exposure which does not saturate the
+  picture, the deferred resolve as reference; look in both directions, a light counted twice and a light missing in speckles.
+- Unreal Engine 5 and Unity's HDRP light the visible surface once, from the G-buffer; the sun joins our own resolve with the item
+  `mrt-single-pass-deferred`.
+
 ### Fixed: the drawing order followed memory addresses — the same picture cost 26 or 36 ms (2026-12-25)
 
 - **Symptom**: two launches of `terrain`, the same draws and the same triangles in view, `ScenePass` 25.9 ms in one and 36.2 ms in

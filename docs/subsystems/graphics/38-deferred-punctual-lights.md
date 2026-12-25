@@ -311,10 +311,10 @@ same instance, `Core.RendererService.setDeferredPunctualLights(0|1)`; two deferr
 | Raw roughness + forward slope bias 0 (experiment) | 0.2 % | 0.02 % | 0.9997 |
 
 The remainder is NOT the resolve's: with the SAA and the forward's depth-bias leak taken out, the two paths agree to
-0.03 % of the lamp energy. The leak: the forward light passes test `LEQUAL` with a slope-scaled bias of −1, so a
-hidden layer within the bias of the front one ADDS its lighting — dense foliage (Sponza's ivy, its cypress) reads
-brighter in forward than in deferred, which shades only the visible surface (engine item
-`forward-light-pass-depth-bias-leaks-hidden-layers`).
+0.03 % of the lamp energy. The leak: the forward light passes tested `LEQUAL` with a slope-scaled bias of −1, so a
+hidden layer within the bias of the front one ADDED its lighting — dense foliage (Sponza's ivy, its cypress) read
+brighter in forward than in deferred, which shades only the visible surface. **Fixed on 2026-12-25**: the bias is gone
+([caution-points](../../caution-points.md) § *the light passes had a depth margin*).
 
 Apple M2 (MoltenVK, 2560×1440, macOS-PA, 2026-10-04): `ScenePass` 268 → 100 ms, frame 346 → 178 ms, 0 VUID; the
 split's store/load ≈ 0.2 ms on that tile-based GPU; `DeferredLights` 4.1 ms; night comparison as on Linux (deferred

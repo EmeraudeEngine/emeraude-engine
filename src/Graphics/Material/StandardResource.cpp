@@ -3587,6 +3587,12 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
+		/* An imposter averages the normals of a whole crown (the variable is emitted with its albedo). */
+		if ( this->isFlagEnabled(ImposterAtlasEnabled) )
+		{
+			lightGenerator.declareSurfaceNormalAgreement(SurfaceImposterNormalAgreement);
+		}
+
 		/* Subsurface Scattering component */
 		{
 			const auto componentIt = m_components.find(ComponentType::Subsurface);
@@ -5041,7 +5047,9 @@ namespace EmEn::Graphics::Material
 						ShaderVariable::ImposterWeights << ".x * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates0 << ") + " <<
 						ShaderVariable::ImposterWeights << ".y * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates1 << ") + " <<
 						ShaderVariable::ImposterWeights << ".z * texture(" << sampler << ", " << ShaderVariable::ImposterAtlasCoordinates2 << ");" << Line::End <<
-					"const vec4 " << component->variableName() << " = vec4(imposterAlbedoBlend.rgb / max(imposterAlbedoBlend.a, 1.0e-4), imposterAlbedoBlend.a) * " << MaterialUB(UniformBlock::Component::AlbedoColor) << ";";
+					"const vec4 " << component->variableName() << " = vec4(imposterAlbedoBlend.rgb / max(imposterAlbedoBlend.a, 1.0e-4), imposterAlbedoBlend.a) * " << MaterialUB(UniformBlock::Component::AlbedoColor) << ";" << Line::End <<
+					/* The normals are premultiplied by the same coverage: what is left of their length says how much they agree. */
+					"const float " << SurfaceImposterNormalAgreement << " = clamp(length(imposterNormalObject) / max(imposterAlbedoBlend.a, 1.0e-4), 0.0, 1.0);";
 
 				return true;
 			}

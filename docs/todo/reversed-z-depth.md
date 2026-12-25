@@ -25,6 +25,12 @@ the default 0.1 m near plane, far/near = 250 000 (it was 4 km). No z-fighting wa
 temporal difference of the sand band equal at 25 km and 4 km, 0.23 vs 0.19/255), but the margin is the float's, not a
 design. Owner decision: the demo takes the long view now, the engine gets reversed-Z as this separate item.
 
+A defect a user can measure (2026-12-25): two surfaces with the same depth value both receive the light of a forward pass, which is
+additive. At 2 km, under a 0.1 m near plane, one step of the buffer is about 2.4 m, thicker than the leaves of a tree. On `terrain`
+without imposters, under a light that gives the same value to every surface, the trees beyond 2 km count the sun 1.3 to 1.6 times in
+the mean, 1.02 to 1.1 times nearer ([the run](../rundb/2026-12-25-rtx-3070-ti-light-passes-without-a-margin.md)). With its imposters, `terrain` does
+not show it.
+
 ## What remains
 
 - Inventory every depth producer and consumer: the projection matrices (perspective, orthographic, cascaded shadow

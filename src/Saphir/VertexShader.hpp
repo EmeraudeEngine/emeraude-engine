@@ -34,6 +34,9 @@
 /* Local inclusions for inheritances. */
 #include "AbstractVertexStage.hpp"
 
+/* Local inclusions for usages. */
+#include "Saphir/Types.hpp"
+
 namespace EmEn::Saphir
 {
 	/**
@@ -70,10 +73,24 @@ namespace EmEn::Saphir
 				return ShaderType::VertexShader;
 			}
 
+			/**
+			 * @brief Declares the clip position invariant: two programs that compute it with the same expressions give the same bits,
+			 * whatever else each of them computes.
+			 * @note For the passes drawn one over the other with no depth margin (the ambient pass, then the lights). Without the
+			 * qualifier, a compiler may contract or reorder the operations differently in each program (GLSL 4.60 § 4.8.1).
+			 */
+			void
+			enableInvariantPosition () noexcept
+			{
+				m_invariantPosition = true;
+			}
+
 		private:
 
 			/** @copydoc EmEn::Saphir::AbstractShader::onSourceCodeGeneration() */
 			[[nodiscard]]
 			bool onSourceCodeGeneration (Generator::Abstract & generator, std::stringstream & code, std::string & topInstructions, std::string & outputInstructions) noexcept override;
+
+			bool m_invariantPosition{false};
 	};
 }

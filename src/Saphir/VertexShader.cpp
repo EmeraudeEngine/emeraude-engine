@@ -26,6 +26,9 @@
 
 #include "VertexShader.hpp"
 
+/* Local inclusions. */
+#include "Saphir/Keys.hpp"
+
 namespace EmEn::Saphir
 {
 	bool
@@ -42,6 +45,11 @@ namespace EmEn::Saphir
 		/* Specific output shader code declarations. */
 		generateDeclarations(code, this->stageOutputs(), "Stage outputs (To next stage)");
 		generateDeclarations(code, this->outputBlocks(), "Output blocks (To next stage)");
+
+		if ( m_invariantPosition )
+		{
+			code << "/* The same position, to the bit, in every program of the surface */" "\n" << Keys::GLSL::Invariant << ' ' << Keys::GLSL::Vertex::Out::Position << ";" "\n\n";
+		}
 
 		return true;
 	}

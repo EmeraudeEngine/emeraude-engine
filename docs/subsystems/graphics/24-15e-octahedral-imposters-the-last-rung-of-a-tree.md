@@ -57,6 +57,27 @@ forest 117 186 instances for **234 372 triangles** (1.09 billion at LOD 3 withou
 of the conifer atlas, fixed in emeraude-base (`Processor::downsample()`, `TextureCompressor` `generateMip()`,
 `TextureCache::Version` 3). See `docs/caution-points.md` § *The BC7 mip chain lost the mean*.
 
+### The light of an imposter (2026-12-25)
+
+A texel of the atlas averages the leaves of a crown, which turn every way. Lit by the DIRECTION of that average, the card is one
+smooth sheet: with the sun behind the viewer it receives up to twice the light of the leaves, half of which look away from the sun, and with the
+sun on the side it receives nothing where half of them are lit.
+
+- **The length of the average says how much the leaves agree**: 1 for one direction, 0.5 for leaves turned every way and all facing
+  the viewer (the bake turns a two-sided leaf toward its camera). The atlas already holds it: its normals are premultiplied by the
+  coverage, so `length(normal) / coverage` is that agreement (`StandardResource`, `SurfaceImposterNormalAgreement`).
+- **The diffuse term of the direct light** takes the mean of `max(n·l, 0)` over the leaves (`LightGenerator::
+  declareSurfaceNormalAgreement()`): half the sum of the mean of `n·l` (exact: agreement × cosine) and of the mean of `|n·l|`, taken from
+  the second moment of a cosine-power lobe folded toward the viewer. Within 0.02 of a Monte Carlo of 400 000 leaves, for every agreement
+  from 0.5 to 1 and every angle; an agreement of 1 gives the plain clamped cosine back.
+- **The specular lobe** keeps the average normal, with the roughness the mesh reaches at that distance: 0.7 (`bakeTreeImposter()`),
+  the 0.5 of the leaves plus the ceiling of the geometric specular antialiasing.
+- **Measured** ([the run](../../rundb/2026-12-25-rtx-3070-ti-imposter-light-from-the-spread-of-its-normals.md)): on `terrain`, across the switch at
+  250 m, the imposters had 1.24 times the light of the meshes they replace, and have 0.97 to 0.98.
+- **Not covered**: the punctual lights resolved from the G-buffer, which holds one normal, and the ambient.
+- ⚠️ A mesh seen from the same place must count the sun once, or the comparison is wrong: `docs/caution-points.md` § *the light passes had a depth
+  margin*.
+
 ### Traps of the imposter bake
 
 - ⚠️⚠️ **The octahedral map is 2-to-1 on the BORDER.** Two border cells legitimately hold the same view — on an 8x8
