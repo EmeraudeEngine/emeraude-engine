@@ -29,6 +29,8 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <iterator>
 #include <string>
 
 /* Third-party inclusions. */
@@ -43,6 +45,7 @@
 #include "PrimaryServices.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
+#include "Scenes/MediumVolumeSet.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
 #include "StaticVector.hpp"
@@ -98,9 +101,11 @@ namespace
 
 	static_assert(sizeof(TAAPushConstants) == 52, "TAAPushConstants must be 52 bytes.");
 
-	/** @brief The view reconstruction's binding (after the five samplers: getInputLayout(5, 1)). The history carries
+	/** @brief The volumetric media's binding: G = how far their light asks this pass to forget its history. */
+	constexpr uint32_t MediaBinding{5};
+	/** @brief The view reconstruction's binding (after the six samplers: getInputLayout(6, 1)). The history carries
 	 * the LINEAR depth of its surface in alpha, read through it. */
-	constexpr uint32_t ViewBinding{5};
+	constexpr uint32_t ViewBinding{6};
 
 	/* ---- GLSL Shader Sources ----
 	 *
@@ -144,6 +149,9 @@ layout(set = 0, binding = 1) uniform sampler2D depthTex;
 layout(set = 0, binding = 2) uniform sampler2D velocityTex;
 layout(set = 0, binding = 3) uniform sampler2D historyTex;
 layout(set = 0, binding = 4) uniform sampler2D reactiveTex;
+#ifdef EMEN_TAA_MEDIA
+layout(set = 0, binding = 5) uniform sampler2D mediaTex;
+#endif
 )GLSL";
 
 	constexpr auto TAAResolveFragmentShader = R"GLSL(
@@ -336,6 +344,10 @@ void main()
 	 * reactive neighbour's light is reactive too. Read at the centre only, the neighbours of a sweeping laser took a
 	 * share of its light into an untagged history that nothing ever rejected — a fan of red streaks (2026-09-29). */
 	float reactive = 0.0;
+#ifdef EMEN_TAA_MEDIA
+	/* What the volumetric flames ask, drawn after the scene pass, over the same footprint. */
+	float media = 0.0;
+#endif
 
 	for (int y = -1; y <= 1; y++)
 	{
@@ -345,6 +357,10 @@ void main()
 			{
 				reactive = max(reactive, texture(reactiveTex, vUV + vec2(x, y) * texel).r);
 			}
+
+#ifdef EMEN_TAA_MEDIA
+			media = max(media, texture(mediaTex, vUV + vec2(x, y) * texel).g);
+#endif
 
 			vec3 tap = texture(sceneTex, vUV + vec2(x, y) * texel).rgb;
 
@@ -502,6 +518,10 @@ void main()
 	 * line between the arc's fixed ends; with the motion marker alone, the line survived exactly on the HORIZON, the
 	 * edge band the marker keeps (measured 2026-09-28, `beams`). */
 	bool reactiveOut = reactive > 0.5;
+#ifdef EMEN_TAA_MEDIA
+	/* A flame tags its history too: where it was is known the next frame, whatever stands behind it. */
+	reactiveOut = reactiveOut || media > 0.5;
+#endif
 	bool rejected = !sameSurface || objectLeft || historyReactive;
 	bool markOut = foreignMotion || (historyMarked && edge);
 
@@ -548,6 +568,13 @@ void main()
 
 	float rejection = rejected ? 1.0 : largeChange;
 
+#ifdef EMEN_TAA_MEDIA
+	/* A FLAME IS CLIPPED, NEVER REPLACED: it is smooth, so the variance box of its 3x3 holds its present light and nothing of
+	 * the past, while an edge seen through it has a wide box and keeps its accumulation. Replaced as a beam is, every edge
+	 * behind a flame trembled with the jitter (up to 136 / 255 on a parked camera). */
+	rejection = max(rejection, clamp(media, 0.0, 1.0));
+#endif
+
 	if (rejection > 0.0)
 	{
 		vec3 clippedYCoCg = clipToAABB(mu - varianceGamma * sigma, mu + varianceGamma * sigma, RGBToYCoCg(history));
@@ -563,7 +590,13 @@ void main()
 	 * its 3x3 neighbourhood, so the variance box spans it and the old light survived the clip; untagged the next frame,
 	 * it then decayed at the accumulation rate — a sweeping laser left a fan of red streaks (measured 2026-09-29 on
 	 * `beams`, macOS and Linux, ScreenSpace lane). */
+#ifdef EMEN_TAA_MEDIA
+	/* The tag may be a flame's or a beam's. Without a beam in the 3x3 now, the clip above removes either one: the box holds
+	 * nothing of it. With one, `reactive` is the beam's own and replaces the history. */
+	blendAlpha = mix(blendAlpha, 1.0, clamp(reactive, 0.0, 1.0));
+#else
 	blendAlpha = mix(blendAlpha, 1.0, historyReactive ? 1.0 : clamp(reactive, 0.0, 1.0));
+#endif
 
 	vec3 result;
 
@@ -681,21 +714,19 @@ namespace EmEn::Graphics::Effects::Resolve
 		/* Compile shaders. */
 		const auto vertexModule = this->getFullscreenVertexShader();
 
-		/* Two variants (owner decision 2026-11-03, graphics doc 13-12 § 43): [0] without the large-change test,
-		 * [1] with it, recorded on the frames FrameContext::temporalDiscontinuity marks. */
+		/* The variants, a test compiled in only where it serves (owner decision 2026-11-03, graphics doc 13-12 § 43): the
+		 * large-change test on the frames FrameContext::temporalDiscontinuity marks, the media's mask while a flame burns. */
 		const std::string resolveBody = std::string{TAAResolveHeader} + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + TAAResolveFragmentShader;
-		const auto steadyModule = renderer.shaderManager().getShaderModuleFromSourceCode(renderer.device(), "TAAResolveFS", Saphir::ShaderType::FragmentShader, "#version 450\n" + resolveBody);
-		const auto largeChangeModule = renderer.shaderManager().getShaderModuleFromSourceCode(renderer.device(), "TAAResolveLargeChangeFS", Saphir::ShaderType::FragmentShader, "#version 450\n#define EMEN_TAA_LARGE_CHANGE 1\n" + resolveBody);
 
-		if ( vertexModule == nullptr || steadyModule == nullptr || largeChangeModule == nullptr )
+		if ( vertexModule == nullptr )
 		{
-			TraceError{TracerTag} << "Failed to compile TAA shaders !";
+			TraceError{TracerTag} << "Failed to compile the TAA vertex shader !";
 
 			return false;
 		}
 
-		/* Descriptor set layout: scene color + depth + velocity + history + reactive mask samplers, the view reconstruction. */
-		auto descriptorSetLayout = this->getInputLayout(5, 1);
+		/* Descriptor set layout: scene color + depth + velocity + history + reactive mask + media samplers, the view reconstruction. */
+		auto descriptorSetLayout = this->getInputLayout(6, 1);
 
 		if ( descriptorSetLayout == nullptr )
 		{
@@ -728,14 +759,44 @@ namespace EmEn::Graphics::Effects::Resolve
 		/* Graphics pipeline. NOTE: Created against [0], recorded into either ping-pong
 		 * target — Vulkan render pass compatibility (identical format/ops), same trick
 		 * as the RTGI temporal pass. */
-		m_pipelines[0] = this->createFullscreenPipeline(ClassId, "TAAResolve", vertexModule, steadyModule, m_pipelineLayout, m_historyTargets[0]);
-		m_pipelines[1] = this->createFullscreenPipeline(ClassId, "TAAResolveLargeChange", vertexModule, largeChangeModule, m_pipelineLayout, m_historyTargets[0]);
+		size_t variant = 0;
 
-		if ( m_pipelines[0] == nullptr || m_pipelines[1] == nullptr )
+		for ( auto & pipeline : m_pipelines )
 		{
-			TraceError{TracerTag} << "Failed to create TAA pipeline !";
+			std::string name{"TAAResolve"};
+			std::string source{"#version 450\n"};
 
-			return false;
+			if ( (variant & LargeChangeVariant) != 0 )
+			{
+				name += "LargeChange";
+				source += "#define EMEN_TAA_LARGE_CHANGE 1\n";
+			}
+
+			if ( (variant & MediaVariant) != 0 )
+			{
+				name += "Media";
+				source += "#define EMEN_TAA_MEDIA 1\n";
+			}
+
+			const auto fragmentModule = renderer.shaderManager().getShaderModuleFromSourceCode(renderer.device(), name + "FS", Saphir::ShaderType::FragmentShader, source + resolveBody);
+
+			if ( fragmentModule == nullptr )
+			{
+				TraceError{TracerTag} << "Failed to compile the shader '" << name << "FS' !";
+
+				return false;
+			}
+
+			pipeline = this->createFullscreenPipeline(ClassId, name, vertexModule, fragmentModule, m_pipelineLayout, m_historyTargets[0]);
+
+			if ( pipeline == nullptr )
+			{
+				TraceError{TracerTag} << "Failed to create the pipeline '" << name << "' !";
+
+				return false;
+			}
+
+			++variant;
 		}
 
 		/* Per-frame descriptor sets. */
@@ -808,6 +869,12 @@ namespace EmEn::Graphics::Effects::Resolve
 		/* The reactive mask, or the input colour as a stand-in the shader never reads (reactiveEnabled = 0): the binding
 		 * is statically used, so it must always hold a valid image. */
 		static_cast< void >(m_descriptorSets[frameIndex]->writeCombinedImageSampler(4, context.reactive != nullptr ? *context.reactive : inputColor));
+
+		/* The producer writes its target on every frame the scene holds a medium (PostProcessStack::syncSlotPairings()); only
+		 * a flame asks for something in it. Without one, the same stand-in, which the variant recorded does not read. */
+		const bool withMedia = m_mediaTransmittance != nullptr && context.clouds != nullptr && context.clouds->combustionCount() > 0;
+
+		static_cast< void >(m_descriptorSets[frameIndex]->writeCombinedImageSampler(MediaBinding, withMedia ? *m_mediaTransmittance : inputColor));
 		static_cast< void >(m_descriptorSets[frameIndex]->writeUniformBufferObject(ViewBinding, *context.view));
 
 		/* A view that is not the previous frame's (a camera cut, another scene): the history is another picture. */
@@ -826,7 +893,9 @@ namespace EmEn::Graphics::Effects::Resolve
 		const auto historyRescale = historyUsable && m_historyPreExposure > 0.0F ? preExposure / m_historyPreExposure : 1.0F;
 
 		/* The large-change variant on the frames a discontinuity marks (and only where the test is on: 1 = off). */
-		const auto & pipeline = context.temporalDiscontinuity && m_parameters.largeChangeThreshold < 1.0F ? *m_pipelines[1] : *m_pipelines[0];
+		const bool withLargeChange = context.temporalDiscontinuity && m_parameters.largeChangeThreshold < 1.0F;
+		const auto variant = (withLargeChange ? LargeChangeVariant : 0) | (withMedia ? MediaVariant : 0);
+		const auto & pipeline = **std::next(m_pipelines.cbegin(), static_cast< std::ptrdiff_t >(variant));
 
 		const TAAPushConstants pc{
 			.texelSizeX = 1.0F / static_cast< float >(m_historyTargets[writeIdx].width()),

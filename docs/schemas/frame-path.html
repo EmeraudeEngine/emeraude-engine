@@ -487,7 +487,7 @@ const STAGES = {
 		facts: ["The custom slot is the only one that holds several effects.", "The clouds and the flames share one pass. A flame close to the eye is first marched into two half-size images, one ray out of 2, 3 or 4 pixels both ways: the frame chooses from its size on screen."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
 	taa: { l: "Temporal anti-aliasing", sub: "slots 11 – 13", phase: "chain", gpu: true, when: "The stack holds it.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
-		s: "The jittered frames are accumulated into a stable image, using the velocity and the reactive mask. The stars and the glints of visible light sources are added after it, so the accumulation does not smear them.",
+		s: "The jittered frames are accumulated into a stable image, using the velocity and the reactive mask. The volumetric flames, drawn after that mask, ask the same thing through their own image. The stars and the glints of visible light sources are added after it, so the accumulation does not smear them.",
 		facts: [],
 		code: [["src/Graphics/Effects/Resolve/TAA.hpp", "TAA"]] },
 	camera: { l: "The camera's optics", sub: "slots 14 – 17", phase: "chain", gpu: true, when: "The active camera declares them.", direct: "none", reads: ["chainTargets", "ppGrab"], writes: ["chainTargets"],

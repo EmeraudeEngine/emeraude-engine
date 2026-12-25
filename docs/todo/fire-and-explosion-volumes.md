@@ -121,7 +121,10 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] the texture of the ramps and the lumens → emission (2026-12-25, with the flame).
 - [ ] Lot 3, the flame:
   - [x] written and proven on Linux on both lanes (2026-12-25): graphics doc 49;
-  - [ ] macOS (M6: the cost, the noise's mips), Windows, AMD; the cost at 1440p.
+  - [x] macOS and Windows: build, 0 `VUID-`, the cost (2026-12-25);
+  - [x] the lines the temporal anti-aliasing drew across the flame, found by those two runs, corrected and proven on Linux (graphics doc
+    13-12 § 06);
+  - [ ] that correction on macOS and Windows; AMD; the cost at 1440p.
 - [ ] Lot 4, the blast (its evolution in time), at a PINNED exposure on both lanes, with its companion light. ⚠️ Prepared before the
   first one is needed: the noise of the flames takes about 70 ms to grow on the CPU.
 - [ ] Lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); lot 6,

@@ -71,7 +71,20 @@ RTX 3070 Ti, driver 620.70.10, Release, 1280 × 720 headless, `game-logic`, one 
   over the pixels of a flame at 30 000 lm, seen from three sides, 15 paused frames, are 0.96 of the light's of the same moment
   (0.84 to 1.17: a flame does not shine the same in every direction, its light does). So the GPU field and its CPU twin agree.
 - An artist's ramp from a file: drawn, its light takes its colour; an unknown name is refused. 0 `VUID-` on both lanes.
-- NOT run: macOS, Windows, AMD.
+- macOS and Windows (2026-12-25): both build without a warning, 0 `VUID-`, the switch between sprite and volume live. The pass, median of
+  40 frames, two launches:
+
+| Distance | Apple M6 | RTX 3500 Ada |
+|---|---|---|
+| out of view | 0.05 ms | 0.04 ms |
+| 5.5 m | 0.69 ms | 0.44 ms |
+| 3 m | 1.05 to 1.13 ms | 0.56 ms |
+| 1.5 m | 1.82 to 1.89 ms | 0.79 ms |
+
+- ⚠️ Both showed thin straight lines across the flame that Linux did not: the temporal anti-aliasing, off in the settings of the Linux
+  machine. The flame now says what it asks of the history (graphics doc 13-12 § 06, *A volumetric flame asks for a CLIP*). Look at an
+  effect with the anti-aliasing ON before calling it proven.
+- NOT run: AMD; the correction of the lines on macOS and Windows.
 
 ## Parity (Unreal Engine 5, Unity)
 
@@ -87,4 +100,9 @@ RTX 3070 Ti, driver 620.70.10, Release, 1280 × 720 headless, `game-logic`, one 
   `Combustion/Enabled` is off.
 - The first pass of a session with flames grows their noise on the CPU, about 70 ms.
 - Up close the core is a flat yellow: the tone mapper never whitens a bright colour (item `tone-mapper-never-desaturates-highlights`).
+- Seen near, some tongues have a side almost straight and vertical: it comes from the field itself (the CPU twin draws it too), and a noise
+  twice as fine does not remove it for eight times the memory.
+- With the temporal anti-aliasing on, a barrel moving inside the fire leaves a faint outline of its last positions for a few frames (seen on
+  Linux, cause not established; dark bands before the flame asked for its clip). Look at it again with the item
+  `taa-lines-under-the-horizon`, which is about moving objects too.
 - 8 flames a ray, 32 a frame: past them the farthest disappear at once, without a fade.

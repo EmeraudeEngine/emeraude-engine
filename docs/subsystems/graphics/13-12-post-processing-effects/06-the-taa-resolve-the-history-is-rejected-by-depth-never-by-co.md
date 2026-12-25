@@ -221,6 +221,28 @@ footprint to 1 in the reactive attachment at the end of the scene pass. The case
 its OLD shape sat inside the ±1 % depth acceptance (a ribbon a few centimetres above the ground) and stayed as a
 ghost for ~30 frames (2 565 pixels; 0 after). Graphics doc 35 § The point-count change.
 
+**A volumetric flame asks for a CLIP, never a replacement (2026-12-25)**: a flame moves with no depth and no motion vector, and it is
+drawn after the scene pass, so nothing marked it. Its light was averaged over some twenty frames everywhere, except where the depth
+changes behind it: there the depth rule clips the history and the flame of the moment showed. Every edge behind a flame, the horizon
+included, drew a line of 1 to 3 pixels, dark or bright. Seen on macOS and Windows, not on a Linux machine whose settings had the TAA off.
+- `VolumetricMedia` writes what it asks, 0 to 1, in the second channel of its transmittance target (binding 5 here, handed by
+  `PostProcessStack::syncSlotPairings()`): ten times the share of the pixel the flame holds, so a faint flame before a bright wall
+  leaves the wall its anti-aliasing.
+- The resolve CLIPS the history by that much, and tags it above 0.5. Replacing it as a beam does was tried first: the lines went, but
+  every edge seen through the fire trembled with the jitter. A flame is smooth: the box of its 3x3 holds its present light alone, while an
+  edge seen through it has a wide box and keeps its accumulation.
+- Where a tagged history has no beam in its 3x3 now, the clip is enough: the box holds nothing of what left.
+- Compiled in a variant (`EMEN_TAA_MEDIA`) recorded only while a flame burns: a scene without one pays nothing.
+
+| `game-logic`, 1280 x 720, 3 m from the fire | The line on the horizon | Paused, 10 frames, peak to peak in the fire (mean, share > 8, most) |
+|---|---|---|
+| Before | up to 37 / 255 | not measured |
+| History replaced | 0.8 | 1.72, 4 %, 136 |
+| **History clipped** | 1.3 | 0.27, 0.09 %, 57 (the rest of the picture: 0.30) |
+
+Cost: `TAAEffect` 0.089 -> 0.111 ms on an RTX 3070 Ti at 1280 x 720, only while a flame burns. A flame removed at once leaves no ghost in
+the next frame. Run: `docs/rundb/2026-12-25-rtx-3070-ti-flame-lines-under-taa.md`.
+
 **A light can raise the mask, and the mask is GRADED (owner decision, 2026-11-25)**: the caustics of a sea move over a
 still seabed with no motion vector, and the history averaged them to less than half their contrast (graphics doc 45).
 Two bands of ONE value:

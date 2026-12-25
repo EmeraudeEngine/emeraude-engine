@@ -53,6 +53,7 @@ namespace EmEn::Vulkan
 {
 	class GraphicsPipeline;
 	class PipelineLayout;
+	class TextureInterface;
 }
 
 namespace EmEn::Graphics::Effects::Resolve
@@ -161,6 +162,24 @@ namespace EmEn::Graphics::Effects::Resolve
 			}
 
 			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::consumesMediaTransmittance()
+			 * @note Not for the transmittance: for what the flames ask of the history, written beside it (G).
+			 */
+			[[nodiscard]]
+			bool
+			consumesMediaTransmittance () const noexcept override
+			{
+				return true;
+			}
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setMediaTransmittanceSource() */
+			void
+			setMediaTransmittanceSource (const Vulkan::TextureInterface * texture) noexcept override
+			{
+				m_mediaTransmittance = texture;
+			}
+
+			/**
 			 * @brief Sets the TAA parameters.
 			 * @param parameters The new parameters.
 			 */
@@ -183,13 +202,19 @@ namespace EmEn::Graphics::Effects::Resolve
 
 		private:
 
+			/** @brief The variants of the resolve, one bit each: the index of a pipeline. */
+			static constexpr size_t LargeChangeVariant{1};
+			static constexpr size_t MediaVariant{2};
+
 			Parameters m_parameters;
 			/** @brief Full-resolution RGBA16F ping-pong: the resolve writes one while reading the other; the written image is both the effect output and the next frame's history. */
 			std::array< IntermediateRenderTarget, 2 > m_historyTargets;
 			/** @brief The debug view's output (created only when Parameters::debugView != 0): never part of the history. */
 			IntermediateRenderTarget m_debugTarget;
-			/** @brief [0] the resolve without the large-change test, [1] with it (the frames FrameContext::temporalDiscontinuity marks). */
-			std::array< std::shared_ptr< Vulkan::GraphicsPipeline >, 2 > m_pipelines;
+			/** @brief The resolve, by variant: the large-change test on the frames FrameContext::temporalDiscontinuity marks, the media's mask while a flame burns. */
+			std::array< std::shared_ptr< Vulkan::GraphicsPipeline >, 4 > m_pipelines;
+			/** @brief What the volumetric media wrote this frame, or nullptr: handed every frame by PostProcessStack::syncSlotPairings(). */
+			const Vulkan::TextureInterface * m_mediaTransmittance{nullptr};
 			std::shared_ptr< Vulkan::PipelineLayout > m_pipelineLayout;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_descriptorSets;
 			uint32_t m_historyWriteIndex{0};

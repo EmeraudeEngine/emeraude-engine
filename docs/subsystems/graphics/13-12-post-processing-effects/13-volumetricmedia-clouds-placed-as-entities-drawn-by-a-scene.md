@@ -194,6 +194,8 @@ transmittance `T` of every pixel; it now writes it to a SECOND render target (`V
 `IndirectPostProcessEffect::createFullscreenPipeline()` / `recordFullscreenPass()`. The consumers
 multiply what they read in the depth by `T` at the same place: `isLit *= T` in the shafts' occlusion
 mask, each sky tap of the flare's probe weighted by `T`.
+Since 2026-12-25 the target is `R16G16_SFLOAT`: `G` is what the flames ask of the temporal anti-aliasing, 0 without one (§ 06, *A
+volumetric flame asks for a CLIP*); its second consumer is the `TemporalAA` slot.
 
 | Piece | Where |
 |---|---|

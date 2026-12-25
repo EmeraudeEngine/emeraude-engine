@@ -162,7 +162,8 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 	constexpr auto CloudsHeadGLSL = R"GLSL(
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
-/* The view transmittance through the clouds (R16F): read by the light shafts and the lens flare. */
+/* R = the view transmittance through the media, read by the light shafts and the lens flare; G = how far the temporal
+ * anti-aliasing must forget this pixel's history (flameResponse()), 0 without a flame. */
 layout(location = 1) out vec4 outTransmittance;
 
 layout(set = 0, binding = 0) uniform sampler2D sceneTex;
@@ -401,7 +402,7 @@ void main()
 	if ( hitCount == 0 )
 	{
 		outColor = vec4(sceneColor * flames.transmittance + flames.light, 1.0);
-		outTransmittance = vec4(flames.transmittance);
+		outTransmittance = vec4(flames.transmittance, flameResponse(flames.light, flames.transmittance, outColor.rgb), 0.0, 0.0);
 
 		return;
 	}
@@ -409,7 +410,7 @@ void main()
 	if ( hitCount == 0 )
 	{
 		outColor = vec4(sceneColor, 1.0);
-		outTransmittance = vec4(1.0);
+		outTransmittance = vec4(1.0, 0.0, 0.0, 0.0);
 
 		return;
 	}
@@ -470,6 +471,11 @@ void main()
 
 	float transmittance = 1.0;
 	vec3 inscatter = vec3(0.0);
+#ifdef EMEN_MEDIA_COMBUSTION
+	/* What the flames bring to the pixel once the clouds in front of them have taken their share. */
+	vec3 flameLight = vec3(0.0);
+	float flameTransmittance = flames.transmittance;
+#endif
 
 	float t = hitEnter[0] + dither * viewStep(hitEnter[0], hitBaseStep[0]);
 
@@ -481,7 +487,8 @@ void main()
 		/* The flames, as a sheet: over what the march has crossed so far, under what comes next. */
 		if ( t >= flames.distance )
 		{
-			inscatter += transmittance * flames.light;
+			flameLight = transmittance * flames.light;
+			inscatter += flameLight;
 			transmittance *= flames.transmittance;
 			flames = EmSheet(vec3(0.0), 1.0, 3.0e38);
 		}
@@ -588,12 +595,17 @@ void main()
 
 #ifdef EMEN_MEDIA_COMBUSTION
 	/* Farther than every cloud. */
+	flameLight += transmittance * flames.light;
 	inscatter += transmittance * flames.light;
 	transmittance *= flames.transmittance;
 #endif
 
 	outColor = vec4(sceneColor * transmittance + inscatter, 1.0);
-	outTransmittance = vec4(transmittance);
+#ifdef EMEN_MEDIA_COMBUSTION
+	outTransmittance = vec4(transmittance, flameResponse(flameLight, flameTransmittance, outColor.rgb), 0.0, 0.0);
+#else
+	outTransmittance = vec4(transmittance, 0.0, 0.0, 0.0);
+#endif
 }
 )GLSL";
 
@@ -875,6 +887,30 @@ readReducedSheet (vec2 range, out EmSheet sheet)
 	sheet = EmSheet(light.rgb / weightSum, light.a / weightSum, standingWeight > 0.0 ? standing / standingWeight : 3.0e38);
 
 	return true;
+}
+
+/* A tenth of the pixel is enough to ask for everything. From half of the answer (a twentieth) the history is tagged, so what a
+ * flame leaves behind it is a twentieth of the pixel at most. */
+const float ResponseGain = 10.0;
+/* The light below which a flame does not show, in the exposed unit of the scene colour. */
+const float ResponseFloor = 0.01;
+
+float
+luminanceOf (vec3 color)
+{
+	return dot(color, vec3(0.2126, 0.7152, 0.0722));
+}
+
+/* How far the temporal anti-aliasing must forget the history of this pixel, from 0 to 1. A flame moves with no depth and no
+ * motion vector: averaged over the past frames everywhere, and shown as it is where the depth changes, it was cut by thin
+ * lines along every edge behind it. What counts is its share of the pixel: a faint flame before a bright wall leaves the
+ * wall its anti-aliasing. */
+float
+flameResponse (vec3 flameLight, float flameTransmittance, vec3 color)
+{
+	float share = luminanceOf(flameLight) / (luminanceOf(color) + ResponseFloor);
+
+	return clamp(ResponseGain * max(share, 1.0 - flameTransmittance), 0.0, 1.0);
 }
 
 /* Every flame of this pixel's ray. */
@@ -1261,7 +1297,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		if ( !m_transmittanceTarget.create(this->renderer(), width, height, VK_FORMAT_R16_SFLOAT, "VC_Transmittance") )
+		if ( !m_transmittanceTarget.create(this->renderer(), width, height, VK_FORMAT_R16G16_SFLOAT, "VC_Transmittance") )
 		{
 			TraceError{TracerTag} << "Failed to create the transmittance target !";
 

@@ -760,8 +760,10 @@ namespace EmEn::Graphics
 			 * DEPTH buffer, and the volumetric clouds write none — both shone straight through a
 			 * cloud in front of the sun (owner report, 2026-09-24). The cloud pass already computes,
 			 * per pixel, the transmittance T of the view ray through the clouds; it now writes it
-			 * to a second render target (R16F, full resolution: 1 = clear, 0 = opaque cloud), and
+			 * to a second render target (R of RG16F, full resolution: 1 = clear, 0 = opaque cloud), and
 			 * the consumers multiply what they read in the depth by it at the same place.
+			 * G is for the temporal anti-aliasing: how far, from 0 to 1, the flames ask it to distrust its
+			 * history at this pixel, since they move with no depth and no motion vector (2026-12-25).
 			 *
 			 * ⚠️ The producer writes T on EVERY frame it executes (0 clouds drawn = T of 1), and the
 			 * pairing exists only while the scene holds clouds — the condition under which the

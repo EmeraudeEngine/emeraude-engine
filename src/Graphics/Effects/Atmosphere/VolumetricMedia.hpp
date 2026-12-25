@@ -304,7 +304,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/**
 			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::mediaTransmittanceTexture()
 			 * @note The view transmittance through the clouds, written by the same pass as the colour
-			 * (a second render target, R16F): 1 where no cloud is crossed.
+			 * (a second render target, RG16F): R = 1 where no cloud is crossed, G = what the flames ask of the temporal
+			 * anti-aliasing (0 = keep the history, 1 = clip it to what this frame shows).
 			 */
 			[[nodiscard]]
 			const Vulkan::TextureInterface *
@@ -445,8 +446,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 			Parameters m_parameters;
 			IntermediateRenderTarget m_outputTarget;
-			/* The view transmittance, the second attachment of the pass: handed to the light shafts and
-			 * the lens flare by PostProcessStack::syncSlotPairings(). */
+			/* The view transmittance, the second attachment of the pass: handed to the light shafts, the
+			 * temporal anti-aliasing and the lens flare by PostProcessStack::syncSlotPairings(). */
 			IntermediateRenderTarget m_transmittanceTarget;
 			std::shared_ptr< Vulkan::RenderPass > m_targetsRenderPass;
 			std::shared_ptr< Vulkan::Framebuffer > m_framebuffer;

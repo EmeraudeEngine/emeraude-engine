@@ -1114,7 +1114,8 @@ namespace EmEn::Graphics
 	{
 		/* ---- The cloud transmittance ----
 		 * The producer is the enabled Clouds occupant; the consumers are the enabled light shafts,
-		 * stars and lens flare, which run AFTER it in the chain. ⚠️ Paired only while the scene holds
+		 * temporal anti-aliasing (what the flames ask of its history, the second channel), stars and
+		 * lens flare, which run AFTER it in the chain. ⚠️ Paired only while the scene holds
 		 * clouds: that is the executor's condition to run the producer (canOccupantRun(),
 		 * PostProcessor::execute()), so the texture handed out is always this frame's. Refreshed
 		 * every frame, and cleared otherwise, like the occlusion lane below. */
@@ -1123,7 +1124,7 @@ namespace EmEn::Graphics
 			const bool producing = clouds != nullptr && !clouds->empty() && producer != nullptr && producer->isCreated();
 			const auto * transmittance = producing ? producer->mediaTransmittanceTexture() : nullptr;
 
-			for ( const auto slot : {EffectSlot::VolumetricLight, EffectSlot::Stars, EffectSlot::LensFlare} )
+			for ( const auto slot : {EffectSlot::VolumetricLight, EffectSlot::TemporalAA, EffectSlot::Stars, EffectSlot::LensFlare} )
 			{
 				if ( const auto consumer = this->enabledEffect(slot); consumer != nullptr && consumer->consumesMediaTransmittance() )
 				{
