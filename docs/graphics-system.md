@@ -77,7 +77,7 @@ Reuse the `renderable` for multiple nodes. The engine automatically batches them
 
 ## 6. Performance
 -   **Sorting**: Three-category render list dispatch:
-    1. **Opaque** (Front-to-Back) — early-Z optimization
+    1. **Opaque** (by pipeline, then front to back in bands of distance, two per doubling) — early-Z optimization
     2. **Translucent** (Back-to-Front) — standard blending, no grab pass
     3. **TranslucentGB** (Back-to-Front) — requires grab pass (screen-space refraction, etc.)
 -   **Culling**: Frustum culling on CPU.

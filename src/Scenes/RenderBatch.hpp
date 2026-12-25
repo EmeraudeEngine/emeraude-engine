@@ -31,16 +31,21 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
-#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <limits>
 #include <map>
 #include <memory>
+#include <tuple>
+#include <utility>
 
 /* Local inclusions for usages. */
+#include "BlobTrait.hpp"
+#include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
+#include "Math/CartesianFrame.hpp"
 #include "Tracer.hpp"
+#include "Vulkan/DescriptorSetLayout.hpp"
 
 namespace EmEn::Scenes
 {
@@ -66,6 +71,9 @@ namespace EmEn::Scenes
 
 			/** @brief The key of the farthest distance: NaN, infinity and every distance from MaxDistance get it. */
 			static constexpr uint64_t FarthestDistanceKey{uint64_t{1} << 63};
+
+			/** @brief The logarithmic key of the farthest distance: the one of an infinity, on 16 bits. */
+			static constexpr uint64_t FarthestLogarithmicDistanceKey{0xFF00};
 
 			/**
 			 * @brief Quantizes a distance from the camera into an ascending key: the nearer, the smaller.
@@ -99,6 +107,33 @@ namespace EmEn::Scenes
 				}
 
 				return static_cast< uint64_t >(distance * DistanceMultiplier);
+			}
+
+			/**
+			 * @brief Quantizes a distance from the camera on 16 bits, with the same RELATIVE precision at every distance: the 8 bits
+			 * of the exponent of the number, then the 8 high bits of its mantissa. Its 9 high bits alone are a band, two per doubling.
+			 * @note Same input handling as distanceKey(): a NaN or an infinity is the farthest, a distance below zero the nearest.
+			 * @param distance The distance from the camera, in metres.
+			 * @return uint64_t A key in [0, FarthestLogarithmicDistanceKey], never smaller for a longer distance.
+			 */
+			[[nodiscard]]
+			static
+			constexpr
+			uint64_t
+			logarithmicDistanceKey (float distance) noexcept
+			{
+				/* NOTE: The two tests, their order and their form: see distanceKey(). */
+				if ( !(distance < MaxDistance) || (std::bit_cast< uint32_t >(distance) & 0x7FFFFFFFU) > 0x7F800000U )
+				{
+					return FarthestLogarithmicDistanceKey;
+				}
+
+				if ( distance <= 0.0F )
+				{
+					return 0;
+				}
+
+				return static_cast< uint64_t >(std::bit_cast< uint32_t >(distance) >> 15);
 			}
 
 			/**
@@ -239,12 +274,13 @@ namespace EmEn::Scenes
 		 *
 		 * The 64-bit key is structured as:
 		 * - Bits 63-48: Pipeline identity (hash of instance flags affecting shader selection)
-		 * - Bits 47-32: Material identity (low bits of material pointer address)
-		 * - Bits 31-16: Geometry identity (low bits of geometry pointer address)
-		 * - Bits 15-0 : Quantized distance (rough front-to-back for early-Z benefit)
+		 * - Bits 47-39: Distance band, two per doubling of the distance (front to back: the near hides the far)
+		 * - Bits 38-23: Material identity (low bits of material pointer address)
+		 * - Bits 22-7 : Geometry identity (low bits of geometry pointer address)
+		 * - Bits 6-0  : Place of the distance inside its band (front to back)
 		 *
-		 * This ordering minimizes Vulkan state changes: pipeline binds are most expensive,
-		 * followed by descriptor set binds, then geometry (VBO/IBO) binds.
+		 * There is no depth pre-pass: a far object drawn before the near one that hides it is shaded for nothing. The distance
+		 * comes therefore before the state, in bands wide enough to keep the draws of one material and one geometry together.
 		 *
 		 * @pre distance is finite and not negative (checked in Debug only; otherwise see distanceKey()).
 		 * @param renderList A reference to a render list.
@@ -297,15 +333,16 @@ namespace EmEn::Scenes
 				}
 			}
 
-			/* Quantized distance: front-to-back for early-Z, clamped to 16 bits (a NaN or an infinity is the farthest). */
-			const auto quantizedDistance = std::min(distanceKey(distance), uint64_t{UINT16_MAX});
+			/* The distance on 16 bits: its 9 high bits are the band (two per doubling), its 7 low bits the place in the band. */
+			const auto distanceOrder = logarithmicDistanceKey(distance);
 
 			/* Compose the 64-bit sort key. */
 			const uint64_t sortKey =
 				((pipelineHash & 0xFFFF) << 48) |
-				((materialId & 0xFFFF) << 32) |
-				((geometryId & 0xFFFF) << 16) |
-				(quantizedDistance & 0xFFFF);
+				((distanceOrder >> 7) << 39) |
+				((materialId & 0xFFFF) << 23) |
+				((geometryId & 0xFFFF) << 7) |
+				(distanceOrder & 0x7F);
 
 			renderList.emplace(
 				std::piecewise_construct,
@@ -347,6 +384,16 @@ namespace EmEn::Scenes
 	static_assert(RenderBatch::distanceKey(9.9e14F) < RenderBatch::FarthestDistanceKey);
 	static_assert(RenderBatch::distanceKey(std::numeric_limits< float >::infinity()) == RenderBatch::FarthestDistanceKey);
 	static_assert(RenderBatch::distanceKey(std::numeric_limits< float >::quiet_NaN()) == RenderBatch::FarthestDistanceKey);
+	static_assert(RenderBatch::logarithmicDistanceKey(0.0F) == 0);
+	static_assert(RenderBatch::logarithmicDistanceKey(-1.0F) == 0);
+	static_assert(RenderBatch::logarithmicDistanceKey(100.0F) < RenderBatch::logarithmicDistanceKey(101.0F));
+	static_assert(RenderBatch::logarithmicDistanceKey(10000.0F) < RenderBatch::logarithmicDistanceKey(10100.0F));
+	static_assert((RenderBatch::logarithmicDistanceKey(128.0F) >> 7) + 2 == (RenderBatch::logarithmicDistanceKey(256.0F) >> 7));
+	static_assert(RenderBatch::logarithmicDistanceKey(9.9e14F) < RenderBatch::FarthestLogarithmicDistanceKey);
+	static_assert(RenderBatch::logarithmicDistanceKey(RenderBatch::MaxDistance) == RenderBatch::FarthestLogarithmicDistanceKey);
+	static_assert(RenderBatch::logarithmicDistanceKey(std::numeric_limits< float >::infinity()) == RenderBatch::FarthestLogarithmicDistanceKey);
+	static_assert(RenderBatch::logarithmicDistanceKey(std::numeric_limits< float >::quiet_NaN()) == RenderBatch::FarthestLogarithmicDistanceKey);
+	static_assert((RenderBatch::FarthestLogarithmicDistanceKey >> 7) < (uint64_t{1} << 9));
 	static_assert(RenderBatch::backToFrontKey(50.0F) < RenderBatch::backToFrontKey(10.0F));
 	static_assert(RenderBatch::backToFrontKey(10.0F) < RenderBatch::backToFrontKey(0.5F));
 	static_assert(RenderBatch::backToFrontKey(0.0F) == std::numeric_limits< uint64_t >::max());

@@ -3,20 +3,37 @@
 ### Overview
 
 Two layers cut the CPU cost of a scene with many objects:
-1. **State-sorted rendering (always active)**: the opaque lists are sorted by state and a `RenderStateTracker` skips
+1. **State-sorted rendering (always active)**: the opaque lists are sorted by distance band, then by state, and a `RenderStateTracker` skips
    the redundant Vulkan binds between consecutive draws.
 2. **Multi-draw indirect (opt-in, `Core/Graphics/MDI/Enabled`, default false)**: in the UNLIT opaque list, a run of
    consecutive draws of the same renderable becomes ONE `vkCmdDrawIndexedIndirect`, with the regular programs.
 
 ### Phase 1A — State-Sorted Rendering
 
-Opaque objects are sorted by a composite 64-bit key `(pipeline|material|geometry|distance)` instead of distance-only. A `RenderStateTracker` skips redundant Vulkan bind commands between consecutive draws.
+Opaque objects are sorted by a composite 64-bit key `(pipeline|distance band|material|geometry|place in the band)`. A `RenderStateTracker` skips redundant Vulkan bind commands between consecutive draws.
 
 **Sort key structure** (`RenderBatch::createStateSorted()`):
 - Bits 63-48: Pipeline identity (instance flags hash)
-- Bits 47-32: Material identity (low bits of pointer address)
-- Bits 31-16: Geometry identity (low bits of pointer address)
-- Bits 15-0: Quantized distance (front-to-back for early-Z)
+- Bits 47-39: Distance band, two per doubling of the distance (`logarithmicDistanceKey()`, 9 high bits)
+- Bits 38-23: Material identity (low bits of pointer address)
+- Bits 22-7: Geometry identity (low bits of pointer address)
+- Bits 6-0: Place of the distance inside its band
+
+**The distance comes before the state** (owner, 2026-12-25). The engine has no depth pre-pass: a far object drawn before the
+near one that hides it is shaded for nothing. Until that day the order was pipeline, material, geometry, then the distance in
+millimetres clamped to 16 bits: the order of the draws followed the ADDRESSES of the materials and of the geometries, different
+at each launch, and past 65 m the distance said nothing at all. Measured in ONE launch on the `terrain` demo (RTX 3070 Ti,
+2880×1620, Release, same draws and same triangles), the order changed live ([the run](../../rundb/2026-12-25-rtx-3070-ti-opaque-order-by-distance.md)):
+
+| View | Order by state | By band, then state | Strictly front to back |
+|---|---|---|---|
+| Forest, from the ground, `ScenePass` | 33.3 ms (frame 48.9) | 25.0 ms (40.7) | 24.9 ms (40.6) |
+| The same, perceptual quality factor at 0 | 26.6 ms (39.5) | 20.1 ms (33.0) | 20.2 ms (33.2) |
+| From 150 m above | 29.9 – 30.2 ms | 30.8 ms | 29.4 ms |
+
+The frame here is the `Frame` zone of the profiler: it leaves the shadow maps out. The bands cost no more than the strict order from the ground, and keep the draws of one material and one geometry together.
+Unity's `SortingCriteria.CommonOpaque` does the same (quantized front to back, then the state changes); Unreal draws a depth
+pre-pass first, which this engine does not have.
 
 **Tracked state** (`RenderStateTracker`):
 - Pipeline bind (skipped if same `VkPipeline` handle)

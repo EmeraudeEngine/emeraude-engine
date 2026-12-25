@@ -4,9 +4,9 @@ The Scene dispatches renderable layers into 7 render lists (defined in `Scene.hp
 
 | Index | Constant | Sort Order | Description |
 |-------|----------|------------|-------------|
-| 0 | `Opaque` | State-sorted (pipeline\|material\|geometry\|distance) | Opaque objects, no lighting. Special objects (sprites, InfinityView, depth-disabled) use distance-only fallback |
+| 0 | `Opaque` | By distance band, then by state (pipeline\|band\|material\|geometry\|place in the band) | Opaque objects, no lighting. Special objects (sprites, InfinityView, depth-disabled) use distance-only fallback |
 | 1 | `Translucent` | Back-to-front | Translucent objects (no grab pass), no lighting |
-| 2 | `OpaqueLighted` | State-sorted | Opaque objects, with lighting. Same special-object fallback |
+| 2 | `OpaqueLighted` | By distance band, then by state | Opaque objects, with lighting. Same special-object fallback |
 | 3 | `TranslucentLighted` | Back-to-front | Translucent objects (no grab pass), with lighting |
 | 4 | `Shadows` | Distance | Shadow-casting objects |
 | 5 | `TranslucentGB` | Back-to-front | Translucent objects requiring grab pass, no lighting |

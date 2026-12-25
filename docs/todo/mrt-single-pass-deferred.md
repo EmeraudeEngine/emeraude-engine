@@ -72,8 +72,9 @@ Why each lamp costs that much, read in the code (2026-10-04):
 - The lamp cull is `light->touch(instanceWorldSphere)` with the sphere of the **whole renderable**
   (`renderable()->boundingSphere()`), not of the batch's sub-geometry: a large Sponza mesh is
   touched by almost every 10 m lamp.
-- The opaque sort key is pipeline → material → geometry, distance only in the low 16 bits: not
-  front-to-back. Alpha-tested materials `discard` in every pass (early-Z lost for them).
+- The opaque sort key was pipeline → material → geometry, distance only in the low 16 bits: not
+  front-to-back (by distance band since 2026-12-25, `docs/subsystems/graphics/26-17-multi-draw-indirect-gpu-driven-rendering.md`:
+  the measures above are older). Alpha-tested materials `discard` in every pass (early-Z lost for them).
 - Each lamp pass re-runs the full material fragment code (texture fetches) into up to 6 colour
   targets.
 

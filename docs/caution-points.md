@@ -3414,6 +3414,18 @@ Registrations are tokens and a dispatch never walks a shrinking list since 2026-
 
 ## Scene Rendering
 
+### Fixed: the drawing order followed memory addresses — the same picture cost 26 or 36 ms (2026-12-25)
+
+- **Symptom**: two launches of `terrain`, the same draws and the same triangles in view, `ScenePass` 25.9 ms in one and 36.2 ms in
+  the other. Loading two more levels of detail, none of them drawn, was enough.
+- **Mechanism**: the opaque list was ordered by pipeline, then by the ADDRESS of the material, then by the ADDRESS of the
+  geometry; the distance, in millimetres on 16 bits, came last and saturated at 65 m. Without a depth pre-pass, the order decides
+  how many hidden fragments are shaded.
+- **Fix**: `RenderBatch::createStateSorted()` puts the distance band before the state
+  ([the numbers](subsystems/graphics/26-17-multi-draw-indirect-gpu-driven-rendering.md)).
+- **⚠️ For a measurement**: a GPU time compared between two launches older than this fix carries that chance, up to 10 ms on
+  this scene. Compare two versions inside ONE launch, the switch flipped live.
+
 ### A demo hook runs BEFORE the scene's ground, sea and background instances exist (2026-11-01)
 
 `Scene::seaLevelRenderableInstance()` / `groundLevelRenderableInstance()` answer nullptr until `Scene::enable()`
