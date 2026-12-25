@@ -545,7 +545,7 @@ const PLUG = [
 		facts: ["`slot()` is pure virtual: an effect that does not say where it belongs does not compile."],
 		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "slot()"], ["src/Graphics/AbstractRayTracedEffect.hpp", "createTraceLayout()"]] },
 	{ id: "inputs", l: "Declare what it reads",
-		s: "`requiresDepth()`, `requiresNormals()`, `requiresMaterialProperties()`, `requiresAlbedo()`, `requiresHDR()`, `requiresVelocity()`, `requiresJitter()`, and what the gate checks: `requiresLightSet()`, `requiresCloudVolumes()`.",
+		s: "`requiresDepth()`, `requiresNormals()`, `requiresMaterialProperties()`, `requiresAlbedo()`, `requiresHDR()`, `requiresVelocity()`, `requiresJitter()`, and what the gate checks: `requiresLightSet()`, `requiresMediumVolumes()`.",
 		facts: ["⚠️ An input no filed effect declared before adds an attachment to the scene target that every frame pays, in both lanes (the union)."],
 		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "requiresLightSet()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::requiresVelocity()"]] },
 	{ id: "targets", l: "Own its targets",

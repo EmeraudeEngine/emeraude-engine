@@ -63,7 +63,6 @@
 #include "Scenes/AbstractNodeController.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
 #include "Scenes/BindlessTextureSet.hpp"
-#include "Scenes/CloudSet.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractModifier.hpp"
 #include "Scenes/Component/Camera.hpp" // IWYU pragma: keep (shared_ptr< Component::Camera > converts to its AVConsole base: the complete type)
@@ -73,6 +72,7 @@
 #include "Scenes/Component/Microphone.hpp" // IWYU pragma: keep (shared_ptr< Component::Microphone > converts to its AVConsole base: the complete type)
 #include "Scenes/Component/ParticlesEmitter.hpp" // IWYU pragma: keep (shared_ptr< Component::ParticlesEmitter > converts to its base: the complete type)
 #include "Scenes/LightSet.hpp"
+#include "Scenes/MediumVolumeSet.hpp"
 #include "Scenes/Node.hpp"
 #include "Scenes/OctreeSector.hpp"
 #include "Scenes/SkyState.hpp"
@@ -856,7 +856,7 @@ namespace EmEn::Scenes
 			case AbstractEntity::CloudVolumeCreated :
 				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::CloudVolume > >(data, ClassId) )
 				{
-					m_cloudSet.add(*this, *payload);
+					m_mediumVolumeSet.add(*this, *payload);
 				}
 
 				return true;
@@ -864,7 +864,7 @@ namespace EmEn::Scenes
 			case AbstractEntity::CloudVolumeDestroyed :
 				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::CloudVolume > >(data, ClassId) )
 				{
-					m_cloudSet.remove(*payload);
+					m_mediumVolumeSet.remove(*payload);
 				}
 
 				return true;

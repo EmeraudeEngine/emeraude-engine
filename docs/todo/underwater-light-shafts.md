@@ -33,7 +33,7 @@ commands, measurements and limits: `docs/subsystems/graphics/45-the-sun-under-a-
   the surface transmits from below, the water volume attenuates them (graphics doc 13-12 § 44, part 5). A glow around
   the sun's place in Snell's window, not beams.
   ⚠️ Its FORM is a debt to settle here: a shader switch driven by a push constant (`seaWindowEnabled`, with a
-  stand-in descriptor — the file's own precedent, `cloudTransmittanceEnabled`) where the owner's decisions of
+  stand-in descriptor — the file's own precedent, `mediaTransmittanceEnabled`) where the owner's decisions of
   2026-11-02 and 2026-11-03 build two pipeline variants (the marching loops, the temporal discontinuity — whether
   that rule extends to this case is his call), and an effect of the air that now knows the sea
   (`FrameContext::seaImmersion`, the index of `Scenes::WaterMedium`).

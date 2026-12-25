@@ -61,10 +61,10 @@
 #include "Scenes/AVConsole/AbstractVirtualDevice.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
 #include "Scenes/BindlessTextureSet.hpp"
-#include "Scenes/CloudSet.hpp"
 #include "Scenes/Component/DirectionalLight.hpp"
 #include "Scenes/DirectionalShadowOptions.hpp"
 #include "Scenes/LightSet.hpp"
+#include "Scenes/MediumVolumeSet.hpp"
 #include "Scenes/SeaLevelInterface.hpp"
 #include "Scenes/SeaLight.hpp"
 #include "Scenes/StaticEntity.hpp"
@@ -271,10 +271,10 @@ namespace EmEn::Scenes
 	Scene::updateCloudShadows () const noexcept
 	{
 		const auto sun = m_lightSet.mainDirectionalLight();
-		const auto shadowMapIndex = m_cloudSet.shadowMapBindlessIndex();
+		const auto shadowMapIndex = m_mediumVolumeSet.shadowMapBindlessIndex();
 		const auto camera = m_AVConsoleManager.getPrimaryVideoDevice();
 
-		const auto casting = sun != nullptr && camera != nullptr && !m_cloudSet.empty() && shadowMapIndex != CloudSet::NoShadowMap;
+		const auto casting = sun != nullptr && camera != nullptr && !m_mediumVolumeSet.empty() && shadowMapIndex != MediumVolumeSet::NoShadowMap;
 
 		/* ⚠️ The light-set mutex guards the CONTAINER: copy, then work outside it (updateCSMCascades()). */
 		std::vector< std::shared_ptr< Component::DirectionalLight > > directionalLights;
@@ -287,7 +287,7 @@ namespace EmEn::Scenes
 		{
 			if ( casting && light == sun )
 			{
-				light->updateCloudShadow(shadowMapIndex, camera->getWorldCoordinates().position(), m_cloudSet.shadowMapCoverage(), m_cloudSet.shadowMapResolution());
+				light->updateCloudShadow(shadowMapIndex, camera->getWorldCoordinates().position(), m_mediumVolumeSet.shadowMapCoverage(), m_mediumVolumeSet.shadowMapResolution());
 			}
 			else
 			{
@@ -297,9 +297,9 @@ namespace EmEn::Scenes
 	}
 
 	void
-	Scene::recordCloudShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer) noexcept
+	Scene::recordCloudShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, const Base::Math::Vector< 3, float > & viewPosition) noexcept
 	{
-		if ( m_cloudSet.empty() )
+		if ( m_mediumVolumeSet.empty() )
 		{
 			return;
 		}
@@ -313,7 +313,7 @@ namespace EmEn::Scenes
 			return;
 		}
 
-		m_cloudSet.recordShadowMap(commandBuffer, renderer, m_bindlessTextureSet, *sun.light, m_frameReadStateIndex);
+		m_mediumVolumeSet.recordShadowMap(commandBuffer, renderer, m_bindlessTextureSet, *sun.light, m_frameReadStateIndex, viewPosition);
 	}
 
 	void

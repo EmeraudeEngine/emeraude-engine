@@ -10,12 +10,12 @@ Before, the colour multiplied the intensity as is: an orange (255, 140, 40) emit
 ambient at 5000 lx delivered 120 lx.
 - **One writer per consumer family, all fed the chromaticity**: the classic light UBO (`onColorChange()`), the CSM
   block (`DirectionalLight::updateCascades()` — the second directional writer), the RT light SSBO (`LightSet`
-  packer → RTGI, RTR, the probes), the five effects (VolumetricScattering, VolumetricClouds, LensFlare,
+  packer → RTGI, RTR, the probes), the five effects (VolumetricScattering, VolumetricMedia, LensFlare,
   AtmosphericFog, VolumetricLight — their colour overrides are normalised the same way), the view UBOs' ambient,
   RTR's and the probes' ambient. `color()` / `ambientLightColor()` were REMOVED so the compiler lists every reader;
   `authoredColor()` / `ambientLightAuthoredColor()` are for traces and UI only.
 - ⚠️ **A DISABLED main light lights nothing** (2026-10-26): an effect that reads `LightSet::mainDirectionalLight()`
-  checks `isEnabled()` and takes a zero intensity when it is off — VolumetricScattering, VolumetricClouds, LensFlare,
+  checks `isEnabled()` and takes a zero intensity when it is off — VolumetricScattering, VolumetricMedia, LensFlare,
   VolumetricLight (the last one fixed that day). A celestial clock switches its sun OFF at sunset and leaves its last
   intensity and red chromaticity on it: VolumetricLight read them as is, so every sky pixel radiated that red all
   night and the auto exposure turned it into a saturated veil (WaterWorld's physical sky, the sun 20° down: 255 /

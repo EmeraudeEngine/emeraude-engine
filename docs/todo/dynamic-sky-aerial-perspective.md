@@ -3,7 +3,7 @@ id: dynamic-sky-aerial-perspective
 title: Dynamic sky — aerial perspective, fog and clouds lit by the same atmosphere as the sky
 status: in-progress
 priority: unranked
-scope: Graphics/Effects/Atmosphere (AtmosphericFog, VolumetricClouds, VolumetricScattering), Graphics (atmosphere LUTs)
+scope: Graphics/Effects/Atmosphere (AtmosphericFog, VolumetricMedia, VolumetricScattering), Graphics (atmosphere LUTs)
 opened: 2026-10-24
 tags: [sky, atmosphere, fog, clouds, design]
 ---
@@ -13,8 +13,8 @@ tags: [sky, atmosphere, fog, clouds, design]
 ## Why
 
 Under a dynamic sky, a distant mountain must turn blue by day and pink at sunset, and a cloud must
-be lit by the sun's REAL colour and by the sky's ambient. `AtmosphericFog`, `VolumetricClouds` and
-`VolumetricScattering` take the sun as a colour × lux today (`VolumetricClouds.hpp`: `VolumetricClouds::FrameBlock::sunIlluminance`), with
+be lit by the sun's REAL colour and by the sky's ambient. `AtmosphericFog`, `VolumetricMedia` and
+`VolumetricScattering` take the sun as a colour × lux today (`VolumetricMedia.hpp`: `VolumetricMedia::FrameBlock::sunIlluminance`), with
 their own models. If they keep separate models, the horizon does not match the sky drawn behind
 it.
 

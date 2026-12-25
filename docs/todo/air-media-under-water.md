@@ -18,7 +18,7 @@ last, over whatever the air's effects did before it, and none of those reads the
 - `AtmosphericFog` and `VolumetricScattering` (slot `Fog`) integrate the scene's `AtmosphericMedium` from the eye to
   the depth — through the water, as if it were air;
 - `AerialPerspective` adds the physical sky's haze over that same distance;
-- `VolumetricClouds` is composited at the depth of the surface behind it, the sea's underside included.
+- `VolumetricMedia` is composited at the depth of the surface behind it, the sea's underside included.
 
 What is right: under water, the air begins at the sea surface. A seabed seen from under water has no air on its path;
 what is seen through Snell's window has the air beyond the surface, not the water before it.

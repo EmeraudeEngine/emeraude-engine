@@ -157,7 +157,7 @@ const auto & projMat = frameView.projectionMatrix();     /* jittered: the one th
 
 It also gives `unjitteredProjectionMatrix()`, `position()`, `farPlane()`, the frame-history pair
 `previousViewMatrix()` / `previousProjectionMatrix()`, and `readStateIndex()` — for what the logic publishes per slot
-BESIDE the view (a light's published block: `LightGlints`; a cloud's render state: `VolumetricClouds::gatherClouds()`),
+BESIDE the view (a light's published block: `LightGlints`; a cloud's render state: `VolumetricMedia::gatherClouds()`),
 never to index the view matrices by hand.
 
 **What it replaced.** `Renderer::m_currentReadStateIndex` and `Renderer::currentReadStateIndex()`: a COPY of the

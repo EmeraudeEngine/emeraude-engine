@@ -18,7 +18,7 @@ by a `final` class at each level, what is common grouped at the level where it i
 | **Effect family** | `Graphics::AbstractRayTracedEffect`, between `IndirectPostProcessEffect` and the `final` effects (RTGI, RTR, RTAO, RTContactShadows) | `requiresRayTracing()` (`final`, true); the trace pipeline layout on the family's set convention; the binding of those sets for a frame | `createTraceLayout(classId, inputs, RadianceCache, pushConstants)` and `bindTraceSets(commandBuffer, inputs, context, frameIndex)`. Set 0 = what the frame traces, set 1 = the effect's own inputs, set 2 = the bindless textures, set 3 = the irradiance probes (`RadianceCache::Read`: RTGI, RTR). A concrete effect brings its shaders, its targets and its set 1 |
 
 **One gate.** An effect DECLARES what it requires (`requiresRayTracing()`, `requiresLightSet()`,
-`requiresCloudVolumes()`); `PostProcessStack::canOccupantRun(effect, FrameCapabilities)` tests it against what a frame
+`requiresMediumVolumes()`); `PostProcessStack::canOccupantRun(effect, FrameCapabilities)` tests it against what a frame
 offers. The same function is applied twice in a frame, each time with a value made where the facts are known:
 
 1. at the START of the frame, by the renderer — the selection (`syncSlotSelection()`) and the indirect-diffuse answer

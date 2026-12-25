@@ -31,16 +31,26 @@
 #include <cstring>
 #include <string>
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Renderer.hpp"
+#include "Saphir/ShaderManager.hpp"
+#include "Saphir/Types.hpp"
+#include "StaticVector.hpp"
 #include "Tracer.hpp"
-#include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
-#include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/LayoutManager.hpp"
-#include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Vulkan
+{
+	class DescriptorSetLayout;
+}
 
 namespace
 {
@@ -56,7 +66,7 @@ layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outBeer;
 
 layout(set = 1, binding = 2) uniform sampler3D textures3D[];
-)GLSL" EMEN_CLOUD_VOLUME_GLSL R"GLSL(
+)GLSL" EMEN_MEDIUM_VOLUME_GLSL R"GLSL(
 
 const int MaxHits = 8;
 
@@ -261,7 +271,7 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	CloudShadowMap::record (const CommandBuffer & commandBuffer, const std::array< CloudBlock, MaxCloudVolumes > & clouds, uint32_t cloudCount, const Matrix< 4, float > & worldToMap, float depthRange) noexcept
+	CloudShadowMap::record (const CommandBuffer & commandBuffer, const std::array< MediumVolumeBlock, MaxCloudVolumes > & clouds, uint32_t cloudCount, const Matrix< 4, float > & worldToMap, float depthRange) noexcept
 	{
 		if ( m_pipeline == nullptr )
 		{

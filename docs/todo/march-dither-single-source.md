@@ -15,7 +15,7 @@ tags: [shaders, reuse, post-processing]
 `EMEN_MARCH_DITHER_GLSL`
 ([`../../src/Graphics/Effects/Shared/MarchDitherGLSL.hpp`](../../src/Graphics/Effects/Shared/MarchDitherGLSL.hpp))
 now holds the engine's one march-origin dither. Three effects consume it (2026-10-13):
-`Atmosphere/VolumetricScattering.cpp:98`, `Atmosphere/VolumetricClouds.cpp:130`, `Lighting/SSContactShadows.cpp:74`
+`Atmosphere/VolumetricScattering.cpp:98`, `Atmosphere/VolumetricMedia.cpp:130`, `Lighting/SSContactShadows.cpp:74`
 (under `src/Graphics/Effects/`). Four older effects still carry their own copy of the same expression:
 
 | Site (under `src/Graphics/Effects/`) | Shape |

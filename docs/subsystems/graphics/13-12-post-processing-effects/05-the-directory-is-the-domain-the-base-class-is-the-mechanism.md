@@ -11,7 +11,7 @@ resolve and the whole photographic chain into ONE `Framebuffer/` bag of 16. It i
 | Folder / namespace | Domain | Members |
 |---|---|---|
 | `Effects/Lighting/` | Light transport off surfaces, from the G-buffer | RTGI, SSGI, RTR, SSR, RTAO, SSAO, ContactShadows |
-| `Effects/Atmosphere/` | Participating medium | AtmosphericFog, VolumetricLight, VolumetricScattering, VolumetricClouds |
+| `Effects/Atmosphere/` | Participating medium | AtmosphericFog, VolumetricLight, VolumetricScattering, VolumetricMedia |
 | `Effects/Resolve/` | Resolution of the sampled image — adds NO light | TAA, FXAA, FXAASharpen, Sharpen |
 | `Effects/Camera/` | The physical imaging chain | DepthOfField, MotionBlur, LensFlare, VeilingGlare, ToneMapping |
 | `Effects/Style/` | The look — non-physical | the 18 former `Lens/` effects |

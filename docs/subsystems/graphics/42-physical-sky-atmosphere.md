@@ -322,7 +322,7 @@ decisions (2026-10-25):
 1. Under a dynamic sky the aerial perspective owns the distance haze; `AtmosphericFog` keeps the LOCAL medium.
 2. RGB transmittance.
 3. Its own chain slot, `EffectSlot::AerialPerspective`, after the geometry (translucents included, at the depth they
-   wrote) and before `Clouds` and `Fog`.
+   wrote) and before `LocalMedia` (`Clouds` until 2026-12-25) and `Fog`.
 4. Lot 4a = the volume, its application, sky-lab's distant targets and the horizon seam; lot 4b = the clouds lit by
    the atmosphere (item `dynamic-sky-aerial-perspective`).
 

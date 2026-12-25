@@ -71,7 +71,7 @@ namespace EmEn
 	namespace Scenes
 	{
 		class AtmosphericMedium;
-		class CloudSet;
+		class MediumVolumeSet;
 		class LightSet;
 		class SeaLevelInterface;
 
@@ -266,7 +266,7 @@ namespace EmEn::Graphics
 			[[nodiscard]]
 			virtual
 			bool
-			requiresCloudVolumes () const noexcept
+			requiresMediumVolumes () const noexcept
 			{
 				return false;
 			}
@@ -461,8 +461,8 @@ namespace EmEn::Graphics
 				 * EIGHT, so nothing could share it. */
 				const Scenes::AtmosphericMedium * medium{nullptr};
 				/* The scene's volumetric clouds, or null when it holds none — the same "null means
-				 * absent" contract as the medium. Walked under its own mutex (Scenes::CloudSet). */
-				const Scenes::CloudSet * clouds{nullptr};
+				 * absent" contract as the medium. Walked under its own mutex (Scenes::MediumVolumeSet). */
+				const Scenes::MediumVolumeSet * clouds{nullptr};
 				/* The scene's sea WHEN IT DECLARES ITS WATER (Scenes::SeaLevelInterface::waterMedium() is then not null),
 				 * or null — no sea, or a sea without declared water: the same "null means absent" contract. What the
 				 * underwater view reads: the level, the water. Where the frame's view stands against it is seaImmersion,
@@ -777,7 +777,7 @@ namespace EmEn::Graphics
 			[[nodiscard]]
 			virtual
 			const Vulkan::TextureInterface *
-			cloudTransmittanceTexture () const noexcept
+			mediaTransmittanceTexture () const noexcept
 			{
 				return nullptr;
 			}
@@ -790,7 +790,7 @@ namespace EmEn::Graphics
 			[[nodiscard]]
 			virtual
 			bool
-			consumesCloudTransmittance () const noexcept
+			consumesMediaTransmittance () const noexcept
 			{
 				return false;
 			}
@@ -801,7 +801,7 @@ namespace EmEn::Graphics
 			 */
 			virtual
 			void
-			setCloudTransmittanceSource ([[maybe_unused]] const Vulkan::TextureInterface * texture) noexcept
+			setMediaTransmittanceSource ([[maybe_unused]] const Vulkan::TextureInterface * texture) noexcept
 			{
 
 			}
@@ -1020,7 +1020,7 @@ void main()
 			/**
 			 * @brief Creates a standard fullscreen graphics pipeline for a render pass of N colour attachments.
 			 * @note The same configuration as the single-target overload, with one opaque blend state per
-			 * attachment: the multiple-render-target form (VolumetricClouds writes its colour and its
+			 * attachment: the multiple-render-target form (VolumetricMedia writes its colour and its
 			 * transmittance in one pass).
 			 * @param tracerTag The tracer tag for debug identification.
 			 * @param name The pipeline name for debug identification.

@@ -70,7 +70,7 @@
 #include "Audio/Source.hpp"
 #include "BaseUtility.hpp"
 #include "BindlessTextureSet.hpp"
-#include "CloudSet.hpp"
+#include "MediumVolumeSet.hpp"
 #include "Component/Visual.hpp"
 #include "Constants.hpp"
 #include "Debug/Compass.hpp"
@@ -903,14 +903,14 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Returns the volumetric clouds of the scene.
 			 * @note Filled from the entities' CloudVolume components; walked by the cloud pass on the
-			 * render thread (see CloudSet for the locking).
-			 * @return const CloudSet &
+			 * render thread (see MediumVolumeSet for the locking).
+			 * @return const MediumVolumeSet &
 			 */
 			[[nodiscard]]
-			const CloudSet &
-			cloudSet () const noexcept
+			const MediumVolumeSet &
+			mediumVolumeSet () const noexcept
 			{
-				return m_cloudSet;
+				return m_mediumVolumeSet;
 			}
 
 			/**
@@ -919,8 +919,9 @@ namespace EmEn::Scenes
 			 * materials sample the map in the same frame. A scene without clouds pays one test.
 			 * @param commandBuffer A reference to the frame's command buffer.
 			 * @param renderer A reference to the graphics renderer.
+			 * @param viewPosition A reference to the position of the frame's view.
 			 */
-			void recordCloudShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer) noexcept;
+			void recordCloudShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, const Base::Math::Vector< 3, float > & viewPosition) noexcept;
 
 			/**
 			 * @brief Notes how the scene's sea lets a directional light through, for the lights to carry, and files the
@@ -3730,7 +3731,7 @@ namespace EmEn::Scenes
 			/** @brief The volumetric clouds of the scene.
 			 * @note ⚠️ Declared AFTER the bindless set on purpose: a cloud frees its shape's bindless slot
 			 * when it dies, so the set must outlive every cloud this one may be the last owner of. */
-			CloudSet m_cloudSet;
+			MediumVolumeSet m_mediumVolumeSet;
 			/** @brief The textures of the sea's caustics and the bindless slots they are filed in (the three curvature
 			 * cascades, the shelter map, then the three displacement cascades), null for none. RENDER THREAD (syncSeaLight()).
 			 * @note Declared AFTER the bindless set, like the clouds: the set holds them too and outlives this. */

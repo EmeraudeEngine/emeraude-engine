@@ -1,5 +1,5 @@
 /*
- * src/Graphics/Effects/Atmosphere/VolumetricClouds.cpp
+ * src/Graphics/Effects/Atmosphere/VolumetricMedia.cpp
  * This file is part of Emeraude-Engine
  *
  * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
@@ -24,7 +24,7 @@
  * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
  */
 
-#include "VolumetricClouds.hpp"
+#include "VolumetricMedia.hpp"
 
 /* STL inclusions. */
 #include <algorithm>
@@ -49,22 +49,25 @@
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/CloudShapeResource.hpp"
-#include "Graphics/Effects/Shared/CloudVolumeGLSL.hpp"
+#include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
 #include "Graphics/FrameView.hpp"
+#include "Graphics/Frustum.hpp"
 #include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
+#include "Math/Plane.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
-#include "Scenes/CloudSet.hpp"
+#include "Scenes/MediumVolumeSet.hpp"
+#include "Scenes/Component/AbstractMediumVolume.hpp"
 #include "Scenes/Component/CloudVolume.hpp"
 #include "Scenes/Component/DirectionalLight.hpp"
 #include "Scenes/LightSet.hpp"
@@ -92,7 +95,7 @@ namespace EmEn
 	}
 }
 
-static constexpr auto TracerTag{"VolumetricCloudsEffect"};
+static constexpr auto TracerTag{"VolumetricMediaEffect"};
 
 namespace
 {
@@ -117,14 +120,14 @@ layout(set = 0, binding = 2) uniform sampler3D detailNoiseTex;
 
 layout(set = 1, binding = 2) uniform sampler3D textures3D[];
 layout(set = 1, binding = 3) uniform samplerCube texturesCube[];
-)GLSL" EMEN_CLOUD_VOLUME_GLSL R"GLSL(
+)GLSL" EMEN_MEDIUM_VOLUME_GLSL R"GLSL(
 
 /* Reserved bindless slot of the scene's baked irradiance cubemap (BindlessTextureManager). It stores
  * E/pi, normalized; the sky luminance scales it to nits and doubles as the "there is a sky" flag. */
 const uint IrradianceCubemapSlot = 1u;
 
 const int MaxHits = 8;
-/* Must match VolumetricClouds::DetailNoiseCells. */
+/* Must match VolumetricMedia::DetailNoiseCells. */
 const float DetailNoiseCells = 4.0;
 /* Below this transmittance nothing behind the cloud can show through the tone mapper. */
 const float MinTransmittance = 0.01;
@@ -539,6 +542,24 @@ void main()
 
 		return source;
 	}
+
+	/**
+	 * @brief Returns whether a sphere touches the pyramid of a view: its four side planes only.
+	 * @note The planes pass through the eye, so what is behind it is out. Neither the near plane (the march starts at the
+	 * eye) nor the far one (a cloud past it is drawn over the sky) may exclude a cloud.
+	 * @param frustum A reference to the frustum.
+	 * @param center A reference to the centre of the sphere, in the space of the frustum.
+	 * @param radius The radius of the sphere.
+	 * @return bool
+	 */
+	[[nodiscard]]
+	bool
+	isInsideViewPyramid (const Graphics::Frustum & frustum, const Base::Math::Vector< 3, float > & center, float radius) noexcept
+	{
+		return std::ranges::all_of(std::array{Graphics::Frustum::Right, Graphics::Frustum::Left, Graphics::Frustum::Bottom, Graphics::Frustum::Top}, [&] (auto side) {
+			return frustum.plane(static_cast< size_t >(side)).getSignedDistanceTo(center) >= -radius;
+		});
+	}
 }
 
 namespace EmEn::Graphics::Effects::Atmosphere
@@ -550,7 +571,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	/* ---- Lifecycle ---- */
 
 	bool
-	VolumetricClouds::create (uint32_t width, uint32_t height) noexcept
+	VolumetricMedia::create (uint32_t width, uint32_t height) noexcept
 	{
 		if ( this->renderer().bindlessTextureManager().descriptorSetLayout() == nullptr )
 		{
@@ -595,7 +616,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	bool
-	VolumetricClouds::createVariant (Variant & variant, bool withCascades) noexcept
+	VolumetricMedia::createVariant (Variant & variant, bool withCascades) noexcept
 	{
 		/* Samplers first, then the uniform buffers: 3 or 4 samplers, 1 or 2 blocks. */
 		auto inputLayout = withCascades ? this->getInputLayout(4, 2) : this->getInputLayout(3, 1);
@@ -652,7 +673,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	bool
-	VolumetricClouds::createTargetsPass () noexcept
+	VolumetricMedia::createTargetsPass () noexcept
 	{
 		auto & renderer = this->renderer();
 
@@ -731,7 +752,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	bool
-	VolumetricClouds::createDetailNoise () noexcept
+	VolumetricMedia::createDetailNoise () noexcept
 	{
 		/* The billowy cellular noise of the shell erosion, TILEABLE (WorleyNoise wraps its lattice),
 		 * baked once per effect: 32³ voxels holding three octaves over DetailNoiseCells cells. */
@@ -764,7 +785,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		auto & renderer = this->renderer();
 
-		const auto mipLevels = static_cast< uint32_t >(std::floor(std::log2(static_cast< float >(Size)))) + 1U;
+		const auto mipLevels = static_cast< uint32_t >(std::bit_width(Size));
 
 		m_detailNoiseImage = std::make_shared< Image >(
 			renderer.device(),
@@ -825,7 +846,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	void
-	VolumetricClouds::destroy () noexcept
+	VolumetricMedia::destroy () noexcept
 	{
 		m_frameUBOs.clear();
 		m_cascadeUBOs.clear();
@@ -858,14 +879,26 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		m_outputTarget.destroy();
 	}
 
-	VolumetricClouds::Census
-	VolumetricClouds::gatherClouds (const Scenes::CloudSet & clouds, uint32_t readStateIndex, float time, std::array< CloudBlock, MaxClouds > & blocks) noexcept
+	VolumetricMedia::Census
+	VolumetricMedia::gatherClouds (const Scenes::MediumVolumeSet & clouds, uint32_t readStateIndex, std::chrono::nanoseconds time, const Selection & selection, std::array< MediumVolumeBlock, MaxClouds > & blocks) noexcept
 	{
 		Census census;
 
-		clouds.forEach([&] (const Scenes::Component::CloudVolume & cloud) {
-			const auto shapeIndex = cloud.shapeBindlessIndex();
-			const auto shape = cloud.shape();
+		const auto seconds = std::chrono::duration< float >(time).count();
+
+		/* How far each kept cloud is, to replace the farthest one past the quota. */
+		std::array< float, MaxClouds > distances{};
+
+		clouds.forEach([&] (const Scenes::Component::AbstractMediumVolume & volume) {
+			const auto * cloud = volume.as< Scenes::Component::CloudVolume >();
+
+			if ( cloud == nullptr )
+			{
+				return;
+			}
+
+			const auto shapeIndex = cloud->shapeBindlessIndex();
+			const auto shape = cloud->shape();
 
 			/* Still growing on the thread pool, or failed: not drawn this frame. */
 			if ( shapeIndex == Scenes::Component::CloudVolume::NoShapeIndex )
@@ -882,21 +915,15 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				return;
 			}
 
-			if ( census.drawn >= MaxClouds )
-			{
-				census.overflow = true;
-
-				return;
-			}
-
-			const auto & state = cloud.renderState(readStateIndex);
-			const auto & frame = cloud.parentEntity().getWorldCoordinatesStateForRendering(readStateIndex);
+			const auto & state = cloud->renderState(readStateIndex);
+			const auto & frame = cloud->parentEntity().getWorldCoordinatesStateForRendering(readStateIndex);
 			const auto & scale = frame.scalingFactor();
+			const auto & halfExtents = cloud->halfExtents();
 
 			const Vector< 3, float > worldHalfExtents{
-				state.halfExtents[X] * std::abs(scale[X]),
-				state.halfExtents[Y] * std::abs(scale[Y]),
-				state.halfExtents[Z] * std::abs(scale[Z])
+				halfExtents[X] * std::abs(scale[X]),
+				halfExtents[Y] * std::abs(scale[Y]),
+				halfExtents[Z] * std::abs(scale[Z])
 			};
 
 			if ( worldHalfExtents[X] <= 1.0e-4F || worldHalfExtents[Y] <= 1.0e-4F || worldHalfExtents[Z] <= 1.0e-4F )
@@ -906,13 +933,45 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				return;
 			}
 
+			++census.ready;
+
 			const auto & position = frame.position();
+			const auto relativePosition = position - selection.viewPosition;
+			/* The sphere around the oriented box: never smaller than what a ray can hit. */
+			const auto radius = worldHalfExtents.length();
+
+			if ( selection.relativeFrustum != nullptr && !isInsideViewPyramid(*selection.relativeFrustum, relativePosition, radius) )
+			{
+				return;
+			}
+
+			const auto distance = std::max(relativePosition.length() - radius, 0.0F);
+			auto slot = static_cast< std::ptrdiff_t >(census.drawn);
+
+			if ( census.drawn < MaxClouds )
+			{
+				++census.drawn;
+			}
+			else
+			{
+				census.overflow = true;
+
+				slot = std::distance(distances.begin(), std::ranges::max_element(distances));
+
+				if ( distance >= *std::next(distances.begin(), slot) )
+				{
+					return;
+				}
+			}
+
+			*std::next(distances.begin(), slot) = distance;
+
 			const auto & axisX = frame.rightVector();
 			const auto & axisY = frame.localYAxis();
 			const auto & axisZ = frame.backwardVector();
 			const auto proportions = shape->proportions();
 
-			auto & gpuCloud = blocks[census.drawn];
+			auto & gpuCloud = *std::next(blocks.begin(), slot);
 
 			/* ⚠️⚠️ THE "KEEP THE LOOK" RULE (owner decision, 2026-09-24): the extinction follows the
 			 * CURRENT world height, so the vertical optical depth stays opticalThickness whatever the
@@ -925,7 +984,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 			/* The boiling offset is a PRODUCT of the frame time, never an accumulation, wrapped on the
 			 * noise period so the float keeps its precision for hours. */
-			const auto boilingOffset = std::fmod(time * state.look.boilingSpeed / static_cast< float >(DetailNoiseCells), 1.0F);
+			const auto boilingOffset = std::fmod(seconds * state.look.boilingSpeed / static_cast< float >(DetailNoiseCells), 1.0F);
 
 			const auto metresPerUnit = std::min({
 				worldHalfExtents[X] / proportions[X],
@@ -935,8 +994,6 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 			gpuCloud.look = {std::clamp(state.look.erosion, 0.0F, 1.0F), state.look.detailFrequency, boilingOffset, metresPerUnit};
 			gpuCloud.albedo = {state.look.scatteringAlbedo.red(), state.look.scatteringAlbedo.green(), state.look.scatteringAlbedo.blue(), std::clamp(state.look.skyTint, 0.0F, 1.0F)};
-
-			++census.drawn;
 		});
 
 		return census;
@@ -945,7 +1002,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	/* ---- Execute ---- */
 
 	const TextureInterface &
-	VolumetricClouds::execute (const CommandBuffer & commandBuffer, const TextureInterface & inputColor, const FrameContext & context) noexcept
+	VolumetricMedia::execute (const CommandBuffer & commandBuffer, const TextureInterface & inputColor, const FrameContext & context) noexcept
 	{
 		const auto * clouds = context.clouds;
 
@@ -964,7 +1021,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		const auto & projectionMatrix = frameView.projectionMatrix();
 		/* ⚠️⚠️ The INFINITY view: the same rotation, no translation. See the shader's ray setup —
 		 * the full view-projection inverted in float made the rays swim by up to 13 px. */
-		const auto inverseRelativeViewProjection = (projectionMatrix * frameView.infinityViewMatrix()).inverse();
+		const auto relativeViewProjection = projectionMatrix * frameView.infinityViewMatrix();
+		const auto inverseRelativeViewProjection = relativeViewProjection.inverse();
 		const auto & cameraPosition = frameView.position();
 
 		FrameBlock block{};
@@ -976,25 +1034,29 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		block.cameraForward = {-viewMatrix(2, 0), -viewMatrix(2, 1), -viewMatrix(2, 2), static_cast< float >(m_parameters.stepCount)};
 
 		/* ---- The clouds, from their PUBLISHED state. ---- */
-		const auto census = gatherClouds(*clouds, frameView.readStateIndex(), std::chrono::duration< float >(renderer.animationTime()).count(), block.clouds);
+		/* The pyramid of the very rays the shader builds, relative to the eye like them. */
+		Frustum relativeFrustum;
+		relativeFrustum.update(relativeViewProjection);
+
+		const auto census = gatherClouds(*clouds, frameView.readStateIndex(), renderer.animationTime(), Selection{.viewPosition = cameraPosition, .relativeFrustum = &relativeFrustum}, block.clouds);
 		const auto cloudCount = census.drawn;
 
 		if ( census.overflow && !m_tooManyCloudsReported )
 		{
 			m_tooManyCloudsReported = true;
 
-			TraceWarning{TracerTag} << "The scene holds more than " << MaxClouds << " clouds: the extra ones are not drawn.";
+			TraceWarning{TracerTag} << "More than " << MaxClouds << " clouds are in view: the farthest ones are not drawn.";
 		}
 
 		/* ⚠️ A scene whose clouds never show says so HERE or nowhere: the pass is silent by
 		 * construction (a skipped cloud is the normal state while its shape grows). Traced when the
-		 * census changes, never per frame. */
-		if ( const std::array< uint32_t, 4 > counts{census.drawn, census.withoutShapeSlot, census.shapeNotOnGPU, census.degenerateBox}; counts != m_lastCensus )
+		 * census changes, never per frame: what is ready, not what is in view, which follows the camera. */
+		if ( const std::array< uint32_t, 4 > counts{census.ready, census.withoutShapeSlot, census.shapeNotOnGPU, census.degenerateBox}; counts != m_lastCensus )
 		{
 			m_lastCensus = counts;
 
 			TraceInfo{TracerTag} <<
-				"Clouds drawn: " << census.drawn << " of " << clouds->count() << " (" <<
+				"Clouds ready: " << census.ready << " of " << clouds->count() << " (" <<
 				census.withoutShapeSlot << " without a bindless shape slot yet, " <<
 				census.shapeNotOnGPU << " whose shape is not on the GPU, " <<
 				census.degenerateBox << " with a degenerate box).";

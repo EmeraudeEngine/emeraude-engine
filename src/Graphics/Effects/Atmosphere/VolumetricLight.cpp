@@ -80,8 +80,8 @@ layout(location = 0) out vec4 outColor;
 
 layout(set = 0, binding = 0) uniform sampler2D depthTex;
 layout(set = 0, binding = 1) uniform sampler2D previousMaskTex;
-/* The clouds' view transmittance (VolumetricClouds, R), meaningful when cloudTransmittanceEnabled. */
-layout(set = 0, binding = 2) uniform sampler2D cloudTransmittanceTex;
+/* The clouds' view transmittance (VolumetricMedia, R), meaningful when mediaTransmittanceEnabled. */
+layout(set = 0, binding = 2) uniform sampler2D mediaTransmittanceTex;
 /* The depth from BEFORE the translucent pass (the material grab pass), meaningful when seaWindowEnabled. */
 layout(set = 0, binding = 3) uniform sampler2D opaqueDepthTex;
 )GLSL";
@@ -106,7 +106,7 @@ layout(push_constant) uniform PushConstants
 	float jitterUVX;
 	float jitterUVY;
 	float temporalAlpha;
-	float cloudTransmittanceEnabled;
+	float mediaTransmittanceEnabled;
 	float seaWindowEnabled;
 };
 
@@ -148,9 +148,9 @@ void main()
 		isLit = max(isLit, skyBehind * through);
 	}
 
-	if ( cloudTransmittanceEnabled > 0.5 )
+	if ( mediaTransmittanceEnabled > 0.5 )
 	{
-		isLit *= texture(cloudTransmittanceTex, sampleUV).r;
+		isLit *= texture(mediaTransmittanceTex, sampleUV).r;
 	}
 
 	/* UNITLESS (scene-colour pre-exposure D5, 2026-10-24): the mask holds the visibility only. The light's colour,
@@ -196,7 +196,7 @@ layout(push_constant) uniform PushConstants
 	float jitterUVX;
 	float jitterUVY;
 	float temporalAlpha;
-	float cloudTransmittanceEnabled;
+	float mediaTransmittanceEnabled;
 	float seaWindowEnabled;
 };
 
@@ -455,7 +455,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		const auto lightSource = (-sun.direction).normalized();
 		/* The emitted chromaticity (unit luminance): the override is normalised the same way. */
 		const auto lightColor = m_lightColorOverride.has_value() ? m_lightColorOverride->unitLuminanceChromaticity() : sun.chromaticity;
-		/* A DISABLED light casts no shaft (the convention of VolumetricScattering, VolumetricClouds and LensFlare). A
+		/* A DISABLED light casts no shaft (the convention of VolumetricScattering, VolumetricMedia and LensFlare). A
 		 * celestial clock switches its sun off at sunset and leaves its last intensity and its red chromaticity on it:
 		 * read as is, every sky pixel kept radiating that red all night, amplified by the auto exposure to a saturated
 		 * veil (measured 2026-10-26, WaterWorld's physical sky: the sun 20° down, the frame at 255 / 248 / 214 with the
@@ -502,11 +502,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		/* Binding 2: the clouds' transmittance when the stack paired one this frame; otherwise the
 		 * depth stands in (a valid descriptor), and the flag below tells the shader to ignore it. */
-		const auto * cloudTransmittance = m_cloudTransmittance != nullptr ? m_cloudTransmittance : inputDepth;
+		const auto * mediaTransmittance = m_mediaTransmittance != nullptr ? m_mediaTransmittance : inputDepth;
 
-		if ( cloudTransmittance != nullptr )
+		if ( mediaTransmittance != nullptr )
 		{
-			static_cast< void >(m_occlusionPerFrame[frameIndex]->writeCombinedImageSampler(2, *cloudTransmittance));
+			static_cast< void >(m_occlusionPerFrame[frameIndex]->writeCombinedImageSampler(2, *mediaTransmittance));
 		}
 
 		/* Binding 3: the depth from before the translucent pass (the material grab pass) when the frame's view is
@@ -560,7 +560,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			.jitterUVY = context.projectionJitter.y() * 0.5F,
 			/* First frame after (re)creation: the previous-mask image is uninitialised. */
 			.temporalAlpha = m_historyValid ? m_parameters.temporalAlpha : 1.0F,
-			.cloudTransmittanceEnabled = m_cloudTransmittance != nullptr ? 1.0F : 0.0F,
+			.mediaTransmittanceEnabled = m_mediaTransmittance != nullptr ? 1.0F : 0.0F,
 			.seaWindowEnabled = seaWindow ? 1.0F : 0.0F
 		};
 

@@ -91,7 +91,7 @@ The `BindlessTexturesManager` provides a global descriptor set with arrays of te
 > the raster through the view block's `iblSlotBase` (`Saphir::Keys::ViewIBLCubeIndex()`, written render-side for the
 > frame's region by `ViewMatrices*UBO::updateVideoMemory()`), the effects through their own per-frame block (SSR /
 > SSGI push constants, `GIDenoiser::FrameUBOData::iblParams` for RTGI, `RTR::TraceFrameUBOData::iblSlotBase`,
-> `IrradianceProbeVolume` `iblParams`, `VolumetricClouds` `ambient.w` as uint bits). A new reader that indexes a bare
+> `IrradianceProbeVolume` `iblParams`, `VolumetricMedia` `ambient.w` as uint bits). A new reader that indexes a bare
 > slot reads another frame's IBL. The minimal profile keeps the groups in the cube array only (23 entries), the 2D and
 > cube-array arrays keep their 6-slot reserved region. The other slots a pending frame reads: § Slots rewritten while
 > frames are in flight.

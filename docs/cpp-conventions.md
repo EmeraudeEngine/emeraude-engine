@@ -463,7 +463,7 @@ unlocked access at compile time. Base `docs/subsystems/source-tree/26-thread-saf
   `forEachComponent()`'s callback still under the lock: it must not call the entity's component API), `Camera`,
   `AVConsole::AbstractVirtualDevice` (its two-device locks a `Base::MutexPairLock`; a device connecting to itself is
   refused — it locked its own mutex twice), `AVConsole::Manager` (its `*NoLock` helpers `EMEN_REQUIRES`),
-  `Editor::Manager`, `GeometryDeduplicator`, `BindlessTextureSet`, `CloudSet`, `LightSet` (the set accessors
+  `Editor::Manager`, `GeometryDeduplicator`, `BindlessTextureSet`, `MediumVolumeSet`, `LightSet` (the set accessors
   `EMEN_REQUIRES`, the mutex accessor `EMEN_RETURN_CAPABILITY`; every caller already held it), `PhysicsRecorder`. Cost
   of the non-recursive dispatch, interleaved A/B (8 pairs, `balls-of-steel`'s logic cycle): +0.9 % median, inside the
   noise (±4 %); a first NON-interleaved comparison said +2.5 %: machine drift. Not exercised at run time: the automatic

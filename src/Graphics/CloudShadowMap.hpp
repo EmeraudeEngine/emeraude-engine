@@ -39,9 +39,28 @@
 #include "Graphics/IndirectPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
-#include "Graphics/Effects/Shared/CloudVolumeGLSL.hpp"
+#include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
+#include "Graphics/EffectSlot.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
 #include "Math/Matrix.hpp"
+#include "Vulkan/DescriptorSet.hpp"
+#include "Vulkan/UniformBufferObject.hpp"
+
+/* Forward declarations. */
+namespace EmEn
+{
+	namespace Graphics
+	{
+		class Renderer;
+	}
+
+	namespace Vulkan
+	{
+		class CommandBuffer;
+		class GraphicsPipeline;
+		class PipelineLayout;
+	}
+}
 
 namespace EmEn::Graphics
 {
@@ -58,7 +77,7 @@ namespace EmEn::Graphics
 	 * for a frame. Depths are measured from the camera's plane, so a half float carries them.
 	 * @note Recorded by the Renderer BEFORE the scene pass, on the frame's command buffer; the render
 	 * pass dependencies of its IntermediateRenderTarget order it against the previous frame's reads and
-	 * make it visible to this frame's fragment shaders. Owned by the scene's Scenes::CloudSet.
+	 * make it visible to this frame's fragment shaders. Owned by the scene's Scenes::MediumVolumeSet.
 	 * @note Stage 2 lot 1 (owner decision, 2026-09-24): the lit MATERIALS read it. The volumetric
 	 * scattering, the clouds among themselves and the ray-traced lanes do not yet.
 	 * @extends EmEn::Graphics::IndirectPostProcessEffect For the fullscreen-pass helpers only: this is a
@@ -73,7 +92,7 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief The least distance along the light, either side of the camera's plane, clouds are looked for, in metres.
-			 * @note The range actually used encloses every cloud (Scenes::CloudSet::recordShadowMap()): a fixed 2000 m
+			 * @note The range actually used encloses every cloud (Scenes::MediumVolumeSet::recordShadowMap()): a fixed 2000 m
 			 * lost the shadow of a cloud 1500 m up as soon as the sun dropped below ~45° (4.4 km along the light at 20°).
 			 */
 			static constexpr auto MinimumDepthRange{2000.0F};
@@ -91,7 +110,7 @@ namespace EmEn::Graphics
 				/** @brief x = depth range either side of the camera plane (m), y = step count. */
 				std::array< float, 4 > parameters{};
 				/** @brief The clouds. */
-				std::array< CloudBlock, MaxCloudVolumes > clouds{};
+				std::array< MediumVolumeBlock, MaxCloudVolumes > clouds{};
 			};
 
 			static_assert(sizeof(ShadowBlock) == 64 + (2 * 16) + (MaxCloudVolumes * 112), "ShadowBlock must match the GLSL std140 block !");
@@ -145,7 +164,7 @@ namespace EmEn::Graphics
 			 * @param depthRange How far along the light, either side of the camera's plane, clouds are looked for, in metres.
 			 * @return bool
 			 */
-			bool record (const Vulkan::CommandBuffer & commandBuffer, const std::array< CloudBlock, MaxCloudVolumes > & clouds, uint32_t cloudCount, const Base::Math::Matrix< 4, float > & worldToMap, float depthRange) noexcept;
+			bool record (const Vulkan::CommandBuffer & commandBuffer, const std::array< MediumVolumeBlock, MaxCloudVolumes > & clouds, uint32_t cloudCount, const Base::Math::Matrix< 4, float > & worldToMap, float depthRange) noexcept;
 
 			/**
 			 * @brief Sets the side of the map, in metres (the automatic coverage follows the clouds).

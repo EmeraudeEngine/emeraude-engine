@@ -902,12 +902,12 @@ only way to see one, since the fallback is silent by design (a trace would be on
 per frame).
 
 - Slot names are `EffectSlot`'s own (`IndirectDiffuse`, `Reflections`, `AmbientOcclusion`,
-  `ContactShadows`, `Fog`, `WaterVolume`, `VolumetricLight`, `Clouds`, `TemporalAA`, `LensFlare`, `Custom`); effect
+  `ContactShadows`, `Fog`, `WaterVolume`, `VolumetricLight`, `LocalMedia`, `TemporalAA`, `LensFlare`, `Custom`); effect
   names are the labels `listEffects()` prints (`RTGIEffect`, `SSGIEffect`, …).
-- `Clouds` (Sep 2026) is SCENE-DRIVEN: its `VolumetricCloudsEffect` appears the first frame the scene
-  holds a `Component::CloudVolume` — no application adds it. `disable(Clouds)` / `select(Clouds,
-  VolumetricCloudsEffect)` work like any slot. ⚠️ Listed is not drawn: the pass traces a census
-  (`Clouds drawn: N of M (…)`) in the LOG when it changes; judge its look at a pinned exposure
+- `LocalMedia` (`Clouds` until 2026-12-25) is SCENE-DRIVEN: its `VolumetricMediaEffect` appears the first frame the
+  scene holds a medium volume (`Component::CloudVolume`) — no application adds it. `disable(LocalMedia)` /
+  `select(LocalMedia, VolumetricMediaEffect)` work like any slot. ⚠️ Listed is not drawn: the pass traces a census
+  (`Clouds ready: N of M (…)`) in the LOG when it changes; judge its look at a pinned exposure
   (`Camera.setExposure(...)`).
 - `WaterVolume` (Nov 2026) is SCENE-DRIVEN too: its `WaterVolumeEffect` appears the first frame the scene's sea
   declares its water (`Scenes::SeaLevelInterface::waterMedium()`). ⚠️ Listed is not executed: above the sea the

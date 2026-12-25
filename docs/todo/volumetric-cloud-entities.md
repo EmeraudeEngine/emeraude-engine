@@ -24,7 +24,7 @@ tags: [participating-medium, shaders, procedural, voxels]
 >   drawn cloud. No world-space voxel clipmap.
 > - **Crossing a cloud is a realistic WHITE-OUT**: a dense, opaque interior.
 > - **Scaling a cloud KEEPS ITS LOOK**: the extinction follows the cloud's height.
-> - **The pass is a post-process effect in its own slot** (`EffectSlot::Clouds`, before `Fog`).
+> - **The pass is a post-process effect in its own slot** (`EffectSlot::LocalMedia`, before `Fog`).
 > - **It is automatic**: placing a cloud is enough; the stack files the pass when the scene holds one.
 > - **The clouds' shadows on the world are STAGE 2**, measured on their own. Within it (2026-09-24):
 >   the shadow term is **carried by the light** (matrix + bindless slot in the directional light's
@@ -39,14 +39,14 @@ The owner wants to fly among clouds in `forest`, some of them just above the tre
 
 ## Stage 1 — DELIVERED 2026-09-24 (committed in 59f94bbc7)
 
-The whole of it is described in `src/Graphics/AGENTS.md` § VolumetricClouds and
+The whole of it is described in `src/Graphics/AGENTS.md` § VolumetricMedia and
 `src/Scenes/AGENTS.md` § Available Components; the traps met are in `docs/caution-points.md`
 (a 3D image uploaded one slice; a late-filed post-process occupant was never created).
 
 - `Graphics::CloudShapeResource` (dome + budding puffs, R8G8 density + skip distance, full mips),
-  `Scenes::Component::CloudVolume`, `Scenes::CloudSet`, `AbstractEntity::CloudVolumeCreated/Destroyed`,
-  `PostProcessStack::syncSceneEffects()`, `IndirectPostProcessEffect::requiresCloudVolumes()`,
-  `FrameContext::clouds`, the `VolumetricClouds` effect, `Toolkit::generateCloud()`, the 3D bucket
+  `Scenes::Component::CloudVolume`, `Scenes::MediumVolumeSet`, `AbstractEntity::CloudVolumeCreated/Destroyed`,
+  `PostProcessStack::syncSceneEffects()`, `IndirectPostProcessEffect::requiresMediumVolumes()`,
+  `FrameContext::clouds`, the `VolumetricMedia` effect, `Toolkit::generateCloud()`, the 3D bucket
   of `BindlessTextureSet`, the `Core/Graphics/PostProcessing/Clouds/*` keys; emeraude-base
   `Algorithms::WorleyNoise` (+ tests).
 - `forest`: seven hero clouds, `clouds=false` = none.
@@ -62,12 +62,12 @@ Described in `src/Graphics/AGENTS.md` § *The clouds' shadow on the world*, `src
 
 - `Graphics::CloudShadowMap` (Beer shadow map, Hillaire 2016: front depth / mean extinction / total
   optical depth, RGBA16F, 1024² over 1024 m, 48 union-march steps at shape mip 1), owned by
-  `Scenes::CloudSet`, recorded before the scene pass; `DirectionalLight::updateCloudShadow()` (frame
+  `Scenes::MediumVolumeSet`, recorded before the scene pass; `DirectionalLight::updateCloudShadow()` (frame
   snapped to the texel grid) called for the main sun by `Scene::updateCloudShadows()`; the lookup is a
   uniform branch in every PBR directional variant (no new pass type — signalled to the owner);
-  `Effects/Shared/CloudVolumeGLSL.hpp` = the ONE cloud description both passes read;
+  `Effects/Shared/MediumVolumeGLSL.hpp` = the ONE cloud description both passes read;
   `Clouds/ShadowsEnabled|ShadowResolution|ShadowCoverage`.
-- **The map sizes itself on the clouds (2026-09-25, owner: automatic)**: side = `CloudSet::AutomaticCoverageFactor`
+- **The map sizes itself on the clouds (2026-09-25, owner: automatic)**: side = `MediumVolumeSet::AutomaticCoverageFactor`
   (8) × the drawn clouds' mean horizontal width, never below `ShadowCoverage` (now the FLOOR, 1024 m — `forest`
   stays at 1024 m, 1024 px, by construction), re-evaluated when the drawn count changes (never per frame: a
   breathing texel crawls). The range searched along the light encloses every cloud each frame, never below
@@ -118,7 +118,7 @@ Described in `src/Graphics/AGENTS.md` § *The clouds' shadow on the world*, `src
   visible over 15 m. The look is `Look::opticalThickness` (vertical τ), never a density in 1/m.
 - ⚠️⚠️ **Judge the clouds at a PINNED exposure**: an auto-exposed `forest` frame puts them in the
   tone mapper's shoulder (247/255 top and base alike).
-- ⚠️ **A silent pass cannot be debugged**: read the census line (`Clouds drawn: N of M (...)`); no
+- ⚠️ **A silent pass cannot be debugged**: read the census line (`Clouds ready: N of M (...)`); no
   line means `execute()` never ran.
 - ⚠️⚠️ **A low-sun cloud shadow is a long band with straight, parallel sides** — the geometry (a
   29° sun stretches it ×2 along its horizontal direction), not a clipped map. Measure the direction of

@@ -1215,7 +1215,7 @@ namespace EmEn
 			constexpr auto GraphicsPPLightGlintsEnabledKey{"Core/Graphics/PostProcessing/LightGlints/Enabled"};
 			constexpr auto DefaultGraphicsPPLightGlintsEnabled{true};
 
-			/* Volumetric clouds (Graphics::Effects::Atmosphere::VolumetricClouds, Sep 2026) — the pass that
+			/* Volumetric clouds (Graphics::Effects::Atmosphere::VolumetricMedia, Sep 2026) — the pass that
 			 * draws the scene's Scenes::Component::CloudVolume entities. A SCENE-DRIVEN effect: the stack
 			 * files it the first frame the scene holds a cloud (PostProcessStack::syncSceneEffects()), an
 			 * application never adds it. 'Enabled' = false declines that filing for the session. The look
@@ -1254,7 +1254,7 @@ namespace EmEn
 			constexpr auto GraphicsPPCloudsShadowResolutionKey{"Core/Graphics/PostProcessing/Clouds/ShadowResolution"};
 			constexpr auto DefaultGraphicsPPCloudsShadowResolution{1024U};
 			/* The LEAST side of the map, in metres: beyond it the clouds cast no shadow. The map sizes itself on the
-			 * clouds (Scenes::CloudSet::AutomaticCoverageFactor times their mean width) and never goes below this. */
+			 * clouds (Scenes::MediumVolumeSet::AutomaticCoverageFactor times their mean width) and never goes below this. */
 			constexpr auto GraphicsPPCloudsShadowCoverageKey{"Core/Graphics/PostProcessing/Clouds/ShadowCoverage"};
 			constexpr auto DefaultGraphicsPPCloudsShadowCoverage{1024.0F};
 

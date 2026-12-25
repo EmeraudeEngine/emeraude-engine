@@ -37,13 +37,12 @@
 #include <string>
 
 /* Local inclusions for inheritances. */
-#include "Abstract.hpp"
+#include "AbstractMediumVolume.hpp"
 #include "ObserverTrait.hpp"
 
 /* Local inclusions for usages. */
 #include "Constants.hpp"
 #include "Hash/FNV1a.hpp"
-#include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 
@@ -57,8 +56,8 @@ namespace EmEn
 
 	namespace Scenes
 	{
+		class AbstractEntity;
 		class BindlessTextureSet;
-		class Scene;
 	}
 }
 
@@ -69,21 +68,18 @@ namespace EmEn::Scenes::Component
 	 * @note The entity IS the cloud's frame: its position is the centre of the cloud box, its
 	 * orientation turns it and its scale stretches it — so a cloud is placed, turned and resized like
 	 * any other entity (Toolkit, JSON scene, console, the editor gizmo). The renderer
-	 * (Graphics::Effects::Atmosphere::VolumetricClouds) reads that frame from the PUBLISHED entity
+	 * (Graphics::Effects::Atmosphere::VolumetricMedia) reads that frame from the PUBLISHED entity
 	 * state every frame, and follows it.
 	 * @note ⚠️ Owner decision (2026-09-24): scaling a cloud KEEPS ITS LOOK. The look is dimensionless —
 	 * @ref Look::opticalThickness is the VERTICAL optical depth τ of the cloud at full density — and
 	 * the renderer derives the extinction from the cloud's current world height (σt = τ / height).
 	 * A physical density would have turned a shrunk cumulus into mist (a real cumulus is ~0.05 m⁻¹,
 	 * opaque over a kilometre and barely there over 15 m).
-	 * @note ⚠️ A cloud is NOT SOLID. Its render box drives the culling and, by default, the collision
-	 * model too (@ref localBoundingBox() follows @ref renderBoundingBox()); the entity carrying it
-	 * must be made non-collidable (`AbstractEntity::setCollidable(false)`), which keeps the bounding
-	 * primitives the editor picks on. Toolkit::generateCloud() does it.
-	 * @extends EmEn::Scenes::Component::Abstract The base class for each entity component.
+	 * @note ⚠️ A cloud is NOT SOLID (see AbstractMediumVolume): Toolkit::generateCloud() makes its entity non-collidable.
+	 * @extends EmEn::Scenes::Component::AbstractMediumVolume The common level of the media placed in the world.
 	 * @extends EmEn::Base::ObserverTrait Waits for the shape to finish loading before registering it.
 	 */
-	class EMEN_API CloudVolume final : public Abstract, public Base::ObserverTrait
+	class EMEN_API CloudVolume final : public AbstractMediumVolume, public Base::ObserverTrait
 	{
 		public:
 
@@ -134,8 +130,6 @@ namespace EmEn::Scenes::Component
 			struct EMEN_API RenderState
 			{
 				Look look;
-				/** @brief The half extents of the unscaled cloud box, in metres. */
-				Base::Math::Vector< 3, float > halfExtents;
 			};
 
 			/**
@@ -219,31 +213,8 @@ namespace EmEn::Scenes::Component
 				return getClassUID();
 			}
 
-			/** @copydoc EmEn::Scenes::Component::Abstract::renderBoundingBox() const */
-			[[nodiscard]]
-			const Base::Math::Space3D::AACuboid< float > &
-			renderBoundingBox () const noexcept override
-			{
-				return m_boundingBox;
-			}
-
-			/** @copydoc EmEn::Scenes::Component::Abstract::move() */
-			void
-			move (const Base::Math::CartesianFrame< float > & /*worldCoordinates*/) noexcept override
-			{
-				/* NOTE: Nothing to follow here: the renderer reads the entity's published frame. */
-			}
-
 			/** @copydoc EmEn::Scenes::Component::Abstract::processLogics() */
 			void processLogics (const Scene & scene) noexcept override;
-
-			/** @copydoc EmEn::Scenes::Component::Abstract::shouldBeRemoved() */
-			[[nodiscard]]
-			bool
-			shouldBeRemoved () const noexcept override
-			{
-				return false;
-			}
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::publishStateForRendering() */
 			void publishStateForRendering (uint32_t writeStateIndex) noexcept override;
@@ -306,40 +277,22 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
-			 * @brief Returns the half extents of the unscaled cloud box, in metres.
-			 * @return const Base::Math::Vector< 3, float > &
+			 * @copydoc EmEn::Scenes::Component::AbstractMediumVolume::createOnHardware()
+			 * @note Registers the shape in the scene's bindless 3D array, now or once loaded.
 			 */
-			[[nodiscard]]
-			const Base::Math::Vector< 3, float > &
-			halfExtents () const noexcept
-			{
-				return m_halfExtents;
-			}
+			void createOnHardware (Scene & scene) noexcept override;
 
 			/**
-			 * @brief Joins a scene: registers the shape in its bindless 3D array, now or once loaded.
-			 * @note Called by Scenes::CloudSet::add().
-			 * @param scene A reference to the scene.
+			 * @copydoc EmEn::Scenes::Component::AbstractMediumVolume::destroyFromHardware()
+			 * @note Called by the destructor too.
 			 */
-			void createOnHardware (Scene & scene) noexcept;
-
-			/**
-			 * @brief Leaves the scene: frees the bindless slot.
-			 * @note Called by Scenes::CloudSet::remove() and by the destructor.
-			 */
-			void destroyFromHardware () noexcept;
+			void destroyFromHardware () noexcept override;
 
 		private:
 
 			/** @copydoc EmEn::Base::ObserverTrait::onNotification() */
 			[[nodiscard]]
 			bool onNotification (const Base::ObservableTrait * observable, int notificationCode, const Base::Any & data) noexcept override;
-
-			/** @copydoc EmEn::Scenes::Component::Abstract::onSuspend() */
-			void onSuspend () noexcept override { }
-
-			/** @copydoc EmEn::Scenes::Component::Abstract::onWakeup() */
-			void onWakeup () noexcept override { }
 
 			/** @copydoc EmEn::Animations::AnimatableInterface::playAnimation() */
 			bool playAnimation (uint8_t animationID, const Base::Variant & value, size_t cycle) noexcept override;
@@ -352,8 +305,6 @@ namespace EmEn::Scenes::Component
 			std::shared_ptr< Graphics::CloudShapeResource > m_shape;
 			BindlessTextureSet * m_bindlessTextureSet{nullptr};
 			Look m_look;
-			Base::Math::Vector< 3, float > m_halfExtents;
-			Base::Math::Space3D::AACuboid< float > m_boundingBox;
 			std::array< RenderState, RenderStateSlotCount > m_renderStates{};
 			std::atomic< uint32_t > m_shapeBindlessIndex{NoShapeIndex};
 	};

@@ -182,7 +182,7 @@ namespace EmEn::Graphics::Effects::Camera
 				float occlusionRadiusX;
 				float occlusionRadiusY;
 				/* 1 when the clouds' view transmittance is bound at binding 2 (the cloud transmittance pairing). */
-				float cloudTransmittanceEnabled;
+				float mediaTransmittanceEnabled;
 			};
 
 			/**
@@ -265,22 +265,22 @@ namespace EmEn::Graphics::Effects::Camera
 			}
 
 			/**
-			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::consumesCloudTransmittance()
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::consumesMediaTransmittance()
 			 * @note The sun probe counts the taps that read the sky; behind a cloud a tap is only worth
 			 * the cloud's transmittance, so a cloud over the sun dims its ghosts as it covers it.
 			 */
 			[[nodiscard]]
 			bool
-			consumesCloudTransmittance () const noexcept override
+			consumesMediaTransmittance () const noexcept override
 			{
 				return true;
 			}
 
-			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setCloudTransmittanceSource() */
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setMediaTransmittanceSource() */
 			void
-			setCloudTransmittanceSource (const Vulkan::TextureInterface * texture) noexcept override
+			setMediaTransmittanceSource (const Vulkan::TextureInterface * texture) noexcept override
 			{
-				m_cloudTransmittance = texture;
+				m_mediaTransmittance = texture;
 			}
 
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresDepth()
@@ -317,7 +317,7 @@ namespace EmEn::Graphics::Effects::Camera
 
 			Parameters m_parameters;
 			/* The clouds' view transmittance for THIS frame, or nullptr (set every frame by the stack). */
-			const Vulkan::TextureInterface * m_cloudTransmittance{nullptr};
+			const Vulkan::TextureInterface * m_mediaTransmittance{nullptr};
 			/* Intermediate render targets (half resolution). */
 			IntermediateRenderTarget m_sourceTarget;
 			IntermediateRenderTarget m_ghostTarget;

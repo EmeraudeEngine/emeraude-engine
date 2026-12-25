@@ -2128,7 +2128,7 @@ write none: both shone straight through a cloud in front of the sun. The cloud p
 per-pixel view transmittance and both multiply by it (`src/Graphics/AGENTS.md` § *The light shafts and
 the lens flare see the clouds*). ⚠️ Any FUTURE effect that decides visibility from the depth buffer
 (a sun-disc bloom, a sky-occlusion mask) inherits the same blindness: consume the transmittance
-through `consumesCloudTransmittance()`, never re-derive a mask from the depth alone.
+through `consumesMediaTransmittance()`, never re-derive a mask from the depth alone.
 
 ### Fixed: the grab pass was recreated IN PLACE while frames still used it (Sep 2026)
 
@@ -3024,7 +3024,7 @@ owner also reported the clouds "sliding" as the camera moved. That was NOT this 
 survived this fix, and its cause is the next section.
 
 Eight sites held the threshold, all fixed the same day:
-- `VolumetricClouds` (the march end);
+- `VolumetricMedia` (the march end);
 - `AtmosphericFog` and `VolumetricScattering` (`isSky`: a far mountain got the SKY's fictive fog
   length, or none at all with sky fog off);
 - `LensFlare` (0.99999: the sun showed through every mountain past 8.9 km);
@@ -3064,7 +3064,7 @@ shift of each region compared with a pure-rotation model. The terrain moved **1.
 model; the clouds moved **1.46-1.71×**, identically on all 6 steps. A pure rotation moves near and
 far alike, so that ratio is a defect, not parallax.
 
-**Cause:** `VolumetricClouds` built its rays as `normalize((invVP * (ndc, 1, 1)).xyz / w -
+**Cause:** `VolumetricMedia` built its rays as `normalize((invVP * (ndc, 1, 1)).xyz / w -
 cameraPosition)`, with `invVP` the float inverse of the full view-projection. That inverse carries a
 translation of kilometres into a projection with near/far ≈ 1e5. The far point's `w` (1/far) is the
 difference of two ±1/near terms, and the coefficient rounding distorts the whole screen smoothly —
@@ -3750,6 +3750,7 @@ must be polled from the FIRST frame: sampled at 30 s, this one looked like a "pr
 ### Fixed: a post-process occupant filed AFTER the stack's creation was never created (Sep 2026)
 
 **Symptom:** the scene-driven cloud pass was listed by `getStatus()` as `Clouds: VolumetricCloudsEffect`
+(`LocalMedia: VolumetricMediaEffect` since 2026-12-25)
 — selected, effective — and drew nothing, with no error and no VUID, for three launches.
 
 **Cause:** `PostProcessStack::addEffect()` files an effect ENABLED (every effect is enabled at

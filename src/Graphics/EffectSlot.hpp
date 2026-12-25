@@ -27,7 +27,6 @@
 #pragma once
 
 /* STL inclusions. */
-#include <cstddef>
 #include <cstdint>
 
 namespace EmEn::Graphics
@@ -126,7 +125,7 @@ namespace EmEn::Graphics
 		AerialPerspective,
 
 		/**
-		 * @brief Volumetric clouds placed in the world (VolumetricClouds, Sep 2026).
+		 * @brief The participating media placed in the world as entities: the volumetric clouds (VolumetricMedia, Sep 2026).
 		 * @note A SCENE-DRIVEN slot: its occupant is filed and materialized by
 		 * `PostProcessStack::syncSceneEffects()` the frame the scene holds its first
 		 * `Component::CloudVolume` — an application never adds it, and a scene without clouds pays
@@ -138,7 +137,7 @@ namespace EmEn::Graphics
 		 * volume before a depth-driven fog (a cloud in front of a distant mountain is fogged as the
 		 * mountain is).
 		 */
-		Clouds,
+		LocalMedia,
 
 		/**
 		 * @brief Light shafts (VolumetricLight).
@@ -383,7 +382,7 @@ namespace EmEn::Graphics
 			case EffectSlot::Reflections :
 			case EffectSlot::AmbientOcclusion :
 			case EffectSlot::AerialPerspective :
-			case EffectSlot::Clouds :
+			case EffectSlot::LocalMedia :
 			case EffectSlot::VolumetricLight :
 			case EffectSlot::Fog :
 			case EffectSlot::WaterVolume :
@@ -431,7 +430,7 @@ namespace EmEn::Graphics
 			case EffectSlot::Reflections : return "Reflections";
 			case EffectSlot::ContactShadows : return "ContactShadows";
 			case EffectSlot::AerialPerspective : return "AerialPerspective";
-			case EffectSlot::Clouds : return "Clouds";
+			case EffectSlot::LocalMedia : return "LocalMedia";
 			case EffectSlot::Fog : return "Fog";
 			case EffectSlot::WaterVolume : return "WaterVolume";
 			case EffectSlot::VolumetricLight : return "VolumetricLight";

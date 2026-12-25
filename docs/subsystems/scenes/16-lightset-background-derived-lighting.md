@@ -68,7 +68,7 @@ render thread the moment a barrel exploded):
   outlives its removal; for what does not change with the frame: its shadow map, its cascade count), `enabled`,
   `direction`, `chromaticity`, `intensity` (lux), taken from the light's OWN publication of that slot
   (`publishedEmission()`, `publishedEnabled()`). The render thread reads `publishedMainLight(readStateIndex)`.
-  - **Every effect that needs "the sun" reads that record**, with `frameView.readStateIndex()`: VolumetricClouds,
+  - **Every effect that needs "the sun" reads that record**, with `frameView.readStateIndex()`: VolumetricMedia,
     VolumetricLight, VolumetricScattering, AtmosphericFog, LensFlare, WaterVolume (the entering light, the shafts'
     admission and their binding), SSContactShadows, RTContactShadows, and `Scene::recordCloudShadowMap()`. The
     chain's gate reads the same record: `PostProcessStack::FrameCapabilities::mainLight`, filled by the renderer
@@ -106,7 +106,7 @@ render thread the moment a barrel exploded):
     the race was never reported on Linux: the proof of its absence is macOS's.
   - ⚠️ `shadowBias()`, `usesCSM()`, `cascadeCount()` and the shadow map pointer are still asked of the light
     object held by the record: settings made at construction or from the main thread, not frame state.
-- **The cascades an effect marches are the FRAME's** (2026-11-28). `VolumetricClouds`, `VolumetricScattering` and
+- **The cascades an effect marches are the FRAME's** (2026-11-28). `VolumetricMedia`, `VolumetricScattering` and
   `WaterVolume` (the shafts) copy the sun's cascade matrices and split distances into their own block while a frame
   is recorded; they asked `ViewMatricesCascadedUBO::cascadeViewProjectionMatrix(cascade)` and
   `splitDistance(cascade)`, which answer the LOGIC state the logic thread refits every tick

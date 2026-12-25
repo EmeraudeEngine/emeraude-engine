@@ -58,7 +58,7 @@ namespace EmEn::Graphics
 
 namespace EmEn::Scenes
 {
-	class CloudSet;
+	class MediumVolumeSet;
 	class LightSet;
 }
 
@@ -432,7 +432,7 @@ namespace EmEn::Graphics
 			/**
 			 * @brief What a frame offers the occupants of a slot: the facts that DISCRIMINATE BETWEEN SIBLINGS, the
 			 * ones canOccupantRun() tests against what an effect declares (requiresRayTracing(), requiresLightSet(),
-			 * requiresCloudVolumes()).
+			 * requiresMediumVolumes()).
 			 * @note A VALUE, made where the facts are known, never re-derived by the readers:
 			 * - at the START of a frame by the renderer, for the selection (syncSlotSelection()) and the
 			 *   indirect-diffuse answer (hasEnabledIndirectDiffuseProvider()) — rayTracing then says "the session can
@@ -446,7 +446,7 @@ namespace EmEn::Graphics
 				/** @brief The scene's light set, nullptr when there is none. */
 				const Scenes::LightSet * lightSet{nullptr};
 				/** @brief The scene's clouds, nullptr when it holds none. */
-				const Scenes::CloudSet * clouds{nullptr};
+				const Scenes::MediumVolumeSet * clouds{nullptr};
 				/** @brief Whether a ray-traced effect can run. */
 				bool rayTracing{false};
 				/** @brief Whether the frame's render state slot holds a main directional light
@@ -495,7 +495,7 @@ namespace EmEn::Graphics
 			 * @note The scene counterpart of syncCameraEffects(): some effects are not an authoring
 			 * choice but a consequence of what the scene holds. Two today:
 			 * - the cloud pass: the first frame the scene holds a Component::CloudVolume, a
-			 *   Graphics::Effects::Atmosphere::VolumetricClouds is filed into EffectSlot::Clouds (owner decision,
+			 *   Graphics::Effects::Atmosphere::VolumetricMedia is filed into EffectSlot::LocalMedia (owner decision,
 			 *   2026-09-24: "placing a cloud is enough");
 			 * - the aerial perspective: the first frame the scene's background is a physical sky
 			 *   (Renderable::DynamicSkyResource) whose frame was submitted, a
@@ -511,7 +511,7 @@ namespace EmEn::Graphics
 			 *   EffectSlot::WaterVolume (owner decision, 2026-11-23: a sea that declares its water is enough).
 			 * syncSlotSelection() materializes the newcomer.
 			 * @note Only the ARRIVAL is handled. Once filed an occupant stays resident: the cloud pass's gate
-			 * (IndirectPostProcessEffect::requiresCloudVolumes()) keeps it out of the frame while the scene holds
+			 * (IndirectPostProcessEffect::requiresMediumVolumes()) keeps it out of the frame while the scene holds
 			 * no cloud; the aerial perspective passes the chain colour through on a frame without a submitted
 			 * atmosphere, the stars draw nothing on a frame without a star field, the glints nothing without a lit
 			 * source, the water volume passes the chain colour through while the near plane stands clear of the water. An
@@ -533,7 +533,7 @@ namespace EmEn::Graphics
 			 * occupant brings its G-buffer requirements).
 			 */
 			[[nodiscard]]
-			bool syncSceneEffects (const Scenes::CloudSet * clouds, bool physicalSky, bool starField, bool lightGlints, bool declaredWater, Renderer & renderer) noexcept;
+			bool syncSceneEffects (const Scenes::MediumVolumeSet * clouds, bool physicalSky, bool starField, bool lightGlints, bool declaredWater, Renderer & renderer) noexcept;
 
 			/**
 			 * @brief Removes an effect from the chain.
@@ -580,7 +580,7 @@ namespace EmEn::Graphics
 			 * so a consumer never reads a transmittance nobody wrote this frame.
 			 * @param clouds The scene's clouds, or nullptr.
 			 */
-			void syncSlotPairings (const Scenes::CloudSet * clouds) const noexcept;
+			void syncSlotPairings (const Scenes::MediumVolumeSet * clouds) const noexcept;
 
 			/**
 			 * @brief Returns the camera-materialized tone mapping effect, or nullptr.
@@ -842,7 +842,7 @@ namespace EmEn::Graphics
 			 * @return bool Whether it was filed.
 			 */
 			[[nodiscard]]
-			bool fileCloudEffect (Renderer & renderer) noexcept;
+			bool fileLocalMediaEffect (Renderer & renderer) noexcept;
 
 			/**
 			 * @brief Files the aerial perspective, unless the application filed its own or the settings decline it.
@@ -974,7 +974,7 @@ namespace EmEn::Graphics
 			std::vector< std::shared_ptr< IndirectPostProcessEffect > > m_bypassedMultiOccupants;
 			/* The scene-driven cloud pass was considered (filed, or declined by the settings): the
 			 * decision is taken once, on the first frame the scene holds a cloud. RENDER THREAD. */
-			bool m_cloudEffectResolved{false};
+			bool m_localMediaEffectResolved{false};
 			bool m_aerialPerspectiveResolved{false};
 			bool m_starFieldResolved{false};
 			bool m_lightGlintsResolved{false};

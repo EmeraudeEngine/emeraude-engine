@@ -1,6 +1,6 @@
 ## 12. Post-Processing Effects
 
-### VolumetricClouds — clouds placed as ENTITIES, drawn by a scene-driven pass (Sep 2026)
+### VolumetricMedia — clouds placed as ENTITIES, drawn by a scene-driven pass (Sep 2026)
 
 > [!WARNING]
 > **The distance LOD (2026-09-25)**: past one base step the view step grows to `FarStepScale` (2) base steps and
@@ -24,13 +24,34 @@ is enough), and the clouds' shadows on the world are **stage 2**. Item:
 | Piece | Where | Role |
 |---|---|---|
 | `Graphics::CloudShapeResource` | `CloudShapeResource.hpp/cpp`, container `CloudShapes` | A cumulus grown from `Parameters` (seed, resolution, ratios, puffs, billows, flat base, edge softness) into an `R8G8` 3D texture: **R** density, **G** a conservative distance to the nearest density (the skip channel, in units of `MaxSkipDistance`, rounded DOWN). Deduplicated BY NAME (`resourceName(parameters)`), grown on the thread pool, full mip chain, its own CLAMP sampler. |
-| `Scenes::Component::CloudVolume` | `Scenes/Component/CloudVolume.hpp/cpp` | The cloud: a shape + its box half extents + a dimensionless `Look` (optical thickness, erosion, detail frequency, boiling speed, albedo). Registers the shape in the scene's bindless 3D array once it lands; publishes its look per state slot. |
-| `Scenes::CloudSet` | `Scenes/CloudSet.hpp/cpp`, `Scene::cloudSet()` | The scene's registry, filled from `AbstractEntity::CloudVolumeCreated/Destroyed`. Its emptiness is THE switch of the feature. |
-| `PostProcessStack::syncSceneEffects()` | `PostProcessStack.cpp` | The scene counterpart of `syncCameraEffects()`: the first frame the set is not empty, it files a `VolumetricClouds` into `EffectSlot::Clouds` (settings-gated by `Clouds/Enabled`). An application that filed its own occupant is left alone. |
-| `VolumetricClouds` | `Effects/Atmosphere/VolumetricClouds.hpp/cpp` | The march. `requiresCloudVolumes()` keeps it out of the frame — and never materialized — while the scene holds no cloud. |
+| `Scenes::Component::CloudVolume` | `Scenes/Component/CloudVolume.hpp/cpp`, on `AbstractMediumVolume.hpp/cpp` | The cloud: a shape + its box half extents + a dimensionless `Look` (optical thickness, erosion, detail frequency, boiling speed, albedo). Registers the shape in the scene's bindless 3D array once it lands; publishes its look per state slot. |
+| `Scenes::MediumVolumeSet` | `Scenes/MediumVolumeSet.hpp/cpp`, `Scene::mediumVolumeSet()` | The scene's registry, filled from `AbstractEntity::CloudVolumeCreated/Destroyed`. Its emptiness is THE switch of the feature. |
+| `PostProcessStack::syncSceneEffects()` | `PostProcessStack.cpp` | The scene counterpart of `syncCameraEffects()`: the first frame the set is not empty, it files a `VolumetricMedia` into `EffectSlot::LocalMedia` (settings-gated by `Clouds/Enabled`). An application that filed its own occupant is left alone. |
+| `VolumetricMedia` | `Effects/Atmosphere/VolumetricMedia.hpp/cpp` | The march. `requiresMediumVolumes()` keeps it out of the frame — and never materialized — while the scene holds no cloud. |
 | `Toolkit::generateCloud()` | `Scenes/Toolkit.hpp` | The authoring entry point: a NON-collidable entity at the cursor + the component, the shape requested by name. |
 
-**The slot:** `EffectSlot::Clouds`, between `VolumetricLight` and `Fog`. A cloud attenuates what lies
+**The names (2026-12-25):** the pass, its slot and the scene's registry took the name of the FAMILY, a cloud being its
+first member (item `fire-and-explosion-volumes`): `VolumetricMedia` (was `VolumetricClouds`), `EffectSlot::LocalMedia`
+(was `Clouds`), `Scenes::MediumVolumeSet` (was `CloudSet`), `Component::AbstractMediumVolume` (the common level:
+the unscaled box, joining and leaving the set; the exact class through `as< CloudVolume >()`) above `Component::CloudVolume`. The settings `Clouds/*`,
+`CloudShapeResource` and `CloudShadowMap` keep theirs: they are about clouds only.
+
+**Which clouds are drawn** — `VolumetricMedia::gatherClouds()`, at most `MaxClouds` (32):
+- the view march keeps the clouds IN VIEW, and past the quota the NEAREST ones. Until 2026-12-25 it kept the first 32
+  registered, off screen or not. The test is the sphere around the oriented box against the four SIDE planes of the
+  view, taken from the same matrix as the shader's rays; never the near plane (the march starts at the eye) nor the
+  far one (a cloud past it is drawn over the sky);
+- the shadow map keeps the nearest ones WITHOUT the view test: the shadow of a cloud behind the camera falls in front
+  of it;
+- under the quota the kept clouds stay in the order of their registration;
+- ⚠️ past the quota a cloud appears or vanishes at once when the nearest set changes: there is no fade. The warning
+  *More than 32 clouds are in view* says when it can happen.
+
+Measured on 2026-12-25 (RTX 3070 Ti, 1280×720, [the run](../../../rundb/2026-12-25-rtx-3070-ti-medium-volume-family-clouds-before-after.md)):
+not one pixel of a cloud or of the sky changed on `forest` and `terrain`; the pass costs 12 to 17 % less on `terrain` (32 clouds, the
+ones out of view no longer tested by every pixel) and the same on `forest` (7 clouds).
+
+**The slot:** `EffectSlot::LocalMedia`, between `VolumetricLight` and `Fog`. A cloud attenuates what lies
 behind it (shafts included), and the atmosphere then attenuates the cloud at the depth of the
 SURFACE behind it — the known approximation of compositing a volume before a depth-driven fog.
 The pass composites `scene · T + L` itself (the VolumetricScattering pattern): no combine snippet.
@@ -78,18 +99,19 @@ of the voxels and read 3-5× smaller than its box (a 6.4 m cloud in a ~25 m box)
   effect ENABLED (every effect is at construction) and `createAll()` covered it only for a stack
   built before the scene starts; `syncSlotSelection()` saw "selected == enabled" and took its
   "nothing changes" early-out forever, and the executor skipped the un-created effect in silence —
-  `getStatus()` listed `Clouds: VolumetricCloudsEffect` while nothing was drawn. The early-out now
+  `getStatus()` listed the slot and its effect while nothing was drawn. The early-out now
   also requires `isCreated()`, so any late-filed occupant is materialized the next frame.
 - ⚠️ **A silent pass cannot be debugged**: the effect traces a CENSUS when it changes —
-  `Clouds drawn: N of M (a without a bindless shape slot yet, b whose shape is not on the GPU, c with
-  a degenerate box)`. No census line at all means `execute()` never ran.
+  `Clouds ready: N of M (a without a bindless shape slot yet, b whose shape is not on the GPU, c with
+  a degenerate box)`. No census line at all means `execute()` never ran. It counts what COULD be drawn, not what is
+  in view (that follows the camera, it would trace all along a flight).
 - ⚠️ The forest demo's AUTO exposure puts the sky and the clouds in the tone mapper's shoulder
   (cloud 247/255 top AND bottom, sky 232): judge the clouds' shading at a PINNED exposure
   (`Camera.setExposure(<entity>, <camera>, 16, 0.01, 100)`, sunny-16), never on the auto-exposed frame.
 
 #### The clouds' shadow on the world — a Beer shadow map carried by the sun (stage 2 lot 1, Sep 2026)
 
-> **The map sizes itself on the clouds (2026-09-25, owner: automatic).** `Scenes::CloudSet::recordShadowMap()`
+> **The map sizes itself on the clouds (2026-09-25, owner: automatic).** `Scenes::MediumVolumeSet::recordShadowMap()`
 > sets its side to `AutomaticCoverageFactor` (8) × the drawn clouds' mean horizontal width, never below
 > `Clouds/ShadowCoverage` (the floor, 1024 m — `forest`'s 70-130 m clouds keep exactly 1024 m), re-evaluated
 > when the number of drawn clouds changes, never per frame (a texel size that breathes makes the shadows
@@ -113,8 +135,8 @@ half shadowed, not black — a single transmittance per texel cannot say that). 
 view march's union rule (every cloud whose interval holds the sample adds its extinction), 48 steps,
 the shape at **mip 1 without the detail erosion** — a shadow is soft, and the wisps a receiver could
 tell apart are not worth a noise fetch per step. The two passes read ONE description of a cloud:
-`Effects/Shared/CloudVolumeGLSL.hpp` holds the std140 `CloudBlock` and its GLSL twin `EmCloud` plus the
-three box helpers (the `EMEN_CSM_SAMPLING_GLSL` technique), and `VolumetricClouds::gatherClouds()` fills
+`Effects/Shared/MediumVolumeGLSL.hpp` holds the std140 `MediumVolumeBlock` and its GLSL twin `EmCloud` plus the
+three box helpers (the `EMEN_CSM_SAMPLING_GLSL` technique), and `VolumetricMedia::gatherClouds()` fills
 the array for both.
 
 **Who does what:**
@@ -123,7 +145,7 @@ the array for both.
 |---|---|---|
 | The map's frame: an orthonormal frame around the propagation direction, centred on the camera and **snapped to the texel grid** (a map sliding by a fraction of a texel re-samples every cloud edge each frame, the shadows crawl); depth measured from the camera's plane, so a half float carries it | logic | `DirectionalLight::updateCloudShadow()`, called by `Scene::updateCloudShadows()` after the CSM update — the MAIN sun only, every other directional light gets `disableCloudShadow()` |
 | The matrix and the slot are published with the light block (triple-buffered state) | logic → render | `DirectionalLight`: `CloudShadowMatrixOffset` 32 / `CloudShadowIndexOffset` 48, one layout, cascaded or not, since 2026-12-24 |
-| The map is created (settings, once), registered in the scene's bindless 2D array, and recorded **before the scene pass**, only on a frame whose PUBLISHED sun block already reads it | render | `CloudSet::recordShadowMap()` via `Scene::recordCloudShadowMap()`, profiler zone `CloudShadowMap`, in both `Renderer::renderFrame*` paths after the TLAS build |
+| The map is created (settings, once), registered in the scene's bindless 2D array, and recorded **before the scene pass**, only on a frame whose PUBLISHED sun block already reads it | render | `MediumVolumeSet::recordShadowMap()` via `Scene::recordCloudShadowMap()`, profiler zone `CloudShadowMap`, in both `Renderer::renderFrame*` paths after the TLAS build |
 | The lookup | GPU | every PBR directional pass (classic and CSM) when bindless is on: one `PositionWorldSpace` varying, a UNIFORM branch on `floatBitsToUint(cloudShadowIndex) != 0xFFFFFFFF`, the transmittance multiplies the radiance (`LightGenerator.PBR.cpp`) |
 
 ⚠️ **No new pass type, on purpose.** The `RenderPassType` variants are precompiled per renderable, so a
@@ -167,9 +189,9 @@ mask, each sky tap of the flare's probe weighted by `T`.
 
 | Piece | Where |
 |---|---|
-| Protocol | `IndirectPostProcessEffect::cloudTransmittanceTexture()` (producer), `consumesCloudTransmittance()` + `setCloudTransmittanceSource()` (consumers) — the shape of the occlusion lane |
-| Wiring | `PostProcessStack::syncSlotPairings(clouds)`, every frame: the enabled `Clouds` occupant → the enabled `VolumetricLight` and `LensFlare` occupants |
-| Order | `EffectSlot::VolumetricLight` moved AFTER `Clouds` (was before): a consumer must run after the producer. `LensFlare` already did (camera phase) |
+| Protocol | `IndirectPostProcessEffect::mediaTransmittanceTexture()` (producer), `consumesMediaTransmittance()` + `setMediaTransmittanceSource()` (consumers) — the shape of the occlusion lane |
+| Wiring | `PostProcessStack::syncSlotPairings(clouds)`, every frame: the enabled `LocalMedia` occupant → the enabled `VolumetricLight` and `LensFlare` occupants |
+| Order | `EffectSlot::VolumetricLight` moved AFTER `LocalMedia` (was before): a consumer must run after the producer. `LensFlare` already did (camera phase) |
 | Fallback | no pairing ⇒ nullptr ⇒ the depth is bound in its place and a push-constant flag keeps the old depth-only test, bit for bit |
 
 ⚠️⚠️ **A consumer must never read a transmittance nobody wrote this frame.** Two rules hold it: the

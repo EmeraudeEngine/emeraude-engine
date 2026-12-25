@@ -26,11 +26,20 @@
 
 #include "CloudVolume.hpp"
 
+/* STL inclusions. */
+#include <cmath>
+#include <cstddef>
+#include <iterator>
+
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/CloudShapeResource.hpp"
+#include "Resources/ResourceTrait.hpp"
 #include "Scenes/BindlessTextureSet.hpp"
+#include "Scenes/Component/AbstractMediumVolume.hpp"
 #include "Scenes/Scene.hpp"
 #include "Tracer.hpp"
+#include "Variant.hpp"
 
 namespace EmEn::Scenes::Component
 {
@@ -46,15 +55,12 @@ namespace EmEn::Scenes::Component
 	}
 
 	CloudVolume::CloudVolume (const std::string & componentName, const AbstractEntity & parentEntity, const std::shared_ptr< Graphics::CloudShapeResource > & shape, const Vector< 3, float > & halfExtents, const Look & look) noexcept
-		: Abstract{componentName, parentEntity},
+		: AbstractMediumVolume{componentName, parentEntity, halfExtents},
 		m_shape{shape},
-		m_look{look},
-		m_halfExtents{halfExtents}
+		m_look{look}
 	{
-		m_boundingBox.set(m_halfExtents, -m_halfExtents);
-
 		/* Every slot starts valid: the render thread may read one before the first publication. */
-		m_renderStates.fill(RenderState{.look = m_look, .halfExtents = m_halfExtents});
+		m_renderStates.fill(RenderState{.look = m_look});
 	}
 
 	CloudVolume::~CloudVolume ()
@@ -71,7 +77,7 @@ namespace EmEn::Scenes::Component
 	void
 	CloudVolume::publishStateForRendering (uint32_t writeStateIndex) noexcept
 	{
-		m_renderStates[writeStateIndex] = RenderState{.look = m_look, .halfExtents = m_halfExtents};
+		*std::next(m_renderStates.begin(), static_cast< std::ptrdiff_t >(writeStateIndex)) = RenderState{.look = m_look};
 	}
 
 	void
@@ -142,11 +148,11 @@ namespace EmEn::Scenes::Component
 		/* ⚠️ The box was sized from the REQUESTED parameters (the shape was not grown yet); the grown
 		 * one follows the same rule, and a drift here would stretch the voxels. */
 		const auto grown = m_shape->proportions();
-		const auto expected = m_halfExtents / m_halfExtents[X];
+		const auto expected = this->halfExtents() / this->halfExtents()[X];
 
 		if ( std::abs(grown[Y] - expected[Y]) > 1.0e-3F || std::abs(grown[Z] - expected[Z]) > 1.0e-3F )
 		{
-			TraceWarning{TracerTag} << "The cloud '" << this->name() << "' box " << m_halfExtents << " does not follow its shape proportions " << grown << ": the voxels are stretched.";
+			TraceWarning{TracerTag} << "The cloud '" << this->name() << "' box " << this->halfExtents() << " does not follow its shape proportions " << grown << ": the voxels are stretched.";
 		}
 
 		m_shapeBindlessIndex.store(index, std::memory_order_release);

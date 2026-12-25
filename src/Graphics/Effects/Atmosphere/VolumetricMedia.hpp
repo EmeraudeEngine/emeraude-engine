@@ -1,5 +1,5 @@
 /*
- * src/Graphics/Effects/Atmosphere/VolumetricClouds.hpp
+ * src/Graphics/Effects/Atmosphere/VolumetricMedia.hpp
  * This file is part of Emeraude-Engine
  *
  * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -39,9 +40,10 @@
 #include "Graphics/IndirectPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
-#include "Graphics/Effects/Shared/CloudVolumeGLSL.hpp"
+#include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/EffectSlot.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
+#include "Math/Vector.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
 
@@ -50,6 +52,7 @@ namespace EmEn
 {
 	namespace Graphics
 	{
+		class Frustum;
 		class Renderer;
 	}
 
@@ -66,7 +69,7 @@ namespace EmEn
 
 	namespace Scenes
 	{
-		class CloudSet;
+		class MediumVolumeSet;
 	}
 }
 
@@ -77,7 +80,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	 * Scenes::Component::CloudVolume a pixel's view ray crosses.
 	 * @note SCENE-DRIVEN (owner decision, 2026-09-24): an application never adds it. The stack files
 	 * it the first frame the scene holds a cloud (PostProcessStack::syncSceneEffects()), and
-	 * requiresCloudVolumes() keeps it out of the frame — and unallocated — while there is none.
+	 * requiresMediumVolumes() keeps it out of the frame — and unallocated — while there is none.
 	 * @note It composites `scene · T + L` inside its own pass (the VolumetricScattering pattern), so
 	 * it emits no combine snippet. A pixel whose ray crosses no cloud box pays the box tests and
 	 * nothing else.
@@ -103,12 +106,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	 * the ray-traced lanes do not see them.
 	 * @extends EmEn::Graphics::IndirectPostProcessEffect This is a single-pass post-process effect.
 	 */
-	class EMEN_API VolumetricClouds final : public IndirectPostProcessEffect
+	class EMEN_API VolumetricMedia final : public IndirectPostProcessEffect
 	{
 		public:
 
 			/** @brief Class identifier. */
-			static constexpr auto ClassId{"VolumetricCloudsEffect"};
+			static constexpr auto ClassId{"VolumetricMediaEffect"};
 
 			/** @brief The most clouds one frame draws; the others are skipped, with one warning. */
 			static constexpr uint32_t MaxClouds{MaxCloudVolumes};
@@ -124,7 +127,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			EffectSlot
 			slot () const noexcept override
 			{
-				return EffectSlot::Clouds;
+				return EffectSlot::LocalMedia;
 			}
 
 			/** @copydoc EmEn::Graphics::PostProcessEffect::label() */
@@ -170,7 +173,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				 * frame's IBL group in the bindless table as the bits of a uint (BindlessTextureManager::iblSlotBase()). */
 				std::array< float, 4 > ambient{};
 				/** @brief The clouds. */
-				std::array< CloudBlock, MaxClouds > clouds{};
+				std::array< MediumVolumeBlock, MaxClouds > clouds{};
 			};
 
 			static_assert(sizeof(FrameBlock) == 64 + (5 * 16) + (MaxClouds * 112), "FrameBlock must match the GLSL std140 block !");
@@ -178,33 +181,50 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/** @brief Why the clouds of a frame were drawn or not — the census the pass traces. */
 			struct EMEN_API Census
 			{
+				/** @brief The clouds written to the blocks. */
 				uint32_t drawn{0};
+				/** @brief The clouds which could be drawn, before the view and the quota: it does not follow the camera. */
+				uint32_t ready{0};
 				uint32_t withoutShapeSlot{0};
 				uint32_t shapeNotOnGPU{0};
 				uint32_t degenerateBox{0};
+				/** @brief More clouds were in view than the quota holds: the farthest are not drawn. */
 				bool overflow{false};
 			};
 
+			/** @brief Which clouds a gather keeps. */
+			struct EMEN_API Selection
+			{
+				/** @brief The world position the distances are taken from: past the quota, the NEAREST clouds are kept. */
+				Base::Math::Vector< 3, float > viewPosition;
+				/** @brief The frustum of the view, RELATIVE to viewPosition (projection × view rotation), or nullptr to keep the
+				 * clouds out of view too (their shadow falls in it). Its near and far planes are not read: the march
+				 * starts at the eye and draws a cloud past the far plane over the sky. */
+				const Frustum * relativeFrustum{nullptr};
+			};
+
 			/**
-			 * @brief Fills the shader description of every drawable cloud of a scene, from its PUBLISHED state.
+			 * @brief Fills the shader description of the clouds of a scene a frame draws, from their PUBLISHED state.
 			 * @note [RENDER THREAD] The ONE translation of a Scenes::Component::CloudVolume into a
-			 * Graphics::CloudBlock, shared by this pass and Graphics::CloudShadowMap — the "keep the look"
+			 * Graphics::MediumVolumeBlock, shared by this pass and Graphics::CloudShadowMap — the "keep the look"
 			 * extinction (optical thickness over the current world height) is computed here and nowhere else.
 			 * @param clouds A reference to the scene's clouds.
 			 * @param readStateIndex The render state slot latched by the frame.
-			 * @param time The frame time in seconds (the boiling offset).
+			 * @param time The animation time of the frame (the boiling offset).
+			 * @param selection A reference to what the gather keeps. As long as they all fit, the kept clouds stay in the
+			 * order of their registration.
 			 * @param blocks A reference to the blocks to fill.
 			 * @return Census
 			 */
 			[[nodiscard]]
-			static Census gatherClouds (const Scenes::CloudSet & clouds, uint32_t readStateIndex, float time, std::array< CloudBlock, MaxClouds > & blocks) noexcept;
+			static Census gatherClouds (const Scenes::MediumVolumeSet & clouds, uint32_t readStateIndex, std::chrono::nanoseconds time, const Selection & selection, std::array< MediumVolumeBlock, MaxClouds > & blocks) noexcept;
 
 			/**
 			 * @brief Constructs a volumetric clouds effect with the default technique parameters.
 			 * @param renderer A reference to the graphics renderer.
 			 */
 			explicit
-			VolumetricClouds (Renderer & renderer) noexcept
+			VolumetricMedia (Renderer & renderer) noexcept
 				: IndirectPostProcessEffect{renderer}
 			{
 
@@ -217,7 +237,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			 * @param renderer A reference to the graphics renderer.
 			 * @param parameters The technique parameters.
 			 */
-			VolumetricClouds (Renderer & renderer, const Parameters & parameters) noexcept
+			VolumetricMedia (Renderer & renderer, const Parameters & parameters) noexcept
 				: IndirectPostProcessEffect{renderer},
 				m_parameters{parameters}
 			{
@@ -252,21 +272,21 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			/**
-			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::cloudTransmittanceTexture()
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::mediaTransmittanceTexture()
 			 * @note The view transmittance through the clouds, written by the same pass as the colour
 			 * (a second render target, R16F): 1 where no cloud is crossed.
 			 */
 			[[nodiscard]]
 			const Vulkan::TextureInterface *
-			cloudTransmittanceTexture () const noexcept override
+			mediaTransmittanceTexture () const noexcept override
 			{
 				return m_framebuffer != nullptr ? &m_transmittanceTarget : nullptr;
 			}
 
-			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresCloudVolumes() */
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresMediumVolumes() */
 			[[nodiscard]]
 			bool
-			requiresCloudVolumes () const noexcept override
+			requiresMediumVolumes () const noexcept override
 			{
 				return true;
 			}
@@ -338,7 +358,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::shared_ptr< Vulkan::Image > m_detailNoiseImage;
 			std::shared_ptr< Vulkan::ImageView > m_detailNoiseView;
 			std::shared_ptr< Vulkan::Sampler > m_detailNoiseSampler;
-			/* The last census traced: drawn, without a shape slot, shape not on the GPU, degenerate. */
+			/* The last census traced: ready, without a shape slot, shape not on the GPU, degenerate. */
 			std::array< uint32_t, 4 > m_lastCensus{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
 			/* One warning per effect instance, not one per frame. */
 			bool m_tooManyCloudsReported{false};

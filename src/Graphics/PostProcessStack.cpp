@@ -41,7 +41,7 @@
 #include "BlobTrait.hpp"
 #include "Effects/Atmosphere/AerialPerspective.hpp"
 #include "Effects/Atmosphere/StarField.hpp"
-#include "Effects/Atmosphere/VolumetricClouds.hpp"
+#include "Effects/Atmosphere/VolumetricMedia.hpp"
 #include "Effects/Atmosphere/WaterVolume.hpp"
 #include "Effects/Camera/DepthOfField.hpp"
 #include "Effects/Camera/MotionBlur.hpp"
@@ -63,8 +63,8 @@
 #include "IndirectPostProcessEffect.hpp"
 #include "PrimaryServices.hpp"
 #include "Renderer.hpp"
-#include "Scenes/CloudSet.hpp"
 #include "Scenes/Component/Camera.hpp"
+#include "Scenes/MediumVolumeSet.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
 #include "Tracer.hpp"
@@ -602,7 +602,7 @@ namespace EmEn::Graphics
 
 		/* The cloud pass has nothing to draw without a cloud — and, not running, it is never
 		 * materialized: a scene that never holds a cloud never allocates it. */
-		if ( effect.requiresCloudVolumes() && (capabilities.clouds == nullptr || capabilities.clouds->empty()) )
+		if ( effect.requiresMediumVolumes() && (capabilities.clouds == nullptr || capabilities.clouds->empty()) )
 		{
 			return false;
 		}
@@ -820,16 +820,16 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	PostProcessStack::syncSceneEffects (const Scenes::CloudSet * clouds, bool physicalSky, bool starField, bool lightGlints, bool declaredWater, Renderer & renderer) noexcept
+	PostProcessStack::syncSceneEffects (const Scenes::MediumVolumeSet * clouds, bool physicalSky, bool starField, bool lightGlints, bool declaredWater, Renderer & renderer) noexcept
 	{
 		bool changed = false;
 
 		/* Decided once, the first frame the scene holds a cloud. */
-		if ( !m_cloudEffectResolved && clouds != nullptr && !clouds->empty() )
+		if ( !m_localMediaEffectResolved && clouds != nullptr && !clouds->empty() )
 		{
-			m_cloudEffectResolved = true;
+			m_localMediaEffectResolved = true;
 
-			changed = this->fileCloudEffect(renderer);
+			changed = this->fileLocalMediaEffect(renderer);
 		}
 
 		/* Decided once, the first frame the scene's physical sky is submitted. */
@@ -868,10 +868,10 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	PostProcessStack::fileCloudEffect (Renderer & renderer) noexcept
+	PostProcessStack::fileLocalMediaEffect (Renderer & renderer) noexcept
 	{
 		/* An application that filed its own occupant of the concept keeps it. */
-		if ( !m_slots[static_cast< size_t >(EffectSlot::Clouds)].empty() )
+		if ( !m_slots[static_cast< size_t >(EffectSlot::LocalMedia)].empty() )
 		{
 			return false;
 		}
@@ -885,7 +885,7 @@ namespace EmEn::Graphics
 			return false;
 		}
 
-		const Effects::Atmosphere::VolumetricClouds::Parameters parameters{
+		const Effects::Atmosphere::VolumetricMedia::Parameters parameters{
 			.stepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCloudsStepCountKey, DefaultGraphicsPPCloudsStepCount, MinGraphicsPPCloudsStepCount, MaxGraphicsPPCloudsStepCount),
 			.lightStepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCloudsLightStepCountKey, DefaultGraphicsPPCloudsLightStepCount, MinGraphicsPPCloudsLightStepCount, MaxGraphicsPPCloudsLightStepCount),
 			.groundAlbedo = settings.getOrSetDefault< float >(GraphicsPPCloudsGroundAlbedoKey, DefaultGraphicsPPCloudsGroundAlbedo)
@@ -893,7 +893,7 @@ namespace EmEn::Graphics
 
 		/* Filed and SELECTED (addEffect() selects the newcomer); syncSlotSelection() materializes it
 		 * right after, on this thread, like any occupant it has to bring into the chain. */
-		this->addEffect(std::make_shared< Effects::Atmosphere::VolumetricClouds >(renderer, parameters));
+		this->addEffect(std::make_shared< Effects::Atmosphere::VolumetricMedia >(renderer, parameters));
 
 		TraceInfo{ClassId} << "The scene holds volumetric clouds: the cloud pass joins the chain.";
 
@@ -1088,7 +1088,7 @@ namespace EmEn::Graphics
 	}
 
 	void
-	PostProcessStack::syncSlotPairings (const Scenes::CloudSet * clouds) const noexcept
+	PostProcessStack::syncSlotPairings (const Scenes::MediumVolumeSet * clouds) const noexcept
 	{
 		/* ---- The cloud transmittance ----
 		 * The producer is the enabled Clouds occupant; the consumers are the enabled light shafts,
@@ -1097,15 +1097,15 @@ namespace EmEn::Graphics
 		 * PostProcessor::execute()), so the texture handed out is always this frame's. Refreshed
 		 * every frame, and cleared otherwise, like the occlusion lane below. */
 		{
-			const auto producer = this->enabledEffect(EffectSlot::Clouds);
+			const auto producer = this->enabledEffect(EffectSlot::LocalMedia);
 			const bool producing = clouds != nullptr && !clouds->empty() && producer != nullptr && producer->isCreated();
-			const auto * transmittance = producing ? producer->cloudTransmittanceTexture() : nullptr;
+			const auto * transmittance = producing ? producer->mediaTransmittanceTexture() : nullptr;
 
 			for ( const auto slot : {EffectSlot::VolumetricLight, EffectSlot::Stars, EffectSlot::LensFlare} )
 			{
-				if ( const auto consumer = this->enabledEffect(slot); consumer != nullptr && consumer->consumesCloudTransmittance() )
+				if ( const auto consumer = this->enabledEffect(slot); consumer != nullptr && consumer->consumesMediaTransmittance() )
 				{
-					consumer->setCloudTransmittanceSource(consumer->isCreated() ? transmittance : nullptr);
+					consumer->setMediaTransmittanceSource(consumer->isCreated() ? transmittance : nullptr);
 				}
 			}
 		}

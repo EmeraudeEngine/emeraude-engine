@@ -66,8 +66,8 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
 - **One authoring quantity, the luminous power in lumens**: it scales the emission and drives a companion light (the
   beam and its line light, graphics doc 36); the volume is that light's face for the indirect diffuse (§ 42).
 - **Out of the TLAS.** The traced and the screen-space reflections march the media along the reflected ray from the
-  SAME description (the `Effects/Shared/CloudVolumeGLSL.hpp` rule: one file, one layout).
-- **What exists to build on**: `Scenes::Component::CloudVolume`, `Scenes::CloudSet`, `VolumetricClouds` (boxes placed
+  SAME description (the `Effects/Shared/MediumVolumeGLSL.hpp` rule: one file, one layout).
+- **What exists to build on**: `Scenes::Component::CloudVolume`, `Scenes::MediumVolumeSet`, `VolumetricMedia` (boxes placed
   as entities, the union march — it already keeps a base step per hit, so volumes of very different sizes share a
   ray —, the transmittance handed to the shafts and the flare), the scene-driven slots of `EffectSlot`, the 3D bucket
   of the bindless set, the base's Worley noise.
@@ -85,26 +85,28 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
 
 ## What remains
 
-- [ ] **Lot 1, the family — not one pixel of a cloud changes.** Read on 2026-12-24, what it has to do:
-  - `Component::AbstractMediumVolume` takes what a cloud shares with a flame: the unscaled box and its render box,
-    the state published per render slot, joining and leaving the scene's set (`createOnHardware()` /
-    `destroyFromHardware()`: a cloud registers its shape there, a procedural flame has nothing to register), the
-    "not solid" contract. `CloudVolume` keeps its shape and its `Look`;
-  - the entity announces a medium volume the way it announces a light — one notification per concrete class
+- [ ] **Lot 1, the family — not one pixel of a cloud changes.** Written and proven on Linux on 2026-12-25; Windows
+  and macOS remain:
+  - [x] `Component::AbstractMediumVolume` holds what a cloud shares with a flame: the unscaled box and its
+    render box, joining and leaving the scene's set (`createOnHardware()` / `destroyFromHardware()`: a cloud registers
+    its shape there, a procedural flame has nothing to register). `CloudVolume` keeps its shape and its `Look`;
+  - [x] the entity announces a medium volume the way it announces a light — one notification per concrete class
     (`AbstractEntity::linkComponent()` dispatches on the exact class UID) — and the set keeps the family pointer;
-  - `Effects/Shared/CloudVolumeGLSL.hpp` becomes the ONE description of a medium volume, each entry carrying its
-    kind; the Beer shadow map reads the same file (`CloudSet::recordShadowMap()` calls the pass's gather);
-  - ⚠️ the gather has NO culling and no order today (`VolumetricClouds::gatherClouds()`: the first 32 registered are
-    drawn, off screen or not, the others dropped with one warning; `terrain` fills the 32). It gains the visibility
-    test and the nearest-first choice per quota;
-  - the march gets the branch on the kind and the integration of a medium that emits without absorbing — today
-    `if ( sigmaT > 0.0 )` integrates nothing for it — the clouds' path left as it is;
-  - the protocol follows the names: `requiresCloudVolumes()`, `cloudTransmittanceTexture()` and its two consumer
-    hooks (`VolumetricLight`, `LensFlare`, `StarField`), `FrameContext::clouds`, `PostProcessStack::syncSceneEffects()`
-    / `syncSlotPairings()`, `Renderer.cpp`'s `sceneCloudSet()`; about 25 engine files, plus the testbed's `Forest.cpp`
-    and `Terrain.cpp`;
-  - proof: `forest` and `terrain`, time paused, per-pixel comparison before / after, and the pass's cost before /
-    after on the GPU profiler; 0 `VUID-`. Done in a detached worktree: the rename does not compile between its steps.
+  - [x] `Effects/Shared/MediumVolumeGLSL.hpp` is the ONE description of a medium volume; the Beer shadow map reads the
+    same file (`MediumVolumeSet::recordShadowMap()` calls the pass's gather);
+  - [x] the gather keeps the clouds in view, the nearest ones past the quota (graphics doc 13-12 § VolumetricMedia,
+    *Which clouds are drawn*);
+  - [x] the protocol follows the names: `requiresMediumVolumes()`, `mediaTransmittanceTexture()` and its consumer hooks
+    (`VolumetricLight`, `LensFlare`, `StarField`), `Renderer.cpp`'s `sceneMediumVolumeSet()`;
+  - [x] proof on Linux: `forest` and `terrain`, the clouds' noise and the sun frozen, not one pixel of a cloud changed; the
+    pass 12 to 17 % cheaper on `terrain`, the same on `forest`; 0 `VUID-`; past a quota lowered to 8, the nearest clouds
+    are the ones kept (`docs/rundb/2026-12-25-rtx-3070-ti-medium-volume-family-clouds-before-after.md`); the pictures again on
+    top of the perceptual quality factor (`…-medium-volume-family-on-the-quality-factor.md`); `forest` unloaded then loaded
+    again, 0 `VUID-`;
+  - [ ] the two other systems: build, `forest` and `terrain`, 0 `VUID-`.
+- [ ] With the first volume that emits (lot 2 or 3), not before: nothing could prove them on clouds alone. Each entry
+  of the block carries its kind; the march branches on it and integrates a medium that emits without absorbing — today
+  `if ( sigmaT > 0.0 )` integrates nothing for it — the clouds' path left as it is; the second quota.
 - [ ] Lot 2, the emission ramp: the black body from ~800 K with its luminance, an artist's ramp, lumens → emission.
 - [ ] Lot 3, the flame, then lot 4, the blast (its evolution in time), each at a PINNED exposure on both lanes, with
   its companion light.
@@ -116,7 +118,8 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
 
 - **Never one resource per EVENT** (the beams' leak, graphics doc 33 § Traps): an explosion must cost a component and
   one entry of a block, nothing that stays in a store.
-- `MaxCloudVolumes` is 32 and a pixel keeps 8 hits: a battle needs a budget and a fallback.
+- `MaxCloudVolumes` is 32 and a pixel keeps 8 hits: a battle needs a budget and a fallback. ⚠️ Past a quota a volume
+  vanishes at once: a fade is needed as soon as a demo reaches it.
 - An auto-exposed frame settles nothing about a bright emitter (graphics doc 13-12 § 35).
 
 ## References

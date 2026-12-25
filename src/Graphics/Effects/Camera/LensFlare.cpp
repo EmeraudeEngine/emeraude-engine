@@ -75,8 +75,8 @@ layout(location = 0) out vec4 outColor;
 
 layout(set = 0, binding = 0) uniform sampler2D sceneTex;
 layout(set = 0, binding = 1) uniform sampler2D depthTex;
-/* The clouds' view transmittance (VolumetricClouds, R), meaningful when cloudTransmittanceEnabled. */
-layout(set = 0, binding = 2) uniform sampler2D cloudTransmittanceTex;
+/* The clouds' view transmittance (VolumetricMedia, R), meaningful when mediaTransmittanceEnabled. */
+layout(set = 0, binding = 2) uniform sampler2D mediaTransmittanceTex;
 
 layout(push_constant) uniform PushConstants
 {
@@ -94,7 +94,7 @@ layout(push_constant) uniform PushConstants
 	float sunLuminanceB;
 	float occlusionRadiusX;
 	float occlusionRadiusY;
-	float cloudTransmittanceEnabled;
+	float mediaTransmittanceEnabled;
 };
 
 /* The sun's visibility: the fraction of a 16-tap disk around its projected position that reads the far
@@ -113,9 +113,9 @@ float sunVisibility (vec2 lightPos)
 		/* ⚠️ The sky is the clear value, 1.0 exactly: 0.99999 let every mountain past ~8.9 km show the sun. */
 		float tap = texture(depthTex, p).r >= 1.0 ? 1.0 : 0.0;
 
-		if ( cloudTransmittanceEnabled > 0.5 )
+		if ( mediaTransmittanceEnabled > 0.5 )
 		{
-			tap *= texture(cloudTransmittanceTex, p).r;
+			tap *= texture(mediaTransmittanceTex, p).r;
 		}
 
 		visible += tap;
@@ -428,7 +428,7 @@ namespace EmEn::Graphics::Effects::Camera
 			.sunLuminanceB = 0.0F,
 			.occlusionRadiusX = m_parameters.occlusionRadius * aspect,
 			.occlusionRadiusY = m_parameters.occlusionRadius,
-			.cloudTransmittanceEnabled = m_cloudTransmittance != nullptr ? 1.0F : 0.0F
+			.mediaTransmittanceEnabled = m_mediaTransmittance != nullptr ? 1.0F : 0.0F
 		};
 
 		/* ---- The analytic sun: the main directional light, projected. Without one, the bright pixels
@@ -492,7 +492,7 @@ namespace EmEn::Graphics::Effects::Camera
 
 		static_cast< void >(sourceSet.writeCombinedImageSampler(0, inputColor));
 		static_cast< void >(sourceSet.writeCombinedImageSampler(1, *context.depth));
-		static_cast< void >(sourceSet.writeCombinedImageSampler(2, m_cloudTransmittance != nullptr ? *m_cloudTransmittance : *context.depth));
+		static_cast< void >(sourceSet.writeCombinedImageSampler(2, m_mediaTransmittance != nullptr ? *m_mediaTransmittance : *context.depth));
 
 		IndirectPostProcessEffect::recordFullscreenPass(commandBuffer, m_sourceTarget, *m_sourcePipeline, *m_sourceLayout, sourceSet, &sourcePC, sizeof(SourcePushConstants));
 

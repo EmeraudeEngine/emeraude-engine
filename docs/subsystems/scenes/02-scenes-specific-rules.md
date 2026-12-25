@@ -143,7 +143,7 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 > grown on the thread pool, shared by name), the box half extents in metres, and a DIMENSIONLESS
 > `Look` — ⚠️ owner decision: **scaling a cloud keeps its look**, the renderer derives the extinction
 > from the cloud's current height (`opticalThickness` is a vertical optical depth, not a density).
-> The scene files it in `Scenes::CloudSet` (`Scene::cloudSet()`) on `AbstractEntity::CloudVolumeCreated`,
+> The scene files it in `Scenes::MediumVolumeSet` (`Scene::mediumVolumeSet()`) on `AbstractEntity::CloudVolumeCreated`,
 > removes it on `CloudVolumeDestroyed`; joining registers the shape in the scene's bindless **3D**
 > array (once loaded — it observes the resource), and the render thread reads the ENTITY's published
 > frame (`getWorldCoordinatesStateForRendering(readStateIndex)`) plus the component's published look.
@@ -151,14 +151,14 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 > pass on the first frame it is not empty (`PostProcessStack::syncSceneEffects()`, owner decision
 > "placing a cloud is enough"). ⚠️ **A cloud is NOT solid**: its render box also becomes the collision
 > model by default — `Toolkit::generateCloud()` calls `setCollidable(false)` BEFORE linking the
-> component, which keeps the bounding primitives the editor picks on. `m_cloudSet` is declared AFTER
+> component, which keeps the bounding primitives the editor picks on. `m_mediumVolumeSet` is declared AFTER
 > `m_bindlessTextureSet` in `Scene`: a cloud frees its bindless slot when it dies, so the set must
-> outlive it. Rendering: [`Graphics/AGENTS.md`](../../../src/Graphics/AGENTS.md) § VolumetricClouds.
+> outlive it. Rendering: [`Graphics/AGENTS.md`](../../../src/Graphics/AGENTS.md) § VolumetricMedia.
 >
 > **The clouds' shadow (stage 2 lot 1, 2026-09-24)** is split between the set and the sun. The
-> `CloudSet` OWNS the Beer shadow map (`Graphics::CloudShadowMap`, created on the render thread the
+> `MediumVolumeSet` OWNS the Beer shadow map (`Graphics::CloudShadowMap`, created on the render thread the
 > first frame it is needed, from `Core/Graphics/PostProcessing/Clouds/Shadow*`, registered in the
-> scene's bindless **2D** array — the slot is released by `~CloudSet`) and records it
+> scene's bindless **2D** array — the slot is released by `~MediumVolumeSet`) and records it
 > (`Scene::recordCloudShadowMap()`, before the scene pass). The main sun CARRIES it (owner decision:
 > the term belongs to the light): `Scene::updateCloudShadows()`, on the logic thread right after the
 > CSM cascades, calls `DirectionalLight::updateCloudShadow(slot, camera, coverage, resolution)` on

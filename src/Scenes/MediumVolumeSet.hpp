@@ -1,5 +1,5 @@
 /*
- * src/Scenes/CloudSet.hpp
+ * src/Scenes/MediumVolumeSet.hpp
  * This file is part of Emeraude-Engine
  *
  * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
@@ -31,14 +31,15 @@
 
 /* STL inclusions. */
 #include <atomic>
-#include <cstddef>
+#include <cstdint>
 #include <memory>
-#include <mutex>
 #include <type_traits>
 #include <vector>
 
 /* Local inclusions for usages. */
+#include "Math/Vector.hpp"
 #include "Mutex.hpp"
+#include "ThreadSafety.hpp"
 
 /* Forward declarations. */
 namespace EmEn
@@ -61,7 +62,7 @@ namespace EmEn
 
 		namespace Component
 		{
-			class CloudVolume;
+			class AbstractMediumVolume;
 			class DirectionalLight;
 		}
 	}
@@ -70,21 +71,21 @@ namespace EmEn
 namespace EmEn::Scenes
 {
 	/**
-	 * @brief The volumetric clouds of a scene — what Graphics::Effects::Atmosphere::VolumetricClouds draws.
+	 * @brief The participating media placed in a scene by its entities (today its clouds) — what Graphics::Effects::Atmosphere::VolumetricMedia draws.
 	 * @note Filled by the scene from its entities' notifications (AbstractEntity::CloudVolumeCreated /
 	 * CloudVolumeDestroyed), the way the LightSet is. It is also the switch of the whole feature: the
 	 * post-process stack files and materializes the cloud pass only while this set is not empty
 	 * (PostProcessStack::syncSceneEffects()), so a scene with no cloud pays nothing.
 	 * @note [THREAD] Mutated on the logic thread, walked on the render thread: every access goes
 	 * through the mutex, and forEach() holds it for the whole walk — the callback must take no lock
-	 * that the logic thread could hold while adding a cloud.
+	 * that the logic thread could hold while adding a volume.
 	 */
-	class EMEN_API CloudSet final
+	class EMEN_API MediumVolumeSet final
 	{
 		public:
 
 			/** @brief Class identifier. */
-			static constexpr auto ClassId{"CloudSet"};
+			static constexpr auto ClassId{"MediumVolumeSet"};
 
 			/**
 			 * @brief The automatic coverage: the side of the shadow map as a multiple of the clouds' mean width.
@@ -98,19 +99,19 @@ namespace EmEn::Scenes
 			static constexpr uint32_t NoShadowMap{UINT32_MAX};
 
 			/**
-			 * @brief Constructs an empty cloud set.
+			 * @brief Constructs an empty set.
 			 */
-			CloudSet () noexcept;
+			MediumVolumeSet () noexcept;
 
 			/**
-			 * @brief Destructs the cloud set, and releases the shadow map's bindless slot.
+			 * @brief Destructs the set, and releases the shadow map's bindless slot.
 			 */
-			~CloudSet ();
+			~MediumVolumeSet ();
 
-			CloudSet (const CloudSet & copy) noexcept = delete;
-			CloudSet (CloudSet && copy) noexcept = delete;
-			CloudSet & operator= (const CloudSet & copy) noexcept = delete;
-			CloudSet & operator= (CloudSet && copy) noexcept = delete;
+			MediumVolumeSet (const MediumVolumeSet & copy) noexcept = delete;
+			MediumVolumeSet (MediumVolumeSet && copy) noexcept = delete;
+			MediumVolumeSet & operator= (const MediumVolumeSet & copy) noexcept = delete;
+			MediumVolumeSet & operator= (MediumVolumeSet && copy) noexcept = delete;
 
 			/**
 			 * @brief Records this frame's Beer shadow map of the clouds, seen from the main sun [RENDER THREAD].
@@ -127,8 +128,9 @@ namespace EmEn::Scenes
 			 * @param bindlessTextureSet A reference to the scene's bindless set.
 			 * @param sun A reference to the scene's main directional light.
 			 * @param readStateIndex The render state slot latched by the frame.
+			 * @param viewPosition A reference to the position of the frame's view: past the quota, the nearest clouds cast.
 			 */
-			void recordShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, BindlessTextureSet & bindlessTextureSet, const Component::DirectionalLight & sun, uint32_t readStateIndex) noexcept;
+			void recordShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, BindlessTextureSet & bindlessTextureSet, const Component::DirectionalLight & sun, uint32_t readStateIndex, const Base::Math::Vector< 3, float > & viewPosition) noexcept;
 
 			/**
 			 * @brief Returns the shadow map's bindless 2D slot, or NoShadowMap [THREAD-SAFE].
@@ -164,25 +166,25 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Adds a cloud and joins it to the scene (bindless shape registration).
+			 * @brief Adds a volume and joins it to the scene (AbstractMediumVolume::createOnHardware()).
 			 * @param scene A reference to the scene.
-			 * @param cloud A reference to the cloud smart pointer.
+			 * @param volume A reference to the volume smart pointer.
 			 */
-			void add (Scene & scene, const std::shared_ptr< Component::CloudVolume > & cloud) noexcept;
+			void add (Scene & scene, const std::shared_ptr< Component::AbstractMediumVolume > & volume) noexcept;
 
 			/**
-			 * @brief Removes a cloud and frees its bindless slot.
-			 * @param cloud A reference to the cloud smart pointer.
+			 * @brief Removes a volume, which leaves the scene.
+			 * @param volume A reference to the volume smart pointer.
 			 */
-			void remove (const std::shared_ptr< Component::CloudVolume > & cloud) noexcept;
+			void remove (const std::shared_ptr< Component::AbstractMediumVolume > & volume) noexcept;
 
 			/**
-			 * @brief Removes every cloud.
+			 * @brief Removes every volume.
 			 */
 			void clear () noexcept;
 
 			/**
-			 * @brief Returns whether the scene holds no cloud [THREAD-SAFE, lock-free].
+			 * @brief Returns whether the scene holds no medium volume [THREAD-SAFE, lock-free].
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -193,7 +195,7 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Returns the number of clouds [THREAD-SAFE, lock-free].
+			 * @brief Returns the number of volumes [THREAD-SAFE, lock-free].
 			 * @return size_t
 			 */
 			[[nodiscard]]
@@ -204,26 +206,26 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Calls a function on every cloud, under the set mutex.
-			 * @tparam function_t The type of the callable, `void (const Component::CloudVolume &)`.
+			 * @brief Calls a function on every volume, under the set mutex.
+			 * @tparam function_t The type of the callable, `void (const Component::AbstractMediumVolume &)`.
 			 * @param function The callable.
 			 */
 			template< typename function_t >
 			void
-			forEach (function_t && function) const noexcept requires (std::is_invocable_v< function_t, const Component::CloudVolume & >)
+			forEach (const function_t & function) const noexcept requires (std::is_invocable_v< const function_t &, const Component::AbstractMediumVolume & >)
 			{
 				const Base::MutexLock lock{m_access};
 
-				for ( const auto & cloud : m_clouds )
+				for ( const auto & volume : m_volumes )
 				{
-					function(*cloud);
+					function(*volume);
 				}
 			}
 
 		private:
 
 			mutable Base::Mutex m_access;
-			std::vector< std::shared_ptr< Component::CloudVolume > > m_clouds EMEN_GUARDED_BY(m_access);
+			std::vector< std::shared_ptr< Component::AbstractMediumVolume > > m_volumes EMEN_GUARDED_BY(m_access);
 			std::atomic< size_t > m_count{0};
 			/* The shadow map — RENDER THREAD only, created on first use. */
 			std::unique_ptr< Graphics::CloudShadowMap > m_shadowMap;

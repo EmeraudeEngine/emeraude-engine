@@ -1,5 +1,5 @@
 /*
- * src/Scenes/CloudSet.cpp
+ * src/Scenes/MediumVolumeSet.cpp
  * This file is part of Emeraude-Engine
  *
  * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
@@ -24,29 +24,40 @@
  * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
  */
 
-#include "CloudSet.hpp"
+#include "MediumVolumeSet.hpp"
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <ranges>
+#include <string>
+#include <utility>
 
 /* Local inclusions. */
-#include "Component/CloudVolume.hpp"
+#include "BindlessTextureSet.hpp"
+#include "BlobTrait.hpp"
+#include "Component/AbstractMediumVolume.hpp"
 #include "Component/DirectionalLight.hpp"
 #include "Graphics/CloudShadowMap.hpp"
-#include "Graphics/Effects/Atmosphere/VolumetricClouds.hpp"
+#include "Graphics/Effects/Atmosphere/VolumetricMedia.hpp"
+#include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
+#include "Graphics/IntermediateRenderTarget.hpp"
 #include "Graphics/Renderer.hpp"
-#include "BindlessTextureSet.hpp"
+#include "Math/Matrix.hpp"
 #include "PrimaryServices.hpp"
 #include "SettingKeys.hpp"
+#include "Settings.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Scenes
 {
-	constexpr auto TracerTag{"CloudSet"};
+	constexpr auto TracerTag{"MediumVolumeSet"};
 
-	CloudSet::CloudSet () noexcept = default;
+	MediumVolumeSet::MediumVolumeSet () noexcept = default;
 
-	CloudSet::~CloudSet ()
+	MediumVolumeSet::~MediumVolumeSet ()
 	{
 		if ( m_shadowMap != nullptr )
 		{
@@ -60,17 +71,18 @@ namespace EmEn::Scenes
 	}
 
 	void
-	CloudSet::recordShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, BindlessTextureSet & bindlessTextureSet, const Component::DirectionalLight & sun, uint32_t readStateIndex) noexcept
+	MediumVolumeSet::recordShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, BindlessTextureSet & bindlessTextureSet, const Component::DirectionalLight & sun, uint32_t readStateIndex, const Base::Math::Vector< 3, float > & viewPosition) noexcept
 	{
 		if ( this->empty() )
 		{
 			return;
 		}
 
-		/* The clouds as the view march reads them: the map sizes itself and searches along the light on them. */
-		std::array< Graphics::CloudBlock, Graphics::MaxCloudVolumes > blocks{};
+		/* The clouds as the view march reads them: the map sizes itself and searches along the light on them. In view or
+		 * not: the shadow of a cloud behind the camera falls in front of it. */
+		std::array< Graphics::MediumVolumeBlock, Graphics::MaxCloudVolumes > blocks{};
 
-		const auto census = Graphics::Effects::Atmosphere::VolumetricClouds::gatherClouds(*this, readStateIndex, 0.0F, blocks);
+		const auto census = Graphics::Effects::Atmosphere::VolumetricMedia::gatherClouds(*this, readStateIndex, std::chrono::nanoseconds{0}, {.viewPosition = viewPosition}, blocks);
 
 		/* The mean HORIZONTAL width of the drawn clouds: a shadow is as wide as the cloud seen from above. */
 		const auto automaticCoverage = [&blocks, &census] (float minimum) noexcept {
@@ -192,31 +204,31 @@ namespace EmEn::Scenes
 	}
 
 	void
-	CloudSet::add (Scene & scene, const std::shared_ptr< Component::CloudVolume > & cloud) noexcept
+	MediumVolumeSet::add (Scene & scene, const std::shared_ptr< Component::AbstractMediumVolume > & volume) noexcept
 	{
-		if ( cloud == nullptr )
+		if ( volume == nullptr )
 		{
 			return;
 		}
 
 		/* Outside the lock: the registration may observe the shape resource, which takes its own. */
-		cloud->createOnHardware(scene);
+		volume->createOnHardware(scene);
 
 		const Base::MutexLock lock{m_access};
 
-		if ( std::ranges::find(m_clouds, cloud) != m_clouds.end() )
+		if ( std::ranges::find(m_volumes, volume) != m_volumes.end() )
 		{
 			return;
 		}
 
-		m_clouds.emplace_back(cloud);
-		m_count.store(m_clouds.size(), std::memory_order_release);
+		m_volumes.emplace_back(volume);
+		m_count.store(m_volumes.size(), std::memory_order_release);
 	}
 
 	void
-	CloudSet::remove (const std::shared_ptr< Component::CloudVolume > & cloud) noexcept
+	MediumVolumeSet::remove (const std::shared_ptr< Component::AbstractMediumVolume > & volume) noexcept
 	{
-		if ( cloud == nullptr )
+		if ( volume == nullptr )
 		{
 			return;
 		}
@@ -224,28 +236,28 @@ namespace EmEn::Scenes
 		{
 			const Base::MutexLock lock{m_access};
 
-			std::erase(m_clouds, cloud);
-			m_count.store(m_clouds.size(), std::memory_order_release);
+			std::erase(m_volumes, volume);
+			m_count.store(m_volumes.size(), std::memory_order_release);
 		}
 
-		cloud->destroyFromHardware();
+		volume->destroyFromHardware();
 	}
 
 	void
-	CloudSet::clear () noexcept
+	MediumVolumeSet::clear () noexcept
 	{
-		std::vector< std::shared_ptr< Component::CloudVolume > > clouds;
+		std::vector< std::shared_ptr< Component::AbstractMediumVolume > > volumes;
 
 		{
 			const Base::MutexLock lock{m_access};
 
-			clouds.swap(m_clouds);
+			volumes.swap(m_volumes);
 			m_count.store(0, std::memory_order_release);
 		}
 
-		for ( const auto & cloud : clouds )
+		for ( const auto & volume : volumes )
 		{
-			cloud->destroyFromHardware();
+			volume->destroyFromHardware();
 		}
 	}
 }

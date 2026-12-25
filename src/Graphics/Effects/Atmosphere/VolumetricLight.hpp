@@ -140,7 +140,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				float temporalAlpha;
 				/* 1 when the clouds' view transmittance is bound at the occlusion pass's binding 2 and
 				 * must weight the sky it finds (the cloud transmittance pairing), 0 otherwise. */
-				float cloudTransmittanceEnabled;
+				float mediaTransmittanceEnabled;
 				/* 1 when the eye stands under the sea and the depth from BEFORE the translucent pass is bound at the
 				 * occlusion pass's binding 3: the sky behind the sea's underside then counts, for what the surface lets
 				 * through (Snell's window), 0 otherwise. */
@@ -217,22 +217,22 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			/**
-			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::consumesCloudTransmittance()
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::consumesMediaTransmittance()
 			 * @note The occlusion mask counts a sky pixel as a light source; behind a cloud it is only
 			 * worth the cloud's transmittance.
 			 */
 			[[nodiscard]]
 			bool
-			consumesCloudTransmittance () const noexcept override
+			consumesMediaTransmittance () const noexcept override
 			{
 				return true;
 			}
 
-			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setCloudTransmittanceSource() */
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setMediaTransmittanceSource() */
 			void
-			setCloudTransmittanceSource (const Vulkan::TextureInterface * texture) noexcept override
+			setMediaTransmittanceSource (const Vulkan::TextureInterface * texture) noexcept override
 			{
-				m_cloudTransmittance = texture;
+				m_mediaTransmittance = texture;
 			}
 
 			/**
@@ -313,7 +313,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_occlusionPerFrame;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_radialPerFrame;
 			/* The clouds' view transmittance for THIS frame, or nullptr (set every frame by the stack). */
-			const Vulkan::TextureInterface * m_cloudTransmittance{nullptr};
+			const Vulkan::TextureInterface * m_mediaTransmittance{nullptr};
 			/* Optional overrides (nullopt = read from LightSet at execute time). */
 			std::optional< Base::PixelFactory::Color<> > m_lightColorOverride;
 			std::optional< float > m_lightIntensityOverride;

@@ -198,22 +198,22 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			/**
-			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::consumesCloudTransmittance()
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::consumesMediaTransmittance()
 			 * @note The stars are added after the clouds composited the sky: behind a cloud a star is worth the cloud's
 			 * transmittance.
 			 */
 			[[nodiscard]]
 			bool
-			consumesCloudTransmittance () const noexcept override
+			consumesMediaTransmittance () const noexcept override
 			{
 				return true;
 			}
 
-			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setCloudTransmittanceSource() */
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setMediaTransmittanceSource() */
 			void
-			setCloudTransmittanceSource (const Vulkan::TextureInterface * texture) noexcept override
+			setMediaTransmittanceSource (const Vulkan::TextureInterface * texture) noexcept override
 			{
-				m_cloudTransmittance = texture;
+				m_mediaTransmittance = texture;
 			}
 
 		private:
@@ -248,7 +248,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			void recordStarPass (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::DescriptorSet * descriptorSet, const PushConstants & pushConstants) const noexcept;
 
 			/* The clouds' view transmittance for THIS frame, or nullptr (set every frame by the stack). */
-			const Vulkan::TextureInterface * m_cloudTransmittance{nullptr};
+			const Vulkan::TextureInterface * m_mediaTransmittance{nullptr};
 			/* The catalogue the buffer was built from: expired or another one, the buffer is rebuilt. */
 			std::weak_ptr< const StarCatalogueResource > m_uploadedCatalogue;
 			IntermediateRenderTarget m_target;

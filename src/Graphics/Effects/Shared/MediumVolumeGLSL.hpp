@@ -1,5 +1,5 @@
 /*
- * src/Graphics/Effects/Shared/CloudVolumeGLSL.hpp
+ * src/Graphics/Effects/Shared/MediumVolumeGLSL.hpp
  * This file is part of Emeraude-Engine
  *
  * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
@@ -30,9 +30,9 @@
  * @file
  * @brief The ONE description of a volumetric cloud a shader reads, and its box geometry.
  *
- * Two passes read the scene's clouds — the view march (Effects::Atmosphere::VolumetricClouds) and the
+ * Two passes read the scene's clouds — the view march (Effects::Atmosphere::VolumetricMedia) and the
  * sun's Beer shadow map (Graphics::CloudShadowMap) — and they must agree to the bit on what a cloud IS:
- * the std140 layout of @ref EmEn::Graphics::CloudBlock and its GLSL twin `EmCloud` live in this file,
+ * the std140 layout of @ref EmEn::Graphics::MediumVolumeBlock and its GLSL twin `EmCloud` live in this file,
  * together with the three box helpers, so neither pass can drift from the other. Same technique as
  * `EMEN_CSM_SAMPLING_GLSL`: a macro holding a string literal, spliced into each effect's `constexpr`
  * GLSL at compile time.
@@ -52,9 +52,9 @@ namespace EmEn::Graphics
 
 	/**
 	 * @brief One cloud as the shaders read it (std140: seven vec4).
-	 * @note ⚠️ The GLSL twin is `EmCloud` in EMEN_CLOUD_VOLUME_GLSL, below: one file, one layout.
+	 * @note ⚠️ The GLSL twin is `EmCloud` in EMEN_MEDIUM_VOLUME_GLSL, below: one file, one layout.
 	 */
-	struct EMEN_API CloudBlock
+	struct EMEN_API MediumVolumeBlock
 	{
 		/** @brief xyz = world centre, w = extinction at full density, in 1/m. */
 		std::array< float, 4 > centerAndExtinction{};
@@ -72,7 +72,7 @@ namespace EmEn::Graphics
 		std::array< float, 4 > albedo{};
 	};
 
-	static_assert(sizeof(CloudBlock) == 112, "CloudBlock must be seven vec4 to match the GLSL std140 struct !");
+	static_assert(sizeof(MediumVolumeBlock) == 112, "MediumVolumeBlock must be seven vec4 to match the GLSL std140 struct !");
 }
 
 /**
@@ -80,8 +80,8 @@ namespace EmEn::Graphics
  * @note ⚠️ `MaxSkipDistance` must equal Graphics::CloudShapeResource::MaxSkipDistance, and `MaxClouds`
  * Graphics::MaxCloudVolumes.
  */
-#define EMEN_CLOUD_VOLUME_GLSL R"GLSL(
-/* ---- The ONE cloud description (Graphics/Effects/Shared/CloudVolumeGLSL.hpp) ---- */
+#define EMEN_MEDIUM_VOLUME_GLSL R"GLSL(
+/* ---- The ONE cloud description (Graphics/Effects/Shared/MediumVolumeGLSL.hpp) ---- */
 
 const int MaxClouds = 32;
 /* Must match Graphics::CloudShapeResource::MaxSkipDistance. */

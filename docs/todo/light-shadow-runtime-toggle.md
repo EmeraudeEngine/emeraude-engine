@@ -32,7 +32,7 @@ its shadow, 64.8 without the sun), and the picture of before comes back when it 
       - the matrix of a classic directional light and of a spot follows a move only while the light casts (`DirectionalLight::move()`,
         `SpotLight::move()`): it must be computed again when the light casts again;
       - the shadow map is still rendered for nothing: suspend it, once its other readers are checked (`VolumetricScattering`,
-        `VolumetricClouds`, `WaterVolume` march the sun's cascades, which are not refitted any more);
+        `VolumetricMedia`, `WaterVolume` march the sun's cascades, which are not refitted any more);
       - a point and a spot light, never tried.
 
 ## ⚠️ Traps

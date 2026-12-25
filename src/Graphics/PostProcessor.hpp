@@ -69,7 +69,7 @@ namespace EmEn
 	namespace Scenes
 	{
 		class AtmosphericMedium;
-		class CloudSet;
+		class MediumVolumeSet;
 		class LightSet;
 		class SeaLevelInterface;
 
@@ -451,7 +451,7 @@ namespace EmEn::Graphics
 			 * @param phase Which half of the chain runs (ChainPhase). Default: the whole chain.
 			 * @return bool
 			 */
-			bool executeIndirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const PostProcessStack & stack, const FrameView & frameView, const Scenes::LightSet * lightSet, const Scenes::Component::Camera * activeCamera, float skyLuminance, const Scenes::AtmosphericMedium * medium, const Scenes::CloudSet * clouds, const Scenes::SeaLevelInterface * sea, ChainPhase phase = ChainPhase::Whole) const noexcept;
+			bool executeIndirectPostProcessEffects (const Vulkan::CommandBuffer & commandBuffer, const PostProcessStack & stack, const FrameView & frameView, const Scenes::LightSet * lightSet, const Scenes::Component::Camera * activeCamera, float skyLuminance, const Scenes::AtmosphericMedium * medium, const Scenes::MediumVolumeSet * clouds, const Scenes::SeaLevelInterface * sea, ChainPhase phase = ChainPhase::Whole) const noexcept;
 
 			/**
 			 * @brief Writes a chain output back into the internal scene colour image.

@@ -110,10 +110,10 @@
 #include "SceneRenderTarget.hpp"
 #include "Scenes/AtmosphericMedium.hpp"
 #include "Scenes/BindlessTextureSet.hpp"
-#include "Scenes/CloudSet.hpp"
 #include "Scenes/Component/Camera.hpp"
 #include "Scenes/Editor/Manager.hpp"
 #include "Scenes/LightSet.hpp"
+#include "Scenes/MediumVolumeSet.hpp"
 #include "Scenes/Scene.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SeaLevelInterface.hpp"
@@ -243,17 +243,17 @@ namespace
 	 * @brief Returns the scene's volumetric clouds, or nullptr when it holds none.
 	 * @note Null is the "no cloud" flag, the medium's contract: the cloud pass is skipped on it.
 	 * @param scene A pointer to the scene, may be nullptr.
-	 * @return const EmEn::Scenes::CloudSet *
+	 * @return const EmEn::Scenes::MediumVolumeSet *
 	 */
-	const EmEn::Scenes::CloudSet *
-	sceneCloudSet (const EmEn::Scenes::Scene * scene) noexcept
+	const EmEn::Scenes::MediumVolumeSet *
+	sceneMediumVolumeSet (const EmEn::Scenes::Scene * scene) noexcept
 	{
 		if ( scene == nullptr )
 		{
 			return nullptr;
 		}
 
-		const auto & clouds = scene->cloudSet();
+		const auto & clouds = scene->mediumVolumeSet();
 
 		return clouds.empty() ? nullptr : &clouds;
 	}
@@ -2339,7 +2339,7 @@ namespace EmEn::Graphics
 			 * volume of its underwater view (owner decision 2026-11-23). The new occupant brings its G-buffer
 			 * requirements, so a change retires the scene target exactly like a camera change does.
 			 * ⚠️ AFTER renderSkyAtmosphere(): the physical sky is the one this frame submitted. */
-			const auto * clouds = sceneCloudSet(scene.get());
+			const auto * clouds = sceneMediumVolumeSet(scene.get());
 			const bool physicalSky = this->frameSkyAtmosphere() != nullptr;
 			const bool starField = this->frameStarField() != nullptr;
 			/* A light of the scene shows a visible source: its glints (graphics doc 43). */
@@ -2377,7 +2377,7 @@ namespace EmEn::Graphics
 			 * Never what the previous frame left: its scene may be gone. */
 			const PostProcessStack::FrameCapabilities capabilities{
 				.lightSet = &scene->lightSet(),
-				.clouds = sceneCloudSet(scene.get()),
+				.clouds = sceneMediumVolumeSet(scene.get()),
 				.rayTracing = m_rayTracing.usable() && scene->hasAccelerationStructure(),
 				.mainLight = scene->lightSet().publishedMainLight(scene->frameReadStateIndex()).light != nullptr
 			};
@@ -2397,7 +2397,7 @@ namespace EmEn::Graphics
 			/* cppcheck-suppress duplicateCondition ; a separate step, ordered AFTER syncCameraEffects() (see the comment above). */
 			if ( stack != nullptr )
 			{
-				scene->postProcessStack()->syncSlotPairings(sceneCloudSet(scene.get()));
+				scene->postProcessStack()->syncSlotPairings(sceneMediumVolumeSet(scene.get()));
 			}
 
 			/* The answer to the logic thread's question "does an enabled effect provide the indirect diffuse ?"
@@ -2658,7 +2658,7 @@ namespace EmEn::Graphics
 			scenePtr->recordTLASBuild(commandBuffer->handle(), m_rayTracing.skinnedGeometryProcessor());
 
 			/* The clouds' shadow map, read by the lit materials of THIS frame. */
-			scenePtr->recordCloudShadowMap(*commandBuffer, *this);
+			scenePtr->recordCloudShadowMap(*commandBuffer, *this, this->frameView(*scenePtr).position());
 		}
 
 		m_device->setCheckpoint(commandBuffer->handle(), "frame:scene");
@@ -2745,7 +2745,7 @@ namespace EmEn::Graphics
 			/* Process scene effects (multi-pass). */
 			if ( scenePtr->hasPostProcessStack() )
 			{
-				m_postProcessor.executeIndirectPostProcessEffects(*commandBuffer, *scenePtr->postProcessStack(), this->frameView(*scenePtr), &scenePtr->lightSet(), scenePtr->activeCamera().get(), sceneSkyLuminance(scenePtr), sceneAtmosphericMedium(scenePtr), sceneCloudSet(scenePtr), sceneDeclaredSea(scenePtr));
+				m_postProcessor.executeIndirectPostProcessEffects(*commandBuffer, *scenePtr->postProcessStack(), this->frameView(*scenePtr), &scenePtr->lightSet(), scenePtr->activeCamera().get(), sceneSkyLuminance(scenePtr), sceneAtmosphericMedium(scenePtr), sceneMediumVolumeSet(scenePtr), sceneDeclaredSea(scenePtr));
 			}
 
 			/* The display and lens effects: the scene stack's display effects (AA, sharpening) followed by the camera
@@ -2842,11 +2842,11 @@ namespace EmEn::Graphics
 
 			/* The clouds' shadow map, read by the lit materials of THIS frame: before the scene pass,
 			 * outside any render pass. */
-			if ( !scenePtr->cloudSet().empty() )
+			if ( !scenePtr->mediumVolumeSet().empty() )
 			{
 				const GPUProfiler::ScopedZone profilingZone{m_GPUProfiler.get(), *commandBuffer, "CloudShadowMap"};
 
-				scenePtr->recordCloudShadowMap(*commandBuffer, *this);
+				scenePtr->recordCloudShadowMap(*commandBuffer, *this, this->frameView(*scenePtr).position());
 			}
 		}
 
@@ -2966,7 +2966,7 @@ namespace EmEn::Graphics
 			const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "PostFXChain/PreTranslucency"};
 
 			m_postProcessor.recordBlit(*commandBuffer);
-			m_postProcessor.executeIndirectPostProcessEffects(*commandBuffer, *scenePtr->postProcessStack(), this->frameView(*scenePtr), &scenePtr->lightSet(), scenePtr->activeCamera().get(), sceneSkyLuminance(scenePtr), sceneAtmosphericMedium(scenePtr), sceneCloudSet(scenePtr), sceneDeclaredSea(scenePtr), ChainPhase::PreTranslucency);
+			m_postProcessor.executeIndirectPostProcessEffects(*commandBuffer, *scenePtr->postProcessStack(), this->frameView(*scenePtr), &scenePtr->lightSet(), scenePtr->activeCamera().get(), sceneSkyLuminance(scenePtr), sceneAtmosphericMedium(scenePtr), sceneMediumVolumeSet(scenePtr), sceneDeclaredSea(scenePtr), ChainPhase::PreTranslucency);
 		}
 
 		/* Grab pass: capture the scene from the internal target for TranslucentGB refraction.
@@ -3026,7 +3026,7 @@ namespace EmEn::Graphics
 
 			const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "PostFXChain"};
 
-			m_postProcessor.executeIndirectPostProcessEffects(*commandBuffer, *scenePtr->postProcessStack(), this->frameView(*scenePtr), &scenePtr->lightSet(), scenePtr->activeCamera().get(), sceneSkyLuminance(scenePtr), sceneAtmosphericMedium(scenePtr), sceneCloudSet(scenePtr), sceneDeclaredSea(scenePtr), cutFrame ? ChainPhase::PostTranslucency : ChainPhase::Whole);
+			m_postProcessor.executeIndirectPostProcessEffects(*commandBuffer, *scenePtr->postProcessStack(), this->frameView(*scenePtr), &scenePtr->lightSet(), scenePtr->activeCamera().get(), sceneSkyLuminance(scenePtr), sceneAtmosphericMedium(scenePtr), sceneMediumVolumeSet(scenePtr), sceneDeclaredSea(scenePtr), cutFrame ? ChainPhase::PostTranslucency : ChainPhase::Whole);
 		}
 
 		/* The display and lens effects: the scene stack's display effects (AA, sharpening) followed by the camera lens
