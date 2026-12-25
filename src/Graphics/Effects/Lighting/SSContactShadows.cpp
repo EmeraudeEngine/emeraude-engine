@@ -45,6 +45,7 @@
 
 /* Local inclusions. */
 #include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "PrimaryServices.hpp"
 #include "Saphir/ShaderManager.hpp"
@@ -432,7 +433,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		const auto viewLightZ = (view[2] * lightDirection.x()) + (view[6] * lightDirection.y()) + (view[10] * lightDirection.z());
 
 		marchData.lightParameters = {viewLightX, viewLightY, viewLightZ, m_parameters.maxDistance};
-		marchData.marchParameters = {m_parameters.normalBias, m_parameters.thickness, static_cast< float >(m_parameters.stepCount), 0.0F};
+		marchData.marchParameters = {m_parameters.normalBias, m_parameters.thickness, static_cast< float >(detailCount({.setting = m_parameters.stepCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor())), 0.0F};
 
 		if ( !updateUniformBufferData(*m_shadowFrameUBOs[frameIndex], &marchData, sizeof(marchData)) )
 		{

@@ -180,5 +180,11 @@ namespace EmEn::Graphics
 		/** @brief Whether the chain's projection had the sparse layout: the marching effects recorded their FAST
 		 * (ProjectionForm::Sparse) variants (graphics doc 13-12 § 41). */
 		bool viewProjectionSparse{false};
+		/** @brief How fast the picture moved, in screen heights per second (PerceptualQualityFactor::speed()). */
+		float viewSpeed{0.0F};
+		/** @brief How much detail the frame was asked for, from 0 to 1 (FrameView::perceptualQualityFactor()). */
+		float perceptualQualityFactor{1.0F};
+		/** @brief Whether that factor is forced (Renderer::setPerceptualQualityFactorOverride()), whatever the motion. */
+		bool perceptualQualityFactorForced{false};
 	};
 }

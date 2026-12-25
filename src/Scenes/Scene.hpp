@@ -3317,6 +3317,38 @@ namespace EmEn::Scenes
 			[[nodiscard]]
 			uint32_t selectLODLevel (float distance, float objectRadius) const noexcept;
 
+			/** @brief What the level of detail of an object of the view is chosen from (selectViewLODLevel()). */
+			struct ViewLODRequest
+			{
+				float distance{0.0F}; ///< From the camera, in metres.
+				float objectRadius{0.0F}; ///< The world-space bounding radius of the object, in metres.
+				uint32_t levelCount{1}; ///< How many levels it may be drawn with.
+				float perceptualQualityFactor{1.0F}; ///< How much detail the eye can see in the view (Graphics::PerceptualQualityFactor).
+			};
+
+			/**
+			 * @brief Selects the level of detail of an object of the view: one more each time it is half as large on the screen,
+			 * through every level it holds.
+			 * @note While the picture moves too fast for its details to be seen, each doubling of the
+			 * distance takes more levels away; an object of the foreground never changes.
+			 * @param request What the level is chosen from.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t selectViewLODLevel (const ViewLODRequest & request) const noexcept;
+
+			/**
+			 * @brief Returns the level of detail the main lists draw an instance with: the coarser of selectLODLevel() and
+			 * selectViewLODLevel(), never one the instance keeps for its shadow.
+			 * @param renderableInstance The instance.
+			 * @param objectRadius Its world-space bounding radius.
+			 * @param distance Its distance to the camera.
+			 * @param LODDistance The distance the level of detail is chosen for: that of the nearest object of an instanced set.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t viewLODLevel (const Graphics::RenderableInstance::Abstract & renderableInstance, float objectRadius, float distance, float LODDistance) const noexcept;
+
 			/**
 			 * @brief Adds a render list to a statistics record.
 			 * @param renderList A reference to the render list.
@@ -3452,9 +3484,11 @@ namespace EmEn::Scenes
 			 * @brief Inserts a renderable instance in the render batch list for shadow casting.
 			 * @param renderableInstance A reference to a renderable instance.
 			 * @param worldCoordinates A pointer to a cartesian frame. A 'nullptr' means origin.
-			 * @param distance The distance from the camera.
+			 * @param distance The distance from the shadow target (the light).
+			 * @param viewerDistance The distance from the main view, the one its level of detail follows.
+			 * @param perceptualQualityFactor How much detail the eye can see in the main view (Graphics::PerceptualQualityFactor).
 			 */
-			void insertIntoShadowCastingRenderList (const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, float distance) noexcept;
+			void insertIntoShadowCastingRenderList (const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, float distance, float viewerDistance, float perceptualQualityFactor) noexcept;
 
 			/**
 			 * @brief Check if a renderable instance is ready for rendering.
@@ -3479,10 +3513,11 @@ namespace EmEn::Scenes
 			 * @param renderableInstance A reference to a renderable instance.
 			 * @param worldCoordinates A pointer to a cartesian frame. A 'nullptr' means origin.
 			 * @param distance The distance from the camera.
+			 * @param LODDistance The distance the level of detail is chosen for: that of the nearest object of an instanced set.
 			 * @param cameraPosition A reference to the camera world position (sprite billboard orientation).
 			 * @param advanceModelHistory Whether the previous-frame model matrix advances (a view render target only, for motion vectors).
 			 */
-			void insertIntoRenderLists (const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, float distance, const Base::Math::Vector< 3, float > & cameraPosition, bool advanceModelHistory) noexcept;
+			void insertIntoRenderLists (const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, float distance, float LODDistance, const Base::Math::Vector< 3, float > & cameraPosition, bool advanceModelHistory) noexcept;
 
 			/**
 			 * @brief Renders a list of objects Z-sorted that uses lighting.
@@ -3722,6 +3757,7 @@ namespace EmEn::Scenes
 			float m_TLASDistance{DefaultGraphicsRayTracingTLASDistance};
 			/** @brief Current main camera view distance for LOD computation. Updated per prepareRendering(). */
 			float m_currentViewDistance{1000.0F};
+			float m_currentPerceptualQualityFactor{1.0F}; ///< How much detail the view being listed is drawn with (render thread only).
 			float m_LODScreenCoverageThreshold{DefaultGraphicsLODScreenCoverageThreshold};
 			/** @brief The CSM cross-fade band, as a fraction of a cascade's depth range (read once, like the shader generator). */
 			float m_cascadeBlendRatio{0.0F};

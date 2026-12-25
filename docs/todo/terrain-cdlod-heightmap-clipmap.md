@@ -51,10 +51,9 @@ the dark streaks on distant ridges. Owner, 2026-09-22: "Go option B".
 - Physics keeps answering from the CPU `Grid< float >`.
 - The ray-tracing proxy splits every cell along the DRAWN patch's diagonal, (x, z)–(x + 1, z + 1)
   (d67caa09, 2026-09-27; trap in `docs/caution-points.md` § CDLOD terrain).
-- Near ground through mesh shaders (96361e1a, 2026-09-28): `CDLODTerrainResource::detailWindowFor(camera)`
-  cuts a hole of the 2 × 2 level-0 quarters nearest to the camera, filled by the companion
-  `Geometry::HeightfieldDetailSurfaceResource` (only with `VK_EXT_mesh_shader`); skirts hang only toward a
-  coarser neighbour. Detail in `docs/subsystems/saphir/21-the-mesh-shading-surface.md` § "Over a terrain".
+- Near ground through mesh shaders (96361e1a, 2026-09-28): `CDLODTerrainResource::detailWindowFor(view)`
+  cuts a hole of the 2 × 2 or 4 × 4 level-0 quarters nearest to the camera, filled by the companion
+  `Geometry::HeightfieldDetailSurfaceResource` (only with `VK_EXT_mesh_shader`); its tiles are welded. Detail in `docs/subsystems/saphir/21-the-mesh-shading-surface.md` § "Over a terrain".
 
 ## What remains
 

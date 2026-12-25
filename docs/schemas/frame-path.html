@@ -23,7 +23,9 @@
 	on 2026-12-15; multi-draw indirect rebuilt on the regular programs, its two open points closed, on 2026-12-16
 	(uncommitted when written); the frame rate limiter's absolute deadline on 2026-12-20; the on-demand gate during a
 	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23; the edited
-	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written).
+	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written); the perceptual
+	quality factor, the opaque order by bands of distance and the casters' level of detail on 2026-12-25 (uncommitted when
+	written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -331,7 +333,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor on 2026-12-25; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -400,6 +402,10 @@ const STAGES = {
 		s: "The frame exchanges its read slot with the published one, ONCE. Every pass of the frame — shadow maps, probes, main view — reads that same state, whatever the logic publishes meanwhile. The sub-pixel jitter of the temporal anti-aliasing is chosen right after, so every consumer sees the same jittered projection.",
 		facts: ["A scene the logic has not published yet is not drawn: the frame keeps the overlay, the scene appears one cycle later."],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::beginRenderFrame()"], ["src/Graphics/Renderer.cpp", "Renderer::prepareFrameJitter()"]] },
+	quality: { l: "How much detail the eye can see", sub: "the perceptual quality factor", phase: "prepare", gpu: false, direct: "same",
+		s: "One number for the whole image: 1 while the picture rests, down to 0 while it turns too fast for its details to be seen. It is computed before the first pass, and every algorithm may read it to do less: the models and their shadows, the relief of the ground, the indirect light, the clouds. None goes beyond the player's settings.",
+		facts: ["Going straight ahead does not lower it: the eye holds on to the point the camera goes to.", "The foreground does not change: what thins out with the distance starts from it.", "A cut, another scene, a capture and a recording are drawn at 1.", "`Core.RendererService.setPerceptualQualityFactorOverride(v)` forces it, to compare two images."],
+		code: [["src/Graphics/Renderer.cpp", "Renderer::latchPerceptualQualityFactor()"], ["src/Graphics/PerceptualQualityFactor.hpp", "PerceptualQualityFactor"]] },
 	upload: { l: "Upload the frame's data", sub: "views, lights, materials", phase: "prepare", gpu: false, direct: "same",
 		s: "The CPU writes this frame's region of the persistent buffers: each target's view matrices, the lights, the materials and geometries that changed, the wind. After the fence, so no frame still in flight reads what is being written.",
 		facts: ["The overlay uploads its surfaces just before the frame, through staged transfers.", "A material whose GLSL file was edited takes its new version here, once it compiles: the whole frame draws one version."],
@@ -411,7 +417,7 @@ const STAGES = {
 		code: [["src/Graphics/Renderer.cpp", "Renderer::renderSkyAtmosphere()"]] },
 	shadows: { l: "Shadow maps", sub: "one submission per map", phase: "offscreen", gpu: true, when: "Shadow mapping is enabled and a light casts shadows.", direct: "same", plan: "Shadows", writes: ["shadowMaps"],
 		s: "Each shadow map is a small frame of its own: its casters are culled against the light's volume, sorted, drawn in one pass per layer (one per cascade), then submitted. Each map signals a semaphore the main submission waits on.",
-		facts: ["A map that is not automatic and not out of date is skipped; so is the map of a light switched off.", "The level of detail of a caster follows its distance to the LIGHT."],
+		facts: ["A map that is not automatic and not out of date is skipped; so is the map of a light switched off.", "A caster is drawn at the coarser of two levels of detail: the one its distance to the LIGHT asks for, and the one the viewer sees."],
 		code: [["src/Graphics/Renderer.cpp", "Renderer::renderShadowMaps()"], ["src/Scenes/Scene.rendering.cpp", "Scene::castShadows()"]] },
 	rtt: { l: "Render-to-textures", sub: "probes, mirrors, bakes", phase: "offscreen", gpu: true, when: "The scene holds a texture or cubemap target.", direct: "same",
 		s: "Every other view of the scene: a reflection probe, a texture a material shows, an imposter bake. Each one is culled and drawn like a main view — opaque, translucent, grab-pass objects in one pass — and submitted.",
@@ -424,7 +430,7 @@ const STAGES = {
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncCameraEffects()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotSelection()"], ["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"], ["src/Graphics/Renderer.cpp", "Renderer::refreshGrabPass()"], ["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"]] },
 
 	lists: { l: "Cull and sort", sub: "the render lists", phase: "scene", gpu: false, direct: "same",
-		s: "The scene graph becomes seven lists. Candidates come from the rendering octree (or a walk of every node when the scene has none), are tested against the view distance and the frustum, get a level of detail from their screen coverage, and are filed: opaque, translucent, each with or without lighting, and the grab-pass translucents. Opaques are sorted by pipeline, then material, then geometry, then distance; translucents back to front.",
+		s: "The scene graph becomes seven lists. Candidates come from the rendering octree (or a walk of every node when the scene has none), are tested against the view distance and the frustum, get a level of detail from their screen coverage, and are filed: opaque, translucent, each with or without lighting, and the grab-pass translucents. Opaques are sorted by pipeline, then by bands of distance (two per doubling, the nearest first), then material and geometry; translucents back to front.",
 		facts: ["The ray-traced lists are separate: a range around the camera, no frustum test — a ray leaves the screen.", "A renderable whose programs are not ready is generated here on first use."],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::prepareRender()"], ["src/Scenes/Scene.rendering.cpp", "Scene::populateRenderLists()"], ["src/Scenes/RenderBatch.hpp", "createStateSorted()"]] },
 	tlas: { l: "Acceleration structure", sub: "what rays will hit", phase: "scene", gpu: true, when: "The ray-tracing service runs (lighting lane) and the scene holds traceable geometry.", direct: "same", plan: "The lighting family and its two lanes",
@@ -715,8 +721,7 @@ const NOTES = [
 	["todo", "The publication copies everything", "The logic publishes the whole state every cycle; the code notes that only what changed could be copied."],
 	["todo", "Slot 19 is empty", "A slot after the tone mapping is reserved; nothing occupies it."],
 	["doc", "scene-graph-architecture.md describes two buffers", "It names two frames and an atomic swap between members that do not exist: the code has three slots. It also lists the physics first in the logic order; the code resolves collisions last."],
-	["doc", "post-processing-pipeline.md, the camera effects' place", "It says they are inserted before the first effect that runs after the tone mapping; the code orders every effect by its slot."],
-	["doc", "graphics-system.md, the opaque order", "It says front to back; the code sorts by pipeline, material and geometry first."]
+	["doc", "post-processing-pipeline.md, the camera effects' place", "It says they are inserted before the first effect that runs after the tone mapping; the code orders every effect by its slot."]
 ];
 
 /* =====================================================================================================================

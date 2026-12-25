@@ -761,6 +761,8 @@ namespace EmEn::Graphics
 		/* The time of the frame (render-thread state too): the same in every view, a shadow map follows the picture. */
 		std::span{pointer, ViewUBOElementCount}[AnimationTimeOffset] = upload.animationTime;
 		std::span{pointer, ViewUBOElementCount}[PreviousAnimationTimeOffset] = upload.previousAnimationTime;
+		/* The perceptual quality factor of the image: any shader may read it, or ignore it. */
+		std::span{pointer, ViewUBOElementCount}[PerceptualQualityFactorOffset] = upload.perceptualQualityFactor;
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
 

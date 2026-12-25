@@ -28,17 +28,33 @@
 
 /* STL inclusions. */
 #include <cmath>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 /* Third-party inclusions. */
 #include "json/json.h"
 
 /* Local inclusions. */
+#include "Console/ControllableTrait.hpp"
+#include "Console/Parameter.hpp"
+#include "Console/Types.hpp"
 #include "FastJSON.hpp"
-#include "Scenes/AbstractEntity.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
+#include "Math/CartesianFrame.hpp"
 #include "MultipleVisuals.hpp"
+#include "Scenes/AbstractEntity.hpp"
+#include "Scenes/Component/Abstract.hpp"
 #include "Visual.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Scenes
+{
+	class Manager;
+}
 
 namespace EmEn::Scenes::Component
 {
@@ -85,6 +101,7 @@ namespace EmEn::Scenes::Component
 			state["drawFarDistance"] = static_cast< double >(instance->drawFarDistance());
 			state["shadowCastingDistance"] = static_cast< double >(instance->shadowCastingDistance());
 			state["shadowLevelOfDetailBias"] = instance->shadowLevelOfDetailBias();
+			state["shadowOnlyLevelOfDetailCount"] = instance->shadowOnlyLevelOfDetailCount();
 
 			return state;
 		}

@@ -659,23 +659,24 @@ namespace EmEn::Graphics::Renderable
 			}
 		}
 
-		/* The detail window needs a flat border to meet the CDLOD: the material's relief must fade to parallax inside
-		 * the disc the window always contains. Otherwise (no relief, no handover band, or a band reaching past it) the
-		 * window is cancelled — the CDLOD is whole again and the detail surface draws nothing (detailWindowFor()). */
+		/* The detail window draws the material's relief: without one it is cancelled, the CDLOD is whole again and the detail
+		 * surface draws nothing (detailWindowFor()). How far the relief is geometry follows each view, and always ends
+		 * inside the window, whose border is flat and meets the CDLOD. */
 		if ( m_detailRenderable != nullptr )
 		{
-			const auto reliefReach = m_material->meshShadingReliefReach();
-			const auto windowRadius = m_geometry->detailWindowSafeRadius();
+			const auto depth = m_geometry->textureUPerMetre() > 0.0F ? m_material->reliefDepth() / m_geometry->textureUPerMetre() : 0.0F;
 
-			if ( reliefReach <= 0.0F || reliefReach > windowRadius )
+			if ( depth <= 0.0F )
 			{
-				TraceInfo{ClassId} << "Terrain '" << this->name() << "': no detail window — the material's relief reaches " << reliefReach << " m (0 = no handover band), the window guarantees " << windowRadius << " m. The CDLOD and its parallax draw the whole ground.";
+				TraceInfo{ClassId} << "Terrain '" << this->name() << "': no detail window, the material has no relief. The CDLOD draws the whole ground.";
 
 				m_geometry->enableDetailWindow(false);
 			}
 			else
 			{
-				TraceInfo{ClassId} << "Terrain '" << this->name() << "': mesh-shading detail window enabled, relief as geometry up to " << reliefReach << " m.";
+				m_geometry->setReliefDepth(depth);
+
+				TraceInfo{ClassId} << "Terrain '" << this->name() << "': mesh-shading detail window enabled, a relief of " << depth * 1000.0F << " mm as geometry up to " << m_geometry->detailWindowSafeRadius(m_geometry->detailWindowMaxQuarters()) << " m at most, by its size on the screen.";
 			}
 		}
 

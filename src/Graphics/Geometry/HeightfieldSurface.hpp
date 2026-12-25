@@ -87,7 +87,7 @@ namespace EmEn::Graphics::Geometry::HeightfieldSurface
 	{
 		/** @brief x = cell size (m), y = texels per level side, z = level count, w = patch quads per side. */
 		std::array< float, 4 > grid{};
-		/** @brief x = height range (m), y = minimum height (m), zw = unused. */
+		/** @brief x = height range (m), y = minimum height (m), zw = the depth in pixels where the parallax is whole and where it ends (ReliefThresholds). */
 		std::array< float, 4 > height{};
 		/** @brief x = U per metre, y = V per metre, z = U at x = 0, w = V at z = 0. */
 		std::array< float, 4 > textureCoordinates{};

@@ -43,6 +43,7 @@
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
@@ -393,7 +394,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		 * AtmosphericFog is the shadow lookup inside the volume; an unshadowed march is a more
 		 * expensive way to compute what the closed-form fog already gives. */
 		/* NOTE: The frame's sun (Scenes::LightSet::publishedMainLight()), never the live light. */
-		const auto sun = lightSet != nullptr && context.frameView != nullptr ? lightSet->publishedMainLight(context.frameView->readStateIndex()) : Scenes::LightSet::PublishedMainLight{};
+		const auto sun = lightSet != nullptr ? lightSet->publishedMainLight(context.frameView->readStateIndex()) : Scenes::LightSet::PublishedMainLight{};
 		const auto & mainLight = sun.light;
 
 		if ( mainLight == nullptr || !mainLight->usesCSM() || mainLight->shadowMap() == nullptr )
@@ -509,7 +510,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			.lightIlluminanceR = lightColor[Base::Math::X] * lightIlluminance,
 			.lightIlluminanceG = lightColor[Base::Math::Y] * lightIlluminance,
 			.lightIlluminanceB = lightColor[Base::Math::Z] * lightIlluminance,
-			.sampleCount = static_cast< float >(m_parameters.sampleCount),
+			.sampleCount = static_cast< float >(detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor())),
 			.cascadeCount = static_cast< float >(std::min(mainLight->cascadeCount(), 4U)),
 			.shadowBias = mainLight->shadowBias()
 		};

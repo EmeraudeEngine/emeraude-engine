@@ -560,6 +560,8 @@ namespace EmEn::Graphics
 		/* The time of the frame (render-thread state too): the same in every view, a shadow map follows the picture. */
 		std::span{pointer, ViewUBOElementCount}[AnimationTimeOffset] = upload.animationTime;
 		std::span{pointer, ViewUBOElementCount}[PreviousAnimationTimeOffset] = upload.previousAnimationTime;
+		/* The perceptual quality factor of the image: any shader may read it, or ignore it. */
+		std::span{pointer, ViewUBOElementCount}[PerceptualQualityFactorOffset] = upload.perceptualQualityFactor;
 
 		/* [CAUTION] The TAA jitter NEVER goes in here. This buffer has one region per frame in flight since
 		 * 2026-08-26, so a frame-varying value is safe in it (the world position, the velocity, the pre-exposure);

@@ -54,6 +54,8 @@ namespace EmEn::Graphics::Geometry
 		static constexpr uint32_t WorkgroupSize{32};
 		/** @brief The finest subdivision of a tile, in quads per side: 16 × 16 meshlets. */
 		static constexpr uint32_t MaxTileSubdivision{128};
+		/** @brief Side of a quad per metre of distance, by default: ~4 px at 1620 lines and a 70° lens. */
+		static constexpr float DefaultQuadPerMetre{0.004F};
 
 		/** @brief World X of the surface's first tile corner. */
 		float originX{0.0F};
@@ -67,5 +69,11 @@ namespace EmEn::Graphics::Geometry
 		uint32_t tileCountX{0};
 		/** @brief Tiles along Z. */
 		uint32_t tileCountZ{0};
+		/** @brief On a terrain: the relief is all geometry closer than this, in metres (ReliefBand). A flat grid reads its material. */
+		float reliefStart{0.0F};
+		/** @brief On a terrain: no geometry beyond this, in metres. */
+		float reliefEnd{0.0F};
+		/** @brief Side of a quad per metre of distance. */
+		float quadPerMetre{DefaultQuadPerMetre};
 	};
 }

@@ -46,6 +46,7 @@
 
 /* Local inclusions for usages. */
 #include "Graphics/FramebufferPrecisions.hpp"
+#include "Graphics/Geometry/LODView.hpp"
 #include "PixelFactory/Pixmap.hpp"
 #include "Scenes/AVConsole/Types.hpp"
 
@@ -514,6 +515,15 @@ namespace EmEn::Graphics::RenderTarget
 			{
 				return m_extent;
 			}
+
+			/**
+			 * @brief Returns the view an adaptive geometry drawn on this target picks its details for: its camera, and the
+			 * size things have on ITS lines (never the window's), zoom included.
+			 * @param readStateIndex The render state-valid index to read data.
+			 * @return Geometry::LODView
+			 */
+			[[nodiscard]]
+			Geometry::LODView lodView (uint32_t readStateIndex) const noexcept;
 
 			/**
 			 * @brief Returns the render area.

@@ -86,9 +86,9 @@ namespace EmEn::Saphir::Generator
 	 * geometry-to-parallax handover the relief is parallax only, so the tile is one flat quad. A tile whose box
 	 * (its square, from the ground plane down to the deepest relief) lies entirely outside one side plane of the
 	 * clip volume launches nothing (the frustum culling, 2026-09-23).
-	 * The MESH stage: one meshlet of at most 8 × 8 quads, plus the SKIRTS of the tile edges it owns (owner
-	 * decision 2026-09-22: a vertical strip down to the deepest relief, which hides the cracks between two tiles
-	 * of different subdivisions; both windings). It PROVIDES the vertex attributes (position, flat frame, UV)
+	 * The MESH stage: one meshlet of at most 8 × 8 quads. An edge shared with a COARSER tile takes that tile's vertices,
+	 * and all a vertex reads is a function of its position alone, so the surface is watertight: no crack, no overlap,
+	 * nothing to hide. It PROVIDES the vertex attributes (position, flat frame, UV)
 	 * to the shared per-vertex synthesis; the depth is the MATERIAL's (Material::Interface::
 	 * generateSurfaceDisplacementCode()), the same relief as its parallax.
 	 * @warning The matrices push-constant block, holding the two surface vec4, must be declared on BOTH stages
@@ -98,13 +98,8 @@ namespace EmEn::Saphir::Generator
 	 * @param taskShader The task stage.
 	 * @param meshShader The mesh stage.
 	 * @param cullingMatrix The task stage's local-to-clip matrix (declareMeshSurfaceCullingMatrix()), empty for none.
-	 * @param skirts Whether the pass draws the skirts. False for an ADDITIVE light pass (owner decision 2026-11-25): a
-	 * skirt's top row ties in depth with the surface it hangs from, a light pass tests LESS_OR_EQUAL under a
-	 * slope-scaled bias, so both fragments passed and their light added up — one bright pixel a cell along the ring
-	 * where the subdivision changes (docs/subsystems/saphir/21-the-mesh-shading-surface.md). The ambient pass still
-	 * draws them: a skirt plugs its crack, lit by the ambient alone.
 	 * @return bool
 	 */
 	[[nodiscard]]
-	bool generateMeshShadingSurface (const Abstract & generator, const Graphics::Material::Interface & material, TaskShader & taskShader, MeshShader & meshShader, const std::string & cullingMatrix, bool skirts) noexcept;
+	bool generateMeshShadingSurface (const Abstract & generator, const Graphics::Material::Interface & material, TaskShader & taskShader, MeshShader & meshShader, const std::string & cullingMatrix) noexcept;
 }

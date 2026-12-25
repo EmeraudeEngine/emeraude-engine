@@ -49,6 +49,7 @@
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "HeightfieldSurface.hpp"
+#include "Graphics/ReliefThresholds.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Vector.hpp"
@@ -62,6 +63,11 @@
 namespace EmEn::Graphics
 {
 	class Frustum;
+}
+
+namespace EmEn::Graphics::Geometry
+{
+	struct LODView;
 }
 
 namespace EmEn
@@ -146,10 +152,11 @@ namespace EmEn::Graphics::Geometry
 
 	/**
 	 * @brief The square a mesh-shading DETAIL surface draws instead of the CDLOD, around one camera.
-	 * @note The 2 × 2 block of level-0 node QUARTERS nearest to the camera: its centre is the quarter corner nearest
-	 * to the camera, never farther than half a quarter per axis, so a disc of half a quarter around the camera
-	 * always lies inside. A pure function of the camera position (CDLODTerrainResource::detailWindowFor()): the
-	 * CDLOD's hole and the detail surface compute it from the same camera, and share no state.
+	 * @note The N × N block of level-0 node QUARTERS nearest to the camera (N even): its centre is the quarter corner
+	 * nearest to the camera, never farther than half a quarter per axis, so a disc of (N − 1) / 2 quarters around the
+	 * camera always lies inside. N is the smallest that holds the relief drawn as geometry for this view. A pure function
+	 * of the view (CDLODTerrainResource::detailWindowFor()): the CDLOD's hole and the detail surface compute it from the
+	 * same view, and share no state.
 	 */
 	struct CDLODDetailWindow
 	{
@@ -157,12 +164,16 @@ namespace EmEn::Graphics::Geometry
 		float originX{0.0F};
 		/** @brief World Z of the window's first corner. */
 		float originZ{0.0F};
-		/** @brief Side of the window, in metres (two level-0 quarters). */
+		/** @brief Side of the window, in metres. */
 		float size{0.0F};
 		/** @brief Index of the window's first level-0 quarter along X (quarter lattice from the grid's corner). */
 		uint32_t firstQuarterX{0};
 		/** @brief Index of the window's first level-0 quarter along Z. */
 		uint32_t firstQuarterZ{0};
+		/** @brief Side of the window, in level-0 quarters. */
+		uint32_t quarters{2};
+		/** @brief How far the relief is geometry for this view: it ends inside the window. */
+		ReliefBand relief;
 	};
 
 	/**
@@ -392,15 +403,41 @@ namespace EmEn::Graphics::Geometry
 			bool enableDetailWindow (bool state) noexcept;
 
 			/**
-			 * @brief Returns the radius of the disc around the camera the detail window always contains: half a level-0
-			 * quarter (the window's centre is never farther than that from the camera, per axis).
+			 * @brief Returns the radius of the disc around the camera a detail window always contains: the window's centre is
+			 * never farther than half a quarter from the camera, per axis.
+			 * @param quarters The side of the window, in level-0 quarters (even).
 			 * @return float In metres.
 			 */
 			[[nodiscard]]
 			float
-			detailWindowSafeRadius () const noexcept
+			detailWindowSafeRadius (uint32_t quarters) const noexcept
 			{
-				return static_cast< float >(m_parameters.patchQuads / 2U) * m_cellSize * 0.5F;
+				const auto quarterCells = m_parameters.patchQuads / 2U;
+
+				return static_cast< float >(quarterCells) * m_cellSize * static_cast< float >(quarters - 1U) * 0.5F;
+			}
+
+			/**
+			 * @brief Returns the side of the largest detail window this terrain can cut out, in level-0 quarters.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t
+			detailWindowMaxQuarters () const noexcept
+			{
+				return m_detailWindowMaxQuarters;
+			}
+
+			/**
+			 * @brief Sets the depth of the relief the detail window draws: with a view, it says how far it is geometry.
+			 * @note Loading thread, before the terrain is rendered. The ray-tracing proxy goes down by as much, at its next
+			 * update: it does not know the relief, and a drawn hollow under it would be in its shadow (owner decision 2026-12-25).
+			 * @param depth The depth, in metres.
+			 */
+			void
+			setReliefDepth (float depth) noexcept
+			{
+				m_reliefDepth = depth;
 			}
 
 			/**
@@ -415,12 +452,12 @@ namespace EmEn::Graphics::Geometry
 			}
 
 			/**
-			 * @brief Returns the detail window around a camera, or nothing when the window is disabled.
-			 * @param eye The camera position, world space (the terrain's object space is the world).
+			 * @brief Returns the detail window for a view, or nothing when the window is disabled.
+			 * @param view The view (the terrain's object space is the world).
 			 * @return std::optional< CDLODDetailWindow >
 			 */
 			[[nodiscard]]
-			std::optional< CDLODDetailWindow > detailWindowFor (const Base::Math::Vector< 3, float > & eye) const noexcept;
+			std::optional< CDLODDetailWindow > detailWindowFor (const LODView & view) const noexcept;
 
 			/** @copydoc EmEn::Graphics::Geometry::Interface::isAdaptiveLOD() const */
 			[[nodiscard]]
@@ -431,7 +468,7 @@ namespace EmEn::Graphics::Geometry
 			}
 
 			/** @copydoc EmEn::Graphics::Geometry::Interface::prepareAdaptiveRendering() const */
-			void prepareAdaptiveRendering (const Base::Math::Vector< 3, float > & lodViewPosition, const Frustum * cullingFrustum, const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept override;
+			void prepareAdaptiveRendering (const LODView & lodView, const Frustum * cullingFrustum, const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept override;
 
 			/** @copydoc EmEn::Graphics::Geometry::Interface::getAdaptiveDrawCallCount() const */
 			[[nodiscard]]
@@ -547,6 +584,7 @@ namespace EmEn::Graphics::Geometry
 			{
 				Base::Math::Vector< 2, float > center; ///< The proxy window's centre, snapped (Grid::subGridCenter()).
 				Base::Math::Vector< 2, float > camera; ///< The camera, finite.
+				float reliefDepth{0.0F}; ///< How far under the terrain the traced surface lies, in metres (setReliefDepth()).
 			};
 
 			/** @brief The ray-tracing proxy generated by a worker, waiting for the render thread. */
@@ -711,6 +749,9 @@ namespace EmEn::Graphics::Geometry
 			PendingRayTracingProxy m_pendingProxy EMEN_GUARDED_BY(m_pendingAccess);
 			Base::Math::Vector< 2, float > m_rtProxyCenter; ///< Logic thread.
 			Base::Math::Vector< 2, float > m_rtProxyDetailCenter; ///< Logic thread: where the window of the terrain's own cells was asked.
+			uint32_t m_detailWindowMaxQuarters{2}; ///< Loading thread, before the terrain is rendered.
+			float m_reliefDepth{0.0F}; ///< In metres. Loading thread, before the terrain is rendered.
+			float m_rtProxyReliefDepth{0.0F}; ///< The relief depth of the last ray-tracing proxy asked, in metres. Logic thread.
 			std::atomic< bool > m_rtProxyUpdating{false};
 			bool m_hasPendingProxy EMEN_GUARDED_BY(m_pendingAccess){false};
 			bool m_surfaceUploaded{false};

@@ -506,7 +506,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		constexpr std::array< std::pair< std::string_view, Requirement >, 8 > Requirements{{
+		constexpr std::array< std::pair< std::string_view, Requirement >, 9 > Requirements{{
 			{"UV", Requirement::UV},
 			{"UV1", Requirement::UV1},
 			{"TangentSpace", Requirement::TangentSpace},
@@ -514,7 +514,8 @@ namespace EmEn::Graphics::Material
 			{"WorldNormal", Requirement::WorldNormal},
 			{"VertexColor", Requirement::VertexColor},
 			{"ViewDirection", Requirement::ViewDirection},
-			{"Time", Requirement::Time}
+			{"Time", Requirement::Time},
+			{"PerceptualQualityFactor", Requirement::PerceptualQualityFactor}
 		}};
 
 		/* NOTE: Through a span: the iterator of an array is a pointer or a class, depending on the standard library. */
@@ -527,12 +528,12 @@ namespace EmEn::Graphics::Material
 
 			if ( requirementIt == known.end() )
 			{
-				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection or Time !";
+				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time or PerceptualQualityFactor !";
 
 				return false;
 			}
 
-			m_requirements |= static_cast< uint8_t >(requirementIt->second);
+			m_requirements |= static_cast< uint16_t >(requirementIt->second);
 		}
 
 		/* NOTE: The coordinates are only looked at with TextureEnabled (Interface::usingPrimaryTextureCoordinates()). */
@@ -1880,7 +1881,8 @@ namespace EmEn::Graphics::Material
 			{Requirement::WorldNormal, "vec3 worldNormal; /* Of the geometry. */"},
 			{Requirement::VertexColor, "vec4 vertexColor;"},
 			{Requirement::ViewDirection, "vec3 viewDirection; /* From the surface to the eye, world space. */"},
-			{Requirement::Time, "float time; /* In seconds, from 0 to 3600: it stands still during a pause. */"}
+			{Requirement::Time, "float time; /* In seconds, from 0 to 3600: it stands still during a pause. */"},
+			{Requirement::PerceptualQualityFactor, "float perceptualQualityFactor; /* One for the image: 1 at rest, down to 0 while the picture turns fast. */"}
 		};
 
 		for ( const auto & [requirement, member] : inputs )
@@ -2085,6 +2087,18 @@ namespace EmEn::Graphics::Material
 			}
 
 			Code{fragmentShader, Location::Top} << "emInput.time = " << ViewUB(UniformBlock::Component::AnimationTime, false) << ";";
+		}
+
+		if ( this->needs(Requirement::PerceptualQualityFactor) )
+		{
+			if ( !generator.declareViewUniformBlock(fragmentShader) )
+			{
+				TraceError{ClassId} << "Unable to give the perceptual quality factor to the shader material '" << this->name() << "' !";
+
+				return false;
+			}
+
+			Code{fragmentShader, Location::Top} << "emInput.perceptualQualityFactor = " << ViewUB(UniformBlock::Component::PerceptualQualityFactor, false) << ";";
 		}
 
 		Code{fragmentShader, Location::Top} << SurfaceCall;

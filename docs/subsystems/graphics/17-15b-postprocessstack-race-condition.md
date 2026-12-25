@@ -38,7 +38,7 @@ selected quadtree node, placed by push constants and displaced in the vertex sta
 
 | Call | Role |
 |---|---|
-| `prepareAdaptiveRendering(lodViewPosition, cullingFrustum, worldCoordinates)` | Strugar's recursive node selection: a node of level k is taken when its box (per-node Y range) is within `range_k` of `lodViewPosition`; beyond `range_{k-1}` it is drawn whole, otherwise its children decide and it draws, at level k, the QUARTERS none of them took (the patch IBO is sorted by quarter). The pass's frustum culls in the traversal (`nullptr` for multi-view targets) |
+| `prepareAdaptiveRendering(lodView, cullingFrustum, worldCoordinates)` | Strugar's recursive node selection: a node of level k is taken when its box (per-node Y range) is within `range_k` of `lodView.position`; beyond `range_{k-1}` it is drawn whole, otherwise its children decide and it draws, at level k, the QUARTERS none of them took (the patch IBO is sorted by quarter). The pass's frustum culls in the traversal (`nullptr` for multi-view targets) |
 | `getAdaptiveDrawCallCount()` / `getAdaptiveDrawCallRange(i)` | the selected nodes: whole patch or one quarter |
 | `getAdaptiveDrawCallConstants(i)` | the node's `{origin x, origin z, size, level}`, pushed right before its draw with the pass's LOD camera (`drawAdaptiveGeometry()`, at `Program::heightfieldPushConstantOffset()`) |
 | `surfaceDescriptorSet()` | the PerModel set of a heightfield program: height clipmap, normal clipmap, per-frame uniforms (`Graphics/Geometry/HeightfieldSurface.hpp`, layout `Saphir::Generator::getHeightfieldSurfaceDescriptorSetLayout()`) |
@@ -48,7 +48,7 @@ selected quadtree node, placed by push constants and displaced in the vertex sta
 ⚠️⚠️ **The LOD camera and the culling frustum are two different things.** `castShadows()` passes the
 SHADOW target's frustum but the **MAIN camera's position**: the caster must be the very mesh the
 receiver is drawn with, or the shadow swims at every level boundary. The camera pushed per node is
-the SAME `lodViewPosition` the selection used, so the vertex stage morphs exactly where the selection
+the SAME `lodView.position` the selection used, so the vertex stage morphs exactly where the selection
 put the boundaries — a reflection probe selects and morphs from its own centre, consistently.
 
 **The vertex stage** (`AbstractVertexStage::generateHeightfieldSurfaceCode()`): `flat = origin + g · step`;
@@ -102,6 +102,10 @@ twice as wide, and so on up to the step of the rest of the proxy, which the wind
   gives the first window's centre; the proxy is rebuilt when that centre would move by more than
   `rayTracingProxyDetailSlack` (64 m) — the window it would get against the one it has, so a camera against the
   proxy window's border, or outside it, triggers nothing.
+- **Under a relief drawn as geometry, the whole proxy is lowered by the depth of the relief**, along the normal
+  (`RayTracingProxyPlace::reliefDepth`, owner decision 2026-12-25; 14 mm on the beach of `water-world`): the detail window
+  digs the ground, and a ray born in a hollow would otherwise start under the traced surface and blacken it. The first
+  proxy is built before the material is known, it is rebuilt when the depth changes (`m_rtProxyReliefDepth`).
 - Numbers (2026-11-23, RTX 3070 Ti): 654 912 triangles on `water-world`'s archipelago (524 288 without the window,
   +8 MiB of VRAM), 44–50 ms to generate on the pool; 820 736 on `terrain` (three nested windows, 94 ms). A rebuild's
   BLAS is built synchronously on the frame path: 3.9–4.7 ms each over a 500 m flight at 50 m/s (one rebuild per

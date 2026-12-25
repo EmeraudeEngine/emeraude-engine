@@ -24,8 +24,20 @@ four launches): the testbed's `terrain`, 13072 static entities that never move, 
 79 µs. With the render extent published since that day: 5.1 to 5.5 ms and 70 to 102 µs (an unchanged entity copies its
 previous extent; computing it for every entity cost 5.9 to 6.6 ms).
 
+**The other half of the cycle does the same** (2026-12-25): `AbstractEntity::processLogics()` visits every static entity too, whether its
+components have something to do or not. On `terrain` the two together fill the logic thread:
+
+- Profile (`perf`, Release, i9-14900K, 13 950 static entities, 79 618 instanced visuals, camera still): the thread is busy 100 % of the time.
+  `MultipleVisuals::publishStateForRendering()` 16 %, the copy of the component lists 14 % (their release 5 % more), the mutex of the entities
+  15 %, `MultipleVisuals::shouldBeRemoved()` 13 %, the walk of the entity map 7 %, `Scene::publishStateForRendering()` 7 %.
+- The cycle sits at the limit of 16.7 ms there: with 73 438 visuals 52 and 86 cycles over it in a run of about 100 s, with 79 618 visuals 682
+  and 2396 (median 17 ms).
+- On an i7-13850HX (screen-space lane, camera still, 60 s per run, 73 438 visuals) nearly every cycle is over it: 1996 to 2060 of them, median 28.9 to 29.9 ms.
+  The logic runs at about 34 cycles per second instead of 60. The same with and without the lot of 2026-12-25.
+
 ## What remains
 
+- The same question for `processLogics()`: an entity whose components have no logic of their own needs no visit.
 - Not ranked by the owner (a performance gain, not a defect).
 - Decide the design (owner): an entity that changed nothing since its last publication still has to be right in the
   slot being written — the triple buffer rotates, so "unchanged" means "the same as the slot written LAST", and a slot

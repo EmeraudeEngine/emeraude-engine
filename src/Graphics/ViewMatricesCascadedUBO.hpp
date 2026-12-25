@@ -413,7 +413,7 @@ namespace EmEn::Graphics
 			 * 320	 16	  vec4 viewProperties (width, height, near, far)
 			 * 336	 16	  vec4 ambientLightColor
 			 * 352	 16	  vec4 (ambientLightIntensity, environmentLuminance, iblDiffuseWeight, preExposure)
-			 * 368	 16	  (uint iblSlotBase, float animationTime at 372, float previousAnimationTime at 376, one lane free)
+			 * 368	 16	  (uint iblSlotBase, float animationTime at 372, float previousAnimationTime at 376, float perceptualQualityFactor at 380)
 			 * Total: 384 bytes (std140 aligned)
 			 */
 
@@ -473,6 +473,9 @@ namespace EmEn::Graphics
 			/** @brief Offset of the previous frame's animation time, the third lane of that vec4 (ViewUploadContext::previousAnimationTime). */
 			static constexpr auto PreviousAnimationTimeOffset{AnimationTimeOffset + 1UL};
 			static_assert(PreviousAnimationTimeOffset < ViewUBOElementCount, "The previous animation time must stay inside the view block.");
+			/** @brief Offset of the perceptual quality factor of the image, the last lane of that vec4 (ViewUploadContext::perceptualQualityFactor). */
+			static constexpr auto PerceptualQualityFactorOffset{PreviousAnimationTimeOffset + 1UL};
+			static_assert(PerceptualQualityFactorOffset < ViewUBOElementCount, "The perceptual quality factor must stay inside the view block.");
 
 			/**
 			 * @brief Internal state structure holding view matrices and cascade data.

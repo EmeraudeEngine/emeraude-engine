@@ -429,11 +429,10 @@ namespace EmEn::Saphir::Generator
 	{
 		using Graphics::Geometry::MeshShadingSurface;
 
-		/* The meshlet ceilings: 8 × 8 quads (81 vertices, 128 triangles) plus the skirts of up to four tile edges
-		 * (4 × 9 vertices, 4 × 32 triangles in both windings) — 117 / 256, inside the 256 / 256 every
-		 * VK_EXT_mesh_shader device guarantees. */
-		constexpr uint32_t MaxVertices = (MeshShadingSurface::MeshletVertices * MeshShadingSurface::MeshletVertices) + (4 * MeshShadingSurface::MeshletVertices);
-		constexpr uint32_t MaxPrimitives = (2 * MeshShadingSurface::MeshletQuads * MeshShadingSurface::MeshletQuads) + (4 * 4 * MeshShadingSurface::MeshletQuads);
+		/* The meshlet ceilings: 8 × 8 quads, 81 vertices and 128 triangles, inside the 256 / 256 every VK_EXT_mesh_shader
+		 * device guarantees. */
+		constexpr uint32_t MaxVertices = (MeshShadingSurface::MeshletVertices * MeshShadingSurface::MeshletVertices);
+		constexpr uint32_t MaxPrimitives = (2 * MeshShadingSurface::MeshletQuads * MeshShadingSurface::MeshletQuads);
 		constexpr std::array< uint32_t, 3 > Workgroup{MeshShadingSurface::WorkgroupSize, 1, 1};
 
 		auto * meshShader = program.initMeshShader(this->name() + "MeshShader", MeshOutputTopology::Triangles, MaxVertices, MaxPrimitives, Workgroup);
@@ -487,7 +486,7 @@ namespace EmEn::Saphir::Generator
 			return false;
 		}
 
-		if ( !generateMeshShadingSurface(*this, *this->getMaterialInterface(), *taskShader, *meshShader, cullingMatrix, !Graphics::renderPassIsLightPass(m_renderPassType)) )
+		if ( !generateMeshShadingSurface(*this, *this->getMaterialInterface(), *taskShader, *meshShader, cullingMatrix) )
 		{
 			Tracer::error(ClassId, "Unable to generate the mesh-shading surface stages !");
 

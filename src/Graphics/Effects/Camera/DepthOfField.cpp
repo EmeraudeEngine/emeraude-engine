@@ -38,6 +38,7 @@
 #include "BlobTrait.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "PrimaryServices.hpp"
 #include "Saphir/ShaderManager.hpp"
@@ -867,7 +868,7 @@ namespace EmEn::Graphics::Effects::Camera
 
 			/* A view that is not the previous frame's (a camera cut, another scene): the focus it converged on is
 			 * another subject's — it snaps to this view's. */
-			if ( context.frameView != nullptr && !context.frameView->frameHistoryContinues() )
+			if ( !context.frameView->frameHistoryContinues() )
 			{
 				m_focusValid = false;
 			}
@@ -1046,7 +1047,7 @@ namespace EmEn::Graphics::Effects::Camera
 			const GatherPushConstants pc{
 				.texelSizeX = 1.0F / static_cast< float >(m_farGatherTarget.width()),
 				.texelSizeY = 1.0F / static_cast< float >(m_farGatherTarget.height()),
-				.sampleCount = m_parameters.sampleCount,
+				.sampleCount = detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()),
 				.padding = 0U
 			};
 
@@ -1067,7 +1068,7 @@ namespace EmEn::Graphics::Effects::Camera
 			const GatherPushConstants pc{
 				.texelSizeX = 1.0F / static_cast< float >(m_nearGatherTarget.width()),
 				.texelSizeY = 1.0F / static_cast< float >(m_nearGatherTarget.height()),
-				.sampleCount = m_parameters.sampleCount,
+				.sampleCount = detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()),
 				.padding = 0U
 			};
 

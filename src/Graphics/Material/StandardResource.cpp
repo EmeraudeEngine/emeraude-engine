@@ -4167,6 +4167,17 @@ namespace EmEn::Graphics::Material
 			vertexShader.requestSynthesizeInstruction(ShaderVariable::PositionWorldSpace);
 			vertexShader.requestSynthesizeInstruction(ShaderVariable::WorldTBNMatrix);
 
+			/* On a terrain's detail window, the band the surface hands its relief over in: the parallax carries the rest. */
+			if ( generator.shaderProgram()->hasMeshShader() && generator.isHeightfieldSurfaceEnabled() )
+			{
+				if ( !vertexShader.declare(Declaration::StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector2, ReliefBandVariable, GLSL::Flat}) )
+				{
+					return false;
+				}
+
+				Code{vertexShader} << ReliefBandVariable << " = " << MatrixPC(PushConstant::Component::MeshSurfaceRelief) << ".xy;";
+			}
+
 			/* CameraWorldPosition stage output (if not already declared by Reflection/Refraction). */
 			if ( !this->isComponentPresent(ComponentType::Reflection) && !m_isUsingEnvironmentCubemap
 				&& !this->isComponentPresent(ComponentType::Refraction) && !m_isUsingEnvironmentCubemapForRefraction )
@@ -4208,7 +4219,7 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	StandardResource::generateSurfaceDisplacementCode (const Generator::Abstract & generator, AbstractVertexStage & stage, const std::string & uvVariable, const std::string & uvStepVariable, const std::string & metresPerUVVariable, const std::string & distanceVariable, const std::string & depthVariable, std::string & code) const noexcept
+	StandardResource::generateSurfaceDisplacementCode (const Generator::Abstract & generator, AbstractVertexStage & stage, const SurfaceDisplacementVariables & variables, std::string & code) const noexcept
 	{
 		const auto componentIt = m_components.find(ComponentType::Displacement);
 
@@ -4234,21 +4245,22 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		const auto handover = std::string{MaterialUB(UniformBlock::Component::ParallaxHandover)};
 		const auto sampler = std::string{component->samplerName()};
+		/* The height map's own repeat (transformedTexCoords()): the vertices are that many times farther apart in it. */
+		const auto slot = static_cast< size_t >(ComponentType::Displacement);
+		const auto transform = std::string{MaterialUB(UniformBlock::Component::UVWTransform)} + "[int(" + MaterialUB(UniformBlock::Component::UVWIndex) + "[" + std::to_string(slot / 4) + "][" + std::to_string(slot % 4) + "]) & 7]";
 
 		/* ONE relief for the two techniques: the height is the parallax's (same texture, same UV transform,
 		 * same heightScale in UV units, converted to metres), with the depth convention of the ray march
-		 * (white = the top, depth = 1 − h). The geometric share is (1 − t) of the handover band; the fragment
-		 * parallax carries t (generateFragmentShaderCode(), `pomHandover`).
+		 * (white = the top, depth = 1 − h). The surface says which share of it is geometry; the fragment parallax
+		 * carries the rest (generateFragmentShaderCode(), `pomHandover`).
 		 * ⚠️ textureLod(): a mesh stage has no derivatives. The level follows the vertex spacing, so a coarse
 		 * lattice reads a coarse mip instead of aliasing the fine one. */
 		std::stringstream glsl;
 		glsl <<
-			"const float " << depthVariable << "Handover = " << handover << ".y > " << handover << ".x ? 1.0 - smoothstep(" << handover << ".x, " << handover << ".y, " << distanceVariable << ") : 1.0;" "\n\t"
-			"const float " << depthVariable << "Lod = max(log2(max(" << uvStepVariable << " * float(textureSize(" << sampler << ", 0).x), 1.0)), 0.0);" "\n\t"
-			"const float " << depthVariable << " = (1.0 - textureLod(" << sampler << ", " << this->transformedTexCoords(ComponentType::Displacement, component, uvVariable) << ", " << depthVariable << "Lod)." << component->sourceChannelSwizzle() << ")"
-				" * " << MaterialUB(UniformBlock::Component::HeightScale) << " * " << metresPerUVVariable << " * " << depthVariable << "Handover;";
+			"const float " << variables.depth << "Lod = max(log2(max(" << variables.uvStep << " * max(abs(" << transform << ".x), abs(" << transform << ".y)) * float(textureSize(" << sampler << ", 0).x), 1.0)), 0.0);" "\n\t"
+			"const float " << variables.depth << " = (1.0 - textureLod(" << sampler << ", " << this->transformedTexCoords(ComponentType::Displacement, component, variables.uv) << ", " << variables.depth << "Lod)." << component->sourceChannelSwizzle() << ")"
+				" * " << MaterialUB(UniformBlock::Component::HeightScale) << " * " << variables.metresPerUV << " * " << variables.geometryShare << ";";
 
 		code = glsl.str();
 
@@ -4866,9 +4878,31 @@ namespace EmEn::Graphics::Material
 				 * t = smoothstep(handover start, end, distance), so the sum stays the full relief and nothing is
 				 * drawn twice. No handover declared = geometry only (t = 0). A vertex program keeps t = 1. */
 				const auto handover = std::string{MaterialUB(UniformBlock::Component::ParallaxHandover)};
-				const auto pomHandover = generator.shaderProgram()->hasMeshShader()
-					? "(" + handover + ".y > " + handover + ".x ? smoothstep(" + handover + ".x, " + handover + ".y, length(pomToCamera)) : 0.0)"
-					: std::string{"1.0"};
+				/* On a TERRAIN the three techniques follow each other by the size of the relief ON THE SCREEN
+				 * (Graphics::ReliefThresholds): the band comes from the surface (ReliefBandVariable), and the parallax ends
+				 * where the depth covers too few pixels (hfSurface.height.zw), resolution and zoom included. */
+				const bool onTerrain = generator.isHeightfieldSurfaceEnabled() && !generator.isOceanSurfaceEnabled();
+				std::string pomHandover{"1.0"};
+
+				if ( generator.shaderProgram()->hasMeshShader() )
+				{
+					pomHandover = onTerrain
+						? std::string{"("} + ReliefBandVariable + ".y > 0.0 ? smoothstep(" + ReliefBandVariable + ".x, " + ReliefBandVariable + ".y, length(pomToCamera)) : 1.0)"
+						: "(" + handover + ".y > " + handover + ".x ? smoothstep(" + handover + ".x, " + handover + ".y, length(pomToCamera)) : 0.0)";
+				}
+
+				std::string pomReach = "(1.0 - smoothstep(" + parameters + ".y, " + parameters + ".z, length(pomToCamera)))";
+
+				if ( onTerrain )
+				{
+					if ( !generator.declareViewUniformBlock(shader) )
+					{
+						return false;
+					}
+
+					pomReach = "smoothstep(hfSurface.height.w, hfSurface.height.z, " + MaterialUB(UniformBlock::Component::HeightScale) + " / hfSurface.textureCoordinates.x * abs(" +
+						ViewUB(UniformBlock::Component::ProjectionMatrix, false) + "[1][1]) * " + ViewUB(UniformBlock::Component::ViewProperties, false) + ".y * 0.5 / max(length(pomToCamera), 0.001))";
+				}
 
 				/* Steep parallax + linear refinement between the two last layers (Tatarchuk, "Practical
 				 * Parallax Occlusion Mapping", GDC 2006; the refinement as in learnopengl.com,
@@ -4885,8 +4919,8 @@ namespace EmEn::Graphics::Material
 					"const vec2 pomHeightDx = dFdx(" << heightCoordinates(ShaderVariable::Primary2DTextureCoordinates) << ");" << Line::End <<
 					"const vec2 pomHeightDy = dFdy(" << heightCoordinates(ShaderVariable::Primary2DTextureCoordinates) << ");" << Line::End <<
 					"const vec3 pomToCamera = CameraWorldPosition - " << ShaderVariable::PositionWorldSpace << ".xyz;" << Line::End <<
-					"/* Distance fade: full relief closer than parallaxParameters.y, none (and no march) beyond .z. */" << Line::End <<
-					"const float pomFade = (1.0 - smoothstep(" << parameters << ".y, " << parameters << ".z, length(pomToCamera))) * " << pomHandover << ";" << Line::End <<
+					"/* The fade with the distance, down to no march at all, times the share geometry does not draw. */" << Line::End <<
+					"const float pomFade = " << pomReach << " * " << pomHandover << ";" << Line::End <<
 					"const vec3 pomView = transpose(" << ShaderVariable::WorldTBNMatrix << ") * normalize(pomToCamera);" << Line::End <<
 					"if ( pomFade > 0.0 && " << parameters << ".x >= 1.0 && pomView.z > 0.0 ) {" << Line::End <<
 					"	/* More layers at grazing angles, where a step covers more texels; fewer as the relief fades. */" << Line::End <<
@@ -6078,18 +6112,9 @@ namespace EmEn::Graphics::Material
 	}
 
 	float
-	StandardResource::meshShadingReliefReach () const noexcept
+	StandardResource::reliefDepth () const noexcept
 	{
-		/* No height map, or no handover band (a mesh-shading surface is then geometry at every distance). */
-		if ( !m_useParallaxOcclusionMapping )
-		{
-			return 0.0F;
-		}
-
-		const auto start = this->property(ParallaxHandoverOffset);
-		const auto end = this->property(ParallaxHandoverOffset + 1);
-
-		return end > start ? end : 0.0F;
+		return m_useParallaxOcclusionMapping ? this->property(HeightScaleOffset) : 0.0F;
 	}
 
 	void

@@ -213,6 +213,18 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Returns how much detail the eye can see in this frame, from the motion of the camera (PerceptualQualityFactor): what
+			 * any algorithm asks to know how far to go, never beyond its settings.
+			 * @return float From 0, the picture moves too fast for its details, to 1, it rests.
+			 */
+			[[nodiscard]]
+			float
+			perceptualQualityFactor () const noexcept
+			{
+				return m_viewMatrices.perceptualQualityFactor();
+			}
+
+			/**
 			 * @brief Returns the render state the scene latched for this frame.
 			 * @note For what the logic thread publishes per state beside the view — a light's published block, a cloud's
 			 * render state, an entity's world coordinates: they are read at the same state as the view, or the frame

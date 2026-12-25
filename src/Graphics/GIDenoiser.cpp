@@ -39,6 +39,7 @@
 #include "Graphics/FrameView.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
@@ -1285,6 +1286,8 @@ namespace EmEn::Graphics
 	bool
 	GIDenoiser::updateFrameData (uint32_t frameIndex, const FrameView & frameView, const FrameInputs & inputs) noexcept
 	{
+		m_framePerceptualQualityFactor = frameView.perceptualQualityFactor();
+
 		/* A view that is not the previous frame's (a camera cut, another scene): the histories are another picture's.
 		 * The resolve then starts over as it does after its creation. */
 		if ( !frameView.frameHistoryContinues() )
@@ -1617,7 +1620,11 @@ namespace EmEn::Graphics
 				}
 			}
 
-			for ( uint32_t iteration = 0; iteration < m_parameters.atrousIterations; ++iteration )
+			/* Any count works, a frame with fewer passes only smooths over a smaller neighbourhood: the output is the last
+			 * target written, whatever its parity. */
+			const auto iterations = detailCount({.setting = m_parameters.atrousIterations, .leastShare = 0.5F}, m_framePerceptualQualityFactor);
+
+			for ( uint32_t iteration = 0; iteration < iterations; ++iteration )
 			{
 				/* Iteration 0 reads the resolved history (set flavour 0); iteration i > 0
 				 * reads atrous[(i-1) & 1] (set flavour 1 + ((i-1) & 1)). Output ping-pongs. */

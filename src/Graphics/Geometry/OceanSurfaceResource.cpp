@@ -36,6 +36,7 @@
 #include "BlobTrait.hpp"
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Geometry/Interface.hpp"
+#include "Graphics/Geometry/LODView.hpp"
 #include "Graphics/Geometry/OceanSurface.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/ImageViewTexture.hpp"
@@ -1079,7 +1080,7 @@ namespace EmEn::Graphics::Geometry
 	}
 
 	void
-	OceanSurfaceResource::prepareAdaptiveRendering (const Vector< 3, float > & lodViewPosition, const Frustum * cullingFrustum, const CartesianFrame< float > * /*worldCoordinates*/) const noexcept
+	OceanSurfaceResource::prepareAdaptiveRendering (const LODView & lodView, const Frustum * cullingFrustum, const CartesianFrame< float > * /*worldCoordinates*/) const noexcept
 	{
 		m_selection.clear();
 
@@ -1093,14 +1094,14 @@ namespace EmEn::Graphics::Geometry
 		const auto top = m_parameters.levelCount - 1;
 		const auto rootSize = static_cast< double >(m_parameters.patchQuads) * static_cast< double >(m_parameters.finestCell) * static_cast< double >(1U << top);
 		const auto half = static_cast< int64_t >(m_parameters.rootsPerSide / 2);
-		const auto centerX = static_cast< int64_t >(std::floor((static_cast< double >(lodViewPosition[X]) / rootSize) + 0.5));
-		const auto centerZ = static_cast< int64_t >(std::floor((static_cast< double >(lodViewPosition[Z]) / rootSize) + 0.5));
+		const auto centerX = static_cast< int64_t >(std::floor((static_cast< double >(lodView.position[X]) / rootSize) + 0.5));
+		const auto centerZ = static_cast< int64_t >(std::floor((static_cast< double >(lodView.position[Z]) / rootSize) + 0.5));
 
 		for ( int64_t rootZ = centerZ - half; rootZ < centerZ + half; ++rootZ )
 		{
 			for ( int64_t rootX = centerX - half; rootX < centerX + half; ++rootX )
 			{
-				this->selectNode(top, static_cast< double >(rootX) * rootSize, static_cast< double >(rootZ) * rootSize, lodViewPosition, cullingFrustum);
+				this->selectNode(top, static_cast< double >(rootX) * rootSize, static_cast< double >(rootZ) * rootSize, lodView.position, cullingFrustum);
 			}
 		}
 	}

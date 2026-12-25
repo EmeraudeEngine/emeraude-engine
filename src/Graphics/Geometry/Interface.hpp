@@ -75,6 +75,11 @@ namespace EmEn::Graphics
 
 namespace EmEn::Graphics::Geometry
 {
+	struct LODView;
+}
+
+namespace EmEn::Graphics::Geometry
+{
 	/**
 	 * @brief This is the base of all geometry compatible with the graphic engine.
 	 * @extends EmEn::Resources::ResourceTrait Every material is a resource.
@@ -297,13 +302,13 @@ namespace EmEn::Graphics::Geometry
 			 * @note A fixed surface answers meshShadingSurface(). A surface that FOLLOWS the camera — a terrain's detail
 			 * window (HeightfieldDetailSurfaceResource) — moves its tiling with the pass's camera, the one the draw
 			 * pushes (the main camera in a shadow pass).
-			 * @param cameraPosition The camera of the pass, world space.
+			 * @param view The view its details are picked for: the camera of the pass, the MAIN one in a shadow pass.
 			 * @return std::optional< MeshShadingSurface > Nothing for every other geometry.
 			 */
 			[[nodiscard]]
 			virtual
 			std::optional< MeshShadingSurface >
-			meshShadingSurfaceFor ([[maybe_unused]] const Base::Math::Vector< 3, float > & cameraPosition) const noexcept
+			meshShadingSurfaceFor ([[maybe_unused]] const LODView & view) const noexcept
 			{
 				if ( const auto * surface = this->meshShadingSurface(); surface != nullptr )
 				{
@@ -664,7 +669,7 @@ namespace EmEn::Graphics::Geometry
 			 * each of its parts, and which parts the pass sees at all.
 			 * @note ⚠️ The two view arguments answer two DIFFERENT questions and may come from two
 			 * different cameras. The level of detail is a property of the PICTURE a viewer looks at, so
-			 * `lodViewPosition` is the camera whose picture this is — for a shadow map that is the MAIN
+			 * `lodView` is the camera whose picture this is — for a shadow map that is the MAIN
 			 * camera, never the light: a caster tessellated from the light's point of view is not the
 			 * mesh the receiver is drawn with, and the mismatch is a shadow that swims at every level
 			 * boundary (Strugar, "Continuous Distance-Dependent Level of Detail for Rendering
@@ -672,13 +677,13 @@ namespace EmEn::Graphics::Geometry
 			 * own — the light's for a shadow map.
 			 * @note Call it once per pass, on the render thread, before getAdaptiveDrawCallCount(),
 			 * getAdaptiveDrawCallRange() and the stitching queries, which read what it selected.
-			 * @param lodViewPosition World-space position of the camera the levels are picked for.
+			 * @param lodView The view the levels are picked for.
 			 * @param cullingFrustum The pass's frustum, or nullptr to draw every part (a multi-view target: one draw covers every view).
 			 * @param worldCoordinates The instance's world frame, or nullptr for the world origin.
 			 */
 			virtual
 			void
-			prepareAdaptiveRendering ([[maybe_unused]] const Base::Math::Vector< 3, float > & lodViewPosition, [[maybe_unused]] const Frustum * cullingFrustum, [[maybe_unused]] const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept
+			prepareAdaptiveRendering ([[maybe_unused]] const LODView & lodView, [[maybe_unused]] const Frustum * cullingFrustum, [[maybe_unused]] const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept
 			{
 
 			}

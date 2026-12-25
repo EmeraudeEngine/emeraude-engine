@@ -53,6 +53,7 @@
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
 #include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
@@ -970,7 +971,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		std::memcpy(block.inverseRelativeViewProjection.data(), inverseRelativeViewProjection.data(), block.inverseRelativeViewProjection.size() * sizeof(float));
 
-		/* Forward = the negated row 2 of the view matrix (row 2 stores -forward). */
+		/* Forward = the negated row 2 of the view matrix (row 2 stores -forward). The steps along the view do not follow the perceptual
+		 * quality factor: a longer one jumps over the thin edge of a cloud, whose outline breaks into dots. Those toward the sun do. */
 		block.cameraForward = {-viewMatrix(2, 0), -viewMatrix(2, 1), -viewMatrix(2, 2), static_cast< float >(m_parameters.stepCount)};
 
 		/* ---- The clouds, from their PUBLISHED state. ---- */
@@ -1010,7 +1012,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		const auto & mainLight = sun.light;
 		auto withCascades = false;
 
-		block.sunDirection = {0.0F, -1.0F, 0.0F, static_cast< float >(m_parameters.lightStepCount)};
+		block.sunDirection = {0.0F, -1.0F, 0.0F, static_cast< float >(detailCount({.setting = m_parameters.lightStepCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()))};
 
 		if ( mainLight != nullptr && sun.enabled )
 		{
@@ -1018,7 +1020,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			const auto illuminance = sun.intensity;
 			const auto & color = sun.chromaticity;
 
-			block.sunDirection = {direction[X], direction[Y], direction[Z], static_cast< float >(m_parameters.lightStepCount)};
+			block.sunDirection = {direction[X], direction[Y], direction[Z], static_cast< float >(detailCount({.setting = m_parameters.lightStepCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()))};
 			/* PRE-EXPOSURE (step 6, D8): the sun and the sky enter × E_pre, the scale of the scene colour the
 			 * clouds composite over. */
 			const auto exposedIlluminance = illuminance * context.preExposure;

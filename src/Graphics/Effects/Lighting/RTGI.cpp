@@ -51,6 +51,7 @@
 
 /* Local inclusions. */
 #include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Tracer.hpp"
@@ -990,7 +991,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		static_cast< void >(m_denoiser.updateFrameData(frameIndex, *context.frameView, GIDenoiser::FrameInputs{
 			.traceMaxDistance = m_parameters.maxDistance,
 			.traceBias = m_parameters.bias,
-			.traceSampleCount = static_cast< float >(m_parameters.sampleCount),
+			.traceSampleCount = static_cast< float >(detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor())),
 			.bounceStrength = m_parameters.multiBounceEnabled ? m_parameters.multiBounceStrength : 0.0F,
 			.skyLuminance = context.skyLuminance,
 			.skyDistance = context.frameView->farPlane(),

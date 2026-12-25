@@ -48,6 +48,9 @@ and `Normal.Scale = 1.0` (projet-alpha.data `data-stores/Materials/Grounds/Mud00
 `98204085`). The 2026-09-28 sizing found `Height.Scale = 1.0` there (a relief one whole texture repeat deep, metres
 under a mesh-shading window): that trap is gone; re-check the value before `terrain` gets the window.
 
+⚠️ Changed since (2026-12-25, `docs/subsystems/saphir/21-the-mesh-shading-surface.md` § "Over a terrain"): the limits are sizes on
+the screen, the window is 2 × 2 or 4 × 4 quarters, the tiles are welded without skirts, the traced proxy is lowered by the relief.
+
 ## What remains — the plan (2026-09-28)
 
 The window is a PURE FUNCTION of the pass's camera position: the 2 × 2 block of level-0 node QUARTERS nearest to the

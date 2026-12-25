@@ -41,6 +41,7 @@
 #include "Graphics/Effects/Shared/GBufferTexelGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
@@ -1113,8 +1114,8 @@ namespace EmEn::Graphics::Effects::Lighting
 				.texelSizeY = 1.0F / static_cast< float >(m_traceTarget.height()),
 				.maxDistance = m_parameters.maxDistance,
 				.thickness = m_parameters.thickness,
-				.sampleCount = m_parameters.sampleCount,
-				.stepCount = m_parameters.stepCount,
+				.sampleCount = detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()),
+				.stepCount = detailCount({.setting = m_parameters.stepCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()),
 				.noiseFrameIndex = animated ? noiseFrameIndex : -1.0F,
 				/* PRE-EXPOSURE (step 6, D8): the sky term × E_pre, like the scene-colour samples it is summed with. */
 				.skyLuminance = m_skyVisibilityActive ? context.skyLuminance * context.preExposure : 0.0F,

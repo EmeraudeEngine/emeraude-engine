@@ -45,6 +45,7 @@
 
 /* Local inclusions. */
 #include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "PrimaryServices.hpp"
 #include "Saphir/ShaderManager.hpp"
@@ -483,7 +484,7 @@ namespace EmEn::Graphics::Effects::Lighting
 				.maxDistance = m_parameters.maxDistance,
 				.intensity = m_parameters.intensity,
 				.bias = m_parameters.bias,
-				.sampleCount = m_parameters.sampleCount
+				.sampleCount = detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.25F}, context.frameView->perceptualQualityFactor())
 			};
 
 			/* Custom recording: bind set 0 (RT) from Renderer, set 1 (input textures) per-frame. */

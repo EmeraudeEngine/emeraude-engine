@@ -518,7 +518,7 @@ namespace EmEn::Graphics::Material
 		private:
 
 			/** @brief What surface() can ask for in "Requires", one bit each. */
-			enum class Requirement : uint8_t
+			enum class Requirement : uint16_t
 			{
 				UV = 1U << 0U,
 				UV1 = 1U << 1U,
@@ -527,7 +527,8 @@ namespace EmEn::Graphics::Material
 				WorldNormal = 1U << 4U,
 				VertexColor = 1U << 5U,
 				ViewDirection = 1U << 6U,
-				Time = 1U << 7U
+				Time = 1U << 7U,
+				PerceptualQualityFactor = 1U << 8U
 			};
 
 			/** @brief A texture the material declares. Its binding is its place in the list, after the uniform block. */
@@ -776,7 +777,7 @@ namespace EmEn::Graphics::Material
 			bool
 			needs (Requirement requirement) const noexcept
 			{
-				return (m_requirements & static_cast< uint8_t >(requirement)) != 0U;
+				return (m_requirements & static_cast< uint16_t >(requirement)) != 0U;
 			}
 
 			/**
@@ -894,7 +895,7 @@ namespace EmEn::Graphics::Material
 			BlendingMode m_blendingMode{BlendingMode::None}; ///< Written by the load, read once created.
 			float m_maxDisplacement{0.0F}; ///< "MaxDisplacement", above 0 with a "Displace" file. Written by the load.
 			uint32_t m_sharedUBOIndex{0};
-			uint8_t m_requirements{0}; ///< Requirement bits.
+			uint16_t m_requirements{0}; ///< Requirement bits.
 			bool m_isSurfaceRefused{false}; ///< No version of the "Source" file compiled yet.
 			bool m_isDisplaceRefused{false}; ///< No version of the "Displace" file compiled yet.
 	};

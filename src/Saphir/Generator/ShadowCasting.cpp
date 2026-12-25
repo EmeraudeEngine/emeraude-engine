@@ -569,8 +569,8 @@ namespace EmEn::Saphir::Generator
 		const bool isCSM = renderTarget->isCascadedShadowMap();
 
 		/* The same meshlet ceilings as the scene pass (SceneRendering::generateMeshShadingStages()). */
-		constexpr uint32_t MaxVertices = (MeshShadingSurface::MeshletVertices * MeshShadingSurface::MeshletVertices) + (4 * MeshShadingSurface::MeshletVertices);
-		constexpr uint32_t MaxPrimitives = (2 * MeshShadingSurface::MeshletQuads * MeshShadingSurface::MeshletQuads) + (4 * 4 * MeshShadingSurface::MeshletQuads);
+		constexpr uint32_t MaxVertices = (MeshShadingSurface::MeshletVertices * MeshShadingSurface::MeshletVertices);
+		constexpr uint32_t MaxPrimitives = (2 * MeshShadingSurface::MeshletQuads * MeshShadingSurface::MeshletQuads);
 		constexpr std::array< uint32_t, 3 > Workgroup{MeshShadingSurface::WorkgroupSize, 1, 1};
 
 		auto * meshShader = program.initMeshShader(this->name() + "MeshShader", MeshOutputTopology::Triangles, MaxVertices, MaxPrimitives, Workgroup);
@@ -649,7 +649,7 @@ namespace EmEn::Saphir::Generator
 			return false;
 		}
 
-		if ( !generateMeshShadingSurface(*this, *this->getMaterialInterface(), *taskShader, *meshShader, cullingMatrix, true) )
+		if ( !generateMeshShadingSurface(*this, *this->getMaterialInterface(), *taskShader, *meshShader, cullingMatrix) )
 		{
 			Tracer::error(ClassId, "Unable to generate the mesh-shading surface stages of a shadow map !");
 

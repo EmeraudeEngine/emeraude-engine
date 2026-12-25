@@ -27,12 +27,15 @@
 #include "Abstract.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/Types.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
+#include "Math/Matrix.hpp"
+#include "Math/Vector.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
@@ -369,5 +372,28 @@ namespace EmEn::Graphics::RenderTarget
 		}
 
 		return descriptorSetLayout;
+	}
+
+	Geometry::LODView
+	Abstract::lodView (uint32_t readStateIndex) const noexcept
+	{
+		const auto & matrices = this->viewMatrices();
+		const auto & projection = matrices.projectionMatrix(readStateIndex);
+
+		Geometry::LODView view;
+		view.position = matrices.position(readStateIndex);
+		view.perceptualQualityFactor = matrices.perceptualQualityFactor();
+
+		/* A perspective divides by the distance (its fourth row reads −z), an orthographic projection does not. */
+		const auto vertical = std::abs(projection[Math::M4x4Col1Row1]);
+		const auto horizontal = std::abs(projection[Math::M4x4Col0Row0]);
+
+		if ( projection[Math::M4x4Col2Row3] != 0.0F && vertical > 0.0F && horizontal > 0.0F )
+		{
+			view.pixelsAtOneMetre = static_cast< float >(m_extent.height) * 0.5F * vertical;
+			view.horizontalSlope = 1.0F / horizontal;
+		}
+
+		return view;
 	}
 }

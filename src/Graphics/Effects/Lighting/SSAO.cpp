@@ -38,6 +38,8 @@
 #include "Graphics/Effects/Shared/GBufferTexelGLSL.hpp"
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
+#include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/Vector.hpp"
 #include "PrimaryServices.hpp"
@@ -366,7 +368,7 @@ namespace EmEn::Graphics::Effects::Lighting
 				.radius = m_parameters.radius,
 				.intensity = m_parameters.intensity,
 				.bias = m_parameters.bias,
-				.sampleCount = m_parameters.sampleCount
+				.sampleCount = detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor())
 			};
 
 			IndirectPostProcessEffect::recordFullscreenPass(

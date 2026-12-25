@@ -698,8 +698,9 @@ namespace EmEn::Saphir::Generator
 			m_shaderProgram->setHeightfieldPushConstantOffset(nodeOffset);
 		}
 
-		/* NOTE: A mesh-shading surface pushes its tiling and its camera + instance slot per draw, after the
-		 * matrices, like the heightfield: 76 B of matrices put them at 80 and 96 — 112 B. */
+		/* NOTE: A mesh-shading surface pushes its tiling, its camera + instance slot and its relief band per draw, after
+		 * the matrices, like the heightfield: at most 80 B of matrices put them at 80, 96 and 112 — 128 B, all of the
+		 * Vulkan minimum guarantee. */
 		if ( m_shaderProgram->hasMeshShader() )
 		{
 			const auto matricesBytes = pushConstantBlock.bytes();
@@ -707,6 +708,7 @@ namespace EmEn::Saphir::Generator
 
 			pushConstantBlock.addMember(Declaration::VariableType::FloatVector4, PushConstant::Component::MeshSurfaceGrid);
 			pushConstantBlock.addMember(Declaration::VariableType::FloatVector4, PushConstant::Component::MeshSurfaceView);
+			pushConstantBlock.addMember(Declaration::VariableType::FloatVector4, PushConstant::Component::MeshSurfaceRelief);
 
 			if ( pushConstantBlock.bytes() > 128U )
 			{
@@ -842,6 +844,7 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
+			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
 
 			return shader.declare(uniformBlock);
 		}
@@ -862,7 +865,8 @@ namespace EmEn::Saphir::Generator
 			 * float preExposure - offset 364
 			 * uint iblSlotBase - offset 368
 			 * float animationTime - offset 372
-			 * float previousAnimationTime - offset 376 */
+			 * float previousAnimationTime - offset 376
+			 * float perceptualQualityFactor - offset 380 */
 			Declaration::UniformBlock uniformBlock{setIndex, binding, Declaration::MemoryLayout::Std140, UniformBlock::Type::CSMView, UniformBlock::View};
 			uniformBlock.addArrayMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CascadeViewProjectionMatrices, 4);
 			uniformBlock.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::CascadeSplitDistances);
@@ -878,6 +882,7 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
+			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
 
 			return shader.declare(uniformBlock);
 		}
@@ -895,6 +900,7 @@ namespace EmEn::Saphir::Generator
 		uniformBlock.addMember(Declaration::VariableType::UnsignedInteger, UniformBlock::Component::IBLSlotBase);
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
+		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
 		/* The LAST member (byte 160, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
 		 * projection × view, for the depth pass that pushes its model matrix alone
 		 * (AbstractVertexStage::enableViewProjectionFromViewBlock()). */

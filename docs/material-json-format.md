@@ -101,7 +101,8 @@ does nothing; with an `Opacity` component also declared, that component owns the
   `Core/Graphics/Texture/POMIterations` setting no longer overrides it (`setParallaxIterations()`).
 - `ParallaxHandover` — `[start, end]` in **metres**: the band where a mesh-shading surface hands its relief
   from real displaced geometry to the POM (`setParallaxHandover()`). Read ONLY by a mesh-shading program; on
-  any other geometry, and on a device without `VK_EXT_mesh_shader`, the material is plain POM.
+  any other geometry, and on a device without `VK_EXT_mesh_shader`, the material is plain POM. ⚠️ A TERRAIN does not read it any more
+  (2026-12-25): the limits come from the size of the relief on the screen (saphir doc 21 § Over a terrain).
 
 ```json
 "Height": { "Type": "Texture", "Data": { "Name": "Grounds/Sand001-height" }, "Scale": 0.02, "ParallaxIterations": 32, "ParallaxHandover": [2.0, 5.0] }

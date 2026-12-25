@@ -34,7 +34,9 @@ The pieces, and the one-line reason for each:
   TLAS) holding 64 copies of the tree, each rotated so its view direction faces the camera (`imposterCellFrame()` of
   `hemiOctahedralCellDirection()`, emeraude-base `Math/OctahedralMapping.hpp`) and scaled to `ImposterRigRadius`
   (20 m). ⚠️⚠️ The camera stands FAR (280 m): the LOD is chosen by DISTANCE, not by image size — an orthographic
-  camera does not change the latter — so the bake draws the COARSEST level, the one the imposter replaces. Baked at
+  camera does not change the latter — so the bake draws the last level of the setting's ladder
+  (`Renderable::MaxLODLevels`), held there since 2026-12-25: the levels past it, which the view now reaches with the distance,
+  made the forest of `terrain` 2 to 4 % darker from above. Baked at
   LOD 0, the small cards of an aspen or a pine fell under a pixel of a 128 px view and vanished (atlas coverage 3.9 %
   and 2.1 %, against 18.3 % for the broadleaf). Returns the atlas and a `MeshResource` quad with the imposter material.
 - **`StandardResource::setImposterAtlas(atlas, bounds)`** (flag `ImposterAtlasEnabled`, UBO `imposterBounds` /

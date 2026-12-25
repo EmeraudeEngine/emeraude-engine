@@ -177,6 +177,8 @@ namespace EmEn::Graphics::Material
 			static constexpr auto SurfaceRoughness{"SurfaceRoughness"};
 			static constexpr auto SurfaceMetalness{"SurfaceMetalness"};
 			static constexpr auto SurfaceNormalVector{"SurfaceNormalVector"};
+			/** @brief On a terrain's detail window, a flat vec2: where its relief starts and ends being handed from the geometry to the parallax, in metres. */
+			static constexpr auto ReliefBandVariable{"ReliefBand"};
 			static constexpr auto SurfaceReflectionColor{EnvironmentReflection::SurfaceReflectionColor};
 			/** @brief The base roughness after the geometric specular antialiasing, along the world normal: the prefiltered environment's LOD. */
 			static constexpr auto SurfaceReflectionRoughness{EnvironmentReflection::SurfaceReflectionRoughness};
@@ -402,7 +404,7 @@ namespace EmEn::Graphics::Material
 
 			/** @copydoc EmEn::Graphics::Material::Interface::generateSurfaceDisplacementCode() */
 			[[nodiscard]]
-			bool generateSurfaceDisplacementCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & stage, const std::string & uvVariable, const std::string & uvStepVariable, const std::string & metresPerUVVariable, const std::string & distanceVariable, const std::string & depthVariable, std::string & code) const noexcept override;
+			bool generateSurfaceDisplacementCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & stage, const SurfaceDisplacementVariables & variables, std::string & code) const noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::generateFragmentShaderCode() */
 			[[nodiscard]]
@@ -724,9 +726,9 @@ namespace EmEn::Graphics::Material
 			 */
 			void setParallaxHandover (float start, float end) noexcept;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::meshShadingReliefReach() const */
+			/** @copydoc EmEn::Graphics::Material::Interface::reliefDepth() const */
 			[[nodiscard]]
-			float meshShadingReliefReach () const noexcept override;
+			float reliefDepth () const noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::waterVolume() const */
 			[[nodiscard]]

@@ -62,6 +62,7 @@ reach its variants, **below** Unreal's material instances.
 | `WorldPosition`, `WorldNormal`, `ViewDirection` | `i.worldPosition` (metres), `i.worldNormal` (of the geometry), `i.viewDirection` (toward the eye) |
 | `VertexColor` | `i.vertexColor` |
 | `Time` | `i.time`, in seconds, from 0 to 3600 |
+| `PerceptualQualityFactor` | `i.perceptualQualityFactor`, one for the image: 1 at rest, down to 0 while the picture turns fast ([topic 47](47-perceptual-quality-factor.md)). `surface()` only: `displace()` does not get it. 1 in a shadow map, a probe and a render to texture |
 | `TangentSpace` | `s.normal` counts |
 
 - An input that is not required does not exist: the GLSL is refused. A geometry without a required attribute is refused, and the

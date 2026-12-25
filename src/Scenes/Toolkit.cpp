@@ -44,6 +44,7 @@
 #include "Graphics/ImposterAtlas.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/Renderable/MeshResource.hpp"
+#include "Graphics/Renderable/Types.hpp"
 #include "Graphics/RenderTarget/ImposterBake.hpp"
 #include "Graphics/TexturePacker.hpp"
 #include "Graphics/TextureResource/StoreTexture.hpp"
@@ -391,7 +392,8 @@ namespace EmEn::Scenes
 
 		/* The rig: far below the scene, inside its boundary. The camera looks along -Z at the plane z = 0 of the rig,
 		 * where the copies are laid, each scaled to a sphere of ImposterRigRadius in a cell twice as wide: the
-		 * orthographic box is the whole grid. The camera stands far (ImposterCameraDistance): the coarsest LOD. */
+		 * orthographic box is the whole grid. The camera stands far (ImposterCameraDistance): the last level of
+		 * the setting's ladder. */
 		const auto gridSize = atlas->gridSize();
 		const auto cellSide = 2.0F * ImposterRigRadius;
 		const auto gridSide = cellSide * static_cast< float >(gridSize);
@@ -450,9 +452,14 @@ namespace EmEn::Scenes
 			return {};
 		}
 
+		/* The last level of the setting's ladder (Scene::selectLODLevel()), whatever the number of levels the tree holds: the ones
+		 * past it, which the view reaches with the distance, make a forest of imposters 2 to 4 % darker (2026-12-25). */
+		const auto levelCount = tree->levelOfDetailCount();
+		const auto unusedLevelCount = levelCount > Renderable::MaxLODLevels ? levelCount - Renderable::MaxLODLevels : 0U;
+
 		const auto copiesVisual = rig->componentBuilder< Component::MultipleVisuals >("ImposterCopies")
-			.setup([] (Component::MultipleVisuals & visuals) {
-				visuals.getRenderableInstance()->setBakeOnly()->disableShadowCasting()->disableRayTracing();
+			.setup([unusedLevelCount] (Component::MultipleVisuals & visuals) {
+				visuals.getRenderableInstance()->setBakeOnly()->setShadowOnlyLevelOfDetailCount(unusedLevelCount)->disableShadowCasting()->disableRayTracing();
 			})
 			.build(tree, copies, Graphics::RenderableInstance::Lighting::Lit);
 

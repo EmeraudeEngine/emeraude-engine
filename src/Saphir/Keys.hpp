@@ -798,6 +798,9 @@ namespace EmEn::Saphir
 				/* The one the previous frame was drawn with: a vertex moved by the time builds its previous position from it
 				 * (the motion vectors of a material's displace()). */
 				constexpr auto PreviousAnimationTime{"previousAnimationTime"};
+				/* The perceptual quality factor of the image (Graphics::PerceptualQualityFactor), from 1, the picture rests, to 0, it moves too fast for
+				 * its details to be seen: the same value in every view of a frame. 1 in a view that outlives the image (a probe). */
+				constexpr auto PerceptualQualityFactor{"perceptualQualityFactor"};
 				/* Material specific (Phong) */
 				constexpr auto AmbientColor{"ambientColor"};
 				constexpr auto DiffuseColor{"diffuseColor"};
@@ -1006,6 +1009,9 @@ namespace EmEn::Saphir
 				/* NOTE : Mesh-shading surface: xyz = the camera the tiles are subdivided for (object space), w = the
 				 * InstanceTransforms slot as raw uint bits (a mesh workgroup has no gl_InstanceIndex). */
 				constexpr auto MeshSurfaceView{"meshSurfaceView"};
+				/* NOTE : Mesh-shading surface: x = the distance (m) up to which a terrain's relief is all geometry, y = the
+				 * one where none is left (0 = none), z = side of a quad per metre of distance, w = unused. */
+				constexpr auto MeshSurfaceRelief{"meshSurfaceRelief"};
 				/* NOTE : Post-processing. */
 				constexpr auto FrameSize{"frameSize"};
 				constexpr auto Time{"time"};

@@ -9699,12 +9699,13 @@ Fix: `forEachRenderToShadowMap/Texture/View()` now SNAPSHOT the list under the l
 (`Scene::snapshotRenderTargets()`). Rule: never hold a container lock while calling back into code that takes other
 locks — the `.claude/rules` "DEFER" rule, applied to locks.
 
-### ⚠️ The imposter bake needs the COARSEST LOD and a TRANSPARENT clear (Sep 2026)
+### ⚠️ The imposter bake needs a COARSE LOD and a TRANSPARENT clear (Sep 2026)
 
 Two faults of the first bake, both silent: the atlas was 100 % covered (the renderer's opaque clear colour was kept,
 `ImposterBake` now overrides it with transparent black), and the aspen and pine views were nearly empty (baked at
 LOD 0, whose cards fall under a pixel of a 128 px view; the camera now stands at 280 m so `selectLODLevel()` picks the
-coarsest level — the one the imposter replaces). Graphics `AGENTS.md` § 15e.
+last level of the setting's ladder; since 2026-12-25 the bake holds it there, `Toolkit::bakeTreeImposter()`: the ladder of the
+view goes further, and its levels bake a forest 2 to 4 % darker). Graphics `AGENTS.md` § 15e.
 
 ### Every logical device enables VK_KHR_portability_subset when advertised — the compute device too (Oct 2026)
 

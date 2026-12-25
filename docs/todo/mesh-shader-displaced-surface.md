@@ -47,7 +47,7 @@ before this work no generator built a LIT, material-driven program from it.
 The design and its contracts are in `docs/subsystems/saphir/05-the-per-vertex-stage-contract-abstractvertexstage.md`,
 `docs/subsystems/saphir/20-task-and-mesh-stages.md` and `docs/subsystems/saphir/21-the-mesh-shading-surface.md`
 (one task workgroup per 1 m tile, meshlets of at most 8×8 quads, the material's height map as the displacement,
-skirts — only toward a coarser neighbour since 2026-09-28 —, the handover band, the fallback, frustum culling).
+tiles welded without skirts since 2026-12-25, the handover band, the fallback, frustum culling).
 
 1. The per-vertex stage base `AbstractVertexStage` (`1a6c1e1c`; the stages diverge through OVERLOADS, not virtuals).
 2. `MeshShader` implements it (`6f7d7c34`).

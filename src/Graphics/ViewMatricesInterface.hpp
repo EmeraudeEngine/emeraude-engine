@@ -69,6 +69,7 @@ namespace EmEn::Graphics
 		uint32_t frameIndex{0}; ///< The frame-in-flight region to write, and the one descriptorSet() will address until the next call.
 		float animationTime{0.0F}; ///< The time the shaders animate with, in seconds (Renderer::shaderTime()): written as it is in the block ('animationTime').
 		float previousAnimationTime{0.0F}; ///< The one the previous frame was drawn with ('previousAnimationTime'): what a vertex moved by the time builds its previous position from.
+		float perceptualQualityFactor{1.0F}; ///< The perceptual quality factor of the image (Graphics::PerceptualQualityFactor), from 0 to 1: written as it is in the block ('perceptualQualityFactor'). A shader is free to ignore it.
 	};
 
 	/** 
@@ -543,6 +544,28 @@ namespace EmEn::Graphics
 			virtual float preExposure () const noexcept = 0;
 
 			/**
+			 * @brief RENDER THREAD, once per rendered frame. Sets how much detail the eye can see in this view's picture
+			 * (Graphics::PerceptualQualityFactor).
+			 * @param level From 0, the least detail, to 1, all of it.
+			 */
+			void
+			setPerceptualQualityFactor (float level) noexcept
+			{
+				m_perceptualQualityFactor = level;
+			}
+
+			/**
+			 * @brief RENDER THREAD. Returns how much detail the eye can see in this view's picture (setPerceptualQualityFactor()).
+			 * @return float From 0 to 1. 1 for a view nobody moves the level of.
+			 */
+			[[nodiscard]]
+			float
+			perceptualQualityFactor () const noexcept
+			{
+				return m_perceptualQualityFactor;
+			}
+
+			/**
 			 * @brief Destroys buffer in the video memory.
 			 */
 			virtual void destroy () noexcept = 0;
@@ -638,5 +661,9 @@ namespace EmEn::Graphics
 			 * implementations derive their near plane from the same quantity, with the same
 			 * meaning. Keeping it here is what stops the formula drifting apart again. */
 			float m_nearestObjectDistance{DefaultNearestObjectDistance};
+
+		private:
+
+			float m_perceptualQualityFactor{1.0F}; ///< Render thread only.
 	};
 }

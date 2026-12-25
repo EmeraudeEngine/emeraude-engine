@@ -900,6 +900,27 @@ namespace EmEn::Graphics
 				return Console::CommandResult::success("Pre-exposure given back to the camera from the next rendered frame.");
 			}, Console::CommandHint::Idempotent);
 
+		this->bindCommand("setPerceptualQualityFactorOverride", "Forces the perceptual quality factor of the image (1 = the full quality of the settings, 0 = the picture moves too fast for its details), or gives it back to the motion of the camera. Forced, the captures are drawn with it too: the A/B of every algorithm that reads it.",
+			{
+				{"value", "The forced factor, from 0 to 1. -1 gives it back to the motion of the camera."}
+			},
+			[this] (float value) {
+				if ( !std::isfinite(value) || value > 1.0F || (value < 0.0F && value != -1.0F) )
+				{
+					return Console::CommandResult::error("The perceptual quality factor must be from 0 to 1, or -1 to give it back to the motion of the camera.");
+				}
+
+				/* Latched by the render thread at its next frame. */
+				this->setPerceptualQualityFactorOverride(value);
+
+				if ( value >= 0.0F )
+				{
+					return Console::CommandResult::success("Perceptual quality factor FORCED from the next rendered frame. Read it back with getFrameDiagnostics() (perceptualQualityFactor).");
+				}
+
+				return Console::CommandResult::success("Perceptual quality factor given back to the motion of the camera from the next rendered frame.");
+			}, Console::CommandHint::Idempotent);
+
 		this->bindCommand("setPostProcessorEnabled", "Allows or forbids post-processing (the master switch, PostProcessor::enable()). Forbidden, every frame takes the DIRECT swap-chain path: no scene target, no exposure nor tone mapping (a photometric frame clips to white) — a diagnostic of that path, not an A/B of the effects (use PostProcess.bypassSceneEffects for that).",
 			{
 				{"enabled", "1 (true) allows post-processing (the default), 0 (false) forbids it."}
@@ -1060,7 +1081,7 @@ namespace EmEn::Graphics
 			return Console::CommandResult::error(message.str());
 		});
 
-		this->bindCommand("getFrameDiagnostics", "Returns the diagnostics of the last rendered frame as JSON: the tone mapper metering and the overflow census (last counted frame, statistics window, self-test).", [this] () {
+		this->bindCommand("getFrameDiagnostics", "Returns the diagnostics of the last rendered frame as JSON: the perceptual quality factor (speed of the picture in screen heights per second, level from 0 to 1, forced or not), the tone mapper metering and the overflow census (last counted frame, statistics window, self-test).", [this] () {
 			const auto diagnostics = this->frameDiagnostics();
 
 			/* JSON has no NaN nor infinity: a non-finite float is written as null (Console/JSONNumber.hpp). */
@@ -1098,6 +1119,8 @@ namespace EmEn::Graphics
 			std::stringstream json;
 
 			json << R"({"renderedFrame":)" << diagnostics.renderedFrame << ",";
+
+			json << R"("perceptualQualityFactor":{"speed":)" << number(diagnostics.viewSpeed) << R"(,"level":)" << number(diagnostics.perceptualQualityFactor) << R"(,"forced":)" << boolean(diagnostics.perceptualQualityFactorForced) << "},";
 
 			json << R"("metering":{)" <<
 				R"("toneMapper":)" << boolean(metering.toneMapper) << "," <<

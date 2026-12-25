@@ -505,6 +505,7 @@ namespace EmEn::Graphics
 			/* The pre-exposure of the frame being denoised (updateFrameData()), and the one the history was written
 			 * at (0 = none): their ratio rescales the history (scene-colour pre-exposure D5). */
 			float m_framePreExposure{1.0F};
+			float m_framePerceptualQualityFactor{1.0F}; ///< How much detail the eye can see in the frame being denoised (FrameView::perceptualQualityFactor()).
 			float m_historyPreExposure{0.0F};
 	};
 }

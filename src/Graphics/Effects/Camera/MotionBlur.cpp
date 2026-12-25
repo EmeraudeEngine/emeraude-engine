@@ -37,6 +37,7 @@
 #include "BlobTrait.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "PrimaryServices.hpp"
 #include "Saphir/ShaderManager.hpp"
@@ -588,7 +589,7 @@ namespace EmEn::Graphics::Effects::Camera
 		/* A frame without a past (a camera cut, another scene, the first frame): its velocity buffer measures nothing.
 		 * The view matrices then give it no camera motion, so what rides with a moving camera — a car's cabin seen
 		 * from its cockpit — would carry its whole world speed: one frame without smear instead. */
-		const bool hasPast = context.frameView == nullptr || context.frameView->frameHistoryContinues();
+		const bool hasPast = context.frameView->frameHistoryContinues();
 
 		/* No velocity buffer means no motion blur: pass the colour through untouched rather
 		 * than blur by garbage. requiresVelocity() makes this a defensive branch only. */
@@ -680,7 +681,7 @@ namespace EmEn::Graphics::Effects::Camera
 			.softDepthExtent = m_parameters.softDepthExtent,
 			.minVelocityPixels = m_parameters.minVelocityPixels,
 			.time = constants.time,
-			.sampleCount = std::max(1U, m_parameters.sampleCount)
+			.sampleCount = std::max(1U, detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()))
 		};
 
 		IndirectPostProcessEffect::recordFullscreenPass(

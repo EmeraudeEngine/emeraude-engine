@@ -408,8 +408,8 @@ namespace EmEn::Graphics::Renderable
 
 			/**
 			 * @brief Returns how many levels of detail the renderable holds (geometry() clamps past the last one).
-			 * @note May exceed Renderable::MaxLODLevels, the ladder the VIEW selects from: a mesh can carry coarser
-			 * levels the view never reaches, for its shadow (RenderableInstance::Abstract::setShadowLevelOfDetailBias()).
+			 * @note May exceed Renderable::MaxLODLevels. The view goes through every level, but the ones an instance keeps for
+			 * its shadow (RenderableInstance::Abstract::setShadowOnlyLevelOfDetailCount()).
 			 * @return uint32_t
 			 */
 			[[nodiscard]]

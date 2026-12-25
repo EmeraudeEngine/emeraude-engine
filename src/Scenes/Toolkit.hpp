@@ -1223,7 +1223,7 @@ namespace EmEn::Scenes
 			 * @note The bake: a BAKE-ONLY entity (RenderableInstance::setBakeOnly()) holding 64 copies of the tree, one
 			 * per view, each rotated so its view direction faces the scene's imposter bake camera and scaled to a unit
 			 * sphere, laid on the 8 × 8 grid the camera sees (Scene::imposterBakeTarget()); the target renders it with
-			 * the tree's own programs at LOD 0 and copies the albedo and normals into the atlas. The entity stays: it
+			 * the tree's own programs, at the last level of the setting's ladder, and copies the albedo and normals into the atlas. The entity stays: it
 			 * costs nothing once baked, it is drawn nowhere else.
 			 * @note ⚠️⚠️ The copies are built Lighting::Lit (2026-09-25): only the LIT branch of the scene generator writes the
 			 * tree's real view-space normal into the G-buffer; an unlit rig baked a constant (0, 0, 1) normal atlas, and the
@@ -1616,8 +1616,8 @@ namespace EmEn::Scenes
 			 * @brief The radius every copy of a bake is scaled to, in metres: the rig is the same for every variant.
 			 * @note ⚠️ Large on purpose, with the camera far away (ImposterCameraDistance): the level of detail is
 			 * chosen from the DISTANCE (Scene::selectLODLevel()), not from the image size — which an orthographic
-			 * camera does not change — so the bake draws the COARSEST level, the one the imposter replaces at its
-			 * switch distance. Baked at LOD 0, the small leaf cards of an aspen or a pine fell under a pixel in a
+			 * camera does not change — so the bake draws the last level of the setting's ladder
+			 * (Graphics::Renderable::MaxLODLevels), never a coarser one the tree may hold. Baked at LOD 0, the small leaf cards of an aspen or a pine fell under a pixel in a
 			 * 128 px view, read their mask's last mip and vanished: 3.9 % and 2.1 % of the atlas covered, against
 			 * 18.3 % for the broadleaf (measured 2026-09-23).
 			 */

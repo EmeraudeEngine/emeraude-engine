@@ -59,6 +59,7 @@
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/MDI/BatchBuilder.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/Renderable/AbstractBackground.hpp"
 #include "Graphics/Renderable/Types.hpp"
@@ -79,6 +80,7 @@
 #include "Math/Plane.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Collisions/SphereCuboid.hpp"
+#include "Math/Space3D/Point.hpp"
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
@@ -133,6 +135,50 @@ namespace EmEn::Scenes
 
 	namespace
 	{
+		/** @brief The size (radius / distance) from which an object is the foreground: the eye keeps it through a motion and
+		 * catches its model changing when the camera stops, so a motion changes nothing for it (owner, 2026-12-25). */
+		constexpr auto ForegroundScreenSize{0.28F};
+
+		/**
+		 * @brief Returns the distance from a point to the nearest point of what an entity draws.
+		 * @param extent The entity's published extent.
+		 * @param position The point.
+		 * @param fallback The answer for an extent without a box.
+		 * @return float 0 inside the box.
+		 */
+		[[nodiscard]]
+		float
+		nearestDistance (const AbstractEntity::PublishedRenderExtent & extent, const Vector< 3, float > & position, float fallback) noexcept
+		{
+			if ( !extent.box.isValid() )
+			{
+				return fallback;
+			}
+
+			const auto & minimum = extent.box.minimum();
+			const auto & maximum = extent.box.maximum();
+			const auto outside = [&] (size_t axis) noexcept {
+				return std::max({minimum[axis] - position[axis], position[axis] - maximum[axis], 0.0F});
+			};
+
+			return std::hypot(outside(X), outside(Y), outside(Z));
+		}
+
+		/**
+		 * @brief Returns the distance the level of detail of an instance is chosen for.
+		 * @param renderableInstance The instance.
+		 * @param extent The published extent of its entity.
+		 * @param position The viewer.
+		 * @param distance The distance from the viewer to the entity.
+		 * @return float For an instanced set (a cell of a forest), that of its nearest object, never of the middle of the set.
+		 */
+		[[nodiscard]]
+		float
+		LODDistance (const RenderableInstance::Abstract & renderableInstance, const AbstractEntity::PublishedRenderExtent & extent, const Vector< 3, float > & position, float distance) noexcept
+		{
+			return renderableInstance.useModelVertexBufferObject() ? nearestDistance(extent, position, distance) : distance;
+		}
+
 		/**
 		 * @brief The WORLD radius of a renderable instance, what the level-of-detail selection weighs: the
 		 * renderable's bounding radius, times the mesh's uniform scale the instance draws
@@ -550,11 +596,14 @@ namespace EmEn::Scenes
 
 		m_previousShaderTime = shaderTime;
 
+		const auto mainView = m_AVConsoleManager.graphicsRenderer().mainRenderTarget();
+
 		const Graphics::ViewUploadContext upload{
 			.readStateIndex = readStateIndex,
 			.frameIndex = frameIndex,
 			.animationTime = shaderTime,
-			.previousAnimationTime = previousShaderTime
+			.previousAnimationTime = previousShaderTime,
+			.perceptualQualityFactor = mainView != nullptr ? mainView->viewMatrices().perceptualQualityFactor() : 1.0F
 		};
 
 		/* NOTE: The iteration helpers lock the lists; an empty list costs one lock and no call. */
@@ -570,10 +619,15 @@ namespace EmEn::Scenes
 
 		if ( renderToTextureEnabled )
 		{
-			this->forEachRenderToTexture([upload] (const auto & renderTarget) {
-				if ( !renderTarget->viewMatrices().updateVideoMemory(upload) )
+			/* ⚠️ What outlives the image (a reflection probe, a baked texture) is drawn at full quality: it would keep the
+			 * one of a passing motion. */
+			auto lastingUpload = upload;
+			lastingUpload.perceptualQualityFactor = 1.0F;
+
+			this->forEachRenderToTexture([lastingUpload] (const auto & renderTarget) {
+				if ( !renderTarget->viewMatrices().updateVideoMemory(lastingUpload) )
 				{
-					TraceError{ClassId} << "Failed to update the video memory of the render target (Texture) from readStateIndex #" << upload.readStateIndex << " !";
+					TraceError{ClassId} << "Failed to update the video memory of the render target (Texture) from readStateIndex #" << lastingUpload.readStateIndex << " !";
 				}
 			});
 		}
@@ -667,13 +721,11 @@ namespace EmEn::Scenes
 		 * drawn with, or the shadow swims at every level boundary. The light's frustum still decides
 		 * what the map contains. Published render state, like everything this pass reads. */
 		const auto mainRenderTarget = m_AVConsoleManager.graphicsRenderer().mainRenderTarget();
-		const auto & lodViewPosition = mainRenderTarget != nullptr ?
-			mainRenderTarget->viewMatrices().position(readStateIndex) :
-			renderTarget->viewMatrices().position(readStateIndex);
+		const auto lodView = mainRenderTarget != nullptr ? mainRenderTarget->lodView(readStateIndex) : renderTarget->lodView(readStateIndex);
 
 		for ( const auto & renderBatch : m_renderLists[Shadows] | std::views::values )
 		{
-			renderBatch.renderableInstance()->castShadows(readStateIndex, renderTarget, frameIndex, lodViewPosition, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), renderBatch.LODLevel(), commandBuffer, cascadeIndex, sceneTransformsDS);
+			renderBatch.renderableInstance()->castShadows(readStateIndex, renderTarget, frameIndex, lodView, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), renderBatch.LODLevel(), commandBuffer, cascadeIndex, sceneTransformsDS);
 		}
 	}
 
@@ -824,7 +876,7 @@ namespace EmEn::Scenes
 		const auto frameIndex = renderer.currentFrameIndex();
 		const auto * sceneTransformsDS = m_instanceTransforms.descriptorSet(frameIndex);
 		/* The target borrows the main camera: an adaptive geometry picks the level the scene pass drew. */
-		const auto & lodViewPosition = renderTarget->viewMatrices().position(readStateIndex);
+		const auto lodView = renderTarget->lodView(readStateIndex);
 
 		/* One depth for the whole set: touching entities share one silhouette (one style, owner decision). */
 		std::vector< std::shared_ptr< RenderableInstance::Abstract > > instances;
@@ -881,7 +933,7 @@ namespace EmEn::Scenes
 						continue;
 					}
 
-					instance->castShadows(readStateIndex, renderTarget, frameIndex, lodViewPosition, layerIndex, &worldCoordinates, 0, commandBuffer, 0, sceneTransformsDS);
+					instance->castShadows(readStateIndex, renderTarget, frameIndex, lodView, layerIndex, &worldCoordinates, 0, commandBuffer, 0, sceneTransformsDS);
 
 					drawn = true;
 				}
@@ -1421,6 +1473,51 @@ namespace EmEn::Scenes
 		return std::min(static_cast< uint32_t >(LODf), Renderable::MaxLODLevels - 1);
 	}
 
+	uint32_t
+	Scene::selectViewLODLevel (const ViewLODRequest & request) const noexcept
+	{
+		if ( request.distance <= 0.0F || request.objectRadius <= 0.0F || request.levelCount <= 1 )
+		{
+			return 0U;
+		}
+
+		const auto screenSize = request.objectRadius / request.distance;
+
+		/* Past the foreground, the size counts for less and less as it shrinks. */
+		const auto countedSize = screenSize * Graphics::distanceDetailShare({.nearness = screenSize / ForegroundScreenSize, .level = request.perceptualQualityFactor});
+
+		/* The first change stays where selectLODLevel() has it: three quarters of the setting. */
+		const auto ratio = (m_LODScreenCoverageThreshold * 0.75F) / countedSize;
+
+		if ( !std::isfinite(ratio) || ratio <= 1.0F )
+		{
+			return 0U;
+		}
+
+		/* One more level each time the object is half as large: 1 from a ratio of 1, 2 from 2, 3 from 4... */
+		return std::min(static_cast< uint32_t >(std::ilogb(ratio)) + 1U, request.levelCount - 1U);
+	}
+
+	uint32_t
+	Scene::viewLODLevel (const RenderableInstance::Abstract & renderableInstance, float objectRadius, float distance, float LODDistance) const noexcept
+	{
+		const auto levelCount = renderableInstance.renderable()->levelOfDetailCount();
+		const auto shadowOnlyCount = renderableInstance.shadowOnlyLevelOfDetailCount();
+		const auto viewLevelCount = levelCount > shadowOnlyCount ? levelCount - shadowOnlyCount : 1U;
+
+		/* The ladder of the setting near the camera, then one more level at each doubling of the distance: that ladder ends at
+		 * its last level a few tens of metres away, for a tree. */
+		const auto level = std::max(this->selectLODLevel(distance, objectRadius), this->selectViewLODLevel({
+			.distance = LODDistance,
+			.objectRadius = objectRadius,
+			.levelCount = viewLevelCount,
+			.perceptualQualityFactor = m_currentPerceptualQualityFactor
+		}));
+
+		/* The levels the instance keeps for its shadow are never seen. */
+		return shadowOnlyCount > 0 ? std::min(level, viewLevelCount - 1U) : level;
+	}
+
 	void
 	Scene::accumulateRenderStatistics (const RenderBatch::List & renderList, RenderListStatistics & statistics) noexcept
 	{
@@ -1564,6 +1661,9 @@ namespace EmEn::Scenes
 			mainRenderTarget->viewMatrices().position(readStateIndex) :
 			cameraPosition;
 
+		/* How much detail the viewer can see: the frame's own level, latched before its first pass. */
+		const auto perceptualQualityFactor = mainRenderTarget != nullptr ? mainRenderTarget->viewMatrices().perceptualQualityFactor() : 1.0F;
+
 		/* A cascaded map keeps, for each cascade, only the casters whose shadow can land on ITS receivers (see
 		 * CascadeReceiverSlice): the cascade volumes overlap, the receiver slices do not. */
 		std::optional< CascadeReceiverSlice > receiverSlice;
@@ -1638,7 +1738,7 @@ namespace EmEn::Scenes
 				continue;
 			}
 
-			this->insertIntoShadowCastingRenderList(renderableInstance, nullptr, 0.0F);
+			this->insertIntoShadowCastingRenderList(renderableInstance, nullptr, 0.0F, 0.0F, perceptualQualityFactor);
 		}
 
 		/* One entity, static or node: the tests that depend on the ENTITY alone come first, before any of its
@@ -1707,7 +1807,9 @@ namespace EmEn::Scenes
 					continue;
 				}
 
-				this->insertIntoShadowCastingRenderList(renderableInstance, &worldCoordinates, distance);
+				const auto viewerDistance = Vector< 3, float >::distance(viewerPosition, worldCoordinates.position());
+
+				this->insertIntoShadowCastingRenderList(renderableInstance, &worldCoordinates, distance, LODDistance(*renderableInstance, entity.publishedRenderExtent(readStateIndex), viewerPosition, viewerDistance), perceptualQualityFactor);
 			}
 		};
 
@@ -1814,7 +1916,7 @@ namespace EmEn::Scenes
 
 				const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
 
-				this->insertIntoShadowCastingRenderList(renderableInstance, &worldCoordinates, distance);
+				this->insertIntoShadowCastingRenderList(renderableInstance, &worldCoordinates, distance, Vector< 3, float >::distance(viewerPosition, centre), perceptualQualityFactor);
 			}
 
 			/* NOTE: The references go now: the emitters belong to their entities. */
@@ -1846,7 +1948,7 @@ namespace EmEn::Scenes
 	}
 
 	void
-	Scene::insertIntoShadowCastingRenderList (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const CartesianFrame< float > * worldCoordinates, float distance) noexcept
+	Scene::insertIntoShadowCastingRenderList (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const CartesianFrame< float > * worldCoordinates, float distance, float viewerDistance, float perceptualQualityFactor) noexcept
 	{
 		/* This is a raw pointer to the renderable interface. */
 		const auto * renderable = renderableInstance->renderable();
@@ -1880,7 +1982,14 @@ namespace EmEn::Scenes
 		 * runs renderShadowMaps() before prepareRender()): the very first shadow list of a scene is
 		 * built against the previous scene's leftover. It only guards a `> 0` test today. */
 		const auto objectRadius = worldRadius(*renderable, worldCoordinates);
-		auto LODLevel = this->selectLODLevel(distance, objectRadius);
+		/* Then the ladder of the VIEWER, as the model itself (insertIntoRenderLists()): a shadow far from the eye is as coarse as
+		 * what casts it, and the one at its feet never changes with the motion of the camera. */
+		auto LODLevel = std::max(this->selectLODLevel(distance, objectRadius), this->selectViewLODLevel({
+			.distance = viewerDistance,
+			.objectRadius = objectRadius,
+			.levelCount = renderable->levelOfDetailCount(),
+			.perceptualQualityFactor = perceptualQualityFactor
+		}));
 
 		/* A coarser shadow on request (RenderableInstance::Abstract::setShadowLevelOfDetailBias()), down to the
 		 * coarsest level the renderable HOLDS — which can be past the view ladder (Renderable::MaxLODLevels). */
@@ -2049,6 +2158,8 @@ namespace EmEn::Scenes
 
 		/* Store view distance for LOD computation in insertIntoRenderLists(). */
 		m_currentViewDistance = viewDistance;
+		/* The primary view alone moves with the eye: a probe or a screen keeps its models. */
+		m_currentPerceptualQualityFactor = advanceModelHistory ? renderTarget->viewMatrices().perceptualQualityFactor() : 1.0F;
 
 		for ( const auto & component : m_sceneVisualComponents )
 		{
@@ -2119,7 +2230,7 @@ namespace EmEn::Scenes
 				}
 			}
 
-			this->insertIntoRenderLists(renderableInstance, nullptr, 0.0F, cameraPosition, advanceModelHistory);
+			this->insertIntoRenderLists(renderableInstance, nullptr, 0.0F, 0.0F, cameraPosition, advanceModelHistory);
 		}
 
 		/* ⚠️ An entity's components lock is held only to COPY its renderable instances, never across their preparation:
@@ -2242,7 +2353,7 @@ namespace EmEn::Scenes
 					continue;
 				}
 
-				this->insertIntoRenderLists(renderableInstance, &worldCoordinates, distance, cameraPosition, advanceModelHistory);
+				this->insertIntoRenderLists(renderableInstance, &worldCoordinates, distance, LODDistance(*renderableInstance, entity.publishedRenderExtent(readStateIndex), cameraPosition, distance), cameraPosition, advanceModelHistory);
 			}
 		};
 
@@ -2366,7 +2477,7 @@ namespace EmEn::Scenes
 
 				const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
 
-				this->insertIntoRenderLists(renderableInstance, &worldCoordinates, distance, cameraPosition, advanceModelHistory);
+				this->insertIntoRenderLists(renderableInstance, &worldCoordinates, distance, distance, cameraPosition, advanceModelHistory);
 			}
 
 			/* NOTE: The references go now: the emitters belong to their entities. */
@@ -2382,7 +2493,7 @@ namespace EmEn::Scenes
 	}
 
 	void
-	Scene::insertIntoRenderLists (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const CartesianFrame< float > * worldCoordinates, float distance, const Vector< 3, float > & cameraPosition, bool advanceModelHistory) noexcept
+	Scene::insertIntoRenderLists (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const CartesianFrame< float > * worldCoordinates, float distance, float LODDistance, const Vector< 3, float > & cameraPosition, bool advanceModelHistory) noexcept
 	{
 		/* This is a raw pointer to the renderable interface. */
 		const auto * renderable = renderableInstance->renderable();
@@ -2423,16 +2534,17 @@ namespace EmEn::Scenes
 
 		/* Compute LOD level from screen-space coverage (distance + object size).
 		 * LOD 0 = full detail (large on screen), MaxLODLevels-1 = minimum detail (small on screen). */
-		const auto objectRadius = worldRadius(*renderable, worldCoordinates);
-		const auto LODLevel = this->selectLODLevel(distance, objectRadius);
-
+		const auto LODLevel = this->viewLODLevel(*renderableInstance, worldRadius(*renderable, worldCoordinates), distance, LODDistance);
+		const auto isLighted = m_lightSet.isEnabled() && renderableInstance->isLightingEnabled();
+		auto & opaqueList = isLighted ? m_renderLists[OpaqueLighted] : m_renderLists[Opaque];
+		auto & grabPassList = isLighted ? m_renderLists[TranslucentGBLighted] : m_renderLists[TranslucentGB];
+		auto & translucentList = isLighted ? m_renderLists[TranslucentLighted] : m_renderLists[Translucent];
 		const auto layerCount = renderable->layerCount();
 
 		for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
 		{
 			const auto isOpaque = renderable->isOpaque(layerIndex);
 			const auto needsGrabPass = renderable->requiresGrabPass(layerIndex);
-			const auto isLighted = m_lightSet.isEnabled() && renderableInstance->isLightingEnabled();
 
 			if ( isOpaque )
 			{
@@ -2445,20 +2557,20 @@ namespace EmEn::Scenes
 
 				if ( isSpecial )
 				{
-					RenderBatch::create(m_renderLists[isLighted ? OpaqueLighted : Opaque], distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+					RenderBatch::create(opaqueList, distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
 				}
 				else
 				{
-					RenderBatch::createStateSorted(m_renderLists[isLighted ? OpaqueLighted : Opaque], distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+					RenderBatch::createStateSorted(opaqueList, distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
 				}
 			}
 			else if ( needsGrabPass )
 			{
-				RenderBatch::createBackToFront(isLighted ? m_renderLists[TranslucentGBLighted] : m_renderLists[TranslucentGB], distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+				RenderBatch::createBackToFront(grabPassList, distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
 			}
 			else
 			{
-				RenderBatch::createBackToFront(isLighted ? m_renderLists[TranslucentLighted] : m_renderLists[Translucent], distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+				RenderBatch::createBackToFront(translucentList, distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
 			}
 		}
 	}

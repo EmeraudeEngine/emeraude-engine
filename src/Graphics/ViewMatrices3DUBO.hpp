@@ -295,6 +295,9 @@ namespace EmEn::Graphics
 			/** @brief Offset of the previous frame's animation time, the third lane of that vec4 (ViewUploadContext::previousAnimationTime). */
 			static constexpr auto PreviousAnimationTimeOffset{AnimationTimeOffset + 1UL};
 			static_assert(PreviousAnimationTimeOffset < ViewUBOElementCount, "The previous animation time must stay inside the view block.");
+			/** @brief Offset of the perceptual quality factor of the image, the last lane of that vec4 (ViewUploadContext::perceptualQualityFactor). */
+			static constexpr auto PerceptualQualityFactorOffset{PreviousAnimationTimeOffset + 1UL};
+			static_assert(PerceptualQualityFactorOffset < ViewUBOElementCount, "The perceptual quality factor must stay in the vec4 of the animation time.");
 
 			/** @brief Orientation matrices for the 6 faces of a standard cubemap. */
 			static const std::array< Base::Math::Matrix< 4, float >, CubemapFaceCount > CubemapOrientation;

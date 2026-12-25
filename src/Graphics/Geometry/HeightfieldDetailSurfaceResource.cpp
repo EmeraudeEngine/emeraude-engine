@@ -27,11 +27,26 @@
 #include "HeightfieldDetailSurfaceResource.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
+#include "Graphics/Geometry/CDLODTerrainResource.hpp"
+#include "Graphics/Geometry/MeshShadingSurface.hpp"
+#include "Graphics/Geometry/Types.hpp"
+#include "Graphics/Geometry/VertexGridResource.hpp"
+#include "Graphics/ReliefThresholds.hpp"
+#include "Math/Space3D/AACuboid.hpp"
 #include "Tracer.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Resources
+{
+	class AbstractServiceProvider;
+}
 
 namespace EmEn::Graphics::Geometry
 {
@@ -114,9 +129,9 @@ namespace EmEn::Graphics::Geometry
 	}
 
 	std::optional< MeshShadingSurface >
-	HeightfieldDetailSurfaceResource::meshShadingSurfaceFor (const Vector< 3, float > & cameraPosition) const noexcept
+	HeightfieldDetailSurfaceResource::meshShadingSurfaceFor (const LODView & view) const noexcept
 	{
-		const auto window = m_terrain->detailWindowFor(cameraPosition);
+		const auto window = m_terrain->detailWindowFor(view);
 
 		if ( !window.has_value() )
 		{
@@ -135,6 +150,9 @@ namespace EmEn::Graphics::Geometry
 		surface.uvPerMeter = m_terrain->textureUPerMetre();
 		surface.tileCountX = tileCount;
 		surface.tileCountZ = tileCount;
+		surface.reliefStart = window->relief.start;
+		surface.reliefEnd = window->relief.end;
+		surface.quadPerMetre = window->relief.quadPerMetre;
 
 		return surface;
 	}

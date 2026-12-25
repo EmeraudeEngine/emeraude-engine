@@ -34,15 +34,20 @@ screenSize = objectRadius / distance
 LODLevel = clamp(MaxLODLevels × (1 - screenSize / threshold), 0, MaxLODLevels-1)
 ```
 
+**Two ladders, the coarser wins** (2026-12-25). That one ends at its last level a few tens of metres away for a tree.
+`Scene::selectViewLODLevel()` then goes on: one more level each time the object is half as large on the screen, through EVERY
+level the renderable holds, and harder with the distance while the camera turns
+([topic 47](47-perceptual-quality-factor.md)). A set of instances is chosen for its NEAREST object. A level good enough for a
+shadow but not for the eye is kept out of the view by `RenderableInstance::Abstract::setShadowOnlyLevelOfDetailCount()`.
+
 The threshold is read from `ScreenCoverageThreshold` at scene init (cached in `m_LODScreenCoverageThreshold`).
 
 **Code references:**
 - `Renderable/SimpleMeshResource.cpp:onDependenciesLoaded()` — LOD generation trigger
 - `Renderable/MeshResource.cpp:onDependenciesLoaded()` — Same for multi-layer meshes
 - `Scenes/Scene.rendering.cpp:selectLODLevel()` — Runtime LOD selection
-- `Renderable/Types.hpp` — `Renderable::MaxLODLevels` (4): the ladder the VIEW selects from. A mesh can HOLD up to
-  `Geometry::MaxLODLevels` (8, `Geometry/Types.hpp`); the extra levels serve a coarser shadow
-  (`RenderableInstance::Abstract::setShadowLevelOfDetailBias()`, `Renderable::Abstract::levelOfDetailCount()`).
+- `Renderable/Types.hpp` — `Renderable::MaxLODLevels` (4): the end of the first ladder. A mesh can HOLD up to
+  `Geometry::MaxLODLevels` (8, `Geometry/Types.hpp`, `Renderable::Abstract::levelOfDetailCount()`): the second one uses them.
   ⚠️ Always QUALIFY the name: unqualified inside `namespace Renderable` it is the 4, which once capped a
   6-level tree and emptied the `terrain` forest (`docs/caution-points.md`).
 

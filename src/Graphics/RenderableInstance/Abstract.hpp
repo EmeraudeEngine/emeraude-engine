@@ -69,6 +69,11 @@ namespace EmEn
 {
 	namespace Graphics
 	{
+		namespace Geometry
+		{
+			struct LODView;
+		}
+
 		namespace RenderTarget
 		{
 			class Abstract;
@@ -571,9 +576,8 @@ namespace EmEn::Graphics::RenderableInstance
 			 * selects, down to the coarsest level the renderable holds (Renderable::Abstract::levelOfDetailCount()).
 			 * 0 means the selected level (the default).
 			 * @note The shadow cascades are GEOMETRY-bound, not fill-bound (measured on `terrain`, 2026-09-24:
-			 * halving the resolution saved 15 %), so fewer caster triangles is the lever. A renderable can hold
-			 * levels coarser than the view ever selects (the view ladder stops at Renderable::MaxLODLevels) — a
-			 * tree generated with more levels than that keeps its extra ones for its shadow.
+			 * halving the resolution saved 15 %), so fewer caster triangles is the lever. A renderable can keep its
+			 * coarsest levels for its shadow: setShadowOnlyLevelOfDetailCount().
 			 * @param bias The number of extra levels.
 			 * @return Abstract *
 			 */
@@ -594,6 +598,33 @@ namespace EmEn::Graphics::RenderableInstance
 			shadowLevelOfDetailBias () const noexcept
 			{
 				return m_shadowLevelOfDetailBias;
+			}
+
+			/**
+			 * @brief Keeps the last levels of detail of the renderable for the SHADOW: the view never selects them.
+			 * 0 means that the view goes through every level (the default).
+			 * @note For a level whose silhouette is good enough for a shadow but not for the eye: the coarsest trees of
+			 * `terrain` lost 20 % of their light, seen from above (2026-12-25).
+			 * @param count The number of levels, from the coarsest. The view always keeps the finest one.
+			 * @return Abstract *
+			 */
+			Abstract *
+			setShadowOnlyLevelOfDetailCount (uint32_t count) noexcept
+			{
+				m_shadowOnlyLevelOfDetailCount = count;
+
+				return this;
+			}
+
+			/**
+			 * @brief Returns how many levels of detail, from the coarsest, only the shadow is drawn with.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t
+			shadowOnlyLevelOfDetailCount () const noexcept
+			{
+				return m_shadowOnlyLevelOfDetailCount;
 			}
 
 			/**
@@ -1277,7 +1308,7 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @param readStateIndex The render state-valid index to read data (for double/triple buffering).
 			 * @param renderTarget A reference to the shadow map render target.
 			 * @param frameIndex The frame in flight being recorded (Renderer::currentFrameIndex()): selects the material's descriptor set.
-			 * @param lodViewPosition World-space position of the MAIN camera — the receiver's — from
+			 * @param lodView The view of the MAIN camera — the receiver's — from
 			 * which an adaptive geometry (a terrain) picks its level of detail, so that the caster is the
 			 * very mesh the surface it shadows is drawn with. The shadow target's own frustum still
 			 * decides what the map contains. See Geometry::Interface::prepareAdaptiveRendering().
@@ -1297,7 +1328,7 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @see pushMatricesForShadowCasting() For push constant strategy.
 			 * @version 0.8.35
 			 */
-			void castShadows (uint32_t readStateIndex, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t frameIndex, const Base::Math::Vector< 3, float > & lodViewPosition, uint32_t layerIndex, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t LODLevel, const Vulkan::CommandBuffer & commandBuffer, uint32_t cascadeIndex, const Vulkan::DescriptorSet * sceneTransformsDS = nullptr) const noexcept;
+			void castShadows (uint32_t readStateIndex, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t frameIndex, const Geometry::LODView & lodView, uint32_t layerIndex, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t LODLevel, const Vulkan::CommandBuffer & commandBuffer, uint32_t cascadeIndex, const Vulkan::DescriptorSet * sceneTransformsDS = nullptr) const noexcept;
 
 			/**
 			 * @brief Draws the instance in a render target.
@@ -1787,11 +1818,11 @@ namespace EmEn::Graphics::RenderableInstance
 			 * @param passContext The pass context (command buffer, read state).
 			 * @param pushContext The program's push-constant context (the layer, the instance-transforms path).
 			 * @param drawnInstances The number of instances drawn, above 0.
-			 * @param lodViewPosition World-space position of the MAIN camera (an adaptive geometry's level of detail).
+			 * @param lodView The view of the MAIN camera (an adaptive geometry's level of detail).
 			 * @param worldCoordinates A pointer to the world coordinates of the instance. nullptr means origin.
 			 * @param cascadeIndex The cascade this pass renders, on a cascaded shadow map.
 			 */
-			void drawShadowCaster (const Geometry::Interface * geometry, const Saphir::Program & program, const RenderTarget::Abstract & renderTarget, const RenderPassContext & passContext, const PushConstantContext & pushContext, uint32_t drawnInstances, const Base::Math::Vector< 3, float > & lodViewPosition, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t cascadeIndex) const noexcept;
+			void drawShadowCaster (const Geometry::Interface * geometry, const Saphir::Program & program, const RenderTarget::Abstract & renderTarget, const RenderPassContext & passContext, const PushConstantContext & pushContext, uint32_t drawnInstances, const Geometry::LODView & lodView, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t cascadeIndex) const noexcept;
 
 			/**
 			 * @brief Returns whether the renderable declares skeletal data but the instance does
@@ -1990,6 +2021,8 @@ namespace EmEn::Graphics::RenderableInstance
 			float m_shadowCastingDistance{0.0F};
 			/** @brief Levels of detail coarser than the selected one the shadow is drawn with, 0 for the selected one. */
 			uint32_t m_shadowLevelOfDetailBias{0};
+			/** @brief Levels of detail, from the coarsest, that only the shadow is drawn with, 0 for none. */
+			uint32_t m_shadowOnlyLevelOfDetailCount{0};
 			/** @brief Distance from the camera under which the instance is not drawn. */
 			float m_drawNearDistance{0.0F};
 			/** @brief Distance from the camera beyond which the instance is not drawn, 0 for no limit. */

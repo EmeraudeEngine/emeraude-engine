@@ -272,7 +272,7 @@ namespace EmEn::Graphics::Geometry
 			bool isAdaptiveLOD () const noexcept override;
 
 			/** @copydoc EmEn::Graphics::Geometry::Interface::prepareAdaptiveRendering() const */
-			void prepareAdaptiveRendering (const Base::Math::Vector< 3, float > & lodViewPosition, const Frustum * cullingFrustum, const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept override;
+			void prepareAdaptiveRendering (const LODView & lodView, const Frustum * cullingFrustum, const Base::Math::CartesianFrame< float > * worldCoordinates) const noexcept override;
 
 			/** @copydoc EmEn::Graphics::Geometry::Interface::getAdaptiveDrawCallCount() const */
 			[[nodiscard]]

@@ -414,9 +414,17 @@ validation ON, RTX 3070 Ti):
 
 `RenderableInstance::Abstract::setShadowLevelOfDetailBias(n)` draws the instance's shadow `n` levels
 coarser than the level the shadow pass selects, down to the coarsest level the renderable HOLDS
-(`Renderable::Abstract::levelOfDetailCount()`). That can be past the view ladder: the view selects from
-`Renderable::MaxLODLevels` (4) levels, a mesh holds up to `Geometry::MaxLODLevels` (8), so a tree grown
-with 6 levels keeps its two coarsest for its shadow alone. 0 (the default) changes nothing.
+(`Renderable::Abstract::levelOfDetailCount()`, up to `Geometry::MaxLODLevels`, 8). 0 (the default) changes nothing.
+
+**Levels kept for the shadow alone** — `setShadowOnlyLevelOfDetailCount(n)` (2026-12-25): the view goes through every level
+a renderable holds since the [perceptual quality factor](subsystems/graphics/47-perceptual-quality-factor.md), but the `n`
+coarsest of an instance that asks for it. `terrain`: 8 levels, 6 for the view, 2 for the shadow, because the crowns of the last
+two are darker seen from above. Measured in one launch on the RTX 3070 Ti (Release, 2880×1620, from the ground): shadow triangles
+15.2 M → 7.7 M, `ShadowMap/SunShadowMap` 9.0 → 6.7 ms, the real frame 49.7 → 47.5 ms (the `Frame` zone does not show it: the shadow
+maps are outside).
+
+**The level follows the VIEWER** (2026-12-25): it is the coarser of the level picked from the distance to the light (the former
+rule, alone until then) and of the viewer's ladder, hardened by the motion of the camera; the bias comes on top.
 
 Measured on `terrain` (trees grown with 6 levels, bias 2, same pose as above): shadow triangles
 84 M → **21 M**, shadow pass 35.5 → **13.9 ms** (6.6 / 4.9 / 1.7 / 0.7) — below the 15.1 ms of the

@@ -26,17 +26,31 @@
 
 #pragma once
 
+/* Project configuration. */
+#include "emeraude_export.hpp"
+
 /* STL inclusions. */
+#include <cstddef>
+#include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 
 /* Local inclusions for inheritances. */
 #include "VertexGridResource.hpp"
 
 /* Local inclusions for usages. */
-#include "CDLODTerrainResource.hpp"
-#include "MeshShadingSurface.hpp"
+#include "Hash/FNV1a.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Graphics::Geometry
+{
+	class CDLODTerrainResource;
+}
+
+namespace EmEn::Resources
+{
+	class AbstractServiceProvider;
+}
 
 namespace EmEn::Graphics::Geometry
 {
@@ -119,7 +133,7 @@ namespace EmEn::Graphics::Geometry
 
 			/** @copydoc EmEn::Graphics::Geometry::Interface::meshShadingSurfaceFor() */
 			[[nodiscard]]
-			std::optional< MeshShadingSurface > meshShadingSurfaceFor (const Base::Math::Vector< 3, float > & cameraPosition) const noexcept override;
+			std::optional< MeshShadingSurface > meshShadingSurfaceFor (const LODView & view) const noexcept override;
 
 		private:
 

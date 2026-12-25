@@ -195,6 +195,21 @@ namespace EmEn::Graphics::Material
 		 * "the enum" is not enough — read it to its CLOSING BRACE, or diff the bit values. */
 	};
 
+	/** @brief The GLSL names Interface::generateSurfaceDisplacementCode() reads, and the one it defines. */
+	struct SurfaceDisplacementVariables
+	{
+		/** @brief A vec2: the primary texture coordinates of the vertex. */
+		std::string uv;
+		/** @brief A float: the UV distance to the next vertex (the mip level to read). */
+		std::string uvStep;
+		/** @brief A float: metres per UV unit. */
+		std::string metresPerUV;
+		/** @brief A float expression: the share of the relief drawn as geometry at the vertex, 0 to 1. */
+		std::string geometryShare;
+		/** @brief The float to define: the depth at the vertex, in metres. */
+		std::string depth;
+	};
+
 	/**
 	 * @brief This is the base of all material compatible with the graphic engine.
 	 * @extends EmEn::Resources::ResourceTrait Every material is a resource.
@@ -813,15 +828,14 @@ namespace EmEn::Graphics::Material
 			}
 
 			/**
-			 * @brief Returns how far from the camera this material's relief is still real GEOMETRY on a mesh-shading
-			 * surface: the end of its geometry-to-parallax handover band, beyond which the surface is flat.
-			 * @note A terrain's detail window needs a flat border to meet the CDLOD: it is only cut out when this reach
-			 * fits inside the window (Renderable::TerrainResource, engine item mesh-shading-surface-on-heightfield).
-			 * @return float In metres; 0 when the material displaces nothing or declares no handover band.
+			 * @brief Returns the depth of this material's relief: what its height map digs under the surface, black to white.
+			 * @note A terrain turns it into metres, and into pixels for each view: where it is geometry, parallax or its
+			 * normal map alone (Graphics::ReliefThresholds, Renderable::TerrainResource).
+			 * @return float In units of the texture coordinates; 0 when the material has no relief.
 			 */
 			[[nodiscard]]
 			virtual float
-			meshShadingReliefReach () const noexcept
+			reliefDepth () const noexcept
 			{
 				return 0.0F;
 			}
@@ -849,21 +863,17 @@ namespace EmEn::Graphics::Material
 			 * (Geometry::MeshShadingSurface): the same height map, scale and UV transform the material's parallax
 			 * uses, so the two techniques draw ONE relief.
 			 * @note Emitted in the per-vertex prologue of the mesh stage. The code may read the GLSL variables named
-			 * by the parameters and must define `float <depthVariable>`: the depth at the vertex, in metres,
-			 * positive INTO the surface, already scaled by the geometry-to-parallax handover of the material.
+			 * by `variables` and must define `float <variables.depth>`: the depth at the vertex, in metres,
+			 * positive INTO the surface, already scaled by the share of the relief drawn as geometry.
 			 * @param generator The shader generator.
 			 * @param stage The per-vertex stage (the mesh shader).
-			 * @param uvVariable A vec2: the vertex's primary texture coordinates.
-			 * @param uvStepVariable A float: the UV distance to the next vertex (the mip level to read).
-			 * @param metresPerUVVariable A float: metres per UV unit.
-			 * @param distanceVariable A float: the vertex's distance to the camera, in metres.
-			 * @param depthVariable The name of the float to define.
+			 * @param variables The GLSL names the code reads, and the one it defines.
 			 * @param code Receives the GLSL.
 			 * @return bool False when the material has no relief to displace by (the caller then emits a zero depth).
 			 */
 			[[nodiscard]]
 			virtual bool
-			generateSurfaceDisplacementCode ([[maybe_unused]] const Saphir::Generator::Abstract & generator, [[maybe_unused]] Saphir::AbstractVertexStage & stage, [[maybe_unused]] const std::string & uvVariable, [[maybe_unused]] const std::string & uvStepVariable, [[maybe_unused]] const std::string & metresPerUVVariable, [[maybe_unused]] const std::string & distanceVariable, [[maybe_unused]] const std::string & depthVariable, [[maybe_unused]] std::string & code) const noexcept
+			generateSurfaceDisplacementCode ([[maybe_unused]] const Saphir::Generator::Abstract & generator, [[maybe_unused]] Saphir::AbstractVertexStage & stage, [[maybe_unused]] const SurfaceDisplacementVariables & variables, [[maybe_unused]] std::string & code) const noexcept
 			{
 				return false;
 			}

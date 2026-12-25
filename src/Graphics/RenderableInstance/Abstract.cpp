@@ -43,8 +43,10 @@
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Frustum.hpp"
+#include "Graphics/Geometry/LODView.hpp"
 #include "Graphics/Geometry/MeshShadingSurface.hpp"
 #include "Graphics/Material/ShaderReloader.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderable/SkeletalDataTrait.hpp"
 #include "Graphics/RenderableInstance/PathPoints.hpp"
 #include "Graphics/RenderableInstance/RenderContext.hpp"
@@ -124,19 +126,25 @@ namespace EmEn::Graphics::RenderableInstance
 		 * a mesh workgroup has no gl_InstanceIndex (Saphir::Generator::meshSurfaceInstanceIndexExpression()).
 		 */
 		void
-		drawMeshShadingSurface (const Geometry::Interface & geometry, const CommandBuffer & commandBuffer, const PushConstantContext & pushContext, const Saphir::Program & program, const Vector< 3, float > & cameraPosition, uint32_t instanceSlot) noexcept
+		drawMeshShadingSurface (const Geometry::Interface & geometry, const CommandBuffer & commandBuffer, const PushConstantContext & pushContext, const Saphir::Program & program, const Geometry::LODView & view, uint32_t instanceSlot, bool shadowPass) noexcept
 		{
-			/* A detail window follows the camera of the pass: its tiling is asked for that camera. */
-			const auto surface = geometry.meshShadingSurfaceFor(cameraPosition);
+			/* A detail window follows the view of the pass: its tiling is asked for that view. */
+			const auto surface = geometry.meshShadingSurfaceFor(view);
 
 			if ( !surface.has_value() || surface->tileCountX == 0 || surface->tileCountZ == 0 || pushContext.pipelineLayout == nullptr )
 			{
 				return;
 			}
 
-			const std::array< float, 8 > surfaceConstants{
+			/* A shadow map keeps the relief band of the main view (a caster flat where its receiver is dug would shade it
+			 * whole) but never its zoom: every tile around the camera is drawn there, not the few a long lens sees, and a
+			 * coarser quad reads the mean height of what it covers. */
+			const auto quadPerMetre = shadowPass ? std::max(surface->quadPerMetre, Geometry::MeshShadingSurface::DefaultQuadPerMetre) : surface->quadPerMetre;
+
+			const std::array< float, 12 > surfaceConstants{
 				surface->originX, surface->originZ, surface->tileSize, surface->uvPerMeter,
-				cameraPosition[X], cameraPosition[Y], cameraPosition[Z], std::bit_cast< float >(instanceSlot)
+				view.position[X], view.position[Y], view.position[Z], std::bit_cast< float >(instanceSlot),
+				surface->reliefStart, surface->reliefEnd, quadPerMetre, distanceHardening(view.perceptualQualityFactor)
 			};
 
 			vkCmdPushConstants(commandBuffer.handle(), pushContext.pipelineLayout->handle(), pushContext.stageFlags, program.meshSurfacePushConstantOffset(), static_cast< uint32_t >(sizeof(surfaceConstants)), surfaceConstants.data());
@@ -157,9 +165,9 @@ namespace EmEn::Graphics::RenderableInstance
 		 * (2026-09-22).
 		 */
 		void
-		drawAdaptiveGeometry (const Geometry::Interface & geometry, const Frustum * cullingVolume, const Vector< 3, float > & lodViewPosition, const CartesianFrame< float > * worldCoordinates, const CommandBuffer & commandBuffer, uint32_t instanceCount, uint32_t firstInstance, const PushConstantContext & pushContext, const Saphir::Program & program) noexcept
+		drawAdaptiveGeometry (const Geometry::Interface & geometry, const Frustum * cullingVolume, const Geometry::LODView & lodView, const CartesianFrame< float > * worldCoordinates, const CommandBuffer & commandBuffer, uint32_t instanceCount, uint32_t firstInstance, const PushConstantContext & pushContext, const Saphir::Program & program) noexcept
 		{
-			geometry.prepareAdaptiveRendering(lodViewPosition, cullingVolume, worldCoordinates);
+			geometry.prepareAdaptiveRendering(lodView, cullingVolume, worldCoordinates);
 
 			const auto drawCallCount = geometry.getAdaptiveDrawCallCount();
 
@@ -168,7 +176,7 @@ namespace EmEn::Graphics::RenderableInstance
 			 * The camera is the SAME one the selection used, so the vertex stage morphs exactly where the
 			 * selection put the boundaries. */
 			const bool pushesNodes = program.wasHeightfieldSurfaceEnabled() && pushContext.pipelineLayout != nullptr;
-			std::array< float, 8 > nodeConstants{0.0F, 0.0F, 0.0F, 0.0F, lodViewPosition[X], lodViewPosition[Y], lodViewPosition[Z], 0.0F};
+			std::array< float, 8 > nodeConstants{0.0F, 0.0F, 0.0F, 0.0F, lodView.position[X], lodView.position[Y], lodView.position[Z], 0.0F};
 
 			for ( uint32_t drawCallIndex = 0; drawCallIndex < drawCallCount; ++drawCallIndex )
 			{
@@ -1385,7 +1393,7 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	void
-	Abstract::castShadows (uint32_t readStateIndex, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t frameIndex, const Vector< 3, float > & lodViewPosition, uint32_t layerIndex, const CartesianFrame< float > * worldCoordinates, uint32_t LODLevel, const CommandBuffer & commandBuffer, uint32_t cascadeIndex, const DescriptorSet * sceneTransformsDS) const noexcept
+	Abstract::castShadows (uint32_t readStateIndex, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t frameIndex, const Geometry::LODView & lodView, uint32_t layerIndex, const CartesianFrame< float > * worldCoordinates, uint32_t LODLevel, const CommandBuffer & commandBuffer, uint32_t cascadeIndex, const DescriptorSet * sceneTransformsDS) const noexcept
 	{
 		/* NOTE: Read ONCE: a multiple instance's count is the logic's live value (not published per render state); an
 		 * emitter whose last particles just died has nothing to draw (a draw of 0 instances, the Debug "No instance
@@ -1493,7 +1501,7 @@ namespace EmEn::Graphics::RenderableInstance
 			vkCmdPushConstants(commandBuffer.handle(), pipelineLayout->handle(), pushContext.stageFlags, program->cascadeIndexPushConstantOffset(), sizeof(uint32_t), &cascadeIndex);
 		}
 
-		this->drawShadowCaster(m_renderable->geometry(LODLevel), *program, *renderTarget, passContext, pushContext, drawnInstances, lodViewPosition, worldCoordinates, cascadeIndex);
+		this->drawShadowCaster(m_renderable->geometry(LODLevel), *program, *renderTarget, passContext, pushContext, drawnInstances, lodView, worldCoordinates, cascadeIndex);
 	}
 
 	void
@@ -1900,7 +1908,7 @@ namespace EmEn::Graphics::RenderableInstance
 		/* A mesh-shading surface is re-tessellated by its task + mesh program, not drawn from its buffer. */
 		if ( program.hasMeshShader() )
 		{
-			drawMeshShadingSurface(geometry, commandBuffer, pushContext, program, renderTarget.viewMatrices().position(passContext.readStateIndex), firstInstance);
+			drawMeshShadingSurface(geometry, commandBuffer, pushContext, program, renderTarget.lodView(passContext.readStateIndex), firstInstance, false);
 		}
 		/* Check for adaptive LOD rendering. */
 		else if ( geometry.isAdaptiveLOD() )
@@ -1908,7 +1916,7 @@ namespace EmEn::Graphics::RenderableInstance
 			/* Its own camera picks the levels here; the shadow pass borrows THIS camera for the same job. */
 			const bool singleView = !renderTarget.isCubemap() && !renderTarget.isCascadedShadowMap();
 
-			drawAdaptiveGeometry(geometry, singleView ? &renderTarget.viewMatrices().frustum(passContext.readStateIndex, 0) : nullptr, renderTarget.viewMatrices().position(passContext.readStateIndex), worldCoordinates, commandBuffer, drawnInstances, firstInstance, pushContext, program);
+			drawAdaptiveGeometry(geometry, singleView ? &renderTarget.viewMatrices().frustum(passContext.readStateIndex, 0) : nullptr, renderTarget.lodView(passContext.readStateIndex), worldCoordinates, commandBuffer, drawnInstances, firstInstance, pushContext, program);
 		}
 		/* ⚠️ See the note in drawShadowCaster(): the third argument of the last branch is the SUB-GEOMETRY index, the
 		 * material LAYER — never an animation frame, which every flipbook reads in the frameIndex push constant. */
@@ -1923,7 +1931,7 @@ namespace EmEn::Graphics::RenderableInstance
 	}
 
 	void
-	Abstract::drawShadowCaster (const Geometry::Interface * geometry, const Saphir::Program & program, const RenderTarget::Abstract & renderTarget, const RenderPassContext & passContext, const PushConstantContext & pushContext, uint32_t drawnInstances, const Vector< 3, float > & lodViewPosition, const CartesianFrame< float > * worldCoordinates, uint32_t cascadeIndex) const noexcept
+	Abstract::drawShadowCaster (const Geometry::Interface * geometry, const Saphir::Program & program, const RenderTarget::Abstract & renderTarget, const RenderPassContext & passContext, const PushConstantContext & pushContext, uint32_t drawnInstances, const Geometry::LODView & lodView, const CartesianFrame< float > * worldCoordinates, uint32_t cascadeIndex) const noexcept
 	{
 		const auto & commandBuffer = *passContext.commandBuffer;
 
@@ -1938,7 +1946,7 @@ namespace EmEn::Graphics::RenderableInstance
 		 * receiver's), like a heightfield's levels. */
 		if ( geometry != nullptr && program.hasMeshShader() )
 		{
-			drawMeshShadingSurface(*geometry, commandBuffer, pushContext, program, lodViewPosition, 0);
+			drawMeshShadingSurface(*geometry, commandBuffer, pushContext, program, lodView, 0, true);
 		}
 		else if ( geometry != nullptr && geometry->isAdaptiveLOD() )
 		{
@@ -1952,7 +1960,7 @@ namespace EmEn::Graphics::RenderableInstance
 				casterVolume = renderTarget.viewMatrices().frustum(passContext.readStateIndex, renderTarget.isCascadedShadowMap() ? cascadeIndex : 0).shadowCasterVolume();
 			}
 
-			drawAdaptiveGeometry(*geometry, casterVolume.has_value() ? &casterVolume.value() : nullptr, lodViewPosition, worldCoordinates, commandBuffer, drawnInstances, 0, pushContext, program);
+			drawAdaptiveGeometry(*geometry, casterVolume.has_value() ? &casterVolume.value() : nullptr, lodView, worldCoordinates, commandBuffer, drawnInstances, 0, pushContext, program);
 		}
 		else if ( pushContext.useInstanceTransforms )
 		{

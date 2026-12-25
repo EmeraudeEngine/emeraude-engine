@@ -36,6 +36,7 @@
 #include "Abstract.hpp"
 #include "Graphics/Geometry/MeshShadingSurface.hpp"
 #include "Graphics/Material/Interface.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Types.hpp"
 #include "Saphir/Code.hpp"
@@ -55,9 +56,6 @@ namespace EmEn::Saphir::Generator
 	{
 		constexpr auto TracerTag{"MeshShadingSurface"};
 
-		/** @brief Quad size per metre of camera distance: ~4 px per quad at 1620p and a 70° lens. */
-		constexpr auto MeshShadingSurfaceDetail{"0.004"};
-
 		/**
 		 * @brief The payload both stages declare, verbatim.
 		 * @return std::string
@@ -70,10 +68,9 @@ namespace EmEn::Saphir::Generator
 				"{" "\n"
 				"\t" "vec2 origin;" "\n"
 				"\t" "float quadSize;" "\n"
-				"\t" "float skirtDepth;" "\n"
 				"\t" "uint meshletsPerSide;" "\n"
 				"\t" "uint quadsPerMeshlet;" "\n"
-				"\t" "uint skirtEdges;" "\n"
+				"\t" "uint edgeStrides;" "\n"
 				"};" "\n"
 				"taskPayloadSharedEXT MeshSurfaceTile "} + MeshSurfacePayload + ";";
 		}
@@ -138,7 +135,7 @@ namespace EmEn::Saphir::Generator
 	}
 
 	bool
-	generateMeshShadingSurface (const Abstract & generator, const Graphics::Material::Interface & material, TaskShader & taskShader, MeshShader & meshShader, const std::string & cullingMatrix, bool skirts) noexcept
+	generateMeshShadingSurface (const Abstract & generator, const Graphics::Material::Interface & material, TaskShader & taskShader, MeshShader & meshShader, const std::string & cullingMatrix) noexcept
 	{
 		const std::string grid{MatrixPC(PushConstant::Component::MeshSurfaceGrid)};
 		const std::string view{MatrixPC(PushConstant::Component::MeshSurfaceView)};
@@ -157,7 +154,13 @@ namespace EmEn::Saphir::Generator
 		 * neither; found on the `terrain` demo, 2026-12-24). The surface is then its base alone: one quad per tile. */
 		std::string displacement;
 
-		const bool hasRelief = material.generateSurfaceDisplacementCode(generator, meshShader, "msUV", "msUVStep", "msMetresPerUV", "msDistance", "msDepth", displacement);
+		const bool hasRelief = material.generateSurfaceDisplacementCode(generator, meshShader, {
+			.uv = "msUV",
+			.uvStep = "msUVStep",
+			.metresPerUV = "msMetresPerUV",
+			.geometryShare = "msGeometryShare(msDistance)",
+			.depth = "msDepth"
+		}, displacement);
 
 		if ( !hasRelief )
 		{
@@ -169,15 +172,14 @@ namespace EmEn::Saphir::Generator
 		}
 
 		const std::string handover{MaterialUB(UniformBlock::Component::ParallaxHandover)};
+		const std::string relief{MatrixPC(PushConstant::Component::MeshSurfaceRelief)};
 		const std::string heightScale{hasRelief ? std::string{MaterialUB(UniformBlock::Component::HeightScale)} : std::string{"0.0"}};
 
 		/* ---- TASK: one workgroup per tile. ----
 		 * A tile's subdivision is a pure function of its box and the camera: a tile evaluates its four NEIGHBOURS with the
-		 * same functions, to hang skirts only on the edges it shares with a COARSER neighbour (the only edges that can
-		 * crack: between two tiles of the same subdivision the edge vertices are computed by the same formula). Skirts
-		 * on every edge used to show as bright one-pixel lines along the terrain's convex folds: the skirt's top ties in
-		 * depth with the fold, and its vertical strip has degenerate UV derivatives (engine item
-		 * mesh-shading-surface-on-heightfield, 2026-09-28). */
+		 * same functions, and welds the edge it shares with a COARSER one onto that one's lattice. Everything else a vertex
+		 * reads (base, normal, relief, height map level) is a function of its position alone: two tiles compute the same
+		 * bits for the vertices they share, corners included, and the surface has no crack and no overlap. */
 		{
 			/* The tile's base height range (x = bottom, y = top): the flat plane y = 0, or the terrain cell's four lattice
 			 * heights (the drawn surface is planar between them, its extremes are at the corners). */
@@ -206,12 +208,17 @@ namespace EmEn::Saphir::Generator
 				"const vec2 nearest = clamp(" << view << ".xz, origin, origin + vec2(" << grid << ".z));" << Line::End <<
 				"return length(vec3(nearest.x, clamp(" << view << ".y, range.x, range.y), nearest.y) - " << view << ".xyz);";
 
-			/* Geometry share of the relief at a distance: 1 − smoothstep over the handover band, 1 without a band, 0 without
-			 * a relief. */
+			/* Geometry share of the relief at a distance: 1 − smoothstep over a band, 0 without a relief. A terrain is pushed
+			 * the band of its view (Graphics::reliefBand(), none = no geometry); a flat grid reads its material's, 1 without. */
 			Declaration::Function share{"msGeometryShare", GLSL::Float};
 			share.addInParameter(GLSL::Float, "tileDistance");
 
-			if ( hasRelief )
+			if ( hasRelief && heightfieldBase )
+			{
+				Code{share, Location::Output} <<
+					"return " << relief << ".y > 0.0 ? 1.0 - smoothstep(" << relief << ".x, " << relief << ".y, tileDistance) : 0.0;";
+			}
+			else if ( hasRelief )
 			{
 				Code{share, Location::Output} <<
 					"return " << handover << ".y > " << handover << ".x ? 1.0 - smoothstep(" << handover << ".x, " << handover << ".y, tileDistance) : 1.0;";
@@ -221,12 +228,26 @@ namespace EmEn::Saphir::Generator
 				Code{share, Location::Output} << "return 0.0;";
 			}
 
+			/* The side of a quad asked for at a distance: in proportion to it, then longer still past the foreground while the
+			 * picture moves (relief.w, Graphics::distanceHardening()). The curve of Graphics::distanceDetailShare(). */
+			Declaration::Function targetQuad{"msTargetQuad", GLSL::Float};
+			targetQuad.addInParameter(GLSL::Float, "quadDistance");
+			Code{targetQuad, Location::Output} <<
+				"const float reached = max(quadDistance, 0.05);" << Line::End <<
+				"const float hardening = " << relief << ".w > 0.0 ? pow(max(reached / float(" << Graphics::ForegroundDistance << "), 1.0), " << relief << ".w) : 1.0;" << Line::End <<
+				"return reached * " << relief << ".z * hardening;";
+
+			if ( !taskShader.declare(targetQuad) || !meshShader.declare(targetQuad) )
+			{
+				return false;
+			}
+
 			/* Quads per tile side at a distance: a power of two, one beyond the handover band. */
 			Declaration::Function subdivision{"msTileSubdivision", GLSL::UnsignedInteger};
 			subdivision.addInParameter(GLSL::Float, "tileDistance");
 			Code{subdivision, Location::Output} <<
 				"if ( msGeometryShare(tileDistance) <= 0.0 ) { return 1u; }" << Line::End <<
-				"const float targetQuad = max(tileDistance, 0.05) * " << MeshShadingSurfaceDetail << ";" << Line::End <<
+				"const float targetQuad = msTargetQuad(tileDistance);" << Line::End <<
 				"return uint(clamp(exp2(ceil(log2(" << grid << ".z / targetQuad))), 1.0, " << maxSubdivision << ".0));";
 
 			/* The subdivision of the tile at an origin (a neighbour). */
@@ -236,6 +257,12 @@ namespace EmEn::Saphir::Generator
 				"return msTileSubdivision(msTileDistance(origin, msTileHeightRange(origin)));";
 
 			if ( !taskShader.declare(heightRange) || !taskShader.declare(distance) || !taskShader.declare(share) || !taskShader.declare(subdivision) || !taskShader.declare(neighbour) )
+			{
+				return false;
+			}
+
+			/* The vertices ask for their own share (the material's displacement). */
+			if ( hasRelief && !meshShader.declare(share) )
 			{
 				return false;
 			}
@@ -273,66 +300,39 @@ namespace EmEn::Saphir::Generator
 
 		Code{taskShader} <<
 			"const float tileDistance = msTileDistance(tileOrigin, tileRange);" << Line::End <<
-			"const float geometryShare = msGeometryShare(tileDistance);" << Line::End <<
 			"const uint subdivision = msTileSubdivision(tileDistance);" << Line::End <<
 			"const uint quadsPerMeshlet = min(subdivision, " << meshletQuads << "u);" << Line::End <<
 			"const uint meshletsPerSide = subdivision / quadsPerMeshlet;" << Line::End <<
 			"if ( gl_LocalInvocationIndex == 0u ) {" << Line::End <<
-			"	/* Skirts only toward a COARSER neighbour (W, E, N, S bits, as msEdges()). */" << Line::End <<
-			"	uint skirtEdges = 0u;" << Line::End <<
-			"	if ( " << (skirts ? "true" : "false") << " && !tileCulled && geometryShare > 0.0 && subdivision > 1u ) {" << Line::End <<
+			"	/* One byte per edge (W, E, N, S): how many of this tile's quads one quad of the neighbour spans, 1 when it is as fine or finer. */" << Line::End <<
+			"	uint edgeStrides = 0x01010101u;" << Line::End <<
+			"	if ( !tileCulled && subdivision > 1u ) {" << Line::End <<
 			"		const float g = " << grid << ".z;" << Line::End <<
-			"		skirtEdges |= msNeighbourSubdivision(tileOrigin - vec2(g, 0.0)) < subdivision ? 1u : 0u;" << Line::End <<
-			"		skirtEdges |= msNeighbourSubdivision(tileOrigin + vec2(g, 0.0)) < subdivision ? 2u : 0u;" << Line::End <<
-			"		skirtEdges |= msNeighbourSubdivision(tileOrigin - vec2(0.0, g)) < subdivision ? 4u : 0u;" << Line::End <<
-			"		skirtEdges |= msNeighbourSubdivision(tileOrigin + vec2(0.0, g)) < subdivision ? 8u : 0u;" << Line::End <<
+			"		edgeStrides = subdivision / min(msNeighbourSubdivision(tileOrigin - vec2(g, 0.0)), subdivision);" << Line::End <<
+			"		edgeStrides |= (subdivision / min(msNeighbourSubdivision(tileOrigin + vec2(g, 0.0)), subdivision)) << 8u;" << Line::End <<
+			"		edgeStrides |= (subdivision / min(msNeighbourSubdivision(tileOrigin - vec2(0.0, g)), subdivision)) << 16u;" << Line::End <<
+			"		edgeStrides |= (subdivision / min(msNeighbourSubdivision(tileOrigin + vec2(0.0, g)), subdivision)) << 24u;" << Line::End <<
 			"	}" << Line::End <<
 			"	" << tile << ".origin = tileOrigin;" << Line::End <<
 			"	" << tile << ".quadSize = " << grid << ".z / float(subdivision);" << Line::End <<
-			"	/* The deepest relief at this tile, in metres: the skirts go down to it (none when the tile is flat). */" << Line::End <<
-			"	" << tile << ".skirtDepth = geometryShare > 0.0 ? " << heightScale << " / " << grid << ".w * geometryShare : 0.0;" << Line::End <<
 			"	" << tile << ".meshletsPerSide = meshletsPerSide;" << Line::End <<
 			"	" << tile << ".quadsPerMeshlet = quadsPerMeshlet;" << Line::End <<
-			"	" << tile << ".skirtEdges = skirtEdges;" << Line::End <<
+			"	" << tile << ".edgeStrides = edgeStrides;" << Line::End <<
 			"}" << Line::End <<
 			"barrier();" << Line::End <<
 			"EmitMeshTasksEXT(tileCulled ? 0u : meshletsPerSide * meshletsPerSide, 1u, 1u);";
 
 		/* ---- MESH: the material's displacement (asked above), then the vertex and primitive sources. ---- */
-		/* The meshlet: its place in the tile, the skirt edges it owns (W, E, N, S bits) and its counts. */
 		std::stringstream counts;
-		counts <<
-			"((" << tile << ".quadsPerMeshlet + 1u) * (" << tile << ".quadsPerMeshlet + 1u) + bitCount(msEdges(gl_WorkGroupID.x)) * (" << tile << ".quadsPerMeshlet + 1u))";
+		counts << "((" << tile << ".quadsPerMeshlet + 1u) * (" << tile << ".quadsPerMeshlet + 1u))";
 
-		Declaration::Function edges{"msEdges", GLSL::UnsignedInteger};
-		edges.addInParameter(GLSL::UnsignedInteger, "meshletIndex");
-		Code{edges, Location::Output} <<
-			"if ( " << tile << ".skirtDepth <= 0.0 ) { return 0u; }" << Line::End <<
-			"const uint mx = meshletIndex % " << tile << ".meshletsPerSide;" << Line::End <<
-			"const uint mz = meshletIndex / " << tile << ".meshletsPerSide;" << Line::End <<
-			"const uint last = " << tile << ".meshletsPerSide - 1u;" << Line::End <<
-			"return ((mx == 0u ? 1u : 0u) | (mx == last ? 2u : 0u) | (mz == 0u ? 4u : 0u) | (mz == last ? 8u : 0u)) & " << tile << ".skirtEdges;";
+		/* The spacing of the vertices around a point, in metres: the target quad there, never the tile's own quad (two tiles
+		 * would read two levels of the height map on the edge they share). */
+		Declaration::Function spacing{"msVertexSpacing", GLSL::Float};
+		spacing.addInParameter(GLSL::Float, "vertexDistance");
+		Code{spacing, Location::Output} << "return max(msTargetQuad(vertexDistance), " << grid << ".z / " << maxSubdivision << ".0);";
 
-		/* The n-th set edge bit, and the grid index of the k-th vertex along an edge. */
-		Declaration::Function nthEdge{"msNthEdge", GLSL::UnsignedInteger};
-		nthEdge.addInParameter(GLSL::UnsignedInteger, "mask");
-		nthEdge.addInParameter(GLSL::UnsignedInteger, "n");
-		Code{nthEdge, Location::Output} <<
-			"uint seen = 0u;" << Line::End <<
-			"for ( uint bit = 0u; bit < 4u; ++bit ) {" << Line::End <<
-			"	if ( (mask & (1u << bit)) != 0u ) { if ( seen == n ) { return bit; } ++seen; }" << Line::End <<
-			"}" << Line::End <<
-			"return 0u;";
-
-		Declaration::Function edgeVertex{"msEdgeVertex", GLSL::UnsignedInteger};
-		edgeVertex.addInParameter(GLSL::UnsignedInteger, "edge");
-		edgeVertex.addInParameter(GLSL::UnsignedInteger, "k");
-		edgeVertex.addInParameter(GLSL::UnsignedInteger, "q");
-		Code{edgeVertex, Location::Output} <<
-			"/* W: (0, k), E: (q, k), N: (k, 0), S: (k, q) in the (q + 1)² lattice. */" << Line::End <<
-			"return edge == 0u ? k * (q + 1u) : (edge == 1u ? k * (q + 1u) + q : (edge == 2u ? k : q * (q + 1u) + k));";
-
-		if ( !meshShader.declare(edges) || !meshShader.declare(nthEdge) || !meshShader.declare(edgeVertex) )
+		if ( !meshShader.declare(spacing) )
 		{
 			return false;
 		}
@@ -365,22 +365,14 @@ namespace EmEn::Saphir::Generator
 		std::stringstream prologue;
 		prologue <<
 			"\t" "const uint q = " << tile << ".quadsPerMeshlet;" "\n"
-			"\t" "const uint gridVertices = (q + 1u) * (q + 1u);" "\n"
 			"\t" "const uint mx = gl_WorkGroupID.x % " << tile << ".meshletsPerSide;" "\n"
 			"\t" "const uint mz = gl_WorkGroupID.x / " << tile << ".meshletsPerSide;" "\n"
-			"\t" "vec2 lattice;" "\n"
-			"\t" "bool skirt = false;" "\n"
-			"\t" "if ( " << MeshShader::VertexIndex << " < gridVertices ) {" "\n"
-			"\t\t" "lattice = vec2(float(" << MeshShader::VertexIndex << " % (q + 1u)), float(" << MeshShader::VertexIndex << " / (q + 1u)));" "\n"
-			"\t" "} else {" "\n"
-			"\t\t" "const uint s = " << MeshShader::VertexIndex << " - gridVertices;" "\n"
-			"\t\t" "const uint edge = msNthEdge(msEdges(gl_WorkGroupID.x), s / (q + 1u));" "\n"
-			"\t\t" "const uint k = s % (q + 1u);" "\n"
-			"\t\t" "const uint index = msEdgeVertex(edge, k, q);" "\n"
-			"\t\t" "lattice = vec2(float(index % (q + 1u)), float(index / (q + 1u)));" "\n"
-			"\t\t" "skirt = true;" "\n"
-			"\t" "}" "\n"
-			"\t" "const vec2 msXZ = " << tile << ".origin + (vec2(float(mx), float(mz)) * float(q) + lattice) * " << tile << ".quadSize;" "\n";
+			"\t" "uvec2 node = uvec2(mx, mz) * q + uvec2(" << MeshShader::VertexIndex << " % (q + 1u), " << MeshShader::VertexIndex << " / (q + 1u));" "\n"
+			"\t" "/* An edge shared with a coarser tile takes that tile's vertices: the ones between fall on the previous one. */" "\n"
+			"\t" "const uint last = " << tile << ".meshletsPerSide * q;" "\n"
+			"\t" "if ( node.x == 0u || node.x == last ) { const uint stride = (" << tile << ".edgeStrides >> (node.x == 0u ? 0u : 8u)) & 0xFFu; node.y -= node.y % stride; }" "\n"
+			"\t" "if ( node.y == 0u || node.y == last ) { const uint stride = (" << tile << ".edgeStrides >> (node.y == 0u ? 16u : 24u)) & 0xFFu; node.x -= node.x % stride; }" "\n"
+			"\t" "const vec2 msXZ = " << tile << ".origin + vec2(node) * " << tile << ".quadSize;" "\n";
 
 		if ( heightfieldBase )
 		{
@@ -391,12 +383,12 @@ namespace EmEn::Saphir::Generator
 				"\t" "const float msBase = msBaseHeight(msXZ);" "\n"
 				"\t" "const vec3 msBaseNormal = normalize(hfNormalAt(msXZ, 0));" "\n"
 				"\t" "const vec2 msUV = (msXZ * hfSurface.textureCoordinates.xy) + hfSurface.textureCoordinates.zw;" "\n"
-				"\t" "const float msUVStep = " << tile << ".quadSize * hfSurface.textureCoordinates.x;" "\n"
 				"\t" "const float msMetresPerUV = 1.0 / hfSurface.textureCoordinates.x;" "\n"
 				"\t" "const float msDistance = length(vec3(msXZ.x, msBase, msXZ.y) - " << view << ".xyz);" "\n"
+				"\t" "const float msUVStep = msVertexSpacing(msDistance) * hfSurface.textureCoordinates.x;" "\n"
 				"\t" << displacement << "\n"
 				"\t" "const vec3 hfPosition = vec3(msXZ.x, msBase, msXZ.y);" "\n"
-				"\t" "const vec3 " << Attribute::Position << " = skirt ? vec3(msXZ.x, msBase - " << tile << ".skirtDepth, msXZ.y) : hfPosition - (msBaseNormal * msDepth);" "\n"
+				"\t" "const vec3 " << Attribute::Position << " = hfPosition - (msBaseNormal * msDepth);" "\n"
 				"\t" "const vec3 " << Attribute::Normal << " = msBaseNormal;" "\n"
 				"\t" "const vec3 " << Attribute::Tangent << " = normalize(vec3(msBaseNormal.y, -msBaseNormal.x, 0.0));" "\n"
 				"\t" "const vec3 " << Attribute::Binormal << " = cross(msBaseNormal, " << Attribute::Tangent << ");" "\n"
@@ -407,11 +399,11 @@ namespace EmEn::Saphir::Generator
 			prologue <<
 				"\t" "/* The flat grid's own UV and frame (VertexGridResource): u along +X, v along +Z, T = +X, N = +Y, B = N × T = −Z. */" "\n"
 				"\t" "const vec2 msUV = (msXZ - " << grid << ".xy) * " << grid << ".w;" "\n"
-				"\t" "const float msUVStep = " << tile << ".quadSize * " << grid << ".w;" "\n"
 				"\t" "const float msMetresPerUV = 1.0 / " << grid << ".w;" "\n"
 				"\t" "const float msDistance = length(vec3(msXZ.x, 0.0, msXZ.y) - " << view << ".xyz);" "\n"
+				"\t" "const float msUVStep = msVertexSpacing(msDistance) * " << grid << ".w;" "\n"
 				"\t" << displacement << "\n"
-				"\t" "const vec3 " << Attribute::Position << " = vec3(msXZ.x, skirt ? -" << tile << ".skirtDepth : -msDepth, msXZ.y);" "\n"
+				"\t" "const vec3 " << Attribute::Position << " = vec3(msXZ.x, -msDepth, msXZ.y);" "\n"
 				"\t" "const vec3 " << Attribute::Normal << " = vec3(0.0, 1.0, 0.0);" "\n"
 				"\t" "const vec3 " << Attribute::Tangent << " = vec3(1.0, 0.0, 0.0);" "\n"
 				"\t" "const vec3 " << Attribute::Binormal << " = vec3(0.0, 0.0, -1.0);" "\n"
@@ -427,35 +419,20 @@ namespace EmEn::Saphir::Generator
 		});
 
 		std::stringstream primitiveCount;
-		primitiveCount << "(2u * " << tile << ".quadsPerMeshlet * " << tile << ".quadsPerMeshlet + bitCount(msEdges(gl_WorkGroupID.x)) * 4u * " << tile << ".quadsPerMeshlet)";
+		primitiveCount << "(2u * " << tile << ".quadsPerMeshlet * " << tile << ".quadsPerMeshlet)";
 
 		std::stringstream primitives;
 		primitives <<
 			"\t\t" "const uint q = " << tile << ".quadsPerMeshlet;" "\n"
-			"\t\t" "const uint gridPrimitives = 2u * q * q;" "\n"
-			"\t\t" "if ( " << MeshShader::PrimitiveIndex << " < gridPrimitives ) {" "\n"
-			"\t\t\t" "const uint quad = " << MeshShader::PrimitiveIndex << " / 2u;" "\n"
-			"\t\t\t" "const uint TL = (quad / q) * (q + 1u) + quad % q;" "\n"
-			"\t\t\t" "const uint BL = TL + q + 1u;" "\n" <<
+			"\t\t" "const uint quad = " << MeshShader::PrimitiveIndex << " / 2u;" "\n"
+			"\t\t" "const uint TL = (quad / q) * (q + 1u) + quad % q;" "\n"
+			"\t\t" "const uint BL = TL + q + 1u;" "\n" <<
 			(heightfieldBase
 				/* On a terrain: the CDLOD's diagonal (TL-BR), same winding — the surface msBaseHeight() and the ray-tracing
 				 * proxy describe. */
-				? "\t\t\t" "gl_PrimitiveTriangleIndicesEXT[" + std::string{MeshShader::PrimitiveIndex} + "] = (" + MeshShader::PrimitiveIndex + " & 1u) == 0u ? uvec3(TL, BL, BL + 1u) : uvec3(TL, BL + 1u, TL + 1u);" "\n"
+				? "\t\t" "gl_PrimitiveTriangleIndicesEXT[" + std::string{MeshShader::PrimitiveIndex} + "] = (" + MeshShader::PrimitiveIndex + " & 1u) == 0u ? uvec3(TL, BL, BL + 1u) : uvec3(TL, BL + 1u, TL + 1u);" "\n"
 				/* The flat grid's winding: its strip rows give (TL, BL, TR) and (TR, BL, BR). */
-				: "\t\t\t" "gl_PrimitiveTriangleIndicesEXT[" + std::string{MeshShader::PrimitiveIndex} + "] = (" + MeshShader::PrimitiveIndex + " & 1u) == 0u ? uvec3(TL, BL, TL + 1u) : uvec3(TL + 1u, BL, BL + 1u);" "\n") <<
-			"\t\t" "} else {" "\n"
-			"\t\t\t" "/* Skirts: per edge segment, two triangles in each winding (visible from both sides of the crack). */" "\n"
-			"\t\t\t" "const uint s = " << MeshShader::PrimitiveIndex << " - gridPrimitives;" "\n"
-			"\t\t\t" "const uint slot = s / (4u * q);" "\n"
-			"\t\t\t" "const uint k = (s % (4u * q)) / 4u;" "\n"
-			"\t\t\t" "const uint corner = s % 4u;" "\n"
-			"\t\t\t" "const uint edge = msNthEdge(msEdges(gl_WorkGroupID.x), slot);" "\n"
-			"\t\t\t" "const uint top0 = msEdgeVertex(edge, k, q);" "\n"
-			"\t\t\t" "const uint top1 = msEdgeVertex(edge, k + 1u, q);" "\n"
-			"\t\t\t" "const uint bottom0 = (q + 1u) * (q + 1u) + slot * (q + 1u) + k;" "\n"
-			"\t\t\t" "const uint bottom1 = bottom0 + 1u;" "\n"
-			"\t\t\t" "gl_PrimitiveTriangleIndicesEXT[" << MeshShader::PrimitiveIndex << "] = corner == 0u ? uvec3(top0, bottom0, top1) : (corner == 1u ? uvec3(top1, bottom0, bottom1) : (corner == 2u ? uvec3(top0, top1, bottom0) : uvec3(top1, bottom1, bottom0)));" "\n"
-			"\t\t" "}" "\n";
+				: "\t\t" "gl_PrimitiveTriangleIndicesEXT[" + std::string{MeshShader::PrimitiveIndex} + "] = (" + MeshShader::PrimitiveIndex + " & 1u) == 0u ? uvec3(TL, BL, TL + 1u) : uvec3(TL + 1u, BL, BL + 1u);" "\n");
 
 		meshShader.setPrimitiveSource(primitiveCount.str(), primitives.str());
 

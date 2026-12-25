@@ -5,16 +5,17 @@ stages when `Generator::Abstract::isMeshShadingSurfaceEnabled()`: that is, the g
 material exists, and the device enabled `VK_EXT_mesh_shader`, which is latched at the start of
 `generateShaderProgram()` and enters the cache key. Otherwise it draws its flat grid through the vertex stage, and
 the log says so once.
-- `SceneRendering::generateMeshShadingStages()` creates the mesh stage (117 vertices / 256 primitives, workgroup 32)
+- `SceneRendering::generateMeshShadingStages()` creates the mesh stage (81 vertices / 128 primitives, workgroup 32)
   and the task stage. It sets the modes `initVertexShader()` would set (advanced matrices, cubemap), then runs the
   SAME `configurePerVertexStage()` as the vertex path: instance transforms, push constants, view UBO, velocity,
   material and light code.
 - `Generator::generateMeshShadingSurface()` (`MeshShadingSurfaceHelper.cpp`) then writes:
-  - the task code: one workgroup per 1 m tile. It picks the subdivision from the camera distance (≈ 4 mm per metre,
-    a power of two up to 128 quads per side) and emits one flat quad beyond the material's handover band;
-  - the mesh vertex source: grid and SKIRT vertices, the flat grid's own UV and frame, and the depth from
-    `Material::Interface::generateSurfaceDisplacementCode()`;
-  - the primitive source: the flat grid's winding, skirts in both windings.
+  - the task code: one workgroup per 1 m tile. It picks the subdivision from the camera distance (a power of two up to 128
+    quads per side; on a flat grid ≈ 4 mm per metre, `MeshShadingSurface::DefaultQuadPerMetre`, on a terrain a size on the
+    screen, below) and emits one flat quad where no relief is geometry;
+  - the mesh vertex source: the grid's vertices, the edges WELDED to a coarser neighbour (below), the flat grid's own UV and frame,
+    and the depth from `Material::Interface::generateSurfaceDisplacementCode()`;
+  - the primitive source: the flat grid's winding.
   - ⚠️ `generateSurfaceDisplacementCode()` is asked FIRST: a material without a relief has neither the handover band nor the height
     scale in its block, which is then not read; every tile is one quad (2026-12-24, found with a material written in a file).
 - Push constants: the matrices block gains `meshSurfaceGrid` (origin, tile size, UV per metre) and `meshSurfaceView`
@@ -52,34 +53,47 @@ build:
   `hfSurface.textureCoordinates` (no jump at the window's border); quads split along the CDLOD diagonal; the task stage's
   box and distance use the cell's four lattice heights.
 - The heightfield set layout carries `Device::meshShadingStages()`.
-- The tiling FOLLOWS the camera of each pass: `Geometry::Interface::meshShadingSurfaceFor(camera)`, the static
-  `meshShadingSurface()` for a flat grid. The window is `CDLODTerrainResource::detailWindowFor(camera)` — the 2 × 2
-  level-0 quarters nearest to the camera — and the CDLOD skips exactly those quarters in `selectNode()`: a pure function
-  of the pass's camera, no shared state. `enableDetailWindow()` refuses a window whose border the level-0 geomorph could
-  reach; `TerrainResource` cancels it when the material's relief (`Material::Interface::meshShadingReliefReach()`, the end
-  of its handover band) does not fit inside `detailWindowSafeRadius()`.
+- The tiling FOLLOWS the view of each pass (`Geometry::LODView`: position, pixels of a metre at one metre, slope of the view,
+  [perceptual quality factor](../graphics/47-perceptual-quality-factor.md); the MAIN camera's in a shadow pass):
+  `Geometry::Interface::meshShadingSurfaceFor(view)`, the static `meshShadingSurface()` for a flat grid. The window is
+  `CDLODTerrainResource::detailWindowFor(view)` — the 2 × 2 or, where the relief reaches farther, 4 × 4 level-0 quarters
+  nearest to the camera — and the CDLOD skips exactly those quarters in `selectNode()`: a pure function of the pass's view, no
+  shared state. `enableDetailWindow()` refuses a window whose border the level-0 geomorph could reach; the relief is
+  shortened to the window, never refused; `TerrainResource` cancels the window of a material without a relief.
 - The companion renderable (`TerrainResource::detailRenderable()`, a `MeshResource`) is created only with
   `VK_EXT_mesh_shader` — its placeholder grid would draw flat — and registered by the scene as a fourth scene visual, out
   of the ray-tracing lists (the scene-visual RT branch now honours `isRayTracingDisabled()`).
 
-⚠️ **Skirts only toward a COARSER neighbour** (both modes, 2026-09-28): the task stage evaluates its four neighbours'
-subdivision with the same functions (`msNeighbourSubdivision()`) and hangs a skirt only on an edge it shares with a
-coarser tile — the only edges that can crack. Skirts on every edge showed as bright one-pixel lines along convex folds:
-the skirt's top ties in depth with the fold and its vertical strip has degenerate UV derivatives.
+**The three techniques follow each other by the size of the relief ON THE SCREEN** (2026-12-25, `Graphics::ReliefThresholds`,
+terrain only): never by metres, so that a small target, a zoom or a deep relief moves the limits by itself. `reliefBand()` turns
+them into metres for each view.
 
-⚠️ **No skirt in an additive light pass** (owner decision 2026-11-25; `generateMeshShadingSurface()`'s `skirts`
-argument, false for `Graphics::renderPassIsLightPass()`): the coarser-neighbour skirts still drew a bright DOTTED
-line — one pixel a cell along the ring where the subdivision changes, seen on the seabed of `water-world` on Linux
-and Windows, on both lanes. A RenderDoc pixel history gave the mechanism: the ambient pass writes the surface and
-rejects the skirt's top row by depth (0.9886910 against 0.9886830); the sun's pass tests `LESS_OR_EQUAL` under a
-slope-scaled bias of −1 (`Vulkan::GraphicsPipeline`), which lands its fragments 4 × 10⁻⁵ nearer than the stored depth
-— so the surface AND the skirt both pass and their light adds up (0.43 then 0.875 in red). The 2026-09-28 lines were
-the same double lighting, not the UV derivatives. A skirt is now drawn by the ambient pass (and the shadow pass)
-only: it plugs its crack lit by the ambient alone. Verified at the pose (`setPosition(-401, -2.55, -189)`,
-`lookAt(-401, -3.4, -180)`, the sea's light off): the line is gone on the ray-traced and screen-space lanes, 0 VUID —
-Linux and Windows (RTX 3500 Ada: 46 to 54 bright pixels in the region before, 0 after, no dark line in its place;
-`relief technique=mesh-shaders`, a flat mesh-shaded grid, runs with 0 VUID).
-⚠️ Wrong leads on the way, not to retry: the CDLOD's border against the window, a base height misread at a lattice
-point, `invariant` clip positions. ⚠️ The general case stays: ANY geometry that puts two fragments within the light
-passes' depth margin on one pixel is lit twice (a stencil mark a light pass sets and tests would end it for every
-geometry — not done).
+| The depth of the relief covers | What draws it |
+|---|---|
+| 4 pixels and more | geometry alone |
+| 2 to 4 pixels | geometry and parallax share it (`relief.x`, `.y` of the push constants; `pomHandover` takes the rest) |
+| 1 to 2 pixels | parallax alone, fading (`hfSurface.height.zw`) |
+| less than 1 pixel | the normal map |
+
+- A triangle's side is 8 pixels seen from the front, longer when the view would ask for more than 125 000 of them. Every value
+  was chosen by the owner on pictures and on the screen (the beach of `water-world`, ripples of 14 mm); 60 000 triangles were
+  accepted in a blind trial, about 7 % of the pixels then differing by more than a third, and the default keeps a margin.
+- While the picture turns fast, the triangles grow past the foreground (10 m), `msTargetQuad()`.
+- The metres of a material's `ParallaxHandover` are read by a FLAT grid only.
+- What the rays see: the traced proxy of a terrain is lowered by the depth of the relief, along the normal
+  (`RayTracingProxyPlace::reliefDepth`, owner decision 2026-12-25), so that no ray starts under the ground.
+
+**The edges are WELDED, there is no skirt** (owner decision 2026-12-25, both modes; the skirts, and the rules that kept them out of
+the light passes, are gone): a tile evaluates its four neighbours' subdivision with the same functions
+(`msNeighbourSubdivision()`), and the vertices it has too many of on an edge shared with a COARSER tile fall on that tile's own
+(`edgeStrides`, one byte per edge). Everything a vertex reads — base, normal, relief, level of the height map
+(`msVertexSpacing()`, from its distance, never from its tile) — is a function of its position alone: two tiles compute the same
+bits on the edge they share, no crack and no overlap.
+
+⚠️ **No depth margin for the light passes** (owner decision 2026-12-25, this surface first, then every geometry:
+[caution-points](../../caution-points.md) § *the light passes had a depth margin*): the former slope bias of −1 lit twice a pixel where
+two folds of the relief were closer than the margin — bright dotted lines. The passes of a mesh-shading surface share one mesh
+stage: their positions are the same bits without the `invariant` qualifier the vertex shaders need.
+
+⚠️ Wrong leads, not to retry: the CDLOD's border against the window, a base height misread at a lattice point, `invariant` clip
+positions; skirts, at first on every edge, then toward a coarser neighbour only, then in the ambient pass only.

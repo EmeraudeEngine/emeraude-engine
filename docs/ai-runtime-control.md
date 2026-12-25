@@ -1238,6 +1238,7 @@ python3 tools/remote-console.py "Core.SceneManagerService.PostProcess.getStatus(
 
 ```json
 {"renderedFrame":18342,
+ "perceptualQualityFactor":{"speed":0,"level":1,"forced":false},
  "metering":{"toneMapper":true,"auto":true,"meteredLuminance":812.4,"meteredSensitivity":3200,"rejected":0},
  "census":{"available":true,"armed":true,"valid":true,"frame":18339,"toneMapped":true,
    "channels":[{"name":"SceneColour","tested":4665600,"expected":4665600,"nan":0,"inf":3912,"ceiling":118,
@@ -1254,6 +1255,20 @@ python3 tools/remote-console.py "Core.SceneManagerService.PostProcess.getStatus(
   `invalid` (a census defect, never a property of the scene); `staleSlots` counts batches recorded but
   never executed.
 - Cost: read it in `getGPUTimings()`, the `OverflowCensus` line inside `PostFXChain`.
+
+### Forcing the perceptual quality factor (Dec 2026)
+
+One number per image, from 1 (the picture rests) to 0 (it moves too fast for its details), follows the motion of the camera and
+lightens the algorithms that read it ([graphics topic 47](subsystems/graphics/47-perceptual-quality-factor.md)). A camera moved by
+the console moves the picture too: force the factor before comparing two poses or two frame times.
+
+```bash
+python3 tools/remote-console.py "Core.RendererService.setPerceptualQualityFactorOverride(0)"   # force it, from 0 to 1
+python3 tools/remote-console.py "Core.RendererService.setPerceptualQualityFactorOverride(-1)"  # back to the camera
+python3 tools/remote-console.py "Core.RendererService.getFrameDiagnostics()"                   # perceptualQualityFactor: speed, level, forced
+```
+
+A capture is drawn at 1 when the factor follows the camera, at the forced value when it is forced.
 
 ### Forcing the pre-exposure (Oct 2026)
 
@@ -1577,7 +1592,8 @@ python3 tools/remote-console.py "Core.RendererService.lsfunc()"  # List service 
 | | `setOverflowCensus(1\|0)` | Arm / disarm the overflow census (NaN / Inf / fp16-ceiling counts) |
 | | `resetOverflowCensus()` | Open a new census statistics window |
 | | `testOverflowCensus()` | Census positive control: `PASS` / `FAIL` with both tuples |
-| | `getFrameDiagnostics()` | Last frame's metering + overflow census (JSON) |
+| | `getFrameDiagnostics()` | Last frame's perceptual quality factor + metering + overflow census (JSON) |
+| | `setPerceptualQualityFactorOverride(value)` | Force the perceptual quality factor, 0 to 1 (-1 = the motion of the camera) |
 | | `getDeferredLightStatistics()` | What the last prepared frame did with the unshadowed, unprojected point and spot lights: eligible, outside the frustum, beyond their draw distance, resolved (max `DeferredLightResolve::MaxLights`), dropped beyond the budget (graphics doc 38) |
 | | `getDeferredLightSelection()` | JSON of the lights the deferred resolve shaded in one frame, in light-buffer order: per light `entityCreationNumber`, `entity`, `linkOrdinal`, `component`, `type`; plus `frameSerial`, `visible`, `resolved`, `maxLights`, `resolveEnabled`. ⚠️ One call LATE: each call answers the frame prepared after the PREVIOUS call and asks for the next one (the render thread copies only when asked); the first call after a start answers `frameSerial` 0. Two launches of one scene answer the same list (graphics doc 38 § the selection; `light-and-shadow-debug light-ring=N` puts N lights at one rank) |
 | **WindowService** | `resize(w, h)` | Resize window |

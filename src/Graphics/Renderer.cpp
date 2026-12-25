@@ -70,6 +70,7 @@
 #include "Graphics/FrameDiagnostics.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/PathDebugOverlay.hpp"
+#include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/PostProcessor.hpp"
 #include "Graphics/RayTracing.hpp"
 #include "Graphics/RayTracingFrame.hpp"
@@ -2216,6 +2217,9 @@ namespace EmEn::Graphics
 			m_GPUProfiler->openFrame(m_currentFrameIndex);
 		}
 
+		/* With or without a scene: an application drawing its interface alone is captured too. */
+		m_frameServesCapture = m_frameCapture.needsFrames();
+
 		/* NOTE: Offscreen rendering */
 		if ( scene != nullptr )
 		{
@@ -2235,6 +2239,10 @@ namespace EmEn::Graphics
 			 * frame (the view UBO projection, the push-constant MVPs, the instance transforms
 			 * header) sees the same jittered matrix. */
 			this->prepareFrameJitter(scene.get());
+
+			/* The perceptual quality factor of the frame: before its first pass, the shadow maps and the probes included, so that everything
+			 * the frame draws reads the same number (owner, 2026-12-25: a constant for the image). */
+			this->latchPerceptualQualityFactor(scene);
 
 			/* Materials whose dynamic properties changed: the region of THIS frame in flight, after its fence
 			 * (the other regions may still be read by the frames in flight). */
@@ -2500,7 +2508,8 @@ namespace EmEn::Graphics
 		 * ACQUIRED — the only moment the engine owns what it presents. One atomic load when nothing is armed. */
 		bool frameCaptured = false;
 
-		if ( m_frameCapture.wantsFrame() )
+		/* NOTE: A capture armed after this frame began takes the next one: this one may be drawn with less detail. */
+		if ( m_frameServesCapture && m_frameCapture.wantsFrame() )
 		{
 			frameCaptured = this->recordFrameCapture(scene.get(), *commandBuffer, imageIndex);
 		}
@@ -4165,6 +4174,13 @@ namespace EmEn::Graphics
 		return m_frameCapture.recordCopy(commandBuffer, *image, m_swapChain->finalColorLayout(), m_currentFrameIndex, metadata);
 	}
 
+	bool
+	Renderer::isPreviousFrameScene (const std::shared_ptr< Scenes::Scene > & scene) const noexcept
+	{
+		/* The same control block: a weak pointer keeps it, so a new scene at a reused address never compares equal. */
+		return !m_temporalDiscontinuityScene.expired() && !m_temporalDiscontinuityScene.owner_before(scene) && !scene.owner_before(m_temporalDiscontinuityScene);
+	}
+
 	void
 	Renderer::latchTemporalDiscontinuity (const std::shared_ptr< Scenes::Scene > & scene) noexcept
 	{
@@ -4183,17 +4199,7 @@ namespace EmEn::Graphics
 		const auto readStateIndex = scene->frameReadStateIndex();
 		const auto epoch = readStateIndex < RenderStateSlotCount ? scene->temporalDiscontinuityEpoch(readStateIndex) : m_temporalDiscontinuityEpoch;
 
-		/* The same scene as the previous frame: the same control block (a weak pointer keeps it, so a new scene at a
-		 * reused address never compares equal). */
-		const bool sameScene = !m_temporalDiscontinuityScene.expired() && !m_temporalDiscontinuityScene.owner_before(scene) && !scene.owner_before(m_temporalDiscontinuityScene);
-
-		/* The VIEW's own continuity (the view matrices' frame history, graphics doc 13-12 § 43): the previous frame is
-		 * not this one's past at a camera cut (the view matrices know it: another source feeds the target) nor in
-		 * another scene (known here). Before anything of the frame reads the previous matrices (Scene::prepareRender(),
-		 * the chain). */
-		this->mainRenderTarget()->viewMatrices().latchFrameHistory(readStateIndex, !sameScene);
-
-		if ( !sameScene || epoch != m_temporalDiscontinuityEpoch )
+		if ( !this->isPreviousFrameScene(scene) || epoch != m_temporalDiscontinuityEpoch )
 		{
 			raised = true;
 		}
@@ -4290,6 +4296,43 @@ namespace EmEn::Graphics
 		}
 	}
 
+	void
+	Renderer::latchPerceptualQualityFactor (const std::shared_ptr< Scenes::Scene > & scene) noexcept
+	{
+		auto & matrices = this->mainRenderTarget()->viewMatrices();
+
+		/* The VIEW's own continuity (the view matrices' frame history, graphics doc 13-12 § 43): the previous frame is
+		 * not this one's past at a camera cut (the view matrices know it: another source feeds the target) nor in
+		 * another scene (known here). Before anything of the frame reads the previous matrices. */
+		matrices.latchFrameHistory(scene->frameReadStateIndex(), !this->isPreviousFrameScene(scene));
+
+		const auto now = std::chrono::steady_clock::now();
+		const auto elapsed = std::chrono::duration< float >(now - m_perceptualQualityFactorTime).count();
+
+		m_perceptualQualityFactorTime = now;
+
+		if ( !matrices.frameHistoryContinues() || m_frameServesCapture || m_recorder.isRecording() )
+		{
+			m_perceptualQualityFactor.reset();
+		}
+		else
+		{
+			const auto view = this->frameView(*scene);
+
+			m_perceptualQualityFactor.update({}, PerceptualQualityFactor::pictureMotion({
+				.previousView = view.previousViewMatrix(),
+				.previousProjection = view.previousProjectionMatrix(),
+				.view = view.viewMatrix(),
+				.projection = view.unjitteredProjectionMatrix()
+			}), elapsed);
+		}
+
+		/* Forced: the captures too, or two of them could not be compared. */
+		const auto forced = this->perceptualQualityFactorOverride();
+
+		matrices.setPerceptualQualityFactor(forced >= 0.0F ? forced : m_perceptualQualityFactor.level());
+	}
+
 	FrameView
 	Renderer::frameView (const Scenes::Scene & scene) const noexcept
 	{
@@ -4313,6 +4356,9 @@ namespace EmEn::Graphics
 			std::copy_n(matrix.data(), projection.size(), projection.begin());
 
 			diagnostics.viewProjectionSparse = ViewReconstructionGLSL::isSparseProjection(projection);
+			diagnostics.viewSpeed = m_perceptualQualityFactor.speed();
+			diagnostics.perceptualQualityFactor = frameView.perceptualQualityFactor();
+			diagnostics.perceptualQualityFactorForced = this->perceptualQualityFactorOverride() >= 0.0F;
 		}
 
 		if ( const auto * census = m_postProcessor.overflowCensus(); census != nullptr )

@@ -366,6 +366,9 @@ namespace EmEn::Graphics
 			/** @brief Offset of the previous frame's animation time, the third lane of that vec4 (ViewUploadContext::previousAnimationTime). */
 			static constexpr auto PreviousAnimationTimeOffset{AnimationTimeOffset + 1UL};
 			static_assert(PreviousAnimationTimeOffset < ViewProjectionMatrixOffset, "The previous animation time must stay before the view-projection matrix.");
+			/** @brief Offset of the perceptual quality factor of the image, the last lane of that vec4 (ViewUploadContext::perceptualQualityFactor). */
+			static constexpr auto PerceptualQualityFactorOffset{PreviousAnimationTimeOffset + 1UL};
+			static_assert(PerceptualQualityFactorOffset < ViewProjectionMatrixOffset, "The perceptual quality factor must stay in the vec4 of the animation time.");
 			static_assert((ViewProjectionMatrixOffset * sizeof(float)) % 16UL == 0UL, "std140: a mat4 starts on a multiple of 16 bytes.");
 			static_assert(ViewProjectionMatrixOffset + Matrix4Alignment == ViewUBOElementCount, "The view-projection matrix is the last member of the view block.");
 

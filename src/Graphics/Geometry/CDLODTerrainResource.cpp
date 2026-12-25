@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -46,6 +47,7 @@
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
+#include "Graphics/Geometry/LODView.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/Base.hpp"
 #include "PrimaryServices.hpp"
@@ -141,6 +143,12 @@ void main ()
 	};
 
 	static_assert(sizeof(NormalBakeConstants) == 32);
+
+	/** @brief The widest detail window, in level-0 quarters: its tiles are launched whole for every view. */
+	constexpr uint32_t DetailWindowMaxQuarters{4};
+
+	/** @brief The thresholds of the relief: the one place they come from. */
+	constexpr EmEn::Graphics::ReliefThresholds ReliefLimits{};
 
 	/** @brief Floor division for signed lattice indices. */
 	[[nodiscard]]
@@ -750,8 +758,8 @@ namespace EmEn::Graphics::Geometry
 					const auto quarterX = (nodeX * 2U) + (quarter % 2U);
 					const auto quarterZ = (nodeZ * 2U) + (quarter / 2U);
 					const bool insideWindow =
-						quarterX >= window.firstQuarterX && quarterX < window.firstQuarterX + 2U &&
-						quarterZ >= window.firstQuarterZ && quarterZ < window.firstQuarterZ + 2U;
+						quarterX >= window.firstQuarterX && quarterX < window.firstQuarterX + window.quarters &&
+						quarterZ >= window.firstQuarterZ && quarterZ < window.firstQuarterZ + window.quarters;
 
 					if ( !insideWindow )
 					{
@@ -818,13 +826,28 @@ namespace EmEn::Graphics::Geometry
 			return false;
 		}
 
+		/* The widest window that still lies whole before the geomorph, and on the grid. */
+		m_detailWindowMaxQuarters = 2U;
+
+		while ( m_detailWindowMaxQuarters + 2U <= std::min(DetailWindowMaxQuarters, m_cellCount / quarterCells) )
+		{
+			const auto corner = std::numbers::sqrt2_v< float > * (static_cast< float >(m_detailWindowMaxQuarters + 3U) * 0.5F) * quarterSize;
+
+			if ( m_morphTable[0][0] < corner || m_lodRanges[0] < corner )
+			{
+				break;
+			}
+
+			m_detailWindowMaxQuarters += 2U;
+		}
+
 		m_detailWindowEnabled = true;
 
 		return true;
 	}
 
 	std::optional< CDLODDetailWindow >
-	CDLODTerrainResource::detailWindowFor (const Vector< 3, float > & eye) const noexcept
+	CDLODTerrainResource::detailWindowFor (const LODView & view) const noexcept
 	{
 		if ( !m_detailWindowEnabled )
 		{
@@ -833,33 +856,45 @@ namespace EmEn::Graphics::Geometry
 
 		const auto quarterCells = m_parameters.patchQuads / 2U;
 		const auto quarterSize = static_cast< float >(quarterCells) * m_cellSize;
-		const auto lastFirstQuarter = static_cast< int64_t >(m_cellCount / quarterCells) - 2;
+		const auto & eye = view.position;
+
+		/* How far the relief is geometry for this view, shortened to the widest window; then the smallest window that holds
+		 * it. A window's edge shows nothing: a flat tile is a level-0 quad of the CDLOD. */
+		CDLODDetailWindow window;
+		window.relief = reliefBand(ReliefLimits, view, {.depth = m_reliefDepth, .reach = this->detailWindowSafeRadius(m_detailWindowMaxQuarters)});
+
+		while ( window.quarters < m_detailWindowMaxQuarters && this->detailWindowSafeRadius(window.quarters) < window.relief.end )
+		{
+			window.quarters += 2U;
+		}
+
+		const auto lastFirstQuarter = static_cast< int64_t >(m_cellCount / quarterCells) - static_cast< int64_t >(window.quarters);
+		const auto halfWindow = static_cast< int64_t >(window.quarters / 2U);
 		const auto halfGrid = static_cast< float >(m_cellCount) * m_cellSize * 0.5F;
 
 		/* The quarter corner nearest to the camera is the window's centre; against the grid's border the window stops
 		 * following the camera, like the clip levels. */
-		const auto firstQuarter = [quarterSize, lastFirstQuarter, halfGrid] (float coordinate) {
+		const auto firstQuarter = [quarterSize, lastFirstQuarter, halfWindow, halfGrid] (float coordinate) {
 			const auto nearestCorner = static_cast< int64_t >(std::lround((coordinate + halfGrid) / quarterSize));
 
-			return static_cast< uint32_t >(std::clamp< int64_t >(nearestCorner - 1, 0, lastFirstQuarter));
+			return static_cast< uint32_t >(std::clamp< int64_t >(nearestCorner - halfWindow, 0, lastFirstQuarter));
 		};
 
-		CDLODDetailWindow window;
 		window.firstQuarterX = firstQuarter(eye[X]);
 		window.firstQuarterZ = firstQuarter(eye[Z]);
 		window.originX = -halfGrid + (static_cast< float >(window.firstQuarterX) * quarterSize);
 		window.originZ = -halfGrid + (static_cast< float >(window.firstQuarterZ) * quarterSize);
-		window.size = 2.0F * quarterSize;
+		window.size = static_cast< float >(window.quarters) * quarterSize;
 
 		return window;
 	}
 
 	void
-	CDLODTerrainResource::prepareAdaptiveRendering (const Vector< 3, float > & lodViewPosition, const Frustum * cullingFrustum, const CartesianFrame< float > * /*worldCoordinates*/) const noexcept
+	CDLODTerrainResource::prepareAdaptiveRendering (const LODView & lodView, const Frustum * cullingFrustum, const CartesianFrame< float > * /*worldCoordinates*/) const noexcept
 	{
 		m_selection.clear();
-		/* The window of THIS pass's camera: the detail surface is drawn around the same position. */
-		m_passWindow = this->detailWindowFor(lodViewPosition);
+		/* The window of THIS pass's view: the detail surface is drawn for the same one. */
+		m_passWindow = this->detailWindowFor(lodView);
 
 		if ( m_nodeHeightRanges.empty() || m_patchIndexCount == 0 )
 		{
@@ -874,7 +909,7 @@ namespace EmEn::Graphics::Geometry
 		{
 			for ( uint32_t rootX = 0; rootX < rootsPerAxis; ++rootX )
 			{
-				this->selectNode(top, rootX, rootZ, lodViewPosition, cullingFrustum);
+				this->selectNode(top, rootX, rootZ, lodView.position, cullingFrustum);
 			}
 		}
 
@@ -1333,7 +1368,7 @@ namespace EmEn::Graphics::Geometry
 		HeightfieldSurface::Uniforms uniforms{};
 
 		uniforms.grid = {m_cellSize, static_cast< float >(m_parameters.clipTexels), static_cast< float >(m_clipLevelCount), static_cast< float >(m_parameters.patchQuads)};
-		uniforms.height = {m_heightRange, m_heightMinimum, 0.0F, 0.0F};
+		uniforms.height = {m_heightRange, m_heightMinimum, ReliefLimits.geometryMinimum, ReliefLimits.parallaxMinimum};
 		uniforms.textureCoordinates = m_textureCoordinates;
 
 		/* A level is valid over its window minus the strip it may lag by and the bake's border. */
@@ -1817,9 +1852,11 @@ namespace EmEn::Graphics::Geometry
 			const auto tangent = grid.tangent(index, position, grid.textureCoordinates3D(index));
 			const auto binormal = Vector< 3, float >::crossProduct(normal, tangent);
 			const auto uv = grid.textureCoordinates2D(index);
+			/* Under the deepest hollow the detail window draws, along the same normal: a ray never starts below. */
+			const auto traced = position - (normal * place.reliefDepth);
 
 			attributes.insert(attributes.end(), {
-				position[X], position[Y], position[Z],
+				traced[X], traced[Y], traced[Z],
 				tangent[X], tangent[Y], tangent[Z],
 				binormal[X], binormal[Y], binormal[Z],
 				normal[X], normal[Y], normal[Z],
@@ -1870,6 +1907,11 @@ namespace EmEn::Graphics::Geometry
 				(origin[Z] + (static_cast< float >(finest.firstY + halfSide) * m_cellSize)) << ") through " << plan.detailLevels << " nested window(s)";
 		}
 
+		if ( place.reliefDepth > 0.0F )
+		{
+			trace << ", " << (place.reliefDepth * 1000.0F) << " mm under the terrain for its relief";
+		}
+
 		trace << ", built in " << std::chrono::duration_cast< std::chrono::milliseconds >(std::chrono::steady_clock::now() - start).count() << " ms.";
 
 		return true;
@@ -1895,7 +1937,8 @@ namespace EmEn::Graphics::Geometry
 		const auto half = m_parameters.rayTracingProxySize * 0.5F;
 		const auto margin = std::min(m_parameters.rayTracingProxyMargin, half * 0.75F);
 		auto wanted = m_rtProxyCenter;
-		auto moves = false;
+		/* The first proxy is built before the material, and its relief, are known. */
+		auto moves = m_rtProxyReliefDepth != m_reliefDepth;
 
 		if ( Vector< 2, float >::distance(m_rtProxyCenter, camera) > half - margin )
 		{
@@ -1913,7 +1956,7 @@ namespace EmEn::Graphics::Geometry
 		/* The window of the terrain's own cells follows the camera INSIDE the proxy window, by the same rule: the
 		 * window it would get against the one it has, never the camera against a threshold — against the proxy
 		 * window's border the wanted window stops moving, and so do the rebuilds. */
-		const RayTracingProxyPlace place{.center = wanted, .camera = camera};
+		const RayTracingProxyPlace place{.center = wanted, .camera = camera, .reliefDepth = m_reliefDepth};
 		auto wantedDetail = m_rtProxyDetailCenter;
 
 		if ( m_rtProxyPlan.detailLevels > 0 )
@@ -1934,6 +1977,7 @@ namespace EmEn::Graphics::Geometry
 		m_rtProxyUpdating.store(true, std::memory_order_release);
 		m_rtProxyCenter = wanted;
 		m_rtProxyDetailCenter = wantedDetail;
+		m_rtProxyReliefDepth = place.reliefDepth;
 
 		/* NOTE: The job holds the terrain (`self`) and hands it to the renderer; the resource provider OWNS it (Ave
 		 * Robustus II): its stop waits for it before the renderer goes (Core::terminate()). A job stopped before it

@@ -87,6 +87,7 @@
 #include "ThreadSafety.hpp"
 #include "Time/Statistics/RealTime.hpp"
 #include "VertexBufferFormatManager.hpp"
+#include "PerceptualQualityFactor.hpp"
 #include "Vulkan/DeferredDestructor.hpp"
 #include "Vulkan/Device.hpp"
 #include "Vulkan/LayoutManager.hpp"
@@ -1143,6 +1144,29 @@ namespace EmEn::Graphics
 			preExposureOverride () const noexcept
 			{
 				return m_preExposureOverride.load(std::memory_order_relaxed);
+			}
+
+			/**
+			 * @brief Forces the perceptual quality factor of the main view, or gives it back to the motion of the camera.
+			 * @note Thread-safe: latched by the render thread at its next frame. Forced, the captures and the recordings are
+			 * drawn with it too: two pictures can be compared.
+			 * @param value The forced factor, from 0 to 1 (clamped); below 0 or not finite = the motion decides.
+			 */
+			void
+			setPerceptualQualityFactorOverride (float value) noexcept
+			{
+				m_perceptualQualityFactorOverride.store(std::isfinite(value) && value >= 0.0F ? std::min(value, 1.0F) : -1.0F, std::memory_order_relaxed);
+			}
+
+			/**
+			 * @brief Returns the forced perceptual quality factor, below 0 when the motion of the camera decides.
+			 * @return float
+			 */
+			[[nodiscard]]
+			float
+			perceptualQualityFactorOverride () const noexcept
+			{
+				return m_perceptualQualityFactorOverride.load(std::memory_order_relaxed);
 			}
 
 			/**
@@ -2252,6 +2276,8 @@ namespace EmEn::Graphics
 			std::atomic< bool > m_deferredPunctualLightsEnabled{true};
 			/** @brief Settings: the forced pre-exposure, 0 = automatic (setPreExposureOverride()). */
 			std::atomic< float > m_preExposureOverride{0.0F};
+			/** @brief The forced perceptual quality factor, below 0 = the motion decides (setPerceptualQualityFactorOverride()). */
+			std::atomic< float > m_perceptualQualityFactorOverride{-1.0F};
 			/* The pre-exposure (latchPreExposure()), render thread only: the frame's value and the quantised metered
 			 * value the hysteresis holds (0 = none yet). A history rescales by the ratio of the frame's value to the one
 			 * it was written at, which it stores itself (TAA, GIDenoiser). */
@@ -2263,6 +2289,9 @@ namespace EmEn::Graphics
 			std::weak_ptr< Scenes::Scene > m_temporalDiscontinuityScene;
 			uint64_t m_temporalDiscontinuityEpoch{0};
 			uint32_t m_temporalDiscontinuityFramesLeft{0};
+			PerceptualQualityFactor m_perceptualQualityFactor; ///< Render thread only.
+			bool m_frameServesCapture{false}; ///< Whether a capture was armed when the frame began (renderFrame()). Render thread only.
+			std::chrono::steady_clock::time_point m_perceptualQualityFactorTime; ///< When m_perceptualQualityFactor was last moved on. Render thread only.
 			bool m_frameSkyImmediateCycle{false};
 			/* The swap-chain recreation retries (retryDegradedSwapChain()): render thread only, except the given-up flag
 			 * read by the main loop. */
@@ -2353,12 +2382,31 @@ namespace EmEn::Graphics
 			 * the scene's epoch of the latched slot differs from the previous frame's (Scenes::Scene::temporalDiscontinuityEpoch()),
 			 * the scene changed, or the sky recorded an immediate cycle this frame (renderSkyAtmosphere()). The mark holds
 			 * TemporalDiscontinuityFrames frames from the last raise. After renderSkyAtmosphere(), before the chain.
-			 * @note It also latches the VIEW's continuity for the frame (ViewMatricesInterface::latchFrameHistory(),
-			 * 2026-11-22): a camera cut or another scene makes the previous matrices the frame's own and tells the
-			 * temporal integrators, through FrameView::frameHistoryContinues(), to drop their history.
 			 * @param scene The scene of the frame, or null (nothing marked).
 			 */
 			void latchTemporalDiscontinuity (const std::shared_ptr< Scenes::Scene > & scene) noexcept;
+
+			/**
+			 * @brief RENDER THREAD. Returns whether a scene is the one of the previous frame, until latchTemporalDiscontinuity()
+			 * takes this frame's.
+			 * @param scene The scene of the frame.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isPreviousFrameScene (const std::shared_ptr< Scenes::Scene > & scene) const noexcept;
+
+			/**
+			 * @brief RENDER THREAD, once per frame, after Scenes::Scene::beginRenderFrame() and before the FIRST pass, shadow maps
+			 * and probes included: moves the perceptual quality factor of the main view on by one frame (PerceptualQualityFactor) and hands it to that
+			 * view, where every algorithm reads it. One number for the whole image.
+			 * @note Full detail at once at a camera cut or in another scene, and for the frames someone keeps: a capture, a
+			 * recording.
+			 * @note It first latches the VIEW's continuity for the frame (ViewMatricesInterface::latchFrameHistory(),
+			 * 2026-11-22): a camera cut or another scene makes the previous matrices the frame's own and tells the
+			 * temporal integrators, through FrameView::frameHistoryContinues(), to drop their history.
+			 * @param scene The scene of the frame.
+			 */
+			void latchPerceptualQualityFactor (const std::shared_ptr< Scenes::Scene > & scene) noexcept;
 
 			Base::Mutex m_materialUpdatesAccess; ///< Guards m_pendingMaterialUpdates (logic/loading threads register, the render thread flushes).
 			std::vector< std::weak_ptr< Material::Interface > > m_pendingMaterialUpdates EMEN_GUARDED_BY(m_materialUpdatesAccess); ///< Materials that changed a dynamic property since the last flush.
