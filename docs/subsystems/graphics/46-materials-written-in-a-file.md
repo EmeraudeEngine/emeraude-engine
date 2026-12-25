@@ -428,13 +428,17 @@ mean difference out of 255:
   [Apple M6](../../rundb/2026-12-24-apple-m6-file-material-part-4-validation.md).
 - **`displace()`**: a crate lifted by 1.6 m against the same crate really placed there, 0.007 to 0.037 with all lights, 0.006 to
   0.019 under the sun alone, 0.007 to 0.013 the spot, at most 0.001 the bulb: the spread of one launch. Under the temporal
-  anti-aliasing a shaking crate is reprojected in every capture and leaves no trail. An object 60 m out of view displaced back
+  anti-aliasing a shaking crate is reprojected in every capture; ⚠️ it leaves 1-2 px vertical lines on the ground just under the
+  horizon, on Linux and Windows (corrected 2026-12-24, "no trail" was wrong: read on reduced pictures; item
+  [`taa-lines-under-the-horizon`](../../todo/taa-lines-under-the-horizon.md)). An object 60 m out of view displaced back
   into it is drawn, a flat one too; with a `MaxDisplacement` too small it is culled. The collision box keeps the geometry's
   height (1.01 for 2.61 visible). Nine wrong definitions refused, and a mesh-shader surface. Live editing: a valid version taken,
   a broken one leaves the picture. 35 launches, parts 3 and 4 unchanged. Run:
   [RTX 3070 Ti](../../rundb/2026-12-24-rtx-3070-ti-file-material-displace.md).
-- ⚠️ Not run for `displace()`: a skinned or a wind-blown mesh, an instanced renderable, a multi-layer mesh with one displacing
-  layer, a cubemap or render-to-texture view, Windows, macOS.
+- **`displace()` on macOS and Windows** (2026-12-24): validated, but for the lines above. Runs:
+  [Apple M6](../../rundb/2026-12-24-apple-m6-file-material-displace-validation.md),
+  [RTX 3500 Ada](../../rundb/2026-12-24-rtx-3500-ada-file-material-displace-validation.md).
+- ⚠️ Not run for `displace()`: a render-to-texture view (the scene tried was too dark to conclude), AMD.
 - ⚠️ Not run: AMD; a standard / file comparison of a blended FOLIAGE; two blended surfaces crossing;
   an instanced renderable with a world-space cutout (an instanced MESH reads right; an instanced sprite does not, § Known gaps);
   a live `setParameter()` followed in a traced reflection.
