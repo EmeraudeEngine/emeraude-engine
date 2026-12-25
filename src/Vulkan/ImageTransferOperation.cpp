@@ -279,7 +279,9 @@ namespace EmEn::Vulkan
 			 * This blit used to write `z = 1` on both ends: a 3D image got its first slice filtered
 			 * and every other slice of every level left undefined — sampled through a mip filter,
 			 * garbage. The `>>` without a floor was the same defect on a non-square 2D image, whose
-			 * short axis reached 0 before the long one finished its chain. */
+			 * short axis reached 0 before the long one finished its chain.
+			 * ⚠️ Right for the Vulkan specification, WRONG on MoltenVK 1.4.2 for a 3D image: Image::writeData() refuses one
+			 * that has several levels, Image::createFromVolume() computes them on the CPU. */
 			const auto & extent = dstImage.createInfo().extent;
 
 			const auto mipExtent = [] (uint32_t size, uint32_t level) {

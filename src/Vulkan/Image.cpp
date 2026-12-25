@@ -27,6 +27,7 @@
 #include "Image.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <ios>
 #include <functional>
 #include <numeric>
@@ -60,6 +61,7 @@
 #include "Graphics/MovieResource.hpp"
 #include "Graphics/Types.hpp"
 #include "MemoryRegion.hpp"
+#include "PixelFactory/Reduction.hpp"
 #include "Tracer.hpp"
 #include "TransferManager.hpp"
 #include "Utility.hpp"
@@ -899,10 +901,11 @@ namespace EmEn::Vulkan
 
 		/* NOTE: Every level starts on 4 bytes: a copy recorded on a transfer-only queue needs it
 		 * (VUID-vkCmdCopyBufferToImage-commandBuffer-07737), and an uncompressed one-channel level may be any size (a
-		 * block-compressed one is a multiple of 8 already). */
-		constexpr size_t LevelAlignment{4};
-		const auto aligned = [] (size_t offset) noexcept {
-			return (offset + LevelAlignment - 1) / LevelAlignment * LevelAlignment;
+		 * block-compressed one is a multiple of 8 already). And on a whole texel (VUID-VkBufferImageCopy-dstImage-07975):
+		 * 12 bytes for a three-byte one. */
+		const auto levelAlignment = std::lcm(size_t{4}, std::max< size_t >(this->pixelBytes(), 1));
+		const auto aligned = [levelAlignment] (size_t offset) noexcept {
+			return (offset + levelAlignment - 1) / levelAlignment * levelAlignment;
 		};
 
 		uint32_t index = 0;
@@ -920,7 +923,7 @@ namespace EmEn::Vulkan
 			region.imageSubresource.baseArrayLayer = index / levelsPerLayer;
 			region.imageSubresource.layerCount = 1;
 			region.imageOffset = {.x = 0, .y = 0, .z = 0};
-			region.imageExtent = {.width = mip.width, .height = mip.height, .depth = 1};
+			region.imageExtent = {.width = mip.width, .height = mip.height, .depth = mip.depth};
 
 			regions.emplace_back(region);
 
@@ -947,11 +950,80 @@ namespace EmEn::Vulkan
 	}
 
 	bool
+	Image::createFromVolume (TransferManager & transferManager, const Base::PixelFactory::VolumeView & base) noexcept
+	{
+		const auto & extent = m_createInfo.extent;
+
+		if (
+			m_createInfo.imageType != VK_IMAGE_TYPE_3D || m_createInfo.mipLevels == 0 ||
+			base.size.width != extent.width || base.size.height != extent.height || base.size.depth != extent.depth ||
+			base.channels != this->pixelBytes() || base.voxels.size() != base.size.width * base.size.height * base.size.depth * base.channels
+		)
+		{
+			TraceError{ClassId} <<
+				"The volume (" << base.size.width << "x" << base.size.height << "x" << base.size.depth << ", " << base.channels << " channel(s), " <<
+				base.voxels.size() << " bytes) is not the level 0 of the 3D image '" << this->identifier() << "' !";
+
+			return false;
+		}
+
+		/* NOTE: A level's byte count is 32 bits wide (MipLevelData): the base is the largest. */
+		if ( !std::in_range< uint32_t >(base.voxels.size()) )
+		{
+			TraceError{ClassId} << "The volume of the 3D image '" << this->identifier() << "' is too large (" << base.voxels.size() << " bytes) !";
+
+			return false;
+		}
+
+		/* The levels past the base, owned here until the staging buffer holds them. */
+		std::vector< std::vector< uint8_t > > reducedLevels;
+		reducedLevels.reserve(m_createInfo.mipLevels - 1);
+
+		std::vector< MipLevelData > levels;
+		levels.reserve(m_createInfo.mipLevels);
+		levels.push_back({base.voxels.data(), static_cast< uint32_t >(base.voxels.size()), extent.width, extent.height, extent.depth});
+
+		auto current = base;
+
+		for ( uint32_t level = 1; level < m_createInfo.mipLevels; ++level )
+		{
+			const Base::PixelFactory::VolumeSize size{
+				.width = std::max(extent.width >> level, 1U),
+				.height = std::max(extent.height >> level, 1U),
+				.depth = std::max(extent.depth >> level, 1U)
+			};
+
+			auto & voxels = reducedLevels.emplace_back();
+
+			if ( !Base::PixelFactory::reduceVolume(current, size, voxels) )
+			{
+				TraceError{ClassId} << "Unable to compute the mip level " << level << " of the 3D image '" << this->identifier() << "' !";
+
+				return false;
+			}
+
+			levels.push_back({voxels.data(), static_cast< uint32_t >(voxels.size()), static_cast< uint32_t >(size.width), static_cast< uint32_t >(size.height), static_cast< uint32_t >(size.depth)});
+
+			current.voxels = voxels;
+			current.size = size;
+		}
+
+		return this->createFromMipChain(transferManager, levels);
+	}
+
+	bool
 	Image::writeData (TransferManager & transferManager, const MemoryRegion & memoryRegion) noexcept
 	{
 		if ( !this->isCreated() )
 		{
 			Tracer::error(ClassId, "The image is not created ! Use one of the Image::create() methods first.");
+
+			return false;
+		}
+
+		if ( m_createInfo.imageType == VK_IMAGE_TYPE_3D && m_createInfo.mipLevels > 1 )
+		{
+			TraceError{ClassId} << "The mip levels of the 3D image '" << this->identifier() << "' cannot be blitted: use createFromVolume() !";
 
 			return false;
 		}

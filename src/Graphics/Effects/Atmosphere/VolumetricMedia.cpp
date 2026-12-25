@@ -63,6 +63,7 @@
 #include "Math/Plane.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
+#include "PixelFactory/Reduction.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
@@ -79,7 +80,6 @@
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/LayoutManager.hpp"
 #include "Vulkan/MemoryFamily.hpp"
-#include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/RenderSubPass.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
@@ -792,14 +792,16 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			VK_IMAGE_TYPE_3D,
 			VK_FORMAT_R8_UNORM,
 			VkExtent3D{Size, Size, Size},
-			VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
 			0,
 			mipLevels
 		);
 		m_detailNoiseImage->setIdentifier(ClassId, "DetailNoise", "Image");
 		m_detailNoiseImage->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
 
-		if ( !m_detailNoiseImage->createOnHardware() || !m_detailNoiseImage->writeData(renderer.transferManager(), MemoryRegion{voxels.data(), voxels.size()}) )
+		const Base::PixelFactory::VolumeView volume{.voxels = voxels, .size = {.width = Size, .height = Size, .depth = Size}};
+
+		if ( !m_detailNoiseImage->createFromVolume(renderer.transferManager(), volume) )
 		{
 			TraceError{TracerTag} << "Unable to create the detail noise texture !";
 

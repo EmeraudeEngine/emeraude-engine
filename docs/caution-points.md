@@ -7971,6 +7971,28 @@ its path is unchanged.
 texels are legal. Verify a first-of-its-kind upload by reading it back or by seeing it, never by the
 absence of VUIDs.
 
+### Fixed: on macOS a blitted mip chain of a 3D image is squashed into its first half (2026-12-25)
+
+**Symptom:** the volumetric clouds had no billows on the Apple M6: smooth, flat shapes, where every other machine
+showed their relief. No error, **no validation message**; the shapes were the same on the CPU of both machines.
+
+**Cause:** the levels were made by `vkCmdBlitImage`. For a 3D SOURCE, MoltenVK 1.4.2 (and its `main` branch, read that day)
+normalizes the depth coordinate by the source image's extent at the DESTINATION's level (`MVKCmdBlitImage::encode()`):
+half the right one. The first half of a level's slices holds the whole volume, the second half repeats the last slice,
+and each level adds its error to the one before. The clouds read their self-shadow in those levels.
+
+**Proof:** `forest`, opening camera, noise frozen, exposure pinned, sky zone, mean difference to the M6's picture (of 255):
+31.51 for an RTX 3070 Ti, 2.59 for the same card with the fault reproduced in the upload. With the fix, 4.41 between the two machines, and
+the NVIDIA picture unchanged: `docs/rundb/2026-12-25-multi-3d-image-mips-on-the-cpu.md` (2.9 ms of CPU per cloud shape at load).
+
+**Fix:** the engine computes the levels of a 3D image itself (`Vulkan::Image::createFromVolume()`, over emeraude-base's
+`PixelFactory::reduceVolume()`, an exact box mean) and uploads each one. `Image::writeData()` REFUSES a 3D image that has
+several levels, so the wrong path cannot come back in silence.
+
+**Rule:** 2D images and cubemaps are blitted right; a 3D image is never blitted from one level to another. A picture that differs on
+one driver only, with the same CPU data and no message: reproduce the suspected fault on ANOTHER driver and compare; a
+likely explanation is not a proof (the implicit mip level of the detail noise was suspected first, and was not it).
+
 
 ### Never assume a device capability — query it, and REQUEST it
 

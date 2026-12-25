@@ -95,6 +95,10 @@ of the voxels and read 3-5× smaller than its box (a 6.4 m cloud in a ~25 m box)
   and its mip blit wrote `z = 1` on both ends. Nothing had ever uploaded a 3D image (the
   `Texture3D` resource path has no registered `VolumetricImages` container): a cloud whose first
   slice is its empty margin sampled as NOTHING, with no error. Both now use the full depth.
+- ⚠️⚠️ **No billows on macOS (2026-12-25)**: MoltenVK squashes the levels of a 3D image blitted by the GPU, and the sun's
+  optical depth is read at level 1.5. The shape and the detail noise now go through `Image::createFromVolume()`, their
+  levels computed on the CPU (`docs/caution-points.md` § *on macOS a blitted mip chain of a 3D image*). The G channel
+  of a level past 0 is a MEAN of skip distances, not a conservative one: read it at level 0 only.
 - ⚠️⚠️ **An occupant filed after the stack was created was never created.** `addEffect()` files an
   effect ENABLED (every effect is at construction) and `createAll()` covered it only for a stack
   built before the scene starts; `syncSlotSelection()` saw "selected == enabled" and took its
@@ -212,3 +216,7 @@ clouds); a shaft can no longer START behind one, which is what shows.
 optical depth is marched inside ITSELF only), the volumetric scattering ignores the clouds' shadow, a
 transparent object in front of a cloud is drawn behind it (the fog's limitation), and the ray-traced
 lanes (RTR/RTGI hits, their sun term) see neither the clouds nor their shadow.
+
+**Known gap, the clouds a little darker on macOS (2026-12-25):** 5 to 7 of 255 on the M6 against an RTX 3070 Ti, an even offset, the
+sky being the same; older than the levels computed on the CPU, neither the lighting lane nor the settings. Cause unknown:
+`docs/rundb/2026-12-25-multi-3d-image-mips-on-the-cpu.md`.

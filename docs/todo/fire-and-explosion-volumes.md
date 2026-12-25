@@ -47,6 +47,9 @@ tags: [participating-medium, hdr, fire, explosion, procedural]
 > - **No setting is renamed**: `Core/Graphics/PostProcessing/Clouds/*` stay and concern the clouds only
 >   (`Clouds/Enabled` switches the clouds off, nothing else); the fire gets `Combustion/Enabled` and
 >   `Combustion/StepCount`. The pass runs as soon as one of the two families is present and enabled.
+> - **An object of a scene can switch between the sprite and the volume** (2026-12-25): the engine keeps both usable side by
+>   side, for the same fire or blast, at the same size and with the same luminous power; the switch itself belongs to the
+>   application's actors.
 
 ## Why
 
@@ -85,8 +88,7 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
 
 ## What remains
 
-- [ ] **Lot 1, the family — not one pixel of a cloud changes.** Written and proven on Linux on 2026-12-25; Windows
-  and macOS remain:
+- [x] **Lot 1, the family — not one pixel of a cloud changes.** Written and proven on the three systems on 2026-12-25:
   - [x] `Component::AbstractMediumVolume` holds what a cloud shares with a flame: the unscaled box and its
     render box, joining and leaving the scene's set (`createOnHardware()` / `destroyFromHardware()`: a cloud registers
     its shape there, a procedural flame has nothing to register). `CloudVolume` keeps its shape and its `Look`;
@@ -103,7 +105,8 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
     are the ones kept (`docs/rundb/2026-12-25-rtx-3070-ti-medium-volume-family-clouds-before-after.md`); the pictures again on
     top of the perceptual quality factor (`…-medium-volume-family-on-the-quality-factor.md`); `forest` unloaded then loaded
     again, 0 `VUID-`;
-  - [ ] the two other systems: build, `forest` and `terrain`, 0 `VUID-`.
+  - [x] the two other systems: build, `forest` and `terrain`, 0 `VUID-`
+    (`docs/rundb/2026-12-25-multi-medium-volume-family-validation.md`).
 - [ ] With the first volume that emits (lot 2 or 3), not before: nothing could prove them on clouds alone. Each entry
   of the block carries its kind; the march branches on it and integrates a medium that emits without absorbing — today
   `if ( sigmaT > 0.0 )` integrates nothing for it — the clouds' path left as it is; the second quota.

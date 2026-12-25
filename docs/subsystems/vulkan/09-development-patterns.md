@@ -107,6 +107,13 @@ offset by `width × height × depth × pixelBytes`; `finalizeForGPU()` blits eve
 shapes became the first 3D images ever uploaded — slice 0 only, every other slice undefined, and
 **no VUID** (a copy smaller than the image is legal). `docs/caution-points.md` § Vulkan Validation.
 
+**A 3D image with several levels goes through `Image::createFromVolume()` (2026-12-25)**: it takes the level 0 (a
+`PixelFactory::VolumeView`: bytes, size, channels, how many of them are sRGB), computes every level on the CPU
+(emeraude-base `PixelFactory::reduceVolume()`: the box mean of the level before, rounded) and uploads them all in one copy
+(`createFromMipChain()`, whose `MipLevelData` carries a depth). ⚠️ `writeData()` refuses such an image: MoltenVK squashes the levels of a
+blitted 3D chain (`docs/caution-points.md` § *on macOS a blitted mip chain of a 3D image*). One byte per channel only.
+Users: `CloudShapeResource`, the clouds' detail noise (`VolumetricMedia::createDetailNoise()`), `Texture3D`.
+
 #### Partial image upload: `transferRegion()`, and why it needs its own path
 
 `Image::writeDataRegion()` → `TransferManager::uploadImageRegion()` →

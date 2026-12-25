@@ -66,6 +66,11 @@ using VmaAllocation = struct VmaAllocation_T *;
 
 namespace EmEn
 {
+	namespace Base::PixelFactory
+	{
+		struct VolumeView;
+	}
+
 	namespace Graphics
 	{
 		class ImageResource;
@@ -526,10 +531,12 @@ namespace EmEn::Vulkan
 			 */
 			struct MipLevelData
 			{
-				const uint8_t * data;
-				uint32_t size;
-				uint32_t width;
-				uint32_t height;
+				const uint8_t * data{nullptr};
+				uint32_t size{0};
+				uint32_t width{0};
+				uint32_t height{0};
+				/** @brief The slices of the level: 1 but for a 3D image. */
+				uint32_t depth{1};
 			};
 
 			/**
@@ -547,7 +554,23 @@ namespace EmEn::Vulkan
 			bool createFromMipChain (TransferManager & transferManager, std::span< const MipLevelData > mips, uint32_t layerCount = 1) noexcept;
 
 			/**
+			 * @brief Creates a 3D image and uploads a volume with its mip chain, every level computed on the CPU
+			 * (PixelFactory::reduceVolume(): the exact box mean of the level before).
+			 * @note ⚠️ The ONLY way to fill a 3D image that has several levels: they are never blitted. MoltenVK 1.4.2 divides
+			 * the source depth of a scaled 3D blit by the DESTINATION level's: each level held the whole volume in its first
+			 * half and the last slice in the other, and the clouds lost their self-shadow on macOS (docs/caution-points.md,
+			 * December 2026). The content is the same on every GPU, too.
+			 * @param transferManager A reference to the transfer manager.
+			 * @param base The level 0: the image's extent, as many channels as a texel of its format has bytes.
+			 * @return bool False when the volume is not the image's level 0, or on a failed creation or upload (logged).
+			 */
+			[[nodiscard]]
+			bool createFromVolume (TransferManager & transferManager, const Base::PixelFactory::VolumeView & base) noexcept;
+
+			/**
 			 * @brief Writes raw data to this image using a staging buffer.
+			 * @note The mip levels, if any, are blitted from it on the GPU. Refused for a 3D image that has some: use
+			 * createFromVolume().
 			 * @param transferManager A reference to a transfer manager.
 			 * @param memoryRegion A reference to a memory region structure.
 			 * @return bool

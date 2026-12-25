@@ -29,7 +29,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <functional>
-#include <vector>
+#include <span>
 
 /* Third-party inclusions. */
 #include "volk.h"
@@ -38,8 +38,8 @@
 #include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/VolumetricImageResource.hpp"
-#include "Logging/Severity.hpp"
 #include "PixelFactory/Color.hpp"
+#include "PixelFactory/Reduction.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Container.hpp"
 #include "SettingKeys.hpp"
@@ -48,7 +48,6 @@
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/MemoryFamily.hpp"
-#include "Vulkan/MemoryRegion.hpp"
 #include "Vulkan/Sampler.hpp"
 
 namespace EmEn::Graphics::TextureResource
@@ -100,28 +99,28 @@ namespace EmEn::Graphics::TextureResource
 			VK_IMAGE_TYPE_3D,
 			Image::getFormat< uint8_t >(m_localData->colorCount(), this->isSRGB()),
 			VkExtent3D{m_localData->width(), m_localData->height(), m_localData->depth()},
-			VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
 			0,
 			mipLevels
 		);
 		m_image->setIdentifier(ClassId, this->name(), "Image");
 		m_image->setMemoryFamily(Vulkan::MemoryFamily::Texture, ClassId);
 
-		if ( !m_image->createOnHardware() )
+		/* Create it with its data. Two and four channels end with an alpha, always linear. */
+		const auto channels = static_cast< size_t >(m_localData->colorCount());
+		const auto colourChannels = channels % 2 == 0 ? channels - 1 : channels;
+
+		const PixelFactory::VolumeView volume{
+			.voxels = m_localData->data(),
+			.size = {.width = m_localData->width(), .height = m_localData->height(), .depth = m_localData->depth()},
+			.channels = channels,
+			.encodedChannels = this->isSRGB() ? colourChannels : 0
+		};
+
+		if ( !m_image->createFromVolume(renderer.transferManager(), volume) )
 		{
 			Tracer::error(ClassId, "Unable to create an image !");
 
-			m_image.reset();
-
-			return false;
-		}
-
-		/* Transfer data to the image. */
-		if ( !m_image->writeData(renderer.transferManager(), MemoryRegion{m_localData->data().data(), m_localData->bytes()}) )
-		{
-			Tracer::error(ClassId, "Unable to write data to the image !");
-
-			m_image->destroyFromHardware();
 			m_image.reset();
 
 			return false;
