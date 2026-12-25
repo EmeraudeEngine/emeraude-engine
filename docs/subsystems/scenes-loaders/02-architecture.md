@@ -246,21 +246,15 @@ cloth, inner armour shells) rendered front-face-only with see-through holes. The
 > `rasterizationOptions[i]` per layer (defaults when the vector is shorter). Keep it that way.
 
 > [!NOTE]
-> **Two-sided lighting (the other half) is implemented — view-based (`dot(N,V)`).** Geometry
-> double-sidedness alone renders back-faces, but they need their shading normal flipped or they
-> are lit with an inward-pointing normal. The lighting fragment shaders orient the normal toward
-> the viewer: `N = dot(N, V) < 0.0 ? -N : N` — in `LightGenerator.PBR.cpp` (both the normal-mapped
-> and geometric N) and `LightGenerator.PerFragment.cpp` (a shared `twoSidedN`/`twoSidedV` used by
-> diffuse + specular). The legacy normal-mapped Phong path
-> (`LightGenerator.PerFragment.NormalMap.cpp`) applies the same correction to its "facing away →
-> discard" test; its tangent-space back-face shading stays approximate.
+> **Two-sided lighting (the other half) is implemented — by the side of the DRAWN FACET.** Geometry double-sidedness alone
+> renders back-faces, but they need their shading normal flipped or they are lit with an inward-pointing normal. The
+> light passes, the G-buffer normal and the environment normal turn it when it and the viewer are on two different sides
+> of the facet really drawn (`cross(dFdx(P), dFdy(P))`; since 2026-12-25, before: the sign of `dot(N, V)`, which turns over along
+> a crest). Mechanism, traps and measurements: `docs/caution-points.md` § Two-sided normals.
 >
-> **Why `dot(N,V)` and not `gl_FrontFacing`:** `gl_FrontFacing` keys off the triangle *winding*,
-> so a surface whose visible face is wound "backwards" (e.g. a Perlin ground rasterized
-> back-facing) gets its correct normal wrongly flipped → its lighting collapses to zero. The
-> view-based test keys off the actual geometry (normal vs eye), so any surface facing the camera
-> is lit correctly regardless of winding. (This replaced an earlier `gl_FrontFacing` version that
-> broke point-light illumination on the ground.)
+> **Why not `gl_FrontFacing`:** it keys off the triangle *winding*, so a surface whose visible face is wound "backwards"
+> (e.g. a Perlin ground rasterized back-facing) gets its correct normal wrongly flipped → its lighting collapses to zero.
+> The facet's own normal enters twice in the test: its sign, and the winding with it, cancels out.
 
 **Default behaviour preserved:** if `onMeshLoaded` is not set, the loader behaves exactly like before (no callback, every existing call site unaffected); it is invoked under `if ( m_options.onMeshLoaded )` (a default-constructed `std::function` evaluates to `false`). The former `materialMode` option is GONE (material merge, Aug 2026): there is a single lit material, so every loader populates the one `StandardResource` container.
 

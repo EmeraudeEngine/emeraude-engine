@@ -93,7 +93,7 @@ namespace EmEn::Graphics::Material::EnvironmentReflection
 		 * to be TangentToWorldMatrix[0] · n.x + TangentToWorldMatrix[1] · n.y + NormalWorldSpace · n.z — two
 		 * VIEW-space columns and a world one (TangentToWorldMatrix is NormalMatrix · (T, B, N) outside MDI).
 		 * ⚠️ TWO-SIDED: turned toward the viewer by the rule the direct light already uses
-		 * (LightGenerator.PBR.cpp, `N = dot(N, V) < 0.0 ? -N : N`, with V = -I). Unturned, a back face kept
+		 * (LightGenerator.PBR.cpp, with V = -I). Unturned, a back face kept
 		 * a normal pointing away: NdotV clamped to 0, the Fresnel pinned at 1 and F0 was lost — the back of a
 		 * gold double-sided plate reflected as an untinted mirror (NormalTangentTest_back, macOS and Linux,
 		 * 2026-09-22; glTF 2.0: a double-sided back face shades with its normal reversed). */
@@ -102,12 +102,14 @@ namespace EmEn::Graphics::Material::EnvironmentReflection
 			"const vec3 reflectionNormalRaw = " << (!normalVariable.empty()
 				? std::string{"normalize("} + ShaderVariable::WorldTBNMatrix + " * " + std::string{normalVariable} + ")"
 				: std::string{"normalize("} + ShaderVariable::NormalWorldSpace + ")") << ";" << Line::End <<
-			/* ⚠️ The side is the GEOMETRIC normal's (the world frame's third column), the sign goes on the perturbed
-			 * one: decided by the perturbed normal, a texel leaning away from a grazing view was mirrored on a front
-			 * face (docs/caution-points.md § Two-sided normals, 2026-09-28). */
+			/* ⚠️ The side is the DRAWN FACET's, compared with the smooth geometric normal (the world frame's third
+			 * column), the sign goes on the perturbed one: decided by the perturbed normal, a texel leaning away from a
+			 * grazing view was mirrored on a front face; by the smooth one, a crest was (docs/caution-points.md § Two-sided
+			 * normals). */
+			"const vec3 reflectionFacet = cross(dFdx(" << ShaderVariable::PositionWorldSpace << ".xyz), dFdy(" << ShaderVariable::PositionWorldSpace << ".xyz));" << Line::End <<
 			"const vec3 reflectionNormal = dot(" << (!normalVariable.empty()
 				? std::string{ShaderVariable::WorldTBNMatrix} + "[2]"
-				: std::string{"reflectionNormalRaw"}) << ", reflectionI) > 0.0 ? -reflectionNormalRaw : reflectionNormalRaw;";
+				: std::string{"reflectionNormalRaw"}) << ", reflectionFacet) * dot(reflectionFacet, reflectionI) > 0.0 ? -reflectionNormalRaw : reflectionNormalRaw;";
 	}
 
 	bool

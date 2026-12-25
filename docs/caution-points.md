@@ -5634,6 +5634,24 @@ longer lit as if it faced it, and a spurious bright rim on a `BoomBox` edge is g
 `NormalTangentTest`'s far rims). Engines fade that term (specular horizon occlusion, Jimenez et al., "Practical
 Real-Time Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016 course).
 
+**⚠️ The smooth normal does not know the side either: the DRAWN FACET does** (2026-12-25). Symptom: black slopes along the crests of a
+terrain, on facets well lit and seen from the front. Mechanism: the geometric normal is interpolated between the vertices; along a crest it
+leans past the eye while the facet still faces it, `dot(N, V)` changes sign and the shading normal is turned over. Fix, at the three
+sites (light passes, G-buffer normal, environment normal): the facet is `cross(dFdx(P), dFdy(P))`, and the normal is turned
+only when it and the viewer are on two different sides of it, `dot(N, facet) × dot(facet, V) < 0` — the winding and the
+sign of the derivatives cancel out.
+
+Measured (RTX 3070 Ti, Release, former rule against this one, each compared with two launches of the same binary):
+- glTF bench, 19 views, 0 VUID: `TwoSidedPlane` (5 views), the fronts and the backs of `NormalTangentTest` and
+  `NormalTangentMirrorTest` identical to the bit; the black pixels along the folds of `SheenCloth` and at the
+  foot of `DiffuseTransmissionPlant` are gone (0.02 % and 0.12 % of the picture).
+- `terrain`'s trees, near and from the sky: below the noise of the wind, the same greens. `sponza`: 1.1 % of the pixels
+  over 40 levels in the view of the cypress (0.02 % between two launches), its mean light +0.4 %; 0.03 % in the courtyard.
+- Cost: 0.1 ms of `ScenePass` on `sponza` at 1280 × 720 (5.13 → 5.23, 1.58 → 1.68), read across two launches: no more is known.
+- ⚠️ `NegativeScaleTest`'s back view differs by 0.05 % between two launches of ONE binary (the rim of a sphere sunk in a
+  plate): not a reference.
+- ⚠️ Not run: macOS, Windows, AMD. The run: [`rundb`](rundb/2026-12-25-rtx-3070-ti-two-sided-drawn-facet.md).
+
 ### A "BROKEN" POM WAS THREE DEFECTS AND ONE BAD TEXTURE (fixed 2026-09-22)
 
 Owner reports, 2026-09-08 and 2026-09-22: the parallax "looks blown out" (*éclaté*). Three shader
