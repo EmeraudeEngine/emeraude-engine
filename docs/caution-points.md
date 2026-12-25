@@ -10485,7 +10485,7 @@ scene itself (`Scene::m_sceneVisualComponents`), in no entity, and nothing publi
 ⚠️ A state moved to a render state slot needs EVERY owner of a component to publish it: the entities, and the scene for its own.
 **Proof** (Release, `--window-less`, camera still, mean change between captures taken two seconds apart, of 255, lower half of the picture): `terrain` with
 `forest=false,clouds=false` 0.003 before, 5.2 to 5.9 after; `liminal` 0.02 to 0.04 before, 0.89 to 1.03 after; 0 `VUID-`.
-Linux, NVIDIA. Not looked at: an animated background or ground (no demo has one).
+The same on Windows (0.07 before, 5.5 to 6.7 after) and on macOS (0.06 to 0.09, then 3.3 to 3.6). Not looked at: an animated background or ground (no demo has one).
 
 ## Saphir — a depth-only program on a classic 2D target has no model matrix (2026-12-24)
 

@@ -81,7 +81,10 @@ The fix is filtering after shading: light ONE texel, drawn with the weight the f
 - ⚠️ **It relies on the temporal antialiasing**: without it, the grain of the draw stays in the picture. A step of 0.1 m aside changes the pictures by
   0.42 to 0.48 of their mean light, the meshes by 0.51 to 0.60, the blended pictures of before by 0.16 to 0.25: they shimmer more than before and less than
   the trees they stand for (the owner looked at it in motion and kept it, 2026-12-25).
-- **Verified** on Linux, NVIDIA, both lighting lanes, 0 `VUID-`. Not yet on Windows, macOS, Intel nor AMD.
+- **Verified**, 0 `VUID-`: NVIDIA in both lighting lanes (Linux, [Windows](../../rundb/2026-12-25-rtx-3500-ada-imposter-lit-after-the-filter-validation.md)), Intel and
+  [Apple M6](../../rundb/2026-12-25-apple-m6-imposter-lit-after-the-filter-validation.md) in the screen-space one; never on AMD. The M6 gains 3 % of images per second at 460 and 330 m; the Windows
+  laptop gains nothing, its rendering thread sets the pace (item `render-lists-rebuilt-every-frame-cpu-cost`).
+- **The price is a finer grain**: enlarged, the pale conifers at 460 m are speckled, light dots on dark (pixels 60/255 above their neighbours: 60 → 340 of 589 000).
 - **Left**: at 460 m the pictures are 7 % darker than the meshes (they were 6 % darker before), not explained.
 
 ### The leaves of one level, the branches of another (2026-12-25, owner)
@@ -144,8 +147,8 @@ the light of the same woods in meshes. `setShadowCastingDistance()` on the impos
 - **Not covered**: a far imposter seen by a ray (none is in the TLAS), and the lamps' shadows on an imposter, never looked at.
   `city` and `citadel` still disable the shadow of theirs. Verified in both lighting lanes on NVIDIA (Linux, Windows), in the
   screen-space one on [Apple M6](../../rundb/2026-12-25-apple-m6-imposter-shadows-validation.md) and Intel; never on AMD.
-- ⚠️ **On Windows (RTX 3500 Ada) they cost 11 % of the images per second at 460 m and 17 % at 760 m**, with a GPU a third idle: item
-  `far-shadows-frame-pace-on-windows`, [the run](../../rundb/2026-12-25-rtx-3500-ada-imposter-shadows-validation.md).
+- ⚠️ **On Windows (RTX 3500 Ada) they cost 11 % of the images per second at 460 m and 17 % at 760 m**, with a GPU a third idle
+  ([the run](../../rundb/2026-12-25-rtx-3500-ada-imposter-shadows-validation.md)): the rendering thread is the limit, and they add 2.4 to 3.2 ms to it (item `far-shadows-frame-pace-on-windows`).
 
 ### Where to switch (2026-12-25)
 

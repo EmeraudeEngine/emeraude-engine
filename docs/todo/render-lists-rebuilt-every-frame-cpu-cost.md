@@ -28,6 +28,12 @@ At every frame, for every entity, `populateRenderLists()`:
 - on a ray-tracing lane, does it all a second time for the TLAS list (`traceFrom`, every entity within
   `TLASDistance`, no frustum): 17.8 % of the thread. `ScreenSpace` saves 3.6 ms per frame at 10000 objects.
 
+**Seen on a real scene, 2026-12-25** (the forest of `terrain`, ray-traced lane, i7-13850HX and RTX 3500 Ada Laptop, Windows, run
+`2026-12-25-rtx-3500-ada-imposter-lit-after-the-filter-validation`): the rendering thread fills its core and holds the
+frame at 50 images per second while the GPU is loaded at 58 to 71 %. Of its 19.3 to 20.3 ms per image,
+`populateRenderLists()` takes about 5.5, and `populateShadowCastingRenderList()` 3.2 to 3.8: it searches the
+octree and prepares its casters again for each cascade of the sun. Recording the opaque draws takes 6.5 to 7.
+
 `SceneMetaData::rebuild()` adds 4.8 %. Multi-draw indirect cannot help while this dominates (graphics doc 26-17
 § What it saves).
 
@@ -39,6 +45,7 @@ At every frame, for every entity, `populateRenderLists()`:
   - no `shared_ptr` copies in the per-frame walk (raw pointers or references, valid for the frame under the
     published render state);
   - a program resolved once per instance and render target, cached until the instance changes;
+  - one selection of the casters for all the cascades of a sun, instead of one per cascade;
   - a TLAS list that is not re-gathered at every frame for static or resting entities;
   - retained lists, only re-filed for the entities that moved or changed.
 - [ ] Measure each step with the same protocol (alternated launch pairs, rendering-thread CPU per frame, `perf`).
@@ -53,5 +60,6 @@ At every frame, for every entity, `populateRenderLists()`:
 
 ## References
 
-- Runs: `2026-12-16-rtx-3070-ti-mdi-performance`, `2026-12-16-rtx-3070-ti-render-and-logic-thread-profile`.
+- Runs: `2026-12-16-rtx-3070-ti-mdi-performance`, `2026-12-16-rtx-3070-ti-render-and-logic-thread-profile`,
+  `2026-12-25-rtx-3500-ada-imposter-lit-after-the-filter-validation`.
 - Graphics doc 26-17; items `indirect-draw-batching`, `lit-lists-drawn-per-batch-without-mdi`.
