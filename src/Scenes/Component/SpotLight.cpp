@@ -498,6 +498,15 @@ namespace EmEn::Scenes::Component
 	}
 
 	void
+	SpotLight::onColorProjectionChanged () noexcept
+	{
+		if ( this->hasColorProjectionTexture() )
+		{
+			this->updateLightSpaceMatrix();
+		}
+	}
+
+	void
 	SpotLight::writeUniformBlock (float * destination) noexcept
 	{
 		m_buffer[ColorProjectionIndexOffset] = std::bit_cast< float >(this->colorProjectionBindlessIndex());

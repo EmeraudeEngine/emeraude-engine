@@ -57,6 +57,8 @@ tags: [participating-medium, hdr, fire, explosion, procedural]
 
 ## Why
 
+(The fire has its volume since 2026-12-25, graphics doc 49; its sprite stays as one of the styles. The explosions do not yet.)
+
 The testbed's fire and explosions are LDR pictures (64 × 64 texels, 16 colours for its `fire001`) multiplied by one
 constant in nits (5 000 for the fire, 100 000 for the explosions): no dynamic range inside the flame, the whole of it
 above the tone mapper's shoulder — "burnt", in the owner's word. Their luminance (nits, constant over the animation)
@@ -88,7 +90,7 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   motion (vortices, a rolling fireball). To be stated at every lot; this item does not close on that gap without the
   owner's decision.
 - Cost reference, RTX 3070 Ti at 2880 × 1620: the cloud march, 1.8 ms on `forest`'s opening view and 5.3 ms with the
-  camera inside a cloud. Nothing is measured for a fire yet.
+  camera inside a cloud. A 4 m fire at 1280 × 720: 0.4 to 0.9 ms from 5.5 to 1.5 m (graphics doc 49 § Cost and proof).
 
 ## What remains
 
@@ -111,17 +113,17 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
     again, 0 `VUID-`;
   - [x] the two other systems: build, `forest` and `terrain`, 0 `VUID-`
     (`docs/rundb/2026-12-25-multi-medium-volume-family-validation.md`).
-- [ ] With the first volume that emits (lot 2 or 3), not before: nothing could prove them on clouds alone. Each entry
-  of the block carries its kind; the march branches on it and integrates a medium that emits without absorbing — today
-  `if ( sigmaT > 0.0 )` integrates nothing for it — the clouds' path left as it is; the second quota.
-- [ ] Lot 2, the emission ramp:
+- [x] The second quota and the march of a medium that emits (2026-12-25, with the flame): the flames have a march of their own, the
+  clouds' path is left as it is.
+- [x] Lot 2, the emission ramp:
   - [x] the black body from 800 K to 6500 K with its luminance, the contrast, an artist's ramp from a file (2026-12-25, graphics
     doc 48, base source-tree doc 39);
-  - [ ] with the first volume that emits, for the same reason as above: the texture of the ramps (one row each, the row a volume
-    carries), and the lumens → emission: `lumens / (4π × the integral of the ramp's light times the density over the volume)`, the
-    integral taken with the volume's own contrast.
-- [ ] Lot 3, the flame, then lot 4, the blast (its evolution in time), each at a PINNED exposure on both lanes, with
-  its companion light.
+  - [x] the texture of the ramps and the lumens → emission (2026-12-25, with the flame).
+- [ ] Lot 3, the flame:
+  - [x] written and proven on Linux on both lanes (2026-12-25): graphics doc 49;
+  - [ ] macOS (M6: the cost, the noise's mips), Windows, AMD; the cost at 1440p.
+- [ ] Lot 4, the blast (its evolution in time), at a PINNED exposure on both lanes, with its companion light. ⚠️ Prepared before the
+  first one is needed: the noise of the flames takes about 70 ms to grow on the CPU.
 - [ ] Lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); lot 6,
   the lit smoke; lot 7, the flipbooks baked from the volumes.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.

@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cmath>
 #include <ranges>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -73,7 +74,7 @@ namespace EmEn::Scenes
 	void
 	MediumVolumeSet::recordShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, BindlessTextureSet & bindlessTextureSet, const Component::DirectionalLight & sun, uint32_t readStateIndex, const Base::Math::Vector< 3, float > & viewPosition) noexcept
 	{
-		if ( this->empty() )
+		if ( this->cloudCount() == 0 )
 		{
 			return;
 		}
@@ -204,6 +205,18 @@ namespace EmEn::Scenes
 	}
 
 	void
+	MediumVolumeSet::updateCounts () noexcept
+	{
+		const auto clouds = std::ranges::count_if(m_volumes, [] (const auto & volume) {
+			return volume->family() == Component::AbstractMediumVolume::Family::Cloud;
+		});
+
+		m_cloudCount.store(static_cast< size_t >(clouds), std::memory_order_release);
+		m_combustionCount.store(m_volumes.size() - static_cast< size_t >(clouds), std::memory_order_release);
+		m_count.store(m_volumes.size(), std::memory_order_release);
+	}
+
+	void
 	MediumVolumeSet::add (Scene & scene, const std::shared_ptr< Component::AbstractMediumVolume > & volume) noexcept
 	{
 		if ( volume == nullptr )
@@ -222,7 +235,7 @@ namespace EmEn::Scenes
 		}
 
 		m_volumes.emplace_back(volume);
-		m_count.store(m_volumes.size(), std::memory_order_release);
+		this->updateCounts();
 	}
 
 	void
@@ -237,7 +250,7 @@ namespace EmEn::Scenes
 			const Base::MutexLock lock{m_access};
 
 			std::erase(m_volumes, volume);
-			m_count.store(m_volumes.size(), std::memory_order_release);
+			this->updateCounts();
 		}
 
 		volume->destroyFromHardware();
@@ -252,7 +265,7 @@ namespace EmEn::Scenes
 			const Base::MutexLock lock{m_access};
 
 			volumes.swap(m_volumes);
-			m_count.store(0, std::memory_order_release);
+			this->updateCounts();
 		}
 
 		for ( const auto & volume : volumes )

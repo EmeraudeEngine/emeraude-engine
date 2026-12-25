@@ -274,7 +274,7 @@ namespace EmEn::Scenes
 		const auto shadowMapIndex = m_mediumVolumeSet.shadowMapBindlessIndex();
 		const auto camera = m_AVConsoleManager.getPrimaryVideoDevice();
 
-		const auto casting = sun != nullptr && camera != nullptr && !m_mediumVolumeSet.empty() && shadowMapIndex != MediumVolumeSet::NoShadowMap;
+		const auto casting = sun != nullptr && camera != nullptr && m_mediumVolumeSet.cloudCount() > 0 && shadowMapIndex != MediumVolumeSet::NoShadowMap;
 
 		/* ⚠️ The light-set mutex guards the CONTAINER: copy, then work outside it (updateCSMCascades()). */
 		std::vector< std::shared_ptr< Component::DirectionalLight > > directionalLights;
@@ -299,7 +299,7 @@ namespace EmEn::Scenes
 	void
 	Scene::recordCloudShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, const Base::Math::Vector< 3, float > & viewPosition) noexcept
 	{
-		if ( m_mediumVolumeSet.empty() )
+		if ( m_mediumVolumeSet.cloudCount() == 0 )
 		{
 			return;
 		}

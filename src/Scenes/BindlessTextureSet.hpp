@@ -82,6 +82,15 @@ namespace EmEn::Scenes
 			};
 
 			/**
+			 * @brief Where a registered texture lives, and how many registrations hold it there.
+			 */
+			struct EMEN_API Registration
+			{
+				uint32_t globalIndex{0};
+				uint32_t userCount{1};
+			};
+
+			/**
 			 * @brief An immutable copy of the set used by the manager to upload descriptors
 			 * without holding the set's lock during Vulkan calls.
 			 */
@@ -140,6 +149,8 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Registers a 2D texture (deduplicated by texture instance).
+			 * @note Every registration counts: a texture shared by several users keeps its slot until each of them has unregistered
+			 * it. Register once, unregister once. The same goes for the other kinds.
 			 * @note An animated texture gets Graphics::BindlessTextureManager::texture2DSlotCount() consecutive slots,
 			 * taken from the cursor (never from the freed singles): the returned index is the first one, the slot of
 			 * frame f is index + f.
@@ -172,25 +183,25 @@ namespace EmEn::Scenes
 			uint32_t registerTexture3D (const std::shared_ptr< Vulkan::TextureInterface > & texture) noexcept;
 
 			/**
-			 * @brief Unregisters a 2D texture by instance.
+			 * @brief Gives back ONE registration of a 2D texture, by instance: the last one frees the slot.
 			 * @param texture A raw pointer to the texture instance.
 			 */
 			void unregisterTexture2D (const Vulkan::TextureInterface * texture) noexcept;
 
 			/**
-			 * @brief Unregisters a cube texture by instance.
+			 * @brief Gives back ONE registration of a cube texture, by instance: the last one frees the slot.
 			 * @param texture A raw pointer to the texture instance.
 			 */
 			void unregisterTextureCube (const Vulkan::TextureInterface * texture) noexcept;
 
 			/**
-			 * @brief Unregisters a cube array texture by instance.
+			 * @brief Gives back ONE registration of a cube array texture, by instance: the last one frees the slot.
 			 * @param texture A raw pointer to the texture instance.
 			 */
 			void unregisterTextureCubeArray (const Vulkan::TextureInterface * texture) noexcept;
 
 			/**
-			 * @brief Unregisters a 3D texture by instance.
+			 * @brief Gives back ONE registration of a 3D texture, by instance: the last one frees the slot.
 			 * @param texture A raw pointer to the texture instance.
 			 */
 			void unregisterTexture3D (const Vulkan::TextureInterface * texture) noexcept;
@@ -251,15 +262,15 @@ namespace EmEn::Scenes
 		private:
 
 			/**
-			 * @brief Registers a texture in one binding bucket (deduplicated).
+			 * @brief Registers a texture in one binding bucket (deduplicated), or counts one more user of its slot.
 			 * @param slotCount How many consecutive slots the texture holds (1, or a block for an animated 2D texture).
 			 */
-			static uint32_t registerInBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, uint32_t > & lookup, std::queue< uint32_t > & freeIndices, uint32_t & nextIndex, uint32_t maxIndex, const std::shared_ptr< Vulkan::TextureInterface > & texture, uint32_t slotCount) noexcept;
+			static uint32_t registerInBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, Registration > & lookup, std::queue< uint32_t > & freeIndices, uint32_t & nextIndex, uint32_t maxIndex, const std::shared_ptr< Vulkan::TextureInterface > & texture, uint32_t slotCount) noexcept;
 
 			/**
-			 * @brief Unregisters a texture from one binding bucket.
+			 * @brief Gives back one registration of a texture in one binding bucket; the last one frees its slot.
 			 */
-			static void unregisterFromBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, uint32_t > & lookup, std::queue< uint32_t > & freeIndices, const Vulkan::TextureInterface * texture) noexcept;
+			static void unregisterFromBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, Registration > & lookup, std::queue< uint32_t > & freeIndices, const Vulkan::TextureInterface * texture) noexcept;
 
 			mutable Base::Mutex m_access;
 
@@ -268,10 +279,10 @@ namespace EmEn::Scenes
 			std::vector< Entry > m_texturesCubeArray EMEN_GUARDED_BY(m_access);
 			std::vector< Entry > m_textures3D EMEN_GUARDED_BY(m_access);
 
-			std::unordered_map< const Vulkan::TextureInterface *, uint32_t > m_lookup2D EMEN_GUARDED_BY(m_access);
-			std::unordered_map< const Vulkan::TextureInterface *, uint32_t > m_lookupCube EMEN_GUARDED_BY(m_access);
-			std::unordered_map< const Vulkan::TextureInterface *, uint32_t > m_lookupCubeArray EMEN_GUARDED_BY(m_access);
-			std::unordered_map< const Vulkan::TextureInterface *, uint32_t > m_lookup3D EMEN_GUARDED_BY(m_access);
+			std::unordered_map< const Vulkan::TextureInterface *, Registration > m_lookup2D EMEN_GUARDED_BY(m_access);
+			std::unordered_map< const Vulkan::TextureInterface *, Registration > m_lookupCube EMEN_GUARDED_BY(m_access);
+			std::unordered_map< const Vulkan::TextureInterface *, Registration > m_lookupCubeArray EMEN_GUARDED_BY(m_access);
+			std::unordered_map< const Vulkan::TextureInterface *, Registration > m_lookup3D EMEN_GUARDED_BY(m_access);
 
 			std::queue< uint32_t > m_free2D EMEN_GUARDED_BY(m_access);
 			std::queue< uint32_t > m_freeCube EMEN_GUARDED_BY(m_access);

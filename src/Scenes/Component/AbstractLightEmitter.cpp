@@ -134,6 +134,7 @@ namespace EmEn::Scenes::Component
 		*std::next(m_publishedDrawDistances.begin(), writeStateIndex) = m_drawDistance;
 		*std::next(m_publishedVisibleSourceAreas.begin(), writeStateIndex) = m_visibleSourceArea;
 		*std::next(m_publishedEnabled.begin(), writeStateIndex) = this->isEnabled();
+		*std::next(m_publishedColorProjection.begin(), writeStateIndex) = this->hasColorProjectionTexture();
 		m_publishedGeneration[writeStateIndex] = m_logicGeneration;
 
 		/* The linked material's emission changes when the light's state is published, not when it is set: the bulb and
@@ -532,6 +533,14 @@ namespace EmEn::Scenes::Component
 	void
 	AbstractLightEmitter::setColorProjectionTexture (const std::shared_ptr< Vulkan::TextureInterface > & texture) noexcept
 	{
+		if ( texture == m_colorProjectionTexture )
+		{
+			return;
+		}
+
+		/* The one it replaces: its slot, and the end of its load. */
+		this->unregisterColorProjectionFromBindless(this->usesCubemapColorProjection());
+
 		m_colorProjectionTexture = texture;
 
 		if ( m_colorProjectionTexture != nullptr && m_bindlessTextureSet != nullptr )
@@ -555,6 +564,8 @@ namespace EmEn::Scenes::Component
 				}
 			}
 		}
+
+		this->onColorProjectionChanged();
 
 		++m_logicGeneration;
 	}

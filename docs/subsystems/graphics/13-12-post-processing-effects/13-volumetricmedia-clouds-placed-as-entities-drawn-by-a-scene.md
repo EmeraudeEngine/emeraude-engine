@@ -36,6 +36,10 @@ first member (item `fire-and-explosion-volumes`): `VolumetricMedia` (was `Volume
 the unscaled box, joining and leaving the set; the exact class through `as< CloudVolume >()`) above `Component::CloudVolume`. The settings `Clouds/*`,
 `CloudShapeResource` and `CloudShadowMap` keep theirs: they are about clouds only.
 
+**The second member (2026-12-25): the flames.** `Component::FlameVolume`, drawn by the same pass and in the same slot, with a quota of
+its own (32) so that neither family evicts the other. The pass runs as soon as one of the two is present and enabled. Without a
+flame in the frame the clouds' own shader runs, unchanged. Everything about them: [`49-the-volumetric-flame.md`](../49-the-volumetric-flame.md).
+
 **Which clouds are drawn** — `VolumetricMedia::gatherClouds()`, at most `MaxClouds` (32):
 - the view march keeps the clouds IN VIEW, and past the quota the NEAREST ones. Until 2026-12-25 it kept the first 32
   registered, off screen or not. The test is the sphere around the oriented box against the four SIDE planes of the

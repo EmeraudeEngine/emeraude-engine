@@ -74,6 +74,7 @@
 #include "Scenes/Component/CelestialClock.hpp"
 #include "Scenes/Component/CloudVolume.hpp"
 #include "Scenes/Component/DirectionalLight.hpp" // IWYU pragma: keep (a template body builds one: complete type)
+#include "Scenes/Component/FlameVolume.hpp"
 #include "Scenes/Component/PointLight.hpp" // IWYU pragma: keep (a template body builds one: complete type)
 #include "Scenes/Component/SpotLight.hpp" // IWYU pragma: keep (a template body builds one: complete type)
 #include "Scenes/Component/Visual.hpp"
@@ -828,6 +829,62 @@ namespace EmEn::Scenes
 				const auto halfExtents = Graphics::CloudShapeResource::proportionsOf(shapeParameters) * (width * 0.5F);
 
 				auto component = entity->template componentBuilder< Component::CloudVolume >(entityName).build(shape, halfExtents, look);
+
+				return {entity, component};
+			}
+
+			/**
+			 * @brief Generates a flame at the cursor, with the light it gives: a NON-COLLIDABLE entity carrying a
+			 * Component::FlameVolume and its companion Component::PointLight.
+			 * @note The FOOT of the flame is on the cursor; the entity is the centre of its box, above. The scene draws it with no other
+			 * step (PostProcessStack::syncSceneEffects()).
+			 * @note The light has the power, the colour and the flicker of the flame: its own setters are overwritten at every tick.
+			 * @tparam entity_t The type of entity, a scene node or a static entity. Default, 'StaticEntity'.
+			 * @param entityName The name of the entity and of the flame; the light is named after it, with "Light" at the end.
+			 * @param size The size of the fire, in metres. Refused (nothing is built) unless both are above 0.
+			 * @param emission What it emits. Default a hearth, 3 000 lumens.
+			 * @param look The look. Default a wood fire.
+			 * @param lightRadius The radius of the light, in metres: a culling bound (generatePointLight()).
+			 * @return BuiltEntity< entity_t, Component::FlameVolume >
+			 */
+			template< typename entity_t = StaticEntity >
+			BuiltEntity< entity_t, Component::FlameVolume >
+			generateFlame (const std::string & entityName, const Component::FlameVolume::Size & size, const Component::FlameVolume::Emission & emission = {}, const Component::FlameVolume::Look & look = {}, float lightRadius = Component::AbstractLightEmitter::DefaultRadius) noexcept
+				requires (std::is_base_of_v< AbstractEntity, entity_t >)
+			{
+				if ( size.width <= 0.0F || size.height <= 0.0F )
+				{
+					return {};
+				}
+
+				auto entity = this->generateEntity< entity_t >(entityName);
+
+				if ( entity == nullptr )
+				{
+					return {};
+				}
+
+				/* BEFORE the component is linked: see generateCloud(). */
+				entity->setCollidable(false);
+
+				const auto halfExtents = Component::FlameVolume::boxOf(size, look.turbulence);
+
+				entity->moveY(halfExtents[Base::Math::Y], Base::Math::TransformSpace::Local);
+
+				auto component = entity->template componentBuilder< Component::FlameVolume >(entityName).build(halfExtents, look, emission);
+
+				if ( component == nullptr )
+				{
+					return {};
+				}
+
+				const auto light = entity->template componentBuilder< Component::PointLight >(entityName + "Light")
+					.setup([lightRadius, &emission] (auto & pointLight) {
+						pointLight.setRadius(lightRadius);
+						pointLight.setLuminousPower(emission.luminousPower);
+					}).build(0);
+
+				component->linkLight(light);
 
 				return {entity, component};
 			}

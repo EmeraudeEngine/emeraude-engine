@@ -240,8 +240,8 @@ namespace
 	}
 
 	/**
-	 * @brief Returns the scene's volumetric clouds, or nullptr when it holds none.
-	 * @note Null is the "no cloud" flag, the medium's contract: the cloud pass is skipped on it.
+	 * @brief Returns the scene's local media, its clouds and its flames, or nullptr when it holds none.
+	 * @note Null is the "nothing to march" flag, the medium's contract: the pass is skipped on it.
 	 * @param scene A pointer to the scene, may be nullptr.
 	 * @return const EmEn::Scenes::MediumVolumeSet *
 	 */
@@ -2842,7 +2842,7 @@ namespace EmEn::Graphics
 
 			/* The clouds' shadow map, read by the lit materials of THIS frame: before the scene pass,
 			 * outside any render pass. */
-			if ( !scenePtr->mediumVolumeSet().empty() )
+			if ( scenePtr->mediumVolumeSet().cloudCount() > 0 )
 			{
 				const GPUProfiler::ScopedZone profilingZone{m_GPUProfiler.get(), *commandBuffer, "CloudShadowMap"};
 

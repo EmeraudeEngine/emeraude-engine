@@ -213,6 +213,14 @@ namespace EmEn::Scenes::Component
 				return getClassUID();
 			}
 
+			/** @copydoc EmEn::Scenes::Component::AbstractMediumVolume::family() const */
+			[[nodiscard]]
+			Family
+			family () const noexcept override
+			{
+				return Family::Cloud;
+			}
+
 			/** @copydoc EmEn::Scenes::Component::Abstract::processLogics() */
 			void processLogics (const Scene & scene) noexcept override;
 

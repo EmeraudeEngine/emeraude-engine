@@ -581,8 +581,11 @@ namespace EmEn::Scenes::Component
 			virtual float shadowBias () const noexcept = 0;
 
 			/**
-			 * @brief Sets a color projection texture for this light.
-			 * @param texture A shared pointer to the texture interface (2D for spot/directional, cubemap for point).
+			 * @brief Sets a color projection texture for this light, or takes it away.
+			 * @note At any moment of its life: the texture it replaces gives its bindless slot back, and the render follows at the
+			 * next published state.
+			 * @param texture A shared pointer to the texture interface (2D for spot/directional, cubemap for point); nullptr for a
+			 * light which projects nothing.
 			 */
 			void setColorProjectionTexture (const std::shared_ptr< Vulkan::TextureInterface > & texture) noexcept;
 
@@ -598,7 +601,8 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
-			 * @brief Returns whether this light has a color projection texture assigned.
+			 * @brief Returns whether this light has a color projection texture assigned. Logic thread; the render reads
+			 * publishedColorProjection().
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -606,6 +610,21 @@ namespace EmEn::Scenes::Component
 			hasColorProjectionTexture () const noexcept
 			{
 				return m_colorProjectionTexture != nullptr;
+			}
+
+			/**
+			 * @brief Returns whether the light projected a texture in a render state slot (setColorProjectionTexture()).
+			 * @note Render-thread read, like publishedEnabled(): the selection of a pass reads THIS, never
+			 * hasColorProjectionTexture(), whose pointer the logic thread writes.
+			 * @pre readStateIndex < RenderStateSlotCount.
+			 * @param readStateIndex The render state slot latched by the frame.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			publishedColorProjection (uint32_t readStateIndex) const noexcept
+			{
+				return *std::next(m_publishedColorProjection.begin(), readStateIndex);
 			}
 
 			/**
@@ -835,6 +854,17 @@ namespace EmEn::Scenes::Component
 
 			}
 
+			/**
+			 * @brief What ONE light type does when its colour projection texture changes; nothing by default.
+			 * @note LOGIC thread, called by setColorProjectionTexture(), before the state is published.
+			 */
+			virtual
+			void
+			onColorProjectionChanged () noexcept
+			{
+
+			}
+
 			/** @copydoc EmEn::Scenes::AVConsole::AbstractVirtualDevice::updateDeviceFromCoordinates() */
 			void updateDeviceFromCoordinates (const Base::Math::CartesianFrame< float > & worldCoordinates, const Base::Math::Vector< 3, float > & worldVelocity) noexcept final;
 
@@ -1040,6 +1070,8 @@ namespace EmEn::Scenes::Component
 			float m_colorProjectionBoost{0.0F};
 			/** @brief Published copies of the enabled flag, one per render state slot (filled with the blocks). */
 			std::array< bool, RenderStateSlotCount > m_publishedEnabled{};
+			/** @brief Whether the light projects a texture, one per render state slot (filled with the blocks). */
+			std::array< bool, RenderStateSlotCount > m_publishedColorProjection{};
 			/** @brief Whether takeEmissionStep() ran once (m_checkedEmission holds an emission). Logic thread. */
 			bool m_emissionChecked{false};
 	};

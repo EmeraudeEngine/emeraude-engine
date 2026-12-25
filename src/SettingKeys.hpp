@@ -1258,6 +1258,23 @@ namespace EmEn
 			constexpr auto GraphicsPPCloudsShadowCoverageKey{"Core/Graphics/PostProcessing/Clouds/ShadowCoverage"};
 			constexpr auto DefaultGraphicsPPCloudsShadowCoverage{1024.0F};
 
+			/* What burns (Scenes::Component::AbstractCombustionVolume, Dec 2026: the flames) — drawn by the same pass as the
+			 * clouds, in one march, and filed the same way. 'Enabled' = false: no flame is drawn for the session (its companion
+			 * light stays), and an application falls back on its own sprites. */
+			constexpr auto GraphicsPPCombustionEnabledKey{"Core/Graphics/PostProcessing/Combustion/Enabled"};
+			#ifdef EMERAUDE_RENDERING_HIGH_QUALITY_DEFAULTS
+				constexpr auto DefaultGraphicsPPCombustionEnabled{true};
+			#else
+				constexpr auto DefaultGraphicsPPCombustionEnabled{false};
+			#endif
+			/* View-ray steps across the WIDTH of a flame, about five in each of its folds: fewer draw a grain over them. Near the
+			 * camera the step shrinks with the distance, down to an eighth of that; the resolution of the march follows the size of
+			 * the flame on screen (VolumetricMedia, the reduced pass) and needs no setting. */
+			constexpr auto GraphicsPPCombustionStepCountKey{"Core/Graphics/PostProcessing/Combustion/StepCount"};
+			constexpr auto DefaultGraphicsPPCombustionStepCount{192U};
+			constexpr auto MinGraphicsPPCombustionStepCount{1U}; /* Inclusive: outside the range the default applies, with a warning. */
+			constexpr auto MaxGraphicsPPCombustionStepCount{512U};
+
 			/* Depth of Field — effect QUALITY knobs only. The optical parameters (aperture,
 			 * focal length, focus) belong to the active camera (physical camera model,
 			 * Scenes::Component::Camera), NOT to the settings. */

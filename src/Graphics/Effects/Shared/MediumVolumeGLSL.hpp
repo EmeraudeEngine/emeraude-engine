@@ -50,9 +50,16 @@ namespace EmEn::Graphics
 	/** @brief The most clouds a frame draws; the others are skipped, with one warning. */
 	constexpr uint32_t MaxCloudVolumes{32};
 
+	/** @brief The most flames and blasts a frame draws, beside the clouds: a battle never evicts a cloud, nor the reverse. */
+	constexpr uint32_t MaxCombustionVolumes{32};
+
+	/** @brief The volumes of a frame: the clouds first, then what burns from MaxCloudVolumes on. */
+	constexpr uint32_t MaxMediumVolumes{MaxCloudVolumes + MaxCombustionVolumes};
+
 	/**
 	 * @brief One cloud as the shaders read it (std140: seven vec4).
 	 * @note ⚠️ The GLSL twin is `EmCloud` in EMEN_MEDIUM_VOLUME_GLSL, below: one file, one layout.
+	 * @note A flame uses the same block: the box is the same, the three last vec4 hold its own quantities (FlameFieldGLSL.hpp).
 	 */
 	struct EMEN_API MediumVolumeBlock
 	{

@@ -165,6 +165,7 @@
 #include "Graphics/Effects/Resolve/TAA.hpp"
 #include "Graphics/Effects/Shared/AtmosphereGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
+#include "Graphics/Effects/Shared/FlameFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/GBufferTexelGLSL.hpp"
 #include "Graphics/Effects/Shared/IrradianceProbesGLSL.hpp"
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
@@ -196,6 +197,7 @@
 #include "Graphics/Effects/Style/Vignetting.hpp"
 #include "Graphics/EmissionRampResource.hpp"
 #include "Graphics/ExternalInput.hpp"
+#include "Graphics/FlameField.hpp"
 #include "Graphics/FontResource.hpp"
 #include "Graphics/FrameCapture.hpp"
 #include "Graphics/FrameDiagnostics.hpp"
@@ -493,6 +495,7 @@
 #include "Scenes/BindlessTextureSet.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractLightEmitter.hpp"
+#include "Scenes/Component/AbstractCombustionVolume.hpp"
 #include "Scenes/Component/AbstractMediumVolume.hpp"
 #include "Scenes/Component/AbstractModifier.hpp"
 #include "Scenes/Component/Beam.hpp"
@@ -503,6 +506,7 @@
 #include "Scenes/Component/ConsoleAdapter.hpp"
 #include "Scenes/Component/DirectionalLight.hpp"
 #include "Scenes/Component/DirectionalPushModifier.hpp"
+#include "Scenes/Component/FlameVolume.hpp"
 #include "Scenes/Component/LineLight.hpp"
 #include "Scenes/Component/Microphone.hpp"
 #include "Scenes/Component/MultipleVisuals.hpp"
@@ -732,6 +736,7 @@ template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component:
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::CloudVolume >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::DirectionalLight >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::DirectionalPushModifier >;
+template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::FlameVolume >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::LineLight >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::MultipleVisuals >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::NodeAnimation >;
@@ -759,6 +764,7 @@ template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::Camera >
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::CloudVolume >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::DirectionalLight >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::DirectionalPushModifier >;
+template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::FlameVolume >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::LineLight >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::MultipleVisuals >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::NodeAnimation >;

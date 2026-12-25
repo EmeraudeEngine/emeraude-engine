@@ -9957,7 +9957,7 @@ absent from the settings file, so a machine moves to the other profile by deleti
 | `PostProcessing/TemporalAA/Enabled` | false | true |
 | `PostProcessing/IndirectDiffuse/Enabled`, `Reflections/Enabled` | false | true |
 | `PostProcessing/DepthOfField/Enabled`, `MotionBlur/Enabled` | false | true |
-| `PostProcessing/Clouds/Enabled`, `Clouds/ShadowsEnabled` | false | true |
+| `PostProcessing/Clouds/Enabled`, `Clouds/ShadowsEnabled`, `Combustion/Enabled` | false | true |
 | `PostProcessing/LightingLane` | `ScreenSpace` (no RT structure built) | `Auto` |
 
 The "On" column is the owner's hand-tuned Linux file of 2026-10-10, measured key by key against the defaults
@@ -10499,3 +10499,17 @@ after it. The entry a shadow pass would read is the previous frame's (the vegeta
 `Material::Interface::reactiveMaskExpression()` is read by the temporal anti-aliasing alone
 (`Effects/Resolve/TAA.cpp`). With `Core/Graphics/PostProcessing/TemporalAA/Enabled` off, six runs at `reactive` 0, 0.49 and
 1, on a scrolling and on a still pattern, gave the same picture (2026-12-24). Read the setting of the copy before the series.
+
+## Bindless set — a slot shared by several users was freed by the first one gone (2026-12-25)
+
+**Symptom:** none reported. Found by reading, when a fire had to drop its light's projected texture while a second fire kept its own.
+**Mechanism:** `BindlessTextureSet` gives one slot to one texture, whoever registers it, but did not count who. Two lights projecting
+the same cubemap, two clouds of the same shape shared a slot; the first one destroyed freed it, and the next texture registered took
+it. The survivor then read a stranger's texture.
+**Fix:** `BindlessTextureSet::Registration` counts the users; the last one gone frees the slot. Two faults beside it were fixed with
+it: `AbstractLightEmitter::setColorProjectionTexture()` never gave the replaced texture's slot back, and the render thread read the
+live pointer to choose its light pass (now `publishedColorProjection(readStateIndex)`).
+⚠️ Register once, unregister once: a second registration by the same user keeps the slot for ever.
+⚠️ Known limit, older than this fix: a freed slot is reused at once, while a frame in flight may still name it.
+**Proof:** the class alone, before and after (a second texture took the survivor's slot; it does not any more); two fires on
+`game-logic`, one switched seven times, then dead, the other keeps its pattern, 0 `VUID-`.

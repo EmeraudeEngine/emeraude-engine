@@ -1,7 +1,8 @@
 # Emission ramps — what a fire emits against its heat (2026-12-25)
 
-> Lot 2 of the item `fire-and-explosion-volumes`. ⚠️ Nothing draws with a ramp yet: the texture that carries the ramps to the
-> shader comes with the first volume that emits (lot 3).
+> Lot 2 of the item `fire-and-explosion-volumes`. What draws with a ramp: the flame (doc 49). The ramps of a frame travel in one
+> small HDR texture, a row each: the colour at a luminance of 1, and the base-2 logarithm of that luminance, which the contrast of a
+> volume multiplies in the shader.
 
 A volume that burns holds a temperature, never a colour. The ramp turns it into light. The calculation is emeraude-base's
 (`PixelFactory::EmissionRamp` and `blackBodyLight()`, base source-tree doc 39); the engine adds the file.

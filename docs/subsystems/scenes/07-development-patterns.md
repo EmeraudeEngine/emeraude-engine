@@ -55,6 +55,8 @@ The `Toolkit` class (`Scenes/Toolkit.hpp`) provides high-level entity constructi
    a non-collidable entity at the cursor + a `CloudVolume`; `width` is the unscaled box along local
    X in metres, the height and depth follow `CloudShapeResource::proportionsOf(parameters)` (computed
    from the parameters, since the shape may still be growing). Vary the SEED to vary the cloud.
+6. Flames (2026-12-25): `generateFlame<entity_t>(name, size, emission, look, lightRadius)` — the FOOT of the fire at the
+   cursor, a non-collidable entity, a `FlameVolume` and its companion `PointLight` (`<name>Light`). The size (`FlameVolume::Size`) in metres, the power in lumens.
 
 **Generation policies (`GenPolicy`):**
 
@@ -120,7 +122,7 @@ A component type becomes drivable from the console and the MCP server through an
 making the component itself a `ControllableTrait` (the thousands of components never driven must pay
 nothing). Every type that has something to drive is covered since 2026-09-27; one file per family:
 `LightConsoleAdapters.cpp` (Point/Spot/DirectionalLight), `CameraConsoleAdapter.cpp`,
-`EnvironmentConsoleAdapters.cpp` (CelestialClock, SkyFollowsSun, CloudVolume), `AnimationConsoleAdapters.cpp`
+`EnvironmentConsoleAdapters.cpp` (CelestialClock, SkyFollowsSun, CloudVolume, FlameVolume), `AnimationConsoleAdapters.cpp`
 (NodeAnimation, ParticlesEmitter), `PhysicsConsoleAdapters.cpp` (Directional/SphericalPushModifier,
 Weight), `AudioConsoleAdapters.cpp` (SoundEmitter), `VisualConsoleAdapters.cpp` (Visual,
 MultipleVisuals — one template). `Microphone` has nothing to drive. Operator view (every command, what is

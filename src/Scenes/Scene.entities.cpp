@@ -69,6 +69,7 @@
 #include "Scenes/Component/CelestialClock.hpp"
 #include "Scenes/Component/CloudVolume.hpp" // IWYU pragma: keep (shared_ptr< Component::CloudVolume > converts to its base: the complete type)
 #include "Scenes/Component/DirectionalLight.hpp" // IWYU pragma: keep (shared_ptr< Component::DirectionalLight > converts to its base: the complete type)
+#include "Scenes/Component/FlameVolume.hpp" // IWYU pragma: keep (shared_ptr< Component::FlameVolume > converts to its base: the complete type)
 #include "Scenes/Component/Microphone.hpp" // IWYU pragma: keep (shared_ptr< Component::Microphone > converts to its AVConsole base: the complete type)
 #include "Scenes/Component/ParticlesEmitter.hpp" // IWYU pragma: keep (shared_ptr< Component::ParticlesEmitter > converts to its base: the complete type)
 #include "Scenes/LightSet.hpp"
@@ -863,6 +864,22 @@ namespace EmEn::Scenes
 
 			case AbstractEntity::CloudVolumeDestroyed :
 				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::CloudVolume > >(data, ClassId) )
+				{
+					m_mediumVolumeSet.remove(*payload);
+				}
+
+				return true;
+
+			case AbstractEntity::FlameVolumeCreated :
+				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::FlameVolume > >(data, ClassId) )
+				{
+					m_mediumVolumeSet.add(*this, *payload);
+				}
+
+				return true;
+
+			case AbstractEntity::FlameVolumeDestroyed :
+				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::FlameVolume > >(data, ClassId) )
 				{
 					m_mediumVolumeSet.remove(*payload);
 				}

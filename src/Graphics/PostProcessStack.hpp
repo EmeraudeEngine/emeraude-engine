@@ -836,13 +836,15 @@ namespace EmEn::Graphics
 			static bool materializeOccupant (IndirectPostProcessEffect & effect, Renderer & renderer) noexcept;
 
 			/**
-			 * @brief Files the cloud pass, unless the application filed its own or the settings decline it.
+			 * @brief Files the pass of the local media, unless it is there already or the settings decline what the scene holds.
 			 * @note ⚠️ RENDER THREAD — syncSceneEffects() only.
 			 * @param renderer A reference to the graphics renderer.
+			 * @param holdsClouds Whether the scene holds a cloud.
+			 * @param holdsCombustion Whether the scene holds something which burns.
 			 * @return bool Whether it was filed.
 			 */
 			[[nodiscard]]
-			bool fileLocalMediaEffect (Renderer & renderer) noexcept;
+			bool fileLocalMediaEffect (Renderer & renderer, bool holdsClouds, bool holdsCombustion) noexcept;
 
 			/**
 			 * @brief Files the aerial perspective, unless the application filed its own or the settings decline it.
@@ -972,9 +974,10 @@ namespace EmEn::Graphics
 			/* The members of the multi-occupant Custom slot the scene-effects bypass switched off, to
 			 * switch exactly those back on when it is lifted. RENDER THREAD (syncSlotSelection()). */
 			std::vector< std::shared_ptr< IndirectPostProcessEffect > > m_bypassedMultiOccupants;
-			/* The scene-driven cloud pass was considered (filed, or declined by the settings): the
-			 * decision is taken once, on the first frame the scene holds a cloud. RENDER THREAD. */
-			bool m_localMediaEffectResolved{false};
+			/* The scene-driven pass of the local media was considered (filed, or declined by the settings): the decision is
+			 * taken once per family, on the first frame the scene holds a cloud, or something which burns. RENDER THREAD. */
+			bool m_cloudsResolved{false};
+			bool m_combustionResolved{false};
 			bool m_aerialPerspectiveResolved{false};
 			bool m_starFieldResolved{false};
 			bool m_lightGlintsResolved{false};

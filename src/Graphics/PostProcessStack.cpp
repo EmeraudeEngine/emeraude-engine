@@ -824,12 +824,19 @@ namespace EmEn::Graphics
 	{
 		bool changed = false;
 
-		/* Decided once, the first frame the scene holds a cloud. */
-		if ( !m_localMediaEffectResolved && clouds != nullptr && !clouds->empty() )
+		/* Decided once per family, the first frame the scene holds a cloud, or something which burns. */
+		if ( clouds != nullptr )
 		{
-			m_localMediaEffectResolved = true;
+			const auto holdsClouds = clouds->cloudCount() > 0;
+			const auto holdsCombustion = clouds->combustionCount() > 0;
 
-			changed = this->fileLocalMediaEffect(renderer);
+			if ( (holdsClouds && !m_cloudsResolved) || (holdsCombustion && !m_combustionResolved) )
+			{
+				m_cloudsResolved = m_cloudsResolved || holdsClouds;
+				m_combustionResolved = m_combustionResolved || holdsCombustion;
+
+				changed = this->fileLocalMediaEffect(renderer, holdsClouds, holdsCombustion);
+			}
 		}
 
 		/* Decided once, the first frame the scene's physical sky is submitted. */
@@ -868,34 +875,49 @@ namespace EmEn::Graphics
 	}
 
 	bool
-	PostProcessStack::fileLocalMediaEffect (Renderer & renderer) noexcept
+	PostProcessStack::fileLocalMediaEffect (Renderer & renderer, bool holdsClouds, bool holdsCombustion) noexcept
 	{
-		/* An application that filed its own occupant of the concept keeps it. */
-		if ( !m_slots[static_cast< size_t >(EffectSlot::LocalMedia)].empty() )
+		auto & settings = renderer.primaryServices().settings();
+
+		const auto drawClouds = settings.getOrSetDefault< bool >(GraphicsPPCloudsEnabledKey, DefaultGraphicsPPCloudsEnabled);
+		const auto drawCombustion = settings.getOrSetDefault< bool >(GraphicsPPCombustionEnabledKey, DefaultGraphicsPPCombustionEnabled);
+
+		if ( holdsClouds && !drawClouds )
+		{
+			TraceInfo{ClassId} << "The scene holds volumetric clouds, but '" << GraphicsPPCloudsEnabledKey << "' is false: they are not drawn.";
+		}
+
+		if ( holdsCombustion && !drawCombustion )
+		{
+			TraceInfo{ClassId} << "The scene holds volumetric flames, but '" << GraphicsPPCombustionEnabledKey << "' is false: they are not drawn.";
+		}
+
+		if ( !(holdsClouds && drawClouds) && !(holdsCombustion && drawCombustion) )
 		{
 			return false;
 		}
 
-		auto & settings = renderer.primaryServices().settings();
-
-		if ( !settings.getOrSetDefault< bool >(GraphicsPPCloudsEnabledKey, DefaultGraphicsPPCloudsEnabled) )
+		/* Filed already, for the other family: one pass draws both. And an application that filed its own occupant of the
+		 * concept keeps it. */
+		if ( !m_slots[static_cast< size_t >(EffectSlot::LocalMedia)].empty() )
 		{
-			TraceInfo{ClassId} << "The scene holds volumetric clouds, but '" << GraphicsPPCloudsEnabledKey << "' is false: they are not drawn.";
-
 			return false;
 		}
 
 		const Effects::Atmosphere::VolumetricMedia::Parameters parameters{
 			.stepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCloudsStepCountKey, DefaultGraphicsPPCloudsStepCount, MinGraphicsPPCloudsStepCount, MaxGraphicsPPCloudsStepCount),
 			.lightStepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCloudsLightStepCountKey, DefaultGraphicsPPCloudsLightStepCount, MinGraphicsPPCloudsLightStepCount, MaxGraphicsPPCloudsLightStepCount),
-			.groundAlbedo = settings.getOrSetDefault< float >(GraphicsPPCloudsGroundAlbedoKey, DefaultGraphicsPPCloudsGroundAlbedo)
+			.groundAlbedo = settings.getOrSetDefault< float >(GraphicsPPCloudsGroundAlbedoKey, DefaultGraphicsPPCloudsGroundAlbedo),
+			.combustionStepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCombustionStepCountKey, DefaultGraphicsPPCombustionStepCount, MinGraphicsPPCombustionStepCount, MaxGraphicsPPCombustionStepCount),
+			.drawClouds = drawClouds,
+			.drawCombustion = drawCombustion
 		};
 
 		/* Filed and SELECTED (addEffect() selects the newcomer); syncSlotSelection() materializes it
 		 * right after, on this thread, like any occupant it has to bring into the chain. */
 		this->addEffect(std::make_shared< Effects::Atmosphere::VolumetricMedia >(renderer, parameters));
 
-		TraceInfo{ClassId} << "The scene holds volumetric clouds: the cloud pass joins the chain.";
+		TraceInfo{ClassId} << "The scene holds volumetric media (clouds or flames): their pass joins the chain.";
 
 		return true;
 	}

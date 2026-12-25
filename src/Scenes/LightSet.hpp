@@ -597,7 +597,7 @@ namespace EmEn::Scenes
 			bool
 			isDeferredPunctualLight (const Component::AbstractLightEmitter & light, uint32_t readStateIndex, bool shadowMapsEnabled, bool projectionResolved) noexcept
 			{
-				if ( !light.publishedEnabled(readStateIndex) || (light.hasColorProjectionTexture() && !projectionResolved) )
+				if ( !light.publishedEnabled(readStateIndex) || (light.publishedColorProjection(readStateIndex) && !projectionResolved) )
 				{
 					return false;
 				}

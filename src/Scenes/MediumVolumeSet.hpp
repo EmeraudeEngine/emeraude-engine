@@ -71,9 +71,9 @@ namespace EmEn
 namespace EmEn::Scenes
 {
 	/**
-	 * @brief The participating media placed in a scene by its entities (today its clouds) — what Graphics::Effects::Atmosphere::VolumetricMedia draws.
+	 * @brief The participating media placed in a scene by its entities, its clouds and its flames — what Graphics::Effects::Atmosphere::VolumetricMedia draws.
 	 * @note Filled by the scene from its entities' notifications (AbstractEntity::CloudVolumeCreated /
-	 * CloudVolumeDestroyed), the way the LightSet is. It is also the switch of the whole feature: the
+	 * CloudVolumeDestroyed, FlameVolumeCreated / FlameVolumeDestroyed), the way the LightSet is. It is also the switch of the whole feature: the
 	 * post-process stack files and materializes the cloud pass only while this set is not empty
 	 * (PostProcessStack::syncSceneEffects()), so a scene with no cloud pays nothing.
 	 * @note [THREAD] Mutated on the logic thread, walked on the render thread: every access goes
@@ -206,6 +206,28 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Returns the number of clouds [THREAD-SAFE, lock-free].
+			 * @return size_t
+			 */
+			[[nodiscard]]
+			size_t
+			cloudCount () const noexcept
+			{
+				return m_cloudCount.load(std::memory_order_acquire);
+			}
+
+			/**
+			 * @brief Returns the number of volumes which burn [THREAD-SAFE, lock-free].
+			 * @return size_t
+			 */
+			[[nodiscard]]
+			size_t
+			combustionCount () const noexcept
+			{
+				return m_combustionCount.load(std::memory_order_acquire);
+			}
+
+			/**
 			 * @brief Calls a function on every volume, under the set mutex.
 			 * @tparam function_t The type of the callable, `void (const Component::AbstractMediumVolume &)`.
 			 * @param function The callable.
@@ -224,9 +246,16 @@ namespace EmEn::Scenes
 
 		private:
 
+			/**
+			 * @brief Counts the volumes again, family by family, after the list changed.
+			 */
+			void updateCounts () noexcept EMEN_REQUIRES(m_access);
+
 			mutable Base::Mutex m_access;
 			std::vector< std::shared_ptr< Component::AbstractMediumVolume > > m_volumes EMEN_GUARDED_BY(m_access);
 			std::atomic< size_t > m_count{0};
+			std::atomic< size_t > m_cloudCount{0};
+			std::atomic< size_t > m_combustionCount{0};
 			/* The shadow map — RENDER THREAD only, created on first use. */
 			std::unique_ptr< Graphics::CloudShadowMap > m_shadowMap;
 			BindlessTextureSet * m_shadowMapBindlessSet{nullptr};

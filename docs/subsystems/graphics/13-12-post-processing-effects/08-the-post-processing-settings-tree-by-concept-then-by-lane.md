@@ -33,12 +33,15 @@ Core/Graphics/PostProcessing/
 │                                      view (read once, the first frame the scene's sea declares its water; § 44)
 ├── Clouds/Enabled                     true (default): false DECLINES the scene-driven cloud pass
 │                                      for the session (read once, the first frame a cloud exists)
+├── Combustion/Enabled                 true (default): false draws no flame for the session (its light stays), and an
+│                                      application falls back on its sprites; same pass as the clouds (doc 49)
 ├── Clouds/ShadowsEnabled              true (default): the clouds' Beer shadow map on the lit
 │   Clouds/ShadowResolution            materials; 1024 texels, read once, the first frame a cloud is drawn
 │   Clouds/ShadowCoverage              the FLOOR of the side (1024 m): the map sizes itself on the clouds
 └── <Effect>/<param>                   single-lane effects: TemporalAA, VolumetricLight,
                                        DepthOfField, MotionBlur, Clouds (StepCount 64,
-                                       LightStepCount 6, GroundAlbedo 0.2)
+                                       LightStepCount 6, GroundAlbedo 0.2), Combustion (StepCount 192,
+                                       counted across the width of a flame)
 ```
 
 This replaced a tree split **by mechanism at the top level** (`Core/Graphics/RayTracing/…` vs

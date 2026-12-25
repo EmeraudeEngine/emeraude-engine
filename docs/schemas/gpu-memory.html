@@ -344,7 +344,7 @@ const FAMILIES = [
 		set: "RenderTarget::ShadowMap; a render target of type ShadowMap or ShadowCubemap.",
 		code: [["src/Graphics/RenderTarget/ShadowMap.hpp", "setMemoryFamily"]] },
 	{ id: "EffectTarget", l: "Effects' own images", what: "What a post-process effect keeps for itself: its history, its intermediate results, its look-up tables (an intermediate render target by default, a storage texture).",
-		set: "IntermediateRenderTarget (default), StorageTexture2D / 3D, SSR, RTR, the volumetric clouds' noise.",
+		set: "IntermediateRenderTarget (default), StorageTexture2D / 3D, SSR, RTR, the noises of the volumetric clouds and flames, the flames' ramps.",
 		code: [["src/Graphics/IntermediateRenderTarget.hpp", "IntermediateRenderTarget::setMemoryFamily()"], ["src/Graphics/Effects/Lighting/SSR.cpp", "setMemoryFamily"]] },
 	{ id: "Texture", l: "Textures", what: "What materials sample: loaded or generated textures (1D, 2D, 3D, cubemaps, animated), look-up tables, imposter atlases, cloud shapes, the dummy textures.",
 		set: "Every TextureResource class, LTCTexture, ImposterAtlas, CloudShapeResource, the dummies.",

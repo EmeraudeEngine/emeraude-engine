@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <string>
 
 /* Local inclusions for inheritances. */
@@ -63,6 +64,15 @@ namespace EmEn::Scenes::Component
 	class EMEN_API AbstractMediumVolume : public Abstract
 	{
 		public:
+
+			/** @brief The families of media: each one has its quota, its settings and its place in the march. */
+			enum class Family : uint8_t
+			{
+				/** @brief It scatters the light of the sun and of the sky, and shadows the ground. */
+				Cloud,
+				/** @brief It burns: it emits (AbstractCombustionVolume). */
+				Combustion
+			};
 
 			/**
 			 * @brief Copy constructor.
@@ -118,6 +128,13 @@ namespace EmEn::Scenes::Component
 			{
 				return false;
 			}
+
+			/**
+			 * @brief Returns the family of the medium [THREAD-SAFE: never changes].
+			 * @return Family
+			 */
+			[[nodiscard]]
+			virtual Family family () const noexcept = 0;
 
 			/**
 			 * @brief Returns the half extents of the unscaled box, in metres [THREAD-SAFE: never changes].

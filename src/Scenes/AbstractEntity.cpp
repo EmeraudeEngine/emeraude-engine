@@ -42,6 +42,7 @@
 #include "Component/CloudVolume.hpp"
 #include "Component/DirectionalLight.hpp"
 #include "Component/DirectionalPushModifier.hpp"
+#include "Component/FlameVolume.hpp"
 #include "Component/LineLight.hpp"
 #include "Component/Microphone.hpp"
 #include "Component/MultipleVisuals.hpp"
@@ -771,6 +772,10 @@ namespace EmEn::Scenes
 		{
 			this->notify(CloudVolumeCreated, std::static_pointer_cast< Component::CloudVolume >(component));
 		}
+		else if ( uid == Component::FlameVolume::getClassUID() )
+		{
+			this->notify(FlameVolumeCreated, std::static_pointer_cast< Component::FlameVolume >(component));
+		}
 		else if ( uid == Component::CelestialClock::getClassUID() )
 		{
 			this->notify(CelestialClockCreated, std::static_pointer_cast< Component::CelestialClock >(component));
@@ -821,6 +826,10 @@ namespace EmEn::Scenes
 		else if ( uid == Component::CloudVolume::getClassUID() )
 		{
 			this->notify(CloudVolumeDestroyed, std::static_pointer_cast< Component::CloudVolume >(component));
+		}
+		else if ( uid == Component::FlameVolume::getClassUID() )
+		{
+			this->notify(FlameVolumeDestroyed, std::static_pointer_cast< Component::FlameVolume >(component));
 		}
 		else if ( uid == Component::CelestialClock::getClassUID() )
 		{

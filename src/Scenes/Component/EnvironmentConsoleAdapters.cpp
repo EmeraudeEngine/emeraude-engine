@@ -54,20 +54,19 @@
 #include "Console/Types.hpp"
 #include "DirectionalLight.hpp"
 #include "FastJSON.hpp"
+#include "FlameVolume.hpp"
+#include "Graphics/EmissionRampResource.hpp"
 #include "Math/Astronomy.hpp"
 #include "Math/SolarSystem.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
+#include "PointLight.hpp"
 #include "PlatformSpecific/SystemLocation.hpp"
+#include "Resources/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
+#include "Scenes/Manager.hpp"
 #include "Scenes/SkyState.hpp"
 #include "SkyFollowsSun.hpp"
-
-/* Forward declarations. */
-namespace EmEn::Scenes
-{
-	class Manager;
-}
 
 namespace EmEn::Scenes::Component
 {
@@ -331,6 +330,56 @@ namespace EmEn::Scenes::Component
 			state["duskElevationDegrees"] = static_cast< double >(options.duskElevation);
 			state["dayElevationDegrees"] = static_cast< double >(options.dayElevation);
 			state["nightFactor"] = static_cast< double >(options.nightFactor);
+
+			return FastJSON::stringify(state);
+		}
+
+		/**
+		 * @brief Returns the full state of a flame as JSON.
+		 * @param flame The flame.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		stateOf (const FlameVolume & flame) noexcept
+		{
+			const auto & look = flame.look();
+			const auto & emission = flame.emission();
+
+			Json::Value state{Json::objectValue};
+			state["name"] = flame.name();
+			state["entity"] = flame.parentEntity().name();
+			state["type"] = FlameVolume::ClassId;
+			state["halfExtents"] = toJson(flame.halfExtents());
+
+			Json::Value lookState{Json::objectValue};
+			lookState["turbulence"] = static_cast< double >(look.turbulence);
+			lookState["tongues"] = static_cast< double >(look.tongues);
+			lookState["folds"] = static_cast< double >(look.folds);
+			lookState["tearing"] = static_cast< double >(look.tearing);
+			lookState["hollowness"] = static_cast< double >(look.hollowness);
+			lookState["riseSpeed"] = static_cast< double >(look.riseSpeed);
+			lookState["opticalThickness"] = static_cast< double >(look.opticalThickness);
+			lookState["seed"] = static_cast< double >(look.seed);
+			state["look"] = std::move(lookState);
+
+			Json::Value emissionState{Json::objectValue};
+			emissionState["luminousPower"] = static_cast< double >(emission.luminousPower);
+			emissionState["contrast"] = static_cast< double >(emission.contrast);
+			emissionState["coldestTemperature"] = static_cast< double >(emission.coldestTemperature);
+			emissionState["hottestTemperature"] = static_cast< double >(emission.hottestTemperature);
+			emissionState["ramp"] = flame.ramp() != nullptr ? flame.ramp()->name() : "BlackBody";
+			emissionState["rampLoaded"] = flame.ramp() == nullptr || flame.ramp()->isLoaded();
+			state["emission"] = std::move(emissionState);
+
+			/* What the companion light gives off at this moment: it flickers. */
+			if ( const auto light = flame.linkedLight(); light != nullptr )
+			{
+				Json::Value lightState{Json::objectValue};
+				lightState["name"] = light->name();
+				lightState["intensityCandela"] = static_cast< double >(light->intensity());
+				state["light"] = std::move(lightState);
+			}
 
 			return FastJSON::stringify(state);
 		}
@@ -823,6 +872,140 @@ namespace EmEn::Scenes::Component
 						}, Console::CommandHint::Idempotent);
 				}
 		};
+
+		/** @brief `Core.SceneManagerService.FlameVolume.*`. */
+		class FlameVolumeConsoleAdapter final : public ConsoleAdapter< FlameVolume >
+		{
+			public:
+
+				explicit
+				FlameVolumeConsoleAdapter (const Manager & sceneManager) noexcept
+					: ConsoleAdapter{sceneManager}
+				{
+
+				}
+
+			private:
+
+				void
+				onRegisterToConsole () noexcept override
+				{
+					const Console::Parameter entity{entityParameter("the flame")};
+					const Console::Parameter component{componentParameter(FlameVolume::ClassId)};
+
+					this->bindCommand("getState", "Returns the state of a volumetric flame as JSON: its box half extents (metres), its look, what it emits (lumens, contrast, temperatures, ramp) and the current intensity of its companion light.",
+						{entity, component},
+						[this] (const std::string & entityName, const std::string & componentName) {
+							return this->act(entityName, componentName, [] (FlameVolume & flame) {
+								return Console::CommandResult::json(stateOf(flame));
+							});
+						}, Console::CommandHint::ReadOnly);
+
+					this->bindCommand("setLook", "Changes the look of a volumetric flame; an omitted parameter is kept.",
+						{
+							entity,
+							component,
+							{"turbulence", "How far the curls carry the tip, in widths of the flame, 0 to 2 (default 0.3). The box is fixed: more sway makes a narrower flame."},
+							{"tongues", "How many tongues cross the width, 0.01 to 16 (default 2.3)."},
+							{"folds", "How many folds cross the width, 0.01 to 16 (default 2.6)."},
+							{"tearing", "How deep the folds tear the flame, 0 to 4 (default 1.15)."},
+							{"hollowness", "How empty the middle is, 0 to 1 (default 0.8)."},
+							{"riseSpeed", "Speed over the one its size gives it, 0 to 16 (default 1)."},
+							{"opticalThickness", "Optical depth of one width of soot, 0 to 64 (default 4.4): how much the flame hides what is behind it."},
+							{"seed", "What tells two fires of the same look apart."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > turbulence, std::optional< float > tongues, std::optional< float > folds, std::optional< float > tearing, std::optional< float > hollowness, std::optional< float > riseSpeed, std::optional< float > opticalThickness, std::optional< float > seed) {
+							if ( !turbulence && !tongues && !folds && !tearing && !hollowness && !riseSpeed && !opticalThickness && !seed )
+							{
+								return Console::CommandResult::error("Give at least one parameter to change.");
+							}
+
+							return this->act(entityName, componentName, [&] (FlameVolume & flame) {
+								auto look = flame.look();
+								look.turbulence = turbulence.value_or(look.turbulence);
+								look.tongues = tongues.value_or(look.tongues);
+								look.folds = folds.value_or(look.folds);
+								look.tearing = tearing.value_or(look.tearing);
+								look.hollowness = hollowness.value_or(look.hollowness);
+								look.riseSpeed = riseSpeed.value_or(look.riseSpeed);
+								look.opticalThickness = opticalThickness.value_or(look.opticalThickness);
+								look.seed = seed.value_or(look.seed);
+
+								if ( !flame.setLook(look) )
+								{
+									return Console::CommandResult::error("Out of range: turbulence [0, 2], tongues and folds [0.01, 16], tearing [0, 4], hollowness [0, 1], riseSpeed [0, 16], opticalThickness [0, 64], seed finite.");
+								}
+
+								return changed(flame, "Flame '" + flame.name() + "' look changed.");
+							});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("setEmission", "Changes what a volumetric flame emits; an omitted parameter is kept. Its companion light follows.",
+						{
+							entity,
+							component,
+							{"luminousPower", "Mean luminous power, in lumens, 0 or more (a candle 12, a hearth 3000)."},
+							{"contrast", "Contrast of the ramp, 0 to 4: 1 is the real black body, below 1 brings its dark and its bright closer."},
+							{"coldestTemperature", "Temperature of the coldest glowing soot, in kelvins, 800 to 6500. Black body only."},
+							{"hottestTemperature", "Temperature of the hottest soot, in kelvins, 800 to 6500, not below the coldest. Black body only."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > luminousPower, std::optional< float > contrast, std::optional< float > coldestTemperature, std::optional< float > hottestTemperature) {
+							if ( !luminousPower && !contrast && !coldestTemperature && !hottestTemperature )
+							{
+								return Console::CommandResult::error("Give at least one parameter to change.");
+							}
+
+							return this->act(entityName, componentName, [&] (FlameVolume & flame) {
+								auto emission = flame.emission();
+								emission.luminousPower = luminousPower.value_or(emission.luminousPower);
+								emission.contrast = contrast.value_or(emission.contrast);
+								emission.coldestTemperature = coldestTemperature.value_or(emission.coldestTemperature);
+								emission.hottestTemperature = hottestTemperature.value_or(emission.hottestTemperature);
+
+								if ( !flame.setEmission(emission) )
+								{
+									return Console::CommandResult::error("Out of range: luminousPower 0 or more, contrast [0, 4], temperatures within [800, 6500] K, the coldest first.");
+								}
+
+								return changed(flame, "Flame '" + flame.name() + "' emission changed.");
+							});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("setRamp", "Gives a volumetric flame an artist's emission ramp from the EmissionRamps store, or the black body back.",
+						{
+							entity,
+							component,
+							{"rampName", "The name of the ramp in the store, or 'BlackBody'."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, const std::string & rampName) {
+							std::shared_ptr< Graphics::EmissionRampResource > ramp;
+
+							if ( rampName != "BlackBody" )
+							{
+								/* NOTE: A trust boundary: the name is checked, never the default ramp silently. */
+								auto * ramps = this->sceneManager().resourceManager().container< Graphics::EmissionRampResource >();
+
+								if ( ramps == nullptr || !ramps->isResourceExists(rampName) )
+								{
+									return Console::CommandResult::error("No emission ramp named '" + rampName + "' in the store.");
+								}
+
+								ramp = ramps->getResource(rampName);
+
+								if ( ramp == nullptr )
+								{
+									return Console::CommandResult::error("The emission ramp '" + rampName + "' cannot be taken from the store.");
+								}
+							}
+
+							return this->act(entityName, componentName, [&ramp, &rampName] (FlameVolume & flame) {
+								flame.setRamp(ramp);
+
+								return changed(flame, "Flame '" + flame.name() + "' burns with the ramp '" + rampName + "'.");
+							});
+						}, Console::CommandHint::Idempotent);
+				}
+		};
 	}
 
 	void
@@ -831,5 +1014,6 @@ namespace EmEn::Scenes::Component
 		adapters.emplace_back(std::make_unique< CelestialClockConsoleAdapter >(sceneManager));
 		adapters.emplace_back(std::make_unique< SkyFollowsSunConsoleAdapter >(sceneManager));
 		adapters.emplace_back(std::make_unique< CloudVolumeConsoleAdapter >(sceneManager));
+		adapters.emplace_back(std::make_unique< FlameVolumeConsoleAdapter >(sceneManager));
 	}
 }

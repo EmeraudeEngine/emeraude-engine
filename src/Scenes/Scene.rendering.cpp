@@ -2703,7 +2703,7 @@ namespace EmEn::Scenes
 				 * by contract (docs/shadow-mapping.md): the projection is addressed by the one light-space matrix of the
 				 * classic shadow map, and a cascaded light has none (no coverage), so the pass with the shadow and the pass
 				 * without it must agree. */
-				const bool useColorProjection = light->hasColorProjectionTexture() && !light->usesCSM();
+				const bool useColorProjection = light->publishedColorProjection(readStateIndex) && !light->usesCSM();
 
 				auto passType = RenderPassType::None;
 
@@ -2748,7 +2748,7 @@ namespace EmEn::Scenes
 
 				/* NOTE: Select the render pass type based on shadow and color projection state. */
 				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance->isShadowReceivingEnabled();
-				const bool useColorProjection = light->hasColorProjectionTexture();
+				const bool useColorProjection = light->publishedColorProjection(readStateIndex);
 
 				auto passType = RenderPassType::None;
 
@@ -2786,7 +2786,7 @@ namespace EmEn::Scenes
 
 				/* NOTE: Select the render pass type based on shadow and color projection state. */
 				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance->isShadowReceivingEnabled();
-				const bool useColorProjection = light->hasColorProjectionTexture();
+				const bool useColorProjection = light->publishedColorProjection(readStateIndex);
 
 				auto passType = RenderPassType::None;
 

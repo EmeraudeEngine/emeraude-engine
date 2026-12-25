@@ -176,7 +176,14 @@ Light color projection textures are registered into the **scene's `BindlessTextu
 - **2D lights** (directional, spot): `set.registerTexture2D()` → `sampler2D` array at binding 1
 - **Point lights**: `set.registerTextureCube()` → `samplerCube` array at binding 3
 - **Sentinel value**: `UINT32_MAX` means no color projection texture assigned
-- **Unregistration**: by texture instance (`set.unregisterTexture2D(texture.get())`), done in the light's `destroyFromHardware()`
+- **Unregistration**: by texture instance (`set.unregisterTexture2D(texture.get())`), done in the light's `destroyFromHardware()` and
+  when `setColorProjectionTexture()` replaces or removes the texture: a light changes its projection at any moment of its life
+- **The render reads the published flag** (`publishedColorProjection(readStateIndex)`), never `hasColorProjectionTexture()`, whose
+  pointer the logic thread writes
+
+⚠️ **A registration is counted** (2026-12-25): the set gives one slot to a texture shared by several users and frees it when the LAST
+one has unregistered. Before, the first one gone — a fire that dies, a cloud removed — freed the slot of all the others, and the next
+texture registered took it. Register once, unregister once.
 
 The bindless set is bound during lighting passes when `renderPassUsesColorProjection(renderPassType)` returns true, alongside the standard environment cubemap usage.
 

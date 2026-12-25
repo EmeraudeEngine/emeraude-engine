@@ -40,7 +40,7 @@
 | **AtmosphericFog** | `Effects/Atmosphere/AtmosphericFog.hpp/cpp` | 1-pass | Depth, HDR |
 | **AerialPerspective** | `Effects/Atmosphere/AerialPerspective.hpp/cpp` | 1-pass, full-res (+ the sky's 32³ froxel volume, compute, `SkyAtmosphere::recordAerialPerspective()`) | Depth, HDR, MaterialProps (fog response), **the frame's submitted physical sky** (`Renderer::frameSkyAtmosphere()`) — **scene-driven: filed the first frame a `DynamicSkyResource` is submitted**; slot `AerialPerspective`, after the geometry and before `LocalMedia` / `Fog` (graphics doc 42) |
 | **WaterVolume** | `Effects/Atmosphere/WaterVolume.hpp/cpp` | 1-pass, full-res, two pipeline variants (the surface at rest / the moving surface) | Depth, HDR, **the scene's sea when it declares its water** (`FrameContext::sea`, `FrameContext::seaImmersion`) — **scene-driven: filed the first frame the sea declares its water**; slot `WaterVolume`, after `Fog`; not executed on a `Clear` frame, the near plane standing clear of the water ([`44-watervolume`](44-watervolume-the-underwater-view.md)) |
-| **VolumetricMedia** | `Effects/Atmosphere/VolumetricMedia.hpp/cpp` | 1-pass, FULL-res, two shader variants (with / without cascades) | Depth, HDR, **the scene's `MediumVolumeSet`**, bindless (3D shapes + irradiance cubemap), CSM when present — **scene-driven: never added by an application** |
+| **VolumetricMedia** | `Effects/Atmosphere/VolumetricMedia.hpp/cpp` | FULL-res, plus a reduced pass for the near flames (doc 49); shader variants: with / without cascades, with / without a flame | Depth, HDR, **the scene's `MediumVolumeSet`** (clouds and flames), bindless (3D shapes + irradiance cubemap), the flames' noise and ramps, CSM when present — **scene-driven: never added by an application** |
 | **RTR** | `Effects/Lighting/RTR.hpp/cpp` | 4-pass (Trace→BlurH→BlurV→Composite) | Depth, Normals, RT (TLAS+SSBOs) |
 | **RTGI** | `Effects/Lighting/RTGI.hpp/cpp` | SVGF chain (Trace→Temporal→Moments→NormalHistory→À-trous×N→Apply); all post-trace passes live in the owned `GIDenoiser` | Depth, Normals, MaterialProps, Albedo, Velocity, RT (TLAS+SSBOs) |
 | **RTAO** | `Effects/Lighting/RTAO.hpp/cpp` | Multi-pass | Depth, Normals, RT (TLAS+SSBOs) |
@@ -70,7 +70,7 @@ fragment shader — zero extra pass, zero target, unless one re-reads the image 
 The quality keys an effect reads with `getOrSetDefault()` are BOUNDED (triad 7f, owner ruling 2026-10-01): outside
 its range a value warns and takes the default (`Settings::getOrSetDefaultInRange()`, the ranges beside the
 defaults in `SettingKeys.hpp`): `TemporalAA/Alpha` (0, 1], `TemporalAA/VarianceGamma` (0, 10], `TemporalAA/LargeChangeThreshold` (0, 1] (1 = off),
-`MotionBlur/SampleCount` [1, 128], `MotionBlur/SoftDepthExtent` (0, 10], `Clouds/StepCount` [1, 512],
+`MotionBlur/SampleCount` [1, 128], `MotionBlur/SoftDepthExtent` (0, 10], `Clouds/StepCount` [1, 512], `Combustion/StepCount` [1, 512],
 `Clouds/LightStepCount` [1, 64], `DepthOfField/SampleCount` [1, 256], `DepthOfField/MaxRadius` [1, 128] px,
 `DepthOfField/AutoFocusSpeed` (0, 100]. Triad 7g bounded the lighting effects' counts and sizes the same way (the list:
 engine caution-points § "A number read from the settings file is a trust boundary"), and `VolumetricLight/SampleCount`

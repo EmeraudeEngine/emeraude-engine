@@ -510,6 +510,15 @@ namespace EmEn::Scenes::Component
 	}
 
 	void
+	DirectionalLight::onColorProjectionChanged () noexcept
+	{
+		if ( !m_usesCSM && this->hasColorProjectionTexture() )
+		{
+			this->updateLightSpaceMatrix();
+		}
+	}
+
+	void
 	DirectionalLight::writeUniformBlock (float * destination) noexcept
 	{
 		/* The sea's light, as seven vec4 (Saphir::Keys::UniformBlock::Component::SeaWater and the six that follow). */

@@ -570,6 +570,10 @@ namespace EmEn::Scenes::Component
 			 */
 			void updateLightSpaceMatrix () noexcept;
 
+			/** @copydoc EmEn::Scenes::Component::AbstractLightEmitter::onColorProjectionChanged()
+			 * @note The projection is addressed by the light-space matrix, which a light without a shadow nor a projection does not keep. */
+			void onColorProjectionChanged () noexcept override;
+
 			/** @copydoc EmEn::Scenes::Component::AbstractLightEmitter::getFovOrNear() */
 			[[nodiscard]]
 			float

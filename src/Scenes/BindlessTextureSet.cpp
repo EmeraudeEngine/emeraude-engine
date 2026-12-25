@@ -35,7 +35,7 @@ namespace EmEn::Scenes
 	using namespace EmEn::Graphics;
 
 	uint32_t
-	BindlessTextureSet::registerInBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, uint32_t > & lookup, std::queue< uint32_t > & freeIndices, uint32_t & nextIndex, uint32_t maxIndex, const std::shared_ptr< Vulkan::TextureInterface > & texture, uint32_t slotCount) noexcept
+	BindlessTextureSet::registerInBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, Registration > & lookup, std::queue< uint32_t > & freeIndices, uint32_t & nextIndex, uint32_t maxIndex, const std::shared_ptr< Vulkan::TextureInterface > & texture, uint32_t slotCount) noexcept
 	{
 		if ( texture == nullptr )
 		{
@@ -44,10 +44,12 @@ namespace EmEn::Scenes
 
 		const auto * texturePtr = texture.get();
 
-		/* Deduplicate: the same texture instance keeps its slot. */
+		/* Deduplicate: the same texture instance keeps its slot, for one more user. */
 		if ( const auto it = lookup.find(texturePtr); it != lookup.end() )
 		{
-			return it->second;
+			++it->second.userCount;
+
+			return it->second.globalIndex;
 		}
 
 		uint32_t globalIndex = 0;
@@ -80,13 +82,13 @@ namespace EmEn::Scenes
 		}
 
 		entries.emplace_back(Entry{.texture = texture, .globalIndex = globalIndex, .slotCount = std::max(slotCount, 1U)});
-		lookup.emplace(texturePtr, globalIndex);
+		lookup.emplace(texturePtr, Registration{.globalIndex = globalIndex, .userCount = 1});
 
 		return globalIndex;
 	}
 
 	void
-	BindlessTextureSet::unregisterFromBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, uint32_t > & lookup, std::queue< uint32_t > & freeIndices, const Vulkan::TextureInterface * texture) noexcept
+	BindlessTextureSet::unregisterFromBucket (std::vector< Entry > & entries, std::unordered_map< const Vulkan::TextureInterface *, Registration > & lookup, std::queue< uint32_t > & freeIndices, const Vulkan::TextureInterface * texture) noexcept
 	{
 		const auto it = lookup.find(texture);
 
@@ -95,7 +97,14 @@ namespace EmEn::Scenes
 			return;
 		}
 
-		const auto globalIndex = it->second;
+		/* ⚠️ Another user still reads the slot (two lights projecting one texture, two clouds of one shape): until 2026-12-25 the
+		 * first one gone freed it for all, and the next texture registered took their place. */
+		if ( --it->second.userCount > 0 )
+		{
+			return;
+		}
+
+		const auto globalIndex = it->second.globalIndex;
 
 		lookup.erase(it);
 

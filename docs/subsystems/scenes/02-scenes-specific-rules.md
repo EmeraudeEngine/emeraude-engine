@@ -42,7 +42,7 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 **Physics:** DirectionalPushModifier, SphericalPushModifier, Weight
 **Animation:** NodeAnimation
 **Utilities:** Camera, ParticlesEmitter
-**Atmosphere:** CloudVolume (a volumetric cloud placed by its entity, Sep 2026)
+**Atmosphere:** CloudVolume (a volumetric cloud placed by its entity, Sep 2026), FlameVolume (a flame and the light it gives, Dec 2026)
 
 > `NodeAnimation` plays the clips that move a **node hierarchy** rather than a skeleton — glTF TRS
 > tracks on plain nodes (a rotating bezel, a swinging door). `SceneDataConsumer` installs ONE on the
@@ -154,6 +154,12 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 > component, which keeps the bounding primitives the editor picks on. `m_mediumVolumeSet` is declared AFTER
 > `m_bindlessTextureSet` in `Scene`: a cloud frees its bindless slot when it dies, so the set must
 > outlive it. Rendering: [`Graphics/AGENTS.md`](../../../src/Graphics/AGENTS.md) § VolumetricMedia.
+>
+> `FlameVolume` (2026-12-25) is a **flame placed by its entity**, the centre of its box, over `AbstractCombustionVolume` (the lumens, the
+> contrast, the ramp, the companion light) over `AbstractMediumVolume` (what it shares with a cloud: the box, the set). Nothing of its own
+> on the GPU. `linkLight()` ties it to a `PointLight` of the entity: from then on the light's power and colour are the flame's, at every
+> tick. ⚠️ Without a light it lights nothing. `AbstractCombustionVolume::isDrawn(scene)` tells an application whether to fall back on
+> its sprites. The entity announces it by `FlameVolumeCreated` / `FlameVolumeDestroyed`. Rendering: graphics doc 49.
 >
 > **The clouds' shadow (stage 2 lot 1, 2026-09-24)** is split between the set and the sun. The
 > `MediumVolumeSet` OWNS the Beer shadow map (`Graphics::CloudShadowMap`, created on the render thread the
