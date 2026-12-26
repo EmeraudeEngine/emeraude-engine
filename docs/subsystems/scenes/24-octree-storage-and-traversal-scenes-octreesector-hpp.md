@@ -93,7 +93,8 @@ The scene keeps ONE octree, the physics one. From 2026-09-25 to 2026-12-26 the r
 (`Scene::gatherRenderingCandidates()`), where every entity was filed by its render box; `docs/caution-points.md` tells what it
 gained over walking every entity, and its defects (an entity drawn once per sector copy, a node that stayed in its first sector, a
 removed node drawn forever). The draw table replaced it (scenes doc 30): nothing read the octree any more, and re-filing 10 000 moving
-balls in it cost 10 to 12 % of a logic cycle (run `2026-12-26-rtx-3070-ti-rendering-octree-removed`). Removed with it: `rebuildRenderingOctree()`, its overflow,
+balls in it cost 10 to 12 % of a logic cycle (run `2026-12-26-rtx-3070-ti-rendering-octree-removed`; 7 to 10 % on an Apple M6, run
+`2026-12-26-apple-m6-rendering-octree-removed`; 12 to 14 % on Windows, run `2026-12-26-rtx-3500-ada-rendering-octree-removed`). Removed with it: `rebuildRenderingOctree()`, its overflow,
 `AbstractEntity::takeRenderBoxChange()`, `SceneOctreeOptions::renderingOctreeAutoExpandAt` / `renderingOctreeReserve`, and its half of
 `getSectorSystemStatistics()`.
 
