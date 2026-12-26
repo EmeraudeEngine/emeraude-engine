@@ -51,6 +51,8 @@ exact distance lands every pixel on the same surface and undoes the dither.
 - The full pass reads its four neighbours; each one counts as far as it stopped where this pixel's own ray stops. When none does — a
   thin bar, the outline of an object — the pixel marches its own ray. No halo, no missing edge.
 - A flame much smaller on screen than the nearest one keeps every pixel, rather than holding the reduction of the near one down.
+  ⚠️ Unless its box touches the one of a reduced volume: two media which overlap are marched together or not at all (doc 50, *Two
+  explosions which overlap*).
 
 ⚠️ Without a flame in the frame, the clouds' own shaders run (four variants: cascades × combustion). Their preprocessed text was
 compared with the one of before the flames: the same calculation, constants and one array size renamed.

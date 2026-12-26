@@ -107,6 +107,8 @@ const float EmBlastJetReach = 1.05;
 /* How fast the jets come near, per radius walked (see 'empty' below): between them stands most of the box, and it is empty. Like
  * EmFlameCurlSlope, a value which holds almost everywhere, not a bound: what a jump misses is the thin rim of a jet, under the dither. */
 const float EmBlastJetSlope = 6.0;
+/* Where the ring of dust ends, in squares of its width. */
+const float EmBlastDustEdge = 1.6;
 
 /* The dust thrown along the ground. 'voxels' is what a sample stands for, in voxels of a noise of one cell per unit. */
 float
@@ -115,8 +117,8 @@ emBlastDust (EmBlast blast, vec3 point, float across, float voxels, out float em
 	float ringRadius = blast.ring.x;
 	float ringWidth = blast.ring.y;
 
-	/* Out of the ring, whatever the noise does. */
-	empty = max(max(abs(point.y) - ringWidth * 2.2, across - ringRadius * 1.23 - ringWidth * 1.14), ringRadius * 0.78 - ringWidth * 4.05 - across);
+	/* Out of the ring, whatever the noise does: 'edge' ends at EmBlastDustEdge, whose root is 1.265. Upward, 1.265 * (1.1 + 0.9). */
+	empty = max(max(abs(point.y) - ringWidth * 2.53, across - ringRadius * 1.23 - ringWidth * 1.14), ringRadius * 0.78 - ringWidth * 4.05 - across);
 
 	if ( empty > 0.0 )
 	{
@@ -133,7 +135,7 @@ emBlastDust (EmBlast blast, vec3 point, float across, float voxels, out float em
 	float y = point.y / (ringWidth * (1.1 + 0.9 * tongues.y));
 	float edge = x * x + y * y;
 
-	if ( edge > 1.6 )
+	if ( edge > EmBlastDustEdge )
 	{
 		return 0.0;
 	}
@@ -142,7 +144,8 @@ emBlastDust (EmBlast blast, vec3 point, float across, float voxels, out float em
 	float wide = emFlameNoise(carried * 1.7 + vec3(seed, seed, 0.0), voxels * 1.7).x;
 	float fine = emFlameNoise(carried * 4.3 + vec3(seed, 0.0, seed), voxels * 4.3).y;
 
-	return blast.ring.z * smoothstep(0.0, 0.35, 1.9 * wide + 0.9 * fine - 1.0 - 0.65 * edge);
+	/* Thinned toward the edge: where the noise is high there was still dust to cut there, and the ring ended on a wall. */
+	return blast.ring.z * smoothstep(0.0, 0.35, 1.9 * wide + 0.9 * fine - 1.0 - 0.65 * edge) * (1.0 - smoothstep(0.6 * EmBlastDustEdge, EmBlastDustEdge, edge));
 }
 
 /* The explosion at a point of its box. 'footprint' is the length the sample stands for, in metres. 'empty' is a distance around the

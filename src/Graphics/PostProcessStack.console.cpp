@@ -489,7 +489,7 @@ namespace EmEn::Graphics
 				outputs.emplace_back(Severity::Warning, std::stringstream{} <<
 					to_cstring(slot) << ": " << ( effective != nullptr ? effective->label() : "off" ) <<
 					"  <- FALLBACK, you selected " << ( selected != nullptr ? selected->label() : "off" ) <<
-					( selected != nullptr && selected->hasCreationFailed() ? " (its creation failed)" : " (it cannot run in this frame: ray tracing unavailable or not ready, or no main directional light)" )
+					( selected != nullptr && selected->hasCreationFailed() ? " (its creation failed)" : " (it does not run in this frame: nothing for it to draw, ray tracing unavailable or not ready, or no main directional light)" )
 				);
 			}
 

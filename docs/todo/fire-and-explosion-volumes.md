@@ -130,9 +130,10 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] written and proven on Linux on both lanes (2026-12-26): graphics doc 50 — the field, the march, the companion light, the preset files,
     the live commands, the preparation while the scene loads;
   - [ ] the cost on a machine at rest (the table of doc 50 § Cost was taken with a desktop's applications open), recorded in `docs/rundb/`;
-  - [ ] macOS and Windows: build, 0 `VUID-`, the cost;
-  - [ ] five explosions which overlap: 6 to 8 ms. A budget over the frame (a longer step, a coarser reduced pass when many burn) is a
-    decision of the owner;
+  - [x] macOS and Windows (2026-12-26): 0 warning, 0 `VUID-`, the cost (doc 50 § Cost, two runs in `docs/rundb/`);
+  - [ ] on both, the two corrections which came out of those runs (doc 50 § *Two explosions which overlap*);
+  - [ ] five explosions which overlap: 3 to 8 ms on the RTX 3070 Ti, a whole image at 60 Hz on the Apple M6 (15 to 17 ms, before the corrections). A
+    budget over the frame (a longer step, a coarser reduced pass when many burn) is a decision of the owner;
   - [ ] the sparks, with the particles the engine has.
 - [ ] Lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); lot 6,
   the lit smoke; lot 7, the flipbooks baked from the volumes.

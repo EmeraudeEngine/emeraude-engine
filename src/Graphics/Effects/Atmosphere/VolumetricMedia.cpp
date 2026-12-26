@@ -1034,7 +1034,8 @@ flameResponse (vec3 flameLight, float flameTransmittance, vec3 color)
 	return clamp(max(ResponseGain * (share - opacity), opacity), 0.0, 1.0);
 }
 
-/* Every flame of this pixel's ray. */
+/* Every flame of this pixel's ray. The reduced ones and the others are marched apart: two sheets, laid one over the other. No volume of
+ * one group overlaps a volume of the other (gatherCombustion()): on any ray one sheet stands whole before the other. */
 EmSheet
 combustionSheet (vec3 origin, vec3 direction, float sceneDistance)
 {
@@ -1330,6 +1331,53 @@ void main()
 		using namespace Base::Math;
 
 		return worldHalfExtents[X] <= 1.0e-4F || worldHalfExtents[Y] <= 1.0e-4F || worldHalfExtents[Z] <= 1.0e-4F;
+	}
+
+	/**
+	 * @brief Returns how far the box of a volume reaches from its centre along an axis of the world.
+	 * @tparam axis_t The axis of the world, 0 to 2.
+	 * @param block A reference to the block of the volume.
+	 * @return float
+	 */
+	template< size_t axis_t >
+	[[nodiscard]]
+	float
+	boxReach (const Graphics::MediumVolumeBlock & block) noexcept
+	{
+		return
+			(std::abs(std::get< axis_t >(block.axisX)) * std::get< 3 >(block.axisX)) +
+			(std::abs(std::get< axis_t >(block.axisY)) * std::get< 3 >(block.axisY)) +
+			(std::abs(std::get< axis_t >(block.axisZ)) * std::get< 3 >(block.axisZ));
+	}
+
+	/**
+	 * @brief Returns whether the boxes of two volumes meet along an axis of the world.
+	 * @tparam axis_t The axis of the world, 0 to 2.
+	 * @param first A reference to the block of a volume.
+	 * @param second A reference to the block of another one.
+	 * @return bool
+	 */
+	template< size_t axis_t >
+	[[nodiscard]]
+	bool
+	boxesMeetAlong (const Graphics::MediumVolumeBlock & first, const Graphics::MediumVolumeBlock & second) noexcept
+	{
+		const auto apart = std::abs(std::get< axis_t >(first.centerAndExtinction) - std::get< axis_t >(second.centerAndExtinction));
+
+		return apart <= boxReach< axis_t >(first) + boxReach< axis_t >(second);
+	}
+
+	/**
+	 * @brief Returns whether the boxes of two volumes may overlap: whether the boxes around them along the axes of the world do.
+	 * @param first A reference to the block of a volume.
+	 * @param second A reference to the block of another one.
+	 * @return bool
+	 */
+	[[nodiscard]]
+	bool
+	boxesMayOverlap (const Graphics::MediumVolumeBlock & first, const Graphics::MediumVolumeBlock & second) noexcept
+	{
+		return boxesMeetAlong< 0 >(first, second) && boxesMeetAlong< 1 >(first, second) && boxesMeetAlong< 2 >(first, second);
 	}
 
 	/** @brief The box of an explosion at a moment, upright. Lengths in radii, heights from the ground. */
@@ -2288,6 +2336,28 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				if ( drawn[index] > 1U && drawn[index] * 2U >= greatest )
 				{
 					census.reduction = std::min(census.reduction, drawn[index]);
+
+					std::swap(drawn[census.reduced], drawn[index]);
+					std::swap(blocks.volumes[census.reduced], blocks.volumes[index]);
+					std::swap(blocks.blasts[census.reduced], blocks.blasts[index]);
+
+					++census.reduced;
+				}
+			}
+
+			/* ⚠️ Two volumes which overlap are ONE medium, as the clouds are: marched apart, they become two sheets with no order between
+			 * them, and the one in front changed from one pixel to the next along a hard outline (2026-12-26). What touches a reduced
+			 * volume joins it. The volumes left share no stretch of any ray with the reduced ones: their sheets do have an order. */
+			for ( size_t joined = 0; joined < census.reduced; ++joined )
+			{
+				for ( size_t index = census.reduced; index < drawn.size(); ++index )
+				{
+					if ( !boxesMayOverlap(blocks.volumes[joined], blocks.volumes[index]) )
+					{
+						continue;
+					}
+
+					census.reduction = std::min(census.reduction, std::max(drawn[index], 2U));
 
 					std::swap(drawn[census.reduced], drawn[index]);
 					std::swap(blocks.volumes[census.reduced], blocks.volumes[index]);

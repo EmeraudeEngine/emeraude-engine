@@ -1187,6 +1187,8 @@ python3 tools/remote-console.py "Core.RendererService.getGPUTimings(reset)"   # 
   set it to `true` in `settings.json` (app NOT running) and restart. Zero cost when disabled.
 - Output: one line per scope in command-stream order, indentation = nesting, with
   `last` / `avg` (~60-frame rolling) / `max` / `samples` columns, all in milliseconds.
+- ⚠️ A scope the frame no longer records stays in the list with its last value; only its `samples` stand still. Thirty identical
+  readings are a pass which stopped, not a cost (2026-12-26).
 - Scope granularity: the frame root, the TLAS build, the scene pass, the grab pass, the
   post-process chain and inside it **one scope per real pass** — `<Effect>/trace`,
   `SharedDenoise`, `<Effect>/temporal`, `Combine`, plus standalone effects (TAA...) —

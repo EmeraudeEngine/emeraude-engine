@@ -56,6 +56,27 @@ the file loads: call it again.
 - The light kept per pixel stops at 60 000 in the exposed unit: a flash seen with an exposure made for the night passes what a 16-bit
   float holds.
 
+## Two explosions which overlap
+
+⚠️ **They are ONE medium** (2026-12-26). One march over all of them gives it for nothing; but the reduced pass (doc 49) marches the large ones apart
+from the small ones, and the two results were laid one over the other, the nearest mean distance first. Where a barrel burned inside the
+dust of a missile, that order turned round from one pixel to the next: a hard outline, black pieces of smoke cut out like paper. Seen first on
+macOS and Windows, and just as present on Linux. Now what touches a reduced volume JOINS the reduced pass (`gatherCombustion()`, `boxesMayOverlap()`),
+at the finest reduction of the group, 2 at least. What stays apart shares no stretch of any ray with it, so the order of the two sheets is right.
+
+| Against one march of every pixel (pixels off by more than 24 of 255) | Before | Joined | Before, ms | Joined, ms |
+|---|---|---|---|---|
+| The three presets side by side, 450 ms | 1 620 | 72 | 2.6 | 1.8 to 2.6 |
+| The same, 1000 ms | 6 278 | 29 | 3.1 | 2.5 |
+| Four of them one inside the other, 200 ms | 7 087 | 51 | 6.0 | 3.7 |
+| The same, 700 ms | 3 266 | 0 | 7.7 | 6.2 to 6.8 |
+
+Tried and refused: the light turned gradually from one order to the other (wrong in the flash: 38 502 pixels off with the widest turn); each pixel of
+the overlap marching its own ray (exact, 11 to 21 ms: seen from inside, the small ones cover the screen too).
+
+**The ring of dust ends in the air, not on a wall.** Its density is thinned toward its edge (`EmBlastDustEdge`), and the bound above it is the one
+its noise can reach, 2.53 widths: at 2.2 the highest tongues were cut flat, a straight horizontal line across the smoke behind.
+
 ## Under the temporal anti-aliasing
 
 An explosion lights the whole ground, then dies in a tenth of a second. The history of the ground still held that light when the dust,
@@ -94,6 +115,12 @@ One explosion held at an age, Release, 1280 × 720, RTX 3070 Ti, ray-traced lane
 | Missile, radius 12 m, at 40 m | | 0.56 / 0.60 | | 1.58 / 1.75 |
 | Grenade, radius 2 m, at 6 m | | 1.40 / 1.51 | | 1.03 / 1.09 |
 
+Since the two corrections above, one launch: the barrel 0.95 / 0.72 / 1.01 / 1.67 (more dust to go through late), **the five 8.11, 3.32 and 4.09** (those at
+the ends, a little farther, no longer march every pixel), the missile 0.57 and 1.69, the grenade 1.42 and 1.07.
+
+The same cases before the corrections on other machines (runs `2026-12-26-rtx-3500-ada-volumetric-explosion`, `2026-12-26-apple-m6-volumetric-explosion`):
+RTX 3500 Ada 0.6 to 1.6 ms for one, 5.3 to 6.9 for the five; Apple M6 1.7 to 4.0 for one, **14.6 to 17.1 for the five: a whole image at 60 Hz**.
+
 ⚠️ Taken with the desktop's applications open and idle: an order of magnitude, not a reference (a run on a machine at rest is due). Before
 the three differences the barrel took 1.5 to 4.7 ms and the five 11 to 12; against a march four times finer the picture differs by less
 than 1 of 255 (RMS), as much as two takes of the same one.
@@ -104,8 +131,11 @@ than 1 of 255 (RMS), as much as two takes of the same one.
 
 **Verified** (Linux, RTX 3070 Ti, 2026-12-26, validation layer loaded, 0 `VUID-`): every live command and its refusals; ten broken preset
 files, each refused with its reason; an artist's ramp named by a preset and given live; both lanes; with and without the anti-aliasing;
-`Combustion/Enabled` at false; a flame unchanged under the anti-aliasing (doc 13-12 § 06: 0.22 to 0.25 of trembling, 0.27 before). Not run on
-macOS, Windows nor AMD.
+`Combustion/Enabled` at false; a flame unchanged under the anti-aliasing (doc 13-12 § 06: 0.22 to 0.25 of trembling, 0.27 before). macOS
+(Apple M6, screen-space lane) and Windows (RTX 3500 Ada, ray-traced lane), same day: 0 warning, 0 `VUID-`, the same pictures, no image longer than the
+others at the first explosion of a launch. ⚠️ They ran it BEFORE the two corrections of § *Two explosions which overlap*. Never run on AMD.
+
+⚠️ Reading the cost: a zone the frame no longer records keeps its last value in `getGPUTimings()`; its sample count stands still.
 
 ## Parity (Unreal Engine 5, Unity)
 
