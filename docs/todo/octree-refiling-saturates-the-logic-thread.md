@@ -48,15 +48,22 @@ hash set of each sector. In that profile, 2313 samples are in this hash set eras
 The rendering octree is gone (2026-12-26, scenes doc 24): 10 to 12 % of a cycle less (run `2026-12-26-rtx-3070-ti-rendering-octree-removed`). What remains here is the physics
 octree alone.
 
+Counted on 2026-12-26 (run `2026-12-26-rtx-3070-ti-logic-cycle-breakdown`, 936 cycles with 10 000 balls):
+- every moving body is re-filed ONCE per cycle, by the physics step; the walk of the nodes re-files none;
+- 85 to 99 % of them go back to the sector they were in;
+- a re-file visits 1045 sectors during the fall, 9573 near the end: the octree splits where the balls pass and never merges;
+- the re-filing goes from 78 to 550 ms per cycle, the whole cycle from 159 to 883 ms. The insertion alone is 1.5 to 2.9 ms.
+- It is the first cost of the cycle, not the only one: the pairs are the second (item `physics-pairs-against-the-straddlers`).
+
+In ordinary scenes (`city`, `citadel`, `game-logic`) the re-filing is 0 to 0.13 ms per cycle.
+
 ## What remains
 
-- [ ] Count, per cycle, the entities re-filed and why (moved node, physics-moved body), with
-  10000 balls resting.
-- [ ] Then the owner decides: fewer re-files (sleep, a movement threshold, staying in a sector that still contains the
-  body), a cheaper re-file (an entity that remembers its sector: the search disappears; or `update()`, which nothing uses there), or
-  both.
-- [ ] Prove: the logic thread's CPU per second and the physics results by cycle (`physics-bench.py --compare`) before
-  and after.
+- [ ] The owner decides how the search of the old sector disappears: the octree remembers the sector of each element (an index at its root), as Box2D and PhysX keep
+  a handle per body; or `update()`, which searches along the path of the current volume first and walks the whole octree only for a body that changed of sector.
+  Computed, not measured: with 600 to 1500 bodies changing of sector per cycle and about 54 microseconds per full walk, `update()` would still cost 30 to 80 ms.
+- [ ] What the probe did not name: 18 to 44 ms per cycle outside the steps of the scene (the application's actors, the impacts). Look at it once the two first costs are gone.
+- [ ] Prove: the duration of a cycle past the 900th, and the physics results by cycle (`physics-bench.py --compare`, 348 quantities, 0 differs) before and after.
 
 ## ⚠️ Traps
 
