@@ -36,12 +36,11 @@ only wakes it at each deadline (`PlatformSpecific::CyclePacer`; mechanism in `do
 process when a time-constraint thread overran its budget*). Set aside: the QoS class alone (0.763 ms of deviation, 14.7 to 18.7 ms between two
 cycles).
 
-Verified on macOS without a window (run `2026-12-26-apple-m6-cycle-pacer`): with 10 000 balls, 90 % on the fast cores and cycles of 151 ms instead of 850.
+Verified on macOS, without a window (run `2026-12-26-apple-m6-cycle-pacer`) and with one (run `2026-12-26-apple-m6-cycle-pacer-with-a-window`): with 10 000 balls, 90 % on the fast cores and cycles of 151 ms instead of 850.
 
 - [ ] The rendering thread takes the same constraint when a frame limit is set (`Core::renderingTask()`). `terrain` with a limit of 60 stays on the
   fast cores, but its frames wait for the GPU: a frame that COMPUTES for longer than its budget is still to be measured, and no scene of today has
   one.
-- [ ] A run with a window.
 
 ## ⚠️ Traps
 

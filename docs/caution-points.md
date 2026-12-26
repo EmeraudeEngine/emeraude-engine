@@ -7773,7 +7773,7 @@ constraint, 3 launches of 3 leave the fast cores; without it, none. How the kern
 computes nothing and wakes the logic thread at each absolute deadline. A late cycle does not wait. Linux and Windows: a plain `sleep_until`,
 no second thread. In the trial version of that run: 0.007 ms of deviation between two cycles on `city`, against 0.004 with the constraint on
 the logic thread and 0.763 with the class alone. The code as written (run `2026-12-26-apple-m6-cycle-pacer.md`): 90 % on the fast cores and cycles of 151 ms
-instead of 850 with 10 000 balls, the same 0.007 ms, no drift in five minutes.
+instead of 850 with 10 000 balls, the same 0.007 ms, no drift in five minutes; the same with a window (run `2026-12-26-apple-m6-cycle-pacer-with-a-window.md`).
 ⚠️ A time constraint is for a thread whose work ALWAYS fits in its budget. A thread that may compute for longer takes a QoS class, and another
 one keeps the time for it.
 ⚠️ A thread that left the QoS classes cannot come back (`EPERM`, measured): choose once, at its start.
