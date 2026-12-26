@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -94,6 +95,7 @@ namespace EmEn
 	{
 		class AbstractEntity;
 		class Scene;
+		struct EntityDrawing;
 
 		namespace Component
 		{
@@ -892,10 +894,8 @@ namespace EmEn::Scenes
 			 * @brief Returns whether the render box changed WITHOUT a content notification since the last call — a beam
 			 * or a path whose points moved, a skinned pose (refreshRenderBoundaries()) — and forgets it [LOGIC THREAD].
 			 * @note The scene asks it after the entity's processLogics() and files the entity again in its rendering
-			 * octree: a frame gathers its candidates sector by sector BEFORE it tests an entity's extent
-			 * (Scene::gatherRenderingCandidates()), so an entity left in the sector of its old box is skipped with it,
-			 * whatever its new extent. A box rebuilt by updateEntityProperties() is not reported here: that derivation
-			 * notifies the scene itself (EntityContentModified).
+			 * octree. A box rebuilt by updateEntityProperties() is not reported here: that derivation notifies the scene
+			 * itself (EntityContentModified).
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -956,32 +956,6 @@ namespace EmEn::Scenes
 			isRenderable () const noexcept
 			{
 				return this->isFlagEnabled(IsRenderable);
-			}
-
-			/**
-			 * @brief Marks the entity as collected by one rendering gather [RENDER THREAD].
-			 * @note ⚠️⚠️ The rendering octree files an entity in SEVERAL sectors: OctreeSector::expand() keeps its
-			 * elements in the parent AND files them in the children (merge() relies on the parent keeping them), so
-			 * one walk meets an entity once per copy. Scene::gatherRenderingCandidates() stamps each gather and skips
-			 * an entity that already carries the stamp. Without it, every copy was drawn: into the view, each shadow
-			 * cascade, the TLAS and the imposter bake (2026-09-25, `terrain`: 424 elements kept by the split root, the
-			 * forest cells near the origin drawn several times — part of a GPU hang on macOS and Windows).
-			 * @note Called under the scene's rendering octree lock only, which serialises the gathers.
-			 * @param stamp The gather's stamp, never 0.
-			 * @return bool True the first time this gather meets the entity.
-			 */
-			[[nodiscard]]
-			bool
-			markCollectedByRenderingGather (uint64_t stamp) const noexcept
-			{
-				if ( m_renderingGatherStamp == stamp )
-				{
-					return false;
-				}
-
-				m_renderingGatherStamp = stamp;
-
-				return true;
 			}
 
 			/**
@@ -1217,6 +1191,24 @@ namespace EmEn::Scenes
 					component.publishStateForRendering(writeStateIndex);
 				});
 			}
+
+			/**
+			 * @brief Returns what the entity draws: its instances and what the render lists select them on.
+			 * @note LOGIC thread, for the scene's draw table (Scenes::DrawTable). Read again from the components when one was added
+			 * or removed, or when a setting of an instance changed (RenderableInstance::Abstract::selectionVersion()); the
+			 * same object otherwise.
+			 * @return const std::shared_ptr< const EntityDrawing > & Never nullptr.
+			 */
+			[[nodiscard]]
+			const std::shared_ptr< const EntityDrawing > & drawing () noexcept;
+
+			/**
+			 * @brief Returns whether a setting of an instance changed since drawing() last answered.
+			 * @note LOGIC thread.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isDrawingOutdated () const noexcept;
 
 			/**
 			 * @brief Returns the world coordinates of the entity for rendering (read from stable buffer).
@@ -1744,13 +1736,14 @@ namespace EmEn::Scenes
 			std::shared_ptr< Component::Vehicle > m_vehicle EMEN_GUARDED_BY(m_componentsMutex); ///< The vehicle component, if any (under m_componentsMutex).
 			Base::Math::Space3D::AACuboid< float > m_renderBoundingBox; ///< Local VISUAL extent, merged from renderable components. Drives the rendering octree, never collision.
 			std::array< PublishedRenderExtent, RenderStateSlotCount > m_publishedRenderExtents{}; ///< The world extent published per render state slot (publishRenderExtent()): what a frame culls the entity on.
+			std::shared_ptr< const EntityDrawing > m_drawing; ///< What drawing() last answered (LOGIC thread).
+			std::atomic< bool > m_componentsDrawingChanged{true}; ///< A component came, went or changed its content: raised AFTER the change (any thread), lowered by drawing() BEFORE it reads them.
 			uint32_t m_renderBoxGeneration{0}; ///< Incremented each time m_renderBoundingBox is rebuilt (LOGIC thread).
 			uint32_t m_extentRenderBoxGeneration{0}; ///< m_renderBoxGeneration when the last published extent was computed (LOGIC thread).
 			uint32_t m_lastExtentSlot{RenderStateSlotCount}; ///< The slot of the last published extent, RenderStateSlotCount before the first one (LOGIC thread).
 			const uint32_t m_birthTime{0};				  ///< Scene timestamp at creation (milliseconds).
 			const uint64_t m_creationNumber{0};			 ///< Creation order in the scene (creationNumber()).
 			size_t m_lastUpdatedMoveCycle{0};			   ///< Last engine cycle when entity moved (for hasMoved()).
-			mutable uint64_t m_renderingGatherStamp{0};	 ///< The last rendering gather that collected the entity (markCollectedByRenderingGather()).
 			Base::Math::CartesianFrame< float > m_deferredMoveCoordinates EMEN_GUARDED_BY(m_componentsMutex); ///< World coordinates of a move requested from a component's processLogics(), dispatched after the component loop.
 			Base::Math::Vector< 3, float > m_filedPosition; ///< World position at the last logic-thread filing (recordFiledFrame()).
 			Base::Math::Vector< 3, float > m_filedUpward; ///< World upward at the last logic-thread filing.

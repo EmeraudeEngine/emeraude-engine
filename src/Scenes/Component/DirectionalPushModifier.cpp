@@ -26,10 +26,18 @@
 
 #include "DirectionalPushModifier.hpp"
 
+/* STL inclusions. */
+#include <memory>
+
 /* Local inclusions. */
+#include "Math/CartesianFrame.hpp"
+#include "Math/Space3D/Sphere.hpp"
 #include "Physics/CollisionModelInterface.hpp"
 #include "Scenes/AbstractEntity.hpp"
+#include "Scenes/InfluenceAreaInterface.hpp"
+#include "Scenes/LocatableInterface.hpp"
 #include "Scenes/Scene.hpp"
+#include "Variant.hpp"
 
 namespace EmEn::Scenes::Component
 {

@@ -1,7 +1,7 @@
 ## Instance clustering — `Scenes/InstanceCluster.hpp` (2026-08-09)
 
 `buildInstanceClusters()` splits an instance set into a fixed metric grid, one entity per
-non-empty cell, transforms stored RELATIVE to the cell centroid. The static draw table (scenes doc 30)
+non-empty cell, transforms stored RELATIVE to the cell centroid. The draw table (scenes doc 30)
 then culls whole cells like any other static entity. Cells are anchored on the centroid rather than the grid
 intersection, so relative coordinates stay small — precision no longer depends on how far the
 scene sits from the origin.

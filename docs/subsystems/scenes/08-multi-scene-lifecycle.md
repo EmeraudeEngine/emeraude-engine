@@ -79,6 +79,8 @@ scene's accesses, never for the hook). `betweenLogicCycles(change)` takes the cy
 cycles, and once it returned the hook no longer runs on what the change removed. The rules:
 - any thread but the logic thread; the caller waits for the cycle in flight (one cycle at most, one publication during a
   pause; nothing while the logic thread is stopped); shared accesses are allowed inside;
+- ⚠️ that "one cycle at most" is NOT kept when the logic thread cannot hold its rate: it takes the lock again at once, the caller may
+  wait for minutes (2026-12-26, item `saturated-logic-thread-starves-the-main-thread`);
 - ⚠️ never from inside an access of the active scene, shared or exclusive — a rendering frame holds the shared one for
   its whole duration: `enableScene()` / `disableActiveScene()` / `deleteScene()` announce their write lock WITHOUT the
   cycle lock, so the cycle in flight may be waiting for that announced writer, which waits for the frame's shared

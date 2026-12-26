@@ -60,6 +60,7 @@
 #include "Scenes/Component/Camera.hpp"
 #include "Scenes/Component/Microphone.hpp"
 #include "Scenes/Component/Visual.hpp"
+#include "Scenes/DrawTable.hpp"
 #include "Scenes/GroundLevelInterface.hpp"
 #include "Scenes/LightSet.hpp"
 #include "Scenes/Node.hpp"
@@ -72,7 +73,6 @@
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SceneMetaData.hpp"
 #include "Scenes/SeaLevelInterface.hpp"
-#include "Scenes/StaticDrawTable.hpp"
 #include "Scenes/StaticEntity.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
@@ -240,14 +240,14 @@ namespace EmEn::Scenes
 			m_backgroundResource.reset();
 
 			/* NOTE: Release all shared_ptr */
-			m_staticDrawTable.clear();
+			m_drawTable.clear();
 			m_activeStaticEntities.clear();
 			m_staticEntities.clear();
 
 			/* NOTE: Destroy the node tree and reset the root node. */
 			this->resetNodeTree();
 			this->setFrameInProgress(false);
-			this->releaseRemovedNodes();
+			this->releaseRemovedEntities();
 			m_rootNode.reset();
 		}
 	}
@@ -517,7 +517,7 @@ namespace EmEn::Scenes
 			for ( const auto & staticEntity : m_activeStaticEntities )
 			{
 				/* Refiled when it reports a move, and when what it draws changed its box without one (a beam or a path
-				 * whose points moved): else it stays in the sector of its first box and is culled with it. */
+				 * whose points moved): else it stays in the sector of its first box. */
 				const auto moved = staticEntity->runLogicCycle(*this, engineCycle);
 				const auto reshaped = staticEntity->takeRenderBoxChange();
 
@@ -541,8 +541,7 @@ namespace EmEn::Scenes
 				/* A node is refiled when it reports its move, but also when its WORLD frame changed without one: a
 				 * parent moved it, a component set its frame, an animation, or it does not collide (its processLogics()
 				 * never reports) — and when what it draws changed its BOX without moving it: a beam or a path whose
-				 * points moved, a skinned pose (takeRenderBoxChange()). Otherwise it stays in its first sector and is
-				 * culled with it. */
+				 * points moved, a skinned pose (takeRenderBoxChange()). Otherwise it stays in its first sector. */
 				const auto moved = currentNode->processLogics(*this, engineCycle);
 				const auto reshaped = currentNode->takeRenderBoxChange();
 

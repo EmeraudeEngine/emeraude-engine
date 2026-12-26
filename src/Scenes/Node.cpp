@@ -989,8 +989,8 @@ namespace EmEn::Scenes
 		 * octrees on SubNodeDeleting, and the registries holding a component (LightSet,
 		 * AVConsoleManager) release it on the *Destroyed notifications destroyTree() emits.
 		 * A bare erase left the subtree in the rendering octree, which the render lists and the
-		 * TLAS query since the octree culling: a retired explosion sprite stayed drawn and
-		 * traced for the rest of the session, frozen on its last frame. The copy keeps the
+		 * TLAS queried then: a retired explosion sprite stayed drawn and traced for the rest of
+		 * the session, frozen on its last frame. The copy keeps the
 		 * child alive until its teardown is over. */
 		const auto subNode = nodeIt->second;
 

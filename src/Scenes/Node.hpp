@@ -27,16 +27,18 @@
 #pragma once
 
 /* Project configuration. */
-#include "emeraude_export.hpp"
 #include "Constants.hpp"
+#include "emeraude_config.hpp"
+#include "emeraude_export.hpp"
 
 /* STL inclusions. */
 #include <array>
-#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 
 /* Local inclusions for inheritances. */
 #include "AbstractEntity.hpp"
@@ -44,7 +46,19 @@
 #include "Animations/AnimatableInterface.hpp"
 
 /* Local inclusions for usages. */
-#include "Variant.hpp"
+#include "Any.hpp"
+#include "Hash/FNV1a.hpp"
+#include "Math/CartesianFrame.hpp"
+#include "Math/Matrix.hpp"
+#include "Math/Vector.hpp"
+#include "Physics/Physics.hpp"
+#include "Tracer.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Scenes
+{
+	class Scene;
+}
 
 namespace EmEn::Scenes
 {
@@ -775,9 +789,9 @@ namespace EmEn::Scenes
 			 * the children map, then emits SubNodeDeleted. The scene erases each announced
 			 * node from its rendering and physics octrees on SubNodeDeleting.
 			 *
-			 * @warning Never reduce this to a bare map erase: the rendering octree holds the
-			 * subtree, and the render lists and the TLAS are built from that octree — the
-			 * removed node would stay drawn and traced for the rest of the session.
+			 * @warning Never reduce this to a bare map erase: the octrees hold the subtree, and the
+			 * registries hold its components — a removed node stayed drawn and traced for the rest of
+			 * the session while the render lists were built from the rendering octree.
 			 * @param name Name of the child to destroy.
 			 * @return True if the child existed and was removed, false if not found.
 			 * @post If true, the child is no longer in the children map.

@@ -1,5 +1,5 @@
 /*
- * src/Scenes/StaticDrawTable.cpp
+ * src/Scenes/DrawTable.cpp
  * This file is part of Emeraude-Engine
  *
  * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
@@ -24,18 +24,15 @@
  * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
  */
 
-#include "StaticDrawTable.hpp"
+#include "DrawTable.hpp"
 
 /* STL inclusions. */
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <numeric>
 #include <ranges>
 #include <utility>
-
-/* Local inclusions. */
-#include "Graphics/RenderableInstance/Abstract.hpp"
-#include "Scenes/StaticEntity.hpp"
 
 namespace EmEn::Scenes
 {
@@ -86,24 +83,8 @@ namespace EmEn::Scenes
 		}
 	}
 
-	StaticDrawTable::~StaticDrawTable () = default;
-
-	StaticDrawTable::InstanceRow
-	StaticDrawTable::InstanceRow::of (const Graphics::RenderableInstance::Abstract & instance) noexcept
-	{
-		const auto isBakeOnly = instance.isBakeOnly();
-
-		return {
-			.drawNearDistance = instance.drawNearDistance(),
-			.drawFarDistance = instance.drawFarDistance(),
-			.shadowCastingDistance = instance.shadowCastingDistance(),
-			.castsShadows = !isBakeOnly && !instance.isShadowCastingDisabled(),
-			.isRayTraced = !isBakeOnly && !instance.isRayTracingDisabled()
-		};
-	}
-
 	void
-	StaticDrawTable::PreparedInstances::insert (uint32_t instanceIndex) noexcept
+	DrawTable::PreparedInstances::insert (uint32_t instanceIndex) noexcept
 	{
 		const auto word = static_cast< size_t >(instanceIndex / BitsPerWord);
 
@@ -116,13 +97,7 @@ namespace EmEn::Scenes
 	}
 
 	void
-	StaticDrawTable::follow (std::weak_ptr< const StaticEntity > entity, uint64_t creationNumber, bool isNew) noexcept
-	{
-		this->announce(creationNumber, {.followed = std::move(entity), .settled = nullptr, .forgotten = nullptr, .isUnknownToFrames = isNew});
-	}
-
-	void
-	StaticDrawTable::settle (std::unique_ptr< SettledEntity > settled) noexcept
+	DrawTable::settle (std::unique_ptr< SettledEntity > settled, bool isNew) noexcept
 	{
 		if ( settled == nullptr )
 		{
@@ -131,24 +106,17 @@ namespace EmEn::Scenes
 
 		const auto creationNumber = settled->creationNumber;
 
-		this->announce(creationNumber, {.followed = {}, .settled = std::move(settled), .forgotten = nullptr, .isUnknownToFrames = false});
+		this->announce(creationNumber, {.settled = std::move(settled), .isUnknownToFrames = isNew});
 	}
 
 	void
-	StaticDrawTable::forget (std::shared_ptr< const StaticEntity > entity) noexcept
+	DrawTable::forget (uint64_t creationNumber) noexcept
 	{
-		if ( entity == nullptr )
-		{
-			return;
-		}
-
-		const auto creationNumber = entity->creationNumber();
-
-		this->announce(creationNumber, {.followed = {}, .settled = nullptr, .forgotten = std::move(entity), .isUnknownToFrames = false});
+		this->announce(creationNumber, {.settled = nullptr, .isUnknownToFrames = false});
 	}
 
 	void
-	StaticDrawTable::announce (uint64_t creationNumber, Change change) noexcept
+	DrawTable::announce (uint64_t creationNumber, Change change) noexcept
 	{
 		const MutexLock lock{m_changesAccess};
 
@@ -157,7 +125,7 @@ namespace EmEn::Scenes
 
 		/* Created and removed between two frames: nobody was told. Without it, a scene that lives without being drawn would
 		 * pile up its removals. */
-		if ( pending.isUnknownToFrames && change.forgotten != nullptr )
+		if ( pending.isUnknownToFrames && change.settled == nullptr )
 		{
 			change.settled = std::move(pending.settled);
 
@@ -174,20 +142,110 @@ namespace EmEn::Scenes
 	}
 
 	void
-	StaticDrawTable::releaseForgotten () noexcept
+	DrawTable::beginPublication () noexcept
 	{
-		/* NOTE: Destroyed after the lock. */
-		std::vector< std::shared_ptr< const StaticEntity > > released;
-
-		const MutexLock lock{m_changesAccess};
-
-		released.swap(m_forgottenEntities);
+		m_publishedEntities.clear();
+		m_replacedEntities.clear();
 	}
 
 	void
-	StaticDrawTable::clear () noexcept
+	DrawTable::publish (AbstractEntity & entity, uint32_t writeStateIndex, bool maySettle) noexcept
 	{
-		this->releaseForgotten();
+		/* ⚠️ Even when the entity draws nothing in this state: its settled row is the one of another state. */
+		if ( maySettle )
+		{
+			m_replacedEntities.push_back(entity.creationNumber());
+		}
+
+		const auto & extent = entity.publishedRenderExtent(writeStateIndex);
+
+		if ( extent.kind == AbstractEntity::RenderExtentKind::None )
+		{
+			return;
+		}
+
+		const auto & drawing = entity.drawing();
+
+		if ( drawing->instances.empty() )
+		{
+			return;
+		}
+
+		const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(writeStateIndex);
+
+		m_publishedEntities.push_back({
+			.row = {
+				.box = extent.box,
+				.position = worldCoordinates.position(),
+				.firstInstance = 0,
+				.instanceCount = static_cast< uint32_t >(drawing->instances.size()),
+				.kind = extent.kind
+			},
+			.worldCoordinates = worldCoordinates,
+			.drawing = drawing
+		});
+	}
+
+	void
+	DrawTable::endPublication (uint32_t writeStateIndex) noexcept
+	{
+		const auto creationNumberOf = [] (const PublishedEntity & published) noexcept {
+			return published.drawing->creationNumber;
+		};
+
+		/* The entities come in the order of the scene tree, nearly always the same as in the previous publication. */
+		if ( !std::ranges::equal(m_publishedEntities, m_publishedSequence, {}, creationNumberOf) )
+		{
+			m_publishedSequence.clear();
+
+			std::ranges::transform(m_publishedEntities, std::back_inserter(m_publishedSequence), creationNumberOf);
+
+			m_publishedOrder.resize(m_publishedSequence.size());
+
+			std::iota(m_publishedOrder.begin(), m_publishedOrder.end(), 0U);
+			std::ranges::sort(m_publishedOrder, {}, [this] (uint32_t index) {
+				return m_publishedSequence[index];
+			});
+		}
+
+		auto & publication = *std::next(m_publications.begin(), static_cast< std::ptrdiff_t >(writeStateIndex % m_publications.size()));
+		const auto count = m_publishedEntities.size();
+
+		/* NOTE: Written over the previous rows of the slot: its memory is kept, and what its drawings held is released here, on this
+		 * thread. */
+		publication.rows.resize(count);
+		publication.worldCoordinates.resize(count);
+		publication.drawings.resize(count);
+		publication.blocks.clear();
+		publication.replacedEntities.assign(m_replacedEntities.cbegin(), m_replacedEntities.cend());
+
+		for ( size_t rowIndex = 0; rowIndex < count; ++rowIndex )
+		{
+			auto & published = m_publishedEntities[m_publishedOrder[rowIndex]];
+
+			publication.rows[rowIndex] = published.row;
+			publication.worldCoordinates[rowIndex] = published.worldCoordinates;
+			publication.drawings[rowIndex] = std::move(published.drawing);
+
+			DrawTable::addToBlocks(publication.blocks, published.row, rowIndex);
+		}
+	}
+
+	void
+	DrawTable::releaseRetired () noexcept
+	{
+		/* NOTE: Destroyed after the lock. */
+		std::vector< std::unique_ptr< SettledEntity > > released;
+
+		const MutexLock lock{m_changesAccess};
+
+		released.swap(m_retiredEntities);
+	}
+
+	void
+	DrawTable::clear () noexcept
+	{
+		this->releaseRetired();
 
 		{
 			const MutexLock lock{m_changesAccess};
@@ -196,25 +254,39 @@ namespace EmEn::Scenes
 			m_statistics = {};
 		}
 
+		for ( auto & publication : m_publications )
+		{
+			publication = {};
+		}
+
+		m_publishedEntities.clear();
+		m_replacedEntities.clear();
+		m_publishedSequence.clear();
+		m_publishedOrder.clear();
 		m_appliedChanges.clear();
-		m_liveEntities.clear();
-		m_frameLiveEntities.clear();
 		m_rows.clear();
 		m_settledEntities.clear();
-		m_instanceRows.clear();
+		m_selections.clear();
 		m_blocks.clear();
 		m_rowIndices.clear();
+		m_hiddenRows.clear();
 		m_preparedInstances.clear();
 		m_removedRows = 0;
 		m_unsortedRows = 0;
 	}
 
 	void
-	StaticDrawTable::applyChanges () noexcept
+	DrawTable::applyChanges (uint32_t readStateIndex) noexcept
 	{
 		++m_frame;
 
-		m_frameLiveEntities.clear();
+		/* NOTE: Before any row changes its place. */
+		for ( const auto rowIndex : m_hiddenRows )
+		{
+			m_rows[rowIndex].isHidden = false;
+		}
+
+		m_hiddenRows.clear();
 
 		{
 			const MutexLock lock{m_changesAccess};
@@ -222,30 +294,18 @@ namespace EmEn::Scenes
 			m_changes.swap(m_appliedChanges);
 		}
 
-		std::vector< std::shared_ptr< const StaticEntity > > forgottenEntities;
+		std::vector< std::unique_ptr< SettledEntity > > retiredEntities;
 
 		for ( auto & [creationNumber, change] : m_appliedChanges )
 		{
-			this->removeRow(creationNumber);
-
-			if ( change.forgotten != nullptr )
+			if ( auto retired = this->removeRow(creationNumber); retired != nullptr )
 			{
-				m_liveEntities.erase(creationNumber);
-
-				forgottenEntities.emplace_back(std::move(change.forgotten));
+				retiredEntities.emplace_back(std::move(retired));
 			}
-			else if ( change.settled != nullptr )
-			{
-				m_liveEntities.erase(creationNumber);
 
-				if ( !change.settled->instances.empty() )
-				{
-					this->appendRow(std::move(change.settled));
-				}
-			}
-			else
+			if ( change.settled != nullptr && change.settled->drawing != nullptr )
 			{
-				m_liveEntities.insert_or_assign(creationNumber, std::move(change.followed));
+				this->appendRow(std::move(change.settled));
 			}
 		}
 
@@ -260,90 +320,96 @@ namespace EmEn::Scenes
 			this->sortRows();
 		}
 
-		for ( const auto & entity : m_liveEntities | std::views::values )
+		const auto & publication = this->publication(readStateIndex);
+
+		for ( const auto creationNumber : publication.replacedEntities )
 		{
-			if ( auto held = entity.lock(); held != nullptr )
+			if ( const auto rowIndexIt = m_rowIndices.find(creationNumber); rowIndexIt != m_rowIndices.end() )
 			{
-				m_frameLiveEntities.emplace_back(std::move(held));
+				m_rows[rowIndexIt->second].isHidden = true;
+				m_hiddenRows.push_back(rowIndexIt->second);
 			}
 		}
 
+		const MutexLock lock{m_changesAccess};
+
+		m_statistics.publishedEntities = publication.rows.size();
+
 		if ( changed )
 		{
-			const MutexLock lock{m_changesAccess};
+			/* NOTE: No frame reads them any more: the previous one is over. */
+			std::ranges::move(retiredEntities, std::back_inserter(m_retiredEntities));
 
-			/* NOTE: No frame holds them any more: they left the list this frame has just taken, and the previous one let go
-			 * of its own first. */
-			std::ranges::move(forgottenEntities, std::back_inserter(m_forgottenEntities));
-
-			m_statistics = {
-				.settledEntities = m_rowIndices.size(),
-				.settledInstances = std::accumulate(m_rows.cbegin(), m_rows.cend(), size_t{0}, [] (size_t sum, const EntityRow & row) {
-					return sum + row.instanceCount;
-				}),
-				.liveEntities = m_liveEntities.size(),
-				.blocks = m_blocks.size(),
-				.sorts = m_sorts
-			};
+			m_statistics.settledEntities = m_rowIndices.size();
+			m_statistics.settledInstances = std::accumulate(m_rows.cbegin(), m_rows.cend(), size_t{0}, [] (size_t sum, const EntityRow & row) {
+				return sum + row.instanceCount;
+			});
+			m_statistics.blocks = m_blocks.size();
+			m_statistics.sorts = m_sorts;
 		}
 	}
 
-	void
-	StaticDrawTable::removeRow (uint64_t creationNumber) noexcept
+	std::unique_ptr< DrawTable::SettledEntity >
+	DrawTable::removeRow (uint64_t creationNumber) noexcept
 	{
 		const auto rowIndexIt = m_rowIndices.find(creationNumber);
 
 		if ( rowIndexIt == m_rowIndices.end() )
 		{
-			return;
+			return nullptr;
 		}
 
 		const auto rowIndex = rowIndexIt->second;
 
 		m_rows[rowIndex].instanceCount = 0;
-		m_settledEntities[rowIndex].reset();
 		--m_blocks[rowIndex / BlockSize].entityCount;
 		m_rowIndices.erase(rowIndexIt);
 
 		++m_removedRows;
+
+		return std::move(m_settledEntities[rowIndex]);
 	}
 
 	void
-	StaticDrawTable::appendRow (std::unique_ptr< SettledEntity > settled) noexcept
+	DrawTable::addToBlocks (std::vector< Block > & blocks, const EntityRow & row, size_t rowIndex) noexcept
 	{
-		const auto rowIndex = m_rows.size();
-		const auto & position = settled->worldCoordinates.position();
-
-		m_rows.push_back({
-			.box = settled->extent.box,
-			.position = position,
-			.firstInstance = static_cast< uint32_t >(m_instanceRows.size()),
-			.instanceCount = static_cast< uint32_t >(settled->instances.size()),
-			.kind = settled->extent.kind
-		});
-
-		m_instanceRows.insert(m_instanceRows.end(), settled->instanceRows.cbegin(), settled->instanceRows.cend());
-
-		if ( rowIndex / BlockSize >= m_blocks.size() )
+		if ( rowIndex / BlockSize >= blocks.size() )
 		{
-			auto & block = m_blocks.emplace_back();
-
-			block.box.reset();
+			blocks.emplace_back().box.reset();
 		}
 
-		auto & block = m_blocks.back();
+		auto & block = blocks.back();
 
 		/* The position too: the distances are measured from it, and it can lie outside of the box.
 		 * ⚠️ Corner by corner: merging a whole box skips a flat one, and starts again from a box that is still flat. */
-		block.box.merge(position);
+		block.box.merge(row.position);
 
-		if ( settled->extent.kind != AbstractEntity::RenderExtentKind::Point )
+		if ( row.kind != AbstractEntity::RenderExtentKind::Point )
 		{
-			block.box.merge(settled->extent.box.minimum());
-			block.box.merge(settled->extent.box.maximum());
+			block.box.merge(row.box.minimum());
+			block.box.merge(row.box.maximum());
 		}
 
 		++block.entityCount;
+	}
+
+	void
+	DrawTable::appendRow (std::unique_ptr< SettledEntity > settled) noexcept
+	{
+		const auto rowIndex = m_rows.size();
+		const auto & drawing = *settled->drawing;
+
+		m_rows.push_back({
+			.box = settled->extent.box,
+			.position = settled->worldCoordinates.position(),
+			.firstInstance = static_cast< uint32_t >(m_selections.size()),
+			.instanceCount = static_cast< uint32_t >(drawing.instances.size()),
+			.kind = settled->extent.kind
+		});
+
+		m_selections.insert(m_selections.end(), drawing.selections.cbegin(), drawing.selections.cend());
+
+		DrawTable::addToBlocks(m_blocks, m_rows.back(), rowIndex);
 
 		m_rowIndices.insert_or_assign(settled->creationNumber, static_cast< uint32_t >(rowIndex));
 		m_settledEntities.push_back(std::move(settled));
@@ -352,7 +418,7 @@ namespace EmEn::Scenes
 	}
 
 	void
-	StaticDrawTable::sortRows () noexcept
+	DrawTable::sortRows () noexcept
 	{
 		/** @brief An entity and its place along the curve that visits the cells of the grid neighbour after neighbour. */
 		struct Place final
@@ -407,7 +473,7 @@ namespace EmEn::Scenes
 
 		m_rows.clear();
 		m_settledEntities.clear();
-		m_instanceRows.clear();
+		m_selections.clear();
 		m_blocks.clear();
 		m_rowIndices.clear();
 
@@ -425,7 +491,7 @@ namespace EmEn::Scenes
 
 		for ( auto & place : places )
 		{
-			const auto firstInstance = static_cast< uint32_t >(m_instanceRows.size());
+			const auto firstInstance = static_cast< uint32_t >(m_selections.size());
 
 			this->appendRow(std::move(place.settled));
 
@@ -447,8 +513,8 @@ namespace EmEn::Scenes
 		++m_sorts;
 	}
 
-	StaticDrawTable::PreparedInstances &
-	StaticDrawTable::preparedInstances (const TargetState & state) noexcept
+	DrawTable::PreparedInstances &
+	DrawTable::preparedInstances (const TargetState & state) noexcept
 	{
 		std::erase_if(m_preparedInstances, [this] (const PreparedInstances & prepared) {
 			return m_frame - prepared.m_lastFrame > UnusedTargetFrames;
@@ -474,8 +540,8 @@ namespace EmEn::Scenes
 		return *preparedIt;
 	}
 
-	StaticDrawTable::Statistics
-	StaticDrawTable::statistics () const noexcept
+	DrawTable::Statistics
+	DrawTable::statistics () const noexcept
 	{
 		const MutexLock lock{m_changesAccess};
 

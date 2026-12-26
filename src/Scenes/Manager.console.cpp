@@ -2426,9 +2426,9 @@ namespace EmEn::Scenes
 
 					info << "  Static entities: " << activity.total << ", published at every logic cycle: " << activity.active << " (the others are at rest)\n";
 
-					const auto drawTable = activeScene->staticDrawStatistics();
+					const auto drawTable = activeScene->drawTableStatistics();
 
-					info << "  Static draw table: " << drawTable.settledEntities << " settled entities, " << drawTable.settledInstances << " instances, " << drawTable.blocks << " blocks, " << drawTable.liveEntities << " live entities read at every frame, " << drawTable.sorts << " sorts\n";
+					info << "  Draw table: " << drawTable.settledEntities << " settled entities, " << drawTable.settledInstances << " instances, " << drawTable.blocks << " blocks, " << drawTable.sorts << " sorts; " << drawTable.publishedEntities << " entities published at every logic cycle\n";
 
 					return Console::CommandResult::info(info.str());
 				});

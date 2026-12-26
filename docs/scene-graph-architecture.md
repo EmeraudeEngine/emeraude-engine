@@ -190,8 +190,8 @@ The Scene class is designed for multi-threaded operation:
 |----------|------------|----------------|
 | Node tree | `m_sceneNodesAccess` mutex | Logic thread writes, render thread reads a published slot (triple buffer) |
 | Static entities | `m_staticEntitiesAccess` mutex | Same as nodes |
-| Rendering octree (nodes only) | `m_renderingOctreeAccess` mutex | Logic thread updates, render thread queries |
-| What the static entities draw (`m_staticDrawTable`) | Render thread only; the logic thread announces the changes in a mailbox (`docs/subsystems/scenes/30-static-draw-table.md`) | Applied once per frame |
+| Rendering octree (nodes only) | `m_renderingOctreeAccess` mutex | Logic thread updates; the render lists do not read it (2026-12-26) |
+| What the entities draw (`m_drawTable`) | Rows of a render state slot, written by the logic thread; settled rows owned by the render thread, announced in a mailbox (`docs/subsystems/scenes/30-draw-table.md`) | Published with the slot; the mailbox applied once per frame |
 | Physics octree | `m_physicsOctreeAccess` mutex | Logic thread only |
 | Render targets | Per-type mutexes | Creation thread-safe, rendering lock-free |
 | Render state | `m_publishedSlot` atomic (+ `m_writeSlot`, `m_frameReadStateIndex`) | Lock-free triple buffer: both threads EXCHANGE slots, so neither reaches the other's (`RenderStateSlotCount`) |

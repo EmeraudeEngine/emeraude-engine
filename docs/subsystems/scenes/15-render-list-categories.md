@@ -94,14 +94,13 @@ wrong order was never captured on screen on macOS; the owner judged the mechanis
 A list keeps insertion order between equal keys (`std::multimap::emplace` inserts at the end of the equal range), and
 `distanceKey()` quantizes to the millimetre: two batches within 1 mm of the same distance, two layers of one instance,
 every instance of a key collapsed by `min(…, 65535)`, are a TIE drawn in the order they were inserted. That order is the
-order of the candidates: `Scene::gatherRenderingCandidates()` walks the octree's sectors and its overflow, which are
+order of the candidates: `Scene::gatherRenderingCandidates()` (until 2026-12-26) walked the octree's sectors and its overflow, which are
 `std::unordered_set< std::shared_ptr< AbstractEntity > >` — the standard library's and the heap's order, different between
 runs and OS. For two equidistant translucent batches that is a different picture.
 
-**Fix**: `gatherRenderingCandidates()` sorts what it gathered by `AbstractEntity::creationNumber()` (outside the octree
-lock), so every gather — the view, each shadow cascade, the TLAS — hands out the scene's own creation order. Since
-2026-12-26 the octree gives the nodes only: the static entities come from the draw table (scenes doc 30), and
-`drawCandidates()` (`Scene.rendering.cpp`) puts both in that same order, with or without an octree. Owner decision 2026-12-20: "a creationNumber tie-break. Its
+**Fix**: the candidates are handed out by `AbstractEntity::creationNumber()`, the scene's own order, for every list — the view, each
+shadow cascade, the TLAS. Since 2026-12-26 they come from the draw table (scenes doc 30): `drawSelection()`
+(`Scene.rendering.cpp`) walks its published and its settled rows together in that order. Owner decision 2026-12-20: "a creationNumber tie-break. Its
 per-frame cost is measured and reported before adoption."
 
 Two variants were measured (Windows, i7-13850HX 28 threads, RTX 3500 Ada Laptop, NVIDIA 32.0.15.9658, MSVC 19.44

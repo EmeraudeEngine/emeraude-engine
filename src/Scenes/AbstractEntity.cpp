@@ -32,6 +32,7 @@
 #include <optional>
 #include <ranges>
 #include <utility>
+#include <vector>
 
 /* Local inclusions. */
 #include "Any.hpp"
@@ -65,6 +66,7 @@
 #include "Scene.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractModifier.hpp"
+#include "Scenes/EntityDrawing.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Scenes
@@ -259,6 +261,9 @@ namespace EmEn::Scenes
 		/* The physical material of the first component that shapes the collider and draws one (resolveContact()). */
 		std::optional< ContactProperties > materialContact;
 		auto materialFound = false;
+
+		/* What the entity draws is read again at its next publication. */
+		m_componentsDrawingChanged.store(true, std::memory_order_release);
 
 		this->setRenderingAbilityState(false);
 
@@ -458,6 +463,42 @@ namespace EmEn::Scenes
 		m_contentRefreshDeferred = true;
 
 		return true;
+	}
+
+	const std::shared_ptr< const EntityDrawing > &
+	AbstractEntity::drawing () noexcept
+	{
+		/* ⚠️ Lowered before the components are read: a change made from here on raises it again, for the next publication. */
+		const auto componentsChanged = m_componentsDrawingChanged.load(std::memory_order_relaxed) && m_componentsDrawingChanged.exchange(false, std::memory_order_acq_rel);
+
+		if ( m_drawing != nullptr && !componentsChanged && !this->isDrawingOutdated() )
+		{
+			return m_drawing;
+		}
+
+		auto drawing = std::make_shared< EntityDrawing >();
+
+		drawing->creationNumber = this->creationNumber();
+
+		this->forEachComponent([&drawing] (const Component::Abstract & component) {
+			if ( auto instance = component.getRenderableInstance(); instance != nullptr )
+			{
+				drawing->selections.push_back(InstanceSelection::of(*instance, component.isComponent< Component::ParticlesEmitter >()));
+				drawing->instances.push_back(std::move(instance));
+			}
+		});
+
+		drawing->selectionVersion = drawing->instancesSelectionVersion();
+
+		m_drawing = std::move(drawing);
+
+		return m_drawing;
+	}
+
+	bool
+	AbstractEntity::isDrawingOutdated () const noexcept
+	{
+		return m_drawing != nullptr && m_drawing->selectionVersion != m_drawing->instancesSelectionVersion();
 	}
 
 	void

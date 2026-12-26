@@ -75,6 +75,7 @@
 #include "Constants.hpp"
 #include "Debug/Compass.hpp"
 #include "DirectionalShadowOptions.hpp"
+#include "DrawTable.hpp"
 #include "Graphics/Compute/IBLBaker.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/PostProcessStack.hpp"
@@ -96,7 +97,6 @@
 #include "Mutex.hpp"
 #include "Node.hpp"
 #include "NodeController.hpp"
-#include "OctreeSector.hpp"
 #include "OrbitController.hpp"
 #include "Physics/EnvironmentPhysicalProperties.hpp"
 #include "Physics/PhysicalMaterial.hpp"
@@ -114,7 +114,6 @@
 #include "SeaLight.hpp"
 #include "SettingKeys.hpp"
 #include "SkyState.hpp"
-#include "StaticDrawTable.hpp"
 #include "StaticEntity.hpp"
 #include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
@@ -198,6 +197,11 @@ namespace EmEn::Scenes::Component
 namespace EmEn::Scenes
 {
 	class AbstractNodeController;
+	class LocatableInterface;
+
+	template< typename element_t, bool enable_volume >
+	requires (std::is_base_of_v< Base::NameableTrait, element_t > && std::is_base_of_v< LocatableInterface, element_t >)
+	class OctreeSector;
 }
 
 namespace EmEn::Scenes
@@ -206,11 +210,11 @@ namespace EmEn::Scenes
 	 * @brief Configuration options for scene octree initialization.
 	 *
 	 * Controls the behavior of the dual octree system used for spatial partitioning.
-	 * The rendering octree is used for the frustum culling of the nodes, while the physics octree
-	 * is used for collision detection broad-phase.
+	 * The rendering octree files the nodes that draw something (the render lists do not read it: DrawTable), while the
+	 * physics octree is used for collision detection broad-phase.
 	 *
 	 * Default values are tuned for typical game scenes:
-	 * - Rendering octree: larger sectors (256 entities) since culling is fast
+	 * - Rendering octree: larger sectors (256 entities)
 	 * - Physics octree: smaller sectors (32 entities) for precise collision detection
 	 *
 	 * @see Scene::Scene() Constructor accepts these options.
@@ -224,7 +228,7 @@ namespace EmEn::Scenes
 		 *
 		 * When a sector contains more than this many renderable entities,
 		 * it automatically subdivides into 8 child sectors.
-		 * Higher values reduce octree depth but increase frustum culling cost per sector.
+		 * Higher values reduce octree depth.
 		 * Default: 256.
 		 */
 		size_t renderingOctreeAutoExpandAt{256};
@@ -2429,15 +2433,15 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Returns what the last frame found in the table of what the static entities draw.
+			 * @brief Returns what the last frame found in the table of what the entities draw.
 			 * @note Thread-safe.
-			 * @return StaticDrawTable::Statistics
+			 * @return DrawTable::Statistics
 			 */
 			[[nodiscard]]
-			StaticDrawTable::Statistics
-			staticDrawStatistics () const noexcept
+			DrawTable::Statistics
+			drawTableStatistics () const noexcept
 			{
-				return m_staticDrawTable.statistics();
+				return m_drawTable.statistics();
 			}
 
 			/**
@@ -2471,8 +2475,8 @@ namespace EmEn::Scenes
 			 *
 			 * The Renderer MUST call this once per rendered frame, after the LAST read of the frame's
 			 * published state (the view-state archive). It closes the state synchronisation measurement
-			 * opened by beginRenderFrame() (see stateSyncStatistics()), and lets go of the nodes removed during
-			 * the frame (keepRemovedNode()): nothing may read a render list any more.
+			 * opened by beginRenderFrame() (see stateSyncStatistics()), and lets go of the entities removed during
+			 * the frame (keepRemovedEntity()): nothing may read a render list any more.
 			 */
 			void endRenderFrame () noexcept;
 
@@ -3286,151 +3290,26 @@ namespace EmEn::Scenes
 			void onEntityContentModified (const std::shared_ptr< AbstractEntity > & entity) const noexcept;
 
 			/**
-			 * @brief Returns whether the rendering octree exists, under its lock.
-			 * @note A path choice only: gatherRenderingCandidates() tests the octree again under the lock.
-			 * @return bool
+			 * @brief Keeps an entity that leaves the scene until no frame points into it any more.
+			 * @note ANY thread, once the entity is out of the scene's lists: a frame that begins later cannot meet it. The draw table
+			 * holds copies, but the lists point to the coordinates of the entities that emit particles, for the whole frame.
+			 * @param entity The entity.
 			 */
-			[[nodiscard]]
-			bool
-			hasRenderingOctree () const noexcept
-			{
-				const Base::MutexLock lock{m_renderingOctreeAccess};
-
-				return m_renderingOctree != nullptr;
-			}
+			void keepRemovedEntity (std::shared_ptr< const AbstractEntity > entity) noexcept;
 
 			/**
-			 * @brief Collects the nodes a volume may see, from the rendering octree [RENDER THREAD].
-			 * @note The nodes only: the static entities are selected in m_staticDrawTable. Without an octree, every node.
-			 * @note ⚠️⚠️ THE OCTREE CULLS FIRST (2026-09-25, owner: "use the octree"): an entity lives in a sector that
-			 * contains it, so a sector the volume misses is skipped with its whole subtree — nothing below it can be
-			 * seen. The render lists used to walk EVERY entity, then every
-			 * component, and test the volume last: 12 776 forest cells × 4 cascades × their visuals cost `terrain`
-			 * ~90 ms of CPU per frame (9 FPS for 32 ms of GPU). The sector test is conservative only: the caller
-			 * still tests each entity. The entities outside the octree's bounds (m_renderingOctreeOverflow) are
-			 * always candidates.
-			 * @note ⚠️⚠️ ONE CANDIDATE PER ENTITY, whatever the octree holds. OctreeSector::insertWithPrimitive() files
-			 * an element in ONE sector, but OctreeSector::expand() keeps a splitting sector's elements AND files them
-			 * in its children (merge() relies on it), so an entity filed before a split sits in several sectors. Each
-			 * gather stamps what it collects (AbstractEntity::markCollectedByRenderingGather()); this comment claimed
-			 * "one element, one sector" on 2026-09-25 and every copy was drawn — 424 elements in the split root of
-			 * `terrain`, in the view, each cascade, the TLAS and the imposter bake.
-			 * @note Collects under m_renderingOctreeAccess, then returns: the caller walks the components with no
-			 * octree lock held (an entity's component lock is never taken inside the octree's).
-			 * @post The candidates are in ascending AbstractEntity::creationNumber() order, the same on every run and
-			 * OS: the render lists keep insertion order between equal keys (scenes doc 15 § Tie order).
-			 * @tparam accept_t (const Base::Math::Space3D::AACuboid< float > &) -> bool: may the volume see this box.
-			 * @param acceptsBox Whether the volume touches a sector's box.
-			 * @param candidates The output, cleared first.
-			 */
-			template< typename accept_t >
-			void
-			gatherRenderingCandidates (const accept_t & acceptsBox, std::vector< std::shared_ptr< AbstractEntity > > & candidates) const noexcept
-			{
-				candidates.clear();
-
-				if ( !this->hasRenderingOctree() )
-				{
-					this->gatherEveryNode(candidates);
-				}
-				else
-				{
-					const Base::MutexLock lock{m_renderingOctreeAccess};
-
-					const auto stamp = ++m_renderingGatherStamp;
-
-					if ( m_renderingOctree != nullptr )
-					{
-						Scene::walkRenderingSector(*m_renderingOctree, acceptsBox, stamp, candidates);
-					}
-
-					for ( const auto & entity : m_renderingOctreeOverflow )
-					{
-						if ( entity->markCollectedByRenderingGather(stamp) )
-						{
-							candidates.emplace_back(entity);
-						}
-					}
-				}
-
-				/* NOTE: The sectors and the overflow are unordered_sets of shared_ptr: their walk order is the standard
-				 * library's and the heap's. The render lists keep insertion order between equal keys, so equidistant
-				 * batches (within 1 mm) drew in an order that changed between runs and OS. The creation order is the
-				 * scene's own (2026-12-20, item results-that-depend-on-a-tie-order). Sorted outside the octree lock. */
-				std::ranges::sort(candidates, {}, [] (const std::shared_ptr< AbstractEntity > & entity) {
-					return entity->creationNumber();
-				});
-			}
-
-			/**
-			 * @brief Collects every node of the scene, in no particular order.
-			 * @param candidates The output.
-			 */
-			void gatherEveryNode (std::vector< std::shared_ptr< AbstractEntity > > & candidates) const noexcept;
-
-			/**
-			 * @brief Keeps a node that leaves the scene until no frame points into it any more.
-			 * @note ANY thread, once the node left the rendering octree: a frame that begins later cannot meet it. The render
-			 * lists hold raw pointers to the coordinates of the nodes, for the whole frame.
-			 * @param node The node.
-			 */
-			void keepRemovedNode (std::shared_ptr< const Node > node) noexcept;
-
-			/**
-			 * @brief Declares whether a frame is in progress. Either way the previous one is over: the nodes it may have pointed
-			 * into are left to releaseRemovedNodes().
+			 * @brief Declares whether a frame is in progress. Either way the previous one is over: the entities it may have pointed
+			 * into are left to releaseRemovedEntities().
 			 * @note RENDER thread.
 			 * @param state Whether a frame begins.
 			 */
 			void setFrameInProgress (bool state) noexcept;
 
 			/**
-			 * @brief Destroys the removed nodes no frame points into any more: the render thread never destroys one.
+			 * @brief Destroys the removed entities no frame points into any more: the render thread never destroys one.
 			 * @note LOGIC thread, once per cycle, no lock held.
 			 */
-			void releaseRemovedNodes () noexcept;
-
-			/**
-			 * @brief Recursion of gatherRenderingCandidates().
-			 * @tparam accept_t See gatherRenderingCandidates().
-			 * @param sector A reference to the sector.
-			 * @param acceptsBox Whether the volume touches a sector's box.
-			 * @param stamp The stamp of this gather (AbstractEntity::markCollectedByRenderingGather()).
-			 * @param candidates The output.
-			 */
-			template< typename accept_t >
-			static
-			void
-			walkRenderingSector (const OctreeSector< AbstractEntity, false > & sector, const accept_t & acceptsBox, uint64_t stamp, std::vector< std::shared_ptr< AbstractEntity > > & candidates) noexcept
-			{
-				if ( !acceptsBox(static_cast< const Base::Math::Space3D::AACuboid< float > & >(sector)) )
-				{
-					return;
-				}
-
-				for ( const auto & entity : sector.elements() )
-				{
-					if ( entity->markCollectedByRenderingGather(stamp) )
-					{
-						candidates.emplace_back(entity);
-					}
-				}
-
-				/* ⚠️ An empty sector does not prove an empty subtree (an element inserted after the split lives at
-				 * the deepest sector that contains it): always descend. */
-				if ( sector.isLeaf() )
-				{
-					return;
-				}
-
-				for ( const auto & subSector : sector.subSectors() )
-				{
-					if ( subSector != nullptr )
-					{
-						Scene::walkRenderingSector(*subSector, acceptsBox, stamp, candidates);
-					}
-				}
-			}
+			void releaseRemovedEntities () noexcept;
 
 			/* ============================================================
 			 * [PRIVATE: RENDERING]
@@ -3929,21 +3808,20 @@ namespace EmEn::Scenes
 			 * Spatial partitioning and caches.
 			 * ============================================================ */
 
-			/** @brief Octree for rendering frustum culling. @note Uses shared_ptr due to enable_shared_from_this. */
+			/** @brief Octree of the nodes that draw something. No render list reads it (m_drawTable). @note Uses shared_ptr due to
+			 * enable_shared_from_this. */
 			std::shared_ptr< OctreeSector< AbstractEntity, false > > m_renderingOctree EMEN_GUARDED_BY(m_renderingOctreeAccess);
-			/** @brief The renderable entities the rendering octree could not file (outside its bounds): always
-			 * rendering candidates. Guarded by m_renderingOctreeAccess. */
+			/** @brief The renderable entities the rendering octree could not file (outside its bounds). Guarded by
+			 * m_renderingOctreeAccess. */
 			mutable std::unordered_set< std::shared_ptr< AbstractEntity > > m_renderingOctreeOverflow EMEN_GUARDED_BY(m_renderingOctreeAccess);
-			/** @brief What the static entities draw, kept from one frame to the next: the render lists select them there, never in the octree. */
-			StaticDrawTable m_staticDrawTable;
-			/** @brief The nodes removed while a frame is in progress: its render lists may point into them (keepRemovedNode()). */
-			std::vector< std::shared_ptr< const Node > > m_removedNodes EMEN_GUARDED_BY(m_removedNodesAccess);
-			/** @brief The removed nodes no frame points into any more, to be destroyed by the logic thread. */
-			std::vector< std::shared_ptr< const Node > > m_releasedNodes EMEN_GUARDED_BY(m_removedNodesAccess);
-			/** @brief Scratch of the render lists: what a list may keep, before it is put in the creation order (render thread only). */
-			std::vector< DrawCandidate > m_drawCandidates;
-			/** @brief Scratch of the render lists' octree queries (render thread only). */
-			std::vector< std::shared_ptr< AbstractEntity > > m_renderingCandidates;
+			/** @brief What the entities draw: the render lists select them there, and read no entity. */
+			DrawTable m_drawTable;
+			/** @brief The entities removed while a frame is in progress: it may point into them (keepRemovedEntity()). */
+			std::vector< std::shared_ptr< const AbstractEntity > > m_removedEntities EMEN_GUARDED_BY(m_removedEntitiesAccess);
+			/** @brief The removed entities no frame points into any more, to be destroyed by the logic thread. */
+			std::vector< std::shared_ptr< const AbstractEntity > > m_releasedEntities EMEN_GUARDED_BY(m_removedEntitiesAccess);
+			/** @brief Scratch of the render lists: what a list may draw, before it is given its instances (render thread only). */
+			DrawCandidates m_drawCandidates;
 			/** @brief Guards the particles emitters' list (registered from the entities' notifications, any thread; read
 			 * by the render thread). */
 			mutable Base::Mutex m_particlesEmittersAccess;
@@ -3952,8 +3830,6 @@ namespace EmEn::Scenes
 			std::vector< std::weak_ptr< Component::ParticlesEmitter > > m_particlesEmitters EMEN_GUARDED_BY(m_particlesEmittersAccess);
 			/** @brief Scratch of the emitters a render-list build walks, outside the lock (render thread only). */
 			std::vector< std::shared_ptr< Component::ParticlesEmitter > > m_particlesEmittersSnapshot;
-			/** @brief The stamp of the last rendering gather (gatherRenderingCandidates()). Guarded by m_renderingOctreeAccess. */
-			mutable uint64_t m_renderingGatherStamp EMEN_GUARDED_BY(m_renderingOctreeAccess){0};
 			/** @brief Octree for physics broad-phase collision. @note Uses shared_ptr due to enable_shared_from_this. */
 			std::shared_ptr< OctreeSector< AbstractEntity, true > > m_physicsOctree EMEN_GUARDED_BY(m_physicsOctreeAccess);
 			/** @brief The collidable entities the physics octree could not file (entirely outside the scene boundary,
@@ -4122,8 +3998,8 @@ namespace EmEn::Scenes
 			mutable Base::Mutex m_requestedStaticEntitiesAccess;
 			/** @brief Mutex protecting rendering octree. */
 			mutable Base::Mutex m_renderingOctreeAccess;
-			/** @brief Mutex protecting the removed nodes. Taken last: nothing is called while it is held. */
-			mutable Base::Mutex m_removedNodesAccess;
+			/** @brief Mutex protecting the removed entities. Taken last: nothing is called while it is held. */
+			mutable Base::Mutex m_removedEntitiesAccess;
 			/** @brief Mutex protecting physics octree. */
 			mutable Base::Mutex m_physicsOctreeAccess;
 			/** @brief Mutex protecting shadow map list. */
@@ -4182,7 +4058,7 @@ namespace EmEn::Scenes
 			 * frame (publishIndirectDiffuseProvider()); read by the logic thread (updateIBLDiffuseOwnership()). */
 			std::atomic< bool > m_indirectDiffuseProvided{false};
 			/** @brief Whether a frame is between beginRenderFrame() and endRenderFrame(): a node removed meanwhile is kept. */
-			bool m_isFrameInProgress EMEN_GUARDED_BY(m_removedNodesAccess){false};
+			bool m_isFrameInProgress EMEN_GUARDED_BY(m_removedEntitiesAccess){false};
 			/** @brief True after first enable() call succeeds. */
 			bool m_initialized{false};
 	};

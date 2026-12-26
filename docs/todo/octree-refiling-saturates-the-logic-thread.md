@@ -40,12 +40,18 @@ saturation is the cost of a cycle while thousands of bodies MOVE, before any sle
 sleep" (the boundary) is fixed by the world box's walls in the solver (2026-12-16): at 1000 balls every ball sleeps by
 240 s; at 5000 the logic thread is unchanged (978 against 970 ms per s) because nothing has settled yet.
 
+Profiled again on 2026-12-26 (engine `64e1a160`, `balls-of-steel balls=10000,lighting=false`, 4 s after the load, i9-14900K and
+RTX 3070 Ti, Release with frame pointers): `checkEntityLocationInOctrees()` still takes 56 % of the logic thread, which is at 95 %
+of a core. The cost is the search of the OLD sector, not the insertion: `OctreeSector::erase()` walks the whole subtree and asks the
+hash set of each sector. In that profile, 2313 samples are in this hash set erase for the physics octree, 295 for the rendering octree.
+
 ## What remains
 
 - [ ] Count, per cycle, the entities re-filed (each octree) and why (moved node, physics-moved body, reshaped), with
   10000 balls resting.
 - [ ] Then the owner decides: fewer re-files (sleep, a movement threshold, staying in a sector that still contains the
-  body), a cheaper re-file (`update()`, or a direct back pointer from the entity to its sector), or both.
+  body), a cheaper re-file (an entity that remembers its sector: the search disappears; or `update()`, which nothing uses there), or
+  both.
 - [ ] Prove: the logic thread's CPU per second and the physics results by cycle (`physics-bench.py --compare`) before
   and after.
 

@@ -544,8 +544,8 @@ unlocked access at compile time. Base `docs/subsystems/source-tree/26-thread-saf
     `std::condition_variable_any` waited with a `stop_token` stays, over a `Base::MutexLock`.
   - The octree pointers were tested OUTSIDE their lock, then used under it (statistics, removal, the per-frame
     refiling, the collision step, the two render-list gathers) while `rebuild*Octree()` / `destroyOctrees()` replace
-    them under it, and `buildOctrees()` created them unlocked: every test is now inside the lock; the render paths
-    choose their path with `hasRenderingOctree()` (locked), and `gatherRenderingCandidates()` tests again under it.
+    them under it, and `buildOctrees()` created them unlocked: every test is now inside the lock (the render lists
+    do not read the octree any more, 2026-12-26).
 
 ## Paths and Text Encoding — rule C (owner decision, 2026-10-12)
 

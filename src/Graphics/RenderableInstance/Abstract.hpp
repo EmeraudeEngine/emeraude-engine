@@ -579,9 +579,9 @@ namespace EmEn::Graphics::RenderableInstance
 			/**
 			 * @brief Returns how many times a setting the render lists SELECT the instance on was written: its draw and shadow
 			 * distances, its shadow casting, its ray tracing, its bake-only mark.
-			 * @note The scene keeps a copy of them (Scenes::StaticDrawTable). ⚠️ The instance does not know its entity: whoever
-			 * changes one of them on an instance already in a scene calls requestLogics() on the entity, else the change is only
-			 * noticed by the scene's patrol, about a second later.
+			 * @note The scene keeps a copy of them (Scenes::DrawTable). ⚠️ The instance does not know its entity: whoever
+			 * changes one of them on an instance already in a scene calls requestLogics() on the entity, else a static entity at rest
+			 * only shows the change once the scene's patrol noticed it, about a second later. A node shows it at the next cycle.
 			 * @note Like the settings it counts: written before the component is linked, or under the exclusive access of the
 			 * scene (Scenes::Manager::withExclusiveActiveScene()).
 			 * @return uint32_t

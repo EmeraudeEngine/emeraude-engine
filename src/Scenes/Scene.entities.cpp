@@ -334,7 +334,7 @@ namespace EmEn::Scenes
 			const auto & staticEntity = staticEntityIt->second;
 
 			/* Active or not: a lamp stays active for its light, and its drawing is settled all the same. */
-			if ( staticEntity->isDrawSelectionOutdated() )
+			if ( staticEntity->isSettledDrawingOutdated() )
 			{
 				staticEntity->requestLogics();
 			}
@@ -426,8 +426,11 @@ namespace EmEn::Scenes
 			std::erase(m_activeStaticEntities, staticEntity);
 
 			/* Once out of the lists: the logic thread announces nothing more about it. */
-			staticEntity->leaveDrawTable(m_staticDrawTable);
+			staticEntity->leaveDrawTable(m_drawTable);
 		}
+
+		/* ⚠️ Once the logic thread and the particles emitters' list let it go: the frame in progress may have met it before. */
+		this->keepRemovedEntity(staticEntity);
 
 		return true;
 	}
@@ -595,13 +598,13 @@ namespace EmEn::Scenes
 	void
 	Scene::checkEntityLocationInOctrees (const std::shared_ptr< AbstractEntity > & entity) const noexcept
 	{
-		/* Check the entity in the rendering octree. The nodes only: the static entities are in the draw table (StaticDrawTable). */
+		/* Check the entity in the rendering octree, the nodes only. NOTE: The render lists do not read it: they select every
+		 * entity in the draw table (DrawTable). */
 		if ( entity->isRenderable() && entity->classUID() != StaticEntity::getClassUID() )
 		{
 			const Base::MutexLock lockGuard{m_renderingOctreeAccess};
 
-			/* An entity outside the octree's bounds is still drawn: the render lists query the octree first
-			 * (gatherRenderingCandidates()), and walk the overflow as it is. */
+			/* An entity outside the octree's bounds waits in the overflow. */
 			if ( m_renderingOctree != nullptr )
 			{
 				if ( m_renderingOctree->updateOrInsert(entity) )
@@ -751,8 +754,8 @@ namespace EmEn::Scenes
 					}
 				}
 
-				/* ⚠️ AFTER the rendering octree let it go: the frame in progress may have met it before. */
-				this->keepRemovedNode(node);
+				/* ⚠️ The frame in progress may point into its particles emitters. */
+				this->keepRemovedEntity(node);
 			}
 				return true;
 
