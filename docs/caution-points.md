@@ -7728,11 +7728,14 @@ next cycle, until as many accesses have finished as were announced at that momen
 thread that asks again and again would stop the simulation instead.
 Measured (`docs/rundb/2026-12-26-rtx-3070-ti-saturated-logic-thread-lock.md`, idle machine): before, a command unanswered after 12 s in 4 launches of 6, and
 one `SIGTERM` not served; after, 150 commands of 150 answered in 10 launches, the worst in 0.18 s, one cycle. macOS (Apple M6): 75 of 75, one cycle too, but the freeze was never seen there before the fix either
-(`docs/rundb/2026-12-26-apple-m6-saturated-logic-thread-lock.md`). Windows: not verified yet (item `saturated-logic-thread-starves-the-main-thread`).
+(`docs/rundb/2026-12-26-apple-m6-saturated-logic-thread-lock.md`). On Windows the application never stayed stuck, but one command
+per launch waited 0.46 to 1.40 s; after the fix, 0.27 s at worst (`docs/rundb/2026-12-26-rtx-3500-ada-saturated-logic-thread-lock.md`).
 ⚠️ An IDLE machine is the worst case, a busy one hides the defect (nothing over 4.9 s with four instances at once).
 ⚠️ A thread that releases a mutex and takes it again in a loop, without a wait between the two, shuts every other thread out of it. Ask
 the question for each new loop.
 
+⚠️ A faster simulation hides the defect too, it does not fix it (item `octree-refiling-saturates-the-logic-thread`).
+⚠️ To measure it: give each command a limit, end the instance by its PID and wait for its exit; an instance left behind spoils the next launch.
 ### macOS coalesces every non-real-time timed wait by 5 to 8 ms: the logic loop ran at 44 cycles/s (Oct 2026)
 
 `Core::logicsTask()` slept `sleep_for(period - work)`: every overshoot added to the cycle. On the Mac mini M6 (macOS 27),
@@ -7766,7 +7769,8 @@ constraint, 3 launches of 3 leave the fast cores; without it, none. How the kern
 "user interactive" (the fast cores, for a cycle of any duration); a small thread of the pacer, the metronome, takes the time constraint,
 computes nothing and wakes the logic thread at each absolute deadline. A late cycle does not wait. Linux and Windows: a plain `sleep_until`,
 no second thread. In the trial version of that run: 0.007 ms of deviation between two cycles on `city`, against 0.004 with the constraint on
-the logic thread and 0.763 with the class alone.
+the logic thread and 0.763 with the class alone. The code as written (run `2026-12-26-apple-m6-cycle-pacer.md`): 90 % on the fast cores and cycles of 151 ms
+instead of 850 with 10 000 balls, the same 0.007 ms, no drift in five minutes.
 ⚠️ A time constraint is for a thread whose work ALWAYS fits in its budget. A thread that may compute for longer takes a QoS class, and another
 one keeps the time for it.
 ⚠️ A thread that left the QoS classes cannot come back (`EPERM`, measured): choose once, at its start.

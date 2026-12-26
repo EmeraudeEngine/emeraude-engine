@@ -36,9 +36,12 @@ only wakes it at each deadline (`PlatformSpecific::CyclePacer`; mechanism in `do
 process when a time-constraint thread overran its budget*). Set aside: the QoS class alone (0.763 ms of deviation, 14.7 to 18.7 ms between two
 cycles).
 
-- [ ] The rendering thread takes the same constraint when a frame limit is set (`Core::renderingTask()`): measure a frame that overruns it.
-- [ ] Verify `CyclePacer` on macOS: `balls-of-steel` with 10 000 balls, the pace of `city`, the nine scenes, `game-logic` in Debug, a window, a
-  run of several minutes.
+Verified on macOS without a window (run `2026-12-26-apple-m6-cycle-pacer`): with 10 000 balls, 90 % on the fast cores and cycles of 151 ms instead of 850.
+
+- [ ] The rendering thread takes the same constraint when a frame limit is set (`Core::renderingTask()`). `terrain` with a limit of 60 stays on the
+  fast cores, but its frames wait for the GPU: a frame that COMPUTES for longer than its budget is still to be measured, and no scene of today has
+  one.
+- [ ] A run with a window.
 
 ## ⚠️ Traps
 
@@ -50,4 +53,5 @@ cycles).
 
 ## References
 
-- Items `octree-refiling-saturates-the-logic-thread` (why the simulation is saturated), `saturated-logic-thread-starves-the-main-thread`.
+- Item `octree-refiling-saturates-the-logic-thread` (why the simulation is saturated); `docs/caution-points.md` § *a saturated logic thread kept
+  the main thread out* (closed on the three OS).
