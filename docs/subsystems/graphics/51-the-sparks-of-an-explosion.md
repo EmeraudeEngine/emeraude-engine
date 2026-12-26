@@ -40,7 +40,11 @@ explosion, at any frame rate, held or replayed.
 
 Linux, RTX 3070 Ti, 2026-12-26, Release, validation layer loaded, 0 `VUID-`: by night on a beach (`basic-scenery`), a road, a facade and in the
 air (`city`), by day on a slope (`terrain`); held at eight ages and filmed at 60 images/s under the temporal anti-aliasing; amounts 0, 1 and 4; 5 and `nan` refused (run
-`2026-12-26-rtx-3070-ti-sparks-of-the-explosions`). NOT run yet: macOS, Windows, AMD; the cost on a machine at rest.
+`2026-12-26-rtx-3070-ti-sparks-of-the-explosions`).
+
+macOS (Apple M6) and Windows (RTX 3500 Ada), the same day: 16 pictures each, 0 `VUID-`, each spark at the same place as on Linux. **Cost on a machine at rest**:
+none to be seen on either, the pass with and without the sparks differs by less than two readings of the same case (runs `2026-12-26-apple-m6-sparks-of-the-explosions`,
+`2026-12-26-rtx-3500-ada-sparks-of-the-explosions`). NOT run: AMD; the cost on the RTX 3070 Ti at rest.
 
 ## Parity (Unreal Engine 5, Unity)
 
