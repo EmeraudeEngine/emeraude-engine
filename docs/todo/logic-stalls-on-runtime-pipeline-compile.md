@@ -121,6 +121,11 @@ pipelines on the render thread (15 on the Apple M6), without a picture meanwhile
 (Windows), 0.40 s on an RTX 3070 Ti (Linux). NVIDIA is not free either: "under 1 ms" above is its disk cache, for a known text.
 The GLSL is compiled aside and costs nothing. An author meets it at every save: the warm-up should serve this path as well, the former version staying on the screen until the new pipelines are ready.
 
+**The first lamp of a scene** (2026-12-26): `DeferredLightResolve::prepare()` creates its shared resources in the frame of the first punctual light it resolves:
+18 to 20 ms on an RTX 3070 Ti, 115 ms on the Apple M6 (caches empty), at the first explosion of a scene without a lamp. Decision 11 below covers it. The explosions'
+own pipelines are on the thread pool since then (`IndirectPostProcessEffect::updateReadiness()`, graphics doc 13-12 § 31): a first example of the contract.
+Runs `2026-12-26-rtx-3070-ti-first-explosion-built-in-the-background` and `2026-12-26-apple-m6-first-explosion-built-in-the-background`.
+
 ## Owner decisions (2026-12-20, asked by the macOS lane, each with its UE5 / Unity equivalent)
 
 1. **Variants: "Selon les lumières"** — the warm-up compiles only the passes of the light types the scene holds; a light

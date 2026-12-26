@@ -165,17 +165,6 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Returns the same explosion bursting in the air (Look::groundContact = 0), its light measured too.
-			 * @return const Component::BlastVolume::Preset &
-			 */
-			[[nodiscard]]
-			const Component::BlastVolume::Preset &
-			airBurst () const noexcept
-			{
-				return m_airBurst;
-			}
-
-			/**
 			 * @brief Writes a preset as the document of a file: what was tuned live is kept by saving this.
 			 * @param preset A reference to the preset.
 			 * @return Json::Value
@@ -198,7 +187,6 @@ namespace EmEn::Scenes
 			bool parse (const Json::Value & data) noexcept;
 
 			Component::BlastVolume::Preset m_preset;
-			Component::BlastVolume::Preset m_airBurst;
 	};
 }
 

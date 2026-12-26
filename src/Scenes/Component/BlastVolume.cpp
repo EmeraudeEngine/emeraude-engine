@@ -95,11 +95,45 @@ namespace EmEn::Scenes::Component
 				isWithin(look.groundContact, 0.0F, 1.0F);
 		}
 
-		/** @brief Returns the shape of a look. */
+		/** @brief How far behind a wall an explosion may show, in radii: what a wall which is not quite flat needs. */
+		constexpr auto DepthInWall{0.02F};
+
+		/** @brief How far from its foot a surface must still be there to count, in radii (Scene::surfaceNear()). */
+		constexpr auto SurfaceWidth{0.5F};
+
+		/**
+		 * @brief Returns a contact that can be given to an explosion, nothing otherwise (traced).
+		 * @param contact A reference to the contact.
+		 * @param name A reference to the name of the explosion.
+		 * @return std::optional< BlastVolume::Contact >
+		 */
+		[[nodiscard]]
+		std::optional< BlastVolume::Contact >
+		checkedContact (const std::optional< BlastVolume::Contact > & contact, const std::string & name) noexcept
+		{
+			if ( !contact.has_value() )
+			{
+				return std::nullopt;
+			}
+
+			/* A NaN is refused too. */
+			if ( const auto length = contact->normal.length(); length > 0.5F && std::isfinite(length) )
+			{
+				return BlastVolume::Contact{.normal = contact->normal / length, .isWall = contact->isWall};
+			}
+
+			TraceError{TracerTag} << "The surface of the explosion '" << name << "' is refused: its normal is not a direction. It bursts in the air.";
+
+			return std::nullopt;
+		}
+
+		/** @brief Returns the shape of a look against a surface; without one, in the air. */
 		[[nodiscard]]
 		BlastField::Shape
-		shapeOf (const BlastVolume::Look & look, float seed) noexcept
+		shapeOf (const BlastVolume::Look & look, const std::optional< BlastVolume::Contact > & contact, float seed) noexcept
 		{
+			const auto surface = contact.value_or(BlastVolume::Contact{});
+
 			return {
 				.violence = look.violence,
 				.jetCount = look.jetCount,
@@ -110,7 +144,10 @@ namespace EmEn::Scenes::Component
 				.smokeDuration = look.smokeDuration,
 				.mushroom = look.mushroom,
 				.dust = look.dust,
-				.groundContact = look.groundContact,
+				.groundContact = contact.has_value() ? look.groundContact : 0.0F,
+				.depth = surface.isWall ? DepthInWall : BlastField::Shape{}.depth,
+				/* A whole ball has no side. */
+				.normal = look.groundContact > 0.0F ? surface.normal : BlastField::Shape{}.normal,
 				.seed = seed
 			};
 		}
@@ -166,16 +203,23 @@ namespace EmEn::Scenes::Component
 	void
 	BlastVolume::Preset::measureLight () noexcept
 	{
-		const auto isBlackBody = ramp == nullptr;
+		lightCurve = lightCurveOf(*this, Contact{});
+		airLightCurve = lightCurveOf(*this, std::nullopt);
+	}
 
-		lightCurve = std::make_shared< const BlastField::LightCurve >(
-			shapeOf(look, 0.0F),
+	std::shared_ptr< const BlastField::LightCurve >
+	BlastVolume::lightCurveOf (const Preset & preset, const std::optional< Contact > & contact) noexcept
+	{
+		const auto isBlackBody = preset.ramp == nullptr;
+
+		return std::make_shared< const BlastField::LightCurve >(
+			shapeOf(preset.look, contact, 0.0F),
 			BlastField::Glow{
-				.contrast = emission.contrast,
-				.coldest = isBlackBody ? EmissionRamp::heatFromTemperature(emission.coldestTemperature) : 0.0F,
-				.hottest = isBlackBody ? EmissionRamp::heatFromTemperature(emission.hottestTemperature) : 1.0F
+				.contrast = preset.emission.contrast,
+				.coldest = isBlackBody ? EmissionRamp::heatFromTemperature(preset.emission.coldestTemperature) : 0.0F,
+				.hottest = isBlackBody ? EmissionRamp::heatFromTemperature(preset.emission.hottestTemperature) : 1.0F
 			},
-			rampOf(ramp.get())
+			rampOf(preset.ramp.get())
 		);
 	}
 
@@ -187,6 +231,7 @@ namespace EmEn::Scenes::Component
 
 	BlastVolume::BlastVolume (const std::string & componentName, const AbstractEntity & parentEntity, const Preset & preset, const Firing & firing) noexcept
 		: AbstractCombustionVolume{componentName, parentEntity, renderBoxOf(checkedRadius(preset.radius, componentName)), preset.emission},
+		m_contact{checkedContact(firing.contact, componentName)},
 		m_age{std::max(firing.age, std::chrono::milliseconds{0})},
 		m_radius{checkedRadius(preset.radius, componentName)},
 		m_seed{std::isfinite(firing.seed) ? std::fmod(firing.seed, SeedPeriod) : 0.0F}
@@ -199,7 +244,19 @@ namespace EmEn::Scenes::Component
 	std::shared_ptr< BlastVolume >
 	BlastVolume::build (AbstractEntity & entity, const std::string & name, const Preset & preset, const Firing & firing) noexcept
 	{
-		auto blast = entity.componentBuilder< BlastVolume >(name).build(preset, firing);
+		auto placed = firing;
+
+		if ( !placed.contact.has_value() && preset.look.groundContact > 0.0F && preset.radius > 0.0F )
+		{
+			if ( const auto surface = entity.parentScene().surfaceNear(entity.getWorldCoordinates().position(), preset.radius, preset.radius * SurfaceWidth); surface.has_value() )
+			{
+				placed.contact = Contact{.normal = surface->normal, .isWall = surface->entity != nullptr};
+
+				entity.setPosition(surface->point + (surface->normal * (BlastField::CentreHeight * preset.radius)), TransformSpace::World);
+			}
+		}
+
+		auto blast = entity.componentBuilder< BlastVolume >(name).build(preset, placed);
 
 		if ( blast == nullptr )
 		{
@@ -221,13 +278,16 @@ namespace EmEn::Scenes::Component
 	BlastVolume::Preset
 	BlastVolume::currentPreset () const noexcept
 	{
-		return {.radius = m_radius, .look = m_look, .emission = this->emission(), .ramp = this->ramp(), .lightCurve = m_lightCurve};
+		Preset preset{.radius = m_radius, .look = m_look, .emission = this->emission(), .ramp = this->ramp(), .lightCurve = nullptr, .airLightCurve = nullptr};
+		(m_contact.has_value() ? preset.lightCurve : preset.airLightCurve) = m_lightCurve;
+
+		return preset;
 	}
 
 	std::chrono::milliseconds
 	BlastVolume::durationOf (const Preset & preset) noexcept
 	{
-		return std::chrono::ceil< std::chrono::milliseconds >(toDuration(BlastField::duration(shapeOf(preset.look, 0.0F)), preset.radius));
+		return std::chrono::ceil< std::chrono::milliseconds >(toDuration(BlastField::duration(shapeOf(preset.look, std::nullopt, 0.0F)), preset.radius));
 	}
 
 	bool
@@ -255,9 +315,9 @@ namespace EmEn::Scenes::Component
 		this->setRamp(preset.ramp);
 
 		/* Measured ahead, for these very values. */
-		if ( hasLook && hasEmission && preset.lightCurve != nullptr )
+		if ( const auto & lightCurve = m_contact.has_value() ? preset.lightCurve : preset.airLightCurve; hasLook && hasEmission && lightCurve != nullptr )
 		{
-			m_lightCurve = preset.lightCurve;
+			m_lightCurve = lightCurve;
 			m_measuredRamp = this->loadedRamp();
 			m_measuredRevision = this->emissionRevision();
 			m_isMeasured = m_measuredRamp == preset.ramp;
@@ -294,6 +354,12 @@ namespace EmEn::Scenes::Component
 		m_hasStarted = false;
 	}
 
+	BlastField::Shape
+	BlastVolume::shape () const noexcept
+	{
+		return shapeOf(m_look, m_contact, m_seed);
+	}
+
 	void
 	BlastVolume::refreshLightCurve () noexcept
 	{
@@ -304,10 +370,7 @@ namespace EmEn::Scenes::Component
 			return;
 		}
 
-		Preset measured{.radius = m_radius, .look = m_look, .emission = this->emission(), .ramp = ramp, .lightCurve = nullptr};
-		measured.measureLight();
-
-		m_lightCurve = measured.lightCurve;
+		m_lightCurve = lightCurveOf({.radius = m_radius, .look = m_look, .emission = this->emission(), .ramp = ramp, .lightCurve = nullptr, .airLightCurve = nullptr}, m_contact);
 		m_measuredRamp = ramp;
 		m_measuredRevision = this->emissionRevision();
 		m_isMeasured = true;
@@ -334,7 +397,7 @@ namespace EmEn::Scenes::Component
 
 		m_age = std::max(time - m_start, std::chrono::nanoseconds{0});
 
-		const auto lifetime = toDuration(BlastField::duration(shapeOf(m_look, m_seed)), radius);
+		const auto lifetime = toDuration(BlastField::duration(this->shape()), radius);
 
 		if ( m_age < lifetime )
 		{
@@ -379,7 +442,7 @@ namespace EmEn::Scenes::Component
 		}
 
 		const auto naturalAge = std::chrono::duration< float >(m_age).count() / BlastField::naturalTime(radius);
-		const auto light = m_lightCurve->at(naturalAge) * BlastField::momentAt(shapeOf(m_look, m_seed), naturalAge).flash;
+		const auto light = m_lightCurve->at(naturalAge) * BlastField::momentAt(this->shape(), naturalAge).flash;
 
 		this->driveLight((light[X] * 0.2126F) + (light[Y] * 0.7152F) + (light[Z] * 0.0722F), light);
 	}
@@ -388,7 +451,7 @@ namespace EmEn::Scenes::Component
 	BlastVolume::publishStateForRendering (uint32_t writeStateIndex) noexcept
 	{
 		*std::next(m_renderStates.begin(), static_cast< std::ptrdiff_t >(writeStateIndex)) = RenderState{
-			.shape = shapeOf(m_look, m_seed),
+			.shape = this->shape(),
 			.smokeColor = m_look.smokeColor,
 			.dustColor = m_look.dustColor,
 			.ramp = m_measuredRamp,

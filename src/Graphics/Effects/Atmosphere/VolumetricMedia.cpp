@@ -867,8 +867,8 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 				stepLength = min(stepLength, flameStep * max(floor(empty / flameStep), 1.0));
 
 				vec3 ambient = mix(around.ground, around.sky, clamp(box.y * 0.5 + 0.5, 0.0, 1.0));
-				/* From the centre of the fire: an explosion is upright. */
-				vec3 fromFire = samplePosition - volume.centerAndExtinction.xyz + vec3(0.0, (blast.ball.w - blast.ball.y) * blast.ball.z, 0.0);
+				/* From the centre of the fire. */
+				vec3 fromFire = samplePosition - volume.centerAndExtinction.xyz + (blast.middle.xyz - blast.centre.xyz) * blast.ball.z;
 				float fromFireSquared = dot(fromFire, fromFire);
 
 				if ( soot.density > 0.0 )
@@ -889,7 +889,7 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 					density += soot.dust;
 					sigmaT += dustSigmaT;
 					/* The fire lights it as a point, no nearer than a third of the ball. */
-					source += dustSigmaT * blast.dustColor.rgb * (ambient + sunOnSmoke(around.sun, vec3(0.0, 1.0, 0.0), samplePosition, t * viewDepthPerMetre) + blast.light.rgb / (4.0 * EmPi * (fromFireSquared + 0.1 * blast.ball.z * blast.ball.z)));
+					source += dustSigmaT * blast.dustColor.rgb * (ambient + sunOnSmoke(around.sun, blast.normal.xyz, samplePosition, t * viewDepthPerMetre) + blast.light.rgb / (4.0 * EmPi * (fromFireSquared + 0.1 * blast.ball.z * blast.ball.z)));
 				}
 
 				continue;
@@ -1405,16 +1405,17 @@ void main()
 		return boxesMeetAlong< 0 >(first, second) && boxesMeetAlong< 1 >(first, second) && boxesMeetAlong< 2 >(first, second);
 	}
 
-	/** @brief The box of an explosion at a moment, upright. Lengths in radii, heights from the ground. */
+	/** @brief The box of an explosion at a moment, along the axes of the world. Lengths in radii, from the point of the surface it bursts
+	 * against. */
 	struct BlastBox
 	{
 		Base::Math::Vector< 3, float > halfExtents;
-		float middle{0.0F};
+		Base::Math::Vector< 3, float > middle;
 	};
 
 	/**
 	 * @brief Returns the smallest box the ball of an explosion, its jets and its dust fit in at a moment.
-	 * @param shape A reference to the shape of the explosion. Grounded, it shows nothing under the ground.
+	 * @param shape A reference to the shape of the explosion: it shows nothing far behind its surface.
 	 * @param moment A reference to its state at that moment.
 	 * @return BlastBox
 	 */
@@ -1422,12 +1423,52 @@ void main()
 	BlastBox
 	blastBoxOf (const Graphics::BlastField::Shape & shape, const Graphics::BlastField::Moment & moment) noexcept
 	{
-		const auto reach = Graphics::BlastField::reachOf(moment);
-		const auto across = std::max(reach, Graphics::BlastField::dustReachOf(moment));
-		const auto top = moment.height + reach;
-		const auto bottom = shape.groundContact > 0.5F ? std::max(moment.height - reach, -0.5F) : moment.height - reach;
+		using namespace Base::Math;
 
-		return {.halfExtents = {across, 0.5F * (top - bottom), across}, .middle = 0.5F * (top + bottom)};
+		const auto reach = Graphics::BlastField::reachOf(moment);
+		const auto dustReach = Graphics::BlastField::dustReachOf(moment);
+		/* ⚠️ What the ring reaches over its surface: emBlastDust(). */
+		const auto dustHeight = dustReach > 0.0F ? 2.53F * moment.ringWidth : 0.0F;
+
+		/* The ball and its jets, then the disc of the dust. */
+		const auto extentAlong = [&] (float centre, float normal) {
+			const auto dust = (dustReach * std::sqrt(std::max(1.0F - (normal * normal), 0.0F))) + (dustHeight * std::abs(normal));
+
+			return Vector< 2, float >{std::min(centre - reach, -dust), std::max(centre + reach, dust)};
+		};
+
+		auto alongX = extentAlong(moment.centre[X], shape.normal[X]);
+		auto alongY = extentAlong(moment.centre[Y], shape.normal[Y]);
+		auto alongZ = extentAlong(moment.centre[Z], shape.normal[Z]);
+
+		/* Cut by the surface: along an axis, a point in front of it lies no lower than where the two others help the most. */
+		const auto depth = Graphics::BlastField::depthOf(shape);
+		const auto helpX = std::max(shape.normal[X] * alongX[X], shape.normal[X] * alongX[Y]);
+		const auto helpY = std::max(shape.normal[Y] * alongY[X], shape.normal[Y] * alongY[Y]);
+		const auto helpZ = std::max(shape.normal[Z] * alongZ[X], shape.normal[Z] * alongZ[Y]);
+
+		const auto cut = [depth] (Vector< 2, float > & extent, float normal, float help) {
+			/* Nearly along the surface: it cuts nothing. */
+			constexpr auto LeastNormal{0.05F};
+
+			if ( normal > LeastNormal )
+			{
+				extent[X] = std::clamp((-depth - help) / normal, extent[X], extent[Y]);
+			}
+			else if ( normal < -LeastNormal )
+			{
+				extent[Y] = std::clamp((-depth - help) / normal, extent[X], extent[Y]);
+			}
+		};
+
+		cut(alongX, shape.normal[X], helpY + helpZ);
+		cut(alongY, shape.normal[Y], helpX + helpZ);
+		cut(alongZ, shape.normal[Z], helpX + helpY);
+
+		return {
+			.halfExtents = Vector< 3, float >{alongX[Y] - alongX[X], alongY[Y] - alongY[X], alongZ[Y] - alongZ[X]} * 0.5F,
+			.middle = Vector< 3, float >{alongX[Y] + alongX[X], alongY[Y] + alongY[X], alongZ[Y] + alongZ[X]} * 0.5F
+		};
 	}
 
 	/**
@@ -2393,7 +2434,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 			const auto box = blastBoxOf(state.shape, moment);
 			const auto worldHalfExtents = box.halfExtents * radius;
-			const auto centre = frame.position() + Vector< 3, float >{0.0F, (box.middle - BlastField::CentreHeight) * radius, 0.0F};
+			/* The entity stands off the surface: the ball is there once it has burst. */
+			const auto centre = frame.position() + ((box.middle - (state.shape.normal * BlastField::CentreHeight)) * radius);
 			const auto toCentre = centre - selection.viewPosition;
 			const auto slot = nearest.take(toCentre, worldHalfExtents, selection.relativeFrustum);
 
@@ -2419,11 +2461,13 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			gpuVolume.albedo = {state.smokeColor.red(), state.smokeColor.green(), state.smokeColor.blue(), 0.0F};
 
 			auto & gpuBlast = blocks.blasts[*slot];
-			gpuBlast.ball = {moment.radius, moment.height, radius, box.middle};
+			gpuBlast.ball = {moment.radius, state.shape.groundContact, radius, BlastField::depthOf(state.shape)};
+			gpuBlast.centre = {moment.centre[X], moment.centre[Y], moment.centre[Z], state.shape.seed};
+			gpuBlast.middle = {box.middle[X], box.middle[Y], box.middle[Z], 0.0F};
+			gpuBlast.normal = {state.shape.normal[X], state.shape.normal[Y], state.shape.normal[Z], 0.0F};
 			gpuBlast.motion = {moment.roll, moment.stem, moment.drift, moment.erosion};
 			gpuBlast.fire = {moment.heat, moment.jets, state.shape.jetCount, moment.streaks};
 			gpuBlast.ring = {moment.ringRadius, moment.ringWidth, moment.dust, DustOpticalThickness / radius};
-			gpuBlast.shape = {state.shape.seed, state.shape.groundContact, moment.origin, 0.0F};
 			gpuBlast.dustColor = {state.dustColor.red(), state.dustColor.green(), state.dustColor.blue(), 0.0F};
 			gpuBlast.light = {intensity[X], intensity[Y], intensity[Z], 0.0F};
 

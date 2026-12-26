@@ -163,7 +163,8 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 >
 > `BlastVolume` (2026-12-25) is an **explosion centred on its entity**, over the same `AbstractCombustionVolume`. It bursts at its first logic
 > tick and asks for its own removal once over (`shouldBeRemoved()`), unless it repeats or is held; the entity stays, it is the caller's.
-> On the ground the entity stands `Preset::heightAboveGround()` over it. It stays upright whatever the entity's orientation. ⚠️ Before a
+> `build()` finds the surface it bursts against by itself (`Scene::surfaceNear()`, doc 27: the ground, a wall, a slope, a ceiling), and moves the
+> entity off it, to the centre of the ball; the orientation of the entity changes nothing. ⚠️ Before a
 > fight call `Scene::expectCombustion()`, and build from a LOADED `BlastPresetResource`: else the first explosion pays for its pass and
 > for its light (about 25 ms) in the middle of the action. Announced by `BlastVolumeCreated` / `BlastVolumeDestroyed`. Graphics doc 50.
 >

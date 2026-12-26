@@ -893,7 +893,8 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Generates an explosion at the cursor, with the light it gives: a NON-COLLIDABLE entity carrying a
 			 * Component::BlastVolume and its companion Component::PointLight. It bursts at the next logic tick.
-			 * @note The cursor is the ground under the explosion, or its centre for a burst in the air (Look::groundContact).
+			 * @note The cursor is where the charge goes off: the explosion finds the surface it is next to by itself, and bursts against it
+			 * (Component::BlastVolume::build()). ⚠️ Among what the scene holds at this call: a ground or a wall still loading is not found.
 			 * @note Once over, the explosion leaves the entity by itself; the entity is the caller's to destroy.
 			 * @note Before a fight, Scene::expectCombustion() builds what draws it, and a preset from the `BlastPresets` store has its light
 			 * measured already: the first one is drawn from its first instant, without a hitch.
@@ -922,7 +923,6 @@ namespace EmEn::Scenes
 
 				/* BEFORE the component is linked: see generateCloud(). */
 				entity->setCollidable(false);
-				entity->moveY(preset.heightAboveGround(), Base::Math::TransformSpace::World);
 
 				auto component = Component::BlastVolume::build(*entity, entityName, preset, firing);
 

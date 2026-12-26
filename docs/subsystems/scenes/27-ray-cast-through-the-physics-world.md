@@ -51,6 +51,28 @@ inside the step (a handler run under it) it is refused with an `[Error]` — the
 thread, the call would wait for itself. The step's own events (`NodeCollision`, the characters' `Landed` / `Struck`)
 are emitted after it: a ray may be cast from them.
 
+### The nearest surface around a point — `Scene::surfaceNear()` (2026-12-26)
+
+`Scene::surfaceNear(point, reach, width)` returns the nearest WIDE surface around a point, as a `Scene::Surface` — the entity (null for the
+ground), its point nearest to the one asked, its unit normal toward it — or nothing. It is what an explosion bursts against
+(`Component::BlastVolume::build()`, graphics doc 50): a caller has no wall to name, nor a direction to give.
+
+- **26 rays** leave the point toward the faces, the edges and the corners of a cube; each starts 6 % of the reach BEHIND it, so that a point
+  lying on the surface itself, or a little inside, still meets it. The candidates are gathered once for all of them. Each face met counts by the
+  distance of its PLANE, the nearest first.
+- **Wide enough**: around the foot of the perpendicular, eight more rays at `width`; three at least must meet a surface turned the same way (within
+  37°), no farther than 0.4 `width` from the plane. A pole or a crate is refused, the edge of a wall is not. The normal is the mean of what they
+  met: the general slope of an uneven ground.
+- **Only what does not move** (`hasMovableAbility()` false) and the ground: a car or a barrel is no surface.
+- The rules of `castRay()` for the rest: the same shapes, the same thread, the same refusal inside the physics step.
+- ⚠️ In a corner, ONE surface is returned, the nearest: at the foot of a wall, the ground or the wall.
+
+- Cost (2026-12-26, RTX 3070 Ti machine, Release, not at rest): 0.07 ms in the middle of projet-alpha's `city`, 0.18 at most over 11 places; 0.01
+  to 0.05 in a room. Once per explosion.
+
+⚠️ It leans on the normal of a box, and that normal was wrong for every ray (a tower's wall answered "down"): corrected in emeraude-base the
+same day (its `18-math-space3d-casts.md`). Whatever places an impact with `RayHit::normal` gains from it.
+
 ### Not done
 
 - No filter but `ignored` (no layer, no "bodies only").

@@ -91,6 +91,20 @@ namespace EmEn::Graphics
 			return (light[X] * 0.2126F) + (light[Y] * 0.7152F) + (light[Z] * 0.0722F);
 		}
 
+		/**
+		 * @brief Returns the way the heat carries the ball: up, along the surface where it hangs over (a ceiling keeps the ball under it).
+		 * @param shape A reference to the shape.
+		 * @return Vector< 3, float > A unit vector, or shorter under a surface.
+		 */
+		[[nodiscard]]
+		Vector< 3, float >
+		climbOf (const BlastField::Shape & shape) noexcept
+		{
+			const Vector< 3, float > upward{0.0F, 1.0F, 0.0F};
+
+			return upward - (shape.normal * (std::min(shape.normal[Y], 0.0F) * shape.groundContact));
+		}
+
 		/** @brief Returns the middle of a step, in [-1, 1]. */
 		[[nodiscard]]
 		float
@@ -123,17 +137,17 @@ namespace EmEn::Graphics
 			{
 				for ( size_t y = 0; y < Grid.height; ++y )
 				{
-					const auto height = moment.height + (middleOf(y, Grid.height) * half);
-
 					for ( size_t x = 0; x < Grid.width; ++x, ++point )
 					{
-						/* The ground hides what is under it. */
-						if ( height < 0.0F && shape.groundContact > 0.5F )
+						const auto place = moment.centre + (Vector< 3, float >{middleOf(x, Grid.width), middleOf(y, Grid.height), middleOf(z, Grid.depth)} * half);
+
+						/* The surface hides what is behind it. */
+						if ( shape.groundContact > 0.5F && Vector< 3, float >::dotProduct(place, shape.normal) < 0.0F )
 						{
 							continue;
 						}
 
-						const auto field = BlastField::sample({middleOf(x, Grid.width) * half, height, middleOf(z, Grid.depth) * half}, shape, moment);
+						const auto field = BlastField::sample(place, shape, moment);
 
 						if ( field.density > 0.0F )
 						{
@@ -224,8 +238,7 @@ namespace EmEn::Graphics
 
 		Moment moment;
 		moment.radius = 0.12F + (0.80F * burst) + (0.34F * approach(age / 0.55F));
-		moment.height = (CentreHeight * (1.0F - contact)) + ((0.34F + (0.24F * burst)) * contact) + rise;
-		moment.origin = moment.height * (1.0F - (0.90F * contact));
+		moment.centre = (shape.normal * ((CentreHeight * (1.0F - contact)) + ((0.34F + (0.24F * burst)) * contact))) + (climbOf(shape) * rise);
 		moment.roll = 1.25F * shape.mushroom * approach(1.3F * age * age);
 		moment.heat = exponential(-power(age / (0.60F * shape.fireDuration), 1.2F));
 		moment.flash = 1.0F + (shape.flash * exponential(-age * shape.violence / 0.022F));
@@ -266,9 +279,18 @@ namespace EmEn::Graphics
 			return {};
 		}
 
-		const auto across = std::sqrt((point[X] * point[X]) + (point[Z] * point[Z]));
-		const auto above = point[Y] - moment.height;
-		const auto distance = std::sqrt((across * across) + (above * above * (above < 0.0F ? 1.05F + (0.30F * shape.groundContact) : 1.05F))) / moment.radius;
+		if ( Vector< 3, float >::dotProduct(point, shape.normal) < -depthOf(shape) )
+		{
+			return {};
+		}
+
+		/* From the centre: upright for what the heat does, along the normal for what the surface does. The side which faces the surface is
+		 * flattened. */
+		const auto fromCentre = point - moment.centre;
+		const auto across = std::sqrt((fromCentre[X] * fromCentre[X]) + (fromCentre[Z] * fromCentre[Z]));
+		const auto above = fromCentre[Y];
+		const auto pressed = std::min(Vector< 3, float >::dotProduct(fromCentre, shape.normal), 0.0F);
+		const auto distance = std::sqrt((across * across) + (1.05F * above * above) + (0.30F * shape.groundContact * pressed * pressed)) / moment.radius;
 
 		if ( distance > LobeReach * (1.0F + (JetReach * moment.jets)) )
 		{
@@ -276,23 +298,26 @@ namespace EmEn::Graphics
 		}
 
 		/* 1. The jets: the direction from the charge decides how far the fire is thrown. */
-		const Vector< 3, float > fromCharge{point[X], point[Y] - moment.origin, point[Z]};
+		const auto fromCharge = point - chargeOf(shape, moment);
 		const auto direction = fromCharge / std::max(fromCharge.length(), 1.0e-4F);
 		const Vector< 3, float > turn{shape.seed * 1.7F, shape.seed * 0.9F, shape.seed * 2.3F};
 		const auto wideJets = FlameField::noiseAt((direction * (0.62F * shape.jetCount)) + turn)[0];
 		const auto fineJets = FlameField::noiseAt((direction * (1.55F * shape.jetCount)) + turn)[1];
 		const auto thrown = (power(std::clamp((wideJets - 0.48F) / 0.36F, 0.0F, 1.0F), 1.4F) * 0.75F) + (power(std::clamp((fineJets - 0.56F) / 0.32F, 0.0F, 1.0F), 1.6F) * 0.85F);
-		const auto upward = 1.0F - (shape.groundContact * (1.0F - smoothStep(-0.35F, 0.15F, direction[Y])));
+		const auto upward = 1.0F - (shape.groundContact * (1.0F - smoothStep(-0.35F, 0.15F, Vector< 3, float >::dotProduct(direction, shape.normal))));
 		const auto ball = distance / (1.0F + (moment.jets * std::min(JetReach, 1.25F * approach(thrown)) * upward));
 
-		/* 2. The foot of smoke, joined to the ball. */
+		/* 2. The foot of smoke, from the surface to the ball, joined to it. */
 		auto foot = 9.0F;
 
-		if ( point[Y] < moment.height )
-		{
-			const auto width = ((0.30F + (0.12F * sine((point[Y] * 2.1F) + 1.0F))) * (0.55F + (0.45F * moment.radius))) + (0.12F * (1.0F - smoothStep(0.0F, 0.5F, point[Y])));
+		const auto stemLength = moment.centre.length();
+		const auto stemAxis = moment.centre / std::max(stemLength, 1.0e-4F);
 
-			foot = (across / std::max(width, 0.05F) * 0.8F) + ((1.0F - moment.stem) * 2.0F) + (3.0F * (1.0F - smoothStep(-0.5F, -0.1F, point[Y])));
+		if ( const auto along = Vector< 3, float >::dotProduct(point, stemAxis); along < stemLength )
+		{
+			const auto width = ((0.30F + (0.12F * sine((along * 2.1F) + 1.0F))) * (0.55F + (0.45F * moment.radius))) + (0.12F * (1.0F - smoothStep(0.0F, 0.5F, along)));
+
+			foot = ((point - (stemAxis * along)).length() / std::max(width, 0.05F) * 0.8F) + ((1.0F - moment.stem) * 2.0F) + (3.0F * (1.0F - smoothStep(-0.5F, -0.1F, along)));
 		}
 
 		constexpr auto Blend{0.25F};
@@ -316,9 +341,9 @@ namespace EmEn::Graphics
 		const auto rolledAbove = (fromCore * sinAngle) + (aboveCore * cosAngle);
 		const auto scale = rolledAcross / (std::max(across, 1.0e-4F) * moment.radius);
 		const Vector< 3, float > rolled{
-			(point[X] * scale) + (shape.seed * 1.31F),
+			(fromCentre[X] * scale) + (shape.seed * 1.31F),
 			(rolledAbove / moment.radius) + (shape.seed * 2.17F) - moment.drift,
-			(point[Z] * scale) + (shape.seed * 0.73F)
+			(fromCentre[Z] * scale) + (shape.seed * 0.73F)
 		};
 
 		/* 4. The billows. */

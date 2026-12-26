@@ -45,6 +45,7 @@
 #include <span>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1213,6 +1214,252 @@ namespace EmEn::Scenes
 
 				/* NOTE: Non-owning: the stretch of the cast that runs the visit. */
 				RayStretch * m_stretch;
+		};
+
+		/**
+		 * @brief Returns what a ray meets first (Scene::castRay()).
+		 * @note Stretch by stretch — a whole number of them, each from its own start (nothing is accumulated): the first one that meets
+		 * something ends the ray.
+		 * @param groundLevel The ground of the scene, or null.
+		 * @param candidates The entities the whole ray may meet.
+		 * @param origin A reference to where the ray starts, in world space.
+		 * @param unit A reference to its unit direction.
+		 * @param reach How far it is followed, in metres (> 0).
+		 * @return std::optional< Scene::RayHit >
+		 */
+		[[nodiscard]]
+		std::optional< Scene::RayHit >
+		firstMet (const GroundLevelInterface * groundLevel, const std::vector< RayCandidate > & candidates, const Vector< 3, float > & origin, const Vector< 3, float > & unit, float reach) noexcept
+		{
+			const auto stretches = static_cast< uint32_t >(std::ceil(reach / RayStretchLength));
+
+			for ( uint32_t index = 0; index < stretches; ++index )
+			{
+				const auto done = static_cast< float >(index) * RayStretchLength;
+
+				RayStretch stretch{origin + (unit * done), unit, std::min(RayStretchLength, reach - done)};
+
+				if ( groundLevel != nullptr )
+				{
+					RayGroundVisitor visitor{stretch};
+					static_cast< void >(groundLevel->visitTriangles(stretch.region(), visitor));
+				}
+
+				for ( const auto & candidate : candidates )
+				{
+					stretch.meet(candidate);
+				}
+
+				if ( stretch.hasMet() )
+				{
+					auto met = stretch.met();
+					met.distance += done;
+
+					return met;
+				}
+			}
+
+			return std::nullopt;
+		}
+
+		/**
+		 * @brief Gathers what does not move and may be met in a box: the collidable entities with a collision model.
+		 * @pre The physics octree's lock is held.
+		 * @param octree A reference to the physics octree.
+		 * @param region A reference to the box.
+		 * @return std::vector< RayCandidate >
+		 */
+		[[nodiscard]]
+		std::vector< RayCandidate >
+		restingCandidates (const OctreeSector< AbstractEntity, true > & octree, const Space3D::AACuboid< float > & region) noexcept
+		{
+			std::vector< RayCandidate > candidates;
+
+			octree.forTouchedSector(region, [&candidates, &region] (const OctreeSector< AbstractEntity, true > & sector) {
+				for ( const auto & entity : sector.elements() )
+				{
+					if ( entity->hasMovableAbility() || !entity->hasCollisionModel() || !entity->isCollidable() )
+					{
+						continue;
+					}
+
+					const auto frame = entity->getWorldCoordinates();
+					const auto bounds = entity->collisionModel()->getAABB(frame);
+
+					if ( boxesOverlap(region, bounds, 0.0F) )
+					{
+						candidates.push_back({.entity = entity, .frame = frame, .bounds = bounds});
+					}
+				}
+			});
+
+			return candidates;
+		}
+
+		/** @brief The search of Scene::surfaceNear(). */
+		class SurfaceSearch final
+		{
+			public:
+
+				/**
+				 * @brief Constructs a search.
+				 * @param groundLevel The ground of the scene, or null.
+				 * @param candidates A reference to what may carry the surface; it outlives the search.
+				 * @param reach How far the surface may be, in metres.
+				 * @param point A reference to the point.
+				 * @param width How far from its nearest point it must still be there, in metres.
+				 */
+				SurfaceSearch (const GroundLevelInterface * groundLevel, const std::vector< RayCandidate > & candidates, float reach, const Vector< 3, float > & point, float width) noexcept
+					: m_groundLevel{groundLevel},
+					m_candidates{&candidates},
+					m_point{point},
+					m_reach{reach},
+					m_width{width}
+				{
+
+				}
+
+				/** @brief Returns the nearest surface wide enough, if any. */
+				[[nodiscard]]
+				std::optional< Scene::Surface >
+				nearest () const noexcept
+				{
+					auto faces = this->facesAround();
+
+					std::ranges::sort(faces, {}, &Face::distance);
+
+					const Face * refused = nullptr;
+
+					for ( const auto & face : faces )
+					{
+						/* The next ray on the face just refused. */
+						if ( refused != nullptr && Vector< 3, float >::dotProduct(refused->normal, face.normal) > 0.999F && face.distance - refused->distance < 0.01F * m_width )
+						{
+							continue;
+						}
+
+						if ( auto surface = this->widened(face); surface.has_value() )
+						{
+							return surface;
+						}
+
+						refused = &face;
+					}
+
+					return std::nullopt;
+				}
+
+			private:
+
+				/** @brief A face met by one of the rays, as a plane. */
+				struct Face
+				{
+					std::shared_ptr< AbstractEntity > entity;
+					Vector< 3, float > normal;
+					/** @brief How far the point stands from the plane. */
+					float distance{0.0F};
+				};
+
+				/** @brief How far behind the point a ray starts, over the reach: the point may lie on the very surface it met. */
+				static constexpr float Margin{0.06F};
+
+				/** @brief Casts the rays around the point: the sides, the edges and the corners of a cube. */
+				[[nodiscard]]
+				std::vector< Face >
+				facesAround () const noexcept
+				{
+					constexpr std::array< float, 3 > Steps{-1.0F, 0.0F, 1.0F};
+
+					const auto margin = m_reach * Margin;
+
+					std::vector< Face > faces;
+					faces.reserve(26);
+
+					for ( const auto x : Steps )
+					{
+						for ( const auto y : Steps )
+						{
+							for ( const auto z : Steps )
+							{
+								const Vector< 3, float > direction{x, y, z};
+								const auto length = direction.length();
+
+								/* The middle of the cube. */
+								if ( length < 0.5F )
+								{
+									continue;
+								}
+
+								const auto unit = direction / length;
+								const auto met = firstMet(m_groundLevel, *m_candidates, m_point - (unit * margin), unit, (m_reach * length) + margin);
+
+								if ( !met.has_value() )
+								{
+									continue;
+								}
+
+								const auto distance = Vector< 3, float >::dotProduct(m_point - met->point, met->normal);
+
+								if ( distance >= -margin && distance <= m_reach )
+								{
+									faces.push_back({.entity = met->entity, .normal = met->normal, .distance = distance});
+								}
+							}
+						}
+					}
+
+					return faces;
+				}
+
+				/** @brief Returns the surface a face belongs to, its normal averaged, when it is wide enough. */
+				[[nodiscard]]
+				std::optional< Scene::Surface >
+				widened (const Face & face) const noexcept
+				{
+					/* Among eight points around. */
+					constexpr uint32_t LeastPoints{3};
+					constexpr auto Diagonal{0.70710678F};
+					constexpr std::array< std::array< float, 2 >, 8 > Around{{
+						{1.0F, 0.0F}, {Diagonal, Diagonal}, {0.0F, 1.0F}, {-Diagonal, Diagonal}, {-1.0F, 0.0F}, {-Diagonal, -Diagonal}, {0.0F, -1.0F}, {Diagonal, -Diagonal}
+					}};
+					/* How far from the plane a point of the same surface may lie, over the width, and how far it may turn. */
+					constexpr auto Relief{0.4F};
+					constexpr auto LeastFacing{0.8F};
+
+					const auto & normal = face.normal;
+					const auto foot = m_point - (normal * face.distance);
+					const auto tangent = Vector< 3, float >::crossProduct(normal, std::abs(normal[Y]) < 0.9F ? Vector< 3, float >{0.0F, 1.0F, 0.0F} : Vector< 3, float >{1.0F, 0.0F, 0.0F}).normalized();
+					const auto other = Vector< 3, float >::crossProduct(normal, tangent);
+					const auto relief = m_width * Relief;
+
+					auto sum = normal;
+					uint32_t points = 0;
+
+					for ( const auto & [first, second] : Around )
+					{
+						const auto start = foot + (((tangent * first) + (other * second)) * m_width) + (normal * relief);
+
+						if ( const auto met = firstMet(m_groundLevel, *m_candidates, start, -normal, 2.0F * relief); met.has_value() && Vector< 3, float >::dotProduct(met->normal, normal) > LeastFacing )
+						{
+							sum += met->normal;
+							++points;
+						}
+					}
+
+					if ( points < LeastPoints )
+					{
+						return std::nullopt;
+					}
+
+					return Scene::Surface{.entity = face.entity, .point = foot, .normal = sum.normalized()};
+				}
+
+				/* NOTE: Non-owning: the scene of the search, and its caller's list. */
+				const GroundLevelInterface * m_groundLevel;
+				const std::vector< RayCandidate > * m_candidates;
+				Vector< 3, float > m_point;
+				float m_reach;
+				float m_width;
 		};
 	}
 
@@ -2882,36 +3129,33 @@ namespace EmEn::Scenes
 		/* The entities the WHOLE ray may meet, gathered once. */
 		const auto candidates = m_physicsOctree != nullptr ? rayCandidates(*m_physicsOctree, rayBox(origin, origin + (unit * reach)), ignored) : std::vector< RayCandidate >{};
 
-		/* Stretch by stretch — a whole number of them, each from its own start (nothing is accumulated): the first one
-		 * that meets something ends the ray. */
-		const auto stretches = static_cast< uint32_t >(std::ceil(reach / RayStretchLength));
+		return firstMet(m_groundLevel.get(), candidates, origin, unit, reach);
+	}
 
-		for ( uint32_t index = 0; index < stretches; ++index )
+	std::optional< Scene::Surface >
+	Scene::surfaceNear (const Vector< 3, float > & point, float reach, float width) const noexcept
+	{
+		/* A trust boundary, as castRay(). */
+		if ( !std::isfinite(point[X]) || !std::isfinite(point[Y]) || !std::isfinite(point[Z]) || !(reach > 0.0F) || !std::isfinite(reach) || !(width > 0.0F) || !std::isfinite(width) )
 		{
-			const auto done = static_cast< float >(index) * RayStretchLength;
-
-			RayStretch stretch{origin + (unit * done), unit, std::min(RayStretchLength, reach - done)};
-
-			if ( m_groundLevel != nullptr )
-			{
-				RayGroundVisitor visitor{stretch};
-				static_cast< void >(m_groundLevel->visitTriangles(stretch.region(), visitor));
-			}
-
-			for ( const auto & candidate : candidates )
-			{
-				stretch.meet(candidate);
-			}
-
-			if ( stretch.hasMet() )
-			{
-				auto met = stretch.met();
-				met.distance += done;
-
-				return met;
-			}
+			return std::nullopt;
 		}
 
-		return std::nullopt;
+		if ( m_physicsStepThread.load(std::memory_order_relaxed) == std::this_thread::get_id() )
+		{
+			TraceError{ClassId} << "surfaceNear() called from inside the physics step: refused (call it from the step's events, emitted after it) !";
+
+			return std::nullopt;
+		}
+
+		const Base::MutexLock lock{m_physicsOctreeAccess};
+
+		const auto cutReach = std::min(reach, MaxRayDistance);
+		/* The rays of the corners go the farthest, and the points around the foot stand one width away from it. */
+		const auto half = (cutReach * 1.1F) + (2.0F * width);
+		const Vector< 3, float > reachOfBox{half, half, half};
+		const auto candidates = m_physicsOctree != nullptr ? restingCandidates(*m_physicsOctree, Space3D::AACuboid< float >{point + reachOfBox, point - reachOfBox}) : std::vector< RayCandidate >{};
+
+		return SurfaceSearch{m_groundLevel.get(), candidates, cutReach, point, width}.nearest();
 	}
 }

@@ -223,7 +223,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				std::array< BlastBlock, MaxCombustions > blasts{};
 			};
 
-			static_assert(sizeof(FrameBlock) == 64 + (7 * 16) + ((MaxMediumVolumes + MaxCombustions) * 112), "FrameBlock must match the GLSL std140 block !");
+			static_assert(sizeof(FrameBlock) == 64 + (7 * 16) + (MaxMediumVolumes * 112) + (MaxCombustions * 144), "FrameBlock must match the GLSL std140 block !");
 			static_assert(sizeof(FrameBlock) <= 16384, "FrameBlock must fit the uniform range every device gives !");
 
 			/** @brief Why the clouds of a frame were drawn or not — the census the pass traces. */

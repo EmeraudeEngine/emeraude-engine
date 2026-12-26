@@ -412,6 +412,16 @@ namespace EmEn::Scenes::Component
 			/* As a file of the BlastPresets store holds it. */
 			state["preset"] = BlastPresetResource::toJson(preset);
 
+			if ( const auto & contact = blast.contact(); contact.has_value() )
+			{
+				Json::Value surfaceState{Json::objectValue};
+				surfaceState["normalX"] = static_cast< double >(contact->normal[Math::X]);
+				surfaceState["normalY"] = static_cast< double >(contact->normal[Math::Y]);
+				surfaceState["normalZ"] = static_cast< double >(contact->normal[Math::Z]);
+				surfaceState["wall"] = contact->isWall;
+				state["surface"] = std::move(surfaceState);
+			}
+
 			if ( const auto light = blast.linkedLight(); light != nullptr )
 			{
 				Json::Value lightState{Json::objectValue};
@@ -1225,7 +1235,7 @@ namespace EmEn::Scenes::Component
 						{
 							{"nodeName", "The name of the node to create."},
 							{"x", "World X, in metres."},
-							{"y", "World Y of the ground under it, or of its centre when the preset bursts in the air, in metres (UP is +Y)."},
+							{"y", "World Y, in metres (UP is +Y). The explosion bursts against the nearest wide surface within one radius of that point (the ground, a wall, a slope, a ceiling), in the air without one."},
 							{"z", "World Z, in metres."},
 							{"presetName", "A preset of the BlastPresets store; the default petrol barrel when omitted."},
 							{"radius", "Radius of the ball at its fullest, in metres; the preset's own when omitted. The luminous power follows its surface."},
@@ -1263,7 +1273,7 @@ namespace EmEn::Scenes::Component
 								}
 
 								node->setCollidable(false);
-								node->setPosition({x, y + burst.preset.heightAboveGround(), z}, Math::TransformSpace::World);
+								node->setPosition({x, y, z}, Math::TransformSpace::World);
 
 								const auto blast = BlastVolume::build(*node, nodeName, burst.preset, {.seed = seed.value_or(0.0F)});
 
@@ -1369,7 +1379,7 @@ namespace EmEn::Scenes::Component
 							{"smokeDuration", "How long the smoke stays, over the usual time of its size, 0.1 to 10 (default 1)."},
 							{"mushroom", "How much the smoke rolls and rises, 0 (stays in place) to 3 (default 1)."},
 							{"dust", "How much dust is blown along the ground, 0 to 4 (default 1)."},
-							{"groundContact", "1 on the ground, 0 in the air (a whole ball, no foot, no dust)."}
+							{"groundContact", "How much the surface it bursts against shapes it, 0 to 1: 0 is a whole ball, no foot, no dust."}
 						},
 						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > violence, std::optional< float > jetCount, std::optional< float > jetLength, std::optional< float > fireDuration, std::optional< float > flash, std::optional< float > smokeAmount, std::optional< float > smokeDuration, std::optional< float > mushroom, std::optional< float > dust, std::optional< float > groundContact) {
 							if ( !violence && !jetCount && !jetLength && !fireDuration && !flash && !smokeAmount && !smokeDuration && !mushroom && !dust && !groundContact )

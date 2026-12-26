@@ -264,10 +264,6 @@ namespace EmEn::Scenes
 
 		m_preset.measureLight();
 
-		m_airBurst = m_preset;
-		m_airBurst.look.groundContact = 0.0F;
-		m_airBurst.measureLight();
-
 		return true;
 	}
 

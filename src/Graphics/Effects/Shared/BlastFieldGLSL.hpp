@@ -51,29 +51,33 @@
 namespace EmEn::Graphics
 {
 	/**
-	 * @brief The state of an explosion as the shaders read it (std140: seven vec4). All zero for a flame.
+	 * @brief The state of an explosion as the shaders read it (std140: nine vec4). All zero for a flame.
 	 * @note ⚠️ The GLSL twin is `EmBlast`, below: one file, one layout.
 	 */
 	struct EMEN_API BlastBlock
 	{
-		/** @brief x = radius of the ball (0: the volume is a flame), y = height of its centre, z = metres per unit, w = height of the
-		 * box's centre. Lengths in radii of the ball at its fullest, heights from the ground. */
+		/** @brief x = radius of the ball (0: the volume is a flame), y = contact with the surface, z = metres per unit, w = how far behind the
+		 * surface there is something. Lengths in radii of the ball at its fullest, points from the one of the surface it bursts against, in world axes. */
 		std::array< float, 4 > ball{};
+		/** @brief xyz = centre of the ball, w = seed. */
+		std::array< float, 4 > centre{};
+		/** @brief xyz = centre of the box. */
+		std::array< float, 4 > middle{};
+		/** @brief xyz = unit normal of the surface. */
+		std::array< float, 4 > normal{};
 		/** @brief x = roll, y = stem, z = drift, w = erosion. */
 		std::array< float, 4 > motion{};
 		/** @brief x = heat, y = jets, z = jet count, w = streaks. */
 		std::array< float, 4 > fire{};
 		/** @brief x = ring radius, y = ring width, z = dust, w = the extinction of the dust at full density (1/m). */
 		std::array< float, 4 > ring{};
-		/** @brief x = seed, y = ground contact, z = height the jets start from. */
-		std::array< float, 4 > shape{};
 		/** @brief rgb = the colour of the dust. */
 		std::array< float, 4 > dustColor{};
 		/** @brief rgb = the luminous intensity of the fire, in the exposed unit of the scene colour × m². */
 		std::array< float, 4 > light{};
 	};
 
-	static_assert(sizeof(BlastBlock) == 112, "BlastBlock must be seven vec4 to match the GLSL std140 struct !");
+	static_assert(sizeof(BlastBlock) == 144, "BlastBlock must be nine vec4 to match the GLSL std140 struct !");
 }
 
 /**
@@ -84,11 +88,13 @@ namespace EmEn::Graphics
 
 struct EmBlast
 {
-	vec4 ball;		/* x = radius (0: a flame), y = height of the centre, z = metres per unit, w = height of the box's centre. */
+	vec4 ball;		/* x = radius (0: a flame), y = contact with the surface, z = metres per unit, w = depth behind the surface. */
+	vec4 centre;	/* xyz = centre of the ball, w = seed. */
+	vec4 middle;	/* xyz = centre of the box. */
+	vec4 normal;	/* xyz = unit normal of the surface. */
 	vec4 motion;	/* x = roll, y = stem, z = drift, w = erosion. */
 	vec4 fire;		/* x = heat, y = jets, z = jet count, w = streaks. */
 	vec4 ring;		/* x = radius, y = width, z = dust, w = extinction of the dust (1/m). */
-	vec4 shape;		/* x = seed, y = ground contact, z = height the jets start from. */
 	vec4 dustColor;	/* rgb. */
 	vec4 light;		/* rgb = luminous intensity of the fire, exposed. */
 };
@@ -98,7 +104,7 @@ struct EmBlastSample
 	float density;	/* The soot, in [0, 1]. */
 	float heat;		/* In [0, 1]. */
 	float shade;	/* How much of the light around reaches the soot, in [0, 1]. */
-	float dust;		/* The dust along the ground, 0 or more. */
+	float dust;		/* The dust along the surface, 0 or more. */
 };
 
 /* Must match LobeReach and JetReach of BlastField.cpp. */
@@ -110,15 +116,18 @@ const float EmBlastJetSlope = 6.0;
 /* Where the ring of dust ends, in squares of its width. */
 const float EmBlastDustEdge = 1.6;
 
-/* The dust thrown along the ground. 'voxels' is what a sample stands for, in voxels of a noise of one cell per unit. */
+/* The dust thrown along the surface. 'over' is how far the point stands from it, 'voxels' what a sample stands for, in voxels of a
+ * noise of one cell per unit. */
 float
-emBlastDust (EmBlast blast, vec3 point, float across, float voxels, out float empty)
+emBlastDust (EmBlast blast, vec3 point, float over, float voxels, out float empty)
 {
 	float ringRadius = blast.ring.x;
 	float ringWidth = blast.ring.y;
+	vec3 along = point - blast.normal.xyz * over;
+	float across = length(along);
 
 	/* Out of the ring, whatever the noise does: 'edge' ends at EmBlastDustEdge, whose root is 1.265. Upward, 1.265 * (1.1 + 0.9). */
-	empty = max(max(abs(point.y) - ringWidth * 2.53, across - ringRadius * 1.23 - ringWidth * 1.14), ringRadius * 0.78 - ringWidth * 4.05 - across);
+	empty = max(max(abs(over) - ringWidth * 2.53, across - ringRadius * 1.23 - ringWidth * 1.14), ringRadius * 0.78 - ringWidth * 4.05 - across);
 
 	if ( empty > 0.0 )
 	{
@@ -127,12 +136,12 @@ emBlastDust (EmBlast blast, vec3 point, float across, float voxels, out float em
 
 	empty = 0.0;
 
-	float seed = blast.shape.x;
-	vec3 outward = vec3(point.x, 0.0, point.z) / max(across, 1.0e-3);
+	float seed = blast.centre.w;
+	vec3 outward = along / max(across, 1.0e-3);
 	vec2 tongues = emFlameNoise(outward * 1.3 + vec3(seed, 0.0, 0.0), voxels * 1.3);
 	float middle = ringRadius * (0.78 + 0.45 * tongues.x);
 	float x = (across - middle) / (ringWidth * (across < middle ? 3.2 : 0.9));
-	float y = point.y / (ringWidth * (1.1 + 0.9 * tongues.y));
+	float y = over / (ringWidth * (1.1 + 0.9 * tongues.y));
 	float edge = x * x + y * y;
 
 	if ( edge > EmBlastDustEdge )
@@ -156,29 +165,44 @@ emBlastField (EmCloud volume, EmBlast blast, vec3 box, float footprint, out floa
 	float metres = blast.ball.z;
 	float radius = blast.ball.x;
 	float jets = blast.fire.y;
-	float seed = blast.shape.x;
-	float contact = blast.shape.y;
+	float seed = blast.centre.w;
+	float contact = blast.ball.y;
+	vec3 normal = blast.normal.xyz;
 
 	EmBlastSample result = EmBlastSample(0.0, 0.0, 0.0, 0.0);
 
-	/* In radii of the ball at its fullest, from the ground right under the centre. */
-	vec3 point = box * vec3(volume.axisX.w, volume.axisY.w, volume.axisZ.w) / metres + vec3(0.0, blast.ball.w, 0.0);
+	/* In radii of the ball at its fullest, from the point of the surface it bursts against. */
+	vec3 point = box * vec3(volume.axisX.w, volume.axisY.w, volume.axisZ.w) / metres + blast.middle.xyz;
+	float over = dot(point, normal);
+
+	/* A wall stops the fire. */
+	if ( over < -blast.ball.w )
+	{
+		empty = (-blast.ball.w - over) * metres;
+
+		return result;
+	}
+
 	float voxels = EmFlameVoxelsPerCell * footprint / metres;
-	float across = length(point.xz);
 	float dustEmpty = 3.0e38;
 
 	if ( blast.ring.z > 0.0 )
 	{
-		result.dust = emBlastDust(blast, point, across, voxels, dustEmpty);
+		result.dust = emBlastDust(blast, point, over, voxels, dustEmpty);
 	}
 
-	float above = point.y - blast.ball.y;
-	float distanceToCentre = sqrt(across * across + above * above * (above < 0.0 ? 1.05 + 0.30 * contact : 1.05)) / radius;
+	/* From the centre: upright for what the heat does, along the normal for what the surface does. The side which faces the surface is
+	 * flattened. */
+	vec3 fromCentre = point - blast.centre.xyz;
+	float across = length(fromCentre.xz);
+	float above = fromCentre.y;
+	float pressed = min(dot(fromCentre, normal), 0.0);
+	float distanceToCentre = sqrt(across * across + 1.05 * above * above + 0.30 * contact * pressed * pressed) / radius;
 	float bound = EmBlastLobeReach * (1.0 + EmBlastJetReach * jets);
 
 	if ( distanceToCentre > bound )
 	{
-		/* The vertical is counted up to sqrt(1.35) times too long: a distance is never shorter than its share. */
+		/* A length is counted up to sqrt(1.35) times too long: a distance is never shorter than its share. */
 		empty = min((distanceToCentre - bound) * radius * 0.86, dustEmpty) * metres;
 
 		return result;
@@ -187,7 +211,7 @@ emBlastField (EmCloud volume, EmBlast blast, vec3 box, float footprint, out floa
 	empty = 0.0;
 
 	/* 1. The jets: the direction from the charge decides how far the fire is thrown. */
-	vec3 fromCharge = vec3(point.x, point.y - blast.shape.z, point.z);
+	vec3 fromCharge = point - blast.centre.xyz * (1.0 - 0.90 * contact);
 	float chargeDistance = max(length(fromCharge), 1.0e-4);
 	vec3 direction = fromCharge / chargeDistance;
 	vec3 turn = seed * vec3(1.7, 0.9, 2.3);
@@ -195,17 +219,20 @@ emBlastField (EmCloud volume, EmBlast blast, vec3 box, float footprint, out floa
 	float wideJets = emFlameNoise(direction * (0.62 * blast.fire.z) + turn, turnVoxels * 0.62 * blast.fire.z).x;
 	float fineJets = emFlameNoise(direction * (1.55 * blast.fire.z) + turn, turnVoxels * 1.55 * blast.fire.z).y;
 	float thrown = pow(clamp((wideJets - 0.48) / 0.36, 0.0, 1.0), 1.4) * 0.75 + pow(clamp((fineJets - 0.56) / 0.32, 0.0, 1.0), 1.6) * 0.85;
-	float upward = 1.0 - contact * (1.0 - smoothstep(-0.35, 0.15, direction.y));
+	float upward = 1.0 - contact * (1.0 - smoothstep(-0.35, 0.15, dot(direction, normal)));
 	float ball = distanceToCentre / (1.0 + jets * min(EmBlastJetReach, 1.25 * (1.0 - exp(-thrown))) * upward);
 
-	/* 2. The foot of smoke, joined to the ball. */
+	/* 2. The foot of smoke, from the surface to the ball, joined to it. */
 	float foot = 9.0;
+	float stemLength = length(blast.centre.xyz);
+	vec3 stemAxis = blast.centre.xyz / max(stemLength, 1.0e-4);
+	float along = dot(point, stemAxis);
 
-	if ( point.y < blast.ball.y )
+	if ( along < stemLength )
 	{
-		float width = (0.30 + 0.12 * sin(point.y * 2.1 + 1.0)) * (0.55 + 0.45 * radius) + 0.12 * (1.0 - smoothstep(0.0, 0.5, point.y));
+		float width = (0.30 + 0.12 * sin(along * 2.1 + 1.0)) * (0.55 + 0.45 * radius) + 0.12 * (1.0 - smoothstep(0.0, 0.5, along));
 
-		foot = across / max(width, 0.05) * 0.8 + (1.0 - blast.motion.y) * 2.0 + 3.0 * (1.0 - smoothstep(-0.5, -0.1, point.y));
+		foot = length(point - stemAxis * along) / max(width, 0.05) * 0.8 + (1.0 - blast.motion.y) * 2.0 + 3.0 * (1.0 - smoothstep(-0.5, -0.1, along));
 	}
 
 	float share = clamp(0.5 + 0.5 * (foot - ball) / 0.25, 0.0, 1.0);
@@ -228,7 +255,7 @@ emBlastField (EmCloud volume, EmBlast blast, vec3 box, float footprint, out floa
 	float rolledAcross = core + fromCore * cosAngle - aboveCore * sinAngle;
 	float rolledAbove = fromCore * sinAngle + aboveCore * cosAngle;
 	float scale = rolledAcross / (max(across, 1.0e-4) * radius);
-	vec3 rolled = vec3(point.x * scale, rolledAbove / radius - blast.motion.z, point.z * scale) + seed * vec3(1.31, 2.17, 0.73);
+	vec3 rolled = vec3(fromCentre.x * scale, rolledAbove / radius - blast.motion.z, fromCentre.z * scale) + seed * vec3(1.31, 2.17, 0.73);
 
 	/* 4. The billows. */
 	float billowVoxels = voxels / radius;

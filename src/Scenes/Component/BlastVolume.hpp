@@ -45,6 +45,7 @@
 #include "Constants.hpp"
 #include "Graphics/BlastField.hpp"
 #include "Hash/FNV1a.hpp"
+#include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 
 /* Forward declarations. */
@@ -69,9 +70,11 @@ namespace EmEn::Scenes::Component
 {
 	/**
 	 * @brief An explosion: it bursts, burns, smokes and is gone. A petrol fireball and its dark smoke by default.
-	 * @note The entity is the CENTRE of the ball once it has burst: on the ground, it stands Graphics::BlastField::CentreHeight
-	 * radii above it. The companion light is there too, never in the ground. The blast stays UPRIGHT whatever the orientation of
-	 * the entity, and its scale is the mean of the entity's.
+	 * @note It bursts against the surface it is next to: the ground, a wall, a slope, a ceiling. build() finds that surface by itself
+	 * (Scene::surfaceNear()): the jets and the dust leave along it, the smoke rises all the same, and nothing shows behind a wall.
+	 * @note The entity is the CENTRE of the ball once it has burst: it stands Graphics::BlastField::CentreHeight radii off the surface
+	 * (build() moves it there). The companion light is there too, never in the surface. The orientation of the entity changes nothing,
+	 * and the scale of the blast is the mean of the entity's.
 	 * @note It starts at the first logic tick it lives, and asks for its own removal once it is over (shouldBeRemoved()), unless it is
 	 * replayed (repeatEvery()) or held at an age (holdAt()).
 	 * @note Procedural (Graphics::BlastField): no state, so it is drawn at the age of the FRAME, not of the tick. The march
@@ -108,9 +111,9 @@ namespace EmEn::Scenes::Component
 				float smokeDuration{1.0F};
 				/** @brief How much the smoke rolls and rises, in [0, 3]: 0 stays in place, 1 makes a mushroom. */
 				float mushroom{1.0F};
-				/** @brief How much dust is blown along the ground, in [0, 4]. */
+				/** @brief How much dust is blown along the surface, in [0, 4]. */
 				float dust{1.0F};
-				/** @brief 1 on the ground, 0 in the air: a whole ball, without a foot nor dust. In [0, 1]. */
+				/** @brief How much the surface it bursts against shapes it, in [0, 1]: 0 is a whole ball, without a foot nor dust, as in the air. */
 				float groundContact{1.0F};
 				/** @brief The share of the light around the smoke sends back. */
 				Base::PixelFactory::Color< float > smokeColor{0.20F, 0.19F, 0.20F, 1.0F};
@@ -128,8 +131,10 @@ namespace EmEn::Scenes::Component
 				Emission emission{.luminousPower = 12000000.0F, .contrast = 1.0F, .coldestTemperature = 800.0F, .hottestTemperature = 2300.0F};
 				/** @brief The artist's ramp, null for the black body. */
 				std::shared_ptr< Graphics::EmissionRampResource > ramp;
-				/** @brief The light of the explosion, measured ahead (measureLight()); null: the first tick measures it. */
+				/** @brief The light of the explosion against a surface, measured ahead (measureLight()); null: the first tick measures it. */
 				std::shared_ptr< const Graphics::BlastField::LightCurve > lightCurve;
+				/** @brief The same in the air, away from every surface. */
+				std::shared_ptr< const Graphics::BlastField::LightCurve > airLightCurve;
 
 				/**
 				 * @brief Returns whether every value is in its range (Look, Emission) and the radius above 0.
@@ -148,21 +153,19 @@ namespace EmEn::Scenes::Component
 				Preset resizedTo (float newRadius) const noexcept;
 
 				/**
-				 * @brief Returns how far over the ground the entity of the explosion must stand: 0 in the air.
-				 * @return float In metres.
-				 */
-				[[nodiscard]]
-				float
-				heightAboveGround () const noexcept
-				{
-					return Graphics::BlastField::CentreHeight * radius * look.groundContact;
-				}
-
-				/**
-				 * @brief Measures the light of the explosion ahead: about 25 ms, never in the middle of a fight.
+				 * @brief Measures the light of the explosion ahead, against a surface and in the air: about 50 ms, never in the middle of a fight.
 				 * @pre The ramp, if any, is loaded.
 				 */
 				void measureLight () noexcept;
+			};
+
+			/** @brief The surface an explosion bursts against. */
+			struct EMEN_API Contact
+			{
+				/** @brief Its unit normal, in the world. */
+				Base::Math::Vector< 3, float > normal{0.0F, 1.0F, 0.0F};
+				/** @brief Whether something stands behind it, which the fire must not reach: a wall, a floor. Not the ground: its hollows fill. */
+				bool isWall{false};
 			};
 
 			/** @brief What tells one explosion from another of the same preset. */
@@ -172,6 +175,8 @@ namespace EmEn::Scenes::Component
 				float seed{0.0F};
 				/** @brief How old it is already. */
 				std::chrono::milliseconds age{0};
+				/** @brief The surface it bursts against. Nothing: build() looks for it; without build(), it bursts in the air. */
+				std::optional< Contact > contact{std::nullopt};
 			};
 
 			/** @brief What the render thread reads, published once per logic tick. */
@@ -195,11 +200,14 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @brief Builds an explosion and its companion light on an entity: the usual way.
-			 * @note The entity must stand where the ball bursts: Preset::heightAboveGround() over the ground.
+			 * @note The entity stands where the charge goes off. The nearest wide surface within one radius of it (Scene::surfaceNear()) is the
+			 * one the explosion bursts against, and the entity is moved off it, to the centre of the ball. Without such a surface, or with a
+			 * preset which wants none (Look::groundContact at 0), it bursts in the air, where the entity is.
+			 * @note Thread: the one of the scene's logic, outside the physics step (Scene::surfaceNear()).
 			 * @param entity A reference to the entity.
 			 * @param name The name of the explosion; the light is named after it, with "Light" at the end.
 			 * @param preset A reference to the preset.
-			 * @param firing A reference to its seed and its age.
+			 * @param firing A reference to its seed, its age, and its surface when it is known: the entity already stands off it then.
 			 * @return std::shared_ptr< BlastVolume > Null when the entity refuses it (a component with this name).
 			 */
 			static std::shared_ptr< BlastVolume > build (AbstractEntity & entity, const std::string & name, const Preset & preset, const Firing & firing) noexcept;
@@ -414,6 +422,17 @@ namespace EmEn::Scenes::Component
 			Preset currentPreset () const noexcept;
 
 			/**
+			 * @brief Returns the surface it bursts against [THREAD-SAFE: never changes].
+			 * @return const std::optional< Contact > & Nothing in the air.
+			 */
+			[[nodiscard]]
+			const std::optional< Contact > &
+			contact () const noexcept
+			{
+				return m_contact;
+			}
+
+			/**
 			 * @brief Returns the seed [LOGIC THREAD].
 			 * @return float
 			 */
@@ -452,9 +471,26 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
+			 * @brief Measures the light of a preset.
+			 * @param preset A reference to the preset.
+			 * @param contact A reference to the surface; nothing in the air. ⚠️ The way it faces counts for less than a
+			 * fifth: one curve, of a flat ground, serves for all.
+			 * @return std::shared_ptr< const Graphics::BlastField::LightCurve >
+			 */
+			[[nodiscard]]
+			static std::shared_ptr< const Graphics::BlastField::LightCurve > lightCurveOf (const Preset & preset, const std::optional< Contact > & contact) noexcept;
+
+			/**
 			 * @brief Measures the light again if what it depends on changed: the look, the ramp, the contrast, the temperatures.
 			 */
 			void refreshLightCurve () noexcept;
+
+			/**
+			 * @brief Returns the shape: the look, against the surface, with the seed.
+			 * @return Graphics::BlastField::Shape
+			 */
+			[[nodiscard]]
+			Graphics::BlastField::Shape shape () const noexcept;
 
 			/**
 			 * @brief Moves the age to a time, and starts again or ends.
@@ -464,6 +500,7 @@ namespace EmEn::Scenes::Component
 			void advance (std::chrono::nanoseconds time, float radius) noexcept;
 
 			Look m_look;
+			std::optional< Contact > m_contact;
 			std::array< RenderState, RenderStateSlotCount > m_renderStates{};
 			/* What the light was measured with, LOGIC THREAD. */
 			std::shared_ptr< Graphics::EmissionRampResource > m_measuredRamp;

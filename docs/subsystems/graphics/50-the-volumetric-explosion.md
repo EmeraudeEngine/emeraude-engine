@@ -30,24 +30,52 @@ Every quantity is a ratio or a colour, so a scale never changes the look. `Blast
 | First instant | `flash`: how much brighter than the fire |
 | Smoke | `smokeAmount`, `smokeDuration`, `smokeColor`, `mushroom` |
 | Dust | `dust`, `dustColor` |
-| Ground or air | `groundContact`: 1 throws the jets up, adds a foot of smoke and the ring of dust; 0 is a whole ball |
+| Surface or air | `groundContact`: 1 throws the jets off the surface, adds a foot of smoke and the ring of dust; 0 is a whole ball. The surface itself is FOUND, not set (below) |
 | Another shape | `Firing::seed` |
 
 **A named file.** Every key is optional, an absent one keeps the petrol barrel's. A wrong type, a value out of range or an unknown key
 refuses the whole file: a typing error is never a silent default. To keep what was tuned live, save the `preset` that
-`BlastVolume.getState` answers. The resource measures its light on the loader's thread, on the ground and in the air
-(`preset()`, `airBurst()`): an explosion built from it costs nothing more.
+`BlastVolume.getState` answers. The resource measures its light on the loader's thread, against a surface and in the air
+(`Preset::lightCurve`, `airLightCurve`): an explosion built from it costs nothing more.
 
 **Tuning live**: `detonate(name, x, y, z, preset, radius, repeatMS, seed)` with a repetition, then `setLook` / `setEmission`; `hold(entity,
 component, ageMS)` stops it at an age, to compare two pictures. ⚠️ The first `detonate` with a preset nobody used yet is refused while
 the file loads: call it again.
+
+## The surface it bursts against
+
+Owner, 2026-12-26: *"ben faudrait que ça détecte automatiquement la surface sur laquelle l'explosion se déclenche"*. A missile fired at a facade
+burst as on a ground: its jets upward, its dust flat in the air, its fire through the wall.
+
+**Nobody names the surface.** The entity stands where the charge goes off, and `BlastVolume::build()` looks for the nearest wide surface within one
+radius among what does not move (`Scene::surfaceNear()`, scenes doc 27): the ground, a wall, a slope, a ceiling. It then moves the entity off it, by
+`BlastField::CentreHeight` radii: the ball is there once it has burst, and its light is never in the wall. Nothing near enough: a whole ball, in the
+air. A caller that knows better gives `Firing::contact`. `BlastVolume.getState` shows the surface kept.
+
+| | Follows the surface | Stays upright |
+|---|---|---|
+| The jets, the push of the burst, the ring of dust, the side pressed flat | ✔ | |
+| The rise of the hot ball, its rolling, its billows | | ✔: gravity does not turn |
+| The foot of smoke | it joins the point of the burst to the ball, wherever the ball has gone | |
+
+- Under a ceiling, the ball rises no farther than the ceiling lets it (`climbOf()`): on a slope hanging over, it slides along.
+- **What is behind is not drawn**: nothing past `Shape::depth` behind the surface, 0.02 radius for an entity (a wall, a floor of a building), 0.5
+  for the ground, whose hollows fill. The march jumps over what is behind.
+- The formulas are the ones of the flat ground with the normal in place of the vertical: on a flat ground, the same pictures to the noise (13
+  pictures against the published version: 0.6 to 1.0 of 255 on average, no pixel off by more than 24).
+- Proven on Linux (2026-12-26, RTX 3070 Ti), 0 `VUID-` with the layer loaded: a facade and a ceiling on both lighting lanes (`city`,
+  `global-illumination`), a tower at every height and its roof (`basic-scenery`). Without the layer: a road, the foot of a building, the
+  steepest slope of `terrain` (33°), a missile shot by the player. 60 explosions against walls, ground and nothing, then a change of
+  scene while one burns, under ASan and UBSan: no report. NOT run: macOS, Windows, AMD.
 
 ## Light
 
 - **Lumens first.** `luminousPower` is the fire at its brightest, the flash of the first instant NOT counted.
 - **The light curve** (`BlastField::LightCurve`): the field integrated on 20 × 20 × 20 points at 16 ages, about 25 ms, once per preset. It
   depends neither on the size nor on the seed. The companion light reads it, so the scene is lit by what the picture shows.
-- ⚠️ `setLook()` measures it again: to tune, never during a fight. That is why a preset has two curves ready.
+- ⚠️ `setLook()` measures it again: to tune, never during a fight. That is why a preset has two curves ready. The one against a surface is
+  measured on a flat ground and serves for every surface: against a wall the same picture gives 4 to 9 % less light, under a ceiling 18 %, and
+  the curve in time moves by 5 % at most.
 - **What the smoke and the dust receive**: the sky and the ground around, and the SUN, for the side their bulk faces, shaded by the
   cascaded shadow map. The dust also receives the fire. ⚠️ No ray goes through the smoke toward the sun: it does not shade itself, and
   a lamp does not light it (lot 6).
@@ -151,7 +179,9 @@ that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~
 | scene which announced it | 21 ms, drawn at once | 4.6 ms: a frame like the others |
 
 - The 18 to 20 ms which stay with empty caches are not the fire's: the shader of the deferred punctual lights and a variant of the combine pass, compiled in
-  the frame of the first lamp of a scene (doc 38), here the explosion's own light.
+  the frame of the first lamp of a scene (doc 38), here the explosion's own light. On an Apple M6 that one costs 115 ms: 884 ms before, 127 after, 14 with the
+  system's cache full (run `2026-12-26-apple-m6-first-explosion-built-in-the-background`). RTX 3500 Ada under Windows, the driver's cache not empty: 168 ms before,
+  8 after (run `2026-12-26-rtx-3500-ada-first-explosion-built-in-the-background`). Item `logic-stalls-on-runtime-pipeline-compile`.
 - ⚠️ An announced scene holds the images of the pass from its loading on, burning or not: 15 bytes per pixel, 13 MiB at 1280 × 720, 53 at 2560 × 1440.
 
 ⚠️ Reading the cost: a zone the frame no longer records keeps its last value in `getGPUTimings()`; its sample count stands still.
@@ -171,8 +201,10 @@ that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~
 
 - The motion is procedural (above): it closes with a baked or a simulated source, an owner's decision.
 - The smoke's own shadow, its shadow on the scene, and the lamps on it: lot 6. Its reflection: lot 5. The sparks: not part of the volume.
-- The ground of a grounded explosion is a PLANE at the height of its entity: on a slope the ring of dust enters the hill on one side and
-  floats on the other.
-- A wall does not stop the fire: the volume goes through it and shows on the other side.
+- The surface is an endless PLANE. Past the corner of a building, or over the edge of a roof, the dust goes on flat in the air; the fire
+  does not wrap around. On an uneven ground the plane is the mean slope.
+- ONE surface shapes it, the nearest. At the foot of a wall, the explosion follows the ground or the wall; the other one hides what is behind it
+  as any wall of the scene does, but does not push the fire back.
+- An explosion whose surface is destroyed or moves away afterwards keeps it: it is chosen once, at the burst.
 - In the flash, under the temporal anti-aliasing, the edges of the jets show a regular dotted pattern of a few pixels, on every machine. Its cause is not
   established; it was there before the overlapping volumes were joined, and still is.

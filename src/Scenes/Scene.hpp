@@ -1719,6 +1719,32 @@ namespace EmEn::Scenes
 			[[nodiscard]]
 			std::optional< RayHit > castRay (const Base::Math::Vector< 3, float > & origin, const Base::Math::Vector< 3, float > & direction, float maxDistance, const AbstractEntity * ignored = nullptr) const noexcept;
 
+			/** @brief A surface found around a point (surfaceNear()). */
+			struct Surface final
+			{
+				/** @brief The entity which carries it; null for the ground. */
+				std::shared_ptr< AbstractEntity > entity;
+				/** @brief Its point the nearest to the one asked, in world space. */
+				Base::Math::Vector< 3, float > point;
+				/** @brief Its unit normal there, toward the point asked: the mean over the width asked. */
+				Base::Math::Vector< 3, float > normal;
+			};
+
+			/**
+			 * @brief Finds the nearest surface around a point among what does not move: the ground, a wall, a slope, a ceiling. What an
+			 * explosion bursts against.
+			 * @note The shapes and the rules of castRay(). What moves (hasMovableAbility()) is no surface, nor is what is narrower than the width
+			 * asked: a pole, a crate. Three of eight points around it must lie on it, so the edge of a wall still counts.
+			 * @note Up to a few dozen rays, over candidates gathered once: for an event, not for every cycle of every entity.
+			 * @note Thread: as castRay(), the thread that runs the scene's logic, OUTSIDE the physics step.
+			 * @param point A reference to the point, in world space.
+			 * @param reach How far the surface may be, metres (> 0; beyond MaxRayDistance it is cut there).
+			 * @param width How far from its nearest point it must still be there, metres (> 0).
+			 * @return std::optional< Surface > Nothing without such a surface, or for a value that is not finite or not positive.
+			 */
+			[[nodiscard]]
+			std::optional< Surface > surfaceNear (const Base::Math::Vector< 3, float > & point, float reach, float width) const noexcept;
+
 			/**
 			 * @brief Returns the current scene terrain renderable.
 			 *

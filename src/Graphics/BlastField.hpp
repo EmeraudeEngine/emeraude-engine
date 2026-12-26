@@ -63,9 +63,12 @@ namespace EmEn::Graphics
 	{
 		public:
 
-			/** @brief How far the entity of a blast on the ground stands above it, in radii: where the ball is once it has burst. ⚠️ Mirrored in
-			 * the GLSL twin by the values it receives. */
+			/** @brief How far the entity of a blast stands from the surface it bursts against, in radii: where the ball is once it has burst.
+			 * ⚠️ Mirrored in the GLSL twin by the values it receives. */
 			static constexpr float CentreHeight{0.58F};
+
+			/** @brief The depth of a blast in the air: past everything it shows. */
+			static constexpr float NoSurface{1.0e6F};
 
 			/** @brief What the explosion looks like. Every quantity is a ratio: a scale never changes it. */
 			struct EMEN_API Shape
@@ -86,23 +89,26 @@ namespace EmEn::Graphics
 				float smokeDuration{1.0F};
 				/** @brief How much the smoke rolls and rises: 0 stays in place, 1 makes a mushroom. */
 				float mushroom{1.0F};
-				/** @brief How much dust is blown along the ground. */
+				/** @brief How much dust is blown along the surface. */
 				float dust{1.0F};
-				/** @brief 1 on the ground: the jets go up, a foot of smoke follows the ball, the dust flies. 0 in the air: a whole ball. */
+				/** @brief 1 against a surface: the jets leave it, a foot of smoke follows the ball, the dust flies along it. 0 in the air: a whole
+				 * ball. */
 				float groundContact{1.0F};
+				/** @brief How far behind the surface it may still show, in radii: a hollow of the ground is filled, a wall hides what is behind it. */
+				float depth{0.5F};
+				/** @brief The unit normal of the surface, in world axes: up on a flat ground, and in the air. */
+				Base::Math::Vector< 3, float > normal{0.0F, 1.0F, 0.0F};
 				/** @brief What tells two explosions of the same shape apart. */
 				float seed{0.0F};
 			};
 
-			/** @brief The state of the whole at an age. Lengths in radii, heights from the ground. */
+			/** @brief The state of the whole at an age. Lengths in radii, points from the one of the surface it bursts against. */
 			struct EMEN_API Moment
 			{
 				/** @brief The radius of the ball; 0 when there is nothing left. */
 				float radius{0.0F};
-				/** @brief The height of its centre. */
-				float height{0.0F};
-				/** @brief The height the jets start from. */
-				float origin{0.0F};
+				/** @brief Its centre: thrown off the surface by the burst, then upward by its heat, whatever the surface. */
+				Base::Math::Vector< 3, float > centre;
 				/** @brief The turn of the vortex ring, in radians. */
 				float roll{0.0F};
 				/** @brief How hot the fire still is, in [0, 1]. */
@@ -234,6 +240,33 @@ namespace EmEn::Graphics
 			static float reachOf (const Moment & moment) noexcept;
 
 			/**
+			 * @brief Returns where the jets start from: next to the surface, or the centre in the air.
+			 * @param shape A reference to the shape.
+			 * @param moment A reference to the state.
+			 * @return Base::Math::Vector< 3, float >
+			 */
+			[[nodiscard]]
+			static
+			Base::Math::Vector< 3, float >
+			chargeOf (const Shape & shape, const Moment & moment) noexcept
+			{
+				return moment.centre * (1.0F - (0.90F * shape.groundContact));
+			}
+
+			/**
+			 * @brief Returns how far behind the surface there is something, in radii; without a limit in the air.
+			 * @param shape A reference to the shape.
+			 * @return float
+			 */
+			[[nodiscard]]
+			static
+			float
+			depthOf (const Shape & shape) noexcept
+			{
+				return shape.groundContact > 0.5F ? shape.depth : NoSurface;
+			}
+
+			/**
 			 * @brief Returns how far from the axis the dust may reach, in radii; 0 without dust.
 			 * @param moment A reference to the state.
 			 * @return float
@@ -243,7 +276,7 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief Returns the soot at a point. The dust gives no light: only the GLSL twin holds it.
-			 * @param point A reference to the point, in radii, from the ground right under the centre.
+			 * @param point A reference to the point, in radii, from the one of the surface it bursts against, in world axes.
 			 * @param shape A reference to the shape.
 			 * @param moment A reference to the state.
 			 * @return Sample

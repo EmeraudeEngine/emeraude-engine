@@ -57,7 +57,7 @@ tags: [participating-medium, hdr, fire, explosion, procedural]
 
 ## Why
 
-(The fire has its volume since 2026-12-25, graphics doc 49; its sprite stays as one of the styles. The explosions do not yet.)
+(The fire has its volume since 2026-12-25, graphics doc 49; its sprite stays as one of the styles; the explosions since 2026-12-26, graphics doc 50.)
 
 The testbed's fire and explosions are LDR pictures (64 × 64 texels, 16 colours for its `fire001`) multiplied by one
 constant in nits (5 000 for the fire, 100 000 for the explosions): no dynamic range inside the flame, the whole of it
@@ -135,7 +135,12 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [ ] one barrel costs a fifth more at 1 s since then, on the three machines: find the cause;
   - [x] the first explosion no longer freezes the picture (owner decision 2026-12-26: built in the background, the first instants of an unannounced one
     may not show): 656 ms to 21 or 31 on the RTX 3070 Ti, caches empty (doc 50 § *The first explosion*);
-  - [ ] the same checked on macOS, where the freeze was about a second, and on Windows;
+  - [x] the same checked on macOS (2026-12-26): 884 ms to 127, caches empty; the 115 ms left are the first lamp's shader (item
+    `logic-stalls-on-runtime-pipeline-compile`);
+  - [x] the same checked on Windows (2026-12-26): 168 ms to 8, the driver's cache not empty;
+  - [x] an explosion follows the surface it bursts against, found by itself: a ground, a slope, a wall, a ceiling, or nothing in the air (owner request
+    2026-12-26; doc 50 § *The surface it bursts against*). Proven on Linux on both lanes;
+  - [ ] the same on macOS and Windows;
   - [ ] the dotted pattern on the edges of the jets in the flash (doc 50 § Known gaps): find its cause;
   - [ ] five explosions which overlap: 3 to 8 ms on the RTX 3070 Ti, a whole image at 60 Hz on the Apple M6 at 200 ms (15 ms; 6.6 to 8.9 later in the fire). A
     budget over the frame (a longer step, a coarser reduced pass when many burn) is a decision of the owner;

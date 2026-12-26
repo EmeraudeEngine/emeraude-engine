@@ -25,6 +25,14 @@ manifest declaring `"Lit": true`), fails to build its program:
 Smoke under a photometric exposure needs to be lit (a self-lit sprite with no emissive strength
 is ~1 nit, black at dusk): no smoke on `citadel` until this is fixed.
 
+Seen again on 2026-12-26 in projet-alpha's `city` (day, RTX 3070 Ti), where a user meets it at each missile: the launcher's trail is this
+same self-lit `smoke_001`, sixteen particles per cycle right in front of the camera. With the temporal anti-aliasing off, the smoke is BLACK
+where the sky is behind it and WHITE where a building or a tree is; with it on, the same shot is a pale veil, the sky turned dark blue, and
+black or white lines around every silhouette. Both lighting lanes show it, and so does the engine from before the explosions followed their
+surface. The black is the 1 nit above; ⚠️ why the same smoke is white in front of the geometry is NOT established (the first thing to look at:
+what the lighting passes add to a pixel whose depth and G-buffer are those of the surface behind the smoke). To reproduce: the missile launcher,
+aimed at a facade, twenty to fifty frames after the shot.
+
 ## What remains
 
 - [ ] Find which per-instance attributes the lit program expects at 9/10 (the instanced sprite path
