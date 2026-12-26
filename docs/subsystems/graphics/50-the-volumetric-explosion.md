@@ -66,7 +66,9 @@ air. A caller that knows better gives `Firing::contact`. `BlastVolume.getState` 
 - Proven on Linux (2026-12-26, RTX 3070 Ti), 0 `VUID-` with the layer loaded: a facade and a ceiling on both lighting lanes (`city`,
   `global-illumination`), a tower at every height and its roof (`basic-scenery`). Without the layer: a road, the foot of a building, the
   steepest slope of `terrain` (33°), a missile shot by the player. 60 explosions against walls, ground and nothing, then a change of
-  scene while one burns, under ASan and UBSan: no report. NOT run: macOS, Windows, AMD.
+  scene while one burns, under ASan and UBSan: no report. macOS (Apple M6, screen-space lane) and Windows (RTX 3500 Ada, ray-traced lane), same
+  day: ten surfaces of ten, 0 `VUID-`, the same pictures (runs `2026-12-26-apple-m6-explosion-follows-its-surface`,
+  `2026-12-26-rtx-3500-ada-explosion-follows-its-surface`). NOT run: AMD.
 
 ## Light
 

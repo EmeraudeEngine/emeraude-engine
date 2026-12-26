@@ -1054,10 +1054,10 @@ namespace EmEn::Scenes
 		 * @brief One stretch of a ray and the earliest thing it met so far.
 		 * @note A TRIANGLE (the ground's, a mesh's) is met by the exact meeting of a segment and a triangle (the base's
 		 * isIntersecting(): T. Möller, B. Trumbore, "Fast, Minimum Storage Ray-Triangle Intersection", Journal of
-		 * Graphics Tools 2(1), 1997) — NOT by the bodies' swept point: that one advances conservatively (GJK) and gives
-		 * up after its iterations on a long, shallow ray over small triangles (measured 2026-11-22: a ray of 32 m at
-		 * 18° over 2 m quads went through the road and was only "met" by the back of the plinth's base). A convex shape
-		 * (a capsule, a box, a sphere) keeps the swept point: its distance is exact, it converges at once.
+		 * Graphics Tools 2(1), 1997). The bodies' swept point went through a shallow one until 2026-12-26 (measured
+		 * 2026-11-22: a ray of 32 m at 18° over 2 m quads went through the road and was only "met" by the back of the
+		 * plinth's base): the base now solves a point against a triangle or a box directly. A convex shape (a capsule, a
+		 * box, a sphere) is met by that swept point.
 		 */
 		class RayStretch final
 		{

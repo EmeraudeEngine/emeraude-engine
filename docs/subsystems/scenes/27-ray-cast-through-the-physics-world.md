@@ -15,7 +15,7 @@ The same shapes the bodies collide with, and nothing else:
 |---|---|
 | the ground (`GroundLevelInterface::visitTriangles()`) | its triangles, met from ABOVE only, as for the bodies |
 | a triangle mesh (a static solid, a kinematic mesh) | its FRONT faces only — both for a two-sided mesh |
-| a convex shape: a capsule (a kinematic character), a box, a sphere | a point swept by the solver's narrow phase (`NarrowPhase::sweepCore()`) |
+| a convex shape: a capsule (a kinematic character), a box, a sphere | a point swept by the solver's narrow phase (`NarrowPhase::sweepCore()`, the base's `castRay()`: direct against a box since 2026-12-26) |
 | what has no collision model (a visual, a decorative tree), what is not collidable | not met |
 | `ignored` (the entity that casts the ray) | not met |
 | a shape the ray STARTS inside | not met: the ray leaves it |
@@ -43,6 +43,12 @@ sidewalk at 7.17 m. The convex shapes keep the swept point: their distance is ex
 
 ⚠️ The bodies' continuous step still sweeps its triangles the conservative way: right for a body that moves a
 fraction of a metre in a step, not for a ray — never route a long cast through it.
+
+⚠️ **The cause was found on 2026-12-26, and it was not the number of steps**: near a flat surface, the direction the advance follows is rounding, and a
+grazing ray was told it left. The BOXES had the same hole here until that day: of 20 000 rays cast here at an upright wall, turned from the
+axes, 312 went through it 1000 m from the origin and 665 at 3100 m, most of them at less than 5° from it (run
+`2026-12-26-i9-14900k-rays-through-far-walls`; none up to 100 m at more than 5°, none through a wall aligned with the axes). After the fix, none. The base now solves a ray against a box or a triangle directly (its `docs/caution-points.md`, "a ray
+went through a box or a triangle it met"): the bodies' continuous step no longer has this limit for a point.
 
 ### Thread
 
@@ -76,7 +82,7 @@ same day (its `18-math-space3d-casts.md`). Whatever places an impact with `RayHi
 ### Not done
 
 - No filter but `ignored` (no layer, no "bodies only").
-- A plain segment–triangle test is not watertight in floating point along a shared edge; a ray exactly on a mesh
-  edge was met in the test above, a leak is possible in principle.
+- A plain segment–triangle test is not watertight in floating point along a shared edge: of the rays aimed exactly at it, 6 % are lost 10 m from the
+  origin, 0.1 % at 1000 m (measured on the base's function, 2026-12-26). The base's `castRay()` against a triangle loses none: not used here yet.
 - One ray a call: nothing is batched, the candidates are gathered at each call (a weapon's shot, not a per-pixel
   query).
