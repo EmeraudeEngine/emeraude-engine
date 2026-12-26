@@ -84,7 +84,7 @@ The fix is filtering after shading: light ONE texel, drawn with the weight the f
 - **Verified**, 0 `VUID-`: NVIDIA in both lighting lanes (Linux, [Windows](../../rundb/2026-12-25-rtx-3500-ada-imposter-lit-after-the-filter-validation.md)), Intel and
   [Apple M6](../../rundb/2026-12-25-apple-m6-imposter-lit-after-the-filter-validation.md) in the screen-space one; never on AMD. The M6 gains 3 % of images per second at 460 and 330 m; the Windows
   laptop gains nothing, its rendering thread sets the pace (item `render-lists-rebuilt-every-frame-cpu-cost`).
-- **The price is a finer grain**: enlarged, the pale conifers at 460 m are speckled, light dots on dark (pixels 60/255 above their neighbours: 60 → 340 of 589 000).
+- **The price is a finer grain**: enlarged, the pale conifers at 460 m are speckled, light dots on dark (pixels 60/255 above their neighbours: 60 → 340 of 589 000). The owner looked at them on 2026-12-26 and has nothing to report: kept as they are.
 - **Left**: at 460 m the pictures are 7 % darker than the meshes (they were 6 % darker before), not explained.
 
 ### The leaves of one level, the branches of another (2026-12-25, owner)
