@@ -57,6 +57,11 @@ namespace EmEn
 	namespace Scenes
 	{
 		class AbstractEntity;
+
+		namespace Component
+		{
+			class AbstractLightEmitter;
+		}
 	}
 }
 
@@ -123,6 +128,8 @@ namespace EmEn::Scenes::Component
 				HeatRange heat;
 				float luminousPower{0.0F};
 				float contrast{1.0F};
+				/** @brief Its companion light, if any: to tell it from the others, never read through. */
+				const AbstractLightEmitter * light{nullptr};
 				/** @brief The mean light of the box for an emission of 1 (Graphics::FlameField::meanLight()); 0 while unknown. */
 				float meanLight{0.0F};
 			};

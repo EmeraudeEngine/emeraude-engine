@@ -148,8 +148,12 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [ ] the dotted pattern on the edges of the jets in the flash (doc 50 § Known gaps): find its cause;
   - [ ] five explosions which overlap: 3 to 8 ms on the RTX 3070 Ti, a whole image at 60 Hz on the Apple M6 at 200 ms (15 ms; 6.6 to 8.9 later in the fire). A
     budget over the frame (a longer step, a coarser reduced pass when many burn) is a decision of the owner;
-- [ ] Lot 6, the lit smoke, comes FIRST (owner, 2026-12-26): the street lamps and the fire light the smoke and the dust, the smoke shades itself. Today they
-  receive the sun alone.
+- [ ] Lot 6, the lit smoke (owner, 2026-12-26: a grid of light per explosion, on a filmed mock-up; doc 52):
+  - [x] the lamps, the sun, the fire and the other explosions light the smoke and the dust, the smoke shades itself. Proven on Linux on both lanes;
+  - [ ] the same on macOS and Windows;
+  - [ ] its cost on the RTX 3070 Ti at rest;
+  - [ ] the shadow of the smoke on the ground and the walls (second step told to the owner);
+  - [ ] the fine weave of the march, easier to see on a lit smoke (doc 52 § Known gaps).
 - [ ] Then lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); then lot 7, the flipbooks baked from
   the volumes.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.

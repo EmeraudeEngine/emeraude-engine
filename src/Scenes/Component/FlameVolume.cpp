@@ -46,6 +46,7 @@
 #include "Scenes/AVConsole/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/AbstractCombustionVolume.hpp"
+#include "Scenes/Component/PointLight.hpp"
 #include "Scenes/Scene.hpp"
 #include "Tracer.hpp"
 #include "Variant.hpp"
@@ -288,6 +289,7 @@ namespace EmEn::Scenes::Component
 			.heat = this->heatRange(m_measuredRamp == nullptr),
 			.luminousPower = this->emission().luminousPower,
 			.contrast = this->emission().contrast,
+			.light = this->linkedLight().get(),
 			.meanLight = m_isMeasured ? m_meanLight : 0.0F
 		};
 	}

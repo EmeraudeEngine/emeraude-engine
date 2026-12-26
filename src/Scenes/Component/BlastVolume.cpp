@@ -547,6 +547,7 @@ namespace EmEn::Scenes::Component
 			.heat = this->heatRange(m_measuredRamp == nullptr),
 			.luminousPower = this->emission().luminousPower,
 			.contrast = this->emission().contrast,
+			.light = this->linkedLight().get(),
 			.sparks = m_look.sparks,
 			.embers = m_look.embers,
 			.ground = m_ground,

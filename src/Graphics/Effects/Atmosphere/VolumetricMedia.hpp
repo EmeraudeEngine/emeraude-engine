@@ -47,6 +47,7 @@
 #include "Graphics/IndirectPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/Effects/Atmosphere/SmokeLightGrid.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp" // IWYU pragma: keep (sizeof(BlastBlock): the complete type)
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/Effects/Shared/SparkFieldGLSL.hpp"
@@ -88,6 +89,11 @@ namespace EmEn
 	namespace Scenes
 	{
 		class MediumVolumeSet;
+
+		namespace Component
+		{
+			class AbstractLightEmitter;
+		}
 	}
 }
 
@@ -100,8 +106,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	 * density and a heat, the emission ramp gives the light of that heat, and its luminous power scales it. It scatters nothing.
 	 * The march of a frame without a flame is the clouds' alone: another shader, the one it was before.
 	 * @note An explosion (Scenes::Component::BlastVolume, December 2026) is marched WITH the flames: its field (BlastFieldGLSL.hpp)
-	 * also gives a smoke and a dust, lit by the sky, the ground and its own fire. The sun and the lamps do not light them yet
-	 * (owner decision, 2026-12-25).
+	 * also gives a smoke and a dust, lit by the sun, the sky, the ground, the lamps and its own fire, and shaded by themselves: a small grid
+	 * of light for each explosion (SmokeLightGrid, owner decision 2026-12-26).
 	 * @note The sparks of an explosion (SparkFieldGLSL.hpp) are drawn over the march, in its render pass: a strip of four vertices each, one
 	 * draw call per explosion. A spark reads by itself how much smoke stands in front of it.
 	 * @note SCENE-DRIVEN (owner decision, 2026-09-24): an application never adds it. The stack files
@@ -279,7 +285,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			 */
 			explicit
 			VolumetricMedia (Renderer & renderer) noexcept
-				: IndirectPostProcessEffect{renderer}
+				: IndirectPostProcessEffect{renderer},
+				m_smokeLight{renderer}
 			{
 
 			}
@@ -293,7 +300,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			 */
 			VolumetricMedia (Renderer & renderer, const Parameters & parameters) noexcept
 				: IndirectPostProcessEffect{renderer},
-				m_parameters{parameters}
+				m_parameters{parameters},
+				m_smokeLight{renderer}
 			{
 
 			}
@@ -384,12 +392,14 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		private:
 
-			/** @brief Where the volumes which burn are described: two blocks at the same index. */
+			/** @brief Where the volumes which burn are described: the entries of one stand at the same index. */
 			struct CombustionBlocks
 			{
 				std::span< MediumVolumeBlock, MaxCombustions > volumes;
 				/** @brief All zero for a flame. */
 				std::span< BlastBlock, MaxCombustions > blasts;
+				/** @brief The own light of each, if any: to tell it from the others, never read through. */
+				std::span< const Scenes::Component::AbstractLightEmitter *, MaxCombustions > lights;
 			};
 
 			/** @brief What the gather of the volumes which burn needs of the frame. */
@@ -629,6 +639,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::chrono::steady_clock::time_point m_preparedSince;
 			/* The last number of flames traced. */
 			uint32_t m_lastFlameCount{0};
+			/* What lights the smoke and the dust of the explosions. */
+			SmokeLightGrid m_smokeLight;
+			/* The lights the volumes of the scene give, in view or not. RENDER THREAD. */
+			std::vector< SmokeLightGrid::Companion > m_companions;
 			/* The last census traced: ready, without a shape slot, shape not on the GPU, degenerate. */
 			std::array< uint32_t, 4 > m_lastCensus{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
 			/* What the clouds alone need, and what burns needs more: latched once it is no longer Preparing. RENDER THREAD. */

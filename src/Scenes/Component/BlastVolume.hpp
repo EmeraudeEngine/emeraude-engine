@@ -63,6 +63,11 @@ namespace EmEn
 	namespace Scenes
 	{
 		class AbstractEntity;
+
+		namespace Component
+		{
+			class AbstractLightEmitter;
+		}
 	}
 }
 
@@ -209,6 +214,8 @@ namespace EmEn::Scenes::Component
 				HeatRange heat;
 				float luminousPower{0.0F};
 				float contrast{1.0F};
+				/** @brief Its companion light, if any: to tell it from the others, never read through. */
+				const AbstractLightEmitter * light{nullptr};
 				/** @brief How many sparks and embers, over the usual numbers. */
 				float sparks{0.0F};
 				float embers{0.0F};

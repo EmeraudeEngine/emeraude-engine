@@ -62,8 +62,10 @@
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
 #include "Graphics/Effects/Shared/FlameFieldGLSL.hpp"
+#include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
+#include "Graphics/Effects/Shared/SmokeLightGLSL.hpp"
 #include "Graphics/EmissionRampResource.hpp"
 #include "Graphics/FlameField.hpp"
 #include "Graphics/FrameView.hpp"
@@ -84,13 +86,14 @@
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
-#include "Scenes/MediumVolumeSet.hpp"
+#include "Scenes/Component/AbstractLightEmitter.hpp"
 #include "Scenes/Component/AbstractMediumVolume.hpp"
 #include "Scenes/Component/BlastVolume.hpp"
 #include "Scenes/Component/CloudVolume.hpp"
 #include "Scenes/Component/DirectionalLight.hpp"
 #include "Scenes/Component/FlameVolume.hpp"
 #include "Scenes/LightSet.hpp"
+#include "Scenes/MediumVolumeSet.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
@@ -125,10 +128,12 @@ namespace
 	 * variant defines. Bindings, set 0:
 	 *   with cascades:    0 scene, 1 depth, 2 detail noise, 3 cascaded shadow map, 4 frame block, 5 cascade block
 	 *   without cascades: 0 scene, 1 depth, 2 detail noise,                        3 frame block
-	 *   with what burns, four samplers come before the blocks: the noise of the flames, the ramps, and the two images of the reduced pass:
-	 *   with cascades:    … 3 cascaded shadow map, 4 – 7 the flames, 8 frame block, 9 cascade block
-	 *   without cascades: …                        3 – 6 the flames, 7 frame block
-	 *   the reduced pass: 0 depth, 1 flame noise, 2 ramps, 3 frame block
+	 *   with what burns, six samplers come before the blocks: the noise of the flames, the ramps, the two images of the reduced pass and the
+	 *   two grids of the light of the smoke; the lamps of the smoke come after them:
+	 *   with cascades:    … 3 cascaded shadow map, 4 – 9 the flames, 10 frame block, 11 cascade block, 12 lamps
+	 *   without cascades: …                        3 – 8 the flames, 9 frame block, 10 lamps
+	 *   the reduced pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 cascaded shadow map, 4 – 5 the grids, 6 frame block, 7 cascade block, 8 lamps
+	 *   the reduced pass, without cascades: 0 depth, 1 flame noise, 2 ramps,                        3 – 4 the grids, 5 frame block, 6 lamps
 	 *   the sparks:       0 depth, 1 flame noise, 2 ramps, 3 frame block
 	 * ⚠️ Without EMEN_MEDIA_COMBUSTION the preprocessor leaves the clouds' shader exactly as it was before the flames.
 	 * Set 1 is the bindless table: the cloud SHAPES live in its 3D array, the baked irradiance cubemap
@@ -214,7 +219,7 @@ const float EmPi = 3.14159265358979323846;
 	constexpr auto CloudsMarchGLSL = R"GLSL(
 #ifdef EMEN_CLOUDS_CASCADES
 #ifdef EMEN_MEDIA_COMBUSTION
-)GLSL" EMEN_CSM_SAMPLING_GLSL(3, 9) R"GLSL(
+)GLSL" EMEN_CSM_SAMPLING_GLSL(3, 11) R"GLSL(
 #else
 )GLSL" EMEN_CSM_SAMPLING_GLSL(3, 5) R"GLSL(
 #endif
@@ -618,7 +623,58 @@ void main()
 }
 )GLSL";
 
-	/* What marches the flames, in the pass of the clouds and in the reduced one. It follows the frame block. */
+	/* The light of a heat. It follows the frame block. */
+	constexpr auto CombustionTexelGLSL = R"GLSL(
+/* What the ramp of a volume holds at a heat: a colour of luminance 1, and the base-2 logarithm of the luminance. */
+vec4
+combustionTexel (EmCloud volume, float heat)
+{
+	return textureLod(emRampTex, vec2((mix(volume.look.z, volume.look.w, heat) * 255.0 + 0.5) / 256.0, (volume.shape.x + 0.5) / float(textureSize(emRampTex, 0).y)), 0.0);
+}
+)GLSL";
+
+	/* What the grids of the light of the smoke read besides the volumes (SmokeLightGrid::create()). It follows CombustionTexelGLSL. */
+	constexpr auto SmokeSurroundingsGLSL = R"GLSL(
+layout(set = 1, binding = 3) uniform samplerCube texturesCube[];
+
+const uint IrradianceCubemapSlot = 1u;
+const float EmPi = 3.14159265358979323846;
+
+/* The light of a heat over the one of the hottest soot, which a 16-bit float holds whatever the exposure; combustionScale() gives it back. */
+vec3
+combustionGlow (EmCloud volume, float heat)
+{
+	vec4 texel = combustionTexel(volume, heat);
+
+	return texel.rgb * exp2(volume.shape.z * (texel.a - combustionTexel(volume, 1.0).a));
+}
+
+/* What turns combustionGlow() into the light of the volume, in chain units per metre at full density. */
+float
+combustionScale (EmCloud volume)
+{
+	return exp2(volume.shape.z * combustionTexel(volume, 1.0).a) * volume.shape.w;
+}
+
+/* The light around: the sky above, the ground under (as the clouds). */
+struct EmAround
+{
+	vec3 sky;
+	vec3 ground;
+};
+
+EmAround
+lightAround ()
+{
+	float skyLuminance = emFrame.ambient.x;
+	vec3 sky = skyLuminance > 0.0 ? textureLod(texturesCube[floatBitsToUint(emFrame.ambient.w) + IrradianceCubemapSlot], vec3(0.0, 1.0, 0.0), 0.0).rgb * skyLuminance : vec3(0.0);
+	vec3 groundIrradiance = emFrame.sunIlluminance.rgb * max(-emFrame.sunDirection.y, 0.0) + sky * EmPi;
+
+	return EmAround(sky, emFrame.ambient.y * groundIrradiance / EmPi);
+}
+)GLSL";
+
+	/* What marches the flames, in the pass of the clouds and in the reduced one. It follows CombustionTexelGLSL and the light of the smoke. */
 	constexpr auto CombustionMarchGLSL = R"GLSL(
 /* What a ray meets of the flames, as ONE sheet: the light it sends, what it lets through, and where it stands. */
 struct EmSheet
@@ -646,6 +702,8 @@ const float BlastDistanceStepFactor = 0.03;
 /* The brightest light kept, in the exposed unit of the scene colour: a 16-bit float ends at 65504, and the flash of an
  * explosion seen with an exposure made for the night goes past it. */
 const float MaxMediumLight = 60000.0;
+/* How much of the shade of its folds the smoke keeps: the grid of light already darkens its heart. */
+const float SmokeFoldShade = 0.75;
 /* The longest march, in widths of a flame: only what bounds the loop. */
 const int MaxFlameWidths = 16;
 
@@ -659,47 +717,26 @@ combustionStep (float t, float distanceFactor, float baseStep, float pixelWidth)
 vec3
 combustionLight (EmCloud volume, float heat)
 {
-	vec4 texel = textureLod(emRampTex, vec2((mix(volume.look.z, volume.look.w, heat) * 255.0 + 0.5) / 256.0, (volume.shape.x + 0.5) / float(textureSize(emRampTex, 0).y)), 0.0);
+	vec4 texel = combustionTexel(volume, heat);
 
 	return texel.rgb * (exp2(volume.shape.z * texel.a) * volume.shape.w);
 }
 
-/* The light around, which the smoke and the dust of an explosion send back: the sky above, the ground under (as the clouds), and
- * the sun as an opaque body sends it back (E / pi), 0 without a sun over the horizon. */
-struct EmAround
-{
-	vec3 sky;
-	vec3 ground;
-	vec3 sun;
-};
-
-EmAround
-lightAround ()
-{
-	float skyLuminance = emFrame.ambient.x;
-	vec3 sky = skyLuminance > 0.0 ? textureLod(texturesCube[floatBitsToUint(emFrame.ambient.w) + IrradianceCubemapSlot], vec3(0.0, 1.0, 0.0), 0.0).rgb * skyLuminance : vec3(0.0);
-	vec3 groundIrradiance = emFrame.sunIlluminance.rgb * max(-emFrame.sunDirection.y, 0.0) + sky * EmPi;
-
-	return EmAround(sky, emFrame.ambient.y * groundIrradiance / EmPi, emFrame.sunDirection.y < 0.0 ? emFrame.sunIlluminance.rgb / EmPi : vec3(0.0));
-}
-
-/* The sun a point of the smoke or of the dust receives, for the side its bulk faces ('normal'). No ray goes through the smoke toward
- * the sun: the side away from it is dimmed by the bulk alone. What stands outside (a wall, a tree) shades it for real. */
+/* The illuminance of the sun at a point, shaded by what stands outside of the smoke (a wall, a tree); what the smoke itself stops is in its
+ * grid of light. */
 vec3
-sunOnSmoke (vec3 sun, vec3 normal, vec3 worldPosition, float viewDepth)
+sunOnSmoke (vec3 worldPosition, float viewDepth)
 {
-	float facing = dot(normal, -emFrame.sunDirection.xyz) * 0.6 + 0.4;
-
-	if ( facing <= 0.0 || max(max(sun.r, sun.g), sun.b) <= 0.0 )
-	{
-		return vec3(0.0);
-	}
+	vec3 sun = emFrame.sunDirection.y < 0.0 ? emFrame.sunIlluminance.rgb : vec3(0.0);
 
 #ifdef EMEN_CLOUDS_CASCADES
-	facing *= emCSMVisibility(worldPosition, viewDepth, int(emFrame.ambient.z), emFrame.sunIlluminance.w);
+	if ( max(max(sun.r, sun.g), sun.b) > 0.0 )
+	{
+		sun *= emCSMVisibility(worldPosition, viewDepth, int(emFrame.ambient.z), emFrame.sunIlluminance.w);
+	}
 #endif
 
-	return sun * facing;
+	return sun;
 }
 
 /* Where a ray crosses the box of a flame, before the surface: (enter, exit), exit <= enter when it does not. */
@@ -743,8 +780,6 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 	float hitDistanceFactor[MaxFlameHits];
 	int hitVolume[MaxFlameHits];
 	int hitCount = 0;
-	EmAround around = EmAround(vec3(0.0), vec3(0.0), vec3(0.0));
-	bool isLit = false;
 	float viewDepthPerMetre = dot(direction, emFrame.cameraForward.xyz);
 
 	int stepCount = max(int(emFrame.combustion.y), 1);
@@ -789,12 +824,6 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 		{
 			hitBaseStep[slot] = BlastStepRadii * ball.x * ball.z / float(stepCount);
 			hitDistanceFactor[slot] = BlastDistanceStepFactor;
-
-			if ( !isLit )
-			{
-				around = lightAround();
-				isLit = true;
-			}
 		}
 		else
 		{
@@ -867,10 +896,12 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 
 				stepLength = min(stepLength, flameStep * max(floor(empty / flameStep), 1.0));
 
-				vec3 ambient = mix(around.ground, around.sky, clamp(box.y * 0.5 + 0.5, 0.0, 1.0));
-				/* From the centre of the fire. */
-				vec3 fromFire = samplePosition - volume.centerAndExtinction.xyz + (blast.middle.xyz - blast.centre.xyz) * blast.ball.z;
-				float fromFireSquared = dot(fromFire, fromFire);
+				if ( soot.density + soot.dust <= 0.0 )
+				{
+					continue;
+				}
+
+				vec3 received = emSmokeLight(blastIndex, int(blast.middle.w), box, samplePosition, sunOnSmoke(samplePosition, t * viewDepthPerMetre));
 
 				if ( soot.density > 0.0 )
 				{
@@ -880,7 +911,8 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 					sigmaT += smokeSigmaT;
 					/* Its fire goes out before its coldest soot: the smoke does not glow. */
 					source += soot.density * combustionLight(volume, soot.heat) * smoothstep(0.0, 0.1, soot.heat);
-					source += smokeSigmaT * volume.albedo.rgb * (ambient + sunOnSmoke(around.sun, fromFire * inversesqrt(max(fromFireSquared, 1.0e-6)), samplePosition, t * viewDepthPerMetre)) * soot.shade;
+					/* The folds the grid cannot hold are darker inside. */
+					source += smokeSigmaT * volume.albedo.rgb * received * mix(1.0, soot.shade, SmokeFoldShade);
 				}
 
 				if ( soot.dust > 0.0 )
@@ -889,8 +921,7 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 
 					density += soot.dust;
 					sigmaT += dustSigmaT;
-					/* The fire lights it as a point, no nearer than a third of the ball. */
-					source += dustSigmaT * blast.dustColor.rgb * (ambient + sunOnSmoke(around.sun, blast.normal.xyz, samplePosition, t * viewDepthPerMetre) + blast.light.rgb / (4.0 * EmPi * (fromFireSquared + 0.1 * blast.ball.z * blast.ball.z)));
+					source += dustSigmaT * blast.dustColor.rgb * received;
 				}
 
 				continue;
@@ -1083,12 +1114,6 @@ layout(location = 0) out vec4 outLight;		/* rgb = the light of the flames, a = w
 layout(location = 1) out vec4 outRange;		/* x = where they stand, y = where the march stopped; 0 = nothing. */
 
 layout(set = 0, binding = 0) uniform sampler2D depthTex;
-
-/* The bindless table, as in the pass of the clouds: an explosion reads the light of the sky. */
-layout(set = 1, binding = 3) uniform samplerCube texturesCube[];
-
-const uint IrradianceCubemapSlot = 1u;
-const float EmPi = 3.14159265358979323846;
 )GLSL";
 
 	constexpr auto ReducedFragmentShaderMain = R"GLSL(
@@ -1149,6 +1174,9 @@ void main()
 	/** @brief The optical depth of one radius of its dust, at full density. */
 	constexpr auto DustOpticalThickness{4.2F};
 
+	/** @brief How many points a ray reads of the smoke, toward a lamp or the sun, to fill its grid of light. */
+	constexpr uint32_t SmokeLampStepCount{12};
+
 	/** @brief How many reduced pixels a fold spans at least. */
 	constexpr auto LeastFoldPixels{1.75F};
 
@@ -1174,12 +1202,16 @@ void main()
 		return Readiness::Ready;
 	}
 
-	/** @brief The samplers what burns adds to the pass of the clouds: its noise, its ramps, the two images of the reduced pass. */
-	constexpr uint32_t CombustionSamplerCount{4};
+	/** @brief The samplers what burns adds to the pass of the clouds: its noise, its ramps, the two images of the reduced pass, the two grids of
+	 * the light of the smoke. */
+	constexpr uint32_t CombustionSamplerCount{6};
+
+	/** @brief The grids of the light of the smoke: the last samplers of a set which holds them. */
+	constexpr uint32_t SmokeSamplerCount{2};
 
 	/**
-	 * @brief Returns the samplers of a variant of the reduced pass: the depth, the noise of the flames, the ramps, then the cascaded shadow
-	 * map if any. The frame's uniform block comes right after, then the cascades'.
+	 * @brief Returns the samplers of a variant of the reduced pass: the depth, the noise of the flames, the ramps, the cascaded shadow map if any,
+	 * then the grids of the light of the smoke. The frame's uniform block comes right after, then the cascades' and the lamps'.
 	 * @param withCascades Whether the variant samples the cascaded shadow map.
 	 * @return uint32_t
 	 */
@@ -1188,7 +1220,7 @@ void main()
 	uint32_t
 	reducedSamplerCount (bool withCascades) noexcept
 	{
-		return withCascades ? 4U : 3U;
+		return (withCascades ? 4U : 3U) + SmokeSamplerCount;
 	}
 
 	/**
@@ -1225,6 +1257,59 @@ void main()
 	}
 
 	/**
+	 * @brief Returns the binding of the lamps of the smoke: after the frame's block, and the cascades' if any.
+	 * @param samplers How many samplers the set holds.
+	 * @param withCascades Whether it holds the block of the cascades.
+	 * @return uint32_t
+	 */
+	[[nodiscard]]
+	constexpr
+	uint32_t
+	smokeLampBinding (uint32_t samplers, bool withCascades) noexcept
+	{
+		return samplers + (withCascades ? 2U : 1U);
+	}
+
+	/**
+	 * @brief Returns the preprocessor lines naming the bindings of the light of the smoke.
+	 * @param samplers How many samplers the set holds: the grids are the last ones.
+	 * @param withCascades Whether it holds the block of the cascades.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string
+	smokeBindings (uint32_t samplers, bool withCascades) noexcept
+	{
+		return
+			defineBinding("EMEN_SMOKE_LIGHT_BINDING", samplers - SmokeSamplerCount) +
+			defineBinding("EMEN_SMOKE_OPENINGS_BINDING", samplers - SmokeSamplerCount + 1U) +
+			defineBinding("EMEN_SMOKE_LAMPS_BINDING", smokeLampBinding(samplers, withCascades));
+	}
+
+	/**
+	 * @brief Assembles what the shaders of the light of the smoke read of the frame (SmokeLightGrid::create()).
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string
+	smokeLightDeclarations () noexcept
+	{
+		using Graphics::Effects::Atmosphere::SmokeLightGrid;
+
+		std::string source{"#version 450\n#extension GL_EXT_nonuniform_qualifier : require\n#define EMEN_MEDIA_COMBUSTION 1\n"};
+
+		source += defineBinding("EMEN_FLAME_NOISE_BINDING", SmokeLightGrid::NoiseBinding);
+		source += defineBinding("EMEN_FLAME_RAMP_BINDING", SmokeLightGrid::RampBinding);
+		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", SmokeLightGrid::FrameBinding);
+		source += MediaVolumesGLSL;
+		source += MediaFrameBlockGLSL;
+		source += CombustionTexelGLSL;
+		source += SmokeSurroundingsGLSL;
+
+		return source;
+	}
+
+	/**
 	 * @brief Assembles one variant of the fragment shader.
 	 * @param withCascades Whether the variant samples the cascaded shadow map.
 	 * @param withCombustion Whether the variant draws what burns.
@@ -1250,6 +1335,7 @@ void main()
 			source += defineBinding("EMEN_FLAME_RAMP_BINDING", first + 1U);
 			source += defineBinding("EMEN_REDUCED_LIGHT_BINDING", first + 2U);
 			source += defineBinding("EMEN_REDUCED_RANGE_BINDING", first + 3U);
+			source += smokeBindings(samplerCount(withCascades, true), withCascades);
 		}
 
 		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", samplerCount(withCascades, withCombustion));
@@ -1260,6 +1346,10 @@ void main()
 
 		if ( withCombustion )
 		{
+			source += CombustionTexelGLSL;
+			source += EMEN_LIGHT_FALLOFF_GLSL;
+			source += Graphics::SmokeLampsGLSL;
+			source += Graphics::SmokeLightGLSL;
 			source += CombustionMarchGLSL;
 			source += CombustionSheetGLSL;
 		}
@@ -1283,6 +1373,7 @@ void main()
 		source += defineBinding("EMEN_FLAME_NOISE_BINDING", 1);
 		source += defineBinding("EMEN_FLAME_RAMP_BINDING", 2);
 		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", reducedSamplerCount(withCascades));
+		source += smokeBindings(reducedSamplerCount(withCascades), withCascades);
 
 		if ( withCascades )
 		{
@@ -1295,10 +1386,14 @@ void main()
 
 		if ( withCascades )
 		{
-			source += EMEN_CSM_SAMPLING_GLSL(3, 5);
+			source += EMEN_CSM_SAMPLING_GLSL(3, 7);
 		}
 
 		source += EMEN_MARCH_DITHER_GLSL;
+		source += CombustionTexelGLSL;
+		source += EMEN_LIGHT_FALLOFF_GLSL;
+		source += Graphics::SmokeLampsGLSL;
+		source += Graphics::SmokeLightGLSL;
 		source += CombustionMarchGLSL;
 		source += ReducedFragmentShaderMain;
 
@@ -1874,6 +1969,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return true;
 		}
 
+		if ( !m_smokeLight.create(smokeLightDeclarations()) )
+		{
+			return false;
+		}
+
 		this->runInBackground(m_flameNoise.job, [this] (const std::stop_token & /*stopToken*/) {
 			this->buildFlameNoise();
 		});
@@ -1962,8 +2062,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		const auto isReduced = march == March::Reduced;
 		const auto withCombustion = march == March::Media;
 
-		/* Samplers first, then the uniform buffers: the frame's, and the cascades'. */
-		const auto inputLayout = this->getInputLayout(isReduced ? reducedSamplerCount(withCascades) : samplerCount(withCascades, withCombustion), withCascades ? 2 : 1);
+		/* Samplers first, then the uniform buffers: the frame's, the cascades', and the lamps' of the smoke. */
+		const auto samplers = isReduced ? reducedSamplerCount(withCascades) : samplerCount(withCascades, withCombustion);
+		const auto uniformBlocks = (withCascades ? 2U : 1U) + (march == March::Clouds ? 0U : 1U);
+		const auto inputLayout = this->getInputLayout(samplers, uniformBlocks);
 
 		if ( inputLayout == nullptr )
 		{
@@ -2178,7 +2280,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				m_reducedWithoutCascades.readiness(),
 				m_combustionWithCascades.readiness(),
 				m_combustionWithoutCascades.readiness(),
-				m_sparks.readiness()
+				m_sparks.readiness(),
+				m_smokeLight.readiness()
 			});
 
 			if ( m_combustionReadiness == Readiness::Ready )
@@ -2528,6 +2631,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		/* The jobs first, all asked to stop before the first wait: they write what is destroyed below. */
 		m_detailNoise.job.requestStop();
 		m_flameNoise.job.requestStop();
+		m_smokeLight.requestStop();
 
 		for ( auto * variant : variants )
 		{
@@ -2544,6 +2648,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		m_detailNoise.destroy();
 		m_flameNoise.destroy();
+		m_smokeLight.destroy();
 
 		m_cloudsReadiness = Readiness::Preparing;
 		m_combustionReadiness = Readiness::Preparing;
@@ -2664,6 +2769,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		NearestVolumes< MaxCombustions > nearest;
 		std::array< uint32_t, MaxCombustions > reductions{};
 
+		m_companions.clear();
+
 		/* How many pixels the finest thing it shows spans at its back, where it is the thinnest on screen: past what a reduced pixel must
 		 * show, it marches fewer rays. */
 		const auto reductionOf = [&] (float detail, float farthest) {
@@ -2684,6 +2791,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			++census.readyFlames;
+
+			if ( state.light != nullptr )
+			{
+				/* In view or not: it lights the smoke of the others. */
+				m_companions.emplace_back(state.light, worldHalfExtents[X]);
+			}
 
 			const auto slot = nearest.take(frame.position() - selection.viewPosition, worldHalfExtents, selection.relativeFrustum);
 
@@ -2710,6 +2823,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 			/* An explosion may have had the slot before it, past the quota. */
 			blocks.blasts[*slot] = {};
+			blocks.lights[*slot] = state.light;
 
 			const auto width = 2.0F * worldHalfExtents[X] / (1.0F + (2.0F * look.turbulence));
 			const auto distance = (frame.position() - selection.viewPosition).length() + (width * 0.5F);
@@ -2735,6 +2849,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			if ( moment.radius <= 0.0F )
 			{
 				return;
+			}
+
+			if ( state.light != nullptr )
+			{
+				m_companions.emplace_back(state.light, 0.5F * moment.radius * radius);
 			}
 
 			const auto box = blastBoxOf(state.shape, moment);
@@ -2776,6 +2895,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			gpuBlast.dustColor = {state.dustColor.red(), state.dustColor.green(), state.dustColor.blue(), 0.0F};
 			gpuBlast.light = {intensity[X], intensity[Y], intensity[Z], 0.0F};
 
+			blocks.lights[*slot] = state.light;
+
 			const auto ball = moment.radius * radius;
 
 			*std::next(reductions.begin(), static_cast< std::ptrdiff_t >(*slot)) = reductionOf(ball * BillowThickness, toCentre.length() + ball);
@@ -2812,6 +2933,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 					std::swap(drawn[census.reduced], drawn[index]);
 					std::swap(blocks.volumes[census.reduced], blocks.volumes[index]);
 					std::swap(blocks.blasts[census.reduced], blocks.blasts[index]);
+					std::swap(blocks.lights[census.reduced], blocks.lights[index]);
 
 					++census.reduced;
 				}
@@ -2834,6 +2956,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 					std::swap(drawn[census.reduced], drawn[index]);
 					std::swap(blocks.volumes[census.reduced], blocks.volumes[index]);
 					std::swap(blocks.blasts[census.reduced], blocks.blasts[index]);
+					std::swap(blocks.lights[census.reduced], blocks.lights[index]);
 
 					++census.reduced;
 				}
@@ -2984,7 +3107,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/* The width of a pixel at one metre: the projection scales the height by the cotangent of the half angle. */
 			const auto pixelWidth = 2.0F / std::max(std::abs(projectionMatrix(1, 1)) * static_cast< float >(m_outputTarget.height()), 1.0F);
 			const CombustionView view{.readStateIndex = frameView.readStateIndex(), .time = renderer.animationTime(), .preExposure = context.preExposure, .pixelWidth = pixelWidth};
-			const auto combustion = this->gatherCombustion(*clouds, view, selection, {.volumes = volumes.last< MaxCombustions >(), .blasts = std::span{block.blasts}});
+			std::array< const Scenes::Component::AbstractLightEmitter *, MaxCombustions > ownLights{};
+			const auto combustion = this->gatherCombustion(*clouds, view, selection, {.volumes = volumes.last< MaxCombustions >(), .blasts = std::span{block.blasts}, .lights = std::span{ownLights}});
 
 			m_sparkDrawCount = this->gatherSparks(*clouds, view, selection);
 
@@ -3009,6 +3133,19 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 			/* A ramp joined the rows: its volume names a row the texture does not hold yet. Without it, the frame has its clouds alone. */
 			withCombustion = !m_rampsChanged || this->createRamps();
+
+			/* ⚠️ Once the volumes stand in their final order: the lamps and the grids of an explosion are found by its index. */
+			const auto lit = m_smokeLight.gatherLamps(
+				{
+					.boxes = volumes.subspan(MaxClouds, combustion.drawn),
+					.blasts = std::span{block.blasts}.first(combustion.drawn),
+					.ownLights = std::span{ownLights}.first(combustion.drawn)
+				},
+				m_companions,
+				{.lightSet = context.lightSet, .readStateIndex = view.readStateIndex, .preExposure = context.preExposure, .viewPosition = cameraPosition}
+			);
+
+			withCombustion = withCombustion && lit;
 			withReduction = withCombustion && combustion.reduced > 0;
 		}
 
@@ -3099,6 +3236,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return inputColor;
 		}
 
+		/* ---- The light inside the smoke of the explosions. ---- */
+		if ( withCombustion )
+		{
+			const Vulkan::GPUProfiler::ScopedZone profilingZone{renderer.gpuProfiler(), commandBuffer, ClassId, "smoke"};
+
+			withCombustion = m_smokeLight.record(commandBuffer, {
+				.frame = m_frameUBOs[frameIndex].get(),
+				.noise = {.image = m_flameNoise.image.get(), .view = m_flameNoise.view.get(), .sampler = m_noiseSampler.get()},
+				.ramps = {.image = m_rampImage.get(), .view = m_rampView.get(), .sampler = m_rampSampler.get()},
+				.stepCount = detailCount({.setting = SmokeLampStepCount, .leastShare = 0.5F}, frameView.perceptualQualityFactor())
+			});
+			withReduction = withReduction && withCombustion;
+		}
+
 		/* ---- The flames whose folds span many pixels, at a reduced resolution. ----
 		 * Once at least: the pass of the clouds binds its images even on a frame which reads nothing in them. */
 		if ( withReduction || (withCombustion && !m_isReducedWritten) )
@@ -3121,6 +3272,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			static_cast< void >(reducedSet.writeUniformBufferObject(reducedSamplerCount(withCascades), *m_frameUBOs[frameIndex]));
+			static_cast< void >(m_smokeLight.writeTo(reducedSet, reducedSamplerCount(withCascades) - SmokeSamplerCount, smokeLampBinding(reducedSamplerCount(withCascades), withCascades)));
 
 			const std::array< const IntermediateRenderTarget *, 2 > reducedTargets{&m_reducedLightTarget, &m_reducedRangeTarget};
 
@@ -3159,6 +3311,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, *m_rampImage, *m_rampView, *m_rampSampler));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, m_reducedLightTarget));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, m_reducedRangeTarget));
+			static_cast< void >(m_smokeLight.writeTo(descriptorSet, binding, smokeLampBinding(samplerCount(withCascades, true), withCascades)));
+
+			binding += SmokeSamplerCount;
 		}
 
 		static_cast< void >(descriptorSet.writeUniformBufferObject(binding++, *m_frameUBOs[frameIndex]));
