@@ -78,9 +78,12 @@ reports — and could destroy that object while the hook was still running on it
 scene's accesses, never for the hook). `betweenLogicCycles(change)` takes the cycle lock: the change lands between two
 cycles, and once it returned the hook no longer runs on what the change removed. The rules:
 - any thread but the logic thread; the caller waits for the cycle in flight (one cycle at most, one publication during a
-  pause; nothing while the logic thread is stopped); shared accesses are allowed inside;
-- ⚠️ that "one cycle at most" is NOT kept when the logic thread cannot hold its rate: it takes the lock again at once, the caller may
-  wait for minutes (2026-12-26, item `saturated-logic-thread-starves-the-main-thread`);
+  pause; nothing while the logic thread is stopped), and for the accesses the other threads hold; shared accesses are allowed inside;
+- **the next cycle gives way** (2026-12-26): each access announces itself before it queues on the cycle lock
+  (`CycleAccessAnnouncement`), and `withLogicCycle()` first waits until as many accesses have finished as were announced
+  (`waitForAnnouncedCycleAccesses()`, lock-free when none is pending). Without it "one cycle at most" was a promise the lock did not keep:
+  a logic thread over its budget took it again at once, the main thread waited for minutes (`docs/caution-points.md` § *a saturated
+  logic thread kept the main thread out*). A NEW access of `m_logicCycleAccess` announces itself too;
 - ⚠️ never from inside an access of the active scene, shared or exclusive — a rendering frame holds the shared one for
   its whole duration: `enableScene()` / `disableActiveScene()` / `deleteScene()` announce their write lock WITHOUT the
   cycle lock, so the cycle in flight may be waiting for that announced writer, which waits for the frame's shared

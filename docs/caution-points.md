@@ -7712,6 +7712,27 @@ BEFORE it clears `m_isRenderingLoopRunning`, so the scene is torn down under a l
 ⚠️ A re-entrant `withSharedActiveScene()` on the same thread is now a deadlock on every OS once a
 writer is announced (it was undefined behaviour already).
 
+### Fixed: the application froze for seconds or minutes under a heavy simulation — a saturated logic thread kept the main thread out (Dec 2026)
+
+**Symptom** (`balls-of-steel balls=10000,lighting=false`, Release, i9-14900K, Linux): a console command that takes the scene exclusively
+(`Camera.getActive()`) unanswered for more than 60 s in 3 launches of 6; the end of a scene load blocked 190 s in 1 launch of 18, 0.3 to
+1.7 s in 4 others. The main thread also serves the window, the keyboard and `SIGTERM`: nothing answered.
+
+**Diagnosis** (the hung process read ten minutes after its launch): the main thread in `pthread_mutex_lock()`, the owner of the mutex the
+logic thread at 5 readings of 5, while cycles went on. `Core::logicsTask()` runs a cycle under `Scenes::Manager::m_logicCycleAccess` and
+sleeps until the next one. A cycle over its 16.7 ms (180 ms here) leaves no sleep: the lock is released and taken again at once, before
+the waiter the kernel wakes up. `std::mutex` promises no order: the same family as the SRWLOCK above, on the other lock, on Linux this time.
+
+**Fix (owner decision: the simulation gives way):** an access announces itself before it queues, and the logic thread waits, before its
+next cycle, until as many accesses have finished as were announced at that moment (scenes doc 08). A count and not "until none is left": a
+thread that asks again and again would stop the simulation instead.
+Measured (`docs/rundb/2026-12-26-rtx-3070-ti-saturated-logic-thread-lock.md`, idle machine): before, a command unanswered after 12 s in 4 launches of 6, and
+one `SIGTERM` not served; after, 150 commands of 150 answered in 10 launches, the worst in 0.18 s, one cycle. macOS and Windows: not verified yet (item
+`saturated-logic-thread-starves-the-main-thread`).
+⚠️ An IDLE machine is the worst case, a busy one hides the defect (nothing over 4.9 s with four instances at once).
+⚠️ A thread that releases a mutex and takes it again in a loop, without a wait between the two, shuts every other thread out of it. Ask
+the question for each new loop.
+
 ### macOS coalesces every non-real-time timed wait by 5 to 8 ms: the logic loop ran at 44 cycles/s (Oct 2026)
 
 `Core::logicsTask()` slept `sleep_for(period - work)`: every overshoot added to the cycle. On the Mac mini M6 (macOS 27),

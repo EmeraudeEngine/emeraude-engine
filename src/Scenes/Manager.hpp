@@ -461,9 +461,12 @@ namespace EmEn::Scenes
 					refuseExclusiveAccessInsideLogicCycle();
 				}
 
+				/* The logic thread lets this access pass before its next cycle. */
+				const CycleAccessAnnouncement cycleAnnouncement{*this};
+
 				/* Between two logic cycles, never inside one (withLogicCycle()): an exclusive change (a console command) can
 				 * no longer land between the application's logic and the publication, where it reached the slot with only
-				 * half of its consequences (graphics doc 13-12 § 43). ⚠️ Taken BEFORE the announcement: the logic thread's
+				 * half of its consequences (graphics doc 13-12 § 43). ⚠️ Taken BEFORE the EXCLUSIVE announcement: the logic thread's
 				 * shared accesses inside its cycle wait for announced writers (writer preference) — announced while queuing
 				 * on this lock, the writer would wait for a cycle that waits for it. */
 				const Base::MutexLock cycleLock{m_logicCycleAccess};
@@ -484,6 +487,10 @@ namespace EmEn::Scenes
 			 * @brief Runs one logic cycle — the active scene's logic, the application's (Core::onCoreProcessLogics()) and the
 			 * publication for rendering — as ONE unit against the exclusive accesses: withExclusiveActiveScene() lands
 			 * between two cycles, never inside one. During a pause a cycle is the publication alone.
+			 * @note ⚠️ THE CYCLE GIVES WAY (2026-12-26): it first waits for every access already ANNOUNCED on the cycle lock
+			 * (withExclusiveActiveScene(), betweenLogicCycles()) to finish. A cycle longer than its 1/60 s is followed by the next
+			 * one without any sleep, and a std::mutex promises no order: the logic thread took the lock again before the woken
+			 * waiter, for seconds or minutes. An access announced later waits for this cycle: neither side shuts the other out.
 			 * @note LOGIC THREAD (Core::logicsTask()). The cycle takes its own shared accesses inside.
 			 * @warning The cycle must never take an exclusive access (withExclusiveActiveScene()) on its thread: it would
 			 * wait for itself — a contract fault, traced and aborted.
@@ -494,6 +501,8 @@ namespace EmEn::Scenes
 			void
 			withLogicCycle (function_t && cycle) const noexcept requires (std::is_invocable_v< function_t >)
 			{
+				this->waitForAnnouncedCycleAccesses();
+
 				const Base::MutexLock lock{m_logicCycleAccess};
 
 				m_logicCycleOwner.store(std::this_thread::get_id(), std::memory_order_release);
@@ -511,8 +520,8 @@ namespace EmEn::Scenes
 			 * game object swapped or removed, an input switch): changed here, the hook sees it before or after, never
 			 * during, and once the call returned the hook no longer runs on what the change removed — it can be destroyed.
 			 * @note Any thread but the logic thread. The caller waits for the cycle in flight to end (one cycle at most, one
-			 * publication during a pause); with the logic thread stopped, it does not wait. Shared accesses
-			 * (withSharedActiveScene()) are allowed inside.
+			 * publication during a pause: the next cycle gives way, withLogicCycle()) and for the accesses the other threads
+			 * hold; with the logic thread stopped, it does not wait. Shared accesses (withSharedActiveScene()) are allowed inside.
 			 * @warning Never from inside a shared or an exclusive access of the active scene (a rendering frame holds the
 			 * shared one): the cycle in flight may be waiting for an announced writer, which waits for that access.
 			 * @warning Not re-entrant, and never from inside the logic cycle: the cycle lock is not recursive. Asked on the
@@ -531,6 +540,8 @@ namespace EmEn::Scenes
 					refuseChangeInsideLogicCycle();
 				}
 
+				/* The logic thread lets this change pass before its next cycle. */
+				const CycleAccessAnnouncement announcement{*this};
 				const Base::MutexLock lock{m_logicCycleAccess};
 
 				/* The owner, as in withLogicCycle(): an exclusive access asked from inside the change is refused instead of
@@ -628,6 +639,44 @@ namespace EmEn::Scenes
 			};
 
 			/**
+			 * @brief Announces, for its whole lifetime, an access that waits for the cycle lock (withExclusiveActiveScene(),
+			 * betweenLogicCycles()): the logic thread lets it pass before its next cycle (withLogicCycle()).
+			 * @note Construct it BEFORE the guard on m_logicCycleAccess, so that it is destroyed AFTER the lock is released.
+			 */
+			class CycleAccessAnnouncement final
+			{
+				public:
+
+					/**
+					 * @brief Announces the access.
+					 * @param manager A reference to the scene manager.
+					 */
+					explicit
+					CycleAccessAnnouncement (const Manager & manager) noexcept
+						: m_manager{manager}
+					{
+						m_manager.announceCycleAccess();
+					}
+
+					/**
+					 * @brief Declares the access finished, and wakes the logic thread if it waits for it.
+					 */
+					~CycleAccessAnnouncement ()
+					{
+						m_manager.finishCycleAccess();
+					}
+
+					CycleAccessAnnouncement (const CycleAccessAnnouncement & copy) noexcept = delete;
+					CycleAccessAnnouncement (CycleAccessAnnouncement && copy) noexcept = delete;
+					CycleAccessAnnouncement & operator= (const CycleAccessAnnouncement & copy) noexcept = delete;
+					CycleAccessAnnouncement & operator= (CycleAccessAnnouncement && copy) noexcept = delete;
+
+				private:
+
+					const Manager & m_manager;
+			};
+
+			/**
 			 * @brief Counts one more announced exclusive access.
 			 */
 			void announceExclusiveAccess () const noexcept;
@@ -655,6 +704,24 @@ namespace EmEn::Scenes
 			 * @brief Blocks a READER while an exclusive access is announced. Lock-free when none is.
 			 */
 			void waitForAnnouncedExclusiveAccesses () const noexcept;
+
+			/**
+			 * @brief Counts one more access announced on the cycle lock.
+			 */
+			void announceCycleAccess () const noexcept;
+
+			/**
+			 * @brief Counts one more finished access of the cycle lock, and wakes the logic thread.
+			 */
+			void finishCycleAccess () const noexcept;
+
+			/**
+			 * @brief Blocks the LOGIC THREAD until as many accesses of the cycle lock have finished as were announced when it
+			 * is called. Lock-free when none is pending.
+			 * @note Not "until none is announced": a thread that asks again and again would stop the simulation.
+			 * @pre The caller does not hold the cycle lock.
+			 */
+			void waitForAnnouncedCycleAccesses () const noexcept;
 
 			/**
 			 * @brief Returns a copy of the active scene pointer, taken under the shared access.
@@ -705,11 +772,18 @@ namespace EmEn::Scenes
 			mutable Base::SharedMutex m_activeSceneSharedAccess;
 			/** @brief Held by the logic thread for one whole cycle (withLogicCycle()), by a change between two cycles
 			 * (betweenLogicCycles()), by an exclusive access before its announcement and its write lock
-			 * (withExclusiveActiveScene()). Lock order: this, then m_activeSceneSharedAccess. */
+			 * (withExclusiveActiveScene()). Lock order: this, then m_activeSceneSharedAccess. ⚠️ Every thread but the logic one
+			 * announces itself first (CycleAccessAnnouncement), else a saturated logic thread keeps it out. */
 			mutable Base::Mutex m_logicCycleAccess;
 			/** @brief The thread inside withLogicCycle() or betweenLogicCycles(), none outside (C++20 value-initialises it to
 			 * std::thread::id{}): the self-deadlock check. */
 			mutable std::atomic< std::thread::id > m_logicCycleOwner;
+			/** @brief The gate of 'm_logicCycleAccess': the accesses announced and the ones finished since the manager exists
+			 * (they only grow), and what the logic thread waits on before a cycle (see withLogicCycle()). */
+			mutable std::atomic< uint64_t > m_announcedCycleAccesses{0};
+			mutable std::atomic< uint64_t > m_finishedCycleAccesses{0};
+			mutable Base::Mutex m_cycleAnnouncementAccess;
+			mutable Base::ConditionVariable m_cycleAccessFinished;
 			/** @brief The writer-preference gate of 'm_activeSceneSharedAccess': the exclusive accesses announced and not
 			 * finished, and what the readers wait on (see withSharedActiveScene()). */
 			mutable std::atomic< uint32_t > m_announcedExclusiveAccesses{0};

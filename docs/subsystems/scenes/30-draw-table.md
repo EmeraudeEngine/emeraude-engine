@@ -106,5 +106,5 @@ select on goes in `InstanceSelection::of()` and calls `markSelectionChanged()`.
   compares the instances, their order, distances, boxes and coordinates. 38 scenes, about 230 000 lists on the final code: the only
   difference is an entity removed after the publication the frame draws. Do the same after a change here: a picture does not show an
   instance wrongly left out behind the camera, nor one drawn twice.
-- ⚠️ With thousands of moving bodies, do not wait for a console command: the logic thread may keep it out for minutes (item
-  `saturated-logic-thread-starves-the-main-thread`). Read the log instead.
+- Until 2026-12-26, a console command on a scene with thousands of moving bodies could stay without an answer for minutes, and spoil
+  the measurements (`docs/caution-points.md` § *a saturated logic thread kept the main thread out*).

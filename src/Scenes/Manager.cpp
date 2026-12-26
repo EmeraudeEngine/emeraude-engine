@@ -418,6 +418,44 @@ namespace EmEn::Scenes
 		});
 	}
 
+	void
+	Manager::announceCycleAccess () const noexcept
+	{
+		m_announcedCycleAccesses.fetch_add(1, std::memory_order_acq_rel);
+	}
+
+	void
+	Manager::finishCycleAccess () const noexcept
+	{
+		/* NOTE: Counted under the gate mutex: a logic thread that found the count too low under it is already waiting when
+		 * the notification goes out. */
+		{
+			const Base::MutexLock lock{m_cycleAnnouncementAccess};
+
+			m_finishedCycleAccesses.fetch_add(1, std::memory_order_acq_rel);
+		}
+
+		m_cycleAccessFinished.notifyAll();
+	}
+
+	void
+	Manager::waitForAnnouncedCycleAccesses () const noexcept
+	{
+		const auto announced = m_announcedCycleAccesses.load(std::memory_order_acquire);
+
+		/* The common case, every cycle: nobody waits for the cycle lock, no mutex taken. */
+		if ( m_finishedCycleAccesses.load(std::memory_order_acquire) >= announced )
+		{
+			return;
+		}
+
+		Base::MutexLock lock{m_cycleAnnouncementAccess};
+
+		m_cycleAccessFinished.wait(lock, [this, announced] {
+			return m_finishedCycleAccesses.load(std::memory_order_acquire) >= announced;
+		});
+	}
+
 	bool
 	Manager::deleteScene (const std::string & sceneName) noexcept
 	{

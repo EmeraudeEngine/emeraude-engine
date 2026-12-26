@@ -1,0 +1,51 @@
+---
+id: macos-saturated-logic-thread-on-the-slow-cores
+title: macOS moves the application off the fast cores when the simulation is saturated - cycles five to six times longer
+status: in-progress
+priority: high
+scope: Core.cpp (logicsTask, the time-constraint policy), PlatformSpecific/Helpers.mac.cpp
+opened: 2026-12-26
+needs: [macos]
+tags: [threads, macos, scheduler, simulation, measured]
+---
+
+# macOS moves the application off the fast cores when the simulation is saturated
+
+## Why
+
+Measured on an Apple M6 (`balls-of-steel` with `balls=10000,lighting=false`, Release, window-less;
+`docs/rundb/2026-12-26-apple-m6-draw-table-of-the-nodes.md`): with the nodes in the draw table (`fa4c4439`), about four seconds after the launch
+the process does not run on the fast cores any more (0 % of its CPU cycles, against 90 % before), and a logic cycle lasts 700 to 900 ms
+instead of 135 to 140. It does not recover in 60 s. The version before (`d843b17a`) stayed on the fast cores in the 3 launches traced.
+
+The nine Release scenes of today hold their 60 cycles per second. `game-logic` in Debug is concerned too.
+
+**The cause** (`docs/rundb/2026-12-26-apple-m6-logic-thread-policies.md`): the Mach time constraint on the logic thread (a period of 16.7 ms, half of it as
+budget), which a saturated cycle overruns many times. With it, 3 launches of 3 leave the fast cores; without it, none. `game-logic` in Debug
+goes from 13 to 47 cycles per second without it. Still a guess: how the kernel decides, and why the version before escapes.
+
+**Reference.** Apple, Tech Talk 110147, *Tune CPU job scheduling for Apple silicon games*: a QoS class by default; a fixed priority only for periodic
+work inside a frame ("never use SCHED_RR for a long duration work, extending multiple frames. Rely on QoS in those cases"); a thread that leaves
+QoS cannot come back to it. The talk does not name the time-constraint policy. How Unreal Engine 5 and Unity set their game thread on macOS: no
+public documentation found (2026-12-26).
+
+## What remains
+
+- [ ] The owner chooses:
+  - (a) the QoS class "user interactive" for the logic thread, and a small separate thread under the time constraint that only wakes it at each
+    deadline. Fast cores kept, the pace of today (0.007 ms of deviation on `city`, against 0.004). Recommended;
+  - (b) the QoS class alone: one line, 0.763 ms of deviation, 14.7 to 18.7 ms between two cycles.
+- [ ] The rendering thread takes the same constraint when a frame limit is set (`Core::renderingTask()`): measure a frame that overruns it.
+- [ ] A run on macOS after it, with the nine scenes and `game-logic` in Debug.
+
+## ⚠️ Traps
+
+- A profiler or `footprint` brings the process back to the fast cores: the numbers taken under them are not what a user gets. Trace
+  `proc_pid_rusage` instead.
+- Fewer `logicsTask :` lines in a window do not mean a faster simulation: the cycles are longer.
+- The time constraint is there for a reason: without it a wait of 16.7 ms overshoots by 5 to 8 ms (`docs/caution-points.md` § *macOS coalesces
+  every non-real-time timed wait*).
+
+## References
+
+- Items `octree-refiling-saturates-the-logic-thread` (why the simulation is saturated), `saturated-logic-thread-starves-the-main-thread`.
