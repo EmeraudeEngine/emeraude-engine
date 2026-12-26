@@ -42,8 +42,10 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -77,6 +79,7 @@
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/EmissionRamp.hpp"
 #include "PixelFactory/Reduction.hpp"
+#include "PrimaryServices.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
@@ -1148,6 +1151,28 @@ void main()
 	/** @brief How many reduced pixels a fold spans at least. */
 	constexpr auto LeastFoldPixels{1.75F};
 
+	/**
+	 * @brief Returns the readiness of what needs every part: a failure is told once no part is being built any more.
+	 * @param parts The readiness of each part.
+	 * @return Graphics::IndirectPostProcessEffect::Readiness
+	 */
+	[[nodiscard]]
+	Graphics::IndirectPostProcessEffect::Readiness
+	together (std::initializer_list< Graphics::IndirectPostProcessEffect::Readiness > parts) noexcept
+	{
+		using Readiness = Graphics::IndirectPostProcessEffect::Readiness;
+
+		for ( const auto worst : {Readiness::Preparing, Readiness::Failed} )
+		{
+			if ( std::ranges::find(parts, worst) != parts.end() )
+			{
+				return worst;
+			}
+		}
+
+		return Readiness::Ready;
+	}
+
 	/** @brief The samplers what burns adds to the pass of the clouds: its noise, its ramps, the two images of the reduced pass. */
 	constexpr uint32_t CombustionSamplerCount{4};
 
@@ -1516,6 +1541,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	bool
 	VolumetricMedia::create (uint32_t width, uint32_t height) noexcept
 	{
+		if ( this->createResources(width, height) )
+		{
+			return true;
+		}
+
+		/* What was built so far goes, and the jobs started with it. */
+		this->destroy();
+
+		return false;
+	}
+
+	bool
+	VolumetricMedia::createResources (uint32_t width, uint32_t height) noexcept
+	{
 		if ( this->renderer().bindlessTextureManager().descriptorSetLayout() == nullptr )
 		{
 			TraceError{TracerTag} << "The bindless texture table is not available: the cloud shapes cannot be read !";
@@ -1523,6 +1562,85 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
+		if ( !this->createTargets(width, height) )
+		{
+			return false;
+		}
+
+		/* REPEAT: the noises tile, and are sampled far outside [0, 1]. */
+		m_noiseSampler = this->renderer().getSampler("CloudDetailNoise", [] (Settings & /*settings*/, VkSamplerCreateInfo & createInfo) {
+			createInfo.magFilter = VK_FILTER_LINEAR;
+			createInfo.minFilter = VK_FILTER_LINEAR;
+			createInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+			createInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+			createInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+			createInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+			createInfo.mipLodBias = 0.0F;
+			createInfo.anisotropyEnable = VK_FALSE;
+			createInfo.maxAnisotropy = 1.0F;
+			createInfo.compareEnable = VK_FALSE;
+			createInfo.minLod = 0.0F;
+			createInfo.maxLod = VK_LOD_CLAMP_NONE;
+		});
+
+		m_frameUBOs = this->createPerFrameUniformBuffers(sizeof(FrameBlock), ClassId, "VC_Frame_UBO");
+		m_cascadeUBOs = this->createPerFrameUniformBuffers(sizeof(CSMCascadeBlock), ClassId, "VC_Cascade_UBO");
+
+		if ( m_noiseSampler == nullptr || m_frameUBOs.empty() || m_cascadeUBOs.empty() )
+		{
+			return false;
+		}
+
+		if ( m_parameters.drawCombustion && !this->createRamps() )
+		{
+			return false;
+		}
+
+		/* ---- From here on, the thread pool: a shader takes up to 0.3 s to compile, and this is the middle of a frame. ---- */
+		m_preparedSince = std::chrono::steady_clock::now();
+
+		this->runInBackground(m_detailNoise.job, [this] (const std::stop_token & /*stopToken*/) {
+			this->buildDetailNoise();
+		});
+
+		if ( !this->prepareVariant(m_withCascades, March::Clouds, true) || !this->prepareVariant(m_withoutCascades, March::Clouds, false) )
+		{
+			return false;
+		}
+
+		if ( !m_parameters.drawCombustion )
+		{
+			return true;
+		}
+
+		this->runInBackground(m_flameNoise.job, [this] (const std::stop_token & /*stopToken*/) {
+			this->buildFlameNoise();
+		});
+
+		return
+			this->prepareVariant(m_reducedWithCascades, March::Reduced, true) && this->prepareVariant(m_reducedWithoutCascades, March::Reduced, false) &&
+			this->prepareVariant(m_combustionWithCascades, March::Media, true) && this->prepareVariant(m_combustionWithoutCascades, March::Media, false);
+	}
+
+	bool
+	VolumetricMedia::resize (uint32_t width, uint32_t height) noexcept
+	{
+		/* A job still running holds the render pass it builds for, and the new one is compatible with it: the same formats. */
+		this->destroyTargets();
+
+		if ( this->createTargets(width, height) )
+		{
+			return true;
+		}
+
+		this->destroy();
+
+		return false;
+	}
+
+	bool
+	VolumetricMedia::createTargets (uint32_t width, uint32_t height) noexcept
+	{
 		if ( !m_outputTarget.create(this->renderer(), width, height, VK_FORMAT_R16G16B16A16_SFLOAT, "VC_Output") )
 		{
 			TraceError{TracerTag} << "Failed to create output target !";
@@ -1542,90 +1660,14 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		if ( !this->createDetailNoise() )
+		if ( !m_parameters.drawCombustion )
 		{
-			return false;
+			return true;
 		}
 
-		if ( !this->createVariant(m_withCascades, true, false) || !this->createVariant(m_withoutCascades, false, false) )
-		{
-			return false;
-		}
-
-		if ( m_parameters.drawCombustion && (!this->createFlameNoise() || !this->createRamps() || !this->createReducedPass({.width = width, .height = height}) || !this->createVariant(m_combustionWithCascades, true, true) || !this->createVariant(m_combustionWithoutCascades, false, true)) )
-		{
-			return false;
-		}
-
-		m_frameUBOs = this->createPerFrameUniformBuffers(sizeof(FrameBlock), ClassId, "VC_Frame_UBO");
-		m_cascadeUBOs = this->createPerFrameUniformBuffers(sizeof(CSMCascadeBlock), ClassId, "VC_Cascade_UBO");
-
-		return !m_frameUBOs.empty() && !m_cascadeUBOs.empty();
-	}
-
-	bool
-	VolumetricMedia::createVariant (Variant & variant, bool withCascades, bool withCombustion) noexcept
-	{
-		/* Samplers first, then the uniform buffers: the frame's, and the cascades'. */
-		auto inputLayout = this->getInputLayout(samplerCount(withCascades, withCombustion), withCascades ? 2 : 1);
-
-		if ( inputLayout == nullptr )
-		{
-			return false;
-		}
-
-		{
-			StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
-			sets.emplace_back(inputLayout);
-			/* Set 1 = the bindless table, where recordFullscreenPass() binds it. */
-			sets.emplace_back(this->renderer().bindlessTextureManager().descriptorSetLayout());
-
-			variant.layout = this->renderer().layoutManager().getPipelineLayout(sets, {});
-		}
-
-		if ( variant.layout == nullptr )
-		{
-			return false;
-		}
-
-		const auto vertexModule = this->getFullscreenVertexShader();
-
-		if ( vertexModule == nullptr )
-		{
-			TraceError{TracerTag} << "Failed to compile vertex shader !";
-
-			return false;
-		}
-
-		const auto name = std::string{withCombustion ? "VC_Media" : "VC_Clouds"} + (withCascades ? "_CSM" : "");
-		const auto fragmentModule = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), name + "_FS", Saphir::ShaderType::FragmentShader, cloudsFragmentShader(withCascades, withCombustion));
-
-		if ( fragmentModule == nullptr )
-		{
-			TraceError{TracerTag} << "Failed to compile the '" << name << "' fragment shader !";
-
-			return false;
-		}
-
-		/* Two attachments: the colour and the transmittance. */
-		variant.pipeline = this->createFullscreenPipeline(ClassId, name, vertexModule, fragmentModule, variant.layout, m_targetsRenderPass, m_outputTarget.width(), m_outputTarget.height(), 2);
-
-		if ( variant.pipeline == nullptr )
-		{
-			return false;
-		}
-
-		variant.perFrame = this->createPerFrameDescriptorSets(inputLayout, ClassId, name + "_DescSet");
-
-		return !variant.perFrame.empty();
-	}
-
-	bool
-	VolumetricMedia::createReducedPass (const VkExtent2D & extent) noexcept
-	{
-		/* Sized for the least reduction; a stronger one fills a corner of it. */
-		const auto reducedWidth = std::max((extent.width + 1U) / 2U, 1U);
-		const auto reducedHeight = std::max((extent.height + 1U) / 2U, 1U);
+		/* The reduced pass, sized for the least reduction; a stronger one fills a corner of it. */
+		const auto reducedWidth = std::max((width + 1U) / 2U, 1U);
+		const auto reducedHeight = std::max((height + 1U) / 2U, 1U);
 
 		if ( !m_reducedLightTarget.create(this->renderer(), reducedWidth, reducedHeight, VK_FORMAT_R16G16B16A16_SFLOAT, "VC_ReducedLight") || !m_reducedRangeTarget.create(this->renderer(), reducedWidth, reducedHeight, VK_FORMAT_R16G16_SFLOAT, "VC_ReducedRange") )
 		{
@@ -1634,34 +1676,41 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		if ( !this->createPairPass(m_reducedLightTarget, m_reducedRangeTarget, "VC_Reduced", m_reducedRenderPass, m_reducedFramebuffer) )
-		{
-			return false;
-		}
-
 		m_isReducedWritten = false;
 
-		return this->createReducedVariant(m_reducedWithCascades, true) && this->createReducedVariant(m_reducedWithoutCascades, false);
+		return this->createPairPass(m_reducedLightTarget, m_reducedRangeTarget, "VC_Reduced", m_reducedRenderPass, m_reducedFramebuffer);
+	}
+
+	void
+	VolumetricMedia::runInBackground (TaskHandle & job, std::function< void (const std::stop_token &) > work) const noexcept
+	{
+		if ( const auto threadPool = this->renderer().primaryServices().threadPool(); threadPool != nullptr )
+		{
+			job = threadPool->submit(std::move(work));
+		}
+		else
+		{
+			work(std::stop_token{});
+		}
 	}
 
 	bool
-	VolumetricMedia::createReducedVariant (Variant & variant, bool withCascades) noexcept
+	VolumetricMedia::prepareVariant (Variant & variant, March march, bool withCascades) noexcept
 	{
-		const auto name = std::string{"VC_Reduced"} + (withCascades ? "_CSM" : "");
-		const auto inputLayout = this->getInputLayout(reducedSamplerCount(withCascades), withCascades ? 2 : 1);
-		const auto vertexModule = this->getFullscreenVertexShader();
-		const auto fragmentModule = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), name + "_FS", Saphir::ShaderType::FragmentShader, reducedFragmentShader(withCascades));
+		const auto isReduced = march == March::Reduced;
+		const auto withCombustion = march == March::Media;
 
-		if ( inputLayout == nullptr || vertexModule == nullptr || fragmentModule == nullptr )
+		/* Samplers first, then the uniform buffers: the frame's, and the cascades'. */
+		const auto inputLayout = this->getInputLayout(isReduced ? reducedSamplerCount(withCascades) : samplerCount(withCascades, withCombustion), withCascades ? 2 : 1);
+
+		if ( inputLayout == nullptr )
 		{
-			TraceError{TracerTag} << "Failed to compile the shaders of the reduced pass !";
-
 			return false;
 		}
 
 		StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
 		sets.emplace_back(inputLayout);
-		/* Set 1 = the bindless table, as in createVariant(). */
+		/* Set 1 = the bindless table, where recordFullscreenPass() binds it. */
 		sets.emplace_back(this->renderer().bindlessTextureManager().descriptorSetLayout());
 
 		variant.layout = this->renderer().layoutManager().getPipelineLayout(sets, {});
@@ -1671,10 +1720,133 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		variant.pipeline = this->createFullscreenPipeline(ClassId, name, vertexModule, fragmentModule, variant.layout, m_reducedRenderPass, m_reducedLightTarget.width(), m_reducedLightTarget.height(), 2);
+		std::string name{"VC_Clouds"};
+
+		if ( isReduced )
+		{
+			name = "VC_Reduced";
+		}
+		else if ( withCombustion )
+		{
+			name = "VC_Media";
+		}
+
+		if ( withCascades )
+		{
+			name += "_CSM";
+		}
+
 		variant.perFrame = this->createPerFrameDescriptorSets(inputLayout, ClassId, name + "_DescSet");
 
-		return variant.pipeline != nullptr && !variant.perFrame.empty();
+		if ( variant.perFrame.empty() )
+		{
+			return false;
+		}
+
+		const auto & target = isReduced ? m_reducedLightTarget : m_outputTarget;
+
+		/* NOTE: `this` and the variant outlive the job: its handle, in the variant, stops and waits for it. What a resize replaces is held. */
+		this->runInBackground(variant.job, [this, &variant, march, withCascades, movedName = std::move(name), layout = variant.layout, renderPass = isReduced ? m_reducedRenderPass : m_targetsRenderPass, width = target.width(), height = target.height()] (const std::stop_token & stopToken) {
+			const auto vertexModule = this->getFullscreenVertexShader();
+			const auto fragmentModule = this->renderer().shaderManager().getShaderModuleFromSourceCode(
+				this->renderer().device(),
+				movedName + "_FS",
+				Saphir::ShaderType::FragmentShader,
+				march == March::Reduced ? reducedFragmentShader(withCascades) : cloudsFragmentShader(withCascades, march == March::Media)
+			);
+
+			if ( vertexModule == nullptr || fragmentModule == nullptr )
+			{
+				TraceError{TracerTag} << "Failed to compile the shaders of '" << movedName << "' !";
+
+				return;
+			}
+
+			/* The driver's compilation is the longest part. */
+			if ( stopToken.stop_requested() )
+			{
+				return;
+			}
+
+			/* Two attachments: the light and the transmittance, or what the reduced pass gives. */
+			variant.pipeline = this->createFullscreenPipeline(ClassId, movedName, vertexModule, fragmentModule, layout, renderPass, width, height, 2);
+		});
+
+		return true;
+	}
+
+	IndirectPostProcessEffect::Readiness
+	VolumetricMedia::Variant::readiness () const noexcept
+	{
+		/* NOTE: The job first: until it is over, the pipeline is its own. */
+		if ( !job.finished() )
+		{
+			return Readiness::Preparing;
+		}
+
+		return pipeline != nullptr ? Readiness::Ready : Readiness::Failed;
+	}
+
+	IndirectPostProcessEffect::Readiness
+	VolumetricMedia::NoiseTexture::readiness () const noexcept
+	{
+		if ( !job.finished() )
+		{
+			return Readiness::Preparing;
+		}
+
+		return view != nullptr ? Readiness::Ready : Readiness::Failed;
+	}
+
+	void
+	VolumetricMedia::NoiseTexture::destroy () noexcept
+	{
+		job.reset();
+
+		if ( view != nullptr )
+		{
+			view->destroyFromHardware();
+			view.reset();
+		}
+
+		if ( image != nullptr )
+		{
+			image->destroyFromHardware();
+			image.reset();
+		}
+	}
+
+	IndirectPostProcessEffect::Readiness
+	VolumetricMedia::updateReadiness () noexcept
+	{
+		if ( m_cloudsReadiness == Readiness::Preparing )
+		{
+			m_cloudsReadiness = together({m_detailNoise.readiness(), m_withCascades.readiness(), m_withoutCascades.readiness()});
+		}
+
+		if ( m_parameters.drawCombustion && m_combustionReadiness == Readiness::Preparing )
+		{
+			m_combustionReadiness = together({
+				m_flameNoise.readiness(),
+				m_reducedWithCascades.readiness(),
+				m_reducedWithoutCascades.readiness(),
+				m_combustionWithCascades.readiness(),
+				m_combustionWithoutCascades.readiness()
+			});
+
+			if ( m_combustionReadiness == Readiness::Ready )
+			{
+				const auto elapsed = std::chrono::duration_cast< std::chrono::milliseconds >(std::chrono::steady_clock::now() - m_preparedSince);
+
+				TraceInfo{TracerTag} << "What draws the flames and the explosions is ready, " << elapsed.count() << " ms after it was asked for.";
+			}
+			else if ( m_combustionReadiness == Readiness::Failed )
+			{
+				TraceError{TracerTag} << "What draws the flames and the explosions could not be built: they are not drawn !";
+			}
+		}
+
+		return m_cloudsReadiness;
 	}
 
 	bool
@@ -1754,8 +1926,59 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		return true;
 	}
 
-	bool
-	VolumetricMedia::createDetailNoise () noexcept
+	void
+	VolumetricMedia::uploadNoise (NoiseTexture & noise, const char * name, VkFormat format, const PixelFactory::VolumeView & volume) noexcept
+	{
+		auto & renderer = this->renderer();
+
+		const auto size = static_cast< uint32_t >(volume.size.width);
+		const auto mipLevels = static_cast< uint32_t >(std::bit_width(size));
+
+		auto image = std::make_shared< Image >(
+			renderer.device(),
+			VK_IMAGE_TYPE_3D,
+			format,
+			VkExtent3D{size, size, size},
+			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+			0,
+			mipLevels
+		);
+		image->setIdentifier(ClassId, name, "Image");
+		image->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
+
+		if ( !image->createFromVolume(renderer.transferManager(), volume) )
+		{
+			TraceError{TracerTag} << "Unable to create the '" << name << "' texture !";
+
+			return;
+		}
+
+		auto view = std::make_shared< ImageView >(
+			image,
+			VK_IMAGE_VIEW_TYPE_3D,
+			VkImageSubresourceRange{
+				.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+				.baseMipLevel = 0,
+				.levelCount = mipLevels,
+				.baseArrayLayer = 0,
+				.layerCount = 1
+			}
+		);
+		view->setIdentifier(ClassId, name, "ImageView");
+
+		if ( !view->createOnHardware() )
+		{
+			TraceError{TracerTag} << "Unable to create the view of the '" << name << "' texture !";
+
+			return;
+		}
+
+		noise.image = std::move(image);
+		noise.view = std::move(view);
+	}
+
+	void
+	VolumetricMedia::buildDetailNoise () noexcept
 	{
 		/* The billowy cellular noise of the shell erosion, TILEABLE (WorleyNoise wraps its lattice),
 		 * baked once per effect: 32³ voxels holding three octaves over DetailNoiseCells cells. */
@@ -1786,121 +2009,15 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 		}
 
-		auto & renderer = this->renderer();
-
-		const auto mipLevels = static_cast< uint32_t >(std::bit_width(Size));
-
-		m_detailNoiseImage = std::make_shared< Image >(
-			renderer.device(),
-			VK_IMAGE_TYPE_3D,
-			VK_FORMAT_R8_UNORM,
-			VkExtent3D{Size, Size, Size},
-			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-			0,
-			mipLevels
-		);
-		m_detailNoiseImage->setIdentifier(ClassId, "DetailNoise", "Image");
-		m_detailNoiseImage->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
-
-		const Base::PixelFactory::VolumeView volume{.voxels = voxels, .size = {.width = Size, .height = Size, .depth = Size}};
-
-		if ( !m_detailNoiseImage->createFromVolume(renderer.transferManager(), volume) )
-		{
-			TraceError{TracerTag} << "Unable to create the detail noise texture !";
-
-			return false;
-		}
-
-		m_detailNoiseView = std::make_shared< ImageView >(
-			m_detailNoiseImage,
-			VK_IMAGE_VIEW_TYPE_3D,
-			VkImageSubresourceRange{
-				.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-				.baseMipLevel = 0,
-				.levelCount = mipLevels,
-				.baseArrayLayer = 0,
-				.layerCount = 1
-			}
-		);
-		m_detailNoiseView->setIdentifier(ClassId, "DetailNoise", "ImageView");
-
-		if ( !m_detailNoiseView->createOnHardware() )
-		{
-			TraceError{TracerTag} << "Unable to create the detail noise view !";
-
-			return false;
-		}
-
-		/* REPEAT: the noise tiles, and the cloud samples it far outside [0, 1]. */
-		m_detailNoiseSampler = renderer.getSampler("CloudDetailNoise", [] (Settings & /*settings*/, VkSamplerCreateInfo & createInfo) {
-			createInfo.magFilter = VK_FILTER_LINEAR;
-			createInfo.minFilter = VK_FILTER_LINEAR;
-			createInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-			createInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-			createInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-			createInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-			createInfo.mipLodBias = 0.0F;
-			createInfo.anisotropyEnable = VK_FALSE;
-			createInfo.maxAnisotropy = 1.0F;
-			createInfo.compareEnable = VK_FALSE;
-			createInfo.minLod = 0.0F;
-			createInfo.maxLod = VK_LOD_CLAMP_NONE;
-		});
-
-		return m_detailNoiseSampler != nullptr;
+		this->uploadNoise(m_detailNoise, "DetailNoise", VK_FORMAT_R8_UNORM, {.voxels = voxels, .size = {.width = Size, .height = Size, .depth = Size}});
 	}
 
-	bool
-	VolumetricMedia::createFlameNoise () noexcept
+	void
+	VolumetricMedia::buildFlameNoise () noexcept
 	{
 		constexpr auto Size = FlameField::NoiseSize;
 
-		auto & renderer = this->renderer();
-
-		const auto mipLevels = static_cast< uint32_t >(std::bit_width(Size));
-
-		m_flameNoiseImage = std::make_shared< Image >(
-			renderer.device(),
-			VK_IMAGE_TYPE_3D,
-			VK_FORMAT_R8G8_UNORM,
-			VkExtent3D{Size, Size, Size},
-			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-			0,
-			mipLevels
-		);
-		m_flameNoiseImage->setIdentifier(ClassId, "FlameNoise", "Image");
-		m_flameNoiseImage->setMemoryFamily(Vulkan::MemoryFamily::EffectTarget, ClassId);
-
-		const Base::PixelFactory::VolumeView volume{.voxels = FlameField::noiseVoxels(), .size = {.width = Size, .height = Size, .depth = Size}, .channels = FlameField::NoiseChannels};
-
-		if ( !m_flameNoiseImage->createFromVolume(renderer.transferManager(), volume) )
-		{
-			TraceError{TracerTag} << "Unable to create the noise texture of the flames !";
-
-			return false;
-		}
-
-		m_flameNoiseView = std::make_shared< ImageView >(
-			m_flameNoiseImage,
-			VK_IMAGE_VIEW_TYPE_3D,
-			VkImageSubresourceRange{
-				.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-				.baseMipLevel = 0,
-				.levelCount = mipLevels,
-				.baseArrayLayer = 0,
-				.layerCount = 1
-			}
-		);
-		m_flameNoiseView->setIdentifier(ClassId, "FlameNoise", "ImageView");
-
-		if ( !m_flameNoiseView->createOnHardware() )
-		{
-			TraceError{TracerTag} << "Unable to create the noise view of the flames !";
-
-			return false;
-		}
-
-		return true;
+		this->uploadNoise(m_flameNoise, "FlameNoise", VK_FORMAT_R8G8_UNORM, {.voxels = FlameField::noiseVoxels(), .size = {.width = Size, .height = Size, .depth = Size}, .channels = FlameField::NoiseChannels});
 	}
 
 	bool
@@ -2042,54 +2159,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	void
-	VolumetricMedia::destroy () noexcept
+	VolumetricMedia::destroyTargets () noexcept
 	{
-		m_frameUBOs.clear();
-		m_cascadeUBOs.clear();
-
-		for ( auto * variant : {&m_withCascades, &m_withoutCascades, &m_combustionWithCascades, &m_combustionWithoutCascades, &m_reducedWithCascades, &m_reducedWithoutCascades} )
-		{
-			variant->perFrame.clear();
-			variant->pipeline.reset();
-			variant->layout.reset();
-		}
-
-		if ( m_detailNoiseView != nullptr )
-		{
-			m_detailNoiseView->destroyFromHardware();
-			m_detailNoiseView.reset();
-		}
-
-		if ( m_detailNoiseImage != nullptr )
-		{
-			m_detailNoiseImage->destroyFromHardware();
-			m_detailNoiseImage.reset();
-		}
-
-		for ( auto * view : {&m_flameNoiseView, &m_rampView} )
-		{
-			if ( *view != nullptr )
-			{
-				(*view)->destroyFromHardware();
-				view->reset();
-			}
-		}
-
-		for ( auto * image : {&m_flameNoiseImage, &m_rampImage} )
-		{
-			if ( *image != nullptr )
-			{
-				(*image)->destroyFromHardware();
-				image->reset();
-			}
-		}
-
-		m_ramps.clear();
-
-		/* NOTE: The samplers belong to the renderer's shared cache — only release our references. */
-		m_detailNoiseSampler.reset();
-		m_rampSampler.reset();
-
 		m_reducedFramebuffer.reset();
 		m_reducedRenderPass.reset();
 		m_reducedRangeTarget.destroy();
@@ -2100,6 +2171,58 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		m_targetsRenderPass.reset();
 		m_transmittanceTarget.destroy();
 		m_outputTarget.destroy();
+	}
+
+	void
+	VolumetricMedia::destroy () noexcept
+	{
+		const std::array variants{&m_withCascades, &m_withoutCascades, &m_combustionWithCascades, &m_combustionWithoutCascades, &m_reducedWithCascades, &m_reducedWithoutCascades};
+
+		/* The jobs first, all asked to stop before the first wait: they write what is destroyed below. */
+		m_detailNoise.job.requestStop();
+		m_flameNoise.job.requestStop();
+
+		for ( auto * variant : variants )
+		{
+			variant->job.requestStop();
+		}
+
+		for ( auto * variant : variants )
+		{
+			variant->job.reset();
+			variant->perFrame.clear();
+			variant->pipeline.reset();
+			variant->layout.reset();
+		}
+
+		m_detailNoise.destroy();
+		m_flameNoise.destroy();
+
+		m_cloudsReadiness = Readiness::Preparing;
+		m_combustionReadiness = Readiness::Preparing;
+
+		m_frameUBOs.clear();
+		m_cascadeUBOs.clear();
+
+		if ( m_rampView != nullptr )
+		{
+			m_rampView->destroyFromHardware();
+			m_rampView.reset();
+		}
+
+		if ( m_rampImage != nullptr )
+		{
+			m_rampImage->destroyFromHardware();
+			m_rampImage.reset();
+		}
+
+		m_ramps.clear();
+
+		/* NOTE: The samplers belong to the renderer's shared cache — only release our references. */
+		m_noiseSampler.reset();
+		m_rampSampler.reset();
+
+		this->destroyTargets();
 	}
 
 	VolumetricMedia::Census
@@ -2417,7 +2540,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		const auto cloudCount = census.drawn;
 
 		/* ---- What burns, from its PUBLISHED state. ---- */
-		auto withCombustion = m_parameters.drawCombustion && clouds->combustionCount() > 0;
+		auto withCombustion = m_combustionReadiness == Readiness::Ready && clouds->combustionCount() > 0;
 		auto withReduction = false;
 
 		if ( withCombustion )
@@ -2548,7 +2671,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			auto & reducedSet = *reduced.perFrame[frameIndex];
 
 			static_cast< void >(reducedSet.writeCombinedImageSampler(0, *context.depth));
-			static_cast< void >(reducedSet.writeCombinedImageSampler(1, *m_flameNoiseImage, *m_flameNoiseView, *m_detailNoiseSampler));
+			static_cast< void >(reducedSet.writeCombinedImageSampler(1, *m_flameNoise.image, *m_flameNoise.view, *m_noiseSampler));
 			static_cast< void >(reducedSet.writeCombinedImageSampler(2, *m_rampImage, *m_rampView, *m_rampSampler));
 
 			if ( withCascades )
@@ -2580,7 +2703,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		static_cast< void >(descriptorSet.writeCombinedImageSampler(0, inputColor));
 		static_cast< void >(descriptorSet.writeCombinedImageSampler(1, *context.depth));
-		static_cast< void >(descriptorSet.writeCombinedImageSampler(2, *m_detailNoiseImage, *m_detailNoiseView, *m_detailNoiseSampler));
+		static_cast< void >(descriptorSet.writeCombinedImageSampler(2, *m_detailNoise.image, *m_detailNoise.view, *m_noiseSampler));
 
 		uint32_t binding = 3;
 
@@ -2596,8 +2719,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		if ( withCombustion )
 		{
-			/* The detail noise's sampler: linear, repeating, every level. */
-			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, *m_flameNoiseImage, *m_flameNoiseView, *m_detailNoiseSampler));
+			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, *m_flameNoise.image, *m_flameNoise.view, *m_noiseSampler));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, *m_rampImage, *m_rampView, *m_rampSampler));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, m_reducedLightTarget));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, m_reducedRangeTarget));

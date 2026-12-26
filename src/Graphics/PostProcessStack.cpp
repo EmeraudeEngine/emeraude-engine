@@ -640,9 +640,14 @@ namespace EmEn::Graphics
 			effect.setCreationFailedFlag();
 
 			TraceError{ClassId} << "Failed to materialize the '" << effect.label() << "' effect selected for the '" << to_cstring(effect.slot()) << "' slot !";
+
+			return false;
 		}
 
-		return created;
+		/* This very frame must know whether it can be recorded. */
+		syncReadiness(effect);
+
+		return effect.isCreated();
 	}
 
 	std::optional< std::shared_ptr< IndirectPostProcessEffect > >
@@ -764,6 +769,16 @@ namespace EmEn::Graphics
 		/* Read ONCE per frame: every slot of this frame sees the same answer. */
 		const bool sceneEffectsBypassed = m_sceneEffectsBypassed.load(std::memory_order_relaxed);
 
+		/* What an effect builds in the background, asked whether it runs in this frame or not: a failure is known, and told, when it
+		 * happens — not at the first explosion. */
+		for ( const auto & effect : m_orderedEffects )
+		{
+			if ( effect != nullptr && effect->isCreated() )
+			{
+				syncReadiness(*effect);
+			}
+		}
+
 		for ( size_t index = 0; index < EffectSlotCount; ++index )
 		{
 			const auto slot = static_cast< EffectSlot >(index);
@@ -816,6 +831,25 @@ namespace EmEn::Graphics
 			}
 
 			this->applyEffectiveOccupant(slot, *effective, renderer);
+		}
+	}
+
+	void
+	PostProcessStack::syncReadiness (IndirectPostProcessEffect & effect) noexcept
+	{
+		const auto readiness = effect.updateReadiness();
+
+		effect.setReadyFlag(readiness == IndirectPostProcessEffect::Readiness::Ready);
+
+		if ( readiness == IndirectPostProcessEffect::Readiness::Failed )
+		{
+			/* As a creation which fails (materializeOccupant()), and latched like it. ⚠️ Destroyed at once: an effect is Failed instead of
+			 * ever being Ready, so no frame in flight reads what it holds. */
+			effect.destroy();
+			effect.setCreatedFlag(false);
+			effect.setCreationFailedFlag();
+
+			TraceError{ClassId} << "The '" << effect.label() << "' effect could not build what it draws with in the background: it does not run !";
 		}
 	}
 
@@ -913,11 +947,15 @@ namespace EmEn::Graphics
 			.drawCombustion = drawCombustion
 		};
 
-		/* Filed and SELECTED (addEffect() selects the newcomer); syncSlotSelection() materializes it
-		 * right after, on this thread, like any occupant it has to bring into the chain. */
-		this->addEffect(std::make_shared< Effects::Atmosphere::VolumetricMedia >(renderer, parameters));
+		const auto effect = std::make_shared< Effects::Atmosphere::VolumetricMedia >(renderer, parameters);
 
-		TraceInfo{ClassId} << "The scene holds volumetric media (clouds or fires): their pass joins the chain.";
+		/* Filed and SELECTED (addEffect() selects the newcomer). ⚠️ Materialized HERE: syncSlotSelection() only does it for an occupant
+		 * which can run, and one whose fire is only announced cannot yet — it waited for the first explosion (until 2026-12-26). */
+		this->addEffect(effect);
+
+		TraceInfo{ClassId} << "The scene holds volumetric media (clouds or fires), or announces some: their pass joins the chain.";
+
+		static_cast< void >(materializeOccupant(*effect, renderer));
 
 		return true;
 	}
@@ -1121,7 +1159,7 @@ namespace EmEn::Graphics
 		 * every frame, and cleared otherwise, like the occlusion lane below. */
 		{
 			const auto producer = this->enabledEffect(EffectSlot::LocalMedia);
-			const bool producing = clouds != nullptr && !clouds->empty() && producer != nullptr && producer->isCreated();
+			const bool producing = clouds != nullptr && !clouds->empty() && producer != nullptr && producer->isReady();
 			const auto * transmittance = producing ? producer->mediaTransmittanceTexture() : nullptr;
 
 			for ( const auto slot : {EffectSlot::VolumetricLight, EffectSlot::TemporalAA, EffectSlot::Stars, EffectSlot::LensFlare} )

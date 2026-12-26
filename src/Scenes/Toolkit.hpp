@@ -896,7 +896,7 @@ namespace EmEn::Scenes
 			 * @note The cursor is the ground under the explosion, or its centre for a burst in the air (Look::groundContact).
 			 * @note Once over, the explosion leaves the entity by itself; the entity is the caller's to destroy.
 			 * @note Before a fight, Scene::expectCombustion() builds what draws it, and a preset from the `BlastPresets` store has its light
-			 * measured already: no hitch at the first one.
+			 * measured already: the first one is drawn from its first instant, without a hitch.
 			 * @tparam entity_t The type of entity, a scene node or a static entity. Default, 'StaticEntity'.
 			 * @param entityName The name of the entity and of the explosion; the light is named after it, with "Light" at the end.
 			 * @param preset What it is made of. Refused (nothing is built) when a value is out of its range. Default a petrol barrel.

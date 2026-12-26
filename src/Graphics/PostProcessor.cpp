@@ -844,6 +844,18 @@ namespace EmEn::Graphics
 	/* Configuration. */
 
 	bool
+	PostProcessor::servesRequirements (const PostProcessStack & stack) const noexcept
+	{
+		return
+			(m_cachedRequiresHDR || !stack.requiresHDR()) &&
+			(m_cachedRequiresDepth || !stack.requiresDepth()) &&
+			(m_cachedRequiresNormals || !stack.requiresNormals()) &&
+			(m_cachedRequiresMaterialProperties || !stack.requiresMaterialProperties()) &&
+			(m_cachedRequiresAlbedo || !stack.requiresAlbedo()) &&
+			(m_cachedRequiresVelocity || !stack.requiresVelocity());
+	}
+
+	bool
 	PostProcessor::configure (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, bool requiresHDR, bool requiresDepth, bool requiresNormals, bool requiresMaterialProperties, bool requiresAlbedo, bool requiresVelocity) noexcept
 	{
 		/* The overflow census, created ONCE and kept for the session. ⚠️ HERE and not in onInitialize(): this
@@ -1881,6 +1893,12 @@ namespace EmEn::Graphics
 		 * happens, by PostProcessStack::createAll()/resizeAll(); repeating it here would spam
 		 * one line per effect per frame. */
 		if ( !effect->isCreated() )
+		{
+			return false;
+		}
+
+		/* What it draws with is still being built on the thread pool: the frame goes on without it. */
+		if ( !effect->isReady() )
 		{
 			return false;
 		}

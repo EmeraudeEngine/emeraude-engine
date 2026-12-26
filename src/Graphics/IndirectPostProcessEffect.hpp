@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -375,6 +376,55 @@ namespace EmEn::Graphics
 			hasCreationFailed () const noexcept
 			{
 				return m_creationFailed;
+			}
+
+			/** @brief Whether an effect which holds its resources can draw (updateReadiness()). */
+			enum class Readiness : uint8_t
+			{
+				Ready,
+				/** @brief A job of the thread pool still builds what it draws with. */
+				Preparing,
+				/** @brief That job failed: the effect will never draw. */
+				Failed
+			};
+
+			/**
+			 * @brief Asks the effect whether what it builds in the background is there [RENDER THREAD].
+			 * @note An effect a scene may need in the middle of the action builds its pipelines on the thread pool, and create() returns
+			 * before they exist: compiled in the frame, those of the volumetric media froze it for 0.6 to 1 s with empty shader caches
+			 * (2026-12-26). Asked ONCE per frame by PostProcessStack::syncSlotSelection(), so the whole frame agrees on the answer
+			 * (isReady()).
+			 * @return Readiness Ready by default: create() built everything.
+			 */
+			[[nodiscard]]
+			virtual
+			Readiness
+			updateReadiness () noexcept
+			{
+				return Readiness::Ready;
+			}
+
+			/**
+			 * @brief Returns whether this effect can be recorded in this frame: it holds its resources, and what it builds in the background
+			 * is there.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isReady () const noexcept
+			{
+				return m_created && m_ready.load(std::memory_order_relaxed);
+			}
+
+			/**
+			 * @brief Records the answer of updateReadiness() for the frame.
+			 * @warning ⚠️ INTERNAL — PostProcessStack only, like setCreatedFlag().
+			 * @param state The new state.
+			 */
+			void
+			setReadyFlag (bool state) noexcept
+			{
+				m_ready.store(state, std::memory_order_relaxed);
 			}
 
 			/**
@@ -1129,6 +1179,8 @@ void main()
 			PostProcessStack * m_ownerStack{nullptr};
 			/** @brief Whether the last create/resize attempt succeeded — see isCreated(). */
 			bool m_created{false};
+			/** @brief Whether the last updateReadiness() answered Ready. Written by the render thread, read by the console too. */
+			std::atomic_bool m_ready{true};
 			/** @brief Whether a creation attempt has already failed — see hasCreationFailed(). */
 			bool m_creationFailed{false};
 	};

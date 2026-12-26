@@ -914,8 +914,8 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Announces that something will burn in the scene, a flame or an explosion [THREAD-SAFE]: what draws it is built at
-			 * the next frame rather than at the first explosion (MediumVolumeSet::expectCombustion()).
+			 * @brief Announces that something will burn in the scene, a flame or an explosion [THREAD-SAFE]: what draws it is built
+			 * in the background from the next frame on, and is there for the first explosion (MediumVolumeSet::expectCombustion()).
 			 */
 			void
 			expectCombustion () noexcept

@@ -33,8 +33,10 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -51,12 +53,18 @@
 #include "Graphics/IntermediateRenderTarget.hpp"
 #include "Math/Vector.hpp"
 #include "StaticVector.hpp"
+#include "ThreadPool.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
 
 /* Forward declarations. */
 namespace EmEn
 {
+	namespace Base::PixelFactory
+	{
+		struct VolumeView;
+	}
+
 	namespace Graphics
 	{
 		class EmissionRampResource;
@@ -93,8 +101,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	 * also gives a smoke and a dust, lit by the sky, the ground and its own fire. The sun and the lamps do not light them yet
 	 * (owner decision, 2026-12-25).
 	 * @note SCENE-DRIVEN (owner decision, 2026-09-24): an application never adds it. The stack files
-	 * it the first frame the scene holds a cloud (PostProcessStack::syncSceneEffects()), and
-	 * requiresMediumVolumes() keeps it out of the frame — and unallocated — while there is none.
+	 * it the first frame the scene holds a cloud or a fire, or announces a fire (PostProcessStack::syncSceneEffects()), and
+	 * requiresMediumVolumes() keeps it out of the frame while there is nothing to march.
+	 * @note Its pipelines and its noises are built ON THE THREAD POOL (December 2026): the frame which files it goes on without it, and
+	 * so do the next ones until they are there (updateReadiness()). A scene which holds a fire from its start shows it a moment
+	 * later; a scene where the first explosion was not announced (Scenes::Scene::expectCombustion()) does not show its first instants.
 	 * @note It composites `scene · T + L` inside its own pass (the VolumetricScattering pattern), so
 	 * it emits no combine snippet. A pixel whose ray crosses no cloud box pays the box tests and
 	 * nothing else.
@@ -288,6 +299,21 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::destroy() */
 			void destroy () noexcept override;
 
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::resize()
+			 * @note Only the images follow the size: the pipelines and the noises stay, so nothing leaves the frame.
+			 */
+			[[nodiscard]]
+			bool resize (uint32_t width, uint32_t height) noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::updateReadiness()
+			 * @note Ready once the clouds can be drawn. What burns has its own readiness: until then, or if its shaders failed, the clouds
+			 * are drawn alone.
+			 */
+			[[nodiscard]]
+			Readiness updateReadiness () noexcept override;
+
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::execute() */
 			[[nodiscard]]
 			const Vulkan::TextureInterface & execute (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::TextureInterface & inputColor, const FrameContext & context) noexcept override;
@@ -388,45 +414,101 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				bool overflow{false};
 			};
 
-			/** @brief One pipeline and its descriptor sets. The pass of the clouds has four: with or without the cascaded shadow map, with or
-			 * without what burns. */
+			/** @brief What a pipeline of the effect marches. */
+			enum class March : uint8_t
+			{
+				Clouds,
+				/** @brief The clouds, and what burns. */
+				Media,
+				/** @brief What burns and stands near, at a reduced resolution. */
+				Reduced
+			};
+
+			/** @brief One pipeline and its descriptor sets. There are two per March: with or without the cascaded shadow map. */
 			struct Variant
 			{
 				std::shared_ptr< Vulkan::PipelineLayout > layout;
+				/** @brief Written by the job: never read before readiness() answers Ready. */
 				std::shared_ptr< Vulkan::GraphicsPipeline > pipeline;
 				std::vector< std::unique_ptr< Vulkan::DescriptorSet > > perFrame;
+				/** @brief Builds the pipeline. The last member: its destruction stops and waits for the job, which writes the others. */
+				Base::TaskHandle job;
+
+				/** @brief Returns whether the job gave the pipeline. */
+				[[nodiscard]]
+				Readiness readiness () const noexcept;
+			};
+
+			/** @brief A tileable noise as a 3D texture. */
+			struct NoiseTexture
+			{
+				/** @brief Written by the job, both at once: never read before readiness() answers Ready. */
+				std::shared_ptr< Vulkan::Image > image;
+				std::shared_ptr< Vulkan::ImageView > view;
+				/** @brief Grows the noise and uploads it. The last member, as in Variant. */
+				Base::TaskHandle job;
+
+				/** @brief Returns whether the job gave the texture. */
+				[[nodiscard]]
+				Readiness readiness () const noexcept;
+
+				/** @brief Stops and waits for the job, then destroys the texture. */
+				void destroy () noexcept;
 			};
 
 			/**
-			 * @brief Builds one shader variant.
-			 * @param variant A reference to the variant to fill.
-			 * @param withCascades Whether the variant samples the cascaded shadow map.
-			 * @param withCombustion Whether the variant marches what burns.
-			 * @return bool
-			 */
-			bool createVariant (Variant & variant, bool withCascades, bool withCombustion) noexcept;
-
-			/**
-			 * @brief Builds one shader variant of the reduced pass, once its targets exist.
-			 * @param variant A reference to the variant to fill.
-			 * @param withCascades Whether the variant samples the cascaded shadow map.
+			 * @brief Does what create() does, and leaves behind what it built when it fails.
+			 * @param width The width of the frame.
+			 * @param height The height of the frame.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool createReducedVariant (Variant & variant, bool withCascades) noexcept;
+			bool createResources (uint32_t width, uint32_t height) noexcept;
 
 			/**
-			 * @brief Grows the tileable detail noise and uploads it as a 3D texture.
-			 * @return bool
-			 */
-			bool createDetailNoise () noexcept;
-
-			/**
-			 * @brief Uploads the noise of the flames as a 3D texture (FlameField::noiseVoxels()).
+			 * @brief Creates what follows the size of the frame: the images, their render passes and framebuffers.
+			 * @param width The width of the frame.
+			 * @param height The height of the frame.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool createFlameNoise () noexcept;
+			bool createTargets (uint32_t width, uint32_t height) noexcept;
+
+			/** @brief Destroys what createTargets() creates. */
+			void destroyTargets () noexcept;
+
+			/**
+			 * @brief Runs a job on the thread pool; right here if there is none.
+			 * @param job A reference to the handle of the job, a member of this effect: it stops and waits for the job.
+			 * @param work The job. It may use this effect, and what it alone writes.
+			 */
+			void runInBackground (Base::TaskHandle & job, std::function< void (const std::stop_token &) > work) const noexcept;
+
+			/**
+			 * @brief Creates the layout and the descriptor sets of a variant, and starts the job which builds its pipeline.
+			 * @pre The targets exist (createTargets()).
+			 * @param variant A reference to the variant to fill, a member of this effect.
+			 * @param march What it marches.
+			 * @param withCascades Whether it samples the cascaded shadow map.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool prepareVariant (Variant & variant, March march, bool withCascades) noexcept;
+
+			/** @brief Grows the tileable billowy noise which erodes the clouds, and uploads it [THREAD POOL]. */
+			void buildDetailNoise () noexcept;
+
+			/** @brief Uploads the noise of the flames (FlameField::noiseVoxels()) [THREAD POOL]. */
+			void buildFlameNoise () noexcept;
+
+			/**
+			 * @brief Uploads a noise with its mip levels as a 3D texture.
+			 * @param noise A reference to the texture, left empty when it fails.
+			 * @param name The name of the texture.
+			 * @param format The format of its voxels.
+			 * @param volume A reference to the voxels, a cube.
+			 */
+			void uploadNoise (NoiseTexture & noise, const char * name, VkFormat format, const Base::PixelFactory::VolumeView & volume) noexcept;
 
 			/**
 			 * @brief Writes the emission ramps into their texture, one row each, the black body first.
@@ -457,14 +539,6 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			CombustionCensus gatherCombustion (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection, const CombustionBlocks & blocks) noexcept;
 
 			/**
-			 * @brief Builds the reduced pass: its two images, its shader, its descriptor sets.
-			 * @param extent A reference to the size of the frame.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool createReducedPass (const VkExtent2D & extent) noexcept;
-
-			/**
 			 * @brief Builds the render pass and the framebuffer writing two images at once.
 			 * @note Same conventions as an IntermediateRenderTarget pass (DONT_CARE load, STORE, ends
 			 * SHADER_READ_ONLY, FULL external dependencies: both outputs are sampled non-locally).
@@ -487,7 +561,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::shared_ptr< Vulkan::Framebuffer > m_framebuffer;
 			Variant m_withCascades;
 			Variant m_withoutCascades;
-			/* The same two with what burns: created when the settings draw it, used on a frame which holds some. */
+			/* The same two with what burns: built when the settings draw it, used on a frame which holds some. */
 			Variant m_combustionWithCascades;
 			Variant m_combustionWithoutCascades;
 			/* What burns at a reduced resolution: the light with the transmittance, and where it stands with where the march stopped. */
@@ -499,20 +573,24 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			Variant m_reducedWithoutCascades;
 			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_frameUBOs;
 			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_cascadeUBOs;
-			std::shared_ptr< Vulkan::Image > m_detailNoiseImage;
-			std::shared_ptr< Vulkan::ImageView > m_detailNoiseView;
-			std::shared_ptr< Vulkan::Sampler > m_detailNoiseSampler;
-			std::shared_ptr< Vulkan::Image > m_flameNoiseImage;
-			std::shared_ptr< Vulkan::ImageView > m_flameNoiseView;
+			NoiseTexture m_detailNoise;
+			NoiseTexture m_flameNoise;
+			/* The two noises': linear, repeating, every level. */
+			std::shared_ptr< Vulkan::Sampler > m_noiseSampler;
 			std::shared_ptr< Vulkan::Image > m_rampImage;
 			std::shared_ptr< Vulkan::ImageView > m_rampView;
 			std::shared_ptr< Vulkan::Sampler > m_rampSampler;
 			/* The ramps of the rows 1 and up, in order: the row 0 is the black body. RENDER THREAD. */
 			Base::StaticVector< std::shared_ptr< EmissionRampResource >, MaxCombustionVolumes > m_ramps;
+			/* When the jobs were started, for the trace which says how long the frames went on without them. */
+			std::chrono::steady_clock::time_point m_preparedSince;
 			/* The last number of flames traced. */
 			uint32_t m_lastFlameCount{0};
 			/* The last census traced: ready, without a shape slot, shape not on the GPU, degenerate. */
 			std::array< uint32_t, 4 > m_lastCensus{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+			/* What the clouds alone need, and what burns needs more: latched once it is no longer Preparing. RENDER THREAD. */
+			Readiness m_cloudsReadiness{Readiness::Preparing};
+			Readiness m_combustionReadiness{Readiness::Preparing};
 			/* One warning per effect instance, not one per frame. */
 			bool m_tooManyCloudsReported{false};
 			bool m_tooManyCombustionsReported{false};

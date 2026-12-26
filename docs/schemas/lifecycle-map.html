@@ -15,7 +15,7 @@
 	ENTITIES (services, sub-services, threads), DEPS, EVENTS (the ordered run), STATIONS / SYNCS (the metro), FLOWS,
 	NOTES. A change to a start or terminate order, a loop, a stop path, a thread, a lock / queue / fence between
 	threads, a dependency, or a service's structure updates that data in the same session. Code references are
-	SYMBOLS (file + function), never line numbers. Written from the code on 2026-12-25 (engine develop + working tree).
+	SYMBOLS (file + function), never line numbers. Written from the code on 2026-12-26 (engine develop + working tree).
 	The update procedure, its checker (every id, reference, file and symbol) and its screenshots: the `engine-schemas`
 	skill of projet-alpha (.claude/skills/engine-schemas/, plan sheet plans/lifecycle-map.md).
 -->
@@ -251,7 +251,7 @@
 		<h1>Emeraude Lifecycle Map</h1>
 		<p class="muted">One run of the engine, every service and thread in it, who depends on whom, who waits for whom, and
 			what each service holds inside. Pick anything in one view: it stays selected in the others and its details open
-			beside it. Written from the code on 2026-12-25; references are symbols, search them.</p>
+			beside it. Written from the code on 2026-12-26; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -301,7 +301,7 @@ const ENTITIES = {
 	"settings": { l: "Settings", k: "primary", fail: "fatal when --settings-filepath / --settings-filename names a missing file, otherwise error (defaults used)", s: "Loads settings.json, then Tracer::lateSetup() (log file, tag filter). Written back on terminate when autosave is on.", code: [["src/Settings.cpp", "Settings::onInitialize()"]] },
 	"systeminfo": { l: "SystemInfo", k: "primary", fail: "fatal", s: "OS, CPU, memory, GPU inventory.", code: [["src/PlatformSpecific/SystemInfo.cpp", "SystemInfo"]] },
 	"threadpool": { l: "ThreadPool", k: "thread", th: "pool", s: "Not a service: a shared_ptr created by PrimaryServices with hardware_concurrency() workers (a fixed count in thread-pool debug builds). Every job is owned by its submitter through a TaskGroup / TaskHandle, which stops and waits it.", code: [["src/PrimaryServices.cpp", "PrimaryServices::Impl::initialize()"], ["base:src/ThreadPool.hpp", "ThreadPool"]],
-		inside: [["Job owners", ["Resource containers (TaskGroup m_tasks)", "ResourceTrait resource jobs (reload)", "Resources::Manager local-data release pass (TaskHandle)", "MeshResource LOD job", "Net::Manager transfers (TaskGroup)", "APIClient requests (TaskGroup)", "Shader effects and shader materials: the compilation of a new version of their file (TaskGroup)", "FrameCapture writer (TaskHandle) + PNG parallelFor", "PeerStore"]], ["Contracts (abort on violation)", ["TaskGroup::waitForAll() on a pool worker", "A task waiting for its own handle or group", "ThreadPool::wait() waits for the WHOLE pool: not a shutdown tool"]]] },
+		inside: [["Job owners", ["Resource containers (TaskGroup m_tasks)", "ResourceTrait resource jobs (reload)", "Resources::Manager local-data release pass (TaskHandle)", "MeshResource LOD job", "Net::Manager transfers (TaskGroup)", "APIClient requests (TaskGroup)", "Shader effects and shader materials: the compilation of a new version of their file (TaskGroup)", "The pass of the clouds, flames and explosions: its pipelines and noises (TaskHandle)", "FrameCapture writer (TaskHandle) + PNG parallelFor", "PeerStore"]], ["Contracts (abort on violation)", ["TaskGroup::waitForAll() on a pool worker", "A task waiting for its own handle or group", "ThreadPool::wait() waits for the WHOLE pool: not a shutdown tool"]]] },
 	"apiclient": { l: "Net::APIClient", k: "primary", fail: "fatal", s: "Web API client, ticket based. Requests run as a TaskGroup on the pool; responses are handed back on the main thread (dispatchCompleted()). cancel() closes the connection at once. At the shutdown the calls already issued get 2 s, then are interrupted.", notifies: "RequestStarted, ResponseReceived, RequestsFinished (Core does not observe them)", code: [["src/Net/APIClient.cpp", "APIClient"]] },
 	"netmanager": { l: "Net::Manager", k: "primary", fail: "fatal", s: "HTTPS download service: TLS trust store, URL-keyed disk cache under a budget, peer tokens. Transfers are a TaskGroup on the pool, interrupted at the shutdown; events are dispatched on the main thread.", notifies: "DownloadingStarted, FileDownloaded, DownloadingFinished, Progress (observed by Core, nothing done)", code: [["src/Net/Manager.cpp", "Manager::onInitialize()"], ["src/Net/Manager.cpp", "Manager::dispatchCompleted()"]],
 		inside: [["Net", ["Manager: downloads, cache index", "APIClient: REST requests", "TCPClient / TCPServer (asio), UDPClient", "SerialPort, WiFiScanner, NetworkInterfaces"]]] },

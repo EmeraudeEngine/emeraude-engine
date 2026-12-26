@@ -25,7 +25,8 @@
 	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23; the edited
 	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written); the perceptual
 	quality factor, the opaque order by bands of distance and the casters' level of detail, then the flames, then the
-	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25 (uncommitted when written).
+	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25 (uncommitted when written);
+	the shaders of the flames and explosions built in the background on 2026-12-26 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -333,7 +334,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background on 2026-12-26; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -632,8 +633,8 @@ const SWITCHES = [
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
 	{ id: "flames", by: "scene", l: "The scene holds a flame or an explosion", def: "none", adds: ["atmos"],
 		s: "The volumetric flames and explosions join the pass of the clouds; the light of each one is an ordinary point light.",
-		facts: ["Off for the session with `Core/Graphics/PostProcessing/Combustion/Enabled` at false.", "A scene can announce a fire: the pass is then built while the scene loads, not at the first explosion."],
-		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"], ["src/Scenes/Component/FlameVolume.hpp", "FlameVolume"], ["src/Scenes/Component/BlastVolume.hpp", "BlastVolume"], ["src/Scenes/Scene.hpp", "Scene::expectCombustion()"]] },
+		facts: ["Off for the session with `Core/Graphics/PostProcessing/Combustion/Enabled` at false.", "Its shaders are built on the thread pool: the frames go on without it until they are there, so no frame freezes. A scene can announce a fire: they are then built while the scene loads, and the first explosion is drawn from its first instant."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"], ["src/Scenes/Component/FlameVolume.hpp", "FlameVolume"], ["src/Scenes/Component/BlastVolume.hpp", "BlastVolume"], ["src/Scenes/Scene.hpp", "Scene::expectCombustion()"], ["src/Graphics/IndirectPostProcessEffect.hpp", "IndirectPostProcessEffect::updateReadiness()"]] },
 	{ id: "mdi", by: "launch", l: "Multi-draw indirect", def: "off", key: "Core/Graphics/MDI/Enabled", changes: ["opaque"],
 		s: "In the unlit opaque list, consecutive draws of the same object kind become one indirect call, with the same shader programs as one draw per object.",
 		facts: ["It covers the unlit opaque list only: the lit lists, sprites, the background, instanced, skinned and adaptive geometries are drawn one by one, exactly as with the switch off.",

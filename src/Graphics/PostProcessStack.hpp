@@ -523,7 +523,7 @@ namespace EmEn::Graphics
 			 * `Core/Graphics/PostProcessing/WaterVolume/Enabled = false` decline the filings, read once.
 			 * @note ⚠️ RENDER THREAD, once per frame, AFTER Renderer::renderSkyAtmosphere() and BEFORE
 			 * syncSlotSelection().
-			 * @param clouds A pointer to the scene's clouds, nullptr when it holds none.
+			 * @param clouds A pointer to the scene's media, nullptr when it holds none and announced none.
 			 * @param physicalSky Whether this frame submitted the scene's physical sky (Renderer::frameSkyAtmosphere()).
 			 * @param starField Whether that sky draws a star catalogue this frame (Renderer::frameStarField()).
 			 * @param lightGlints Whether a light of the scene publishes a visible source (Scenes::LightSet::hasVisibleSource()).
@@ -827,13 +827,21 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief Materializes an occupant's GPU resources, latching a failure.
-			 * @note ⚠️ RENDER THREAD — syncSlotSelection() only.
+			 * @note ⚠️ RENDER THREAD — syncSlotSelection() and the filing of a scene-driven effect only.
 			 * @param effect A reference to the effect.
 			 * @param renderer A reference to the graphics renderer.
-			 * @return bool
+			 * @return bool Whether it holds its resources; what it builds in the background may not be there yet (syncReadiness()).
 			 */
 			[[nodiscard]]
 			static bool materializeOccupant (IndirectPostProcessEffect & effect, Renderer & renderer) noexcept;
+
+			/**
+			 * @brief Asks an effect whether what it builds in the background is there, and records the answer for the frame.
+			 * @note ⚠️ RENDER THREAD — syncSlotSelection(), for every effect which holds its resources, and materializeOccupant(). A build which
+			 * failed is latched, like a creation which failed.
+			 * @param effect A reference to the effect, which holds its resources.
+			 */
+			static void syncReadiness (IndirectPostProcessEffect & effect) noexcept;
 
 			/**
 			 * @brief Files the pass of the local media, unless it is there already or the settings decline what the scene holds.

@@ -26,8 +26,8 @@ is enough), and the clouds' shadows on the world are **stage 2**. Item:
 | `Graphics::CloudShapeResource` | `CloudShapeResource.hpp/cpp`, container `CloudShapes` | A cumulus grown from `Parameters` (seed, resolution, ratios, puffs, billows, flat base, edge softness) into an `R8G8` 3D texture: **R** density, **G** a conservative distance to the nearest density (the skip channel, in units of `MaxSkipDistance`, rounded DOWN). Deduplicated BY NAME (`resourceName(parameters)`), grown on the thread pool, full mip chain, its own CLAMP sampler. |
 | `Scenes::Component::CloudVolume` | `Scenes/Component/CloudVolume.hpp/cpp`, on `AbstractMediumVolume.hpp/cpp` | The cloud: a shape + its box half extents + a dimensionless `Look` (optical thickness, erosion, detail frequency, boiling speed, albedo). Registers the shape in the scene's bindless 3D array once it lands; publishes its look per state slot. |
 | `Scenes::MediumVolumeSet` | `Scenes/MediumVolumeSet.hpp/cpp`, `Scene::mediumVolumeSet()` | The scene's registry, filled from `AbstractEntity::CloudVolumeCreated/Destroyed`. Its emptiness is THE switch of the feature. |
-| `PostProcessStack::syncSceneEffects()` | `PostProcessStack.cpp` | The scene counterpart of `syncCameraEffects()`: the first frame the set is not empty, it files a `VolumetricMedia` into `EffectSlot::LocalMedia` (settings-gated by `Clouds/Enabled`). An application that filed its own occupant is left alone. |
-| `VolumetricMedia` | `Effects/Atmosphere/VolumetricMedia.hpp/cpp` | The march. `requiresMediumVolumes()` keeps it out of the frame — and never materialized — while the scene holds no cloud. |
+| `PostProcessStack::syncSceneEffects()` | `PostProcessStack.cpp` | The scene counterpart of `syncCameraEffects()`: the first frame the set is not empty, or a fire is announced (`Scene::expectCombustion()`), it files a `VolumetricMedia` into `EffectSlot::LocalMedia` (settings-gated by `Clouds/Enabled` and `Combustion/Enabled`). An application that filed its own occupant is left alone. |
+| `VolumetricMedia` | `Effects/Atmosphere/VolumetricMedia.hpp/cpp` | The march. `requiresMediumVolumes()` keeps it out of the frame while the scene holds nothing to march. Its pipelines and its noises are built on the thread pool since 2026-12-26: the clouds appear a moment after the scene, what burns has its own readiness ([§ 31](31-an-effect-that-is-not-created-is-never-recorded.md)). |
 | `Toolkit::generateCloud()` | `Scenes/Toolkit.hpp` | The authoring entry point: a NON-collidable entity at the cursor + the component, the shape requested by name. |
 
 **The names (2026-12-25):** the pass, its slot and the scene's registry took the name of the FAMILY, a cloud being its
@@ -113,6 +113,9 @@ of the voxels and read 3-5× smaller than its box (a 6.4 m cloud in a ~25 m box)
   "nothing changes" early-out forever, and the executor skipped the un-created effect in silence —
   `getStatus()` listed the slot and its effect while nothing was drawn. The early-out now
   also requires `isCreated()`, so any late-filed occupant is materialized the next frame.
+- ⚠️ **An announced fire prepared nothing (until 2026-12-26)**: `syncSceneEffects()` was only given a set which holds something, and
+  `syncSlotSelection()` only materializes an occupant which can run. The pass of a scene which announced its explosions, and held no cloud, was
+  built by the first explosion all the same. The set is now given as soon as something is announced, and the pass materialized when it is filed.
 - ⚠️ **A silent pass cannot be debugged**: the effect traces a CENSUS when it changes —
   `Clouds ready: N of M (a without a bindless shape slot yet, b whose shape is not on the GPU, c with
   a degenerate box)`. No census line at all means `execute()` never ran. It counts what COULD be drawn, not what is

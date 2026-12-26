@@ -229,9 +229,9 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Announces that something will burn in the scene [THREAD-SAFE, lock-free].
-			 * @note The pass which draws it is then built at the next frame, while the scene loads, rather than in the middle of a fight
-			 * at the first explosion (PostProcessStack::syncSceneEffects()). It stays out of the frame while nothing burns, but its
-			 * two images at the size of the frame are there.
+			 * @note The pass which draws it is then built from the next frame on, on the thread pool, while the scene loads
+			 * (PostProcessStack::syncSceneEffects()). Without it, nothing freezes either, but the first explosion is not drawn until the pass is
+			 * ready. The pass stays out of the frame while nothing burns, but its two images at the size of the frame are there.
 			 */
 			void
 			expectCombustion () noexcept

@@ -908,7 +908,8 @@ per frame).
   names are the labels `listEffects()` prints (`RTGIEffect`, `SSGIEffect`, …).
 - `LocalMedia` (`Clouds` until 2026-12-25) is SCENE-DRIVEN: its `VolumetricMediaEffect` appears the first frame the
   scene holds a medium volume (`Component::CloudVolume`, `FlameVolume`, `BlastVolume`), or announces a fire (`Scene::expectCombustion()`) — no application adds it. `disable(LocalMedia)` /
-  `select(LocalMedia, VolumetricMediaEffect)` work like any slot. ⚠️ Listed is not drawn: the pass traces a census
+  `select(LocalMedia, VolumetricMediaEffect)` work like any slot. Its shaders are built in the background: until they are there, `getStatus()` and
+  `listEffects()` say *getting ready*, and nothing of it is drawn. ⚠️ Listed is not drawn: the pass traces a census
   (`Clouds ready: N of M (…)`) in the LOG when it changes; judge its look at a pinned exposure
   (`Camera.setExposure(...)`).
 - `WaterVolume` (Nov 2026) is SCENE-DRIVEN too: its `WaterVolumeEffect` appears the first frame the scene's sea

@@ -131,8 +131,13 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
     the live commands, the preparation while the scene loads;
   - [ ] the cost on a machine at rest (the table of doc 50 § Cost was taken with a desktop's applications open), recorded in `docs/rundb/`;
   - [x] macOS and Windows (2026-12-26): 0 warning, 0 `VUID-`, the cost (doc 50 § Cost, two runs in `docs/rundb/`);
-  - [ ] on both, the two corrections which came out of those runs (doc 50 § *Two explosions which overlap*);
-  - [ ] five explosions which overlap: 3 to 8 ms on the RTX 3070 Ti, a whole image at 60 Hz on the Apple M6 (15 to 17 ms, before the corrections). A
+  - [x] the two corrections which came out of those runs (doc 50 § *Two explosions which overlap*), checked on both (2026-12-26);
+  - [ ] one barrel costs a fifth more at 1 s since then, on the three machines: find the cause;
+  - [x] the first explosion no longer freezes the picture (owner decision 2026-12-26: built in the background, the first instants of an unannounced one
+    may not show): 656 ms to 21 or 31 on the RTX 3070 Ti, caches empty (doc 50 § *The first explosion*);
+  - [ ] the same checked on macOS, where the freeze was about a second, and on Windows;
+  - [ ] the dotted pattern on the edges of the jets in the flash (doc 50 § Known gaps): find its cause;
+  - [ ] five explosions which overlap: 3 to 8 ms on the RTX 3070 Ti, a whole image at 60 Hz on the Apple M6 at 200 ms (15 ms; 6.6 to 8.9 later in the fire). A
     budget over the frame (a longer step, a coarser reduced pass when many burn) is a decision of the owner;
   - [ ] the sparks, with the particles the engine has.
 - [ ] Lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); lot 6,

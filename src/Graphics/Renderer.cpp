@@ -2337,9 +2337,11 @@ namespace EmEn::Graphics
 			 * perspective (owner decision 2026-10-25), and its stars when the sky names a catalogue; a scene whose lights
 			 * show their sources gets the light glints; a scene whose sea declares its water gets the water
 			 * volume of its underwater view (owner decision 2026-11-23). The new occupant brings its G-buffer
-			 * requirements, so a change retires the scene target exactly like a camera change does.
+			 * requirements: a scene target which does not serve them is retired, as a camera change does.
 			 * ⚠️ AFTER renderSkyAtmosphere(): the physical sky is the one this frame submitted. */
-			const auto * clouds = sceneMediumVolumeSet(scene.get());
+			/* What was only announced counts: its pass is built before anything burns (Scene::expectCombustion()). */
+			const auto & mediumVolumes = scene->mediumVolumeSet();
+			const auto * clouds = mediumVolumes.empty() && !mediumVolumes.needsCombustion() ? nullptr : &mediumVolumes;
 			const bool physicalSky = this->frameSkyAtmosphere() != nullptr;
 			const bool starField = this->frameStarField() != nullptr;
 			/* A light of the scene shows a visible source: its glints (graphics doc 43). */
@@ -2354,7 +2356,7 @@ namespace EmEn::Graphics
 					stack = &scene->requirePostProcessStack();
 				}
 
-				if ( scene->requirePostProcessStack().syncSceneEffects(clouds, physicalSky, starField, lightGlints, declaredWater, *this) && m_sceneTarget != nullptr )
+				if ( scene->requirePostProcessStack().syncSceneEffects(clouds, physicalSky, starField, lightGlints, declaredWater, *this) && m_sceneTarget != nullptr && !m_postProcessor.servesRequirements(*stack) )
 				{
 					m_deferredDestructor.retireAction([target = std::move(m_sceneTarget)] {
 						target->destroyRenderTarget();

@@ -344,9 +344,13 @@ namespace EmEn::Graphics
 
 					const char * state = "not created";
 
-					if ( occupant->isCreated() )
+					if ( occupant->isReady() )
 					{
 						state = "created";
+					}
+					else if ( occupant->isCreated() )
+					{
+						state = "getting ready: its shaders are being built";
 					}
 					else if ( occupant->hasCreationFailed() )
 					{
@@ -476,7 +480,8 @@ namespace EmEn::Graphics
 
 					outputs.emplace_back(Severity::Info, std::stringstream{} <<
 						to_cstring(slot) << ": " << ( effective != nullptr ? effective->label() : "off" ) <<
-						( gatedOff ? "  (concept switched off — a lane switch leaves it off; select(<slot>, <effect>) turns it back on)" : "" )
+						( gatedOff ? "  (concept switched off — a lane switch leaves it off; select(<slot>, <effect>) turns it back on)" : "" ) <<
+						( effective != nullptr && !effective->isReady() ? "  (getting ready: its shaders are being built, it does not draw yet)" : "" )
 					);
 
 					continue;

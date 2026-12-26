@@ -346,6 +346,16 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Returns whether the scene target as it is configured gives a stack everything its effects read.
+			 * @note An effect which joins a running chain and reads nothing new needs no new target: making one again also makes the grab,
+			 * combine and denoise passes again, 30 ms in the frame of the first explosion of a scene (RTX 3070 Ti, 2026-12-26).
+			 * @param stack A reference to the stack.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool servesRequirements (const PostProcessStack & stack) const noexcept;
+
+			/**
 			 * @brief Returns the post-process grab pass: this frame's copies of the scene attachments (colour, depth,
 			 * G-buffer), left in SHADER_READ_ONLY_OPTIMAL by recordBlit(). nullptr before configure().
 			 * @note Read by Graphics::SelectionOutline for the scene depth it compares the selection's with.

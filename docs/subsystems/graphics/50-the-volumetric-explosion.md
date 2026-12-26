@@ -14,7 +14,7 @@ frame rate, can be held, replayed, or started again with another shape. It costs
 | The file | `Scenes::BlastPresetResource`, data store `BlastPresets` | a named explosion, edited without a build |
 | The march | `Effects::Atmosphere::VolumetricMedia` | the one of the flames: both share a quota of 32 and add up where they overlap |
 | Placing one | `BlastVolume::build(entity, name, preset, firing)`, `Toolkit::generateBlast(name, preset, firing)` | the volume and its point light |
-| Getting ready | `Scene::expectCombustion()` | the pass is built while the scene loads, not at the first explosion. ⚠️ A scene which announced nothing builds it at the first `detonate`: one frame of 68 ms |
+| Getting ready | `Scene::expectCombustion()` | the shaders are built on the thread pool while the scene loads. ⚠️ In a scene which announced nothing, they are asked for by the first `detonate`: no frame freezes, but the explosion is not drawn until they are there (§ *The first explosion*) |
 | Console, MCP | `BlastVolume.*` (`detonate`, `getState`, `setLook`, `hold`, `repeat`…) | live |
 
 ## What can be changed
@@ -115,11 +115,13 @@ One explosion held at an age, Release, 1280 × 720, RTX 3070 Ti, ray-traced lane
 | Missile, radius 12 m, at 40 m | | 0.56 / 0.60 | | 1.58 / 1.75 |
 | Grenade, radius 2 m, at 6 m | | 1.40 / 1.51 | | 1.03 / 1.09 |
 
-Since the two corrections above, one launch: the barrel 0.95 / 0.72 / 1.01 / 1.67 (more dust to go through late), **the five 8.11, 3.32 and 4.09** (those at
+Since the two corrections above, one launch: the barrel 0.95 / 0.72 / 1.01 / 1.67 (⚠️ a fifth more at 1 s, on the three machines; cause not looked for), **the five 8.11, 3.32 and 4.09** (those at
 the ends, a little farther, no longer march every pixel), the missile 0.57 and 1.69, the grenade 1.42 and 1.07.
 
 The same cases before the corrections on other machines (runs `2026-12-26-rtx-3500-ada-volumetric-explosion`, `2026-12-26-apple-m6-volumetric-explosion`):
-RTX 3500 Ada 0.6 to 1.6 ms for one, 5.3 to 6.9 for the five; Apple M6 1.7 to 4.0 for one, **14.6 to 17.1 for the five: a whole image at 60 Hz**.
+RTX 3500 Ada 0.6 to 1.6 ms for one, 5.3 to 6.9 for the five; Apple M6 1.7 to 4.0 for one, **14.6 to 17.1 for the five: a whole image at 60 Hz**. After
+them, on the Apple M6 (run `2026-12-26-apple-m6-overlapping-explosions-corrected`): 1.6 to 4.5 for one, the five **15.0 at 200 ms**, 6.6 at 450, 8.9 at 1000.
+On the RTX 3500 Ada (run `2026-12-26-rtx-3500-ada-overlapping-explosions-corrected`): 0.6 to 1.7 for one, the five 6.0, 2.3 and 3.0.
 
 ⚠️ Taken with the desktop's applications open and idle: an order of magnitude, not a reference (a run on a machine at rest is due). Before
 the three differences the barrel took 1.5 to 4.7 ms and the five 11 to 12; against a march four times finer the picture differs by less
@@ -133,7 +135,24 @@ than 1 of 255 (RMS), as much as two takes of the same one.
 files, each refused with its reason; an artist's ramp named by a preset and given live; both lanes; with and without the anti-aliasing;
 `Combustion/Enabled` at false; a flame unchanged under the anti-aliasing (doc 13-12 § 06: 0.22 to 0.25 of trembling, 0.27 before). macOS
 (Apple M6, screen-space lane) and Windows (RTX 3500 Ada, ray-traced lane), same day: 0 warning, 0 `VUID-`, the same pictures, no image longer than the
-others at the first explosion of a launch. ⚠️ They ran it BEFORE the two corrections of § *Two explosions which overlap*. Never run on AMD.
+others at the first explosion of a launch. The two corrections of § *Two explosions which overlap* were then checked on both. Never run on AMD.
+
+### The first explosion
+
+`VolumetricMedia` has six pipelines and two noises. They were built in the frame which filed the pass, and an announcement did not change
+that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~0.6 s on the RTX 3070 Ti, about a second on an Apple M6 (four pipelines of 192 to
+298 ms, run `2026-12-26-apple-m6-overlapping-explosions-corrected`). They are now jobs of the thread pool (doc 13-12 § 31). `physics-debug`, Release, RTX 3070 Ti (run
+`2026-12-26-rtx-3070-ti-first-explosion-built-in-the-background`):
+
+| The longest frame around the first explosion | Shader caches empty | Caches full |
+|---|---|---|
+| before | 656 ms | — |
+| scene which announced nothing | 30 and 31 ms, drawn after 0.30 and 0.37 s | 14.6 ms, drawn after 13 ms |
+| scene which announced it | 21 ms, drawn at once | 4.6 ms: a frame like the others |
+
+- The 18 to 20 ms which stay with empty caches are not the fire's: the shader of the deferred punctual lights and a variant of the combine pass, compiled in
+  the frame of the first lamp of a scene (doc 38), here the explosion's own light.
+- ⚠️ An announced scene holds the images of the pass from its loading on, burning or not: 15 bytes per pixel, 13 MiB at 1280 × 720, 53 at 2560 × 1440.
 
 ⚠️ Reading the cost: a zone the frame no longer records keeps its last value in `getGPUTimings()`; its sample count stands still.
 
@@ -155,3 +174,5 @@ others at the first explosion of a launch. ⚠️ They ran it BEFORE the two cor
 - The ground of a grounded explosion is a PLANE at the height of its entity: on a slope the ring of dust enters the hill on one side and
   floats on the other.
 - A wall does not stop the fire: the volume goes through it and shows on the other side.
+- In the flash, under the temporal anti-aliasing, the edges of the jets show a regular dotted pattern of a few pixels, on every machine. Its cause is not
+  established; it was there before the overlapping volumes were joined, and still is.
