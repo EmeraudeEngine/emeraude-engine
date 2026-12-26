@@ -3852,8 +3852,19 @@ namespace EmEn::Scenes
 			 * per direction (Base mergeSurfaceContacts()); emptied for each body and surface. */
 			mutable std::vector< Base::Math::Space3D::SurfaceContact< float > > m_physicsSurfaceContacts;
 			mutable std::unordered_map< const AbstractEntity *, uint32_t > m_physicsBodyIndices;
-			/** @brief Per candidate of the octree sector being paired, whether it belongs to the static world (reused storage). */
-			mutable std::vector< uint8_t > m_physicsSectorStatic;
+			/** @brief What the physics step reads of an entity to pair it, before its shape. */
+			struct PhysicsPairSide final
+			{
+				/** @brief Its world box. Empty until a sector that holds a solved body needs it. */
+				Base::Math::Space3D::AACuboid< float > bounds;
+				uint64_t creationNumber{0};
+				/** @brief Its index in the bodies of the step, 0 for the static world. */
+				uint32_t body{0};
+				/** @brief Whether the solver moves it, awake or asleep. */
+				bool isSolved{false};
+			};
+			/** @brief Per candidate of the octree sector being paired, what its pairs read (reused storage). */
+			mutable std::vector< PhysicsPairSide > m_physicsPairSides;
 			/** @brief The last position of each kinematic body (creation number → position), for its velocity. */
 			mutable std::unordered_map< uint64_t, Base::Math::Vector< 3, float > > m_kinematicLastPositions;
 			/** @brief The entities the last physics step moved (relocated in the octree after it). */

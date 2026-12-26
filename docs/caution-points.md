@@ -7734,7 +7734,7 @@ one `SIGTERM` not served; after, 150 commands of 150 answered in 10 launches, th
 (`docs/rundb/2026-12-26-apple-m6-saturated-logic-thread-lock.md`). On Windows the application never stayed stuck, but one command
 per launch waited 0.46 to 1.40 s; after the fix, 0.27 s at worst (`docs/rundb/2026-12-26-rtx-3500-ada-saturated-logic-thread-lock.md`).
 ⚠️ An IDLE machine is the worst case, a busy one hides the defect (nothing over 4.9 s with four instances at once).
-⚠️ A faster simulation hides the defect too, it does not fix it (item `octree-refiling-saturates-the-logic-thread`).
+⚠️ A faster simulation hides the defect too, it does not fix it (scenes doc 24, the index of 2026-12-26).
 ⚠️ To measure it: give each command a limit, end the instance by its PID and wait for its exit; an instance left behind spoils the next launch.
 ⚠️ A thread that releases a mutex and takes it again in a loop, without a wait between the two, shuts every other thread out of it. Ask
 the question for each new loop.

@@ -54,7 +54,7 @@ contacts and step 7 a position-only safety net) walks the DYNAMIC bodies only, a
 character (`CharacterController`, the player's capsule) is moved before it, by its own collide and slide. Until
 2026-10-31 nothing held a character: it walked through the boundary, and once its capsule was entirely outside, the
 physics octree dropped it — `checkEntityLocationInPhysicsOctree()` re-files a moved entity with `updateOrInsert()`, which
-erases it then fails to insert it outside the root (`OctreeSector::insert()` refuses an element outside its bounds).
+takes it out of the octree and answers `false` when it is entirely outside the root.
 The step gathers its bodies from that octree, so the character was never stepped again: frozen, walking back included
 (owner report; reproduced on `game-logic`, boundary 100 m: the player stopped at x = 100.28 and S no longer moved it).
 - `Scene::insideBoundaries()` now clamps the position the controller reached, axis by axis, so the capsule's world box

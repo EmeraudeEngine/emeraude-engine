@@ -31,10 +31,9 @@ Current state:
 > the element exposes one, detected with `if constexpr ( requires { ... } )` so the octree stays
 > generic and element types that know nothing about rendering keep the point path.
 >
-> ⚠️ The `update()` point path has a "still inside its last subsector, nothing to do" shortcut.
-> That shortcut is **unsound for volumes**: an element whose origin has not moved can still have
-> grown — an animated pose, a rebuilt instance set — and now span sectors it is not registered
-> in. It is skipped whenever a render box is available.
+> ⚠️ "Still inside its last subsector, nothing to do" is **unsound for volumes** when it looks at the origin: an element whose
+> origin has not moved can still have grown — an animated pose, a rebuilt instance set. `update()` and `updateOrInsert()` test the
+> element's CURRENT primitive: it stays only while its sector contains it whole and no child of that sector does (scenes doc 24).
 >
 > Widening the COLLISION extent to fix any of this would have been the wrong cure: a forest cell
 > would become one solid block. Hence the split.

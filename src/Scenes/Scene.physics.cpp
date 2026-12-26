@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -1992,23 +1993,28 @@ namespace EmEn::Scenes
 			return index != 0 && bodies[index].movable == nullptr && bodies[index].linearVelocity.lengthSquared() > KinematicWakeSpeed * KinematicWakeSpeed;
 		};
 
+		/* At least one active body; two sleeping ones (or a sleeping one and the static world) need no test; a sleeping one
+		 * and a moving kinematic one do (it wakes). */
+		const auto canMeet = [&isActive, &isAsleep, &isMovingKinematic] (uint32_t indexA, uint32_t indexB) {
+			return isActive(indexA) || isActive(indexB) || (isMovingKinematic(indexA) && isAsleep(indexB)) || (isMovingKinematic(indexB) && isAsleep(indexA));
+		};
+
+		/* Wakes a sleeping body touched by an active (or moving kinematic) one: it takes part in this step, the rest of its
+		 * island next step (1c). */
+		const auto wake = [&bodies, &isAsleep] (uint32_t index, AbstractEntity & entity) {
+			if ( isAsleep(index) )
+			{
+				bodies[index].dynamic = true;
+				bodies[index].movable->accountSlowness(false);
+				entity.pauseSimulation(false);
+			}
+		};
+
 		Space3D::ContactManifold< float > contact;
 
-		const auto testPair = [&] (const std::shared_ptr< AbstractEntity > & entityA, const std::shared_ptr< AbstractEntity > & entityB) {
-			/* Canonical order: A has the lower creation number, whatever the octree's order. */
-			const auto & first = entityA->creationNumber() < entityB->creationNumber() ? entityA : entityB;
-			const auto & second = entityA->creationNumber() < entityB->creationNumber() ? entityB : entityA;
-			const uint32_t indexA = bodyIndices[first.get()];
-			const uint32_t indexB = bodyIndices[second.get()];
-
-			/* At least one active body; two sleeping ones (or a sleeping one and the static world) need no test; a
-			 * sleeping one and a moving kinematic one do (it wakes). */
-			if ( !isActive(indexA) && !isActive(indexB) && !(isMovingKinematic(indexA) && isAsleep(indexB)) && !(isMovingKinematic(indexB) && isAsleep(indexA)) )
-			{
-				return;
-			}
-
-			if ( !first->hasCollisionModel() || !second->hasCollisionModel() )
+		/* Two entities whose boxes meet, A the one created first. */
+		const auto testPair = [&] (const std::shared_ptr< AbstractEntity > & first, uint32_t indexA, const std::shared_ptr< AbstractEntity > & second, uint32_t indexB) {
+			if ( !canMeet(indexA, indexB) || !first->hasCollisionModel() || !second->hasCollisionModel() )
 			{
 				return;
 			}
@@ -2018,11 +2024,6 @@ namespace EmEn::Scenes
 			const auto * modelA = first->collisionModel();
 			const auto * modelB = second->collisionModel();
 
-			if ( !boxesOverlap(modelA->getAABB(frameA), modelB->getAABB(frameB), SpeculativeContactMargin) )
-			{
-				return;
-			}
-
 			/* Each side's surface, combined (ContactProperties::combine(): Box2D's mixing, owner P2 and 2026-12-17). */
 			const auto surface = ContactProperties::combine(first->contactProperties(), second->contactProperties());
 
@@ -2031,12 +2032,7 @@ namespace EmEn::Scenes
 			const bool meshA = modelA->modelType() == CollisionModelType::TriangleMesh;
 			const bool meshB = modelB->modelType() == CollisionModelType::TriangleMesh;
 
-			if ( meshA && meshB )
-			{
-				return;
-			}
-
-			if ( meshA || meshB )
+			if ( meshA != meshB )
 			{
 				const auto & mesh = static_cast< const TriangleMeshCollisionModel & >(meshA ? *modelA : *modelB);
 				const auto & meshFrame = meshA ? frameA : frameB;
@@ -2075,79 +2071,105 @@ namespace EmEn::Scenes
 					return;
 				}
 			}
-			else if ( !NarrowPhase::generate(*modelA, frameA, *modelB, frameB, SpeculativeContactMargin, contact) )
+			else if ( meshA || !NarrowPhase::generate(*modelA, frameA, *modelB, frameB, SpeculativeContactMargin, contact) )
 			{
 				return;
 			}
 
-			/* Wake a sleeping body touched by an active (or moving kinematic) one: it takes part in this step, the rest of
-			 * its island next step (1c). */
-			if ( isAsleep(indexA) )
-			{
-				bodies[indexA].dynamic = true;
-				bodies[indexA].movable->accountSlowness(false);
-				first->pauseSimulation(false);
-			}
+			wake(indexA, *first);
+			wake(indexB, *second);
 
-			if ( isAsleep(indexB) )
-			{
-				bodies[indexB].dynamic = true;
-				bodies[indexB].movable->accountSlowness(false);
-				second->pauseSimulation(false);
-			}
-
-			if ( !meshA && !meshB )
+			if ( meshA == meshB )
 			{
 				appendManifold(contact, {.roundA = NarrowPhase::roundShape(*modelA, frameA), .roundB = NarrowPhase::roundShape(*modelB, frameB), .keyA = first->creationNumber(), .keyB = second->creationNumber(), .bodyA = indexA, .bodyB = indexB}, 0, surface, manifolds);
 			}
 		};
 
-		/* A pair of two entities of the STATIC WORLD (body index 0: no collision model, or not movable — the rule of
-		 * step 1) never yields anything: testPair() returns at its first test. A city holds thousands of static meshes,
-		 * so every sector's pairs were almost all of them, each paying two hash lookups (owner, 2026-10-28: 2669 static
-		 * bodies at side 128, the logic thread at 100 %). They are skipped before any lookup — a sector without a single
-		 * other body entirely —, the other pairs keep their order: the step is unchanged. */
-		const auto isStaticWorld = [] (const AbstractEntity & entity) noexcept {
-			return !entity.hasCollisionModel() || !entity.hasMovableAbility() || entity.getMovableTrait() == nullptr;
-		};
+		/* What a pair reads of an entity before its shapes: computed ONCE per step. Until 2026-12-26 each pair looked both
+		 * bodies up in the hash map and computed their world frame and their box again: 60 to 258 ms per step with 10 000
+		 * moving balls, whose boxes were each computed hundreds of times. Nothing moves during this step (2), so the box is
+		 * the one each pair computed, and the pairs keep their order: the step is unchanged. */
+		auto & pairSides = m_physicsPairSides;
+		/* The sides before this one have their box. */
+		size_t boxedSides = 0;
 
-		auto & staticFlags = m_physicsSectorStatic;
+		pairSides.clear();
 
-		m_physicsOctree->forEachSector([&testPair, &isStaticWorld, &staticFlags] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< std::shared_ptr< AbstractEntity > > & candidates, size_t ownedOffset) {
-			staticFlags.resize(candidates.size());
+		/* Without an active body nor a moving kinematic one, testPair() would return at its first test for every pair. */
+		bool anyMotion = false;
 
-			bool anyBody = false;
+		for ( uint32_t index = 1; index < bodies.size() && !anyMotion; ++index )
+		{
+			anyMotion = isActive(index) || isMovingKinematic(index);
+		}
 
-			for ( size_t index = 0; index < candidates.size(); ++index )
-			{
-				staticFlags[index] = isStaticWorld(*candidates[index]) ? 1 : 0;
-				anyBody = anyBody || staticFlags[index] == 0;
-			}
+		if ( anyMotion )
+		{
+			m_physicsOctree->forEachSector([&testPair, &bodies, &bodyIndices, &pairSides, &boxedSides] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< std::shared_ptr< AbstractEntity > > & candidates, size_t ownedOffset) {
+				/* The inherited candidates are those of the ancestors, already described when these were visited. */
+				assert(pairSides.size() >= ownedOffset);
 
-			if ( !anyBody )
-			{
-				return;
-			}
+				pairSides.resize(ownedOffset);
+				boxedSides = std::min(boxedSides, ownedOffset);
 
-			for ( size_t indexA = ownedOffset; indexA < candidates.size(); ++indexA )
-			{
-				for ( size_t indexB = indexA + 1; indexB < candidates.size(); ++indexB )
+				for ( size_t index = ownedOffset; index < candidates.size(); ++index )
 				{
-					if ( staticFlags[indexA] == 0 || staticFlags[indexB] == 0 )
+					const auto & entity = *candidates[index];
+					const auto entry = bodyIndices.find(&entity);
+
+					auto & side = pairSides.emplace_back();
+					side.creationNumber = entity.creationNumber();
+					side.body = entry != bodyIndices.end() ? entry->second : 0;
+					side.isSolved = bodies[side.body].movable != nullptr;
+				}
+
+				/* A pair needs a body the solver moves, awake or asleep. A city holds thousands of static meshes and most of its
+				 * sectors nothing else (owner, 2026-10-28): they cost no box. */
+				if ( std::ranges::none_of(pairSides, &PhysicsPairSide::isSolved) )
+				{
+					return;
+				}
+
+				for ( ; boxedSides < pairSides.size(); ++boxedSides )
+				{
+					/* Without a shape (withdrawn during the step), the box stays the empty one: it meets nothing. */
+					if ( const auto & entity = *candidates[boxedSides]; entity.hasCollisionModel() )
 					{
-						testPair(candidates[indexA], candidates[indexB]);
+						pairSides[boxedSides].bounds = entity.collisionModel()->getAABB(entity.getWorldCoordinates());
 					}
 				}
 
-				for ( size_t indexB = 0; indexB < ownedOffset; ++indexB )
-				{
-					if ( staticFlags[indexA] == 0 || staticFlags[indexB] == 0 )
+				const auto meet = [&testPair, &candidates, &pairSides] (size_t indexA, size_t indexB) {
+					if ( !pairSides[indexA].isSolved && !pairSides[indexB].isSolved )
 					{
-						testPair(candidates[indexA], candidates[indexB]);
+						return;
+					}
+
+					/* Canonical order: the first has the lower creation number, whatever the octree's order. */
+					const bool isOrdered = pairSides[indexA].creationNumber < pairSides[indexB].creationNumber;
+					const auto first = isOrdered ? indexA : indexB;
+					const auto second = isOrdered ? indexB : indexA;
+
+					if ( boxesOverlap(pairSides[first].bounds, pairSides[second].bounds, SpeculativeContactMargin) )
+					{
+						testPair(candidates[first], pairSides[first].body, candidates[second], pairSides[second].body);
+					}
+				};
+
+				for ( size_t indexA = ownedOffset; indexA < candidates.size(); ++indexA )
+				{
+					for ( size_t indexB = indexA + 1; indexB < candidates.size(); ++indexB )
+					{
+						meet(indexA, indexB);
+					}
+
+					for ( size_t indexB = 0; indexB < ownedOffset; ++indexB )
+					{
+						meet(indexA, indexB);
 					}
 				}
-			}
-		});
+			});
+		}
 
 		/* ============================================================
 		 * 3. THE GROUND: its rendered triangles under every active body.

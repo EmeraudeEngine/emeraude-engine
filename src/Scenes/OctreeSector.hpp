@@ -38,6 +38,7 @@
 #include <memory>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -90,8 +91,8 @@ namespace EmEn::Scenes
 	 *   accept callable types directly, avoiding std::function allocation overhead.
 	 * - Direct slot calculation: computeSlotForPosition() enables O(1) octree traversal
 	 *   by computing the child sector index from position via bit manipulation.
-	 * - Combined operations: updateOrInsert() performs contains + update/insert in a single
-	 *   traversal, eliminating redundant lookups.
+	 * - Combined operations: updateOrInsert() files an element whether it is already there or not;
+	 *   one that stays in its sector costs no traversal.
 	 * - Dynamic expansion: Sectors automatically subdivide when element count exceeds
 	 *   maxElementPerSector threshold.
 	 * - Optional auto-collapse: Empty leaf sectors can be automatically removed when enabled.
@@ -113,28 +114,10 @@ namespace EmEn::Scenes
 	 *	   sectors — the physics step met a character twice and its own capsule pushed it under
 	 *	   the ground (citadel's gate guards).
 	 *
-	 * @note OPTIMIZATION CONSIDERATION - Cached Sector Reference in Entity:
-	 *	   Potential optimization: store a pointer to the last known sector in the entity itself.
-	 *	   This would allow fast-path updates when an entity hasn't moved out of its sector.
-	 *
-	 *	   For enable_volume=false (visual extent or point):
-	 *	   + Entity is in exactly ONE leaf sector at a time
-	 *	   + Could store OctreeSector* in entity, check if still inside before full traversal
-	 *	   + Already partially implemented: update() uses getDeepestSubSector() for this
-	 *
-	 *	   For enable_volume=true (physics octree, volume-based):
-	 *	   - Entity can span MULTIPLE sectors simultaneously (AABB/Sphere overlaps)
-	 *	   - Cannot store single sector reference
-	 *	   - Would need std::vector or bitset of touched sectors
-	 *	   - Complexity may outweigh benefits
-	 *
-	 *	   Implementation approaches:
-	 *	   1. Add void* m_cachedSector to LocatableInterface (simple, not type-safe)
-	 *	   2. Add std::unordered_map<element_t*, OctreeSector*> cache at root level
-	 *	   3. Template specialization for enable_volume=false only
-	 *
-	 *	   Assessment: Deferred. Current update() already has fast-path for point-based case.
-	 *	   Volume-based case complexity makes this optimization questionable for physics octree.
+	 * @note THE SECTOR OF AN ELEMENT IS KNOWN, NEVER SEARCHED (2026-12-26): the octree keeps, for each
+	 *	   element, the sector that holds it. Until then re-filing a moving element walked the whole octree
+	 *	   to find it: 550 ms per logic cycle with 10 000 balls. hold() and release() are the only two places
+	 *	   that put an element in a sector or take it out: both keep that index.
 	 *
 	 * @see EmEn::Scenes::LocatableInterface
 	 * @see EmEn::Base::NameableTrait
@@ -205,6 +188,7 @@ namespace EmEn::Scenes
 			 */
 			OctreeSector (const Base::Math::Vector< 3, float > & maximum, const Base::Math::Vector< 3, float > & minimum, size_t maxElementPerSector = DefaultSectorElementLimit, bool enableAutoCollapse = false) noexcept
 				: AACuboid{maximum, minimum},
+				m_owners{std::make_shared< Owners >()},
 				m_maxElementPerSector{std::max< size_t >(DefaultSectorElementLimit, maxElementPerSector)},
 				m_autoCollapseEnabled{enableAutoCollapse}
 			{
@@ -230,6 +214,7 @@ namespace EmEn::Scenes
 			OctreeSector (const Base::Math::Vector< 3, float > & maximum, const Base::Math::Vector< 3, float > & minimum, const std::shared_ptr< OctreeSector > & parentSector, size_t slot) noexcept
 				: AACuboid{maximum, minimum},
 				m_parentSector{parentSector},
+				m_owners{parentSector->m_owners},
 				m_slot{slot},
 				m_maxElementPerSector{parentSector->m_maxElementPerSector},
 				m_autoCollapseEnabled{parentSector->m_autoCollapseEnabled}
@@ -273,9 +258,19 @@ namespace EmEn::Scenes
 			 * @brief Destructs the octree sector.
 			 *
 			 * Automatically cleans up child sectors and releases all stored elements.
-			 * If this sector has children, they will be recursively destroyed.
+			 * If this sector has children, they will be recursively destroyed. The elements it still holds
+			 * leave the index: a sector kept by someone else never finds a destroyed one there.
 			 */
-			~OctreeSector () = default;
+			~OctreeSector ()
+			{
+				for ( const auto & element : m_elements )
+				{
+					if ( const auto entry = m_owners->find(element.get()); entry != m_owners->end() && entry->second == this )
+					{
+						m_owners->erase(entry);
+					}
+				}
+			}
 
 			/**
 			 * @brief Checks whether this sector is the root of the octree.
@@ -780,7 +775,7 @@ namespace EmEn::Scenes
 			 *		 false if the element is outside this sector's bounds or already present.
 			 *
 			 * @note Automatically triggers subdivision if element count exceeds maxElementPerSector.
-			 * @note Duplicate insertions of the same element are ignored (idempotent operation).
+			 * @note An element already in the octree is left where it is, whatever sector holds it.
 			 *
 			 * @see insertWithPrimitive()
 			 * @see update()
@@ -789,32 +784,28 @@ namespace EmEn::Scenes
 			bool
 			insert (const std::shared_ptr< element_t > & element) noexcept
 			{
+				if ( this->ownerOf(element) != nullptr )
+				{
+					return false;
+				}
+
 				return withPrimitive(element, [this, &element] (const auto & primitive) {
 					return this->insertWithPrimitive(element, primitive);
 				});
 			}
 
 			/**
-			 * @brief Optimized combined operation: updates element position if present, otherwise inserts it.
+			 * @brief Files an element where its current volume belongs, whether it is already in the octree or not.
 			 *
-			 * This is a performance optimization that combines the functionality of contains() +
-			 * update() or insert() into a single operation, avoiding redundant octree traversal.
-			 * Use this when you're unsure whether an element is already in the octree.
-			 *
-			 * Algorithm:
-			 * 1. Fast-path check: If element is in root's element set, call update()
-			 * 2. Otherwise: Call insert() to add it to the octree
+			 * An element that stays in its sector (that sector still contains it entirely and no child of it does)
+			 * costs a lookup and that test; one that changed of sector leaves it and is filed again from the root.
 			 *
 			 * @param element Shared pointer to the element to update or insert.
 			 *
-			 * @return True if the element is now present in the octree, false if the operation failed
-			 *		 (e.g., element is outside the octree bounds).
+			 * @return True if the element is now in the octree, false if it is entirely outside the root: it is
+			 *		 then in NO sector (update() keeps it at the root instead).
 			 *
 			 * @pre This method must be called on the root sector only. Debug builds will assert this.
-			 *
-			 * @note This is more efficient than calling contains() + update()/insert() separately.
-			 * @note Typical usage: Call this every frame for moving elements where you're unsure
-			 *	   if they've been added yet.
 			 *
 			 * @see insert()
 			 * @see update()
@@ -832,25 +823,23 @@ namespace EmEn::Scenes
 					}
 				}
 
-				/* ⚠️ The root no longer holds a copy of every element, so "is it in this set" cannot
-				 * answer "is it in the tree" — the old fast path silently stopped updating
-				 * anything stored below the root. Erasing then re-inserting is the simple correct
-				 * form under the one-element-one-sector rule: erase() walks the subtree, and
-				 * insert() re-files the element at whatever depth its CURRENT volume fits. An
-				 * element that has grown or moved therefore changes sector instead of staying
-				 * registered where it no longer belongs. */
-				this->erase(element, false);
+				return withPrimitive(element, [this, &element] (const auto & primitive) {
+					if ( !this->isCollidingWith(primitive) )
+					{
+						this->release(element);
 
-				/* Element not present, insert it. */
-				return this->insert(element);
+						return false;
+					}
+
+					return this->refileWithPrimitive(element, primitive);
+				});
 			}
 
 			/**
 			 * @brief Updates an element's position within the octree after it has moved.
 			 *
 			 * The element stays in its sector while that sector still contains it entirely and no
-			 * child of it does; otherwise it leaves it and is filed again from the root. The sector
-			 * holding it is searched first along the path its current volume would take.
+			 * child of it does; otherwise it leaves it and is filed again from the root.
 			 *
 			 * @param element Shared pointer to the element to update. Must already be in the octree.
 			 *
@@ -888,6 +877,18 @@ namespace EmEn::Scenes
 				}
 
 				return withPrimitive(element, [this, &element] (const auto & primitive) {
+					if ( !this->isCollidingWith(primitive) )
+					{
+						/* Kept at the root, so it is filed again when it comes back. */
+						if ( this->ownerOf(element) != this )
+						{
+							this->release(element);
+							this->hold(element);
+						}
+
+						return false;
+					}
+
 					return this->refileWithPrimitive(element, primitive);
 				});
 			}
@@ -895,24 +896,20 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Removes an element from the sector of this subtree that holds it.
 			 *
-			 * The element lives in ONE sector: the walk stops where it is found.
-			 *
-			 * If auto-collapse is enabled, this operation may trigger sector collapse if removing
-			 * the element reduces the sector's element count below the collapse threshold.
+			 * The element lives in ONE sector, which the octree knows: nothing is searched.
 			 *
 			 * @param element Shared pointer to the element to remove.
 			 * @param warnWhenMissing Whether the root logs a warning when the element is absent. Default true.
 			 *
-			 * @return True if the element was found and removed, false if it wasn't present in
-			 *		 this sector.
+			 * @return True if the element was found and removed, false if no sector of this subtree
+			 *		 holds it.
 			 *
 			 * @note When called on root with @p warnWhenMissing, logs a warning if the element isn't
 			 * in the octree. Pass false from a removal path where absence is legitimate — the scene
 			 * erases every dying entity from its physics octree although membership depends on
 			 * predicates (collidable, with a valid AABB) evaluated at insertion. Keep the
 			 * warning only where the caller ASSERTS membership (the actor octree of an Act).
-			 * @note This method automatically triggers collapse if autoCollapseEnabled and element
-			 *	   count drops below maxElementPerSector / 2.
+			 * @note The sectors stay as they are: a collapse is decided by an insertion (isStillLeaf()).
 			 * @note Safe to call even if element is not present (idempotent operation).
 			 *
 			 * @see insert()
@@ -921,32 +918,19 @@ namespace EmEn::Scenes
 			bool
 			erase (const std::shared_ptr< element_t > & element, bool warnWhenMissing = true) noexcept
 			{
-				/* ⚠️ No early-out on "not in this sector". Under the one-element-one-sector rule an
-				 * element deep in the tree is absent from every ancestor, so bailing out at the
-				 * root — what this did while the root held a copy of everything — would never
-				 * erase anything. The whole subtree is walked instead. */
-				auto erased = m_elements.erase(element) > 0;
-
-				/* ONE sector holds it: found here, nothing below holds it too. */
-				if ( !erased && !this->isLeaf() )
+				if ( const auto * owner = this->ownerOf(element); owner != nullptr && owner->isWithin(*this) )
 				{
-					for ( const auto & subSector : m_subSectors )
-					{
-						if ( subSector->erase(element, false) )
-						{
-							erased = true;
+					this->release(element);
 
-							break;
-						}
-					}
+					return true;
 				}
 
-				if ( !erased && warnWhenMissing && this->isRoot() )
+				if ( warnWhenMissing && this->isRoot() )
 				{
 					TraceWarning{ClassId} << "Element '" << element->name() << "' is not part of the octree !";
 				}
 
-				return erased;
+				return false;
 			}
 
 			/**
@@ -1465,6 +1449,97 @@ namespace EmEn::Scenes
 
 		private:
 
+			/** @brief The sector that holds each element of an octree. */
+			using Owners = std::unordered_map< const element_t *, OctreeSector * >;
+
+			/**
+			 * @brief Returns the sector of the whole octree that holds an element.
+			 * @param element A reference to the element smart pointer.
+			 * @return OctreeSector * The sector, or nullptr when the element is not in the octree.
+			 */
+			[[nodiscard]]
+			OctreeSector *
+			ownerOf (const std::shared_ptr< element_t > & element) const noexcept
+			{
+				const auto entry = m_owners->find(element.get());
+
+				return entry != m_owners->end() ? entry->second : nullptr;
+			}
+
+			/**
+			 * @brief Puts an element in this sector.
+			 * @pre No other sector holds it.
+			 * @param element A reference to the element smart pointer.
+			 * @return bool False when this sector held it already.
+			 */
+			bool
+			hold (const std::shared_ptr< element_t > & element) noexcept
+			{
+				m_owners->insert_or_assign(element.get(), this);
+
+				return m_elements.emplace(element).second;
+			}
+
+			/**
+			 * @brief Takes an element out of the sector that holds it, wherever it is in the octree.
+			 * @param element A reference to the element smart pointer. Never the one the sector holds: it is destroyed here.
+			 */
+			void
+			release (const std::shared_ptr< element_t > & element) noexcept
+			{
+				const auto entry = m_owners->find(element.get());
+
+				if ( entry == m_owners->end() )
+				{
+					return;
+				}
+
+				entry->second->m_elements.erase(element);
+
+				m_owners->erase(entry);
+			}
+
+			/**
+			 * @brief Returns whether this sector is another one or one of its descendants.
+			 * @param ancestor A reference to the other sector.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isWithin (const OctreeSector & ancestor) const noexcept
+			{
+				if ( this == &ancestor )
+				{
+					return true;
+				}
+
+				/* NOTE: Bounded by the depth of the octree. */
+				for ( auto parent = m_parentSector.lock(); parent != nullptr; parent = parent->m_parentSector.lock() )
+				{
+					if ( parent.get() == &ancestor )
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			/**
+			 * @brief Returns whether an element this sector holds stays in it with its current volume: the sector still
+			 * contains it entirely (the root holds what crosses its border too) and no child of it does.
+			 * @tparam primitive_t The primitive type.
+			 * @param primitive A reference to the element's current primitive.
+			 * @return bool
+			 */
+			template< typename primitive_t >
+			[[nodiscard]]
+			bool
+			keeps (const primitive_t & primitive) const noexcept
+			{
+				return (this->isRoot() || this->isFullyContaining(primitive)) && this->childFullyContaining(primitive) == nullptr;
+			}
+
 			/**
 			 * @brief Carries the ancestor elements down the tree for forEachSector().
 			 *
@@ -1675,7 +1750,7 @@ namespace EmEn::Scenes
 					}
 				}
 
-				return m_elements.emplace(element).second;
+				return this->hold(element);
 			}
 
 			/**
@@ -1755,122 +1830,30 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Returns the sector that holds an element.
-			 * @note An element that moved a little is usually still where its current volume would be filed: that path
-			 * (each level's child containing the primitive) is searched first, then the whole subtree.
-			 * @tparam primitive_t The primitive type.
-			 * @param element A reference to the element smart pointer.
-			 * @param primitive The element's current primitive.
-			 * @return OctreeSector * The sector, or nullptr when the element is not in this subtree.
-			 */
-			template< typename primitive_t >
-			[[nodiscard]]
-			OctreeSector *
-			findOwner (const std::shared_ptr< element_t > & element, const primitive_t & primitive) noexcept
-			{
-				for ( auto * sector = this; sector != nullptr; sector = sector->childFullyContaining(primitive) )
-				{
-					if ( sector->m_elements.contains(element) )
-					{
-						return sector;
-					}
-				}
-
-				return this->findOwnerAnywhere(element);
-			}
-
-			/**
-			 * @brief Returns the sector of this subtree that holds an element, by a full walk.
-			 * @param element A reference to the element smart pointer.
-			 * @return OctreeSector * The sector, or nullptr.
-			 */
-			[[nodiscard]]
-			OctreeSector *
-			findOwnerAnywhere (const std::shared_ptr< element_t > & element) noexcept
-			{
-				if ( m_elements.contains(element) )
-				{
-					return this;
-				}
-
-				if ( this->isLeaf() )
-				{
-					return nullptr;
-				}
-
-				for ( const auto & subSector : m_subSectors )
-				{
-					if ( auto * owner = subSector->findOwnerAnywhere(element); owner != nullptr )
-					{
-						return owner;
-					}
-				}
-
-				return nullptr;
-			}
-
-			/**
-			 * @brief Moves an element to the sector its current volume belongs to (the root's update()).
+			 * @brief Files an element where its current volume belongs (the root's update() and updateOrInsert()).
 			 * @note ONE ELEMENT, ONE SECTOR: it stays where it is when that sector still contains it whole and no child
-			 * of it does; otherwise it leaves its sector and is filed again from the root. An element that left the
-			 * root entirely is KEPT at the root, so it is filed again when it comes back.
+			 * of it does; otherwise it leaves its sector and is filed again from the root.
+			 * @pre The primitive touches the root.
 			 * @tparam primitive_t The primitive type.
 			 * @param element A reference to the element smart pointer.
-			 * @param primitive The element's current primitive.
-			 * @return bool False when the element is outside the root.
+			 * @param primitive A reference to the element's current primitive.
+			 * @return bool Whether the element is in the octree.
 			 */
 			template< typename primitive_t >
 			bool
 			refileWithPrimitive (const std::shared_ptr< element_t > & element, const primitive_t & primitive) noexcept
 			{
-				auto * owner = this->findOwner(element, primitive);
-
-				if ( !this->isCollidingWith(primitive) )
+				if ( const auto * owner = this->ownerOf(element); owner != nullptr )
 				{
-					if ( owner != this )
-					{
-						if ( owner != nullptr )
-						{
-							owner->m_elements.erase(element);
-						}
-
-						m_elements.emplace(element);
-					}
-
-					return false;
-				}
-
-				if ( owner != nullptr )
-				{
-					if ( (owner == this || owner->isFullyContaining(primitive)) && owner->childFullyContaining(primitive) == nullptr )
+					if ( owner->keeps(primitive) )
 					{
 						return true;
 					}
 
-					owner->m_elements.erase(element);
+					this->release(element);
 				}
 
 				return this->insertWithPrimitive(element, primitive);
-			}
-
-			/**
-			 * @brief Adds every element of this subtree to a set (a collapse pulls its children's elements up).
-			 * @param target A reference to the set.
-			 */
-			void
-			gatherElements (std::unordered_set< std::shared_ptr< element_t > > & target) const noexcept
-			{
-				target.insert(m_elements.begin(), m_elements.end());
-
-				if ( this->isLeaf() )
-				{
-					return;
-				}
-
-				for ( const auto & subSector : m_subSectors )
-				{
-					subSector->gatherElements(target);
-				}
 			}
 
 			/**
@@ -2034,7 +2017,9 @@ namespace EmEn::Scenes
 				{
 					if ( subSector != nullptr )
 					{
-						subSector->gatherElements(m_elements);
+						subSector->forEachElement([this] (const std::shared_ptr< element_t > & element) {
+							this->hold(element);
+						});
 					}
 				}
 
@@ -2194,6 +2179,8 @@ namespace EmEn::Scenes
 
 			std::weak_ptr< OctreeSector > m_parentSector;
 			std::array< std::shared_ptr< OctreeSector >, SectorDivision > m_subSectors;
+			/** @brief The sector holding each element of the octree: made by the root, shared by all its sectors. */
+			std::shared_ptr< Owners > m_owners;
 			/**
 			 * @brief Set of elements in this sector.
 			 * @note OPTIMIZATION CONSIDERATION: Using std::shared_ptr adds atomic refcount overhead on insert/erase.

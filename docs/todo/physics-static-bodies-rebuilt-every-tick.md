@@ -35,6 +35,9 @@ a collision model, sorts them by creation number and gives each static one a bod
 `bodies.emplace_back()`), at every tick: step 1 "THE BODIES". Nothing of the candidates below was done; the item
 stands.
 
+Since 2026-12-26 the pairs compute the box of an entity once per step, and only in the sectors that hold a body the solver moves (physics docs 02, step 2). The gather,
+the sort and the body setup are unchanged.
+
 ## What remains
 
 - [ ] Profile the logic thread on `city 128,1,12,0` (day, spawn, `ab-cpu`-style CPU per frame plus a `gdb` sampling

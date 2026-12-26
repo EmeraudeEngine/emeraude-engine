@@ -31,11 +31,17 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    (one-sided — `18-triangle-mesh-statics.md`), each judged on the surface it belongs to: the internal-edge rule,
    `21-internal-edges.md` (2026-12-18; a round body's manifolds on one mesh are judged together, so fewer may come out);
    then those within 5° of one another are ONE manifold of up to 4 points (2026-12-19, `23-manifold-merge.md`).
-   A pair of two members of the STATIC WORLD (no collision model, or not movable: index 0) is skipped BEFORE its two
-   body-index lookups, and a sector holding nothing else is skipped whole — such a pair never yielded anything (the
-   active test returned), the other pairs keep their order (2026-10-28). `city` at side 128 (2669 static meshes) spent
-   its logic thread there: 100 % → 41 %; `physics-bench.py --compare` before / after: 49 stations × 1800 cycles,
-   0 differing sample.
+   **What a pair reads is computed once per step** (2026-12-26, owner decision): the world box, the creation number and the
+   body index of each entity go in `Scene::m_physicsPairSides`, in the order of the candidates; the box test comes first, on
+   that array. Until then each pair looked its two bodies up in a hash map and computed their world frames and boxes again:
+   60 ms per step with 10 000 moving balls, 258 ms once they had spread (6.7 million pairs for 5100 boxes that meet). Nothing moves
+   during step 2, so the box is the one each pair computed, and the pairs keep their order: `physics-bench.py` gives the same file to
+   the byte, 58 stations × 1800 cycles.
+   A pair without a SOLVED body (one the solver moves, awake or asleep) is skipped, and a sector without one costs no box: a
+   city holds thousands of static meshes (2026-10-28: `city` at side 128, 2669 of them, logic thread 100 % → 41 %). Without an
+   active body nor a moving kinematic one in the scene, the step skips its pairs altogether.
+   ⚠️ The box array relies on the walk of `forEachSector()`: the inherited candidates of a sector are the ones its ancestors saw,
+   in the same order. ⚠️ The active / asleep test stays LIVE, per pair: a pair can wake a body that a later one meets.
 1c. **Islands wake as a whole** (P5, 2026-10-02): a body woken since the last step (a contact, a push, a force, a move)
    wakes every body that fell asleep with the same island key.
 1b. **Ground recovery** (2026-10-02): a dynamic body whose centre is UNDER the ground — the height on the rendered

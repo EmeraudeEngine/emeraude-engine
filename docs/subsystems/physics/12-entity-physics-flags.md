@@ -23,8 +23,8 @@ AbstractEntity uses minimal flags for physics control:
   ways on every component update: `citadel` was entirely walk-through, and a cloud made non-solid
   would have turned solid the moment a component with a mass joined it.
 - ⚠️ The erasure happens on the content notification ONLY, never in
-  `checkEntityLocationInPhysicsOctree()`: that one runs on every frame for every moving node, and `erase()`
-  walks the whole tree (an expanded root holds no element to test first).
+  `checkEntityLocationInPhysicsOctree()`: that one runs on every cycle for every moving node (`erase()` walked the whole
+  octree when this was decided; it is a lookup since 2026-12-26, scenes doc 24).
 - ⚠️ `setCollidable()` notifies through `shared_from_this()`: call it on an entity already owned by a
   shared pointer (after the Toolkit or the scene created it).
 - **The contact of a massless solid**: since 2026-12-17 the contact is the SURFACE's, massive or not —

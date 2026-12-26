@@ -10,14 +10,26 @@ the cause of the 104 GB above.
 
 | Operation | What it does |
 |---|---|
-| `insert()` | descends while a child contains the element entirely, stores it there |
+| `insert()` | descends while a child contains the element entirely, stores it there; an element already filed, in whatever sector, is refused (until 2026-12-26 it was filed a second time) |
 | `expand()` | MOVES each element into the child that contains it entirely; a straddler stays in the parent |
 | `collapse()` | pulls every descendant's element back up before releasing the children (they lived in ONE sector) |
-| `update()` | finds the owner (first along the path the current volume would take, then the whole subtree); keeps it there while that sector still contains it whole and no child does, else erases it there and files it again from the root; an element outside the root stays AT the root |
-| `erase()` | stops where it is found |
+| `update()` | keeps the element in its sector while that sector still contains it whole and no child does, else takes it out and files it again from the root; an element outside the root stays AT the root |
+| `updateOrInsert()` | the same for an element that may not be filed yet; an element outside the root is in NO sector, and the answer is `false` |
+| `erase()` | takes the element out of its sector |
 | `forEachElement()` | every element of the subtree, each ONCE — the way to list "all elements" (`elements()` is ONE sector's own set) |
 | `getFirstElementNamed()` | searches the subtree, not one sector |
 | auto-collapse (`isStillLeaf()`) | counts the SUBTREE (`subtreeElementCount()`), not the sector's own set |
+
+**The sector of an element is known, never searched (2026-12-26, owner decision).** The root makes an index, element → sector, that all its
+sectors share. `hold()` and `release()` are the only two functions that put an element in a sector or take it out, and they keep it; `expand()`,
+`collapse()` and the destructor go through the same rule. A re-file is a lookup plus "does this sector still hold it", whatever the size of the octree.
+- Why: `updateOrInsert()` erased then inserted, and `erase()` walked the whole octree to find the element. With 10 000 moving balls that was 78 ms per logic
+  cycle at the start and 540 ms after 900 cycles, because the octree splits where the balls pass and does not merge (the scene leaves the automatic collapse
+  off): 13 600 sectors, 2300 of them holding something. 85 to 99 % of the balls went back to the sector they came from.
+- The reference engines do the same: Box2D and PhysX keep a handle per body into their broad phase.
+- Proven by a random test of the old and the new header side by side (4 seeds × 12 000 operations, boxes and points, on the borders and out of the root):
+  every element in the same sector at each check; ASan and UBSan silent; with the automatic collapse too, each element in one sector, the count right.
+- ⚠️ The index holds raw pointers to the sectors: a sector destroyed with elements takes them out of it. Never write to `m_elements` directly.
 
 ⚠️⚠️ **What the leftover copy did (2026-10-02, citadel):** `expand()` kept a splitting sector's elements AND
 inserted them in every child they touched (`insert()` tests overlap, not containment). An element filed before a

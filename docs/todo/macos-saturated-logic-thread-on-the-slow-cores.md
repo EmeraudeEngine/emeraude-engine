@@ -52,5 +52,6 @@ Verified on macOS, without a window (run `2026-12-26-apple-m6-cycle-pacer`) and 
 
 ## References
 
-- Item `octree-refiling-saturates-the-logic-thread` (why the simulation is saturated); `docs/caution-points.md` § *a saturated logic thread kept
+- Why the simulation was saturated with 10 000 balls: runs `2026-12-26-rtx-3070-ti-logic-cycle-breakdown` and
+  `2026-12-26-rtx-3070-ti-physics-octree-index-and-pair-boxes` (what is left: item `node-notification-walks-every-sibling`); `docs/caution-points.md` § *a saturated logic thread kept
   the main thread out* (closed on the three OS).

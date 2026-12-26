@@ -516,6 +516,9 @@ client reads ~7 samples per second per station (15 stations), enough for a bounc
 - A station measured by wall-clock frames is useless: the physics ticks at a fixed 60 Hz, so sample by physics cycle
   (`sceneCycle`) or scene time, never by rendered frame.
 - Two stations close together interact through the octree and their contacts: keep the stations far apart.
+- Never start two instances of the bench in the same second (2026-12-26): both name their recording `physics-recording-<second>.json` in the same
+  captures folder, one overwrites the other, and a comparison of two versions compares one file with itself. Run them one after the other,
+  or check that the `recordingFile` of the two results differ.
 
 ### The per-cycle recorder (2026-10-01)
 
