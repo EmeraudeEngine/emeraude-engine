@@ -115,6 +115,10 @@ namespace EmEn::Scenes::Component
 				float dust{1.0F};
 				/** @brief How much the surface it bursts against shapes it, in [0, 1]: 0 is a whole ball, without a foot nor dust, as in the air. */
 				float groundContact{1.0F};
+				/** @brief How many welding sparks fly out, over the usual number, in [0, 4]: white hot, they bounce and are out in a second. */
+				float sparks{1.0F};
+				/** @brief How many embers, over the usual number, in [0, 4]: orange, the heat carries them up, then they fall slowly. */
+				float embers{1.0F};
 				/** @brief The share of the light around the smoke sends back. */
 				Base::PixelFactory::Color< float > smokeColor{0.20F, 0.19F, 0.20F, 1.0F};
 				/** @brief The share of the light the dust sends back. */
@@ -168,6 +172,16 @@ namespace EmEn::Scenes::Component
 				bool isWall{false};
 			};
 
+			/** @brief The ground under an explosion, where its sparks bounce: a plane. */
+			struct EMEN_API Ground
+			{
+				/** @brief One of its points, in the world. */
+				Base::Math::Vector< 3, float > point;
+
+				/** @brief Its unit normal. */
+				Base::Math::Vector< 3, float > normal{0.0F, 1.0F, 0.0F};
+			};
+
 			/** @brief What tells one explosion from another of the same preset. */
 			struct EMEN_API Firing
 			{
@@ -177,6 +191,9 @@ namespace EmEn::Scenes::Component
 				std::chrono::milliseconds age{0};
 				/** @brief The surface it bursts against. Nothing: build() looks for it; without build(), it bursts in the air. */
 				std::optional< Contact > contact{std::nullopt};
+				/** @brief The ground under it, when it is not the surface it bursts against. Nothing: build() looks for it; without build(), its
+				 * sparks bounce on the surface alone. */
+				std::optional< Ground > ground{std::nullopt};
 			};
 
 			/** @brief What the render thread reads, published once per logic tick. */
@@ -192,6 +209,11 @@ namespace EmEn::Scenes::Component
 				HeatRange heat;
 				float luminousPower{0.0F};
 				float contrast{1.0F};
+				/** @brief How many sparks and embers, over the usual numbers. */
+				float sparks{0.0F};
+				float embers{0.0F};
+				/** @brief The ground its sparks bounce on, besides the surface of the shape. */
+				std::optional< Ground > ground;
 				/** @brief The animation time it started at. */
 				std::chrono::nanoseconds start{0};
 				/** @brief The age it is held at, if any. */
@@ -325,7 +347,7 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
-			 * @brief Returns the time an explosion of a preset lasts, smoke included.
+			 * @brief Returns the time an explosion of a preset lasts, smoke and embers included.
 			 * @param preset A reference to the preset.
 			 * @return std::chrono::milliseconds
 			 */
@@ -501,6 +523,7 @@ namespace EmEn::Scenes::Component
 
 			Look m_look;
 			std::optional< Contact > m_contact;
+			std::optional< Ground > m_ground;
 			std::array< RenderState, RenderStateSlotCount > m_renderStates{};
 			/* What the light was measured with, LOGIC THREAD. */
 			std::shared_ptr< Graphics::EmissionRampResource > m_measuredRamp;

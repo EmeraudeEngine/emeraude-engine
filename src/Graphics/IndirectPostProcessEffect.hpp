@@ -33,6 +33,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -1088,6 +1089,31 @@ void main()
 			[[nodiscard]]
 			std::shared_ptr< Vulkan::GraphicsPipeline > createFullscreenPipeline (const char * tracerTag, const std::string & name, const std::shared_ptr< Vulkan::ShaderModule > & vertexModule, const std::shared_ptr< Vulkan::ShaderModule > & fragmentModule, const std::shared_ptr< Vulkan::PipelineLayout > & pipelineLayout, const std::shared_ptr< const Vulkan::RenderPass > & renderPass, uint32_t width, uint32_t height, uint32_t colorAttachmentCount) const noexcept;
 
+			/** @brief What a pipeline of a post-process pass draws, and how its fragments join the targets. */
+			struct DrawState
+			{
+				VkPrimitiveTopology topology{VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+				/** @brief One state per colour attachment of the render pass. */
+				Base::StaticVector< VkPipelineColorBlendAttachmentState, 8 > attachments;
+			};
+
+			/**
+			 * @brief Creates a graphics pipeline for a post-process pass: no vertex buffer, no depth test, no culling, a dynamic viewport.
+			 * @note createFullscreenPipeline() is this one for a triangle which covers the targets. The other shapes blend over them.
+			 * @param tracerTag The tracer tag for debug identification.
+			 * @param name The pipeline name for debug identification.
+			 * @param vertexModule The vertex shader module.
+			 * @param fragmentModule The fragment shader module.
+			 * @param pipelineLayout The pipeline layout.
+			 * @param renderPass The render pass the pipeline draws in.
+			 * @param width The viewport width.
+			 * @param height The viewport height.
+			 * @param drawState A reference to the shape and the blending.
+			 * @return std::shared_ptr< Vulkan::GraphicsPipeline >
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Vulkan::GraphicsPipeline > createPassPipeline (const char * tracerTag, const std::string & name, const std::shared_ptr< Vulkan::ShaderModule > & vertexModule, const std::shared_ptr< Vulkan::ShaderModule > & fragmentModule, const std::shared_ptr< Vulkan::PipelineLayout > & pipelineLayout, const std::shared_ptr< const Vulkan::RenderPass > & renderPass, uint32_t width, uint32_t height, const DrawState & drawState) const noexcept;
+
 			/**
 			 * @brief Records a fullscreen pass into a command buffer.
 			 * @note Performs: beginRenderPass, bind pipeline, set viewport/scissor,
@@ -1117,8 +1143,10 @@ void main()
 			 * @param pushConstants Pointer to the push constants data.
 			 * @param pushConstantsSize Size of the push constants data in bytes.
 			 * @param bindlessSet The global bindless descriptor set, bound at set 1 when not null.
+			 * @param drawOver What is drawn over the triangle, in the SAME render pass (its viewport and its scissor are set): nothing is stored
+			 * nor loaded between the two. Default none.
 			 */
-			static void recordFullscreenPass (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::Framebuffer & framebuffer, std::span< const IntermediateRenderTarget * const > targets, const Vulkan::GraphicsPipeline & pipeline, const Vulkan::PipelineLayout & pipelineLayout, const Vulkan::DescriptorSet & descriptorSet, const void * pushConstants, uint32_t pushConstantsSize, const Vulkan::DescriptorSet * bindlessSet = nullptr) noexcept;
+			static void recordFullscreenPass (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::Framebuffer & framebuffer, std::span< const IntermediateRenderTarget * const > targets, const Vulkan::GraphicsPipeline & pipeline, const Vulkan::PipelineLayout & pipelineLayout, const Vulkan::DescriptorSet & descriptorSet, const void * pushConstants, uint32_t pushConstantsSize, const Vulkan::DescriptorSet * bindlessSet = nullptr, const std::function< void () > & drawOver = {}) noexcept;
 
 			/* ---- Shared descriptor set layout helpers ---- */
 

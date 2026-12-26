@@ -141,10 +141,12 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] an explosion follows the surface it bursts against, found by itself: a ground, a slope, a wall, a ceiling, or nothing in the air (owner request
     2026-12-26; doc 50 § *The surface it bursts against*). Proven on Linux on both lanes;
   - [x] the same on macOS and Windows (2026-12-26): the ten surfaces found, 0 `VUID-` (two runs in `docs/rundb/`);
+  - [x] the sparks, welding sparks and embers (owner choice 2026-12-26: both), computed from the age of the explosion instead of the engine's particles
+    (doc 51). Proven on Linux;
+  - [ ] the same on macOS and Windows, and their cost on a machine at rest;
   - [ ] the dotted pattern on the edges of the jets in the flash (doc 50 § Known gaps): find its cause;
   - [ ] five explosions which overlap: 3 to 8 ms on the RTX 3070 Ti, a whole image at 60 Hz on the Apple M6 at 200 ms (15 ms; 6.6 to 8.9 later in the fire). A
     budget over the frame (a longer step, a coarser reduced pass when many burn) is a decision of the owner;
-  - [ ] the sparks, with the particles the engine has.
 - [ ] Lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); lot 6,
   the lit smoke; lot 7, the flipbooks baked from the volumes.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.

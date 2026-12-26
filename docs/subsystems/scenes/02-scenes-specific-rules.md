@@ -42,7 +42,7 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 **Physics:** DirectionalPushModifier, SphericalPushModifier, Weight
 **Animation:** NodeAnimation
 **Utilities:** Camera, ParticlesEmitter
-**Atmosphere:** CloudVolume (a volumetric cloud placed by its entity, Sep 2026), FlameVolume (a flame and the light it gives, Dec 2026), BlastVolume (an explosion, its light, its smoke and its dust, Dec 2026)
+**Atmosphere:** CloudVolume (a volumetric cloud placed by its entity, Sep 2026), FlameVolume (a flame and the light it gives, Dec 2026), BlastVolume (an explosion, its light, its smoke, its dust and its sparks, Dec 2026)
 
 > `NodeAnimation` plays the clips that move a **node hierarchy** rather than a skeleton — glTF TRS
 > tracks on plain nodes (a rotating bezel, a swinging door). `SceneDataConsumer` installs ONE on the
@@ -164,7 +164,8 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 > `BlastVolume` (2026-12-25) is an **explosion centred on its entity**, over the same `AbstractCombustionVolume`. It bursts at its first logic
 > tick and asks for its own removal once over (`shouldBeRemoved()`), unless it repeats or is held; the entity stays, it is the caller's.
 > `build()` finds the surface it bursts against by itself (`Scene::surfaceNear()`, doc 27: the ground, a wall, a slope, a ceiling), and moves the
-> entity off it, to the centre of the ball; the orientation of the entity changes nothing. ⚠️ Before a
+> entity off it, to the centre of the ball; the orientation of the entity changes nothing. Against a wall or in the air it also finds the ground under
+> it, for its sparks (`Scene::castRay()`; graphics doc 51). ⚠️ Before a
 > fight call `Scene::expectCombustion()`, and build from a LOADED `BlastPresetResource`: else the first explosion pays for its pass and
 > for its light (about 25 ms) in the middle of the action. Announced by `BlastVolumeCreated` / `BlastVolumeDestroyed`. Graphics doc 50.
 >

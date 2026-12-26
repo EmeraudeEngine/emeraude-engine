@@ -15,7 +15,8 @@ tags: [compute, gpu]
 After the volumetric fire and explosions (`fire-and-explosion-volumes`), the particle system itself is next, in this order:
 
 1. **Better smoke.** It starts with a lit emitter that works: `lit-particles-pipeline`.
-2. **Sparks**, as in welding: tested at the impact point of the testbed's laser weapon.
+2. **Sparks**, as in welding: tested at the impact point of the testbed's laser weapon. The ones of an explosion exist (2026-12-26, graphics doc 51),
+   computed from its age, without a simulation: whether the laser's impact takes the same way is to settle first.
 3. **Compute shaders** to make it fast.
 
 The current sprites stay, as a fallback and as the retro style.

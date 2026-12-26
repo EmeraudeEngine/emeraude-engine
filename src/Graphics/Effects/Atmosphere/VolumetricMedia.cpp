@@ -41,6 +41,7 @@
 #include <numbers>
 #include <optional>
 #include <ranges>
+#include <ratio>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -92,14 +93,17 @@
 #include "Scenes/LightSet.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
+#include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/DeferredDestructor.hpp"
-#include "Vulkan/GPUProfiler.hpp"
 #include "Vulkan/DescriptorSet.hpp"
+#include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/Framebuffer.hpp"
+#include "Vulkan/GPUProfiler.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/LayoutManager.hpp"
 #include "Vulkan/MemoryFamily.hpp"
+#include "Vulkan/PipelineLayout.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/RenderSubPass.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
@@ -108,11 +112,6 @@
 namespace EmEn
 {
 	class Settings;
-
-	namespace Vulkan
-	{
-		class DescriptorSetLayout;
-	}
 }
 
 static constexpr auto TracerTag{"VolumetricMediaEffect"};
@@ -130,6 +129,7 @@ namespace
 	 *   with cascades:    … 3 cascaded shadow map, 4 – 7 the flames, 8 frame block, 9 cascade block
 	 *   without cascades: …                        3 – 6 the flames, 7 frame block
 	 *   the reduced pass: 0 depth, 1 flame noise, 2 ramps, 3 frame block
+	 *   the sparks:       0 depth, 1 flame noise, 2 ramps, 3 frame block
 	 * ⚠️ Without EMEN_MEDIA_COMBUSTION the preprocessor leaves the clouds' shader exactly as it was before the flames.
 	 * Set 1 is the bindless table: the cloud SHAPES live in its 3D array, the baked irradiance cubemap
 	 * in its reserved cube slot 1. */
@@ -160,7 +160,8 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 #ifdef EMEN_MEDIA_COMBUSTION
 	vec4 combustion;		/* x = combustion volume count, y = their step count, z = how many of them, the first ones, are marched at a
 							 * reduced resolution, w = the reduction (1 pixel out of w, both ways). */
-	vec4 view;				/* x = the width of a pixel, in metres per metre of distance. */
+	vec4 view;				/* x = the width of a pixel, in metres per metre of distance, yz = its size, as a share of the image. */
+	mat4 relativeViewProjection;	/* The one inverted above. */
 	EmBlast blasts[MaxVolumes - MaxClouds];	/* What the volumes from MaxClouds on hold more when they are explosions. */
 #endif
 } emFrame;
@@ -1304,6 +1305,194 @@ void main()
 		return source;
 	}
 
+	/* What draws the sparks, after the frame block: one instance each, a strip of four vertices around the streak it leaves on screen. */
+	constexpr auto SparksVertexShaderMain = R"GLSL(
+layout(location = 0) noperspective out vec2 vLocal;	/* Along the streak from its tail, and across it, in pixels. */
+layout(location = 1) flat out vec2 vShape;	/* x = the length of the streak, y = its radius, in pixels. */
+layout(location = 2) flat out vec4 vLight;	/* rgb = the light of the spark, exposed, a = the share of a pixel it covers. */
+
+/* Where a profile which falls as a bell is still a line, a pixel wide or so. */
+const float LeastRadius = 0.6;
+/* The bell is over three radii away. */
+const float Margin = 3.0;
+/* The nearest spark drawn, in metres: nearer, the streak goes behind the eye. */
+const float NearestSpark = 0.1;
+/* How many times the smoke between the eye and a spark is read. */
+const int OcclusionSteps = 24;
+/* The brightest a spark shows, in the exposed unit of the scene colour. An exposure made for the night turns the light of a spark into
+ * tens of thousands: its halo hides its streak, and hundreds of them were as many lanterns (2026-12-26). By day nothing is held back. */
+const float MaxSparkLight = 1000.0;
+
+vec4
+emSparkGlow (float heat)
+{
+	return textureLod(emRampTex, vec2((mix(emSparks.glow.y, emSparks.glow.z, heat) * 255.0 + 0.5) / 256.0, (emSparks.glow.x + 0.5) / float(textureSize(emRampTex, 0).y)), 0.0);
+}
+
+/* What the smoke and the dust of the explosions let through up to a point, relative to the eye. The flames hide next to nothing. */
+float
+emSparkTransmittance (vec3 relative, float dither)
+{
+	float distanceToSpark = length(relative);
+	vec3 direction = relative / distanceToSpark;
+	vec3 eye = emFrame.cameraPosition.xyz;
+	int count = min(int(emFrame.combustion.x), MaxVolumes - MaxClouds);
+	float opticalDepth = 0.0;
+
+	for ( int index = 0; index < count; ++index )
+	{
+		if ( emFrame.blasts[index].ball.x <= 0.0 )
+		{
+			continue;
+		}
+
+		EmCloud volume = emFrame.clouds[MaxClouds + index];
+		EmBlast blast = emFrame.blasts[index];
+		vec2 range = intersectBox(toBox(volume, eye), toBoxDirection(volume, direction));
+		range = vec2(max(range.x, 0.0), min(range.y, distanceToSpark));
+
+		if ( range.y <= range.x )
+		{
+			continue;
+		}
+
+		float stepLength = (range.y - range.x) / float(OcclusionSteps);
+
+		for ( int iteration = 0; iteration < OcclusionSteps; ++iteration )
+		{
+			float empty;
+			vec3 point = eye + direction * (range.x + (float(iteration) + dither) * stepLength);
+			EmBlastSample soot = emBlastField(volume, blast, toBox(volume, point), stepLength, empty);
+
+			opticalDepth += (soot.density * volume.centerAndExtinction.w + soot.dust * blast.ring.w) * stepLength;
+		}
+	}
+
+	return exp(-opticalDepth);
+}
+
+void
+main ()
+{
+	/* Out of the view, until the spark proves it shows. */
+	gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+	vLocal = vec2(0.0);
+	vShape = vec2(0.0, 1.0);
+	vLight = vec4(0.0);
+
+	uint rank = uint(gl_InstanceIndex);
+	EmSpark spark = emSparkOf(rank);
+
+	if ( spark.luminance <= 0.0 )
+	{
+		return;
+	}
+
+	vec3 head = emSparks.origin.xyz + spark.head * emSparks.origin.w;
+	vec4 headClip = emFrame.relativeViewProjection * vec4(head, 1.0);
+	vec4 tailClip = emFrame.relativeViewProjection * vec4(emSparks.origin.xyz + spark.tail * emSparks.origin.w, 1.0);
+
+	if ( min(headClip.w, tailClip.w) < NearestSpark )
+	{
+		return;
+	}
+
+	vec2 headPoint = headClip.xy / headClip.w;
+	vec2 tailPoint = tailClip.xy / tailClip.w;
+
+	/* On one side of the image. */
+	if ( any(greaterThan(min(headPoint, tailPoint), vec2(1.1))) || any(lessThan(max(headPoint, tailPoint), vec2(-1.1))) )
+	{
+		return;
+	}
+
+	vec2 halfImage = 0.5 / emFrame.view.yz;
+	vec2 streak = (headPoint - tailPoint) * halfImage;
+	float streakLength = length(streak);
+	vec2 along = streakLength > 1.0e-3 ? streak / streakLength : vec2(1.0, 0.0);
+
+	/* Never under a pixel: what it lacks in width, it lacks in light. */
+	float trueRadius = spark.radius * emSparks.light.w / (length(head) * emFrame.view.x);
+	float radius = max(trueRadius, LeastRadius);
+
+	/* The body covers the pixels its streak goes through, each one for a share of the time the shutter is open. */
+	float coverage = trueRadius / radius * 2.0 * radius / (2.0 * radius + streakLength);
+
+	/* All held back alike: they still fade one after the other. */
+	float fire = min(emSparks.light.x * exp2(emSparks.glow.w * emSparkGlow(1.0).a), MaxSparkLight / EmSparkBrightest);
+	vec3 light = emSparkGlow(spark.heat).rgb * (spark.luminance * fire);
+
+	vec2 corner = vec2(float(gl_VertexIndex & 1), float(gl_VertexIndex >> 1));
+
+	vLocal = vec2(mix(-Margin * radius, streakLength + Margin * radius, corner.x), mix(-Margin * radius, Margin * radius, corner.y));
+	vShape = vec2(streakLength, radius);
+	vLight = vec4(light, coverage * emSparkTransmittance(head, emSparkRandom(rank, 3u).x));
+
+	vec4 end = corner.x > 0.5 ? headClip : tailClip;
+
+	gl_Position = vec4(tailPoint + (along * vLocal.x + vec2(-along.y, along.x) * vLocal.y) / halfImage, end.z / end.w, 1.0);
+}
+)GLSL";
+
+	constexpr auto SparksFragmentShaderMain = R"GLSL(
+layout(location = 0) noperspective in vec2 vLocal;
+layout(location = 1) flat in vec2 vShape;
+layout(location = 2) flat in vec4 vLight;
+
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outResponse;	/* G alone is written: what the temporal anti-aliasing must forget (flameResponse()). */
+
+layout(set = 0, binding = 0) uniform sampler2D depthTex;
+
+/* The light which asks for half of the answer, in the exposed unit of the scene colour: a dim spark leaves its pixel to the history. */
+const float ResponseHalf = 0.5;
+
+void
+main ()
+{
+	if ( texture(depthTex, gl_FragCoord.xy * emFrame.view.yz).r < gl_FragCoord.z )
+	{
+		discard;
+	}
+
+	vec2 apart = vec2(vLocal.x - clamp(vLocal.x, 0.0, vShape.x), vLocal.y) / vShape.y;
+	float coverage = vLight.a * exp(-0.5 * dot(apart, apart));
+	float light = dot(vLight.rgb, vec3(0.2126, 0.7152, 0.0722)) * coverage;
+
+	outColor = vec4(vLight.rgb * coverage, coverage);
+	outResponse = vec4(0.0, light / (light + ResponseHalf), 0.0, 0.0);
+}
+)GLSL";
+
+	/**
+	 * @brief Assembles a shader of the sparks.
+	 * @param main What follows the frame block.
+	 * @param isVertex Whether it is the vertex shader, which computes the sparks.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string
+	sparksShader (std::string_view main, bool isVertex) noexcept
+	{
+		std::string source{"#version 450\n#define EMEN_MEDIA_COMBUSTION 1\n"};
+
+		source += defineBinding("EMEN_FLAME_NOISE_BINDING", 1);
+		source += defineBinding("EMEN_FLAME_RAMP_BINDING", 2);
+		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", 3);
+		source += MediaVolumesGLSL;
+		source += MediaFrameBlockGLSL;
+
+		if ( isVertex )
+		{
+			source += Graphics::SparkBlockGLSL;
+			source += Graphics::SparkFieldGLSL;
+		}
+
+		source += main;
+
+		return source;
+	}
+
 	/**
 	 * @brief Returns whether a sphere touches the pyramid of a view: its four side planes only.
 	 * @note The planes pass through the eye, so what is behind it is out. Neither the near plane (the march starts at the
@@ -1403,6 +1592,37 @@ void main()
 	boxesMayOverlap (const Graphics::MediumVolumeBlock & first, const Graphics::MediumVolumeBlock & second) noexcept
 	{
 		return boxesMeetAlong< 0 >(first, second) && boxesMeetAlong< 1 >(first, second) && boxesMeetAlong< 2 >(first, second);
+	}
+
+	/**
+	 * @brief Returns the radius of an explosion in the world, in metres.
+	 * @param blast A reference to the explosion.
+	 * @param frame A reference to the frame of its entity.
+	 * @return float
+	 */
+	[[nodiscard]]
+	float
+	worldRadiusOf (const Scenes::Component::BlastVolume & blast, const Base::Math::CartesianFrame< float > & frame) noexcept
+	{
+		using namespace Base::Math;
+
+		const auto & scale = frame.scalingFactor();
+
+		return blast.radius() * (std::abs(scale[X]) + std::abs(scale[Y]) + std::abs(scale[Z])) / 3.0F;
+	}
+
+	/**
+	 * @brief Returns the age of an explosion on a frame, in natural times.
+	 * @param state A reference to its published state.
+	 * @param time The animation time of the frame.
+	 * @param radius Its radius in the world, in metres. @pre Above 0.
+	 * @return float
+	 */
+	[[nodiscard]]
+	float
+	naturalAgeOf (const Scenes::Component::BlastVolume::RenderState & state, std::chrono::nanoseconds time, float radius) noexcept
+	{
+		return std::chrono::duration< float >(state.heldAge.value_or(std::max(time - state.start, std::chrono::nanoseconds{0}))).count() / Graphics::BlastField::naturalTime(radius);
 	}
 
 	/** @brief The box of an explosion at a moment, along the axes of the world. Lengths in radii, from the point of the surface it bursts
@@ -1660,7 +1880,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		return
 			this->prepareVariant(m_reducedWithCascades, March::Reduced, true) && this->prepareVariant(m_reducedWithoutCascades, March::Reduced, false) &&
-			this->prepareVariant(m_combustionWithCascades, March::Media, true) && this->prepareVariant(m_combustionWithoutCascades, March::Media, false);
+			this->prepareVariant(m_combustionWithCascades, March::Media, true) && this->prepareVariant(m_combustionWithoutCascades, March::Media, false) &&
+			this->prepareSparks();
 	}
 
 	bool
@@ -1816,6 +2037,90 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		return true;
 	}
 
+	bool
+	VolumetricMedia::prepareSparks () noexcept
+	{
+		/* The vertex shader computes a spark, and reads the smoke in front of it. */
+		constexpr auto LayoutId{"VC_Sparks"};
+		auto & layoutManager = this->renderer().layoutManager();
+		auto inputLayout = layoutManager.getDescriptorSetLayout(LayoutId);
+
+		if ( inputLayout == nullptr )
+		{
+			inputLayout = layoutManager.prepareNewDescriptorSetLayout(LayoutId);
+			inputLayout->setIdentifier(ClassId, LayoutId, "DescriptorSetLayout");
+			inputLayout->declareCombinedImageSampler(0, VK_SHADER_STAGE_FRAGMENT_BIT);
+			inputLayout->declareCombinedImageSampler(1, VK_SHADER_STAGE_VERTEX_BIT);
+			inputLayout->declareCombinedImageSampler(2, VK_SHADER_STAGE_VERTEX_BIT);
+			inputLayout->declareUniformBuffer(3, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+
+			if ( !layoutManager.createDescriptorSetLayout(inputLayout) )
+			{
+				return false;
+			}
+		}
+
+		StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
+		sets.emplace_back(inputLayout);
+
+		m_sparks.layout = layoutManager.getPipelineLayout(sets, {VkPushConstantRange{.stageFlags = VK_SHADER_STAGE_VERTEX_BIT, .offset = 0, .size = sizeof(SparkBlock)}});
+		m_sparks.perFrame = this->createPerFrameDescriptorSets(inputLayout, ClassId, "VC_Sparks_DescSet");
+
+		if ( m_sparks.layout == nullptr || m_sparks.perFrame.empty() )
+		{
+			return false;
+		}
+
+		/* NOTE: As the variants: the handle of the job stops and waits for it. */
+		this->runInBackground(m_sparks.job, [this, layout = m_sparks.layout, renderPass = m_targetsRenderPass, width = m_outputTarget.width(), height = m_outputTarget.height()] (const std::stop_token & stopToken) {
+			auto & shaderManager = this->renderer().shaderManager();
+			const auto & device = this->renderer().device();
+			const auto vertexModule = shaderManager.getShaderModuleFromSourceCode(device, "VC_Sparks_VS", Saphir::ShaderType::VertexShader, sparksShader(SparksVertexShaderMain, true));
+			const auto fragmentModule = shaderManager.getShaderModuleFromSourceCode(device, "VC_Sparks_FS", Saphir::ShaderType::FragmentShader, sparksShader(SparksFragmentShaderMain, false));
+
+			if ( vertexModule == nullptr || fragmentModule == nullptr )
+			{
+				TraceError{TracerTag} << "Failed to compile the shaders of the sparks !";
+
+				return;
+			}
+
+			if ( stopToken.stop_requested() )
+			{
+				return;
+			}
+
+			DrawState drawState{.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, .attachments = {}};
+			/* A spark is an opaque body: laid over its share of the pixel, never added. However many overlap, nothing goes past what the
+			 * brightest of them holds, nor past what a 16-bit float does. */
+			drawState.attachments.emplace_back(VkPipelineColorBlendAttachmentState{
+				.blendEnable = VK_TRUE,
+				.srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+				.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+				.colorBlendOp = VK_BLEND_OP_ADD,
+				.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+				.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+				.alphaBlendOp = VK_BLEND_OP_ADD,
+				.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT
+			});
+			/* The transmittance stays; what the temporal anti-aliasing must forget is the most any of them asks. */
+			drawState.attachments.emplace_back(VkPipelineColorBlendAttachmentState{
+				.blendEnable = VK_TRUE,
+				.srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+				.dstColorBlendFactor = VK_BLEND_FACTOR_ONE,
+				.colorBlendOp = VK_BLEND_OP_MAX,
+				.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+				.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+				.alphaBlendOp = VK_BLEND_OP_MAX,
+				.colorWriteMask = VK_COLOR_COMPONENT_G_BIT
+			});
+
+			m_sparks.pipeline = this->createPassPipeline(ClassId, "VC_Sparks", vertexModule, fragmentModule, layout, renderPass, width, height, drawState);
+		});
+
+		return true;
+	}
+
 	IndirectPostProcessEffect::Readiness
 	VolumetricMedia::Variant::readiness () const noexcept
 	{
@@ -1872,7 +2177,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				m_reducedWithCascades.readiness(),
 				m_reducedWithoutCascades.readiness(),
 				m_combustionWithCascades.readiness(),
-				m_combustionWithoutCascades.readiness()
+				m_combustionWithoutCascades.readiness(),
+				m_sparks.readiness()
 			});
 
 			if ( m_combustionReadiness == Readiness::Ready )
@@ -2217,7 +2523,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	void
 	VolumetricMedia::destroy () noexcept
 	{
-		const std::array variants{&m_withCascades, &m_withoutCascades, &m_combustionWithCascades, &m_combustionWithoutCascades, &m_reducedWithCascades, &m_reducedWithoutCascades};
+		const std::array variants{&m_withCascades, &m_withoutCascades, &m_combustionWithCascades, &m_combustionWithoutCascades, &m_reducedWithCascades, &m_reducedWithoutCascades, &m_sparks};
 
 		/* The jobs first, all asked to stop before the first wait: they write what is destroyed below. */
 		m_detailNoise.job.requestStop();
@@ -2414,8 +2720,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		const auto writeBlast = [&] (const Scenes::Component::BlastVolume & blast) {
 			const auto & state = blast.renderState(view.readStateIndex);
 			const auto & frame = blast.parentEntity().getWorldCoordinatesStateForRendering(view.readStateIndex);
-			const auto & scale = frame.scalingFactor();
-			const auto radius = blast.radius() * (std::abs(scale[X]) + std::abs(scale[Y]) + std::abs(scale[Z])) / 3.0F;
+			const auto radius = worldRadiusOf(blast, frame);
 
 			/* Its first tick, or an entity scaled down to nothing. */
 			if ( state.lightCurve == nullptr || radius <= 1.0e-4F )
@@ -2423,10 +2728,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				return;
 			}
 
-			const auto age = std::chrono::duration< float >(state.heldAge.value_or(std::max(view.time - state.start, std::chrono::nanoseconds{0}))).count() / BlastField::naturalTime(radius);
+			const auto age = naturalAgeOf(state, view.time, radius);
 			const auto moment = BlastField::momentAt(state.shape, age);
 
-			/* Over: the next tick removes it, or starts it again. */
+			/* Its smoke is over: its embers may still fly (gatherSparks()). */
 			if ( moment.radius <= 0.0F )
 			{
 				return;
@@ -2538,6 +2843,91 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		return census;
 	}
 
+	uint32_t
+	VolumetricMedia::gatherSparks (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection) noexcept
+	{
+		/* The nearest ones past the quota, which is the one of what burns: gatherCombustion() says so. */
+		NearestVolumes< MaxCombustions > nearest;
+
+		volumes.forEach([&] (const Scenes::Component::AbstractMediumVolume & volume) {
+			const auto * const blast = volume.as< Scenes::Component::BlastVolume >();
+
+			if ( blast == nullptr )
+			{
+				return;
+			}
+
+			const auto & state = blast->renderState(view.readStateIndex);
+			const auto & frame = blast->parentEntity().getWorldCoordinatesStateForRendering(view.readStateIndex);
+			const auto radius = worldRadiusOf(*blast, frame);
+
+			/* Not started, or no fire to take the light of its sparks from. */
+			if ( state.lightCurve == nullptr || radius <= 1.0e-4F || state.lightCurve->brightest() <= 0.0F )
+			{
+				return;
+			}
+
+			const auto age = naturalAgeOf(state, view.time, radius);
+			const auto weldingCount = static_cast< uint32_t >(static_cast< float >(SparkField::WeldingCount) * state.sparks);
+			const auto emberCount = static_cast< uint32_t >(static_cast< float >(SparkField::EmberCount) * state.embers);
+			/* The welding sparks come first: once they are out, the embers alone are drawn. */
+			const auto first = age < SparkField::WeldingEnd ? 0U : weldingCount;
+			const auto end = age < SparkField::EmberEnd ? weldingCount + emberCount : weldingCount;
+
+			if ( end <= first )
+			{
+				return;
+			}
+
+			/* Against a surface they leave from the charge, next to it; in the air, from the centre of the ball. */
+			const auto & shape = state.shape;
+			const auto lift = BlastField::CentreHeight + ((SparkField::Lift - BlastField::CentreHeight) * shape.groundContact);
+			const auto origin = frame.position() + (shape.normal * ((lift - BlastField::CentreHeight) * radius));
+			const auto toOrigin = origin - selection.viewPosition;
+			const auto speed = SparkField::speedOf(shape.violence);
+			const auto slot = nearest.take(toOrigin, {SparkField::reachOf(age, speed) * radius, 0.0F, 0.0F}, selection.relativeFrustum);
+
+			if ( !slot.has_value() )
+			{
+				return;
+			}
+
+			auto & draw = *std::next(m_sparkDraws.begin(), static_cast< std::ptrdiff_t >(*slot));
+			draw.firstSpark = first;
+			draw.sparkCount = end - first;
+			draw.block.origin = {toOrigin[X], toOrigin[Y], toOrigin[Z], radius};
+			draw.block.surface = {shape.normal[X], shape.normal[Y], shape.normal[Z], shape.groundContact > 0.0F ? lift : SparkField::NoPlane};
+			draw.block.ground = {0.0F, 1.0F, 0.0F, SparkField::NoPlane};
+			draw.block.time = {age, SparkField::Shutter / BlastField::naturalTime(radius), shape.seed, shape.groundContact};
+			draw.block.glow = {static_cast< float >(this->rampRow(state.ramp)), state.heat.coldest, state.heat.hottest, state.contrast};
+			/* LUMENS FIRST: they take the light of the fire they leave, without its flash. */
+			draw.block.light = {state.luminousPower * view.preExposure / (FullSphere * radius * radius * state.lightCurve->brightest()), static_cast< float >(weldingCount), speed, SparkField::thicknessOf(radius)};
+
+			if ( state.ground.has_value() )
+			{
+				const auto & [point, normal] = *state.ground;
+
+				draw.block.ground = {normal[X], normal[Y], normal[Z], std::max(Vector< 3, float >::dotProduct(normal, origin - point) / radius, 0.0F)};
+			}
+		});
+
+		return nearest.count();
+	}
+
+	void
+	VolumetricMedia::drawSparks (const CommandBuffer & commandBuffer) const noexcept
+	{
+		commandBuffer.bind(*m_sparks.pipeline);
+		commandBuffer.bind(*m_sparks.perFrame[this->renderer().currentFrameIndex()], *m_sparks.layout, VK_PIPELINE_BIND_POINT_GRAPHICS, 0);
+
+		for ( const auto & draw : std::span{m_sparkDraws}.first(m_sparkDrawCount) )
+		{
+			vkCmdPushConstants(commandBuffer.handle(), m_sparks.layout->handle(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(SparkBlock), &draw.block);
+
+			commandBuffer.draw(4, draw.sparkCount, 0, draw.firstSpark);
+		}
+	}
+
 	/* ---- Execute ---- */
 
 	const TextureInterface &
@@ -2587,19 +2977,21 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		auto withCombustion = m_combustionReadiness == Readiness::Ready && clouds->combustionCount() > 0;
 		auto withReduction = false;
 
+		m_sparkDrawCount = 0;
+
 		if ( withCombustion )
 		{
 			/* The width of a pixel at one metre: the projection scales the height by the cotangent of the half angle. */
 			const auto pixelWidth = 2.0F / std::max(std::abs(projectionMatrix(1, 1)) * static_cast< float >(m_outputTarget.height()), 1.0F);
-			const auto combustion = this->gatherCombustion(
-				*clouds,
-				{.readStateIndex = frameView.readStateIndex(), .time = renderer.animationTime(), .preExposure = context.preExposure, .pixelWidth = pixelWidth},
-				selection,
-				{.volumes = volumes.last< MaxCombustions >(), .blasts = std::span{block.blasts}}
-			);
+			const CombustionView view{.readStateIndex = frameView.readStateIndex(), .time = renderer.animationTime(), .preExposure = context.preExposure, .pixelWidth = pixelWidth};
+			const auto combustion = this->gatherCombustion(*clouds, view, selection, {.volumes = volumes.last< MaxCombustions >(), .blasts = std::span{block.blasts}});
+
+			m_sparkDrawCount = this->gatherSparks(*clouds, view, selection);
 
 			block.combustion = {static_cast< float >(combustion.drawn), static_cast< float >(m_parameters.combustionStepCount), static_cast< float >(combustion.reduced), static_cast< float >(combustion.reduction)};
-			block.view[0] = pixelWidth;
+			block.view = {pixelWidth, 1.0F / static_cast< float >(m_outputTarget.width()), 1.0F / static_cast< float >(m_outputTarget.height()), 0.0F};
+
+			std::memcpy(block.relativeViewProjection.data(), relativeViewProjection.data(), block.relativeViewProjection.size() * sizeof(float));
 
 			if ( combustion.overflow && !m_tooManyCombustionsReported )
 			{
@@ -2776,6 +3168,19 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			static_cast< void >(descriptorSet.writeUniformBufferObject(binding, *m_cascadeUBOs[frameIndex]));
 		}
 
+		if ( withCombustion && m_sparkDrawCount > 0 )
+		{
+			auto & sparksSet = *m_sparks.perFrame[frameIndex];
+
+			static_cast< void >(sparksSet.writeCombinedImageSampler(0, *context.depth));
+			static_cast< void >(sparksSet.writeCombinedImageSampler(1, *m_flameNoise.image, *m_flameNoise.view, *m_noiseSampler));
+			static_cast< void >(sparksSet.writeCombinedImageSampler(2, *m_rampImage, *m_rampView, *m_rampSampler));
+			static_cast< void >(sparksSet.writeUniformBufferObject(3, *m_frameUBOs[frameIndex]));
+		}
+
+		/* The sparks over the media, in the same pass: each one knows what the smoke in front of it lets through. */
+		const auto drawOver = withCombustion && m_sparkDrawCount > 0 ? std::function< void () >{[this, &commandBuffer] { this->drawSparks(commandBuffer); }} : std::function< void () >{};
+
 		const std::array< const IntermediateRenderTarget *, 2 > targets{&m_outputTarget, &m_transmittanceTarget};
 
 		const Vulkan::GPUProfiler::ScopedZone profilingZone{renderer.gpuProfiler(), commandBuffer, ClassId, "full"};
@@ -2789,7 +3194,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			descriptorSet,
 			nullptr,
 			0,
-			renderer.bindlessTextureManager().descriptorSet()
+			renderer.bindlessTextureManager().descriptorSet(),
+			drawOver
 		);
 
 		return m_outputTarget;

@@ -49,6 +49,7 @@
 /* Local inclusions for usages. */
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp" // IWYU pragma: keep (sizeof(BlastBlock): the complete type)
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
+#include "Graphics/Effects/Shared/SparkFieldGLSL.hpp"
 #include "Graphics/EffectSlot.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
 #include "Math/Vector.hpp"
@@ -74,6 +75,7 @@ namespace EmEn
 
 	namespace Vulkan
 	{
+		class CommandBuffer;
 		class Framebuffer;
 		class GraphicsPipeline;
 		class Image;
@@ -100,6 +102,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	 * @note An explosion (Scenes::Component::BlastVolume, December 2026) is marched WITH the flames: its field (BlastFieldGLSL.hpp)
 	 * also gives a smoke and a dust, lit by the sky, the ground and its own fire. The sun and the lamps do not light them yet
 	 * (owner decision, 2026-12-25).
+	 * @note The sparks of an explosion (SparkFieldGLSL.hpp) are drawn over the march, in its render pass: a strip of four vertices each, one
+	 * draw call per explosion. A spark reads by itself how much smoke stands in front of it.
 	 * @note SCENE-DRIVEN (owner decision, 2026-09-24): an application never adds it. The stack files
 	 * it the first frame the scene holds a cloud or a fire, or announces a fire (PostProcessStack::syncSceneEffects()), and
 	 * requiresMediumVolumes() keeps it out of the frame while there is nothing to march.
@@ -217,13 +221,15 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				/** @brief x = combustion volume count, y = their step count, z = how many of them, the first ones, the reduced pass marches,
 				 * w = its reduction. Read by the shaders of a frame with a flame only, like the next one. */
 				std::array< float, 4 > combustion{};
-				/** @brief x = the width of a pixel, in metres per metre of distance. */
+				/** @brief x = the width of a pixel, in metres per metre of distance, yz = its size, as a share of the image. */
 				std::array< float, 4 > view{};
+				/** @brief The one inverted above: what the sparks are placed on the image with. */
+				std::array< float, 16 > relativeViewProjection{};
 				/** @brief What the volumes from MaxClouds on hold more when they are explosions, at the same index. */
 				std::array< BlastBlock, MaxCombustions > blasts{};
 			};
 
-			static_assert(sizeof(FrameBlock) == 64 + (7 * 16) + (MaxMediumVolumes * 112) + (MaxCombustions * 144), "FrameBlock must match the GLSL std140 block !");
+			static_assert(sizeof(FrameBlock) == (2 * 64) + (7 * 16) + (MaxMediumVolumes * 112) + (MaxCombustions * 144), "FrameBlock must match the GLSL std140 block !");
 			static_assert(sizeof(FrameBlock) <= 16384, "FrameBlock must fit the uniform range every device gives !");
 
 			/** @brief Why the clouds of a frame were drawn or not — the census the pass traces. */
@@ -414,6 +420,14 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				bool overflow{false};
 			};
 
+			/** @brief The sparks of one explosion: a draw call. */
+			struct SparkDraw
+			{
+				SparkBlock block;
+				uint32_t firstSpark{0};
+				uint32_t sparkCount{0};
+			};
+
 			/** @brief What a pipeline of the effect marches. */
 			enum class March : uint8_t
 			{
@@ -539,6 +553,30 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			CombustionCensus gatherCombustion (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection, const CombustionBlocks & blocks) noexcept;
 
 			/**
+			 * @brief Prepares what draws the sparks: its shaders and its pipeline are built on the thread pool, as a variant's.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool prepareSparks () noexcept;
+
+			/**
+			 * @brief Gathers the bursts of sparks of a frame, those of the explosions in view: @ref m_sparkDraws.
+			 * @note Apart from gatherCombustion(): they fly far out of the box of the smoke, and outlive it.
+			 * @param volumes A reference to the set.
+			 * @param view A reference to the frame.
+			 * @param selection A reference to what keeps a burst.
+			 * @return uint32_t The number of bursts.
+			 */
+			[[nodiscard]]
+			uint32_t gatherSparks (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection) noexcept;
+
+			/**
+			 * @brief Draws the gathered sparks, inside the pass of the media.
+			 * @param commandBuffer A reference to the command buffer.
+			 */
+			void drawSparks (const Vulkan::CommandBuffer & commandBuffer) const noexcept;
+
+			/**
 			 * @brief Builds the render pass and the framebuffer writing two images at once.
 			 * @note Same conventions as an IntermediateRenderTarget pass (DONT_CARE load, STORE, ends
 			 * SHADER_READ_ONLY, FULL external dependencies: both outputs are sampled non-locally).
@@ -571,6 +609,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::shared_ptr< Vulkan::Framebuffer > m_reducedFramebuffer;
 			Variant m_reducedWithCascades;
 			Variant m_reducedWithoutCascades;
+			/* The sparks of the explosions, over the media: their pipeline, and what the frame draws. RENDER THREAD. */
+			Variant m_sparks;
+			std::array< SparkDraw, MaxCombustionVolumes > m_sparkDraws{};
+			uint32_t m_sparkDrawCount{0};
+
 			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_frameUBOs;
 			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_cascadeUBOs;
 			NoiseTexture m_detailNoise;

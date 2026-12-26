@@ -26,7 +26,7 @@
 	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written); the perceptual
 	quality factor, the opaque order by bands of distance and the casters' level of detail, then the flames, then the
 	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25; the shaders
-	of the flames and explosions built in the background, then the draw table, on 2026-12-26 (uncommitted when written).
+	of the flames and explosions built in the background, then the draw table, then the sparks, on 2026-12-26 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -334,7 +334,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background and the draw table on 2026-12-26; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table and the sparks on 2026-12-26; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -485,7 +485,7 @@ const STAGES = {
 		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot"], ["src/Graphics/CombinePass.hpp", "CombinePass"]] },
 	atmos: { l: "Air, clouds, water", sub: "slots 5 – 10", phase: "chain", gpu: true, when: "The scene asks for it: a physical sky, clouds, flames, explosions, fog, declared water, a custom effect.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
 		s: "What stands between the camera and the surfaces: aerial perspective, volumetric clouds, flames and explosions, volumetric light, fog, the water volume of an underwater view, then the application's custom effects.",
-		facts: ["The custom slot is the only one that holds several effects.", "The clouds, the flames and the explosions share one pass. A flame or an explosion close to the eye is first marched into two half-size images, one ray out of 2, 3 or 4 pixels both ways: the frame chooses from its size on screen.", "The smoke and the dust of an explosion receive the sky, and the sun through the cascaded shadow map."],
+		facts: ["The custom slot is the only one that holds several effects.", "The clouds, the flames and the explosions share one pass. A flame or an explosion close to the eye is first marched into two half-size images, one ray out of 2, 3 or 4 pixels both ways: the frame chooses from its size on screen.", "The smoke and the dust of an explosion receive the sky, and the sun through the cascaded shadow map.", "The sparks of an explosion are drawn over them, in the same pass: the graphics card computes each one from the age of the explosion, and reads how much smoke stands in front of it."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
 	taa: { l: "Temporal anti-aliasing", sub: "slots 11 – 13", phase: "chain", gpu: true, when: "The stack holds it.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
 		s: "The jittered frames are accumulated into a stable image, using the velocity and the reactive mask. The volumetric flames and explosions, drawn after that mask, ask the same thing through their own image. The stars and the glints of visible light sources are added after it, so the accumulation does not smear them.",

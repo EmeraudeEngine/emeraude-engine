@@ -177,6 +177,7 @@
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/Effects/Shared/SeaCausticsGLSL.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
+#include "Graphics/Effects/Shared/SparkFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/StarMaskGLSL.hpp"
 #include "Graphics/Effects/Shared/TracedLightGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"

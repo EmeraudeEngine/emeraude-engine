@@ -2,7 +2,8 @@
 
 > Lot 4 of the item `fire-and-explosion-volumes`. A petrol fireball and its dark smoke by default. It stands on the flame:
 > [`49-the-volumetric-flame.md`](49-the-volumetric-flame.md) holds the march, the reduced pass and the lumens; this file holds what an
-> explosion adds. Not there yet: the reflections (lot 5), the lamps on the smoke and its own shadow (lot 6), the sparks.
+> explosion adds. Its sparks: [`51-the-sparks-of-an-explosion.md`](51-the-sparks-of-an-explosion.md). Not there yet: the reflections (lot 5), the lamps on the
+> smoke and its own shadow (lot 6).
 
 An explosion is a closed form of its AGE: nothing is simulated, nothing is remembered. It is drawn at the age of the frame, at any
 frame rate, can be held, replayed, or started again with another shape. It costs a component and one entry of a block.
@@ -31,6 +32,7 @@ Every quantity is a ratio or a colour, so a scale never changes the look. `Blast
 | Smoke | `smokeAmount`, `smokeDuration`, `smokeColor`, `mushroom` |
 | Dust | `dust`, `dustColor` |
 | Surface or air | `groundContact`: 1 throws the jets off the surface, adds a foot of smoke and the ring of dust; 0 is a whole ball. The surface itself is FOUND, not set (below) |
+| Sparks and embers | `sparks`, `embers`: how many, over the usual number (doc 51). ⚠️ With embers it lasts longer than its smoke |
 | Another shape | `Firing::seed` |
 
 **A named file.** Every key is optional, an absent one keeps the petrol barrel's. A wrong type, a value out of range or an unknown key
@@ -169,7 +171,7 @@ others at the first explosion of a launch. The two corrections of § *Two explos
 
 ### The first explosion
 
-`VolumetricMedia` has six pipelines and two noises. They were built in the frame which filed the pass, and an announcement did not change
+`VolumetricMedia` has seven pipelines (six until the sparks) and two noises. They were built in the frame which filed the pass, and an announcement did not change
 that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~0.6 s on the RTX 3070 Ti, about a second on an Apple M6 (four pipelines of 192 to
 298 ms, run `2026-12-26-apple-m6-overlapping-explosions-corrected`). They are now jobs of the thread pool (doc 13-12 § 31). `physics-debug`, Release, RTX 3070 Ti (run
 `2026-12-26-rtx-3070-ti-first-explosion-built-in-the-background`):
@@ -202,7 +204,7 @@ that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~
 ## Known gaps
 
 - The motion is procedural (above): it closes with a baked or a simulated source, an owner's decision.
-- The smoke's own shadow, its shadow on the scene, and the lamps on it: lot 6. Its reflection: lot 5. The sparks: not part of the volume.
+- The smoke's own shadow, its shadow on the scene, and the lamps on it: lot 6. Its reflection: lot 5.
 - The surface is an endless PLANE. Past the corner of a building, or over the edge of a roof, the dust goes on flat in the air; the fire
   does not wrap around. On an uneven ground the plane is the mean slope.
 - ONE surface shapes it, the nearest. At the foot of a wall, the explosion follows the ground or the wall; the other one hides what is behind it

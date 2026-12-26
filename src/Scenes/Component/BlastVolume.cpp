@@ -42,6 +42,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/BlastField.hpp"
+#include "Graphics/Effects/Shared/SparkFieldGLSL.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Vector.hpp"
@@ -92,7 +93,9 @@ namespace EmEn::Scenes::Component
 				isWithin(look.smokeDuration, 0.1F, 10.0F) &&
 				isWithin(look.mushroom, 0.0F, 3.0F) &&
 				isWithin(look.dust, 0.0F, 4.0F) &&
-				isWithin(look.groundContact, 0.0F, 1.0F);
+				isWithin(look.groundContact, 0.0F, 1.0F) &&
+				isWithin(look.sparks, 0.0F, 4.0F) &&
+				isWithin(look.embers, 0.0F, 4.0F);
 		}
 
 		/** @brief How far behind a wall an explosion may show, in radii: what a wall which is not quite flat needs. */
@@ -127,6 +130,26 @@ namespace EmEn::Scenes::Component
 			return std::nullopt;
 		}
 
+		/** @brief Returns a ground that can be given to an explosion, nothing otherwise (traced). */
+		[[nodiscard]]
+		std::optional< BlastVolume::Ground >
+		checkedGround (const std::optional< BlastVolume::Ground > & ground, const std::string & name) noexcept
+		{
+			if ( !ground.has_value() )
+			{
+				return std::nullopt;
+			}
+
+			if ( const auto length = ground->normal.length(); length > 0.5F && std::isfinite(length) && std::isfinite(ground->point.length()) )
+			{
+				return BlastVolume::Ground{.point = ground->point, .normal = ground->normal / length};
+			}
+
+			TraceError{TracerTag} << "The ground of the explosion '" << name << "' is refused: it is not a plane. Its sparks bounce on the surface it bursts against alone.";
+
+			return std::nullopt;
+		}
+
 		/** @brief Returns the shape of a look against a surface; without one, in the air. */
 		[[nodiscard]]
 		BlastField::Shape
@@ -150,6 +173,64 @@ namespace EmEn::Scenes::Component
 				.normal = look.groundContact > 0.0F ? surface.normal : BlastField::Shape{}.normal,
 				.seed = seed
 			};
+		}
+
+		/** @brief Returns how long there is something to draw, in natural times: the last smoke, or the last ember. */
+		[[nodiscard]]
+		float
+		naturalLifeOf (const BlastVolume::Look & look, const BlastField::Shape & shape) noexcept
+		{
+			const auto smoke = BlastField::duration(shape);
+			const auto sparks = look.sparks > 0.0F ? Graphics::SparkField::WeldingEnd : 0.0F;
+			const auto embers = look.embers > 0.0F ? Graphics::SparkField::EmberEnd : 0.0F;
+
+			return std::max({smoke, sparks, embers});
+		}
+
+		/** @brief How upright a surface must be for the sparks to need no other ground: the cosine of its slope. */
+		constexpr auto GroundSlope{0.5F};
+
+		/** @brief How far under an explosion its ground is looked for, in radii: farther, its sparks are out before they reach it. */
+		constexpr auto GroundReach{8.0F};
+
+		/**
+		 * @brief Finds the ground under an explosion: the first thing under it which does not move.
+		 * @param entity A reference to the entity of the explosion.
+		 * @param reach How far it is looked for, in metres.
+		 * @return std::optional< BlastVolume::Ground >
+		 */
+		[[nodiscard]]
+		std::optional< BlastVolume::Ground >
+		groundUnder (const AbstractEntity & entity, float reach) noexcept
+		{
+			/* What moves is no ground: the ray goes on under it, a few times at most. */
+			constexpr auto MostMovables{4};
+
+			const Vector< 3, float > down{0.0F, -1.0F, 0.0F};
+			auto origin = entity.getWorldCoordinates().position();
+			auto left = reach;
+			std::shared_ptr< AbstractEntity > passed;
+
+			for ( auto attempt = 0; attempt < MostMovables && left > 0.0F; ++attempt )
+			{
+				const auto hit = entity.parentScene().castRay(origin, down, left, passed != nullptr ? passed.get() : &entity);
+
+				if ( !hit.has_value() )
+				{
+					return std::nullopt;
+				}
+
+				if ( hit->entity == nullptr || !hit->entity->hasMovableAbility() )
+				{
+					return BlastVolume::Ground{.point = hit->point, .normal = hit->normal};
+				}
+
+				passed = hit->entity;
+				origin = hit->point;
+				left -= hit->distance;
+			}
+
+			return std::nullopt;
 		}
 
 		/** @brief Returns a natural age as a duration. */
@@ -232,6 +313,7 @@ namespace EmEn::Scenes::Component
 	BlastVolume::BlastVolume (const std::string & componentName, const AbstractEntity & parentEntity, const Preset & preset, const Firing & firing) noexcept
 		: AbstractCombustionVolume{componentName, parentEntity, renderBoxOf(checkedRadius(preset.radius, componentName)), preset.emission},
 		m_contact{checkedContact(firing.contact, componentName)},
+		m_ground{checkedGround(firing.ground, componentName)},
 		m_age{std::max(firing.age, std::chrono::milliseconds{0})},
 		m_radius{checkedRadius(preset.radius, componentName)},
 		m_seed{std::isfinite(firing.seed) ? std::fmod(firing.seed, SeedPeriod) : 0.0F}
@@ -254,6 +336,12 @@ namespace EmEn::Scenes::Component
 
 				entity.setPosition(surface->point + (surface->normal * (BlastField::CentreHeight * preset.radius)), TransformSpace::World);
 			}
+		}
+
+		/* On the ground itself, the sparks have theirs. */
+		if ( const auto isOnGround = placed.contact.has_value() && placed.contact->normal[Y] >= GroundSlope; !isOnGround && !placed.ground.has_value() && preset.radius > 0.0F && preset.look.sparks + preset.look.embers > 0.0F )
+		{
+			placed.ground = groundUnder(entity, preset.radius * GroundReach);
 		}
 
 		auto blast = entity.componentBuilder< BlastVolume >(name).build(preset, placed);
@@ -287,7 +375,7 @@ namespace EmEn::Scenes::Component
 	std::chrono::milliseconds
 	BlastVolume::durationOf (const Preset & preset) noexcept
 	{
-		return std::chrono::ceil< std::chrono::milliseconds >(toDuration(BlastField::duration(shapeOf(preset.look, std::nullopt, 0.0F)), preset.radius));
+		return std::chrono::ceil< std::chrono::milliseconds >(toDuration(naturalLifeOf(preset.look, shapeOf(preset.look, std::nullopt, 0.0F)), preset.radius));
 	}
 
 	bool
@@ -397,7 +485,7 @@ namespace EmEn::Scenes::Component
 
 		m_age = std::max(time - m_start, std::chrono::nanoseconds{0});
 
-		const auto lifetime = toDuration(BlastField::duration(this->shape()), radius);
+		const auto lifetime = toDuration(naturalLifeOf(m_look, this->shape()), radius);
 
 		if ( m_age < lifetime )
 		{
@@ -459,6 +547,9 @@ namespace EmEn::Scenes::Component
 			.heat = this->heatRange(m_measuredRamp == nullptr),
 			.luminousPower = this->emission().luminousPower,
 			.contrast = this->emission().contrast,
+			.sparks = m_look.sparks,
+			.embers = m_look.embers,
+			.ground = m_ground,
 			.start = m_start,
 			.heldAge = m_isHeld ? std::optional{m_age} : std::nullopt
 		};

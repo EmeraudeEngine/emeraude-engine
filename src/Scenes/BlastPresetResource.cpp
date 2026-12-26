@@ -71,7 +71,7 @@ namespace EmEn::Scenes
 			std::reference_wrapper< Color > (* value) (BlastVolume::Preset & preset);
 		};
 
-		constexpr std::array< NumberKey, 15 > NumberKeys{{
+		constexpr std::array< NumberKey, 17 > NumberKeys{{
 			{.name = "Radius", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.radius); }},
 			{.name = "Violence", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.violence); }},
 			{.name = "JetCount", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.jetCount); }},
@@ -86,7 +86,9 @@ namespace EmEn::Scenes
 			{.name = "SmokeDuration", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.smokeDuration); }},
 			{.name = "Mushroom", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.mushroom); }},
 			{.name = "Dust", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.dust); }},
-			{.name = "GroundContact", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.groundContact); }}
+			{.name = "GroundContact", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.groundContact); }},
+			{.name = "Sparks", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.sparks); }},
+			{.name = "Embers", .value = [] (BlastVolume::Preset & preset) { return std::ref(preset.look.embers); }}
 		}};
 
 		constexpr std::array< ColorKey, 2 > ColorKeys{{

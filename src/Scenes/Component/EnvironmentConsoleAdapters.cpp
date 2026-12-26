@@ -1379,10 +1379,12 @@ namespace EmEn::Scenes::Component
 							{"smokeDuration", "How long the smoke stays, over the usual time of its size, 0.1 to 10 (default 1)."},
 							{"mushroom", "How much the smoke rolls and rises, 0 (stays in place) to 3 (default 1)."},
 							{"dust", "How much dust is blown along the ground, 0 to 4 (default 1)."},
-							{"groundContact", "How much the surface it bursts against shapes it, 0 to 1: 0 is a whole ball, no foot, no dust."}
+							{"groundContact", "How much the surface it bursts against shapes it, 0 to 1: 0 is a whole ball, no foot, no dust."},
+							{"sparks", "How many welding sparks fly out, over the usual number, 0 to 4 (default 1): white hot, they bounce and are out in a second."},
+							{"embers", "How many embers, over the usual number, 0 to 4 (default 1): orange, they rise with the heat then fall slowly."}
 						},
-						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > violence, std::optional< float > jetCount, std::optional< float > jetLength, std::optional< float > fireDuration, std::optional< float > flash, std::optional< float > smokeAmount, std::optional< float > smokeDuration, std::optional< float > mushroom, std::optional< float > dust, std::optional< float > groundContact) {
-							if ( !violence && !jetCount && !jetLength && !fireDuration && !flash && !smokeAmount && !smokeDuration && !mushroom && !dust && !groundContact )
+						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > violence, std::optional< float > jetCount, std::optional< float > jetLength, std::optional< float > fireDuration, std::optional< float > flash, std::optional< float > smokeAmount, std::optional< float > smokeDuration, std::optional< float > mushroom, std::optional< float > dust, std::optional< float > groundContact, std::optional< float > sparks, std::optional< float > embers) {
+							if ( !violence && !jetCount && !jetLength && !fireDuration && !flash && !smokeAmount && !smokeDuration && !mushroom && !dust && !groundContact && !sparks && !embers )
 							{
 								return Console::CommandResult::error("Give at least one parameter to change.");
 							}
@@ -1399,10 +1401,12 @@ namespace EmEn::Scenes::Component
 								look.mushroom = mushroom.value_or(look.mushroom);
 								look.dust = dust.value_or(look.dust);
 								look.groundContact = groundContact.value_or(look.groundContact);
+								look.sparks = sparks.value_or(look.sparks);
+								look.embers = embers.value_or(look.embers);
 
 								if ( !blast.setLook(look) )
 								{
-									return Console::CommandResult::error("Out of range: violence [0.05, 8], jetCount [0.1, 4], jetLength [0, 3], fireDuration and smokeDuration [0.1, 10], flash [0, 1000], smokeAmount [0, 64], mushroom [0, 3], dust [0, 4], groundContact [0, 1].");
+									return Console::CommandResult::error("Out of range: violence [0.05, 8], jetCount [0.1, 4], jetLength [0, 3], fireDuration and smokeDuration [0.1, 10], flash [0, 1000], smokeAmount [0, 64], mushroom [0, 3], dust [0, 4], groundContact [0, 1], sparks and embers [0, 4].");
 								}
 
 								return changed(blast, "Explosion '" + blast.name() + "' look changed.");

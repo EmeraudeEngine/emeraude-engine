@@ -122,6 +122,30 @@ namespace EmEn::Graphics
 	std::shared_ptr< GraphicsPipeline >
 	IndirectPostProcessEffect::createFullscreenPipeline (const char * tracerTag, const std::string & name, const std::shared_ptr< ShaderModule > & vertexModule, const std::shared_ptr< ShaderModule > & fragmentModule, const std::shared_ptr< PipelineLayout > & pipelineLayout, const std::shared_ptr< const RenderPass > & renderPass, uint32_t width, uint32_t height, uint32_t colorAttachmentCount) const noexcept
 	{
+		/* One opaque (no blend) state per colour attachment of the render pass. */
+		DrawState drawState;
+
+		for ( uint32_t index = 0; index < colorAttachmentCount; ++index )
+		{
+			drawState.attachments.emplace_back(VkPipelineColorBlendAttachmentState{
+				.blendEnable = VK_FALSE,
+				.srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+				.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO,
+				.colorBlendOp = VK_BLEND_OP_ADD,
+				.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+				.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+				.alphaBlendOp = VK_BLEND_OP_ADD,
+				.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+								  VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
+			});
+		}
+
+		return this->createPassPipeline(tracerTag, name, vertexModule, fragmentModule, pipelineLayout, renderPass, width, height, drawState);
+	}
+
+	std::shared_ptr< GraphicsPipeline >
+	IndirectPostProcessEffect::createPassPipeline (const char * tracerTag, const std::string & name, const std::shared_ptr< ShaderModule > & vertexModule, const std::shared_ptr< ShaderModule > & fragmentModule, const std::shared_ptr< PipelineLayout > & pipelineLayout, const std::shared_ptr< const RenderPass > & renderPass, uint32_t width, uint32_t height, const DrawState & drawState) const noexcept
+	{
 		auto pipeline = std::make_shared< GraphicsPipeline >(m_renderer.device());
 		pipeline->setIdentifier(tracerTag, name, "GraphicsPipeline");
 
@@ -139,7 +163,7 @@ namespace EmEn::Graphics
 			return nullptr;
 		}
 
-		if ( !pipeline->configureInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST) )
+		if ( !pipeline->configureInputAssemblyState(drawState.topology) )
 		{
 			return nullptr;
 		}
@@ -188,29 +212,11 @@ namespace EmEn::Graphics
 			return nullptr;
 		}
 
-		/* One opaque (no blend) state per colour attachment of the render pass. */
-		Base::StaticVector< VkPipelineColorBlendAttachmentState, 8 > attachments;
-
-		for ( uint32_t index = 0; index < colorAttachmentCount; ++index )
-		{
-			attachments.emplace_back(VkPipelineColorBlendAttachmentState{
-				.blendEnable = VK_FALSE,
-				.srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
-				.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO,
-				.colorBlendOp = VK_BLEND_OP_ADD,
-				.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
-				.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
-				.alphaBlendOp = VK_BLEND_OP_ADD,
-				.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-								  VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
-			});
-		}
-
 		VkPipelineColorBlendStateCreateInfo colorBlend{};
 		colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
 		colorBlend.logicOpEnable = VK_FALSE;
 
-		if ( !pipeline->configureColorBlendState(attachments, colorBlend) )
+		if ( !pipeline->configureColorBlendState(drawState.attachments, colorBlend) )
 		{
 			return nullptr;
 		}
@@ -234,7 +240,7 @@ namespace EmEn::Graphics
 	}
 
 	void
-	IndirectPostProcessEffect::recordFullscreenPass (const CommandBuffer & commandBuffer, const Framebuffer & framebuffer, std::span< const IntermediateRenderTarget * const > targets, const GraphicsPipeline & pipeline, const PipelineLayout & pipelineLayout, const DescriptorSet & descriptorSet, const void * pushConstants, uint32_t pushConstantsSize, const DescriptorSet * bindlessSet) noexcept
+	IndirectPostProcessEffect::recordFullscreenPass (const CommandBuffer & commandBuffer, const Framebuffer & framebuffer, std::span< const IntermediateRenderTarget * const > targets, const GraphicsPipeline & pipeline, const PipelineLayout & pipelineLayout, const DescriptorSet & descriptorSet, const void * pushConstants, uint32_t pushConstantsSize, const DescriptorSet * bindlessSet, const std::function< void () > & drawOver) noexcept
 	{
 		if ( targets.empty() )
 		{
@@ -291,6 +297,11 @@ namespace EmEn::Graphics
 		}
 
 		commandBuffer.draw(3, 1);
+
+		if ( drawOver )
+		{
+			drawOver();
+		}
 
 		commandBuffer.endRenderPass();
 
