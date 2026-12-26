@@ -416,6 +416,7 @@ namespace EmEn::Graphics::RenderableInstance
 			disableShadowCasting () noexcept
 			{
 				this->enableFlag(DisableShadowCasting);
+				this->markSelectionChanged();
 
 				return this;
 			}
@@ -439,6 +440,7 @@ namespace EmEn::Graphics::RenderableInstance
 			setBakeOnly () noexcept
 			{
 				this->enableFlag(BakeOnly);
+				this->markSelectionChanged();
 
 				return this;
 			}
@@ -462,6 +464,7 @@ namespace EmEn::Graphics::RenderableInstance
 			disableRayTracing () noexcept
 			{
 				this->enableFlag(DisableRayTracing);
+				this->markSelectionChanged();
 
 				return this;
 			}
@@ -492,6 +495,7 @@ namespace EmEn::Graphics::RenderableInstance
 			{
 				m_drawNearDistance = nearDistance > 0.0F ? nearDistance : 0.0F;
 				m_drawFarDistance = farDistance > 0.0F ? farDistance : 0.0F;
+				this->markSelectionChanged();
 
 				return this;
 			}
@@ -556,6 +560,7 @@ namespace EmEn::Graphics::RenderableInstance
 			setShadowCastingDistance (float distance) noexcept
 			{
 				m_shadowCastingDistance = distance > 0.0F ? distance : 0.0F;
+				this->markSelectionChanged();
 
 				return this;
 			}
@@ -569,6 +574,23 @@ namespace EmEn::Graphics::RenderableInstance
 			shadowCastingDistance () const noexcept
 			{
 				return m_shadowCastingDistance;
+			}
+
+			/**
+			 * @brief Returns how many times a setting the render lists SELECT the instance on was written: its draw and shadow
+			 * distances, its shadow casting, its ray tracing, its bake-only mark.
+			 * @note The scene keeps a copy of them (Scenes::StaticDrawTable). ⚠️ The instance does not know its entity: whoever
+			 * changes one of them on an instance already in a scene calls requestLogics() on the entity, else the change is only
+			 * noticed by the scene's patrol, about a second later.
+			 * @note Like the settings it counts: written before the component is linked, or under the exclusive access of the
+			 * scene (Scenes::Manager::withExclusiveActiveScene()).
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t
+			selectionVersion () const noexcept
+			{
+				return m_selectionVersion;
 			}
 
 			/**
@@ -2036,6 +2058,13 @@ namespace EmEn::Graphics::RenderableInstance
 			 */
 			static void refuse (std::vector< RefusedTarget > & refusals, const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Renderer & renderer) noexcept;
 
+			/** @brief Records that a setting the render lists select on was written (selectionVersion()). */
+			void
+			markSelectionChanged () noexcept
+			{
+				++m_selectionVersion;
+			}
+
 			/** @brief The targets getReadyForRender() succeeded for (isReadyToRender()); render thread only. */
 			std::vector< ReadyTarget > m_readyTargets;
 			/** @brief The targets getReadyForRender() could not generate a program for (isRefusedForRendering()); render
@@ -2065,6 +2094,8 @@ namespace EmEn::Graphics::RenderableInstance
 			float m_drawNearDistance{0.0F};
 			/** @brief Distance from the camera beyond which the instance is not drawn, 0 for no limit. */
 			float m_drawFarDistance{0.0F};
+			/** @brief How many times a setting the render lists select on was written (selectionVersion()). */
+			uint32_t m_selectionVersion{0};
 			/* Skeletal skinning GPU resources (per-instance).
 			 * The SSBO holds one section per frame in flight; each descriptor set targets its
 			 * section (fixed offset/range, same layout). See createSkinningResources(). */

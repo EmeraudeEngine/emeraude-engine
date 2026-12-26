@@ -3571,6 +3571,9 @@ node, locked its components (`forEachComponent`), tested each visual — and onl
 cascade receivers. The scene's rendering octree was maintained on every move and content change, and queried by
 nothing.
 
+⚠️ Since 2026-12-26 the octree holds the nodes only: the static entities, the forest cells of this story included, are
+selected in the draw table (`docs/subsystems/scenes/30-static-draw-table.md`).
+
 **Fix (owner: "use the octree"):** `Scene::gatherRenderingCandidates()` walks the rendering octree with the
 volume's box test — every entity is owned by the deepest sector that FULLY contains its render box, so a missed
 sector is skipped with its subtree — and the lists process only those candidates: the frustum (the view range for
@@ -10542,3 +10545,16 @@ live pointer to choose its light pass (now `publishedColorProjection(readStateIn
 ⚠️ Known limit, older than this fix: a freed slot is reused at once, while a frame in flight may still name it.
 **Proof:** the class alone, before and after (a second texture took the survivor's slot; it does not any more); two fires on
 `game-logic`, one switched seven times, then dead, the other keeps its pattern, 0 `VUID-`.
+
+## Scenes — a render list points into a node that may be removed during the frame (2026-12-26)
+
+**Symptom:** none reported. AddressSanitizer, on `game-logic` with the action `spawn-explosion`: heap-use-after-free in
+`Scene::renderLightedSelection()`, the node of an exploded barrel destroyed by the logic thread.
+**Mechanism:** a `RenderBatch` holds the ADDRESS of its entity's coordinates, in the slot the frame latched. The lists held the nodes
+(`m_renderingCandidates`) while they were built, then let them go; the drawing comes later. A node removed in between was
+destroyed under the frame.
+**Fix:** `Scene::keepRemovedNode()`: a node that leaves the scene while a frame is in progress is kept until that frame is over, then
+destroyed by the logic thread. The static entities have the same rule in the draw table (scenes doc 30).
+**Proof:** the same launch under AddressSanitizer: 3 faults out of 4 before, 0 out of 8 after.
+⚠️ It depends on the instant of the removal: one clean launch had been read as a proof the day before. Launch such a check several times.
+⚠️ A new consumer that keeps a pointer into a node past `endRenderFrame()` is not covered: copy, or hold the node.

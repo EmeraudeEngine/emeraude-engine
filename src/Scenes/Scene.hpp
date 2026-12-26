@@ -114,6 +114,7 @@
 #include "SeaLight.hpp"
 #include "SettingKeys.hpp"
 #include "SkyState.hpp"
+#include "StaticDrawTable.hpp"
 #include "StaticEntity.hpp"
 #include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
@@ -205,7 +206,7 @@ namespace EmEn::Scenes
 	 * @brief Configuration options for scene octree initialization.
 	 *
 	 * Controls the behavior of the dual octree system used for spatial partitioning.
-	 * The rendering octree is used for frustum culling, while the physics octree
+	 * The rendering octree is used for the frustum culling of the nodes, while the physics octree
 	 * is used for collision detection broad-phase.
 	 *
 	 * Default values are tuned for typical game scenes:
@@ -1432,10 +1433,10 @@ namespace EmEn::Scenes
 			 *
 			 * Performs cleanup:
 			 * 1. Stops observing the entity
-			 * 2. Removes from rendering octree
-			 * 3. Removes from physics octree
-			 * 4. Clears entity components
-			 * 5. Erases from entity map
+			 * 2. Removes from physics octree
+			 * 3. Clears entity components
+			 * 4. Erases from entity map
+			 * 5. Removes from the draw table
 			 *
 			 * @param name Name of the entity to remove.
 			 * @return True if entity was found and removed, false if not found.
@@ -2402,6 +2403,18 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Returns what the last frame found in the table of what the static entities draw.
+			 * @note Thread-safe.
+			 * @return StaticDrawTable::Statistics
+			 */
+			[[nodiscard]]
+			StaticDrawTable::Statistics
+			staticDrawStatistics () const noexcept
+			{
+				return m_staticDrawTable.statistics();
+			}
+
+			/**
 			 * @brief Returns whether the logic thread has published the scene's state at least once.
 			 * @note ⚠️⚠️ Until then the render thread's slot of the triple buffer (m_frameReadStateIndex, 0) has never
 			 * been written: every entity and render target reads its DEFAULT state — the world origin, a default
@@ -2432,7 +2445,8 @@ namespace EmEn::Scenes
 			 *
 			 * The Renderer MUST call this once per rendered frame, after the LAST read of the frame's
 			 * published state (the view-state archive). It closes the state synchronisation measurement
-			 * opened by beginRenderFrame() (see stateSyncStatistics()).
+			 * opened by beginRenderFrame() (see stateSyncStatistics()), and lets go of the nodes removed during
+			 * the frame (keepRemovedNode()): nothing may read a render list any more.
 			 */
 			void endRenderFrame () noexcept;
 
@@ -3260,7 +3274,8 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Collects the renderable entities a volume may see, from the rendering octree [RENDER THREAD].
+			 * @brief Collects the nodes a volume may see, from the rendering octree [RENDER THREAD].
+			 * @note The nodes only: the static entities are selected in m_staticDrawTable. Without an octree, every node.
 			 * @note ⚠️⚠️ THE OCTREE CULLS FIRST (2026-09-25, owner: "use the octree"): an entity lives in a sector that
 			 * contains it, so a sector the volume misses is skipped with its whole subtree — nothing below it can be
 			 * seen. The render lists used to walk EVERY entity, then every
@@ -3288,6 +3303,11 @@ namespace EmEn::Scenes
 			{
 				candidates.clear();
 
+				if ( !this->hasRenderingOctree() )
+				{
+					this->gatherEveryNode(candidates);
+				}
+				else
 				{
 					const Base::MutexLock lock{m_renderingOctreeAccess};
 
@@ -3315,6 +3335,34 @@ namespace EmEn::Scenes
 					return entity->creationNumber();
 				});
 			}
+
+			/**
+			 * @brief Collects every node of the scene, in no particular order.
+			 * @param candidates The output.
+			 */
+			void gatherEveryNode (std::vector< std::shared_ptr< AbstractEntity > > & candidates) const noexcept;
+
+			/**
+			 * @brief Keeps a node that leaves the scene until no frame points into it any more.
+			 * @note ANY thread, once the node left the rendering octree: a frame that begins later cannot meet it. The render
+			 * lists hold raw pointers to the coordinates of the nodes, for the whole frame.
+			 * @param node The node.
+			 */
+			void keepRemovedNode (std::shared_ptr< const Node > node) noexcept;
+
+			/**
+			 * @brief Declares whether a frame is in progress. Either way the previous one is over: the nodes it may have pointed
+			 * into are left to releaseRemovedNodes().
+			 * @note RENDER thread.
+			 * @param state Whether a frame begins.
+			 */
+			void setFrameInProgress (bool state) noexcept;
+
+			/**
+			 * @brief Destroys the removed nodes no frame points into any more: the render thread never destroys one.
+			 * @note LOGIC thread, once per cycle, no lock held.
+			 */
+			void releaseRemovedNodes () noexcept;
 
 			/**
 			 * @brief Recursion of gatherRenderingCandidates().
@@ -3860,6 +3908,14 @@ namespace EmEn::Scenes
 			/** @brief The renderable entities the rendering octree could not file (outside its bounds): always
 			 * rendering candidates. Guarded by m_renderingOctreeAccess. */
 			mutable std::unordered_set< std::shared_ptr< AbstractEntity > > m_renderingOctreeOverflow EMEN_GUARDED_BY(m_renderingOctreeAccess);
+			/** @brief What the static entities draw, kept from one frame to the next: the render lists select them there, never in the octree. */
+			StaticDrawTable m_staticDrawTable;
+			/** @brief The nodes removed while a frame is in progress: its render lists may point into them (keepRemovedNode()). */
+			std::vector< std::shared_ptr< const Node > > m_removedNodes EMEN_GUARDED_BY(m_removedNodesAccess);
+			/** @brief The removed nodes no frame points into any more, to be destroyed by the logic thread. */
+			std::vector< std::shared_ptr< const Node > > m_releasedNodes EMEN_GUARDED_BY(m_removedNodesAccess);
+			/** @brief Scratch of the render lists: what a list may keep, before it is put in the creation order (render thread only). */
+			std::vector< DrawCandidate > m_drawCandidates;
 			/** @brief Scratch of the render lists' octree queries (render thread only). */
 			std::vector< std::shared_ptr< AbstractEntity > > m_renderingCandidates;
 			/** @brief Guards the particles emitters' list (registered from the entities' notifications, any thread; read
@@ -4040,6 +4096,8 @@ namespace EmEn::Scenes
 			mutable Base::Mutex m_requestedStaticEntitiesAccess;
 			/** @brief Mutex protecting rendering octree. */
 			mutable Base::Mutex m_renderingOctreeAccess;
+			/** @brief Mutex protecting the removed nodes. Taken last: nothing is called while it is held. */
+			mutable Base::Mutex m_removedNodesAccess;
 			/** @brief Mutex protecting physics octree. */
 			mutable Base::Mutex m_physicsOctreeAccess;
 			/** @brief Mutex protecting shadow map list. */
@@ -4097,6 +4155,8 @@ namespace EmEn::Scenes
 			/** @brief Whether an enabled effect provides the indirect diffuse, as the rendering thread saw it for its last
 			 * frame (publishIndirectDiffuseProvider()); read by the logic thread (updateIBLDiffuseOwnership()). */
 			std::atomic< bool > m_indirectDiffuseProvided{false};
+			/** @brief Whether a frame is between beginRenderFrame() and endRenderFrame(): a node removed meanwhile is kept. */
+			bool m_isFrameInProgress EMEN_GUARDED_BY(m_removedNodesAccess){false};
 			/** @brief True after first enable() call succeeds. */
 			bool m_initialized{false};
 	};

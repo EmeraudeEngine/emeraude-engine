@@ -25,8 +25,8 @@
 	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23; the edited
 	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written); the perceptual
 	quality factor, the opaque order by bands of distance and the casters' level of detail, then the flames, then the
-	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25 (uncommitted when written);
-	the shaders of the flames and explosions built in the background on 2026-12-26 (uncommitted when written).
+	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25; the shaders
+	of the flames and explosions built in the background, then the static draw table, on 2026-12-26 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -334,7 +334,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background on 2026-12-26; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background and the static draw table on 2026-12-26; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -431,9 +431,9 @@ const STAGES = {
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncCameraEffects()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotSelection()"], ["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"], ["src/Graphics/Renderer.cpp", "Renderer::refreshGrabPass()"], ["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"]] },
 
 	lists: { l: "Cull and sort", sub: "the render lists", phase: "scene", gpu: false, direct: "same",
-		s: "The scene graph becomes seven lists. Candidates come from the rendering octree (or a walk of every node when the scene has none), are tested against the view distance and the frustum, get a level of detail from their screen coverage, and are filed: opaque, translucent, each with or without lighting, and the grab-pass translucents. Opaques are sorted by pipeline, then by bands of distance (two per doubling, the nearest first), then material and geometry; translucents back to front.",
+		s: "The scene graph becomes seven lists. The static entities are selected in the draw table, a copy of what they draw kept from one frame to the next; the nodes come from the rendering octree (or a walk of every node when the scene has none). They are tested against the view distance and the frustum, get a level of detail from their screen coverage, and are filed: opaque, translucent, each with or without lighting, and the grab-pass translucents. Opaques are sorted by pipeline, then by bands of distance (two per doubling, the nearest first), then material and geometry; translucents back to front.",
 		facts: ["The ray-traced lists are separate: a range around the camera, no frustum test — a ray leaves the screen.", "A renderable whose programs are not ready is generated here on first use."],
-		code: [["src/Scenes/Scene.rendering.cpp", "Scene::prepareRender()"], ["src/Scenes/Scene.rendering.cpp", "Scene::populateRenderLists()"], ["src/Scenes/RenderBatch.hpp", "createStateSorted()"]] },
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::prepareRender()"], ["src/Scenes/Scene.rendering.cpp", "Scene::populateRenderLists()"], ["src/Scenes/StaticDrawTable.hpp", "StaticDrawTable"], ["src/Scenes/RenderBatch.hpp", "createStateSorted()"]] },
 	tlas: { l: "Acceleration structure", sub: "what rays will hit", phase: "scene", gpu: true, when: "The ray-tracing service runs (lighting lane) and the scene holds traceable geometry.", direct: "same", plan: "The lighting family and its two lanes",
 		s: "The scene's top-level acceleration structure is rebuilt in the frame's command buffer, after the skinned geometries were refitted by a compute pass. The textures the traced effects may sample are mirrored into the global table just before.",
 		facts: ["Recorded, never waited for: no CPU stall.", "A frame still pending on the GPU reads the table when it runs: an animated texture holds one entry per frame in flight, and each frame rewrites only its own."],

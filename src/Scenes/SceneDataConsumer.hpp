@@ -116,7 +116,7 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Sets how many instances a spatial cell should hold, on average.
 			 * @note An instance set is never built as one entity: it is split into spatial cells
-			 * so the rendering octree can cull them like any other entity. The cells' edge length
+			 * so the scene can cull them like any other entity. The cells' edge length
 			 * is DERIVED from this count and the set's own extent — see
 			 * Scenes::InstanceClusterOptions for why a length would be the wrong knob.
 			 * @param count The target population of a cell. Ignored when zero.

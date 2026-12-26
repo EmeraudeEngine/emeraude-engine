@@ -3,8 +3,11 @@
 A static entity with nothing to do is left out of `Scene::processLogics()` and of `Scene::publishStateForRendering()`
 until something changes. Before, both walked every static entity at every cycle, changed or not: on the testbed's
 `terrain` (13 950 static entities, forest cells that never move) the logic thread was full and the world ran in slow
-motion on a slower processor. After: 32 of 14 002 visited, the logic thread from 98 to 100 % of a core to 1.3 % on an
-i9-14900K, the picture unchanged (run `docs/rundb/2026-12-25-rtx-3070-ti-static-entities-at-rest.md`).
+motion on a slower processor. After: 32 of 14 002 visited, the logic thread from 95 to 99 % of a core to 1.3 to 1.5 % on an
+i9-14900K, the picture unchanged (run `docs/rundb/2026-12-26-rtx-3070-ti-static-entities-at-rest-again.md`, which corrects
+the one of 2026-12-25); from 77 to 78 % to 1.1 % on an Apple M6 (run `2026-12-26-apple-m6-static-entities-at-rest-validation`). On an i7-13850HX the
+world ran at half speed, 30 cycles per second: it is back at 60, and the images per second rise by 16 to 24 %
+(run `2026-12-26-rtx-3500-ada-static-entities-at-rest-validation`).
 
 **Owner decision (2026-12-25): each object signals its own change.** The alternative weighed was to copy the whole
 previous state of the scene into the slot at every cycle: simpler, but it keeps a cost at every cycle. The equivalent
@@ -42,6 +45,8 @@ A node is still visited at every cycle: its world frame depends on its parents.
   cameras and the modifiers do not (few of them, and most change at every cycle).
 - ⚠️ **A loading thread never asks for a visit**: the entity may be going away while it notifies. A component built on a
   renderable still loading stays active until `onResourceLoaded()` (`m_awaitingRenderable`).
+- A setting the render lists select an instance on (its draw or shadow distance…), changed on an instance already in a scene,
+  also needs `requestLogics()`: the lists read a copy (scenes doc 30).
 - A new setter of `StaticEntity` ends with `onLocationDataUpdate()`, which asks for the visit.
 - The request comes AFTER the change is written; the logic thread clears each bit BEFORE the work it stands for.
 

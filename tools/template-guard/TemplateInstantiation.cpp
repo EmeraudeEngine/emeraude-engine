@@ -580,6 +580,7 @@
 #include "Scenes/SeaLight.hpp"
 #include "Scenes/SkyState.hpp"
 #include "Scenes/SphericalInfluenceArea.hpp"
+#include "Scenes/StaticDrawTable.hpp"
 #include "Scenes/StaticEntity.hpp"
 #include "Scenes/Toolkit.hpp"
 #include "Scenes/Viewers/ImageViewer.hpp"

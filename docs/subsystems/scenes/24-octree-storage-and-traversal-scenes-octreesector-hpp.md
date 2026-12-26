@@ -87,6 +87,8 @@ Act into a reused vector before anything moves. The physics step reports a dupli
 > once, at its owning sector, against the inherited statics plus `forTouchedSector(aabb)` over the
 > sector's subtree (`Scene::accumulateStaticEntityCorrections()`).
 
+⚠️ **Since 2026-12-26 the rendering octree holds the NODES only**: the static entities are selected in the draw table (scenes
+doc 30); what follows holds for the nodes.
 **The render lists QUERY the rendering octree since 2026-09-25** (owner: "use the octree"). ⚠️⚠️ **A scene is not drawn before its first state publication** (`Scene::hasPublishedStateForRendering()`, gated in `Core::renderingTask()`): the render thread's triple-buffer slot 0 is never written before it, so the first frame read every entity at the ORIGIN — `terrain` drew 817 745 LOD-0 tree instances, 55.7 G triangles, and hung the macOS/Windows GPUs (`docs/caution-points.md` § *NEVER-WRITTEN slot*). ⚠️⚠️ **Each gather DE-DUPLICATES** (`AbstractEntity::markCollectedByRenderingGather()`, a per-gather stamp): until 2026-10-02 `OctreeSector::expand()` kept a splitting sector's elements in the parent AND filed them in the children, so an entity sat in several sectors (fixed above; the stamp stays as a guard) — the first version drew every copy and hung the macOS and Windows GPUs on `terrain` (1.09 G triangles at the spawn instead of 40.6 M; `docs/caution-points.md` § *drew an entity once per sector copy*).
 `Scene::gatherRenderingCandidates(acceptsBox, candidates)` walks it with a box test and collects the
 entities the volume may see — a sector is an `AACuboid`, and every entity is owned by the deepest sector
@@ -107,6 +109,8 @@ announced the descendants — a retired explosion sprite pushed `game-logic` fro
 2026-09-26: every removal path now announces every node of the subtree, `trimTree()`'s teardown). Never remove a
 child from a node's map by any other route. `docs/caution-points.md` § *a node removed by `destroyChild()` stayed
 DRAWN and TRACED forever*.
+⚠️ Leaving the octree is not the end of a node: the frame in progress may have met it before, and its lists point into it.
+`Scene::keepRemovedNode()`, called right after the erase, holds it until that frame is over (scenes doc 30 § Who writes what).
 
 > [!CAUTION]
 > `StaticEntity::isVisibleTo()` tests the **collision model** AABB, or a bare point when there is

@@ -99,9 +99,9 @@ order of the candidates: `Scene::gatherRenderingCandidates()` walks the octree's
 runs and OS. For two equidistant translucent batches that is a different picture.
 
 **Fix**: `gatherRenderingCandidates()` sorts what it gathered by `AbstractEntity::creationNumber()` (outside the octree
-lock), so every gather — the view, each shadow cascade, the TLAS — hands out the scene's own creation order. The scenes
-without a rendering octree walk `m_staticEntities` (a `std::map` by name) and the node tree (`Node::m_children`, a
-`std::map` by name): already the same on every run. Owner decision 2026-12-20: "a creationNumber tie-break. Its
+lock), so every gather — the view, each shadow cascade, the TLAS — hands out the scene's own creation order. Since
+2026-12-26 the octree gives the nodes only: the static entities come from the draw table (scenes doc 30), and
+`drawCandidates()` (`Scene.rendering.cpp`) puts both in that same order, with or without an octree. Owner decision 2026-12-20: "a creationNumber tie-break. Its
 per-frame cost is measured and reported before adoption."
 
 Two variants were measured (Windows, i7-13850HX 28 threads, RTX 3500 Ada Laptop, NVIDIA 32.0.15.9658, MSVC 19.44

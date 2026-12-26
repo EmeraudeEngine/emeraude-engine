@@ -14,8 +14,8 @@ needs: [ray-tracing]
 ## Why
 
 Found by READING during the leaf-translucency design (2026-09-25), NOT measured; a second code reading (2026-10-13)
-confirms it. The RT list makes ONE batch per renderable component (`src/Scenes/Scene.rendering.cpp:1952` `traceFrom`
-→ `:2006` `RenderBatch::create(... m_RTOpaque*List ...)`), and `SceneMetaData` emits one `TLASInstanceInput` per
+confirms it. The RT list makes ONE batch per renderable component (`Scene::populateRenderLists()`,
+`RenderBatch::create(... m_RTOpaque*List ...)`), and `SceneMetaData` emits one `TLASInstanceInput` per
 batch (`src/Scenes/SceneMetaData.cpp:374-467`, `instances.emplace_back` at `:467`). The per-instance frames of
 `RenderableInstance::Multiple` (`instanceCount()`, `Multiple.hpp:200`) are read nowhere on that path, and nothing
 in `Multiple.cpp` / `MultipleVisuals.cpp` mentions ray tracing. If confirmed by measurement, every

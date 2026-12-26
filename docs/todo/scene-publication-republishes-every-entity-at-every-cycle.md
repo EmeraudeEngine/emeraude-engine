@@ -41,15 +41,16 @@ components have something to do or not. On `terrain` the two together fill the l
 ## What is done (2026-12-25)
 
 The static entities: one with nothing to do is at rest, neither visited nor published until it asks (owner decision: each object signals its
-own change; mechanism and contract in scenes doc 29). On `terrain` the logic thread went from 98 to 100 % of a core to 1.3 %, and no cycle is
-over its budget any more (run `2026-12-25-rtx-3070-ti-static-entities-at-rest`).
+own change; mechanism and contract in scenes doc 29). On `terrain` the logic thread went from 95 to 99 % of a core to 1.3 to 1.5 %, and no cycle
+is over its budget any more (run `2026-12-26-rtx-3070-ti-static-entities-at-rest-again`). On an Apple M6, never over its budget, from 77 to 78 % to 1.1 %
+(run `2026-12-26-apple-m6-static-entities-at-rest-validation`). On the i7-13850HX the slow motion is gone: from 30 cycles per second to 60, the thread from 98 to
+99 % of a core to 2 to 3 % (run `2026-12-26-rtx-3500-ada-static-entities-at-rest-validation`).
 
 ## What remains
 
 - **The nodes** are still visited and published at every cycle. `city` holds few of them; no measured scene suffers from it.
 - **The lights** keep their entity active, disabled or not (`needsLogics()` true): 548 of the 665 static entities of `labyrinth`, 501 of the
   745 of `city`. Their cost was not measured.
-- The logic thread of the i7-13850HX, where the slow motion was seen, was not measured with the change.
 
 ## ⚠️ Traps
 

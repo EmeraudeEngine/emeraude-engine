@@ -29,14 +29,19 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <atomic>
+#include <memory>
 #include <utility>
+#include <vector>
 
 /* Local inclusions. */
 #include "Any.hpp"
+#include "Graphics/RenderableInstance/Abstract.hpp"
 #include "ObservableTrait.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Scenes/Component/Abstract.hpp"
+#include "Scenes/Component/ParticlesEmitter.hpp"
 #include "Scenes/Scene.hpp"
+#include "Scenes/StaticDrawTable.hpp"
 #include "Variant.hpp"
 
 namespace EmEn::Scenes
@@ -211,13 +216,132 @@ namespace EmEn::Scenes
 	}
 
 	bool
-	StaticEntity::publishAndRest (uint32_t writeStateIndex) noexcept
+	StaticEntity::canSettle () const noexcept
 	{
-		m_pendingWork.fetch_and(~(1U << writeStateIndex), std::memory_order_seq_cst);
+		if ( this->hasAnimations() || this->isLastExtentFromCollisionModel() )
+		{
+			return false;
+		}
+
+		bool settled = true;
+
+		/* NOTE: Only what draws counts. An emitter keeps its entity live: the ray-traced list places it like any other
+		 * instance, the raster and shadow lists do not. */
+		this->forEachComponent([&settled] (const Component::Abstract & component) {
+			if ( !settled )
+			{
+				return;
+			}
+
+			if ( component.isComponent< Component::ParticlesEmitter >() )
+			{
+				settled = false;
+			}
+			else if ( component.getRenderableInstance() != nullptr )
+			{
+				settled = !component.needsLogics();
+			}
+		});
+
+		return settled;
+	}
+
+	std::unique_ptr< StaticDrawTable::SettledEntity >
+	StaticEntity::describeDrawing (uint32_t stateIndex) noexcept
+	{
+		auto settled = std::make_unique< StaticDrawTable::SettledEntity >();
+
+		settled->creationNumber = this->creationNumber();
+		settled->worldCoordinates = this->getWorldCoordinatesStateForRendering(stateIndex);
+		settled->extent = this->publishedRenderExtent(stateIndex);
+
+		m_settledSelectionVersion = 0;
+
+		this->forEachComponent([this, &settled] (const Component::Abstract & component) {
+			auto instance = component.getRenderableInstance();
+
+			if ( instance == nullptr )
+			{
+				return;
+			}
+
+			m_settledSelectionVersion += instance->selectionVersion();
+
+			settled->instanceRows.push_back(StaticDrawTable::InstanceRow::of(*instance));
+			settled->instances.emplace_back(std::move(instance));
+		});
+
+		/* The entity drew nothing in that state: the frames leave it out. */
+		if ( settled->extent.kind == RenderExtentKind::None )
+		{
+			settled->instanceRows.clear();
+			settled->instances.clear();
+		}
+
+		return settled;
+	}
+
+	bool
+	StaticEntity::isDrawSelectionOutdated () const noexcept
+	{
+		if ( m_drawState != DrawState::Settled )
+		{
+			return false;
+		}
+
+		uint32_t version = 0;
+
+		this->forEachComponent([&version] (const Component::Abstract & component) {
+			if ( const auto instance = component.getRenderableInstance(); instance != nullptr )
+			{
+				version += instance->selectionVersion();
+			}
+		});
+
+		return version != m_settledSelectionVersion;
+	}
+
+	void
+	StaticEntity::leaveDrawTable (StaticDrawTable & drawTable) noexcept
+	{
+		if ( m_drawState == DrawState::Unknown )
+		{
+			return;
+		}
+
+		m_drawState = DrawState::Unknown;
+
+		drawTable.forget(this->weak_from_this().lock());
+	}
+
+	bool
+	StaticEntity::publishAndRest (uint32_t writeStateIndex, StaticDrawTable & drawTable) noexcept
+	{
+		const auto pendingBefore = m_pendingWork.fetch_and(~(1U << writeStateIndex), std::memory_order_seq_cst);
+
+		/* The slot is about to hold something else than the copy of the table, or may from now on: the frames read the
+		 * entity again. */
+		if ( m_drawState == DrawState::Unknown || ( m_drawState == DrawState::Settled && ( pendingBefore != 0 || !this->canSettle() ) ) )
+		{
+			drawTable.follow(this->weak_from_this(), this->creationNumber(), m_drawState == DrawState::Unknown);
+
+			m_drawState = DrawState::Live;
+		}
 
 		this->publishStateForRendering(writeStateIndex);
 
-		if ( m_pendingWork.load(std::memory_order_seq_cst) != 0 || this->needsLogics() )
+		const auto pendingAfter = m_pendingWork.load(std::memory_order_seq_cst);
+
+		/* Every slot holds the last state. A change made from here on sets the bits again: the next publication follows the
+		 * entity anew, whatever the copy caught of it. */
+		if ( m_drawState == DrawState::Live && pendingAfter == 0 && this->canSettle() )
+		{
+			drawTable.settle(this->describeDrawing(writeStateIndex));
+
+			m_drawState = DrawState::Settled;
+		}
+
+		if ( pendingAfter != 0 || this->needsLogics() )
 		{
 			return false;
 		}

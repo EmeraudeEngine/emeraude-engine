@@ -19,6 +19,9 @@ tags: [vegetation, imposter, shadows, performance]
 **The cause, measured 2026-12-25** ([the run](../rundb/2026-12-25-rtx-3500-ada-imposter-lit-after-the-filter-validation.md)): the rendering thread. It fills one core with or without these shadows, 17 ms per
 image without them and 19.3 to 20.3 ms with them. The difference is in `Scene::castShadows()`: 1.5 to 1.9 ms of draws of the far casters against 0.2, and a longer selection.
 
+Since the static entities are at rest (2026-12-26, [the run](../rundb/2026-12-26-rtx-3500-ada-static-entities-at-rest-validation.md)): 59 to 63 images per second at 460 m with these shadows, against 51 before. The
+rendering thread is still full, 15.3 to 16.5 ms per image.
+
 ## What remains
 
 - **The bulk is not these shadows**: it is the lists of the frame, rebuilt from nothing at every image, item `render-lists-rebuilt-every-frame-cpu-cost`. Bring the thread down there first, then

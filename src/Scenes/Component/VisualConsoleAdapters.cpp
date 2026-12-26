@@ -227,6 +227,7 @@ namespace EmEn::Scenes::Component
 							return this->withInstance(entityName, componentName, [nearDistance, farDistance] (visual_t & visual, Graphics::RenderableInstance::Abstract & instance) {
 								/* NOTE: never name these near/far — windef.h defines both as macros. */
 								instance.setDrawDistanceRange(nearDistance, farDistance);
+								visual.parentEntity().requestLogics();
 
 								return changed(visual, "Visual '" + visual.name() + "' draw range set.");
 							});
@@ -246,6 +247,7 @@ namespace EmEn::Scenes::Component
 
 							return this->withInstance(entityName, componentName, [distance] (visual_t & visual, Graphics::RenderableInstance::Abstract & instance) {
 								instance.setShadowCastingDistance(distance);
+								visual.parentEntity().requestLogics();
 
 								return changed(visual, "Visual '" + visual.name() + "' shadow distance set to " + std::to_string(distance) + " m.");
 							});

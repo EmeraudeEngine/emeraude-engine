@@ -72,6 +72,7 @@
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SceneMetaData.hpp"
 #include "Scenes/SeaLevelInterface.hpp"
+#include "Scenes/StaticDrawTable.hpp"
 #include "Scenes/StaticEntity.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
@@ -239,11 +240,14 @@ namespace EmEn::Scenes
 			m_backgroundResource.reset();
 
 			/* NOTE: Release all shared_ptr */
+			m_staticDrawTable.clear();
 			m_activeStaticEntities.clear();
 			m_staticEntities.clear();
 
 			/* NOTE: Destroy the node tree and reset the root node. */
 			this->resetNodeTree();
+			this->setFrameInProgress(false);
+			this->releaseRemovedNodes();
 			m_rootNode.reset();
 		}
 	}

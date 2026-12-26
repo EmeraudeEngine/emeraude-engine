@@ -333,6 +333,12 @@ namespace EmEn::Scenes
 
 			const auto & staticEntity = staticEntityIt->second;
 
+			/* Active or not: a lamp stays active for its light, and its drawing is settled all the same. */
+			if ( staticEntity->isDrawSelectionOutdated() )
+			{
+				staticEntity->requestLogics();
+			}
+
 			if ( !staticEntity->isActive() )
 			{
 				if ( staticEntity->needsLogics() )
@@ -386,23 +392,13 @@ namespace EmEn::Scenes
 
 		this->forget(staticEntity.get());
 
-		/* An entity is in an octree only if checkEntityLocationInOctrees() put it there — renderable
-		 * for the rendering one, collidable WITH a collision model and a valid AABB for the physics
-		 * one — and those predicates may have changed since. So: erase from BOTH, unconditionally
+		/* An entity is in the physics octree only if checkEntityLocationInOctrees() put it there — collidable WITH a
+		 * collision model and a valid AABB — and those predicates may have changed since. So: erase unconditionally
 		 * (a stale membership would keep the entity alive through the octree's shared_ptr), and
 		 * WITHOUT the "not part of the octree" warning, which is only meaningful for a caller that
 		 * asserts membership. ⚠️ The unconditional physics erase used to warn on every entity that
-		 * never had a collision model — every explosion and fire of game-logic. */
-		{
-			const Base::MutexLock lock{m_renderingOctreeAccess};
-
-			if ( m_renderingOctree != nullptr )
-			{
-				m_renderingOctree->erase(staticEntity, false);
-				m_renderingOctreeOverflow.erase(staticEntity);
-			}
-		}
-
+		 * never had a collision model — every explosion and fire of game-logic.
+		 * NOTE: A static entity is never in the rendering octree: it is in the draw table, which it leaves below. */
 		{
 			const Base::MutexLock lock{m_physicsOctreeAccess};
 
@@ -428,6 +424,9 @@ namespace EmEn::Scenes
 			}
 
 			std::erase(m_activeStaticEntities, staticEntity);
+
+			/* Once out of the lists: the logic thread announces nothing more about it. */
+			staticEntity->leaveDrawTable(m_staticDrawTable);
 		}
 
 		return true;
@@ -596,8 +595,8 @@ namespace EmEn::Scenes
 	void
 	Scene::checkEntityLocationInOctrees (const std::shared_ptr< AbstractEntity > & entity) const noexcept
 	{
-		/* Check the entity in the rendering octree. */
-		if ( entity->isRenderable() )
+		/* Check the entity in the rendering octree. The nodes only: the static entities are in the draw table (StaticDrawTable). */
+		if ( entity->isRenderable() && entity->classUID() != StaticEntity::getClassUID() )
 		{
 			const Base::MutexLock lockGuard{m_renderingOctreeAccess};
 
@@ -751,6 +750,9 @@ namespace EmEn::Scenes
 						m_physicsOctreeOverflow.erase(node->creationNumber());
 					}
 				}
+
+				/* ⚠️ AFTER the rendering octree let it go: the frame in progress may have met it before. */
+				this->keepRemovedNode(node);
 			}
 				return true;
 

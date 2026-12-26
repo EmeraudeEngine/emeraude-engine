@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -127,7 +128,7 @@ namespace EmEn::Scenes
 	 * "entirely drawn" means the whole forest goes to the GPU whenever a leaf of it is on screen.
 	 *
 	 * Splitting it into cells hands the problem to machinery the engine already has: each cell is
-	 * an ordinary entity with its own bounding box, and the rendering octree culls it like
+	 * an ordinary entity with its own bounding box, and the scene culls it like
 	 * anything else. No new culling path, no per-instance test.
 	 *
 	 * @note Transforms are stored RELATIVE to their cell, whose entity carries the world position.

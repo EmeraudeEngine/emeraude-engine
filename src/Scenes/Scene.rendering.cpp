@@ -58,6 +58,7 @@
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Geometry/Types.hpp"
+#include "Graphics/Material/ShaderReloader.hpp"
 #include "Graphics/MDI/BatchBuilder.hpp"
 #include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
@@ -102,9 +103,12 @@
 #include "Scenes/RenderBatch.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SceneMetaData.hpp"
+#include "Scenes/StaticDrawTable.hpp"
 #include "Scenes/StaticEntity.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
+#include "Vulkan/Framebuffer.hpp"
+#include "Vulkan/RenderPass.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Base
@@ -218,32 +222,265 @@ namespace EmEn::Scenes
 		 * (AbstractEntity::publishedRenderExtent()), else the position of its published coordinates —, never its logic
 		 * state: the logic thread moves the entity while the frame's lists are built (scenes doc 12).
 		 * @param volume The frustum to test.
-		 * @param entity The entity.
-		 * @param publishedCoordinates The entity's world coordinates in the frame's render state.
-		 * @param readStateIndex The render state the frame latched.
+		 * @param kind What the box is.
+		 * @param box The world box of the entity.
+		 * @param position Its world position.
 		 * @return bool
 		 */
 		[[nodiscard]]
 		bool
-		isSeenBy (const Frustum & volume, const AbstractEntity & entity, const CartesianFrame< float > & publishedCoordinates, uint32_t readStateIndex) noexcept
+		isSeenBy (const Frustum & volume, AbstractEntity::RenderExtentKind kind, const Space3D::AACuboid< float > & box, const Vector< 3, float > & position) noexcept
 		{
-			const auto & extent = entity.publishedRenderExtent(readStateIndex);
-
-			switch ( extent.kind )
+			switch ( kind )
 			{
 				/* Nothing to draw in this render state (the callers leave such an entity before this test). */
 				case AbstractEntity::RenderExtentKind::None :
 					return false;
 
 				case AbstractEntity::RenderExtentKind::Point :
-					return volume.isSeeing(publishedCoordinates.position());
+					return volume.isSeeing(position);
 
 				case AbstractEntity::RenderExtentKind::RenderBox :
 				case AbstractEntity::RenderExtentKind::CollisionBox :
-					return volume.isSeeing(extent.box);
+					return volume.isSeeing(box);
 			}
 
 			return false;
+		}
+
+		/**
+		 * @brief Returns whether a box holds a point closer than a distance.
+		 * @note Unlike Space3D::isColliding(), a flat box answers too: a block of flat neighbours (StaticDrawTable) has one.
+		 * @param box The box.
+		 * @param centre The point the distance is measured from.
+		 * @param reach The distance.
+		 * @return bool
+		 */
+		[[nodiscard]]
+		bool
+		isWithinReach (const Space3D::AACuboid< float > & box, const Vector< 3, float > & centre, float reach) noexcept
+		{
+			const auto & minimum = box.minimum();
+			const auto & maximum = box.maximum();
+			const auto outside = [&] (size_t axis) noexcept {
+				return std::max({minimum[axis] - centre[axis], centre[axis] - maximum[axis], 0.0F});
+			};
+
+			return Vector< 3, float >{outside(X), outside(Y), outside(Z)}.lengthSquared() <= reach * reach;
+		}
+
+		/** @brief What a render list does of an instance. */
+		enum class Interest : uint8_t
+		{
+			None, ///< Never of this list.
+			Prepare, ///< Not drawn at this distance: its programs are only made ready, for when it will be.
+			Draw
+		};
+
+		/**
+		 * @brief Returns what identifies the programs the instances are made ready with, for a target.
+		 * @param renderTarget The render target.
+		 * @param renderer The renderer.
+		 * @return StaticDrawTable::TargetState
+		 */
+		[[nodiscard]]
+		StaticDrawTable::TargetState
+		targetState (const RenderTarget::Abstract & renderTarget, const Renderer & renderer) noexcept
+		{
+			const auto * framebuffer = renderTarget.framebuffer();
+
+			return {
+				.renderTarget = &renderTarget,
+				.renderPassIdentity = framebuffer != nullptr ? framebuffer->renderPass()->cacheIdentity() : 0,
+				.materialFileGeneration = renderer.shaderMaterialReloader().generation(),
+				.shadowMapsEnabled = renderer.isShadowMapsEnabled()
+			};
+		}
+
+		/**
+		 * @brief Adds an entity read from the render state of the frame to the candidates of a list.
+		 * @tparam accept_t (DrawCandidate &, RenderExtentKind, const AACuboid< float > &, const Vector< 3, float > &) -> bool.
+		 * Measures the distances of the candidate and tests its box and its position.
+		 * @param entity A node, or a static entity the table does not hold (StaticDrawTable::liveEntities()).
+		 * @param readStateIndex The render state slot of the frame.
+		 * @param accepts Whether the list may draw it.
+		 * @param candidates The output.
+		 */
+		template< typename accept_t >
+		void
+		selectEntity (const AbstractEntity & entity, uint32_t readStateIndex, const accept_t & accepts, std::vector< DrawCandidate > & candidates) noexcept
+		{
+			const auto & extent = entity.publishedRenderExtent(readStateIndex);
+
+			/* The entity draws nothing. */
+			if ( extent.kind == AbstractEntity::RenderExtentKind::None )
+			{
+				return;
+			}
+
+			const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
+
+			DrawCandidate candidate{
+				.creationNumber = entity.creationNumber(),
+				.entity = &entity,
+				.worldCoordinates = &worldCoordinates,
+				.extent = &extent
+			};
+
+			if ( accepts(candidate, extent.kind, extent.box, worldCoordinates.position()) )
+			{
+				candidates.push_back(candidate);
+			}
+		}
+
+		/**
+		 * @brief Adds the settled entities to the candidates of a list: those with an instance to draw, or to make ready.
+		 * @tparam accept_box_t (const AACuboid< float > &) -> bool. For a whole block.
+		 * @tparam accept_t See selectEntity().
+		 * @tparam interest_t (const StaticDrawTable::InstanceRow &, const DrawCandidate &) -> Interest.
+		 * @param table The table.
+		 * @param prepared The instances found ready for the target of the list.
+		 * @param acceptsBox Whether the list may draw something in a box.
+		 * @param accepts Whether the list may draw an entity.
+		 * @param interestIn What the list does of an instance.
+		 * @param candidates The output.
+		 */
+		template< typename accept_box_t, typename accept_t, typename interest_t >
+		void
+		selectSettledEntities (const StaticDrawTable & table, const StaticDrawTable::PreparedInstances & prepared, const accept_box_t & acceptsBox, const accept_t & accepts, const interest_t & interestIn, std::vector< DrawCandidate > & candidates) noexcept
+		{
+			table.forEachSettledEntity(acceptsBox, [&] (const StaticDrawTable::EntityRow & row, const StaticDrawTable::SettledEntity & settled) {
+				DrawCandidate candidate{.settled = &settled, .firstInstance = row.firstInstance};
+
+				if ( !accepts(candidate, row.kind, row.box, row.position) )
+				{
+					return;
+				}
+
+				auto instanceIndex = row.firstInstance;
+
+				for ( const auto & instanceRow : table.instanceRows(row.firstInstance, row.instanceCount) )
+				{
+					const auto interest = interestIn(instanceRow, candidate);
+
+					if ( interest == Interest::Draw || ( interest == Interest::Prepare && !prepared.contains(instanceIndex) ) )
+					{
+						/* NOTE: The record of the entity is read from here only. */
+						candidate.creationNumber = settled.creationNumber;
+						candidate.worldCoordinates = &settled.worldCoordinates;
+						candidate.extent = &settled.extent;
+
+						candidates.push_back(candidate);
+
+						return;
+					}
+
+					++instanceIndex;
+				}
+			});
+		}
+
+		/**
+		 * @brief Gives a list the instances of a settled entity to draw, and makes ready those it does not draw yet.
+		 * @tparam interest_t See selectSettledEntities().
+		 * @tparam refuse_t See drawCandidates().
+		 * @tparam draw_t See drawCandidates().
+		 * @param candidate The candidate, with its record in the table.
+		 * @param table The table.
+		 * @param prepared The instances found ready for the target of the list, updated.
+		 * @param interestIn What the list does of an instance.
+		 * @param isRefused Whether the target cannot draw an instance.
+		 * @param draw Called for each instance to draw.
+		 */
+		template< typename interest_t, typename refuse_t, typename draw_t >
+		void
+		drawSettledEntity (const DrawCandidate & candidate, const StaticDrawTable & table, StaticDrawTable::PreparedInstances & prepared, const interest_t & interestIn, const refuse_t & isRefused, const draw_t & draw) noexcept
+		{
+			const auto & instances = candidate.settled->instances;
+			const auto instanceRows = table.instanceRows(candidate.firstInstance, instances.size());
+
+			for ( size_t index = 0; index < instances.size(); ++index )
+			{
+				const auto instanceIndex = candidate.firstInstance + static_cast< uint32_t >(index);
+				const auto interest = interestIn(instanceRows[index], candidate);
+
+				if ( interest == Interest::None || ( interest == Interest::Prepare && prepared.contains(instanceIndex) ) || isRefused(instances[index]) )
+				{
+					continue;
+				}
+
+				prepared.insert(instanceIndex);
+
+				if ( interest == Interest::Draw )
+				{
+					draw(instances[index], candidate);
+				}
+			}
+		}
+
+		/**
+		 * @brief Puts the candidates of a list in the creation order of their entities, and gives it the instances to draw.
+		 * @note The order of the entities is the scene's own, the same on every run and OS: a list keeps the insertion order
+		 * between equal keys (scenes doc 15 § Tie order).
+		 * @tparam interest_t See selectSettledEntities().
+		 * @tparam refuse_t (const std::shared_ptr< RenderableInstance::Abstract > &) -> bool. Makes an instance ready for the
+		 * target, true when it cannot be drawn there.
+		 * @tparam draw_t (const std::shared_ptr< RenderableInstance::Abstract > &, const DrawCandidate &) -> void.
+		 * @param candidates The candidates, emptied.
+		 * @param table The table.
+		 * @param prepared The instances found ready for the target of the list, updated.
+		 * @param withParticles Whether the emitters of the entities belong to the list.
+		 * @param interestIn What the list does of an instance.
+		 * @param isRefused Whether the target cannot draw an instance.
+		 * @param draw Called for each instance to draw.
+		 */
+		template< typename interest_t, typename refuse_t, typename draw_t >
+		void
+		drawCandidates (std::vector< DrawCandidate > & candidates, const StaticDrawTable & table, StaticDrawTable::PreparedInstances & prepared, bool withParticles, const interest_t & interestIn, const refuse_t & isRefused, const draw_t & draw) noexcept
+		{
+			std::ranges::sort(candidates, {}, &DrawCandidate::creationNumber);
+
+			/* One buffer, reused for every live entity. */
+			std::vector< std::shared_ptr< RenderableInstance::Abstract > > entityInstances;
+
+			for ( const auto & candidate : candidates )
+			{
+				if ( candidate.settled != nullptr )
+				{
+					drawSettledEntity(candidate, table, prepared, interestIn, isRefused, draw);
+
+					continue;
+				}
+
+				/* ⚠️ An entity's components lock is held only to COPY its renderable instances, never across their
+				 * preparation: that may generate a program and create its pipelines (hundreds of ms each under MoltenVK on a
+				 * cold Metal cache), and the logic thread takes the same lock in AbstractEntity::processLogics(). Held across
+				 * it, the logic stalled 2-11 s per entity on macOS (2026-10-03, the peer's samples). The shared_ptr copies
+				 * keep an instance alive even if its component is removed meanwhile. */
+				entityInstances.clear();
+
+				candidate.entity->forEachComponent([&entityInstances, withParticles] (const Component::Abstract & component) {
+					if ( !withParticles && component.isComponent< Component::ParticlesEmitter >() )
+					{
+						return;
+					}
+
+					if ( auto renderableInstance = component.getRenderableInstance(); renderableInstance != nullptr )
+					{
+						entityInstances.emplace_back(std::move(renderableInstance));
+					}
+				});
+
+				for ( const auto & renderableInstance : entityInstances )
+				{
+					if ( !isRefused(renderableInstance) && interestIn(StaticDrawTable::InstanceRow::of(*renderableInstance), candidate) == Interest::Draw )
+					{
+						draw(renderableInstance, candidate);
+					}
+				}
+			}
+
+			candidates.clear();
 		}
 
 		/**
@@ -989,6 +1226,13 @@ namespace EmEn::Scenes
 			m_frameReadStateIndex = m_publishedSlot.exchange(m_frameReadStateIndex, std::memory_order_acq_rel) & PublishedSlotMask;
 		}
 
+		/* ⚠️ Before the first octree query of the frame: a node removed from now on is kept until its end. */
+		this->setFrameInProgress(true);
+
+		/* What the static entities announced up to the state just latched, once for the whole frame. ⚠️ AFTER the latch: the
+		 * announcements precede the publication they go with. */
+		m_staticDrawTable.applyChanges();
+
 		/* State synchronisation measurement, closed by endRenderFrame(). */
 		m_frameSlotWriteGeneration = m_slotWriteGenerations[m_frameReadStateIndex].load(std::memory_order_seq_cst);
 		m_framePublicationCount = m_publicationCount.load(std::memory_order_seq_cst);
@@ -996,8 +1240,44 @@ namespace EmEn::Scenes
 	}
 
 	void
+	Scene::keepRemovedNode (std::shared_ptr< const Node > node) noexcept
+	{
+		const Base::MutexLock lock{m_removedNodesAccess};
+
+		/* NOTE: Without a frame in progress nothing points into it. A scene that lives without being drawn piles up nothing. */
+		auto & nodes = m_isFrameInProgress ? m_removedNodes : m_releasedNodes;
+
+		nodes.emplace_back(std::move(node));
+	}
+
+	void
+	Scene::setFrameInProgress (bool state) noexcept
+	{
+		const Base::MutexLock lock{m_removedNodesAccess};
+
+		m_isFrameInProgress = state;
+
+		std::ranges::move(m_removedNodes, std::back_inserter(m_releasedNodes));
+
+		m_removedNodes.clear();
+	}
+
+	void
+	Scene::releaseRemovedNodes () noexcept
+	{
+		/* NOTE: Destroyed after the lock. */
+		std::vector< std::shared_ptr< const Node > > released;
+
+		const Base::MutexLock lock{m_removedNodesAccess};
+
+		released.swap(m_releasedNodes);
+	}
+
+	void
 	Scene::endRenderFrame () noexcept
 	{
+		this->setFrameInProgress(false);
+
 		const auto slotWriteGeneration = m_slotWriteGenerations[m_frameReadStateIndex].load(std::memory_order_seq_cst);
 		const auto publications = m_publicationCount.load(std::memory_order_seq_cst) - m_framePublicationCount;
 		const auto latchToEndMS = std::chrono::duration< double, std::milli >(std::chrono::steady_clock::now() - m_frameLatchTime).count();
@@ -1333,10 +1613,14 @@ namespace EmEn::Scenes
 
 			this->collectRequestedStaticEntities();
 
-			std::erase_if(m_activeStaticEntities, [nextTarget] (const std::shared_ptr< StaticEntity > & staticEntity) {
-				return staticEntity->publishAndRest(nextTarget);
+			std::erase_if(m_activeStaticEntities, [this, nextTarget] (const std::shared_ptr< StaticEntity > & staticEntity) {
+				return staticEntity->publishAndRest(nextTarget, m_staticDrawTable);
 			});
 		}
+
+		/* The removed ones no frame holds any more, outside the lock of the entities. */
+		m_staticDrawTable.releaseForgotten();
+		this->releaseRemovedNodes();
 
 		/* Synchronize scene nodes. */
 		{
@@ -1713,25 +1997,6 @@ namespace EmEn::Scenes
 			);
 		}
 
-		/* NOTE: An entity without a measurable render box is kept (conservative), as the volume test does. */
-		const auto missesCascadeReceivers = [&receiverSlice, readStateIndex] (const AbstractEntity & entity) noexcept {
-			if ( !receiverSlice.has_value() )
-			{
-				return false;
-			}
-
-			/* NOTE: The extent the entity PUBLISHED for this frame's render state, never its logic state. */
-			const auto & extent = entity.publishedRenderExtent(readStateIndex);
-
-			return extent.kind == AbstractEntity::RenderExtentKind::RenderBox && !receiverSlice->isReachedBy(extent.box);
-		};
-
-		const auto beyondShadowCastingDistance = [&viewerPosition] (const RenderableInstance::Abstract & instance, const Vector< 3, float > & position) noexcept {
-			const auto limit = instance.shadowCastingDistance();
-
-			return limit > 0.0F && Vector< 3, float >::distance(viewerPosition, position) > limit;
-		};
-
 		for ( const auto & component : m_sceneVisualComponents )
 		{
 			if ( component == nullptr )
@@ -1754,124 +2019,72 @@ namespace EmEn::Scenes
 			this->insertIntoShadowCastingRenderList(renderableInstance, nullptr, 0.0F, 0.0F, perceptualQualityFactor);
 		}
 
-		/* One entity, static or node: the tests that depend on the ENTITY alone come first, before any of its
-		 * components is visited (and its component lock taken).
+		/* One entity: the tests that depend on it alone come first, before any of its instances.
 		 * NOTE: A cubemap skips the volume test (its 6 faces cover all directions); a CSM skips the distance test
 		 * (see the note at the top) but culls to the cascade of this pass. */
-		/* One buffer for the caster walk below, reused for every entity. */
-		std::vector< std::shared_ptr< Graphics::RenderableInstance::Abstract > > casterInstances;
+		const auto isCubemap = renderTarget->isCubemap();
 
-		const auto castFrom = [&] (const AbstractEntity & entity) noexcept {
-			/* Check whether the entity contains something to render. */
-			if ( !entity.isPublishedRenderable(readStateIndex) )
+		const auto castsFrom = [&] (DrawCandidate & candidate, AbstractEntity::RenderExtentKind kind, const Space3D::AACuboid< float > & box, const Vector< 3, float > & position) noexcept {
+			candidate.distance = Vector< 3, float >::distance(cameraPosition, position);
+
+			if ( ( !isCascaded && candidate.distance > viewDistance ) || ( !isCubemap && !isSeenBy(casterVolume, kind, box, position) ) )
 			{
-				return;
+				return false;
 			}
 
-			const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
-			const auto distance = Vector< 3, float >::distance(cameraPosition, worldCoordinates.position());
-
-			if ( ( !isCascaded && distance > viewDistance ) || ( !renderTarget->isCubemap() && !isSeenBy(casterVolume, entity, worldCoordinates, readStateIndex) ) )
+			/* NOTE: An entity without a measurable render box is kept (conservative), as the volume test does. */
+			if ( receiverSlice.has_value() && kind == AbstractEntity::RenderExtentKind::RenderBox && !receiverSlice->isReachedBy(box) )
 			{
-				return;
+				return false;
 			}
 
-			if ( missesCascadeReceivers(entity) )
-			{
-				return;
-			}
+			candidate.viewerDistance = Vector< 3, float >::distance(viewerPosition, position);
 
-			/* ⚠️ Copied under the components lock, prepared outside it: checkRenderableInstanceForShadowCasting() may
-			 * generate a shadow program and its pipelines, and the logic thread takes the same lock (see
-			 * populateRenderLists(), 2026-10-03). */
-			casterInstances.clear();
-
-			/* NOTE: The particles emitters are left out: they cast from their own world box, in their own pass below. */
-			entity.forEachComponent([&casterInstances] (const Component::Abstract & component) {
-				if ( component.isComponent< Component::ParticlesEmitter >() )
-				{
-					return;
-				}
-
-				if ( auto renderableInstance = component.getRenderableInstance(); renderableInstance != nullptr )
-				{
-					casterInstances.emplace_back(std::move(renderableInstance));
-				}
-			});
-
-			for ( const auto & renderableInstance : casterInstances )
-			{
-				if ( this->checkRenderableInstanceForShadowCasting(renderTarget, renderableInstance) )
-				{
-					continue;
-				}
-
-				if ( beyondShadowCastingDistance(*renderableInstance, worldCoordinates.position()) )
-				{
-					continue;
-				}
-
-				/* An instance the VIEWER does not draw at its distance casts no shadow either: whatever replaces it there
-				 * (an imposter, an HLOD proxy) casts its own. Until 2026-10-29 only the view lists honoured the draw
-				 * distance range, and a city's buildings cast twice — the detailed meshes AND their proxies, at every
-				 * distance (Windows-PA: 3773 shadow batches from an aerial pose). */
-				if ( renderableInstance->isOutsideDrawDistanceRange(Vector< 3, float >::distance(viewerPosition, worldCoordinates.position())) )
-				{
-					continue;
-				}
-
-				const auto viewerDistance = Vector< 3, float >::distance(viewerPosition, worldCoordinates.position());
-
-				this->insertIntoShadowCastingRenderList(renderableInstance, &worldCoordinates, distance, LODDistance(*renderableInstance, entity.publishedRenderExtent(readStateIndex), viewerPosition, viewerDistance), perceptualQualityFactor);
-			}
+			return true;
 		};
 
-		/* The entities: the rendering octree first, culled to the caster volume (the light's range for a cubemap). */
-		if ( this->hasRenderingOctree() )
+		/* The boxes of the octree's sectors and of the table's blocks: the caster volume, the light's range for a cubemap. */
+		const auto castsFromBox = [&] (const Space3D::AACuboid< float > & box) noexcept {
+			return isCubemap ? isWithinReach(box, cameraPosition, viewDistance) : casterVolume.isSeeing(box);
+		};
+
+		/* An instance the VIEWER does not draw at its distance casts no shadow either: whatever replaces it there
+		 * (an imposter, an HLOD proxy) casts its own. Until 2026-10-29 only the view lists honoured the draw
+		 * distance range, and a city's buildings cast twice — the detailed meshes AND their proxies, at every
+		 * distance (Windows-PA: 3773 shadow batches from an aerial pose). */
+		const auto castingOf = [] (const StaticDrawTable::InstanceRow & instance, const DrawCandidate & candidate) noexcept {
+			if ( !instance.castsShadows )
+			{
+				return Interest::None;
+			}
+
+			return instance.isBeyondShadowCastingDistance(candidate.viewerDistance) || instance.isOutsideDrawDistanceRange(candidate.viewerDistance) ? Interest::Prepare : Interest::Draw;
+		};
+
+		auto & preparedCasters = m_staticDrawTable.preparedInstances(targetState(*renderTarget, m_AVConsoleManager.graphicsRenderer()));
+
+		this->gatherRenderingCandidates(castsFromBox, m_renderingCandidates);
+
+		for ( const auto & node : m_renderingCandidates )
 		{
-			if ( renderTarget->isCubemap() )
-			{
-				const Space3D::Sphere< float > lightRange{viewDistance, cameraPosition};
-
-				this->gatherRenderingCandidates([&lightRange] (const Space3D::AACuboid< float > & box) {
-					return Space3D::isColliding(box, lightRange);
-				}, m_renderingCandidates);
-			}
-			else
-			{
-				this->gatherRenderingCandidates([&casterVolume] (const Space3D::AACuboid< float > & box) {
-					return casterVolume.isSeeing(box);
-				}, m_renderingCandidates);
-			}
-
-			for ( const auto & entity : m_renderingCandidates )
-			{
-				castFrom(*entity);
-			}
-
-			m_renderingCandidates.clear();
+			selectEntity(*node, readStateIndex, castsFrom, m_drawCandidates);
 		}
-		else
+
+		for ( const auto & staticEntity : m_staticDrawTable.liveEntities() )
 		{
-			{
-				const Base::MutexLock lock{m_staticEntitiesAccess};
-
-				for ( const auto & staticEntity : std::ranges::views::values(m_staticEntities) )
-				{
-					castFrom(*staticEntity);
-				}
-			}
-
-			/* NOTE: Prevent scene node deletion from the logic update thread to crash the rendering. */
-			const Base::MutexLock lock{m_sceneNodesAccess};
-
-			NodeCrawler< const Node > crawler{m_rootNode};
-
-			while ( crawler.fetchNextNode() )
-			{
-				castFrom(*crawler.currentNode());
-			}
+			selectEntity(*staticEntity, readStateIndex, castsFrom, m_drawCandidates);
 		}
+
+		selectSettledEntities(m_staticDrawTable, preparedCasters, castsFromBox, castsFrom, castingOf, m_drawCandidates);
+
+		/* NOTE: The particles emitters are left out: they cast from their own world box, in their own pass below. */
+		drawCandidates(m_drawCandidates, m_staticDrawTable, preparedCasters, false, castingOf, [&] (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance) {
+			return this->checkRenderableInstanceForShadowCasting(renderTarget, renderableInstance);
+		}, [&] (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const DrawCandidate & candidate) {
+			this->insertIntoShadowCastingRenderList(renderableInstance, candidate.worldCoordinates, candidate.distance, LODDistance(*renderableInstance, *candidate.extent, viewerPosition, candidate.viewerDistance), perceptualQualityFactor);
+		});
+
+		m_renderingCandidates.clear();
 
 		/* The particles emitters cast from their live particles' WORLD box, as they are seen (populateRenderLists()):
 		 * culled on the node, a smoke column lost its shadow with its node out of the caster volume, and an emitter with
@@ -1922,7 +2135,7 @@ namespace EmEn::Scenes
 					continue;
 				}
 
-				if ( beyondShadowCastingDistance(*renderableInstance, centre) )
+				if ( StaticDrawTable::InstanceRow::of(*renderableInstance).isBeyondShadowCastingDistance(Vector< 3, float >::distance(viewerPosition, centre)) )
 				{
 					continue;
 				}
@@ -1938,6 +2151,20 @@ namespace EmEn::Scenes
 
 		/* Return true if something can be rendered. */
 		return !m_renderLists[Shadows].empty();
+	}
+
+	void
+	Scene::gatherEveryNode (std::vector< std::shared_ptr< AbstractEntity > > & candidates) const noexcept
+	{
+		/* NOTE: The logic thread adds and removes nodes. */
+		const Base::MutexLock lock{m_sceneNodesAccess};
+
+		NodeCrawler< Node > crawler{m_rootNode};
+
+		while ( crawler.fetchNextNode() )
+		{
+			candidates.emplace_back(crawler.currentNode());
+		}
 	}
 
 	void
@@ -2246,71 +2473,96 @@ namespace EmEn::Scenes
 			this->insertIntoRenderLists(renderableInstance, nullptr, 0.0F, 0.0F, cameraPosition, advanceModelHistory);
 		}
 
-		/* ⚠️ An entity's components lock is held only to COPY its renderable instances, never across their preparation:
-		 * checkRenderableInstanceForRendering() may generate a program and create its pipelines (hundreds of ms each under
-		 * MoltenVK on a cold Metal cache), and the logic thread takes the same lock in AbstractEntity::processLogics(). Held
-		 * across it, the logic stalled 2-11 s per entity on macOS (2026-10-03, the peer's samples). The shared_ptr copies
-		 * keep an instance alive even if its component is removed meanwhile. One buffer, reused for every entity. */
-		std::vector< std::shared_ptr< Graphics::RenderableInstance::Abstract > > entityInstances;
+		const auto isCubemap = renderTarget->isCubemap();
 
-		/* NOTE: The raster leaves the particles emitters out (skipParticles): they are culled on their own world box, in
-		 * their own pass below. */
-		const auto collectRenderableInstances = [&entityInstances] (const AbstractEntity & entity, bool skipParticles) noexcept {
-			entityInstances.clear();
+		auto & preparedInstances = m_staticDrawTable.preparedInstances(targetState(*renderTarget, m_AVConsoleManager.graphicsRenderer()));
 
-			entity.forEachComponent([&entityInstances, skipParticles] (const Component::Abstract & component) {
-				if ( skipParticles && component.isComponent< Component::ParticlesEmitter >() )
-				{
-					return;
-				}
-
-				if ( auto renderableInstance = component.getRenderableInstance(); renderableInstance != nullptr )
-				{
-					entityInstances.emplace_back(std::move(renderableInstance));
-				}
-			});
+		const auto isRefused = [&] (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance) {
+			return this->checkRenderableInstanceForRendering(renderTarget, renderableInstance);
 		};
+
+		/* The raster lists: distance and frustum culling of the ENTITY before any of its instances is visited, then
+		 * the instance's own draw range (mesh vs imposter).
+		 * ⚠️ Sprites are culled like everything else since Aug 2026. They used to be exempt on the node branch only,
+		 * because their volume was the flat quad at Z=0, which ignores the billboard rotation done in the vertex
+		 * shader. SpriteResource now returns the SWEPT volume instead, which is rotation-invariant. */
+		{
+			const auto draws = [&] (DrawCandidate & candidate, AbstractEntity::RenderExtentKind kind, const Space3D::AACuboid< float > & box, const Vector< 3, float > & position) noexcept {
+				candidate.distance = Vector< 3, float >::distance(cameraPosition, position);
+
+				return candidate.distance <= viewDistance && ( isCubemap || isSeenBy(frustum, kind, box, position) );
+			};
+
+			const auto drawsBox = [&] (const Space3D::AACuboid< float > & box) noexcept {
+				return isCubemap ? isWithinReach(box, cameraPosition, viewDistance) : frustum.isSeeing(box);
+			};
+
+			const auto drawingOf = [] (const StaticDrawTable::InstanceRow & instance, const DrawCandidate & candidate) noexcept {
+				return instance.isOutsideDrawDistanceRange(candidate.distance) ? Interest::Prepare : Interest::Draw;
+			};
+
+			this->gatherRenderingCandidates(drawsBox, m_renderingCandidates);
+
+			for ( const auto & node : m_renderingCandidates )
+			{
+				selectEntity(*node, readStateIndex, draws, m_drawCandidates);
+			}
+
+			for ( const auto & staticEntity : m_staticDrawTable.liveEntities() )
+			{
+				selectEntity(*staticEntity, readStateIndex, draws, m_drawCandidates);
+			}
+
+			selectSettledEntities(m_staticDrawTable, preparedInstances, drawsBox, draws, drawingOf, m_drawCandidates);
+
+			/* NOTE: The particles emitters are left out: they are culled on their own world box, in their own pass below. */
+			drawCandidates(m_drawCandidates, m_staticDrawTable, preparedInstances, false, drawingOf, isRefused, [&] (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const DrawCandidate & candidate) {
+				this->insertIntoRenderLists(renderableInstance, candidate.worldCoordinates, candidate.distance, LODDistance(*renderableInstance, *candidate.extent, cameraPosition, candidate.distance), cameraPosition, advanceModelHistory);
+			});
+		}
 
 		/* The RT list: ONE batch per renderable. Per-sub-geometry materials are looked up by the RT trace shader via
 		 * materialIndices[geometryIndex] (multi-geometry BLAS). Distance-only culling, no frustum: a reflection or a
 		 * bounce reaches what the camera does not see. */
-		const auto traceFrom = [&] (const AbstractEntity & entity) noexcept {
-			if ( !entity.isPublishedRenderable(readStateIndex) )
+		if ( RTEnabled )
+		{
+			const auto traces = [&] (DrawCandidate & candidate, AbstractEntity::RenderExtentKind /*kind*/, const Space3D::AACuboid< float > & /*box*/, const Vector< 3, float > & position) noexcept {
+				candidate.distance = Vector< 3, float >::distance(cameraPosition, position);
+
+				return candidate.distance <= m_TLASDistance;
+			};
+
+			const auto tracesBox = [&] (const Space3D::AACuboid< float > & box) noexcept {
+				return isWithinReach(box, cameraPosition, m_TLASDistance);
+			};
+
+			const auto tracingOf = [] (const StaticDrawTable::InstanceRow & instance, const DrawCandidate & candidate) noexcept {
+				return instance.isRayTraced && !instance.isBeyondDrawDistance(candidate.distance) ? Interest::Draw : Interest::Prepare;
+			};
+
+			this->gatherRenderingCandidates(tracesBox, m_renderingCandidates);
+
+			for ( const auto & node : m_renderingCandidates )
 			{
-				return;
+				selectEntity(*node, readStateIndex, traces, m_drawCandidates);
 			}
 
-			const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
-			const auto distance = Vector< 3, float >::distance(cameraPosition, worldCoordinates.position());
-
-			if ( distance > m_TLASDistance )
+			for ( const auto & staticEntity : m_staticDrawTable.liveEntities() )
 			{
-				return;
+				selectEntity(*staticEntity, readStateIndex, traces, m_drawCandidates);
 			}
 
-			collectRenderableInstances(entity, false);
+			selectSettledEntities(m_staticDrawTable, preparedInstances, tracesBox, traces, tracingOf, m_drawCandidates);
 
-			for ( const auto & renderableInstance : entityInstances )
-			{
-				if ( this->checkRenderableInstanceForRendering(renderTarget, renderableInstance) )
-				{
-					continue;
-				}
-
-				if ( renderableInstance->isRayTracingDisabled() || renderableInstance->isBakeOnly() || renderableInstance->isBeyondDrawDistance(distance) )
-				{
-					continue;
-				}
-
+			drawCandidates(m_drawCandidates, m_staticDrawTable, preparedInstances, true, tracingOf, isRefused, [&] (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const DrawCandidate & candidate) {
 				const auto * renderable = renderableInstance->renderable();
 
 				if ( renderable == nullptr )
 				{
-					continue;
+					return;
 				}
 
 				const auto layerCount = renderable->layerCount();
-				bool RTVisible = false;
 
 				for ( uint32_t layer = 0; layer < layerCount; ++layer )
 				{
@@ -2318,129 +2570,17 @@ namespace EmEn::Scenes
 
 					if ( layerMaterial != nullptr && (layerMaterial->isOpaque() || layerMaterial->isAlphaTest()) )
 					{
-						RTVisible = true;
+						const auto isLighted = m_lightSet.isEnabled() && renderableInstance->isLightingEnabled();
 
-						break;
+						RenderBatch::create(isLighted ? m_RTOpaqueLightedList : m_RTOpaqueList, candidate.distance, renderableInstance, candidate.worldCoordinates, 0);
+
+						return;
 					}
 				}
-
-				if ( RTVisible )
-				{
-					const auto isLighted = m_lightSet.isEnabled() && renderableInstance->isLightingEnabled();
-
-					RenderBatch::create(isLighted ? m_RTOpaqueLightedList : m_RTOpaqueList, distance, renderableInstance, &worldCoordinates, 0);
-				}
-			}
-		};
-
-		/* The raster lists: distance and frustum culling of the ENTITY before any of its components is visited, then
-		 * the instance's own draw range (mesh vs imposter).
-		 * ⚠️ Sprites are culled like everything else since Aug 2026. They used to be exempt on the node branch only,
-		 * because their volume was the flat quad at Z=0, which ignores the billboard rotation done in the vertex
-		 * shader. SpriteResource now returns the SWEPT volume instead, which is rotation-invariant. */
-		const auto rasterFrom = [&] (const AbstractEntity & entity) noexcept {
-			if ( !entity.isPublishedRenderable(readStateIndex) )
-			{
-				return;
-			}
-
-			const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
-			const auto distance = Vector< 3, float >::distance(cameraPosition, worldCoordinates.position());
-
-			if ( distance > viewDistance || ( !renderTarget->isCubemap() && !isSeenBy(frustum, entity, worldCoordinates, readStateIndex) ) )
-			{
-				return;
-			}
-
-			collectRenderableInstances(entity, true);
-
-			for ( const auto & renderableInstance : entityInstances )
-			{
-				if ( this->checkRenderableInstanceForRendering(renderTarget, renderableInstance) )
-				{
-					continue;
-				}
-
-				if ( renderableInstance->isOutsideDrawDistanceRange(distance) )
-				{
-					continue;
-				}
-
-				this->insertIntoRenderLists(renderableInstance, &worldCoordinates, distance, LODDistance(*renderableInstance, entity.publishedRenderExtent(readStateIndex), cameraPosition, distance), cameraPosition, advanceModelHistory);
-			}
-		};
-
-		/* The entities: the rendering octree first — the frustum (the view range for a cubemap) for the raster, the
-		 * TLAS range for the RT list. */
-		if ( this->hasRenderingOctree() )
-		{
-			if ( renderTarget->isCubemap() )
-			{
-				const Space3D::Sphere< float > viewRange{viewDistance, cameraPosition};
-
-				this->gatherRenderingCandidates([&viewRange] (const Space3D::AACuboid< float > & box) {
-					return Space3D::isColliding(box, viewRange);
-				}, m_renderingCandidates);
-			}
-			else
-			{
-				this->gatherRenderingCandidates([&frustum] (const Space3D::AACuboid< float > & box) {
-					return frustum.isSeeing(box);
-				}, m_renderingCandidates);
-			}
-
-			for ( const auto & entity : m_renderingCandidates )
-			{
-				rasterFrom(*entity);
-			}
-
-			if ( RTEnabled )
-			{
-				const Space3D::Sphere< float > traceRange{m_TLASDistance, cameraPosition};
-
-				this->gatherRenderingCandidates([&traceRange] (const Space3D::AACuboid< float > & box) {
-					return Space3D::isColliding(box, traceRange);
-				}, m_renderingCandidates);
-
-				for ( const auto & entity : m_renderingCandidates )
-				{
-					traceFrom(*entity);
-				}
-			}
-
-			m_renderingCandidates.clear();
+			});
 		}
-		else
-		{
-			{
-				const Base::MutexLock lock{m_staticEntitiesAccess};
 
-				for ( const auto & staticEntity : std::ranges::views::values(m_staticEntities) )
-				{
-					if ( RTEnabled )
-					{
-						traceFrom(*staticEntity);
-					}
-
-					rasterFrom(*staticEntity);
-				}
-			}
-
-			/* NOTE: Prevent scene node deletion from the logic update thread to crash the rendering. */
-			const Base::MutexLock lock{m_sceneNodesAccess};
-
-			NodeCrawler< const Node > crawler{m_rootNode};
-
-			while ( crawler.fetchNextNode() )
-			{
-				if ( RTEnabled )
-				{
-					traceFrom(*crawler.currentNode());
-				}
-
-				rasterFrom(*crawler.currentNode());
-			}
-		}
+		m_renderingCandidates.clear();
 
 		/* The particles emitters: culled on their live particles' WORLD box, never on their node's extent. The particles
 		 * drift away from the node (a smoke trail left behind a moving missile): culled on the node, an emitter vanished

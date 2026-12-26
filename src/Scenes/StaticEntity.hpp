@@ -52,6 +52,7 @@
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
 #include "Physics/CollisionModelInterface.hpp"
+#include "Scenes/StaticDrawTable.hpp"
 #include "Tracer.hpp"
 
 /* Forward declarations. */
@@ -684,13 +685,33 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Publishes the entity into a render state slot, then lays it at rest when nothing is left to do.
+			 * @note Tells the draw table too, when what the entity draws starts to change or has settled. The two are apart: an
+			 * entity that holds a light needs every cycle, the lamp it draws does not change.
 			 * @note LOGIC thread, the scene only (Scene::publishStateForRendering()).
 			 * @param writeStateIndex The slot to write to.
+			 * @param drawTable The scene's table of what its static entities draw.
 			 * @return bool True when the scene must take the entity out of its active list: at rest, or asked for again
 			 * meanwhile by another thread, which has put it in the scene's requests.
 			 */
 			[[nodiscard]]
-			bool publishAndRest (uint32_t writeStateIndex) noexcept;
+			bool publishAndRest (uint32_t writeStateIndex, StaticDrawTable & drawTable) noexcept;
+
+			/**
+			 * @brief Returns whether a setting the render lists select on was changed, on an instance the entity draws, since the
+			 * draw table took its copy.
+			 * @note LOGIC thread, a check of the entities (Scene::patrolStaticEntities()).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isDrawSelectionOutdated () const noexcept;
+
+			/**
+			 * @brief Takes the entity out of the scene's draw table.
+			 * @note ANY thread, the scene only (Scene::removeStaticEntity()): under the lock of the static entities, once the
+			 * logic thread cannot reach the entity any more.
+			 * @param drawTable The scene's table.
+			 */
+			void leaveDrawTable (StaticDrawTable & drawTable) noexcept;
 
 			/**
 			 * @brief Returns whether every render state slot holds the current coordinates of the entity.
@@ -707,6 +728,31 @@ namespace EmEn::Scenes
 
 			/** @brief The bit of a logic cycle asked for. */
 			static constexpr uint32_t LogicsPending{1U << RenderStateSlotCount};
+
+			/** @brief What the scene's draw table was last told about the entity. */
+			enum class DrawState : uint8_t
+			{
+				Unknown, ///< Nothing yet.
+				Live, ///< The frames read the entity.
+				Settled ///< The table holds a copy of what it draws.
+			};
+
+			/**
+			 * @brief Returns whether nothing the entity draws changes by itself.
+			 * @note LOGIC thread.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool canSettle () const noexcept;
+
+			/**
+			 * @brief Copies what the entity draws, for the draw table.
+			 * @note LOGIC thread, once every slot holds the state of the one given.
+			 * @param stateIndex A slot just written.
+			 * @return std::unique_ptr< StaticDrawTable::SettledEntity >
+			 */
+			[[nodiscard]]
+			std::unique_ptr< StaticDrawTable::SettledEntity > describeDrawing (uint32_t stateIndex) noexcept;
 
 			/** @brief Called when an animation was added to the entity: it needs every cycle. */
 			void
@@ -764,5 +810,11 @@ namespace EmEn::Scenes
 
 			/** @brief The entity is in the scene's active list, or in its requests: whoever turns it on queues the entity. */
 			mutable std::atomic< bool > m_active{false};
+
+			/** @brief The sum of RenderableInstance::Abstract::selectionVersion() when the draw table took its copy. Under the
+			 * scene's lock of the static entities, like the state below. */
+			uint32_t m_settledSelectionVersion{0};
+
+			DrawState m_drawState{DrawState::Unknown};
 	};
 }
