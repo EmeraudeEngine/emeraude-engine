@@ -15,6 +15,9 @@ Measured (RTX 3070 Ti, i9-14900K, Release; runs `2026-12-26-rtx-3070-ti-static-d
 | 10 000 moving balls, lit | not profiled | 233 → 405 |
 | `city`, `game-logic` | small in both | unchanged, limited by the GPU |
 
+On a laptop (i7-13850HX, RTX 3500 Ada, Windows) the unlit balls go from 117 to 260 images per second, `terrain` does not change (limited by the GPU; run
+`2026-12-26-rtx-3500-ada-draw-table-of-the-nodes`). Apple M6: run `2026-12-26-apple-m6-draw-table-of-the-nodes`.
+
 What remains of the 1.16 ms is no longer the search: it is making each drawn instance ready and building its batch
 (item `render-lists-rebuilt-every-frame-cpu-cost`).
 

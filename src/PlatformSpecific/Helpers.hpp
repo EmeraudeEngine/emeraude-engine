@@ -37,9 +37,8 @@
 	#include <optional>
 #endif
 #include <array>
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
+#include <chrono> // IWYU pragma: keep (the time-constraint policy of macOS)
+#include <cstdint> // IWYU pragma: keep (the Windows and macOS declarations)
 #include <filesystem>
 #include <optional>
 #if IS_LINUX || IS_MACOS
@@ -47,6 +46,7 @@
 #endif
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -574,6 +574,17 @@ namespace EmEn::PlatformSpecific
 	 */
 	[[nodiscard]]
 	EMEN_API bool setCurrentThreadTimeConstraint (std::chrono::nanoseconds period, std::chrono::nanoseconds computation) noexcept;
+
+	/**
+	 * @brief Gives the CALLING thread the QoS class "user interactive", the highest one: the fast cores first, for a
+	 * computation of any duration.
+	 * @note It does not make a timed wait precise (CyclePacer does both).
+	 * @warning Refused (EPERM) on a thread that left the QoS classes, setCurrentThreadTimeConstraint() included: that is
+	 * permanent (Apple, Tech Talk 110147; measured 2026-12-26).
+	 * @return bool False when the system refused the class.
+	 */
+	[[nodiscard]]
+	EMEN_API bool setCurrentThreadUserInteractive () noexcept;
 #endif
 
 	/**

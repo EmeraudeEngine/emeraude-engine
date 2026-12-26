@@ -7727,8 +7727,8 @@ the waiter the kernel wakes up. `std::mutex` promises no order: the same family 
 next cycle, until as many accesses have finished as were announced at that moment (scenes doc 08). A count and not "until none is left": a
 thread that asks again and again would stop the simulation instead.
 Measured (`docs/rundb/2026-12-26-rtx-3070-ti-saturated-logic-thread-lock.md`, idle machine): before, a command unanswered after 12 s in 4 launches of 6, and
-one `SIGTERM` not served; after, 150 commands of 150 answered in 10 launches, the worst in 0.18 s, one cycle. macOS and Windows: not verified yet (item
-`saturated-logic-thread-starves-the-main-thread`).
+one `SIGTERM` not served; after, 150 commands of 150 answered in 10 launches, the worst in 0.18 s, one cycle. macOS (Apple M6): 75 of 75, one cycle too, but the freeze was never seen there before the fix either
+(`docs/rundb/2026-12-26-apple-m6-saturated-logic-thread-lock.md`). Windows: not verified yet (item `saturated-logic-thread-starves-the-main-thread`).
 ⚠️ An IDLE machine is the worst case, a busy one hides the defect (nothing over 4.9 s with four instances at once).
 ⚠️ A thread that releases a mutex and takes it again in a loop, without a wait between the two, shuts every other thread out of it. Ask
 the question for each new loop.
@@ -7742,7 +7742,8 @@ the wall clock. Only the Mach time-constraint policy removes it (standalone benc
 **Fix:** an ABSOLUTE deadline (`sleep_until(nextCycle)`, a late wake-up shortens the next wait; a debt over 4 cycles is
 given up instead of a burst; the paused time is not owed) plus, on macOS,
 `PlatformSpecific::setCurrentThreadTimeConstraint(period, period / 2)` called by the logic thread on itself (a refusal is
-a warning: the deadline alone still keeps the rate). Measured: 604 cycles per 10 s × 3 = 60.00 cycles/s, the thread at
+a warning: the deadline alone still keeps the rate). ⚠️ Since 2026-12-26 a small separate thread holds that policy instead of the
+logic thread: § *macOS took the fast cores from the whole process when a time-constraint thread overran its budget*. Measured: 604 cycles per 10 s × 3 = 60.00 cycles/s, the thread at
 priority 97R in `ps -M`. ⚠️ A relative `sleep_for(period - work)` is wrong on every OS (Windows ran 56.3 cycles/s).
 Linux (RTX 3070 Ti, `forest`, 2026-10-12, the deadline only): 600 / 600 / 601 cycles in 3 × 10 s = 59.96-60.08 cycles/s.
 ⚠️ Measure a tick rate with a COUNTER (`getNodePhysics().sceneCycle` over wall-clock seconds), never by eye; the physics
@@ -7752,6 +7753,26 @@ bench compares BY CYCLE (`physics-bench.py --compare`), so the rate changes its 
 deadline RELATIVE to the frame's start; window-less on the M6 the sleep overshot by 4.3-6.6 ms and a limit of 30 / 48 / 60
 gave 25.7 / 39.2 / 48.9 FPS. Same fix, same rule (an absolute deadline from an integer frame index; the time-constraint
 policy on the render thread while a limit is set): 30.0 / 48.0 / 60.0. Graphics doc 07-7.
+
+### macOS took the fast cores from the whole process when a time-constraint thread overran its budget (Dec 2026)
+
+**Symptom.** Apple M6, a saturated simulation (`balls-of-steel balls=10000,lighting=false`, Release): about four seconds after the launch the
+whole process leaves the fast cores (0 % of its CPU cycles there, against 90 %), and a logic cycle lasts 700 to 900 ms instead of 135 to
+140. It does not recover. `game-logic` in Debug: 13 cycles per second instead of 47.
+**Mechanism.** The logic thread declared the Mach time constraint (a period of 16.7 ms, half of it as budget) for the precision of its waits,
+and a saturated cycle overran that budget many times. Five policies compared (run `2026-12-26-apple-m6-logic-thread-policies.md`): with the
+constraint, 3 launches of 3 leave the fast cores; without it, none. How the kernel decides is not documented.
+**Fix (owner decision 2026-12-26):** `PlatformSpecific::CyclePacer`, a local of `Core::logicsTask()`. The logic thread takes the QoS class
+"user interactive" (the fast cores, for a cycle of any duration); a small thread of the pacer, the metronome, takes the time constraint,
+computes nothing and wakes the logic thread at each absolute deadline. A late cycle does not wait. Linux and Windows: a plain `sleep_until`,
+no second thread. In the trial version of that run: 0.007 ms of deviation between two cycles on `city`, against 0.004 with the constraint on
+the logic thread and 0.763 with the class alone.
+⚠️ A time constraint is for a thread whose work ALWAYS fits in its budget. A thread that may compute for longer takes a QoS class, and another
+one keeps the time for it.
+⚠️ A thread that left the QoS classes cannot come back (`EPERM`, measured): choose once, at its start.
+⚠️ A profiler or `footprint` brings the process back to the fast cores: read `proc_pid_rusage`.
+Open: the rendering thread takes the same constraint when a frame limit is set (item `macos-saturated-logic-thread-on-the-slow-cores`).
+Reference: Apple, Tech Talk 110147, *Tune CPU job scheduling for Apple silicon games*.
 
 ### macOS: App Nap demoted a window-less process after 30 s — the engine declares itself active (2026-11-22)
 
@@ -7808,6 +7829,7 @@ the machine still sleeps on the user's idle timers. Its proof is the App Nap lin
 rates, anything that waited in wall seconds — a slow frame rate also stretches every temporal effect, TAA and the GI
 converge per FRAME). The "60.00 cycles/s" of the section above was measured over 3 × 10 s: it says nothing beyond 30 s.
 A verification that waits counts CYCLES, never wall seconds.
+Since 2026-12-26 the thread at `97R` is the metronome of the logic thread, no longer the logic thread itself (the section above).
 Not proven: a frontmost window (the session was locked in every run), and whether the window or the display assertion
 kept the windowed runs awake before the fix. Not chosen: `NSAppSleepDisabled` registered as a volatile default beside
 `ApplePersistenceIgnoreState` (proven in the argument domain only) — a declared activity says what the process does and

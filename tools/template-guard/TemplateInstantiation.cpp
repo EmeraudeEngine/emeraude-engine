@@ -403,6 +403,7 @@
 #include "Physics/TriangleSurroundingsInterface.hpp"
 #include "Physics/Vehicle.hpp"
 #include "PlatformManager.hpp"
+#include "PlatformSpecific/CyclePacer.hpp"
 #include "PlatformSpecific/Desktop/Commands.hpp"
 #include "PlatformSpecific/Desktop/Dialog/Abstract.hpp"
 #include "PlatformSpecific/Desktop/Dialog/CustomMessage.hpp"

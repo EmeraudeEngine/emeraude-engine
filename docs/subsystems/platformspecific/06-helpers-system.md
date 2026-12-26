@@ -57,6 +57,13 @@ No string helper here: Objective-C provides native string handling, and an NSStr
 | `DisplaySleepInhibitor` (macOS, Windows) | RAII token: the display stays awake while held (`Window`, setting `Core/Video/Window/PreventDisplaySleep`). Same section |
 | `ProcessActivity` | RAII token: the process is declared ACTIVE to macOS while held (`NSProcessInfo beginActivityWithOptions:reason:`, user initiated + latency critical, the system's idle sleep still allowed; `ProcessActivity.mac.mm`). Held by `PlatformManager` from `onInitialize()` (before `glfwInit()`) to `onTerminate()`, in EVERY run: without it App Nap demotes a process that shows no window 30 s after its launch. `docs/caution-points.md` § *macOS: App Nap demoted a window-less process after 30 s* |
 | `requestMicrophoneAccess()` | Reads the microphone access (TCC: `[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]`) and answers `MicrophoneAccess::Granted` / `Requested` / `Denied`; an access never asked is requested ASYNCHRONOUSLY (`requestAccessForMediaType:completionHandler:`), never waited for (`MicrophoneAccess.mac.mm`). Called by `Audio::ExternalInput::openDevice()` before `alcCaptureOpenDevice()`, which otherwise blocks in CoreAudio until the user answers the dialog. Audio doc [12-externalinput.md](../audio/12-externalinput.md) § Opening |
-| `setCurrentThreadTimeConstraint(period, computation)` | Puts the calling thread under the Mach time-constraint policy (the logic thread, on itself). `docs/caution-points.md` § *macOS coalesces every non-real-time timed wait* |
+| `setCurrentThreadTimeConstraint(period, computation)` | Puts the calling thread under the Mach time-constraint policy (the metronome of `CyclePacer`; the rendering thread when a frame limit is set). ⚠️ Only for a thread whose work always fits in its budget. `docs/caution-points.md` § *macOS coalesces every non-real-time timed wait* |
+| `setCurrentThreadUserInteractive()` | Gives the calling thread the QoS class "user interactive" (the logic thread, through `CyclePacer`). Refused on a thread that left the QoS classes: permanent |
+
+**The pace of a periodic thread (`CyclePacer.{hpp,cpp}`, every OS):** a local of the paced thread's loop (`Core::logicsTask()`), built with the
+period; `waitUntil(deadline)` blocks until an absolute deadline and returns at once when it has passed. Linux and Windows: a plain `sleep_until`.
+macOS: the paced thread is "user interactive" and a second thread, the metronome, sleeps under the time constraint and wakes it. The
+destructor stops and joins the metronome. Why two threads: `docs/caution-points.md` § *macOS took the fast cores from the whole process when a
+time-constraint thread overran its budget*.
 
 ---

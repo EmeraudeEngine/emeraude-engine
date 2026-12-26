@@ -48,6 +48,7 @@
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
 #include <pthread.h>
+#include <pthread/qos.h>
 #include <sys/syslimits.h>
 
 /* Local inclusions. */
@@ -285,5 +286,11 @@ namespace EmEn::PlatformSpecific
 		auto words = std::bit_cast< std::array< integer_t, THREAD_TIME_CONSTRAINT_POLICY_COUNT > >(policy);
 
 		return thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY, words.data(), THREAD_TIME_CONSTRAINT_POLICY_COUNT) == KERN_SUCCESS;
+	}
+
+	bool
+	setCurrentThreadUserInteractive () noexcept
+	{
+		return pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) == 0;
 	}
 }

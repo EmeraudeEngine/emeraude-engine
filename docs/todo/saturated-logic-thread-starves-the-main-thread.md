@@ -1,15 +1,15 @@
 ---
 id: saturated-logic-thread-starves-the-main-thread
-title: The fix of the frozen application under a heavy simulation, to verify on macOS and Windows
+title: The fix of the frozen application under a heavy simulation, to verify on Windows
 status: in-progress
 priority: high
 scope: Scenes/Manager.{hpp,cpp} (withLogicCycle, withExclusiveActiveScene, betweenLogicCycles, CycleAccessAnnouncement)
 opened: 2026-12-26
-needs: [macos]
+needs: [windows]
 tags: [threads, console, shutdown, starvation, measured]
 ---
 
-# The fix of the frozen application under a heavy simulation, to verify on macOS and Windows
+# The fix of the frozen application under a heavy simulation, to verify on Windows
 
 ## Why
 
@@ -18,12 +18,12 @@ keyboard, no console, no `SIGTERM`. Fixed on 2026-12-26 (owner decision: the sim
 The diagnosis, the fix and the numbers: `docs/caution-points.md` § *a saturated logic thread kept the main thread out*; the contract:
 `docs/subsystems/scenes/08-multi-scene-lifecycle.md`; the run: `docs/rundb/2026-12-26-rtx-3070-ti-saturated-logic-thread-lock.md`.
 
-Proven on Linux only. The mutexes of macOS and Windows have another policy. On an Apple M6, before the fix, 5 launches of 15 commands were all answered,
-the worst in 0.84 s (`docs/rundb/2026-12-26-apple-m6-logic-thread-policies.md`): the defect is not reproduced there. Windows: never measured.
+Proven on Linux. On an Apple M6 the defect was never reproduced; after the fix 75 commands of 75 are answered within about one cycle
+(`docs/rundb/2026-12-26-apple-m6-saturated-logic-thread-lock.md`). Windows, whose mutexes have another policy again: never measured.
 
 ## What remains
 
-- [ ] macOS, then Windows: `balls-of-steel` with `balls=10000,lighting=false`, Release, `--window-less`, 10 launches before and 10 after, 15
+- [ ] Windows: `balls-of-steel` with `balls=10000,lighting=false`, Release, `--window-less`, 10 launches before and 10 after, 15
   `Camera.getActive()` each: the worst answer after the fix stays near one cycle (the `logicsTask : N ms` lines of the log) plus one frame, and
   `SIGTERM` (or the close of the window) is served.
 

@@ -3,7 +3,7 @@ id: macos-saturated-logic-thread-on-the-slow-cores
 title: macOS moves the application off the fast cores when the simulation is saturated - cycles five to six times longer
 status: in-progress
 priority: high
-scope: Core.cpp (logicsTask, the time-constraint policy), PlatformSpecific/Helpers.mac.cpp
+scope: PlatformSpecific/CyclePacer.cpp, Core.cpp (renderingTask, the time-constraint policy)
 opened: 2026-12-26
 needs: [macos]
 tags: [threads, macos, scheduler, simulation, measured]
@@ -31,12 +31,14 @@ public documentation found (2026-12-26).
 
 ## What remains
 
-- [ ] The owner chooses:
-  - (a) the QoS class "user interactive" for the logic thread, and a small separate thread under the time constraint that only wakes it at each
-    deadline. Fast cores kept, the pace of today (0.007 ms of deviation on `city`, against 0.004). Recommended;
-  - (b) the QoS class alone: one line, 0.763 ms of deviation, 14.7 to 18.7 ms between two cycles.
+The owner chose on 2026-12-26: the QoS class "user interactive" for the logic thread, and a small separate thread under the time constraint that
+only wakes it at each deadline (`PlatformSpecific::CyclePacer`; mechanism in `docs/caution-points.md` § *macOS took the fast cores from the whole
+process when a time-constraint thread overran its budget*). Set aside: the QoS class alone (0.763 ms of deviation, 14.7 to 18.7 ms between two
+cycles).
+
 - [ ] The rendering thread takes the same constraint when a frame limit is set (`Core::renderingTask()`): measure a frame that overruns it.
-- [ ] A run on macOS after it, with the nine scenes and `game-logic` in Debug.
+- [ ] Verify `CyclePacer` on macOS: `balls-of-steel` with 10 000 balls, the pace of `city`, the nine scenes, `game-logic` in Debug, a window, a
+  run of several minutes.
 
 ## ⚠️ Traps
 

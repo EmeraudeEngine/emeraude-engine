@@ -18,8 +18,9 @@ Optional software frame rate limiter for precise FPS control.
   instead of a burst. The first limited frame anchors the origin.
 - `sleep_until(deadline − 1 ms)`, then a `yield()` spin to the deadline (the timer's own resolution).
 - **macOS**: `Core::renderingTask()` puts the render thread under the time-constraint policy
-  (`PlatformSpecific::setCurrentThreadTimeConstraint(period, period / 2)`) when a limit is set — the logics thread's rule,
-  `docs/caution-points.md` § *macOS coalesces every non-real-time timed wait*. A refusal is a warning; the deadline alone
+  (`PlatformSpecific::setCurrentThreadTimeConstraint(period, period / 2)`) when a limit is set, for the reason of
+  `docs/caution-points.md` § *macOS coalesces every non-real-time timed wait*. ⚠️ A frame that overruns that budget was not measured: the logic
+  thread gave this policy up on 2026-12-26 because of it (item `macos-saturated-logic-thread-on-the-slow-cores`). A refusal is a warning; the deadline alone
   still keeps the average rate. The limit is read once at the renderer's initialization.
 - ⚠️ **Before 2026-12-20 the deadline was RELATIVE** to the frame's start (`beginFrame()`): every overshoot of the sleep
   was added to every frame. On macOS (Apple M6, window-less, no vertical-sync wait) the sleep overshot by 4.3-6.6 ms on

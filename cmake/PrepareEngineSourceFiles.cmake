@@ -13,6 +13,7 @@ set(EMERAUDE_HEADER_FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Net/Types.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Net/WiFiScanner.hpp
     # PlatformSpecific
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformSpecific/CyclePacer.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformSpecific/StorageInfo.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformSpecific/Helpers.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformSpecific/SystemInfo.hpp
@@ -48,6 +49,7 @@ set(EMERAUDE_SOURCE_FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Net/TCPServer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Net/UDPClient.cpp
     # PlatformSpecific
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformSpecific/CyclePacer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformSpecific/SystemInfo.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformSpecific/SystemLocation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PlatformSpecific/UserInfo.cpp

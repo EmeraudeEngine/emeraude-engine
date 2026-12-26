@@ -7,6 +7,7 @@ PlatformSpecific/
 │                                #   thread helper runFileDialogOnDedicatedThread())
 ├── Helpers.linux.cpp            # Linux helper implementations
 ├── Helpers.mac.cpp              # macOS helper implementations
+├── CyclePacer.hpp/.cpp          # CyclePacer: a periodic thread starts its cycles on time (macOS: a second thread keeps the time)
 ├── AppKitDefaults.mac.mm        # macOS: disableWindowStateRestoration() (a volatile user default, ARC)
 ├── ProcessActivity.mac.mm       # macOS: ProcessActivity, the activity that keeps App Nap away (NSProcessInfo, ARC)
 ├── MicrophoneAccess.mac.mm      # macOS: requestMicrophoneAccess(), the microphone's TCC status (AVFoundation, ARC)

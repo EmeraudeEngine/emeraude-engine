@@ -84,6 +84,7 @@
 #include "Locale.hpp"
 #include "Net/APIClient.hpp"
 #include "Net/Manager.hpp"
+#include "PlatformSpecific/CyclePacer.hpp"
 #include "PlatformSpecific/Desktop/Commands.hpp"
 #include "PlatformSpecific/Desktop/Dialog/CustomMessage.hpp"
 #include "PlatformSpecific/Desktop/Dialog/Message.hpp"
@@ -202,15 +203,10 @@ namespace EmEn
 		 * past this debt it gives the missed time up instead of a long burst. */
 		constexpr auto maximumCatchUp = logicsUpdateFrequency * 4;
 
-#if IS_MACOS
-		/* NOTE: A non-real-time wait of a macOS thread is coalesced (a 16.7 ms wait overshoots by 5 to 8 ms on an M6):
-		 * the time-constraint policy makes every cycle start on time. The budget is half a cycle (fail-safe: the kernel
-		 * demotes a thread that keeps running longer). See docs/caution-points.md (Platform-Specific). */
-		if ( !PlatformSpecific::setCurrentThreadTimeConstraint(logicsUpdateFrequency, logicsUpdateFrequency / 2) )
-		{
-			Tracer::warning(ClassId, "[THREAD] The logics thread runs without the time-constraint policy: its cycles may start late (the cycle rate stays on the wall clock).");
-		}
-#endif
+		/* NOTE: Every cycle starts on time, on macOS too, where the timed waits of an ordinary thread end late. ⚠️ Never the
+		 * time-constraint policy on this thread: a cycle may last longer than its period, and macOS then takes the fast
+		 * cores from the whole process. See docs/caution-points.md (Platform-Specific). */
+		PlatformSpecific::CyclePacer pacer{logicsUpdateFrequency};
 
 		/* NOTE: An ABSOLUTE deadline: a late wake-up shortens the next wait instead of adding to every cycle. The deadline
 		 * of cycle N is RECOMPUTED from an origin (origin + N × 1/60 s, exact in microseconds), never accumulated: the
@@ -308,7 +304,7 @@ namespace EmEn
 
 			if ( const auto now = std::chrono::steady_clock::now(); now < nextCycle )
 			{
-				std::this_thread::sleep_until(nextCycle);
+				pacer.waitUntil(nextCycle);
 			}
 			else if ( now - nextCycle > maximumCatchUp )
 			{
