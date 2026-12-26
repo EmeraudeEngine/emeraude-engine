@@ -25,11 +25,15 @@ Unreal Engine 5 (Chaos) files its bodies in a tree of boxes with a separate stru
 
 ## What remains
 
-- [ ] The owner decides (the notifications of the impacts are gone, the pairs are the first cost of a cycle: 36.7 % of 68 ms, run
-  `2026-12-26-rtx-3070-ti-node-notification-lookup`):
-  - a loose octree: a sector holds what is centred in it, up to its size;
-  - the boxes sorted along one axis, as step 4b already does for the fast bodies;
-  - the same pairs, tested several boxes at a time (SIMD): cheaper, not fewer.
+- [ ] The owner decides. The pairs are the first cost of a cycle (36.7 % of 68 ms, run `2026-12-26-rtx-3070-ti-node-notification-lookup`). Three ways were compared on
+  recorded boxes (run `2026-12-27-i9-14900k-broad-phase-trial`), step 900 with 10 000 balls, 18.8 ms today:
+  - **the same pairs, tested eight at a time** (recommended): 2.1 ms, the same pairs in the same order, so the physics stays identical;
+  - the boxes sorted along one axis, tested eight at a time: 1.5 ms, another order of the contacts (deterministic, but another simulation), and it finds the pair
+    below;
+  - a loose octree: 11.2 ms.
+- [ ] The compiler vectorizes the loop with GCC and clang on x86-64: check it with MSVC and AppleClang.
+- [ ] Two bodies less than 0.02 m apart, each contained in its own sector on both sides of a border, are not compared: the contact asked ahead of time comes later (1 pair out
+  of 4974 at the step 900). The sorted way finds it; the first way keeps it.
 - [ ] Prove: the duration of a cycle past the 900th, and `physics-bench.py --compare` at 0 difference.
 
 ## ⚠️ Traps
