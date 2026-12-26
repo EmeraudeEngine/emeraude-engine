@@ -424,7 +424,7 @@ fold. **Not a USD tax**: one consumer path serves every format.
 > **How the instances reach the GPU is the CONSUMER's call**, because only the scene knows its own
 > culling machinery. `Scenes::SceneDataConsumer` splits each set into spatial cells via
 > `buildInstanceClusters()` (cell size through `setInstanceCellSize()`, default 32 units), so the
-> rendering octree culls whole cells with no new culling path. A loader deciding that would be
+> render lists cull whole cells with no new culling path. A loader deciding that would be
 > re-implementing the renderer.
 
 > [!WARNING]

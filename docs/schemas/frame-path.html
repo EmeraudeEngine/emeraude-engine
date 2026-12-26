@@ -378,7 +378,7 @@ const PHASES = [
  * `writes` / `reads`: IMAGES ids. */
 const STAGES = {
 	sceneLogic: { l: "Scene logic", sub: "entities move", phase: "logic", gpu: false, direct: "same",
-		s: "The scene's own cycle: controllers, the static entities that have something to do, nodes, visuals, then the collisions. Entities are refiled in the octrees; the camera pushes its position to every render target it is connected to; the shadow cascades are refitted. Nothing here touches the GPU.",
+		s: "The scene's own cycle: controllers, the static entities that have something to do, nodes, visuals, then the collisions. The bodies that moved are refiled in the physics octree; the camera pushes its position to every render target it is connected to; the shadow cascades are refitted. Nothing here touches the GPU.",
 		facts: ["A skinned pose is only STAGED here: it is uploaded by the rendering thread, once per rendered frame.", "The cycle has an absolute deadline recomputed from an origin, never accumulated; a late cycle catches up, up to 4 cycles."],
 		code: [["src/Core.cpp", "Core::logicsTask()"], ["src/Scenes/Scene.cpp", "Scene::processLogics()"]] },
 	appLogic: { l: "Application logic", sub: "the application's rules", phase: "logic", gpu: false, app: true, direct: "same",

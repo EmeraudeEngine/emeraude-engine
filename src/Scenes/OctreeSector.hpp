@@ -26,34 +26,46 @@
 
 #pragma once
 
-
 /* Project configuration. */
 #include "emeraude_config.hpp"
 
 /* STL inclusions. */
-#include <cstddef>
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <string>
 #include <type_traits>
-#include <utility>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 /* Local inclusions for inheritances. */
 #include "Math/Space3D/AACuboid.hpp"
 
 /* Local inclusions for usages. */
-#include "NameableTrait.hpp"
+#include "BlobTrait.hpp"
 #include "Math/Space3D/Collisions/PointCuboid.hpp"
 #include "Math/Space3D/Collisions/PointSphere.hpp"
 #include "Math/Space3D/Collisions/SamePrimitive.hpp"
 #include "Math/Space3D/Collisions/SphereCuboid.hpp"
-#include "LocatableInterface.hpp"
+#include "Math/Space3D/Sphere.hpp"
+#include "Math/Vector.hpp"
 #include "Physics/CollisionModelInterface.hpp"
 #include "Tracer.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Base
+{
+	class NameableTrait;
+}
+
+namespace EmEn::Scenes
+{
+	class LocatableInterface;
+}
 
 namespace EmEn::Scenes
 {
@@ -61,13 +73,14 @@ namespace EmEn::Scenes
 	 * @class OctreeSector
 	 * @brief Template class for hierarchical octree spatial partitioning.
 	 *
-	 * This class implements a dynamic octree spatial partitioning structure used for both
-	 * rendering (frustum culling) and physics (collision broad-phase detection). The octree
+	 * This class implements a dynamic octree spatial partitioning structure. The scene files its
+	 * collidable entities with it (collision broad-phase detection); an application may file its
+	 * own elements. What a render list draws is selected in a table instead (DrawTable). The octree
 	 * subdivides 3D space into eight child sectors recursively; each element is stored in ONE
 	 * sector, the deepest that contains it entirely.
 	 *
 	 * The template supports two modes via the enable_volume parameter:
-	 * - Rendering (enable_volume=false): Elements filed by their visual extent, or their
+	 * - Visual (enable_volume=false): Elements filed by their visual extent, or their
 	 *   position point when they report none.
 	 * - Physics (enable_volume=true): Elements filed by their collision model's world AABB
 	 *   (their position for a point model).
@@ -87,7 +100,7 @@ namespace EmEn::Scenes
 	 *				   EmEn::Scenes::LocatableInterface (provides position/volume) and
 	 *				   EmEn::Base::NameableTrait (provides name for debugging).
 	 * @tparam enable_volume When true, files an element by its collision volume (physics mode);
-	 *					   when false, by its visual extent (rendering mode).
+	 *					   when false, by its visual extent (visual mode).
 	 *
 	 * @note STORAGE INVARIANT — ONE ELEMENT, ONE SECTOR (2026-08-09, completed 2026-10-02):
 	 *	   an element lives in the deepest sector that contains it ENTIRELY; what straddles a
@@ -104,7 +117,7 @@ namespace EmEn::Scenes
 	 *	   Potential optimization: store a pointer to the last known sector in the entity itself.
 	 *	   This would allow fast-path updates when an entity hasn't moved out of its sector.
 	 *
-	 *	   For enable_volume=false (rendering octree, point-based):
+	 *	   For enable_volume=false (visual extent or point):
 	 *	   + Entity is in exactly ONE leaf sector at a time
 	 *	   + Could store OctreeSector* in entity, check if still inside before full traversal
 	 *	   + Already partially implemented: update() uses getDeepestSubSector() for this
@@ -752,7 +765,7 @@ namespace EmEn::Scenes
 			 *
 			 * This is the primary insertion method that dispatches to the appropriate collision primitive
 			 * based on the template parameter enable_volume:
-			 * - When enable_volume=false (rendering octree): Uses the element's VISUAL extent
+			 * - When enable_volume=false: Uses the element's VISUAL extent
 			 *   (getWorldRenderBoundingBox()), falling back to its position point when it has none.
 			 * - When enable_volume=true (physics octree): Uses the element's collision model AABB
 			 *   or position for Point types (as determined by element->collisionModel()).
@@ -895,8 +908,8 @@ namespace EmEn::Scenes
 			 *
 			 * @note When called on root with @p warnWhenMissing, logs a warning if the element isn't
 			 * in the octree. Pass false from a removal path where absence is legitimate — the scene
-			 * erases every dying entity from both its octrees although membership depends on
-			 * predicates (renderable, collidable with a valid AABB) evaluated at insertion. Keep the
+			 * erases every dying entity from its physics octree although membership depends on
+			 * predicates (collidable, with a valid AABB) evaluated at insertion. Keep the
 			 * warning only where the caller ASSERTS membership (the actor octree of an Act).
 			 * @note This method automatically triggers collapse if autoCollapseEnabled and element
 			 *	   count drops below maxElementPerSector / 2.
@@ -1668,10 +1681,9 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Calls a function with the primitive an element is filed by.
 			 * @note The physics octree (enable_volume) files an element by its collision model's world AABB, or by its
-			 * position for a point model or none. The rendering octree files it by its VISUAL extent: this branch used
-			 * to insert every renderable as a POINT at its origin, so a 250-unit terrain tile — or a cell holding a
-			 * thousand instanced trees — was culled by whether its ORIGIN landed in a visible sector, and vanished while
-			 * filling half the screen. The point remains the fallback for anything that reports no extent. The render
+			 * position for a point model or none. The other mode files it by its VISUAL extent (the scene's render lists
+			 * used it until 2026-12-26, DrawTable replaced it; an application files its own elements with it). The
+			 * position remains the fallback for anything that reports no extent. The render
 			 * extent is detected at compile time rather than required: the octree is generic, and an element type that
 			 * knows nothing about rendering must not be forced to implement it just to be stored.
 			 * @tparam function_t A callable taking the primitive (a point or an AACuboid) and returning a bool.

@@ -11,7 +11,7 @@ The Scene class is split into multiple implementation files by concept for easie
 | Managers/Accessors | Accessors for managers (video, audio, physics, resources) |
 | Entities | Node tree, static entities, modifiers |
 | Rendering | Render targets (shadow maps, textures, views), rendering pipeline |
-| Physics | Octree management, collision detection |
+| Physics | Physics octree management, collision detection |
 | Audio | Ambience management |
 | Effects | Visual effects (fog, depth of field) |
 | Debug Display | Statistics and debug visualization |
@@ -35,7 +35,7 @@ The Scene class is split into multiple implementation files by concept for easie
 |---------|-------------|
 | Observer | onNotification, checkRootNodeNotification, checkEntityNotification |
 | Core/Lifecycle | initializeBaseComponents (⚠️ inspects nodes AND static entities for the camera/microphone — a fixed camera is a static entity; Aug 2026), suspendAllEntities, wakeupAllEntities |
-| Entities | checkEntityLocationInOctrees |
+| Entities | checkEntityLocationInPhysicsOctree |
 | Rendering | Render list population, shadow casting, visual component iteration |
 | Physics | sectorCollisionTest, leafSectorCollisionTest, boundary clipping |
 

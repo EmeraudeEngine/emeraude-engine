@@ -113,7 +113,7 @@ namespace EmEn::Scenes
 		Axis,				///< Local coordinate system axes (RGB = XYZ).
 		Velocity,			///< Velocity vector visualization for moving entities.
 		CollisionShape,		///< PHYSICS extent: the collision model wireframe (adapts to model type). Vertex-coloured.
-		RenderBoundingBox,	///< RENDER extent: the box that drives frustum culling and the rendering octree. Solid cyan.
+		RenderBoundingBox,	///< RENDER extent: the box that drives frustum culling. Solid cyan.
 		Camera,				///< Camera frustum visualization.
 	};
 
@@ -374,13 +374,10 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Returns the world-space VISUAL extent of this entity.
 			 *
-			 * @note This is what the rendering octree places the entity with, and it is
-			 * deliberately not the collision model.
+			 * @note This is what the entity is culled on, and it is deliberately not the collision model.
 			 *
-			 * @note ⚠️ Before this existed, the rendering octree inserted every entity as a POINT
-			 * at its origin (`OctreeSector::insert`, `enable_volume == false` branch). A 250-unit
-			 * terrain tile, or a cell holding a thousand instanced trees, was therefore culled by
-			 * whether its ORIGIN fell in a visible sector — it vanished while filling half the
+			 * @note ⚠️ Before this existed, an entity was culled as a POINT at its origin: a 250-unit
+			 * terrain tile, or a cell holding a thousand instanced trees, vanished while filling half the
 			 * screen. Returns an invalid box when the entity draws nothing, and callers must fall
 			 * back to the position point in that case.
 			 *
@@ -872,11 +869,10 @@ namespace EmEn::Scenes
 			}
 
 			/**
-			 * @brief Returns whether the scene must refile the entity: never recorded since it became renderable, or its
-			 * world frame moved since [LOGIC THREAD].
-			 * @note An entity's own processLogics() reports only ITS moves, and never a non-collidable one's: a child moved
-			 * by its parent, a frame set by a component (a wheel's suspension), an animated hierarchy stayed in its first
-			 * sector and was culled with it (the car's wheels vanished, 2026-10-02).
+			 * @brief Returns whether the scene must refile the entity in its physics octree: never recorded, or its world
+			 * frame moved since [LOGIC THREAD].
+			 * @note An entity's own processLogics() reports only ITS moves: a child moved by its parent, a frame set by a
+			 * component (a wheel's suspension), an animated hierarchy would stay in its first sector.
 			 * @param worldCoordinates The entity's current world coordinates.
 			 * @return bool
 			 */
@@ -888,26 +884,6 @@ namespace EmEn::Scenes
 					m_filedPosition != worldCoordinates.position() ||
 					m_filedUpward != worldCoordinates.upwardVector() ||
 					m_filedBackward != worldCoordinates.backwardVector();
-			}
-
-			/**
-			 * @brief Returns whether the render box changed WITHOUT a content notification since the last call — a beam
-			 * or a path whose points moved, a skinned pose (refreshRenderBoundaries()) — and forgets it [LOGIC THREAD].
-			 * @note The scene asks it after the entity's processLogics() and files the entity again in its rendering
-			 * octree. A box rebuilt by updateEntityProperties() is not reported here: that derivation notifies the scene
-			 * itself (EntityContentModified).
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			takeRenderBoxChange () noexcept
-			{
-				/* NOTE: Not std::exchange(): cppcheck 2.22 reads its result as the new value (always false at every caller). */
-				const bool reshaped = m_renderBoxReshaped;
-
-				m_renderBoxReshaped = false;
-
-				return reshaped;
 			}
 
 			/**
@@ -1507,7 +1483,7 @@ namespace EmEn::Scenes
 			 * collision shape alone: the render box stayed the one of the last updateEntityProperties(), and a beam
 			 * moved out of it vanished whenever that first box left the view.
 			 *
-			 * @note A box that did not change is left as it is: nothing is published again, nothing is refiled.
+			 * @note A box that did not change is left as it is: nothing is published again.
 			 * @note The rendering ability is not derived again (a component that starts or stops drawing notifies
 			 * ComponentContentModified).
 			 * @note [THREAD-SAFETY] LOGIC thread, outside the component dispatch (it takes m_componentsMutex). The
@@ -1734,7 +1710,7 @@ namespace EmEn::Scenes
 			std::unique_ptr< Physics::CollisionModelInterface > m_collisionModel; ///< Collision model for narrow-phase detection.
 			std::shared_ptr< Component::CharacterController > m_characterController EMEN_GUARDED_BY(m_componentsMutex); ///< The kinematic character controller component, if any (under m_componentsMutex).
 			std::shared_ptr< Component::Vehicle > m_vehicle EMEN_GUARDED_BY(m_componentsMutex); ///< The vehicle component, if any (under m_componentsMutex).
-			Base::Math::Space3D::AACuboid< float > m_renderBoundingBox; ///< Local VISUAL extent, merged from renderable components. Drives the rendering octree, never collision.
+			Base::Math::Space3D::AACuboid< float > m_renderBoundingBox; ///< Local VISUAL extent, merged from renderable components. Drives the culling, never collision.
 			std::array< PublishedRenderExtent, RenderStateSlotCount > m_publishedRenderExtents{}; ///< The world extent published per render state slot (publishRenderExtent()): what a frame culls the entity on.
 			std::shared_ptr< const EntityDrawing > m_drawing; ///< What drawing() last answered (LOGIC thread).
 			std::atomic< bool > m_componentsDrawingChanged{true}; ///< A component came, went or changed its content: raised AFTER the change (any thread), lowered by drawing() BEFORE it reads them.
@@ -1760,7 +1736,6 @@ namespace EmEn::Scenes
 			bool m_containerMoveDeferred EMEN_GUARDED_BY(m_componentsMutex){false};			///< A move arrived during the component loop: dispatch m_deferredMoveCoordinates after it.
 			bool m_contentRefreshDeferred EMEN_GUARDED_BY(m_componentsMutex){false};		   ///< A content refresh was asked during the component loop: updateEntityProperties() runs after it (deferContentRefreshDuringDispatch()).
 			bool m_filedFrameRecorded{false};				///< recordFiledFrame() ran (logic thread only).
-			bool m_renderBoxReshaped{false};				///< refreshRenderBoundaries() changed the render box and the scene has not refiled the entity yet (takeRenderBoxChange(), logic thread only).
 	};
 
 	template< typename component_t >

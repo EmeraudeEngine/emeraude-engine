@@ -1,15 +1,15 @@
 ---
 id: octree-refiling-saturates-the-logic-thread
-title: Re-filing entities in the octrees takes 70 % of the logic thread with 10000 resting balls
+title: Re-filing bodies in the physics octree takes 70 % of the logic thread with 10000 resting balls
 status: open
 priority: low
-scope: Scenes/Scene.entities.cpp (checkEntityLocationInOctrees), Scenes/OctreeSector.hpp (updateOrInsert, erase), Scenes/Scene.cpp (processLogics)
+scope: Scenes/Scene.entities.cpp (checkEntityLocationInPhysicsOctree), Scenes/OctreeSector.hpp (updateOrInsert, erase), Scenes/Scene.cpp (processLogics)
 opened: 2026-12-16
 tags: [performance, cpu, logic-thread, octree, physics, measured]
 needs: [quiet-machine]
 ---
 
-# Re-filing entities in the octrees takes 70 % of the logic thread with 10000 resting balls
+# Re-filing bodies in the physics octree takes 70 % of the logic thread with 10000 resting balls
 
 ## Why
 
@@ -18,10 +18,10 @@ Measured 2026-12-16 (runs `2026-12-16-rtx-3070-ti-mdi-performance` and
 - Scene: `balls-of-steel lighting=false`, RTX 3070 Ti, Release.
 - The logic thread runs 955 to 964 ms per second, one full core, from 5000 balls on, 60 s after the load when the balls
   have landed. 1000 balls: 457 to 501 ms per second.
-- `perf` at 10000 balls: 69.8 % of the thread is `Scene::checkEntityLocationInOctrees()`, 63.9 % in the physics
+- `perf` at 10000 balls: 69.8 % of the thread is `Scene::checkEntityLocationInPhysicsOctree()`, 63.9 % in the physics
   octree's `OctreeSector::erase()`. The physics step itself (`resolveCollisions()`) is 26.7 %.
 
-`checkEntityLocationInOctrees()` re-files through `updateOrInsert()`, which is `erase()` then `insert()`. The `erase()`
+`checkEntityLocationInPhysicsOctree()` re-files through `updateOrInsert()`, which is `erase()` then `insert()`. The `erase()`
 walks the subtree, with `std::unordered_set` lookups at each sector. It runs for every node reported as moved, and for
 every body the physics step moved (`m_physicsMovedEntities`).
 
@@ -29,7 +29,7 @@ Two causes, not separated yet:
 1. too many entities re-filed per cycle: bodies that never slept at the boundary (fixed 2026-12-16), or bodies
    reported as moved by a sub-millimetre jitter, or simply thousands of bodies still falling;
 2. a re-file that costs too much: `OctreeSector::update()` exists and searches along the path the current volume would
-   take, but `checkEntityLocationInOctrees()` does not use it.
+   take, but `checkEntityLocationInPhysicsOctree()` does not use it.
 
 The logic thread is where the game logic runs: a saturated thread there delays everything else on it.
 
@@ -41,13 +41,16 @@ sleep" (the boundary) is fixed by the world box's walls in the solver (2026-12-1
 240 s; at 5000 the logic thread is unchanged (978 against 970 ms per s) because nothing has settled yet.
 
 Profiled again on 2026-12-26 (engine `64e1a160`, `balls-of-steel balls=10000,lighting=false`, 4 s after the load, i9-14900K and
-RTX 3070 Ti, Release with frame pointers): `checkEntityLocationInOctrees()` still takes 56 % of the logic thread, which is at 95 %
+RTX 3070 Ti, Release with frame pointers): `checkEntityLocationInPhysicsOctree()` still takes 56 % of the logic thread, which is at 95 %
 of a core. The cost is the search of the OLD sector, not the insertion: `OctreeSector::erase()` walks the whole subtree and asks the
 hash set of each sector. In that profile, 2313 samples are in this hash set erase for the physics octree, 295 for the rendering octree.
 
+The rendering octree is gone (2026-12-26, scenes doc 24): 10 to 12 % of a cycle less (run `2026-12-26-rtx-3070-ti-rendering-octree-removed`). What remains here is the physics
+octree alone.
+
 ## What remains
 
-- [ ] Count, per cycle, the entities re-filed (each octree) and why (moved node, physics-moved body, reshaped), with
+- [ ] Count, per cycle, the entities re-filed and why (moved node, physics-moved body), with
   10000 balls resting.
 - [ ] Then the owner decides: fewer re-files (sleep, a movement threshold, staying in a sector that still contains the
   body), a cheaper re-file (an entity that remembers its sector: the search disappears; or `update()`, which nothing uses there), or
@@ -58,7 +61,7 @@ hash set of each sector. In that profile, 2313 samples are in this hash set eras
 ## ⚠️ Traps
 
 - An entity entirely outside the root's bounds is refused by `insert()`; since 2026-12-18
-  `checkEntityLocationInOctrees()` keeps it in `m_physicsOctreeOverflow`, which the physics step gathers
+  `checkEntityLocationInPhysicsOctree()` keeps it in `m_physicsOctreeOverflow`, which the physics step gathers
   (`docs/subsystems/physics/06-critical-ground-and-boundary-conventions.md` § An entity put entirely outside the world
   box): a cheaper re-file must keep that answer (the `bool` of `updateOrInsert()`) and the overflow's upkeep.
 - `updateOrInsert()`'s comment explains why the former fast path was wrong (the root no longer holds every element).

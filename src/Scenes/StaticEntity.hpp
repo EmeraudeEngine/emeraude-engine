@@ -447,8 +447,8 @@ namespace EmEn::Scenes
 			{
 				/* ⚠️⚠️ THE VISUAL EXTENT DECIDES VISIBILITY — not the collision model, and never the
 				 * origin alone. `getWorldRenderBoundingBox()` is the union of what the components
-				 * actually draw; the rendering octree already places entities with it, and testing
-				 * anything else here throws that away one step later.
+				 * actually draw, and the box the draw table selects the entity on (DrawTable): testing
+				 * anything else here would contradict it.
 				 *
 				 * Symptom when this falls back to the point: an entity vanishes while it still
 				 * fills part of the screen. Observed on instanced vegetation — turning the camera

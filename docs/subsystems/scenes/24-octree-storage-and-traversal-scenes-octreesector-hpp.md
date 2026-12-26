@@ -87,45 +87,44 @@ Act into a reused vector before anything moves. The physics step reports a dupli
 > once, at its owning sector, against the inherited statics plus `forTouchedSector(aabb)` over the
 > sector's subtree (`Scene::accumulateStaticEntityCorrections()`).
 
-⚠️⚠️ **Since 2026-12-26 the render lists do not read the rendering octree any more**: every entity is selected in the draw table
-(scenes doc 30). The octree still files the nodes, and nothing queries it; `gatherRenderingCandidates()` and its stamp are gone. What
-follows is history for the lists; what it says of the filing and of the overflow still holds.
-**The render lists QUERIED the rendering octree from 2026-09-25** (owner: "use the octree"). ⚠️⚠️ **A scene is not drawn before its first state publication** (`Scene::hasPublishedStateForRendering()`, gated in `Core::renderingTask()`): the render thread's triple-buffer slot 0 is never written before it, so the first frame read every entity at the ORIGIN — `terrain` drew 817 745 LOD-0 tree instances, 55.7 G triangles, and hung the macOS/Windows GPUs (`docs/caution-points.md` § *NEVER-WRITTEN slot*). ⚠️⚠️ **Each gather DE-DUPLICATES** (`AbstractEntity::markCollectedByRenderingGather()`, a per-gather stamp): until 2026-10-02 `OctreeSector::expand()` kept a splitting sector's elements in the parent AND filed them in the children, so an entity sat in several sectors (fixed above; the stamp stays as a guard) — the first version drew every copy and hung the macOS and Windows GPUs on `terrain` (1.09 G triangles at the spawn instead of 40.6 M; `docs/caution-points.md` § *drew an entity once per sector copy*).
-`Scene::gatherRenderingCandidates(acceptsBox, candidates)` walks it with a box test and collects the
-entities the volume may see — a sector is an `AACuboid`, and every entity is owned by the deepest sector
-that FULLY contains its render box, so a missed sector is skipped with its subtree. The raster list uses the
-frustum (the view range for a cubemap), the RT list a sphere of `TLASDistance`, the shadow lists the caster
-volume (the light's range for a cubemap); the entity-level tests then run BEFORE its components are visited.
-Collected under `m_renderingOctreeAccess`, processed after it — an entity's component lock is never taken
-inside the octree's. Entities the octree cannot file (outside its bounds) live in `m_renderingOctreeOverflow`,
-always walked (the physics octree has the same contract since 2026-12-18: `m_physicsOctreeOverflow`, gathered by the
-physics step — `docs/subsystems/physics/06-critical-ground-and-boundary-conventions.md`); `rebuildRenderingOctree()` now transfers EVERY sector's elements (it transferred the root's,
-i.e. nearly nothing). Before, the lists walked every entity and component and tested the volume last:
-`terrain`'s 12 776 forest cells cost ~90 ms of CPU per frame (9 FPS for 32 ms of GPU), 22-23 ms after.
-`docs/caution-points.md` § *The render lists walked EVERY entity*.
-⚠️⚠️ **An entity leaves the octree ONLY through `SubNodeDeleting`** (or `removeStaticEntity()`), and the
-octree holds it by `shared_ptr`: a node removed without that notification is not freed, it stays DRAWN and
-TRACED for the rest of the session. `Node::destroyChild()` was a bare map erase and `destroyChildren()` never
-announced the descendants — a retired explosion sprite pushed `game-logic` from 54 to 202 ms per frame (fixed
-2026-09-26: every removal path now announces every node of the subtree, `trimTree()`'s teardown). Never remove a
-child from a node's map by any other route. `docs/caution-points.md` § *a node removed by `destroyChild()` stayed
-DRAWN and TRACED forever*.
+### The rendering octree is gone (2026-12-26)
+
+The scene keeps ONE octree, the physics one. From 2026-09-25 to 2026-12-26 the render lists queried a second one
+(`Scene::gatherRenderingCandidates()`), where every entity was filed by its render box; `docs/caution-points.md` tells what it
+gained over walking every entity, and its defects (an entity drawn once per sector copy, a node that stayed in its first sector, a
+removed node drawn forever). The draw table replaced it (scenes doc 30): nothing read the octree any more, and re-filing 10 000 moving
+balls in it cost 10 to 12 % of a logic cycle (run `2026-12-26-rtx-3070-ti-rendering-octree-removed`). Removed with it: `rebuildRenderingOctree()`, its overflow,
+`AbstractEntity::takeRenderBoxChange()`, `SceneOctreeOptions::renderingOctreeAutoExpandAt` / `renderingOctreeReserve`, and its half of
+`getSectorSystemStatistics()`.
+
+- `OctreeSector< element_t, false >` stays: it files an element by its visual extent, or its position. An application uses it for its
+  own elements (projet-alpha's `Act` files its actors in one).
+- ⚠️ **What selects for a frame goes in the draw table, never in an octree again**: a moving entity costs a row to copy there, against a
+  search and a filing here.
+
+⚠️ **A scene is not drawn before its first state publication** (`Scene::hasPublishedStateForRendering()`, gated in
+`Core::renderingTask()`): the render thread's triple-buffer slot 0 is never written before it, so the first frame read every entity at
+the ORIGIN — `terrain` drew 817 745 LOD-0 tree instances, 55.7 G triangles, and hung the macOS/Windows GPUs (`docs/caution-points.md`
+§ *NEVER-WRITTEN slot*).
+
+⚠️⚠️ **An entity leaves the physics octree ONLY through `SubNodeDeleting`** (or `removeStaticEntity()`), and the octree holds it by
+`shared_ptr`: a node removed without that notification is not freed, and it stays a body. `Node::destroyChild()` was a bare map erase and
+`destroyChildren()` never announced the descendants — a retired explosion sprite stayed drawn and traced, and pushed `game-logic` from 54
+to 202 ms per frame (fixed 2026-09-26: every removal path now announces every node of the subtree, `trimTree()`'s teardown). Never remove
+a child from a node's map by any other route. `docs/caution-points.md` § *a node removed by `destroyChild()` stayed DRAWN and TRACED
+forever*.
 ⚠️ Leaving the scene is not the end of an entity: the frame in progress may point into it (its particles emitters).
 `Scene::keepRemovedEntity()` holds it until that frame is over (scenes doc 30 § Who writes what).
 
-> [!CAUTION]
-> `StaticEntity::isVisibleTo()` tests the **collision model** AABB, or a bare point when there is
-> none. The `renderBoundingBox()` introduced for exactly this purpose is read by no culling path
-> yet — the render/collision split is only half wired.
-
 ### When the scene refiles an entity (2026-10-02)
-`Scene::checkEntityLocationInOctrees()` files an entity in the rendering and physics octrees. It runs on a content
-notification (any thread; `setCollisionModel()` notifies too, so a body enters the physics step at once), after the
-physics step for the bodies it moved, and in the logic cycle's node crawl for a node whose `processLogics()` reports a
-move OR whose world frame changed since its last logic-thread filing (`AbstractEntity::movedSinceFiled()` /
-`recordFiledFrame()`, position + upward + backward). The second test catches what a node's own `processLogics()`
-never reports: a child moved by its parent, a frame set by a component (a vehicle's wheels), an animated hierarchy,
-any non-collidable mover — before it, such a node stayed in its first sector and was culled with it.
+`Scene::checkEntityLocationInPhysicsOctree()` (`checkEntityLocationInOctrees()` until 2026-12-26) files an entity where its collision
+model is. It runs on a content notification (any thread; `setCollisionModel()` notifies too, so a body enters the physics step at
+once), after the physics step for the bodies it moved, and in the logic cycle's node crawl for a COLLIDABLE node whose
+`processLogics()` reports a move OR whose world frame changed since its last logic-thread filing (`AbstractEntity::movedSinceFiled()` /
+`recordFiledFrame()`, position + upward + backward). The second test catches what a node's own `processLogics()` never reports: a child
+moved by its parent, a frame set by a component, an animated hierarchy — before it, such a node stayed in its first sector.
+Until 2026-12-26 that second test asked for a RENDERABLE node: a collidable child that draws nothing, moved by its parent, was not
+re-filed. A node that does not collide is filed nowhere.
 Accepted on the three OS (engine `86a4fc38`, 2026-10-02): macOS M2 and Windows NVIDIA keep the car's four wheels
 visible to x -202 in citadel (before, they vanished once the car left its first sector), the physics bench is
 identical in full state, and 10 demos are clean (0 new `VUID-`).

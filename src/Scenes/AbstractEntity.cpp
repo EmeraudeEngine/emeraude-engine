@@ -630,7 +630,7 @@ namespace EmEn::Scenes
 			}
 		}
 
-		/* The same box (a component notified a volume that does not reach the union): nothing to publish nor to refile. */
+		/* The same box (a component notified a volume that does not reach the union): nothing to publish. */
 		if ( rebuilt.isValid() == m_renderBoundingBox.isValid() &&
 			(!rebuilt.isValid() || (rebuilt.minimum() == m_renderBoundingBox.minimum() && rebuilt.maximum() == m_renderBoundingBox.maximum())) )
 		{
@@ -638,10 +638,8 @@ namespace EmEn::Scenes
 		}
 
 		m_renderBoundingBox = rebuilt;
-		/* The render box is rebuilt: the extent published from it is computed again (publishRenderExtent()), and the
-		 * scene files the entity again in its rendering octree (takeRenderBoxChange()). */
+		/* The render box is rebuilt: the extent published from it is computed again (publishRenderExtent()). */
 		++m_renderBoxGeneration;
-		m_renderBoxReshaped = true;
 	}
 
 	void

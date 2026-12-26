@@ -52,7 +52,6 @@
 #include <thread>
 #include <type_traits>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -209,13 +208,10 @@ namespace EmEn::Scenes
 	/**
 	 * @brief Configuration options for scene octree initialization.
 	 *
-	 * Controls the behavior of the dual octree system used for spatial partitioning.
-	 * The rendering octree files the nodes that draw something (the render lists do not read it: DrawTable), while the
-	 * physics octree is used for collision detection broad-phase.
+	 * The scene keeps one octree, for the broad phase of the collision detection. What a render list draws is selected
+	 * in a table, not in an octree (DrawTable).
 	 *
-	 * Default values are tuned for typical game scenes:
-	 * - Rendering octree: larger sectors (256 entities)
-	 * - Physics octree: smaller sectors (32 entities) for precise collision detection
+	 * The default values are tuned for typical game scenes: small sectors (32 entities), for a precise detection.
 	 *
 	 * @see Scene::Scene() Constructor accepts these options.
 	 * @see OctreeSector For the underlying spatial structure.
@@ -223,25 +219,6 @@ namespace EmEn::Scenes
 	 */
 	struct EMEN_API SceneOctreeOptions
 	{
-		/**
-		 * @brief Maximum entities per rendering octree sector before subdivision.
-		 *
-		 * When a sector contains more than this many renderable entities,
-		 * it automatically subdivides into 8 child sectors.
-		 * Higher values reduce octree depth.
-		 * Default: 256.
-		 */
-		size_t renderingOctreeAutoExpandAt{256};
-
-		/**
-		 * @brief Pre-allocate subdivision levels for rendering octree.
-		 *
-		 * Setting this > 0 pre-creates the octree hierarchy at initialization,
-		 * avoiding runtime allocations when entities are first added.
-		 * Default: 0 (no pre-allocation, octree grows on demand).
-		 */
-		size_t renderingOctreeReserve{0};
-
 		/**
 		 * @brief Maximum entities per physics octree sector before subdivision.
 		 *
@@ -343,9 +320,9 @@ namespace EmEn::Scenes
 	 * - Both entity types support Components (Visual, Light, Camera, SoundEmitter, etc.)
 	 *
 	 * **Spatial Optimization:**
-	 * - Dual Octree system: one for rendering (frustum culling), one for physics (collision broad-phase)
-	 * - Configurable octree subdivision via SceneOctreeOptions
-	 * - Automatic entity placement and updates in octrees
+	 * - A table of what the entities draw, where every render list selects (DrawTable)
+	 * - An octree for physics (collision broad-phase), its subdivision configurable via SceneOctreeOptions
+	 * - Automatic entity placement and updates in both
 	 *
 	 * **Rendering Pipeline:**
 	 * - Multiple render targets: Views (final output), Textures (RTT), ShadowMaps
@@ -364,7 +341,7 @@ namespace EmEn::Scenes
 	 * - Automatic primary device assignment
 	 *
 	 * **Thread Safety:**
-	 * - Mutex protection for octrees, entity lists, and render targets
+	 * - Mutex protection for the physics octree, entity lists, and render targets
 	 * - Atomic render state index for lock-free state publishing
 	 *
 	 * @note Uses the Observer pattern to react to Node/StaticEntity/Component changes.
@@ -400,7 +377,7 @@ namespace EmEn::Scenes
 			 * Creates the scene infrastructure including:
 			 * - Root node for the hierarchical entity tree
 			 * - AVConsole manager for camera/microphone-to-device routing
-			 * - Dual octree system (rendering + physics) based on boundary
+			 * - Physics octree based on boundary
 			 * - Optional background, terrain (Ground), and water (SeaLevel)
 			 *
 			 * The scene starts in a non-initialized state and must be enabled
@@ -462,7 +439,7 @@ namespace EmEn::Scenes
 			 *
 			 * Cleanup order:
 			 * 1. Scene setup data (effects, physics solver)
-			 * 2. Octrees and fast-access structures
+			 * 2. Physics octree and fast-access structures
 			 * 3. Managers (AVConsole, LightSet)
 			 * 4. Content (background, ground, seaLevel)
 			 * 5. Entities (static entities, node tree)
@@ -516,7 +493,7 @@ namespace EmEn::Scenes
 			 *    thread is the only writer of a controlled node (AbstractNodeController)
 			 * 3. Processes StaticEntity logic (components, animations)
 			 * 4. Processes Node tree logic via NodeCrawler traversal
-			 * 5. Updates entity positions in octrees
+			 * 5. Updates entity positions in the physics octree
 			 * 6. Run physics collision detection via octree broad-phase
 			 * 7. Handles scene boundary clipping
 			 * 8. Runs the physics step (SoftStepSolver): integrates the collidable bodies, resolves the contacts
@@ -565,11 +542,10 @@ namespace EmEn::Scenes
 			void publishStateForRendering () noexcept;
 
 			/**
-			 * @brief Sets the scene boundary and rebuilds octrees.
+			 * @brief Sets the scene boundary and rebuilds the physics octree.
 			 *
-			 * Changes the half-size of the cubic scene volume. Both rendering
-			 * and physics octrees are rebuilt to accommodate the new size,
-			 * preserving all existing entities.
+			 * Changes the half-size of the cubic scene volume. The physics octree
+			 * is rebuilt to accommodate the new size, preserving all existing entities.
 			 *
 			 * @param boundary New half-size in meters (absolute value used).
 			 *
@@ -582,8 +558,6 @@ namespace EmEn::Scenes
 			setBoundary (float boundary) noexcept
 			{
 				m_boundary = std::abs(boundary);
-
-				this->rebuildRenderingOctree(true);
 
 				this->rebuildPhysicsOctree(true);
 
@@ -2711,24 +2685,8 @@ namespace EmEn::Scenes
 
 			/* ============================================================
 			 * [CONCEPT: PHYSICS]
-			 * Octrees and spatial partitioning.
+			 * Octree and spatial partitioning.
 			 * ============================================================ */
-
-			/**
-			 * @brief Rebuilds the rendering octree with new boundary.
-			 *
-			 * Creates a new octree with the current boundary size and optionally
-			 * transfers all existing entities to the new structure.
-			 *
-			 * @param keepElements True to preserve entities, false to clear.
-			 * @return True on success, false if boundary is invalid (<=0).
-			 *
-			 * @note Thread-safe via mutex protection.
-			 *
-			 * @see rebuildPhysicsOctree() For physics octree.
-			 * @see setBoundary() Triggers automatic rebuild.
-			 */
-			bool rebuildRenderingOctree (bool keepElements = true) noexcept;
 
 			/**
 			 * @brief Rebuilds the physics octree with new boundary.
@@ -2741,18 +2699,16 @@ namespace EmEn::Scenes
 			 *
 			 * @note Thread-safe via mutex protection.
 			 *
-			 * @see rebuildRenderingOctree() For rendering octree.
 			 * @see setBoundary() Triggers automatic rebuild.
 			 */
 			bool rebuildPhysicsOctree (bool keepElements = true) noexcept;
 
 			/**
-			 * @brief Returns detailed octree sector statistics as a formatted string.
+			 * @brief Returns detailed physics octree sector statistics as a formatted string.
 			 *
-			 * Includes sector counts for both rendering and physics octrees,
-			 * and optionally the full sector hierarchy.
+			 * Includes the depth and the sector count, and optionally the name of every filed entity.
 			 *
-			 * @param showTree True to include octree visualization.
+			 * @param showTree True to list the filed entities.
 			 * @return Formatted statistics string.
 			 *
 			 * @note Debug utility for scene analysis.
@@ -3197,16 +3153,11 @@ namespace EmEn::Scenes
 			bool fileSeaLightTextures () noexcept;
 
 			/**
-			 * @brief Builds the scene octrees.
+			 * @brief Builds the physics octree of the scene.
 			 * @param octreeOptions A reference to an octree options struct.
 			 * @return bool
 			 */
-			bool buildOctrees (const SceneOctreeOptions & octreeOptions) noexcept;
-
-			/**
-			 * @brief Destroys the scene octrees.
-			 */
-			void destroyOctrees () noexcept;
+			bool buildPhysicsOctree (const SceneOctreeOptions & octreeOptions) noexcept;
 
 			/**
 			 * @brief Suspends all entities and ambience when scene is disabled.
@@ -3273,10 +3224,11 @@ namespace EmEn::Scenes
 			 * ============================================================ */
 
 			/**
-			 * @brief Checks the entity location inside all octrees.
+			 * @brief Files the entity in the physics octree where its collision model is now. Does nothing for an entity
+			 * that does not collide.
 			 * @param entity A reference to an entity smart pointer.
 			 */
-			void checkEntityLocationInOctrees (const std::shared_ptr< AbstractEntity > & entity) const noexcept;
+			void checkEntityLocationInPhysicsOctree (const std::shared_ptr< AbstractEntity > & entity) const noexcept;
 
 			/**
 			 * @brief Reacts to an entity's content notification (components, collision state): erases it
@@ -3610,7 +3562,7 @@ namespace EmEn::Scenes
 			 * grounded state, and the world boundaries' hard clip and bounce.
 			 *
 			 * @param movedEntities The entities the step moved (cleared first), for the caller to relocate in the
-			 * octrees once the physics octree lock is released.
+			 * octree once the physics octree lock is released.
 			 * @param impacts The impacts of the step (cleared first), in manifold order, for the caller to emit
 			 * (`MovableTrait::onCollision()`) once the lock is released: a handler may create or remove entities.
 			 */
@@ -3808,12 +3760,6 @@ namespace EmEn::Scenes
 			 * Spatial partitioning and caches.
 			 * ============================================================ */
 
-			/** @brief Octree of the nodes that draw something. No render list reads it (m_drawTable). @note Uses shared_ptr due to
-			 * enable_shared_from_this. */
-			std::shared_ptr< OctreeSector< AbstractEntity, false > > m_renderingOctree EMEN_GUARDED_BY(m_renderingOctreeAccess);
-			/** @brief The renderable entities the rendering octree could not file (outside its bounds). Guarded by
-			 * m_renderingOctreeAccess. */
-			mutable std::unordered_set< std::shared_ptr< AbstractEntity > > m_renderingOctreeOverflow EMEN_GUARDED_BY(m_renderingOctreeAccess);
 			/** @brief What the entities draw: the render lists select them there, and read no entity. */
 			DrawTable m_drawTable;
 			/** @brief The entities removed while a frame is in progress: it may point into them (keepRemovedEntity()). */
@@ -3910,7 +3856,7 @@ namespace EmEn::Scenes
 			mutable std::vector< uint8_t > m_physicsSectorStatic;
 			/** @brief The last position of each kinematic body (creation number → position), for its velocity. */
 			mutable std::unordered_map< uint64_t, Base::Math::Vector< 3, float > > m_kinematicLastPositions;
-			/** @brief The entities the last physics step moved (relocated in the octrees after it). */
+			/** @brief The entities the last physics step moved (relocated in the octree after it). */
 			std::vector< std::shared_ptr< AbstractEntity > > m_physicsMovedEntities;
 			/** @brief The impacts of the last physics step (emitted after it, outside the physics octree lock). */
 			std::vector< PhysicsImpact > m_physicsImpacts;
@@ -3996,8 +3942,6 @@ namespace EmEn::Scenes
 			mutable Base::Mutex m_staticEntitiesAccess;
 			/** @brief Mutex protecting the requests of static entities. Taken last: nothing is called while it is held. */
 			mutable Base::Mutex m_requestedStaticEntitiesAccess;
-			/** @brief Mutex protecting rendering octree. */
-			mutable Base::Mutex m_renderingOctreeAccess;
 			/** @brief Mutex protecting the removed entities. Taken last: nothing is called while it is held. */
 			mutable Base::Mutex m_removedEntitiesAccess;
 			/** @brief Mutex protecting physics octree. */

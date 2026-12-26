@@ -3571,8 +3571,8 @@ node, locked its components (`forEachComponent`), tested each visual — and onl
 cascade receivers. The scene's rendering octree was maintained on every move and content change, and queried by
 nothing.
 
-⚠️ Since 2026-12-26 the lists do not read the octree any more: every entity is selected in the draw table
-(`docs/subsystems/scenes/30-draw-table.md`). The rest of this section is history.
+⚠️ Since 2026-12-26 every entity is selected in the draw table (`docs/subsystems/scenes/30-draw-table.md`), and the rendering
+octree is gone. The rest of this section, and the next one, are history.
 
 **Fix (owner: "use the octree"):** `Scene::gatherRenderingCandidates()` walks the rendering octree with the
 volume's box test — every entity is owned by the deepest sector that FULLY contains its render box, so a missed
@@ -3658,7 +3658,9 @@ node that does not collide.
 
 **Fix (owner, 2026-10-02):** the node crawl also refiles a renderable node whose WORLD frame changed since its last
 logic-thread filing (`movedSinceFiled()`, recorded by `recordFiledFrame()` in the crawl and after the physics step, so
-a body the step moved is not refiled twice) — `docs/subsystems/scenes/24-…` § When the scene refiles. Measured: the
+a body the step moved is not refiled twice) — `docs/subsystems/scenes/24-…` § When the scene refiles. (Since
+2026-12-26 there is no rendering octree: the draw table takes every node's box at each publication, and that test serves the
+physics octree alone.) Measured: the
 owner's route, wheels drawn all along; the bench full-state identical (48); balls-of-steel's logic 7.10 ms (median of
 5; 7.12-7.35 before); 7 demos clean.
 
@@ -3692,10 +3694,10 @@ now compares the full recorded state (orientation, velocities, pause), each quan
 symbol for `./libEmeraude.so.1`): the logic thread waited on a `pthread_mutex_t` whose `__owner` (the int at offset
 8) was ITS OWN TID. The chain: `Scene::resolveCollisions()` holds `m_physicsOctreeAccess` → the character controller
 block saw a model that was not its capsule and called `setCollisionModel()` → since the BenchSpinner fix above that
-calls `onContentModified()` → `Scene::onEntityContentModified()` → `checkEntityLocationInOctrees()` → the same
+calls `onContentModified()` → `Scene::onEntityContentModified()` → `checkEntityLocationInPhysicsOctree()` → the same
 non-recursive mutex. The paladin's model was not its capsule because `Paladin::die()` WITHDRAWS it
 (`setCollisionModel(nullptr)`: a corpse must not stay a man-high invisible wall) — and nothing respected that: the
-entity stayed filed in the physics octree with no shape (`checkEntityLocationInOctrees()` returns early on a null
+entity stayed filed in the physics octree with no shape (`checkEntityLocationInPhysicsOctree()` returns early on a null
 model, it never erases), and the controller block stood a capsule up again on the next step.
 
 **Fix (owner's choices, 2026-10-07):**
@@ -4671,7 +4673,8 @@ choose its inputs (`isAdvancedRendering()`, the push-constant block of
 >
 > Harmless while the render lists walked the node tree. **Since 2026-09-25 the render lists and the
 > TLAS are built from the rendering octree** (`gatherRenderingCandidates()`), so an orphan is drawn
-> AND traced.
+> AND traced. (Until 2026-12-26: the draw table takes what the node tree publishes, and an orphan is in no list. It
+> would still stay in the physics octree, and its components in their registries.)
 
 **Symptom (owner-reported, `game-logic`):** "everything becomes extremely slow once I press X", plus
 "two bright dots stay where the explosion happened". `Actor::Explosion` retires its fireball with
@@ -4702,7 +4705,7 @@ hierarchy stayed drawn under the next subject; the console `destroyNode()`.
 **Fix (owner decision: ONE contract, in `Node`):** `destroyChild()` runs the `trimTree()` teardown —
 `SubNodeDeleting(child)` → `child->destroyTree()` → erase → `SubNodeDeleted(this)` — and
 `destroyChildren()` announces EVERY child with `SubNodeDeleting` before tearing it down, so every
-descendant, at any depth, leaves both octrees. The notification reaches the scene through each
+descendant, at any depth, leaves both octrees (the physics one alone since 2026-12-26). The notification reaches the scene through each
 ancestor's forwarding (`Node::onUnhandledNotification()`), which only relays a node still present in
 its parent's children map: announce and tear down FIRST, clear the map LAST. No new lock order:
 `trimTree()` already reached the same scene handler under `m_sceneNodesAccess`.
@@ -4909,9 +4912,9 @@ was rebuilt by `updateEntityProperties()` alone — `ComponentBoundariesModified
 collision shape, which the culling reads only for an entity without a render box. A beam whose
 points moved (a reused laser trace) was drawn only while the box of its first shape was in view.
 The notification now also rebuilds the render box (`refreshRenderBoundaries()`: the cheap subset,
-nothing published nor refiled when the box is the same) and the scene files the entity again in
-its rendering octree (`takeRenderBoxChange()`, both entity loops of `Scene::processLogics()`): the
-octree is asked BEFORE an entity's extent is tested, so the sector of the old box culled it too.
+nothing published nor refiled when the box is the same) and the scene filed the entity again in
+its rendering octree, whose sector of the old box culled it too (since 2026-12-26 there is none: the next
+publication carries the new box to the draw table).
 Rule: **a component whose drawn shape changes notifies `ComponentBoundariesModified`, and the
 entity answers for BOTH volumes.**
 
@@ -5040,12 +5043,12 @@ the actor itself: the warning never came from the `Act` actor octree, whose add/
 found their element (measured by instrumentation before touching anything).
 
 **Cause:** `Scene::onNotification(SubNodeDeleting)` and `Scene::removeStaticEntity()` erased the
-dying entity from the PHYSICS octree unconditionally, while `checkEntityLocationInOctrees()` only
+dying entity from the PHYSICS octree unconditionally, while `checkEntityLocationInPhysicsOctree()` only
 inserts an entity there when it is collidable WITH a collision model and a valid AABB. An explosion
 or a fire has no collision model — never inserted, hence "not part of the octree" at removal.
 `OctreeSector::erase()` warns by default when the root finds nothing.
 
-**Fix:** both removal paths erase from BOTH octrees unconditionally (a membership predicate can have
+**Fix:** both removal paths erase from the octrees unconditionally — the physics one alone since 2026-12-26 — (a membership predicate can have
 changed since insertion, and a stale membership keeps the entity alive through the octree's
 `shared_ptr`) and pass `warnWhenMissing = false`: absence is legitimate there. The warning stays
 where the caller asserts membership (`Act::removeActor()`).
@@ -7731,11 +7734,11 @@ one `SIGTERM` not served; after, 150 commands of 150 answered in 10 launches, th
 (`docs/rundb/2026-12-26-apple-m6-saturated-logic-thread-lock.md`). On Windows the application never stayed stuck, but one command
 per launch waited 0.46 to 1.40 s; after the fix, 0.27 s at worst (`docs/rundb/2026-12-26-rtx-3500-ada-saturated-logic-thread-lock.md`).
 ⚠️ An IDLE machine is the worst case, a busy one hides the defect (nothing over 4.9 s with four instances at once).
+⚠️ A faster simulation hides the defect too, it does not fix it (item `octree-refiling-saturates-the-logic-thread`).
+⚠️ To measure it: give each command a limit, end the instance by its PID and wait for its exit; an instance left behind spoils the next launch.
 ⚠️ A thread that releases a mutex and takes it again in a loop, without a wait between the two, shuts every other thread out of it. Ask
 the question for each new loop.
 
-⚠️ A faster simulation hides the defect too, it does not fix it (item `octree-refiling-saturates-the-logic-thread`).
-⚠️ To measure it: give each command a limit, end the instance by its PID and wait for its exit; an instance left behind spoils the next launch.
 ### macOS coalesces every non-real-time timed wait by 5 to 8 ms: the logic loop ran at 44 cycles/s (Oct 2026)
 
 `Core::logicsTask()` slept `sleep_for(period - work)`: every overshoot added to the cycle. On the Mac mini M6 (macOS 27),

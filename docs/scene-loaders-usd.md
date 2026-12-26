@@ -358,7 +358,7 @@ element-by-element route is the one that works.
 **The design the data forces.** A 40 km² forest must never become one
 `Multiple` holding every transform. The engine already owns the right structure:
 
-- `Scenes/OctreeSector` culls ENTITIES by frustum. Splitting a PointInstancer's transforms into
+- `Scenes/DrawTable` culls ENTITIES by frustum (an octree did until 2026-12-26). Splitting a PointInstancer's transforms into
   spatial buckets — one `Component::MultipleVisuals` per cell, each with its own bounding box —
   makes whole cells disappear from the batch without a single new culling system.
 - `Component::MultipleVisuals` is exactly the shape a PointInstancer has: one prototype, N
@@ -654,7 +654,7 @@ Each milestone compiles and is verifiable on its own.
 6. **PointInstancer** ✅ **DONE (2026-08-09)** — root cause of the missing prims found and
    fixed upstream (§ 4.5), `InstanceSetDescriptor` contract (§ 5.3), translation into
    spatial cells (§ 4.6). Vegetation verified on screen on one element. **No culling** beyond
-   what the octree already does per cell. REMAINS: the full stage needs every element
+   what the render lists already do per cell. REMAINS: the full stage needs every element
    composed separately (~23 min, 8.67 M instances), and `PI_Pyramid_GrassB` resolves to 0 mesh.
 7. **Sky and camera** — equirect → cubemap, photometric mapping of `DomeLight` and `Camera`.
 8. **`JungleRuins` demo** in projet-alpha, with its `--demo-options` and CC-BY attribution.

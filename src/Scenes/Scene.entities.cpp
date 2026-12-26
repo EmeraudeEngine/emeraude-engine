@@ -43,7 +43,6 @@
 #include <string>
 #include <thread>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -392,13 +391,12 @@ namespace EmEn::Scenes
 
 		this->forget(staticEntity.get());
 
-		/* An entity is in the physics octree only if checkEntityLocationInOctrees() put it there — collidable WITH a
+		/* An entity is in the physics octree only if checkEntityLocationInPhysicsOctree() put it there — collidable WITH a
 		 * collision model and a valid AABB — and those predicates may have changed since. So: erase unconditionally
 		 * (a stale membership would keep the entity alive through the octree's shared_ptr), and
 		 * WITHOUT the "not part of the octree" warning, which is only meaningful for a caller that
 		 * asserts membership. ⚠️ The unconditional physics erase used to warn on every entity that
-		 * never had a collision model — every explosion and fire of game-logic.
-		 * NOTE: A static entity is never in the rendering octree: it is in the draw table, which it leaves below. */
+		 * never had a collision model — every explosion and fire of game-logic. */
 		{
 			const Base::MutexLock lock{m_physicsOctreeAccess};
 
@@ -596,28 +594,8 @@ namespace EmEn::Scenes
 	}
 
 	void
-	Scene::checkEntityLocationInOctrees (const std::shared_ptr< AbstractEntity > & entity) const noexcept
+	Scene::checkEntityLocationInPhysicsOctree (const std::shared_ptr< AbstractEntity > & entity) const noexcept
 	{
-		/* Check the entity in the rendering octree, the nodes only. NOTE: The render lists do not read it: they select every
-		 * entity in the draw table (DrawTable). */
-		if ( entity->isRenderable() && entity->classUID() != StaticEntity::getClassUID() )
-		{
-			const Base::MutexLock lockGuard{m_renderingOctreeAccess};
-
-			/* An entity outside the octree's bounds waits in the overflow. */
-			if ( m_renderingOctree != nullptr )
-			{
-				if ( m_renderingOctree->updateOrInsert(entity) )
-				{
-					m_renderingOctreeOverflow.erase(entity);
-				}
-				else
-				{
-					m_renderingOctreeOverflow.insert(entity);
-				}
-			}
-		}
-
 		/* Check the entity in the physics octree. */
 		if ( entity->isCollidable() )
 		{
@@ -682,7 +660,7 @@ namespace EmEn::Scenes
 		/* An entity made non-collidable (AbstractEntity::setCollidable(false), or components that no
 		 * longer declare a mass) leaves the physics octree: the collision pass does not re-check the
 		 * flag per pair, so it would keep colliding. Done HERE, on the rare content notification,
-		 * and not in checkEntityLocationInOctrees(), which runs on every frame for every moving
+		 * and not in checkEntityLocationInPhysicsOctree(), which runs on every frame for every moving
 		 * node: erase() walks the whole tree (an expanded root holds no element to test first).
 		 * Only an entity with a collision model can have been inserted — or one that HAD one: a withdrawn
 		 * model (setCollisionModel(nullptr), a corpse) leaves too, else it stayed filed with no shape and its
@@ -698,7 +676,7 @@ namespace EmEn::Scenes
 			}
 		}
 
-		this->checkEntityLocationInOctrees(entity);
+		this->checkEntityLocationInPhysicsOctree(entity);
 	}
 
 	bool
@@ -731,19 +709,9 @@ namespace EmEn::Scenes
 				}
 
 				/* Same contract as removeStaticEntity(): membership is decided by
-				 * checkEntityLocationInOctrees() and may have changed since, so erase from both
-				 * octrees, silently — absence is legitimate (an explosion or a fire never had a
-				 * collision model, and was never in the physics octree). */
-				{
-					const Base::MutexLock lock{m_renderingOctreeAccess};
-
-					if ( m_renderingOctree != nullptr )
-					{
-						m_renderingOctree->erase(node, false);
-						m_renderingOctreeOverflow.erase(node);
-					}
-				}
-
+				 * checkEntityLocationInPhysicsOctree() and may have changed since, so erase anyway,
+				 * silently — absence is legitimate (an explosion or a fire never had a collision
+				 * model, and was never in the octree). */
 				{
 					const Base::MutexLock lock{m_physicsOctreeAccess};
 

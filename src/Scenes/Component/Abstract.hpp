@@ -330,7 +330,7 @@ namespace EmEn::Scenes::Component
 			 * @details Clear it on anything that DRAWS without being part of the object: every
 			 * visual debug helper. Such an overlay is DEBUG LOGIC — it must never move an
 			 * engine-level measurement of the content it only describes. It gates BOTH extents:
-			 * the RENDER one (culling, rendering octree) and the PHYSICS one (collision model).
+			 * the RENDER one (culling) and the PHYSICS one (collision model).
 			 *
 			 * @note ⚠️ A cleared component can therefore be culled slightly before its entity's
 			 * content would be. That is deliberate and harmless: an overlay is co-located with the
@@ -380,12 +380,12 @@ namespace EmEn::Scenes::Component
 			 * @brief Returns the local RENDER bounding box of this component.
 			 *
 			 * @note This is the VISUAL extent — everything this component actually draws — and it
-			 * is what frustum culling and the rendering octree must use. It is the PRIMARY of the
+			 * is what frustum culling must use. It is the PRIMARY of the
 			 * two: the collision extent follows it by default, not the other way round. A
 			 * component that draws nothing leaves it null and overrides the collision side only.
 			 *
 			 * @note ⚠️ Rendering used to be placed by the COLLISION model, which meant a renderable
-			 * with no collider entered the octree as a POINT and was culled as such. Any component
+			 * with no collider was a POINT, and was culled as such. Any component
 			 * that draws must answer this honestly, or it will disappear from the screen while
 			 * being perfectly inside the frustum.
 			 *

@@ -32,6 +32,7 @@
 #include <iterator>
 #include <ranges>
 #include <sstream>
+#include <unordered_set>
 
 /* Local inclusions. */
 #include "AnyValue.hpp"
@@ -152,7 +153,7 @@ namespace EmEn::Scenes
 		 * band at the end of cascade c, so the caster list of c + 1 must cover the band too. */
 		m_cascadeBlendRatio = std::clamp(settings.getOrSetDefault< float >(GraphicsShadowMappingCascadeBlendRatioKey, DefaultGraphicsShadowMappingCascadeBlendRatio), 0.0F, 0.5F);
 
-		this->buildOctrees(octreeOptions);
+		this->buildPhysicsOctree(octreeOptions);
 	}
 
 	Scene::~Scene ()
@@ -200,12 +201,9 @@ namespace EmEn::Scenes
 				visual.reset();
 			}
 
-			/* NOTE: Releasing octrees provoked by the smart-pointer reset. */
-			//this->destroyOctrees();
+			/* NOTE: Without its lock: what this releases may notify, and nothing else reaches the scene any more. */
 			m_physicsOctree = nullptr;
 			m_physicsOctreeOverflow.clear();
-			m_renderingOctree = nullptr;
-			m_renderingOctreeOverflow.clear();
 		}
 
 		/* From 'Managers deeply linked to the scene content' */
@@ -516,14 +514,10 @@ namespace EmEn::Scenes
 
 			for ( const auto & staticEntity : m_activeStaticEntities )
 			{
-				/* Refiled when it reports a move, and when what it draws changed its box without one (a beam or a path
-				 * whose points moved): else it stays in the sector of its first box. */
-				const auto moved = staticEntity->runLogicCycle(*this, engineCycle);
-				const auto reshaped = staticEntity->takeRenderBoxChange();
-
-				if ( moved || reshaped )
+				/* Refiled in the physics octree when it reports a move. */
+				if ( staticEntity->runLogicCycle(*this, engineCycle) )
 				{
-					this->checkEntityLocationInOctrees(staticEntity);
+					this->checkEntityLocationInPhysicsOctree(staticEntity);
 				}
 			}
 		}
@@ -538,16 +532,15 @@ namespace EmEn::Scenes
 			{
 				const auto & currentNode = crawler.currentNode();
 
-				/* A node is refiled when it reports its move, but also when its WORLD frame changed without one: a
-				 * parent moved it, a component set its frame, an animation, or it does not collide (its processLogics()
-				 * never reports) — and when what it draws changed its BOX without moving it: a beam or a path whose
-				 * points moved, a skinned pose (takeRenderBoxChange()). Otherwise it stays in its first sector. */
+				/* A node is refiled in the physics octree when it reports its move, but also when its WORLD frame changed
+				 * without one: a parent moved it, a component set its frame, an animation. Otherwise it stays in its
+				 * first sector. A node that does not collide is in no octree: the render lists select it in the draw
+				 * table (DrawTable). */
 				const auto moved = currentNode->processLogics(*this, engineCycle);
-				const auto reshaped = currentNode->takeRenderBoxChange();
 
-				if ( moved || reshaped || (currentNode->isRenderable() && currentNode->movedSinceFiled(currentNode->getWorldCoordinates())) )
+				if ( currentNode->isCollidable() && (moved || currentNode->movedSinceFiled(currentNode->getWorldCoordinates())) )
 				{
-					this->checkEntityLocationInOctrees(currentNode);
+					this->checkEntityLocationInPhysicsOctree(currentNode);
 					currentNode->recordFiledFrame(currentNode->getWorldCoordinates());
 				}
 			}
@@ -580,10 +573,10 @@ namespace EmEn::Scenes
 
 			m_physicsDeferredContent.clear();
 
-			/* Relocated in the octrees once the step released the physics octree lock. */
+			/* Relocated in the octree once the step released the physics octree lock. */
 			for ( const auto & entity : m_physicsMovedEntities )
 			{
-				this->checkEntityLocationInOctrees(entity);
+				this->checkEntityLocationInPhysicsOctree(entity);
 				entity->recordFiledFrame(entity->getWorldCoordinates());
 			}
 
@@ -663,61 +656,6 @@ namespace EmEn::Scenes
 	}
 
 	bool
-	Scene::rebuildRenderingOctree (bool keepElements) noexcept
-	{
-		const Base::MutexLock lock{m_renderingOctreeAccess};
-
-		if ( m_boundary <= 0.0F )
-		{
-			Tracer::error(ClassId, "The scene boundary is null ! Unable to rebuild an octree !");
-
-			return false;
-		}
-
-		/* Allocate a new octree. */
-		const auto newOctree = std::make_shared< OctreeSector< AbstractEntity, false > >(
-			Vector< 3, float >{m_boundary, m_boundary, m_boundary},
-			Vector< 3, float >{-m_boundary, -m_boundary, -m_boundary},
-			m_renderingOctree->maxElementPerSector(),
-			m_renderingOctree->autoCollapseEnabled()
-		);
-
-		/* Transfer all elements from the previous octree to the new one.
-		 * ⚠️ EVERY sector's own elements, not the root's: an element lives in the deepest sector that contains it,
-		 * so the root owns only what straddles its first split — this transferred almost nothing, and the render
-		 * lists that query the octree would have lost every entity. What the new bounds cannot file joins the
-		 * overflow, which the render lists always walk. */
-		std::vector< std::shared_ptr< AbstractEntity > > elements;
-
-		if ( keepElements )
-		{
-			m_renderingOctree->forEachElement([&elements] (const std::shared_ptr< AbstractEntity > & element) {
-				elements.emplace_back(element);
-			});
-
-			for ( const auto & element : m_renderingOctreeOverflow )
-			{
-				elements.emplace_back(element);
-			}
-		}
-
-		m_renderingOctreeOverflow.clear();
-
-		for ( const auto & element : elements )
-		{
-			if ( element->isRenderable() && !newOctree->insert(element) )
-			{
-				m_renderingOctreeOverflow.insert(element);
-			}
-		}
-
-		m_renderingOctree = nullptr;
-		m_renderingOctree = newOctree;
-
-		return true;
-	}
-
-	bool
 	Scene::rebuildPhysicsOctree (bool keepElements) noexcept
 	{
 		const Base::MutexLock lock{m_physicsOctreeAccess};
@@ -739,7 +677,7 @@ namespace EmEn::Scenes
 
 		/* Transfer all elements from the previous octree to the new one: EVERY sector's own elements, not the root's
 		 * (an element lives in the deepest sector that contains it; the root owns only what straddles its first split,
-		 * and this transferred almost nothing — the same defect the rendering octree's rebuild had). */
+		 * and this transferred almost nothing). */
 		std::vector< std::shared_ptr< AbstractEntity > > elements;
 
 		if ( keepElements )
@@ -775,28 +713,6 @@ namespace EmEn::Scenes
 	Scene::getSectorSystemStatistics (bool showTree) const noexcept
 	{
 		std::stringstream output;
-
-		const Base::MutexLock renderingLock{m_renderingOctreeAccess};
-
-		if ( m_renderingOctree == nullptr )
-		{
-			output << "No rendering octree enabled !" "\n";
-		}
-		else
-		{
-			output <<
-				"Rendering octree :" "\n"
-				"Sector depth: " << m_renderingOctree->getDepth() << "\n"
-				"Sector count: " << m_renderingOctree->getSectorCount() << "\n"
-				"Root element count: " << m_renderingOctree->elements().size() << '\n';
-
-			if ( showTree )
-			{
-				m_renderingOctree->forEachElement([&output] (const std::shared_ptr< AbstractEntity > & element) {
-					output << "\t" "- " << element->name() << "\n";
-				});
-			}
-		}
 
 		const Base::MutexLock physicsLock{m_physicsOctreeAccess};
 
@@ -1359,36 +1275,13 @@ namespace EmEn::Scenes
 	}
 
 	bool
-	Scene::buildOctrees (const SceneOctreeOptions & octreeOptions) noexcept
+	Scene::buildPhysicsOctree (const SceneOctreeOptions & octreeOptions) noexcept
 	{
 		if ( m_boundary <= 0.0F )
 		{
 			Tracer::error(ClassId, "The scene boundary is null ! Unable to create an octree root sector !");
 
 			return false;
-		}
-
-		{
-			const Base::MutexLock lock{m_renderingOctreeAccess};
-
-			if ( m_renderingOctree == nullptr )
-			{
-				m_renderingOctree = std::make_shared< OctreeSector< AbstractEntity, false > >(
-					Vector< 3, float >{m_boundary, m_boundary, m_boundary},
-					Vector< 3, float >{-m_boundary, -m_boundary, -m_boundary},
-					octreeOptions.renderingOctreeAutoExpandAt,
-					false
-				);
-
-				if ( octreeOptions.renderingOctreeReserve > 0 )
-				{
-					m_renderingOctree->reserve(octreeOptions.renderingOctreeReserve);
-				}
-			}
-			else
-			{
-				TraceWarning{ClassId} << "The rendering octree already exists !";
-			}
 		}
 
 		{
@@ -1415,26 +1308,5 @@ namespace EmEn::Scenes
 		}
 
 		return true;
-	}
-
-	void
-	Scene::destroyOctrees () noexcept
-	{
-		{
-			const Base::MutexLock lock{m_renderingOctreeAccess};
-
-			if ( m_renderingOctree != nullptr )
-			{
-				m_renderingOctree = nullptr;
-				m_renderingOctreeOverflow.clear();
-			}
-		}
-
-		{
-			const Base::MutexLock lock{m_physicsOctreeAccess};
-
-			m_physicsOctree = nullptr;
-			m_physicsOctreeOverflow.clear();
-		}
 	}
 }

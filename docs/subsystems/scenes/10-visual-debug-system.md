@@ -32,7 +32,7 @@ See: `AbstractEntity.debug.cpp:enableVisualDebug()`, `AbstractEntity.debug.cpp:u
 >
 > | | Component accessor | Entity member | Consumer |
 > |---|---|---|---|
-> | **RENDER** | `renderBoundingBox()` / `renderBoundingSphere()` | `m_renderBoundingBox` | frustum culling, rendering octree |
+> | **RENDER** | `renderBoundingBox()` / `renderBoundingSphere()` | `m_renderBoundingBox` | frustum culling (the draw table) |
 > | **PHYSICS** | `localBoundingBox()` / `localBoundingSphere()` | `m_collisionModel` | collision, physics octree |
 >
 > ⚠️ **The physics one INHERITS the render one by default** — `Component::Abstract::localBoundingBox()`

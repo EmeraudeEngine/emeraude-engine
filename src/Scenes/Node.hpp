@@ -787,11 +787,11 @@ namespace EmEn::Scenes
 			 * with the child, tears the subtree down with destroyTree() (every descendant
 			 * announces its own removal and runs clearComponents()), removes the child from
 			 * the children map, then emits SubNodeDeleted. The scene erases each announced
-			 * node from its rendering and physics octrees on SubNodeDeleting.
+			 * node from its physics octree on SubNodeDeleting.
 			 *
-			 * @warning Never reduce this to a bare map erase: the octrees hold the subtree, and the
-			 * registries hold its components — a removed node stayed drawn and traced for the rest of
-			 * the session while the render lists were built from the rendering octree.
+			 * @warning Never reduce this to a bare map erase: the physics octree holds the subtree, and the
+			 * registries hold its components (until 2026-09-26, a removed node stayed drawn and traced for the
+			 * rest of the session).
 			 * @param name Name of the child to destroy.
 			 * @return True if the child existed and was removed, false if not found.
 			 * @post If true, the child is no longer in the children map.
@@ -814,7 +814,7 @@ namespace EmEn::Scenes
 			 *
 			 * Each child is announced with SubNodeDeleting BEFORE its teardown, so every
 			 * descendant — not only the top of a removed subtree — leaves the scene's
-			 * octrees. The ancestors relay a child's notification only while it is still
+			 * physics octree. The ancestors relay a child's notification only while it is still
 			 * in their children map, which is why the map is cleared last. Emits one
 			 * SubNodeDeleted once the map is empty (nothing when there was no child).
 			 *

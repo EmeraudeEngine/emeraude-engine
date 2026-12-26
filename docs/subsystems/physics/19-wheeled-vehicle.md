@@ -253,5 +253,5 @@ bump, a car meeting a dynamic body. The overturn case exists (`BenchCarFlipped`)
   (per triangle, before the earliest one is kept) and the other solids.
 - The wheels do not cast against their own chassis, and a non-collidable wheel node is never a solid.
 - **The wheel nodes vanished far from the spawn** (owner, 2026-10-02): child, non-collidable nodes were never refiled in
-  the rendering octree. Fixed in the scene's node crawl (engine `docs/caution-points.md`, "a child / non-collidable node
+  the rendering octree of that time. Fixed in the scene's node crawl, then for good by the draw table, which files nothing (engine `docs/caution-points.md`, "a child / non-collidable node
   stayed in its first rendering sector").

@@ -53,7 +53,7 @@ The boundary step of `Scene::resolveCollisions()` (clip + bounce until 2026-12-1
 contacts and step 7 a position-only safety net) walks the DYNAMIC bodies only, and a kinematic
 character (`CharacterController`, the player's capsule) is moved before it, by its own collide and slide. Until
 2026-10-31 nothing held a character: it walked through the boundary, and once its capsule was entirely outside, the
-physics octree dropped it — `checkEntityLocationInOctrees()` re-files a moved entity with `updateOrInsert()`, which
+physics octree dropped it — `checkEntityLocationInPhysicsOctree()` re-files a moved entity with `updateOrInsert()`, which
 erases it then fails to insert it outside the root (`OctreeSector::insert()` refuses an element outside its bounds).
 The step gathers its bodies from that octree, so the character was never stepped again: frozen, walking back included
 (owner report; reproduced on `game-logic`, boundary 100 m: the player stopped at x = 100.28 and S no longer moved it).
@@ -69,19 +69,19 @@ The step gathers its bodies from that octree, so the character was never stepped
 ### An entity put entirely outside the world box stays a body: the physics octree's overflow (2026-12-18)
 
 `OctreeSector::insert()` refuses an element whose volume is entirely outside the root, and
-`Scene::checkEntityLocationInOctrees()` ignored that answer for the physics octree: a collidable entity put outside
+`Scene::checkEntityLocationInPhysicsOctree()` ignored that answer: a collidable entity put outside
 the box (`setNodePosition()`, a game's own `setPosition()`) was in NO sector, and the physics step, which gathers its
 bodies from the octree, never met it again — no gravity, no contact, and no trace. Measured on the binary of before
 (projet-alpha's `physics-debug`, boundary 500 m, run `2026-12-18-rtx-3070-ti-physics-overflow-and-character-velocity`):
 a 1 m ball put at z = 5000 and a barrel put at y = 2000 read the same position and a zero velocity for the 6 s that
 follow, awake, with 0 line in the log.
 
-Owner decision (2026-12-18), the rendering octree's own contract: **an overflow**.
+Owner decision (2026-12-18): **an overflow**.
 - `Scene::m_physicsOctreeOverflow` (a `std::map` keyed by the creation number, guarded by `m_physicsOctreeAccess`)
-  holds every collidable entity the physics octree could not file. `checkEntityLocationInOctrees()` puts it there when
+  holds every collidable entity the physics octree could not file. `checkEntityLocationInPhysicsOctree()` puts it there when
   `updateOrInsert()` answers false and takes it out when a later re-file succeeds; the removal paths
   (`removeStaticEntity()`, `Node::SubNodeDeleting`, `onEntityContentModified()` for an entity made non-collidable or
-  whose model is withdrawn) erase it from both, like the rendering overflow — a stale entry would keep the entity
+  whose model is withdrawn) erase it from both — a stale entry would keep the entity
   alive; `rebuildPhysicsOctree()` transfers it.
 - `Scene::resolveCollisions()` step 1 gathers the overflow's entities with the octree's: bodies like the others
   (creation order), so the world box's walls (step 3b) and the safety net (step 7) bring a MOVING body back inside

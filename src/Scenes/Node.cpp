@@ -986,12 +986,11 @@ namespace EmEn::Scenes
 		}
 
 		/* ⚠️ Same teardown as trimTree(), never a bare erase: the scene erases a node from its
-		 * octrees on SubNodeDeleting, and the registries holding a component (LightSet,
+		 * physics octree on SubNodeDeleting, and the registries holding a component (LightSet,
 		 * AVConsoleManager) release it on the *Destroyed notifications destroyTree() emits.
-		 * A bare erase left the subtree in the rendering octree, which the render lists and the
-		 * TLAS queried then: a retired explosion sprite stayed drawn and traced for the rest of
-		 * the session, frozen on its last frame. The copy keeps the
-		 * child alive until its teardown is over. */
+		 * A bare erase leaves the subtree in that octree, and its components registered: a retired
+		 * explosion sprite once stayed drawn and traced for the rest of the session, frozen on its
+		 * last frame. The copy keeps the child alive until its teardown is over. */
 		const auto subNode = nodeIt->second;
 
 		this->notify(SubNodeDeleting, subNode);
@@ -1014,8 +1013,8 @@ namespace EmEn::Scenes
 		}
 
 		/* ⚠️ Every descendant announces its own removal, not only the subtree's top: the scene
-		 * erases from its octrees exactly the node carried by SubNodeDeleting, so a child left
-		 * unannounced stays in the rendering octree as an orphan. The notification reaches the
+		 * erases from its physics octree exactly the node carried by SubNodeDeleting, so a child left
+		 * unannounced stays there as an orphan. The notification reaches the
 		 * scene through each ancestor's forwarding, which only relays a node still present in
 		 * its parent's children — hence announce and tear down BEFORE clearing the map. */
 		for ( const auto & [name, child] : m_children )

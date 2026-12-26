@@ -3,7 +3,8 @@
 The render lists (the view, the ray-traced range, each shadow cascade) used to visit every entity a volume touched, at every
 frame: take the lock of its components, copy its instances, read each one, and leave nearly all of them. `Scenes::DrawTable`
 keeps a small row per entity and per instance instead, that answers "is it for this list?" without touching the entity. The
-static entities first (`64e1a160`, under the name `StaticDrawTable`), then the nodes.
+static entities first (`64e1a160`, under the name `StaticDrawTable`), then the nodes. It replaced the rendering octree, removed the same
+day (scenes doc 24 § *The rendering octree is gone*).
 
 Measured (RTX 3070 Ti, i9-14900K, Release; runs `2026-12-26-rtx-3070-ti-static-draw-table` and
 `2026-12-26-rtx-3070-ti-draw-table-of-the-nodes`):

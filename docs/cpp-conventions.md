@@ -543,9 +543,9 @@ unlocked access at compile time. Base `docs/subsystems/source-tree/26-thread-saf
     file-static `s_tsfMutex` (serializes a library that is not thread-safe, TinySoundFont). Every
     `std::condition_variable_any` waited with a `stop_token` stays, over a `Base::MutexLock`.
   - The octree pointers were tested OUTSIDE their lock, then used under it (statistics, removal, the per-frame
-    refiling, the collision step, the two render-list gathers) while `rebuild*Octree()` / `destroyOctrees()` replace
-    them under it, and `buildOctrees()` created them unlocked: every test is now inside the lock (the render lists
-    do not read the octree any more, 2026-12-26).
+    refiling, the collision step, the two render-list gathers) while `rebuild*Octree()` replace
+    them under it, and `buildOctrees()` (`buildPhysicsOctree()` since 2026-12-26) created them unlocked: every test is now inside
+    the lock (one octree is left, the physics one, 2026-12-26).
 
 ## Paths and Text Encoding — rule C (owner decision, 2026-10-12)
 

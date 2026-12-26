@@ -1470,7 +1470,7 @@ namespace EmEn::Scenes
 		impacts.clear();
 
 		/* Lock the physics octree for the duration of the simulation to prevent
-		 * concurrent modifications from other threads (e.g., checkEntityLocationInOctrees). */
+		 * concurrent modifications from other threads (e.g., checkEntityLocationInPhysicsOctree). */
 		const Base::MutexLock lock{m_physicsOctreeAccess};
 
 		if ( m_physicsOctree == nullptr )
@@ -1513,7 +1513,7 @@ namespace EmEn::Scenes
 			}
 		});
 
-		/* The entities entirely outside the boundary (checkEntityLocationInOctrees()): bodies too, so the boundary
+		/* The entities entirely outside the boundary (checkEntityLocationInPhysicsOctree()): bodies too, so the boundary
 		 * walls bring a moving one back inside. They meet no other body (the broad phase walks the octree). */
 		for ( const auto & entity : m_physicsOctreeOverflow | std::views::values )
 		{

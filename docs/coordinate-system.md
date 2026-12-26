@@ -402,7 +402,7 @@ now read alike.
 ⚠️ It propagates for free to instancing: `MultipleVisuals::updateRenderBounds()` already builds the
 CLOUD's box by transforming the eight corners of `renderable->boundingBox()` through every instance
 matrix, and `renderBoundingBox()` — distinct from `localBoundingBox()`, which stays per-instance for
-collision — is what feeds the rendering octree and `isVisibleTo()`. That design was already right; it
+collision — is what feeds the culling and `isVisibleTo()`. That design was already right; it
 was just being handed a flat quad.
 
 ## Tangent space and normal maps — the Khronos (OpenGL, right-handed) convention

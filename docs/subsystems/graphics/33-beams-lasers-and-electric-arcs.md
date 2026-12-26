@@ -145,10 +145,10 @@ behind a beam before calling it a defect.
 - ⚠️ **A beam whose points move is culled on its NEW box — since 2026-11-22.** `updateBounds()` notifies
   `ComponentBoundariesModified`; until that day the entity refreshed its COLLISION shape alone on it: its render box
   (the extent a frame culls it on) stayed the one of its last `updateEntityProperties()`, and so did its sector of
-  the rendering octree. A reused laser trace showed only while the camera looked the way of its FIRST shot (495 red
+  the rendering octree of that time. A reused laser trace showed only while the camera looked the way of its FIRST shot (495 red
   pixels that way, 0 with the camera turned north or east, the beam enabled with its new points). Now
-  `AbstractEntity::refreshRenderBoundaries()` rebuilds the render box on the notification, and the scene files the
-  entity again (`takeRenderBoxChange()`): drawn in six directions, the first shot 5.6 m long, 0 validation message.
+  `AbstractEntity::refreshRenderBoundaries()` rebuilds the render box on the notification, and the next
+  publication carries it to the draw table: drawn in six directions, the first shot 5.6 m long, 0 validation message.
   A path and a skinned visual go through the same notification (scenes doc 12, the culling row).
 - The material UBO lives in ONE frame region: only the look goes there. Endpoints never — they would race the
   frame in flight (`docs/subsystems/graphics/25-16-…` Rule 1).

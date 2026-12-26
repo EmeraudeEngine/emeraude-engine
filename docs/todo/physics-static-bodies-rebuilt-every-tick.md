@@ -52,7 +52,7 @@ stands.
 
 - The body order is the creation order (index 0 = the static world): the determinism by cycle depends on it.
 - A static entity can move (an editor, a script): the cache must be invalidated by the octree's own relocation path
-  (`checkEntityLocationInOctrees()`), never by a guess.
+  (`checkEntityLocationInPhysicsOctree()`), never by a guess.
 
 ## References
 

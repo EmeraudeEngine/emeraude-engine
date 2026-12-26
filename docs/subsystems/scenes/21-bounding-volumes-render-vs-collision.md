@@ -18,10 +18,10 @@ Current state:
 | Accessor | Meaning | `Visual` | `MultipleVisuals` |
 |----------|---------|----------|-------------------|
 | `localBoundingBox()` / `localBoundingSphere()` | **PHYSICAL** — what the collision model is built from | renderable's box | box of a **single** instance |
-| `renderBoundingBox()` / `renderBoundingSphere()` | **VISUAL** — what frustum culling and the rendering octree must use | renderable's box | **union of every instance** |
+| `renderBoundingBox()` / `renderBoundingSphere()` | **VISUAL** — what frustum culling must use | renderable's box | **union of every instance** |
 
 > [!CAUTION]
-> **The rendering octree inserted every entity as a POINT at its origin.** Only the physics
+> **Every entity used to be culled as a POINT at its origin** (the rendering octree of that time, removed on 2026-12-26). Only the physics
 > octree (`enable_volume == true`) ever used a volume; the rendering branch called
 > `insertWithPrimitive(element, element->getWorldCoordinates().position())` and nothing else. A
 > 250-unit terrain tile, or a cell holding a thousand instanced trees, was therefore culled by
