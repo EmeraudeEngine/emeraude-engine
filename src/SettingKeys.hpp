@@ -1274,6 +1274,15 @@ namespace EmEn
 			constexpr auto DefaultGraphicsPPCombustionStepCount{192U};
 			constexpr auto MinGraphicsPPCombustionStepCount{1U}; /* Inclusive: outside the range the default applies, with a warning. */
 			constexpr auto MaxGraphicsPPCombustionStepCount{512U};
+			/* The shadow of the smoke of the explosions on the ground and on the walls, from the sun and from the lamps
+			 * (Graphics::Effects::Atmosphere::SmokeShadowGrid, Dec 2026). It costs while an explosion smokes, nothing otherwise. Read when the pass
+			 * joins the chain. */
+			constexpr auto GraphicsPPCombustionShadowsEnabledKey{"Core/Graphics/PostProcessing/Combustion/ShadowsEnabled"};
+			#ifdef EMERAUDE_RENDERING_HIGH_QUALITY_DEFAULTS
+				constexpr auto DefaultGraphicsPPCombustionShadowsEnabled{true};
+			#else
+				constexpr auto DefaultGraphicsPPCombustionShadowsEnabled{false};
+			#endif
 
 			/* Depth of Field — effect QUALITY knobs only. The optical parameters (aperture,
 			 * focal length, focus) belong to the active camera (physical camera model,

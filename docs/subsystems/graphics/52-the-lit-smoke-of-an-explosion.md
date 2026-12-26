@@ -37,24 +37,72 @@ The march reads them with `emSmokeLight()` (`Effects/Shared/SmokeLightGLSL.hpp`)
 - ⚠️ The tile of an explosion is its index in the block of the frame, AFTER `gatherCombustion()` has put the volumes of the reduced pass first.
 - ⚠️ The glow of the grid is kept relative to the hottest soot: in the exposed unit, a flash seen by night passes what a 16-bit float holds.
 
+## The shadow of the smoke on the ground and on the walls (2026-12-26)
+
+Owner, 2026-12-26: the sun AND the lamps cast it, not the sun alone.
+
+A shadow map per light would be needed to do it the usual way, and a lamp which casts none has none. Here the smoke itself is kept, coarse, and every lit
+surface follows its own ray toward the light through it: one texture for every light, and a shadow between two neighbouring explosions for nothing more.
+
+1. **`Effects::Atmosphere::SmokeShadowGrid`**, owned by `VolumetricMedia`: one compute pass (GPU zone `VolumetricMediaEffect/smokeShadow`) writes how much the smoke and
+   the dust stop the light, in 1/m, on 32³ cells of the box of each explosion, then on 16³ (the averages). Four explosions share a tile, one per channel; two tiles. A second
+   image, never filtered, holds where each box stands, where the light of the explosion stands, and the way back from the main view to the world. The 8 explosions nearest the
+   camera (`MaxCasters`), IN VIEW OR NOT: the shadow of an explosion behind the camera falls in front of it. The farthest ones fade as they come to the edge of the quota
+   (`NearestVolumes::presence()`): two explosions which change places are both at zero.
+2. **`emSmokeShadow()`** (`Effects/Shared/SmokeShadowGLSL.hpp`), one text for the two shaders which light the surfaces: the materials (`LightGenerator`, every kind of
+   light) and the deferred lamps (`DeferredLightResolve`). A bit per explosion; the ray against each box; a read for one cell and a half of what it
+   crosses, 24 at most, in the coarser cells past two explosions; then the same law as the smoke itself (`EMEN_SMOKE_OPENING_GLSL`).
+3. **How the shaders find it**: `smokeShadow` of the view block (`Graphics::SmokeShadow`: the bits, and the bindless 3D slots of the two images). No bit: one test on
+   a uniform, nothing else is read.
+
+The order of a frame: `Scene::updateVideoMemory()` gathers the explosions (`Scene::prepareSmokeShadow()`) and tells every view; `Scene::recordSmokeShadow()`
+writes the grid at the head of the main command buffer, before the post-process stack changes its effects; then the scene is drawn.
+
+- ⚠️ An explosion never shades the light it gives: what its smoke stops of it is counted in its light curve already. The shader knows it by its place, 5 cm around
+  the entity: another lamp put exactly there would go through that smoke.
+- ⚠️ **Every light of a pixel looks through every smoke**: the cost is their product, and an explosion is a lamp too. Three bounds hold it: the quota, the coarser cells, and no
+  shadow for a light too weak to be seen (`EMEN_SMOKE_SHADOW_LEAST_LIGHT_GLSL`: under 0.002 lux times the pre-exposure, white paper sends back less than a thousandth of the
+  white of the screen). The last one weighs the most: the lamp of a dying explosion gives 0.005 cd at 1 s and cost as much as at its brightest.
+- ⚠️ Tried and dropped: twelve steps on every ray (a low sun went over a thin jet: 3.4 out of 255 rms against 64 steps, 0.3 now); cells averaged over 4 a side (the shade
+  leaked on the wall beside a lamp).
+- ⚠️ The gather asks the effect which drew the frame BEFORE: the first frame of an effect has no shadow.
+- ⚠️ A view which outlives the image (a texture rendered once) gets no bit: the shadow of an explosion long over would stay in it.
+
 ## Cost
 
-Memory: 3.5 MiB for the 32 explosions, once, whatever burns: four textures of the `EffectTarget` family (66 images and 102.92 MiB before, 70 and 106.44 after,
+Memory of the light in the smoke: 3.5 MiB for the 32 explosions, once, whatever burns: four textures of the `EffectTarget` family (66 images and 102.92 MiB before, 70 and 106.44 after,
 `getGPUMemory`, `game-logic`).
 
 Time, Release, 1280 × 720, RTX 3070 Ti, a barrel of 4 m at 20 m, ⚠️ on a desktop in use: an order of magnitude. The three passes take 0.05 to 0.10 ms; the march
 reads two textures and four lamps more per step, and the whole `VolumetricMediaEffect` goes from 0.86–1.65 ms to 1.11–1.75. The run on a machine at rest is due.
+
+The shadow on the scene: 0.75 MiB more. Its pass takes 0.01 to 0.02 ms, the rest is paid by the lit surfaces. Barrels side by side at 1 s, `city` by night, ⚠️ on a desktop in use, what
+`ScenePass` takes more than without the shadow (⚠️ `DeferredLights` is a zone INSIDE `ScenePass`: never add the two):
+
+| Explosions | At 1 s, all of them cast, no light left out | At 1 s, as it is | At 250 to 530 ms, as it is: each fire is a strong lamp |
+|---|---|---|---|
+| 1 | 0.08 ms (finest cells) | 0.07 ms | 0.08 ms |
+| 4 | 1.4 ms (finest cells) | 0.53 ms | 0.7 ms |
+| 8 | 5.2 ms (finest cells) | 0.57 ms | 2.9 ms |
+| 16 | 10.9 ms (coarser cells) | 0.83 ms | 5.5 ms |
+| 32 | 27.2 ms (coarser cells) | 0.85 ms | 8.7 ms |
 
 ## Verified
 
 Linux, RTX 3070 Ti, 2026-12-26 (run `2026-12-26-rtx-3070-ti-lit-smoke-of-the-explosions`), validation layer loaded, 0 `VUID-`, both lighting lanes: `city` by day and by night, on the road, near a lamp, against a facade; an
 explosion which lights the smoke of its neighbour; 33 explosions at once (one over the quota); an explosion in motion until it removes itself; a flame alone
 (`game-logic`), unchanged. ASan and UBSan (clang): 40 explosions by night, a change of scene while they burn, 0 report. The 64 sources of the fire against the closed form, outside of the smoke, at 4 to 20 m: 0.7 to 1.3. Apple M6 (screen-space lane): the same look, 0 `VUID-`, 2.0 to 4.3 ms for a barrel at 15 m, 0.05 to 0.13 of them for the three passes (run
-`2026-12-26-apple-m6-lit-smoke-of-the-explosions`). Not run on Windows nor AMD.
+`2026-12-26-apple-m6-lit-smoke-of-the-explosions`). RTX 3500 Ada
+on Windows (ray-traced lane): the same look, 0 `VUID-`, 1.0 to 2.1 ms (run `2026-12-26-rtx-3500-ada-lit-smoke-of-the-explosions`). Not run on AMD.
+
+The shadow on the scene: Linux, RTX 3070 Ti, 2026-12-27 (run `2026-12-27-rtx-3070-ti-shadow-of-the-smoke`), validation layer loaded, 0 `VUID-`, both lighting lanes: day and
+night, a facade, 33 explosions, a wood fire alone, line lights. Against 64 steps on every ray: 0.3 to 0.4 out of 255 rms by day, 0.1 to 0.4 by night. ASan and UBSan: 0 report.
+NOT run on macOS, Windows nor AMD.
 
 ## Parity (Unreal Engine 5, Unity)
 
-- **Heterogeneous Volumes** (Unreal): the same principle, a lighting cache per volume. Theirs also casts the shadow of the volume on the scene; ours does not yet.
+- **Heterogeneous Volumes** (Unreal): the same principle, a lighting cache per volume. Theirs casts the shadow of the volume on the scene when a light asks for it, through a shadow map of its
+  own; ours does it for every light with one grid.
 - **Six-way lighting** (Unity, VFX Graph): the light of six directions baked in a flipbook. Cheap, right from afar; nothing in it knows a lamp INSIDE the
   smoke, and the fire of the smoke does not light it as it burns.
 
@@ -72,6 +120,9 @@ explosion which lights the smoke of its neighbour; 33 explosions at once (one ov
 
 ## Known gaps
 
-- The smoke casts no shadow on the ground nor on the walls.
-- Marched at full resolution (far away, or in the flash), the smoke keeps a weave of one pixel (doc 50 § Known gaps). At a reduced resolution it is gone: see below.
+- What a traced ray sees (indirect light, reflections), the shafts of light, the probes and the textures drawn from another view do not see the shadow of the smoke; neither do
+  the flames, the clouds and the smoke of a neighbouring explosion.
+- Marched at full resolution (far away, or in the flash), the smoke keeps a weave of one pixel (doc 50 § Known gaps). At a reduced resolution a very faint grid is left in
+  the dust nearest the camera, about 8 pixels across (1.6 out of 255 rms of detail against 2.0 before the nine rays, the same on Linux and Windows).
+- Past eight explosions at once, the farthest ones cast no shadow on the scene: 2.6 out of 255 rms against all of them, with 16 side by side by night.
 - Light scattered several times has no direction left: a lamp behind the smoke does not brighten its rim.

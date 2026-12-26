@@ -2298,6 +2298,13 @@ namespace EmEn::Graphics
 			m_GPUProfiler->beginFrame(*commandBuffer, m_currentFrameIndex);
 		}
 
+		/* The smoke of the explosions, for every surface it shades on this frame (Scene::updateVideoMemory() told the views). ⚠️ Before the
+		 * post-process stack is synchronized below: the effect which prepared it writes it. */
+		if ( scene != nullptr )
+		{
+			scene->recordSmokeShadow(*commandBuffer);
+		}
+
 		/* Lazy creation/destruction of the internal scene target based on post-processor state.
 		 * When PP is enabled: create the HDR scene target and reconfigure PP with it.
 		 * When PP is disabled: destroy the scene target and return to direct swap-chain rendering.
@@ -2902,7 +2909,7 @@ namespace EmEn::Graphics
 				{
 					const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "DeferredLights"};
 
-					static_cast< void >(m_deferredLightResolve.record(*commandBuffer, *m_sceneTarget, scenePtr->preparedReadStateIndex(), m_sceneTarget->viewMatrices()));
+					static_cast< void >(m_deferredLightResolve.record(*commandBuffer, *m_sceneTarget, scenePtr->preparedReadStateIndex(), m_sceneTarget->viewMatrices(), scenePtr->smokeShadow()));
 				}
 
 				commandBuffer->beginRenderPass(*m_sceneTarget->resumeFramebuffer(), m_sceneTarget->renderArea(), std::span< const VkClearValue >{sceneClearValues.data(), sceneClearValues.size()}, VK_SUBPASS_CONTENTS_INLINE);

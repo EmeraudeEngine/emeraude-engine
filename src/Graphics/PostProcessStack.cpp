@@ -60,6 +60,7 @@
 #include "Graphics/FrameDiagnostics.hpp"
 #include "Graphics/RayTracing.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
+#include "Graphics/SmokeShadow.hpp"
 #include "IndirectPostProcessEffect.hpp"
 #include "PrimaryServices.hpp"
 #include "Renderer.hpp"
@@ -944,7 +945,8 @@ namespace EmEn::Graphics
 			.groundAlbedo = settings.getOrSetDefault< float >(GraphicsPPCloudsGroundAlbedoKey, DefaultGraphicsPPCloudsGroundAlbedo),
 			.combustionStepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCombustionStepCountKey, DefaultGraphicsPPCombustionStepCount, MinGraphicsPPCombustionStepCount, MaxGraphicsPPCombustionStepCount),
 			.drawClouds = drawClouds,
-			.drawCombustion = drawCombustion
+			.drawCombustion = drawCombustion,
+			.castSmokeShadows = settings.getOrSetDefault< bool >(GraphicsPPCombustionShadowsEnabledKey, DefaultGraphicsPPCombustionShadowsEnabled)
 		};
 
 		const auto effect = std::make_shared< Effects::Atmosphere::VolumetricMedia >(renderer, parameters);
@@ -1145,6 +1147,23 @@ namespace EmEn::Graphics
 		return std::ranges::any_of(m_orderedEffects, [&capabilities] (const auto & effect) {
 			return effect != nullptr && effect->isEnabled() && effect->providesIndirectDiffuse() && canOccupantRun(*effect, capabilities);
 		});
+	}
+
+	SmokeShadowSource
+	PostProcessStack::prepareSmokeShadow (const Scenes::MediumVolumeSet & volumes, const FrameView & frameView) const noexcept
+	{
+		const auto effect = this->enabledEffect(EffectSlot::LocalMedia);
+
+		return effect != nullptr && effect->isCreated() ? effect->prepareSmokeShadow(volumes, frameView) : SmokeShadowSource{};
+	}
+
+	void
+	PostProcessStack::recordSmokeShadow (const Vulkan::CommandBuffer & commandBuffer) const noexcept
+	{
+		if ( const auto effect = this->enabledEffect(EffectSlot::LocalMedia); effect != nullptr && effect->isCreated() )
+		{
+			effect->recordSmokeShadow(commandBuffer);
+		}
 	}
 
 	void

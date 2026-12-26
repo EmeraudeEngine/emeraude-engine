@@ -32,6 +32,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -44,7 +45,9 @@
 #include "BlobTrait.hpp"
 #include "Graphics/CelestialBody.hpp"
 #include "Graphics/Compute/IBLBaker.hpp"
+#include "Graphics/FrameView.hpp"
 #include "Graphics/IBLTexture.hpp"
+#include "Graphics/PostProcessStack.hpp"
 #include "Graphics/Renderable/AbstractBackground.hpp"
 #include "Graphics/Renderable/DynamicSkyResource.hpp"
 #include "Graphics/Renderer.hpp"
@@ -52,6 +55,7 @@
 #include "Graphics/SeaCaustics.hpp"
 #include "Graphics/SkyAtmosphere.hpp"
 #include "Graphics/SkyEnvironment.hpp"
+#include "Graphics/SmokeShadow.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Math/Base.hpp"
@@ -314,6 +318,58 @@ namespace EmEn::Scenes
 		}
 
 		m_mediumVolumeSet.recordShadowMap(commandBuffer, renderer, m_bindlessTextureSet, *sun.light, m_frameReadStateIndex, viewPosition);
+	}
+
+	void
+	Scene::prepareSmokeShadow (const Graphics::Renderer & renderer, const Graphics::ViewMatricesInterface & viewMatrices) noexcept
+	{
+		m_smokeShadow.casters = 0;
+
+		/* Without the chain nothing draws the smoke. ⚠️ What the frame before decided: this one has not yet. The textures stay filed. */
+		if ( m_postProcessStack == nullptr || !renderer.needsInternalTarget() )
+		{
+			return;
+		}
+
+		const auto source = m_postProcessStack->prepareSmokeShadow(m_mediumVolumeSet, Graphics::FrameView{viewMatrices, m_frameReadStateIndex});
+
+		if ( source.density != m_smokeShadowSource.density || source.boxes != m_smokeShadowSource.boxes )
+		{
+			for ( const auto * const texture : {m_smokeShadowSource.density.get(), m_smokeShadowSource.boxes.get()} )
+			{
+				if ( texture != nullptr )
+				{
+					m_bindlessTextureSet.unregisterTexture3D(texture);
+				}
+			}
+
+			m_smokeShadowSource = source;
+
+			if ( source.density != nullptr && source.boxes != nullptr )
+			{
+				m_smokeShadow.densitySlot = m_bindlessTextureSet.registerTexture3D(source.density);
+				m_smokeShadow.boxesSlot = m_bindlessTextureSet.registerTexture3D(source.boxes);
+
+				if ( m_smokeShadow.densitySlot == UINT32_MAX || m_smokeShadow.boxesSlot == UINT32_MAX )
+				{
+					TraceError{ClassId} << "The smoke of the explosions cannot be filed in the bindless table: it shades nothing.";
+				}
+			}
+		}
+
+		if ( m_smokeShadow.densitySlot != UINT32_MAX && m_smokeShadow.boxesSlot != UINT32_MAX )
+		{
+			m_smokeShadow.casters = source.casters;
+		}
+	}
+
+	void
+	Scene::recordSmokeShadow (const Vulkan::CommandBuffer & commandBuffer) const noexcept
+	{
+		if ( m_smokeShadow.casters != 0 && m_postProcessStack != nullptr )
+		{
+			m_postProcessStack->recordSmokeShadow(commandBuffer);
+		}
 	}
 
 	void

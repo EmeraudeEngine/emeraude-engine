@@ -52,6 +52,7 @@
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
+#include "Graphics/SmokeShadow.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Math/Base.hpp"
 #include "Math/CartesianFrame.hpp"
@@ -562,6 +563,10 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[PreviousAnimationTimeOffset] = upload.previousAnimationTime;
 		/* The perceptual quality factor of the image: any shader may read it, or ignore it. */
 		std::span{pointer, ViewUBOElementCount}[PerceptualQualityFactorOffset] = upload.perceptualQualityFactor;
+		/* The smoke which stands between the surfaces and the lights: three uints, the first one 0 when there is none. */
+		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset] = std::bit_cast< float >(upload.smokeShadow.casters);
+		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset + 1] = std::bit_cast< float >(upload.smokeShadow.densitySlot);
+		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset + 2] = std::bit_cast< float >(upload.smokeShadow.boxesSlot);
 
 		/* [CAUTION] The TAA jitter NEVER goes in here. This buffer has one region per frame in flight since
 		 * 2026-08-26, so a frame-varying value is safe in it (the world position, the velocity, the pre-exposure);

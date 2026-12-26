@@ -39,6 +39,7 @@
 #include "Generator/Abstract.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
+#include "Graphics/Effects/Shared/SmokeShadowGLSL.hpp"
 #include "Graphics/Effects/Shared/LineLightGLSL.hpp"
 #include "Graphics/Effects/Shared/SeaCausticsGLSL.hpp"
 #include "Graphics/OceanWaves.hpp"
@@ -337,11 +338,11 @@ namespace EmEn::Saphir
 			}
 		}
 
-		/* The volumetric clouds' shadow (Sep 2026) is looked up in the fragment stage from the WORLD
-		 * position, on every directional pass that can reach the bindless table — the CSM passes
-		 * forward it already, the others get it here. One vec4 varying, and no new program: the
-		 * lookup is a branch on the light's own cloud slot, see generatePBRFragmentShader(). */
-		if ( lightType == LightType::Directional && generator.bindlessTexturesEnabled() )
+		/* The volumetric clouds' shadow (Sep 2026) and the one of the smoke (Dec 2026, every kind of light) are
+		 * looked up in the fragment stage from the WORLD position, on every pass that can reach the bindless
+		 * table — the CSM passes forward it already, the others get it here. One vec4 varying, and no new
+		 * program: the lookup is a branch, see generatePBRFragmentShader(). */
+		if ( generator.bindlessTexturesEnabled() )
 		{
 			if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::PositionWorldSpace, VariableScope::ToNextStage) )
 			{
@@ -504,6 +505,34 @@ namespace EmEn::Saphir
 			fragmentShader.setExtensionBehavior(GLSL::Extension::NonUniformQualifier, GLSL::Extension::Require);
 
 			if ( !fragmentShader.declare(Declaration::Sampler{bindlessSetIndex, BindlessTextureManager::Texture2DBinding, GLSL::Sampler2D, Bindless::Textures2D, Declaration::Sampler::UnboundedArray}) )
+			{
+				return false;
+			}
+		}
+
+		/* The smoke of the explosions is read in the bindless 3D array, whatever the light. */
+		const bool enableSmokeShadow = generator.bindlessTexturesEnabled();
+
+		if ( enableSmokeShadow )
+		{
+			const auto bindlessSetIndex = generator.shaderProgram()->setIndex(SetType::PerBindless);
+
+			fragmentShader.setExtensionBehavior(GLSL::Extension::NonUniformQualifier, GLSL::Extension::Require);
+
+			if ( !fragmentShader.declare(Declaration::Sampler{bindlessSetIndex, BindlessTextureManager::Texture3DBinding, GLSL::Sampler3D, Bindless::Textures3D, Declaration::Sampler::UnboundedArray}) )
+			{
+				return false;
+			}
+
+			Declaration::Function smokeShadow{"emSmokeShadow", GLSL::Float};
+			smokeShadow.addInParameter(GLSL::UIntVector3, "smoke");
+			smokeShadow.addInParameter(GLSL::FloatVector3, "position");
+			smokeShadow.addInParameter(GLSL::FloatVector3, "toLight");
+			smokeShadow.addInParameter(GLSL::Float, "lightDistance");
+			/* ⚠️ The name of the array, as Bindless::Textures3D gives it. */
+			smokeShadow.addInstruction(EMEN_SMOKE_SHADOW_BODY_GLSL("uBindlessTextures3D"));
+
+			if ( !fragmentShader.declare(smokeShadow) )
 			{
 				return false;
 			}
@@ -1210,6 +1239,42 @@ namespace EmEn::Saphir
 				"		const float slDrawn = clamp(slCascades.w, 0.0, 1.0) * exp(-slDepth / max(" << LightUB(UniformBlock::Component::SeaTuning) << ".x, 0.01));" << Line::End <<
 				"		seaLight *= mix(1.0, slCaustic, slDrawn);" << Line::End <<
 				"		" << SeaReactiveVariable << " = 0.49 * clamp(" << LightUB(UniformBlock::Component::SeaTuning) << ".z, 0.0, 1.0) * slDrawn; } } } }" << Line::End;
+		}
+
+		/* ⚠️ THE SHADOW OF THE SMOKE (Dec 2026, owner decision: the sun AND the lamps) — what the smoke of the explosions lets
+		 * through between the fragment and the light: a ray through the coarse density of each one it crosses
+		 * (Graphics/Effects/Shared/SmokeShadowGLSL.hpp). A view without any smoke skips it on a uniform branch, a light too weak to
+		 * be seen too. */
+		if ( enableSmokeShadow )
+		{
+			const std::string position = std::string{ShaderVariable::PositionWorldSpace} + ".xyz";
+			const auto smoke = ViewUB(UniformBlock::Component::SmokeShadow, false);
+
+			std::string toLight;
+
+			switch ( lightType )
+			{
+				case LightType::Directional :
+					/* Farther than any explosion. */
+					toLight = "-normalize(" + LightUB(UniformBlock::Component::DirectionWorldSpace) + ".xyz) * 1.0e6";
+					break;
+
+				case LightType::Point :
+				case LightType::Spot :
+					toLight = this->lightPositionWorldSpace() + ".xyz - " + position;
+					break;
+
+				case LightType::Line :
+					/* Its nearest point stands for the whole line, as for its reach. */
+					toLight = "transpose(mat3(" + std::string{LightGenerator::variable(LineViewMatrix)} + ")) * (lineClosest - lineFragment)";
+					break;
+			}
+
+			Code{fragmentShader} <<
+				"if ( " << smoke << ".x != 0u && " << LightFactor << " * " << this->lightIntensity() << " * " << ViewUB(UniformBlock::Component::PreExposure, false) << " > " EMEN_SMOKE_SHADOW_LEAST_LIGHT_GLSL " )" << Line::End <<
+				"{ const vec3 smokeToLight = " << toLight << ";" << Line::End <<
+				"  const float smokeLightDistance = max(length(smokeToLight), 1.0e-4);" << Line::End <<
+				"  " << LightFactor << " *= emSmokeShadow(" << smoke << ".xyz, " << position << ", smokeToLight / smokeLightDistance, smokeLightDistance); }" << Line::End;
 		}
 
 		/* Compute radiance and final output. */

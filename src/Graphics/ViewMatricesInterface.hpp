@@ -36,6 +36,7 @@
 #include <string>
 
 /* Local inclusions for usages. */
+#include "Graphics/SmokeShadow.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
@@ -70,6 +71,7 @@ namespace EmEn::Graphics
 		float animationTime{0.0F}; ///< The time the shaders animate with, in seconds (Renderer::shaderTime()): written as it is in the block ('animationTime').
 		float previousAnimationTime{0.0F}; ///< The one the previous frame was drawn with ('previousAnimationTime'): what a vertex moved by the time builds its previous position from.
 		float perceptualQualityFactor{1.0F}; ///< The perceptual quality factor of the image (Graphics::PerceptualQualityFactor), from 0 to 1: written as it is in the block ('perceptualQualityFactor'). A shader is free to ignore it.
+		SmokeShadow smokeShadow; ///< The smoke which stands between the surfaces and the lights ('smokeShadow'): none in a view which outlives the image.
 	};
 
 	/** 

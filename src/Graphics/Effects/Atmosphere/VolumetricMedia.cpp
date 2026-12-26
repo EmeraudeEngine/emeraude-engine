@@ -73,6 +73,7 @@
 #include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
+#include "Graphics/SmokeShadow.hpp"
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
 #include "Math/Base.hpp"
 #include "Math/CartesianFrame.hpp"
@@ -1798,6 +1799,77 @@ main ()
 		};
 	}
 
+	/** @brief The smoke and the dust of an explosion on a frame, in view or not: all but their colours and their light. */
+	struct BlastBody
+	{
+		Graphics::MediumVolumeBlock volume{};
+		Graphics::BlastBlock blast{};
+		Graphics::BlastField::Moment moment{};
+		Base::Math::Vector< 3, float > centre;
+		Base::Math::Vector< 3, float > halfExtents;
+		/** @brief Its radius, in metres, and its age, in natural times. */
+		float radius{0.0F};
+		float age{0.0F};
+	};
+
+	/**
+	 * @brief Returns the smoke and the dust of an explosion on a frame, or nothing: before its first tick, or once they are over.
+	 * @param blast A reference to the explosion.
+	 * @param state A reference to its published state.
+	 * @param frame A reference to the published frame of its entity.
+	 * @param time The animation time of the frame.
+	 * @return std::optional< BlastBody >
+	 */
+	[[nodiscard]]
+	std::optional< BlastBody >
+	bodyOf (const Scenes::Component::BlastVolume & blast, const Scenes::Component::BlastVolume::RenderState & state, const Base::Math::CartesianFrame< float > & frame, std::chrono::nanoseconds time) noexcept
+	{
+		using namespace Base::Math;
+
+		const auto radius = worldRadiusOf(blast, frame);
+
+		/* Its first tick, or an entity scaled down to nothing. */
+		if ( state.lightCurve == nullptr || radius <= 1.0e-4F )
+		{
+			return std::nullopt;
+		}
+
+		const auto age = naturalAgeOf(state, time, radius);
+		const auto moment = Graphics::BlastField::momentAt(state.shape, age);
+
+		/* Its smoke is over: its embers may still fly (gatherSparks()). */
+		if ( moment.radius <= 0.0F )
+		{
+			return std::nullopt;
+		}
+
+		const auto & shape = state.shape;
+		const auto box = blastBoxOf(shape, moment);
+
+		BlastBody body;
+		body.moment = moment;
+		body.halfExtents = box.halfExtents * radius;
+		body.radius = radius;
+		body.age = age;
+		/* The entity stands off the surface: the ball is there once it has burst. */
+		body.centre = frame.position() + ((box.middle - (shape.normal * Graphics::BlastField::CentreHeight)) * radius);
+
+		body.volume.centerAndExtinction = {body.centre[X], body.centre[Y], body.centre[Z], moment.opticalThickness / radius};
+		body.volume.axisX = {1.0F, 0.0F, 0.0F, body.halfExtents[X]};
+		body.volume.axisY = {0.0F, 1.0F, 0.0F, body.halfExtents[Y]};
+		body.volume.axisZ = {0.0F, 0.0F, 1.0F, body.halfExtents[Z]};
+
+		body.blast.ball = {moment.radius, shape.groundContact, radius, Graphics::BlastField::depthOf(shape)};
+		body.blast.centre = {moment.centre[X], moment.centre[Y], moment.centre[Z], shape.seed};
+		body.blast.middle = {box.middle[X], box.middle[Y], box.middle[Z], 0.0F};
+		body.blast.normal = {shape.normal[X], shape.normal[Y], shape.normal[Z], 0.0F};
+		body.blast.motion = {moment.roll, moment.stem, moment.drift, moment.erosion};
+		body.blast.fire = {moment.heat, moment.jets, shape.jetCount, moment.streaks};
+		body.blast.ring = {moment.ringRadius, moment.ringWidth, moment.dust, DustOpticalThickness / radius};
+
+		return body;
+	}
+
 	/**
 	 * @brief Writes what every volume has in common: its box, and its extinction.
 	 * @param block A reference to the block.
@@ -1858,11 +1930,14 @@ main ()
 				}
 				else
 				{
-					m_hasOverflowed = true;
-
 					slot = std::distance(m_distances.begin(), std::ranges::max_element(m_distances));
 
-					if ( distance >= *std::next(m_distances.begin(), slot) )
+					const auto farthest = *std::next(m_distances.begin(), slot);
+
+					m_nearestLeftOut = std::min(m_hasOverflowed ? m_nearestLeftOut : farthest, std::max(distance, farthest));
+					m_hasOverflowed = true;
+
+					if ( distance >= farthest )
 					{
 						return std::nullopt;
 					}
@@ -1889,10 +1964,30 @@ main ()
 				return m_hasOverflowed;
 			}
 
+			/**
+			 * @brief Returns how much of a kept volume is to be seen: 0 where the nearest one left out stands, 1 from 6 % nearer.
+			 * @note Two volumes which change places at the edge of the quota are then both at 0: neither one appears nor vanishes at once.
+			 * @param slot The slot of the volume.
+			 * @return float
+			 */
+			[[nodiscard]]
+			float
+			presence (uint32_t slot) const noexcept
+			{
+				if ( !m_hasOverflowed || m_nearestLeftOut <= 0.0F )
+				{
+					return 1.0F;
+				}
+
+				return std::clamp((m_nearestLeftOut - *std::next(m_distances.begin(), static_cast< std::ptrdiff_t >(slot))) / (0.06F * m_nearestLeftOut), 0.0F, 1.0F);
+			}
+
 		private:
 
 			/** @brief How far each kept volume is, to replace the farthest one past the quota. */
 			std::array< float, quota > m_distances{};
+			/** @brief How far the nearest volume left out is, once there is one. */
+			float m_nearestLeftOut{0.0F};
 			uint32_t m_count{0};
 			bool m_hasOverflowed{false};
 	};
@@ -1984,6 +2079,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		if ( !m_smokeLight.create(smokeLightDeclarations()) )
 		{
 			return false;
+		}
+
+		/* Without it the explosions are drawn all the same, and shade nothing: it said why. */
+		if ( m_parameters.castSmokeShadows && !m_smokeShadow.create() )
+		{
+			m_smokeShadow.destroy();
 		}
 
 		this->runInBackground(m_flameNoise.job, [this] (const std::stop_token & /*stopToken*/) {
@@ -2644,6 +2745,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		m_detailNoise.job.requestStop();
 		m_flameNoise.job.requestStop();
 		m_smokeLight.requestStop();
+		m_smokeShadow.requestStop();
 
 		for ( auto * variant : variants )
 		{
@@ -2661,6 +2763,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		m_detailNoise.destroy();
 		m_flameNoise.destroy();
 		m_smokeLight.destroy();
+		m_smokeShadow.destroy();
 
 		m_cloudsReadiness = Readiness::Preparing;
 		m_combustionReadiness = Readiness::Preparing;
@@ -2846,34 +2949,23 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		const auto writeBlast = [&] (const Scenes::Component::BlastVolume & blast) {
 			const auto & state = blast.renderState(view.readStateIndex);
 			const auto & frame = blast.parentEntity().getWorldCoordinatesStateForRendering(view.readStateIndex);
-			const auto radius = worldRadiusOf(blast, frame);
+			const auto body = bodyOf(blast, state, frame, view.time);
 
-			/* Its first tick, or an entity scaled down to nothing. */
-			if ( state.lightCurve == nullptr || radius <= 1.0e-4F )
+			if ( !body.has_value() )
 			{
 				return;
 			}
 
-			const auto age = naturalAgeOf(state, view.time, radius);
-			const auto moment = BlastField::momentAt(state.shape, age);
-
-			/* Its smoke is over: its embers may still fly (gatherSparks()). */
-			if ( moment.radius <= 0.0F )
-			{
-				return;
-			}
+			const auto & moment = body->moment;
+			const auto radius = body->radius;
 
 			if ( state.light != nullptr )
 			{
 				m_companions.emplace_back(state.light, 0.5F * moment.radius * radius);
 			}
 
-			const auto box = blastBoxOf(state.shape, moment);
-			const auto worldHalfExtents = box.halfExtents * radius;
-			/* The entity stands off the surface: the ball is there once it has burst. */
-			const auto centre = frame.position() + ((box.middle - (state.shape.normal * BlastField::CentreHeight)) * radius);
-			const auto toCentre = centre - selection.viewPosition;
-			const auto slot = nearest.take(toCentre, worldHalfExtents, selection.relativeFrustum);
+			const auto toCentre = body->centre - selection.viewPosition;
+			const auto slot = nearest.take(toCentre, body->halfExtents, selection.relativeFrustum);
 
 			if ( !slot.has_value() )
 			{
@@ -2883,27 +2975,18 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/* LUMENS FIRST: the power is the one of the fire at its brightest, the flash comes on top. */
 			const auto brightest = state.lightCurve->brightest();
 			const auto exposedPower = state.luminousPower * view.preExposure * moment.flash;
-			const auto extinction = moment.opticalThickness / radius;
+			const auto extinction = std::get< 3 >(body->volume.centerAndExtinction);
 			const auto emission = brightest > 0.0F ? extinction * exposedPower / (FullSphere * radius * radius * brightest) : 0.0F;
-			const auto intensity = state.lightCurve->at(age) * (exposedPower / FullSphere);
+			const auto intensity = state.lightCurve->at(body->age) * (exposedPower / FullSphere);
 
 			auto & gpuVolume = blocks.volumes[*slot];
-			gpuVolume.centerAndExtinction = {centre[X], centre[Y], centre[Z], extinction};
-			gpuVolume.axisX = {1.0F, 0.0F, 0.0F, worldHalfExtents[X]};
-			gpuVolume.axisY = {0.0F, 1.0F, 0.0F, worldHalfExtents[Y]};
-			gpuVolume.axisZ = {0.0F, 0.0F, 1.0F, worldHalfExtents[Z]};
+			gpuVolume = body->volume;
 			gpuVolume.shape = {static_cast< float >(this->rampRow(state.ramp)), 0.0F, state.contrast, emission};
 			gpuVolume.look = {0.0F, 0.0F, state.heat.coldest, state.heat.hottest};
 			gpuVolume.albedo = {state.smokeColor.red(), state.smokeColor.green(), state.smokeColor.blue(), 0.0F};
 
 			auto & gpuBlast = blocks.blasts[*slot];
-			gpuBlast.ball = {moment.radius, state.shape.groundContact, radius, BlastField::depthOf(state.shape)};
-			gpuBlast.centre = {moment.centre[X], moment.centre[Y], moment.centre[Z], state.shape.seed};
-			gpuBlast.middle = {box.middle[X], box.middle[Y], box.middle[Z], 0.0F};
-			gpuBlast.normal = {state.shape.normal[X], state.shape.normal[Y], state.shape.normal[Z], 0.0F};
-			gpuBlast.motion = {moment.roll, moment.stem, moment.drift, moment.erosion};
-			gpuBlast.fire = {moment.heat, moment.jets, state.shape.jetCount, moment.streaks};
-			gpuBlast.ring = {moment.ringRadius, moment.ringWidth, moment.dust, DustOpticalThickness / radius};
+			gpuBlast = body->blast;
 			gpuBlast.dustColor = {state.dustColor.red(), state.dustColor.green(), state.dustColor.blue(), 0.0F};
 			gpuBlast.light = {intensity[X], intensity[Y], intensity[Z], 0.0F};
 
@@ -2976,6 +3059,103 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		}
 
 		return census;
+	}
+
+	SmokeShadowSource
+	VolumetricMedia::prepareSmokeShadow (const Scenes::MediumVolumeSet & volumes, const FrameView & frameView) noexcept
+	{
+		SmokeShadowSource source{.density = m_smokeShadow.density(), .boxes = m_smokeShadow.boxes()};
+
+		/* An explosion which is not drawn yet shades nothing. */
+		if ( source.density == nullptr || volumes.combustionCount() == 0 || m_combustionReadiness != Readiness::Ready || m_smokeShadow.readiness() != Readiness::Ready )
+		{
+			return source;
+		}
+
+		SmokeShadowGrid::Casters casters;
+		/* The nearest ones past the quota, in view or not. */
+		NearestVolumes< SmokeShadowGrid::MaxCasters > nearest;
+		const auto readStateIndex = frameView.readStateIndex();
+		const auto time = this->renderer().animationTime();
+
+		volumes.forEach([&] (const Scenes::Component::AbstractMediumVolume & volume) {
+			const auto * const blast = volume.as< Scenes::Component::BlastVolume >();
+
+			if ( blast == nullptr )
+			{
+				return;
+			}
+
+			const auto & state = blast->renderState(readStateIndex);
+			const auto & frame = blast->parentEntity().getWorldCoordinatesStateForRendering(readStateIndex);
+			const auto body = bodyOf(*blast, state, frame, time);
+
+			if ( !body.has_value() )
+			{
+				return;
+			}
+
+			/* By their centres: side by side, their boxes all hold the eye. */
+			const auto slot = nearest.take(body->centre - frameView.position(), {}, nullptr);
+
+			if ( !slot.has_value() )
+			{
+				return;
+			}
+
+			const auto place = static_cast< std::ptrdiff_t >(*slot);
+			const auto & light = frame.position();
+
+			*std::next(casters.boxes.begin(), place) = body->volume;
+			*std::next(casters.blasts.begin(), place) = body->blast;
+			/* Its light stands where the entity does (BlastVolume::build()). */
+			*std::next(casters.lights.begin(), place) = {light[X], light[Y], light[Z], state.light != nullptr ? 1.0F : 0.0F};
+		});
+
+		const auto count = nearest.count();
+
+		if ( count == 0 )
+		{
+			return source;
+		}
+
+		for ( uint32_t slot = 0; slot < count; ++slot )
+		{
+			const auto place = static_cast< std::ptrdiff_t >(slot);
+			const auto presence = nearest.presence(slot);
+
+			/* What the smoke, then the dust, stop of a light. */
+			std::next(casters.boxes.begin(), place)->centerAndExtinction[W] *= presence;
+			std::next(casters.blasts.begin(), place)->ring[W] *= presence;
+		}
+
+		/* The way back from the view: its rotation transposed, and the eye. */
+		const auto & view = frameView.viewMatrix();
+
+		for ( size_t row = 0; row < casters.viewToWorld.size(); ++row )
+		{
+			const Vector< 3, float > column{view[(row * 4) + X], view[(row * 4) + Y], view[(row * 4) + Z]};
+
+			*std::next(casters.viewToWorld.begin(), static_cast< std::ptrdiff_t >(row)) = {column[X], column[Y], column[Z], -((column[X] * view[M4x4Col3Row0]) + (column[Y] * view[M4x4Col3Row1]) + (column[Z] * view[M4x4Col3Row2]))};
+		}
+
+		if ( m_smokeShadow.upload(casters, count, {.image = m_flameNoise.image.get(), .view = m_flameNoise.view.get(), .sampler = m_noiseSampler.get()}) )
+		{
+			source.casters = (1U << count) - 1U;
+		}
+
+		return source;
+	}
+
+	void
+	VolumetricMedia::recordSmokeShadow (const CommandBuffer & commandBuffer) noexcept
+	{
+		if ( m_smokeShadow.isPending() )
+		{
+			const Vulkan::GPUProfiler::ScopedZone profilingZone{this->renderer().gpuProfiler(), commandBuffer, ClassId, "smokeShadow"};
+
+			m_smokeShadow.record(commandBuffer);
+		}
 	}
 
 	uint32_t

@@ -100,7 +100,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	 * Volumetric Rendering in Frostbite*, SIGGRAPH 2015, for the step which keeps the energy. Unreal Engine's Heterogeneous Volumes keep a
 	 * lighting cache of the same kind.
 	 * @note ⚠️ A lamp lights the smoke through a wall, as every lamp without a shadow does for the objects; so does one which casts a shadow. The smoke
-	 * does not shade the scene.
+	 * shades the scene through another grid, SmokeShadowGrid.
 	 */
 	class EMEN_API SmokeLightGrid final
 	{

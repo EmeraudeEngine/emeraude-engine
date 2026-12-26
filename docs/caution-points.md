@@ -10026,7 +10026,7 @@ absent from the settings file, so a machine moves to the other profile by deleti
 | `PostProcessing/TemporalAA/Enabled` | false | true |
 | `PostProcessing/IndirectDiffuse/Enabled`, `Reflections/Enabled` | false | true |
 | `PostProcessing/DepthOfField/Enabled`, `MotionBlur/Enabled` | false | true |
-| `PostProcessing/Clouds/Enabled`, `Clouds/ShadowsEnabled`, `Combustion/Enabled` | false | true |
+| `PostProcessing/Clouds/Enabled`, `Clouds/ShadowsEnabled`, `Combustion/Enabled`, `Combustion/ShadowsEnabled` | false | true |
 | `PostProcessing/LightingLane` | `ScreenSpace` (no RT structure built) | `Auto` |
 
 The "On" column is the owner's hand-tuned Linux file of 2026-10-10, measured key by key against the defaults

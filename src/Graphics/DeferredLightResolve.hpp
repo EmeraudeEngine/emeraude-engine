@@ -72,6 +72,7 @@ namespace EmEn
 	{
 		class Renderer;
 		class SceneRenderTarget;
+		struct SmokeShadow;
 		class ViewMatricesInterface;
 	}
 }
@@ -312,10 +313,11 @@ namespace EmEn::Graphics
 			 * @param sceneTarget A reference to the scene render target, the one prepare() was given this frame.
 			 * @param readStateIndex The render state slot the frame draws.
 			 * @param viewMatrices A reference to the main camera's view matrices.
+			 * @param smokeShadow A reference to the smoke which stands between the surfaces and the lights on this frame.
 			 * @return bool False when nothing was recorded (no light this frame).
 			 */
 			[[nodiscard]]
-			bool record (const Vulkan::CommandBuffer & commandBuffer, const SceneRenderTarget & sceneTarget, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices) noexcept;
+			bool record (const Vulkan::CommandBuffer & commandBuffer, const SceneRenderTarget & sceneTarget, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, const SmokeShadow & smokeShadow) noexcept;
 
 			/**
 			 * @brief Returns whether a scene target carries every attachment the resolve reads.

@@ -82,6 +82,7 @@
 #include "Graphics/RenderTarget/ImposterBake.hpp"
 #include "Graphics/RenderTarget/ShadowMap.hpp"
 #include "Graphics/RenderTarget/Texture.hpp"
+#include "Graphics/SmokeShadow.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/Types.hpp"
 #include "Graphics/ViewMatrices2DUBO.hpp"
@@ -147,6 +148,7 @@ namespace EmEn
 		class IBLTexture;
 		class Renderer;
 		class SkinnedGeometryProcessor;
+		class ViewMatricesInterface;
 	}
 
 	namespace Graphics::Renderable
@@ -911,6 +913,24 @@ namespace EmEn::Scenes
 			 * @param viewPosition A reference to the position of the frame's view.
 			 */
 			void recordCloudShadowMap (const Vulkan::CommandBuffer & commandBuffer, Graphics::Renderer & renderer, const Base::Math::Vector< 3, float > & viewPosition) noexcept;
+
+			/**
+			 * @brief Records what writes the smoke of the explosions for the lit surfaces of this frame, which it shades [RENDER THREAD].
+			 * @pre After updateVideoMemory(), and before the post-process stack changes its effects for this frame.
+			 * @param commandBuffer A reference to the frame's command buffer, outside any render pass.
+			 */
+			void recordSmokeShadow (const Vulkan::CommandBuffer & commandBuffer) const noexcept;
+
+			/**
+			 * @brief Returns the smoke which stands between the surfaces and the lights on this frame [RENDER THREAD].
+			 * @return const Graphics::SmokeShadow &
+			 */
+			[[nodiscard]]
+			const Graphics::SmokeShadow &
+			smokeShadow () const noexcept
+			{
+				return m_smokeShadow;
+			}
 
 			/**
 			 * @brief Notes how the scene's sea lets a directional light through, for the lights to carry, and files the
@@ -3140,6 +3160,13 @@ namespace EmEn::Scenes
 			};
 
 			/**
+			 * @brief Gathers the smoke which shades this frame, and files its textures in the bindless set: m_smokeShadow [RENDER THREAD].
+			 * @param renderer A reference to the graphics renderer.
+			 * @param viewMatrices A reference to the matrices of the main view.
+			 */
+			void prepareSmokeShadow (const Graphics::Renderer & renderer, const Graphics::ViewMatricesInterface & viewMatrices) noexcept;
+
+			/**
 			 * @brief Takes the textures of the sea's caustics out of the bindless set, those that are filed [RENDER THREAD].
 			 */
 			void withdrawSeaLightTextures () noexcept;
@@ -3701,6 +3728,11 @@ namespace EmEn::Scenes
 			 * cascades, the shelter map, then the three displacement cascades), null for none. RENDER THREAD (syncSeaLight()).
 			 * @note Declared AFTER the bindless set, like the clouds: the set holds them too and outlives this. */
 			std::array< FiledSeaLightTexture, 7 > m_seaLightTextures;
+			/** @brief The textures of the shadow of the smoke and their bindless 3D slots, null for none (prepareSmokeShadow()). RENDER THREAD.
+			 * @note Declared AFTER the bindless set, like the clouds: the set holds them too and outlives this. */
+			Graphics::SmokeShadowSource m_smokeShadowSource;
+			/** @brief What the lit shaders of this frame are told of it. RENDER THREAD. */
+			Graphics::SmokeShadow m_smokeShadow;
 			/** @brief Guards m_seaLight: noted by the render thread, carried to the lights by the logic thread. */
 			mutable Base::Mutex m_seaLightAccess;
 			/** @brief How the sea lets a directional light through, as the render thread last found it. */

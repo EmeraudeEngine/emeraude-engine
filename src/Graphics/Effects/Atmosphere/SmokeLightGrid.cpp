@@ -48,6 +48,7 @@
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
+#include "Graphics/Effects/Shared/SmokeShadowGLSL.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/Base.hpp"
 #include "Mutex.hpp"
@@ -232,12 +233,11 @@ opticalDepth (int slot, vec3 from, vec3 to, float metres, int stepCount)
 	return sum * metres / float(stepCount);
 }
 
-/* The share of a light which goes through the smoke. Part of what is stopped is scattered forward and goes on: three octaves of the same
- * law, each one stopped less (Wrenninge et al., Oz: The Great and Volumetric, SIGGRAPH 2013). */
+/* The share of a light which goes through the smoke (SmokeShadowGLSL.hpp). */
 float
 emSmokeOpening (float depth)
 {
-	return 0.65 * exp(-depth) + 0.25 * exp(-0.35 * depth) + 0.10 * exp(-0.12 * depth);
+	return )GLSL" EMEN_SMOKE_OPENING_GLSL R"GLSL(;
 }
 
 /* How far the box ends, in metres. 'way' is a direction in the box, per metre. */

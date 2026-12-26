@@ -214,9 +214,9 @@ view block; nothing changed for them.
 | `Interface::shadowPassReadsView()` (the time) | enables `SetType::PerView` in the classic 2D program: the fragment stage reads `animationTime` in the view block |
 | `Interface::shadowPassReadsWorldSpace()` (`WorldPosition`, `WorldNormal`) | enables it too, and `AbstractVertexStage::enableViewProjectionFromViewBlock()`: the program pushes the **model matrix alone** and multiplies it by `viewProjectionMatrix`, the last member of the 2D view block |
 
-- **`viewProjectionMatrix`** (`ViewMatrices2DUBO::ViewProjectionMatrixOffset`, byte 160): the view's unjittered projection ×
-  its regular view, written at each upload by `ViewMatrices2DUBO::updateVideoMemory()`. The 2D view block grew from
-  160 to 224 bytes for it; every 2D view has it (a camera's too: the selection depth pass draws through the main view
+- **`viewProjectionMatrix`** (`ViewMatrices2DUBO::ViewProjectionMatrixOffset`, byte 176 since 2026-12-26, after `smokeShadow`: graphics
+  doc 52): the view's unjittered projection × its regular view, written at each upload by `ViewMatrices2DUBO::updateVideoMemory()`. The 2D
+  view block grew by 64 bytes for it (240 today); every 2D view has it (a camera's too: the selection depth pass draws through the main view
   with this generator). Unreal's shadow depth pass of a *Masked* material and Unity's `ShadowCaster` pass give the
   world position the same way.
 - **Only the programs that ask change** (owner, 2026-12-24): `ShadowCasting::readsViewProjectionFromViewBlock()` is

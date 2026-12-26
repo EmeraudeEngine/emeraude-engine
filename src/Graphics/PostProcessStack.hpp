@@ -52,8 +52,15 @@
 
 namespace EmEn::Graphics
 {
+	class FrameView;
 	class IndirectPostProcessEffect;
 	class Renderer;
+	struct SmokeShadowSource;
+}
+
+namespace EmEn::Vulkan
+{
+	class CommandBuffer;
 }
 
 namespace EmEn::Scenes
@@ -581,6 +588,23 @@ namespace EmEn::Graphics
 			 * @param clouds The scene's clouds, or nullptr.
 			 */
 			void syncSlotPairings (const Scenes::MediumVolumeSet * clouds) const noexcept;
+
+			/**
+			 * @brief Gathers the smoke which casts a shadow on a frame [RENDER THREAD].
+			 * @note Asked to the occupant of the LocalMedia slot which drew the frame before: this one has not chosen its own yet.
+			 * @param volumes A reference to the media of the scene.
+			 * @param frameView A reference to the main view of the frame.
+			 * @return SmokeShadowSource
+			 */
+			[[nodiscard]]
+			SmokeShadowSource prepareSmokeShadow (const Scenes::MediumVolumeSet & volumes, const FrameView & frameView) const noexcept;
+
+			/**
+			 * @brief Records what writes the smoke prepared on this frame [RENDER THREAD].
+			 * @pre Called before anything changes the occupants of the slots (syncSceneEffects()).
+			 * @param commandBuffer A reference to the frame's command buffer, outside any render pass.
+			 */
+			void recordSmokeShadow (const Vulkan::CommandBuffer & commandBuffer) const noexcept;
 
 			/**
 			 * @brief Returns the camera-materialized tone mapping effect, or nullptr.

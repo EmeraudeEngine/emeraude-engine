@@ -52,6 +52,7 @@
 #include "Math/Vector.hpp"
 #include "PostProcessor.hpp"
 #include "SeaImmersion.hpp"
+#include "SmokeShadow.hpp"
 #include "StaticVector.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 
@@ -799,6 +800,37 @@ namespace EmEn::Graphics
 			virtual
 			void
 			setOcclusionLaneSource ([[maybe_unused]] const Vulkan::TextureInterface * laneTexture) noexcept
+			{
+
+			}
+
+			/* ---- Shadow of the smoke (Dec 2026) ----
+			 * What draws the smoke of the explosions also gives it to the lit surfaces, which it shades: before the scene is
+			 * drawn, long before the chain. Two steps on the render thread, in the same frame: prepareSmokeShadow() while
+			 * the view blocks are written, recordSmokeShadow() at the head of the frame's command buffer. */
+
+			/**
+			 * @brief Gathers the smoke which casts a shadow on a frame [RENDER THREAD].
+			 * @note Once it answered a caster, recordSmokeShadow() must follow in the same frame.
+			 * @param volumes A reference to the media of the scene.
+			 * @param frameView A reference to the main view of the frame.
+			 * @return SmokeShadowSource
+			 */
+			[[nodiscard]]
+			virtual
+			SmokeShadowSource
+			prepareSmokeShadow ([[maybe_unused]] const Scenes::MediumVolumeSet & volumes, [[maybe_unused]] const FrameView & frameView) noexcept
+			{
+				return {};
+			}
+
+			/**
+			 * @brief Records what writes the smoke prepared on this frame, outside any render pass [RENDER THREAD].
+			 * @param commandBuffer A reference to the command buffer.
+			 */
+			virtual
+			void
+			recordSmokeShadow ([[maybe_unused]] const Vulkan::CommandBuffer & commandBuffer) noexcept
 			{
 
 			}

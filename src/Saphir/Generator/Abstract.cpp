@@ -845,6 +845,7 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
+			uniformBlock.addMember(Declaration::VariableType::UIntVector4, UniformBlock::Component::SmokeShadow);
 
 			return shader.declare(uniformBlock);
 		}
@@ -866,7 +867,8 @@ namespace EmEn::Saphir::Generator
 			 * uint iblSlotBase - offset 368
 			 * float animationTime - offset 372
 			 * float previousAnimationTime - offset 376
-			 * float perceptualQualityFactor - offset 380 */
+			 * float perceptualQualityFactor - offset 380
+			 * No smokeShadow: a cascade draws depths, nothing in it is lit. */
 			Declaration::UniformBlock uniformBlock{setIndex, binding, Declaration::MemoryLayout::Std140, UniformBlock::Type::CSMView, UniformBlock::View};
 			uniformBlock.addArrayMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CascadeViewProjectionMatrices, 4);
 			uniformBlock.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::CascadeSplitDistances);
@@ -901,7 +903,8 @@ namespace EmEn::Saphir::Generator
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
-		/* The LAST member (byte 160, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
+		uniformBlock.addMember(Declaration::VariableType::UIntVector4, UniformBlock::Component::SmokeShadow);
+		/* The LAST member (byte 176, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
 		 * projection × view, for the depth pass that pushes its model matrix alone
 		 * (AbstractVertexStage::enableViewProjectionFromViewBlock()). */
 		uniformBlock.addMember(Declaration::VariableType::Matrix4, UniformBlock::Component::ViewProjectionMatrix);

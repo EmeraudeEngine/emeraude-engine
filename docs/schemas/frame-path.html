@@ -26,7 +26,8 @@
 	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written); the perceptual
 	quality factor, the opaque order by bands of distance and the casters' level of detail, then the flames, then the
 	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25; the shaders
-	of the flames and explosions built in the background, then the draw table, then the sparks, then the lit smoke, on 2026-12-26.
+	of the flames and explosions built in the background, then the draw table, then the sparks, then the lit smoke, then the
+	shadow of the smoke, on 2026-12-26.
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -334,7 +335,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks and the lit smoke on 2026-12-26; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -430,6 +431,10 @@ const STAGES = {
 		facts: ["A change of the set of effects retires the internal target: it is rebuilt with the attachments the new set needs.", "This is the single place where an effect is enabled or disabled: the console records an intent, this thread applies it between two frames.", "The pre-exposure of the frame is fixed here, before anything writes a radiance.", "A rebuilt target swaps the grab-pass copies in the global table only once the other frames in flight have completed: they still sample the old ones. A one-time CPU wait, on a rare event."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncCameraEffects()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotSelection()"], ["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"], ["src/Graphics/Renderer.cpp", "Renderer::refreshGrabPass()"], ["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"]] },
 
+	smokeShadow: { l: "Shadow of the smoke", sub: "the smoke, kept for the lit surfaces", phase: "scene", gpu: true, when: "An explosion smokes, in view or not.", direct: "none", writes: ["smokeGrid"],
+		s: "The smoke and the dust of each explosion are written into a small 3D grid, at the head of the frame's command buffer. Every lit surface of the frame then follows its own ray toward the light through these grids: the sun and the lamps cast the shadow of the smoke on the ground and on the walls, one explosion lights the ground through the smoke of another.",
+		facts: ["One grid serves every light: no map per light.", "An explosion never shades the light it gives: what its own smoke stops of it is counted in that light.", "The surfaces seen by a traced ray, the shafts of light, the probes and the baked textures do not see this shadow.", "Off with `Core/Graphics/PostProcessing/Combustion/ShadowsEnabled` at false."],
+		code: [["src/Scenes/Scene.lighting.cpp", "Scene::prepareSmokeShadow()"], ["src/Graphics/Effects/Atmosphere/SmokeShadowGrid.cpp", "SmokeShadowGrid::record()"], ["src/Graphics/Effects/Shared/SmokeShadowGLSL.hpp", "emSmokeShadow"]] },
 	lists: { l: "Cull and sort", sub: "the render lists", phase: "scene", gpu: false, direct: "same",
 		s: "The scene graph becomes seven lists. The entities are selected in the draw table: a row for each, tested 64 at a time, written by the logic thread at each publication for what moves or changes, kept from one frame to the next for the static entities that settled. They are tested against the view distance and the frustum, get a level of detail from their screen coverage, and are filed: opaque, translucent, each with or without lighting, and the grab-pass translucents. Opaques are sorted by pipeline, then by bands of distance (two per doubling, the nearest first), then material and geometry; translucents back to front.",
 		facts: ["The ray-traced lists are separate: a range around the camera, no frustum test — a ray leaves the screen.", "A renderable whose programs are not ready is generated here on first use.", "No entity is read here: the rows are in the state the frame latched. Only the particles emitters are still asked, for the box of their live particles."],
@@ -442,11 +447,11 @@ const STAGES = {
 		s: "The shadow the cloud layer casts on the ground, computed before the scene pass so the lit materials of this very frame read it.",
 		facts: [],
 		code: [["src/Scenes/Scene.lighting.cpp", "Scene::recordCloudShadowMap()"]] },
-	opaque: { l: "Opaque pass", sub: "fills the G-buffer", phase: "scene", gpu: true, direct: "Drawn in the swap-chain's own pass: colour and depth only, multisampled when asked.", reads: ["shadowMaps", "cloudShadow"], writes: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "depth"],
+	opaque: { l: "Opaque pass", sub: "fills the G-buffer", phase: "scene", gpu: true, direct: "Drawn in the swap-chain's own pass: colour and depth only, multisampled when asked.", reads: ["shadowMaps", "cloudShadow", "smokeGrid"], writes: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "depth"],
 		s: "The scene pass opens and clears every attachment. Opaque geometry is drawn once and writes, in one go, its lit colour and what the later stages need of the surface: normal, material properties, base colour, motion. The background (the sky) is an opaque object like another. There is no depth pre-pass.",
 		facts: ["A light with shadows or a projection gets its own forward pass over the batches it lights; the others are resolved after the pass, below.", "The G-buffer is not a deferred renderer's: the colour is already lit here."],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderOpaque()"], ["src/Scenes/Scene.rendering.cpp", "Scene::renderLightedSelection()"]] },
-	deferred: { l: "Deferred lights", sub: "many small lights, one pass", phase: "scene", gpu: true, when: "The scene holds point or spot lights without shadow nor projection, and the G-buffer is complete.", direct: "none", plan: "The lighting family and its two lanes", reads: ["normals", "matProps", "albedo", "depth"], writes: ["color"],
+	deferred: { l: "Deferred lights", sub: "many small lights, one pass", phase: "scene", gpu: true, when: "The scene holds point or spot lights without shadow nor projection, and the G-buffer is complete.", direct: "none", plan: "The lighting family and its two lanes", reads: ["normals", "matProps", "albedo", "depth", "smokeGrid"], writes: ["color"],
 		s: "The scene pass is CUT. A compute pass sorts the lights into 16-pixel screen tiles, then one full-screen draw adds their light to the scene colour from the G-buffer. The pass then resumes, loading every attachment back, for the translucent half.",
 		facts: ["Without it each of these lights redraws every batch it reaches.", "Lights out of the frustum or too far are classified once here, and skipped by every later pass of the frame."],
 		code: [["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::prepare()"], ["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::record()"]] },
@@ -578,6 +583,9 @@ const IMAGES = {
 	cloudShadow: { l: "Cloud shadow map", group: "offscreen", format: "R16G16B16A16_SFLOAT", bpp: 8, count: 1, fixed: [1024, 1024],
 		when: "The scene holds clouds and a sun.",
 		s: "What the clouds hide from the sun, seen from above. Its resolution is a setting.", code: [["src/Graphics/CloudShadowMap.hpp", "CloudShadowMap"]] },
+	smokeGrid: { l: "Smoke of the explosions", group: "offscreen", format: "R16G16B16A16_SFLOAT", bpp: 8, count: 1, sized: "768 KiB",
+		when: "The scene holds a flame or an explosion.",
+		s: "How much the smoke stops the light, in 32 cells a side per explosion, the 8 nearest explosions at most: four of them in the four channels of a tile. A tiny image beside it says where each one stands.", code: [["src/Graphics/Effects/Atmosphere/SmokeShadowGrid.hpp", "SmokeShadowGrid"]] },
 	selDepth: { l: "Selection depth", group: "offscreen", format: "D32_SFLOAT", bpp: 4, scale: 1, count: 1,
 		when: "An entity is highlighted.",
 		s: "The depth of the highlighted entities alone.", code: [["src/Graphics/SelectionDepthTarget.hpp", "SelectionDepthTarget"]] }
@@ -631,8 +639,8 @@ const SWITCHES = [
 		s: "The clouds' shadow map before the scene pass, the volumetric clouds in the chain.",
 		facts: [],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
-	{ id: "flames", by: "scene", l: "The scene holds a flame or an explosion", def: "none", adds: ["atmos"],
-		s: "The volumetric flames and explosions join the pass of the clouds; the light of each one is an ordinary point light.",
+	{ id: "flames", by: "scene", l: "The scene holds a flame or an explosion", def: "none", adds: ["smokeShadow", "atmos"],
+		s: "The volumetric flames and explosions join the pass of the clouds; the light of each one is an ordinary point light. The smoke of an explosion shades the surfaces.",
 		facts: ["Off for the session with `Core/Graphics/PostProcessing/Combustion/Enabled` at false.", "Its shaders are built on the thread pool: the frames go on without it until they are there, so no frame freezes. A scene can announce a fire: they are then built while the scene loads, and the first explosion is drawn from its first instant."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"], ["src/Scenes/Component/FlameVolume.hpp", "FlameVolume"], ["src/Scenes/Component/BlastVolume.hpp", "BlastVolume"], ["src/Scenes/Scene.hpp", "Scene::expectCombustion()"], ["src/Graphics/IndirectPostProcessEffect.hpp", "IndirectPostProcessEffect::updateReadiness()"]] },
 	{ id: "mdi", by: "launch", l: "Multi-draw indirect", def: "off", key: "Core/Graphics/MDI/Enabled", changes: ["opaque"],

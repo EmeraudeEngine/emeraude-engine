@@ -71,6 +71,7 @@
 #include "Graphics/RenderTarget/ImposterBake.hpp"
 #include "Graphics/RenderTarget/ShadowMap.hpp"
 #include "Graphics/RenderTarget/Texture.hpp"
+#include "Graphics/SmokeShadow.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/Types.hpp"
 #include "Graphics/ViewMatrices2DUBO.hpp"
@@ -824,12 +825,18 @@ namespace EmEn::Scenes
 
 		const auto mainView = m_AVConsoleManager.graphicsRenderer().mainRenderTarget();
 
+		if ( mainView != nullptr )
+		{
+			this->prepareSmokeShadow(m_AVConsoleManager.graphicsRenderer(), mainView->viewMatrices());
+		}
+
 		const Graphics::ViewUploadContext upload{
 			.readStateIndex = readStateIndex,
 			.frameIndex = frameIndex,
 			.animationTime = shaderTime,
 			.previousAnimationTime = previousShaderTime,
-			.perceptualQualityFactor = mainView != nullptr ? mainView->viewMatrices().perceptualQualityFactor() : 1.0F
+			.perceptualQualityFactor = mainView != nullptr ? mainView->viewMatrices().perceptualQualityFactor() : 1.0F,
+			.smokeShadow = m_smokeShadow
 		};
 
 		/* NOTE: The iteration helpers lock the lists; an empty list costs one lock and no call. */
@@ -846,9 +853,10 @@ namespace EmEn::Scenes
 		if ( renderToTextureEnabled )
 		{
 			/* ⚠️ What outlives the image (a reflection probe, a baked texture) is drawn at full quality: it would keep the
-			 * one of a passing motion. */
+			 * one of a passing motion, and the shadow of an explosion long over. */
 			auto lastingUpload = upload;
 			lastingUpload.perceptualQualityFactor = 1.0F;
+			lastingUpload.smokeShadow = {};
 
 			this->forEachRenderToTexture([lastingUpload] (const auto & renderTarget) {
 				if ( !renderTarget->viewMatrices().updateVideoMemory(lastingUpload) )

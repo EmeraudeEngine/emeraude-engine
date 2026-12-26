@@ -53,6 +53,7 @@
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
+#include "Graphics/SmokeShadow.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Math/Base.hpp"
 #include "Math/CartesianFrame.hpp"
@@ -526,6 +527,10 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[PreviousAnimationTimeOffset] = upload.previousAnimationTime;
 		/* The perceptual quality factor of the image: any shader may read it, or ignore it. */
 		std::span{pointer, ViewUBOElementCount}[PerceptualQualityFactorOffset] = upload.perceptualQualityFactor;
+		/* The smoke which stands between the surfaces and the lights: three uints, the first one 0 when there is none. */
+		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset] = std::bit_cast< float >(upload.smokeShadow.casters);
+		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset + 1] = std::bit_cast< float >(upload.smokeShadow.densitySlot);
+		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset + 2] = std::bit_cast< float >(upload.smokeShadow.boxesSlot);
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
 

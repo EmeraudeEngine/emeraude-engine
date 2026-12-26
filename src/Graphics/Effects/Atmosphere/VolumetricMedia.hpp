@@ -48,6 +48,7 @@
 
 /* Local inclusions for usages. */
 #include "Graphics/Effects/Atmosphere/SmokeLightGrid.hpp"
+#include "Graphics/Effects/Atmosphere/SmokeShadowGrid.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp" // IWYU pragma: keep (sizeof(BlastBlock): the complete type)
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/Effects/Shared/SparkFieldGLSL.hpp"
@@ -200,6 +201,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				bool drawClouds{true};
 				/** @brief Whether what burns is drawn. */
 				bool drawCombustion{true};
+				/** @brief Whether the smoke of the explosions shades the scene (SmokeShadowGrid). */
+				bool castSmokeShadows{true};
 			};
 
 			/** @brief The per-frame uniform block (std140). */
@@ -286,7 +289,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			explicit
 			VolumetricMedia (Renderer & renderer) noexcept
 				: IndirectPostProcessEffect{renderer},
-				m_smokeLight{renderer}
+				m_smokeLight{renderer},
+				m_smokeShadow{renderer}
 			{
 
 			}
@@ -301,7 +305,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			VolumetricMedia (Renderer & renderer, const Parameters & parameters) noexcept
 				: IndirectPostProcessEffect{renderer},
 				m_parameters{parameters},
-				m_smokeLight{renderer}
+				m_smokeLight{renderer},
+				m_smokeShadow{renderer}
 			{
 
 			}
@@ -360,6 +365,13 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			{
 				return m_framebuffer != nullptr ? &m_transmittanceTarget : nullptr;
 			}
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::prepareSmokeShadow() */
+			[[nodiscard]]
+			SmokeShadowSource prepareSmokeShadow (const Scenes::MediumVolumeSet & volumes, const FrameView & frameView) noexcept override;
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::recordSmokeShadow() */
+			void recordSmokeShadow (const Vulkan::CommandBuffer & commandBuffer) noexcept override;
 
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresMediumVolumes() */
 			[[nodiscard]]
@@ -641,6 +653,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			uint32_t m_lastFlameCount{0};
 			/* What lights the smoke and the dust of the explosions. */
 			SmokeLightGrid m_smokeLight;
+			/* The smoke as the lit surfaces read it. Its textures are null when the settings want no shadow. */
+			SmokeShadowGrid m_smokeShadow;
 			/* The lights the volumes of the scene give, in view or not. RENDER THREAD. */
 			std::vector< SmokeLightGrid::Companion > m_companions;
 			/* The last census traced: ready, without a shape slot, shape not on the GPU, degenerate. */

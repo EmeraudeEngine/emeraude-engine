@@ -252,7 +252,7 @@ namespace EmEn::Graphics
 			friend EMEN_API std::ostream & operator<< (std::ostream & out, const ViewMatrices3DUBO & obj);
 
 			/** @brief Total number of elements in the UBO buffer. */
-			static constexpr auto ViewUBOElementCount = (6 * Matrix4Alignment) + Matrix4Alignment + (6 * VectorAlignment);
+			static constexpr auto ViewUBOElementCount = (6 * Matrix4Alignment) + Matrix4Alignment + (7 * VectorAlignment);
 			/** @brief Total size in bytes of the UBO buffer. */
 			static constexpr auto ViewUBOSize = ViewUBOElementCount * sizeof(float);
 
@@ -298,6 +298,10 @@ namespace EmEn::Graphics
 			/** @brief Offset of the perceptual quality factor of the image, the last lane of that vec4 (ViewUploadContext::perceptualQualityFactor). */
 			static constexpr auto PerceptualQualityFactorOffset{PreviousAnimationTimeOffset + 1UL};
 			static_assert(PerceptualQualityFactorOffset < ViewUBOElementCount, "The perceptual quality factor must stay in the vec4 of the animation time.");
+			/** @brief Offset of where the shadow of the smoke is read (three uints, ViewUploadContext::smokeShadow), its own vec4: render-thread state,
+			 * written at each upload. */
+			static constexpr auto SmokeShadowOffset{PerceptualQualityFactorOffset + 1UL};
+			static_assert(SmokeShadowOffset % VectorAlignment == 0UL && SmokeShadowOffset + VectorAlignment == ViewUBOElementCount, "The shadow of the smoke is the last vec4 of the view block.");
 
 			/** @brief Orientation matrices for the 6 faces of a standard cubemap. */
 			static const std::array< Base::Math::Matrix< 4, float >, CubemapFaceCount > CubemapOrientation;

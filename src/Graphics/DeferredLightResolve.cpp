@@ -46,9 +46,11 @@
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
+#include "Graphics/Effects/Shared/SmokeShadowGLSL.hpp"
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/SceneRenderTarget.hpp"
+#include "Graphics/SmokeShadow.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Space3D/Sphere.hpp"
@@ -140,7 +142,10 @@ namespace EmEn::Graphics
 			/* The view's pre-exposure: the resolve writes radiance into the scene colour like any scene program
 			 * (scene colour = nits × E_pre). The tile culling ignores it. */
 			float preExposure;
-			std::array< uint32_t, 2 > padding;
+			/* The shadow of the smoke (Graphics::SmokeShadow): one bit per explosion, then the slots of its two textures, the density in the low
+			 * half. The tile culling ignores them. */
+			uint32_t smokeCasters;
+			uint32_t smokeSlots;
 		};
 
 		static_assert(sizeof(ResolvePushConstants) == 96, "ResolvePushConstants must be 96 bytes.");
@@ -205,6 +210,7 @@ layout(std430, set = 0, binding = 6) readonly buffer DeferredProjections
 
 /* The bindless tables (BindlessTextureManager): the pictures and the cubemaps the lights project. */
 layout(set = 1, binding = 1) uniform sampler2D textures2D[];
+layout(set = 1, binding = 2) uniform sampler3D textures3D[];
 layout(set = 1, binding = 3) uniform samplerCube texturesCube[];
 
 layout(push_constant) uniform PushConstants
@@ -215,14 +221,14 @@ layout(push_constant) uniform PushConstants
 	uint tileCountX;
 	uint tileCullingEnabled;
 	float preExposure;
-	uint padding1;
-	uint padding2;
+	uint smokeCasters;
+	uint smokeSlots;
 };
 
 #define TILE_SIZE 16u
 #define LIGHT_WORD_COUNT 32u
 
-)GLSL" EMEN_LIGHT_FALLOFF_GLSL R"GLSL(
+)GLSL" EMEN_LIGHT_FALLOFF_GLSL EMEN_SMOKE_SHADOW_GLSL("textures3D") R"GLSL(
 
 vec3 fresnelSchlick (float cosTheta, vec3 F0)
 {
@@ -286,6 +292,21 @@ void main()
 
 	vec3 radianceSum = vec3(0.0);
 
+	/* The shadow of the smoke is read in world space: the rows of the view's transform back stand beside the boxes. */
+	const uvec3 smoke = uvec3(smokeCasters, smokeSlots & 0xFFFFu, smokeSlots >> 16u);
+	mat3 worldFromView = mat3(1.0);
+	vec3 worldPosition = P;
+
+	if ( smoke.x != 0u )
+	{
+		const vec4 row0 = texelFetch(textures3D[smoke.z], ivec3(0, )GLSL" EMEN_SMOKE_SHADOW_VIEW_ROW_GLSL R"GLSL(, 0), 0);
+		const vec4 row1 = texelFetch(textures3D[smoke.z], ivec3(1, )GLSL" EMEN_SMOKE_SHADOW_VIEW_ROW_GLSL R"GLSL(, 0), 0);
+		const vec4 row2 = texelFetch(textures3D[smoke.z], ivec3(2, )GLSL" EMEN_SMOKE_SHADOW_VIEW_ROW_GLSL R"GLSL(, 0), 0);
+
+		worldFromView = transpose(mat3(row0.xyz, row1.xyz, row2.xyz));
+		worldPosition = worldFromView * P + vec3(row0.w, row1.w, row2.w);
+	}
+
 	/* Only the lights of this pixel's tile, in light order (the bits ascend): the culling pass dropped the others,
 	 * those whose reach misses the tile's frustum or its depth range. */
 	const uint tileIndex = (uint(pixel.y) / TILE_SIZE) * tileCountX + (uint(pixel.x) / TILE_SIZE);
@@ -332,6 +353,12 @@ void main()
 				if ( lightFactor <= 0.0 || NdotL <= 0.0 )
 				{
 					continue;
+				}
+
+				/* Never for a light too weak to be seen. */
+				if ( smoke.x != 0u && lightFactor * lights[index].colorIntensity.a * preExposure > )GLSL" EMEN_SMOKE_SHADOW_LEAST_LIGHT_GLSL R"GLSL( )
+				{
+					lightFactor *= emSmokeShadow(smoke, worldPosition, worldFromView * L, lightDistance);
 				}
 
 				const vec3 H = normalize(V + L);
@@ -1323,7 +1350,7 @@ void main()
 	}
 
 	bool
-	DeferredLightResolve::record (const CommandBuffer & commandBuffer, const SceneRenderTarget & sceneTarget, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices) noexcept
+	DeferredLightResolve::record (const CommandBuffer & commandBuffer, const SceneRenderTarget & sceneTarget, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, const SmokeShadow & smokeShadow) noexcept
 	{
 		/* prepare() made every resource for this target; a mismatch here is a call-order defect. */
 		if ( m_lights.empty() || m_pipeline == nullptr || m_targetColorView.lock() != sceneTarget.colorImageView() )
@@ -1384,6 +1411,8 @@ void main()
 		pushConstants.tileCountX = m_tileCountX;
 		pushConstants.tileCullingEnabled = m_tileCullingEnabled.load(std::memory_order_relaxed) ? 1U : 0U;
 		pushConstants.preExposure = viewMatrices.preExposure();
+		pushConstants.smokeCasters = smokeShadow.casters;
+		pushConstants.smokeSlots = smokeShadow.densitySlot | (smokeShadow.boxesSlot << 16U);
 
 		/* The tile culling: one workgroup per tile; then its masks to the resolve's fragment reads. The previous frame
 		 * that used this slot's masks was fenced before recording. */

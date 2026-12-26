@@ -322,7 +322,7 @@ namespace EmEn::Graphics
 			friend EMEN_API std::ostream & operator<< (std::ostream & out, const ViewMatrices2DUBO & obj);
 
 			/** @brief Total number of elements in the UBO buffer. */
-			static constexpr auto ViewUBOElementCount = (2 * Matrix4Alignment) + (6 * VectorAlignment);
+			static constexpr auto ViewUBOElementCount = (2 * Matrix4Alignment) + (7 * VectorAlignment);
 			/** @brief Total size in bytes of the UBO buffer. */
 			static constexpr auto ViewUBOSize = ViewUBOElementCount * sizeof(float);
 
@@ -361,7 +361,7 @@ namespace EmEn::Graphics
 			/** @brief Offset of the view-projection matrix in the buffer, the LAST member of the block: the unjittered
 			 * projection × the regular view, written at each upload. A depth pass that pushes its model matrix alone reads
 			 * it (Saphir::AbstractVertexStage::enableViewProjectionFromViewBlock()). */
-			static constexpr auto ViewProjectionMatrixOffset{Matrix4Alignment + (6UL * VectorAlignment)};
+			static constexpr auto ViewProjectionMatrixOffset{Matrix4Alignment + (7UL * VectorAlignment)};
 			static_assert(AnimationTimeOffset < ViewProjectionMatrixOffset, "The animation time must stay before the view-projection matrix.");
 			/** @brief Offset of the previous frame's animation time, the third lane of that vec4 (ViewUploadContext::previousAnimationTime). */
 			static constexpr auto PreviousAnimationTimeOffset{AnimationTimeOffset + 1UL};
@@ -369,6 +369,10 @@ namespace EmEn::Graphics
 			/** @brief Offset of the perceptual quality factor of the image, the last lane of that vec4 (ViewUploadContext::perceptualQualityFactor). */
 			static constexpr auto PerceptualQualityFactorOffset{PreviousAnimationTimeOffset + 1UL};
 			static_assert(PerceptualQualityFactorOffset < ViewProjectionMatrixOffset, "The perceptual quality factor must stay in the vec4 of the animation time.");
+			/** @brief Offset of where the shadow of the smoke is read (three uints, ViewUploadContext::smokeShadow), its own vec4: render-thread state,
+			 * written at each upload. */
+			static constexpr auto SmokeShadowOffset{PerceptualQualityFactorOffset + 1UL};
+			static_assert(SmokeShadowOffset % VectorAlignment == 0UL && SmokeShadowOffset + VectorAlignment == ViewProjectionMatrixOffset, "The shadow of the smoke is the vec4 before the view-projection matrix.");
 			static_assert((ViewProjectionMatrixOffset * sizeof(float)) % 16UL == 0UL, "std140: a mat4 starts on a multiple of 16 bytes.");
 			static_assert(ViewProjectionMatrixOffset + Matrix4Alignment == ViewUBOElementCount, "The view-projection matrix is the last member of the view block.");
 
@@ -401,6 +405,8 @@ namespace EmEn::Graphics
 					 * a zero default would black out every ambient pass until a scene pushes one. */
 					0.0F, 0.0F, 1.0F, 0.0F,
 					/* The bindless IBL slot base, the animation time, the previous animation time, unused: render-thread state, written at each upload. */
+					0.0F, 0.0F, 0.0F, 0.0F,
+					/* The shadow of the smoke: render-thread state, written at each upload. */
 					0.0F, 0.0F, 0.0F, 0.0F,
 					/* The view-projection matrix: written at each upload from the projection and the view above. */
 					1.0F, 0.0F, 0.0F, 0.0F,

@@ -151,11 +151,16 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
 - [ ] Lot 6, the lit smoke (owner, 2026-12-26: a grid of light per explosion, on a filmed mock-up; doc 52):
   - [x] the lamps, the sun, the fire and the other explosions light the smoke and the dust, the smoke shades itself. Proven on Linux on both lanes;
   - [x] the same on macOS (2026-12-26, a run in `docs/rundb/`);
-  - [ ] the same on Windows;
+  - [x] the same on Windows (2026-12-26, a run in `docs/rundb/`);
   - [ ] its cost on the RTX 3070 Ti at rest;
-  - [ ] the shadow of the smoke on the ground and the walls (second step told to the owner);
+  - [x] the shadow of the smoke on the ground and the walls, for the sun and the lamps (doc 52 § The shadow of the smoke). Look accepted by the owner on two films, by day
+    and by night, 2026-12-26;
+  - [ ] the same shadow on macOS and on Windows;
   - [x] the weave of the march in the smoke and the dust (2026-12-26): nine reduced rays read back instead of four (doc 52 § The weave of the march);
-  - [ ] the same on macOS and Windows, and its cost at rest.
+  - [x] the same on macOS (2026-12-26, a run in `docs/rundb/`): no cost to be seen;
+  - [x] the same on Windows (2026-12-26);
+  - [ ] its cost on the RTX 3070 Ti at rest;
+  - [ ] the very faint grid of 8 pixels left in the dust nearest the camera (doc 52 § Known gaps).
 - [ ] Then lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); then lot 7, the flipbooks baked from
   the volumes.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.

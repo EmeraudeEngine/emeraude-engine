@@ -801,6 +801,9 @@ namespace EmEn::Saphir
 				/* The perceptual quality factor of the image (Graphics::PerceptualQualityFactor), from 1, the picture rests, to 0, it moves too fast for
 				 * its details to be seen: the same value in every view of a frame. 1 in a view that outlives the image (a probe). */
 				constexpr auto PerceptualQualityFactor{"perceptualQualityFactor"};
+				/* Where the shadow of the smoke is read (Graphics::SmokeShadow): x = one bit per explosion, 0 when none casts any, y and z = the bindless
+				 * 3D slots of its two textures. */
+				constexpr auto SmokeShadow{"smokeShadow"};
 				/* Material specific (Phong) */
 				constexpr auto AmbientColor{"ambientColor"};
 				constexpr auto DiffuseColor{"diffuseColor"};

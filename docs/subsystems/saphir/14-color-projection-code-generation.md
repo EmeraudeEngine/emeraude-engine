@@ -38,6 +38,12 @@ directional program for a term most scenes never use. Instead:
   which pass will read its block: a layout that depends on the pass or on the light gives a light that lights nothing,
   without a message ([`../../shadow-mapping.md`](../../shadow-mapping.md) § *One uniform block for every directional light*).
 
+### The shadow of the smoke is a BRANCH in every light pass (Dec 2026)
+
+What the smoke of the explosions hides of a light ([graphics topic 52](../graphics/52-the-lit-smoke-of-an-explosion.md)) goes by the same rule, for every kind of light: no pass type, no new program. Every pass which reaches the
+bindless table forwards the world position, declares the 3D array and `emSmokeShadow()`, and multiplies `lightFactor` when `smokeShadow.x` of the VIEW block is not 0.
+The member is in the block of an ordinary view and of a cube, not in the one of the cascades, which draw depths.
+
 ### Emission on the UNLIT path — `emissionMultiplier()` MULTIPLIES, it does not ADD
 
 Emission is normally applied by `LightGenerator`, which **never runs for an unlit material**.
