@@ -1,0 +1,267 @@
+/*
+ * src/Graphics/Effects/Shared/BlastFieldGLSL.hpp
+ * This file is part of Emeraude-Engine
+ *
+ * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
+ *
+ * Emeraude-Engine is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * Emeraude-Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Emeraude-Engine; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * Complete project and additional information can be found at :
+ * https://github.com/EmeraudeEngine/emeraude-engine
+ *
+ * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
+ */
+
+#pragma once
+
+/**
+ * @file
+ * @brief The procedural explosion, as the shaders read it: the GLSL twin of EmEn::Graphics::BlastField.
+ *
+ * ⚠️ The same formulas and the same constants as `Graphics/BlastField.cpp`, line for line, for the soot: the emission a luminous
+ * power asks for and the power of the companion light come from there. One never changes without the other. The dust, which
+ * gives no light, lives here alone.
+ *
+ * It needs `EmCloud` (MediumVolumeGLSL.hpp) and `emFlameNoise()` (FlameFieldGLSL.hpp). An explosion fills two records, at the same
+ * index: its `EmCloud` holds the box of the moment, the glow and the colour of the smoke, its `EmBlast` the state of the moment.
+ *   EmCloud.centerAndExtinction.w  the extinction of the smoke at full density (1/m)
+ *   EmCloud.shape                  x = the ramp's row, z = contrast, w = emission (chain units per metre)
+ *   EmCloud.look                   z = the ramp's heat of the coldest soot, w = of the hottest
+ *   EmCloud.albedo                 rgb = the colour of the smoke
+ */
+
+/* Project configuration. */
+#include "emeraude_export.hpp"
+
+/* STL inclusions. */
+#include <array>
+
+namespace EmEn::Graphics
+{
+	/**
+	 * @brief The state of an explosion as the shaders read it (std140: seven vec4). All zero for a flame.
+	 * @note ⚠️ The GLSL twin is `EmBlast`, below: one file, one layout.
+	 */
+	struct EMEN_API BlastBlock
+	{
+		/** @brief x = radius of the ball (0: the volume is a flame), y = height of its centre, z = metres per unit, w = height of the
+		 * box's centre. Lengths in radii of the ball at its fullest, heights from the ground. */
+		std::array< float, 4 > ball{};
+		/** @brief x = roll, y = stem, z = drift, w = erosion. */
+		std::array< float, 4 > motion{};
+		/** @brief x = heat, y = jets, z = jet count, w = streaks. */
+		std::array< float, 4 > fire{};
+		/** @brief x = ring radius, y = ring width, z = dust, w = the extinction of the dust at full density (1/m). */
+		std::array< float, 4 > ring{};
+		/** @brief x = seed, y = ground contact, z = height the jets start from. */
+		std::array< float, 4 > shape{};
+		/** @brief rgb = the colour of the dust. */
+		std::array< float, 4 > dustColor{};
+		/** @brief rgb = the luminous intensity of the fire, in the exposed unit of the scene colour × m². */
+		std::array< float, 4 > light{};
+	};
+
+	static_assert(sizeof(BlastBlock) == 112, "BlastBlock must be seven vec4 to match the GLSL std140 struct !");
+}
+
+/**
+ * @brief Declares `EmBlast`, `EmBlastSample` and `emBlastField()`.
+ */
+#define EMEN_BLAST_FIELD_GLSL R"GLSL(
+/* ---- The ONE explosion (Graphics/BlastField.cpp is its CPU twin) ---- */
+
+struct EmBlast
+{
+	vec4 ball;		/* x = radius (0: a flame), y = height of the centre, z = metres per unit, w = height of the box's centre. */
+	vec4 motion;	/* x = roll, y = stem, z = drift, w = erosion. */
+	vec4 fire;		/* x = heat, y = jets, z = jet count, w = streaks. */
+	vec4 ring;		/* x = radius, y = width, z = dust, w = extinction of the dust (1/m). */
+	vec4 shape;		/* x = seed, y = ground contact, z = height the jets start from. */
+	vec4 dustColor;	/* rgb. */
+	vec4 light;		/* rgb = luminous intensity of the fire, exposed. */
+};
+
+struct EmBlastSample
+{
+	float density;	/* The soot, in [0, 1]. */
+	float heat;		/* In [0, 1]. */
+	float shade;	/* How much of the light around reaches the soot, in [0, 1]. */
+	float dust;		/* The dust along the ground, 0 or more. */
+};
+
+/* Must match LobeReach and JetReach of BlastField.cpp. */
+const float EmBlastLobeReach = 1.5;
+const float EmBlastJetReach = 1.05;
+/* How fast the jets come near, per radius walked (see 'empty' below): between them stands most of the box, and it is empty. Like
+ * EmFlameCurlSlope, a value which holds almost everywhere, not a bound: what a jump misses is the thin rim of a jet, under the dither. */
+const float EmBlastJetSlope = 6.0;
+
+/* The dust thrown along the ground. 'voxels' is what a sample stands for, in voxels of a noise of one cell per unit. */
+float
+emBlastDust (EmBlast blast, vec3 point, float across, float voxels, out float empty)
+{
+	float ringRadius = blast.ring.x;
+	float ringWidth = blast.ring.y;
+
+	/* Out of the ring, whatever the noise does. */
+	empty = max(max(abs(point.y) - ringWidth * 2.2, across - ringRadius * 1.23 - ringWidth * 1.14), ringRadius * 0.78 - ringWidth * 4.05 - across);
+
+	if ( empty > 0.0 )
+	{
+		return 0.0;
+	}
+
+	empty = 0.0;
+
+	float seed = blast.shape.x;
+	vec3 outward = vec3(point.x, 0.0, point.z) / max(across, 1.0e-3);
+	vec2 tongues = emFlameNoise(outward * 1.3 + vec3(seed, 0.0, 0.0), voxels * 1.3);
+	float middle = ringRadius * (0.78 + 0.45 * tongues.x);
+	float x = (across - middle) / (ringWidth * (across < middle ? 3.2 : 0.9));
+	float y = point.y / (ringWidth * (1.1 + 0.9 * tongues.y));
+	float edge = x * x + y * y;
+
+	if ( edge > 1.6 )
+	{
+		return 0.0;
+	}
+
+	vec3 carried = point - outward * (ringRadius * 0.8);
+	float wide = emFlameNoise(carried * 1.7 + vec3(seed, seed, 0.0), voxels * 1.7).x;
+	float fine = emFlameNoise(carried * 4.3 + vec3(seed, 0.0, seed), voxels * 4.3).y;
+
+	return blast.ring.z * smoothstep(0.0, 0.35, 1.9 * wide + 0.9 * fine - 1.0 - 0.65 * edge);
+}
+
+/* The explosion at a point of its box. 'footprint' is the length the sample stands for, in metres. 'empty' is a distance around the
+ * point, in metres, which holds nothing; 0 when none is known. */
+EmBlastSample
+emBlastField (EmCloud volume, EmBlast blast, vec3 box, float footprint, out float empty)
+{
+	float metres = blast.ball.z;
+	float radius = blast.ball.x;
+	float jets = blast.fire.y;
+	float seed = blast.shape.x;
+	float contact = blast.shape.y;
+
+	EmBlastSample result = EmBlastSample(0.0, 0.0, 0.0, 0.0);
+
+	/* In radii of the ball at its fullest, from the ground right under the centre. */
+	vec3 point = box * vec3(volume.axisX.w, volume.axisY.w, volume.axisZ.w) / metres + vec3(0.0, blast.ball.w, 0.0);
+	float voxels = EmFlameVoxelsPerCell * footprint / metres;
+	float across = length(point.xz);
+	float dustEmpty = 3.0e38;
+
+	if ( blast.ring.z > 0.0 )
+	{
+		result.dust = emBlastDust(blast, point, across, voxels, dustEmpty);
+	}
+
+	float above = point.y - blast.ball.y;
+	float distanceToCentre = sqrt(across * across + above * above * (above < 0.0 ? 1.05 + 0.30 * contact : 1.05)) / radius;
+	float bound = EmBlastLobeReach * (1.0 + EmBlastJetReach * jets);
+
+	if ( distanceToCentre > bound )
+	{
+		/* The vertical is counted up to sqrt(1.35) times too long: a distance is never shorter than its share. */
+		empty = min((distanceToCentre - bound) * radius * 0.86, dustEmpty) * metres;
+
+		return result;
+	}
+
+	empty = 0.0;
+
+	/* 1. The jets: the direction from the charge decides how far the fire is thrown. */
+	vec3 fromCharge = vec3(point.x, point.y - blast.shape.z, point.z);
+	float chargeDistance = max(length(fromCharge), 1.0e-4);
+	vec3 direction = fromCharge / chargeDistance;
+	vec3 turn = seed * vec3(1.7, 0.9, 2.3);
+	float turnVoxels = voxels / chargeDistance;
+	float wideJets = emFlameNoise(direction * (0.62 * blast.fire.z) + turn, turnVoxels * 0.62 * blast.fire.z).x;
+	float fineJets = emFlameNoise(direction * (1.55 * blast.fire.z) + turn, turnVoxels * 1.55 * blast.fire.z).y;
+	float thrown = pow(clamp((wideJets - 0.48) / 0.36, 0.0, 1.0), 1.4) * 0.75 + pow(clamp((fineJets - 0.56) / 0.32, 0.0, 1.0), 1.6) * 0.85;
+	float upward = 1.0 - contact * (1.0 - smoothstep(-0.35, 0.15, direction.y));
+	float ball = distanceToCentre / (1.0 + jets * min(EmBlastJetReach, 1.25 * (1.0 - exp(-thrown))) * upward);
+
+	/* 2. The foot of smoke, joined to the ball. */
+	float foot = 9.0;
+
+	if ( point.y < blast.ball.y )
+	{
+		float width = (0.30 + 0.12 * sin(point.y * 2.1 + 1.0)) * (0.55 + 0.45 * radius) + 0.12 * (1.0 - smoothstep(0.0, 0.5, point.y));
+
+		foot = across / max(width, 0.05) * 0.8 + (1.0 - blast.motion.y) * 2.0 + 3.0 * (1.0 - smoothstep(-0.5, -0.1, point.y));
+	}
+
+	float share = clamp(0.5 + 0.5 * (foot - ball) / 0.25, 0.0, 1.0);
+	float base = mix(foot, ball, share) - 0.25 * share * (1.0 - share);
+
+	if ( base > EmBlastLobeReach )
+	{
+		empty = min((base - EmBlastLobeReach) * radius / EmBlastJetSlope, dustEmpty) * metres;
+
+		return result;
+	}
+
+	/* 3. The roll: the turn of a vortex ring, undone. */
+	float core = 0.58 * radius;
+	float fromCore = across - core;
+	float aboveCore = above + 0.05 * radius;
+	float angle = blast.motion.x * exp(-(fromCore * fromCore + aboveCore * aboveCore) / (radius * radius * 0.30));
+	float cosAngle = cos(angle);
+	float sinAngle = sin(angle);
+	float rolledAcross = core + fromCore * cosAngle - aboveCore * sinAngle;
+	float rolledAbove = fromCore * sinAngle + aboveCore * cosAngle;
+	float scale = rolledAcross / (max(across, 1.0e-4) * radius);
+	vec3 rolled = vec3(point.x * scale, rolledAbove / radius - blast.motion.z, point.z * scale) + seed * vec3(1.31, 2.17, 0.73);
+
+	/* 4. The billows. */
+	float billowVoxels = voxels / radius;
+	vec2 bend = emFlameNoise(rolled * 0.75, billowVoxels * 0.75);
+	vec3 bent = rolled + vec3((bend.x - 0.5) * 0.45, (bend.y - 0.5) * 0.45, (bend.x - bend.y) * 0.32);
+	vec2 large = emFlameNoise(bent * 1.35, billowVoxels * 1.35);
+	vec2 medium = emFlameNoise(bent * 3.1 + vec3(0.3, 0.7, 0.1), billowVoxels * 3.1);
+	vec2 small = emFlameNoise(bent * 6.7 + vec3(0.1, 0.2, 0.9), billowVoxels * 6.7);
+	float largeBillow = abs(2.0 * large.x - 1.0);
+	float mediumBillow = abs(2.0 * medium.x - 1.0);
+	float smallBillow = abs(2.0 * small.y - 1.0);
+	float lobes = 0.62 + 0.62 * largeBillow + 0.30 * mediumBillow + 0.13 * smallBillow;
+
+	/* 5. Stretched by the burst, at first. */
+	if ( blast.fire.w > 0.0 )
+	{
+		float wide = emFlameNoise(direction * 2.1 + turn * 1.3 + vec3(distanceToCentre * 0.35, 0.0, distanceToCentre * 0.2), turnVoxels * 2.1).x;
+		float fine = emFlameNoise(direction * 5.2 + turn * 0.7 + vec3(0.0, distanceToCentre * 0.7, 0.0), turnVoxels * 5.2).y;
+
+		lobes = mix(lobes, 0.55 + 0.85 * wide + 0.35 * fine, blast.fire.w);
+	}
+
+	float depth = lobes - base - blast.motion.w * (0.35 + 0.9 * medium.y);
+
+	if ( depth <= 0.0 )
+	{
+		return result;
+	}
+
+	/* 6. Hot inside and in the folds, soot on the faces of the lobes. */
+	float heat = blast.fire.x;
+
+	result.density = smoothstep(0.0, 0.16, depth) * (0.55 + 0.45 * large.y);
+	result.heat = clamp(heat * (0.62 + 0.75 * min(depth, 0.8) + 0.55 * (large.y - 0.5) + 0.35 * (0.35 - mediumBillow)) - 0.10 * (1.0 - heat) + 0.25 * blast.fire.w, 0.0, 1.0);
+	result.shade = (0.25 + 0.75 * smoothstep(0.05, 0.75, largeBillow * 0.7 + mediumBillow * 0.45)) * (0.62 + 0.38 * clamp(above / radius, -1.0, 1.0));
+
+	return result;
+}
+)GLSL"

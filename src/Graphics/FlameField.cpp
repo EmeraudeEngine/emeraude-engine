@@ -38,6 +38,7 @@
 
 /* Local inclusions. */
 #include "Algorithms/GradientNoise.hpp"
+#include "Graphics/CombustionGrid.hpp"
 #include "Math/Base.hpp"
 #include "PixelFactory/EmissionRamp.hpp"
 
@@ -66,8 +67,6 @@ namespace EmEn::Graphics
 		constexpr auto FoldCells{0.33F};
 
 		constexpr auto VoxelsPerCell{static_cast< float >(FlameField::NoiseSize) / static_cast< float >(FlameField::NoiseCells)};
-
-		using Noise = std::array< float, FlameField::NoiseChannels >;
 
 		/** @brief GLSL's smoothstep(). */
 		[[nodiscard]]
@@ -168,7 +167,7 @@ namespace EmEn::Graphics
 		 * @return Noise In [0, 1].
 		 */
 		[[nodiscard]]
-		Noise
+		FlameField::Noise
 		readNoise (std::span< const uint8_t > voxels, float x, float y, float z) noexcept
 		{
 			constexpr size_t Size = FlameField::NoiseSize;
@@ -177,7 +176,7 @@ namespace EmEn::Graphics
 			const auto axisY = place(y);
 			const auto axisZ = place(z);
 
-			Noise result{};
+			FlameField::Noise result{};
 			size_t channel = 0;
 
 			for ( auto & value : result )
@@ -203,60 +202,8 @@ namespace EmEn::Graphics
 			return result;
 		}
 
-		/** @brief How many points cut the box on each axis. */
-		constexpr size_t GridWidth{16};
-		constexpr size_t GridHeight{20};
-		constexpr size_t GridDepth{16};
-		constexpr size_t GridSlice{GridWidth * GridHeight};
-
-		/** @brief What a point of the grid holds. */
-		struct Point
-		{
-			/** @brief The light it emits, in linear sRGB. */
-			Vector< 3, float > light;
-			/** @brief Its density. */
-			float density{0.0F};
-			/** @brief The share of its light which leaves the flame, summed over the axes. */
-			float escape{0.0F};
-		};
-
-		/** @brief One line of points among those of a grid. */
-		struct Line
-		{
-			/** @brief How many points it holds. */
-			size_t count{0};
-			/** @brief How far apart they are. */
-			size_t stride{1};
-		};
-
-		/**
-		 * @brief Adds to the points of a line how much of their light leaves it by each end.
-		 * @param points The points, from the first one of the line.
-		 * @param line A reference to the line.
-		 * @param depthPerDensity The optical depth of one step at full density.
-		 */
-		void
-		addEscape (std::span< Point > points, const Line & line, float depthPerDensity) noexcept
-		{
-			auto total = 0.0F;
-
-			for ( size_t index = 0; index < line.count; ++index )
-			{
-				total += points[index * line.stride].density * depthPerDensity;
-			}
-
-			auto before = 0.0F;
-
-			for ( size_t index = 0; index < line.count; ++index )
-			{
-				auto & point = points[index * line.stride];
-				const auto own = point.density * depthPerDensity;
-				const auto middle = before + (own * 0.5F);
-
-				point.escape += exponential(-middle) + exponential(middle - total);
-				before += own;
-			}
-		}
+		/** @brief The points a flame is measured on. */
+		constexpr CombustionGrid::Size Grid{.width = 16, .height = 20, .depth = 16};
 	}
 
 	std::span< const uint8_t >
@@ -276,6 +223,12 @@ namespace EmEn::Graphics
 		}();
 
 		return Voxels;
+	}
+
+	FlameField::Noise
+	FlameField::noiseAt (const Vector< 3, float > & cells) noexcept
+	{
+		return readNoise(noiseVoxels(), cells[X], cells[Y], cells[Z]);
 	}
 
 	float
@@ -377,23 +330,22 @@ namespace EmEn::Graphics
 	Vector< 3, float >
 	FlameField::meanLight (const Shape & shape, const Phases & phases, const Glow & glow, const PixelFactory::EmissionRamp & ramp) noexcept
 	{
-		std::array< Point, GridSlice * GridDepth > points{};
+		std::array< CombustionGrid::Point, Grid.width * Grid.height * Grid.depth > points{};
 
-		const std::span< Point > line{points};
 		size_t index = 0;
 
 		const auto middleOf = [] (size_t step, size_t count) {
 			return (((static_cast< float >(step) + 0.5F) / static_cast< float >(count)) * 2.0F) - 1.0F;
 		};
 
-		for ( size_t z = 0; z < GridDepth; ++z )
+		for ( size_t z = 0; z < Grid.depth; ++z )
 		{
-			for ( size_t y = 0; y < GridHeight; ++y )
+			for ( size_t y = 0; y < Grid.height; ++y )
 			{
-				for ( size_t x = 0; x < GridWidth; ++x )
+				for ( size_t x = 0; x < Grid.width; ++x )
 				{
-					const auto field = sample({middleOf(x, GridWidth), middleOf(y, GridHeight), middleOf(z, GridDepth)}, shape, phases);
-					auto & point = line[index];
+					const auto field = sample({middleOf(x, Grid.width), middleOf(y, Grid.height), middleOf(z, Grid.depth)}, shape, phases);
+					auto & point = *std::next(points.begin(), static_cast< std::ptrdiff_t >(index));
 
 					if ( field.density > 0.0F )
 					{
@@ -408,35 +360,11 @@ namespace EmEn::Graphics
 
 		/* What a point hides from the next one, along each axis of the box, in widths of the flame. */
 		const auto widths = 2.0F * (0.5F + shape.turbulence);
-		const auto stepX = glow.opticalThickness * widths / static_cast< float >(GridWidth);
-		const auto stepY = glow.opticalThickness * HeightMargin * shape.aspect / static_cast< float >(GridHeight);
-		const auto stepZ = glow.opticalThickness * widths / static_cast< float >(GridDepth);
 
-		for ( size_t z = 0; z < GridDepth; ++z )
-		{
-			for ( size_t y = 0; y < GridHeight; ++y )
-			{
-				addEscape(line.subspan((z * GridSlice) + (y * GridWidth)), {.count = GridWidth, .stride = 1}, stepX);
-			}
-
-			for ( size_t x = 0; x < GridWidth; ++x )
-			{
-				addEscape(line.subspan((z * GridSlice) + x), {.count = GridHeight, .stride = GridWidth}, stepY);
-			}
-		}
-
-		for ( size_t start = 0; start < GridSlice; ++start )
-		{
-			addEscape(line.subspan(start), {.count = GridDepth, .stride = GridSlice}, stepZ);
-		}
-
-		Vector< 3, float > sum;
-
-		for ( const auto & point : points )
-		{
-			sum += point.light * (point.escape / 6.0F);
-		}
-
-		return sum / static_cast< float >(points.size());
+		return CombustionGrid::leavingLight(points, Grid, {
+			.x = glow.opticalThickness * widths / static_cast< float >(Grid.width),
+			.y = glow.opticalThickness * HeightMargin * shape.aspect / static_cast< float >(Grid.height),
+			.z = glow.opticalThickness * widths / static_cast< float >(Grid.depth)
+		});
 	}
 }

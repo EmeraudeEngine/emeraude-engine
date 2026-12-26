@@ -124,9 +124,16 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] macOS and Windows: build, 0 `VUID-`, the cost (2026-12-25);
   - [x] the lines the temporal anti-aliasing drew across the flame, found by those two runs, corrected and proven on Linux (graphics doc
     13-12 § 06);
-  - [ ] that correction on macOS and Windows; AMD; the cost at 1440p.
-- [ ] Lot 4, the blast (its evolution in time), at a PINNED exposure on both lanes, with its companion light. ⚠️ Prepared before the
-  first one is needed: the noise of the flames takes about 70 ms to grow on the CPU.
+  - [x] that correction on macOS and Windows (2026-12-25);
+  - [ ] AMD; the cost at 1440p.
+- [ ] Lot 4, the explosion:
+  - [x] written and proven on Linux on both lanes (2026-12-26): graphics doc 50 — the field, the march, the companion light, the preset files,
+    the live commands, the preparation while the scene loads;
+  - [ ] the cost on a machine at rest (the table of doc 50 § Cost was taken with a desktop's applications open), recorded in `docs/rundb/`;
+  - [ ] macOS and Windows: build, 0 `VUID-`, the cost;
+  - [ ] five explosions which overlap: 6 to 8 ms. A budget over the frame (a longer step, a coarser reduced pass when many burn) is a
+    decision of the owner;
+  - [ ] the sparks, with the particles the engine has.
 - [ ] Lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); lot 6,
   the lit smoke; lot 7, the flipbooks baked from the volumes.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.

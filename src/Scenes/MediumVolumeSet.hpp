@@ -71,9 +71,9 @@ namespace EmEn
 namespace EmEn::Scenes
 {
 	/**
-	 * @brief The participating media placed in a scene by its entities, its clouds and its flames — what Graphics::Effects::Atmosphere::VolumetricMedia draws.
+	 * @brief The participating media placed in a scene by its entities, its clouds, its flames and its explosions — what Graphics::Effects::Atmosphere::VolumetricMedia draws.
 	 * @note Filled by the scene from its entities' notifications (AbstractEntity::CloudVolumeCreated /
-	 * CloudVolumeDestroyed, FlameVolumeCreated / FlameVolumeDestroyed), the way the LightSet is. It is also the switch of the whole feature: the
+	 * CloudVolumeDestroyed, FlameVolumeCreated / FlameVolumeDestroyed, BlastVolumeCreated / BlastVolumeDestroyed), the way the LightSet is. It is also the switch of the whole feature: the
 	 * post-process stack files and materializes the cloud pass only while this set is not empty
 	 * (PostProcessStack::syncSceneEffects()), so a scene with no cloud pays nothing.
 	 * @note [THREAD] Mutated on the logic thread, walked on the render thread: every access goes
@@ -228,6 +228,29 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Announces that something will burn in the scene [THREAD-SAFE, lock-free].
+			 * @note The pass which draws it is then built at the next frame, while the scene loads, rather than in the middle of a fight
+			 * at the first explosion (PostProcessStack::syncSceneEffects()). It stays out of the frame while nothing burns, but its
+			 * two images at the size of the frame are there.
+			 */
+			void
+			expectCombustion () noexcept
+			{
+				m_isCombustionExpected.store(true, std::memory_order_release);
+			}
+
+			/**
+			 * @brief Returns whether something burns in the scene, or was announced [THREAD-SAFE, lock-free].
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			needsCombustion () const noexcept
+			{
+				return m_isCombustionExpected.load(std::memory_order_acquire) || this->combustionCount() > 0;
+			}
+
+			/**
 			 * @brief Calls a function on every volume, under the set mutex.
 			 * @tparam function_t The type of the callable, `void (const Component::AbstractMediumVolume &)`.
 			 * @param function The callable.
@@ -256,6 +279,7 @@ namespace EmEn::Scenes
 			std::atomic< size_t > m_count{0};
 			std::atomic< size_t > m_cloudCount{0};
 			std::atomic< size_t > m_combustionCount{0};
+			std::atomic_bool m_isCombustionExpected{false};
 			/* The shadow map — RENDER THREAD only, created on first use. */
 			std::unique_ptr< Graphics::CloudShadowMap > m_shadowMap;
 			BindlessTextureSet * m_shadowMapBindlessSet{nullptr};

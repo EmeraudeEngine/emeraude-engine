@@ -1,13 +1,14 @@
 # The volumetric flame — a fire drawn in the air, and the light it gives (2026-12-25)
 
-> Lot 3 of the item `fire-and-explosion-volumes`. A wood fire by default. The blast (lot 4), the reflections (lot 5) and the lit
-> smoke (lot 6) are not there yet: a flame is NOT seen in a mirror nor in the water.
+> Lot 3 of the item `fire-and-explosion-volumes`. A wood fire by default. The explosions share its march: doc 50. The reflections (lot 5)
+> and the lit smoke (lot 6) are not there yet: a flame is NOT seen in a mirror nor in the water.
 
 A flame is one procedural field — how much soot, how hot — in the box of a component. It costs a component and one entry of a
 block: no texture and no resource per fire.
 
 | Piece | Where | What it holds |
 |---|---|---|
+| The light of a field | `Graphics::CombustionGrid` | what leaves a grid of points through their own soot; the flame and the explosion share it |
 | The component | `Scenes::Component::FlameVolume`, over `AbstractCombustionVolume` (over `AbstractMediumVolume`, like `CloudVolume`) | the look (ratios), the emission (lumens, contrast, temperatures), an artist's ramp, the companion light |
 | The field | `Graphics::FlameField` (C++) and `emFlameField()` (`Effects/Shared/FlameFieldGLSL.hpp`) | ⚠️ twins: the same formulas and constants, one never changes without the other |
 | The march | `Effects::Atmosphere::VolumetricMedia`, slot `LocalMedia` | the pass of the clouds, plus a reduced pass for the near flames |
@@ -84,7 +85,7 @@ RTX 3070 Ti, driver 620.70.10, Release, 1280 × 720 headless, `game-logic`, one 
 - ⚠️ Both showed thin straight lines across the flame that Linux did not: the temporal anti-aliasing, off in the settings of the Linux
   machine. The flame now says what it asks of the history (graphics doc 13-12 § 06, *A volumetric flame asks for a CLIP*). Look at an
   effect with the anti-aliasing ON before calling it proven.
-- NOT run: AMD; the correction of the lines on macOS and Windows.
+- NOT run: AMD.
 
 ## Parity (Unreal Engine 5, Unity)
 
@@ -105,4 +106,4 @@ RTX 3070 Ti, driver 620.70.10, Release, 1280 × 720 headless, `game-logic`, one 
 - With the temporal anti-aliasing on, a barrel moving inside the fire leaves a faint outline of its last positions for a few frames (seen on
   Linux, cause not established; dark bands before the flame asked for its clip). Look at it again with the item
   `taa-lines-under-the-horizon`, which is about moving objects too.
-- 8 flames a ray, 32 a frame: past them the farthest disappear at once, without a fade.
+- 8 flames and explosions a ray, 32 a frame: past them the farthest disappear at once, without a fade.

@@ -36,6 +36,7 @@
 /* Local inclusions. */
 #include "Any.hpp"
 #include "BlobTrait.hpp"
+#include "Component/BlastVolume.hpp"
 #include "Component/Camera.hpp"
 #include "Component/CelestialClock.hpp"
 #include "Component/CharacterController.hpp"
@@ -777,6 +778,10 @@ namespace EmEn::Scenes
 		{
 			this->notify(FlameVolumeCreated, std::static_pointer_cast< Component::FlameVolume >(component));
 		}
+		else if ( uid == Component::BlastVolume::getClassUID() )
+		{
+			this->notify(BlastVolumeCreated, std::static_pointer_cast< Component::BlastVolume >(component));
+		}
 		else if ( uid == Component::CelestialClock::getClassUID() )
 		{
 			this->notify(CelestialClockCreated, std::static_pointer_cast< Component::CelestialClock >(component));
@@ -831,6 +836,10 @@ namespace EmEn::Scenes
 		else if ( uid == Component::FlameVolume::getClassUID() )
 		{
 			this->notify(FlameVolumeDestroyed, std::static_pointer_cast< Component::FlameVolume >(component));
+		}
+		else if ( uid == Component::BlastVolume::getClassUID() )
+		{
+			this->notify(BlastVolumeDestroyed, std::static_pointer_cast< Component::BlastVolume >(component));
 		}
 		else if ( uid == Component::CelestialClock::getClassUID() )
 		{
@@ -1068,7 +1077,8 @@ namespace EmEn::Scenes
 		/* NOTE: Unlinked outside the lock: unlinkComponent() notifies, and an observer may call back this entity. */
 		for ( const auto & component : removedComponents )
 		{
-			TraceWarning{TracerTag} << "Removing automatically a component from entity '" << this->name() << "' ...";
+			/* Nominal: a particle emitter ran dry, an explosion is over. */
+			TraceDebug{TracerTag} << "The component '" << component->name() << "' of the entity '" << this->name() << "' is over: it is removed.";
 
 			this->unlinkComponent(component);
 		}

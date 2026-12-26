@@ -226,8 +226,11 @@ drawn after the scene pass, so nothing marked it. Its light was averaged over so
 changes behind it: there the depth rule clips the history and the flame of the moment showed. Every edge behind a flame, the horizon
 included, drew a line of 1 to 3 pixels, dark or bright. Seen on macOS and Windows, not on a Linux machine whose settings had the TAA off.
 - `VolumetricMedia` writes what it asks, 0 to 1, in the second channel of its transmittance target (binding 5 here, handed by
-  `PostProcessStack::syncSlotPairings()`): ten times the share of the pixel the flame holds, so a faint flame before a bright wall
-  leaves the wall its anti-aliasing.
+  `PostProcessStack::syncSlotPairings()`): ten times the share of the pixel's light the flame sends beyond what it hides, so a faint flame
+  before a bright wall leaves the wall its anti-aliasing.
+- What only VEILS (the smoke and the dust of an explosion) asks in step with its opacity, never ten times it: a full answer from the first
+  tenth of opacity cut the dust out of a ground whose history still held the flash (graphics doc 50 § *Under the temporal
+  anti-aliasing*).
 - The resolve CLIPS the history by that much, and tags it above 0.5. Replacing it as a beam does was tried first: the lines went, but
   every edge seen through the fire trembled with the jitter. A flame is smooth: the box of its 3x3 holds its present light alone, while an
   edge seen through it has a wide box and keeps its accumulation.
@@ -241,7 +244,8 @@ included, drew a line of 1 to 3 pixels, dark or bright. Seen on macOS and Window
 | **History clipped** | 1.3 | 0.27, 0.09 %, 57 (the rest of the picture: 0.30) |
 
 Cost: `TAAEffect` 0.089 -> 0.111 ms on an RTX 3070 Ti at 1280 x 720, only while a flame burns. A flame removed at once leaves no ghost in
-the next frame. Run: `docs/rundb/2026-12-25-rtx-3070-ti-flame-lines-under-taa.md`.
+the next frame. Run: `docs/rundb/2026-12-25-rtx-3070-ti-flame-lines-under-taa.md`. No line either on an Apple M6 (+0.03 ms) nor on an RTX
+3500 Ada under Windows (+0.02 ms): `docs/rundb/2026-12-25-apple-m6-flame-lines-corrected.md`, `…-rtx-3500-ada-flame-lines-corrected.md`.
 
 **A light can raise the mask, and the mask is GRADED (owner decision, 2026-11-25)**: the caustics of a sea move over a
 still seabed with no motion vector, and the history averaged them to less than half their contrast (graphics doc 45).

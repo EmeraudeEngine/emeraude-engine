@@ -42,7 +42,7 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 **Physics:** DirectionalPushModifier, SphericalPushModifier, Weight
 **Animation:** NodeAnimation
 **Utilities:** Camera, ParticlesEmitter
-**Atmosphere:** CloudVolume (a volumetric cloud placed by its entity, Sep 2026), FlameVolume (a flame and the light it gives, Dec 2026)
+**Atmosphere:** CloudVolume (a volumetric cloud placed by its entity, Sep 2026), FlameVolume (a flame and the light it gives, Dec 2026), BlastVolume (an explosion, its light, its smoke and its dust, Dec 2026)
 
 > `NodeAnimation` plays the clips that move a **node hierarchy** rather than a skeleton — glTF TRS
 > tracks on plain nodes (a rotating bezel, a swinging door). `SceneDataConsumer` installs ONE on the
@@ -160,6 +160,12 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 > on the GPU. `linkLight()` ties it to a `PointLight` of the entity: from then on the light's power and colour are the flame's, at every
 > tick. ⚠️ Without a light it lights nothing. `AbstractCombustionVolume::isDrawn(scene)` tells an application whether to fall back on
 > its sprites. The entity announces it by `FlameVolumeCreated` / `FlameVolumeDestroyed`. Rendering: graphics doc 49.
+>
+> `BlastVolume` (2026-12-25) is an **explosion centred on its entity**, over the same `AbstractCombustionVolume`. It bursts at its first logic
+> tick and asks for its own removal once over (`shouldBeRemoved()`), unless it repeats or is held; the entity stays, it is the caller's.
+> On the ground the entity stands `Preset::heightAboveGround()` over it. It stays upright whatever the entity's orientation. ⚠️ Before a
+> fight call `Scene::expectCombustion()`, and build from a LOADED `BlastPresetResource`: else the first explosion pays for its pass and
+> for its light (about 25 ms) in the middle of the action. Announced by `BlastVolumeCreated` / `BlastVolumeDestroyed`. Graphics doc 50.
 >
 > **The clouds' shadow (stage 2 lot 1, 2026-09-24)** is split between the set and the sun. The
 > `MediumVolumeSet` OWNS the Beer shadow map (`Graphics::CloudShadowMap`, created on the render thread the

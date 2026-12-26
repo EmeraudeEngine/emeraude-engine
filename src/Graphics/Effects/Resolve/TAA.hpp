@@ -205,6 +205,9 @@ namespace EmEn::Graphics::Effects::Resolve
 			/** @brief The variants of the resolve, one bit each: the index of a pipeline. */
 			static constexpr size_t LargeChangeVariant{1};
 			static constexpr size_t MediaVariant{2};
+			/** @brief The share of the large-change threshold kept while a flame or an explosion burns: its light sweeps what it lights
+			 * within a few frames, and the medium, which forgets at once, would cut its outline out of a ground that lags behind. */
+			static constexpr float MediaLargeChangeShare{0.3F};
 
 			Parameters m_parameters;
 			/** @brief Full-resolution RGBA16F ping-pong: the resolve writes one while reading the other; the written image is both the effect output and the next frame's history. */

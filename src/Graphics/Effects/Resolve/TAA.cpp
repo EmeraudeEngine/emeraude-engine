@@ -911,7 +911,7 @@ namespace EmEn::Graphics::Effects::Resolve
 			.debugView = 0.0F,
 			.reactiveEnabled = context.reactive != nullptr ? 1.0F : 0.0F,
 			.historyRescale = historyRescale,
-			.largeChangeThreshold = m_parameters.largeChangeThreshold
+			.largeChangeThreshold = m_parameters.largeChangeThreshold * (withMedia ? MediaLargeChangeShare : 1.0F)
 		};
 
 		IndirectPostProcessEffect::recordFullscreenPass(

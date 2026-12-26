@@ -25,7 +25,7 @@
 	pause on 2026-12-22 (uncommitted when written); the passes of the final effects on 2026-12-23; the edited
 	material files, then the live switch of the shadow maps, on 2026-12-24 (uncommitted when written); the perceptual
 	quality factor, the opaque order by bands of distance and the casters' level of detail, then the flames, then the
-	animation time in the published state, then the static entities at rest, on 2026-12-25 (uncommitted when written).
+	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -333,7 +333,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state and the static entities at rest on 2026-12-25; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -425,7 +425,7 @@ const STAGES = {
 		code: [["src/Graphics/Renderer.cpp", "Renderer::renderRenderToTextures()"]] },
 
 	settle: { l: "Settle the chain", sub: "who runs this frame", phase: "decide", gpu: false, direct: "Decides the direct path.",
-		s: "Once per frame, on the rendering thread, the post-process stack is brought in line with what asks for it: the camera's photographic effects, the scene's (clouds and flames, a physical sky, visible light sources, declared water), the console's selection. Then one question: is there anything to run? Yes: the scene is drawn into an internal target and goes through the chain. No: it is drawn straight into the swap-chain image.",
+		s: "Once per frame, on the rendering thread, the post-process stack is brought in line with what asks for it: the camera's photographic effects, the scene's (clouds, flames and explosions, a physical sky, visible light sources, declared water), the console's selection. Then one question: is there anything to run? Yes: the scene is drawn into an internal target and goes through the chain. No: it is drawn straight into the swap-chain image.",
 		facts: ["A change of the set of effects retires the internal target: it is rebuilt with the attachments the new set needs.", "This is the single place where an effect is enabled or disabled: the console records an intent, this thread applies it between two frames.", "The pre-exposure of the frame is fixed here, before anything writes a radiance.", "A rebuilt target swaps the grab-pass copies in the global table only once the other frames in flight have completed: they still sample the old ones. A one-time CPU wait, on a rare event."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncCameraEffects()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotSelection()"], ["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"], ["src/Graphics/Renderer.cpp", "Renderer::refreshGrabPass()"], ["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"]] },
 
@@ -482,12 +482,12 @@ const STAGES = {
 		s: "Contact shadows, indirect diffuse, reflections, ambient occlusion — in that order. Each slot has a screen-space occupant and a ray-traced one; the lane selects which runs. Neighbouring results are denoised together and combined into the colour in one pass.",
 		facts: ["On an uncut frame the indirect diffuse runs here, after the glass was drawn."],
 		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot"], ["src/Graphics/CombinePass.hpp", "CombinePass"]] },
-	atmos: { l: "Air, clouds, water", sub: "slots 5 – 10", phase: "chain", gpu: true, when: "The scene asks for it: a physical sky, clouds, flames, fog, declared water, a custom effect.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
-		s: "What stands between the camera and the surfaces: aerial perspective, volumetric clouds and flames, volumetric light, fog, the water volume of an underwater view, then the application's custom effects.",
-		facts: ["The custom slot is the only one that holds several effects.", "The clouds and the flames share one pass. A flame close to the eye is first marched into two half-size images, one ray out of 2, 3 or 4 pixels both ways: the frame chooses from its size on screen."],
+	atmos: { l: "Air, clouds, water", sub: "slots 5 – 10", phase: "chain", gpu: true, when: "The scene asks for it: a physical sky, clouds, flames, explosions, fog, declared water, a custom effect.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
+		s: "What stands between the camera and the surfaces: aerial perspective, volumetric clouds, flames and explosions, volumetric light, fog, the water volume of an underwater view, then the application's custom effects.",
+		facts: ["The custom slot is the only one that holds several effects.", "The clouds, the flames and the explosions share one pass. A flame or an explosion close to the eye is first marched into two half-size images, one ray out of 2, 3 or 4 pixels both ways: the frame chooses from its size on screen.", "The smoke and the dust of an explosion receive the sky, and the sun through the cascaded shadow map."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
 	taa: { l: "Temporal anti-aliasing", sub: "slots 11 – 13", phase: "chain", gpu: true, when: "The stack holds it.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
-		s: "The jittered frames are accumulated into a stable image, using the velocity and the reactive mask. The volumetric flames, drawn after that mask, ask the same thing through their own image. The stars and the glints of visible light sources are added after it, so the accumulation does not smear them.",
+		s: "The jittered frames are accumulated into a stable image, using the velocity and the reactive mask. The volumetric flames and explosions, drawn after that mask, ask the same thing through their own image. The stars and the glints of visible light sources are added after it, so the accumulation does not smear them.",
 		facts: [],
 		code: [["src/Graphics/Effects/Resolve/TAA.hpp", "TAA"]] },
 	camera: { l: "The camera's optics", sub: "slots 14 – 17", phase: "chain", gpu: true, when: "The active camera declares them.", direct: "none", reads: ["chainTargets", "ppGrab"], writes: ["chainTargets"],
@@ -630,10 +630,10 @@ const SWITCHES = [
 		s: "The clouds' shadow map before the scene pass, the volumetric clouds in the chain.",
 		facts: [],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"]] },
-	{ id: "flames", by: "scene", l: "The scene holds a flame", def: "none", adds: ["atmos"],
-		s: "The volumetric flames join the pass of the clouds; the light of each one is an ordinary point light.",
-		facts: ["Off for the session with `Core/Graphics/PostProcessing/Combustion/Enabled` at false."],
-		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"], ["src/Scenes/Component/FlameVolume.hpp", "FlameVolume"]] },
+	{ id: "flames", by: "scene", l: "The scene holds a flame or an explosion", def: "none", adds: ["atmos"],
+		s: "The volumetric flames and explosions join the pass of the clouds; the light of each one is an ordinary point light.",
+		facts: ["Off for the session with `Core/Graphics/PostProcessing/Combustion/Enabled` at false.", "A scene can announce a fire: the pass is then built while the scene loads, not at the first explosion."],
+		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"], ["src/Scenes/Component/FlameVolume.hpp", "FlameVolume"], ["src/Scenes/Component/BlastVolume.hpp", "BlastVolume"], ["src/Scenes/Scene.hpp", "Scene::expectCombustion()"]] },
 	{ id: "mdi", by: "launch", l: "Multi-draw indirect", def: "off", key: "Core/Graphics/MDI/Enabled", changes: ["opaque"],
 		s: "In the unlit opaque list, consecutive draws of the same object kind become one indirect call, with the same shader programs as one draw per object.",
 		facts: ["It covers the unlit opaque list only: the lit lists, sprites, the background, instanced, skinned and adaptive geometries are drawn one by one, exactly as with the switch off.",

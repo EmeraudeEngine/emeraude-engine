@@ -122,10 +122,12 @@
 #include "Graphics/AbstractRayTracedEffect.hpp"
 #include "Graphics/AlphaCoverage.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/BlastField.hpp"
 #include "Graphics/CelestialBody.hpp"
 #include "Graphics/CloudShadowMap.hpp"
 #include "Graphics/CloudShapeResource.hpp"
 #include "Graphics/CombinePass.hpp"
+#include "Graphics/CombustionGrid.hpp"
 #include "Graphics/CompressedImageResource.hpp"
 #include "Graphics/Compute/IBLBaker.hpp"
 #include "Graphics/Compute/ProbeConvolver.hpp"
@@ -164,6 +166,7 @@
 #include "Graphics/Effects/Resolve/Sharpen.hpp"
 #include "Graphics/Effects/Resolve/TAA.hpp"
 #include "Graphics/Effects/Shared/AtmosphereGLSL.hpp"
+#include "Graphics/Effects/Shared/BlastFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
 #include "Graphics/Effects/Shared/FlameFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/GBufferTexelGLSL.hpp"
@@ -493,12 +496,14 @@
 #include "Scenes/AbstractNodeController.hpp"
 #include "Scenes/AtmosphericMedium.hpp"
 #include "Scenes/BindlessTextureSet.hpp"
+#include "Scenes/BlastPresetResource.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractLightEmitter.hpp"
 #include "Scenes/Component/AbstractCombustionVolume.hpp"
 #include "Scenes/Component/AbstractMediumVolume.hpp"
 #include "Scenes/Component/AbstractModifier.hpp"
 #include "Scenes/Component/Beam.hpp"
+#include "Scenes/Component/BlastVolume.hpp"
 #include "Scenes/Component/Camera.hpp"
 #include "Scenes/Component/CelestialClock.hpp"
 #include "Scenes/Component/CharacterController.hpp"
@@ -699,6 +704,7 @@ template class EmEn::Resources::Container< EmEn::Graphics::CloudShapeResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::CompressedImageResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::CubemapMovieResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::CubemapResource >;
+template class EmEn::Resources::Container< EmEn::Scenes::BlastPresetResource >;
 template class EmEn::Resources::Container< EmEn::Scenes::DefinitionResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::DynamicSkyResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::FontResource >;
@@ -737,6 +743,7 @@ template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component:
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::DirectionalLight >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::DirectionalPushModifier >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::FlameVolume >;
+template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::BlastVolume >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::LineLight >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::MultipleVisuals >;
 template class EmEn::Scenes::Component::ConsoleAdapter< EmEn::Scenes::Component::NodeAnimation >;
@@ -765,6 +772,7 @@ template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::CloudVol
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::DirectionalLight >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::DirectionalPushModifier >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::FlameVolume >;
+template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::BlastVolume >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::LineLight >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::MultipleVisuals >;
 template class EmEn::Scenes::ComponentBuilder< EmEn::Scenes::Component::NodeAnimation >;

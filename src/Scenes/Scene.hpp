@@ -901,8 +901,8 @@ namespace EmEn::Scenes
 			SkyState skyStateForRendering (uint32_t readStateIndex) const noexcept;
 
 			/**
-			 * @brief Returns the volumetric clouds of the scene.
-			 * @note Filled from the entities' CloudVolume components; walked by the cloud pass on the
+			 * @brief Returns the media of the scene: its clouds, its flames, its explosions.
+			 * @note Filled from the entities' components; walked by the pass which draws them on the
 			 * render thread (see MediumVolumeSet for the locking).
 			 * @return const MediumVolumeSet &
 			 */
@@ -911,6 +911,16 @@ namespace EmEn::Scenes
 			mediumVolumeSet () const noexcept
 			{
 				return m_mediumVolumeSet;
+			}
+
+			/**
+			 * @brief Announces that something will burn in the scene, a flame or an explosion [THREAD-SAFE]: what draws it is built at
+			 * the next frame rather than at the first explosion (MediumVolumeSet::expectCombustion()).
+			 */
+			void
+			expectCombustion () noexcept
+			{
+				m_mediumVolumeSet.expectCombustion();
 			}
 
 			/**

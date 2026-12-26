@@ -230,7 +230,7 @@ namespace EmEn::Scenes::Component
 	void appendCameraConsoleAdapters (const Manager & sceneManager, std::vector< std::unique_ptr< Console::ControllableTrait > > & adapters) noexcept;
 
 	/**
-	 * @brief Creates the console adapters of the sky, the weather and the fires (CelestialClock, SkyFollowsSun, CloudVolume, FlameVolume).
+	 * @brief Creates the console adapters of the sky, the weather, the fires and the explosions (CelestialClock, SkyFollowsSun, CloudVolume, FlameVolume, BlastVolume).
 	 * @param sceneManager The scene manager.
 	 * @param adapters Receives the adapters (the caller registers and owns them).
 	 */

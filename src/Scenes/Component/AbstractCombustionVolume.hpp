@@ -150,6 +150,14 @@ namespace EmEn::Scenes::Component
 			static bool isDrawn (const Scene & scene) noexcept;
 
 			/**
+			 * @brief Returns whether an emission can be given to a volume (setEmission()).
+			 * @param emission A reference to the emission.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			static bool isEmissionValid (const Emission & emission) noexcept;
+
+			/**
 			 * @brief Changes what the volume emits [LOGIC THREAD].
 			 * @param emission A reference to the emission.
 			 * @return bool False (traced), and nothing changed, on a value that is not finite, a negative power, a contrast out of

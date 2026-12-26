@@ -45,6 +45,7 @@
 #include "Graphics/IndirectPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/Effects/Shared/BlastFieldGLSL.hpp" // IWYU pragma: keep (sizeof(BlastBlock): the complete type)
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/EffectSlot.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
@@ -83,11 +84,14 @@ namespace EmEn
 namespace EmEn::Graphics::Effects::Atmosphere
 {
 	/**
-	 * @brief Draws the scene's local media, its volumetric clouds and its flames: ONE world-space ray march through every
-	 * Scenes::Component::AbstractMediumVolume a pixel's view ray crosses.
+	 * @brief Draws the scene's local media, its volumetric clouds, its flames and its explosions: ONE world-space ray march through
+	 * every Scenes::Component::AbstractMediumVolume a pixel's view ray crosses.
 	 * @note A flame (Scenes::Component::FlameVolume, December 2026) EMITS: its procedural field (FlameFieldGLSL.hpp) gives a
 	 * density and a heat, the emission ramp gives the light of that heat, and its luminous power scales it. It scatters nothing.
 	 * The march of a frame without a flame is the clouds' alone: another shader, the one it was before.
+	 * @note An explosion (Scenes::Component::BlastVolume, December 2026) is marched WITH the flames: its field (BlastFieldGLSL.hpp)
+	 * also gives a smoke and a dust, lit by the sky, the ground and its own fire. The sun and the lamps do not light them yet
+	 * (owner decision, 2026-12-25).
 	 * @note SCENE-DRIVEN (owner decision, 2026-09-24): an application never adds it. The stack files
 	 * it the first frame the scene holds a cloud (PostProcessStack::syncSceneEffects()), and
 	 * requiresMediumVolumes() keeps it out of the frame — and unallocated — while there is none.
@@ -204,9 +208,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				std::array< float, 4 > combustion{};
 				/** @brief x = the width of a pixel, in metres per metre of distance. */
 				std::array< float, 4 > view{};
+				/** @brief What the volumes from MaxClouds on hold more when they are explosions, at the same index. */
+				std::array< BlastBlock, MaxCombustions > blasts{};
 			};
 
-			static_assert(sizeof(FrameBlock) == 64 + (7 * 16) + (MaxMediumVolumes * 112), "FrameBlock must match the GLSL std140 block !");
+			static_assert(sizeof(FrameBlock) == 64 + (7 * 16) + ((MaxMediumVolumes + MaxCombustions) * 112), "FrameBlock must match the GLSL std140 block !");
+			static_assert(sizeof(FrameBlock) <= 16384, "FrameBlock must fit the uniform range every device gives !");
 
 			/** @brief Why the clouds of a frame were drawn or not — the census the pass traces. */
 			struct EMEN_API Census
@@ -345,13 +352,34 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		private:
 
-			/** @brief The flames of a frame. */
+			/** @brief Where the volumes which burn are described: two blocks at the same index. */
+			struct CombustionBlocks
+			{
+				std::span< MediumVolumeBlock, MaxCombustions > volumes;
+				/** @brief All zero for a flame. */
+				std::span< BlastBlock, MaxCombustions > blasts;
+			};
+
+			/** @brief What the gather of the volumes which burn needs of the frame. */
+			struct CombustionView
+			{
+				/** @brief The render state slot latched by the frame. */
+				uint32_t readStateIndex{0};
+				/** @brief The animation time of the frame. */
+				std::chrono::nanoseconds time{0};
+				/** @brief The scale of the scene colour. */
+				float preExposure{1.0F};
+				/** @brief The width of a pixel, in metres per metre of distance. */
+				float pixelWidth{0.0F};
+			};
+
+			/** @brief The flames and the explosions of a frame. */
 			struct CombustionCensus
 			{
 				/** @brief The volumes written to the blocks. */
 				uint32_t drawn{0};
-				/** @brief The volumes which could be drawn, before the view and the quota. */
-				uint32_t ready{0};
+				/** @brief The flames which could be drawn, before the view and the quota: an explosion comes and goes. */
+				uint32_t readyFlames{0};
 				/** @brief The volumes the reduced pass marches, the first ones of the blocks. */
 				uint32_t reduced{0};
 				/** @brief The reduction of that pass: one pixel out of this many, both ways. */
@@ -377,6 +405,15 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			 * @return bool
 			 */
 			bool createVariant (Variant & variant, bool withCascades, bool withCombustion) noexcept;
+
+			/**
+			 * @brief Builds one shader variant of the reduced pass, once its targets exist.
+			 * @param variant A reference to the variant to fill.
+			 * @param withCascades Whether the variant samples the cascaded shadow map.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool createReducedVariant (Variant & variant, bool withCascades) noexcept;
 
 			/**
 			 * @brief Grows the tileable detail noise and uploads it as a 3D texture.
@@ -408,19 +445,16 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			uint32_t rampRow (const std::shared_ptr< EmissionRampResource > & ramp) noexcept;
 
 			/**
-			 * @brief Fills the shader description of the flames of a scene a frame draws, from their PUBLISHED state.
+			 * @brief Fills the shader description of the flames and of the explosions of a scene a frame draws, from their PUBLISHED state.
 			 * @note [RENDER THREAD]
 			 * @param volumes A reference to the scene's media.
-			 * @param readStateIndex The render state slot latched by the frame.
-			 * @param time The animation time of the frame.
-			 * @param preExposure The scale of the scene colour.
+			 * @param view A reference to what the frame gives.
 			 * @param selection A reference to what the gather keeps.
-			 * @param pixelWidth The width of a pixel, in metres per metre of distance.
 			 * @param blocks The blocks to fill.
 			 * @return CombustionCensus
 			 */
 			[[nodiscard]]
-			CombustionCensus gatherCombustion (const Scenes::MediumVolumeSet & volumes, uint32_t readStateIndex, std::chrono::nanoseconds time, float preExposure, const Selection & selection, float pixelWidth, std::span< MediumVolumeBlock, MaxCombustions > blocks) noexcept;
+			CombustionCensus gatherCombustion (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection, const CombustionBlocks & blocks) noexcept;
 
 			/**
 			 * @brief Builds the reduced pass: its two images, its shader, its descriptor sets.
@@ -461,7 +495,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			IntermediateRenderTarget m_reducedRangeTarget;
 			std::shared_ptr< Vulkan::RenderPass > m_reducedRenderPass;
 			std::shared_ptr< Vulkan::Framebuffer > m_reducedFramebuffer;
-			Variant m_reduced;
+			Variant m_reducedWithCascades;
+			Variant m_reducedWithoutCascades;
 			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_frameUBOs;
 			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_cascadeUBOs;
 			std::shared_ptr< Vulkan::Image > m_detailNoiseImage;
@@ -475,7 +510,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/* The ramps of the rows 1 and up, in order: the row 0 is the black body. RENDER THREAD. */
 			Base::StaticVector< std::shared_ptr< EmissionRampResource >, MaxCombustionVolumes > m_ramps;
 			/* The last number of flames traced. */
-			uint32_t m_lastCombustionCount{0};
+			uint32_t m_lastFlameCount{0};
 			/* The last census traced: ready, without a shape slot, shape not on the GPU, degenerate. */
 			std::array< uint32_t, 4 > m_lastCensus{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
 			/* One warning per effect instance, not one per frame. */

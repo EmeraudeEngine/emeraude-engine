@@ -71,6 +71,7 @@
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
 #include "Scenes/Component/AbstractLightEmitter.hpp"
+#include "Scenes/Component/BlastVolume.hpp"
 #include "Scenes/Component/CelestialClock.hpp"
 #include "Scenes/Component/CloudVolume.hpp"
 #include "Scenes/Component/DirectionalLight.hpp" // IWYU pragma: keep (a template body builds one: complete type)
@@ -885,6 +886,50 @@ namespace EmEn::Scenes
 					}).build(0);
 
 				component->linkLight(light);
+
+				return {entity, component};
+			}
+
+			/**
+			 * @brief Generates an explosion at the cursor, with the light it gives: a NON-COLLIDABLE entity carrying a
+			 * Component::BlastVolume and its companion Component::PointLight. It bursts at the next logic tick.
+			 * @note The cursor is the ground under the explosion, or its centre for a burst in the air (Look::groundContact).
+			 * @note Once over, the explosion leaves the entity by itself; the entity is the caller's to destroy.
+			 * @note Before a fight, Scene::expectCombustion() builds what draws it, and a preset from the `BlastPresets` store has its light
+			 * measured already: no hitch at the first one.
+			 * @tparam entity_t The type of entity, a scene node or a static entity. Default, 'StaticEntity'.
+			 * @param entityName The name of the entity and of the explosion; the light is named after it, with "Light" at the end.
+			 * @param preset What it is made of. Refused (nothing is built) when a value is out of its range. Default a petrol barrel.
+			 * @param firing What tells it from another one of the same preset.
+			 * @return BuiltEntity< entity_t, Component::BlastVolume >
+			 */
+			template< typename entity_t = StaticEntity >
+			BuiltEntity< entity_t, Component::BlastVolume >
+			generateBlast (const std::string & entityName, const Component::BlastVolume::Preset & preset = {}, const Component::BlastVolume::Firing & firing = {}) noexcept
+				requires (std::is_base_of_v< AbstractEntity, entity_t >)
+			{
+				if ( !preset.isValid() )
+				{
+					return {};
+				}
+
+				auto entity = this->generateEntity< entity_t >(entityName);
+
+				if ( entity == nullptr )
+				{
+					return {};
+				}
+
+				/* BEFORE the component is linked: see generateCloud(). */
+				entity->setCollidable(false);
+				entity->moveY(preset.heightAboveGround(), Base::Math::TransformSpace::World);
+
+				auto component = Component::BlastVolume::build(*entity, entityName, preset, firing);
+
+				if ( component == nullptr )
+				{
+					return {};
+				}
 
 				return {entity, component};
 			}

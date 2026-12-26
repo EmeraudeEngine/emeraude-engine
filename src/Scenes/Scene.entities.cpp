@@ -65,6 +65,7 @@
 #include "Scenes/BindlessTextureSet.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractModifier.hpp"
+#include "Scenes/Component/BlastVolume.hpp" // IWYU pragma: keep (shared_ptr< Component::BlastVolume > converts to its base: the complete type)
 #include "Scenes/Component/Camera.hpp" // IWYU pragma: keep (shared_ptr< Component::Camera > converts to its AVConsole base: the complete type)
 #include "Scenes/Component/CelestialClock.hpp"
 #include "Scenes/Component/CloudVolume.hpp" // IWYU pragma: keep (shared_ptr< Component::CloudVolume > converts to its base: the complete type)
@@ -977,6 +978,22 @@ namespace EmEn::Scenes
 
 			case AbstractEntity::FlameVolumeDestroyed :
 				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::FlameVolume > >(data, ClassId) )
+				{
+					m_mediumVolumeSet.remove(*payload);
+				}
+
+				return true;
+
+			case AbstractEntity::BlastVolumeCreated :
+				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::BlastVolume > >(data, ClassId) )
+				{
+					m_mediumVolumeSet.add(*this, *payload);
+				}
+
+				return true;
+
+			case AbstractEntity::BlastVolumeDestroyed :
+				if ( const auto * const payload = Base::anyValue< std::shared_ptr< Component::BlastVolume > >(data, ClassId) )
 				{
 					m_mediumVolumeSet.remove(*payload);
 				}

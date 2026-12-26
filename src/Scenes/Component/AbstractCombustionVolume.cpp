@@ -67,19 +67,6 @@ namespace EmEn::Scenes::Component
 		{
 			return std::isfinite(lumens) && lumens >= 0.0F;
 		}
-
-		/** @brief Returns whether an emission can be given to a volume. */
-		[[nodiscard]]
-		bool
-		isValid (const AbstractCombustionVolume::Emission & emission) noexcept
-		{
-			/* NOTE: A NaN fails every comparison: it is refused too. */
-			return isPower(emission.luminousPower) &&
-				emission.contrast >= 0.0F && emission.contrast <= MaximumContrast &&
-				emission.coldestTemperature >= EmissionRamp::MinimumTemperature &&
-				emission.hottestTemperature >= emission.coldestTemperature &&
-				emission.hottestTemperature <= EmissionRamp::MaximumTemperature;
-		}
 	}
 
 	AbstractCombustionVolume::AbstractCombustionVolume (const std::string & componentName, const AbstractEntity & parentEntity, const Vector< 3, float > & halfExtents, const Emission & emission) noexcept
@@ -97,9 +84,20 @@ namespace EmEn::Scenes::Component
 	}
 
 	bool
+	AbstractCombustionVolume::isEmissionValid (const Emission & emission) noexcept
+	{
+		/* NOTE: A NaN fails every comparison: it is refused too. */
+		return isPower(emission.luminousPower) &&
+			emission.contrast >= 0.0F && emission.contrast <= MaximumContrast &&
+			emission.coldestTemperature >= EmissionRamp::MinimumTemperature &&
+			emission.hottestTemperature >= emission.coldestTemperature &&
+			emission.hottestTemperature <= EmissionRamp::MaximumTemperature;
+	}
+
+	bool
 	AbstractCombustionVolume::setEmission (const Emission & emission) noexcept
 	{
-		if ( !isValid(emission) )
+		if ( !isEmissionValid(emission) )
 		{
 			TraceError{TracerTag} <<
 				"The emission of '" << this->name() << "' is refused (power " << emission.luminousPower << " lm, contrast " << emission.contrast << ", " <<

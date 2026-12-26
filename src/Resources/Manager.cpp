@@ -105,6 +105,7 @@
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
 #include "Saphir/ShaderSourceResource.hpp"
+#include "Scenes/BlastPresetResource.hpp"
 #include "Scenes/DefinitionResource.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
@@ -865,6 +866,7 @@ namespace EmEn::Resources
 			registered = this->registerContainer< Audio::PlaylistResource >(std::make_unique< Playlists >("Playlist manager", m_primaryServices, *this, this->getLocalStore("MusicPlaylists"))) && registered;
 			registered = this->registerContainer< Graphics::StarCatalogueResource >(std::make_unique< StarCatalogues >("Star catalogue manager", m_primaryServices, *this, this->getLocalStore("StarCatalogues"))) && registered;
 			registered = this->registerContainer< Graphics::EmissionRampResource >(std::make_unique< EmissionRamps >("Emission ramp manager", m_primaryServices, *this, this->getLocalStore("EmissionRamps"))) && registered;
+			registered = this->registerContainer< Scenes::BlastPresetResource >(std::make_unique< BlastPresets >("Blast preset manager", m_primaryServices, *this, this->getLocalStore("BlastPresets"))) && registered;
 			registered = this->registerContainer< Audio::SoundfontResource >(std::make_unique< Soundfonts >("Soundfont manager", m_primaryServices, *this, this->getLocalStore("SoundBanks"))) && registered;
 			registered = this->registerContainer< Graphics::FontResource >(std::make_unique< Fonts >("Font manager", m_primaryServices, *this, this->getLocalStore("Fonts"))) && registered;
 			registered = this->registerContainer< Graphics::ImageResource >(std::make_unique< Images >("Image manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;

@@ -305,6 +305,8 @@ namespace EmEn::Scenes
 				CloudVolumeDestroyed,		 ///< Component::CloudVolume removed.
 				FlameVolumeCreated,		   ///< Component::FlameVolume added.
 				FlameVolumeDestroyed,		 ///< Component::FlameVolume removed.
+				BlastVolumeCreated,		   ///< Component::BlastVolume added.
+				BlastVolumeDestroyed,		 ///< Component::BlastVolume removed.
 				CelestialClockCreated,		 ///< Component::CelestialClock added.
 				CelestialClockDestroyed,	 ///< Component::CelestialClock removed.
 				/* Enumeration boundary. */

@@ -824,11 +824,11 @@ namespace EmEn::Graphics
 	{
 		bool changed = false;
 
-		/* Decided once per family, the first frame the scene holds a cloud, or something which burns. */
+		/* Decided once per family, the first frame the scene holds a cloud, or something which burns — or announces it. */
 		if ( clouds != nullptr )
 		{
 			const auto holdsClouds = clouds->cloudCount() > 0;
-			const auto holdsCombustion = clouds->combustionCount() > 0;
+			const auto holdsCombustion = clouds->needsCombustion();
 
 			if ( (holdsClouds && !m_cloudsResolved) || (holdsCombustion && !m_combustionResolved) )
 			{
@@ -889,7 +889,7 @@ namespace EmEn::Graphics
 
 		if ( holdsCombustion && !drawCombustion )
 		{
-			TraceInfo{ClassId} << "The scene holds volumetric flames, but '" << GraphicsPPCombustionEnabledKey << "' is false: they are not drawn.";
+			TraceInfo{ClassId} << "The scene holds volumetric fires, but '" << GraphicsPPCombustionEnabledKey << "' is false: they are not drawn.";
 		}
 
 		if ( !(holdsClouds && drawClouds) && !(holdsCombustion && drawCombustion) )
@@ -917,7 +917,7 @@ namespace EmEn::Graphics
 		 * right after, on this thread, like any occupant it has to bring into the chain. */
 		this->addEffect(std::make_shared< Effects::Atmosphere::VolumetricMedia >(renderer, parameters));
 
-		TraceInfo{ClassId} << "The scene holds volumetric media (clouds or flames): their pass joins the chain.";
+		TraceInfo{ClassId} << "The scene holds volumetric media (clouds or fires): their pass joins the chain.";
 
 		return true;
 	}

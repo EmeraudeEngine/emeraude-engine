@@ -47,6 +47,7 @@
 #include "json/json.h"
 
 /* Local inclusions. */
+#include "BlastVolume.hpp"
 #include "CelestialClock.hpp"
 #include "CloudVolume.hpp"
 #include "Console/ControllableTrait.hpp"
@@ -57,14 +58,18 @@
 #include "FlameVolume.hpp"
 #include "Graphics/EmissionRampResource.hpp"
 #include "Math/Astronomy.hpp"
+#include "Math/CartesianFrame.hpp"
 #include "Math/SolarSystem.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
-#include "PointLight.hpp"
 #include "PlatformSpecific/SystemLocation.hpp"
-#include "Resources/Manager.hpp"
+#include "PointLight.hpp"
+#include "Resources/Manager.hpp" // IWYU pragma: keep (resourceNamed< resource_t >(): a template body needs the complete type)
 #include "Scenes/AbstractEntity.hpp"
+#include "Scenes/BlastPresetResource.hpp"
 #include "Scenes/Manager.hpp"
+#include "Scenes/Node.hpp"
+#include "Scenes/Scene.hpp"
 #include "Scenes/SkyState.hpp"
 #include "SkyFollowsSun.hpp"
 
@@ -385,6 +390,40 @@ namespace EmEn::Scenes::Component
 		}
 
 		/**
+		 * @brief Returns the full state of an explosion as JSON.
+		 * @param blast The explosion.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		stateOf (const BlastVolume & blast) noexcept
+		{
+			const auto preset = blast.currentPreset();
+
+			Json::Value state{Json::objectValue};
+			state["name"] = blast.name();
+			state["entity"] = blast.parentEntity().name();
+			state["type"] = BlastVolume::ClassId;
+			state["ageMS"] = static_cast< Json::Int64 >(blast.age().count());
+			state["durationMS"] = static_cast< Json::Int64 >(BlastVolume::durationOf(preset).count());
+			state["held"] = blast.isHeld();
+			state["repeatMS"] = static_cast< Json::Int64 >(blast.repeatPeriod().count());
+			state["seed"] = static_cast< double >(blast.seed());
+			/* As a file of the BlastPresets store holds it. */
+			state["preset"] = BlastPresetResource::toJson(preset);
+
+			if ( const auto light = blast.linkedLight(); light != nullptr )
+			{
+				Json::Value lightState{Json::objectValue};
+				lightState["name"] = light->name();
+				lightState["intensityCandela"] = static_cast< double >(light->intensity());
+				state["light"] = std::move(lightState);
+			}
+
+			return FastJSON::stringify(state);
+		}
+
+		/**
 		 * @brief Returns the full state of a volumetric cloud as JSON.
 		 * @param cloud The cloud.
 		 * @return std::string
@@ -437,6 +476,97 @@ namespace EmEn::Scenes::Component
 		changed (const component_t & component, std::string message) noexcept
 		{
 			return changedState(std::move(message), stateOf(component));
+		}
+
+		/**
+		 * @brief Changes what a volume which burns emits; what is omitted is kept.
+		 * @tparam volume_t The type of the volume.
+		 * @param volume The volume.
+		 * @param what What it is, for the answer.
+		 * @param luminousPower The power, in lumens.
+		 * @param contrast The contrast of the ramp.
+		 * @param coldestTemperature The coldest temperature, in kelvins.
+		 * @param hottestTemperature The hottest temperature, in kelvins.
+		 * @return Console::CommandResult
+		 */
+		template< typename volume_t >
+		[[nodiscard]]
+		Console::CommandResult
+		changeEmission (volume_t & volume, const std::string & what, std::optional< float > luminousPower, std::optional< float > contrast, std::optional< float > coldestTemperature, std::optional< float > hottestTemperature) noexcept
+		{
+			if ( !luminousPower && !contrast && !coldestTemperature && !hottestTemperature )
+			{
+				return Console::CommandResult::error("Give at least one parameter to change.");
+			}
+
+			auto emission = volume.emission();
+			emission.luminousPower = luminousPower.value_or(emission.luminousPower);
+			emission.contrast = contrast.value_or(emission.contrast);
+			emission.coldestTemperature = coldestTemperature.value_or(emission.coldestTemperature);
+			emission.hottestTemperature = hottestTemperature.value_or(emission.hottestTemperature);
+
+			if ( !volume.setEmission(emission) )
+			{
+				return Console::CommandResult::error("Out of range: luminousPower 0 or more, contrast [0, 4], temperatures within [800, 6500] K, the coldest first.");
+			}
+
+			return changed(volume, what + " '" + volume.name() + "' emission changed.");
+		}
+
+		/** @brief A resource a command names, or why it is refused (empty when it is not). */
+		template< typename resource_t >
+		struct NamedResource
+		{
+			std::shared_ptr< resource_t > resource;
+			std::string refusal;
+		};
+
+		/**
+		 * @brief Returns a resource of a store by its name. A trust boundary: an unknown name is refused, never the default silently.
+		 * @tparam resource_t The type of the resource.
+		 * @param sceneManager A reference to the scene manager.
+		 * @param name The name.
+		 * @param what What it is, for the refusal.
+		 * @return NamedResource< resource_t >
+		 */
+		template< typename resource_t >
+		[[nodiscard]]
+		NamedResource< resource_t >
+		resourceNamed (const Manager & sceneManager, const std::string & name, const std::string & what) noexcept
+		{
+			auto * container = sceneManager.resourceManager().container< resource_t >();
+
+			if ( container == nullptr || !container->isResourceExists(name) )
+			{
+				return {.resource = nullptr, .refusal = "No " + what + " named '" + name + "' in the store."};
+			}
+
+			auto resource = container->getResource(name);
+
+			if ( resource == nullptr )
+			{
+				return {.resource = nullptr, .refusal = "The " + what + " '" + name + "' cannot be taken from the store."};
+			}
+
+			return {.resource = std::move(resource), .refusal = {}};
+		}
+
+		/**
+		 * @brief Returns an emission ramp by its name; none, and no refusal, for 'BlackBody'.
+		 * @param sceneManager A reference to the scene manager.
+		 * @param name The name.
+		 * @return NamedResource< Graphics::EmissionRampResource >
+		 */
+		[[nodiscard]]
+		NamedResource< Graphics::EmissionRampResource >
+		rampNamed (const Manager & sceneManager, const std::string & name) noexcept
+		{
+			if ( name == "BlackBody" )
+			{
+				return {};
+			}
+
+			return resourceNamed< Graphics::EmissionRampResource >(sceneManager, name, "emission ramp");
 		}
 
 		/** @brief `Core.SceneManagerService.CelestialClock.*`. */
@@ -950,24 +1080,8 @@ namespace EmEn::Scenes::Component
 							{"hottestTemperature", "Temperature of the hottest soot, in kelvins, 800 to 6500, not below the coldest. Black body only."}
 						},
 						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > luminousPower, std::optional< float > contrast, std::optional< float > coldestTemperature, std::optional< float > hottestTemperature) {
-							if ( !luminousPower && !contrast && !coldestTemperature && !hottestTemperature )
-							{
-								return Console::CommandResult::error("Give at least one parameter to change.");
-							}
-
 							return this->act(entityName, componentName, [&] (FlameVolume & flame) {
-								auto emission = flame.emission();
-								emission.luminousPower = luminousPower.value_or(emission.luminousPower);
-								emission.contrast = contrast.value_or(emission.contrast);
-								emission.coldestTemperature = coldestTemperature.value_or(emission.coldestTemperature);
-								emission.hottestTemperature = hottestTemperature.value_or(emission.hottestTemperature);
-
-								if ( !flame.setEmission(emission) )
-								{
-									return Console::CommandResult::error("Out of range: luminousPower 0 or more, contrast [0, 4], temperatures within [800, 6500] K, the coldest first.");
-								}
-
-								return changed(flame, "Flame '" + flame.name() + "' emission changed.");
+								return changeEmission(flame, "Flame", luminousPower, contrast, coldestTemperature, hottestTemperature);
 							});
 						}, Console::CommandHint::Idempotent);
 
@@ -978,32 +1092,413 @@ namespace EmEn::Scenes::Component
 							{"rampName", "The name of the ramp in the store, or 'BlackBody'."}
 						},
 						[this] (const std::string & entityName, const std::string & componentName, const std::string & rampName) {
-							std::shared_ptr< Graphics::EmissionRampResource > ramp;
+							const auto named = rampNamed(this->sceneManager(), rampName);
 
-							if ( rampName != "BlackBody" )
+							if ( !named.refusal.empty() )
 							{
-								/* NOTE: A trust boundary: the name is checked, never the default ramp silently. */
-								auto * ramps = this->sceneManager().resourceManager().container< Graphics::EmissionRampResource >();
-
-								if ( ramps == nullptr || !ramps->isResourceExists(rampName) )
-								{
-									return Console::CommandResult::error("No emission ramp named '" + rampName + "' in the store.");
-								}
-
-								ramp = ramps->getResource(rampName);
-
-								if ( ramp == nullptr )
-								{
-									return Console::CommandResult::error("The emission ramp '" + rampName + "' cannot be taken from the store.");
-								}
+								return Console::CommandResult::error(named.refusal);
 							}
 
-							return this->act(entityName, componentName, [&ramp, &rampName] (FlameVolume & flame) {
-								flame.setRamp(ramp);
+							return this->act(entityName, componentName, [&named, &rampName] (FlameVolume & flame) {
+								flame.setRamp(named.resource);
 
 								return changed(flame, "Flame '" + flame.name() + "' burns with the ramp '" + rampName + "'.");
 							});
 						}, Console::CommandHint::Idempotent);
+				}
+		};
+
+		/** @brief `Core.SceneManagerService.BlastVolume.*`. */
+		class BlastVolumeConsoleAdapter final : public ConsoleAdapter< BlastVolume >
+		{
+			public:
+
+				explicit
+				BlastVolumeConsoleAdapter (const Manager & sceneManager) noexcept
+					: ConsoleAdapter{sceneManager}
+				{
+
+				}
+
+			private:
+
+				/**
+				 * @brief Returns a loaded preset of the store.
+				 * @param name The name of the preset.
+				 * @return NamedResource< BlastPresetResource >
+				 */
+				[[nodiscard]]
+				NamedResource< BlastPresetResource >
+				presetNamed (const std::string & name) const noexcept
+				{
+					auto named = resourceNamed< BlastPresetResource >(this->sceneManager(), name, "blast preset");
+
+					if ( named.refusal.empty() && !named.resource->isLoaded() )
+					{
+						return {.resource = nullptr, .refusal = "The blast preset '" + name + "' is loading, or failed to: try again, or read the log."};
+					}
+
+					return named;
+				}
+
+				/** @brief What bursts, or why nothing does. */
+				struct PresetToBurst
+				{
+					BlastVolume::Preset preset;
+					std::string refusal;
+				};
+
+				/**
+				 * @brief Returns the explosion to burst.
+				 * @param presetName A reference to the name of a preset of the store; the default petrol barrel when absent.
+				 * @param radius The radius of its ball, in metres; the preset's own when absent.
+				 * @return PresetToBurst
+				 */
+				[[nodiscard]]
+				PresetToBurst
+				presetToBurst (const std::optional< std::string > & presetName, std::optional< float > radius) const noexcept
+				{
+					PresetToBurst burst;
+
+					if ( presetName.has_value() )
+					{
+						const auto named = this->presetNamed(*presetName);
+
+						if ( !named.refusal.empty() )
+						{
+							burst.refusal = named.refusal;
+
+							return burst;
+						}
+
+						burst.preset = named.resource->preset();
+					}
+
+					if ( !radius.has_value() )
+					{
+						return burst;
+					}
+
+					if ( !std::isfinite(*radius) || *radius <= 0.0F )
+					{
+						burst.refusal = "The radius must be above 0.";
+
+						return burst;
+					}
+
+					burst.preset = burst.preset.resizedTo(*radius);
+
+					return burst;
+				}
+
+				/**
+				 * @brief Changes one of the colours of an explosion.
+				 * @param entityName A reference to the name of the entity.
+				 * @param componentName A reference to the name of the component.
+				 * @param color Which colour of the look.
+				 * @param channels A reference to the share of the light it sends back, per channel.
+				 * @return Console::CommandResult
+				 */
+				[[nodiscard]]
+				Console::CommandResult
+				changeColor (const std::string & entityName, const std::string & componentName, PixelFactory::Color< float > BlastVolume::Look::* color, const Math::Vector< 3, float > & channels) const noexcept
+				{
+					/* NOTE: A Color clamps: what is out of range is refused before it. */
+					if ( !absentOrWithin(channels[Math::X], 0.0F, 1.0F) || !absentOrWithin(channels[Math::Y], 0.0F, 1.0F) || !absentOrWithin(channels[Math::Z], 0.0F, 1.0F) )
+					{
+						return Console::CommandResult::error("Out of range: each channel is a share of the light, 0 to 1.");
+					}
+
+					return this->act(entityName, componentName, [&] (BlastVolume & blast) {
+						auto look = blast.look();
+						look.*color = PixelFactory::Color< float >{channels[Math::X], channels[Math::Y], channels[Math::Z], 1.0F};
+
+						return blast.setLook(look) ? changed(blast, "Explosion '" + blast.name() + "' colour changed.") : Console::CommandResult::error("The colour is refused.");
+					});
+				}
+
+				/** @brief Binds what bursts an explosion. */
+				void
+				bindFiringCommand () noexcept
+				{
+					this->bindCommand("detonate", "Bursts an explosion in the ACTIVE scene, on a new root-level node: once, or again and again with 'repeatMS' to tune it live. The explosion removes itself once over; destroyNode() removes its node. Answers its state, with the entity and the component the other commands take.",
+						{
+							{"nodeName", "The name of the node to create."},
+							{"x", "World X, in metres."},
+							{"y", "World Y of the ground under it, or of its centre when the preset bursts in the air, in metres (UP is +Y)."},
+							{"z", "World Z, in metres."},
+							{"presetName", "A preset of the BlastPresets store; the default petrol barrel when omitted."},
+							{"radius", "Radius of the ball at its fullest, in metres; the preset's own when omitted. The luminous power follows its surface."},
+							{"repeatMS", "Time from one burst to the next, in milliseconds, never shorter than the explosion; 0 or omitted: a single one."},
+							{"seed", "What tells it from another one of the same preset (default 0)."}
+						},
+						[this] (const std::string & nodeName, float x, float y, float z, const std::optional< std::string > & presetName, std::optional< float > radius, std::optional< int32_t > repeatMS, std::optional< float > seed) {
+							const auto burst = this->presetToBurst(presetName, radius);
+
+							if ( !burst.refusal.empty() )
+							{
+								return Console::CommandResult::error(burst.refusal);
+							}
+
+							if ( !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(seed.value_or(0.0F)) )
+							{
+								return Console::CommandResult::error("The position and the seed must be finite.");
+							}
+
+							if ( repeatMS.value_or(0) < 0 )
+							{
+								return Console::CommandResult::error("repeatMS must be 0 or more.");
+							}
+
+							auto result = Console::CommandResult::error("No active scene !");
+
+							this->sceneManager().withExclusiveActiveScene([&] (const std::shared_ptr< Scene > & scene) {
+								const auto node = scene->root()->createChild(nodeName, {}, scene->lifetimeMS());
+
+								if ( node == nullptr )
+								{
+									result = Console::CommandResult::error("Failed to create the node '" + nodeName + "': is the name taken ?");
+
+									return;
+								}
+
+								node->setCollidable(false);
+								node->setPosition({x, y + burst.preset.heightAboveGround(), z}, Math::TransformSpace::World);
+
+								const auto blast = BlastVolume::build(*node, nodeName, burst.preset, {.seed = seed.value_or(0.0F)});
+
+								if ( blast == nullptr )
+								{
+									result = Console::CommandResult::error("Failed to build the explosion on the node '" + nodeName + "' !");
+
+									return;
+								}
+
+								blast->repeatEvery(std::chrono::milliseconds{repeatMS.value_or(0)});
+
+								result = changed(*blast, "Explosion '" + nodeName + "' bursts.");
+							}, true);
+
+							return result;
+						});
+				}
+
+				/** @brief Binds what moves the time of an explosion. */
+				void
+				bindTimeCommands () noexcept
+				{
+					const Console::Parameter entity{entityParameter("the explosion")};
+					const Console::Parameter component{componentParameter(BlastVolume::ClassId)};
+
+					this->bindCommand("replay", "Starts an explosion again, with another shape.",
+						{
+							entity,
+							component,
+							{"seed", "The seed of the shape; the next one when omitted."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > seed) {
+							return this->act(entityName, componentName, [&] (BlastVolume & blast) {
+								return blast.replay(seed) ? changed(blast, "Explosion '" + blast.name() + "' bursts again.") : Console::CommandResult::error("The seed must be finite.");
+							});
+						});
+
+					this->bindCommand("repeat", "Replays an explosion without an end, with another shape each time, or lets it end.",
+						{
+							entity,
+							component,
+							{"periodMS", "Time from one burst to the next, in milliseconds, never shorter than the explosion; 0 lets it end."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, int32_t periodMS) {
+							if ( periodMS < 0 )
+							{
+								return Console::CommandResult::error("periodMS must be 0 or more.");
+							}
+
+							return this->act(entityName, componentName, [periodMS] (BlastVolume & blast) {
+								blast.repeatEvery(std::chrono::milliseconds{periodMS});
+
+								return changed(blast, "Explosion '" + blast.name() + "' repetition changed.");
+							});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("hold", "Holds an explosion at an age, to look at it or to compare two pictures; without an age, lets the time go again.",
+						{
+							entity,
+							component,
+							{"ageMS", "The age, in milliseconds."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, std::optional< int32_t > ageMS) {
+							if ( ageMS.value_or(0) < 0 )
+							{
+								return Console::CommandResult::error("ageMS must be 0 or more.");
+							}
+
+							return this->act(entityName, componentName, [&] (BlastVolume & blast) {
+								blast.holdAt(ageMS.has_value() ? std::optional{std::chrono::milliseconds{*ageMS}} : std::nullopt);
+
+								return changed(blast, "Explosion '" + blast.name() + (ageMS.has_value() ? "' held." : "' goes on."));
+							});
+						}, Console::CommandHint::Idempotent);
+				}
+
+				/** @brief Binds what reads an explosion and changes what it looks like. */
+				void
+				bindLookCommands () noexcept
+				{
+					const Console::Parameter entity{entityParameter("the explosion")};
+					const Console::Parameter component{componentParameter(BlastVolume::ClassId)};
+
+					this->bindCommand("getState", "Returns the state of an explosion as JSON: its age and its duration (milliseconds), whether it is held, its repetition, its seed, the current intensity of its light, and its whole 'preset' as a file of the BlastPresets store holds it.",
+						{entity, component},
+						[this] (const std::string & entityName, const std::string & componentName) {
+							return this->act(entityName, componentName, [] (BlastVolume & blast) {
+								return Console::CommandResult::json(stateOf(blast));
+							});
+						}, Console::CommandHint::ReadOnly);
+
+					this->bindCommand("setLook", "Changes the look of an explosion; an omitted parameter is kept. Its light is measured again (about 25 ms): to tune, on an explosion which repeats or is held.",
+						{
+							entity,
+							component,
+							{"violence", "How fast the ball bursts, 0.05 to 8 (default 1: about a tenth of a second for a radius of 4 m)."},
+							{"jetCount", "How many jets, over the usual number, 0.1 to 4 (default 1)."},
+							{"jetLength", "How far the jets go, 0 (a round ball) to 3 (default 1)."},
+							{"fireDuration", "How long the fire burns, over the usual time of its size, 0.1 to 10 (default 1)."},
+							{"flash", "How much brighter than the fire the first instant is, 0 to 1000 (default 45)."},
+							{"smokeAmount", "Optical depth of one radius of smoke, 0 to 64 (default 10)."},
+							{"smokeDuration", "How long the smoke stays, over the usual time of its size, 0.1 to 10 (default 1)."},
+							{"mushroom", "How much the smoke rolls and rises, 0 (stays in place) to 3 (default 1)."},
+							{"dust", "How much dust is blown along the ground, 0 to 4 (default 1)."},
+							{"groundContact", "1 on the ground, 0 in the air (a whole ball, no foot, no dust)."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > violence, std::optional< float > jetCount, std::optional< float > jetLength, std::optional< float > fireDuration, std::optional< float > flash, std::optional< float > smokeAmount, std::optional< float > smokeDuration, std::optional< float > mushroom, std::optional< float > dust, std::optional< float > groundContact) {
+							if ( !violence && !jetCount && !jetLength && !fireDuration && !flash && !smokeAmount && !smokeDuration && !mushroom && !dust && !groundContact )
+							{
+								return Console::CommandResult::error("Give at least one parameter to change.");
+							}
+
+							return this->act(entityName, componentName, [&] (BlastVolume & blast) {
+								auto look = blast.look();
+								look.violence = violence.value_or(look.violence);
+								look.jetCount = jetCount.value_or(look.jetCount);
+								look.jetLength = jetLength.value_or(look.jetLength);
+								look.fireDuration = fireDuration.value_or(look.fireDuration);
+								look.flash = flash.value_or(look.flash);
+								look.smokeAmount = smokeAmount.value_or(look.smokeAmount);
+								look.smokeDuration = smokeDuration.value_or(look.smokeDuration);
+								look.mushroom = mushroom.value_or(look.mushroom);
+								look.dust = dust.value_or(look.dust);
+								look.groundContact = groundContact.value_or(look.groundContact);
+
+								if ( !blast.setLook(look) )
+								{
+									return Console::CommandResult::error("Out of range: violence [0.05, 8], jetCount [0.1, 4], jetLength [0, 3], fireDuration and smokeDuration [0.1, 10], flash [0, 1000], smokeAmount [0, 64], mushroom [0, 3], dust [0, 4], groundContact [0, 1].");
+								}
+
+								return changed(blast, "Explosion '" + blast.name() + "' look changed.");
+							});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("setSmokeColor", "Sets the share of the light around the smoke of an explosion sends back, per channel.",
+						{
+							entity,
+							component,
+							{"red", "Linear reflectance, 0 to 1 (default 0.2)."},
+							{"green", "Linear reflectance, 0 to 1 (default 0.19)."},
+							{"blue", "Linear reflectance, 0 to 1 (default 0.2)."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, float red, float green, float blue) {
+							return this->changeColor(entityName, componentName, &BlastVolume::Look::smokeColor, {red, green, blue});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("setDustColor", "Sets the share of the light the dust of an explosion sends back, per channel.",
+						{
+							entity,
+							component,
+							{"red", "Linear reflectance, 0 to 1 (default 0.6)."},
+							{"green", "Linear reflectance, 0 to 1 (default 0.52)."},
+							{"blue", "Linear reflectance, 0 to 1 (default 0.42)."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, float red, float green, float blue) {
+							return this->changeColor(entityName, componentName, &BlastVolume::Look::dustColor, {red, green, blue});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("setPreset", "Gives an explosion a preset of the BlastPresets store, at its own size.",
+						{
+							entity,
+							component,
+							{"presetName", "The name of the preset in the store."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, const std::string & presetName) {
+							const auto named = this->presetNamed(presetName);
+
+							if ( !named.refusal.empty() )
+							{
+								return Console::CommandResult::error(named.refusal);
+							}
+
+							return this->act(entityName, componentName, [&named, &presetName] (BlastVolume & blast) {
+								if ( !blast.applyPreset(named.resource->preset()) )
+								{
+									return Console::CommandResult::error("The preset '" + presetName + "' is refused: read the log.");
+								}
+
+								return changed(blast, "Explosion '" + blast.name() + "' took the preset '" + presetName + "'.");
+							});
+						}, Console::CommandHint::Idempotent);
+				}
+
+				/** @brief Binds what changes the light of an explosion. */
+				void
+				bindEmissionCommands () noexcept
+				{
+					const Console::Parameter entity{entityParameter("the explosion")};
+					const Console::Parameter component{componentParameter(BlastVolume::ClassId)};
+
+					this->bindCommand("setEmission", "Changes what an explosion emits; an omitted parameter is kept. Its light follows.",
+						{
+							entity,
+							component,
+							{"luminousPower", "Luminous power of the fire at its brightest, in lumens, 0 or more, the flash of the first instant not counted."},
+							{"contrast", "Contrast of the ramp, 0 to 4: 1 is the real black body, below 1 brings its dark and its bright closer."},
+							{"coldestTemperature", "Temperature of the coldest glowing soot, in kelvins, 800 to 6500. Black body only."},
+							{"hottestTemperature", "Temperature of the hottest soot, in kelvins, 800 to 6500, not below the coldest. Black body only."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, std::optional< float > luminousPower, std::optional< float > contrast, std::optional< float > coldestTemperature, std::optional< float > hottestTemperature) {
+							return this->act(entityName, componentName, [&] (BlastVolume & blast) {
+								return changeEmission(blast, "Explosion", luminousPower, contrast, coldestTemperature, hottestTemperature);
+							});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("setRamp", "Gives an explosion an artist's emission ramp from the EmissionRamps store, or the black body back.",
+						{
+							entity,
+							component,
+							{"rampName", "The name of the ramp in the store, or 'BlackBody'."}
+						},
+						[this] (const std::string & entityName, const std::string & componentName, const std::string & rampName) {
+							const auto named = rampNamed(this->sceneManager(), rampName);
+
+							if ( !named.refusal.empty() )
+							{
+								return Console::CommandResult::error(named.refusal);
+							}
+
+							return this->act(entityName, componentName, [&named, &rampName] (BlastVolume & blast) {
+								blast.setRamp(named.resource);
+
+								return changed(blast, "Explosion '" + blast.name() + "' burns with the ramp '" + rampName + "'.");
+							});
+						}, Console::CommandHint::Idempotent);
+				}
+
+				void
+				onRegisterToConsole () noexcept override
+				{
+					this->bindFiringCommand();
+					this->bindTimeCommands();
+					this->bindLookCommands();
+					this->bindEmissionCommands();
 				}
 		};
 	}
@@ -1015,5 +1510,6 @@ namespace EmEn::Scenes::Component
 		adapters.emplace_back(std::make_unique< SkyFollowsSunConsoleAdapter >(sceneManager));
 		adapters.emplace_back(std::make_unique< CloudVolumeConsoleAdapter >(sceneManager));
 		adapters.emplace_back(std::make_unique< FlameVolumeConsoleAdapter >(sceneManager));
+		adapters.emplace_back(std::make_unique< BlastVolumeConsoleAdapter >(sceneManager));
 	}
 }

@@ -824,6 +824,7 @@ camera's `address` and component `name`, ready to pass. A static entity's addres
 | `SkyFollowsSun` | `getState` only (factor, day luminance, twilight curve) |
 | `CloudVolume` | `getState`, `setLook(opticalThickness?, erosion?, detailFrequency?, boilingSpeed?, skyTint?, albedoRed?, albedoGreen?, albedoBlue?)` (the albedo: three together) |
 | `FlameVolume` | `getState` (JSON: box, look, emission, the light's candela at this moment), `setEmission(luminousPower?, contrast?, coldestTemperature?, hottestTemperature?)` (lumens, kelvins; the light follows), `setLook(turbulence?, tongues?, folds?, tearing?, hollowness?, riseSpeed?, opticalThickness?, seed?)`, `setRamp(name)` (an `EmissionRamps` file, or `BlackBody`; an unknown name is refused) |
+| `BlastVolume` | `detonate(nodeName, x, y, z, presetName?, radius?, repeatMS?, seed?)` (a new root node; no `entity`; the explosion removes itself once over, `destroyNode()` removes the node), `getState` (JSON: age, duration, seed, the light's candela, and `preset`, which can be saved as a `BlastPresets` file), `setLook(violence?, jetCount?, jetLength?, fireDuration?, flash?, smokeAmount?, smokeDuration?, mushroom?, dust?, groundContact?)`, `setSmokeColor(r, g, b)`, `setDustColor(r, g, b)`, `setEmission(…)` and `setRamp(name)` as `FlameVolume`, `setPreset(name)` (at its own size), `replay(seed?)`, `repeat(periodMS)`, `hold(ageMS?)` (no age: the time goes again). ⚠️ A preset nobody used yet is refused while its file loads: call again. Graphics doc 50 |
 | `NodeAnimation` | `getState` (clips, active, wrap, speed), `play(clip, wrap = "Loop")` (`Once`/`Loop`/`PingPong`), `stop` (rest frame restored), `setSpeed(≥ 0)` |
 | `ParticlesEmitter` | `getState` (+ `emissionCyclesLeft`), `start(durationMS?)` (a timed emission, counted in logic cycles, rounded up), `stop`, `setSpawnRate(perCycle ≤ limit)`, `setLifetime(minCycles, maxCycles?)`, `setSize(min, max?)`, `setSizeDelta(perCycle)`, `setSpreadingRadius(m)`, `setChaos(k)` — cycles are logic cycles, 60 per second |
 | `DirectionalPushModifier` | `getState`, `setEnabled`, `setMagnitude`, `setDirection(x?, y?, z?)` (three = a custom world direction; none = follow the entity again) |
@@ -906,7 +907,7 @@ per frame).
   `ContactShadows`, `Fog`, `WaterVolume`, `VolumetricLight`, `LocalMedia`, `TemporalAA`, `LensFlare`, `Custom`); effect
   names are the labels `listEffects()` prints (`RTGIEffect`, `SSGIEffect`, …).
 - `LocalMedia` (`Clouds` until 2026-12-25) is SCENE-DRIVEN: its `VolumetricMediaEffect` appears the first frame the
-  scene holds a medium volume (`Component::CloudVolume`, `Component::FlameVolume`) — no application adds it. `disable(LocalMedia)` /
+  scene holds a medium volume (`Component::CloudVolume`, `FlameVolume`, `BlastVolume`), or announces a fire (`Scene::expectCombustion()`) — no application adds it. `disable(LocalMedia)` /
   `select(LocalMedia, VolumetricMediaEffect)` work like any slot. ⚠️ Listed is not drawn: the pass traces a census
   (`Clouds ready: N of M (…)`) in the LOG when it changes; judge its look at a pinned exposure
   (`Camera.setExposure(...)`).

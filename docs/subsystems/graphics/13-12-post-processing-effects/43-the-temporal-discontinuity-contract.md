@@ -60,14 +60,16 @@ light type, a cost per light per frame).
 `TemporalDiscontinuityFloor` (1 %) of the brighter of both emissions steps by at least `TemporalDiscontinuityRatio`
 (×2), either way. Per CHANNEL (owner decision 2026-11-03): a colour switched at the same luminance counts (`city`'s
 traffic signals, red → green). Switching on or off counts; a non-finite value never does; a light's first check only
-remembers its emission (its addition already raised).
+remembers its emission (its addition already raised). ⚠️ A light which dies within a few tens of milliseconds halves on no single cycle and
+marks nothing after its burst. Counting its fall over eight cycles was tried for the explosions (2026-12-26) and REMOVED: nothing gained on the
+picture, and a fire, which flickers, marked every frame for good. What the explosions needed is in the next table.
 
 **The consumers** — each one builds TWO pipeline variants and records the one of the frame (owner decision 2026-11-03,
 measured below; the FAST-forms precedent, § 41):
 
 | Consumer | Unmarked frames `[0]` | Marked frames `[1]` |
 |---|---|---|
-| `TAA` (`m_pipelines`, define `EMEN_TAA_LARGE_CHANGE`) | the resolve without the large-change test | the 5×5 large-change test of 2026-11-01 (§ 06); `TemporalAA/LargeChangeThreshold` = 1 still keeps `[0]` |
+| `TAA` (`m_pipelines`, define `EMEN_TAA_LARGE_CHANGE`) | the resolve without the large-change test | the 5×5 large-change test of 2026-11-01 (§ 06); `TemporalAA/LargeChangeThreshold` = 1 still keeps `[0]`. While a flame or an explosion is in the frame the threshold is `MediaLargeChangeShare` (0.3) of the setting (owner decision 2026-12-26): measured in graphics doc 50 § *Under the temporal anti-aliasing* |
 | `GIDenoiser` anti-lag (`m_antiLagPipelines`, define `EMEN_GI_ANTILAG_POOLED`) | the PER-PIXEL test of before 2026-11-01 (3×3 spatial deviation, the slow moments' temporal one; the 6-frame cap), which still advances the fast window's mean and second moment | the pooled 5×5 test and its reset (§ 16) |
 
 Later consumers (VolumetricLight, RTR accumulation, the clouds) read the same field.

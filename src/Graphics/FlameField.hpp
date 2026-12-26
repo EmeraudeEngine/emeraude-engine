@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <span>
@@ -71,6 +72,9 @@ namespace EmEn::Graphics
 
 			/** @brief The height of the box over the height of the flame: the longest tongues pass its mean height. ⚠️ Mirrored. */
 			static constexpr float HeightMargin{1.2F};
+
+			/** @brief The two channels of the noise at a point, in [0, 1]. */
+			using Noise = std::array< float, NoiseChannels >;
 
 			/** @brief What the flame looks like. Every quantity is a ratio: a scale never changes it. */
 			struct Shape
@@ -139,6 +143,14 @@ namespace EmEn::Graphics
 			 */
 			[[nodiscard]]
 			static std::span< const uint8_t > noiseVoxels () noexcept;
+
+			/**
+			 * @brief Returns the noise at a point, as the trilinear, repeating sampler of the shaders reads its finest level [THREAD-SAFE].
+			 * @param cells A reference to the point, in cells.
+			 * @return Noise
+			 */
+			[[nodiscard]]
+			static Noise noiseAt (const Base::Math::Vector< 3, float > & cells) noexcept;
 
 			/**
 			 * @brief Returns the apparent speed of the flames of a fire, in metres per second.
