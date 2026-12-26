@@ -210,4 +210,5 @@ that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~
   as any wall of the scene does, but does not push the fire back.
 - An explosion whose surface is destroyed or moves away afterwards keeps it: it is chosen once, at the burst.
 - In the flash, under the temporal anti-aliasing, the edges of the jets show a regular dotted pattern of a few pixels, on every machine. Its cause is not
-  established; it was there before the overlapping volumes were joined, and still is.
+  established under it. Without it, a flash marched at full resolution shows the dither of its own pixels, very faint (2026-12-26); the weave of the reduced
+  resolution is corrected (doc 52 § The weave of the march).

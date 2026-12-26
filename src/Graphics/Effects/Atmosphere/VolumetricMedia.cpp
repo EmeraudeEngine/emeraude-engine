@@ -989,17 +989,27 @@ const float ReducedLeastWeight = 0.05;
 /* How far apart two marches may stop and still say the same thing, as a share of the way through the flames. */
 const float ReducedEndTolerance = 0.1;
 
-/* Reads the reduced pass back between its four rays around this pixel. Each one counts as far as it stopped where this pixel's
- * own ray stops: across the outline of an object it tells about another surface. False when none does. */
+/* The weight of a reduced ray at this distance from the pixel, in reduced pixels along each axis: the quadratic B-spline. */
+vec2
+reducedWeight (vec2 away)
+{
+	vec2 tail = max(1.5 - away, 0.0);
+
+	return mix(0.5 * tail * tail, 0.75 - away * away, lessThan(away, vec2(0.5)));
+}
+
+/* Reads the reduced pass back between its nine rays around this pixel. ⚠️ Nine, not four: the dither of the march spreads its values evenly
+ * over three by three pixels, and the bilinear mean of four of them left its weave over the smoke and the dust.
+ * Each ray counts as far as it stopped where this pixel's own ray stops: across the outline of an object it tells about another surface.
+ * False when none does. */
 bool
 readReducedSheet (vec2 range, out EmSheet sheet)
 {
 	int reduction = int(emFrame.combustion.w);
 	ivec2 last = (textureSize(depthTex, 0) + reduction - 1) / reduction - 1;
 	/* The ray of a reduced pixel is the one of the FIRST full pixel of its block (GBufferTexelGLSL.hpp). */
-	ivec2 pixel = ivec2(gl_FragCoord.xy);
-	ivec2 corner = pixel / reduction;
-	vec2 share = vec2(pixel - corner * reduction) / float(reduction);
+	vec2 place = vec2(ivec2(gl_FragCoord.xy)) / float(reduction);
+	ivec2 nearest = ivec2(place + 0.5);
 	float tolerance = ReducedEndTolerance * (range.y - range.x);
 
 	vec4 light = vec4(0.0);
@@ -1007,11 +1017,13 @@ readReducedSheet (vec2 range, out EmSheet sheet)
 	float standingWeight = 0.0;
 	float weightSum = 0.0;
 
-	for ( int neighbour = 0; neighbour < 4; ++neighbour )
+	for ( int neighbour = 0; neighbour < 9; ++neighbour )
 	{
-		ivec2 offset = ivec2(neighbour & 1, neighbour >> 1);
-		vec2 side = mix(1.0 - share, share, vec2(offset));
-		ivec2 texel = min(corner + offset, last);
+		ivec2 texel = nearest + ivec2(neighbour % 3, neighbour / 3) - 1;
+		vec2 side = reducedWeight(abs(vec2(texel) - place));
+
+		texel = clamp(texel, ivec2(0), last);
+
 		/* x = where the sheet stands (0 = no soot), y = where the march stopped (0 = no flame on the way). */
 		vec2 reducedRange = texelFetch(emReducedRangeTex, texel, 0).rg;
 		float weight = side.x * side.y * clamp(2.0 - abs(reducedRange.y - range.y) / tolerance, 0.0, 1.0);

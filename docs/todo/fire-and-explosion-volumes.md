@@ -150,10 +150,12 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
     budget over the frame (a longer step, a coarser reduced pass when many burn) is a decision of the owner;
 - [ ] Lot 6, the lit smoke (owner, 2026-12-26: a grid of light per explosion, on a filmed mock-up; doc 52):
   - [x] the lamps, the sun, the fire and the other explosions light the smoke and the dust, the smoke shades itself. Proven on Linux on both lanes;
-  - [ ] the same on macOS and Windows;
+  - [x] the same on macOS (2026-12-26, a run in `docs/rundb/`);
+  - [ ] the same on Windows;
   - [ ] its cost on the RTX 3070 Ti at rest;
   - [ ] the shadow of the smoke on the ground and the walls (second step told to the owner);
-  - [ ] the fine weave of the march, easier to see on a lit smoke (doc 52 § Known gaps).
+  - [x] the weave of the march in the smoke and the dust (2026-12-26): nine reduced rays read back instead of four (doc 52 § The weave of the march);
+  - [ ] the same on macOS and Windows, and its cost at rest.
 - [ ] Then lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); then lot 7, the flipbooks baked from
   the volumes.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.

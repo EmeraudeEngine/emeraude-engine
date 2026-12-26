@@ -49,7 +49,8 @@ reads two textures and four lamps more per step, and the whole `VolumetricMediaE
 
 Linux, RTX 3070 Ti, 2026-12-26 (run `2026-12-26-rtx-3070-ti-lit-smoke-of-the-explosions`), validation layer loaded, 0 `VUID-`, both lighting lanes: `city` by day and by night, on the road, near a lamp, against a facade; an
 explosion which lights the smoke of its neighbour; 33 explosions at once (one over the quota); an explosion in motion until it removes itself; a flame alone
-(`game-logic`), unchanged. ASan and UBSan (clang): 40 explosions by night, a change of scene while they burn, 0 report. The 64 sources of the fire against the closed form, outside of the smoke, at 4 to 20 m: 0.7 to 1.3. Not run on macOS, Windows, AMD.
+(`game-logic`), unchanged. ASan and UBSan (clang): 40 explosions by night, a change of scene while they burn, 0 report. The 64 sources of the fire against the closed form, outside of the smoke, at 4 to 20 m: 0.7 to 1.3. Apple M6 (screen-space lane): the same look, 0 `VUID-`, 2.0 to 4.3 ms for a barrel at 15 m, 0.05 to 0.13 of them for the three passes (run
+`2026-12-26-apple-m6-lit-smoke-of-the-explosions`). Not run on Windows nor AMD.
 
 ## Parity (Unreal Engine 5, Unity)
 
@@ -57,9 +58,20 @@ explosion which lights the smoke of its neighbour; 33 explosions at once (one ov
 - **Six-way lighting** (Unity, VFX Graph): the light of six directions baked in a flipbook. Cheap, right from afar; nothing in it knows a lamp INSIDE the
   smoke, and the fire of the smoke does not light it as it burns.
 
+## ⚠️ The weave of the march, and the nine rays read back (2026-12-26)
+
+- **Symptom**: a regular pattern of dots, 4 to 5 pixels apart, in the dust and on the edges of the smoke. It was there before the grid of light.
+- **Mechanism**: the march starts at a place of its own for each reduced pixel (interleaved gradient noise, Jimenez 2014). That noise spreads its values evenly over
+  THREE by three pixels. The reduced image was read back between its FOUR rays: the mean of four keeps the pattern.
+- **Fix**: `readReducedSheet()` reads nine rays, weighted by the quadratic B-spline. Hardly softer than the four: a variance of 1/4 of a reduced pixel against 1/6.
+- **Measured** against a march with 21 times as many steps (`city`, barrel of 4 m, 1280×720, no temporal anti-aliasing), the error of the details under one pixel by night,
+  out of 255: 1.09 → 0.72 at 570 ms, 1.08 → 0.79 at 1000 ms, 1.13 → 0.89 at 1600 ms. By day that number does not move (0.64 → 0.66 at 1000 ms) while the dots are
+  gone to the eye.
+- **Tried and dropped**: sixteen rays (cubic B-spline): 0.66, 0.71, 0.82, a little softer by day, seven more reads per pixel and per image. A march by slices which end exactly
+  on the surfaces: 5 to 10 % less error at best, the weave still there. No cost to be seen for the nine (run `2026-12-26-rtx-3070-ti-weave-of-the-march`).
+
 ## Known gaps
 
 - The smoke casts no shadow on the ground nor on the walls.
-- ⚠️ The steps of the march show as a fine weave on the edges of the smoke and in the dust, a few pixels wide. It was there before; a lit smoke by night makes it
-  easier to see (doc 50 § Known gaps has the one of the flash).
+- Marched at full resolution (far away, or in the flash), the smoke keeps a weave of one pixel (doc 50 § Known gaps). At a reduced resolution it is gone: see below.
 - Light scattered several times has no direction left: a lamp behind the smoke does not brighten its rim.
