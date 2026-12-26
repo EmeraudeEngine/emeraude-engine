@@ -42,6 +42,16 @@
   emitter at −38.5 dB without a head turn against −37.9 dB with one.
 - `Physics::Particle::setLocalCoordinates()` is not an entity: it has nobody to notify.
 
+### ⚠️ A notification climbs by lookup, never by a walk of the children (2026-12-26)
+
+- **Why**: the parent relays only a node which is still its child, so it has to recognize the emitter. It walked all its children: every impact, every
+  component created or destroyed, every child created or destroyed paid it. Under a root of 10 000 balls: 43 ms per logic cycle, 3 to 4 s of the load, 1.3 s of
+  the closing (run `2026-12-26-rtx-3070-ti-node-notification-lookup`).
+- **The rule**: `Node::onUnhandledNotification()` finds the emitter in `m_children` by its name, their key, which nothing changes after the construction, then compares
+  the pointer: another node may have taken the name.
+- ⚠️ Asking the emitter for its parent is NOT the same question: a node taken out of the children keeps its `m_parent` as long as something holds it. Answered
+  "yes", its notifications would still reach the scene after the `SubNodeDeleting` that made it forget the node.
+
 ### ⚠️ The scene graph has a DEPTH CAP: `Node::MaxDepth` = 256 (triad, 2026-09-30)
 
 - **Why**: a child's notification climbs the tree HOP BY HOP (`Node::onUnhandledNotification()` → `notify()` → the

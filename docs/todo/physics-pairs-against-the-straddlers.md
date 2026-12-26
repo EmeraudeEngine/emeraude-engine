@@ -25,7 +25,8 @@ Unreal Engine 5 (Chaos) files its bodies in a tree of boxes with a separate stru
 
 ## What remains
 
-- [ ] The owner decides, once the notifications of the impacts are gone (item `node-notification-walks-every-sibling`, a larger cost today):
+- [ ] The owner decides (the notifications of the impacts are gone, the pairs are the first cost of a cycle: 36.7 % of 68 ms, run
+  `2026-12-26-rtx-3070-ti-node-notification-lookup`):
   - a loose octree: a sector holds what is centred in it, up to its size;
   - the boxes sorted along one axis, as step 4b already does for the fast bodies;
   - the same pairs, tested several boxes at a time (SIMD): cheaper, not fewer.

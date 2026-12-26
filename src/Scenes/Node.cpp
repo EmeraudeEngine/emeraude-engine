@@ -27,7 +27,6 @@
 #include "Node.hpp"
 
 /* STL inclusions. */
-#include <algorithm>
 #include <iterator>
 #include <memory>
 #include <ranges>
@@ -1167,7 +1166,13 @@ namespace EmEn::Scenes
 
 		if ( observable->is(Node::getClassUID()) )
 		{
-			if ( std::ranges::any_of(m_children, [observable] (const auto & subNode) {return subNode.second.get() == observable;}) )
+			/* Found by its name, the key of the children, which never changes: walking them cost 43 ms per logic cycle under a
+			 * root of 10 000 balls, each impact being a notification (2026-12-26). ⚠️ Asking the emitter for its parent is NOT the
+			 * same question: a node taken out of the children keeps its parent as long as something holds it, and must no longer be
+			 * relayed to the scene. */
+			const auto * const emitter = static_cast< const Node * >(observable);
+
+			if ( const auto childIt = m_children.find(emitter->name()); childIt != m_children.end() && childIt->second.get() == emitter )
 			{
 				this->notify(notificationCode, data);
 
