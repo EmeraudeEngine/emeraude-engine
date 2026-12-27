@@ -174,7 +174,7 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] its cost on the RTX 3070 Ti at rest (2026-12-27): eight cost about what four do (doc 55 § Cost);
   - [x] the same on macOS and Windows (2026-12-27, runs `2026-12-27-apple-m6-films-of-the-explosions`, `2026-12-27-rtx-3500-ada-films-of-the-explosions`): choice, fade, stall and cost hold, 0 `VUID-`;
   - [x] the ring of dust of a film was wrong from 7 to 9° above, seen by both systems: the dust is marched live beside the film (owner, 2026-12-27; doc 55 § The dust, marched). Proven on Linux on both lanes;
-  - [ ] the live dust on macOS and Windows.
+  - [x] the live dust on macOS and Windows (2026-12-27, runs `2026-12-27-apple-m6-live-dust-and-lit-smoke`, `2026-12-27-rtx-3500-ada-live-dust-and-lit-smoke`): the full ring from three heights, 0 `VUID-`.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.
 
 ## ⚠️ Traps

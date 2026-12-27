@@ -104,7 +104,9 @@ RTX 3070 Ti, 1280 × 720, uncapped, at rest, screen-space lane, milliseconds: `m
 - The marched dust costs 0.15 ms for one filmed explosion and 1.0 ms at most for eight. With the default, the frame changes by 0.5 ms at most (eight at 300 ms not compared: a spike in the series of before).
 - Films against volumes, the dust still in the film: one barrel 0.10 against 1.7 ms, eight 0.5 against 6.7, twenty-four 2.2 against 8.4 to 9.2 (`media/full`, ray-traced lane, run `2026-12-27-rtx-3070-ti-films-of-the-explosions`).
 - Ten barrels held at 250 ms, the dust still in the film, `VolumetricMediaEffect` for all volumes, 4 volumes, films alone: Apple M6 8.1, 7.2, 2.6 ms; RTX 3500 Ada 4.4 to 4.9, 3.3, 0.6 ms (runs
-  `2026-12-27-apple-m6-films-of-the-explosions` and `2026-12-27-rtx-3500-ada-films-of-the-explosions`). On the M6 the four volumes left are most of the cost; a default of 2 was not measured there. The marched dust was not measured on them.
+  `2026-12-27-apple-m6-films-of-the-explosions` and `2026-12-27-rtx-3500-ada-films-of-the-explosions`). On the M6 the four volumes left are most of the cost; a default of 2 was not measured there. The marched dust on the RTX 3500 Ada: 0.29 ms
+  for one filmed explosion, 1.09 for eight, the ring as the volume's from the three heights (run `2026-12-27-rtx-3500-ada-live-dust-and-lit-smoke`); on the
+  M6 0.73 and 2.68 ms, and 10.0 ms for eight with the four volumes of the default (run `2026-12-27-apple-m6-live-dust-and-lit-smoke`).
 - Filming: 0.27 ms a frame while a film is taken, nothing afterwards.
 - GPU memory: 6.75 MiB a film (`rgba16f` and twice `rgba8`), 54 at most.
 

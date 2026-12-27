@@ -252,7 +252,8 @@ the next frame. Run: `docs/rundb/2026-12-25-rtx-3070-ti-flame-lines-under-taa.md
 **A smoke of particles asks for a CLIP too, and leaves a tag (2026-12-27)**: the green of the mask says how much of the pixel the
 blended sprites cover (doc [57](../57-blended-sprites-and-the-lighting.md)). Nothing else tells the resolve that a smoke is there: it writes no
 depth and no velocity.
-- The history is tagged from 4 codes of 255 on, and clipped WHOLE from there too, whatever the share. ⚠️ Clipped by that share, a smoke which
+- The history is tagged from half a code of 255 on (every sprite which is drawn: its floor of opacity is the same, doc 57), and clipped WHOLE from there too, whatever the share. ⚠️ Not from 4 codes, as it
+  was for a few hours: in full sun the light under them is brighter than a wall in the shade, and stayed in the history, one pale contour line per frame around a smoke which moves (run `2026-12-27-rtx-3070-ti-smoke-in-full-sun`). ⚠️ Clipped by that share, a smoke which
   grows fast ended on a hard step: the pixels it had just reached were clipped in part, those it covered the frame before in full (the tag). `city`, a
   missile's trail; the smoke grenade seen by a still camera also trembled more (4.0 / 255 from a frame to the next behind the smoke, 1.3 since).
 - ⚠️ **The tag is what counts.** Without it, a smoke which moves on stays in the history of what it covered: the pixels whose depth

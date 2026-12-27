@@ -29,10 +29,14 @@ the same mask alone. A sprite which is cut out and not blended is a surface: the
 - **A sprite which writes its depth stays a surface**, blended or not (a figure standing in the scene): what reads the G-buffer finds the two together. `disableDepthWrite(true)` on the renderable instance is what
   makes a smoke of it.
 - A sprite which ADDS its light (`BlendingMode::Add`, a flame, a spark) leaves the G-buffer alone too, and covers nothing.
+- **It is drawn from an opacity of 0.002 on**, where every other blended material starts at 0.01: in full sun one hundredth of a white smoke is brighter than a wall in the shade, and the floor drew its outline.
+  Half a code of the mask, so that all which is drawn tells the anti-aliasing it is there (`SceneRendering`, `CoveredTagThreshold` of `TAA.cpp`).
 - A smoke must be declared lit in both places: `"Lit": true` in the manifest of the sprite (without `AutoIllumination`), `enableLighting()` on the renderable instance.
 
 ## Known gaps
 
+- **In a scene with fog, the smoke takes the fog of what stands behind it**, and is cut along its silhouette. Item [`blended-sprites-take-the-fog-behind-them`](../../todo/blended-sprites-take-the-fog-behind-them.md).
+- **The screen-space reflections mirror it as paint on the wall behind**, with a hard border. Item [`ssr-mirrors-a-smoke-with-a-hard-border`](../../todo/ssr-mirrors-a-smoke-with-a-hard-border.md).
 - **The light of an additive sprite lingers in the history of the TAA**: it covers nothing, so it tags nothing. Item
   [`particles-and-translucents-report-no-motion`](../../todo/particles-and-translucents-report-no-motion.md).
 - The volumetric flames and explosions are drawn after the combine pass: they hide nothing of what it lays, and have their own way (docs 49, 50, 54).
@@ -42,8 +46,9 @@ the same mask alone. A sprite which is cut out and not blended is a surface: the
 
 ## Proof and cost
 
-Run `2026-12-27-rtx-3070-ti-lit-particle-smoke`: eleven scenes which draw particles or sprites, four of them in both lanes, 0 `VUID-` with the validation layer loaded. A smoke grenade in `city` costs what it cost before, in both lanes. Not run on macOS,
-Windows and AMD.
+Run `2026-12-27-rtx-3070-ti-lit-particle-smoke`: eleven scenes which draw particles or sprites, four of them in both lanes, 0 `VUID-` with the validation layer loaded. A smoke grenade in `city` costs what it cost before, in both lanes. On
+Windows (RTX 3500 Ada, both lanes, run `2026-12-27-rtx-3500-ada-live-dust-and-lit-smoke`): 0 `VUID-`, the defect of the fog below found there. On macOS (Apple M6, run
+`2026-12-27-apple-m6-live-dust-and-lit-smoke`): 0 `VUID-`, and pale lines around a smoke in full sun, corrected since (run `2026-12-27-rtx-3070-ti-smoke-in-full-sun`; the correction not run there yet). Not run on AMD.
 
 ## Parity
 

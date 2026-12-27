@@ -1199,7 +1199,12 @@ namespace EmEn::Saphir::Generator
 
 			if ( material->blendingMode() != BlendingMode::None && material->isFlagEnabled(Material::BlendingEnabled) )
 			{
-				Code{*fragmentShader, Location::Output} << "if ( " << ShaderVariable::OutputFragment << ".a < 0.01 ) discard;";
+				/* A sprite floating over the scene writes neither depth nor G-buffer: its floor only saves blending. In full sun one hundredth of a white
+				 * smoke is brighter than a wall in the shade, and the floor drew its outline (`city` at noon, 2026-12-27). Half a code of the reactive
+				 * mask: what survives always tells the temporal anti-aliasing it is there (writesCoverage(), CoveredTagThreshold of TAA.cpp). */
+				const auto * floor = this->isFloatingOverlay() ? "0.002" : "0.01";
+
+				Code{*fragmentShader, Location::Output} << "if ( " << ShaderVariable::OutputFragment << ".a < " << floor << " ) discard;";
 			}
 		}
 

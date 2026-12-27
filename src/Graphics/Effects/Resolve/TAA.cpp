@@ -179,8 +179,10 @@ layout(push_constant) uniform PushConstants
  * "nearest" picks one texel of each pair: still a 9-texel neighbourhood mean). */
 const float LargeChangeOffsets[3] = float[3](-1.5, 0.0, 1.5);
 const float LargeChangeWeights[3] = float[3](2.0, 1.0, 2.0);
-/* The least share of a pixel a smoke covers for its history to be tagged: 4 codes of 255. */
-const float CoveredTagThreshold = 0.0157;
+/* The least share of a pixel a smoke covers for its history to be tagged: half a code of the mask, all that is drawn (the floor of
+ * SceneRendering for such a sprite). ⚠️ 4 codes until 2026-12-27: in full sun what lies under them is brighter than a wall in the shade, and
+ * the history kept it: one pale contour line per frame around a smoke which moves (`city` at noon). */
+const float CoveredTagThreshold = 0.002;
 
 /* The distance along the view axis, through the frame's inverse projection (ViewReconstructionGLSL). It does not depend
  * on the screen position (perspective and orthographic alike, the jitter only shifts X and Y), so a neighbour's depth is

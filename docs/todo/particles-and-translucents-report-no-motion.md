@@ -26,7 +26,8 @@ kinds of content write a wrong one:
   Since 2026-12-27 a BLENDED sprite which writes no depth (a smoke) is out of this item: it leaves the velocity of what stands behind it,
   tells how much of the pixel it covers, and the TAA clips and tags its history there (graphics doc 57). What is left of the particles:
   a sprite which ADDS its light (a flame, a spark) covers nothing and tags nothing, its light lingers in the history; and one which writes
-  its depth (a cutout) still reports no motion.
+  its depth (a cutout) still reports no motion: seen on an Apple M6 and an RTX 3500 Ada in `light-and-shadow-debug particles=cutout`, light and dark dots in the rings and faint arcs above them (2026-12-27; not
+  tried with the TAA off).
 - **Translucent surfaces overwrite the velocity and depth of what is behind them** (G-buffer blending off,
   `Saphir/Generator/SceneRendering.cpp` `SceneRendering::onGraphicsPipelineConfiguration()`, the G-buffer blend
   states: a translucent material's G-buffer attachments get `blendEnable = VK_FALSE`). The opaque surface seen through them loses its own motion
