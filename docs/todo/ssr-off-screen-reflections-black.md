@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Graphics/PostProcess (SSREffect ray-miss fallback), environment lighting of closed scenes
 opened: 2026-10-11
-tags: [rendering, ssr, design-question]
+tags: [rendering, ssr, design-question, owner-top-10]
 ---
 
 # SSR: an off-screen reflection has no screen sample and falls back to black indoors — what should a screen-space miss show?
