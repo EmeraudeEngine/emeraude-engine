@@ -20,7 +20,7 @@ the background visual (`m_sceneVisualComponents[BackgroundVisualIndex]`, index 0
 casting and receiving OFF). `populateRenderLists()` walks the scene visual components before the
 nodes and the static entities and inserts them at distance `0.0F`; the background takes the
 `isSpecial` branch of `insertIntoRenderLists()` (distance-only key, NOT the state-sorted composite),
-so its key is `0` in the `Opaque` multimap — head of the list, drained first. The geometry is a
+so its key is `0` in the `Opaque` list — head of the list, drawn first. The geometry is a
 512 m cuboid (`Renderable::AbstractBackground::SkySize`) with flipped winding drawn on the
 translation-free infinity view: it fills every pixel, and the level geometry drawn afterwards with
 depth test + write ON simply overwrites it.
@@ -60,12 +60,12 @@ installed those pixels are opaque black, never garbage. See [`@Scenes/Loaders/AG
 2. `renderable->requiresGrabPass(layerIndex)` → TranslucentGB/TranslucentGBLighted
 3. Otherwise → Translucent/TranslucentLighted
 
-**Sort keys** (`Scenes/RenderBatch.hpp`). A render list is a `std::multimap< uint64_t, RenderBatch >`, drawn in
+**Sort keys** (`Scenes/RenderBatch.hpp`). A render list (`RenderBatch::List`, § The list itself) is drawn in
 ascending key order; equal keys keep their insertion order. Three functions build the key:
 
 | Function | Lists | Key |
 |---|---|---|
-| `RenderBatch::createStateSorted()` | standard opaques | pipeline \| material \| geometry \| `min(distanceKey(d), 65535)` |
+| `RenderBatch::createStateSorted()` | standard opaques | pipeline \| distance band \| material \| geometry \| place in the band (graphics doc 26-17) |
 | `RenderBatch::create()` | special opaques, `Shadows`, the ray-tracing opaque lists | `distanceKey(d)`: front to back |
 | `RenderBatch::createBackToFront()` | the four translucent lists | `backToFrontKey(d)` = `UINT64_MAX − distanceKey(d)`: back to front |
 
@@ -91,7 +91,7 @@ wrong order was never captured on screen on macOS; the owner judged the mechanis
 
 ### Tie order — equal keys draw in creation order (2026-12-20)
 
-A list keeps insertion order between equal keys (`std::multimap::emplace` inserts at the end of the equal range), and
+A list keeps insertion order between equal keys (`RenderBatch::List::sort()`; `std::multimap::emplace` until 2026-12-27), and
 `distanceKey()` quantizes to the millimetre: two batches within 1 mm of the same distance, two layers of one instance,
 every instance of a key collapsed by `min(…, 65535)`, are a TIE drawn in the order they were inserted. That order is the
 order of the candidates: `Scene::gatherRenderingCandidates()` (until 2026-12-26) walked the octree's sectors and its overflow, which are
@@ -117,6 +117,27 @@ Both are inside the noise, and the frame time does not move (`forest` 21.2 – 2
 GPU-bound). (i) was taken: the cheaper on `city`, one place, no change to `RenderBatch`, and it also orders the shadow
 and ray-tracing gathers. Proof of the order: item `results-that-depend-on-a-tie-order`.
 
+### The list itself — contiguous, sorted once, it owns nothing (2026-12-27)
+
+`RenderBatch::List` was a `std::multimap`: one allocation, one tree insertion and one `shared_ptr` copy per batch, at every frame and for every list.
+It is now three arrays which keep their memory from one frame to the next:
+- `add(key, batch)` appends; `sort()` orders the keys (`Base::Algorithms::KeyOrder`, emeraude-base source-tree doc 41) and gathers the batches in that
+  order; `batches()` gives them, contiguous. `populateRenderLists()` and `populateShadowCastingRenderList()` sort what they filled before they return.
+- **Same order as before**: ascending key, then insertion order.
+- A `RenderBatch` is 24 bytes: the address of the instance, the address of its coordinates, the layer, the level of detail.
+- ⚠️ **It owns nothing.** The instance is alive for the frame because of what it came from:
+  - an entity of the draw table: the slot the frame latched, or the settled rows, which only `beginRenderFrame()` changes (doc 30);
+  - a scene visual or a particles emitter: `Scene::m_heldInstances`, filled where it is inserted, emptied by the next `beginRenderFrame()`.
+  A new source of batches must be held by one of the two. Keep an instance past the frame with `shared_from_this()`.
+- `beginRenderFrame()` empties every list: a pass that would read a list nobody filled in this frame finds it empty.
+- ⚠️ `batches()` before `sort()` is a fault (an assertion in Debug); so is a pointer to a batch kept after the list changed
+  (`MDI::BatchBuilder::m_entries` is rebuilt at every call).
+
+On `balls-of-steel balls=10000,lighting=false`: 400 to 496 images per second, 14.1 to 8.7 million processor cycles of the rendering thread per image (run
+`2026-12-27-rtx-3070-ti-compact-render-lists`). Unreal Engine 5 keeps its mesh draw commands in arrays as well, but cached from one frame to the next for the static
+meshes, and culls on the GPU (GPU Scene); Unity 6 does the same with the GPU Resident Drawer. This engine builds and sorts its lists again at every frame: a stated gap (item
+`render-lists-rebuilt-every-frame-cpu-cost`).
+
 ### Known gaps
 
 - **The standard opaques' order is address-defined by design.** `createStateSorted()` puts the low 16 bits of the
@@ -126,7 +147,7 @@ and ray-tracing gathers. Proof of the order: item `results-that-depend-on-a-tie-
   decision 2026-12-20: "document" — the address bits stay, as a performance order.
 
 **Code references:**
-- `RenderBatch.hpp` — `distanceKey()`, `backToFrontKey()`, `create()`, `createBackToFront()`, `createStateSorted()`
+- `RenderBatch.hpp` — `RenderBatch::List`, `distanceKey()`, `backToFrontKey()`, `create()`, `createBackToFront()`, `createStateSorted()`
 - `Scene.hpp` — Constants and `m_renderLists` array (7 elements)
 - `Scene.rendering.cpp:insertIntoRenderLists()` — 3-way dispatch
 - `Scene.rendering.cpp:populateRenderLists()` — Clear and populate all 6 non-shadow lists

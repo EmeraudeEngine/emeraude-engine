@@ -32,14 +32,16 @@
 
 /* STL inclusions. */
 #include <bit>
+#include <cassert>
+#include <cstddef> // IWYU pragma: keep (size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
 #include <limits>
-#include <map>
 #include <memory>
-#include <tuple>
-#include <utility>
+#include <span>
+#include <vector>
 
 /* Local inclusions for usages. */
+#include "Algorithms/KeyOrder.hpp"
 #include "BlobTrait.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
@@ -51,8 +53,10 @@ namespace EmEn::Scenes
 {
 	/**
 	 * @brief The RenderBatch class.
-	 * @note A render list is iterated in ascending key order. Its distance keys come from distanceKey() (front to
+	 * @note A render list is drawn in ascending key order. Its distance keys come from distanceKey() (front to
 	 * back) or backToFrontKey() (back to front), which never convert a value out of the key's range.
+	 * @warning It OWNS nothing: neither the instance nor its coordinates. Both are held for the frame by what the batch was made
+	 * from (the draw table and its slot, Scene::m_heldInstances, Scene::keepRemovedEntity()).
 	 */
 	class EMEN_API RenderBatch final
 	{
@@ -61,7 +65,102 @@ namespace EmEn::Scenes
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"RenderBatch"};
 
-			using List = std::multimap< uint64_t, RenderBatch >;
+			/** @brief What is drawn of the renderable. */
+			struct Part final
+			{
+				uint32_t subGeometryIndex{0}; /**< The layer. */
+				uint32_t LODLevel{0}; /**< The level of detail of the geometry. */
+			};
+
+			/**
+			 * @brief A render list: the batches of a frame, drawn by ascending key. Equal keys keep the order they were added in.
+			 * @note RENDER thread. Filled by the create functions, ordered once by sort(), then read. The memory is kept from one frame to the
+			 * next: nothing is allocated once it has reached the size of the scene.
+			 */
+			class List final
+			{
+				public:
+
+					/**
+					 * @brief Empties the list, and keeps its memory.
+					 */
+					void
+					clear () noexcept
+					{
+						m_order.clear();
+						m_added.clear();
+						m_batches.clear();
+					}
+
+					/**
+					 * @brief Adds a batch. It is read only after the next sort().
+					 * @param key Its place: the smaller, the earlier.
+					 * @param batch The batch.
+					 */
+					void
+					add (uint64_t key, const RenderBatch & batch) noexcept
+					{
+						m_order.add(key);
+						m_added.push_back(batch);
+					}
+
+					/**
+					 * @brief Puts the batches in the order of their keys. To be called once the list is filled, before it is read.
+					 */
+					void
+					sort () noexcept
+					{
+						m_batches.clear();
+						m_batches.reserve(m_added.size());
+
+						for ( const auto & entry : m_order.sort() )
+						{
+							m_batches.push_back(m_added[entry.index]);
+						}
+					}
+
+					/**
+					 * @brief Returns the number of batches added.
+					 * @return size_t
+					 */
+					[[nodiscard]]
+					size_t
+					size () const noexcept
+					{
+						return m_added.size();
+					}
+
+					/**
+					 * @brief Returns whether no batch was added.
+					 * @return bool
+					 */
+					[[nodiscard]]
+					bool
+					empty () const noexcept
+					{
+						return m_added.empty();
+					}
+
+					/**
+					 * @brief Returns the batches, in the order of their keys.
+					 * @pre sort() was called since the last batch was added (checked in Debug).
+					 * @return std::span< const RenderBatch > Valid until the list changes.
+					 */
+					[[nodiscard]]
+					std::span< const RenderBatch >
+					batches () const noexcept
+					{
+						assert(m_batches.size() == m_added.size());
+
+						return m_batches;
+					}
+
+				private:
+
+					Base::Algorithms::KeyOrder m_order;
+					std::vector< RenderBatch > m_added; /**< In the order they were added. */
+					std::vector< RenderBatch > m_batches; /**< In the order of their keys. */
+			};
 
 			/** @brief The distance resolution of the keys: one unit per millimetre. */
 			static constexpr auto DistanceMultiplier{1000.0F};
@@ -154,30 +253,29 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Constructs a render batch.
-			 * @param renderableInstance A reference to a renderable instance smart pointer.
-			 * @param worldCoordinates A pointer to the cartesian frame.
-			 * @param subGeometryIndex The layer index of the renderable.
-			 * @param LODLevel The geometry LOD level for this batch.
+			 * @pre The instance and the coordinates outlive the frame's use of the list the batch goes in.
+			 * @param renderableInstance A reference to the renderable instance.
+			 * @param worldCoordinates A pointer to the cartesian frame. Null: at the origin.
+			 * @param part The layer of the renderable, and its level of detail.
 			 */
-			explicit
-			RenderBatch (const std::shared_ptr< const Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
-				: m_renderableInstance{renderableInstance},
+			RenderBatch (const Graphics::RenderableInstance::Abstract & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, Part part) noexcept
+				: m_renderableInstance{&renderableInstance},
 				m_worldCoordinates{worldCoordinates},
-				m_subGeometryIndex{subGeometryIndex},
-				m_LODLevel{LODLevel}
+				m_part{part}
 			{
 
 			}
 
 			/**
-			 * @brief Returns the renderable instance pointer.
-			 * @return std::shared_ptr< const Graphics::RenderableInstance::Abstract >
+			 * @brief Returns the renderable instance.
+			 * @warning Do not keep it past the frame: shared_from_this() for that.
+			 * @return const Graphics::RenderableInstance::Abstract &
 			 */
 			[[nodiscard]]
-			std::shared_ptr< const Graphics::RenderableInstance::Abstract >
+			const Graphics::RenderableInstance::Abstract &
 			renderableInstance () const noexcept
 			{
-				return m_renderableInstance;
+				return *m_renderableInstance;
 			}
 
 			/**
@@ -201,7 +299,7 @@ namespace EmEn::Scenes
 			uint32_t
 			subGeometryIndex () const noexcept
 			{
-				return m_subGeometryIndex;
+				return m_part.subGeometryIndex;
 			}
 
 			/**
@@ -212,7 +310,7 @@ namespace EmEn::Scenes
 			uint32_t
 			LODLevel () const noexcept
 			{
-				return m_LODLevel;
+				return m_part.LODLevel;
 			}
 
 			/**
@@ -221,25 +319,21 @@ namespace EmEn::Scenes
 			 * @pre distance is finite and not negative (checked in Debug only; otherwise see distanceKey()).
 			 * @param renderList A referencer to a render list.
 			 * @param distance The distance of the renderable from the camera.
-			 * @param renderableInstance A pointer to the renderable instance.
+			 * @param renderableInstance A reference to the renderable instance.
 			 * @param worldCoordinates A pointer to the cartesian frame.
 			 * @param subGeometryIndex The layer index of the renderable.
 			 * @param LODLevel The geometry LOD level for this batch.
 			 */
 			static
 			void
-			create (List & renderList, float distance, const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
+			create (List & renderList, float distance, const Graphics::RenderableInstance::Abstract & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
 			{
 				if constexpr ( IsDebug )
 				{
 					checkDistance(distance);
 				}
 
-				renderList.emplace(
-					std::piecewise_construct,
-					std::forward_as_tuple(distanceKey(distance)),
-					std::forward_as_tuple(renderableInstance, worldCoordinates, subGeometryIndex, LODLevel)
-				);
+				renderList.add(distanceKey(distance), RenderBatch{renderableInstance, worldCoordinates, {.subGeometryIndex = subGeometryIndex, .LODLevel = LODLevel}});
 			}
 
 			/**
@@ -248,25 +342,21 @@ namespace EmEn::Scenes
 			 * @pre distance is finite and not negative (checked in Debug only; otherwise see distanceKey()).
 			 * @param renderList A referencer to a render list.
 			 * @param distance The distance of the renderable from the camera.
-			 * @param renderableInstance A pointer to the renderable instance.
+			 * @param renderableInstance A reference to the renderable instance.
 			 * @param worldCoordinates A pointer to the cartesian frame.
 			 * @param subGeometryIndex The layer index of the renderable.
 			 * @param LODLevel The geometry LOD level for this batch.
 			 */
 			static
 			void
-			createBackToFront (List & renderList, float distance, const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
+			createBackToFront (List & renderList, float distance, const Graphics::RenderableInstance::Abstract & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
 			{
 				if constexpr ( IsDebug )
 				{
 					checkDistance(distance);
 				}
 
-				renderList.emplace(
-					std::piecewise_construct,
-					std::forward_as_tuple(backToFrontKey(distance)),
-					std::forward_as_tuple(renderableInstance, worldCoordinates, subGeometryIndex, LODLevel)
-				);
+				renderList.add(backToFrontKey(distance), RenderBatch{renderableInstance, worldCoordinates, {.subGeometryIndex = subGeometryIndex, .LODLevel = LODLevel}});
 			}
 
 		/**
@@ -285,21 +375,21 @@ namespace EmEn::Scenes
 		 * @pre distance is finite and not negative (checked in Debug only; otherwise see distanceKey()).
 		 * @param renderList A reference to a render list.
 		 * @param distance The distance of the renderable from the camera.
-		 * @param renderableInstance A pointer to the renderable instance.
+		 * @param renderableInstance A reference to the renderable instance.
 		 * @param worldCoordinates A pointer to the cartesian frame.
 		 * @param subGeometryIndex The layer index of the renderable.
 		 * @param LODLevel The geometry LOD level for this batch.
 		 */
 		static
 		void
-		createStateSorted (List & renderList, float distance, const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
+		createStateSorted (List & renderList, float distance, const Graphics::RenderableInstance::Abstract & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, uint32_t subGeometryIndex, uint32_t LODLevel = 0) noexcept
 		{
 			if constexpr ( IsDebug )
 			{
 				checkDistance(distance);
 			}
 
-			const auto * renderable = renderableInstance->renderable();
+			const auto * renderable = renderableInstance.renderable();
 
 			/* Pipeline identity: hash instance flags that affect shader/pipeline selection. */
 			uint64_t pipelineHash = 0;
@@ -309,10 +399,10 @@ namespace EmEn::Scenes
 			if ( renderable != nullptr )
 			{
 				/* Combine flags that differentiate pipelines. */
-				pipelineHash = static_cast< uint64_t >(renderableInstance->useModelVertexBufferObject()) << 4
-					| static_cast< uint64_t >(renderableInstance->isLightingEnabled()) << 3
-					| static_cast< uint64_t >(renderableInstance->isDepthTestDisabled()) << 2
-					| static_cast< uint64_t >(renderableInstance->isDepthWriteDisabled()) << 1;
+				pipelineHash = static_cast< uint64_t >(renderableInstance.useModelVertexBufferObject()) << 4
+					| static_cast< uint64_t >(renderableInstance.isLightingEnabled()) << 3
+					| static_cast< uint64_t >(renderableInstance.isDepthTestDisabled()) << 2
+					| static_cast< uint64_t >(renderableInstance.isDepthWriteDisabled()) << 1;
 
 				/* Material identity: low 16 bits of material object address. */
 				if ( const auto * material = renderable->material(subGeometryIndex); material != nullptr )
@@ -344,11 +434,7 @@ namespace EmEn::Scenes
 				((geometryId & 0xFFFF) << 7) |
 				(distanceOrder & 0x7F);
 
-			renderList.emplace(
-				std::piecewise_construct,
-				std::forward_as_tuple(sortKey),
-				std::forward_as_tuple(renderableInstance, worldCoordinates, subGeometryIndex, LODLevel)
-			);
+			renderList.add(sortKey, RenderBatch{renderableInstance, worldCoordinates, {.subGeometryIndex = subGeometryIndex, .LODLevel = LODLevel}});
 		}
 
 	private :
@@ -368,10 +454,9 @@ namespace EmEn::Scenes
 			}
 		}
 
-			const std::shared_ptr< const Graphics::RenderableInstance::Abstract > m_renderableInstance;
+			const Graphics::RenderableInstance::Abstract * m_renderableInstance{nullptr}; /**< Never null. */
 			const Base::Math::CartesianFrame< float > * m_worldCoordinates{nullptr};
-			const uint32_t m_subGeometryIndex;
-			const uint32_t m_LODLevel{0};
+			Part m_part;
 	};
 
 	/* NOTE: The key order, proven at compile time by every compiler. Until 2026-12-15 the translucent lists negated

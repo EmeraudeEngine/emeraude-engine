@@ -957,9 +957,9 @@ namespace EmEn::Scenes
 		const auto mainRenderTarget = m_AVConsoleManager.graphicsRenderer().mainRenderTarget();
 		const auto lodView = mainRenderTarget != nullptr ? mainRenderTarget->lodView(readStateIndex) : renderTarget->lodView(readStateIndex);
 
-		for ( const auto & renderBatch : m_renderLists[Shadows] | std::views::values )
+		for ( const auto & renderBatch : m_renderLists[Shadows].batches() )
 		{
-			renderBatch.renderableInstance()->castShadows(readStateIndex, renderTarget, frameIndex, lodView, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), renderBatch.LODLevel(), commandBuffer, cascadeIndex, sceneTransformsDS);
+			renderBatch.renderableInstance().castShadows(readStateIndex, renderTarget, frameIndex, lodView, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), renderBatch.LODLevel(), commandBuffer, cascadeIndex, sceneTransformsDS);
 		}
 	}
 
@@ -1230,6 +1230,17 @@ namespace EmEn::Scenes
 		 * announcements precede the publication they go with. The rows of the other entities are in the slot itself. */
 		m_drawTable.applyChanges(m_frameReadStateIndex);
 
+		/* The lists of the previous frame hold instances that nothing keeps any more. Every pass fills its own first; one that did not would
+		 * find an empty list. */
+		for ( auto & renderList : m_renderLists )
+		{
+			renderList.clear();
+		}
+
+		m_RTOpaqueList.clear();
+		m_RTOpaqueLightedList.clear();
+		m_heldInstances.clear();
+
 		/* State synchronisation measurement, closed by endRenderFrame(). */
 		m_frameSlotWriteGeneration = m_slotWriteGenerations[m_frameReadStateIndex].load(std::memory_order_seq_cst);
 		m_framePublicationCount = m_publicationCount.load(std::memory_order_seq_cst);
@@ -1419,9 +1430,9 @@ namespace EmEn::Scenes
 				/* No MDI: Phase 1A tracked render for all objects. */
 				RenderableInstance::RenderStateTracker tracker{};
 
-				for ( const auto & renderBatch : m_renderLists[Opaque] | std::views::values )
+				for ( const auto & renderBatch : m_renderLists[Opaque].batches() )
 				{
-					renderBatch.renderableInstance()->render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
+					renderBatch.renderableInstance().render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
 				}
 			}
 		}
@@ -1439,9 +1450,9 @@ namespace EmEn::Scenes
 		{
 			const auto frameIndex = m_AVConsoleManager.graphicsRenderer().currentFrameIndex();
 
-			for ( const auto & renderBatch : m_renderLists[Translucent] | std::views::values )
+			for ( const auto & renderBatch : m_renderLists[Translucent].batches() )
 			{
-				renderBatch.renderableInstance()->render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
+				renderBatch.renderableInstance().render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
 			}
 		}
 
@@ -1458,9 +1469,9 @@ namespace EmEn::Scenes
 		{
 			const auto frameIndex = m_AVConsoleManager.graphicsRenderer().currentFrameIndex();
 
-			for ( const auto & renderBatch : m_renderLists[TranslucentGB] | std::views::values )
+			for ( const auto & renderBatch : m_renderLists[TranslucentGB].batches() )
 			{
-				renderBatch.renderableInstance()->render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
+				renderBatch.renderableInstance().render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
 			}
 		}
 
@@ -1823,22 +1834,16 @@ namespace EmEn::Scenes
 	void
 	Scene::accumulateRenderStatistics (const RenderBatch::List & renderList, RenderListStatistics & statistics) noexcept
 	{
-		for ( const auto & batch : std::ranges::views::values(renderList) )
+		for ( const auto & batch : renderList.batches() )
 		{
 			const auto & renderableInstance = batch.renderableInstance();
-
-			if ( renderableInstance == nullptr )
-			{
-				continue;
-			}
-
 			const auto level = std::min(batch.LODLevel(), Geometry::MaxLODLevels - 1);
-			const auto instances = static_cast< uint64_t >(renderableInstance->drawnInstanceCount());
+			const auto instances = static_cast< uint64_t >(renderableInstance.drawnInstanceCount());
 
 			statistics.batches[level] += 1;
 			statistics.instances[level] += instances;
 
-			const auto * renderable = renderableInstance->renderable();
+			const auto * renderable = renderableInstance.renderable();
 
 			if ( renderable == nullptr )
 			{
@@ -2022,6 +2027,8 @@ namespace EmEn::Scenes
 			}
 
 			this->insertIntoShadowCastingRenderList(renderableInstance, nullptr, 0.0F, 0.0F, perceptualQualityFactor);
+
+			m_heldInstances.emplace_back(renderableInstance);
 		}
 
 		/* One entity: the tests that depend on it alone come first, before any of its instances.
@@ -2134,11 +2141,15 @@ namespace EmEn::Scenes
 				const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
 
 				this->insertIntoShadowCastingRenderList(renderableInstance, &worldCoordinates, distance, Vector< 3, float >::distance(viewerPosition, centre), perceptualQualityFactor);
+
+				m_heldInstances.emplace_back(renderableInstance);
 			}
 
 			/* NOTE: The references go now: the emitters belong to their entities. */
 			m_particlesEmittersSnapshot.clear();
 		}
+
+		m_renderLists[Shadows].sort();
 
 		/* Return true if something can be rendered. */
 		return !m_renderLists[Shadows].empty();
@@ -2221,7 +2232,7 @@ namespace EmEn::Scenes
 
 		for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
 		{
-			RenderBatch::create(m_renderLists[Shadows], distance, renderableInstance, worldCoordinates, layerIndex, LODLevel);
+			RenderBatch::create(m_renderLists[Shadows], distance, *renderableInstance, worldCoordinates, layerIndex, LODLevel);
 		}
 	}
 
@@ -2439,7 +2450,7 @@ namespace EmEn::Scenes
 						RenderBatch::create(
 							isLighted ? m_RTOpaqueLightedList : m_RTOpaqueList,
 							0.0F,
-							renderableInstance,
+							*renderableInstance,
 							nullptr,
 							0
 						);
@@ -2448,6 +2459,8 @@ namespace EmEn::Scenes
 			}
 
 			this->insertIntoRenderLists(renderableInstance, nullptr, 0.0F, 0.0F, cameraPosition, advanceModelHistory);
+
+			m_heldInstances.emplace_back(renderableInstance);
 		}
 
 		const auto isCubemap = renderTarget->isCubemap();
@@ -2530,7 +2543,7 @@ namespace EmEn::Scenes
 					{
 						const auto isLighted = m_lightSet.isEnabled() && renderableInstance->isLightingEnabled();
 
-						RenderBatch::create(isLighted ? m_RTOpaqueLightedList : m_RTOpaqueList, candidate.distance, renderableInstance, candidate.worldCoordinates, 0);
+						RenderBatch::create(isLighted ? m_RTOpaqueLightedList : m_RTOpaqueList, candidate.distance, *renderableInstance, candidate.worldCoordinates, 0);
 
 						return;
 					}
@@ -2587,10 +2600,26 @@ namespace EmEn::Scenes
 				const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
 
 				this->insertIntoRenderLists(renderableInstance, &worldCoordinates, distance, distance, cameraPosition, advanceModelHistory);
+
+				m_heldInstances.emplace_back(renderableInstance);
 			}
 
 			/* NOTE: The references go now: the emitters belong to their entities. */
 			m_particlesEmittersSnapshot.clear();
+		}
+
+		/* The lists are complete: put in the order they are drawn. */
+		m_renderLists[Opaque].sort();
+		m_renderLists[Translucent].sort();
+		m_renderLists[OpaqueLighted].sort();
+		m_renderLists[TranslucentLighted].sort();
+		m_renderLists[TranslucentGB].sort();
+		m_renderLists[TranslucentGBLighted].sort();
+
+		if ( RTEnabled )
+		{
+			m_RTOpaqueList.sort();
+			m_RTOpaqueLightedList.sort();
 		}
 
 		/* Return true if something can be rendered. */
@@ -2671,20 +2700,20 @@ namespace EmEn::Scenes
 
 				if ( isSpecial )
 				{
-					RenderBatch::create(opaqueList, distance, renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
+					RenderBatch::create(opaqueList, distance, *renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 				}
 				else
 				{
-					RenderBatch::createStateSorted(opaqueList, distance, renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
+					RenderBatch::createStateSorted(opaqueList, distance, *renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 				}
 			}
 			else if ( needsGrabPass )
 			{
-				RenderBatch::createBackToFront(grabPassList, distance, renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
+				RenderBatch::createBackToFront(grabPassList, distance, *renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 			}
 			else
 			{
-				RenderBatch::createBackToFront(translucentList, distance, renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
+				RenderBatch::createBackToFront(translucentList, distance, *renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 			}
 		}
 	}
@@ -2771,10 +2800,10 @@ namespace EmEn::Scenes
 		partition(spotLights, forwardSpotLights);
 
 		/* For all objects. */
-		for ( const auto & renderBatch : renderBatches | std::views::values )
+		for ( const auto & renderBatch : renderBatches.batches() )
 		{
 			/* Ambient pass. */
-			renderBatch.renderableInstance()->render(readStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::AmbientPass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+			renderBatch.renderableInstance().render(readStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::AmbientPass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
 
 			/* Instance world bounding sphere, computed once for the per-light culling
 			 * below. Lights are tested against the whole instance VOLUME, not just its
@@ -2786,7 +2815,7 @@ namespace EmEn::Scenes
 
 			if ( batchCoordinates != nullptr )
 			{
-				const auto & localSphere = renderBatch.renderableInstance()->renderable()->visibleBoundingSphere();
+				const auto & localSphere = renderBatch.renderableInstance().renderable()->visibleBoundingSphere();
 				const auto & scale = batchCoordinates->scalingFactor();
 				const auto worldRadius = localSphere.radius() * std::max({scale[0], scale[1], scale[2]});
 
@@ -2799,7 +2828,7 @@ namespace EmEn::Scenes
 
 			if ( !deferredLights.empty() )
 			{
-				const auto * batchMaterial = renderBatch.renderableInstance()->renderable()->material(renderBatch.subGeometryIndex());
+				const auto * batchMaterial = renderBatch.renderableInstance().renderable()->material(renderBatch.subGeometryIndex());
 
 				batchLightsDeferred = batchMaterial != nullptr && batchMaterial->deferredLightingEligible();
 			}
@@ -2812,7 +2841,7 @@ namespace EmEn::Scenes
 				/* NOTE: Use shadow pass type if the light has shadow casting enabled and the instance supports shadows.
 				 * CSM uses a specialized pass type for cascaded shadow map sampling.
 				 * Also check the global shadow mapping setting from the renderer. */
-				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance->isShadowReceivingEnabled();
+				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance.isShadowReceivingEnabled();
 				/* NOTE: A cascaded light never projects its colour, its shadow drawn or not. The two are mutually exclusive
 				 * by contract (docs/shadow-mapping.md): the projection is addressed by the one light-space matrix of the
 				 * classic shadow map, and a cascaded light has none (no coverage), so the pass with the shadow and the pass
@@ -2838,12 +2867,12 @@ namespace EmEn::Scenes
 					passType = RenderPassType::DirectionalLightPass;
 				}
 
-				instance->render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+				instance.render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
 			}
 
 			/* An instance kept out of the punctual lights (RenderableInstance::Abstract::setPunctualLightingEnabled()): the
 			 * directional lights above are its only light passes. */
-			if ( renderBatch.renderableInstance()->isPunctualLightingDisabled() )
+			if ( renderBatch.renderableInstance().isPunctualLightingDisabled() )
 			{
 				continue;
 			}
@@ -2855,13 +2884,13 @@ namespace EmEn::Scenes
 
 				/* NOTE: If a light distance check is needed. Test against the instance
 				 * world bounding sphere (sphere-vs-sphere), not just its center point. */
-				if ( instance->isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
+				if ( instance.isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
 				{
 					continue;
 				}
 
 				/* NOTE: Select the render pass type based on shadow and color projection state. */
-				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance->isShadowReceivingEnabled();
+				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance.isShadowReceivingEnabled();
 				const bool useColorProjection = light->publishedColorProjection(readStateIndex);
 
 				auto passType = RenderPassType::None;
@@ -2883,7 +2912,7 @@ namespace EmEn::Scenes
 					passType = RenderPassType::PointLightPass;
 				}
 
-				instance->render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+				instance.render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
 			}
 
 			/* Loop through all spotlights. */
@@ -2893,13 +2922,13 @@ namespace EmEn::Scenes
 
 				/* NOTE: If a light distance check is needed. Test against the instance
 				 * world bounding sphere (sphere-vs-sphere), not just its center point. */
-				if ( instance->isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
+				if ( instance.isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
 				{
 					continue;
 				}
 
 				/* NOTE: Select the render pass type based on shadow and color projection state. */
-				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance->isShadowReceivingEnabled();
+				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance.isShadowReceivingEnabled();
 				const bool useColorProjection = light->publishedColorProjection(readStateIndex);
 
 				auto passType = RenderPassType::None;
@@ -2921,7 +2950,7 @@ namespace EmEn::Scenes
 					passType = RenderPassType::SpotLightPass;
 				}
 
-				renderBatch.renderableInstance()->render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+				renderBatch.renderableInstance().render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
 			}
 
 			/* Loop through all line lights: one pass, no shadow nor colour projection (first pass, owner 2026-09-30). */
@@ -2936,12 +2965,12 @@ namespace EmEn::Scenes
 				const auto & instance = renderBatch.renderableInstance();
 
 				/* The reach, tested against the instance's bounding sphere (distance to the polyline). */
-				if ( instance->isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
+				if ( instance.isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
 				{
 					continue;
 				}
 
-				instance->render(readStateIndex, renderTarget, frameIndex, light.get(), RenderPassType::LineLightPass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+				instance.render(readStateIndex, renderTarget, frameIndex, light.get(), RenderPassType::LineLightPass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
 			}
 		}
 

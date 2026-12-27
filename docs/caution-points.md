@@ -3608,7 +3608,7 @@ a scene vanishing from the screen. It now collects every sector's.
 `OctreeSector::insertWithPrimitive()` enforces. But `OctreeSector::expand()` keeps a splitting sector's elements
 AND files them in the children (`merge()` relies on the parent keeping them), so every entity filed before a split
 sits in several sectors — the split root of `terrain` kept 424 elements (Shift+F1). The walk emitted each copy, and
-nothing downstream de-duplicates (`std::multimap` render lists): the forest cells around the spawn at the origin,
+nothing downstream de-duplicates (the render lists keep equal keys): the forest cells around the spawn at the origin,
 filed early, were drawn many times over, in the view, in each of the four cascades, in the TLAS and in the imposter
 bake. The lit trees of the same day (two passes per batch) doubled that again.
 
@@ -10621,6 +10621,19 @@ destroyed under the frame.
 **Fix:** a node that leaves the scene while a frame is in progress is kept until that frame is over, then destroyed by the logic thread.
 Since the nodes are in the draw table (the same day), the lists point to its rows; the rule stays for what is still read in an entity, its
 particles emitters, and holds for the static entities too (`Scene::keepRemovedEntity()`, scenes doc 30).
+Since 2026-12-27 a `RenderBatch` does not own its instance either (scenes doc 15 § The list itself): what the draw table does not hold goes in `Scene::m_heldInstances`.
 **Proof:** the same launch under AddressSanitizer: 3 faults out of 4 before, 0 out of 8 after.
 ⚠️ It depends on the instant of the removal: one clean launch had been read as a proof the day before. Launch such a check several times.
 ⚠️ A new consumer that keeps a pointer into a node past `endRenderFrame()` is not covered: copy, or hold the node.
+
+## Performance — a thread made faster slows another one down, through the L3 cache they share (2026-12-27)
+
+**Symptom:** `balls-of-steel balls=10000`: the lots that shortened the logic cycle took images per second away (12 % in all on an i9-14900K, 19 then 6 % on an i7-13850HX; 1 to 3 % for the
+last lot on an Apple M6), while the rendering thread did the same work per image.
+**Mechanism:** the logic thread runs more cycles per second, so it reads its objects again more often: five times more lines per second through the L3. They push out what the rendering
+thread will read again at the next image. Proven on the version of before with programs that only read memory beside it (run `2026-12-27-rtx-3070-ti-images-lost-to-the-shared-cache`).
+**Fix:** the thread that loses must read less. The render lists became contiguous and own nothing (scenes doc 15 § The list itself): +24 % images per second, more than what was lost. The
+logic thread's own traffic (component lists copied, coordinates recomputed) stays as it was.
+⚠️ **Measure the images per second of a change made to the logic thread**, not its cycle alone, and over the same TRUE cycles: the journal writes `logicsTask : N ms` only for a cycle over
+16.67 ms, so its line 41 is the cycle 41 only as long as every cycle is late (it was about the cycle 115 on the M6). Rebuild the numbers from the time stamps.
+⚠️ `mem_load_retired.l3_miss` leaves out the prefetched lines and the writes: thirty times less than the real traffic here (`longest_lat_cache.miss`).

@@ -3752,6 +3752,9 @@ namespace EmEn::Scenes
 			RenderBatch::List m_RTOpaqueList;
 			/** @brief RT opaque lighted render list (all scene geometry, no frustum culling). */
 			RenderBatch::List m_RTOpaqueLightedList;
+			/** @brief The instances of the frame's lists that the draw table does not hold: the scene visuals' and the particles emitters'. A
+			 * batch owns nothing, and their component may go during the frame. RENDER THREAD, emptied by beginRenderFrame(). */
+			std::vector< std::shared_ptr< const Graphics::RenderableInstance::Abstract > > m_heldInstances;
 			/** @brief Cached TLAS distance setting (read once at scene init, not per-frame). */
 			float m_TLASDistance{DefaultGraphicsRayTracingTLASDistance};
 			/** @brief Current main camera view distance for LOD computation. Updated per prepareRendering(). */

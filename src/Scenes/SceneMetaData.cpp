@@ -30,7 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <ranges>
+#include <span>
 #include <unordered_map>
 #include <utility>
 
@@ -196,9 +196,9 @@ namespace EmEn::Scenes
 
 		/* Collect instances from a render list. */
 		const auto collectFromList = [&] (const RenderBatch::List & renderList) {
-			for ( const auto & batch : renderList | std::views::values )
+			for ( const auto & batch : renderList.batches() )
 			{
-				const auto * renderable = batch.renderableInstance()->renderable();
+				const auto * renderable = batch.renderableInstance().renderable();
 
 				if ( renderable == nullptr )
 				{
@@ -223,7 +223,7 @@ namespace EmEn::Scenes
 
 				if ( isSkinned )
 				{
-					auto * mutableInstance = const_cast< RenderableInstance::Abstract * >(batch.renderableInstance().get());
+					auto * mutableInstance = const_cast< RenderableInstance::Abstract * >(&batch.renderableInstance());
 
 					if ( !mutableInstance->createRTSkinnedGeometryResources(*m_accelerationStructureBuilder, *geometry) )
 					{
@@ -234,7 +234,7 @@ namespace EmEn::Scenes
 
 					blas = mutableInstance->rtSkinnedBLAS();
 
-					m_pendingSkinnedInstances.emplace_back(batch.renderableInstance());
+					m_pendingSkinnedInstances.emplace_back(batch.renderableInstance().shared_from_this());
 				}
 				else
 				{
@@ -284,7 +284,7 @@ namespace EmEn::Scenes
 				 * Also tracks whether ANY sub-geometry is alpha-test, which triggers the
 				 * FORCE_NO_OPAQUE TLAS instance flag (so the ray query receives candidate
 				 * hits and the shader can sample the opacity texture). */
-				const auto & skinnedRefitInputs = batch.renderableInstance()->rtRefitInputs();
+				const auto & skinnedRefitInputs = batch.renderableInstance().rtRefitInputs();
 				const auto & staticFirstIndices = geometry->BLASGeometryFirstIndices();
 
 				const auto BLASGeometryCount = std::max(1U, isSkinned ?
@@ -311,7 +311,7 @@ namespace EmEn::Scenes
 					 * UVs at skinned positions), i.e. the mirror buffer — not the bind-pose
 					 * VBO. Same layout, same stride, same attribute offsets. */
 					meshMeta.vertexBufferAddress = isSkinned ?
-						batch.renderableInstance()->rtMirrorBufferAddress() :
+						batch.renderableInstance().rtMirrorBufferAddress() :
 						m_accelerationStructureBuilder->getBufferDeviceAddress(VBO->handle());
 					meshMeta.vertexStride = VBO->vertexElementCount() * static_cast< uint32_t >(sizeof(float));
 				}
@@ -402,7 +402,7 @@ namespace EmEn::Scenes
 						finalMatrix = worldCoordinates->getModelMatrix();
 					}
 
-					batch.renderableInstance()->applyLocalTransformation(finalMatrix, readStateIndex);
+					batch.renderableInstance().applyLocalTransformation(finalMatrix, readStateIndex);
 
 					const auto * m = finalMatrix.data();
 

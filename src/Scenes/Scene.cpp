@@ -220,6 +220,10 @@ namespace EmEn::Scenes
 				renderList.clear();
 			}
 
+			m_RTOpaqueList.clear();
+			m_RTOpaqueLightedList.clear();
+			m_heldInstances.clear();
+
 			/* Release all shared_ptr on entity components, should remove renderTarget (shadow map). */
 			m_lightSet.removeAllLights();
 			m_lightSet.terminate(*this);

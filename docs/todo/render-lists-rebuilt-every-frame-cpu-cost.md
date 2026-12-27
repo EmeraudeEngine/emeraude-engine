@@ -24,7 +24,7 @@ At every frame, for every entity, `populateRenderLists()` then did all this (the
 - copies the entity's renderable instances (`shared_ptr`): their atomic reference counts are about 12 % of the thread
   alone;
 - runs `checkRenderableInstanceForRendering()` (program resolution, `isMissingSkinningResources()`, …);
-- inserts a `RenderBatch` into a `std::multimap` (an allocation per node);
+- inserts a `RenderBatch` into a `std::multimap` (an allocation per node) — until 2026-12-27, see below;
 - on a ray-tracing lane, does it all a second time for the TLAS list (every entity within
   `TLASDistance`, no frustum): 17.8 % of the thread. `ScreenSpace` saves 3.6 ms per frame at 10000 objects.
 
@@ -45,15 +45,20 @@ On the i9-14900K the same scene takes 9.7 to 9.9 ms, 44 % of it for the two func
   to 1.16 ms per image, the whole image of the rendering thread from 4.04 to 2.03 ms, 270 to 476 images per second; the GPU is now the
   limit there (run `2026-12-26-rtx-3070-ti-draw-table-of-the-nodes`).
 
-`SceneMetaData::rebuild()` adds 4.8 %. Multi-draw indirect cannot help while this dominates (graphics doc 26-17
+**The lists are contiguous and own nothing (2026-12-27)**: no allocation per batch, no `shared_ptr` copy, one sort (scenes doc 15 § The list itself).
+`balls-of-steel balls=10000,lighting=false`: 14.1 to 8.7 million processor cycles of the rendering thread per image, 400 to 496 images per second (run
+`2026-12-27-rtx-3070-ti-compact-render-lists`). Its samples afterwards: `SceneMetaData::rebuild()` 10 %, the walk of the table 9 %, `checkRenderableInstanceForRendering()` 9 %,
+`isReadyToRender()` 7 %, `isMissingSkinningResources()` 7 %, the reference counts still taken 9 % (most in the check of an instance: the render pass of the target's
+framebuffer, returned by value). Tried the same day and withdrawn, no gain outside the noise: that render pass by reference, and the question of the skeleton asked on
+the near member first (-3 % of instructions, same processor cycles). A step worth its price must avoid the check itself: a program resolved once.
+
+`SceneMetaData::rebuild()` added 4.8 % in 2026-12-16's measurement. Multi-draw indirect cannot help while this dominates (graphics doc 26-17
 § What it saves).
 
 ## What remains
 
 - [ ] In the lists themselves, cheapest first (the state of the art: render proxies updated on change, persistent data in
   contiguous arrays, GPU culling as in Unreal's GPU Scene and Unity's GPU Resident Drawer — this engine has none, a stated gap):
-  - a `RenderBatch` list without per-node allocation (a reserved vector, sorted once);
-  - no `shared_ptr` copy in the batches either (the walk makes none any more, a `RenderBatch` still holds one);
   - a program resolved once per instance and render target, cached until the instance changes (done for the static instances in
     view but outside of their draw range, `DrawTable::PreparedInstances`);
   - one selection of the casters for all the cascades of a sun, instead of one per cascade;

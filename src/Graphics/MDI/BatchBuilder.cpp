@@ -28,8 +28,9 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <iterator>
 #include <limits>
-#include <ranges>
+#include <span>
 #include <utility>
 
 /* Third-party inclusions. */
@@ -141,12 +142,12 @@ namespace EmEn::Graphics::MDI
 		BatchKey currentKey{};
 		bool batchOpen = false;
 
-		for ( const auto & renderBatch : renderList | std::views::values )
+		for ( const auto & renderBatch : renderList.batches() )
 		{
 			const auto & instance = renderBatch.renderableInstance();
 
 			/* NOTE: Skipped as the regular loop would fail on it: render() needs the renderable. */
-			if ( instance == nullptr || instance->renderable() == nullptr )
+			if ( instance.renderable() == nullptr )
 			{
 				continue;
 			}
@@ -158,7 +159,7 @@ namespace EmEn::Graphics::MDI
 
 			const auto layerIndex = renderBatch.subGeometryIndex();
 			const auto LODLevel = renderBatch.LODLevel();
-			const auto * program = instance->indirectDrawProgram(renderTarget, layerIndex, LODLevel);
+			const auto * program = instance.indirectDrawProgram(renderTarget, layerIndex, LODLevel);
 
 			if ( program == nullptr )
 			{
@@ -170,10 +171,10 @@ namespace EmEn::Graphics::MDI
 
 			const BatchKey key{
 				.program = program,
-				.renderable = instance->renderable(),
+				.renderable = instance.renderable(),
 				.layerIndex = layerIndex,
 				.LODLevel = LODLevel,
-				.animationFrame = instance->animationFrameIndex(readStateIndex, layerIndex)
+				.animationFrame = instance.animationFrameIndex(readStateIndex, layerIndex)
 			};
 
 			if ( batchOpen && key == currentKey && m_segments.back().entryCount < m_maxDrawsPerCall )
@@ -293,7 +294,7 @@ namespace EmEn::Graphics::MDI
 			{
 				const auto * entry = m_entries[segment.firstEntry + index];
 
-				commands[m_commandCursor] = entry->renderableInstance()->indirectCommand(entry->subGeometryIndex(), entry->LODLevel());
+				*std::next(commands, m_commandCursor) = entry->renderableInstance().indirectCommand(entry->subGeometryIndex(), entry->LODLevel());
 
 				++m_commandCursor;
 				++written;
@@ -358,7 +359,7 @@ namespace EmEn::Graphics::MDI
 				const auto * first = m_entries[segment.firstEntry];
 				const auto offset = static_cast< VkDeviceSize >(segment.firstCommand) * sizeof(VkDrawIndexedIndirectCommand);
 
-				if ( first->renderableInstance()->renderIndirect(readStateIndex, renderTarget, frameIndex, first->subGeometryIndex(), first->LODLevel(), commandBuffer, tracker, bindlessTexturesManager, sceneTransformsDS, m_indirectBuffers[m_currentFrameIndex]->handle(), offset, segment.entryCount) )
+				if ( first->renderableInstance().renderIndirect(readStateIndex, renderTarget, frameIndex, first->subGeometryIndex(), first->LODLevel(), commandBuffer, tracker, bindlessTexturesManager, sceneTransformsDS, m_indirectBuffers[m_currentFrameIndex]->handle(), offset, segment.entryCount) )
 				{
 					m_frameStatistics.indirectCalls++;
 					m_frameStatistics.indirectDraws += segment.entryCount;
@@ -373,7 +374,7 @@ namespace EmEn::Graphics::MDI
 			{
 				const auto * entry = m_entries[segment.firstEntry + index];
 
-				entry->renderableInstance()->render(readStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, entry->subGeometryIndex(), entry->worldCoordinates(), commandBuffer, tracker, entry->LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+				entry->renderableInstance().render(readStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, entry->subGeometryIndex(), entry->worldCoordinates(), commandBuffer, tracker, entry->LODLevel(), bindlessTexturesManager, sceneTransformsDS);
 
 				m_frameStatistics.individualDraws++;
 			}
