@@ -56,6 +56,7 @@
 /* Local inclusions. */
 #include "AnyValue.hpp"
 #include "BlobTrait.hpp"
+#include "Graphics/Air.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Geometry/Types.hpp"
@@ -1029,6 +1030,7 @@ namespace EmEn::Scenes
 		if ( mainView != nullptr )
 		{
 			this->prepareSmokeShadow(m_AVConsoleManager.graphicsRenderer(), mainView->viewMatrices());
+			this->prepareAirGrid(m_AVConsoleManager.graphicsRenderer(), mainView->viewMatrices());
 		}
 
 		const Graphics::ViewUploadContext upload{
@@ -1037,7 +1039,8 @@ namespace EmEn::Scenes
 			.animationTime = shaderTime,
 			.previousAnimationTime = previousShaderTime,
 			.perceptualQualityFactor = mainView != nullptr ? mainView->viewMatrices().perceptualQualityFactor() : 1.0F,
-			.smokeShadow = m_smokeShadow
+			.smokeShadow = m_smokeShadow,
+			.airGrid = m_airGridAccess
 		};
 
 		/* NOTE: The iteration helpers lock the lists; an empty list costs one lock and no call. */
@@ -1054,10 +1057,11 @@ namespace EmEn::Scenes
 		if ( renderToTextureEnabled )
 		{
 			/* ⚠️ What outlives the image (a reflection probe, a baked texture) is drawn at full quality: it would keep the
-			 * one of a passing motion, and the shadow of an explosion long over. */
+			 * one of a passing motion, and the shadow of an explosion long over. The air is the one of the main view alone. */
 			auto lastingUpload = upload;
 			lastingUpload.perceptualQualityFactor = 1.0F;
 			lastingUpload.smokeShadow = {};
+			lastingUpload.airGrid = {};
 
 			this->forEachRenderToTexture([lastingUpload] (const auto & renderTarget) {
 				if ( !renderTarget->viewMatrices().updateVideoMemory(lastingUpload) )

@@ -111,7 +111,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			};
 
 			/**
-			 * @brief Push constants for the atmospheric fog pass (68 bytes). The camera and the depth reconstruction come
+			 * @brief Push constants for the atmospheric fog pass (72 bytes). The camera and the depth reconstruction come
 			 * from the chain's view reconstruction (FrameContext::view).
 			 */
 			struct EMEN_API FogPushConstants
@@ -137,6 +137,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				float skyFogEnabled;
 				/* 1.0 when the frame holds media to lay (MediaLayer). */
 				float mediaEnabled;
+				/* 1.0 when the frame keeps the light of the sprites apart (AirGridGLSL). */
+				float spritesApart;
 			};
 
 			/* The Vulkan spec only guarantees 128 bytes for maxPushConstantsSize, and part of the
@@ -145,7 +147,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			 * disappears -- invisible on NVIDIA, which exposes 256. That is exactly how RTR was dead on
 			 * min-spec until ae61e368. Over the floor, move the block to a per-frame UBO (RTR and
 			 * ContactShadows are the ported references), never trim it to squeeze back under.
-			 * 68 bytes with the media (2026-12-27): 60 bytes of headroom left. */
+			 * 72 bytes with the media and the sprites (2026-12-27): 56 bytes of headroom left. */
 			static_assert(sizeof(FogPushConstants) <= 128, "Push constant block over the 128-byte Vulkan minimum guarantee: move it to a per-frame UBO.");
 
 			/**
@@ -227,6 +229,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			{
 				return true;
 			}
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresSpriteLight() */
+			[[nodiscard]]
+			bool
+			requiresSpriteLight () const noexcept override
+			{
+				return true;
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::describeAir()
+			 * @note ⚠️ What execute() lays over the surfaces, under the same conditions: they change together.
+			 */
+			void describeAir (const AirFrame & frame, AirDescription & air) const noexcept override;
 
 			/**
 			 * @brief Overrides the inscattering color (instead of reading from LightSet).

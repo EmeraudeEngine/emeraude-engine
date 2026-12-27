@@ -62,6 +62,7 @@ namespace EmEn::Graphics::RenderableInstance
 namespace EmEn::Saphir
 {
 	class AbstractVertexStage;
+	class FragmentShader;
 	class Program;
 }
 
@@ -127,7 +128,8 @@ namespace EmEn::Saphir::Generator
 
 				/* Detect whether the render target supports MRT outputs
 				 * by checking the render pass color attachment count.
-				 * Attachment order: [0]=color, [1]=normals, [2]=materialProperties, [3]=albedo, [4]=velocity, [5]=reactive.
+				 * Attachment order: [0]=color, [1]=normals, [2]=materialProperties, [3]=albedo, [4]=velocity, [5]=reactive,
+				 * [6]=light of the sprites.
 				 * Each MRT attachment requires every one before it (enforced by Renderer). */
 				if ( const auto * fb = renderTarget->framebuffer(); fb != nullptr )
 				{
@@ -139,6 +141,7 @@ namespace EmEn::Saphir::Generator
 						m_hasAlbedoAttachment = colorCount > 3;
 						m_hasVelocityAttachment = colorCount > 4;
 						m_hasReactiveAttachment = colorCount > 5;
+						m_hasSpriteLightAttachment = colorCount > 6;
 					}
 				}
 
@@ -156,6 +159,19 @@ namespace EmEn::Saphir::Generator
 				return m_renderPassType;
 			}
 
+			/**
+			 * @brief Returns whether the program lays the air in front of what it draws, and keeps its light apart: something which floats before the
+			 * surfaces, on a target the passes of the air work on (Graphics::AirGrid).
+			 * @note The grid is read in the bindless 3D array: the caller enables the bindless textures (enableBindlessTextures()).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			takesAir () const noexcept
+			{
+				return m_hasSpriteLightAttachment && this->isFloatingOverlay();
+			}
+
 			/** @copydoc EmEn::Saphir::Generator::Abstract::computeProgramCacheKey() */
 			[[nodiscard]]
 			ProgramKey computeProgramCacheKey () const noexcept override;
@@ -169,6 +185,43 @@ namespace EmEn::Saphir::Generator
 			}
 
 		private:
+
+			/** @brief What the program does to the light of the sprites, kept apart in an attachment of its own (Graphics::SceneRenderTarget::spriteLightImage()). */
+			enum class SpriteLightRole : uint8_t
+			{
+				/** @brief Nothing: the attachment is masked. */
+				None = 0,
+				/** @brief It is one: it adds its own, as it does to the picture. */
+				Adds = 1,
+				/** @brief A surface blended over the picture, or which replaces it by what is seen through it: it hides the sprites behind it as much. */
+				Hides = 2
+			};
+
+			/**
+			 * @brief Returns what the program does to the light of the sprites.
+			 * @return SpriteLightRole
+			 */
+			[[nodiscard]]
+			SpriteLightRole spriteLightRole () const noexcept;
+
+			/**
+			 * @brief Returns whether the program tells the reactive mask that it hides the sprites behind it: its green, their coverage.
+			 * @note Not a material which writes the red of the mask: one output has one blend state.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool hidesCoverage () const noexcept;
+
+			/**
+			 * @brief Generates what lays the air in front of a sprite on its colour (Graphics::AirGrid).
+			 * @pre takesAir(). The colour is at the scale of the picture.
+			 * @param fragmentShader A reference to the fragment shader.
+			 * @param withLight Whether the light of the air is added too: once for each sprite which hides what stands behind it.
+			 * @param response The expression of the share of the air the sprite takes, empty for all of it.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool generateSpriteAir (FragmentShader & fragmentShader, bool withLight, const std::string & response) const noexcept;
 
 			/**
 			 * @copydoc EmEn::Saphir::Generator::Abstract::prepareUniformSets()
@@ -233,7 +286,7 @@ namespace EmEn::Saphir::Generator
 
 			/**
 			 * @brief Returns whether the program draws something that floats before the surfaces and is none: the G-buffer keeps the surface behind it.
-			 * @note An emissive overlay (Material::Interface::writesGeometryBuffer() false, a beam), or a BLENDED sprite which writes no depth (a smoke, a flame, a spark).
+			 * @note Graphics::RenderableInstance::Abstract::isFloatingOverlay(): a beam, a smoke, a flame, a spark.
 			 * What reads the G-buffer (the indirect diffuse, the reflections, the temporal passes) then shades the surface behind, and never paints
 			 * it with the colour of the smoke. Such a lit sprite keeps its own share of the indirect light (LightGenerator::keepIndirectDiffuse()).
 			 * @return bool
@@ -331,6 +384,7 @@ namespace EmEn::Saphir::Generator
 			bool m_hasAlbedoAttachment{false};
 			bool m_hasVelocityAttachment{false};
 			bool m_hasReactiveAttachment{false};
+			bool m_hasSpriteLightAttachment{false};
 			/** @brief The normals attachment's fourth channel takes the depth (RenderTarget::Abstract::storesDepthWithNormals()). */
 			bool m_storesDepthWithNormals{false};
 			/** @brief Whether the vertex shader emitted the velocity clip-position outputs. */

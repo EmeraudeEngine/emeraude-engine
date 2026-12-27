@@ -70,7 +70,7 @@ The pass of the media costs the same. No image more: 0 MB. RTX 3500 Ada: 0.32 â†
 
 ## Known gaps
 
-- One distance per pixel: where a near fire and a far cloud overlap, both take the fog of a distance between them. A 3D grid of fog would give each its own: the owner's choice, later.
+- One distance per pixel: where a near fire and a far cloud overlap, both take the fog of a distance between them. The sprites have a 3D grid since 2026-12-27, each at its own distance (doc [58](58-the-air-in-front-of-the-sprites.md)); the march of the media does not read it yet.
 - A spark in front of thin smoke takes the distance of that smoke, and the light of the air in front of a spark is not hidden by it: a spark is far brighter.
 - The haze of the PHYSICAL sky (`AerialPerspective`) runs before the media and does not reach them: item `dynamic-sky-aerial-perspective`, lot 4b.
 - The marched fog does not see the shadow a smoke or a cloud casts in the air.

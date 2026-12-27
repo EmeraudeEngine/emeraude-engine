@@ -27,6 +27,7 @@
 #include "AtmosphericFog.hpp"
 
 /* STL inclusions. */
+#include <array>
 #include <string>
 
 /* Third-party inclusions. */
@@ -34,6 +35,8 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Air.hpp"
+#include "Graphics/Effects/Shared/AirGridGLSL.hpp"
 #include "Graphics/Effects/Shared/MediaLayerGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
@@ -57,7 +60,7 @@ namespace EmEn::Vulkan
 static constexpr auto TracerTag{"AtmosphericFogEffect"};
 
 /* Compile-time size check. */
-static_assert(sizeof(EmEn::Graphics::Effects::Atmosphere::AtmosphericFog::FogPushConstants) == 68, "FogPushConstants must be exactly 68 bytes !");
+static_assert(sizeof(EmEn::Graphics::Effects::Atmosphere::AtmosphericFog::FogPushConstants) == 72, "FogPushConstants must be exactly 72 bytes !");
 
 namespace
 {
@@ -67,8 +70,10 @@ namespace
 
 	/** @brief The layer of the media, after the scene colour, the depth and the material properties. */
 	constexpr uint32_t MediaBinding{3};
+	/** @brief The light and the coverage of the sprites. */
+	constexpr uint32_t SpriteBinding{MediaBinding + Graphics::MediaLayerGLSL::SamplerCount};
 	/** @brief The view reconstruction's binding, after the samplers. */
-	constexpr uint32_t ViewBinding{MediaBinding + Graphics::MediaLayerGLSL::SamplerCount};
+	constexpr uint32_t ViewBinding{SpriteBinding + Graphics::AirGridGLSL::SamplerCount};
 
 	constexpr auto FogHeader = R"GLSL(
 #version 450
@@ -99,6 +104,8 @@ layout(push_constant) uniform PushConstants
 	float skyFogEnabled;
 	/* 1 when this frame holds media to lay. */
 	float mediaEnabled;
+	/* 1 when this frame keeps the light of the sprites apart. */
+	float spritesApart;
 };
 
 /* Exponential height fog: the share of the light it takes over a length of the ray. fogHeightFalloff is a POSITIVE decay rate, so the exponent it
@@ -186,8 +193,8 @@ void main()
 	vec3 inscatterColor = vec3(inscatterColorR, inscatterColorG, inscatterColorB);
 	vec3 finalFogColor = mix(fogColor, inscatterColor * inscatterIntensity, inscatter);
 
-	/* Composite. */
-	vec3 color = mix(sceneColor, finalFogColor, fogAmount);
+	/* Composite: the sprites took their air when they were drawn (AirGridGLSL.hpp). */
+	vec3 color = emLayAir(sceneColor, finalFogColor * fogAmount, vec3(1.0 - fogAmount), spritesApart > 0.5);
 
 	if ( holdsMedia )
 	{
@@ -220,7 +227,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		/* ---- Descriptor set layout (scene color + depth + material properties + the media, the view reconstruction) ---- */
+		/* ---- Descriptor set layout (scene color + depth + material properties + the media + the sprites, the view reconstruction) ---- */
 		auto inputLayout = this->getInputLayout(ViewBinding, 1);
 
 		if ( inputLayout == nullptr )
@@ -256,7 +263,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		const auto fogFragment = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "AF_Fog_MatProps_FS", Saphir::ShaderType::FragmentShader, std::string{FogHeader} + MediaLayerGLSL::sourceGLSL(MediaBinding) + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + FogFragmentShader);
+		const auto fogFragment = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "AF_Fog_MatProps_FS", Saphir::ShaderType::FragmentShader, std::string{FogHeader} + MediaLayerGLSL::sourceGLSL(MediaBinding) + AirGridGLSL::sourceGLSL(SpriteBinding) + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + FogFragmentShader);
 
 		if ( fogFragment == nullptr )
 		{
@@ -299,6 +306,38 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		}
 
 		return context.lightSet->publishedMainLight(context.frameView->readStateIndex()).light != nullptr;
+	}
+
+	void
+	AtmosphericFog::describeAir (const AirFrame & frame, AirDescription & air) const noexcept
+	{
+		if ( frame.frameView == nullptr || frame.lightSet == nullptr || frame.medium == nullptr )
+		{
+			return;
+		}
+
+		const auto sun = frame.lightSet->publishedMainLight(frame.frameView->readStateIndex());
+
+		if ( sun.light == nullptr )
+		{
+			return;
+		}
+
+		const auto direction = sun.direction.normalized();
+		const auto & albedo = frame.medium->scatteringAlbedo();
+		const auto inscatterColor = m_inscatterColorOverride.has_value() ? m_inscatterColorOverride->unitLuminanceChromaticity() : sun.chromaticity;
+		const auto luminance = sun.enabled ? frame.medium->resolveLuminance(sun.intensity) * frame.preExposure : 0.0F;
+		const auto inscatter = luminance * m_parameters.inscatterIntensity;
+
+		air.fog = AirDescription::Fog::Open;
+		air.lightDirection = {direction.x(), direction.y(), direction.z()};
+		air.scattered = {albedo.red() * luminance, albedo.green() * luminance, albedo.blue() * luminance};
+		air.scatteredTowardLight = {inscatterColor[Base::Math::X] * inscatter, inscatterColor[Base::Math::Y] * inscatter, inscatterColor[Base::Math::Z] * inscatter};
+		air.directionality = m_parameters.inscatterExponent;
+		air.density = frame.medium->density();
+		air.heightFalloff = frame.medium->heightFalloff();
+		air.baseHeight = frame.medium->baseHeight();
+		air.maxDistance = frame.medium->maxDistance();
 	}
 
 	const TextureInterface &
@@ -383,6 +422,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		static_cast< void >(m_fogPerFrame[frameIndex]->writeCombinedImageSampler(MediaBinding, withMedia ? *m_media.light : inputColor));
 		static_cast< void >(m_fogPerFrame[frameIndex]->writeCombinedImageSampler(MediaBinding + 1U, withMedia ? *m_media.transmittance : inputColor));
+
+		/* So do those of the sprites. */
+		const auto withSprites = context.spriteLight != nullptr && context.reactive != nullptr;
+
+		static_cast< void >(m_fogPerFrame[frameIndex]->writeCombinedImageSampler(SpriteBinding, withSprites ? *context.spriteLight : inputColor));
+		static_cast< void >(m_fogPerFrame[frameIndex]->writeCombinedImageSampler(SpriteBinding + 1U, withSprites ? *context.reactive : inputColor));
 		static_cast< void >(m_fogPerFrame[frameIndex]->writeUniformBufferObject(ViewBinding, *context.view));
 
 		/* Build push constants. */
@@ -403,7 +448,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			.inscatterColorB = inscatterColor[Base::Math::Z] * fogLuminance,
 			.inscatterIntensity = m_parameters.inscatterIntensity,
 			.skyFogEnabled = m_parameters.skyFogEnabled ? 1.0F : 0.0F,
-			.mediaEnabled = withMedia ? 1.0F : 0.0F
+			.mediaEnabled = withMedia ? 1.0F : 0.0F,
+			.spritesApart = withSprites ? 1.0F : 0.0F
 		};
 
 		/* Record single fullscreen pass. */

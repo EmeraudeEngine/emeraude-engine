@@ -61,6 +61,8 @@
 #include "FileSystem.hpp"
 #include "FrameView.hpp"
 #include "GrabPass.hpp"
+#include "Graphics/Air.hpp"
+#include "Graphics/AirGrid.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/CubemapResource.hpp"
 #include "Graphics/DeferredLightResolve.hpp"
@@ -1034,7 +1036,7 @@ namespace EmEn::Graphics
 		 * At this point no scene is loaded yet, so requirements are all false (passthrough). */
 		if ( m_swapChain != nullptr && m_postProcessor.usable() )
 		{
-			if ( !m_postProcessor.configure(m_swapChain, false, false, false, false, false, false) )
+			if ( !m_postProcessor.configure(m_swapChain, false, false, false, false, false, false, false) )
 			{
 				TraceError{ClassId} << "Unable to configure the post-processor !";
 			}
@@ -1187,6 +1189,7 @@ namespace EmEn::Graphics
 		m_selectionOutline.destroy();
 		m_pathDebugOverlay.destroy();
 		m_deferredLightResolve.destroy();
+		m_airGrid.destroy();
 
 		/* NOTE: The ray-tracing sub-service still holds descriptor sets of this pool: they keep it alive until the
 		 * service is terminated, with the other sub-services below, while the device still exists. */
@@ -1539,10 +1542,11 @@ namespace EmEn::Graphics
 		}
 
 		/* The shader generator uses colorAttachmentCount to detect the MRT layout with a FIXED
-		 * order (color, normals, materialProperties, albedo, velocity), so each attachment
-		 * forces every attachment before it: materialProperties requires normals, albedo
-		 * requires both, velocity requires the full chain. */
-		const auto needsVelocity = m_postProcessor.cachedRequiresVelocity();
+		 * order (color, normals, materialProperties, albedo, velocity, reactive, light of the sprites), so
+		 * each attachment forces every attachment before it: materialProperties requires normals, albedo
+		 * requires both, velocity requires the full chain, the light of the sprites all of them. */
+		const auto needsSpriteLight = m_postProcessor.cachedRequiresSpriteLight() && m_device->physicalDevice()->propertiesVK10().limits.maxColorAttachments >= SceneRenderTarget::MaxColorAttachments;
+		const auto needsVelocity = m_postProcessor.cachedRequiresVelocity() || needsSpriteLight;
 		const auto needsAlbedo = m_postProcessor.cachedRequiresAlbedo() || needsVelocity;
 		const auto needsMaterialProperties = m_postProcessor.cachedRequiresMaterialProperties() || needsAlbedo;
 		const auto needsNormals = m_postProcessor.cachedRequiresNormals() || needsMaterialProperties;
@@ -1582,10 +1586,17 @@ namespace EmEn::Graphics
 			? VK_FORMAT_R8G8_UNORM
 			: VK_FORMAT_UNDEFINED;
 
+		/* The light of the blended sprites apart from the surface behind them, for the passes which lay the air of the scene:
+		 * a radiance like the colour. Not B10G11R11, half the memory: under a hundred faint particles its five bits of blue stop
+		 * rising at three quarters of the light, and the smoke turns yellow in the fog (graphics doc 58). */
+		const auto spriteLightFormat = needsSpriteLight
+			? VK_FORMAT_R16G16B16A16_SFLOAT
+			: VK_FORMAT_UNDEFINED;
+
 		m_sceneTarget = std::make_shared< SceneRenderTarget >(
 			"SceneRenderTarget",
 			width, height,
-			colorFormat, normalsFormat, materialPropertiesFormat, albedoFormat, velocityFormat, reactiveFormat, depthFormat,
+			colorFormat, normalsFormat, materialPropertiesFormat, albedoFormat, velocityFormat, reactiveFormat, spriteLightFormat, depthFormat,
 			m_primaryServices.settings().getOrSetDefault< float >(GraphicsViewDistanceKey, DefaultGraphicsViewDistance)
 		);
 
@@ -2466,7 +2477,8 @@ namespace EmEn::Graphics
 				stack->requiresNormals() || finalRequirements.normals,
 				stack->requiresMaterialProperties(),
 				stack->requiresAlbedo(),
-				stack->requiresVelocity());
+				stack->requiresVelocity(),
+				stack->requiresSpriteLight());
 
 			if ( this->recreateSceneTarget() )
 			{
@@ -2477,7 +2489,8 @@ namespace EmEn::Graphics
 					stack->requiresNormals() || finalRequirements.normals,
 					stack->requiresMaterialProperties(),
 					stack->requiresAlbedo(),
-					stack->requiresVelocity()) )
+					stack->requiresVelocity(),
+					stack->requiresSpriteLight()) )
 				{
 					TraceError{ClassId} << "Unable to reconfigure the post-processor with the scene target!";
 				}
@@ -2585,10 +2598,11 @@ namespace EmEn::Graphics
 
 		/* 6. Submit the work on the GPU and present. */
 		{
-			/* Build wait stages: FRAGMENT_SHADER for render-to-textures, COLOR_ATTACHMENT_OUTPUT for swap-chain */
+			/* Build wait stages: FRAGMENT_SHADER for render-to-textures, COMPUTE_SHADER for the shadow maps the grid of the air
+			 * reads (AirGrid), COLOR_ATTACHMENT_OUTPUT for swap-chain */
 			StaticVector< VkPipelineStageFlags, 16 > waitStages(
 				currentFrameScope.secondarySemaphores().size(),
-				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
 			);
 
 			/* Add swap-chain image available semaphore and wait at COLOR_ATTACHMENT_OUTPUT stage */
@@ -2876,6 +2890,8 @@ namespace EmEn::Graphics
 			}
 		}
 
+		m_postProcessor.setSpriteLight(sceneHasContent && this->recordAirGrid(*scenePtr, *commandBuffer) ? m_sceneTarget.get() : nullptr);
+
 		GPUProfiler * profiler = m_GPUProfiler.get();
 
 		if ( profiler != nullptr )
@@ -2893,6 +2909,7 @@ namespace EmEn::Graphics
 			.albedo = m_clearColors[3],
 			.velocity = m_clearColors[4],
 			.reactive = m_clearColors[6],
+			.spriteLight = {},
 			.depthStencil = m_clearColors[5]
 		};
 		const auto sceneClearValues = m_sceneTarget->clearValues(clearPalette);
@@ -3816,6 +3833,34 @@ namespace EmEn::Graphics
 		m_presentSemaphores.clear();
 	}
 
+	bool
+	Renderer::recordAirGrid (const Scenes::Scene & scene, const CommandBuffer & commandBuffer) noexcept
+	{
+		const auto & access = scene.airGridAccess();
+
+		/* Nothing told the views of this frame where to read it, or nothing would. */
+		if ( access.slotPlusOne == 0 || m_sceneTarget->spriteLightImage() == nullptr || !scene.hasPostProcessStack() || !scene.hasFloatingSprites() )
+		{
+			return false;
+		}
+
+		const GPUProfiler::ScopedZone profilingZone{m_GPUProfiler.get(), commandBuffer, "AirGrid"};
+
+		const auto view = this->frameView(scene);
+		const auto air = scene.postProcessStack()->describeAir({
+			.frameView = &view,
+			.lightSet = &scene.lightSet(),
+			.medium = sceneAtmosphericMedium(&scene),
+			.atmosphere = this->frameSkyAtmosphere(),
+			.preExposure = m_preExposure
+		});
+
+		/* ⚠️ Whatever the air is: the sprites of this frame read the grid. */
+		m_airGrid.record(commandBuffer, view, air, access.reach);
+
+		return true;
+	}
+
 	void
 	Renderer::markInvalidTemporalHistory (const Scenes::Scene & scene, const CommandBuffer & commandBuffer) const noexcept
 	{
@@ -4124,7 +4169,8 @@ namespace EmEn::Graphics
 				m_postProcessor.cachedRequiresNormals(),
 				m_postProcessor.cachedRequiresMaterialProperties(),
 				m_postProcessor.cachedRequiresAlbedo(),
-				m_postProcessor.cachedRequiresVelocity()) )
+				m_postProcessor.cachedRequiresVelocity(),
+				m_postProcessor.cachedRequiresSpriteLight()) )
 			{
 				TraceError{ClassId} << "Unable to reconfigure the post-processor on resize!";
 			}

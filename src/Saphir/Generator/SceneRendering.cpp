@@ -36,8 +36,10 @@
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "MeshShadingSurfaceHelper.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
+#include "Saphir/Declaration/Function.hpp"
 #include "Saphir/Declaration/InputAttribute.hpp"
 #include "Saphir/Declaration/OutputFragment.hpp"
+#include "Saphir/Declaration/Sampler.hpp"
 #include "Saphir/Declaration/ShaderStorageBlock.hpp"
 #include "Saphir/Declaration/Types.hpp"
 #include "Saphir/FragmentShader.hpp"
@@ -58,6 +60,7 @@
 
 /* Local inclusions. */
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/Effects/Shared/AirGridGLSL.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Renderer.hpp"
@@ -269,20 +272,84 @@ namespace EmEn::Saphir::Generator
 	bool
 	SceneRendering::isFloatingOverlay () const noexcept
 	{
-		if ( !this->materialEnabled() )
+		return this->materialEnabled() && this->getRenderableInstance()->isFloatingOverlay(this->layerIndex());
+	}
+
+	SceneRendering::SpriteLightRole
+	SceneRendering::spriteLightRole () const noexcept
+	{
+		if ( !m_hasSpriteLightAttachment )
+		{
+			return SpriteLightRole::None;
+		}
+
+		if ( this->isFloatingOverlay() )
+		{
+			return SpriteLightRole::Adds;
+		}
+
+		/* A light pass adds to the surface the pass before it laid: what stands behind is hidden already. */
+		if ( !this->materialEnabled() || Graphics::renderPassIsLightPass(m_renderPassType) )
+		{
+			return SpriteLightRole::None;
+		}
+
+		const auto * material = this->getMaterialInterface();
+
+		if ( material->requiresGrabPass() || (material->blendingMode() == BlendingMode::Normal && material->isFlagEnabled(Material::BlendingEnabled)) )
+		{
+			return SpriteLightRole::Hides;
+		}
+
+		return SpriteLightRole::None;
+	}
+
+	bool
+	SceneRendering::hidesCoverage () const noexcept
+	{
+		return this->spriteLightRole() == SpriteLightRole::Hides && this->getMaterialInterface()->reactiveMaskExpression().empty();
+	}
+
+	bool
+	SceneRendering::generateSpriteAir (FragmentShader & fragmentShader, bool withLight, const std::string & response) const noexcept
+	{
+		const auto bindlessSetIndex = this->shaderProgram()->setIndex(SetType::PerBindless);
+
+		fragmentShader.setExtensionBehavior(GLSL::Extension::NonUniformQualifier, GLSL::Extension::Require);
+
+		if ( !fragmentShader.declare(Declaration::Sampler{bindlessSetIndex, BindlessTextureManager::Texture3DBinding, GLSL::Sampler3D, Bindless::Textures3D, Declaration::Sampler::UnboundedArray}) )
 		{
 			return false;
 		}
 
-		if ( !this->getMaterialInterface()->writesGeometryBuffer() )
+		Declaration::Function airBefore{"emAirBefore", GLSL::FloatVector4};
+		airBefore.addInParameter(GLSL::UnsignedInteger, "slot");
+		airBefore.addInParameter(GLSL::Float, "reach");
+		airBefore.addInParameter(GLSL::FloatVector2, "uv");
+		airBefore.addInParameter(GLSL::Float, "depth");
+		/* ⚠️ The name of the array, as Bindless::Textures3D gives it. */
+		airBefore.addInstruction(EMEN_AIR_GRID_BODY_GLSL("uBindlessTextures3D"));
+
+		if ( !fragmentShader.declare(airBefore) )
 		{
-			return true;
+			return false;
 		}
 
-		/* A sprite which writes the depth is a surface (a figure standing in the scene): what reads the G-buffer finds the two together. */
-		return this->getRenderable()->isSprite() &&
-			this->getMaterialInterface()->blendingMode() != BlendingMode::None &&
-			this->getRenderableInstance()->isDepthWriteDisabled();
+		const auto airGrid = ViewUB(UniformBlock::Component::AirGrid, false);
+		const auto viewProperties = ViewUB(UniformBlock::Component::ViewProperties, false);
+		const auto projection = ViewUB(UniformBlock::Component::ProjectionMatrix, false);
+
+		/* The depth of the sprite along the axis of the view, for both projections. */
+		Code{fragmentShader, Location::Output} <<
+			"if ( " << airGrid << ".x != 0u )" << Line::End <<
+			"{" << Line::End <<
+			"	const float airDepth = " << projection << "[3][3] > 0.5 ? mix(" << viewProperties << ".z, " << viewProperties << ".w, " << GLSL::Fragment::In::FragCoord << ".z) : 1.0 / " << GLSL::Fragment::In::FragCoord << ".w;" << Line::End <<
+			"	vec4 spriteAir = emAirBefore(" << airGrid << ".x - 1u, uintBitsToFloat(" << airGrid << ".y), " << GLSL::Fragment::In::FragCoord << ".xy / " << viewProperties << ".xy, airDepth);" << Line::End <<
+			(response.empty() ? std::string{} : "	spriteAir = mix(vec4(0.0, 0.0, 0.0, 1.0), spriteAir, clamp(" + response + ", 0.0, 1.0));\n") <<
+			"	" << ShaderVariable::OutputFragment << ".rgb = " << ShaderVariable::OutputFragment << ".rgb * spriteAir.a" << (withLight ? " + spriteAir.rgb" : "") << ';' << Line::End <<
+			"}";
+
+		return true;
 	}
 
 	bool
@@ -821,9 +888,19 @@ namespace EmEn::Saphir::Generator
 		const bool writesReactive = m_hasReactiveAttachment && !reactiveMask.empty() && !lightWritesReactive;
 		const bool tellsCoverage = m_hasReactiveAttachment && !writesReactive && this->writesCoverage();
 
-		if ( writesReactive || lightWritesReactive || tellsCoverage )
+		const bool hidesCoverage = m_hasReactiveAttachment && this->hidesCoverage();
+
+		if ( writesReactive || lightWritesReactive || tellsCoverage || hidesCoverage )
 		{
 			fragmentShader->declare(Declaration::OutputFragment{5, Keys::GLSL::FloatVector2, Keys::ShaderVariable::OutputReactive});
+		}
+
+		/* The light of the sprites apart. */
+		const auto spriteLightRole = this->spriteLightRole();
+
+		if ( spriteLightRole != SpriteLightRole::None )
+		{
+			fragmentShader->declare(Declaration::OutputFragment{6, Keys::GLSL::FloatVector4, Keys::ShaderVariable::OutputSpriteLight});
 		}
 
 		/* If a material is present, generate the shader code (optional). */
@@ -1196,6 +1273,17 @@ namespace EmEn::Saphir::Generator
 				}
 
 				Code{*fragmentShader, Location::Output} << ShaderVariable::OutputFragment << ".rgb *= " << ViewUB(UniformBlock::Component::PreExposure, false) << ';';
+
+				/* THE AIR IN FRONT OF A SPRITE (graphics doc 57): it writes no depth, so the passes which lay the air of the scene never know where it
+				 * stands. A sprite which hides what is behind it by its opacity takes the light of the air once, in the pass which tells its coverage;
+				 * one which adds its light only loses some of it. What the infinity view draws (a sky's own) stands beyond any air. */
+				if ( spriteLightRole == SpriteLightRole::Adds && this->bindlessTexturesEnabled() && !this->isUsingInfinityView() )
+				{
+					if ( !this->generateSpriteAir(*fragmentShader, tellsCoverage, lightingRequested ? m_lightGenerator.surfaceFogResponse() : std::string{}) )
+					{
+						return false;
+					}
+				}
 			}
 		}
 
@@ -1231,6 +1319,18 @@ namespace EmEn::Saphir::Generator
 			}
 		}
 
+		/* How much of what stands behind the surface it hides. Seen through a glass, the sprites are in the picture the glass took: all of it. */
+		const auto hiddenShare = this->materialEnabled() && this->getMaterialInterface()->requiresGrabPass() ? std::string{"1.0"} : "clamp(" + std::string{ShaderVariable::OutputFragment} + ".a, 0.0, 1.0)";
+
+		if ( spriteLightRole == SpriteLightRole::Adds )
+		{
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputSpriteLight << " = " << ShaderVariable::OutputFragment << ';';
+		}
+		else if ( spriteLightRole == SpriteLightRole::Hides )
+		{
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputSpriteLight << " = vec4(0.0, 0.0, 0.0, " << hiddenShare << ");";
+		}
+
 		if ( writesReactive )
 		{
 			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(clamp(" << reactiveMask << ", 0.0, 1.0), 0.0);";
@@ -1238,6 +1338,10 @@ namespace EmEn::Saphir::Generator
 		else if ( tellsCoverage )
 		{
 			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(0.0, clamp(" << ShaderVariable::OutputFragment << ".a, 0.0, 1.0));";
+		}
+		else if ( hidesCoverage )
+		{
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(0.0, " << hiddenShare << ");";
 		}
 		else if ( lightWritesReactive )
 		{
@@ -1401,6 +1505,7 @@ namespace EmEn::Saphir::Generator
 
 				const bool lightWritesReactive = Graphics::renderPassIsDirectionalLightPass(m_renderPassType);
 				const bool tellsCoverage = !writesReactive && this->writesCoverage();
+				const bool hidesCoverage = this->hidesCoverage();
 
 				if ( lightWritesReactive )
 				{
@@ -1414,6 +1519,13 @@ namespace EmEn::Saphir::Generator
 					reactiveState.blendEnable = VK_TRUE;
 					reactiveState.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
 				}
+				else if ( hidesCoverage )
+				{
+					/* A blended surface in front of a smoke: r * (1 - a). */
+					reactiveState.blendEnable = VK_TRUE;
+					reactiveState.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+					reactiveState.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+				}
 
 				reactiveState.colorWriteMask = 0;
 
@@ -1421,12 +1533,39 @@ namespace EmEn::Saphir::Generator
 				{
 					reactiveState.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
 				}
-				else if ( tellsCoverage )
+				else if ( tellsCoverage || hidesCoverage )
 				{
 					reactiveState.colorWriteMask = VK_COLOR_COMPONENT_G_BIT;
 				}
 
 				graphicsPipeline.appendColorBlendAttachment(reactiveState);
+			}
+
+			/* The light of the sprites. One of them adds its own exactly as it does to the picture, in every pass; a surface blended over them hides
+			 * as much of it. Masked for every other pipeline: what is opaque is drawn before them. */
+			if ( m_hasSpriteLightAttachment )
+			{
+				auto spriteLightState = graphicsPipeline.colorBlendAttachments()[0];
+				spriteLightState.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+
+				switch ( this->spriteLightRole() )
+				{
+					case SpriteLightRole::Adds :
+						break;
+
+					case SpriteLightRole::Hides :
+						spriteLightState.blendEnable = VK_TRUE;
+						spriteLightState.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+						spriteLightState.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+						spriteLightState.colorBlendOp = VK_BLEND_OP_ADD;
+						break;
+
+					case SpriteLightRole::None :
+						spriteLightState.colorWriteMask = 0;
+						break;
+				}
+
+				graphicsPipeline.appendColorBlendAttachment(spriteLightState);
 			}
 		}
 

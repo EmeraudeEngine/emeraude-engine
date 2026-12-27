@@ -557,6 +557,84 @@ namespace
 	};
 
 	/**
+	 * @brief Adapter exposing the light of the blended sprites (SceneRenderTarget::spriteLightImage()) as a TextureInterface, read where it stands.
+	 * @note Stack-allocated in executeIndirectPostProcessEffects(); lives for the duration of the chain.
+	 */
+	class SpriteLightAdapter final : public EmEn::Vulkan::TextureInterface
+	{
+		public:
+
+			SpriteLightAdapter (const EmEn::Graphics::SceneRenderTarget * sceneTarget, const EmEn::Graphics::GrabPass & grabPass) noexcept
+				: m_sceneTarget{sceneTarget},
+				m_grabPass{grabPass}
+			{
+
+			}
+
+			[[nodiscard]]
+			bool
+			isCreated () const noexcept override
+			{
+				return m_sceneTarget != nullptr && m_sceneTarget->spriteLightImageView() != nullptr;
+			}
+
+			[[nodiscard]]
+			EmEn::Vulkan::TextureType
+			type () const noexcept override
+			{
+				return EmEn::Vulkan::TextureType::Texture2D;
+			}
+
+			[[nodiscard]]
+			uint32_t
+			dimensions () const noexcept override
+			{
+				return 2;
+			}
+
+			[[nodiscard]]
+			bool
+			isCubemapTexture () const noexcept override
+			{
+				return false;
+			}
+
+			[[nodiscard]]
+			std::shared_ptr< EmEn::Vulkan::Image >
+			image () const noexcept override
+			{
+				return m_sceneTarget != nullptr ? m_sceneTarget->spriteLightImage() : nullptr;
+			}
+
+			[[nodiscard]]
+			std::shared_ptr< EmEn::Vulkan::ImageView >
+			imageView () const noexcept override
+			{
+				return m_sceneTarget != nullptr ? m_sceneTarget->spriteLightImageView() : nullptr;
+			}
+
+			/* NOTE: Read texel by texel: the sampler of the reactive mask, which goes with it, serves. */
+			[[nodiscard]]
+			std::shared_ptr< EmEn::Vulkan::Sampler >
+			sampler () const noexcept override
+			{
+				return m_grabPass.reactiveSampler();
+			}
+
+			[[nodiscard]]
+			bool
+			request3DTextureCoordinates () const noexcept override
+			{
+				return false;
+			}
+
+		private:
+
+			const EmEn::Graphics::SceneRenderTarget * m_sceneTarget;
+			const EmEn::Graphics::GrabPass & m_grabPass;
+	};
+
+	/**
 	 * @brief The G-buffer of the frame as the effect chain reads it: one adapter per attachment of the grab pass, and a
 	 * pointer per attachment that is null when the grab pass does not hold it.
 	 * @note Stack-allocated in executeIndirectPostProcessEffects(); lives for the duration of the chain. The pointers it
@@ -852,11 +930,12 @@ namespace EmEn::Graphics
 			(m_cachedRequiresNormals || !stack.requiresNormals()) &&
 			(m_cachedRequiresMaterialProperties || !stack.requiresMaterialProperties()) &&
 			(m_cachedRequiresAlbedo || !stack.requiresAlbedo()) &&
-			(m_cachedRequiresVelocity || !stack.requiresVelocity());
+			(m_cachedRequiresVelocity || !stack.requiresVelocity()) &&
+			(m_cachedRequiresSpriteLight || !stack.requiresSpriteLight());
 	}
 
 	bool
-	PostProcessor::configure (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, bool requiresHDR, bool requiresDepth, bool requiresNormals, bool requiresMaterialProperties, bool requiresAlbedo, bool requiresVelocity) noexcept
+	PostProcessor::configure (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, bool requiresHDR, bool requiresDepth, bool requiresNormals, bool requiresMaterialProperties, bool requiresAlbedo, bool requiresVelocity, bool requiresSpriteLight) noexcept
 	{
 		/* The overflow census, created ONCE and kept for the session. ⚠️ HERE and not in onInitialize(): this
 		 * service is initialized with the renderer's sub-services, BEFORE the frame scopes exist, so the census
@@ -885,6 +964,7 @@ namespace EmEn::Graphics
 		m_cachedRequiresMaterialProperties = requiresMaterialProperties;
 		m_cachedRequiresAlbedo = requiresAlbedo;
 		m_cachedRequiresVelocity = requiresVelocity;
+		m_cachedRequiresSpriteLight = requiresSpriteLight;
 
 		const auto & extent = renderTarget->extent();
 		const auto swapChainColorFormat = m_renderer.swapChainColorFormat();
@@ -2275,6 +2355,11 @@ namespace EmEn::Graphics
 		 * adapter exposes each other attachment. */
 		const GBufferInputs inputs{*m_grabPass};
 
+		/* The light of the sprites, for the passes which lay the air: they stand in the closing half alone. */
+		const auto * const spriteLightTarget = closesFrame && inputs.reactive() != nullptr ? m_spriteLightTarget : nullptr;
+		const SpriteLightAdapter spriteLight{spriteLightTarget, *m_grabPass};
+		const auto * const spriteLightReadFrom = spriteLight.isCreated() ? spriteLightTarget : nullptr;
+
 		/* Per-frame chain context: G-buffers, scene lighting, the active camera (single
 		 * source of truth for the photographic options) and the frame push constants. */
 		const IndirectPostProcessEffect::FrameContext context{
@@ -2284,6 +2369,7 @@ namespace EmEn::Graphics
 			.albedo = inputs.albedo(),
 			.velocity = inputs.velocity(),
 			.reactive = inputs.reactive(),
+			.spriteLight = spriteLightReadFrom != nullptr ? &spriteLight : nullptr,
 			.lightSet = lightSet,
 			.camera = activeCamera,
 			.skyLuminance = skyLuminance,
@@ -2337,6 +2423,11 @@ namespace EmEn::Graphics
 			.mainLight = lightSet != nullptr && lightSet->publishedMainLight(frameView.readStateIndex()).light != nullptr
 		};
 
+		if ( spriteLightReadFrom != nullptr )
+		{
+			spriteLightReadFrom->recordSpriteLightAccess(commandBuffer, true);
+		}
+
 		/* Execute each enabled effect in the chain: each one receives the output of the previous one (ChainRun). */
 		ChainRun run{*this, commandBuffer, context, capabilities, census, phase};
 
@@ -2348,7 +2439,14 @@ namespace EmEn::Graphics
 			}
 		}
 
-		return run.close();
+		const auto isClosed = run.close();
+
+		if ( spriteLightReadFrom != nullptr )
+		{
+			spriteLightReadFrom->recordSpriteLightAccess(commandBuffer, false);
+		}
+
+		return isClosed;
 	}
 
 	/* GPU execution — single-pass camera lens effects. */

@@ -362,6 +362,17 @@ namespace EmEn::Saphir
 			}
 
 			/**
+			 * @brief Returns the expression of the share of the air of the scene the surface takes, empty when the material declares none (all of it).
+			 * @return const std::string &
+			 */
+			[[nodiscard]]
+			const std::string &
+			surfaceFogResponse () const noexcept
+			{
+				return m_surfaceFogResponse;
+			}
+
+			/**
 			 * @brief Declares the variable holding the surface's post-process ambient occlusion response.
 			 * @note Packed into the material-properties G-buffer G channel, high nibble (times the AO texture's intensity
 			 * when there is one), and read by SSAO and RTAO. Undeclared means 1.0 — fully occluded.

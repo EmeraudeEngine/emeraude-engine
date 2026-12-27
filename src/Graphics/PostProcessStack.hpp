@@ -52,6 +52,8 @@
 
 namespace EmEn::Graphics
 {
+	struct AirDescription;
+	struct AirFrame;
 	class FrameView;
 	class IndirectPostProcessEffect;
 	class Renderer;
@@ -65,6 +67,7 @@ namespace EmEn::Vulkan
 
 namespace EmEn::Scenes
 {
+	class AtmosphericMedium;
 	class MediumVolumeSet;
 	class LightSet;
 }
@@ -592,6 +595,23 @@ namespace EmEn::Graphics
 			void syncSlotPairings (const Scenes::MediumVolumeSet * clouds) const noexcept;
 
 			/**
+			 * @brief Returns how far the grid of the air must go for the sprites of a view (AirGrid) [RENDER THREAD].
+			 * @param frameView A reference to the view.
+			 * @param medium A pointer to the participating medium of the scene, null when it declares none.
+			 * @return float In metres of depth. 0 when no enabled effect lays any air over the picture: the sprites need none.
+			 */
+			[[nodiscard]]
+			float airReach (const FrameView & frameView, const Scenes::AtmosphericMedium * medium) const noexcept;
+
+			/**
+			 * @brief Tells the air the enabled effects lay over the surfaces on a frame [RENDER THREAD].
+			 * @param frame A reference to what the frame offers.
+			 * @return AirDescription Without fog nor haze when none lays any.
+			 */
+			[[nodiscard]]
+			AirDescription describeAir (const AirFrame & frame) const noexcept;
+
+			/**
 			 * @brief Gathers the smoke which casts a shadow on a frame [RENDER THREAD].
 			 * @note Asked to the occupant of the LocalMedia slot which drew the frame before: this one has not chosen its own yet.
 			 * @param volumes A reference to the media of the scene.
@@ -820,6 +840,14 @@ namespace EmEn::Graphics
 			 */
 			[[nodiscard]]
 			bool requiresVelocity () const noexcept;
+
+			/**
+			 * @brief Returns whether any effect in the stack needs the light of the blended sprites apart from the surface behind them.
+			 * @note Implies the full MRT chain before it (fixed MRT order).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool requiresSpriteLight () const noexcept;
 
 			/**
 			 * @brief Returns whether any effect in the stack requires the scene light set.

@@ -43,6 +43,8 @@
 /* Local inclusions. */
 #include "BaseUtility.hpp"
 #include "BlobTrait.hpp"
+#include "Graphics/Air.hpp"
+#include "Graphics/AirGrid.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/CelestialBody.hpp"
 #include "Graphics/Compute/IBLBaker.hpp"
@@ -58,12 +60,14 @@
 #include "Graphics/SkyAtmosphere.hpp"
 #include "Graphics/SkyEnvironment.hpp"
 #include "Graphics/SmokeShadow.hpp"
+#include "Graphics/StorageTexture3D.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Math/Base.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
+#include "Scenes/AtmosphericMedium.hpp"
 #include "Scenes/AVConsole/AbstractVirtualDevice.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
 #include "Scenes/BindlessTextureSet.hpp"
@@ -71,6 +75,7 @@
 #include "Scenes/DirectionalShadowOptions.hpp"
 #include "Scenes/LightSet.hpp"
 #include "Scenes/MediumVolumeSet.hpp"
+#include "Scenes/RenderBatch.hpp"
 #include "Scenes/SeaLevelInterface.hpp"
 #include "Scenes/SeaLight.hpp"
 #include "Scenes/StaticEntity.hpp"
@@ -366,6 +371,69 @@ namespace EmEn::Scenes
 		{
 			m_smokeShadow.casters = source.casters;
 		}
+	}
+
+	void
+	Scene::prepareAirGrid (Graphics::Renderer & renderer, const Graphics::ViewMatricesInterface & viewMatrices) noexcept
+	{
+		m_airGridAccess = {};
+
+		/* ⚠️ What the frame before decided, as for the smoke: what lays the air on this one may still change. The sprites then find a clear air in the
+		 * grid, or take the one of the surface behind them, for one frame. */
+		if ( m_postProcessStack == nullptr || !renderer.needsInternalTarget() )
+		{
+			return;
+		}
+
+		const auto reach = m_postProcessStack->airReach(Graphics::FrameView{viewMatrices, m_frameReadStateIndex}, m_atmosphericMedium.isEnabled() ? &m_atmosphericMedium : nullptr);
+
+		if ( reach <= 0.0F )
+		{
+			return;
+		}
+
+		auto grid = renderer.airGrid().request();
+
+		if ( grid == nullptr )
+		{
+			return;
+		}
+
+		if ( grid != m_airGrid )
+		{
+			if ( m_airGrid != nullptr )
+			{
+				m_bindlessTextureSet.unregisterTexture3D(m_airGrid.get());
+			}
+
+			/* The clouds of a full scene must never take its place, nor the reverse. */
+			static_assert(Graphics::BindlessTextureManager::ReducedMaxTextures3D >= Graphics::MaxCloudVolumes + 3, "The reduced bindless 3D array must hold every cloud, the shadow of the smoke and the air.");
+
+			m_airGrid = std::move(grid);
+			m_airGridSlot = m_bindlessTextureSet.registerTexture3D(m_airGrid);
+
+			if ( m_airGridSlot == UINT32_MAX )
+			{
+				TraceError{ClassId} << "The grid of the air cannot be filed in the bindless table: the sprites take the air of what stands behind them.";
+			}
+		}
+
+		if ( m_airGridSlot != UINT32_MAX )
+		{
+			m_airGridAccess = {.slotPlusOne = m_airGridSlot + 1U, .reach = reach};
+		}
+	}
+
+	bool
+	Scene::hasFloatingSprites () const noexcept
+	{
+		const auto holdsOne = [] (const RenderBatch::List & list) {
+			return std::ranges::any_of(list.batches(), [] (const auto & batch) {
+				return batch.renderableInstance().isFloatingOverlay(batch.subGeometryIndex());
+			});
+		};
+
+		return holdsOne(m_renderLists[Translucent]) || holdsOne(m_renderLists[TranslucentLighted]);
 	}
 
 	void

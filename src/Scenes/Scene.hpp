@@ -82,6 +82,7 @@
 #include "Graphics/RenderTarget/ImposterBake.hpp"
 #include "Graphics/RenderTarget/ShadowMap.hpp"
 #include "Graphics/RenderTarget/Texture.hpp"
+#include "Graphics/Air.hpp"
 #include "Graphics/SmokeShadow.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/Types.hpp"
@@ -950,6 +951,26 @@ namespace EmEn::Scenes
 			{
 				return m_smokeShadow;
 			}
+
+			/**
+			 * @brief Returns where the sprites of this frame read the air in front of them [RENDER THREAD].
+			 * @note Whoever is told a slot reads it: the grid is then written before the scene is drawn (Graphics::Renderer).
+			 * @return const Graphics::AirGridAccess &
+			 */
+			[[nodiscard]]
+			const Graphics::AirGridAccess &
+			airGridAccess () const noexcept
+			{
+				return m_airGridAccess;
+			}
+
+			/**
+			 * @brief Returns whether the translucent render lists hold anything which floats before the surfaces
+			 * (Graphics::RenderableInstance::Abstract::isFloatingOverlay()) [RENDER THREAD].
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool hasFloatingSprites () const noexcept;
 
 			/**
 			 * @brief Notes how the scene's sea lets a directional light through, for the lights to carry, and files the
@@ -3182,6 +3203,14 @@ namespace EmEn::Scenes
 			void prepareSmokeShadow (const Graphics::Renderer & renderer, const Graphics::ViewMatricesInterface & viewMatrices) noexcept;
 
 			/**
+			 * @brief Decides whether the sprites of this frame take the air in front of them, and files its grid in the bindless set: m_airGridAccess
+			 * [RENDER THREAD].
+			 * @param renderer A reference to the graphics renderer.
+			 * @param viewMatrices A reference to the matrices of the main view.
+			 */
+			void prepareAirGrid (Graphics::Renderer & renderer, const Graphics::ViewMatricesInterface & viewMatrices) noexcept;
+
+			/**
 			 * @brief Takes the textures of the sea's caustics out of the bindless set, those that are filed [RENDER THREAD].
 			 */
 			void withdrawSeaLightTextures () noexcept;
@@ -3783,6 +3812,13 @@ namespace EmEn::Scenes
 			Graphics::SmokeShadowSource m_smokeShadowSource;
 			/** @brief What the lit shaders of this frame are told of it. RENDER THREAD. */
 			Graphics::SmokeShadow m_smokeShadow;
+			/** @brief The grid of the air filed in the bindless set, null for none (prepareAirGrid()). RENDER THREAD.
+			 * @note Declared AFTER the bindless set, like the smoke: the set holds it too and outlives this. */
+			std::shared_ptr< Vulkan::TextureInterface > m_airGrid;
+			/** @brief Its bindless 3D slot, UINT32_MAX when it could not be filed. RENDER THREAD. */
+			uint32_t m_airGridSlot{UINT32_MAX};
+			/** @brief What the sprites of this frame are told of it. RENDER THREAD. */
+			Graphics::AirGridAccess m_airGridAccess;
 			/** @brief Guards m_seaLight: noted by the render thread, carried to the lights by the logic thread. */
 			mutable Base::Mutex m_seaLightAccess;
 			/** @brief How the sea lets a directional light through, as the render thread last found it. */

@@ -39,17 +39,19 @@
 #include "PixelFactory/Processor.hpp"
 #include "Scenes/AVConsole/Types.hpp"
 #include "Tracer.hpp"
+#include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/Framebuffer.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/RenderSubPass.hpp"
+#include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 #include "Vulkan/TransferManager.hpp"
 
 namespace EmEn::Graphics
 {
-	SceneRenderTarget::SceneRenderTarget (const std::string & name, uint32_t width, uint32_t height, VkFormat colorFormat, VkFormat normalsFormat, VkFormat materialPropertiesFormat, VkFormat albedoFormat, VkFormat velocityFormat, VkFormat reactiveFormat, VkFormat depthFormat, float viewDistance) noexcept
+	SceneRenderTarget::SceneRenderTarget (const std::string & name, uint32_t width, uint32_t height, VkFormat colorFormat, VkFormat normalsFormat, VkFormat materialPropertiesFormat, VkFormat albedoFormat, VkFormat velocityFormat, VkFormat reactiveFormat, VkFormat spriteLightFormat, VkFormat depthFormat, float viewDistance) noexcept
 		: Abstract{
 			name,
 			FramebufferPrecisions{8, 8, 8, 8, 24, 0, 1},
@@ -66,15 +68,16 @@ namespace EmEn::Graphics
 		m_albedoFormat{albedoFormat},
 		m_velocityFormat{velocityFormat},
 		m_reactiveFormat{reactiveFormat},
+		m_spriteLightFormat{spriteLightFormat},
 		m_depthFormat{depthFormat}
 	{
 
 	}
 
-	Base::StaticVector< VkClearValue, 7 >
+	Base::StaticVector< VkClearValue, 8 >
 	SceneRenderTarget::clearValues (const ClearPalette & palette) const noexcept
 	{
-		Base::StaticVector< VkClearValue, 7 > values;
+		Base::StaticVector< VkClearValue, 8 > values;
 
 		values.emplace_back(palette.color);
 
@@ -101,6 +104,11 @@ namespace EmEn::Graphics
 		if ( m_reactiveFormat != VK_FORMAT_UNDEFINED )
 		{
 			values.emplace_back(palette.reactive);
+		}
+
+		if ( m_spriteLightFormat != VK_FORMAT_UNDEFINED )
+		{
+			values.emplace_back(palette.spriteLight);
 		}
 
 		if ( m_depthFormat != VK_FORMAT_UNDEFINED )
@@ -439,6 +447,25 @@ namespace EmEn::Graphics
 			++nextAttachment;
 		}
 
+		/* Attachment N: The light of the blended sprites (MRT). Cleared to 0: no sprite. */
+		if ( m_spriteLightFormat != VK_FORMAT_UNDEFINED )
+		{
+			renderPass->addAttachmentDescription(VkAttachmentDescription{
+				.flags = 0,
+				.format = m_spriteLightFormat,
+				.samples = VK_SAMPLE_COUNT_1_BIT,
+				.loadOp = loadOp,
+				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+				.initialLayout = colorInitialLayout,
+				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+			});
+
+			subPass.addColorAttachment(nextAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			++nextAttachment;
+		}
+
 		/* Attachment N: Depth buffer. */
 		if ( m_depthFormat != VK_FORMAT_UNDEFINED )
 		{
@@ -589,6 +616,25 @@ namespace EmEn::Graphics
 			++nextAttachment;
 		}
 
+		/* Attachment N: The light of the blended sprites: a glass drawn over them takes it out. */
+		if ( m_spriteLightFormat != VK_FORMAT_UNDEFINED )
+		{
+			renderPass->addAttachmentDescription(VkAttachmentDescription{
+				.flags = 0,
+				.format = m_spriteLightFormat,
+				.samples = VK_SAMPLE_COUNT_1_BIT,
+				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
+				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+				.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+			});
+
+			subPass.addColorAttachment(nextAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			++nextAttachment;
+		}
+
 		/* Attachment N: Depth buffer with LOAD_OP_LOAD for depth testing. */
 		if ( m_depthFormat != VK_FORMAT_UNDEFINED )
 		{
@@ -673,6 +719,11 @@ namespace EmEn::Graphics
 			m_postProcessFramebuffer->addAttachment(m_reactiveImageView->handle());
 		}
 
+		if ( m_spriteLightImageView != nullptr )
+		{
+			m_postProcessFramebuffer->addAttachment(m_spriteLightImageView->handle());
+		}
+
 		if ( m_depthImageView != nullptr )
 		{
 			m_postProcessFramebuffer->addAttachment(m_depthImageView->handle());
@@ -694,7 +745,7 @@ namespace EmEn::Graphics
 		m_resumeFramebuffer = std::make_shared< Vulkan::Framebuffer >(renderPass, this->extent());
 		m_resumeFramebuffer->setIdentifier(ClassId, this->id(), "ResumeFramebuffer");
 
-		for ( const auto & imageView : {m_colorImageView, m_normalsImageView, m_materialPropertiesImageView, m_albedoImageView, m_velocityImageView, m_reactiveImageView, m_depthImageView} )
+		for ( const auto & imageView : {m_colorImageView, m_normalsImageView, m_materialPropertiesImageView, m_albedoImageView, m_velocityImageView, m_reactiveImageView, m_spriteLightImageView, m_depthImageView} )
 		{
 			if ( imageView != nullptr )
 			{
@@ -767,6 +818,8 @@ namespace EmEn::Graphics
 		m_framebuffer.reset();
 		m_depthImageView.reset();
 		m_depthStencilImage.reset();
+		m_spriteLightImageView.reset();
+		m_spriteLightImage.reset();
 		m_reactiveImageView.reset();
 		m_reactiveImage.reset();
 		m_velocityImageView.reset();
@@ -1023,6 +1076,50 @@ namespace EmEn::Graphics
 			}
 		}
 
+		/* The light of the blended sprites: color attachment, sampled where it stands (recordSpriteLightAccess()). */
+		if ( m_spriteLightFormat != VK_FORMAT_UNDEFINED )
+		{
+			m_spriteLightImage = std::make_shared< Vulkan::Image >(
+				device,
+				VK_IMAGE_TYPE_2D,
+				m_spriteLightFormat,
+				this->extent(),
+				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+			);
+			m_spriteLightImage->setIdentifier(ClassId, this->id(), "SpriteLightImage");
+			m_spriteLightImage->setMemoryFamily(Vulkan::MemoryFamily::FrameTarget, ClassId);
+
+			if ( !m_spriteLightImage->createOnHardware() )
+			{
+				TraceError{ClassId} << "Unable to create the image of the light of the sprites for '" << this->id() << "' !";
+
+				return false;
+			}
+
+			/* The layout the descriptors of the passes which read it are written with: recordSpriteLightAccess() puts it in this one before they do. */
+			m_spriteLightImage->setCurrentImageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+			m_spriteLightImageView = std::make_shared< Vulkan::ImageView >(
+				m_spriteLightImage,
+				VK_IMAGE_VIEW_TYPE_2D,
+				VkImageSubresourceRange{
+					.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+					.baseMipLevel = 0,
+					.levelCount = 1,
+					.baseArrayLayer = 0,
+					.layerCount = 1
+				}
+			);
+			m_spriteLightImageView->setIdentifier(ClassId, this->id(), "SpriteLightImageView");
+
+			if ( !m_spriteLightImageView->createOnHardware() )
+			{
+				TraceError{ClassId} << "Unable to create the image view of the light of the sprites for '" << this->id() << "' !";
+
+				return false;
+			}
+		}
+
 		/* Depth image: depth attachment + transfer source (for depth blit to grab pass) + sampled (the deferred light
 		 * resolve reconstructs positions from it between the two halves of the scene pass). */
 		if ( m_depthFormat != VK_FORMAT_UNDEFINED )
@@ -1066,6 +1163,25 @@ namespace EmEn::Graphics
 		return true;
 	}
 
+	void
+	SceneRenderTarget::recordSpriteLightAccess (const Vulkan::CommandBuffer & commandBuffer, bool readable) const noexcept
+	{
+		if ( m_spriteLightImage == nullptr )
+		{
+			return;
+		}
+
+		if ( readable )
+		{
+			commandBuffer.pipelineBarrier(Vulkan::Sync::ImageMemoryBarrier{*m_spriteLightImage, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+		}
+		else
+		{
+			/* The next frame clears it: never before the last reading of this one. */
+			commandBuffer.pipelineBarrier(Vulkan::Sync::ImageMemoryBarrier{*m_spriteLightImage, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+		}
+	}
+
 	bool
 	SceneRenderTarget::createFramebuffer (const std::shared_ptr< Vulkan::RenderPass > & renderPass) noexcept
 	{
@@ -1097,6 +1213,11 @@ namespace EmEn::Graphics
 		if ( m_reactiveImageView != nullptr )
 		{
 			m_framebuffer->addAttachment(m_reactiveImageView->handle());
+		}
+
+		if ( m_spriteLightImageView != nullptr )
+		{
+			m_framebuffer->addAttachment(m_spriteLightImageView->handle());
 		}
 
 		if ( m_depthImageView != nullptr )

@@ -804,6 +804,9 @@ namespace EmEn::Saphir
 				/* Where the shadow of the smoke is read (Graphics::SmokeShadow): x = one bit per explosion, 0 when none casts any, y and z = the bindless
 				 * 3D slots of its two textures. */
 				constexpr auto SmokeShadow{"smokeShadow"};
+				/* Where a sprite reads the air in front of it (Graphics::AirGridAccess): x = the bindless 3D slot of the grid plus one, 0 when there is
+				 * none, y = how far it goes, the bits of a float. */
+				constexpr auto AirGrid{"airGrid"};
 				/* Material specific (Phong) */
 				constexpr auto AmbientColor{"ambientColor"};
 				constexpr auto DiffuseColor{"diffuseColor"};
@@ -1092,6 +1095,9 @@ namespace EmEn::Saphir
 			/* The reactive mask output (location 5, after the velocity): written only by a material that declares one
 			 * (Material::Interface::reactiveMaskExpression()). */
 			constexpr auto OutputReactive{"svOutputReactive"};
+			/* The light of the blended sprites apart (location 6, after the reactive mask): what floats before the surfaces adds its own, a
+			 * blended surface hides the one behind it (Generator::SceneRendering::SpriteLightRole). */
+			constexpr auto OutputSpriteLight{"svOutputSpriteLight"};
 			constexpr auto ClipPositionCurrent{"svClipPositionCurrent"};
 			constexpr auto ClipPositionPrevious{"svClipPositionPrevious"};
 			constexpr auto FragCoord{"svFragCoord"};

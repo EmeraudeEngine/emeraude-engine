@@ -35,6 +35,8 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Air.hpp"
+#include "Graphics/Effects/Shared/AirGridGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/SkyAtmosphere.hpp"
@@ -57,8 +59,11 @@ namespace
 {
 	using namespace EmEn;
 
+	/** @brief The light and the coverage of the sprites, after the scene colour, the depth, the material properties and the two volumes. */
+	constexpr uint32_t SpriteBinding{5};
+
 	/* ---- The application of the volume (Hillaire's RenderRaymarchingPS, its aerial perspective branch). ---- */
-	constexpr auto FragmentShader = R"GLSL(
+	constexpr auto FragmentHeader = R"GLSL(
 #version 450
 
 layout(location = 0) in vec2 vUV;
@@ -70,11 +75,13 @@ layout(set = 0, binding = 2) uniform sampler2D materialPropsTex;
 /* Graded absolute radiance (nits) and RGB transmittance, from the camera to each froxel's slice. */
 layout(set = 0, binding = 3) uniform sampler3D inscatterVolume;
 layout(set = 0, binding = 4) uniform sampler3D transmittanceVolume;
+)GLSL";
 
+	constexpr auto FragmentShader = R"GLSL(
 layout(push_constant) uniform PushConstants
 {
 	mat4 invRelativeViewProj;
-	/* x: pre-exposure, y: km per slice, z: slice count. */
+	/* x: pre-exposure, y: km per slice, z: slice count, w: 1 when this frame keeps the light of the sprites apart. */
 	vec4 parameters;
 } pc;
 
@@ -116,7 +123,8 @@ void main ()
 	vec3 inscatter = textureLod(inscatterVolume, uvw, 0.0).rgb * weight;
 	vec3 transmittance = 1.0 - (weight * (1.0 - textureLod(transmittanceVolume, uvw, 0.0).rgb));
 
-	outColor = vec4((sceneColor * transmittance) + (inscatter * pc.parameters.x), 1.0);
+	/* The sprites took their haze when they were drawn (AirGridGLSL.hpp). */
+	outColor = vec4(emLayAir(sceneColor, inscatter * pc.parameters.x, transmittance, pc.parameters.w > 0.5), 1.0);
 }
 )GLSL";
 }
@@ -136,8 +144,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		/* Scene colour, depth, material properties, the in-scattering and the transmittance volumes. */
-		auto inputLayout = this->getInputLayout(5);
+		/* Scene colour, depth, material properties, the in-scattering and the transmittance volumes, the sprites. */
+		auto inputLayout = this->getInputLayout(SpriteBinding + AirGridGLSL::SamplerCount);
 
 		if ( inputLayout == nullptr )
 		{
@@ -168,7 +176,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		const auto fragmentModule = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "AP_Apply_FS", Saphir::ShaderType::FragmentShader, FragmentShader);
+		const auto fragmentModule = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "AP_Apply_FS", Saphir::ShaderType::FragmentShader, std::string{FragmentHeader} + AirGridGLSL::sourceGLSL(SpriteBinding) + FragmentShader);
 
 		if ( fragmentModule == nullptr )
 		{
@@ -198,6 +206,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		m_outputTarget.destroy();
 	}
 
+	void
+	AerialPerspective::describeAir (const AirFrame & frame, AirDescription & air) const noexcept
+	{
+		air.haze = frame.atmosphere;
+	}
+
 	const TextureInterface &
 	AerialPerspective::execute (const CommandBuffer & commandBuffer, const TextureInterface & inputColor, const FrameContext & context) noexcept
 	{
@@ -219,12 +233,17 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		auto & descriptorSet = *m_perFrame[frameIndex];
 
+		/* Without sprites the two bindings still need an image: the shader does not read it. */
+		const auto withSprites = context.spriteLight != nullptr && context.reactive != nullptr;
+
 		const bool written =
 			descriptorSet.writeCombinedImageSampler(0, inputColor) &&
 			descriptorSet.writeCombinedImageSampler(1, *context.depth) &&
 			descriptorSet.writeCombinedImageSampler(2, *context.materialProperties) &&
 			descriptorSet.writeCombinedImageSampler(3, atmosphere->aerialPerspectiveInscatter()) &&
-			descriptorSet.writeCombinedImageSampler(4, atmosphere->aerialPerspectiveTransmittance());
+			descriptorSet.writeCombinedImageSampler(4, atmosphere->aerialPerspectiveTransmittance()) &&
+			descriptorSet.writeCombinedImageSampler(SpriteBinding, withSprites ? *context.spriteLight : inputColor) &&
+			descriptorSet.writeCombinedImageSampler(SpriteBinding + 1U, withSprites ? *context.reactive : inputColor);
 
 		if ( !written )
 		{
@@ -240,7 +259,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		PushConstants pushConstants{
 			.invRelativeViewProj = {},
-			.parameters = {context.preExposure, SkyAtmosphere::AerialPerspectiveKmPerSlice, static_cast< float >(SkyAtmosphere::AerialPerspectiveSize), 0.0F}
+			.parameters = {context.preExposure, SkyAtmosphere::AerialPerspectiveKmPerSlice, static_cast< float >(SkyAtmosphere::AerialPerspectiveSize), withSprites ? 1.0F : 0.0F}
 		};
 
 		std::copy_n(invRelativeViewProj.data(), pushConstants.invRelativeViewProj.size(), pushConstants.invRelativeViewProj.begin());

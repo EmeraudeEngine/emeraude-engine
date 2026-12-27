@@ -727,6 +727,24 @@ namespace EmEn::Graphics::RenderableInstance
 		return renderable != nullptr ? renderable->skeletalData() : nullptr;
 	}
 
+	bool
+	Abstract::isFloatingOverlay (uint32_t layerIndex) const noexcept
+	{
+		const auto * material = m_renderable != nullptr ? m_renderable->material(layerIndex) : nullptr;
+
+		if ( material == nullptr )
+		{
+			return false;
+		}
+
+		if ( !material->writesGeometryBuffer() )
+		{
+			return true;
+		}
+
+		return m_renderable->isSprite() && material->blendingMode() != BlendingMode::None && this->isDepthWriteDisabled();
+	}
+
 	Renderable::ProgramCacheKey
 	Abstract::buildProgramCacheKey (Renderable::ProgramType programType, RenderPassType renderPassType, uint64_t renderPassIdentity, uint32_t layerIndex) const noexcept
 	{
@@ -1092,8 +1110,9 @@ namespace EmEn::Graphics::RenderableInstance
 		 * 1. The material uses automatic reflection, OR the instance is lit (the
 		 *	ambient pass reads the IBL reserved slots — irradiance, prefiltered,
 		 *	BRDF LUT). Keep in sync with buildProgramCacheKey and the set binding.
+		 *	OR it reads the air in front of it there (takesAir(): the render pass, the material and the depth writes, already in the key).
 		 * 2. The bindless textures manager is initialized and available */
-		if ( material != nullptr && (material->useEnvironmentCubemap() || this->isLightingEnabled()) && renderer.bindlessTextureManager().usable() )
+		if ( material != nullptr && (material->useEnvironmentCubemap() || this->isLightingEnabled() || generator.takesAir()) && renderer.bindlessTextureManager().usable() )
 		{
 			generator.enableBindlessTextures(true);
 		}

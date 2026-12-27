@@ -89,6 +89,7 @@ namespace EmEn
 		class OverflowCensus;
 		class PostProcessStack;
 		class Renderer;
+		class SceneRenderTarget;
 		class ShaderEffect;
 
 		namespace Geometry
@@ -235,10 +236,12 @@ namespace EmEn::Graphics
 			 * @param requiresNormals Whether the scene effects require normals.
 			 * @param requiresMaterialProperties Whether the scene effects require material properties.
 			 * @param requiresAlbedo Whether the scene effects require albedo.
+			 * @param requiresVelocity Whether the scene effects require the velocity.
+			 * @param requiresSpriteLight Whether the scene effects require the light of the blended sprites apart.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool configure (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, bool requiresHDR, bool requiresDepth, bool requiresNormals, bool requiresMaterialProperties, bool requiresAlbedo, bool requiresVelocity) noexcept;
+			bool configure (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, bool requiresHDR, bool requiresDepth, bool requiresNormals, bool requiresMaterialProperties, bool requiresAlbedo, bool requiresVelocity, bool requiresSpriteLight) noexcept;
 
 			/* Shared state. */
 
@@ -346,6 +349,17 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Returns the cached requirement for the light of the blended sprites apart.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			cachedRequiresSpriteLight () const noexcept
+			{
+				return m_cachedRequiresSpriteLight;
+			}
+
+			/**
 			 * @brief Returns whether the scene target as it is configured gives a stack everything its effects read.
 			 * @note An effect which joins a running chain and reads nothing new needs no new target: making one again also makes the grab,
 			 * combine and denoise passes again, 30 ms in the frame of the first explosion of a scene (RTX 3070 Ti, 2026-12-26).
@@ -376,9 +390,11 @@ namespace EmEn::Graphics
 			 * @param requiresNormals Whether the scene effects require normals.
 			 * @param requiresMaterialProperties Whether the scene effects require material properties.
 			 * @param requiresAlbedo Whether the scene effects require albedo.
+			 * @param requiresVelocity Whether the scene effects require the velocity.
+			 * @param requiresSpriteLight Whether the scene effects require the light of the blended sprites apart.
 			 */
 			void
-			updateCachedRequirements (bool requiresHDR, bool requiresDepth, bool requiresNormals, bool requiresMaterialProperties, bool requiresAlbedo, bool requiresVelocity) noexcept
+			updateCachedRequirements (bool requiresHDR, bool requiresDepth, bool requiresNormals, bool requiresMaterialProperties, bool requiresAlbedo, bool requiresVelocity, bool requiresSpriteLight) noexcept
 			{
 				m_cachedRequiresHDR = requiresHDR;
 				m_cachedRequiresDepth = requiresDepth;
@@ -386,6 +402,17 @@ namespace EmEn::Graphics
 				m_cachedRequiresMaterialProperties = requiresMaterialProperties;
 				m_cachedRequiresAlbedo = requiresAlbedo;
 				m_cachedRequiresVelocity = requiresVelocity;
+				m_cachedRequiresSpriteLight = requiresSpriteLight;
+			}
+
+			/**
+			 * @brief Tells whose sprites took the air in front of them when they were drawn, on the frame being recorded [RENDER THREAD].
+			 * @param sceneTarget A pointer to the scene target which keeps their light apart, or null for none. It lives until the chain is recorded.
+			 */
+			void
+			setSpriteLight (const SceneRenderTarget * sceneTarget) noexcept
+			{
+				m_spriteLightTarget = sceneTarget;
 			}
 
 			/* GPU execution. */
@@ -738,6 +765,8 @@ namespace EmEn::Graphics
 			std::array< float, 4 > m_skyStarMask{0.0F, 0.0F, 0.0F, 0.0F};
 			/** @brief The frame's pre-exposure (setFramePreExposure()). */
 			float m_framePreExposure{1.0F};
+			/** @brief The light of the frame's sprites, each with its own air; null for none (setSpriteLight()). */
+			const SceneRenderTarget * m_spriteLightTarget{nullptr};
 			/* USER master switch, not a capability: it answers "is post-processing allowed",
 			 * never "is there anything to post-process" — that second question belongs to the
 			 * renderer, which alone knows the active scene's chain (Renderer::needsInternalTarget()).
@@ -753,6 +782,7 @@ namespace EmEn::Graphics
 			bool m_cachedRequiresMaterialProperties{false};
 			bool m_cachedRequiresAlbedo{false};
 			bool m_cachedRequiresVelocity{false};
+			bool m_cachedRequiresSpriteLight{false};
 			/* The census creation failed once: it is never retried (the failure is traced where it happens). */
 			bool m_overflowCensusCreationFailed{false};
 			/* More merged effects than the pass takes: traced once per episode, the pass runs at every frame. */

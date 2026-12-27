@@ -36,6 +36,7 @@
 #include <string>
 
 /* Local inclusions for usages. */
+#include "Graphics/Air.hpp"
 #include "Graphics/SmokeShadow.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
@@ -72,6 +73,7 @@ namespace EmEn::Graphics
 		float previousAnimationTime{0.0F}; ///< The one the previous frame was drawn with ('previousAnimationTime'): what a vertex moved by the time builds its previous position from.
 		float perceptualQualityFactor{1.0F}; ///< The perceptual quality factor of the image (Graphics::PerceptualQualityFactor), from 0 to 1: written as it is in the block ('perceptualQualityFactor'). A shader is free to ignore it.
 		SmokeShadow smokeShadow; ///< The smoke which stands between the surfaces and the lights ('smokeShadow'): none in a view which outlives the image.
+		AirGridAccess airGrid; ///< Where the sprites of the main view find the air in front of them ('airGrid'): a plane view alone has it.
 	};
 
 	/** 

@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <initializer_list>
 #include <iterator>
@@ -56,14 +57,18 @@
 #include "Effects/Lighting/SSContactShadows.hpp"
 #include "Effects/Lighting/SSGI.hpp"
 #include "Effects/Lighting/SSR.hpp"
+#include "Graphics/Air.hpp"
 #include "Graphics/EffectSlot.hpp"
 #include "Graphics/FrameDiagnostics.hpp"
+#include "Graphics/FrameView.hpp"
 #include "Graphics/RayTracing.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/SmokeShadow.hpp"
 #include "IndirectPostProcessEffect.hpp"
+#include "Math/Vector.hpp"
 #include "PrimaryServices.hpp"
 #include "Renderer.hpp"
+#include "Scenes/AtmosphericMedium.hpp"
 #include "Scenes/Component/Camera.hpp"
 #include "Scenes/MediumVolumeSet.hpp"
 #include "SettingKeys.hpp"
@@ -1151,6 +1156,59 @@ namespace EmEn::Graphics
 		});
 	}
 
+	float
+	PostProcessStack::airReach (const FrameView & frameView, const Scenes::AtmosphericMedium * medium) const noexcept
+	{
+		const auto laysAir = [this] (EffectSlot slot) {
+			const auto effect = this->enabledEffect(slot);
+
+			return effect != nullptr && effect->isCreated() && effect->requiresSpriteLight();
+		};
+
+		const auto hasHaze = laysAir(EffectSlot::AerialPerspective);
+		const auto hasFog = medium != nullptr && laysAir(EffectSlot::Fog);
+
+		if ( !hasHaze && !hasFog )
+		{
+			return 0.0F;
+		}
+
+		auto reach = frameView.farPlane();
+
+		if ( hasFog )
+		{
+			/* Past six times the length over which the fog stops two thirds of the light, nothing is left to see: the slices go where the air
+			 * changes. The same limit as the march of VolumetricScattering. */
+			if ( const auto density = medium->densityAt(frameView.position()[Base::Math::Y]); density > 1.0e-6F )
+			{
+				reach = std::min(reach, 6.0F / density);
+			}
+
+			if ( !hasHaze )
+			{
+				reach = std::min(reach, medium->maxDistance());
+			}
+		}
+
+		return std::isfinite(reach) && reach > 0.0F ? reach : 0.0F;
+	}
+
+	AirDescription
+	PostProcessStack::describeAir (const AirFrame & frame) const noexcept
+	{
+		AirDescription air;
+
+		for ( const auto & effect : m_orderedEffects )
+		{
+			if ( effect != nullptr && effect->isEnabled() && effect->isCreated() && effect->requiresSpriteLight() )
+			{
+				effect->describeAir(frame, air);
+			}
+		}
+
+		return air;
+	}
+
 	SmokeShadowSource
 	PostProcessStack::prepareSmokeShadow (const Scenes::MediumVolumeSet & volumes, const FrameView & frameView) const noexcept
 	{
@@ -1667,6 +1725,14 @@ namespace EmEn::Graphics
 	{
 		return std::ranges::any_of(m_orderedEffects, [] (const auto & effect) {
 			return effect != nullptr && effect->requiresVelocity();
+		});
+	}
+
+	bool
+	PostProcessStack::requiresSpriteLight () const noexcept
+	{
+		return std::ranges::any_of(m_orderedEffects, [] (const auto & effect) {
+			return effect != nullptr && effect->requiresSpriteLight();
 		});
 	}
 

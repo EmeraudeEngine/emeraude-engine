@@ -824,6 +824,17 @@ namespace EmEn::Graphics::RenderableInstance
 			}
 
 			/**
+			 * @brief Returns whether a layer floats before the surfaces and is none: the G-buffer keeps the surface behind it, and it takes the air in front
+			 * of it when it is drawn (AirGrid).
+			 * @note An emissive overlay (Material::Interface::writesGeometryBuffer() false, a beam), or a BLENDED sprite which writes no depth (a smoke, a
+			 * flame, a spark). A sprite which writes the depth is a surface (a figure standing in the scene): what reads the G-buffer finds the two together.
+			 * @param layerIndex The layer of the renderable.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isFloatingOverlay (uint32_t layerIndex) const noexcept;
+
+			/**
 			 * @brief Enables the display of TBN space.
 			 * @note Enabling re-arms an instance whose TBN space program was refused (a geometry without a vertex tangent
 			 * space, a failed generation): the next frame tries once more.

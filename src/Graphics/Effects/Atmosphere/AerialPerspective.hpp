@@ -90,7 +90,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				/* The inverse of projection × view ROTATION (camera-relative), column-major: the pixel's distance from
 				 * the camera, reconstructed exactly as the volume's froxels were placed. */
 				std::array< float, 16 > invRelativeViewProj;
-				/* x: the frame's pre-exposure, y: kilometres per slice, z: the slice count, w: unused (the world unit is the metre). */
+				/* x: the frame's pre-exposure, y: kilometres per slice, z: the slice count, w: 1 when the frame keeps the light of the
+				 * sprites apart (AirGridGLSL). The world unit is the metre. */
 				std::array< float, 4 > parameters;
 			};
 
@@ -161,6 +162,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			{
 				return true;
 			}
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresSpriteLight() */
+			[[nodiscard]]
+			bool
+			requiresSpriteLight () const noexcept override
+			{
+				return true;
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::describeAir()
+			 * @note ⚠️ What execute() lays over the surfaces, under the same conditions: they change together.
+			 */
+			void describeAir (const AirFrame & frame, AirDescription & air) const noexcept override;
 
 		private:
 

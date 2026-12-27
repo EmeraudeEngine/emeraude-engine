@@ -140,7 +140,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			};
 
 			/**
-			 * @brief Push constants for the scattering pass (84 bytes).
+			 * @brief Push constants for the scattering pass (88 bytes).
 			 */
 			struct EMEN_API ScatteringPushConstants
 			{
@@ -171,6 +171,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				float shadowBias;
 				/* 1.0 when the frame holds media to lay (MediaLayer). */
 				float mediaEnabled;
+				/* 1.0 when the frame keeps the light of the sprites apart (AirGridGLSL). */
+				float spritesApart;
 			};
 
 			/* The Vulkan spec only guarantees 128 bytes for maxPushConstantsSize, and part of the
@@ -179,7 +181,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			 * its contribution silently disappears -- invisible on NVIDIA, which exposes 256. That
 			 * is exactly how RTR was dead on min-spec until ae61e368. This is also why the four
 			 * cascade matrices (256 bytes on their own) travel in a per-frame UBO instead.
-			 * 84 bytes with the media (2026-12-27): 44 bytes of headroom left. */
+			 * 88 bytes with the media and the sprites (2026-12-27): 40 bytes of headroom left. */
 			static_assert(sizeof(ScatteringPushConstants) <= 128, "Push constant block over the 128-byte Vulkan minimum guarantee: move it to a per-frame UBO.");
 
 			/**
@@ -261,6 +263,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			{
 				return true;
 			}
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresSpriteLight() */
+			[[nodiscard]]
+			bool
+			requiresSpriteLight () const noexcept override
+			{
+				return true;
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::describeAir()
+			 * @note ⚠️ What execute() lays over the surfaces, under the same conditions: they change together.
+			 */
+			void describeAir (const AirFrame & frame, AirDescription & air) const noexcept override;
 
 			/**
 			 * @brief Sets the scattering parameters.

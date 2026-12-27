@@ -904,7 +904,8 @@ namespace EmEn::Saphir::Generator
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
 		uniformBlock.addMember(Declaration::VariableType::UIntVector4, UniformBlock::Component::SmokeShadow);
-		/* The LAST member (byte 176, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
+		uniformBlock.addMember(Declaration::VariableType::UIntVector4, UniformBlock::Component::AirGrid);
+		/* The LAST member (byte 192, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
 		 * projection × view, for the depth pass that pushes its model matrix alone
 		 * (AbstractVertexStage::enableViewProjectionFromViewBlock()). */
 		uniformBlock.addMember(Declaration::VariableType::Matrix4, UniformBlock::Component::ViewProjectionMatrix);

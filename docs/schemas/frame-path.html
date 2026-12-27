@@ -28,7 +28,7 @@
 	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25; the shaders
 	of the flames and explosions built in the background, then the draw table, then the sparks, then the lit smoke, then the
 	shadow of the smoke, on 2026-12-26; the flames and the explosions in the reflections, then
-	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, then what blended sprites cover, on 2026-12-27
+	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, then what blended sprites cover and the air in front of them, on 2026-12-27
 	(uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
@@ -337,7 +337,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights, what blended sprites cover on 2026-12-27; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights, what blended sprites cover, the air in front of them on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -453,6 +453,10 @@ const STAGES = {
 		s: "The shadow the cloud layer casts on the ground, computed before the scene pass so the lit materials of this very frame read it.",
 		facts: [],
 		code: [["src/Scenes/Scene.lighting.cpp", "Scene::recordCloudShadowMap()"]] },
+	airGrid: { l: "Air before the sprites", sub: "the fog and the haze, kept in 3D", phase: "scene", gpu: true, when: "The scene has a fog or a physical sky's haze, and a smoke, a flame or a spark made of sprites is in view.", direct: "none", reads: ["shadowMaps"], writes: ["airGrid"],
+		s: "A smoke made of sprites writes no depth: the passes which lay the air at the end never know where it stands. So the air is worked out first, in a small 3D grid over the screen, from the eye to 64 depths: the light it sends and the share it lets through, with the shadows of the main light. Each sprite reads it at its own distance.",
+		facts: ["The surfaces do not read it: their air is marched per pixel at the end, sharper than a grid.", "The volumetric flames and explosions do not read it either: they give the fog one distance per pixel.", "A scene without fog nor haze has none of it: no pass, no image."],
+		code: [["src/Graphics/AirGrid.cpp", "AirGrid::record"], ["src/Scenes/Scene.lighting.cpp", "Scene::prepareAirGrid"], ["src/Graphics/Renderer.cpp", "Renderer::recordAirGrid"]] },
 	opaque: { l: "Opaque pass", sub: "fills the G-buffer", phase: "scene", gpu: true, direct: "Drawn in the swap-chain's own pass: colour and depth only, multisampled when asked.", reads: ["shadowMaps", "cloudShadow", "smokeGrid"], writes: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "depth"],
 		s: "The scene pass opens and clears every attachment. Opaque geometry is drawn once and writes, in one go, its lit colour and what the later stages need of the surface: normal, material properties, base colour, motion. The background (the sky) is an opaque object like another. There is no depth pre-pass.",
 		facts: ["The sun and the small lights are resolved after the pass, below. A lamp with shadows, a sun which projects a picture, a special material (clear coat, cloth, skin…) and the distant trees keep a forward pass per light.", "The colour written here holds the ambient light and those forward passes."],
@@ -461,8 +465,8 @@ const STAGES = {
 		s: "The scene pass is CUT. A compute pass sorts the lamps into 16-pixel screen tiles and one full-screen draw adds their light; then one full-screen draw per directional light adds the sun, with its shadow maps, the clouds, the sea above and the smoke. The pass then resumes, loading every attachment back, for the translucent half.",
 		facts: ["Without it each of these lights redraws every batch it reaches: a sunlit opaque object was drawn twice.", "Lights out of the frustum or too far are classified once here, and skipped by every later pass of the frame.", "The sun's shadow is looked for four steps of the depth buffer nearer to the viewer: far away, a position rebuilt from the depth is only known within metres."],
 		code: [["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::prepare()"], ["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::record()"], ["src/Graphics/DeferredLightResolve.directional.cpp", "DeferredLightResolve::recordDirectionalLights()"]] },
-	translucent: { l: "Translucent pass", sub: "back to front", phase: "scene", gpu: true, direct: "same", writes: ["color", "reactive"],
-		s: "The blended objects, in the same pass, sorted from the farthest. A smoke or a flame made of sprites is no surface: the G-buffer keeps what stands behind, and the mask learns how much of the pixel is covered. Last, the regions whose temporal history is invalid this frame are marked in the reactive mask.",
+	translucent: { l: "Translucent pass", sub: "back to front", phase: "scene", gpu: true, direct: "same", reads: ["airGrid"], writes: ["color", "reactive", "spriteLight"],
+		s: "The blended objects, in the same pass, sorted from the farthest. A smoke or a flame made of sprites is no surface: the G-buffer keeps what stands behind, and the mask learns how much of the pixel is covered. In a scene with fog or haze it lays the air in front of it at once, and its light is also written apart. Last, the regions whose temporal history is invalid this frame are marked in the reactive mask.",
 		facts: [],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderTranslucent()"], ["src/Graphics/Renderer.cpp", "Renderer::markInvalidTemporalHistory()"]] },
 	probes: { l: "Radiance cache", sub: "irradiance probes", phase: "scene", gpu: true, when: "The ray-tracing service runs and the scene holds a probe volume.", direct: "none", plan: "The lighting family and its two lanes",
@@ -486,17 +490,17 @@ const STAGES = {
 		facts: [],
 		code: [["src/Graphics/SelectionOutline.cpp", "SelectionOutline::recordDepth()"]] },
 
-	ppGrab: { l: "Hand the scene to the chain", sub: "a copy of every attachment", phase: "chain", gpu: true, direct: "none", reads: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "depth"], writes: ["ppGrab"],
-		s: "The scene colour and each G-buffer attachment present are COPIED into the chain's own images. The chain never samples the scene target itself.",
+	ppGrab: { l: "Hand the scene to the chain", sub: "a copy of its attachments", phase: "chain", gpu: true, direct: "none", reads: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "depth"], writes: ["ppGrab"],
+		s: "The scene colour and each G-buffer attachment present are COPIED into the chain's own images. The chain never samples the scene target itself, but for one image: the light of the sprites, read where it stands.",
 		facts: ["Seven full-resolution images are held twice from here to the end of the frame."],
 		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::recordBlit()"]] },
 	lighting: { l: "Lighting family", sub: "slots 1 – 4", phase: "chain", gpu: true, when: "The lighting lane is not None and the slot is enabled.", direct: "none", plan: "The lighting family and its two lanes", reads: ["ppGrab"], writes: ["chainTargets"],
 		s: "Contact shadows, indirect diffuse, reflections, ambient occlusion — in that order. Each slot has a screen-space occupant and a ray-traced one; the lane selects which runs. Neighbouring results are denoised together and combined into the colour in one pass.",
 		facts: ["On an uncut frame the indirect diffuse runs here, after the glass was drawn.", "When a flame or an explosion burns, the reflections ask the effect which draws it for what their rays cross: it is marched, blurred by the surface and added last, in the combine. The ones behind the camera are seen too.", "A smoke made of sprites was drawn before: what this group adds to the surface behind it is hidden as much as the smoke covers the pixel."],
 		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot"], ["src/Graphics/CombinePass.hpp", "CombinePass"], ["src/Graphics/Effects/Atmosphere/VolumetricMedia.cpp", "VolumetricMedia::recordReflectedMedia()"]] },
-	atmos: { l: "Air, clouds, water", sub: "slots 5 – 10", phase: "chain", gpu: true, when: "The scene asks for it: a physical sky, clouds, flames, explosions, fog, declared water, a custom effect.", direct: "none", reads: ["ppGrab", "chainTargets", "filmAtlas"], writes: ["chainTargets"],
+	atmos: { l: "Air, clouds, water", sub: "slots 5 – 10", phase: "chain", gpu: true, when: "The scene asks for it: a physical sky, clouds, flames, explosions, fog, declared water, a custom effect.", direct: "none", reads: ["ppGrab", "spriteLight", "chainTargets", "filmAtlas"], writes: ["chainTargets"],
 		s: "What stands between the camera and the surfaces: aerial perspective, volumetric clouds, flames and explosions, volumetric light, fog, the water volume of an underwater view, then the application's custom effects.",
-		facts: ["The custom slot is the only one that holds several effects.", "The clouds, the flames and the explosions share one pass. A flame or an explosion close to the eye is first marched into two half-size images, one ray out of 2, 3 or 4 pixels both ways: the frame chooses from its size on screen.", "The smoke and the dust of an explosion receive the sun, the lamps around, their own fire and the other explosions. Three compute passes in front of the march work out how much of each gets through the smoke, in a small grid of light per explosion.", "Only the largest explosions on screen are marched. The others are a card turned to the eye which shows their film, each point of it at its own depth; their ring of dust alone is marched. The half-size images hold them.", "The sparks of an explosion are drawn over them, in the same pass: the graphics card computes each one from the age of the explosion, and reads how much smoke stands in front of it.", "In a scene with a fog, the fire, the smoke and the clouds are kept apart with their distance, and the fog puts them where they stand: the air in front of them, then them, then the air behind."],
+		facts: ["The custom slot is the only one that holds several effects.", "The haze and the fog are measured to the surface: they are laid on the surface alone. The light of the sprites, kept apart, already went through the air in front of them.", "The clouds, the flames and the explosions share one pass. A flame or an explosion close to the eye is first marched into two half-size images, one ray out of 2, 3 or 4 pixels both ways: the frame chooses from its size on screen.", "The smoke and the dust of an explosion receive the sun, the lamps around, their own fire and the other explosions. Three compute passes in front of the march work out how much of each gets through the smoke, in a small grid of light per explosion.", "Only the largest explosions on screen are marched. The others are a card turned to the eye which shows their film, each point of it at its own depth; their ring of dust alone is marched. The half-size images hold them.", "The sparks of an explosion are drawn over them, in the same pass: the graphics card computes each one from the age of the explosion, and reads how much smoke stands in front of it.", "In a scene with a fog, the fire, the smoke and the clouds are kept apart with their distance, and the fog puts them where they stand: the air in front of them, then them, then the air behind."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSceneEffects()"], ["src/Graphics/Effects/Atmosphere/SmokeLightGrid.cpp", "SmokeLightGrid::record()"]] },
 	taa: { l: "Temporal anti-aliasing", sub: "slots 11 – 13", phase: "chain", gpu: true, when: "The stack holds it.", direct: "none", reads: ["ppGrab", "chainTargets"], writes: ["chainTargets"],
 		s: "The jittered frames are accumulated into a stable image, using the velocity and the reactive mask. The volumetric flames and explosions, drawn after that mask, ask the same thing through their own image. The stars and the glints of visible light sources are added after it, so the accumulation does not smear them.",
@@ -565,6 +569,9 @@ const IMAGES = {
 	reactive: { l: "Reactive mask", group: "target", format: "R8G8_UNORM", bpp: 2, scale: 1, count: 1, spine: true,
 		when: "With the velocity.",
 		s: "How far the temporal passes must distrust their history at a pixel, and how much of it blended sprites cover: the indirect light, the occlusion and the reflections of the surface behind are hidden as much.", code: [["src/Graphics/Renderer.cpp", "Renderer::markInvalidTemporalHistory()"]] },
+	spriteLight: { l: "Light of the sprites", group: "target", format: "R16G16B16A16_SFLOAT", bpp: 8, scale: 1, count: 1, spine: false,
+		when: "A fog or the haze of a physical sky is in the stack.",
+		s: "What the smokes, the flames and the sparks made of sprites add to the picture, each with the air in front of it. Read where it stands, never copied.", code: [["src/Graphics/SceneRenderTarget.cpp", "SceneRenderTarget"]] },
 	depth: { l: "Depth", group: "target", format: "D32_SFLOAT", bpp: 4, scale: 1, count: 1, spine: true,
 		when: "Always. The swap-chain's depth format: 32 bits, no stencil, by default.",
 		s: "The scene's depth. One sample: the internal target is never multisampled.", code: [["src/Graphics/SceneRenderTarget.cpp", "SceneRenderTarget"]] },
@@ -592,6 +599,9 @@ const IMAGES = {
 	smokeGrid: { l: "Smoke of the explosions", group: "offscreen", format: "R16G16B16A16_SFLOAT", bpp: 8, count: 1, sized: "768 KiB",
 		when: "The scene holds a flame or an explosion.",
 		s: "How much the smoke stops the light, in 32 cells a side per explosion, the 8 nearest explosions at most: four of them in the four channels of a tile. A tiny image beside it says where each one stands.", code: [["src/Graphics/Effects/Atmosphere/SmokeShadowGrid.hpp", "SmokeShadowGrid"]] },
+	airGrid: { l: "Air before the sprites", group: "offscreen", format: "R16G16B16A16_SFLOAT", bpp: 8, count: 1, sized: "7 MiB",
+		when: "The scene has a fog or a physical sky's haze.",
+		s: "160 × 90 columns over the screen, 64 depths each, closer to one another near the eye: the light of the air up to there, and the share it lets through.", code: [["src/Graphics/AirGrid.hpp", "AirGrid"]] },
 	filmAtlas: { l: "Films of the explosions", group: "offscreen", format: "R16G16B16A16_SFLOAT + 2 × R8G8B8A8_UNORM", bpp: 16, count: 1, sized: "6.75 MiB a film", when: "An explosion was announced or burst.",
 		s: "48 images of 96 × 96 for each look: what the fire gives and what is hidden, then what is sent back of a light from each side. At most eight films.",
 		code: [["src/Graphics/Effects/Atmosphere/BlastFilms.hpp", "MaxFilms"]] },
@@ -644,7 +654,7 @@ const SWITCHES = [
 		s: "A refracting or transmitting material brings the copy of the scene and its own pass — and cuts the chain in two when indirect light is enabled, so the glass transmits it.",
 		facts: ["The cut is a setting read at start (`CutFrameAroundTranslucency`, on): off, the frame is never cut."],
 		code: [["src/Graphics/Renderer.cpp", "Renderer::renderFrameWithInternal()"]] },
-	{ id: "physicalSky", by: "scene", l: "The background is a physical sky", def: "none", adds: ["sky", "atmos"],
+	{ id: "physicalSky", by: "scene", l: "The background is a physical sky", def: "none", adds: ["sky", "airGrid", "atmos"],
 		s: "The sky's precomputation runs ahead of the frame, and its aerial perspective joins the chain — stack or not: placing the sky is enough.",
 		facts: [],
 		code: [["src/Graphics/Renderer.cpp", "Renderer::renderSkyAtmosphere()"]] },
@@ -864,7 +874,7 @@ function renderImages () {
 		<span class="muted" style="font-size:0.8rem">${names(writersOf(id))} <b>→</b> ${names(readersOf(id))}</span></button>`;
 	view.innerHTML = `<div class="view-head"><h2>The images</h2><p class="muted">What one frame of the main view writes and reads, who writes it and who reads it. Sizes are COMPUTED from the format and the extent, not measured — and each effect's own working images are left to the plans of the lighting family and of the GPU memory budget.</p></div>
 		<div class="card pad" style="display:grid;gap:12px"><div class="toolbar" role="group" aria-label="Window size">${RESOLUTIONS.map(([rw, rh], i) => `<button class="btn" data-res="${i}" aria-pressed="${i === state.res}">${rw} × ${rh}</button>`).join("")}</div>
-			<div class="total"><span><b>${mib(total)}</b></span><span class="muted">for the reference frame at ${w} × ${h}: the internal target with every attachment, the chain's copy, the two combine targets, the tone-mapped image, three swap-chain images with their depth.</span></div></div>
+			<div class="total"><span><b>${mib(total)}</b></span><span class="muted">for the reference frame at ${w} × ${h}: the internal target with its attachments (the light of the sprites apart: with fog or haze only), the chain's copy, the two combine targets, the tone-mapped image, three swap-chain images with their depth.</span></div></div>
 		${IMAGE_GROUPS.map(([g, title, note]) => `<div class="card img-group"><span class="eyebrow">${esc(title)}${note ? ` — <span style="text-transform:none;letter-spacing:0;font-weight:400">${esc(note)}</span>` : ""}</span>
 			${Object.entries(IMAGES).filter(([, im]) => im.group === g).map(row).join("")}</div>`).join("")}`;
 	highlight();

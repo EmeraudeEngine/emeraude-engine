@@ -59,6 +59,7 @@
 /* Local inclusions for usages. */
 #include "BindlessTextureManager.hpp"
 #include "Constants.hpp"
+#include "AirGrid.hpp"
 #include "DeferredLightResolve.hpp"
 #include "ExactKey.hpp"
 #include "ExternalInput.hpp"
@@ -1337,6 +1338,17 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Returns the grid of the air in front of the blended sprites [RENDER THREAD].
+			 * @return AirGrid &
+			 */
+			[[nodiscard]]
+			AirGrid &
+			airGrid () noexcept
+			{
+				return m_airGrid;
+			}
+
+			/**
 			 * @brief Returns the internal scene render target.
 			 * @return std::shared_ptr< SceneRenderTarget >
 			 */
@@ -2136,6 +2148,16 @@ namespace EmEn::Graphics
 			 */
 			void markInvalidTemporalHistory (const Scenes::Scene & scene, const Vulkan::CommandBuffer & commandBuffer) const noexcept;
 
+			/**
+			 * @brief Records the air in front of the blended sprites of the frame, outside any render pass, before the scene pass [RENDER THREAD].
+			 * @pre The render lists of the scene are the ones of the frame.
+			 * @param scene A reference to the scene.
+			 * @param commandBuffer A reference to the command buffer.
+			 * @return bool Whether the sprites take their own air on this frame: the chain must then lay the one of the surfaces on the surfaces alone.
+			 */
+			[[nodiscard]]
+			bool recordAirGrid (const Scenes::Scene & scene, const Vulkan::CommandBuffer & commandBuffer) noexcept;
+
 			PrimaryServices & m_primaryServices;
 			Resources::Manager & m_resourcesManager;
 			Vulkan::Instance & m_vulkanInstance;
@@ -2171,6 +2193,8 @@ namespace EmEn::Graphics
 			SelectionOutline m_selectionOutline{*this};
 			/** @brief The deferred resolve of the unshadowed punctual lights (internal-target frames with a G-buffer). */
 			DeferredLightResolve m_deferredLightResolve{*this};
+			/** @brief The air in front of the blended sprites (internal-target frames). */
+			AirGrid m_airGrid{*this};
 			/** @brief The paths in debug mode, always on top after the tone mapping (internal-target frames). */
 			PathDebugOverlay m_pathDebugOverlay{*this};
 			ExternalInput m_externalInput{m_primaryServices};

@@ -58,6 +58,7 @@
 #include "Vulkan/Image.hpp"
 #include "Vulkan/ImageView.hpp"
 #include "Vulkan/Instance.hpp"
+#include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/RenderPass.hpp"
 #include "Vulkan/RenderSubPass.hpp"
 #include "Vulkan/Sampler.hpp"
@@ -1018,7 +1019,8 @@ namespace EmEn::Graphics::RenderTarget
 				renderPass->addSubPassDependency({
 					.srcSubpass = VK_SUBPASS_EXTERNAL,
 					.dstSubpass = 0,
-					.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+					/* Compute too: the grid of the air reads the cascades (Graphics::AirGrid). */
+					.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 					.dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
 					.srcAccessMask = VK_ACCESS_SHADER_READ_BIT,
 					.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
@@ -1036,7 +1038,7 @@ namespace EmEn::Graphics::RenderTarget
 					.srcSubpass = 0,
 					.dstSubpass = VK_SUBPASS_EXTERNAL,
 					.srcStageMask = VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-					.dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+					.dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 					.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
 					.dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
 					/* NOT by-region: this target is sampled NON-LOCALLY by its consumers, so the

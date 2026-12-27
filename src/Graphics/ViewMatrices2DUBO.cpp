@@ -49,6 +49,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Air.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -567,6 +568,9 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset] = std::bit_cast< float >(upload.smokeShadow.casters);
 		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset + 1] = std::bit_cast< float >(upload.smokeShadow.densitySlot);
 		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset + 2] = std::bit_cast< float >(upload.smokeShadow.boxesSlot);
+		/* The air in front of the sprites: a uint, 0 when there is none, then how far it goes. */
+		std::span{pointer, ViewUBOElementCount}[AirGridOffset] = std::bit_cast< float >(upload.airGrid.slotPlusOne);
+		std::span{pointer, ViewUBOElementCount}[AirGridOffset + 1] = upload.airGrid.reach;
 
 		/* [CAUTION] The TAA jitter NEVER goes in here. This buffer has one region per frame in flight since
 		 * 2026-08-26, so a frame-varying value is safe in it (the world position, the velocity, the pre-exposure);

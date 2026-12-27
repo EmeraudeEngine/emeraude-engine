@@ -1,6 +1,6 @@
 # The blended sprites and the lighting: a smoke of particles (2026-12-27)
 
-> The volumetric media are docs [49](49-the-volumetric-flame.md) to [55](55-the-films-of-the-explosions.md). The anti-aliasing: doc 13-12 § 06. The combine pass:
+> A smoke in the fog is doc [58](58-the-air-in-front-of-the-sprites.md). The volumetric media are docs [49](49-the-volumetric-flame.md) to [55](55-the-films-of-the-explosions.md). The anti-aliasing: doc 13-12 § 06. The combine pass:
 > [`post-processing-pipeline.md`](../../post-processing-pipeline.md) § 3b.
 
 A smoke of particles is a crowd of sprites blended over the scene, drawn in one instanced draw. Until 2026-12-27 it could not be lit at all, and it was black before the sky and white before a
@@ -15,11 +15,12 @@ building, lit or not. Four causes, each one hiding the next.
 | The provider of the indirect light (`SSGI`, `RTGI`) takes the ambient light of the raster over, and never reaches what the G-buffer does not hold | Such a sprite keeps its own, whatever provider runs | `LightGenerator::keepIndirectDiffuse()` |
 | The light, the occlusion and the reflections of the surface behind are laid after the smoke, over it; the anti-aliasing did not know a smoke was there | The sprite tells **how much of the pixel it covers**, in the green of the reactive mask | `SceneRendering::writesCoverage()` |
 
-The green is `a + covered × (1 − a)`, whatever the order of the particles. Two readers:
+The green is `a + covered × (1 − a)`, whatever the order of the particles; a blended surface drawn over them (a pane) takes its share back, a glass takes it whole. Three readers:
 
 - **`CombinePass`** hides what a snippet gives the surface behind by that share: `CombineContribution::appliesToSurface`, true for the eight occupants of the lighting slots. ⚠️ A new effect which lights or
   shades the surface of the G-buffer says it too, or its light goes through the smoke. A frame without a mask (no velocity) generates the shader of before.
 - **`TAA`** clips the whole of its history as soon as a pixel is covered, and tags it (doc 13-12 § 06).
+- **The passes which lay the haze and the fog** lay as much less of their light (doc [58](58-the-air-in-front-of-the-sprites.md)).
 
 The sun: such a sprite keeps its forward pass per light. The resolve which shades the sun once per pixel (doc [56](56-deferred-directional-lights.md)) reads the G-buffer before the translucent objects are drawn, and writes the RED of
 the same mask alone. A sprite which is cut out and not blended is a surface: the resolve lights it.
@@ -35,7 +36,7 @@ the same mask alone. A sprite which is cut out and not blended is a surface: the
 
 ## Known gaps
 
-- **In a scene with fog, the smoke takes the fog of what stands behind it**, and is cut along its silhouette. Item [`blended-sprites-take-the-fog-behind-them`](../../todo/blended-sprites-take-the-fog-behind-them.md).
+- **Before the sea, a smoke disappears.** Item [`a-smoke-before-the-sea-disappears`](../../todo/a-smoke-before-the-sea-disappears.md).
 - **The screen-space reflections mirror it as paint on the wall behind**, with a hard border. Item [`ssr-mirrors-a-smoke-with-a-hard-border`](../../todo/ssr-mirrors-a-smoke-with-a-hard-border.md).
 - **The light of an additive sprite lingers in the history of the TAA**: it covers nothing, so it tags nothing. Item
   [`particles-and-translucents-report-no-motion`](../../todo/particles-and-translucents-report-no-motion.md).
@@ -47,8 +48,8 @@ the same mask alone. A sprite which is cut out and not blended is a surface: the
 ## Proof and cost
 
 Run `2026-12-27-rtx-3070-ti-lit-particle-smoke`: eleven scenes which draw particles or sprites, four of them in both lanes, 0 `VUID-` with the validation layer loaded. A smoke grenade in `city` costs what it cost before, in both lanes. On
-Windows (RTX 3500 Ada, both lanes, run `2026-12-27-rtx-3500-ada-live-dust-and-lit-smoke`): 0 `VUID-`, the defect of the fog below found there. On macOS (Apple M6, run
-`2026-12-27-apple-m6-live-dust-and-lit-smoke`): 0 `VUID-`, and pale lines around a smoke in full sun, corrected since (run `2026-12-27-rtx-3070-ti-smoke-in-full-sun`; the correction not run there yet). Not run on AMD.
+Windows (RTX 3500 Ada, both lanes, run `2026-12-27-rtx-3500-ada-live-dust-and-lit-smoke`): 0 `VUID-`, the defect of the fog found there, corrected since (doc [58](58-the-air-in-front-of-the-sprites.md)). On macOS (Apple M6, run
+`2026-12-27-apple-m6-live-dust-and-lit-smoke`): 0 `VUID-`, and pale lines around a smoke in full sun, corrected since (run `2026-12-27-rtx-3070-ti-smoke-in-full-sun`) and gone there too (run `2026-12-27-apple-m6-smoke-in-full-sun`). Not run on AMD.
 
 ## Parity
 

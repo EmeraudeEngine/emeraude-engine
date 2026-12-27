@@ -48,6 +48,7 @@
 
 namespace EmEn::Vulkan
 {
+	class CommandBuffer;
 	class Image;
 	class ImageView;
 	class Framebuffer;
@@ -79,6 +80,9 @@ namespace EmEn::Graphics
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"SceneRenderTarget"};
 
+			/** @brief The colour attachments of a target which has them all: the colour, the five of the G-buffer and its masks, the light of the sprites. */
+			static constexpr uint32_t MaxColorAttachments{7};
+
 			/**
 			 * @brief Constructs a scene render target.
 			 * @param name A reference to a string for the name of the video device.
@@ -92,10 +96,12 @@ namespace EmEn::Graphics
 			 * @param reactiveFormat The Vulkan format for the REACTIVE MASK MRT attachment (how far the temporal
 			 * passes must distrust their history at a pixel: an emissive overlay the velocity cannot explain, a beam's
 			 * arc). VK_FORMAT_UNDEFINED to skip.
+			 * @param spriteLightFormat The Vulkan format for the MRT attachment which takes the light of the blended sprites
+			 * apart (spriteLightImage()). VK_FORMAT_UNDEFINED to skip.
 			 * @param depthFormat The Vulkan depth format (e.g. VK_FORMAT_D24_UNORM_S8_UINT).
 			 * @param viewDistance The max viewable distance in meters.
 			 */
-			SceneRenderTarget (const std::string & name, uint32_t width, uint32_t height, VkFormat colorFormat, VkFormat normalsFormat, VkFormat materialPropertiesFormat, VkFormat albedoFormat, VkFormat velocityFormat, VkFormat reactiveFormat, VkFormat depthFormat, float viewDistance) noexcept;
+			SceneRenderTarget (const std::string & name, uint32_t width, uint32_t height, VkFormat colorFormat, VkFormat normalsFormat, VkFormat materialPropertiesFormat, VkFormat albedoFormat, VkFormat velocityFormat, VkFormat reactiveFormat, VkFormat spriteLightFormat, VkFormat depthFormat, float viewDistance) noexcept;
 
 			/**
 			 * @brief The clear values of every attachment, one per slot, whether the target has it or not: the palette
@@ -109,19 +115,20 @@ namespace EmEn::Graphics
 				VkClearValue albedo{};
 				VkClearValue velocity{};
 				VkClearValue reactive{};
+				VkClearValue spriteLight{};
 				VkClearValue depthStencil{};
 			};
 
 			/**
 			 * @brief Returns the clear values of THIS target's attachments, in attachment order (the one the render passes
-			 * are built in: colour, normals, material properties, albedo, velocity, reactive, depth).
+			 * are built in: colour, normals, material properties, albedo, velocity, reactive, light of the sprites, depth).
 			 * @note The single place that knows which attachments exist: the callers used to rebuild the subset by hand,
 			 * one branch per combination, twice.
 			 * @param palette A reference to the clear values of every possible attachment.
-			 * @return Base::StaticVector< VkClearValue, 7 >
+			 * @return Base::StaticVector< VkClearValue, 8 >
 			 */
 			[[nodiscard]]
-			Base::StaticVector< VkClearValue, 7 > clearValues (const ClearPalette & palette) const noexcept;
+			Base::StaticVector< VkClearValue, 8 > clearValues (const ClearPalette & palette) const noexcept;
 
 			/**
 			 * @brief Returns the colour attachment index of the reactive mask in the scene pass, if the target has one.
@@ -428,6 +435,39 @@ namespace EmEn::Graphics
 				return m_reactiveImageView;
 			}
 
+			/**
+			 * @brief Returns the light of the blended sprites alone (a smoke, a flame, a spark, a beam), at the scale of the colour image: what the
+			 * colour of the pixel holds of them, without the surface behind.
+			 * @note The passes which lay the air of the scene need it (IndirectPostProcessEffect::FrameContext::spriteLight). Read where it stands,
+			 * never copied to the grab pass: recordSpriteLightAccess().
+			 * @return std::shared_ptr< Vulkan::Image > Null when the target keeps none.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Vulkan::Image >
+			spriteLightImage () const noexcept
+			{
+				return m_spriteLightImage;
+			}
+
+			/**
+			 * @brief Returns the view of the light of the blended sprites, for sampling operations.
+			 * @return std::shared_ptr< Vulkan::ImageView >
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Vulkan::ImageView >
+			spriteLightImageView () const noexcept
+			{
+				return m_spriteLightImageView;
+			}
+
+			/**
+			 * @brief Records what lets the fragment shaders of the effect chain read the light of the sprites, or gives it back to the scene pass.
+			 * @note Outside any render pass, by pairs: opened after the last pass of the scene, closed after the chain. Nothing without the image.
+			 * @param commandBuffer A reference to the command buffer.
+			 * @param readable Whether the chain is about to read it.
+			 */
+			void recordSpriteLightAccess (const Vulkan::CommandBuffer & commandBuffer, bool readable) const noexcept;
+
 		protected:
 
 			/**
@@ -529,6 +569,7 @@ namespace EmEn::Graphics
 			VkFormat m_albedoFormat;
 			VkFormat m_velocityFormat;
 			VkFormat m_reactiveFormat;
+			VkFormat m_spriteLightFormat;
 			VkFormat m_depthFormat;
 			std::shared_ptr< Vulkan::Image > m_colorImage;
 			std::shared_ptr< Vulkan::ImageView > m_colorImageView;
@@ -542,6 +583,8 @@ namespace EmEn::Graphics
 			std::shared_ptr< Vulkan::ImageView > m_velocityImageView;
 			std::shared_ptr< Vulkan::Image > m_reactiveImage;
 			std::shared_ptr< Vulkan::ImageView > m_reactiveImageView;
+			std::shared_ptr< Vulkan::Image > m_spriteLightImage;
+			std::shared_ptr< Vulkan::ImageView > m_spriteLightImageView;
 			std::shared_ptr< Vulkan::Image > m_depthStencilImage;
 			std::shared_ptr< Vulkan::ImageView > m_depthImageView;
 			std::shared_ptr< Vulkan::Framebuffer > m_framebuffer;

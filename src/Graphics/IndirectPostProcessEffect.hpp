@@ -86,6 +86,8 @@ namespace EmEn
 
 	namespace Graphics
 	{
+		struct AirDescription;
+		struct AirFrame;
 		class FrameView;
 		class IntermediateRenderTarget;
 		struct RayTracingFrame;
@@ -215,6 +217,34 @@ namespace EmEn::Graphics
 			requiresVelocity () const noexcept
 			{
 				return false;
+			}
+
+			/**
+			 * @brief Returns whether this effect lays the air of the scene over the picture, and then needs the light of the blended sprites
+			 * apart from the surface behind them (FrameContext::spriteLight).
+			 * @note The scene target then carries one more attachment, and the whole G-buffer chain before it (fixed MRT order).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			requiresSpriteLight () const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Tells the air this effect lays over the surfaces on a frame, for the sprites to take the same (AirGrid) [RENDER THREAD].
+			 * @note Asked to the enabled effects which answer requiresSpriteLight(), before the scene is drawn. One which lays none on this frame
+			 * leaves the description as it is.
+			 * @param frame A reference to what the frame offers.
+			 * @param air A reference to the description to complete.
+			 */
+			virtual
+			void
+			describeAir ([[maybe_unused]] const AirFrame & frame, [[maybe_unused]] AirDescription & air) const noexcept
+			{
+
 			}
 
 			/**
@@ -479,6 +509,12 @@ namespace EmEn::Graphics
 				 * without a velocity buffer: the two live together. Green: how much of the pixel is covered by blended
 				 * sprites (a smoke), which the G-buffer does not hold: it describes the surface behind them. */
 				const Vulkan::TextureInterface * reactive{nullptr};
+				/* The LIGHT OF THE BLENDED SPRITES alone (a smoke, a flame, a spark, a beam), at the scale of the chain's colour:
+				 * what the pixel holds of them, the air in front of each one already laid on it (AirGrid). The pass which lays
+				 * the air over the surface behind takes it out first, with the green of the reactive mask: they would be laid
+				 * the air of the surface on top of their own. Null when the frame keeps none: every sprite then takes the air of
+				 * the surface behind it. */
+				const Vulkan::TextureInterface * spriteLight{nullptr};
 				const Scenes::LightSet * lightSet{nullptr};
 				const Scenes::Component::Camera * camera{nullptr};
 				/* Luminance of the scene background, in nits (cd/m²), or 0 when the scene has no
