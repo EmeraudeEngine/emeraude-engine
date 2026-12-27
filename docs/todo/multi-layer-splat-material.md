@@ -34,6 +34,45 @@ diffuse colour alone, and `N·L` is linear. GGX and Fresnel are not, and a norma
 - **Nothing is to be coded yet.** This item records the analysis so a later session does not
   restart from the multi-pass reflex.
 
+## Update (2026-12-27): a trial needs no engine code
+
+The analysis below predates `Material::ShaderResource` (2026-12-24, `docs/subsystems/graphics/46-materials-written-in-a-file.md`).
+A `surface()` written in a file can blend the PARAMETERS of several layers before the lighting, which is option O3, and a
+terrain already takes such a material (checked on `terrain`, three OS, 0 `VUID-`, same topic § Verified). No splat was written yet.
+
+- **Room**: 12 textures (`ShaderResource::MaxTextures`). At three per layer (albedo, normal, ORM): 4 layers without a mask, or
+  3 layers and a mask. `WorldPosition` and `WorldNormal` give the altitude and the slope.
+- **What the trial loses**:
+  - the relief: a file material has no parallax and no `reliefDepth()`, so `TerrainResource` cancels the mesh-shading detail
+    window;
+  - the rays: one record per material, so a traced reflection shows one layer everywhere;
+  - more than 4 layers: that needs the texture arrays below.
+
+**The owner's answer (2026-12-27)**: "J'aimerais garder le relief, mais si c'est pour l'essai, on peut s'en passer. On trouvera une
+astuce." So the trial may go without a relief; the engine version must have one.
+
+**The weights of the trial (owner, 2026-12-27)**: "c'est bien comme premier test la découpe". The slope and the altitude, computed
+in `surface()`: sand near the water, grass on gentle slopes, dirt in between, rock on steep slopes. No painted mask in the trial.
+For the engine version the decision of 2026-09-13 (a painted RGBA mask alone) is to be asked again once the image is judged;
+proposed: the computed weights as the base, an optional painted mask on top for the paths.
+
+**The two steps**
+1. The trial on `terrain`: grass, dirt, rock and sand. The owner judges the image; the cost of `ScenePass` is measured against the
+   single material, same pose, pinned exposure, Release.
+2. The engine version, once the image is accepted: the texture arrays, the mask, the relief and the ray-tracing answer
+   (§ What remains).
+
+**A lead for the relief, to be studied**: one height for the ground, the blend of the layers' heights under the same weights as the
+colours, given to the detail window through `Material::Interface::generateSurfaceDisplacementCode()`. The mesh stage and the
+fragment stage must compute the SAME weights, or the relief of the rock would stand under the picture of the grass. The same height
+also drives the height-blend (§ Not retained this round).
+
+**References to equal**: Unreal's landscape layers, painted or computed, cached in a runtime virtual texture; Unity HDRP's terrain,
+8 layers. Four layers without a relief stay below both: the trial does not close this item.
+
+**Against the visible repetition**, useful on every layer: a large-scale variation of the tint and of the roughness, and hex-tiling
+(M. Mikkelsen, "Practical Real-Time Hex-Tiling", JCGT 2022), at the price of more fetches.
+
 ## The option map (analysis, 2026-09-13)
 
 Classified by WHERE the blend happens. O1, O2 and O4 need no engine work at all.
@@ -43,7 +82,7 @@ Classified by WHERE the blend happens. O1, O2 and O4 need no engine work at all.
 | **O1a** overlaid layer, CUTOUT mask | yes | **no**, binary | yes | yes | ×2 light passes | none |
 | **O1b** overlaid layer, BLENDED mask | yes | yes | **no — destroyed** | no | ×2 light passes | none (unusable) |
 | **O2** split the geometry (path = sub-geometry) | yes | no, follows edges | yes | yes | none | none (DCC tooling) |
-| **O3** in-material splat | **no** | yes | yes | ⚠️ gap | N fetches × (1 + lights) | **substantial** |
+| **O3** in-material splat | 4 layers, in a file (2026-12-24) | yes | yes | ⚠️ gap | N fetches × (1 + lights) | **substantial** |
 | **O4** offline bake (unique mapping) | yes | yes | yes | yes | none | none (tooling + VRAM) |
 | **O5** projected deferred decals | no | yes | yes | yes | low | blocked by `mrt-single-pass-deferred` |
 
