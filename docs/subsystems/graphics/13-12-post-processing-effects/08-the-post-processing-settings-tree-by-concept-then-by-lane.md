@@ -39,6 +39,9 @@ Core/Graphics/PostProcessing/
 │                                      the sun and from the lamps; read when the pass joins the chain (doc 52)
 ├── Combustion/ReflectionsEnabled      true (default): the flames and the explosions are seen in the reflections of both
 │                                      lanes; read when the pass joins the chain (doc 53)
+├── Combustion/VolumeCount             4 with the high-quality defaults, 2 otherwise: how many explosions are volumes at once, the
+│                                      largest on screen; the others are their film. 32: all volumes, nothing filmed; 0: films
+│                                      alone; read when the pass joins the chain (doc 55)
 ├── Clouds/ShadowsEnabled              true (default): the clouds' Beer shadow map on the lit
 │   Clouds/ShadowResolution            materials; 1024 texels, read once, the first frame a cloud is drawn
 │   Clouds/ShadowCoverage              the FLOOR of the side (1024 m): the map sizes itself on the clouds

@@ -59,6 +59,9 @@
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/BlastField.hpp"
 #include "Graphics/CloudShapeResource.hpp"
+#include "Graphics/Effects/Atmosphere/BlastFilms.hpp"
+#include "Graphics/Effects/Atmosphere/BlastLevels.hpp"
+#include "Graphics/Effects/Shared/BlastCardGLSL.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
 #include "Graphics/Effects/Shared/EnvironmentBRDFGLSL.hpp"
@@ -88,6 +91,7 @@
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
+#include "Scenes/BlastPresetResource.hpp"
 #include "Scenes/Component/AbstractLightEmitter.hpp"
 #include "Scenes/Component/AbstractMediumVolume.hpp"
 #include "Scenes/Component/BlastVolume.hpp"
@@ -130,14 +134,14 @@ namespace
 	 * variant defines. Bindings, set 0:
 	 *   with cascades:    0 scene, 1 depth, 2 detail noise, 3 cascaded shadow map, 4 frame block, 5 cascade block
 	 *   without cascades: 0 scene, 1 depth, 2 detail noise,                        3 frame block
-	 *   with what burns, six samplers come before the blocks: the noise of the flames, the ramps, the two images of the reduced pass and the
-	 *   two grids of the light of the smoke; the lamps of the smoke come after them:
-	 *   with cascades:    … 3 cascaded shadow map, 4 – 9 the flames, 10 frame block, 11 cascade block, 12 lamps
-	 *   without cascades: …                        3 – 8 the flames, 9 frame block, 10 lamps
+	 *   with what burns, eight samplers come before the blocks: the noise of the flames, the ramps, the two images of the reduced pass, the two
+	 *   textures of the films and the two grids of the light of the smoke; the lamps of the smoke come after them:
+	 *   with cascades:    … 3 cascaded shadow map, 4 – 11 the flames, 12 frame block, 13 cascade block, 14 lamps
+	 *   without cascades: …                        3 – 10 the flames, 11 frame block, 12 lamps
 	 *   the reduced pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 cascaded shadow map, 4 – 5 the grids, 6 frame block, 7 cascade block, 8 lamps
 	 *   the reduced pass, without cascades: 0 depth, 1 flame noise, 2 ramps,                        3 – 4 the grids, 5 frame block, 6 lamps
-	 *   the reflected pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 normals, 4 the traced rays, 5 cascaded shadow map, 6 – 7 the grids, 8 frame block, 9 cascade block, 10 lamps
-	 *   the reflected pass, without cascades: 0 depth, 1 flame noise, 2 ramps, 3 normals, 4 the traced rays,                        5 – 6 the grids, 7 frame block, 8 lamps
+	 *   the reflected pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 normals, 4 the traced rays, 5 cascaded shadow map, 6 – 7 the films, 8 – 9 the grids, 10 frame block, 11 cascade block, 12 lamps
+	 *   the reflected pass, without cascades: 0 depth, 1 flame noise, 2 ramps, 3 normals, 4 the traced rays,                        5 – 6 the films, 7 – 8 the grids, 9 frame block, 10 lamps
 	 *   what finishes the reflections: 0 depth, 1 normals, 2 albedo, 3 the light marched, 4 the width of its cone, 5 frame block
 	 *   the sparks:       0 depth, 1 flame noise, 2 ramps, 3 frame block
 	 * ⚠️ Without EMEN_MEDIA_COMBUSTION the preprocessor leaves the clouds' shader exactly as it was before the flames.
@@ -166,7 +170,8 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 	vec4 sunDirection;		/* xyz = direction of PROPAGATION, w = light step count. */
 	vec4 sunIlluminance;	/* rgb = colour x lux, 0 = no sun; w = shadow bias. */
 	vec4 ambient;			/* x = sky luminance (nits), y = ground albedo, z = cascade count, w = the frame's IBL group (uint bits, BindlessTextureManager::iblSlotBase()). */
-	vec4 layer;				/* x = 1: the media are written apart, y = where a pixel stands which holds sparks alone, in metres. */
+	vec4 layer;				/* x = 1: the media are written apart, y = where a pixel stands which holds sparks alone, in metres, z = 1: a film stands for some
+							 * explosions, wholly or partly (EmBlast.film). */
 	EmCloud clouds[MaxVolumes];
 #ifdef EMEN_MEDIA_COMBUSTION
 	vec4 combustion;		/* x = combustion volume count, y = their step count, z = how many of them, the first ones, are marched at a
@@ -227,7 +232,7 @@ const float EmPi = 3.14159265358979323846;
 	constexpr auto CloudsMarchGLSL = R"GLSL(
 #ifdef EMEN_CLOUDS_CASCADES
 #ifdef EMEN_MEDIA_COMBUSTION
-)GLSL" EMEN_CSM_SAMPLING_GLSL(3, 11) R"GLSL(
+)GLSL" EMEN_CSM_SAMPLING_GLSL(3, 13) R"GLSL(
 #else
 )GLSL" EMEN_CSM_SAMPLING_GLSL(3, 5) R"GLSL(
 #endif
@@ -670,13 +675,8 @@ combustionTexel (EmCloud volume, float heat)
 }
 )GLSL";
 
-	/* What the grids of the light of the smoke read besides the volumes (SmokeLightGrid::create()). It follows CombustionTexelGLSL. */
-	constexpr auto SmokeSurroundingsGLSL = R"GLSL(
-layout(set = 1, binding = 3) uniform samplerCube texturesCube[];
-
-const uint IrradianceCubemapSlot = 1u;
-const float EmPi = 3.14159265358979323846;
-
+	/* The light of a heat, apart from the exposure. It follows CombustionTexelGLSL. */
+	constexpr auto CombustionGlowGLSL = R"GLSL(
 /* The light of a heat over the one of the hottest soot, which a 16-bit float holds whatever the exposure; combustionScale() gives it back. */
 vec3
 combustionGlow (EmCloud volume, float heat)
@@ -692,7 +692,18 @@ combustionScale (EmCloud volume)
 {
 	return exp2(volume.shape.z * combustionTexel(volume, 1.0).a) * volume.shape.w;
 }
+)GLSL";
 
+	/* The light of the sky, for the shaders which do not begin as the clouds' (CloudsHeadGLSL). */
+	constexpr auto SkyTableGLSL = R"GLSL(
+layout(set = 1, binding = 3) uniform samplerCube texturesCube[];
+
+const uint IrradianceCubemapSlot = 1u;
+const float EmPi = 3.14159265358979323846;
+)GLSL";
+
+	/* What stands around the smoke. It follows the light of the sky and the frame block. */
+	constexpr auto LightAroundGLSL = R"GLSL(
 /* The light around: the sky above, the ground under (as the clouds). */
 struct EmAround
 {
@@ -739,8 +750,6 @@ const float BlastDistanceStepFactor = 0.03;
 /* The brightest light kept, in the exposed unit of the scene colour: a 16-bit float ends at 65504, and the flash of an
  * explosion seen with an exposure made for the night goes past it. */
 const float MaxMediumLight = 60000.0;
-/* How much of the shade of its folds the smoke keeps: the grid of light already darkens its heart. */
-const float SmokeFoldShade = 0.75;
 /* The longest march, in widths of a flame: only what bounds the loop. */
 const int MaxFlameWidths = 16;
 
@@ -807,6 +816,12 @@ sunOnSmoke (vec3 worldPosition, float viewDepth)
 vec2
 crossFlame (int index, vec3 origin, vec3 direction, float sceneDistance)
 {
+	/* Its film alone stands for it (emWithCards()). */
+	if ( emFrame.blasts[index].film.y >= 1.0 )
+	{
+		return vec2(0.0);
+	}
+
 	EmCloud volume = emFrame.clouds[MaxClouds + index];
 	vec2 range = intersectBox(toBox(volume, origin), toBoxDirection(volume, direction));
 
@@ -976,7 +991,7 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 					/* Its fire goes out before its coldest soot: the smoke does not glow. */
 					source += soot.density * combustionLight(volume, soot.heat) * smoothstep(0.0, 0.1, soot.heat);
 					/* The folds the grid cannot hold are darker inside. */
-					source += smokeSigmaT * volume.albedo.rgb * received * mix(1.0, soot.shade, SmokeFoldShade);
+					source += smokeSigmaT * volume.albedo.rgb * received * mix(1.0, soot.shade, EmSmokeFoldShade);
 				}
 
 				if ( soot.dust > 0.0 )
@@ -1166,12 +1181,17 @@ combustionSheet (vec3 origin, vec3 direction, float sceneDistance)
 		}
 	}
 
-	if ( reducedCount == count )
+	EmSheet back = EmSheet(vec3(0.0), 1.0, 3.0e38);
+
+	if ( reducedCount < count )
 	{
-		return front;
+		back = marchCombustion(reducedCount, count, origin, direction, sceneDistance, dither, emFrame.view.x);
 	}
 
-	EmSheet back = marchCombustion(reducedCount, count, origin, direction, sceneDistance, dither, emFrame.view.x);
+	if ( emFrame.layer.z > 0.5 )
+	{
+		return emWithCards(front, back, count, origin, direction, sceneDistance);
+	}
 
 	if ( back.distance < front.distance )
 	{
@@ -1369,12 +1389,17 @@ void main()
 
 	vec2 range = combustionRange(0, count, origin, direction, sceneDistance);
 
-	if ( range.y <= range.x )
+	EmSheet sheet = EmSheet(vec3(0.0), 1.0, 3.0e38);
+
+	if ( range.y > range.x )
 	{
-		return;
+		sheet = marchCombustion(0, count, origin, direction, sceneDistance, emInterleavedGradientNoise(gl_FragCoord.xy), emFrame.view.x * emRays.lobe.z);
 	}
 
-	EmSheet sheet = marchCombustion(0, count, origin, direction, sceneDistance, emInterleavedGradientNoise(gl_FragCoord.xy), emFrame.view.x * emRays.lobe.z);
+	if ( emFrame.layer.z > 0.5 )
+	{
+		sheet = emWithCards(sheet, EmSheet(vec3(0.0), 1.0, 3.0e38), count, origin, direction, sceneDistance);
+	}
 
 	outLight = vec4(sheet.light, sheet.transmittance);
 }
@@ -1482,9 +1507,6 @@ void main()
 	/** @brief The same for the billows of an explosion, as a share of the radius of its ball. */
 	constexpr auto BillowThickness{0.05F};
 
-	/** @brief The optical depth of one radius of its dust, at full density. */
-	constexpr auto DustOpticalThickness{4.2F};
-
 	/** @brief How many points a ray reads of the smoke, toward a lamp or the sun, to fill its grid of light. */
 	constexpr uint32_t SmokeLampStepCount{12};
 
@@ -1513,12 +1535,15 @@ void main()
 		return Readiness::Ready;
 	}
 
-	/** @brief The samplers what burns adds to the pass of the clouds: its noise, its ramps, the two images of the reduced pass, the two grids of
-	 * the light of the smoke. */
-	constexpr uint32_t CombustionSamplerCount{6};
-
 	/** @brief The grids of the light of the smoke: the last samplers of a set which holds them. */
 	constexpr uint32_t SmokeSamplerCount{2};
+
+	/** @brief The films of the explosions: the samplers before those grids, in the passes which draw them. */
+	constexpr uint32_t FilmSamplerCount{Graphics::Effects::Atmosphere::BlastFilms::SamplerCount};
+
+	/** @brief The samplers what burns adds to the pass of the clouds: its noise, its ramps, the two images of the reduced pass, the films of the
+	 * explosions, the grids of the light of the smoke. */
+	constexpr uint32_t CombustionSamplerCount{4 + FilmSamplerCount + SmokeSamplerCount};
 
 	/**
 	 * @brief Returns the samplers of a variant of the reduced pass: the depth, the noise of the flames, the ramps, the cascaded shadow map if any,
@@ -1539,7 +1564,8 @@ void main()
 
 	/**
 	 * @brief Returns the samplers of a variant of the reflected pass: the depth, the noise of the flames, the ramps, the normals, the
-	 * traced rays, the cascaded shadow map if any, then the grids of the light of the smoke. Its uniform blocks come right after.
+	 * traced rays, the cascaded shadow map if any, the films of the explosions, then the grids of the light of the smoke. Its uniform blocks
+	 * come right after.
 	 * @param withCascades Whether the variant samples the cascaded shadow map.
 	 * @return uint32_t
 	 */
@@ -1548,7 +1574,7 @@ void main()
 	uint32_t
 	reflectedSamplerCount (bool withCascades) noexcept
 	{
-		return (withCascades ? 6U : 5U) + SmokeSamplerCount;
+		return (withCascades ? 6U : 5U) + FilmSamplerCount + SmokeSamplerCount;
 	}
 
 	/**
@@ -1615,6 +1641,52 @@ void main()
 	}
 
 	/**
+	 * @brief Returns the first binding of the films of the explosions: before the grids of the light of the smoke.
+	 * @param samplers How many samplers the set holds.
+	 * @return uint32_t
+	 */
+	[[nodiscard]]
+	constexpr
+	uint32_t
+	filmBinding (uint32_t samplers) noexcept
+	{
+		return samplers - SmokeSamplerCount - FilmSamplerCount;
+	}
+
+	/**
+	 * @brief Returns the preprocessor lines naming the bindings of the films of the explosions.
+	 * @param samplers How many samplers the set holds.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string
+	filmBindings (uint32_t samplers) noexcept
+	{
+		return defineBinding("EMEN_FILM_LIGHT_BINDING", filmBinding(samplers)) + defineBinding("EMEN_FILM_ANSWER_BINDING", filmBinding(samplers) + 1U);
+	}
+
+	/**
+	 * @brief Assembles what the shaders which film the explosions read of one (BlastFilms::create()).
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string
+	filmDeclarations () noexcept
+	{
+		using Graphics::Effects::Atmosphere::BlastFilms;
+
+		std::string source{"#version 450\n#define EMEN_MEDIA_COMBUSTION 1\n"};
+
+		source += defineBinding("EMEN_FLAME_NOISE_BINDING", BlastFilms::NoiseBinding);
+		source += defineBinding("EMEN_FLAME_RAMP_BINDING", BlastFilms::RampBinding);
+		source += MediaVolumesGLSL;
+		source += CombustionTexelGLSL;
+		source += CombustionGlowGLSL;
+
+		return source;
+	}
+
+	/**
 	 * @brief Assembles what the shaders of the light of the smoke read of the frame (SmokeLightGrid::create()).
 	 * @return std::string
 	 */
@@ -1632,7 +1704,9 @@ void main()
 		source += MediaVolumesGLSL;
 		source += MediaFrameBlockGLSL;
 		source += CombustionTexelGLSL;
-		source += SmokeSurroundingsGLSL;
+		source += CombustionGlowGLSL;
+		source += SkyTableGLSL;
+		source += LightAroundGLSL;
 
 		return source;
 	}
@@ -1664,6 +1738,7 @@ void main()
 			source += defineBinding("EMEN_REDUCED_LIGHT_BINDING", first + 2U);
 			source += defineBinding("EMEN_REDUCED_RANGE_BINDING", first + 3U);
 			source += smokeBindings(samplerCount(withCascades, true), withCascades);
+			source += filmBindings(samplerCount(withCascades, true));
 		}
 
 		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", samplerCount(withCascades, withCombustion));
@@ -1676,9 +1751,13 @@ void main()
 		{
 			source += CombustionTexelGLSL;
 			source += EMEN_LIGHT_FALLOFF_GLSL;
+			source += Graphics::SmokeScatteringGLSL;
 			source += Graphics::SmokeLampsGLSL;
 			source += Graphics::SmokeLightGLSL;
 			source += CombustionMarchGLSL;
+			source += LightAroundGLSL;
+			source += Graphics::SmokeSurfaceLightGLSL;
+			source += Graphics::BlastCardGLSL;
 			source += CombustionSheetGLSL;
 		}
 
@@ -1690,7 +1769,7 @@ void main()
 	/* The cascaded shadow map of the passes which march what burns alone: the reduced one, then the reflected one.
 	 * ⚠️ The bindings are literals of the macro: they follow the samplers of each pass. */
 	constexpr auto CombustionCascadesGLSL = EMEN_CSM_SAMPLING_GLSL(3, 7);
-	constexpr auto ReflectedCascadesGLSL = EMEN_CSM_SAMPLING_GLSL(5, 9);
+	constexpr auto ReflectedCascadesGLSL = EMEN_CSM_SAMPLING_GLSL(5, 11);
 
 	/**
 	 * @brief Assembles one variant of the fragment shader of a pass which marches what burns alone: the reduced one, or the reflected one.
@@ -1710,6 +1789,11 @@ void main()
 		source += defineBinding("EMEN_FLAME_RAMP_BINDING", 2);
 		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", samplers);
 		source += smokeBindings(samplers, withCascades);
+
+		if ( reflected )
+		{
+			source += filmBindings(samplers);
+		}
 
 		if ( withCascades )
 		{
@@ -1734,9 +1818,18 @@ void main()
 		source += EMEN_MARCH_DITHER_GLSL;
 		source += CombustionTexelGLSL;
 		source += EMEN_LIGHT_FALLOFF_GLSL;
+		source += Graphics::SmokeScatteringGLSL;
 		source += Graphics::SmokeLampsGLSL;
 		source += Graphics::SmokeLightGLSL;
 		source += CombustionMarchGLSL;
+
+		if ( reflected )
+		{
+			source += SkyTableGLSL;
+			source += LightAroundGLSL;
+			source += Graphics::SmokeSurfaceLightGLSL;
+			source += Graphics::BlastCardGLSL;
+		}
 
 		source += reflected ? ReflectedFragmentShaderMain : ReducedFragmentShaderMain;
 
@@ -2215,9 +2308,66 @@ main ()
 		body.blast.normal = {shape.normal[X], shape.normal[Y], shape.normal[Z], 0.0F};
 		body.blast.motion = {moment.roll, moment.stem, moment.drift, moment.erosion};
 		body.blast.fire = {moment.heat, moment.jets, shape.jetCount, moment.streaks};
-		body.blast.ring = {moment.ringRadius, moment.ringWidth, moment.dust, DustOpticalThickness / radius};
+		body.blast.ring = {moment.ringRadius, moment.ringWidth, moment.dust, Graphics::BlastDustOpticalThickness / radius};
 
 		return body;
+	}
+
+	/**
+	 * @brief Returns the look the film of an explosion is taken of.
+	 * @param state A reference to its published state.
+	 * @return BlastFilms::Look
+	 */
+	[[nodiscard]]
+	Graphics::Effects::Atmosphere::BlastFilms::Look
+	filmLookOf (const Scenes::Component::BlastVolume::RenderState & state) noexcept
+	{
+		return Graphics::Effects::Atmosphere::BlastFilms::lookOf(
+			state.shape,
+			{.contrast = state.contrast, .coldest = state.heat.coldest, .hottest = state.heat.hottest},
+			state.ramp,
+			{state.smokeColor.red(), state.smokeColor.green(), state.smokeColor.blue()},
+			{state.dustColor.red(), state.dustColor.green(), state.dustColor.blue()}
+		);
+	}
+
+	/**
+	 * @brief Gives an explosion to its film, wholly or partly: its card, and what the march leaves to it.
+	 * @param volume A reference to its box, written as if it was marched.
+	 * @param block A reference to its state, written the same way.
+	 * @param body A reference to its smoke and its dust.
+	 * @param look A reference to the look of the film.
+	 * @param choice A reference to the film and to its share.
+	 */
+	void
+	writeFilm (Graphics::MediumVolumeBlock & volume, Graphics::BlastBlock & block, const BlastBody & body, const Graphics::Effects::Atmosphere::BlastFilms::Look & look, const Graphics::Effects::Atmosphere::BlastLevels::Choice & choice) noexcept
+	{
+		using namespace Base::Math;
+		using Graphics::Effects::Atmosphere::BlastFilms;
+
+		const auto card = BlastFilms::cardAt(look, body.age);
+		const auto radius = body.radius;
+		/* The point of the surface under it, or the centre of its ball in the air. */
+		const Vector< 3, float > middle{block.middle[X], block.middle[Y], block.middle[Z]};
+		const auto surfacePoint = body.centre - (middle * radius);
+		const auto pivot = BlastFilms::isOnGround(look.shape) ? surfacePoint : surfacePoint + (body.moment.centre * radius);
+		/* Half of them are turned round: two of the same age side by side are not the same picture. */
+		const auto isTurned = std::fmod(std::abs(block.centre[W]) * 0.5F, 1.0F) >= 0.5F;
+
+		block.film = {BlastFilms::sliceOf(choice.film, card.image), choice.share, volume.shape[W] * radius, card.halfHeight * radius};
+		block.card = {pivot[X], pivot[Y], pivot[Z], card.halfWidth * radius * (isTurned ? -1.0F : 1.0F)};
+		block.normal[W] = card.lift * radius;
+		block.dustColor[W] = choice.share;
+
+		/* What the march leaves to it; a film alone is not marched, and its volume stays whole for what still reads it: the sparks. */
+		if ( choice.share < 1.0F )
+		{
+			const auto left = 1.0F - choice.share;
+
+			volume.centerAndExtinction[W] *= left;
+			volume.shape[W] *= left;
+			block.ring[W] *= left;
+		}
 	}
 
 	/**
@@ -2435,6 +2585,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		if ( m_parameters.castSmokeShadows && !m_smokeShadow.create() )
 		{
 			m_smokeShadow.destroy();
+		}
+
+		/* Without it every explosion is a volume: it said why. */
+		if ( m_parameters.combustionVolumeCount < MaxCombustions && !m_blastFilms.create(filmDeclarations()) )
+		{
+			m_blastFilms.destroy();
 		}
 
 		this->runInBackground(m_flameNoise.job, [this] (const std::stop_token & /*stopToken*/) {
@@ -3210,6 +3366,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		m_flameNoise.job.requestStop();
 		m_smokeLight.requestStop();
 		m_smokeShadow.requestStop();
+		m_blastFilms.requestStop();
 
 		for ( auto * variant : variants )
 		{
@@ -3230,6 +3387,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		m_flameNoise.destroy();
 		m_smokeLight.destroy();
 		m_smokeShadow.destroy();
+		m_blastFilms.destroy();
+		m_blastLevels.clear();
 
 		m_cloudsReadiness = Readiness::Preparing;
 		m_combustionReadiness = Readiness::Preparing;
@@ -3344,6 +3503,97 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		return census;
 	}
 
+	void
+	VolumetricMedia::chooseBlastLevels (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection) noexcept
+	{
+		if ( m_blastFilms.readiness() != Readiness::Ready )
+		{
+			return;
+		}
+
+		m_blastCandidates.clear();
+
+		volumes.forEach([&] (const Scenes::Component::AbstractMediumVolume & volume) {
+			const auto * const blast = volume.as< Scenes::Component::BlastVolume >();
+
+			if ( blast == nullptr )
+			{
+				return;
+			}
+
+			const auto & state = blast->renderState(view.readStateIndex);
+			const auto & frame = blast->parentEntity().getWorldCoordinatesStateForRendering(view.readStateIndex);
+			const auto body = bodyOf(*blast, state, frame, view.time);
+
+			if ( !body.has_value() )
+			{
+				return;
+			}
+
+			const auto toCentre = body->centre - selection.viewPosition;
+
+			m_blastCandidates.push_back(BlastLevels::Candidate{
+				.blast = blast,
+				.start = state.start,
+				.seed = state.shape.seed,
+				.radius = body->radius / (std::max(toCentre.length(), body->radius) * std::max(view.pixelWidth, 1.0e-6F)),
+				.isInView = selection.relativeFrustum == nullptr || isInsideViewPyramid(*selection.relativeFrustum, toCentre, body->halfExtents.length()),
+				.film = m_blastFilms.ask(filmLookOf(state))
+			});
+		});
+
+		m_blastLevels.update(m_blastCandidates, m_parameters.combustionVolumeCount, std::chrono::steady_clock::now());
+	}
+
+	void
+	VolumetricMedia::recordAhead (const CommandBuffer & commandBuffer, const Scenes::MediumVolumeSet & volumes) noexcept
+	{
+		if ( m_blastFilms.readiness() != Readiness::Ready || m_flameNoise.readiness() != Readiness::Ready )
+		{
+			return;
+		}
+
+		volumes.forEachExpectedBlast([this] (const Scenes::BlastPresetResource & preset) {
+			if ( preset.isLoaded() )
+			{
+				static_cast< void >(m_blastFilms.ask(filmLookOf(Scenes::Component::BlastVolume::previewOf(preset.preset()))));
+			}
+		});
+
+		const auto * const look = m_blastFilms.upcoming();
+		const auto row = look != nullptr ? this->rampRow(look->ramp) : 0U;
+
+		/* Its ramp joined the rows: the texture does not hold it yet. */
+		if ( m_rampsChanged && !this->createRamps() )
+		{
+			return;
+		}
+
+		const Vulkan::GPUProfiler::ScopedZone profilingZone{this->renderer().gpuProfiler(), commandBuffer, ClassId, "films"};
+
+		/* NOTE: An image which could not be taken is taken on a next frame. */
+		static_cast< void >(m_blastFilms.record(commandBuffer, {
+			.noise = {.image = m_flameNoise.image.get(), .view = m_flameNoise.view.get(), .sampler = m_noiseSampler.get()},
+			.ramps = {.image = m_rampImage.get(), .view = m_rampView.get(), .sampler = m_rampSampler.get()},
+			.rampRow = row
+		}));
+	}
+
+	void
+	VolumetricMedia::writeFilms (const DescriptorSet & descriptorSet, uint32_t firstBinding) const noexcept
+	{
+		if ( m_blastFilms.isReadable() && m_blastFilms.writeTo(descriptorSet, firstBinding) )
+		{
+			return;
+		}
+
+		/* No film yet, or never: the shader names two textures of three dimensions, and reads nothing in them. */
+		for ( uint32_t offset = 0; offset < BlastFilms::SamplerCount; ++offset )
+		{
+			static_cast< void >(descriptorSet.writeCombinedImageSampler(firstBinding + offset, *m_flameNoise.image, *m_flameNoise.view, *m_noiseSampler));
+		}
+	}
+
 	VolumetricMedia::CombustionCensus
 	VolumetricMedia::gatherCombustion (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection, const CombustionBlocks & blocks) noexcept
 	{
@@ -3393,6 +3643,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		};
 
 		m_companions.clear();
+
+		this->chooseBlastLevels(volumes, view, selection);
 
 		/* How many pixels the finest thing it shows spans at its back, where it is the thinnest on screen: past what a reduced pixel must
 		 * show, it marches fewer rays. */
@@ -3503,6 +3755,18 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			const auto ball = moment.radius * radius;
 
 			*place->reduction = reductionOf(ball * BillowThickness, toCentre.length() + ball);
+
+			if ( const auto choice = m_blastLevels.choiceOf(&blast); choice.share > 0.0F )
+			{
+				writeFilm(gpuVolume, gpuBlast, *body, filmLookOf(state), choice);
+
+				++census.filmed;
+
+				if ( choice.share >= 1.0F )
+				{
+					*place->reduction = 1;
+				}
+			}
 		};
 
 		volumes.forEach([&] (const Scenes::Component::AbstractMediumVolume & volume) {
@@ -3549,7 +3813,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			{
 				for ( size_t index = census.reduced; index < drawn.size(); ++index )
 				{
-					if ( !boxesMayOverlap(blocks.volumes[joined], blocks.volumes[index]) )
+					/* A film alone is not marched: it finds its order by itself (BlastCardGLSL.hpp). */
+					if ( blocks.blasts[index].film[1] >= 1.0F || !boxesMayOverlap(blocks.volumes[joined], blocks.volumes[index]) )
 					{
 						continue;
 					}
@@ -3582,6 +3847,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			auto & blast = blocks.blasts[census.marched];
 			blast = *std::next(hiddenBlasts.begin(), offset);
 			blast.ring[W] *= presence;
+			blast.dustColor[W] *= presence;
 
 			blocks.lights[census.marched] = *std::next(hiddenLights.begin(), offset);
 		}
@@ -3932,6 +4198,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		/* ---- What burns, from its PUBLISHED state. ---- */
 		auto withCombustion = m_combustionReadiness == Readiness::Ready && clouds->combustionCount() > 0;
 		auto withReduction = false;
+		auto withFilms = false;
 
 		m_sparkDrawCount = 0;
 
@@ -3948,6 +4215,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			block.combustion = {static_cast< float >(combustion.drawn), static_cast< float >(m_parameters.combustionStepCount), static_cast< float >(combustion.reduced), static_cast< float >(combustion.reduction)};
 			block.view = {pixelWidth, 1.0F / static_cast< float >(m_outputTarget.width()), 1.0F / static_cast< float >(m_outputTarget.height()), static_cast< float >(combustion.marched)};
 			m_preparedFrame.marched = combustion.marched;
+			withFilms = combustion.filmed > 0;
 
 			std::memcpy(block.relativeViewProjection.data(), relativeViewProjection.data(), block.relativeViewProjection.size() * sizeof(float));
 
@@ -3986,7 +4254,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		/* The air in front of the media belongs to the fog: when it runs, it lays them. */
 		const auto isApart = m_layerConsumer != nullptr && m_layerConsumer->laysMedia(context);
 
-		block.layer = {isApart ? 1.0F : 0.0F, this->nearestSparks(), 0.0F, 0.0F};
+		block.layer = {isApart ? 1.0F : 0.0F, this->nearestSparks(), withFilms ? 1.0F : 0.0F, 0.0F};
 
 		this->reportClouds(*clouds, census);
 
@@ -4075,6 +4343,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		}
 
 		static_cast< void >(descriptorSet.writeUniformBufferObject(samplers, *m_frameUBOs[frameIndex]));
+		this->writeFilms(descriptorSet, filmBinding(samplers));
 		static_cast< void >(m_smokeLight.writeTo(descriptorSet, samplers - SmokeSamplerCount, smokeLampBinding(samplers, frame.withCascades)));
 
 		const auto viewToWorld = context.frameView->viewMatrix().inverse();
@@ -4199,6 +4468,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, *m_rampImage, *m_rampView, *m_rampSampler));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, m_reducedLightTarget));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, m_reducedRangeTarget));
+			this->writeFilms(descriptorSet, binding);
+
+			binding += FilmSamplerCount;
+
 			static_cast< void >(m_smokeLight.writeTo(descriptorSet, binding, smokeLampBinding(samplerCount(withCascades, true), withCascades)));
 
 			binding += SmokeSamplerCount;

@@ -75,8 +75,9 @@ namespace EmEn::Graphics
 			 * @param extent The size in texels.
 			 * @param format The texel format: it must support the storage usage (RGBA16F and RGBA32F always do; linear
 			 * filtering of RGBA32F is optional: SkyAtmosphere::tableFormat()).
+			 * @param moreUsage What the image is used for besides being written and sampled: a copy. Default none.
 			 */
-			StorageTexture3D (std::string name, VkExtent3D extent, VkFormat format) noexcept;
+			StorageTexture3D (std::string name, VkExtent3D extent, VkFormat format, VkImageUsageFlags moreUsage = 0) noexcept;
 
 			/**
 			 * @brief Creates the image, its views and its sampler.
@@ -223,5 +224,6 @@ namespace EmEn::Graphics
 			std::shared_ptr< Vulkan::Sampler > m_sampler;
 			VkExtent3D m_extent;
 			VkFormat m_format;
+			VkImageUsageFlags m_moreUsage{0};
 	};
 }

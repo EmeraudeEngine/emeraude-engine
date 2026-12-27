@@ -210,9 +210,6 @@ layout(set = 0, binding = EMEN_SMOKE_OPENINGS_IMAGE_BINDING, rgba8) uniform writ
 /* How many points a ray toward a source of the fire, and one toward what stands around, reads. */
 const int FireStepCount = 6;
 const int AroundStepCount = 8;
-/* The share of its light a source keeps: against the light which leaves the explosion for good (BlastField::LightCurve), the sources and
- * emSmokeOpening() give 1.0 to 1.8 times too much, at every distance and every age. */
-const float FireShare = 0.7;
 
 /* What the smoke stops from a point to another, both in the box, [-1, 1]. */
 float
@@ -247,34 +244,6 @@ leavesBox (vec3 box, vec3 way)
 	vec3 ends = (vec3(way.x >= 0.0 ? 1.0 : -1.0, way.y >= 0.0 ? 1.0 : -1.0, way.z >= 0.0 ? 1.0 : -1.0) - box) / mix(way, vec3(1.0e-9), equal(way, vec3(0.0)));
 
 	return max(min(abs(ends.x), min(abs(ends.y), abs(ends.z))), 0.0);
-}
-
-/* The light a surface sends back where a ray meets it: the sun, the sky, the lamps and the fire, none of them shaded. */
-vec3
-surfaceLight (int volumeIndex, int lampCount, vec3 worldPosition, vec3 normal, vec3 sky, vec3 fireCentre)
-{
-	EmBlast blast = emFrame.blasts[volumeIndex];
-	vec3 light = sky * EmPi * (0.5 + 0.5 * normal.y);
-
-	if ( emFrame.sunDirection.y < 0.0 )
-	{
-		light += emFrame.sunIlluminance.rgb * max(-dot(normal, emFrame.sunDirection.xyz), 0.0);
-	}
-
-	for ( int index = 0; index < lampCount; ++index )
-	{
-		vec3 toLamp;
-		vec3 received = emSmokeLampLight(emSmokeLamps[volumeIndex * EmMaxSmokeLamps + index], worldPosition, 0.0, toLamp);
-
-		light += received * max(dot(normal, toLamp), 0.0);
-	}
-
-	vec3 toFire = fireCentre - worldPosition;
-	float squared = dot(toFire, toFire);
-
-	light += blast.light.rgb * (max(dot(normal, toFire), 0.0) * inversesqrt(max(squared, 1.0e-6)) / (squared + 0.1 * blast.ball.z * blast.ball.z));
-
-	return light * (emFrame.ambient.y / EmPi);
 }
 
 void
@@ -333,7 +302,7 @@ main ()
 	{
 		/* The glow is given per metre, over the cells of a source. */
 		float volumeOfSource = 8.0 * halfExtents.x * halfExtents.y * halfExtents.z / float(EmFireCells * EmFireCells * EmFireCells);
-		float scale = combustionScale(volume) * volumeOfSource * FireShare;
+		float scale = combustionScale(volume) * volumeOfSource * EmSmokeFireShare;
 
 		for ( int index = 0; index < EmFireCells * EmFireCells * EmFireCells; ++index )
 		{
@@ -880,7 +849,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		auto lightSource = head;
 		lightSource += EMEN_LIGHT_FALLOFF_GLSL;
+		lightSource += SmokeScatteringGLSL;
 		lightSource += SmokeLampsGLSL;
+		lightSource += SmokeSurfaceLightGLSL;
 		lightSource += LightShaderMain;
 
 		m_lightPipeline = build("SmokeLightCS", lightSource);
@@ -931,6 +902,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	SmokeLightGrid::gatherLamps (const Volumes & volumes, std::span< const Companion > companions, const LampView & view) noexcept
 	{
 		m_explosions.clear();
+		m_marched.clear();
 
 		const auto count = std::min({volumes.boxes.size(), volumes.blasts.size(), volumes.ownLights.size(), static_cast< size_t >(MaxCombustionVolumes)});
 
@@ -939,6 +911,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			if ( volumes.blasts[index].ball[0] > 0.0F )
 			{
 				m_explosions.emplace_back(static_cast< uint32_t >(index));
+
+				if ( volumes.blasts[index].film[1] < 1.0F )
+				{
+					m_marched.emplace_back(static_cast< uint32_t >(index));
+				}
 			}
 		}
 
@@ -1029,9 +1006,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			commandBuffer.pipelineBarrier(Sync::ImageMemoryBarrier{*texture.image(), srcAccess, dstAccess, oldLayout, newLayout}, srcStage, dstStage);
 		};
 
-		if ( m_explosions.empty() )
+		if ( m_marched.empty() )
 		{
-			/* Flames alone: the shaders of the march name the grids, and read nothing in them. */
+			/* Flames and films alone: the shaders of the march name the grids, and read nothing in them. */
 			if ( !m_isReadable )
 			{
 				for ( const auto * const texture : {&m_light, &m_openings} )
@@ -1075,7 +1052,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			commandBuffer.pipelineBarrier(Sync::GlobalMemoryBarrier{VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT}, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 		};
 
-		const auto explosions = std::span{m_explosions.data(), m_explosions.size()};
+		const auto explosions = std::span{m_marched.data(), m_marched.size()};
 
 		for ( size_t first = 0; first < explosions.size(); first += BatchSize )
 		{

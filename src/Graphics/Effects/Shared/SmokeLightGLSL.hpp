@@ -54,6 +54,18 @@
 
 namespace EmEn::Graphics
 {
+	/** @brief How much of the light around the smoke sends back: what the grids of light and the films of the explosions share. */
+	inline constexpr std::string_view SmokeScatteringGLSL{R"GLSL(
+/* How much more light the smoke sends back than what one bounce gives: what is scattered again inside it. */
+const float EmSmokeGain = 2.8;
+const float EmSmokePhase = 0.07957747154594767;	/* 1 / (4 pi) */
+/* The share of its light a source of the fire keeps: against the light which leaves the explosion for good (BlastField::LightCurve), the
+ * sources and emSmokeOpening() give 1.0 to 1.8 times too much, at every distance and every age. */
+const float EmSmokeFireShare = 0.7;
+/* How much of the shade of its folds the smoke keeps: the grid of light already darkens its heart. */
+const float EmSmokeFoldShade = 0.75;
+)GLSL"};
+
 	/** @brief The lamps an explosion takes, the strongest ones on its smoke. ⚠️ Mirrored in SmokeLampsGLSL. */
 	constexpr uint32_t MaxSmokeLamps{10};
 
@@ -83,7 +95,7 @@ namespace EmEn::Graphics
 
 	/**
 	 * @brief Declares the lamps and `emSmokeLampLight()`.
-	 * @note It needs EMEN_SMOKE_LAMPS_BINDING, and emLightFalloff() (EMEN_LIGHT_FALLOFF_GLSL).
+	 * @note It needs SmokeScatteringGLSL, EMEN_SMOKE_LAMPS_BINDING, and emLightFalloff() (EMEN_LIGHT_FALLOFF_GLSL).
 	 */
 	inline constexpr std::string_view SmokeLampsGLSL{R"GLSL(
 /* ---- The lamps on the smoke (Graphics/Effects/Shared/SmokeLightGLSL.hpp) ---- */
@@ -105,10 +117,6 @@ layout(set = 0, binding = EMEN_SMOKE_LAMPS_BINDING, std140) uniform EmSmokeLamps
 	EmSmokeLamp emSmokeLamps[EmMaxSmokeVolumes * EmMaxSmokeLamps];
 };
 
-/* How much more light the smoke sends back than what one bounce gives: what is scattered again inside it. */
-const float EmSmokeGain = 2.8;
-const float EmSmokePhase = 0.07957747154594767;	/* 1 / (4 pi) */
-
 /* The illuminance a lamp gives at a point, on what faces it, with nothing in between. 'leastSquared' is the square of the distance under
  * which its light no longer grows. */
 vec3
@@ -123,6 +131,40 @@ emSmokeLampLight (EmSmokeLamp lamp, vec3 worldPosition, float leastSquared, out 
 	float beam = clamp(dot(lamp.beam.xyz, toLamp) + lamp.beam.w, 0.0, 1.0);
 
 	return lamp.intensity.rgb * (beam * emLightFalloff(distanceToLamp, lamp.intensity.w) * squared / (squared + max(lamp.position.w, leastSquared)));
+}
+)GLSL"};
+
+	/**
+	 * @brief Declares `surfaceLight()`.
+	 * @note It needs SmokeLampsGLSL, the frame block with its explosions, and EmPi.
+	 */
+	inline constexpr std::string_view SmokeSurfaceLightGLSL{R"GLSL(
+/* The light a surface sends back where a ray meets it: the sun, the sky, the lamps and the fire, none of them shaded. */
+vec3
+surfaceLight (int volumeIndex, int lampCount, vec3 worldPosition, vec3 normal, vec3 sky, vec3 fireCentre)
+{
+	EmBlast blast = emFrame.blasts[volumeIndex];
+	vec3 light = sky * EmPi * (0.5 + 0.5 * normal.y);
+
+	if ( emFrame.sunDirection.y < 0.0 )
+	{
+		light += emFrame.sunIlluminance.rgb * max(-dot(normal, emFrame.sunDirection.xyz), 0.0);
+	}
+
+	for ( int index = 0; index < lampCount; ++index )
+	{
+		vec3 toLamp;
+		vec3 received = emSmokeLampLight(emSmokeLamps[volumeIndex * EmMaxSmokeLamps + index], worldPosition, 0.0, toLamp);
+
+		light += received * max(dot(normal, toLamp), 0.0);
+	}
+
+	vec3 toFire = fireCentre - worldPosition;
+	float squared = dot(toFire, toFire);
+
+	light += blast.light.rgb * (max(dot(normal, toFire), 0.0) * inversesqrt(max(squared, 1.0e-6)) / (squared + 0.1 * blast.ball.z * blast.ball.z));
+
+	return light * (emFrame.ambient.y / EmPi);
 }
 )GLSL"};
 

@@ -279,8 +279,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::unique_ptr< Vulkan::ComputePipeline > m_mediumPipeline;
 			std::unique_ptr< Vulkan::ComputePipeline > m_firePipeline;
 			std::unique_ptr< Vulkan::ComputePipeline > m_lightPipeline;
-			/* The explosions of the frame, by index. RENDER THREAD. */
+			/* The explosions of the frame, by index, then those of them which are marched: the others are drawn by their film alone, which needs
+			 * lamps but no grid. RENDER THREAD. */
 			Base::StaticVector< uint32_t, MaxCombustionVolumes > m_explosions;
+			Base::StaticVector< uint32_t, MaxCombustionVolumes > m_marched;
 			/* The textures of the light were written once at least. */
 			bool m_isReadable{false};
 			/* Builds the pipelines. The last member: its destruction stops and waits for the job, which writes the others. */

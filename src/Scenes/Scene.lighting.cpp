@@ -373,6 +373,15 @@ namespace EmEn::Scenes
 	}
 
 	void
+	Scene::recordMediaAhead (const Vulkan::CommandBuffer & commandBuffer) const noexcept
+	{
+		if ( m_postProcessStack != nullptr && m_mediumVolumeSet.needsCombustion() )
+		{
+			m_postProcessStack->recordMediaAhead(commandBuffer, m_mediumVolumeSet);
+		}
+	}
+
+	void
 	Scene::syncSeaLight () noexcept
 	{
 		SeaLight seaLight{};

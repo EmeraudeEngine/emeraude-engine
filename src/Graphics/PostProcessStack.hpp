@@ -609,6 +609,14 @@ namespace EmEn::Graphics
 			void recordSmokeShadow (const Vulkan::CommandBuffer & commandBuffer) const noexcept;
 
 			/**
+			 * @brief Records what the occupant of the LocalMedia slot prepares ahead, before anything burns too [RENDER THREAD].
+			 * @pre Called before anything changes the occupants of the slots (syncSceneEffects()).
+			 * @param commandBuffer A reference to the frame's command buffer, outside any render pass.
+			 * @param volumes A reference to the media of the scene.
+			 */
+			void recordMediaAhead (const Vulkan::CommandBuffer & commandBuffer, const Scenes::MediumVolumeSet & volumes) const noexcept;
+
+			/**
 			 * @brief Returns the camera-materialized tone mapping effect, or nullptr.
 			 * @note For readers of its metered values (the overlay panel): RENDER THREAD only,
 			 * inside the frame scope — the instance is (de)materialized by syncCameraEffects()

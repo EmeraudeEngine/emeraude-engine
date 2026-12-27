@@ -944,6 +944,7 @@ namespace EmEn::Graphics
 			.lightStepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCloudsLightStepCountKey, DefaultGraphicsPPCloudsLightStepCount, MinGraphicsPPCloudsLightStepCount, MaxGraphicsPPCloudsLightStepCount),
 			.groundAlbedo = settings.getOrSetDefault< float >(GraphicsPPCloudsGroundAlbedoKey, DefaultGraphicsPPCloudsGroundAlbedo),
 			.combustionStepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCombustionStepCountKey, DefaultGraphicsPPCombustionStepCount, MinGraphicsPPCombustionStepCount, MaxGraphicsPPCombustionStepCount),
+			.combustionVolumeCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCombustionVolumeCountKey, DefaultGraphicsPPCombustionVolumeCount, MinGraphicsPPCombustionVolumeCount, MaxGraphicsPPCombustionVolumeCount),
 			.drawClouds = drawClouds,
 			.drawCombustion = drawCombustion,
 			.castSmokeShadows = settings.getOrSetDefault< bool >(GraphicsPPCombustionShadowsEnabledKey, DefaultGraphicsPPCombustionShadowsEnabled),
@@ -1164,6 +1165,16 @@ namespace EmEn::Graphics
 		if ( const auto effect = this->enabledEffect(EffectSlot::LocalMedia); effect != nullptr && effect->isCreated() )
 		{
 			effect->recordSmokeShadow(commandBuffer);
+		}
+	}
+
+	void
+	PostProcessStack::recordMediaAhead (const Vulkan::CommandBuffer & commandBuffer, const Scenes::MediumVolumeSet & volumes) const noexcept
+	{
+		/* NOTE: The selected one: while nothing burns, none is enabled. */
+		if ( const auto effect = this->selectedOccupant(EffectSlot::LocalMedia); effect != nullptr && effect->isCreated() )
+		{
+			effect->recordAhead(commandBuffer, volumes);
 		}
 	}
 

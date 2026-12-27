@@ -175,6 +175,22 @@ namespace EmEn::Scenes::Component
 			};
 		}
 
+		/** @brief Returns the part of its ramp the fire of a preset uses. */
+		[[nodiscard]]
+		BlastVolume::HeatRange
+		heatOf (const BlastVolume::Preset & preset) noexcept
+		{
+			if ( preset.ramp != nullptr )
+			{
+				return {};
+			}
+
+			return {
+				.coldest = EmissionRamp::heatFromTemperature(preset.emission.coldestTemperature),
+				.hottest = EmissionRamp::heatFromTemperature(preset.emission.hottestTemperature)
+			};
+		}
+
 		/** @brief Returns how long there is something to draw, in natural times: the last smoke, or the last ember. */
 		[[nodiscard]]
 		float
@@ -291,17 +307,38 @@ namespace EmEn::Scenes::Component
 	std::shared_ptr< const BlastField::LightCurve >
 	BlastVolume::lightCurveOf (const Preset & preset, const std::optional< Contact > & contact) noexcept
 	{
-		const auto isBlackBody = preset.ramp == nullptr;
+		const auto heat = heatOf(preset);
 
 		return std::make_shared< const BlastField::LightCurve >(
 			shapeOf(preset.look, contact, 0.0F),
 			BlastField::Glow{
 				.contrast = preset.emission.contrast,
-				.coldest = isBlackBody ? EmissionRamp::heatFromTemperature(preset.emission.coldestTemperature) : 0.0F,
-				.hottest = isBlackBody ? EmissionRamp::heatFromTemperature(preset.emission.hottestTemperature) : 1.0F
+				.coldest = heat.coldest,
+				.hottest = heat.hottest
 			},
 			rampOf(preset.ramp.get())
 		);
+	}
+
+	BlastVolume::RenderState
+	BlastVolume::previewOf (const Preset & preset) noexcept
+	{
+		return {
+			.shape = shapeOf(preset.look, Contact{}, 0.0F),
+			.smokeColor = preset.look.smokeColor,
+			.dustColor = preset.look.dustColor,
+			.ramp = preset.ramp,
+			.lightCurve = nullptr,
+			.heat = heatOf(preset),
+			.luminousPower = preset.emission.luminousPower,
+			.contrast = preset.emission.contrast,
+			.light = nullptr,
+			.sparks = preset.look.sparks,
+			.embers = preset.look.embers,
+			.ground = std::nullopt,
+			.start = std::chrono::nanoseconds{0},
+			.heldAge = std::nullopt
+		};
 	}
 
 	BlastVolume::BlastVolume (const std::string & componentName, const AbstractEntity & parentEntity) noexcept

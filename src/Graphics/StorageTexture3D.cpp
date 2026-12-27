@@ -49,10 +49,11 @@ namespace EmEn::Graphics
 {
 	using namespace Vulkan;
 
-	StorageTexture3D::StorageTexture3D (std::string name, VkExtent3D extent, VkFormat format) noexcept
+	StorageTexture3D::StorageTexture3D (std::string name, VkExtent3D extent, VkFormat format, VkImageUsageFlags moreUsage) noexcept
 		: m_name{std::move(name)},
 		m_extent{extent},
-		m_format{format}
+		m_format{format},
+		m_moreUsage{moreUsage}
 	{
 
 	}
@@ -70,7 +71,7 @@ namespace EmEn::Graphics
 			VK_IMAGE_TYPE_3D,
 			m_format,
 			m_extent,
-			VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+			VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | m_moreUsage,
 			0,
 			1,
 			1

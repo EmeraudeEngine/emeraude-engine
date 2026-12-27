@@ -58,6 +58,7 @@ namespace EmEn
 	namespace Scenes
 	{
 		class BindlessTextureSet;
+		class BlastPresetResource;
 		class Scene;
 
 		namespace Component
@@ -240,6 +241,14 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Announces the explosions of a preset: expectCombustion(), and the film of one on the ground is taken once the preset is loaded,
+			 * before the first explosion needs it [THREAD-SAFE] (Graphics::Effects::Atmosphere::BlastFilms).
+			 * @note The film of one in the air, or against a wall, is taken at its first explosion.
+			 * @param preset A reference to the preset resource smart pointer, loaded or not. A null one announces what burns alone.
+			 */
+			void expectBlast (const std::shared_ptr< const BlastPresetResource > & preset) noexcept;
+
+			/**
 			 * @brief Returns whether something burns in the scene, or was announced [THREAD-SAFE, lock-free].
 			 * @return bool
 			 */
@@ -267,6 +276,23 @@ namespace EmEn::Scenes
 				}
 			}
 
+			/**
+			 * @brief Calls a function on every announced preset, loaded or not, under the set mutex.
+			 * @tparam function_t The type of the callable, `void (const BlastPresetResource &)`.
+			 * @param function The callable.
+			 */
+			template< typename function_t >
+			void
+			forEachExpectedBlast (const function_t & function) const noexcept requires (std::is_invocable_v< const function_t &, const BlastPresetResource & >)
+			{
+				const Base::MutexLock lock{m_access};
+
+				for ( const auto & preset : m_expectedBlasts )
+				{
+					function(*preset);
+				}
+			}
+
 		private:
 
 			/**
@@ -276,6 +302,8 @@ namespace EmEn::Scenes
 
 			mutable Base::Mutex m_access;
 			std::vector< std::shared_ptr< Component::AbstractMediumVolume > > m_volumes EMEN_GUARDED_BY(m_access);
+			/* The presets which were announced, each one once. */
+			std::vector< std::shared_ptr< const BlastPresetResource > > m_expectedBlasts EMEN_GUARDED_BY(m_access);
 			std::atomic< size_t > m_count{0};
 			std::atomic< size_t > m_cloudCount{0};
 			std::atomic< size_t > m_combustionCount{0};

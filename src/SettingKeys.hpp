@@ -1274,6 +1274,17 @@ namespace EmEn
 			constexpr auto DefaultGraphicsPPCombustionStepCount{192U};
 			constexpr auto MinGraphicsPPCombustionStepCount{1U}; /* Inclusive: outside the range the default applies, with a warning. */
 			constexpr auto MaxGraphicsPPCombustionStepCount{512U};
+			/* How many explosions are marched as volumes at once, the ones which take the most room on screen: the others are drawn by the film the
+			 * engine took of them (Graphics::Effects::Atmosphere::BlastFilms, Dec 2026), about 7 MiB of GPU memory each. At MaxGraphicsPPCombustionVolumeCount
+			 * every explosion is a volume, and none is filmed. Read when the pass joins the chain. */
+			constexpr auto GraphicsPPCombustionVolumeCountKey{"Core/Graphics/PostProcessing/Combustion/VolumeCount"};
+			#ifdef EMERAUDE_RENDERING_HIGH_QUALITY_DEFAULTS
+				constexpr auto DefaultGraphicsPPCombustionVolumeCount{4U};
+			#else
+				constexpr auto DefaultGraphicsPPCombustionVolumeCount{2U};
+			#endif
+			constexpr auto MinGraphicsPPCombustionVolumeCount{0U}; /* Inclusive: outside the range the default applies, with a warning. */
+			constexpr auto MaxGraphicsPPCombustionVolumeCount{32U};
 			/* The shadow of the smoke of the explosions on the ground and on the walls, from the sun and from the lamps
 			 * (Graphics::Effects::Atmosphere::SmokeShadowGrid, Dec 2026). It costs while an explosion smokes, nothing otherwise. Read when the pass
 			 * joins the chain. */

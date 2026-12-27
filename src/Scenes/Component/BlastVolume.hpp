@@ -228,6 +228,16 @@ namespace EmEn::Scenes::Component
 			};
 
 			/**
+			 * @brief Returns what the render thread would read of an explosion of a preset on a flat ground: its shape, its colours and its glow.
+			 * @note Neither its light nor when it starts: it is not one of a scene.
+			 * @pre The ramp of the preset, if any, is loaded.
+			 * @param preset A reference to the preset.
+			 * @return RenderState
+			 */
+			[[nodiscard]]
+			static RenderState previewOf (const Preset & preset) noexcept;
+
+			/**
 			 * @brief Builds an explosion and its companion light on an entity: the usual way.
 			 * @note The entity stands where the charge goes off. The nearest wide surface within one radius of it (Scene::surfaceNear()) is the
 			 * one the explosion bursts against, and the entity is moved off it, to the centre of the ball. Without such a surface, or with a

@@ -50,8 +50,11 @@
 
 namespace EmEn::Graphics
 {
+	/** @brief The optical depth of one radius of the dust of an explosion, at full density. */
+	constexpr float BlastDustOpticalThickness{4.2F};
+
 	/**
-	 * @brief The state of an explosion as the shaders read it (std140: nine vec4). All zero for a flame.
+	 * @brief The state of an explosion as the shaders read it (std140: eleven vec4). All zero for a flame.
 	 * @note ⚠️ The GLSL twin is `EmBlast`, below: one file, one layout.
 	 */
 	struct EMEN_API BlastBlock
@@ -63,7 +66,7 @@ namespace EmEn::Graphics
 		std::array< float, 4 > centre{};
 		/** @brief xyz = centre of the box. */
 		std::array< float, 4 > middle{};
-		/** @brief xyz = unit normal of the surface. */
+		/** @brief xyz = unit normal of the surface, w = how far the middle of its card stands over what it turns around, in metres (BlastCardGLSL.hpp). */
 		std::array< float, 4 > normal{};
 		/** @brief x = roll, y = stem, z = drift, w = erosion. */
 		std::array< float, 4 > motion{};
@@ -71,13 +74,19 @@ namespace EmEn::Graphics
 		std::array< float, 4 > fire{};
 		/** @brief x = ring radius, y = ring width, z = dust, w = the extinction of the dust at full density (1/m). */
 		std::array< float, 4 > ring{};
-		/** @brief rgb = the colour of the dust. */
+		/** @brief rgb = the colour of the dust, w = how much of its card is shown (0: no film). */
 		std::array< float, 4 > dustColor{};
 		/** @brief rgb = the luminous intensity of the fire, in the exposed unit of the scene colour × m². */
 		std::array< float, 4 > light{};
+		/** @brief The film which stands for it (Atmosphere::BlastFilms): x = where its image stands in the depth of the textures, y = the share of
+		 * the explosion it draws, the rest is marched (0: no film, 1: a film alone), z = the emission of the whole explosion × metres per unit,
+		 * w = half the height of its card, in metres. */
+		std::array< float, 4 > film{};
+		/** @brief xyz = what its card turns around, in the world, w = half its width, in metres; below 0, the film is turned round. */
+		std::array< float, 4 > card{};
 	};
 
-	static_assert(sizeof(BlastBlock) == 144, "BlastBlock must be nine vec4 to match the GLSL std140 struct !");
+	static_assert(sizeof(BlastBlock) == 176, "BlastBlock must be eleven vec4 to match the GLSL std140 struct !");
 }
 
 /**
@@ -91,12 +100,14 @@ struct EmBlast
 	vec4 ball;		/* x = radius (0: a flame), y = contact with the surface, z = metres per unit, w = depth behind the surface. */
 	vec4 centre;	/* xyz = centre of the ball, w = seed. */
 	vec4 middle;	/* xyz = centre of the box. */
-	vec4 normal;	/* xyz = unit normal of the surface. */
+	vec4 normal;	/* xyz = unit normal of the surface, w = how far the middle of its card stands over what it turns around. */
 	vec4 motion;	/* x = roll, y = stem, z = drift, w = erosion. */
 	vec4 fire;		/* x = heat, y = jets, z = jet count, w = streaks. */
 	vec4 ring;		/* x = radius, y = width, z = dust, w = extinction of the dust (1/m). */
-	vec4 dustColor;	/* rgb. */
+	vec4 dustColor;	/* rgb, w = how much of its card is shown. */
 	vec4 light;		/* rgb = luminous intensity of the fire, exposed. */
+	vec4 film;		/* x = place of the image in the films, y = share of the explosion the film draws, z = emission x metres per unit, w = half height of the card. */
+	vec4 card;		/* xyz = what the card turns around, w = its half width; below 0, the film is turned round. */
 };
 
 struct EmBlastSample

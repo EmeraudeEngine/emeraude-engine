@@ -48,6 +48,8 @@
 #include "Graphics/IndirectPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/Effects/Atmosphere/BlastFilms.hpp"
+#include "Graphics/Effects/Atmosphere/BlastLevels.hpp"
 #include "Graphics/Effects/Atmosphere/SmokeLightGrid.hpp"
 #include "Graphics/Effects/Atmosphere/SmokeShadowGrid.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp" // IWYU pragma: keep (sizeof(BlastBlock): the complete type)
@@ -198,6 +200,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				float groundAlbedo{0.2F};
 				/** @brief View-ray steps across the width of a flame. */
 				uint32_t combustionStepCount{192};
+				/** @brief How many explosions are marched at once, the largest ones on screen: their film stands for the others (BlastLevels).
+				 * MaxCombustions: every one, and none is filmed. */
+				uint32_t combustionVolumeCount{4};
 				/** @brief A near flame, whose folds span many pixels, marches one pixel out of this many both ways, at most; 1 = never
 				 * less than every pixel. The frame chooses, from the size of the flames on screen. */
 				uint32_t greatestCombustionReduction{4};
@@ -232,7 +237,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				 * frame's IBL group in the bindless table as the bits of a uint (BindlessTextureManager::iblSlotBase()). */
 				std::array< float, 4 > ambient{};
 				/** @brief x = 1 when the media are written apart, for the fog to lay them (IndirectPostProcessEffect::MediaLayer), y = where a
-				 * pixel stands which holds sparks alone, in metres. */
+				 * pixel stands which holds sparks alone, in metres, z = 1 when a film stands for some of the explosions, wholly or partly. */
 				std::array< float, 4 > layer{};
 				/** @brief The clouds, then what burns from MaxClouds on. */
 				std::array< MediumVolumeBlock, MaxMediumVolumes > volumes{};
@@ -248,7 +253,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				std::array< BlastBlock, MaxCombustions > blasts{};
 			};
 
-			static_assert(sizeof(FrameBlock) == (2 * 64) + (8 * 16) + (MaxMediumVolumes * 112) + (MaxCombustions * 144), "FrameBlock must match the GLSL std140 block !");
+			static_assert(sizeof(FrameBlock) == (2 * 64) + (8 * 16) + (MaxMediumVolumes * 112) + (MaxCombustions * 176), "FrameBlock must match the GLSL std140 block !");
 			static_assert(sizeof(FrameBlock) <= 16384, "FrameBlock must fit the uniform range every device gives !");
 
 			/** @brief Why the clouds of a frame were drawn or not — the census the pass traces. */
@@ -300,7 +305,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			VolumetricMedia (Renderer & renderer) noexcept
 				: IndirectPostProcessEffect{renderer},
 				m_smokeLight{renderer},
-				m_smokeShadow{renderer}
+				m_smokeShadow{renderer},
+				m_blastFilms{renderer}
 			{
 
 			}
@@ -316,7 +322,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				: IndirectPostProcessEffect{renderer},
 				m_parameters{parameters},
 				m_smokeLight{renderer},
-				m_smokeShadow{renderer}
+				m_smokeShadow{renderer},
+				m_blastFilms{renderer}
 			{
 
 			}
@@ -398,6 +405,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::recordSmokeShadow() */
 			void recordSmokeShadow (const Vulkan::CommandBuffer & commandBuffer) noexcept override;
 
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::recordAhead()
+			 * @note One image of a film (BlastFilms), when there is one to take.
+			 */
+			void recordAhead (const Vulkan::CommandBuffer & commandBuffer, const Scenes::MediumVolumeSet & volumes) noexcept override;
+
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresMediumVolumes() */
 			[[nodiscard]]
 			bool
@@ -467,6 +480,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				uint32_t reduced{0};
 				/** @brief The reduction of that pass: one pixel out of this many, both ways. */
 				uint32_t reduction{1};
+				/** @brief The explosions their film stands for, wholly or partly. */
+				uint32_t filmed{0};
 				/** @brief More were in view than the quota holds: the farthest are not drawn. */
 				bool overflow{false};
 			};
@@ -636,6 +651,22 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			CombustionCensus gatherCombustion (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection, const CombustionBlocks & blocks) noexcept;
 
 			/**
+			 * @brief Chooses which explosions of a frame are marched, and which ones their film stands for: @ref m_blastLevels.
+			 * @note [RENDER THREAD] It asks for the film of every one of them: it is there when it is needed.
+			 * @param volumes A reference to the scene's media.
+			 * @param view A reference to what the frame gives.
+			 * @param selection A reference to what the frame sees.
+			 */
+			void chooseBlastLevels (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection) noexcept;
+
+			/**
+			 * @brief Writes the films of the explosions into the set of a pass which draws their cards.
+			 * @param descriptorSet A reference to the set.
+			 * @param firstBinding The first of the BlastFilms::SamplerCount bindings.
+			 */
+			void writeFilms (const Vulkan::DescriptorSet & descriptorSet, uint32_t firstBinding) const noexcept;
+
+			/**
 			 * @brief Traces which clouds are drawn and why the others are not, when it changes.
 			 * @param clouds A reference to the scene's clouds.
 			 * @param census A reference to the census of the frame.
@@ -784,6 +815,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			SmokeLightGrid m_smokeLight;
 			/* The smoke as the lit surfaces read it. Its textures are null when the settings want no shadow. */
 			SmokeShadowGrid m_smokeShadow;
+			/* The light version of the explosions, and which of them it stands for. Nothing is filmed when the settings want volumes alone, or when
+			 * it could not be created: the explosions are then volumes. RENDER THREAD. */
+			BlastFilms m_blastFilms;
+			BlastLevels m_blastLevels;
+			std::vector< BlastLevels::Candidate > m_blastCandidates;
 			/* The lights the volumes of the scene give, in view or not. RENDER THREAD. */
 			std::vector< SmokeLightGrid::Companion > m_companions;
 			/* The last census traced: ready, without a shape slot, shape not on the GPU, degenerate. */

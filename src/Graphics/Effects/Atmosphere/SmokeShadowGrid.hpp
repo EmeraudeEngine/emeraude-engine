@@ -110,7 +110,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				std::array< std::array< float, 4 >, 3 > viewToWorld{};
 			};
 
-			static_assert(sizeof(Casters) == (MaxCasters * (112 + 144 + 16)) + 48, "Casters must match the GLSL std140 block !");
+			static_assert(sizeof(Casters) == (MaxCasters * (112 + 176 + 16)) + 48, "Casters must match the GLSL std140 block !");
 			static_assert(sizeof(Casters) <= 16384, "Casters must fit the uniform range every device gives !");
 
 			/** @brief The noise of the flames: the smoke is written with it. */

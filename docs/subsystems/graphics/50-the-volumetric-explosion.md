@@ -4,7 +4,8 @@
 > [`49-the-volumetric-flame.md`](49-the-volumetric-flame.md) holds the march, the reduced pass and the lumens; this file holds what an
 > explosion adds. Its sparks: [`51-the-sparks-of-an-explosion.md`](51-the-sparks-of-an-explosion.md). The light its smoke receives:
 > [`52-the-lit-smoke-of-an-explosion.md`](52-the-lit-smoke-of-an-explosion.md). Its image in the reflections:
-> [`53-fire-and-explosions-in-the-reflections.md`](53-fire-and-explosions-in-the-reflections.md).
+> [`53-fire-and-explosions-in-the-reflections.md`](53-fire-and-explosions-in-the-reflections.md). Its light version, for the ones which are small on
+> screen or too many: [`55-the-films-of-the-explosions.md`](55-the-films-of-the-explosions.md).
 
 An explosion is a closed form of its AGE: nothing is simulated, nothing is remembered. It is drawn at the age of the frame, at any
 frame rate, can be held, replayed, or started again with another shape. It costs a component and one entry of a block.
@@ -16,7 +17,7 @@ frame rate, can be held, replayed, or started again with another shape. It costs
 | The file | `Scenes::BlastPresetResource`, data store `BlastPresets` | a named explosion, edited without a build |
 | The march | `Effects::Atmosphere::VolumetricMedia` | the one of the flames: both share a quota of 32 and add up where they overlap |
 | Placing one | `BlastVolume::build(entity, name, preset, firing)`, `Toolkit::generateBlast(name, preset, firing)` | the volume and its point light |
-| Getting ready | `Scene::expectCombustion()` | the shaders are built on the thread pool while the scene loads. ⚠️ In a scene which announced nothing, they are asked for by the first `detonate`: no frame freezes, but the explosion is not drawn until they are there (§ *The first explosion*) |
+| Getting ready | `Scene::expectCombustion()`, or `Scene::expectBlast(preset)`, which has its film taken too (doc [55](55-the-films-of-the-explosions.md)) | the shaders are built on the thread pool while the scene loads. ⚠️ In a scene which announced nothing, they are asked for by the first `detonate`: no frame freezes, but the explosion is not drawn until they are there (§ *The first explosion*) |
 | Console, MCP | `BlastVolume.*` (`detonate`, `getState`, `setLook`, `hold`, `repeat`…) | live |
 
 ## What can be changed

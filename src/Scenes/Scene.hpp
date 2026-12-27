@@ -200,6 +200,7 @@ namespace EmEn::Scenes::Component
 namespace EmEn::Scenes
 {
 	class AbstractNodeController;
+	class BlastPresetResource;
 	class LocatableInterface;
 
 	template< typename element_t, bool enable_volume >
@@ -907,6 +908,16 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Announces the explosions of a preset [THREAD-SAFE]: expectCombustion(), and their film on the ground is taken ahead (MediumVolumeSet::expectBlast()).
+			 * @param preset A reference to the preset resource smart pointer, loaded or not.
+			 */
+			void
+			expectBlast (const std::shared_ptr< const BlastPresetResource > & preset) noexcept
+			{
+				m_mediumVolumeSet.expectBlast(preset);
+			}
+
+			/**
 			 * @brief Records this frame's clouds' shadow map for the main sun [RENDER THREAD].
 			 * @note Called by the Renderer BEFORE the scene pass, outside any render pass: the lit
 			 * materials sample the map in the same frame. A scene without clouds pays one test.
@@ -922,6 +933,13 @@ namespace EmEn::Scenes
 			 * @param commandBuffer A reference to the frame's command buffer, outside any render pass.
 			 */
 			void recordSmokeShadow (const Vulkan::CommandBuffer & commandBuffer) const noexcept;
+
+			/**
+			 * @brief Records what the pass of the media prepares ahead, before anything burns too [RENDER THREAD].
+			 * @pre Before the post-process stack changes its effects for this frame.
+			 * @param commandBuffer A reference to the frame's command buffer, outside any render pass.
+			 */
+			void recordMediaAhead (const Vulkan::CommandBuffer & commandBuffer) const noexcept;
 
 			/**
 			 * @brief Returns the smoke which stands between the surfaces and the lights on this frame [RENDER THREAD].

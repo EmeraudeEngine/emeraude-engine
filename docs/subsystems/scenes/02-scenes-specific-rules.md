@@ -166,7 +166,7 @@ cameras the toolkit builds). The orthographic near stays `min(0, near)` (the box
 > `build()` finds the surface it bursts against by itself (`Scene::surfaceNear()`, doc 27: the ground, a wall, a slope, a ceiling), and moves the
 > entity off it, to the centre of the ball; the orientation of the entity changes nothing. Against a wall or in the air it also finds the ground under
 > it, for its sparks (`Scene::castRay()`; graphics doc 51). ⚠️ Before a
-> fight call `Scene::expectCombustion()`, and build from a LOADED `BlastPresetResource`: else the first explosion pays for its pass and
+> fight call `Scene::expectBlast()` with each preset (`Scene::expectCombustion()` for a flame), and build from a LOADED `BlastPresetResource`: else the first explosion pays for its pass and
 > for its light (about 25 ms) in the middle of the action. Announced by `BlastVolumeCreated` / `BlastVolumeDestroyed`. Graphics doc 50.
 >
 > **The clouds' shadow (stage 2 lot 1, 2026-09-24)** is split between the set and the sun. The

@@ -20,7 +20,7 @@
 	the same session; a new measurement replaces MEASURES with its date. Code references are SYMBOLS (file +
 	function), never line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
 	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day. The multi-draw indirect per-draw buffers
-	removed from the storage family on 2026-12-16 (uncommitted when written).
+	removed from the storage family on 2026-12-16; the films of the explosions on 2026-12-27 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/gpu-memory.md).
 -->
@@ -304,7 +304,7 @@
 		<p class="muted">Where the GPU memory goes, and where it moves. Every allocation names its family (what it is for)
 			and the device counts it: created, destroyed, uploaded, written by the CPU. The figures are MEASURED with that
 			ledger, not estimated. Pick a family, a moment or a step: its details open beside it. Written from the code on
-			2026-12-01 (multi-draw indirect updated on 2026-12-16); references are symbols, search them.</p>
+			2026-12-01 (multi-draw indirect updated on 2026-12-16, the films of the explosions on 2026-12-27); references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -488,9 +488,9 @@ const MOMENTS = [
 		families: ["FrameTarget", "EffectTarget", "ShadowMap"],
 		code: [["src/Graphics/SceneRenderTarget.cpp", "SceneRenderTarget::createImages()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::createAll()"], ["src/Graphics/GrabPass.cpp", "GrabPass::create()"]] },
 	{ id: "load", kind: "scene", l: "A scene loads", when: "while the scene loads (loader threads)",
-		s: "Every resource the scene uses: textures and geometry are created then filled through staging buffers (the CPU writes the staging buffer, the GPU copies it). The ray-tracing lane builds one bottom-level structure per geometry. The probes and the lighting look-up tables are created.",
-		families: ["Texture", "Geometry", "Staging", "RayTracing", "Probe", "Uniform", "Storage"],
-		code: [["src/Graphics/TextureResource/Texture2D.cpp", "Texture2D::createTexture()"], ["src/Graphics/Geometry/IndexedVertexResource.hpp", "createVideoMemoryBuffers()"], ["src/Vulkan/AccelerationStructureBuilder.cpp", "AccelerationStructureBuilder::buildBLAS()"], ["src/Graphics/IrradianceProbeVolume.cpp", "IrradianceProbeVolume::createResources()"]] },
+		s: "Every resource the scene uses: textures and geometry are created then filled through staging buffers (the CPU writes the staging buffer, the GPU copies it). The ray-tracing lane builds one bottom-level structure per geometry. The probes and the lighting look-up tables are created. A scene which announces explosions gets their light version: 6.75 MiB for each look, eight looks at most, among the effects' own images.",
+		families: ["Texture", "Geometry", "Staging", "RayTracing", "Probe", "Uniform", "Storage", "EffectTarget"],
+		code: [["src/Graphics/TextureResource/Texture2D.cpp", "Texture2D::createTexture()"], ["src/Graphics/Geometry/IndexedVertexResource.hpp", "createVideoMemoryBuffers()"], ["src/Vulkan/AccelerationStructureBuilder.cpp", "AccelerationStructureBuilder::buildBLAS()"], ["src/Graphics/IrradianceProbeVolume.cpp", "IrradianceProbeVolume::createResources()"], ["src/Graphics/Effects/Atmosphere/BlastFilms.cpp", "BlastFilms::createTextures"]] },
 	{ id: "afterload", kind: "scene", l: "The staging is released", when: "the frames after the uploads",
 		s: "An idle staging buffer larger than 16 MiB is released at the first frame after its fence; any other after 5 s without use. After a load, the Staging family holds nothing.",
 		families: ["Staging"], code: [["src/Vulkan/TransferManager.cpp", "TransferManager::releaseIdleStagingBuffers()"]] },

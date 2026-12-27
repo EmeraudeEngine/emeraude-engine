@@ -257,6 +257,24 @@ namespace EmEn::Scenes
 	}
 
 	void
+	MediumVolumeSet::expectBlast (const std::shared_ptr< const BlastPresetResource > & preset) noexcept
+	{
+		this->expectCombustion();
+
+		if ( preset == nullptr )
+		{
+			return;
+		}
+
+		const Base::MutexLock lock{m_access};
+
+		if ( std::ranges::find(m_expectedBlasts, preset) == m_expectedBlasts.end() )
+		{
+			m_expectedBlasts.emplace_back(preset);
+		}
+	}
+
+	void
 	MediumVolumeSet::clear () noexcept
 	{
 		std::vector< std::shared_ptr< Component::AbstractMediumVolume > > volumes;

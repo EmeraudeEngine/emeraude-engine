@@ -835,6 +835,19 @@ namespace EmEn::Graphics
 
 			}
 
+			/**
+			 * @brief Records what is prepared ahead of the media to come, outside any render pass, at the head of every frame, whether the effect
+			 * takes part in it or not: before anything burns, then while it does [RENDER THREAD].
+			 * @param commandBuffer A reference to the command buffer.
+			 * @param volumes A reference to the media of the scene, with those which were announced.
+			 */
+			virtual
+			void
+			recordAhead ([[maybe_unused]] const Vulkan::CommandBuffer & commandBuffer, [[maybe_unused]] const Scenes::MediumVolumeSet & volumes) noexcept
+			{
+
+			}
+
 			/* ---- Cloud transmittance protocol (Sep 2026) ----
 			 * A PRODUCER/CONSUMER pairing between slots, wired once per frame by
 			 * `PostProcessStack::syncSlotPairings()`, the shape of the occlusion lane above.

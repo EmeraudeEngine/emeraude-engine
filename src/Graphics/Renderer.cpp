@@ -2306,6 +2306,7 @@ namespace EmEn::Graphics
 		if ( scene != nullptr )
 		{
 			scene->recordSmokeShadow(*commandBuffer);
+			scene->recordMediaAhead(*commandBuffer);
 		}
 
 		/* Lazy creation/destruction of the internal scene target based on post-processor state.
