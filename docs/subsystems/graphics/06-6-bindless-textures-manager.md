@@ -61,8 +61,12 @@ The `BindlessTexturesManager` provides a global descriptor set with arrays of te
 > layout including the bindless set was rejected. Without the validation layers it did not error — it
 > was silently undefined behaviour.
 >
-> **Reduced profile** on Apple GPUs: **1D[32] 2D[768] 3D[32] Cube[128] CubeArray[32]**, announced by
-> a `TraceWarning` at startup. A headroom is withheld from the budget because the update-after-bind
+> **Reduced profile** on Apple GPUs (an M6, 1212 descriptors): **1D[32] 2D[924] 3D[64] Cube[128] CubeArray[32]**, announced by
+> a `TraceWarning` at startup. The 3D array held 32 until 2026-12-27: the 32 clouds of a full scene took them all, and the two
+> textures of the smoke's shadow, or some of the clouds, found no place (owner's choice: 32 more, taken from the 2D array). Proven on an M6: `terrain`, three launches, 32 clouds of 32, no `[Error]`, and an explosion
+> which shades the ground (run `2026-12-27-apple-m6-live-dust-and-lit-smoke`). The minimal profile (3D[4]) stays too small for such a scene: the log says which clouds find no place.
+> ⚠️ A new system which files a 3D texture counts itself there: the `static_assert` of `Scene::prepareSmokeShadow()` holds the
+> clouds and the smoke alone. To see that profile on a desktop GPU, give `applyBudget()` 1212 in place of the device's budget for one build. A headroom is withheld from the budget because the update-after-bind
 > VUIDs sum **every** set of a pipeline layout, including non-UAB ones such as the SSR/RTGI inputs.
 >
 > **Rules:**

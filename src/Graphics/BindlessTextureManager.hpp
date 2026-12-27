@@ -136,10 +136,12 @@ namespace EmEn::Graphics
 
 			/** @brief Capacities used when the device budget cannot host the desired ones.
 			 * @note The four secondary arrays take a fixed floor and the 2D array — by far the most
-			 * used — absorbs whatever the budget leaves. On Apple/MoltenVK (budget 1024 samplers)
-			 * this yields 32/768/32/128/32. */
+			 * used — absorbs whatever the budget leaves. On an Apple M6 (MoltenVK, 1212 descriptors)
+			 * this yields 32/924/64/128/32.
+			 * @note The 3D array holds every cloud of a scene (Graphics::MaxCloudVolumes), the two textures
+			 * of the smoke's shadow, and what the scene brings of its own: Scenes::Scene checks it at compile time. */
 			static constexpr uint32_t ReducedMaxTextures1D = 32;
-			static constexpr uint32_t ReducedMaxTextures3D = 32;
+			static constexpr uint32_t ReducedMaxTextures3D = 64;
 			static constexpr uint32_t ReducedMaxTexturesCube = 128;
 			static constexpr uint32_t ReducedMaxTexturesCubeArray = 32;
 

@@ -276,12 +276,12 @@ layers it was silently undefined behaviour.
 **Solution:** `BindlessTextureManager::computeCapacities()` sizes the arrays from
 `propertiesVK12()` at initialization, withholding a headroom for the other sets of a pipeline
 layout. Desktop keeps 256/4096/256/256/64; Apple GPUs get a reduced profile
-(**1D[32] 2D[768] 3D[32] Cube[128] CubeArray[32]**) announced by a `TraceWarning`. The generated
+(1D[32] 2D[768] 3D[32] Cube[128] CubeArray[32] then; the figures of today: graphics doc 06-6) announced by a `TraceWarning`. The generated
 GLSL declares unbounded arrays, so no shader change was needed. `Scene`'s constructor pushes the
 same capacities into its `Scenes::BindlessTextureSet`, so it never hands out a slot the table
 cannot hold.
 
-**Known limitation:** 768 2D textures per scene on Apple hardware. Lifting it means splitting the
+**Known limitation:** the 2D textures per scene on Apple hardware (768 then, 924 on an M6 since 2026-12-27). Lifting it means splitting the
 arrays into `SAMPLED_IMAGE` + a small `SAMPLER` array (Metal allows ~1M sampled images). That
 refactor was attempted and **reverted**: it is the right design, but it lands on MoltenVK's
 bindless-sampler path, which has form here (see the MoltenVK < 1.4 entry above), and it could not

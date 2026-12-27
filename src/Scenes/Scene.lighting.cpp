@@ -43,8 +43,10 @@
 /* Local inclusions. */
 #include "BaseUtility.hpp"
 #include "BlobTrait.hpp"
+#include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/CelestialBody.hpp"
 #include "Graphics/Compute/IBLBaker.hpp"
+#include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/IBLTexture.hpp"
 #include "Graphics/PostProcessStack.hpp"
@@ -347,6 +349,9 @@ namespace EmEn::Scenes
 
 			if ( source.density != nullptr && source.boxes != nullptr )
 			{
+				/* The clouds of a full scene must never take the place of these two, nor the reverse. */
+				static_assert(Graphics::BindlessTextureManager::ReducedMaxTextures3D >= Graphics::MaxCloudVolumes + 2, "The reduced bindless 3D array must hold every cloud and the shadow of the smoke.");
+
 				m_smokeShadow.densitySlot = m_bindlessTextureSet.registerTexture3D(source.density);
 				m_smokeShadow.boxesSlot = m_bindlessTextureSet.registerTexture3D(source.boxes);
 
