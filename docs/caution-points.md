@@ -3528,6 +3528,20 @@ cached for the pass" is the program cache's GENERATION recorded with the target 
 resize): a renderable whose cache is cleared must bump it — `clearProgramCache()` / `clearAllProgramCaches()` do; a new
 removal path must too, or its instances draw with nothing.
 
+### ⚠️ Shader code a pixel never runs slows it down, and a line between two samples of a noise loses what it holds — 2026-12-27
+
+- **Symptom 1**: four volumetric explosions, `VolumetricMediaEffect/full` from 0.7 to 2.2 ms, with no film in view, once the code which draws the films stood behind an `if` of the same fragment shader. The branch
+  was never taken. **Mechanism**, deduced and not read in a compiler's output: one program holds the registers and the instructions of its worst path for every pixel. Measured by taking the call out: the time came back.
+  **Rule**: a long march is called from ONE place of a shader (each call is a copy), and what few pixels need goes to a pass of its own, at a reduced resolution when its picture allows it. Time the pass with the new
+  code present and never reached, not only with it at work.
+- **Symptom 2**: the ring of dust of an explosion lost up to 40 % of its light once its march was pre-integrated (the noise taken as a line between two points). **Mechanism**: a density cut out of a noise by a threshold
+  is mostly peaks thinner than the step; a line between two samples cuts them, a mean of the two densities does not. No grain was left, which looked like progress: the mean light against a reference said otherwise.
+  **Rule**: after a change of sampling, compare the MEAN with the reference before the grain.
+- **Symptom 3**, met on the way and never published: bright green, magenta and red pixels along the lamp posts and the trees before a marched explosion, 0 `VUID-`, nothing in the log. **Mechanism**: a GLSL function
+  with an `out` parameter returned `false` without writing it; the parameter is copied out all the same, undefined, and the caller drew it. Until then the caller had overwritten it. **Rule**: an `out` parameter is
+  written first, before any return. The validation layer does not see it; counting the pixels of a colour the scene cannot hold does.
+- Graphics doc 55, § The dust, marched, and § Where they are drawn.
+
 ### A surface geometry (FFT ocean, CDLOD terrain) must RETIRE its GPU objects, never free them — fixed 2026-09-30
 
 > [!CAUTION]

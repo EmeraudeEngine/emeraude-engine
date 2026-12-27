@@ -171,6 +171,7 @@
 #include "Graphics/Effects/Resolve/TAA.hpp"
 #include "Graphics/Effects/Shared/AtmosphereGLSL.hpp"
 #include "Graphics/Effects/Shared/BlastCardGLSL.hpp"
+#include "Graphics/Effects/Shared/BlastDustGLSL.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
 #include "Graphics/Effects/Shared/DeferredGeometryGLSL.hpp"

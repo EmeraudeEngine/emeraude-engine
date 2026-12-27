@@ -33,7 +33,7 @@
  *
  * The card stands on the ground under the explosion, or turns around the centre of its ball in the air. Its film is taken from five degrees
  * above the horizon: the card stays upright while the eye does not go over an eighth of a turn from there, then leans with it, so that it is
- * never seen edge-on.
+ * never seen edge-on. The dust along the surface is not in the film: BlastDustGLSL.hpp.
  */
 
 /* STL inclusions. */
@@ -44,7 +44,7 @@ namespace EmEn::Graphics
 	/**
 	 * @brief Declares `emWithCards()`: what was marched along a ray, with the cards it crosses.
 	 * @note It needs the frame block, `EmSheet`, `sunOnSmoke()`, `emMarchStart`, `MaxMediumLight`, `lightAround()`, SmokeLampsGLSL,
-	 * SmokeSurfaceLightGLSL, EMEN_FILM_LIGHT_BINDING and EMEN_FILM_ANSWER_BINDING.
+	 * SmokeSurfaceLightGLSL, BlastDustGLSL, EMEN_FILM_LIGHT_BINDING and EMEN_FILM_ANSWER_BINDING.
 	 */
 	inline constexpr std::string_view BlastCardGLSL{R"GLSL(
 /* ---- The explosions their film stands for (Graphics/Effects/Atmosphere/BlastFilms.hpp) ---- */
@@ -67,8 +67,10 @@ const float EmCardEdge = 0.08;
 const float EmCardSpread = 0.35;
 const float EmCardDepthTexels = 2.5;
 const int EmCardShadowTaps = 8;
-/* The sheets of a ray: the two marches, then the cards; past it the farthest one gives way. */
-const int EmMaxSheets = 10;
+/* How far before its card an explosion comes at its foot, over the half width of the card. */
+const float EmCardFoot = 0.4;
+/* The sheets of a ray: the march, then the cards; past it the farthest one gives way. */
+const int EmMaxSheets = 9;
 
 /* What is sent back of a light which comes along a direction, given on the axes of the film: each axis takes its share of it. */
 float
@@ -123,6 +125,24 @@ emBlastCard (int index, vec3 origin, vec3 direction, float sceneDistance, EmArou
 	vec3 onCard = origin + direction * t - middle;
 	float turned = blast.card.w < 0.0 ? -1.0 : 1.0;
 	vec2 place = vec2(dot(onCard, side) * turned / width, dot(onCard, up) / height);
+	/* How far before the card stands what the ray meets, along the ray. */
+	float forward = 0.0;
+
+	/* Seen from higher than the film was taken, a smoke which stands on a ground shows its foot, which is round: what the film holds at a height
+	 * stands before the card by the half of a disc, the less the higher, and the ray meets it lower on the card. Without it the smoke
+	 * ended on a straight line. */
+	if ( lift > 0.0 )
+	{
+		float steepness = max(dot(direction, up) / facing, 0.0);
+		float foot = EmCardFoot * width * max(1.0 - place.x * place.x, 0.0);
+		float fromGround = (place.y + 1.0) * height;
+		float lowered = steepness * foot;
+		float shown = (fromGround + lowered) / (1.0 + lowered / (2.0 * height));
+
+		place.y = shown / height - 1.0;
+		forward = foot * (1.0 - shown / (2.0 * height)) * min(steepness, 1.0) / -facing;
+	}
+
 	vec2 fromEdge = 1.0 - abs(place);
 
 	if ( min(fromEdge.x, fromEdge.y) <= 0.0 )
@@ -149,9 +169,8 @@ emBlastCard (int index, vec3 origin, vec3 direction, float sceneDistance, EmArou
 
 	vec3 positive = vec3(level.x, level.z, last.x * last.x);
 	vec3 negative = vec3(level.y, level.w, last.y * last.y);
-	float dust = clamp(last.z / max(film.a, 1.0e-3), 0.0, 1.0);
 	float before = clamp((last.w * 2.0 - 1.0) / max(film.a, 1.0e-2), -1.0, 1.0);
-	float standing = max(t - before * halfDepth, emMarchStart);
+	float standing = max(t - max(before * halfDepth, forward), emMarchStart);
 
 	float opacity = blast.dustColor.w * smoothstep(0.0, EmCardEdge, min(fromEdge.x, fromEdge.y));
 	float spread = EmCardSpread * halfDepth;
@@ -168,7 +187,7 @@ emBlastCard (int index, vec3 origin, vec3 direction, float sceneDistance, EmArou
 		gathered += vec2(textureLod(emFilmAnswerTex, vec3(beside.x, besideRow, slice), 0.0).a, textureLod(emFilmLightTex, vec3(beside, slice), 0.0).a);
 	}
 
-	float mean = max(t - clamp((gathered.x * 2.0 - 5.0) / max(gathered.y, 1.0e-2), -1.0, 1.0) * halfDepth, emMarchStart);
+	float mean = max(t - max(clamp((gathered.x * 2.0 - 5.0) / max(gathered.y, 1.0e-2), -1.0, 1.0) * halfDepth, forward), emMarchStart);
 
 	/* ---- What stands in the scene cuts it softly: only the smoke before it is left, as a share of its optical depth (the idea of T. Umenhoffer,
 	 * L. Szirmay-Kalos and G. Szijarto, Spherical Billboards and their Application to Rendering Explosions, Graphics Interface 2006). ---- */
@@ -242,11 +261,38 @@ emBlastCard (int index, vec3 origin, vec3 direction, float sceneDistance, EmArou
 	light += surroundings * (EmFilmAroundShare / 6.0);
 
 	const vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
-	vec3 tint = mix(volume.albedo.rgb / max(dot(volume.albedo.rgb, luminance), 1.0e-3), blast.dustColor.rgb / max(dot(blast.dustColor.rgb, luminance), 1.0e-3), dust);
+	vec3 tint = volume.albedo.rgb / max(dot(volume.albedo.rgb, luminance), 1.0e-3);
 	vec3 sent = film.rgb * (exp2(volume.shape.z * combustionTexel(volume, 1.0).a) * blast.film.z) + light * tint;
 
 	sent *= min(1.0, MaxMediumLight / max(max(sent.r, sent.g), max(sent.b, 1.0e-3)));
 	sheet = EmSheet(sent * opacity, 1.0 - clamp(film.a, 0.0, 1.0) * opacity, standing);
+
+	return true;
+}
+
+/* The card of an explosion between its dust before it and its dust behind it, as one sheet. False when the ray meets nothing. */
+bool
+emWithDust (int index, vec3 origin, vec3 direction, float sceneDistance, float pixelWidth, EmAround around, out EmSheet sheet, out float halfDepth)
+{
+	bool isCrossed = emBlastCard(index, origin, direction, sceneDistance, around, sheet, halfDepth);
+	EmSheet before;
+	EmSheet behind;
+
+	emBlastDustSheets(index, origin, direction, sceneDistance, pixelWidth, around, before, behind);
+
+	if ( before.transmittance >= 1.0 && behind.transmittance >= 1.0 )
+	{
+		return isCrossed;
+	}
+
+	/* What each one hides of what stands behind the whole. */
+	vec3 shares = vec3(1.0 - before.transmittance, before.transmittance * (1.0 - sheet.transmittance), before.transmittance * sheet.transmittance * (1.0 - behind.transmittance));
+	float hidden = shares.x + shares.y + shares.z;
+	float standing = shares.x * min(before.distance, 1.0e30) + shares.y * min(sheet.distance, 1.0e30) + shares.z * min(behind.distance, 1.0e30);
+
+	/* The dust stands over the whole width of its ring. */
+	halfDepth = mix(emBlastDustBounds(emFrame.blasts[index]).z * emFrame.blasts[index].ball.z, halfDepth, shares.y / hidden);
+	sheet = EmSheet(before.light + before.transmittance * (sheet.light + sheet.transmittance * behind.light), 1.0 - hidden, standing / hidden);
 
 	return true;
 }
@@ -256,7 +302,7 @@ emBlastCard (int index, vec3 origin, vec3 direction, float sceneDistance, EmArou
  * stand before it, over the depth of both; what is hidden in all is the one the whole hides (as the weighted blended transparency of
  * M. McGuire and L. Bavoil, Weighted Blended Order-Independent Transparency, JCGT 2(2), 2013). */
 EmSheet
-emWithCards (EmSheet first, EmSheet second, int count, vec3 origin, vec3 direction, float sceneDistance)
+emWithCards (EmSheet marched, int count, vec3 origin, vec3 direction, float sceneDistance, float pixelWidth)
 {
 	vec3 lights[EmMaxSheets];
 	float transmittances[EmMaxSheets];
@@ -264,18 +310,13 @@ emWithCards (EmSheet first, EmSheet second, int count, vec3 origin, vec3 directi
 	float halfDepths[EmMaxSheets];
 	int sheetCount = 0;
 
-	for ( int marched = 0; marched < 2; ++marched )
+	if ( marched.distance < 1.0e30 )
 	{
-		EmSheet sheet = marched == 0 ? first : second;
-
-		if ( sheet.distance < 1.0e30 )
-		{
-			lights[sheetCount] = sheet.light;
-			transmittances[sheetCount] = sheet.transmittance;
-			distances[sheetCount] = sheet.distance;
-			halfDepths[sheetCount] = 0.0;
-			++sheetCount;
-		}
+		lights[0] = marched.light;
+		transmittances[0] = marched.transmittance;
+		distances[0] = marched.distance;
+		halfDepths[0] = 0.0;
+		sheetCount = 1;
 	}
 
 	EmAround around = lightAround();
@@ -285,7 +326,7 @@ emWithCards (EmSheet first, EmSheet second, int count, vec3 origin, vec3 directi
 		EmSheet sheet;
 		float halfDepth;
 
-		if ( emFrame.blasts[index].dustColor.w <= 0.0 || !emBlastCard(index, origin, direction, sceneDistance, around, sheet, halfDepth) )
+		if ( emFrame.blasts[index].dustColor.w <= 0.0 || !emWithDust(index, origin, direction, sceneDistance, pixelWidth, around, sheet, halfDepth) )
 		{
 			continue;
 		}

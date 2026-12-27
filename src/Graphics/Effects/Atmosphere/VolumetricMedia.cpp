@@ -62,6 +62,7 @@
 #include "Graphics/Effects/Atmosphere/BlastFilms.hpp"
 #include "Graphics/Effects/Atmosphere/BlastLevels.hpp"
 #include "Graphics/Effects/Shared/BlastCardGLSL.hpp"
+#include "Graphics/Effects/Shared/BlastDustGLSL.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
 #include "Graphics/Effects/Shared/EnvironmentBRDFGLSL.hpp"
@@ -134,12 +135,12 @@ namespace
 	 * variant defines. Bindings, set 0:
 	 *   with cascades:    0 scene, 1 depth, 2 detail noise, 3 cascaded shadow map, 4 frame block, 5 cascade block
 	 *   without cascades: 0 scene, 1 depth, 2 detail noise,                        3 frame block
-	 *   with what burns, eight samplers come before the blocks: the noise of the flames, the ramps, the two images of the reduced pass, the two
-	 *   textures of the films and the two grids of the light of the smoke; the lamps of the smoke come after them:
-	 *   with cascades:    … 3 cascaded shadow map, 4 – 11 the flames, 12 frame block, 13 cascade block, 14 lamps
-	 *   without cascades: …                        3 – 10 the flames, 11 frame block, 12 lamps
-	 *   the reduced pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 cascaded shadow map, 4 – 5 the grids, 6 frame block, 7 cascade block, 8 lamps
-	 *   the reduced pass, without cascades: 0 depth, 1 flame noise, 2 ramps,                        3 – 4 the grids, 5 frame block, 6 lamps
+	 *   with what burns, six samplers come before the blocks: the noise of the flames, the ramps, the two images of the reduced pass and the two
+	 *   grids of the light of the smoke; the lamps of the smoke come after them:
+	 *   with cascades:    … 3 cascaded shadow map, 4 – 9 the flames, 10 frame block, 11 cascade block, 12 lamps
+	 *   without cascades: …                        3 – 8 the flames, 9 frame block, 10 lamps
+	 *   the reduced pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 cascaded shadow map, 4 – 5 the films, 6 – 7 the grids, 8 frame block, 9 cascade block, 10 lamps
+	 *   the reduced pass, without cascades: 0 depth, 1 flame noise, 2 ramps,                        3 – 4 the films, 5 – 6 the grids, 7 frame block, 8 lamps
 	 *   the reflected pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 normals, 4 the traced rays, 5 cascaded shadow map, 6 – 7 the films, 8 – 9 the grids, 10 frame block, 11 cascade block, 12 lamps
 	 *   the reflected pass, without cascades: 0 depth, 1 flame noise, 2 ramps, 3 normals, 4 the traced rays,                        5 – 6 the films, 7 – 8 the grids, 9 frame block, 10 lamps
 	 *   what finishes the reflections: 0 depth, 1 normals, 2 albedo, 3 the light marched, 4 the width of its cone, 5 frame block
@@ -171,7 +172,7 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 	vec4 sunIlluminance;	/* rgb = colour x lux, 0 = no sun; w = shadow bias. */
 	vec4 ambient;			/* x = sky luminance (nits), y = ground albedo, z = cascade count, w = the frame's IBL group (uint bits, BindlessTextureManager::iblSlotBase()). */
 	vec4 layer;				/* x = 1: the media are written apart, y = where a pixel stands which holds sparks alone, in metres, z = 1: a film stands for some
-							 * explosions, wholly or partly (EmBlast.film). */
+							 * explosions, wholly or partly (EmBlast.film), w = how far the largest film in view reaches, in metres, 0 = none. */
 	EmCloud clouds[MaxVolumes];
 #ifdef EMEN_MEDIA_COMBUSTION
 	vec4 combustion;		/* x = combustion volume count, y = their step count, z = how many of them, the first ones, are marched at a
@@ -232,7 +233,7 @@ const float EmPi = 3.14159265358979323846;
 	constexpr auto CloudsMarchGLSL = R"GLSL(
 #ifdef EMEN_CLOUDS_CASCADES
 #ifdef EMEN_MEDIA_COMBUSTION
-)GLSL" EMEN_CSM_SAMPLING_GLSL(3, 13) R"GLSL(
+)GLSL" EMEN_CSM_SAMPLING_GLSL(3, 11) R"GLSL(
 #else
 )GLSL" EMEN_CSM_SAMPLING_GLSL(3, 5) R"GLSL(
 #endif
@@ -1058,6 +1059,44 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 }
 )GLSL";
 
+	/* Where the reduced pass may meet something: that pass and the one which reads it back must agree on it. */
+	constexpr auto ReducedRangeGLSL = R"GLSL(
+/* The stretch of a ray where the reduced pass may meet something: its volumes, and what its films reach. */
+vec2
+reducedRange (int reducedCount, int count, vec3 origin, vec3 direction, float sceneDistance)
+{
+	vec2 whole = combustionRange(0, reducedCount, origin, direction, sceneDistance);
+
+	if ( emFrame.layer.w <= 0.0 )
+	{
+		return whole;
+	}
+
+	for ( int index = 0; index < count; ++index )
+	{
+		float reach = emFrame.blasts[index].light.w;
+		vec3 toCentre = emFrame.clouds[MaxClouds + index].centerAndExtinction.xyz - origin;
+		float nearest = dot(toCentre, direction);
+		float inside = reach * reach - (dot(toCentre, toCentre) - nearest * nearest);
+
+		if ( reach <= 0.0 || inside <= 0.0 )
+		{
+			continue;
+		}
+
+		float halfWay = sqrt(inside);
+		vec2 range = vec2(max(nearest - halfWay, emMarchStart), min(nearest + halfWay, sceneDistance));
+
+		if ( range.y > range.x )
+		{
+			whole = vec2(min(whole.x, range.x), max(whole.y, range.y));
+		}
+	}
+
+	return whole;
+}
+)GLSL";
+
 	/* The flames of a pixel at full resolution: those of the reduced pass read back, the others marched here. */
 	constexpr auto CombustionSheetGLSL = R"GLSL(
 layout(set = 0, binding = EMEN_REDUCED_LIGHT_BINDING) uniform sampler2D emReducedLightTex;
@@ -1065,8 +1104,11 @@ layout(set = 0, binding = EMEN_REDUCED_RANGE_BINDING) uniform sampler2D emReduce
 
 /* Under this share of valid neighbours, a pixel marches its own ray. */
 const float ReducedLeastWeight = 0.05;
-/* How far apart two marches may stop and still say the same thing, as a share of the way through the flames. */
+/* How far apart two marches may stop and still say the same thing, as a share of the way through the flames, or through the largest film: films stand
+ * far apart from each other, and the whole way through them would let a wall take the smoke of its neighbour. */
 const float ReducedEndTolerance = 0.1;
+/* How thick the smoke and the dust of a film are around their distance, as a share of how far it reaches. */
+const float ReducedFilmDepth = 0.25;
 
 /* The weight of a reduced ray at this distance from the pixel, in reduced pixels along each axis: the quadratic B-spline. */
 vec2
@@ -1080,21 +1122,29 @@ reducedWeight (vec2 away)
 /* Reads the reduced pass back between its nine rays around this pixel. ⚠️ Nine, not four: the dither of the march spreads its values evenly
  * over three by three pixels, and the bilinear mean of four of them left its weave over the smoke and the dust.
  * Each ray counts as far as it stopped where this pixel's own ray stops: across the outline of an object it tells about another surface.
- * False when none does. */
+ * False when none does, and the pixel marches its own ray. */
 bool
-readReducedSheet (vec2 range, out EmSheet sheet)
+readReducedSheet (vec2 range, float sceneDistance, out EmSheet sheet)
 {
+	/* Written on every way out: an 'out' parameter left alone holds anything, and the caller draws it. */
+	sheet = EmSheet(vec3(0.0), 1.0, 3.0e38);
+
 	int reduction = int(emFrame.combustion.w);
 	ivec2 last = (textureSize(depthTex, 0) + reduction - 1) / reduction - 1;
 	/* The ray of a reduced pixel is the one of the FIRST full pixel of its block (GBufferTexelGLSL.hpp). */
 	vec2 place = vec2(ivec2(gl_FragCoord.xy)) / float(reduction);
 	ivec2 nearest = ivec2(place + 0.5);
-	float tolerance = ReducedEndTolerance * (range.y - range.x);
+	float way = range.y - range.x;
+	float tolerance = ReducedEndTolerance * (emFrame.layer.w > 0.0 ? min(way, 2.0 * emFrame.layer.w) : way);
 
 	vec4 light = vec4(0.0);
 	float standing = 0.0;
 	float standingWeight = 0.0;
 	float weightSum = 0.0;
+	/* The ray which stopped the nearest to this one. */
+	ivec2 alike = nearest;
+	vec2 alikeRange = vec2(0.0);
+	float apart = 3.0e38;
 
 	for ( int neighbour = 0; neighbour < 9; ++neighbour )
 	{
@@ -1105,7 +1155,15 @@ readReducedSheet (vec2 range, out EmSheet sheet)
 
 		/* x = where the sheet stands (0 = no soot), y = where the march stopped (0 = no flame on the way). */
 		vec2 reducedRange = texelFetch(emReducedRangeTex, texel, 0).rg;
-		float weight = side.x * side.y * clamp(2.0 - abs(reducedRange.y - range.y) / tolerance, 0.0, 1.0);
+		float away = abs(reducedRange.y - range.y);
+		float weight = side.x * side.y * clamp(2.0 - away / tolerance, 0.0, 1.0);
+
+		if ( away < apart )
+		{
+			alike = texel;
+			alikeRange = reducedRange;
+			apart = away;
+		}
 
 		if ( weight <= 0.0 )
 		{
@@ -1124,7 +1182,22 @@ readReducedSheet (vec2 range, out EmSheet sheet)
 
 	if ( weightSum < ReducedLeastWeight )
 	{
-		return false;
+		/* The volumes are marched again. The films are not: their code is as long as the march, and this pass carries it for every pixel. The ray which
+		 * stopped the nearest to this one is taken (the nearest-depth filter of J. Jansen and L. Bavoil, Fast Rendering of
+		 * Opacity-Mapped Particles using DirectX 11 Tessellation and Mixed Resolutions, NVIDIA 2011), as far as
+		 * what it met stands before this surface: a lamp post before the smoke stays before it. */
+		if ( emFrame.layer.w <= 0.0 )
+		{
+			return false;
+		}
+
+		float reach = ReducedFilmDepth * emFrame.layer.w;
+		float left = alikeRange.x > 0.0 ? clamp(0.5 + 0.5 * (sceneDistance - alikeRange.x) / reach, 0.0, 1.0) : 1.0;
+		vec4 taken = texelFetch(emReducedLightTex, alike, 0);
+
+		sheet = EmSheet(taken.rgb * left, mix(1.0, taken.a, left), alikeRange.x > 0.0 ? alikeRange.x : 3.0e38);
+
+		return true;
 	}
 
 	sheet = EmSheet(light.rgb / weightSum, light.a / weightSum, standingWeight > 0.0 ? standing / standingWeight : 3.0e38);
@@ -1170,27 +1243,39 @@ combustionSheet (vec3 origin, vec3 direction, float sceneDistance)
 	float dither = emInterleavedGradientNoise(gl_FragCoord.xy);
 
 	EmSheet front = EmSheet(vec3(0.0), 1.0, 3.0e38);
+	/* Nothing in the reduced pass speaks for this pixel: it draws for itself what that pass holds. */
+	bool isMissed = false;
 
-	if ( reducedCount > 0 )
+	if ( reducedCount > 0 || emFrame.layer.w > 0.0 )
 	{
-		vec2 range = combustionRange(0, reducedCount, origin, direction, sceneDistance);
+		vec2 range = reducedRange(reducedCount, count, origin, direction, sceneDistance);
 
-		if ( range.y > range.x && !readReducedSheet(range, front) )
-		{
-			front = marchCombustion(0, reducedCount, origin, direction, sceneDistance, dither, emFrame.view.x);
-		}
+		isMissed = range.y > range.x && !readReducedSheet(range, sceneDistance, front);
 	}
 
+	/* ⚠️ ONE call of the march, whatever is drawn here: each call is a copy of its code, and it slows every pixel of the pass down, those which draw
+	 * nothing included. Marched together, the two groups are as they are apart: they share no stretch of a ray. */
+	int first = isMissed ? 0 : reducedCount;
 	EmSheet back = EmSheet(vec3(0.0), 1.0, 3.0e38);
 
-	if ( reducedCount < count )
+	if ( first < count )
 	{
-		back = marchCombustion(reducedCount, count, origin, direction, sceneDistance, dither, emFrame.view.x);
+		back = marchCombustion(first, count, origin, direction, sceneDistance, dither, emFrame.view.x);
 	}
 
-	if ( emFrame.layer.z > 0.5 )
+	/* A film may stand among the volumes marched here: each one is hidden by the other as far as it stands behind it (see emWithCards()). */
+	if ( emFrame.layer.w > 0.0 && front.distance < 1.0e30 && back.distance < 1.0e30 )
 	{
-		return emWithCards(front, back, count, origin, direction, sceneDistance);
+		float reach = 0.5 * emFrame.layer.w;
+		float behind = smoothstep(-reach, reach, back.distance - front.distance);
+		float frontSeen = mix(back.transmittance, 1.0, behind);
+		float backSeen = mix(1.0, front.transmittance, behind);
+		float frontHides = (1.0 - front.transmittance) * frontSeen;
+		float backHides = (1.0 - back.transmittance) * backSeen;
+		float hidden = max(frontHides + backHides, 1.0e-4);
+		float through = front.transmittance * back.transmittance;
+
+		return EmSheet((front.light * frontSeen + back.light * backSeen) * ((1.0 - through) / hidden), through, (frontHides * front.distance + backHides * back.distance) / hidden);
 	}
 
 	if ( back.distance < front.distance )
@@ -1213,6 +1298,25 @@ layout(set = 0, binding = 0) uniform sampler2D depthTex;
 )GLSL";
 
 	constexpr auto ReducedFragmentShaderMain = R"GLSL(
+/* The volumes of the reduced pass, and its films, along a ray. */
+EmSheet
+reducedSheet (int reducedCount, int count, vec3 origin, vec3 direction, float sceneDistance, float dither, float pixelWidth)
+{
+	EmSheet sheet = EmSheet(vec3(0.0), 1.0, 3.0e38);
+
+	if ( reducedCount > 0 )
+	{
+		sheet = marchCombustion(0, reducedCount, origin, direction, sceneDistance, dither, pixelWidth);
+	}
+
+	if ( emFrame.layer.w > 0.0 )
+	{
+		sheet = emWithCards(sheet, count, origin, direction, sceneDistance, pixelWidth);
+	}
+
+	return sheet;
+}
+
 void main()
 {
 	outLight = vec4(0.0, 0.0, 0.0, 1.0);
@@ -1243,15 +1347,16 @@ void main()
 		sceneDistance = length(surface.xyz / surface.w);
 	}
 
-	int count = min(int(emFrame.combustion.z), MaxVolumes - MaxClouds);
-	vec2 range = combustionRange(0, count, origin, direction, sceneDistance);
+	int count = min(int(emFrame.combustion.x), MaxVolumes - MaxClouds);
+	int reducedCount = min(int(emFrame.combustion.z), count);
+	vec2 range = reducedRange(reducedCount, count, origin, direction, sceneDistance);
 
 	if ( range.y <= range.x )
 	{
 		return;
 	}
 
-	EmSheet sheet = marchCombustion(0, count, origin, direction, sceneDistance, emInterleavedGradientNoise(gl_FragCoord.xy), emFrame.view.x * float(reduction));
+	EmSheet sheet = reducedSheet(reducedCount, count, origin, direction, sceneDistance, emInterleavedGradientNoise(gl_FragCoord.xy), emFrame.view.x * float(reduction));
 
 	outLight = vec4(sheet.light, sheet.transmittance);
 	outRange = vec4(sheet.distance < 1.0e30 ? sheet.distance : 0.0, range.y, 0.0, 0.0);
@@ -1398,7 +1503,7 @@ void main()
 
 	if ( emFrame.layer.z > 0.5 )
 	{
-		sheet = emWithCards(sheet, EmSheet(vec3(0.0), 1.0, 3.0e38), count, origin, direction, sceneDistance);
+		sheet = emWithCards(sheet, count, origin, direction, sceneDistance, emFrame.view.x * emRays.lobe.z);
 	}
 
 	outLight = vec4(sheet.light, sheet.transmittance);
@@ -1541,9 +1646,9 @@ void main()
 	/** @brief The films of the explosions: the samplers before those grids, in the passes which draw them. */
 	constexpr uint32_t FilmSamplerCount{Graphics::Effects::Atmosphere::BlastFilms::SamplerCount};
 
-	/** @brief The samplers what burns adds to the pass of the clouds: its noise, its ramps, the two images of the reduced pass, the films of the
-	 * explosions, the grids of the light of the smoke. */
-	constexpr uint32_t CombustionSamplerCount{4 + FilmSamplerCount + SmokeSamplerCount};
+	/** @brief The samplers what burns adds to the pass of the clouds: its noise, its ramps, the two images of the reduced pass, the grids of the
+	 * light of the smoke. */
+	constexpr uint32_t CombustionSamplerCount{4 + SmokeSamplerCount};
 
 	/**
 	 * @brief Returns the samplers of a variant of the reduced pass: the depth, the noise of the flames, the ramps, the cascaded shadow map if any,
@@ -1556,7 +1661,7 @@ void main()
 	uint32_t
 	reducedSamplerCount (bool withCascades) noexcept
 	{
-		return (withCascades ? 4U : 3U) + SmokeSamplerCount;
+		return (withCascades ? 4U : 3U) + FilmSamplerCount + SmokeSamplerCount;
 	}
 
 	/** @brief The samplers of the pass which finishes the reflections: the depth, the normals, the albedo, the light marched, the width of its cone. */
@@ -1738,7 +1843,6 @@ void main()
 			source += defineBinding("EMEN_REDUCED_LIGHT_BINDING", first + 2U);
 			source += defineBinding("EMEN_REDUCED_RANGE_BINDING", first + 3U);
 			source += smokeBindings(samplerCount(withCascades, true), withCascades);
-			source += filmBindings(samplerCount(withCascades, true));
 		}
 
 		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", samplerCount(withCascades, withCombustion));
@@ -1755,9 +1859,7 @@ void main()
 			source += Graphics::SmokeLampsGLSL;
 			source += Graphics::SmokeLightGLSL;
 			source += CombustionMarchGLSL;
-			source += LightAroundGLSL;
-			source += Graphics::SmokeSurfaceLightGLSL;
-			source += Graphics::BlastCardGLSL;
+			source += ReducedRangeGLSL;
 			source += CombustionSheetGLSL;
 		}
 
@@ -1768,7 +1870,7 @@ void main()
 
 	/* The cascaded shadow map of the passes which march what burns alone: the reduced one, then the reflected one.
 	 * ⚠️ The bindings are literals of the macro: they follow the samplers of each pass. */
-	constexpr auto CombustionCascadesGLSL = EMEN_CSM_SAMPLING_GLSL(3, 7);
+	constexpr auto CombustionCascadesGLSL = EMEN_CSM_SAMPLING_GLSL(3, 9);
 	constexpr auto ReflectedCascadesGLSL = EMEN_CSM_SAMPLING_GLSL(5, 11);
 
 	/**
@@ -1789,11 +1891,7 @@ void main()
 		source += defineBinding("EMEN_FLAME_RAMP_BINDING", 2);
 		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", samplers);
 		source += smokeBindings(samplers, withCascades);
-
-		if ( reflected )
-		{
-			source += filmBindings(samplers);
-		}
+		source += filmBindings(samplers);
 
 		if ( withCascades )
 		{
@@ -1822,13 +1920,15 @@ void main()
 		source += Graphics::SmokeLampsGLSL;
 		source += Graphics::SmokeLightGLSL;
 		source += CombustionMarchGLSL;
+		source += SkyTableGLSL;
+		source += LightAroundGLSL;
+		source += Graphics::SmokeSurfaceLightGLSL;
+		source += Graphics::BlastDustGLSL;
+		source += Graphics::BlastCardGLSL;
 
-		if ( reflected )
+		if ( !reflected )
 		{
-			source += SkyTableGLSL;
-			source += LightAroundGLSL;
-			source += Graphics::SmokeSurfaceLightGLSL;
-			source += Graphics::BlastCardGLSL;
+			source += ReducedRangeGLSL;
 		}
 
 		source += reflected ? ReflectedFragmentShaderMain : ReducedFragmentShaderMain;
@@ -2326,8 +2426,7 @@ main ()
 			state.shape,
 			{.contrast = state.contrast, .coldest = state.heat.coldest, .hottest = state.heat.hottest},
 			state.ramp,
-			{state.smokeColor.red(), state.smokeColor.green(), state.smokeColor.blue()},
-			{state.dustColor.red(), state.dustColor.green(), state.dustColor.blue()}
+			{state.smokeColor.red(), state.smokeColor.green(), state.smokeColor.blue()}
 		);
 	}
 
@@ -2368,6 +2467,27 @@ main ()
 			volume.shape[W] *= left;
 			block.ring[W] *= left;
 		}
+	}
+
+	/**
+	 * @brief Returns how far from the centre of the box of an explosion its film and its dust reach: the reduced pass meets them within it.
+	 * @param volume A reference to the block of its box.
+	 * @param blast A reference to its own block, with its film.
+	 * @return float In metres.
+	 */
+	[[nodiscard]]
+	float
+	filmReachOf (const Graphics::MediumVolumeBlock & volume, const Graphics::BlastBlock & blast) noexcept
+	{
+		using namespace Base::Math;
+
+		const Vector< 3, float > centre{volume.centerAndExtinction[X], volume.centerAndExtinction[Y], volume.centerAndExtinction[Z]};
+		const Vector< 3, float > pivot{blast.card[X], blast.card[Y], blast.card[Z]};
+		/* Its box holds the ball and the ring; its card turns and leans around the pivot. */
+		const auto box = Vector< 3, float >{volume.axisX[W], volume.axisY[W], volume.axisZ[W]}.length();
+		const auto card = std::abs(blast.normal[W]) + std::hypot(blast.card[W], blast.film[W]);
+
+		return std::max(box, (pivot - centre).length() + card);
 	}
 
 	/**
@@ -3831,6 +3951,34 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 		}
 
+		/* ---- The films: the reduced pass draws them all, over its volumes or alone. They find their order by themselves. ----
+		 * ⚠️ Never the full pass: their code is as long as the march, and there it tripled the cost of four volumes (2026-12-27). They follow the reduction
+		 * the volumes ask for; alone, the least one a film of the view needs, whose texels are as wide as the billows of its volume. */
+		auto filmReduction = m_parameters.greatestCombustionReduction;
+
+		for ( size_t index = 0; index < drawn.size(); ++index )
+		{
+			auto & blast = blocks.blasts[index];
+
+			if ( blast.dustColor[W] <= 0.0F )
+			{
+				continue;
+			}
+
+			const auto & volume = blocks.volumes[index];
+			const Vector< 3, float > centre{volume.centerAndExtinction[X], volume.centerAndExtinction[Y], volume.centerAndExtinction[Z]};
+			const auto ball = blast.ball[X] * blast.ball[Z];
+
+			blast.light[W] = filmReachOf(volume, blast);
+			filmReduction = std::min(filmReduction, reductionOf(ball * BillowThickness, (centre - selection.viewPosition).length() + ball));
+			census.filmReach = std::max(census.filmReach, blast.light[W]);
+		}
+
+		if ( census.filmReach > 0.0F && census.reduced == 0 )
+		{
+			census.reduction = std::max(filmReduction, 2U);
+		}
+
 		census.marched = census.drawn;
 
 		for ( uint32_t slot = 0; slot < nearestHidden.count() && census.marched < MaxCombustions; ++slot, ++census.marched )
@@ -4199,6 +4347,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		auto withCombustion = m_combustionReadiness == Readiness::Ready && clouds->combustionCount() > 0;
 		auto withReduction = false;
 		auto withFilms = false;
+		auto filmReach = 0.0F;
 
 		m_sparkDrawCount = 0;
 
@@ -4216,6 +4365,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			block.view = {pixelWidth, 1.0F / static_cast< float >(m_outputTarget.width()), 1.0F / static_cast< float >(m_outputTarget.height()), static_cast< float >(combustion.marched)};
 			m_preparedFrame.marched = combustion.marched;
 			withFilms = combustion.filmed > 0;
+			filmReach = combustion.filmReach;
 
 			std::memcpy(block.relativeViewProjection.data(), relativeViewProjection.data(), block.relativeViewProjection.size() * sizeof(float));
 
@@ -4248,13 +4398,13 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			);
 
 			withCombustion = withCombustion && lit;
-			withReduction = withCombustion && combustion.reduced > 0;
+			withReduction = withCombustion && (combustion.reduced > 0 || combustion.filmReach > 0.0F);
 		}
 
 		/* The air in front of the media belongs to the fog: when it runs, it lays them. */
 		const auto isApart = m_layerConsumer != nullptr && m_layerConsumer->laysMedia(context);
 
-		block.layer = {isApart ? 1.0F : 0.0F, this->nearestSparks(), withFilms ? 1.0F : 0.0F, 0.0F};
+		block.layer = {isApart ? 1.0F : 0.0F, this->nearestSparks(), withFilms ? 1.0F : 0.0F, filmReach};
 
 		this->reportClouds(*clouds, census);
 
@@ -4429,6 +4579,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			static_cast< void >(reducedSet.writeUniformBufferObject(reducedSamplerCount(withCascades), *m_frameUBOs[frameIndex]));
+			this->writeFilms(reducedSet, filmBinding(reducedSamplerCount(withCascades)));
 			static_cast< void >(m_smokeLight.writeTo(reducedSet, reducedSamplerCount(withCascades) - SmokeSamplerCount, smokeLampBinding(reducedSamplerCount(withCascades), withCascades)));
 
 			const std::array< const IntermediateRenderTarget *, 2 > reducedTargets{&m_reducedLightTarget, &m_reducedRangeTarget};
@@ -4468,10 +4619,6 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, *m_rampImage, *m_rampView, *m_rampSampler));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, m_reducedLightTarget));
 			static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, m_reducedRangeTarget));
-			this->writeFilms(descriptorSet, binding);
-
-			binding += FilmSamplerCount;
-
 			static_cast< void >(m_smokeLight.writeTo(descriptorSet, binding, smokeLampBinding(samplerCount(withCascades, true), withCascades)));
 
 			binding += SmokeSamplerCount;

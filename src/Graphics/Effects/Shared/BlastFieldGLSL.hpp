@@ -105,7 +105,7 @@ struct EmBlast
 	vec4 fire;		/* x = heat, y = jets, z = jet count, w = streaks. */
 	vec4 ring;		/* x = radius, y = width, z = dust, w = extinction of the dust (1/m). */
 	vec4 dustColor;	/* rgb, w = how much of its card is shown. */
-	vec4 light;		/* rgb = luminous intensity of the fire, exposed. */
+	vec4 light;		/* rgb = luminous intensity of the fire, exposed, w = how far from the centre of its box its film and its dust reach, in metres; 0 = no film. */
 	vec4 film;		/* x = place of the image in the films, y = share of the explosion the film draws, z = emission x metres per unit, w = half height of the card. */
 	vec4 card;		/* xyz = what the card turns around, w = its half width; below 0, the film is turned round. */
 };
@@ -127,6 +127,14 @@ const float EmBlastJetSlope = 6.0;
 /* Where the ring of dust ends, in squares of its width. */
 const float EmBlastDustEdge = 1.6;
 
+/* Where the ring may stand, whatever its noise does: x = how far over the surface, y and z = between which distances from its axis (y below 0: no
+ * hollow). 'edge' ends at EmBlastDustEdge, whose root is 1.265. Upward, 1.265 * (1.1 + 0.9). */
+vec3
+emBlastDustBounds (EmBlast blast)
+{
+	return vec3(blast.ring.y * 2.53, blast.ring.x * 0.78 - blast.ring.y * 4.05, blast.ring.x * 1.23 + blast.ring.y * 1.14);
+}
+
 /* The dust thrown along the surface. 'over' is how far the point stands from it, 'voxels' what a sample stands for, in voxels of a
  * noise of one cell per unit. */
 float
@@ -136,9 +144,9 @@ emBlastDust (EmBlast blast, vec3 point, float over, float voxels, out float empt
 	float ringWidth = blast.ring.y;
 	vec3 along = point - blast.normal.xyz * over;
 	float across = length(along);
+	vec3 bounds = emBlastDustBounds(blast);
 
-	/* Out of the ring, whatever the noise does: 'edge' ends at EmBlastDustEdge, whose root is 1.265. Upward, 1.265 * (1.1 + 0.9). */
-	empty = max(max(abs(over) - ringWidth * 2.53, across - ringRadius * 1.23 - ringWidth * 1.14), ringRadius * 0.78 - ringWidth * 4.05 - across);
+	empty = max(max(abs(over) - bounds.x, across - bounds.z), bounds.y - across);
 
 	if ( empty > 0.0 )
 	{

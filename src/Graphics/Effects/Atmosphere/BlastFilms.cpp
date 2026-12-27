@@ -173,7 +173,7 @@ main ()
 
 	EmBlastSample soot = emBlastField(emFilm.volume, emFilm.blast, box, max(cellSize.x, max(cellSize.y, cellSize.z)), empty);
 
-	imageStore(emMediumImage, texel, vec4(fireOf(soot), soot.density * emFilm.volume.centerAndExtinction.w + soot.dust * emFilm.blast.ring.w));
+	imageStore(emMediumImage, texel, vec4(fireOf(soot), soot.density * emFilm.volume.centerAndExtinction.w));
 }
 )GLSL";
 
@@ -345,13 +345,9 @@ main ()
 	float footprint = max(stepLength, 2.0 * max(emFilm.card.x, emFilm.card.y) / float(EmImageSize));
 	vec3 size = halfExtents();
 	float smokeLuminance = dot(emFilm.volume.albedo.rgb, Luminance);
-	float dustLuminance = dot(emFilm.blast.dustColor.rgb, Luminance);
 
 	vec3 light = vec3(0.0);
 	float transmittance = 1.0;
-	/* What the soot, then the dust, send back of a light nothing hides. */
-	float sootShare = 0.0;
-	float dustShare = 0.0;
 	float standing = 0.0;
 	vec4 answerXY = vec4(0.0);
 	vec2 answerZ = vec2(0.0);
@@ -372,9 +368,7 @@ main ()
 
 		index += int(clamp(empty / stepLength, 1.0, float(StepCount)));
 
-		float smokeSigmaT = soot.density * emFilm.volume.centerAndExtinction.w;
-		float dustSigmaT = soot.dust * emFilm.blast.ring.w;
-		float sigmaT = smokeSigmaT + dustSigmaT;
+		float sigmaT = soot.density * emFilm.volume.centerAndExtinction.w;
 
 		if ( sigmaT <= 0.0 )
 		{
@@ -384,12 +378,10 @@ main ()
 		float stepTransmittance = exp(-sigmaT * stepLength);
 		/* As the march of the volumes. */
 		float way = transmittance * (sigmaT * stepLength > 1.0e-3 ? (1.0 - stepTransmittance) / sigmaT : stepLength);
-		float folded = smokeSigmaT * mix(1.0, soot.shade, EmSmokeFoldShade);
-		float sent = (folded * smokeLuminance + dustSigmaT * dustLuminance) * way;
+		float folded = sigmaT * mix(1.0, soot.shade, EmSmokeFoldShade);
+		float sent = folded * smokeLuminance * way;
 
-		light += (fireOf(soot) + (emFilm.volume.albedo.rgb * folded + emFilm.blast.dustColor.rgb * dustSigmaT) * surroundings(box, 0).rgb) * way;
-		sootShare += folded * smokeLuminance * way;
-		dustShare += dustSigmaT * dustLuminance * way;
+		light += (fireOf(soot) + emFilm.volume.albedo.rgb * folded * surroundings(box, 0).rgb) * way;
 		answerXY += surroundings(box, 1) * sent;
 		answerZ += surroundings(box, 2).xy * sent;
 		standing += transmittance * (1.0 - stepTransmittance) * t;
@@ -403,7 +395,7 @@ main ()
 
 	imageStore(emLightImage, ivec3(texel, slice), vec4(light, hidden));
 	imageStore(emAnswerImage, ivec3(texel, slice), sqrt(clamp(answerXY, 0.0, 1.0)));
-	imageStore(emAnswerImage, ivec3(texel.x, texel.y + EmImageSize, slice), vec4(sqrt(clamp(answerZ, 0.0, 1.0)), hidden * dustShare / max(sootShare + dustShare, 1.0e-6), clamp(before * 0.5 + 0.5, 0.0, 1.0)));
+	imageStore(emAnswerImage, ivec3(texel.x, texel.y + EmImageSize, slice), vec4(sqrt(clamp(answerZ, 0.0, 1.0)), 0.0, clamp(before * 0.5 + 0.5, 0.0, 1.0)));
 }
 )GLSL";
 
@@ -475,7 +467,7 @@ main ()
 		const auto height = moment.centre[Base::Math::Y];
 
 		return {
-			.half = std::max(reach, BlastField::dustReachOf(moment)),
+			.half = reach,
 			.bottom = BlastFilms::isOnGround(shape) ? 0.0F : height - reach,
 			.top = height + reach
 		};
@@ -503,11 +495,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		const auto values = [] (const Look & look) {
 			const auto & filmed = look.shape;
 
-			return std::array< float, 19 >{
-				filmed.violence, filmed.jetCount, filmed.jetLength, filmed.fireDuration, filmed.opticalThickness, filmed.smokeDuration, filmed.mushroom, filmed.dust, filmed.groundContact, filmed.depth,
+			return std::array< float, 15 >{
+				filmed.violence, filmed.jetCount, filmed.jetLength, filmed.fireDuration, filmed.opticalThickness, filmed.smokeDuration, filmed.mushroom, filmed.groundContact, filmed.depth,
 				look.glow.contrast, look.glow.coldest, look.glow.hottest,
-				look.smokeColor[X], look.smokeColor[Y], look.smokeColor[Z],
-				look.dustColor[X], look.dustColor[Y], look.dustColor[Z]
+				look.smokeColor[X], look.smokeColor[Y], look.smokeColor[Z]
 			};
 		};
 
@@ -532,12 +523,13 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	BlastFilms::Look
-	BlastFilms::lookOf (const BlastField::Shape & shape, const BlastField::Glow & glow, std::shared_ptr< EmissionRampResource > ramp, const Vector< 3, float > & smokeColor, const Vector< 3, float > & dustColor) noexcept
+	BlastFilms::lookOf (const BlastField::Shape & shape, const BlastField::Glow & glow, std::shared_ptr< EmissionRampResource > ramp, const Vector< 3, float > & smokeColor) noexcept
 	{
-		Look look{.shape = shape, .glow = glow, .ramp = std::move(ramp), .smokeColor = smokeColor, .dustColor = dustColor};
+		Look look{.shape = shape, .glow = glow, .ramp = std::move(ramp), .smokeColor = smokeColor};
 
 		/* What the film does not hold, or holds once for all. */
 		look.shape.flash = 0.0F;
+		look.shape.dust = 0.0F;
 		look.shape.seed = FilmSeed;
 		look.shape.depth = BlastField::Shape{}.depth;
 		look.shape.normal = BlastField::Shape{}.normal;
@@ -545,8 +537,6 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		if ( !isOnGround(shape) )
 		{
 			look.shape.groundContact = 0.0F;
-			look.shape.dust = 0.0F;
-			look.dustColor = {};
 		}
 
 		return look;
@@ -964,8 +954,6 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		block.blast.normal = {shape.normal[X], shape.normal[Y], shape.normal[Z], 0.0F};
 		block.blast.motion = {moment.roll, moment.stem, moment.drift, moment.erosion};
 		block.blast.fire = {moment.heat, moment.jets, shape.jetCount, moment.streaks};
-		block.blast.ring = {moment.ringRadius, moment.ringWidth, moment.dust, Graphics::BlastDustOpticalThickness};
-		block.blast.dustColor = {film.look.dustColor[X], film.look.dustColor[Y], film.look.dustColor[Z], 0.0F};
 
 		/* ⚠️ The same card as the one the film is shown on (cardAt()), and the same depth (BlastCardGLSL.hpp). */
 		block.card = {card.halfWidth, card.halfHeight, (width * cosine(Pitch)) + (height * sine(Pitch)), isGrounded ? 0.0F : -BlastField::NoSurface};

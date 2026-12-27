@@ -237,7 +237,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				 * frame's IBL group in the bindless table as the bits of a uint (BindlessTextureManager::iblSlotBase()). */
 				std::array< float, 4 > ambient{};
 				/** @brief x = 1 when the media are written apart, for the fog to lay them (IndirectPostProcessEffect::MediaLayer), y = where a
-				 * pixel stands which holds sparks alone, in metres, z = 1 when a film stands for some of the explosions, wholly or partly. */
+				 * pixel stands which holds sparks alone, in metres, z = 1 when a film stands for some of the explosions, wholly or partly, w = how far the largest film in view
+				 * reaches, in metres, 0 = none. */
 				std::array< float, 4 > layer{};
 				/** @brief The clouds, then what burns from MaxClouds on. */
 				std::array< MediumVolumeBlock, MaxMediumVolumes > volumes{};
@@ -482,6 +483,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				uint32_t reduction{1};
 				/** @brief The explosions their film stands for, wholly or partly. */
 				uint32_t filmed{0};
+				/** @brief How far the largest film in view reaches, in metres; 0 without any. */
+				float filmReach{0.0F};
 				/** @brief More were in view than the quota holds: the farthest are not drawn. */
 				bool overflow{false};
 			};

@@ -81,7 +81,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	 *  - the light of the fire which leaves it, with what the smoke sends back of it, over the light of the hottest soot;
 	 *  - what it hides;
 	 *  - what it sends back of a light which comes along each of the six axes, what stands in between counted;
-	 *  - the share of the dust in that, and how far in front of the card it stands.
+	 *  - how far in front of the card it stands.
+	 * @note The dust along the surface is not filmed: a ring which lies flat, seen from one side, is a band from anywhere else. It is marched
+	 * (BlastDustGLSL.hpp).
 	 * @note The idea of keeping what a smoke sends back of a light from each axis: the six-way lighting of the smoke sprites (R. Geary,
 	 * V. Schneider and others in the visual effects of the games since 2015; Unity's VFX Graph and Unreal Engine 5 both draw such sprites, which an
 	 * artist bakes in another program). Here the engine films them.
@@ -129,9 +131,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				BlastField::Glow glow;
 				/** @brief The artist's ramp, null for the black body. */
 				std::shared_ptr< EmissionRampResource > ramp;
-				/** @brief The share of the light around the smoke, then the dust, send back, in linear sRGB. */
+				/** @brief The share of the light around the smoke sends back, in linear sRGB. */
 				Base::Math::Vector< 3, float > smokeColor;
-				Base::Math::Vector< 3, float > dustColor;
 
 				/**
 				 * @brief Returns whether another look gives the same film.
@@ -183,16 +184,15 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/**
 			 * @brief Returns the look a film is taken of, for an explosion.
 			 * @note Against a ground or nearly one, the explosion stands on it. Against a wall or a ceiling, and in the air, the film shows a whole
-			 * ball: the scene hides what goes into the wall, and the dust which flies along it is not there.
+			 * ball: the scene hides what goes into the wall.
 			 * @param shape A reference to the shape of the explosion.
 			 * @param glow A reference to how its soot glows.
 			 * @param ramp The artist's ramp, null for the black body.
 			 * @param smokeColor A reference to the colour of the smoke.
-			 * @param dustColor A reference to the colour of the dust.
 			 * @return Look
 			 */
 			[[nodiscard]]
-			static Look lookOf (const BlastField::Shape & shape, const BlastField::Glow & glow, std::shared_ptr< EmissionRampResource > ramp, const Base::Math::Vector< 3, float > & smokeColor, const Base::Math::Vector< 3, float > & dustColor) noexcept;
+			static Look lookOf (const BlastField::Shape & shape, const BlastField::Glow & glow, std::shared_ptr< EmissionRampResource > ramp, const Base::Math::Vector< 3, float > & smokeColor) noexcept;
 
 			/**
 			 * @brief Returns whether an explosion is filmed on its ground, not as a whole ball.
@@ -305,8 +305,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			{
 				/** @brief rgb = the light of the fire, a = what is hidden. */
 				std::shared_ptr< StorageTexture3D > light;
-				/** @brief Two images one over the other: what is sent back along +X, -X, +Y, -Y; then along +Z, -Z, the share of the dust and how
-				 * far in front of the card it stands, both times what is hidden. */
+				/** @brief Two images one over the other: what is sent back along +X, -X, +Y, -Y; then along +Z, -Z, nothing, and how far in
+				 * front of the card it stands times what is hidden. */
 				std::shared_ptr< StorageTexture3D > answer;
 				/** @brief How many films they hold. */
 				uint32_t capacity{0};
