@@ -30,9 +30,11 @@ stage asked the entity again, about ten reads of the frame per body.
   every row's model is compared with its entity's. A row never survives the step: nothing is cached from one step to the next.
 - The bodies are ordered by `Algorithms::KeyOrder` on the creation number (base source-tree doc 41); the list of the previous step is corrected in
   place, since a copied `shared_ptr` writes the count of its entity.
-- Measured (run `2026-12-27-rtx-3070-ti-physics-reads-each-body-once`): the logic thread takes 18 to 29 % less per cycle with 3 000 and 10 000 balls, the physics is identical
-  to the bit. ⚠️ A shorter step does not bring images by itself: where a cycle lasts more than 16.7 ms, the thread uses the time for more cycles, and the rendering
-  thread, which shares the last cache, may draw a little less (-7 % in one window with 10 000 balls).
+- Measured on the three OS (runs `2026-12-27-rtx-3070-ti-physics-reads-each-body-once`, `2026-12-27-apple-m6-…`, `2026-12-27-rtx-3500-ada-…`), the physics identical to the bit on each.
+  Processor time of the logic thread per cycle: with 10 000 balls 20 to 29 % less on Linux, 32 to 39 % on macOS, 25 to 29 % on Windows; with 3 000 balls 18 to 22 %, 6 to 9 % and 13 to 17 %.
+  ⚠️ A shorter step does not bring images by itself: where a cycle lasts more than 16.7 ms, the thread uses the time for more cycles, and the rendering
+  thread, which shares the last cache, may draw a little less: -7 % in one window with 10 000 balls on the i9-14900K, -1 % on the M6, none seen on the i7-13850HX, whose launches
+  differ by more than that.
 - Unreal Engine 5 (Chaos) and Unity (PhysX, Havok) keep their bodies in arrays of their own from one step to the next, apart from the scene graph. The rows are built again at each
   step: a stated gap (item `physics-static-bodies-rebuilt-every-tick`).
 
