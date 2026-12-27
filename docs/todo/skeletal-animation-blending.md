@@ -2,10 +2,10 @@
 id: skeletal-animation-blending
 title: Skeletal animation blending — cross-fade, layers under a joint mask, additive clips
 status: open
-priority: unranked
+priority: high
 scope: src/Animations (SkeletalAnimator), src/Scenes/Component/Visual
 opened: 2026-12-27
-tags: [animation, humanoid, gameplay]
+tags: [animation, humanoid, gameplay, owner-top-10]
 ---
 
 # Skeletal animation blending — cross-fade, layers under a joint mask, additive clips

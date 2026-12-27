@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Graphics/Effects/Lighting (RTR, its denoiser), the metallic / clear-coat path
 opened: 2026-10-03
-tags: [ray-tracing, reflections, denoise, metal, clearcoat]
+tags: [ray-tracing, reflections, denoise, metal, clearcoat, owner-top-10]
 needs: [ray-tracing]
 ---
 

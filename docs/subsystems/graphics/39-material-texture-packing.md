@@ -435,8 +435,8 @@ decode, no transcode, no encode. Three pieces:
 1192 MB for UASTC. Loaded by the engine with 0 VUID; the same VRAM (1886.8 MiB) and bindings (162); the normals now BC5
 (27). Against the PNG sources (`arch_stone_wall_01`, level 0) the baked textures are 1.6 to 2.6 times closer than the
 UASTC ones: albedo |d| 0.81 vs 2.15, normal 2.60° vs 5.63°, roughness / metalness 2.69 vs 4.31.
-The bake found the colour defect of alpha textures (below, and engine item
-`alpha-mask-textures-lose-coverage-and-colour-in-the-mip-chain`): the cypress leaves kept 56 % of their green at
+The bake found the colour defect of alpha textures (below, and graphics
+§ 31): the cypress leaves kept 56 % of their green at
 mip 8; with the colour dilated, 117 → 119 (and their coverage 6.25–6.64 % from mip 0 to 10, where UASTC lost it at mip 10).
 
 **The colour under transparent texels is dilated** (`Base::PixelFactory::Processor::fillTransparentColour()`, pull-push,
@@ -519,7 +519,7 @@ UVs); the **uncompressed path** rebuilt on the same chain in the same lot.
   (`Vulkan::Image::createFromMipChain()`, renamed from `createFromCompressed()`: every level copied, nothing blitted,
   no `TRANSFER_SRC`, each level at a 4-byte offset in the staging buffer — a one-channel level may be any size).
   Before, that path blitted a 2 × 2 box on the GPU: no dilation, no coverage, no unit normals although the shaders
-  reconstruct Z (item `alpha-mask-textures-lose-coverage-and-colour-in-the-mip-chain` point 3).
+  reconstruct Z (the uncompressed path, graphics § 31).
 - **Grey by content, one channel** (owner, 2026-10-21, found by macOS-PA): an image grey and opaque by its CONTENT but
   stored in RGB(A) — a palette PNG (`Metals/Grid003-height`, mode P), a grey RGB file — is BC4 on the BC path
   (`selectFormat()` reads the content) and went up as RGBA8 on the uncompressed one (the file's channels, D8 step 2

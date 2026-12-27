@@ -63,8 +63,8 @@ that one would break the specular highlight of every light in the scene.
   sat < 18 %). Its floor is 0.9 %: the needle tips the sun really lights. The two lanes now sit at 2.2 % (RT) and 3.0 % (SS).
   - The SS/RT luminance gap that remains (55.95 against 32.17 on the foliage, 69.60 against 34.39 on the stone) is the
     documented screen-space sky-visibility over-estimate in enclosed spaces.
-  - The edge albedo is still only 48 % of the true colour for want of alpha dilation: engine item
-    `alpha-mask-textures-lose-coverage-and-colour-in-the-mip-chain`.
+  - The edge albedo was only 48 % of the true colour for want of alpha dilation: the engine's own bakes dilate it since
+    2026-10-21 (graphics § 39 § Baked assets, § 31 § Known gaps); the rim was not measured again since.
 - **The amplifier is authored.** `Cypress_LF01_Spring_Normal.png` encodes the rolled edge of each needle. The mean
   normal Z is +0.676 on the needle body, +0.980 under the transparent texels, and **+0.272 at the alpha edge**, close
   to tangent. So `NdotV -> 0` on every silhouette.

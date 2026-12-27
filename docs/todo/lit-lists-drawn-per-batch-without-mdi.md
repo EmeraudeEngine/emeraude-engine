@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Scenes/Scene.rendering, Graphics/MDI
 opened: 2026-09-25
-tags: [performance, mdi, vegetation, measured, owner-top-10]
+tags: [performance, mdi, vegetation, measured]
 needs: [quiet-machine]
 ---
 
@@ -43,6 +43,9 @@ Owner, 2026-09-25: **"the visual result comes before the performance"**. The lit
 where the cost is to be won back, never by unlighting anything.
 
 ## What remains
+
+⚠️ **2026-12-27**: the sun is in the resolve now, for the meshes and for the imposters (graphics doc 56: `terrain` at 460 m, 50.5 → 90.4
+images per second). Most of what this item was opened for is won: step 1 below (measure again) decides whether it closes.
 
 State on 2026-10-11 (board audit): `renderLightedSelection()` is still batch-major (`Scene.rendering.cpp` ~2241-2244).
 But two things changed around this item:

@@ -51,8 +51,8 @@ needs: [macos, person]                    # optional, see `needs` below
     console. Without it the work is done alone (window-less instance, console / MCP, SSH).
 - `status: parked` — deliberately not being worked on (an owner decision), kept so nobody
   re-opens the investigation by accident. It must say *why* in the body.
-- tag `owner-top-10` — one of the ten items the owner put first (2026-12-27): taken before the others. The ten are spread
-  over the engine's board and projet-alpha's; the tag leaves with the item, and only the owner names a replacement.
+- tag `owner-top-10` — one of the items the owner put first (2026-12-27, ten at most): taken before the others, on whichever board
+  they are. The tag leaves with the item, and only the owner names a replacement.
 - `status: blocked` — waiting on another item (`blocked-by`) or on an owner decision.
 - `priority: unranked` — the owner never ranked it. Do not invent a priority.
 - **A defect is `high` by default** (owner, 2026-10-07): an item describing something that works WRONGLY (a crash,

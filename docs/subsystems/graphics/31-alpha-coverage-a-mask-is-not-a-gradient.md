@@ -49,3 +49,15 @@ crowns against 0.55 % bare.
 ⚠️ `TextureCache::Version` must be bumped whenever the BLOCKS a given pixmap compresses to change,
 not only when the file layout does: the key hashes the SOURCE pixels, so an older blob stays a valid
 hit forever otherwise.
+
+### Known gaps (2026-12-27, the item `alpha-mask-textures-lose-coverage-and-colour-in-the-mip-chain` closed by the owner)
+
+The coverage, the colour under the transparent texels (graphics § 39 § Baked assets) and the uncompressed path (§ 39 § The mip
+filter) are done. What is left:
+- **A container the engine's tools did not bake** (UASTC, no `Emeraude.AlphaCoverage` key) is neither measured nor corrected:
+  its far foliage keeps the defect. The answer is to bake it; decoding it once at the load was never decided.
+- `Texture1D`, the cubemaps and the 3D textures still take the GPU's box blit: no coverage, no dilation.
+- The dilation cannot recover the edge texels the author's file already darkened.
+
+⚠️ Two traps of that work: the washed-out canopy seen from NEAR is another defect (the Fresnel spike at grazing normals, graphics
+§ 32); and `Core/Graphics/Texture/MipMappingLevels = 1` is a diagnostic, never a measurement: it sharpens every normal map too.
