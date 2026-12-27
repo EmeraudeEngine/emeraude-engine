@@ -48,7 +48,8 @@ too; its code is under the Unreal EULA (ideas only, never code) and it is not pa
      so a machine without them loses nothing.
    - Out of scope unless the owner says otherwise: frame generation (FSR 3 FG, DLSS FG) and DLSS Ray
      Reconstruction (it replaces the RT denoisers).
-3. **Engine prerequisite: split the render resolution from the output resolution.** Today the scene,
+3. **Engine prerequisite: split the render resolution from the output resolution** (its own item since 2026-12-27:
+   `render-resolution-apart-from-the-output`). Today the scene,
    the G-buffer, the post-process chain and the swap chain share one size. Every effect then has to know
    which of the two it runs at: SSR / RTGI / RTAO (already half-res of the RENDER size), bloom and glare,
    DoF and motion blur (before or after the upscale: each SDK documents its expected order), tone mapping
