@@ -128,9 +128,14 @@ if (penetrationDepth > 0.0F) {
 
 ## Physics Execution Order
 
-The physics system executes in two phases per fixed timestep. See `Scene.physics.cpp:simulatePhysics()`.
+ONE pipeline per logic cycle, `Scene.physics.cpp`, `Scene::resolveCollisions()`: the bodies, the ground recovery, the pairs, the ground, the walls of
+the world box, the solver, the continuous collision. Its stages, their measurements and their traps:
+[`subsystems/physics/02-physics-specific-rules.md`](subsystems/physics/02-physics-specific-rules.md).
 
-Both phases walk the physics octree with `OctreeSector::forEachSector()`, which visits every
+⚠️ HISTORY: until 2026-10-01 there were two phases, each entity pushed out of the static sources, then the pairs of nodes through a sequential impulse
+`ConstraintSolver`. Both are gone (physics overhaul P2, `docs/physics-overhaul.md`).
+
+The step walks the physics octree ONCE with `OctreeSector::forEachSector()`, which visits every
 sector owning at least one element — inner nodes included, since an element lives in the deepest
 sector that fully contains it and anything straddling a boundary therefore sits on an inner node —
 and hands the callback the inherited candidates (ancestors) plus the sector's own elements.
@@ -138,69 +143,6 @@ and hands the callback the inherited candidates (ancestors) plus the sector's ow
 pair whose bounds can overlap is produced exactly once, so there is no deduplication anywhere.
 See `src/Scenes/AGENTS.md` § "Octree storage and traversal" for the proof and the measurement that
 motivated it (a leaf-only walk with a pair hash set: 23 ms per tick on 121 nodes, 2026-09-03).
-
-### Phase 1: Static Collisions (Per-Entity Accumulation)
-
-For each movable entity, once, at the sector that OWNS it:
-
-```
-1. Accumulate corrections from all static sources:
-   a. Boundary corrections (if the owning sector touches the world border)
-   b. Ground corrections (track separately for grounded state)
-   c. StaticEntity corrections (track dominant collision entity):
-      → the statics inherited from the ancestor sectors
-      → the statics of the sector's subtree that intersect the movable's AABB
-        (OctreeSector::forTouchedSector) — a body straddling two child sectors
-        must meet the small statics of BOTH
-      → STEP UP (2026-09-28): a GROUNDED body with a step height
-        (MovableTrait::setStepHeight(), 0 = off, the default) pushed back
-        SIDEWAYS by a static whose top stands at most that high above its feet
-        is lifted onto it instead (correction straight up, normal pointing
-        down into the step: the horizontal velocity is kept, the body grounds
-        on it). Without it an AABB body stops dead against any step — the
-        solver resolves along the smallest penetration, the horizontal one.
-        ⚠️ HISTORY: removed with the P2 pipeline and the P4 kinematic character
-        (2026-10-02): stairs are climbed by the character controller's
-        step-up (docs/subsystems/physics/17-kinematic-character.md).
-
-2. Track dominant collision source:
-   → Which source had deepest penetration?
-   → Store GroundedSource + entity pointer for grounded state
-
-3. Apply combined position correction:
-   → Single moveFromPhysics() call with total correction
-
-4. Apply collision response:
-   → Velocity bounce based on dominant normal
-   → Set grounded state with appropriate source
-   → Priority: Ground > Boundary > Entity
-```
-
-### Phase 2: Dynamic Collisions (Node ↔ Node)
-
-```
-1. Iterate every octree sector owning elements (forEachSector)
-   → Pair each owned movable with the owned elements after it and with the inherited ones
-   → Skip non-movable entities
-   → Skip pairs where BOTH entities are simulation-paused (sleep optimization)
-   → Active-vs-paused pairs ARE tested (paused nodes are still solid)
-
-2. Detect collisions:
-   → detectCollisionMovableToMovable() creates ContactManifolds
-   → Track involved entities for boundary re-clipping
-
-3. Resolve via Sequential Impulse Solver:
-   → ConstraintSolver::solve(manifolds, dt)
-   → 8 velocity iterations, 3 position iterations
-   → Impulses applied to both bodies (mass-proportional)
-   → Grounded state set with GroundedSource::Entity
-
-4. Re-clip involved entities:
-   → Impulse resolution may push entities outside boundaries
-   → clipInsideBoundaries() for all involved entities
-   ⚠️ HISTORY: clipInsideBoundaries() lost its last caller with P2 and was removed
-   (2026-12-16); the walls are solver contacts (step 3b of the current step).
-```
 
 ### Node Sleep/Wake System
 
@@ -227,9 +169,9 @@ See: `Physics/AGENTS.md` → "Critical: Collision Normal Convention" for bug pat
 - **No pair deduplication:** the per-sector pairing rule of `forEachSector()` produces each pair
   once by construction. The former `createEntityPairKey()` + `unordered_set` re-hashed every
   inherited pair once per leaf and saturated the logic thread — do not reintroduce a dedup set.
-- **Grounded marking:** Only mark grounded if collision normal is ~vertical (Y > 0.7 threshold)
-- **Static-only grounding:** ConstraintSolver only grounds against non-movable bodies
-- **Boundary re-clip:** Critical to prevent impulse resolution pushing entities out of world
+- **Grounded marking:** set after the solver, from the manifolds that really pushed, when their normal is close enough to gravity
+  (`SupportCosine`, `Scene.physics.cpp`); on the ground, on the world's floor or on any other body, a movable one included.
+- **Leaving the world:** the walls are solver contacts, a clip after it is only the safety net (physics doc 02, steps 3b and 7).
 - **The same bits on every OS (opt-in, 2026-12-17):** built with emeraude-base's `EMERAUDE_PORTABLE_FLOATING_POINT`
   (correctly rounded float trigonometry; Off by default, On in the downstream testbed) and its `-ffp-contract=off`
   (no FMA contraction: part of the option until 2026-12-19, unconditional on GCC / Clang since, base

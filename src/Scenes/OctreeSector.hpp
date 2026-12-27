@@ -1190,10 +1190,13 @@ namespace EmEn::Scenes
 			 * per-sector cost is therefore the sector's own elements, not the depth.
 			 *
 			 * @tparam function_t The callable type (automatically deduced). Must be invocable with
-			 *					signature: void(const OctreeSector &, const std::vector< std::shared_ptr< element_t > > &, size_t).
+			 *					signature: void(const OctreeSector &, const std::vector< const std::shared_ptr< element_t > * > &, size_t).
 			 * @param function The callable to execute on each sector. It receives the sector, the
 			 * candidate set, and the offset at which the sector's OWN elements start: candidates before
-			 * that offset are inherited from ancestors.
+			 * that offset are inherited from ancestors. It must not change the octree.
+			 *
+			 * @note The candidates are the ADDRESSES of the pointers the sectors hold: valid until an element is
+			 * inserted, erased or refiled. A copy of each would write the count of every element at each walk.
 			 *
 			 * @note The offset matters for any per-sector predicate. `isTouchingRootBorder()`, for
 			 * instance, is only sound for the elements the sector owns — those are fully inside it.
@@ -1208,7 +1211,7 @@ namespace EmEn::Scenes
 			void
 			forEachSector (function_t && function) const noexcept
 			{
-				std::vector< std::shared_ptr< element_t > > candidates;
+				std::vector< const std::shared_ptr< element_t > * > candidates;
 
 				this->walkSectors(function, candidates);
 			}
@@ -1556,13 +1559,16 @@ namespace EmEn::Scenes
 			 */
 			template< typename function_t >
 			void
-			walkSectors (function_t & function, std::vector< std::shared_ptr< element_t > > & candidates) const noexcept
+			walkSectors (function_t & function, std::vector< const std::shared_ptr< element_t > * > & candidates) const noexcept
 			{
 				const auto inheritedCount = candidates.size();
 
 				if ( !m_elements.empty() )
 				{
-					candidates.insert(candidates.end(), m_elements.begin(), m_elements.end());
+					for ( const auto & element : m_elements )
+					{
+						candidates.push_back(&element);
+					}
 
 					function(*this, candidates, inheritedCount);
 				}

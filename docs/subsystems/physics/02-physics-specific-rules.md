@@ -18,7 +18,25 @@
 with no torque and a per-tick friction multiplier; phase 2: Node ↔ Node through the old `ConstraintSolver`) are GONE.
 Their defects and the measurements that replaced them: `docs/physics-overhaul.md` § 2 and § 6.
 
-ONE pipeline, once per logic cycle, under the physics octree lock:
+ONE pipeline, once per logic cycle, under the physics octree lock.
+
+**The rows** (2026-12-27): what the stages read of an entity — its world frame, its shape, its world box, its surface, its creation number — is
+read ONCE per step, in `Scene::m_physicsBodyRows` (one row per body, the row 0 is the static world), and the octree is walked once. Until then each
+stage asked the entity again, about ten reads of the frame per body.
+- ⚠️ A row is valid as long as nothing moves. Two places move a body inside the step: the lift of the ground recovery (1b: applied once all the bodies
+  were judged, then the rows are read again) and the write-back at the end (nothing reads a row after it). A new stage that moves a body reads its
+  row again.
+- ⚠️ A node that moves calls its components (`move()`), code the step does not own, which may withdraw or replace a collision model: after the lifts
+  every row's model is compared with its entity's. A row never survives the step: nothing is cached from one step to the next.
+- The bodies are ordered by `Algorithms::KeyOrder` on the creation number (base source-tree doc 41); the list of the previous step is corrected in
+  place, since a copied `shared_ptr` writes the count of its entity.
+- Measured (run `2026-12-27-rtx-3070-ti-physics-reads-each-body-once`): the logic thread takes 18 to 29 % less per cycle with 3 000 and 10 000 balls, the physics is identical
+  to the bit. ⚠️ A shorter step does not bring images by itself: where a cycle lasts more than 16.7 ms, the thread uses the time for more cycles, and the rendering
+  thread, which shares the last cache, may draw a little less (-7 % in one window with 10 000 balls).
+- Unreal Engine 5 (Chaos) and Unity (PhysX, Havok) keep their bodies in arrays of their own from one step to the next, apart from the scene graph. The rows are built again at each
+  step: a stated gap (item `physics-static-bodies-rebuilt-every-tick`).
+
+The stages:
 1. **Bodies**, every physics-octree element once plus the entities the octree could not file (entirely outside the
    world box: `m_physicsOctreeOverflow`, `06-critical-ground-and-boundary-conventions.md`), sorted by
    `AbstractEntity::creationNumber()`; index 0 is the static world (ground, static entities). A movable Node is DYNAMIC (asleep when paused); a non-movable Node is KINEMATIC
@@ -32,7 +50,7 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    `21-internal-edges.md` (2026-12-18; a round body's manifolds on one mesh are judged together, so fewer may come out);
    then those within 5° of one another are ONE manifold of up to 4 points (2026-12-19, `23-manifold-merge.md`).
    **What a pair reads is computed once per step** (2026-12-26, owner decision): the world box, the creation number and the
-   body index of each entity go in `Scene::m_physicsPairSides`, in the order of the candidates; the box test comes first, on
+   row of each entity go in `Scene::m_physicsPairSides`, in the order of the candidates; the box test comes first, on
    that array. Until then each pair looked its two bodies up in a hash map and computed their world frames and boxes again:
    60 ms per step with 10 000 moving balls, 258 ms once they had spread (6.7 million pairs for 5100 boxes that meet). Nothing moves
    during step 2, so the box is the one each pair computed, and the pairs keep their order: `physics-bench.py` gives the same file to
@@ -49,8 +67,8 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    A pair without a SOLVED body (one the solver moves, awake or asleep) is skipped, and a sector without one costs no box: a
    city holds thousands of static meshes (2026-10-28: `city` at side 128, 2669 of them, logic thread 100 % → 41 %). Without an
    active body nor a moving kinematic one in the scene, the step skips its pairs altogether.
-   ⚠️ The box array relies on the walk of `forEachSector()`: the inherited candidates of a sector are the ones its ancestors saw,
-   in the same order. ⚠️ The active / asleep test stays LIVE, per pair: a pair can wake a body that a later one meets.
+   ⚠️ The box array relies on the walk of `forEachSector()` (made once, at step 1, which keeps the counts of each sector and the row of each element):
+   the inherited candidates of a sector are the ones its ancestors saw, in the same order. ⚠️ The active / asleep test stays LIVE, per pair: a pair can wake a body that a later one meets.
 1c. **Islands wake as a whole** (P5, 2026-10-02): a body woken since the last step (a contact, a push, a force, a move)
    wakes every body that fell asleep with the same island key.
 1b. **Ground recovery** (2026-10-02): a dynamic body whose centre is UNDER the ground — the height on the rendered
@@ -68,6 +86,9 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    into one (2026-12-19, `23-manifold-merge.md`). ⚠️ Until 2026-12-18 nothing was done: on FLAT ground a ball
    rolling at 5 m/s was kicked, braked and deflected at the cell sides, and a box sliding from 8 m/s stopped after
    5.6 m instead of 23 m (`21-internal-edges.md` § Measured).
+   **One visit for 1b and 3** (2026-12-27): both read the triangles of the same region, so the recovery collects the contacts too
+   (`GroundVisitorPair`, `PhysicsBodyRow::hasGroundContacts`). Step 3 is left with the bodies 1b lifted and those a pair just woke. The manifolds
+   are sorted by key before the solver, so where they were made does not matter.
 3b. **The world box** (2026-12-16, owner decision): its six walls are HALF-SPACES of the static world, met by the
    solver like the ground — `NarrowPhase::generateHalfSpace()` (base `Contacts/HalfSpace.hpp`) for every active body
    whose world box comes within the speculative margin of a wall (keys: creation number, `BoundaryKey`, wall 1-6); the
@@ -112,9 +133,11 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    it stops nothing; the hit's normal is the one the surface carries there — `NarrowPhase::acceptGroundHit()`,
    `acceptMeshHit()` for a mesh, `21-internal-edges.md`), the static, kinematic and sleeping bodies, and the OTHER DYNAMIC BODIES at their end-of-step pose
    (translated; decision 14, Box2D v3's "bullet" method for every fast body — found through a one-axis sweep and prune
-   along X, a total order). The obstacles that are not dynamic are in a list of their own (`Scene::m_continuousFixedSlots`, 2026-12-27), in
-   the order of the bodies: until then each fast body walked ALL the obstacles to skip the dynamic ones (17 % of the logic thread
-   with 10 000 balls). Known limit: that list is walked whole by each fast body, a scene of many fixed or sleeping bodies pays it.
+   along X, a total order). The obstacles that are not dynamic are in a list of their own (2026-12-27): until then each fast
+   body walked ALL the obstacles to skip the dynamic ones (17 % of the logic thread with 10 000 balls). **Nothing is prepared without a fast body**
+   (2026-12-27): the fast ones are found first, then the obstacles are described; the dynamic ones ordered by `KeyOrder::keyOf()` of their lowest X,
+   both lists compared eight boxes at a time by `Physics::BoxColumns` (margin 0, the same answer as the scalar test). Known limit: the list of the
+   fixed ones is still compared whole by each fast body.
    ONLY A CROSSING is stopped — the body's centre ending the step on the far side of the surface
    met: it is put back 5 mm short of the contact and its approaching velocity bounces off the hit normal with the pair's
    restitution — against a dynamic body the RELATIVE velocity, an impulse shared by the two masses (momentum kept) — so

@@ -38,6 +38,10 @@ stands.
 Since 2026-12-26 the pairs compute the box of an entity once per step, and only in the sectors that hold a body the solver moves (physics docs 02, step 2). The gather,
 the sort and the body setup are unchanged.
 
+Since 2026-12-27 the step reads each entity once, in `Scene::m_physicsBodyRows`, walks the octree once and orders the bodies by a radix sort: each static
+one still costs its row (its frame, its box) at every tick, no longer a hash entry nor a copied pointer. Keeping these rows from one tick to the next is what
+remains of the first candidate below.
+
 ## What remains
 
 - [ ] Profile the logic thread on `city 128,1,12,0` (day, spawn, `ab-cpu`-style CPU per frame plus a `gdb` sampling

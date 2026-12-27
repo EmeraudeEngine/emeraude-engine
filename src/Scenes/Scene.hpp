@@ -64,6 +64,7 @@
 #include "ObserverTrait.hpp"
 
 /* Local inclusions for usages. */
+#include "Algorithms/KeyOrder.hpp"
 #include "AtmosphericMedium.hpp"
 #include "Audio/ListenerMedium.hpp"
 #include "Audio/Source.hpp"
@@ -3431,15 +3432,52 @@ namespace EmEn::Scenes
 
 		private:
 
-			/** @brief An obstacle of the continuous pass: a non-dynamic collidable body, its world pose and box. */
+			/** @brief A dynamic obstacle of the continuous pass: a collidable body at its END-of-step pose (P5, decision 14). */
 			struct ContinuousObstacle final
 			{
 				Base::Math::CartesianFrame< float > frame;
 				Base::Math::Space3D::AACuboid< float > bounds;
+				/** @brief Its row (m_physicsBodyRows). */
+				uint32_t row{0};
+			};
+
+			/** @brief A sector of the physics octree as the step's walk met it (OctreeSector::forEachSector()). */
+			struct PhysicsSector final
+			{
+				/** @brief How many elements its ancestors hold: they come before its own. */
+				uint32_t inheritedCount{0};
+				uint32_t ownedCount{0};
+			};
+
+			/** @brief An entity the step's walk met with a shape, before the bodies are put in order. */
+			struct PhysicsBodyCandidate final
+			{
+				/** @brief The pointer the octree holds, valid as long as its lock is held. */
+				const std::shared_ptr< AbstractEntity > * entity{nullptr};
+				/** @brief Its place in the walk. */
+				uint32_t element{0};
+				bool isCharacter{false};
+			};
+
+			/**
+			 * @brief What the physics step reads of a body's entity, read ONCE per step: 10 000 entities asked by each stage in turn
+			 * are as many cache lines fetched again, and evicted from the caches the render thread shares.
+			 * @note The pose of the START of the step (a character's after its controller, a lifted body's on the ground).
+			 */
+			struct PhysicsBodyRow final
+			{
+				Base::Math::CartesianFrame< float > frame;
+				/** @brief The world box of the shape, empty without one. */
+				Base::Math::Space3D::AACuboid< float > bounds;
+				/** @brief Non-owning, null when the entity has no shape any more. */
 				const Physics::CollisionModelInterface * model{nullptr};
-				uint32_t index{0};
-				/** A dynamic body at its END-of-step pose (P5, decision 14), not part of the static world. */
-				bool dynamic{false};
+				uint64_t creationNumber{0};
+				Physics::ContactProperties contact;
+				/** @brief Its body for the solver: its own index, or 0 (the static world). */
+				uint32_t body{0};
+				bool isCollidable{false};
+				/** @brief Whether its contacts with the ground are already among the manifolds. */
+				bool hasGroundContacts{false};
 			};
 
 			/** @brief One impact of a physics step, emitted after it (outside the physics octree lock). */
@@ -3887,15 +3925,25 @@ namespace EmEn::Scenes
 			/** @brief One body's contacts with one surface (the ground, a mesh), one per triangle, before they are merged
 			 * per direction (Base mergeSurfaceContacts()); emptied for each body and surface. */
 			mutable std::vector< Base::Math::Space3D::SurfaceContact< float > > m_physicsSurfaceContacts;
-			mutable std::unordered_map< const AbstractEntity *, uint32_t > m_physicsBodyIndices;
-			/** @brief What the physics step reads of an entity to pair it, before its shape. */
+			/** @brief The sectors of the octree in the order of the walk, and the row of each element they own (0: no body). */
+			mutable std::vector< PhysicsSector > m_physicsSectors;
+			mutable std::vector< uint32_t > m_physicsElementRows;
+			/** @brief The entities with a shape in the order of the walk, and that order by creation number. */
+			mutable std::vector< PhysicsBodyCandidate > m_physicsBodyCandidates;
+			mutable Base::Algorithms::KeyOrder m_physicsBodyOrder;
+			/** @brief One row per body, at the places of m_physicsBodyEntities. */
+			mutable std::vector< PhysicsBodyRow > m_physicsBodyRows;
+			/** @brief The rows of the kinematic characters, of the vehicles, and the bodies put back on the ground with how much. */
+			mutable std::vector< uint32_t > m_physicsCharacterRows;
+			mutable std::vector< uint32_t > m_physicsVehicleRows;
+			mutable std::vector< std::pair< uint32_t, float > > m_physicsLiftedRows;
+			/** @brief What the physics step compares of a body to pair it. */
 			struct PhysicsPairSide final
 			{
-				/** @brief Its world box. Empty until a sector that holds a solved body needs it. */
+				/** @brief Its world box. */
 				Base::Math::Space3D::AACuboid< float > bounds;
 				uint64_t creationNumber{0};
-				/** @brief Its index in the bodies of the step, 0 for the static world. */
-				uint32_t body{0};
+				uint32_t row{0};
 				/** @brief Whether the solver moves it, awake or asleep. */
 				bool isSolved{false};
 			};
@@ -3926,14 +3974,18 @@ namespace EmEn::Scenes
 			/** @brief The vehicles' wheels of the physics step, and their vehicle and wheel index (reused storage). */
 			mutable std::vector< Physics::SoftStepSolver::Wheel > m_physicsWheels;
 			mutable std::vector< std::pair< std::shared_ptr< Component::Vehicle >, uint32_t > > m_physicsWheelOwners;
-			/** @brief The static world of the continuous pass, rebuilt each step (reused storage). */
+			/** @brief The bodies the continuous pass sweeps (reused storage, like all of this pass). */
+			mutable std::vector< uint32_t > m_continuousFastRows;
+			/** @brief The dynamic obstacles, in the order of the bodies. */
 			mutable std::vector< ContinuousObstacle > m_continuousObstacles;
-			/** @brief Per body, its slot in m_continuousObstacles when it is a dynamic one (else the maximum). */
+			/** @brief The same ones by the minimum X of their box: a one-axis sweep and prune, and their boxes in that order. */
+			mutable Base::Algorithms::KeyOrder m_continuousDynamicOrder;
+			mutable Physics::BoxColumns m_continuousDynamicBoxes;
+			/** @brief Per body, its place in that order (the maximum: none). */
 			mutable std::vector< uint32_t > m_continuousObstacleSlots;
-			/** @brief The slots in m_continuousObstacles of the obstacles that are not dynamic, in the order of the bodies (reused storage). */
-			mutable std::vector< uint32_t > m_continuousFixedSlots;
-			/** @brief The dynamic obstacles sorted along X (their minimum X, their slot), a one-axis sweep and prune. */
-			mutable std::vector< std::pair< float, uint32_t > > m_continuousDynamicOrder;
+			/** @brief The rows of the obstacles that are not dynamic, in the order of the bodies, and their boxes. */
+			mutable std::vector< uint32_t > m_continuousFixedRows;
+			mutable Physics::BoxColumns m_continuousFixedBoxes;
 			/** @brief Per-cycle physics recording of chosen root nodes (a measurement tool, sampled by processLogics()). */
 			PhysicsRecorder m_physicsRecorder;
 			/** @brief Per-cycle digest of the physics state (a replay's proof, sampled by processLogics()). */

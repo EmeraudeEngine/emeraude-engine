@@ -440,6 +440,31 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Returns whether the entity has a character controller, without a lock.
+			 * @note Nearly no entity has one, and the physics step asks every body at every cycle.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			hasCharacterController () const noexcept
+			{
+				/* NOTE: Relaxed: it announces nothing, the component itself is read under its mutex. */
+				return m_hasCharacterController.load(std::memory_order_relaxed);
+			}
+
+			/**
+			 * @brief Returns whether the entity has a vehicle, without a lock.
+			 * @see hasCharacterController()
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			hasVehicle () const noexcept
+			{
+				return m_hasVehicle.load(std::memory_order_relaxed);
+			}
+
+			/**
 			 * @brief Returns the entity's kinematic character controller component, if it has one (physics overhaul P4).
 			 * @note An entity with one is moved by it, kinematic for the physics step, with a capsule collision model.
 			 * @return std::shared_ptr< Component::CharacterController > nullptr without one.
@@ -448,6 +473,11 @@ namespace EmEn::Scenes
 			std::shared_ptr< Component::CharacterController >
 			characterController () const noexcept
 			{
+				if ( !this->hasCharacterController() )
+				{
+					return nullptr;
+				}
+
 				const Base::MutexLock lock{m_componentsMutex};
 
 				return m_characterController;
@@ -462,6 +492,11 @@ namespace EmEn::Scenes
 			std::shared_ptr< Component::Vehicle >
 			vehicle () const noexcept
 			{
+				if ( !this->hasVehicle() )
+				{
+					return nullptr;
+				}
+
 				const Base::MutexLock lock{m_componentsMutex};
 
 				return m_vehicle;
@@ -1710,6 +1745,8 @@ namespace EmEn::Scenes
 			std::unique_ptr< Physics::CollisionModelInterface > m_collisionModel; ///< Collision model for narrow-phase detection.
 			std::shared_ptr< Component::CharacterController > m_characterController EMEN_GUARDED_BY(m_componentsMutex); ///< The kinematic character controller component, if any (under m_componentsMutex).
 			std::shared_ptr< Component::Vehicle > m_vehicle EMEN_GUARDED_BY(m_componentsMutex); ///< The vehicle component, if any (under m_componentsMutex).
+			std::atomic_bool m_hasCharacterController{false}; ///< Whether m_characterController is set, readable without the mutex.
+			std::atomic_bool m_hasVehicle{false}; ///< Whether m_vehicle is set, readable without the mutex.
 			Base::Math::Space3D::AACuboid< float > m_renderBoundingBox; ///< Local VISUAL extent, merged from renderable components. Drives the culling, never collision.
 			std::array< PublishedRenderExtent, RenderStateSlotCount > m_publishedRenderExtents{}; ///< The world extent published per render state slot (publishRenderExtent()): what a frame culls the entity on.
 			std::shared_ptr< const EntityDrawing > m_drawing; ///< What drawing() last answered (LOGIC thread).

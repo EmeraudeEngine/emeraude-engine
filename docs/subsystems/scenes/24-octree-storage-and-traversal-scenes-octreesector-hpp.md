@@ -61,7 +61,9 @@ Act into a reused vector before anything moves. The physics step reports a dupli
 > **Contract (rewritten 2026-09-03):** `forEachSector()` visits EVERY sector that owns at least one
 > element — inner nodes included, that is where every straddling element lives — and hands the
 > callback `(sector, candidates, ownedOffset)`, where `candidates` is `elements of ALL ancestors ∪
-> sector.elements()` accumulated on the way down into a single reused buffer. Never call
+> sector.elements()` accumulated on the way down into a single reused buffer — their ADDRESSES in the
+> sectors since 2026-12-27 (`std::vector< const std::shared_ptr< element_t > * >`): copying the pointers wrote the
+> count of every element, twice per walk. They hold as long as the octree is not modified. Never call
 > `elements()` on a sector to build a query result.
 >
 > **The pairing rule — and the ONLY rule.** A caller that tests pairs tests, at each sector,

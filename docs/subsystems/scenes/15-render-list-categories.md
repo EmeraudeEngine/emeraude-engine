@@ -134,8 +134,10 @@ It is now three arrays which keep their memory from one frame to the next:
   (`MDI::BatchBuilder::m_entries` is rebuilt at every call).
 
 On `balls-of-steel balls=10000,lighting=false`: 400 to 496 images per second, 14.1 to 8.7 million processor cycles of the rendering thread per image (run
-`2026-12-27-rtx-3070-ti-compact-render-lists`). Unreal Engine 5 keeps its mesh draw commands in arrays as well, but cached from one frame to the next for the static
-meshes, and culls on the GPU (GPU Scene); Unity 6 does the same with the GPU Resident Drawer. This engine builds and sorts its lists again at every frame: a stated gap (item
+`2026-12-27-rtx-3070-ti-compact-render-lists`). On an Apple M6 that thread takes 14 % less per image and the images per second do not move: it is not the limit
+there (run `2026-12-27-apple-m6-compact-render-lists`). On Windows (MSVC, i7-13850HX), 214 to 560 images per second with
+10 000 moving objects, and no change in `city`, where the graphics card is the limit (run `2026-12-27-rtx-3500-ada-compact-render-lists`). Unreal Engine 5 keeps its mesh draw
+commands in arrays as well, but cached from one frame to the next for the static meshes, and culls on the GPU (GPU Scene); Unity 6 does the same with the GPU Resident Drawer. This engine builds and sorts its lists again at every frame: a stated gap (item
 `render-lists-rebuilt-every-frame-cpu-cost`).
 
 ### Known gaps

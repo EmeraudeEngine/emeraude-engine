@@ -428,6 +428,8 @@ namespace EmEn::Scenes
 
 			m_characterController = characterController;
 			m_vehicle = vehicle;
+			m_hasCharacterController.store(characterController != nullptr, std::memory_order_relaxed);
+			m_hasVehicle.store(vehicle != nullptr, std::memory_order_relaxed);
 		}
 
 		if ( characterController != nullptr && !this->isFlagEnabled(IsCollisionModelWithdrawn) )

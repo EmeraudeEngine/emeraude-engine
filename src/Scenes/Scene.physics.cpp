@@ -37,6 +37,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -51,6 +52,7 @@
 #include <vector>
 
 /* Local inclusions. */
+#include "Algorithms/KeyOrder.hpp"
 #include "BlobTrait.hpp"
 #include "Component/CharacterController.hpp"
 #include "Component/Vehicle.hpp"
@@ -145,6 +147,9 @@ namespace EmEn::Scenes
 
 		/** @brief How many consecutive slow steps every body of an island needs before it sleeps (0.5 s at 60 Hz). */
 		constexpr uint16_t SleepSteps{30};
+
+		/** @brief A body which is in no sector of the octree: it is entirely outside the world box. */
+		constexpr uint32_t OutsideTheOctree{std::numeric_limits< uint32_t >::max()};
 
 		/** @brief Above this speed (m/s) a kinematic body (a platform, a character) wakes a sleeping one it touches. */
 		constexpr float KinematicWakeSpeed{1.0e-3F};
@@ -482,6 +487,33 @@ namespace EmEn::Scenes
 		};
 
 		/**
+		 * @brief Hands the triangles of one visit of the ground to the recovery of a body, then to its contacts.
+		 */
+		class GroundVisitorPair final : public GroundTriangleVisitor
+		{
+			public:
+
+				GroundVisitorPair (GroundHeightProbe & probe, GroundContactCollector & collector) noexcept
+					: m_probe{probe},
+					m_collector{collector}
+				{
+
+				}
+
+				void
+				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t featureId, const TriangleSurroundingsInterface & surroundings) noexcept override
+				{
+					m_probe.get().onTriangle(triangle, featureId, surroundings);
+					m_collector.get().onTriangle(triangle, featureId, surroundings);
+				}
+
+			private:
+
+				std::reference_wrapper< GroundHeightProbe > m_probe;
+				std::reference_wrapper< GroundContactCollector > m_collector;
+		};
+
+		/**
 		 * @brief A wheel's sphere cast against the ground's triangles (one-sided: a triangle met from under it does not
 		 * hold a wheel); keeps the earliest hit.
 		 */
@@ -553,6 +585,9 @@ namespace EmEn::Scenes
 
 		/** @brief A fast body sweeps when it moved more than this fraction of its round core in one step. */
 		constexpr float ContinuousCoreFraction{0.5F};
+
+		/** @brief A body the continuous pass meets as no dynamic obstacle. */
+		constexpr uint32_t NoObstacle{std::numeric_limits< uint32_t >::max()};
 
 		/** @brief The distance a swept body stops short of its first contact (m). */
 		constexpr float ContinuousSlop{0.005F};
@@ -664,7 +699,7 @@ namespace EmEn::Scenes
 		{
 			public:
 
-				SceneCharacterWorld (const std::vector< std::shared_ptr< AbstractEntity > > & entities, size_t self, const GroundLevelInterface * ground, const std::unordered_map< uint64_t, Vector< 3, float > > & lastKinematicPositions, float stepSeconds) noexcept
+				SceneCharacterWorld (std::span< const std::shared_ptr< AbstractEntity > > entities, size_t self, const GroundLevelInterface * ground, const std::unordered_map< uint64_t, Vector< 3, float > > & lastKinematicPositions, float stepSeconds) noexcept
 					: m_entities{entities},
 					m_ground{ground},
 					m_lastKinematicPositions{lastKinematicPositions},
@@ -964,7 +999,7 @@ namespace EmEn::Scenes
 					return (entity->getWorldCoordinates().position() - previous->second) * (1.0F / m_stepSeconds);
 				}
 
-				const std::vector< std::shared_ptr< AbstractEntity > > & m_entities;
+				std::span< const std::shared_ptr< AbstractEntity > > m_entities;
 				const GroundLevelInterface * m_ground;
 				const std::unordered_map< uint64_t, Vector< 3, float > > & m_lastKinematicPositions;
 				size_t m_self;
@@ -1029,10 +1064,10 @@ namespace EmEn::Scenes
 		{
 			std::vector< RayCandidate > candidates;
 
-			octree.forEachSector([&candidates, &rayBounds, ignored] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< std::shared_ptr< AbstractEntity > > & elements, size_t ownedOffset) {
+			octree.forEachSector([&candidates, &rayBounds, ignored] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< const std::shared_ptr< AbstractEntity > * > & elements, size_t ownedOffset) {
 				for ( size_t index = ownedOffset; index < elements.size(); ++index )
 				{
-					const auto & entity = elements[index];
+					const auto & entity = *elements[index];
 
 					if ( entity.get() == ignored || !entity->hasCollisionModel() || !entity->isCollidable() )
 					{
@@ -1493,27 +1528,52 @@ namespace EmEn::Scenes
 		auto & bodyEntities = m_physicsBodyEntities;
 		auto & manifolds = m_physicsManifolds;
 		auto & surfaceContacts = m_physicsSurfaceContacts;
-		auto & bodyIndices = m_physicsBodyIndices;
+		auto & rows = m_physicsBodyRows;
 
 		bodies.clear();
-		bodyEntities.clear();
 		manifolds.clear();
-		bodyIndices.clear();
 
 		/* ============================================================
 		 * 1. THE BODIES, in creation order (index 0 = the static world).
 		 * ============================================================ */
-		m_physicsOctree->forEachSector([&bodyEntities] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< std::shared_ptr< AbstractEntity > > & candidates, size_t ownedOffset) {
-			for ( size_t index = ownedOffset; index < candidates.size(); ++index )
+		auto & sectors = m_physicsSectors;
+		auto & elementRows = m_physicsElementRows;
+		auto & candidates = m_physicsBodyCandidates;
+		auto & bodyOrder = m_physicsBodyOrder;
+		auto & characterRows = m_physicsCharacterRows;
+
+		sectors.clear();
+		candidates.clear();
+		bodyOrder.clear();
+		characterRows.clear();
+
+		const auto addCandidate = [&candidates, &bodyOrder] (const std::shared_ptr< AbstractEntity > & entity, uint32_t element) {
+			candidates.push_back({.entity = &entity, .element = element, .isCharacter = entity->hasCharacterController()});
+			bodyOrder.add(entity->creationNumber());
+		};
+
+		/* The octree is walked ONCE: the pairs (2) read what is kept here, the sectors and the row of each element. Nothing
+		 * is filed nor taken out before the end of the step (its lock is held), so the pointers hold until there. */
+		uint32_t elementCount = 0;
+
+		m_physicsOctree->forEachSector([&sectors, &elementCount, &addCandidate] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< const std::shared_ptr< AbstractEntity > * > & elements, size_t ownedOffset) {
+			sectors.push_back({.inheritedCount = static_cast< uint32_t >(ownedOffset), .ownedCount = static_cast< uint32_t >(elements.size() - ownedOffset)});
+
+			for ( size_t index = ownedOffset; index < elements.size(); ++index )
 			{
 				/* No shape, no body: a model withdrawn while it was filed (setCollisionModel(nullptr), a corpse) leaves the
 				 * octree on its notification, deferred to after the step when the step itself raised it. */
-				if ( candidates[index]->hasCollisionModel() )
+				if ( (*elements[index])->hasCollisionModel() )
 				{
-					bodyEntities.push_back(candidates[index]);
+					addCandidate(*elements[index], elementCount);
 				}
+
+				++elementCount;
 			}
 		});
+
+		/* An element without a body keeps the row 0, which has no shape. */
+		elementRows.assign(elementCount, 0);
 
 		/* The entities entirely outside the boundary (checkEntityLocationInPhysicsOctree()): bodies too, so the boundary
 		 * walls bring a moving one back inside. They meet no other body (the broad phase walks the octree). */
@@ -1521,13 +1581,41 @@ namespace EmEn::Scenes
 		{
 			if ( entity->hasCollisionModel() )
 			{
-				bodyEntities.push_back(entity);
+				addCandidate(entity, OutsideTheOctree);
 			}
 		}
 
-		std::ranges::sort(bodyEntities, [] (const auto & lhs, const auto & rhs) {
-			return lhs->creationNumber() < rhs->creationNumber();
-		});
+		/* The list of the previous step is corrected, not rebuilt: it is the same one but for the bodies which came or left, and
+		 * each copy of a shared pointer writes the count of its entity. */
+		bodyEntities.resize(candidates.size() + 1);
+		bodyEntities.front() = nullptr;
+
+		{
+			uint32_t row = 0;
+
+			for ( const auto & entry : bodyOrder.sort() )
+			{
+				const auto & candidate = candidates[entry.index];
+
+				++row;
+
+				/* NOTE: Compared by address: written only when it is another entity. */
+				if ( auto & entity = bodyEntities[row]; entity.get() != candidate.entity->get() )
+				{
+					entity = *candidate.entity;
+				}
+
+				if ( candidate.element != OutsideTheOctree )
+				{
+					elementRows[candidate.element] = row;
+				}
+
+				if ( candidate.isCharacter )
+				{
+					characterRows.push_back(row);
+				}
+			}
+		}
 
 		/* The octree files each entity in ONE sector, so each is met once (a duplicate made a character collide with
 		 * itself and sink under the ground, 2026-10-02). Debug only: a per-cycle walk. */
@@ -1550,9 +1638,9 @@ namespace EmEn::Scenes
 		const auto gravityLength = gravity.length();
 		const auto upward = gravityLength > 0.0F ? gravity * (-1.0F / gravityLength) : Vector< 3, float >::positiveY();
 
-		for ( size_t index = 0; index < bodyEntities.size(); ++index )
+		for ( const auto characterRow : characterRows )
 		{
-			const auto & entity = bodyEntities[index];
+			const auto & entity = bodyEntities[characterRow];
 			auto character = entity->characterController();
 
 			if ( character == nullptr )
@@ -1592,7 +1680,7 @@ namespace EmEn::Scenes
 				}
 			}
 
-			SceneCharacterWorld world{bodyEntities, index, m_groundLevel.get(), m_kinematicLastPositions, PhysicsStepSeconds};
+			SceneCharacterWorld world{std::span{bodyEntities}.subspan(1), characterRow - 1, m_groundLevel.get(), m_kinematicLastPositions, PhysicsStepSeconds};
 			const auto feet = entity->getWorldCoordinates().position();
 			const auto reached = this->insideBoundaries(*entity, controller.step(world, feet, upward, gravityLength, PhysicsStepSeconds));
 			/* The motion the character ACHIEVED in this step, per second: zero against a wall whatever it wanted, the
@@ -1627,27 +1715,48 @@ namespace EmEn::Scenes
 			m_physicsCharacters.push_back(std::move(character));
 		}
 
+		/* The ROWS: what the stages below read of an entity (its frame, its shape, its world box, its surface), read once. Each of
+		 * them asked the entity again until 2026-12-27: about ten reads of the frame per body and per step, 68 % of the logic
+		 * thread with 10 000 balls, and what they touched evicted the caches the render thread shares. */
+		const auto readRow = [] (const AbstractEntity & entity, PhysicsBodyRow & row) {
+			row.frame = entity.getWorldCoordinates();
+			row.model = entity.collisionModel();
+			row.bounds = row.model != nullptr ? row.model->getAABB(row.frame) : Space3D::AACuboid< float >{};
+		};
+
 		/* The static world first. */
 		bodies.emplace_back();
-		bodyEntities.insert(bodyEntities.begin(), nullptr);
+		rows.resize(bodyEntities.size());
+		rows.front() = PhysicsBodyRow{};
+
+		auto & vehicleRows = m_physicsVehicleRows;
+
+		vehicleRows.clear();
 
 		for ( size_t entityIndex = 1; entityIndex < bodyEntities.size(); ++entityIndex )
 		{
 			const auto & entity = bodyEntities[entityIndex];
-			const auto frame = entity->getWorldCoordinates();
+			auto & row = rows[entityIndex];
+
+			readRow(*entity, row);
+			row.creationNumber = entity->creationNumber();
+			row.contact = entity->contactProperties();
+			row.isCollidable = entity->isCollidable();
+			row.hasGroundContacts = false;
 
 			if ( !entity->hasMovableAbility() || entity->getMovableTrait() == nullptr )
 			{
 				/* A static entity: part of the static world (it never moves). */
-				bodyIndices[entity.get()] = 0;
+				row.body = 0;
 				bodies.emplace_back();
 
 				continue;
 			}
 
+			const auto & frame = row.frame;
+			const auto * model = row.model;
 			auto * movable = entity->getMovableTrait();
 			const auto rotation = frame.getRotationMatrix3();
-			const auto * model = entity->collisionModel();
 			SoftStepSolver::Body body;
 			/* P3: the body turns about its centre of mass: the explicit one, else the centroid of its shape (decision 8b). */
 			body.centerOffset = rotation * localCenterOfMass(movable->getBodyPhysicalProperties(), model, frame.scalingFactor());
@@ -1677,7 +1786,7 @@ namespace EmEn::Scenes
 			else
 			{
 				/* KINEMATIC (an animated, non-movable node, or a character): infinite mass, the velocity of its own motion. */
-				const auto creation = entity->creationNumber();
+				const auto creation = row.creationNumber;
 
 				if ( const auto previous = m_kinematicLastPositions.find(creation); previous != m_kinematicLastPositions.end() )
 				{
@@ -1687,7 +1796,12 @@ namespace EmEn::Scenes
 				m_kinematicLastPositions[creation] = body.position;
 			}
 
-			bodyIndices[entity.get()] = static_cast< uint32_t >(bodies.size());
+			if ( entity->hasVehicle() )
+			{
+				vehicleRows.push_back(static_cast< uint32_t >(entityIndex));
+			}
+
+			row.body = static_cast< uint32_t >(entityIndex);
 			bodies.push_back(body);
 		}
 
@@ -1750,7 +1864,7 @@ namespace EmEn::Scenes
 		wheels.clear();
 		wheelOwners.clear();
 
-		for ( uint32_t index = 1; index < bodies.size(); ++index )
+		for ( const auto index : vehicleRows )
 		{
 			const auto & entity = bodyEntities[index];
 			auto vehicle = entity->vehicle();
@@ -1779,7 +1893,7 @@ namespace EmEn::Scenes
 				continue;
 			}
 
-			const auto frame = entity->getWorldCoordinates();
+			const auto & frame = rows[index].frame;
 			const auto rotation = frame.getRotationMatrix3();
 
 			controller.prepareStep(Vector< 3, float >::dotProduct(body.linearVelocity, frame.forwardVector()), PhysicsStepSeconds);
@@ -1823,22 +1937,17 @@ namespace EmEn::Scenes
 
 				const Space3D::Capsule< float > caster{attachment, attachment, wheelSettings.radius};
 
-				for ( uint32_t other = 1; other < bodyEntities.size(); ++other )
+				for ( uint32_t other = 1; other < rows.size(); ++other )
 				{
-					const auto & obstacle = bodyEntities[other];
+					const auto & obstacle = rows[other];
 
-					if ( other == index || !obstacle->hasCollisionModel() || !obstacle->isCollidable() )
+					if ( other == index || obstacle.model == nullptr || !obstacle.isCollidable || !boxesOverlap(swept, obstacle.bounds, 0.0F) )
 					{
 						continue;
 					}
 
-					const auto obstacleFrame = obstacle->getWorldCoordinates();
-					const auto * model = obstacle->collisionModel();
-
-					if ( !boxesOverlap(swept, model->getAABB(obstacleFrame), 0.0F) )
-					{
-						continue;
-					}
+					const auto & obstacleFrame = obstacle.frame;
+					const auto * model = obstacle.model;
 
 					Space3D::CastHit< float > candidate;
 					bool met = false;
@@ -1868,8 +1977,8 @@ namespace EmEn::Scenes
 					{
 						hit = candidate;
 						found = true;
-						groundIndex = bodyIndices[obstacle.get()];
-						surfaceGrip = obstacle->contactProperties().tyreGrip;
+						groundIndex = obstacle.body;
+						surfaceGrip = obstacle.contact.tyreGrip;
 					}
 				}
 
@@ -1924,45 +2033,49 @@ namespace EmEn::Scenes
 		 * pointing DOWN and went through (balls-of-steel: 82 of 400 balls under the terrain); recovering it with the
 		 * solver's 3 m/s pushout let a ball entering a hillside at 26 m/s sink deeper faster than it came back up.
 		 * ============================================================ */
+		auto & liftedRows = m_physicsLiftedRows;
+
+		liftedRows.clear();
+
+		/* The contacts (3) of a body come from the triangles its recovery reads: one visit answers both. */
+		const auto groundRegion = [] (const PhysicsBodyRow & row) {
+			const Vector< 3, float > margin{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin};
+
+			return Space3D::AACuboid< float >{row.bounds.maximum() + margin, row.bounds.minimum() - margin};
+		};
+
 		if ( m_groundLevel != nullptr )
 		{
-			for ( size_t index = 1; index < bodies.size(); ++index )
+			for ( uint32_t index = 1; index < bodies.size(); ++index )
 			{
 				auto & body = bodies[index];
-				const auto & entity = bodyEntities[index];
+				auto & row = rows[index];
 
-				if ( body.movable == nullptr || !body.dynamic || !entity->hasCollisionModel() )
+				if ( body.movable == nullptr || !body.dynamic || row.model == nullptr )
 				{
 					continue;
 				}
 
-				const auto frame = entity->getWorldCoordinates();
-				const auto * model = entity->collisionModel();
-				const auto bounds = model->getAABB(frame);
-				const Space3D::AACuboid< float > region{bounds.maximum() + Vector< 3, float >{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin}, bounds.minimum() - Vector< 3, float >{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin}};
+				GroundHeightProbe probe{*row.model, row.frame};
+				GroundContactCollector collector{*row.model, row.frame, index, row.creationNumber, ContactProperties::combine(row.contact, groundSurface), surfaceContacts, manifolds};
+				GroundVisitorPair visitor{probe, collector};
 
-				GroundHeightProbe probe{*model, frame};
-				static_cast< void >(m_groundLevel->visitTriangles(region, probe));
-
-				if ( !probe.isUnderground() )
-				{
-					continue;
-				}
+				static_cast< void >(m_groundLevel->visitTriangles(groundRegion(row), visitor));
 
 				/* The surface under the centre (body.position IS the shape's centroid, P3), the box bottom onto it. */
-				const auto surface = body.position[Y] - probe.height();
-				const auto lift = surface - bounds.minimum(Y);
+				const auto lift = probe.isUnderground() ? (body.position[Y] - probe.height()) - row.bounds.minimum(Y) : 0.0F;
 
 				if ( !(lift > 0.0F) || !std::isfinite(lift) )
 				{
+					/* It stays there: these are its contacts for the step. */
+					collector.finish();
+					row.hasGroundContacts = true;
+
 					continue;
 				}
 
-				const Vector< 3, float > shift{0.0F, lift, 0.0F};
-
-				body.position += shift;
-				body.movable->moveFromPhysics(shift);
-				movedEntities.push_back(entity);
+				body.position += Vector< 3, float >{0.0F, lift, 0.0F};
+				liftedRows.emplace_back(index, lift);
 
 				/* The bounce a contact would have given: v' = v − (1 + e) (v · n) n, approaching only. */
 				const auto & normal = probe.normal();
@@ -1970,9 +2083,29 @@ namespace EmEn::Scenes
 
 				if ( approach < 0.0F )
 				{
-					const auto restitution = ContactProperties::combine(entity->contactProperties(), groundSurface).restitution;
+					const auto restitution = ContactProperties::combine(row.contact, groundSurface).restitution;
 
 					body.linearVelocity -= normal * ((1.0F + restitution) * approach);
+				}
+			}
+		}
+
+		/* The lifts, once every body was judged: a node that moves calls its components (Component::Abstract::move()), code the step
+		 * does not own, which could give an entity another collision model. The rows name the models of after that. */
+		if ( !liftedRows.empty() )
+		{
+			for ( const auto & [index, lift] : liftedRows )
+			{
+				bodies[index].movable->moveFromPhysics({0.0F, lift, 0.0F});
+				movedEntities.push_back(bodyEntities[index]);
+				readRow(*bodyEntities[index], rows[index]);
+			}
+
+			for ( size_t index = 1; index < rows.size(); ++index )
+			{
+				if ( rows[index].model != bodyEntities[index]->collisionModel() )
+				{
+					readRow(*bodyEntities[index], rows[index]);
 				}
 			}
 		}
@@ -2014,19 +2147,24 @@ namespace EmEn::Scenes
 		Space3D::ContactManifold< float > contact;
 
 		/* Two entities whose boxes meet, A the one created first. */
-		const auto testPair = [&] (const std::shared_ptr< AbstractEntity > & first, uint32_t indexA, const std::shared_ptr< AbstractEntity > & second, uint32_t indexB) {
-			if ( !canMeet(indexA, indexB) || !first->hasCollisionModel() || !second->hasCollisionModel() )
+		const auto testPair = [&] (uint32_t rowA, uint32_t rowB) {
+			const auto & first = rows[rowA];
+			const auto & second = rows[rowB];
+			const auto indexA = first.body;
+			const auto indexB = second.body;
+
+			if ( !canMeet(indexA, indexB) || first.model == nullptr || second.model == nullptr )
 			{
 				return;
 			}
 
-			const auto frameA = first->getWorldCoordinates();
-			const auto frameB = second->getWorldCoordinates();
-			const auto * modelA = first->collisionModel();
-			const auto * modelB = second->collisionModel();
+			const auto & frameA = first.frame;
+			const auto & frameB = second.frame;
+			const auto * modelA = first.model;
+			const auto * modelB = second.model;
 
 			/* Each side's surface, combined (ContactProperties::combine(): Box2D's mixing, owner P2 and 2026-12-17). */
-			const auto surface = ContactProperties::combine(first->contactProperties(), second->contactProperties());
+			const auto surface = ContactProperties::combine(first.contact, second.contact);
 
 			/* A TRIANGLE MESH (P5): one contact per triangle met, merged per direction (appendSurfaceContacts()). Two
 			 * meshes never meet. */
@@ -2048,7 +2186,7 @@ namespace EmEn::Scenes
 
 				/* Who the contacts are between: the body's round shape on its side, a mesh is never round. */
 				const auto bodyRound = NarrowPhase::roundShape(*bodyModel, bodyFrame);
-				const ContactSides sides{.roundA = meshA ? std::nullopt : bodyRound, .roundB = meshA ? bodyRound : std::nullopt, .keyA = first->creationNumber(), .keyB = second->creationNumber(), .bodyA = indexA, .bodyB = indexB};
+				const ContactSides sides{.roundA = meshA ? std::nullopt : bodyRound, .roundB = meshA ? bodyRound : std::nullopt, .keyA = first.creationNumber, .keyB = second.creationNumber, .bodyA = indexA, .bodyB = indexB};
 
 				mesh.forEachWorldTriangle(meshFrame, Space3D::AACuboid< float >{bounds.maximum() + margin, bounds.minimum() - margin}, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t triangleIndex, const TriangleSurroundingsInterface & surroundings) {
 					/* The filter's key tells the triangles apart. */
@@ -2077,19 +2215,18 @@ namespace EmEn::Scenes
 				return;
 			}
 
-			wake(indexA, *first);
-			wake(indexB, *second);
+			wake(indexA, *bodyEntities[rowA]);
+			wake(indexB, *bodyEntities[rowB]);
 
 			if ( meshA == meshB )
 			{
-				appendManifold(contact, {.roundA = NarrowPhase::roundShape(*modelA, frameA), .roundB = NarrowPhase::roundShape(*modelB, frameB), .keyA = first->creationNumber(), .keyB = second->creationNumber(), .bodyA = indexA, .bodyB = indexB}, 0, surface, manifolds);
+				appendManifold(contact, {.roundA = NarrowPhase::roundShape(*modelA, frameA), .roundB = NarrowPhase::roundShape(*modelB, frameB), .keyA = first.creationNumber, .keyB = second.creationNumber, .bodyA = indexA, .bodyB = indexB}, 0, surface, manifolds);
 			}
 		};
 
-		/* What a pair reads of an entity before its shapes: computed ONCE per step. Until 2026-12-26 each pair looked both
-		 * bodies up in the hash map and computed their world frame and their box again: 60 to 258 ms per step with 10 000
-		 * moving balls, whose boxes were each computed hundreds of times. Nothing moves during this step (2), so the box is
-		 * the one each pair computed, and the pairs keep their order: the step is unchanged. */
+		/* What the pairs of a sector compare, side by side: read from the rows. Until 2026-12-26 each pair looked both bodies up in a
+		 * hash map and computed their world frame and their box again: 60 to 258 ms per step with 10 000 moving balls, whose
+		 * boxes were each computed hundreds of times. Nothing moves during this step (2). */
 		auto & pairSides = m_physicsPairSides;
 		auto & pairBoxes = m_physicsPairBoxes;
 		/* The sides before this one have their box. */
@@ -2108,45 +2245,43 @@ namespace EmEn::Scenes
 
 		if ( anyMotion )
 		{
-			m_physicsOctree->forEachSector([&testPair, &bodies, &bodyIndices, &pairSides, &pairBoxes, &boxedSides] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< std::shared_ptr< AbstractEntity > > & candidates, size_t ownedOffset) {
-				/* The inherited candidates are those of the ancestors, already described when these were visited. */
+			/* The elements in the order of the walk (1): the row of the next one. */
+			size_t element = 0;
+
+			for ( const auto & sector : sectors )
+			{
+				const size_t ownedOffset = sector.inheritedCount;
+
+				/* The inherited ones are those of the ancestors, already described when these were visited. */
 				assert(pairSides.size() >= ownedOffset);
 
 				pairSides.resize(ownedOffset);
 				boxedSides = std::min(boxedSides, ownedOffset);
 
-				for ( size_t index = ownedOffset; index < candidates.size(); ++index )
+				for ( uint32_t owned = 0; owned < sector.ownedCount; ++owned, ++element )
 				{
-					const auto & entity = *candidates[index];
-					const auto entry = bodyIndices.find(&entity);
+					const auto rowIndex = elementRows[element];
+					const auto & row = rows[rowIndex];
 
-					auto & side = pairSides.emplace_back();
-					side.creationNumber = entity.creationNumber();
-					side.body = entry != bodyIndices.end() ? entry->second : 0;
-					side.isSolved = bodies[side.body].movable != nullptr;
+					pairSides.push_back({.bounds = row.bounds, .creationNumber = row.creationNumber, .row = rowIndex, .isSolved = bodies[row.body].movable != nullptr});
 				}
 
 				/* A pair needs a body the solver moves, awake or asleep. A city holds thousands of static meshes and most of its
-				 * sectors nothing else (owner, 2026-10-28): they cost no box. */
+				 * sectors nothing else (owner, 2026-10-28). */
 				if ( std::ranges::none_of(pairSides, &PhysicsPairSide::isSolved) )
 				{
-					return;
+					continue;
 				}
 
 				pairBoxes.resize(pairSides.size());
 
+				/* Without a shape (the row 0, or a model withdrawn during the step), the box is the empty one: it meets nothing. */
 				for ( ; boxedSides < pairSides.size(); ++boxedSides )
 				{
-					/* Without a shape (withdrawn during the step), the box stays the empty one: it meets nothing. */
-					if ( const auto & entity = *candidates[boxedSides]; entity.hasCollisionModel() )
-					{
-						pairSides[boxedSides].bounds = entity.collisionModel()->getAABB(entity.getWorldCoordinates());
-					}
-
 					pairBoxes.set(boxedSides, pairSides[boxedSides].bounds);
 				}
 
-				const auto meet = [&testPair, &candidates, &pairSides] (size_t indexA, size_t indexB) {
+				const auto meet = [&testPair, &pairSides] (size_t indexA, size_t indexB) {
 					if ( !pairSides[indexA].isSolved && !pairSides[indexB].isSolved )
 					{
 						return;
@@ -2159,7 +2294,7 @@ namespace EmEn::Scenes
 
 					if ( boxesOverlap(pairSides[first].bounds, pairSides[second].bounds, SpeculativeContactMargin) )
 					{
-						testPair(candidates[first], pairSides[first].body, candidates[second], pairSides[second].body);
+						testPair(pairSides[first].row, pairSides[second].row);
 					}
 				};
 
@@ -2168,45 +2303,36 @@ namespace EmEn::Scenes
 				 * boxes carries the margin changes the last bit, and the step must meet the same pairs in the same order. */
 				constexpr auto FilterMargin = 2.0F * SpeculativeContactMargin;
 
-				for ( size_t indexA = ownedOffset; indexA < candidates.size(); ++indexA )
+				for ( size_t indexA = ownedOffset; indexA < pairSides.size(); ++indexA )
 				{
 					const auto meetA = [&meet, indexA] (size_t indexB) {
 						meet(indexA, indexB);
 					};
 
-					pairBoxes.forEachNear(pairSides[indexA].bounds, FilterMargin, indexA + 1, candidates.size(), meetA);
+					pairBoxes.forEachNear(pairSides[indexA].bounds, FilterMargin, indexA + 1, pairSides.size(), meetA);
 					pairBoxes.forEachNear(pairSides[indexA].bounds, FilterMargin, 0, ownedOffset, meetA);
 				}
-			});
+			}
 		}
 
 		/* ============================================================
-		 * 3. THE GROUND: its rendered triangles under every active body.
+		 * 3. THE GROUND: its rendered triangles under every active body. The recovery (1b) read them for nearly all of them:
+		 * what is left are the bodies it lifted, and those a pair just woke.
 		 * ============================================================ */
 		if ( m_groundLevel != nullptr )
 		{
-			for ( size_t index = 1; index < bodies.size(); ++index )
+			for ( uint32_t index = 1; index < bodies.size(); ++index )
 			{
-				if ( !isActive(static_cast< uint32_t >(index)) )
+				const auto & row = rows[index];
+
+				if ( row.hasGroundContacts || !isActive(index) || row.model == nullptr )
 				{
 					continue;
 				}
 
-				const auto & entity = bodyEntities[index];
+				GroundContactCollector collector{*row.model, row.frame, index, row.creationNumber, ContactProperties::combine(row.contact, groundSurface), surfaceContacts, manifolds};
 
-				if ( !entity->hasCollisionModel() )
-				{
-					continue;
-				}
-
-				const auto frame = entity->getWorldCoordinates();
-				const auto * model = entity->collisionModel();
-				const auto bounds = model->getAABB(frame);
-				const Space3D::AACuboid< float > region{bounds.maximum() + Vector< 3, float >{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin}, bounds.minimum() - Vector< 3, float >{SpeculativeContactMargin, SpeculativeContactMargin, SpeculativeContactMargin}};
-
-				GroundContactCollector collector{*model, frame, static_cast< uint32_t >(index), entity->creationNumber(), ContactProperties::combine(entity->contactProperties(), groundSurface), surfaceContacts, manifolds};
-
-				static_cast< void >(m_groundLevel->visitTriangles(region, collector));
+				static_cast< void >(m_groundLevel->visitTriangles(groundRegion(row), collector));
 
 				collector.finish();
 			}
@@ -2223,23 +2349,18 @@ namespace EmEn::Scenes
 			const float reach = m_boundary - SpeculativeContactMargin;
 			Space3D::ContactManifold< float > wallContact;
 
-			for ( size_t index = 1; index < bodies.size(); ++index )
+			for ( uint32_t index = 1; index < bodies.size(); ++index )
 			{
-				if ( !isActive(static_cast< uint32_t >(index)) )
+				const auto & row = rows[index];
+
+				if ( !isActive(index) || row.model == nullptr )
 				{
 					continue;
 				}
 
-				const auto & entity = bodyEntities[index];
-
-				if ( !entity->hasCollisionModel() )
-				{
-					continue;
-				}
-
-				const auto frame = entity->getWorldCoordinates();
-				const auto * model = entity->collisionModel();
-				const auto bounds = model->getAABB(frame);
+				const auto & frame = row.frame;
+				const auto * model = row.model;
+				const auto & bounds = row.bounds;
 
 				/* Most bodies are far from every wall: their box decides before any contact is generated. */
 				if ( bounds.maximum(X) < reach && bounds.minimum(X) > -reach && bounds.maximum(Y) < reach && bounds.minimum(Y) > -reach && bounds.maximum(Z) < reach && bounds.minimum(Z) > -reach )
@@ -2247,9 +2368,9 @@ namespace EmEn::Scenes
 					continue;
 				}
 
-				const auto surface = ContactProperties::combine(entity->contactProperties(), m_boundaryContact);
+				const auto surface = ContactProperties::combine(row.contact, m_boundaryContact);
 				/* The body (A) and the static world (B): a wall is never round. */
-				const ContactSides sides{.roundA = NarrowPhase::roundShape(*model, frame), .roundB = std::nullopt, .keyA = entity->creationNumber(), .keyB = BoundaryKey, .bodyA = static_cast< uint32_t >(index), .bodyB = 0};
+				const ContactSides sides{.roundA = NarrowPhase::roundShape(*model, frame), .roundB = std::nullopt, .keyA = row.creationNumber, .keyB = BoundaryKey, .bodyA = index, .bodyB = 0};
 
 				for ( size_t wall = 0; wall < WorldBoxWallNormals.size(); ++wall )
 				{
@@ -2316,91 +2437,105 @@ namespace EmEn::Scenes
 		 * and is put back just before the first contact; the next step's contact then stops or bounces it. Without it a
 		 * body moving more than its size per step went through a wall (and the ground, before step 1b).
 		 * ============================================================ */
+		auto & fastRows = m_continuousFastRows;
 		auto & obstacles = m_continuousObstacles;
 		auto & obstacleSlots = m_continuousObstacleSlots;
-		obstacles.clear();
-		obstacleSlots.assign(bodies.size(), std::numeric_limits< uint32_t >::max());
+		auto & dynamicOrder = m_continuousDynamicOrder;
+		auto & dynamicBoxes = m_continuousDynamicBoxes;
+		auto & fixedRows = m_continuousFixedRows;
+		auto & fixedBoxes = m_continuousFixedBoxes;
 
-		for ( size_t index = 1; index < bodies.size(); ++index )
+		fastRows.clear();
+
+		for ( uint32_t index = 1; index < bodies.size(); ++index )
 		{
-			const auto & entity = bodyEntities[index];
+			const auto & row = rows[index];
 
-			if ( !entity->hasCollisionModel() || !entity->isCollidable() )
+			if ( isActive(index) && row.model != nullptr && bodies[index].deltaPosition.length() > std::max(NarrowPhase::coreRadius(*row.model, row.frame) * ContinuousCoreFraction, SpeculativeContactMargin) )
 			{
-				continue;
+				fastRows.push_back(index);
 			}
-
-			auto obstacleFrame = entity->getWorldCoordinates();
-			const bool dynamic = bodies[index].movable != nullptr && bodies[index].dynamic;
-
-			/* A dynamic body where the solver left it (translated; its rotation over one step is neglected). */
-			if ( dynamic )
-			{
-				obstacleFrame.setPosition(obstacleFrame.position() + bodies[index].deltaPosition);
-				obstacleSlots[index] = static_cast< uint32_t >(obstacles.size());
-			}
-
-			obstacles.push_back(ContinuousObstacle{.frame = obstacleFrame, .bounds = entity->collisionModel()->getAABB(obstacleFrame), .model = entity->collisionModel(), .index = static_cast< uint32_t >(index), .dynamic = dynamic});
 		}
 
-		/* The dynamic obstacles sorted along X (a one-axis sweep and prune): a fast body meets only those whose X range
-		 * may overlap its swept box, not all of them (balls-of-steel: +5 % of the logic thread with the plain loop). The
-		 * order is TOTAL (the X, then the body index): the same on every standard library. A body put back afterwards
-		 * keeps its place; the window is widened by the largest put-back so it is never missed. */
-		auto & dynamicOrder = m_continuousDynamicOrder;
-		dynamicOrder.clear();
-
-		/* The others (static, kinematic, asleep) in a list of their own: each fast body used to walk every obstacle to skip the
-		 * dynamic ones, 17 % of the logic thread with 10 000 balls (2026-12-27). */
-		auto & fixedSlots = m_continuousFixedSlots;
-		fixedSlots.clear();
-
+		/* The obstacles, only when a body is fast enough to need them. */
+		std::span< const Algorithms::KeyOrder::Entry > dynamicsByX;
 		float widestDynamic = 0.0F;
 
-		for ( uint32_t slot = 0; slot < obstacles.size(); ++slot )
+		if ( !fastRows.empty() )
 		{
-			const auto & obstacle = obstacles[slot];
+			obstacles.clear();
+			obstacleSlots.assign(bodies.size(), NoObstacle);
+			dynamicOrder.clear();
+			fixedRows.clear();
 
-			if ( obstacle.dynamic )
+			for ( uint32_t index = 1; index < bodies.size(); ++index )
 			{
-				dynamicOrder.emplace_back(obstacle.bounds.minimum(X), slot);
+				const auto & row = rows[index];
+
+				if ( row.model == nullptr || !row.isCollidable )
+				{
+					continue;
+				}
+
+				/* The others (static, kinematic, asleep) in a list of their own. */
+				if ( !isActive(index) )
+				{
+					fixedRows.push_back(index);
+
+					continue;
+				}
+
+				/* A dynamic body where the solver left it (translated; its rotation over one step is neglected). */
+				auto & obstacle = obstacles.emplace_back(ContinuousObstacle{.frame = row.frame, .bounds = {}, .row = index});
+				obstacle.frame.setPosition(row.frame.position() + bodies[index].deltaPosition);
+				obstacle.bounds = row.model->getAABB(obstacle.frame);
+
+				dynamicOrder.add(Algorithms::KeyOrder::keyOf(obstacle.bounds.minimum(X)));
 				widestDynamic = std::max(widestDynamic, obstacle.bounds.maximum(X) - obstacle.bounds.minimum(X));
 			}
-			else
+
+			/* The dynamic obstacles sorted along X (a one-axis sweep and prune): a fast body meets only those whose X range may
+			 * overlap its swept box, not all of them (balls-of-steel: +5 % of the logic thread with the plain loop). The order is
+			 * TOTAL (the X, then the body): the same on every standard library. A body put back afterwards keeps its place; the
+			 * window is widened by the largest put-back so it is never missed. Their boxes are laid out in that order, to be
+			 * compared eight at a time (Physics::BoxColumns). */
+			dynamicsByX = dynamicOrder.sort();
+			dynamicBoxes.resize(dynamicsByX.size());
+
+			uint32_t rank = 0;
+
+			for ( const auto & entry : dynamicsByX )
 			{
-				fixedSlots.push_back(slot);
+				const auto & obstacle = obstacles[entry.index];
+
+				dynamicBoxes.set(rank, obstacle.bounds);
+				obstacleSlots[obstacle.row] = rank;
+
+				++rank;
+			}
+
+			fixedBoxes.resize(fixedRows.size());
+
+			for ( size_t slot = 0; slot < fixedRows.size(); ++slot )
+			{
+				fixedBoxes.set(slot, rows[fixedRows[slot]].bounds);
 			}
 		}
-
-		std::ranges::sort(dynamicOrder, [&obstacles] (const auto & lhs, const auto & rhs) {
-			return lhs.first != rhs.first ? lhs.first < rhs.first : obstacles[lhs.second].index < obstacles[rhs.second].index;
-		});
 
 		float largestPutBack = 0.0F;
 
-		for ( size_t index = 1; index < bodies.size(); ++index )
+		for ( const auto index : fastRows )
 		{
 			auto & body = bodies[index];
+			const auto & row = rows[index];
 			const auto & entity = bodyEntities[index];
-
-			if ( body.movable == nullptr || !body.dynamic || !entity->hasCollisionModel() )
-			{
-				continue;
-			}
-
-			const auto * model = entity->collisionModel();
-			const auto frame = entity->getWorldCoordinates();
+			const auto * model = row.model;
+			const auto & frame = row.frame;
 			const auto motion = body.deltaPosition;
 			const auto distance = motion.length();
-			const auto radius = NarrowPhase::coreRadius(*model, frame);
-
-			if ( !(distance > std::max(radius * ContinuousCoreFraction, SpeculativeContactMargin)) )
-			{
-				continue;
-			}
 
 			/* The swept region: the body's box at the start, stretched along the motion. */
-			const auto startBounds = model->getAABB(frame);
+			const auto & startBounds = row.bounds;
 			auto sweptBounds = startBounds;
 			sweptBounds.merge(Space3D::AACuboid< float >{startBounds.maximum() + motion, startBounds.minimum() + motion});
 
@@ -2413,7 +2548,7 @@ namespace EmEn::Scenes
 			/* The body the earliest hit belongs to (0: a mesh's triangle, the ground): a kinematic character is told (below). */
 			uint32_t metBody = 0;
 			Space3D::CastHit< float > hit;
-			const auto & bodySurface = entity->contactProperties();
+			const auto & bodySurface = row.contact;
 
 			/* The ground's triangles. */
 			if ( m_groundLevel != nullptr )
@@ -2450,18 +2585,20 @@ namespace EmEn::Scenes
 			}
 
 			/* The static solids, the kinematic and the sleeping bodies, and the other dynamic bodies at their end pose. */
-			const auto meet = [&] (const ContinuousObstacle & obstacle) {
-				if ( obstacle.index == index || !boxesOverlap(sweptBounds, obstacle.bounds, 0.0F) )
+			const auto meet = [&] (uint32_t obstacleIndex, const CartesianFrame< float > & obstacleFrame, bool isDynamic) {
+				if ( obstacleIndex == index )
 				{
 					return;
 				}
+
+				const auto & obstacle = rows[obstacleIndex];
 
 				if ( obstacle.model->modelType() == CollisionModelType::TriangleMesh )
 				{
 					/* A mesh: its earliest front-face hit (P5). */
 					const auto & mesh = static_cast< const TriangleMeshCollisionModel & >(*obstacle.model);
 
-					mesh.forEachWorldTriangle(obstacle.frame, sweptBounds, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, const TriangleSurroundingsInterface & surroundings) {
+					mesh.forEachWorldTriangle(obstacleFrame, sweptBounds, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t /*triangleIndex*/, const TriangleSurroundingsInterface & surroundings) {
 						Space3D::CastHit< float > candidate;
 
 						if ( NarrowPhase::sweepCore(*model, frame, motion, triangle, candidate) && !candidate.startedInside() && candidate.fraction() < earliest && NarrowPhase::acceptMeshHit(triangle, faceNormal, surroundings, mesh.isTwoSided(), candidate) )
@@ -2469,7 +2606,7 @@ namespace EmEn::Scenes
 							earliest = candidate.fraction();
 							normal = candidate.normal();
 							point = candidate.point();
-							restitution = ContactProperties::combine(bodySurface, bodyEntities[obstacle.index]->contactProperties()).restitution;
+							restitution = ContactProperties::combine(bodySurface, obstacle.contact).restitution;
 							metBody = 0;
 						}
 					});
@@ -2477,31 +2614,33 @@ namespace EmEn::Scenes
 					return;
 				}
 
-				if ( NarrowPhase::sweepCore(*model, frame, motion, *obstacle.model, obstacle.frame, hit) && !hit.startedInside() && hit.fraction() < earliest )
+				if ( NarrowPhase::sweepCore(*model, frame, motion, *obstacle.model, obstacleFrame, hit) && !hit.startedInside() && hit.fraction() < earliest )
 				{
 					earliest = hit.fraction();
 					normal = hit.normal();
 					point = hit.point();
-					restitution = ContactProperties::combine(bodySurface, bodyEntities[obstacle.index]->contactProperties()).restitution;
-					dynamicTarget = obstacle.dynamic ? obstacle.index : 0;
-					metBody = obstacle.index;
+					restitution = ContactProperties::combine(bodySurface, obstacle.contact).restitution;
+					dynamicTarget = isDynamic ? obstacleIndex : 0;
+					metBody = obstacleIndex;
 				}
 			};
 
-			for ( const auto slot : fixedSlots )
-			{
-				meet(obstacles[slot]);
-			}
+			/* NOTE: Without a margin nothing is rounded: the boxes kept are exactly those which overlap (boxesOverlap()). */
+			fixedBoxes.forEachNear(sweptBounds, 0.0F, 0, fixedRows.size(), [&meet, &rows, &fixedRows] (size_t slot) {
+				meet(fixedRows[slot], rows[fixedRows[slot]].frame, false);
+			});
 
 			{
 				const auto low = sweptBounds.minimum(X) - widestDynamic - largestPutBack;
 				const auto high = sweptBounds.maximum(X) + largestPutBack;
-				auto candidate = std::ranges::lower_bound(dynamicOrder, low, {}, [] (const auto & entry) { return entry.first; });
+				const auto first = std::ranges::lower_bound(dynamicsByX, Algorithms::KeyOrder::keyOf(low), {}, &Algorithms::KeyOrder::Entry::key);
+				const auto last = std::ranges::upper_bound(first, dynamicsByX.end(), Algorithms::KeyOrder::keyOf(high), {}, &Algorithms::KeyOrder::Entry::key);
 
-				for ( ; candidate != dynamicOrder.end() && candidate->first <= high; ++candidate )
-				{
-					meet(obstacles[candidate->second]);
-				}
+				dynamicBoxes.forEachNear(sweptBounds, 0.0F, static_cast< size_t >(std::distance(dynamicsByX.begin(), first)), static_cast< size_t >(std::distance(dynamicsByX.begin(), last)), [&meet, &obstacles, dynamicsByX] (size_t rank) {
+					const auto & obstacle = obstacles[dynamicsByX[rank].index];
+
+					meet(obstacle.row, obstacle.frame, true);
+				});
 			}
 
 			if ( earliest >= 1.0F )
@@ -2527,12 +2666,13 @@ namespace EmEn::Scenes
 			largestPutBack = std::max(largestPutBack, (motion - kept).length());
 
 			/* Its end pose as a target for the bodies swept after it. */
-			if ( const auto slot = obstacleSlots[index]; slot != std::numeric_limits< uint32_t >::max() )
+			if ( const auto rank = obstacleSlots[index]; rank != NoObstacle )
 			{
-				auto & self = obstacles[slot];
+				auto & self = obstacles[dynamicsByX[rank].index];
 
 				self.frame.setPosition(frame.position() + kept);
 				self.bounds = model->getAABB(self.frame);
+				dynamicBoxes.set(rank, self.bounds);
 			}
 
 			/* The impact, as a contact would give it: the approaching velocity bounces off the surface with the pair's
@@ -2819,6 +2959,19 @@ namespace EmEn::Scenes
 				continue;
 			}
 
+			/* Nearly every body is far from the walls: no point of a solid is farther from its centre of mass after the step than
+			 * before it, so a cube around that centre says it without asking the entity its new box. */
+			{
+				const auto & bounds = rows[index].bounds;
+				const auto startCenter = body.position - body.deltaPosition;
+				const auto reach = (bounds.centroid() - startCenter).length() + ((bounds.maximum() - bounds.minimum()).length() * 0.5F);
+
+				if ( std::abs(body.position[X]) + reach < m_boundary && std::abs(body.position[Y]) + reach < m_boundary && std::abs(body.position[Z]) + reach < m_boundary )
+				{
+					continue;
+				}
+			}
+
 			const auto & entity = bodyEntities[index];
 			Vector< 3, float > positionCorrection{0.0F, 0.0F, 0.0F};
 			Vector< 3, float > deepestNormal{0.0F, 0.0F, 0.0F};
@@ -2904,7 +3057,7 @@ namespace EmEn::Scenes
 					islandSlow[root] = 0;
 				}
 
-				islandKeys[root] = std::min(islandKeys[root], bodyEntities[index]->creationNumber());
+				islandKeys[root] = std::min(islandKeys[root], rows[index].creationNumber);
 			}
 
 			for ( uint32_t index = 1; index < bodies.size(); ++index )
