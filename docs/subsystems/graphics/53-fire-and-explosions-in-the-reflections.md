@@ -65,4 +65,5 @@ RTX 3070 Ti, 1280 × 720, uncapped, one barrel (`VolumetricMediaEffect/reflected
 | `city`, a street, barrel of 3 m, ray-traced lane | 0.21 to 0.28 ms |
 | Nothing burns | no pass recorded |
 
-The direct image of the same explosion takes 1.5 to 2.2 ms.
+The direct image of the same explosion takes 1.5 to 2.2 ms. The same view on an Apple M6 (screen-space lane): 0.12 to 0.32 ms; on an RTX 3500 Ada Laptop (Windows, ray-traced lane): 0.24 to 0.31 ms
+(runs `2026-12-27-apple-m6-fire-in-the-reflections`, `2026-12-27-rtx-3500-ada-fire-in-the-reflections`). The picture is the same on the three.

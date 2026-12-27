@@ -206,6 +206,7 @@ that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~
 
 - The motion is procedural (above): it closes with a baked or a simulated source, an owner's decision.
 - The shadow of the smoke on the scene: doc 52 § Known gaps. What its reflection lacks: doc 53 § Known gaps.
+- ⚠️ In a scene which holds a fog (`Fog` slot), the smoke is fogged as what stands behind it: a trunk or the horizon shows through (item `fog-takes-the-smoke-for-its-background`).
 - The surface is an endless PLANE. Past the corner of a building, or over the edge of a roof, the dust goes on flat in the air; the fire
   does not wrap around. On an uneven ground the plane is the mean slope.
 - ONE surface shapes it, the nearest. At the foot of a wall, the explosion follows the ground or the wall; the other one hides what is behind it

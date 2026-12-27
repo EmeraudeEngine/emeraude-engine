@@ -166,7 +166,8 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
 - [ ] Lot 5, the reflections (owner, 2026-12-27: the real formula, marched along the reflected ray, both lanes; doc 53):
   - [x] the flames and the explosions in the mirrors, the windows and the car bodies, out of the view too. Proven on Linux on both lanes;
   - [x] its cost on the RTX 3070 Ti: 0.3 ms at most;
-  - [ ] the same on macOS and on Windows;
+  - [x] the same on macOS (2026-12-27, run `2026-12-27-apple-m6-fire-in-the-reflections`: 0.3 ms at most);
+  - [x] the same on Windows, both lanes (2026-12-27, run `2026-12-27-rtx-3500-ada-fire-in-the-reflections`: 0.3 ms);
   - [ ] the clouds in the reflections, by the same way (optional).
 - [ ] Then lot 7, the flipbooks baked from the volumes.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.
