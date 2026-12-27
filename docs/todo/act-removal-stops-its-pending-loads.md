@@ -47,8 +47,8 @@ one to do.
 
 ## ⚠️ Traps
 
-- A built-in act is still loaded synchronously on the main thread (`act-load-blocks-main-thread`): a console
-  `Core.shutdown()` is only served once that load is over. This item is about the async loads that remain afterwards.
+- A built-in act is built on a dedicated thread since 2026-11-13 (`act-load-blocks-main-thread`), and a stop requested
+  meanwhile waits for the end of that build. This item is about the async loads that remain afterwards.
 - Never cancel by a global flag (Ave Robustus II): the owner of the loads stops and waits for them.
 
 ## References
