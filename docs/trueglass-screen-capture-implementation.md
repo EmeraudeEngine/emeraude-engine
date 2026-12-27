@@ -69,7 +69,7 @@ The rendering pipeline now supports a 3-category sort for transparent objects:
 - `Graphics/Material/StandardResource.hpp:requiresGrabPass()` — override
 - `Graphics/Renderable/Abstract.hpp:requiresGrabPass()` — pure virtual
 - `Graphics/Renderable/MeshResource.cpp:requiresGrabPass()` — layer dispatch
-- `Scenes/Scene.hpp` — `TranslucentGB{5UL}`, `TranslucentGBLighted{6UL}` constants, 7-element render list array
+- `Scenes/Scene.hpp` — `TranslucentGB{5UL}`, `TranslucentGBLighted{6UL}` constants, 7-element render list array (11 since 2026-12-27: the water has its own, graphics doc 59)
 - `Scenes/Scene.rendering.cpp:insertIntoRenderLists()` — 3-way dispatch logic
 
 ### Not Working - Screen Capture Pass

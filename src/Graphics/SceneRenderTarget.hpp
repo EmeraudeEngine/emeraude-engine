@@ -156,13 +156,10 @@ namespace EmEn::Graphics
 			[[nodiscard]]
 			const Vulkan::Framebuffer * framebuffer () const noexcept override;
 
-			/** @copydoc EmEn::Graphics::RenderTarget::Abstract::postProcessFramebuffer() */
-			[[nodiscard]]
-			const Vulkan::Framebuffer * postProcessFramebuffer () const noexcept override;
-
 			/**
 			 * @brief Returns the framebuffer of the RESUME variant of the scene pass: every attachment LOADED, render-pass
-			 * compatible with the pipelines of the CLEAR pass. The translucent half after the deferred light resolve.
+			 * compatible with the pipelines of the CLEAR pass. What is drawn once the scene pass was cut: the blended objects after
+			 * the deferred light resolve, the water and the glasses after a copy of the picture (Renderer::resumeScenePass()).
 			 * @return const Vulkan::Framebuffer *
 			 */
 			[[nodiscard]]
@@ -507,22 +504,6 @@ namespace EmEn::Graphics
 			std::shared_ptr< Vulkan::RenderPass > createRenderPass (Renderer & renderer) const noexcept override;
 
 			/**
-			 * @brief Creates a post-process render pass with LOAD_OP_LOAD for TranslucentGB rendering.
-			 * @param renderer A reference to the graphics renderer.
-			 * @return std::shared_ptr< Vulkan::RenderPass >
-			 */
-			[[nodiscard]]
-			std::shared_ptr< Vulkan::RenderPass > createPostProcessRenderPass (Renderer & renderer) const noexcept;
-
-			/**
-			 * @brief Creates the post-process framebuffer from the render pass and image views.
-			 * @param renderPass A reference to the render pass smart pointer.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool createPostProcessFramebuffer (const std::shared_ptr< Vulkan::RenderPass > & renderPass) noexcept;
-
-			/**
 			 * @brief Creates the framebuffer of the RESUME variant of the scene pass (buildScenePass(renderer, true)).
 			 * @param renderPass A reference to the resume render pass smart pointer.
 			 * @return bool
@@ -588,7 +569,6 @@ namespace EmEn::Graphics
 			std::shared_ptr< Vulkan::Image > m_depthStencilImage;
 			std::shared_ptr< Vulkan::ImageView > m_depthImageView;
 			std::shared_ptr< Vulkan::Framebuffer > m_framebuffer;
-			std::shared_ptr< Vulkan::Framebuffer > m_postProcessFramebuffer;
 			std::shared_ptr< Vulkan::Framebuffer > m_resumeFramebuffer;
 			ViewMatricesInterface * m_sourceViewMatrices{nullptr};
 			ViewMatrices2DUBO m_viewMatrices;

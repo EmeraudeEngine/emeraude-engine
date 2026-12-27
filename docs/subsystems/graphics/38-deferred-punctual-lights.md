@@ -46,10 +46,11 @@ ScenePass (CLEAR pass)  : opaque — ambient, sun, the NON-deferred lights' pass
 
 - The split happens only when the snapshot is not empty: a scene without an eligible light records the single pass
   exactly as before, and never compiles the resolve pipeline.
-- **The RESUME pass is NOT the post-process LOAD variant.** `SceneRenderTarget::buildScenePass(renderer, true)` is the
+- **The RESUME pass is NOT the post-process LOAD variant** the scene target had then (gone on 2026-12-27: the water and the glasses are
+  drawn in the RESUME pass too, doc [59](59-the-water-and-what-stands-before-it.md)). `SceneRenderTarget::buildScenePass(renderer, true)` is the
   CLEAR pass with LOAD operations and attachment-layout initial layouts, otherwise IDENTICAL — no subpass dependency.
   Vulkan render-pass compatibility ignores only load/store operations and layouts; the post-process variant carries
-  two dependencies, and drawing the translucent objects' pipelines (sealed against the CLEAR pass) in it raised
+  two dependencies (the swap chain's still does), and drawing the translucent objects' pipelines (sealed against the CLEAR pass) in it raised
   `VUID-vkCmdDrawIndexed-renderPass-02684` ("dependencyCount is incompatible … 2 != 0", 20 per run, 2026-10-04).
   Its synchronisation is therefore the resolve's own barriers.
 - `prepare()` makes every resource the frame needs BEFORE the scene skips a single pass; `record()` cannot fail

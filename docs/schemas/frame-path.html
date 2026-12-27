@@ -28,7 +28,7 @@
 	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25; the shaders
 	of the flames and explosions built in the background, then the draw table, then the sparks, then the lit smoke, then the
 	shadow of the smoke, on 2026-12-26; the flames and the explosions in the reflections, then
-	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, then what blended sprites cover and the air in front of them, then the shadow of one light, on 2026-12-27
+	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, then what blended sprites cover and the air in front of them, then the shadow of one light, then the water and what stands before it, on 2026-12-27
 	(uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
@@ -337,7 +337,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights, what blended sprites cover, the air in front of them, the shadow of one light on 2026-12-27; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights, what blended sprites cover, the air in front of them, the shadow of one light, then the water and what stands before it, on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -466,23 +466,31 @@ const STAGES = {
 		facts: ["Without it each of these lights redraws every batch it reaches: a sunlit opaque object was drawn twice.", "Lights out of the frustum or too far are classified once here, and skipped by every later pass of the frame.", "The sun's shadow is looked for four steps of the depth buffer nearer to the viewer: far away, a position rebuilt from the depth is only known within metres."],
 		code: [["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::prepare()"], ["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::record()"], ["src/Graphics/DeferredLightResolve.directional.cpp", "DeferredLightResolve::recordDirectionalLights()"]] },
 	translucent: { l: "Translucent pass", sub: "back to front", phase: "scene", gpu: true, direct: "same", reads: ["airGrid"], writes: ["color", "reactive", "spriteLight"],
-		s: "The blended objects, in the same pass, sorted from the farthest. A smoke or a flame made of sprites is no surface: the G-buffer keeps what stands behind, and the mask learns how much of the pixel is covered. In a scene with fog or haze it lays the air in front of it at once, and its light is also written apart. Last, the regions whose temporal history is invalid this frame are marked in the reactive mask.",
+		s: "The blended objects, in the same pass, sorted from the farthest. In a scene with a water, only those seen through it; the others wait for the stage which draws it. A smoke or a flame made of sprites is no surface: the G-buffer keeps what stands behind, and the mask learns how much of the pixel is covered. In a scene with fog or haze it lays the air in front of it at once, and its light is also written apart. Last, the regions whose temporal history is invalid this frame are marked in the reactive mask.",
 		facts: [],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderTranslucent()"], ["src/Graphics/Renderer.cpp", "Renderer::markInvalidTemporalHistory()"]] },
 	probes: { l: "Radiance cache", sub: "irradiance probes", phase: "scene", gpu: true, when: "The ray-tracing service runs and the scene holds a probe volume.", direct: "none", plan: "The lighting family and its two lanes",
 		s: "What this frame traces is bound — the structure just built, the scene's buffers — and the irradiance probes are refreshed, before any traced effect reads them.",
 		facts: [],
 		code: [["src/Graphics/RayTracing.cpp", "RayTracing::bindFrame()"], ["src/Graphics/Renderer.cpp", "Renderer::recordIrradianceProbeUpdate()"]] },
-	preChain: { l: "Chain, first half", sub: "indirect light before the glass", phase: "scene", gpu: true, when: "The frame holds grab-pass objects AND an enabled contact-shadow or indirect-diffuse effect.", direct: "none", plan: "The lighting family and its two lanes", reads: ["color", "normals", "matProps", "albedo", "depth"], writes: ["ppGrab", "color"],
+	preChain: { l: "Chain, first half", sub: "indirect light before the glass", phase: "scene", gpu: true, when: "The frame holds a water or grab-pass objects, AND an enabled contact-shadow or indirect-diffuse effect.", direct: "none", plan: "The lighting family and its two lanes", reads: ["color", "normals", "matProps", "albedo", "depth"], writes: ["ppGrab", "color"],
 		s: "The frame is cut in two around the glass. The first two slots of the chain run NOW, on the opaque scene, and their result is written back into the scene colour — so that a glass transmits a scene lit by its indirect light.",
-		facts: ["A frame without grab-pass objects is not cut and pays nothing."],
+		facts: ["A frame without a water nor grab-pass objects is not cut and pays nothing."],
 		code: [["src/Graphics/EffectSlot.hpp", "isPreTranslucencySlot()"], ["src/Graphics/PostProcessor.cpp", "PostProcessor::recordWriteBack()"]] },
-	grab: { l: "Material grab", sub: "the scene, as a texture", phase: "scene", gpu: true, when: "The frame holds grab-pass objects (refraction, transmission).", direct: "Copies the swap-chain image instead.", reads: ["color", "depth"], writes: ["matGrab"],
-		s: "The scene drawn so far is copied into a texture with its mip chain, so the next pass can sample what is behind a glass, blurred by its roughness.",
+	grab: { l: "Material grab", sub: "the scene, as a texture", phase: "scene", gpu: true, when: "The frame holds a water or grab-pass objects (refraction, transmission).", direct: "Copies the swap-chain image instead.", reads: ["color", "depth"], writes: ["matGrab"],
+		s: "The scene drawn so far is copied into a texture with its mip chain, so the next passes can sample what is behind a water or a glass, blurred by its roughness.",
 		facts: ["Armed by need: nothing is copied in a frame without such an object."],
 		code: [["src/Graphics/GrabPass.cpp", "GrabPass::recordBlit()"]] },
-	tgb: { l: "Grab-pass objects", sub: "glass, water", phase: "scene", gpu: true, when: "The frame holds grab-pass objects.", direct: "same", reads: ["matGrab"], writes: ["color"],
-		s: "The translucents that refract or transmit, in a second pass over the same attachments (loaded, not cleared), sampling the copy above.",
+	water: { l: "The water and what stands before it", sub: "sea, then smokes, flames, sparks", phase: "scene", gpu: true, when: "The scene has a water which shows what is behind it.", direct: "The water alone: every blended object was drawn before it, and what stands in front of it is hidden.", reads: ["matGrab", "airGrid"], writes: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "spriteLight", "depth"],
+		s: "The scene pass is resumed (loaded, not cleared). The water is drawn first, sampling the copy above for what is beyond its surface; then the blended objects on the eye's side of it. A smoke writes no depth: drawn before the water, it would be covered.",
+		facts: ["The side is found from the height of the eye, the level of the water and the box of the object. An object is drawn whole: more than three quarters beyond the surface, it goes before the water.", "Unreal Engine draws all its blended objects after its water: those beyond the surface are lost. Unity sorts pixel by pixel.", "The level is the one of a water at rest: the waves do not count."],
+		code: [["src/Scenes/WaterSide.hpp", "waterSideOf"], ["src/Scenes/Scene.rendering.cpp", "Scene::renderWater"], ["src/Graphics/Renderer.cpp", "Renderer::resumeScenePass"]] },
+	grabWater: { l: "Second copy", sub: "the picture, water included", phase: "scene", gpu: true, when: "The frame holds a water AND a glass.", direct: "none: a glass shows the picture without the water.", reads: ["color"], writes: ["matGrab"],
+		s: "The picture is copied again, so that a glass shows the water behind it. The colour alone: the depth of the first copy is the one from before the water, which the water column and the underwater view need.",
+		facts: ["Only a frame with both pays it."],
+		code: [["src/Graphics/GrabPass.cpp", "GrabPass::recordBlit()"], ["src/Graphics/Renderer.cpp", "Renderer::renderFrameWithInternal()"]] },
+	tgb: { l: "Grab-pass objects", sub: "the glasses", phase: "scene", gpu: true, when: "The frame holds grab-pass objects, the water apart.", direct: "same", reads: ["matGrab"], writes: ["color"],
+		s: "The translucents that refract or transmit, last: the scene pass is resumed over the same attachments, sampling the copy above.",
 		facts: [],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderTranslucentGB()"]] },
 	selDepth: { l: "Selection depth", sub: "the highlighted entities alone", phase: "scene", gpu: true, when: "An entity is highlighted.", direct: "same", writes: ["selDepth"],
@@ -650,6 +658,10 @@ const SWITCHES = [
 		s: "Every lit opaque batch is drawn a second time for the sun. The A/B of the two paths, same frame.",
 		facts: ["The distant trees (imposters) follow the switch like any other surface: their depth is the one of their leaves."],
 		code: [["src/Graphics/Renderer.console.cpp", "setDeferredDirectionalLights"]] },
+	{ id: "water", by: "scene", l: "The scene has a water", def: "none", adds: ["grab", "water", "preChain"], changes: ["translucent"],
+		s: "A water shows what is behind it: it brings the copy of the scene, its own stage, and cuts the chain in two when indirect light is enabled. The blended objects are split in two by its surface.",
+		facts: ["With a glass in view too, the picture is copied a second time.", "An opaque water is drawn with the opaque objects and brings nothing of this."],
+		code: [["src/Scenes/Scene.rendering.cpp", "Scene::hasWaterThroughGrabPass"], ["src/Scenes/WaterSide.hpp", "waterSideOf"]] },
 	{ id: "glass", by: "scene", l: "The frame holds a grab-pass object", def: "none", adds: ["grab", "tgb", "preChain"],
 		s: "A refracting or transmitting material brings the copy of the scene and its own pass — and cuts the chain in two when indirect light is enabled, so the glass transmits it.",
 		facts: ["The cut is a setting read at start (`CutFrameAroundTranslucency`, on): off, the frame is never cut."],

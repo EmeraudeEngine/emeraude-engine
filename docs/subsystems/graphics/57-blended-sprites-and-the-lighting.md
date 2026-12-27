@@ -36,7 +36,7 @@ the same mask alone. A sprite which is cut out and not blended is a surface: the
 
 ## Known gaps
 
-- **Before the sea, a smoke disappears.** Item [`a-smoke-before-the-sea-disappears`](../../todo/a-smoke-before-the-sea-disappears.md).
+- The order around a water, and what a smoke before the sea becomes: doc [59](59-the-water-and-what-stands-before-it.md).
 - **The screen-space reflections mirror it as paint on the wall behind**, with a hard border. Item [`ssr-mirrors-a-smoke-with-a-hard-border`](../../todo/ssr-mirrors-a-smoke-with-a-hard-border.md).
 - **The light of an additive sprite lingers in the history of the TAA**: it covers nothing, so it tags nothing. Item
   [`particles-and-translucents-report-no-motion`](../../todo/particles-and-translucents-report-no-motion.md).

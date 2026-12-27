@@ -218,7 +218,8 @@ The bindless set is bound during lighting passes when `renderPassUsesColorProjec
 ### GrabPass — NEED-DRIVEN arming (Aug 2026)
 
 The grab blit (scene capture for TranslucentGB refraction/transmission) records whenever the
-frame contains TranslucentGB objects (`Scene::hasTranslucentGBObjects()`); `Renderer::enableGrabPass(true)`
+frame contains TranslucentGB objects (`Scene::hasTranslucentGBObjects()`) or a water seen through (`hasWaterThroughGrabPass()`), and the
+colour once more between the two (graphics doc 59); `Renderer::enableGrabPass(true)`
 remains a manual force-on.
 > [!WARNING]
 > The flag alone used to gate the blit and NOTHING in the engine ever set it: the machinery

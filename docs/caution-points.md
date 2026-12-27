@@ -8038,9 +8038,10 @@ is incompatible between VkRenderPass … and VkRenderPass … (from VkPipeline),
 sealed against the CLEAR scene pass (no subpass dependency); render-pass COMPATIBILITY ignores only the load/store
 operations and the layouts (Vulkan spec, "Render Pass Compatibility"), so two extra dependencies make the passes
 incompatible even though the rendering looked right. **Fix:** a RESUME variant built by the same function as the CLEAR
-pass (`SceneRenderTarget::buildScenePass(renderer, true)`), synchronised by the caller's barriers. ⚠️ The
-`TranslucentGB` pass draws in the post-process variant too — with pipelines built for that very framebuffer; never
-draw a CLEAR-pass pipeline in it. Doc: [`subsystems/graphics/38-deferred-punctual-lights.md`](subsystems/graphics/38-deferred-punctual-lights.md).
+pass (`SceneRenderTarget::buildScenePass(renderer, true)`), synchronised by the caller's barriers. Since 2026-12-27 the
+internal scene target has no other LOAD variant: the water and the glasses are drawn in the RESUME pass too
+(`Renderer::resumeScenePass()`, graphics doc 59). ⚠️ The SWAP CHAIN keeps its post-process variant for the direct path — with
+pipelines built for that very framebuffer; never draw a CLEAR-pass pipeline in it. Doc: [`subsystems/graphics/38-deferred-punctual-lights.md`](subsystems/graphics/38-deferred-punctual-lights.md).
 
 ### Fixed: a GPU download reserved a transfer operation forever — one leaked staging buffer per call (2026-10-04)
 

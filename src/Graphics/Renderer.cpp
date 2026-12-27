@@ -140,6 +140,7 @@
 #include "Vulkan/Surface.hpp"
 #include "Vulkan/SwapChain.hpp"
 #include "Vulkan/Sync/Fence.hpp"
+#include "Vulkan/Sync/GlobalMemoryBarrier.hpp"
 #include "Vulkan/Sync/Semaphore.hpp"
 #include "Vulkan/Types.hpp"
 #include "Window.hpp"
@@ -2740,7 +2741,9 @@ namespace EmEn::Graphics
 		 * unfilled slot (measured on CarConcept: uniform sky-blue glass, no interior). */
 		/* The outline needs the SCENE's depth too (full where visible, dimmed where hidden): the only sample-able copy of
 		 * it on this path is this grab (the swap-chain depth is an attachment of the pass the outline draws in). */
-		const bool grabbed = ( this->isGrabPassEnabled() || selectionOutlined || ( sceneHasContent && scenePtr->hasTranslucentGBObjects() ) ) && m_grabPass != nullptr && m_grabPass->isCreated();
+		const bool drawsWater = sceneHasContent && scenePtr->hasWaterThroughGrabPass();
+		const bool drawsGlasses = sceneHasContent && scenePtr->hasTranslucentGBObjects();
+		const bool grabbed = ( this->isGrabPassEnabled() || selectionOutlined || drawsWater || drawsGlasses ) && m_grabPass != nullptr && m_grabPass->isCreated();
 
 		if ( grabbed )
 		{
@@ -2754,8 +2757,15 @@ namespace EmEn::Graphics
 		 * can sample the captured scene through the grab pass texture. */
 		commandBuffer->beginRenderPass(*m_swapChain->postProcessFramebuffer(), m_swapChain->renderArea(), m_swapChainClearColors, VK_SUBPASS_CONTENTS_INLINE);
 
-		/* Render translucent grab-pass objects (refraction, etc.). */
-		if ( sceneHasContent && scenePtr->hasTranslucentGBObjects() )
+		/* Render the water, then the translucent grab-pass objects (refraction, etc.).
+		 * NOTE: On this path a glass shows the picture without the water, and what is blended is drawn before the water
+		 * (Scene::populateRenderLists()): the second pass of the swap chain takes other pipelines than the first. */
+		if ( drawsWater )
+		{
+			scenePtr->renderWater(m_swapChain, *commandBuffer);
+		}
+
+		if ( drawsGlasses )
 		{
 			scenePtr->renderTranslucentGB(m_swapChain, *commandBuffer);
 		}
@@ -3000,7 +3010,9 @@ namespace EmEn::Graphics
 		 * pass: a surface seen through a glass never received any indirect light, and once the
 		 * ownership contract switched the raster's own IBL leg off under RTGI it received none at
 		 * all (measured on the watch dial). An uncut frame pays nothing new. */
-		const bool cutFrame = m_cutFrameAroundTranslucency && sceneHasContent && scenePtr->hasTranslucentGBObjects() && m_postProcessingActive && scenePtr->hasPostProcessStack() && scenePtr->postProcessStack()->hasEnabledPreTranslucencyEffect();
+		const bool drawsWater = sceneHasContent && scenePtr->hasWaterThroughGrabPass();
+		const bool drawsGlasses = sceneHasContent && scenePtr->hasTranslucentGBObjects();
+		const bool cutFrame = m_cutFrameAroundTranslucency && (drawsWater || drawsGlasses) && m_postProcessingActive && scenePtr->hasPostProcessStack() && scenePtr->postProcessStack()->hasEnabledPreTranslucencyEffect();
 
 		if ( cutFrame )
 		{
@@ -3016,7 +3028,9 @@ namespace EmEn::Graphics
 		 * The internal target's color image is in COLOR_ATTACHMENT_OPTIMAL (matching GrabPass expectations).
 		 * NEED-DRIVEN (see the swap-chain path): armed by the frame's TranslucentGB content,
 		 * `enableGrabPass(true)` remains a manual force-on. */
-		if ( ( this->isGrabPassEnabled() || ( sceneHasContent && scenePtr->hasTranslucentGBObjects() ) ) && m_grabPass != nullptr && m_grabPass->isCreated() )
+		const bool canGrab = m_grabPass != nullptr && m_grabPass->isCreated();
+
+		if ( canGrab && (this->isGrabPassEnabled() || drawsWater || drawsGlasses) )
 		{
 			const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "GrabPass"};
 
@@ -3025,17 +3039,36 @@ namespace EmEn::Graphics
 			m_grabPass->recordBlit(*commandBuffer, *m_sceneTarget->colorImage(), srcDepth);
 		}
 
-		/* RP-scene-load (internal target, LOAD): TranslucentGB objects render after the grab pass
-		 * so they can sample the captured scene for refraction effects. */
-		if ( sceneHasContent && scenePtr->hasTranslucentGBObjects() )
+		/* THE WATER, then the blended objects before it (Scenes::WaterSide): a smoke writes no depth, a water drawn after it would
+		 * cover it. What stands beyond the surface is in the picture the grab pass just took. */
+		if ( drawsWater )
 		{
-			const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "TranslucentGBPass"};
+			const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "WaterPass"};
 
-			/* Every attachment LOADS here: the values are unused, but one is owed per attachment. */
-			commandBuffer->beginRenderPass(*m_sceneTarget->postProcessFramebuffer(), m_sceneTarget->renderArea(), std::span< const VkClearValue >{sceneClearValues.data(), sceneClearValues.size()}, VK_SUBPASS_CONTENTS_INLINE);
+			this->resumeScenePass(*commandBuffer, sceneClearValues);
 
 			/* The same skipped lights as the translucent pass (prepare() sorted them for this target): an ocean is redrawn once
 			 * per light it is lit by. */
+			scenePtr->renderWater(m_sceneTarget, *commandBuffer, skippedTranslucentLights);
+
+			commandBuffer->endRenderPass();
+		}
+
+		/* THE GLASSES: they show the picture behind them, water included — hence a second copy when there is one. The colour alone: a
+		 * reader of the copied depth (the water column, the underwater view) wants the one from before the water. */
+		if ( drawsGlasses )
+		{
+			if ( drawsWater && canGrab )
+			{
+				const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "GrabPassOverWater"};
+
+				m_grabPass->recordBlit(*commandBuffer, *m_sceneTarget->colorImage());
+			}
+
+			const GPUProfiler::ScopedZone profilingZone{profiler, *commandBuffer, "TranslucentGBPass"};
+
+			this->resumeScenePass(*commandBuffer, sceneClearValues);
+
 			scenePtr->renderTranslucentGB(m_sceneTarget, *commandBuffer, skippedTranslucentLights);
 
 			commandBuffer->endRenderPass();
@@ -3613,6 +3646,12 @@ namespace EmEn::Graphics
 
 					scene.renderOpaque(renderToTexture, *commandBuffer);
 					scene.renderTranslucent(renderToTexture, *commandBuffer);
+
+					if ( scene.hasWaterThroughGrabPass() )
+					{
+						scene.renderWater(renderToTexture, *commandBuffer);
+					}
+
 					scene.renderTranslucentGB(renderToTexture, *commandBuffer);
 				}
 
@@ -3865,6 +3904,21 @@ namespace EmEn::Graphics
 		m_airGrid.record(commandBuffer, view, air, access.reach);
 
 		return true;
+	}
+
+	void
+	Renderer::resumeScenePass (const CommandBuffer & commandBuffer, std::span< const VkClearValue > clearValues) const noexcept
+	{
+		commandBuffer.pipelineBarrier(
+			Sync::GlobalMemoryBarrier{
+				VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+				VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+			},
+			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+		);
+
+		commandBuffer.beginRenderPass(*m_sceneTarget->resumeFramebuffer(), m_sceneTarget->renderArea(), clearValues, VK_SUBPASS_CONTENTS_INLINE);
 	}
 
 	void

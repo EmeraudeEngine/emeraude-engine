@@ -40,6 +40,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
@@ -2136,6 +2137,17 @@ namespace EmEn::Graphics
 			 * @note Render thread only.
 			 */
 			void retryDegradedSwapChain () noexcept;
+
+			/**
+			 * @brief Opens the scene pass of the internal target again, everything already drawn kept: what is drawn after a copy of the
+			 * picture [RENDER THREAD].
+			 * @note Makes what was written to the attachments since visible to the draws which follow: the pass itself carries no
+			 * dependency (SceneRenderTarget::resumeFramebuffer()).
+			 * @pre Outside any render pass, every attachment in its attachment layout.
+			 * @param commandBuffer A reference to the command buffer.
+			 * @param clearValues One value per attachment. Not read, but owed.
+			 */
+			void resumeScenePass (const Vulkan::CommandBuffer & commandBuffer, std::span< const VkClearValue > clearValues) const noexcept;
 
 			/**
 			 * @brief Marks the frame's temporal-history invalidations reactive in the scene pass (Scenes::

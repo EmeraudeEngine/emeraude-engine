@@ -61,7 +61,8 @@ When post-processing is active (`Renderer::needsInternalTarget()`), the frame is
 1. **Shadow maps** (per shadow-casting light).
 2. **RP-scene (CLEAR)** — MRT into the internal scene target: color (+ normals,
    material properties, albedo, velocity as required) + depth.
-3. *(TranslucentGB only)* refraction `GrabPass::recordBlit()` + **RP-scene-load** pass.
+3. *(a water or a glass only)* refraction `GrabPass::recordBlit()`, then the scene pass RESUMED: the water with what stands before
+   it, a second copy of the colour, the glasses (graphics doc [59](subsystems/graphics/59-the-water-and-what-stands-before-it.md)).
 4. **`PostProcessor::recordBlit()`** — copies the full G-buffer into the
    post-processor's own grab pass (§3).
 5. **Indirect effect chain** — each enabled effect runs its own passes, chained.

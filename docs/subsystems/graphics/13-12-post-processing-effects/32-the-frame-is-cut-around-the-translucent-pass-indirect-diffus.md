@@ -15,12 +15,13 @@
 > land before the indirect diffuse; this line said "ONLY `IndirectDiffuse`" until 2026-12-01).
 > `PostProcessStack::hasEnabledPreTranslucencyEffect()` says whether a frame
 > has anything to cut. `Renderer::renderFrameWithInternal()` cuts the frame when that is true AND
-> the frame contains TranslucentGB objects:
+> the frame contains a water or TranslucentGB objects:
 > ```
 > opaque + translucent scene pass
 >   → PostProcessor::recordBlit  →  executeIndirectPostProcessEffects(PreTranslucency)
 >       (the IndirectDiffuse slot, on the OPAQUE G-buffer)  →  recordWriteBack() into the scene colour
->   → material grab pass (now carries the indirect diffuse)  →  TranslucentGB pass
+>   → material grab pass (now carries the indirect diffuse)  →  water pass  →  second copy  →  TranslucentGB pass
+>       (graphics doc 59: the water and the second copy exist only when the scene has a water)
 >   → PostProcessor::recordBlit  →  executeIndirectPostProcessEffects(PostTranslucency)  →  composite
 > ```
 > An uncut frame (no glass, or no enabled pre-translucency effect) runs `ChainPhase::Whole`
@@ -35,7 +36,7 @@
 > - ⚠️ **The write-back is a blit** (`PostProcessor::recordWriteBack`, same two-barrier discipline
 >   as `recordBlit`): chain target SHADER_READ_ONLY → TRANSFER_SRC, scene colour
 >   COLOR_ATTACHMENT → TRANSFER_DST, blit, restore both. The scene colour MUST come back to
->   COLOR_ATTACHMENT_OPTIMAL — the material grab pass and the TranslucentGB LOAD pass expect it.
+>   COLOR_ATTACHMENT_OPTIMAL — the material grab pass and the resumed scene pass expect it.
 >   Rendering the combine straight into the scene colour would save the blit; not done, measure
 >   first.
 > - ⚠️ **The closing half owns the frame.** Only `ChainPhase::Whole`/`PostTranslucency` update

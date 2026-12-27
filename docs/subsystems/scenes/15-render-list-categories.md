@@ -1,18 +1,26 @@
 ## Render List Categories
 
-The Scene dispatches renderable layers into 7 render lists (defined in `Scene.hpp`):
+The Scene dispatches renderable layers into 11 render lists (defined in `Scene.hpp`):
 
 | Index | Constant | Sort Order | Description |
 |-------|----------|------------|-------------|
 | 0 | `Opaque` | By distance band, then by state (pipeline\|band\|material\|geometry\|place in the band) | Opaque objects, no lighting. Special objects (sprites, InfinityView, depth-disabled) use distance-only fallback |
-| 1 | `Translucent` | Back-to-front | Translucent objects (no grab pass), no lighting |
+| 1 | `Translucent` | Back-to-front | Translucent objects (no grab pass), no lighting: those seen through the water, all of them without a water |
 | 2 | `OpaqueLighted` | By distance band, then by state | Opaque objects, with lighting. Same special-object fallback |
-| 3 | `TranslucentLighted` | Back-to-front | Translucent objects (no grab pass), with lighting |
-| 4 | `Shadows` | Distance | Shadow-casting objects |
-| 5 | `TranslucentGB` | Back-to-front | Translucent objects requiring grab pass, no lighting |
-| 6 | `TranslucentGBLighted` | Back-to-front | Translucent objects requiring grab pass, with lighting |
+| 3 | `TranslucentLighted` | Back-to-front | The same, with lighting |
+| 4 | `TranslucentGB` | Back-to-front | Translucent objects requiring grab pass (the glasses), no lighting |
+| 5 | `TranslucentGBLighted` | Back-to-front | The same, with lighting |
+| 6 | `Water` | — | The scene's water (`SeaLevelVisualIndex`), whatever its material unless it is opaque, no lighting |
+| 7 | `WaterLighted` | — | The scene's water, with lighting |
+| 8 | `TranslucentInFront` | Back-to-front | Translucent objects (no grab pass) on the eye's side of the water, no lighting |
+| 9 | `TranslucentInFrontLighted` | Back-to-front | The same, with lighting |
+| 10 | `Shadows` | Distance | Shadow-casting objects |
 
-**Rendering order**: Opaque → Translucent → TranslucentGB (grab pass capture happens between Translucent and TranslucentGB).
+The lists of a view are the first `ViewRenderListCount` of them, all but `Shadows`: what a view clears, sorts and counts.
+
+**Rendering order**: Opaque → Translucent → *(copy)* → Water → TranslucentInFront → *(second copy, if there is a water)* →
+TranslucentGB. Which side an object is on, and why: graphics doc
+[59](../graphics/59-the-water-and-what-stands-before-it.md).
 
 **The background is drawn FIRST, and without depth.** `Scene::registerSceneVisualComponents()` gives
 the background visual (`m_sceneVisualComponents[BackgroundVisualIndex]`, index 0)
@@ -57,8 +65,10 @@ installed those pixels are opaque black, never garbage. See [`@Scenes/Loaders/AG
 
 **Dispatch logic** in `Scene::insertIntoRenderLists()`:
 1. `renderable->isOpaque(layerIndex)` → Opaque/OpaqueLighted
-2. `renderable->requiresGrabPass(layerIndex)` → TranslucentGB/TranslucentGBLighted
-3. Otherwise → Translucent/TranslucentLighted
+2. the scene's water (`WaterSide::Surface`) → Water/WaterLighted
+3. `renderable->requiresGrabPass(layerIndex)` → TranslucentGB/TranslucentGBLighted
+4. on the eye's side of the water (`WaterSide::InFront`) → TranslucentInFront/TranslucentInFrontLighted
+5. Otherwise → Translucent/TranslucentLighted
 
 **Sort keys** (`Scenes/RenderBatch.hpp`). A render list (`RenderBatch::List`, § The list itself) is drawn in
 ascending key order; equal keys keep their insertion order. Three functions build the key:
@@ -67,7 +77,7 @@ ascending key order; equal keys keep their insertion order. Three functions buil
 |---|---|---|
 | `RenderBatch::createStateSorted()` | standard opaques | pipeline \| distance band \| material \| geometry \| place in the band (graphics doc 26-17) |
 | `RenderBatch::create()` | special opaques, `Shadows`, the ray-tracing opaque lists | `distanceKey(d)`: front to back |
-| `RenderBatch::createBackToFront()` | the four translucent lists | `backToFrontKey(d)` = `UINT64_MAX − distanceKey(d)`: back to front |
+| `RenderBatch::createBackToFront()` | the eight translucent lists | `backToFrontKey(d)` = `UINT64_MAX − distanceKey(d)`: back to front |
 
 `distanceKey()` is `constexpr` and never converts a value out of range: one unit per millimetre
 (`DistanceMultiplier`), a distance of zero or below gives 0, and a NaN, an infinity or a distance from `MaxDistance`

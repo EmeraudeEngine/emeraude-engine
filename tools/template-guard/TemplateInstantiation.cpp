@@ -607,6 +607,7 @@
 #include "Scenes/Viewers/ImageViewer.hpp"
 #include "Scenes/Viewers/ModelViewer.hpp"
 #include "Scenes/WaterMedium.hpp"
+#include "Scenes/WaterSide.hpp"
 #include "ServiceInterface.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"

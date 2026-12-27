@@ -28,7 +28,7 @@ as exact per-pixel values; a linearly filtered mip of a depth buffer is meaningl
 
 **Cost, measured by construction rather than profiled**: the chain adds ~1/3 of the base image in
 extra writes, once per frame, and only on frames that already pay for the grab pass (it is armed by
-`Scene::hasTranslucentGBObjects()`). ⚠️ Every level is generated even when every transmissive
+`Scene::hasTranslucentGBObjects()` or `hasWaterThroughGrabPass()`; a frame with a water AND a glass pays it twice, doc 59). ⚠️ Every level is generated even when every transmissive
 material in the frame is perfectly smooth and reads only level 0 — closing that would require the
 renderer to know the roughest grab-pass material of the frame. If this ever shows up in a profile,
 that is the lever.

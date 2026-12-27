@@ -76,10 +76,11 @@ Reuse the `renderable` for multiple nodes. The engine automatically batches them
 4.  **Tangent Space**: Normal maps require Geometry with Tangents.
 
 ## 6. Performance
--   **Sorting**: Three-category render list dispatch:
+-   **Sorting**: Four-category render list dispatch:
     1. **Opaque** (by pipeline, then front to back in bands of distance, two per doubling) — early-Z optimization
     2. **Translucent** (Back-to-Front) — standard blending, no grab pass
-    3. **TranslucentGB** (Back-to-Front) — requires grab pass (screen-space refraction, etc.)
+    3. **Water**, then the translucents which stand before it — a smoke writes no depth (graphics doc 59)
+    4. **TranslucentGB** (Back-to-Front) — requires grab pass (screen-space refraction, etc.)
 -   **Culling**: Frustum culling on CPU.
 -   **Resize**: Dynamic Viewport/Scissor prevents pipeline recreation.
 -   **Opacity logic**: `Material::Interface::isOpaque()` returns `false` when `requiresGrabPass()` is `true`, ensuring automatic correct sorting.

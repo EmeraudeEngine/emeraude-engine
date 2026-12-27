@@ -197,12 +197,6 @@ namespace EmEn::Graphics
 		return m_framebuffer.get();
 	}
 
-	const Vulkan::Framebuffer *
-	SceneRenderTarget::postProcessFramebuffer () const noexcept
-	{
-		return m_postProcessFramebuffer.get();
-	}
-
 	const ViewMatricesInterface &
 	SceneRenderTarget::viewMatrices () const noexcept
 	{
@@ -324,8 +318,8 @@ namespace EmEn::Graphics
 
 		/* The RESUME variant LOADS every attachment in its attachment layout and is otherwise IDENTICAL — no subpass
 		 * dependency either: Vulkan render pass compatibility ignores only the load/store operations and the layouts, so
-		 * the pipelines sealed against the CLEAR pass draw in it (the post-process LOAD variant, which carries two
-		 * dependencies, is not compatible). Its synchronisation is the caller's (DeferredLightResolve's barriers). */
+		 * the pipelines sealed against the CLEAR pass draw in it. Its synchronisation is the caller's (DeferredLightResolve's
+		 * barriers, Renderer::resumeScenePass()). */
 		const auto loadOp = resume ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
 		const auto colorInitialLayout = resume ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
 		const auto depthInitialLayout = resume ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
@@ -495,249 +489,6 @@ namespace EmEn::Graphics
 		return renderPass;
 	}
 
-	std::shared_ptr< Vulkan::RenderPass >
-	SceneRenderTarget::createPostProcessRenderPass (Renderer & renderer) const noexcept
-	{
-		auto renderPass = std::make_shared< Vulkan::RenderPass >(renderer.device(), 0);
-		renderPass->setIdentifier(ClassId, this->id(), "PostProcessRenderPass");
-
-		Vulkan::RenderSubPass subPass{VK_PIPELINE_BIND_POINT_GRAPHICS, 0};
-
-		/* Attachment 0: Color buffer with LOAD_OP_LOAD to preserve scene content.
-		 * Used for TranslucentGB rendering after the grab pass blit. */
-		renderPass->addAttachmentDescription(VkAttachmentDescription{
-			.flags = 0,
-			.format = m_colorFormat,
-			.samples = VK_SAMPLE_COUNT_1_BIT,
-			.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-			.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-			.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-			.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-			.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-			.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-		});
-
-		subPass.addColorAttachment(0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-
-		uint32_t nextAttachment = 1;
-
-		/* Attachment 1: Normals buffer with LOAD_OP_LOAD to preserve normals. */
-		if ( m_normalsFormat != VK_FORMAT_UNDEFINED )
-		{
-			renderPass->addAttachmentDescription(VkAttachmentDescription{
-				.flags = 0,
-				.format = m_normalsFormat,
-				.samples = VK_SAMPLE_COUNT_1_BIT,
-				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-				.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-			});
-
-			subPass.addColorAttachment(nextAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-			++nextAttachment;
-		}
-
-		/* Attachment N: Material properties buffer with LOAD_OP_LOAD to preserve properties. */
-		if ( m_materialPropertiesFormat != VK_FORMAT_UNDEFINED )
-		{
-			renderPass->addAttachmentDescription(VkAttachmentDescription{
-				.flags = 0,
-				.format = m_materialPropertiesFormat,
-				.samples = VK_SAMPLE_COUNT_1_BIT,
-				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-				.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-			});
-
-			subPass.addColorAttachment(nextAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-			++nextAttachment;
-		}
-
-		/* Attachment N: Albedo buffer with LOAD_OP_LOAD to preserve the albedo. */
-		if ( m_albedoFormat != VK_FORMAT_UNDEFINED )
-		{
-			renderPass->addAttachmentDescription(VkAttachmentDescription{
-				.flags = 0,
-				.format = m_albedoFormat,
-				.samples = VK_SAMPLE_COUNT_1_BIT,
-				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-				.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-			});
-
-			subPass.addColorAttachment(nextAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-			++nextAttachment;
-		}
-
-		/* Attachment N: Velocity buffer with LOAD_OP_LOAD to preserve the motion vectors. */
-		if ( m_velocityFormat != VK_FORMAT_UNDEFINED )
-		{
-			renderPass->addAttachmentDescription(VkAttachmentDescription{
-				.flags = 0,
-				.format = m_velocityFormat,
-				.samples = VK_SAMPLE_COUNT_1_BIT,
-				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-				.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-			});
-
-			subPass.addColorAttachment(nextAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-			++nextAttachment;
-		}
-
-		/* Attachment N: Reactive mask with LOAD_OP_LOAD to preserve what the opaque pass wrote. */
-		if ( m_reactiveFormat != VK_FORMAT_UNDEFINED )
-		{
-			renderPass->addAttachmentDescription(VkAttachmentDescription{
-				.flags = 0,
-				.format = m_reactiveFormat,
-				.samples = VK_SAMPLE_COUNT_1_BIT,
-				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-				.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-			});
-
-			subPass.addColorAttachment(nextAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-			++nextAttachment;
-		}
-
-		/* Attachment N: The light of the blended sprites: a glass drawn over them takes it out. */
-		if ( m_spriteLightFormat != VK_FORMAT_UNDEFINED )
-		{
-			renderPass->addAttachmentDescription(VkAttachmentDescription{
-				.flags = 0,
-				.format = m_spriteLightFormat,
-				.samples = VK_SAMPLE_COUNT_1_BIT,
-				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-				.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-			});
-
-			subPass.addColorAttachment(nextAttachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-			++nextAttachment;
-		}
-
-		/* Attachment N: Depth buffer with LOAD_OP_LOAD for depth testing. */
-		if ( m_depthFormat != VK_FORMAT_UNDEFINED )
-		{
-			renderPass->addAttachmentDescription(VkAttachmentDescription{
-				.flags = 0,
-				.format = m_depthFormat,
-				.samples = VK_SAMPLE_COUNT_1_BIT,
-				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-				.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-				.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
-			});
-
-			subPass.setDepthStencilAttachment(nextAttachment, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-		}
-
-		renderPass->addSubPass(subPass);
-
-		/* Subpass dependencies for synchronization with external
-		 * transfer operations (grab pass blit before, post-processor blit after). */
-		renderPass->addSubPassDependency(VkSubpassDependency{
-			.srcSubpass = VK_SUBPASS_EXTERNAL,
-			.dstSubpass = 0,
-			.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-			.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
-			.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-			.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-			.dependencyFlags = 0
-		});
-
-		renderPass->addSubPassDependency(VkSubpassDependency{
-			.srcSubpass = 0,
-			.dstSubpass = VK_SUBPASS_EXTERNAL,
-			.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-			.dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-			.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-			.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-			.dependencyFlags = 0
-		});
-
-		if ( !renderPass->createOnHardware() )
-		{
-			TraceError{ClassId} << "Unable to create the post-process render pass for '" << this->id() << "' !";
-			return nullptr;
-		}
-
-		return renderPass;
-	}
-
-	bool
-	SceneRenderTarget::createPostProcessFramebuffer (const std::shared_ptr< Vulkan::RenderPass > & renderPass) noexcept
-	{
-		m_postProcessFramebuffer = std::make_shared< Vulkan::Framebuffer >(renderPass, this->extent());
-		m_postProcessFramebuffer->setIdentifier(ClassId, this->id(), "PostProcessFramebuffer");
-
-		m_postProcessFramebuffer->addAttachment(m_colorImageView->handle());
-
-		if ( m_normalsImageView != nullptr )
-		{
-			m_postProcessFramebuffer->addAttachment(m_normalsImageView->handle());
-		}
-
-		if ( m_materialPropertiesImageView != nullptr )
-		{
-			m_postProcessFramebuffer->addAttachment(m_materialPropertiesImageView->handle());
-		}
-
-		if ( m_albedoImageView != nullptr )
-		{
-			m_postProcessFramebuffer->addAttachment(m_albedoImageView->handle());
-		}
-
-		if ( m_velocityImageView != nullptr )
-		{
-			m_postProcessFramebuffer->addAttachment(m_velocityImageView->handle());
-		}
-
-		if ( m_reactiveImageView != nullptr )
-		{
-			m_postProcessFramebuffer->addAttachment(m_reactiveImageView->handle());
-		}
-
-		if ( m_spriteLightImageView != nullptr )
-		{
-			m_postProcessFramebuffer->addAttachment(m_spriteLightImageView->handle());
-		}
-
-		if ( m_depthImageView != nullptr )
-		{
-			m_postProcessFramebuffer->addAttachment(m_depthImageView->handle());
-		}
-
-		if ( !m_postProcessFramebuffer->createOnHardware() )
-		{
-			TraceError{ClassId} << "Unable to create the post-process framebuffer for '" << this->id() << "' !";
-			return false;
-		}
-
-		return true;
-	}
-
 	bool
 	SceneRenderTarget::createResumeFramebuffer (const std::shared_ptr< Vulkan::RenderPass > & renderPass) noexcept
 	{
@@ -783,19 +534,7 @@ namespace EmEn::Graphics
 			return false;
 		}
 
-		const auto postProcessRP = this->createPostProcessRenderPass(renderer);
-
-		if ( postProcessRP == nullptr )
-		{
-			return false;
-		}
-
-		if ( !this->createPostProcessFramebuffer(postProcessRP) )
-		{
-			return false;
-		}
-
-		/* The resume variant of the scene pass: the translucent half after the deferred light resolve. */
+		/* The resume variant of the scene pass: what is drawn after it was cut, by the deferred light resolve or by a copy of the picture. */
 		const auto resumeRP = this->buildScenePass(renderer, true);
 
 		if ( resumeRP == nullptr || !this->createResumeFramebuffer(resumeRP) )
@@ -814,7 +553,6 @@ namespace EmEn::Graphics
 		m_isReadyForRendering = false;
 
 		m_resumeFramebuffer.reset();
-		m_postProcessFramebuffer.reset();
 		m_framebuffer.reset();
 		m_depthImageView.reset();
 		m_depthStencilImage.reset();

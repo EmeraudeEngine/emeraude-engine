@@ -38,7 +38,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -108,8 +107,10 @@
 #include "Scenes/RenderBatch.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SceneMetaData.hpp"
+#include "Scenes/SeaLevelInterface.hpp"
 #include "Scenes/SkippedLights.hpp"
 #include "Scenes/StaticEntity.hpp"
+#include "Scenes/WaterSide.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/Framebuffer.hpp"
@@ -1543,9 +1544,9 @@ namespace EmEn::Scenes
 		{
 			RenderListStatistics viewStatistics{};
 
-			for ( const auto listIndex : {Opaque, Translucent, OpaqueLighted, TranslucentLighted, TranslucentGB, TranslucentGBLighted} )
+			for ( const auto & renderList : std::span{m_renderLists}.first< ViewRenderListCount >() )
 			{
-				Scene::accumulateRenderStatistics(m_renderLists[listIndex], viewStatistics);
+				Scene::accumulateRenderStatistics(renderList, viewStatistics);
 			}
 
 			const Base::MutexLock lock{m_renderStatisticsAccess};
@@ -1650,47 +1651,65 @@ namespace EmEn::Scenes
 	}
 
 	void
-	Scene::renderTranslucent (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights) noexcept
+	Scene::renderBlendedLists (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const RenderBatch::List & plainList, const RenderBatch::List & lightedList, const SkippedLights & skippedLights) const noexcept
 	{
-		if ( !m_renderLists[Translucent].empty() )
+		if ( !plainList.empty() )
 		{
 			const auto frameIndex = m_AVConsoleManager.graphicsRenderer().currentFrameIndex();
 
-			for ( const auto & renderBatch : m_renderLists[Translucent].batches() )
+			for ( const auto & renderBatch : plainList.batches() )
 			{
 				renderBatch.renderableInstance().render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
 			}
 		}
 
-		if ( m_lightSet.isEnabled() && !m_renderLists[TranslucentLighted].empty() )
+		if ( m_lightSet.isEnabled() && !lightedList.empty() )
 		{
-			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, m_renderLists[TranslucentLighted], m_preparedBindlessManager, m_preparedInstanceTransformsDS, {.deferredPunctual = {}, .deferredDirectional = {}, .invisible = skippedLights.invisible});
+			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, lightedList, m_preparedBindlessManager, m_preparedInstanceTransformsDS, {.deferredPunctual = {}, .deferredDirectional = {}, .invisible = skippedLights.invisible});
 		}
+	}
+
+	void
+	Scene::renderTranslucent (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights) noexcept
+	{
+		this->renderBlendedLists(renderTarget, commandBuffer, m_renderLists[Translucent], m_renderLists[TranslucentLighted], skippedLights);
+
+		/* A water which needs no copy of the picture is blended like the others: it takes its place here, whatever its distance says. */
+		if ( !this->hasWaterThroughGrabPass() )
+		{
+			this->renderWater(renderTarget, commandBuffer, skippedLights);
+		}
+	}
+
+	void
+	Scene::renderWater (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights) noexcept
+	{
+		this->renderBlendedLists(renderTarget, commandBuffer, m_renderLists[Water], m_renderLists[WaterLighted], skippedLights);
+		this->renderBlendedLists(renderTarget, commandBuffer, m_renderLists[TranslucentInFront], m_renderLists[TranslucentInFrontLighted], skippedLights);
 	}
 
 	void
 	Scene::renderTranslucentGB (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights) noexcept
 	{
-		if ( !m_renderLists[TranslucentGB].empty() )
-		{
-			const auto frameIndex = m_AVConsoleManager.graphicsRenderer().currentFrameIndex();
-
-			for ( const auto & renderBatch : m_renderLists[TranslucentGB].batches() )
-			{
-				renderBatch.renderableInstance().render(m_preparedReadStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::SimplePass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, renderBatch.LODLevel(), m_preparedBindlessManager, m_preparedInstanceTransformsDS);
-			}
-		}
-
-		if ( m_lightSet.isEnabled() && !m_renderLists[TranslucentGBLighted].empty() )
-		{
-			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, m_renderLists[TranslucentGBLighted], m_preparedBindlessManager, m_preparedInstanceTransformsDS, {.deferredPunctual = {}, .deferredDirectional = {}, .invisible = skippedLights.invisible});
-		}
+		this->renderBlendedLists(renderTarget, commandBuffer, m_renderLists[TranslucentGB], m_renderLists[TranslucentGBLighted], skippedLights);
 	}
 
 	bool
 	Scene::hasTranslucentGBObjects () const noexcept
 	{
 		return !m_renderLists[TranslucentGB].empty() || !m_renderLists[TranslucentGBLighted].empty();
+	}
+
+	bool
+	Scene::hasWaterThroughGrabPass () const noexcept
+	{
+		const auto needsGrabPass = [] (const RenderBatch::List & list) {
+			return std::ranges::any_of(list.batches(), [] (const auto & batch) {
+				return batch.renderableInstance().renderable()->requiresGrabPass(batch.subGeometryIndex());
+			});
+		};
+
+		return needsGrabPass(m_renderLists[Water]) || needsGrabPass(m_renderLists[WaterLighted]);
 	}
 
 	void
@@ -2556,12 +2575,15 @@ namespace EmEn::Scenes
 	Scene::populateRenderLists (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t readStateIndex) noexcept
 	{
 		/* NOTE: Clean render lists before. */
-		m_renderLists[Opaque].clear();
-		m_renderLists[Translucent].clear();
-		m_renderLists[OpaqueLighted].clear();
-		m_renderLists[TranslucentLighted].clear();
-		m_renderLists[TranslucentGB].clear();
-		m_renderLists[TranslucentGBLighted].clear();
+		const auto viewRenderLists = std::span{m_renderLists}.first< ViewRenderListCount >();
+
+		for ( auto & renderList : viewRenderLists )
+		{
+			renderList.clear();
+		}
+
+		/* The level of the water the blended objects are set against. Empty: no water, or none they can be drawn after. */
+		std::optional< float > waterLevel;
 
 		/* RT render lists: all opaque geometry without frustum culling, distance-only.
 		 * Only populated when ray tracing is active on the device. */
@@ -2664,10 +2686,25 @@ namespace EmEn::Scenes
 				}
 			}
 
-			this->insertIntoRenderLists(renderableInstance, nullptr, 0.0F, 0.0F, cameraPosition, advanceModelHistory);
+			const auto isWater = component == m_sceneVisualComponents[SeaLevelVisualIndex];
+
+			this->insertIntoRenderLists(renderableInstance, nullptr, 0.0F, 0.0F, cameraPosition, isWater ? WaterSide::Surface : WaterSide::Beyond, advanceModelHistory);
+
+			/* The blended objects of the scene are set against the water, once it is drawn: before the loop over them.
+			 * ⚠️ Not on a target whose second pass takes other pipelines than the first (the swap chain drawn straight into): there, they are all
+			 * drawn before it. */
+			if ( isWater && m_seaLevel != nullptr && renderTarget->postProcessFramebuffer() == nullptr && !(m_renderLists[Water].empty() && m_renderLists[WaterLighted].empty()) )
+			{
+				waterLevel = m_seaLevel->getLevel();
+			}
 
 			m_heldInstances.emplace_back(renderableInstance);
 		}
+
+		/* On which side of the water a world box stands. One which has no box is drawn as in a scene without water. */
+		const auto waterSide = [&] (const Space3D::AACuboid< float > & box) noexcept {
+			return waterLevel.has_value() && box.isValid() ? waterSideOf(cameraPosition[Y], *waterLevel, box.minimum()[Y], box.maximum()[Y]) : WaterSide::Beyond;
+		};
 
 		const auto isCubemap = renderTarget->isCubemap();
 
@@ -2706,7 +2743,7 @@ namespace EmEn::Scenes
 			const ListSelection drawn{.acceptsBox = drawsBox, .accepts = draws, .interestIn = drawingOf};
 
 			drawSelection(m_drawTable, readStateIndex, preparedInstances, drawn, m_drawCandidates, isRefused, [&] (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const DrawCandidate & candidate) {
-				this->insertIntoRenderLists(renderableInstance, candidate.worldCoordinates, candidate.distance, LODDistance(*renderableInstance, *candidate.box, cameraPosition, candidate.distance), cameraPosition, advanceModelHistory);
+				this->insertIntoRenderLists(renderableInstance, candidate.worldCoordinates, candidate.distance, LODDistance(*renderableInstance, *candidate.box, cameraPosition, candidate.distance), cameraPosition, waterSide(*candidate.box), advanceModelHistory);
 			});
 		}
 
@@ -2805,7 +2842,7 @@ namespace EmEn::Scenes
 
 				const auto & worldCoordinates = entity.getWorldCoordinatesStateForRendering(readStateIndex);
 
-				this->insertIntoRenderLists(renderableInstance, &worldCoordinates, distance, distance, cameraPosition, advanceModelHistory);
+				this->insertIntoRenderLists(renderableInstance, &worldCoordinates, distance, distance, cameraPosition, waterSide(bounds), advanceModelHistory);
 
 				m_heldInstances.emplace_back(renderableInstance);
 			}
@@ -2815,12 +2852,10 @@ namespace EmEn::Scenes
 		}
 
 		/* The lists are complete: put in the order they are drawn. */
-		m_renderLists[Opaque].sort();
-		m_renderLists[Translucent].sort();
-		m_renderLists[OpaqueLighted].sort();
-		m_renderLists[TranslucentLighted].sort();
-		m_renderLists[TranslucentGB].sort();
-		m_renderLists[TranslucentGBLighted].sort();
+		for ( auto & renderList : viewRenderLists )
+		{
+			renderList.sort();
+		}
 
 		if ( RTEnabled )
 		{
@@ -2829,15 +2864,34 @@ namespace EmEn::Scenes
 		}
 
 		/* Return true if something can be rendered. */
-		constexpr std::array< uint32_t, 6 > objectTypes{Opaque, Translucent, OpaqueLighted, TranslucentLighted, TranslucentGB, TranslucentGBLighted};
-
-		return std::ranges::any_of(objectTypes, [&] (uint32_t objectType) {
-			return !m_renderLists[objectType].empty();
+		return std::ranges::any_of(viewRenderLists, [] (const auto & renderList) {
+			return !renderList.empty();
 		});
 	}
 
+	RenderBatch::List &
+	Scene::blendedList (const Renderable::Abstract & renderable, uint32_t layerIndex, WaterSide waterSide, bool isLighted) noexcept
+	{
+		if ( waterSide == WaterSide::Surface )
+		{
+			return isLighted ? m_renderLists[WaterLighted] : m_renderLists[Water];
+		}
+
+		if ( renderable.requiresGrabPass(layerIndex) )
+		{
+			return isLighted ? m_renderLists[TranslucentGBLighted] : m_renderLists[TranslucentGB];
+		}
+
+		if ( waterSide == WaterSide::InFront )
+		{
+			return isLighted ? m_renderLists[TranslucentInFrontLighted] : m_renderLists[TranslucentInFront];
+		}
+
+		return isLighted ? m_renderLists[TranslucentLighted] : m_renderLists[Translucent];
+	}
+
 	void
-	Scene::insertIntoRenderLists (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const CartesianFrame< float > * worldCoordinates, float distance, float LODDistance, const Vector< 3, float > & cameraPosition, bool advanceModelHistory) noexcept
+	Scene::insertIntoRenderLists (const std::shared_ptr< RenderableInstance::Abstract > & renderableInstance, const CartesianFrame< float > * worldCoordinates, float distance, float LODDistance, const Vector< 3, float > & cameraPosition, WaterSide waterSide, bool advanceModelHistory) noexcept
 	{
 		/* This is a raw pointer to the renderable interface. */
 		const auto * renderable = renderableInstance->renderable();
@@ -2881,8 +2935,6 @@ namespace EmEn::Scenes
 		const auto LODLevel = this->viewLODLevel(*renderableInstance, worldRadius(*renderable, worldCoordinates), distance, LODDistance);
 		const auto isLighted = m_lightSet.isEnabled() && renderableInstance->isLightingEnabled();
 		auto & opaqueList = isLighted ? m_renderLists[OpaqueLighted] : m_renderLists[Opaque];
-		auto & grabPassList = isLighted ? m_renderLists[TranslucentGBLighted] : m_renderLists[TranslucentGB];
-		auto & translucentList = isLighted ? m_renderLists[TranslucentLighted] : m_renderLists[Translucent];
 		const auto layerCount = renderable->layerCount();
 
 		/* One layer may be drawn coarser than the others, down to the coarsest level the renderable holds. */
@@ -2892,7 +2944,6 @@ namespace EmEn::Scenes
 		for ( uint32_t layerIndex = 0; layerIndex < layerCount; layerIndex++ )
 		{
 			const auto isOpaque = renderable->isOpaque(layerIndex);
-			const auto needsGrabPass = renderable->requiresGrabPass(layerIndex);
 			const auto layerLODLevel = layerIndex == layerBias.layerIndex ? biasedLODLevel : LODLevel;
 
 			if ( isOpaque )
@@ -2913,13 +2964,9 @@ namespace EmEn::Scenes
 					RenderBatch::createStateSorted(opaqueList, distance, *renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 				}
 			}
-			else if ( needsGrabPass )
-			{
-				RenderBatch::createBackToFront(grabPassList, distance, *renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
-			}
 			else
 			{
-				RenderBatch::createBackToFront(translucentList, distance, *renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
+				RenderBatch::createBackToFront(this->blendedList(*renderable, layerIndex, waterSide, isLighted), distance, *renderableInstance, worldCoordinates, layerIndex, layerLODLevel);
 			}
 		}
 	}

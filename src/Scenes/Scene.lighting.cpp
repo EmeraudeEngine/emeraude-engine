@@ -433,7 +433,7 @@ namespace EmEn::Scenes
 			});
 		};
 
-		return holdsOne(m_renderLists[Translucent]) || holdsOne(m_renderLists[TranslucentLighted]);
+		return holdsOne(m_renderLists[Translucent]) || holdsOne(m_renderLists[TranslucentLighted]) || holdsOne(m_renderLists[TranslucentInFront]) || holdsOne(m_renderLists[TranslucentInFrontLighted]);
 	}
 
 	void

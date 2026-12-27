@@ -203,6 +203,8 @@ namespace EmEn::Scenes
 	class BlastPresetResource;
 	class LocatableInterface;
 
+	enum class WaterSide : uint8_t;
+
 	template< typename element_t, bool enable_volume >
 	requires (std::is_base_of_v< Base::NameableTrait, element_t > && std::is_base_of_v< LocatableInterface, element_t >)
 	class OctreeSector;
@@ -2631,7 +2633,8 @@ namespace EmEn::Scenes
 			void renderOpaque (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights = {}) noexcept;
 
 			/**
-			 * @brief Renders all translucent objects (back-to-front for correct blending).
+			 * @brief Renders the translucent objects (back-to-front for correct blending). In a scene with a water, those seen
+			 * through it (Scenes::WaterSide); then renderWater() when the water shows nothing through itself or is merely blended.
 			 * @note Must be called after prepareRender().
 			 * @param renderTarget The destination (View, Texture, or SwapChain).
 			 * @param commandBuffer The Vulkan command buffer for recording draw calls.
@@ -2641,8 +2644,19 @@ namespace EmEn::Scenes
 			void renderTranslucent (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights = {}) noexcept;
 
 			/**
-			 * @brief Renders all translucent objects requiring a grab pass (refraction, etc.).
-			 * @note Must be called after prepareRender() and after the grab pass blit.
+			 * @brief Renders the water of the scene, then the translucent objects which stand before it.
+			 * @note Must be called after prepareRender(), and after the grab pass blit when the water needs it (hasWaterThroughGrabPass()).
+			 * @param renderTarget The destination (View, Texture, or SwapChain).
+			 * @param commandBuffer The Vulkan command buffer for recording draw calls.
+			 * @param skippedLights The lights whose forward passes are left out (see renderTranslucent()). The default keeps every
+			 * forward pass.
+			 */
+			void renderWater (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights = {}) noexcept;
+
+			/**
+			 * @brief Renders the translucent objects requiring a grab pass (refraction, etc.), the water apart (renderWater()).
+			 * @note Must be called after prepareRender() and after the grab pass blit. ⚠️ Over a water, the picture must be copied
+			 * again after renderWater(): a glass would show what the water covers.
 			 * @param renderTarget The destination (View, Texture, or SwapChain).
 			 * @param commandBuffer The Vulkan command buffer for recording draw calls.
 			 * @param skippedLights The lights whose forward passes are left out (see renderTranslucent()). The default keeps every
@@ -2722,12 +2736,21 @@ namespace EmEn::Scenes
 			bool renderSelectionDepth (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer) noexcept;
 
 			/**
-			 * @brief Checks whether any translucent grab-pass objects are queued for rendering.
+			 * @brief Checks whether any translucent grab-pass objects are queued for rendering, the water apart.
 			 * @note Only meaningful after prepareRender() has been called.
 			 * @return True if TranslucentGB or TranslucentGBLighted render lists are non-empty.
 			 */
 			[[nodiscard]]
 			bool hasTranslucentGBObjects () const noexcept;
+
+			/**
+			 * @brief Checks whether a water which shows the picture behind it is queued: renderWater() must then follow a grab pass
+			 * blit. Otherwise renderTranslucent() draws it.
+			 * @note Only meaningful after prepareRender() has been called.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool hasWaterThroughGrabPass () const noexcept;
 
 			/**
 			 * @brief Debug rendering of TBN (Tangent, Binormal, Normal) space vectors.
@@ -3583,9 +3606,31 @@ namespace EmEn::Scenes
 			 * @param distance The distance from the camera.
 			 * @param LODDistance The distance the level of detail is chosen for: that of the nearest object of an instanced set.
 			 * @param cameraPosition A reference to the camera world position (sprite billboard orientation).
+			 * @param waterSide Where it stands against the water, from the eye: what its blended layers are drawn after.
 			 * @param advanceModelHistory Whether the previous-frame model matrix advances (a view render target only, for motion vectors).
 			 */
-			void insertIntoRenderLists (const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, float distance, float LODDistance, const Base::Math::Vector< 3, float > & cameraPosition, bool advanceModelHistory) noexcept;
+			void insertIntoRenderLists (const std::shared_ptr< Graphics::RenderableInstance::Abstract > & renderableInstance, const Base::Math::CartesianFrame< float > * worldCoordinates, float distance, float LODDistance, const Base::Math::Vector< 3, float > & cameraPosition, WaterSide waterSide, bool advanceModelHistory) noexcept;
+
+			/**
+			 * @brief Renders two lists of blended objects: without lighting, then with it.
+			 * @param renderTarget A reference to the render target smart pointer.
+			 * @param commandBuffer A reference to the command buffer.
+			 * @param plainList A reference to the list without lighting.
+			 * @param lightedList A reference to the list with lighting.
+			 * @param skippedLights The lights whose forward passes are left out (see renderTranslucent()).
+			 */
+			void renderBlendedLists (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const RenderBatch::List & plainList, const RenderBatch::List & lightedList, const SkippedLights & skippedLights) const noexcept;
+
+			/**
+			 * @brief Returns the list a blended layer is drawn from.
+			 * @param renderable A reference to the renderable.
+			 * @param layerIndex The layer, not an opaque one.
+			 * @param waterSide Where its object stands against the water.
+			 * @param isLighted Whether it is lit.
+			 * @return RenderBatch::List &
+			 */
+			[[nodiscard]]
+			RenderBatch::List & blendedList (const Graphics::Renderable::Abstract & renderable, uint32_t layerIndex, WaterSide waterSide, bool isLighted) noexcept;
 
 			/**
 			 * @brief Renders a list of objects Z-sorted that uses lighting.
@@ -3710,18 +3755,28 @@ namespace EmEn::Scenes
 
 			/** @brief Render list index for opaque objects (no lighting). */
 			static constexpr auto Opaque{0UL};
-			/** @brief Render list index for translucent objects (no lighting). */
+			/** @brief Render list index for translucent objects (no lighting): those seen through the water, all of them without a water. */
 			static constexpr auto Translucent{1UL};
 			/** @brief Render list index for opaque objects with lighting. */
 			static constexpr auto OpaqueLighted{2UL};
-			/** @brief Render list index for translucent objects with lighting. */
+			/** @brief Render list index for translucent objects with lighting, see Translucent. */
 			static constexpr auto TranslucentLighted{3UL};
-			/** @brief Render list index for shadow-casting objects. */
-			static constexpr auto Shadows{4UL};
 			/** @brief Render list index for translucent objects requiring grab pass (no lighting). */
-			static constexpr auto TranslucentGB{5UL};
+			static constexpr auto TranslucentGB{4UL};
 			/** @brief Render list index for translucent objects requiring grab pass (with lighting). */
-			static constexpr auto TranslucentGBLighted{6UL};
+			static constexpr auto TranslucentGBLighted{5UL};
+			/** @brief Render list index for the water of the scene (no lighting), whatever its material, unless it is opaque. */
+			static constexpr auto Water{6UL};
+			/** @brief Render list index for the water of the scene (with lighting). */
+			static constexpr auto WaterLighted{7UL};
+			/** @brief Render list index for translucent objects before the water (no lighting), see WaterSide::InFront. */
+			static constexpr auto TranslucentInFront{8UL};
+			/** @brief Render list index for translucent objects before the water (with lighting). */
+			static constexpr auto TranslucentInFrontLighted{9UL};
+			/** @brief Render list index for shadow-casting objects. */
+			static constexpr auto Shadows{10UL};
+			/** @brief How many lists a view has: all but the last, the shadow casters'. */
+			static constexpr auto ViewRenderListCount{Shadows};
 
 			/** @brief Read state index latched ONCE per rendered frame by beginRenderFrame(). Every
 			 * consumer of the frame reads this, never m_publishedSlot directly — see the note
@@ -3832,7 +3887,7 @@ namespace EmEn::Scenes
 			/** @brief Per-instance transforms manager (InstanceTransforms SSBO, non-instanced path). */
 			SceneInstanceTransforms m_instanceTransforms;
 			/** @brief Render lists indexed by render category (Opaque, Translucent, TranslucentGB, etc.). */
-			std::array< RenderBatch::List, 7 > m_renderLists{};
+			std::array< RenderBatch::List, Shadows + 1UL > m_renderLists{};
 			/** @brief RT opaque render list (all scene geometry, no frustum culling). */
 			RenderBatch::List m_RTOpaqueList;
 			/** @brief RT opaque lighted render list (all scene geometry, no frustum culling). */
