@@ -136,6 +136,7 @@ The engine uses **forward rendering multi-pass**. A lit object is rendered multi
 > ⚠️ Since 2026-10-04 the unshadowed, unprojected point and spot lights of the eligible materials are NOT drawn by
 > their light passes when the frame renders into the scene target: `Graphics::DeferredLightResolve` shades them from
 > the G-buffer in one fullscreen pass ([`subsystems/graphics/38-deferred-punctual-lights.md`](subsystems/graphics/38-deferred-punctual-lights.md)).
+> Since 2026-12-27 the directional lights too, shadows included ([topic 56](subsystems/graphics/56-deferred-directional-lights.md)).
 > Every other light, every translucent list and every target without a G-buffer keeps the passes below.
 
 ```cpp

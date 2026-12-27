@@ -28,7 +28,7 @@
 	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25; the shaders
 	of the flames and explosions built in the background, then the draw table, then the sparks, then the lit smoke, then the
 	shadow of the smoke, on 2026-12-26; the flames and the explosions in the reflections, then
-	the media laid by the fog, then the films of the explosions, on 2026-12-27 (uncommitted when written).
+	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, on 2026-12-27 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -336,7 +336,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions on 2026-12-27; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -454,12 +454,12 @@ const STAGES = {
 		code: [["src/Scenes/Scene.lighting.cpp", "Scene::recordCloudShadowMap()"]] },
 	opaque: { l: "Opaque pass", sub: "fills the G-buffer", phase: "scene", gpu: true, direct: "Drawn in the swap-chain's own pass: colour and depth only, multisampled when asked.", reads: ["shadowMaps", "cloudShadow", "smokeGrid"], writes: ["color", "normals", "matProps", "albedo", "velocity", "reactive", "depth"],
 		s: "The scene pass opens and clears every attachment. Opaque geometry is drawn once and writes, in one go, its lit colour and what the later stages need of the surface: normal, material properties, base colour, motion. The background (the sky) is an opaque object like another. There is no depth pre-pass.",
-		facts: ["A light with shadows or a projection gets its own forward pass over the batches it lights; the others are resolved after the pass, below.", "The G-buffer is not a deferred renderer's: the colour is already lit here."],
+		facts: ["The sun and the small lights are resolved after the pass, below. A lamp with shadows, a sun which projects a picture, a special material (clear coat, cloth, skin…) and the distant trees keep a forward pass per light.", "The colour written here holds the ambient light and those forward passes."],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderOpaque()"], ["src/Scenes/Scene.rendering.cpp", "Scene::renderLightedSelection()"]] },
-	deferred: { l: "Deferred lights", sub: "many small lights, one pass", phase: "scene", gpu: true, when: "The scene holds point or spot lights without shadow nor projection, and the G-buffer is complete.", direct: "none", plan: "The lighting family and its two lanes", reads: ["normals", "matProps", "albedo", "depth", "smokeGrid"], writes: ["color"],
-		s: "The scene pass is CUT. A compute pass sorts the lights into 16-pixel screen tiles, then one full-screen draw adds their light to the scene colour from the G-buffer. The pass then resumes, loading every attachment back, for the translucent half.",
-		facts: ["Without it each of these lights redraws every batch it reaches.", "Lights out of the frustum or too far are classified once here, and skipped by every later pass of the frame."],
-		code: [["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::prepare()"], ["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::record()"]] },
+	deferred: { l: "Deferred lights", sub: "the sun and the small lights, once per pixel", phase: "scene", gpu: true, when: "The scene holds a sun, or point or spot lights without shadow nor projection, and the G-buffer is complete.", direct: "none", plan: "The lighting family and its two lanes", reads: ["normals", "matProps", "albedo", "depth", "shadowMaps", "cloudShadow", "smokeGrid"], writes: ["color", "reactive"],
+		s: "The scene pass is CUT. A compute pass sorts the lamps into 16-pixel screen tiles and one full-screen draw adds their light; then one full-screen draw per directional light adds the sun, with its shadow maps, the clouds, the sea above and the smoke. The pass then resumes, loading every attachment back, for the translucent half.",
+		facts: ["Without it each of these lights redraws every batch it reaches: a sunlit opaque object was drawn twice.", "Lights out of the frustum or too far are classified once here, and skipped by every later pass of the frame.", "The sun's shadow is looked for four steps of the depth buffer nearer to the viewer: far away, a position rebuilt from the depth is only known within metres."],
+		code: [["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::prepare()"], ["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::record()"], ["src/Graphics/DeferredLightResolve.directional.cpp", "DeferredLightResolve::recordDirectionalLights()"]] },
 	translucent: { l: "Translucent pass", sub: "back to front", phase: "scene", gpu: true, direct: "same", writes: ["color", "reactive"],
 		s: "The blended objects, in the same pass, sorted from the farthest. Last, the regions whose temporal history is invalid this frame are marked in the reactive mask.",
 		facts: [],
@@ -631,10 +631,14 @@ const SWITCHES = [
 		s: "No shadow map is rendered, nor its data uploaded: every light lights without shadow. The console switches it for the run, the setting gives the value at launch.",
 		facts: ["The renders to textures have a switch of their own (`setRenderToTexturesEnabled`): off, each one keeps its last picture."],
 		code: [["src/Graphics/Renderer.console.cpp", "setShadowMapsEnabled"]] },
-	{ id: "deferredOff", by: "live", l: "Deferred lights off", def: "on", key: "Core/Graphics/DeferredPunctualLights/Enabled", removes: ["deferred"], changes: ["opaque", "translucent"],
-		s: "The scene pass is no longer cut: every small light gets its own forward pass over each batch it reaches. The A/B of the two paths, same frame.",
-		facts: [],
+	{ id: "deferredOff", by: "live", l: "Deferred lamps off", def: "on", key: "Core/Graphics/DeferredPunctualLights/Enabled", changes: ["deferred", "opaque", "translucent"],
+		s: "Every small light gets its own forward pass over each batch it reaches. The A/B of the two paths, same frame.",
+		facts: ["With the deferred sun off too, the scene pass is no longer cut."],
 		code: [["src/Graphics/Renderer.console.cpp", "setDeferredPunctualLights"]] },
+	{ id: "sunForward", by: "live", l: "Deferred sun off", def: "on", key: "Core/Graphics/DeferredDirectionalLights/Enabled", changes: ["deferred", "opaque"],
+		s: "Every lit opaque batch is drawn a second time for the sun. The A/B of the two paths, same frame.",
+		facts: ["The distant trees (imposters) always take this path."],
+		code: [["src/Graphics/Renderer.console.cpp", "setDeferredDirectionalLights"]] },
 	{ id: "glass", by: "scene", l: "The frame holds a grab-pass object", def: "none", adds: ["grab", "tgb", "preChain"],
 		s: "A refracting or transmitting material brings the copy of the scene and its own pass — and cuts the chain in two when indirect light is enabled, so the glass transmits it.",
 		facts: ["The cut is a setting read at start (`CutFrameAroundTranslucency`, on): off, the frame is never cut."],

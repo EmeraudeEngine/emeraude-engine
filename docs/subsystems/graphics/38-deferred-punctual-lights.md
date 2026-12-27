@@ -1,5 +1,8 @@
 # Deferred punctual lights — one resolve instead of one forward pass per light (Oct 2026)
 
+> The directional lights are resolved in the same pass since 2026-12-27: [topic 56](56-deferred-directional-lights.md). The lists `lights()` and
+> `invisibleLights()` named below are now `skippedLights()` (`Scenes::SkippedLights`) and `skippedTranslucentLights()`.
+
 `Graphics::DeferredLightResolve` (`src/Graphics/DeferredLightResolve.{hpp,cpp}`) shades the **unshadowed point and
 spot lights** of the eligible materials — a light that PROJECTS a texture too, since 2026-11-22 (§ A light that
 projects a texture) — in ONE fullscreen pass from the G-buffer. The forward
@@ -14,8 +17,8 @@ decisions 1-7 in the same item.
 |---|---|---|
 | The light predicate | `Scenes::LightSet::isDeferredPunctualLight()` | enabled, no ACTIVE shadow (global switch AND casting flag AND shadow descriptor set), and a colour projection only when the resolve samples it (`projectionResolved`: a spot's picture, a point light's still cubemap). A shadowed light stays forward for every instance. |
 | The snapshot | `DeferredLightResolve::prepare()` (Renderer, once per frame, before the scene pass) | applies the predicate ONCE, uploads the lights in VIEW space from their **published block** of the frame's render state (`AbstractLightEmitter::publishedBlock()`, the very bytes the forward UBO receives), sorts the pointers. |
-| The forward skip | `Scene::renderOpaque(…, deferredLights)` → `renderLightedSelection()` | skips the point/spot passes of the snapshot's lights, for the batches whose material answers `Material::Interface::deferredLightingEligible()`. OPAQUE lists only: a translucent list is drawn after the resolve, it keeps every pass. |
-| The material bit | `Saphir::LightGenerator::declareDeferredLightingCondition()` | the ambient program writes bit 0 of the material-properties R LOW nibble under the GPU half of the material's condition; the resolve shades only those pixels. (Bit 1 of the same nibble is the light-face bit, graphics doc 13-12 § 42; bits 2-3 are free.) |
+| The forward skip | `Scene::renderOpaque(…, skippedLights)` → `renderLightedSelection()` | skips the point/spot passes of the snapshot's lights, for the batches whose material answers `Material::Interface::deferredLightingEligible()`. OPAQUE lists only: a translucent list is drawn after the resolve, it keeps every pass. |
+| The material bit | `Saphir::LightGenerator::declareDeferredLightingCondition()` | the ambient program writes bit 0 of the material-properties R LOW nibble under the GPU half of the material's condition; the resolve shades only those pixels. (Bit 1 of the same nibble is the light-face bit, graphics doc 13-12 § 42; bit 2 is the directional lights', topic 56; bit 3 is free.) |
 
 ⚠️ The CPU half and the GPU half of a material's eligibility MUST agree every frame: disagreeing counts a lamp twice
 or not at all. `StandardResource` keeps them identical by construction:

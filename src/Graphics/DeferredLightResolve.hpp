@@ -30,19 +30,28 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <span>
+#include <optional>
 #include <string>
 #include <vector>
 
 /* Local inclusions for usages. */
+#include "Graphics/Effects/Shared/DeferredGeometryGLSL.hpp"
 #include "Mutex.hpp"
+#include "Scenes/SkippedLights.hpp"
+#include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
 
 namespace EmEn
 {
+	namespace Saphir
+	{
+		enum class DeferredDirectionalShadow : std::uint8_t;
+	}
+
 	namespace Vulkan
 	{
 		class CommandBuffer;
@@ -55,6 +64,7 @@ namespace EmEn
 		class PipelineLayout;
 		class RenderPass;
 		class Sampler;
+		class ShaderModule;
 		class ShaderStorageBufferObject;
 	}
 
@@ -65,6 +75,7 @@ namespace EmEn
 		namespace Component
 		{
 			class AbstractLightEmitter;
+			class DirectionalLight;
 		}
 	}
 
@@ -80,8 +91,9 @@ namespace EmEn
 namespace EmEn::Graphics
 {
 	/**
-	 * @brief The deferred resolve of the unshadowed, unprojected point and spot lights: ONE fullscreen pass that shades
-	 * them from the G-buffer, where the forward path re-draws the geometry once per light.
+	 * @brief The deferred resolve of the lights: ONE fullscreen pass that shades them from the G-buffer, where the forward
+	 * path re-draws the geometry once per light. The unshadowed, unprojected point and spot lights, all in one draw; the
+	 * directional lights, WITH their shadow maps, one draw each (below).
 	 * @note Owner decision 2026-10-04 (engine docs/todo/mrt-single-pass-deferred.md). Measured on Sponza: 22 lamps cost
 	 * 36 ms of forward light passes on an RTX 3070 Ti, ≈ 87 % of it GEOMETRY re-submission.
 	 *
@@ -132,6 +144,21 @@ namespace EmEn::Graphics
 	 * overflow); the resolve loops over its tile's bits only, in light order. A lamp behind a wall falls beyond the
 	 * tile's depth range and costs nothing there. References: J. Andersson, "DirectX 11 Rendering in Battlefield 3",
 	 * GDC 2011; A. Lauritzen, "Deferred Rendering for Current and Future Rendering Pipelines", SIGGRAPH 2010.
+	 *
+	 * The DIRECTIONAL lights (2026-12-27, owner decision; measured on an RTX 3070 Ti at 1280×720: the sun's forward pass took
+	 * 1.0 to 6.2 ms of the scene pass, docs/rundb/2026-12-27-rtx-3070-ti-cost-of-the-sun-pass.md). What Unreal Engine 5 and
+	 * Unity's HDRP do: the sun is shaded once per pixel, however many surfaces were drawn over one another.
+	 *  - Each one is a fullscreen triangle ADDED to the scene colour, by the shader of its shadow map (none, classic,
+	 *    cascades: Saphir::LightGenerator::deferredDirectionalFragmentShader()), which states the forward pass's terms with
+	 *    the forward pass's functions: shadow filter, clouds, sea, smoke, base lobe. It reads the light's OWN descriptor set.
+	 *  - It shades the pixels carrying DeferredDirectionalLightingBit, the materials whose
+	 *    Material::Interface::deferredDirectionalLightingEligible() answers true. Every other surface (an imposter, a clear
+	 *    coat, a foliage lit through its leaves) keeps its forward pass.
+	 *  - An instance which receives no shadow says so in the shadow response (G low nibble of the material properties).
+	 *  - The reactive mask is a second attachment when the scene target has one: the caustics of the sea write it, as the
+	 *    forward pass does (a maximum).
+	 *  - A light which projects a colour, or a projection of the camera the shader cannot take back to a position
+	 *    (DeferredGeometryGLSL::constants()), keeps the forward passes.
 	 */
 	class EMEN_API DeferredLightResolve final
 	{
@@ -156,6 +183,23 @@ namespace EmEn::Graphics
 			/** @brief The bit an eligible surface sets in the LOW nibble of the material-properties R channel. */
 			static constexpr uint32_t DeferredLightingBit{1U};
 
+			/** @brief The bit a surface whose directional lights are resolved too sets beside it (bit 1 is the light-face bit). */
+			static constexpr uint32_t DeferredDirectionalLightingBit{4U};
+
+			/** @brief The most directional lights one frame resolves: the others keep their forward passes. */
+			static constexpr uint32_t MaxDirectionalLights{8};
+
+			/** @brief What the renderer asks of one frame. */
+			struct Request
+			{
+				/** @brief Resolve the point and spot lights, and sort out those which light nothing visible. */
+				bool punctualLights{true};
+				/** @brief Resolve the directional lights. */
+				bool directionalLights{true};
+				/** @brief The renderer's global shadow switch. */
+				bool shadowMaps{true};
+			};
+
 			/**
 			 * @brief Constructs the resolve.
 			 * @param renderer A reference to the renderer.
@@ -173,42 +217,48 @@ namespace EmEn::Graphics
 			~DeferredLightResolve ();
 
 			/**
-			 * @brief Takes the frame's snapshot of the deferred lights and uploads them, in view space, to the buffer of the
-			 * current frame in flight.
-			 * @note Call once per frame, before Scenes::Scene::renderOpaque(), which receives lights(). Makes every GPU
-			 * resource the frame's record() needs: when it answers false, nothing is skipped and record() is not called.
+			 * @brief Takes the frame's snapshot of the deferred lights and uploads the point and spot ones, in view space, to the
+			 * buffer of the current frame in flight.
+			 * @note Call once per frame, before Scenes::Scene::renderOpaque(), which receives skippedLights(). Makes every GPU
+			 * resource the frame's record() needs: when it answers false, no light is resolved and record() is not called.
 			 * @param sceneTarget A reference to the scene render target.
 			 * @param lightSet A reference to the scene's light set.
 			 * @param readStateIndex The render state slot the frame draws.
 			 * @param viewMatrices A reference to the main camera's view matrices.
-			 * @param shadowMapsEnabled The renderer's global shadow switch.
+			 * @param request A reference to what the renderer asks of this frame.
 			 * @return bool True when at least one light is resolved this frame.
 			 */
 			[[nodiscard]]
-			bool prepare (const SceneRenderTarget & sceneTarget, const Scenes::LightSet & lightSet, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, bool shadowMapsEnabled) noexcept;
+			bool prepare (const SceneRenderTarget & sceneTarget, const Scenes::LightSet & lightSet, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, const Request & request) noexcept;
 
 			/**
-			 * @brief Returns the frame's snapshot of the deferred lights, sorted by address (what Scene::renderOpaque() takes).
-			 * @return std::span< const Scenes::Component::AbstractLightEmitter * const >
+			 * @brief Returns the lights the drawing of the OPAQUE half leaves out: those record() shades, and those which light
+			 * nothing the main camera sees.
+			 * @note Valid for the target prepare() was given, whatever prepare() answered, until the next prepare().
+			 * @return Scenes::SkippedLights
 			 */
 			[[nodiscard]]
-			std::span< const Scenes::Component::AbstractLightEmitter * const >
-			lights () const noexcept
+			Scenes::SkippedLights
+			skippedLights () const noexcept
 			{
-				return {m_lights.data(), m_lights.size()};
+				return {
+					.deferredPunctual = {m_lights.data(), m_lights.size()},
+					.deferredDirectional = {m_directionalLights.data(), m_directionalLights.size()},
+					.invisible = {m_invisibleLights.data(), m_invisibleLights.size()}
+				};
 			}
 
 			/**
-			 * @brief Returns the frame's eligible lights whose reach misses the main camera's frustum, sorted by address.
-			 * @note Valid for the target prepare() was given, whatever prepare() answered: Scene::renderOpaque() skips
-			 * their forward passes for every opaque batch of that target. Empty before the first prepare() of a frame.
-			 * @return std::span< const Scenes::Component::AbstractLightEmitter * const >
+			 * @brief Returns the lights the drawing of the TRANSLUCENT halves leaves out: those which light nothing the main
+			 * camera sees. The resolve shades opaque surfaces only.
+			 * @note Valid like skippedLights().
+			 * @return Scenes::SkippedLights
 			 */
 			[[nodiscard]]
-			std::span< const Scenes::Component::AbstractLightEmitter * const >
-			invisibleLights () const noexcept
+			Scenes::SkippedLights
+			skippedTranslucentLights () const noexcept
 			{
-				return {m_invisibleLights.data(), m_invisibleLights.size()};
+				return {.deferredPunctual = {}, .deferredDirectional = {}, .invisible = {m_invisibleLights.data(), m_invisibleLights.size()}};
 			}
 
 			/** @brief What the last prepare() did with the eligible lights (a console snapshot; the counts are read apart). */
@@ -225,6 +275,8 @@ namespace EmEn::Graphics
 				uint32_t resolved{0};
 				/** @brief The visible ones beyond MaxLights, the farthest: drawn by nobody. */
 				uint32_t dropped{0};
+				/** @brief The directional lights the resolve shades, apart from every count above. */
+				uint32_t directional{0};
 			};
 
 			/** @brief One light of a published selection (requestSelection()). */
@@ -302,7 +354,8 @@ namespace EmEn::Graphics
 					.invisible = m_statisticInvisible.load(std::memory_order_relaxed),
 					.distant = m_statisticDistant.load(std::memory_order_relaxed),
 					.resolved = m_statisticResolved.load(std::memory_order_relaxed),
-					.dropped = m_statisticDropped.load(std::memory_order_relaxed)
+					.dropped = m_statisticDropped.load(std::memory_order_relaxed),
+					.directional = m_statisticDirectional.load(std::memory_order_relaxed)
 				};
 			}
 
@@ -349,6 +402,24 @@ namespace EmEn::Graphics
 				bool isSpot{false};
 			};
 
+			/** @brief What the sorting of the lamps reads of the frame, and what it counts (DeferredLightResolve.cpp). */
+			struct PunctualSorting;
+
+			/** @brief Where a lamp stands, read from its published block (DeferredLightResolve.cpp). */
+			struct PunctualPlacement;
+
+			/** @brief A directional light the frame resolves. */
+			struct DirectionalCandidate
+			{
+				/** @brief The light, HELD until record() has read its descriptor set: the scene may remove it meanwhile. */
+				std::shared_ptr< const Scenes::Component::DirectionalLight > light;
+				/** @brief The shadow map it reads, which chooses its pipeline. */
+				Saphir::DeferredDirectionalShadow shadow{};
+			};
+
+			/** @brief The kinds of shadow map a directional light can read (Saphir::DeferredDirectionalShadow). */
+			static constexpr size_t DirectionalShadowCount{3};
+
 			/**
 			 * @brief Creates the sampler, the descriptor set layout, the per-frame sets and buffers and the pipeline layout.
 			 * @return bool
@@ -357,12 +428,112 @@ namespace EmEn::Graphics
 			bool createSharedResources () noexcept;
 
 			/**
-			 * @brief (Re)creates the render pass, the framebuffer and the pipeline for the scene target's colour image.
+			 * @brief (Re)creates the render pass and the framebuffer for the scene target's images. The pipelines made for the
+			 * previous target are retired with them.
 			 * @param sceneTarget A reference to the scene render target.
 			 * @return bool
 			 */
 			[[nodiscard]]
 			bool createTargetResources (const SceneRenderTarget & sceneTarget) noexcept;
+
+			/**
+			 * @brief Creates what the point and spot lights alone need of the target: the tile masks and their pipeline. A scene
+			 * without lamp never pays them.
+			 * @param sceneTarget A reference to the scene render target.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool createPunctualTargetResources (const SceneRenderTarget & sceneTarget) noexcept;
+
+			/**
+			 * @brief Creates a pipeline of the resolve: a fullscreen triangle added to the scene colour.
+			 * @pre createTargetResources() succeeded.
+			 * @param name The name of the pipeline.
+			 * @param fragmentModule A reference to the fragment shader smart pointer.
+			 * @param pipelineLayout A reference to the pipeline layout smart pointer.
+			 * @param writesReactive Whether the fragment shader writes the reactive mask, when the target has one.
+			 * @return std::shared_ptr< Vulkan::GraphicsPipeline > A null pointer on failure.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Vulkan::GraphicsPipeline > createResolvePipeline (const char * name, const std::shared_ptr< Vulkan::ShaderModule > & fragmentModule, const std::shared_ptr< Vulkan::PipelineLayout > & pipelineLayout, bool writesReactive) const noexcept;
+
+			/**
+			 * @brief Sorts the frame's point and spot lights and uploads those it resolves.
+			 * @param lightSet A reference to the scene's light set.
+			 * @param readStateIndex The render state slot the frame draws.
+			 * @param viewMatrices A reference to the main camera's view matrices.
+			 * @param shadowMapsEnabled The renderer's global shadow switch.
+			 * @return bool False when a buffer could not be written: no light is resolved.
+			 */
+			[[nodiscard]]
+			bool selectPunctualLights (const Scenes::LightSet & lightSet, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, bool shadowMapsEnabled) noexcept;
+
+			/**
+			 * @brief Sorts a lamp the resolve can shade: DISTANT beyond its draw distance (AbstractLightEmitter::setDrawDistance()),
+			 * INVISIBLE when its reach misses the frustum (an unbounded light never does), else a candidate ranked by its distance to
+			 * the camera, minus its reach, and faded over the last metres before its draw distance. Distant and invisible lights are
+			 * skipped alike.
+			 * @param light A reference to the lamp.
+			 * @param placement A reference to where it stands.
+			 * @param sorting A reference to the frame's sorting.
+			 */
+			void sortResolvableLight (const Scenes::Component::AbstractLightEmitter & light, const PunctualPlacement & placement, PunctualSorting & sorting) noexcept;
+
+			/**
+			 * @brief Stops at its draw distance a lamp the resolve cannot shade (shadowed, projected): its forward passes are skipped
+			 * beyond it, for every opaque batch, by the same set.
+			 * @param light A reference to the lamp.
+			 * @param placement A reference to where it stands.
+			 * @param sorting A reference to the frame's sorting.
+			 */
+			void sortForwardLight (const Scenes::Component::AbstractLightEmitter & light, const PunctualPlacement & placement, PunctualSorting & sorting) noexcept;
+
+			/**
+			 * @brief Keeps the MaxLights closest candidates, in the order of the light set's walk. The others are skipped like the
+			 * invisible lights.
+			 */
+			void keepClosestCandidates () noexcept;
+
+			/**
+			 * @brief Copies the kept candidates for the console when it asked for them (requestSelection()).
+			 * @pre The light set's mutex is held: the candidates point to its lights.
+			 * @param visibleCount The number of candidates before the budget.
+			 */
+			void answerSelectionRequest (size_t visibleCount) noexcept;
+
+			/**
+			 * @brief Chooses the directional lights the frame resolves.
+			 * @param lightSet A reference to the scene's light set.
+			 * @param readStateIndex The render state slot the frame draws.
+			 * @param viewMatrices A reference to the main camera's view matrices.
+			 * @param shadowMapsEnabled The renderer's global shadow switch.
+			 */
+			void selectDirectionalLights (const Scenes::LightSet & lightSet, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, bool shadowMapsEnabled) noexcept;
+
+			/**
+			 * @brief Makes the pipelines the chosen directional lights need, and publishes the lights which have theirs to the
+			 * forward skip. A light whose pipeline cannot be made keeps its forward passes.
+			 */
+			void prepareDirectionalPipelines () noexcept;
+
+			/**
+			 * @brief Returns the pipeline of a kind of directional light, made on the first call.
+			 * @param shadow The shadow map the light reads.
+			 * @return const Vulkan::GraphicsPipeline * A null pointer when it could not be made.
+			 */
+			[[nodiscard]]
+			const Vulkan::GraphicsPipeline * directionalPipeline (Saphir::DeferredDirectionalShadow shadow) noexcept;
+
+			/**
+			 * @brief Records the draws of the directional lights, inside the resolve's render pass.
+			 * @param commandBuffer A reference to the command buffer.
+			 * @param geometrySet A reference to the frame's G-buffer descriptor set.
+			 * @param bindlessSet A reference to the bindless textures' one.
+			 * @param sceneTarget A reference to the scene render target.
+			 * @param viewMatrices A reference to the main camera's view matrices.
+			 * @param smokeShadow A reference to the smoke of the frame.
+			 */
+			void recordDirectionalLights (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::DescriptorSet & geometrySet, const Vulkan::DescriptorSet & bindlessSet, const SceneRenderTarget & sceneTarget, const ViewMatricesInterface & viewMatrices, const SmokeShadow & smokeShadow) noexcept;
 
 			Renderer & m_renderer;
 			std::shared_ptr< Vulkan::Sampler > m_sampler;
@@ -376,6 +547,12 @@ namespace EmEn::Graphics
 			std::shared_ptr< Vulkan::RenderPass > m_renderPass;
 			std::shared_ptr< Vulkan::Framebuffer > m_framebuffer;
 			std::shared_ptr< Vulkan::GraphicsPipeline > m_pipeline;
+			/** @brief The layout of the directional pipelines: the G-buffer, the light's own set, the bindless textures. */
+			std::shared_ptr< Vulkan::PipelineLayout > m_directionalPipelineLayout;
+			/** @brief One pipeline per kind of shadow map, made for the first light which needs it. */
+			std::array< std::shared_ptr< Vulkan::GraphicsPipeline >, DirectionalShadowCount > m_directionalPipelines;
+			/** @brief The kinds whose pipeline could not be made: not tried again before the next target. */
+			std::array< bool, DirectionalShadowCount > m_directionalPipelineFailures{};
 			/** @brief The tile culling pass (target independent). */
 			std::unique_ptr< Vulkan::ComputePipeline > m_cullPipeline;
 			/** @brief One tile-mask buffer per frame in flight, sized for the scene target (device local). */
@@ -387,6 +564,12 @@ namespace EmEn::Graphics
 			std::vector< const Scenes::Component::AbstractLightEmitter * > m_invisibleLights;
 			/** @brief The frame's visible eligible lights before the selection (render thread only, capacity kept). */
 			std::vector< Candidate > m_candidates;
+			/** @brief The frame's directional lights, from prepare() to the end of record() (render thread only). */
+			Base::StaticVector< DirectionalCandidate, MaxDirectionalLights > m_directionalCandidates;
+			/** @brief The same lights, sorted by address, for the forward skip (render thread only). */
+			Base::StaticVector< const Scenes::Component::AbstractLightEmitter *, MaxDirectionalLights > m_directionalLights;
+			/** @brief What takes the frame's depth back to positions, for the directional lights (render thread only). */
+			std::optional< DeferredGeometryGLSL::Constants > m_directionalGeometry;
 			/** @brief The scene colour view the framebuffer was made for: a recreated scene target brings a new one (a weak
 			 * reference: an expired one can never compare equal to its successor, whatever address it reuses). */
 			std::weak_ptr< Vulkan::ImageView > m_targetColorView;
@@ -395,6 +578,7 @@ namespace EmEn::Graphics
 			std::atomic< uint32_t > m_statisticDistant{0};
 			std::atomic< uint32_t > m_statisticResolved{0};
 			std::atomic< uint32_t > m_statisticDropped{0};
+			std::atomic< uint32_t > m_statisticDirectional{0};
 			Base::Mutex m_selectionAccess; ///< Protects m_selection.
 			/** @brief The selection the console asked for (requestSelection()): written by the render thread in prepare(),
 			 * read by the console thread. */
@@ -402,9 +586,14 @@ namespace EmEn::Graphics
 			std::atomic< bool > m_tileCullingEnabled{true};
 			/** @brief The console asked for a selection: the next prepare() copies it (exchange acq_rel on both sides). */
 			std::atomic< bool > m_selectionRequested{false};
+			/** @brief The size of the target the render pass was made for. */
+			uint32_t m_targetWidth{0};
+			uint32_t m_targetHeight{0};
 			uint32_t m_tileCountX{0};
 			uint32_t m_tileCountY{0};
 			bool m_sharedResourcesCreated{false};
+			/** @brief The render pass has the reactive mask as its second attachment. */
+			bool m_hasReactiveAttachment{false};
 			/** @brief The last prepare() dropped lights: the warning is not repeated until a frame fits the budget again
 			 * (render thread only). */
 			bool m_overflowReported{false};

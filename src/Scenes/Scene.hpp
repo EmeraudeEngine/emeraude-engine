@@ -47,7 +47,6 @@
 #include <ranges>
 #include <ratio>
 #include <set>
-#include <span>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -115,6 +114,7 @@
 #include "SeaLevelInterface.hpp"
 #include "SeaLight.hpp"
 #include "SettingKeys.hpp"
+#include "SkippedLights.hpp" // IWYU pragma: keep (the default arguments of renderOpaque() and its siblings build one: the complete type is needed)
 #include "SkyState.hpp"
 #include "StaticEntity.hpp"
 #include "StaticVector.hpp"
@@ -183,7 +183,6 @@ namespace EmEn
 
 	namespace Scenes::Component
 	{
-		class AbstractLightEmitter;
 		class AbstractModifier;
 		class Camera;
 		class CharacterController;
@@ -2604,37 +2603,33 @@ namespace EmEn::Scenes
 			 * @note Must be called after prepareRender().
 			 * @param renderTarget The destination (View, Texture, or SwapChain).
 			 * @param commandBuffer The Vulkan command buffer for recording draw calls.
-			 * @param deferredLights The lights the deferred resolve (Graphics::DeferredLightResolve) shades after this pass:
-			 * their forward passes are skipped for the materials that publish the deferred-lighting bit. Sorted by
-			 * address. Empty (the default) keeps every forward pass — any target without the resolve.
-			 * @param invisibleLights The lights whose reach misses THIS target's frustum (Graphics::DeferredLightResolve::
-			 * invisibleLights()): their forward passes are skipped for every opaque batch, whatever its material. Sorted
-			 * by address. Empty (the default) keeps every forward pass.
+			 * @param skippedLights The lights whose forward passes are left out: those the deferred resolve
+			 * (Graphics::DeferredLightResolve) shades after this pass, and those which light nothing THIS target sees. The default
+			 * keeps every forward pass.
 			 */
-			void renderOpaque (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, std::span< const Component::AbstractLightEmitter * const > deferredLights = {}, std::span< const Component::AbstractLightEmitter * const > invisibleLights = {}) noexcept;
+			void renderOpaque (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights = {}) noexcept;
 
 			/**
 			 * @brief Renders all translucent objects (back-to-front for correct blending).
 			 * @note Must be called after prepareRender().
 			 * @param renderTarget The destination (View, Texture, or SwapChain).
 			 * @param commandBuffer The Vulkan command buffer for recording draw calls.
-			 * @param invisibleLights The lights beyond their draw distance or whose reach misses THIS target's frustum
-			 * (Graphics::DeferredLightResolve::invisibleLights()), as renderOpaque() takes them: their forward passes are
-			 * skipped for every translucent batch. Sorted by address. Empty (the default) keeps every forward pass.
+			 * @param skippedLights The lights whose forward passes are left out, as renderOpaque() takes them: the invisible ones
+			 * only, the resolve shades opaque surfaces. The default keeps every forward pass.
 			 */
-			void renderTranslucent (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, std::span< const Component::AbstractLightEmitter * const > invisibleLights = {}) noexcept;
+			void renderTranslucent (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights = {}) noexcept;
 
 			/**
 			 * @brief Renders all translucent objects requiring a grab pass (refraction, etc.).
 			 * @note Must be called after prepareRender() and after the grab pass blit.
 			 * @param renderTarget The destination (View, Texture, or SwapChain).
 			 * @param commandBuffer The Vulkan command buffer for recording draw calls.
-			 * @param invisibleLights The lights beyond their draw distance or whose reach misses THIS target's frustum
-			 * (see renderTranslucent()): their forward passes are skipped. Empty (the default) keeps every forward pass.
+			 * @param skippedLights The lights whose forward passes are left out (see renderTranslucent()). The default keeps every
+			 * forward pass.
 			 * ⚠️ Without it a large translucent surface (an ocean) is redrawn once per light of the whole scene: the city's
 			 * 1708 traffic signals cost 294 ms a frame (2026-11-01).
 			 */
-			void renderTranslucentGB (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, std::span< const Component::AbstractLightEmitter * const > invisibleLights = {}) noexcept;
+			void renderTranslucentGB (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights = {}) noexcept;
 
 			/**
 			 * @brief Replaces the highlighted SET by one entity: the renderer draws the selection OUTLINE
@@ -3571,12 +3566,10 @@ namespace EmEn::Scenes
 			 * @param renderBatches A reference to a render batch.
 			 * @param bindlessTexturesManager A pointer to the bindless texture manager. Can be nullptr.
 			 * @param sceneTransformsDS A pointer to the scene instance transforms descriptor set.
-			 * @param deferredLights The lights resolved deferred, sorted by address (see renderOpaque()). Empty for a
-			 * translucent list, which is drawn after the resolve.
-			 * @param invisibleLights The lights whose reach misses the target's frustum, sorted by address (see
-			 * renderOpaque()). Empty for a translucent list.
+			 * @param skippedLights The lights whose forward passes are left out (see renderOpaque()). ⚠️ The deferred ones must be
+			 * empty for a translucent list, which is drawn after the resolve.
 			 */
-			void renderLightedSelection (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, uint32_t readStateIndex, const Vulkan::CommandBuffer & commandBuffer, const RenderBatch::List & renderBatches, const Graphics::BindlessTextureManager * bindlessTexturesManager, const Vulkan::DescriptorSet * sceneTransformsDS, std::span< const Component::AbstractLightEmitter * const > deferredLights = {}, std::span< const Component::AbstractLightEmitter * const > invisibleLights = {}) const noexcept;
+			void renderLightedSelection (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget, uint32_t readStateIndex, const Vulkan::CommandBuffer & commandBuffer, const RenderBatch::List & renderBatches, const Graphics::BindlessTextureManager * bindlessTexturesManager, const Vulkan::DescriptorSet * sceneTransformsDS, const SkippedLights & skippedLights = {}) const noexcept;
 
 			/**
 			 * @brief Initializes a render target with all scene renderable instances.

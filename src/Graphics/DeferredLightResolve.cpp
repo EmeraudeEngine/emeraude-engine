@@ -609,6 +609,97 @@ void main()
 			output.colorIntensity[2] = block[colorOffset + 2];
 			output.colorIntensity[3] = block[intensityOffset];
 		}
+
+		/** @brief The published block of a light (AbstractLightEmitter::publishedBlock()). */
+		using PublishedBlock = std::array< float, Scenes::Component::AbstractLightEmitter::MaxUniformBlockElementCount >;
+
+		/** @brief The transforms of the frame. */
+		struct FrameTransforms
+		{
+			Matrix< 4, float > viewFromWorld;
+			/* A projected light's matrix is a WORLD one. */
+			Matrix< 4, float > worldFromView;
+		};
+
+		/**
+		 * @brief Writes a spot light of the snapshot, and its colour projection.
+		 * @param block The light's published uniform block.
+		 * @param transforms The transforms of the frame.
+		 * @param entry A reference to the GPU entry of the light.
+		 * @param projection A reference to the GPU entry of its projection, left alone when it projects nothing.
+		 * @return bool Whether the light projects a texture.
+		 */
+		[[nodiscard]]
+		bool
+		writeSpotLight (const PublishedBlock & block, const FrameTransforms & transforms, DeferredLightData & entry, DeferredProjectionData & projection) noexcept
+		{
+			using Scenes::Component::SpotLight;
+
+			writeCommonTerms< SpotLight::PositionOffset, SpotLight::ColorOffset, SpotLight::IntensityOffset, SpotLight::RadiusOffset >(block, transforms.viewFromWorld, entry);
+
+			/* The direction is a vector: rotated, not translated, then normalised (the view matrix may carry a scale). */
+			const Vector< 4, float > worldDirection{block[SpotLight::DirectionOffset + 0], block[SpotLight::DirectionOffset + 1], block[SpotLight::DirectionOffset + 2], 0.0F};
+			const auto viewDirection4 = transforms.viewFromWorld * worldDirection;
+			auto viewDirection = Vector< 3, float >{viewDirection4[X], viewDirection4[Y], viewDirection4[Z]};
+			viewDirection.normalize();
+
+			entry.directionType = {viewDirection[X], viewDirection[Y], viewDirection[Z], 2.0F};
+			entry.cone = {block[SpotLight::InnerCosAngleOffset], block[SpotLight::OuterCosAngleOffset], NoProjection, 0.0F};
+
+			/* The colour projection, a picture: the very matrix, index and boost the forward light pass reads in
+			 * this published block, the matrix brought to the frame's view space. A texture not registered yet
+			 * (still loading) projects nothing, as in the forward pass. */
+			if ( std::bit_cast< uint32_t >(block[SpotLight::ColorProjectionIndexOffset]) == Scenes::Component::AbstractLightEmitter::NoColorProjectionTexture )
+			{
+				return false;
+			}
+
+			std::array< float, 16 > lightMatrixData{};
+			std::copy_n(std::next(block.cbegin(), SpotLight::LightMatrixOffset), lightMatrixData.size(), lightMatrixData.begin());
+
+			const auto viewToProjection = Matrix< 4, float >{lightMatrixData} * transforms.worldFromView;
+
+			std::copy_n(viewToProjection.data(), projection.viewToProjection.size(), projection.viewToProjection.begin());
+			projection.textureBoost = {block[SpotLight::ColorProjectionIndexOffset], block[SpotLight::ColorProjectionBoostOffset], 0.0F, 0.0F};
+
+			entry.cone[2] = PictureProjection;
+
+			return true;
+		}
+
+		/**
+		 * @brief Writes a point light of the snapshot, and its colour projection.
+		 * @param block The light's published uniform block.
+		 * @param transforms The transforms of the frame.
+		 * @param entry A reference to the GPU entry of the light.
+		 * @param projection A reference to the GPU entry of its projection, left alone when it projects nothing.
+		 * @return bool Whether the light projects a texture.
+		 */
+		[[nodiscard]]
+		bool
+		writePointLight (const PublishedBlock & block, const FrameTransforms & transforms, DeferredLightData & entry, DeferredProjectionData & projection) noexcept
+		{
+			using Scenes::Component::PointLight;
+
+			writeCommonTerms< PointLight::PositionOffset, PointLight::ColorOffset, PointLight::IntensityOffset, PointLight::RadiusOffset >(block, transforms.viewFromWorld, entry);
+
+			entry.directionType = {0.0F, 0.0F, 0.0F, 1.0F};
+			entry.cone = {0.0F, 0.0F, NoProjection, 0.0F};
+
+			/* The colour projection, a still cubemap sampled along the light → pixel direction in WORLD space: the
+			 * inverse view brings the view-space direction back (an animated cubemap keeps its forward passes). */
+			if ( std::bit_cast< uint32_t >(block[PointLight::ColorProjectionIndexOffset]) == Scenes::Component::AbstractLightEmitter::NoColorProjectionTexture )
+			{
+				return false;
+			}
+
+			std::copy_n(transforms.worldFromView.data(), projection.viewToProjection.size(), projection.viewToProjection.begin());
+			projection.textureBoost = {block[PointLight::ColorProjectionIndexOffset], block[PointLight::ColorProjectionBoostOffset], 0.0F, 0.0F};
+
+			entry.cone[2] = CubemapProjection;
+
+			return true;
+		}
 	}
 
 	DeferredLightResolve::DeferredLightResolve (Renderer & renderer) noexcept
@@ -771,6 +862,36 @@ void main()
 			return false;
 		}
 
+		/* The directional lights: the same G-buffer set, the light's own set, the same bindless table. */
+		const auto lightLayout = Scenes::LightSet::getDescriptorSetLayout(layoutManager);
+
+		if ( lightLayout == nullptr )
+		{
+			Tracer::error(ClassId, "Unable to get the descriptor set layout of the lights !");
+
+			return false;
+		}
+
+		StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > directionalSets;
+		directionalSets.emplace_back(m_descriptorSetLayout);
+		directionalSets.emplace_back(lightLayout);
+		directionalSets.emplace_back(bindlessLayout);
+
+		m_directionalPipelineLayout = layoutManager.getPipelineLayout(directionalSets, {
+			VkPushConstantRange{
+				.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+				.offset = 0,
+				.size = sizeof(DeferredGeometryGLSL::Constants)
+			}
+		});
+
+		if ( m_directionalPipelineLayout == nullptr )
+		{
+			Tracer::error(ClassId, "Unable to create the pipeline layout of the directional lights !");
+
+			return false;
+		}
+
 		/* The tile culling: independent of the target's size (the grid is a push constant, the masks a binding). */
 		{
 			const auto computeModule = m_renderer.shaderManager().getShaderModuleFromSourceCode(m_renderer.device(), "DeferredLightTileCullCS", Saphir::ShaderType::ComputeShader, TileCullComputeShader);
@@ -815,6 +936,16 @@ void main()
 			deferredDestructor.retireObject(std::move(m_pipeline));
 		}
 
+		for ( auto & pipeline : m_directionalPipelines )
+		{
+			if ( pipeline != nullptr )
+			{
+				deferredDestructor.retireObject(std::move(pipeline));
+			}
+		}
+
+		m_directionalPipelineFailures.fill(false);
+
 		if ( m_framebuffer != nullptr )
 		{
 			deferredDestructor.retireObject(std::move(m_framebuffer));
@@ -834,58 +965,43 @@ void main()
 
 		m_tileMaskBuffers.clear();
 
-		/* The tile masks, one buffer per frame in flight (written by this frame's culling, read by its resolve), device
-		 * local: LightWordCount words per tile. */
-		{
-			const auto & targetExtent = sceneTarget.extent();
+		/* The scene colour, LOADED and stored back: the resolve ADDS onto what the ambient and the forward light passes
+		 * wrote. The reactive mask beside it when the target has one: the directional lights raise it where the caustics of a
+		 * sea move over a still surface. Same layouts as the scene target's own passes (COLOR_ATTACHMENT_OPTIMAL on both ends). */
+		const auto colorView = sceneTarget.colorImageView();
+		const auto reactiveView = sceneTarget.reactiveImageView();
 
-			m_tileCountX = (targetExtent.width + TileSize - 1) / TileSize;
-			m_tileCountY = (targetExtent.height + TileSize - 1) / TileSize;
-
-			const auto maskBytes = static_cast< VkDeviceSize >(m_tileCountX) * m_tileCountY * LightWordCount * sizeof(uint32_t);
-
-			for ( uint32_t frameIndex = 0; frameIndex < m_renderer.framesInFlight(); ++frameIndex )
-			{
-				auto tileMaskBuffer = std::make_unique< ShaderStorageBufferObject >(m_renderer.device(), maskBytes, false);
-				tileMaskBuffer->setIdentifier(ClassId, "TileMasks", "ShaderStorageBufferObject");
-
-				if ( !tileMaskBuffer->createOnHardware() )
-				{
-					Tracer::error(ClassId, "Unable to create a tile mask buffer !");
-
-					m_tileMaskBuffers.clear();
-
-					return false;
-				}
-
-				m_tileMaskBuffers.emplace_back(std::move(tileMaskBuffer));
-			}
-		}
-
-		/* The scene colour alone, LOADED and stored back: the resolve ADDS onto what the ambient and the forward light
-		 * passes wrote. Same layouts as the scene target's own passes (COLOR_ATTACHMENT_OPTIMAL on both ends). */
 		auto renderPass = std::make_shared< RenderPass >(m_renderer.device(), 0);
 		renderPass->setIdentifier(ClassId, "Resolve", "RenderPass");
 
 		RenderSubPass subPass{VK_PIPELINE_BIND_POINT_GRAPHICS, 0};
 
-		renderPass->addAttachmentDescription(VkAttachmentDescription{
-			.flags = 0,
-			.format = sceneTarget.colorFormat(),
-			.samples = VK_SAMPLE_COUNT_1_BIT,
-			.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-			.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-			.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-			.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-			.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-			.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-		});
+		const auto addAttachment = [&renderPass, &subPass] (uint32_t index, VkFormat format) {
+			renderPass->addAttachmentDescription(VkAttachmentDescription{
+				.flags = 0,
+				.format = format,
+				.samples = VK_SAMPLE_COUNT_1_BIT,
+				.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
+				.storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+				.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+				.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+				.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+				.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+			});
 
-		subPass.addColorAttachment(0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			subPass.addColorAttachment(index, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		};
+
+		addAttachment(0, sceneTarget.colorFormat());
+
+		if ( reactiveView != nullptr )
+		{
+			addAttachment(1, sceneTarget.reactiveFormat());
+		}
 
 		renderPass->addSubPass(subPass);
 
-		/* The opaque half wrote the colour before; the translucent half writes it after. */
+		/* The opaque half wrote these images before; the translucent half writes them after. */
 		renderPass->addSubPassDependency(VkSubpassDependency{
 			.srcSubpass = VK_SUBPASS_EXTERNAL,
 			.dstSubpass = 0,
@@ -913,12 +1029,16 @@ void main()
 			return false;
 		}
 
-		const auto colorView = sceneTarget.colorImageView();
 		const auto & extent = sceneTarget.extent();
 
 		auto framebuffer = std::make_shared< Framebuffer >(renderPass, VkExtent2D{extent.width, extent.height});
 		framebuffer->setIdentifier(ClassId, "Resolve", "Framebuffer");
 		framebuffer->addAttachment(colorView->handle());
+
+		if ( reactiveView != nullptr )
+		{
+			framebuffer->addAttachment(reactiveView->handle());
+		}
 
 		if ( !framebuffer->createOnHardware() )
 		{
@@ -927,20 +1047,67 @@ void main()
 			return false;
 		}
 
-		auto & shaderManager = m_renderer.shaderManager();
+		m_renderPass = std::move(renderPass);
+		m_framebuffer = std::move(framebuffer);
+		m_targetColorView = colorView;
+		m_targetWidth = extent.width;
+		m_targetHeight = extent.height;
+		m_hasReactiveAttachment = reactiveView != nullptr;
 
-		const auto vertexModule = shaderManager.getShaderModuleFromSourceCode(m_renderer.device(), "FullscreenPostProcessVS", Saphir::ShaderType::VertexShader, FullscreenVertexShader);
-		const auto fragmentModule = shaderManager.getShaderModuleFromSourceCode(m_renderer.device(), "DeferredLightResolveFS", Saphir::ShaderType::FragmentShader, ResolveFragmentShader);
+		return true;
+	}
+
+	bool
+	DeferredLightResolve::createPunctualTargetResources (const SceneRenderTarget & sceneTarget) noexcept
+	{
+		/* The tile masks, one buffer per frame in flight (written by this frame's culling, read by its resolve), device
+		 * local: LightWordCount words per tile. */
+		const auto & extent = sceneTarget.extent();
+
+		m_tileCountX = (extent.width + TileSize - 1) / TileSize;
+		m_tileCountY = (extent.height + TileSize - 1) / TileSize;
+
+		/* What a failure further down left behind was never given to a frame. */
+		m_tileMaskBuffers.clear();
+
+		const auto maskBytes = static_cast< VkDeviceSize >(m_tileCountX) * m_tileCountY * LightWordCount * sizeof(uint32_t);
+
+		for ( uint32_t frameIndex = 0; frameIndex < m_renderer.framesInFlight(); ++frameIndex )
+		{
+			auto tileMaskBuffer = std::make_unique< ShaderStorageBufferObject >(m_renderer.device(), maskBytes, false);
+			tileMaskBuffer->setIdentifier(ClassId, "TileMasks", "ShaderStorageBufferObject");
+
+			if ( !tileMaskBuffer->createOnHardware() )
+			{
+				Tracer::error(ClassId, "Unable to create a tile mask buffer !");
+
+				m_tileMaskBuffers.clear();
+
+				return false;
+			}
+
+			m_tileMaskBuffers.emplace_back(std::move(tileMaskBuffer));
+		}
+
+		m_pipeline = this->createResolvePipeline("Resolve", m_renderer.shaderManager().getShaderModuleFromSourceCode(m_renderer.device(), "DeferredLightResolveFS", Saphir::ShaderType::FragmentShader, ResolveFragmentShader), m_pipelineLayout, false);
+
+		return m_pipeline != nullptr;
+	}
+
+	std::shared_ptr< GraphicsPipeline >
+	DeferredLightResolve::createResolvePipeline (const char * name, const std::shared_ptr< ShaderModule > & fragmentModule, const std::shared_ptr< PipelineLayout > & pipelineLayout, bool writesReactive) const noexcept
+	{
+		const auto vertexModule = m_renderer.shaderManager().getShaderModuleFromSourceCode(m_renderer.device(), "FullscreenPostProcessVS", Saphir::ShaderType::VertexShader, FullscreenVertexShader);
 
 		if ( vertexModule == nullptr || fragmentModule == nullptr )
 		{
-			Tracer::error(ClassId, "Unable to compile the resolve shaders !");
+			TraceError{ClassId} << "Unable to compile the shaders of the pipeline '" << name << "' !";
 
-			return false;
+			return nullptr;
 		}
 
 		auto pipeline = std::make_shared< GraphicsPipeline >(m_renderer.device());
-		pipeline->setIdentifier(ClassId, "Resolve", "GraphicsPipeline");
+		pipeline->setIdentifier(ClassId, name, "GraphicsPipeline");
 
 		StaticVector< std::shared_ptr< ShaderModule >, 5 > shaderModules;
 		shaderModules.emplace_back(vertexModule);
@@ -948,16 +1115,16 @@ void main()
 
 		if ( !pipeline->configureShaderStages(shaderModules) || !pipeline->configureEmptyVertexInputState() || !pipeline->configureInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST) )
 		{
-			return false;
+			return nullptr;
 		}
 
 		StaticVector< VkDynamicState, 16 > dynamicStates;
 		dynamicStates.emplace_back(VK_DYNAMIC_STATE_VIEWPORT);
 		dynamicStates.emplace_back(VK_DYNAMIC_STATE_SCISSOR);
 
-		if ( !pipeline->configureDynamicStates(dynamicStates) || !pipeline->configureViewportState(extent.width, extent.height) )
+		if ( !pipeline->configureDynamicStates(dynamicStates) || !pipeline->configureViewportState(m_targetWidth, m_targetHeight) )
 		{
-			return false;
+			return nullptr;
 		}
 
 		VkPipelineRasterizationStateCreateInfo rasterization{};
@@ -971,7 +1138,7 @@ void main()
 
 		if ( !pipeline->configureRasterizationState(rasterization) || !pipeline->configureMultisampleState(1) )
 		{
-			return false;
+			return nullptr;
 		}
 
 		VkPipelineDepthStencilStateCreateInfo depthStencil{};
@@ -982,7 +1149,7 @@ void main()
 
 		if ( !pipeline->configureDepthStencilState(depthStencil) )
 		{
-			return false;
+			return nullptr;
 		}
 
 		/* Additive over the scene colour, RGB only: the alpha keeps what the ambient pass wrote (an opaque forward light
@@ -999,31 +1166,45 @@ void main()
 			.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT
 		});
 
+		/* The reactive mask: the highest request wins, as in the forward passes (Saphir::Generator::SceneRendering). A pass which
+		 * asks nothing leaves it alone. */
+		if ( m_hasReactiveAttachment )
+		{
+			attachments.emplace_back(VkPipelineColorBlendAttachmentState{
+				.blendEnable = writesReactive ? VK_TRUE : VK_FALSE,
+				.srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+				.dstColorBlendFactor = VK_BLEND_FACTOR_ONE,
+				.colorBlendOp = VK_BLEND_OP_MAX,
+				.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+				.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+				.alphaBlendOp = VK_BLEND_OP_MAX,
+				.colorWriteMask = writesReactive ? static_cast< VkColorComponentFlags >(VK_COLOR_COMPONENT_R_BIT) : 0U
+			});
+		}
+
 		VkPipelineColorBlendStateCreateInfo colorBlend{};
 		colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
 		colorBlend.logicOpEnable = VK_FALSE;
 
-		if ( !pipeline->configureColorBlendState(attachments, colorBlend) || !pipeline->finalize(renderPass, m_pipelineLayout, false, false) )
+		if ( !pipeline->configureColorBlendState(attachments, colorBlend) || !pipeline->finalize(m_renderPass, pipelineLayout, false, false) )
 		{
-			Tracer::error(ClassId, "Unable to create the resolve pipeline !");
+			TraceError{ClassId} << "Unable to create the pipeline '" << name << "' !";
 
-			return false;
+			return nullptr;
 		}
 
-		m_renderPass = std::move(renderPass);
-		m_framebuffer = std::move(framebuffer);
-		m_pipeline = std::move(pipeline);
-		m_targetColorView = colorView;
-
-		return true;
+		return pipeline;
 	}
 
 	bool
-	DeferredLightResolve::prepare (const SceneRenderTarget & sceneTarget, const Scenes::LightSet & lightSet, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, bool shadowMapsEnabled) noexcept
+	DeferredLightResolve::prepare (const SceneRenderTarget & sceneTarget, const Scenes::LightSet & lightSet, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, const Request & request) noexcept
 	{
 		m_lights.clear();
 		m_invisibleLights.clear();
 		m_candidates.clear();
+		m_directionalCandidates.clear();
+		m_directionalLights.clear();
+		m_statisticDirectional.store(0, std::memory_order_relaxed);
 
 		if ( !hasGeometryBuffer(sceneTarget) )
 		{
@@ -1037,13 +1218,183 @@ void main()
 			return false;
 		}
 
-		/* The resolve's shader reads the bindless table (the textures the lights project): without the table's set this
-		 * frame, every light keeps its forward passes. */
+		/* The resolve's shaders read the bindless table (the textures the lights project, the clouds, the sea, the smoke):
+		 * without the table's set this frame, every light keeps its forward passes. */
 		if ( m_renderer.bindlessTextureManager().descriptorSet() == nullptr )
 		{
 			return false;
 		}
 
+		if ( request.punctualLights && !this->selectPunctualLights(lightSet, readStateIndex, viewMatrices, request.shadowMaps) )
+		{
+			m_lights.clear();
+		}
+
+		if ( request.directionalLights )
+		{
+			this->selectDirectionalLights(lightSet, readStateIndex, viewMatrices, request.shadowMaps);
+		}
+
+		if ( m_lights.empty() && m_directionalCandidates.empty() )
+		{
+			return false;
+		}
+
+		if ( (m_renderPass == nullptr || m_targetColorView.lock() != sceneTarget.colorImageView()) && !this->createTargetResources(sceneTarget) )
+		{
+			m_lights.clear();
+			m_directionalCandidates.clear();
+
+			return false;
+		}
+
+		/* The pipelines only for a frame that has something to resolve (a scene without lamp never compiles theirs). */
+		if ( !m_lights.empty() && m_pipeline == nullptr && !this->createPunctualTargetResources(sceneTarget) )
+		{
+			m_lights.clear();
+		}
+
+		std::ranges::sort(m_lights);
+
+		this->prepareDirectionalPipelines();
+
+		return !m_lights.empty() || !m_directionalLights.empty();
+	}
+
+	struct DeferredLightResolve::PunctualSorting
+	{
+		const Frustum * frustum{nullptr};
+		Vector< 3, float > viewPosition;
+		uint32_t readStateIndex{0};
+		/** @brief The rank of the next light the resolve can shade in the light set's walk. */
+		uint32_t order{0};
+		uint32_t invisible{0};
+		uint32_t distant{0};
+		/** @brief The distant lights which the resolve cannot shade. */
+		uint32_t distantForward{0};
+	};
+
+	struct DeferredLightResolve::PunctualPlacement
+	{
+		Vector< 3, float > position;
+		/** @brief 0 = unbounded. */
+		float radius{0.0F};
+		bool isSpot{false};
+	};
+
+	void
+	DeferredLightResolve::sortResolvableLight (const Scenes::Component::AbstractLightEmitter & light, const PunctualPlacement & placement, PunctualSorting & sorting) noexcept
+	{
+		const auto & drawDistance = light.publishedDrawDistance(sorting.readStateIndex);
+		const auto distance = (placement.position - sorting.viewPosition).length();
+		const auto order = sorting.order++;
+
+		if ( drawDistance.distance > 0.0F && distance >= drawDistance.distance )
+		{
+			m_invisibleLights.emplace_back(&light);
+
+			++sorting.distant;
+
+			return;
+		}
+
+		if ( placement.radius > 0.0F && !sorting.frustum->isSeeing(Space3D::Sphere< float >{placement.radius, placement.position}) )
+		{
+			m_invisibleLights.emplace_back(&light);
+
+			++sorting.invisible;
+
+			return;
+		}
+
+		const auto fadeStart = drawDistance.distance - drawDistance.fadeRange;
+
+		m_candidates.emplace_back(Candidate{
+			.light = &light,
+			.rank = placement.radius > 0.0F ? std::max(0.0F, distance - placement.radius) : distance,
+			.fade = drawDistance.fadeRange > 0.0F && distance > fadeStart ? (drawDistance.distance - distance) / drawDistance.fadeRange : 1.0F,
+			.order = order,
+			.isSpot = placement.isSpot
+		});
+	}
+
+	void
+	DeferredLightResolve::sortForwardLight (const Scenes::Component::AbstractLightEmitter & light, const PunctualPlacement & placement, PunctualSorting & sorting) noexcept
+	{
+		const auto & drawDistance = light.publishedDrawDistance(sorting.readStateIndex);
+
+		if ( drawDistance.distance > 0.0F && light.publishedEnabled(sorting.readStateIndex) && (placement.position - sorting.viewPosition).length() >= drawDistance.distance )
+		{
+			m_invisibleLights.emplace_back(&light);
+
+			++sorting.distantForward;
+		}
+	}
+
+	void
+	DeferredLightResolve::keepClosestCandidates () noexcept
+	{
+		if ( m_candidates.size() <= MaxLights )
+		{
+			return;
+		}
+
+		/* Ties by walk order: the same frame state always selects the same lights. */
+		const auto closerFirst = [] (const Candidate & lhs, const Candidate & rhs) noexcept {
+			return lhs.rank < rhs.rank || (!(rhs.rank < lhs.rank) && lhs.order < rhs.order);
+		};
+
+		const auto keptEnd = m_candidates.begin() + static_cast< std::ptrdiff_t >(MaxLights);
+
+		std::ranges::nth_element(m_candidates, keptEnd, closerFirst);
+
+		/* The others are DROPPED (owner, 2026-10-28): skipped like the invisible ones. They used to go to the forward passes, which
+		 * re-draw the geometry once per light — 4640 of them took 461 ms of a city's scene pass. */
+		for ( auto dropped = keptEnd; dropped != m_candidates.end(); ++dropped )
+		{
+			m_invisibleLights.emplace_back(dropped->light);
+		}
+
+		m_candidates.erase(keptEnd, m_candidates.end());
+
+		/* Back in walk order: a scene under the limit fills the buffer exactly as one without a limit. */
+		std::ranges::sort(m_candidates, {}, &Candidate::order);
+	}
+
+	void
+	DeferredLightResolve::answerSelectionRequest (size_t visibleCount) noexcept
+	{
+		/* Copied only when asked: a frame nobody asks about pays nothing. */
+		if ( !m_selectionRequested.exchange(false, std::memory_order_acq_rel) )
+		{
+			return;
+		}
+
+		const Base::MutexLock selectionLock{m_selectionAccess};
+
+		m_selection.frameSerial = m_renderer.renderedFrameSerial();
+		m_selection.visible = static_cast< uint32_t >(visibleCount);
+		m_selection.lights.clear();
+		m_selection.lights.reserve(m_candidates.size());
+
+		/* The names never change (NameableTrait). */
+		for ( const auto & candidate : m_candidates )
+		{
+			const auto & entity = candidate.light->parentEntity();
+
+			m_selection.lights.emplace_back(SelectedLight{
+				.entityName = entity.name(),
+				.componentName = candidate.light->name(),
+				.entityCreationNumber = entity.creationNumber(),
+				.linkOrdinal = candidate.light->linkOrdinal(),
+				.isSpot = candidate.isSpot
+			});
+		}
+	}
+
+	bool
+	DeferredLightResolve::selectPunctualLights (const Scenes::LightSet & lightSet, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, bool shadowMapsEnabled) noexcept
+	{
 		const auto & lightBuffer = *m_lightBuffers[m_renderer.currentFrameIndex() % m_lightBuffers.size()];
 		const auto & projectionBuffer = *m_projectionBuffers[m_renderer.currentFrameIndex() % m_projectionBuffers.size()];
 		auto * gpuData = lightBuffer.mapMemoryAs< DeferredLightData >();
@@ -1070,79 +1421,26 @@ void main()
 		const std::span< DeferredProjectionData > projections{projectionData, MaxLights};
 
 		const auto & viewMatrix = viewMatrices.viewMatrix(readStateIndex, false, 0);
-		/* The frame's view space → world space: a projected light's matrix is a WORLD one. */
-		const auto inverseViewMatrix = viewMatrix.inverse();
-		const auto & frustum = viewMatrices.frustum(readStateIndex, 0);
-		const auto & viewPosition = viewMatrices.position(readStateIndex);
+		const FrameTransforms transforms{.viewFromWorld = viewMatrix, .worldFromView = viewMatrix.inverse()};
+
+		PunctualSorting sorting{.frustum = &viewMatrices.frustum(readStateIndex, 0), .viewPosition = viewMatrices.position(readStateIndex), .readStateIndex = readStateIndex};
 
 		size_t visibleCount = 0;
-		uint32_t invisibleCount = 0;
 		/* The projection entries written this frame, for the memory ledger (one per projecting light). */
 		size_t projectionCount = 0;
-		uint32_t distantCount = 0;
-		uint32_t distantOtherCount = 0;
 
 		{
+			/* The light set holds the lights until the snapshot is written. */
 			const Base::MutexLock lock{lightSet.mutex()};
-
-			/* 1. Classify every eligible light from its published block, the frame's render state: DISTANT beyond its
-			 * draw distance (AbstractLightEmitter::setDrawDistance()), INVISIBLE when its reach misses the frustum (an
-			 * unbounded light never does), else a candidate ranked by its distance to the camera, minus its reach, and
-			 * faded over the last metres before its draw distance. Distant and invisible lights are skipped alike. */
-			uint32_t order = 0;
-
-			const auto classify = [&] (const Scenes::Component::AbstractLightEmitter & light, const Vector< 3, float > & position, float radius, bool isSpot) {
-				const auto & drawDistance = light.publishedDrawDistance(readStateIndex);
-				const auto distance = (position - viewPosition).length();
-
-				if ( drawDistance.distance > 0.0F && distance >= drawDistance.distance )
-				{
-					m_invisibleLights.emplace_back(&light);
-
-					++distantCount;
-				}
-				else if ( radius > 0.0F && !frustum.isSeeing(Space3D::Sphere< float >{radius, position}) )
-				{
-					m_invisibleLights.emplace_back(&light);
-
-					++invisibleCount;
-				}
-				else
-				{
-					const auto fadeStart = drawDistance.distance - drawDistance.fadeRange;
-
-					m_candidates.emplace_back(Candidate{
-						.light = &light,
-						.rank = radius > 0.0F ? std::max(0.0F, distance - radius) : distance,
-						.fade = drawDistance.fadeRange > 0.0F && distance > fadeStart ? (drawDistance.distance - distance) / drawDistance.fadeRange : 1.0F,
-						.order = order,
-						.isSpot = isSpot
-					});
-				}
-
-				++order;
-			};
-
-			/* A light the resolve cannot shade (shadowed, projected) still stops at its draw distance: its forward passes
-			 * are skipped beyond it, for every opaque batch, by the same set. */
-			const auto skipWhenDistant = [&] (const Scenes::Component::AbstractLightEmitter & light, const Vector< 3, float > & position) {
-				const auto & drawDistance = light.publishedDrawDistance(readStateIndex);
-
-				if ( drawDistance.distance > 0.0F && light.publishedEnabled(readStateIndex) && (position - viewPosition).length() >= drawDistance.distance )
-				{
-					m_invisibleLights.emplace_back(&light);
-
-					++distantOtherCount;
-				}
-			};
 
 			using Scenes::Component::PointLight;
 			using Scenes::Component::SpotLight;
 
+			/* 1. Every lamp is sorted from its published block, the frame's render state. */
 			for ( const auto & light : lightSet.pointLights() )
 			{
 				const auto & block = light->publishedBlock(readStateIndex);
-				const Vector< 3, float > position{block[PointLight::PositionOffset + 0], block[PointLight::PositionOffset + 1], block[PointLight::PositionOffset + 2]};
+				const PunctualPlacement placement{.position = {block[PointLight::PositionOffset + 0], block[PointLight::PositionOffset + 1], block[PointLight::PositionOffset + 2]}, .radius = block[PointLight::RadiusOffset], .isSpot = false};
 
 				/* A point light's projection is resolved when it is a STILL cubemap: an animated one is a frame of a cubemap
 				 * array, a table the resolve does not read (it keeps its forward passes). */
@@ -1150,81 +1448,35 @@ void main()
 
 				if ( Scenes::LightSet::isDeferredPunctualLight(*light, readStateIndex, shadowMapsEnabled, projectionResolved) )
 				{
-					classify(*light, position, block[PointLight::RadiusOffset], false);
+					this->sortResolvableLight(*light, placement, sorting);
 				}
 				else
 				{
-					skipWhenDistant(*light, position);
+					this->sortForwardLight(*light, placement, sorting);
 				}
 			}
 
 			for ( const auto & light : lightSet.spotLights() )
 			{
 				const auto & block = light->publishedBlock(readStateIndex);
-				const Vector< 3, float > position{block[SpotLight::PositionOffset + 0], block[SpotLight::PositionOffset + 1], block[SpotLight::PositionOffset + 2]};
+				const PunctualPlacement placement{.position = {block[SpotLight::PositionOffset + 0], block[SpotLight::PositionOffset + 1], block[SpotLight::PositionOffset + 2]}, .radius = block[SpotLight::RadiusOffset], .isSpot = true};
 
 				/* A spot's projection is a picture: always resolved. */
 				if ( Scenes::LightSet::isDeferredPunctualLight(*light, readStateIndex, shadowMapsEnabled, true) )
 				{
-					classify(*light, position, block[SpotLight::RadiusOffset], true);
+					this->sortResolvableLight(*light, placement, sorting);
 				}
 				else
 				{
-					skipWhenDistant(*light, position);
+					this->sortForwardLight(*light, placement, sorting);
 				}
 			}
 
 			visibleCount = m_candidates.size();
 
-			/* 2. Keep the MaxLights closest (ties by walk order: the same frame state always selects the same lights),
-			 * then put them back in walk order, so a scene under the limit fills the buffer exactly as before. The others
-			 * are DROPPED (owner, 2026-10-28): skipped like the invisible ones. They used to go to the forward passes,
-			 * which re-draw the geometry once per light — 4640 of them took 461 ms of a city's scene pass. */
-			if ( m_candidates.size() > MaxLights )
-			{
-				const auto closerFirst = [] (const Candidate & lhs, const Candidate & rhs) noexcept {
-					return lhs.rank < rhs.rank || (!(rhs.rank < lhs.rank) && lhs.order < rhs.order);
-				};
-
-				const auto keptEnd = m_candidates.begin() + static_cast< std::ptrdiff_t >(MaxLights);
-
-				std::ranges::nth_element(m_candidates, keptEnd, closerFirst);
-
-				for ( auto dropped = keptEnd; dropped != m_candidates.end(); ++dropped )
-				{
-					m_invisibleLights.emplace_back(dropped->light);
-				}
-
-				m_candidates.erase(keptEnd, m_candidates.end());
-
-				std::ranges::sort(m_candidates, {}, &Candidate::order);
-			}
-
-			/* The console's readout (requestSelection()), in the buffer order step 3 writes: copied only when asked, so a
-			 * frame nobody asks about pays nothing. The names never change (NameableTrait) and the light set holds the
-			 * lights for the whole prepare(). */
-			if ( m_selectionRequested.exchange(false, std::memory_order_acq_rel) )
-			{
-				const Base::MutexLock selectionLock{m_selectionAccess};
-
-				m_selection.frameSerial = m_renderer.renderedFrameSerial();
-				m_selection.visible = static_cast< uint32_t >(visibleCount);
-				m_selection.lights.clear();
-				m_selection.lights.reserve(m_candidates.size());
-
-				for ( const auto & candidate : m_candidates )
-				{
-					const auto & entity = candidate.light->parentEntity();
-
-					m_selection.lights.emplace_back(SelectedLight{
-						.entityName = entity.name(),
-						.componentName = candidate.light->name(),
-						.entityCreationNumber = entity.creationNumber(),
-						.linkOrdinal = candidate.light->linkOrdinal(),
-						.isSpot = candidate.isSpot
-					});
-				}
-			}
+			/* 2. The budget, then the console's readout, in the buffer order step 3 writes. */
+			this->keepClosestCandidates();
+			this->answerSelectionRequest(visibleCount);
 
 			/* 3. The snapshot and the buffer, in the SAME order; the snapshot is then sorted for the forward skip's
 			 * lookup (the buffer order is free, the lookup only asks "is this light in it"). At most MaxLights
@@ -1233,71 +1485,11 @@ void main()
 			{
 				const auto & block = candidate.light->publishedBlock(readStateIndex);
 				auto & entry = gpuData[m_lights.size()];
+				auto & projection = *std::next(projections.begin(), static_cast< std::ptrdiff_t >(m_lights.size()));
 
-				if ( candidate.isSpot )
+				if ( candidate.isSpot ? writeSpotLight(block, transforms, entry, projection) : writePointLight(block, transforms, entry, projection) )
 				{
-					writeCommonTerms< SpotLight::PositionOffset, SpotLight::ColorOffset, SpotLight::IntensityOffset, SpotLight::RadiusOffset >(block, viewMatrix, entry);
-
-					/* The direction is a vector: rotated, not translated, then normalised (the view matrix may carry a scale). */
-					const Vector< 4, float > worldDirection{block[SpotLight::DirectionOffset + 0], block[SpotLight::DirectionOffset + 1], block[SpotLight::DirectionOffset + 2], 0.0F};
-					const auto viewDirection4 = viewMatrix * worldDirection;
-					auto viewDirection = Vector< 3, float >{viewDirection4[X], viewDirection4[Y], viewDirection4[Z]};
-					viewDirection.normalize();
-
-					entry.directionType[0] = viewDirection[X];
-					entry.directionType[1] = viewDirection[Y];
-					entry.directionType[2] = viewDirection[Z];
-					entry.directionType[3] = 2.0F;
-					entry.cone[0] = block[SpotLight::InnerCosAngleOffset];
-					entry.cone[1] = block[SpotLight::OuterCosAngleOffset];
-					entry.cone[2] = NoProjection;
-					entry.cone[3] = 0.0F;
-
-					/* The colour projection, a picture: the very matrix, index and boost the forward light pass reads in
-					 * this published block, the matrix brought to the frame's view space. A texture not registered yet
-					 * (still loading) projects nothing, as in the forward pass. */
-					if ( std::bit_cast< uint32_t >(block[SpotLight::ColorProjectionIndexOffset]) != Scenes::Component::AbstractLightEmitter::NoColorProjectionTexture )
-					{
-						std::array< float, 16 > lightMatrixData{};
-						std::copy_n(std::next(block.cbegin(), SpotLight::LightMatrixOffset), lightMatrixData.size(), lightMatrixData.begin());
-
-						const auto viewToProjection = Matrix< 4, float >{lightMatrixData} * inverseViewMatrix;
-						auto & projection = *std::next(projections.begin(), static_cast< std::ptrdiff_t >(m_lights.size()));
-
-						std::copy_n(viewToProjection.data(), projection.viewToProjection.size(), projection.viewToProjection.begin());
-						projection.textureBoost = {block[SpotLight::ColorProjectionIndexOffset], block[SpotLight::ColorProjectionBoostOffset], 0.0F, 0.0F};
-
-						entry.cone[2] = PictureProjection;
-
-						++projectionCount;
-					}
-				}
-				else
-				{
-					writeCommonTerms< PointLight::PositionOffset, PointLight::ColorOffset, PointLight::IntensityOffset, PointLight::RadiusOffset >(block, viewMatrix, entry);
-
-					entry.directionType[0] = 0.0F;
-					entry.directionType[1] = 0.0F;
-					entry.directionType[2] = 0.0F;
-					entry.directionType[3] = 1.0F;
-					entry.cone[0] = 0.0F;
-					entry.cone[1] = 0.0F;
-					entry.cone[2] = NoProjection;
-					entry.cone[3] = 0.0F;
-
-					/* The colour projection, a still cubemap sampled along the light → pixel direction in WORLD space: the
-					 * inverse view brings the view-space direction back (an animated cubemap was refused above). */
-					if ( std::bit_cast< uint32_t >(block[PointLight::ColorProjectionIndexOffset]) != Scenes::Component::AbstractLightEmitter::NoColorProjectionTexture )
-					{
-						auto & projection = *std::next(projections.begin(), static_cast< std::ptrdiff_t >(m_lights.size()));
-
-						std::copy_n(inverseViewMatrix.data(), projection.viewToProjection.size(), projection.viewToProjection.begin());
-						projection.textureBoost = {block[PointLight::ColorProjectionIndexOffset], block[PointLight::ColorProjectionBoostOffset], 0.0F, 0.0F};
-
-						entry.cone[2] = CubemapProjection;
-
-						++projectionCount;
-					}
+					++projectionCount;
 				}
 
 				/* The fade before the draw distance (1 elsewhere). */
@@ -1311,9 +1503,9 @@ void main()
 
 		const auto droppedCount = static_cast< uint32_t >(visibleCount - m_lights.size());
 
-		m_statisticEligible.store(static_cast< uint32_t >(visibleCount) + invisibleCount + distantCount, std::memory_order_relaxed);
-		m_statisticInvisible.store(invisibleCount, std::memory_order_relaxed);
-		m_statisticDistant.store(distantCount + distantOtherCount, std::memory_order_relaxed);
+		m_statisticEligible.store(static_cast< uint32_t >(visibleCount) + sorting.invisible + sorting.distant, std::memory_order_relaxed);
+		m_statisticInvisible.store(sorting.invisible, std::memory_order_relaxed);
+		m_statisticDistant.store(sorting.distant + sorting.distantForward, std::memory_order_relaxed);
 		m_statisticResolved.store(static_cast< uint32_t >(m_lights.size()), std::memory_order_relaxed);
 		m_statisticDropped.store(droppedCount, std::memory_order_relaxed);
 
@@ -1331,21 +1523,6 @@ void main()
 		projectionBuffer.noteHostWritten(static_cast< VkDeviceSize >(projectionCount * sizeof(DeferredProjectionData)));
 		lightBuffer.noteHostWritten(static_cast< VkDeviceSize >(m_lights.size() * sizeof(DeferredLightData)));
 
-		if ( m_lights.empty() )
-		{
-			return false;
-		}
-
-		/* The pipeline only for a frame that has something to resolve (a scene without lamp never compiles it). */
-		if ( (m_pipeline == nullptr || m_targetColorView.lock() != sceneTarget.colorImageView()) && !this->createTargetResources(sceneTarget) )
-		{
-			m_lights.clear();
-
-			return false;
-		}
-
-		std::ranges::sort(m_lights);
-
 		return true;
 	}
 
@@ -1353,20 +1530,17 @@ void main()
 	DeferredLightResolve::record (const CommandBuffer & commandBuffer, const SceneRenderTarget & sceneTarget, uint32_t readStateIndex, const ViewMatricesInterface & viewMatrices, const SmokeShadow & smokeShadow) noexcept
 	{
 		/* prepare() made every resource for this target; a mismatch here is a call-order defect. */
-		if ( m_lights.empty() || m_pipeline == nullptr || m_targetColorView.lock() != sceneTarget.colorImageView() )
+		if ( (m_lights.empty() && m_directionalLights.empty()) || m_renderPass == nullptr || m_targetColorView.lock() != sceneTarget.colorImageView() )
 		{
 			return false;
 		}
+
+		const bool hasPunctualLights = !m_lights.empty() && m_pipeline != nullptr && m_cullPipeline != nullptr && !m_tileMaskBuffers.empty();
 
 		const auto & normalsImage = *sceneTarget.normalsImage();
 		const auto & materialPropertiesImage = *sceneTarget.materialPropertiesImage();
 		const auto & albedoImage = *sceneTarget.albedoImage();
 		const auto & depthImage = *sceneTarget.depthStencilImage();
-
-		if ( m_cullPipeline == nullptr || m_tileMaskBuffers.empty() )
-		{
-			return false;
-		}
 
 		/* The bindless table the resolve's shader reads: prepare() checked it for this frame. */
 		const auto * bindlessSet = m_renderer.bindlessTextureManager().descriptorSet();
@@ -1378,10 +1552,14 @@ void main()
 
 		const auto frameSlot = m_renderer.currentFrameIndex();
 		const auto & descriptorSet = *m_descriptorSets[frameSlot % m_descriptorSets.size()];
-		const auto & tileMaskBuffer = *m_tileMaskBuffers[frameSlot % m_tileMaskBuffers.size()];
-		const auto maskBytes = static_cast< uint32_t >(static_cast< VkDeviceSize >(m_tileCountX) * m_tileCountY * LightWordCount * sizeof(uint32_t));
 
-		static_cast< void >(descriptorSet.writeStorageBuffer(5, tileMaskBuffer.getDescriptorInfo(0, maskBytes)));
+		if ( hasPunctualLights )
+		{
+			const auto & tileMaskBuffer = *m_tileMaskBuffers[frameSlot % m_tileMaskBuffers.size()];
+			const auto maskBytes = static_cast< uint32_t >(static_cast< VkDeviceSize >(m_tileCountX) * m_tileCountY * LightWordCount * sizeof(uint32_t));
+
+			static_cast< void >(descriptorSet.writeStorageBuffer(5, tileMaskBuffer.getDescriptorInfo(0, maskBytes)));
+		}
 
 		static_cast< void >(descriptorSet.writeCombinedImageSampler(0, *sceneTarget.normalsImageView(), *m_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
 		static_cast< void >(descriptorSet.writeCombinedImageSampler(1, *sceneTarget.materialPropertiesImageView(), *m_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
@@ -1414,31 +1592,33 @@ void main()
 		pushConstants.smokeCasters = smokeShadow.casters;
 		pushConstants.smokeSlots = smokeShadow.densitySlot | (smokeShadow.boxesSlot << 16U);
 
-		/* The tile culling: one workgroup per tile; then its masks to the resolve's fragment reads. The previous frame
-		 * that used this slot's masks was fenced before recording. */
-		commandBuffer.bind(*m_cullPipeline);
-		commandBuffer.bind(descriptorSet, *m_pipelineLayout, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
-		vkCmdPushConstants(commandBuffer.handle(), m_pipelineLayout->handle(), VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants), &pushConstants);
-		commandBuffer.dispatch(m_tileCountX, m_tileCountY, 1);
-
+		if ( hasPunctualLights )
 		{
-			const std::array< VkMemoryBarrier, 1 > maskBarrier{
-				VkMemoryBarrier{
-					.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-					.pNext = nullptr,
-					.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-					.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
-				}
-			};
+			/* The tile culling: one workgroup per tile; then its masks to the resolve's fragment reads. The previous frame
+			 * that used this slot's masks was fenced before recording. */
+			commandBuffer.bind(*m_cullPipeline);
+			commandBuffer.bind(descriptorSet, *m_pipelineLayout, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
+			vkCmdPushConstants(commandBuffer.handle(), m_pipelineLayout->handle(), VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants), &pushConstants);
+			commandBuffer.dispatch(m_tileCountX, m_tileCountY, 1);
 
-			commandBuffer.pipelineBarrier(maskBarrier, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+			{
+				const std::array< VkMemoryBarrier, 1 > maskBarrier{
+					VkMemoryBarrier{
+						.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+						.pNext = nullptr,
+						.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+						.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
+					}
+				};
+
+				commandBuffer.pipelineBarrier(maskBarrier, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+			}
 		}
 
-		const std::array< VkClearValue, 1 > clearValues{};
+		/* Every attachment is loaded: the values are not read, but one is owed per attachment. */
+		const std::array< VkClearValue, 2 > clearValues{};
 
-		commandBuffer.beginRenderPass(*m_framebuffer, sceneTarget.renderArea(), std::span< const VkClearValue >{clearValues.data(), clearValues.size()}, VK_SUBPASS_CONTENTS_INLINE);
-
-		commandBuffer.bind(*m_pipeline);
+		commandBuffer.beginRenderPass(*m_framebuffer, sceneTarget.renderArea(), std::span< const VkClearValue >{clearValues.data(), m_hasReactiveAttachment ? size_t{2} : size_t{1}}, VK_SUBPASS_CONTENTS_INLINE);
 
 		const VkViewport viewport{
 			.x = 0.0F,
@@ -1453,12 +1633,16 @@ void main()
 		const VkRect2D scissor = sceneTarget.renderArea();
 		vkCmdSetScissor(commandBuffer.handle(), 0, 1, &scissor);
 
-		vkCmdPushConstants(commandBuffer.handle(), m_pipelineLayout->handle(), VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants), &pushConstants);
+		if ( hasPunctualLights )
+		{
+			commandBuffer.bind(*m_pipeline);
+			vkCmdPushConstants(commandBuffer.handle(), m_pipelineLayout->handle(), VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants), &pushConstants);
+			commandBuffer.bind(descriptorSet, *m_pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, 0);
+			commandBuffer.bind(*bindlessSet, *m_pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, 1);
+			commandBuffer.draw(3, 1);
+		}
 
-		commandBuffer.bind(descriptorSet, *m_pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, 0);
-		commandBuffer.bind(*bindlessSet, *m_pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, 1);
-
-		commandBuffer.draw(3, 1);
+		this->recordDirectionalLights(commandBuffer, descriptorSet, *bindlessSet, sceneTarget, viewMatrices, smokeShadow);
 
 		commandBuffer.endRenderPass();
 
@@ -1495,7 +1679,13 @@ void main()
 		m_lights.clear();
 		m_invisibleLights.clear();
 		m_candidates.clear();
+		m_directionalCandidates.clear();
+		m_directionalLights.clear();
+		m_directionalGeometry.reset();
 		m_pipeline.reset();
+		m_directionalPipelines = {};
+		m_directionalPipelineFailures.fill(false);
+		m_directionalPipelineLayout.reset();
 		m_framebuffer.reset();
 		m_renderPass.reset();
 		m_targetColorView.reset();

@@ -947,6 +947,19 @@ namespace EmEn::Graphics
 					"Deferred punctual lights OFF from the next frame: every point and spot light is drawn by forward passes.");
 			}, Console::CommandHint::Idempotent);
 
+		this->bindCommand("setDeferredDirectionalLights", "Switches the deferred resolve of the directional lights (the sun, its shadow maps included) on or off (DeferredLightResolve; the settings key Core/Graphics/DeferredDirectionalLights/Enabled at launch). Off, each one gets its forward pass per batch again — the A/B of the two paths, same frame, same pose.",
+			{
+				{"enabled", "1 (true) shades them once per pixel (the default), 0 (false) restores the forward passes."}
+			},
+			[this] (bool enabled) {
+				/* Read by the render thread at its next frame: the snapshot is taken per frame. */
+				this->enableDeferredDirectionalLights(enabled);
+
+				return Console::CommandResult::success(enabled ?
+					"Deferred directional lights ON from the next frame (getDeferredLightStatistics() counts them, the GPU profiler shows the 'DeferredLights' scope)." :
+					"Deferred directional lights OFF from the next frame: every directional light is drawn by forward passes.");
+			}, Console::CommandHint::Idempotent);
+
 		this->bindCommand("setShadowMapsEnabled", "Switches the shadow maps of every light on or off, for this run: the setting Core/Graphics/ShadowMapping/Enabled gives the value at launch and is not written. Off, no shadow map is rendered nor sampled, and every light lights without shadow (the ray-traced shadows are not concerned).",
 			{
 				{"enabled", "1 (true) renders and samples the shadow maps, 0 (false) lights without them."}
@@ -973,7 +986,7 @@ namespace EmEn::Graphics
 					"Renders to textures OFF from the next frame: each render target keeps its last picture.");
 			}, Console::CommandHint::Idempotent);
 
-		this->bindCommand("getDeferredLightStatistics", "Returns what the last frame did with the unshadowed, unprojected point and spot lights (DeferredLightResolve): how many were eligible, how many missed the camera frustum and how many were beyond their draw distance (both drawn by nobody), how many the resolve shaded (at most DeferredLightResolve::MaxLights = 1024, the closest to the camera, tile-culled), and how many visible ones beyond that budget were dropped (the farthest, drawn by nobody).", [this] () {
+		this->bindCommand("getDeferredLightStatistics", "Returns what the last frame did with the unshadowed, unprojected point and spot lights (DeferredLightResolve): how many were eligible, how many missed the camera frustum and how many were beyond their draw distance (both drawn by nobody), how many the resolve shaded (at most DeferredLightResolve::MaxLights = 1024, the closest to the camera, tile-culled), and how many visible ones beyond that budget were dropped (the farthest, drawn by nobody). Then the directional lights it shaded.", [this] () {
 			const auto statistics = m_deferredLightResolve.statistics();
 
 			std::stringstream message;
@@ -983,7 +996,9 @@ namespace EmEn::Graphics
 				statistics.distant << " beyond their draw distance, " <<
 				statistics.resolved << " resolved (max " << DeferredLightResolve::MaxLights << "), " <<
 				statistics.dropped << " dropped beyond the budget." <<
-				( m_deferredPunctualLightsEnabled.load(std::memory_order_relaxed) ? "" : " The resolve is switched OFF: these counts are from before." );
+				( m_deferredPunctualLightsEnabled.load(std::memory_order_relaxed) ? "" : " Their resolve is switched OFF: these counts are from before." ) <<
+				" Directional lights: " << statistics.directional << " resolved" <<
+				( m_deferredDirectionalLightsEnabled.load(std::memory_order_relaxed) ? "." : ", their resolve is switched OFF." );
 
 			return Console::CommandResult::success(message.str());
 		});

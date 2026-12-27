@@ -27,12 +27,14 @@
 #pragma once
 
 /* STL inclusions. */
-#include <cstdint>
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
 /* Local inclusions for usages. */
+#include "Declaration/Function.hpp"
 #include "Declaration/UniformBlock.hpp"
 #include "ExactKey.hpp"
 #include "Graphics/Types.hpp"
@@ -54,6 +56,17 @@ namespace EmEn::Saphir
 
 namespace EmEn::Saphir
 {
+	/** @brief The shadow map a deferred directional light pass reads (LightGenerator::deferredDirectionalFragmentShader()). */
+	enum class DeferredDirectionalShadow : std::uint8_t
+	{
+		/** @brief None: the light casts no shadow, or the shadow maps are off. */
+		None,
+		/** @brief One map around the scene (a light with a coverage). */
+		Classic,
+		/** @brief The cascades around the camera. */
+		Cascades
+	};
+
 	/**
 	 * @brief PCF (Percentage-Closer Filtering) method for shadow mapping.
 	 */
@@ -166,12 +179,29 @@ namespace EmEn::Saphir
 				key.add(m_PCFSample);
 				key.add(m_normalOffsetScale);
 				key.add(m_cascadeBlendRatio);
+				key.add(m_receivesShadows);
 			}
 
 			/** @brief The GLSL float the sea term leaves for the reactive mask: how far a temporal pass should give up its
 			 * history at this fragment, where the sea's caustics move the light (0 to 0.49: a GRADED value, under the mark
 			 * that throws a history away). Declared only by a pass that generates the sea term (declaresSeaReactive()). */
 			static constexpr auto SeaReactiveVariable{"seaReactive"};
+
+			/**
+			 * @brief Returns the GLSL of the fullscreen pass which shades ONE directional light from the G-buffer
+			 * (Graphics::DeferredLightResolve): every pixel which carries the deferred directional lighting bit, once, where the
+			 * forward passes shade every surface drawn.
+			 * @note The same terms as the forward pass, from the same functions: the shadow map and its filter, the clouds, the sea, the
+			 * smoke, the base lobe. Set 0 is the G-buffer (Graphics::DeferredGeometryGLSL), set 1 the light's own (Scenes::LightSet:
+			 * the block, the shadow map), set 2 the bindless textures. The colour output is ADDED to the scene, the second one,
+			 * the reactive mask, is a maximum.
+			 * @param settings A reference to the settings: the filter of the shadow maps.
+			 * @param shadow The shadow map the light reads.
+			 * @param writesReactive Whether the pass has the reactive mask as its second attachment.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			static std::string deferredDirectionalFragmentShader (Settings & settings, DeferredDirectionalShadow shadow, bool writesReactive) noexcept;
 
 			/**
 			 * @brief Returns whether the fragment code of this pass declares SeaReactiveVariable: the pass of a
@@ -381,6 +411,18 @@ namespace EmEn::Saphir
 			declareDeferredLightingCondition (const std::string & condition) noexcept
 			{
 				m_deferredLightingCondition = condition;
+			}
+
+			/**
+			 * @brief Declares whether the instance drawn receives the shadows (RenderableInstance::Abstract::isShadowReceivingEnabled()).
+			 * @note Packed into the material-properties G-buffer G channel, low nibble (the shadow response): the contact shadows and
+			 * the deferred directional lights read it, where a forward light pass is chosen without its shadow map. Default true.
+			 * @param state The state.
+			 */
+			void
+			declareShadowReceiving (bool state) noexcept
+			{
+				m_receivesShadows = state;
 			}
 
 			/**
@@ -1109,6 +1151,78 @@ namespace EmEn::Saphir
 			 */
 			static void declareIridescenceFunctions (FragmentShader & fragmentShader) noexcept;
 
+			/** @brief The GLSL expressions the shadow of the smoke is made of (smokeShadowCode()). */
+			struct SmokeShadowTerms
+			{
+				/** @brief A uvec3 or more: the bits of the explosions, then the slots of the density and of the boxes. */
+				std::string smoke;
+				/** @brief The view's pre-exposure. */
+				std::string preExposure;
+				/** @brief The float variable which is dimmed. */
+				std::string lightFactor;
+				/** @brief The intensity of the light. */
+				std::string intensity;
+				/** @brief The surface, a vec3 in world space. */
+				std::string position;
+				/** @brief From the surface to the light, a vec3 in world space. */
+				std::string toLight;
+			};
+
+			/**
+			 * @brief Returns the functions of the base lobe (emFresnelSchlick, emDistributionGGX, emGeometrySchlickGGX,
+			 * emGeometrySmith), in the order they call each other.
+			 * @return std::array< Declaration::Function, 4 >
+			 */
+			[[nodiscard]]
+			static std::array< Declaration::Function, 4 > baseLobeFunctions () noexcept;
+
+			/**
+			 * @brief Returns the statements which dim the float `cloudShadow` by the clouds between the surface and a directional light.
+			 * @param position The surface, a GLSL vec3 expression in world space, read several times.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			static std::string cloudShadowCode (const std::string & position) noexcept;
+
+			/**
+			 * @brief Returns the functions seaLightCode() calls (Graphics::SeaCausticsGLSL).
+			 * @return std::array< Declaration::Function, 2 >
+			 */
+			[[nodiscard]]
+			static std::array< Declaration::Function, 2 > seaCausticsFunctions () noexcept;
+
+			/**
+			 * @brief Returns the statements which set the vec3 `seaLight` to what the sea lets through of a directional light, and the
+			 * float SeaReactiveVariable to the weight of its caustics.
+			 * @param position The surface, a GLSL vec3 expression in world space, read several times.
+			 * @param footprint How far the next pixels stand on the surface, along x and z: a GLSL vec2 expression, read once.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			static std::string seaLightCode (const std::string & position, const std::string & footprint) noexcept;
+
+			/**
+			 * @brief Returns the function smokeShadowCode() calls (Graphics/Effects/Shared/SmokeShadowGLSL.hpp).
+			 * @return Declaration::Function
+			 */
+			[[nodiscard]]
+			static Declaration::Function smokeShadowFunction () noexcept;
+
+			/**
+			 * @brief Returns the statements which dim a light by the smoke of the explosions.
+			 * @param terms A reference to the GLSL expressions it is made of.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			static std::string smokeShadowCode (const SmokeShadowTerms & terms) noexcept;
+
+			/**
+			 * @brief Returns the function generateCSMShadowMapCode() calls (emCSMSampleCascade): the filtered look-up in ONE cascade.
+			 * @return Declaration::Function
+			 */
+			[[nodiscard]]
+			Declaration::Function cascadeSampleFunction () const noexcept;
+
 			/**
 			 * @brief Generate the vertex shader code to fetch data from a shadow map.
 			 * @param generator A reference to the shader generator.
@@ -1251,10 +1365,14 @@ namespace EmEn::Saphir
 			 * @param cascadeMatrices The GLSL expression naming the array of cascade view-projection matrices.
 			 * @param splitDistances The GLSL expression naming the array of cascade split distances (view-space depths).
 			 * @param cascadeCount The GLSL expression for the number of active cascades.
-			 * @return std::string The generated GLSL code declaring and computing `shadowFactor`.
+			 * @param shadowBias The GLSL expression of the light's shadow bias, in metres.
+			 * @param normalWorldSpace The GLSL expression of the surface's normal in world space (vec3), read when the normal offset is on.
+			 * @param lightDirectionWorldSpace The GLSL expression of the direction the light travels in world space (vec3), read with it.
+			 * @return std::string The generated GLSL code declaring and computing `shadowFactor`. The shader must declare
+			 * cascadeSampleFunction().
 			 */
 			[[nodiscard]]
-			std::string generateCSMShadowMapCode (const std::string & shadowMapArray, const std::string & fragmentPositionWorldSpace, const std::string & fragmentPositionViewSpace, const std::string & cascadeMatrices, const std::string & splitDistances, const std::string & cascadeCount, const std::string & shadowBias, const std::string & normalWorldSpace, const std::string & lightDirectionWorldSpace, FragmentShader & fragmentShader) const noexcept;
+			std::string generateCSMShadowMapCode (const std::string & shadowMapArray, const std::string & fragmentPositionWorldSpace, const std::string & fragmentPositionViewSpace, const std::string & cascadeMatrices, const std::string & splitDistances, const std::string & cascadeCount, const std::string & shadowBias, const std::string & normalWorldSpace, const std::string & lightDirectionWorldSpace) const noexcept;
 
 			/**
 			 * @brief Returns the variable responsible for the light position in world space.
@@ -1448,12 +1566,13 @@ namespace EmEn::Saphir
 			/* Reflectivity map variable (per-pixel reflectivity for G-buffer). */
 			std::string m_surfaceReflectivityMap;
 			/**
-			 * @note No declareXxx() setter currently exposes this flag: it is always its default
-			 * (true) for every LightGenerator instance. Kept as a member (rather than a hard-coded
-			 * constant) because all five shadow-map code generators branch on it to decide whether a
-			 * fully-shadowed fragment is discarded, but nothing in the public API can turn it off yet.
+			 * @note Whether the five shadow-map code generators discard a fully-shadowed fragment themselves. True for every
+			 * pass which draws the objects; deferredDirectionalFragmentShader() turns it off, it discards after the surface's
+			 * shadow response.
 			 */
 			bool m_discardUnlitFragment{true};
+			/** @brief Whether the instance drawn receives the shadows (declareShadowReceiving()). */
+			bool m_receivesShadows{true};
 			bool m_useNormalMapping{false};
 			bool m_useOpacity{false};
 			bool m_useReflection{false};

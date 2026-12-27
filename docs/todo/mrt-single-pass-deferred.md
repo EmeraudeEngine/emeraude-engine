@@ -94,7 +94,7 @@ for shadowed / projected lights and for translucent lists.
    forward passes for every light (rendering strictly unchanged). Sponza's 37 materials carry no
    material extension: all 35 opaque ones are eligible (the ivy is OPAQUE).
 2. **Lights**: point + spot without shadow nor colour projection first; line lights next. The sun
-   stays forward (its shadow) — moving it is the following step toward one geometry pass.
+   stayed forward (its shadow) until 2026-12-27.
 3. **Roughness: the G-buffer's SAA-widened value** (`normals.a`), the one SSR/RTR already read —
    no new channel; accepted difference against the raw forward value on smooth curved surfaces.
 4. **Per-pixel light loop first** (distance² early-out), measured; tiled compute culling
@@ -126,11 +126,11 @@ since 2026-11-22; before, no projection at all), no active shadow; the resolve a
 What remains, in order:
 
 - [ ] Line lights (LTC) in the resolve (the LTC tables as one more binding).
-- [ ] The SUN (directional, CSM shadow) in the resolve: the step that brings an eligible batch to ONE
-      geometry pass (ambient only) — the item's title. Sponza's `ScenePass` at 0 lamps is 8.9 ms for
-      2 passes per batch. It has a CPU share too: the two passes of a batch alternate their pipelines and bind every
-      descriptor set again, 3100 batches twice on `terrain`, where the driver takes a quarter of the rendering thread
-      (run `2026-12-25-rtx-3070-ti-terrain-render-and-logic-threads`).
+- The SUN: DONE 2026-12-27 on Linux (`docs/subsystems/graphics/56-deferred-directional-lights.md`): an eligible opaque batch has ONE geometry pass. Images per second,
+  RTX 3070 Ti, 1280×720: `sponza` 51.7 → 58.4, `terrain` 51.8 → 58.7, `city` 71.9 → 78.5, `citadel` 94.9 → 99.4.
+- [ ] The same on macOS (tile-based GPU: the scene pass is now cut in every sunlit scene) and on Windows.
+- [ ] The IMPOSTERS' sun. They read two values the G-buffer does not hold (the agreement of their normals, the relief of their card) and keep
+      their forward pass until it does: owner's choice of where these values go.
 - [ ] Shadowed / projected point and spot lights in the resolve (shadow maps sampled per light).
 - Tiled light culling: DONE 2026-10-06 (`labyrinth`'s 548 lamps needed it; `MaxLights` 1024, one bit per light per
   tile, bit-identical to the per-pixel loop) — reference doc § Tiled culling.

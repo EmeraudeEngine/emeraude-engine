@@ -107,6 +107,7 @@
 #include "Scenes/RenderBatch.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SceneMetaData.hpp"
+#include "Scenes/SkippedLights.hpp"
 #include "Scenes/StaticEntity.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
@@ -142,6 +143,206 @@ namespace EmEn::Scenes
 
 	namespace
 	{
+		/** @brief The lights of one kind a drawing walks: those which are left, and the part of them the deferred resolve does not shade. */
+		template< typename light_t >
+		struct LightSelection final
+		{
+			using List = std::vector< std::shared_ptr< light_t > >;
+
+			List lights;
+			List forwardOnly;
+
+			/**
+			 * @brief Returns the lights whose forward pass a batch draws.
+			 * @param isDeferred Whether the resolve shades the lights of this kind for the batch.
+			 * @return const List &
+			 */
+			[[nodiscard]]
+			const List &
+			forBatch (bool isDeferred) const noexcept
+			{
+				return isDeferred ? forwardOnly : lights;
+			}
+		};
+
+		/**
+		 * @brief Copies the lights which are on.
+		 * @note Only the ENABLED lights are copied: a switched-off light draws nothing, and the batches no longer walk it (owner,
+		 * 2026-10-28: 5800 street lamps, out by day, were walked by every batch — 14 million tests a frame, the render thread at 100 %).
+		 * @tparam set_t The set of the light set.
+		 * @tparam light_t The type of the lights.
+		 * @param source The lights of the scene.
+		 * @param readStateIndex The render state slot the frame draws.
+		 * @param destination The copy.
+		 */
+		template< typename set_t, typename light_t >
+		void
+		copyEnabledLights (const set_t & source, uint32_t readStateIndex, std::vector< std::shared_ptr< light_t > > & destination) noexcept
+		{
+			destination.reserve(source.size());
+
+			for ( const auto & light : source )
+			{
+				/* The frame's state, not the live flag (AbstractLightEmitter::publishedEnabled()). */
+				if ( light->publishedEnabled(readStateIndex) )
+				{
+					destination.emplace_back(light);
+				}
+			}
+		}
+
+		/**
+		 * @brief Decides the skips of a kind of light ONCE per drawing, instead of two binary searches per light per batch: a light whose
+		 * reach misses the target's frustum lights no visible pixel, whatever the material (SkippedLights::invisible), and the lights of the
+		 * resolve are skipped by the batches whose material publishes the matching bit of the G-buffer.
+		 * @tparam light_t The type of the lights.
+		 * @param skippedLights What the target's resolve chose.
+		 * @param selection The lights of this kind.
+		 * @param deferredLights Those the resolve shades.
+		 */
+		template< typename light_t >
+		void
+		skipLights (const SkippedLights & skippedLights, LightSelection< light_t > & selection, SkippedLights::List deferredLights) noexcept
+		{
+			std::erase_if(selection.lights, [&skippedLights] (const auto & light) {
+				return std::ranges::binary_search(skippedLights.invisible, static_cast< const Component::AbstractLightEmitter * >(light.get()));
+			});
+
+			/* No resolve this call (a translucent list, a frame without one): no batch reads the second list. */
+			if ( deferredLights.empty() )
+			{
+				return;
+			}
+
+			selection.forwardOnly.reserve(selection.lights.size());
+
+			for ( const auto & light : selection.lights )
+			{
+				if ( !std::ranges::binary_search(deferredLights, static_cast< const Component::AbstractLightEmitter * >(light.get())) )
+				{
+					selection.forwardOnly.emplace_back(light);
+				}
+			}
+		}
+
+		/** @brief What the light passes of a batch ask, read once per batch. */
+		struct LitBatch final
+		{
+			/** @brief The instance's world bounding sphere. Lights are tested against the whole instance VOLUME, not just its center point: a
+			 * large instance (e.g. a ground) must be lit by any light whose range overlaps it. */
+			Space3D::Sphere< float > worldSphere;
+			/** @brief Whether a light out of reach is left out. */
+			bool testsReach{false};
+			/** @brief Whether the resolve shades its unshadowed point and spot lights (Material::Interface::deferredLightingEligible()). */
+			bool punctualLightsDeferred{false};
+			/** @brief Whether the resolve shades its directional lights, shadows included
+			 * (Material::Interface::deferredDirectionalLightingEligible()). */
+			bool directionalLightsDeferred{false};
+		};
+
+		/**
+		 * @brief Reads what the light passes of a batch ask.
+		 * @param renderBatch A reference to the batch.
+		 * @param skippedLights What the target's resolve chose.
+		 * @return LitBatch
+		 */
+		[[nodiscard]]
+		LitBatch
+		describeLitBatch (const RenderBatch & renderBatch, const SkippedLights & skippedLights) noexcept
+		{
+			const auto & instance = renderBatch.renderableInstance();
+			const auto * renderable = instance.renderable();
+
+			LitBatch litBatch;
+
+			if ( const auto * coordinates = renderBatch.worldCoordinates(); coordinates != nullptr )
+			{
+				const auto & localSphere = renderable->visibleBoundingSphere();
+				const auto & scale = coordinates->scalingFactor();
+
+				litBatch.worldSphere = Space3D::Sphere< float >{localSphere.radius() * std::max({scale[0], scale[1], scale[2]}), coordinates->position()};
+				litBatch.testsReach = instance.isLightDistanceCheckEnabled();
+			}
+
+			if ( skippedLights.deferredPunctual.empty() && skippedLights.deferredDirectional.empty() )
+			{
+				return litBatch;
+			}
+
+			if ( const auto * material = renderable->material(renderBatch.subGeometryIndex()); material != nullptr )
+			{
+				litBatch.punctualLightsDeferred = !skippedLights.deferredPunctual.empty() && material->deferredLightingEligible();
+				litBatch.directionalLightsDeferred = !skippedLights.deferredDirectional.empty() && material->deferredDirectionalLightingEligible();
+			}
+
+			return litBatch;
+		}
+
+		/** @brief The passes of a kind of light, by what the light carries. */
+		struct LightPasses final
+		{
+			RenderPassType plain;
+			RenderPassType shadowMap;
+			RenderPassType colorMap;
+			RenderPassType full;
+		};
+
+		constexpr LightPasses ClassicDirectionalPasses{
+			.plain = RenderPassType::DirectionalLightPass,
+			.shadowMap = RenderPassType::DirectionalLightPassShadowMap,
+			.colorMap = RenderPassType::DirectionalLightPassColorMap,
+			.full = RenderPassType::DirectionalLightPassFull
+		};
+
+		/** @note A cascaded light never projects its colour, its shadow drawn or not. The two are mutually exclusive by contract
+		 * (docs/shadow-mapping.md): the projection is addressed by the one light-space matrix of the classic shadow map, and a cascaded light has
+		 * none (no coverage), so the pass with the shadow and the pass without it must agree. */
+		constexpr LightPasses CascadedDirectionalPasses{
+			.plain = RenderPassType::DirectionalLightPass,
+			.shadowMap = RenderPassType::DirectionalLightPassCSM,
+			.colorMap = RenderPassType::DirectionalLightPass,
+			.full = RenderPassType::DirectionalLightPassCSM
+		};
+
+		constexpr LightPasses PointPasses{
+			.plain = RenderPassType::PointLightPass,
+			.shadowMap = RenderPassType::PointLightPassShadowMap,
+			.colorMap = RenderPassType::PointLightPassColorMap,
+			.full = RenderPassType::PointLightPassFull
+		};
+
+		constexpr LightPasses SpotPasses{
+			.plain = RenderPassType::SpotLightPass,
+			.shadowMap = RenderPassType::SpotLightPassShadowMap,
+			.colorMap = RenderPassType::SpotLightPassColorMap,
+			.full = RenderPassType::SpotLightPassFull
+		};
+
+		/**
+		 * @brief Returns the pass which draws a light on an instance.
+		 * @tparam light_t The type of the light.
+		 * @param shadowMapsEnabled The renderer's global shadow switch.
+		 * @param passes The passes of this kind of light.
+		 * @param light A reference to the light.
+		 * @param readStateIndex The render state slot the frame draws.
+		 * @param instance A reference to the instance.
+		 * @return RenderPassType With the shadow map when the light casts, has one, and the instance receives the shadows.
+		 */
+		template< typename light_t >
+		[[nodiscard]]
+		RenderPassType
+		lightPassType (bool shadowMapsEnabled, const LightPasses & passes, const light_t & light, uint32_t readStateIndex, const RenderableInstance::Abstract & instance) noexcept
+		{
+			const bool useColorProjection = light.publishedColorProjection(readStateIndex);
+
+			if ( shadowMapsEnabled && light.isShadowCastingEnabled() && light.hasShadowDescriptorSet() && instance.isShadowReceivingEnabled() )
+			{
+				return useColorProjection ? passes.full : passes.shadowMap;
+			}
+
+			return useColorProjection ? passes.colorMap : passes.plain;
+		}
+
 		/** @brief The size (radius / distance) from which an object is the foreground: the eye keeps it through a motion and
 		 * catches its model changing when the camera stops, so a motion changes nothing for it (owner, 2026-12-25). */
 		constexpr auto ForegroundScreenSize{0.28F};
@@ -1412,7 +1613,7 @@ namespace EmEn::Scenes
 	}
 
 	void
-	Scene::renderOpaque (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, std::span< const Component::AbstractLightEmitter * const > deferredLights, std::span< const Component::AbstractLightEmitter * const > invisibleLights) noexcept
+	Scene::renderOpaque (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights) noexcept
 	{
 		if ( !m_renderLists[Opaque].empty() )
 		{
@@ -1439,12 +1640,12 @@ namespace EmEn::Scenes
 
 		if ( m_lightSet.isEnabled() && !m_renderLists[OpaqueLighted].empty() )
 		{
-			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, m_renderLists[OpaqueLighted], m_preparedBindlessManager, m_preparedInstanceTransformsDS, deferredLights, invisibleLights);
+			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, m_renderLists[OpaqueLighted], m_preparedBindlessManager, m_preparedInstanceTransformsDS, skippedLights);
 		}
 	}
 
 	void
-	Scene::renderTranslucent (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, std::span< const Component::AbstractLightEmitter * const > invisibleLights) noexcept
+	Scene::renderTranslucent (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights) noexcept
 	{
 		if ( !m_renderLists[Translucent].empty() )
 		{
@@ -1458,12 +1659,12 @@ namespace EmEn::Scenes
 
 		if ( m_lightSet.isEnabled() && !m_renderLists[TranslucentLighted].empty() )
 		{
-			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, m_renderLists[TranslucentLighted], m_preparedBindlessManager, m_preparedInstanceTransformsDS, {}, invisibleLights);
+			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, m_renderLists[TranslucentLighted], m_preparedBindlessManager, m_preparedInstanceTransformsDS, {.deferredPunctual = {}, .deferredDirectional = {}, .invisible = skippedLights.invisible});
 		}
 	}
 
 	void
-	Scene::renderTranslucentGB (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, std::span< const Component::AbstractLightEmitter * const > invisibleLights) noexcept
+	Scene::renderTranslucentGB (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, const Vulkan::CommandBuffer & commandBuffer, const SkippedLights & skippedLights) noexcept
 	{
 		if ( !m_renderLists[TranslucentGB].empty() )
 		{
@@ -1477,7 +1678,7 @@ namespace EmEn::Scenes
 
 		if ( m_lightSet.isEnabled() && !m_renderLists[TranslucentGBLighted].empty() )
 		{
-			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, m_renderLists[TranslucentGBLighted], m_preparedBindlessManager, m_preparedInstanceTransformsDS, {}, invisibleLights);
+			this->renderLightedSelection(renderTarget, m_preparedReadStateIndex, commandBuffer, m_renderLists[TranslucentGBLighted], m_preparedBindlessManager, m_preparedInstanceTransformsDS, {.deferredPunctual = {}, .deferredDirectional = {}, .invisible = skippedLights.invisible});
 		}
 	}
 
@@ -2719,7 +2920,7 @@ namespace EmEn::Scenes
 	}
 
 	void
-	Scene::renderLightedSelection (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t readStateIndex, const Vulkan::CommandBuffer & commandBuffer, const RenderBatch::List & renderBatches, const BindlessTextureManager * bindlessTexturesManager, const Vulkan::DescriptorSet * sceneTransformsDS, std::span< const Component::AbstractLightEmitter * const > deferredLights, std::span< const Component::AbstractLightEmitter * const > invisibleLights) const noexcept
+	Scene::renderLightedSelection (const std::shared_ptr< RenderTarget::Abstract > & renderTarget, uint32_t readStateIndex, const Vulkan::CommandBuffer & commandBuffer, const RenderBatch::List & renderBatches, const BindlessTextureManager * bindlessTexturesManager, const Vulkan::DescriptorSet * sceneTransformsDS, const SkippedLights & skippedLights) const noexcept
 	{
 		/* State tracker for redundant bind elimination (lighted list is state-sorted). */
 		RenderableInstance::RenderStateTracker tracker{};
@@ -2736,224 +2937,66 @@ namespace EmEn::Scenes
 		 * light pass, i.e. the mutex was held while command buffers were recorded (with the
 		 * validation layers on, most of the frame) — and the logic thread, which takes the same
 		 * mutex every tick, waited behind it. Never hold a shared mutex while recording. */
-		std::vector< std::shared_ptr< Component::DirectionalLight > > directionalLights;
-		std::vector< std::shared_ptr< Component::PointLight > > pointLights;
-		std::vector< std::shared_ptr< Component::SpotLight > > spotLights;
+		LightSelection< Component::DirectionalLight > directionalLights;
+		LightSelection< Component::PointLight > pointLights;
+		LightSelection< Component::SpotLight > spotLights;
 		std::vector< std::shared_ptr< Component::LineLight > > lineLights;
-
-		/* Only the ENABLED lights are copied: a switched-off light draws nothing, and the batches below no longer walk
-		 * it (owner, 2026-10-28: 5800 street lamps, out by day, were walked by every batch — 14 million tests a frame,
-		 * the render thread at 100 %). */
-		const auto copyEnabled = [readStateIndex] (const auto & source, auto & destination) {
-			destination.reserve(source.size());
-
-			for ( const auto & light : source )
-			{
-				/* The frame's state, not the live flag (AbstractLightEmitter::publishedEnabled()). */
-				if ( light->publishedEnabled(readStateIndex) )
-				{
-					destination.emplace_back(light);
-				}
-			}
-		};
 
 		{
 			const Base::MutexLock lock{m_lightSet.mutex()};
 
-			copyEnabled(m_lightSet.directionalLights(), directionalLights);
-			copyEnabled(m_lightSet.pointLights(), pointLights);
-			copyEnabled(m_lightSet.spotLights(), spotLights);
-			copyEnabled(m_lightSet.lineLights(), lineLights);
+			copyEnabledLights(m_lightSet.directionalLights(), readStateIndex, directionalLights.lights);
+			copyEnabledLights(m_lightSet.pointLights(), readStateIndex, pointLights.lights);
+			copyEnabledLights(m_lightSet.spotLights(), readStateIndex, spotLights.lights);
+			copyEnabledLights(m_lightSet.lineLights(), readStateIndex, lineLights);
 		}
 
-		/* The skips decided ONCE per call, outside the lock, instead of two binary searches per light per batch: a light
-		 * whose reach misses the target's frustum lights no visible pixel, whatever the material
-		 * (Graphics::DeferredLightResolve::invisibleLights()), and the resolve's lights are skipped by the batches whose
-		 * material publishes the deferred-lighting bit (Material::Interface::deferredLightingEligible()). Each kind ends
-		 * as two lists: every light left, and the part of it the resolve does not shade. */
-		const auto partition = [deferredLights, invisibleLights] (auto & lights, auto & forwardOnly) {
-			std::erase_if(lights, [invisibleLights] (const auto & light) {
-				return std::ranges::binary_search(invisibleLights, static_cast< const Component::AbstractLightEmitter * >(light.get()));
-			});
-
-			/* No resolve this call (a translucent list, a frame without one): no batch reads the second list. */
-			if ( deferredLights.empty() )
-			{
-				return;
-			}
-
-			forwardOnly.reserve(lights.size());
-
-			for ( const auto & light : lights )
-			{
-				if ( !std::ranges::binary_search(deferredLights, static_cast< const Component::AbstractLightEmitter * >(light.get())) )
-				{
-					forwardOnly.emplace_back(light);
-				}
-			}
-		};
-
-		std::vector< std::shared_ptr< Component::PointLight > > forwardPointLights;
-		std::vector< std::shared_ptr< Component::SpotLight > > forwardSpotLights;
-
-		partition(pointLights, forwardPointLights);
-		partition(spotLights, forwardSpotLights);
+		skipLights(skippedLights, directionalLights, skippedLights.deferredDirectional);
+		skipLights(skippedLights, pointLights, skippedLights.deferredPunctual);
+		skipLights(skippedLights, spotLights, skippedLights.deferredPunctual);
 
 		/* For all objects. */
 		for ( const auto & renderBatch : renderBatches.batches() )
 		{
+			const auto & instance = renderBatch.renderableInstance();
+
+			const auto draw = [&] (const Component::AbstractLightEmitter * light, RenderPassType passType) {
+				instance.render(readStateIndex, renderTarget, frameIndex, light, passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+			};
+
 			/* Ambient pass. */
-			renderBatch.renderableInstance().render(readStateIndex, renderTarget, frameIndex, nullptr, RenderPassType::AmbientPass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+			draw(nullptr, RenderPassType::AmbientPass);
 
-			/* Instance world bounding sphere, computed once for the per-light culling
-			 * below. Lights are tested against the whole instance VOLUME, not just its
-			 * center point: a large instance (e.g. a ground) must be lit by any light
-			 * whose range overlaps it, not only by lights reaching its exact center. */
-			const auto * batchCoordinates = renderBatch.worldCoordinates();
+			const auto litBatch = describeLitBatch(renderBatch, skippedLights);
 
-			Space3D::Sphere< float > instanceWorldSphere;
-
-			if ( batchCoordinates != nullptr )
+			for ( const auto & light : directionalLights.forBatch(litBatch.directionalLightsDeferred) )
 			{
-				const auto & localSphere = renderBatch.renderableInstance().renderable()->visibleBoundingSphere();
-				const auto & scale = batchCoordinates->scalingFactor();
-				const auto worldRadius = localSphere.radius() * std::max({scale[0], scale[1], scale[2]});
-
-				instanceWorldSphere = Base::Math::Space3D::Sphere< float >{worldRadius, batchCoordinates->position()};
-			}
-
-			/* The deferred resolve shades this batch's unshadowed point and spot lights when its material publishes the
-			 * deferred-lighting bit (Material::Interface::deferredLightingEligible()): their forward passes are skipped. */
-			bool batchLightsDeferred = false;
-
-			if ( !deferredLights.empty() )
-			{
-				const auto * batchMaterial = renderBatch.renderableInstance().renderable()->material(renderBatch.subGeometryIndex());
-
-				batchLightsDeferred = batchMaterial != nullptr && batchMaterial->deferredLightingEligible();
-			}
-
-			/* Loop through all directional lights. */
-			for ( const auto & light : directionalLights )
-			{
-				const auto & instance = renderBatch.renderableInstance();
-
-				/* NOTE: Use shadow pass type if the light has shadow casting enabled and the instance supports shadows.
-				 * CSM uses a specialized pass type for cascaded shadow map sampling.
-				 * Also check the global shadow mapping setting from the renderer. */
-				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance.isShadowReceivingEnabled();
-				/* NOTE: A cascaded light never projects its colour, its shadow drawn or not. The two are mutually exclusive
-				 * by contract (docs/shadow-mapping.md): the projection is addressed by the one light-space matrix of the
-				 * classic shadow map, and a cascaded light has none (no coverage), so the pass with the shadow and the pass
-				 * without it must agree. */
-				const bool useColorProjection = light->publishedColorProjection(readStateIndex) && !light->usesCSM();
-
-				auto passType = RenderPassType::None;
-
-				if ( useShadow && useColorProjection )
-				{
-					passType = RenderPassType::DirectionalLightPassFull;
-				}
-				else if ( useShadow )
-				{
-					passType = light->usesCSM() ? RenderPassType::DirectionalLightPassCSM : RenderPassType::DirectionalLightPassShadowMap;
-				}
-				else if ( useColorProjection )
-				{
-					passType = RenderPassType::DirectionalLightPassColorMap;
-				}
-				else
-				{
-					passType = RenderPassType::DirectionalLightPass;
-				}
-
-				instance.render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+				draw(light.get(), lightPassType(shadowMapsEnabled, light->usesCSM() ? CascadedDirectionalPasses : ClassicDirectionalPasses, *light, readStateIndex, instance));
 			}
 
 			/* An instance kept out of the punctual lights (RenderableInstance::Abstract::setPunctualLightingEnabled()): the
 			 * directional lights above are its only light passes. */
-			if ( renderBatch.renderableInstance().isPunctualLightingDisabled() )
+			if ( instance.isPunctualLightingDisabled() )
 			{
 				continue;
 			}
 
-			/* Loop through all point lights. */
-			for ( const auto & light : batchLightsDeferred ? forwardPointLights : pointLights )
-			{
-				const auto & instance = renderBatch.renderableInstance();
-
-				/* NOTE: If a light distance check is needed. Test against the instance
-				 * world bounding sphere (sphere-vs-sphere), not just its center point. */
-				if ( instance.isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
+			const auto drawPunctualLights = [&] (const auto & lights, const LightPasses & passes) {
+				for ( const auto & light : lights )
 				{
-					continue;
+					if ( litBatch.testsReach && !light->touch(litBatch.worldSphere, readStateIndex) )
+					{
+						continue;
+					}
+
+					draw(light.get(), lightPassType(shadowMapsEnabled, passes, *light, readStateIndex, instance));
 				}
+			};
 
-				/* NOTE: Select the render pass type based on shadow and color projection state. */
-				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance.isShadowReceivingEnabled();
-				const bool useColorProjection = light->publishedColorProjection(readStateIndex);
+			drawPunctualLights(pointLights.forBatch(litBatch.punctualLightsDeferred), PointPasses);
+			drawPunctualLights(spotLights.forBatch(litBatch.punctualLightsDeferred), SpotPasses);
 
-				auto passType = RenderPassType::None;
-
-				if ( useShadow && useColorProjection )
-				{
-					passType = RenderPassType::PointLightPassFull;
-				}
-				else if ( useShadow )
-				{
-					passType = RenderPassType::PointLightPassShadowMap;
-				}
-				else if ( useColorProjection )
-				{
-					passType = RenderPassType::PointLightPassColorMap;
-				}
-				else
-				{
-					passType = RenderPassType::PointLightPass;
-				}
-
-				instance.render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
-			}
-
-			/* Loop through all spotlights. */
-			for ( const auto & light : batchLightsDeferred ? forwardSpotLights : spotLights )
-			{
-				const auto & instance = renderBatch.renderableInstance();
-
-				/* NOTE: If a light distance check is needed. Test against the instance
-				 * world bounding sphere (sphere-vs-sphere), not just its center point. */
-				if ( instance.isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
-				{
-					continue;
-				}
-
-				/* NOTE: Select the render pass type based on shadow and color projection state. */
-				const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet() && instance.isShadowReceivingEnabled();
-				const bool useColorProjection = light->publishedColorProjection(readStateIndex);
-
-				auto passType = RenderPassType::None;
-
-				if ( useShadow && useColorProjection )
-				{
-					passType = RenderPassType::SpotLightPassFull;
-				}
-				else if ( useShadow )
-				{
-					passType = RenderPassType::SpotLightPassShadowMap;
-				}
-				else if ( useColorProjection )
-				{
-					passType = RenderPassType::SpotLightPassColorMap;
-				}
-				else
-				{
-					passType = RenderPassType::SpotLightPass;
-				}
-
-				renderBatch.renderableInstance().render(readStateIndex, renderTarget, frameIndex, light.get(), passType, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
-			}
-
-			/* Loop through all line lights: one pass, no shadow nor colour projection (first pass, owner 2026-09-30). */
+			/* The line lights: one pass, no shadow nor colour projection (first pass, owner 2026-09-30). */
 			for ( const auto & light : lineLights )
 			{
 				/* No descriptor set: the LTC tables could not be created (Renderer::LTCTables()) — nothing to bind. */
@@ -2962,15 +3005,13 @@ namespace EmEn::Scenes
 					continue;
 				}
 
-				const auto & instance = renderBatch.renderableInstance();
-
 				/* The reach, tested against the instance's bounding sphere (distance to the polyline). */
-				if ( instance.isLightDistanceCheckEnabled() && batchCoordinates != nullptr && !light->touch(instanceWorldSphere, readStateIndex) )
+				if ( litBatch.testsReach && !light->touch(litBatch.worldSphere, readStateIndex) )
 				{
 					continue;
 				}
 
-				instance.render(readStateIndex, renderTarget, frameIndex, light.get(), RenderPassType::LineLightPass, renderBatch.subGeometryIndex(), renderBatch.worldCoordinates(), commandBuffer, tracker, renderBatch.LODLevel(), bindlessTexturesManager, sceneTransformsDS);
+				draw(light.get(), RenderPassType::LineLightPass);
 			}
 		}
 

@@ -31,6 +31,11 @@ without imposters, under a light that gives the same value to every surface, the
 the mean, 1.02 to 1.1 times nearer ([the run](../rundb/2026-12-25-rtx-3070-ti-light-passes-without-a-margin.md)). With its imposters, `terrain` does
 not show it.
 
+A second one (2026-12-27): the sun's shadow is looked for from a position rebuilt from the depth buffer. Four steps of margin keep the far slopes clean, and
+thin the shadow of small objects beyond 1.5 km: the palms of `water-world`'s far island keep 77 % of theirs
+(`docs/subsystems/graphics/56-deferred-directional-lights.md`). Reversed, the margin becomes invisible; `emDeferredNearerDepth()` then
+changes direction.
+
 ## What remains
 
 - Inventory every depth producer and consumer: the projection matrices (perspective, orthographic, cascaded shadow

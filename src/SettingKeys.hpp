@@ -796,6 +796,12 @@ namespace EmEn
 			constexpr auto GraphicsDeferredPunctualLightsEnabledKey{"Core/Graphics/DeferredPunctualLights/Enabled"};
 			constexpr auto DefaultGraphicsDeferredPunctualLightsEnabled{true};
 
+			/* Deferred directional lights (owner decision 2026-12-27): the sun, its shadow maps included, is shaded ONCE per pixel
+			 * from the G-buffer (Graphics::DeferredLightResolve) instead of once per surface drawn. OFF restores the forward
+			 * passes — an A/B switch for measurement, also live through Core.RendererService.setDeferredDirectionalLights(). */
+			constexpr auto GraphicsDeferredDirectionalLightsEnabledKey{"Core/Graphics/DeferredDirectionalLights/Enabled"};
+			constexpr auto DefaultGraphicsDeferredDirectionalLightsEnabled{true};
+
 			/* Post-processing > DEBUG VIEW of the NON-FINITE values (2026-09-13). ON, the chain PAINTS
 			 * every NaN/Inf it meets instead of hiding it: the SSR resolve paints WHICH input is
 			 * non-finite (RED = the grabbed scene colour, BLUE = the colour pyramid, GREEN = the trace

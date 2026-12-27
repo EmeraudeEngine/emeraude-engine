@@ -39,6 +39,7 @@
 
 /* Local inclusions for usages. */
 #include "Graphics/Material/Interface.hpp"
+#include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Types.hpp"
 #include "Saphir/Generator/ProgramKey.hpp"
@@ -56,7 +57,6 @@ namespace EmEn::Scenes
 
 namespace EmEn::Graphics::RenderableInstance
 {
-	class Abstract;
 }
 
 namespace EmEn::Saphir
@@ -112,6 +112,11 @@ namespace EmEn::Saphir::Generator
 				 * quality. The flag is part of the program cache key, so a future distance
 				 * switch produces its own program variants for free. */
 				this->enableFlag(HighQualityEnabled);
+
+				if ( renderableInstance != nullptr )
+				{
+					m_lightGenerator.declareShadowReceiving(renderableInstance->isShadowReceivingEnabled());
+				}
 
 				this->setDebugMaterialPropertiesLane(settings.getOrSetDefault< uint32_t >(GraphicsDebugMaterialPropertiesLaneKey, DefaultGraphicsDebugMaterialPropertiesLane));
 

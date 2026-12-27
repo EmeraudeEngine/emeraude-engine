@@ -1600,7 +1600,8 @@ python3 tools/remote-console.py "Core.RendererService.lsfunc()"  # List service 
 | | `testOverflowCensus()` | Census positive control: `PASS` / `FAIL` with both tuples |
 | | `getFrameDiagnostics()` | Last frame's perceptual quality factor + metering + overflow census (JSON) |
 | | `setPerceptualQualityFactorOverride(value)` | Force the perceptual quality factor, 0 to 1 (-1 = the motion of the camera) |
-| | `getDeferredLightStatistics()` | What the last prepared frame did with the unshadowed, unprojected point and spot lights: eligible, outside the frustum, beyond their draw distance, resolved (max `DeferredLightResolve::MaxLights`), dropped beyond the budget (graphics doc 38) |
+| | `getDeferredLightStatistics()` | What the last prepared frame did with the unshadowed, unprojected point and spot lights: eligible, outside the frustum, beyond their draw distance, resolved (max `DeferredLightResolve::MaxLights`), dropped beyond the budget (graphics doc 38); then the directional lights resolved (doc 56) |
+| | `setDeferredDirectionalLights(enabled)` | Shades the sun once per pixel from the G-buffer (1, the default) or in a forward pass per batch (0): the A/B of the two paths, same frame (graphics doc 56) |
 | | `getDeferredLightSelection()` | JSON of the lights the deferred resolve shaded in one frame, in light-buffer order: per light `entityCreationNumber`, `entity`, `linkOrdinal`, `component`, `type`; plus `frameSerial`, `visible`, `resolved`, `maxLights`, `resolveEnabled`. ⚠️ One call LATE: each call answers the frame prepared after the PREVIOUS call and asks for the next one (the render thread copies only when asked); the first call after a start answers `frameSerial` 0. Two launches of one scene answer the same list (graphics doc 38 § the selection; `light-and-shadow-debug light-ring=N` puts N lights at one rank) |
 | **WindowService** | `resize(w, h)` | Resize window |
 | | `getState()` | Window state (JSON) |

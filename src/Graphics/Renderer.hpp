@@ -731,6 +731,28 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Switches the deferred resolve of the directional lights on or off (the forward passes come back).
+			 * @note Takes effect on the next recorded frame: the snapshot is taken per frame.
+			 * @param state The state.
+			 */
+			void
+			enableDeferredDirectionalLights (bool state) noexcept
+			{
+				m_deferredDirectionalLightsEnabled.store(state, std::memory_order_relaxed);
+			}
+
+			/**
+			 * @brief Returns whether the directional lights are resolved deferred.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isDeferredDirectionalLightsEnabled () const noexcept
+			{
+				return m_deferredDirectionalLightsEnabled.load(std::memory_order_relaxed);
+			}
+
+			/**
 			 * @brief Returns the reference to the post-processor service.
 			 * @return const PostProcessor &
 			 */
@@ -2282,6 +2304,8 @@ namespace EmEn::Graphics
 			bool m_cutFrameAroundTranslucency{true};
 			/** @brief Settings: resolve the unshadowed punctual lights deferred (DeferredLightResolve). An A/B switch, default true. */
 			std::atomic< bool > m_deferredPunctualLightsEnabled{true};
+			/** @brief Settings: resolve the directional lights deferred, with their shadows (DeferredLightResolve). An A/B switch, default true. */
+			std::atomic< bool > m_deferredDirectionalLightsEnabled{true};
 			/** @brief Settings: the forced pre-exposure, 0 = automatic (setPreExposureOverride()). */
 			std::atomic< float > m_preExposureOverride{0.0F};
 			/** @brief The forced perceptual quality factor, below 0 = the motion decides (setPerceptualQualityFactorOverride()). */

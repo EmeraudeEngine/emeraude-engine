@@ -3414,6 +3414,15 @@ Registrations are tokens and a dispatch never walks a shrinking list since 2026-
 
 ## Scene Rendering
 
+### Fixed: a position rebuilt from the depth buffer is in its own shadow, far away (2026-12-27)
+
+- **Symptom**: the sun resolved from the G-buffer covers distant mountains with dark spots; nothing within a kilometre. Under a low sun one view showed
+  them, under a high one another did: ONE view, ONE hour prove nothing.
+- **Mechanism**: a conventional 32-bit depth with a near plane at 0.1 m has steps of about 4 m at 2.5 km, and the rasterizer's interpolation adds a few. The
+  rebuilt point falls behind its surface, whatever the bias of the shadow map.
+- **Fix**: the shadow lookup, and it alone, takes the depth four steps nearer to the viewer (`emDeferredNearerDepth()`).
+- **Proof and limits**: [`subsystems/graphics/56-deferred-directional-lights.md`](subsystems/graphics/56-deferred-directional-lights.md). The cure is item `reversed-z-depth`.
+
 ### Fixed: the light passes had a depth margin — a dense surface received each light several times (2026-12-25)
 
 - **Symptom**: far trees too bright, the more so with the distance; the ivy of Sponza brighter in forward than in the deferred

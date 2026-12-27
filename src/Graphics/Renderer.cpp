@@ -117,6 +117,7 @@
 #include "Scenes/Scene.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SeaLevelInterface.hpp"
+#include "Scenes/SkippedLights.hpp"
 #include "Scenes/SkyState.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
@@ -144,7 +145,6 @@
 /* Forward declarations. */
 namespace EmEn::Scenes::Component
 {
-	class AbstractLightEmitter;
 }
 
 namespace EmEn::Vulkan
@@ -791,6 +791,18 @@ namespace EmEn::Graphics
 
 		m_cutFrameAroundTranslucency = m_primaryServices.settings().getOrSetDefault< bool >(GraphicsPPCutFrameAroundTranslucencyKey, DefaultGraphicsPPCutFrameAroundTranslucency);
 		m_deferredPunctualLightsEnabled.store(m_primaryServices.settings().getOrSetDefault< bool >(GraphicsDeferredPunctualLightsEnabledKey, DefaultGraphicsDeferredPunctualLightsEnabled), std::memory_order_relaxed);
+		m_deferredDirectionalLightsEnabled.store(m_primaryServices.settings().getOrSetDefault< bool >(GraphicsDeferredDirectionalLightsEnabledKey, DefaultGraphicsDeferredDirectionalLightsEnabled), std::memory_order_relaxed);
+
+		/* The debug view of a material-properties lane blackens every light pass (Saphir::Generator::SceneRendering): a light
+		 * added after them would bury the lane. */
+		if ( m_primaryServices.settings().getOrSetDefault< uint32_t >(GraphicsDebugMaterialPropertiesLaneKey, DefaultGraphicsDebugMaterialPropertiesLane) > 0 )
+		{
+			m_deferredPunctualLightsEnabled.store(false, std::memory_order_relaxed);
+			m_deferredDirectionalLightsEnabled.store(false, std::memory_order_relaxed);
+
+			Tracer::info(ClassId, "A lane of the material properties is shown: the lights keep their forward passes.");
+		}
+
 		this->setPreExposureOverride(m_primaryServices.settings().getOrSetDefault< float >(GraphicsPPPreExposureOverrideKey, DefaultGraphicsPPPreExposureOverride));
 		m_depthOfFieldAllowed = m_primaryServices.settings().getOrSetDefault< bool >(GraphicsPPDepthOfFieldEnabledKey, DefaultGraphicsPPDepthOfFieldEnabled);
 		m_motionBlurAllowed = m_primaryServices.settings().getOrSetDefault< bool >(GraphicsPPMotionBlurEnabledKey, DefaultGraphicsPPMotionBlurEnabled);
@@ -2884,15 +2896,26 @@ namespace EmEn::Graphics
 		};
 		const auto sceneClearValues = m_sceneTarget->clearValues(clearPalette);
 
-		/* The deferred punctual lights (DeferredLightResolve): ONE snapshot per frame, read both by the opaque half
-		 * (which skips their forward passes) and by the resolve. An empty snapshot keeps the single scene pass. */
-		bool deferredLightsPrepared = false;
+		/* The deferred lights (DeferredLightResolve): ONE snapshot per frame, read both by the opaque half (which skips their
+		 * forward passes) and by the resolve. An empty snapshot keeps the single scene pass. */
+		Scenes::SkippedLights skippedLights{};
+		Scenes::SkippedLights skippedTranslucentLights{};
 		bool deferredLightsResolved = false;
 
-		if ( sceneHasContent && m_deferredPunctualLightsEnabled.load(std::memory_order_relaxed) && scenePtr->lightSet().isEnabled() && m_sceneTarget->resumeFramebuffer() != nullptr )
+		const DeferredLightResolve::Request deferredRequest{
+			.punctualLights = this->isDeferredPunctualLightsEnabled(),
+			.directionalLights = this->isDeferredDirectionalLightsEnabled(),
+			.shadowMaps = this->isShadowMapsEnabled()
+		};
+
+		if ( sceneHasContent && (deferredRequest.punctualLights || deferredRequest.directionalLights) && scenePtr->lightSet().isEnabled() && m_sceneTarget->resumeFramebuffer() != nullptr )
 		{
-			deferredLightsPrepared = true;
-			deferredLightsResolved = m_deferredLightResolve.prepare(*m_sceneTarget, scenePtr->lightSet(), scenePtr->preparedReadStateIndex(), m_sceneTarget->viewMatrices(), this->isShadowMapsEnabled());
+			deferredLightsResolved = m_deferredLightResolve.prepare(*m_sceneTarget, scenePtr->lightSet(), scenePtr->preparedReadStateIndex(), m_sceneTarget->viewMatrices(), deferredRequest);
+
+			/* Nothing to resolve, yet prepare() sorted this frame's lights for this target: those which light nothing visible
+			 * still skip their forward passes, translucent batches included (each forward light pass redraws the whole batch). */
+			skippedLights = m_deferredLightResolve.skippedLights();
+			skippedTranslucentLights = m_deferredLightResolve.skippedTranslucentLights();
 		}
 
 		m_device->setCheckpoint(commandBuffer->handle(), "frame:scene");
@@ -2901,10 +2924,10 @@ namespace EmEn::Graphics
 
 		if ( sceneHasContent )
 		{
+			scenePtr->renderOpaque(m_sceneTarget, *commandBuffer, skippedLights);
+
 			if ( deferredLightsResolved )
 			{
-				scenePtr->renderOpaque(m_sceneTarget, *commandBuffer, m_deferredLightResolve.lights(), m_deferredLightResolve.invisibleLights());
-
 				/* The scene pass is CUT: the resolve samples the opaque G-buffer, then the translucent half LOADS every
 				 * attachment back in the RESUME variant of the scene pass — render-pass compatible with the pipelines
 				 * sealed against the CLEAR one (the post-process LOAD variant is not: it carries subpass dependencies). */
@@ -2918,20 +2941,8 @@ namespace EmEn::Graphics
 
 				commandBuffer->beginRenderPass(*m_sceneTarget->resumeFramebuffer(), m_sceneTarget->renderArea(), std::span< const VkClearValue >{sceneClearValues.data(), sceneClearValues.size()}, VK_SUBPASS_CONTENTS_INLINE);
 			}
-			else if ( deferredLightsPrepared )
-			{
-				/* Nothing to resolve, yet prepare() classified this frame's lights for this target: the invisible ones
-				 * still skip their forward passes. */
-				scenePtr->renderOpaque(m_sceneTarget, *commandBuffer, {}, m_deferredLightResolve.invisibleLights());
-			}
-			else
-			{
-				scenePtr->renderOpaque(m_sceneTarget, *commandBuffer);
-			}
 
-			/* The lights the opaque pass skipped (distant, or out of the frustum) are skipped by the translucent batches
-			 * too: each forward light pass redraws the whole batch. */
-			scenePtr->renderTranslucent(m_sceneTarget, *commandBuffer, deferredLightsPrepared ? m_deferredLightResolve.invisibleLights() : std::span< const Scenes::Component::AbstractLightEmitter * const >{});
+			scenePtr->renderTranslucent(m_sceneTarget, *commandBuffer, skippedTranslucentLights);
 
 			if ( this->isTBNSpaceRenderingEnabled() )
 			{
@@ -3004,9 +3015,9 @@ namespace EmEn::Graphics
 			/* Every attachment LOADS here: the values are unused, but one is owed per attachment. */
 			commandBuffer->beginRenderPass(*m_sceneTarget->postProcessFramebuffer(), m_sceneTarget->renderArea(), std::span< const VkClearValue >{sceneClearValues.data(), sceneClearValues.size()}, VK_SUBPASS_CONTENTS_INLINE);
 
-			/* The same skipped lights as the opaque and translucent passes (prepare() classified them for this target):
-			 * an ocean is redrawn once per light it is lit by. */
-			scenePtr->renderTranslucentGB(m_sceneTarget, *commandBuffer, deferredLightsPrepared ? m_deferredLightResolve.invisibleLights() : std::span< const Scenes::Component::AbstractLightEmitter * const >{});
+			/* The same skipped lights as the translucent pass (prepare() sorted them for this target): an ocean is redrawn once
+			 * per light it is lit by. */
+			scenePtr->renderTranslucentGB(m_sceneTarget, *commandBuffer, skippedTranslucentLights);
 
 			commandBuffer->endRenderPass();
 		}

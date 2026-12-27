@@ -327,6 +327,14 @@ namespace EmEn::Graphics::Material
 				return !this->isFlagEnabled(BlendingEnabled);
 			}
 
+			/** @copydoc EmEn::Graphics::Material::Interface::deferredDirectionalLightingEligible() */
+			[[nodiscard]]
+			bool
+			deferredDirectionalLightingEligible () const noexcept override
+			{
+				return this->deferredLightingEligible();
+			}
+
 			/** @copydoc EmEn::Graphics::Material::Interface::generateVertexShaderCode() */
 			[[nodiscard]]
 			bool generateVertexShaderCode (Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader) const noexcept override;
