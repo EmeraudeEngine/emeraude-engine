@@ -836,12 +836,39 @@ light->refreshShadowMap();              // The light or a caster moved: render i
 - ⚠️ **Rendered once means NOT followed** (owner, 2026-10-05: that is why it is an option, off by default): an
   animated caster keeps the shadow of the pose it had at the render, a moved light keeps its first map.
 - Refused for a cascaded directional map (`shadowMapFollowsTheView()`): it is refitted to the camera every frame.
-- "Casts no shadow" (`enableShadowCasting(false)`) does not suspend the map: it is still rendered, though no light pass samples
-  it any more (item `light-shadow-runtime-toggle`, which also holds what remains before a console command).
+- "Casts no shadow" (`enableShadowCasting(false)`): the map is drawn once more, empty, then left alone, see below.
 - The render target's update flags (`m_automaticRendering`, `m_renderOutOfDate`, the suspension) are atomics: the
   logic thread sets them, the render thread reads them.
 - Volumetric scattering lit a switched-off sun with its cascaded map; it now scatters nothing from a sun that is off
   (the map is suspended, so a frozen one is multiplied by zero).
+
+### The shadow of ONE light switched at runtime (2026-12-27)
+
+`AbstractLightEmitter::enableShadowCasting(bool)`, console `<Light>.setShadowCasting(entity, component, enabled)` for a point, a spot and a
+directional light (owner decision, 2026-12-27). Unreal: `Cast Shadows` of a light; Unity: `Light.shadows`. The light keeps lighting.
+Every shadow map at once stays `Core.RendererService.setShadowMapsEnabled()`.
+
+- **The map is drawn one last time, EMPTY** (`RenderTarget::Abstract::setKeptEmpty()`, read by `Scene::castShadows()`), then no longer
+  drawn. The light passes stop reading it, but `VolumetricScattering`, `VolumetricMedia` and `WaterVolume` march the sun's map whatever
+  the light says: in an empty map they find the light everywhere, so the shafts go with the shadow, as in Unreal, without a case of
+  their own. A frozen map would have left the shafts of the last frame.
+- **The contact shadows of the main light go too**: `IndirectPostProcessEffect::drawsMainLightShadows()` (both lanes) against
+  `FrameCapabilities::mainLightShadows` in `PostProcessStack::canOccupantRun()`. A sun built WITHOUT a map keeps its contact shadows: nobody
+  switched anything off (`PublishedMainLight::shadowsOff`).
+- **The rays follow**: `castsShadow` of the light entry the ray-traced effects read.
+- **A frame reads the PUBLISHED flag** (`publishedShadowCasting(readStateIndex)`), never `isShadowCastingEnabled()`, which is the live
+  state of the logic thread: the choice of the pass and the rows of the light then come from the same published state.
+- **A light which moved without a shadow** has a map view and a light-space matrix of the place it left (`move()` follows only
+  while it casts): `enableShadowCasting(true)` calls `move()` with the present place.
+- **Refused** for a light built without a shadow map (`false`, and a message of the console): the map is allocated at the creation only.
+- **A request of render is TAKEN before the drawing** (`takeRenderRequest()`, an atomic exchange), for the shadow maps and the renders to
+  textures. It was cleared after the submission: a request made by the logic thread in between was lost, and the map kept its old
+  content. A failed drawing gives the request back.
+- A classic (not cascaded) directional light or a spot loses nothing else: its colour projection stays.
+
+Measured (RTX 3070 Ti, 1280×720, pinned exposure; run [`2026-12-27-rtx-3070-ti-shadow-of-one-light`](rundb/2026-12-27-rtx-3070-ti-shadow-of-one-light.md)):
+the map of the light switched off goes from 139 draws per second to 0, the others go on; the picture comes back within the noise of two
+captures when the light casts again, moved meanwhile or not, in a pause or not.
 
 ## Light Descriptor Sets
 

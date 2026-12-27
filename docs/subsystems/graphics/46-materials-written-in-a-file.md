@@ -3,7 +3,7 @@
 A lit material without a C++ class: a JSON file of the `Materials` store names a GLSL file whose `surface()` says what the surface
 is, and maybe a second one whose `displace()` moves its vertices. The engine keeps the lighting, the shadows received and cast,
 the reflections and the G-buffer. Lots 4 and 5 of [`saphir-v2-proposal.md`](../../saphir-v2-proposal.md); what remains:
-[the item of `surface()`](../../todo/saphir-surface-materials.md), [the item of `displace()`](../../todo/saphir-displace-function.md).
+[the item of `surface()`](../../todo/saphir-surface-materials.md).
 The same idea for the image: [topic 48 of the effects](13-12-post-processing-effects/48-effects-written-in-a-file.md).
 Reference: Unreal's *Custom* node and material instances, Unity's *Custom Function* node.
 
@@ -212,7 +212,7 @@ that record, role by role; without it a traced reflection sees a grey dielectric
 
 `"Displace"` names a SECOND GLSL file, compiled in the vertex stage only; `"MaxDisplacement"` says the farthest it moves a vertex.
 Unreal's *World Position Offset* with its *Max World Position Offset Displacement*, Unity's vertex stage of a Shader Graph. Owner
-decisions, 2026-12-24 ([the item](../../todo/saphir-displace-function.md)).
+decisions, 2026-12-24 (§ *What was decided, and what was not kept*).
 
 ```json
 {
@@ -284,6 +284,22 @@ void displace (in DisplaceInput i, inout Displacement d)
   reported no motion and the object left trails under the temporal anti-aliasing (found by the measurement, 2026-12-24).
 - **Cost**: one call of `displace()` per vertex and per pass that draws the object, two in the pass that writes the motion
   vectors. No buffer, no extra pass.
+
+### What was decided, and what was not kept (owner, 2026-12-24)
+
+| Decision | Not kept |
+|---|---|
+| The space is the OBJECT's, the last link of the engine's chain (Unity's vertex stage) | An offset in world space after the model matrix (Unreal's): every pass would have to apply it after its own transform |
+| The author may write the normal; nothing derives it (Unity's model) | Three calls a vertex to derive it; never corrected (the wind's state) |
+| The clock of `surface()`, its previous value added to the view blocks | The wind's clock: another clock than the fragment's, not folded, absent for instanced renderables and cubemap targets |
+| A mandatory `MaxDisplacement`, in the units of the object | A default bound: an object that vanishes without a word |
+| A second file for the vertex stage | Both functions in one file: a fragment-only built-in would not compile in the vertex stage |
+| The collision shape keeps the geometry's box (as Unreal and Unity) | A collision box grown by `MaxDisplacement` |
+| A surface drawn by a mesh shader refuses `displace()`, with a message | Drawn undisplaced |
+
+Minor defaults, never overruled: a variant gives its own `MaxDisplacement` but never a `Displace` file; a file that does not compile
+draws in magenta and leaves the vertices in place; on the frame of the hourly fold of the clock no motion is reported; any finite
+`MaxDisplacement` above 0 is taken.
 
 ## How it works
 
@@ -438,7 +454,11 @@ mean difference out of 255:
 - **`displace()` on macOS and Windows** (2026-12-24): validated, but for the lines above. Runs:
   [Apple M6](../../rundb/2026-12-24-apple-m6-file-material-displace-validation.md),
   [RTX 3500 Ada](../../rundb/2026-12-24-rtx-3500-ada-file-material-displace-validation.md).
-- ⚠️ Not run for `displace()`: a render-to-texture view (the scene tried was too dark to conclude), AMD.
+- **`displace()` in the five cases never run before** (Linux, 2026-12-27): on a mesh blown by the wind, on one layer out of two, on a
+  skinned mesh, on instances, in a render to texture and in a reflection probe, the object lifted by the function is the picture of the
+  object really lifted, shadows included, and its motion vectors follow it. No defect, 0 `VUID-`. Run:
+  [RTX 3070 Ti](../../rundb/2026-12-27-rtx-3070-ti-file-material-displace-wind-skin-instances.md).
+- ⚠️ Not run for `displace()`: AMD; those five cases on Windows and macOS.
 - ⚠️ Not run: AMD; a standard / file comparison of a blended FOLIAGE; two blended surfaces crossing;
   an instanced renderable with a world-space cutout (an instanced MESH reads right; an instanced sprite does not, § Known gaps);
   a live `setParameter()` followed in a traced reflection.
@@ -484,5 +504,4 @@ mean difference out of 255:
 - `displace()` on a geometry without a vertex buffer or on what is drawn at infinity (a sky) is not in its shadow map: that depth program draws the geometry as it is.
 - A variant cannot name another `Displace` file than its family's.
 - An author's function with the name of a GLSL built-in (`max`, `mix`…) replaces it for the engine's code of that program too.
-- The expansion of the macros has no limit (item [`glsl-macro-expansion-is-not-bounded`](../../todo/glsl-macro-expansion-is-not-bounded.md)).
 - Nothing lowers `HighQualityEnabled` today: the low-quality branch and the one without bindless textures were never run.

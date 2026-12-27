@@ -113,7 +113,7 @@ namespace EmEn::Graphics
 				continue;
 			}
 
-			const bool useShadow = shadowMapsEnabled && light->isShadowCastingEnabled() && light->hasShadowDescriptorSet();
+			const bool useShadow = shadowMapsEnabled && light->publishedShadowCasting(readStateIndex) && light->hasShadowDescriptorSet();
 
 			if ( light->descriptorSet(useShadow) == nullptr )
 			{

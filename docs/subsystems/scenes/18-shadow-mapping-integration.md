@@ -8,7 +8,7 @@ Each light's `RenderPassType` is selected at render time based on 4 conditions:
 
 ```cpp
 const bool useShadow = shadowMapsEnabled
-    && light->isShadowCastingEnabled()
+    && light->publishedShadowCasting(readStateIndex) // the state the frame latched, never the live flag (2026-12-27)
     && light->hasShadowDescriptorSet()
     && instance->isShadowReceivingEnabled();
 const bool useColorProjection = light->hasColorProjectionTexture();

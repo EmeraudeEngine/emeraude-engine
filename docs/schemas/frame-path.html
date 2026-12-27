@@ -28,7 +28,7 @@
 	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25; the shaders
 	of the flames and explosions built in the background, then the draw table, then the sparks, then the lit smoke, then the
 	shadow of the smoke, on 2026-12-26; the flames and the explosions in the reflections, then
-	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, then what blended sprites cover and the air in front of them, on 2026-12-27
+	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, then what blended sprites cover and the air in front of them, then the shadow of one light, on 2026-12-27
 	(uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
@@ -337,7 +337,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights, what blended sprites cover, the air in front of them on 2026-12-27; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights, what blended sprites cover, the air in front of them, the shadow of one light on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -421,7 +421,7 @@ const STAGES = {
 		code: [["src/Graphics/Renderer.cpp", "Renderer::renderSkyAtmosphere()"]] },
 	shadows: { l: "Shadow maps", sub: "one submission per map", phase: "offscreen", gpu: true, when: "Shadow mapping is enabled and a light casts shadows.", direct: "same", plan: "Shadows", writes: ["shadowMaps"],
 		s: "Each shadow map is a small frame of its own: its casters are culled against the light's volume, sorted, drawn in one pass per layer (one per cascade), then submitted. Each map signals a semaphore the main submission waits on.",
-		facts: ["A map that is not automatic and not out of date is skipped; so is the map of a light switched off.", "A caster is drawn at the coarser of two levels of detail: the one its distance to the LIGHT asks for, and the one the viewer sees."],
+		facts: ["A map that is not automatic and not out of date is skipped; so is the map of a light switched off.", "A light whose shadow alone is switched off has its map drawn once more, empty, then no more: the effects that march the sun's map find the light everywhere.", "A caster is drawn at the coarser of two levels of detail: the one its distance to the LIGHT asks for, and the one the viewer sees."],
 		code: [["src/Graphics/Renderer.cpp", "Renderer::renderShadowMaps()"], ["src/Scenes/Scene.rendering.cpp", "Scene::castShadows()"]] },
 	rtt: { l: "Render-to-textures", sub: "probes, mirrors, bakes", phase: "offscreen", gpu: true, when: "The scene holds a texture or cubemap target.", direct: "same",
 		s: "Every other view of the scene: a reflection probe, a texture a material shows, an imposter bake. Each one is culled and drawn like a main view — opaque, translucent, grab-pass objects in one pass — and submitted.",
@@ -640,7 +640,7 @@ const SWITCHES = [
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::installLightingFamily()"]] },
 	{ id: "shadowsOff", by: "live", l: "Shadow maps off", def: "on", key: "Core/Graphics/ShadowMapping/Enabled", removes: ["shadows"], changes: ["opaque"],
 		s: "No shadow map is rendered, nor its data uploaded: every light lights without shadow. The console switches it for the run, the setting gives the value at launch.",
-		facts: ["The renders to textures have a switch of their own (`setRenderToTexturesEnabled`): off, each one keeps its last picture."],
+		facts: ["The renders to textures have a switch of their own (`setRenderToTexturesEnabled`): off, each one keeps its last picture.", "One light alone: `<Light>.setShadowCasting`. The contact shadows of the main light then leave the lighting family."],
 		code: [["src/Graphics/Renderer.console.cpp", "setShadowMapsEnabled"]] },
 	{ id: "deferredOff", by: "live", l: "Deferred lamps off", def: "on", key: "Core/Graphics/DeferredPunctualLights/Enabled", changes: ["deferred", "opaque", "translucent"],
 		s: "Every small light gets its own forward pass over each batch it reaches. The A/B of the two paths, same frame.",

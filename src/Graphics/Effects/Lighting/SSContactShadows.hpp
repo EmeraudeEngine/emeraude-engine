@@ -240,6 +240,14 @@ namespace EmEn::Graphics::Effects::Lighting
 				return true;
 			}
 
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::drawsMainLightShadows() */
+			[[nodiscard]]
+			bool
+			drawsMainLightShadows () const noexcept override
+			{
+				return true;
+			}
+
 			/**
 			 * @brief Sets the contact shadows parameters.
 			 * @param parameters The new parameters.

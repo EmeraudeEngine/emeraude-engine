@@ -336,7 +336,7 @@ namespace EmEn::Scenes
 		{
 			const bool useColorProjection = light.publishedColorProjection(readStateIndex);
 
-			if ( shadowMapsEnabled && light.isShadowCastingEnabled() && light.hasShadowDescriptorSet() && instance.isShadowReceivingEnabled() )
+			if ( shadowMapsEnabled && light.publishedShadowCasting(readStateIndex) && light.hasShadowDescriptorSet() && instance.isShadowReceivingEnabled() )
 			{
 				return useColorProjection ? passes.full : passes.shadowMap;
 			}
@@ -1125,7 +1125,8 @@ namespace EmEn::Scenes
 	{
 		const uint32_t readStateIndex = m_frameReadStateIndex;
 
-		if ( !m_lightSet.isEnabled() )
+		/* NOTE: A light which casts no shadow any more: its map is drawn once, empty (Component::AbstractLightEmitter). */
+		if ( !m_lightSet.isEnabled() || renderTarget->isKeptEmpty() )
 		{
 			return;
 		}

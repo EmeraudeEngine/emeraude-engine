@@ -46,6 +46,7 @@ changes direction.
 - Decide with the owner: reversed-Z with a finite far plane, or with an infinite far plane (then the view distance
   becomes a culling distance only); shadow maps reversed too or not (orthographic: precision is linear, reversing is
   optional).
+- The light passes of an imposter, whose depth macOS does not find to the bit from one pass to the next: item `imposters-lose-leaves-in-a-forward-light-pass`, fixed in the same change.
 - The proof: a depth-precision bench (two coplanar-ish surfaces at 1 m … 20 km, z-fighting counted per pixel) before /
   after, every demo at 0 `VUID-`, the three OS.
 

@@ -2420,7 +2420,8 @@ namespace EmEn::Graphics
 			.lightSet = lightSet,
 			.clouds = clouds,
 			.rayTracing = context.rayTracing != nullptr,
-			.mainLight = lightSet != nullptr && lightSet->publishedMainLight(frameView.readStateIndex()).light != nullptr
+			.mainLight = lightSet != nullptr && lightSet->publishedMainLight(frameView.readStateIndex()).light != nullptr,
+			.mainLightShadows = lightSet != nullptr && !lightSet->publishedMainLight(frameView.readStateIndex()).shadowsOff
 		};
 
 		if ( spriteLightReadFrom != nullptr )

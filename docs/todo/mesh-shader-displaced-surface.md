@@ -66,6 +66,8 @@ MoltenVK (Apple M2) and the Windows AMD iGPU both log the fallback exactly once 
 pixel-indistinguishable from `parallax` (inside the run-to-run noise). Only the GPU cost is left — the history below,
 then the split still to measure (last bullet):
 
+- **The bounds do not know the relief** (read in the code, 2026-12-27): `DisplacedGridResource` keeps the box of its flat grid, nothing adds the height of the
+  material's map. The only user is a ground the camera stands on; a displaced panel would vanish when only its relief is in view.
 - **The GPU cost is too high: +9.6 ms of ScenePass** on an RTX 3060 Laptop (Windows, validation ON, relief spawn
   pose): ScenePass 3.91 ms in `parallax` against 13.52 ms in `mesh-shaders`, the whole frame 8.73 → 17.19 ms. The draw
   launches one task workgroup per 1 m tile, 256 × 256 = 65 536 of them for the relief ground, in the colour pass

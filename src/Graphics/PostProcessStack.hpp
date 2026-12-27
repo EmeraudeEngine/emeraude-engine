@@ -442,7 +442,7 @@ namespace EmEn::Graphics
 			/**
 			 * @brief What a frame offers the occupants of a slot: the facts that DISCRIMINATE BETWEEN SIBLINGS, the
 			 * ones canOccupantRun() tests against what an effect declares (requiresRayTracing(), requiresLightSet(),
-			 * requiresMediumVolumes()).
+			 * drawsMainLightShadows(), requiresMediumVolumes()).
 			 * @note A VALUE, made where the facts are known, never re-derived by the readers:
 			 * - at the START of a frame by the renderer, for the selection (syncSlotSelection()) and the
 			 *   indirect-diffuse answer (hasEnabledIndirectDiffuseProvider()) — rayTracing then says "the session can
@@ -462,6 +462,8 @@ namespace EmEn::Graphics
 				/** @brief Whether the frame's render state slot holds a main directional light
 				 * (Scenes::LightSet::publishedMainLight()): the same answer the effects read while recording. */
 				bool mainLight{false};
+				/** @brief False when the shadows of that light were switched off (Scenes::LightSet::PublishedMainLight::shadowsOff). */
+				bool mainLightShadows{true};
 			};
 
 			/**

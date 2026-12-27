@@ -606,6 +606,11 @@ namespace EmEn::Graphics
 			return false;
 		}
 
+		if ( effect.drawsMainLightShadows() && !capabilities.mainLightShadows )
+		{
+			return false;
+		}
+
 		/* The cloud pass has nothing to draw without a cloud — and, not running, it is never
 		 * materialized: a scene that never holds a cloud never allocates it. */
 		if ( effect.requiresMediumVolumes() && (capabilities.clouds == nullptr || capabilities.clouds->empty()) )

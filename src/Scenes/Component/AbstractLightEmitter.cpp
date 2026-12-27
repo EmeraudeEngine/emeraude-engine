@@ -33,6 +33,7 @@
 #include "emeraude_config.hpp"
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -135,6 +136,7 @@ namespace EmEn::Scenes::Component
 		*std::next(m_publishedVisibleSourceAreas.begin(), writeStateIndex) = m_visibleSourceArea;
 		*std::next(m_publishedEnabled.begin(), writeStateIndex) = this->isEnabled();
 		*std::next(m_publishedColorProjection.begin(), writeStateIndex) = this->hasColorProjectionTexture();
+		*std::next(m_publishedShadowCasting.begin(), writeStateIndex) = this->isShadowCastingEnabled();
 		m_publishedGeneration[writeStateIndex] = m_logicGeneration;
 
 		/* The linked material's emission changes when the light's state is published, not when it is set: the bulb and
@@ -346,6 +348,34 @@ namespace EmEn::Scenes::Component
 	}
 
 	bool
+	AbstractLightEmitter::enableShadowCasting (bool state) noexcept
+	{
+		if ( this->shadowMapResolution() == 0 )
+		{
+			TraceInfo{TracerTag} << "The shadow map texture wasn't requested at light creation ! Cancelling ...";
+
+			return false;
+		}
+
+		const bool resumes = state && !this->isShadowCastingEnabled();
+
+		this->setFlag(ShadowMapEnabled, state);
+
+		/* The view of the shadow map and the light-space matrix follow the light only while it casts (move()): one which moved without a
+		 * shadow takes its place again. */
+		if ( resumes )
+		{
+			this->move(this->getWorldCoordinates());
+		}
+
+		this->requestVideoMemoryUpdate();
+
+		this->syncShadowMapRendering();
+
+		return true;
+	}
+
+	bool
 	AbstractLightEmitter::setShadowMapRenderedOnce (bool state) noexcept
 	{
 		if ( state && this->shadowMapFollowsTheView() )
@@ -382,14 +412,22 @@ namespace EmEn::Scenes::Component
 		}
 
 		/* Off: the light draws nothing, so nothing samples its map. It keeps its content; a light switched back on
-		 * renders it on the next frame, before the frame that lights with it.
-		 * NOT on "casts no shadow": the light passes stop sampling the map, other readers may not (the volumetric effects):
-		 * engine item light-shadow-runtime-toggle. */
+		 * renders it on the next frame, before the frame that lights with it. */
 		shadowMap->suspendRendering(!this->isEnabled());
+
+		/* No shadow: the light passes stop sampling the map, the volumetric effects do not. It is drawn once, empty, and says "lit"
+		 * everywhere. */
+		const bool casts = this->isShadowCastingEnabled();
+		const bool changed = shadowMap->setKeptEmpty(!casts);
 
 		/* Continuous (the default) or on demand. Switching to on demand keeps the pending render of a continuous map
 		 * (automatic rendering leaves it out of date), so a map is always rendered at least once. */
-		shadowMap->setAutomaticRenderingState(!this->isShadowMapRenderedOnce());
+		shadowMap->setAutomaticRenderingState(casts && !this->isShadowMapRenderedOnce());
+
+		if ( changed )
+		{
+			shadowMap->setRenderOutOfDate();
+		}
 	}
 
 	void

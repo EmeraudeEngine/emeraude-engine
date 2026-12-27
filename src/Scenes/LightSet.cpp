@@ -780,6 +780,7 @@ namespace EmEn::Scenes
 		published.direction = emission.direction;
 		published.intensity = emission.intensity;
 		published.enabled = main->publishedEnabled(writeStateIndex);
+		published.shadowsOff = main->shadowMapResolution() > 0 && !main->publishedShadowCasting(writeStateIndex);
 		published.light = std::move(main);
 	}
 
@@ -937,7 +938,7 @@ namespace EmEn::Scenes
 					entry.outerCosAngle = 0.0F;
 					/* Raster shadow-casting flag: RT effects only trace shadow rays for lights that
 					 * cast shadows in the raster passes, so reflections/GI match the rendered scene. */
-					entry.castsShadow = light->isShadowCastingEnabled() ? 1.0F : 0.0F;
+					entry.castsShadow = light->publishedShadowCasting(readStateIndex) ? 1.0F : 0.0F;
 					/* NOTE: A directional light's colour projection is not carried to the traced lanes (its matrix depends
 					 * on the block layout, and a cascaded light does not project in the raster either). The entry lives in
 					 * mapped memory: every field is written. */
@@ -1018,7 +1019,7 @@ namespace EmEn::Scenes
 					entry.outerCosAngle = 0.0F;
 					/* Raster shadow-casting flag: RT effects only trace shadow rays for lights that
 					 * cast shadows in the raster passes, so reflections/GI match the rendered scene. */
-					entry.castsShadow = light->isShadowCastingEnabled() ? 1.0F : 0.0F;
+					entry.castsShadow = light->publishedShadowCasting(readStateIndex) ? 1.0F : 0.0F;
 
 					/* The colour projection, a cubemap sampled along the light → point direction. An ANIMATED one (a frame
 					 * of a cubemap array) is not carried: the traced lanes do not bind that table. */
@@ -1068,7 +1069,7 @@ namespace EmEn::Scenes
 					entry.outerCosAngle = block[SpotLight::OuterCosAngleOffset];
 					/* Raster shadow-casting flag: RT effects only trace shadow rays for lights that
 					 * cast shadows in the raster passes, so reflections/GI match the rendered scene. */
-					entry.castsShadow = light->isShadowCastingEnabled() ? 1.0F : 0.0F;
+					entry.castsShadow = light->publishedShadowCasting(readStateIndex) ? 1.0F : 0.0F;
 
 					/* The colour projection, a picture through the light's matrix: the very matrix, index and boost the
 					 * raster light pass reads in this published block. */

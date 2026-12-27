@@ -21,7 +21,7 @@
 	same session; a new measurement replaces COSTS with its date. Code references are SYMBOLS (file + function), never
 	line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
 	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day; the fire in the reflections, then what blended
-	sprites hide, on 2026-12-27 (uncommitted when written).
+	sprites hide, then the shadow of one light, on 2026-12-27 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/lighting-lanes.md).
 -->
@@ -318,7 +318,7 @@
 			filled by one of two implementations: a screen-space one that reads only the frame's images, a ray-traced one
 			that traces the scene. Which lane runs, what each costs (MEASURED), what the two share, and where a new effect
 			plugs in. Pick a slot, an occupant, a step or a shared part: its details open beside it. Written from the code
-			on 2026-12-01, the fire in the reflections and what blended sprites hide on 2026-12-27; references are symbols, search them.</p>
+			on 2026-12-01, the fire in the reflections, what blended sprites hide and the shadow of one light on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -467,7 +467,7 @@ const CHOICE = [
 		facts: ["`select` can mix the lanes slot by slot (a traced GI beside a screen-space AO): allowed, but the occlusion lane then has no partner and the traced AO traces itself.", "`getStatus` says, per slot, what runs and whether it is what was selected."],
 		code: [["src/Graphics/PostProcessStack.console.cpp", "PostProcessStack::onRegisterToConsole()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::selectOccupant()"]] },
 	{ id: "gate", phase: "frame", l: "Can the selected occupant run?",
-		s: "One gate, asked by the selection and by the recorder alike: the occupant's creation has not failed; a traced one has something to trace THIS frame (the TLAS is built asynchronously, a scene may hold no traced geometry); a contact shadow has a main light.",
+		s: "One gate, asked by the selection and by the recorder alike: the occupant's creation has not failed; a traced one has something to trace THIS frame (the TLAS is built asynchronously, a scene may hold no traced geometry); a contact shadow has a main light, whose shadow was not switched off (`setShadowCasting`).",
 		facts: ["The same gate decides who owns the indirect diffuse: a recorder and a selection cannot disagree."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::canOccupantRun()"]] },
 	{ id: "fallback", phase: "frame", l: "A grace, then the fallback",
@@ -546,7 +546,7 @@ const PLUG = [
 		facts: ["`slot()` is pure virtual: an effect that does not say where it belongs does not compile."],
 		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "slot()"], ["src/Graphics/AbstractRayTracedEffect.hpp", "createTraceLayout()"]] },
 	{ id: "inputs", l: "Declare what it reads",
-		s: "`requiresDepth()`, `requiresNormals()`, `requiresMaterialProperties()`, `requiresAlbedo()`, `requiresHDR()`, `requiresVelocity()`, `requiresJitter()`, and what the gate checks: `requiresLightSet()`, `requiresMediumVolumes()`.",
+		s: "`requiresDepth()`, `requiresNormals()`, `requiresMaterialProperties()`, `requiresAlbedo()`, `requiresHDR()`, `requiresVelocity()`, `requiresJitter()`, and what the gate checks: `requiresLightSet()`, `drawsMainLightShadows()`, `requiresMediumVolumes()`.",
 		facts: ["⚠️ An input no filed effect declared before adds an attachment to the scene target that every frame pays, in both lanes (the union)."],
 		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "requiresLightSet()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::requiresVelocity()"]] },
 	{ id: "targets", l: "Own its targets",

@@ -2416,7 +2416,8 @@ namespace EmEn::Graphics
 				.lightSet = &scene->lightSet(),
 				.clouds = sceneMediumVolumeSet(scene.get()),
 				.rayTracing = m_rayTracing.usable() && scene->hasAccelerationStructure(),
-				.mainLight = scene->lightSet().publishedMainLight(scene->frameReadStateIndex()).light != nullptr
+				.mainLight = scene->lightSet().publishedMainLight(scene->frameReadStateIndex()).light != nullptr,
+				.mainLightShadows = !scene->lightSet().publishedMainLight(scene->frameReadStateIndex()).shadowsOff
 			};
 
 			if ( stack != nullptr )
@@ -3426,7 +3427,7 @@ namespace EmEn::Graphics
 
 			/* The update policy of the render target: a map rendered ONCE (a static light's, on request) renders only
 			 * while out of date. A continuous map is automatic (the ShadowMap constructors). */
-			if ( !shadowMap->isAutomaticRendering() && !shadowMap->isRenderOutOfDate() )
+			if ( !shadowMap->takeRenderRequest() )
 			{
 				return;
 			}
@@ -3436,6 +3437,8 @@ namespace EmEn::Graphics
 			if ( !commandBuffer->begin() )
 			{
 				TraceError{ClassId} << "Unable to begin with render target '" << shadowMap->id() << "' command buffer!";
+
+				shadowMap->setRenderOutOfDate();
 
 				return;
 			}
@@ -3478,6 +3481,8 @@ namespace EmEn::Graphics
 			{
 				TraceError{ClassId} << "Unable to finish the command buffer for render target '" << shadowMap->id() << '!';
 
+				shadowMap->setRenderOutOfDate();
+
 				return;
 			}
 
@@ -3497,6 +3502,8 @@ namespace EmEn::Graphics
 			{
 				TraceError{ClassId} << "Unable to submit command buffer for render target '" << shadowMap->id() << "' !";
 
+				shadowMap->setRenderOutOfDate();
+
 				return;
 			}
 
@@ -3506,9 +3513,6 @@ namespace EmEn::Graphics
 			 * hasBeenRendered() answered "never" for a map that renders every single frame — a
 			 * false negative that sent a CSM investigation chasing a phantom empty map. */
 			shadowMap->markRendered();
-
-			/* A no-op on a continuous map; an on-demand one is up to date until the next request. */
-			shadowMap->setRenderFinished();
 		});
 	}
 
@@ -3541,18 +3545,17 @@ namespace EmEn::Graphics
 				return;
 			}
 
-			/* Honors the update policy: with automatic rendering OFF, the target renders only
-			 * while flagged out-of-date ("once" probes, on-demand re-bakes via
-			 * setRenderOutOfDate()). This contract existed on the render target but had no
-			 * consumer — every target used to re-render every frame whatever its flags. */
-			if ( !renderToTexture->isAutomaticRendering() && !renderToTexture->isRenderOutOfDate() )
+			/* A suspendable probe gets ONE guaranteed render before suspension: the materials
+			 * sampling it then hold a stale-but-real bake instead of an undefined (black) image. */
+			if ( suspendReflectionProbes && renderToTexture->isSuspendableByPostProcessReflections() && renderToTexture->hasBeenRendered() )
 			{
 				return;
 			}
 
-			/* A suspendable probe gets ONE guaranteed render before suspension: the materials
-			 * sampling it then hold a stale-but-real bake instead of an undefined (black) image. */
-			if ( suspendReflectionProbes && renderToTexture->isSuspendableByPostProcessReflections() && renderToTexture->hasBeenRendered() )
+			/* Honors the update policy: with automatic rendering OFF, the target renders only
+			 * while flagged out-of-date ("once" probes, on-demand re-bakes via
+			 * setRenderOutOfDate()). Tested last: a target suspended above keeps its request. */
+			if ( !renderToTexture->takeRenderRequest() )
 			{
 				return;
 			}
@@ -3562,6 +3565,8 @@ namespace EmEn::Graphics
 			if ( !commandBuffer->begin() )
 			{
 				TraceError{ClassId} << "Unable to begin with render target '" << renderToTexture->id() << "' command buffer!";
+
+				renderToTexture->setRenderOutOfDate();
 
 				return;
 			}
@@ -3622,6 +3627,8 @@ namespace EmEn::Graphics
 			{
 				TraceError{ClassId} << "Unable to finish the command buffer for render target '" << renderToTexture->id() << "' !";
 
+				renderToTexture->setRenderOutOfDate();
+
 				return;
 			}
 
@@ -3663,13 +3670,12 @@ namespace EmEn::Graphics
 			{
 				TraceError{ClassId} << "Unable to submit command buffer for render target '" << renderToTexture->id() << "' !";
 
+				renderToTexture->setRenderOutOfDate();
+
 				return;
 			}
 
-			/* Update-policy bookkeeping: a "once"/on-demand target is now up to date
-			 * (no-op with automatic rendering ON), and the guaranteed-first-render rule of
-			 * the suspension is satisfied. */
-			renderToTexture->setRenderFinished();
+			/* The guaranteed-first-render rule of the suspension is satisfied. */
 			renderToTexture->markRendered();
 
 			currentFrameScope.declareSemaphore(renderToTexture->semaphore(), false);

@@ -273,9 +273,25 @@ namespace EmEn::Scenes::Component
 					});
 				}, Console::CommandHint::Idempotent);
 
-			/* ⚠️ The two shadow commands REFUSE a light built without a shadow map: the map is allocated at creation
-			 * only. There is NO command which switches the shadow of ONE light: what remains to be settled before it is in
-			 * the engine item light-shadow-runtime-toggle. Every shadow map at once: RendererService.setShadowMapsEnabled(). */
+			/* ⚠️ The shadow commands REFUSE a light built without a shadow map: the map is allocated at creation
+			 * only. Every shadow map at once: RendererService.setShadowMapsEnabled(). */
+			adapter.bindCommand("setShadowCasting", "Switches the shadow of one light on or off, the light itself stays. Off, its shadow map is not drawn any more, and the contact shadows of a main light and its shafts in the fog go too. Refused for a light built without a shadow map.",
+				{
+					EntityParameter,
+					ComponentParameter,
+					{"enabled", "1 (true) casts shadows, 0 (false) lights without shadow."}
+				},
+				[&adapter] (const std::string & entity, const std::string & component, bool enabled) {
+					return adapter.act(entity, component, [enabled] (light_t & light) {
+						if ( !light.enableShadowCasting(enabled) )
+						{
+							return Console::CommandResult::error("Light '" + light.name() + "' was built without a shadow map: it has no shadow to switch.");
+						}
+
+						return changed(light, "Light '" + light.name() + ( enabled ? "' casts its shadow." : "' casts no shadow." ));
+					});
+				}, Console::CommandHint::Idempotent);
+
 			adapter.bindCommand("setPCFRadius", "Sets the soft-edge filter radius of a light's shadow (percentage-closer filtering). Refused for a light built without a shadow map.",
 				{
 					EntityParameter,

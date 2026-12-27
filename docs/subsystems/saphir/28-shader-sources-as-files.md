@@ -20,6 +20,12 @@ used by the effects written in a file (lot 3, [graphics topic 48](../graphics/13
 - **Local files only**: a shader downloaded from an URL is not in the store, so it is refused.
 - **The word `layout` is refused** (2026-12-24): the engine declares the inputs, the outputs and the resources. The macros of the files end with
   them (base doc 38).
+- **What the macros make is counted before the compiler** (owner, 2026-12-27; base doc 38): twenty macros that double make glslang take
+  3 GiB, thirty never end, and it cannot be stopped. A text whose macros make more than 262 144 words, or nest their calls deeper
+  than 128, is refused like any other fault, with its file, its line and the macro: `Materials/TestBomb.glsl:24: the macros make more
+  than 262144 words at 'M19'`. Seen in a scene: the material is magenta, the memory of the process does not move. **Below** Unreal and
+  Unity, which compile in a separate process they can stop: another way to keep the compiler busy (a text on which its own error
+  recovery never ends) is not covered.
 - **A refused text is not a failed resource**: the resource is Loaded, its `content()` is `nullptr` and `lastError()` says
   why. The author corrects the file and the content appears, without a relaunch. A user treats a source without content as
   a failed shader (magenta material on a first load).

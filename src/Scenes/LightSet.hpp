@@ -602,7 +602,7 @@ namespace EmEn::Scenes
 					return false;
 				}
 
-				return !(shadowMapsEnabled && light.isShadowCastingEnabled() && light.hasShadowDescriptorSet());
+				return !(shadowMapsEnabled && light.publishedShadowCasting(readStateIndex) && light.hasShadowDescriptorSet());
 			}
 
 			/** @brief The scene's main directional light as one render state slot published it. */
@@ -620,6 +620,9 @@ namespace EmEn::Scenes
 				/** @brief Whether the light was enabled. A disabled main light lights nothing (it keeps its last
 				 * intensity and colour: a celestial clock switches its sun off at sunset). */
 				bool enabled{false};
+				/** @brief Whether the light holds a shadow map and its shadows were switched off
+				 * (AbstractLightEmitter::enableShadowCasting()). False for a light built without a map: its contact shadows are drawn. */
+				bool shadowsOff{false};
 			};
 
 			/**

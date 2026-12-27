@@ -93,6 +93,9 @@ integrated GPU draws `sponza` in 112 ms instead of 168.
 59.7 to 71.3 images per second at its launch pose, from 50.5 to 90.4 over its woods at 460 m, from 61.8 to 134.8 at 760 m (scene pass 11.3 → 2.3 ms at 460 m). Same mean light
 within 0.4 %, no more shimmer still or in flight, in both lighting lanes. With every screen-space effect the woods are 1.2 % darker at 460 m: these effects now find
 leaves instead of a flat card.
+[Windows](../../rundb/2026-12-27-multi-windows-sun-of-the-imposters-in-the-deferred-resolve.md), RTX 3500 Ada: 65.6 → 76.2, 38.0 → 92.8 and 41.4 → 102.0 at the same poses; an Intel integrated GPU draws the same
+picture. [macOS](../../rundb/2026-12-27-apple-m6-sun-of-the-imposters-in-the-deferred-resolve.md), Apple M6: 35.2 → 37.8, 36.4 → 42.7 and 47.0 → 58.0.
+Over the woods the sun's shadow map is then half of the GPU time, and its recording (`Scene::castShadows()`) what the rendering thread does most.
 
 ## The two paths compared
 
@@ -106,6 +109,8 @@ leaves instead of a flat card.
 
 ## Known gaps
 
+- ⚠️ On macOS an imposter lit by a FORWARD pass loses part of its leaves (item [`imposters-lose-leaves-in-a-forward-light-pass`](../../todo/imposters-lose-leaves-in-a-forward-light-pass.md)):
+  the sun when the resolve is off, a shadowed or projected lamp, a picture without a G-buffer.
 - The lamps resolved from the G-buffer do not read the agreement of the normals yet: a lamp lights an imposter by its mean normal.
 - No demo shows a lit opaque object which refuses the shadows: that path is read in the code, never seen in a picture (`paths` and `beams` draw unlit).
 - Not measured: AMD; other sizes than 1280×720.

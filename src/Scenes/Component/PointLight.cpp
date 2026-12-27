@@ -32,7 +32,7 @@
 #include <cmath>
 
 /* Local inclusions. */
-#include "Animations/AnimationInterface.hpp"
+#include "Animations/AnimatableInterface.hpp"
 #include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -272,7 +272,7 @@ namespace EmEn::Scenes::Component
 					/* Create the descriptor set with the shadow map bound to binding 1. */
 					if ( this->createShadowDescriptorSet(scene) )
 					{
-						this->enableShadowCasting(true);
+						static_cast< void >(this->enableShadowCasting(true));
 
 							/* Auto-calculate PCFRadius based on shadow map resolution. */
 						m_PCFRadius = (1.0F / static_cast< float >(resolution)) * 100.0F;

@@ -34,7 +34,7 @@
 #include <span>
 
 /* Local inclusions. */
-#include "Animations/AnimationInterface.hpp"
+#include "Animations/AnimatableInterface.hpp"
 #include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -303,7 +303,7 @@ namespace EmEn::Scenes::Component
 				return false;
 			}
 
-			this->enableShadowCasting(true);
+			static_cast< void >(this->enableShadowCasting(true));
 
 			TraceSuccess{ClassId} << "Shadow map (" << resolution << "px²) successfully created for directional light '" << this->name() << "'.";
 

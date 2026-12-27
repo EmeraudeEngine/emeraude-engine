@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -41,6 +42,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <ratio>
 #include <sstream>
 #include <string>
@@ -68,9 +70,11 @@
 #include "Graphics/DeferredLightResolve.hpp"
 #include "Graphics/FrameCapture.hpp"
 #include "Graphics/FrameDiagnostics.hpp"
+#include "Graphics/Material/ShaderResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/PostProcessor.hpp"
 #include "Graphics/RenderDocCapture.hpp"
+#include "Graphics/ShaderParameter.hpp"
 #include "Graphics/TextureResource/Abstract.hpp"
 #include "Graphics/TextureResource/AnimatedTexture2D.hpp"
 #include "Graphics/TextureResource/AnimatedTextureCubemap.hpp"
@@ -203,6 +207,114 @@ namespace EmEn::Graphics
 			}
 
 			return texture->image();
+		}
+
+		/**
+		 * @brief Returns a parameter's value as JSON, written like in a material file: a number, true / false, or an array.
+		 * @param value The value.
+		 * @return Json::Value
+		 */
+		[[nodiscard]]
+		Json::Value
+		toJSON (const ShaderValue & value) noexcept
+		{
+			const auto & words = value.words();
+
+			switch ( value.type() )
+			{
+				case ShaderParameterType::Float :
+					return {static_cast< double >(std::bit_cast< float >(words.front()))};
+
+				case ShaderParameterType::Integer :
+					return {std::bit_cast< int32_t >(words.front())};
+
+				case ShaderParameterType::Boolean :
+					return {words.front() != 0};
+
+				case ShaderParameterType::Vector2 :
+				case ShaderParameterType::Vector3 :
+				case ShaderParameterType::Vector4 :
+				case ShaderParameterType::Color :
+					break;
+			}
+
+			Json::Value components{Json::arrayValue};
+
+			for ( const auto word : words | std::views::take(wordCount(value.type())) )
+			{
+				components.append(static_cast< double >(std::bit_cast< float >(word)));
+			}
+
+			return components;
+		}
+
+		/**
+		 * @brief Returns the parameters of a material written in GLSL as JSON.
+		 * @pre The material is loaded.
+		 * @param material A reference to the material.
+		 * @return Json::Value
+		 */
+		[[nodiscard]]
+		Json::Value
+		shaderMaterialState (const Material::ShaderResource & material) noexcept
+		{
+			Json::Value parameters{Json::arrayValue};
+
+			for ( const auto & parameter : material.parameters() )
+			{
+				Json::Value entry{Json::objectValue};
+				entry["name"] = parameter.name;
+				entry["type"] = to_cstring(parameter.defaultValue.type());
+				entry["value"] = toJSON(material.parameter(parameter.name).value_or(parameter.defaultValue));
+				entry["default"] = toJSON(parameter.defaultValue);
+
+				if ( parameter.minimum.has_value() )
+				{
+					entry["minimum"] = static_cast< double >(*parameter.minimum);
+				}
+
+				if ( parameter.maximum.has_value() )
+				{
+					entry["maximum"] = static_cast< double >(*parameter.maximum);
+				}
+
+				parameters.append(std::move(entry));
+			}
+
+			Json::Value state{Json::objectValue};
+			state["material"] = material.name();
+			state["parameters"] = std::move(parameters);
+
+			return state;
+		}
+
+		/**
+		 * @brief Returns a loaded material written in GLSL.
+		 * @note Never loads one: a command changes what a scene draws.
+		 * @param manager The resource manager.
+		 * @param name The name of the material.
+		 * @return std::shared_ptr< Material::ShaderResource > nullptr when no loaded material has this name.
+		 */
+		[[nodiscard]]
+		std::shared_ptr< Material::ShaderResource >
+		findShaderMaterial (const Resources::Manager & manager, std::string_view name) noexcept
+		{
+			const auto * container = manager.container< Material::ShaderResource >();
+
+			if ( container == nullptr )
+			{
+				return nullptr;
+			}
+
+			for ( const auto & material : container->resourcesSnapshot() )
+			{
+				if ( material != nullptr && material->isLoaded() && material->name() == name )
+				{
+					return material;
+				}
+			}
+
+			return nullptr;
 		}
 
 		/**
@@ -1274,6 +1386,56 @@ namespace EmEn::Graphics
 
 			return report.errors.empty() ? Console::CommandResult::success(answer) : Console::CommandResult::error(answer);
 		});
+
+		this->bindCommand("listShaderMaterials", "Lists the loaded materials written in GLSL as JSON, each with its parameters: name, type, current value, default value and limits. setShaderMaterialParameter() changes one.", [this] () {
+			Json::Value materials{Json::arrayValue};
+
+			if ( const auto * container = m_resourcesManager.container< Material::ShaderResource >(); container != nullptr )
+			{
+				for ( const auto & material : container->resourcesSnapshot() )
+				{
+					if ( material != nullptr && material->isLoaded() )
+					{
+						materials.append(shaderMaterialState(*material));
+					}
+				}
+			}
+
+			return Console::CommandResult::json(FastJSON::stringify(materials));
+		}, Console::CommandHint::ReadOnly);
+
+		this->bindCommand("setShaderMaterialParameter", "Changes a parameter of a loaded material written in GLSL, for everything drawn with that material and for this run: its file is not touched, nothing is compiled. The value is brought within the limits of the parameter; the answer gives the values kept.",
+			{
+				{"material", "The name of the material (listShaderMaterials() gives them)."},
+				{"parameter", "The name of the parameter, as the material file writes it."},
+				{"value", "The value, as the material file writes it: 0.5, true, or between quotes \"[1, 0.5, 0.2, 1]\" for a colour (four numbers) or a vector (as many numbers as it has components)."}
+			},
+			[this] (const std::string & materialName, const std::string & parameterName, const std::string & text) {
+				const auto material = findShaderMaterial(m_resourcesManager, materialName);
+
+				if ( material == nullptr )
+				{
+					return Console::CommandResult::error("No loaded material written in GLSL is named '" + materialName + "' (listShaderMaterials() gives them).");
+				}
+
+				const auto current = material->parameter(parameterName);
+
+				if ( !current )
+				{
+					return Console::CommandResult::error("The material '" + materialName + "' has no parameter '" + parameterName + "'.");
+				}
+
+				/* NOTE: A document's root is an object or an array: the value is read as the one element of an array. */
+				const auto document = FastJSON::getRootFromString("[" + text + "]", 3, true);
+				const auto value = document && document->isArray() && document->size() == 1 ? ShaderParameterList::readValue((*document)[0], current->type()) : std::nullopt;
+
+				if ( !value || !material->setParameter(parameterName, *value) )
+				{
+					return Console::CommandResult::error("'" + text + "' is no value for the parameter '" + parameterName + "' of the material '" + materialName + "': it takes a finite " + to_cstring(current->type()) + ", written like " + FastJSON::stringify(toJSON(*current)) + ".");
+				}
+
+				return Console::CommandResult::json(FastJSON::stringify(shaderMaterialState(*material)));
+			}, Console::CommandHint::Idempotent);
 
 		this->bindCommand("getStatus", "Returns renderer statistics (FPS, frame time, resolution), then whether the shadow maps and the renders to textures are on.", [this] () {
 			const auto & stats = this->statistics();

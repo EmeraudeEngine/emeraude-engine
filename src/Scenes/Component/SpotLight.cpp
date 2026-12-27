@@ -32,7 +32,7 @@
 #include <utility>
 
 /* Local inclusions. */
-#include "Animations/AnimationInterface.hpp"
+#include "Animations/AnimatableInterface.hpp"
 #include "BlobTrait.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -248,7 +248,7 @@ namespace EmEn::Scenes::Component
 					/* Create the shadow-enabled descriptor set (UBO + shadow map sampler). */
 					if ( this->createShadowDescriptorSet(scene) )
 					{
-						this->enableShadowCasting(true);
+						static_cast< void >(this->enableShadowCasting(true));
 
 						this->updateLightSpaceMatrix();
 					}

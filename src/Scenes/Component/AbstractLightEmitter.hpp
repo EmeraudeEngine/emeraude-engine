@@ -44,14 +44,12 @@
 #include "ObserverTrait.hpp"
 
 /* Local inclusions for usages. */
-#include "BlobTrait.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 #include "Scenes/AVConsole/Types.hpp"
 #include "ScopedRegistration.hpp"
-#include "Tracer.hpp"
 
 /* Forward declarations. */
 namespace EmEn
@@ -365,24 +363,15 @@ namespace EmEn::Scenes::Component
 			bool primeVideoMemory () noexcept;
 
 			/**
-			 * @brief Enables the shadow casting.
-			 * @note The shadow map must have been requested at light creation.
+			 * @brief Enables the shadow casting (Unreal Engine: `Cast Shadows`, Unity: `Light.shadows`).
+			 * @note The shadow map must have been requested at light creation. Switched off, the light is drawn without any shadow, the
+			 * contact shadows of a main light included, and its map is drawn once more, empty, then left alone (RenderTarget::Abstract::setKeptEmpty()).
+			 * Logic thread: the render reads the published state (publishedShadowCasting()).
 			 * @param state The state.
+			 * @return bool False when the light was built without a shadow map.
 			 */
-			void
-			enableShadowCasting (bool state) noexcept
-			{
-				if ( this->shadowMapResolution() == 0 )
-				{
-					TraceInfo{TracerTag} << "The shadow map texture wasn't requested at light creation ! Cancelling ...";
-
-					return;
-				}
-
-				this->setFlag(ShadowMapEnabled, state);
-
-				this->syncShadowMapRendering();
-			}
+			[[nodiscard]]
+			bool enableShadowCasting (bool state) noexcept;
 
 			/**
 			 * @brief Renders the shadow map ONCE instead of every frame. Off by default.
@@ -414,7 +403,8 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @brief Returns whether the shadow casting is enabled.
-			 * @note The shadow map must have been requested at light creation.
+			 * @note The shadow map must have been requested at light creation. The LIVE state, for the logic thread: a frame reads
+			 * publishedShadowCasting().
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -625,6 +615,20 @@ namespace EmEn::Scenes::Component
 			publishedColorProjection (uint32_t readStateIndex) const noexcept
 			{
 				return *std::next(m_publishedColorProjection.begin(), readStateIndex);
+			}
+
+			/**
+			 * @brief Returns whether the light casted its shadow in a render state slot.
+			 * @note Render-thread read, like publishedEnabled(): the choice of a pass reads THIS, never isShadowCastingEnabled().
+			 * @pre readStateIndex < RenderStateSlotCount.
+			 * @param readStateIndex The render state slot latched by the frame.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			publishedShadowCasting (uint32_t readStateIndex) const noexcept
+			{
+				return *std::next(m_publishedShadowCasting.begin(), readStateIndex);
 			}
 
 			/**
@@ -1001,8 +1005,8 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @brief Hands the light's state to its shadow map: suspended while the light is off,
-			 * on demand when rendered once. The setters call it on every change, enableShadowCasting(true) included,
-			 * which every light calls once its map exists.
+			 * on demand when rendered once, drawn once without a caster when the light casts no shadow. The setters call it on
+			 * every change, enableShadowCasting(true) included, which every light calls once its map exists.
 			 */
 			void syncShadowMapRendering () const noexcept;
 
@@ -1072,6 +1076,8 @@ namespace EmEn::Scenes::Component
 			std::array< bool, RenderStateSlotCount > m_publishedEnabled{};
 			/** @brief Whether the light projects a texture, one per render state slot (filled with the blocks). */
 			std::array< bool, RenderStateSlotCount > m_publishedColorProjection{};
+			/** @brief Published copies of the shadow casting flag, one per render state slot (publishedShadowCasting()). */
+			std::array< bool, RenderStateSlotCount > m_publishedShadowCasting{};
 			/** @brief Whether takeEmissionStep() ran once (m_checkedEmission holds an emission). Logic thread. */
 			bool m_emissionChecked{false};
 	};

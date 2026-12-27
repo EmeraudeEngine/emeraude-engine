@@ -258,18 +258,48 @@ namespace EmEn::Graphics::RenderTarget
 			}
 
 			/**
-			 * @brief Sets the render is finished.
-			 * @note Ineffective with automatic rendering ON.
+			 * @brief Takes the pending request of a render: the caller draws the target now.
+			 * @note Render thread, BEFORE it reads what it draws. A request made from here on asks for another render: cleared once the
+			 * drawing was submitted (until 2026-12-27), it was lost with a request made in between. A caller which fails to draw gives the
+			 * request back, with setRenderOutOfDate().
+			 * @return bool False when nothing asks for a render. Always true with automatic rendering ON.
 			 */
-			void
-			setRenderFinished () noexcept
+			[[nodiscard]]
+			bool
+			takeRenderRequest () noexcept
 			{
 				if ( this->isAutomaticRendering() )
 				{
-					return;
+					return true;
 				}
 
-				m_renderOutOfDate.store(false, std::memory_order_release);
+				return m_renderOutOfDate.exchange(false, std::memory_order_acq_rel);
+			}
+
+			/**
+			 * @brief Keeps a shadow map empty: no caster is drawn in it, every reader finds the light everywhere.
+			 * @note Set by a light which casts no shadow any more (Scenes::Component::AbstractLightEmitter), whose map is then drawn once
+			 * more. The light passes stop reading it, but the volumetric effects march the sun's map whatever the light says: they
+			 * then show an unshadowed sun, as in Unreal Engine, without a case of their own. Logic thread.
+			 * @param state True to draw no caster.
+			 * @return bool Whether the state changed: the map must then be drawn again.
+			 */
+			[[nodiscard]]
+			bool
+			setKeptEmpty (bool state) noexcept
+			{
+				return m_keptEmpty.exchange(state, std::memory_order_acq_rel) != state;
+			}
+
+			/**
+			 * @brief Returns whether no caster is drawn in this shadow map.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isKeptEmpty () const noexcept
+			{
+				return m_keptEmpty.load(std::memory_order_acquire);
 			}
 
 			/**
@@ -946,6 +976,7 @@ namespace EmEn::Graphics::RenderTarget
 			std::atomic< bool > m_renderOutOfDate{false};
 			std::atomic< bool > m_automaticRendering{false};
 			std::atomic< bool > m_renderingSuspended{false};
+			std::atomic< bool > m_keptEmpty{false};
 			bool m_suspendableByPostProcessReflections{false};
 			/* NOTE: Set by the render thread, read by excludeFromRendering() on the caller's thread. */
 			std::atomic< bool > m_hasBeenRendered{false};

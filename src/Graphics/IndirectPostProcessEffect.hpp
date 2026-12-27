@@ -290,6 +290,19 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Returns whether this effect draws shadows of the main directional light, hence nothing once that light's shadows were
+			 * switched off (Scenes::Component::AbstractLightEmitter::enableShadowCasting()).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			drawsMainLightShadows () const noexcept
+			{
+				return false;
+			}
+
+			/**
 			 * @brief Returns whether this effect draws the scene's volumetric clouds, hence needs some.
 			 * @note Effects returning true are skipped — and never MATERIALIZED — while the scene holds no
 			 * Component::CloudVolume: the same gate as requiresLightSet(), applied by both the executor
