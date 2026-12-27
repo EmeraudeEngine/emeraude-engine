@@ -104,7 +104,7 @@ conclude from `NodeAnimation` that the interface is unnecessary.
 `…Translation` ones) and events do not have that property by themselves.
 
 **The sails of a windmill need an angle at a time.** The per-axis rotations of a node are increments per cycle, and the
-absolute ones are empty (`animatable-properties-coverage`): turning works today, but seeking, or stopping at an angle, does not.
+absolute ones are empty (`absolute-rotation-animation-does-nothing`): turning works today, but seeking, or stopping at an angle, does not.
 A full turn also needs an axis and an angle: interpolated as orientations, 0° to 360° is no motion at all.
 
 **Animated is not outside the physics**: an animated node with a collision model is a KINEMATIC body, it pushes what it meets
