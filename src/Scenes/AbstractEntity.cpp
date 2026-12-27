@@ -28,6 +28,8 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <optional>
 #include <ranges>
@@ -311,7 +313,7 @@ namespace EmEn::Scenes
 
 					if ( component->contributesToEntityExtents() )
 					{
-						m_renderBoundingBox.merge(component->renderBoundingBox());
+						m_renderBoundingBox.merge(this->withWorldThickness(component->renderBoundingBox()));
 					}
 				}
 
@@ -362,7 +364,7 @@ namespace EmEn::Scenes
 				{
 					if ( !this->isFlagEnabled(IsCollisionModelWithdrawn) )
 					{
-						m_collisionModel = std::make_unique< BoxCollisionModel >(component->localBoundingBox());
+						m_collisionModel = std::make_unique< BoxCollisionModel >(this->withWorldThickness(component->localBoundingBox()));
 					}
 				}
 				else if ( !m_collisionModel->areShapeParametersOverridden() )
@@ -379,7 +381,7 @@ namespace EmEn::Scenes
 
 						case CollisionModelType::Box :
 						case CollisionModelType::Capsule :
-							m_collisionModel->mergeShapeParameters(component->localBoundingBox());
+							m_collisionModel->mergeShapeParameters(this->withWorldThickness(component->localBoundingBox()));
 							break;
 
 						case CollisionModelType::TriangleMesh :
@@ -503,6 +505,31 @@ namespace EmEn::Scenes
 		return m_drawing != nullptr && m_drawing->selectionVersion != m_drawing->instancesSelectionVersion();
 	}
 
+	Space3D::AACuboid< float >
+	AbstractEntity::withWorldThickness (const Space3D::AACuboid< float > & box) const noexcept
+	{
+		/* Nothing measured: nothing to thicken, and no coordinates to read. */
+		if ( !box.isBounded() )
+		{
+			return box;
+		}
+
+		const auto worldCoordinates = this->getWorldCoordinates();
+		const auto & scaling = worldCoordinates.scalingFactor();
+		const Vector< 3, float > scale{std::abs(scaling[X]), std::abs(scaling[Y]), std::abs(scaling[Z])};
+
+		/* In metres of the world. A small thing gets less: the box of a 1 mm sphere stays the box of a sphere. */
+		const auto largestSide = std::max({box.width() * scale[X], box.height() * scale[Y], box.depth() * scale[Z]});
+		const auto worldThickness = std::min(LeastWorldThickness, largestSide * LeastThicknessRatio);
+
+		/* The box is local. An axis scaled to nothing is left as it is: no thickness reaches the world through it. */
+		const auto localThickness = [worldThickness, &scale] (size_t axis) noexcept {
+			return scale[axis] > std::numeric_limits< float >::epsilon() ? worldThickness / scale[axis] : 0.0F;
+		};
+
+		return box.withLeastThickness({localThickness(X), localThickness(Y), localThickness(Z)});
+	}
+
 	void
 	AbstractEntity::publishRenderExtent (uint32_t writeStateIndex) noexcept
 	{
@@ -564,8 +591,9 @@ namespace EmEn::Scenes
 		}
 
 		/* A drawn entity without a measurable render box: its collision model's box, computed at every publication
-		 * (the model's shape may change without notice; the case is rare). */
-		if ( m_collisionModel != nullptr )
+		 * (the model's shape may change without notice; the case is rare). ⚠️ A model with no shape yet has no box: its world
+		 * one would be a point at the origin of the WORLD, wherever the entity stands. */
+		if ( m_collisionModel != nullptr && m_collisionModel->getAABB().isBounded() )
 		{
 			extent.box = m_collisionModel->getAABB(worldCoordinates);
 			extent.kind = RenderExtentKind::CollisionBox;
@@ -604,7 +632,7 @@ namespace EmEn::Scenes
 
 				case CollisionModelType::Box :
 				case CollisionModelType::Capsule :
-					m_collisionModel->mergeShapeParameters(component->localBoundingBox());
+					m_collisionModel->mergeShapeParameters(this->withWorldThickness(component->localBoundingBox()));
 					break;
 
 				case CollisionModelType::TriangleMesh :
@@ -627,7 +655,7 @@ namespace EmEn::Scenes
 				/* The rule of updateEntityProperties(): what draws and is not a debug overlay. */
 				if ( component->isRenderable() && component->contributesToEntityExtents() )
 				{
-					rebuilt.merge(component->renderBoundingBox());
+					rebuilt.merge(this->withWorldThickness(component->renderBoundingBox()));
 				}
 			}
 		}

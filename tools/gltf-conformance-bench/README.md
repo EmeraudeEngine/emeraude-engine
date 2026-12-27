@@ -393,7 +393,7 @@ absent row reads as "never tried", which is not the same claim.
   between models, so one test's environment never lands on another's capture.
 - **⚠️ `ModelViewer` can miss the extents and frame by fallback.** `TextureTransformTest` logged
   *"The imported content published no extents in time, using the fallback framing"* on both
-  attempts — reproducible. The warning is in the engine log and nowhere in `bench-report.json`:
+  attempts — reproducible, because its meshes are flat (solved on 2026-12-27). The warning is in the engine log and nowhere in `bench-report.json`:
   **read the engine log for that line before trusting a capture's framing.**
 - **⚠️ `OrientationTest` cannot be judged from an axis view.** The six axis views each show an arrow
   but never the target it must point at — the targets sit on the far rim, out of frame. It now gets

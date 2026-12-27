@@ -63,4 +63,23 @@ When an entity has visual components but no collision model:
 
 **CRITICAL**: If `areShapeParametersOverridden()` returns true, auto-merge is skipped.
 
+### A flat mesh (2026-12-27)
+
+A panel, a tile or a sheet has a box of zero thickness. `AACuboid::isValid()` refuses it, `merge()` skips it and `OrientedCuboid` ignores it. Until 2026-12-27 an entity made of flat meshes alone was therefore:
+
+- **not drawn** as soon as the origin of the WORLD left the picture: with no render box, `publishRenderExtent()` fell back on the box of the collision model, which was a point at that origin;
+- **not solid**: `NarrowPhase` had no shape for it, and `Scene::checkEntityLocationInPhysicsOctree()` never filed it. A flat body that should fall stayed in the air, without a message.
+
+`AbstractEntity::withWorldThickness()` now gives the box of every component a least thickness, for the drawing and the collisions together (owner, 2026-12-27; `BoundsPadding` of a triangle mesh is the precedent, doc 18).
+In Unreal and Unity a plane is drawn wherever it stands, and a thin box collider works.
+
+- **1 mm on each side**, in metres of the world: the scaling of the entity is taken out. A scaling changed afterwards scales the thickness too, until a component changes.
+- **Never more than 1 % of the largest side**: under 20 cm the thickness follows the size, and a sphere of 1 mm keeps its box.
+- An axis already as thick keeps its bounds to the bit: the 58 stations of the physics bench did not move.
+- Only an entity which has a mass, or whose author called `setCollidable(true)`, collides (doc 12): the reference planes of `Scene.debug.cpp` stay walk-through.
+- ⚠️ The box is thin: a body whose centre has crossed it is pushed out by the other side. A fast body relies on the continuous collision detection, as with any thin wall.
+- ⚠️ 32-bit floats step by 4 mm beyond 32 km from the origin: the world box is flat again there.
+
+Run `2026-12-27-rtx-3070-ti-flat-meshes`.
+
 See: `AbstractEntity.cpp:updateEntityProperties()`

@@ -240,7 +240,8 @@ namespace EmEn::Scenes::Component
 		}
 
 		const auto apply = [scale] (const Space3D::AACuboid< float > & box, const Space3D::Sphere< float > & sphere, Space3D::AACuboid< float > & scaledBox, Space3D::Sphere< float > & scaledSphere) {
-			if ( box.isValid() )
+			/* NOTE: Not isValid(), which refuses the box of a flat mesh: it would keep its bounds at scale 1. */
+			if ( box.isBounded() )
 			{
 				scaledBox.set(box.maximum() * scale, box.minimum() * scale);
 				scaledSphere = Space3D::Sphere< float >{sphere.radius() * scale, sphere.position() * scale};

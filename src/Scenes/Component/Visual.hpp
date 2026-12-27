@@ -166,7 +166,7 @@ namespace EmEn::Scenes::Component
 				}
 
 				/* A mesh drawn at its uniform scale is bounded at it too (refreshScaledBounds()). */
-				if ( m_visibleScaledBoundingBox.isValid() )
+				if ( m_visibleScaledBoundingBox.isBounded() )
 				{
 					return m_visibleScaledBoundingBox;
 				}
@@ -184,7 +184,7 @@ namespace EmEn::Scenes::Component
 			const Base::Math::Space3D::Sphere< float > &
 			renderBoundingSphere () const noexcept override
 			{
-				if ( m_visibleScaledBoundingBox.isValid() )
+				if ( m_visibleScaledBoundingBox.isBounded() )
 				{
 					return m_visibleScaledBoundingSphere;
 				}
@@ -211,7 +211,7 @@ namespace EmEn::Scenes::Component
 				}
 
 				/* A mesh drawn at its uniform scale is bounded at it too (refreshScaledBounds()). */
-				if ( m_scaledBoundingBox.isValid() )
+				if ( m_scaledBoundingBox.isBounded() )
 				{
 					return m_scaledBoundingBox;
 				}
@@ -229,7 +229,7 @@ namespace EmEn::Scenes::Component
 			const Base::Math::Space3D::Sphere< float > &
 			localBoundingSphere () const noexcept override
 			{
-				if ( m_scaledBoundingBox.isValid() )
+				if ( m_scaledBoundingBox.isBounded() )
 				{
 					return m_scaledBoundingSphere;
 				}

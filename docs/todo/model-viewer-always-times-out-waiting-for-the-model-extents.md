@@ -36,7 +36,6 @@ the numbers are scenes doc 12 § *A resource's load reaches a scene object on th
 
 - The camera positions of input doc 03 (the orbit controller's proof and the peers' round 17) all start from the
   FALLBACK framing of that day: they prove the controller, and they are no longer the positions of a `Box` opened now.
-- `TextureTransformTest` still falls back: another cause, item `modelviewer-extents-fallback-framing`.
 - The warning goes to the journal, not to the standard output: count it there.
 
 ## References

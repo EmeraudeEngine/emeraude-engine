@@ -3,7 +3,7 @@
 > Moved here on 2026-10-11 from the former item `gltf-conformance-loader-gaps`. Its open points became one item each
 > in `docs/todo/`: `gltf-transmission-texture`, `gltf-clearcoat-without-normal-map-base-roughness`,
 > `gltf-hierarchy-import-duplicate-names` (closed 2026-11-14, see *The structural control* below),
-> `fbx-pbr-specular-branch-unexercised`, `modelviewer-extents-fallback-framing`.
+> `fbx-pbr-specular-branch-unexercised`, `gltf-bench-hides-a-fallback-framing`.
 > Relative links below were written from `docs/todo/`; the ones to `../../src/` and `../../tools/` are corrected for
 > this folder.
 
@@ -194,7 +194,9 @@ The harness and its older traps live with the tool, in
   external textures) logged *"The imported content published no extents in time, using the fallback
   framing"* on **both** attempts — reproducible, not a fluke. The capture was usable here, but the
   framing was not the computed one. A capture whose framing silently differs is a measurement
-  hazard; the warning is in the engine log and nowhere in the report.
+  hazard; the warning is in the engine log and nowhere in the report. Its cause, meshes that are flat, is
+  gone since 2026-12-27 (physics doc 11 § *A flat mesh*); the report still hides a fallback (item
+  `gltf-bench-hides-a-fallback-framing`).
 - ⚠️ **The plan's `coverage~38.9 %` is stale arithmetic.** The real subtended height is ~83 % at
   `DISTANCE_FACTOR = 5.142`, which is what every capture shows. Cosmetic, but do not use that
   number to conclude anything about framing.

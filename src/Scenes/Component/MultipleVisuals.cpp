@@ -214,7 +214,8 @@ namespace EmEn::Scenes::Component
 
 		const auto & sourceBox = renderable->visibleBoundingBox();
 
-		if ( !sourceBox.isValid() )
+		/* NOTE: Not isValid(), which refuses the box of a flat mesh. */
+		if ( !sourceBox.isBounded() )
 		{
 			return;
 		}
@@ -248,7 +249,7 @@ namespace EmEn::Scenes::Component
 			}
 		}
 
-		if ( !m_renderBoundingBox.isValid() )
+		if ( !m_renderBoundingBox.isBounded() )
 		{
 			return;
 		}

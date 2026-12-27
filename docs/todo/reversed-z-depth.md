@@ -36,6 +36,27 @@ thin the shadow of small objects beyond 1.5 km: the palms of `water-world`'s far
 (`docs/subsystems/graphics/56-deferred-directional-lights.md`). Reversed, the margin becomes invisible; `emDeferredNearerDepth()` then
 changes direction.
 
+## Decided (owner, 2026-12-27)
+
+- **A finite far plane**: every camera keeps its view distance (Unity does the same; Unreal also offers an unlimited one). One step of a float buffer under a 0.1 m near plane and a 25 km view, computed: 2.4 m at 2 km and 59 m at 10 km today;
+  0.15 mm and 0.5 mm reversed; the same with an infinite far plane up to 5 km, 0.9 mm instead of 0.5 mm at 10 km. The cascades, the grid of the air and the culling read the far plane.
+- **The shadow maps keep the conventional range**: the sun's is orthographic, its precision is even over its whole length; a lamp reaches a short distance. The engine then holds two conventions, to be written where a map is read.
+- **The bench stays**: a small demo of projet-alpha, `depth-precision`, pairs of panels almost touching from 1 m to 20 km, measured before and after on the three OS.
+
+## Measured before the change (2026-12-27)
+
+`depth-precision`, camera at its start place, 1280 × 720, RTX 3070 Ti, Release, Linux, 0 `VUID-`, two runs with the same table. Share of the pixels of a pair which show the panel BEHIND, in percent:
+
+| Gap | 1 m | 10 m | 100 m | 500 m | 1 km | 2 km | 5 km | 10 km | 20 km |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 m | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 26.6 | 45.9 | 0.0 | 100.0 |
+| 1 m | 0.0 | 0.0 | 0.0 | 0.0 | 53.9 | 31.8 | 100.0 | 100.0 | 100.0 |
+| 10 cm | 0.0 | 0.0 | 0.0 | 23.6 | 73.1 | 99.8 | 46.8 | 100.0 | 100.0 |
+| 1 cm | 0.0 | 0.0 | 47.4 | 55.2 | 0.0 | 58.2 | 100.0 | 100.0 | 100.0 |
+| 1 mm | 0.0 | 0.0 | 50.6 | 100.0 | 75.2 | 100.0 | 72.9 | 50.7 | 100.0 |
+
+Beyond the precision of the buffer a pair is red, striped, or green by luck. Everything is right up to 10 m; at 100 m a gap of 1 cm is not told apart, at 1 km a gap of 1 m, at 2 km a gap of 10 m.
+
 ## What remains
 
 - Inventory every depth producer and consumer: the projection matrices (perspective, orthographic, cascaded shadow
@@ -43,12 +64,8 @@ changes direction.
   depth-bias signs, every shader that reconstructs a position or a view depth from the depth buffer (the post-process
   chain's view block, SSR, SSAO, SSGI, TAA, motion blur, DoF, fog, volumetrics, the grab pass), depth-based opacity of
   the water, the readbacks (picking, focus, metering), the debug views.
-- Decide with the owner: reversed-Z with a finite far plane, or with an infinite far plane (then the view distance
-  becomes a culling distance only); shadow maps reversed too or not (orthographic: precision is linear, reversing is
-  optional).
 - The light passes of an imposter, whose depth macOS does not find to the bit from one pass to the next: item `imposters-lose-leaves-in-a-forward-light-pass`, fixed in the same change.
-- The proof: a depth-precision bench (two coplanar-ish surfaces at 1 m … 20 km, z-fighting counted per pixel) before /
-  after, every demo at 0 `VUID-`, the three OS.
+- The proof: `depth-precision` after the change, on the three OS, and the two measurements recorded in `docs/rundb/`; every demo at 0 `VUID-`.
 
 ## ⚠️ Traps
 

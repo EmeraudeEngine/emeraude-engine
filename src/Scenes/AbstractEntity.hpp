@@ -324,6 +324,12 @@ namespace EmEn::Scenes
 			 */
 			static constexpr size_t MaxComponentCount{8};
 
+			/** @brief The least thickness of what an entity draws or collides with, in metres: 1 mm on each side of a flat mesh. */
+			static constexpr float LeastWorldThickness{0.002F};
+
+			/** @brief The same thickness never exceeds this share of the largest side: a model of a centimetre is not swollen by it. */
+			static constexpr float LeastThicknessRatio{0.01F};
+
 			/**
 			 * @brief Copy constructor (deleted).
 			 *
@@ -1525,6 +1531,23 @@ namespace EmEn::Scenes
 			 * rendering thread reads the extent published from the box (publishRenderExtent()), never the box.
 			 */
 			void refreshRenderBoundaries () noexcept;
+
+			/**
+			 * @brief Returns the box of a component with a least thickness of LeastWorldThickness on every axis: a flat mesh is
+			 * drawn wherever it stands, and is solid when its entity is.
+			 *
+			 * A flat box has no volume, AACuboid::isValid() refuses it and merge() skips it: until 2026-12-27 an entity made of
+			 * flat meshes alone had no render box, was culled on the origin of the world, and its default collider had no shape
+			 * (owner's decision, 2026-12-27: the same thickness for the drawing and the collisions).
+			 *
+			 * @note Never more than LeastThicknessRatio of the largest side: below 20 cm the thickness follows the size.
+			 * @note The thickness is in metres of the WORLD, whatever the scaling of the entity when its boxes are gathered. A
+			 * scaling changed later scales the thickness with the rest, until a component changes.
+			 * @param box The box of a component, in the local space of the entity.
+			 * @return Base::Math::Space3D::AACuboid< float > The same box when no axis is thinner, or when it bounds nothing.
+			 */
+			[[nodiscard]]
+			Base::Math::Space3D::AACuboid< float > withWorldThickness (const Base::Math::Space3D::AACuboid< float > & box) const noexcept;
 
 			/**
 			 * @brief Publishes the world extent the rendering thread culls this entity on, into a render state slot.
