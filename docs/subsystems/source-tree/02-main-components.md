@@ -268,6 +268,8 @@ over the scene was invisible, `screenshot()` failed after 5 s.
   still. Unreal Engine: the material `Time` node, unless "Ignore Pause"; Unity: `_Time` with `timeScale` 0. ⚠️ Never
   `std::chrono::steady_clock::now()` for something that belongs to the scene: two pictures of one pause then differ. What
   the camera adapts (the exposure, the auto-focus) keeps the frames' own duration: it must settle during a pause.
+  One frame adds a third of a second at most (`MaxAnimationAdvance`, owner decision 2026-12-27, the default of Unity's `Time.maximumDeltaTime`; Unreal Engine: `MaxUndilatedFrameTime`): after a stall, what
+  moves goes on from where it stood. It then runs behind the wall clock: never measure a real duration with it.
 - **The commands** are announced by `Console::Controller::StateCommandExecuted`, from the console and from the MCP server,
   whatever they answered: a command that changes nothing declares `CommandHint::ReadOnly`, or it wakes the engine for 3 s.
 - ⚠️ `renderingTask()` asks `hasActiveScene()` BEFORE taking `m_redrawMutex`: whoever holds the scene's exclusive access

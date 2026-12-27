@@ -1996,7 +1996,10 @@ namespace EmEn::Graphics
 
 		if ( m_previousRunningFrame.has_value() )
 		{
-			m_animationTimeNS.fetch_add(std::chrono::duration_cast< std::chrono::nanoseconds >(now - *m_previousRunningFrame).count(), std::memory_order_relaxed);
+			/* A frame which waited for shaders lasts seconds: whatever is shorter would start and end inside it, unseen. */
+			const auto advance = std::min(std::chrono::duration_cast< std::chrono::nanoseconds >(now - *m_previousRunningFrame), MaxAnimationAdvance);
+
+			m_animationTimeNS.fetch_add(advance.count(), std::memory_order_relaxed);
 		}
 
 		m_previousRunningFrame = now;

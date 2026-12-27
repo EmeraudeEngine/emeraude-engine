@@ -1673,6 +1673,7 @@ namespace EmEn::Graphics
 			 * boiling, the grain and the flicker of the lens effects [Thread-safe].
 			 * @details The wall clock of a RUNNING engine: it stands still during a pause, so a frame drawn meanwhile (a menu
 			 * opened, a window restored) shows the scene as it was. One value for a whole frame.
+			 * @note ⚠️ It falls behind the wall clock after a stall: one frame adds MaxAnimationAdvance at most.
 			 * @note Unreal Engine: the material Time node, unless "Ignore Pause" is set; Unity: _Time when timeScale is 0.
 			 * @warning Never for what a camera adapts (the exposure, the focus): it settles during a pause too, on the
 			 * frames' own duration (PostProcessor::PushConstants).
@@ -1684,6 +1685,13 @@ namespace EmEn::Graphics
 			{
 				return std::chrono::nanoseconds{m_animationTimeNS.load(std::memory_order_relaxed)};
 			}
+
+			/**
+			 * @brief The most one frame adds to animationTime() (owner decision, 2026-12-27): what moves goes on after a stall from
+			 * where it stood, instead of jumping over it. An explosion fired while shaders were built was over before its first picture.
+			 * @note Unity: Time.maximumDeltaTime, a third of a second too; Unreal Engine: AWorldSettings::MaxUndilatedFrameTime.
+			 */
+			static constexpr std::chrono::nanoseconds MaxAnimationAdvance{std::chrono::nanoseconds{std::chrono::seconds{1}} / 3};
 
 			/** @brief The period shaderTime() is folded on. */
 			static constexpr std::chrono::hours ShaderTimePeriod{1};

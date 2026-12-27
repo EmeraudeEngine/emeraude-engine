@@ -188,6 +188,9 @@ that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~
   8 after (run `2026-12-26-rtx-3500-ada-first-explosion-built-in-the-background`). Item `logic-stalls-on-runtime-pipeline-compile`.
 - ⚠️ An announced scene holds the images of the pass from its loading on, burning or not: 15 bytes per pixel, 13 MiB at 1280 × 720, 53 at 2560 × 1440.
 
+- An explosion fired while the engine is stuck starts when it goes on: a frame adds a third of a second at most to its age (source-tree doc 02, § *Drawing during a pause*). Until 2026-12-27 it could be over
+  before its first picture. `hold` on an explosion just over keeps it, its light on again; it answered `held: true` and the entity removed it at the next tick.
+
 ⚠️ Reading the cost: a zone the frame no longer records keeps its last value in `getGPUTimings()`; its sample count stands still.
 
 ## Parity (Unreal Engine 5, Unity)

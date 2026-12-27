@@ -47,6 +47,8 @@ Run `2026-12-27-rtx-3070-ti-smoke-in-the-fog`. The step of brightness at the out
 | 900 ms, the ground behind | 1.3 | 16.6 | 1.1 | 67.9 | 6.0 |
 | 200 ms, the sky behind | 20.2 | 45.6 | 20.0 | 5.2 | 15.9 |
 
+The same on Windows (RTX 3500 Ada, both lanes: 1.1 marched, 1.8 closed form) and on macOS (Apple M6: 1.2 and 1.9), runs `2026-12-27-rtx-3500-ada-smoke-in-the-fog` and `2026-12-27-apple-m6-smoke-in-the-fog`.
+
 Where the sky is behind, the smoke is thin and the trunk is really seen through it: the picture without fog has the same step.
 
 ## Cost
@@ -58,7 +60,7 @@ RTX 3070 Ti, 1280 × 720, uncapped, a barrel of 1.2 m held at 200 ms, before and
 | `VolumetricScatteringEffect` | 0.31 → 0.31 ms | 0.31 → 0.33 ms | 0.31 → 0.35 ms |
 | `AtmosphericFogEffect` | not read | not read | 0.03 → 0.04 ms |
 
-The pass of the media costs the same. No image more: 0 MB.
+The pass of the media costs the same. No image more: 0 MB. RTX 3500 Ada: 0.32 → 0.35 ms at 1.7 m. Apple M6: 1.04 ms there against 0.84 on the empty scene, no figure of before.
 
 ## Parity
 

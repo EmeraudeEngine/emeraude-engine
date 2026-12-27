@@ -528,6 +528,12 @@ namespace EmEn::Scenes::Component
 			 */
 			void advance (std::chrono::nanoseconds time, float radius) noexcept;
 
+			/**
+			 * @brief Declares the explosion over, or not any more: its light goes off and on with it.
+			 * @param isOver True and its entity removes it at the next tick (shouldBeRemoved()).
+			 */
+			void setOver (bool isOver) noexcept;
+
 			Look m_look;
 			std::optional< Contact > m_contact;
 			std::optional< Ground > m_ground;

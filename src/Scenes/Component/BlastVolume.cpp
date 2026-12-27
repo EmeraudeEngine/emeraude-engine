@@ -428,7 +428,7 @@ namespace EmEn::Scenes::Component
 		m_age = std::chrono::nanoseconds{0};
 		m_hasStarted = false;
 		m_isHeld = false;
-		m_isOver = false;
+		this->setOver(false);
 
 		return true;
 	}
@@ -440,6 +440,25 @@ namespace EmEn::Scenes::Component
 		m_age = std::max(age.has_value() ? std::chrono::nanoseconds{*age} : m_age, std::chrono::nanoseconds{0});
 		/* The next tick starts the clock at this age. */
 		m_hasStarted = false;
+		/* Its entity removes an explosion which is over at the tick after: held until then, it stays. */
+		this->setOver(false);
+	}
+
+	void
+	BlastVolume::setOver (bool isOver) noexcept
+	{
+		if ( m_isOver == isOver )
+		{
+			return;
+		}
+
+		m_isOver = isOver;
+
+		/* The volume goes, its light stays with the entity: off, it costs nothing. */
+		if ( const auto light = this->linkedLight(); light != nullptr )
+		{
+			light->enable(!isOver);
+		}
 	}
 
 	BlastField::Shape
@@ -494,13 +513,7 @@ namespace EmEn::Scenes::Component
 
 		if ( m_repeatPeriod <= std::chrono::milliseconds{0} )
 		{
-			m_isOver = true;
-
-			/* The volume goes, its light stays with the entity: off, it costs nothing. */
-			if ( const auto light = this->linkedLight(); light != nullptr )
-			{
-				light->enable(false);
-			}
+			this->setOver(true);
 		}
 		else if ( m_age >= m_repeatPeriod )
 		{

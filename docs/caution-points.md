@@ -6904,6 +6904,8 @@ archive is "mapped" again. ⚠️ The PUBLISHED macOS dependency release predate
 >   during a pause, and the waves had moved (4.9 / 255 on average between two pictures of one pause, 0.01 since). What
 >   belongs to the scene reads `Graphics::Renderer::animationTime()`; what the camera adapts (exposure, auto-focus) keeps
 >   the frames' duration.
+> - **The same clock after a stall** (2026-12-27, Apple M6). A frame which waited 4.1 s for shaders added 4.1 s at once: an explosion of 2.8 s fired meanwhile was over before its
+>   first picture, and `BlastVolume.detonate` had answered "bursts". One frame adds a third of a second at most since (`Renderer::MaxAnimationAdvance`). To reproduce a stall: `SIGSTOP` the instance, wait, `SIGCONT`.
 > - **A frame alone, without a publication.** The renderer reads published states only: a window resized during a pause
 >   was drawn with the former projection. And ONE publication with the frames in flight is not enough: the exposure and the
 >   temporal anti-aliasing need about 3 s to reach the picture the resume shows.
