@@ -73,11 +73,22 @@ writes the grid at the head of the main command buffer, before the post-process 
 Memory of the light in the smoke: 3.5 MiB for the 32 explosions, once, whatever burns: four textures of the `EffectTarget` family (66 images and 102.92 MiB before, 70 and 106.44 after,
 `getGPUMemory`, `game-logic`).
 
-Time, Release, 1280 × 720, RTX 3070 Ti, a barrel of 4 m at 20 m, ⚠️ on a desktop in use: an order of magnitude. The three passes take 0.05 to 0.10 ms; the march
-reads two textures and four lamps more per step, and the whole `VolumetricMediaEffect` goes from 0.86–1.65 ms to 1.11–1.75. The run on a machine at rest is due.
+Time, Release, 1280 × 720, RTX 3070 Ti, machine at rest, a barrel of 4 m at 15 m (run `2026-12-27-rtx-3070-ti-explosions-at-rest`): the three passes take 0.06 to 0.07 ms; the march
+reads two textures and four lamps more per step, and the whole `VolumetricMediaEffect` goes from 0.93–2.04 ms to 1.05–2.01: 0.12 ms more at most.
 
-The shadow on the scene: 0.75 MiB more. Its pass takes 0.01 to 0.02 ms, the rest is paid by the lit surfaces. Barrels side by side at 1 s, `city` by night, ⚠️ on a desktop in use, what
-`ScenePass` takes more than without the shadow (⚠️ `DeferredLights` is a zone INSIDE `ScenePass`: never add the two):
+The shadow on the scene: 0.75 MiB more. Its pass takes 0.01 to 0.03 ms, the rest is paid by the lit surfaces. What it adds to `ScenePass` with barrels side by side, `city` by night,
+machines at rest (runs `2026-12-27-rtx-3070-ti-explosions-at-rest`, `2026-12-27-rtx-3500-ada-shadow-of-the-smoke`, `2026-12-27-apple-m6-shadow-of-the-smoke`; ⚠️ `DeferredLights` is a zone INSIDE `ScenePass`: never add the two):
+
+| Explosions | RTX 3070 Ti, 300 ms, in full fire | 1100 ms | RTX 3500 Ada, 300 ms | 1100 ms | Apple M6, 300 ms | 1100 ms |
+|---|---|---|---|---|---|---|
+| 1 | 0.1 ms | 0.2 ms | 0.1 ms | 0.1 ms | none to be seen | none to be seen |
+| 4 | 0.8 ms | 0.1 ms | 0.8 ms | 0.3 ms | 1.6 ms | 0.1 ms |
+| 8 | **2.9 ms** | 0.7 ms | **2.7 ms** | 0.6 ms | **6.5 ms** | 0.8 ms |
+
+⚠️ The dear case is the product lamps × smokes: in full fire each explosion is a strong lamp too, and each lit pixel asks each lamp about the smoke of the eight. Without any shadow the
+eight already take a frame of 14 ms on the RTX 3070 Ti and 34 on the Apple M6 (doc 50 § Cost).
+
+What the two limits save (the 8 nearest, no shadow for a light too weak to be seen), ⚠️ on a desktop in use, an order of magnitude:
 
 | Explosions | At 1 s, all of them cast, no light left out | At 1 s, as it is | At 250 to 530 ms, as it is: each fire is a strong lamp |
 |---|---|---|---|
@@ -97,7 +108,11 @@ on Windows (ray-traced lane): the same look, 0 `VUID-`, 1.0 to 2.1 ms (run `2026
 
 The shadow on the scene: Linux, RTX 3070 Ti, 2026-12-27 (run `2026-12-27-rtx-3070-ti-shadow-of-the-smoke`), validation layer loaded, 0 `VUID-`, both lighting lanes: day and
 night, a facade, 33 explosions, a wood fire alone, line lights. Against 64 steps on every ray: 0.3 to 0.4 out of 255 rms by day, 0.1 to 0.4 by night. ASan and UBSan: 0 report.
-NOT run on macOS, Windows nor AMD.
+macOS, Apple M6, screen-space lane, the same day (run `2026-12-27-apple-m6-shadow-of-the-smoke`): the same shadow at the same places, 0 `VUID-`. Windows,
+RTX 3500 Ada, both lanes, the same day (run `2026-12-27-rtx-3500-ada-shadow-of-the-smoke`): the same, 0 `VUID-`. NOT run on AMD.
+
+⚠️ The shadow is read by every lit shader: the first launch after the update prepares them all again, one after the other (294 pipelines and 26 s on Windows, 334 and 50 s on the
+Apple M6), and no volumetric explosion can be drawn meanwhile. The next launches do not pay it (item `logic-stalls-on-runtime-pipeline-compile`).
 
 ## Parity (Unreal Engine 5, Unity)
 

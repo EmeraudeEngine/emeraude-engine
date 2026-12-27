@@ -144,7 +144,7 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] the sparks, welding sparks and embers (owner choice 2026-12-26: both), computed from the age of the explosion instead of the engine's particles
     (doc 51). Proven on Linux;
   - [x] the same on macOS and Windows (2026-12-26): the same pictures, 0 `VUID-`, no cost to be seen at rest (two runs in `docs/rundb/`);
-  - [ ] the cost of an explosion with its sparks on the RTX 3070 Ti at rest;
+  - [x] the cost of an explosion with its sparks on the RTX 3070 Ti at rest (2026-12-27): none to be seen;
   - [ ] the dotted pattern on the edges of the jets in the flash (doc 50 § Known gaps): find its cause;
   - [ ] five explosions which overlap: 3 to 8 ms on the RTX 3070 Ti, a whole image at 60 Hz on the Apple M6 at 200 ms (15 ms; 6.6 to 8.9 later in the fire). A
     budget over the frame (a longer step, a coarser reduced pass when many burn) is a decision of the owner;
@@ -152,14 +152,16 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] the lamps, the sun, the fire and the other explosions light the smoke and the dust, the smoke shades itself. Proven on Linux on both lanes;
   - [x] the same on macOS (2026-12-26, a run in `docs/rundb/`);
   - [x] the same on Windows (2026-12-26, a run in `docs/rundb/`);
-  - [ ] its cost on the RTX 3070 Ti at rest;
+  - [x] its cost on the RTX 3070 Ti at rest (2026-12-27): 0.12 ms at most;
   - [x] the shadow of the smoke on the ground and the walls, for the sun and the lamps (doc 52 § The shadow of the smoke). Look accepted by the owner on two films, by day
     and by night, 2026-12-26;
-  - [ ] the same shadow on macOS and on Windows;
+  - [x] its cost on the RTX 3070 Ti at rest (2026-12-27): 0.1 ms for one, 2.9 for eight in full fire (doc 52 § Cost);
+  - [x] the same shadow on macOS (2026-12-27, a run in `docs/rundb/`): 6.5 ms for eight in full fire;
+  - [x] the same shadow on Windows (2026-12-27, a run in `docs/rundb/`), both lanes: 2.7 ms for eight in full fire;
   - [x] the weave of the march in the smoke and the dust (2026-12-26): nine reduced rays read back instead of four (doc 52 § The weave of the march);
   - [x] the same on macOS (2026-12-26, a run in `docs/rundb/`): no cost to be seen;
   - [x] the same on Windows (2026-12-26);
-  - [ ] its cost on the RTX 3070 Ti at rest;
+  - [x] its cost on the RTX 3070 Ti at rest (2026-12-27): counted in the 0.12 ms of the lit smoke;
   - [ ] the very faint grid of 8 pixels left in the dust nearest the camera (doc 52 § Known gaps).
 - [ ] Then lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); then lot 7, the flipbooks baked from
   the volumes.
