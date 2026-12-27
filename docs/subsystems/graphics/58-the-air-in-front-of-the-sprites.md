@@ -41,7 +41,7 @@ No division, no subtraction: exact whatever the number of particles. Two passes 
 - **The attachment is `RGBA16F`, not `B10G11R11`** (half the memory). Computed on 2026-12-27, no picture taken: under 150 particles of 1 % each, the five bits of blue stop rising at 73 % of the light, the six of the green at 95 %: a
   smoke turns yellow in the fog. Up to 60 particles, both are right on average, with 1.4 % and 2.7 % of noise.
 - The shadow maps are read by a compute shader: their render pass and the wait of the frame's submission name that stage too.
-- Its six pipelines are built on the thread pool. Until they are there, a smoke takes the fog of what stands behind it, as before. With an empty cache of shaders, that lasted between 5.5 and 7.7 seconds after the load.
+- Its six pipelines are built on the thread pool. Until they are there, a smoke takes the fog of what stands behind it, as before. With an empty cache of shaders, that ended between 5.5 and 7.7 seconds after the load on the RTX 3070 Ti, between 18.9 and 19.6 on the Apple M6.
 
 ## Proof
 
@@ -55,6 +55,9 @@ Run `2026-12-27-rtx-3070-ti-smoke-of-sprites-in-the-fog`: twelve demos with the 
 | At the side of the box, the sky behind | 2.7 | 117.3 | 1.2 | 4.8 | 1.8 |
 | At the side of the box, the ground behind | 6.1 | 14.7 | 5.1 | 3.7 | 5.2 |
 
+macOS (Apple M6), run `2026-12-27-apple-m6-smoke-of-sprites-in-the-fog`: five demos with the layer, 0 `VUID-`; the step at the side of the box goes from 133.2 to 5.3, its value without fog. Windows (RTX 3500 Ada), run
+`2026-12-27-rtx-3500-ada-smoke-of-sprites-in-the-fog`: six launches with the layer, 0 `VUID-`; from 126.8 to 8.8, 5.1 without fog.
+
 **The haze.** `sky-lab targets=true`, a smoke stood for the test beside the white and the black cube at 3, 6 and 9 km. By day the smoke loses and takes the light its cubes do within 1.3 %, for the mean transmittance of the three channels. Channel by channel
 (see the gaps), its red is 4, 7 and 10 % under and its blue 4, 7 and 12 % over. Against the light, within 5 %, the measure less sure (the bright sky spreads over the small cubes).
 
@@ -63,7 +66,9 @@ Run `2026-12-27-rtx-3070-ti-smoke-of-sprites-in-the-fog`: twelve demos with the 
 ## Cost
 
 RTX 3070 Ti, 1280 × 720, at rest, run `2026-12-27-rtx-3070-ti-cost-of-the-air-grid`: + 0.08 ms on the frame with the smoke of the test, 0.057 of it the grid; with fog and no sprite, nothing outside the noise. In memory, with fog or haze alone:
-8 bytes a pixel for the light of the sprites (15.8 MiB at 1920 × 1080), 7.0 MiB for the grid. The Apple M6 is not measured.
+8 bytes a pixel for the light of the sprites (15.8 MiB at 1920 × 1080), 7.0 MiB for the grid.
+Apple M6, same size, at rest: + 0.2 ms on a frame of 22 ms with the smoke, inside the spread of one launch; nothing outside the noise without one. ⚠️ There the `AirGrid` zone reads 1.7 ms while `ScenePass` loses as
+much: read the frame, not the zone. RTX 3500 Ada: + 0.04 ms with the smoke.
 
 To see it: `light-and-shadow-debug particles=smoke`, then `PostProcess.disable(Fog)` or `PostProcess.select(Fog, AtmosphericFogEffect)`.
 
