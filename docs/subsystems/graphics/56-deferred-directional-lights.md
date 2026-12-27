@@ -65,6 +65,13 @@ away from a surface the viewer sees, so the error has one sign. Pixels more than
 
 `citadel` gains under 5 % of its images: its shadowed lamps keep their forward passes.
 
+**A tile-based GPU gains more** (Apple M6, same size, [the run](../../rundb/2026-12-27-apple-m6-sun-in-the-deferred-resolve.md)): `sponza` 31.0 → 40.2 images
+per second (+30 %), `terrain` 31.0 → 35.2, `city` 38.1 → 44.2, `citadel` 43.4 → 45.5. The scene pass is cut in two in every sunlit scene, a store and a
+load of its attachments: that cost is there, not isolated, and stays under what the forward passes took. The memory does not move.
+
+Windows ([the run](../../rundb/2026-12-27-multi-windows-sun-in-the-deferred-resolve.md)): +16 %, +16 %, +11 % and +4 % on an RTX 3500 Ada; an Intel
+integrated GPU draws `sponza` in 112 ms instead of 168.
+
 ## The two paths compared
 
 - `Core.RendererService.setDeferredDirectionalLights(0|1)` switches them live; `getDeferredLightStatistics()` counts the lights resolved.
@@ -79,5 +86,4 @@ away from a surface the viewer sees, so the error has one sign. Pixels more than
 
 - Imposters: forward sun. `terrain` still pays it for its distant trees.
 - No demo shows a lit opaque object which refuses the shadows: that path is read in the code, never seen in a picture (`paths` and `beams` draw unlit).
-- Not measured: a tile-based GPU (Apple), where the cut of the scene pass now happens in every sunlit scene; Windows; AMD; other sizes than
-  1280×720.
+- Not measured: AMD; other sizes than 1280×720.

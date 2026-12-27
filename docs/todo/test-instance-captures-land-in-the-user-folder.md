@@ -32,6 +32,17 @@ The same report reached the board twice on 2026-12-12; the second item (`mcp-con
 the bench's view of it) was merged here by the board audit of 2026-12-19. Whether this is a defect (wrong) or tooling
 (inconvenient) is the owner's ranking.
 
+Observed 2026-12-27 (Linux, Release): two instances driven side by side by two different test runs share that folder, so
+their screenshots collide. `FrameCapture` names a file `<unix seconds>.png`, moved to the next free second of ITS OWN
+process and of the folder at the time of the check: two instances asked within the same second choose the same name, both
+answer `Screenshot saved`, and one picture is lost. Three pictures out of about forty were the other run's scene, with no
+`[Error]` line on either side. A comparison then measures two different scenes. The error line depends on the moment:
+emeraude-base `PixelFactory::FileIO::write()` checks that the file does not exist, encodes the picture, then renames it
+over the target (`IO::filePutContentsAside()`). A second writer which checks after the rename logs `already exists` (the
+collision of 2026-12-23); one which checks while the first still encodes passes too, and the last rename wins in silence.
+A folder of its own for each instance removes the cause; a name reserved exclusively BEFORE the encoding would remove it
+for any two instances (a change of emeraude-base's `write()` or of `FrameCapture`).
+
 ## What remains
 
 Owner's choice (none is decided):
