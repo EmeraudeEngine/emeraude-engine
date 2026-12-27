@@ -57,6 +57,6 @@ none to be seen on either, nor on the RTX 3070 Ti: the pass with and without the
 ## Known gaps
 
 - A plane has no end: past the edge of a roof, sparks bounce on the air.
-- The clouds and the flames do not hide them; the reflections do not show them (lot 5 of the item).
+- The clouds and the flames do not hide them; the reflections do not show them (doc 53 § Known gaps).
 - They light nothing: the companion light of the explosion is the fire's.
 - The sprite mode of an application has none.

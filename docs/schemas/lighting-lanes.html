@@ -20,7 +20,8 @@
 	targets), to the lane selection or its fallback, to the residency, or to the shared passes updates that data in the
 	same session; a new measurement replaces COSTS with its date. Code references are SYMBOLS (file + function), never
 	line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
-	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day.
+	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day; the fire in the reflections on 2026-12-27
+	(uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/lighting-lanes.md).
 -->
@@ -317,7 +318,7 @@
 			filled by one of two implementations: a screen-space one that reads only the frame's images, a ray-traced one
 			that traces the scene. Which lane runs, what each costs (MEASURED), what the two share, and where a new effect
 			plugs in. Pick a slot, an occupant, a step or a shared part: its details open beside it. Written from the code
-			on 2026-12-01; references are symbols, search them.</p>
+			on 2026-12-01, the fire in the reflections on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -409,7 +410,7 @@ const OCCUPANTS = {
 		reads: ["depth", "normals", "material", "albedo", "hdr", "velocity"], readsIf: [], needs: [], upstream: true, denoise: "own", traits: ["owns"], mib: 22.5,
 		code: [["src/Graphics/Effects/Lighting/SSGI.hpp", "SSGI"], ["src/Graphics/Effects/Lighting/SSGI.cpp", "SSGI::providesIndirectDiffuse()"]] },
 	SSREffect: { cls: "SSR", lane: "ss", slot: "Reflections", l: "Screen-space reflections",
-		s: "Builds a pyramid of the chain colour and marches the depth buffer to find what a reflected ray sees on screen; off screen it misses.",
+		s: "Builds a pyramid of the chain colour and marches the depth buffer to find what a reflected ray sees on screen; off screen it misses. The flames and the explosions its rays cross are marched by the effect which draws them, and added in the combine.",
 		reads: ["depth", "normals", "material", "albedo", "hdr"], readsIf: [], needs: [], upstream: true, denoise: "shared", traits: [], mib: 37.8,
 		code: [["src/Graphics/Effects/Lighting/SSR.hpp", "SSR"]] },
 	SSAOEffect: { cls: "SSAO", lane: "ss", slot: "AmbientOcclusion", l: "Screen-space AO",
@@ -425,7 +426,7 @@ const OCCUPANTS = {
 		reads: ["depth", "normals", "material", "albedo", "velocity"], readsIf: [], needs: [], upstream: false, denoise: "own", traits: ["owns", "laneOut", "cache"], mib: 20.6,
 		code: [["src/Graphics/Effects/Lighting/RTGI.hpp", "RTGI"], ["src/Graphics/Effects/Lighting/RTGI.hpp", "providesOcclusionLane()"]] },
 	RTREffect: { cls: "RTR", lane: "rt", slot: "Reflections", l: "Traced reflections",
-		s: "Traces the reflected ray and shades its hit itself (the materials through the bindless textures, the radiance cache for the light at the hit); a temporal accumulation through a GI denoiser in reflection mode, then the shared blur.",
+		s: "Traces the reflected ray and shades its hit itself (the materials through the bindless textures, the radiance cache for the light at the hit); a temporal accumulation through a GI denoiser in reflection mode, then the shared blur. The flames and the explosions its rays cross are marched by the effect which draws them, and added in the combine.",
 		reads: ["depth", "normals", "material", "albedo", "hdr"], readsIf: ["velocity"], needs: [], upstream: false, denoise: "shared", traits: ["cache"], mib: 18.6,
 		code: [["src/Graphics/Effects/Lighting/RTR.hpp", "RTR"]] },
 	RTAOEffect: { cls: "RTAO", lane: "rt", slot: "AmbientOcclusion", l: "Traced AO",

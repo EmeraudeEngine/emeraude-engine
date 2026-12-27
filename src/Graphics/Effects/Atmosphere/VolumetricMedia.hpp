@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -155,6 +156,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/** @brief The most flames and blasts one frame draws; the others are skipped, with one warning. */
 			static constexpr uint32_t MaxCombustions{MaxCombustionVolumes};
 
+			/** @brief The most flames and blasts out of view a frame keeps for its reflections, the nearest ones: they fade before they give way. */
+			static constexpr uint32_t MaxReflectedOnly{8};
+
 			/** @brief The rows of the ramps' texture: the black body, then one per artist's ramp. */
 			static constexpr uint32_t MaxRampRows{MaxCombustionVolumes + 1};
 
@@ -203,6 +207,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				bool drawCombustion{true};
 				/** @brief Whether the smoke of the explosions shades the scene (SmokeShadowGrid). */
 				bool castSmokeShadows{true};
+				/** @brief Whether what burns shows in the reflections (recordReflectedMedia()). */
+				bool drawInReflections{true};
 			};
 
 			/** @brief The per-frame uniform block (std140). */
@@ -230,7 +236,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				/** @brief x = combustion volume count, y = their step count, z = how many of them, the first ones, the reduced pass marches,
 				 * w = its reduction. Read by the shaders of a frame with a flame only, like the next one. */
 				std::array< float, 4 > combustion{};
-				/** @brief x = the width of a pixel, in metres per metre of distance, yz = its size, as a share of the image. */
+				/** @brief x = the width of a pixel, in metres per metre of distance, yz = its size, as a share of the image, w = how many
+				 * combustion volumes a reflected ray may cross: those in view, then the nearest ones out of it. */
 				std::array< float, 4 > view{};
 				/** @brief The one inverted above: what the sparks are placed on the image with. */
 				std::array< float, 16 > relativeViewProjection{};
@@ -366,6 +373,14 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				return m_framebuffer != nullptr ? &m_transmittanceTarget : nullptr;
 			}
 
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::recordReflectedMedia()
+			 * @note It runs before execute(), and prepares the frame for both. The flames and the explosions only: neither the clouds nor the
+			 * sparks.
+			 */
+			[[nodiscard]]
+			const Vulkan::TextureInterface * recordReflectedMedia (const Vulkan::CommandBuffer & commandBuffer, const ReflectedRays & rays, const FrameContext & context) noexcept override;
+
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::prepareSmokeShadow() */
 			[[nodiscard]]
 			SmokeShadowSource prepareSmokeShadow (const Scenes::MediumVolumeSet & volumes, const FrameView & frameView) noexcept override;
@@ -425,13 +440,17 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				float preExposure{1.0F};
 				/** @brief The width of a pixel, in metres per metre of distance. */
 				float pixelWidth{0.0F};
+				/** @brief Whether the nearest volumes out of view are kept too, for the reflections. */
+				bool withReflections{false};
 			};
 
 			/** @brief The flames and the explosions of a frame. */
 			struct CombustionCensus
 			{
-				/** @brief The volumes written to the blocks. */
+				/** @brief The volumes in view written to the blocks. */
 				uint32_t drawn{0};
+				/** @brief The same with those the reflections alone show, which come last. */
+				uint32_t marched{0};
 				/** @brief The flames which could be drawn, before the view and the quota: an explosion comes and goes. */
 				uint32_t readyFlames{0};
 				/** @brief The volumes the reduced pass marches, the first ones of the blocks. */
@@ -440,6 +459,34 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				uint32_t reduction{1};
 				/** @brief More were in view than the quota holds: the farthest are not drawn. */
 				bool overflow{false};
+			};
+
+			/** @brief What a frame holds, once its volumes are written and the light of its smoke is recorded. */
+			struct PreparedFrame
+			{
+				/** @brief The rendered frame it is for. */
+				std::optional< uint64_t > serial;
+				/** @brief The volumes a reflected ray may cross. */
+				uint32_t marched{0};
+				/** @brief Its uniform block is written: without it nothing is drawn. */
+				bool isWritten{false};
+				bool withCascades{false};
+				bool withCombustion{false};
+				bool withReduction{false};
+			};
+
+			/** @brief The push constants of the reflected pass. */
+			struct ReflectedRaysBlock
+			{
+				/** @brief xyz = the first column of the way back from the view, w = the distance past which a ray met nothing. */
+				std::array< float, 4 > viewToWorldX;
+				/** @brief xyz = the second one, w = the channel of the rays holding their length. */
+				std::array< float, 4 > viewToWorldY;
+				/** @brief xyz = the third one, w = the texels of the pass per radian. */
+				std::array< float, 4 > viewToWorldZ;
+				/** @brief xy = the roughness over which the image of a fire fades, z = how many pixels of the frame a texel of the pass spans,
+				 * w = 1 in the last pass of the blur, which weights what it blurred. */
+				std::array< float, 4 > lobe;
 			};
 
 			/** @brief The sparks of one explosion: a draw call. */
@@ -457,7 +504,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				/** @brief The clouds, and what burns. */
 				Media,
 				/** @brief What burns and stands near, at a reduced resolution. */
-				Reduced
+				Reduced,
+				/** @brief What burns, along the reflected rays. */
+				Reflected
 			};
 
 			/** @brief One pipeline and its descriptor sets. There are two per March: with or without the cascaded shadow map. */
@@ -575,6 +624,51 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			CombustionCensus gatherCombustion (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection, const CombustionBlocks & blocks) noexcept;
 
 			/**
+			 * @brief Traces which clouds are drawn and why the others are not, when it changes.
+			 * @param clouds A reference to the scene's clouds.
+			 * @param census A reference to the census of the frame.
+			 */
+			void reportClouds (const Scenes::MediumVolumeSet & clouds, const Census & census) noexcept;
+
+			/**
+			 * @brief Writes the sun of a frame, and its cascades into their own block.
+			 * @param context A reference to the frame.
+			 * @param block A reference to the block of the frame.
+			 * @return bool Whether its cascaded shadow map can be read this frame.
+			 */
+			[[nodiscard]]
+			bool writeSun (const FrameContext & context, FrameBlock & block) const noexcept;
+
+			/**
+			 * @brief Writes the volumes of a frame and records the light of their smoke, once per rendered frame: the first pass which needs them
+			 * asks for it.
+			 * @note [RENDER THREAD] Outside any render pass.
+			 * @param commandBuffer A reference to the command buffer.
+			 * @param context A reference to the frame.
+			 * @param withReflections Whether the volumes out of view are kept for the reflections.
+			 * @return const PreparedFrame &
+			 */
+			const PreparedFrame & prepareFrame (const Vulkan::CommandBuffer & commandBuffer, const FrameContext & context, bool withReflections) noexcept;
+
+			/**
+			 * @brief Binds the cascaded shadow map of the sun of a frame.
+			 * @param context A reference to the frame.
+			 * @param descriptorSet A reference to the set.
+			 * @param binding The binding.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			static bool writeCascades (const FrameContext & context, const Vulkan::DescriptorSet & descriptorSet, uint32_t binding) noexcept;
+
+			/**
+			 * @brief Prepares what blurs and weights the reflected pass: its layout and its sets at once, its shaders and its pipeline in the
+			 * background.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool prepareReflectionFinish () noexcept;
+
+			/**
 			 * @brief Prepares what draws the sparks: its shaders and its pipeline are built on the thread pool, as a variant's.
 			 * @return bool
 			 */
@@ -631,6 +725,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::shared_ptr< Vulkan::Framebuffer > m_reducedFramebuffer;
 			Variant m_reducedWithCascades;
 			Variant m_reducedWithoutCascades;
+			/* What burns along the reflected rays: its light with the transmittance, and the width of the glossy cone. The blur of the
+			 * surfaces goes to the third one and back into the first, which the reflection effects read. */
+			IntermediateRenderTarget m_reflectedLightTarget;
+			IntermediateRenderTarget m_reflectedConeTarget;
+			IntermediateRenderTarget m_reflectionTarget;
+			std::shared_ptr< Vulkan::RenderPass > m_reflectedRenderPass;
+			std::shared_ptr< Vulkan::Framebuffer > m_reflectedFramebuffer;
+			Variant m_reflectedWithCascades;
+			Variant m_reflectedWithoutCascades;
+			Variant m_reflectionFinish;
+			/* Its sets for its last pass, which reads the other target. */
+			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_reflectionLastSets;
+			/* RENDER THREAD. */
+			PreparedFrame m_preparedFrame;
 			/* The sparks of the explosions, over the media: their pipeline, and what the frame draws. RENDER THREAD. */
 			Variant m_sparks;
 			std::array< SparkDraw, MaxCombustionVolumes > m_sparkDraws{};

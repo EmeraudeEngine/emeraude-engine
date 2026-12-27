@@ -40,6 +40,8 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/Effects/Shared/EnvironmentBRDFGLSL.hpp"
+#include "Graphics/Effects/Shared/ReflectedMediaGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
@@ -74,6 +76,8 @@ namespace
 	/** @brief The view reconstruction's bindings: after the trace's two samplers, after the resolve's six. */
 	constexpr uint32_t TraceViewBinding{2};
 	constexpr uint32_t ResolveViewBinding{6};
+	/** @brief The length the trace gives to a ray which met nothing, in metres: the target holds 16-bit floats. Its shader has the same. */
+	constexpr float SSRFarDistance{65000.0F};
 
 	/* Hi-Z pyramid: mip 0 = scene depth copy. */
 	constexpr auto SSRHiZCopyComputeShader = R"GLSL(
@@ -228,6 +232,9 @@ void main()
  * exist by construction. */
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outHit;
+
+/* What a ray which met nothing writes for its length: SSRFarDistance, in the C++. */
+const float FarDistance = 65000.0;
 
 layout(set = 0, binding = 0) uniform sampler2D normalTex;
 layout(set = 0, binding = 1) uniform sampler2D hiZTex;
@@ -471,6 +478,7 @@ void main()
 
 	/* Compute confidence from multiple fade factors. */
 	float confidence = 0.0;
+	float rayDist = 0.0;
 	vec2 hitUV = vec2(0.0);
 
 	if (hit)
@@ -478,7 +486,7 @@ void main()
 		hitUV = P.xy / mip0Size;
 
 		vec3 viewHit = reconstructPosition(hitUV, P.z);
-		float rayDist = distance(viewHit, viewPos);
+		rayDist = distance(viewHit, viewPos);
 
 		/* Distance fade. */
 		float distFade = 1.0 - clamp(rayDist / maxDistance, 0.0, 1.0);
@@ -497,7 +505,9 @@ void main()
 		confidence = distFade * edgeFade * facingFade * roughnessFade;
 	}
 
-	outHit = vec4(hitUV, confidence, 0.0);
+	/* w = how far the ray goes before it meets a surface, for what burns along it (0 = nothing is reflected). A ray which found nothing on
+	 * the screen may have met something out of it: nobody knows, and it goes on. */
+	outHit = vec4(hitUV, confidence, hit ? max(rayDist, 1.0e-3) : FarDistance);
 }
 )GLSL";
 
@@ -560,37 +570,7 @@ layout(push_constant) uniform PushConstants
 	uint iblSlotBase;
 };
 
-/* ENVIRONMENT BRDF — the SECOND half of the split-sum approximation (Karis, "Real Shading in
- * Unreal Engine 4", SIGGRAPH 2013), in its analytic form (Karis' mobile fit, the one Unreal and
- * Filament ship). It returns `F0 * A + B`: the integral of the specular BRDF over the lobe, which
- * is what must multiply the PREFILTERED environment — never a raw Fresnel.
- *
- * ⚠️ This effect used raw Schlick as the composite weight and compensated with a roughness fade and
- * a reflectivity nibble. That is the defect: Schlick rises to 1.0 at grazing incidence whatever the
- * roughness, while the real BRDF integral does not — a rough dielectric simply cannot return its
- * whole lobe. Measured on Sponza's cypress (F0 = 0.04, roughness 0.5), at grazing incidence the
- * bounded Schlick gives 0.500 and this term gives 0.155: a 3.2x overestimate, applied precisely on
- * the alpha silhouettes where the authored normal is near-tangent (mean Z +0.272 against +0.676 on
- * the needle body) and therefore on most of a canopy's visible surface. That is the white rim.
- *
- * ⚠️ A smooth metal is UNTOUCHED: F0 = 1, roughness 0, head-on returns 1.0 to three decimals, so
- * the calibrated 0.82 mirror of `post-processor-effect-debug` cannot move.
- *
- * ⚠️ The raster IBL path already does this properly through the engine's BRDF LUT
- * (`IBLTexture::Role::BRDFLut`). The reflection effects did not, so the raster and the reflections
- * disagreed on the same surface. This closes that gap analytically rather than by binding the LUT
- * into two more effects. */
-vec3 environmentBRDF (vec3 F0, float roughness, float NdotV)
-{
-	const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
-	const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-	const vec4 r = roughness * c0 + c1;
-	const float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
-	const vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
-
-	return F0 * AB.x + AB.y;
-}
-
+)GLSL" EMEN_ENVIRONMENT_BRDF_GLSL R"GLSL(
 void main()
 {
 	/* texelFetch, NOT texture(): RG carry hit COORDINATES, not a filterable quantity. Trace and
@@ -1447,6 +1427,9 @@ namespace EmEn::Graphics::Effects::Lighting
 		m_resolveLayout.reset();
 		m_traceLayout.reset();
 
+		m_media = nullptr;
+		m_mediaSource = nullptr;
+
 		m_blurVTarget.destroy();
 		m_blurHTarget.destroy();
 		m_resolveTarget.destroy();
@@ -1456,6 +1439,9 @@ namespace EmEn::Graphics::Effects::Lighting
 	void
 	SSR::recordPreDenoisePasses (const CommandBuffer & commandBuffer, const TextureInterface & inputColor, const FrameContext & context) noexcept
 	{
+		/* ⚠️ First of all: a frame which gives up below must not lay the media of the one before, whose image may be gone. */
+		m_media = nullptr;
+
 		const auto * inputDepth = context.depth;
 		const auto * inputNormals = context.normals;
 
@@ -1667,6 +1653,15 @@ namespace EmEn::Graphics::Effects::Lighting
 			);
 		}
 
+		/* ---- Pass 1 bis: the flames and the explosions the reflected rays cross ----
+		 * One effect draws them in both lanes; the combine lays them over the reflection. */
+		m_media = m_mediaSource != nullptr ? m_mediaSource->recordReflectedMedia(commandBuffer, {
+			.hits = &m_traceTarget,
+			.distanceChannel = 3,
+			/* The 16-bit float next to it, or anything above: past it nothing was met. */
+			.farDistance = SSRFarDistance * 0.99F
+		}, context) : nullptr;
+
 		/* ---- Pass 2: Resolve (sample reflected color at hitUV, cubemap fallback on miss) ---- */
 		{
 			/* Update per-frame descriptors: color (binding 0), depth (binding 2), normals (binding 3). */
@@ -1788,8 +1783,11 @@ namespace EmEn::Graphics::Effects::Lighting
 		CombineContribution contribution;
 		contribution.prefix = "ssr";
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Tex", .texture = &m_blurVTarget});
+		/* What burns along the rays; any image when nothing does (Dynamics0.y = 0): the shader stays the same, nothing is compiled at the first fire. */
+		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = Shared::ReflectedMediaSampler, .texture = m_media != nullptr ? m_media : static_cast< const TextureInterface * >(&m_blurVTarget)});
+		contribution.needsDepth = true;
 		contribution.needsMaterialProperties = true;
-		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, 0.0F, 0.0F, 0.0F});
+		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, m_media != nullptr ? 1.0F : 0.0F, 0.0F, 0.0F});
 
 		/* Same math as the retired SSR_Composite_FS pass: reflectivity decoded from the
 		 * material properties G-buffer (R channel, high nibble), then a confidence-weighted
@@ -1798,10 +1796,9 @@ namespace EmEn::Graphics::Effects::Lighting
 			"\tvec4 ssrData = texture(ssrTex, vUV);\n"
 			"\tfloat ssrReflectivity = float(uint(texture(emMaterialProps, vUV).r * 255.0) >> 4u) / 15.0;\n"
 			"\tfloat ssrConfidence = ssrData.a;\n"
-			"\tif (ssrConfidence > 0.001 && ssrReflectivity > 0.0)\n"
-			"\t{\n"
-			"\t\tem_Color.rgb = mix(em_Color.rgb, ssrData.rgb / max(ssrConfidence, 0.001), ssrConfidence * emDyn.ssrDynamics0.x * ssrReflectivity);\n"
-			"\t}\n";
+			"\tvec3 ssrColor = ssrData.rgb / max(ssrConfidence, 0.001);\n"
+			"\tfloat ssrAmount = ssrConfidence > 0.001 ? ssrConfidence * emDyn.ssrDynamics0.x * ssrReflectivity : 0.0;\n"
+			+ Shared::applyReflectionGLSL("ssr", "emDyn.ssrDynamics0.y");
 
 		return contribution;
 	}

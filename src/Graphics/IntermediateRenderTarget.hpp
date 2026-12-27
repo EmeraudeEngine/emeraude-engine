@@ -177,6 +177,17 @@ namespace EmEn::Graphics
 			const Vulkan::RenderPass & renderPass () const noexcept;
 
 			/**
+			 * @brief Returns the render pass with its ownership, for a pipeline built in the background: a resize may replace the target meanwhile.
+			 * @return const std::shared_ptr< const Vulkan::RenderPass > &
+			 */
+			[[nodiscard]]
+			const std::shared_ptr< const Vulkan::RenderPass > &
+			sharedRenderPass () const noexcept
+			{
+				return m_renderPass;
+			}
+
+			/**
 			 * @brief Records a render pass begin command into the command buffer.
 			 * @param commandBuffer A reference to the active command buffer.
 			 */

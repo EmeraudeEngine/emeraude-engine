@@ -891,6 +891,68 @@ namespace EmEn::Graphics
 
 			}
 
+			/* ---- What burns, in the reflections (Dec 2026) ----
+			 * The reflections run long before the media, and trace a scene which holds none: a fire was missing from every
+			 * window. The producer (the LocalMedia occupant) follows the reflected rays of the consumer (the Reflections
+			 * occupant) and marches its volumes along them, from the very description the picture is drawn with. Paired once
+			 * per frame by `PostProcessStack::syncSlotPairings()`; the consumer asks once its rays are traced. */
+
+			/** @brief The reflected rays of a frame, as a reflection effect traced them. */
+			struct ReflectedRays
+			{
+				/** @brief The result of the trace, one texel per ray. */
+				const Vulkan::TextureInterface * hits{nullptr};
+				/** @brief The channel holding how far a ray goes before it meets a surface, in metres; 0 = nothing is reflected. */
+				uint32_t distanceChannel{0};
+				/** @brief A ray which goes this far met nothing. */
+				float farDistance{0.0F};
+				/** @brief The roughness from which the reflection of a fire fades, then the one where nothing is left of it: past it the
+				 * light of the fire already draws the wide glow its image would be, and a march would pay for a blur. */
+				float fadeStart{0.3F};
+				float fadeEnd{0.5F};
+			};
+
+			/**
+			 * @brief Marches the media along the reflected rays, outside any render pass [RENDER THREAD].
+			 * @note The producer side.
+			 * @param commandBuffer A reference to the command buffer.
+			 * @param rays A reference to the rays.
+			 * @param context A reference to the frame.
+			 * @return const Vulkan::TextureInterface * What Effects::Shared::applyReflectionGLSL() lays: rgb = the light, a = how much of the reflection the
+			 * smoke replaces, both weighted by the surface and blurred by it. nullptr when nothing burns.
+			 */
+			[[nodiscard]]
+			virtual
+			const Vulkan::TextureInterface *
+			recordReflectedMedia ([[maybe_unused]] const Vulkan::CommandBuffer & commandBuffer, [[maybe_unused]] const ReflectedRays & rays, [[maybe_unused]] const FrameContext & context) noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @brief Returns whether this effect lays the media over what it reflects.
+			 * @note The consumer side.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			consumesReflectedMedia () const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Hands the consumer the effect which draws the media, or nullptr when the scene holds none.
+			 * @param producer The producer, valid for this frame only.
+			 */
+			virtual
+			void
+			setReflectedMediaSource ([[maybe_unused]] IndirectPostProcessEffect * producer) noexcept
+			{
+
+			}
+
 			/* ---- Radiance targets (the overflow census, Sep 2026) ----
 			 * A PASSIVE hook: the executor asks every effect it is about to record which of its own
 			 * images hold SCENE RADIANCE (the units the chain carries before the tone mapping), and the

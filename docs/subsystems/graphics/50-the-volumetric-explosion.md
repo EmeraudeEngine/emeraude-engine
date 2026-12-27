@@ -3,7 +3,8 @@
 > Lot 4 of the item `fire-and-explosion-volumes`. A petrol fireball and its dark smoke by default. It stands on the flame:
 > [`49-the-volumetric-flame.md`](49-the-volumetric-flame.md) holds the march, the reduced pass and the lumens; this file holds what an
 > explosion adds. Its sparks: [`51-the-sparks-of-an-explosion.md`](51-the-sparks-of-an-explosion.md). The light its smoke receives:
-> [`52-the-lit-smoke-of-an-explosion.md`](52-the-lit-smoke-of-an-explosion.md). Not there yet: the reflections (lot 5).
+> [`52-the-lit-smoke-of-an-explosion.md`](52-the-lit-smoke-of-an-explosion.md). Its image in the reflections:
+> [`53-fire-and-explosions-in-the-reflections.md`](53-fire-and-explosions-in-the-reflections.md).
 
 An explosion is a closed form of its AGE: nothing is simulated, nothing is remembered. It is drawn at the age of the frame, at any
 frame rate, can be held, replayed, or started again with another shape. It costs a component and one entry of a block.
@@ -197,13 +198,14 @@ that (doc 13-12 § 13, the last traps): the first explosion froze the picture, ~
 - **Their volumes**: Niagara Fluids (simulated in the game) and Heterogeneous Volumes fed by a baked sparse volume texture. ⚠️ Their
   motion is richer than a formula: vortices which break up, a front which wraps around an obstacle. Ours costs no memory per
   explosion and no simulation step, and never collides with the scene.
-- **Below them today**: the smoke casts no shadow on the scene (Heterogeneous Volumes do). It shades itself and takes the lamps since 2026-12-26 (doc 52).
+- **The smoke in the light**: it shades itself and takes the lamps since 2026-12-26, it casts its shadow on the scene since 2026-12-27 (doc 52), the 8 nearest explosions at once. It is in the
+  reflections since 2026-12-27 (doc 53).
 - **No visual editor** of effects (Niagara, VFX Graph): a named file, the console and MCP.
 
 ## Known gaps
 
 - The motion is procedural (above): it closes with a baked or a simulated source, an owner's decision.
-- The shadow of the smoke on the scene: doc 52 § Known gaps. Its reflection: lot 5.
+- The shadow of the smoke on the scene: doc 52 § Known gaps. What its reflection lacks: doc 53 § Known gaps.
 - The surface is an endless PLANE. Past the corner of a building, or over the edge of a roof, the dust goes on flat in the air; the fire
   does not wrap around. On an uneven ground the plane is the mean slope.
 - ONE surface shapes it, the nearest. At the foot of a wall, the explosion follows the ground or the wall; the other one hides what is behind it

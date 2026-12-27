@@ -946,7 +946,8 @@ namespace EmEn::Graphics
 			.combustionStepCount = settings.getOrSetDefaultInRange< uint32_t >(GraphicsPPCombustionStepCountKey, DefaultGraphicsPPCombustionStepCount, MinGraphicsPPCombustionStepCount, MaxGraphicsPPCombustionStepCount),
 			.drawClouds = drawClouds,
 			.drawCombustion = drawCombustion,
-			.castSmokeShadows = settings.getOrSetDefault< bool >(GraphicsPPCombustionShadowsEnabledKey, DefaultGraphicsPPCombustionShadowsEnabled)
+			.castSmokeShadows = settings.getOrSetDefault< bool >(GraphicsPPCombustionShadowsEnabledKey, DefaultGraphicsPPCombustionShadowsEnabled),
+			.drawInReflections = settings.getOrSetDefault< bool >(GraphicsPPCombustionReflectionsEnabledKey, DefaultGraphicsPPCombustionReflectionsEnabled)
 		};
 
 		const auto effect = std::make_shared< Effects::Atmosphere::VolumetricMedia >(renderer, parameters);
@@ -1187,6 +1188,13 @@ namespace EmEn::Graphics
 				{
 					consumer->setMediaTransmittanceSource(consumer->isCreated() ? transmittance : nullptr);
 				}
+			}
+
+			/* ---- What burns, in the reflections ----
+			 * The other way round: the consumer runs FIRST, and asks the producer to follow its rays. */
+			if ( const auto consumer = this->enabledEffect(EffectSlot::Reflections); consumer != nullptr && consumer->consumesReflectedMedia() )
+			{
+				consumer->setReflectedMediaSource(producing && producer->isCreated() && clouds->combustionCount() > 0 ? producer.get() : nullptr);
 			}
 		}
 

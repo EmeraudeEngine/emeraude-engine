@@ -1,7 +1,7 @@
 # The volumetric flame — a fire drawn in the air, and the light it gives (2026-12-25)
 
-> Lot 3 of the item `fire-and-explosion-volumes`. A wood fire by default. The explosions share its march: doc 50. The reflections (lot 5)
-> and the lit smoke (lot 6) are not there yet: a flame is NOT seen in a mirror nor in the water.
+> Lot 3 of the item `fire-and-explosion-volumes`. A wood fire by default. The explosions share its march: doc 50. The lit smoke of the
+> explosions: doc 52. The image of a flame in a mirror: doc [53](53-fire-and-explosions-in-the-reflections.md); the water does not show it.
 
 A flame is one procedural field — how much soot, how hot — in the box of a component. It costs a component and one entry of a
 block: no texture and no resource per fire.

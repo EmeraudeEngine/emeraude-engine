@@ -1283,6 +1283,14 @@ namespace EmEn
 			#else
 				constexpr auto DefaultGraphicsPPCombustionShadowsEnabled{false};
 			#endif
+			/* The flames and the explosions in the reflections, ray-traced or screen-space (VolumetricMedia::recordReflectedMedia(), Dec 2026):
+			 * marched along each reflected ray. It costs while something burns. Read when the pass joins the chain. */
+			constexpr auto GraphicsPPCombustionReflectionsEnabledKey{"Core/Graphics/PostProcessing/Combustion/ReflectionsEnabled"};
+			#ifdef EMERAUDE_RENDERING_HIGH_QUALITY_DEFAULTS
+				constexpr auto DefaultGraphicsPPCombustionReflectionsEnabled{true};
+			#else
+				constexpr auto DefaultGraphicsPPCombustionReflectionsEnabled{false};
+			#endif
 
 			/* Depth of Field — effect QUALITY knobs only. The optical parameters (aperture,
 			 * focal length, focus) belong to the active camera (physical camera model,

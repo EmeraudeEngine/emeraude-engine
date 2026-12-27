@@ -58,6 +58,7 @@ namespace EmEn
 {
 	namespace Graphics
 	{
+		class IndirectPostProcessEffect;
 		class Renderer;
 
 		namespace TextureResource
@@ -272,6 +273,21 @@ namespace EmEn::Graphics::Effects::Lighting
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::recordPreDenoisePasses() */
 			void recordPreDenoisePasses (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::TextureInterface & inputColor, const FrameContext & context) noexcept override;
 
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::consumesReflectedMedia() */
+			[[nodiscard]]
+			bool
+			consumesReflectedMedia () const noexcept override
+			{
+				return true;
+			}
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setReflectedMediaSource() */
+			void
+			setReflectedMediaSource (IndirectPostProcessEffect * producer) noexcept override
+			{
+				m_mediaSource = producer;
+			}
+
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::denoiseContribution() */
 			[[nodiscard]]
 			DenoiseContribution denoiseContribution (const FrameContext & context) noexcept override;
@@ -472,6 +488,10 @@ namespace EmEn::Graphics::Effects::Lighting
 			IntermediateRenderTarget m_traceTarget;
 			IntermediateRenderTarget m_blurHTarget;
 			IntermediateRenderTarget m_blurVTarget;
+			/* The effect which draws the media, handed every frame by PostProcessStack::syncSlotPairings(). */
+			IndirectPostProcessEffect * m_mediaSource{nullptr};
+			/* What it gave this frame; null when nothing burns. */
+			const Vulkan::TextureInterface * m_media{nullptr};
 			/* Pipelines. */
 			std::shared_ptr< Vulkan::GraphicsPipeline > m_tracePipeline;
 			/* Pipeline layouts. */

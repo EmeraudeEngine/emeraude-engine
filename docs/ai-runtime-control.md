@@ -1190,6 +1190,7 @@ python3 tools/remote-console.py "Core.RendererService.getGPUTimings(reset)"   # 
   `last` / `avg` (~60-frame rolling) / `max` / `samples` columns, all in milliseconds.
 - ⚠️ A scope the frame no longer records stays in the list with its last value; only its `samples` stand still. Thirty identical
   readings are a pass which stopped, not a cost (2026-12-26).
+- ⚠️ Never read a timing right after a `screenshot()`: the capture holds the GPU, and a pass of 0.6 ms read 7 to 9 ms in `last` (2026-12-27). One second later it is right again.
 - Scope granularity: the frame root, the TLAS build, the scene pass, the grab pass, the
   post-process chain and inside it **one scope per real pass** — `<Effect>/trace`,
   `SharedDenoise`, `<Effect>/temporal`, `Combine`, plus standalone effects (TAA...) —

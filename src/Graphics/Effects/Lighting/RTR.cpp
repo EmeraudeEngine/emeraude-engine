@@ -29,9 +29,11 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/Effects/Shared/EnvironmentBRDFGLSL.hpp"
 #include "Graphics/Effects/Shared/IrradianceProbesGLSL.hpp"
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
 #include "Graphics/Effects/Shared/LineLightGLSL.hpp"
+#include "Graphics/Effects/Shared/ReflectedMediaGLSL.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
 #include "Graphics/Effects/Shared/TracedLightGLSL.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
@@ -372,43 +374,12 @@ float rtTextureLod (int texIndex, float hitLod)
 	return hitLod + 0.5 * log2(float(size.x * size.y));
 }
 
-)GLSL" EMEN_RT_ALPHA_TEST_GLSL_FUNCTIONS R"GLSL(
+)GLSL" EMEN_RT_ALPHA_TEST_GLSL_FUNCTIONS EMEN_ENVIRONMENT_BRDF_GLSL R"GLSL(
 /* Shadow ray: returns 1.0 when the path from the surface toward the light is unoccluded,
  * 0.0 otherwise. TerminateOnFirstHit: the first CONFIRMED candidate ends the traversal.
  * ⚠️ NOT gl_RayFlagsOpaqueEXT: the reflection ray below judged its alpha-tested candidates
  * while this one accepted them whole — a leaf shadowed a reflected surface as a solid quad.
  * Both rays now apply the ONE shared rule (RTAlphaTestGLSL.hpp). */
-/* ENVIRONMENT BRDF — the SECOND half of the split-sum approximation (Karis, "Real Shading in
- * Unreal Engine 4", SIGGRAPH 2013), in its analytic form (Karis' mobile fit, the one Unreal and
- * Filament ship). It returns `F0 * A + B`: the integral of the specular BRDF over the lobe, which
- * is what must multiply the PREFILTERED environment — never a raw Fresnel.
- *
- * ⚠️ This effect used raw Schlick as the composite weight and compensated with a roughness fade and
- * a reflectivity nibble. That is the defect: Schlick rises to 1.0 at grazing incidence whatever the
- * roughness, while the real BRDF integral does not — a rough dielectric simply cannot return its
- * whole lobe. Measured on Sponza's cypress (F0 = 0.04, roughness 0.5), at grazing incidence the
- * bounded Schlick gives 0.500 and this term gives 0.155: a 3.2x overestimate, applied precisely on
- * the alpha silhouettes where the authored normal is near-tangent (mean Z +0.272 against +0.676 on
- * the needle body) and therefore on most of a canopy's visible surface. That is the white rim.
- *
- * ⚠️ A smooth metal is UNTOUCHED: F0 = 1, roughness 0, head-on returns 1.0 to three decimals, so
- * the calibrated 0.82 mirror of `post-processor-effect-debug` cannot move.
- *
- * ⚠️ The raster IBL path already does this properly through the engine's BRDF LUT
- * (`IBLTexture::Role::BRDFLut`). The reflection effects did not, so the raster and the reflections
- * disagreed on the same surface. This closes that gap analytically rather than by binding the LUT
- * into two more effects. */
-vec3 environmentBRDF (vec3 F0, float roughness, float NdotV)
-{
-	const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
-	const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-	const vec4 r = roughness * c0 + c1;
-	const float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
-	const vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
-
-	return F0 * AB.x + AB.y;
-}
-
 float shadowRayVisibility (vec3 origin, vec3 direction, float maxT)
 {
 	/* ⚠️ The spec forbids a NaN operand (VUID-RuntimeSpirv-OpRayQueryInitializeKHR-06351) and
@@ -786,11 +757,13 @@ void main()
 		 * Apply objectToWorld for rotated/scaled instances. */
 		vec3 objectNormal = getHitNormal(mesh, barycentrics);
 		mat4x3 objectToWorld = rayQueryGetIntersectionObjectToWorldEXT(rayQuery, true);
-		vec3 worldNormal = mat3(objectToWorld) * objectNormal;
-		float worldNormalLengthSquared = dot(worldNormal, worldNormal);
+		/* ⚠️ Never call it worldNormal: it hid the reflector's, and the test below compared the normal of the hit with
+		 * itself. Every reflection closer than 5 cm was lost, a black line at the foot of a wall (2026-12-27). */
+		vec3 scaledHitNormal = mat3(objectToWorld) * objectNormal;
+		float scaledHitNormalLengthSquared = dot(scaledHitNormal, scaledHitNormal);
 		/* A degenerate normal (zero attribute, zero-scale instance) faces the ray: finite, so the
 		 * shadow rays below stay legal (see getHitNormal). */
-		vec3 hitNormal = worldNormalLengthSquared > 1e-12 ? worldNormal * inversesqrt(worldNormalLengthSquared) : -reflDir;
+		vec3 hitNormal = scaledHitNormalLengthSquared > 1e-12 ? scaledHitNormal * inversesqrt(scaledHitNormalLengthSquared) : -reflDir;
 
 		/* Reject true numerical self-intersection: hit normal nearly identical to origin
 		 * normal AND hitT minuscule (ray hits the same triangle it started from due to
@@ -1663,6 +1636,9 @@ namespace EmEn::Graphics::Effects::Lighting
 		m_tracePipeline.reset();
 		this->destroyTraceLayout();
 
+		m_media = nullptr;
+		m_mediaSource = nullptr;
+
 		m_blurVTarget.destroy();
 		m_blurHTarget.destroy();
 		m_traceTarget.destroy();
@@ -1671,6 +1647,9 @@ namespace EmEn::Graphics::Effects::Lighting
 	void
 	RTR::recordPreDenoisePasses (const CommandBuffer & commandBuffer, const TextureInterface & /*inputColor*/, const FrameContext & context) noexcept
 	{
+		/* ⚠️ First of all: a frame which gives up below must not lay the media of the one before, whose image may be gone. */
+		m_media = nullptr;
+
 		const auto * inputDepth = context.depth;
 		const auto * inputNormals = context.normals;
 		const auto * lightSet = context.lightSet;
@@ -1846,6 +1825,10 @@ namespace EmEn::Graphics::Effects::Lighting
 		static_cast< void >(m_denoiser.updateFrameData(frameIndex, *context.frameView, GIDenoiser::FrameInputs{.preExposure = context.preExposure}));
 		m_temporalOutput = m_denoiser.recordResolve(commandBuffer, m_traceTarget, context, &m_coneTexture);
 
+		/* ---- Pass 1a bis: the flames and the explosions the reflected rays cross ----
+		 * ⚠️ Kept apart until the combine: neither the history nor the blurs of the reflections stand their brightness (ReflectedMediaGLSL). */
+		m_media = m_mediaSource != nullptr ? m_mediaSource->recordReflectedMedia(commandBuffer, {.hits = &m_coneTexture, .distanceChannel = 1, .farDistance = m_parameters.maxDistance}, context) : nullptr;
+
 		/* ---- Pass 1b: pre-convolved reflection pyramid build (glossy cone source) ---- */
 		if ( m_pyramidImage != nullptr )
 		{
@@ -2016,11 +1999,13 @@ namespace EmEn::Graphics::Effects::Lighting
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Tex", .texture = &m_blurVTarget});
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Pyramid", .texture = &m_pyramidTexture});
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Cone", .texture = &m_coneTexture});
+		/* What burns along the rays; any image when nothing does (Dynamics1.z = 0): the shader stays the same, nothing is compiled at the first fire. */
+		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = Shared::ReflectedMediaSampler, .texture = m_media != nullptr ? m_media : static_cast< const TextureInterface * >(&m_blurVTarget)});
 		contribution.needsDepth = true;
 		contribution.needsNormals = true;
 		contribution.needsMaterialProperties = true;
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, coneWidthScale, pyramidLodOffset, pyramidMaxLod});
-		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_coneBlendStart, m_coneBlendFull, 0.0F, 0.0F});
+		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_coneBlendStart, m_coneBlendFull, m_media != nullptr ? 1.0F : 0.0F, 0.0F});
 
 		/* Depth-aware upsample of the half-res reflection (4 taps, depth-similarity weights —
 		 * plain bilinear bleeds across discontinuities), then the GLOSSY CONE: a DISK GATHER over
@@ -2083,11 +2068,10 @@ namespace EmEn::Graphics::Effects::Lighting
 			"\t\trtrData = mix(rtrData, rtrConeData, rtrConeBlend);\n"
 			"\t}\n"
 			"\tfloat rtrReflectivity = float(uint(texture(emMaterialProps, vUV).r * 255.0) >> 4u) / 15.0;\n"
-			"\tif (rtrOwnConfidence > 0.001 && rtrReflectivity > 0.0)\n"
-			"\t{\n"
-			"\t\t/* Colour renormalized by the (possibly gathered) confidence it was premultiplied with. */\n"
-			"\t\tem_Color.rgb = mix(em_Color.rgb, rtrData.rgb / max(rtrData.a, 0.001), rtrOwnConfidence * emDyn.rtrDynamics0.x * rtrReflectivity);\n"
-			"\t}\n";
+			"\t/* Colour renormalized by the (possibly gathered) confidence it was premultiplied with. */\n"
+			"\tvec3 rtrColor = rtrData.rgb / max(rtrData.a, 0.001);\n"
+			"\tfloat rtrAmount = rtrOwnConfidence > 0.001 ? rtrOwnConfidence * emDyn.rtrDynamics0.x * rtrReflectivity : 0.0;\n"
+			+ Shared::applyReflectionGLSL("rtr", "emDyn.rtrDynamics1.z");
 
 		return contribution;
 	}

@@ -61,6 +61,7 @@
 #include "Graphics/CloudShapeResource.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
+#include "Graphics/Effects/Shared/EnvironmentBRDFGLSL.hpp"
 #include "Graphics/Effects/Shared/FlameFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
@@ -135,6 +136,9 @@ namespace
 	 *   without cascades: …                        3 – 8 the flames, 9 frame block, 10 lamps
 	 *   the reduced pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 cascaded shadow map, 4 – 5 the grids, 6 frame block, 7 cascade block, 8 lamps
 	 *   the reduced pass, without cascades: 0 depth, 1 flame noise, 2 ramps,                        3 – 4 the grids, 5 frame block, 6 lamps
+	 *   the reflected pass, with cascades:    0 depth, 1 flame noise, 2 ramps, 3 normals, 4 the traced rays, 5 cascaded shadow map, 6 – 7 the grids, 8 frame block, 9 cascade block, 10 lamps
+	 *   the reflected pass, without cascades: 0 depth, 1 flame noise, 2 ramps, 3 normals, 4 the traced rays,                        5 – 6 the grids, 7 frame block, 8 lamps
+	 *   what finishes the reflections: 0 depth, 1 normals, 2 albedo, 3 the light marched, 4 the width of its cone, 5 frame block
 	 *   the sparks:       0 depth, 1 flame noise, 2 ramps, 3 frame block
 	 * ⚠️ Without EMEN_MEDIA_COMBUSTION the preprocessor leaves the clouds' shader exactly as it was before the flames.
 	 * Set 1 is the bindless table: the cloud SHAPES live in its 3D array, the baked irradiance cubemap
@@ -166,7 +170,8 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 #ifdef EMEN_MEDIA_COMBUSTION
 	vec4 combustion;		/* x = combustion volume count, y = their step count, z = how many of them, the first ones, are marched at a
 							 * reduced resolution, w = the reduction (1 pixel out of w, both ways). */
-	vec4 view;				/* x = the width of a pixel, in metres per metre of distance, yz = its size, as a share of the image. */
+	vec4 view;				/* x = the width of a pixel, in metres per metre of distance, yz = its size, as a share of the image, w = how many
+							 * combustion volumes a reflected ray may cross: those in view, then the nearest ones out of it. */
 	mat4 relativeViewProjection;	/* The one inverted above. */
 	EmBlast blasts[MaxVolumes - MaxClouds];	/* What the volumes from MaxClouds on hold more when they are explosions. */
 #endif
@@ -708,10 +713,30 @@ const float SmokeFoldShade = 0.75;
 /* The longest march, in widths of a flame: only what bounds the loop. */
 const int MaxFlameWidths = 16;
 
+#ifdef EMEN_MEDIA_REFLECTED
+/* A reflected ray is marched from the eye seen in the mirror: this far from it stands the surface, and nothing before counts. */
+float emMarchStart = 0.0;
+/* The width the lobe of the surface gives to the ray, in metres per metre past the surface. */
+float emMarchLobe = 0.0;
+/* A reflection is marched at half the resolution, then blurred by its surface: it does with steps this many times as long. */
+const float MarchStepScale = 2.0;
+#else
+const float emMarchStart = 0.0;
+const float emMarchLobe = 0.0;
+const float MarchStepScale = 1.0;
+#endif
+
+/* The width of what the ray stands for at a distance, in metres. */
+float
+rayWidth (float t, float pixelWidth)
+{
+	return t * pixelWidth + (t - emMarchStart) * emMarchLobe;
+}
+
 float
 combustionStep (float t, float distanceFactor, float baseStep, float pixelWidth)
 {
-	return clamp(t * distanceFactor, baseStep * FlameNearestStep, max(baseStep, t * pixelWidth * FlamePixelStep));
+	return clamp(t * distanceFactor, baseStep * FlameNearestStep, max(baseStep, rayWidth(t, pixelWidth) * FlamePixelStep));
 }
 
 /* The light a flame sends at a heat, in chain units per metre at full density. */
@@ -722,6 +747,13 @@ combustionLight (EmCloud volume, float heat)
 
 	return texel.rgb * (exp2(volume.shape.z * texel.a) * volume.shape.w);
 }
+
+/* How deep a point stands in the view: the way along the ray says it, but for a reflected one. */
+#ifdef EMEN_MEDIA_REFLECTED
+#define EMEN_VIEW_DEPTH(point, alongRay) dot((point) - emFrame.cameraPosition.xyz, emFrame.cameraForward.xyz)
+#else
+#define EMEN_VIEW_DEPTH(point, alongRay) (alongRay)
+#endif
 
 /* The illuminance of the sun at a point, shaded by what stands outside of the smoke (a wall, a tree); what the smoke itself stops is in its
  * grid of light. */
@@ -747,7 +779,7 @@ crossFlame (int index, vec3 origin, vec3 direction, float sceneDistance)
 	EmCloud volume = emFrame.clouds[MaxClouds + index];
 	vec2 range = intersectBox(toBox(volume, origin), toBoxDirection(volume, direction));
 
-	return vec2(max(range.x, 0.0), min(range.y, sceneDistance));
+	return vec2(max(range.x, emMarchStart), min(range.y, sceneDistance));
 }
 
 /* The stretch of a ray the flames [first, last) may fill; exit <= enter when it meets none. */
@@ -823,14 +855,14 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 
 		if ( ball.x > 0.0 )
 		{
-			hitBaseStep[slot] = BlastStepRadii * ball.x * ball.z / float(stepCount);
-			hitDistanceFactor[slot] = BlastDistanceStepFactor;
+			hitBaseStep[slot] = MarchStepScale * BlastStepRadii * ball.x * ball.z / float(stepCount);
+			hitDistanceFactor[slot] = MarchStepScale * BlastDistanceStepFactor;
 		}
 		else
 		{
 			/* The width of the flame itself, without the room its box leaves to the turbulence: its folds are a share of it. */
-			hitBaseStep[slot] = min(volume.axisX.w, volume.axisZ.w) / ((0.5 + volume.albedo.x) * float(stepCount));
-			hitDistanceFactor[slot] = FlameDistanceStepFactor;
+			hitBaseStep[slot] = MarchStepScale * min(volume.axisX.w, volume.axisZ.w) / ((0.5 + volume.albedo.x) * float(stepCount));
+			hitDistanceFactor[slot] = MarchStepScale * FlameDistanceStepFactor;
 		}
 
 		hitVolume[slot] = MaxClouds + index;
@@ -885,7 +917,7 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 
 			EmCloud volume = emFrame.clouds[hitVolume[hit]];
 			float flameStep = combustionStep(t, hitDistanceFactor[hit], hitBaseStep[hit], pixelWidth);
-			float footprint = max(flameStep, t * pixelWidth);
+			float footprint = max(flameStep, rayWidth(t, pixelWidth));
 			vec3 box = toBox(volume, samplePosition);
 			int blastIndex = hitVolume[hit] - MaxClouds;
 			float empty;
@@ -902,7 +934,7 @@ marchCombustion (int first, int last, vec3 origin, vec3 direction, float sceneDi
 					continue;
 				}
 
-				vec3 received = emSmokeLight(blastIndex, int(blast.middle.w), box, samplePosition, sunOnSmoke(samplePosition, t * viewDepthPerMetre));
+				vec3 received = emSmokeLight(blastIndex, int(blast.middle.w), box, samplePosition, sunOnSmoke(samplePosition, EMEN_VIEW_DEPTH(samplePosition, t * viewDepthPerMetre)));
 
 				if ( soot.density > 0.0 )
 				{
@@ -1175,6 +1207,241 @@ void main()
 }
 )GLSL";
 
+	/* The reflected pass: what burns along the rays a reflection effect traced (IndirectPostProcessEffect::recordReflectedMedia()). */
+	constexpr auto ReflectedFragmentShaderHead = R"GLSL(
+#define EMEN_MEDIA_REFLECTED 1
+
+layout(location = 0) in vec2 vUV;
+layout(location = 0) out vec4 outLight;		/* rgb = the light, a = what it lets through. */
+layout(location = 1) out vec4 outCone;		/* x = the width of the glossy cone, in texels of this pass; below 0 = nothing is reflected here. */
+
+layout(set = 0, binding = 0) uniform sampler2D depthTex;
+layout(set = 0, binding = 3) uniform sampler2D normalTex;
+layout(set = 0, binding = 4) uniform sampler2D raysTex;
+)GLSL";
+
+	/* What reflects, in a pixel: shared by the march and by the pass which finishes it. */
+	constexpr auto ReflectingSurfaceGLSL = R"GLSL(
+layout(push_constant) uniform EmReflectedRays
+{
+	vec4 viewToWorldX;	/* w = the distance past which a ray met nothing. */
+	vec4 viewToWorldY;	/* w = the channel of the rays holding their length. */
+	vec4 viewToWorldZ;	/* w = the texels of this pass per radian. */
+	vec4 lobe;			/* xy = the roughness over which the image of a fire fades, z = how many pixels of the frame a texel of this pass spans, w = 1 in the last
+						 * pass of the blur, which weights what it blurred. */
+} emRays;
+
+struct EmMirror
+{
+	vec3 position;		/* From the eye. */
+	vec3 viewDirection;
+	vec3 normal;
+	float roughness;
+	float metalness;
+	float presence;		/* How much of the image of a fire it shows. */
+};
+
+/* Reads the surface as the traces read it. False when nothing there reflects a fire. */
+bool
+emReadMirror (vec2 uv, out EmMirror mirror)
+{
+	ivec2 size = textureSize(depthTex, 0);
+	ivec2 texel = ivec2(uv * vec2(size));
+	float depth = texelFetch(depthTex, texel, 0).r;
+	vec4 surface = texelFetch(normalTex, texel, 0);
+
+	if ( depth >= 1.0 || dot(surface.xyz, surface.xyz) < 1.0e-4 )
+	{
+		return false;
+	}
+
+	/* The alpha holds the roughness, plus 2 on a metal. */
+	mirror.metalness = surface.w >= 2.0 ? 1.0 : 0.0;
+	mirror.roughness = clamp(surface.w - mirror.metalness * 2.0, 0.0, 1.0);
+	/* On a rough surface the light of the fire already draws the wide glow its image would be. */
+	mirror.presence = 1.0 - smoothstep(emRays.lobe.x, emRays.lobe.y, mirror.roughness);
+
+	if ( mirror.presence <= 0.0 )
+	{
+		return false;
+	}
+
+	vec4 relative = emFrame.inverseRelativeViewProjection * vec4((vec2(texel) + 0.5) / vec2(size) * 2.0 - 1.0, depth, 1.0);
+
+	mirror.position = relative.xyz / relative.w;
+	mirror.viewDirection = mirror.position / max(length(mirror.position), 1.0e-6);
+	mirror.normal = normalize(mat3(emRays.viewToWorldX.xyz, emRays.viewToWorldY.xyz, emRays.viewToWorldZ.xyz) * surface.xyz);
+
+	return true;
+}
+)GLSL";
+
+	constexpr auto ReflectedFragmentShaderMain = R"GLSL(
+/* How wide the glossy cone of a ray is where it passes a volume, in texels of this pass; 0 when it misses them all. The lobe paints a
+ * footprint of 2 x tan x leg, seen from the whole way (the cone of the reflection effects). */
+float
+coneAcrossVolumes (int count, vec3 origin, vec3 direction, float sceneDistance)
+{
+	float widest = 0.0;
+
+	for ( int index = 0; index < count; ++index )
+	{
+		EmCloud volume = emFrame.clouds[MaxClouds + index];
+		vec3 toCentre = volume.centerAndExtinction.xyz - origin;
+		float radius = length(vec3(volume.axisX.w, volume.axisY.w, volume.axisZ.w));
+		float along = dot(toCentre, direction);
+
+		if ( along + radius <= emMarchStart || along - radius >= sceneDistance )
+		{
+			continue;
+		}
+
+		float t = max(along, emMarchStart);
+		float footprint = 2.0 * emMarchLobe * (t - emMarchStart);
+
+		/* The blur must reach past the outline: a ray which misses the fire by less than its cone gathers some of it. */
+		if ( length(toCentre - direction * t) < radius + footprint )
+		{
+			widest = max(widest, footprint * emRays.viewToWorldZ.w / max(t, 1.0e-3));
+		}
+	}
+
+	return widest;
+}
+
+void main()
+{
+	outLight = vec4(0.0, 0.0, 0.0, 1.0);
+	outCone = vec4(-1.0, 0.0, 0.0, 0.0);
+
+	float leg = texelFetch(raysTex, ivec2(vUV * vec2(textureSize(raysTex, 0))), 0)[int(emRays.viewToWorldY.w)];
+	EmMirror mirror;
+
+	if ( leg <= 0.0 || !emReadMirror(vUV, mirror) )
+	{
+		return;
+	}
+
+	float surfaceDistance = length(mirror.position);
+	vec3 direction = reflect(mirror.viewDirection, mirror.normal);
+	/* The eye seen in the mirror: along this ray everything stands at the distance it is seen from, and its steps follow. */
+	vec3 origin = emFrame.cameraPosition.xyz + mirror.position - direction * surfaceDistance;
+	float sceneDistance = leg >= emRays.viewToWorldX.w ? 3.0e38 : surfaceDistance + leg;
+	/* The half width of the lobe, as the reflection effects take it (see their cone). */
+	float halfAngleTangent = 0.6436 * mirror.roughness * mirror.roughness;
+	int count = min(int(emFrame.view.w), MaxVolumes - MaxClouds);
+
+	emMarchStart = surfaceDistance;
+	emMarchLobe = 2.0 * halfAngleTangent / max(1.0 - halfAngleTangent * halfAngleTangent, 1.0e-3);
+
+	outCone.x = coneAcrossVolumes(count, origin, direction, sceneDistance);
+
+	vec2 range = combustionRange(0, count, origin, direction, sceneDistance);
+
+	if ( range.y <= range.x )
+	{
+		return;
+	}
+
+	EmSheet sheet = marchCombustion(0, count, origin, direction, sceneDistance, emInterleavedGradientNoise(gl_FragCoord.xy), emFrame.view.x * emRays.lobe.z);
+
+	outLight = vec4(sheet.light, sheet.transmittance);
+}
+)GLSL";
+
+	/* What finishes it: the blur of the surface, which never crosses an outline, then its weight. Not the blur of the reflection effects: it
+	 * looks at no depth, and a fire thousands of times brighter than what stands around leaked out of the body which reflects it. */
+	constexpr auto ReflectionFinishFragmentShaderHead = R"GLSL(
+layout(location = 0) in vec2 vUV;
+layout(location = 0) out vec4 outMedia;		/* rgb = the light, a = how much of the reflection the smoke replaces, both weighted by the surface. */
+
+layout(set = 0, binding = 0) uniform sampler2D depthTex;
+layout(set = 0, binding = 1) uniform sampler2D normalTex;
+layout(set = 0, binding = 2) uniform sampler2D albedoTex;
+layout(set = 0, binding = 3) uniform sampler2D lightTex;
+layout(set = 0, binding = 4) uniform sampler2D coneTex;
+/* The head of the block of the volumes: nothing here reads the rest. */
+layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFrame
+{
+	mat4 inverseRelativeViewProjection;
+} emFrame;
+)GLSL";
+
+	constexpr auto ReflectionFinishFragmentShaderMain = R"GLSL(
+/* The Gaussian of a surface is drawn in two passes: sixteen taps over the whole cone leave blots, and twelve more between them fill the gaps
+ * (0.94^2 + 0.34^2 = 1: together they are as wide as the cone). x = how many, y = the share of the cone. */
+const vec2 GatherPass = vec2(16.0, 0.94);
+const vec2 SmoothPass = vec2(12.0, 0.34);
+
+/* What the same surface reflects around a pixel: a disk turned from pixel to pixel, cut at 2.5 sigma. */
+vec4
+emGather (ivec2 here, EmMirror mirror, float sigma, int taps, float noise)
+{
+	vec4 sum = texelFetch(lightTex, here, 0);
+	float total = 1.0;
+	vec2 size = vec2(textureSize(lightTex, 0));
+
+	for ( int tap = 0; tap < taps; ++tap )
+	{
+		float reach = sqrt((float(tap) + 0.5) / float(taps)) * 2.5 * sigma;
+		float angle = 6.2831853 * noise + float(tap) * 2.39996323;
+		ivec2 texel = here + ivec2(round(vec2(cos(angle), sin(angle)) * reach));
+		EmMirror other;
+
+		if ( any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, ivec2(size))) || !emReadMirror((vec2(texel) + 0.5) / size, other) )
+		{
+			continue;
+		}
+
+		/* The same surface: in the same plane, turned the same way. */
+		float apart = abs(dot(other.position - mirror.position, mirror.normal)) / max(length(mirror.position) * 0.02, 1.0e-3);
+		float alike = pow(max(dot(other.normal, mirror.normal), 0.0), 16.0) * exp(-apart * apart) * exp(-0.5 * reach * reach / (sigma * sigma));
+
+		sum += texelFetch(lightTex, texel, 0) * alike;
+		total += alike;
+	}
+
+	return sum / total;
+}
+
+void main()
+{
+	bool isLast = emRays.lobe.w > 0.5;
+	ivec2 here = ivec2(gl_FragCoord.xy);
+	float cone = texelFetch(coneTex, here, 0).r;
+	vec4 media = texelFetch(lightTex, here, 0);
+	EmMirror mirror;
+
+	outMedia = isLast ? vec4(0.0) : media;
+
+	if ( cone < 0.0 || (cone <= 0.0 && media == vec4(0.0, 0.0, 0.0, 1.0)) || !emReadMirror(vUV, mirror) )
+	{
+		return;
+	}
+
+	/* Below half a texel, nothing to blur. */
+	if ( cone > 0.5 )
+	{
+		/* The width of the Gaussian at half its height is the cone. */
+		vec2 pass = isLast ? SmoothPass : GatherPass;
+
+		media = emGather(here, mirror, 0.5 * cone * 0.8493 * pass.y, int(pass.x), emInterleavedGradientNoise(gl_FragCoord.xy + (isLast ? vec2(47.0, 17.0) : vec2(0.0))));
+	}
+
+	if ( !isLast )
+	{
+		outMedia = media;
+
+		return;
+	}
+
+	vec3 albedo = texelFetch(albedoTex, ivec2(vUV * vec2(textureSize(albedoTex, 0))), 0).rgb;
+	vec3 weight = environmentBRDF(mix(vec3(0.04), albedo, mirror.metalness), mirror.roughness, max(dot(mirror.normal, -mirror.viewDirection), 0.0)) * mirror.presence;
+
+	outMedia = vec4(media.rgb * weight, (1.0 - media.a) * max(weight.r, max(weight.g, weight.b)));
+}
+)GLSL";
+
 	/** @brief The solid angle of the whole sphere. */
 	constexpr auto FullSphere{4.0F * std::numbers::pi_v< float >};
 
@@ -1234,6 +1501,23 @@ void main()
 	reducedSamplerCount (bool withCascades) noexcept
 	{
 		return (withCascades ? 4U : 3U) + SmokeSamplerCount;
+	}
+
+	/** @brief The samplers of the pass which finishes the reflections: the depth, the normals, the albedo, the light marched, the width of its cone. */
+	constexpr uint32_t ReflectionFinishSamplerCount{5};
+
+	/**
+	 * @brief Returns the samplers of a variant of the reflected pass: the depth, the noise of the flames, the ramps, the normals, the
+	 * traced rays, the cascaded shadow map if any, then the grids of the light of the smoke. Its uniform blocks come right after.
+	 * @param withCascades Whether the variant samples the cascaded shadow map.
+	 * @return uint32_t
+	 */
+	[[nodiscard]]
+	constexpr
+	uint32_t
+	reflectedSamplerCount (bool withCascades) noexcept
+	{
+		return (withCascades ? 6U : 5U) + SmokeSamplerCount;
 	}
 
 	/**
@@ -1372,34 +1656,48 @@ void main()
 		return source;
 	}
 
+	/* The cascaded shadow map of the passes which march what burns alone: the reduced one, then the reflected one.
+	 * ⚠️ The bindings are literals of the macro: they follow the samplers of each pass. */
+	constexpr auto CombustionCascadesGLSL = EMEN_CSM_SAMPLING_GLSL(3, 7);
+	constexpr auto ReflectedCascadesGLSL = EMEN_CSM_SAMPLING_GLSL(5, 9);
+
 	/**
-	 * @brief Assembles one variant of the fragment shader of the reduced pass.
+	 * @brief Assembles one variant of the fragment shader of a pass which marches what burns alone: the reduced one, or the reflected one.
 	 * @param withCascades Whether the variant samples the cascaded shadow map.
+	 * @param reflected Whether it follows the reflected rays.
 	 * @return std::string
 	 */
 	[[nodiscard]]
 	std::string
-	reducedFragmentShader (bool withCascades) noexcept
+	combustionFragmentShader (bool withCascades, bool reflected) noexcept
 	{
 		std::string source{"#version 450\n#extension GL_EXT_nonuniform_qualifier : require\n#define EMEN_MEDIA_COMBUSTION 1\n"};
 
+		const auto samplers = reflected ? reflectedSamplerCount(withCascades) : reducedSamplerCount(withCascades);
+
 		source += defineBinding("EMEN_FLAME_NOISE_BINDING", 1);
 		source += defineBinding("EMEN_FLAME_RAMP_BINDING", 2);
-		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", reducedSamplerCount(withCascades));
-		source += smokeBindings(reducedSamplerCount(withCascades), withCascades);
+		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", samplers);
+		source += smokeBindings(samplers, withCascades);
 
 		if ( withCascades )
 		{
 			source += "#define EMEN_CLOUDS_CASCADES 1\n";
 		}
 
-		source += ReducedFragmentShaderHead;
+		source += reflected ? ReflectedFragmentShaderHead : ReducedFragmentShaderHead;
 		source += MediaVolumesGLSL;
 		source += MediaFrameBlockGLSL;
 
+		if ( reflected )
+		{
+			source += ReflectingSurfaceGLSL;
+		}
+
 		if ( withCascades )
 		{
-			source += EMEN_CSM_SAMPLING_GLSL(3, 7);
+			/* cppcheck-suppress duplicateExpressionTernary ; the two texts differ by their bindings, which cppcheck does not read in a raw string. */
+			source += reflected ? ReflectedCascadesGLSL : CombustionCascadesGLSL;
 		}
 
 		source += EMEN_MARCH_DITHER_GLSL;
@@ -1408,7 +1706,28 @@ void main()
 		source += Graphics::SmokeLampsGLSL;
 		source += Graphics::SmokeLightGLSL;
 		source += CombustionMarchGLSL;
-		source += ReducedFragmentShaderMain;
+
+		source += reflected ? ReflectedFragmentShaderMain : ReducedFragmentShaderMain;
+
+		return source;
+	}
+
+	/**
+	 * @brief Assembles the fragment shader of the pass which blurs and weights what the reflected one marched.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string
+	reflectionFinishFragmentShader () noexcept
+	{
+		std::string source{"#version 450\n"};
+
+		source += defineBinding("EMEN_CLOUDS_FRAME_BINDING", ReflectionFinishSamplerCount);
+		source += ReflectionFinishFragmentShaderHead;
+		source += ReflectingSurfaceGLSL;
+		source += EMEN_MARCH_DITHER_GLSL;
+		source += EMEN_ENVIRONMENT_BRDF_GLSL;
+		source += ReflectionFinishFragmentShaderMain;
 
 		return source;
 	}
@@ -2091,6 +2410,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			this->buildFlameNoise();
 		});
 
+		/* Not one of the parts what burns waits for: until it is there, the reflections go without. */
+		if ( m_parameters.drawInReflections && (!this->prepareVariant(m_reflectedWithCascades, March::Reflected, true) || !this->prepareVariant(m_reflectedWithoutCascades, March::Reflected, false) || !this->prepareReflectionFinish()) )
+		{
+			return false;
+		}
+
 		return
 			this->prepareVariant(m_reducedWithCascades, March::Reduced, true) && this->prepareVariant(m_reducedWithoutCascades, March::Reduced, false) &&
 			this->prepareVariant(m_combustionWithCascades, March::Media, true) && this->prepareVariant(m_combustionWithoutCascades, March::Media, false) &&
@@ -2153,7 +2478,28 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		m_isReducedWritten = false;
 
-		return this->createPairPass(m_reducedLightTarget, m_reducedRangeTarget, "VC_Reduced", m_reducedRenderPass, m_reducedFramebuffer);
+		if ( !this->createPairPass(m_reducedLightTarget, m_reducedRangeTarget, "VC_Reduced", m_reducedRenderPass, m_reducedFramebuffer) )
+		{
+			return false;
+		}
+
+		if ( !m_parameters.drawInReflections )
+		{
+			return true;
+		}
+
+		/* One ray out of two, both ways. */
+		const auto reflectedWidth = traceSize(width, true);
+		const auto reflectedHeight = traceSize(height, true);
+
+		if ( !m_reflectedLightTarget.create(this->renderer(), reflectedWidth, reflectedHeight, VK_FORMAT_R16G16B16A16_SFLOAT, "VC_ReflectedLight") || !m_reflectedConeTarget.create(this->renderer(), reflectedWidth, reflectedHeight, VK_FORMAT_R16_SFLOAT, "VC_ReflectedCone") || !m_reflectionTarget.create(this->renderer(), reflectedWidth, reflectedHeight, VK_FORMAT_R16G16B16A16_SFLOAT, "VC_Reflection") )
+		{
+			TraceError{TracerTag} << "Failed to create the targets of the reflected pass !";
+
+			return false;
+		}
+
+		return this->createPairPass(m_reflectedLightTarget, m_reflectedConeTarget, "VC_Reflected", m_reflectedRenderPass, m_reflectedFramebuffer);
 	}
 
 	void
@@ -2173,10 +2519,21 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	VolumetricMedia::prepareVariant (Variant & variant, March march, bool withCascades) noexcept
 	{
 		const auto isReduced = march == March::Reduced;
+		const auto isReflected = march == March::Reflected;
 		const auto withCombustion = march == March::Media;
 
 		/* Samplers first, then the uniform buffers: the frame's, the cascades', and the lamps' of the smoke. */
-		const auto samplers = isReduced ? reducedSamplerCount(withCascades) : samplerCount(withCascades, withCombustion);
+		auto samplers = samplerCount(withCascades, withCombustion);
+
+		if ( isReduced )
+		{
+			samplers = reducedSamplerCount(withCascades);
+		}
+		else if ( isReflected )
+		{
+			samplers = reflectedSamplerCount(withCascades);
+		}
+
 		const auto uniformBlocks = (withCascades ? 2U : 1U) + (march == March::Clouds ? 0U : 1U);
 		const auto inputLayout = this->getInputLayout(samplers, uniformBlocks);
 
@@ -2190,7 +2547,14 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		/* Set 1 = the bindless table, where recordFullscreenPass() binds it. */
 		sets.emplace_back(this->renderer().bindlessTextureManager().descriptorSetLayout());
 
-		variant.layout = this->renderer().layoutManager().getPipelineLayout(sets, {});
+		StaticVector< VkPushConstantRange, 4 > ranges;
+
+		if ( isReflected )
+		{
+			ranges.emplace_back(VkPushConstantRange{.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, .offset = 0, .size = sizeof(ReflectedRaysBlock)});
+		}
+
+		variant.layout = this->renderer().layoutManager().getPipelineLayout(sets, ranges);
 
 		if ( variant.layout == nullptr )
 		{
@@ -2202,6 +2566,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		if ( isReduced )
 		{
 			name = "VC_Reduced";
+		}
+		else if ( isReflected )
+		{
+			name = "VC_Reflected";
 		}
 		else if ( withCombustion )
 		{
@@ -2220,16 +2588,29 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		const auto & target = isReduced ? m_reducedLightTarget : m_outputTarget;
+		const auto * target = &m_outputTarget;
+		auto renderPass = m_targetsRenderPass;
+
+		if ( isReduced )
+		{
+			target = &m_reducedLightTarget;
+			renderPass = m_reducedRenderPass;
+		}
+		else if ( isReflected )
+		{
+			target = &m_reflectedLightTarget;
+			renderPass = m_reflectedRenderPass;
+		}
 
 		/* NOTE: `this` and the variant outlive the job: its handle, in the variant, stops and waits for it. What a resize replaces is held. */
-		this->runInBackground(variant.job, [this, &variant, march, withCascades, movedName = std::move(name), layout = variant.layout, renderPass = isReduced ? m_reducedRenderPass : m_targetsRenderPass, width = target.width(), height = target.height()] (const std::stop_token & stopToken) {
+		this->runInBackground(variant.job, [this, &variant, march, withCascades, movedName = std::move(name), layout = variant.layout, movedPass = std::move(renderPass), width = target->width(), height = target->height()] (const std::stop_token & stopToken) {
+			const auto alone = march == March::Reduced || march == March::Reflected;
 			const auto vertexModule = this->getFullscreenVertexShader();
 			const auto fragmentModule = this->renderer().shaderManager().getShaderModuleFromSourceCode(
 				this->renderer().device(),
 				movedName + "_FS",
 				Saphir::ShaderType::FragmentShader,
-				march == March::Reduced ? reducedFragmentShader(withCascades) : cloudsFragmentShader(withCascades, march == March::Media)
+				alone ? combustionFragmentShader(withCascades, march == March::Reflected) : cloudsFragmentShader(withCascades, march == March::Media)
 			);
 
 			if ( vertexModule == nullptr || fragmentModule == nullptr )
@@ -2246,7 +2627,53 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			/* Two attachments: the light and the transmittance, or what the reduced pass gives. */
-			variant.pipeline = this->createFullscreenPipeline(ClassId, movedName, vertexModule, fragmentModule, layout, renderPass, width, height, 2);
+			variant.pipeline = this->createFullscreenPipeline(ClassId, movedName, vertexModule, fragmentModule, layout, movedPass, width, height, 2);
+		});
+
+		return true;
+	}
+
+	bool
+	VolumetricMedia::prepareReflectionFinish () noexcept
+	{
+		const auto inputLayout = this->getInputLayout(ReflectionFinishSamplerCount, 1);
+
+		if ( inputLayout == nullptr )
+		{
+			return false;
+		}
+
+		StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
+		sets.emplace_back(inputLayout);
+
+		m_reflectionFinish.layout = this->renderer().layoutManager().getPipelineLayout(sets, {VkPushConstantRange{.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, .offset = 0, .size = sizeof(ReflectedRaysBlock)}});
+		m_reflectionFinish.perFrame = this->createPerFrameDescriptorSets(inputLayout, ClassId, "VC_ReflectionFinish_DescSet");
+
+		m_reflectionLastSets = this->createPerFrameDescriptorSets(inputLayout, ClassId, "VC_ReflectionLast_DescSet");
+
+		if ( m_reflectionFinish.layout == nullptr || m_reflectionFinish.perFrame.empty() || m_reflectionLastSets.empty() )
+		{
+			return false;
+		}
+
+		/* NOTE: As the variants: the handle of the job stops and waits for it. The render pass is the target's. */
+		this->runInBackground(m_reflectionFinish.job, [this, layout = m_reflectionFinish.layout, renderPass = m_reflectionTarget.sharedRenderPass(), width = m_reflectionTarget.width(), height = m_reflectionTarget.height()] (const std::stop_token & stopToken) {
+			const auto vertexModule = this->getFullscreenVertexShader();
+			const auto fragmentModule = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "VC_ReflectionFinish_FS", Saphir::ShaderType::FragmentShader, reflectionFinishFragmentShader());
+
+			if ( vertexModule == nullptr || fragmentModule == nullptr )
+			{
+				TraceError{TracerTag} << "Failed to compile the shaders which finish the reflected flames and explosions !";
+
+				return;
+			}
+
+			if ( stopToken.stop_requested() )
+			{
+				return;
+			}
+
+			m_reflectionFinish.pipeline = this->createFullscreenPipeline(ClassId, "VC_ReflectionFinish", vertexModule, fragmentModule, layout, renderPass, width, height, 1);
 		});
 
 		return true;
@@ -2724,6 +3151,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	void
 	VolumetricMedia::destroyTargets () noexcept
 	{
+		m_reflectedFramebuffer.reset();
+		m_reflectedRenderPass.reset();
+		m_reflectionTarget.destroy();
+		m_reflectedConeTarget.destroy();
+		m_reflectedLightTarget.destroy();
+
 		m_reducedFramebuffer.reset();
 		m_reducedRenderPass.reset();
 		m_reducedRangeTarget.destroy();
@@ -2739,7 +3172,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	void
 	VolumetricMedia::destroy () noexcept
 	{
-		const std::array variants{&m_withCascades, &m_withoutCascades, &m_combustionWithCascades, &m_combustionWithoutCascades, &m_reducedWithCascades, &m_reducedWithoutCascades, &m_sparks};
+		const std::array variants{&m_withCascades, &m_withoutCascades, &m_combustionWithCascades, &m_combustionWithoutCascades, &m_reducedWithCascades, &m_reducedWithoutCascades, &m_reflectedWithCascades, &m_reflectedWithoutCascades, &m_reflectionFinish, &m_sparks};
 
 		/* The jobs first, all asked to stop before the first wait: they write what is destroyed below. */
 		m_detailNoise.job.requestStop();
@@ -2760,6 +3193,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			variant->layout.reset();
 		}
 
+		m_reflectionLastSets.clear();
+
 		m_detailNoise.destroy();
 		m_flameNoise.destroy();
 		m_smokeLight.destroy();
@@ -2767,6 +3202,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		m_cloudsReadiness = Readiness::Preparing;
 		m_combustionReadiness = Readiness::Preparing;
+		m_preparedFrame = {};
 
 		m_frameUBOs.clear();
 		m_cascadeUBOs.clear();
@@ -2884,6 +3320,47 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		NearestVolumes< MaxCombustions > nearest;
 		std::array< uint32_t, MaxCombustions > reductions{};
 
+		/* Those out of view a reflected ray may meet, the nearest ones: they come after the others, once these are counted. */
+		NearestVolumes< MaxReflectedOnly > nearestHidden;
+		std::array< MediumVolumeBlock, MaxReflectedOnly > hiddenVolumes{};
+		std::array< BlastBlock, MaxReflectedOnly > hiddenBlasts{};
+		std::array< const Scenes::Component::AbstractLightEmitter *, MaxReflectedOnly > hiddenLights{};
+
+		/* Where a kept volume is written. */
+		struct Place
+		{
+			MediumVolumeBlock * volume;
+			BlastBlock * blast;
+			const Scenes::Component::AbstractLightEmitter ** light;
+			uint32_t * reduction;
+		};
+
+		uint32_t noReduction = 1;
+
+		const auto placeOf = [&] (const Vector< 3, float > & toCentre, const Vector< 3, float > & halfExtents) -> std::optional< Place > {
+			if ( const auto slot = nearest.take(toCentre, halfExtents, selection.relativeFrustum); slot.has_value() )
+			{
+				return Place{.volume = &blocks.volumes[*slot], .blast = &blocks.blasts[*slot], .light = &blocks.lights[*slot], .reduction = std::next(reductions.data(), static_cast< std::ptrdiff_t >(*slot))};
+			}
+
+			/* In view, and too far for the quota: the reflections do not show it either. */
+			if ( !view.withReflections || selection.relativeFrustum == nullptr || isInsideViewPyramid(*selection.relativeFrustum, toCentre, halfExtents.length()) )
+			{
+				return std::nullopt;
+			}
+
+			const auto slot = nearestHidden.take(toCentre, halfExtents, nullptr);
+
+			if ( !slot.has_value() )
+			{
+				return std::nullopt;
+			}
+
+			const auto offset = static_cast< std::ptrdiff_t >(*slot);
+
+			return Place{.volume = std::next(hiddenVolumes.data(), offset), .blast = std::next(hiddenBlasts.data(), offset), .light = std::next(hiddenLights.data(), offset), .reduction = &noReduction};
+		};
+
 		m_companions.clear();
 
 		/* How many pixels the finest thing it shows spans at its back, where it is the thinnest on screen: past what a reduced pixel must
@@ -2913,9 +3390,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				m_companions.emplace_back(state.light, worldHalfExtents[X]);
 			}
 
-			const auto slot = nearest.take(frame.position() - selection.viewPosition, worldHalfExtents, selection.relativeFrustum);
+			const auto place = placeOf(frame.position() - selection.viewPosition, worldHalfExtents);
 
-			if ( !slot.has_value() )
+			if ( !place.has_value() )
 			{
 				return;
 			}
@@ -2927,7 +3404,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			const auto boxVolume = 8.0F * worldHalfExtents[X] * worldHalfExtents[Y] * worldHalfExtents[Z];
 			const auto emission = state.luminousPower * view.preExposure / (FullSphere * state.meanLight * boxVolume);
 
-			auto & gpuFlame = blocks.volumes[*slot];
+			auto & gpuFlame = *place->volume;
 
 			/* The optical depth is given for one width of the flame, which fills its box less the room of its sway. */
 			writeBox(gpuFlame, frame, worldHalfExtents, look.opticalThickness * (0.5F + look.turbulence) / worldHalfExtents[X]);
@@ -2937,13 +3414,13 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			gpuFlame.albedo = {look.turbulence, look.tongues, look.folds, look.tearing};
 
 			/* An explosion may have had the slot before it, past the quota. */
-			blocks.blasts[*slot] = {};
-			blocks.lights[*slot] = state.light;
+			*place->blast = {};
+			*place->light = state.light;
 
 			const auto width = 2.0F * worldHalfExtents[X] / (1.0F + (2.0F * look.turbulence));
 			const auto distance = (frame.position() - selection.viewPosition).length() + (width * 0.5F);
 
-			*std::next(reductions.begin(), static_cast< std::ptrdiff_t >(*slot)) = reductionOf(width * FoldThickness, distance);
+			*place->reduction = reductionOf(width * FoldThickness, distance);
 		};
 
 		const auto writeBlast = [&] (const Scenes::Component::BlastVolume & blast) {
@@ -2965,9 +3442,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			const auto toCentre = body->centre - selection.viewPosition;
-			const auto slot = nearest.take(toCentre, body->halfExtents, selection.relativeFrustum);
+			const auto place = placeOf(toCentre, body->halfExtents);
 
-			if ( !slot.has_value() )
+			if ( !place.has_value() )
 			{
 				return;
 			}
@@ -2979,22 +3456,22 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			const auto emission = brightest > 0.0F ? extinction * exposedPower / (FullSphere * radius * radius * brightest) : 0.0F;
 			const auto intensity = state.lightCurve->at(body->age) * (exposedPower / FullSphere);
 
-			auto & gpuVolume = blocks.volumes[*slot];
+			auto & gpuVolume = *place->volume;
 			gpuVolume = body->volume;
 			gpuVolume.shape = {static_cast< float >(this->rampRow(state.ramp)), 0.0F, state.contrast, emission};
 			gpuVolume.look = {0.0F, 0.0F, state.heat.coldest, state.heat.hottest};
 			gpuVolume.albedo = {state.smokeColor.red(), state.smokeColor.green(), state.smokeColor.blue(), 0.0F};
 
-			auto & gpuBlast = blocks.blasts[*slot];
+			auto & gpuBlast = *place->blast;
 			gpuBlast = body->blast;
 			gpuBlast.dustColor = {state.dustColor.red(), state.dustColor.green(), state.dustColor.blue(), 0.0F};
 			gpuBlast.light = {intensity[X], intensity[Y], intensity[Z], 0.0F};
 
-			blocks.lights[*slot] = state.light;
+			*place->light = state.light;
 
 			const auto ball = moment.radius * radius;
 
-			*std::next(reductions.begin(), static_cast< std::ptrdiff_t >(*slot)) = reductionOf(ball * BillowThickness, toCentre.length() + ball);
+			*place->reduction = reductionOf(ball * BillowThickness, toCentre.length() + ball);
 		};
 
 		volumes.forEach([&] (const Scenes::Component::AbstractMediumVolume & volume) {
@@ -3056,6 +3533,26 @@ namespace EmEn::Graphics::Effects::Atmosphere
 					++census.reduced;
 				}
 			}
+		}
+
+		census.marched = census.drawn;
+
+		for ( uint32_t slot = 0; slot < nearestHidden.count() && census.marched < MaxCombustions; ++slot, ++census.marched )
+		{
+			const auto offset = static_cast< std::ptrdiff_t >(slot);
+			const auto presence = nearestHidden.presence(slot);
+
+			auto & volume = blocks.volumes[census.marched];
+			volume = *std::next(hiddenVolumes.begin(), offset);
+			/* What it stops, then what it sends. */
+			volume.centerAndExtinction[W] *= presence;
+			volume.shape[W] *= presence;
+
+			auto & blast = blocks.blasts[census.marched];
+			blast = *std::next(hiddenBlasts.begin(), offset);
+			blast.ring[W] *= presence;
+
+			blocks.lights[census.marched] = *std::next(hiddenLights.begin(), offset);
 		}
 
 		return census;
@@ -3245,17 +3742,115 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 	/* ---- Execute ---- */
 
-	const TextureInterface &
-	VolumetricMedia::execute (const CommandBuffer & commandBuffer, const TextureInterface & inputColor, const FrameContext & context) noexcept
+	bool
+	VolumetricMedia::writeCascades (const FrameContext & context, const DescriptorSet & descriptorSet, uint32_t binding) noexcept
 	{
-		const auto * clouds = context.clouds;
-
-		if ( clouds == nullptr || clouds->empty() || context.depth == nullptr )
+		if ( context.lightSet == nullptr )
 		{
-			return inputColor;
+			return false;
 		}
 
+		const auto sun = context.lightSet->publishedMainLight(context.frameView->readStateIndex());
+
+		return sun.light != nullptr && sun.light->shadowMap() != nullptr && sun.light->shadowMap()->writeCombinedImageSampler(descriptorSet, binding);
+	}
+
+	void
+	VolumetricMedia::reportClouds (const Scenes::MediumVolumeSet & clouds, const Census & census) noexcept
+	{
+		if ( census.overflow && !m_tooManyCloudsReported )
+		{
+			m_tooManyCloudsReported = true;
+
+			TraceWarning{TracerTag} << "More than " << MaxClouds << " clouds are in view: the farthest ones are not drawn.";
+		}
+
+		/* ⚠️ A scene whose clouds never show says so HERE or nowhere: the pass is silent by
+		 * construction (a skipped cloud is the normal state while its shape grows). Traced when the
+		 * census changes, never per frame: what is ready, not what is in view, which follows the camera. */
+		if ( const std::array< uint32_t, 4 > counts{census.ready, census.withoutShapeSlot, census.shapeNotOnGPU, census.degenerateBox}; clouds.cloudCount() > 0 && counts != m_lastCensus )
+		{
+			m_lastCensus = counts;
+
+			TraceInfo{TracerTag} <<
+				"Clouds ready: " << census.ready << " of " << clouds.cloudCount() << " (" <<
+				census.withoutShapeSlot << " without a bindless shape slot yet, " <<
+				census.shapeNotOnGPU << " whose shape is not on the GPU, " <<
+				census.degenerateBox << " with a degenerate box).";
+		}
+	}
+
+	bool
+	VolumetricMedia::writeSun (const FrameContext & context, FrameBlock & block) const noexcept
+	{
+		/* A scene without a sun still has lit clouds: the sky lights them. */
+		const auto readStateIndex = context.frameView->readStateIndex();
+		/* NOTE: The frame's sun (Scenes::LightSet::publishedMainLight()), never the live light. */
+		const auto sun = context.lightSet != nullptr ? context.lightSet->publishedMainLight(readStateIndex) : Scenes::LightSet::PublishedMainLight{};
+		const auto & mainLight = sun.light;
+		const auto stepCount = static_cast< float >(detailCount({.setting = m_parameters.lightStepCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()));
+
+		block.sunDirection = {0.0F, -1.0F, 0.0F, stepCount};
+
+		if ( mainLight == nullptr || !sun.enabled )
+		{
+			return false;
+		}
+
+		const auto direction = sun.direction.normalized();
+		const auto & color = sun.chromaticity;
+		/* PRE-EXPOSURE (step 6, D8): the sun and the sky enter × E_pre, the scale of the scene colour the
+		 * clouds composite over. */
+		const auto exposedIlluminance = sun.intensity * context.preExposure;
+
+		block.sunDirection = {direction[X], direction[Y], direction[Z], stepCount};
+		block.sunIlluminance = {color[X] * exposedIlluminance, color[Y] * exposedIlluminance, color[Z] * exposedIlluminance, mainLight->shadowBias()};
+
+		const auto & shadowMap = mainLight->shadowMap();
+
+		if ( !mainLight->usesCSM() || shadowMap == nullptr || !shadowMap->isReadyForRendering() )
+		{
+			return false;
+		}
+
+		const auto & cascadedView = static_cast< ViewMatricesCascadedUBO & >(shadowMap->viewMatrices());
+		const auto cascadeCount = std::min(mainLight->cascadeCount(), 4U);
+
+		CSMCascadeBlock cascadeBlock;
+
+		for ( uint32_t cascade = 0; cascade < cascadeCount; ++cascade )
+		{
+			const auto & matrix = cascadedView.cascadeViewProjectionMatrix(readStateIndex, cascade);
+
+			std::copy_n(matrix.data(), 16, std::next(cascadeBlock.matrices.begin(), static_cast< std::ptrdiff_t >(cascade) * 16));
+
+			*std::next(cascadeBlock.splitDistances.begin(), static_cast< std::ptrdiff_t >(cascade)) = cascadedView.splitDistance(readStateIndex, cascade);
+		}
+
+		block.ambient[2] = static_cast< float >(cascadeCount);
+
+		return updateUniformBufferData(*m_cascadeUBOs[this->renderer().currentFrameIndex()], &cascadeBlock, sizeof(cascadeBlock));
+	}
+
+	const VolumetricMedia::PreparedFrame &
+	VolumetricMedia::prepareFrame (const CommandBuffer & commandBuffer, const FrameContext & context, bool withReflections) noexcept
+	{
 		auto & renderer = this->renderer();
+
+		if ( m_preparedFrame.serial == renderer.renderedFrameSerial() )
+		{
+			return m_preparedFrame;
+		}
+
+		m_preparedFrame = {.serial = renderer.renderedFrameSerial()};
+
+		const auto * clouds = context.clouds;
+
+		if ( clouds == nullptr )
+		{
+			return m_preparedFrame;
+		}
+
 		const auto frameIndex = renderer.currentFrameIndex();
 
 		/* ⚠️ The frame's view everywhere: the view matrices that produced the depth buffer, and — at its
@@ -3298,14 +3893,15 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		{
 			/* The width of a pixel at one metre: the projection scales the height by the cotangent of the half angle. */
 			const auto pixelWidth = 2.0F / std::max(std::abs(projectionMatrix(1, 1)) * static_cast< float >(m_outputTarget.height()), 1.0F);
-			const CombustionView view{.readStateIndex = frameView.readStateIndex(), .time = renderer.animationTime(), .preExposure = context.preExposure, .pixelWidth = pixelWidth};
+			const CombustionView view{.readStateIndex = frameView.readStateIndex(), .time = renderer.animationTime(), .preExposure = context.preExposure, .pixelWidth = pixelWidth, .withReflections = withReflections};
 			std::array< const Scenes::Component::AbstractLightEmitter *, MaxCombustions > ownLights{};
 			const auto combustion = this->gatherCombustion(*clouds, view, selection, {.volumes = volumes.last< MaxCombustions >(), .blasts = std::span{block.blasts}, .lights = std::span{ownLights}});
 
 			m_sparkDrawCount = this->gatherSparks(*clouds, view, selection);
 
 			block.combustion = {static_cast< float >(combustion.drawn), static_cast< float >(m_parameters.combustionStepCount), static_cast< float >(combustion.reduced), static_cast< float >(combustion.reduction)};
-			block.view = {pixelWidth, 1.0F / static_cast< float >(m_outputTarget.width()), 1.0F / static_cast< float >(m_outputTarget.height()), 0.0F};
+			block.view = {pixelWidth, 1.0F / static_cast< float >(m_outputTarget.width()), 1.0F / static_cast< float >(m_outputTarget.height()), static_cast< float >(combustion.marched)};
+			m_preparedFrame.marched = combustion.marched;
 
 			std::memcpy(block.relativeViewProjection.data(), relativeViewProjection.data(), block.relativeViewProjection.size() * sizeof(float));
 
@@ -3329,9 +3925,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/* ⚠️ Once the volumes stand in their final order: the lamps and the grids of an explosion are found by its index. */
 			const auto lit = m_smokeLight.gatherLamps(
 				{
-					.boxes = volumes.subspan(MaxClouds, combustion.drawn),
-					.blasts = std::span{block.blasts}.first(combustion.drawn),
-					.ownLights = std::span{ownLights}.first(combustion.drawn)
+					.boxes = volumes.subspan(MaxClouds, combustion.marched),
+					.blasts = std::span{block.blasts}.first(combustion.marched),
+					.ownLights = std::span{ownLights}.first(combustion.marched)
 				},
 				m_companions,
 				{.lightSet = context.lightSet, .readStateIndex = view.readStateIndex, .preExposure = context.preExposure, .viewPosition = cameraPosition}
@@ -3341,26 +3937,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			withReduction = withCombustion && combustion.reduced > 0;
 		}
 
-		if ( census.overflow && !m_tooManyCloudsReported )
-		{
-			m_tooManyCloudsReported = true;
-
-			TraceWarning{TracerTag} << "More than " << MaxClouds << " clouds are in view: the farthest ones are not drawn.";
-		}
-
-		/* ⚠️ A scene whose clouds never show says so HERE or nowhere: the pass is silent by
-		 * construction (a skipped cloud is the normal state while its shape grows). Traced when the
-		 * census changes, never per frame: what is ready, not what is in view, which follows the camera. */
-		if ( const std::array< uint32_t, 4 > counts{census.ready, census.withoutShapeSlot, census.shapeNotOnGPU, census.degenerateBox}; clouds->cloudCount() > 0 && counts != m_lastCensus )
-		{
-			m_lastCensus = counts;
-
-			TraceInfo{TracerTag} <<
-				"Clouds ready: " << census.ready << " of " << clouds->cloudCount() << " (" <<
-				census.withoutShapeSlot << " without a bindless shape slot yet, " <<
-				census.shapeNotOnGPU << " whose shape is not on the GPU, " <<
-				census.degenerateBox << " with a degenerate box).";
-		}
+		this->reportClouds(*clouds, census);
 
 		/* ⚠️ NO early-out on zero clouds drawn (their shapes still growing): the pass runs anyway and
 		 * writes a transmittance of 1. Paired consumers (the light shafts, the lens flare) read that
@@ -3368,55 +3945,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		 * nobody wrote. */
 		block.cameraPosition = {cameraPosition[X], cameraPosition[Y], cameraPosition[Z], static_cast< float >(cloudCount)};
 
-		/* ---- The sun and the sky. A scene without a sun still has lit clouds: the sky lights them. ---- */
-		/* NOTE: The frame's sun (Scenes::LightSet::publishedMainLight()), never the live light. */
-		const auto sun = context.lightSet != nullptr ? context.lightSet->publishedMainLight(frameView.readStateIndex()) : Scenes::LightSet::PublishedMainLight{};
-		const auto & mainLight = sun.light;
-		auto withCascades = false;
-
-		block.sunDirection = {0.0F, -1.0F, 0.0F, static_cast< float >(detailCount({.setting = m_parameters.lightStepCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()))};
-
-		if ( mainLight != nullptr && sun.enabled )
-		{
-			const auto direction = sun.direction.normalized();
-			const auto illuminance = sun.intensity;
-			const auto & color = sun.chromaticity;
-
-			block.sunDirection = {direction[X], direction[Y], direction[Z], static_cast< float >(detailCount({.setting = m_parameters.lightStepCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor()))};
-			/* PRE-EXPOSURE (step 6, D8): the sun and the sky enter × E_pre, the scale of the scene colour the
-			 * clouds composite over. */
-			const auto exposedIlluminance = illuminance * context.preExposure;
-
-			block.sunIlluminance = {color[X] * exposedIlluminance, color[Y] * exposedIlluminance, color[Z] * exposedIlluminance, mainLight->shadowBias()};
-
-			const auto & shadowMap = mainLight->shadowMap();
-
-			withCascades = mainLight->usesCSM() && shadowMap != nullptr && shadowMap->isReadyForRendering();
-
-			if ( withCascades )
-			{
-				const auto & cascadedView = static_cast< ViewMatricesCascadedUBO & >(shadowMap->viewMatrices());
-				const auto cascadeCount = std::min(mainLight->cascadeCount(), 4U);
-
-				CSMCascadeBlock cascadeBlock;
-
-				for ( uint32_t cascade = 0; cascade < cascadeCount; ++cascade )
-				{
-					const auto & matrix = cascadedView.cascadeViewProjectionMatrix(frameView.readStateIndex(), cascade);
-
-					std::memcpy(&cascadeBlock.matrices[static_cast< size_t >(cascade) * 16], matrix.data(), 16 * sizeof(float));
-
-					*std::next(cascadeBlock.splitDistances.begin(), static_cast< std::ptrdiff_t >(cascade)) = cascadedView.splitDistance(frameView.readStateIndex(), cascade);
-				}
-
-				block.ambient[2] = static_cast< float >(cascadeCount);
-
-				if ( !updateUniformBufferData(*m_cascadeUBOs[frameIndex], &cascadeBlock, sizeof(cascadeBlock)) )
-				{
-					withCascades = false;
-				}
-			}
-		}
+		const auto withCascades = this->writeSun(context, block);
 
 		block.ambient[0] = context.skyLuminance * context.preExposure;
 		block.ambient[1] = std::clamp(m_parameters.groundAlbedo, 0.0F, 1.0F);
@@ -3425,8 +3954,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		if ( !updateUniformBufferData(*m_frameUBOs[frameIndex], &block, sizeof(block)) )
 		{
-			return inputColor;
+			return m_preparedFrame;
 		}
+
+		m_preparedFrame.isWritten = true;
+		m_preparedFrame.withCascades = withCascades;
 
 		/* ---- The light inside the smoke of the explosions. ---- */
 		if ( withCombustion )
@@ -3442,6 +3974,118 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			withReduction = withReduction && withCombustion;
 		}
 
+		m_preparedFrame.withCombustion = withCombustion;
+		m_preparedFrame.withReduction = withReduction;
+
+		return m_preparedFrame;
+	}
+
+	const TextureInterface *
+	VolumetricMedia::recordReflectedMedia (const CommandBuffer & commandBuffer, const ReflectedRays & rays, const FrameContext & context) noexcept
+	{
+		if ( rays.hits == nullptr || context.depth == nullptr || context.normals == nullptr || context.albedo == nullptr || context.frameView == nullptr )
+		{
+			return nullptr;
+		}
+
+		if ( m_reflectedFramebuffer == nullptr || m_combustionReadiness != Readiness::Ready || together({m_reflectedWithCascades.readiness(), m_reflectedWithoutCascades.readiness(), m_reflectionFinish.readiness()}) != Readiness::Ready )
+		{
+			return nullptr;
+		}
+
+		const auto & frame = this->prepareFrame(commandBuffer, context, true);
+
+		if ( !frame.isWritten || !frame.withCombustion || frame.marched == 0 )
+		{
+			return nullptr;
+		}
+
+		auto & renderer = this->renderer();
+		const auto frameIndex = renderer.currentFrameIndex();
+		const auto samplers = reflectedSamplerCount(frame.withCascades);
+		auto & variant = frame.withCascades ? m_reflectedWithCascades : m_reflectedWithoutCascades;
+		auto & descriptorSet = *variant.perFrame[frameIndex];
+
+		static_cast< void >(descriptorSet.writeCombinedImageSampler(0, *context.depth));
+		static_cast< void >(descriptorSet.writeCombinedImageSampler(1, *m_flameNoise.image, *m_flameNoise.view, *m_noiseSampler));
+		static_cast< void >(descriptorSet.writeCombinedImageSampler(2, *m_rampImage, *m_rampView, *m_rampSampler));
+		static_cast< void >(descriptorSet.writeCombinedImageSampler(3, *context.normals));
+		static_cast< void >(descriptorSet.writeCombinedImageSampler(4, *rays.hits));
+
+		if ( frame.withCascades )
+		{
+			if ( !writeCascades(context, descriptorSet, 5) )
+			{
+				return nullptr;
+			}
+
+			static_cast< void >(descriptorSet.writeUniformBufferObject(samplers + 1U, *m_cascadeUBOs[frameIndex]));
+		}
+
+		static_cast< void >(descriptorSet.writeUniformBufferObject(samplers, *m_frameUBOs[frameIndex]));
+		static_cast< void >(m_smokeLight.writeTo(descriptorSet, samplers - SmokeSamplerCount, smokeLampBinding(samplers, frame.withCascades)));
+
+		const auto viewToWorld = context.frameView->viewMatrix().inverse();
+		const auto & projection = context.frameView->projectionMatrix();
+
+		ReflectedRaysBlock block{
+			.viewToWorldX = {viewToWorld(0, 0), viewToWorld(1, 0), viewToWorld(2, 0), rays.farDistance},
+			.viewToWorldY = {viewToWorld(0, 1), viewToWorld(1, 1), viewToWorld(2, 1), static_cast< float >(rays.distanceChannel)},
+			.viewToWorldZ = {viewToWorld(0, 2), viewToWorld(1, 2), viewToWorld(2, 2), std::abs(projection(1, 1)) * 0.5F * static_cast< float >(m_reflectedLightTarget.height())},
+			.lobe = {rays.fadeStart, rays.fadeEnd, static_cast< float >(m_outputTarget.height()) / static_cast< float >(std::max(m_reflectedLightTarget.height(), 1U)), 0.0F}
+		};
+
+		const std::array< const IntermediateRenderTarget *, 2 > targets{&m_reflectedLightTarget, &m_reflectedConeTarget};
+
+		const Vulkan::GPUProfiler::ScopedZone profilingZone{renderer.gpuProfiler(), commandBuffer, ClassId, "reflected"};
+
+		IndirectPostProcessEffect::recordFullscreenPass(commandBuffer, *m_reflectedFramebuffer, targets, *variant.pipeline, *variant.layout, descriptorSet, &block, sizeof(block), renderer.bindlessTextureManager().descriptorSet());
+
+		/* ---- The blur of the surfaces in two passes, the last one with their weight: back into the target of the march, no other one is held. ---- */
+		const auto finish = [&] (DescriptorSet & finishSet, bool isLast) {
+			const auto & source = isLast ? m_reflectionTarget : m_reflectedLightTarget;
+			const auto & destination = isLast ? m_reflectedLightTarget : m_reflectionTarget;
+
+			block.lobe[3] = isLast ? 1.0F : 0.0F;
+
+			static_cast< void >(finishSet.writeCombinedImageSampler(0, *context.depth));
+			static_cast< void >(finishSet.writeCombinedImageSampler(1, *context.normals));
+			static_cast< void >(finishSet.writeCombinedImageSampler(2, *context.albedo));
+			static_cast< void >(finishSet.writeCombinedImageSampler(3, source));
+			static_cast< void >(finishSet.writeCombinedImageSampler(4, m_reflectedConeTarget));
+			static_cast< void >(finishSet.writeUniformBufferObject(ReflectionFinishSamplerCount, *m_frameUBOs[frameIndex]));
+
+			IndirectPostProcessEffect::recordFullscreenPass(commandBuffer, destination, *m_reflectionFinish.pipeline, *m_reflectionFinish.layout, finishSet, &block, sizeof(block));
+		};
+
+		finish(*m_reflectionFinish.perFrame[frameIndex], false);
+		finish(*m_reflectionLastSets[frameIndex], true);
+
+		return &m_reflectedLightTarget;
+	}
+
+	const TextureInterface &
+	VolumetricMedia::execute (const CommandBuffer & commandBuffer, const TextureInterface & inputColor, const FrameContext & context) noexcept
+	{
+		if ( context.clouds == nullptr || context.clouds->empty() || context.depth == nullptr )
+		{
+			return inputColor;
+		}
+
+		/* The reflections asked for it already when they show what burns. */
+		const auto & frame = this->prepareFrame(commandBuffer, context, false);
+
+		if ( !frame.isWritten )
+		{
+			return inputColor;
+		}
+
+		auto & renderer = this->renderer();
+		const auto frameIndex = renderer.currentFrameIndex();
+		const auto withCascades = frame.withCascades;
+		const auto withCombustion = frame.withCombustion;
+		const auto withReduction = frame.withReduction;
+
 		/* ---- The flames whose folds span many pixels, at a reduced resolution. ----
 		 * Once at least: the pass of the clouds binds its images even on a frame which reads nothing in them. */
 		if ( withReduction || (withCombustion && !m_isReducedWritten) )
@@ -3455,7 +4099,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 			if ( withCascades )
 			{
-				if ( !mainLight->shadowMap()->writeCombinedImageSampler(reducedSet, 3) )
+				if ( !writeCascades(context, reducedSet, 3) )
 				{
 					return inputColor;
 				}
@@ -3489,7 +4133,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		if ( withCascades )
 		{
-			if ( !mainLight->shadowMap()->writeCombinedImageSampler(descriptorSet, 3) )
+			if ( !writeCascades(context, descriptorSet, 3) )
 			{
 				return inputColor;
 			}

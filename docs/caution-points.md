@@ -5215,6 +5215,21 @@ late — the renderable instance's per-light resources, or the light set's.
 
 ## Shader/GLSL Pitfalls
 
+### A GLSL local which hides another one gives no warning — every reflection under 5 cm was lost (2026-12-27)
+
+- **Symptom**: a black line at the foot of anything standing on a polished floor, ray-traced lane.
+- **Mechanism**: in the hit branch of the trace of `RTR`, a local `worldNormal` (the normal of the hit) hid the `worldNormal` of the reflecting surface. The test against
+  self-intersections compared the normal of the hit with itself, true for every hit, and dropped them all under 5 cm. Introduced by the guard against degenerate normals (2026-09-13).
+- **Rule**: glslang has no warning for it. In a long `main()`, a local of a nested block says in its name what it belongs to (`scaledHitNormal`).
+
+### Light added before the blur of the reflections leaks over the outlines (2026-12-27)
+
+- **Symptom**: the image of an explosion in a car body drew a red halo around the car, and blots along its edges.
+- **Mechanism**: the gather of the reflections looks at no depth, and the combine divides by the gathered confidence. An ordinary reflection hides both; a light thousands of times brighter
+  than its surroundings shows the first, and is multiplied by hundreds by the second where the confidence is close to zero.
+- **Rule**: what is much brighter than the scene gets a blur of its own, which stops at the outlines, and is added after the division
+  ([`subsystems/graphics/53-fire-and-explosions-in-the-reflections.md`](subsystems/graphics/53-fire-and-explosions-in-the-reflections.md)).
+
 ### The ambient-pass chain has ONE lighting model — three legacy legs were deleted as dead (2026-10-08)
 
 GCC `-Wduplicated-cond` (paranoid warning set) found three unreachable branches in the ambient-pass `if / else if` chain
@@ -10026,7 +10041,7 @@ absent from the settings file, so a machine moves to the other profile by deleti
 | `PostProcessing/TemporalAA/Enabled` | false | true |
 | `PostProcessing/IndirectDiffuse/Enabled`, `Reflections/Enabled` | false | true |
 | `PostProcessing/DepthOfField/Enabled`, `MotionBlur/Enabled` | false | true |
-| `PostProcessing/Clouds/Enabled`, `Clouds/ShadowsEnabled`, `Combustion/Enabled`, `Combustion/ShadowsEnabled` | false | true |
+| `PostProcessing/Clouds/Enabled`, `Clouds/ShadowsEnabled`, `Combustion/Enabled`, `Combustion/ShadowsEnabled`, `Combustion/ReflectionsEnabled` | false | true |
 | `PostProcessing/LightingLane` | `ScreenSpace` (no RT structure built) | `Auto` |
 
 The "On" column is the owner's hand-tuned Linux file of 2026-10-10, measured key by key against the defaults

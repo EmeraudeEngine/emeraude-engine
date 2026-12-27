@@ -163,8 +163,12 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] the same on Windows (2026-12-26);
   - [x] its cost on the RTX 3070 Ti at rest (2026-12-27): counted in the 0.12 ms of the lit smoke;
   - [ ] the very faint grid of 8 pixels left in the dust nearest the camera (doc 52 § Known gaps).
-- [ ] Then lot 5, the reflections (traced and screen-space, the same description marched along the reflected ray); then lot 7, the flipbooks baked from
-  the volumes.
+- [ ] Lot 5, the reflections (owner, 2026-12-27: the real formula, marched along the reflected ray, both lanes; doc 53):
+  - [x] the flames and the explosions in the mirrors, the windows and the car bodies, out of the view too. Proven on Linux on both lanes;
+  - [x] its cost on the RTX 3070 Ti: 0.3 ms at most;
+  - [ ] the same on macOS and on Windows;
+  - [ ] the clouds in the reflections, by the same way (optional).
+- [ ] Then lot 7, the flipbooks baked from the volumes.
 - [ ] The motion gap against a baked simulation (§ Parity) is stated at each lot and goes back to the owner.
 
 ## ⚠️ Traps
