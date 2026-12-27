@@ -728,6 +728,17 @@ namespace EmEn::Saphir::Generator
 				return false;
 			}
 
+			/* The fragment stage writes the depth of what the card shows, from its place in the world. */
+			if ( this->writesReliefDepth() )
+			{
+				vertexShader.enableImposterFrontDepth();
+
+				if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::PositionWorldSpace, Saphir::VariableScope::ToNextStage) )
+				{
+					return false;
+				}
+			}
+
 			/* Ensure svNormalViewSpace is available as a fragment shader input for the MRT normal output.
 			 * Only needed when the render target has a normals attachment (color attachment count >= 2),
 			 * i.e. the internal scene render target.  The swap chain has only 1 color attachment. */
@@ -851,6 +862,18 @@ namespace EmEn::Saphir::Generator
 		{
 			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputFragment << " = " << m_lightGenerator.fragmentColor() << ';';
 
+			/* A flat geometry which shows a volume (an imposter) writes the depth of what it shows: the deferred lights, the shadows and
+			 * every effect which rebuilds a position then stand on the volume (Unreal's pixel depth offset). ⚠️ Every pass of the
+			 * object writes it, by the same `precise` operations: a light pass is drawn where its depth is the one the ambient pass left. */
+			if ( this->writesReliefDepth() )
+			{
+				fragmentShader->enableFartherDepth();
+
+				Code{*fragmentShader, Location::Output} <<
+					"precise const vec2 reliefClip = (" << ViewUB(UniformBlock::Component::ViewProjectionMatrix, false) << " * vec4(" << ShaderVariable::PositionWorldSpace << ".xyz + " << m_lightGenerator.surfaceRelief() << ", 1.0)).zw;" << Line::End <<
+					GLSL::Fragment::Out::FragDepth << " = clamp(reliefClip.x / max(reliefClip.y, 1.0e-4), " << GLSL::Fragment::In::FragCoord << ".z, 1.0);";
+			}
+
 			if ( m_hasNormalsAttachment )
 			{
 				/* Write view-space normal to MRT attachment 1 for post-process effects (SSAO, SSR, RTR, RTAO).
@@ -936,8 +959,8 @@ namespace EmEn::Saphir::Generator
 			if ( m_hasMaterialPropertiesAttachment )
 			{
 				/* Write material properties to MRT attachment 2 for post-process effect modulation.
-				 * Nibble-packed RGBA: R[hi:lo]=reflection:deferredLighting (bit 0) + lightFace (bit 1, bits 2-3 reserved),
-				 * G[hi:lo]=aoResponse:shadowResponse, B[hi:lo]=bloomContrib:emissiveMask, A[hi:lo]=fogResponse:dofMask.
+				 * Nibble-packed RGBA: R[hi:lo]=reflection:deferredLighting (bits 0 and 2) + lightFace (bit 1) + refusedShadows (bit 3),
+				 * G[hi:lo]=aoResponse:normalAgreement, B[hi:lo]=bloomContrib:emissiveMask, A[hi:lo]=fogResponse:dofMask.
 				 * Values derived from declared surface properties (metalness, roughness, AO, emissive).
 				 *
 				 * Only the ambient/simple pass writes them: a light pass has its colour write mask ZEROED on every

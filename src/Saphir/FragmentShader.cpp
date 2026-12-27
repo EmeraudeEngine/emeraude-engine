@@ -30,11 +30,21 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <ranges>
+#include <sstream>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "GeometryShader.hpp"
-#include "MeshShader.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
+#include "MeshShader.hpp"
+#include "Saphir/AbstractShader.hpp"
+#include "Saphir/AbstractVertexStage.hpp"
+#include "Saphir/Declaration/InputBlock.hpp"
+#include "Saphir/Declaration/OutputBlock.hpp"
+#include "Saphir/Declaration/OutputFragment.hpp"
+#include "Saphir/Declaration/StageInput.hpp"
+#include "Saphir/Declaration/StageOutput.hpp"
 #include "TesselationEvaluationShader.hpp"
 #include "Tracer.hpp"
 #include "VertexShader.hpp"
@@ -293,6 +303,11 @@ namespace EmEn::Saphir
 
 		/* Specific output shader code declarations. */
 		AbstractShader::generateDeclarations(code, m_outputFragments, "Output fragments (Fragment shader only)");
+
+		if ( m_fartherDepthEnabled )
+		{
+			code << "layout(depth_greater) out float " << GLSL::Fragment::Out::FragDepth << ";" "\n\n";
+		}
 
 		return true;
 	}

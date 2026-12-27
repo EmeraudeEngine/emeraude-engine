@@ -293,15 +293,18 @@ namespace EmEn::Saphir
 
 		/* Deferred-lighting bits (R low nibble): the surface is lit by the deferred light resolve
 		 * (Graphics::DeferredLightResolve) for the unshadowed, unprojected point and spot lights (bit 0) and for the directional
-		 * lights (bit 2). The directional bit is the GPU half of Material::Interface::deferredDirectionalLightingEligible(): a
-		 * surface which stands for many (an imposter) or the interface of a volume is shaded by terms the G-buffer does not hold. */
-		const bool directionalDeferred = m_surfaceNormalAgreement.empty() && m_surfaceRelief.empty() && !m_surfaceIsVolumeInterface;
+		 * lights (bit 2). The directional bit is the GPU half of Material::Interface::deferredDirectionalLightingEligible(): the
+		 * interface of a volume is shaded by terms the G-buffer does not hold. */
+		const bool directionalDeferred = !m_surfaceIsVolumeInterface;
 		const auto deferredBits = m_deferredLightingCondition.empty()
 			? std::string{"0u"}
 			: "((" + m_deferredLightingCondition + ") ? " + std::to_string(Graphics::DeferredLightResolve::DeferredLightingBit | (directionalDeferred ? Graphics::DeferredLightResolve::DeferredDirectionalLightingBit : 0U)) + "u : 0u)";
 
-		/* Shadow response (G low nibble): full, or none for an instance which receives no shadow. */
-		const std::string shadowResponse{m_receivesShadows ? "15u" : "0u"};
+		/* Refused shadows (R low nibble, bit 3): the instance receives no shadow. */
+		const std::string refusedShadowsBit{m_receivesShadows ? "0u" : std::to_string(Graphics::DeferredLightResolve::RefusedShadowsBit) + "u"};
+
+		/* Agreement of the normals (G low nibble): full for a surface which has one, less for one which stands for many. */
+		const auto normalAgreement = m_surfaceNormalAgreement.empty() ? std::string{"15u"} : LightGenerator::packedNormalAgreement(m_surfaceNormalAgreement);
 
 		/* Light-face bit (R low nibble, bit 1): the surface is the visible face of light sources, whose emission the
 		 * screen-space indirect diffuse must not re-emit (graphics doc 13-12 § 42). */
@@ -310,8 +313,8 @@ namespace EmEn::Saphir
 			: "((" + m_surfaceLightFace + ") > 0.5 ? 2u : 0u)";
 
 		/* Encode nibble-packed vec4:
-		 * R = (reflectivity << 4 | deferredDirectionalLighting << 2 | lightFace << 1 | deferredLighting) / 255 — the low nibble's bit 3 is reserved
-		 * G = (aoResponse << 4 | shadowResponse) / 255	— shadowResponse=15 (full), 0 for an instance which receives no shadow
+		 * R = (reflectivity << 4 | refusedShadows << 3 | deferredDirectionalLighting << 2 | lightFace << 1 | deferredLighting) / 255
+		 * G = (aoResponse << 4 | normalAgreement) / 255	— normalAgreement=15 (one normal), less for a surface which stands for many
 		 * B = (bloomContrib << 4 | emissiveMask) / 255	 — bloomContrib=15 (full)
 		 * A = (fogResponse << 4 | dofMask) / 255
 		 *
@@ -327,10 +330,22 @@ namespace EmEn::Saphir
 		 * .5 tie is implementation-defined in GLSL. x is clamped to [0,1] upstream, so
 		 * x * 15.0 + 0.5 stays in [0.5, 15.5] and can never overflow the nibble. */
 		return "vec4("
-			"float((uint(" + reflectivity + " * 15.0 + 0.5) << 4u) | " + deferredBits + " | " + lightFaceBit + ") / 255.0, "
-			"float((uint(" + aoResponse + " * 15.0 + 0.5) << 4u) | " + shadowResponse + ") / 255.0, "
+			"float((uint(" + reflectivity + " * 15.0 + 0.5) << 4u) | " + deferredBits + " | " + lightFaceBit + " | " + refusedShadowsBit + ") / 255.0, "
+			"float((uint(" + aoResponse + " * 15.0 + 0.5) << 4u) | " + normalAgreement + ") / 255.0, "
 			"float((15u << 4u) | uint(" + emissiveMask + " * 15.0 + 0.5)) / 255.0, "
 			"float((uint(" + fogResponse + " * 15.0 + 0.5) << 4u) | uint(" + dofMask + " * 15.0 + 0.5)) / 255.0)";
+	}
+
+	std::string
+	LightGenerator::packedNormalAgreement (const std::string & agreement) noexcept
+	{
+		return "uint(clamp((" + agreement + " - 0.4) * 25.0, 0.0, 15.0) + 0.5)";
+	}
+
+	std::string
+	LightGenerator::unpackedNormalAgreement (const std::string & materialProperties) noexcept
+	{
+		return "(1.0 - float(15u - (uint(" + materialProperties + ".g * 255.0 + 0.5) & 15u)) * 0.04)";
 	}
 
 	std::string

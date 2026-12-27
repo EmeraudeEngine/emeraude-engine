@@ -973,6 +973,19 @@ namespace EmEn::Saphir
 			outputInstructions += "\t" + std::string{m_positionOutput} + ".z = " + m_positionOutput + ".w;" "\n";
 		}
 
+		/* The card of an imposter, at the depth of the front of its sphere (enableImposterFrontDepth()). The screen interpolates a
+		 * depth linearly in the reciprocal of the distance of the card, and the depth of the front is concave in it: between the
+		 * corners the depth interpolated is never farther than the front's. An eye inside the sphere: the nearest depth. */
+		if ( m_imposterBillboardEnabled && m_imposterFrontDepthEnabled )
+		{
+			const std::string position{m_positionOutput};
+
+			outputInstructions += (std::stringstream{} <<
+				"\t" "const vec2 imposterFrontClip = " << position << ".zw + (" << this->viewProjectionExpression() << " * vec4(" << ShaderVariable::ImposterReliefAxis << ", 0.0)).zw;" "\n"
+				"\t" << position << ".z = imposterFrontClip.y > 1.0e-4 ? max(" << position << ".w * imposterFrontClip.x / imposterFrontClip.y, 0.0) : 0.0;" "\n"
+			).str();
+		}
+
 		/* TAA sub-pixel jitter: applied HERE and nowhere else. Offsetting the clip position by
 		 * jitter * W is exactly an NDC translation after the perspective division. Keeping it
 		 * out of every matrix is what makes the velocity outputs jitter-free and, above all,

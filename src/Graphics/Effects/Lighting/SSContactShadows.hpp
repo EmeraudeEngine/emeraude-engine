@@ -39,8 +39,23 @@
 #include "Graphics/IndirectPostProcessEffect.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/EffectSlot.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
+#include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Graphics
+{
+	class Renderer;
+}
+
+namespace EmEn::Vulkan
+{
+	class DescriptorSetLayout;
+	class GraphicsPipeline;
+	class PipelineLayout;
+}
 
 namespace EmEn::Graphics::Effects::Lighting
 {
@@ -208,8 +223,8 @@ namespace EmEn::Graphics::Effects::Lighting
 			}
 
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresMaterialProperties()
-			 * @note The march itself does not need them; the COMBINE does, to read the material
-			 * shadowResponse — exactly like the ray-traced sibling. */
+			 * @note The march itself does not need them; the COMBINE does, to spare an instance
+			 * which receives no shadow — exactly like the ray-traced sibling. */
 			[[nodiscard]]
 			bool
 			requiresMaterialProperties () const noexcept override

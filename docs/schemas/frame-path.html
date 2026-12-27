@@ -638,7 +638,7 @@ const SWITCHES = [
 		code: [["src/Graphics/Renderer.console.cpp", "setDeferredPunctualLights"]] },
 	{ id: "sunForward", by: "live", l: "Deferred sun off", def: "on", key: "Core/Graphics/DeferredDirectionalLights/Enabled", changes: ["deferred", "opaque"],
 		s: "Every lit opaque batch is drawn a second time for the sun. The A/B of the two paths, same frame.",
-		facts: ["The distant trees (imposters) always take this path."],
+		facts: ["The distant trees (imposters) follow the switch like any other surface: their depth is the one of their leaves."],
 		code: [["src/Graphics/Renderer.console.cpp", "setDeferredDirectionalLights"]] },
 	{ id: "glass", by: "scene", l: "The frame holds a grab-pass object", def: "none", adds: ["grab", "tgb", "preChain"],
 		s: "A refracting or transmitting material brings the copy of the scene and its own pass — and cuts the chain in two when indirect light is enabled, so the glass transmits it.",

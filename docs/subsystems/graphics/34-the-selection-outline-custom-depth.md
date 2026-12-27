@@ -52,6 +52,9 @@ Distance Transform", I3D 2006.
   instance-transforms path and is drawn at the instance's entry slot — only when that slot was staged this frame
   (graphics doc 35 § The selection outline).
 
+- **An imposter (a distant tree) gives the FRONT of its bounding sphere here** (2026-12-27): the scene depth holds the leaves of its picture, one view of three drawn per
+  pixel, and the selection's own draw would fall behind it at random (graphics doc 56 § The imposters).
+
 ### Cost and the scissor (2026-09-29)
 
 GPU zones `SelectionDepth` and `SelectionOutline` (inside `FinalComposite`), read with

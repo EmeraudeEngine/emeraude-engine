@@ -152,9 +152,11 @@ namespace EmEn::Graphics
 	 *    cascades: Saphir::LightGenerator::deferredDirectionalFragmentShader()), which states the forward pass's terms with
 	 *    the forward pass's functions: shadow filter, clouds, sea, smoke, base lobe. It reads the light's OWN descriptor set.
 	 *  - It shades the pixels carrying DeferredDirectionalLightingBit, the materials whose
-	 *    Material::Interface::deferredDirectionalLightingEligible() answers true. Every other surface (an imposter, a clear
-	 *    coat, a foliage lit through its leaves) keeps its forward pass.
-	 *  - An instance which receives no shadow says so in the shadow response (G low nibble of the material properties).
+	 *    Material::Interface::deferredDirectionalLightingEligible() answers true. Every other surface (a clear coat, a foliage
+	 *    lit through its leaves) keeps its forward pass.
+	 *  - An instance which receives no shadow says so (RefusedShadowsBit).
+	 *  - A surface which stands for many (an imposter) publishes how much its normals agree (G low nibble of the material
+	 *    properties, LightGenerator::packedNormalAgreement()) and its own depth, in front of its card or behind it.
 	 *  - The reactive mask is a second attachment when the scene target has one: the caustics of the sea write it, as the
 	 *    forward pass does (a maximum).
 	 *  - A light which projects a colour, or a projection of the camera the shader cannot take back to a position
@@ -185,6 +187,9 @@ namespace EmEn::Graphics
 
 			/** @brief The bit a surface whose directional lights are resolved too sets beside it (bit 1 is the light-face bit). */
 			static constexpr uint32_t DeferredDirectionalLightingBit{4U};
+
+			/** @brief The bit a surface which receives no shadow sets beside them (bit 3, the last of the nibble). */
+			static constexpr uint32_t RefusedShadowsBit{8U};
 
 			/** @brief The most directional lights one frame resolves: the others keep their forward passes. */
 			static constexpr uint32_t MaxDirectionalLights{8};

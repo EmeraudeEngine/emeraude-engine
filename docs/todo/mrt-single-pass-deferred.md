@@ -129,8 +129,8 @@ What remains, in order:
 - The SUN: DONE 2026-12-27 on the three OS (`docs/subsystems/graphics/56-deferred-directional-lights.md`): an eligible opaque batch has ONE geometry pass. Images per second,
   RTX 3070 Ti, 1280×720: `sponza` 51.7 → 58.4, `terrain` 51.8 → 58.7, `city` 71.9 → 78.5, `citadel` 94.9 → 99.4.
   Apple M6: 31.0 → 40.2, 31.0 → 35.2, 38.1 → 44.2, 43.4 → 45.5. RTX 3500 Ada: 58.4 → 67.8, 55.7 → 64.4, 87.0 → 96.5, 105.0 → 109.5.
-- [ ] The IMPOSTERS' sun. They read two values the G-buffer does not hold (the agreement of their normals, the relief of their card) and keep
-      their forward pass until it does: owner's choice of where these values go.
+- The IMPOSTERS' sun: DONE 2026-12-27 on Linux (same document, § The imposters): their relief is in the depth, the agreement of their normals in four bits. `terrain` at 460 m: 50.5 → 90.4
+  images per second. macOS and Windows not run yet.
 - [ ] Shadowed / projected point and spot lights in the resolve (shadow maps sampled per light).
 - Tiled light culling: DONE 2026-10-06 (`labyrinth`'s 548 lamps needed it; `MaxLights` 1024, one bit per light per
   tile, bit-identical to the per-pixel loop) — reference doc § Tiled culling.

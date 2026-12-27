@@ -116,7 +116,9 @@ sun on the side it receives nothing where half of them are lit.
   250 m, the imposters had 1.24 times the light of the meshes they replace. ⚠️ The "0.97 to 0.98" that run gives after the change is too good: its
   mask kept the green pixels only. Without that mask, a leafy slope reads 1.18, then 1.08 with the specular lobe above; with the shadows below, 0.98 to 1.04
   ([the run of the shadows](../../rundb/2026-12-25-rtx-3070-ti-imposter-shadows-and-switch-distance.md)).
-- **Not covered**: the punctual lights resolved from the G-buffer, which holds one normal, and the ambient.
+- **The sun is resolved from the G-buffer** since 2026-12-27, which holds the agreement (four bits) and the relief (the depth):
+  [topic 56](56-deferred-directional-lights.md) § *The imposters*. **Not covered**: the punctual lights resolved from it, which do not read the
+  agreement, and the ambient.
 - ⚠️ A mesh seen from the same place must count the sun once, or the comparison is wrong: `docs/caution-points.md` § *the light passes had a depth
   margin*.
 
@@ -131,7 +133,8 @@ the light of the same woods in meshes. `setShadowCastingDistance()` on the impos
   and both sides use it:
   - the shadow pass writes `gl_FragDepth` where the leaves are (`ShadowCasting.cpp`, `Material::Interface::shadowReliefExpression()`), a
     point light's cubemap its linear distance;
-  - the light pass looks up the shadow from there (`LightGenerator::declareSurfaceRelief()`), not from the card.
+  - the light looks up the shadow from there (`LightGenerator::declareSurfaceRelief()`), not from the card: the forward pass adds the relief,
+    the resolve finds it in the depth of the scene, which holds the leaves since 2026-12-27.
 - **The unit is the radius of the bounding sphere.** `ImposterAtlas::setDepthRange()` says what the depths 0 and 1 of the bake stand for; the material
   carries it in `imposterGrid.zw`. The near plane of the bake touches the spheres (`bakeTreeImposter()`), or 8 bits are not enough.
 - **A shadow texel reads ONE of the three views**, drawn by its blend weight (§ *Lit after the filter*, but every texel of the filter), and corrects its depth by the tilt between the card and the plane of that view (`svImposterViewTilts`). The PCF averages the draw away.

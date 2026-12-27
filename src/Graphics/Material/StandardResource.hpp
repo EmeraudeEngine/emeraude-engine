@@ -432,15 +432,12 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			bool deferredLightingEligible () const noexcept override;
 
-			/**
-			 * @copydoc EmEn::Graphics::Material::Interface::deferredDirectionalLightingEligible()
-			 * @note Every eligible material but an imposter.
-			 */
+			/** @copydoc EmEn::Graphics::Material::Interface::deferredDirectionalLightingEligible() */
 			[[nodiscard]]
 			bool
 			deferredDirectionalLightingEligible () const noexcept override
 			{
-				return !this->isFlagEnabled(ImposterAtlasEnabled) && this->deferredLightingEligible();
+				return this->deferredLightingEligible();
 			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::generateVertexShaderCode() */

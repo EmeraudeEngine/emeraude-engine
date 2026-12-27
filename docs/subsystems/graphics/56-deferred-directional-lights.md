@@ -28,14 +28,31 @@ Unreal Engine 5 and Unity HDRP shade the sun once from the G-buffer too; URP doe
 ## Which surfaces
 
 Bit 2 (value 4) of the material-properties R LOW nibble, written by the ambient program (`DeferredLightResolve::DeferredDirectionalLightingBit`); the batch side is
-`Material::Interface::deferredDirectionalLightingEligible()`. Both follow the lamps' condition, minus:
+`Material::Interface::deferredDirectionalLightingEligible()`. Both follow the lamps' condition. A light which PROJECTS a colour on a
+classic map stays forward.
 
-- **the imposters** (distant trees): their light needs the spread of their normals and the relief of their card, which the
-  G-buffer does not hold. They keep their forward sun;
-- a light which PROJECTS a colour on a classic map: forward.
+An instance which refuses the shadows (`RenderableInstance::Abstract::disableShadowReceiving()`) sets bit 3 of the same nibble
+(`DeferredLightResolve::RefusedShadowsBit`): the resolve lights it without shadow, and the contact shadows spare it too.
 
-An instance which refuses the shadows (`RenderableInstance::Abstract::disableShadowReceiving()`) writes 0 in the
-shadow response (G low nibble): the resolve lights it without shadow, and the contact shadows spare it too.
+## The imposters (distant trees)
+
+A card stands for a tree: its light needs the relief of the tree and the spread of its normals ([topic 24](24-15e-octahedral-imposters-the-last-rung-of-a-tree.md)). The
+G-buffer holds both since the second lot of 2026-12-27, without one more attachment.
+
+- **The relief is in the DEPTH.** Every pass of an imposter in a target with a G-buffer writes `gl_FragDepth` where the drawn leaf is
+  (`SceneRendering::writesReliefDepth()`), as Unreal's pixel depth offset does for its octahedral impostors. The resolve then finds the leaf, not the card, with
+  the code of every other surface; so does whatever rebuilds a position from the depth.
+  - The card is drawn with the depth of the FRONT of its sphere (`AbstractVertexStage::enableImposterFrontDepth()`) and the fragment declares
+    `depth_greater` (`FragmentShader::enableFartherDepth()`): what is hidden is still thrown away before it is shaded.
+  - ⚠️ The light passes are drawn where their depth is the one the ambient pass left: both write it by the same `precise` operations.
+  - The depth of a selection (`ShadowCasting.cpp`, `RenderTargetType::SelectionDepth`) takes the front of the sphere, or the grain of
+    the relief would hide parts of the selection behind itself.
+- **The agreement of the normals is in the G LOW nibble** (`LightGenerator::packedNormalAgreement()`): 15 = one normal, every plain surface;
+  below, 0.04 per step down to 0.4. The nibble held the shadow response, a yes or a no: one bit is enough for it (above).
+  The two functions which use the agreement are written once for both paths (`LightGenerator::normalSpreadFunctions()`).
+- **Their shadow is looked up without the four steps below**: an imposter already casts its shadow from behind itself
+  (`StandardResource::ImposterShadowMargin`). With both margins the resolved woods were 5 % brighter than the
+  forward ones of the same launch at 760 m, 3 % without the second, and level with those of the program of before.
 
 ## ⚠️ The shadow is looked for four depth steps nearer
 
@@ -72,6 +89,11 @@ load of its attachments: that cost is there, not isolated, and stays under what 
 Windows ([the run](../../rundb/2026-12-27-multi-windows-sun-in-the-deferred-resolve.md)): +16 %, +16 %, +11 % and +4 % on an RTX 3500 Ada; an Intel
 integrated GPU draws `sponza` in 112 ms instead of 168.
 
+**The imposters, afterwards** ([the run](../../rundb/2026-12-27-rtx-3070-ti-sun-of-the-imposters-in-the-deferred-resolve.md)): on top of the table above, `terrain` goes from
+59.7 to 71.3 images per second at its launch pose, from 50.5 to 90.4 over its woods at 460 m, from 61.8 to 134.8 at 760 m (scene pass 11.3 → 2.3 ms at 460 m). Same mean light
+within 0.4 %, no more shimmer still or in flight, in both lighting lanes. With every screen-space effect the woods are 1.2 % darker at 460 m: these effects now find
+leaves instead of a flat card.
+
 ## The two paths compared
 
 - `Core.RendererService.setDeferredDirectionalLights(0|1)` switches them live; `getDeferredLightStatistics()` counts the lights resolved.
@@ -84,6 +106,6 @@ integrated GPU draws `sponza` in 112 ms instead of 168.
 
 ## Known gaps
 
-- Imposters: forward sun. `terrain` still pays it for its distant trees.
+- The lamps resolved from the G-buffer do not read the agreement of the normals yet: a lamp lights an imposter by its mean normal.
 - No demo shows a lit opaque object which refuses the shadows: that path is read in the code, never seen in a picture (`paths` and `beams` draw unlit).
 - Not measured: AMD; other sizes than 1280×720.

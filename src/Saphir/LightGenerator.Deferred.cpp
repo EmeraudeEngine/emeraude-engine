@@ -105,6 +105,11 @@ namespace EmEn::Saphir
 			code << function.sourceCode() << '\n';
 		}
 
+		for ( const auto & function : LightGenerator::normalSpreadFunctions() )
+		{
+			code << function.sourceCode() << '\n';
+		}
+
 		for ( const auto & function : LightGenerator::seaCausticsFunctions() )
 		{
 			code << function.sourceCode() << '\n';
@@ -123,10 +128,11 @@ namespace EmEn::Saphir
 			"void main ()" "\n"
 			"{" "\n"
 			"	const ivec2 pixel = ivec2(gl_FragCoord.xy);" "\n"
-			"	const vec4 materialProperties = texelFetch(materialPropertiesTex, pixel, 0);" "\n\n"
+			"	const vec4 materialProperties = texelFetch(materialPropertiesTex, pixel, 0);" "\n"
+			"	const uint surfaceBits = uint(materialProperties.r * 255.0 + 0.5);" "\n\n"
 
 			"	/* Every other surface keeps its forward pass (LightGenerator::materialPropertiesExpression()). */" "\n"
-			"	if ( (uint(materialProperties.r * 255.0 + 0.5) & " << DeferredLightResolve::DeferredDirectionalLightingBit << "u) == 0u )" "\n"
+			"	if ( (surfaceBits & " << DeferredLightResolve::DeferredDirectionalLightingBit << "u) == 0u )" "\n"
 			"	{" "\n"
 			"		discard;" "\n"
 			"	}" "\n\n"
@@ -137,8 +143,12 @@ namespace EmEn::Saphir
 			"	const vec3 L = emDeferredViewDirection(-" << direction << ");" "\n"
 			"	const float NdotL = max(dot(N, L), 0.0);" "\n\n"
 
+			"	/* A surface which stands for many (an imposter): the light of all its normals, not of their mean alone. */" "\n"
+			"	const float normalAgreement = " << LightGenerator::unpackedNormalAgreement("materialProperties") << ";" "\n"
+			"	const float diffuseNdotL = normalAgreement < 1.0 ? emSpreadDiffuseCosine(dot(N, L), normalAgreement) : NdotL;" "\n\n"
+
 			"	/* The light is behind the surface: nothing to look for. */" "\n"
-			"	if ( NdotL <= 0.0 )" "\n"
+			"	if ( diffuseNdotL <= 0.0 )" "\n"
 			"	{" "\n"
 			"		discard;" "\n"
 			"	}" "\n\n"
@@ -152,8 +162,10 @@ namespace EmEn::Saphir
 		{
 			code <<
 				"	/* The shadow is looked for from the near side of what the depth buffer can tell apart (metres, far away):" "\n"
-				"	 * a position rounded behind the surface is in its own shadow. */" "\n"
-				"	const vec3 shadowPosition = emDeferredWorldPosition(emDeferredViewPosition(gl_FragCoord.xy, emDeferredNearerDepth(depth)));" "\n\n";
+				"	 * a position rounded behind the surface is in its own shadow. A surface which stands for many casts its shadow from behind" "\n"
+				"	 * itself already (StandardResource::ImposterShadowMargin): a second margin would light the far woods too much. */" "\n"
+				"	const float shadowDepth = normalAgreement < 1.0 ? depth : emDeferredNearerDepth(depth);" "\n"
+				"	const vec3 shadowPosition = emDeferredWorldPosition(emDeferredViewPosition(gl_FragCoord.xy, shadowDepth));" "\n\n";
 
 			if ( shadow == DeferredDirectionalShadow::Cascades )
 			{
@@ -179,8 +191,8 @@ namespace EmEn::Saphir
 			}
 
 			code <<
-				"	/* The shadow response (G low nibble): 0 for an instance which receives no shadow. */" "\n"
-				"	" << LightFactor << " *= mix(1.0, shadowFactor, float(uint(materialProperties.g * 255.0 + 0.5) & 15u) / 15.0);" "\n\n"
+				"	/* An instance which receives no shadow says so. */" "\n"
+				"	" << LightFactor << " *= (surfaceBits & " << DeferredLightResolve::RefusedShadowsBit << "u) != 0u ? 1.0 : shadowFactor;" "\n\n"
 
 				"	if ( " << LightFactor << " <= 0.0 )" "\n"
 				"	{" "\n"
@@ -208,7 +220,8 @@ namespace EmEn::Saphir
 
 			"	/* normals.a = the roughness widened by the specular antialiasing + round(metalness) * 2 (SceneRendering's packing);" "\n"
 			"	 * albedo.a = the diffuse weight, 1 - metalness: a surface which carries the bit does not transmit. */" "\n"
-			"	const float roughness = normalRoughness.a >= 1.5 ? normalRoughness.a - 2.0 : normalRoughness.a;" "\n"
+			"	const float surfaceRoughness = normalRoughness.a >= 1.5 ? normalRoughness.a - 2.0 : normalRoughness.a;" "\n"
+			"	const float roughness = normalAgreement < 1.0 ? emSpreadRoughness(surfaceRoughness, normalAgreement) : surfaceRoughness;" "\n"
 			"	const vec4 albedoWeight = texelFetch(albedoTex, pixel, 0);" "\n"
 			"	const vec3 albedo = albedoWeight.rgb;" "\n"
 			"	const float metalness = clamp(1.0 - albedoWeight.a, 0.0, 1.0);" "\n"
@@ -224,7 +237,7 @@ namespace EmEn::Saphir
 			"	const vec3 kD = (vec3(1.0) - F) * (1.0 - metalness);" "\n"
 			"	const vec3 radiance = " << generator.lightColor() << ".rgb * cloudShadow * seaLight * " << generator.lightIntensity() << " * " << LightFactor << ";" "\n\n"
 
-			"	outColor = vec4((kD * albedo / 3.14159265 + specular) * radiance * NdotL * emDeferred.preExposure, 0.0);" "\n";
+			"	outColor = vec4((kD * albedo / 3.14159265 * diffuseNdotL + specular * NdotL) * radiance * emDeferred.preExposure, 0.0);" "\n";
 
 		if ( writesReactive )
 		{

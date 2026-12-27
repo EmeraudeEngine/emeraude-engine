@@ -26,6 +26,13 @@
 
 #pragma once
 
+/* STL inclusions. */
+#include <cstdint>
+#include <iosfwd>
+#include <string>
+#include <utility>
+#include <vector>
+
 /* Local inclusions for inheritances. */
 #include "AbstractShader.hpp"
 
@@ -33,6 +40,9 @@
 #include "Declaration/InputBlock.hpp"
 #include "Declaration/OutputFragment.hpp"
 #include "Declaration/StageInput.hpp"
+#include "Saphir/Declaration/Function.hpp"
+#include "Saphir/Keys.hpp"
+#include "Saphir/Types.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Saphir
@@ -191,6 +201,17 @@ namespace EmEn::Saphir
 			}
 
 			/**
+			 * @brief Lets the shader write gl_FragDepth, never nearer than the depth of the geometry drawn.
+			 * @note Declared `depth_greater`: a fragment whose geometry is already hidden is still thrown away before it is shaded,
+			 * which a depth written without that promise forbids. A depth nearer than the geometry's is undefined.
+			 */
+			void
+			enableFartherDepth () noexcept
+			{
+				m_fartherDepthEnabled = true;
+			}
+
+			/**
 			 * @brief Copies output from a vertex shader to this fragment shader.
 			 * @warning The vertex shader must already have its source code generated (@c isGenerated() must be
 			 * true), otherwise this fails. A vertex shader with no stage output and no output block (i.e. it only
@@ -277,5 +298,7 @@ namespace EmEn::Saphir
 			std::vector< const char * > m_heightfieldOverrides; ///< Canonical frame variables received renamed (enableHeightfieldPixelFrame()).
 			uint32_t m_samples{1};
 			bool m_heightfieldPixelFrameEnabled{false};
+			/** @brief Whether the shader writes a depth never nearer than the geometry's (enableFartherDepth()). */
+			bool m_fartherDepthEnabled{false};
 	};
 }

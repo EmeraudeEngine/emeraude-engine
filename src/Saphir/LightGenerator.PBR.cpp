@@ -140,12 +140,50 @@ namespace EmEn::Saphir
 		return {fresnelSchlick, distributionGGX, geometrySchlickGGX, geometrySmith};
 	}
 
+	std::array< Declaration::Function, 2 >
+	LightGenerator::normalSpreadFunctions () noexcept
+	{
+		/* One lobe around the mean normal shines as one smooth sheet, up to five times as much as its leaves with the sun behind the
+		 * viewer. The spread of the normals widens the lobe: the concentration of a von Mises-Fisher lobe from the length a of its
+		 * mean, k = a (3 - a^2) / (1 - a^2) (Banerjee et al., *Clustering on the Unit Hypersphere using von Mises-Fisher
+		 * Distributions*, JMLR 6, 2005), then alpha'^2 = alpha^2 + 2 / k. An agreement of 1 gives the roughness back. */
+		Declaration::Function spreadRoughness{"emSpreadRoughness", GLSL::Float};
+		spreadRoughness.addInParameter(GLSL::Float, "roughness");
+		spreadRoughness.addInParameter(GLSL::Float, "agreement");
+		Code{spreadRoughness, Location::Output} <<
+			"float agreementSquared = agreement * agreement;" << Line::End <<
+			"float normalSpread = 2.0 * (1.0 - agreementSquared) / max(agreement * (3.0 - agreementSquared), 1.0e-3);" << Line::End <<
+			"float alpha = roughness * roughness;" << Line::End <<
+			"return sqrt(sqrt(clamp(alpha * alpha + normalSpread, 0.0, 1.0)));";
+
+		/* The mean of max(n.l, 0) over the normals: half the sum of the mean of n.l, exact from the mean normal, and of the mean of
+		 * |n.l|, taken from the second moment of a cosine-power lobe folded toward the viewer (an agreement a gives the order-2
+		 * coefficient (2a - 1) / (2 - a)). Within 0.02 of a Monte Carlo for every agreement from 0.5 to 1 and every angle; an
+		 * agreement of 1 gives the plain clamped cosine back. */
+		Declaration::Function spreadDiffuseCosine{"emSpreadDiffuseCosine", GLSL::Float};
+		spreadDiffuseCosine.addInParameter(GLSL::Float, "meanNormalCosine");
+		spreadDiffuseCosine.addInParameter(GLSL::Float, "agreement");
+		Code{spreadDiffuseCosine, Location::Output} <<
+			"float secondMoment = clamp((2.0 * agreement - 1.0) / (2.0 - agreement), 0.0, 1.0);" << Line::End <<
+			"return max(0.5 * (agreement * meanNormalCosine + sqrt(0.25 * (1.0 - secondMoment) + secondMoment * meanNormalCosine * meanNormalCosine)), 0.0);";
+
+		return {spreadRoughness, spreadDiffuseCosine};
+	}
+
 	void
 	LightGenerator::generatePBRBRDFFunctions (FragmentShader & fragmentShader) const noexcept
 	{
 		for ( const auto & function : LightGenerator::baseLobeFunctions() )
 		{
 			fragmentShader.declare(function);
+		}
+
+		if ( !m_surfaceNormalAgreement.empty() )
+		{
+			for ( const auto & function : LightGenerator::normalSpreadFunctions() )
+			{
+				fragmentShader.declare(function);
+			}
 		}
 
 		/* Charlie Normal Distribution Function (for sheen/cloth). */
@@ -802,20 +840,12 @@ namespace EmEn::Saphir
 		/* The antialiased roughness declared at the top of the shader (every lobe of the base layer reads it). */
 		std::string roughness{PBRFilteredRoughness};
 
-		/* A surface which stands for many (declareSurfaceNormalAgreement()): one lobe around the mean normal shines as one smooth
-		 * sheet, up to five times as much as its leaves with the sun behind the viewer. The spread of the normals widens the lobe:
-		 * the concentration of a von Mises-Fisher lobe from the length a of its mean, k = a (3 - a^2) / (1 - a^2) (Banerjee et al.,
-		 * *Clustering on the Unit Hypersphere using von Mises-Fisher Distributions*, JMLR 6, 2005), then alpha'^2 = alpha^2 + 2 / k. An
-		 * agreement of 1 gives the roughness back. */
+		/* A surface which stands for many (declareSurfaceNormalAgreement()): the spread of its normals widens the lobe. */
 		if ( !m_surfaceNormalAgreement.empty() )
 		{
 			roughness = "pbrSpreadRoughness";
 
-			Code{fragmentShader} <<
-				"const float pbrAgreementSquared = " << m_surfaceNormalAgreement << " * " << m_surfaceNormalAgreement << ";" << Line::End <<
-				"const float pbrNormalSpread = 2.0 * (1.0 - pbrAgreementSquared) / max(" << m_surfaceNormalAgreement << " * (3.0 - pbrAgreementSquared), 1.0e-3);" << Line::End <<
-				"const float pbrFilteredAlpha = " << PBRFilteredRoughness << " * " << PBRFilteredRoughness << ";" << Line::End <<
-				"const float " << roughness << " = sqrt(sqrt(clamp(pbrFilteredAlpha * pbrFilteredAlpha + pbrNormalSpread, 0.0, 1.0)));" << Line::Blank;
+			Code{fragmentShader} << "const float " << roughness << " = emSpreadRoughness(" << PBRFilteredRoughness << ", " << m_surfaceNormalAgreement << ");" << Line::Blank;
 		}
 		const std::string metalness = m_surfaceMetalness.empty() ? "0.0" : m_surfaceMetalness;
 
@@ -1033,20 +1063,14 @@ namespace EmEn::Saphir
 			"/* Final NdotL factor. */" << Line::End <<
 			"const float NdotL = max(dot(N, L), 0.0);" << Line::Blank;
 
-		/* A surface which stands for many (declareSurfaceNormalAgreement()): the mean of max(n.l, 0) over its normals. It is half the
-		 * sum of the mean of n.l, exact from the mean normal, and of the mean of |n.l|, taken from the second moment of a cosine-power lobe
-		 * folded toward the viewer (an agreement a gives the order-2 coefficient (2a - 1) / (2 - a)). Within 0.02 of a
-		 * Monte Carlo for every agreement from 0.5 to 1 and every angle; a = 1 gives the plain clamped cosine back. */
+		/* A surface which stands for many (declareSurfaceNormalAgreement()): the mean of max(n.l, 0) over its normals. */
 		std::string diffuseCosine{"NdotL"};
 
 		if ( !m_surfaceNormalAgreement.empty() )
 		{
 			diffuseCosine = "diffuseNdotL";
 
-			Code{fragmentShader} <<
-				"const float normalSecondMoment = clamp((2.0 * " << m_surfaceNormalAgreement << " - 1.0) / (2.0 - " << m_surfaceNormalAgreement << "), 0.0, 1.0);" << Line::End <<
-				"const float meanNormalCosine = dot(N, L);" << Line::End <<
-				"const float diffuseNdotL = max(0.5 * (" << m_surfaceNormalAgreement << " * meanNormalCosine + sqrt(0.25 * (1.0 - normalSecondMoment) + normalSecondMoment * meanNormalCosine * meanNormalCosine)), 0.0);" << Line::Blank;
+			Code{fragmentShader} << "const float " << diffuseCosine << " = emSpreadDiffuseCosine(dot(N, L), " << m_surfaceNormalAgreement << ");" << Line::Blank;
 		}
 
 		/* NOTE: Color projection. Default vec3(1.0) is a no-op on multiply.

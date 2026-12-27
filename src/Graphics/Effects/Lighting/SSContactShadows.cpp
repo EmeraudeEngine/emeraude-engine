@@ -499,14 +499,12 @@ namespace EmEn::Graphics::Effects::Lighting
 		contribution.appliesToSurface = true;
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, 0.0F, 0.0F, 0.0F});
 
-		/* Identical to the ray-traced sibling: user intensity, then the material shadowResponse
-		 * (LOW nibble of mp.g — the HIGH nibble is the aoResponse). */
+		/* Identical to the ray-traced sibling: user intensity, then nothing on an instance which receives no shadow
+		 * (DeferredLightResolve::RefusedShadowsBit). */
 		contribution.code =
 			"\tfloat sscsShadow = texture(sscsTex, vUV).r;\n"
 			"\tvec4 sscsMp = texture(emMaterialProps, vUV);\n"
-			"\tfloat sscsResponse = float(uint(sscsMp.g * 255.0) & 0xFu) / 15.0;\n"
-			"\tsscsShadow = mix(1.0, sscsShadow, emDyn.sscsDynamics0.x);\n"
-			"\tsscsShadow = mix(1.0, sscsShadow, sscsResponse);\n"
+			"\tsscsShadow = (uint(sscsMp.r * 255.0 + 0.5) & 8u) != 0u ? 1.0 : mix(1.0, sscsShadow, emDyn.sscsDynamics0.x);\n"
 			"\tem_Color.rgb *= sscsShadow;\n";
 
 		return contribution;

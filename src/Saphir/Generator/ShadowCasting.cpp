@@ -352,9 +352,15 @@ namespace EmEn::Saphir::Generator
 		}
 
 		/* A flat caster which stands for a volume (an imposter): the map holds the depth of the volume, in front of the card or behind
-		 * it. ⚠️ Not in the depth of a selection, compared with the scene's, which holds the card. */
+		 * it. The depth of a selection is compared with the scene's, which holds the volume too: it takes the front of the bounding
+		 * sphere, or the grain of the relief would hide parts of the selection behind itself. */
 		const auto * reliefMaterial = needsAlphaTest ? this->getMaterialInterface() : nullptr;
-		const auto relief = reliefMaterial != nullptr && this->renderTarget()->renderType() != Graphics::RenderTargetType::SelectionDepth ? reliefMaterial->shadowReliefExpression() : std::string{};
+		auto relief = reliefMaterial != nullptr ? reliefMaterial->shadowReliefExpression() : std::string{};
+
+		if ( !relief.empty() && this->renderTarget()->renderType() == Graphics::RenderTargetType::SelectionDepth )
+		{
+			relief = "1.0";
+		}
 
 		if ( !relief.empty() && !isCubemap )
 		{

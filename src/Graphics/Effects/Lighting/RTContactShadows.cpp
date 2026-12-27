@@ -517,14 +517,11 @@ namespace EmEn::Graphics::Effects::Lighting
 		contribution.appliesToSurface = true;
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, 0.0F, 0.0F, 0.0F});
 
-		/* Same math as the retired CS_Apply_FS pass: user intensity, then the material
-		 * shadowResponse (LOW nibble of mp.g — the HIGH nibble is the aoResponse). */
+		/* User intensity, then nothing on an instance which receives no shadow (DeferredLightResolve::RefusedShadowsBit). */
 		contribution.code =
 			"\tfloat cshdwShadow = texture(cshdwTex, vUV).r;\n"
 			"\tvec4 cshdwMp = texture(emMaterialProps, vUV);\n"
-			"\tfloat cshdwResponse = float(uint(cshdwMp.g * 255.0) & 0xFu) / 15.0;\n"
-			"\tcshdwShadow = mix(1.0, cshdwShadow, emDyn.cshdwDynamics0.x);\n"
-			"\tcshdwShadow = mix(1.0, cshdwShadow, cshdwResponse);\n"
+			"\tcshdwShadow = (uint(cshdwMp.r * 255.0 + 0.5) & 8u) != 0u ? 1.0 : mix(1.0, cshdwShadow, emDyn.cshdwDynamics0.x);\n"
 			"\tem_Color.rgb *= cshdwShadow;\n";
 
 		return contribution;

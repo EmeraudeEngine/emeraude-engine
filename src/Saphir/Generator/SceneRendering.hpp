@@ -252,6 +252,19 @@ namespace EmEn::Saphir::Generator
 			bool writesCoverage () const noexcept;
 
 			/**
+			 * @brief Returns whether the fragment stage writes the depth of what the geometry shows (LightGenerator::declareSurfaceRelief()).
+			 * @note Where there is a G-buffer only: nothing rebuilds a position from the depth of the other targets.
+			 * @pre The material has set the light generator up.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			writesReliefDepth () const noexcept
+			{
+				return m_hasMaterialPropertiesAttachment && !m_lightGenerator.surfaceRelief().empty();
+			}
+
+			/**
 			 * @brief Returns whether the program uses the scene InstanceTransforms SSBO set (SetType::PerSceneTransforms).
 			 * @note False for cubemap targets. For an instanced program, true only when a velocity attachment is present — in
 			 * that case the set is used solely for the {previousViewProjection,

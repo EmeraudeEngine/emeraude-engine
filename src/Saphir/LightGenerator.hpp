@@ -415,8 +415,8 @@ namespace EmEn::Saphir
 
 			/**
 			 * @brief Declares whether the instance drawn receives the shadows (RenderableInstance::Abstract::isShadowReceivingEnabled()).
-			 * @note Packed into the material-properties G-buffer G channel, low nibble (the shadow response): the contact shadows and
-			 * the deferred directional lights read it, where a forward light pass is chosen without its shadow map. Default true.
+			 * @note One bit of the material-properties G-buffer (Graphics::DeferredLightResolve::RefusedShadowsBit): the contact shadows
+			 * and the deferred directional lights read it, where a forward light pass is chosen without its shadow map. Default true.
 			 * @param state The state.
 			 */
 			void
@@ -647,7 +647,7 @@ namespace EmEn::Saphir
 			 * @note For a surface which stands for many (an imposter): the mean direction alone lights it as one smooth sheet, up
 			 * to twice too much with the sun behind the viewer, and not at all with the sun on the side. The diffuse term
 			 * of the direct light then takes the mean of the clamped cosines of its normals instead of the cosine of their mean, and its
-			 * specular lobe is widened by the spread of these normals.
+			 * specular lobe is widened by the spread of these normals. The G-buffer holds it on 4 bits (packedNormalAgreement()).
 			 * The clear coat, the subsurface and the line lights ignore it.
 			 * @param variableName A reference to a string for the GLSL variable, a float in [0, 1].
 			 */
@@ -658,15 +658,27 @@ namespace EmEn::Saphir
 			}
 
 			/**
-			 * @brief Declares how far the surface stands from the geometry drawn, for the look-up in the shadow maps.
+			 * @brief Declares how far the surface stands from the geometry drawn, for the look-up in the shadow maps and for the depth.
 			 * @note For a flat geometry which shows a volume (an imposter): looked up where the card stands, the shadow of the
-			 * object on itself is the straight line where its card crosses the one that faces the light.
+			 * object on itself is the straight line where its card crosses the one that faces the light. Where there is a G-buffer the
+			 * surface writes its own depth (Generator::SceneRendering): what is rebuilt from it then stands on the volume.
 			 * @param expression A GLSL vec3 expression in world space, from the geometry to the surface. Read several times.
 			 */
 			void
 			declareSurfaceRelief (const std::string & expression) noexcept
 			{
 				m_surfaceRelief = expression;
+			}
+
+			/**
+			 * @brief Returns how far the surface stands from the geometry drawn (declareSurfaceRelief()), empty when it is the geometry.
+			 * @return const std::string &
+			 */
+			[[nodiscard]]
+			const std::string &
+			surfaceRelief () const noexcept
+			{
+				return m_surfaceRelief;
 			}
 
 			/**
@@ -1185,6 +1197,32 @@ namespace EmEn::Saphir
 			 */
 			[[nodiscard]]
 			static std::array< Declaration::Function, 4 > baseLobeFunctions () noexcept;
+
+			/**
+			 * @brief Returns the functions of a surface which stands for many (declareSurfaceNormalAgreement()): emSpreadRoughness, the
+			 * roughness widened by the spread of its normals, and emSpreadDiffuseCosine, the mean of their clamped cosines.
+			 * @return std::array< Declaration::Function, 2 >
+			 */
+			[[nodiscard]]
+			static std::array< Declaration::Function, 2 > normalSpreadFunctions () noexcept;
+
+			/**
+			 * @brief Returns the agreement of the normals on 4 bits, for the low nibble of the material-properties G channel.
+			 * @note 16 steps of 0.04 from 0.4 to 1: leaves turned every way and all facing the viewer have 0.5, and an agreement
+			 * under 0.4 is lit like 0.4. The top of the nibble is one normal: every ordinary surface.
+			 * @param agreement A GLSL float expression.
+			 * @return std::string A GLSL uint expression.
+			 */
+			[[nodiscard]]
+			static std::string packedNormalAgreement (const std::string & agreement) noexcept;
+
+			/**
+			 * @brief Returns the agreement of the normals read back from the G-buffer, exactly 1 for the top of the nibble.
+			 * @param materialProperties The GLSL vec4 read from the material-properties attachment.
+			 * @return std::string A GLSL float expression.
+			 */
+			[[nodiscard]]
+			static std::string unpackedNormalAgreement (const std::string & materialProperties) noexcept;
 
 			/**
 			 * @brief Returns the statements which dim the float `cloudShadow` by the clouds between the surface and a directional light.

@@ -600,6 +600,18 @@ namespace EmEn::Saphir
 			}
 
 			/**
+			 * @brief Draws the card of the imposter with the depth of the front of its bounding sphere, where it stands on the screen.
+			 * @note For a fragment stage which writes the depth of what the card shows (FragmentShader::enableFartherDepth()): it is
+			 * never nearer than the front of the sphere, whatever the relief. Only the depth moves: the positions the
+			 * shaders read, the motion and the outline on the screen are the card's.
+			 */
+			void
+			enableImposterFrontDepth () noexcept
+			{
+				m_imposterFrontDepthEnabled = true;
+			}
+
+			/**
 			 * @brief Returns whether the imposter billboard is enabled.
 			 * @return bool
 			 */
@@ -1266,6 +1278,7 @@ namespace EmEn::Saphir
 			bool m_oceanSurfaceEnabled{false};
 			bool m_imposterBillboardEnabled{false};
 			bool m_imposterShadowPassEnabled{false};
+			bool m_imposterFrontDepthEnabled{false};
 			bool m_beamRibbonEnabled{false};
 			/** @brief Whether the velocity outputs need the previous beam ribbon position (set by the velocity synthesis). */
 			bool m_previousBeamRequired{false};

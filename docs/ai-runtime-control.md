@@ -897,6 +897,9 @@ exactly what ran; `getStatus()` opens with `Scene effects: BYPASSED` and marks e
 `off (bypassed; selected …)`. ⚠️ Never use `PostProcessor::enable(false)` for that comparison: it
 forces the DIRECT path (no scene target, no exposure, no tone mapping) and shows a raw luminance
 clipped to white — a renderer diagnostic, not a picture.
+⚠️ Switched in a PAUSED scene, it keeps the raster without its indirect diffuse light: the logic thread gives it back, at the next cycle it runs. The
+level of the ground of `terrain` goes from 18 to 26 (of 255) from one sequence of commands to the other (2026-12-27): let the scene run a second after the switch, then pause,
+and compare pictures taken by the same sequence.
 
 `listEffects()` prints every slot, its occupants, and two marks: `>` is what you selected, `*` is
 what the **last frame actually ran**. They differ exactly when a fallback is active — which is the

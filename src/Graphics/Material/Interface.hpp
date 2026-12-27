@@ -672,8 +672,7 @@ namespace EmEn::Graphics::Material
 			 * @note The CPU half of a two-sided contract, like deferredLightingEligible(): the material's ambient program
 			 * publishes the deferred directional lighting bit (Saphir::LightGenerator::materialPropertiesExpression()), and
 			 * Scenes::Scene skips the matching forward passes when this answers true. A material which answers true here
-			 * answers true to deferredLightingEligible() too; the reverse is false (an imposter: its light on several normals and its
-			 * relief are not in the G-buffer). The default, false, keeps every forward pass.
+			 * answers true to deferredLightingEligible() too. The default, false, keeps every forward pass.
 			 * @return bool
 			 */
 			[[nodiscard]]
