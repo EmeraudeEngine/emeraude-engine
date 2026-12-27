@@ -29,7 +29,7 @@ default sea has Hs ≈ 2 m): near the surface, "is the eye under water" can only
 2. **This lot is the base**: the water volume (absorption, scattering, the water's own glow dimming with depth), the
    sea surface seen from below (Snell's window, total internal reflection around it) and the waterline decided per
    pixel when a wave crosses the lens. Caustics, underwater light shafts and the muffled sound are wanted and come
-   next, one item each: `underwater-caustics-and-depth-light`, `underwater-light-shafts`; the sound is done
+   next, one item each: the caustics and the shafts are done (graphics doc 45); the sound is done
    (`docs/subsystems/audio/15-the-listeners-medium.md`).
 3. **The sea level owns the water's optics**: the scene's sea declares its water once; the underwater effect AND the
    surface material read it, so above and below agree by construction. The effect is filed by the scene (a sea that
@@ -188,7 +188,7 @@ contract: `docs/static-analysis-ledger.md`, the lot's row and § 7g). The docs a
 - The translucent pass writes the sea's depth: the effect's distance is the sea surface where the eye looks up, the
   seabed elsewhere — the fog's rule ("translucents at the depth they wrote").
 - `VolumetricLight` and the air's effects run before the water volume and know nothing of it: under water their
-  shafts are those of the air (item `underwater-light-shafts`).
+  shafts are those of the air (graphics doc 45 § 5, Known gaps).
 - The scene colour holds nits × pre-exposure: a water colour is a chromaticity scaled by a luminance, never a [0, 1]
   constant (graphics doc 13-12 § 12, the fog's own mistake).
 

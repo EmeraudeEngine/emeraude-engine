@@ -170,7 +170,7 @@ KHR_texture_transform contract), and no fetch sharing at all.
   `Component::Texture::findStoreTexture()` takes a `Packed/` name as is (the planner fixed its identity; the opacity
   reads the A of an sRGB albedo, linear in every format). `Core/Graphics/Texture/Packing` (D13, default true)
   switches the planner off.
-- **RT parity for the opacity** (part of `rt-material-packed-channels`): `GPURTMaterialData::OpacityChannelShift`
+- **RT parity for the opacity** (2026-10-20): `GPURTMaterialData::OpacityChannelShift`
   (flags bits 20-21), filled by `SceneMetaData`, read by the shared alpha test (`RTAlphaTestGLSL.hpp`,
   `RTOpacityChannelShift`). Without it the RT alpha test read the packed albedo's RED as the opacity: Grid003 came
   out +2.7 brighter (bias growing towards the camera); with the screen-space lane the packed and unpacked renders
@@ -601,6 +601,7 @@ lives here, not on the board.
   a `-alpha` image): no store asset reaches them. Built and run on the three OS (engine d35ca2f4), never driven.
 - **D7, the `TextureCache` key**: hash of the final pixels + the package descriptor, `TextureCache::Version` bumped. Not
   needed today: the pixel hash alone already tells a packed image apart.
+- **The rays read the raw UV** (`hitUV`): a texture's UV transform is not applied in the traced lanes.
 - **The binary-mask detection** measures the image's ALPHA channel, whatever channel the opacity reads (graphics § 08-8).
 - **The albedo + opacity BC7 cost** (macOS: 0.66 against a 0.21 noise on Grid003's panels): kept by the owner
   (2026-10-20); the encoder tuning is item `bc7-quality-for-textures-with-alpha`.
@@ -614,6 +615,7 @@ lives here, not on the board.
 4. ~~`material-texture-canonical-repack`~~ — DONE and closed 2026-12-21; what it left is § Known gaps.
 5. ~~`texture-footprint-ratios-per-kind`~~ — D5 DONE 2026-10-21 (§ GPU footprint per kind); ~~`mip-chain-quality-filter`~~
    DONE 2026-10-21 (§ The mip filter), validated on the three OS.
-6. `rt-material-packed-channels` — the RT parity.
+6. ~~`rt-material-packed-channels`~~ — the RT parity: DONE 2026-10-20, validated on the three OS, closed 2026-12-27. RT reads albedo,
+   normal, roughness / metalness, emission and opacity; any other packed role it comes to read needs its channel carried the same way.
 7. ~~`texture-block-format-per-kind`~~ — D8 DONE: the GPU side 2026-10-20, the one-channel CPU copy 2026-10-21
    (§ Block format per kind).

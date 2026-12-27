@@ -185,11 +185,11 @@ angle, the surface taken at rest; the pixel's ray through the view reconstructio
 runs after, attenuates the shafts like everything else. After: +26.7 luma under the water, +62.3 above (unchanged),
 0 VUID.
 ⚠️ These are the AIR's shafts seen through the window — a radial blur around the sun's screen position. The beams the
-waves break, coming down from the surface, are the item `underwater-light-shafts`.
+waves break, coming down from the surface, are the water volume's own (graphics doc 45 § 5).
 ⚠️ On an `Astride` frame the eye may be in the air. The term then changes nothing where the sky or an opaque surface
 is seen, and nothing on the sea seen from above (a ray that goes down is let through by no amount). What it wrongly
 lights is a translucent surface OTHER than the sea, seen more than 41° above the horizon in front of the sky — the
-surface is taken for the sea's underside (same item).
+surface is taken for the sea's underside (graphics doc 45 § 5, Known gaps).
 
 #### ⚠️ Not what a sea shows yet
 
@@ -199,7 +199,7 @@ surface is taken for the sea's underside (same item).
 - **The window shows the sky straight through** (the grab pass, offset by the material's thickness): the hemisphere
   is not compressed into the 97° cone.
 - **The light's own path through the water** (the sun dimming and turning blue with depth on what it lights), the
-  caustics, the beams: their own items (`underwater-caustics-and-depth-light`, `underwater-light-shafts`); the sound:
+  caustics, the beams: done since 2026-11-25 (graphics doc 45); the sound:
   audio doc 15. `VolumetricLight` still draws the air's shafts under water.
 - The fog response of a surface (the material properties' alpha) is not read: under water nothing is exempt.
 - **The air's media under water**: the fog, the aerial perspective, the volumetric scattering and the clouds still

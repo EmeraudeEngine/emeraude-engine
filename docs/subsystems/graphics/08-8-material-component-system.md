@@ -58,8 +58,8 @@ iridescence thickness maps (KHR_materials_volume / _iridescence), so nothing cha
 Proof (Linux, `relief` with its ground replaced, pinned exposure, per pixel against `Grounds/Sand002`): the same maps
 packed into one image (AO in G, height in B, roughness in A, noise in R) read through `SourceChannel` — mean |d| 0.72,
 below the 0.99 of a second reference launch; the same image WITHOUT the key (everything reads the noise) — mean |d|
-8.73, 42.9 % of the pixels off by more than 8. The RT alpha test still reads opacity `.r` (item
-`rt-material-packed-channels`), and the binary-mask detection still measures the image's ALPHA channel whatever
+8.73, 42.9 % of the pixels off by more than 8. The RT alpha test reads the opacity through its own channel
+since 2026-10-20 (graphics § 39), and the binary-mask detection still measures the image's ALPHA channel whatever
 channel the opacity reads (graphics § 39 § Known gaps).
 
 > [!WARNING]

@@ -132,7 +132,7 @@ from above is darker over its deep sand than the look he approved on 2026-09-28 
 - The pixel's footprint (`dFdx` / `dFdy` of the world position) is taken BEFORE the term's branches since 2026-11-25:
   a derivative inside non-uniform control flow is undefined. It changed no number on Linux nor on macOS.
 - The traced lanes' factor was compiled and run (0 VUID); its effect on the picture was
-  not measured.
+  not measured (a deep seabed in a reflection, the Reflections slot on and off, would show it).
 - The term is in the PBR light pass only, like the clouds' shadow: a non-PBR material under the sea is lit as in the
   air.
 - The surface read near the level is the cascades' sum, not the drawn mesh's interpolation
@@ -223,3 +223,11 @@ is read along the sun's direction in the AIR: the bend of the light at the surfa
 point is taken from the level at rest (the caustics' gain is 1 at the surface anyway). A sea at rest draws no shaft,
 even from what shadows it, and a sun without cascaded shadows none either: both fall back on the closed form. No
 temporal accumulation of its own: without the anti-aliasing the dither is the grain one sees.
+
+**Known gaps** (from the item `underwater-light-shafts`, closed 2026-12-27; the work itself is delivered):
+- **`VolumetricLight` under water** draws the AIR's shafts seen through the surface, a glow around the sun's place in Snell's window.
+  It was never judged on screen against the water's own shafts (owner's wish, 2026-11-25).
+- ⚠️ **Its form is a debt**: a shader switch driven by a push constant (`seaWindowEnabled`, a stand-in descriptor beside it), where the
+  owner's decisions of 2026-11-02 and 2026-11-03 build two pipeline variants; whether that rule extends to this case is his call.
+- ⚠️ **A wrong light on an `Astride` frame seen from the air**: a translucent surface other than the sea, more than 41° above the
+  horizon in front of the sky, is taken for the sea's underside. No demo shows it; a per-pixel answer would end it.
