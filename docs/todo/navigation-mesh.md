@@ -1,7 +1,7 @@
 ---
 id: navigation-mesh
 title: Navigation mesh — a way for a body in any scene, not only on a tile grid
-status: open
+status: parked
 priority: unranked
 scope: src/Scenes (NavigationInterface and a new implementation), src/Physics (the static triangles)
 opened: 2026-12-27
@@ -9,6 +9,8 @@ tags: [navigation, gameplay, ai]
 ---
 
 # Navigation mesh — a way for a body in any scene, not only on a tile grid
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

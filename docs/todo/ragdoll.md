@@ -1,7 +1,7 @@
 ---
 id: ragdoll
 title: Ragdoll — a skinned character handed over to the physics
-status: blocked
+status: parked
 priority: unranked
 scope: src/Animations, src/Physics, src/Scenes/Component
 opened: 2026-12-27
@@ -10,6 +10,8 @@ tags: [physics, animation, humanoid, gameplay]
 ---
 
 # Ragdoll — a skinned character handed over to the physics
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

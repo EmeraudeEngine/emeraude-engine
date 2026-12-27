@@ -1,7 +1,7 @@
 ---
 id: mesh-shader-displaced-surface
 title: Real displaced micro-geometry near the camera through task + mesh shaders
-status: open
+status: parked
 priority: medium
 scope: Graphics/Renderable, Saphir/Generator, Vulkan (optional mesh stage)
 opened: 2026-09-22
@@ -10,6 +10,8 @@ needs: [nvidia, quiet-machine]
 ---
 
 # Real displaced micro-geometry near the camera through task + mesh shaders
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

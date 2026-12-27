@@ -1,7 +1,7 @@
 ---
 id: imposter-far-point-lod
 title: A last level beyond the octahedral imposters — a single coloured point
-status: open
+status: parked
 priority: low
 scope: Graphics/Renderable (imposters), Scenes (vegetation)
 opened: 2026-09-25
@@ -10,6 +10,8 @@ needs: [quiet-machine]
 ---
 
 # A last level beyond the octahedral imposters — a single coloured point
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

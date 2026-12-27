@@ -1,7 +1,7 @@
 ---
 id: scene-animation-sequencer
 title: Scene animation sequencer — entities on a timeline, values on channels
-status: open
+status: parked
 priority: low
 scope: Animations
 opened: unknown
@@ -9,6 +9,8 @@ tags: [animation, scene, tooling]
 ---
 
 # Scene animation sequencer — entities on a timeline, values on channels
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

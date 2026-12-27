@@ -2,10 +2,10 @@
 id: multi-layer-splat-material
 title: Multi-layer splat material — blend N texture sets under a mask, on large surfaces only
 status: open
-priority: medium
+priority: high
 scope: Graphics/Material
 opened: 2026-09-13
-tags: [materials, terrain, saphir, shaders]
+tags: [materials, terrain, saphir, shaders, owner-top-10]
 ---
 
 # Multi-layer splat material — blend N texture sets under a mask, on large surfaces only

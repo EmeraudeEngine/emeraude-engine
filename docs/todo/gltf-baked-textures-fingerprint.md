@@ -1,7 +1,7 @@
 ---
 id: gltf-baked-textures-fingerprint
 title: A baked glTF's textures checked against their sources at load
-status: open
+status: parked
 priority: unranked
 scope: tools/gltf-bake-textures.py, Scenes/Loaders/GLTFLoader, tools/texture-bake
 opened: 2026-10-22
@@ -9,6 +9,8 @@ tags: [textures, gltf, bake]
 ---
 
 # A baked glTF's textures checked against their sources at load
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

@@ -1,7 +1,7 @@
 ---
 id: sun-procedural-photosphere
 title: The sun's disc — a procedural photosphere (granulation, sunspots) over the limb darkening
-status: open
+status: parked
 priority: unranked
 scope: Graphics/Material (SkyAtmosphereResource, the star's disc)
 opened: 2026-10-25
@@ -9,6 +9,8 @@ tags: [sky, sun, design]
 ---
 
 # The sun's disc — a procedural photosphere
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

@@ -1,7 +1,7 @@
 ---
 id: kimodo-text-to-motion-integration
 title: Generate character animation from a text prompt (Kimodo, runtime from pre-computed embeddings)
-status: blocked
+status: parked
 priority: low
 scope: Animations
 opened: 2026-08-31
@@ -10,6 +10,8 @@ tags: [animation, ai, tooling]
 ---
 
 # Generate character animation from a text prompt (Kimodo, runtime from pre-computed embeddings)
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

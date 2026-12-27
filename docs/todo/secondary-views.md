@@ -1,7 +1,7 @@
 ---
 id: secondary-views
 title: Secondary views — a second rendered output (another window, a panorama, a VR eye) beside the main view
-status: open
+status: parked
 priority: unranked
 scope: Graphics/Renderer (a frame stage), Graphics/RenderTarget, Scenes/Scene (render lists, motion-vector header), Graphics/Types (RenderTargetType)
 opened: 2026-11-14
@@ -9,6 +9,8 @@ tags: [feature, render-target, architecture, owner-decision]
 ---
 
 # Secondary views — a second rendered output beside the main view
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

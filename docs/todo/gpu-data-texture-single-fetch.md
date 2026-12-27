@@ -1,7 +1,7 @@
 ---
 id: gpu-data-texture-single-fetch
 title: One fetch for a GPU data texture read by several components
-status: open
+status: parked
 priority: unranked
 scope: Graphics/Material/StandardResource
 opened: 2026-10-22
@@ -9,6 +9,8 @@ tags: [textures, performance]
 ---
 
 # One fetch for a GPU data texture read by several components
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

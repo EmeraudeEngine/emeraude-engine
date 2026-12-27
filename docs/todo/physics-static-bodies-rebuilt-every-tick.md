@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Scenes/Scene.physics.cpp (resolveCollisions), Scenes/Scene.cpp (processLogics), Physics/TriangleMeshCollisionModel
 opened: 2026-10-29
-tags: [physics, performance, scale, measured]
+tags: [physics, performance, scale, measured, owner-top-10]
 needs: [linux, quiet-machine]
 ---
 

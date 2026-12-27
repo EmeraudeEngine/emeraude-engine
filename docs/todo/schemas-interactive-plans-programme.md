@@ -1,7 +1,7 @@
 ---
 id: schemas-interactive-plans-programme
 title: Interactive plans for a human — the engine's programme
-status: open
+status: parked
 priority: unranked
 scope: docs/schemas
 opened: 2026-11-29
@@ -9,6 +9,8 @@ tags: [docs, schemas]
 ---
 
 # Interactive plans for a human — the engine's programme
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

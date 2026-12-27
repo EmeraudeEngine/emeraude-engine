@@ -1,7 +1,7 @@
 ---
 id: vulkan-sync2-dynamic-rendering
 title: Implement VK_KHR_synchronization2 and VK_KHR_dynamic_rendering
-status: open
+status: parked
 priority: low
 scope: Vulkan
 opened: unknown
@@ -10,6 +10,8 @@ needs: [quiet-machine]
 ---
 
 # Implement VK_KHR_synchronization2 and VK_KHR_dynamic_rendering
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

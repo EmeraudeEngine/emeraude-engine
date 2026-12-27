@@ -1,7 +1,7 @@
 ---
 id: geometric-silhouette-outlines
 title: Geometric silhouette outlines from VertexFactory::Silhouette, for debug and wireframe tools (B.1)
-status: open
+status: parked
 priority: medium
 scope: Graphics (segment drawing: the Path ribbon), Scenes (editor / debug tools), emeraude-base VertexFactory::Silhouette
 opened: 2026-10-13
@@ -9,6 +9,8 @@ tags: [graphics, lines, outline, debug, editor, owner-request]
 ---
 
 # Geometric silhouette outlines from VertexFactory::Silhouette, for debug and wireframe tools (B.1)
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

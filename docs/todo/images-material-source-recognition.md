@@ -1,7 +1,7 @@
 ---
 id: images-material-source-recognition
 title: Recognise a conventionally named Images file as a material source (T13)
-status: open
+status: parked
 priority: unranked
 scope: Resources (Images store), Graphics/Material, tools/texture-bake
 opened: 2026-10-22
@@ -9,6 +9,8 @@ tags: [textures, naming]
 ---
 
 # Recognise a conventionally named Images file as a material source (T13)
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

@@ -1,7 +1,7 @@
 ---
 id: root-motion-mode
 title: Root-motion mode for skeletal animation
-status: open
+status: parked
 priority: medium
 scope: Animations
 opened: unknown
@@ -9,6 +9,8 @@ tags: [animation, humanoid]
 ---
 
 # Root-motion mode for skeletal animation
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

@@ -1,7 +1,7 @@
 ---
 id: compute-shaders-blur-ssao
 title: Move blur and SSAO to compute shaders
-status: open
+status: parked
 priority: medium
 scope: Graphics/PostProcessing
 opened: unknown
@@ -10,6 +10,8 @@ needs: [quiet-machine]
 ---
 
 # Move blur and SSAO to compute shaders
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

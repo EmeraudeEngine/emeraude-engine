@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Scenes/Scene.rendering, Graphics/MDI
 opened: 2026-09-25
-tags: [performance, mdi, vegetation, measured]
+tags: [performance, mdi, vegetation, measured, owner-top-10]
 needs: [quiet-machine]
 ---
 

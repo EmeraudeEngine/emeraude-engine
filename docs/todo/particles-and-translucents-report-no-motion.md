@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Scenes/Component/ParticlesEmitter, Graphics/RenderableInstance/Multiple, Saphir/Generator/SceneRendering
 opened: 2026-09-26
-tags: [taa, temporal, velocity, particles, translucency]
+tags: [taa, temporal, velocity, particles, translucency, owner-top-10]
 ---
 
 # Particles and translucent surfaces give the temporal passes no correct motion

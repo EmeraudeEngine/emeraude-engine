@@ -1,7 +1,7 @@
 ---
 id: list-entities-positions
 title: Give entity positions in SceneManager listEntities()
-status: open
+status: parked
 priority: low
 scope: Scenes/Manager.console.cpp
 opened: 2026-09-27
@@ -9,6 +9,8 @@ tags: [console, mcp]
 ---
 
 # Give entity positions in SceneManager listEntities()
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

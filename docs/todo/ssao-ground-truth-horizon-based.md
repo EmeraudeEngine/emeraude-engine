@@ -1,7 +1,7 @@
 ---
 id: ssao-ground-truth-horizon-based
 title: Replace the hemisphere SSAO with a horizon-based ground-truth AO (GTAO), view-robust at grazing angles
-status: open
+status: parked
 priority: unranked
 scope: Graphics/Effects/Lighting/SSAO
 opened: 2026-10-27
@@ -9,6 +9,8 @@ tags: [ssao, gtao, screen-space, ambient-occlusion]
 ---
 
 # Replace the hemisphere SSAO with a horizon-based ground-truth AO (GTAO), view-robust at grazing angles
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

@@ -1,7 +1,7 @@
 ---
 id: jungle-ruins-ground-cdlod
 title: JungleRuins' ground drawn by the engine's CDLOD terrain instead of the raw USD mesh
-status: open
+status: parked
 priority: low
 scope: src/Scenes/Loaders/USDLoader, Graphics/Renderable/TerrainResource
 opened: 2026-10-04
@@ -9,6 +9,8 @@ tags: [terrain, usd, cdlod]
 ---
 
 # JungleRuins' ground drawn by the engine's CDLOD terrain
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

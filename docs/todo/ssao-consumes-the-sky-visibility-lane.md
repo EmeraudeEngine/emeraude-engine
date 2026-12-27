@@ -1,7 +1,7 @@
 ---
 id: ssao-consumes-the-sky-visibility-lane
 title: SSAO could consume SSGI's horizon visibility instead of running its own hemisphere kernel
-status: open
+status: parked
 priority: low
 scope: Graphics (Effects/Lighting SSAO, SSGI; PostProcessStack::syncSlotPairings)
 opened: 2026-09-13
@@ -9,6 +9,8 @@ tags: [rendering, lighting, screen-space, ambient-occlusion, performance]
 ---
 
 # SSAO could consume SSGI's horizon visibility instead of running its own hemisphere kernel
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

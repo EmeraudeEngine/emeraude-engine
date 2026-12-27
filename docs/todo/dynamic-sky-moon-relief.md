@@ -1,7 +1,7 @@
 ---
 id: dynamic-sky-moon-relief
 title: Dynamic sky — the moon's relief along the terminator (a height or normal map)
-status: open
+status: parked
 priority: unranked
 scope: Graphics/Material (SkyAtmosphereResource), Graphics/Renderable (DynamicSkyResource manifest)
 opened: 2026-10-25
@@ -9,6 +9,8 @@ tags: [sky, moon, texture, design]
 ---
 
 # Dynamic sky — the moon's relief along the terminator (a height or normal map)
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

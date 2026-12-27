@@ -5,7 +5,7 @@ status: in-progress
 priority: high
 scope: Graphics/TextureCompressor, Graphics/TextureResource, Vulkan/ImageTransferOperation
 opened: 2026-09-15
-tags: [texture, foliage, measured]
+tags: [texture, foliage, measured, owner-top-10]
 ---
 
 # An alpha mask loses its COVERAGE and half its COLOUR down a box-filtered mip chain

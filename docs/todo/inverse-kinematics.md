@@ -1,7 +1,7 @@
 ---
 id: inverse-kinematics
 title: Inverse kinematics — feet on the ground, hands on the weapon, the head toward a target
-status: open
+status: parked
 priority: unranked
 scope: src/Animations (SkeletalAnimator and a new stage after the clip)
 opened: 2026-12-27
@@ -9,6 +9,8 @@ tags: [animation, humanoid, gameplay]
 ---
 
 # Inverse kinematics — feet on the ground, hands on the weapon, the head toward a target
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

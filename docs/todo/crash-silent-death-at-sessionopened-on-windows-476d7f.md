@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Core.cpp, src/Vulkan
 opened: 2026-10-21
-tags: [crash, crash-report-auto, crash-silent-start]
+tags: [crash, crash-report-auto, crash-silent-start, owner-top-10]
 needs: [crash-reports]
 ---
 

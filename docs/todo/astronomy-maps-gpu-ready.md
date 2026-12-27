@@ -1,7 +1,7 @@
 ---
 id: astronomy-maps-gpu-ready
 title: The body maps shipped GPU-ready (BC7 + mips) with their photometry precomputed
-status: open
+status: parked
 priority: unranked
 scope: Graphics (the sky's surface lookup, MoonSurfacePhotometry), tools/texture-bake, projet-alpha.data (Astronomy maps)
 opened: 2026-10-25
@@ -9,6 +9,8 @@ tags: [sky, planets, textures, bake, design]
 ---
 
 # The body maps shipped GPU-ready, their photometry precomputed
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

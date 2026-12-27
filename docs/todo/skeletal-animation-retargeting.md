@@ -1,7 +1,7 @@
 ---
 id: skeletal-animation-retargeting
 title: Retarget an animation clip from one skeleton to another
-status: open
+status: parked
 priority: low
 scope: Animations
 opened: 2026-08-31
@@ -9,6 +9,8 @@ tags: [animation, skeleton, mocap]
 ---
 
 # Retarget an animation clip from one skeleton to another
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

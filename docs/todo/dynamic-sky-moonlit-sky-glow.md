@@ -1,7 +1,7 @@
 ---
 id: dynamic-sky-moonlit-sky-glow
 title: Dynamic sky — the atmosphere scatters the moons' light (the moonlit sky)
-status: open
+status: parked
 priority: unranked
 scope: Graphics (SkyAtmosphere sky-view pass, AtmosphereGLSL), Graphics/Material (SkyAtmosphereResource), the sky's IBL
 opened: 2026-10-25
@@ -9,6 +9,8 @@ tags: [sky, moon, night, atmosphere, ibl, photometry]
 ---
 
 # Dynamic sky — the atmosphere scatters the moons' light (the moonlit sky)
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

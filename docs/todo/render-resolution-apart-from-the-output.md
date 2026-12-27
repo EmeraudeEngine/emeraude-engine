@@ -2,10 +2,10 @@
 id: render-resolution-apart-from-the-output
 title: Render resolution apart from the output — the 3D at 1920×1080 on a 4K screen, the interface sharp
 status: open
-priority: unranked
+priority: high
 scope: src/Graphics (Renderer, PostProcessor, scene target), src/SettingKeys.hpp
 opened: 2026-12-27
-tags: [render-resolution, performance, fullscreen, upscaling, owner-request]
+tags: [render-resolution, performance, fullscreen, upscaling, owner-request, owner-top-10]
 ---
 
 # Render resolution apart from the output — the 3D at 1920×1080 on a 4K screen, the interface sharp

@@ -1,7 +1,7 @@
 ---
 id: gpu-textures-set-index
 title: An index of the GPUTextures store by set name
-status: open
+status: parked
 priority: unranked
 scope: Graphics/GPUTextureSet, Resources
 opened: 2026-10-22
@@ -9,6 +9,8 @@ tags: [textures, performance]
 ---
 
 # An index of the GPUTextures store by set name
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

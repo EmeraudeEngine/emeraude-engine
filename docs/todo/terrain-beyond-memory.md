@@ -1,7 +1,7 @@
 ---
 id: terrain-beyond-memory
 title: A terrain larger than the memory (150 km a side) — heights produced by tiles, positions that stay precise far from the origin
-status: open
+status: parked
 priority: unranked
 scope: Graphics/Renderable/TerrainResource, Graphics/Geometry/CDLODTerrainResource, Scenes (ground level, positions), Physics
 opened: 2026-12-27
@@ -9,6 +9,8 @@ tags: [terrain, streaming, precision, large-world]
 ---
 
 # A terrain larger than the memory (150 km a side) — heights produced by tiles, positions that stay precise far from the origin
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

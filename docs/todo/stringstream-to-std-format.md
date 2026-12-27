@@ -1,7 +1,7 @@
 ---
 id: stringstream-to-std-format
 title: Replace std::stringstream by std::format for simple key/name building
-status: open
+status: parked
 priority: low
 scope: cascade-wide
 opened: unknown
@@ -9,6 +9,8 @@ tags: [cpp, c++20]
 ---
 
 # Replace std::stringstream by std::format for simple key/name building
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## What remains
 

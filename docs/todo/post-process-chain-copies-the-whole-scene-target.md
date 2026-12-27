@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: Graphics/PostProcessor, Graphics/PostProcessStack, Graphics/SceneRenderTarget
 opened: 2026-12-01
-tags: [gpu-memory, post-processing, g-buffer]
+tags: [gpu-memory, post-processing, g-buffer, owner-top-10]
 ---
 
 # The post-process chain copies every attachment of the scene target — the scene is held twice in GPU memory

@@ -1,7 +1,7 @@
 ---
 id: animatable-properties-coverage
 title: Make every scene object animatable — a pass over all of them
-status: open
+status: parked
 priority: low
 scope: Animations
 opened: unknown
@@ -9,6 +9,8 @@ tags: [animation, scene]
 ---
 
 # Make every scene object animatable — a pass over all of them
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

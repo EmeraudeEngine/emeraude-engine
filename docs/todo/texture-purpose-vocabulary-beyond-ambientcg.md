@@ -1,7 +1,7 @@
 ---
 id: texture-purpose-vocabulary-beyond-ambientcg
 title: The Purpose tokens beyond ambientCG's set
-status: open
+status: parked
 priority: unranked
 scope: Graphics (base PixelFactory/TextureName), graphics § 40
 opened: 2026-10-22
@@ -9,6 +9,8 @@ tags: [textures, naming, pbr]
 ---
 
 # The Purpose tokens beyond ambientCG's set
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

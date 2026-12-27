@@ -1,7 +1,7 @@
 ---
 id: tessellation-as-the-relief-fallback
 title: Tessellation stages as the fallback of the mesh-shading relief
-status: open
+status: parked
 priority: unranked
 scope: Saphir (TesselationControlShader, TesselationEvaluationShader, Program, Generator), Vulkan/GraphicsPipeline
 opened: 2026-12-24
@@ -10,6 +10,8 @@ needs: [macos]
 ---
 
 # Tessellation stages as the fallback of the mesh-shading relief
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

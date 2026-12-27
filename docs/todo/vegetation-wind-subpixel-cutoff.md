@@ -1,7 +1,7 @@
 ---
 id: vegetation-wind-subpixel-cutoff
 title: Stop computing the vegetation wind where its motion is smaller than a pixel
-status: open
+status: parked
 priority: low
 scope: Saphir/AbstractVertexStage (vegetation wind), Scenes/SceneInstanceTransforms
 opened: 2026-09-25
@@ -10,6 +10,8 @@ needs: [quiet-machine]
 ---
 
 # Stop computing the vegetation wind where its motion is smaller than a pixel
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

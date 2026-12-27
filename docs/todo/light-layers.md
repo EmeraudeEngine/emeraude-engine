@@ -1,7 +1,7 @@
 ---
 id: light-layers
 title: Light layers — decide which lights light which surfaces (a mask on the lights and on the instances)
-status: open
+status: parked
 priority: unranked
 scope: Scenes (LightSet, AbstractLightEmitter, renderLightedSelection), Graphics (RenderableInstance, DeferredLightResolve, G-buffer, RT lanes)
 opened: 2026-11-01
@@ -9,6 +9,8 @@ tags: [lighting, design, deferred, ray-tracing]
 ---
 
 # Light layers — decide which lights light which surfaces
+
+**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
 
 ## Why
 

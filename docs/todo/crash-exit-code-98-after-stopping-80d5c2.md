@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Core.cpp, src/Vulkan/Device.cpp
 opened: 2026-10-21
-tags: [crash, crash-report-auto, crash-device-lost]
+tags: [crash, crash-report-auto, crash-device-lost, owner-top-10]
 needs: [crash-reports]
 ---
 
