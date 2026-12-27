@@ -1080,6 +1080,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Tex", .texture = m_combineSource});
 		contribution.needsMaterialProperties = true;
 		contribution.needsAlbedo = true;
+		contribution.appliesToSurface = true;
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, 0.0F, 0.0F, 0.0F});
 
 		/* The traced signal is DEMODULATED irradiance: the receiver DIFFUSE albedo — albedo

@@ -2004,6 +2004,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		contribution.needsDepth = true;
 		contribution.needsNormals = true;
 		contribution.needsMaterialProperties = true;
+		contribution.appliesToSurface = true;
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, coneWidthScale, pyramidLodOffset, pyramidMaxLod});
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_coneBlendStart, m_coneBlendFull, m_media != nullptr ? 1.0F : 0.0F, 0.0F});
 

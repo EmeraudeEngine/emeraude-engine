@@ -163,6 +163,15 @@ namespace EmEn::Saphir
 			return false;
 		}
 
+		/* An instanced sprite carries a position and a scaling, never a matrix: its model matrix is computed in the shader
+		 * (prepareSpriteModelMatrix()). Accepted here, the attribute only failed later, at the creation of the pipeline. */
+		if ( this->isBillBoardingEnabled() && declaration.isModelMatrixAttribute() )
+		{
+			TraceError{ClassId} << "The instance buffer of a sprite holds no matrix: '" << declaration.name() << "' cannot be read !";
+
+			return false;
+		}
+
 		/* Silent de-duplication: the attribute name/location/type are all derived
 		 * from the VertexAttributeType, so a re-declaration is byte-identical and
 		 * safely ignored. Composable generators declare what they consume without
@@ -769,31 +778,14 @@ namespace EmEn::Saphir
 			code << ShaderVariable::PositionWorldSpace << " = ";
 		}
 
-		if ( this->isInstancingEnabled() )
+		std::string modelMatrix;
+
+		if ( !this->resolveWorldModelMatrix(modelMatrix) )
 		{
-			if ( !this->declare(InputAttribute{VertexAttributeType::ModelMatrixR0}) )
-			{
-				return false;
-			}
-
-			const auto * const posExpr = this->vertexPositionExpression();
-
-			code << Attribute::ModelMatrix << " * vec4(" << posExpr << ", 1.0);" "\n";
+			return false;
 		}
-		else if ( this->isInstanceTransformsEnabled() && !this->isCubemapModeEnabled() && !this->isCSMModeEnabled() )
-		{
-			this->prepareInstanceModelMatrix();
 
-			const auto * const posExpr = this->vertexPositionExpression();
-
-			code << ShaderVariable::InstanceModelMatrix << " * vec4(" << posExpr << ", 1.0);" "\n";
-		}
-		else
-		{
-			const auto * const posExpr = this->vertexPositionExpression();
-
-			code << MatrixPC(PushConstant::Component::ModelMatrix) << " * vec4(" << posExpr << ", 1.0);" "\n";
-		}
+		code << modelMatrix << " * vec4(" << this->vertexPositionExpression() << ", 1.0);" "\n";
 
 		if ( scope != VariableScope::ToNextStage )
 		{
@@ -810,10 +802,6 @@ namespace EmEn::Saphir
 	bool
 	AbstractVertexStage::synthesizeModelScale (Generator::Abstract & generator, std::string & outputInstructions) noexcept
 	{
-		/* NOTE: The four branches MIRROR synthesizeVertexPositionInWorldSpace() — same paths, same
-		 * order, same prepare*() calls. They are duplicated rather than factored because the
-		 * position path also weaves in skinning and the gl_Position variant; if a fifth model
-		 * matrix path ever appears, BOTH have to learn it. */
 		if ( !this->declare(StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector3, ShaderVariable::ModelScale, GLSL::Flat}) )
 		{
 			return false;
@@ -821,24 +809,9 @@ namespace EmEn::Saphir
 
 		std::string matrixExpression{};
 
-		if ( this->isInstancingEnabled() )
+		if ( !this->resolveWorldModelMatrix(matrixExpression) )
 		{
-			if ( !this->declare(InputAttribute{VertexAttributeType::ModelMatrixR0}) )
-			{
-				return false;
-			}
-
-			matrixExpression = Attribute::ModelMatrix;
-		}
-		else if ( this->isInstanceTransformsEnabled() && !this->isCubemapModeEnabled() && !this->isCSMModeEnabled() )
-		{
-			this->prepareInstanceModelMatrix();
-
-			matrixExpression = ShaderVariable::InstanceModelMatrix;
-		}
-		else
-		{
-			matrixExpression = MatrixPC(PushConstant::Component::ModelMatrix);
+			return false;
 		}
 
 		std::stringstream code{};
@@ -1828,7 +1801,18 @@ namespace EmEn::Saphir
 	bool
 	AbstractVertexStage::resolveWorldModelMatrix (std::string & expression) noexcept
 	{
-		if ( this->isInstancingEnabled() )
+		/* An instanced sprite computes its matrix from its position and its scaling. The one of a unique sprite is turned to the
+		 * camera by the CPU, and arrives as any other one. */
+		if ( this->isInstancingEnabled() && this->isBillBoardingEnabled() )
+		{
+			if ( !this->prepareSpriteModelMatrix() )
+			{
+				return false;
+			}
+
+			expression = ShaderVariable::SpriteModelMatrix;
+		}
+		else if ( this->isInstancingEnabled() )
 		{
 			if ( !this->declare(InputAttribute{VertexAttributeType::ModelMatrixR0}) )
 			{

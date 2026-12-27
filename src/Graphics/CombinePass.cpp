@@ -79,7 +79,7 @@ namespace EmEn::Graphics
 	namespace
 	{
 		/* Context sampler names, declared in a fixed order after the chain color. */
-		constexpr std::array< const char *, 4 > ContextSamplerNames{"emDepth", "emNormals", "emMaterialProps", "emAlbedo"};
+		constexpr std::array< const char *, 5 > ContextSamplerNames{"emDepth", "emNormals", "emMaterialProps", "emAlbedo", "emReactive"};
 
 		/* Maximum dynamics vec4 slots per contribution (mirrors CombineContribution::dynamics). */
 		constexpr uint32_t DynamicsSlots{2};
@@ -139,21 +139,8 @@ namespace EmEn::Graphics
 	/* ---- Shader generation ---- */
 
 	std::string
-	CombinePass::buildFragmentShaderSource (const std::vector< GroupEntry > & contributions) noexcept
+	CombinePass::buildFragmentShaderSource (const std::vector< GroupEntry > & contributions, const ContextNeeds & needs) noexcept
 	{
-		bool needsDepth = false;
-		bool needsNormals = false;
-		bool needsMaterialProperties = false;
-		bool needsAlbedo = false;
-
-		for ( const auto & contribution : contributions )
-		{
-			needsDepth |= contribution.needsDepth;
-			needsNormals |= contribution.needsNormals;
-			needsMaterialProperties |= contribution.needsMaterialProperties;
-			needsAlbedo |= contribution.needsAlbedo;
-		}
-
 		std::stringstream source;
 
 		source <<
@@ -164,11 +151,9 @@ namespace EmEn::Graphics
 
 		uint32_t binding = 1;
 
-		const std::array< bool, 4 > contextNeeds{needsDepth, needsNormals, needsMaterialProperties, needsAlbedo};
-
 		for ( size_t index = 0; index < ContextSamplerNames.size(); ++index )
 		{
-			if ( contextNeeds[index] )
+			if ( needs[index] )
 			{
 				source << "layout(set = 0, binding = " << binding++ << ") uniform sampler2D " << ContextSamplerNames[index] << ";\n";
 			}
@@ -208,9 +193,36 @@ namespace EmEn::Graphics
 			"{\n"
 			"\tvec4 em_Color = texture(emChainColor, vUV);\n\n";
 
+		/* A smoke is drawn before this pass, over the surface the snippets shade: that surface's light passes through it as far as
+		 * it is transparent, as if the smoke had been drawn last. */
+		const bool hidesSurfaces = needs[ReactiveNeed];
+
+		if ( hidesSurfaces )
+		{
+			source <<
+				"\tfloat em_Covered = texture(emReactive, vUV).g;\n"
+				"\tvec3 em_Before;\n\n";
+		}
+
 		for ( const auto & contribution : contributions )
 		{
-			source << "\t/* --- " << contribution.prefix << " --- */\n" << contribution.code << '\n';
+			const bool isHidden = hidesSurfaces && contribution.appliesToSurface;
+
+			source << "\t/* --- " << contribution.prefix << " --- */\n";
+
+			if ( isHidden )
+			{
+				source << "\tem_Before = em_Color.rgb;\n";
+			}
+
+			source << contribution.code;
+
+			if ( isHidden )
+			{
+				source << "\tem_Color.rgb = mix(em_Color.rgb, em_Before, em_Covered);\n";
+			}
+
+			source << '\n';
 		}
 
 		source <<
@@ -220,10 +232,31 @@ namespace EmEn::Graphics
 		return source.str();
 	}
 
-	const ExactKey &
-	CombinePass::buildLookupKey (const std::vector< GroupEntry > & contributions) noexcept
+	CombinePass::ContextNeeds
+	CombinePass::contextNeeds (const std::vector< GroupEntry > & contributions, const FrameContext & context) noexcept
 	{
-		m_lookupKey.reset(ClassId).add(contributions.size());
+		ContextNeeds needs{};
+
+		for ( const auto & contribution : contributions )
+		{
+			needs[0] = needs[0] || contribution.needsDepth;
+			needs[1] = needs[1] || contribution.needsNormals;
+			needs[2] = needs[2] || contribution.needsMaterialProperties;
+			needs[3] = needs[3] || contribution.needsAlbedo;
+			/* The scene target holds the mask with the velocity only: without it, no smoke says what it covers. */
+			needs[ReactiveNeed] = needs[ReactiveNeed] || (contribution.appliesToSurface && context.reactive != nullptr);
+		}
+
+		return needs;
+	}
+
+	const ExactKey &
+	CombinePass::buildLookupKey (const std::vector< GroupEntry > & contributions, const ContextNeeds & needs) noexcept
+	{
+		/* NOTE: A bool of its own: libc++ answers a proxy for the bit of a constant bitset. */
+		const bool readsReactive = needs[ReactiveNeed];
+
+		m_lookupKey.reset(ClassId).add(contributions.size()).add(readsReactive);
 
 		for ( const auto & contribution : contributions )
 		{
@@ -235,7 +268,7 @@ namespace EmEn::Graphics
 				m_lookupKey.add(std::string_view{sampler.nameSuffix});
 			}
 
-			m_lookupKey.add(contribution.needsDepth).add(contribution.needsNormals).add(contribution.needsMaterialProperties).add(contribution.needsAlbedo);
+			m_lookupKey.add(contribution.needsDepth).add(contribution.needsNormals).add(contribution.needsMaterialProperties).add(contribution.needsAlbedo).add(contribution.appliesToSurface);
 			m_lookupKey.add(std::string_view{contribution.code});
 		}
 
@@ -245,7 +278,7 @@ namespace EmEn::Graphics
 	/* ---- Variant management ---- */
 
 	CombinePass::Variant *
-	CombinePass::getOrCreateVariant (const ExactKey & key, const std::vector< GroupEntry > & contributions) noexcept
+	CombinePass::getOrCreateVariant (const ExactKey & key, const std::vector< GroupEntry > & contributions, const ContextNeeds & needs) noexcept
 	{
 		const auto existing = m_variants.find(key);
 
@@ -258,31 +291,17 @@ namespace EmEn::Graphics
 		auto & variant = m_variants[key];
 
 		/* Sampler count: chain color + required context samplers + per-effect samplers. */
-		uint32_t samplerCount = 1;
+		auto samplerCount = 1U + static_cast< uint32_t >(needs.count());
 
+		for ( const auto & contribution : contributions )
 		{
-			bool needsDepth = false;
-			bool needsNormals = false;
-			bool needsMaterialProperties = false;
-			bool needsAlbedo = false;
-
-			for ( const auto & contribution : contributions )
-			{
-				needsDepth |= contribution.needsDepth;
-				needsNormals |= contribution.needsNormals;
-				needsMaterialProperties |= contribution.needsMaterialProperties;
-				needsAlbedo |= contribution.needsAlbedo;
-
-				samplerCount += static_cast< uint32_t >(contribution.samplers.size());
-			}
-
-			samplerCount += static_cast< uint32_t >(needsDepth) + static_cast< uint32_t >(needsNormals) + static_cast< uint32_t >(needsMaterialProperties) + static_cast< uint32_t >(needsAlbedo);
+			samplerCount += static_cast< uint32_t >(contribution.samplers.size());
 		}
 
 		variant.samplerCount = samplerCount;
 
 		/* Shader module: a debug name from the prefixes (ShaderManager compiles source code without any cache). */
-		const auto source = buildFragmentShaderSource(contributions);
+		const auto source = buildFragmentShaderSource(contributions, needs);
 
 		std::stringstream shaderName;
 		shaderName << "CombineFS";
@@ -381,7 +400,8 @@ namespace EmEn::Graphics
 			return inputColor;
 		}
 
-		auto * variant = this->getOrCreateVariant(this->buildLookupKey(contributions), contributions);
+		const auto needs = contextNeeds(contributions, context);
+		auto * variant = this->getOrCreateVariant(this->buildLookupKey(contributions, needs), contributions, needs);
 
 		if ( variant == nullptr )
 		{
@@ -398,25 +418,11 @@ namespace EmEn::Graphics
 		static_cast< void >(descriptorSet.writeCombinedImageSampler(binding++, inputColor));
 
 		{
-			bool needsDepth = false;
-			bool needsNormals = false;
-			bool needsMaterialProperties = false;
-			bool needsAlbedo = false;
-
-			for ( const auto & contribution : contributions )
-			{
-				needsDepth |= contribution.needsDepth;
-				needsNormals |= contribution.needsNormals;
-				needsMaterialProperties |= contribution.needsMaterialProperties;
-				needsAlbedo |= contribution.needsAlbedo;
-			}
-
-			const std::array< const TextureInterface *, 4 > contextTextures{context.depth, context.normals, context.materialProperties, context.albedo};
-			const std::array< bool, 4 > contextNeeds{needsDepth, needsNormals, needsMaterialProperties, needsAlbedo};
+			const std::array< const TextureInterface *, 5 > contextTextures{context.depth, context.normals, context.materialProperties, context.albedo, context.reactive};
 
 			for ( size_t index = 0; index < contextTextures.size(); ++index )
 			{
-				if ( !contextNeeds[index] )
+				if ( !needs[index] )
 				{
 					continue;
 				}

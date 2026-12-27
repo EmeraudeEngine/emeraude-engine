@@ -581,6 +581,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		contribution.prefix = "rtao";
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Tex", .texture = &m_blurVTarget});
 		contribution.needsMaterialProperties = true;
+		contribution.appliesToSurface = true;
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, 0.0F, 0.0F, 0.0F});
 
 		/* Same math as the retired RTAO_Apply_FS pass: user intensity (clamped mix, an

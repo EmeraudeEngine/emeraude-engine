@@ -28,7 +28,8 @@
 	animation time in the published state, then the static entities at rest and the explosions, on 2026-12-25; the shaders
 	of the flames and explosions built in the background, then the draw table, then the sparks, then the lit smoke, then the
 	shadow of the smoke, on 2026-12-26; the flames and the explosions in the reflections, then
-	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, on 2026-12-27 (uncommitted when written).
+	the media laid by the fog, the films of the explosions, then the sun in the deferred lights, then what blended sprites cover, on 2026-12-27
+	(uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/frame-path.md).
 -->
@@ -336,7 +337,7 @@
 		<p class="muted">One frame, from the scene graph to the presented pixel: who prepares it, which passes draw it,
 			which images it goes through, where it waits. Two threads make it — the logic thread publishes a state, the
 			rendering thread draws the last one published. Pick anything: its details open beside it. Written from the
-			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights on 2026-12-27; references are symbols, search them.</p>
+			code on 2026-11-29, open points and the frames-in-flight rewrites updated on 2026-12-15, multi-draw indirect on 2026-12-16, the frame rate limiter's absolute deadline on 2026-12-20, the gate during a pause on 2026-12-22, the passes of the final effects on 2026-12-23, the edited material files and the live switch of the shadow maps on 2026-12-24, the perceptual quality factor, the flames, the animation time in the published state, the static entities at rest and the explosions on 2026-12-25, the shaders built in the background, the draw table, the sparks, the lit smoke on 2026-12-26, the shadow of the smoke, the flames and the explosions in the reflections, the media laid by the fog, the films of the explosions, the sun in the deferred lights, what blended sprites cover on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -461,7 +462,7 @@ const STAGES = {
 		facts: ["Without it each of these lights redraws every batch it reaches: a sunlit opaque object was drawn twice.", "Lights out of the frustum or too far are classified once here, and skipped by every later pass of the frame.", "The sun's shadow is looked for four steps of the depth buffer nearer to the viewer: far away, a position rebuilt from the depth is only known within metres."],
 		code: [["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::prepare()"], ["src/Graphics/DeferredLightResolve.cpp", "DeferredLightResolve::record()"], ["src/Graphics/DeferredLightResolve.directional.cpp", "DeferredLightResolve::recordDirectionalLights()"]] },
 	translucent: { l: "Translucent pass", sub: "back to front", phase: "scene", gpu: true, direct: "same", writes: ["color", "reactive"],
-		s: "The blended objects, in the same pass, sorted from the farthest. Last, the regions whose temporal history is invalid this frame are marked in the reactive mask.",
+		s: "The blended objects, in the same pass, sorted from the farthest. A smoke or a flame made of sprites is no surface: the G-buffer keeps what stands behind, and the mask learns how much of the pixel is covered. Last, the regions whose temporal history is invalid this frame are marked in the reactive mask.",
 		facts: [],
 		code: [["src/Scenes/Scene.rendering.cpp", "Scene::renderTranslucent()"], ["src/Graphics/Renderer.cpp", "Renderer::markInvalidTemporalHistory()"]] },
 	probes: { l: "Radiance cache", sub: "irradiance probes", phase: "scene", gpu: true, when: "The ray-tracing service runs and the scene holds a probe volume.", direct: "none", plan: "The lighting family and its two lanes",
@@ -491,7 +492,7 @@ const STAGES = {
 		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::recordBlit()"]] },
 	lighting: { l: "Lighting family", sub: "slots 1 – 4", phase: "chain", gpu: true, when: "The lighting lane is not None and the slot is enabled.", direct: "none", plan: "The lighting family and its two lanes", reads: ["ppGrab"], writes: ["chainTargets"],
 		s: "Contact shadows, indirect diffuse, reflections, ambient occlusion — in that order. Each slot has a screen-space occupant and a ray-traced one; the lane selects which runs. Neighbouring results are denoised together and combined into the colour in one pass.",
-		facts: ["On an uncut frame the indirect diffuse runs here, after the glass was drawn.", "When a flame or an explosion burns, the reflections ask the effect which draws it for what their rays cross: it is marched, blurred by the surface and added last, in the combine. The ones behind the camera are seen too."],
+		facts: ["On an uncut frame the indirect diffuse runs here, after the glass was drawn.", "When a flame or an explosion burns, the reflections ask the effect which draws it for what their rays cross: it is marched, blurred by the surface and added last, in the combine. The ones behind the camera are seen too.", "A smoke made of sprites was drawn before: what this group adds to the surface behind it is hidden as much as the smoke covers the pixel."],
 		code: [["src/Graphics/EffectSlot.hpp", "EffectSlot"], ["src/Graphics/CombinePass.hpp", "CombinePass"], ["src/Graphics/Effects/Atmosphere/VolumetricMedia.cpp", "VolumetricMedia::recordReflectedMedia()"]] },
 	atmos: { l: "Air, clouds, water", sub: "slots 5 – 10", phase: "chain", gpu: true, when: "The scene asks for it: a physical sky, clouds, flames, explosions, fog, declared water, a custom effect.", direct: "none", reads: ["ppGrab", "chainTargets", "filmAtlas"], writes: ["chainTargets"],
 		s: "What stands between the camera and the surfaces: aerial perspective, volumetric clouds, flames and explosions, volumetric light, fog, the water volume of an underwater view, then the application's custom effects.",
@@ -561,13 +562,13 @@ const IMAGES = {
 	velocity: { l: "Velocity", group: "target", format: "R16G16_SFLOAT", bpp: 4, scale: 1, count: 1, spine: true,
 		when: "A temporal effect is in the stack (anti-aliasing, traced indirect light, motion blur).",
 		s: "Screen-space motion of each pixel since the previous frame.", code: [["src/Graphics/Renderer.cpp", "Renderer::recreateSceneTarget()"]] },
-	reactive: { l: "Reactive mask", group: "target", format: "R8_UNORM", bpp: 1, scale: 1, count: 1, spine: true,
+	reactive: { l: "Reactive mask", group: "target", format: "R8G8_UNORM", bpp: 2, scale: 1, count: 1, spine: true,
 		when: "With the velocity.",
-		s: "How far the temporal passes must distrust their history at a pixel. The layout a future upscaler expects.", code: [["src/Graphics/Renderer.cpp", "Renderer::markInvalidTemporalHistory()"]] },
+		s: "How far the temporal passes must distrust their history at a pixel, and how much of it blended sprites cover: the indirect light, the occlusion and the reflections of the surface behind are hidden as much.", code: [["src/Graphics/Renderer.cpp", "Renderer::markInvalidTemporalHistory()"]] },
 	depth: { l: "Depth", group: "target", format: "D32_SFLOAT", bpp: 4, scale: 1, count: 1, spine: true,
 		when: "Always. The swap-chain's depth format: 32 bits, no stencil, by default.",
 		s: "The scene's depth. One sample: the internal target is never multisampled.", code: [["src/Graphics/SceneRenderTarget.cpp", "SceneRenderTarget"]] },
-	ppGrab: { l: "The chain's copy", group: "copy", format: "the scene target's, attachment by attachment", bpp: 33, scale: 1, count: 1, spine: true,
+	ppGrab: { l: "The chain's copy", group: "copy", format: "the scene target's, attachment by attachment", bpp: 34, scale: 1, count: 1, spine: true,
 		when: "Whenever the chain runs.",
 		s: "A second copy of the colour and of every G-buffer attachment present, owned by the post-processor: what every effect samples.", code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::recordBlit()"]] },
 	matGrab: { l: "Material grab", group: "copy", format: "the scene colour's + depth", bpp: 8, scale: 1, count: 1, mips: true, extra: 4, spine: false,
@@ -735,7 +736,7 @@ const PLAN_PAGES = { "The lighting family and its two lanes": "lighting-lanes.ht
  * | found (seen while reading the code for this page; NOT yet confirmed as a defect) | doc (a document that
  * disagrees with the code). */
 const NOTES = [
-	["limit", "The scene is held twice", "Every attachment of the internal target is copied for the chain: with a full G-buffer that is 33 bytes per pixel, twice, before any effect allocates its own images. The copy is what lets an effect sample the scene while another pass writes it. Item `post-process-chain-copies-the-whole-scene-target` (2026-12-01)."],
+	["limit", "The scene is held twice", "Every attachment of the internal target is copied for the chain: with a full G-buffer that is 34 bytes per pixel, twice, before any effect allocates its own images. The copy is what lets an effect sample the scene while another pass writes it. Item `post-process-chain-copies-the-whole-scene-target` (2026-12-01)."],
 	["limit", "Asking for one attachment forces the ones before it", "The order is fixed (colour, normals, material properties, albedo, velocity): a stack that only needs the velocity allocates all five. And the need is the union of every occupant FILED in the stack, enabled or not: disabling an effect frees nothing."],
 	["limit", "No resolution scale", "The internal target, the chain and the swap-chain all have the window's size. Some effects work at half resolution on their own; nothing renders the scene below the display size."],
 	["limit", "No HDR display output", "The chain ends in 8 bits, in display colours. The swap-chain is 8-bit BGRA."],

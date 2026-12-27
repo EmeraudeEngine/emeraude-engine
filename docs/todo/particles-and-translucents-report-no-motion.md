@@ -23,6 +23,10 @@ kinds of content write a wrong one:
 
 - **Particles report zero object motion**: `ParticlesEmitter.hpp`, the `ParticlesEmitter` constructor (its `RenderableInstance::Multiple` is built through the instance-count constructor, which passes the flags `0` — `None`), and sprites are excluded from the motion
   history (`RenderableInstance/Multiple.cpp`, the instance-locations `Multiple::Multiple()` constructor: `EnableInstanceMotionHistory && !isSprite()`). A moving particle is reprojected as if it stood still.
+  Since 2026-12-27 a BLENDED sprite which writes no depth (a smoke) is out of this item: it leaves the velocity of what stands behind it,
+  tells how much of the pixel it covers, and the TAA clips and tags its history there (graphics doc 57). What is left of the particles:
+  a sprite which ADDS its light (a flame, a spark) covers nothing and tags nothing, its light lingers in the history; and one which writes
+  its depth (a cutout) still reports no motion.
 - **Translucent surfaces overwrite the velocity and depth of what is behind them** (G-buffer blending off,
   `Saphir/Generator/SceneRendering.cpp` `SceneRendering::onGraphicsPipelineConfiguration()`, the G-buffer blend
   states: a translucent material's G-buffer attachments get `blendEnable = VK_FALSE`). The opaque surface seen through them loses its own motion
@@ -36,7 +40,8 @@ What each kind of content tells the TAA today (read in the code, 2026-12-27, not
 | Fire, smoke, explosions (`VolumetricMedia`) | no | yes, the media's own channel (`flameResponse()`) |
 | Clouds (`VolumetricMedia` too) | none: reprojected with the sky or the surface behind | **no**, the channel is 0 without a flame |
 | A file material that reads the time | the surface's | yes, 0.49 by default |
-| Sprites, particles, `StandardResource` blended | zero, or the surface's | **no** |
+| Sprites and particles blended without a depth of their own (a smoke) | no (leave the G-buffer alone) | yes since 2026-12-27, the green of the reactive mask (graphics doc 57): the history is clipped, not dropped |
+| Sprites which add their light, sprites which write their depth, `StandardResource` blended | zero, or the surface's | **no** |
 | The sun's rays (`VolumetricLight`, `VolumetricScattering`), before the TAA in the chain | none: reprojected with the surface behind | **no** |
 
 The history is rejected by DEPTH, which none of the rows marked "no" changes: their old light fades at the accumulation rate.
@@ -63,7 +68,7 @@ Engine 5 (Responsive AA on a translucent material) and FSR 2 (reactive mask) do 
      lowers the history weight where they are drawn (FSR 2's reactive mask);
    - ⚠️ BOTH MECHANISMS EXIST SINCE 2026-09-28 (the beams needed them): `Material::Interface::writesGeometryBuffer()`
      (false = the G-buffer, velocity included, is masked — the surface behind keeps its own) and the REACTIVE MASK
-     (`Material::Interface::reactiveMaskExpression()`, `R8_UNORM` attachment, read by the TAA; `docs/subsystems/graphics/33-beams-lasers-and-electric-arcs.md`). What
+     (`Material::Interface::reactiveMaskExpression()`, `R8G8_UNORM` attachment since 2026-12-27, green = the share a blended sprite covers, read by the TAA; `docs/subsystems/graphics/33-beams-lasers-and-electric-arcs.md`). What
      is left for this item is to decide WHICH particles / translucents use them (StandardResource has neither yet),
      and to measure;
    - the clouds: they stand at a few tens of metres and move with the sky's motion vector, wrong as soon as the camera

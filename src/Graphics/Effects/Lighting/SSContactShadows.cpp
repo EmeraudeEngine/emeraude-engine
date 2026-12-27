@@ -496,6 +496,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		contribution.prefix = "sscs";
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Tex", .texture = &m_blurVTarget});
 		contribution.needsMaterialProperties = true;
+		contribution.appliesToSurface = true;
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, 0.0F, 0.0F, 0.0F});
 
 		/* Identical to the ray-traced sibling: user intensity, then the material shadowResponse

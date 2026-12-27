@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -173,6 +174,12 @@ namespace EmEn::Graphics
 
 		private:
 
+			/** @brief The shared samplers a group reads: depth, normals, material properties, albedo, reactive mask. */
+			using ContextNeeds = std::bitset< 5 >;
+
+			/** @brief The place of the reactive mask among them: read when a snippet shades a surface that a smoke can hide. */
+			static constexpr size_t ReactiveNeed{4};
+
 			/** @brief GPU objects for one group key (every input of the generated shader). */
 			struct Variant
 			{
@@ -189,18 +196,29 @@ namespace EmEn::Graphics
 			 * map without a pipeline and returns nullptr from then on, never a half-built variant.
 			 * @param key The exact key of the group (buildLookupKey()).
 			 * @param contributions The ordered contributions (source of the generated GLSL).
+			 * @param needs The shared samplers of the group (contextNeeds()).
 			 * @return Variant * nullptr on creation failure.
 			 */
 			[[nodiscard]]
-			Variant * getOrCreateVariant (const Base::ExactKey & key, const std::vector< GroupEntry > & contributions) noexcept;
+			Variant * getOrCreateVariant (const Base::ExactKey & key, const std::vector< GroupEntry > & contributions, const ContextNeeds & needs) noexcept;
+
+			/**
+			 * @brief Returns the shared samplers a group reads this frame.
+			 * @param contributions The ordered contributions.
+			 * @param context The per-frame chain context.
+			 * @return ContextNeeds
+			 */
+			[[nodiscard]]
+			static ContextNeeds contextNeeds (const std::vector< GroupEntry > & contributions, const FrameContext & context) noexcept;
 
 			/**
 			 * @brief Builds the combine fragment shader source for a group.
 			 * @param contributions The ordered contributions.
+			 * @param needs The shared samplers of the group (contextNeeds()).
 			 * @return std::string
 			 */
 			[[nodiscard]]
-			static std::string buildFragmentShaderSource (const std::vector< GroupEntry > & contributions) noexcept;
+			static std::string buildFragmentShaderSource (const std::vector< GroupEntry > & contributions, const ContextNeeds & needs) noexcept;
 
 			/**
 			 * @brief Rebuilds m_lookupKey for a group: every input of the generated shader — the ordered prefixes, each
@@ -210,10 +228,11 @@ namespace EmEn::Graphics
 			 * only while it grows.
 			 * @pre Every contribution's prefix and every sampler's name suffix are non-null.
 			 * @param contributions The ordered contributions.
+			 * @param needs The shared samplers of the group (contextNeeds()).
 			 * @return const Base::ExactKey &
 			 */
 			[[nodiscard]]
-			const Base::ExactKey & buildLookupKey (const std::vector< GroupEntry > & contributions) noexcept;
+			const Base::ExactKey & buildLookupKey (const std::vector< GroupEntry > & contributions, const ContextNeeds & needs) noexcept;
 
 			/* Two full-res HDR targets: consecutive groups ping-pong between them. */
 			std::array< IntermediateRenderTarget, 2 > m_targets;

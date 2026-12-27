@@ -1576,9 +1576,10 @@ namespace EmEn::Graphics
 
 		/* Reactive mask for MRT: how far the temporal passes must distrust their history at a pixel (an emissive
 		 * overlay whose light the velocity cannot explain — a beam re-striking its arc). Its consumers are the
-		 * velocity's, so it lives with it. R8: the FSR 2 / DLSS layout, handed as is to a future upscaler. */
+		 * velocity's, so it lives with it. Red: the mask of FSR 2 / DLSS, for a future upscaler. Green: the share of the
+		 * pixel blended sprites cover (a smoke), which hides the surface of the G-buffer as much. */
 		const auto reactiveFormat = needsVelocity
-			? VK_FORMAT_R8_UNORM
+			? VK_FORMAT_R8G8_UNORM
 			: VK_FORMAT_UNDEFINED;
 
 		m_sceneTarget = std::make_shared< SceneRenderTarget >(

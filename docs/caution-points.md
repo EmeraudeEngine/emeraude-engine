@@ -3542,6 +3542,19 @@ removal path must too, or its instances draw with nothing.
   written first, before any return. The validation layer does not see it; counting the pixels of a colour the scene cannot hold does.
 - Graphics doc 55, § The dust, marched, and § Where they are drawn.
 
+### An instanced sprite has no model matrix, and the lines around a smoke were the right picture — fixed 2026-12-27
+
+- **Symptom 1**: a lit particle emitter draws nothing, `VUID-VkGraphicsPipelineCreateInfo-Input-07904` at locations 9 and 10. The instance buffer of a
+  sprite holds a position and a scaling; its matrix is computed by the vertex stage. A path which tests `isInstancingEnabled()` alone reads an attribute
+  nobody provides: ask `AbstractVertexStage::resolveWorldModelMatrix()`. A matrix attribute declared for a sprite is refused with a trace since.
+- **Symptom 2**: a smoke black before the sky and white before a building. It was in the G-buffer: the indirect light lit the surface BEHIND with the
+  colour of the smoke, and nothing before the sky. A blended sprite which writes no depth is no surface.
+- **Symptom 3**: dark or white lines along every silhouette seen through the smoke, with the TAA only. ⚠️ The lines were the CORRECT pixels: the depth rule
+  drops the history at the edges, so they showed the smoke of this frame; everywhere else stood the smoke of the frames before, already gone. Measuring how
+  the lines tremble led nowhere (a slower history changed nothing). What told it: `Core/Graphics/PostProcessing/TemporalAA/DebugView` 1 (where the history is
+  rejected) beside 3 (how far it is from the present). When a few pixels look wrong, ask first whether all the others are.
+- Rules, parity, known gaps: graphics doc 57.
+
 ### A surface geometry (FFT ocean, CDLOD terrain) must RETIRE its GPU objects, never free them — fixed 2026-09-30
 
 > [!CAUTION]

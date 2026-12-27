@@ -191,7 +191,7 @@ filtered) decides whether the history is still valid.
 
 The depth rule cannot see a SHADING change on unchanged geometry, and an additive overlay outside the depth buffer
 is exactly that: a beam that re-strikes its arc draws a new shape in place. The scene target carries a reactive
-mask (`R8_UNORM`, location 5, copied to the grab pass, `FrameContext::reactive`, binding 4), written by a material
+mask (red of an `R8G8_UNORM`, location 5, copied to the grab pass, `FrameContext::reactive`, binding 4), written by a material
 with `Material::Interface::reactiveMaskExpression()`. The resolve:
 
 - `blendAlpha = mix(blendAlpha, 1, reactive)`: the current frame wins where the mask is set;
@@ -211,7 +211,9 @@ ScreenSpace lane; the 2026-09-28 measurement above looked at the arc only and co
    colour is a Mitchell-Netravali blend of the 3x3, so a pixel NEXT to the beam borrows its light; read at the centre
    only, that pixel accumulated the light into an untagged history nothing ever rejected.
 2. **A reactive-tagged history is REPLACED (blendAlpha = 1), not clipped**: a pixel next to the beam's new position has
-   the beam in its 3x3 neighbourhood, the variance box spans it, and the old light survived the clip.
+   the beam in its 3x3 neighbourhood, the variance box spans it, and the old light survived the clip. Since 2026-12-27 the
+   replacement comes from the mask alone, which rule 1 reads over that same 3x3: a tagged history with no beam around it now is
+   clipped, the box holds nothing of the beam (`beams` before and after: the same pictures).
 Validated: 10 captures over a full turn of the laser (ScreenSpace lane, TAA on), no streak, no trail, 0 validation
 message.
 
@@ -246,6 +248,18 @@ included, drew a line of 1 to 3 pixels, dark or bright. Seen on macOS and Window
 Cost: `TAAEffect` 0.089 -> 0.111 ms on an RTX 3070 Ti at 1280 x 720, only while a flame burns. A flame removed at once leaves no ghost in
 the next frame. Run: `docs/rundb/2026-12-25-rtx-3070-ti-flame-lines-under-taa.md`. No line either on an Apple M6 (+0.03 ms) nor on an RTX
 3500 Ada under Windows (+0.02 ms): `docs/rundb/2026-12-25-apple-m6-flame-lines-corrected.md`, `…-rtx-3500-ada-flame-lines-corrected.md`.
+
+**A smoke of particles asks for a CLIP too, and leaves a tag (2026-12-27)**: the green of the mask says how much of the pixel the
+blended sprites cover (doc [57](../57-blended-sprites-and-the-lighting.md)). Nothing else tells the resolve that a smoke is there: it writes no
+depth and no velocity.
+- The history is tagged from 4 codes of 255 on, and clipped WHOLE from there too, whatever the share. ⚠️ Clipped by that share, a smoke which
+  grows fast ended on a hard step: the pixels it had just reached were clipped in part, those it covered the frame before in full (the tag). `city`, a
+  missile's trail; the smoke grenade seen by a still camera also trembled more (4.0 / 255 from a frame to the next behind the smoke, 1.3 since).
+- ⚠️ **The tag is what counts.** Without it, a smoke which moves on stays in the history of what it covered: the pixels whose depth
+  rejects the history anyway, the edges, show the present image, and draw dark lines through a smoke already gone. It reads as edges
+  which lag; it is the rest of the picture which does. View 1 of `Core/Graphics/PostProcessing/TemporalAA/DebugView` (red on the edges alone) told them apart.
+- A sprite which ADDS its light (`BlendingMode::Add`) covers nothing and asks nothing: its light still lingers
+  (`docs/todo/particles-and-translucents-report-no-motion.md`).
 
 **A light can raise the mask, and the mask is GRADED (owner decision, 2026-11-25)**: the caustics of a sea move over a
 still seabed with no motion vector, and the history averaged them to less than half their contrast (graphics doc 45).

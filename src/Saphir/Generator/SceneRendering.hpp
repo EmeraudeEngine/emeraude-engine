@@ -232,6 +232,26 @@ namespace EmEn::Saphir::Generator
 			bool isLightingRequested () const noexcept;
 
 			/**
+			 * @brief Returns whether the program draws something that floats before the surfaces and is none: the G-buffer keeps the surface behind it.
+			 * @note An emissive overlay (Material::Interface::writesGeometryBuffer() false, a beam), or a BLENDED sprite which writes no depth (a smoke, a flame, a spark).
+			 * What reads the G-buffer (the indirect diffuse, the reflections, the temporal passes) then shades the surface behind, and never paints
+			 * it with the colour of the smoke. Such a lit sprite keeps its own share of the indirect light (LightGenerator::keepIndirectDiffuse()).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isFloatingOverlay () const noexcept;
+
+			/**
+			 * @brief Returns whether the program tells how much of the pixel it covers (the reactive mask's green): a sprite blended by its
+			 * opacity (BlendingMode::Normal), out of its light passes.
+			 * @note The combine pass hides the light of the surface behind as much (CombinePass), and the anti-aliasing clips its history
+			 * there (Effects/Resolve/TAA.cpp): without it, it keeps the picture of before the smoke, outlined at each edge.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool writesCoverage () const noexcept;
+
+			/**
 			 * @brief Returns whether the program uses the scene InstanceTransforms SSBO set (SetType::PerSceneTransforms).
 			 * @note False for cubemap targets. For an instanced program, true only when a velocity attachment is present — in
 			 * that case the set is used solely for the {previousViewProjection,

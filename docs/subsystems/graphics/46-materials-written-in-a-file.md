@@ -462,10 +462,9 @@ mean difference out of 255:
   and the log says so.
 - A shadow map rendered once (`setShadowMapRenderedOnce()`) keeps the cutout of the frame it was rendered at: an animated cutout
   then has a still shadow, and so has an object a `displace()` moves with the time.
-- **On an instanced sprite** (particles) a file material has no valid program: its vertex stage reads a per-instance model matrix
-  a sprite's instance buffer does not hold, in the picture as in the shadow of a world-space cutout. Read from the code, not run:
-  the sprites of the stores build their own material, only application code gives one a file material. The same hole as a lit
-  particle emitter's, item [`lit-particles-pipeline`](../../todo/lit-particles-pipeline.md).
+- **On an instanced sprite** (particles) a file material works since 2026-12-27, the world position and the shadow of a world-space
+  cutout included (doc [57](57-blended-sprites-and-the-lighting.md)); the sprites of the stores still build their own material:
+  only application code gives one a file material.
 - A variant cannot make a cutout parent opaque again (no way to take a threshold away), nor blended.
 - **A blended surface costs one pass per light and per object**, as every blended material of the engine: Unreal and Unity HDRP
   light a transparent surface in one pass. **Below** them as soon as many lights reach it. It is sorted by object, not by pixel

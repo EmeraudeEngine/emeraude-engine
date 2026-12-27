@@ -14,7 +14,9 @@ tags: [compute, gpu]
 
 After the volumetric fire and explosions (`fire-and-explosion-volumes`), the particle system itself is next, in this order:
 
-1. **Better smoke.** It starts with a lit emitter that works: `lit-particles-pipeline`.
+1. **Better smoke.** A lit emitter works since 2026-12-27 (graphics doc 57). What is left is its look: each particle is lit as a flat card turned to
+   the eye, very white in the sun. Unreal lights a smoke the same on both faces (*Volumetric Non Directional*), Unity has its six-way lighting.
+   The testbed's `citadel` waits for that answer to get its smoke back (`src/Builtin/Citadel.cpp`).
 2. **Sparks**, as in welding: tested at the impact point of the testbed's laser weapon. The ones of an explosion exist (2026-12-26, graphics doc 51),
    computed from its age, without a simulation: whether the laser's impact takes the same way is to settle first.
 3. **Compute shaders** to make it fast.
@@ -38,7 +40,8 @@ quad stretched along its velocity. Below both today: the emitter is simulated on
   layout/pipeline/pool per pass, storage images written by raw `vkUpdateDescriptorSets`).
 - The compute infrastructure: `docs/subsystems/graphics/29-gpu-compute-pipeline.md`, and `src/Vulkan/AGENTS.md`.
 - Today's emitter is CPU-side: `src/Scenes/Component/ParticlesEmitter.cpp`.
-- Related: `lit-particles-pipeline` (a LIT emitter has no valid pipeline) — the GPU path must not inherit it.
+- Graphics doc 57: what a blended sprite writes and does not write. The GPU path keeps those rules, and gives the vertex stage the matrix of a
+  particle through `AbstractVertexStage::resolveWorldModelMatrix()`.
 
 ## Origin
 

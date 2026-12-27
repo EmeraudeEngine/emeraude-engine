@@ -159,6 +159,12 @@ namespace EmEn::Saphir::Generator
 				}
 			}
 
+			/* No indirect diffuse of the post-processing reaches what the G-buffer does not hold. */
+			if ( this->isFloatingOverlay() )
+			{
+				m_lightGenerator.keepIndirectDiffuse();
+			}
+
 			/* The vegetation generator bakes an occlusion in the ALPHA of the vertex color. Declared
 			 * AFTER the material so it composes with a material AO texture instead of racing it. */
 			if ( this->isRenderableInstanceAvailable() )
@@ -258,6 +264,31 @@ namespace EmEn::Saphir::Generator
 		}
 
 		return true;
+	}
+
+	bool
+	SceneRendering::isFloatingOverlay () const noexcept
+	{
+		if ( !this->materialEnabled() )
+		{
+			return false;
+		}
+
+		if ( !this->getMaterialInterface()->writesGeometryBuffer() )
+		{
+			return true;
+		}
+
+		/* A sprite which writes the depth is a surface (a figure standing in the scene): what reads the G-buffer finds the two together. */
+		return this->getRenderable()->isSprite() &&
+			this->getMaterialInterface()->blendingMode() != BlendingMode::None &&
+			this->getRenderableInstance()->isDepthWriteDisabled();
+	}
+
+	bool
+	SceneRendering::writesCoverage () const noexcept
+	{
+		return this->isFloatingOverlay() && this->getMaterialInterface()->blendingMode() == BlendingMode::Normal && !Graphics::renderPassIsLightPass(m_renderPassType);
 	}
 
 	bool
@@ -768,18 +799,20 @@ namespace EmEn::Saphir::Generator
 			fragmentShader->declare(Declaration::OutputFragment{4, Keys::GLSL::FloatVector2, Keys::ShaderVariable::OutputVelocity});
 		}
 
-		/* The reactive mask output, only for a material that writes one (Material::Interface::reactiveMaskExpression()):
-		 * every other pipeline masks the attachment (onGraphicsPipelineConfiguration()), which keeps its clear value. */
+		/* The reactive mask output: red for a material that writes one (Material::Interface::reactiveMaskExpression()), green for
+		 * a sprite that covers the surface behind it (writesCoverage()). Every other pipeline masks the attachment
+		 * (onGraphicsPipelineConfiguration()), which keeps its clear value. */
 		const auto reactiveMask = this->materialEnabled() ? this->getMaterialInterface()->reactiveMaskExpression() : std::string{};
 		/* A DIRECTIONAL light's pass writes it too, with a MAX blend: where its light moves over a still surface (the
 		 * sea's caustics, LightGenerator::SeaReactiveVariable), 0 otherwise. Every such pass declares the output — the
 		 * pipeline is configured from the pass type alone. */
 		const bool lightWritesReactive = m_hasReactiveAttachment && Graphics::renderPassIsDirectionalLightPass(m_renderPassType);
 		const bool writesReactive = m_hasReactiveAttachment && !reactiveMask.empty() && !lightWritesReactive;
+		const bool tellsCoverage = m_hasReactiveAttachment && !writesReactive && this->writesCoverage();
 
-		if ( writesReactive || lightWritesReactive )
+		if ( writesReactive || lightWritesReactive || tellsCoverage )
 		{
-			fragmentShader->declare(Declaration::OutputFragment{5, Keys::GLSL::Float, Keys::ShaderVariable::OutputReactive});
+			fragmentShader->declare(Declaration::OutputFragment{5, Keys::GLSL::FloatVector2, Keys::ShaderVariable::OutputReactive});
 		}
 
 		/* If a material is present, generate the shader code (optional). */
@@ -1172,11 +1205,15 @@ namespace EmEn::Saphir::Generator
 
 		if ( writesReactive )
 		{
-			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = clamp(" << reactiveMask << ", 0.0, 1.0);";
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(clamp(" << reactiveMask << ", 0.0, 1.0), 0.0);";
+		}
+		else if ( tellsCoverage )
+		{
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(0.0, clamp(" << ShaderVariable::OutputFragment << ".a, 0.0, 1.0));";
 		}
 		else if ( lightWritesReactive )
 		{
-			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = " << (lightingRequested && m_lightGenerator.declaresSeaReactive(*this) ? LightGenerator::SeaReactiveVariable : "0.0") << ";";
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(" << (lightingRequested && m_lightGenerator.declaresSeaReactive(*this) ? LightGenerator::SeaReactiveVariable : "0.0") << ", 0.0);";
 		}
 
 		return fragmentShader->generateSourceCode(*this);
@@ -1241,11 +1278,10 @@ namespace EmEn::Saphir::Generator
 		{
 			auto gBufferState = graphicsPipeline.colorBlendAttachments()[0];
 
-			/* An emissive overlay (Material::Interface::writesGeometryBuffer(), a beam) adds light and is no surface:
-			 * the G-buffer keeps the geometry behind it, exactly as under a light pass. */
+			/* A beam or a blended sprite is no surface: the G-buffer keeps the geometry behind it, exactly as under a light pass. */
 			const auto * material = renderable->material(this->layerIndex());
 
-			if ( Graphics::renderPassIsLightPass(m_renderPassType) || (material != nullptr && !material->writesGeometryBuffer()) )
+			if ( Graphics::renderPassIsLightPass(m_renderPassType) || this->isFloatingOverlay() )
 			{
 				gBufferState.colorWriteMask = 0;
 			}
@@ -1317,9 +1353,10 @@ namespace EmEn::Saphir::Generator
 				graphicsPipeline.appendColorBlendAttachment(gBufferState);
 			}
 
-			/* The reactive mask: REPLACED (red channel) by a material that declares one, outside a light pass; raised (MAX)
-			 * by a DIRECTIONAL light's pass, whose shader always writes it (the sea's caustics, 0 otherwise); masked for
-			 * every other pipeline, so the attachment keeps its clear value (0: trust the history). ⚠️ Independent of
+			/* The reactive mask. Red: REPLACED by a material that declares one, outside a light pass; raised (MAX) by a
+			 * DIRECTIONAL light's pass, whose shader always writes it (the sea's caustics, 0 otherwise). Green: built up by the
+			 * sprites blended over the scene (writesCoverage()). Masked for every other pipeline, so the attachment keeps its
+			 * clear value (0: trust the history, nothing is covered). ⚠️ Independent of
 			 * writesGeometryBuffer(): the beam masks the whole G-buffer and still writes this. */
 			if ( m_hasReactiveAttachment )
 			{
@@ -1335,6 +1372,7 @@ namespace EmEn::Saphir::Generator
 				const bool writesReactive = !Graphics::renderPassIsLightPass(m_renderPassType) && material != nullptr && !material->reactiveMaskExpression().empty();
 
 				const bool lightWritesReactive = Graphics::renderPassIsDirectionalLightPass(m_renderPassType);
+				const bool tellsCoverage = !writesReactive && this->writesCoverage();
 
 				if ( lightWritesReactive )
 				{
@@ -1342,8 +1380,23 @@ namespace EmEn::Saphir::Generator
 					reactiveState.colorBlendOp = VK_BLEND_OP_MAX;
 					reactiveState.alphaBlendOp = VK_BLEND_OP_MAX;
 				}
+				else if ( tellsCoverage )
+				{
+					/* The particles of a smoke add up: a + r * (1 - a), the opacity of them all, whatever their order. */
+					reactiveState.blendEnable = VK_TRUE;
+					reactiveState.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+				}
 
-				reactiveState.colorWriteMask = (writesReactive || lightWritesReactive) ? static_cast< VkColorComponentFlags >(VK_COLOR_COMPONENT_R_BIT) : 0;
+				reactiveState.colorWriteMask = 0;
+
+				if ( writesReactive || lightWritesReactive )
+				{
+					reactiveState.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+				}
+				else if ( tellsCoverage )
+				{
+					reactiveState.colorWriteMask = VK_COLOR_COMPONENT_G_BIT;
+				}
 
 				graphicsPipeline.appendColorBlendAttachment(reactiveState);
 			}
@@ -1416,6 +1469,7 @@ namespace EmEn::Saphir::Generator
 
 		/* 6c. What the scene decides, and the shadow filtering settings: literals and branches of the generated source. */
 		key.add(this->isLightingRequested());
+		key.add(this->isFloatingOverlay());
 		key.add(this->useInstanceTransformsSet());
 		m_lightGenerator.addCodegenInputs(key);
 

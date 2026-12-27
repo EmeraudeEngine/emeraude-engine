@@ -57,8 +57,8 @@ From the review of part 3 (2026-12-24, four readers and four verifiers on the un
   requirement on by itself.
 - **The `Factor` of a `Roughness` or of a `Metalness` goes from 0 to 1**: a number above 1 is refused at the load, a `Float`
   parameter raised above 1 live counts as 1. Not kept: saying so only; bounding the product in the ray shaders.
-- **An instanced sprite's world space** (wrong in every pass, older than this part): its own lot, item
-  [`lit-particles-pipeline`](lit-particles-pipeline.md), which already described the lit path of the same hole.
+- **An instanced sprite's world space** (wrong in every pass, older than this part): its own lot, done on 2026-12-27 (graphics
+  doc 57).
 - Without an objection from the owner: a variant cannot take its parent's threshold away (`"AlphaThreshold": null` is refused, as in
   a material without parent); an author's TEXTURE named `AlphaThreshold` is refused like a value of that name; `i.time` stays
   below 3600 (the last 122 microseconds of the hour answer the last float below it).

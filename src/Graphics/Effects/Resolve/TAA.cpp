@@ -179,6 +179,8 @@ layout(push_constant) uniform PushConstants
  * "nearest" picks one texel of each pair: still a 9-texel neighbourhood mean). */
 const float LargeChangeOffsets[3] = float[3](-1.5, 0.0, 1.5);
 const float LargeChangeWeights[3] = float[3](2.0, 1.0, 2.0);
+/* The least share of a pixel a smoke covers for its history to be tagged: 4 codes of 255. */
+const float CoveredTagThreshold = 0.0157;
 
 /* The distance along the view axis, through the frame's inverse projection (ViewReconstructionGLSL). It does not depend
  * on the screen position (perspective and orthographic alike, the jitter only shifts X and Y), so a neighbour's depth is
@@ -344,6 +346,8 @@ void main()
 	 * reactive neighbour's light is reactive too. Read at the centre only, the neighbours of a sweeping laser took a
 	 * share of its light into an untagged history that nothing ever rejected — a fan of red streaks (2026-09-29). */
 	float reactive = 0.0;
+	/* The second channel: how much of the pixel the blended sprites cover (a smoke), over the same footprint. */
+	float covered = 0.0;
 #ifdef EMEN_TAA_MEDIA
 	/* What the volumetric flames ask, drawn after the scene pass, over the same footprint. */
 	float media = 0.0;
@@ -355,7 +359,9 @@ void main()
 		{
 			if (reactiveEnabled > 0.5)
 			{
-				reactive = max(reactive, texture(reactiveTex, vUV + vec2(x, y) * texel).r);
+				vec2 distrust = texture(reactiveTex, vUV + vec2(x, y) * texel).rg;
+				reactive = max(reactive, distrust.r);
+				covered = max(covered, distrust.g);
 			}
 
 #ifdef EMEN_TAA_MEDIA
@@ -518,6 +524,10 @@ void main()
 	 * line between the arc's fixed ends; with the motion marker alone, the line survived exactly on the HORIZON, the
 	 * edge band the marker keeps (measured 2026-09-28, `beams`). */
 	bool reactiveOut = reactive > 0.5;
+	/* A smoke tags its history too, however thin: once it has moved on, nothing else tells that the history still holds it. The
+	 * pixels whose depth rejects the history anyway (the edges) showed the present image, drawn as lines through a smoke already
+	 * gone (`city`, 2026-12-27). */
+	reactiveOut = reactiveOut || covered > CoveredTagThreshold;
 #ifdef EMEN_TAA_MEDIA
 	/* A flame tags its history too: where it was is known the next frame, whatever stands behind it. */
 	reactiveOut = reactiveOut || media > 0.5;
@@ -566,7 +576,10 @@ void main()
 	}
 #endif
 
-	float rejection = rejected ? 1.0 : largeChange;
+	/* What a smoke covers is CLIPPED, never replaced: it is as smooth as a flame (below). Replaced as a beam is, the edges of what
+	 * stands before it lost their anti-aliasing (`city`, 2026-12-27). Whole as soon as the tag is laid, never by the share it covers:
+	 * the next frame clips the whole of a tagged history, and where a fast smoke had just arrived the two met on a hard step. */
+	float rejection = rejected ? 1.0 : max(largeChange, smoothstep(0.0, CoveredTagThreshold, covered));
 
 #ifdef EMEN_TAA_MEDIA
 	/* A FLAME IS CLIPPED, NEVER REPLACED: it is smooth, so the variance box of its 3x3 holds its present light and nothing of
@@ -585,18 +598,11 @@ void main()
 	 * harmonic through (8-phase Halton), at 0.05 half of it. One pixel of motion restores the configured alpha. */
 	float blendAlpha = alpha * mix(0.5, 1.0, clamp(motionPixels, 0.0, 1.0));
 
-	/* The reactive mask overrides it: at 1 the history is ignored — where the overlay IS, and where it WAS (a history
-	 * tagged reactive). ⚠️ The second half is not a clip: a pixel next to the overlay's NEW position has that overlay in
-	 * its 3x3 neighbourhood, so the variance box spans it and the old light survived the clip; untagged the next frame,
-	 * it then decayed at the accumulation rate — a sweeping laser left a fan of red streaks (measured 2026-09-29 on
-	 * `beams`, macOS and Linux, ScreenSpace lane). */
-#ifdef EMEN_TAA_MEDIA
-	/* The tag may be a flame's or a beam's. Without a beam in the 3x3 now, the clip above removes either one: the box holds
-	 * nothing of it. With one, `reactive` is the beam's own and replaces the history. */
+	/* The reactive mask overrides it: at 1 the history is ignored. Where an overlay WAS, the history is tagged and the clip above
+	 * removes it: the box holds nothing of it, unless a beam stands in the 3x3 now — `reactive` is then its own, read over that same
+	 * 3x3, and replaces the history. ⚠️ Read at the centre only, it let the old light of a sweeping laser survive beside its new
+	 * position: a fan of red streaks (measured 2026-09-29 on `beams`, macOS and Linux, ScreenSpace lane). */
 	blendAlpha = mix(blendAlpha, 1.0, clamp(reactive, 0.0, 1.0));
-#else
-	blendAlpha = mix(blendAlpha, 1.0, historyReactive ? 1.0 : clamp(reactive, 0.0, 1.0));
-#endif
 
 	vec3 result;
 

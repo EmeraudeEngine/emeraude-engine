@@ -1787,6 +1787,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = Shared::ReflectedMediaSampler, .texture = m_media != nullptr ? m_media : static_cast< const TextureInterface * >(&m_blurVTarget)});
 		contribution.needsDepth = true;
 		contribution.needsMaterialProperties = true;
+		contribution.appliesToSurface = true;
 		contribution.dynamics.emplace_back(Base::Math::Vector< 4, float >{m_parameters.intensity, m_media != nullptr ? 1.0F : 0.0F, 0.0F, 0.0F});
 
 		/* Same math as the retired SSR_Composite_FS pass: reflectivity decoded from the

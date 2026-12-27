@@ -20,8 +20,8 @@
 	targets), to the lane selection or its fallback, to the residency, or to the shared passes updates that data in the
 	same session; a new measurement replaces COSTS with its date. Code references are SYMBOLS (file + function), never
 	line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
-	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day; the fire in the reflections on 2026-12-27
-	(uncommitted when written).
+	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day; the fire in the reflections, then what blended
+	sprites hide, on 2026-12-27 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/lighting-lanes.md).
 -->
@@ -318,7 +318,7 @@
 			filled by one of two implementations: a screen-space one that reads only the frame's images, a ray-traced one
 			that traces the scene. Which lane runs, what each costs (MEASURED), what the two share, and where a new effect
 			plugs in. Pick a slot, an occupant, a step or a shared part: its details open beside it. Written from the code
-			on 2026-12-01, the fire in the reflections on 2026-12-27; references are symbols, search them.</p>
+			on 2026-12-01, the fire in the reflections and what blended sprites hide on 2026-12-27; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -494,7 +494,7 @@ const SHARED = [
 		cost: "See the table below: what each occupant declares.",
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::requiresAlbedo()"], ["src/Graphics/PostProcessor.hpp", "updateCachedRequirements()"]] },
 	{ id: "combine", scope: "both", l: "The combine pass",
-		s: "One generated full-resolution pass applies the snippets of a GROUP of effects onto the chain colour, in slot order. An effect whose passes sample the chain colour closes the group before it (the group is recorded: internal passes, shared blur, temporal passes, combine). For the four slots the screen-space lane records three groups, the traced lane one — two on a frame cut around the translucent pass, whose pre-translucency slots run before the glass.",
+		s: "One generated full-resolution pass applies the snippets of a GROUP of effects onto the chain colour, in slot order. An effect whose passes sample the chain colour closes the group before it (the group is recorded: internal passes, shared blur, temporal passes, combine). For the four slots the screen-space lane records three groups, the traced lane one — two on a frame cut around the translucent pass, whose pre-translucency slots run before the glass. The blended sprites were drawn before this pass and the G-buffer does not hold them: the green of the reactive mask says how much of the pixel they cover, and what a slot gives the surface behind is hidden as much.",
 		users: ["SSContactShadowsEffect", "SSGIEffect", "SSREffect", "SSAOEffect", "RTContactShadowsEffect", "RTGIEffect", "RTREffect", "RTAOEffect"],
 		cost: "atrium (no other combine, no cut): 0.11 ms for three combines (screen space), 0.24 ms for one (traced)",
 		code: [["src/Graphics/PostProcessor.cpp", "PostProcessor::ChainRun::flushCombineGroup()"], ["src/Graphics/CombinePass.hpp", "CombinePass"]] },
@@ -555,7 +555,7 @@ const PLUG = [
 		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "create()"], ["src/Graphics/IntermediateRenderTarget.cpp", "setMemoryFamily()"]] },
 	{ id: "compose", l: "Compose onto the chain colour",
 		s: "`producesOverlay()` and a `combineContribution()`: a GLSL snippet acting on `em_Color`, applied after the slots before it and before the ones after. `readsChainColorUpstream()` only if a pass samples the chain colour — it closes the combine group: one more full-resolution pass.",
-		facts: [],
+		facts: ["A snippet that lights or shades the surface of the G-buffer says `appliesToSurface`: a smoke of sprites before that surface then hides its share of it."],
 		code: [["src/Graphics/IndirectPostProcessEffect.hpp", "combineContribution()"], ["src/Graphics/IndirectPostProcessEffect.hpp", "readsChainColorUpstream()"]] },
 	{ id: "denoise", l: "Denoise",
 		s: "`usesSharedDenoise()` with a `denoiseContribution()` (a kernel snippet and two targets) joins the shared blur; a GI-like signal owns a `GIDenoiser` instead. `recordPostDenoisePasses()` holds a temporal step after the blur.",

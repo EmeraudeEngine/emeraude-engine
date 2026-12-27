@@ -844,6 +844,16 @@ namespace EmEn::Saphir
 			}
 
 			/**
+			 * @brief Keeps the indirect diffuse light of the scene in the ambient program, whatever provider the post-processing runs.
+			 * @note For what no provider can reach, because the G-buffer does not hold it: a blended sprite (a smoke).
+			 */
+			void
+			keepIndirectDiffuse () noexcept
+			{
+				m_keepsIndirectDiffuse = true;
+			}
+
+			/**
 			 * @brief Declares the variables used by the fragment shader for PBR iridescence (thin-film interference).
 			 * @param factorVariableName A reference to a string for GLSL variable holding the iridescence factor (0.0-1.0).
 			 * @param iorVariableName A reference to a string for GLSL variable holding the thin film IOR.
@@ -1603,6 +1613,7 @@ namespace EmEn::Saphir
 			bool m_useAnisotropy{false};
 			bool m_useTransmission{false};
 			bool m_transmissionIsSceneRadiance{false};
+			bool m_keepsIndirectDiffuse{false};
 			bool m_surfaceIsVolumeInterface{false};
 			std::string m_surfaceVolumeReflectance;
 			bool m_useIridescence{false};

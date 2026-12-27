@@ -176,7 +176,9 @@ They implement the OVERLAY protocol of `IndirectPostProcessEffect`:
   shared context samplers it reads (`emDepth`/`emNormals`/`emMaterialProps`/`emAlbedo`),
   up to two `vec4` per-frame scalar slots (`emDyn.<prefix>Dynamics0/1`), and the GLSL
   snippet applying its result onto the running `em_Color` — the EXACT math of its
-  retired apply shader.
+  retired apply shader. `appliesToSurface` says that the snippet lights or shades the
+  surface of the G-buffer: the pass then hides its share behind the blended sprites
+  (a smoke), read in the green of the reactive mask (graphics doc 57).
 
 `PostProcessor::executeIndirectPostProcessEffects()` groups CONTIGUOUS overlay effects
 and applies each group in ONE generated full-res pass (`Graphics/CombinePass`, shader +

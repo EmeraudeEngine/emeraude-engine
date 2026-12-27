@@ -474,9 +474,10 @@ namespace EmEn::Graphics
 				const Vulkan::TextureInterface * materialProperties{nullptr};
 				const Vulkan::TextureInterface * albedo{nullptr};
 				const Vulkan::TextureInterface * velocity{nullptr};
-				/* The REACTIVE MASK (R8, 0-1): how far a temporal pass must distrust its history at a pixel — an
+				/* The REACTIVE MASK (R8G8, 0-1). Red: how far a temporal pass must distrust its history at a pixel — an
 				 * emissive overlay whose light the velocity cannot explain (a beam re-striking its arc). nullptr
-				 * without a velocity buffer: the two live together. */
+				 * without a velocity buffer: the two live together. Green: how much of the pixel is covered by blended
+				 * sprites (a smoke), which the G-buffer does not hold: it describes the surface behind them. */
 				const Vulkan::TextureInterface * reactive{nullptr};
 				const Scenes::LightSet * lightSet{nullptr};
 				const Scenes::Component::Camera * camera{nullptr};
@@ -686,6 +687,8 @@ namespace EmEn::Graphics
 				bool needsNormals{false};
 				bool needsMaterialProperties{false};
 				bool needsAlbedo{false};
+				/** @brief Whether the snippet lights or shades the surface of the G-buffer: a smoke before that surface hides its share of it. */
+				bool appliesToSurface{false};
 				/** @brief Per-frame scalar slots, exposed as vec4 UBO members. */
 				Base::StaticVector< Base::Math::Vector< 4, float >, 2 > dynamics;
 				/** @brief The GLSL application snippet (main() body fragment). */

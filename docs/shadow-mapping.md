@@ -221,8 +221,8 @@ view block; nothing changed for them.
   world position the same way.
 - **Only the programs that ask change** (owner, 2026-12-24): `ShadowCasting::readsViewProjectionFromViewBlock()` is
   true for a unique instance on the pushed-matrix path — never an instanced renderable (an instanced MESH has its model
-  matrix as a vertex attribute, the world space already worked; ⚠️ an instanced SPRITE has no such attribute and its
-  world space is wrong in every pass, item [`lit-particles-pipeline`](todo/lit-particles-pipeline.md)), a
+  matrix as a vertex attribute, the world space already worked; an instanced SPRITE computes its own from its position
+  and its scaling, since 2026-12-27: graphics doc 57), a
   pulled-vertex geometry (the instance-transforms entry), a
   mesh-shading surface nor the infinity view (the block holds the regular view). `Unique::pushMatricesForShadowCasting()`
   follows the program (`PushConstantContext::useViewBlockViewProjection`).

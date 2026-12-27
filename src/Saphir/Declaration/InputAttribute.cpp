@@ -29,6 +29,9 @@
 /* STL inclusions. */
 #include <sstream>
 
+/* Local inclusions. */
+#include "Graphics/Types.hpp"
+
 namespace EmEn::Saphir::Declaration
 {
 	using namespace Saphir::Keys;
@@ -166,28 +169,49 @@ namespace EmEn::Saphir::Declaration
 	}
 
 	bool
-	InputAttribute::isModelMatricesVBOAttribute () const noexcept
+	InputAttribute::isModelMatrixAttribute () const noexcept
 	{
-		if ( to_string(VertexAttributeType::ModelMatrixR0) == m_name )
+		switch ( static_cast< VertexAttributeType >(m_location) )
 		{
-			return true;
-		}
+			case VertexAttributeType::ModelMatrixR0 :
+			case VertexAttributeType::ModelMatrixR1 :
+			case VertexAttributeType::ModelMatrixR2 :
+			case VertexAttributeType::ModelMatrixR3 :
+			case VertexAttributeType::PreviousModelMatrixR0 :
+			case VertexAttributeType::PreviousModelMatrixR1 :
+			case VertexAttributeType::PreviousModelMatrixR2 :
+			case VertexAttributeType::PreviousModelMatrixR3 :
+			case VertexAttributeType::NormalModelMatrixR0 :
+			case VertexAttributeType::NormalModelMatrixR1 :
+			case VertexAttributeType::NormalModelMatrixR2 :
+				return true;
 
-		if ( to_string(VertexAttributeType::NormalModelMatrixR0) == m_name )
-		{
-			return true;
-		}
-
-		if ( to_string(VertexAttributeType::ModelPosition) == m_name )
-		{
-			return true;
-		}
-
-		if ( to_string(VertexAttributeType::ModelScaling) == m_name )
-		{
-			return true;
+			case VertexAttributeType::Position :
+			case VertexAttributeType::Tangent :
+			case VertexAttributeType::Binormal :
+			case VertexAttributeType::Normal :
+			case VertexAttributeType::Primary2DTextureCoordinates :
+			case VertexAttributeType::Primary3DTextureCoordinates :
+			case VertexAttributeType::Secondary2DTextureCoordinates :
+			case VertexAttributeType::Secondary3DTextureCoordinates :
+			case VertexAttributeType::VertexColor :
+			case VertexAttributeType::ModelPosition :
+			case VertexAttributeType::ModelScaling :
+			case VertexAttributeType::BoneInfluence :
+			case VertexAttributeType::BoneWeight :
+				return false;
 		}
 
 		return false;
+	}
+
+	bool
+	InputAttribute::isModelMatricesVBOAttribute () const noexcept
+	{
+		/* NOTE: By its location. Until December 2026 its name was compared to the one of the type ("ModelMatrix" against
+		 * "vaModelMatrix"), which never matched: nothing was ever refused. */
+		const auto attribute = static_cast< VertexAttributeType >(m_location);
+
+		return this->isModelMatrixAttribute() || attribute == VertexAttributeType::ModelPosition || attribute == VertexAttributeType::ModelScaling;
 	}
 }

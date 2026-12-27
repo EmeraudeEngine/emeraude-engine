@@ -26,11 +26,21 @@
 
 #pragma once
 
+/* STL inclusions. */
+#include <cstdint>
+#include <string>
+
 /* Local inclusions for inheritances. */
 #include "Interface.hpp"
 
 /* Local inclusions for usages. */
-#include "Graphics/Types.hpp"
+#include "Saphir/Keys.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Graphics
+{
+	enum class VertexAttributeType : std::uint8_t;
+}
 
 namespace EmEn::Saphir::Declaration
 {
@@ -161,7 +171,14 @@ namespace EmEn::Saphir::Declaration
 			}
 
 			/**
-			 * @brief Returns whether the attribute is part of the model matrices VBO.
+			 * @brief Returns whether the attribute is a matrix of an instance: its model matrix, the previous one, or the one of its normals.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isModelMatrixAttribute () const noexcept;
+
+			/**
+			 * @brief Returns whether the attribute is part of the model matrices VBO: a matrix of an instance, or the position and the scaling of a sprite.
 			 * @return bool
 			 */
 			[[nodiscard]]

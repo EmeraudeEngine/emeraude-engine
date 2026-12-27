@@ -94,8 +94,9 @@ Rejected (owner, 2026-09-28): the velocity widened to RGBA16F, a post-TAA pass, 
 Measured on `beams` before it: the TAA averaged 12 re-strikes a second into the MEAN arc — a near-straight white
 line between the two fixed ends, saturated blobs at the ends, ghosts, the real arc dimmed. TAA off: one clean arc.
 
-- A dedicated `R8_UNORM` MRT attachment (location 5, after the velocity; exists exactly when the velocity does —
-  FSR 2 / DLSS layout, handed as is to a future upscaler). Cleared to 0. Every pipeline masks it except a material
+- A dedicated MRT attachment (location 5, after the velocity; exists exactly when the velocity does). `R8G8_UNORM` since
+  2026-12-27: red is this mask, the one FSR 2 and DLSS expect; green is what the blended sprites cover (doc
+  [57](57-blended-sprites-and-the-lighting.md)). Cleared to 0. Every pipeline masks it except a material
   with a `reactiveMaskExpression()`, which REPLACES it (red channel).
 - Copied into the post-process grab pass like the velocity (`GrabPass::reactiveImage()`), exposed as
   `FrameContext::reactive`, read by the TAA at binding 4 (`reactiveEnabled` push constant: 0 = stand-in bound).
@@ -111,7 +112,8 @@ ScreenSpace lane; the 2026-09-28 measurement above looked at the arc only and co
    colour is a Mitchell-Netravali blend of the 3x3, so a pixel NEXT to the beam borrows its light; read at the centre
    only, that pixel accumulated the light into an untagged history nothing ever rejected.
 2. **A reactive-tagged history is REPLACED (blendAlpha = 1), not clipped**: a pixel next to the beam's new position has
-   the beam in its 3x3 neighbourhood, the variance box spans it, and the old light survived the clip.
+   the beam in its 3x3 neighbourhood, the variance box spans it, and the old light survived the clip. Since 2026-12-27 the
+   mask alone replaces it, read over that same 3x3 (doc 13-12 § 06).
 Validated: 10 captures over a full turn of the laser (ScreenSpace lane, TAA on), no streak, no trail, 0 validation
 message.
 ⚠️ **Known limit, not measured further**: the tag lasts ONE frame, so a beam that STAYS still over a depth edge keeps
