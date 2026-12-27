@@ -73,6 +73,7 @@
 #include "Mutex.hpp"
 #include "Physics/BodyInertia.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
+#include "Physics/BoxColumns.hpp"
 #include "Physics/CapsuleCollisionModel.hpp"
 #include "Physics/CharacterController.hpp"
 #include "Physics/CollisionModelInterface.hpp"
@@ -2090,10 +2091,12 @@ namespace EmEn::Scenes
 		 * moving balls, whose boxes were each computed hundreds of times. Nothing moves during this step (2), so the box is
 		 * the one each pair computed, and the pairs keep their order: the step is unchanged. */
 		auto & pairSides = m_physicsPairSides;
+		auto & pairBoxes = m_physicsPairBoxes;
 		/* The sides before this one have their box. */
 		size_t boxedSides = 0;
 
 		pairSides.clear();
+		pairBoxes.resize(0);
 
 		/* Without an active body nor a moving kinematic one, testPair() would return at its first test for every pair. */
 		bool anyMotion = false;
@@ -2105,7 +2108,7 @@ namespace EmEn::Scenes
 
 		if ( anyMotion )
 		{
-			m_physicsOctree->forEachSector([&testPair, &bodies, &bodyIndices, &pairSides, &boxedSides] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< std::shared_ptr< AbstractEntity > > & candidates, size_t ownedOffset) {
+			m_physicsOctree->forEachSector([&testPair, &bodies, &bodyIndices, &pairSides, &pairBoxes, &boxedSides] (const OctreeSector< AbstractEntity, true > & /*sector*/, const std::vector< std::shared_ptr< AbstractEntity > > & candidates, size_t ownedOffset) {
 				/* The inherited candidates are those of the ancestors, already described when these were visited. */
 				assert(pairSides.size() >= ownedOffset);
 
@@ -2130,6 +2133,8 @@ namespace EmEn::Scenes
 					return;
 				}
 
+				pairBoxes.resize(pairSides.size());
+
 				for ( ; boxedSides < pairSides.size(); ++boxedSides )
 				{
 					/* Without a shape (withdrawn during the step), the box stays the empty one: it meets nothing. */
@@ -2137,6 +2142,8 @@ namespace EmEn::Scenes
 					{
 						pairSides[boxedSides].bounds = entity.collisionModel()->getAABB(entity.getWorldCoordinates());
 					}
+
+					pairBoxes.set(boxedSides, pairSides[boxedSides].bounds);
 				}
 
 				const auto meet = [&testPair, &candidates, &pairSides] (size_t indexA, size_t indexB) {
@@ -2156,17 +2163,19 @@ namespace EmEn::Scenes
 					}
 				};
 
+				/* Nearly every pair is rejected: eight boxes at a time (Physics::BoxColumns), 18.8 -> 2.1 ms for 6.5 million pairs
+				 * (2026-12-27). ⚠️ The filter compares with twice the margin and meet() keeps the exact test: which of the two
+				 * boxes carries the margin changes the last bit, and the step must meet the same pairs in the same order. */
+				constexpr auto FilterMargin = 2.0F * SpeculativeContactMargin;
+
 				for ( size_t indexA = ownedOffset; indexA < candidates.size(); ++indexA )
 				{
-					for ( size_t indexB = indexA + 1; indexB < candidates.size(); ++indexB )
-					{
+					const auto meetA = [&meet, indexA] (size_t indexB) {
 						meet(indexA, indexB);
-					}
+					};
 
-					for ( size_t indexB = 0; indexB < ownedOffset; ++indexB )
-					{
-						meet(indexA, indexB);
-					}
+					pairBoxes.forEachNear(pairSides[indexA].bounds, FilterMargin, indexA + 1, candidates.size(), meetA);
+					pairBoxes.forEachNear(pairSides[indexA].bounds, FilterMargin, 0, ownedOffset, meetA);
 				}
 			});
 		}
@@ -2341,6 +2350,11 @@ namespace EmEn::Scenes
 		auto & dynamicOrder = m_continuousDynamicOrder;
 		dynamicOrder.clear();
 
+		/* The others (static, kinematic, asleep) in a list of their own: each fast body used to walk every obstacle to skip the
+		 * dynamic ones, 17 % of the logic thread with 10 000 balls (2026-12-27). */
+		auto & fixedSlots = m_continuousFixedSlots;
+		fixedSlots.clear();
+
 		float widestDynamic = 0.0F;
 
 		for ( uint32_t slot = 0; slot < obstacles.size(); ++slot )
@@ -2351,6 +2365,10 @@ namespace EmEn::Scenes
 			{
 				dynamicOrder.emplace_back(obstacle.bounds.minimum(X), slot);
 				widestDynamic = std::max(widestDynamic, obstacle.bounds.maximum(X) - obstacle.bounds.minimum(X));
+			}
+			else
+			{
+				fixedSlots.push_back(slot);
 			}
 		}
 
@@ -2470,12 +2488,9 @@ namespace EmEn::Scenes
 				}
 			};
 
-			for ( const auto & obstacle : obstacles )
+			for ( const auto slot : fixedSlots )
 			{
-				if ( !obstacle.dynamic )
-				{
-					meet(obstacle);
-				}
+				meet(obstacles[slot]);
 			}
 
 			{

@@ -37,6 +37,15 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    60 ms per step with 10 000 moving balls, 258 ms once they had spread (6.7 million pairs for 5100 boxes that meet). Nothing moves
    during step 2, so the box is the one each pair computed, and the pairs keep their order: `physics-bench.py` gives the same file to
    the byte, 58 stations × 1800 cycles.
+   **The boxes are compared eight at a time** (2026-12-27, owner decision): `Physics::BoxColumns` keeps the same boxes in groups of
+   eight, one column per coordinate, and compares a box with a whole group through `Base::Math::SIMD::Float8` (SSE on x86-64, NEON on
+   arm64). Nearly every pair is rejected there: 17.7 → 1.7 ms for 6.5 million pairs (GCC, i9-14900K). It is a FILTER, with
+   twice the margin: what it keeps goes through the exact test as before, in the same order, so the physics is identical.
+   ⚠️ Compare with the exact margin in the filter and drop the exact test, and the last bit changes: the margin is carried by the body
+   created first, not by the one that asks. ⚠️ Not a plain loop left to the compiler: MSVC did not vectorize it (run
+   `2026-12-27-multi-broad-phase-trial-compilers`).
+   Known gap: two bodies nearer than the margin (0.02 m) which do not touch, each contained in its own sector on both sides of a border,
+   are not compared: their contact is not asked ahead of time (1 pair out of 4974, 10 000 balls, step 900).
    A pair without a SOLVED body (one the solver moves, awake or asleep) is skipped, and a sector without one costs no box: a
    city holds thousands of static meshes (2026-10-28: `city` at side 128, 2669 of them, logic thread 100 % → 41 %). Without an
    active body nor a moving kinematic one in the scene, the step skips its pairs altogether.
@@ -103,7 +112,10 @@ ONE pipeline, once per logic cycle, under the physics octree lock:
    it stops nothing; the hit's normal is the one the surface carries there — `NarrowPhase::acceptGroundHit()`,
    `acceptMeshHit()` for a mesh, `21-internal-edges.md`), the static, kinematic and sleeping bodies, and the OTHER DYNAMIC BODIES at their end-of-step pose
    (translated; decision 14, Box2D v3's "bullet" method for every fast body — found through a one-axis sweep and prune
-   along X, a total order). ONLY A CROSSING is stopped — the body's centre ending the step on the far side of the surface
+   along X, a total order). The obstacles that are not dynamic are in a list of their own (`Scene::m_continuousFixedSlots`, 2026-12-27), in
+   the order of the bodies: until then each fast body walked ALL the obstacles to skip the dynamic ones (17 % of the logic thread
+   with 10 000 balls). Known limit: that list is walked whole by each fast body, a scene of many fixed or sleeping bodies pays it.
+   ONLY A CROSSING is stopped — the body's centre ending the step on the far side of the surface
    met: it is put back 5 mm short of the contact and its approaching velocity bounces off the hit normal with the pair's
    restitution — against a dynamic body the RELATIVE velocity, an impulse shared by the two masses (momentum kept) — so
    the next step's contact adds nothing. A body ending on the near side (sliding along a wall, or sinking less than its

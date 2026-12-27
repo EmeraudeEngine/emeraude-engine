@@ -98,6 +98,7 @@
 #include "Node.hpp"
 #include "NodeController.hpp"
 #include "OrbitController.hpp"
+#include "Physics/BoxColumns.hpp"
 #include "Physics/EnvironmentPhysicalProperties.hpp"
 #include "Physics/PhysicalMaterial.hpp"
 #include "Physics/SoftStepSolver.hpp"
@@ -3897,6 +3898,8 @@ namespace EmEn::Scenes
 			};
 			/** @brief Per candidate of the octree sector being paired, what its pairs read (reused storage). */
 			mutable std::vector< PhysicsPairSide > m_physicsPairSides;
+			/** @brief The boxes of m_physicsPairSides, at the same places, laid out to be compared eight at a time. */
+			mutable Physics::BoxColumns m_physicsPairBoxes;
 			/** @brief The last position of each kinematic body (creation number → position), for its velocity. */
 			mutable std::unordered_map< uint64_t, Base::Math::Vector< 3, float > > m_kinematicLastPositions;
 			/** @brief The entities the last physics step moved (relocated in the octree after it). */
@@ -3924,6 +3927,8 @@ namespace EmEn::Scenes
 			mutable std::vector< ContinuousObstacle > m_continuousObstacles;
 			/** @brief Per body, its slot in m_continuousObstacles when it is a dynamic one (else the maximum). */
 			mutable std::vector< uint32_t > m_continuousObstacleSlots;
+			/** @brief The slots in m_continuousObstacles of the obstacles that are not dynamic, in the order of the bodies (reused storage). */
+			mutable std::vector< uint32_t > m_continuousFixedSlots;
 			/** @brief The dynamic obstacles sorted along X (their minimum X, their slot), a one-axis sweep and prune. */
 			mutable std::vector< std::pair< float, uint32_t > > m_continuousDynamicOrder;
 			/** @brief Per-cycle physics recording of chosen root nodes (a measurement tool, sampled by processLogics()). */

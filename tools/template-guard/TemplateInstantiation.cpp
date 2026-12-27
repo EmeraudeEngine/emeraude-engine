@@ -391,6 +391,7 @@
 #include "Physics/BodyInertia.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Physics/BoxCollisionModel.hpp"
+#include "Physics/BoxColumns.hpp"
 #include "Physics/CapsuleCollisionModel.hpp"
 #include "Physics/CharacterController.hpp"
 #include "Physics/CollisionModelInterface.hpp"

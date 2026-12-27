@@ -1,15 +1,15 @@
 ---
 id: physics-pairs-against-the-straddlers
-title: The physics step tests millions of pairs for a few thousand contacts when thousands of small bodies move
+title: The pairs of the physics step miss two bodies on both sides of a border, and run on one thread
 status: open
 priority: unranked
-scope: Scenes/Scene.physics.cpp (resolveCollisions(), step 2), Scenes/OctreeSector.hpp
+scope: Scenes/Scene.physics.cpp (resolveCollisions(), step 2), Scenes/OctreeSector.hpp, Physics/BoxColumns.hpp
 opened: 2026-12-26
 tags: [performance, cpu, logic-thread, physics, broad-phase, octree, measured]
 needs: [quiet-machine]
 ---
 
-# The physics step tests millions of pairs for a few thousand contacts
+# The pairs of the physics step miss two bodies on both sides of a border, and run on one thread
 
 ## Why
 
@@ -23,18 +23,15 @@ per cycle to 21.7 % of a cycle of 112 ms, about 24 ms, near the cycle 900 (run `
 Unreal Engine 5 (Chaos) files its bodies in a tree of boxes with a separate structure for the moving ones; Unity (PhysX) sorts the boxes along the axes by default
 (Sweep and Prune). Neither pays for a border of a sector, both run on several threads.
 
+The pairs are tested eight at a time since 2026-12-27 (`Physics::BoxColumns`, physics doc 02 step 2): 12.9 % of a cycle of 40 ms past the 900th, against 36.7 % of 68 ms
+(run `2026-12-27-rtx-3070-ti-pairs-eight-at-a-time`). What is below is no longer the first cost of a cycle.
+
 ## What remains
 
-- [ ] The owner decides. The pairs are the first cost of a cycle (36.7 % of 68 ms, run `2026-12-26-rtx-3070-ti-node-notification-lookup`). Three ways were compared on
-  recorded boxes (run `2026-12-27-i9-14900k-broad-phase-trial`), step 900 with 10 000 balls, 18.8 ms today:
-  - **the same pairs, tested eight at a time** (recommended): 2.1 ms, the same pairs in the same order, so the physics stays identical;
-  - the boxes sorted along one axis, tested eight at a time: 1.5 ms, another order of the contacts (deterministic, but another simulation), and it finds the pair
-    below;
-  - a loose octree: 11.2 ms.
-- [ ] The compiler vectorizes the loop with GCC and clang on x86-64: check it with MSVC and AppleClang.
-- [ ] Two bodies less than 0.02 m apart, each contained in its own sector on both sides of a border, are not compared: the contact asked ahead of time comes later (1 pair out
-  of 4974 at the step 900). The sorted way finds it; the first way keeps it.
-- [ ] Prove: the duration of a cycle past the 900th, and `physics-bench.py --compare` at 0 difference.
+- [ ] Two bodies less than 0.02 m apart which do not touch, each contained in its own sector on both sides of a border, are not compared: the contact asked ahead of time
+  comes later (1 pair out of 4974 at the step 900). The boxes sorted along one axis find it (run `2026-12-27-i9-14900k-broad-phase-trial`: 1.5 ms, five times fewer
+  tests), in another order of the contacts: deterministic, but another simulation. The owner decides.
+- [ ] Below Unreal Engine 5 and Unity: the pairs, like the whole step, run on one thread.
 
 ## ⚠️ Traps
 

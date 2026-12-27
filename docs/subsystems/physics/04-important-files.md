@@ -7,6 +7,7 @@
 - `BodyInertia.hpp` - `localInverseInertia()` (explicit tensor or the shape's) and `worldInverseInertia()`
 - `CapsuleCollisionModel.hpp/.cpp` - Swept sphere (capsule) collision
 - `NarrowPhase.hpp/.cpp` - Collision model → base primitive → base contact manifold (speculative margin)
+- `BoxColumns.hpp` - World boxes in groups of eight, compared eight at a time (the pairs of the physics step)
 - `SoftStepSolver.hpp/.cpp` - The contact solver of the physics step (Box2D v3 soft step, persistent impulses)
 - `../Scenes/Scene.physics.cpp` - The physics step itself (bodies, pairs, ground, solve, write-back, boundaries)
 - `MovableTrait.hpp/.cpp` - Movement physics trait with GroundedSource tracking
