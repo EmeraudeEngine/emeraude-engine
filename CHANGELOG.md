@@ -1,6 +1,8 @@
 # Development History Log
 
 ## Unreleased
+- **`Window::executeWithoutCallbacks()` is removed (API change, owner decision 2026-12-27).** Nothing called it any more, and it ran its function under the native-surface lock, against the rule of 2026-11-14.
+- **`DirectionalLight::direction()` answers the light's present direction (fix).** It read the value staged for the GPU, (0, 1, 0) before the first update; it now resolves the direction from the light's world coordinates (`resolveDirection()`).
 - **The tools compile in the ISO dialect (owner decision 2026-12-19).** The template guard, the texture bake, the MCP relay and the stress / fault-injection executables took CMake's default `EXTENSIONS ON` (`-std=gnu++20`) while the engine compiles with `-std=c++20`: a GNU extension used by mistake compiled on GCC / Clang and failed on MSVC only. They set `C_EXTENSIONS` / `CXX_EXTENSIONS Off` now; no source needed a change.
 
 ## Version 1.5.0 (2026-12-15)

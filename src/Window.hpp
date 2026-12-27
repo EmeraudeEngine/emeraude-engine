@@ -40,7 +40,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -849,90 +848,6 @@ namespace EmEn
 				}
 
 				return std::unique_lock< std::recursive_mutex >{m_nativeSurfaceAccess};
-			}
-
-			/**
-			 * @brief Executes a function with all GLFW callbacks temporarily disabled.
-			 * @details This method is useful on Windows where vkCreateSwapchainKHR() can deadlock
-			 * if GLFW callbacks are triggered during swap-chain recreation. The method:
-			 * 1. Saves and disables all GLFW callbacks (window, input, error, monitor, joystick)
-			 * 2. Polls pending system events (pumps the Windows message queue)
-			 * 3. Executes the provided function
-			 * 4. Restores all callbacks to their previous values
-			 * @tparam function_t The callable type.
-			 * @param function The function to execute while callbacks are disabled.
-			 */
-			template< typename function_t >
-			void
-			executeWithoutCallbacks (function_t && function) const noexcept
-			{
-				if ( m_handle == nullptr )
-				{
-					std::forward< function_t >(function)();
-
-					return;
-				}
-
-				/* The pump below and the function (a swap-chain recreation) send requests to the native surface. */
-				const auto surfaceLock = this->lockNativeSurface();
-
-				auto * window = m_handle.get();
-
-				/* Save and disable all window callbacks. */
-				const auto prevWindowPos = glfwSetWindowPosCallback(window, nullptr);
-				const auto prevWindowSize = glfwSetWindowSizeCallback(window, nullptr);
-				const auto prevWindowClose = glfwSetWindowCloseCallback(window, nullptr);
-				const auto prevWindowRefresh = glfwSetWindowRefreshCallback(window, nullptr);
-				const auto prevWindowFocus = glfwSetWindowFocusCallback(window, nullptr);
-				const auto prevWindowIconify = glfwSetWindowIconifyCallback(window, nullptr);
-				const auto prevWindowMaximize = glfwSetWindowMaximizeCallback(window, nullptr);
-				const auto prevFramebufferSize = glfwSetFramebufferSizeCallback(window, nullptr);
-				const auto prevWindowContentScale = glfwSetWindowContentScaleCallback(window, nullptr);
-
-				/* Save and disable all input callbacks. */
-				const auto prevKey = glfwSetKeyCallback(window, nullptr);
-				const auto prevChar = glfwSetCharCallback(window, nullptr);
-				const auto prevMouseButton = glfwSetMouseButtonCallback(window, nullptr);
-				const auto prevCursorPos = glfwSetCursorPosCallback(window, nullptr);
-				const auto prevCursorEnter = glfwSetCursorEnterCallback(window, nullptr);
-				const auto prevScroll = glfwSetScrollCallback(window, nullptr);
-				const auto prevDrop = glfwSetDropCallback(window, nullptr);
-
-				/* Save and disable global callbacks. */
-				const auto prevError = glfwSetErrorCallback(nullptr);
-				const auto prevMonitor = glfwSetMonitorCallback(nullptr);
-				const auto prevJoystick = glfwSetJoystickCallback(nullptr);
-
-				/* Pump the message queue without triggering any callbacks. */
-				glfwPollEvents();
-
-				/* Execute the user function. */
-				std::forward< function_t >(function)();
-
-				/* Restore all window callbacks. */
-				glfwSetWindowPosCallback(window, prevWindowPos);
-				glfwSetWindowSizeCallback(window, prevWindowSize);
-				glfwSetWindowCloseCallback(window, prevWindowClose);
-				glfwSetWindowRefreshCallback(window, prevWindowRefresh);
-				glfwSetWindowFocusCallback(window, prevWindowFocus);
-				glfwSetWindowIconifyCallback(window, prevWindowIconify);
-				glfwSetWindowMaximizeCallback(window, prevWindowMaximize);
-				glfwSetFramebufferSizeCallback(window, prevFramebufferSize);
-				glfwSetWindowContentScaleCallback(window, prevWindowContentScale);
-
-				/* Restore all input callbacks. */
-				glfwSetKeyCallback(window, prevKey);
-				glfwSetCharCallback(window, prevChar);
-				glfwSetMouseButtonCallback(window, prevMouseButton);
-				glfwSetCursorPosCallback(window, prevCursorPos);
-				glfwSetCursorEnterCallback(window, prevCursorEnter);
-				glfwSetScrollCallback(window, prevScroll);
-				glfwSetDropCallback(window, prevDrop);
-
-				/* Restore global callbacks. */
-				glfwSetErrorCallback(prevError);
-				glfwSetMonitorCallback(prevMonitor);
-				glfwSetJoystickCallback(prevJoystick);
 			}
 
 			/**

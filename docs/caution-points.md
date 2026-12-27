@@ -7330,7 +7330,7 @@ clients like us"). Only the engine knows both threads.
 recursive mutex that owns nothing outside Wayland:
 - the rendering thread holds it around `vkQueuePresentKHR()` (`Renderer::renderFrame()`) and the swap-chain creation
   and recreation (their protocol work on the surface);
-- the main thread holds it around every GLFW dispatch (`Window::pumpEvents()`, `executeWithoutCallbacks()`) and every
+- the main thread holds it around every GLFW dispatch (`Window::pumpEvents()`) and every
   Window method that commits (title, size, show, hide, iconify, restore, maximize, focus, monitor) — around GLFW's and
   libdecor's own work ONLY: since 2026-11-14 a GLFW callback records its event and the handlers run after the release
   (next section; the first version served them under the lock and hung on the close button);

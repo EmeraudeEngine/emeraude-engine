@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <cstring>
+#include <utility>
 #include <vector>
 
 /* Local inclusions. */

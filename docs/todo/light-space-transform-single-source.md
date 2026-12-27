@@ -55,7 +55,6 @@ The four sites:
 ## References
 
 - [`../shadow-mapping.md`](../shadow-mapping.md) § Cascaded Shadow Maps — the full verified record.
-- [`directional-light-direction-accessor.md`](directional-light-direction-accessor.md) — the same light's
-  `direction()` reads the GPU-staged lane; the one recipe should share `resolveDirection()` with it.
+- `DirectionalLight::direction()` answers through `resolveDirection()` since 2026-12-27; the one recipe should share it.
 - [`volumetric-light-single-scattering.md`](volumetric-light-single-scattering.md) — first external
   consumer of the shadow maps; the "outside the map = lit" convention must live in ONE place.

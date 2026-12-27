@@ -337,13 +337,15 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @brief Returns the current light emission direction in world space.
+			 * @note Resolved from the world coordinates of the entity (resolveDirection()), so it is right as soon as the light exists,
+			 * before its first update. For the thread that owns the scene's logic state, like getWorldCoordinates().
 			 * @return Base::Math::Vector< 3, float >
 			 */
 			[[nodiscard]]
 			Base::Math::Vector< 3, float >
 			direction () const noexcept
 			{
-				return {m_buffer[DirectionOffset], m_buffer[DirectionOffset + 1], m_buffer[DirectionOffset + 2]};
+				return this->resolveDirection(this->getWorldCoordinates());
 			}
 
 			/**
