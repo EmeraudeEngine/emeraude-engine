@@ -132,10 +132,11 @@ namespace EmEn::Graphics
 		 * nothing (owner decision, 2026-09-24: "placing a cloud is enough").
 		 * @note It composites `scene · T + L` inside its own pass, like VolumetricScattering, so it
 		 * emits no combine snippet, and it PUBLISHES that T (a second render target) for the light
-		 * shafts and the lens flare, which run after it. BEFORE the fog: the atmosphere attenuates
-		 * the cloud like anything else — at the depth of the SURFACE behind it, the known approximation of compositing a
-		 * volume before a depth-driven fog (a cloud in front of a distant mountain is fogged as the
-		 * mountain is).
+		 * shafts and the lens flare, which run after it.
+		 * @note ⚠️ BEFORE the fog, yet the fog of a medium is the one of ITS distance (owner decision 2026-12-27): while the Fog
+		 * occupant runs, L and T are handed to it apart, with where they stand, and it is the fog which lays them
+		 * (IndirectPostProcessEffect::MediaLayer). Until then a smoke was fogged as the wall behind it. Not placed AFTER the
+		 * fog: the light shafts need T before them, and the fog after them.
 		 */
 		LocalMedia,
 
@@ -157,7 +158,10 @@ namespace EmEn::Graphics
 		 */
 		VolumetricLight,
 
-		/** @brief Participating medium (AtmosphericFog). */
+		/**
+		 * @brief Participating medium (AtmosphericFog, VolumetricScattering).
+		 * @note It also lays the media of the LocalMedia slot, each pixel at its own distance.
+		 */
 		Fog,
 
 		/**

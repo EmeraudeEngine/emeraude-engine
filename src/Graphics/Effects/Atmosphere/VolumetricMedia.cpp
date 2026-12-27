@@ -166,6 +166,7 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 	vec4 sunDirection;		/* xyz = direction of PROPAGATION, w = light step count. */
 	vec4 sunIlluminance;	/* rgb = colour x lux, 0 = no sun; w = shadow bias. */
 	vec4 ambient;			/* x = sky luminance (nits), y = ground albedo, z = cascade count, w = the frame's IBL group (uint bits, BindlessTextureManager::iblSlotBase()). */
+	vec4 layer;				/* x = 1: the media are written apart, y = where a pixel stands which holds sparks alone, in metres. */
 	EmCloud clouds[MaxVolumes];
 #ifdef EMEN_MEDIA_COMBUSTION
 	vec4 combustion;		/* x = combustion volume count, y = their step count, z = how many of them, the first ones, are marched at a
@@ -181,6 +182,7 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 
 	constexpr auto CloudsHeadGLSL = R"GLSL(
 layout(location = 0) in vec2 vUV;
+/* The scene with the media over it; written apart (emFrame.layer.x), rgb = their light, a = where they stand, in metres. */
 layout(location = 0) out vec4 outColor;
 /* R = the view transmittance through the media, read by the light shafts and the lens flare; G = how far the temporal
  * anti-aliasing must forget this pixel's history (flameResponse()), 0 without a flame. */
@@ -337,6 +339,19 @@ cloudLightRadiance (EmCloud cloud, uint shapeIndex, vec3 box, vec3 worldPosition
 )GLSL";
 
 	constexpr auto CloudsMainGLSL = R"GLSL(
+/* What the pass writes for the media of a pixel. Apart, the fog lays them where they stand, never past what stops the ray; 65504 is the end of a 16-bit
+ * float. */
+vec4
+mediaOutput (vec3 sceneColor, vec3 light, float transmittance, float standing, float sceneDistance)
+{
+	if ( emFrame.layer.x > 0.5 )
+	{
+		return vec4(light, min(standing, min(sceneDistance, 65504.0)));
+	}
+
+	return vec4(sceneColor * transmittance + light, 1.0);
+}
+
 void main()
 {
 	vec3 sceneColor = texture(sceneTex, vUV).rgb;
@@ -418,18 +433,22 @@ void main()
 
 #ifdef EMEN_MEDIA_COMBUSTION
 	EmSheet flames = combustionSheet(cameraPosition, rayDirection, sceneDistance);
+	/* Without anything which stops the ray, sparks may still cross it. */
+	float clearStanding = flames.distance < 1.0e30 ? flames.distance : emFrame.layer.y;
 
 	if ( hitCount == 0 )
 	{
-		outColor = vec4(sceneColor * flames.transmittance + flames.light, 1.0);
-		outTransmittance = vec4(flames.transmittance, flameResponse(flames.light, flames.transmittance, outColor.rgb), 0.0, 0.0);
+		outColor = mediaOutput(sceneColor, flames.light, flames.transmittance, clearStanding, sceneDistance);
+		outTransmittance = vec4(flames.transmittance, flameResponse(flames.light, flames.transmittance, sceneColor * flames.transmittance + flames.light), 0.0, 0.0);
 
 		return;
 	}
 #else
+	float clearStanding = 0.0;
+
 	if ( hitCount == 0 )
 	{
-		outColor = vec4(sceneColor, 1.0);
+		outColor = mediaOutput(sceneColor, vec3(0.0), 1.0, clearStanding, sceneDistance);
 		outTransmittance = vec4(1.0, 0.0, 0.0, 0.0);
 
 		return;
@@ -491,6 +510,8 @@ void main()
 
 	float transmittance = 1.0;
 	vec3 inscatter = vec3(0.0);
+	/* What each step stops of the ray, times where it stands: over the whole, the distance of the media. */
+	float standing = 0.0;
 #ifdef EMEN_MEDIA_COMBUSTION
 	/* What the flames bring to the pixel once the clouds in front of them have taken their share. */
 	vec3 flameLight = vec3(0.0);
@@ -509,6 +530,7 @@ void main()
 		{
 			flameLight = transmittance * flames.light;
 			inscatter += flameLight;
+			standing += transmittance * (1.0 - flames.transmittance) * flames.distance;
 			transmittance *= flames.transmittance;
 			flames = EmSheet(vec3(0.0), 1.0, 3.0e38);
 		}
@@ -602,6 +624,7 @@ void main()
 			float stepTransmittance = exp(-sigmaT * stepLength);
 
 			inscatter += transmittance * (source / sigmaT) * (1.0 - stepTransmittance);
+			standing += transmittance * (1.0 - stepTransmittance) * t;
 			transmittance *= stepTransmittance;
 
 			if ( transmittance <= MinTransmittance )
@@ -617,12 +640,20 @@ void main()
 	/* Farther than every cloud. */
 	flameLight += transmittance * flames.light;
 	inscatter += transmittance * flames.light;
+
+	if ( flames.transmittance < 1.0 )
+	{
+		standing += transmittance * (1.0 - flames.transmittance) * flames.distance;
+	}
+
 	transmittance *= flames.transmittance;
 #endif
 
-	outColor = vec4(sceneColor * transmittance + inscatter, 1.0);
+	standing = transmittance < 1.0 ? standing / (1.0 - transmittance) : clearStanding;
+
+	outColor = mediaOutput(sceneColor, inscatter, transmittance, standing, sceneDistance);
 #ifdef EMEN_MEDIA_COMBUSTION
-	outTransmittance = vec4(transmittance, flameResponse(flameLight, flameTransmittance, outColor.rgb), 0.0, 0.0);
+	outTransmittance = vec4(transmittance, flameResponse(flameLight, flameTransmittance, sceneColor * transmittance + inscatter), 0.0, 0.0);
 #else
 	outTransmittance = vec4(transmittance, 0.0, 0.0, 0.0);
 #endif
@@ -3726,6 +3757,21 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		return nearest.count();
 	}
 
+	float
+	VolumetricMedia::nearestSparks () const noexcept
+	{
+		auto nearest = 0.0F;
+
+		for ( const auto & draw : std::span{m_sparkDraws}.first(m_sparkDrawCount) )
+		{
+			const auto distance = Vector< 3, float >{draw.block.origin[X], draw.block.origin[Y], draw.block.origin[Z]}.length();
+
+			nearest = nearest > 0.0F ? std::min(nearest, distance) : distance;
+		}
+
+		return nearest;
+	}
+
 	void
 	VolumetricMedia::drawSparks (const CommandBuffer & commandBuffer) const noexcept
 	{
@@ -3937,6 +3983,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			withReduction = withCombustion && combustion.reduced > 0;
 		}
 
+		/* The air in front of the media belongs to the fog: when it runs, it lays them. */
+		const auto isApart = m_layerConsumer != nullptr && m_layerConsumer->laysMedia(context);
+
+		block.layer = {isApart ? 1.0F : 0.0F, this->nearestSparks(), 0.0F, 0.0F};
+
 		this->reportClouds(*clouds, census);
 
 		/* ⚠️ NO early-out on zero clouds drawn (their shapes still growing): the pass runs anyway and
@@ -3959,6 +4010,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		m_preparedFrame.isWritten = true;
 		m_preparedFrame.withCascades = withCascades;
+		m_preparedFrame.isApart = isApart;
 
 		/* ---- The light inside the smoke of the explosions. ---- */
 		if ( withCombustion )
@@ -4188,6 +4240,13 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			renderer.bindlessTextureManager().descriptorSet(),
 			drawOver
 		);
+
+		if ( frame.isApart )
+		{
+			m_layerConsumer->setMediaLayer({.light = &m_outputTarget, .transmittance = &m_transmittanceTarget});
+
+			return inputColor;
+		}
 
 		return m_outputTarget;
 	}

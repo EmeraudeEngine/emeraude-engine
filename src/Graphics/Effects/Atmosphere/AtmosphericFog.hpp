@@ -111,7 +111,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			};
 
 			/**
-			 * @brief Push constants for the atmospheric fog pass (64 bytes). The camera and the depth reconstruction come
+			 * @brief Push constants for the atmospheric fog pass (68 bytes). The camera and the depth reconstruction come
 			 * from the chain's view reconstruction (FrameContext::view).
 			 */
 			struct EMEN_API FogPushConstants
@@ -135,6 +135,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				float inscatterIntensity;
 				/* Sky fog option (0.0 = off, 1.0 = on). */
 				float skyFogEnabled;
+				/* 1.0 when the frame holds media to lay (MediaLayer). */
+				float mediaEnabled;
 			};
 
 			/* The Vulkan spec only guarantees 128 bytes for maxPushConstantsSize, and part of the
@@ -143,7 +145,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			 * disappears -- invisible on NVIDIA, which exposes 256. That is exactly how RTR was dead on
 			 * min-spec until ae61e368. Over the floor, move the block to a per-frame UBO (RTR and
 			 * ContactShadows are the ported references), never trim it to squeeze back under.
-			 * 64 bytes since the view reconstruction (2026-10-25): 64 bytes of headroom left. */
+			 * 68 bytes with the media (2026-12-27): 60 bytes of headroom left. */
 			static_assert(sizeof(FogPushConstants) <= 128, "Push constant block over the 128-byte Vulkan minimum guarantee: move it to a per-frame UBO.");
 
 			/**
@@ -179,6 +181,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::execute() */
 			[[nodiscard]]
 			const Vulkan::TextureInterface & execute (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::TextureInterface & inputColor, const FrameContext & context) noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::laysMedia()
+			 * @note ⚠️ The conditions under which execute() draws: they change together.
+			 */
+			[[nodiscard]]
+			bool laysMedia (const FrameContext & context) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setMediaLayer() */
+			void
+			setMediaLayer (const MediaLayer & layer) noexcept override
+			{
+				m_media = layer;
+			}
 
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresDepth() */
 			[[nodiscard]]
@@ -260,6 +276,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::shared_ptr< Vulkan::PipelineLayout > m_fogLayout;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_fogPerFrame;
 			std::optional< Base::PixelFactory::Color<> > m_inscatterColorOverride;
+			/* The media of the frame, empty when there is none. RENDER THREAD. */
+			MediaLayer m_media;
 			/* One warning per effect instance, not one per frame. */
 			bool m_missingMediumReported{false};
 	};

@@ -60,9 +60,9 @@ not one pixel of a cloud or of the sky changed on `forest` and `terrain`; the pa
 ones out of view no longer tested by every pixel) and the same on `forest` (7 clouds).
 
 **The slot:** `EffectSlot::LocalMedia`, between `VolumetricLight` and `Fog`. A cloud attenuates what lies
-behind it (shafts included), and the atmosphere then attenuates the cloud at the depth of the
-SURFACE behind it — the known approximation of compositing a volume before a depth-driven fog.
-The pass composites `scene · T + L` itself (the VolumetricScattering pattern): no combine snippet.
+behind it (shafts included). In a scene with a fog, the media are written apart and the fog lays them at
+their own distance (since 2026-12-27, doc [54](../54-the-media-in-the-fog.md); before, at the depth of the SURFACE behind them).
+Without one, the pass composites `scene · T + L` itself (the VolumetricScattering pattern): no combine snippet.
 
 **The march, per pixel** — box tests against every drawn cloud (≤ 8 hits kept, front to back),
 then ONE march over the UNION of the intervals, from the first entry to `min(last exit, scene

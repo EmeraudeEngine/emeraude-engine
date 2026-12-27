@@ -95,7 +95,8 @@ Single-pass analytical fog using closed-form integral (no iterative sampling). R
 > ⚠️ **A [0,1] constant reaching this buffer is always a bug.** It reads black at any real exposure,
 > and the mistake is invisible in code review because the numbers look like colours.
 
-See `docs/caution-points.md` for the Y-reconstruction pitfall.
+See `docs/caution-points.md` for the Y-reconstruction pitfall. The smoke, the fire and the clouds in front of the surface: the fog lays
+them at their own distance, doc [54](../54-the-media-in-the-fog.md).
 
 **Code references:**
 - `Effects/Atmosphere/AtmosphericFog.hpp` — Parameters, FogPushConstants, API

@@ -140,7 +140,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			};
 
 			/**
-			 * @brief Push constants for the scattering pass (120 bytes).
+			 * @brief Push constants for the scattering pass (84 bytes).
 			 */
 			struct EMEN_API ScatteringPushConstants
 			{
@@ -169,6 +169,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				float sampleCount;
 				float cascadeCount;
 				float shadowBias;
+				/* 1.0 when the frame holds media to lay (MediaLayer). */
+				float mediaEnabled;
 			};
 
 			/* The Vulkan spec only guarantees 128 bytes for maxPushConstantsSize, and part of the
@@ -177,7 +179,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			 * its contribution silently disappears -- invisible on NVIDIA, which exposes 256. That
 			 * is exactly how RTR was dead on min-spec until ae61e368. This is also why the four
 			 * cascade matrices (256 bytes on their own) travel in a per-frame UBO instead.
-			 * 80 bytes since the view reconstruction (2026-10-25): 48 bytes of headroom left. */
+			 * 84 bytes with the media (2026-12-27): 44 bytes of headroom left. */
 			static_assert(sizeof(ScatteringPushConstants) <= 128, "Push constant block over the 128-byte Vulkan minimum guarantee: move it to a per-frame UBO.");
 
 			/**
@@ -213,6 +215,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::execute() */
 			[[nodiscard]]
 			const Vulkan::TextureInterface & execute (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::TextureInterface & inputColor, const FrameContext & context) noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::laysMedia()
+			 * @note ⚠️ The conditions under which execute() draws: they change together.
+			 */
+			[[nodiscard]]
+			bool laysMedia (const FrameContext & context) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setMediaLayer() */
+			void
+			setMediaLayer (const MediaLayer & layer) noexcept override
+			{
+				m_media = layer;
+			}
 
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::requiresDepth() */
 			[[nodiscard]]
@@ -275,6 +291,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::shared_ptr< Vulkan::PipelineLayout > m_scatteringLayout;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_scatteringPerFrame;
 			std::vector< std::unique_ptr< Vulkan::UniformBufferObject > > m_cascadeUBOs;
+			/* The media of the frame, empty when there is none. RENDER THREAD. */
+			MediaLayer m_media;
 			/* One warning per effect instance, not one per frame. */
 			bool m_missingMediumReported{false};
 			bool m_missingCSMLightReported{false};

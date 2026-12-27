@@ -177,6 +177,7 @@
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
 #include "Graphics/Effects/Shared/LineLightGLSL.hpp"
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
+#include "Graphics/Effects/Shared/MediaLayerGLSL.hpp"
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/Effects/Shared/ReflectedMediaGLSL.hpp"
 #include "Graphics/Effects/Shared/SeaCausticsGLSL.hpp"

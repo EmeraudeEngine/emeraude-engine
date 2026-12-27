@@ -1196,6 +1196,20 @@ namespace EmEn::Graphics
 			{
 				consumer->setReflectedMediaSource(producing && producer->isCreated() && clouds->combustionCount() > 0 ? producer.get() : nullptr);
 			}
+
+			/* ---- The media apart, laid by the fog ----
+			 * The layer of the frame before is taken back first: the producer hands this frame's once it is written. */
+			const auto fog = this->enabledEffect(EffectSlot::Fog);
+
+			if ( fog != nullptr )
+			{
+				fog->setMediaLayer({});
+			}
+
+			if ( producer != nullptr )
+			{
+				producer->setMediaLayerConsumer(producing && fog != nullptr && fog->isCreated() && fog->isReady() ? fog.get() : nullptr);
+			}
 		}
 
 		/* ---- The ambient-occlusion lane ----

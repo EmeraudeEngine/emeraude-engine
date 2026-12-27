@@ -231,6 +231,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				/** @brief x = sky luminance (nits, scale of the irradiance cubemap), y = ground albedo, z = cascade count, w = the
 				 * frame's IBL group in the bindless table as the bits of a uint (BindlessTextureManager::iblSlotBase()). */
 				std::array< float, 4 > ambient{};
+				/** @brief x = 1 when the media are written apart, for the fog to lay them (IndirectPostProcessEffect::MediaLayer), y = where a
+				 * pixel stands which holds sparks alone, in metres. */
+				std::array< float, 4 > layer{};
 				/** @brief The clouds, then what burns from MaxClouds on. */
 				std::array< MediumVolumeBlock, MaxMediumVolumes > volumes{};
 				/** @brief x = combustion volume count, y = their step count, z = how many of them, the first ones, the reduced pass marches,
@@ -245,7 +248,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				std::array< BlastBlock, MaxCombustions > blasts{};
 			};
 
-			static_assert(sizeof(FrameBlock) == (2 * 64) + (7 * 16) + (MaxMediumVolumes * 112) + (MaxCombustions * 144), "FrameBlock must match the GLSL std140 block !");
+			static_assert(sizeof(FrameBlock) == (2 * 64) + (8 * 16) + (MaxMediumVolumes * 112) + (MaxCombustions * 144), "FrameBlock must match the GLSL std140 block !");
 			static_assert(sizeof(FrameBlock) <= 16384, "FrameBlock must fit the uniform range every device gives !");
 
 			/** @brief Why the clouds of a frame were drawn or not — the census the pass traces. */
@@ -381,6 +384,13 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			[[nodiscard]]
 			const Vulkan::TextureInterface * recordReflectedMedia (const Vulkan::CommandBuffer & commandBuffer, const ReflectedRays & rays, const FrameContext & context) noexcept override;
 
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setMediaLayerConsumer() */
+			void
+			setMediaLayerConsumer (IndirectPostProcessEffect * consumer) noexcept override
+			{
+				m_layerConsumer = consumer;
+			}
+
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::prepareSmokeShadow() */
 			[[nodiscard]]
 			SmokeShadowSource prepareSmokeShadow (const Scenes::MediumVolumeSet & volumes, const FrameView & frameView) noexcept override;
@@ -473,6 +483,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				bool withCascades{false};
 				bool withCombustion{false};
 				bool withReduction{false};
+				/** @brief The media are written apart: the fog lays them. */
+				bool isApart{false};
 			};
 
 			/** @brief The push constants of the reflected pass. */
@@ -687,6 +699,13 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			uint32_t gatherSparks (const Scenes::MediumVolumeSet & volumes, const CombustionView & view, const Selection & selection) noexcept;
 
 			/**
+			 * @brief Returns how far the nearest gathered burst of sparks stands.
+			 * @return float Its distance in metres, 0 without any.
+			 */
+			[[nodiscard]]
+			float nearestSparks () const noexcept;
+
+			/**
 			 * @brief Draws the gathered sparks, inside the pass of the media.
 			 * @param commandBuffer A reference to the command buffer.
 			 */
@@ -739,6 +758,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_reflectionLastSets;
 			/* RENDER THREAD. */
 			PreparedFrame m_preparedFrame;
+			/* The effect which may lay the media at their distance, given every frame. RENDER THREAD. */
+			IndirectPostProcessEffect * m_layerConsumer{nullptr};
 			/* The sparks of the explosions, over the media: their pipeline, and what the frame draws. RENDER THREAD. */
 			Variant m_sparks;
 			std::array< SparkDraw, MaxCombustionVolumes > m_sparkDraws{};

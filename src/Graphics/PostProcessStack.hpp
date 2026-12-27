@@ -585,6 +585,8 @@ namespace EmEn::Graphics
 			 * view transmittance to the enabled VolumetricLight and LensFlare occupants, while the
 			 * scene holds clouds — the very condition under which the executor runs the producer,
 			 * so a consumer never reads a transmittance nobody wrote this frame.
+			 * @note The MEDIA LAYER pairing (Dec 2026): the enabled LocalMedia occupant learns which Fog occupant
+			 * may lay its media at their own distance (IndirectPostProcessEffect::MediaLayer).
 			 * @param clouds The scene's clouds, or nullptr.
 			 */
 			void syncSlotPairings (const Scenes::MediumVolumeSet * clouds) const noexcept;

@@ -13,7 +13,7 @@
 > **The canonical order (this IS the enum):**
 > ```
 > ContactShadows → IndirectDiffuse → Reflections → AmbientOcclusion
->   → AerialPerspective → Clouds → VolumetricLight → Fog → WaterVolume → Custom → TemporalAA → Stars → LightGlints
+>   → AerialPerspective → LocalMedia → VolumetricLight → Fog → WaterVolume → Custom → TemporalAA → Stars → LightGlints
 >   → [camera: DepthOfField → MotionBlur] → LensFlare → [camera: Glare → ToneMapping]
 >   → PostToneMapping
 > ```
@@ -34,6 +34,9 @@
 >   that scatters them. ⚠️ This buys them the transmittance of the SCENE DEPTH, which is an upper
 >   bound on the true one (a shaft scattered close to the camera is now over-attenuated). Feeding
 >   the transmittance into the shaft march is still the correct fix and stays **OPEN**.
+> - **`LocalMedia` stays before both, but a fog lays it** (2026-12-27). The shafts need the media before
+>   them, the fog needs their distance: the media are written apart and the occupant of `Fog` puts them
+>   where they stand (doc [54](../54-the-media-in-the-fog.md)).
 > - **`LensFlare` LEFT the scene phase** for between `MotionBlur` and `Glare`. A flare is formed
 >   in the optics and locked to the SCREEN, not to the world: sitting before `TemporalAA` it was
 >   reprojected along the scene's motion vectors and smeared whenever the camera moved. It now

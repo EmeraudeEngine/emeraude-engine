@@ -34,6 +34,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Effects/Shared/MediaLayerGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
@@ -56,7 +57,7 @@ namespace EmEn::Vulkan
 static constexpr auto TracerTag{"AtmosphericFogEffect"};
 
 /* Compile-time size check. */
-static_assert(sizeof(EmEn::Graphics::Effects::Atmosphere::AtmosphericFog::FogPushConstants) == 64, "FogPushConstants must be exactly 64 bytes !");
+static_assert(sizeof(EmEn::Graphics::Effects::Atmosphere::AtmosphericFog::FogPushConstants) == 68, "FogPushConstants must be exactly 68 bytes !");
 
 namespace
 {
@@ -64,8 +65,10 @@ namespace
 
 	/* ---- GLSL Shader Sources ---- */
 
-	/** @brief The view reconstruction's binding (after the three samplers: getInputLayout(3, 1)). */
-	constexpr uint32_t ViewBinding{3};
+	/** @brief The layer of the media, after the scene colour, the depth and the material properties. */
+	constexpr uint32_t MediaBinding{3};
+	/** @brief The view reconstruction's binding, after the samplers. */
+	constexpr uint32_t ViewBinding{MediaBinding + Graphics::MediaLayerGLSL::SamplerCount};
 
 	constexpr auto FogHeader = R"GLSL(
 #version 450
@@ -94,7 +97,37 @@ layout(push_constant) uniform PushConstants
 	float inscatterIntensity;
 	/* Sky fog option. */
 	float skyFogEnabled;
+	/* 1 when this frame holds media to lay. */
+	float mediaEnabled;
 };
+
+/* Exponential height fog: the share of the light it takes over a length of the ray. fogHeightFalloff is a POSITIVE decay rate, so the exponent it
+ * feeds must be NEGATED: density falls off going UP (+Y) in this Y-up world.
+ * The analytic integral below stays valid for either sign of k, which is exactly what made
+ * this defect silent: until Aug 2026 k was used unnegated, correct while +Y meant DOWN, and
+ * the Y-up flip turned it into fog that grew DENSER WITH ALTITUDE. */
+float
+fogAmountOver (vec3 cameraPosition, vec3 rayDir, float rayLength)
+{
+	vec3 effectiveEnd = cameraPosition + rayDir * rayLength;
+	float heightDiff = effectiveEnd.y - cameraPosition.y;
+
+	float k = -fogHeightFalloff;
+	float cameraOffset = cameraPosition.y - fogBaseHeight;
+
+	float fogOpticalDepth;
+
+	if ( abs(k * heightDiff) > 0.001 )
+	{
+		fogOpticalDepth = fogDensity * exp(k * cameraOffset) * (exp(k * heightDiff) - 1.0) / (k * rayDir.y);
+	}
+	else
+	{
+		fogOpticalDepth = fogDensity * exp(k * cameraOffset) * rayLength;
+	}
+
+	return 1.0 - exp(-max(fogOpticalDepth, 0.0));
+}
 
 void main()
 {
@@ -108,50 +141,31 @@ void main()
 	vec3 relative = emRelativePosition(vUV, depth);
 	vec3 rayDir = normalize(relative);
 	vec3 cameraPosition = emView.cameraPosition.xyz;
-	float cameraPosY = cameraPosition.y;
 
 	/* ⚠️ The sky is the clear value, 1.0 exactly: 0.9999 read every mountain past ~890 m as sky. */
 	bool isSky = (depth >= 1.0);
 
-	if (isSky && skyFogEnabled < 0.5)
+	EmMediaLayer media = EmMediaLayer(vec3(0.0), 1.0, 0.0);
+
+	if ( mediaEnabled > 0.5 )
+	{
+		media = emMediaLayer(ivec2(gl_FragCoord.xy));
+	}
+
+	bool holdsMedia = emHoldsMedia(media);
+
+	if ( isSky && skyFogEnabled < 0.5 && !holdsMedia )
 	{
 		/* Sky skip: no fog on sky pixels when sky fog is disabled. */
 		outColor = vec4(sceneColor, 1.0);
 		return;
 	}
 
-	/* Compute effective ray length. */
-	float effectiveLength;
+	/* The Euclidean distance to the surface. A sky pixel takes the reach of the medium as its fictive length, or nothing without sky fog: a medium
+	 * in front of that sky still stands in the air. */
+	float effectiveLength = isSky ? (skyFogEnabled < 0.5 ? 0.0 : fogMaxDistance) : min(length(relative), fogMaxDistance);
 
-	if (isSky)
-	{
-		/* Sky pixel: use fogMaxDistance as the fictive ray length. */
-		effectiveLength = fogMaxDistance;
-	}
-	else
-	{
-		/* Geometry pixel: the Euclidean distance to the surface. */
-		effectiveLength = min(length(relative), fogMaxDistance);
-	}
-
-	/* Exponential height fog. fogHeightFalloff is a POSITIVE decay rate, so the exponent it
-	 * feeds must be NEGATED: density falls off going UP (+Y) in this Y-up world.
-	 * The analytic integral below stays valid for either sign of k, which is exactly what made
-	 * this defect silent: until Aug 2026 k was used unnegated, correct while +Y meant DOWN, and
-	 * the Y-up flip turned it into fog that grew DENSER WITH ALTITUDE. */
-	vec3 effectiveEnd = cameraPosition + rayDir * effectiveLength;
-	float heightDiff = effectiveEnd.y - cameraPosY;
-
-	float k = -fogHeightFalloff;
-	float cameraOffset = cameraPosY - fogBaseHeight;
-
-	float fogOpticalDepth;
-	if (abs(k * heightDiff) > 0.001)
-		fogOpticalDepth = fogDensity * exp(k * cameraOffset) * (exp(k * heightDiff) - 1.0) / (k * rayDir.y);
-	else
-		fogOpticalDepth = fogDensity * exp(k * cameraOffset) * effectiveLength;
-
-	float fogAmount = 1.0 - exp(-max(fogOpticalDepth, 0.0));
+	float fogAmount = fogAmountOver(cameraPosition, rayDir, effectiveLength);
 
 	/* Modulate fog amount by per-pixel material fog response (A channel high nibble).
 	 * fogResponse = 1.0 → full fog (default), fogResponse = 0.0 → immune to fog
@@ -173,7 +187,16 @@ void main()
 	vec3 finalFogColor = mix(fogColor, inscatterColor * inscatterIntensity, inscatter);
 
 	/* Composite. */
-	outColor = vec4(mix(sceneColor, finalFogColor, fogAmount), 1.0);
+	vec3 color = mix(sceneColor, finalFogColor, fogAmount);
+
+	if ( holdsMedia )
+	{
+		float amountInFront = fogAmountOver(cameraPosition, rayDir, min(media.distance, fogMaxDistance));
+
+		color = emLayMedia(media, color, finalFogColor * amountInFront, 1.0 - amountInFront);
+	}
+
+	outColor = vec4(color, 1.0);
 }
 )GLSL";
 }
@@ -197,10 +220,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		/* ---- Descriptor set layout (scene color + depth + material properties, the view reconstruction) ---- */
-		auto tripleInputLayout = this->getInputLayout(3, 1);
+		/* ---- Descriptor set layout (scene color + depth + material properties + the media, the view reconstruction) ---- */
+		auto inputLayout = this->getInputLayout(ViewBinding, 1);
 
-		if ( tripleInputLayout == nullptr )
+		if ( inputLayout == nullptr )
 		{
 			return false;
 		}
@@ -214,7 +237,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			};
 
 			StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
-			sets.emplace_back(tripleInputLayout);
+			sets.emplace_back(inputLayout);
 			m_fogLayout = layoutManager.getPipelineLayout(sets, ranges);
 		}
 
@@ -233,7 +256,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		const auto fogFragment = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "AF_Fog_MatProps_FS", Saphir::ShaderType::FragmentShader, std::string{FogHeader} + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + FogFragmentShader);
+		const auto fogFragment = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "AF_Fog_MatProps_FS", Saphir::ShaderType::FragmentShader, std::string{FogHeader} + MediaLayerGLSL::sourceGLSL(MediaBinding) + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + FogFragmentShader);
 
 		if ( fogFragment == nullptr )
 		{
@@ -251,7 +274,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		}
 
 		/* ---- Create descriptor sets ---- */
-		m_fogPerFrame = this->createPerFrameDescriptorSets(tripleInputLayout, ClassId, "AFDescSet");
+		m_fogPerFrame = this->createPerFrameDescriptorSets(inputLayout, ClassId, "AFDescSet");
 
 		return !m_fogPerFrame.empty();
 	}
@@ -266,6 +289,17 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	/* ---- Execute ---- */
+
+	bool
+	AtmosphericFog::laysMedia (const FrameContext & context) const noexcept
+	{
+		if ( context.view == nullptr || context.depth == nullptr || context.materialProperties == nullptr || context.medium == nullptr || context.lightSet == nullptr || context.frameView == nullptr )
+		{
+			return false;
+		}
+
+		return context.lightSet->publishedMainLight(context.frameView->readStateIndex()).light != nullptr;
+	}
 
 	const TextureInterface &
 	AtmosphericFog::execute (const CommandBuffer & commandBuffer, const TextureInterface & inputColor, const FrameContext & context) noexcept
@@ -344,6 +378,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			static_cast< void >(m_fogPerFrame[frameIndex]->writeCombinedImageSampler(2, *inputMaterialProperties));
 		}
 
+		/* Without media the two bindings still need an image: the shader does not read it. */
+		const auto withMedia = m_media.light != nullptr && m_media.transmittance != nullptr;
+
+		static_cast< void >(m_fogPerFrame[frameIndex]->writeCombinedImageSampler(MediaBinding, withMedia ? *m_media.light : inputColor));
+		static_cast< void >(m_fogPerFrame[frameIndex]->writeCombinedImageSampler(MediaBinding + 1U, withMedia ? *m_media.transmittance : inputColor));
 		static_cast< void >(m_fogPerFrame[frameIndex]->writeUniformBufferObject(ViewBinding, *context.view));
 
 		/* Build push constants. */
@@ -363,7 +402,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			.inscatterColorG = inscatterColor[Base::Math::Y] * fogLuminance,
 			.inscatterColorB = inscatterColor[Base::Math::Z] * fogLuminance,
 			.inscatterIntensity = m_parameters.inscatterIntensity,
-			.skyFogEnabled = m_parameters.skyFogEnabled ? 1.0F : 0.0F
+			.skyFogEnabled = m_parameters.skyFogEnabled ? 1.0F : 0.0F,
+			.mediaEnabled = withMedia ? 1.0F : 0.0F
 		};
 
 		/* Record single fullscreen pass. */

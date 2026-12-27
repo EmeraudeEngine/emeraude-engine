@@ -953,6 +953,61 @@ namespace EmEn::Graphics
 
 			}
 
+			/* ---- The media apart, laid by the fog (Dec 2026) ----
+			 * A medium writes no depth. Composited before a fog which reads the depth buffer, its light took the fog of the
+			 * surface behind it (owner decision 2026-12-27, graphics doc 54). The LocalMedia occupant asks the Fog occupant,
+			 * once its own frame is known, whether it lays media THIS frame. If it does, the media are written apart and
+			 * the chain colour goes on without them: the light shafts add to the scene behind, then the fog puts the media
+			 * where they stand. If it does not, they are composited at once, as in a scene without fog.
+			 * Paired once per frame by `PostProcessStack::syncSlotPairings()`, which also takes back the layer of the
+			 * frame before. */
+
+			/** @brief The media of a frame, apart from the scene colour, at full resolution. */
+			struct MediaLayer
+			{
+				/** @brief rgb = the light sent toward the eye, in the unit of the scene colour, a = where it comes from, in metres. nullptr = no layer. */
+				const Vulkan::TextureInterface * light{nullptr};
+				/** @brief R = what goes through the media. */
+				const Vulkan::TextureInterface * transmittance{nullptr};
+			};
+
+			/**
+			 * @brief Returns whether this effect will lay a layer of media in this frame [RENDER THREAD].
+			 * @note The consumer side. ⚠️ A promise: the media are not composited anywhere else once it is given. It answers false whenever
+			 * execute() would give the chain colour back untouched.
+			 * @param context A reference to the frame.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			laysMedia ([[maybe_unused]] const FrameContext & context) const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Hands the consumer the media of this frame, or an empty layer when there is none.
+			 * @param layer The images, valid for this frame only.
+			 */
+			virtual
+			void
+			setMediaLayer ([[maybe_unused]] const MediaLayer & layer) noexcept
+			{
+
+			}
+
+			/**
+			 * @brief Hands the producer the effect which may lay its media, or nullptr when the chain holds none.
+			 * @param consumer The consumer, valid for this frame only.
+			 */
+			virtual
+			void
+			setMediaLayerConsumer ([[maybe_unused]] IndirectPostProcessEffect * consumer) noexcept
+			{
+
+			}
+
 			/* ---- Radiance targets (the overflow census, Sep 2026) ----
 			 * A PASSIVE hook: the executor asks every effect it is about to record which of its own
 			 * images hold SCENE RADIANCE (the units the chain carries before the tone mapping), and the

@@ -41,6 +41,7 @@
 #include "BlobTrait.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
+#include "Graphics/Effects/Shared/MediaLayerGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/PerceptualQualityFactor.hpp"
@@ -70,7 +71,7 @@ namespace EmEn::Vulkan
 static constexpr auto TracerTag{"VolumetricScatteringEffect"};
 
 /* Compile-time size check. */
-static_assert(sizeof(EmEn::Graphics::Effects::Atmosphere::VolumetricScattering::ScatteringPushConstants) == 80, "ScatteringPushConstants must be exactly 80 bytes !");
+static_assert(sizeof(EmEn::Graphics::Effects::Atmosphere::VolumetricScattering::ScatteringPushConstants) == 84, "ScatteringPushConstants must be exactly 84 bytes !");
 
 namespace
 {
@@ -78,12 +79,13 @@ namespace
 
 	/* ---- GLSL Shader Sources ---- */
 
-	/** @brief The view reconstruction's binding (after the cascade block: getInputLayout(4, 2)). */
-	constexpr uint32_t ViewBinding{5};
-
-	/* Bindings: 0 scene colour, 1 depth, 2 material properties, 3 cascaded shadow map,
-	 * 4 the cascade block, 5 the view reconstruction. 3 and 4 are declared by EMEN_CSM_SAMPLING_GLSL,
-	 * which owns the whole sampling convention — never restate it here. */
+	/* Bindings: 0 scene colour, 1 depth, 2 material properties, 3 cascaded shadow map, 4 and 5 the media,
+	 * 6 the cascade block, 7 the view reconstruction. 3 and 6 are declared by EMEN_CSM_SAMPLING_GLSL,
+	 * which owns the whole sampling convention — never restate it here. ⚠️ It takes literals: they follow these. */
+	constexpr uint32_t MediaBinding{4};
+	constexpr uint32_t CascadeBinding{MediaBinding + Graphics::MediaLayerGLSL::SamplerCount};
+	constexpr uint32_t ViewBinding{CascadeBinding + 1U};
+	static_assert(CascadeBinding == 6, "EMEN_CSM_SAMPLING_GLSL below declares the cascade block at the binding 6 !");
 	constexpr auto ScatteringHeader = R"GLSL(
 #version 450
 
@@ -114,10 +116,14 @@ layout(push_constant) uniform PushConstants
 	float sampleCount;
 	float cascadeCount;
 	float shadowBias;
+	/* 1 when this frame holds media to lay. */
+	float mediaEnabled;
 };
-)GLSL" EMEN_CSM_SAMPLING_GLSL(3, 4) EMEN_MARCH_DITHER_GLSL R"GLSL(
+)GLSL" EMEN_CSM_SAMPLING_GLSL(3, 6) EMEN_MARCH_DITHER_GLSL R"GLSL(
 
 const float EmPi = 3.14159265358979323846;
+/* The air in front of a medium takes one more step for this many of the march. */
+const int FrontStepShare = 4;
 
 /* Henyey-Greenstein phase function, normalised over the sphere (integrates to 1 over 4*pi sr).
  * L. G. Henyey & J. L. Greenstein, "Diffuse radiation in the galaxy", 1941. */
@@ -129,6 +135,57 @@ henyeyGreenstein (float cosTheta, float anisotropy)
 	float denominator = 1.0 + g2 - 2.0 * g * cosTheta;
 
 	return (1.0 - g2) / (4.0 * EmPi * pow(max(denominator, 1.0e-4), 1.5));
+}
+
+/* What a ray gathers of the air: the light sent toward the eye, and the share let through. */
+struct EmAir
+{
+	vec3 light;
+	float transmittance;
+};
+
+/* Marches the air between two distances of a ray, on from what it gathered before them. */
+EmAir
+marchAir (EmAir air, vec3 origin, vec3 direction, float begin, float end, int steps, float dither, vec3 scatteredRadiance)
+{
+	float stepLength = (end - begin) / float(steps);
+	float viewDepthPerMetre = dot(direction, vec3(cameraForwardX, cameraForwardY, cameraForwardZ));
+	int cascades = int(cascadeCount);
+
+	for ( int index = 0; index < steps; ++index )
+	{
+		float distanceAlongRay = begin + (float(index) + dither) * stepLength;
+		vec3 samplePosition = origin + direction * distanceAlongRay;
+
+		/* Extinction at this altitude. ⚠️ This is character-for-character the expression of
+		 * Scenes::AtmosphericMedium::densityAt(), negation included: heightFalloff is a POSITIVE
+		 * decay rate, so density must fall off going UP (+Y). The analytic form stays valid for
+		 * either sign, which is exactly what made the same mistake silent in AtmosphericFog until
+		 * the Y-up flip turned it into fog that thickened with altitude. */
+		float sigmaT = mediumDensity * exp(-mediumHeightFalloff * (samplePosition.y - mediumBaseHeight));
+
+		/* ⚠️ Cascade selection needs a VIEW-space depth and no fragment shader on the main render
+		 * target can reach a view matrix (it travels as a VERTEX-stage push constant). It does not
+		 * need one: the view depth of a point on the ray is its travelled distance projected onto
+		 * the camera forward axis. */
+		float viewDepth = distanceAlongRay * viewDepthPerMetre;
+
+		/* THE shadow lookup — the convention lives in CSMSamplingGLSL.hpp and nowhere else. This
+		 * is what the closed-form fog is structurally unable to do: it knows sky from not-sky, and
+		 * nothing about what occludes the volume. */
+		float visibility = emCSMVisibility(samplePosition, viewDepth, cascades, shadowBias);
+
+		/* Energy-conserving analytic integration of the source over the step (Hillaire, Frostbite
+		 * 2015): (1 - stepTransmittance) is the fraction extinguished within the step, which is
+		 * also what it scatters. Accumulating `source * stepLength` instead overshoots as the
+		 * optical depth per step grows, and blows up outright on a dense medium. */
+		float stepTransmittance = exp(-sigmaT * stepLength);
+
+		air.light += air.transmittance * scatteredRadiance * visibility * (1.0 - stepTransmittance);
+		air.transmittance *= stepTransmittance;
+	}
+
+	return air;
 }
 
 void main()
@@ -143,7 +200,6 @@ void main()
 	vec3 rayDir = normalize(relative);
 	vec3 cameraPosition = emView.cameraPosition.xyz;
 	float cameraPosY = cameraPosition.y;
-	vec3 cameraForward = vec3(cameraForwardX, cameraForwardY, cameraForwardZ);
 
 	/* How far to march: to the surface, or to the medium's own reach for a sky pixel.
 	 * ⚠️ Unlike the screen-space god rays this replaces, there is NO off-screen gate: a
@@ -181,7 +237,6 @@ void main()
 	}
 
 	int steps = int(max(sampleCount, 1.0));
-	float stepLength = marchLength / float(steps);
 
 	/* ⚠️ The march ORIGIN is dithered by a fraction of ONE step. Uniform steps do not produce
 	 * noise, they produce coherent BANDING on any source smaller than a step, and banding is
@@ -202,43 +257,29 @@ void main()
 	 * lux / sr, so the accumulation below comes out in cd/m2 (nits) with no gain to calibrate. */
 	vec3 scatteredRadiance = scatteringAlbedo * phase * lightIlluminance;
 
-	int cascades = int(cascadeCount);
+	EmAir air = EmAir(vec3(0.0), 1.0);
 
-	float transmittance = 1.0;
-	vec3 inscatter = vec3(0.0);
+	/* The media of the pixel cut its march in two at their distance: the air in front of them, then the air behind. ⚠️ Never read inside a march over
+	 * the whole ray: with the sky behind, its first step is longer than the way to a near smoke. */
+	EmMediaLayer media = EmMediaLayer(vec3(0.0), 1.0, 0.0);
 
-	for ( int index = 0; index < steps; ++index )
+	if ( mediaEnabled > 0.5 )
 	{
-		float distanceAlongRay = (float(index) + ditherOffset) * stepLength;
-		vec3 samplePosition = cameraPosition + rayDir * distanceAlongRay;
-
-		/* Extinction at this altitude. ⚠️ This is character-for-character the expression of
-		 * Scenes::AtmosphericMedium::densityAt(), negation included: heightFalloff is a POSITIVE
-		 * decay rate, so density must fall off going UP (+Y). The analytic form stays valid for
-		 * either sign, which is exactly what made the same mistake silent in AtmosphericFog until
-		 * the Y-up flip turned it into fog that thickened with altitude. */
-		float sigmaT = mediumDensity * exp(-mediumHeightFalloff * (samplePosition.y - mediumBaseHeight));
-
-		/* ⚠️ Cascade selection needs a VIEW-space depth and no fragment shader on the main render
-		 * target can reach a view matrix (it travels as a VERTEX-stage push constant). It does not
-		 * need one: the view depth of a point on the ray is its travelled distance projected onto
-		 * the camera forward axis. */
-		float viewDepth = distanceAlongRay * dot(rayDir, cameraForward);
-
-		/* THE shadow lookup — the convention lives in CSMSamplingGLSL.hpp and nowhere else. This
-		 * is what the closed-form fog is structurally unable to do: it knows sky from not-sky, and
-		 * nothing about what occludes the volume. */
-		float visibility = emCSMVisibility(samplePosition, viewDepth, cascades, shadowBias);
-
-		/* Energy-conserving analytic integration of the source over the step (Hillaire, Frostbite
-		 * 2015): (1 - stepTransmittance) is the fraction extinguished within the step, which is
-		 * also what it scatters. Accumulating `source * stepLength` instead overshoots as the
-		 * optical depth per step grows, and blows up outright on a dense medium. */
-		float stepTransmittance = exp(-sigmaT * stepLength);
-
-		inscatter += transmittance * scatteredRadiance * visibility * (1.0 - stepTransmittance);
-		transmittance *= stepTransmittance;
+		media = emMediaLayer(ivec2(gl_FragCoord.xy));
 	}
+
+	bool holdsMedia = emHoldsMedia(media);
+	float marchStart = 0.0;
+	EmAir inFront = air;
+
+	if ( holdsMedia )
+	{
+		marchStart = min(media.distance, marchLength);
+		air = marchAir(air, cameraPosition, rayDir, 0.0, marchStart, max(steps / FrontStepShare, 1), ditherOffset, scatteredRadiance);
+		inFront = air;
+	}
+
+	air = marchAir(air, cameraPosition, rayDir, marchStart, marchLength, steps, ditherOffset, scatteredRadiance);
 
 	/* Per-pixel medium response, from the material-properties A channel's high nibble — the SAME
 	 * lane AtmosphericFog reads, so a surface authored immune to fog is immune to both integrators.
@@ -247,15 +288,22 @@ void main()
 	uint packedAlpha = uint(materialProperties.a * 255.0);
 	float mediumResponse = float(packedAlpha >> 4u) / 15.0;
 
-	transmittance = mix(1.0, transmittance, mediumResponse);
-	inscatter *= mediumResponse;
+	air.transmittance = mix(1.0, air.transmittance, mediumResponse);
+	air.light *= mediumResponse;
 
 	/* ⚠️ The composite is a MULTIPLY on the chain colour plus an addition, not the pure add the
 	 * screen-space god rays used. That is what single scattering IS: the medium both attenuates
 	 * what is behind it and adds what it scatters. It is safe here because this effect owns both
 	 * operands inside its own pass — it does not emit a combineContribution() snippet into the
 	 * shared generated combine. */
-	outColor = vec4(sceneColor * transmittance + inscatter, 1.0);
+	vec3 color = sceneColor * air.transmittance + air.light;
+
+	if ( holdsMedia )
+	{
+		color = emLayMedia(media, color, inFront.light, inFront.transmittance);
+	}
+
+	outColor = vec4(color, 1.0);
 }
 )GLSL";
 }
@@ -278,11 +326,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		/* ---- Descriptor set layout: 4 samplers (scene, depth, material properties, shadow map)
+		/* ---- Descriptor set layout: 6 samplers (scene, depth, material properties, shadow map, the media)
 		 * plus 2 uniform buffers (the cascade block, the view reconstruction). Uniform buffers are
-		 * laid out AFTER the samplers, so the blocks land on bindings 4 and 5 — which is what the
-		 * shader declares. ---- */
-		auto inputLayout = this->getInputLayout(4, 2);
+		 * laid out AFTER the samplers, which is what the shader declares. ---- */
+		auto inputLayout = this->getInputLayout(CascadeBinding, 2);
 
 		if ( inputLayout == nullptr )
 		{
@@ -317,7 +364,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return false;
 		}
 
-		const auto scatteringFragment = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "VS_Scattering_FS", Saphir::ShaderType::FragmentShader, std::string{ScatteringHeader} + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + ScatteringFragmentShader);
+		const auto scatteringFragment = this->renderer().shaderManager().getShaderModuleFromSourceCode(this->renderer().device(), "VS_Scattering_FS", Saphir::ShaderType::FragmentShader, std::string{ScatteringHeader} + MediaLayerGLSL::sourceGLSL(MediaBinding) + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + ScatteringFragmentShader);
 
 		if ( scatteringFragment == nullptr )
 		{
@@ -358,6 +405,19 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	/* ---- Execute ---- */
+
+	bool
+	VolumetricScattering::laysMedia (const FrameContext & context) const noexcept
+	{
+		if ( context.view == nullptr || context.depth == nullptr || context.materialProperties == nullptr || context.medium == nullptr || context.lightSet == nullptr || context.frameView == nullptr )
+		{
+			return false;
+		}
+
+		const auto & light = context.lightSet->publishedMainLight(context.frameView->readStateIndex()).light;
+
+		return light != nullptr && light->usesCSM() && light->shadowMap() != nullptr && light->shadowMap()->isReadyForRendering();
+	}
 
 	const TextureInterface &
 	VolumetricScattering::execute (const CommandBuffer & commandBuffer, const TextureInterface & inputColor, const FrameContext & context) noexcept
@@ -488,7 +548,12 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			return inputColor;
 		}
 
-		static_cast< void >(m_scatteringPerFrame[frameIndex]->writeUniformBufferObject(4, *m_cascadeUBOs[frameIndex]));
+		/* Without media the two bindings still need an image: the shader does not read it. */
+		const auto withMedia = m_media.light != nullptr && m_media.transmittance != nullptr;
+
+		static_cast< void >(m_scatteringPerFrame[frameIndex]->writeCombinedImageSampler(MediaBinding, withMedia ? *m_media.light : inputColor));
+		static_cast< void >(m_scatteringPerFrame[frameIndex]->writeCombinedImageSampler(MediaBinding + 1U, withMedia ? *m_media.transmittance : inputColor));
+		static_cast< void >(m_scatteringPerFrame[frameIndex]->writeUniformBufferObject(CascadeBinding, *m_cascadeUBOs[frameIndex]));
 		static_cast< void >(m_scatteringPerFrame[frameIndex]->writeUniformBufferObject(ViewBinding, *context.view));
 
 		/* ---- Push constants ---- */
@@ -512,7 +577,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			.lightIlluminanceB = lightColor[Base::Math::Z] * lightIlluminance,
 			.sampleCount = static_cast< float >(detailCount({.setting = m_parameters.sampleCount, .leastShare = 0.5F}, context.frameView->perceptualQualityFactor())),
 			.cascadeCount = static_cast< float >(std::min(mainLight->cascadeCount(), 4U)),
-			.shadowBias = mainLight->shadowBias()
+			.shadowBias = mainLight->shadowBias(),
+			.mediaEnabled = withMedia ? 1.0F : 0.0F
 		};
 
 		IndirectPostProcessEffect::recordFullscreenPass(
