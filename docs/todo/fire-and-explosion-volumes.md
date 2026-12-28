@@ -146,8 +146,7 @@ next to its own point light: counted twice (graphics doc 13-12 § 42).
   - [x] the same on macOS and Windows (2026-12-26): the same pictures, 0 `VUID-`, no cost to be seen at rest (two runs in `docs/rundb/`);
   - [x] the cost of an explosion with its sparks on the RTX 3070 Ti at rest (2026-12-27): none to be seen;
   - [ ] the dotted pattern on the edges of the jets in the flash (doc 50 § Known gaps): find its cause;
-  - [ ] several explosions at once: reduced together since 2026-12-28 (doc 50 § *Several explosions at once*). Left: the same measure on the Apple M6, whose frame took 21.2 ms at 200 ms before
-    (run `2026-12-27-apple-m6-five-overlapping-explosions`). Not under 16.7 ms: a default of 2 volumes on macOS is the fallback, the owner's choice;
+  - [x] several explosions at once: reduced together (doc 50 § *Several explosions at once*); five of them hold 16.7 ms a frame on the Apple M6 (2026-12-28);
 - [ ] Lot 6, the lit smoke (owner, 2026-12-26: a grid of light per explosion, on a filmed mock-up; doc 52):
   - [x] the lamps, the sun, the fire and the other explosions light the smoke and the dust, the smoke shades itself. Proven on Linux on both lanes;
   - [x] the same on macOS (2026-12-26, a run in `docs/rundb/`);

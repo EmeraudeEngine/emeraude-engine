@@ -119,7 +119,7 @@ screen: every ball stood under the size where the reduced pass begins (doc [49](
   and no setting; at a higher resolution the sum is reached sooner, as the cost is.
 - One explosion alone is not concerned, nor a film (it is not marched), nor a flame.
 - ⚠️ Not where a nearer explosion already stands three or more: the reduction of the pass is the one of its weakest volume, the small ones would hold the near one down to two and cost more than they save.
-- Refused: a default of 2 volumes on macOS (15.6 ms for the same frame, the others drawn by their film). It stays the fallback.
+- Refused: a default of 2 volumes on macOS (15.6 ms for the same frame, the others drawn by their film). Not needed since: four hold the frame there.
 - The picture (four barrels, all of them volumes, exposure pinned, 0 to 255): 0.25 of mean difference at most, against 0.12 between two launches of one program; 191 pixels off by more than 24 at 100 ms, none from 200 ms on. One barrel: the same picture
   as before. ⚠️ Compare with as many explosions as there are volumes: past that number the one drawn by its film changes from a launch to the next.
 
@@ -127,8 +127,8 @@ Unreal's Niagara has a [budget of its own](https://dev.epicgames.com/documentati
 HDRP draws the transparent materials which ask for it [in a low-resolution pass](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@16.0/api/UnityEngine.Rendering.HighDefinition.HDMaterial.RenderingPass.html), chosen by the
 material. Here nothing is removed, and the frame chooses.
 
-Five barrels at 200 ms, RTX 3070 Ti, 1280 × 720: the pass from 6.0 to 2.1 ms, the frame from 8.9 to 4.9 ms; nothing changes from 450 ms on, where they were reduced already (run `2026-12-28-rtx-3070-ti-explosions-reduced-together`). On the Apple M6: not
-measured yet.
+Five barrels at 200 ms, RTX 3070 Ti, 1280 × 720: the pass from 6.0 to 2.1 ms, the frame from 8.9 to 4.9 ms; nothing changes from 450 ms on, where they were reduced already (run `2026-12-28-rtx-3070-ti-explosions-reduced-together`). On the
+Apple M6 the pass goes from 12.6 to 4.4 ms and the frame from 21.2 to 13.9 ms: 60 images a second are held at every age, the dearest one is now 1000 ms (15.0 ms, run `2026-12-28-apple-m6-explosions-reduced-together`).
 
 ## Under the temporal anti-aliasing
 
