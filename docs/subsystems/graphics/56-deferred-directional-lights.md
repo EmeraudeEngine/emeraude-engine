@@ -44,32 +44,25 @@ G-buffer holds both since the second lot of 2026-12-27, without one more attachm
   the code of every other surface; so does whatever rebuilds a position from the depth.
   - The card is drawn with the depth of the FRONT of its sphere (`AbstractVertexStage::enableImposterFrontDepth()`) and the fragment declares
     `depth_greater` (`FragmentShader::enableFartherDepth()`): what is hidden is still thrown away before it is shaded.
-  - ⚠️ The light passes are drawn where their depth is the one the ambient pass left: both write it by the same `precise` operations.
+  - ⚠️ The light passes are drawn where their depth is the one the ambient pass left. Both write it by the same `precise` operations, which is not enough: Metal builds the two shaders apart, and 12 % of the leaves lost
+    their light on an Apple M6. A light pass declares its relief nearer by a ten thousandth of its distance, 1 cm at 100 m.
   - The depth of a selection (`ShadowCasting.cpp`, `RenderTargetType::SelectionDepth`) takes the front of the sphere, or the grain of
     the relief would hide parts of the selection behind itself.
 - **The agreement of the normals is in the G LOW nibble** (`LightGenerator::packedNormalAgreement()`): 15 = one normal, every plain surface;
   below, 0.04 per step down to 0.4. The nibble held the shadow response, a yes or a no: one bit is enough for it (above).
   The two functions which use the agreement are written once for both paths (`LightGenerator::normalSpreadFunctions()`).
-- **Their shadow is looked up without the four steps below**: an imposter already casts its shadow from behind itself
+- **Their shadow is looked up without the margin below**: an imposter already casts its shadow from behind itself
   (`StandardResource::ImposterShadowMargin`). With both margins the resolved woods were 5 % brighter than the
   forward ones of the same launch at 760 m, 3 % without the second, and level with those of the program of before.
 
-## ⚠️ The shadow is looked for four depth steps nearer
+## The shadow is looked for from the visible surface
 
-The forward pass knows the exact position of its fragment. The resolve rebuilds it from the depth buffer, a conventional
-32-bit float with a near plane at 0.1 m: one step is 6 mm at 100 m, 0.6 m at 1 km, about 4 m at 2.5 km. A position rounded behind its
-own surface is in its own shadow: the far mountains of `terrain` were covered with dark spots.
+The forward pass knows the exact position of its fragment. The resolve rebuilds it from the depth buffer: a position rounded behind its own surface is in its own shadow.
 
-`emDeferredNearerDepth()` takes the depth four steps nearer to the viewer, for the shadow lookup ONLY. Toward the viewer is always
-away from a surface the viewer sees, so the error has one sign. Pixels more than 20 levels too dark on the far slopes, high sun:
-4441 with one step, 717 with two, 161 with four.
-
-- **What it costs**: beyond 1.5 km the shadow of a small object starts to thin. On the far island of `water-world`, the palms keep 77 % of
-  their shadow; the near shore keeps 98 %.
-- **What it gives**: the forward pass shades these far slopes with their own shadow map in thin stripes. The resolve does not: on the pixels
-  it lights more, it is at 1 level (median) of the image without any shadow map, the forward pass at 12.
-- **The real cure is a reversed depth** (item `reversed-z-depth`), which Unreal and Unity have: a step at 2.5 km is then under
-  a millimetre, and these four steps cost nothing.
+- **Since the depth of a view is [reversed](60-the-reversed-depth-of-the-views.md)** (2026-12-27) the rebuilt position is right to a fraction of a millimetre at any distance. `emDeferredNearerDepth()` still takes it a millionth of its
+  distance nearer to the viewer, 2 mm at 2 km, for the shadow lookup ONLY: the rounding of the rasterizer's interpolation. An imposter has a margin of its own (`StandardResource::ImposterShadowMargin`).
+- **History, the same day**: with the conventional depth one step was 4 m at 2.5 km, and the far mountains of `terrain` were covered with dark spots. A margin of four steps hid them, and thinned the shadows of small objects beyond 1.5 km: the
+  palms of the far island of `water-world` kept 77 % of theirs.
 
 ## Measured (RTX 3070 Ti, 1280×720, Release, [the run](../../rundb/2026-12-27-rtx-3070-ti-sun-in-the-deferred-resolve.md))
 

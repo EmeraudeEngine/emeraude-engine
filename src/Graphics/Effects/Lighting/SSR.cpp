@@ -42,6 +42,7 @@
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Effects/Shared/EnvironmentBRDFGLSL.hpp"
 #include "Graphics/Effects/Shared/ReflectedMediaGLSL.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
@@ -82,7 +83,7 @@ namespace
 	/* Hi-Z pyramid: mip 0 = scene depth copy. */
 	constexpr auto SSRHiZCopyComputeShader = R"GLSL(
 #version 450
-
+)GLSL" EMEN_VIEW_DEPTH_GLSL R"GLSL(
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 0, binding = 0) uniform sampler2D srcDepth;
@@ -113,7 +114,7 @@ void main()
 	 * depths belonging to entirely different pixels and kept hits on barely 3% of the screen.
 	 * The colour pyramid below always did this correctly; mip 0 of the Hi-Z never did.
 	 *
-	 * The reduction is a MIN, and mip 0 is no exception: averaging depths would invent a surface
+	 * The reduction keeps the NEAREST, and mip 0 is no exception: averaging depths would invent a surface
 	 * halfway between two of them and break the pyramid's conservative property. */
 	ivec2 sMax = ivec2(sourceMaxX, sourceMaxY);
 	ivec2 srcSize = sMax + ivec2(1);
@@ -123,26 +124,26 @@ void main()
 	ivec2 last = min(((p + ivec2(1)) * srcSize) / destSize - ivec2(1), sMax);
 	last = clamp(last, base, base + ivec2(3));   /* 1:1 and 2:1 in practice; bounded regardless. */
 
-	float minDepth = 1.0;
+	float nearest = EmFarPlaneDepth;
 
 	for ( int y = base.y; y <= last.y; ++y )
 	{
 		for ( int x = base.x; x <= last.x; ++x )
 		{
-			minDepth = min(minDepth, texelFetch(srcDepth, ivec2(x, y), 0).r);
+			nearest = emNearestDepth(nearest, texelFetch(srcDepth, ivec2(x, y), 0).r);
 		}
 	}
 
-	imageStore(dstMip, p, vec4(minDepth));
+	imageStore(dstMip, p, vec4(nearest));
 }
 )GLSL";
 
-	/* Hi-Z pyramid: mip N = MIN 2x2 of mip N-1. The MIN keeps the pyramid CONSERVATIVE:
+	/* Hi-Z pyramid: mip N = the NEAREST of the 2x2 of mip N-1. It keeps the pyramid CONSERVATIVE:
 	 * a coarse cell can never report farther than its nearest content, so the hierarchical
 	 * traversal never tunnels through geometry (Uludag, GPU Pro 5). */
 	constexpr auto SSRHiZReduceComputeShader = R"GLSL(
 #version 450
-
+)GLSL" EMEN_VIEW_DEPTH_GLSL R"GLSL(
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 0, binding = 0) uniform sampler2D srcMip;
@@ -173,7 +174,7 @@ void main()
 	float d2 = texelFetch(srcMip, min(s + ivec2(0, 1), sMax), 0).r;
 	float d3 = texelFetch(srcMip, min(s + ivec2(1, 1), sMax), 0).r;
 
-	imageStore(dstMip, p, vec4(min(min(d0, d1), min(d2, d3))));
+	imageStore(dstMip, p, vec4(emNearestDepth(emNearestDepth(d0, d1), emNearestDepth(d2, d3))));
 }
 )GLSL";
 
@@ -225,7 +226,7 @@ void main()
 #version 450
 
 /* Hi-Z screen-space ray tracing (Uludag, "Hi-Z Screen-Space Cone-Traced Reflections",
- * GPU Pro 5 — the UE-class traversal). The ray walks a MIN-depth pyramid: coarse mips are
+ * GPU Pro 5 — the UE-class traversal). The ray walks a NEAREST-depth pyramid: coarse mips are
  * skipped in exponential steps while the ray is in front of everything, refinement descends
  * only where a hit is possible, convergence lands at mip 0 with pixel precision. No linear
  * stride, no per-step thickness heuristic — the banding of the former linear march cannot
@@ -307,7 +308,7 @@ void main()
 	float centerDepth = texelFetch(hiZTex, centerCoord, 0).r;
 
 	/* Skip far-plane fragments. */
-	if (centerDepth >= 1.0)
+	if (emNothingDrawn(centerDepth))
 	{
 		outHit = vec4(0.0);
 		return;
@@ -361,8 +362,8 @@ void main()
 
 	if (reflDir.z < 0.0)
 	{
-		/* Depth decreases along the ray: solve its near-plane crossing and stop just short. */
-		rayLength = clamp((linearizeDepth(0.0) * 1.01 - viewPos.z) / reflDir.z, 0.0, rayLength);
+		/* The distance decreases along the ray: solve its near-plane crossing and stop just short. */
+		rayLength = clamp((linearizeDepth(EmNearPlaneDepth) * 1.01 - viewPos.z) / reflDir.z, 0.0, rayLength);
 	}
 
 	vec3 viewEnd = viewPos + reflDir * rayLength;
@@ -370,6 +371,7 @@ void main()
 	vec3 P0 = vec3(vUV * mip0Size, centerDepth);
 	vec3 P1 = vec3(projectToUV(viewEnd) * mip0Size, delinearizeDepth(viewEnd.z));
 	vec3 D = P1 - P0;
+	bool goesAway = emIsNearer(P0.z, P1.z);
 
 	/* Guard against degenerate screen motion. */
 	vec2 absD = abs(D.xy);
@@ -412,21 +414,21 @@ void main()
 
 		float cell = float(1 << level);
 		vec2 cellIdx = floor(P.xy / cell);
-		float minZ = texelFetch(hiZTex, ivec2(cellIdx), level).r;
+		float nearest = texelFetch(hiZTex, ivec2(cellIdx), level).r;
 
 		/* Parametric exit of the current cell. */
 		vec2 boundary = (cellIdx + step(vec2(0.0), D.xy)) * cell;
 		vec2 tB2 = (boundary - P0.xy) * invD;
 		float tBoundary = min(tB2.x, tB2.y) + tEpsilon;
 
-		/* Parametric crossing of this cell's min-depth plane. 1e18 means "no crossing", and
-		 * that is the CORRECT answer for a camera-ward ray (D.z < 0, reachable since the ray
-		 * is clipped instead of rejected): depth DECREASES along such a ray, so one already in
-		 * front of this cell's nearest surface can never meet it. The free-flight branch below
-		 * is then right, not a missed refinement. */
-		float tPlane = D.z > 1e-12 ? (minZ - P0.z) / D.z : 1e18;
+		/* Parametric crossing of this cell's nearest-depth plane. 1e18 means "no crossing", and
+		 * that is the CORRECT answer for a camera-ward ray (reachable since the ray is clipped
+		 * instead of rejected): the distance DECREASES along such a ray, so
+		 * one already in front of this cell's nearest surface can never meet it. The free-flight
+		 * branch below is then right, not a missed refinement. */
+		float tPlane = goesAway && abs(D.z) > 1e-12 ? (nearest - P0.z) / D.z : 1e18;
 
-		if (P.z < minZ && tPlane >= tBoundary)
+		if (emIsNearer(P.z, nearest) && tPlane >= tBoundary)
 		{
 			/* The whole span through this cell stays in FRONT of everything it contains:
 			 * free flight — jump to the cell exit and coarsen. */
@@ -438,9 +440,9 @@ void main()
 
 		if (level > 0)
 		{
-			/* Potential intersection inside this cell: advance to the min-depth crossing
+			/* Potential intersection inside this cell: advance to the nearest-depth crossing
 			 * (never past the cell exit) and REFINE. */
-			if (P.z < minZ)
+			if (emIsNearer(P.z, nearest))
 			{
 				t = clamp(tPlane, t, tBoundary - tEpsilon);
 			}
@@ -453,14 +455,14 @@ void main()
 		/* Level 0: exact texel. Advance to the crossing and classify with the
 		 * view-space thickness (the only heuristic left — it classifies BEHIND
 		 * from IN CONTACT, it no longer drives the march). */
-		if (P.z < minZ)
+		if (emIsNearer(P.z, nearest))
 		{
 			t = clamp(tPlane, t, tBoundary - tEpsilon);
 			P = P0 + D * t;
 		}
 
 		float rayLin = linearizeDepth(P.z);
-		float sceneLin = linearizeDepth(minZ);
+		float sceneLin = linearizeDepth(nearest);
 		float diff = rayLin - sceneLin;
 		float adaptiveThickness = thickness * max(1.0, sceneLin * 0.05);
 
@@ -591,7 +593,7 @@ void main()
 	 * confidence lets the mix substitute far more of the pixel than the lobe reflects). ---- */
 	float depth = texture(depthTex, vUV).r;
 
-	if (depth >= 1.0)
+	if (emNothingDrawn(depth))
 	{
 		outResolve = vec4(0.0);
 		return;
@@ -941,7 +943,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			}
 		}
 
-		/* ---- Hi-Z depth pyramid (min-reduction mip chain) ---- */
+		/* ---- Hi-Z depth pyramid (nearest-reduction mip chain) ---- */
 		{
 			const auto & localDevice = renderer.device();
 
@@ -1745,7 +1747,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			"\tfloat ssrCenterDepth = texture(emDepth, vUV).r;\n"
 			"\tvec3 ssrCenterNormal = texture(emNormals, vUV).rgb;\n"
 			"\tvec4 ssrResult = ssrCenterVal;\n"
-			"\tif (ssrCenterDepth < 1.0)\n"
+			"\tif (!emNothingDrawn(ssrCenterDepth))\n"
 			"\t{\n"
 			"\t\tvec4 ssrSum = vec4(0.0);\n"
 			"\t\tfloat ssrTotalWeight = 0.0;\n"

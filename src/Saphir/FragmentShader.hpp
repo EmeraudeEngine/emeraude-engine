@@ -202,7 +202,7 @@ namespace EmEn::Saphir
 
 			/**
 			 * @brief Lets the shader write gl_FragDepth, never nearer than the depth of the geometry drawn.
-			 * @note Declared `depth_greater`: a fragment whose geometry is already hidden is still thrown away before it is shaded,
+			 * @note For a view, whose depth is reversed (Graphics::DepthConvention). Declared `depth_less`: a fragment whose geometry is already hidden is still thrown away before it is shaded,
 			 * which a depth written without that promise forbids. A depth nearer than the geometry's is undefined.
 			 */
 			void

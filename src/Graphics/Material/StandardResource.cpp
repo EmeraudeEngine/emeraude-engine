@@ -56,6 +56,7 @@
 #include "GPURTMaterialData.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/CompressedImageResource.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/OceanSurface.hpp"
@@ -3200,10 +3201,13 @@ namespace EmEn::Graphics::Material
 	std::string
 	StandardResource::imposterReliefStatement (const std::string & depth, const std::string & coverage, const std::string & tilt) noexcept
 	{
+		/* The bake is a view: its depth is 1 at the near plane (z) and 0 at the far one (w). */
+		static_assert(ViewDepthConvention == DepthConvention::Reversed);
+
 		/* Clamped to the bounding sphere: a texel almost empty divides noise by noise. */
 		const std::string range = MaterialUB(UniformBlock::Component::ImposterGrid);
 
-		return "const float " + std::string{SurfaceImposterRelief} + " = clamp(mix(" + range + ".z, " + range + ".w, " + depth + " / max(" + coverage + ", 1.0e-4)) - " + tilt + ", -1.0, 1.0);";
+		return "const float " + std::string{SurfaceImposterRelief} + " = clamp(mix(" + range + ".w, " + range + ".z, " + depth + " / max(" + coverage + ", 1.0e-4)) - " + tilt + ", -1.0, 1.0);";
 	}
 
 	bool
@@ -4914,14 +4918,17 @@ namespace EmEn::Graphics::Material
 			/* Ensure the view UBO is declared in the fragment shader (needed for near/far planes). */
 			static_cast< void >(generator.declareViewUniformBlock(fragmentShader));
 
+			/* The two depths are the ones of a perspective view: 1 at the near plane, 0 at the far one. */
+			static_assert(ViewDepthConvention == DepthConvention::Reversed);
+
 			Code(fragmentShader, Location::Top) <<
 				Line::End <<
 				"/* Depth-based water opacity */" << Line::End <<
 				"float gpSceneDepth = texture(" << Bindless::Textures2D << "[" << GLSL::Functions::NonUniformEXT << "(" << BindlessTextureManager::GrabPassDepthSlot << ")]" << ", gpScreenUV).r;" << Line::End <<
 				"float gpNear = " << UniformBlock::View << "." << UniformBlock::Component::ViewProperties << ".z;" << Line::End <<
 				"float gpFar = " << UniformBlock::View << "." << UniformBlock::Component::ViewProperties << ".w;" << Line::End <<
-				"float gpLinearSceneDepth = gpNear * gpFar / (gpFar - gpSceneDepth * (gpFar - gpNear));" << Line::End <<
-				"float gpLinearWaterDepth = gpNear * gpFar / (gpFar - gl_FragCoord.z * (gpFar - gpNear));" << Line::End <<
+				"float gpLinearSceneDepth = gpNear * gpFar / (gpNear + gpSceneDepth * (gpFar - gpNear));" << Line::End <<
+				"float gpLinearWaterDepth = gpNear * gpFar / (gpNear + gl_FragCoord.z * (gpFar - gpNear));" << Line::End <<
 				/* ⚠️ Seen from INSIDE the volume (the back face: a sea seen from under it), what lies behind the surface is
 				 * not the volume — it is the air, and the sky behind it reads as kilometres of column, a full absorption.
 				 * No column there: the water between the eye and the surface is the underwater view's
@@ -5802,7 +5809,7 @@ namespace EmEn::Graphics::Material
 				"const float sfWaterDepth = max(-sfToSurface.y, 0.0) * sfColumnRatio;" << Line::End <<
 				"const float sfLandingRun = length(sfToSurface.xz) * sfColumnRatio;" << Line::End <<
 				"const float sfLandsNear = 1.0 - smoothstep(2.0 * " << foamParameters << ".x, 4.0 * " << foamParameters << ".x, sfLandingRun);" << Line::End <<
-				"const float sfBand = (1.0 - smoothstep(0.0, " << foamParameters << ".x, sfWaterDepth)) * sfLandsNear * float(sfToSurface.y < 0.0) * float(gpSceneDepth < 0.99999);" << Line::End <<
+				"const float sfBand = (1.0 - smoothstep(0.0, " << foamParameters << ".x, sfWaterDepth)) * sfLandsNear * float(sfToSurface.y < 0.0) * float(gpSceneDepth > 0.0);" << Line::End <<
 				"const vec2 sfCell = " << ShaderVariable::PositionWorldSpace << ".xz * " << foamParameters << ".y;" << Line::End <<
 				"const float sfPattern = sfFoamPattern(sfCell, length(fwidth(sfCell)));" << Line::End <<
 				"/* The band against the pattern: solid at the water line, broken into patches toward its outer edge. */" << Line::End <<

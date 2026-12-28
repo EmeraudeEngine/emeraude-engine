@@ -155,8 +155,11 @@ commands in arrays as well, but cached from one frame to the next for the static
 - **The standard opaques' order is address-defined by design.** `createStateSorted()` puts the low 16 bits of the
   MATERIAL and GEOMETRY addresses in the key (bits 47–16), to group the draws by state: their order changes between runs
   and OS with the heap, whatever the tie-break, and the creation order only decides inside one equal key. It shows only
-  at exact coplanarity (two opaque surfaces at the same depth, where the depth test keeps the first drawn). Owner
-  decision 2026-12-20: "document" — the address bits stay, as a performance order.
+  at exact coplanarity (two opaque surfaces at the same depth: the test accepts an equal one, the last drawn stays). Owner
+  decision 2026-12-20: "document" — the address bits stay, as a performance order. With the conventional depth, "the same depth"
+  reached metres apart beyond 2 km: one binary gave two pictures of the bench `depth-precision`, by launch
+  ([run](../../rundb/2026-12-27-multi-windows-flat-meshes.md)). Since the depth of a view is reversed (graphics doc
+  [60](../graphics/60-the-reversed-depth-of-the-views.md), 2026-12-27) it is again the same surface to the millimetre.
 
 **Code references:**
 - `RenderBatch.hpp` — `RenderBatch::List`, `distanceKey()`, `backToFrontKey()`, `create()`, `createBackToFront()`, `createStateSorted()`

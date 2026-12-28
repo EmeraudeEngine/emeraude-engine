@@ -55,6 +55,7 @@ namespace EmEn
 		class Frustum;
 		class Renderer;
 		class ViewMatricesCascadedUBO;
+		enum class DepthConvention : uint8_t;
 	}
 }
 
@@ -126,6 +127,18 @@ namespace EmEn::Graphics
 			asCascaded () const noexcept
 			{
 				return nullptr;
+			}
+
+			/**
+			 * @brief Returns which end of the depth buffer this projection puts the near plane at.
+			 * @note ONE truth for a target: its pipelines (depth test, depth bias) and its culling ask it here.
+			 * @return DepthConvention
+			 */
+			[[nodiscard]]
+			DepthConvention
+			depthConvention () const noexcept
+			{
+				return m_depthConvention;
 			}
 
 			/**
@@ -603,11 +616,10 @@ namespace EmEn::Graphics
 			 * the 0.1 m default is wrong in BOTH directions on a scene that is not decimetre-scaled:
 			 * a millimetric subject sits entirely INSIDE the near plane and renders nothing (measured
 			 * on the Khronos `MetalRoughSpheresNoTextures`, radius 0.00035 m — 89 times inside it,
-			 * capped at 5.5 % of frame height), while a kilometre-scale scene spends its depth
-			 * precision in the first ten centimetres. The depth test is conventional
-			 * (`VK_COMPARE_OP_LESS_OR_EQUAL`, `D32_SFLOAT`, no reversed-Z anywhere), so a float
-			 * exponent's precision concentrates near the near plane, where a large scene needs it
-			 * least. Anything that knows its subject's scale should say so.
+			 * capped at 5.5 % of frame height). A subject smaller than a decimetre must say so.
+			 * @note A kilometre-scale scene no longer needs a farther one: the depth of a view is reversed since
+			 * 2026-12-27 (DepthConvention), a 0.1 m near plane costs it no precision far away. A shadow map is
+			 * conventional: there a near plane closer than needed still spends the precision near the lamp.
 			 * @note Takes effect on the next projection update.
 			 * @param distance The distance in metres. Values <= 0 are ignored.
 			 */
@@ -635,15 +647,16 @@ namespace EmEn::Graphics
 			 * @brief Computes the 8 corners of a frustum in world space.
 			 * @note The corners are computed by transforming NDC cube corners through the inverse view-projection matrix.
 			 * @param inverseViewProjection The inverse of the view-projection matrix.
-			 * @return std::array< Base::Math::Vector< 3, float >, 8 > The frustum corners in world space.
+			 * @param depthConvention Which depth the near plane of this matrix has.
+			 * @return std::array< Base::Math::Vector< 3, float >, 8 > The frustum corners in world space, the four of the near plane first.
 			 */
 			[[nodiscard]]
-			static std::array< Base::Math::Vector< 3, float >, 8 > computeFrustumCornersWorld (const Base::Math::Matrix< 4, float > & inverseViewProjection) noexcept;
+			static std::array< Base::Math::Vector< 3, float >, 8 > computeFrustumCornersWorld (const Base::Math::Matrix< 4, float > & inverseViewProjection, DepthConvention depthConvention) noexcept;
 
 			/**
 			 * @brief Computes the 8 corners of this view's frustum in world space.
 			 * @note Uses the current projection and view matrices to compute frustum corners.
-			 * @return std::array< Base::Math::Vector< 3, float >, 8 > The frustum corners in world space.
+			 * @return std::array< Base::Math::Vector< 3, float >, 8 > The frustum corners in world space, the four of the near plane first.
 			 */
 			[[nodiscard]]
 			std::array< Base::Math::Vector< 3, float >, 8 >
@@ -651,15 +664,22 @@ namespace EmEn::Graphics
 			{
 				const auto viewProjection = this->projectionMatrix() * this->viewMatrix(false, 0);
 
-				return ViewMatricesInterface::computeFrustumCornersWorld(viewProjection.inverse());
+				return ViewMatricesInterface::computeFrustumCornersWorld(viewProjection.inverse(), m_depthConvention);
 			}
 
 		protected:
 
 			/**
 			 * @brief Constructs a view matrices interface.
+			 * @param depthConvention Which end of the depth buffer the projections put the near plane at: ViewDepthConvention for a
+			 * view, ShadowMapDepthConvention for a shadow map.
 			 */
-			ViewMatricesInterface () noexcept = default;
+			explicit
+			ViewMatricesInterface (DepthConvention depthConvention) noexcept
+				: m_depthConvention{depthConvention}
+			{
+
+			}
 
 			/* The only state this base carries, and it is shared on purpose: all three
 			 * implementations derive their near plane from the same quantity, with the same
@@ -669,5 +689,6 @@ namespace EmEn::Graphics
 		private:
 
 			float m_perceptualQualityFactor{1.0F}; ///< Render thread only.
+			DepthConvention m_depthConvention;
 	};
 }

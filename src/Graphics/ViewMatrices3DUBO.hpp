@@ -55,6 +55,11 @@ namespace EmEn
 		class DescriptorSet;
 		class UniformBufferObject;
 	}
+
+	namespace Graphics
+	{
+		enum class DepthConvention : uint8_t;
+	}
 }
 
 namespace EmEn::Graphics
@@ -72,8 +77,9 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief Creates 3D view matrices.
+			 * @param depthConvention ViewDepthConvention for a view, ShadowMapDepthConvention for a shadow map.
 			 */
-			ViewMatrices3DUBO () noexcept;
+			explicit ViewMatrices3DUBO (DepthConvention depthConvention) noexcept;
 
 			/**
 			 * @brief Destructs the 3D view matrices.

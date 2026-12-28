@@ -50,6 +50,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
@@ -68,7 +69,8 @@ namespace EmEn::Graphics
 	ViewMatricesCascadedUBO::~ViewMatricesCascadedUBO () = default;
 
 	ViewMatricesCascadedUBO::ViewMatricesCascadedUBO (uint32_t cascadeCount, float lambda) noexcept
-		: m_cascadeCount{std::clamp(cascadeCount, 1U, MaxCascadeCount)},
+		: ViewMatricesInterface{ShadowMapDepthConvention},
+		m_cascadeCount{std::clamp(cascadeCount, 1U, MaxCascadeCount)},
 		m_lambda{std::clamp(lambda, 0.0F, 1.0F)}
 	{
 		/* Update cascade count in buffer if different from default. */
@@ -340,7 +342,7 @@ namespace EmEn::Graphics
 		m_logicState.view = coordinates.getViewMatrix();
 		m_logicState.infinityView = coordinates.getInfinityViewMatrix();
 		m_logicState.position = coordinates.position();
-		m_logicState.mainFrustum.update(m_logicState.projection * m_logicState.view);
+		m_logicState.mainFrustum.update(m_logicState.projection * m_logicState.view, this->depthConvention());
 
 		m_logicState.bufferData[WorldPositionOffset + 0] = m_logicState.position.x();
 		m_logicState.bufferData[WorldPositionOffset + 1] = m_logicState.position.y();
@@ -526,7 +528,7 @@ namespace EmEn::Graphics
 			m_logicState.cascadeViewProjections[cascade] = this->computeCascadeProjection(cascade, lightDirection, cascadeCorners);
 
 			/* Update cascade frustum. */
-			m_logicState.cascadeFrustums[cascade].update(m_logicState.cascadeViewProjections[cascade]);
+			m_logicState.cascadeFrustums[cascade].update(m_logicState.cascadeViewProjections[cascade], this->depthConvention());
 
 			/* Copy matrix to buffer. */
 			std::memcpy(&m_logicState.bufferData[static_cast< size_t >(cascade) * 16], m_logicState.cascadeViewProjections[cascade].data(), 16 * sizeof(float));

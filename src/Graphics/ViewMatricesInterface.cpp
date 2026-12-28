@@ -29,6 +29,10 @@
 /* STL inclusions. */
 #include <cmath>
 
+/* Local inclusions. */
+#include "Graphics/DepthConvention.hpp"
+#include "Math/Base.hpp"
+
 namespace EmEn::Graphics
 {
 	using namespace Base::Math;
@@ -49,23 +53,25 @@ namespace EmEn::Graphics
 	}
 
 	std::array< Vector< 3, float >, 8 >
-	ViewMatricesInterface::computeFrustumCornersWorld (const Matrix< 4, float > & inverseViewProjection) noexcept
+	ViewMatricesInterface::computeFrustumCornersWorld (const Matrix< 4, float > & inverseViewProjection, DepthConvention depthConvention) noexcept
 	{
 		/* NDC cube corners (Vulkan clip space: x,y in [-1,1], z in [0,1]).
-		 * Near plane (z=0): 4 corners, Far plane (z=1): 4 corners.
 		 * Order: near-bottom-left, near-bottom-right, near-top-right, near-top-left,
 		 *		far-bottom-left, far-bottom-right, far-top-right, far-top-left */
-		static constexpr std::array< Vector< 4, float >, 8 > ndcCorners = {{
-			/* Near plane (z=0) */
-			Vector< 4, float >{-1.0F, -1.0F, 0.0F, 1.0F}, /* near-bottom-left */
-			Vector< 4, float >{ 1.0F, -1.0F, 0.0F, 1.0F}, /* near-bottom-right */
-			Vector< 4, float >{ 1.0F,  1.0F, 0.0F, 1.0F}, /* near-top-right */
-			Vector< 4, float >{-1.0F,  1.0F, 0.0F, 1.0F}, /* near-top-left */
-			/* Far plane (z=1) */
-			Vector< 4, float >{-1.0F, -1.0F, 1.0F, 1.0F}, /* far-bottom-left */
-			Vector< 4, float >{ 1.0F, -1.0F, 1.0F, 1.0F}, /* far-bottom-right */
-			Vector< 4, float >{ 1.0F,  1.0F, 1.0F, 1.0F}, /* far-top-right */
-			Vector< 4, float >{-1.0F,  1.0F, 1.0F, 1.0F}  /* far-top-left */
+		const auto nearDepth = nearPlaneDepth(depthConvention);
+		const auto farDepth = farPlaneDepth(depthConvention);
+
+		const std::array< Vector< 4, float >, 8 > ndcCorners{{
+			/* Near plane */
+			Vector< 4, float >{-1.0F, -1.0F, nearDepth, 1.0F}, /* near-bottom-left */
+			Vector< 4, float >{ 1.0F, -1.0F, nearDepth, 1.0F}, /* near-bottom-right */
+			Vector< 4, float >{ 1.0F,  1.0F, nearDepth, 1.0F}, /* near-top-right */
+			Vector< 4, float >{-1.0F,  1.0F, nearDepth, 1.0F}, /* near-top-left */
+			/* Far plane */
+			Vector< 4, float >{-1.0F, -1.0F, farDepth, 1.0F}, /* far-bottom-left */
+			Vector< 4, float >{ 1.0F, -1.0F, farDepth, 1.0F}, /* far-bottom-right */
+			Vector< 4, float >{ 1.0F,  1.0F, farDepth, 1.0F}, /* far-top-right */
+			Vector< 4, float >{-1.0F,  1.0F, farDepth, 1.0F}  /* far-top-left */
 		}};
 
 		std::array< Vector< 3, float >, 8 > worldCorners;

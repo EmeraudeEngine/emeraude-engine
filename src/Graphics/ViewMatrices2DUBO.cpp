@@ -51,6 +51,7 @@
 #include "BlobTrait.hpp"
 #include "Graphics/Air.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/SmokeShadow.hpp"
@@ -67,7 +68,11 @@ namespace EmEn::Graphics
 	using namespace Base::Math;
 	using namespace Vulkan;
 
-	ViewMatrices2DUBO::ViewMatrices2DUBO () noexcept = default;
+	ViewMatrices2DUBO::ViewMatrices2DUBO (DepthConvention depthConvention) noexcept
+		: ViewMatricesInterface{depthConvention}
+	{
+
+	}
 
 	ViewMatrices2DUBO::~ViewMatrices2DUBO () = default;
 
@@ -292,7 +297,9 @@ namespace EmEn::Graphics
 		 * directions. */
 		m_logicState.bufferData[NearPlaneOffset] = ViewMatricesInterface::computeNearPlane(m_nearestObjectDistance, fov, aspectRatio);
 
-		m_logicState.projection = Matrix< 4, float >::perspectiveProjection(fov, aspectRatio, m_logicState.bufferData[NearPlaneOffset], m_logicState.bufferData[FarPlaneOffset]);
+		const auto range = depthRange(this->depthConvention(), m_logicState.bufferData[NearPlaneOffset], m_logicState.bufferData[FarPlaneOffset]);
+
+		m_logicState.projection = Matrix< 4, float >::perspectiveProjection(fov, aspectRatio, range.atZero, range.atOne);
 
 		/*TraceDebug{ClassId} <<
 			"Perspective projection:" "\n"
@@ -328,10 +335,12 @@ namespace EmEn::Graphics
 		 * every texel-density estimate wrong in the optimistic direction. */
 		const auto halfSide = (m_logicState.bufferData[FarPlaneOffset] * 0.5F) * this->getAspectRatio();
 
+		const auto range = depthRange(this->depthConvention(), m_logicState.bufferData[NearPlaneOffset], m_logicState.bufferData[FarPlaneOffset]);
+
 		m_logicState.projection = Matrix< 4, float >::orthographicProjection(
 			-halfSide, halfSide,
 			-halfSide, halfSide,
-			m_logicState.bufferData[NearPlaneOffset], m_logicState.bufferData[FarPlaneOffset]
+			range.atZero, range.atOne
 		);
 
 		/*TraceDebug{ClassId} <<
@@ -350,7 +359,7 @@ namespace EmEn::Graphics
 		m_logicState.view = coordinates.getViewMatrix();
 		m_logicState.infinityView = coordinates.getInfinityViewMatrix();
 		m_logicState.position = coordinates.position();
-		m_logicState.frustum.update(m_logicState.projection * m_logicState.view);
+		m_logicState.frustum.update(m_logicState.projection * m_logicState.view, this->depthConvention());
 
 		/* FIXME: These data are not constantly updated on GPU. */
 		m_logicState.bufferData[WorldPositionOffset + 0] = m_logicState.position.x();

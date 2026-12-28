@@ -665,19 +665,19 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		contribution.needsDepth = true;
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Tex", .texture = &m_target});
 
-		/* ⚠️ The sky is the clear value, 1.0 exactly (the lens flare's probe, the aerial perspective). Behind a cloud a
+		/* The sky is where nothing was drawn (Shared/ViewDepthGLSL.hpp, in every combine shader). Behind a cloud a
 		 * star is worth the cloud's transmittance: a second sampler, so a second combine variant (its exact key holds
 		 * the samplers and the snippet). */
 		if ( m_mediaTransmittance != nullptr )
 		{
 			contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Clouds", .texture = m_mediaTransmittance});
 			contribution.code =
-				"\tif ( texture(emDepth, vUV).r >= 1.0 ) { em_Color.rgb += texture(starsTex, vUV).rgb * texture(starsClouds, vUV).r; }\n";
+				"\tif ( emNothingDrawn(texture(emDepth, vUV).r) ) { em_Color.rgb += texture(starsTex, vUV).rgb * texture(starsClouds, vUV).r; }\n";
 		}
 		else
 		{
 			contribution.code =
-				"\tif ( texture(emDepth, vUV).r >= 1.0 ) { em_Color.rgb += texture(starsTex, vUV).rgb; }\n";
+				"\tif ( emNothingDrawn(texture(emDepth, vUV).r) ) { em_Color.rgb += texture(starsTex, vUV).rgb; }\n";
 		}
 
 		return contribution;

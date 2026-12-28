@@ -55,7 +55,7 @@ References to equal: Unreal Engine 5 (World Partition for the streaming, Large W
 
 - A body can stand where no tile is loaded: the physics needs an explicit answer there, never a height of zero.
 - A teleport asks for every clip level at once (`terrain-cdlod-heightmap-clipmap`, § Traps).
-- The depth buffer at that view distance is `reversed-z-depth`.
+- The depth buffer holds at that view distance since it is reversed (graphics doc `60-the-reversed-depth-of-the-views.md`); the world positions do not: a 32-bit float is rounded to 1 mm at 10 km.
 
 ## References
 

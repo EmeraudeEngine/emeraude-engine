@@ -50,6 +50,7 @@
 #include "Mutex.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
+#include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractLightEmitter.hpp"
 #include "Scenes/Component/PointLight.hpp"
 #include "Scenes/Component/SpotLight.hpp"
@@ -213,8 +214,8 @@ void main ()
 		const vec2 uv = clamp(vCentre + (Taps[index] / pc.viewport.xy), vec2(0.0), vec2(1.0));
 		const float depth = texture(depthTexture, uv).r;
 
-		/* The sky (the clear value, 1.0) hides nothing. */
-		if ( depth >= 1.0 || emViewDistance(uv, depth) >= hiddenBeyond )
+		/* The sky hides nothing. */
+		if ( emNothingDrawn(depth) || emViewDistance(uv, depth) >= hiddenBeyond )
 		{
 			visible += 0.2;
 		}

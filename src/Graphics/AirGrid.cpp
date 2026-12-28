@@ -44,6 +44,7 @@
 #include "Graphics/Air.hpp"
 #include "Graphics/Effects/Shared/AirGridGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -112,7 +113,7 @@ namespace
 
 	static_assert(sizeof(AirBlock) == 64 + (7 * 16), "AirBlock must match the GLSL std140 block !");
 
-	constexpr auto GridShader = R"GLSL(
+	constexpr auto GridShader = EMEN_VIEW_DEPTH_GLSL R"GLSL(
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D grid;
@@ -175,8 +176,8 @@ void main()
 	vec2 uv = (vec2(column) + 0.5) / vec2(size.xy);
 
 	/* The ray of the column, by its two ends: where it stands at the eye, then what it travels for each metre of depth. Right for any projection. */
-	vec4 first = air.inverseRelativeViewProjection * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
-	vec4 last = air.inverseRelativeViewProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+	vec4 first = air.inverseRelativeViewProjection * vec4(uv * 2.0 - 1.0, EmNearPlaneDepth, 1.0);
+	vec4 last = air.inverseRelativeViewProjection * vec4(uv * 2.0 - 1.0, EmFarPlaneDepth, 1.0);
 
 	first.xyz /= first.w;
 	last.xyz /= last.w;

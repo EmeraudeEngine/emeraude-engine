@@ -37,6 +37,7 @@
 #include "BlobTrait.hpp"
 #include "Graphics/Air.hpp"
 #include "Graphics/Effects/Shared/AirGridGLSL.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/SkyAtmosphere.hpp"
@@ -77,7 +78,7 @@ layout(set = 0, binding = 3) uniform sampler3D inscatterVolume;
 layout(set = 0, binding = 4) uniform sampler3D transmittanceVolume;
 )GLSL";
 
-	constexpr auto FragmentShader = R"GLSL(
+	constexpr auto FragmentShader = EMEN_VIEW_DEPTH_GLSL R"GLSL(
 layout(push_constant) uniform PushConstants
 {
 	mat4 invRelativeViewProj;
@@ -90,8 +91,8 @@ void main ()
 	vec3 sceneColor = texture(sceneTex, vUV).rgb;
 	float depth = texture(depthTex, vUV).r;
 
-	/* ⚠️ The sky is the clear value, 1.0 exactly: the drawn sky already is the whole atmosphere. */
-	if ( depth >= 1.0 )
+	/* ⚠️ The sky is where nothing was drawn, the clear value exactly: the drawn sky already is the whole atmosphere. */
+	if ( emNothingDrawn(depth) )
 	{
 		outColor = vec4(sceneColor, 1.0);
 

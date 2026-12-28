@@ -59,6 +59,7 @@
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/BlastField.hpp"
 #include "Graphics/CloudShapeResource.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Effects/Atmosphere/BlastFilms.hpp"
 #include "Graphics/Effects/Atmosphere/BlastLevels.hpp"
 #include "Graphics/Effects/Shared/BlastCardGLSL.hpp"
@@ -71,6 +72,7 @@
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
 #include "Graphics/Effects/Shared/SmokeLightGLSL.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/EmissionRampResource.hpp"
 #include "Graphics/FlameField.hpp"
 #include "Graphics/FrameView.hpp"
@@ -162,7 +164,7 @@ const int MaxVolumes = MaxClouds;
 
 )GLSL";
 
-	constexpr auto MediaFrameBlockGLSL = R"GLSL(
+	constexpr auto MediaFrameBlockGLSL = EMEN_VIEW_DEPTH_GLSL R"GLSL(
 layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFrame
 {
 	mat4 inverseRelativeViewProjection;	/* Projection x view ROTATION, inverted: eye-relative, never world. */
@@ -373,17 +375,16 @@ void main()
 	 * against the relief whenever the camera turned or moved (2026-09-25). */
 	vec2 ndc = vUV * 2.0 - 1.0;
 	vec3 cameraPosition = emFrame.cameraPosition.xyz;
-	vec4 farPoint = emFrame.inverseRelativeViewProjection * vec4(ndc, 1.0, 1.0);
+	vec4 farPoint = emFrame.inverseRelativeViewProjection * vec4(ndc, EmFarPlaneDepth, 1.0);
 	vec3 rayDirection = normalize(farPoint.xyz / farPoint.w);
 
 	/* The march stops at the surface: a tree inside a cloud is buried in it, not drawn over it.
-	 * ⚠️⚠️ The sky is the CLEAR value, 1.0 exactly (the background writes no depth). A threshold
-	 * such as 0.9999 is a DISTANCE in disguise: the depth is conventional, so 1 - depth ≈ near/z,
-	 * and with the 0.089 m near plane everything past ~890 m read as sky — the clouds of `terrain`
+	 * ⚠️⚠️ The sky is the CLEAR value, exactly (the background writes no depth). A threshold beside
+	 * it is a DISTANCE in disguise: everything past it reads as sky, and the clouds of `terrain`
 	 * were drawn over every mountain they stood behind (2026-09-25). */
 	float sceneDistance = 3.0e38;
 
-	if ( depth < 1.0 )
+	if ( !emNothingDrawn(depth) )
 	{
 		vec4 surface = emFrame.inverseRelativeViewProjection * vec4(ndc, depth, 1.0);
 
@@ -1335,12 +1336,12 @@ void main()
 	/* The same ray as the full pass (see its main()). */
 	vec2 ndc = (vec2(texel) + 0.5) / vec2(size) * 2.0 - 1.0;
 	float depth = texelFetch(depthTex, texel, 0).r;
-	vec4 farPoint = emFrame.inverseRelativeViewProjection * vec4(ndc, 1.0, 1.0);
+	vec4 farPoint = emFrame.inverseRelativeViewProjection * vec4(ndc, EmFarPlaneDepth, 1.0);
 	vec3 direction = normalize(farPoint.xyz / farPoint.w);
 	vec3 origin = emFrame.cameraPosition.xyz;
 	float sceneDistance = 3.0e38;
 
-	if ( depth < 1.0 )
+	if ( !emNothingDrawn(depth) )
 	{
 		vec4 surface = emFrame.inverseRelativeViewProjection * vec4(ndc, depth, 1.0);
 
@@ -1406,7 +1407,7 @@ emReadMirror (vec2 uv, out EmMirror mirror)
 	float depth = texelFetch(depthTex, texel, 0).r;
 	vec4 surface = texelFetch(normalTex, texel, 0);
 
-	if ( depth >= 1.0 || dot(surface.xyz, surface.xyz) < 1.0e-4 )
+	if ( emNothingDrawn(depth) || dot(surface.xyz, surface.xyz) < 1.0e-4 )
 	{
 		return false;
 	}
@@ -1526,7 +1527,7 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 {
 	mat4 inverseRelativeViewProjection;
 } emFrame;
-)GLSL";
+)GLSL" EMEN_VIEW_DEPTH_GLSL;
 
 	constexpr auto ReflectionFinishFragmentShaderMain = R"GLSL(
 /* The Gaussian of a surface is drawn in two passes: sixteen taps over the whole cone leave blots, and twelve more between them fill the gaps
@@ -2101,7 +2102,7 @@ const float ResponseHalf = 0.5;
 void
 main ()
 {
-	if ( texture(depthTex, gl_FragCoord.xy * emFrame.view.yz).r < gl_FragCoord.z )
+	if ( emIsNearer(texture(depthTex, gl_FragCoord.xy * emFrame.view.yz).r, gl_FragCoord.z) )
 	{
 		discard;
 	}
@@ -4335,7 +4336,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		/* ---- The clouds, from their PUBLISHED state. ---- */
 		/* The pyramid of the very rays the shader builds, relative to the eye like them. */
 		Frustum relativeFrustum;
-		relativeFrustum.update(relativeViewProjection);
+		relativeFrustum.update(relativeViewProjection, ViewDepthConvention);
 
 		const Selection selection{.viewPosition = cameraPosition, .relativeFrustum = &relativeFrustum};
 		const std::span volumes{block.volumes};

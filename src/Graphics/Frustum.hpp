@@ -31,6 +31,9 @@
 
 /* STL inclusions. */
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <iosfwd>
 #include <string>
 
 /* Local inclusions for usages. */
@@ -39,6 +42,12 @@
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Vector.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Graphics
+{
+	enum class DepthConvention : uint8_t;
+}
 
 namespace EmEn::Graphics
 {
@@ -62,8 +71,9 @@ namespace EmEn::Graphics
 			/**
 			 * @brief Updates the frustum geometry when the camera moves.
 			 * @param viewProjectionMatrix A reference to the view-projection matrix the frustum planes are extracted from.
+			 * @param depthConvention Which end of the depth buffer this matrix puts the near plane at.
 			 */
-			void update (const Base::Math::Matrix< 4, float > & viewProjectionMatrix) noexcept;
+			void update (const Base::Math::Matrix< 4, float > & viewProjectionMatrix, DepthConvention depthConvention) noexcept;
 
 			/**
 			 * @brief Checks a point against the Frustum.
@@ -126,7 +136,6 @@ namespace EmEn::Graphics
 			{
 				return m_nearPlaneIgnored ? Near : m_planes.size();
 			}
-
 
 			/**
 			 * @brief STL streams printable object.

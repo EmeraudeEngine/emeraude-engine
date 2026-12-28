@@ -142,15 +142,15 @@ void main()
 	float depth = texture(depthTex, vUV).r;
 
 	/* The surface's offset from the camera, through the frame's inverse view-projection (ViewReconstructionGLSL): a sky
-	 * pixel (depth 1) reconstructs the far plane in its direction, which is all a sky pixel needs. Until 2026-10-25 the
+	 * pixel (the clear depth) reconstructs the far plane in its direction, which is all a sky pixel needs. Until 2026-10-25 the
 	 * distance came from clip planes frozen at 0.1 / 1000 (up to 2.1x too far with a wide lens) and the ray from a
 	 * signed tanHalfFovY, right for a perspective camera only. */
 	vec3 relative = emRelativePosition(vUV, depth);
 	vec3 rayDir = normalize(relative);
 	vec3 cameraPosition = emView.cameraPosition.xyz;
 
-	/* ⚠️ The sky is the clear value, 1.0 exactly: 0.9999 read every mountain past ~890 m as sky. */
-	bool isSky = (depth >= 1.0);
+	/* ⚠️ The sky is the clear value, exactly: a threshold beside it is a distance, and reads every mountain past it as sky. */
+	bool isSky = emNothingDrawn(depth);
 
 	EmMediaLayer media = EmMediaLayer(vec3(0.0), 1.0, 0.0);
 

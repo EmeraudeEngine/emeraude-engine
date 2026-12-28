@@ -26,7 +26,12 @@
 
 #include "Frustum.hpp"
 
+/* STL inclusions. */
+#include <cmath>
+#include <sstream>
+
 /* Local inclusions. */
+#include "Graphics/DepthConvention.hpp"
 #include "Math/Matrix.hpp"
 
 namespace EmEn::Graphics
@@ -35,7 +40,7 @@ namespace EmEn::Graphics
 	using namespace Base::Math;
 
 	void
-	Frustum::update (const Matrix< 4, float > & viewProjectionMatrix) noexcept
+	Frustum::update (const Matrix< 4, float > & viewProjectionMatrix, DepthConvention depthConvention) noexcept
 	{
 		// Extract frustum planes from view-projection matrix using Gribb-Hartmann method.
 		// The matrix is in column-major format (OpenGL style).
@@ -81,7 +86,38 @@ namespace EmEn::Graphics
 			m_planes[Top] = Plane< float >(Vector< 3, float >(a / length, b / length, c / length), d / length);
 		}
 
-		// Near plane: row3 + row2
+		/* The two ends of the depth. Of a conventional matrix, the near plane is taken at a depth of -1 (row3 + row2), farther out than
+		 * the one the rasterizer clips at (row2): a caster just before it still reaches a shadow map, whose depth is clamped. */
+		{
+			const auto a = viewProjectionMatrix[3] - viewProjectionMatrix[2];
+			const auto b = viewProjectionMatrix[7] - viewProjectionMatrix[6];
+			const auto c = viewProjectionMatrix[11] - viewProjectionMatrix[10];
+			const auto d = viewProjectionMatrix[15] - viewProjectionMatrix[14];
+			const auto length = std::sqrt((a * a) + (b * b) + (c * c));
+			/* Depth <= 1: the far plane, or the near one of a reversed matrix. */
+			const Plane< float > greatestDepth{Vector< 3, float >(a / length, b / length, c / length), d / length};
+
+			if ( depthConvention == DepthConvention::Reversed )
+			{
+				m_planes[Near] = greatestDepth;
+			}
+			else
+			{
+				m_planes[Far] = greatestDepth;
+			}
+		}
+
+		if ( depthConvention == DepthConvention::Reversed )
+		{
+			/* Depth >= 0: the far plane. ⚠️ A very small row (near / far): the plane holds the distance as their ratio, and loses nothing. */
+			const auto a = viewProjectionMatrix[2];
+			const auto b = viewProjectionMatrix[6];
+			const auto c = viewProjectionMatrix[10];
+			const auto d = viewProjectionMatrix[14];
+			const auto length = std::sqrt((a * a) + (b * b) + (c * c));
+			m_planes[Far] = Plane< float >(Vector< 3, float >(a / length, b / length, c / length), d / length);
+		}
+		else
 		{
 			const auto a = viewProjectionMatrix[3] + viewProjectionMatrix[2];
 			const auto b = viewProjectionMatrix[7] + viewProjectionMatrix[6];
@@ -89,16 +125,6 @@ namespace EmEn::Graphics
 			const auto d = viewProjectionMatrix[15] + viewProjectionMatrix[14];
 			const auto length = std::sqrt((a * a) + (b * b) + (c * c));
 			m_planes[Near] = Plane< float >(Vector< 3, float >(a / length, b / length, c / length), d / length);
-		}
-
-		// Far plane: row3 - row2
-		{
-			const auto a = viewProjectionMatrix[3] - viewProjectionMatrix[2];
-			const auto b = viewProjectionMatrix[7] - viewProjectionMatrix[6];
-			const auto c = viewProjectionMatrix[11] - viewProjectionMatrix[10];
-			const auto d = viewProjectionMatrix[15] - viewProjectionMatrix[14];
-			const auto length = std::sqrt((a * a) + (b * b) + (c * c));
-			m_planes[Far] = Plane< float >(Vector< 3, float >(a / length, b / length, c / length), d / length);
 		}
 	}
 

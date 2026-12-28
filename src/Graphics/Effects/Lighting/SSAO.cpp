@@ -102,13 +102,33 @@ vec3 reconstructPosition (vec2 uv, float depth)
 }
 
 /* The depth buffer's own resolution at this pixel, in metres along the view axis: the distance one step of the stored
- * value spans (one float ulp — D32, conventional, so the step grows as the square of the distance: ~6 mm at 100 m, ~2.4 m
- * at 2 km with a 0.1 m near plane). Through the same reconstruction as the samples: projection-agnostic. */
+ * value spans (one float ulp — D32, reversed, so the step grows as the distance: ~0.01 mm at 100 m, ~0.15 mm at 2 km with a
+ * 0.1 m near plane). Through the same reconstruction as the samples: projection-agnostic. */
 float depthStepMetres (vec2 uv, float depth, float viewDepth)
 {
 	const float ulp = exp2(floor(log2(max(depth, 1.0e-30))) - 23.0);
 
-	return abs(-emViewPosition(uv, min(depth + ulp, 1.0)).z - viewDepth);
+	return abs(-emViewPosition(uv, min(depth + ulp, EmNearPlaneDepth)).z - viewDepth);
+}
+
+/* The distance of the surface under a sample (x), and of the front-most of the four texels around it (y).
+ * The value a depth buffer stores is affine in the screen UV over a plane: interpolated between the four texels, it is the
+ * plane's own. The nearest texel's depth is the one of a point beside the sample: on a slope whose texel spans more than
+ * the radius, half of the samples stood behind it, and a bare hill far away hid half of its own sky (the same rule as
+ * SSGI's sampleHorizonCos(), graphics doc 13-12 § 18). Written a + (b - a) * t: four equal depths give that depth, to the
+ * bit. Across a silhouette the interpolated point floats between the two surfaces: the front-most tells how far the object is. */
+vec2 surfaceDepths (vec2 uv)
+{
+	const vec2 size = vec2(textureSize(depthTex, 0));
+	const vec2 position = uv * size - 0.5;
+	const vec2 firstTexel = floor(position);
+	const vec2 weight = position - firstTexel;
+	/* x = (0, 1), y = (1, 1), z = (1, 0), w = (0, 0). */
+	const vec4 quad = textureGather(depthTex, (firstTexel + 1.0) / size, 0);
+	const vec2 rows = quad.wx + (quad.zy - quad.wx) * weight.x;
+	const float frontDepth = emNearestDepth(emNearestDepth(quad.x, quad.y), emNearestDepth(quad.z, quad.w));
+
+	return vec2(emViewDepth(uv, rows.x + (rows.y - rows.x) * weight.y), emViewDepth(uv, frontDepth));
 }
 
 /* Generate a sample in a hemisphere using noise-based rotation. */
@@ -133,7 +153,7 @@ void main()
 	float centerDepth = texelFetch(depthTex, centerTexel, 0).r;
 
 	/* Skip far-plane fragments. */
-	if (centerDepth >= 1.0)
+	if (emNothingDrawn(centerDepth))
 	{
 		outAO = 1.0;
 		return;
@@ -198,12 +218,12 @@ void main()
 			continue;
 		}
 
-		/* Sample depth at projected position. */
-		float sampleDepth = emViewDepth(sampleUV, texture(depthTex, sampleUV).r);
+		/* The surface at the projected position. */
+		vec2 depths = surfaceDepths(sampleUV);
 
 		/* Range check and accumulate. */
-		float rangeCheck = smoothstep(0.0, 1.0, radius / abs(centerPos.z - sampleDepth));
-		occlusion += (sampleDepth <= samplePos.z - effectiveBias ? 1.0 : 0.0) * rangeCheck;
+		float rangeCheck = smoothstep(0.0, 1.0, radius / max(abs(centerPos.z - depths.x), abs(centerPos.z - depths.y)));
+		occlusion += (depths.x <= samplePos.z - effectiveBias ? 1.0 : 0.0) * rangeCheck;
 	}
 
 	/* Pure visibility term — the user-facing intensity is applied ONCE, in the apply pass.

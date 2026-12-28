@@ -127,9 +127,9 @@ owner-chosen proxy; D deferred.**
 
 ## ⚠️ Traps
 
-- The CSM normal offset uses the UNFLIPPED normal (`LightGenerator.ShadowMap.cpp` ~771-786). It is dormant only
-  because `NormalOffsetScale` defaults to 0. Face it toward the light for cull-none materials before anyone
-  raises it, or a leaf looks up its shadow behind itself.
+- The CSM normal offset goes toward the light on both sides of a leaf since 2026-12-27 (`LightGenerator::cascadeSampleFunction()`), and
+  it is on as soon as the filter is wide (`docs/shadow-mapping.md` § Normal-offset): a leaf lit from behind looks its shadow up on the
+  side of the light, which the transmitted light wants too.
 - Raster leaves use a HASHED alpha test; every ray query judges candidates against the fixed material cutoff
   (`RTAlphaTestGLSL.hpp` ~232). The raster and RT leaf coverage differ.
 - The wind displaces positions, never normals: the lobe choice follows the rest orientation.

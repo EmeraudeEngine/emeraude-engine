@@ -38,6 +38,8 @@
 #include <utility>
 
 /* Local inclusions. */
+#include "Graphics/DepthConvention.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/GrabPass.hpp"
 #include "Graphics/Renderer.hpp"
@@ -135,17 +137,16 @@ layout(push_constant) uniform PushConstants
 	float farPlane;
 	float sceneDepthEnabled;
 };
-
+)GLSL" EMEN_VIEW_DEPTH_GLSL R"GLSL(
+/* The distance along the axis of a perspective view: 1 at the near plane, 0 at the far one. */
 float linearizeDepth (float depth)
 {
-	float z = depth * 2.0 - 1.0;
-
-	return (2.0 * nearPlane * farPlane) / (farPlane + nearPlane - z * (farPlane - nearPlane));
+	return (nearPlane * farPlane) / (nearPlane + depth * (farPlane - nearPlane));
 }
 
 void main()
 {
-	if ( textureLod(selectionDepthTex, vUV, 0.0).r < 1.0 )
+	if ( !emNothingDrawn(textureLod(selectionDepthTex, vUV, 0.0).r) )
 	{
 		discard;
 	}
@@ -169,7 +170,7 @@ void main()
 			const vec2 uv = vUV + vec2(dx, dy) * texel;
 			const float selectionDepth = textureLod(selectionDepthTex, uv, 0.0).r;
 
-			if ( selectionDepth >= 1.0 )
+			if ( emNothingDrawn(selectionDepth) )
 			{
 				continue;
 			}
@@ -475,7 +476,7 @@ void main()
 		}
 
 		constexpr std::array< VkClearValue, 1 > clearValues{
-			VkClearValue{.depthStencil = {.depth = 1.0F, .stencil = 0}}
+			VkClearValue{.depthStencil = {.depth = farPlaneDepth(ViewDepthConvention), .stencil = 0}}
 		};
 
 		commandBuffer.beginRenderPass(*m_depthTarget->framebuffer(), m_depthTarget->renderArea(), clearValues, VK_SUBPASS_CONTENTS_INLINE);

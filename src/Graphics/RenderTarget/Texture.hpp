@@ -48,6 +48,7 @@
 /* Local inclusions for usages. */
 #include "BlobTrait.hpp"
 #include "Graphics/Compute/ProbeConvolver.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/IBLTexture.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/Types.hpp"
@@ -1073,7 +1074,7 @@ namespace EmEn::Graphics::RenderTarget
 			std::shared_ptr< Vulkan::Framebuffer > m_framebuffer;
 			/** @brief GGX prefilter of the upper mips after every render (cubemap probes). */
 			std::unique_ptr< Compute::ProbeConvolver > m_probeConvolver;
-			view_matrices_t m_viewMatrices;
+			view_matrices_t m_viewMatrices{ViewDepthConvention};
 			Base::Math::CartesianFrame< float > m_worldCoordinates;
 			bool m_isReadyForRendering{false};
 			bool m_GGXConvolutionRequested{false};

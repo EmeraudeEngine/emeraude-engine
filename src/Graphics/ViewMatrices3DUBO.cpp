@@ -50,6 +50,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -67,7 +68,11 @@ namespace EmEn::Graphics
 	using namespace Base::Math;
 	using namespace Vulkan;
 
-	ViewMatrices3DUBO::ViewMatrices3DUBO () noexcept = default;
+	ViewMatrices3DUBO::ViewMatrices3DUBO (DepthConvention depthConvention) noexcept
+		: ViewMatricesInterface{depthConvention}
+	{
+
+	}
 
 	ViewMatrices3DUBO::~ViewMatrices3DUBO () = default;
 
@@ -318,7 +323,9 @@ namespace EmEn::Graphics
 		 * `powA * 2.0F` was. */
 		m_logicState.bufferData[NearPlaneOffset] = ViewMatricesInterface::computeNearPlane(m_nearestObjectDistance, QuartRevolution< float >, 1.0F);
 
-		m_logicState.projection = Matrix< 4, float >::perspectiveProjection(QuartRevolution< float >, 1.0F, m_logicState.bufferData[NearPlaneOffset], m_logicState.bufferData[FarPlaneOffset]);
+		const auto range = depthRange(this->depthConvention(), m_logicState.bufferData[NearPlaneOffset], m_logicState.bufferData[FarPlaneOffset]);
+
+		m_logicState.projection = Matrix< 4, float >::perspectiveProjection(QuartRevolution< float >, 1.0F, range.atZero, range.atOne);
 
 		/* ⚠️ Undo the Y-up projection flip — for CUBE FACES ONLY, and never in isolation.
 		 * This is piece 2 of the three-part mechanism documented on CubemapOrientation above: it
@@ -353,10 +360,12 @@ namespace EmEn::Graphics
 		m_logicState.bufferData[NearPlaneOffset] = nearDistance;
 		m_logicState.bufferData[FarPlaneOffset] = farDistance;
 
+		const auto range = depthRange(this->depthConvention(), m_logicState.bufferData[NearPlaneOffset], m_logicState.bufferData[FarPlaneOffset]);
+
 		m_logicState.projection = Matrix< 4, float >::orthographicProjection(
 			-m_logicState.bufferData[FarPlaneOffset], m_logicState.bufferData[FarPlaneOffset],
 			-m_logicState.bufferData[FarPlaneOffset], m_logicState.bufferData[FarPlaneOffset],
-			m_logicState.bufferData[NearPlaneOffset], m_logicState.bufferData[FarPlaneOffset]
+			range.atZero, range.atOne
 		);
 
 		/*TraceDebug{ClassId} <<
@@ -383,7 +392,7 @@ namespace EmEn::Graphics
 
 			view = orientation * Matrix< 4, float >::translation(-m_logicState.position);
 			*std::next(m_logicState.infinityViews.begin(), faceIndex) = orientation * Matrix< 4, float >::translation(-m_logicState.position);
-			std::next(m_logicState.frustums.begin(), faceIndex)->update(m_logicState.projection * view);
+			std::next(m_logicState.frustums.begin(), faceIndex)->update(m_logicState.projection * view, this->depthConvention());
 
 			/* Copy view matrix to buffer data for GPU upload. */
 			constexpr auto MatrixElementCount = static_cast< std::ptrdiff_t >(Matrix4Alignment);

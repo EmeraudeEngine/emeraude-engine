@@ -27,12 +27,12 @@
     Advanced/cubemap/CSM/shadow paths still push their matrices (B1 milestone 4 pending).
     Contract details: `src/Scenes/AGENTS.md` § "Instance Transforms (SceneInstanceTransforms)"
     and `src/Saphir/AGENTS.md` § "InstanceTransforms SSBO Path".
-5b. **The sky is depth `1.0` EXACTLY** (the clear value; the background writes no depth). An effect
-    separating sky from geometry tests `depth >= 1.0` / `depth < 1.0`, never a "close to 1"
-    threshold: the depth is conventional, so `1 - depth ≈ near / z`, and `0.9999` is a camera
-    distance of ~890 m with the default near plane. Eight sites held one until 2026-09-25 and the
-    `terrain` clouds were drawn over every mountain in front of them: `docs/caution-points.md`
-    § "a sky test at `depth >= 0.9999` is a DISTANCE".
+5b. **The depth of a view is REVERSED: 1 at the near plane, 0 at the far one, and the sky is `0.0` EXACTLY**
+    (since 2026-12-27, [60](60-the-reversed-depth-of-the-views.md); the clear value; the background writes no depth). A shader
+    writes none of these numbers: `emNothingDrawn()`, `emIsNearer()`, `emNearestDepth()`, `emFarthestDepth()`
+    (`Effects/Shared/ViewDepthGLSL.hpp`), and the C++ takes them from `Graphics/DepthConvention.hpp`. Never a "close to the sky"
+    threshold: it is a camera distance (`docs/caution-points.md` § "a sky test at `depth >= 0.9999` is a DISTANCE").
+    A SHADOW MAP stays conventional: 0 near, 1 far, `LESS_OR_EQUAL`.
 5c. **Unproject CAMERA-RELATIVE**: invert `projection * viewMatrix(readStateIndex, true, 0)` (the
     infinity view: rotation, no translation) and add the camera position afterwards. The float
     inverse of the FULL view-projection distorts the screen by ±1-13 px, differently at each pose —

@@ -35,6 +35,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
@@ -88,7 +89,7 @@ layout(location = 0) out vec2 outAO; /* R = AO, G = depth (for bilateral blur). 
 
 /* RT data (set 0): the TLAS, and the mesh/material SSBOs the alpha-test rule reads. */
 layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
-)GLSL" EMEN_RT_SCENE_DATA_GLSL(2) EMEN_RT_ALPHA_TEST_GLSL_FUNCTIONS R"GLSL(
+)GLSL" EMEN_RT_SCENE_DATA_GLSL(2) EMEN_RT_ALPHA_TEST_GLSL_FUNCTIONS EMEN_VIEW_DEPTH_GLSL R"GLSL(
 
 /* Input textures (set 1). */
 layout(set = 1, binding = 0) uniform sampler2D depthTex;
@@ -130,7 +131,7 @@ void main()
 	float depth = texelFetch(depthTex, fullResCoord, 0).r;
 
 	/* Skip far-plane fragments. */
-	if (depth >= 1.0)
+	if (emNothingDrawn(depth))
 	{
 		outAO = vec2(1.0, depth);
 		return;
@@ -546,7 +547,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			"\tvec2 rtaoCenter = texture(rtaoSrc, vUV).rg;\n"
 			"\tfloat rtaoCenterDepth = rtaoCenter.g;\n"
 			"\tvec4 rtaoResult = vec4(rtaoCenter, 0.0, 1.0);\n"
-			"\tif (rtaoCenterDepth < 1.0)\n"
+			"\tif (!emNothingDrawn(rtaoCenterDepth))\n"
 			"\t{\n"
 			"\t\tvec3 rtaoCenterNormal = texture(emNormals, vUV).rgb;\n"
 			"\t\tint rtaoRadius = int(emDyn.rtaoDynamics0.y);\n"

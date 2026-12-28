@@ -44,7 +44,7 @@ camera->addLensEffect(effect);
 | `color` | The pixel the effects before this one left, in display codes; what `effect()` leaves is written |
 | `i.uv`, `i.resolution`, `i.time` | The pixel (0 to 1), the image in pixels, the seconds |
 | `emSceneColor(uv)` | The image at the entry of the pass, anywhere |
-| `emSceneDepth(uv)`, `emRawDepth(uv)`, `emIsSky(uv)`, and the `emView…` helpers of `ViewReconstructionGLSL` | With `"Requires": ["Depth"]`: metres along the view axis, the buffer's value, nothing drawn there |
+| `emSceneDepth(uv)`, `emRawDepth(uv)`, `emIsSky(uv)`, and the `emView…` helpers of `ViewReconstructionGLSL` | With `"Requires": ["Depth"]`: metres along the view axis, the buffer's value (⚠️ [reversed](../60-the-reversed-depth-of-the-views.md) since 2026-12-27: 1 at the near plane, 0 at the far one), nothing drawn there |
 | `emSceneNormal(uv)` | With `"Requires": ["Normals"]`: view space, the camera looks down -Z; `vec3(0)` where there is none |
 | `uName` | The parameter `Name` |
 

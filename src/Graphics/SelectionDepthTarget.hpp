@@ -40,6 +40,7 @@
 #include "Graphics/RenderTarget/Abstract.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/ViewMatrices2DUBO.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Scenes/AVConsole/Types.hpp"
@@ -229,7 +230,7 @@ namespace EmEn::Graphics
 			std::shared_ptr< Vulkan::ImageView > m_depthImageView;
 			std::shared_ptr< Vulkan::Framebuffer > m_framebuffer;
 			ViewMatricesInterface * m_sourceViewMatrices{nullptr};
-			ViewMatrices2DUBO m_viewMatrices;
+			ViewMatrices2DUBO m_viewMatrices{ViewDepthConvention};
 			bool m_isReadyForRendering{false};
 	};
 }

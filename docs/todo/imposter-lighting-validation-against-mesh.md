@@ -27,7 +27,8 @@ switch is 0.98 to 1.04 ([the run](../rundb/2026-12-25-rtx-3070-ti-imposter-shado
   the pictures are the dark side; cause not looked for.
 - **Per species, sun high and low**: at the switch distance, same pose, pinned exposure, frozen wind (`Scene::setVegetationWind(dir, 0, 0)`), mesh and
   imposter compared for each species (mean luminance and per-channel distribution). Only a mixed forest at noon was measured.
-- **The far trees** (beyond 2 km): 0.71 to 0.80, not settled, the meshes are no reference there (item `reversed-z-depth`).
+- **The far trees** (beyond 2 km): 0.71 to 0.80, not settled: the meshes were no reference there, a forward light reached them several times.
+  To measure again: the depth is reversed since 2026-12-27 (graphics doc `60-the-reversed-depth-of-the-views.md`).
 
 ## References
 

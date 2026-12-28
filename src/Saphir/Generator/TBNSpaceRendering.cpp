@@ -31,6 +31,7 @@
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Types.hpp"
+#include "Graphics/ViewMatricesInterface.hpp"
 #include "Saphir/Code.hpp"
 #include "Saphir/Declaration/InputAttribute.hpp"
 #include "Saphir/Declaration/InputPrimitive.hpp"
@@ -322,14 +323,16 @@ namespace EmEn::Saphir::Generator
 			}
 		}
 
-		if ( !graphicsPipeline.configureRasterizationState() )
+		const auto depthConvention = this->renderTarget()->viewMatrices().depthConvention();
+
+		if ( !graphicsPipeline.configureRasterizationState(depthConvention) )
 		{
 			Tracer::error(ClassId, "Unable to configure the graphics pipeline rasterization state !");
 
 			return false;
 		}
 
-		if ( !graphicsPipeline.configureDepthStencilState(RenderPassType::SimplePass, *renderableInstance) )
+		if ( !graphicsPipeline.configureDepthStencilState(depthConvention, RenderPassType::SimplePass, *renderableInstance) )
 		{
 			Tracer::error(ClassId, "Unable to configure the graphics pipeline depth/stencil state !");
 

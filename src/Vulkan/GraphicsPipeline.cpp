@@ -37,6 +37,7 @@
 #include "BlobTrait.hpp"
 #include "Device.hpp"
 #include "Framebuffer.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/FramebufferPrecisions.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/RasterizationOptions.hpp"
@@ -274,7 +275,7 @@ namespace EmEn::Vulkan
 	}
 
 	bool
-	GraphicsPipeline::configureRasterizationState (const RasterizationOptions * options, VkPipelineRasterizationStateCreateFlags flags, bool mirroredViewport) noexcept
+	GraphicsPipeline::configureRasterizationState (DepthConvention depthConvention, const RasterizationOptions * options, VkPipelineRasterizationStateCreateFlags flags, bool mirroredViewport) noexcept
 	{
 		m_rasterizationState.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
 		m_rasterizationState.pNext = nullptr;
@@ -353,10 +354,14 @@ namespace EmEn::Vulkan
 		 * far trees of a forest received the sun about five times, until 2026-12-25). */
 		if ( options != nullptr && options->isDepthBiasEnabled() )
 		{
+			/* A positive bias pushes the surface away from the viewer, whichever end of the buffer that is. ⚠️ The clamp turns with it: it
+			 * bounds the bias from above when it is positive, from below when it is negative. */
+			const auto sign = depthBiasSign(depthConvention);
+
 			m_rasterizationState.depthBiasEnable = VK_TRUE;
-			m_rasterizationState.depthBiasConstantFactor = options->depthBiasConstantFactor();
-			m_rasterizationState.depthBiasClamp = options->depthBiasClamp();
-			m_rasterizationState.depthBiasSlopeFactor = options->depthBiasSlopeFactor();
+			m_rasterizationState.depthBiasConstantFactor = sign * options->depthBiasConstantFactor();
+			m_rasterizationState.depthBiasClamp = sign * options->depthBiasClamp();
+			m_rasterizationState.depthBiasSlopeFactor = sign * options->depthBiasSlopeFactor();
 		}
 		else
 		{
@@ -440,7 +445,7 @@ namespace EmEn::Vulkan
 	}
 
 	bool
-	GraphicsPipeline::configureDepthStencilState (RenderPassType renderPassType, const RenderableInstance::Abstract & renderableInstance, VkPipelineDepthStencilStateCreateFlags flags) noexcept
+	GraphicsPipeline::configureDepthStencilState (DepthConvention depthConvention, RenderPassType renderPassType, const RenderableInstance::Abstract & renderableInstance, VkPipelineDepthStencilStateCreateFlags flags) noexcept
 	{
 		// FIXME: Check the render pass type to influence depth test (light code)
 		// TODO: Disable depth testing/writing on light code.
@@ -468,14 +473,14 @@ namespace EmEn::Vulkan
 			case RenderPassType::LineLightPass:
 				m_depthStencilState.depthTestEnable = VK_TRUE;
 				m_depthStencilState.depthWriteEnable = VK_FALSE;
-				m_depthStencilState.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+				m_depthStencilState.depthCompareOp = nearestDepthCompareOp(depthConvention);
 				m_depthStencilState.depthBoundsTestEnable = VK_FALSE;
 				break;
 
 			default:
 				m_depthStencilState.depthTestEnable = renderableInstance.isDepthTestDisabled() ? VK_FALSE : VK_TRUE;
 				m_depthStencilState.depthWriteEnable = renderableInstance.isDepthWriteDisabled() ? VK_FALSE : VK_TRUE;
-				m_depthStencilState.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+				m_depthStencilState.depthCompareOp = nearestDepthCompareOp(depthConvention);
 				m_depthStencilState.depthBoundsTestEnable = VK_FALSE;
 				break;
 		}

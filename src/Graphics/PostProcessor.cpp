@@ -53,6 +53,7 @@
 #include "FrameView.hpp"
 #include "Geometry/IndexedVertexResource.hpp"
 #include "GrabPass.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/DirectPostProcessEffect.hpp"
 #include "Graphics/EffectSlot.hpp"
 #include "Graphics/Geometry/Types.hpp"
@@ -780,11 +781,12 @@ namespace
 		using EmEn::Graphics::SeaImmersion;
 
 		const auto inverseRelativeViewProjection = (frameView.projectionMatrix() * frameView.infinityViewMatrix()).inverse();
+		constexpr auto NearDepth = EmEn::Graphics::nearPlaneDepth(EmEn::Graphics::ViewDepthConvention);
 
 		auto lowest = std::numeric_limits< float >::max();
 		auto highest = std::numeric_limits< float >::lowest();
 
-		for ( const auto & corner : {Vector< 4, float >{-1.0F, -1.0F, 0.0F, 1.0F}, Vector< 4, float >{1.0F, -1.0F, 0.0F, 1.0F}, Vector< 4, float >{-1.0F, 1.0F, 0.0F, 1.0F}, Vector< 4, float >{1.0F, 1.0F, 0.0F, 1.0F}} )
+		for ( const auto & corner : {Vector< 4, float >{-1.0F, -1.0F, NearDepth, 1.0F}, Vector< 4, float >{1.0F, -1.0F, NearDepth, 1.0F}, Vector< 4, float >{-1.0F, 1.0F, NearDepth, 1.0F}, Vector< 4, float >{1.0F, 1.0F, NearDepth, 1.0F}} )
 		{
 			const auto point = inverseRelativeViewProjection * corner;
 

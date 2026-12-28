@@ -35,6 +35,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/Image.hpp"
@@ -110,7 +111,7 @@ namespace EmEn::Graphics
 			}
 
 			/* Clear to depth 1.0 (maximum = no shadow). */
-			if ( !transferManager.clearDepthImage(*m_image, 1.0F) )
+			if ( !transferManager.clearDepthImage(*m_image, farPlaneDepth(ShadowMapDepthConvention)) )
 			{
 				TraceError{ClassId} << "Unable to clear dummy shadow texture !";
 
@@ -163,7 +164,7 @@ namespace EmEn::Graphics
 			createInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 			createInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 			createInfo.compareEnable = VK_TRUE;
-			createInfo.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+			createInfo.compareOp = nearestDepthCompareOp(ShadowMapDepthConvention);
 			createInfo.minLod = 0.0F;
 			createInfo.maxLod = 1.0F;
 			createInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;

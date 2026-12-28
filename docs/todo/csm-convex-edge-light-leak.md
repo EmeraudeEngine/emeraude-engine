@@ -29,6 +29,9 @@ tower-shadow edges, a long edge's median luma 91 → 141; Windows: one edge move
 snapping as the sun direction moves. To check together: whether the cascades re-snap on every sun change, and whether a
 sun moving at the real rate should update the maps less often.
 
+⚠️ Since 2026-12-27 the cascades are looked up farther along the normal when the filter is wide (one texel with `PCFSamples` 4,
+`docs/shadow-mapping.md` § Normal-offset), and the bias in depth did not move: measure the line again before anything else, it may be wider.
+
 ## What remains
 
 - Reproduce on Linux at a fixed sun (the demo's clock paused) and measure the line (pixels, width) at a pinned

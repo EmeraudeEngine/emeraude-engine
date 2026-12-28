@@ -44,6 +44,7 @@
 #include "Graphics/RenderTarget/Abstract.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/ViewMatrices2DUBO.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Mutex.hpp"
@@ -322,7 +323,7 @@ namespace EmEn::Graphics::RenderTarget
 			std::shared_ptr< Vulkan::Image > m_depthImage;
 			std::shared_ptr< Vulkan::ImageView > m_depthImageView;
 			std::shared_ptr< Vulkan::Framebuffer > m_framebuffer;
-			ViewMatrices2DUBO m_viewMatrices;
+			ViewMatrices2DUBO m_viewMatrices{ViewDepthConvention};
 			Base::Math::CartesianFrame< float > m_worldCoordinates;
 			mutable Base::Mutex m_jobsAccess;
 			std::deque< Job > m_jobs EMEN_GUARDED_BY(m_jobsAccess);

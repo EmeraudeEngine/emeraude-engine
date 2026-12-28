@@ -47,6 +47,7 @@
 
 /* Local inclusions for usages. */
 #include "BlobTrait.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/Types.hpp"
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
@@ -138,7 +139,8 @@ namespace EmEn::Graphics::RenderTarget
 					Scenes::AVConsole::ConnexionType::Input,
 					isOrthographicProjection,
 					true
-				}
+				},
+				m_viewMatrices{ShadowMapDepthConvention}
 			{
 				/* Continuous by default: a light that renders its map only once switches it to on-demand
 				 * (AbstractLightEmitter::setShadowMapRenderedOnce()). */
@@ -162,7 +164,8 @@ namespace EmEn::Graphics::RenderTarget
 					Scenes::AVConsole::ConnexionType::Input,
 					false,
 					true
-				}
+				},
+				m_viewMatrices{ShadowMapDepthConvention}
 			{
 				/* Continuous by default: a light that renders its map only once switches it to on-demand
 				 * (AbstractLightEmitter::setShadowMapRenderedOnce()). */
@@ -703,7 +706,7 @@ namespace EmEn::Graphics::RenderTarget
 					else
 					{
 						createInfo.compareEnable = VK_TRUE;
-						createInfo.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+						createInfo.compareOp = nearestDepthCompareOp(ShadowMapDepthConvention);
 					}
 					createInfo.minLod = 0.0F;
 					createInfo.maxLod = 1.0F;
@@ -864,7 +867,7 @@ namespace EmEn::Graphics::RenderTarget
 						return false;
 					}
 
-					if ( !transferManager.clearDepthImage(*m_depthImage, 1.0F) )
+					if ( !transferManager.clearDepthImage(*m_depthImage, farPlaneDepth(ShadowMapDepthConvention)) )
 					{
 						TraceError{ClassId} << "Unable to clear the depth image for shadow map '" << this->id() << "' !";
 

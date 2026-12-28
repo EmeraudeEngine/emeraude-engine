@@ -66,6 +66,7 @@
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/CubemapResource.hpp"
 #include "Graphics/DeferredLightResolve.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/ExternalInput.hpp"
 #include "Graphics/FrameCapture.hpp"
@@ -385,7 +386,7 @@ namespace EmEn::Graphics
 		this->setClearColor(Black);
 
 		/* Framebuffer clear depth/stencil values. */
-		this->setClearDepthStencilValues(1.0F, 0);
+		this->setClearDepthStencilValues(farPlaneDepth(ViewDepthConvention), 0);
 
 		this->observe(&m_window);
 	}

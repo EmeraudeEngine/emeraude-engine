@@ -69,7 +69,7 @@ namespace EmEn::Graphics
 	 *  - ALBEDO: sRGB, rgb = the albedo PREMULTIPLIED by the coverage (the bake clears to 0, so every mip keeps
 	 *    sum(albedo × coverage) / n in rgb and the coverage in alpha) — the shader divides rgb by alpha;
 	 *  - NORMAL: normalFormat(), xyz = the normal in the view space of the cell's own camera (Math::imposterCellFrame()),
-	 *    unnormalized in the mips — the shader normalizes; w = the DEPTH of the bake (0 at its near plane, 1 at its far one),
+	 *    unnormalized in the mips — the shader normalizes; w = the DEPTH of the bake (a view: 1 at its near plane, 0 at its far one),
 	 *    premultiplied by the coverage like the rest — the shader divides it by the coverage, then depthRange() turns it into
 	 *    the relief: how far the object stands in front of the card or behind it. No image of its own: the channel was free.
 	 * @note Created CLEARED (every mip, coverage 0): an imposter drawn before its bake discards every pixel.

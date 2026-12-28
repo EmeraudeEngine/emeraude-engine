@@ -114,7 +114,8 @@ hemi-octahedral mapping is `Saphir/ImposterGLSL.hpp`: ⚠️⚠️ a SECOND impl
 `Math/OctahedralMapping.hpp`, transcribed line by line — the unit tests guard the C++ one only; change both at once.
 Since 2026-12-25 it also outputs `svImposterReliefAxis`, one radius toward the eye in world space, and in a shadow pass `svImposterReliefDepth`
 (what that radius adds to the clip-space z and w; not in a cubemap pass) and `svImposterViewTilts`. In a shadow pass the "eye" is the light:
-`viewpointExpression()` brings it back from the view-projection matrix, by the sign of a conventional depth (item `reversed-z-depth`).
+`viewpointExpression()` brings it back from the view-projection matrix, whose depth grows away from the viewer when it is conventional (a shadow map), toward them when it is
+[reversed](../graphics/60-the-reversed-depth-of-the-views.md) (a view, the depth of a selection): the projection's third diagonal term gives the sign.
 
 **`ShaderVariable::RestPositionModelSpace` (`svRestPositionModelSpace`, Sep 2026)** is the raw position
 ATTRIBUTE, before skinning, the vegetation wind and any displacement — deliberately not

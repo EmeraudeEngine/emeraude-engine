@@ -949,10 +949,10 @@ namespace EmEn::Saphir
 		outputInstructions += ", 1.0);" "\n";
 
 		/* ⚠️ Infinity view (the sky background, its ONLY user): the clip depth is pinned to the
-		 * far plane, so the sky can never be clipped away by a short far distance. The projection
-		 * maps near to 0 and far to 1 (Vulkan range, not reversed), hence z = w. This is the
-		 * standard skybox depth trick (`gl_Position = clipPosition.xyww` in the Khronos glTF
-		 * Sample Viewer's skybox.vert).
+		 * far plane, so the sky can never be clipped away by a short far distance. The depth of a
+		 * view is reversed (Graphics::DepthConvention), its far plane is 0. It is the standard
+		 * skybox depth trick (`gl_Position = clipPosition.xyww` in the Khronos glTF Sample
+		 * Viewer's skybox.vert, whose depth is conventional).
 		 *
 		 * WHY, and it is not a micro-optimisation: the sky is a 512 m cuboid centred on the
 		 * camera, so its faces sit 256 m away and its corners 443 m. ANY scene whose camera far
@@ -970,19 +970,20 @@ namespace EmEn::Saphir
 		 * (synthesizeVelocityClipPositions), so the motion vectors are untouched. */
 		if ( this->isInfinityViewEnabled() )
 		{
-			outputInstructions += "\t" + std::string{m_positionOutput} + ".z = " + m_positionOutput + ".w;" "\n";
+			outputInstructions += "\t" + std::string{m_positionOutput} + ".z = 0.0;" "\n";
 		}
 
 		/* The card of an imposter, at the depth of the front of its sphere (enableImposterFrontDepth()). The screen interpolates a
-		 * depth linearly in the reciprocal of the distance of the card, and the depth of the front is concave in it: between the
-		 * corners the depth interpolated is never farther than the front's. An eye inside the sphere: the nearest depth. */
+		 * depth linearly in the reciprocal of the distance of the card, and the distance of the front in it is concave: between the
+		 * corners the depth interpolated is never farther than the front's. An eye inside the sphere: the near plane, whose depth is
+		 * 1 (the depth of a view is reversed). */
 		if ( m_imposterBillboardEnabled && m_imposterFrontDepthEnabled )
 		{
 			const std::string position{m_positionOutput};
 
 			outputInstructions += (std::stringstream{} <<
 				"\t" "const vec2 imposterFrontClip = " << position << ".zw + (" << this->viewProjectionExpression() << " * vec4(" << ShaderVariable::ImposterReliefAxis << ", 0.0)).zw;" "\n"
-				"\t" << position << ".z = imposterFrontClip.y > 1.0e-4 ? max(" << position << ".w * imposterFrontClip.x / imposterFrontClip.y, 0.0) : 0.0;" "\n"
+				"\t" << position << ".z = imposterFrontClip.y > 1.0e-4 ? min(" << position << ".w * imposterFrontClip.x / imposterFrontClip.y, " << position << ".w) : " << position << ".w;" "\n"
 			).str();
 		}
 
@@ -2117,19 +2118,22 @@ namespace EmEn::Saphir
 			return eye;
 		}
 
-		/* An orthographic view has no eye: it looks along one direction, the one its depth grows along (the third row of the
-		 * view-projection matrix, the depth going from 0 at the near plane to 1 at the far one). ⚠️ A reversed depth turns the sign. */
+		/* An orthographic view has no eye: it looks along one direction, the one its depth varies along (the third row of the
+		 * view-projection matrix). A conventional depth grows away from the viewer, a reversed one toward it. */
 		const auto viewProjection = this->viewProjectionExpression();
-		auto towardOrthographicViewer = "vec4(-" + viewProjection + "[0][2], -" + viewProjection + "[1][2], -" + viewProjection + "[2][2], 0.0)";
+		const auto depthDirection = "vec4(" + viewProjection + "[0][2], " + viewProjection + "[1][2], " + viewProjection + "[2][2], 0.0)";
 
-		/* A cascade is always orthographic, and the position its view block holds is the one of the light's entity. */
+		/* A cascade is always orthographic and conventional, and the position its view block holds is the one of the light's entity. */
 		if ( this->isCSMModeEnabled() )
 		{
-			return towardOrthographicViewer;
+			return "-" + depthDirection;
 		}
 
 		/* A 2D view is a camera, a spot light (perspective: the last term of the projection is 0) or a directional light (1). */
-		return ViewUB(Keys::UniformBlock::Component::ProjectionMatrix, false) + "[3][3] == 0.0 ? " + eye + " : " + towardOrthographicViewer;
+		const auto projection = ViewUB(Keys::UniformBlock::Component::ProjectionMatrix, false);
+
+		/* The projection itself says which way its depth goes: its third diagonal term is negative when it is conventional. */
+		return projection + "[3][3] == 0.0 ? " + eye + " : sign(" + projection + "[2][2]) * " + depthDirection;
 	}
 
 	bool

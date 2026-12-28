@@ -31,9 +31,11 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Geometry/MeshShadingSurface.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
+#include "Graphics/ViewMatricesInterface.hpp"
 #include "MeshShadingSurfaceHelper.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Declaration/Function.hpp"
@@ -343,7 +345,7 @@ namespace EmEn::Saphir::Generator
 		Code{fragmentShader, Location::Output} <<
 			"if ( " << airGrid << ".x != 0u )" << Line::End <<
 			"{" << Line::End <<
-			"	const float airDepth = " << projection << "[3][3] > 0.5 ? mix(" << viewProperties << ".z, " << viewProperties << ".w, " << GLSL::Fragment::In::FragCoord << ".z) : 1.0 / " << GLSL::Fragment::In::FragCoord << ".w;" << Line::End <<
+			"	const float airDepth = " << projection << "[3][3] > 0.5 ? mix(" << viewProperties << ".w, " << viewProperties << ".z, " << GLSL::Fragment::In::FragCoord << ".z) : 1.0 / " << GLSL::Fragment::In::FragCoord << ".w;" << Line::End <<
 			"	vec4 spriteAir = emAirBefore(" << airGrid << ".x - 1u, uintBitsToFloat(" << airGrid << ".y), " << GLSL::Fragment::In::FragCoord << ".xy / " << viewProperties << ".xy, airDepth);" << Line::End <<
 			(response.empty() ? std::string{} : "	spriteAir = mix(vec4(0.0, 0.0, 0.0, 1.0), spriteAir, clamp(" + response + ", 0.0, 1.0));\n") <<
 			"	" << ShaderVariable::OutputFragment << ".rgb = " << ShaderVariable::OutputFragment << ".rgb * spriteAir.a" << (withLight ? " + spriteAir.rgb" : "") << ';' << Line::End <<
@@ -941,14 +943,21 @@ namespace EmEn::Saphir::Generator
 
 			/* A flat geometry which shows a volume (an imposter) writes the depth of what it shows: the deferred lights, the shadows and
 			 * every effect which rebuilds a position then stand on the volume (Unreal's pixel depth offset). ⚠️ Every pass of the
-			 * object writes it, by the same `precise` operations: a light pass is drawn where its depth is the one the ambient pass left. */
+			 * object writes it: a light pass is drawn where its depth is the one the ambient pass left. The operations are `precise`, but
+			 * a compiler may still build the two shaders apart (Metal: 12 % of the leaves lost their light, 2026-12-27), so a light pass
+			 * declares its relief nearer by a ten thousandth of its distance, 1 cm at 100 m: more than the rounding of a position a few
+			 * kilometres from the origin of the world, less than what a leaf hides. */
 			if ( this->writesReliefDepth() )
 			{
+				static_assert(ViewDepthConvention == DepthConvention::Reversed, "The relief below is the smallest of the two depths.");
+
+				const auto * const margin = renderPassIsLightPass(m_renderPassType) ? " * 1.0001" : "";
+
 				fragmentShader->enableFartherDepth();
 
 				Code{*fragmentShader, Location::Output} <<
 					"precise const vec2 reliefClip = (" << ViewUB(UniformBlock::Component::ViewProjectionMatrix, false) << " * vec4(" << ShaderVariable::PositionWorldSpace << ".xyz + " << m_lightGenerator.surfaceRelief() << ", 1.0)).zw;" << Line::End <<
-					GLSL::Fragment::Out::FragDepth << " = clamp(reliefClip.x / max(reliefClip.y, 1.0e-4), " << GLSL::Fragment::In::FragCoord << ".z, 1.0);";
+					GLSL::Fragment::Out::FragDepth << " = clamp(reliefClip.x / max(reliefClip.y, 1.0e-4)" << margin << ", 0.0, " << GLSL::Fragment::In::FragCoord << ".z);";
 			}
 
 			if ( m_hasNormalsAttachment )
@@ -1372,15 +1381,17 @@ namespace EmEn::Saphir::Generator
 			}
 		}
 
+		const auto depthConvention = this->renderTarget()->viewMatrices().depthConvention();
+
 		/* A cubemap target renders through a mirrored projection — the front face must follow. */
-		if ( !graphicsPipeline.configureRasterizationState(renderable->layerRasterizationOptions(this->layerIndex()), 0, this->renderTarget()->isCubemap()) )
+		if ( !graphicsPipeline.configureRasterizationState(depthConvention, renderable->layerRasterizationOptions(this->layerIndex()), 0, this->renderTarget()->isCubemap()) )
 		{
 			Tracer::error(ClassId, "Unable to configure the graphics pipeline rasterization state !");
 
 			return false;
 		}
 
-		if ( !graphicsPipeline.configureDepthStencilState(m_renderPassType, *renderableInstance) )
+		if ( !graphicsPipeline.configureDepthStencilState(depthConvention, m_renderPassType, *renderableInstance) )
 		{
 			Tracer::error(ClassId, "Unable to configure the graphics pipeline depth/stencil state !");
 

@@ -124,10 +124,11 @@ The classic non-instanced scene path reads its model matrix from the per-scene
   NDC-position-like velocity gradient over the entire sky, blamed on the translucent glass in
   front of it for two sessions before anyone visualised the buffer).
 - **⚠️ Infinity view also PINS THE CLIP DEPTH** (added Aug 2026):
-  `synthesizeVertexPositionInScreenSpace()` emits `gl_Position.z = gl_Position.w` right after the
-  MVP multiply whenever `isInfinityViewEnabled()`. The projection maps near to 0 and far to 1
-  (Vulkan range, NOT reversed), so `z = w` lands exactly on the far plane — the standard skybox
-  trick (`clipPosition.xyww` in the Khronos glTF Sample Viewer's `skybox.vert`). **The geometric
+  `synthesizeVertexPositionInScreenSpace()` emits `gl_Position.z = 0.0` right after the
+  MVP multiply whenever `isInfinityViewEnabled()`. The depth of a view is
+  [reversed](../graphics/60-the-reversed-depth-of-the-views.md) (since 2026-12-27; `z = w` before), so 0 lands exactly on
+  the far plane — the standard skybox trick (`clipPosition.xyww` in the Khronos glTF Sample Viewer's `skybox.vert`, whose
+  depth is conventional). **The geometric
   size of the sky therefore stops mattering, and no camera far distance can ever clip it.**
   Before the pin, a short far distance silently deleted the whole sky (see
   `Scenes/AGENTS.md` § "The background is drawn FIRST"). Safe by construction: the background is

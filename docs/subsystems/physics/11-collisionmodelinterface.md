@@ -80,6 +80,6 @@ In Unreal and Unity a plane is drawn wherever it stands, and a thin box collider
 - ⚠️ The box is thin: a body whose centre has crossed it is pushed out by the other side. A fast body relies on the continuous collision detection, as with any thin wall.
 - ⚠️ 32-bit floats step by 4 mm beyond 32 km from the origin: the world box is flat again there.
 
-Run `2026-12-27-rtx-3070-ti-flat-meshes`.
+Runs `2026-12-27-rtx-3070-ti-flat-meshes`, `2026-12-27-apple-m6-flat-meshes` and `2026-12-27-multi-windows-flat-meshes`: the same hashes on the three OS.
 
 See: `AbstractEntity.cpp:updateEntityProperties()`

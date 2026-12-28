@@ -2967,11 +2967,11 @@ keeping the other half through `vertexInfluences()` / `vertexWeights()`).
 - **Small subjects render NOTHING.** They sit inside the near plane. Measured: the Khronos
   `MetalRoughSpheresNoTextures` has a radius of 0.00035 m — **89 times inside it** — and the glTF
   bench could only get it to 5.5 % of frame height by pushing the camera away; `BoomBox` 14.1 %.
-- **Large scenes lose depth precision.** The depth test is conventional
-  (`VK_COMPARE_OP_LESS_OR_EQUAL`, `D32_SFLOAT`, **no reversed-Z anywhere**), so a float depth buffer
-  spends its precision near the near plane. 0.089 m against a kilometre-scale far throws that
-  precision into the first ten centimetres. **Distant z-fighting should be investigated here
-  first** — this was never a "small assets" bug, it was a scale-blindness bug.
+- **Large scenes lost depth precision.** The depth test was conventional, so a float depth buffer
+  spent its precision near the near plane. 0.089 m against a kilometre-scale far threw that
+  precision into the first ten centimetres: this was never a "small assets" bug, it was a scale-blindness bug.
+  ✅ Closed on 2026-12-27: the depth of a view is reversed
+  ([`60-the-reversed-depth-of-the-views.md`](subsystems/graphics/60-the-reversed-depth-of-the-views.md)).
 
 The derivation is now one function, `ViewMatricesInterface::computeNearPlane()`, and the distance is
 a camera property pushed through a defaulted `AbstractVirtualDevice::updateNearestObjectDistance()`
@@ -3009,11 +3009,12 @@ is measured**, then relax it.
 ### Fixed: a sky test at `depth >= 0.9999` is a DISTANCE — about 890 m (Sep 2026)
 
 > [!CAUTION]
-> **The sky is the depth CLEAR value, `1.0` exactly** — the depth is cleared to 1.0
-> (`Renderer::setClearDepthStencilValues(1.0F, 0)`) and the background is drawn with the depth test
-> and write disabled. Test `depth >= 1.0` / `depth < 1.0`, never a threshold "close to 1".
+> **The sky is the depth CLEAR value, exactly** — the background is drawn with the depth test and write disabled.
+> Never a threshold "close to" it. ⚠️ Since 2026-12-27 that value is **`0.0`**, the depth of a view is reversed
+> ([doc 60](subsystems/graphics/60-the-reversed-depth-of-the-views.md)): test `emNothingDrawn(depth)`. What follows was measured with the conventional
+> depth of that time, where the sky was `1.0`; a threshold like `depth <= 0.0001` would be the same mistake today.
 
-With a conventional depth (`LESS_OR_EQUAL`, `D32_SFLOAT`, no reversed-Z), `1 - depth ≈ near / z`.
+With a conventional depth (`LESS_OR_EQUAL`, `D32_SFLOAT`), `1 - depth ≈ near / z`.
 With the default 0.089 m near plane (previous section), `0.9999` is crossed at **z ≈ 890 m** and
 `0.99999` at **≈ 8.9 km**, so a threshold like that is a camera-distance cut, not a sky test.
 Everything past it read as sky. `terrain` (2026-09-25) is where it showed: its volumetric clouds, at
@@ -3414,21 +3415,33 @@ Registrations are tokens and a dispatch never walks a shrinking list since 2026-
 
 ## Scene Rendering
 
+### Fixed: a sunlit floor was in its own shadow, in stripes too thin to be noticed (2026-12-27)
+
+- **Symptom**: none was reported. A picture with the shadow maps was 9 to 12 % darker than one without them on an open flat floor, in every
+  scene lit through cascades with `PCFSamples` 4. Seen as an even tone nearby, as thin curved stripes on far slopes under a high sun.
+- **Mechanism**: the filter read 4 texels around the point, the bias of the casters covered 3.5 slopes.
+- **Why it stayed hidden**: the deferred resolve took its position four steps of a coarse depth buffer nearer to the viewer, and that margin,
+  metres wide far away, hid the stripes there. The reversed depth removed the margin and showed them.
+- **Fix**: the offset along the normal follows the width of the filter ([`shadow-mapping.md`](shadow-mapping.md) § Normal-offset).
+- **⚠️ The test to run on any shadow change**: divide the picture by the one taken with `RendererService.setShadowMapsEnabled(0)`. An open floor
+  must give 1.00. The eye does not see a floor which is evenly 10 % too dark.
+
 ### Fixed: a position rebuilt from the depth buffer is in its own shadow, far away (2026-12-27)
 
 - **Symptom**: the sun resolved from the G-buffer covers distant mountains with dark spots; nothing within a kilometre. Under a low sun one view showed
   them, under a high one another did: ONE view, ONE hour prove nothing.
 - **Mechanism**: a conventional 32-bit depth with a near plane at 0.1 m has steps of about 4 m at 2.5 km, and the rasterizer's interpolation adds a few. The
   rebuilt point falls behind its surface, whatever the bias of the shadow map.
-- **Fix**: the shadow lookup, and it alone, takes the depth four steps nearer to the viewer (`emDeferredNearerDepth()`).
-- **Proof and limits**: [`subsystems/graphics/56-deferred-directional-lights.md`](subsystems/graphics/56-deferred-directional-lights.md). The cure is item `reversed-z-depth`.
+- **Fix**: the shadow lookup, and it alone, took the depth four steps nearer to the viewer (`emDeferredNearerDepth()`), which thinned the shadows of small
+  objects beyond 1.5 km. ✅ The cure came the same day: the depth of a view is reversed, and the margin is a millionth of the distance, 2 mm at 2 km.
+- **Proof and limits**: [`56-deferred-directional-lights.md`](subsystems/graphics/56-deferred-directional-lights.md), [`60-the-reversed-depth-of-the-views.md`](subsystems/graphics/60-the-reversed-depth-of-the-views.md).
 
 ### Fixed: the light passes had a depth margin — a dense surface received each light several times (2026-12-25)
 
 - **Symptom**: far trees too bright, the more so with the distance; the ivy of Sponza brighter in forward than in the deferred
   resolve; bright dotted lines in the folds of a relief. On `terrain`, the far trees drawn as meshes were up to ten times brighter
   than their imposters, and the imposters were blamed.
-- **Mechanism**: every light still drawn forward redraws the geometry over the ambient pass, tests the depth `LESS_OR_EQUAL`, and
+- **Mechanism**: every light still drawn forward redraws the geometry over the ambient pass, passes the depth test when it is as near or nearer, and
   ADDS its light. Since 2025-12-03 these passes had a slope-scaled depth bias of −1, "to remove artefact": every hidden fragment
   within that margin of the visible one passed the test too. A canopy holds many leaves within it, and a leaf seen edge-on far away
   widens it.
@@ -3441,9 +3454,9 @@ Registrations are tokens and a dispatch never walks a shrinking list since 2026-
   bits.
 - **⚠️ The contract**: the ambient pass and the light passes must compute the position with the SAME expressions. A pass which
   takes another path to it (another matrix, a displacement of its own) loses its light in speckles.
-- **⚠️ What is left**: two surfaces with the SAME depth value both pass. One step of the depth buffer is about 2.4 m at 2 km (a
-  conventional projection, near plane at 0.1 m): a tree drawn as a mesh beyond it still counts the sun 1.3 to 1.6 times. Item
-  `reversed-z-depth`.
+- **⚠️ What is left**: two surfaces with the SAME depth value both pass. With the conventional depth one step was 2.4 m at 2 km, and
+  a tree drawn as a mesh beyond it counted the sun 1.3 to 2.3 times. The depth of a view is reversed since 2026-12-27 (one step: 0.15 mm
+  there, [`60`](subsystems/graphics/60-the-reversed-depth-of-the-views.md)).
 - **⚠️ To measure it again**: the lamps at NIGHT (in daylight they are invisible, and so is the leak), at an exposure which does not saturate the
   picture, the deferred resolve as reference; look in both directions, a light counted twice and a light missing in speckles.
 - Unreal Engine 5 and Unity's HDRP light the visible surface once, from the G-buffer; the sun joins our own resolve with the item
@@ -10094,8 +10107,8 @@ variable before adding the engine (`set(EMERAUDE_RENDERING_HIGH_QUALITY_DEFAULTS
 engine's `option()`, even in an already configured build directory).
 This profile is the owner's answer (2026-10-11) to the former "default texture filtering is nearest" item: neither
 moving the engine's defaults nor restoring the quality keys after a settings reset, but a per-application profile.
-⚠️ A quality profile never raises `Core/Graphics/ShadowMapping/NormalOffsetScale`: it ships at 0 on measurement (at
-1.0 the contact shadows of `reflexion-debug` disappear, `docs/shadow-mapping.md` § Normal-offset).
+⚠️ A quality profile never raises `Core/Graphics/ShadowMapping/NormalOffsetScale`: the offset a wider filter needs is derived
+from `PCFSamples` since 2026-12-27, the key only ADDS to it (`docs/shadow-mapping.md` § Normal-offset).
 
 ### The Vulkan SDK comes from the external dependencies, never from an installed SDK (Oct 2026)
 

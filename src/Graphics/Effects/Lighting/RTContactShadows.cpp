@@ -44,6 +44,7 @@
 #include <string>
 
 /* Local inclusions. */
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
 #include "PrimaryServices.hpp"
@@ -83,7 +84,7 @@ layout(location = 0) out vec4 outColor;
 /* RT data (set 0, the Renderer's set): the TLAS, and the mesh/material SSBOs the alpha-test
  * rule reads. */
 layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
-)GLSL" EMEN_RT_SCENE_DATA_GLSL(2) EMEN_RT_ALPHA_TEST_GLSL_FUNCTIONS R"GLSL(
+)GLSL" EMEN_RT_SCENE_DATA_GLSL(2) EMEN_RT_ALPHA_TEST_GLSL_FUNCTIONS EMEN_VIEW_DEPTH_GLSL R"GLSL(
 
 /* Input textures (set 1). */
 layout(set = 1, binding = 0) uniform sampler2D depthTex;
@@ -128,7 +129,7 @@ void main()
 	float rawDepth = texelFetch(depthTex, fullResCoord, 0).r;
 
 	/* Skip sky pixels: the clear value, 1.0 exactly (0.9999 skipped everything past ~890 m). */
-	if (rawDepth >= 1.0)
+	if (emNothingDrawn(rawDepth))
 	{
 		outColor = vec4(1.0);
 		return;

@@ -3,7 +3,8 @@
 ### SSR (Screen-Space Reflections)
 
 > [!CAUTION]
-> **The Hi-Z pyramid's mip 0 is a DOWNSAMPLE, not a copy — and it must be a MIN.** With pixel
+> **The Hi-Z pyramid's mip 0 is a DOWNSAMPLE, not a copy — and it must keep the NEAREST depth** (a MIN until 2026-12-27, a MAX
+> since the depth of a view is [reversed](../60-the-reversed-depth-of-the-views.md): `emNearestDepth()`, never either word). With pixel
 > doubling on (`Core/Graphics/PostProcessing/Reflections/ScreenSpace/PixelDoubling`), the trace target is half-res
 > while the scene depth stays full-res. `SSRHiZCopyComputeShader` used to do
 > `texelFetch(srcDepth, p)` with `p` the DESTINATION texel, which copied the source's **top-left
@@ -16,7 +17,7 @@
 > `outHit = vec4(hitUV, confidence, 0.0)`). After: **41.7 %** at the far plane, matching the real
 > frame, and **13.59 %** hit rate — 4.3× more.
 >
-> ⚠️ The reduction is a MIN because a MIN pyramid is conservative; averaging depths invents a
+> ⚠️ The reduction keeps the nearest because such a pyramid is conservative; averaging depths invents a
 > surface halfway between two of them. Mip 0 is no exception. ⚠️ The defect was LATENT at full
 > resolution (the engine default), where destination and source sizes coincide — it only appears
 > once pixel doubling is enabled, which is why nothing caught it.
@@ -36,7 +37,7 @@
 > sphere's lower half went **7.6 % → 13.6 %** (RTR ground truth 28.7 %), confirmed on screen.
 >
 > ⚠️ This makes `D.z < 0` REACHABLE in the traversal, where `tPlane`'s `1e18` branch used to be
-> dead code. `1e18` is the CORRECT answer there: depth decreases along such a ray, so one already
+> dead code. `1e18` is the CORRECT answer there: such a ray comes nearer all along, so one already
 > in front of a cell's nearest surface can never meet it, and the free-flight branch is right —
 > it is not a missed refinement. ⚠️ This was **not** a Y-up residual: the rejection predates the
 > flip. The owner's inversion hypothesis was reasonable and wrong, and only the hit-destination

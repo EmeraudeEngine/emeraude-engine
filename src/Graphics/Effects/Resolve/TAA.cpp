@@ -426,13 +426,13 @@ void main()
 			vec2 offset = vec2(x, y) * texel;
 			float d = texture(depthTex, vUV + offset).r;
 
-			if (d < closestDepth)
+			if (emIsNearer(d, closestDepth))
 			{
 				closestDepth = d;
 				closestOffset = offset;
 			}
 
-			farthestDepth = max(farthestDepth, d);
+			farthestDepth = emFarthestDepth(farthestDepth, d);
 		}
 	}
 

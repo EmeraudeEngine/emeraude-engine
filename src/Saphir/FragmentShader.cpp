@@ -36,6 +36,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "GeometryShader.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "MeshShader.hpp"
 #include "Saphir/AbstractShader.hpp"
@@ -306,7 +307,10 @@ namespace EmEn::Saphir
 
 		if ( m_fartherDepthEnabled )
 		{
-			code << "layout(depth_greater) out float " << GLSL::Fragment::Out::FragDepth << ";" "\n\n";
+			/* The depth of a view is reversed: farther is less. */
+			static_assert(Graphics::ViewDepthConvention == Graphics::DepthConvention::Reversed);
+
+			code << "layout(depth_less) out float " << GLSL::Fragment::Out::FragDepth << ";" "\n\n";
 		}
 
 		return true;

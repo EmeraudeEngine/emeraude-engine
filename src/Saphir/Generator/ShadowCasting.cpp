@@ -30,8 +30,10 @@
 #include <array>
 
 /* Local inclusions. */
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/Geometry/MeshShadingSurface.hpp"
 #include "Graphics/Types.hpp"
+#include "Graphics/ViewMatricesInterface.hpp"
 #include "MeshShadingSurfaceHelper.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Declaration/InputAttribute.hpp"
@@ -685,8 +687,11 @@ namespace EmEn::Saphir::Generator
 	bool
 	ShadowCasting::onGraphicsPipelineConfiguration (const Program & /*program*/, GraphicsPipeline & graphicsPipeline) noexcept
 	{
+		/* Conventional for a shadow map, reversed for the depth of a selection. */
+		const auto depthConvention = this->renderTarget()->viewMatrices().depthConvention();
+
 		/* A cubemap shadow map renders through a mirrored projection — the front face must follow. */
-		if ( !graphicsPipeline.configureRasterizationState(nullptr, 0, this->renderTarget()->isCubemap()) )
+		if ( !graphicsPipeline.configureRasterizationState(depthConvention, nullptr, 0, this->renderTarget()->isCubemap()) )
 		{
 			Tracer::error(ClassId, "Unable to configure the graphics pipeline rasterization state !");
 
@@ -721,7 +726,7 @@ namespace EmEn::Saphir::Generator
 			createInfo.depthBiasEnable = isSelectionDepth ? VK_FALSE : VK_TRUE;
 			createInfo.depthBiasConstantFactor = 3.0F;
 			createInfo.depthBiasClamp = 0.07F;
-			createInfo.depthBiasSlopeFactor = 3.5F;
+			createInfo.depthBiasSlopeFactor = DepthBiasSlopeFactor;
 			createInfo.lineWidth = 1.0F;
 
 			if ( !graphicsPipeline.configureRasterizationState(createInfo) )
@@ -740,7 +745,7 @@ namespace EmEn::Saphir::Generator
 			createInfo.flags = 0;
 			createInfo.depthTestEnable = VK_TRUE;
 			createInfo.depthWriteEnable = VK_TRUE;
-			createInfo.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+			createInfo.depthCompareOp = nearestDepthCompareOp(depthConvention);
 			createInfo.depthBoundsTestEnable = VK_FALSE;
 			createInfo.stencilTestEnable = VK_FALSE;
 			createInfo.minDepthBounds = 0.0F;

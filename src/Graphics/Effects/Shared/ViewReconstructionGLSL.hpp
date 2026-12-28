@@ -35,6 +35,9 @@
 #include <iterator>
 #include <string>
 
+/* Local inclusions for usages. */
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
+
 /**
  * @file
  * @brief The chain's per-frame VIEW data and the ONE way the post-process effects turn a depth-buffer value into a
@@ -173,8 +176,8 @@ namespace EmEn::Graphics::ViewReconstructionGLSL
 		return code;
 	}
 
-	/** @brief The helpers (after the block). */
-	constexpr auto FunctionsGLSL = R"GLSL(
+	/** @brief The helpers (after the block), with what a raw depth means (EMEN_VIEW_DEPTH_GLSL). */
+	constexpr auto FunctionsGLSL = EMEN_VIEW_DEPTH_GLSL R"GLSL(
 /* The view reconstruction (Graphics/Effects/Shared/ViewReconstructionGLSL.hpp). */
 vec3 emViewPosition (vec2 uv, float depth)
 {

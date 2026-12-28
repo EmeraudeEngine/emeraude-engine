@@ -21,10 +21,10 @@ image-rendering effects are camera-manageable (lens effects already are).
   on the Khronos `MetalRoughSpheresNoTextures`, radius 0.00035 m — 89 times inside it. The glTF
   bench had to push the camera out and could only reach **5.5 %** of frame height; `BoomBox`
   (r = 0.0101 m) **14.1 %**. Both now plan at the nominal **38.9 %**.
-- **Large:** the depth test is conventional — `VK_COMPARE_OP_LESS_OR_EQUAL`, `D32_SFLOAT`, **no
-  reversed-Z anywhere in the engine** — so a float depth buffer concentrates its precision near the
-  near plane. A 0.089 m near against a kilometre-scale far spends that precision in the first ten
-  centimetres, where an outdoor scene needs it least. Any distant z-fighting should look here first.
+- **Large:** the depth test was conventional, so a float depth buffer concentrated its precision near the
+  near plane. A 0.089 m near against a kilometre-scale far spent that precision in the first ten
+  centimetres, where an outdoor scene needs it least. Closed on 2026-12-27: the depth of a view is
+  [reversed](../60-the-reversed-depth-of-the-views.md), and a near plane at 0.1 m costs nothing far away.
 
 The single derivation now lives in `ViewMatricesInterface::computeNearPlane(nearestObjectDistance,
 fov, aspectRatio)` — pass `aspectRatio = 1` for a cube face or a spot light, which reduces the

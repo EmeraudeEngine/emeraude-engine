@@ -44,6 +44,7 @@
 #include <string>
 
 /* Local inclusions. */
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/PerceptualQualityFactor.hpp"
 #include "Graphics/Renderer.hpp"
@@ -87,7 +88,7 @@ layout(set = 0, binding = 2, std140) uniform MarchParams
 	vec4 lightParameters;			/* xyz = light EMISSION direction (VIEW space), w = maxDistance */
 	vec4 marchParameters;			/* x = normalBias, y = thickness, z = step count, w = unused */
 };
-)GLSL" EMEN_MARCH_DITHER_GLSL R"GLSL(
+)GLSL" EMEN_MARCH_DITHER_GLSL EMEN_VIEW_DEPTH_GLSL R"GLSL(
 
 /* Clip -> view. ⚠️ The uv -> ndc mapping is a plain `uv * 2 - 1`, with NO Y flip, because that
  * is exactly what the ray-traced sibling does and its reconstruction is proven correct on
@@ -114,7 +115,7 @@ void main()
 
 	/* Sky pixels (the clear value, 1.0 exactly: a 0.9999 threshold is a DISTANCE in disguise, ~890 m
 	 * with the 0.089 m near plane) are never in contact with anything. */
-	if (rawDepth >= 1.0)
+	if (emNothingDrawn(rawDepth))
 	{
 		outColor = vec4(1.0, 1.0, 0.0, 1.0);
 		return;
@@ -204,7 +205,7 @@ void main()
 
 		const float sceneDepth = texture(depthTex, sampleUV).r;
 
-		if (sceneDepth >= 1.0)
+		if (emNothingDrawn(sceneDepth))
 		{
 			continue;
 		}

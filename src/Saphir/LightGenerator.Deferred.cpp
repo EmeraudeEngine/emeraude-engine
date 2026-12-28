@@ -161,7 +161,7 @@ namespace EmEn::Saphir
 		if ( shadow != DeferredDirectionalShadow::None )
 		{
 			code <<
-				"	/* The shadow is looked for from the near side of what the depth buffer can tell apart (metres, far away):" "\n"
+				"	/* The shadow is looked for from the near side of what the depth buffer and the rounding can tell apart:" "\n"
 				"	 * a position rounded behind the surface is in its own shadow. A surface which stands for many casts its shadow from behind" "\n"
 				"	 * itself already (StandardResource::ImposterShadowMargin): a second margin would light the far woods too much. */" "\n"
 				"	const float shadowDepth = normalAgreement < 1.0 ? depth : emDeferredNearerDepth(depth);" "\n"

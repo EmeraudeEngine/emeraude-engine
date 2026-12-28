@@ -38,6 +38,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
 #include "Graphics/PostProcessor.hpp"
@@ -147,7 +148,7 @@ namespace EmEn::Graphics
 			"#version 450\n\n"
 			"layout(location = 0) in vec2 vUV;\n"
 			"layout(location = 0) out vec4 outColor;\n\n"
-			"layout(set = 0, binding = 0) uniform sampler2D emChainColor;\n";
+			"layout(set = 0, binding = 0) uniform sampler2D emChainColor;\n" EMEN_VIEW_DEPTH_GLSL;
 
 		uint32_t binding = 1;
 

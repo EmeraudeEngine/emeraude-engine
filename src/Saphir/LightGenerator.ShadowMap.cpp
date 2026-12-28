@@ -27,6 +27,8 @@
 #include "LightGenerator.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
+#include <cstdint>
 #include <string>
 
 /* Local inclusions. */
@@ -34,11 +36,14 @@
 #include "Code.hpp"
 #include "Declaration/StageOutput.hpp"
 #include "Generator/Abstract.hpp"
+#include "Generator/ShadowCasting.hpp"
 #include "Graphics/Types.hpp"
 #include "Math/CorrectlyRounded.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Saphir/Declaration/Function.hpp"
 #include "Saphir/Keys.hpp"
+#include "SettingKeys.hpp"
+#include "Settings.hpp"
 #include "Vulkan/AbstractObject.hpp"
 
 namespace EmEn::Saphir
@@ -744,6 +749,25 @@ namespace EmEn::Saphir
 		return code;
 	}
 
+	float
+	LightGenerator::cascadeNormalOffset (Settings & settings) noexcept
+	{
+		const auto extra = std::max(0.0F, settings.getOrSetDefault< float >(GraphicsShadowMappingNormalOffsetScaleKey, DefaultGraphicsShadowMappingNormalOffsetScale));
+
+		if ( !settings.getOrSetDefault< bool >(GraphicsShadowMappingEnablePCFKey, DefaultGraphicsShadowMappingEnablePCF) )
+		{
+			return extra;
+		}
+
+		/* The filter reads the map up to PCFSamples texels around the point, half a texel more for the comparison of a texel. On a
+		 * slope the map is that many slopes nearer to the light there: the bias of the caster takes DepthBiasSlopeFactor of them, the
+		 * rest is a surface in its own shadow, in thin stripes. An offset of one texel along the normal is worth one slope:
+		 * sin(a) cos(a) of it goes along the light, sin²(a) across, which the slope turns into sin²(a) tan(a), tan(a) in all. */
+		const auto filterRadius = static_cast< float >(settings.getOrSetDefault< uint32_t >(GraphicsShadowMappingPCFSamplesKey, DefaultGraphicsShadowMappingPCFSamples)) + 0.5F;
+
+		return extra + std::max(0.0F, filterRadius - Generator::ShadowCasting::DepthBiasSlopeFactor);
+	}
+
 	Declaration::Function
 	LightGenerator::cascadeSampleFunction () const noexcept
 	{
@@ -760,7 +784,7 @@ namespace EmEn::Saphir
 		sampleCascade.addInParameter(GLSL::FloatVector3, "worldPosition");
 		sampleCascade.addInParameter(GLSL::Float, "cascadeShadowBias");
 
-		if ( m_normalOffsetScale > 0.0F )
+		if ( m_normalOffsetTexels > 0.0F )
 		{
 			sampleCascade.addInParameter(GLSL::FloatVector3, "surfaceNormal");
 			sampleCascade.addInParameter(GLSL::FloatVector3, "lightDirection");
@@ -777,21 +801,19 @@ namespace EmEn::Saphir
 		 * orthographic X scale is exactly 1/radius, so
 		 *   worldUnitsPerTexel = 2 * radius / resolution = 2 / (resolution * length(row0)).
 		 * No uniform, no layout change — that layout is hand-maintained in three files. */
-		if ( m_normalOffsetScale > 0.0F )
+		if ( m_normalOffsetTexels > 0.0F )
 		{
 			body +=
 				"const float texelWorldSize = 2.0 / (float(textureSize(shadowMap, 0).x) * length(vec3(cascadeMatrix[0][0], cascadeMatrix[1][0], cascadeMatrix[2][0])));" "\n"
-				"const vec3 offsetNormal = normalize(surfaceNormal);" "\n"
 				"/* ⚠️⚠️ SLOPE-WEIGHTED, and that is not a refinement — it is what makes the offset safe." "\n"
 				"   sin(angle between the normal and the light) is 0 when the light hits the surface" "\n"
 				"   head-on, where there is no acne to fight, and 1 at grazing incidence, where all of" "\n"
-				"   it lives. Applied flat instead, a cascade-0 texel measured in METRES pushes the" "\n"
-				"   sample metres off the surface and it escapes its own shadow: measured on" "\n"
-				"   reflexion-debug, the sphere's contact shadow and the dragon's simply vanished. */" "\n"
-				"const float normalOffsetNdotL = clamp(dot(offsetNormal, -normalize(lightDirection)), 0.0, 1.0);" "\n"
-				"const float normalOffsetSlope = sqrt(max(0.0, 1.0 - normalOffsetNdotL * normalOffsetNdotL));" "\n"
-				"const vec3 offsetPosition = worldPosition + offsetNormal * (texelWorldSize * normalOffsetSlope * ";
-			body += std::to_string(m_normalOffsetScale);
+				"   it lives. Always toward the light, whichever side of a two-sided surface it is on. */" "\n"
+				"const vec3 unitNormal = normalize(surfaceNormal);" "\n"
+				"const float normalOffsetCosine = dot(unitNormal, -normalize(lightDirection));" "\n"
+				"const float normalOffsetSlope = sqrt(max(0.0, 1.0 - normalOffsetCosine * normalOffsetCosine));" "\n"
+				"const vec3 offsetPosition = worldPosition + (normalOffsetCosine < 0.0 ? -unitNormal : unitNormal) * (texelWorldSize * normalOffsetSlope * ";
+			body += std::to_string(m_normalOffsetTexels);
 			body +=
 				");" "\n"
 				"vec4 posLightSpace = cascadeMatrix * vec4(offsetPosition, 1.0);" "\n";
@@ -889,7 +911,7 @@ namespace EmEn::Saphir
 		code += ", ";
 		code += shadowBias;
 
-		if ( m_normalOffsetScale > 0.0F )
+		if ( m_normalOffsetTexels > 0.0F )
 		{
 			code += ", ";
 			code += normalWorldSpace;
@@ -937,7 +959,7 @@ namespace EmEn::Saphir
 			code += ", ";
 			code += shadowBias;
 
-			if ( m_normalOffsetScale > 0.0F )
+			if ( m_normalOffsetTexels > 0.0F )
 			{
 				code += ", ";
 				code += normalWorldSpace;

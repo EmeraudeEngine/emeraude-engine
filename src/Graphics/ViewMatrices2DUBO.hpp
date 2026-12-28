@@ -56,6 +56,11 @@ namespace EmEn::Vulkan
 
 namespace EmEn::Graphics
 {
+	enum class DepthConvention : uint8_t;
+}
+
+namespace EmEn::Graphics
+{
 	/**
 	 * @brief Specialization of view matrices for 2D surface rendering.
 	 * @extends EmEn::Graphics::ViewMatricesInterface
@@ -69,8 +74,9 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief Creates 2D view matrices.
+			 * @param depthConvention ViewDepthConvention for a view, ShadowMapDepthConvention for a shadow map.
 			 */
-			ViewMatrices2DUBO () noexcept;
+			explicit ViewMatrices2DUBO (DepthConvention depthConvention) noexcept;
 
 			/**
 			 * @brief Destructs the 2D view matrices.

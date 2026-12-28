@@ -42,6 +42,7 @@
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
 #include "Graphics/Effects/Shared/StarMaskGLSL.hpp"
 #include "Graphics/Effects/Shared/TracedLightGLSL.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
 #include "Math/Vector.hpp"
 #include "PrimaryServices.hpp"
@@ -127,7 +128,7 @@ layout(set = 0, binding = 3) readonly buffer LightData
 {
 	vec4 lights[];
 } lightSSBO;
-)GLSL" EMEN_RT_SUBGEOMETRY_GLSL R"GLSL(
+)GLSL" EMEN_RT_SUBGEOMETRY_GLSL EMEN_VIEW_DEPTH_GLSL R"GLSL(
 
 /* Input textures + frame UBO (set 1). */
 layout(set = 1, binding = 0) uniform sampler2D depthTex;
@@ -488,7 +489,7 @@ void main()
 	 * 1 means UNOCCLUDED. Writing 0 here painted the sky and every normal-less fragment with
 	 * full occlusion — the alpha of this target was dead until Sep 2026 and both early-outs
 	 * cleared it to zero. */
-	if (depth >= 1.0)
+	if (emNothingDrawn(depth))
 	{
 		outIndirect = vec4(0.0, 0.0, 0.0, 1.0);
 		return;

@@ -100,7 +100,6 @@ layout(push_constant) uniform PushConstants
 	float density;
 	float decay;
 	float exposure;
-	float depthThreshold;
 	uint numSamples;
 	float lightOnScreen;
 	float jitterUVX;
@@ -121,9 +120,10 @@ void main()
 	 * test over the 2x2 depth quad (one gather) instead of thresholding a single tap —
 	 * anti-aliases the half-res mask edge. (Thresholding an AVERAGED depth would be
 	 * wrong — the mean of a doorway depth and the far plane is meaningless; average the
-	 * TEST results.) */
+	 * TEST results.) ⚠️ The sky is the clear value, exactly: a threshold beside it is a distance,
+	 * and every mountain past it emits shafts. */
 	vec4 quad = textureGather(depthTex, sampleUV, 0);
-	float isLit = dot(vec4(greaterThanEqual(quad, vec4(depthThreshold))), vec4(0.25));
+	float isLit = dot(vec4(lessThanEqual(quad, vec4(EmFarPlaneDepth))), vec4(0.25));
 
 	/* The sky behind a cloud is worth what the cloud lets through: the clouds write no depth, so the
 	 * test above alone let the shafts shine straight through them (2026-09-24). */
@@ -135,8 +135,8 @@ void main()
 	if ( seaWindowEnabled > 0.5 )
 	{
 		vec4 opaqueQuad = textureGather(opaqueDepthTex, sampleUV, 0);
-		float skyBehind = dot(vec4(greaterThanEqual(opaqueQuad, vec4(depthThreshold))), vec4(0.25));
-		float cosIncidence = max(normalize(emRelativePosition(vUV, 1.0)).y, 0.0);
+		float skyBehind = dot(vec4(lessThanEqual(opaqueQuad, vec4(EmFarPlaneDepth))), vec4(0.25));
+		float cosIncidence = max(normalize(emRelativePosition(vUV, EmFarPlaneDepth)).y, 0.0);
 		float sin2Transmitted = WATER_IOR * WATER_IOR * (1.0 - (cosIncidence * cosIncidence));
 		float through = 0.0;
 
@@ -190,7 +190,6 @@ layout(push_constant) uniform PushConstants
 	float density;
 	float decay;
 	float exposure;
-	float depthThreshold;
 	uint numSamples;
 	float lightOnScreen;
 	float jitterUVX;
@@ -552,7 +551,6 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			.density = m_parameters.density,
 			.decay = m_parameters.decay,
 			.exposure = m_parameters.exposure,
-			.depthThreshold = m_parameters.depthThreshold,
 			.numSamples = m_parameters.numSamples,
 			.lightOnScreen = lightOnScreen,
 			/* NDC jitter -> UV units (frame-history contract, same as the TAA resolve). */

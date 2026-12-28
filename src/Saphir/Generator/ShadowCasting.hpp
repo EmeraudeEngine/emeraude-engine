@@ -66,6 +66,9 @@ namespace EmEn::Saphir::Generator
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"ShadowCasting"};
 
+			/** @brief The slope factor of the depth bias every shadow map is drawn with: what the map moves away, in texels along the slope of the caster. */
+			static constexpr auto DepthBiasSlopeFactor{3.5F};
+
 			/** 
 			 * @brief Constructs a shadow shader generator.
 			 * @param renderTarget A reference to the render target smart pointer.

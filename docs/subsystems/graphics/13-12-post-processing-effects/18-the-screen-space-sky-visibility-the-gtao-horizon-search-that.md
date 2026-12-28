@@ -124,7 +124,8 @@ is the published GTAO's and XeGTAO's too):
 Four details keep it, each one found by a measurement that failed without it:
 
 - **The shortest step** is one texel AND four steps of the stored depth (the rule of SSAO's `depthStepMetres()`): the step
-  of a D32 value grows as the square of the distance. With the texel alone a slope 2 km away read 0.91.
+  of a D32 value grew as the square of the distance (as the distance since the depth is
+  [reversed](../60-the-reversed-depth-of-the-views.md), 2026-12-27: the texel is then always the longer one). With the texel alone a slope 2 km away read 0.91.
 - **`a + (b - a) * t`, never `mix()`**, for the interpolation: on four EQUAL depths `mix()` may be off by one step of the
   depth. A wall that faces the camera 2 km away read 0.66 with it (llvmpipe), 1.000 without.
 - **The distance fade reads the front-most of the four texels** when it is farther than the point. Across a silhouette the

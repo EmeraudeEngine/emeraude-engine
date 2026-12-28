@@ -37,6 +37,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/Matrix.hpp"
@@ -96,7 +97,7 @@ layout(push_constant) uniform PushConstants
 	float occlusionRadiusY;
 	float mediaTransmittanceEnabled;
 };
-
+)GLSL" EMEN_VIEW_DEPTH_GLSL R"GLSL(
 /* The sun's visibility: the fraction of a 16-tap disk around its projected position that reads the far
  * plane (a directional source is at infinity — anything written in the depth buffer there hides it),
  * each sky tap weighted by the clouds' transmittance. A Vogel spiral, fixed rotation: no shimmer. */
@@ -110,8 +111,8 @@ float sunVisibility (vec2 lightPos)
 		float a = float(i) * 2.39996323;
 		vec2 p = clamp(lightPos + vec2(cos(a) * occlusionRadiusX, sin(a) * occlusionRadiusY) * r, vec2(0.0), vec2(1.0));
 
-		/* ⚠️ The sky is the clear value, 1.0 exactly: 0.99999 let every mountain past ~8.9 km show the sun. */
-		float tap = texture(depthTex, p).r >= 1.0 ? 1.0 : 0.0;
+		/* ⚠️ The sky is the clear value, exactly: a threshold beside it is a distance, and lets every mountain past it show the sun. */
+		float tap = emNothingDrawn(texture(depthTex, p).r) ? 1.0 : 0.0;
 
 		if ( mediaTransmittanceEnabled > 0.5 )
 		{

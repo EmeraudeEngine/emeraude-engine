@@ -1166,7 +1166,7 @@ maps, whose ids start with `<light component name>ShadowMap`; `layer` is a casca
 python3 tools/remote-console.py "Core.SceneManagerService.dumpRenderTarget(SunShadowMap, 2)"   # the third cascade
 ```
 
-- `rt-dump-<timestamp>-layer<N>.pfm` — the depths, 32-bit floats in [0, 1] (Portable FloatMap, one channel, the
+- `rt-dump-<timestamp>-layer<N>.pfm` — the depths, 32-bit floats in [0, 1] (a shadow map: 0 near, 1 far; Portable FloatMap, one channel, the
   bottom row first). This file is the measurement.
 - `rt-dump-<timestamp>-layer<N>.png` — an 8-bit grey image to LOOK at: the range of depths found stretched from
   black (the nearest) to white. The reply states that range, the mean and the count of pixels still at the far plane:

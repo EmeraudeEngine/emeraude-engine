@@ -122,7 +122,7 @@ void main()
 				vec2 uv = center + vec2(float(x), float(y)) * texel * 16.0;
 				float d = texture(depthTex, uv).r;
 
-				if (d >= 1.0)
+				if (emNothingDrawn(d))
 				{
 					continue;
 				}
@@ -196,11 +196,11 @@ void main()
 	float apertureDiameterM = focalLengthM / max(aperture, 0.001);
 	float cocMeters = apertureDiameterM * focalLengthM / max(fd - focalLengthM, 0.001);
 
-	/* ⚠️ The SKY (the clear depth, 1.0 exactly) is at INFINITY, the limit of the relation: A f / (fd - f). Placed at the
+	/* ⚠️ The SKY (the clear depth, exactly) is at INFINITY, the limit of the relation: A f / (fd - f). Placed at the
 	 * far plane it was in front of a focus set beyond it, and a telescope focused on infinity blurred its planet into a
 	 * bokeh flower (measured 2026-10-26: WaterWorld's GoTo on Mars, 78 m, f/8, the far plane at 600 m — a 38-px blur).
 	 * Anything else: the distance along the view axis, through the frame's inverse projection. */
-	if ( depth < 1.0 )
+	if ( !emNothingDrawn(depth) )
 	{
 		float linearZ = emViewDepth(vUV, depth);
 

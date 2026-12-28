@@ -66,6 +66,7 @@
 #include "ExternalInput.hpp"
 #include "FrameCapture.hpp"
 #include "FrameDiagnostics.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/DirectPostProcessEffect.hpp"
 #include "Graphics/Material/ShaderReloader.hpp"
 #include "Hash/FNV1a.hpp"
@@ -2274,11 +2275,11 @@ namespace EmEn::Graphics
 			 * Layout: [0]=color, [1]=depth/stencil (vs m_clearColors above). */
 			std::array< VkClearValue, 2 > m_swapChainClearColors{};
 			/* NOTE: Shadow maps only have a depth attachment at index 0, so they need
-			 * separate clear values with depth=1.0 at index 0 (not index 1 like main render). */
+			 * separate clear values at index 0 (not index 1 like main render), and their own depth convention. */
 			std::array< VkClearValue, 1 > m_shadowMapClearValues{
 				VkClearValue{
 					.depthStencil = {
-						.depth = 1.0F,
+						.depth = farPlaneDepth(ShadowMapDepthConvention),
 						.stencil = 0
 					}
 				}

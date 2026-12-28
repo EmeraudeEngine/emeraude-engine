@@ -199,9 +199,9 @@ float sampleHorizonCos (vec2 uv, ivec2 gbufferSize, vec3 P, vec3 V, float lowHor
 	vec2 weight = position - firstTexel;
 	/* x = (0, 1), y = (1, 1), z = (1, 0), w = (0, 0). */
 	vec4 quad = textureGather(depthTex, (firstTexel + 1.0) / vec2(gbufferSize), 0);
-	float frontDepth = min(min(quad.x, quad.y), min(quad.z, quad.w));
+	float frontDepth = emNearestDepth(emNearestDepth(quad.x, quad.y), emNearestDepth(quad.z, quad.w));
 
-	if (frontDepth >= 1.0)
+	if (emNothingDrawn(frontDepth))
 	{
 		return lowHorizonCos;
 	}
@@ -232,7 +232,7 @@ void main()
 	float centerDepth = texelFetch(depthTex, centerTexel, 0).r;
 
 	/* Background: nothing to occlude, and the trace pass skips those pixels anyway. */
-	if (centerDepth >= 1.0)
+	if (emNothingDrawn(centerDepth))
 	{
 		outBentVisibility = vec4(0.0, 0.0, 0.0, 1.0);
 
@@ -289,8 +289,8 @@ void main()
 	vec3 sliceY = cross(V, sliceX);
 
 	/* What one step of the stored depth spans here, in metres along the view axis (one float ulp; the rule of SSAO's
-	 * depthStepMetres()). It grows as the square of the distance, a texel as the distance: far away it is the larger. */
-	float depthStep = abs(reconstructPosition(centerUV, min(centerDepth + exp2(floor(log2(max(centerDepth, 1.0e-30))) - 23.0), 1.0)).z - P.z);
+	 * depthStepMetres()). The depth is reversed: it grows as the distance, like a texel, and stays far under it. */
+	float depthStep = abs(reconstructPosition(centerUV, min(centerDepth + exp2(floor(log2(max(centerDepth, 1.0e-30))) - 23.0), EmNearPlaneDepth)).z - P.z);
 
 	float visibleArc = 0.0;
 	float openArc = 0.0;
@@ -522,7 +522,7 @@ void main()
 	float centerDepth = texelFetch(depthTex, centerTexel, 0).r;
 
 	/* Skip far-plane fragments. */
-	if (centerDepth >= 1.0)
+	if (emNothingDrawn(centerDepth))
 	{
 		outIndirect = vec4(0.0);
 		return;

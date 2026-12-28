@@ -323,7 +323,8 @@ namespace EmEn::Saphir::Generator
 
 			code += ViewReconstructionGLSL::sourceGLSL(set, PostProcessor::ViewBinding);
 			code +=
-				"/* The value of the depth buffer, 1 where nothing was drawn. Never filtered: a depth between two surfaces is none. */" "\n"
+				"/* The value of the depth buffer: the nearer the greater, 1 at the near plane, 0 where nothing was drawn (emNearestDepth(), emIsNearer()" "\n"
+				" * compare two of them). Never filtered: a depth between two surfaces is none. */" "\n"
 				"float emRawDepth (vec2 uv)" "\n"
 				"{" "\n"
 				"\t" "ivec2 size = textureSize(emDepthTexture, 0);" "\n"
@@ -336,7 +337,7 @@ namespace EmEn::Saphir::Generator
 				"}" "\n\n"
 				"bool emIsSky (vec2 uv)" "\n"
 				"{" "\n"
-				"\t" "return emRawDepth(uv) >= 1.0;" "\n"
+				"\t" "return emNothingDrawn(emRawDepth(uv));" "\n"
 				"}" "\n\n";
 		}
 

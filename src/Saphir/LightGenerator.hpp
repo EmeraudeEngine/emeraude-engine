@@ -155,10 +155,10 @@ namespace EmEn::Saphir
 				: m_renderPassType{renderPassType},
 				m_PCFSample{settings.getOrSetDefault< uint32_t >(GraphicsShadowMappingPCFSamplesKey, DefaultGraphicsShadowMappingPCFSamples)},
 				/* NOTE: the initialiser order must follow the declaration order (-Wreorder, an
-				 * error in the Debug configuration): m_cascadeBlendRatio and m_normalOffsetScale
+				 * error in the Debug configuration): m_cascadeBlendRatio and m_normalOffsetTexels
 				 * are declared before m_PCFMethod and m_fragmentColor. */
 				m_cascadeBlendRatio{std::clamp(settings.getOrSetDefault< float >(GraphicsShadowMappingCascadeBlendRatioKey, DefaultGraphicsShadowMappingCascadeBlendRatio), 0.0F, 0.5F)},
-				m_normalOffsetScale{std::max(0.0F, settings.getOrSetDefault< float >(GraphicsShadowMappingNormalOffsetScaleKey, DefaultGraphicsShadowMappingNormalOffsetScale))},
+				m_normalOffsetTexels{LightGenerator::cascadeNormalOffset(settings)},
 				m_PCFMethod{stringToPCFMethod(settings.getOrSetDefault< std::string >(GraphicsShadowMappingPCFMethodKey, DefaultGraphicsShadowMappingPCFMethod))},
 				m_fragmentColor{fragmentColor},
 				m_PCFEnabled{settings.getOrSetDefault< bool >(GraphicsShadowMappingEnablePCFKey, DefaultGraphicsShadowMappingEnablePCF)}
@@ -177,7 +177,7 @@ namespace EmEn::Saphir
 				key.add(m_PCFEnabled);
 				key.add(m_PCFMethod);
 				key.add(m_PCFSample);
-				key.add(m_normalOffsetScale);
+				key.add(m_normalOffsetTexels);
 				key.add(m_cascadeBlendRatio);
 				key.add(m_receivesShadows);
 			}
@@ -1276,6 +1276,15 @@ namespace EmEn::Saphir
 			static std::string smokeShadowCode (const SmokeShadowTerms & terms) noexcept;
 
 			/**
+			 * @brief Returns how far a cascade is looked up from the surface, along its normal: what the filter's width needs over the bias of
+			 * the caster, and what the settings add to it.
+			 * @param settings A reference to the settings.
+			 * @return float The distance, in texels of the cascade.
+			 */
+			[[nodiscard]]
+			static float cascadeNormalOffset (Settings & settings) noexcept;
+
+			/**
 			 * @brief Returns the function generateCSMShadowMapCode() calls (emCSMSampleCascade): the filtered look-up in ONE cascade.
 			 * @return Declaration::Function
 			 */
@@ -1552,8 +1561,8 @@ namespace EmEn::Saphir
 			uint32_t m_PCFSample{0};
 			/** @brief Cascade cross-fade band, as a fraction of the cascade depth range. 0 = no blend. */
 			float m_cascadeBlendRatio{0.0F};
-			/** @brief Normal-offset distance in shadow TEXELS. 0 = disabled, and the varying is not even requested. */
-			float m_normalOffsetScale{0.0F};
+			/** @brief Normal-offset distance in shadow TEXELS (cascadeNormalOffset()). 0 = disabled, and the varying is not even requested. */
+			float m_normalOffsetTexels{0.0F};
 			PCFMethod m_PCFMethod{PCFMethod::Grid};
 			std::string m_fragmentColor;
 			std::string m_surfaceAmbientColor;

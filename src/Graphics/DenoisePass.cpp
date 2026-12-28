@@ -37,6 +37,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
 #include "Graphics/Renderer.hpp"
@@ -116,7 +117,7 @@ namespace EmEn::Graphics
 
 		source <<
 			"#version 450\n\n"
-			"layout(location = 0) in vec2 vUV;\n";
+			"layout(location = 0) in vec2 vUV;\n" EMEN_VIEW_DEPTH_GLSL;
 
 		for ( size_t index = 0; index < contributions.size(); ++index )
 		{

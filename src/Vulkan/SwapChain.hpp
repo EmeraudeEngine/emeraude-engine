@@ -37,18 +37,47 @@
 #include <string>
 #include <vector>
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions for inheritances. */
 #include "AbstractDeviceDependentObject.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 
 /* Local inclusions for usages. */
+#include "Graphics/DepthConvention.hpp"
+#include "Graphics/FramebufferPrecisions.hpp"
 #include "Graphics/ViewMatrices2DUBO.hpp"
-#include "Graphics/ViewMatrices3DUBO.hpp"
+#include "Math/CartesianFrame.hpp"
+#include "Scenes/AVConsole/Types.hpp"
 #include "StaticVector.hpp"
-#include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/Framebuffer.hpp"
+#include "Vulkan/RenderPass.hpp"
 #include "Vulkan/Types.hpp"
-#include "Window.hpp"
+
+/* Forward declarations. */
+namespace EmEn
+{
+	namespace Graphics
+	{
+		class Renderer;
+	}
+
+	namespace Vulkan
+	{
+		namespace Sync
+		{
+			class Semaphore;
+		}
+
+		class Image;
+		class ImageView;
+		class Queue;
+	}
+
+	class Settings;
+	class Window;
+}
 
 namespace EmEn::Vulkan
 {
@@ -680,7 +709,7 @@ namespace EmEn::Vulkan
 			uint32_t m_imageCount{0};
 			uint32_t m_acquiredImageIndex{0};
 			Base::StaticVector< Frame, 5 > m_frames;
-			Graphics::ViewMatrices2DUBO m_viewMatrices;
+			Graphics::ViewMatrices2DUBO m_viewMatrices{Graphics::ViewDepthConvention};
 			Base::Math::CartesianFrame< float > m_worldCoordinates;
 			float m_fovOrNear{0.0F};
 			float m_distanceOrFar{0.0F};

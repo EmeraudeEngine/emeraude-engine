@@ -50,6 +50,7 @@
 /* Forward declarations */
 namespace EmEn::Graphics
 {
+	enum class DepthConvention : uint8_t;
 	enum class RenderPassType : uint8_t;
 }
 
@@ -244,6 +245,8 @@ namespace EmEn::Vulkan
 			 * @brief Generates rasterization state into the graphics pipeline createInfo.
 			 * @note No pass gets a depth margin of its own: only the renderable's options give one, the same in every pass. A light
 			 * pass adds its light, so a margin over the ambient pass would add the surfaces hidden within it too.
+			 * @param depthConvention The convention of the target's depth (RenderTarget's ViewMatricesInterface::depthConvention()): the
+			 * depth bias of the options means the same thing under both.
 			 * @param options A pointer to rasterization options. Default none.
 			 * @param flags Flags value for this stage. Default 0.
 			 * @param mirroredViewport The pass renders through a MIRRORED projection, so the
@@ -253,7 +256,7 @@ namespace EmEn::Vulkan
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool configureRasterizationState (const Graphics::RasterizationOptions * options = nullptr, VkPipelineRasterizationStateCreateFlags flags = 0, bool mirroredViewport = false) noexcept;
+			bool configureRasterizationState (Graphics::DepthConvention depthConvention, const Graphics::RasterizationOptions * options = nullptr, VkPipelineRasterizationStateCreateFlags flags = 0, bool mirroredViewport = false) noexcept;
 
 			/**
 			 * @brief Generates rasterization state into the graphics pipeline createInfo.
@@ -283,13 +286,14 @@ namespace EmEn::Vulkan
 
 			/**
 			 * @brief Generates depth stencil state into the graphics pipeline createInfo.
+			 * @param depthConvention The convention of the target's depth (RenderTarget's ViewMatricesInterface::depthConvention()).
 			 * @param renderPassType The render pass type.
 			 * @param renderableInstance A reference to the renderable instance.
 			 * @param flags Flags value for this stage. Default 0.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool configureDepthStencilState (Graphics::RenderPassType renderPassType, const Graphics::RenderableInstance::Abstract & renderableInstance, VkPipelineDepthStencilStateCreateFlags flags = 0) noexcept;
+			bool configureDepthStencilState (Graphics::DepthConvention depthConvention, Graphics::RenderPassType renderPassType, const Graphics::RenderableInstance::Abstract & renderableInstance, VkPipelineDepthStencilStateCreateFlags flags = 0) noexcept;
 
 			/**
 			 * @brief Sets a custom depth/stencil state;

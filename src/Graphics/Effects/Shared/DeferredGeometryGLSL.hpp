@@ -37,6 +37,7 @@
 #include <span>
 
 /* Local inclusions for usages. */
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 
 /**
@@ -44,11 +45,10 @@
  * @brief What a fullscreen light pass reads of a pixel of the G-buffer, and where that pixel stands: the push constants
  * of the pass (the C++ structure and its GLSL twin) and the GLSL which rebuilds the position.
  *
- * ⚠️ The depth goes back to a distance through the FEW TERMS of the projection, never through its inverse matrix. Far
- * away, the inverse subtracts two numbers near 1 / near plane whose difference is 1 / distance: with a near plane at
- * 0.1 m, the rounding of single precision is worth 1 m at 1 km and 4 m at 2 km, on top of what the depth buffer lost.
- * `z = (P32 - depth P33) / (depth P23 - P22)` subtracts two numbers near 1, exactly (Sterbenz): what is left is the
- * rounding of the depth itself, distance² / near plane × 2^-24, 0.6 m at 1 km. A shadow map notices the difference.
+ * The depth goes back to a distance through the FEW TERMS of the projection, never through its inverse matrix:
+ * `z = (P32 - depth P33) / (depth P23 - P22)`. The depth of a view is reversed (Graphics/DepthConvention.hpp): the denominator adds two
+ * numbers of the same sign, what is left is one rounding of the distance, 0.2 mm at 2 km. (With the conventional depth of
+ * before 2026-12-27 an inverse matrix was wrong by 4 m at 2 km, and these terms by 2.4 m, what the buffer itself had lost.)
  */
 namespace EmEn::Graphics::DeferredGeometryGLSL
 {
@@ -156,7 +156,7 @@ layout(push_constant) uniform EmDeferredGeometry
 )GLSL";
 
 	/** @brief The functions which place a pixel (after DeclarationsGLSL). */
-	constexpr auto FunctionsGLSL = R"GLSL(
+	constexpr auto FunctionsGLSL = EMEN_VIEW_DEPTH_GLSL R"GLSL(
 /* The view-space position of a point of the screen (pixelPosition: gl_FragCoord.xy) at a depth of the buffer: the few
  * terms of the jittered projection, never its inverse (Graphics/Effects/Shared/DeferredGeometryGLSL.hpp). */
 vec3 emDeferredViewPosition (vec2 pixelPosition, float depth)
@@ -169,15 +169,11 @@ vec3 emDeferredViewPosition (vec2 pixelPosition, float depth)
 	return vec3((ndc * w - emDeferred.perspectiveOffset.xy * z - emDeferred.perspectiveOffset.zw) * emDeferred.inversePerspectiveScale, z);
 }
 
-/* The same depth, four steps of its 32-bit float nearer to the viewer: the near side of what the rasterizer's
- * interpolation and the rounding leave undecided. With a near plane at 0.1 m a step is 6 mm at 100 m and about 4 m at
- * 2.5 km (a conventional depth: a reversed one would need none of this). Measured on far slopes under a high sun: 4441
- * pixels in their own shadow with one step, 717 with two, 161 with four. */
+/* The same depth, a millionth of its distance nearer to the viewer: the near side of what the rasterizer's interpolation and
+ * the rounding of a position in the world leave undecided. 2 mm at 2 km: nobody sees it in a shadow. */
 float emDeferredNearerDepth (float depth)
 {
-	const uint steps = 4u;
-
-	return uintBitsToFloat(max(floatBitsToUint(depth), steps) - steps);
+	return emNearestDepth(depth, min(depth * 1.000001, EmNearPlaneDepth));
 }
 
 vec3 emDeferredWorldPosition (vec3 viewPosition)

@@ -64,7 +64,8 @@ too; its code is under the Unreal EULA (ideas only, never code) and it is not pa
      ratio (FSR 2: `8 × ratio²`), and the offset reported per frame in their convention.
    - **Motion vectors**: the engine's are jitter-free, in NDC delta. Check the SDK's expected space (UV or
      pixels), its sign, whether the jitter is included, and its dilation expectations.
-   - **Depth**: its convention (reversed-Z or not, infinite far) and its format.
+   - **Depth**: tell the SDK it is REVERSED (1 near, 0 far, since 2026-12-27) with a FINITE far plane, `D32_SFLOAT`
+     (graphics doc `60-the-reversed-depth-of-the-views.md`).
    - **Reactive / transparency masks** for what has no correct velocity. ⚠️ Known gaps: particles report
      zero motion, and translucent surfaces overwrite the velocity and depth behind them
      (`particles-and-translucents-report-no-motion`). An upscaler ghosts on them exactly like the TAA.

@@ -501,28 +501,53 @@ that layout — the C++ offsets and `Saphir::Generator::Abstract`'s GLSL block �
 vec4 *itself* remains a different, genuinely offset-shifting change. And do not put a second bias
 back here: two knobs on one quantity is how a compensation stack starts.
 
-### Normal-offset — IMPLEMENTED, and shipped DISABLED (Aug 2026)
+### Normal-offset — as wide as the filter needs (2026-12-27)
 
-`Core/Graphics/ShadowMapping/NormalOffsetScale`, in shadow TEXELS, **default 0**.
+The position looked up in a cascade is pushed along the surface normal, toward the light, before it is projected:
+`texelWorldSize × sin(angle between the normal and the light) × texels`. The texel size comes from the cascade matrix
+(`2 / (resolution × length(row0))`): no uniform, no layout change. The world normal is synthesized only when the number of
+texels is not 0.
 
-The sampled position is pushed along the surface normal before being projected, by
-`texelWorldSize × sin(angle between the normal and the light) × scale`. The texel size is recovered
-from the cascade matrix (`2 / (resolution × length(row0))`), so no uniform and no layout change. The
-world normal is synthesized on demand — and **only when the scale is non-zero**, so a disabled offset
-costs neither a varying nor an interpolator.
+**The number of texels follows the filter** (`Saphir::LightGenerator::cascadeNormalOffset()`):
 
-⚠️⚠️ **The slope weighting is not a refinement, it is what makes the offset survivable.** `sin(theta)`
-is 0 where the light hits head-on — no acne there — and 1 at grazing incidence, where all of it
-lives. Applied flat, the first version pushed samples straight off every surface.
+```
+texels = NormalOffsetScale + max(0, PCFSamples + 0.5 − Saphir::Generator::ShadowCasting::DepthBiasSlopeFactor)
+```
 
-⚠️⚠️ **Why it ships OFF, measured rather than assumed.** On `reflexion-debug`, pinned pose and
-exposure: scale 1.0 **removes the sphere's and the dragon's contact shadows** (palm shadow band
-69.24 → 73.15); scale 0.05 is indistinguishable from off (69.49); scale 0 is bit-identical to not
-having the feature (69.244 → 69.244). The offset is proportional and correct — it is simply larger
-than the contact shadows of a scene whose cascade texels are wide. **The acne it fights was never
-visible on this scene**, so enabling it by default would trade an artefact nobody sees for one
-everybody does. Raise it on a scene that actually shows grazing-incidence acne, and re-measure the
-contact shadows while you do.
+- The filter of a cascade reads the map up to `PCFSamples` texels around the point, and half a texel more is the
+  comparison's own. On a slope the map is that many slopes nearer to the light there. The bias the casters are drawn with
+  covers 3.5 of them (`DepthBiasSlopeFactor`). What it does not cover is a surface in its own shadow, in thin stripes.
+- An offset of one texel along the normal is worth one slope: sin(a)cos(a) of it goes along the light, sin²(a) across, which the
+  slope turns into sin²(a)tan(a); the sum is tan(a).
+- `PCFSamples` 4 (the high profile) asks for one texel, 8 for five; 2 (the default) or no filter asks for none.
+- `Core/Graphics/ShadowMapping/NormalOffsetScale`, default 0, ADDS texels to it.
+- Unreal Engine 5 (a slope-scaled bias per cascade) and Unity URP (Normal Bias, in shadow texels, enlarged with the soft filter)
+  hold the same two margins.
+
+**Measured** (RTX 3070 Ti, the picture with the shadow maps divided by the picture without them, linear):
+
+| `reflexion-debug`, a flat open floor | near | far | horizon | under the sphere |
+|---|---:|---:|---:|---:|
+| `PCFSamples` 4, no offset (before) | 0.91 | 0.88 | 0.90 | 0.054 |
+| `PCFSamples` 4, one texel | 1.00 | 0.99 | 1.00 | 0.055 |
+| `PCFSamples` 8, five texels | 0.98 to 0.99 | 0.98 | 0.99 | 0.105 |
+
+An open floor lost 9 to 12 % of its sun in every scene lit through cascades with this filter. On `terrain`, under a high sun, 555 000
+pixels of the far slopes were darker by more than 4 levels than without shadow maps; 199 000 are left, real shadows.
+
+- **What it costs**: 1.4 % of the pixels in firm shadow, along the edges, become fully lit; the shadow of an object thinner
+  than the offset thins with it.
+- ⚠️ **A cap by distance was tried and dropped**: at 2 ‰ of the distance the near floor kept 0.94, its stripes, and no contact shadow was
+  better for it.
+- ⚠️ **The slope weighting is what makes the offset survivable.** sin(a) is 0 where the light hits head-on, where there is no
+  such stripe, and 1 at grazing incidence, where all of them live.
+- ⚠️ **Toward the light, whichever side of a two-sided surface faces it**: a leaf pushed along its raw normal would look its
+  shadow up behind itself.
+- **History**: from August to December 2026 the offset shipped disabled: a scale of 1.0 had removed the contact shadows of
+  `reflexion-debug`. The same scale no longer does (the shadow under the sphere is the same to a thousandth). Why the first measurement
+  differed was not looked for.
+- ⚠️ The deferred resolve offsets along the SHADING normal, the only one the G-buffer holds: a strong normal map bends the
+  direction, hence 0.98 against 1.00 in forward with `PCFSamples` 8.
 
 ### The old note on the absence of a bias
 

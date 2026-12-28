@@ -236,14 +236,14 @@ void main ()
 #ifdef WV_SHAFTS
 	/* The angle a pixel spans, taken before any branch (a derivative inside one is undefined): the finest detail of
 	 * the shafts a pixel can show at a distance. */
-	vec3 wvDirection = normalize(emRelativePosition(vUV, 1.0));
+	vec3 wvDirection = normalize(emRelativePosition(vUV, EmFarPlaneDepth));
 	float wvPixelAngle = max(length(dFdx(wvDirection)), length(dFdy(wvDirection)));
 #endif
 
-	/* The pixel's point on the NEAR plane (depth 0): where the drawn part of its ray starts. How deep it stands under
+	/* The pixel's point on the NEAR plane: where the drawn part of its ray starts. How deep it stands under
 	 * the drawn surface says on which side of the water the pixel is. */
 	vec3 eye = emView.cameraPosition.xyz;
-	vec3 start = emRelativePosition(vUV, 0.0);
+	vec3 start = emRelativePosition(vUV, EmNearPlaneDepth);
 	vec3 startWorld = eye + start;
 	float startDepth = (pc.extinction.w + wvSurfaceRise(startWorld.xz)) - startWorld.y;
 
@@ -260,7 +260,7 @@ void main ()
 	}
 
 	/* The first surface the frame drew along the ray: the seabed, or the sea surface seen from below (the
-	 * translucent pass wrote its depth). The sky (depth 1) reconstructs the far plane in its direction. */
+	 * translucent pass wrote its depth). The sky (the clear depth) reconstructs the far plane in its direction. */
 	vec3 surface = emRelativePosition(vUV, texture(depthTex, vUV).r);
 	float surfaceDistance = length(surface);
 	vec3 ray = surface / max(surfaceDistance, 1.0e-6);

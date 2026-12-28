@@ -45,6 +45,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/DepthConvention.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
@@ -513,8 +514,8 @@ namespace EmEn::Scenes::Editor
 		const auto & viewMatrix = m_viewMatrices->viewMatrix(false, 0);
 		const auto inverseVP = (projMatrix * viewMatrix).inverse();
 
-		const Vector< 4, float > nearClip{ndcX, ndcY, 0.0F, 1.0F};
-		const Vector< 4, float > farClip{ndcX, ndcY, 1.0F, 1.0F};
+		const Vector< 4, float > nearClip{ndcX, ndcY, nearPlaneDepth(m_viewMatrices->depthConvention()), 1.0F};
+		const Vector< 4, float > farClip{ndcX, ndcY, farPlaneDepth(m_viewMatrices->depthConvention()), 1.0F};
 
 		auto nearWorld = inverseVP * nearClip;
 		auto farWorld = inverseVP * farClip;

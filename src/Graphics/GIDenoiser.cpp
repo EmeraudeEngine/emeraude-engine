@@ -36,6 +36,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
@@ -84,7 +85,7 @@ namespace
 	 * hitT — the reflection mode's source; the diffuse producers bind a placeholder), 8 the anti-lag (RGBA16F: the fast
  * luminance, this frame's age cap, the root of the fast second moment — the anti-lag pass's output; a placeholder when it
  * does not run), 9 frame UBO. */
-#define GIDENOISER_REPROJECTION_GLSL R"GLSL(
+#define GIDENOISER_REPROJECTION_GLSL EMEN_VIEW_DEPTH_GLSL R"GLSL(
 layout(set = 0, binding = 1) uniform sampler2D depthTex;
 layout(set = 0, binding = 2) uniform sampler2D normalTex;
 layout(set = 0, binding = 4) uniform sampler2D historyNormalTex;
@@ -144,7 +145,7 @@ Reprojection reproject (vec2 uv, float depth, vec3 worldPos, vec3 viewPos, float
 			vec2 offset = vec2(x, y) * texelD;
 			float d = texture(depthTex, uv + offset).r;
 
-			if (d < closestDepth)
+			if (emIsNearer(d, closestDepth))
 			{
 				closestDepth = d;
 				closestOffset = offset;
@@ -254,7 +255,7 @@ void main()
 	float depth = texture(depthTex, vUV).r;
 
 	/* Sky/far-plane: no surface, invalid history marker (a = 0). */
-	if (depth >= 1.0)
+	if (emNothingDrawn(depth))
 	{
 		outResolved = vec4(0.0);
 		return;
@@ -411,7 +412,7 @@ void main()
 	float depth = texture(depthTex, vUV).r;
 
 	/* Sky/far-plane: no surface, invalid marker (a = 0). */
-	if (depth >= 1.0)
+	if (emNothingDrawn(depth))
 	{
 		outMoments = vec4(0.0);
 		return;
@@ -561,7 +562,7 @@ void main()
 	float maxN = max(bounceParams.w, 1.0);
 
 	/* Sky/far-plane: no surface, no cap. */
-	if (depth >= 1.0)
+	if (emNothingDrawn(depth))
 	{
 		outAntiLag = vec4(0.0, maxN, 0.0, 0.0);
 		return;
@@ -758,7 +759,7 @@ layout(push_constant) uniform PushConstants
 } pc;
 
 const vec3 LumaWeights = vec3(0.2126, 0.7152, 0.0722);
-
+)GLSL" EMEN_VIEW_DEPTH_GLSL R"GLSL(
 /* B3-spline half kernel (center, 1, 2). */
 const float Kernel[3] = float[3](0.375, 0.25, 0.0625);
 
@@ -770,7 +771,7 @@ void main()
 	bool first = pc.firstIteration > 0.5;
 
 	/* Sky/far-plane: pass through (variance 0). */
-	if (centerDepth >= 1.0)
+	if (emNothingDrawn(centerDepth))
 	{
 		outFiltered = vec4(center.rgb, first ? 0.0 : center.a);
 		return;
@@ -848,7 +849,7 @@ void main()
 			float qDepth = texture(depthTex, uv).r;
 
 			/* Sky samples carry no surface irradiance. */
-			if (qDepth >= 1.0)
+			if (emNothingDrawn(qDepth))
 			{
 				continue;
 			}

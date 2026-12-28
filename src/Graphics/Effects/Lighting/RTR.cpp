@@ -36,6 +36,7 @@
 #include "Graphics/Effects/Shared/ReflectedMediaGLSL.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
 #include "Graphics/Effects/Shared/TracedLightGLSL.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
 #include "Graphics/RayTracingFrame.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
@@ -139,7 +140,7 @@ layout(set = 0, binding = 3) readonly buffer LightData
 	vec4 lights[];
 } lightSSBO;
 
-)GLSL" EMEN_RT_SUBGEOMETRY_GLSL R"GLSL(
+)GLSL" EMEN_RT_SUBGEOMETRY_GLSL EMEN_VIEW_DEPTH_GLSL R"GLSL(
 
 /* Input textures (set 1). */
 layout(set = 1, binding = 0) uniform sampler2D depthTex;
@@ -608,7 +609,7 @@ void main()
 	float depth = texelFetch(depthTex, fullResCoord, 0).r;
 
 	/* Skip far-plane fragments. */
-	if (depth >= 1.0)
+	if (emNothingDrawn(depth))
 	{
 		outReflection = vec4(0.0);
 		return;
@@ -1948,7 +1949,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			"\tvec3 rtrDnCenterNormal = texture(emNormals, vUV).rgb;\n"
 			"\tvec4 rtrResult = rtrDnCenter;\n"
 			"\t/* Skip far-plane fragments. */\n"
-			"\tif (rtrDnCenterDepth < 1.0)\n"
+			"\tif (!emNothingDrawn(rtrDnCenterDepth))\n"
 			"\t{\n"
 			"\t\tfloat rtrDnPackedRM = texture(emNormals, vUV).a;\n"
 			"\t\tfloat rtrDnRoughness = rtrDnPackedRM >= 2.0 ? rtrDnPackedRM - 2.0 : rtrDnPackedRM;\n"
