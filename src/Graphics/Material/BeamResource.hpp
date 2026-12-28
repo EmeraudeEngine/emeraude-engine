@@ -482,7 +482,7 @@ namespace EmEn::Graphics::Material
 
 		private:
 
-			/** @copydoc EmEn::Graphics::Material::Interface::getSharedUniformBufferIdentifier() */
+			/** @copydoc EmEn::Graphics::Material::Abstract::getSharedUniformBufferIdentifier() */
 			[[nodiscard]]
 			std::string
 			getSharedUniformBufferIdentifier () const noexcept override

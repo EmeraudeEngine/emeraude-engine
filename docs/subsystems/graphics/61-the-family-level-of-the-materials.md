@@ -3,8 +3,8 @@
 > The mechanism the level carries — the shared buffer, one region and one descriptor set per frame in flight, the lock of
 > the values — is doc [05](05-5-material-ubo-system.md) § *Per-frame regions and the properties lock*. This document is
 > the CLASS which carries it: what a material inherits, what it answers, how one is written.
-> Open work: item `material-family-level-carries-the-gpu-plumbing` (the five classes are moved; what `Interface` still
-> declares for nothing, the gate's `feature` profile and the other platforms remain).
+> Open work: item `material-family-level-carries-the-gpu-plumbing` (the five classes are moved and `Interface` keeps
+> only what is called through it; the gate's `feature` profile and the other platforms remain).
 
 ## Why
 
@@ -25,15 +25,16 @@ concrete classes, the five classes moved onto it one after the other, each prove
 
 **The base of every material is `Material::Interface`, not this level.** Measured on 2026-12-28: 77 source files outside
 `Graphics/Material/` name `Material::Interface`, none names `Material::Abstract`; `Interface` holds no state and its two
-files were not changed by the move. `Abstract` is ONE way to answer the contract, the usual one: a block in the shared
+files were not changed by the move (they were by the clean-up of the contract which followed, § What `Interface`
+keeps). `Abstract` is ONE way to answer the contract, the usual one: a block in the shared
 buffer, one descriptor set per frame in flight, the lock and the flush of the changed values. Every material class of the
 engine is installed that way, so every one derives from the level.
 
 Owner's decision (2026-12-28, asked again once three classes were moved): the two classes are **not merged**. Keeping
 `Interface` apart is what lets an entirely custom material be written: a class installed in the video memory another way
 derives from `Interface` and writes its own installation. It then answers by itself the questions of the contract which
-suppose a block and a set per frame (`UBOIndex()`, `UBOAlignment()`, `UBOOffset()`, `descriptorSet(frameIndex)`,
-`updateVideoMemory(frameIndex)`). A material installed the usual way derives from `Abstract`, never from `Interface`:
+suppose a set per frame (`descriptorSetLayout()`, `descriptorSet(frameIndex)`, `updateVideoMemory(frameIndex)`) and
+writes its own `create()`. A material installed the usual way derives from `Abstract`, never from `Interface`:
 copying the mechanism once more is what the level ended. Nothing but this rule forbids it, the compiler does not.
 
 State of the move:
@@ -61,8 +62,8 @@ Private members, in this order (the order is the reverse of their destruction):
 | `m_dirtyRegions` | the regions which still hold an older copy, and the registration to the flush |
 | `m_sharedUBOIndex` | the index of the seat |
 
-It makes these FINAL: `create()`, `destroy()`, `updateVideoMemory()`, `descriptorSetLayout()`, `descriptorSet()`,
-`UBOIndex()`, `UBOAlignment()`, `UBOOffset()`. The block is at `Abstract::BlockBinding` (0) in every material's set.
+It makes these FINAL: `create()`, `updateVideoMemory()`, `descriptorSetLayout()`, `descriptorSet()`. `destroy()` is the
+level's own, not virtual. The block is at `Abstract::BlockBinding` (0) in every material's set.
 
 What a concrete class reaches (protected): `propertiesAccess()` (the lock), `markVideoMemoryDirty()` (after a change),
 `destroy()`.
@@ -75,7 +76,7 @@ The level runs these steps in order; a step which fails stops the creation, trac
 | # | Step | Point of extension | Default |
 |---|---|---|---|
 | 1 | what the material must hold BEFORE its set exists (its textures on the device, its own objects) | `prepareCreation(renderer, stopToken)` | nothing, true |
-| 2 | the seat in the shared buffer | `getSharedUniformBufferIdentifier()` (of `Interface`) | — (pure) |
+| 2 | the seat in the shared buffer | `getSharedUniformBufferIdentifier()` | — (pure) |
 | 3 | the layout, got from the layout manager or declared | `descriptorSetLayoutIdentifier(layoutManager, bufferIdentifier)`, then `declareDescriptorSetLayout(layout, meshStages)` | the buffer's identifier; — (pure) |
 | 4 | one set per frame in flight: the block written at `BlockBinding` on region `r`, then the rest | `writeDescriptorSet(descriptorSet, region)` | nothing, true |
 | 5 | the first upload of every region, under the lock, the tracking armed first | `blockData()` | — (pure) |
@@ -174,6 +175,34 @@ memory, so it runs before the seat exists and the first upload carries it). It i
 (`MeshBinding<n>` appended to the buffer's identifier), since those bindings are declared for the mesh stages too.
 `releaseCreation()` brings it back to a neutral material (flags, components and their bindings, values).
 
+## What `Interface` keeps
+
+Owner's decision (2026-12-28): `Interface` keeps only what is called THROUGH it; what the level alone used moved to the
+level, what nobody called is gone. The list came from the compiler, not from names: each of the 68 member functions of
+`Interface` marked `[[deprecated]]` in a scratch copy, every translation unit of the engine and of its testbed parsed by
+clang against it (a use whose static type is `Interface` raises a warning, a call resolved to an override raises
+none), a second pass on the candidates alone (clang says nothing inside a function which is itself deprecated), then a
+search by name in what that build never parses. 46 members were used through the interface outside
+`Graphics/Material/`, 22 were not.
+
+| Left `Interface` | Now |
+|---|---|
+| `createElementInSharedBuffer()`, `createDescriptorSetLayout()`, `createDescriptorSet()` | private functions of `Abstract`, not virtual; the last one lost a parameter nothing read (it was formed from a pointer which could be null) |
+| `getSharedUniformBufferIdentifier()` | a point of extension of `Abstract`, pure |
+| `getSharedUniformBuffer()` | a private function of `Abstract`; its refusal is traced with the class label |
+| `destroy()` | a protected function of `Abstract`, not virtual |
+| `UBOIndex()`, `UBOAlignment()`, `UBOOffset()` | removed: no caller for a material (the calls with those names are the lights') |
+| `usingNormals()`, `usingTangentSpace()`, the flag `UseNormalVectors` | removed: no caller, and nobody raised the flag |
+
+A material written directly on `Interface` answers 17 pure virtuals instead of 25. Kept on purpose:
+
+- `create()` and `onBeforeCreation()`: `Interface::onDependenciesLoaded()` calls them at the end of the load;
+- `enableBlending()`: `Interface::enableBlendingFromJson()` calls it;
+- the eight accessors which describe the surface (`usingTexture()`, the six of the texture coordinates,
+  `usingVertexColors()`): only `Graphics/Material/` reads them, and they wait for the common level of description the
+  layered material needs (owner, 2026-12-28; item `multi-layer-splat-material`);
+- the flag `UseTangentSpace`, though no accessor names it any more: the trap below.
+
 ## Proof
 
 The move changes no picture and no generated shader. Method, per class: the binary of before kept aside, two launches
@@ -199,6 +228,22 @@ Runs: [`2026-12-28-rtx-3070-ti-material-family-level-path-and-beam`](../../rundb
 [`2026-12-28-rtx-3070-ti-material-family-level-sky-atmosphere`](../../rundb/2026-12-28-rtx-3070-ti-material-family-level-sky-atmosphere.md),
 [`2026-12-28-rtx-3070-ti-material-family-level-file-materials`](../../rundb/2026-12-28-rtx-3070-ti-material-family-level-file-materials.md),
 [`2026-12-28-rtx-3070-ti-material-family-level-standard-material`](../../rundb/2026-12-28-rtx-3070-ti-material-family-level-standard-material.md).
+
+**The clean-up of `Interface`** (§ What `Interface` keeps) was compared the same way against the same binary of
+before, one configuration per class (`paths`, `beams`, the Moon of `sky-lab`, the crates and the sprites of
+`light-and-shadow-debug`, `relief` by parallax, `labyrinth`): 28 launches, 0 `VUID-`, every picture with its twin, no
+pairing across the binaries farther than two launches of one binary, the Moon equal to the bit, the panel of the
+labyrinth taking 16 levels in 16 pictures in the four launches. Run
+[`2026-12-28-rtx-3070-ti-material-interface-clean-up`](../../rundb/2026-12-28-rtx-3070-ti-material-interface-clean-up.md);
+`terrain` and the mesh-shader ground were not run again.
+
+**The other platforms, the level alone** (`develop@75278127`, without the clean-up): AppleClang and MSVC (Release and
+Debug) 0 error, 0 warning; the demos of the five classes load and draw with 0 `VUID-` on an Apple M6 (MoltenVK) and on
+an RTX 3500 Ada (Windows), one picture per launch judged by eye, the Moon's levels on the M6 equal to Linux's within
+0.006. No before / after comparison of binaries there. Runs
+[`2026-12-28-apple-m6-material-family-level-validation`](../../rundb/2026-12-28-apple-m6-material-family-level-validation.md) and
+[`2026-12-28-rtx-3500-ada-material-family-level-validation`](../../rundb/2026-12-28-rtx-3500-ada-material-family-level-validation.md).
+NOT run: AMD, Intel.
 
 The proof is as sharp as the scene's own noise: 0.0003 on `paths`, 0.02 on `light-and-shadow-debug`, which never repeats
 a picture, and 0.5 on `relief`, a ground of high-contrast relief filling the picture. There the pictures equal to the
@@ -261,9 +306,6 @@ a wrong behaviour (the ledger holds the verdicts).
 - **A descriptor set layout holds 16 bindings, and the 17th aborts the application**: a standard material with 16
   distinct textures reaches it, as it did before the level (item `descriptor-set-layout-aborts-at-its-17th-binding`,
   found by reading, not run).
-- **The level's `create()` forms a reference from `SharedUniformBuffer::uniformBufferObject()`**, null when the bank
-  is out of range, for a parameter of `createDescriptorSet()` nothing reads: carried from the five classes, not
-  reached with a granted seat; the parameter goes when the step leaves `Interface` (the item).
 
 ## Unreal Engine 5 and Unity
 
@@ -276,12 +318,17 @@ with.
 
 ## Traps
 
-- ⚠️ A material does not declare `create()`, `destroy()` or `updateVideoMemory()` any more: they are final. What it
+- ⚠️ A material does not declare `create()`, `destroy()` or `updateVideoMemory()` any more: the first and the last
+  are final, `destroy()` is the level's. What it
   needs around the mechanism goes into the points of extension, in the order of the table.
-- ⚠️ `Interface` still declares `createElementInSharedBuffer()`, `createDescriptorSetLayout()` and
-  `createDescriptorSet()` as pure virtuals, which the level answers and makes final; nothing outside a material's own
-  creation ever called them. No class is outside the level any more (2026-12-28): they are the first names of the
-  contract's clean-up, decided by the owner on 2026-12-28 (the item): the change which follows this one.
+- ⚠️ **A flag bit nobody names may still be READ.** `flags()` goes whole into the keys of the programs
+  (`Renderable::ProgramCacheKey::materialFlags`, the keys of the shader generators): "the program caches key on the
+  descriptor layout and on these FLAG BITS" (the comment of `PostProcessReflectivityEnabled`). `UseTangentSpace` has one
+  writer,
+  `ShaderResource::parseRequirements()`, and no accessor since 2026-12-28; it is what separates two materials written
+  in a file which differ by the `TangentSpace` requirement alone, a requirement which changes the generated code and
+  adds no member to `SurfaceInput`, so that `codegenIdentity()` does not tell it. It was first listed as dead, from
+  the compiler probe of the member functions, which cannot see such a read: before removing a flag, search `flags()`.
 - ⚠️ The generated GLSL must not change with a move: the block's declaration (`getUniformBlock()`), its binding and the
   identifier of the layout are part of the pipeline cache's key.
 - The trace tag of the creation is the class label (`classLabel()`), as before; the messages name "the material".

@@ -552,6 +552,8 @@ namespace EmEn::Graphics::Material
 			this->enableFlag(UseSecondaryTextureCoordinates);
 		}
 
+		/* NOTE: The keys of the programs read this flag with the others (flags()): the requirement changes the generated code
+		 * and adds no member to SurfaceInput, so codegenIdentity() does not tell it. */
 		if ( this->needs(Requirement::TangentSpace) )
 		{
 			this->enableFlag(UseTangentSpace);

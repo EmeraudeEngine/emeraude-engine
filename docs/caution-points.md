@@ -256,7 +256,8 @@ it is — `MipChain::build()`, graphics § 39 § The mip filter — and the imag
 > **Root cause:** `SharedUniformBuffer::computeBlockAlignment()` sizes the bank from a **hard-coded
 > 65536** (`src/Graphics/SharedUniformBuffer.cpp:86` — the device's `maxUniformBufferRange` sits
 > commented out on the same line), `addElement()` returns false once every seat is taken, and
-> `Material::Interface::getSharedUniformBuffer()` states the consequence in its own comment: the
+> `Material::Abstract::getSharedUniformBuffer()` (of `Material::Interface` until 2026-12-28) states the
+> consequence in its own comment: the
 > material **fails to load entirely, removing its sub-meshes from the scene**.
 >
 > **The arithmetic, and why it MOVES:** seats = 65536 / (material block aligned to
@@ -306,6 +307,23 @@ it is — `MipChain::build()`, graphics § 39 § The mip filter — and the imag
 > **Measured after the fix**, same scene: zero `Unable to add` lines, zero VUID, and the isolated
 > seat-less spheres go from 19.8…31.1 (the backdrop) to **30.1…217.2, mean 187.9** — the grid is
 > complete, and its pastel iridescence is visible for the first time.
+
+### ⚠️ A material flag nobody names may still be read: `flags()` enters the keys of the programs (2026-12-28)
+
+> **What nearly happened:** the flag `UseTangentSpace` was listed as dead (one writer,
+> `ShaderResource::parseRequirements()`; two readers, `usingNormals()` and `usingTangentSpace()`, themselves without a
+> caller in any repository) and its removal was decided with theirs. Without it, two materials written in a file with
+> the same text, parameters and textures, one requiring `TangentSpace` and the other not, would have shared ONE cached
+> program: the second drawn with the code of the first, no error, no `VUID-`.
+>
+> **Mechanism:** `material->flags()` goes whole into `Renderable::ProgramCacheKey::materialFlags`
+> (`RenderableInstance::Abstract`) and into the keys of the shader generators (`Saphir/Generator/ShadowCasting.cpp`):
+> the program caches key on the layout and on the FLAG BITS. `codegenIdentity()` covers what the flags do not tell, and
+> for a file material it hashes the declarations, where `TangentSpace` adds no member to `SurfaceInput`.
+>
+> **Rule:** a flag of `MaterialFlagBits` is read by name AND through `flags()`. A probe of the member functions
+> (`[[deprecated]]` on each, every translation unit parsed) does not see the second: before removing a flag, or the
+> line which raises it, search `flags()`. Graphics doc `61-the-family-level-of-the-materials.md` § Traps.
 
 ### A colour AND a texture cannot both be the same material component — the second `emplace()` is rejected SILENTLY
 

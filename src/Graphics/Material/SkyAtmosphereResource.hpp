@@ -458,7 +458,7 @@ namespace EmEn::Graphics::Material
 			 * @note Measures the moons' surfaces (setMoonSurface()), every texture loaded and none on the GPU yet. */
 			void onBeforeCreation () noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::getSharedUniformBufferIdentifier() const noexcept */
+			/** @copydoc EmEn::Graphics::Material::Abstract::getSharedUniformBufferIdentifier() */
 			[[nodiscard]]
 			std::string
 			getSharedUniformBufferIdentifier () const noexcept override

@@ -142,6 +142,13 @@ file material can and cannot do.
   is then written on it. Not kept: the level proven on two classes only; a sixth final class copying the plumbing; a mode of
   `StandardResource` (the flag 23 of September: one component per type, fixed GLSL names, a block of 152 floats — the generator
   of an 8400-line class would be doubled).
+  State on 2026-12-28: the level stands (`Material::Abstract`, graphics doc `61-the-family-level-of-the-materials.md`)
+  and `Material::Interface` keeps only what is called through it.
+- **The common level of description takes the eight surface accessors of `Interface`** (owner, 2026-12-28:
+  "Attendre le niveau de description"): `usingTexture()`, the three of the primary and the three of the secondary
+  texture coordinates and `usingVertexColors()` are read inside `Graphics/Material/` only (`StandardResource.cpp`, the
+  two checks of `Material/Helpers.cpp`, called by the standard and the file materials). They describe a surface, not an
+  installation: they stay in `Interface` until this level exists, then move to it (doc 61 § What `Interface` keeps).
 - **The rules stack in order.** Layer 0 is the ground; each following layer covers the ones below where its rule says so, like
   sheets. The weights sum to 1 by construction and tuning a layer leaves the share between the ones below untouched; the order
   of the file counts. Unreal's alpha blend of landscape layers. Not kept: normalised weights (Unreal's weight blend, Unity's

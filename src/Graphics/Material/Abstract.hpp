@@ -123,26 +123,6 @@ namespace EmEn::Graphics::Material
 				return m_descriptorSetLayout;
 			}
 
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOIndex() */
-			[[nodiscard]]
-			uint32_t
-			UBOIndex () const noexcept final
-			{
-				return m_sharedUBOIndex;
-			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOAlignment() */
-			[[nodiscard]]
-			uint32_t UBOAlignment () const noexcept final;
-
-			/**
-			 * @copydoc EmEn::Graphics::Material::Interface::UBOOffset()
-			 * @note The LOCAL offset within the element's bank (AbstractLightEmitter::UBOOffset()). Nothing binds it today:
-			 * a material owns its descriptor sets, written from SharedUniformBuffer::getDescriptorInfoForElement().
-			 */
-			[[nodiscard]]
-			uint32_t UBOOffset () const noexcept final;
-
 			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSet() */
 			[[nodiscard]]
 			const Vulkan::DescriptorSet *
@@ -162,14 +142,14 @@ namespace EmEn::Graphics::Material
 			Abstract (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept;
 
 			/**
-			 * @copydoc EmEn::Graphics::Material::Interface::destroy()
+			 * @brief Destroys the material's objects in the video memory.
 			 * @note releaseCreation() first, then the level's own state. A material that overrides releaseCreation(), or that
 			 * holds what its descriptor sets point to (textures, tables), calls this in its destructor; the others leave it
 			 * to the level's destructor.
 			 * @pre Called from a destructor only: releaseCreation() runs before the regions are disarmed, which is sound
 			 * only while no setter and no flush can reach the material any more.
 			 */
-			void destroy () noexcept final EMEN_EXCLUDES(m_propertiesAccess);
+			void destroy () noexcept EMEN_EXCLUDES(m_propertiesAccess);
 
 			/**
 			 * @brief Returns the lock of the block's values and of everything they are derived from.
@@ -208,6 +188,15 @@ namespace EmEn::Graphics::Material
 			{
 				return true;
 			}
+
+			/**
+			 * @brief Point of extension: returns the identifier of the shared uniform buffer the material's block sits in.
+			 * @note Every material answering the same identifier shares ONE buffer, by design: the identifier names the kind
+			 * of the material and whatever changes the size of its block, never the material itself.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			virtual std::string getSharedUniformBufferIdentifier () const noexcept EMEN_EXCLUDES(m_propertiesAccess) = 0;
 
 			/**
 			 * @brief Point of extension: returns the identifier of the descriptor set layout.
@@ -292,17 +281,41 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			bool create (Renderer & renderer, const std::stop_token & stopToken) noexcept final EMEN_EXCLUDES(m_propertiesAccess);
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createElementInSharedBuffer() */
+			/**
+			 * @brief Returns the shared uniform buffer of the materials answering an identifier, created on first use.
+			 * @note Partitioned into one region per frame in flight (Renderer::framesInFlight()), see updateVideoMemory().
+			 * @param renderer A reference to the graphics renderer.
+			 * @param identifier The identifier of the shared uniform buffer (getSharedUniformBufferIdentifier()).
+			 * @return std::shared_ptr< SharedUniformBuffer > Nullptr before the renderer has its frames in flight.
+			 */
 			[[nodiscard]]
-			bool createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept final;
+			std::shared_ptr< SharedUniformBuffer > getSharedUniformBuffer (Renderer & renderer, const std::string & identifier) const noexcept;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSetLayout() */
+			/**
+			 * @brief Takes the material's seat in the shared uniform buffer.
+			 * @param renderer A reference to the graphics renderer.
+			 * @param identifier The identifier of the shared uniform buffer.
+			 * @return bool
+			 */
 			[[nodiscard]]
-			bool createDescriptorSetLayout (Vulkan::LayoutManager & layoutManager, const std::string & identifier) noexcept final;
+			bool createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSet() */
+			/**
+			 * @brief Gets the descriptor set layout of the material, declared on first use.
+			 * @param layoutManager A reference to the layout manager.
+			 * @param identifier The identifier of the shared uniform buffer.
+			 * @return bool
+			 */
 			[[nodiscard]]
-			bool createDescriptorSet (Renderer & renderer, const Vulkan::UniformBufferObject & uniformBufferObject) noexcept final;
+			bool createDescriptorSetLayout (Vulkan::LayoutManager & layoutManager, const std::string & identifier) noexcept;
+
+			/**
+			 * @brief Creates one descriptor set per frame in flight, each on its own region of the block.
+			 * @param renderer A reference to the graphics renderer.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool createDescriptorSet (Renderer & renderer) noexcept;
 
 			/**
 			 * @brief Uploads the block into every frame region, at the creation, and arms the tracking of the regions.

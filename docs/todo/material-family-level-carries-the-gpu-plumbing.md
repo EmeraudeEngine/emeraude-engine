@@ -89,56 +89,34 @@ readers, one verifier: 15 findings, none a wrong behaviour; doc 61 § What diffe
 The level, its points of extension and how a material is written: graphics doc
 `61-the-family-level-of-the-materials.md`.
 
-- The gate's `feature` profile on the five classes (the owner decides when), then the macOS and Windows peers.
-- Then **`Interface` keeps only what is called through it** (owner, 2026-12-28: what is no longer needed there, or not
-  used from it, moves to `Abstract`). The list is shown to the owner before the contract is touched, and proven by the
-  compilers (GCC and clang, the whole cascade), never by names alone.
+Done on 2026-12-28, second lot: **`Interface` keeps only what is called through it** (owner, 2026-12-28: what is no
+longer needed there, or not used from it, moves to `Abstract`). The list was shown to the owner before the contract was
+touched, and proven by clang over every translation unit of the engine and of its testbed, never by names alone
+(the method, what left, what stays and why: doc 61 § What `Interface` keeps). The owner's four decisions on that list:
+the installation leaves `Interface` (three steps private in `Abstract`, the identifier of the shared buffer a point of
+extension, `getSharedUniformBuffer()` and `destroy()` the level's); `UBOIndex()`, `UBOAlignment()`, `UBOOffset()`
+removed; the eight accessors of the surface WAIT for the common level of description of the layered material (item
+`multi-layer-splat-material`); `usingNormals()`, `usingTangentSpace()` and "their two dead flags" removed. A material
+written directly on `Interface` answers 17 pure virtuals instead of 25. Proof: the cascade compiles, the compared
+pictures of run `docs/rundb/2026-12-28-rtx-3070-ti-material-interface-clean-up.md` (one configuration per class, 28
+launches, 0 `VUID-`, no difference above what two launches of one binary show), the gate (ledger).
 
-  **The list, proven by clang on 2026-12-28** (nothing of the contract changed yet). Method: in a scratch copy of
-  `src/`, each of the 68 member functions of `Interface` is marked `[[deprecated("probe:<name>")]]`, then every C++
-  translation unit of the engine and of its testbed (887, the template guard included) is parsed by clang 19
-  (`-fsyntax-only`) against that copy: a use whose static type is `Interface` raises one warning with its place, a call
-  resolved to an override in a derived class raises none. ⚠️ clang reports nothing inside a function which is itself
-  deprecated: a second pass marks the candidates alone, so the other members of `Interface` show what they call. A search
-  by name covers what that build never parses (Debug and platform branches, the base, the tools, the other consumers).
-  Result: **46 members are used through the interface outside `Graphics/Material/`; 22 are not**:
-  - **the installation, 6 members, none used outside the level**: `createElementInSharedBuffer()`,
-    `createDescriptorSetLayout()`, `createDescriptorSet()` (no use at all through `Interface`: the level calls its own
-    private final answers), `getSharedUniformBufferIdentifier()` and `getSharedUniformBuffer()` (one use each, in
-    `Abstract.cpp`), `destroy()` (no use through `Interface`: the destructors of the classes reach the level's);
-  - **the address of the block, 3 members, no caller at all for a material**: `UBOIndex()`, `UBOAlignment()`,
-    `UBOOffset()` (the calls with those names are the lights');
-  - **the description of the surface, 10 members**: `usingTexture()`, `usingPrimaryTextureCoordinates()`,
-    `computesPrimaryTextureCoordinates()`, `primaryTextureCoordinatesUses3D()`, the three of the secondary coordinates and
-    `usingVertexColors()` are read by `StandardResource.cpp` and by `checkPrimaryTextureCoordinates()` /
-    `checkSecondaryTextureCoordinates()` of `Material/Helpers.cpp` (which take a `const Interface &` and are called by
-    the standard and the file materials only); `usingNormals()` and `usingTangentSpace()` have no caller in any
-    repository, and their flags are dead with them (`UseNormalVectors` is raised by nobody, `UseTangentSpace` by
-    `ShaderResource::parseRequirements()` alone, read by those two accessors alone). They describe the surface, not the
-    installation: `Abstract`, the class which reads them, or the common level of description the layered material
-    needs (`multi-layer-splat-material`) — the owner's choice;
-  - **3 members stay though nothing outside calls them directly**: `create()` and `onBeforeCreation()` are called by
-    `Interface::onDependenciesLoaded()` at the end of the load, and `enableBlending()` by
-    `Interface::enableBlendingFromJson()`, which `SpriteResource` calls through the interface.
-  With the first two groups gone a material written directly on `Interface` answers 17 pure virtuals instead of 25.
-  Already searched by name on 2026-12-28, outside `Graphics/Material/`: the engine's `src/` and `tools/`, the base, the
-  testbed, the other consumers of the engine on the development machine, the platform files (`.mm`, `.mac.cpp`,
-  `.windows.cpp`: none names a material). Search again before the change itself (the gate flags touched files only).
+⚠️ **One decision was applied in part, and the rest is the owner's to settle**: `UseTangentSpace` is NOT dead (the
+premise shown to the owner was wrong, found before the change: `flags()` carries it into the keys of the programs,
+doc 61 § Traps). It stays, with the line of `ShaderResource::parseRequirements()` which raises it; `UseNormalVectors`
+and the two accessors are gone. The other way, not taken: the requirements of a file material enter
+`codegenIdentity()` (what the generated code depends on, said where the identity of the code is computed) and the flag
+goes. Told to the owner on 2026-12-28, not decided.
 
-  **Decided by the owner on 2026-12-28, on that list:**
-  - the installation leaves `Interface`: `createElementInSharedBuffer()`, `createDescriptorSetLayout()` and
-    `createDescriptorSet()` become private functions of `Abstract`; `getSharedUniformBufferIdentifier()`,
-    `getSharedUniformBuffer()` and `destroy()` move to `Abstract`;
-  - `UBOIndex()`, `UBOAlignment()` and `UBOOffset()` are REMOVED, from `Interface` and from `Abstract` (no caller);
-  - the description of the surface WAITS for the common level of description of the layered material: the eight
-    accessors which are read stay in `Interface` until then; `usingNormals()`, `usingTangentSpace()` and their two
-    dead flags (`UseNormalVectors`, `UseTangentSpace`) are removed now;
-  - the proof is the one of the five classes: the cascade compiles, compared pictures on the demos which carry the
-    classes, 0 `VUID-`, the gate.
+The other platforms, on the level alone (`develop@75278127`): AppleClang and MSVC 0 error / 0 warning, the demos of the
+five classes at 0 `VUID-` (runs `2026-12-28-apple-m6-material-family-level-validation` and
+`2026-12-28-rtx-3500-ada-material-family-level-validation`).
 
-  With that change, from the review of 2026-12-28: the parameter `uniformBufferObject` of `createDescriptorSet()`
-  goes (nothing reads it, and `create()` forms it from a pointer which is null when the bank is out of range), and
-  `getSharedUniformBufferIdentifier()`, a point of extension of the level by then, gets `EMEN_EXCLUDES` like the others.
+- The macOS and Windows peers on the clean-up of `Interface`: neither has compiled it (removed virtuals, a function
+  which changed its signature, includes removed from `Interface.hpp` and `Interface.cpp`).
+- The gate's `feature` profile on the whole (the owner decides when).
+- AMD and Intel never ran any of it.
+- The owner's word on `UseTangentSpace` (above).
 - Whether a SECOND level is worth it for the materials of the store (`StandardResource`, `ShaderResource`, the layered one:
   the physical material, the blending, the export to the rays) is judged once the first one stands, never before.
 

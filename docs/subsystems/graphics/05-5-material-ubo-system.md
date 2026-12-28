@@ -83,7 +83,7 @@ Each `StandardResource` has:
 > one descriptor set per frame (not a dynamic offset), and the lock proven by Clang's thread-safety
 > analysis on every access.
 
-- **Regions.** `Material::Interface::getSharedUniformBuffer()` asks the manager for
+- **Regions.** `Material::Abstract::getSharedUniformBuffer()` (of `Material::Interface` until 2026-12-28) asks the manager for
   `Renderer::framesInFlight()` regions (`getOrCreateSharedUniformBuffer(name, blockSize, frameCount)`;
   an existing buffer with another count is refused). A material created before the renderer has its
   frames is refused too (traced): with one region it would have no set for the other frames and never

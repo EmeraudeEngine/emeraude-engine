@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <stop_token>
@@ -50,7 +51,6 @@
 namespace EmEn::Vulkan
 {
 	class DescriptorSet;
-	class UniformBufferObject;
 }
 
 namespace EmEn::Graphics::Material
@@ -63,7 +63,6 @@ namespace EmEn
 {
 	namespace Vulkan
 	{
-		class LayoutManager;
 		class TextureInterface;
 	}
 
@@ -97,11 +96,6 @@ namespace EmEn
 	namespace Graphics
 	{
 		class Renderer;
-		class SharedUniformBuffer;
-
-		namespace TextureResource
-		{
-		}
 	}
 }
 
@@ -123,8 +117,14 @@ namespace EmEn::Graphics::Material
 		BlendingEnabled = 1U << 8,
 		OpacityEnabled = 1U << 9,
 		AutoIlluminationEnabled = 1U << 10,
-		UseNormalVectors = 1U << 11,
-		UseTangentSpace = 1U << 12, /* Overrides MaterialFlagBits::UseNormalVectors */
+		/* NOTE: Bit 11 is free. */
+		/**
+		 * @brief A material written in a file requires the tangent space (ShaderResource, "TangentSpace" in its
+		 * requirements): the generated code differs, and that requirement is no part of codegenIdentity(). A flag, so two
+		 * materials which differ by it alone never share a cache entry. Read with the whole flags only (flags(), by the
+		 * keys of the programs): no accessor names it.
+		 */
+		UseTangentSpace = 1U << 12,
 		UseVertexColors = 1U << 13,
 		DynamicColorEnabled = 1U << 14,
 		IsAnimated = 1U << 15,
@@ -432,33 +432,6 @@ namespace EmEn::Graphics::Material
 				}
 
 				return this->isFlagEnabled(SecondaryTextureCoordinatesUses3D);
-			}
-
-			/**
-			 * @brief Returns whether the material is using normal vertex attributes.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			usingNormals () const noexcept
-			{
-				if ( this->isFlagEnabled(UseTangentSpace) )
-				{
-					return true;
-				}
-
-				return this->isFlagEnabled(UseNormalVectors);
-			}
-
-			/**
-			 * @brief Returns whether the material is using tangent space.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			usingTangentSpace () const noexcept
-			{
-				return this->isFlagEnabled(UseTangentSpace);
 			}
 
 			/**
@@ -983,28 +956,6 @@ namespace EmEn::Graphics::Material
 			virtual std::shared_ptr< Vulkan::DescriptorSetLayout > descriptorSetLayout () const noexcept = 0;
 
 			/**
-			 * @brief Returns the light position in the UBO.
-			 * @return uint32_t
-			 */
-			[[nodiscard]]
-			virtual uint32_t UBOIndex () const noexcept = 0;
-
-			/**
-			 * @brief Returns the light alignment in the UBO.
-			 * @return uint32_t
-			 */
-			[[nodiscard]]
-			virtual uint32_t UBOAlignment () const noexcept = 0;
-
-			/**
-			 * @brief Returns the light offset in bytes in the UBO.
-			 * @note This is the same as UBOIndex() * UBOAlignment().
-			 * @return uint32_t
-			 */
-			[[nodiscard]]
-			virtual uint32_t UBOOffset () const noexcept = 0;
-
-			/**
 			 * @brief Returns the descriptor set of this material for one frame in flight.
 			 * @note Each frame in flight reads its own region of the material's uniform block through its own descriptor
 			 * set (see updateVideoMemory()): bind the one of the frame being recorded.
@@ -1038,61 +989,17 @@ namespace EmEn::Graphics::Material
 			}
 
 			/**
-			 * @brief Returns the shared uniform buffer corresponding to this material.
-			 * @note Partitioned into one region per frame in flight (Renderer::framesInFlight()), see updateVideoMemory().
-			 * @param renderer A reference to the graphics renderer.
-			 * @param identifier A reference to a string.
-			 * @return std::shared_ptr< SharedUniformBuffer >
-			 */
-			[[nodiscard]]
-			std::shared_ptr< SharedUniformBuffer > getSharedUniformBuffer (Renderer & renderer, const std::string & identifier) const noexcept;
-
-			/**
 			 * @brief Creates the material objects in the video memory.
+			 * @note Called once, by the end of the load (onDependenciesLoaded()), after onBeforeCreation(). How the material
+			 * sits in the video memory is its own: the family level Material::Abstract does it for every material of the
+			 * engine (a block in a shared uniform buffer, one descriptor set per frame in flight); a material written
+			 * directly on this interface does it itself, and its destructor releases what this created.
 			 * @param renderer A reference to the graphics renderer.
+			 * @param stopToken The stop of the load.
 			 * @return bool
 			 */
 			[[nodiscard]]
 			virtual bool create (Renderer & renderer, const std::stop_token & stopToken) noexcept = 0;
-
-			/**
-			 * @brief Destroys the material objects from the video memory.
-			 */
-			virtual void destroy () noexcept = 0;
-
-			/**
-			 * @brief Returns the shared uniform buffer identifier corresponding to this material.
-			 * @return std::string
-			 */
-			[[nodiscard]]
-			virtual std::string getSharedUniformBufferIdentifier () const noexcept = 0;
-
-			/**
-			 * @brief Creates the material data into the shared uniform buffer.
-			 * @param renderer A reference to the graphics renderer.
-			 * @param identifier A reference to a string.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			virtual bool createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept = 0;
-
-			/**
-			 * @brief Gets or creates the descriptor set layout for this material.
-			 * @param layoutManager A reference to the layout manager.
-			 * @param identifier A reference to a string.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			virtual bool createDescriptorSetLayout (Vulkan::LayoutManager & layoutManager, const std::string & identifier) noexcept = 0;
-
-			/**
-			 * @brief Creates the descriptor set for this material.
-			 * @param renderer A reference to the graphics renderer.
-			 * @param uniformBufferObject A reference to the material uniform buffer object.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			virtual bool createDescriptorSet (Renderer & renderer, const Vulkan::UniformBufferObject & uniformBufferObject) noexcept = 0;
 
 			/**
 			 * @brief Last chance to adjust the material before it is created on the GPU, with every

@@ -227,7 +227,7 @@ namespace EmEn::Graphics
 		}
 
 		/* ⚠️ Every seat is taken, and this used to be the end of it: the owner failed to load, and
-		 * `Material::Interface::getSharedUniformBuffer()`'s own comment spells out the consequence —
+		 * `Material::Abstract::getSharedUniformBuffer()`'s own comment spells out the consequence —
 		 * its sub-meshes leave the scene, with no VUID and no black frame to say so. Measured on the
 		 * Khronos iridescence grids: 344 materials against 146 seats, 197 spheres silently absent.
 		 * A bank is allocated instead, which is what this class's sizing comment always claimed it

@@ -1748,7 +1748,7 @@ namespace EmEn::Graphics::Material
 			 */
 			void releaseCreation () noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::getSharedUniformBufferIdentifier() */
+			/** @copydoc EmEn::Graphics::Material::Abstract::getSharedUniformBufferIdentifier() */
 			[[nodiscard]]
 			std::string getSharedUniformBufferIdentifier () const noexcept override;
 

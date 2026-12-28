@@ -34,7 +34,9 @@
 #include "Graphics/Material/DirtyFrameRegions.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/Renderer.hpp"
+#include "Graphics/SharedUBOManager.hpp"
 #include "Graphics/SharedUniformBuffer.hpp"
+#include "Saphir/Declaration/UniformBlock.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
@@ -84,7 +86,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		if ( !this->createDescriptorSet(renderer, *m_sharedUniformBuffer->uniformBufferObject(m_sharedUBOIndex)) )
+		if ( !this->createDescriptorSet(renderer) )
 		{
 			TraceError{this->classLabel()} << "Unable to create the descriptor sets for the material '" << this->name() << "' !";
 
@@ -181,7 +183,7 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	Abstract::createDescriptorSet (Renderer & renderer, const UniformBufferObject & /*uniformBufferObject*/) noexcept
+	Abstract::createDescriptorSet (Renderer & renderer) noexcept
 	{
 		/* One descriptor set per frame in flight, each on its own region of the block (Interface::updateVideoMemory()).
 		 * Everything else they bind is the same in every set. */
@@ -287,19 +289,25 @@ namespace EmEn::Graphics::Material
 		}
 	}
 
-	uint32_t
-	Abstract::UBOAlignment () const noexcept
+	std::shared_ptr< SharedUniformBuffer >
+	Abstract::getSharedUniformBuffer (Renderer & renderer, const std::string & identifier) const noexcept
 	{
-		return m_sharedUniformBuffer->blockAlignedSize();
-	}
+		/* NOTE: The identifier only encodes the material kind and its texture count, so distinct
+		 * materials share it by design. As they are loaded concurrently from the resource thread pool,
+		 * the buffer MUST be reached through a single atomic get-or-create: a get() then create()
+		 * sequence loses the race for every material but one, and a material that cannot reach its
+		 * shared uniform buffer fails to load entirely, removing its sub-meshes from the scene. */
+		/* One region per frame in flight, each bound by its own descriptor set: before the renderer has its frames, a
+		 * material would get one region and no set for the other frames (never drawn, silently). */
+		const auto frameCount = renderer.framesInFlight();
 
-	uint32_t
-	Abstract::UBOOffset () const noexcept
-	{
-		/* ⚠️ LOCAL offset within the element's bank — see AbstractLightEmitter::UBOOffset(). Nothing
-		 * binds this today (a material owns its own descriptor sets, written from
-		 * getDescriptorInfoForElement(), which already applies the modulo), but the formula was the
-		 * broken one and would have failed silently the day a dynamic bind started using it. */
-		return static_cast< uint32_t >(m_sharedUniformBuffer->getByteOffsetForElement(m_sharedUBOIndex, 0));
+		if ( frameCount == 0 )
+		{
+			TraceError{this->classLabel()} << "The material '" << this->name() << "' is created before the renderer has its frames in flight !";
+
+			return nullptr;
+		}
+
+		return renderer.sharedUBOManager().getOrCreateSharedUniformBuffer(identifier, this->getUniformBlock(0, 0).bytes(), frameCount);
 	}
 }

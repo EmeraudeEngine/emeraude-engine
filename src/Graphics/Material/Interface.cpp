@@ -32,10 +32,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "GPURTMaterialData.hpp"
-#include "Graphics/Renderer.hpp"
-#include "Graphics/SharedUBOManager.hpp"
 #include "Helpers.hpp"
-#include "Saphir/Declaration/UniformBlock.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Graphics::Material
@@ -96,27 +93,5 @@ namespace EmEn::Graphics::Material
 		{
 			this->enableBlending(blendingMode.value());
 		}
-	}
-
-	std::shared_ptr< SharedUniformBuffer >
-	Interface::getSharedUniformBuffer (Renderer & renderer, const std::string & identifier) const noexcept
-	{
-		/* NOTE: The identifier only encodes the material kind and its texture count, so distinct
-		 * materials share it by design. As they are loaded concurrently from the resource thread pool,
-		 * the buffer MUST be reached through a single atomic get-or-create: a get() then create()
-		 * sequence loses the race for every material but one, and a material that cannot reach its
-		 * shared uniform buffer fails to load entirely, removing its sub-meshes from the scene. */
-		/* One region per frame in flight, each bound by its own descriptor set: before the renderer has its frames, a
-		 * material would get one region and no set for the other frames (never drawn, silently). */
-		const auto frameCount = renderer.framesInFlight();
-
-		if ( frameCount == 0 )
-		{
-			TraceError{TracerTag} << "The material '" << this->name() << "' is created before the renderer has its frames in flight !";
-
-			return nullptr;
-		}
-
-		return renderer.sharedUBOManager().getOrCreateSharedUniformBuffer(identifier, this->getUniformBlock(0, 0).bytes(), frameCount);
 	}
 }
