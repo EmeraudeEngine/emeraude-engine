@@ -125,7 +125,8 @@ Four details keep it, each one found by a measurement that failed without it:
 
 - **The shortest step** is one texel AND four steps of the stored depth (the rule of SSAO's `depthStepMetres()`): the step
   of a D32 value grew as the square of the distance (as the distance since the depth is
-  [reversed](../60-the-reversed-depth-of-the-views.md), 2026-12-27: the texel is then always the longer one). With the texel alone a slope 2 km away read 0.91.
+  [reversed](../60-the-reversed-depth-of-the-views.md), 2026-12-27). With the texel alone a slope 2 km away read 0.91. Since 2026-12-28 the samples are read in a
+  [16-bit copy](../60-the-reversed-depth-of-the-views.md) (§ The 16-bit copy the SSGI reads): four of its steps are 0.07 to 0.15 % of the distance, about a texel at 1280 pixels, so both terms count again.
 - **`a + (b - a) * t`, never `mix()`**, for the interpolation: on four EQUAL depths `mix()` may be off by one step of the
   depth. A wall that faces the camera 2 km away read 0.66 with it (llvmpipe), 1.000 without.
 - **The distance fade reads the front-most of the four texels** when it is farther than the point. Across a silhouette the

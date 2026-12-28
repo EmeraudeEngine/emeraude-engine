@@ -52,8 +52,10 @@ namespace EmEn::Graphics
 
 namespace EmEn::Vulkan
 {
+	class CommandBuffer;
 	class GraphicsPipeline;
 	class PipelineLayout;
+	class ShaderModule;
 	class TextureInterface;
 }
 
@@ -327,6 +329,57 @@ namespace EmEn::Graphics::Effects::Lighting
 
 		private:
 
+			/** @brief What the two passes are compiled for: the frame records the variant its view allows (owner decision 2026-11-02, never a
+			 * runtime branch in the march). Also the index of its pipelines. */
+			enum class Variant : uint8_t
+			{
+				/** @brief Any projection (ViewReconstructionGLSL::ProjectionForm::Matrix), the samples read in the depth buffer. */
+				Matrix,
+				/** @brief A sparse projection, the samples read in the depth buffer: an orthographic view. */
+				Sparse,
+				/** @brief A sparse perspective, the samples read in the 16-bit copy of the depth (CompactDepthGLSL): the usual one. */
+				SparseCompact
+			};
+
+			static constexpr size_t VariantCount{3};
+
+			/**
+			 * @brief Creates the pass which copies the depth in 16 bits.
+			 * @pre m_compactDepthTarget is created.
+			 * @param vertexModule The fullscreen vertex shader.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool createCompactDepthPass (const std::shared_ptr< Vulkan::ShaderModule > & vertexModule) noexcept;
+
+			/**
+			 * @brief Creates the pipelines of the trace and of the sky visibility for one variant.
+			 * @pre The pipeline layouts and the targets are created.
+			 * @param variant The variant.
+			 * @param vertexModule The fullscreen vertex shader.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool createPipelines (Variant variant, const std::shared_ptr< Vulkan::ShaderModule > & vertexModule) noexcept;
+
+			/**
+			 * @brief Copies the frame's depth in 16 bits when its view allows it.
+			 * @param commandBuffer A reference to the command buffer.
+			 * @param context The frame's inputs.
+			 * @return Variant The variant this frame's passes are recorded with.
+			 */
+			[[nodiscard]]
+			Variant recordCompactDepth (const Vulkan::CommandBuffer & commandBuffer, const FrameContext & context) const noexcept;
+
+			/**
+			 * @brief Writes the texture the samples are read in.
+			 * @param descriptorSet The descriptor set of the pass.
+			 * @param bindingIndex The binding of the samples' depth.
+			 * @param depth The frame's depth.
+			 * @param variant The variant of the frame.
+			 */
+			void writeSampleDepth (const Vulkan::DescriptorSet & descriptorSet, uint32_t bindingIndex, const Vulkan::TextureInterface & depth, Variant variant) const noexcept;
+
 			/* The temporal denoiser component (history ping-pong, temporal resolve,
 			 * moments, à-trous) — shared code with the other GI producers. */
 			GIDenoiser m_denoiser;
@@ -336,14 +389,18 @@ namespace EmEn::Graphics::Effects::Lighting
 			/* IRT: sky visibility (half-res, RGBA16F) — xyz = WORLD-space bent normal, w = the
 			 * cosine-weighted visibility of the hemisphere. Written before the trace, read by it. */
 			IntermediateRenderTarget m_horizonTarget;
-			/* Pipelines, one per ViewReconstructionGLSL::ProjectionForm (index 0 Matrix, 1 Sparse): the frame records the one
-			 * FrameContext::viewProjectionSparse names (owner decision 2026-11-02, never a runtime branch in the march). */
-			std::array< std::shared_ptr< Vulkan::GraphicsPipeline >, 2 > m_tracePipelines;
-			std::array< std::shared_ptr< Vulkan::GraphicsPipeline >, 2 > m_horizonPipelines;
+			/* IRT: the depth in 16 bits (full-res, R16_UINT), for the samples of the two passes. */
+			IntermediateRenderTarget m_compactDepthTarget;
+			/* Pipelines, one per Variant. */
+			std::array< std::shared_ptr< Vulkan::GraphicsPipeline >, VariantCount > m_tracePipelines;
+			std::array< std::shared_ptr< Vulkan::GraphicsPipeline >, VariantCount > m_horizonPipelines;
+			std::shared_ptr< Vulkan::GraphicsPipeline > m_compactDepthPipeline;
 			/* Pipeline layouts. */
+			std::shared_ptr< Vulkan::PipelineLayout > m_compactDepthLayout;
 			std::shared_ptr< Vulkan::PipelineLayout > m_traceLayout;
 			std::shared_ptr< Vulkan::PipelineLayout > m_horizonLayout;
 			/* Per-frame descriptor sets. */
+			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_compactDepthPerFrame;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_tracePerFrame;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_horizonPerFrame;
 			/* Texture consumed by this frame's combine snippet: the denoiser output when

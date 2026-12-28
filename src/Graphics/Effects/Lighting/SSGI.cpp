@@ -38,7 +38,9 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/Effects/Shared/CompactDepthGLSL.hpp"
 #include "Graphics/Effects/Shared/GBufferTexelGLSL.hpp"
+#include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/PerceptualQualityFactor.hpp"
@@ -54,10 +56,12 @@
 #include "Tracer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/LayoutManager.hpp"
+#include "Vulkan/TextureInterface.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Vulkan
 {
+	class CommandBuffer;
 	class DescriptorSetLayout;
 }
 
@@ -69,14 +73,32 @@ namespace
 	 * The ONE statement of it — create() sizes the targets with it and gives it to the shaders (GBufferTexelGLSL). */
 	constexpr uint32_t Reduction{2};
 
-	/** @brief The view reconstruction's bindings: after the horizon's two samplers; after the trace's four, or five
-	 * with the sky visibility. */
-	constexpr uint32_t HorizonViewBinding{2};
-	constexpr uint32_t TraceViewBinding{4};
-	constexpr uint32_t TraceSkyViewBinding{5};
-	/** @brief The trace's material-properties sampler (the light-face bit of a hit) and its sky-visibility sampler. */
+	/** @brief The 16-bit copy of the depth the two passes take their samples in (CompactDepthGLSL). */
+	constexpr auto CompactDepthFormat{VK_FORMAT_R16_UINT};
+
+	/** @brief The horizon's texture of the samples (after the depth and the normals), then its view reconstruction. */
+	constexpr uint32_t HorizonSampleDepthBinding{2};
+	constexpr uint32_t HorizonViewBinding{3};
+	/** @brief The trace's material-properties sampler (the light-face bit of a hit), its texture of the samples and its sky-visibility
+	 * sampler, then its view reconstruction: after five samplers, or six with the sky visibility. */
 	constexpr uint32_t TraceMaterialPropertiesBinding{3};
-	constexpr uint32_t TraceSkyVisibilityBinding{4};
+	constexpr uint32_t TraceSampleDepthBinding{4};
+	constexpr uint32_t TraceSkyVisibilityBinding{5};
+	constexpr uint32_t TraceViewBinding{5};
+	constexpr uint32_t TraceSkyViewBinding{6};
+
+	/* The copy of the depth, after its version, EMEN_VIEW_DEPTH_GLSL and the code's two sources (CompactDepthGLSL). */
+	constexpr auto SSGICompactDepthFragmentShader = R"GLSL(
+layout(location = 0) in vec2 vUV;
+layout(location = 0) out uint outCode;
+
+layout(set = 0, binding = 0) uniform sampler2D depthTex;
+
+void main()
+{
+	outCode = emCompactDepth(texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).r);
+}
+)GLSL";
 
 	/* SSGI sky-visibility pass: a GTAO horizon search (Jimenez, Wu, Pesce, Jarabo, "Practical
 	 * Realtime Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016 courses; implementation
@@ -119,20 +141,20 @@ namespace
 	 * Descriptor set 0 (input textures — per-frame):
 	 *   binding 0: depth texture
 	 *   binding 1: normals texture (view space)
-	 *   binding 2: the view reconstruction (ViewReconstructionGLSL)
+	 *   binding 2: the depth of the samples, the same texture or its 16-bit copy (CompactDepthGLSL)
+	 *   binding 3: the view reconstruction (ViewReconstructionGLSL)
 	 */
 	constexpr auto SSGIHorizonFragmentShader = R"GLSL(
-#version 450
-
 layout(location = 0) in vec2 vUV;
 /* xyz = WORLD-space bent normal, w = cosine-weighted visibility. */
 layout(location = 0) out vec4 outBentVisibility;
 
 layout(set = 0, binding = 0) uniform sampler2D depthTex;
 layout(set = 0, binding = 1) uniform sampler2D normalTex;
+layout(set = 0, binding = 2) uniform EmSampleDepthSampler sampleDepthTex;
 )GLSL";
 
-	/* The horizon search's body, after its header, the G-buffer texel helpers and the view reconstruction (binding 2). */
+	/* The horizon search's body, after its header, the G-buffer texel helpers and the view reconstruction (binding 3). */
 	constexpr auto SSGIHorizonFragmentBody = R"GLSL(
 layout(push_constant) uniform PushConstants
 {
@@ -198,7 +220,7 @@ float sampleHorizonCos (vec2 uv, ivec2 gbufferSize, vec3 P, vec3 V, float lowHor
 	vec2 firstTexel = floor(position);
 	vec2 weight = position - firstTexel;
 	/* x = (0, 1), y = (1, 1), z = (1, 0), w = (0, 0). */
-	vec4 quad = textureGather(depthTex, (firstTexel + 1.0) / vec2(gbufferSize), 0);
+	vec4 quad = emSampleDepths(textureGather(sampleDepthTex, (firstTexel + 1.0) / vec2(gbufferSize), 0));
 	float frontDepth = emNearestDepth(emNearestDepth(quad.x, quad.y), emNearestDepth(quad.z, quad.w));
 
 	if (emNothingDrawn(frontDepth))
@@ -288,9 +310,9 @@ void main()
 	vec3 sliceX = normalize(cross(V, abs(V.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
 	vec3 sliceY = cross(V, sliceX);
 
-	/* What one step of the stored depth spans here, in metres along the view axis (one float ulp; the rule of SSAO's
-	 * depthStepMetres()). The depth is reversed: it grows as the distance, like a texel, and stays far under it. */
-	float depthStep = abs(reconstructPosition(centerUV, min(centerDepth + exp2(floor(log2(max(centerDepth, 1.0e-30))) - 23.0), EmNearPlaneDepth)).z - P.z);
+	/* What one step of the samples' depth spans here, in metres along the view axis (the rule of SSAO's depthStepMetres()). It grows
+	 * as the distance, like a texel, and stays under it: 0.02 to 0.04 % of the distance in 16 bits, a quarter of a texel at 1280 pixels. */
+	float depthStep = abs(reconstructPosition(centerUV, min(centerDepth + emSampleDepthStep(centerDepth), EmNearPlaneDepth)).z - P.z);
 
 	float visibleArc = 0.0;
 	float openArc = 0.0;
@@ -312,7 +334,7 @@ void main()
 		vec2 uvPerUnit = viewToUV * normalize(sliceTangent.xy - V.xy * (sliceTangent.z / V.z));
 
 		/* The shortest step: one texel along the direction's longer axis (XeGTAO's minimum is 1.3), and four steps of the
-		 * stored depth. Under it two depths differ by their rounding: the point found stands anywhere above the surface. A
+		 * samples' depth. Under it two depths differ by their rounding: the point found stands anywhere above the surface. A
 		 * slope 2 km away read V = 0.91 instead of 1 with the texel alone. */
 		vec2 texelsPerUnit = abs(uvPerUnit * vec2(gbufferSize));
 		float shortestStep = max(1.0 / max(texelsPerUnit.x, texelsPerUnit.y), 4.0 * depthStep);
@@ -404,15 +426,16 @@ void main()
 	 *   binding 1: normals texture
 	 *   binding 2: scene color texture (HDR, for bounce color sampling)
 	 *   binding 3: material properties (packed nibbles: the light-face bit of a hit, R low nibble bit 1)
-	 *   binding 4: sky visibility (bent normal + V), the previous pass of this same effect —
+	 *   binding 4: the depth of the samples, the depth texture or its 16-bit copy (CompactDepthGLSL)
+	 *   binding 5: sky visibility (bent normal + V), the previous pass of this same effect —
 	 *              declared by the EMEN_SSGI_SKY_VISIBILITY variant only
-	 *   binding 4 (5 with the sky visibility): the view reconstruction (ViewReconstructionGLSL), spliced by create()
+	 *   binding 5 (6 with the sky visibility): the view reconstruction (ViewReconstructionGLSL), spliced by create()
 	 *
 	 * Descriptor set 1 (bindless textures, sky-visibility variant only — BindlessTextureManager):
 	 *   binding 3: samplerCube[] whose reserved slot 1 holds the scene's baked irradiance cubemap
 	 *
-	 * ⚠️ The source below carries NO `#version`: create() prepends it, followed by the variant's
-	 * define and extension. A `#extension` must precede every non-preprocessor token, so it cannot
+	 * ⚠️ The source below carries NO `#version`: createPipelines() prepends it, followed by the variant's
+	 * define and extension, then what reads the samples. A `#extension` must precede every non-preprocessor token, so it cannot
 	 * be moved inside the `#ifdef` blocks below.
 	 */
 	constexpr auto SSGITraceFragmentShaderBody = R"GLSL(
@@ -423,9 +446,10 @@ layout(set = 0, binding = 0) uniform sampler2D depthTex;
 layout(set = 0, binding = 1) uniform sampler2D normalTex;
 layout(set = 0, binding = 2) uniform sampler2D colorTex;
 layout(set = 0, binding = 3) uniform sampler2D materialPropsTex;
+layout(set = 0, binding = 4) uniform EmSampleDepthSampler sampleDepthTex;
 
 #ifdef EMEN_SSGI_SKY_VISIBILITY
-layout(set = 0, binding = 4) uniform sampler2D horizonTex;
+layout(set = 0, binding = 5) uniform sampler2D horizonTex;
 layout(set = 1, binding = 3) uniform samplerCube texturesCube[];
 
 /* Reserved bindless slot of the scene's baked irradiance cubemap (BindlessTextureManager).
@@ -436,7 +460,7 @@ const uint IrradianceCubemapSlot = 1u;
 #endif
 )GLSL";
 
-	/* The trace's body, after its header, the G-buffer texel helpers and the view reconstruction (binding 4, or 5 with
+	/* The trace's body, after its header, the G-buffer texel helpers and the view reconstruction (binding 5, or 6 with
 	 * the sky visibility). */
 	constexpr auto SSGITraceFragmentShaderMain = R"GLSL(
 layout(push_constant) uniform PushConstants
@@ -613,7 +637,7 @@ void main()
 			}
 
 			/* Compare depth at the projected position. */
-			float sampleDepth = linearizeDepth(texture(depthTex, sampleUV).r);
+			float sampleDepth = linearizeDepth(emSampleDepth(texture(sampleDepthTex, sampleUV)));
 			float diff = rayPos.z - sampleDepth;
 
 			/* Adaptive thickness based on distance (distant surfaces need larger threshold). */
@@ -629,7 +653,7 @@ void main()
 				for (uint b = 0u; b < 8u; ++b)
 				{
 					vec3 mid = 0.5 * (lo + hi);
-					float midDepth = linearizeDepth(texture(depthTex, projectToUV(mid)).r);
+					float midDepth = linearizeDepth(emSampleDepth(texture(sampleDepthTex, projectToUV(mid))));
 
 					if (mid.z - midDepth > 0.0)
 					{
@@ -642,7 +666,7 @@ void main()
 				}
 
 				vec2 refUV = projectToUV(hi);
-				float refDepth = linearizeDepth(texture(depthTex, refUV).r);
+				float refDepth = linearizeDepth(emSampleDepth(texture(sampleDepthTex, refUV)));
 
 				/* Reject false crossings (silhouette / background gap): after refinement the ray
 				 * must sit just behind the surface, not far behind it. */
@@ -809,6 +833,14 @@ namespace EmEn::Graphics::Effects::Lighting
 			return false;
 		}
 
+		/* The 16-bit copy of the depth (full resolution). */
+		if ( !m_compactDepthTarget.create(renderer, width, height, CompactDepthFormat, "SSGI_CompactDepth") )
+		{
+			TraceError{ClassId} << "Failed to create the SSGI compact depth target !";
+
+			return false;
+		}
+
 		/* The denoiser component (temporal resolve + moments + à-trous + histories) —
 		 * SSGI's FIRST temporal accumulation. */
 		m_denoiser.setTemporalEnabled(m_parameters.temporalEnabled);
@@ -840,9 +872,9 @@ namespace EmEn::Graphics::Effects::Lighting
 		}
 
 		/* ---- Descriptor set layouts (shared) ---- */
-		/* The trace reads depth + normals + scene colour + material properties, plus the sky visibility when it has
-		 * one, then the view reconstruction. */
-		auto traceInputLayout = this->getInputLayout(m_skyVisibilityActive ? 5 : 4, 1);
+		/* The trace reads depth + normals + scene colour + material properties + the samples' depth, plus the sky visibility when
+		 * it has one, then the view reconstruction. */
+		auto traceInputLayout = this->getInputLayout(m_skyVisibilityActive ? TraceSkyViewBinding : TraceViewBinding, 1);
 
 		if ( traceInputLayout == nullptr )
 		{
@@ -876,7 +908,7 @@ namespace EmEn::Graphics::Effects::Lighting
 
 		if ( m_skyVisibilityActive )
 		{
-			auto horizonInputLayout = this->getInputLayout(2, 1);
+			auto horizonInputLayout = this->getInputLayout(HorizonViewBinding, 1);
 
 			if ( horizonInputLayout == nullptr )
 			{
@@ -906,9 +938,6 @@ namespace EmEn::Graphics::Effects::Lighting
 		}
 
 		/* ---- Compile shaders ---- */
-		auto & shaderManager = renderer.shaderManager();
-		const auto & device = renderer.device();
-
 		const auto vertexModule = this->getFullscreenVertexShader();
 
 		if ( vertexModule == nullptr )
@@ -918,54 +947,17 @@ namespace EmEn::Graphics::Effects::Lighting
 			return false;
 		}
 
-		/* ---- Create pipelines: both ProjectionForm variants of each pass (index 0 Matrix, 1 Sparse) ---- */
-		for ( const auto form : {ViewReconstructionGLSL::ProjectionForm::Matrix, ViewReconstructionGLSL::ProjectionForm::Sparse} )
+		if ( !this->createCompactDepthPass(vertexModule) )
 		{
-			const bool sparse = form == ViewReconstructionGLSL::ProjectionForm::Sparse;
-			const std::string suffix{sparse ? "_Sparse" : "_Matrix"};
-			const auto index = static_cast< size_t >(sparse ? 1 : 0);
+			return false;
+		}
 
-			/* ⚠️ The variant is decided HERE, once: the sky block declares a sampler the no-sky pipeline
-			 * layout does not carry, and a `#extension` cannot live inside an `#ifdef` block. */
-			const std::string traceSource = m_skyVisibilityActive
-				? std::string{"#version 450\n#define EMEN_SSGI_SKY_VISIBILITY 1\n#extension GL_EXT_nonuniform_qualifier : require\n"} + SSGITraceFragmentShaderBody + GBufferTexelGLSL::sourceGLSL(Reduction) + ViewReconstructionGLSL::sourceGLSL(0, TraceSkyViewBinding, form) + SSGITraceFragmentShaderMain
-				: std::string{"#version 450\n"} + SSGITraceFragmentShaderBody + GBufferTexelGLSL::sourceGLSL(Reduction) + ViewReconstructionGLSL::sourceGLSL(0, TraceViewBinding, form) + SSGITraceFragmentShaderMain;
-
-			const auto traceFragment = shaderManager.getShaderModuleFromSourceCode(device, (m_skyVisibilityActive ? "SSGI_TraceSky_FS" : "SSGI_Trace_FS") + suffix, ShaderType::FragmentShader, traceSource);
-
-			if ( traceFragment == nullptr )
-			{
-				TraceError{ClassId} << "Failed to compile the SSGI trace shader (" << suffix << ") !";
-
-				return false;
-			}
-
-			auto & tracePipeline = *std::next(m_tracePipelines.begin(), static_cast< std::ptrdiff_t >(index));
-			tracePipeline = this->createFullscreenPipeline(ClassId, "SSGI_Trace" + suffix, vertexModule, traceFragment, m_traceLayout, m_traceTarget);
-
-			if ( tracePipeline == nullptr )
+		/* ---- Create pipelines: the variants of each pass (see Variant) ---- */
+		for ( const auto variant : {Variant::Matrix, Variant::Sparse, Variant::SparseCompact} )
+		{
+			if ( !this->createPipelines(variant, vertexModule) )
 			{
 				return false;
-			}
-
-			if ( m_skyVisibilityActive )
-			{
-				const auto horizonFragment = shaderManager.getShaderModuleFromSourceCode(device, "SSGI_SkyVisibility_FS" + suffix, ShaderType::FragmentShader, std::string{SSGIHorizonFragmentShader} + GBufferTexelGLSL::sourceGLSL(Reduction) + ViewReconstructionGLSL::sourceGLSL(0, HorizonViewBinding, form) + SSGIHorizonFragmentBody);
-
-				if ( horizonFragment == nullptr )
-				{
-					TraceError{ClassId} << "Failed to compile the SSGI sky-visibility shader (" << suffix << ") !";
-
-					return false;
-				}
-
-				auto & horizonPipeline = *std::next(m_horizonPipelines.begin(), static_cast< std::ptrdiff_t >(index));
-				horizonPipeline = this->createFullscreenPipeline(ClassId, "SSGI_SkyVisibility" + suffix, vertexModule, horizonFragment, m_horizonLayout, m_horizonTarget);
-
-				if ( horizonPipeline == nullptr )
-				{
-					return false;
-				}
 			}
 		}
 
@@ -986,6 +978,108 @@ namespace EmEn::Graphics::Effects::Lighting
 		return true;
 	}
 
+	bool
+	SSGI::createCompactDepthPass (const std::shared_ptr< ShaderModule > & vertexModule) noexcept
+	{
+		auto & renderer = this->renderer();
+
+		const auto inputLayout = this->getInputLayout(1);
+
+		if ( inputLayout == nullptr )
+		{
+			return false;
+		}
+
+		StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
+		sets.emplace_back(inputLayout);
+
+		m_compactDepthLayout = renderer.layoutManager().getPipelineLayout(sets, {});
+
+		if ( m_compactDepthLayout == nullptr )
+		{
+			return false;
+		}
+
+		const auto fragmentModule = renderer.shaderManager().getShaderModuleFromSourceCode(renderer.device(), "SSGI_CompactDepth_FS", ShaderType::FragmentShader, std::string{"#version 450\n"} + EMEN_VIEW_DEPTH_GLSL + CompactDepthGLSL::ConstantsGLSL + CompactDepthGLSL::EncodeGLSL + SSGICompactDepthFragmentShader);
+
+		if ( fragmentModule == nullptr )
+		{
+			TraceError{ClassId} << "Failed to compile the SSGI compact depth shader !";
+
+			return false;
+		}
+
+		m_compactDepthPipeline = this->createFullscreenPipeline(ClassId, "SSGI_CompactDepth", vertexModule, fragmentModule, m_compactDepthLayout, m_compactDepthTarget);
+
+		if ( m_compactDepthPipeline == nullptr )
+		{
+			return false;
+		}
+
+		m_compactDepthPerFrame = this->createPerFrameDescriptorSets(inputLayout, ClassId, "CompactDepth_DescSet");
+
+		return !m_compactDepthPerFrame.empty();
+	}
+
+	bool
+	SSGI::createPipelines (Variant variant, const std::shared_ptr< ShaderModule > & vertexModule) noexcept
+	{
+		auto & shaderManager = this->renderer().shaderManager();
+		const auto & device = this->renderer().device();
+
+		const auto form = variant == Variant::Matrix ? ViewReconstructionGLSL::ProjectionForm::Matrix : ViewReconstructionGLSL::ProjectionForm::Sparse;
+		const auto samples = CompactDepthGLSL::sourceGLSL(variant == Variant::SparseCompact ? CompactDepthGLSL::SampleForm::Compact : CompactDepthGLSL::SampleForm::Raw);
+		constexpr std::array< const char *, VariantCount > Suffixes{"_Matrix", "_Sparse", "_SparseCompact"};
+		const auto index = static_cast< std::ptrdiff_t >(variant);
+		const std::string suffix{*std::next(Suffixes.cbegin(), index)};
+
+		/* ⚠️ The sky is decided HERE, once: its block declares a sampler the no-sky pipeline
+		 * layout does not carry, and a `#extension` cannot live inside an `#ifdef` block. */
+		const std::string traceSource =
+			std::string{m_skyVisibilityActive ? "#version 450\n#define EMEN_SSGI_SKY_VISIBILITY 1\n#extension GL_EXT_nonuniform_qualifier : require\n" : "#version 450\n"} +
+			samples +
+			SSGITraceFragmentShaderBody +
+			GBufferTexelGLSL::sourceGLSL(Reduction) +
+			ViewReconstructionGLSL::sourceGLSL(0, m_skyVisibilityActive ? TraceSkyViewBinding : TraceViewBinding, form) +
+			SSGITraceFragmentShaderMain;
+
+		const auto traceFragment = shaderManager.getShaderModuleFromSourceCode(device, (m_skyVisibilityActive ? "SSGI_TraceSky_FS" : "SSGI_Trace_FS") + suffix, ShaderType::FragmentShader, traceSource);
+
+		if ( traceFragment == nullptr )
+		{
+			TraceError{ClassId} << "Failed to compile the SSGI trace shader (" << suffix << ") !";
+
+			return false;
+		}
+
+		auto & tracePipeline = *std::next(m_tracePipelines.begin(), index);
+		tracePipeline = this->createFullscreenPipeline(ClassId, "SSGI_Trace" + suffix, vertexModule, traceFragment, m_traceLayout, m_traceTarget);
+
+		if ( tracePipeline == nullptr )
+		{
+			return false;
+		}
+
+		if ( !m_skyVisibilityActive )
+		{
+			return true;
+		}
+
+		const auto horizonFragment = shaderManager.getShaderModuleFromSourceCode(device, "SSGI_SkyVisibility_FS" + suffix, ShaderType::FragmentShader, std::string{"#version 450\n"} + samples + SSGIHorizonFragmentShader + GBufferTexelGLSL::sourceGLSL(Reduction) + ViewReconstructionGLSL::sourceGLSL(0, HorizonViewBinding, form) + SSGIHorizonFragmentBody);
+
+		if ( horizonFragment == nullptr )
+		{
+			TraceError{ClassId} << "Failed to compile the SSGI sky-visibility shader (" << suffix << ") !";
+
+			return false;
+		}
+
+		auto & horizonPipeline = *std::next(m_horizonPipelines.begin(), index);
+		horizonPipeline = this->createFullscreenPipeline(ClassId, "SSGI_SkyVisibility" + suffix, vertexModule, horizonFragment, m_horizonLayout, m_horizonTarget);
+
+		return horizonPipeline != nullptr;
+	}
+
 	void
 	SSGI::destroy () noexcept
 	{
@@ -996,8 +1090,12 @@ namespace EmEn::Graphics::Effects::Lighting
 		 * raster IBL leg off and nothing to composite the sky. */
 		m_skyVisibilityActive = false;
 
+		m_compactDepthPerFrame.clear();
 		m_horizonPerFrame.clear();
 		m_tracePerFrame.clear();
+
+		m_compactDepthPipeline.reset();
+		m_compactDepthLayout.reset();
 
 		for ( auto & pipeline : m_horizonPipelines )
 		{
@@ -1015,8 +1113,52 @@ namespace EmEn::Graphics::Effects::Lighting
 
 		m_denoiser.destroy();
 
+		m_compactDepthTarget.destroy();
 		m_horizonTarget.destroy();
 		m_traceTarget.destroy();
+	}
+
+	SSGI::Variant
+	SSGI::recordCompactDepth (const CommandBuffer & commandBuffer, const FrameContext & context) const noexcept
+	{
+		if ( !context.viewProjectionSparse )
+		{
+			return Variant::Matrix;
+		}
+
+		/* The projection's element (column 2, row 3): clip w = -z in perspective, a constant (0 here) in orthographic, where the
+		 * code would be coarse near the camera (CompactDepthGLSL). */
+		constexpr size_t ClipWFromViewZ{11};
+
+		if ( context.depth == nullptr || context.depth->sampler() == nullptr || context.frameView->projectionMatrix()[ClipWFromViewZ] == 0.0F )
+		{
+			return Variant::Sparse;
+		}
+
+		const auto & descriptorSet = *m_compactDepthPerFrame[this->renderer().currentFrameIndex()];
+
+		if ( !descriptorSet.writeCombinedImageSampler(0, *context.depth) )
+		{
+			return Variant::Sparse;
+		}
+
+		IndirectPostProcessEffect::recordFullscreenPass(commandBuffer, m_compactDepthTarget, *m_compactDepthPipeline, *m_compactDepthLayout, descriptorSet, nullptr, 0);
+
+		return Variant::SparseCompact;
+	}
+
+	void
+	SSGI::writeSampleDepth (const DescriptorSet & descriptorSet, uint32_t bindingIndex, const TextureInterface & depth, Variant variant) const noexcept
+	{
+		if ( variant != Variant::SparseCompact )
+		{
+			static_cast< void >(descriptorSet.writeCombinedImageSampler(bindingIndex, depth));
+
+			return;
+		}
+
+		/* ⚠️ The depth's own NEAREST sampler: the one of a render target is linear, and an integer texture cannot be filtered. */
+		static_cast< void >(descriptorSet.writeCombinedImageSampler(bindingIndex, *m_compactDepthTarget.imageView(), *depth.sampler(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
 	}
 
 	void
@@ -1032,13 +1174,15 @@ namespace EmEn::Graphics::Effects::Lighting
 		}
 
 		const auto frameIndex = this->renderer().currentFrameIndex();
-		/* The pipeline variant of this frame's projection (index 0 Matrix, 1 Sparse). */
-		const auto formIndex = static_cast< std::ptrdiff_t >(context.viewProjectionSparse ? 1 : 0);
+		/* ---- Pass 0: the 16-bit copy of the depth, when the view allows it: it names the variant of the two passes. ---- */
+		const auto variant = this->recordCompactDepth(commandBuffer, context);
+		const auto variantIndex = static_cast< std::ptrdiff_t >(variant);
 
 		/* Update depth + normals + scene color descriptors for this frame's trace pass. */
 		if ( inputDepth != nullptr )
 		{
 			static_cast< void >(m_tracePerFrame[frameIndex]->writeCombinedImageSampler(0, *inputDepth));
+			this->writeSampleDepth(*m_tracePerFrame[frameIndex], TraceSampleDepthBinding, *inputDepth, variant);
 		}
 
 		if ( inputNormals != nullptr )
@@ -1063,6 +1207,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			if ( inputDepth != nullptr )
 			{
 				static_cast< void >(m_horizonPerFrame[frameIndex]->writeCombinedImageSampler(0, *inputDepth));
+				this->writeSampleDepth(*m_horizonPerFrame[frameIndex], HorizonSampleDepthBinding, *inputDepth, variant);
 			}
 
 			if ( inputNormals != nullptr )
@@ -1099,7 +1244,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			IndirectPostProcessEffect::recordFullscreenPass(
 				commandBuffer,
 				m_horizonTarget,
-				**std::next(m_horizonPipelines.cbegin(), formIndex),
+				**std::next(m_horizonPipelines.cbegin(), variantIndex),
 				*m_horizonLayout,
 				*m_horizonPerFrame[frameIndex],
 				&pc,
@@ -1125,7 +1270,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			IndirectPostProcessEffect::recordFullscreenPass(
 				commandBuffer,
 				m_traceTarget,
-				**std::next(m_tracePipelines.cbegin(), formIndex),
+				**std::next(m_tracePipelines.cbegin(), variantIndex),
 				*m_traceLayout,
 				*m_tracePerFrame[frameIndex],
 				&pc,

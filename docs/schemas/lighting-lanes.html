@@ -21,7 +21,8 @@
 	same session; a new measurement replaces COSTS with its date. Code references are SYMBOLS (file + function), never
 	line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
 	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day; the fire in the reflections, then what blended
-	sprites hide, then the shadow of one light, then the smoke taken out of the mirror, on 2026-12-27.
+	sprites hide, then the shadow of one light, then the smoke taken out of the mirror, on 2026-12-27; the 16-bit depth of the
+	screen-space GI on 2026-12-28 (its 1.8 MiB computed, its cost not measured again here).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/lighting-lanes.md).
 -->
@@ -318,7 +319,7 @@
 			filled by one of two implementations: a screen-space one that reads only the frame's images, a ray-traced one
 			that traces the scene. Which lane runs, what each costs (MEASURED), what the two share, and where a new effect
 			plugs in. Pick a slot, an occupant, a step or a shared part: its details open beside it. Written from the code
-			on 2026-12-01, the fire in the reflections, what blended sprites hide, the shadow of one light and the smoke taken out of the mirror on 2026-12-27; references are symbols, search them.</p>
+			on 2026-12-01, the fire in the reflections, what blended sprites hide, the shadow of one light and the smoke taken out of the mirror on 2026-12-27, the 16-bit depth of the screen-space GI on 2026-12-28; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -406,8 +407,8 @@ const OCCUPANTS = {
 		reads: ["depth", "normals", "material"], readsIf: [], needs: ["light"], upstream: false, denoise: "shared", traits: [], mib: 22.5,
 		code: [["src/Graphics/Effects/Lighting/SSContactShadows.hpp", "SSContactShadows"]] },
 	SSGIEffect: { cls: "SSGI", lane: "ss", slot: "IndirectDiffuse", l: "Screen-space GI",
-		s: "Traces the depth buffer for on-screen bounces, gathering their light from the chain colour; adds the sky through a horizon search (the irradiance cubemap × the visibility along the bent normal). A miss of its trace returns nothing: a screen-space miss is no information, not open sky.",
-		reads: ["depth", "normals", "material", "albedo", "hdr", "velocity"], readsIf: [], needs: [], upstream: true, denoise: "own", traits: ["owns"], mib: 22.5,
+		s: "Traces the depth buffer for on-screen bounces, gathering their light from the chain colour; adds the sky through a horizon search (the irradiance cubemap × the visibility along the bent normal). A miss of its trace returns nothing: a screen-space miss is no information, not open sky. Both take their samples in a 16-bit copy of the depth, made once a frame: half the bits to fetch, dozens of times a pixel.",
+		reads: ["depth", "normals", "material", "albedo", "hdr", "velocity"], readsIf: [], needs: [], upstream: true, denoise: "own", traits: ["owns"], mib: 24.3,
 		code: [["src/Graphics/Effects/Lighting/SSGI.hpp", "SSGI"], ["src/Graphics/Effects/Lighting/SSGI.cpp", "SSGI::providesIndirectDiffuse()"]] },
 	SSREffect: { cls: "SSR", lane: "ss", slot: "Reflections", l: "Screen-space reflections",
 		s: "Builds a pyramid of the chain colour and marches the depth buffer to find what a reflected ray sees on screen; off screen it misses. A smoke of sprites is taken out of that picture first: it has no depth, and was mirrored as a paint on the wall behind. The flames and the explosions its rays cross are marched by the effect which draws them, and added in the combine.",
@@ -476,7 +477,7 @@ const CHOICE = [
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::resolveEffectiveOccupant()"], ["src/Graphics/PostProcessStack.hpp", "FallbackGraceFrames"]] },
 	{ id: "create", phase: "frame", l: "Created on first use, then kept",
 		s: "The effective occupant is created at the scene target's size the first time it runs, and stays created: a lane switch destroys nothing. A failed creation is latched until a resize, so it is not retried every frame.",
-		facts: ["After a round trip both lanes hold their targets: 83.5 + 47.7 MiB at 1280 × 720.", "There is no command that releases the lane not in use."],
+		facts: ["After a round trip both lanes hold their targets: 85.3 + 47.7 MiB at 1280 × 720.", "There is no command that releases the lane not in use."],
 		code: [["src/Graphics/PostProcessStack.cpp", "PostProcessStack::materializeOccupant()"], ["src/Graphics/PostProcessStack.cpp", "PostProcessStack::syncSlotSelection()"]] },
 	{ id: "pair", phase: "frame", l: "Paired, then recorded",
 		s: "Before recording, the stack pairs the occlusion lane (the traced GI hands its lane to the traced AO, or both sides are disarmed), and tells the scene whether an indirect-diffuse owner runs — the raster then drops its diffuse IBL leg. The post-processor records the slots in order, in combine groups.",
@@ -611,7 +612,7 @@ const NOTES = [
 	["found", "The traced AO is almost free only beside the traced GI", "0.015 to 0.019 ms per frame when it reads the GI's occlusion lane. With the indirect diffuse switched off — the plain defaults profile — or a screen-space GI beside it, it traces its own rays (7.2 ms on the atrium per the traced GI's header, an older figure not re-measured here)."],
 	["found", "The screen-space lane records three combine groups", "The screen-space GI and reflections sample the chain colour, so each closes the group before it: three combines and three shared blurs for the four slots, against one of each in the traced lane (two on a frame cut around the translucent pass). Measured, it is cheap: every combine pass of the chain together costs 0.05 to 0.13 ms per frame in the screen-space lane (other effects' combines and the cut included: 2 to 5 passes). The cost of the ORDER, not a hot spot."],
 	["found", "A scene without a main light has no contact shadows", "The GI bench holds no main light: both contact-shadow occupants cannot run and the slot falls back to nothing in both lanes (getStatus says so)."],
-	["found", "A lane switch keeps both lanes in memory", "Created on first use, never released: after a round trip the screen-space occupants hold 83.5 MiB and the traced ones 47.7 MiB at 1280 × 720 (the screen-space reflections alone 37.8). The memory of the targets follows the pixel count."],
+	["found", "A lane switch keeps both lanes in memory", "Created on first use, never released: after a round trip the screen-space occupants hold 85.3 MiB and the traced ones 47.7 MiB at 1280 × 720 (the screen-space reflections alone 37.8). The memory of the targets follows the pixel count."],
 	["limit", "The launch decides whether ray tracing exists", "A geometry builds its BLAS when it loads: a session launched with `ScreenSpace` or `None` can never trace, and the console refuses `setLightingMode(\"RayTracing\")` instead of offering a lane that renders nothing."],
 	["limit", "The two lanes do not compute the same image", "Screen space sees only what is on screen: the GI's bounces stop at the edge, the reflections miss what is off screen, and the sky's visibility is a horizon estimate. Switching lanes changes what the frame means, not only its cost — compare them per pixel at a pinned exposure."],
 	["limit", "The figures are at 1280 × 720, on one GPU", "The window-less swap-chain's size: the targets' memory follows the pixel count, the traces roughly too; no other size was measured. One NVIDIA card: no AMD run, and the macOS peer has no traced lane."],

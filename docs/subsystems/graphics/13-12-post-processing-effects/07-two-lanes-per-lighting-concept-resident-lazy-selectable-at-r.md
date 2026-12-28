@@ -94,7 +94,8 @@ visibly tone-mapped frame.
 drawn in [`docs/schemas/lighting-lanes.html`](../../../schemas/lighting-lanes.html)).** Seven scenes, the four concepts
 on: neither lane is always the cheaper one — the traced lane costs less on `reflexion-debug` and `water-world`, about
 the same on `global-illumination`, and up to +8.5 ms on `sponza`, where `RTGIEffect/trace` alone takes 8.6 ms. The
-occupants' targets are 83.5 MiB (screen space) and 47.7 MiB (traced) at 1280 × 720, and both stay after a switch
+occupants' targets are 83.5 MiB (screen space; 85.3 with the 16-bit depth of the SSGI, 2026-12-28, computed) and 47.7 MiB (traced)
+at 1280 × 720, and both stay after a switch
 (creation is lazy, never undone).
 
 > [!WARNING]

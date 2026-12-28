@@ -58,10 +58,34 @@ A margin written for steps of a metre had been hiding other errors.
 - **The light passes of an imposter declare their relief nearer by a ten thousandth of its distance**: a compiler may build the ambient pass and a light pass apart, and the two depths of a leaf then differ in their last bit
   ([56](56-deferred-directional-lights.md)).
 
+## The 16-bit copy the SSGI reads (2026-12-28)
+
+`Graphics/Effects/Shared/CompactDepthGLSL.hpp`, used by `SSGI` (`SSGI::recordCompactDepth()`). An Apple GPU reads the reversed 32-bit depth slower than the conventional one: the same SSGI fed with copies of the
+depth told it ([the run](../../rundb/2026-12-28-multi-ssgi-depth-formats.md)). The values matter, not the format: a copy of the reversed depth is as slow as the depth itself, `1 - depth` is nearly as fast as before.
+
+- **Once a frame, a full-screen pass writes a 16-bit code of the depth** (`R16_UINT`), and the horizon search and the trace take their SAMPLES there. The centre of a pixel stays read in the depth buffer.
+- **The code is a float cut for this use**: the bits of the 32-bit depth between 2^-24 and 1, one code every 3072 of them. A perspective stores the reciprocal of the distance, so a step is a share of the distance: 0.018 to
+  0.037 %, where a half float steps by 0.05 to 0.1 %. Share of the pixels whose sky visibility moves by more than 0.03 against 32 bits, with the same noise:
+
+  | | `sponza` | far hills of `terrain`, the camera 460 m up |
+  |---|---:|---:|
+  | Half float | 0.26 % | 6.60 % |
+  | Half float of `depth * 2^15` | 0.26 % | 3.61 % |
+  | 16-bit logarithm (`R16_UNORM`) | 0.00 % | 0.02 % |
+  | The integer code | 0.00 % | 0.03 % |
+
+- **Decoding is one integer multiply-add.** The exact logarithm is as fine, but its `exp2()` per sample made the SSGI 0.1 ms slower than the 32-bit depth on an RTX 3070 Ti (2.03 against 1.92 ms).
+- **Measured** (1280 x 720, `SSGIEffect/internal`, copy included): Apple M6 8.87 → 6.02 ms on `sponza` and 8.71 → 5.92 on `terrain`, under the 7.24 and 6.58 of the conventional depth (37.0 → 41.7 and 33.7 → 37.0 images per second);
+  RTX 3070 Ti 1.91 → 1.92; Intel UHD 770 26.1 → 26.5 (0.7 % of its frame: the copy costs more than it saves there).
+- ⚠️ The code is not affine in the screen: decode the four texels of a gather, THEN interpolate. ⚠️ An integer texture is read with a NEAREST sampler (`SSGI::writeSampleDepth()` gives it the depth's own: a render target's is linear).
+- ⚠️ Perspective only: near the camera, an orthographic depth would step by 0.02 % of the whole range. An orthographic view or an oblique projection reads the depth buffer as before: `SSGI::Variant`, chosen per frame, never a branch in the march.
+- The same idea elsewhere: Intel's XeGTAO reads a 16-bit float distance with 5 mips; Unreal Engine 5 traces its screen effects in a half-float HZB; Unity HDRP in a 32-bit pyramid of the depth. Ours has a finer step than a half float and no mips.
+
 ## Known gaps
 
+- **The copy has no mips, and the SSGI alone reads it.** SSAO and SSR still read the 32-bit depth: on an Apple M6 they lost 0.1 to 0.25 ms each with the reversal (a part of the SSAO's is real work it gained).
 - The cost of a frame is the same on an RTX 3070 Ti (`terrain`, `sponza`, `city`). On an Apple M6 the scene pass is the same, and the effects which read the depth a lot cost 2.1 to 2.4 ms more, the SSGI first
-  ([the run](../../rundb/2026-12-28-apple-m6-reversed-depth.md), item [`screen-space-effects-slower-with-the-reversed-depth-on-apple`](../../todo/screen-space-effects-slower-with-the-reversed-depth-on-apple.md)).
+  ([the run](../../rundb/2026-12-28-apple-m6-reversed-depth.md)): the 16-bit copy above gives them back.
 - A panel 1 mm behind another at 10 km may still be drawn in front, from some places: the positions in the world are 32-bit floats, rounded to about 1 mm there. The depth buffer is no longer the limit.
 - The near plane stays at 0.1 m. A smaller one costs almost nothing now; nobody asked for it.
 

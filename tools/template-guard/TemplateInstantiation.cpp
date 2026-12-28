@@ -178,6 +178,7 @@
 #include "Graphics/Effects/Shared/BlastDustGLSL.hpp"
 #include "Graphics/Effects/Shared/BlastFieldGLSL.hpp"
 #include "Graphics/Effects/Shared/CSMSamplingGLSL.hpp"
+#include "Graphics/Effects/Shared/CompactDepthGLSL.hpp"
 #include "Graphics/Effects/Shared/DeferredGeometryGLSL.hpp"
 #include "Graphics/Effects/Shared/EnvironmentBRDFGLSL.hpp"
 #include "Graphics/Effects/Shared/FlameFieldGLSL.hpp"
