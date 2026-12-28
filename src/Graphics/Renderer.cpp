@@ -2902,7 +2902,11 @@ namespace EmEn::Graphics
 			}
 		}
 
-		m_postProcessor.setSpriteLight(sceneHasContent && this->recordAirGrid(*scenePtr, *commandBuffer) ? m_sceneTarget.get() : nullptr);
+		/* Their light is kept apart without an air too: the reflections take a smoke out of the picture with it. */
+		const bool spritesHoldTheirAir = sceneHasContent && this->recordAirGrid(*scenePtr, *commandBuffer);
+		const bool hasSprites = spritesHoldTheirAir || (sceneHasContent && scenePtr->hasFloatingSprites());
+
+		m_postProcessor.setSpriteLight(hasSprites ? m_sceneTarget.get() : nullptr, spritesHoldTheirAir);
 
 		GPUProfiler * profiler = m_GPUProfiler.get();
 

@@ -1567,7 +1567,7 @@ namespace EmEn::Graphics::Effects::Lighting
 	SSR::writeSmokeInputs (const DescriptorSet & descriptorSet, uint32_t firstBinding, const TextureInterface & inputColor, const FrameContext & context) const noexcept
 	{
 		const auto hasMask = context.reactive != nullptr;
-		const auto isApart = hasMask && context.spriteLight != nullptr;
+		const auto isApart = hasMask && context.spritesInPicture != nullptr;
 
 		/* The pyramid's sampler, bilinear as the colour's: the light of the sprites is taken out of a colour filtered the same way. The input
 		 * colour stands in for what the frame has not, and is not read. */
@@ -1577,7 +1577,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			return view != nullptr && descriptorSet.writeCombinedImageSampler(binding, *view, *m_colorPyramidSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		};
 
-		if ( !write(firstBinding, isApart ? *context.spriteLight : inputColor) || !write(firstBinding + 1U, hasMask ? *context.reactive : inputColor) )
+		if ( !write(firstBinding, isApart ? *context.spritesInPicture : inputColor) || !write(firstBinding + 1U, hasMask ? *context.reactive : inputColor) )
 		{
 			return 0U;
 		}

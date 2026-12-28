@@ -32,7 +32,8 @@ No division, no subtraction: exact whatever the number of particles. Two passes 
 - **The two fogs fill the same grid**, each with its own formula: the march with the shadow map (`VolumetricScattering`), the closed form (`AtmosphericFog`). A sprite knows one way to read. The surfaces keep the march per pixel, sharper.
 - **What stands before a smoke hides it there too**: a blended surface (a pane) drawn over the sprites clears `P` and `a` by its opacity; one which shows the picture through itself (a glass, `requiresGrabPass()`) clears them whole.
 - **The material's answer to the fog** (`fogResponse`) weighs the air of a lit sprite, as it does for a surface.
-- **A scene without fog nor haze** has neither the grid nor the attachment. With them but no sprite in view, the grid is not written.
+- **A scene with neither fog nor haze in its stack** has neither the grid nor the attachment. With them but no sprite in view, the grid is not written. With them switched off, the attachment is still written, without any air: the screen-space reflections
+  read it (doc [13-12 § 11](13-12-post-processing-effects/11-ssr.md)), the passes which lay the air do not.
 
 ## ⚠️ Traps
 

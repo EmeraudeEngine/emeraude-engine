@@ -525,9 +525,12 @@ namespace EmEn::Graphics
 				/* The LIGHT OF THE BLENDED SPRITES alone (a smoke, a flame, a spark, a beam), at the scale of the chain's colour:
 				 * what the pixel holds of them, the air in front of each one already laid on it (AirGrid). The pass which lays
 				 * the air over the surface behind takes it out first, with the green of the reactive mask: they would be laid
-				 * the air of the surface on top of their own. Null when the frame keeps none: every sprite then takes the air of
-				 * the surface behind it. The screen-space reflections take a smoke out of what their rays read with the same two images. */
+				 * the air of the surface on top of their own. Null when the frame keeps none, or when nothing laid that
+				 * air: every sprite then takes the air of the surface behind it. */
 				const Vulkan::TextureInterface * spriteLight{nullptr};
+				/* The same image, whether or not an air was laid on it: for the pass which only takes the sprites OUT of the picture
+				 * (the screen-space reflections, a smoke their rays read). Null when the frame keeps none. */
+				const Vulkan::TextureInterface * spritesInPicture{nullptr};
 				const Scenes::LightSet * lightSet{nullptr};
 				const Scenes::Component::Camera * camera{nullptr};
 				/* Luminance of the scene background, in nits (cd/m²), or 0 when the scene has no

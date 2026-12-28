@@ -406,13 +406,15 @@ namespace EmEn::Graphics
 			}
 
 			/**
-			 * @brief Tells whose sprites took the air in front of them when they were drawn, on the frame being recorded [RENDER THREAD].
-			 * @param sceneTarget A pointer to the scene target which keeps their light apart, or null for none. It lives until the chain is recorded.
+			 * @brief Tells which target keeps the light of the blended sprites apart, on the frame being recorded [RENDER THREAD].
+			 * @param sceneTarget A pointer to the scene target, or null when no sprite was drawn. It lives until the chain is recorded.
+			 * @param withTheirAir Whether each of them took the air in front of it when it was drawn (AirGrid).
 			 */
 			void
-			setSpriteLight (const SceneRenderTarget * sceneTarget) noexcept
+			setSpriteLight (const SceneRenderTarget * sceneTarget, bool withTheirAir) noexcept
 			{
 				m_spriteLightTarget = sceneTarget;
+				m_spritesHoldTheirAir = withTheirAir;
 			}
 
 			/* GPU execution. */
@@ -765,7 +767,7 @@ namespace EmEn::Graphics
 			std::array< float, 4 > m_skyStarMask{0.0F, 0.0F, 0.0F, 0.0F};
 			/** @brief The frame's pre-exposure (setFramePreExposure()). */
 			float m_framePreExposure{1.0F};
-			/** @brief The light of the frame's sprites, each with its own air; null for none (setSpriteLight()). */
+			/** @brief The target which keeps the light of the frame's sprites; null for none (setSpriteLight()). */
 			const SceneRenderTarget * m_spriteLightTarget{nullptr};
 			/* USER master switch, not a capability: it answers "is post-processing allowed",
 			 * never "is there anything to post-process" — that second question belongs to the
@@ -783,6 +785,8 @@ namespace EmEn::Graphics
 			bool m_cachedRequiresAlbedo{false};
 			bool m_cachedRequiresVelocity{false};
 			bool m_cachedRequiresSpriteLight{false};
+			/** @brief Whether the frame's sprites took the air in front of them (setSpriteLight()). */
+			bool m_spritesHoldTheirAir{false};
 			/* The census creation failed once: it is never retried (the failure is traced where it happens). */
 			bool m_overflowCensusCreationFailed{false};
 			/* More merged effects than the pass takes: traced once per episode, the pass runs at every frame. */

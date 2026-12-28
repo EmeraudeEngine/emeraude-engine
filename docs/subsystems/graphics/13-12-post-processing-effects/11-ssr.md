@@ -236,7 +236,10 @@
 > already weighted, filtered and blended as it is. The resolve reads it for the sharp hits; the first mip of the colour pyramid is built from it, or a rough floor would keep a halo. The alpha of the pyramid is that share.
 >
 > - The confidence of the hit is multiplied by the share: behind a dense smoke nothing is known of the wall, and the surface keeps its own reflection of the environment, as where a ray finds nothing.
-> - **Without fog nor haze the frame does not keep `P`**: a hit is then given up as soon as the smoke covers one fiftieth of it. ⚠️ Lowering the confidence by the share alone is not enough there: a white smoke in full sun is
+> - **With the fog switched off `P` is read too** (`FrameContext::spritesInPicture`, 2026-12-28): the target keeps it as soon as a fog or a haze is in the stack, running or not. `FrameContext::spriteLight` is the same image with a promise on
+>   top (each sprite took its own air): it is null then, or the pass which lays the air would leave the smoke without any.
+> - **With neither fog nor haze in the stack the frame does not keep `P`**: a hit is given up as soon as the smoke covers one fiftieth of it. The hole has a hard border, in steps, and takes a little of what stands beside the smoke. Keeping `P` there
+>   would cost 8 bytes a pixel (15.8 MiB at 1920 × 1080): refused (owner's decision, 2026-12-28). ⚠️ Lowering the confidence by the share alone is not enough there: a white smoke in full sun is
 >   hundreds of times brighter than a wall in the shade, and one hundredth of it is seen.
 > - ⚠️ `P` holds every sprite which writes no depth. A beam or a spark seen THROUGH a smoke leaves the mirror with it; elsewhere it stays, at the distance of the surface behind it, as before. A sprite which writes its depth (a
 >   figure, the animated fires and explosions) is a surface: it stays, at its place.

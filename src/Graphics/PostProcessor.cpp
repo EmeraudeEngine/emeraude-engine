@@ -2357,7 +2357,7 @@ namespace EmEn::Graphics
 		 * adapter exposes each other attachment. */
 		const GBufferInputs inputs{*m_grabPass};
 
-		/* The light of the sprites, for the passes which lay the air: they stand in the closing half alone. */
+		/* The light of the sprites, for the passes which lay the air and for the reflections: they stand in the closing half alone. */
 		const auto * const spriteLightTarget = closesFrame && inputs.reactive() != nullptr ? m_spriteLightTarget : nullptr;
 		const SpriteLightAdapter spriteLight{spriteLightTarget, *m_grabPass};
 		const auto * const spriteLightReadFrom = spriteLight.isCreated() ? spriteLightTarget : nullptr;
@@ -2371,7 +2371,8 @@ namespace EmEn::Graphics
 			.albedo = inputs.albedo(),
 			.velocity = inputs.velocity(),
 			.reactive = inputs.reactive(),
-			.spriteLight = spriteLightReadFrom != nullptr ? &spriteLight : nullptr,
+			.spriteLight = spriteLightReadFrom != nullptr && m_spritesHoldTheirAir ? &spriteLight : nullptr,
+			.spritesInPicture = spriteLightReadFrom != nullptr ? &spriteLight : nullptr,
 			.lightSet = lightSet,
 			.camera = activeCamera,
 			.skyLuminance = skyLuminance,
