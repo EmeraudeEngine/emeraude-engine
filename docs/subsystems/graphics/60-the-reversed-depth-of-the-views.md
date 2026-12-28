@@ -76,7 +76,8 @@ depth told it ([the run](../../rundb/2026-12-28-multi-ssgi-depth-formats.md)). T
 
 - **Decoding is one integer multiply-add.** The exact logarithm is as fine, but its `exp2()` per sample made the SSGI 0.1 ms slower than the 32-bit depth on an RTX 3070 Ti (2.03 against 1.92 ms).
 - **Measured** (1280 x 720, `SSGIEffect/internal`, copy included): Apple M6 8.87 → 6.02 ms on `sponza` and 8.71 → 5.92 on `terrain`, under the 7.24 and 6.58 of the conventional depth (37.0 → 41.7 and 33.7 → 37.0 images per second);
-  RTX 3070 Ti 1.91 → 1.92; Intel UHD 770 26.1 → 26.5 (0.7 % of its frame: the copy costs more than it saves there).
+  RTX 3070 Ti 1.91 → 1.92; Intel UHD 770 on Linux 26.1 → 26.5 (0.7 % of its frame). On Windows ([the run](../../rundb/2026-12-28-multi-windows-ssgi-16-bit-depth.md)): Intel UHD 35.3 → 28.1, under the 32.2 of the
+  conventional depth; RTX 3500 Ada the same.
 - ⚠️ The code is not affine in the screen: decode the four texels of a gather, THEN interpolate. ⚠️ An integer texture is read with a NEAREST sampler (`SSGI::writeSampleDepth()` gives it the depth's own: a render target's is linear).
 - ⚠️ Perspective only: near the camera, an orthographic depth would step by 0.02 % of the whole range. An orthographic view or an oblique projection reads the depth buffer as before: `SSGI::Variant`, chosen per frame, never a branch in the march.
 - The same idea elsewhere: Intel's XeGTAO reads a 16-bit float distance with 5 mips; Unreal Engine 5 traces its screen effects in a half-float HZB; Unity HDRP in a 32-bit pyramid of the depth. Ours has a finer step than a half float and no mips.

@@ -15,6 +15,10 @@ The `Renderer` provides a global shadow mapping enable/disable via `isShadowMaps
 They replace the shortcut Shift+R of `Core`, a debug one of 2025 which switched the two together, in no help page, and which the
 scene editor uses for its rotation gizmo: one press did both. In Unreal the counterpart is a console command too (`ShowFlag.DynamicShadows`).
 
+**Known gap** (2026-12-28, read in the code): off, the light shafts (`VolumetricScattering`), the clouds (`VolumetricMedia`) and the water (`WaterVolume`) still sample the sun's shadow map: they ask whether it is
+ready (`isReadyForRendering()`), not whether the switch is on (`Renderer::isShadowMapsEnabled()`). They read the last map drawn, or one never drawn when the setting is off at launch. Looked at on `forest`, off by the
+console then off at launch: nothing to see, 0 `VUID-` with the layer loaded. Not tried: a scene of strong light shafts, the water, a camera which moves after the switch.
+
 **Integration with Scene:**
 The Scene checks this setting when selecting `RenderPassType` for each light. The pass type is selected from a 4-branch matrix:
 

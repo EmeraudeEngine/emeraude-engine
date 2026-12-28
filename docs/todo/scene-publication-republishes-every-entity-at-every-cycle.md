@@ -2,7 +2,7 @@
 id: scene-publication-republishes-every-entity-at-every-cycle
 title: The scene publishes every node, and every static entity that holds a light, again at every logic cycle
 status: open
-priority: unranked
+priority: low
 scope: Scenes (Scene::publishStateForRendering(), AbstractEntity::publishStateForRendering(), StaticEntity / Node::onPublishStateForRendering(), the components' publication)
 opened: 2026-11-16
 tags: [performance, measured]

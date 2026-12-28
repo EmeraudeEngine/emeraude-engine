@@ -2,7 +2,7 @@
 id: gltf-bench-hides-a-fallback-framing
 title: The glTF conformance bench does not report a capture framed by the viewer's fallback
 status: open
-priority: unranked
+priority: low
 scope: tools/gltf-conformance-bench
 opened: 2026-09-14
 tags: [gltf, measurement]
