@@ -33,6 +33,8 @@ One step of the buffer, computed (D32, near plane at 0.1 m, view of 25 km):
 - ⚠️ An unprojection of the near plane starts from the depth 1. On the CPU: `nearPlaneDepth(ViewDepthConvention)` (`PostProcessor`'s immersion in the sea and the ray of the editor's mouse had a literal 0).
 - A depth bias keeps its meaning: positive pushes away from the viewer (`depthBiasSign()`). A decal's factors did not change. ⚠️ The constant factor counts STEPS of the buffer: they are 16 000 times
   smaller at 2 km than they were, the slope factor does the work.
+- ⚠️ What a shader reads where there is NOTHING changed its meaning: out of an image, a texel never written, a cleared target answer 0. It was the near plane, the careful side of every test; it is "nothing drawn" now, and a
+  ray flies over what stands there. Never let a fetch leave the image ([caution points](../../caution-points.md) § *the reflection of the ground was cut at the edge of the screen*).
 - `gl_FragDepth` farther than the geometry is `layout(depth_less)` (`FragmentShader::enableFartherDepth()`).
 - An effect written in a file ([48](13-12-post-processing-effects/48-effects-written-in-a-file.md)): `emSceneDepth()` and `emIsSky()` did not change, `emRawDepth()` did.
 - The depth goes back to a distance without a cancellation: `distance = P32 / (depth + P22)` adds two positive numbers. The conventional form subtracted two numbers near 1.
@@ -58,7 +60,8 @@ A margin written for steps of a metre had been hiding other errors.
 
 ## Known gaps
 
-- The cost of a frame is the same (`terrain`, `sponza`, `city`, RTX 3070 Ti); a tile-based GPU is not measured yet.
+- The cost of a frame is the same on an RTX 3070 Ti (`terrain`, `sponza`, `city`). On an Apple M6 the scene pass is the same, and the effects which read the depth a lot cost 2.1 to 2.4 ms more, the SSGI first
+  ([the run](../../rundb/2026-12-28-apple-m6-reversed-depth.md), item [`screen-space-effects-slower-with-the-reversed-depth-on-apple`](../../todo/screen-space-effects-slower-with-the-reversed-depth-on-apple.md)).
 - A panel 1 mm behind another at 10 km may still be drawn in front, from some places: the positions in the world are 32-bit floats, rounded to about 1 mm there. The depth buffer is no longer the limit.
 - The near plane stays at 0.1 m. A smaller one costs almost nothing now; nobody asked for it.
 

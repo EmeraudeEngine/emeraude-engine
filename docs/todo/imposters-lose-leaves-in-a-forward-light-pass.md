@@ -22,7 +22,7 @@ What a user can see with the default settings: a point or spot light with a shad
 
 Unreal and Unity light their imposters from the G-buffer; a forward light there tests the depth of a pre-pass drawn by the same vertex code.
 
-## What was done (2026-12-27, to be proven on macOS)
+## What was done (2026-12-27; proven on macOS on 2026-12-28 for the sun and a lamp without a shadow)
 
 With the depth of the views reversed ([graphics doc 60](../subsystems/graphics/60-the-reversed-depth-of-the-views.md)), a light pass declares the relief of an imposter nearer by a ten
 thousandth of its distance than the ambient pass does (graphics doc 56 § The imposters): 5 cm at 500 m, less than the leaves behind it are away. The supposed cause: the light pass does not find to the bit the depth
@@ -30,7 +30,9 @@ the ambient pass wrote (`precise` is on both, Metal compiles the two shaders apa
 
 ## What remains
 
-- [ ] Verify on macOS: the woods of `terrain` forward against resolved at the two poses of the run, and a shadowed spot light near an imposter. Right: this item is deleted. Wrong: the cause is another one.
+- [x] The sun forward against resolved, two poses of `terrain`: 6 056 pixels of the woods too dark instead of 59 923, then 458 instead of 38 884. A spot without a shadow: 46 pixels instead of 2 608
+  ([the run](../rundb/2026-12-28-apple-m6-reversed-depth.md)).
+- [ ] A SHADOWED spot or point light near an imposter: no console command makes one. Right: this item is deleted.
 
 ## References
 

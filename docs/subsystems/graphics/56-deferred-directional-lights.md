@@ -103,7 +103,7 @@ Over the woods the sun's shadow map is then half of the GPU time, and its record
 
 ## Known gaps
 
-- ⚠️ On macOS an imposter lit by a FORWARD pass loses part of its leaves (item [`imposters-lose-leaves-in-a-forward-light-pass`](../../todo/imposters-lose-leaves-in-a-forward-light-pass.md)):
+- On macOS an imposter lit by a FORWARD pass lost part of its leaves; the sun and a lamp without a shadow are right since the reversed depth ([the run](../../rundb/2026-12-28-apple-m6-reversed-depth.md)), a shadowed lamp is not proven (item [`imposters-lose-leaves-in-a-forward-light-pass`](../../todo/imposters-lose-leaves-in-a-forward-light-pass.md)):
   the sun when the resolve is off, a shadowed or projected lamp, a picture without a G-buffer.
 - No demo shows a lit opaque object which refuses the shadows: that path is read in the code, never seen in a picture (`paths` and `beams` draw unlit).
 - Not measured: AMD; other sizes than 1280×720.

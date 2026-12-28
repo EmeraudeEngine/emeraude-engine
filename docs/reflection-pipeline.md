@@ -274,7 +274,7 @@ Nothing in the engine forbids adding both; nothing hybridises them either.
 
 | Pass | Target | What it does |
 |------|--------|--------------|
-| 0 Hi-Z build | R32F mip chain | compute: mip 0 = scene depth copy, mip N = MIN 2×2 of N-1 (conservative pyramid), ~log2(res) dispatches |
+| 0 Hi-Z build | R32F mip chain | compute: mip 0 = the nearest depth under each trace texel, mip N = the NEAREST of the 2×2 of N-1 (conservative pyramid); 7 levels, the size rounded up to whole cells of 64 texels (`hiZExtent()`): no texel of the screen is left out of a mip |
 | 1 Trace | RGBA16F | **Hi-Z traversal** (Uludag, GPU Pro 5): the ray climbs mips over empty cells (exponential skips), descends on potential hits, converges at mip 0 with pixel precision. IGN-jittered start. No linear stride — the hit/miss banding of the former linear march cannot exist by construction |
 | 2 Resolve | — | converts `hitUV` → reflected colour by sampling the scene colour; on a miss, falls back to the **prefiltered** cubemap (reserved cube slot 2) weighted by `envFallbackIntensity` |
 | 3-4 Blur | — | separable **bilateral** (depth/normal-aware), radius scaled per-pixel by roughness — a polished surface stays mirror-sharp |

@@ -114,8 +114,9 @@ namespace EmEn::Graphics::Effects::Lighting
 			 */
 			struct EMEN_API TracePushConstants
 			{
-				float texelSizeX;
-				float texelSizeY;
+				/** @brief The size of the trace target: the part of the Hi-Z pyramid the screen covers. */
+				float traceWidth;
+				float traceHeight;
 				float maxDistance;
 				float thickness;
 				float fadeScreenEdge;
@@ -377,7 +378,7 @@ namespace EmEn::Graphics::Effects::Lighting
 			uint32_t m_blurRadius{2U};
 			float m_depthSigma{0.5F};
 			float m_normalSigma{0.3F};
-			/* Hi-Z depth pyramid (min-reduction mip chain, R32F) for the hierarchical trace
+			/* Hi-Z depth pyramid (nearest-reduction mip chain, R32F, a little larger than the screen: hiZExtent()) for the hierarchical trace
 			 * (Uludag, GPU Pro 5 — the UE-class SSR traversal). Rebuilt every frame from the
 			 * scene depth by compute dispatches recorded ahead of the trace pass. */
 			std::shared_ptr< Vulkan::Image > m_hiZImage;

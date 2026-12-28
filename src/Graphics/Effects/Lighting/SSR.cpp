@@ -84,6 +84,23 @@ namespace
 	/** @brief The length the trace gives to a ray which met nothing, in metres: the target holds 16-bit floats. Its shader has the same. */
 	constexpr float SSRFarDistance{65000.0F};
 
+	/* The levels of the Hi-Z pyramid: its coarsest cell is 64 texels wide. Its size is rounded UP to a whole number of these cells
+	 * (hiZExtent()), so that every mip is the exact half of the one before: rounded down (45 rows, then 22), the edge of the screen belongs
+	 * to no texel, a ray reads out of the image there, and a depth of 0 is "nothing drawn". Unreal Engine rounds its own to a power of two. */
+	constexpr uint32_t HiZLevelCount{7U};
+
+	[[nodiscard]]
+	constexpr
+	uint32_t
+	hiZExtent (uint32_t traceExtent) noexcept
+	{
+		constexpr uint32_t CoarsestCell{1U << (HiZLevelCount - 1U)};
+
+		return (traceExtent + CoarsestCell - 1U) / CoarsestCell * CoarsestCell;
+	}
+
+	static_assert(hiZExtent(360U) == 384U && hiZExtent(640U) == 640U && hiZExtent(1U) == 64U);
+
 	/* Hi-Z pyramid: mip 0 = scene depth copy. */
 	constexpr auto SSRHiZCopyComputeShader = R"GLSL(
 #version 450
@@ -105,8 +122,10 @@ void main()
 {
 	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 
+	/* The image is a little larger than the screen (hiZExtent()): nothing is drawn there. */
 	if (p.x >= destWidth || p.y >= destHeight)
 	{
+		imageStore(dstMip, p, vec4(EmFarPlaneDepth));
 		return;
 	}
 
@@ -338,8 +357,8 @@ layout(set = 0, binding = 1) uniform sampler2D hiZTex;
 	constexpr auto SSRTraceFragmentBody = R"GLSL(
 layout(push_constant) uniform PushConstants
 {
-	float texelSizeX;
-	float texelSizeY;
+	float traceWidth;
+	float traceHeight;
 	float maxDistance;
 	float thickness;
 	float fadeScreenEdge;
@@ -393,7 +412,8 @@ float interleavedGradientNoise (vec2 pixel)
 
 void main()
 {
-	vec2 mip0Size = vec2(textureSize(hiZTex, 0));
+	/* The screen in the pyramid, whose image is a little larger. */
+	vec2 mip0Size = vec2(traceWidth, traceHeight);
 
 	/* texelFetch (no bilinear filtering): depth/normals interpolated across geometric
 	 * edges produce smeared silhouettes. Mip 0 of the pyramid IS the scene depth. */
@@ -1047,20 +1067,15 @@ namespace EmEn::Graphics::Effects::Lighting
 		{
 			const auto & localDevice = renderer.device();
 
-			m_hiZMipCount = 1U;
-
-			for ( uint32_t size = std::max(halfW, halfH); size > 1U; size >>= 1U )
-			{
-				m_hiZMipCount++;
-			}
+			m_hiZMipCount = HiZLevelCount;
 
 			m_hiZImage = std::make_shared< Image >(
 				localDevice,
 				VK_IMAGE_TYPE_2D,
 				VK_FORMAT_R32_SFLOAT,
 				VkExtent3D{
-					.width = halfW,
-					.height = halfH,
+					.width = hiZExtent(halfW),
+					.height = hiZExtent(halfH),
 					.depth = 1U
 				},
 				VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -1662,16 +1677,16 @@ namespace EmEn::Graphics::Effects::Lighting
 				commandBuffer.pipelineBarrier(barrier, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 			}
 
-			const auto mip0Width = static_cast< int32_t >(m_traceTarget.width());
-			const auto mip0Height = static_cast< int32_t >(m_traceTarget.height());
+			const auto mip0Width = static_cast< int32_t >(m_hiZImage->createInfo().extent.width);
+			const auto mip0Height = static_cast< int32_t >(m_hiZImage->createInfo().extent.height);
 
 			commandBuffer.bind(*m_hiZCopyPipeline);
 			commandBuffer.bind(*m_hiZCopyPerFrame[frameIndex], *m_hiZPipelineLayout, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
 
 			{
 				const HiZPushConstants pc{
-					.destWidth = mip0Width,
-					.destHeight = mip0Height,
+					.destWidth = static_cast< int32_t >(m_traceTarget.width()),
+					.destHeight = static_cast< int32_t >(m_traceTarget.height()),
 					.sourceMaxX = static_cast< int32_t >(inputDepth->image()->createInfo().extent.width) - 1,
 					.sourceMaxY = static_cast< int32_t >(inputDepth->image()->createInfo().extent.height) - 1
 				};
@@ -1695,10 +1710,10 @@ namespace EmEn::Graphics::Effects::Lighting
 
 				commandBuffer.pipelineBarrier(barrier, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
-				const auto destWidth = std::max(1, mip0Width >> mip);
-				const auto destHeight = std::max(1, mip0Height >> mip);
-				const auto sourceWidth = std::max(1, mip0Width >> (mip - 1));
-				const auto sourceHeight = std::max(1, mip0Height >> (mip - 1));
+				const auto destWidth = mip0Width >> mip;
+				const auto destHeight = mip0Height >> mip;
+				const auto sourceWidth = mip0Width >> (mip - 1);
+				const auto sourceHeight = mip0Height >> (mip - 1);
 
 				const HiZPushConstants pc{
 					.destWidth = destWidth,
@@ -1817,8 +1832,8 @@ namespace EmEn::Graphics::Effects::Lighting
 		/* ---- Pass 1: Trace (Hi-Z hierarchical traversal) ---- */
 		{
 			const TracePushConstants pc{
-				.texelSizeX = 1.0F / static_cast< float >(m_traceTarget.width()),
-				.texelSizeY = 1.0F / static_cast< float >(m_traceTarget.height()),
+				.traceWidth = static_cast< float >(m_traceTarget.width()),
+				.traceHeight = static_cast< float >(m_traceTarget.height()),
 				.maxDistance = m_parameters.maxDistance,
 				.thickness = m_parameters.thickness,
 				.fadeScreenEdge = m_parameters.fadeScreenEdge,

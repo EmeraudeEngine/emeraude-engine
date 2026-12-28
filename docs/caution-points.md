@@ -3415,6 +3415,14 @@ Registrations are tokens and a dispatch never walks a shrinking list since 2026-
 
 ## Scene Rendering
 
+### Fixed: the reflection of the ground was cut at the edge of the screen, in teeth (2026-12-28)
+
+- **Symptom**: screen-space lane, `reflexion-debug`: on the mirror sphere the paving ended on a hard, jagged edge, with two wedges of sky. Seen by the macOS peer, on every OS, from the reversed depth of 2026-12-27 on.
+- **Mechanism**: the Hi-Z pyramid of the screen-space reflections had mips rounded DOWN (360 rows, 180, 90, 45, 22): the last rows of the screen belonged to no texel of the coarse mips. A ray read out of the image and got 0. With the
+  conventional depth, 0 was "against the eye" and the ray refined: a defect which cost a few steps and showed nothing. Reversed, 0 is "nothing drawn", and the ray flew over the ground.
+- **Fix**: the pyramid is rounded UP to whole cells of 64 texels (`hiZExtent()`, `SSR.cpp`), "nothing drawn" outside the screen: every mip is the exact half of the one before, no fetch leaves the image. Clamping the cell at every step of the ray gave the same picture for 0.07 ms more.
+- **⚠️ Why the checks missed it**: the lot was compared on the ray-traced lane, and the screen-space lane for its cost only. A change of what a depth means is LOOKED AT in both lanes, on a scene with a mirror ([the run](rundb/2026-12-28-rtx-3070-ti-reflections-at-the-edge-of-the-screen.md)).
+
 ### Fixed: a sunlit floor was in its own shadow, in stripes too thin to be noticed (2026-12-27)
 
 - **Symptom**: none was reported. A picture with the shadow maps was 9 to 12 % darker than one without them on an open flat floor, in every
