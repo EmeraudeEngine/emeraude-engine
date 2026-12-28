@@ -141,24 +141,6 @@ namespace EmEn::Graphics
 		LocalMedia,
 
 		/**
-		 * @brief Light shafts (VolumetricLight).
-		 * @note BEFORE the fog (moved Sep 2026). Its combine snippet is a pure add and its passes
-		 * never sample the chain, so it is order-insensitive against the other OVERLAY effects —
-		 * but not against the fog, which is a `mix()` toward the medium colour, i.e. an extinction.
-		 * Added after it, a shaft escaped the very medium it is scattered by and came out at full
-		 * intensity over a fogged background. Added before it, the fog attenuates it like anything
-		 * else at that depth.
-		 * @note ⚠️ AFTER the clouds (owner decision, 2026-09-24): its occlusion mask multiplies the
-		 * sky it finds in the depth buffer by the clouds' view transmittance, which the cloud pass
-		 * writes this frame (the cloud transmittance pairing, PostProcessStack::syncSlotPairings()).
-		 * Before that, the clouds wrote no depth and the shafts shone straight through them. The
-		 * price: it no longer shares the combine group of the indirect terms — one more generated
-		 * full-res pass. A shaft is no longer attenuated by a cloud in front of it; it can no
-		 * longer START behind one, which is what shows.
-		 */
-		VolumetricLight,
-
-		/**
 		 * @brief Participating medium (AtmosphericFog, VolumetricScattering).
 		 * @note It also lays the media of the LocalMedia slot, each pixel at its own distance.
 		 */
@@ -188,10 +170,24 @@ namespace EmEn::Graphics
 
 		/**
 		 * @brief Temporal anti-aliasing (TAA).
-		 * @note Closes the scene phase: it resolves the fully composited HDR image against the
-		 * previous frame, so anything that adds light must already have run.
+		 * @note It resolves the composited HDR image against the previous frame: what adds light to a SURFACE must already have run. What moves with
+		 * no surface (the light shafts) or is smaller than a pixel (the stars, the glints) comes after it.
 		 */
 		TemporalAA,
+
+		/**
+		 * @brief Light shafts (VolumetricLight).
+		 * @note ⚠️ AFTER the temporal anti-aliasing (owner decision, 2026-12-28), like the stars: a shaft hangs in the air between the eye and the
+		 * surface, a resolve moves it with that surface, and a turning camera drew a trail over the whole picture (`forest`: 11.6 % of the sky past
+		 * 8 / 255 at the first still frame, 0.1 % without the shafts). It is built from a mask with an accumulation of its own, which follows the
+		 * camera: it needs none here.
+		 * @note ⚠️ The FOG and the WATER still stand in front of it, although they are laid earlier in the chain: each one says what it let through
+		 * (IndirectPostProcessEffect::laidMedium()), and the shafts are attenuated by it. Until 2026-12-28 the slot stood before the fog, for that
+		 * reason alone.
+		 * @note AFTER the clouds (owner decision, 2026-09-24): its occlusion mask multiplies the sky it finds in the depth buffer by their view
+		 * transmittance (PostProcessStack::syncSlotPairings()): a shaft never STARTS behind a cloud.
+		 */
+		VolumetricLight,
 
 		/**
 		 * @brief The stars of a physical sky (StarField, Oct 2026): the catalogue's points, each a footprint carrying

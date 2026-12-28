@@ -59,7 +59,7 @@ Measured on 2026-12-25 (RTX 3070 Ti, 1280×720, [the run](../../../rundb/2026-12
 not one pixel of a cloud or of the sky changed on `forest` and `terrain`; the pass costs 12 to 17 % less on `terrain` (32 clouds, the
 ones out of view no longer tested by every pixel) and the same on `forest` (7 clouds).
 
-**The slot:** `EffectSlot::LocalMedia`, between `VolumetricLight` and `Fog`. A cloud attenuates what lies
+**The slot:** `EffectSlot::LocalMedia`, before `Fog`. A cloud attenuates what lies
 behind it (shafts included). In a scene with a fog, the media are written apart and the fog lays them at
 their own distance (since 2026-12-27, doc [54](../54-the-media-in-the-fog.md); before, at the depth of the SURFACE behind them).
 Without one, the pass composites `scene · T + L` itself (the VolumetricScattering pattern): no combine snippet.
@@ -221,7 +221,12 @@ cloud, the shafts come only from the sky between the trees; the earlier build dr
 strength through it. 0 VUID. Costs: one R16F full-res write in the cloud pass, and one more generated
 combine pass — `VolumetricLight` no longer shares the combine group of the indirect terms.
 ⚠️ A shaft passing IN FRONT of a cloud is no longer attenuated by it (the shafts are added after the
-clouds); a shaft can no longer START behind one, which is what shows.
+clouds); a shaft can no longer START behind one, which is what shows. Under a fog the media are laid by it, and its thickness holds theirs.
+
+**Where the media stand, for the anti-aliasing (2026-12-28).** The alpha of `VolumetricMedia`'s colour target holds the distance along the
+ray, in metres, of what stops it — always, not only when a fog lays the media (doc [54](../54-the-media-in-the-fog.md)). It goes with the
+transmittance: `mediaStandingTexture()` (producer), `setMediaStandingSource()` (consumer), wired by the same `syncSlotPairings()`. Its consumer is
+the `TemporalAA` slot, which gives a cloud a motion of its own (§ 06, *The media have a motion*). No image more: that alpha was a constant 1.
 ⚠️ The rainbow streaks the flare drew outdoors were NOT this: its bright pass compared a threshold of
 0.8 with the chain colour in NITS, so the whole sky fed its ghosts (fixed the same day, § LensFlare).
 

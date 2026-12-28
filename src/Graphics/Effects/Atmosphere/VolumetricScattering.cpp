@@ -309,7 +309,14 @@ void main()
 		color = emLayMedia(media, color, inFront.light, inFront.transmittance);
 	}
 
-	outColor = vec4(color, 1.0);
+	/* What a light laid after the temporal resolve crosses of it (IndirectPostProcessEffect::laidMedium()): the air, then the media.
+	 * ⚠️ The air in closed form, never the march's: nothing accumulates what is laid after the resolve, and the dither of the march made the light
+	 * shafts tremble (3 % of the pixels past 4 / 255 from one frame to the next). */
+	float falloff = mediumHeightFalloff * rayDir.y;
+	float airThickness = referenceDensity * (abs(falloff * marchLength) > 1.0e-3 ? (1.0 - exp(-falloff * marchLength)) / falloff : marchLength);
+	float airCrossed = mix(1.0, exp(-max(airThickness, 0.0)), mediumResponse);
+
+	outColor = vec4(color, -log(max(airCrossed * (holdsMedia ? media.transmittance : 1.0), 1.0e-6)));
 }
 )GLSL";
 }
@@ -647,6 +654,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			&scatteringPC,
 			sizeof(ScatteringPushConstants)
 		);
+
+		this->publishLaidMedium(m_outputTarget, {1.0F, 1.0F, 1.0F});
 
 		return m_outputTarget;
 	}

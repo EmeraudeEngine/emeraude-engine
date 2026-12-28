@@ -1455,7 +1455,7 @@ sat on one).
 > sampling can fix a source that really changes; **averaging over the jitter cycle can**:
 > a temporal EMA on the occlusion mask (ping-pong pair, blended in the occlusion pass,
 > `Parameters::temporalAlpha` default 0.2 ≈ 8 frames, 1 = off, no reprojection — the mask
-> is soft and view-anchored). Measured: the region returned exactly to the
+> is soft and view-anchored; ⚠️ FALSE under a turning camera, it smeared: reprojected since 2026-12-28, graphics doc 13-12 § 06). Measured: the region returned exactly to the
 > effect-removed floor (px>16 ≈ 450, crop p99.9 40-53 → 11-12, full-frame p99.9 18-26 →
 > 6.6), energy preserved, owner-validated live (static + fast camera rotation, no visible
 > mask ghosting). The neutral sampling corrections were KEPT (principled, zero-cost:

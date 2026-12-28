@@ -164,7 +164,7 @@ void main()
 	if ( isSky && skyFogEnabled < 0.5 && !holdsMedia )
 	{
 		/* Sky skip: no fog on sky pixels when sky fog is disabled. */
-		outColor = vec4(sceneColor, 1.0);
+		outColor = vec4(sceneColor, 0.0);
 		return;
 	}
 
@@ -196,6 +196,9 @@ void main()
 	/* Composite: the sprites took their air when they were drawn (AirGridGLSL.hpp). */
 	vec3 color = emLayAir(sceneColor, finalFogColor * fogAmount, vec3(1.0 - fogAmount), spritesApart > 0.5);
 
+	/* What a light laid after the temporal resolve crosses of it (IndirectPostProcessEffect::laidMedium()): the fog, then the media. */
+	float through = (1.0 - fogAmount) * media.transmittance;
+
 	if ( holdsMedia )
 	{
 		float amountInFront = fogAmountOver(cameraPosition, rayDir, min(media.distance, fogMaxDistance));
@@ -203,7 +206,7 @@ void main()
 		color = emLayMedia(media, color, finalFogColor * amountInFront, 1.0 - amountInFront);
 	}
 
-	outColor = vec4(color, 1.0);
+	outColor = vec4(color, -log(max(through, 1.0e-6)));
 }
 )GLSL";
 }
@@ -462,6 +465,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			&fogPC,
 			sizeof(FogPushConstants)
 		);
+
+		this->publishLaidMedium(m_outputTarget, {1.0F, 1.0F, 1.0F});
 
 		return m_outputTarget;
 	}

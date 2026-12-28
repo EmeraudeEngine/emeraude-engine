@@ -9,7 +9,7 @@
 | **VeilingGlare** (ex-Bloom) | `Effects/Camera/VeilingGlare.hpp/cpp` | Multi-pass | HDR |
 | **DepthOfField** | `Effects/Camera/DepthOfField.hpp/cpp` | 7-pass (Focus→Setup→DilateH/V→FarGather→NearGather→Composite) | Depth, MaterialProps, **camera-materialized** |
 | **ToneMapping** | `Effects/Camera/ToneMapping.hpp/cpp` | Multi-pass (auto-exposure chain) | HDR, **camera-materialized** |
-| **VolumetricLight** | `Effects/Atmosphere/VolumetricLight.hpp/cpp` | 2-pass (Occlusion+EMA ping-pong → RadialBlur); IGN-dithered march, jitter-compensated mask, `temporalAlpha` 0.2 (sub-pixel sources rasterize jitter-unstable — caution-points § dash train) | Depth, HDR On a frame whose view is not clear of a sea that declares its water (`FrameContext::seaImmersion`) its mask also counts the sky seen THROUGH the sea's underside (the depth from before the translucent pass, Snell's window): [`44-watervolume`](44-watervolume-the-underwater-view.md) § 5 |
+| **VolumetricLight** | `Effects/Atmosphere/VolumetricLight.hpp/cpp` | 2-pass (Occlusion+EMA ping-pong → RadialBlur); IGN-dithered march, jitter-compensated mask, `temporalAlpha` 0.2 (sub-pixel sources rasterize jitter-unstable — caution-points § dash train), whose history follows the camera; after `TemporalAA` since 2026-12-28 (§ 06) | Depth, HDR On a frame whose view is not clear of a sea that declares its water (`FrameContext::seaImmersion`) its mask also counts the sky seen THROUGH the sea's underside (the depth from before the translucent pass, Snell's window): [`44-watervolume`](44-watervolume-the-underwater-view.md) § 5 |
 
 > [!CAUTION]
 > **`VolumetricLight` is NOT a volumetric effect, and its settings keys are an OVERRIDE, not a

@@ -959,6 +959,31 @@ namespace EmEn::Graphics
 
 			}
 
+			/**
+			 * @brief Returns the texture whose ALPHA says where the media of a pixel stand, in metres along its ray, or nullptr.
+			 * @note The producer side, written with the transmittance and valid as long: meaningful where that one is below 1. It is what gives a
+			 * medium a motion of its own, since it writes neither depth nor velocity.
+			 * @return const Vulkan::TextureInterface *
+			 */
+			[[nodiscard]]
+			virtual
+			const Vulkan::TextureInterface *
+			mediaStandingTexture () const noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @brief Hands the consumer of the transmittance where the media stand, or nullptr when there is none.
+			 * @param texture The producer's texture, valid for this frame only.
+			 */
+			virtual
+			void
+			setMediaStandingSource ([[maybe_unused]] const Vulkan::TextureInterface * texture) noexcept
+			{
+
+			}
+
 			/* ---- What burns, in the reflections (Dec 2026) ----
 			 * The reflections run long before the media, and trace a scene which holds none: a fire was missing from every
 			 * window. The producer (the LocalMedia occupant) follows the reflected rays of the consumer (the Reflections
@@ -1017,6 +1042,46 @@ namespace EmEn::Graphics
 			virtual
 			void
 			setReflectedMediaSource ([[maybe_unused]] IndirectPostProcessEffect * producer) noexcept
+			{
+
+			}
+
+			/* ---- What a medium let through (Dec 2026) ----
+			 * The light shafts are added after the temporal resolve, yet the fog and the water stand in front of them. Each of these passes writes how
+			 * much of it stands over a pixel in the ALPHA of its colour target, which nothing else reads: no target more. */
+
+			/** @brief What a medium laid over the chain this frame: a light behind it keeps exp(-extinction x thickness). */
+			struct EMEN_API LaidMedium
+			{
+				/** @brief The texture whose ALPHA is the thickness at each pixel of the frame, rasterized with its jitter; null when nothing was laid. */
+				const Vulkan::TextureInterface * thickness{nullptr};
+				/** @brief The extinction per unit of that thickness, per channel. */
+				std::array< float, 3 > extinction{0.0F, 0.0F, 0.0F};
+			};
+
+			/**
+			 * @brief Returns what this effect laid over the chain in the frame being recorded: nothing before its pass, or when it recorded none.
+			 * @return LaidMedium
+			 */
+			[[nodiscard]]
+			LaidMedium laidMedium () const noexcept;
+
+			/** @brief The effects which lay a medium over the scene, valid for the frame being recorded only. */
+			struct LaidMediaSources final
+			{
+				/** @brief The occupant of the Fog slot, or nullptr. */
+				const IndirectPostProcessEffect * fog{nullptr};
+				/** @brief The occupant of the WaterVolume slot, or nullptr. */
+				const IndirectPostProcessEffect * water{nullptr};
+			};
+
+			/**
+			 * @brief Hands the effect the ones which lay a medium, whose laidMedium() it asks once they were recorded.
+			 * @param sources The effects, by slot.
+			 */
+			virtual
+			void
+			setLaidMediaSources ([[maybe_unused]] const LaidMediaSources & sources) noexcept
 			{
 
 			}
@@ -1381,6 +1446,13 @@ void main()
 			std::shared_ptr< Vulkan::DescriptorSetLayout > getInputLayout (uint32_t samplerCount, uint32_t uniformBufferCount = 0) const noexcept;
 
 			/**
+			 * @brief Publishes what the pass just recorded laid over the chain (laidMedium()).
+			 * @param thickness The target whose alpha holds the thickness.
+			 * @param extinction The extinction per unit of thickness, per channel.
+			 */
+			void publishLaidMedium (const Vulkan::TextureInterface & thickness, const std::array< float, 3 > & extinction) noexcept;
+
+			/**
 			 * @brief Allocates per-frame uniform buffers (one per frame-in-flight).
 			 * @note Host-visible buffers intended for parameters rewritten every frame;
 			 * pair each buffer with the matching per-frame descriptor set. Returns an
@@ -1428,5 +1500,8 @@ void main()
 			std::atomic_bool m_ready{true};
 			/** @brief Whether a creation attempt has already failed — see hasCreationFailed(). */
 			bool m_creationFailed{false};
+			/** @brief What the last pass laid over the chain, and the frame it did in (laidMedium()). */
+			LaidMedium m_laidMedium;
+			uint64_t m_laidMediumFrame{0};
 	};
 }

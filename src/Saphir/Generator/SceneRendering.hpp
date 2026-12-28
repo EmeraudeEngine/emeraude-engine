@@ -305,6 +305,16 @@ namespace EmEn::Saphir::Generator
 			bool writesCoverage () const noexcept;
 
 			/**
+			 * @brief Returns whether the program asks the anti-aliasing to clip its history where it changes the picture (the reactive mask's red,
+			 * Graphics::ReactiveMaskGLSL::ClipValue): a sprite which adds its light or dims what is behind it (BlendingMode::Add, BlendingMode::Multiply),
+			 * out of its light passes, and which declares no reactive mask of its own.
+			 * @note It covers nothing (writesCoverage()), and moves with no velocity either: its light stayed in the history where it no longer was.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool asksHistoryClip () const noexcept;
+
+			/**
 			 * @brief Returns whether the fragment stage writes the depth of what the geometry shows (LightGenerator::declareSurfaceRelief()).
 			 * @note Where there is a G-buffer only: nothing rebuilds a position from the depth of the other targets.
 			 * @pre The material has set the light generator up.

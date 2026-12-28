@@ -74,7 +74,7 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			static constexpr auto ClassId{"VolumetricLightEffect"};
 
 			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::slot()
-			 * @note Order-insensitive by construction (a pure additive combine, no chain sampling); the slot is a convention. */
+			 * @note After the temporal anti-aliasing, attenuated by the media laid before it (setLaidMediaSources()). */
 			[[nodiscard]]
 			EffectSlot
 			slot () const noexcept override
@@ -141,6 +141,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				 * occlusion pass's binding 3: the sky behind the sea's underside then counts, for what the surface lets
 				 * through (Snell's window), 0 otherwise. */
 				float seaWindowEnabled;
+				/* How far the history of the mask is clipped to what the frame sees around the pixel: 1 while the camera travels, 0 when it is still
+				 * or only turns — its own accumulation is then right, and is what holds a source narrower than a pixel. */
+				float historyClip;
 			};
 
 			/**
@@ -231,6 +234,14 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				m_mediaTransmittance = texture;
 			}
 
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setLaidMediaSources() */
+			void
+			setLaidMediaSources (const LaidMediaSources & sources) noexcept override
+			{
+				m_fog = sources.fog;
+				m_water = sources.water;
+			}
+
 			/**
 			 * @brief Overrides the light color (instead of reading from LightSet).
 			 * @param color The override color.
@@ -310,6 +321,9 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_radialPerFrame;
 			/* The clouds' view transmittance for THIS frame, or nullptr (set every frame by the stack). */
 			const Vulkan::TextureInterface * m_mediaTransmittance{nullptr};
+			/* The effects which laid a medium in front of the shafts THIS frame, or nullptr (set every frame by the stack). */
+			const IndirectPostProcessEffect * m_fog{nullptr};
+			const IndirectPostProcessEffect * m_water{nullptr};
 			/* Optional overrides (nullopt = read from LightSet at execute time). */
 			std::optional< Base::PixelFactory::Color<> > m_lightColorOverride;
 			std::optional< float > m_lightIntensityOverride;

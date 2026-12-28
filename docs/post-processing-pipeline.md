@@ -198,6 +198,8 @@ overlay; `LensFlare` opens the second one after `MotionBlur`. With `AtmosphericF
 count is unchanged — `[CS,RTGI,RTAO,VL] | fog | … | [LF]` — where the previous order produced
 **three** (`[RTGI,RTAO,CS] | fog | [VL] | [LF]`): moving `VolumetricLight` to the fog's upstream
 side merged it into the indirect group. One generated full-res pass less on any scene with fog.
+**Since 2026-12-28 `VolumetricLight` stands after `TemporalAA`** (doc 13-12 § 06): it is a group of its own again, one generated full-res pass
+more on a scene with shafts and neither fog nor clouds (`[CS,RTGI,RTAO] | TAA | [VL] | … | [LF]`), the price of a shaft which draws no trail.
 
 Net effect of the phase: the ~17 per-effect full-res RGBA16F output targets are gone, replaced by
 the two shared combine targets. ⚠️ **Measured cost of what remains: `Combine` 0.138 ms and
@@ -498,7 +500,7 @@ before the next:
   (resolution, sample counts), to be driven by per-pass GPU timings.
 - **Slot reorder (done, Sep 2026)** — three ordering-LOGIC fixes, measured cost-neutral
   (63.75 / 64.29 → 63.94 ms): `ContactShadows` first (it occludes DIRECT light),
-  `VolumetricLight` before `Fog` (the shafts finally take the fog's extinction), `LensFlare` out
+  `VolumetricLight` before `Fog` (the shafts finally take the fog's extinction; after `TemporalAA` since 2026-12-28), `LensFlare` out
   of the scene phase (it no longer accumulates through TAA). `Glare` deliberately NOT moved — it
   is paired with the ToneMapping. Full rationale on the enum members, `Graphics/EffectSlot.hpp`.
 - **The per-pass GPU timings this roadmap asked for now EXIST (§ 4b)**, and they settle it: pass

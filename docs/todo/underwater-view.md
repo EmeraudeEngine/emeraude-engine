@@ -187,7 +187,7 @@ contract: `docs/static-analysis-ledger.md`, the lot's row and § 7g). The docs a
   depth), i.e. kilometres of "water column" and full absorption. The back side must not take that path.
 - The translucent pass writes the sea's depth: the effect's distance is the sea surface where the eye looks up, the
   seabed elsewhere — the fog's rule ("translucents at the depth they wrote").
-- `VolumetricLight` and the air's effects run before the water volume and know nothing of it: under water their
+- The air's effects run before the water volume and know nothing of it, and `VolumetricLight`, attenuated by it, still draws the air's: under water their
   shafts are those of the air (graphics doc 45 § 5, Known gaps).
 - The scene colour holds nits × pre-exposure: a water colour is a chromaticity scaled by a luminance, never a [0, 1]
   constant (graphics doc 13-12 § 12, the fog's own mistake).

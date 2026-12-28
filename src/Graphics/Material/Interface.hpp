@@ -689,8 +689,9 @@ namespace EmEn::Graphics::Material
 			 * @note The reactive mask tells the temporal passes how far to distrust their history at a pixel: light the
 			 * velocity cannot explain (a beam re-striking its arc). 1 = ignore the history, and the TAA marks the pixel
 			 * so the next frame rejects a history that still holds that light (Effects/Resolve/TAA.cpp). FSR 2's
-			 * reactive mask, UE's responsive AA. Up to 0.5 the value is a GRADED request (less history, no mark): what a
-			 * directional light's pass writes for the caustics of a sea (graphics doc 13-12 § 06).
+			 * reactive mask, UE's responsive AA. The value has three bands (Effects/Shared/ReactiveMaskGLSL.hpp, graphics
+			 * doc 13-12 § 06): up to 0.49 a GRADED request (less history, no mark), what a directional light's pass writes for the
+			 * caustics of a sea; 0.6 a clip and the mark, for what is smooth; from 0.7 on, the history is replaced.
 			 * @return std::string
 			 */
 			[[nodiscard]]

@@ -190,7 +190,7 @@ layout(set = 0, binding = EMEN_CLOUDS_FRAME_BINDING, std140) uniform EmCloudFram
 
 	constexpr auto CloudsHeadGLSL = R"GLSL(
 layout(location = 0) in vec2 vUV;
-/* The scene with the media over it; written apart (emFrame.layer.x), rgb = their light, a = where they stand, in metres. */
+/* The scene with the media over it; written apart (emFrame.layer.x), their light alone. a = where they stand, in metres (mediaStandingTexture()). */
 layout(location = 0) out vec4 outColor;
 /* R = the view transmittance through the media, read by the light shafts and the lens flare; G = how far the temporal
  * anti-aliasing must forget this pixel's history (flameResponse()), 0 without a flame. */
@@ -352,12 +352,9 @@ cloudLightRadiance (EmCloud cloud, uint shapeIndex, vec3 box, vec3 worldPosition
 vec4
 mediaOutput (vec3 sceneColor, vec3 light, float transmittance, float standing, float sceneDistance)
 {
-	if ( emFrame.layer.x > 0.5 )
-	{
-		return vec4(light, min(standing, min(sceneDistance, 65504.0)));
-	}
+	float metres = min(standing, min(sceneDistance, 65504.0));
 
-	return vec4(sceneColor * transmittance + light, 1.0);
+	return emFrame.layer.x > 0.5 ? vec4(light, metres) : vec4(sceneColor * transmittance + light, metres);
 }
 
 void main()

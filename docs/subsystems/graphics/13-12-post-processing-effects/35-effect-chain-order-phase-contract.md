@@ -56,12 +56,15 @@ global multiply — not a proof that the term is right. **OPEN**, and unmeasured
 > `recordOverlayPasses()` takes its `inputColor` **unnamed and unused** — the shafts are built from
 > the depth occlusion mask and the light colour/intensity alone and never see the chain.
 >
-> **Acted on in Sep 2026, in the OTHER direction: `VolumetricLight` now precedes `Fog`**, so the
-> fog's `mix()` finally applies an extinction to the shafts instead of leaving them on top of a
-> fogged background. ⚠️ What that buys is the transmittance of the SCENE DEPTH — an upper bound on
-> the true one, so a shaft scattered close to the camera is now over-attenuated. Feeding the fog's
-> transmittance into the shaft integration remains the correct fix and stays **OPEN**; the reorder
-> is a bounded, free improvement over no extinction at all, not that feature.
+> **Acted on in Sep 2026 by the order** (`VolumetricLight` before `Fog`, whose extinction then applied to it), **and since
+> 2026-12-28 by a protocol**: the shafts come after `TemporalAA`, and what lays a medium before that says what it let through.
+> `AtmosphericFog`, `VolumetricScattering` and `WaterVolume` write a THICKNESS in the alpha of their colour target, which nothing else
+> reads, and publish it with an extinction per channel once their pass is recorded (`publishLaidMedium()`); the combine snippet of the
+> shafts applies `exp(-extinction x thickness)` of the two. `laidMedium()` answers for the frame being recorded only (its serial): an effect
+> switched off, or a water with no pixel under it, answers nothing, and an extinction of zero stands in — one variant of the generated shader.
+> The two thicknesses were rasterized with the jitter of the frame, which nothing resolves after that point: they are read at
+> `vUV + jitter`. ⚠️ Still the transmittance of the SCENE DEPTH, an upper bound on the true one: a shaft scattered close to the camera is
+> over-attenuated. Feeding it into the shaft's own march stays **OPEN**.
 >
 > ⚠️ An effect that overrides `readsChainColorUpstream()` — `LensFlare` does, for its bright pass —
 > IS genuinely sensitive to what precedes it: `PostProcessor` flushes the pending combine group so

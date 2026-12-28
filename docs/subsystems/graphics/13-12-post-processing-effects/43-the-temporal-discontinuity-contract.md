@@ -270,7 +270,7 @@ at 13 m/s: that frame differed from the next by 16.9 / 255 on average, the follo
 |---|---|
 | `TAA` | `m_historyValid = false`: the input passes through, the history restarts |
 | `GIDenoiser` (`updateFrameData()`: RTGI, RTR, SSGI) | `m_historyValid = false`: as after its creation |
-| `VolumetricLight` | `m_historyValid = false`: the previous mask is not blended |
+| `VolumetricLight` | `m_historyValid = false`: the previous mask is not blended (else it is reprojected, § 06) |
 | `DepthOfField` | `m_focusValid = false`: the focus snaps to this view's subject instead of racking from the other's |
 | `MotionBlur` | passes the frame through: its velocity measures nothing |
 

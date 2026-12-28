@@ -237,7 +237,8 @@ included, drew a line of 1 to 3 pixels, dark or bright. Seen on macOS and Window
   every edge seen through the fire trembled with the jitter. A flame is smooth: the box of its 3x3 holds its present light alone, while an
   edge seen through it has a wide box and keeps its accumulation.
 - Where a tagged history has no beam in its 3x3 now, the clip is enough: the box holds nothing of what left.
-- Compiled in a variant (`EMEN_TAA_MEDIA`) recorded only while a flame burns: a scene without one pays nothing.
+- Compiled in a variant (`EMEN_TAA_MEDIA`) recorded while the scene holds a medium (until 2026-12-28, while a flame burned): a scene without
+  one pays nothing.
 
 | `game-logic`, 1280 x 720, 3 m from the fire | The line on the horizon | Paused, 10 frames, peak to peak in the fire (mean, share > 8, most) |
 |---|---|---|
@@ -259,16 +260,17 @@ depth and no velocity.
 - ⚠️ **The tag is what counts.** Without it, a smoke which moves on stays in the history of what it covered: the pixels whose depth
   rejects the history anyway, the edges, show the present image, and draw dark lines through a smoke already gone. It reads as edges
   which lag; it is the rest of the picture which does. View 1 of `Core/Graphics/PostProcessing/TemporalAA/DebugView` (red on the edges alone) told them apart.
-- A sprite which ADDS its light (`BlendingMode::Add`) covers nothing and asks nothing: its light still lingers
-  (`docs/todo/particles-and-translucents-report-no-motion.md`).
+- A sprite which ADDS its light (`BlendingMode::Add`) covers nothing: it asks in the red, below (2026-12-28).
 
 **A light can raise the mask, and the mask is GRADED (owner decision, 2026-11-25)**: the caustics of a sea move over a
 still seabed with no motion vector, and the history averaged them to less than half their contrast (graphics doc 45).
-Two bands of ONE value:
-- **up to 0.5 — a graded request**: `blendAlpha = mix(blendAlpha, 1, reactive)` keeps less of the history (0.49 → the
+Three bands of ONE value (`Effects/Shared/ReactiveMaskGLSL.hpp`):
+- **up to 0.49 — a graded request**: `blendAlpha = mix(blendAlpha, 1, reactive)` keeps less of the history (0.49 → the
   current frame weighs 0.54 instead of 0.1); nothing is tagged, nothing is thrown away, the anti-aliasing goes on over
   fewer frames;
-- **above 0.5 — the mark** of the sections above (the beam): the current frame wins and the history is tagged.
+- **0.6 — the clip** (2026-12-28): what moves is smooth and adds to the picture, a flame or a spark drawn as a sprite. The history is clipped
+  to the present 3x3, whole, and tagged; the edges seen through it keep their accumulation;
+- **from 0.7 on — the mark** of the sections above (the beam): the current frame wins and the history is tagged.
 ⚠️ `R8_UNORM` stores 0.5 as 128/255 = 0.502, ABOVE the mark: a graded writer stops at 0.49.
 Who writes: the pass of a DIRECTIONAL light (`Graphics::renderPassIsDirectionalLightPass()`), every one of them, with
 a **MAX** blend on the red channel — the value the sea term leaves (`LightGenerator::SeaReactiveVariable`,
@@ -276,3 +278,49 @@ a **MAX** blend on the red channel — the value the sea term leaves (`LightGene
 term skips. The shader declares the output and the pipeline unmasks it from the pass type alone, so a cached program
 and its pipeline agree by construction. A material's own mask (outside a light pass, REPLACE) is unchanged, and MAX
 keeps it. The other light types still mask the attachment.
+
+### What is no polygon and moves: the clouds, the light shafts, the sprites which add their light (2026-12-28)
+
+**The report (owner, 2026-12-27)**: the resolve smears a lot on everything which is not a polygon; with it off, no smear is left. Each kind of
+content had its own cause and got its own remedy (owner decision: "solution 3", one remedy per culprit). His own proposal, no temporal
+anti-aliasing outside the polygons, is right in its principle, but as an all-or-nothing cut it shows the jitter of the whole picture
+where it is cut. What the references do: Unreal's *Responsive AA* on a translucent material, FSR 2's reactive mask, HDRP's motion vectors of transparent objects.
+
+**How it was measured.** The camera moves by a held key, the engine is paused, and consecutive frames are captured: the first one against the
+settled picture is what the history kept of the past. Run `2026-12-28-rtx-3070-ti-smear-of-what-is-no-polygon`.
+
+| 1280 x 720, first still frame, share of the pixels past 8 / 255 | Before | Since |
+|---|---|---|
+| `forest`, the camera slides at 10 m/s, the sky (the clouds) | 12.9 % | 0.6 % |
+| `forest`, the camera turns, the sky (the shafts) | 13.0 % | 0.0 % |
+| `game-logic`, still camera, a fire of sprites | 38.9 % | 4.5 % |
+
+**The media have a motion.** A cloud writes neither depth nor velocity: its history was read with the motion of the sky behind it. The march
+knows where it stands (§ 13, `mediaStandingTexture()`); that point is projected into the previous picture (`emPreviousUV()`, § 41).
+- From half its opacity on, the medium owns the pixel: its motion is the one the history is read with.
+- Where it SLIDES over what is behind it (from 0.025 to 0.1 pixel between two frames), the history is clipped and tagged: one history cannot follow
+  the cloud and what is seen through it. Zero for a still camera or one which only turns: a parked picture keeps its anti-aliasing.
+- ⚠️ The medium is the one of the 3x3 (the most opaque texel), not of the pixel alone. The end of a cloud is a DITHER; the history of a pixel it
+  has just left is clipped to a box which still holds its last dithered texels. Read at the pixel alone, that history was untagged and never
+  clipped again: a grid of dots followed every cloud.
+- ⚠️ A cloud ENTITY which moves by itself is not covered: only the camera's motion is known.
+
+**The light shafts come after the resolve** (`EffectSlot::VolumetricLight`, after `TemporalAA`). They have no surface, and their mask accumulates on
+its own over eight frames. ⚠️ That accumulation was itself a cause, unlike what the item said: read at the same place of the screen, it lagged
+behind a turning camera. It now follows it: what blocks the light as its surface, the sky as a direction. A camera which TRAVELS uncovers sky
+whose history is of what stood before it: it is clipped to the 3x3 of the mask, from 1 mm to 1 cm per frame. How the fog and the water still
+stand in front of the shafts: § 35.
+
+**A sprite which adds its light asks for a clip** (`SceneRendering::asksHistoryClip()`), the 0.6 of the red band above, where its light is past 0.002 of the
+exposed unit: the quad of a flame is black for the most part. ⚠️ Not in the green: a share of coverage, even of one code, takes the
+sprite out of the screen-space reflections (§ 11) and hides the surface's light.
+⚠️ Only a sprite which writes NO depth asks (`disableDepthWrite(true)`, doc [57](../57-blended-sprites-and-the-lighting.md)): one which adds its light AND
+writes its depth is a surface for everything that reads the G-buffer. The testbed's fires and explosions of sprites had been written that way.
+What is left is one pixel wide, on the edges of the present flame: the clip keeps the accumulation of an edge.
+
+**What nothing accumulates must hold no noise.** The shafts read the thickness of the fog after the resolve: taken from the march of
+`VolumetricScattering`, whose origin is dithered, they trembled (1.19 / 255 from one frame to the next, 3.2 % of the pixels past 4). The air's
+thickness is therefore computed in closed form (0.20 / 255, 0.03 %; 0.27 before the shafts moved).
+
+**Cost** (RTX 3070 Ti, 1280 x 720): the resolve goes from 0.093 to 0.116 ms while the scene holds a medium, nothing otherwise; the chain of a
+foggy scene with shafts from 2.34 to 2.38 ms.

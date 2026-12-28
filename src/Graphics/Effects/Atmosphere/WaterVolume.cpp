@@ -251,10 +251,13 @@ void main ()
 	float lineDistance = abs(startDepth) / max(fwidth(startDepth), 1.0e-9);
 	float meniscus = pc.source.w > 0.0 ? 1.0 - smoothstep(0.0, pc.source.w, lineDistance) : 0.0;
 	float lensTransmission = mix(1.0, MENISCUS_TRANSMISSION, meniscus);
+	/* The alpha is the length of water a light laid after the temporal resolve crosses (IndirectPostProcessEffect::laidMedium()): the meniscus is
+	 * the length which would dim the green as much. */
+	float lensThickness = -log(lensTransmission) / max(pc.extinction.y, 1.0e-3);
 
 	if ( startDepth <= 0.0 )
 	{
-		outColor = vec4(sceneColor * lensTransmission, 1.0);
+		outColor = vec4(sceneColor * lensTransmission, min(lensThickness, 65504.0));
 
 		return;
 	}
@@ -328,7 +331,7 @@ void main ()
 	}
 #endif
 
-	outColor = vec4(((sceneColor * transmittance) + inscatter) * lensTransmission, 1.0);
+	outColor = vec4(((sceneColor * transmittance) + inscatter) * lensTransmission, min(path + lensThickness, 65504.0));
 }
 )GLSL";
 
@@ -639,6 +642,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		}
 
 		recordFullscreenPass(commandBuffer, m_outputTarget, *variant.pipeline, *variant.pipelineLayout, descriptorSet, &pushConstants, sizeof(PushConstants));
+
+		this->publishLaidMedium(m_outputTarget, {extinction[X], extinction[Y], extinction[Z]});
 
 		return true;
 	}

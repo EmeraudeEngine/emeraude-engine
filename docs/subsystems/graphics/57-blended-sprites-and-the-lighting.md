@@ -29,8 +29,11 @@ the same mask alone. A sprite which is cut out and not blended is a surface: the
 
 - **A sprite which writes its depth stays a surface**, blended or not (a figure standing in the scene): what reads the G-buffer finds the two together. `disableDepthWrite(true)` on the renderable instance is what
   makes a smoke of it.
-- A sprite which ADDS its light (`BlendingMode::Add`, a flame, a spark) leaves the G-buffer alone too, and covers nothing.
+- A sprite which ADDS its light (`BlendingMode::Add`, a flame, a spark) leaves the G-buffer alone too, and covers nothing. It asks the temporal
+  anti-aliasing to clip its history, in the red of the mask (doc 13-12 § 06, 2026-12-28).
 - **It is drawn from an opacity of 0.002 on**, where every other blended material starts at 0.01: in full sun one hundredth of a white smoke is brighter than a wall in the shade, and the floor drew its outline.
+  ⚠️ A sprite which ADDS its light keeps the 0.01 (2026-12-28). A compressed texture gives 1 / 255 of alpha to some of its empty texels, whose colour is
+  filled from their neighbours: at the thousands of nits of a flame they were large coloured squares around it (`sprite`, from 2026-12-27 to 28).
   Half a code of the mask, so that all which is drawn tells the anti-aliasing it is there (`SceneRendering`, `CoveredTagThreshold` of `TAA.cpp`).
 - A smoke must be declared lit in both places: `"Lit": true` in the manifest of the sprite (without `AutoIllumination`), `enableLighting()` on the renderable instance.
 

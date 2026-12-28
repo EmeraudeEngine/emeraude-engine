@@ -27,8 +27,8 @@ planes, and the scalar COPY is what went out of sync.
 #### The contract
 
 - `PostProcessor` writes, once per frame and per frame-in-flight slot, a `ViewReconstructionGLSL::Data` block
-  (std140, 256 bytes since 2026-11-02, 208 before): the projection, its inverse, the inverse of projection × view
-  ROTATION (camera-relative), the camera position and the FAST coefficients (below) — all of the READ state, the matrices that rendered the depth buffer. It reaches the effects as
+  (std140, 320 bytes since 2026-12-28, 256 since 2026-11-02, 208 before): the projection, its inverse, the inverse of projection × view
+  ROTATION (camera-relative), the camera position, the FAST coefficients (below) and the way to the PREVIOUS picture — all of the READ state, the matrices that rendered the depth buffer. It reaches the effects as
   `FrameContext::view` (null only if the buffer could not be created or written; `Buffer::writeData()` logs that).
 - `Effects/Shared/ViewReconstructionGLSL.hpp` holds the GLSL block and the helpers, spliced into an effect's source
   with `sourceGLSL(set, binding)` between its sampler declarations and its body:
@@ -36,6 +36,9 @@ planes, and the scalar COPY is what went out of sync.
   - `emViewDepth(uv, depth)` — the distance along the view axis (what "linear depth" means);
   - `emRelativePosition(uv, depth)` — the world offset from the camera; `emViewDistance()` its length;
   - `emClipFromView()`, `emUVFromView()`, `emDepthFromView()` — back to clip space, the screen, the depth buffer.
+  - `emPreviousUV(relativePosition, uv)` — where a world offset from the camera (`w` = 1), or a direction (`w` = 0, the sky), stood in the PREVIOUS
+    picture; false behind that camera. For what has no velocity in the G-buffer: a medium, a mask. ⚠️ The block's projection is JITTERED,
+    the previous one is not: a point read at `uv` in a rasterized image stands at `uv - jitter`.
 - An effect declares the block with `getInputLayout(samplerCount, 1)` (uniform buffers come AFTER the samplers, so
   the block's binding is the sampler count), writes it every frame with
   `writeUniformBufferObject(binding, *context.view)` and returns its input untouched when `context.view` is null.
@@ -49,7 +52,8 @@ planes, and the scalar COPY is what went out of sync.
 | `SSAO` | 3 | reconstruction-space positions (X, Y, +Z) |
 | `DepthOfField` focus / setup | 2 / 3 | `emViewDepth()`: the thin lens' object distance |
 | `MotionBlur` gather | 4 | `emViewDepth()`: the soft depth comparison (`SoftDepthExtent` in true metres) |
-| `TAA` resolve | 5 | `emViewDepth()`: the history's linear depth in alpha |
+| `TAA` resolve | 7 | `emViewDepth()`: the history's linear depth in alpha; `emPreviousUV()`: the motion of the media |
+| `VolumetricLight` mask | 4 | `emPreviousUV()`: its history follows the camera |
 | `AtmosphericFog` | 3 | `emRelativePosition()` + `emView.cameraPosition` |
 | `VolumetricScattering` | 5 (after the cascade block at 4) | the same |
 | `SSR` trace / resolve | 2 / 6 (`SSRResolveInputSmoke`) | positions, `emUVFromView()`, `emDepthFromView()` |

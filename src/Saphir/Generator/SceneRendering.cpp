@@ -63,6 +63,7 @@
 /* Local inclusions. */
 #include "Graphics/BindlessTextureManager.hpp"
 #include "Graphics/Effects/Shared/AirGridGLSL.hpp"
+#include "Graphics/Effects/Shared/ReactiveMaskGLSL.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Renderer.hpp"
@@ -358,6 +359,20 @@ namespace EmEn::Saphir::Generator
 	SceneRendering::writesCoverage () const noexcept
 	{
 		return this->isFloatingOverlay() && this->getMaterialInterface()->blendingMode() == BlendingMode::Normal && !Graphics::renderPassIsLightPass(m_renderPassType);
+	}
+
+	bool
+	SceneRendering::asksHistoryClip () const noexcept
+	{
+		if ( !this->isFloatingOverlay() || Graphics::renderPassIsLightPass(m_renderPassType) )
+		{
+			return false;
+		}
+
+		const auto * material = this->getMaterialInterface();
+		const auto mode = material->blendingMode();
+
+		return (mode == BlendingMode::Add || mode == BlendingMode::Multiply) && material->reactiveMaskExpression().empty();
 	}
 
 	bool
@@ -891,8 +906,9 @@ namespace EmEn::Saphir::Generator
 		const bool tellsCoverage = m_hasReactiveAttachment && !writesReactive && this->writesCoverage();
 
 		const bool hidesCoverage = m_hasReactiveAttachment && this->hidesCoverage();
+		const bool asksHistoryClip = m_hasReactiveAttachment && this->asksHistoryClip();
 
-		if ( writesReactive || lightWritesReactive || tellsCoverage || hidesCoverage )
+		if ( writesReactive || lightWritesReactive || tellsCoverage || hidesCoverage || asksHistoryClip )
 		{
 			fragmentShader->declare(Declaration::OutputFragment{5, Keys::GLSL::FloatVector2, Keys::ShaderVariable::OutputReactive});
 		}
@@ -1322,7 +1338,9 @@ namespace EmEn::Saphir::Generator
 				/* A sprite floating over the scene writes neither depth nor G-buffer: its floor only saves blending. In full sun one hundredth of a white
 				 * smoke is brighter than a wall in the shade, and the floor drew its outline (`city` at noon, 2026-12-27). Half a code of the reactive
 				 * mask: what survives always tells the temporal anti-aliasing it is there (writesCoverage(), CoveredTagThreshold of TAA.cpp). */
-				const auto * floor = this->isFloatingOverlay() ? "0.002" : "0.01";
+				/* ⚠️ Not for a sprite which adds its light: a compressed texture gives 1 / 255 of alpha to its empty texels, whose colour is filled from
+				 * their neighbours, and at the thousands of nits of a flame they were squares around it (2026-12-27 to 28). */
+				const auto * floor = this->isFloatingOverlay() && this->getMaterialInterface()->blendingMode() == BlendingMode::Normal ? "0.002" : "0.01";
 
 				Code{*fragmentShader, Location::Output} << "if ( " << ShaderVariable::OutputFragment << ".a < " << floor << " ) discard;";
 			}
@@ -1351,6 +1369,18 @@ namespace EmEn::Saphir::Generator
 		else if ( hidesCoverage )
 		{
 			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(0.0, " << hiddenShare << ");";
+		}
+		else if ( asksHistoryClip )
+		{
+			/* Only where it changes the picture, whose unit is the pre-exposed one: the quad of a flame is black for the most part, and a history clipped
+			 * there would let everything behind it tremble. */
+			const bool dims = this->getMaterialInterface()->blendingMode() == BlendingMode::Multiply;
+			const std::string output{ShaderVariable::OutputFragment};
+			const auto change = dims ?
+				"1.0 - min(min(" + output + ".r, " + output + ".g), " + output + ".b)" :
+				"max(max(" + output + ".r, " + output + ".g), " + output + ".b)";
+
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(" << change << " > 0.002 ? " << ReactiveMaskGLSL::ClipValue << " : 0.0, 0.0);";
 		}
 		else if ( lightWritesReactive )
 		{
@@ -1497,7 +1527,8 @@ namespace EmEn::Saphir::Generator
 			}
 
 			/* The reactive mask. Red: REPLACED by a material that declares one, outside a light pass; raised (MAX) by a
-			 * DIRECTIONAL light's pass, whose shader always writes it (the sea's caustics, 0 otherwise). Green: built up by the
+			 * DIRECTIONAL light's pass, whose shader always writes it (the sea's caustics, 0 otherwise), and by a sprite which adds its light
+			 * (asksHistoryClip()). Green: built up by the
 			 * sprites blended over the scene (writesCoverage()). Masked for every other pipeline, so the attachment keeps its
 			 * clear value (0: trust the history, nothing is covered). ⚠️ Independent of
 			 * writesGeometryBuffer(): the beam masks the whole G-buffer and still writes this. */
@@ -1517,8 +1548,9 @@ namespace EmEn::Saphir::Generator
 				const bool lightWritesReactive = Graphics::renderPassIsDirectionalLightPass(m_renderPassType);
 				const bool tellsCoverage = !writesReactive && this->writesCoverage();
 				const bool hidesCoverage = this->hidesCoverage();
+				const bool asksHistoryClip = this->asksHistoryClip();
 
-				if ( lightWritesReactive )
+				if ( lightWritesReactive || asksHistoryClip )
 				{
 					reactiveState.blendEnable = VK_TRUE;
 					reactiveState.colorBlendOp = VK_BLEND_OP_MAX;
@@ -1540,7 +1572,7 @@ namespace EmEn::Saphir::Generator
 
 				reactiveState.colorWriteMask = 0;
 
-				if ( writesReactive || lightWritesReactive )
+				if ( writesReactive || lightWritesReactive || asksHistoryClip )
 				{
 					reactiveState.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
 				}

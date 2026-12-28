@@ -107,26 +107,23 @@ layout(push_constant) uniform PushConstants
 	float temporalAlpha;
 	float mediaTransmittanceEnabled;
 	float seaWindowEnabled;
+	float historyClip;
 };
 
-void main()
+/* How much of the sky a pixel of the depth buffer sees, and what stands the nearest there. */
+float
+litSky (vec2 uv, out float nearest)
 {
-	/* JITTER COMPENSATION: the depth buffer is rasterized with the TAA sub-pixel offset,
-	 * so its content belongs at (pixel - jitter) — sampling at vUV + jitterUV reads the
-	 * value belonging AT vUV, keeping the mask silhouette position phase-stable. */
-	vec2 sampleUV = vUV + vec2(jitterUVX, jitterUVY);
-
 	/* Sky pixels emit light, geometry blocks it. FRACTIONAL mask: average the binary
 	 * test over the 2x2 depth quad (one gather) instead of thresholding a single tap —
 	 * anti-aliases the half-res mask edge. (Thresholding an AVERAGED depth would be
 	 * wrong — the mean of a doorway depth and the far plane is meaningless; average the
 	 * TEST results.) ⚠️ The sky is the clear value, exactly: a threshold beside it is a distance,
 	 * and every mountain past it emits shafts. */
-	vec4 quad = textureGather(depthTex, sampleUV, 0);
+	vec4 quad = textureGather(depthTex, uv, 0);
+	nearest = emNearestDepth(emNearestDepth(quad.x, quad.y), emNearestDepth(quad.z, quad.w));
 	float isLit = dot(vec4(lessThanEqual(quad, vec4(EmFarPlaneDepth))), vec4(0.25));
 
-	/* The sky behind a cloud is worth what the cloud lets through: the clouds write no depth, so the
-	 * test above alone let the shafts shine straight through them (2026-09-24). */
 	/* THE SEA SEEN FROM UNDER IT (2026-11-23). The sea's underside is drawn and writes its depth: read alone, the
 	 * test above takes it for a wall and the shafts vanish the instant the eye goes under (owner, water-world). A
 	 * surface that lets the sky through does not block the sun: where the depth from BEFORE the translucent pass is
@@ -134,9 +131,9 @@ void main()
 	 * past the critical angle (Snell's window), the surface taken at rest. */
 	if ( seaWindowEnabled > 0.5 )
 	{
-		vec4 opaqueQuad = textureGather(opaqueDepthTex, sampleUV, 0);
+		vec4 opaqueQuad = textureGather(opaqueDepthTex, uv, 0);
 		float skyBehind = dot(vec4(lessThanEqual(opaqueQuad, vec4(EmFarPlaneDepth))), vec4(0.25));
-		float cosIncidence = max(normalize(emRelativePosition(vUV, EmFarPlaneDepth)).y, 0.0);
+		float cosIncidence = max(normalize(emRelativePosition(uv, EmFarPlaneDepth)).y, 0.0);
 		float sin2Transmitted = WATER_IOR * WATER_IOR * (1.0 - (cosIncidence * cosIncidence));
 		float through = 0.0;
 
@@ -148,10 +145,24 @@ void main()
 		isLit = max(isLit, skyBehind * through);
 	}
 
+	/* The sky behind a cloud is worth what the cloud lets through: the clouds write no depth, so the
+	 * test above alone let the shafts shine straight through them (2026-09-24). */
 	if ( mediaTransmittanceEnabled > 0.5 )
 	{
-		isLit *= texture(mediaTransmittanceTex, sampleUV).r;
+		isLit *= texture(mediaTransmittanceTex, uv).r;
 	}
+
+	return isLit;
+}
+
+void main()
+{
+	/* JITTER COMPENSATION: the depth buffer is rasterized with the TAA sub-pixel offset,
+	 * so its content belongs at (pixel - jitter) — sampling at vUV + jitterUV reads the
+	 * value belonging AT vUV, keeping the mask silhouette position phase-stable. */
+	vec2 sampleUV = vUV + vec2(jitterUVX, jitterUVY);
+	float nearest;
+	float isLit = litSky(sampleUV, nearest);
 
 	/* UNITLESS (scene-colour pre-exposure D5, 2026-10-24): the mask holds the visibility only. The light's colour,
 	 * intensity and the frame's pre-exposure are applied by the radial pass, so this EMA history never holds a
@@ -163,9 +174,36 @@ void main()
 	 * oscillates with the Halton phase, and the radial march integrates that into a
 	 * streak vibration. Stable sampling cannot fix a source that really changes
 	 * (fractional mask and jitter compensation both measured neutral); averaging over
-	 * the jitter cycle can. No reprojection: the mask is a soft, view-anchored quantity
-	 * and the streaks are blurrier still — the lag at alpha 0.2 is ~8 frames. */
-	outColor = mix(texture(previousMaskTex, vUV), current, temporalAlpha);
+	 * the jitter cycle can.
+	 * THE HISTORY FOLLOWS THE CAMERA (2026-12-28): read at the same place of the screen, the mask lagged eight frames
+	 * behind a turning camera, and the shafts with it. What blocks the light moves as its surface, the sky as a direction.
+	 * Outside the previous picture there is no history. */
+	vec4 seen = emNothingDrawn(nearest) ? vec4(normalize(emRelativePosition(sampleUV, EmFarPlaneDepth)), 0.0) : vec4(emRelativePosition(sampleUV, nearest), 1.0);
+	vec2 previousUV;
+	bool known = emPreviousUV(seen, previousUV) && all(greaterThanEqual(previousUV, vec2(0.0))) && all(lessThanEqual(previousUV, vec2(1.0)));
+	vec4 previous = texture(previousMaskTex, previousUV);
+
+	/* A camera that TRAVELS uncovers sky behind what it passes: the history there is of the thing which stood before it, and
+	 * nothing in it says so. It is kept to what the frame sees around the pixel. */
+	if ( historyClip > 0.0 )
+	{
+		vec2 texel = vec2(texelSizeX, texelSizeY);
+		float least = isLit;
+		float most = isLit;
+
+		for ( int corner = 0; corner < 4; ++corner )
+		{
+			vec2 offset = vec2((corner & 1) == 0 ? -1.0 : 1.0, (corner & 2) == 0 ? -1.0 : 1.0) * texel;
+			float ignored;
+			float lit = litSky(sampleUV + offset, ignored);
+			least = min(least, lit);
+			most = max(most, lit);
+		}
+
+		previous = mix(previous, clamp(previous, vec4(least), vec4(most)), historyClip);
+	}
+
+	outColor = known && temporalAlpha < 1.0 ? mix(previous, current, temporalAlpha) : current;
 }
 )GLSL";
 
@@ -197,6 +235,7 @@ layout(push_constant) uniform PushConstants
 	float temporalAlpha;
 	float mediaTransmittanceEnabled;
 	float seaWindowEnabled;
+	float historyClip;
 };
 
 void main()
@@ -536,6 +575,11 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		}
 		static_cast< void >(m_radialPerFrame[frameIndex]->writeCombinedImageSampler(0, m_occlusionTargets[writeIdx]));
 
+		/* The way the camera made since the previous picture: its position in that picture's view is what its translation was. Nothing under a
+		 * millimetre (a held pose which breathes), everything from a centimetre. */
+		const auto travelled = frameView.previousViewMatrix() * Math::Vector< 4, float >{camPos[0], camPos[1], camPos[2], 1.0F};
+		const auto historyClip = std::clamp((std::hypot(travelled[0], travelled[1], travelled[2]) - 0.001F) / 0.009F, 0.0F, 1.0F);
+
 		/* Build scatter push constants (shared by occlusion and radial passes). */
 		const ScatterPushConstants scatterPC{
 			.lightScreenX = screenX,
@@ -559,7 +603,8 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			/* First frame after (re)creation: the previous-mask image is uninitialised. */
 			.temporalAlpha = m_historyValid ? m_parameters.temporalAlpha : 1.0F,
 			.mediaTransmittanceEnabled = m_mediaTransmittance != nullptr ? 1.0F : 0.0F,
-			.seaWindowEnabled = seaWindow ? 1.0F : 0.0F
+			.seaWindowEnabled = seaWindow ? 1.0F : 0.0F,
+			.historyClip = historyClip
 		};
 
 		/* 4. Pass 1: Occlusion extraction + temporal EMA. */
@@ -590,17 +635,29 @@ namespace EmEn::Graphics::Effects::Atmosphere
 	}
 
 	IndirectPostProcessEffect::CombineContribution
-	VolumetricLight::combineContribution (const FrameContext & /*context*/) const noexcept
+	VolumetricLight::combineContribution (const FrameContext & context) const noexcept
 	{
 		CombineContribution contribution;
 		contribution.prefix = "vlight";
 		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "Tex", .texture = &m_radialTarget});
 
-		/* Same math as the retired VL_Composite_FS pass: pure additive blend of the
-		 * radially blurred light shafts (the lightOnScreen fade is already baked into
-		 * the radial pass output), alpha forced to 1 as the original composite did. */
+		/* What stands in front of the shafts and was laid before the temporal resolve (EffectSlot::VolumetricLight). They are asked NOW, once
+		 * recorded. One medium missing, the shafts' own texture stands in, with an extinction of zero: one variant of the shader, never one more
+		 * compiled the frame the eye goes under the sea. */
+		const auto fog = m_fog != nullptr ? m_fog->laidMedium() : LaidMedium{};
+		const auto water = m_water != nullptr ? m_water->laidMedium() : LaidMedium{};
+
+		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "FogTex", .texture = fog.thickness != nullptr ? fog.thickness : &m_radialTarget});
+		contribution.samplers.emplace_back(CombineSamplerInput{.nameSuffix = "WaterTex", .texture = water.thickness != nullptr ? water.thickness : &m_radialTarget});
+		contribution.dynamics.emplace_back(fog.extinction[0], fog.extinction[1], fog.extinction[2], context.projectionJitter.x() * 0.5F);
+		contribution.dynamics.emplace_back(water.extinction[0], water.extinction[1], water.extinction[2], context.projectionJitter.y() * 0.5F);
+
+		/* A pure addition of the shafts (the lightOnScreen fade is already in them). The media in front were rasterized with the jitter of the frame,
+		 * which nothing resolves after this point: they are read where they stand without it. */
 		contribution.code =
-			"\tem_Color.rgb += texture(vlightTex, vUV).rgb;\n"
+			"\tvec2 vlightUV = vUV + vec2(emDyn.vlightDynamics0.w, emDyn.vlightDynamics1.w);\n"
+			"\tvec3 vlightThickness = emDyn.vlightDynamics0.rgb * texture(vlightFogTex, vlightUV).a + emDyn.vlightDynamics1.rgb * texture(vlightWaterTex, vlightUV).a;\n"
+			"\tem_Color.rgb += texture(vlightTex, vUV).rgb * exp(-vlightThickness);\n"
 			"\tem_Color.a = 1.0;\n";
 
 		return contribution;

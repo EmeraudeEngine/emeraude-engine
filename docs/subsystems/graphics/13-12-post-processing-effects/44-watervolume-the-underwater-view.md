@@ -181,8 +181,9 @@ inside the 10 of the waves' own spread). **A surface that lets the sky through d
 frame whose view is not clear of a sea that declares its water (`FrameContext::seaImmersion`, part 2), the occlusion
 pass also reads the depth from BEFORE the translucent pass (the material grab pass's, binding 3) — where that one is the sky, the
 pixel is lit for what the surface transmits from below (Schlick at the transmitted angle, nothing past the critical
-angle, the surface taken at rest; the pixel's ray through the view reconstruction, binding 4). The water volume, which
-runs after, attenuates the shafts like everything else. After: +26.7 luma under the water, +62.3 above (unchanged),
+angle, the surface taken at rest; the pixel's ray through the view reconstruction, binding 4). The water volume
+attenuates the shafts like everything else: since 2026-12-28, when they moved after the temporal resolve, through the length of water it
+writes in its alpha (`laidMedium()`, § 35). After: +26.7 luma under the water, +62.3 above (unchanged),
 0 VUID.
 ⚠️ These are the AIR's shafts seen through the window — a radial blur around the sun's screen position. The beams the
 waves break, coming down from the surface, are the water volume's own (graphics doc 45 § 5).

@@ -188,6 +188,7 @@
 #include "Graphics/Effects/Shared/MarchDitherGLSL.hpp"
 #include "Graphics/Effects/Shared/MediaLayerGLSL.hpp"
 #include "Graphics/Effects/Shared/MediumVolumeGLSL.hpp"
+#include "Graphics/Effects/Shared/ReactiveMaskGLSL.hpp"
 #include "Graphics/Effects/Shared/ReflectedMediaGLSL.hpp"
 #include "Graphics/Effects/Shared/SeaCausticsGLSL.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"

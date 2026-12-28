@@ -71,7 +71,7 @@
 namespace EmEn::Graphics::ViewReconstructionGLSL
 {
 	/**
-	 * @brief The C++ twin of the GLSL block (std140: three mat4 and four vec4, column-major).
+	 * @brief The C++ twin of the GLSL block (std140: four mat4 and four vec4, column-major).
 	 */
 	struct Data
 	{
@@ -90,9 +90,12 @@ namespace EmEn::Graphics::ViewReconstructionGLSL
 		std::array< float, 4 > perspectiveScale{};
 		/** @brief P20, P21 (the off-centre terms) and P30, P31 (the orthographic offsets). */
 		std::array< float, 4 > perspectiveOffset{};
+		/** @brief The PREVIOUS picture's projection × view, without jitter, of a world offset from THIS frame's camera (offset → previous
+		 * clip); this frame's own when the history does not continue into it (FrameView::frameHistoryContinues()). */
+		std::array< float, 16 > previousClipFromRelative{};
 	};
 
-	static_assert(sizeof(Data) == 256, "The view block is three mat4 and four vec4 (std140).");
+	static_assert(sizeof(Data) == 320, "The view block is four mat4 and four vec4 (std140).");
 
 	/** @brief The form of the fast helpers a shader is compiled with. */
 	enum class ProjectionForm : uint8_t
@@ -169,7 +172,7 @@ namespace EmEn::Graphics::ViewReconstructionGLSL
 		code += std::to_string(binding);
 		code += ", std140) uniform ";
 		code += BlockType;
-		code += "\n{\n\tmat4 projection;\n\tmat4 inverseProjection;\n\tmat4 inverseRelativeViewProjection;\n\tvec4 cameraPosition;\n\tvec4 depthCoefficients;\n\tvec4 perspectiveScale;\n\tvec4 perspectiveOffset;\n} ";
+		code += "\n{\n\tmat4 projection;\n\tmat4 inverseProjection;\n\tmat4 inverseRelativeViewProjection;\n\tvec4 cameraPosition;\n\tvec4 depthCoefficients;\n\tvec4 perspectiveScale;\n\tvec4 perspectiveOffset;\n\tmat4 previousClipFromRelative;\n} ";
 		code += BlockInstance;
 		code += ";\n\n";
 
@@ -218,6 +221,17 @@ vec2 emUVFromView (vec3 viewPosition)
 float emDepthFromView (vec3 viewPosition)
 {
 	return emClipFromView(viewPosition).z;
+}
+
+/* Where a world offset from the camera stood in the PREVIOUS picture, without jitter: xyz with w = 1, or a direction with w = 0 (what stands
+ * at infinity, the sky). Nothing to read there when it stood behind the camera: false. */
+bool emPreviousUV (vec4 relativePosition, out vec2 uv)
+{
+	vec4 clip = emView.previousClipFromRelative * relativePosition;
+
+	uv = clip.xy / clip.w * 0.5 + 0.5;
+
+	return clip.w > 0.0;
 }
 
 )GLSL";

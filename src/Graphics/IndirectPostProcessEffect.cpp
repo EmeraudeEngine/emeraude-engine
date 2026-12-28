@@ -328,6 +328,22 @@ namespace EmEn::Graphics
 		}
 	}
 
+	/* ---- What a medium let through ---- */
+
+	IndirectPostProcessEffect::LaidMedium
+	IndirectPostProcessEffect::laidMedium () const noexcept
+	{
+		/* NOTE: The serial of the frame, never a flag to take back: an effect switched off, or which records nothing this frame, answers nothing. */
+		return m_laidMediumFrame == m_renderer.renderedFrameSerial() ? m_laidMedium : LaidMedium{};
+	}
+
+	void
+	IndirectPostProcessEffect::publishLaidMedium (const TextureInterface & thickness, const std::array< float, 3 > & extinction) noexcept
+	{
+		m_laidMedium = {.thickness = &thickness, .extinction = extinction};
+		m_laidMediumFrame = m_renderer.renderedFrameSerial();
+	}
+
 	/* ---- Shared descriptor set layout helpers ---- */
 
 	std::shared_ptr< DescriptorSetLayout >

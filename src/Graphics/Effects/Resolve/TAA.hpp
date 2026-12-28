@@ -179,6 +179,13 @@ namespace EmEn::Graphics::Effects::Resolve
 				m_mediaTransmittance = texture;
 			}
 
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::setMediaStandingSource() */
+			void
+			setMediaStandingSource (const Vulkan::TextureInterface * texture) noexcept override
+			{
+				m_mediaStanding = texture;
+			}
+
 			/**
 			 * @brief Sets the TAA parameters.
 			 * @param parameters The new parameters.
@@ -214,10 +221,12 @@ namespace EmEn::Graphics::Effects::Resolve
 			std::array< IntermediateRenderTarget, 2 > m_historyTargets;
 			/** @brief The debug view's output (created only when Parameters::debugView != 0): never part of the history. */
 			IntermediateRenderTarget m_debugTarget;
-			/** @brief The resolve, by variant: the large-change test on the frames FrameContext::temporalDiscontinuity marks, the media's mask while a flame burns. */
+			/** @brief The resolve, by variant: the large-change test on the frames FrameContext::temporalDiscontinuity marks, the media's motion and mask while the scene holds one. */
 			std::array< std::shared_ptr< Vulkan::GraphicsPipeline >, 4 > m_pipelines;
 			/** @brief What the volumetric media wrote this frame, or nullptr: handed every frame by PostProcessStack::syncSlotPairings(). */
 			const Vulkan::TextureInterface * m_mediaTransmittance{nullptr};
+			/** @brief Where these media stand (its alpha, in metres), or nullptr: handed with the one above. */
+			const Vulkan::TextureInterface * m_mediaStanding{nullptr};
 			std::shared_ptr< Vulkan::PipelineLayout > m_pipelineLayout;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_descriptorSets;
 			uint32_t m_historyWriteIndex{0};

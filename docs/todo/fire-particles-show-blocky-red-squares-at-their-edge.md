@@ -26,6 +26,10 @@ The owner ranked it a defect. Nothing was measured beyond the pictures: which pa
 
 ## What remains
 
+- **Two of the causes are gone (2026-12-28, graphics doc 13-12 § 06 and 57):** the thin red outlines around the flame were the flames of
+  the previous frames, kept by the temporal anti-aliasing (`game-logic fire=sprite`: 38.9 % of the flame's box past 8 / 255, now 4.5 %); the
+  large pale squares, seen on 2026-12-27 and 28 only, were the opacity floor of 0.002. What is left is the flame itself, in hard red blocks,
+  with the anti-aliasing off as well: the lead below stands, the resolve is out of it.
 - **Lead (2026-12-24, by reading, NOT measured): the source picture and its dynamic range, not a pass.** The
   testbed's `fire001` is 60 frames of 64 × 64 texels on a 16-colour palette (`file` on its frames: "4-bit
   colormap"), drawn `Add` at `EmissiveStrength` 5000 on a quad several metres high: one texel covers many pixels.

@@ -384,6 +384,14 @@ namespace EmEn::Graphics::Effects::Atmosphere
 				return m_framebuffer != nullptr ? &m_transmittanceTarget : nullptr;
 			}
 
+			/** @copydoc EmEn::Graphics::IndirectPostProcessEffect::mediaStandingTexture() */
+			[[nodiscard]]
+			const Vulkan::TextureInterface *
+			mediaStandingTexture () const noexcept override
+			{
+				return m_framebuffer != nullptr ? &m_outputTarget : nullptr;
+			}
+
 			/**
 			 * @copydoc EmEn::Graphics::IndirectPostProcessEffect::recordReflectedMedia()
 			 * @note It runs before execute(), and prepares the frame for both. The flames and the explosions only: neither the clouds nor the

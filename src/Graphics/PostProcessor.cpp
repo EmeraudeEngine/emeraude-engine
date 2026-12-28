@@ -2309,12 +2309,14 @@ namespace EmEn::Graphics
 		const auto inverseProjection = projection.inverse();
 		const auto inverseRelativeViewProjection = (projection * frameView.infinityViewMatrix()).inverse();
 		const auto & position = frameView.position();
+		const auto previousClipFromRelative = frameView.previousProjectionMatrix() * frameView.previousViewMatrix() * Base::Math::Matrix< 4, float >::translation(position);
 
 		ViewReconstructionGLSL::Data data{};
 
 		std::copy_n(projection.data(), data.projection.size(), data.projection.begin());
 		std::copy_n(inverseProjection.data(), data.inverseProjection.size(), data.inverseProjection.begin());
 		std::copy_n(inverseRelativeViewProjection.data(), data.inverseRelativeViewProjection.size(), data.inverseRelativeViewProjection.begin());
+		std::copy_n(previousClipFromRelative.data(), data.previousClipFromRelative.size(), data.previousClipFromRelative.begin());
 		/* The FAST coefficients (ViewReconstructionGLSL, owner decision 2026-11-02): a marching effect records its
 		 * Sparse variant when the projection has that layout, its Matrix variant otherwise. */
 		block.sparse = ViewReconstructionGLSL::isSparseProjection(data.projection);

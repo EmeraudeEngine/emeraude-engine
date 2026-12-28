@@ -13,7 +13,7 @@
 > **The canonical order (this IS the enum):**
 > ```
 > ContactShadows → IndirectDiffuse → Reflections → AmbientOcclusion
->   → AerialPerspective → LocalMedia → VolumetricLight → Fog → WaterVolume → Custom → TemporalAA → Stars → LightGlints
+>   → AerialPerspective → LocalMedia → Fog → WaterVolume → Custom → TemporalAA → VolumetricLight → Stars → LightGlints
 >   → [camera: DepthOfField → MotionBlur] → LensFlare → [camera: Glare → ToneMapping]
 >   → PostToneMapping
 > ```
@@ -29,13 +29,12 @@
 >   bench: frame mean luminance 85.95 → 87.71. It also had to join `isPreTranslucencySlot()`:
 >   the two halves of a cut frame are two separate walks of the table, so the enum position
 >   alone would have left it running after the indirect diffuse on every scene with glass.
-> - **`VolumetricLight` went BEFORE `Fog`.** The fog is a `mix()` toward the medium colour, i.e.
->   an extinction; the shafts are a pure add. Added after the fog they escaped the very medium
->   that scatters them. ⚠️ This buys them the transmittance of the SCENE DEPTH, which is an upper
->   bound on the true one (a shaft scattered close to the camera is now over-attenuated). Feeding
->   the transmittance into the shaft march is still the correct fix and stays **OPEN**.
-> - **`LocalMedia` stays before both, but a fog lays it** (2026-12-27). The shafts need the media before
->   them, the fog needs their distance: the media are written apart and the occupant of `Fog` puts them
+> - **`VolumetricLight` went BEFORE `Fog`**, to be attenuated by it, and **since 2026-12-28 it stands AFTER
+>   `TemporalAA`** (owner decision): a shaft hangs in the air, the resolve moved it with the surface behind, and
+>   a turning camera drew trails over the whole sky (§ 06, *The light shafts come after the resolve*). The fog and
+>   the water still attenuate it: they say what they let through (`IndirectPostProcessEffect::laidMedium()`, § 35).
+> - **`LocalMedia` stays before both, but a fog lays it** (2026-12-27). The shafts need what the media let
+>   through, the fog needs their distance: the media are written apart and the occupant of `Fog` puts them
 >   where they stand (doc [54](../54-the-media-in-the-fog.md)).
 > - **`LensFlare` LEFT the scene phase** for between `MotionBlur` and `Glare`. A flare is formed
 >   in the optics and locked to the SCREEN, not to the world: sitting before `TemporalAA` it was

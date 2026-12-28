@@ -38,6 +38,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Effects/Shared/ReactiveMaskGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewReconstructionGLSL.hpp"
 #include "Graphics/FrameView.hpp"
 #include "Graphics/Renderer.hpp"
@@ -101,11 +102,13 @@ namespace
 
 	static_assert(sizeof(TAAPushConstants) == 52, "TAAPushConstants must be 52 bytes.");
 
-	/** @brief The volumetric media's binding: G = how far their light asks this pass to forget its history. */
+	/** @brief The volumetric media's bindings: what they let through and how far their light asks this pass to forget its history, then
+	 * where they stand. */
 	constexpr uint32_t MediaBinding{5};
-	/** @brief The view reconstruction's binding (after the six samplers: getInputLayout(6, 1)). The history carries
+	constexpr uint32_t MediaStandingBinding{6};
+	/** @brief The view reconstruction's binding (after the seven samplers: getInputLayout(7, 1)). The history carries
 	 * the LINEAR depth of its surface in alpha, read through it. */
-	constexpr uint32_t ViewBinding{6};
+	constexpr uint32_t ViewBinding{7};
 
 	/* ---- GLSL Shader Sources ----
 	 *
@@ -150,7 +153,10 @@ layout(set = 0, binding = 2) uniform sampler2D velocityTex;
 layout(set = 0, binding = 3) uniform sampler2D historyTex;
 layout(set = 0, binding = 4) uniform sampler2D reactiveTex;
 #ifdef EMEN_TAA_MEDIA
+/* The volumetric media (VolumetricMedia): R = what they let through, G = how far they ask this pass to forget; A of the other = where they
+ * stand, in metres along the ray. */
 layout(set = 0, binding = 5) uniform sampler2D mediaTex;
+layout(set = 0, binding = 6) uniform sampler2D mediaStandingTex;
 #endif
 )GLSL";
 
@@ -183,6 +189,16 @@ const float LargeChangeWeights[3] = float[3](2.0, 1.0, 2.0);
  * SceneRendering for such a sprite). ⚠️ 4 codes until 2026-12-27: in full sun what lies under them is brighter than a wall in the shade, and
  * the history kept it: one pale contour line per frame around a smoke which moves (`city` at noon). */
 const float CoveredTagThreshold = 0.002;
+#ifdef EMEN_TAA_MEDIA
+/* The opacity from which a medium owns its pixel: its motion is then the one the history is read with. */
+const float MediaOwnsPixel = 0.5;
+/* The least opacity which shows: half a code of 255, as for a smoke of sprites (CoveredTagThreshold). */
+const float MediaVeilFloor = 0.002;
+/* How far a medium slides over what stands behind it, in pixels from a frame to the next, for the history to be clipped: over the twenty
+ * frames of the accumulation, the first draws a trail of half a pixel, the second one of two. */
+const float MediaSlideStart = 0.025;
+const float MediaSlideFull = 0.1;
+#endif
 
 /* The distance along the view axis, through the frame's inverse projection (ViewReconstructionGLSL). It does not depend
  * on the screen position (perspective and orthographic alike, the jitter only shifts X and Y), so a neighbour's depth is
@@ -353,6 +369,9 @@ void main()
 #ifdef EMEN_TAA_MEDIA
 	/* What the volumetric flames ask, drawn after the scene pass, over the same footprint. */
 	float media = 0.0;
+	/* The most they hide over it, and where: the end of a cloud is a dither, one pixel holds some of it and the next one none. */
+	float mediaVeil = 0.0;
+	vec2 mediaOffset = vec2(0.0);
 #endif
 
 	for (int y = -1; y <= 1; y++)
@@ -367,7 +386,14 @@ void main()
 			}
 
 #ifdef EMEN_TAA_MEDIA
-			media = max(media, texture(mediaTex, vUV + vec2(x, y) * texel).g);
+			vec2 medium = texture(mediaTex, vUV + vec2(x, y) * texel).rg;
+			media = max(media, medium.g);
+
+			if ( 1.0 - medium.r > mediaVeil )
+			{
+				mediaVeil = 1.0 - medium.r;
+				mediaOffset = vec2(x, y) * texel;
+			}
 #endif
 
 			vec3 tap = texture(sceneTex, vUV + vec2(x, y) * texel).rgb;
@@ -440,7 +466,36 @@ void main()
 	 * applied to gl_Position by a per-draw push constant). NDC delta -> UV delta.
 	 * Sampled at TEXEL CENTERS: bilinear filtering across a depth or velocity
 	 * discontinuity invents values that exist on neither surface. */
-	vec2 velocity = texture(velocityTex, vUV + closestOffset).rg;
+	vec2 surfaceVelocity = texture(velocityTex, vUV + closestOffset).rg;
+	vec2 velocity = surfaceVelocity;
+#ifdef EMEN_TAA_MEDIA
+	/* THE MEDIA MOVE AS WHAT STANDS WHERE THEY ARE, not as the surface behind them (2026-12-28): a cloud writes neither depth nor velocity, so its
+	 * history was read with the motion of the sky, and a walk under it drew a trail on its whole outline (`forest`). The march knows where they
+	 * stand: their point is projected into the previous picture. Under a rotation alone nothing changes, whatever the distance.
+	 * ⚠️ The medium of the whole 3x3, not of this pixel alone: the history of a pixel it has just left is clipped to a box which still holds its
+	 * last dithered pixels, and must be clipped again the next frame. Read here alone, a grid of dots followed every cloud. */
+	float mediaSlide = 0.0;
+
+	if ( mediaVeil > MediaVeilFloor )
+	{
+		vec2 mediaUV = vUV + mediaOffset;
+		vec3 mediaPosition = normalize(emRelativePosition(mediaUV, EmFarPlaneDepth)) * texture(mediaStandingTex, mediaUV).a;
+		vec2 mediaPreviousUV;
+
+		if ( emPreviousUV(vec4(mediaPosition, 1.0), mediaPreviousUV) )
+		{
+			/* The point seen at a pixel stands at its uv - jitter without the jitter; the previous position holds none. */
+			vec2 mediaVelocity = (mediaUV - vec2(jitterUVX, jitterUVY) - mediaPreviousUV) * 2.0;
+
+			mediaSlide = smoothstep(MediaSlideStart, MediaSlideFull, length((mediaVelocity - surfaceVelocity) * 0.5 / texel));
+
+			if ( mediaVeil >= MediaOwnsPixel )
+			{
+				velocity = mediaVelocity;
+			}
+		}
+	}
+#endif
 	vec2 prevUV = vUV - velocity * 0.5;
 	/* The reprojection distance in PIXELS: 0 on a parked camera (measured exactly 0, sky included). */
 	float motionPixels = length(velocity * 0.5 / texel);
@@ -514,7 +569,7 @@ void main()
 	 * rejected (clipped) like a disocclusion. A still scene never marks anything, so the 2026-09-23 depth rule — no
 	 * colour clip on unchanged geometry — is untouched by construction. */
 	vec2 ownVelocity = texture(velocityTex, vUV).rg;
-	float dilationPixels = length((velocity - ownVelocity) * 0.5 / texel);
+	float dilationPixels = length((surfaceVelocity - ownVelocity) * 0.5 / texel);
 	bool foreignMotion = dilationPixels > 0.5;
 	bool edge = farthestLinear > nearestLinear * 1.05;
 	bool objectLeft = historyMarked && !edge;
@@ -525,7 +580,7 @@ void main()
 	 * motion marker, even on a depth edge. Averaged instead, twelve re-strikes a second converged to a straight white
 	 * line between the arc's fixed ends; with the motion marker alone, the line survived exactly on the HORIZON, the
 	 * edge band the marker keeps (measured 2026-09-28, `beams`). */
-	bool reactiveOut = reactive > 0.5;
+	bool reactiveOut = reactive > EmReactiveTagged;
 	/* A smoke tags its history too, however thin: once it has moved on, nothing else tells that the history still holds it. The
 	 * pixels whose depth rejects the history anyway (the edges) showed the present image, drawn as lines through a smoke already
 	 * gone (`city`, 2026-12-27). */
@@ -533,6 +588,9 @@ void main()
 #ifdef EMEN_TAA_MEDIA
 	/* A flame tags its history too: where it was is known the next frame, whatever stands behind it. */
 	reactiveOut = reactiveOut || media > 0.5;
+	/* And what slides over the picture: one history cannot follow the medium AND what is seen through it, and where the medium has just been
+	 * only this tag tells the next frame. */
+	reactiveOut = reactiveOut || mediaSlide > 0.0;
 #endif
 	bool rejected = !sameSurface || objectLeft || historyReactive;
 	bool markOut = foreignMotion || (historyMarked && edge);
@@ -587,8 +645,12 @@ void main()
 	/* A FLAME IS CLIPPED, NEVER REPLACED: it is smooth, so the variance box of its 3x3 holds its present light and nothing of
 	 * the past, while an edge seen through it has a wide box and keeps its accumulation. Replaced as a beam is, every edge
 	 * behind a flame trembled with the jitter (up to 136 / 255 on a parked camera). */
-	rejection = max(rejection, clamp(media, 0.0, 1.0));
+	rejection = max(rejection, max(clamp(media, 0.0, 1.0), mediaSlide));
 #endif
+
+	/* So is what ADDS its light with no depth (a flame, a spark drawn as a sprite), which asks for it in the reactive mask. */
+	bool clipAsked = reactive > EmReactiveTagged && reactive < EmReactiveReplaced;
+	rejection = clipAsked ? 1.0 : rejection;
 
 	if (rejection > 0.0)
 	{
@@ -604,7 +666,7 @@ void main()
 	 * removes it: the box holds nothing of it, unless a beam stands in the 3x3 now — `reactive` is then its own, read over that same
 	 * 3x3, and replaces the history. ⚠️ Read at the centre only, it let the old light of a sweeping laser survive beside its new
 	 * position: a fan of red streaks (measured 2026-09-29 on `beams`, macOS and Linux, ScreenSpace lane). */
-	blendAlpha = mix(blendAlpha, 1.0, clamp(reactive, 0.0, 1.0));
+	blendAlpha = clipAsked ? blendAlpha : mix(blendAlpha, 1.0, clamp(reactive, 0.0, 1.0));
 
 	vec3 result;
 
@@ -723,8 +785,8 @@ namespace EmEn::Graphics::Effects::Resolve
 		const auto vertexModule = this->getFullscreenVertexShader();
 
 		/* The variants, a test compiled in only where it serves (owner decision 2026-11-03, graphics doc 13-12 § 43): the
-		 * large-change test on the frames FrameContext::temporalDiscontinuity marks, the media's mask while a flame burns. */
-		const std::string resolveBody = std::string{TAAResolveHeader} + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + TAAResolveFragmentShader;
+		 * large-change test on the frames FrameContext::temporalDiscontinuity marks, the media's motion and mask while the scene holds one. */
+		const std::string resolveBody = std::string{TAAResolveHeader} + ReactiveMaskGLSL::BandsGLSL + ViewReconstructionGLSL::sourceGLSL(0, ViewBinding) + TAAResolveFragmentShader;
 
 		if ( vertexModule == nullptr )
 		{
@@ -733,8 +795,8 @@ namespace EmEn::Graphics::Effects::Resolve
 			return false;
 		}
 
-		/* Descriptor set layout: scene color + depth + velocity + history + reactive mask + media samplers, the view reconstruction. */
-		auto descriptorSetLayout = this->getInputLayout(6, 1);
+		/* Descriptor set layout: scene color + depth + velocity + history + reactive mask + the two of the media, the view reconstruction. */
+		auto descriptorSetLayout = this->getInputLayout(7, 1);
 
 		if ( descriptorSetLayout == nullptr )
 		{
@@ -878,11 +940,13 @@ namespace EmEn::Graphics::Effects::Resolve
 		 * is statically used, so it must always hold a valid image. */
 		static_cast< void >(m_descriptorSets[frameIndex]->writeCombinedImageSampler(4, context.reactive != nullptr ? *context.reactive : inputColor));
 
-		/* The producer writes its target on every frame the scene holds a medium (PostProcessStack::syncSlotPairings()); only
-		 * a flame asks for something in it. Without one, the same stand-in, which the variant recorded does not read. */
-		const bool withMedia = m_mediaTransmittance != nullptr && context.clouds != nullptr && context.clouds->combustionCount() > 0;
+		/* The producer writes its targets on every frame the scene holds a medium (PostProcessStack::syncSlotPairings()). Without one, the same
+		 * stand-in, which the variant recorded does not read. */
+		const bool withMedia = m_mediaTransmittance != nullptr && m_mediaStanding != nullptr && context.clouds != nullptr && !context.clouds->empty();
+		const bool withCombustion = withMedia && context.clouds->combustionCount() > 0;
 
 		static_cast< void >(m_descriptorSets[frameIndex]->writeCombinedImageSampler(MediaBinding, withMedia ? *m_mediaTransmittance : inputColor));
+		static_cast< void >(m_descriptorSets[frameIndex]->writeCombinedImageSampler(MediaStandingBinding, withMedia ? *m_mediaStanding : inputColor));
 		static_cast< void >(m_descriptorSets[frameIndex]->writeUniformBufferObject(ViewBinding, *context.view));
 
 		/* A view that is not the previous frame's (a camera cut, another scene): the history is another picture. */
@@ -919,7 +983,7 @@ namespace EmEn::Graphics::Effects::Resolve
 			.debugView = 0.0F,
 			.reactiveEnabled = context.reactive != nullptr ? 1.0F : 0.0F,
 			.historyRescale = historyRescale,
-			.largeChangeThreshold = m_parameters.largeChangeThreshold * (withMedia ? MediaLargeChangeShare : 1.0F)
+			.largeChangeThreshold = m_parameters.largeChangeThreshold * (withCombustion ? MediaLargeChangeShare : 1.0F)
 		};
 
 		IndirectPostProcessEffect::recordFullscreenPass(

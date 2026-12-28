@@ -15,7 +15,7 @@ Owner decision, 2026-12-27: **the fog puts the smoke where it stands** ("La brum
 | Every frame, the layer of the frame before is taken back, and the effect which draws the media receives the effect which holds the `Fog` slot | `PostProcessStack::syncSlotPairings()`, `setMediaLayer({})`, `setMediaLayerConsumer()` |
 | It asks that fog whether it lays media THIS frame | `IndirectPostProcessEffect::laysMedia()`, asked by `VolumetricMedia::prepareFrame()` |
 | Yes: the media are written APART, in the images the pass already has. The light and, in the alpha, how far they stand; what goes through them, in the transmittance target. The chain colour goes on without them | `mediaOutput()` in `VolumetricMedia.cpp`, `MediaLayer` |
-| The light shafts add to the scene behind; they read the transmittance of the media as before | `VolumetricLight` |
+| The light shafts, added after the temporal resolve, are attenuated by what the fog and the media it laid let through (doc 13-12 § 35); their mask reads the transmittance of the media as before | `VolumetricLight` |
 | The fog lays them: the air in front, the media, the air behind | `emLayMedia()` (`Effects/Shared/MediaLayerGLSL.hpp`), in `VolumetricScattering` and `AtmosphericFog` |
 | No (no fog, a slot switched off, a scene without sun): the media are laid on the scene at once, as before | `VolumetricMedia::execute()` |
 

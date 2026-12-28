@@ -1255,13 +1255,22 @@ namespace EmEn::Graphics
 			const auto producer = this->enabledEffect(EffectSlot::LocalMedia);
 			const bool producing = clouds != nullptr && !clouds->empty() && producer != nullptr && producer->isReady();
 			const auto * transmittance = producing ? producer->mediaTransmittanceTexture() : nullptr;
+			const auto * standing = producing ? producer->mediaStandingTexture() : nullptr;
 
 			for ( const auto slot : {EffectSlot::VolumetricLight, EffectSlot::TemporalAA, EffectSlot::Stars, EffectSlot::LensFlare} )
 			{
 				if ( const auto consumer = this->enabledEffect(slot); consumer != nullptr && consumer->consumesMediaTransmittance() )
 				{
 					consumer->setMediaTransmittanceSource(consumer->isCreated() ? transmittance : nullptr);
+					consumer->setMediaStandingSource(consumer->isCreated() ? standing : nullptr);
 				}
+			}
+
+			/* ---- What the fog and the water let through ----
+			 * Both run before the shafts, which are added after the temporal resolve and asked nothing until then. */
+			if ( const auto shafts = this->enabledEffect(EffectSlot::VolumetricLight); shafts != nullptr )
+			{
+				shafts->setLaidMediaSources({.fog = this->enabledEffect(EffectSlot::Fog).get(), .water = this->enabledEffect(EffectSlot::WaterVolume).get()});
 			}
 
 			/* ---- What burns, in the reflections ----
