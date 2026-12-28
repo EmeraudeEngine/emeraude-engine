@@ -4,8 +4,8 @@
 > the values — is doc [05](05-5-material-ubo-system.md) § *Per-frame regions and the properties lock*. This document is
 > the CLASS which carries it: what a material inherits, what it answers, how one is written.
 > Done on 2026-12-28, in two lots (the level, then `Interface` reduced to what is called through it), each verified on
-> the three OS; its item is closed. What follows is the common level of DESCRIPTION of a surface, item
-> `multi-layer-splat-material`.
+> the three OS; its item is closed. The common level of DESCRIPTION of a surface follows, item
+> `multi-layer-splat-material`: its first lot, `Material::AbstractSurface`, is § The surface level.
 
 ## Why
 
@@ -208,14 +208,72 @@ search by name in what that build never parses. 46 members were used through the
 | `UBOIndex()`, `UBOAlignment()`, `UBOOffset()` | removed: no caller for a material (the calls with those names are the lights') |
 | `usingNormals()`, `usingTangentSpace()`, the flag `UseNormalVectors` | removed: no caller, and nobody raised the flag |
 
-A material written directly on `Interface` answers 17 pure virtuals instead of 25. Kept on purpose:
+A material written directly on `Interface` answers 17 pure virtuals instead of 25. The eight accessors which described a surface left it
+later the same day (§ The surface level). Kept on purpose:
 
 - `create()` and `onBeforeCreation()`: `Interface::onDependenciesLoaded()` calls them at the end of the load;
 - `enableBlending()`: `Interface::enableBlendingFromJson()` calls it;
-- the eight accessors which describe the surface (`usingTexture()`, the six of the texture coordinates,
-  `usingVertexColors()`): only `Graphics/Material/` reads them, and they wait for the common level of description the
-  layered material needs (owner, 2026-12-28; item `multi-layer-splat-material`);
 - the flag `UseTangentSpace`, though no accessor names it any more: the trap below.
+
+## The surface level: `Material::AbstractSurface` (2026-12-28)
+
+Owner, 2026-12-28 ("S1 : niveau surface + classe de définition", names "Material::AbstractSurface" and
+"Material::SurfaceDefinition"): one thin family level between `Material::Abstract` and the materials which describe a
+surface, and a class of pure data beside it for what a surface is made of (the second lot, not written yet).
+
+```
+Material::Interface            what the renderer asks of a material
+└── Material::Abstract         how a material sits in the video memory
+    ├── BeamResource, PathResource, SkyAtmosphereResource
+    └── Material::AbstractSurface      what a surface needs of the vertex stage
+        ├── StandardResource
+        ├── ShaderResource
+        └── (the layered material, to come)
+```
+
+- **The needs of the vertex stage**: six answers, none virtual, read from the resource flag word: `usingTexture()`,
+  `usingPrimaryTextureCoordinates()`, `computesPrimaryTextureCoordinates()`, `primaryTextureCoordinatesUses3D()`,
+  `usingSecondaryTextureCoordinates()`, `usingVertexColors()`. They left
+  `Interface`, where nothing called them through the interface (owner: "Six, les deux morts supprimés").
+- **The flags stay bits of the flag word** (owner: "Restent des bits du mot de drapeaux"): the program keys read that
+  word, so no key and no cached pipeline changes with the level.
+- **Removed, dead**: `computesSecondaryTextureCoordinates()` and `secondaryTextureCoordinatesUses3D()` with their flags
+  `ComputeSecondaryTextureCoordinates` (bit 6) and `SecondaryTextureCoordinatesUses3D` (bit 7), which nothing raised;
+  the two bits are free. `checkSecondaryTextureCoordinates()` lost the branches they guarded (coordinates computed
+  from the position, 3D coordinates of the geometry) and the generator parameter only those branches used: secondary
+  coordinates are always the geometry's own 2D ones.
+- **A need means "requires"** (owner: "Exige maintenant, intersection préparée"): a geometry without the attribute
+  refuses the program, as before. "Can use, the geometry decides" is the open item
+  `vertex-attribute-presence-belongs-to-geometry`; the two checks are the one place where it will be written.
+- **The physical material and the blending mode** (owner: "Mat. physique + mélange + découpe"): the standard and the
+  file materials each held a `Physics::PhysicalMaterial` and a `BlendingMode` with the same answers. The level holds
+  them, private, and answers `physicalMaterial()` (both forms) and `blendingMode()` for `Interface`, final. A material
+  calls `declareBlending(mode)` when ITS rule allows it — the standard material from `enableBlending()` before its
+  creation, the file material from the key `BlendingMode` of its definition (its `enableBlending()` still refuses
+  with a warning) — and `resetSurface()` when it gives its state back. `enableBlending()` stays each material's: the
+  two rules differ.
+- **The cutout threshold did not move**: the two classes share only the JSON key (`JKAlphaThreshold`,
+  `Material/Helpers.hpp`, already common). The standard material keeps the threshold in a word of its block, the file
+  material as a declared parameter of its list, each with its own refusals: there is no common state to hold.
+- **The two checks take the level**: `checkPrimaryTextureCoordinates()` and `checkSecondaryTextureCoordinates()`
+  (`Material/Helpers.hpp`) take a `const AbstractSurface &`.
+- **Writing a surface material**: inherit `AbstractSurface` instead of `Abstract`; everything of § Writing a material
+  on the level holds unchanged.
+- Unreal Engine 5 and Unity have no class at this place: in both, the vertex inputs a material needs are found by
+  compiling its graph (the material's "used with" flags and the interpolators of the generated shader in UE5, the
+  shader's declared attributes in Unity). Ours is a declared answer per material, read by the generator: equal in what
+  the runtime draws, simpler to prove, less automatic for a material written as a file (its requirements are declared
+  in the file).
+
+- **Proof** (2026-12-28, RTX 3070 Ti, Release, run `2026-12-28-rtx-3070-ti-material-surface-level`): the method of
+  § Proof, in two steps (the move of the answers, then the physical material and the blending mode), each against the
+  binary of before: 24 launches, 0 `VUID-`, 0 `[Error]`; file materials, a glTF with two sets of coordinates, one with
+  vertex colours, one blended, `relief`, `labyrinth` (3D primary coordinates): every picture finds its twin as close
+  as two launches of one binary are, but one of 32 in the flickering `labyrinth` (inside the flicker's own spread).
+  Not settled: the blended smoke sprites (equal means, more pixels beyond 16 levels on two cross pairs than on the
+  two same-binary pairs; two pairs are too few). The two-set and vertex-colour glTF are mostly hidden by the scene:
+  proven by their programs drawn without an error more than by the picture. Gate `commit`: OK. Not run: macOS,
+  Windows, AMD.
 
 ## Proof
 

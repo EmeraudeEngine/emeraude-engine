@@ -55,7 +55,7 @@ namespace EmEn
 	{
 		namespace Material
 		{
-			class Interface;
+			class AbstractSurface;
 		}
 
 		namespace Geometry
@@ -122,18 +122,18 @@ namespace EmEn::Graphics::Material
 	 * @return bool
 	 */
 	[[nodiscard]]
-	EMEN_API bool checkPrimaryTextureCoordinates (Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, const Interface & material, const Geometry::Interface & geometry) noexcept;
+	EMEN_API bool checkPrimaryTextureCoordinates (Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, const AbstractSurface & material, const Geometry::Interface & geometry) noexcept;
 
 	/**
 	 * @brief Checks secondary texture coordinates linkage between the material and the geometry.
-	 * @param generator A reference to the shader manager.
+	 * @note They are the geometry's own 2D ones: no material computes them nor reads 3D ones.
 	 * @param vertexShader A reference to the vertex shader.
 	 * @param material A reference to the material.
 	 * @param geometry A reference to the geometry.
 	 * @return bool
 	 */
 	[[nodiscard]]
-	EMEN_API bool checkSecondaryTextureCoordinates (Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, const Interface & material, const Geometry::Interface & geometry) noexcept;
+	EMEN_API bool checkSecondaryTextureCoordinates (Saphir::AbstractVertexStage & vertexShader, const AbstractSurface & material, const Geometry::Interface & geometry) noexcept;
 
 	/**
 	 * @brief Parses the base of a component structure from JSON data.

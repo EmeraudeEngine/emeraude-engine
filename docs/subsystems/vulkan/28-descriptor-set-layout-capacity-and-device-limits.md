@@ -150,8 +150,21 @@ each texture brings its own (Known gaps, first line).
   a combine or a denoise pass), tests it since this change and gives no layout rather than a shorter one.
 - **Only the materials ask `exceededDeviceLimit()` for a set alone**: every other layout is judged with the sets of
   its pipeline, not before.
-- The refusal of a pipeline layout was produced by a probe only (the limits of the V3D 7.1 forced for one build);
-  the Apple M6, where it is real, has not run this head yet.
+- The refusal of a pipeline layout is real on the Apple M6 (`develop@4a29cf5e`, 2026-12-28): 16 textures refused by
+  the directional light pass with the lines above, 0 `VUID-`; 13 to 15 drawn; no pipeline of the engine refused in
+  `light-and-shadow-debug`, `relief`, `sky-lab`. The other demos were not launched there.
+- **Margins read by the independent review of `4a29cf5e`** (three readers, no defect found; 487 239 tokens):
+  - the combine pass of the screen-space lane can reach 15 samplers in one group, one under the 16 of the Apple M6,
+    and nothing splits a group by its sampler count: one more overlay input would drop the whole group there;
+  - `OtherSetsSamplerHeadroom` (32) was sized for samplers, and the sum also counts buffers and storage images
+    against `maxPerStageUpdateAfterBindResources`: on a device whose update-after-bind budget sets the size of the
+    bindless table (under 4 960), the fullest scene pipeline (about 31 descriptors) fits by one;
+  - the update-after-bind family compares with the update-after-bind limit alone; a reader reports that the
+    valid-usage text allows the larger of the two limits (not re-read here): stricter on a device which reports an
+    update-after-bind limit under its regular one, never looser;
+  - `maxPerStageResources` is judged for every stage a binding names, a compute stage included in a graphics
+    pipeline layout (the bindless set names fragment and compute): never larger than the fragment sum today;
+  - the ocean simulation declares 7 storage images for the compute stage: no device read gives that limit.
 - A binding no stage reads is counted for the whole-layout limits (the limit's text says "included in a pipeline
   layout", the valid-usage text "accessible across all shader stages"); no layout of the engine declares one.
 

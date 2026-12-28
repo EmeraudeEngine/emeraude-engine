@@ -49,7 +49,7 @@
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/OceanSurface.hpp"
-#include "Graphics/Material/Abstract.hpp"
+#include "Graphics/Material/AbstractSurface.hpp"
 #include "Graphics/Material/Component/Texture.hpp"
 #include "Graphics/Material/GPURTMaterialData.hpp"
 #include "Graphics/Material/Interface.hpp"
@@ -58,8 +58,10 @@
 #include "Graphics/TextureResource/Abstract.hpp"
 #include "Graphics/TextureResource/StoreTexture.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
+#include "Graphics/Types.hpp"
 #include "Helpers.hpp"
 #include "Mutex.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "Resources/Container.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Code.hpp"
@@ -192,7 +194,7 @@ namespace EmEn::Graphics::Material
 	}
 
 	ShaderResource::ShaderResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept
-		: Abstract{serviceProvider, name, resourceFlags}
+		: AbstractSurface{serviceProvider, name, resourceFlags}
 	{
 
 	}
@@ -419,7 +421,7 @@ namespace EmEn::Graphics::Material
 		}
 
 		/* A refused object is reported and leaves the defaults: the material still draws. */
-		static_cast< void >(m_physicalMaterial.load(data));
+		static_cast< void >(this->physicalMaterial().load(data));
 
 		auto * sources = this->serviceProvider().container< ShaderSourceResource >();
 
@@ -536,7 +538,7 @@ namespace EmEn::Graphics::Material
 			m_requirements |= static_cast< uint16_t >(requirementIt->second);
 		}
 
-		/* NOTE: The coordinates are only looked at with TextureEnabled (Interface::usingPrimaryTextureCoordinates()). */
+		/* NOTE: The coordinates are only looked at with TextureEnabled (AbstractSurface::usingPrimaryTextureCoordinates()). */
 		if ( this->needs(Requirement::UV) || this->needs(Requirement::UV1) )
 		{
 			this->enableFlag(TextureEnabled);
@@ -787,8 +789,7 @@ namespace EmEn::Graphics::Material
 		}
 
 		/* The translucent render lists, back to front, lit forward; out of the deferred lights (deferredLightingEligible()). */
-		m_blendingMode = modeIt->second;
-		this->enableFlag(BlendingEnabled);
+		this->declareBlending(modeIt->second);
 
 		if ( this->castsNoShadow() )
 		{
@@ -1345,7 +1346,7 @@ namespace EmEn::Graphics::Material
 			identity += this->displaceDeclarationsGLSL(0, m_displaceContent.get());
 		}
 
-		m_codegenIdentity = std::hash< std::string >{}(identity + (this->isDrawnAsError() ? "error" : "") + to_cstring(m_blendingMode));
+		m_codegenIdentity = std::hash< std::string >{}(identity + (this->isDrawnAsError() ? "error" : "") + to_cstring(this->blendingMode()));
 	}
 
 	void
@@ -1486,7 +1487,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		};
 
-		if ( !checkPrimaryTextureCoordinates(generator, vertexShader, *this, *geometry) || !checkSecondaryTextureCoordinates(generator, vertexShader, *this, *geometry) )
+		if ( !checkPrimaryTextureCoordinates(generator, vertexShader, *this, *geometry) || !checkSecondaryTextureCoordinates(vertexShader, *this, *geometry) )
 		{
 			return false;
 		}

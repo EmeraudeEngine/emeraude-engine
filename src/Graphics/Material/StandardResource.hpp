@@ -48,7 +48,7 @@
 #include "volk.h"
 
 /* Local inclusions for inheritances. */
-#include "Abstract.hpp"
+#include "AbstractSurface.hpp"
 #include "Component/Interface.hpp"
 
 /* Local inclusions for usages. */
@@ -58,7 +58,6 @@
 #include "Interface.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
-#include "Physics/PhysicalMaterial.hpp"
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Resources/ResourceTrait.hpp"
@@ -142,7 +141,7 @@ namespace EmEn::Graphics::Material
 
 	/**
 	 * @brief PBR (Physically Based Rendering) material resource using the Metallic-Roughness workflow.
-	 * @extends EmEn::Graphics::Material::Abstract This is a material: the contract, and how it sits in the video memory.
+	 * @extends EmEn::Graphics::Material::AbstractSurface This is the material of a surface: the contract, how it sits in the video memory, what it needs of the vertex stage.
 	 *
 	 * This material implements the standard PBR metallic-roughness workflow with:
 	 * - Albedo (base color)
@@ -151,7 +150,7 @@ namespace EmEn::Graphics::Material
 	 * - Normal mapping (optional)
 	 * - Reflection/IBL via cubemap (optional)
 	 */
-	class EMEN_LEAN_API StandardResource final : public Abstract
+	class EMEN_LEAN_API StandardResource final : public AbstractSurface
 	{
 		friend class Resources::Container< StandardResource >;
 
@@ -238,7 +237,7 @@ namespace EmEn::Graphics::Material
 			 * @param resourceFlags The resource flag bits. Default none. (Unused yet)
 			 */
 			StandardResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags = 0) noexcept
-				: Abstract{serviceProvider, name, resourceFlags}
+				: AbstractSurface{serviceProvider, name, resourceFlags}
 			{
 
 			}
@@ -445,14 +444,6 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::LightGenerator & lightGenerator, Saphir::FragmentShader & fragmentShader) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() const */
-			[[nodiscard]]
-			const Physics::PhysicalMaterial & physicalMaterial () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() */
-			[[nodiscard]]
-			Physics::PhysicalMaterial & physicalMaterial () noexcept override;
-
 			/** @copydoc EmEn::Graphics::Material::Interface::frameCount() */
 			[[nodiscard]]
 			uint32_t frameCount () const noexcept override;
@@ -467,10 +458,6 @@ namespace EmEn::Graphics::Material
 
 			/** @copydoc EmEn::Graphics::Material::Interface::enableBlending() */
 			void enableBlending (BlendingMode mode) noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::blendingMode() */
-			[[nodiscard]]
-			BlendingMode blendingMode () const noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::fragmentColor() */
 			[[nodiscard]]
@@ -2475,7 +2462,6 @@ namespace EmEn::Graphics::Material
 			/** @brief At most one texture binding per component type (m_components holds one component per type). */
 			static constexpr size_t MaxTextureBindings{static_cast< size_t >(ComponentType::SheenRoughness) + 1};
 
-			Physics::PhysicalMaterial m_physicalMaterial;
 			/* NOTE: A std::map, walked in ComponentType order on every OS (owner decision 2026-12-20). An unordered_map's walk
 			 * followed std::hash< ComponentType >: the identity in libstdc++ and libc++, FNV-1a over the bytes in MSVC's
 			 * STL. It decided which map kept its UVW transform past UVWTransformSlots, which animated map frameCount()
@@ -2484,7 +2470,6 @@ namespace EmEn::Graphics::Material
 			/** @brief The components declared by their source, in the JSON definition format, until the load finishes (L5). */
 			Json::Value m_declaredSources{Json::objectValue};
 			Base::StaticVector< TextureBinding, MaxTextureBindings > m_textureBindings;
-			BlendingMode m_blendingMode{BlendingMode::None};
 			/**
 			 * @brief Returns the neutral material properties.
 			 * @note ⚠️ ONE definition, deliberately. The member initialiser and the release (destroy() then,

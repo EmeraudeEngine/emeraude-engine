@@ -43,14 +43,12 @@
 #include "volk.h"
 
 /* Local inclusions for inheritances. */
-#include "Abstract.hpp"
+#include "AbstractSurface.hpp"
 
 /* Local inclusions for usages. */
 #include "Graphics/ShaderParameter.hpp"
-#include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Interface.hpp"
-#include "Physics/PhysicalMaterial.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
 #include "Saphir/ShaderSource.hpp"
@@ -130,9 +128,9 @@ namespace EmEn::Graphics::Material
 	 * @note The GLSL files can be edited while the material is drawn (ShaderReloader). A file that does not compile at
 	 * the load gives a magenta material.
 	 * @see docs/subsystems/graphics (materials written in a file)
-	 * @extends EmEn::Graphics::Material::Abstract The material contract, and how a material sits in the video memory.
+	 * @extends EmEn::Graphics::Material::AbstractSurface The material of a surface: the contract, how it sits in the video memory, what it needs of the vertex stage.
 	 */
-	class EMEN_LEAN_API ShaderResource final : public Abstract
+	class EMEN_LEAN_API ShaderResource final : public AbstractSurface
 	{
 		friend class Resources::Container< ShaderResource >;
 		friend class ShaderReloader;
@@ -417,22 +415,6 @@ namespace EmEn::Graphics::Material
 			 */
 			void collectRTTextures (std::vector< RTTextureSlot > & outSlots) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() const */
-			[[nodiscard]]
-			const Physics::PhysicalMaterial &
-			physicalMaterial () const noexcept override
-			{
-				return m_physicalMaterial;
-			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::physicalMaterial() */
-			[[nodiscard]]
-			Physics::PhysicalMaterial &
-			physicalMaterial () noexcept override
-			{
-				return m_physicalMaterial;
-			}
-
 			/** @copydoc EmEn::Graphics::Material::Interface::frameCount() */
 			[[nodiscard]]
 			uint32_t
@@ -462,14 +444,6 @@ namespace EmEn::Graphics::Material
 			 * @note Refused with a warning: the key "BlendingMode" of the definition decides.
 			 */
 			void enableBlending (BlendingMode mode) noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::blendingMode() */
-			[[nodiscard]]
-			BlendingMode
-			blendingMode () const noexcept override
-			{
-				return this->isFlagEnabled(BlendingEnabled) ? m_blendingMode : BlendingMode::None;
-			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::fragmentColor() */
 			[[nodiscard]]
@@ -857,10 +831,8 @@ namespace EmEn::Graphics::Material
 			ShaderParameterList m_parameters;
 			std::vector< TextureParameter > m_textures;
 			std::array< RayTracingRole, RayTracingRoleCount > m_rayTracingRoles; ///< In the order of RTTextureRole.
-			Physics::PhysicalMaterial m_physicalMaterial;
 			std::array< uint32_t, ShaderParameterList::MaxWords > m_values EMEN_GUARDED_BY(propertiesAccess()){};
 			size_t m_codegenIdentity{0};
-			BlendingMode m_blendingMode{BlendingMode::None}; ///< Written by the load, read once created.
 			float m_maxDisplacement{0.0F}; ///< "MaxDisplacement", above 0 with a "Displace" file. Written by the load.
 			uint16_t m_requirements{0}; ///< Requirement bits.
 			bool m_isSurfaceRefused{false}; ///< No version of the "Source" file compiled yet.

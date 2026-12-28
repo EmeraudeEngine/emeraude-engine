@@ -74,6 +74,7 @@
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Helpers.hpp"
 #include "Math/Base.hpp"
+#include "Physics/PhysicalMaterial.hpp"
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/TextureName.hpp"
 #include "PrimaryServices.hpp"
@@ -1497,7 +1498,7 @@ namespace EmEn::Graphics::Material
 
 		/* The matter and the contact of the surface (optional "PhysicalMaterial" object). A refused object is reported
 		 * and leaves the defaults: the material still draws. */
-		static_cast< void >(m_physicalMaterial.load(data));
+		static_cast< void >(this->physicalMaterial().load(data));
 
 		/* Parse optional dispersion value (simple float, not a full component). */
 		if ( data.isMember(DispersionString) )
@@ -2580,11 +2581,10 @@ namespace EmEn::Graphics::Material
 		this->resetFlags();
 
 		/* Reset member variables. */
-		m_physicalMaterial.reset();
+		this->resetSurface();
 		/* NOTE: Before the components: the bindings point at them. */
 		m_textureBindings.clear();
 		m_components.clear();
-		m_blendingMode = BlendingMode::None;
 		{
 			const Base::MutexLock lock{this->propertiesAccess()};
 
@@ -2598,18 +2598,6 @@ namespace EmEn::Graphics::Material
 	StandardResource::isComplex () const noexcept
 	{
 		return this->isComponentPresent(ComponentType::Reflection) || this->isComponentPresent(ComponentType::Refraction) || m_isUsingEnvironmentCubemap || m_isUsingEnvironmentCubemapForRefraction || m_isUsingEnvironmentCubemapForTransmission || m_isUsingGrabPassForTransmission || m_useParallaxOcclusionMapping;
-	}
-
-	const Physics::PhysicalMaterial &
-	StandardResource::physicalMaterial () const noexcept
-	{
-		return m_physicalMaterial;
-	}
-
-	Physics::PhysicalMaterial &
-	StandardResource::physicalMaterial () noexcept
-	{
-		return m_physicalMaterial;
 	}
 
 	uint32_t
@@ -2679,20 +2667,7 @@ namespace EmEn::Graphics::Material
 			return;
 		}
 
-		this->enableFlag(BlendingEnabled);
-
-		m_blendingMode = mode;
-	}
-
-	BlendingMode
-	StandardResource::blendingMode () const noexcept
-	{
-		if ( !this->isFlagEnabled(BlendingEnabled) )
-		{
-			return BlendingMode::None;
-		}
-
-		return m_blendingMode;
+		this->declareBlending(mode);
 	}
 
 	void
@@ -3918,7 +3893,7 @@ namespace EmEn::Graphics::Material
 				return false;
 			}
 
-			if ( this->usingSecondaryTextureCoordinates() && !checkSecondaryTextureCoordinates(generator, vertexShader, *this, *geometry) )
+			if ( this->usingSecondaryTextureCoordinates() && !checkSecondaryTextureCoordinates(vertexShader, *this, *geometry) )
 			{
 				return false;
 			}

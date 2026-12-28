@@ -112,8 +112,7 @@ namespace EmEn::Graphics::Material
 		ComputePrimaryTextureCoordinates = 1U << 3,
 		PrimaryTextureCoordinatesUses3D = 1U << 4,
 		UseSecondaryTextureCoordinates = 1U << 5,
-		ComputeSecondaryTextureCoordinates = 1U << 6,
-		SecondaryTextureCoordinatesUses3D = 1U << 7,
+		/* NOTE: Bits 6 and 7 are free: no material computed its secondary coordinates nor read 3D ones (removed 2026-12-28). */
 		BlendingEnabled = 1U << 8,
 		OpacityEnabled = 1U << 9,
 		AutoIlluminationEnabled = 1U << 10,
@@ -325,124 +324,6 @@ namespace EmEn::Graphics::Material
 				 * artefact with this broader check was caused by multi-instance/same-BLAS
 				 * material aliasing — resolved by the multi-geometry BLAS refactor. */
 				return this->isFlagEnabled(OpacityEnabled) || this->isFlagEnabled(BlendingEnabled) || this->isFlagEnabled(AlphaTestEnabled);
-			}
-
-			/**
-			 * @brief Returns whether the material is using textures.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			usingTexture () const noexcept
-			{
-				return this->isFlagEnabled(TextureEnabled);
-			}
-
-			/**
-			 * @brief Returns whether the material is using primary texture coordinates vertex attributes.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			usingPrimaryTextureCoordinates () const noexcept
-			{
-				if ( !this->isFlagEnabled(TextureEnabled) )
-				{
-					return false;
-				}
-
-				return this->isFlagEnabled(UsePrimaryTextureCoordinates);
-			}
-
-			/**
-			 * @brief Returns whether the material is computing primary texture coordinates from vertices position.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			computesPrimaryTextureCoordinates () const noexcept
-			{
-				if ( !this->isFlagEnabled(TextureEnabled) )
-				{
-					return false;
-				}
-
-				return this->isFlagEnabled(ComputePrimaryTextureCoordinates);
-			}
-
-			/**
-			 * @brief Returns whether the primary texture coordinates are expressed in 3D.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			primaryTextureCoordinatesUses3D () const noexcept
-			{
-				if ( !this->isFlagEnabled(TextureEnabled) )
-				{
-					return false;
-				}
-
-				return this->isFlagEnabled(PrimaryTextureCoordinatesUses3D);
-			}
-
-			/**
-			 * @brief Returns whether the material is using secondary texture coordinates vertex attributes.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			usingSecondaryTextureCoordinates () const noexcept
-			{
-				if ( !this->isFlagEnabled(TextureEnabled) )
-				{
-					return false;
-				}
-
-				return this->isFlagEnabled(UseSecondaryTextureCoordinates);
-			}
-
-			/**
-			 * @brief Returns whether the material is computing secondary texture coordinates from vertices position.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			computesSecondaryTextureCoordinates () const noexcept
-			{
-				if ( !this->isFlagEnabled(TextureEnabled) )
-				{
-					return false;
-				}
-
-				return this->isFlagEnabled(ComputeSecondaryTextureCoordinates);
-			}
-
-			/**
-			 * @brief Returns whether the material secondary texture coordinates are expressed in 3D.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			secondaryTextureCoordinatesUses3D () const noexcept
-			{
-				if ( !this->isFlagEnabled(TextureEnabled) )
-				{
-					return false;
-				}
-
-				return this->isFlagEnabled(SecondaryTextureCoordinatesUses3D);
-			}
-
-			/**
-			 * @brief Returns whether the material is using vertex color attributes.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool
-			usingVertexColors () const noexcept
-			{
-				return this->isFlagEnabled(UseVertexColors);
 			}
 
 			/**

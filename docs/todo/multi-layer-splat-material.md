@@ -148,6 +148,8 @@ file material can and cannot do.
   texture coordinates and `usingVertexColors()` are read inside `Graphics/Material/` only (`StandardResource.cpp`, the
   two checks of `Material/Helpers.cpp`, called by the standard and the file materials). They describe a surface, not an
   installation: they stay in `Interface` until this level exists, then move to it (doc 61 § What `Interface` keeps).
+  **Done 2026-12-28** (lot 1 of the surface level): six moved to `Material::AbstractSurface`, the two dead ones removed
+  (doc 61 § The surface level).
   The same level re-examines the flag `UseTangentSpace` (owner, 2026-12-28: kept for now): whether the requirements of
   a file material enter `codegenIdentity()` and the flag goes (doc 61 § Traps).
 - **The rules stack in order.** Layer 0 is the ground; each following layer covers the ones below where its rule says so, like
@@ -280,7 +282,33 @@ downstream**. The precedent exists: vertex colours are already folded into a sin
 > times. Two lots, each proven alone: the level, then the definition. Not kept: two stacked levels (the second
 > proven on one class), the level owning the hand-over to the lighting (it reaches into the two largest functions
 > of the standard material and a `LightGenerator` nobody read), the reader alone with the level postponed. The
-> names (`AbstractSurface`, `SurfaceDefinition` in the study) are placeholders: the owner names them.
+> names are the owner's (2026-12-28): `Material::AbstractSurface` for the level, `Material::SurfaceDefinition` for the
+> definition. `BeamResource`, `PathResource` and `SkyAtmosphereResource` stay on `Material::Abstract`.
+>
+> **Three more decisions of the owner, 2026-12-28:**
+> - the accessors ("Six, les deux morts supprimés"): six of the eight accessors left in `Interface` move to the
+>   level; `ComputeSecondaryTextureCoordinates` and `SecondaryTextureCoordinatesUses3D`, which nothing raises, are
+>   removed with the dead branches of the secondary coordinates check;
+> - the program keys ("Restent des bits du mot de drapeaux"): the needs of the vertex stage stay bits of the
+>   resource flag word, so no key and no cached pipeline changes; the first lot is a move proven by identical
+>   pictures;
+> - the definition ("Noms, usage, options, facteurs : données pures"): a read definition holds, for a texture, its
+>   name, usage, sampling options and factors — no GPU object, no resource handle; the standard material resolves
+>   it to its textures, the layered one to the images of its array slices.
+>
+> **Four more, 2026-12-28:**
+> - what a need means ("Exige maintenant, intersection préparée"): the material REQUIRES the attribute, as today; the
+>   level is written so that "can use, the geometry decides" is one function later (item
+>   `vertex-attribute-presence-belongs-to-geometry`, still open: below Unreal Engine 5 and Unity until then, which
+>   read zero for a missing channel);
+> - what else the level takes ("Mat. physique + mélange + découpe"): the physical material and its JSON key, the
+>   blending mode and the cutout declarations, written twice today (standard and file materials). Whether the
+>   physical material goes up to `Material::Abstract` (the five classes hold one) is asked separately;
+> - the reach of the definition ("Le JSON maintenant, les setters plus tard"): the JSON reading goes through
+>   `SurfaceDefinition` now; the setters (glTF, FBX, USD, WAD loaders) are a named later lot with its own proof;
+> - the proof of the second lot ("Images + définitions du store entier"): compared pictures per demo, plus the read
+>   definition of every store file compared before and after — it needs a console command which writes a read
+>   definition, proposed to the owner before it is written.
 >
 > - What two classes share today is thin: the eight accessors of `Interface` have no reader outside
 >   `Graphics/Material/` (`Helpers.cpp` and `StandardResource.cpp`; the file material only raises the flags); two of
