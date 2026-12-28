@@ -5,7 +5,6 @@ status: in-progress
 priority: high
 scope: Graphics/Material
 opened: 2026-09-13
-blocked-by: [material-family-level-carries-the-gpu-plumbing]
 tags: [materials, terrain, saphir, shaders, owner-top-10]
 ---
 
@@ -137,7 +136,7 @@ file material can and cannot do.
   plumbing (the element of a shared uniform buffer, one region and one descriptor set per frame in flight, the dirty regions and
   the flush): between `BeamResource` and `PathResource`, 12 lines of 166 differ; `createElementInSharedBuffer()` is the same in
   `StandardResource` and `ShaderResource` but for its message. A level under `Material::Interface` carries it once. It is the
-  FIRST lot, before anything layered, and an item of its own (`material-family-level-carries-the-gpu-plumbing`): the five classes
+  FIRST lot, before anything layered (DONE on 2026-12-28, graphics doc `61-the-family-level-of-the-materials.md`): the five classes
   migrate one by one, `StandardResource` last, each proven by a compared capture; `Material::LayeredResource` (the proposed name)
   is then written on it. Not kept: the level proven on two classes only; a sixth final class copying the plumbing; a mode of
   `StandardResource` (the flag 23 of September: one component per type, fixed GLSL names, a block of 152 floats — the generator
@@ -149,6 +148,8 @@ file material can and cannot do.
   texture coordinates and `usingVertexColors()` are read inside `Graphics/Material/` only (`StandardResource.cpp`, the
   two checks of `Material/Helpers.cpp`, called by the standard and the file materials). They describe a surface, not an
   installation: they stay in `Interface` until this level exists, then move to it (doc 61 § What `Interface` keeps).
+  The same level re-examines the flag `UseTangentSpace` (owner, 2026-12-28: kept for now): whether the requirements of
+  a file material enter `codegenIdentity()` and the flag goes (doc 61 § Traps).
 - **The rules stack in order.** Layer 0 is the ground; each following layer covers the ones below where its rule says so, like
   sheets. The weights sum to 1 by construction and tuning a layer leaves the share between the ones below untouched; the order
   of the file counts. Unreal's alpha blend of landscape layers. Not kept: normalised weights (Unreal's weight blend, Unity's
@@ -267,6 +268,50 @@ downstream**. The precedent exists: vertex colours are already folded into a sin
 `SurfaceAlbedoFinal` for exactly that reason (`src/Graphics/Material/StandardResource.cpp:4159`).
 
 ## What remains
+
+> **Study of 2026-12-28, the common level of description (read-only: five readers, one synthesis, the claims below
+> read again in the code).**
+>
+> **The structure, decided by the owner on 2026-12-28 ("S1 : niveau surface + classe de définition")**: ONE family
+> level between `Material::Abstract` and the classes which describe a surface (the standard material, the file
+> material, the layered one) — it takes what is single-valued and common, first the accessors left in `Interface` —
+> and, BESIDE it, a class for the read definition of a surface (per component: a texture, a value or nothing, with
+> its neutral value; no GPU object), which the standard material holds once and the layered one up to sixteen
+> times. Two lots, each proven alone: the level, then the definition. Not kept: two stacked levels (the second
+> proven on one class), the level owning the hand-over to the lighting (it reaches into the two largest functions
+> of the standard material and a `LightGenerator` nobody read), the reader alone with the level postponed. The
+> names (`AbstractSurface`, `SurfaceDefinition` in the study) are placeholders: the owner names them.
+>
+> - What two classes share today is thin: the eight accessors of `Interface` have no reader outside
+>   `Graphics/Material/` (`Helpers.cpp` and `StandardResource.cpp`; the file material only raises the flags); two of
+>   them never answer true (`ComputeSecondaryTextureCoordinates` and `SecondaryTextureCoordinatesUses3D` are named in
+>   `Interface.hpp` alone); `ComputePrimaryTextureCoordinates` is raised by three sky boxes, through the constructor.
+> - Two different things are common, to two different pairs: what a surface NEEDS of the vertex stage (the standard
+>   and the file materials: one answer each), and the READING of a store definition (the standard and the layered
+>   materials: one, or up to sixteen). An inheritance level carries the first; the second is something a class holds
+>   several of.
+> - The reading is not separable as it stands: the JSON constructor of `Component::Texture` requests the `Texture2D`
+>   (`findStoreTexture()`) and holds the binding; the parsers raise `TextureEnabled` + `UsePrimaryTextureCoordinates`
+>   at 47 sites of `StandardResource.cpp`. A layer needs images for an array slice, not a `Texture2D`.
+> - The block of a standard material is 152 floats, 608 bytes (`MaterialPropertiesSize`): the "140-float block", the
+>   line numbers and the first box below (a second conditional descriptor, a flag 23) date from the idea of a MODE of
+>   `StandardResource`, which the owner did not keep.
+> - The heightfield set declares three bindings (`getHeightfieldSurfaceDescriptorSetLayout()`: heights, normals,
+>   uniforms); the ocean has a layout of its own. Binding 3 is free for the masks.
+> - ⚠️ **A block larger than one frame region of a bank has no seat**: `SharedUniformBuffer::computeBlockAlignment()`
+>   computes `(bank / frames) / aligned block`, zero above about 21 KiB at three frames, and the seat index is then a
+>   modulo by zero. Nothing reaches it today (the largest block is 608 bytes); a layered block is estimated at 2 to
+>   4 KiB. A guard at the creation of the buffer is owed before a larger block exists.
+> - The program keys hold the identity of the renderable (`Renderable::Abstract::cacheIdentity()`: the geometry, the
+>   materials, the options fixed by the load) and the layer: two materials never meet under one key. `flags()` and
+>   `codegenIdentity()` tell apart what ONE material becomes after its load.
+> - `ground` already names an option of two other demos of the testbed, with another meaning (the relief): a
+>   collision of names for a reader, not of code.
+> - Found on the way: items `transmission-as-a-texture-does-not-compile` and
+>   `shadow-cutout-ignores-the-uv-transform`; `Interface::setupLightGenerator()` has lost its doc comment and its
+>   `[[nodiscard]]` to the function declared above it (since 2026-07-26).
+> - Documents behind the code, to correct with the level: the layout comment of `StandardResource.hpp` (80 floats,
+>   per-component UV slots), graphics docs 05 and 08, `docs/development-patterns.md`.
 
 - [ ] Decide where the per-layer parameters live. The material UBO is a flat 140-float block
       dimensioning EVERY material element (`MaterialPropertiesSize`,

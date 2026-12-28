@@ -50,6 +50,10 @@ three textures (albedo + `Opacity` in A; `AmbientOcclusion` / `Roughness` / `Met
 rewriting the definition it parses (`Packed/…` names, the matching `SourceChannel`) — nothing to write in the JSON.
 `Core/Graphics/Texture/Packing` = false turns it off. Graphics § 39.
 
+**How many textures (2026-12-28).** A material binds one sampler per DISTINCT texture, 27 at most (one per component
+type). A device which cannot bind them refuses the material at its creation, with a line naming the limit; its mesh
+then fails to load. Vulkan doc `28-descriptor-set-layout-capacity-and-device-limits.md`.
+
 ⚠️ **`FlipNormalMapY` belongs INSIDE `Data`**, next to `Name`. Beside `Type` it is never read, silently (measured
 2026-10-14 on the store's `ID/cyberdemon` material, whose flag sat next to `Scale`). A non-boolean value refuses the
 component.
@@ -126,6 +130,10 @@ could not ask for displaced geometry at all.
 all. Since the same date the IOR drives the dielectric F0 in **all four** ambient Fresnel branches,
 not just refraction, so it belongs to the material. `Refraction` still sets it when present and runs
 first, so the top-level key has the last word when both appear.
+
+⚠️ **`Transmission` as a `Texture` does not compile its shader today** (2026-12-28: the texture form never chooses
+where the transmitted light comes from; the object is not drawn; item `transmission-as-a-texture-does-not-compile`).
+Give it a `Value`.
 
 ⚠️ `"ScreenSpace": true` picks the **grab pass** — the transmitted light is the rendered scene behind
 the surface. Without it, transmission reads the environment cubemap. Use the grab pass for anything

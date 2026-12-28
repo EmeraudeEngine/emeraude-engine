@@ -2442,6 +2442,9 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
+		/* In capacity: the block and at most one sampler per component type. */
+		static_assert(MaxTextureBindings + 1 <= DescriptorSetLayout::MaxBindings, "A standard material with a texture on every component must fit in one descriptor set layout.");
+
 		/* One sampler per DISTINCT texture, in binding order (createTextureComponents()). */
 		uint32_t bindingPoint = BlockBinding + 1;
 

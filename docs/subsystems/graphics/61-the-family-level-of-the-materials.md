@@ -3,8 +3,9 @@
 > The mechanism the level carries — the shared buffer, one region and one descriptor set per frame in flight, the lock of
 > the values — is doc [05](05-5-material-ubo-system.md) § *Per-frame regions and the properties lock*. This document is
 > the CLASS which carries it: what a material inherits, what it answers, how one is written.
-> Open work: item `material-family-level-carries-the-gpu-plumbing` (the five classes are moved and `Interface` keeps
-> only what is called through it; the gate's `feature` profile and the other platforms remain).
+> Done on 2026-12-28, in two lots (the level, then `Interface` reduced to what is called through it), each verified on
+> the three OS; its item is closed. What follows is the common level of DESCRIPTION of a surface, item
+> `multi-layer-splat-material`.
 
 ## Why
 
@@ -122,6 +123,19 @@ this->markVideoMemoryDirty();
 
 `markVideoMemoryDirty()` is called AFTER the lock is released (`EMEN_EXCLUDES`): it raises every region and registers
 the material once with `Renderer::requestMaterialVideoMemoryUpdate()`.
+
+### A creation which stops (2026-12-28)
+
+- **What the device cannot bind is refused by the level**, right after `declareDescriptorSetLayout()`: the layout
+  is asked `Vulkan::DescriptorSetLayout::exceededDeviceLimit()` and the material is not created, with a line naming
+  it, the count and the limit. The layout itself holds 28 bindings (a standard material with a texture on every
+  component type, asserted at compile time). Mechanism, limits read on five devices, proof: vulkan doc
+  [28](../vulkan/28-descriptor-set-layout-capacity-and-device-limits.md).
+- **A creation stopped at one of the level's own steps gives back what the previous ones took** (the seat, the
+  layout, the sets: `releaseVideoMemory()`): a refused material holds nothing until its destruction. Before, the
+  seat stayed taken. A `finishCreation()` which fails is left as it was: what it started is the class's.
+- A refused material is asked again without being created again (the resource keeps its failure): three requests
+  in one instance, one refusal traced, the next material loads (the proof of doc 28).
 
 ## The lock is still proven by the compiler
 
@@ -245,6 +259,21 @@ an RTX 3500 Ada (Windows), one picture per launch judged by eye, the Moon's leve
 [`2026-12-28-rtx-3500-ada-material-family-level-validation`](../../rundb/2026-12-28-rtx-3500-ada-material-family-level-validation.md).
 NOT run: AMD, Intel.
 
+**The other platforms, the clean-up of `Interface`** (`develop@359ee154`): AppleClang (Release, Debug and the
+AddressSanitizer tree of the application) and MSVC (Release and Debug) 0 error, 0 warning: no unit relied on a name
+it got through the removed forward declarations or includes, the `.mm` and `.mac.cpp` units included. The demos load
+and draw with 0 `VUID-` (six on the Apple M6, seven on the RTX 3500 Ada with the mesh-shader ground). The Moon, the
+one scene which can be compared to the bit across two heads: on the M6 the two pictures of the head of before each
+have a twin equal to the bit among sixteen of the new one; on Windows the single picture has the same hash. Runs
+[`2026-12-28-apple-m6-material-interface-clean-up-validation`](../../rundb/2026-12-28-apple-m6-material-interface-clean-up-validation.md) and
+[`2026-12-28-rtx-3500-ada-material-interface-clean-up-validation`](../../rundb/2026-12-28-rtx-3500-ada-material-interface-clean-up-validation.md).
+⚠️ The second corrects the first Windows run: its picture of the mesh-shader ground on `75278127` was taken before
+the pipelines of an empty cache existed. NOT run: AMD, Intel, the Intel GPU of the Windows machine.
+
+**The gate's `feature` profile over the two lots** (Linux): what it adds for them is the GCC Debug build, 0 error,
+0 warning; its sanitizer suites run the base alone, which the lots do not touch, and prove nothing of the materials
+(ledger, row of the clean-up).
+
 The proof is as sharp as the scene's own noise: 0.0003 on `paths`, 0.02 on `light-and-shadow-debug`, which never repeats
 a picture, and 0.5 on `relief`, a ground of high-contrast relief filling the picture. There the pictures equal to the
 bit, or at 0.00002, across the two binaries say more than the bound does, and the sharp measurement of the standard
@@ -303,9 +332,15 @@ a wrong behaviour (the ledger holds the verdicts).
   `releaseCreation()` and forgets `destroy()` in its destructor loses the override in silence; one which holds what
   its sets point to and defaults its destructor frees the sets after them. No tool sees either.
 - **`destroy()` on a live material is not refused**: it is protected, and its `@pre` is prose too.
-- **A descriptor set layout holds 16 bindings, and the 17th aborts the application**: a standard material with 16
-  distinct textures reaches it, as it did before the level (item `descriptor-set-layout-aborts-at-its-17th-binding`,
-  found by reading, not run).
+- **The device check judges the material's set alone**: a material can pass it and still be too much once the
+  other sets of a pipeline are counted (item `pipeline-layout-descriptor-limits-unchecked`). The abort at the 17th
+  binding of a layout, which a standard material with 16 distinct textures reached, is corrected (2026-12-28,
+  vulkan doc 28).
+- **A `finishCreation()` which fails leaves the level's state in place** (the seat, the sets): only the level's own
+  steps release on a stop.
+- **Whether a SECOND level is worth it** for the materials which describe a surface (the standard one, the ones
+  written in a file, the layered one) was left to be judged once this one stood: it is the study of the item
+  `multi-layer-splat-material`, the owner's to decide.
 
 ## Unreal Engine 5 and Unity
 
@@ -332,3 +367,8 @@ with.
 - ⚠️ The generated GLSL must not change with a move: the block's declaration (`getUniformBlock()`), its binding and the
   identifier of the layout are part of the pipeline cache's key.
 - The trace tag of the creation is the class label (`classLabel()`), as before; the messages name "the material".
+- ⚠️ **A public name changed is searched in every consumer first**, by the CLASS names as well as by the members':
+  on the development machine one consumer beside the testbed builds standard materials through their public
+  component setters and hands them over as `Material::Interface` (a first search, by member names alone, had missed
+  it). No consumer named a member the two lots moved or removed (2026-12-28); that is not a proof for the consumers
+  which are not on that machine.

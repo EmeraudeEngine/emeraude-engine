@@ -367,15 +367,28 @@ namespace EmEn::Graphics
 			layout = layoutManager.prepareNewDescriptorSetLayout(layoutId);
 			layout->setIdentifier(TracerTag, layoutId, "DescriptorSetLayout");
 
+			/* NOTE: The counts come from the callers, some computed at run time (the contributions of a combine pass): a
+			 * binding the layout refuses (Vulkan::DescriptorSetLayout::MaxBindings) gives no layout at all, never a
+			 * shorter one registered under the name of the whole. */
 			for ( uint32_t bindingIndex = 0; bindingIndex < samplerCount; ++bindingIndex )
 			{
-				layout->declareCombinedImageSampler(bindingIndex, VK_SHADER_STAGE_FRAGMENT_BIT);
+				if ( !layout->declareCombinedImageSampler(bindingIndex, VK_SHADER_STAGE_FRAGMENT_BIT) )
+				{
+					TraceError{TracerTag} << "Unable to declare the sampler #" << bindingIndex << " of the input layout '" << layoutId << "' !";
+
+					return nullptr;
+				}
 			}
 
 			/* Uniform buffers are laid out after the samplers. */
 			for ( uint32_t bufferIndex = 0; bufferIndex < uniformBufferCount; ++bufferIndex )
 			{
-				layout->declareUniformBuffer(samplerCount + bufferIndex, VK_SHADER_STAGE_FRAGMENT_BIT);
+				if ( !layout->declareUniformBuffer(samplerCount + bufferIndex, VK_SHADER_STAGE_FRAGMENT_BIT) )
+				{
+					TraceError{TracerTag} << "Unable to declare the uniform buffer #" << bufferIndex << " of the input layout '" << layoutId << "' !";
+
+					return nullptr;
+				}
 			}
 
 			if ( !layoutManager.createDescriptorSetLayout(layout) )

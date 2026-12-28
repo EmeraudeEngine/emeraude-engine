@@ -28,17 +28,64 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <sstream>
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Device.hpp"
+#include "PhysicalDevice.hpp"
 #include "Tracer.hpp"
 #include "Utility.hpp"
 
 namespace EmEn::Vulkan
 {
 	using namespace Base;
+
+	namespace
+	{
+		/** @brief The descriptor types a device limit counts, one bit per type (the eleven core types, 0 to 10). */
+		using TypeSet = uint32_t;
+
+		static_assert(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT == 10, "The type sets below hold the eleven core descriptor types.");
+
+		/**
+		 * @brief Returns the bit of a descriptor type in a type set.
+		 * @param type The descriptor type.
+		 * @return TypeSet 0 for a type the limits below do not count (an inline uniform block, an acceleration structure).
+		 */
+		[[nodiscard]]
+		constexpr
+		TypeSet
+		typeBit (VkDescriptorType type) noexcept
+		{
+			const auto index = static_cast< uint32_t >(type);
+
+			return index <= static_cast< uint32_t >(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) ? TypeSet{1} << index : TypeSet{0};
+		}
+
+		constexpr TypeSet SamplerTypes{typeBit(VK_DESCRIPTOR_TYPE_SAMPLER) | typeBit(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)};
+		constexpr TypeSet UniformBufferTypes{typeBit(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) | typeBit(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)};
+		constexpr TypeSet StorageBufferTypes{typeBit(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) | typeBit(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC)};
+		constexpr TypeSet SampledImageTypes{typeBit(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) | typeBit(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) | typeBit(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER)};
+		constexpr TypeSet StorageImageTypes{typeBit(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) | typeBit(VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER)};
+		constexpr TypeSet InputAttachmentTypes{typeBit(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)};
+		/* Every core type but the lone sampler (the Vulkan specification, maxPerStageResources). */
+		constexpr TypeSet ResourceTypes{UniformBufferTypes | StorageBufferTypes | SampledImageTypes | StorageImageTypes | InputAttachmentTypes};
+
+		/** @brief One limit of a device: its name, its value, the descriptor types it counts. */
+		struct DeviceLimit
+		{
+			const char * name;
+			uint32_t accepted;
+			TypeSet types;
+		};
+
+		/** @brief The bits of VK_SHADER_STAGE_ALL. */
+		constexpr uint32_t ShaderStageBitCount{31};
+
+		static_assert(VK_SHADER_STAGE_ALL == 0x7FFFFFFF, "The stages are walked bit by bit over VK_SHADER_STAGE_ALL.");
+	}
 
 	bool
 	DescriptorSetLayout::createOnHardware () noexcept
@@ -163,14 +210,123 @@ namespace EmEn::Vulkan
 			return false;
 		}
 
+		/* NOTE: The two lists grow together: one test covers both pushes (an overflow of a StaticVector ends the
+		 * application). */
+		if ( m_setLayoutBindings.full() )
+		{
+			TraceError{ClassId} << "The descriptor set layout '" << m_UUID << "' already holds " << MaxBindings << " bindings: binding #" << setLayoutBinding.binding << " is refused !";
+
+			return false;
+		}
+
 		m_setLayoutBindings.emplace_back(setLayoutBinding);
 		m_bindingFlags.emplace_back(bindingFlags);
 
 		return true;
 	}
 
+	std::optional< DescriptorSetLayout::ExceededLimit >
+	DescriptorSetLayout::exceededDeviceLimit () const noexcept
+	{
+		/* NOTE: Update-after-bind descriptors answer to the "…UpdateAfterBind…" limits (VkPhysicalDeviceVulkan12Properties),
+		 * which whoever builds such a layout reads itself (Graphics::BindlessTextureManager). */
+		if ( !this->hasDevice() || (m_createInfo.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) != 0 )
+		{
+			return std::nullopt;
+		}
+
+		const auto & limits = this->device()->physicalDevice()->propertiesVK10().limits;
+
+		/* The descriptors one stage reaches (the Vulkan specification, "Limits": a descriptor is accessible to a stage
+		 * when the stage flags of its binding hold the bit of that stage). */
+		const std::array< DeviceLimit, 7 > perStageLimits{{
+			{.name = "maxPerStageDescriptorSamplers", .accepted = limits.maxPerStageDescriptorSamplers, .types = SamplerTypes},
+			{.name = "maxPerStageDescriptorUniformBuffers", .accepted = limits.maxPerStageDescriptorUniformBuffers, .types = UniformBufferTypes},
+			{.name = "maxPerStageDescriptorStorageBuffers", .accepted = limits.maxPerStageDescriptorStorageBuffers, .types = StorageBufferTypes},
+			{.name = "maxPerStageDescriptorSampledImages", .accepted = limits.maxPerStageDescriptorSampledImages, .types = SampledImageTypes},
+			{.name = "maxPerStageDescriptorStorageImages", .accepted = limits.maxPerStageDescriptorStorageImages, .types = StorageImageTypes},
+			{.name = "maxPerStageDescriptorInputAttachments", .accepted = limits.maxPerStageDescriptorInputAttachments, .types = InputAttachmentTypes},
+			{.name = "maxPerStageResources", .accepted = limits.maxPerStageResources, .types = ResourceTypes}
+		}};
+
+		/* The descriptors of the whole layout, whatever the stage.
+		 * NOTE: With the "maintenance7" feature the two "…Dynamic" limits give way to the "maxDescriptorSetTotal…Dynamic"
+		 * ones of that extension: the engine does not enable it. */
+		const std::array< DeviceLimit, 8 > wholeLayoutLimits{{
+			{.name = "maxDescriptorSetSamplers", .accepted = limits.maxDescriptorSetSamplers, .types = SamplerTypes},
+			{.name = "maxDescriptorSetUniformBuffers", .accepted = limits.maxDescriptorSetUniformBuffers, .types = UniformBufferTypes},
+			{.name = "maxDescriptorSetUniformBuffersDynamic", .accepted = limits.maxDescriptorSetUniformBuffersDynamic, .types = typeBit(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)},
+			{.name = "maxDescriptorSetStorageBuffers", .accepted = limits.maxDescriptorSetStorageBuffers, .types = StorageBufferTypes},
+			{.name = "maxDescriptorSetStorageBuffersDynamic", .accepted = limits.maxDescriptorSetStorageBuffersDynamic, .types = typeBit(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC)},
+			{.name = "maxDescriptorSetSampledImages", .accepted = limits.maxDescriptorSetSampledImages, .types = SampledImageTypes},
+			{.name = "maxDescriptorSetStorageImages", .accepted = limits.maxDescriptorSetStorageImages, .types = StorageImageTypes},
+			{.name = "maxDescriptorSetInputAttachments", .accepted = limits.maxDescriptorSetInputAttachments, .types = InputAttachmentTypes}
+		}};
+
+		/* NOTE: 64-bit sums: a binding declares up to 2^32 - 1 descriptors, a layout MaxBindings of them. */
+		const auto declaredFor = [this] (TypeSet types, VkShaderStageFlags stages) noexcept {
+			uint64_t declared = 0;
+
+			for ( const auto & binding : m_setLayoutBindings )
+			{
+				if ( (typeBit(binding.descriptorType) & types) != 0 && (binding.stageFlags & stages) != 0 )
+				{
+					declared += binding.descriptorCount;
+				}
+			}
+
+			return declared;
+		};
+
+		VkShaderStageFlags declaredStages = 0;
+
+		for ( const auto & binding : m_setLayoutBindings )
+		{
+			declaredStages |= binding.stageFlags;
+		}
+
+		for ( uint32_t stageIndex = 0; stageIndex < ShaderStageBitCount; ++stageIndex )
+		{
+			const auto stage = VkShaderStageFlags{1} << stageIndex;
+
+			if ( (declaredStages & stage) == 0 )
+			{
+				continue;
+			}
+
+			for ( const auto & limit : perStageLimits )
+			{
+				if ( const auto declared = declaredFor(limit.types, stage); declared > limit.accepted )
+				{
+					return ExceededLimit{.name = limit.name, .declared = declared, .accepted = limit.accepted};
+				}
+			}
+		}
+
+		for ( const auto & limit : wholeLayoutLimits )
+		{
+			/* NOTE: Whatever the stage: a binding no stage reads still holds its descriptors in the set. */
+			uint64_t declared = 0;
+
+			for ( const auto & binding : m_setLayoutBindings )
+			{
+				if ( (typeBit(binding.descriptorType) & limit.types) != 0 )
+				{
+					declared += binding.descriptorCount;
+				}
+			}
+
+			if ( declared > limit.accepted )
+			{
+				return ExceededLimit{.name = limit.name, .declared = declared, .accepted = limit.accepted};
+			}
+		}
+
+		return std::nullopt;
+	}
+
 	size_t
-	DescriptorSetLayout::computeHash (const Base::StaticVector< VkDescriptorSetLayoutBinding, 16 > & bindings, VkDescriptorSetLayoutCreateFlags flags) noexcept
+	DescriptorSetLayout::computeHash (const Bindings & bindings, VkDescriptorSetLayoutCreateFlags flags) noexcept
 	{
 		const auto hashCombine = [] (size_t & seed, size_t value) noexcept {
 			seed ^= value + 0x9e3779b9 + (seed << 6) + (seed >> 2);

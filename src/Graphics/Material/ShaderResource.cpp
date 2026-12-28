@@ -1374,6 +1374,9 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
+		/* In capacity: the block and at most MaxTextures samplers (parseTexture() refuses the next one). */
+		static_assert(MaxTextures + 1 <= DescriptorSetLayout::MaxBindings, "A file material with every texture must fit in one descriptor set layout.");
+
 		for ( uint32_t binding = 1; binding <= m_textures.size(); ++binding )
 		{
 			if ( !layout.declareCombinedImageSampler(binding, stages) )

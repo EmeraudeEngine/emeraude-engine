@@ -27,6 +27,7 @@
 #include "Abstract.hpp"
 
 /* STL inclusions. */
+#include <optional>
 #include <utility>
 
 /* Local inclusions. */
@@ -70,34 +71,42 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
+		/* NOTE: A creation which stops at one of the level's own steps gives back what the previous ones took (the seat
+		 * in the shared buffer, the layout, the sets): a refused material holds nothing until its destruction. */
+		const auto stopCreation = [this] () noexcept {
+			this->releaseVideoMemory();
+
+			return false;
+		};
+
 		const auto identifier = this->getSharedUniformBufferIdentifier();
 
 		if ( !this->createElementInSharedBuffer(renderer, identifier) )
 		{
 			TraceError{this->classLabel()} << "Unable to create the data inside the shared uniform buffer '" << identifier << "' for the material '" << this->name() << "' !";
 
-			return false;
+			return stopCreation();
 		}
 
 		if ( !this->createDescriptorSetLayout(renderer.layoutManager(), identifier) )
 		{
 			TraceError{this->classLabel()} << "Unable to create the descriptor set layout for the material '" << this->name() << "' !";
 
-			return false;
+			return stopCreation();
 		}
 
 		if ( !this->createDescriptorSet(renderer) )
 		{
 			TraceError{this->classLabel()} << "Unable to create the descriptor sets for the material '" << this->name() << "' !";
 
-			return false;
+			return stopCreation();
 		}
 
 		if ( !this->writeEveryRegion() )
 		{
 			TraceError{this->classLabel()} << "Unable to upload the initial data of the material '" << this->name() << "' !";
 
-			return false;
+			return stopCreation();
 		}
 
 		return this->finishCreation(renderer);
@@ -168,6 +177,16 @@ namespace EmEn::Graphics::Material
 
 		if ( !this->declareDescriptorSetLayout(*newLayout, layoutManager.device()->meshShadingStages()) )
 		{
+			return false;
+		}
+
+		/* A set the device cannot bind is refused here, with the name of the limit, rather than by the driver at the
+		 * first pipeline which holds it. Necessary, not sufficient: the limits count every set of a pipeline
+		 * (Vulkan::DescriptorSetLayout::exceededDeviceLimit()). */
+		if ( const auto exceeded = newLayout->exceededDeviceLimit(); exceeded.has_value() )
+		{
+			TraceError{this->classLabel()} << "The material '" << this->name() << "' declares " << exceeded->declared << " descriptors where this device accepts " << exceeded->accepted << " (" << exceeded->name << "): it cannot be bound !";
+
 			return false;
 		}
 

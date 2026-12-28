@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <utility>
@@ -69,6 +70,30 @@ namespace EmEn::Vulkan
 
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"VulkanDescriptorSetLayout"};
+
+			/**
+			 * @brief The most bindings one layout holds.
+			 * @note Sized on the fullest set of the engine: a standard material with one texture per component type beside
+			 * its block (27 + 1; Graphics::Material::StandardResource asserts it fits). A set which needs more raises this
+			 * constant; declare() refuses the binding beyond it.
+			 */
+			static constexpr size_t MaxBindings{28};
+
+			/** @brief The bindings of a layout. */
+			using Bindings = Base::StaticVector< VkDescriptorSetLayoutBinding, MaxBindings >;
+
+			/**
+			 * @brief A limit of the device which the descriptors of a layout exceed (exceededDeviceLimit()).
+			 */
+			struct ExceededLimit
+			{
+				/** @brief The name of the limit in VkPhysicalDeviceLimits. */
+				const char * name{nullptr};
+				/** @brief The descriptors the layout declares against that limit. */
+				uint64_t declared{0};
+				/** @brief What the device accepts. */
+				uint32_t accepted{0};
+			};
 
 			/**
 			 * @brief Constructs a descriptor set layout.
@@ -155,7 +180,8 @@ namespace EmEn::Vulkan
 			 * @brief Declares a set layout binding.
 			 * @param setLayoutBinding The binding to declare.
 			 * @param bindingFlags Optional binding flags (for UPDATE_AFTER_BIND, PARTIALLY_BOUND, etc.). Default 0.
-			 * @return bool
+			 * @return bool False, with a trace, when the layout is already created, the descriptor type is invalid, the
+			 * binding point is already declared, or the layout already holds MaxBindings bindings.
 			 */
 			bool declare (VkDescriptorSetLayoutBinding setLayoutBinding, VkDescriptorBindingFlags bindingFlags = 0) noexcept;
 
@@ -428,6 +454,20 @@ namespace EmEn::Vulkan
 			}
 
 			/**
+			 * @brief Returns the first limit of the device which the descriptors declared so far exceed, the layout ALONE.
+			 * @note A device counts the descriptors of EVERY set of a pipeline layout, for one stage
+			 * ("maxPerStageDescriptor…", "maxPerStageResources") and in all ("maxDescriptorSet…"): a layout which exceeds one
+			 * alone can be bound by no pipeline. The reverse does not hold: a layout which passes can still be too much beside
+			 * the other sets of a pipeline, and beside the colour attachments of the framebuffer, which "maxPerStageResources"
+			 * counts too for the fragment stage.
+			 * @note A layout created for update-after-bind is bounded by other limits and is not judged (std::nullopt), and
+			 * neither is a layout without a device. Inline uniform blocks and acceleration structures are not counted.
+			 * @return std::optional< ExceededLimit >
+			 */
+			[[nodiscard]]
+			std::optional< ExceededLimit > exceededDeviceLimit () const noexcept;
+
+			/**
 			 * @brief Returns the descriptor pool handle.
 			 * @return VkDescriptorSetLayout
 			 */
@@ -467,7 +507,7 @@ namespace EmEn::Vulkan
 			 * @return size_t
 			 */
 			[[nodiscard]]
-			static size_t computeHash (const Base::StaticVector< VkDescriptorSetLayoutBinding, 16 > & bindings, VkDescriptorSetLayoutCreateFlags flags) noexcept;
+			static size_t computeHash (const Bindings & bindings, VkDescriptorSetLayoutCreateFlags flags) noexcept;
 
 		private:
 
@@ -482,8 +522,8 @@ namespace EmEn::Vulkan
 			VkDescriptorSetLayout m_handle{VK_NULL_HANDLE};
 			VkDescriptorSetLayoutCreateInfo m_createInfo{};
 			std::string m_UUID;
-			Base::StaticVector< VkDescriptorSetLayoutBinding, 16 > m_setLayoutBindings;
-			Base::StaticVector< VkDescriptorBindingFlags, 16 > m_bindingFlags;
+			Bindings m_setLayoutBindings;
+			Base::StaticVector< VkDescriptorBindingFlags, MaxBindings > m_bindingFlags;
 			/** @brief The layout's hash, computed once by createOnHardware() (getHash()). */
 			size_t m_hash{0};
 	};

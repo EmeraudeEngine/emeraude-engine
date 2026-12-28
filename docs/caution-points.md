@@ -10716,3 +10716,16 @@ logic thread's own traffic (component lists copied, coordinates recomputed) stay
 ⚠️ **Measure the images per second of a change made to the logic thread**, not its cycle alone, and over the same TRUE cycles: the journal writes `logicsTask : N ms` only for a cycle over
 16.67 ms, so its line 41 is the cycle 41 only as long as every cycle is late (it was about the cycle 115 on the M6). Rebuild the numbers from the time stamps.
 ⚠️ `mem_load_retired.l3_miss` leaves out the prefetched lines and the writes: thirty times less than the real traffic here (`longest_lat_cache.miss`).
+
+## Vulkan — a count which came from data ended the application at the 17th binding of a layout (2026-12-28)
+
+**Symptom:** a standard material with 16 distinct textures: `[Fatal][StaticVector] StaticVector::emplace_back: Capacity (16) exceeded!`,
+exit code -6, on the thread which finishes the load, with no line naming the material. 15 textures were drawn.
+**Mechanism:** `Vulkan::DescriptorSetLayout::declare()` pushed into two `StaticVector` of 16 without asking `full()`, and the count
+of bindings of a material is its count of distinct textures: the data decided it.
+**Fix:** the capacity is the real maximum (28, one constant, asserted by the materials at compile time), the binding beyond is
+refused with a trace, and a material the device cannot bind is refused at its creation with the name of the limit.
+**Proof and details:** vulkan doc `28-descriptor-set-layout-capacity-and-device-limits.md`, runs
+`2026-12-28-rtx-3070-ti-descriptor-set-layout-17th-binding-reproduction` and `…-capacity-and-device-refusal`.
+⚠️ Making an abort a `false` makes every caller which drops the result a silent one: the only count computed at run time
+(`IndirectPostProcessEffect::getInputLayout()`) was found by the review, not by a tool (`declare()` is not `[[nodiscard]]`).

@@ -83,7 +83,8 @@ namespace EmEn::Graphics::Material
 	 * @note The creation runs in this order, each step stopping it when it fails: prepareCreation(), the seat in the
 	 * shared buffer named by getSharedUniformBufferIdentifier(), the layout (descriptorSetLayoutIdentifier(),
 	 * declareDescriptorSetLayout()), one set per frame in flight (the block at BlockBinding, then writeDescriptorSet()),
-	 * the first upload of every region (blockData()), finishCreation().
+	 * the first upload of every region (blockData()), finishCreation(). A creation stopped at one of the level's own
+	 * steps (the seat, the layout, the sets, the first upload) gives back what the previous ones took.
 	 * @note Thread: created on a resource pool thread (the dependencies loaded), its values changed from any thread under
 	 * propertiesAccess(), flushed on the render thread. The destruction is single-threaded by construction: nothing else
 	 * holds the material by then.
@@ -218,6 +219,9 @@ namespace EmEn::Graphics::Material
 			 * @brief Point of extension: declares every binding of the descriptor set layout, the block's at BlockBinding
 			 * first (the stages that read it are the material's).
 			 * @note Called only when no material declared that layout before (descriptorSetLayoutIdentifier()).
+			 * @note A layout holds Vulkan::DescriptorSetLayout::MaxBindings bindings: a class which can declare more than a
+			 * handful asserts its own maximum against it. What the device itself cannot bind is refused by the level right
+			 * after this call, with the name of the limit (Vulkan::DescriptorSetLayout::exceededDeviceLimit()).
 			 * @param layout The layout to declare, not created yet.
 			 * @param meshStages The stages of the mesh shading on this device, 0 without it (Vulkan::Device::meshShadingStages()).
 			 * @return bool False when a declaration was refused: the creation stops.
