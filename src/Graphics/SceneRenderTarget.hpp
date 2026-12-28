@@ -459,7 +459,7 @@ namespace EmEn::Graphics
 			}
 
 			/**
-			 * @brief Records what lets the fragment shaders of the effect chain read the light of the sprites, or gives it back to the scene pass.
+			 * @brief Records what lets the fragment and the compute shaders of the effect chain read the light of the sprites, or gives it back to the scene pass.
 			 * @note Outside any render pass, by pairs: opened after the last pass of the scene, closed after the chain. Nothing without the image.
 			 * @param commandBuffer A reference to the command buffer.
 			 * @param readable Whether the chain is about to read it.

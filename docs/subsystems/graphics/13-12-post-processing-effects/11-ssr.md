@@ -228,6 +228,24 @@
 > hit/miss boundary fabricates a UV halfway toward (0,0) carried by a non-zero confidence: the
 > resolve samples the screen corner and believes it.
 
+> [!CAUTION]
+> **A smoke of sprites is taken out of the picture the rays read (owner's decision, 2026-12-27).** A smoke writes no depth: a ray meets the wall BEHIND it, and the picture there shows the smoke. It
+> was mirrored as a paint on that wall, cut in steps where the rays stop meeting it (a bright patch on the road of `city` under the trail of a missile).
+>
+> The picture is `C = S + P`: the surface as the smoke lets it through, and the light of the sprites (doc [58](../58-the-air-in-front-of-the-sprites.md)). `emWithoutSmoke()` (`SSR.cpp`) returns `C − P` with the share seen, `1 − a`: a colour
+> already weighted, filtered and blended as it is. The resolve reads it for the sharp hits; the first mip of the colour pyramid is built from it, or a rough floor would keep a halo. The alpha of the pyramid is that share.
+>
+> - The confidence of the hit is multiplied by the share: behind a dense smoke nothing is known of the wall, and the surface keeps its own reflection of the environment, as where a ray finds nothing.
+> - **Without fog nor haze the frame does not keep `P`**: a hit is then given up as soon as the smoke covers one fiftieth of it. ⚠️ Lowering the confidence by the share alone is not enough there: a white smoke in full sun is
+>   hundreds of times brighter than a wall in the shade, and one hundredth of it is seen.
+> - ⚠️ `P` holds every sprite which writes no depth. A beam or a spark seen THROUGH a smoke leaves the mirror with it; elsewhere it stays, at the distance of the surface behind it, as before. A sprite which writes its depth (a
+>   figure, the animated fires and explosions) is a surface: it stays, at its place.
+> - Two samplers of a compute shader read what the scene pass and the grab pass wrote: `SceneRenderTarget::recordSpriteLightAccess()` names that stage.
+>
+> Unity HDRP [documents the same defect as a limitation](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.1/manual/Override-Screen-Space-Reflection): a transparent object is reflected "using the depth of the surface
+> behind it". On Unreal's forum, translucent objects [are told to reflect poorly](https://forums.unrealengine.com/t/reflections-dont-show-translucent-objects/2693065) for the same cause. Neither shows the smoke at its place; nor does this.
+> Run `2026-12-27-rtx-3070-ti-smoke-out-of-the-mirror`: 0.01 to 0.02 ms on an RTX 3070 Ti at 1280 × 720.
+
 5-pass pipeline at half resolution (except composite at full-res):
 
 1. **Trace**: Ray-marches in screen space using depth+normals, outputs hitUV + confidence
@@ -241,17 +259,17 @@ When SSR ray finds no screen-space hit, the resolve pass reconstructs the reflec
 
 Key design:
 - Inverse view matrix (3×3 rotation) passed via push constants (3 × vec4 = 48 bytes; the whole
-  `ResolvePushConstants` block is 80 bytes since the view reconstruction took the clip planes out of it, 2026-10-25,
+  `ResolvePushConstants` block is 88 bytes,
   under the 128-byte floor). Positions come from the chain's view block (`ViewReconstructionGLSL`, binding 6 of
-  `SSRResolveInputView`; binding 2 of the trace): [`41-the-view-reconstruction`](41-the-view-reconstruction-one-matrix-path-from-depth-to-position.md)
+  `SSRResolveInputSmoke`; binding 2 of the trace): [`41-the-view-reconstruction`](41-the-view-reconstruction-one-matrix-path-from-depth-to-position.md)
 - `envFallbackIntensity` parameter controls fallback strength (0.0 = disabled, 0.3 = default) —
   it is the TRUST in a screen-space miss ("no information", not "sky"), multiplied by the same
   Fresnel weight and roughness fade a hit carries
 - The fallback samples the ACTIVE scene's prefiltered environment (bindless reserved cube slot 2)
   and scales it by `FrameContext::skyLuminance` (push constant) — a normalized source becomes nits,
   exactly as the RTR miss path does with `ambientLight.w`
-- Resolve descriptor set: 6 bindings (color, trace, depth, normals, pyramid, albedo — the effect
-  declares `requiresAlbedo()`)
+- Resolve descriptor set: 9 bindings (color, trace, depth, normals, pyramid, albedo — the effect
+  declares `requiresAlbedo()` —, the view block, the light of the sprites, the reactive mask)
 
 **The resolve output is the RTR contract — PREMULTIPLIED `(color · fresnelTint · confidence,
 confidence)`, with the scalar Fresnel INSIDE the confidence (Sep 2026).** The primary-surface
@@ -289,6 +307,6 @@ belongs to the effects' per-pixel Fresnel + roughness fade, never to the mask.
 
 **Code references:**
 - `Effects/Lighting/SSR.hpp` — Parameters, ResolvePushConstants, setEnvironmentCubemap()
-- `Effects/Lighting/SSR.cpp` — Shader source, descriptor layouts ("SSRResolveInput"), pipeline creation
+- `Effects/Lighting/SSR.cpp` — Shader source, descriptor layouts ("SSRResolveInputSmoke"), pipeline creation
 - `PostProcessEffect.hpp` — Base interface
 - `PostProcessor.hpp/cpp` — Chain management, push constants. `configure()` retires its previous grab pass + per-frame descriptor sets through `Renderer::deferredDestructor()` (frames-in-flight safety, no mid-frame `waitIdle`) — see `src/Vulkan/AGENTS.md`, "Deferred destruction contract". `recordBlit()` (and `GrabPass::recordBlit()`) follow the **batched barrier contract**: exactly two batched `pipelineBarrier()` calls around the back-to-back copies, never one barrier per transition — see [`docs/post-processing-pipeline.md`](../../../post-processing-pipeline.md) § 3 before touching either.

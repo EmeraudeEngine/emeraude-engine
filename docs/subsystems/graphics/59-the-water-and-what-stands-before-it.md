@@ -59,4 +59,8 @@ step 2 or in step 4 with the same pipeline. The scene target had a second LOAD v
 
 Linux, RTX 3070 Ti, 1280 × 720, run [`2026-12-27-rtx-3070-ti-smoke-and-glass-before-the-sea`](../../rundb/2026-12-27-rtx-3070-ti-smoke-and-glass-before-the-sea.md): the trail of a missile over the sea in `city`, two panes before the sea in
 `water-world`, from above and from under the water, 0 `VUID-` and 0 `SYNC-HAZARD`. The sea alone costs nothing that can be measured; a sea and a glass, + 0.14 ms on a frame of 4.5 ms (the copy 0.07 ms, the rest is the
-sea drawn behind the glass). A scene without water is the same picture. Not run: macOS, Windows, AMD.
+sea drawn behind the glass). A scene without water is the same picture.
+
+macOS, Apple M6, run [`2026-12-27-apple-m6-smoke-and-glass-before-the-sea`](../../rundb/2026-12-27-apple-m6-smoke-and-glass-before-the-sea.md): the same pictures, 0 `VUID-`, 0 `SYNC-HAZARD`; the second copy and the glasses take 0.1 ms
+of a frame of 12.3 ms. Windows, RTX 3500 Ada, run [`2026-12-27-rtx-3500-ada-smoke-and-glass-before-the-sea`](../../rundb/2026-12-27-rtx-3500-ada-smoke-and-glass-before-the-sea.md): the same in both lanes, 0 `VUID-`, 0 `SYNC-HAZARD`, the second copy
+0.05 ms of 4.5 ms. Not run: AMD.

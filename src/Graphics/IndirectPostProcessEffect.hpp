@@ -526,7 +526,7 @@ namespace EmEn::Graphics
 				 * what the pixel holds of them, the air in front of each one already laid on it (AirGrid). The pass which lays
 				 * the air over the surface behind takes it out first, with the green of the reactive mask: they would be laid
 				 * the air of the surface on top of their own. Null when the frame keeps none: every sprite then takes the air of
-				 * the surface behind it. */
+				 * the surface behind it. The screen-space reflections take a smoke out of what their rays read with the same two images. */
 				const Vulkan::TextureInterface * spriteLight{nullptr};
 				const Scenes::LightSet * lightSet{nullptr};
 				const Scenes::Component::Camera * camera{nullptr};

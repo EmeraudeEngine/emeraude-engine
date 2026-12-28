@@ -77,6 +77,10 @@ namespace
 	/** @brief The view reconstruction's bindings: after the trace's two samplers, after the resolve's six. */
 	constexpr uint32_t TraceViewBinding{2};
 	constexpr uint32_t ResolveViewBinding{6};
+
+	/** @brief The two samplers of the smoke (withoutSmokeGLSL()): after the resolve's view, after the copy's destination. */
+	constexpr uint32_t ResolveSmokeBinding{7};
+	constexpr uint32_t ColorCopySmokeBinding{2};
 	/** @brief The length the trace gives to a ray which met nothing, in metres: the target holds 16-bit floats. Its shader has the same. */
 	constexpr float SSRFarDistance{65000.0F};
 
@@ -178,10 +182,101 @@ void main()
 }
 )GLSL";
 
+	/**
+	 * @brief Returns `vec4 emWithoutSmoke (sampler2D picture, vec2 uv, uint smoke)`: the picture without the smoke of sprites, and the share of the
+	 * surface behind which is seen through it. The colour is already weighted by that share: it is filtered and blended as it is.
+	 * @note A smoke writes no depth. A reflected ray meets the wall BEHIND it, and the picture there shows the smoke: it was mirrored as a paint on that
+	 * wall, cut where the rays stop meeting it. The picture is C = S + P (AirGridGLSL.hpp): without the light P of the sprites stays the wall S as the
+	 * smoke lets it through, 1 - a. Where the frame does not keep P apart, a hit under a smoke is given up: ⚠️ by its share alone, a white smoke in full
+	 * sun, hundreds of times brighter than a wall in the shade, would still be seen where it covers one hundredth.
+	 * @param firstBinding The binding of the light of the sprites; the reactive mask (their coverage in its green) takes the next one.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string
+	withoutSmokeGLSL (uint32_t firstBinding) noexcept
+	{
+		return
+			"layout(set = 0, binding = " + std::to_string(firstBinding) + ") uniform sampler2D smokeLightTex;\n"
+			"layout(set = 0, binding = " + std::to_string(firstBinding + 1U) + ") uniform sampler2D smokeCoverTex;\n"
+			R"GLSL(
+/* 'smoke': 0 = the frame has no mask, 1 = it tells what the sprites cover, 2 = it keeps their light apart too. */
+vec4
+emWithoutSmoke (sampler2D picture, vec2 uv, uint smoke)
+{
+	vec3 color = textureLod(picture, uv, 0.0).rgb;
+
+	if ( smoke == 0u )
+	{
+		return vec4(color, 1.0);
+	}
+
+	float covered = textureLod(smokeCoverTex, uv, 0.0).g;
+
+	if ( covered <= 0.0 )
+	{
+		return vec4(color, 1.0);
+	}
+
+	if ( smoke == 2u )
+	{
+		return vec4(max(color - textureLod(smokeLightTex, uv, 0.0).rgb, vec3(0.0)), 1.0 - covered);
+	}
+
+	/* Nothing is left of the hit from one fiftieth on. */
+	float seen = max(1.0 - 50.0 * covered, 0.0);
+
+	return vec4(color * seen, seen);
+}
+)GLSL";
+	}
+
+	/* Color pyramid mip 0: the input color without the smoke of the sprites, the same tent as the
+	 * downsample below. The header, then withoutSmokeGLSL(), then the body. */
+	constexpr auto SSRColorCopyComputeShader = R"GLSL(
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D srcColor;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D dstMip;
+
+layout(push_constant) uniform PushConstants
+{
+	int destWidth;
+	int destHeight;
+	int sourceMaxX;
+	int sourceMaxY;
+	uint smoke;
+};
+)GLSL";
+
+	constexpr auto SSRColorCopyComputeBody = R"GLSL(
+void main()
+{
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+	if (p.x >= destWidth || p.y >= destHeight)
+	{
+		return;
+	}
+
+	vec2 invSrc = 1.0 / vec2(float(sourceMaxX + 1), float(sourceMaxY + 1));
+	/* Center of the destination texel's 2x2 source footprint. */
+	vec2 uv = (vec2(p) * 2.0 + 1.0) * invSrc;
+
+	imageStore(dstMip, p, 0.25 * (
+		emWithoutSmoke(srcColor, uv + vec2(-0.5, -0.5) * invSrc, smoke) +
+		emWithoutSmoke(srcColor, uv + vec2( 0.5, -0.5) * invSrc, smoke) +
+		emWithoutSmoke(srcColor, uv + vec2(-0.5,  0.5) * invSrc, smoke) +
+		emWithoutSmoke(srcColor, uv + vec2( 0.5,  0.5) * invSrc, smoke)));
+}
+)GLSL";
+
 	/* Color pyramid downsample: 4 bilinear taps at the corners of the destination texel's
 	 * source footprint — a 4x4 tent. Repeated across the chain it converges toward the
-	 * gaussian pre-convolution the cone lookup interpolates (Uludag, GPU Pro 5). The same
-	 * shader builds mip 0 (input color -> half res) and every subsequent mip. */
+	 * gaussian pre-convolution the cone lookup interpolates (Uludag, GPU Pro 5). It builds every
+	 * mip after the first one; the alpha is the share seen through a smoke, 1 without any. */
 	constexpr auto SSRColorDownsampleComputeShader = R"GLSL(
 #version 450
 
@@ -212,13 +307,11 @@ void main()
 	/* Center of the destination texel's 2x2 source footprint. */
 	vec2 uv = (vec2(p) * 2.0 + 1.0) * invSrc;
 
-	vec3 color = 0.25 * (
-		texture(srcColor, uv + vec2(-0.5, -0.5) * invSrc).rgb +
-		texture(srcColor, uv + vec2( 0.5, -0.5) * invSrc).rgb +
-		texture(srcColor, uv + vec2(-0.5,  0.5) * invSrc).rgb +
-		texture(srcColor, uv + vec2( 0.5,  0.5) * invSrc).rgb);
-
-	imageStore(dstMip, p, vec4(color, 1.0));
+	imageStore(dstMip, p, 0.25 * (
+		texture(srcColor, uv + vec2(-0.5, -0.5) * invSrc) +
+		texture(srcColor, uv + vec2( 0.5, -0.5) * invSrc) +
+		texture(srcColor, uv + vec2(-0.5,  0.5) * invSrc) +
+		texture(srcColor, uv + vec2( 0.5,  0.5) * invSrc)));
 }
 )GLSL";
 
@@ -570,6 +663,8 @@ layout(push_constant) uniform PushConstants
 	float debugNonFinite;
 	/* The frame's IBL group in the bindless table (BindlessTextureManager::iblSlotBase()). */
 	uint iblSlotBase;
+	/* What the frame tells of the smoke of sprites (emWithoutSmoke()). */
+	uint smoke;
 };
 
 )GLSL" EMEN_ENVIRONMENT_BRDF_GLSL R"GLSL(
@@ -673,17 +768,19 @@ void main()
 		vec2 deltaTexels = (traceData.xy - vUV) / vec2(texelSizeX, texelSizeY);
 		float coneWidthTexels = 2.0 * coneTan * length(deltaTexels);
 
-		vec3 reflColor;
+		/* Without the smoke which stands before the hit: the colour weighted by the share of the surface seen
+		 * through it, and that share. */
+		vec4 reflColor;
 
 		if (coneWidthTexels <= 1.0)
 		{
-			reflColor = texture(colorTex, traceData.xy).rgb;
+			reflColor = emWithoutSmoke(colorTex, traceData.xy, smoke);
 		}
 		else
 		{
 			float pyramidLOD = clamp(log2(coneWidthTexels) + pyramidLodOffset, 0.0, pyramidMaxLod);
-			vec3 sharpColor = texture(colorTex, traceData.xy).rgb;
-			vec3 coneColor = textureLod(pyramidTex, traceData.xy, max(pyramidLOD, 0.0)).rgb;
+			vec4 sharpColor = emWithoutSmoke(colorTex, traceData.xy, smoke);
+			vec4 coneColor = textureLod(pyramidTex, traceData.xy, max(pyramidLOD, 0.0));
 
 			/* Fade in the pyramid over cone width 1..2 texels: hides the half-res step. */
 			reflColor = mix(sharpColor, coneColor, clamp(coneWidthTexels - 1.0, 0.0, 1.0));
@@ -729,7 +826,7 @@ void main()
 		 * the Fresnel lobe weight completes it. PREMULTIPLIED output. */
 		confidence *= fresnel;
 
-		outResolve = vec4(reflColor * fresnelTint * confidence, confidence);
+		outResolve = vec4(reflColor.rgb * fresnelTint, reflColor.a) * confidence;
 	}
 	else if (envFallbackIntensity > 0.0)
 	{
@@ -823,13 +920,13 @@ namespace EmEn::Graphics::Effects::Lighting
 		/* Trace input (normals + Hi-Z pyramid): 2 combined image samplers at bindings 0,1, the view reconstruction at 2. */
 		auto traceInputLayout = this->getInputLayout(2, 1);
 
-		/* Resolve input (color + trace + depth + normals + pyramid + albedo, the view reconstruction): 7 bindings, custom. */
-		auto resolveInputLayout = layoutManager.getDescriptorSetLayout("SSRResolveInputView");
+		/* Resolve input (color + trace + depth + normals + pyramid + albedo, the view reconstruction, the smoke): 9 bindings, custom. */
+		auto resolveInputLayout = layoutManager.getDescriptorSetLayout("SSRResolveInputSmoke");
 
 		if ( resolveInputLayout == nullptr )
 		{
-			resolveInputLayout = layoutManager.prepareNewDescriptorSetLayout("SSRResolveInputView");
-			resolveInputLayout->setIdentifier(ClassId, "SSRResolveInputView", "DescriptorSetLayout");
+			resolveInputLayout = layoutManager.prepareNewDescriptorSetLayout("SSRResolveInputSmoke");
+			resolveInputLayout->setIdentifier(ClassId, "SSRResolveInputSmoke", "DescriptorSetLayout");
 			resolveInputLayout->declareCombinedImageSampler(0, VK_SHADER_STAGE_FRAGMENT_BIT);
 			resolveInputLayout->declareCombinedImageSampler(1, VK_SHADER_STAGE_FRAGMENT_BIT);
 			resolveInputLayout->declareCombinedImageSampler(2, VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -841,6 +938,9 @@ namespace EmEn::Graphics::Effects::Lighting
 			resolveInputLayout->declareCombinedImageSampler(5, VK_SHADER_STAGE_FRAGMENT_BIT);
 			/* Binding 6: the view reconstruction (ViewReconstructionGLSL). */
 			resolveInputLayout->declareUniformBuffer(ResolveViewBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
+			/* Bindings 7 and 8: the light of the sprites and what they cover (withoutSmokeGLSL()). */
+			resolveInputLayout->declareCombinedImageSampler(ResolveSmokeBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
+			resolveInputLayout->declareCombinedImageSampler(ResolveSmokeBinding + 1U, VK_SHADER_STAGE_FRAGMENT_BIT);
 			/* NOTE: The environment fallback reads the bindless prefiltered slot (set 1). */
 
 			if ( !layoutManager.createDescriptorSetLayout(resolveInputLayout) )
@@ -895,7 +995,7 @@ namespace EmEn::Graphics::Effects::Lighting
 
 		const auto vertexModule = this->getFullscreenVertexShader();
 		const auto traceFragment = shaderManager.getShaderModuleFromSourceCode(device, "SSR_Trace_FS", ShaderType::FragmentShader, std::string{SSRTraceFragmentShader} + ViewReconstructionGLSL::sourceGLSL(0, TraceViewBinding) + SSRTraceFragmentBody);
-		const auto resolveFragment = shaderManager.getShaderModuleFromSourceCode(device, "SSR_Resolve_FS", ShaderType::FragmentShader, std::string{SSRResolveFragmentShader} + ViewReconstructionGLSL::sourceGLSL(0, ResolveViewBinding) + SSRResolveFragmentBody);
+		const auto resolveFragment = shaderManager.getShaderModuleFromSourceCode(device, "SSR_Resolve_FS", ShaderType::FragmentShader, std::string{SSRResolveFragmentShader} + ViewReconstructionGLSL::sourceGLSL(0, ResolveViewBinding) + withoutSmokeGLSL(ResolveSmokeBinding) + SSRResolveFragmentBody);
 
 		if ( vertexModule == nullptr || traceFragment == nullptr || resolveFragment == nullptr )
 		{
@@ -1115,7 +1215,8 @@ namespace EmEn::Graphics::Effects::Lighting
 			const uint32_t computeSetCount = (framesInFlight * 2U) + m_hiZMipCount + m_colorPyramidMipCount;
 
 			const std::vector< VkDescriptorPoolSize > poolSizes{
-				{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = computeSetCount},
+				/* The colour copy samples the smoke beside its source. */
+				{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = computeSetCount + (framesInFlight * 2U)},
 				{.type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = computeSetCount}
 			};
 
@@ -1318,7 +1419,7 @@ namespace EmEn::Graphics::Effects::Lighting
 				m_colorDownsamplePipeline = std::make_unique< ComputePipeline >(m_hiZPipelineLayout);
 				m_colorDownsamplePipeline->setShaderModule(downsampleModule->handle());
 
-				if ( !m_colorDownsamplePipeline->createOnHardware() )
+				if ( !m_colorDownsamplePipeline->createOnHardware() || !this->createColorCopyPipeline() )
 				{
 					return false;
 				}
@@ -1344,7 +1445,7 @@ namespace EmEn::Graphics::Effects::Lighting
 
 				for ( uint32_t frame = 0; frame < framesInFlight; frame++ )
 				{
-					auto descriptorSet = std::make_unique< DescriptorSet >(m_hiZDescriptorPool, m_hiZDSLayout);
+					auto descriptorSet = std::make_unique< DescriptorSet >(m_hiZDescriptorPool, m_colorCopyDSLayout);
 					descriptorSet->setIdentifier(ClassId, "ColorCopy_DescSet" + std::to_string(frame), "DescriptorSet");
 
 					if ( !descriptorSet->create() )
@@ -1400,6 +1501,80 @@ namespace EmEn::Graphics::Effects::Lighting
 		return true;
 	}
 
+	bool
+	SSR::createColorCopyPipeline () noexcept
+	{
+		auto & renderer = this->renderer();
+		const auto & device = renderer.device();
+
+		m_colorCopyDSLayout = std::make_shared< DescriptorSetLayout >(device, "SSRColorCopyDSLayout");
+		m_colorCopyDSLayout->declareCombinedImageSampler(0, VK_SHADER_STAGE_COMPUTE_BIT);
+		m_colorCopyDSLayout->declareStorageImage(1, VK_SHADER_STAGE_COMPUTE_BIT);
+		m_colorCopyDSLayout->declareCombinedImageSampler(ColorCopySmokeBinding, VK_SHADER_STAGE_COMPUTE_BIT);
+		m_colorCopyDSLayout->declareCombinedImageSampler(ColorCopySmokeBinding + 1U, VK_SHADER_STAGE_COMPUTE_BIT);
+
+		if ( !m_colorCopyDSLayout->createOnHardware() )
+		{
+			return false;
+		}
+
+		m_colorCopyPipelineLayout = std::make_shared< PipelineLayout >(
+			device, "SSRColorCopyPipelineLayout",
+			StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 >{m_colorCopyDSLayout},
+			StaticVector< VkPushConstantRange, 4 >{VkPushConstantRange{
+				.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+				.offset = 0,
+				.size = sizeof(ColorCopyPushConstants)
+			}}
+		);
+
+		if ( !m_colorCopyPipelineLayout->createOnHardware() )
+		{
+			return false;
+		}
+
+		const auto copyModule = renderer.shaderManager().getShaderModuleFromSourceCode(device, "SSR_ColorCopy_CS", ShaderType::ComputeShader, std::string{SSRColorCopyComputeShader} + withoutSmokeGLSL(ColorCopySmokeBinding) + SSRColorCopyComputeBody);
+
+		if ( copyModule == nullptr )
+		{
+			TraceError{ClassId} << "Failed to compile the color pyramid copy shader !";
+
+			return false;
+		}
+
+		m_colorCopyPipeline = std::make_unique< ComputePipeline >(m_colorCopyPipelineLayout);
+		m_colorCopyPipeline->setShaderModule(copyModule->handle());
+
+		return m_colorCopyPipeline->createOnHardware();
+	}
+
+	uint32_t
+	SSR::writeSmokeInputs (const DescriptorSet & descriptorSet, uint32_t firstBinding, const TextureInterface & inputColor, const FrameContext & context) const noexcept
+	{
+		const auto hasMask = context.reactive != nullptr;
+		const auto isApart = hasMask && context.spriteLight != nullptr;
+
+		/* The pyramid's sampler, bilinear as the colour's: the light of the sprites is taken out of a colour filtered the same way. The input
+		 * colour stands in for what the frame has not, and is not read. */
+		const auto write = [this, &descriptorSet] (uint32_t binding, const TextureInterface & texture) {
+			const auto view = texture.imageView();
+
+			return view != nullptr && descriptorSet.writeCombinedImageSampler(binding, *view, *m_colorPyramidSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		};
+
+		if ( !write(firstBinding, isApart ? *context.spriteLight : inputColor) || !write(firstBinding + 1U, hasMask ? *context.reactive : inputColor) )
+		{
+			return 0U;
+		}
+
+		if ( isApart )
+		{
+			return 2U;
+		}
+
+		return hasMask ? 1U : 0U;
+	}
+
 	void
 	SSR::destroy () noexcept
 	{
@@ -1409,6 +1584,9 @@ namespace EmEn::Graphics::Effects::Lighting
 		m_hiZReduceSets.clear();
 		m_colorCopyPerFrame.clear();
 		m_colorReduceSets.clear();
+		m_colorCopyPipeline.reset();
+		m_colorCopyPipelineLayout.reset();
+		m_colorCopyDSLayout.reset();
 		m_colorDownsamplePipeline.reset();
 		m_colorPyramidSampler.reset();
 		m_colorPyramidFullView.reset();
@@ -1555,6 +1733,8 @@ namespace EmEn::Graphics::Effects::Lighting
 			/* This frame's copy set: input color -> pyramid mip 0 (tent downsample). */
 			static_cast< void >(m_colorCopyPerFrame[frameIndex]->writeCombinedImageSampler(0, inputColor));
 
+			const auto smoke = this->writeSmokeInputs(*m_colorCopyPerFrame[frameIndex], ColorCopySmokeBinding, inputColor, context);
+
 			/* Whole pyramid: UNDEFINED -> GENERAL (previous content discarded, fully rewritten). */
 			{
 				const Sync::ImageMemoryBarrier barrier{
@@ -1572,20 +1752,23 @@ namespace EmEn::Graphics::Effects::Lighting
 			const auto baseWidth = static_cast< int32_t >(pyramidExtent.width);
 			const auto baseHeight = static_cast< int32_t >(pyramidExtent.height);
 
-			commandBuffer.bind(*m_colorDownsamplePipeline);
-			commandBuffer.bind(*m_colorCopyPerFrame[frameIndex], *m_hiZPipelineLayout, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
+			commandBuffer.bind(*m_colorCopyPipeline);
+			commandBuffer.bind(*m_colorCopyPerFrame[frameIndex], *m_colorCopyPipelineLayout, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
 
 			{
-				const HiZPushConstants pc{
+				const ColorCopyPushConstants pc{
 					.destWidth = baseWidth,
 					.destHeight = baseHeight,
 					.sourceMaxX = static_cast< int32_t >(inputColor.image()->createInfo().extent.width) - 1,
-					.sourceMaxY = static_cast< int32_t >(inputColor.image()->createInfo().extent.height) - 1
+					.sourceMaxY = static_cast< int32_t >(inputColor.image()->createInfo().extent.height) - 1,
+					.smoke = smoke
 				};
 
-				vkCmdPushConstants(commandBuffer.handle(), m_hiZPipelineLayout->handle(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(HiZPushConstants), &pc);
+				vkCmdPushConstants(commandBuffer.handle(), m_colorCopyPipelineLayout->handle(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ColorCopyPushConstants), &pc);
 				commandBuffer.dispatch(static_cast< uint32_t >((baseWidth + 7) / 8), static_cast< uint32_t >((baseHeight + 7) / 8), 1);
 			}
+
+			commandBuffer.bind(*m_colorDownsamplePipeline);
 
 			for ( uint32_t mip = 1; mip < m_colorPyramidMipCount; mip++ )
 			{
@@ -1710,7 +1893,8 @@ namespace EmEn::Graphics::Effects::Lighting
 				 * in for holds nits × E_pre. The scene-colour samples are already at that scale. */
 				.skyLuminance = context.skyLuminance * context.preExposure,
 				.debugNonFinite = m_debugNonFinite ? 1.0F : 0.0F,
-				.iblSlotBase = BindlessTextureManager::iblSlotBase(frameIndex)
+				.iblSlotBase = BindlessTextureManager::iblSlotBase(frameIndex),
+				.smoke = this->writeSmokeInputs(*m_resolvePerFrame[frameIndex], ResolveSmokeBinding, inputColor, context)
 			};
 
 			IndirectPostProcessEffect::recordFullscreenPass(

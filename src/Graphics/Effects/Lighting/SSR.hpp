@@ -136,8 +136,21 @@ namespace EmEn::Graphics::Effects::Lighting
 			};
 
 			/**
+			 * @brief Push constants for the first mip of the color pyramid: the input color without the smoke of the sprites.
+			 */
+			struct EMEN_API ColorCopyPushConstants
+			{
+				int32_t destWidth;
+				int32_t destHeight;
+				int32_t sourceMaxX;
+				int32_t sourceMaxY;
+				/** @brief What the frame tells of that smoke (writeSmokeInputs()). */
+				uint32_t smoke;
+			};
+
+			/**
 			 * @brief Push constants for the resolve pass (cone lookup + cubemap fallback).
-			 * @note 84 bytes, under the 128-byte Vulkan minimum guarantee. Member order is the
+			 * @note 88 bytes, under the 128-byte Vulkan minimum guarantee. Member order is the
 			 * GLSL block order.
 			 */
 			struct EMEN_API ResolvePushConstants
@@ -164,6 +177,8 @@ namespace EmEn::Graphics::Effects::Lighting
 				/** @brief The frame's IBL group in the bindless table (BindlessTextureManager::iblSlotBase()): the miss path
 				 * reads texturesCube[iblSlotBase + PrefilteredCubemapSlot]. */
 				uint32_t iblSlotBase;
+				/** @brief What the frame tells of the smoke of sprites (writeSmokeInputs()). */
+				uint32_t smoke;
 			};
 
 			/**
@@ -323,6 +338,25 @@ namespace EmEn::Graphics::Effects::Lighting
 
 		private:
 
+			/**
+			 * @brief Creates what fills the first mip of the color pyramid: its descriptor set layout, its pipeline layout and its pipeline.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool createColorCopyPipeline () noexcept;
+
+			/**
+			 * @brief Writes the two samplers which tell the smoke of sprites of the frame: its light, then what it covers.
+			 * @note What the frame has not is replaced by the input color, which the shader does not read.
+			 * @param descriptorSet A reference to the descriptor set of the current frame.
+			 * @param firstBinding The binding of the light of the sprites; the reactive mask takes the next one.
+			 * @param inputColor A reference to the input color.
+			 * @param context A reference to the frame context.
+			 * @return uint32_t What the shader is told: 0 = nothing known, 1 = what the sprites cover, 2 = their light apart too.
+			 */
+			[[nodiscard]]
+			uint32_t writeSmokeInputs (const Vulkan::DescriptorSet & descriptorSet, uint32_t firstBinding, const Vulkan::TextureInterface & inputColor, const FrameContext & context) const noexcept;
+
 			Parameters m_parameters;
 			/* IRTs: trace (half-res), resolve (half-res), blur H (half-res), blur V (half-res). */
 			IntermediateRenderTarget m_traceTarget;
@@ -370,6 +404,10 @@ namespace EmEn::Graphics::Effects::Lighting
 			std::shared_ptr< Vulkan::ImageView > m_colorPyramidFullView;
 			std::shared_ptr< Vulkan::Sampler > m_colorPyramidSampler;
 			std::unique_ptr< Vulkan::ComputePipeline > m_colorDownsamplePipeline;
+			/* The first mip has its own: it takes the smoke of the sprites out of the picture. */
+			std::shared_ptr< Vulkan::DescriptorSetLayout > m_colorCopyDSLayout;
+			std::shared_ptr< Vulkan::PipelineLayout > m_colorCopyPipelineLayout;
+			std::unique_ptr< Vulkan::ComputePipeline > m_colorCopyPipeline;
 			/* Per frame-in-flight: input color -> pyramid mip 0. */
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_colorCopyPerFrame;
 			/* Fixed: one downsample set per destination mip. */
