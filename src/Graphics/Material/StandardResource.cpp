@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <initializer_list>
 #include <optional>
@@ -3782,6 +3783,78 @@ namespace EmEn::Graphics::Material
 		const Base::MutexLock lock{this->propertiesAccess()};
 
 		this->propertyAt(offset) = value;
+	}
+
+	Json::Value
+	StandardResource::readState () const noexcept
+	{
+		const auto triple = [] (const Base::Math::Vector< 3, float > & vector) {
+			Json::Value array{Json::arrayValue};
+			array.append(static_cast< double >(vector[0]));
+			array.append(static_cast< double >(vector[1]));
+			array.append(static_cast< double >(vector[2]));
+
+			return array;
+		};
+
+		Json::Value components{Json::objectValue};
+
+		for ( const auto & [type, component] : m_components )
+		{
+			Json::Value entry{Json::objectValue};
+			entry["variable"] = component->variableName();
+
+			if ( const auto * texture = component->asTexture(); texture != nullptr )
+			{
+				const auto resource = texture->textureResource();
+
+				entry["kind"] = "Texture";
+				entry["sampler"] = texture->samplerName();
+				entry["resource"] = resource != nullptr ? Json::Value{resource->name()} : Json::Value{};
+				entry["channel"] = texture->UVWChannel();
+				entry["scale"] = triple(texture->UVWScale());
+				entry["offset"] = triple(texture->UVWOffset());
+				entry["rotation"] = static_cast< double >(texture->UVWRotation());
+				entry["sourceChannel"] = static_cast< uint32_t >(texture->sourceChannel());
+				entry["alpha"] = texture->alphaEnabled();
+			}
+			else
+			{
+				entry["kind"] = component->type() == Component::Type::Color ? "Color" : "Value";
+			}
+
+			components[to_cstring(type)] = std::move(entry);
+		}
+
+		Json::Value block{Json::arrayValue};
+
+		for ( const auto word : this->propertiesSnapshot() )
+		{
+			block.append(std::bit_cast< uint32_t >(word));
+		}
+
+		Json::Value state{Json::objectValue};
+		state["material"] = this->name();
+		state["flags"] = this->flags();
+		state["blendingMode"] = to_cstring(this->blendingMode());
+		state["density"] = static_cast< double >(this->physicalMaterial().density());
+		state["invertRoughness"] = m_invertRoughness;
+		state["environmentCubemap"] = m_isUsingEnvironmentCubemap;
+		state["environmentCubemapForRefraction"] = m_isUsingEnvironmentCubemapForRefraction;
+		state["environmentCubemapForTransmission"] = m_isUsingEnvironmentCubemapForTransmission;
+		state["grabPassForTransmission"] = m_isUsingGrabPassForTransmission;
+		state["depthBasedOpacity"] = m_isUsingDepthBasedOpacity;
+		state["parallaxOcclusionMapping"] = m_useParallaxOcclusionMapping;
+		state["parallaxIterationsSet"] = m_parallaxIterationsSet;
+		state["reflectionIsArtistic"] = m_reflectionIsArtistic;
+		state["reflectionSourceIsAbsolute"] = m_reflectionSourceIsAbsolute;
+		state["reflectionSourceScale"] = static_cast< double >(m_reflectionSourceScale);
+		state["refractionSourceIsAbsolute"] = m_refractionSourceIsAbsolute;
+		state["refractionSourceScale"] = static_cast< double >(m_refractionSourceScale);
+		state["components"] = std::move(components);
+		state["block"] = std::move(block);
+
+		return state;
 	}
 
 	std::array< float, StandardResource::MaterialPropertiesSize >

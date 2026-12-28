@@ -1404,6 +1404,27 @@ namespace EmEn::Graphics
 			return Console::CommandResult::json(FastJSON::stringify(materials));
 		}, Console::CommandHint::ReadOnly);
 
+		this->bindCommand("getStandardMaterialState", "Returns what a loaded standard material holds once read, as JSON: its flag word, blending mode, density, the choices of its reading, every component (a texture: sampler, resource name, set of coordinates, scale, offset, rotation, source channel, alpha) and the words of its block as 32-bit patterns. A description to compare two readings, not a file format. Never loads a material.",
+			{
+				{"material", "The name of the material, as its store names it (Core.ResourcesManagerService.loadResource() loads one)."}
+			},
+			[this] (const std::string & materialName) {
+				const auto * container = m_resourcesManager.container< Material::StandardResource >();
+
+				if ( container != nullptr )
+				{
+					for ( const auto & material : container->resourcesSnapshot() )
+					{
+						if ( material != nullptr && material->isLoaded() && material->name() == materialName )
+						{
+							return Console::CommandResult::json(FastJSON::stringify(material->readState()));
+						}
+					}
+				}
+
+				return Console::CommandResult::error("No loaded standard material is named '" + materialName + "'.");
+			}, Console::CommandHint::ReadOnly);
+
 		this->bindCommand("setShaderMaterialParameter", "Changes a parameter of a loaded material written in GLSL, for everything drawn with that material and for this run: its file is not touched, nothing is compiled. The value is brought within the limits of the parameter; the answer gives the values kept.",
 			{
 				{"material", "The name of the material (listShaderMaterials() gives them)."},

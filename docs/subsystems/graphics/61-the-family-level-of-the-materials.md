@@ -272,8 +272,30 @@ Material::Interface            what the renderer asks of a material
   as two launches of one binary are, but one of 32 in the flickering `labyrinth` (inside the flicker's own spread).
   Not settled: the blended smoke sprites (equal means, more pixels beyond 16 levels on two cross pairs than on the
   two same-binary pairs; two pairs are too few). The two-set and vertex-colour glTF are mostly hidden by the scene:
-  proven by their programs drawn without an error more than by the picture. Gate `commit`: OK. Not run: macOS,
-  Windows, AMD.
+  proven by their programs drawn without an error more than by the picture. Gate `commit`: OK. macOS and Windows on
+  `develop@e3d9a93f`: builds clean, 19 launches, 0 `VUID-`, 0 `[Error]` (run
+  `2026-12-28-multi-material-surface-level-validation`). Not run: AMD.
+
+## The state read from the store: the proof tool of the definition lot (2026-12-28)
+
+Owner, 2026-12-28 ("Images + définitions du store entier", then "getStandardMaterialState(name)"): the lot which
+moves the JSON reading out of `StandardResource` into `Material::SurfaceDefinition` is proven by the pictures AND by
+the state every store file gives once read, compared before and after. A reading error on a rare key changes no demo.
+
+- `StandardResource::readState()` describes what the material holds (the console command
+  `Core.RendererService.getStandardMaterialState(material)` returns it): the flag word, the blending mode, the
+  density, the choices which are members and not flags, every component in the order of `ComponentType`, the 152
+  words of the block as their 32-bit patterns. A description to compare, not a file format.
+- **Method**: one window-less instance, every name of the container `MaterialStandardResource` loaded by
+  `loadResource()`, waited for, described; one JSON line per material, in name order. The whole store takes 2 to
+  5 minutes on the RTX 3070 Ti machine, under an 8 GB memory cap.
+- **Reference taken before the lot** (engine `develop@e3d9a93f` plus the command): 3934 states of 3935 names, two
+  passes identical to the byte. The missing one is `Debug/ParticleRing`, a material written as a file which the
+  standard reading refuses, as it should (the store lists every material name in every material container).
+- ⚠️ 36 texture components name the resource `Default` in that reference: the reading fell back on the default
+  texture. Not studied (a missing store image, or a declaration the reading does not resolve); it is the same in both
+  passes, so it does not disturb the comparison, and it is to be explained before the lot closes.
+- The MCP conformance check passes with the command (2398 checks, 0 failed).
 
 ## Proof
 

@@ -959,6 +959,18 @@ namespace EmEn::Graphics::Material
 			void setRefractionAmount (float value) noexcept;
 
 			/**
+			 * @brief Returns what the material holds once read, as JSON: a description to compare, not a file format.
+			 * @note The flag word, the blending mode, the density, the choices of the reading which are not flags, every
+			 * component in the order of ComponentType (a texture: its sampler, the name of its resource, its set of
+			 * coordinates, scale, offset, rotation, source channel, alpha; a colour: its four values) and the words of the
+			 * block as their 32-bit patterns, so that two readings compare exactly.
+			 * @note Thread: any; the block is copied under the lock of the values. A cold path (the console): it allocates.
+			 * @return Json::Value An object.
+			 */
+			[[nodiscard]]
+			Json::Value readState () const noexcept EMEN_EXCLUDES(propertiesAccess());
+
+			/**
 			 * @brief Returns the alpha-test threshold.
 			 * @return float
 			 */
