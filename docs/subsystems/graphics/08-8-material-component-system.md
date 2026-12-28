@@ -153,7 +153,8 @@ All material components follow the same parsing pattern via `parseComponentBase(
 > **`"Shininess"` in a manifest is a GLOSSINESS in [0,1], and the lit material stores a ROUGHNESS.**
 > The whole data store was authored as a perceptual glossiness (3834 material files of 3917 hold
 > `0.1`). Since the material merge there is no Blinn-Phong exponent left on the lit path: the
-> conversion happens at the parse boundary ONLY, in `StandardResource::parseSpecularComponent()`,
+> conversion happens at the parse boundary ONLY, in `SurfaceDefinition::readRoughness()` (2026-12-28: the
+> definition is the only reader of the format, graphics doc 61),
 > and it is the canonical complement
 >
 > ```
@@ -172,8 +173,8 @@ All material components follow the same parsing pattern via `parseComponentBase(
 
 **Code references:**
 - `Graphics/Material/Helpers.cpp:parseComponentBase()` - Base parsing
-- `Graphics/Material/StandardResource.cpp:parseReflectionComponent()` - Automatic handling
-- `Graphics/Material/StandardResource.cpp:parseSpecularComponent()` - Glossiness → roughness
+- `Graphics/Material/SurfaceDefinition.cpp:readReflection()` - Automatic handling (applied by `StandardResource::applyComponent()`)
+- `Graphics/Material/SurfaceDefinition.cpp:readRoughness()` - Glossiness → roughness
 
 ### Material Types Array
 

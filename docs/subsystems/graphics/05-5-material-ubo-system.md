@@ -507,7 +507,7 @@ is decided by the `RenderableInstance`, never by the material's transparency mod
 - `Material/Interface.hpp:isAlphaTest()` — RT hit-time alpha test
 - `Material/StandardResource.cpp:requiresAlphaTestedShadows()` — alpha source AND (flag OR `BlendingMode::Normal`)
 - `Material/StandardResource.hpp:enableAlphaTest(threshold)` — the configurable, UBO-backed setter
-- `Material/StandardResource.cpp:parseOpacityComponent()` — the 3-rule JSON contract
+- `Material/SurfaceDefinition.cpp:readOpacity()` (what the file says) and `Material/StandardResource.cpp:applyComponent()` (its `Opacity` case) — the 3-rule JSON contract
 - `Material/StandardResource.cpp:alphaSourceTextureComponent()` — opacity component, else albedo alpha
 - `Material/StandardResource.cpp:generateShadowAlphaTestCode()` — shadow discard against the UBO threshold
 - `Material/StandardResource.cpp:alphaCutoutStatement()` — the fixed or HASHED discard, the one spelling

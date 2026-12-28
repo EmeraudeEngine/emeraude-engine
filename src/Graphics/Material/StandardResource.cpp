@@ -38,9 +38,7 @@
 #include <sstream>
 #include <stop_token>
 #include <string>
-#include <tuple>
 #include <utility>
-#include <variant>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -267,1209 +265,736 @@ namespace EmEn::Graphics::Material
 		return this->setLoadSuccess(true);
 	}
 
-	bool
-	StandardResource::parseAlbedoComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	namespace
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
-
-		/* Try "Albedo" first, fallback to "Diffuse" for Standard material compatibility. */
-		const char * blockKey = AlbedoString;
-
-		if ( !parseComponentBase(data, AlbedoString, fillingType, componentData, true) )
+		/** @brief The sampler and the surface variable of a texture component. */
+		struct TextureNames final
 		{
-			return false;
-		}
+			const char * sampler{nullptr};
+			const char * variable{nullptr};
+		};
 
-		if ( fillingType == FillingType::None )
+		/**
+		 * @brief Returns the names a component type is sampled with.
+		 * @note ⚠️ The colour space follows the VARIABLE name (one ending with "Color" samples an sRGB texture), and the
+		 * definition asks for it from the component type (SurfaceDefinition::isColor()): Component::Texture refuses a
+		 * pair which disagrees.
+		 * @param type The component type.
+		 * @return TextureNames Null names for a type which is never a texture.
+		 */
+		[[nodiscard]]
+		TextureNames
+		textureNames (ComponentType type) noexcept
 		{
-			blockKey = DiffuseString;
-
-			/* Fallback: try "Diffuse" key from Standard material format. */
-			if ( !parseComponentBase(data, DiffuseString, fillingType, componentData, true) )
+			switch ( type )
 			{
-				return false;
+				case ComponentType::Albedo : return {.sampler = Uniform::AlbedoSampler, .variable = StandardResource::SurfaceAlbedoColor};
+				case ComponentType::Roughness : return {.sampler = Uniform::RoughnessSampler, .variable = StandardResource::SurfaceRoughness};
+				case ComponentType::Metalness : return {.sampler = Uniform::MetalnessSampler, .variable = StandardResource::SurfaceMetalness};
+				case ComponentType::Normal : return {.sampler = Uniform::NormalSampler, .variable = StandardResource::SurfaceNormalVector};
+				case ComponentType::Displacement : return {.sampler = Uniform::HeightSampler, .variable = StandardResource::SurfaceHeightValue};
+				case ComponentType::Reflection : return {.sampler = Uniform::ReflectionSampler, .variable = StandardResource::SurfaceReflectionColor};
+				case ComponentType::Refraction : return {.sampler = Uniform::RefractionSampler, .variable = StandardResource::SurfaceRefractionColor};
+				case ComponentType::AutoIllumination : return {.sampler = Uniform::AutoIlluminationSampler, .variable = StandardResource::SurfaceAutoIlluminationColor};
+				case ComponentType::Opacity : return {.sampler = Uniform::OpacitySampler, .variable = StandardResource::SurfaceOpacityAmount};
+				case ComponentType::AmbientOcclusion : return {.sampler = Uniform::AmbientOcclusionSampler, .variable = StandardResource::SurfaceAmbientOcclusion};
+				case ComponentType::ReflectivityMap : return {.sampler = Uniform::ReflectivityMapSampler, .variable = StandardResource::SurfaceReflectivityMap};
+				case ComponentType::ClearCoat : return {.sampler = Uniform::ClearCoatSampler, .variable = StandardResource::SurfaceClearCoatFactor};
+				case ComponentType::ClearCoatRoughness : return {.sampler = Uniform::ClearCoatRoughnessSampler, .variable = StandardResource::SurfaceClearCoatRoughness};
+				case ComponentType::ClearCoatNormal : return {.sampler = Uniform::ClearCoatNormalSampler, .variable = StandardResource::SurfaceClearCoatNormal};
+				case ComponentType::Subsurface : return {.sampler = Uniform::SubsurfaceSampler, .variable = StandardResource::SurfaceSubsurfaceIntensity};
+				case ComponentType::SubsurfaceThickness : return {.sampler = Uniform::SubsurfaceThicknessSampler, .variable = StandardResource::SurfaceSubsurfaceThickness};
+				case ComponentType::Sheen : return {.sampler = Uniform::SheenSampler, .variable = StandardResource::SurfaceSheenColor};
+				case ComponentType::SheenRoughness : return {.sampler = Uniform::SheenRoughnessSampler, .variable = StandardResource::SurfaceSheenRoughness};
+				case ComponentType::Anisotropy : return {.sampler = Uniform::AnisotropySampler, .variable = StandardResource::SurfaceAnisotropy};
+				case ComponentType::Transmission : return {.sampler = Uniform::TransmissionSampler, .variable = StandardResource::SurfaceTransmissionFactor};
+				case ComponentType::Iridescence : return {.sampler = Uniform::IridescenceSampler, .variable = StandardResource::SurfaceIridescenceFactor};
+				case ComponentType::IridescenceThickness : return {.sampler = Uniform::IridescenceThicknessSampler, .variable = StandardResource::SurfaceIridescenceThickness};
+				case ComponentType::VolumeThickness : return {.sampler = Uniform::VolumeThicknessSampler, .variable = StandardResource::SurfaceVolumeThickness};
+				case ComponentType::SpecularColor : return {.sampler = Uniform::SpecularColorSampler, .variable = StandardResource::SurfaceSpecularColor};
+				case ComponentType::Ambient :
+				case ComponentType::Diffuse :
+				case ComponentType::Specular :
+				case ComponentType::Invalid :
+					break;
 			}
-		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Color :
-			{
-				const auto color = parseColorComponent(componentData);
-
-				if ( !this->setAlbedoComponent(color) )
-				{
-					return false;
-				}
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Albedo, std::make_unique< Texture >(Uniform::AlbedoSampler, SurfaceAlbedoColor, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				/* Rule 2 of the opacity contract on the ALBEDO's alpha (owner, 2026-10-05): an explicit AlphaThreshold
-				 * in the albedo block selects the binary CUTOUT on the alpha the albedo texture carries — one texture,
-				 * no separate opacity map (a foliage card). Alpha test, the material STAYS OPAQUE: depth write, the
-				 * G-buffer and the deferred resolve, cutout shadows and RT hits. The glTF loader's alphaMode MASK takes
-				 * the same path. A dedicated Opacity component, when also declared, owns the alpha instead. */
-				if ( const auto threshold = FastJSON::getValue< float >(data[blockKey], JKAlphaThreshold) )
-				{
-					this->enableAlphaTest(threshold.value());
-				}
-			}
-				return true;
-
-			case FillingType::None :
-			default:
-				TraceError{ClassId} << "The albedo component (mandatory) is not present or invalid in PBR material '" << this->name() << "' resource JSON file ! Tried both 'Albedo' and 'Diffuse' keys.";
-
-				return false;
+			return {};
 		}
 	}
 
 	bool
-	StandardResource::parseRoughnessComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyTexture (const SurfaceDefinition & definition, ComponentType type, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		const auto names = textureNames(type);
 
-		if ( !parseComponentBase(data, RoughnessString, fillingType, componentData, true) )
+		if ( names.sampler == nullptr )
 		{
+			TraceError{ClassId} << "Material '" << this->name() << "': the component " << to_cstring(type) << " is never a texture !";
+
 			return false;
 		}
 
-		switch ( fillingType )
+		auto component = std::make_unique< Texture >(names.sampler, names.variable, definition.component(type).texture, serviceProvider);
+
+		/* NOTE: Refused here, with the component's name: a component without a texture could not be linked. */
+		if ( component->textureResource() == nullptr )
 		{
-			case FillingType::Value :
-			{
-				const auto value = parseValueComponent(componentData);
+			TraceError{ClassId} << "Material '" << this->name() << "': the store gives no texture for its " << to_cstring(type) << " component !";
 
-				if ( !this->setRoughnessComponent(value) )
-				{
-					return false;
-				}
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Roughness, std::make_unique< Texture >(Uniform::RoughnessSampler, SurfaceRoughness, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				/* NOTE: With a texture component the scalar is the MULTIPLYING factor — neutral 1.0. */
-				this->setRoughness(FastJSON::getValue< float >(data[RoughnessString], JKValue).value_or(DefaultTextureFactor));
-			}
-				return true;
-
-			case FillingType::None :
-			{
-				/* Fallback: try "Specular" key from Standard material format (inverted). */
-				if ( !parseComponentBase(data, SpecularString, fillingType, componentData, true) )
-				{
-					return false;
-				}
-
-				switch ( fillingType )
-				{
-					case FillingType::Value :
-					{
-						/* Specular value → Roughness (inverted): high specular = low roughness. */
-						const auto specularValue = parseValueComponent(componentData);
-
-						if ( !this->setRoughnessComponent(1.0F - specularValue) )
-						{
-							return false;
-						}
-					}
-						return true;
-
-					case FillingType::Gradient :
-					case FillingType::Texture :
-					case FillingType::VolumeTexture :
-					case FillingType::Cubemap :
-					case FillingType::AnimatedTexture :
-					{
-						/* Specular texture → Roughness texture (inverted automatically). */
-						const auto result = m_components.emplace(ComponentType::Roughness, std::make_unique< Texture >(Uniform::RoughnessSampler, SurfaceRoughness, componentData, fillingType, serviceProvider));
-
-						if ( !result.second || result.first->second == nullptr )
-						{
-							return false;
-						}
-
-						this->enableFlag(TextureEnabled);
-						this->enableFlag(UsePrimaryTextureCoordinates);
-
-						/* Auto-invert since we're using a specular/gloss map as roughness source. */
-						m_invertRoughness = true;
-
-						/* NOTE: With a texture component the scalar is the MULTIPLYING factor — neutral 1.0. */
-						this->setRoughness(FastJSON::getValue< float >(data[SpecularString], JKValue).value_or(DefaultTextureFactor));
-					}
-						return true;
-
-					case FillingType::Color :
-					{
-						/* Legacy Phong specular COLOR (material merge, Lot 3). The canonical
-						 * conversion is roughness = 1 - glossiness (Khronos archived spec-gloss
-						 * extension; the manifest "Shininess" IS an authored GLOSSINESS [0,1] —
-						 * the 813ea2ea contract, see StandardResource::specularExponentFromGlossiness()).
-						 * ⚠️ The Khronos "F0 = specular color" half is DELIBERATELY not applied:
-						 * it presumes spec-gloss-authored data where specular is a dielectric F0
-						 * (~0.04). Legacy Phong colors are HIGHLIGHT intensities (bright greys) —
-						 * mapped raw to F0 they read near-mirror. For a dielectric, the perceptual
-						 * equivalent of a bright Phong highlight is the LOW ROUGHNESS the
-						 * glossiness already provides; F0 stays the 0.04 dielectric default. */
-						const auto shininessOpt = FastJSON::getValue< float >(data[SpecularString], JKShininess);
-
-						this->setRoughnessComponent(shininessOpt.has_value() ? 1.0F - clampToUnit(shininessOpt.value()) : DefaultRoughness);
-					}
-						return true;
-
-					case FillingType::None :
-					{
-						/* Last fallback: a bare Shininess value on the Specular component —
-						 * an authored GLOSSINESS [0,1], complement = linear roughness (Lot 3). */
-						const auto shininessOpt = FastJSON::getValue< float >(data[SpecularString], JKShininess);
-
-						this->setRoughnessComponent(shininessOpt.has_value() ? 1.0F - clampToUnit(shininessOpt.value()) : DefaultRoughness);
-					}
-						return true;
-
-					default:
-						TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource roughness component (from Specular fallback) !";
-
-						return false;
-				}
-			}
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource roughness component !";
-
-				return false;
+			return false;
 		}
+
+		if ( !m_components.emplace(type, std::move(component)).second )
+		{
+			TraceError{ClassId} << "Material '" << this->name() << "': its " << to_cstring(type) << " component is already set !";
+
+			return false;
+		}
+
+		this->enableFlag(TextureEnabled);
+		this->enableFlag(UsePrimaryTextureCoordinates);
+
+		return true;
 	}
 
 	bool
-	StandardResource::parseMetalnessComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyAlbedoComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, MetalnessString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Albedo);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( !textured )
+		{
+			return this->setAlbedoComponent(component.color);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Albedo, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
+		/* Rule 2 of the opacity contract on the ALBEDO's alpha (owner, 2026-10-05): an explicit AlphaThreshold
+		 * in the albedo block selects the binary CUTOUT on the alpha the albedo texture carries — one texture,
+		 * no separate opacity map (a foliage card). Alpha test, the material STAYS OPAQUE: depth write, the
+		 * G-buffer and the deferred resolve, cutout shadows and RT hits. The glTF loader's alphaMode MASK takes
+		 * the same path. A dedicated Opacity component, when also declared, owns the alpha instead. */
+		if ( const auto & threshold = definition.albedo().alphaThreshold; threshold.has_value() )
 		{
-			case FillingType::Value :
-			{
-				const auto value = parseValueComponent(componentData);
-
-				if ( !this->setMetalnessComponent(value) )
-				{
-					return false;
-				}
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Metalness, std::make_unique< Texture >(Uniform::MetalnessSampler, SurfaceMetalness, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				/* NOTE: With a texture component the scalar is the MULTIPLYING factor — neutral 1.0
-				 * (DefaultMetalness would ZERO the texture out). */
-				this->setMetalness(FastJSON::getValue< float >(data[MetalnessString], JKValue).value_or(DefaultTextureFactor));
-			}
-				return true;
-
-			case FillingType::None :
-				/* Metalness is optional, use default (dielectric). */
-				this->setMetalnessComponent(DefaultMetalness);
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource metalness component !";
-
-				return false;
+			this->enableAlphaTest(threshold.value());
 		}
+
+		return true;
 	}
 
 	bool
-	StandardResource::parseNormalComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyRoughnessComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, NormalString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Roughness);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( !textured )
+		{
+			return this->setRoughnessComponent(component.value);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Roughness, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
+		/* A specular / gloss map read as the roughness: the sample is inverted. */
+		if ( definition.roughness().inverted )
 		{
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Normal, std::make_unique< Texture >(Uniform::NormalSampler, SurfaceNormalVector, componentData, fillingType, serviceProvider, PixelFactory::Channel::Red, true));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				this->setNormalScale(FastJSON::getValue< float >(data[NormalString], JKScale).value_or(DefaultNormalScale));
-			}
-				return true;
-
-			case FillingType::None :
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource normal component !";
-
-				return false;
+			m_invertRoughness = true;
 		}
+
+		/* NOTE: With a texture component the scalar is the MULTIPLYING factor — neutral 1.0. */
+		this->setRoughness(component.factor);
+
+		return true;
 	}
 
 	bool
-	StandardResource::parseHeightComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyMetalnessComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, HeightString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Metalness);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( !textured )
+		{
+			return this->setMetalnessComponent(component.value);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Metalness, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Displacement, std::make_unique< Texture >(Uniform::HeightSampler, SurfaceHeightValue, componentData, fillingType, serviceProvider));
+		this->setMetalness(component.factor);
 
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				m_useParallaxOcclusionMapping = true;
-
-				this->setHeightScale(FastJSON::getValue< float >(data[HeightString], JKScale).value_or(DefaultHeightScale));
-
-				/* Optional: the material's own layer count, and the geometry-to-parallax band of a mesh-shading
-				 * surface. Absent keys keep the defaults (the POMIterations setting, no band). */
-				if ( data[HeightString].isMember(JKParallaxIterations) )
-				{
-					if ( const auto iterations = FastJSON::getValue< int32_t >(data[HeightString], JKParallaxIterations) )
-					{
-						this->setParallaxIterations(iterations.value());
-					}
-					else
-					{
-						TraceWarning{ClassId} << "Material '" << this->name() << "' : '" << JKParallaxIterations << "' must be an integer, ignored !";
-					}
-				}
-
-				if ( data[HeightString].isMember(JKParallaxHandover) )
-				{
-					if ( const auto handover = FastJSON::getValue< Math::Vector< 2, float > >(data[HeightString], JKParallaxHandover) )
-					{
-						this->setParallaxHandover(handover->x(), handover->y());
-					}
-					else
-					{
-						TraceWarning{ClassId} << "Material '" << this->name() << "' : '" << JKParallaxHandover << "' must be [start, end] in metres, ignored !";
-					}
-				}
-			}
-				return true;
-
-			case FillingType::None :
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource height component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseReflectionComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyNormalComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		const auto & component = definition.component(ComponentType::Normal);
 
-		if ( !parseComponentBase(data, ReflectionString, fillingType, componentData, true) )
+		if ( !this->applyTexture(definition, ComponentType::Normal, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Automatic :
-			{
-				/* Use scene environment cubemap at render time. */
-				this->setReflectionComponentFromEnvironmentCubemap(FastJSON::getValue< float >(componentData, JKIBLIntensity).value_or(DefaultIBLIntensity));
-			}
-				return true;
+		this->setNormalScale(component.factor);
 
-			case FillingType::Value :
-			{
-				/* Post-process only reflection: no cubemap IBL, just SSR/RTR via the G-buffer
-				 * reflectivity. The scalar shares the ReflectionAmount UBO slot with the artistic
-				 * override — the two are mutually exclusive by construction, this branch creates no
-				 * Reflection component and the component branch never reaches here. */
-				/* ⚠️ parseValueComponent, NOT getValue(componentData, "Amount"): for a Value type
-				 * parseComponentBase sets componentData to the NUMBER itself
-				 * (`componentData = component["Data"]`), so reading an "Amount" key out of it
-				 * always failed and the authored value was silently replaced by the 0.5 fallback.
-				 * The path had therefore never honoured its own parameter — which is also why the
-				 * documented "publish exactly zero" opt-out did not work. Same helper the Roughness
-				 * component uses for the identical shape. */
-				this->setPostProcessReflectivity(parseValueComponent(componentData));
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Reflection, std::make_unique< Texture >(Uniform::ReflectionSampler, SurfaceReflectionColor, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				/* Explicitly authored cubemap: artistic intent, never replaced by SSR/RTR. */
-				m_reflectionIsArtistic = true;
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				/* D2 artistic override: the optional Amount scales the mix; the neutral 1.0
-				 * default leaves it BRDF-controlled. */
-				this->setReflectionAmount(FastJSON::getValue< float >(data[ReflectionString], JKAmount).value_or(DefaultReflectionAmount));
-			}
-				return true;
-
-			case FillingType::None :
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource reflection component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseRefractionComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyHeightComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		const auto & component = definition.component(ComponentType::Displacement);
 
-		if ( !parseComponentBase(data, RefractionString, fillingType, componentData, true) )
+		if ( !this->applyTexture(definition, ComponentType::Displacement, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
+		m_useParallaxOcclusionMapping = true;
+
+		this->setHeightScale(component.factor);
+
+		/* Optional: the material's own layer count, and the geometry-to-parallax band of a mesh-shading
+		 * surface. Absent keys keep the defaults (the POMIterations setting, no band). */
+		if ( const auto & iterations = definition.height().iterations; iterations.has_value() )
 		{
-			case FillingType::Automatic :
-			{
-				/* Use scene environment cubemap at render time. */
-				this->setRefractionComponentFromEnvironmentCubemap(FastJSON::getValue< float >(componentData, JKIOR).value_or(DefaultIOR));
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Refraction, std::make_unique< Texture >(Uniform::RefractionSampler, SurfaceRefractionColor, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				this->setIOR(FastJSON::getValue< float >(data[RefractionString], JKIOR).value_or(DefaultIOR));
-
-				/* D2 artistic override: the optional Amount scales the mix; the neutral 1.0
-				 * default leaves the blend Fresnel-controlled. */
-				this->setRefractionAmount(FastJSON::getValue< float >(data[RefractionString], JKAmount).value_or(DefaultRefractionAmount));
-			}
-				return true;
-
-			case FillingType::None :
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource refraction component !";
-
-				return false;
+			this->setParallaxIterations(iterations.value());
 		}
+
+		if ( const auto & handover = definition.height().handover; handover.has_value() )
+		{
+			this->setParallaxHandover(handover->x(), handover->y());
+		}
+
+		return true;
 	}
 
 	bool
-	StandardResource::parseAutoIlluminationComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyReflectionComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, AutoIlluminationString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Reflection);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( component.filling == Filling::Automatic )
+		{
+			/* Use scene environment cubemap at render time. */
+			this->setReflectionComponentFromEnvironmentCubemap(definition.reflection().IBLIntensity);
+
+			return true;
+		}
+
+		if ( !textured )
+		{
+			/* Post-process only reflection: no cubemap IBL, just SSR/RTR via the G-buffer
+			 * reflectivity. The scalar shares the ReflectionAmount UBO slot with the artistic
+			 * override — the two are mutually exclusive by construction, this branch creates no
+			 * Reflection component and the component branch never reaches here. */
+			this->setPostProcessReflectivity(component.value);
+
+			return true;
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Reflection, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Color :
-			{
-				const auto color = parseColorComponent(componentData);
-				const auto amount = FastJSON::getValue< float >(data[AutoIlluminationString], JKAmount).value_or(DefaultAutoIlluminationAmount);
+		/* Explicitly authored cubemap: artistic intent, never replaced by SSR/RTR. */
+		m_reflectionIsArtistic = true;
 
-				if ( !this->setAutoIlluminationComponent(color, amount) )
-				{
-					return false;
-				}
-			}
-				return true;
+		/* D2 artistic override: the optional Amount scales the mix; the neutral 1.0
+		 * default leaves it BRDF-controlled. */
+		this->setReflectionAmount(component.factor);
 
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::AutoIllumination, std::make_unique< Texture >(Uniform::AutoIlluminationSampler, SurfaceAutoIlluminationColor, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				/* The texel is multiplied by the emissive colour: white, the identity (its default is black). */
-				this->setAutoIlluminationColor(PixelFactory::White);
-				this->setAutoIlluminationAmount(FastJSON::getValue< float >(data[AutoIlluminationString], JKAmount).value_or(DefaultAutoIlluminationAmount));
-			}
-				return true;
-
-			case FillingType::None :
-				/* AutoIllumination is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource auto-illumination component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseOpacityComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyRefractionComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, OpacityString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Refraction);
+
+		if ( component.filling == Filling::Automatic )
+		{
+			/* Use scene environment cubemap at render time. */
+			this->setRefractionComponentFromEnvironmentCubemap(definition.refraction().IOR);
+
+			return true;
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Refraction, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Value :
-			{
-				/* Rule 1: a global value is a uniform transparency (blending). */
-				const auto value = parseValueComponent(componentData);
+		this->setIOR(definition.refraction().IOR);
 
-				if ( !this->setOpacityComponent(value) )
-				{
-					return false;
-				}
-			}
-				return true;
+		/* D2 artistic override: the optional Amount scales the mix; the neutral 1.0
+		 * default leaves the blend Fresnel-controlled. */
+		this->setRefractionAmount(component.factor);
 
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Opacity, std::make_unique< Texture >(Uniform::OpacitySampler, SurfaceOpacityAmount, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-				this->enableFlag(OpacityEnabled);
-
-				this->setOpacity(FastJSON::getValue< float >(data[OpacityString], JKAmount).value_or(DefaultOpacity));
-
-				/* Owner's 3-rule contract: an explicit AlphaThreshold key selects the binary
-				 * CUTOUT mode (rule 2) — alpha test, the material STAYS OPAQUE. Without it the
-				 * map is a grayscale per-pixel alpha scale (rule 3) — blending. */
-				if ( const auto threshold = FastJSON::getValue< float >(data[OpacityString], JKAlphaThreshold) )
-				{
-					this->enableAlphaTest(threshold.value());
-				}
-				else
-				{
-					this->enableBlending(BlendingMode::Normal);
-				}
-			}
-				return true;
-
-			case FillingType::None :
-				/* Opacity is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource opacity component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseAmbientOcclusionComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyAutoIlluminationComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, AmbientOcclusionString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::AutoIllumination);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( !textured )
+		{
+			return this->setAutoIlluminationComponent(component.color, component.factor);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::AutoIllumination, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::AmbientOcclusion, std::make_unique< Texture >(Uniform::AmbientOcclusionSampler, SurfaceAmbientOcclusion, componentData, fillingType, serviceProvider));
+		/* The texel is multiplied by the emissive colour: white, the identity (its default is black). */
+		this->setAutoIlluminationColor(PixelFactory::White);
+		this->setAutoIlluminationAmount(component.factor);
 
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				this->setAOIntensity(FastJSON::getValue< float >(data[AmbientOcclusionString], JKAmount).value_or(DefaultAOIntensity));
-			}
-				return true;
-
-			case FillingType::None :
-				/* AmbientOcclusion is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource ambient occlusion component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseReflectivityMapComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyOpacityComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, ReflectivityMapString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Opacity);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( !textured )
+		{
+			/* Rule 1: a global value is a uniform transparency (blending). */
+			return this->setOpacityComponent(component.value);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Opacity, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
+		this->enableFlag(OpacityEnabled);
+
+		this->setOpacity(component.factor);
+
+		/* Owner's 3-rule contract: an explicit AlphaThreshold key selects the binary
+		 * CUTOUT mode (rule 2) — alpha test, the material STAYS OPAQUE. Without it the
+		 * map is a grayscale per-pixel alpha scale (rule 3) — blending. */
+		if ( const auto & threshold = definition.opacity().alphaThreshold; threshold.has_value() )
 		{
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::ReflectivityMap, std::make_unique< Texture >(Uniform::ReflectivityMapSampler, SurfaceReflectivityMap, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-			}
-				return true;
-
-			case FillingType::None :
-				/* ReflectivityMap is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource reflectivity map component !";
-
-				return false;
+			this->enableAlphaTest(threshold.value());
 		}
+		else
+		{
+			this->enableBlending(BlendingMode::Normal);
+		}
+
+		return true;
 	}
 
 	bool
-	StandardResource::parseClearCoatComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyAmbientOcclusionComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		const auto & component = definition.component(ComponentType::AmbientOcclusion);
 
-		if ( !parseComponentBase(data, ClearCoatString, fillingType, componentData, true) )
+		if ( !this->applyTexture(definition, ComponentType::AmbientOcclusion, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Value :
-			{
-				const auto factor = parseValueComponent(componentData);
-				const auto roughness = FastJSON::getValue< float >(data[ClearCoatString], JKRoughness).value_or(DefaultClearCoatRoughness);
+		this->setAOIntensity(component.factor);
 
-				if ( !this->setClearCoatComponent(factor, roughness) )
-				{
-					return false;
-				}
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::ClearCoat, std::make_unique< Texture >(Uniform::ClearCoatSampler, SurfaceClearCoatFactor, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				this->setClearCoatFactor(FastJSON::getValue< float >(data[ClearCoatString], JKValue).value_or(1.0F));
-				this->setClearCoatRoughness(FastJSON::getValue< float >(data[ClearCoatString], JKRoughness).value_or(DefaultClearCoatRoughness));
-
-				/* NOTE: ClearCoatRoughness and ClearCoatNormal are companion MAPS and are read
-				 * uniformly with every other one — see parseTextureMapComponent(). They used to be
-				 * parsed HERE, inside this Texture branch only, so a clear coat declared as a
-				 * scalar Value silently dropped its roughness map. */
-			}
-				return true;
-
-			case FillingType::None :
-				/* ClearCoat is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource clear coat component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseSubsurfaceComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyClearCoatComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, SubsurfaceString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::ClearCoat);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( !textured )
+		{
+			return this->setClearCoatComponent(component.value, definition.clearCoat().roughness);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::ClearCoat, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Value :
-			{
-				const auto intensity = parseValueComponent(componentData);
-				const auto radius = FastJSON::getValue< float >(data[SubsurfaceString], JKRadius).value_or(DefaultSubsurfaceRadius);
-				const auto & colorData = data[SubsurfaceString][JKColor];
-				const auto color = colorData.isArray() ? parseColorComponent(colorData) : DefaultSubsurfaceColor;
+		this->setClearCoatFactor(component.factor);
+		this->setClearCoatRoughness(definition.clearCoat().roughness);
 
-				if ( !this->setSubsurfaceComponent(intensity, radius, color) )
-				{
-					return false;
-				}
-
-				/* Check for separate SubsurfaceThickness texture. */
-				FillingType thicknessFillingType{};
-				Json::Value thicknessData{};
-
-				if ( parseComponentBase(data, SubsurfaceThicknessString, thicknessFillingType, thicknessData, true) && thicknessFillingType != FillingType::None )
-				{
-					const auto thicknessResult = m_components.emplace(ComponentType::SubsurfaceThickness, std::make_unique< Texture >(Uniform::SubsurfaceThicknessSampler, SurfaceSubsurfaceThickness, thicknessData, thicknessFillingType, serviceProvider));
-
-					if ( !thicknessResult.second || thicknessResult.first->second == nullptr )
-					{
-						return false;
-					}
-
-					this->enableFlag(TextureEnabled);
-					this->enableFlag(UsePrimaryTextureCoordinates);
-				}
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Subsurface, std::make_unique< Texture >(Uniform::SubsurfaceSampler, SurfaceSubsurfaceIntensity, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				this->setSubsurfaceIntensity(FastJSON::getValue< float >(data[SubsurfaceString], JKValue).value_or(1.0F));
-				this->setSubsurfaceRadius(FastJSON::getValue< float >(data[SubsurfaceString], JKRadius).value_or(DefaultSubsurfaceRadius));
-
-				{
-					const auto & colorData = data[SubsurfaceString][JKColor];
-					const auto color = colorData.isArray() ? parseColorComponent(colorData) : DefaultSubsurfaceColor;
-					this->setSubsurfaceColor(color);
-				}
-
-				/* Check for separate SubsurfaceThickness texture. */
-				FillingType thicknessFillingType{};
-				Json::Value thicknessData{};
-
-				if ( parseComponentBase(data, SubsurfaceThicknessString, thicknessFillingType, thicknessData, true) && thicknessFillingType != FillingType::None )
-				{
-					const auto thicknessResult = m_components.emplace(ComponentType::SubsurfaceThickness, std::make_unique< Texture >(Uniform::SubsurfaceThicknessSampler, SurfaceSubsurfaceThickness, thicknessData, thicknessFillingType, serviceProvider));
-
-					if ( !thicknessResult.second || thicknessResult.first->second == nullptr )
-					{
-						return false;
-					}
-				}
-			}
-				return true;
-
-			case FillingType::None :
-				/* Subsurface is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource subsurface component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseSheenComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applySubsurfaceComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, SheenString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Subsurface);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( textured )
+		{
+			if ( !this->applyTexture(definition, ComponentType::Subsurface, serviceProvider) )
+			{
+				return false;
+			}
+
+			this->setSubsurfaceIntensity(component.factor);
+			this->setSubsurfaceRadius(definition.subsurface().radius);
+			this->setSubsurfaceColor(definition.subsurface().color);
+		}
+		else if ( !this->setSubsurfaceComponent(component.value, definition.subsurface().radius, definition.subsurface().color) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
+		/* The thickness map is read only beside a declared subsurface. */
+		if ( definition.component(ComponentType::SubsurfaceThickness).filling == Filling::Texture )
 		{
-			case FillingType::Color :
-			{
-				const auto color = parseColorComponent(componentData);
-				const auto roughness = FastJSON::getValue< float >(data[SheenString], JKRoughness).value_or(DefaultSheenRoughness);
-
-				if ( !this->setSheenComponent(color, roughness) )
-				{
-					return false;
-				}
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Sheen, std::make_unique< Texture >(Uniform::SheenSampler, SurfaceSheenColor, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				{
-					const auto & colorData = data[SheenString][JKColor];
-					const auto color = colorData.isArray() ? parseColorComponent(colorData) : DefaultSheenColor;
-					this->setSheenColor(color);
-				}
-
-				this->setSheenRoughness(FastJSON::getValue< float >(data[SheenString], JKRoughness).value_or(DefaultSheenRoughness));
-			}
-				return true;
-
-			case FillingType::None :
-				/* Sheen is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource sheen component !";
-
-				return false;
+			return this->applyTexture(definition, ComponentType::SubsurfaceThickness, serviceProvider);
 		}
+
+		return true;
 	}
 
 	bool
-	StandardResource::parseAnisotropyComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applySheenComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, AnisotropyString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Sheen);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( !textured )
+		{
+			return this->setSheenComponent(component.color, definition.sheen().roughness);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Sheen, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Value :
-			{
-				const auto anisotropy = parseValueComponent(componentData);
-				const auto rotation = FastJSON::getValue< float >(data[AnisotropyString], JKRotation).value_or(DefaultAnisotropyRotation);
+		this->setSheenColor(definition.sheen().color);
+		this->setSheenRoughness(definition.sheen().roughness);
 
-				if ( !this->setAnisotropyComponent(anisotropy, rotation) )
-				{
-					return false;
-				}
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Anisotropy, std::make_unique< Texture >(Uniform::AnisotropySampler, SurfaceAnisotropy, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				this->setAnisotropy(FastJSON::getValue< float >(data[AnisotropyString], JKValue).value_or(0.5F));
-				this->setAnisotropyRotation(FastJSON::getValue< float >(data[AnisotropyString], JKRotation).value_or(DefaultAnisotropyRotation));
-			}
-				return true;
-
-			case FillingType::None :
-				/* Anisotropy is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource anisotropy component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseTransmissionComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyAnisotropyComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		FillingType fillingType{};
-		Json::Value componentData{};
+		using Filling = SurfaceDefinition::Filling;
 
-		if ( !parseComponentBase(data, TransmissionString, fillingType, componentData, true) )
+		const auto & component = definition.component(ComponentType::Anisotropy);
+		const bool textured = component.filling == Filling::Texture;
+
+		if ( !textured )
+		{
+			return this->setAnisotropyComponent(component.value, definition.anisotropy().rotation);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Anisotropy, serviceProvider) )
 		{
 			return false;
 		}
 
-		switch ( fillingType )
-		{
-			case FillingType::Value :
-			{
-				const auto factor = parseValueComponent(componentData);
-				const auto & attenuationColorData = data[TransmissionString][JKAttenuationColor];
-				const auto attenuationColor = attenuationColorData.isArray() ? parseColorComponent(attenuationColorData) : DefaultAttenuationColor;
-				const auto attenuationDistance = FastJSON::getValue< float >(data[TransmissionString], JKAttenuationDistance).value_or(DefaultAttenuationDistance);
-				const auto thickness = FastJSON::getValue< float >(data[TransmissionString], JKThickness).value_or(DefaultThicknessFactor);
+		this->setAnisotropy(component.factor);
+		this->setAnisotropyRotation(definition.anisotropy().rotation);
 
-				if ( FastJSON::getValue< bool >(data[TransmissionString], JKScreenSpace).value_or(false) )
-				{
-					if ( !this->setTransmissionComponentFromGrabPass(factor, attenuationColor, attenuationDistance, thickness) )
-					{
-						return false;
-					}
-				}
-				else
-				{
-					if ( !this->setTransmissionComponent(factor, attenuationColor, attenuationDistance, thickness) )
-					{
-						return false;
-					}
-				}
-			}
-				return true;
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Transmission, std::make_unique< Texture >(Uniform::TransmissionSampler, SurfaceTransmissionFactor, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				const auto & attenuationColorData = data[TransmissionString][JKAttenuationColor];
-				const auto attenuationColor = attenuationColorData.isArray() ? parseColorComponent(attenuationColorData) : DefaultAttenuationColor;
-				this->setAttenuationColor(attenuationColor);
-				this->setAttenuationDistance(FastJSON::getValue< float >(data[TransmissionString], JKAttenuationDistance).value_or(DefaultAttenuationDistance));
-				this->setThicknessFactor(FastJSON::getValue< float >(data[TransmissionString], JKThickness).value_or(DefaultThicknessFactor));
-				this->setTransmissionFactor(FastJSON::getValue< float >(data[TransmissionString], JKValue).value_or(1.0F));
-
-				/* Where the transmitted light comes from, as the value form and the code setters choose it: the rendered scene
-				 * behind the surface on "ScreenSpace" (the grab pass), the environment cubemap otherwise. Without a source
-				 * nothing declares the transmitted colour the lighting reads, and the program did not compile. */
-				if ( FastJSON::getValue< bool >(data[TransmissionString], JKScreenSpace).value_or(false) )
-				{
-					m_isUsingGrabPassForTransmission = true;
-					m_isUsingEnvironmentCubemapForTransmission = false;
-				}
-				else
-				{
-					m_isUsingEnvironmentCubemapForTransmission = true;
-				}
-			}
-				return true;
-
-			case FillingType::None :
-				/* Transmission is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource transmission component !";
-
-				return false;
-		}
+		return true;
 	}
 
 	bool
-	StandardResource::parseComponents (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	StandardResource::applyTransmissionComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
 	{
-		if ( !this->parseAlbedoComponent(data, serviceProvider) )
-		{
-			TraceError{ClassId} << "Error while parsing the albedo component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
+		using Filling = SurfaceDefinition::Filling;
 
+		const auto & component = definition.component(ComponentType::Transmission);
+		const bool textured = component.filling == Filling::Texture;
+
+		const auto & transmission = definition.transmission();
+
+		if ( !textured )
+		{
+			return transmission.screenSpace ?
+				this->setTransmissionComponentFromGrabPass(component.value, transmission.attenuationColor, transmission.attenuationDistance, transmission.thickness) :
+				this->setTransmissionComponent(component.value, transmission.attenuationColor, transmission.attenuationDistance, transmission.thickness);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Transmission, serviceProvider) )
+		{
 			return false;
 		}
 
-		if ( !this->parseRoughnessComponent(data, serviceProvider) )
-		{
-			TraceError{ClassId} << "Error while parsing the roughness component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
+		this->setAttenuationColor(transmission.attenuationColor);
+		this->setAttenuationDistance(transmission.attenuationDistance);
+		this->setThicknessFactor(transmission.thickness);
+		this->setTransmissionFactor(component.factor);
 
+		/* Where the transmitted light comes from, as the value form and the code setters choose it: the rendered scene
+		 * behind the surface on "ScreenSpace" (the grab pass), the environment cubemap otherwise. Without a source
+		 * nothing declares the transmitted colour the lighting reads, and the program did not compile. */
+		if ( transmission.screenSpace )
+		{
+			m_isUsingGrabPassForTransmission = true;
+			m_isUsingEnvironmentCubemapForTransmission = false;
+		}
+		else
+		{
+			m_isUsingEnvironmentCubemapForTransmission = true;
+		}
+
+		return true;
+	}
+
+	bool
+	StandardResource::applyIridescenceComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	{
+		using Filling = SurfaceDefinition::Filling;
+
+		const auto & component = definition.component(ComponentType::Iridescence);
+		const bool textured = component.filling == Filling::Texture;
+
+		const auto & iridescence = definition.iridescence();
+
+		if ( !textured )
+		{
+			return this->setIridescenceComponent(component.value, iridescence.IOR, iridescence.thicknessMin, iridescence.thicknessMax);
+		}
+
+		if ( !this->applyTexture(definition, ComponentType::Iridescence, serviceProvider) )
+		{
 			return false;
 		}
 
-		if ( !this->parseMetalnessComponent(data, serviceProvider) )
-		{
-			TraceError{ClassId} << "Error while parsing the metalness component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
+		this->setIridescenceFactor(component.factor);
+		this->setIridescenceIOR(iridescence.IOR);
+		this->setIridescenceThicknessMin(iridescence.thicknessMin);
+		this->setIridescenceThicknessMax(iridescence.thicknessMax);
 
-			return false;
+		return true;
+	}
+
+	bool
+	StandardResource::applyComponent (const SurfaceDefinition & definition, ComponentType type, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	{
+		using Filling = SurfaceDefinition::Filling;
+
+		if ( definition.component(type).filling == Filling::None )
+		{
+			return true;
 		}
 
-		if ( !this->parseNormalComponent(data, serviceProvider) )
+		switch ( type )
 		{
-			TraceError{ClassId} << "Error while parsing the normal component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
+			case ComponentType::Albedo :
+				return this->applyAlbedoComponent(definition, serviceProvider);
 
-			return false;
+			case ComponentType::Roughness :
+				return this->applyRoughnessComponent(definition, serviceProvider);
+
+			case ComponentType::Metalness :
+				return this->applyMetalnessComponent(definition, serviceProvider);
+
+			case ComponentType::Normal :
+				return this->applyNormalComponent(definition, serviceProvider);
+
+			case ComponentType::Displacement :
+				return this->applyHeightComponent(definition, serviceProvider);
+
+			case ComponentType::Reflection :
+				return this->applyReflectionComponent(definition, serviceProvider);
+
+			case ComponentType::Refraction :
+				return this->applyRefractionComponent(definition, serviceProvider);
+
+			case ComponentType::AutoIllumination :
+				return this->applyAutoIlluminationComponent(definition, serviceProvider);
+
+			case ComponentType::Opacity :
+				return this->applyOpacityComponent(definition, serviceProvider);
+
+			case ComponentType::AmbientOcclusion :
+				return this->applyAmbientOcclusionComponent(definition, serviceProvider);
+
+			case ComponentType::ClearCoat :
+				return this->applyClearCoatComponent(definition, serviceProvider);
+
+			case ComponentType::Subsurface :
+				return this->applySubsurfaceComponent(definition, serviceProvider);
+
+			case ComponentType::Sheen :
+				return this->applySheenComponent(definition, serviceProvider);
+
+			case ComponentType::Anisotropy :
+				return this->applyAnisotropyComponent(definition, serviceProvider);
+
+			case ComponentType::Transmission :
+				return this->applyTransmissionComponent(definition, serviceProvider);
+
+			case ComponentType::Iridescence :
+				return this->applyIridescenceComponent(definition, serviceProvider);
+
+			/* The maps: only ever a texture, nothing of their own beside it. The subsurface thickness is applied with the
+			 * subsurface. */
+			case ComponentType::ReflectivityMap :
+			case ComponentType::ClearCoatRoughness :
+			case ComponentType::ClearCoatNormal :
+			case ComponentType::SpecularColor :
+			case ComponentType::IridescenceThickness :
+			case ComponentType::VolumeThickness :
+			case ComponentType::SheenRoughness :
+				return this->applyTexture(definition, type, serviceProvider);
+
+			case ComponentType::SubsurfaceThickness :
+				return true;
+
+			case ComponentType::Ambient :
+			case ComponentType::Diffuse :
+			case ComponentType::Specular :
+			case ComponentType::Invalid :
+				break;
 		}
 
-		if ( !this->parseHeightComponent(data, serviceProvider) )
-		{
-			TraceError{ClassId} << "Error while parsing the height component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
+		TraceError{ClassId} << "Material '" << this->name() << "': the component " << to_cstring(type) << " is not one a definition applies !";
 
-			return false;
+		return false;
+	}
+
+	bool
+	StandardResource::applyDefinition (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept
+	{
+		/* NOTE: The order the format was always read in: a later component may rely on what an earlier one raised. */
+		static constexpr std::array< ComponentType, 17 > Components{
+			ComponentType::Albedo, ComponentType::Roughness, ComponentType::Metalness, ComponentType::Normal,
+			ComponentType::Displacement, ComponentType::Reflection, ComponentType::Refraction,
+			ComponentType::AutoIllumination, ComponentType::Opacity, ComponentType::AmbientOcclusion,
+			ComponentType::ReflectivityMap, ComponentType::ClearCoat, ComponentType::Subsurface, ComponentType::Sheen,
+			ComponentType::Anisotropy, ComponentType::Transmission, ComponentType::Iridescence
+		};
+
+		/* ⚠️ A feature's maps are TOP-LEVEL components named after their `ComponentType`, applied here unconditionally:
+		 * never nested inside the feature's own block, never conditional on how that block was filled. */
+		static constexpr std::array< ComponentType, 6 > Maps{
+			ComponentType::ClearCoatRoughness, ComponentType::ClearCoatNormal, ComponentType::SpecularColor,
+			ComponentType::IridescenceThickness, ComponentType::VolumeThickness, ComponentType::SheenRoughness
+		};
+
+		for ( const auto type : Components )
+		{
+			if ( !this->applyComponent(definition, type, serviceProvider) )
+			{
+				TraceError{ClassId} << "Unable to apply the " << to_cstring(type) << " component of PBR material '" << this->name() << "' !";
+
+				return false;
+			}
 		}
 
-		if ( !this->parseReflectionComponent(data, serviceProvider) )
-		{
-			TraceError{ClassId} << "Error while parsing the reflection component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
+		/* The matter and the contact of the surface (optional "PhysicalMaterial" object). */
+		this->physicalMaterial() = definition.physicalMaterial();
 
-			return false;
+		const auto & topLevel = definition.topLevel();
+
+		/* Optional dispersion value (a number, not a full component). */
+		if ( topLevel.dispersion.has_value() )
+		{
+			this->setDispersionComponent(topLevel.dispersion.value());
 		}
 
-		if ( !this->parseRefractionComponent(data, serviceProvider) )
+		/* Optional specular component (KHR_materials_specular). */
+		if ( const auto & specular = definition.specular(); specular.factor.has_value() )
 		{
-			TraceError{ClassId} << "Error while parsing the refraction component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
+			this->setSpecularFactor(specular.factor.value());
 
-			return false;
+			if ( specular.color.has_value() )
+			{
+				this->setSpecularColor(specular.color.value());
+			}
 		}
 
-		if ( !this->parseAutoIlluminationComponent(data, serviceProvider) )
+		for ( const auto type : Maps )
 		{
-			TraceError{ClassId} << "Error while parsing the auto-illumination component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
+			if ( !this->applyComponent(definition, type, serviceProvider) )
+			{
+				TraceError{ClassId} << "Unable to apply the " << to_cstring(type) << " texture map of PBR material '" << this->name() << "' !";
 
-			return false;
+				return false;
+			}
 		}
 
-		if ( !this->parseOpacityComponent(data, serviceProvider) )
+		/* Material index of refraction (KHR_materials_ior), at the TOP LEVEL.
+		 * ⚠️ The IOR belongs to the MATERIAL — it drives the dielectric F0 in all four ambient Fresnel branches, not
+		 * just refraction. The `Refraction` block still sets it when present, and is applied first, so this key has the
+		 * last word when both appear. */
+		if ( topLevel.IOR.has_value() )
 		{
-			TraceError{ClassId} << "Error while parsing the opacity component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
+			this->setIOR(topLevel.IOR.value());
 		}
 
-		if ( !this->parseAmbientOcclusionComponent(data, serviceProvider) )
+		/* Optional emissive strength value (KHR_materials_emissive_strength). */
+		if ( topLevel.emissiveStrength.has_value() )
 		{
-			TraceError{ClassId} << "Error while parsing the ambient occlusion component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
+			this->setProperty(EmissiveStrengthOffset, std::max(0.0F, topLevel.emissiveStrength.value()));
 		}
 
-		if ( !this->parseReflectivityMapComponent(data, serviceProvider) )
+		/* Optional per-material atmospheric response. Both are neutral at 1.0, so a manifest that
+		 * says nothing keeps today's behaviour exactly. */
+		if ( topLevel.fogResponse.has_value() )
 		{
-			TraceError{ClassId} << "Error while parsing the reflectivity map component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
+			this->setFogResponse(topLevel.fogResponse.value());
 		}
 
-		if ( !this->parseClearCoatComponent(data, serviceProvider) )
+		if ( topLevel.DoFMask.has_value() )
 		{
-			TraceError{ClassId} << "Error while parsing the clear coat component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
+			this->setDoFMask(topLevel.DoFMask.value());
 		}
 
-		if ( !this->parseSubsurfaceComponent(data, serviceProvider) )
+		if ( topLevel.AOResponse.has_value() )
 		{
-			TraceError{ClassId} << "Error while parsing the subsurface component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
+			this->setAOResponse(topLevel.AOResponse.value());
 		}
 
-		if ( !this->parseSheenComponent(data, serviceProvider) )
+		/* The visible face of light sources (a lamp's panel): its emission is the lights' own. Absent = a free
+		 * emitter, as before the key existed. */
+		if ( topLevel.lightFace.has_value() )
 		{
-			TraceError{ClassId} << "Error while parsing the sheen component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
-		}
-
-		if ( !this->parseAnisotropyComponent(data, serviceProvider) )
-		{
-			TraceError{ClassId} << "Error while parsing the anisotropy component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
-		}
-
-		if ( !this->parseTransmissionComponent(data, serviceProvider) )
-		{
-			TraceError{ClassId} << "Error while parsing the transmission component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
-		}
-
-		if ( !this->parseIridescenceComponent(data, serviceProvider) )
-		{
-			TraceError{ClassId} << "Error while parsing the iridescence component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return false;
+			this->setLightFace(topLevel.lightFace.value());
 		}
 
 		return true;
@@ -1492,109 +1017,12 @@ namespace EmEn::Graphics::Material
 		Json::Value packed;
 		const Json::Value & data = this->planPackedTextures(planned, packed, serviceProvider) ? packed : planned;
 
-		if ( !this->parseComponents(data, serviceProvider) )
+		/* NOTE: The definition is the only reader of the format; the material applies what it holds. */
+		SurfaceDefinition definition;
+
+		if ( !definition.read(data, this->name()) || !this->applyDefinition(definition, serviceProvider) )
 		{
 			return this->setLoadSuccess(false);
-		}
-
-		/* The matter and the contact of the surface (optional "PhysicalMaterial" object). A refused object is reported
-		 * and leaves the defaults: the material still draws. */
-		static_cast< void >(this->physicalMaterial().load(data));
-
-		/* Parse optional dispersion value (simple float, not a full component). */
-		if ( data.isMember(DispersionString) )
-		{
-			this->setDispersionComponent(FastJSON::getValue< float >(data, DispersionString).value_or(DefaultDispersion));
-		}
-
-		/* Parse optional specular component (KHR_materials_specular). */
-		if ( !this->parseSpecularComponent(data) )
-		{
-			TraceError{ClassId} << "Error while parsing the specular component for PBR material '" << this->name() << "' resource from JSON file !" "\n" "Data : " << data;
-
-			return this->setLoadSuccess(false);
-		}
-
-		/* ============================================================================
-		 * COMPANION TEXTURE MAPS — one uniform pass, one rule.
-		 *
-		 * ⚠️ A feature's maps are TOP-LEVEL components named after their `ComponentType`, read
-		 * here unconditionally. They are never nested inside the feature's own block and never
-		 * conditional on how that block was filled. Before 2026-08-29 the format did neither
-		 * consistently: `ClearCoatRoughness` was read only when `ClearCoat` itself happened to be
-		 * a texture, and `ClearCoatNormal`, `SpecularColor`, `IridescenceThickness` and
-		 * `VolumeThickness` had no JSON path at all — they existed only as C++ setters.
-		 *
-		 * ⚠️ Adding a map means adding ONE line here. Do not grow a bespoke branch inside a
-		 * feature parser again.
-		 * ============================================================================ */
-		{
-			const std::array< std::tuple< const char *, ComponentType, const char *, const char * >, 6 > textureMaps{{
-				{ClearCoatRoughnessString, ComponentType::ClearCoatRoughness, Uniform::ClearCoatRoughnessSampler, SurfaceClearCoatRoughness},
-				{ClearCoatNormalString, ComponentType::ClearCoatNormal, Uniform::ClearCoatNormalSampler, SurfaceClearCoatNormal},
-				{SpecularColorString, ComponentType::SpecularColor, Uniform::SpecularColorSampler, SurfaceSpecularColor},
-				{IridescenceThicknessString, ComponentType::IridescenceThickness, Uniform::IridescenceThicknessSampler, SurfaceIridescenceThickness},
-				{VolumeThicknessString, ComponentType::VolumeThickness, Uniform::VolumeThicknessSampler, SurfaceVolumeThickness},
-				{SheenRoughnessString, ComponentType::SheenRoughness, Uniform::SheenRoughnessSampler, SurfaceSheenRoughness}
-			}};
-
-			for ( const auto & [componentName, componentType, samplerName, variableName] : textureMaps )
-			{
-				if ( !this->parseTextureMapComponent(data, componentName, componentType, samplerName, variableName, serviceProvider) )
-				{
-					TraceError{ClassId} << "Error while parsing the '" << componentName << "' texture map for PBR material '" << this->name() << "' resource from JSON file !";
-
-					return this->setLoadSuccess(false);
-				}
-			}
-		}
-
-		/* Material index of refraction (KHR_materials_ior), at the TOP LEVEL.
-		 * ⚠️ It used to be reachable ONLY from inside the `Refraction` block, so a transmissive
-		 * glass that wanted an IOR without a cubemap refraction could not declare one at all. The
-		 * IOR belongs to the MATERIAL — since Aug 2026 it drives the dielectric F0 in all four
-		 * ambient Fresnel branches, not just refraction. The `Refraction` block still sets it when
-		 * present, and runs first, so this key has the last word when both appear. */
-		if ( data.isMember(JKIOR) )
-		{
-			this->setIOR(FastJSON::getValue< float >(data, JKIOR).value_or(DefaultIOR));
-		}
-
-		/* Parse optional emissive strength value (KHR_materials_emissive_strength). */
-		if ( data.isMember(EmissiveStrengthString) )
-		{
-			this->setProperty(EmissiveStrengthOffset, std::max(0.0F, FastJSON::getValue< float >(data, EmissiveStrengthString).value_or(DefaultEmissiveStrength)));
-		}
-
-		/* Optional per-material atmospheric response. Both are neutral at 1.0, so a manifest that
-		 * says nothing keeps today's behaviour exactly. */
-		if ( data.isMember(FogResponseString) )
-		{
-			this->setFogResponse(FastJSON::getValue< float >(data, FogResponseString).value_or(DefaultFogResponse));
-		}
-
-		if ( data.isMember(DoFMaskString) )
-		{
-			this->setDoFMask(FastJSON::getValue< float >(data, DoFMaskString).value_or(DefaultDoFMask));
-		}
-
-		if ( data.isMember(AOResponseString) )
-		{
-			this->setAOResponse(FastJSON::getValue< float >(data, AOResponseString).value_or(DefaultAOResponse));
-		}
-
-		/* The visible face of light sources (a lamp's panel): its emission is the lights' own. Absent = a free
-		 * emitter, as before the key existed. */
-		if ( data.isMember(LightFaceString) )
-		{
-			if ( const auto lightFace = FastJSON::getValue< bool >(data, LightFaceString); lightFace.has_value() )
-			{
-				this->setLightFace(lightFace.value());
-			}
-			else
-			{
-				TraceWarning{ClassId} << "The key '" << LightFaceString << "' of material '" << this->name() << "' is not a boolean, ignored !";
-			}
 		}
 
 		if ( m_components.empty() )
@@ -2334,27 +1762,27 @@ namespace EmEn::Graphics::Material
 		Json::Value packed;
 		const Json::Value & data = this->planPackedTextures(planned, packed, serviceProvider) ? packed : planned;
 
-		using Parser = bool (StandardResource::*)(const Json::Value &, Resources::AbstractServiceProvider &) noexcept;
-
-		const std::array< std::tuple< const char *, ComponentType, Parser >, 8 > parsers{{
-			{AlbedoString, ComponentType::Albedo, &StandardResource::parseAlbedoComponent},
-			{OpacityString, ComponentType::Opacity, &StandardResource::parseOpacityComponent},
-			{NormalString, ComponentType::Normal, &StandardResource::parseNormalComponent},
-			{AmbientOcclusionString, ComponentType::AmbientOcclusion, &StandardResource::parseAmbientOcclusionComponent},
-			{RoughnessString, ComponentType::Roughness, &StandardResource::parseRoughnessComponent},
-			{MetalnessString, ComponentType::Metalness, &StandardResource::parseMetalnessComponent},
-			{HeightString, ComponentType::Displacement, &StandardResource::parseHeightComponent},
-			{AutoIlluminationString, ComponentType::AutoIllumination, &StandardResource::parseAutoIlluminationComponent}
+		static constexpr std::array< std::pair< const char *, ComponentType >, 8 > Sources{{
+			{AlbedoString, ComponentType::Albedo},
+			{OpacityString, ComponentType::Opacity},
+			{NormalString, ComponentType::Normal},
+			{AmbientOcclusionString, ComponentType::AmbientOcclusion},
+			{RoughnessString, ComponentType::Roughness},
+			{MetalnessString, ComponentType::Metalness},
+			{HeightString, ComponentType::Displacement},
+			{AutoIlluminationString, ComponentType::AutoIllumination}
 		}};
 
-		for ( const auto & [key, type, parser] : parsers )
+		SurfaceDefinition definition;
+
+		for ( const auto & [key, type] : Sources )
 		{
 			if ( !data.isMember(key) )
 			{
 				continue;
 			}
 
-			if ( !(this->*parser)(data, serviceProvider) )
+			if ( !definition.readComponent(data, type, this->name()) || !this->applyComponent(definition, type, serviceProvider) )
 			{
 				TraceError{ClassId} << "Material '" << this->name() << "': unable to resolve its " << key << " source !";
 
@@ -6223,7 +5651,7 @@ namespace EmEn::Graphics::Material
 
 		/* No cubemap, no sampler, no Reflection component: the value is published into the
 		 * material-properties G-buffer for SSR/RTR to read. Mirror of the "Value" filling type
-		 * handled in parseReflectionComponent().
+		 * applied by applyComponent().
 		 * ⚠️ The scalar goes in the UBO and the ROUTING in a flag bit, deliberately. It used to
 		 * reach the shader as a GLSL literal (`"(" + std::to_string(amount) + ")"`), and the
 		 * program caches key on the descriptor layout and on material FLAG BITS, never on plain
@@ -8057,161 +7485,6 @@ namespace EmEn::Graphics::Material
 		}
 
 		this->markVideoMemoryDirty();
-	}
-
-	/* ==================== Specular JSON Parsing ==================== */
-
-	bool
-	StandardResource::parseTextureMapComponent (const Json::Value & data, const char * componentName, ComponentType componentType, const char * samplerName, const char * variableName, Resources::AbstractServiceProvider & serviceProvider) noexcept
-	{
-		FillingType fillingType{};
-		Json::Value componentData{};
-
-		/* Absent is not an error: parseComponentBase() returns true with FillingType::None. */
-		if ( !parseComponentBase(data, componentName, fillingType, componentData, true) )
-		{
-			return false;
-		}
-
-		if ( fillingType == FillingType::None )
-		{
-			return true;
-		}
-
-		/* NOTE: Without an explicit 'SourceChannel', the map reads its type's channel (glTF: the thickness maps in G). */
-		const auto result = m_components.emplace(componentType, std::make_unique< Texture >(samplerName, variableName, componentData, fillingType, serviceProvider, defaultSourceChannel(componentType), componentType == ComponentType::ClearCoatNormal));
-
-		if ( !result.second || result.first->second == nullptr )
-		{
-			TraceError{ClassId} << "Unable to create the '" << componentName << "' texture map of material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		this->enableFlag(TextureEnabled);
-		this->enableFlag(UsePrimaryTextureCoordinates);
-
-		return true;
-	}
-
-	bool
-	StandardResource::parseSpecularComponent (const Json::Value & data) noexcept
-	{
-		/* NOTE: A trust boundary (a material file). The component reads like every other one (docs/material-json-format.md):
-		 * { "Type": "Value", "Data": <factor>, "Color": [r, g, b(, a)] }. An absent component keeps the defaults (factor 1,
-		 * white); anything present of the wrong shape refuses the material. parseComponentBase() checks the objects first:
-		 * jsoncpp's isMember() aborts on another type. */
-		FillingType fillingType{};
-		Json::Value componentData{};
-
-		if ( !parseComponentBase(data, SpecularKHRString, fillingType, componentData, true) )
-		{
-			return false;
-		}
-
-		if ( fillingType == FillingType::None )
-		{
-			return true;
-		}
-
-		if ( fillingType != FillingType::Value )
-		{
-			TraceError{ClassId} << "The '" << SpecularKHRString << "' component only takes the type 'Value' (KHR_materials_specular's factor) !";
-
-			return false;
-		}
-
-		const auto factor = FastJSON::asValue< float >(componentData);
-
-		if ( !factor )
-		{
-			TraceError{ClassId} << "The '" << SpecularKHRString << "' factor must be a finite number !";
-
-			return false;
-		}
-
-		this->setSpecularFactor(*factor);
-
-		const auto & specularData = data[SpecularKHRString];
-
-		if ( specularData.isMember(JKColor) )
-		{
-			const auto & colorData = specularData[JKColor];
-
-			if ( !colorData.isArray() )
-			{
-				TraceError{ClassId} << "The '" << SpecularKHRString << "' color must be a JSON array !";
-
-				return false;
-			}
-
-			this->setSpecularColor(parseColorComponent(colorData));
-		}
-
-		return true;
-	}
-
-	/* ==================== Iridescence JSON Parsing ==================== */
-
-	bool
-	StandardResource::parseIridescenceComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept
-	{
-		FillingType fillingType{};
-		Json::Value componentData{};
-
-		if ( !parseComponentBase(data, IridescenceString, fillingType, componentData, true) )
-		{
-			return false;
-		}
-
-		switch ( fillingType )
-		{
-			case FillingType::Value :
-			{
-				const auto factor = parseValueComponent(componentData);
-				const auto ior = FastJSON::getValue< float >(data[IridescenceString], "IOR").value_or(DefaultIridescenceIOR);
-				const auto thicknessMin = FastJSON::getValue< float >(data[IridescenceString], "ThicknessMin").value_or(DefaultIridescenceThicknessMin);
-				const auto thicknessMax = FastJSON::getValue< float >(data[IridescenceString], "ThicknessMax").value_or(DefaultIridescenceThicknessMax);
-
-				return this->setIridescenceComponent(factor, ior, thicknessMin, thicknessMax);
-			}
-
-			case FillingType::Gradient :
-			case FillingType::Texture :
-			case FillingType::VolumeTexture :
-			case FillingType::Cubemap :
-			case FillingType::AnimatedTexture :
-			{
-				const auto result = m_components.emplace(ComponentType::Iridescence, std::make_unique< Texture >(Uniform::IridescenceSampler, SurfaceIridescenceFactor, componentData, fillingType, serviceProvider));
-
-				if ( !result.second || result.first->second == nullptr )
-				{
-					return false;
-				}
-
-				this->enableFlag(TextureEnabled);
-				this->enableFlag(UsePrimaryTextureCoordinates);
-
-				const auto ior = FastJSON::getValue< float >(data[IridescenceString], "IOR").value_or(DefaultIridescenceIOR);
-				const auto thicknessMin = FastJSON::getValue< float >(data[IridescenceString], "ThicknessMin").value_or(DefaultIridescenceThicknessMin);
-				const auto thicknessMax = FastJSON::getValue< float >(data[IridescenceString], "ThicknessMax").value_or(DefaultIridescenceThicknessMax);
-
-				this->setIridescenceFactor(FastJSON::getValue< float >(data[IridescenceString], JKValue).value_or(1.0F));
-				this->setIridescenceIOR(ior);
-				this->setIridescenceThicknessMin(thicknessMin);
-				this->setIridescenceThicknessMax(thicknessMax);
-			}
-				return true;
-
-			case FillingType::None :
-				/* Iridescence is optional. */
-				return true;
-
-			default:
-				TraceError{ClassId} << "Invalid filling type for PBR material '" << this->name() << "' resource iridescence component !";
-
-				return false;
-		}
 	}
 
 	/* ==================== Emissive Strength Component (KHR_materials_emissive_strength) ==================== */

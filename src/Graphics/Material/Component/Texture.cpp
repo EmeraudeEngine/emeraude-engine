@@ -28,13 +28,11 @@
 
 /* STL inclusions. */
 #include <cstdint>
-#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
 
 /* Local inclusions. */
-#include "FastJSON.hpp"
 #include "Graphics/GPUTextureSet.hpp"
 #include "Graphics/ImageResource.hpp"
 #include "Graphics/TextureResource/AnimatedTexture2D.hpp"
@@ -44,7 +42,6 @@
 #include "Graphics/TextureResource/Texture3D.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/Types.hpp"
-#include "Logging/Severity.hpp"
 #include "Resources/Container.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
@@ -87,78 +84,37 @@ namespace EmEn::Graphics::Material::Component
 		return false;
 	}
 
-	Texture::Texture (const char * samplerName, std::string variableName, const Json::Value & data, const FillingType & fillingType, Resources::AbstractServiceProvider & serviceProvider, Base::PixelFactory::Channel defaultSourceChannel, bool normalMap) noexcept
+	Texture::Texture (const char * samplerName, std::string variableName, const SurfaceDefinition::TextureDeclaration & declaration, Resources::AbstractServiceProvider & serviceProvider) noexcept
 		: m_samplerName{samplerName},
 		m_variableName{std::move(variableName)},
-		m_sourceChannel{defaultSourceChannel}
+		m_UVWScale{declaration.UVWScale},
+		m_UVWOffset{declaration.UVWOffset},
+		m_UVWChannel{declaration.UVWChannel},
+		m_sourceChannel{declaration.sourceChannel},
+		m_alphaEnabled{declaration.alphaEnabled}
 	{
-		if ( !data.isObject() || !data.isMember(JKResourceName) )
+		/* NOTE: The colour space is part of the texture's IDENTITY (owner decision 2026-10-14): the definition asks for it
+		 * from the component, the variable samples it by its name. The two must agree. */
+		if ( declaration.usage.sRGB != m_variableName.ends_with("Color") )
 		{
-			TraceError{ClassId} << "There is no '" << JKResourceName << "' key in Json structure !";
+			TraceError{ClassId} <<
+				"The texture '" << declaration.resourceName << "' is declared " << ( declaration.usage.sRGB ? "sRGB" : "linear" ) << ", "
+				"the material variable '" << m_variableName << "' samples the other colour space !";
 
 			return;
 		}
 
-		const auto resourceName = FastJSON::getValue< std::string >(data, JKResourceName);
-
-		if ( !resourceName.has_value() )
-		{
-			TraceError{ClassId} << "The key '" << JKResourceName << "' key in Json structure must be a string !";
-
-			return;
-		}
-
-		const auto usage = this->parseUsage(data, normalMap);
-
-		if ( !usage.has_value() )
-		{
-			return;
-		}
-
-		m_textureResource = findStoreTexture(fillingType, *resourceName, *usage, serviceProvider);
+		m_textureResource = findStoreTexture(declaration.kind, declaration.resourceName, declaration.usage, serviceProvider);
 
 		if ( m_textureResource == nullptr )
 		{
-			TraceError{ClassId} << "Unable to find " << to_cstring(fillingType) << " '" << *resourceName << "' !";
+			TraceError{ClassId} << "Unable to find " << to_cstring(declaration.kind) << " '" << declaration.resourceName << "' !";
 
 			return;
 		}
 
 		/* NOTE: Make a copy for the texture interface smart-point. */
 		m_texture = m_textureResource;
-
-		this->parseSamplingOptions(data);
-	}
-
-	std::optional< TextureResource::Usage >
-	Texture::parseUsage (const Json::Value & data, bool normalMap) const noexcept
-	{
-		/* NOTE: The colour space and the normal map flip are part of the texture's IDENTITY (owner decision
-		 * 2026-10-14): they are requested here, from the usage, and getStoreTexture() hands out the variant created
-		 * with them — never written on the shared store texture, where a second material would change them for the
-		 * first one, or the write would race the upload on a pool worker.
-		 * Convention: a material variable name ending with "Color" is a perceptual colour (albedo, emissive...)
-		 * encoded in sRGB, decoded to linear by the GPU on sampling. "FlipNormalMapY": true converts a
-		 * Direct3D-style normal map (+Y down) into the Khronos convention. A normal map is BC5 (graphics § 39, D8). */
-		TextureResource::Usage usage{};
-		usage.sRGB = m_variableName.ends_with("Color");
-		usage.normalMap = normalMap;
-
-		if ( data.isMember(JKFlipNormalMapY) )
-		{
-			const auto flip = FastJSON::getValue< bool >(data, JKFlipNormalMapY);
-
-			if ( !flip.has_value() )
-			{
-				TraceError{ClassId} << "The key '" << JKFlipNormalMapY << "' in Json structure must be a boolean !";
-
-				return std::nullopt;
-			}
-
-			usage.flipNormalMapY = *flip;
-		}
-
-		return usage;
 	}
 
 	std::shared_ptr< TextureResource::Abstract >
@@ -211,88 +167,6 @@ namespace EmEn::Graphics::Material::Component
 		Tracer::error(ClassId, "Invalid texture type !");
 
 		return nullptr;
-	}
-
-	void
-	Texture::parseVector3 (const Json::Value & data, const char * key, Vector< 3, float > & target) noexcept
-	{
-		if ( !data.isMember(key) )
-		{
-			return;
-		}
-
-		const auto & jsonNode = data[key];
-
-		if ( !jsonNode.isArray() )
-		{
-			TraceError{ClassId} << "The '" << key << "' key must be a numeric value array ! ";
-
-			return;
-		}
-
-		for ( uint32_t index = 0; index < 3; index++ )
-		{
-			const auto value = FastJSON::asValue< float >(jsonNode[index]);
-
-			if ( !value.has_value() )
-			{
-				TraceError{ClassId} << "Json array #" << index << " value is not a finite number !";
-
-				return;
-			}
-
-			target[index] = *value;
-		}
-	}
-
-	void
-	Texture::parseSamplingOptions (const Json::Value & data) noexcept
-	{
-		/* Check the optional UVW channel. */
-		if ( data.isMember(JKChannel) )
-		{
-			if ( const auto channel = FastJSON::asValue< uint32_t >(data[JKChannel]); channel.has_value() )
-			{
-				m_UVWChannel = *channel;
-			}
-			else
-			{
-				TraceWarning{ClassId} <<
-					"The '" << JKChannel << "' key in Json structure is not an unsigned integer ! "
-					"Leaving UVW channel to 0 ...";
-			}
-		}
-
-		/* Check the optional source color channel (scalar components reading a packed texture). */
-		if ( data.isMember(JKSourceChannel) )
-		{
-			if ( const auto channel = FastJSON::asValue< uint32_t >(data[JKSourceChannel]); channel.has_value() && *channel <= 3 )
-			{
-				m_sourceChannel = static_cast< Base::PixelFactory::Channel >(*channel);
-			}
-			else
-			{
-				TraceWarning{ClassId} <<
-					"The '" << JKSourceChannel << "' key in Json structure is not numeric (0:R, 1:G, 2:B, 3:A) ! "
-					"Leaving the component's default source channel ...";
-			}
-		}
-
-		/* Check the optional UVW scale, then the offset (uv * scale + offset). */
-		parseVector3(data, JKUVWScale, m_UVWScale);
-		parseVector3(data, JKUVWOffset, m_UVWOffset);
-
-		if ( data.isMember(JKEnableAlpha) )
-		{
-			if ( const auto enabled = FastJSON::asValue< bool >(data[JKEnableAlpha]); enabled.has_value() )
-			{
-				m_alphaEnabled = *enabled;
-			}
-			else
-			{
-				TraceError{ClassId} << "The '" << JKEnableAlpha << "' key in Json structure is not a boolean !";
-			}
-		}
 	}
 
 	bool

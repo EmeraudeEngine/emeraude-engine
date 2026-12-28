@@ -93,6 +93,8 @@ namespace EmEn::Graphics::Material
 	static constexpr auto JKParallaxIterations{"ParallaxIterations"};
 	static constexpr auto JKParallaxHandover{"ParallaxHandover"};
 	static constexpr auto JKScreenSpace{"ScreenSpace"};
+	static constexpr auto JKThicknessMin{"ThicknessMin"};
+	static constexpr auto JKThicknessMax{"ThicknessMax"};
 
 	/**
 	 * @brief Returns the filling type token from a JSON value.

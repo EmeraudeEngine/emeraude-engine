@@ -276,6 +276,66 @@ Material::Interface            what the renderer asks of a material
   `develop@e3d9a93f`: builds clean, 19 launches, 0 `VUID-`, 0 `[Error]` (run
   `2026-12-28-multi-material-surface-level-validation`). Not run: AMD.
 
+## The description level: `Material::SurfaceDefinition` (2026-12-28)
+
+What a material file says of a surface, read ONCE and held as plain data: names, usages, sampling options, factors.
+Nothing of the video memory, no texture requested. It is the only reader of the standard material format; the
+standard material applies a definition, the layered material will read one per layer.
+
+```
+JSON of the file ──(planGPUTextures, planPackedTextures: rewritings, unchanged)──▶ JSON
+JSON ──SurfaceDefinition::read()──▶ SurfaceDefinition          plain data, normalised
+SurfaceDefinition ──StandardResource::applyDefinition()──▶ components, flags, values of the block
+```
+
+Owner decisions (2026-12-28), each one a question asked before the code:
+
+| Decision | What it gives |
+|---|---|
+| "Dans la définition" | The conversions of the older formats are done by the definition: `Diffuse` read as the albedo, `Specular` read as an inverted roughness, `Shininess` as a glossiness. A reader gets a normalised description. |
+| "Un seul constructeur, depuis la définition" | `Component::Texture` has no JSON constructor any more: it is built from a `SurfaceDefinition::TextureDeclaration`, and requests the store texture then. |
+| "Plus tard, avec les setters" | `planGPUTextures()`, `planPackedTextures()` and `declareSource()` stay rewritings of the JSON ahead of the definition; they move onto it with the setters of the loaders (a later lot). |
+| "Tout le format" | A definition describes everything a file can say; a reader says what it takes. |
+| "Tronc uniforme + paramètres typés par fonction" | One table indexed by `ComponentType` (`Component`: filling, value, colour, texture declaration, factor) and one small structure per function for the factors of its own (`HeightParameters`, `ClearCoatParameters`, `TransmissionParameters`, ...). |
+| "Valeurs résolues, constantes dans la définition" | A value the file does not give is the format's default, and the `Default*` constants of the format live in the definition (the standard material's are aliases of them). An optional stays only where the ABSENCE decides a behaviour: `AlphaThreshold` (absent = blending), `ParallaxIterations` (absent = the engine-wide setting), `ParallaxHandover`, the `Specular` factor block, and the keys of the top level (absent = the setter is not called). |
+
+How it reads:
+
+- `read(data, materialName)` reads a whole definition, in the order the format was always read in; `readComponent()`
+  reads ONE component on top of what the definition holds (the components a loader declares by their source,
+  `StandardResource::onLoadFinishing()`).
+- `Component::factor` is what multiplies the component, from the key of its own block: `Value` beside a texture
+  (roughness, metalness, clear coat, subsurface, anisotropy, transmission, iridescence), `Scale` (normal, height),
+  `Amount` (reflection, refraction, emission, opacity, ambient occlusion).
+- The identity a texture is requested with comes from the COMPONENT: `isColor()` (albedo, emission, reflection,
+  refraction, sheen, specular colour: sRGB), `isNormalMap()` (normal, clear coat normal), `defaultSourceChannel()`
+  (green for the two thickness maps). The variable a component is sampled with still says the colour space by its name
+  (it ends with "Color"); `Component::Texture` refuses a declaration and a variable which disagree, so a renamed
+  variable cannot change a colour space silently.
+- `StandardResource::applyComponent()` dispatches over `ComponentType` to one `apply<Name>Component()` per function,
+  with the same setter calls, in the same order, as the former readers; `applyTexture()` is the single place a
+  texture component is made.
+
+What changed in behaviour, on purpose:
+
+- A texture block without a `Name`, with a `FlipNormalMapY` which is not a boolean, or a map given as a value, used to
+  build a component WITHOUT a texture: the load then failed on `addDependency(nullptr)`, and its error line read the
+  name of that null texture (undefined behaviour). The definition now refuses the file at the read, with the
+  component's name; and `applyTexture()` refuses a declaration the store cannot serve before the component is kept.
+
+Proof (Linux, RTX 3070 Ti, Release, 2026-12-28; run `2026-12-28-rtx-3070-ti-material-surface-definition`):
+
+- **The whole store**: 3934 states of 3935 names, IDENTICAL TO THE BYTE to the reference taken before the lot (next
+  section); 0 `VUID-`, the same 24 `[Error]` lines (the one file material the standard reading refuses).
+- **What the store does not hold**: it exercises 14 (component, filling) pairs only — no reflection, refraction,
+  sheen, transmission, iridescence, clear coat texture, no map but the reflectivity one, no key of the top level. 40
+  files written for the proof cover every branch of the reader (both fillings of each function, the older keys, the
+  wrong types of the optional keys), read by a binary of the head before (built apart, in a scratch worktree) and
+  by the new one: 37 states identical to the byte, and the same 3 refused by both (below).
+- **10 files which must be refused** (a texture without a name, a normal given as a value, a map given as a value,
+  ...): all refused by the new binary with the component named, exit 0, the journal closed. Not run on the binary of
+  before: several of them are the undefined behaviour described above.
+
 ## The state read from the store: the proof tool of the definition lot (2026-12-28)
 
 Owner, 2026-12-28 ("Images + définitions du store entier", then "getStandardMaterialState(name)"): the lot which
@@ -419,6 +479,13 @@ a wrong behaviour (the ledger holds the verdicts).
   vulkan doc 28).
 - **A `finishCreation()` which fails leaves the level's state in place** (the seat, the sets): only the level's own
   steps release on a stop.
+- **The key `Specular` has two meanings, and the older one is half dead** (found 2026-12-28 by the proof files,
+  the same before and after the definition): the roughness reads it as the older format's specular (a value, a
+  colour with `Shininess`, a gloss map), then the KHR_materials_specular reader reads the SAME block and refuses
+  anything but `"Type": "Value"`. A file whose `Specular` is a colour or a texture is therefore refused; only the
+  value form loads, and its number is then both `1 - roughness` and the specular factor. No store file is refused
+  for it (5 store files hold `Specular`, as a value beside a `Roughness`: the factor). Which meaning the key keeps is
+  the owner's to decide.
 - **Whether a SECOND level is worth it** for the materials which describe a surface (the standard one, the ones
   written in a file, the layered one) was left to be judged once this one stood: it is the study of the item
   `multi-layer-splat-material`, the owner's to decide.

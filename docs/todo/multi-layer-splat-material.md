@@ -309,6 +309,26 @@ downstream**. The precedent exists: vertex colours are already folded into a sin
 > - the proof of the second lot ("Images + définitions du store entier"): compared pictures per demo, plus the read
 >   definition of every store file compared before and after — it needs a console command which writes a read
 >   definition, proposed to the owner before it is written.
+> - the proof command (owner, "getStandardMaterialState(name)"): written and published (engine `a735909e`); the
+>   reference of before is taken (graphics doc 61 § The state read from the store);
+> - the shape of the definition (owner, 2026-12-28, four answers):
+>   - "Dans la définition": the conversions of the older formats (`Diffuse` read as the albedo, `Specular` read as an
+>     inverted roughness, `Shininess`) are done BY the definition: it gives a normalised description, the standard
+>     material only applies it, the layered material inherits them;
+>   - "Un seul constructeur, depuis la définition": the JSON constructor of `Component::Texture` goes; the reading of
+>     a texture block lives in the definition and the component is built from its record;
+>   - "Plus tard, avec les setters": `planGPUTextures()`, `planPackedTextures()` and `declareSource()` stay
+>     rewritings of the JSON ahead of the definition in this lot; they move onto it with the setters;
+>   - "Tout le format": a definition describes everything a standard material file can say (every component, clear
+>     coat, sheen, subsurface, transmission, iridescence, the index of refraction, the responses); the layered
+>     material says what it takes of a layer and reports what it ignores (Unreal Engine 5's material layers carry the
+>     whole attribute set; Unity HDRP's LayeredLit a fixed base, less flexible).
+>   - "Tronc uniforme + paramètres typés par fonction": one table indexed by `ComponentType` holds the common trunk
+>     (filling, value, colour, texture declaration, multiplying factor); each function has a small structure for the
+>     factors of its own (height, clear coat, transmission, ...);
+>   - "Valeurs résolues, constantes dans la définition": the definition always gives a value; the `Default*`
+>     constants of the format move into it. Only where the ABSENCE decides a behaviour does an optional stay (no
+>     `AlphaThreshold` = blending, no parallax iteration count = the engine-wide setting).
 >
 > - What two classes share today is thin: the eight accessors of `Interface` have no reader outside
 >   `Graphics/Material/` (`Helpers.cpp` and `StandardResource.cpp`; the file material only raises the flags); two of

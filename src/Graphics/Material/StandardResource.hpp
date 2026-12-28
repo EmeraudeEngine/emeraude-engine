@@ -53,6 +53,7 @@
 
 /* Local inclusions for usages. */
 #include "EnvironmentReflection.hpp"
+#include "Graphics/Material/SurfaceDefinition.hpp"
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Interface.hpp"
@@ -369,12 +370,7 @@ namespace EmEn::Graphics::Material
 			Base::PixelFactory::Channel
 			defaultSourceChannel (ComponentType componentType) noexcept
 			{
-				if ( componentType == ComponentType::VolumeThickness || componentType == ComponentType::IridescenceThickness )
-				{
-					return Base::PixelFactory::Channel::Green;
-				}
-
-				return Base::PixelFactory::Channel::Red;
+				return SurfaceDefinition::defaultSourceChannel(componentType);
 			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::lightFaceExpression() */
@@ -1808,14 +1804,56 @@ namespace EmEn::Graphics::Material
 			bool createTextureComponent (Renderer & renderer, ComponentType componentType, Component::Texture & component, uint32_t & nextBinding, const std::stop_token & stopToken) noexcept;
 
 			/**
-			 * @brief Parses the components of a material definition, from the albedo to the iridescence; each failure
-			 * is logged.
-			 * @param data The material definition.
-			 * @param serviceProvider A reference to the service provider.
+			 * @brief Applies a whole material definition: every component from the albedo to the iridescence, the
+			 * physical material, the maps and the keys of the top level, in the order the format was always read in.
+			 * @note The definition is the only reader of the format (Material::SurfaceDefinition); this only turns what
+			 * it holds into components, flags and values. Each failure is logged.
+			 * @param definition The definition, read.
+			 * @param serviceProvider A reference to the service provider: the textures are requested here.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool parseComponents (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			bool applyDefinition (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+
+			/**
+			 * @brief Applies ONE component of a definition.
+			 * @param definition The definition which holds the component.
+			 * @param type The component. One the definition does not declare changes nothing.
+			 * @param serviceProvider A reference to the service provider.
+			 * @return bool False when a setter refuses, or a texture cannot be made.
+			 */
+			[[nodiscard]]
+			bool applyComponent (const SurfaceDefinition & definition, ComponentType type, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+
+			/* What applyComponent() does for one component each: the same setter calls, in the same order, as the format
+			 * was always applied with. @pre The definition declares the component (its filling is not None). */
+			[[nodiscard]] bool applyAlbedoComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyRoughnessComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyMetalnessComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyNormalComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyHeightComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyReflectionComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyRefractionComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyAutoIlluminationComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyOpacityComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyAmbientOcclusionComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyClearCoatComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applySubsurfaceComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applySheenComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyAnisotropyComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyTransmissionComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+			[[nodiscard]] bool applyIridescenceComponent (const SurfaceDefinition & definition, Resources::AbstractServiceProvider & serviceProvider) noexcept;
+
+			/**
+			 * @brief Makes the texture component a definition declares for a component type, and raises what a texture
+			 * needs of the vertex stage.
+			 * @param definition The definition.
+			 * @param type The component, declared as a texture by the definition.
+			 * @param serviceProvider A reference to the service provider.
+			 * @return bool False when the store gives no texture for the declaration, or the component is already set.
+			 */
+			[[nodiscard]]
+			bool applyTexture (const SurfaceDefinition & definition, ComponentType type, Resources::AbstractServiceProvider & serviceProvider) noexcept;
 
 			/**
 			 * @brief Plans the texture packing of a material definition (graphics § 39, L2): the canonical maps read at
@@ -1853,195 +1891,6 @@ namespace EmEn::Graphics::Material
 			 */
 			[[nodiscard]]
 			size_t distinctTextureCount () const noexcept;
-
-			/**
-			 * @brief Parses the albedo component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseAlbedoComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the roughness component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseRoughnessComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the metalness component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseMetalnessComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the normal component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseNormalComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the height component from JSON data for parallax occlusion mapping.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseHeightComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the reflection component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseReflectionComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the refraction component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseRefractionComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the auto-illumination component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseAutoIlluminationComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the opacity component from JSON data (owner's 3-rule contract).
-			 * @note Type Value = global transparency, blending (rule 1). Texture WITH AlphaThreshold
-			 * key = binary cutout, alpha test, stays opaque (rule 2). Texture WITHOUT AlphaThreshold
-			 * = grayscale per-pixel alpha scale, blending (rule 3).
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseOpacityComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the ambient occlusion component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseAmbientOcclusionComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the reflectivity map component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseReflectivityMapComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the clear coat component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseClearCoatComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the subsurface scattering component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseSubsurfaceComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the sheen component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseSheenComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the anisotropy component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseAnisotropyComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the transmission component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseTransmissionComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the iridescence component from JSON data.
-			 * @param data A reference to the JSON data.
-			 * @param serviceProvider A reference to the resource manager through a service provider.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool parseIridescenceComponent (const Json::Value & data, Resources::AbstractServiceProvider & serviceProvider) noexcept;
-
-			/**
-			 * @brief Parses the specular component (KHR_materials_specular) from JSON data.
-			 * @note { "Type": "Value", "Data": <factor>, "Color": [...] } (docs/material-json-format.md). An absent component
-			 * keeps the defaults; a present one of the wrong shape is refused.
-			 * @param data A reference to the JSON data.
-			 * @return bool False when the component is not an object, its type not 'Value', its factor not a finite number
-			 * or its color not an array.
-			 */
-			[[nodiscard]]
-			bool parseSpecularComponent (const Json::Value & data) noexcept;
-
-			/**
-			 * @brief Parses one optional companion TEXTURE MAP, declared as a TOP-LEVEL component.
-			 * @note ⚠️ THE single place a companion map is read, and the rule the JSON material
-			 * format follows: a feature's maps are top-level components named after their
-			 * `ComponentType`, never nested inside another block and never conditional on how that
-			 * block was filled. Before 2026-08-29 `ClearCoatRoughness` was read only when
-			 * `ClearCoat` itself happened to be a texture — so a scalar clear coat silently dropped
-			 * its roughness map — while `ClearCoatNormal`, `SpecularColor`, `IridescenceThickness`
-			 * and `VolumeThickness` had no JSON path at all.
-			 * @note ⚠️ sRGB is decided by the VARIABLE NAME: `Component::Texture` enables it when the
-			 * name ends with "Color". That is why `SurfaceSpecularColor` is sRGB (glTF declares
-			 * `specularColorTexture` as such) while the thickness maps stay linear. Renaming one of
-			 * these variables silently changes its colour space.
-			 * @param data A reference to the material JSON value.
-			 * @param componentName The top-level key to look for. Absent is not an error.
-			 * @param componentType The component slot to fill.
-			 * @param samplerName The GLSL sampler name.
-			 * @param variableName The GLSL surface variable name.
-			 * @param serviceProvider A reference to the service provider.
-			 * @return bool
-			 */
-			bool parseTextureMapComponent (const Json::Value & data, const char * componentName, ComponentType componentType, const char * samplerName, const char * variableName, Resources::AbstractServiceProvider & serviceProvider) noexcept;
 
 			/**
 			 * @brief Writes the diffuse reflectance of the volume behind the surface (material UBO slot 148,
@@ -2413,53 +2262,53 @@ namespace EmEn::Graphics::Material
 			/* White, NOT grey: the albedo colour is also the TINT factor multiplying the albedo
 			 * texture in the generated shader, so its neutral value has to be the multiplicative
 			 * identity. A grey default would darken every textured material by half. */
-			static constexpr auto DefaultAlbedoColor{Base::PixelFactory::White};
-			static constexpr auto DefaultRoughness{0.5F};
-			static constexpr auto DefaultMetalness{0.0F};
+			static constexpr auto DefaultAlbedoColor{SurfaceDefinition::DefaultAlbedoColor};
+			static constexpr auto DefaultRoughness{SurfaceDefinition::DefaultRoughness};
+			static constexpr auto DefaultMetalness{SurfaceDefinition::DefaultMetalness};
 			/* 1.0, NOT DefaultRoughness/DefaultMetalness: when a texture drives the component,
 			 * the scalar becomes the FACTOR multiplying the sampled texel (glTF contract:
 			 * 'roughnessFactor * texel.g', 'metallicFactor * texel.b'), so its neutral value
 			 * has to be the multiplicative identity — same precedent as DefaultAlbedoColor. */
-			static constexpr auto DefaultTextureFactor{1.0F};
-			static constexpr auto DefaultNormalScale{1.0F};
-			static constexpr auto DefaultSpecularFactor{1.0F}; /* KHR_materials_specular: scales dielectric F0 (1.0 = unchanged). */
-			static constexpr auto DefaultIOR{1.5F}; /* Standard IOR for glass. */
-			static constexpr auto DefaultIBLIntensity{1.0F}; /* Full IBL contribution by default. */
-			static constexpr auto DefaultAutoIlluminationColor{Base::PixelFactory::Black};
-			static constexpr auto DefaultAutoIlluminationAmount{0.0F}; /* Disabled by default. */
-			static constexpr auto DefaultAOIntensity{1.0F}; /* Full AO contribution by default. */
-			static constexpr auto DefaultClearCoatFactor{0.0F}; /* No clear coat by default. */
-			static constexpr auto DefaultClearCoatRoughness{0.0F}; /* Mirror-smooth coat by default. */
-			static constexpr auto DefaultSubsurfaceIntensity{0.0F}; /* No SSS by default. */
-			static constexpr auto DefaultSubsurfaceRadius{1.0F}; /* Default scatter distance. */
-			static constexpr Base::PixelFactory::Color< float > DefaultSubsurfaceColor{1.0F, 0.2F, 0.1F, 1.0F}; /* Reddish (skin-like). */
-			static constexpr Base::PixelFactory::Color< float > DefaultSheenColor{0.0F, 0.0F, 0.0F, 1.0F}; /* Black = disabled. */
-			static constexpr auto DefaultSheenRoughness{0.5F}; /* Mid-roughness (fabric-like). */
-			static constexpr auto DefaultAnisotropy{0.0F}; /* No anisotropy by default (isotropic). */
-			static constexpr auto DefaultAnisotropyRotation{0.0F}; /* No rotation (tangent direction). */
-			static constexpr auto DefaultTransmissionFactor{0.0F}; /* No transmission by default (opaque). */
-			static constexpr Base::PixelFactory::Color< float > DefaultAttenuationColor{1.0F, 1.0F, 1.0F, 1.0F}; /* White = no absorption. */
-			static constexpr auto DefaultAttenuationDistance{1.0F}; /* 1 meter for full attenuation. */
-			static constexpr auto DefaultThicknessFactor{1.0F}; /* Default material thickness. */
-			static constexpr auto DefaultHeightScale{0.02F}; /* Parallax occlusion mapping depth, in UV units. */
+			static constexpr auto DefaultTextureFactor{SurfaceDefinition::DefaultTextureFactor};
+			static constexpr auto DefaultNormalScale{SurfaceDefinition::DefaultNormalScale};
+			static constexpr auto DefaultSpecularFactor{SurfaceDefinition::DefaultSpecularFactor};
+			static constexpr auto DefaultIOR{SurfaceDefinition::DefaultIOR};
+			static constexpr auto DefaultIBLIntensity{SurfaceDefinition::DefaultIBLIntensity};
+			static constexpr auto DefaultAutoIlluminationColor{SurfaceDefinition::DefaultAutoIlluminationColor};
+			static constexpr auto DefaultAutoIlluminationAmount{SurfaceDefinition::DefaultAutoIlluminationAmount};
+			static constexpr auto DefaultAOIntensity{SurfaceDefinition::DefaultAOIntensity};
+			static constexpr auto DefaultClearCoatFactor{SurfaceDefinition::DefaultClearCoatFactor};
+			static constexpr auto DefaultClearCoatRoughness{SurfaceDefinition::DefaultClearCoatRoughness};
+			static constexpr auto DefaultSubsurfaceIntensity{SurfaceDefinition::DefaultSubsurfaceIntensity};
+			static constexpr auto DefaultSubsurfaceRadius{SurfaceDefinition::DefaultSubsurfaceRadius};
+			static constexpr auto DefaultSubsurfaceColor{SurfaceDefinition::DefaultSubsurfaceColor};
+			static constexpr auto DefaultSheenColor{SurfaceDefinition::DefaultSheenColor};
+			static constexpr auto DefaultSheenRoughness{SurfaceDefinition::DefaultSheenRoughness};
+			static constexpr auto DefaultAnisotropy{SurfaceDefinition::DefaultAnisotropy};
+			static constexpr auto DefaultAnisotropyRotation{SurfaceDefinition::DefaultAnisotropyRotation};
+			static constexpr auto DefaultTransmissionFactor{SurfaceDefinition::DefaultTransmissionFactor};
+			static constexpr auto DefaultAttenuationColor{SurfaceDefinition::DefaultAttenuationColor};
+			static constexpr auto DefaultAttenuationDistance{SurfaceDefinition::DefaultAttenuationDistance};
+			static constexpr auto DefaultThicknessFactor{SurfaceDefinition::DefaultThicknessFactor};
+			static constexpr auto DefaultHeightScale{SurfaceDefinition::DefaultHeightScale};
 			static constexpr auto ParallaxRefinementSteps{5}; /* Bisection steps after the layer march: the crossing to 1/32 of a layer. */
 			static constexpr auto DefaultParallaxFadeStart{8.0F}; /* Metres: full parallax closer than this. */
 			static constexpr auto DefaultParallaxFadeEnd{18.0F}; /* Metres: no parallax (and no ray march) beyond this. */
-			static constexpr auto DefaultIridescenceFactor{0.0F}; /* No iridescence by default. */
-			static constexpr auto DefaultIridescenceIOR{1.3F}; /* Thin film IOR (soap bubble ~1.3). */
-			static constexpr auto DefaultIridescenceThicknessMin{100.0F}; /* Min thin film thickness in nm. */
-			static constexpr auto DefaultIridescenceThicknessMax{400.0F}; /* Max thin film thickness in nm. */
-			static constexpr auto DefaultDispersion{0.0F}; /* No chromatic dispersion (0.0 = off). */
-			static constexpr Base::PixelFactory::Color< float > DefaultSpecularColor{1.0F, 1.0F, 1.0F, 1.0F}; /* White = no tint (pass-through). */
-			static constexpr auto DefaultEmissiveStrength{1.0F}; /* KHR_materials_emissive_strength: HDR multiplier (1.0 = pass-through). */
+			static constexpr auto DefaultIridescenceFactor{SurfaceDefinition::DefaultIridescenceFactor};
+			static constexpr auto DefaultIridescenceIOR{SurfaceDefinition::DefaultIridescenceIOR};
+			static constexpr auto DefaultIridescenceThicknessMin{SurfaceDefinition::DefaultIridescenceThicknessMin};
+			static constexpr auto DefaultIridescenceThicknessMax{SurfaceDefinition::DefaultIridescenceThicknessMax};
+			static constexpr auto DefaultDispersion{SurfaceDefinition::DefaultDispersion};
+			static constexpr auto DefaultSpecularColor{SurfaceDefinition::DefaultSpecularColor};
+			static constexpr auto DefaultEmissiveStrength{SurfaceDefinition::DefaultEmissiveStrength};
 			static constexpr auto DefaultClearCoatNormalScale{1.0F}; /* Clear coat normal map scale (1.0 = full effect). */
-			static constexpr auto DefaultOpacity{1.0F}; /* Fully opaque; also the multiplicative identity when a texture drives the component. */
+			static constexpr auto DefaultOpacity{SurfaceDefinition::DefaultOpacity};
 			static constexpr auto DefaultAlphaThreshold{0.5F}; /* glTF alphaCutoff default (cutout mode). */
-			static constexpr auto DefaultReflectionAmount{1.0F}; /* Neutral: the BRDF controls the mix (artistic override, D2). */
-			static constexpr auto DefaultRefractionAmount{1.0F}; /* Neutral: Fresnel controls the mix (artistic override, D2). */
-			static constexpr auto DefaultFogResponse{1.0F}; /* Fully affected by the atmospheric fog. */
-			static constexpr auto DefaultAOResponse{1.0F}; /* Fully affected by the post-process ambient occlusion. */
-			static constexpr auto DefaultDoFMask{1.0F}; /* Fully affected by the depth of field. */
+			static constexpr auto DefaultReflectionAmount{SurfaceDefinition::DefaultReflectionAmount};
+			static constexpr auto DefaultRefractionAmount{SurfaceDefinition::DefaultRefractionAmount};
+			static constexpr auto DefaultFogResponse{SurfaceDefinition::DefaultFogResponse};
+			static constexpr auto DefaultAOResponse{SurfaceDefinition::DefaultAOResponse};
+			static constexpr auto DefaultDoFMask{SurfaceDefinition::DefaultDoFMask};
 
 			/**
 			 * @brief One combined image sampler of the material's descriptor set: the component that leads it, and

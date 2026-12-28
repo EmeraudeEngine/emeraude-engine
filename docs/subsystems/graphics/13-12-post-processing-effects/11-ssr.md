@@ -115,7 +115,7 @@
 > key on the descriptor layout and on material FLAG BITS — never on plain values**. Two materials
 > differing only in that amount were one edit away from sharing a program built with the other
 > one's literal. The scalar now lives in the UBO (sharing the `ReflectionAmount` slot, which this
-> path never sets — the two branches of `parseReflectionComponent` are alternatives) and the
+> path never sets — the two fillings of the `Reflection` case of `StandardResource::applyComponent()` are alternatives) and the
 > routing in `MaterialFlagBits::PostProcessReflectivityEnabled`, which the caches DO key on.
 >
 > ⚠️ Same pass fixed the parse: it read `getValue(componentData, "Amount")` while
@@ -189,7 +189,7 @@
 >
 > **To publish exactly zero, author `"Reflection": { "Type": "Value", "Amount": 0.0 }`.** No new
 > format value is needed and none was added: `FillingType::Value` routes through
-> `StandardResource::parseReflectionComponent()` to `m_postProcessReflectivityAmount`, which
+> `SurfaceDefinition::readReflection()` then `StandardResource::applyComponent()` to `m_postProcessReflectivityAmount`, which
 > `setupLightGenerator()` hands to `declareSurfaceReflectivityMap()` — **priority 1**, the top of
 > the ladder — as a GLSL literal. `ssrReflectivity`/`rtrReflectivity` then fail their `> 0.0` gate
 > and the surface receives no traced reflection at all. The sentinel is `-1.0F` ("not declared"),

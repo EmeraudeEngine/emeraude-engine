@@ -2518,7 +2518,7 @@ substance. That is the whole "flashy ground / flat sky" signature.
 > **The conversion belongs to the JSON boundary and NOWHERE else — and it is a ROUGHNESS conversion
 > now.** `specularExponentFromGlossiness()` died with the legacy material. The merged
 > `StandardResource` is PBR and reads `"Shininess"` as the glossiness it is, storing
-> `roughness = 1 - glossiness` (`parseRoughnessComponent()`). Nothing downstream re-interprets it: a
+> `roughness = 1 - glossiness` (`SurfaceDefinition::readRoughness()` since 2026-12-28). Nothing downstream re-interprets it: a
 > value held by a `StandardResource` is a roughness in `[0,1]`, full stop.
 >
 > ⚠️ **`BasicResource` did NOT follow, and that is the live trap.** It still consumes `"Shininess"`

@@ -283,6 +283,7 @@
 #include "Graphics/Material/SkyAtmosphereResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/Material/StoreMaterial.hpp"
+#include "Graphics/Material/SurfaceDefinition.hpp"
 #include "Graphics/MergedPostProcessEffect.hpp"
 #include "Graphics/MipChain.hpp"
 #include "Graphics/MoonSurfacePhotometry.hpp"
