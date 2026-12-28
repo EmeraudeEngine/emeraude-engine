@@ -110,6 +110,26 @@ the overlap marching its own ray (exact, 11 to 21 ms: seen from inside, the smal
 **The ring of dust ends in the air, not on a wall.** Its density is thinned toward its edge (`EmBlastDustEdge`), and the bound above it is the one
 its noise can reach, 2.53 widths: at 2.2 the highest tongues were cut flat, a straight horizontal line across the smoke behind.
 
+## Several explosions at once
+
+**Together they march no more pixels, each one its own ray, than ONE of them may** (owner's decision, 2026-12-28; `shareEveryPixel()` in `VolumetricMedia.cpp`). The dearest frame of five barrels was the one at 200 ms, where each is still small on
+screen: every ball stood under the size where the reduced pass begins (doc [49](49-the-volumetric-flame.md)), so four of them marched every pixel, one through the other. An Apple M6 took 21.2 ms for that frame.
+
+- What an explosion stands (2 = one pixel out of two both ways) is proportional to its width on screen. The squares are added, as their pixels add up; from 4 on, the size at which one alone is reduced, all of them join the reduced pass. No number to tune
+  and no setting; at a higher resolution the sum is reached sooner, as the cost is.
+- One explosion alone is not concerned, nor a film (it is not marched), nor a flame.
+- ⚠️ Not where a nearer explosion already stands three or more: the reduction of the pass is the one of its weakest volume, the small ones would hold the near one down to two and cost more than they save.
+- Refused: a default of 2 volumes on macOS (15.6 ms for the same frame, the others drawn by their film). It stays the fallback.
+- The picture (four barrels, all of them volumes, exposure pinned, 0 to 255): 0.25 of mean difference at most, against 0.12 between two launches of one program; 191 pixels off by more than 24 at 100 ms, none from 200 ms on. One barrel: the same picture
+  as before. ⚠️ Compare with as many explosions as there are volumes: past that number the one drawn by its film changes from a launch to the next.
+
+Unreal's Niagara has a [budget of its own](https://dev.epicgames.com/documentation/unreal-engine/performance-budgeting-using-effect-types-in-niagara-for-unreal-engine): as it is used up, the farthest systems are culled and the number of instances goes down. Unity
+HDRP draws the transparent materials which ask for it [in a low-resolution pass](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@16.0/api/UnityEngine.Rendering.HighDefinition.HDMaterial.RenderingPass.html), chosen by the
+material. Here nothing is removed, and the frame chooses.
+
+Five barrels at 200 ms, RTX 3070 Ti, 1280 × 720: the pass from 6.0 to 2.1 ms, the frame from 8.9 to 4.9 ms; nothing changes from 450 ms on, where they were reduced already (run `2026-12-28-rtx-3070-ti-explosions-reduced-together`). On the Apple M6: not
+measured yet.
+
 ## Under the temporal anti-aliasing
 
 An explosion lights the whole ground, then dies in a tenth of a second. The history of the ground still held that light when the dust,

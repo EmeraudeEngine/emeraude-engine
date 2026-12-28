@@ -45,6 +45,7 @@ exact distance lands every pixel on the same surface and undoes the dither.
 **The reduced pass** (owner, 2026-12-25). Near a fire the folds span many pixels: marching each pixel buys nothing.
 - The frame chooses by itself, per flame, from the size of the folds at the back of the flame: 1 ray out of 1, 2, 3 or 4 pixels both
   ways (`Parameters::greatestCombustionReduction`; at 8 the outlines turn to stairs). No setting.
+- Several explosions which are small one by one are reduced together (doc [50](50-the-volumetric-explosion.md), *Several explosions at once*).
 - The flames which stand it are marched into two half-size images: light with transmittance, and where the sheet stands with where
   the march stopped. The rule of the reduced passes holds (doc 13-12 § 45): the ray of a reduced pixel is the one of the FIRST full
   pixel of its block.

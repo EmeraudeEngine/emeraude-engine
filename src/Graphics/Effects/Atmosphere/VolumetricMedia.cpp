@@ -1620,6 +1620,43 @@ void main()
 	constexpr auto LeastFoldPixels{1.75F};
 
 	/**
+	 * @brief Several explosions march together no more pixels, each one its own ray, than ONE of them may before it is reduced.
+	 * @note Young ones are small on screen: each stood under the size where the reduced pass begins, and four of them were the dearest frame of an
+	 * explosion (Dec 2026). What an explosion stands is proportional to its width on screen, so the squares add up as the pixels do.
+	 * @note One explosion alone keeps the reduction it had. So does a frame where a nearer one stands three or more: the small ones would hold it down to two.
+	 * @param reductions The reduction of each volume of the frame.
+	 * @param stands What the billows of each one stand, 2 = one pixel out of two both ways; 0 for what is no marched explosion.
+	 */
+	void
+	shareEveryPixel (std::span< uint32_t > reductions, std::span< const float > stands) noexcept
+	{
+		if ( std::ranges::any_of(reductions, [] (uint32_t reduction) { return reduction > 2U; }) )
+		{
+			return;
+		}
+
+		float together = 0.0F;
+
+		for ( size_t index = 0; index < reductions.size(); ++index )
+		{
+			together += stands[index] * stands[index];
+		}
+
+		if ( together < 4.0F )
+		{
+			return;
+		}
+
+		for ( size_t index = 0; index < reductions.size(); ++index )
+		{
+			if ( stands[index] > 0.0F )
+			{
+				reductions[index] = std::max(reductions[index], 2U);
+			}
+		}
+	}
+
+	/**
 	 * @brief Returns the readiness of what needs every part: a failure is told once no part is being built any more.
 	 * @param parts The readiness of each part.
 	 * @return Graphics::IndirectPostProcessEffect::Readiness
@@ -3769,10 +3806,20 @@ namespace EmEn::Graphics::Effects::Atmosphere
 
 		/* How many pixels the finest thing it shows spans at its back, where it is the thinnest on screen: past what a reduced pixel must
 		 * show, it marches fewer rays. */
-		const auto reductionOf = [&] (float detail, float farthest) {
-			const auto pixels = detail / std::max(view.pixelWidth * farthest, 1.0e-6F);
+		const auto standsReduction = [&] (float detail, float farthest) {
+			return detail / std::max(view.pixelWidth * farthest, 1.0e-6F) / LeastFoldPixels;
+		};
 
-			return static_cast< uint32_t >(std::clamp(pixels / LeastFoldPixels, 1.0F, static_cast< float >(m_parameters.greatestCombustionReduction)));
+		const auto reductionOf = [&] (float detail, float farthest) {
+			return static_cast< uint32_t >(std::clamp(standsReduction(detail, farthest), 1.0F, static_cast< float >(m_parameters.greatestCombustionReduction)));
+		};
+
+		/* How far the back of the ball of a written explosion is, and how thick its billows are; nothing for a flame. */
+		const auto billowsOf = [&] (const MediumVolumeBlock & volume, const BlastBlock & blast) {
+			const Vector< 3, float > centre{volume.centerAndExtinction[X], volume.centerAndExtinction[Y], volume.centerAndExtinction[Z]};
+			const auto ball = blast.ball[X] * blast.ball[Z];
+
+			return std::pair{ball * BillowThickness, (centre - selection.viewPosition).length() + ball};
 		};
 
 		const auto writeFlame = [&] (const Scenes::Component::FlameVolume & flame) {
@@ -3904,10 +3951,29 @@ namespace EmEn::Graphics::Effects::Atmosphere
 		census.drawn = nearest.count();
 		census.overflow = nearest.hasOverflowed();
 
-		/* The reduced ones first. A volume which stands much less reduction than the nearest one is small on screen: it keeps every
-		 * pixel for a small cost, rather than holding the reduction of the near one down. */
 		const auto drawn = std::span{reductions}.first(census.drawn);
 
+		if ( m_parameters.greatestCombustionReduction > 1U )
+		{
+			std::array< float, MaxCombustions > standing{};
+			const auto stands = std::span{standing}.first(drawn.size());
+
+			for ( size_t index = 0; index < drawn.size(); ++index )
+			{
+				/* A film alone is not marched. */
+				if ( const auto & blast = blocks.blasts[index]; blast.film[1] < 1.0F )
+				{
+					const auto [thickness, farthest] = billowsOf(blocks.volumes[index], blast);
+
+					stands[index] = standsReduction(thickness, farthest);
+				}
+			}
+
+			shareEveryPixel(drawn, stands);
+		}
+
+		/* The reduced ones first. A volume which stands much less reduction than the nearest one is small on screen: it keeps every
+		 * pixel for a small cost, rather than holding the reduction of the near one down. */
 		if ( const auto greatest = drawn.empty() ? 1U : *std::ranges::max_element(drawn); greatest > 1U )
 		{
 			census.reduction = greatest;
@@ -3967,11 +4033,10 @@ namespace EmEn::Graphics::Effects::Atmosphere
 			}
 
 			const auto & volume = blocks.volumes[index];
-			const Vector< 3, float > centre{volume.centerAndExtinction[X], volume.centerAndExtinction[Y], volume.centerAndExtinction[Z]};
-			const auto ball = blast.ball[X] * blast.ball[Z];
+			const auto [thickness, farthest] = billowsOf(volume, blast);
 
 			blast.light[W] = filmReachOf(volume, blast);
-			filmReduction = std::min(filmReduction, reductionOf(ball * BillowThickness, (centre - selection.viewPosition).length() + ball));
+			filmReduction = std::min(filmReduction, reductionOf(thickness, farthest));
 			census.filmReach = std::max(census.filmReach, blast.light[W]);
 		}
 
