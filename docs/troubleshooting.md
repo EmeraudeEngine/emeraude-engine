@@ -30,12 +30,14 @@ Solutions for common engine-level issues in Emeraude Engine development.
 
 1. **Verify C++ values are written correctly:**
    ```cpp
-   // Add trace in StandardResource::updateVideoMemory()
-   TraceInfo{ClassId} <<
-       "updateVideoMemory for '" << this->name() << "':" "\n"
+   // Add a trace in Material::Abstract::updateVideoMemory(), the family level: every material class is
+   // flushed there since 2026-12-28 (graphics doc 61), and the seat's members are the level's.
+   TraceInfo{this->classLabel()} <<
+       "updateVideoMemory for '" << this->name() << "', frame " << frameIndex << ":" "\n"
        "  UBO Index = " << m_sharedUBOIndex << "\n"
-       "  UBO Offset = " << (m_sharedUBOIndex * m_sharedUniformBuffer->blockAlignedSize()) << " bytes\n"
-       "  [52] reflectionAmount = " << m_materialProperties[ReflectionAmountOffset];
+       "  UBO Offset = " << (m_sharedUBOIndex * m_sharedUniformBuffer->blockAlignedSize()) << " bytes";
+   // The value itself is the class's: trace it where it is written, in StandardResource::setProperty()
+   // (offset 52 = reflectionAmount), or read it back with StandardResource::property(ReflectionAmountOffset).
    ```
 
 2. **Debug shader with visual output:**

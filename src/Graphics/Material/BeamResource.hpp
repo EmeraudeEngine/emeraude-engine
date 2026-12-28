@@ -31,16 +31,17 @@
 
 /* STL inclusions. */
 #include <array>
+#include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <string>
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions for inheritances. */
-#include "Interface.hpp"
+#include "Abstract.hpp"
 
 /* Local inclusions for usages. */
-#include "Constants.hpp"
-#include "DirtyFrameRegions.hpp"
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Mutex.hpp"
@@ -48,38 +49,20 @@
 #include "PixelFactory/Color.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
-#include "ScopedRegistration.hpp"
-#include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
-#include "Vulkan/DescriptorSet.hpp"
 
 /* Forward declarations. */
-namespace EmEn::Graphics
-{
-	class Renderer;
-}
-
-namespace EmEn::Vulkan
-{
-	class DescriptorSetLayout;
-}
-
 namespace EmEn::Resources
 {
 	template< typename resource_t >
 	class Container;
 }
 
-namespace EmEn::Graphics
-{
-	class SharedUniformBuffer;
-}
-
 namespace EmEn::Graphics::Material
 {
 	/**
 	 * @brief The material of a BEAM: a laser, an electric arc — Half-Life's env_beam / env_laser, made photometric.
-	 * @extends EmEn::Graphics::Material::Interface This is a material.
+	 * @extends EmEn::Graphics::Material::Abstract This is a material.
 	 * @note Structurally different from StandardResource, hence its own class (owner decision, 2026-09-28): the vertex
 	 * stage BUILDS the geometry (a camera-facing ribbon along the beam, displaced by an arc noise —
 	 * AbstractVertexStage::enableBeamRibbon(), Saphir `BeamGLSL.hpp`), nothing is lit, and the output is pure emitted
@@ -91,7 +74,7 @@ namespace EmEn::Graphics::Material
 	 * never this UBO: a material UBO lives in ONE frame region.
 	 * @note Drawn by one renderable per beam on its own pulled-vertex geometry (the component owns both).
 	 */
-	class EMEN_LEAN_API BeamResource final : public Interface
+	class EMEN_LEAN_API BeamResource final : public Abstract
 	{
 		friend class Resources::Container< BeamResource >;
 
@@ -161,10 +144,7 @@ namespace EmEn::Graphics::Material
 			/**
 			 * @brief Destructs the beam material.
 			 */
-			~BeamResource () override
-			{
-				this->destroy();
-			}
+			~BeamResource () override = default;
 
 			/**
 			 * @brief Returns the unique identifier for this class [Thread-safe].
@@ -214,9 +194,6 @@ namespace EmEn::Graphics::Material
 			{
 				return sizeof(*this);
 			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::updateVideoMemory() */
-			bool updateVideoMemory (uint32_t frameIndex) noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::isComplex() */
 			[[nodiscard]]
@@ -321,38 +298,6 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			std::string fragmentColor () const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSetLayout() */
-			[[nodiscard]]
-			std::shared_ptr< Vulkan::DescriptorSetLayout >
-			descriptorSetLayout () const noexcept override
-			{
-				return m_descriptorSetLayout;
-			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOIndex() */
-			[[nodiscard]]
-			uint32_t
-			UBOIndex () const noexcept override
-			{
-				return m_sharedUBOIndex;
-			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOAlignment() */
-			[[nodiscard]]
-			uint32_t UBOAlignment () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOOffset() */
-			[[nodiscard]]
-			uint32_t UBOOffset () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSet() */
-			[[nodiscard]]
-			const Vulkan::DescriptorSet *
-			descriptorSet (uint32_t frameIndex) const noexcept override
-			{
-				return frameIndex < m_descriptorSets.size() ? m_descriptorSets[frameIndex].get() : nullptr;
-			}
-
 			/** @copydoc EmEn::Graphics::Material::Interface::getUniformBlock() */
 			[[nodiscard]]
 			Saphir::Declaration::UniformBlock getUniformBlock (uint32_t set, uint32_t binding) const noexcept override;
@@ -374,7 +319,7 @@ namespace EmEn::Graphics::Material
 			Base::PixelFactory::Color< float >
 			color () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_color;
 			}
@@ -395,7 +340,7 @@ namespace EmEn::Graphics::Material
 			float
 			luminance () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_luminance;
 			}
@@ -415,7 +360,7 @@ namespace EmEn::Graphics::Material
 			float
 			halfWidth () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[ShapeOffset];
 			}
@@ -452,7 +397,7 @@ namespace EmEn::Graphics::Material
 			float
 			arcAmplitude () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[ShapeOffset + 1];
 			}
@@ -465,7 +410,7 @@ namespace EmEn::Graphics::Material
 			float
 			arcFrequency () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[ShapeOffset + 2];
 			}
@@ -478,7 +423,7 @@ namespace EmEn::Graphics::Material
 			uint32_t
 			arcOctaves () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return static_cast< uint32_t >(m_properties[ShapeOffset + 3]);
 			}
@@ -491,7 +436,7 @@ namespace EmEn::Graphics::Material
 			float
 			coreExponent () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[RadianceOffset + 3];
 			}
@@ -504,7 +449,7 @@ namespace EmEn::Graphics::Material
 			uint32_t
 			arcSeed () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return static_cast< uint32_t >(m_properties[MotionOffset]);
 			}
@@ -517,7 +462,7 @@ namespace EmEn::Graphics::Material
 			float
 			arcRestrikeRate () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[MotionOffset + 1];
 			}
@@ -530,19 +475,12 @@ namespace EmEn::Graphics::Material
 			float
 			arcDrift () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[MotionOffset + 2];
 			}
 
 		private:
-
-			/** @copydoc EmEn::Graphics::Material::Interface::create() */
-			[[nodiscard]]
-			bool create (Renderer & renderer, const std::stop_token & stopToken) noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::destroy() */
-			void destroy () noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::getSharedUniformBufferIdentifier() */
 			[[nodiscard]]
@@ -552,41 +490,25 @@ namespace EmEn::Graphics::Material
 				return ClassId;
 			}
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createElementInSharedBuffer() */
+			/** @copydoc EmEn::Graphics::Material::Abstract::declareDescriptorSetLayout() */
 			[[nodiscard]]
-			bool createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept override;
+			bool declareDescriptorSetLayout (Vulkan::DescriptorSetLayout & layout, VkShaderStageFlags meshStages) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSetLayout() */
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::blockData()
+			 * @note Only the LOOK lives in the block; the endpoints, which move every tick, never come here.
+			 */
 			[[nodiscard]]
-			bool createDescriptorSetLayout (Vulkan::LayoutManager & layoutManager, const std::string & identifier) noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSet() */
-			[[nodiscard]]
-			bool createDescriptorSet (Renderer & renderer, const Vulkan::UniformBufferObject & uniformBufferObject) noexcept override;
+			const void *
+			blockData () const noexcept override EMEN_REQUIRES(propertiesAccess())
+			{
+				return m_properties.data();
+			}
 
 			/**
 			 * @brief Writes the radiance (linear colour × luminance) into the UBO copy.
 			 */
-			void updateRadiance () noexcept EMEN_REQUIRES(m_propertiesAccess);
-
-			/**
-			 * @brief Writes the UBO copy into every frame region, at the creation, and arms the region tracking.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool writeEveryRegion () noexcept EMEN_EXCLUDES(m_propertiesAccess);
-
-			/**
-			 * @brief Raises every frame region after a change of the UBO copy, and registers the material for the
-			 * renderer's flush when it is not registered yet (DirtyFrameRegions).
-			 * @note Called AFTER the properties lock is released.
-			 */
-			void markVideoMemoryDirty () noexcept EMEN_EXCLUDES(m_propertiesAccess);
-
-			/**
-			 * @brief Registers the material for the renderer's next flush.
-			 */
-			void requestFlush () noexcept;
+			void updateRadiance () noexcept EMEN_REQUIRES(propertiesAccess());
 
 			/* UBO layout (std140, three vec4 — Keys BeamRadiance, BeamShape, BeamMotion). */
 			static constexpr auto RadianceOffset{0UL};
@@ -595,11 +517,8 @@ namespace EmEn::Graphics::Material
 			static constexpr auto PropertiesSize{12UL};
 
 			Physics::PhysicalMaterial m_physicalMaterial;
-			/* NOTE: Guards the UBO copy and the look it is derived from: written by the setters (logic, console, loading
-			 * threads), read by the flush (render thread). */
-			mutable Base::Mutex m_propertiesAccess;
-			Base::PixelFactory::Color< float > m_color EMEN_GUARDED_BY(m_propertiesAccess){Base::PixelFactory::Red};
-			std::array< float, PropertiesSize > m_properties EMEN_GUARDED_BY(m_propertiesAccess){
+			Base::PixelFactory::Color< float > m_color EMEN_GUARDED_BY(propertiesAccess()){Base::PixelFactory::Red};
+			std::array< float, PropertiesSize > m_properties EMEN_GUARDED_BY(propertiesAccess()){
 				/* Radiance (rgb), core exponent. */
 				0.0F, 0.0F, 0.0F, DefaultCoreExponent,
 				/* Half width, arc amplitude, arc frequency, octaves. */
@@ -607,16 +526,7 @@ namespace EmEn::Graphics::Material
 				/* Seed, re-strike rate, drift, unused. */
 				0.0F, 0.0F, 0.0F, 0.0F
 			};
-			std::shared_ptr< SharedUniformBuffer > m_sharedUniformBuffer;
-			/* The seat in m_sharedUniformBuffer (Ave Robustus II P4): its end frees it. Declared after the buffer. */
-			Base::ScopedRegistration m_sharedUBOSeat;
-			std::shared_ptr< Vulkan::DescriptorSetLayout > m_descriptorSetLayout;
-			/* One per frame in flight, each on its own region of the block (Interface::updateVideoMemory()). */
-			Base::StaticVector< std::unique_ptr< Vulkan::DescriptorSet >, MaxFramesInFlight > m_descriptorSets;
-			Renderer * m_renderer{nullptr}; ///< Set by create(): the flusher of dynamic properties (owned by the engine).
-			DirtyFrameRegions m_dirtyRegions; ///< The regions still holding an older UBO copy, and the flush registration.
-			float m_luminance EMEN_GUARDED_BY(m_propertiesAccess){DefaultLuminance};
-			uint32_t m_sharedUBOIndex{0};
+			float m_luminance EMEN_GUARDED_BY(propertiesAccess()){DefaultLuminance};
 	};
 }
 

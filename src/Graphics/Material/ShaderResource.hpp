@@ -40,23 +40,21 @@
 
 /* Third-party inclusions. */
 #include "json/json.h"
+#include "volk.h"
 
 /* Local inclusions for inheritances. */
-#include "Interface.hpp"
+#include "Abstract.hpp"
 
 /* Local inclusions for usages. */
-#include "Constants.hpp"
-#include "DirtyFrameRegions.hpp"
 #include "Graphics/ShaderParameter.hpp"
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
-#include "Mutex.hpp"
+#include "Interface.hpp"
 #include "Physics/PhysicalMaterial.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
 #include "Saphir/ShaderSource.hpp"
 #include "ScopedRegistration.hpp"
-#include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
 
 /* Forward declarations. */
@@ -65,7 +63,6 @@ namespace EmEn
 	namespace Graphics
 	{
 		class Renderer;
-		class SharedUniformBuffer;
 
 		namespace Material
 		{
@@ -93,12 +90,6 @@ namespace EmEn
 		{
 			class Abstract;
 		}
-	}
-
-	namespace Vulkan
-	{
-		class DescriptorSet;
-		class DescriptorSetLayout;
 	}
 }
 
@@ -139,9 +130,9 @@ namespace EmEn::Graphics::Material
 	 * @note The GLSL files can be edited while the material is drawn (ShaderReloader). A file that does not compile at
 	 * the load gives a magenta material.
 	 * @see docs/subsystems/graphics (materials written in a file)
-	 * @extends EmEn::Graphics::Material::Interface The material contract.
+	 * @extends EmEn::Graphics::Material::Abstract The material contract, and how a material sits in the video memory.
 	 */
-	class EMEN_LEAN_API ShaderResource final : public Interface
+	class EMEN_LEAN_API ShaderResource final : public Abstract
 	{
 		friend class Resources::Container< ShaderResource >;
 		friend class ShaderReloader;
@@ -280,9 +271,6 @@ namespace EmEn::Graphics::Material
 			{
 				return m_isSurfaceRefused || m_isDisplaceRefused;
 			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::updateVideoMemory() */
-			bool updateVideoMemory (uint32_t frameIndex) noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::isComplex() */
 			[[nodiscard]]
@@ -487,38 +475,6 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			std::string fragmentColor () const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSetLayout() */
-			[[nodiscard]]
-			std::shared_ptr< Vulkan::DescriptorSetLayout >
-			descriptorSetLayout () const noexcept override
-			{
-				return m_descriptorSetLayout;
-			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOIndex() */
-			[[nodiscard]]
-			uint32_t
-			UBOIndex () const noexcept override
-			{
-				return m_sharedUBOIndex;
-			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOAlignment() */
-			[[nodiscard]]
-			uint32_t UBOAlignment () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOOffset() */
-			[[nodiscard]]
-			uint32_t UBOOffset () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSet() */
-			[[nodiscard]]
-			const Vulkan::DescriptorSet *
-			descriptorSet (uint32_t frameIndex) const noexcept override
-			{
-				return frameIndex < m_descriptorSets.size() ? m_descriptorSets[frameIndex].get() : nullptr;
-			}
-
 			/** @copydoc EmEn::Graphics::Material::Interface::getUniformBlock() */
 			[[nodiscard]]
 			Saphir::Declaration::UniformBlock getUniformBlock (uint32_t set, uint32_t binding) const noexcept override;
@@ -578,28 +534,48 @@ namespace EmEn::Graphics::Material
 			/** @brief What a role of the "RayTracing" block names in the file, before it is looked for in the material. */
 			struct RayTracingReference;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::create() */
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::prepareCreation()
+			 * @note Creates the textures of the material on the device.
+			 */
 			[[nodiscard]]
-			bool create (Renderer & renderer, const std::stop_token & stopToken) noexcept override;
+			bool prepareCreation (Renderer & renderer, const std::stop_token & stopToken) noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::destroy() */
-			void destroy () noexcept override;
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::finishCreation()
+			 * @note Takes the first version of the shader files and follows them (createVersion()).
+			 */
+			[[nodiscard]]
+			bool finishCreation (Renderer & renderer) noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::releaseCreation()
+			 * @note Stops following the shader files: a reload must not reach a material being destroyed.
+			 */
+			void releaseCreation () noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::getSharedUniformBufferIdentifier() */
 			[[nodiscard]]
 			std::string getSharedUniformBufferIdentifier () const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createElementInSharedBuffer() */
+			/** @copydoc EmEn::Graphics::Material::Abstract::declareDescriptorSetLayout() */
 			[[nodiscard]]
-			bool createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept override;
+			bool declareDescriptorSetLayout (Vulkan::DescriptorSetLayout & layout, VkShaderStageFlags meshStages) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSetLayout() */
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::writeDescriptorSet()
+			 * @note The textures, from binding 1, in the order of the list.
+			 */
 			[[nodiscard]]
-			bool createDescriptorSetLayout (Vulkan::LayoutManager & layoutManager, const std::string & identifier) noexcept override;
+			bool writeDescriptorSet (Vulkan::DescriptorSet & descriptorSet, uint32_t region) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSet() */
+			/** @copydoc EmEn::Graphics::Material::Abstract::blockData() */
 			[[nodiscard]]
-			bool createDescriptorSet (Renderer & renderer, const Vulkan::UniformBufferObject & uniformBufferObject) noexcept override;
+			const void *
+			blockData () const noexcept override EMEN_REQUIRES(propertiesAccess())
+			{
+				return m_values.data();
+			}
 
 			/**
 			 * @brief Replaces a variant by the definition of its first ancestor, with the values that change.
@@ -870,14 +846,7 @@ namespace EmEn::Graphics::Material
 			bool writeSurfaceCall (const Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader) const noexcept;
 
 			/** @brief Writes a value in the block. */
-			void writeValue (const ShaderParameter & parameter, const ShaderValue & value) noexcept EMEN_REQUIRES(m_valuesAccess);
-
-			/** @brief Writes the block into every frame region. */
-			[[nodiscard]]
-			bool writeEveryRegion () noexcept;
-
-			/** @brief Asks the renderer to flush this material in the next frame. */
-			void requestFlush () noexcept;
+			void writeValue (const ShaderParameter & parameter, const ShaderValue & value) noexcept EMEN_REQUIRES(propertiesAccess());
 
 			std::shared_ptr< Saphir::ShaderSourceResource > m_source;
 			std::shared_ptr< const Saphir::ShaderSource::Content > m_sourceContent; ///< The version drawn. Null: the neutral surface.
@@ -889,20 +858,10 @@ namespace EmEn::Graphics::Material
 			std::vector< TextureParameter > m_textures;
 			std::array< RayTracingRole, RayTracingRoleCount > m_rayTracingRoles; ///< In the order of RTTextureRole.
 			Physics::PhysicalMaterial m_physicalMaterial;
-			mutable Base::Mutex m_valuesAccess;
-			std::array< uint32_t, ShaderParameterList::MaxWords > m_values EMEN_GUARDED_BY(m_valuesAccess){};
-			std::shared_ptr< SharedUniformBuffer > m_sharedUniformBuffer;
-			/* The seat in m_sharedUniformBuffer: its end frees it. Declared after the buffer. */
-			Base::ScopedRegistration m_sharedUBOSeat;
-			std::shared_ptr< Vulkan::DescriptorSetLayout > m_descriptorSetLayout;
-			/* One per frame in flight, each on its own region of the block (Interface::updateVideoMemory()). */
-			Base::StaticVector< std::unique_ptr< Vulkan::DescriptorSet >, MaxFramesInFlight > m_descriptorSets;
-			Renderer * m_renderer{nullptr}; ///< Set by create(): the flusher of the changed values (owned by the engine).
-			DirtyFrameRegions m_dirtyRegions; ///< The regions still holding an older block, and the flush registration.
+			std::array< uint32_t, ShaderParameterList::MaxWords > m_values EMEN_GUARDED_BY(propertiesAccess()){};
 			size_t m_codegenIdentity{0};
 			BlendingMode m_blendingMode{BlendingMode::None}; ///< Written by the load, read once created.
 			float m_maxDisplacement{0.0F}; ///< "MaxDisplacement", above 0 with a "Displace" file. Written by the load.
-			uint32_t m_sharedUBOIndex{0};
 			uint16_t m_requirements{0}; ///< Requirement bits.
 			bool m_isSurfaceRefused{false}; ///< No version of the "Source" file compiled yet.
 			bool m_isDisplaceRefused{false}; ///< No version of the "Displace" file compiled yet.

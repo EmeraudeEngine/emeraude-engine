@@ -28,9 +28,9 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <sstream>
-#include <utility>
 
 /* Third-party inclusions. */
 #include "volk.h"
@@ -38,10 +38,8 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "FastJSON.hpp"
-#include "Graphics/Material/DirtyFrameRegions.hpp"
+#include "Graphics/Material/Abstract.hpp"
 #include "Graphics/Material/Interface.hpp"
-#include "Graphics/Renderer.hpp"
-#include "Graphics/SharedUniformBuffer.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/BeamGLSL.hpp"
 #include "Saphir/Code.hpp"
@@ -53,9 +51,7 @@
 #include "Saphir/Program.hpp"
 #include "Saphir/SetIndexes.hpp"
 #include "Tracer.hpp"
-#include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
-#include "Vulkan/LayoutManager.hpp"
 
 namespace EmEn::Graphics::Material
 {
@@ -71,7 +67,7 @@ namespace EmEn::Graphics::Material
 	constexpr auto BeamLight{"beamLight"};
 
 	BeamResource::BeamResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept
-		: Interface{serviceProvider, name, resourceFlags}
+		: Abstract{serviceProvider, name, resourceFlags}
 	{
 		/* A beam is emitted light added over the scene, whatever it is set up with. */
 		this->enableFlag(UnlitEnabled);
@@ -125,223 +121,10 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	BeamResource::create (Renderer & renderer, const std::stop_token & /*stopToken*/) noexcept
+	BeamResource::declareDescriptorSetLayout (DescriptorSetLayout & layout, VkShaderStageFlags /*meshStages*/) const noexcept
 	{
-		/* The renderer flushes the look changes made after creation. */
-		m_renderer = &renderer;
-
-		const auto identifier = this->getSharedUniformBufferIdentifier();
-
-		if ( !this->createElementInSharedBuffer(renderer, identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the data inside the shared uniform buffer '" << identifier << "' for beam material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSetLayout(renderer.layoutManager(), identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor set layout for beam material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSet(renderer, *m_sharedUniformBuffer->uniformBufferObject(m_sharedUBOIndex)) )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor set for beam material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->writeEveryRegion() )
-		{
-			TraceError{ClassId} << "Unable to upload the initial data of beam material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		return true;
-	}
-
-	void
-	BeamResource::destroy () noexcept
-	{
-		/* First: no change registers the material any more. */
-		m_dirtyRegions.disarm();
-
-		m_sharedUBOSeat.reset();
-
-		m_descriptorSets.clear();
-		m_descriptorSetLayout.reset();
-		m_sharedUniformBuffer.reset();
-		m_sharedUBOIndex = 0;
-		m_renderer = nullptr;
-	}
-
-	bool
-	BeamResource::createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept
-	{
-		m_sharedUniformBuffer = this->getSharedUniformBuffer(renderer, identifier);
-
-		if ( m_sharedUniformBuffer == nullptr )
-		{
-			Tracer::error(ClassId, "Unable to get the shared uniform buffer !");
-
-			return false;
-		}
-
-		m_sharedUBOSeat = m_sharedUniformBuffer->addElement(this, m_sharedUBOIndex);
-
-		if ( !m_sharedUBOSeat.active() )
-		{
-			Tracer::error(ClassId, "Unable to add the beam material to the shared uniform buffer !");
-
-			return false;
-		}
-
-		return true;
-	}
-
-	bool
-	BeamResource::createDescriptorSetLayout (LayoutManager & layoutManager, const std::string & identifier) noexcept
-	{
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		if ( m_descriptorSetLayout != nullptr )
-		{
-			return true;
-		}
-
-		auto newLayout = layoutManager.prepareNewDescriptorSetLayout(identifier);
-		newLayout->setIdentifier(ClassId, identifier, "DescriptorSetLayout");
-
 		/* The vertex stage reads the shape and the motion (the ribbon), the fragment stage the radiance. */
-		newLayout->declareUniformBuffer(0, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-
-		if ( !layoutManager.createDescriptorSetLayout(newLayout) )
-		{
-			return false;
-		}
-
-		/* NOTE: Another thread may have registered the same layout first: hold the canonical one. */
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		return m_descriptorSetLayout != nullptr;
-	}
-
-	bool
-	BeamResource::createDescriptorSet (Renderer & renderer, const UniformBufferObject & /*uniformBufferObject*/) noexcept
-	{
-		/* One descriptor set per frame in flight, each on its own region of the block (Interface::updateVideoMemory()). */
-		const auto regionCount = m_sharedUniformBuffer->frameCount();
-
-		if ( regionCount > m_descriptorSets.capacity() )
-		{
-			TraceError{ClassId} << "The shared uniform buffer has " << regionCount << " frame regions, beyond " << m_descriptorSets.capacity() << " for beam material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		m_descriptorSets.clear();
-
-		for ( uint32_t region = 0; region < regionCount; ++region )
-		{
-			auto descriptorSet = std::make_unique< DescriptorSet >(renderer.descriptorPool(), m_descriptorSetLayout);
-			descriptorSet->setIdentifier(ClassId, this->name(), "DescriptorSet");
-
-			if ( !descriptorSet->create() )
-			{
-				TraceError{ClassId} << "Unable to create the descriptor set #" << region << " for beam material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			if ( !descriptorSet->writeUniformBuffer(0, m_sharedUniformBuffer->getDescriptorInfoForElement(m_sharedUBOIndex, region)) )
-			{
-				TraceError{ClassId} << "Unable to write the uniform buffer to the descriptor set #" << region << " of beam material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			m_descriptorSets.emplace_back(std::move(descriptorSet));
-		}
-
-		return true;
-	}
-
-	bool
-	BeamResource::writeEveryRegion () noexcept
-	{
-		const Base::MutexLock lock{m_propertiesAccess};
-
-		/* Armed BEFORE the write, under the lock: a change written after this section raises every region and
-		 * registers; a change written before it is in this write. */
-		m_dirtyRegions.arm(m_sharedUniformBuffer->frameCount());
-
-		for ( uint32_t region = 0; region < m_sharedUniformBuffer->frameCount(); ++region )
-		{
-			if ( !m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, region, m_properties.data()) )
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	bool
-	BeamResource::updateVideoMemory (uint32_t frameIndex) noexcept
-	{
-		bool success = true;
-
-		/* Lowered BEFORE the properties are read: a change written during the copy raises the region again. */
-		if ( m_dirtyRegions.lower(frameIndex) )
-		{
-			const Base::MutexLock lock{m_propertiesAccess};
-
-			/* NOTE: Only the LOOK lives here; the endpoints, which move every tick, never come here. */
-			success = m_sharedUniformBuffer != nullptr && m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, frameIndex, m_properties.data());
-		}
-
-		/* The regions of the other frames in flight still hold the older copy: the next flushes rewrite them. */
-		if ( m_dirtyRegions.needsAnotherFlush() )
-		{
-			this->requestFlush();
-		}
-
-		return success;
-	}
-
-	void
-	BeamResource::markVideoMemoryDirty () noexcept
-	{
-		/* Before the creation armed the regions, it writes every region itself. */
-		if ( m_dirtyRegions.raiseAll() )
-		{
-			this->requestFlush();
-		}
-	}
-
-	void
-	BeamResource::requestFlush () noexcept
-	{
-		if ( m_renderer != nullptr )
-		{
-			m_renderer->requestMaterialVideoMemoryUpdate(std::static_pointer_cast< Interface >(this->weak_from_this().lock()));
-		}
-	}
-
-	uint32_t
-	BeamResource::UBOAlignment () const noexcept
-	{
-		return m_sharedUniformBuffer->blockAlignedSize();
-	}
-
-	uint32_t
-	BeamResource::UBOOffset () const noexcept
-	{
-		/* LOCAL offset within the element's bank (see StandardResource::UBOOffset()). */
-		return static_cast< uint32_t >(m_sharedUniformBuffer->getByteOffsetForElement(m_sharedUBOIndex, 0));
+		return layout.declareUniformBuffer(BlockBinding, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
 
 	Declaration::UniformBlock
@@ -454,7 +237,7 @@ namespace EmEn::Graphics::Material
 	BeamResource::setColor (const Color< float > & color) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_color = color;
 
@@ -468,7 +251,7 @@ namespace EmEn::Graphics::Material
 	BeamResource::setLuminance (float nits) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_luminance = std::max(0.0F, nits);
 
@@ -482,7 +265,7 @@ namespace EmEn::Graphics::Material
 	BeamResource::setHalfWidth (float halfWidth) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[ShapeOffset] = std::max(0.0F, halfWidth);
 		}
@@ -494,7 +277,7 @@ namespace EmEn::Graphics::Material
 	BeamResource::setCoreExponent (float exponent) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[RadianceOffset + 3] = std::max(0.1F, exponent);
 		}
@@ -506,7 +289,7 @@ namespace EmEn::Graphics::Material
 	BeamResource::setArc (float amplitude, float frequency, uint32_t octaves) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[ShapeOffset + 1] = std::max(0.0F, amplitude);
 			m_properties[ShapeOffset + 2] = std::max(0.0F, frequency);
@@ -520,7 +303,7 @@ namespace EmEn::Graphics::Material
 	BeamResource::setArcMotion (uint32_t seed, float restrikeRate, float drift) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			/* NOTE: The seed travels as a float and is read back with uint(): exact up to 2^24. */
 			m_properties[MotionOffset] = static_cast< float >(seed & 0xFFFFFFU);

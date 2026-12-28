@@ -64,11 +64,9 @@
 #include "Graphics/IBLTexture.hpp"
 #include "Graphics/ImageResource.hpp"
 #include "Graphics/ImposterAtlas.hpp"
-#include "Graphics/Material/DirtyFrameRegions.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
-#include "Graphics/SharedUniformBuffer.hpp"
 #include "Graphics/TexturePacker.hpp"
 #include "Graphics/TextureResource/Abstract.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
@@ -1610,11 +1608,8 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	StandardResource::create (Renderer & renderer, const std::stop_token & stopToken) noexcept
+	StandardResource::prepareCreation (Renderer & renderer, const std::stop_token & stopToken) noexcept
 	{
-		/* The renderer flushes the dynamic properties this material changes after creation. */
-		m_renderer = &renderer;
-
 		if ( m_components.empty() )
 		{
 			TraceError{ClassId} << "The PBR material resource '" << this->name() << "' has no component !";
@@ -1638,40 +1633,11 @@ namespace EmEn::Graphics::Material
 			this->setProperty(ParallaxParametersOffset, static_cast< float >(std::clamp(iterations, 0, MaxParallaxIterations)));
 		}
 
-		const auto identifier = this->getSharedUniformBufferIdentifier();
-
-		if ( !this->createElementInSharedBuffer(renderer, identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the data inside the shared uniform buffer '" << identifier << "' for PBR material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSetLayout(renderer.layoutManager(), identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor set layout for PBR material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSet(renderer, *m_sharedUniformBuffer->uniformBufferObject(m_sharedUBOIndex)) )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor set for PBR material '" << this->name() << "' !";
-
-			return false;
-		}
-
 		/* Sync each texture component's UV transform (KHR_texture_transform / JSON "UVW" keys)
-		 * into its material UBO slot — the components are the single source of truth. */
+		 * into its material UBO slot — the components are the single source of truth.
+		 * NOTE: It reads the components and writes the values, nothing of the video memory: the level's first upload
+		 * carries them. */
 		this->syncComponentUVWTransforms();
-
-		/* Initialize the material data in the GPU. */
-		if ( !this->writeEveryRegion() )
-		{
-			Tracer::error(ClassId, "Unable to update the initial video memory !");
-
-			return false;
-		}
 
 		return true;
 	}
@@ -1685,7 +1651,7 @@ namespace EmEn::Graphics::Material
 		std::optional< uint32_t > unsupportedChannel;
 
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			/* Slot 0 is the identity and every component starts on it, so a material that declares no
 			 * transform is bit-exact whatever it indexes. */
@@ -2444,43 +2410,15 @@ namespace EmEn::Graphics::Material
 		return identifier.str();
 	}
 
-	bool
-	StandardResource::createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept
+	std::string
+	StandardResource::descriptorSetLayoutIdentifier (const LayoutManager & layoutManager, const std::string & uniformBufferIdentifier) const noexcept
 	{
-		m_sharedUniformBuffer = this->getSharedUniformBuffer(renderer, identifier);
-
-		if ( m_sharedUniformBuffer == nullptr )
-		{
-			Tracer::error(ClassId, "Unable to get the shared uniform buffer !");
-
-			return false;
-		}
-
-		m_sharedUBOSeat = m_sharedUniformBuffer->addElement(this, m_sharedUBOIndex);
-
-		if ( !m_sharedUBOSeat.active() )
-		{
-			Tracer::error(ClassId, "Unable to add the PBR material to the shared uniform buffer !");
-
-			return false;
-		}
-
-		return true;
-	}
-
-	bool
-	StandardResource::createDescriptorSetLayout (LayoutManager & layoutManager, const std::string & uniformBufferIdentifier) noexcept
-	{
-		/* NOTE: A mesh-shading surface displaces its vertices by the material's height map (heightScale,
-		 * UV transforms in this UBO), so the UBO and the height sampler are read by the mesh stage too. */
-		const auto meshStages = layoutManager.device()->meshShadingStages();
-
 		/* NOTE: The layout is shared by every material with the same bindings: the UBO bucket's identifier (the
 		 * distinct texture count) says how many, and WHICH binding the mesh stage reads must be part of the key too —
 		 * keyed on the count alone, the first material to build the layout decided the stage flags of all the others. */
 		std::string identifier{uniformBufferIdentifier};
 
-		if ( meshStages != 0 )
+		if ( layoutManager.device()->meshShadingStages() != 0 )
 		{
 			for ( size_t index = 0; index < m_textureBindings.size(); ++index )
 			{
@@ -2491,128 +2429,25 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		if ( m_descriptorSetLayout == nullptr )
-		{
-			uint32_t bindingPoint = 0;
-
-			auto newLayout = layoutManager.prepareNewDescriptorSetLayout(identifier);
-			newLayout->setIdentifier(ClassId, identifier, "DescriptorSetLayout");
-
-			/* Declare the UBO for the material properties. */
-
-			newLayout->declareUniformBuffer(bindingPoint++, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | meshStages);
-
-			/* Declare one sampler per DISTINCT texture, in binding order (createTextureComponents()). */
-			for ( const auto & textureBinding : m_textureBindings )
-			{
-				newLayout->declareCombinedImageSampler(bindingPoint++, textureBinding.readByMeshStage ? VK_SHADER_STAGE_FRAGMENT_BIT | meshStages : static_cast< VkShaderStageFlags >(VK_SHADER_STAGE_FRAGMENT_BIT));
-			}
-
-			if ( !layoutManager.createDescriptorSetLayout(newLayout) )
-			{
-				return false;
-			}
-
-			/* NOTE: Another thread may have registered the same layout first.
-			 * Re-fetch to ensure we hold the canonical instance from the manager. */
-			m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-			if ( m_descriptorSetLayout == nullptr )
-			{
-				return false;
-			}
-		}
-
-		return true;
+		return identifier;
 	}
 
 	bool
-	StandardResource::createDescriptorSet (Renderer & renderer, const UniformBufferObject & /*uniformBufferObject*/) noexcept
+	StandardResource::declareDescriptorSetLayout (DescriptorSetLayout & layout, VkShaderStageFlags meshStages) const noexcept
 	{
-		/* One descriptor set per frame in flight, each on its own region of the block (Interface::updateVideoMemory()).
-		 * The textures are the same in every set. */
-		const auto regionCount = m_sharedUniformBuffer->frameCount();
-
-		if ( regionCount > m_descriptorSets.capacity() )
+		/* NOTE: A mesh-shading surface displaces its vertices by the material's height map (heightScale,
+		 * UV transforms in this UBO), so the UBO and the height sampler are read by the mesh stage too. */
+		if ( !layout.declareUniformBuffer(BlockBinding, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | meshStages) )
 		{
-			TraceError{ClassId} << "The shared uniform buffer has " << regionCount << " frame regions, beyond " << m_descriptorSets.capacity() << " for PBR material '" << this->name() << "' !";
-
 			return false;
 		}
 
-		m_descriptorSets.clear();
+		/* One sampler per DISTINCT texture, in binding order (createTextureComponents()). */
+		uint32_t bindingPoint = BlockBinding + 1;
 
-		for ( uint32_t region = 0; region < regionCount; ++region )
+		for ( const auto & textureBinding : m_textureBindings )
 		{
-			auto descriptorSet = std::make_unique< DescriptorSet >(renderer.descriptorPool(), m_descriptorSetLayout);
-			descriptorSet->setIdentifier(ClassId, this->name(), "DescriptorSet");
-
-			if ( !descriptorSet->create() )
-			{
-				TraceError{ClassId} << "Unable to create the descriptor set #" << region << " for PBR material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			uint32_t bindingPoint = 0;
-
-			if ( !descriptorSet->writeUniformBuffer(bindingPoint++, m_sharedUniformBuffer->getDescriptorInfoForElement(m_sharedUBOIndex, region)) )
-			{
-				TraceError{ClassId} << "Unable to write the uniform buffer to the descriptor set #" << region << " of PBR material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			/* One write per DISTINCT texture, in binding order (createTextureComponents()). */
-			for ( const auto & textureBinding : m_textureBindings )
-			{
-				if ( !descriptorSet->writeCombinedImageSampler(bindingPoint++, *textureBinding.leader->texture()) )
-				{
-					TraceError{ClassId} << "Unable to write the texture to the descriptor set #" << region << " of PBR material '" << this->name() << "' !";
-
-					return false;
-				}
-			}
-
-			m_descriptorSets.emplace_back(std::move(descriptorSet));
-		}
-
-		return true;
-	}
-
-	void
-	StandardResource::markVideoMemoryDirty () noexcept
-	{
-		/* Before the creation armed the regions, it writes every region itself. */
-		if ( m_dirtyRegions.raiseAll() )
-		{
-			this->requestFlush();
-		}
-	}
-
-	void
-	StandardResource::requestFlush () noexcept
-	{
-		if ( m_renderer != nullptr )
-		{
-			m_renderer->requestMaterialVideoMemoryUpdate(std::static_pointer_cast< Interface >(this->weak_from_this().lock()));
-		}
-	}
-
-	bool
-	StandardResource::writeEveryRegion () noexcept
-	{
-		const Base::MutexLock lock{m_propertiesAccess};
-
-		/* Armed BEFORE the write, under the lock: a change written after this section raises every region and
-		 * registers; a change written before it is in this write. */
-		m_dirtyRegions.arm(m_sharedUniformBuffer->frameCount());
-
-		for ( uint32_t region = 0; region < m_sharedUniformBuffer->frameCount(); ++region )
-		{
-			if ( !m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, region, m_materialProperties.data()) )
+			if ( !layout.declareCombinedImageSampler(bindingPoint++, textureBinding.readByMeshStage ? VK_SHADER_STAGE_FRAGMENT_BIT | meshStages : static_cast< VkShaderStageFlags >(VK_SHADER_STAGE_FRAGMENT_BIT)) )
 			{
 				return false;
 			}
@@ -2622,25 +2457,23 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	StandardResource::updateVideoMemory (uint32_t frameIndex) noexcept
+	StandardResource::writeDescriptorSet (DescriptorSet & descriptorSet, uint32_t region) const noexcept
 	{
-		bool success = true;
+		/* One write per DISTINCT texture, in binding order (createTextureComponents()). The textures are the same in
+		 * every set. */
+		uint32_t bindingPoint = BlockBinding + 1;
 
-		/* Lowered BEFORE the properties are read: a change written during the copy raises the region again. */
-		if ( m_dirtyRegions.lower(frameIndex) )
+		for ( const auto & textureBinding : m_textureBindings )
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			if ( !descriptorSet.writeCombinedImageSampler(bindingPoint++, *textureBinding.leader->texture()) )
+			{
+				TraceError{ClassId} << "Unable to write the texture to the descriptor set #" << region << " of PBR material '" << this->name() << "' !";
 
-			success = m_sharedUniformBuffer != nullptr && m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, frameIndex, m_materialProperties.data());
+				return false;
+			}
 		}
 
-		/* The regions of the other frames in flight still hold the older copy: the next flushes rewrite them. */
-		if ( m_dirtyRegions.needsAnotherFlush() )
-		{
-			this->requestFlush();
-		}
-
-		return success;
+		return true;
 	}
 
 	const std::array< float, StandardResource::MaterialPropertiesSize > &
@@ -2725,13 +2558,8 @@ namespace EmEn::Graphics::Material
 	}
 
 	void
-	StandardResource::destroy () noexcept
+	StandardResource::releaseCreation () noexcept
 	{
-		/* First: no change registers the material any more. */
-		m_dirtyRegions.disarm();
-
-		m_sharedUBOSeat.reset();
-
 		/* Reset to defaults. */
 		this->resetFlags();
 
@@ -2742,16 +2570,12 @@ namespace EmEn::Graphics::Material
 		m_components.clear();
 		m_blendingMode = BlendingMode::None;
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties = neutralMaterialProperties();
 		}
 		m_useParallaxOcclusionMapping = false;
 		m_parallaxIterationsSet = false;
-		m_descriptorSetLayout.reset();
-		m_descriptorSets.clear();
-		m_sharedUniformBuffer.reset();
-		m_sharedUBOIndex = 0;
 	}
 
 	bool
@@ -3888,7 +3712,7 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		const Base::MutexLock lock{m_propertiesAccess};
+		const Base::MutexLock lock{this->propertiesAccess()};
 
 		return
 			m_materialProperties[ClearCoatFactorOffset] <= 0.0F &&
@@ -3905,7 +3729,7 @@ namespace EmEn::Graphics::Material
 	{
 		/* F0 = ((ior - 1) / (ior + 1))² · specularFactor · specularColor = 0.04 exactly, the resolve's assumption. The
 		 * GPU half is the condition declared in setupLightGenerator(): the same comparisons on the same values. */
-		const Base::MutexLock lock{m_propertiesAccess};
+		const Base::MutexLock lock{this->propertiesAccess()};
 
 		return
 			m_materialProperties[IOROffset] == DefaultIOR &&
@@ -3953,44 +3777,10 @@ namespace EmEn::Graphics::Material
 		return base;
 	}
 
-	std::shared_ptr< DescriptorSetLayout >
-	StandardResource::descriptorSetLayout () const noexcept
-	{
-		return m_descriptorSetLayout;
-	}
-
-	uint32_t
-	StandardResource::UBOIndex () const noexcept
-	{
-		return m_sharedUBOIndex;
-	}
-
-	uint32_t
-	StandardResource::UBOAlignment () const noexcept
-	{
-		return m_sharedUniformBuffer->blockAlignedSize();
-	}
-
-	uint32_t
-	StandardResource::UBOOffset () const noexcept
-	{
-		/* ⚠️ LOCAL offset within the element's bank — see AbstractLightEmitter::UBOOffset(). Nothing
-		 * binds this today (a material owns its own descriptor set, written from
-		 * getDescriptorInfoForElement(), which already applies the modulo), but the formula was the
-		 * broken one and would have failed silently the day a dynamic bind started using it. */
-		return static_cast< uint32_t >(m_sharedUniformBuffer->getByteOffsetForElement(m_sharedUBOIndex, 0));
-	}
-
-	const DescriptorSet *
-	StandardResource::descriptorSet (uint32_t frameIndex) const noexcept
-	{
-		return frameIndex < m_descriptorSets.size() ? m_descriptorSets[frameIndex].get() : nullptr;
-	}
-
 	float
 	StandardResource::property (size_t offset) const noexcept
 	{
-		const Base::MutexLock lock{m_propertiesAccess};
+		const Base::MutexLock lock{this->propertiesAccess()};
 
 		return this->propertyAt(offset);
 	}
@@ -3998,7 +3788,7 @@ namespace EmEn::Graphics::Material
 	void
 	StandardResource::setProperty (size_t offset, float value) noexcept
 	{
-		const Base::MutexLock lock{m_propertiesAccess};
+		const Base::MutexLock lock{this->propertiesAccess()};
 
 		this->propertyAt(offset) = value;
 	}
@@ -4006,7 +3796,7 @@ namespace EmEn::Graphics::Material
 	std::array< float, StandardResource::MaterialPropertiesSize >
 	StandardResource::propertiesSnapshot () const noexcept
 	{
-		const Base::MutexLock lock{m_propertiesAccess};
+		const Base::MutexLock lock{this->propertiesAccess()};
 
 		return m_materialProperties;
 	}
@@ -4335,7 +4125,7 @@ namespace EmEn::Graphics::Material
 
 		/* The mesh stage reads the height through the material's own set: its UBO (heightScale, the UV
 		 * transforms, the handover) and the height sampler — whose layout names the mesh stage
-		 * (createDescriptorSetLayout(), Vulkan::Device::meshShadingStages()). */
+		 * (declareDescriptorSetLayout(), Vulkan::Device::meshShadingStages()). */
 		if ( !generator.declareMaterialUniformBlock(*this, stage, 0) )
 		{
 			return false;
@@ -6186,7 +5976,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setHeightScale (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[HeightScaleOffset] = value;
 		}
@@ -6198,7 +5988,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setParallaxIterations (int iterations) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[ParallaxParametersOffset] = static_cast< float >(std::clamp(iterations, 0, MaxParallaxIterations));
 			m_parallaxIterationsSet = true;
@@ -6211,7 +6001,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setParallaxHandover (float start, float end) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			const auto handoverStart = std::max(start, 0.0F);
 
@@ -6232,7 +6022,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setParallaxFadeDistances (float start, float end) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			const auto fadeStart = std::max(start, 0.0F);
 
@@ -6684,7 +6474,7 @@ namespace EmEn::Graphics::Material
 		const auto gridSize = static_cast< float >(atlas->gridSize());
 
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[ImposterBoundsOffset] = bounds[X];
 			m_materialProperties[ImposterBoundsOffset + 1] = bounds[Y];
@@ -6951,7 +6741,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setClearCoatNormalScale (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[ClearCoatNormalScaleOffset] = value;
 		}
@@ -7217,7 +7007,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAlbedoColor (const PixelFactory::Color< float > & color) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AlbedoColorOffset] = color.red();
 			m_materialProperties[AlbedoColorOffset+1] = color.green();
@@ -7232,7 +7022,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setRoughness (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[RoughnessOffset] = clampToUnit(value);
 		}
@@ -7244,7 +7034,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setMetalness (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[MetalnessOffset] = clampToUnit(value);
 		}
@@ -7256,7 +7046,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setNormalScale (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[NormalScaleOffset] = value;
 		}
@@ -7268,7 +7058,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setIOR (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[IOROffset] = std::clamp(value, 1.0F, 3.0F);
 		}
@@ -7280,7 +7070,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setIBLIntensity (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[IBLIntensityOffset] = std::clamp(value, 0.0F, 1.0F);
 		}
@@ -7292,7 +7082,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAutoIlluminationColor (const PixelFactory::Color< float > & color) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AutoIlluminationColorOffset] = color.red();
 			m_materialProperties[AutoIlluminationColorOffset+1] = color.green();
@@ -7307,7 +7097,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAutoIlluminationAmount (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AutoIlluminationAmountOffset] = std::max(0.0F, value);
 		}
@@ -7319,7 +7109,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setOpacity (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[OpacityOffset] = clampToUnit(value);
 		}
@@ -7331,7 +7121,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAlphaThresholdToDiscard (float threshold) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AlphaThresholdOffset] = clampToUnit(threshold);
 		}
@@ -7343,7 +7133,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setReflectionAmount (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[ReflectionAmountOffset] = clampToUnit(value);
 		}
@@ -7355,7 +7145,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setRefractionAmount (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[RefractionAmountOffset] = clampToUnit(value);
 		}
@@ -7367,7 +7157,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAOIntensity (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AOIntensityOffset] = clampToUnit(value);
 		}
@@ -7379,7 +7169,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setFogResponse (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[FogResponseOffset] = clampToUnit(value);
 		}
@@ -7391,7 +7181,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAOResponse (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AOResponseParametersOffset] = clampToUnit(value);
 		}
@@ -7403,7 +7193,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setVolumeReflectance (const Base::Math::Vector< 3, float > & reflectance) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[VolumeReflectanceOffset] = clampToUnit(reflectance[Base::Math::X]);
 			m_materialProperties[VolumeReflectanceOffset + 1] = clampToUnit(reflectance[Base::Math::Y]);
@@ -7417,7 +7207,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setDoFMask (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[DoFMaskOffset] = clampToUnit(value);
 		}
@@ -7429,7 +7219,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setLightFace (bool state) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[LightFaceParametersOffset] = state ? 1.0F : 0.0F;
 		}
@@ -7447,7 +7237,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setClearCoatFactor (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[ClearCoatFactorOffset] = clampToUnit(value);
 		}
@@ -7459,7 +7249,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setClearCoatRoughness (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[ClearCoatRoughnessOffset] = clampToUnit(value);
 		}
@@ -7471,7 +7261,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setSubsurfaceIntensity (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[SubsurfaceIntensityOffset] = clampToUnit(value);
 		}
@@ -7483,7 +7273,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setSubsurfaceRadius (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[SubsurfaceRadiusOffset] = std::max(0.0F, value);
 		}
@@ -7495,7 +7285,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setSubsurfaceColor (const PixelFactory::Color< float > & color) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[SubsurfaceColorOffset] = color.red();
 			m_materialProperties[SubsurfaceColorOffset+1] = color.green();
@@ -7510,7 +7300,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setSheenColor (const PixelFactory::Color< float > & color) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[SheenColorOffset] = color.red();
 			m_materialProperties[SheenColorOffset+1] = color.green();
@@ -7525,7 +7315,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setSheenRoughness (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[SheenRoughnessOffset] = clampToUnit(value);
 		}
@@ -7537,7 +7327,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAnisotropy (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AnisotropyOffset] = std::clamp(value, -1.0F, 1.0F);
 		}
@@ -7549,7 +7339,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAnisotropyRotation (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AnisotropyRotationOffset] = clampToUnit(value);
 		}
@@ -7717,7 +7507,7 @@ namespace EmEn::Graphics::Material
 		}
 
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[ShoreFoamColorOffset] = color.red();
 			m_materialProperties[ShoreFoamColorOffset + 1] = color.green();
@@ -7737,7 +7527,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setTransmissionFactor (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[TransmissionFactorOffset] = clampToUnit(value);
 		}
@@ -7749,7 +7539,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAttenuationColor (const PixelFactory::Color< float > & color) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AttenuationColorOffset] = color.red();
 			m_materialProperties[AttenuationColorOffset+1] = color.green();
@@ -7764,7 +7554,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setAttenuationDistance (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[AttenuationDistanceOffset] = std::max(0.0001F, value);
 		}
@@ -7776,7 +7566,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setThicknessFactor (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[ThicknessFactorOffset] = std::max(0.0F, value);
 		}
@@ -7962,7 +7752,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setIridescenceFactor (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[IridescenceFactorOffset] = clampToUnit(value);
 		}
@@ -7974,7 +7764,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setIridescenceIOR (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[IridescenceIOROffset] = std::clamp(value, 1.0F, 2.333F);
 		}
@@ -7986,7 +7776,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setIridescenceThicknessMin (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[IridescenceThicknessMinOffset] = std::max(0.0F, value);
 		}
@@ -7998,7 +7788,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setIridescenceThicknessMax (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[IridescenceThicknessMaxOffset] = std::max(0.0F, value);
 		}
@@ -8031,7 +7821,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setDispersion (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[DispersionOffset] = std::max(value, 0.0F);
 		}
@@ -8163,7 +7953,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setSpecularFactor (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[SpecularFactorOffset] = std::max(0.0F, value);
 		}
@@ -8175,7 +7965,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setSpecularColor (const Base::PixelFactory::Color< float > & color) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[SpecularColorOffset] = color.red();
 			m_materialProperties[SpecularColorOffset + 1] = color.green();
@@ -8190,7 +7980,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setSpecularColor (const Base::Math::Vector< 3, float > & factor) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			/* ⚠️ Written VERBATIM, no clampToUnit: KHR_materials_specular allows this factor above 1
 			 * and the shader clamps the resulting F0, not its inputs. Passing through a
@@ -8383,7 +8173,7 @@ namespace EmEn::Graphics::Material
 	StandardResource::setEmissiveStrengthValue (float value) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_materialProperties[EmissiveStrengthOffset] = std::max(0.0F, value);
 		}

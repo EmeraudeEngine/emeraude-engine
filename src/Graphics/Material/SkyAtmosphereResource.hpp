@@ -31,17 +31,19 @@
 
 /* STL inclusions. */
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <memory>
 #include <string>
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions for inheritances. */
-#include "Interface.hpp"
+#include "Abstract.hpp"
 
 /* Local inclusions for usages. */
-#include "Constants.hpp"
-#include "DirtyFrameRegions.hpp"
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Mutex.hpp"
@@ -49,10 +51,7 @@
 #include "PixelFactory/Color.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
-#include "ScopedRegistration.hpp"
-#include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
-#include "Vulkan/DescriptorSet.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Resources
@@ -64,14 +63,7 @@ namespace EmEn::Resources
 namespace EmEn::Graphics
 {
 	class MoonSurfacePhotometry;
-	class Renderer;
-	class SharedUniformBuffer;
 	class SkyAtmosphere;
-}
-
-namespace EmEn::Vulkan
-{
-	class DescriptorSetLayout;
 }
 
 namespace EmEn::Graphics::TextureResource
@@ -94,9 +86,9 @@ namespace EmEn::Graphics::Material
 	 * (Hapke–Lommel-Seeliger, Jensen et al. 2001) whose disc integral is the moon's light (CelestialClock), plus the
 	 * planet's earthshine, behind the atmosphere and in front of the star.
 	 * @note The artistic controls (tint, intensity, saturation) leave the physics untouched at their defaults.
-	 * @extends EmEn::Graphics::Material::Interface This is a material.
+	 * @extends EmEn::Graphics::Material::Abstract This is a material.
 	 */
-	class EMEN_LEAN_API SkyAtmosphereResource final : public Interface
+	class EMEN_LEAN_API SkyAtmosphereResource final : public Abstract
 	{
 		friend class Resources::Container< SkyAtmosphereResource >;
 
@@ -148,6 +140,7 @@ namespace EmEn::Graphics::Material
 			 */
 			~SkyAtmosphereResource () override
 			{
+				/* The sets are released before the atmosphere and the surfaces they point to. */
 				this->destroy();
 			}
 
@@ -199,9 +192,6 @@ namespace EmEn::Graphics::Material
 			{
 				return sizeof(*this);
 			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::updateVideoMemory() noexcept */
-			bool updateVideoMemory (uint32_t frameIndex) noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::isComplex() const noexcept */
 			[[nodiscard]]
@@ -287,38 +277,6 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			std::string fragmentColor () const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSetLayout() const noexcept */
-			[[nodiscard]]
-			std::shared_ptr< Vulkan::DescriptorSetLayout >
-			descriptorSetLayout () const noexcept override
-			{
-				return m_descriptorSetLayout;
-			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOIndex() const noexcept */
-			[[nodiscard]]
-			uint32_t
-			UBOIndex () const noexcept override
-			{
-				return m_sharedUBOIndex;
-			}
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOAlignment() const noexcept */
-			[[nodiscard]]
-			uint32_t UBOAlignment () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOOffset() const noexcept */
-			[[nodiscard]]
-			uint32_t UBOOffset () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSet() const noexcept */
-			[[nodiscard]]
-			const Vulkan::DescriptorSet *
-			descriptorSet (uint32_t frameIndex) const noexcept override
-			{
-				return frameIndex < m_descriptorSets.size() ? m_descriptorSets[frameIndex].get() : nullptr;
-			}
-
 			/** @copydoc EmEn::Graphics::Material::Interface::getUniformBlock() const noexcept */
 			[[nodiscard]]
 			Saphir::Declaration::UniformBlock getUniformBlock (uint32_t set, uint32_t binding) const noexcept override;
@@ -326,7 +284,7 @@ namespace EmEn::Graphics::Material
 			/**
 			 * @brief Sets the atmosphere this material draws. Before the material is created only: its tables are bound
 			 * in the descriptor set.
-			 * @note Without one, create() builds an Earth atmosphere of its own.
+			 * @note Without one, the creation (prepareCreation()) builds an Earth atmosphere of its own.
 			 * @param atmosphere A reference to the atmosphere smart pointer.
 			 * @return bool False when the material is already created.
 			 */
@@ -422,7 +380,7 @@ namespace EmEn::Graphics::Material
 			Base::PixelFactory::Color< float >
 			tint () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return {m_properties[GradingOffset], m_properties[GradingOffset + 1], m_properties[GradingOffset + 2], 1.0F};
 			}
@@ -435,7 +393,7 @@ namespace EmEn::Graphics::Material
 			float
 			intensity () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[GradingOffset + 3];
 			}
@@ -448,7 +406,7 @@ namespace EmEn::Graphics::Material
 			float
 			saturation () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[StarOffset];
 			}
@@ -461,7 +419,7 @@ namespace EmEn::Graphics::Material
 			bool
 			isStarDiscEnabled () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[StarOffset + 1] > 0.5F;
 			}
@@ -474,7 +432,7 @@ namespace EmEn::Graphics::Material
 			float
 			limbDarkening () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_properties[StarOffset + 2];
 			}
@@ -488,16 +446,17 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			std::string reactiveMaskExpression () const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::create() noexcept */
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::prepareCreation()
+			 * @note Creates the atmosphere on the device (idempotent: the background which owns it may have done it). The
+			 * destruction keeps the atmosphere: it is the background's, and a re-creation binds the same tables.
+			 */
 			[[nodiscard]]
-			bool create (Renderer & renderer, const std::stop_token & stopToken) noexcept override;
+			bool prepareCreation (Renderer & renderer, const std::stop_token & stopToken) noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::onBeforeCreation()
 			 * @note Measures the moons' surfaces (setMoonSurface()), every texture loaded and none on the GPU yet. */
 			void onBeforeCreation () noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::destroy() noexcept */
-			void destroy () noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::getSharedUniformBufferIdentifier() const noexcept */
 			[[nodiscard]]
@@ -507,48 +466,26 @@ namespace EmEn::Graphics::Material
 				return ClassId;
 			}
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createElementInSharedBuffer() noexcept */
+			/** @copydoc EmEn::Graphics::Material::Abstract::declareDescriptorSetLayout() */
 			[[nodiscard]]
-			bool createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSetLayout() noexcept */
-			[[nodiscard]]
-			bool createDescriptorSetLayout (Vulkan::LayoutManager & layoutManager, const std::string & identifier) noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSet() noexcept */
-			[[nodiscard]]
-			bool createDescriptorSet (Renderer & renderer, const Vulkan::UniformBufferObject & uniformBufferObject) noexcept override;
+			bool declareDescriptorSetLayout (Vulkan::DescriptorSetLayout & layout, VkShaderStageFlags meshStages) const noexcept override;
 
 			/**
-			 * @brief Writes one descriptor set: the region @p region of the material block, and the shared atmosphere
-			 * parameters, tables and surfaces.
-			 * @param descriptorSet The descriptor set, created.
-			 * @param region The frame region of the material block it reads.
-			 * @param moonMeasured Whether each moon's surface was measured (its scale is above 0).
-			 * @param planetMeasured Whether the planet's surface was measured.
-			 * @return bool
+			 * @copydoc EmEn::Graphics::Material::Abstract::writeDescriptorSet()
+			 * @note The atmosphere's parameters and tables, the surfaces of the moons and of the planet. A surface which was
+			 * not measured (its scale in the block is 0, onBeforeCreation()) is replaced by the transmittance table, never
+			 * read. Takes the lock itself, to read those scales only.
 			 */
 			[[nodiscard]]
-			bool writeDescriptorSet (Vulkan::DescriptorSet & descriptorSet, uint32_t region, const std::array< bool, MaxMoons > & moonMeasured, bool planetMeasured) const noexcept;
+			bool writeDescriptorSet (Vulkan::DescriptorSet & descriptorSet, uint32_t region) const noexcept override EMEN_EXCLUDES(propertiesAccess());
 
-			/**
-			 * @brief Writes the UBO copy into every frame region, at the creation, and arms the region tracking.
-			 * @return bool
-			 */
+			/** @copydoc EmEn::Graphics::Material::Abstract::blockData() */
 			[[nodiscard]]
-			bool writeEveryRegion () noexcept EMEN_EXCLUDES(m_propertiesAccess);
-
-			/**
-			 * @brief Raises every frame region after a change of the UBO copy, and registers the material for the
-			 * renderer's flush when it is not registered yet (DirtyFrameRegions).
-			 * @note Any thread, AFTER the properties lock is released.
-			 */
-			void markVideoMemoryDirty () noexcept EMEN_EXCLUDES(m_propertiesAccess);
-
-			/**
-			 * @brief Registers the material for the renderer's next flush.
-			 */
-			void requestFlush () noexcept;
+			const void *
+			blockData () const noexcept override EMEN_REQUIRES(propertiesAccess())
+			{
+				return m_properties.data();
+			}
 
 			/* UBO layout (std140, four vec4 — Keys SkyGrading, SkyStar, SkyMoonSurfaces, SkyPlanetSurface). */
 			static constexpr auto GradingOffset{0UL};
@@ -558,10 +495,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto PropertiesSize{16UL};
 
 			Physics::PhysicalMaterial m_physicalMaterial;
-			/* NOTE: Guards the UBO copy: written by the setters (logic, console, loading threads), read by the flush
-			 * (render thread). */
-			mutable Base::Mutex m_propertiesAccess;
-			std::array< float, PropertiesSize > m_properties EMEN_GUARDED_BY(m_propertiesAccess){
+			std::array< float, PropertiesSize > m_properties EMEN_GUARDED_BY(propertiesAccess()){
 				/* Tint (rgb), intensity. */
 				1.0F, 1.0F, 1.0F, 1.0F,
 				/* Saturation, star disc on, limb darkening, unused. */
@@ -577,15 +511,6 @@ namespace EmEn::Graphics::Material
 			/* Written by onBeforeCreation() (a loader thread), immutable after: the loaded status publishes them. */
 			std::array< std::shared_ptr< const MoonSurfacePhotometry >, MaxMoons > m_moonPhotometry{};
 			std::shared_ptr< SkyAtmosphere > m_atmosphere;
-			std::shared_ptr< SharedUniformBuffer > m_sharedUniformBuffer;
-			/* The seat in m_sharedUniformBuffer (Ave Robustus II P4): its end frees it. Declared after the buffer. */
-			Base::ScopedRegistration m_sharedUBOSeat;
-			std::shared_ptr< Vulkan::DescriptorSetLayout > m_descriptorSetLayout;
-			/* One per frame in flight, each on its own region of the block (Interface::updateVideoMemory()). */
-			Base::StaticVector< std::unique_ptr< Vulkan::DescriptorSet >, MaxFramesInFlight > m_descriptorSets;
-			Renderer * m_renderer{nullptr}; ///< Set by create(): the flusher of dynamic properties (owned by the engine).
-			DirtyFrameRegions m_dirtyRegions; ///< The regions still holding an older UBO copy, and the flush registration.
-			uint32_t m_sharedUBOIndex{0};
 	};
 }
 

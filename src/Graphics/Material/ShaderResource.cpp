@@ -49,17 +49,17 @@
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/OceanSurface.hpp"
+#include "Graphics/Material/Abstract.hpp"
 #include "Graphics/Material/Component/Texture.hpp"
-#include "Graphics/Material/DirtyFrameRegions.hpp"
 #include "Graphics/Material/GPURTMaterialData.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/Material/ShaderReloader.hpp"
 #include "Graphics/Renderer.hpp"
-#include "Graphics/SharedUniformBuffer.hpp"
 #include "Graphics/TextureResource/Abstract.hpp"
 #include "Graphics/TextureResource/StoreTexture.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
 #include "Helpers.hpp"
+#include "Mutex.hpp"
 #include "Resources/Container.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Code.hpp"
@@ -78,7 +78,6 @@
 #include "Tracer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
-#include "Vulkan/LayoutManager.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Base::PixelFactory
@@ -193,13 +192,14 @@ namespace EmEn::Graphics::Material
 	}
 
 	ShaderResource::ShaderResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept
-		: Interface{serviceProvider, name, resourceFlags}
+		: Abstract{serviceProvider, name, resourceFlags}
 	{
 
 	}
 
 	ShaderResource::~ShaderResource ()
 	{
+		/* releaseCreation() first (the files are no longer followed), then the sets, before the textures they point to. */
 		this->destroy();
 	}
 
@@ -614,7 +614,7 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		const MutexLock lock{m_valuesAccess};
+		const MutexLock lock{this->propertiesAccess()};
 
 		for ( const auto & parameter : m_parameters.items() )
 		{
@@ -733,7 +733,7 @@ namespace EmEn::Graphics::Material
 
 		if ( const auto * parameter = m_parameters.find(JKAlphaThreshold); parameter != nullptr )
 		{
-			const MutexLock lock{m_valuesAccess};
+			const MutexLock lock{this->propertiesAccess()};
 
 			this->writeValue(*parameter, parameter->defaultValue);
 		}
@@ -1175,15 +1175,12 @@ namespace EmEn::Graphics::Material
 		value.clamp(parameter->minimum, parameter->maximum);
 
 		{
-			const MutexLock lock{m_valuesAccess};
+			const MutexLock lock{this->propertiesAccess()};
 
 			this->writeValue(*parameter, value);
 		}
 
-		if ( m_dirtyRegions.raiseAll() )
-		{
-			this->requestFlush();
-		}
+		this->markVideoMemoryDirty();
 
 		return true;
 	}
@@ -1206,7 +1203,7 @@ namespace EmEn::Graphics::Material
 		std::array< uint32_t, ShaderValue::MaxWords > words{};
 
 		{
-			const MutexLock lock{m_valuesAccess};
+			const MutexLock lock{this->propertiesAccess()};
 
 			std::ranges::copy(std::span{m_values}.subspan(parameter->offset, wordCount(parameter->defaultValue.type())), words.begin());
 		}
@@ -1229,10 +1226,8 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	ShaderResource::create (Renderer & renderer, const std::stop_token & stopToken) noexcept
+	ShaderResource::prepareCreation (Renderer & renderer, const std::stop_token & stopToken) noexcept
 	{
-		m_renderer = &renderer;
-
 		for ( const auto & texture : m_textures )
 		{
 			if ( !texture.resource->isCreated() && !texture.resource->createTexture(renderer, stopToken) )
@@ -1243,22 +1238,12 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		const auto identifier = this->getSharedUniformBufferIdentifier();
+		return true;
+	}
 
-		if ( !this->createElementInSharedBuffer(renderer, identifier) || !this->createDescriptorSetLayout(renderer.layoutManager(), identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the uniform block or the descriptor set layout of the shader material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSet(renderer, *m_sharedUniformBuffer->uniformBufferObject(m_sharedUBOIndex)) || !this->writeEveryRegion() )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor sets or to upload the values of the shader material '" << this->name() << "' !";
-
-			return false;
-		}
-
+	bool
+	ShaderResource::finishCreation (Renderer & renderer) noexcept
+	{
 		return this->createVersion(renderer);
 	}
 
@@ -1362,21 +1347,10 @@ namespace EmEn::Graphics::Material
 	}
 
 	void
-	ShaderResource::destroy () noexcept
+	ShaderResource::releaseCreation () noexcept
 	{
 		m_reloadRegistration.reset();
 		m_displaceReloadRegistration.reset();
-
-		/* First: no change registers the material any more. */
-		m_dirtyRegions.disarm();
-
-		m_sharedUBOSeat.reset();
-
-		m_descriptorSets.clear();
-		m_descriptorSetLayout.reset();
-		m_sharedUniformBuffer.reset();
-		m_sharedUBOIndex = 0;
-		m_renderer = nullptr;
 	}
 
 	std::string
@@ -1388,125 +1362,19 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	ShaderResource::createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept
+	ShaderResource::declareDescriptorSetLayout (DescriptorSetLayout & layout, VkShaderStageFlags /*meshStages*/) const noexcept
 	{
-		m_sharedUniformBuffer = this->getSharedUniformBuffer(renderer, identifier);
-
-		if ( m_sharedUniformBuffer == nullptr )
-		{
-			Tracer::error(ClassId, "Unable to get the shared uniform buffer !");
-
-			return false;
-		}
-
-		m_sharedUBOSeat = m_sharedUniformBuffer->addElement(this, m_sharedUBOIndex);
-
-		if ( !m_sharedUBOSeat.active() )
-		{
-			Tracer::error(ClassId, "Unable to add the shader material to the shared uniform buffer !");
-
-			return false;
-		}
-
-		return true;
-	}
-
-	bool
-	ShaderResource::createDescriptorSetLayout (LayoutManager & layoutManager, const std::string & identifier) noexcept
-	{
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		if ( m_descriptorSetLayout != nullptr )
-		{
-			return true;
-		}
-
-		auto newLayout = layoutManager.prepareNewDescriptorSetLayout(identifier);
-		newLayout->setIdentifier(ClassId, identifier, "DescriptorSetLayout");
+		/* displace() runs in the vertex stage: the block and the textures are read there too. */
 		const VkShaderStageFlags stages = this->displacesVertices() ? VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT;
 
-		newLayout->declareUniformBuffer(0, stages);
+		if ( !layout.declareUniformBuffer(BlockBinding, stages) )
+		{
+			return false;
+		}
 
 		for ( uint32_t binding = 1; binding <= m_textures.size(); ++binding )
 		{
-			newLayout->declareCombinedImageSampler(binding, stages);
-		}
-
-		if ( !layoutManager.createDescriptorSetLayout(newLayout) )
-		{
-			return false;
-		}
-
-		/* NOTE: Another thread may have registered the same layout first: hold the canonical one. */
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		return m_descriptorSetLayout != nullptr;
-	}
-
-	bool
-	ShaderResource::createDescriptorSet (Renderer & renderer, const UniformBufferObject & /*uniformBufferObject*/) noexcept
-	{
-		/* One descriptor set per frame in flight, each on its own region of the block (Interface::updateVideoMemory()). */
-		const auto regionCount = m_sharedUniformBuffer->frameCount();
-
-		if ( regionCount > m_descriptorSets.capacity() )
-		{
-			TraceError{ClassId} << "The shared uniform buffer has " << regionCount << " frame regions, beyond " << m_descriptorSets.capacity() << " for shader material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		m_descriptorSets.clear();
-
-		for ( uint32_t region = 0; region < regionCount; ++region )
-		{
-			auto descriptorSet = std::make_unique< DescriptorSet >(renderer.descriptorPool(), m_descriptorSetLayout);
-			descriptorSet->setIdentifier(ClassId, this->name(), "DescriptorSet");
-
-			if ( !descriptorSet->create() )
-			{
-				TraceError{ClassId} << "Unable to create the descriptor set #" << region << " for shader material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			if ( !descriptorSet->writeUniformBuffer(0, m_sharedUniformBuffer->getDescriptorInfoForElement(m_sharedUBOIndex, region)) )
-			{
-				TraceError{ClassId} << "Unable to write the uniform buffer to the descriptor set #" << region << " of shader material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			uint32_t binding = 1;
-
-			for ( const auto & texture : m_textures )
-			{
-				if ( !descriptorSet->writeCombinedImageSampler(binding++, *texture.resource) )
-				{
-					TraceError{ClassId} << "Unable to write the texture '" << texture.name << "' to the descriptor set #" << region << " of shader material '" << this->name() << "' !";
-
-					return false;
-				}
-			}
-
-			m_descriptorSets.emplace_back(std::move(descriptorSet));
-		}
-
-		return true;
-	}
-
-	bool
-	ShaderResource::writeEveryRegion () noexcept
-	{
-		const Base::MutexLock lock{m_valuesAccess};
-
-		/* Armed BEFORE the write, under the lock: a change written after this section raises every region and
-		 * registers; a change written before it is in this write. */
-		m_dirtyRegions.arm(m_sharedUniformBuffer->frameCount());
-
-		for ( uint32_t region = 0; region < m_sharedUniformBuffer->frameCount(); ++region )
-		{
-			if ( !m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, region, m_values.data()) )
+			if ( !layout.declareCombinedImageSampler(binding, stages) )
 			{
 				return false;
 			}
@@ -1516,47 +1384,21 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	ShaderResource::updateVideoMemory (uint32_t frameIndex) noexcept
+	ShaderResource::writeDescriptorSet (DescriptorSet & descriptorSet, uint32_t region) const noexcept
 	{
-		bool success = true;
+		uint32_t binding = 1;
 
-		/* Lowered BEFORE the properties are read: a change written during the copy raises the region again. */
-		if ( m_dirtyRegions.lower(frameIndex) )
+		for ( const auto & texture : m_textures )
 		{
-			const Base::MutexLock lock{m_valuesAccess};
+			if ( !descriptorSet.writeCombinedImageSampler(binding++, *texture.resource) )
+			{
+				TraceError{ClassId} << "Unable to write the texture '" << texture.name << "' to the descriptor set #" << region << " of shader material '" << this->name() << "' !";
 
-			success = m_sharedUniformBuffer != nullptr && m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, frameIndex, m_values.data());
+				return false;
+			}
 		}
 
-		/* The regions of the other frames in flight still hold the older copy: the next flushes rewrite them. */
-		if ( m_dirtyRegions.needsAnotherFlush() )
-		{
-			this->requestFlush();
-		}
-
-		return success;
-	}
-
-	void
-	ShaderResource::requestFlush () noexcept
-	{
-		if ( m_renderer != nullptr )
-		{
-			m_renderer->requestMaterialVideoMemoryUpdate(std::static_pointer_cast< Interface >(this->weak_from_this().lock()));
-		}
-	}
-
-	uint32_t
-	ShaderResource::UBOAlignment () const noexcept
-	{
-		return m_sharedUniformBuffer->blockAlignedSize();
-	}
-
-	uint32_t
-	ShaderResource::UBOOffset () const noexcept
-	{
-		/* LOCAL offset within the element's bank (see StandardResource::UBOOffset()). */
-		return static_cast< uint32_t >(m_sharedUniformBuffer->getByteOffsetForElement(m_sharedUBOIndex, 0));
+		return true;
 	}
 
 	void
@@ -1724,7 +1566,7 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		/* NOTE: The set of the material is not given to a mesh stage (createDescriptorSetLayout()): refused rather than
+		/* NOTE: The set of the material is not given to a mesh stage (declareDescriptorSetLayout()): refused rather than
 		 * read from a stage its layout does not name. */
 		if ( generator.shaderProgram()->hasMeshShader() )
 		{
@@ -2191,7 +2033,7 @@ namespace EmEn::Graphics::Material
 		const auto * thresholdParameter = this->isFlagEnabled(AlphaTestEnabled) ? m_parameters.find(JKAlphaThreshold) : nullptr;
 
 		{
-			const MutexLock lock{m_valuesAccess};
+			const MutexLock lock{this->propertiesAccess()};
 
 			const std::span words{m_values};
 

@@ -249,7 +249,8 @@ it is — `MipChain::build()`, graphics § 39 § The mip filter — and the imag
 > **Symptom:** an asset with many distinct materials renders with **geometry missing**. No VUID, no
 > black frame, no missing-resource warning; the object simply is not there, and a grid of test cells
 > just looks sparser than the reference. The log carries `Unable to add the PBR material to the
-> shared uniform buffer !`, one line per lost material and with no total, which reads like a
+> shared uniform buffer !` (`… the material …` since the family level, 2026-12-28), one line per
+> lost material and with no total, which reads like a
 > cosmetic complaint.
 >
 > **Root cause:** `SharedUniformBuffer::computeBlockAlignment()` sizes the bank from a **hard-coded

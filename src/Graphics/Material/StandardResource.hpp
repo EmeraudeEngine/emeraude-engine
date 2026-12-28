@@ -45,17 +45,17 @@
 
 /* Third-party inclusions. */
 #include "json/json.h"
+#include "volk.h"
 
 /* Local inclusions for inheritances. */
-#include "Interface.hpp"
+#include "Abstract.hpp"
 #include "Component/Interface.hpp"
 
 /* Local inclusions for usages. */
-#include "Constants.hpp"
-#include "DirtyFrameRegions.hpp"
 #include "EnvironmentReflection.hpp"
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
+#include "Interface.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
 #include "Physics/PhysicalMaterial.hpp"
@@ -64,10 +64,8 @@
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
 #include "Scenes/WaterMedium.hpp"
-#include "ScopedRegistration.hpp"
 #include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
-#include "Vulkan/DescriptorSet.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Graphics
@@ -91,11 +89,6 @@ namespace EmEn::Saphir::Generator
 	class Abstract;
 }
 
-namespace EmEn::Vulkan
-{
-	class DescriptorSetLayout;
-}
-
 namespace EmEn::Resources
 {
 	template< typename resource_t >
@@ -117,7 +110,6 @@ namespace EmEn
 		}
 
 		class ImposterAtlas;
-		class SharedUniformBuffer;
 	}
 
 	namespace Resources
@@ -150,7 +142,7 @@ namespace EmEn::Graphics::Material
 
 	/**
 	 * @brief PBR (Physically Based Rendering) material resource using the Metallic-Roughness workflow.
-	 * @extends EmEn::Graphics::Material::Interface This is a material.
+	 * @extends EmEn::Graphics::Material::Abstract This is a material: the contract, and how it sits in the video memory.
 	 *
 	 * This material implements the standard PBR metallic-roughness workflow with:
 	 * - Albedo (base color)
@@ -159,7 +151,7 @@ namespace EmEn::Graphics::Material
 	 * - Normal mapping (optional)
 	 * - Reflection/IBL via cubemap (optional)
 	 */
-	class EMEN_LEAN_API StandardResource final : public Interface
+	class EMEN_LEAN_API StandardResource final : public Abstract
 	{
 		friend class Resources::Container< StandardResource >;
 
@@ -246,7 +238,7 @@ namespace EmEn::Graphics::Material
 			 * @param resourceFlags The resource flag bits. Default none. (Unused yet)
 			 */
 			StandardResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags = 0) noexcept
-				: Interface{serviceProvider, name, resourceFlags}
+				: Abstract{serviceProvider, name, resourceFlags}
 			{
 
 			}
@@ -282,6 +274,7 @@ namespace EmEn::Graphics::Material
 			 */
 			~StandardResource () override
 			{
+				/* Here, while the object is still this class: the level's destructor cannot call releaseCreation(). */
 				this->destroy();
 			}
 
@@ -482,26 +475,6 @@ namespace EmEn::Graphics::Material
 			/** @copydoc EmEn::Graphics::Material::Interface::fragmentColor() */
 			[[nodiscard]]
 			std::string fragmentColor () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSetLayout() */
-			[[nodiscard]]
-			std::shared_ptr< Vulkan::DescriptorSetLayout > descriptorSetLayout () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOIndex() */
-			[[nodiscard]]
-			uint32_t UBOIndex () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOAlignment() */
-			[[nodiscard]]
-			uint32_t UBOAlignment () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::UBOOffset() */
-			[[nodiscard]]
-			uint32_t UBOOffset () const noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::descriptorSet() */
-			[[nodiscard]]
-			const Vulkan::DescriptorSet * descriptorSet (uint32_t frameIndex) const noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::getUniformBlock() */
 			[[nodiscard]]
@@ -932,7 +905,7 @@ namespace EmEn::Graphics::Material
 			float
 			opacity () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_materialProperties[OpacityOffset];
 			}
@@ -1006,7 +979,7 @@ namespace EmEn::Graphics::Material
 			float
 			alphaThresholdToDiscard () const noexcept
 			{
-				const Base::MutexLock lock{m_propertiesAccess};
+				const Base::MutexLock lock{this->propertiesAccess()};
 
 				return m_materialProperties[AlphaThresholdOffset];
 			}
@@ -1760,31 +1733,55 @@ namespace EmEn::Graphics::Material
 			 */
 			void promoteBinaryCoverageToCutout () noexcept;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::create() noexcept */
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::prepareCreation()
+			 * @note Refuses a material without a component, creates the texture components (createTextureComponents()),
+			 * resolves the count of parallax layers a height map did not configure, and writes the UV transform of every
+			 * texture component into the values (syncComponentUVWTransforms()): the level's first upload carries them.
+			 */
 			[[nodiscard]]
-			bool create (Renderer & renderer, const std::stop_token & stopToken) noexcept override;
+			bool prepareCreation (Renderer & renderer, const std::stop_token & stopToken) noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::updateVideoMemory() */
-			bool updateVideoMemory (uint32_t frameIndex) noexcept override;
-
-			/** @copydoc EmEn::Graphics::Material::Interface::destroy() noexcept */
-			void destroy () noexcept override;
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::releaseCreation()
+			 * @note Brings the material back to a neutral one: its flags, its components and their bindings, its values.
+			 */
+			void releaseCreation () noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::getSharedUniformBufferIdentifier() */
 			[[nodiscard]]
 			std::string getSharedUniformBufferIdentifier () const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createElementInSharedBuffer() */
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::descriptorSetLayoutIdentifier()
+			 * @note With mesh shading, WHICH binding the mesh stage reads is part of the identifier: keyed on the count of
+			 * textures alone, the first material to build the layout decided the stage flags of all the others.
+			 */
 			[[nodiscard]]
-			bool createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept override;
+			std::string descriptorSetLayoutIdentifier (const Vulkan::LayoutManager & layoutManager, const std::string & uniformBufferIdentifier) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSetLayout() */
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::declareDescriptorSetLayout()
+			 * @note The block for the vertex, fragment and mesh stages, then one sampler per DISTINCT texture, in the order
+			 * of m_textureBindings, for the fragment stage and for the mesh stage when it reads it.
+			 */
 			[[nodiscard]]
-			bool createDescriptorSetLayout (Vulkan::LayoutManager & layoutManager, const std::string & identifier) noexcept override;
+			bool declareDescriptorSetLayout (Vulkan::DescriptorSetLayout & layout, VkShaderStageFlags meshStages) const noexcept override;
 
-			/** @copydoc EmEn::Graphics::Material::Interface::createDescriptorSet() */
+			/**
+			 * @copydoc EmEn::Graphics::Material::Abstract::writeDescriptorSet()
+			 * @note One write per DISTINCT texture, from binding 1, in the order of m_textureBindings.
+			 */
 			[[nodiscard]]
-			bool createDescriptorSet (Renderer & renderer, const Vulkan::UniformBufferObject & uniformBufferObject) noexcept override;
+			bool writeDescriptorSet (Vulkan::DescriptorSet & descriptorSet, uint32_t region) const noexcept override;
+
+			/** @copydoc EmEn::Graphics::Material::Abstract::blockData() */
+			[[nodiscard]]
+			const void *
+			blockData () const noexcept override EMEN_REQUIRES(propertiesAccess())
+			{
+				return m_materialProperties.data();
+			}
 
 			/**
 			 * @brief Creates the texture components and gives ONE binding to each DISTINCT texture: the first component
@@ -2053,26 +2050,7 @@ namespace EmEn::Graphics::Material
 			 * @note The water's, through setWaterVolume() alone: black (the default) leaves that mirror dark.
 			 * @param reflectance The reflectance per channel (red, green, blue), each clamped to [0, 1].
 			 */
-			void setVolumeReflectance (const Base::Math::Vector< 3, float > & reflectance) noexcept EMEN_EXCLUDES(m_propertiesAccess);
-
-			/**
-			 * @brief Raises every frame region after a change of the material properties, and registers the material for
-			 * the renderer's per-frame flush when it is not registered yet (DirtyFrameRegions) — the single path every
-			 * dynamic setter takes, AFTER it released the properties lock.
-			 */
-			void markVideoMemoryDirty () noexcept EMEN_EXCLUDES(m_propertiesAccess);
-
-			/**
-			 * @brief Registers the material for the renderer's next flush.
-			 */
-			void requestFlush () noexcept;
-
-			/**
-			 * @brief Writes the material properties into every frame region, at the creation, and arms the region tracking.
-			 * @return bool
-			 */
-			[[nodiscard]]
-			bool writeEveryRegion () noexcept EMEN_EXCLUDES(m_propertiesAccess);
+			void setVolumeReflectance (const Base::Math::Vector< 3, float > & reflectance) noexcept EMEN_EXCLUDES(propertiesAccess());
 
 			/**
 			 * @brief Generates the fragment shader code for a specific texture component.
@@ -2509,10 +2487,10 @@ namespace EmEn::Graphics::Material
 			BlendingMode m_blendingMode{BlendingMode::None};
 			/**
 			 * @brief Returns the neutral material properties.
-			 * @note ⚠️ ONE definition, deliberately. The member initialiser and destroy() each
-			 * carried their own copy of this list and they had DRIFTED: destroy()'s stopped after
-			 * ClearCoatNormalScale, so assigning it zero-filled the remaining 28 floats — opacity 0,
-			 * reflection amount 0, and every UV transform at scale 0, which collapses each texture
+			 * @note ⚠️ ONE definition, deliberately. The member initialiser and the release (destroy() then,
+			 * releaseCreation() since the family level) each carried their own copy of this list and they had
+			 * DRIFTED: the release's stopped after ClearCoatNormalScale, so assigning it zero-filled the remaining
+			 * 28 floats — opacity 0, reflection amount 0, and every UV transform at scale 0, which collapses each texture
 			 * lookup onto a single texel. A duplicated initialiser list for a fixed-offset UBO is a
 			 * defect waiting on the next field; never reintroduce the second copy.
 			 * @return const std::array< float, MaterialPropertiesSize > &
@@ -2526,7 +2504,7 @@ namespace EmEn::Graphics::Material
 			 * @return float
 			 */
 			[[nodiscard]]
-			float property (size_t offset) const noexcept EMEN_EXCLUDES(m_propertiesAccess);
+			float property (size_t offset) const noexcept EMEN_EXCLUDES(propertiesAccess());
 
 			/**
 			 * @brief Returns one material property by reference, the properties lock held.
@@ -2536,7 +2514,7 @@ namespace EmEn::Graphics::Material
 			 */
 			[[nodiscard]]
 			float &
-			propertyAt (size_t offset) noexcept EMEN_REQUIRES(m_propertiesAccess)
+			propertyAt (size_t offset) noexcept EMEN_REQUIRES(propertiesAccess())
 			{
 				assert(offset < MaterialPropertiesSize);
 
@@ -2551,7 +2529,7 @@ namespace EmEn::Graphics::Material
 			 */
 			[[nodiscard]]
 			float
-			propertyAt (size_t offset) const noexcept EMEN_REQUIRES(m_propertiesAccess)
+			propertyAt (size_t offset) const noexcept EMEN_REQUIRES(propertiesAccess())
 			{
 				assert(offset < MaterialPropertiesSize);
 
@@ -2564,31 +2542,21 @@ namespace EmEn::Graphics::Material
 			 * @param offset The property's offset in the uniform block, below MaterialPropertiesSize.
 			 * @param value The value.
 			 */
-			void setProperty (size_t offset, float value) noexcept EMEN_EXCLUDES(m_propertiesAccess);
+			void setProperty (size_t offset, float value) noexcept EMEN_EXCLUDES(propertiesAccess());
 
 			/**
 			 * @brief Returns a consistent copy of every material property, read under the properties lock.
 			 * @return std::array< float, MaterialPropertiesSize >
 			 */
 			[[nodiscard]]
-			std::array< float, MaterialPropertiesSize > propertiesSnapshot () const noexcept EMEN_EXCLUDES(m_propertiesAccess);
+			std::array< float, MaterialPropertiesSize > propertiesSnapshot () const noexcept EMEN_EXCLUDES(propertiesAccess());
 
-			/* NOTE: Guards the material properties (the uniform block's copy): written by the setters (logic, console,
-			 * loading threads), read by the flush and the ray-tracing export (render thread) and by the shader generation
-			 * (loading threads). */
-			mutable Base::Mutex m_propertiesAccess;
-			std::array< float, MaterialPropertiesSize > m_materialProperties EMEN_GUARDED_BY(m_propertiesAccess){neutralMaterialProperties()};
-			std::shared_ptr< Vulkan::DescriptorSetLayout > m_descriptorSetLayout;
-			/* One per frame in flight, each on its own region of the block (Interface::updateVideoMemory()). */
-			Base::StaticVector< std::unique_ptr< Vulkan::DescriptorSet >, MaxFramesInFlight > m_descriptorSets;
-			std::shared_ptr< SharedUniformBuffer > m_sharedUniformBuffer;
-			/* The seat in m_sharedUniformBuffer (Ave Robustus II P4): its end frees it. Declared after the buffer. */
-			Base::ScopedRegistration m_sharedUBOSeat;
+			/* NOTE: The material properties (the uniform block's copy), guarded by the level's lock: written by the setters
+			 * (logic, console, loading threads), read by the flush and the ray-tracing export (render thread) and by the
+			 * shader generation (loading threads). */
+			std::array< float, MaterialPropertiesSize > m_materialProperties EMEN_GUARDED_BY(propertiesAccess()){neutralMaterialProperties()};
 			/** @brief The atlas of an imposter material (setImposterAtlas()), held so its textures outlive the material. */
 			std::shared_ptr< ImposterAtlas > m_imposterAtlas;
-			Renderer * m_renderer{nullptr}; ///< Set by create(): the flusher of dynamic properties (owned by the engine, outlives every material).
-			DirtyFrameRegions m_dirtyRegions; ///< The regions still holding an older copy of the properties, and the flush registration.
-			uint32_t m_sharedUBOIndex{0};
 			bool m_invertRoughness{false};
 			bool m_isUsingEnvironmentCubemap{false};
 			/** @brief Explicitly authored cubemap reflection (texture mode): never replaced by SSR/RTR. */

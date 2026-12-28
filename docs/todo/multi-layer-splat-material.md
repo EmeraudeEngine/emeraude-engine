@@ -1,10 +1,11 @@
 ---
 id: multi-layer-splat-material
 title: Multi-layer splat material — blend N texture sets under a mask, on large surfaces only
-status: open
+status: in-progress
 priority: high
 scope: Graphics/Material
 opened: 2026-09-13
+blocked-by: [material-family-level-carries-the-gpu-plumbing]
 tags: [materials, terrain, saphir, shaders, owner-top-10]
 ---
 
@@ -72,6 +73,149 @@ also drives the height-blend (§ Not retained this round).
 
 **Against the visible repetition**, useful on every layer: a large-scale variation of the tint and of the roughness, and hex-tiling
 (M. Mikkelsen, "Practical Real-Time Hex-Tiling", JCGT 2022), at the price of more fetches.
+
+## Update (2026-12-28): the engine version directly, with a mask and uniform layers
+
+Owner decisions of the day. They replace the two steps of 2026-12-27; the section above stays as the record of what a
+file material can and cannot do.
+
+- **No trial.** Asked between a short trial first, the engine version directly, and a trial without a mask: "Version moteur
+  directement". The design is arbitrated before any code.
+- **Not four layers.** Owner: "Pourquoi est-ce qu'on est limité à 4 couches ?" Four was the limit of the trial's vehicle (12
+  textures per file material at three per layer, four weights in one RGBA mask), not of the engine version, which states its
+  own bound and the reason of it.
+- **A mask.** Owner: "J'aimerais aussi qu'on pense à une logique de masque, pour ne pas dépendre uniquement de la hauteur."
+  - The logic kept is the HYBRID one: the computed rule (slope, altitude) is the base everywhere, sharp per pixel; the mask
+    corrects it locally and carries its own authority (0: the rule decides, 1: the mask decides). An empty mask is the rule alone.
+  - Not kept: the mask deciding everywhere (Unity's control map, Unreal's weightmaps; at 4 m per texel the edge between rock and
+    grass loses the sharpness of the rule), and a mask of fields the rule reads (humidity, deposit).
+  - What the first mask carries, the three of them: zones painted by hand; the drainage derived from the relief (flow
+    accumulation: the talwegs and the gullies); the forest floor, from the woodland field of the `terrain` demo, which needs a
+    texture given to the material from code.
+  - ⚠️ The terrain of `terrain` is 16 384 m wide: 4096² is 4 m per texel and 85 MiB in RGBA8 with its mips, 8192² is 341 MiB.
+    One mask over the whole terrain carries zones, not a path 2 m wide. Unreal paints one weightmap per landscape component and
+    Unity one control map per terrain tile: equalling them takes a mask per tile.
+  - A CPU can read a mask (physical material, footsteps, where a tree stands); it cannot read a rule written in a shader.
+- **Uniform layers.** Owner: "il faut pour simplifier le shader, que chaque matériau soit compatible dans la multicouche. Si un
+  composant n'est pas disponible sous forme de texture, il doit y avoir un fallback neutre en valeur."
+- **The rule above the tree line**: the alpine level. The grass gives way to the dirt, then to the rock, on gentle slopes too:
+  bare summits. Not kept: the slope alone at every altitude.
+- **The four layers of `terrain`**, chosen on a contact sheet of the store: `Grounds/Grass001`, `Grounds/Mud001`,
+  `Rocks/Rocks020`, `Grounds/Sand002`. ⚠️ Only `Sand002` has a roughness and an occlusion map; `Grass001` has a 512 px normal map.
+- **The demo**: an opt-in `ground=layers` was chosen for the trial, because a file material loses the relief. To be asked again
+  for the engine version.
+
+### The architecture (owner, 2026-12-28, first round)
+
+- **The rule runs in the shader, with a C++ twin.** The rule is declarative data (bands of slope and of altitude per layer),
+  evaluated per pixel by the generated GLSL and by one C++ function for the CPU (physics, planting, a bake). Not kept: a weight
+  texture baked at the load (4 m per texel on 16 km, re-baked at each tuning), and a weight clipmap computed on the GPU (80 MiB
+  per four layers).
+  - ⚠️ The slope a pixel reads is NOT sharp at every distance: `hfPixelNormalAt()` takes the normal of the clip level of the
+    pixel's footprint, a tent-filtered mean (`Saphir/Generator/HeightfieldSurfaceHelper.cpp`). On a rough relief the edge of a
+    layer moves with the camera's distance. Unreal's auto-materials do the same. Known gap, to be measured on
+    `terrain relief=diamond-square`; the sharpness of an edge comes from the height-blend of the layers, not from the rule.
+  - The two writings of the rule are kept in agreement by a measured comparison: the weights drawn as colours from above against
+    the picture the C++ twin computes.
+- **The masks belong to the terrain, the layers and the rule to the material.** One material serves several terrains; a mask is
+  painted over ONE relief. The terrain's own descriptor set has a free binding (3, `HeightfieldSurface`), already seen by the
+  vertex, fragment and mesh stages; the terrain knows its size, and the CPU reads the weights there. Unreal's weightmaps belong
+  to the landscape and Unity's control maps to the `TerrainData`. ⚠️ The layout of that set is ONE shared object: every terrain
+  then writes the binding, a neutral 1×1 mask when it has none.
+- **A layer names a material of the store** (`Grounds/Mud001`). The reading of a material's JSON (a component is a texture, a
+  value or nothing) leaves `StandardResource` for a level both classes use: one parser, no GPU texture created twice. Not kept:
+  the images named again in the layered file; the whole `StandardResource` loaded as a dependency (about 16 MiB of VRAM lost
+  per layer at 2048²). ⚠️ A refactoring of a class every material depends on: proven by the standard / file comparison of
+  `docs/subsystems/graphics/46-materials-written-in-a-file.md` § Verified.
+- **Sixteen layers at most.** The cost per pixel does not follow the count: the weights (rule and masks) are known before any
+  texture is read, and only the layers whose weight is not zero are read (`textureGrad()`, the gradients taken before the
+  branch). What a layer costs is VRAM: 16 MiB at 2048² with its mips, 4 MiB at 1024². Unity HDRP stops at 8.
+
+### The architecture (owner, 2026-12-28, second round)
+
+- **A family level first, the five classes migrated.** The five classes under `Material::Interface` each copy the same GPU
+  plumbing (the element of a shared uniform buffer, one region and one descriptor set per frame in flight, the dirty regions and
+  the flush): between `BeamResource` and `PathResource`, 12 lines of 166 differ; `createElementInSharedBuffer()` is the same in
+  `StandardResource` and `ShaderResource` but for its message. A level under `Material::Interface` carries it once. It is the
+  FIRST lot, before anything layered, and an item of its own (`material-family-level-carries-the-gpu-plumbing`): the five classes
+  migrate one by one, `StandardResource` last, each proven by a compared capture; `Material::LayeredResource` (the proposed name)
+  is then written on it. Not kept: the level proven on two classes only; a sixth final class copying the plumbing; a mode of
+  `StandardResource` (the flag 23 of September: one component per type, fixed GLSL names, a block of 152 floats — the generator
+  of an 8400-line class would be doubled).
+- **The rules stack in order.** Layer 0 is the ground; each following layer covers the ones below where its rule says so, like
+  sheets. The weights sum to 1 by construction and tuning a layer leaves the share between the ones below untouched; the order
+  of the file counts. Unreal's alpha blend of landscape layers. Not kept: normalised weights (Unreal's weight blend, Unity's
+  control maps), where tuning one rule changes every share. The painted masks replace the rule where they are painted, whatever
+  the order: `weight = rule × (1 − authority) + mask`, the authority being the sum of the masks.
+- **The whole relief chain.** The heights of the layers are blended with the same weights in the mesh stage and in the parallax,
+  the transitions sharpened by the heights (Unreal's height blend, Unity's height-based blend). The weights are computed ONCE,
+  before the march, from the position that is not displaced; `reliefDepth()` answers the deepest layer (it sizes the band and
+  lowers the ray-tracing proxy). The march reads one height per ACTIVE layer and per step: today's cost where one layer is
+  alone, two to three times in the transitions — to be measured on the 8 GB card. Not kept: geometry then normal maps only
+  (below what the terrain shows today); the parallax of the heaviest layer only (the offset jumps where the dominance flips).
+  ⚠️ The mesh stage reads the normal of level 0 and the fragment the level of its footprint: inside the detail window both are
+  level 0, to be checked by a measurement.
+- **The rays: the detail for the reflections, the means for the diffuse.** A hit evaluates the same rule and the same masks. The
+  reflections (RTR) read the textures of the active layers; the global illumination and the probes blend the MEAN colour of each
+  layer, without any texture read (cheaper than today's single read). It needs a table of the layers for the rays and one 2D view
+  per layer in the bindless table (48 slots of 4096 at worst, as `AnimatedTexture2D` does per frame). Lumen's split: the
+  low-resolution surface cache by default, the whole material at the hit for the reflections ("hit lighting"). Not kept: the
+  means everywhere (a flat colour per zone in a sharp reflection of the terrain); the detail everywhere.
+- **The references, as read on 2026-12-28.** Unity HDRP: eight Terrain Layers at most; the height-based blend draws the layer of
+  the highest height and reads the blue channel of the mask map; the Terrain master stack supports neither ray tracing nor path
+  tracing (<https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@12.1/manual/Terrain-Lit-Shader.html>,
+  <https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.5/manual/terrain-master-stack-reference.html>).
+  NOT verified: a tessellation or a parallax on Unity's terrain (none found in its documentation), the Nanite displacement of
+  Unreal's landscape.
+
+### The architecture (owner, 2026-12-28, third round: an open system)
+
+Owner, 2026-12-28: "J'aimerais que ce système soit le plus flexible possible. Je voudrais d'ailleurs savoir s'il sera possible de
+gérer le mouillage du sable en bordure de mer."
+
+- **The rule of a layer is a list of typed terms**, taken from a catalogue of the engine: the slope, the altitude, the height
+  above the water, a noise, a mask. Each term exists once in GLSL and once in C++, so the CPU always reads the weights the
+  picture shows. A new need (a curvature, an exposure to the wind) is a term added to the engine. More closed than Unreal's
+  material graph, more open than Unity's control maps. Not kept: a GLSL function written by the author per layer (the freedom
+  of Unreal's graph, but the CPU cannot evaluate it); the catalogue plus an optional GLSL function (the weights of the physics
+  and of the picture could then differ).
+- **A stage of modifiers after the blend, before the lighting**, driven by the same terms. The first one is the WETNESS: a wet
+  sand is the same sand, darker and smoother (Ångström's model; H. W. Jensen, J. Legakis, J. Dorsey, "Rendering of Wet
+  Materials", Eurographics Workshop on Rendering 1999), so it is not a layer — a layer would need a second set of textures and
+  would wet the sand only. It lowers the albedo and the roughness of whatever the layers gave, without a texture.
+- **The wetness is designed in now and delivered right after the layers**, as its own item
+  (`wetness-modifier-of-the-layered-material`): the stage of modifiers and the term "height above the water" are part of this
+  work, so that nothing is rebuilt. Not kept: the wet band in the first delivery; a plain "wet sand" layer placed by the
+  altitude (a fixed line, the sand only, the shader reworked the day the rain comes).
+- What "open" means here, as proposed to the owner with the two decisions above: a layer is any material of the store with its
+  own adjustments (repeat, tint, roughness, relief), and two layers may share the same textures (a variant costs no VRAM); the
+  masks come from a file or from code; the material works on any surface, the masks where the renderable has some; every value
+  is tuned live from the console.
+
+### Read in the code (2026-12-28)
+
+- An eligible opaque material runs its fragment code ONCE per pixel since the sun is resolved from the G-buffer
+  (`docs/subsystems/graphics/56-deferred-directional-lights.md`): the trap "once per light pass" below now holds for the shadowed
+  lamps, the line lights, the cubemaps and the renders to texture only. There is no depth pre-pass: overdraw still multiplies it.
+- A descriptor set holds 16 bindings at most (`Vulkan/DescriptorSetLayout.hpp`, a `StaticVector`: `std::abort()` beyond). Separate
+  textures would stop at five layers; three arrays do not depend on the count.
+- A block-compressed 2D array with its mips per layer is already uploaded by `TextureResource::AnimatedTexture2D`
+  (`Vulkan::Image::createFromMipChain(…, layerCount)`, one `TextureCache::getOrCompress()` per layer). Missing: a class that is not
+  animated, and the layers brought to one size and one block format.
+- `Graphics::PackRecipe` (`ImageResource.hpp`) already composes an image channel by channel, a constant where a source is missing,
+  resampled as a texture: the brick of the neutral fallback. ⚠️ Its default constant is 255, which is a metalness of 1: a layer
+  gives its constants explicitly (metalness 0, a flat normal). A recipe without any source image is refused.
+- ⚠️ The mip chain of a BC7 image treats its alpha as an opacity (`TextureCompressor.cpp`, `Treatment::alpha`; the uncompressed
+  path: `Texture2D.cpp`, every texture that is not a normal map): `MipChain::dilateHoles()` rewrites the RGB of every texel
+  whose alpha is 0. With the height in the alpha of a data texture, the occlusion, the roughness and the metalness are rewritten
+  where the height is 0. A LATENT defect of the packed data texture: no material of the store triggers it today (a data texture
+  is packed from two maps at least; `Grounds/Sand002`, the only one packed with a height, has none at 0), but
+  `Grounds/Grass001-height` has 269 texels at 0 and every layer would carry its height there. Proposed to the owner on
+  2026-12-28, not arbitrated yet: fixed in this work, the alpha's meaning stated by the texture's usage instead of guessed from
+  the block format.
+- The ground has ONE contact material, read without a position (`Scene::groundContactProperties()`).
+- The rays read the terrain through a proxy of 4096 m around the camera, whose coordinates are the tiled ones; a record has one
+  texture index per role and no transform of the coordinates.
 
 ## The option map (analysis, 2026-09-13)
 

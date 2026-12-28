@@ -303,6 +303,10 @@ draws in magenta and leaves the vertices in place; on the frame of the hourly fo
 
 ## How it works
 
+- **In the video memory** the class sits on the family level of the materials since 2026-12-28
+  ([topic 61](61-the-family-level-of-the-materials.md)): the level carries the block, the sets and the flush of a changed value;
+  `ShaderResource` creates its textures (`prepareCreation()`), declares and writes them, takes the first version of its files
+  (`finishCreation()`) and stops following them (`releaseCreation()`).
 - **The environment is always reflected** (`useEnvironmentCubemap()`), as in Unreal and Unity; a `StandardResource` asks for it with
   `"Reflection": {"Type": "Automatic"}`. IOR 1.5: F0 = 0.04 for a dielectric.
 - **Deferred lights**: eligible unless blended (no advanced lobe): `surface()` runs once for them ([topic 38](38-deferred-punctual-lights.md)).

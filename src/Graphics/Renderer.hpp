@@ -240,7 +240,7 @@ namespace EmEn::Graphics
 
 			/**
 			 * @brief Registers a material whose dynamic properties changed, for the next frame's flush.
-			 * @note Thread-safe: called from the logic or loading threads (StandardResource::markVideoMemoryDirty()),
+			 * @note Thread-safe: called from the logic or loading threads (Material::Abstract::markVideoMemoryDirty()),
 			 * drained by flushMaterialVideoMemoryUpdates() on the render thread before the scene's own uploads. A material
 			 * registers once per flush, through its Material::DirtyFrameRegions, and again from its own flush while
 			 * regions of other frames in flight remain to rewrite.

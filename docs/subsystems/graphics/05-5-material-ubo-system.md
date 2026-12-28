@@ -51,8 +51,9 @@ Each `StandardResource` has:
 >    `enable_shared_from_this`, always created by `SharedUBOManager` with `make_shared`). There is no
 >    `removeElement()` any more. Holders: the light emitters (`addToSharedUniformBuffer()` /
 >    `removeFromSharedUniformBuffer()`; a light destroyed without `destroyFromHardware()`, as in
->    `LightSet::removeAllLights()` at scene teardown, now frees its seat too) and the Standard, Beam and
->    Path materials (`createElementInSharedBuffer()` / `destroy()`).
+>    `LightSet::removeAllLights()` at scene teardown, now frees its seat too) and the materials, all five through
+>    their family level `Material::Abstract` since 2026-12-28 (doc [61](61-the-family-level-of-the-materials.md)).
+>    The buffer keeps the occupant's address as a mark of the seat and never reads through it.
 >
 > `writeElementData()` is deliberately **not** guarded: once a seat is granted its owner holds it
 > exclusively and writes to a byte range that belongs to no one else. Do not add a lock there — it
@@ -108,24 +109,32 @@ Each `StandardResource` has:
   written after that section raises and registers, one written before it is in the write — the old
   window where a setter between the creation's write and `IsCreated` froze the material for ever is
   closed (the flush no longer filters on `isCreated()`, which would have dropped a registered entry).
-  `destroy()` disarms first.
-- **The lock.** `m_propertiesAccess` (`mutable Base::Mutex`) guards the property array of the four
+  At the destruction the level disarms them AFTER the material's own release (`releaseCreation()`): sound because
+  `destroy()` is reached from destructors only (doc [61](61-the-family-level-of-the-materials.md)).
+- **The lock.** `m_propertiesAccess` (`mutable Base::Mutex`) guards the values of the five
   materials (`StandardResource::m_materialProperties`; `BeamResource` and `PathResource`:
-  `m_properties`, `m_color`, `m_luminance`; `SkyAtmosphereResource::m_properties`), declared
-  `EMEN_GUARDED_BY`: `-Wthread-safety -Werror` (clang, the gate's second build) refuses any unlocked
-  access. Readers outside the setters: `StandardResource::property()` / `propertiesSnapshot()` (the
+  `m_properties`, `m_color`, `m_luminance`; `SkyAtmosphereResource::m_properties`; `ShaderResource::m_values`),
+  declared `EMEN_GUARDED_BY`. Since 2026-12-28 it is the family level's, one member of `Material::Abstract`,
+  reached through `propertiesAccess()` (doc [61](61-the-family-level-of-the-materials.md)):
+  `-Wthread-safety -Werror` (clang, the gate's second build) refuses any unlocked access. Readers outside the setters: `StandardResource::property()` / `propertiesSnapshot()` (the
   shader generation, the deferred-lighting predicates, `exportRTMaterialData()` — one consistent copy
   for the ray-tracing material table). No trace, no notification and no texture measurement runs
   under the lock (`syncComponentUVWTransforms()` reports after it; `SkyAtmosphereResource::onBeforeCreation()`
-  measures the surfaces before it). Getters that returned a reference to a guarded member
+  measures the surfaces before it). One exception, as old as the regions: the two refusals of
+  `SharedUniformBuffer::writeElementData()` (a bank or a region out of range) are traced while the level holds the
+  lock, on an error path which a granted seat and the renderer's frame index do not reach.
+  Getters that returned a reference to a guarded member
   (`BeamResource::color()`, `PathResource::color()`) return a copy.
 
 > ⚠️ **Traps.**
 > - Never bind `descriptorSet(0)` "because it exists": region 0 is the one the frame 0 reads; another
 >   frame reads stale or in-flight data. Pass the recorded frame's index.
-> - A new material type copies the protocol: `DirtyFrameRegions` member, `arm()` inside the creation's
->   locked write of every region, `lower()` / `needsAnotherFlush()` in `updateVideoMemory()`,
->   `disarm()` first in `destroy()`.
+> - A new material type INHERITS the protocol from `Material::Abstract`, the family level (doc
+>   [61](61-the-family-level-of-the-materials.md), 2026-12-28): it answers the level's points of extension and
+>   writes none of this. The five material classes are on the level (the last one, `StandardResource`, moved on
+>   2026-12-28): the protocol is written ONCE, in `Graphics/Material/Abstract.cpp` — the `DirtyFrameRegions`
+>   member, `arm()` inside the creation's locked write of every region, `lower()` / `needsAnotherFlush()` in
+>   `updateVideoMemory()`, `disarm()` in the release.
 > - Synchronization Validation does not see this class of hazard (host writes to a mapped buffer):
 >   the proof is the protocol plus the measurement below, not a clean layer.
 

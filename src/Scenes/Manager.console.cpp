@@ -1881,7 +1881,7 @@ namespace EmEn::Scenes
 
 		/* The PHYSICAL SKY (Renderable::DynamicSkyResource) of the active scene: its look, at runtime. */
 		/* NOTE: These commands keep a snapshot of the scene, on purpose: what they read and change guards itself — the
-		 * sky material's settings under its own lock (SkyAtmosphereResource::m_propertiesAccess), the atmosphere's ground
+		 * sky material's settings under its own lock (Material::Abstract::propertiesAccess()), the atmosphere's ground
 		 * albedo under another (SkyAtmosphere::m_groundAlbedoAccess, applied by the rendering thread). The scene's
 		 * background pointer is written by this thread only (setBackground(), under the exclusive access). */
 		const auto dynamicSkyMaterial = [this] () -> std::shared_ptr< Graphics::Material::SkyAtmosphereResource > {

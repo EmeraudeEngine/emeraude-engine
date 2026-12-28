@@ -155,7 +155,7 @@ refused and why): `docs/ai-runtime-control.md` § "Driving an entity's component
   an active scene.
   **Where a snapshot IS enough, and the code says why**: an object that guards itself — the physics recorder (its own
   mutex against the logic thread's `sample()`), the imposter bake target and its atlas list, the physical sky's
-  material and atmosphere (`m_propertiesAccess`, `m_groundAlbedoAccess`) — and what never changes (the scene's name).
+  material and atmosphere (`propertiesAccess()`, the lock of the materials' family level; `m_groundAlbedoAccess`) — and what never changes (the scene's name).
   ⚠️ Inside the access: never a scene-manager access again (`activeSceneSnapshot()` under the write lock waits for
   itself), nothing long, no file. A NEW command of this service starts from one of the three helpers — or says why
   its object guards itself.

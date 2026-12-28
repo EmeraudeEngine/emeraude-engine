@@ -29,8 +29,8 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <optional>
-#include <utility>
 
 /* Third-party inclusions. */
 #include "volk.h"
@@ -38,10 +38,8 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "FastJSON.hpp"
-#include "Graphics/Material/DirtyFrameRegions.hpp"
+#include "Graphics/Material/Abstract.hpp"
 #include "Graphics/Material/Interface.hpp"
-#include "Graphics/Renderer.hpp"
-#include "Graphics/SharedUniformBuffer.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Code.hpp"
 #include "Saphir/Declaration/Types.hpp"
@@ -53,9 +51,7 @@
 #include "Saphir/Program.hpp"
 #include "Saphir/SetIndexes.hpp"
 #include "Tracer.hpp"
-#include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
-#include "Vulkan/LayoutManager.hpp"
 
 namespace EmEn::Graphics::Material
 {
@@ -67,7 +63,7 @@ namespace EmEn::Graphics::Material
 	using namespace Vulkan;
 
 	PathResource::PathResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept
-		: Interface{serviceProvider, name, resourceFlags}
+		: Abstract{serviceProvider, name, resourceFlags}
 	{
 		/* A path emits its colour: nothing lights it. */
 		this->enableFlag(UnlitEnabled);
@@ -108,222 +104,10 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	PathResource::create (Renderer & renderer, const std::stop_token & /*stopToken*/) noexcept
+	PathResource::declareDescriptorSetLayout (DescriptorSetLayout & layout, VkShaderStageFlags /*meshStages*/) const noexcept
 	{
-		/* The renderer flushes the look changes made after creation. */
-		m_renderer = &renderer;
-
-		const auto identifier = this->getSharedUniformBufferIdentifier();
-
-		if ( !this->createElementInSharedBuffer(renderer, identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the data inside the shared uniform buffer '" << identifier << "' for path material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSetLayout(renderer.layoutManager(), identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor set layout for path material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSet(renderer, *m_sharedUniformBuffer->uniformBufferObject(m_sharedUBOIndex)) )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor set for path material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->writeEveryRegion() )
-		{
-			TraceError{ClassId} << "Unable to upload the initial data of path material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		return true;
-	}
-
-	void
-	PathResource::destroy () noexcept
-	{
-		/* First: no change registers the material any more. */
-		m_dirtyRegions.disarm();
-
-		m_sharedUBOSeat.reset();
-
-		m_descriptorSets.clear();
-		m_descriptorSetLayout.reset();
-		m_sharedUniformBuffer.reset();
-		m_sharedUBOIndex = 0;
-		m_renderer = nullptr;
-	}
-
-	bool
-	PathResource::createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept
-	{
-		m_sharedUniformBuffer = this->getSharedUniformBuffer(renderer, identifier);
-
-		if ( m_sharedUniformBuffer == nullptr )
-		{
-			Tracer::error(ClassId, "Unable to get the shared uniform buffer !");
-
-			return false;
-		}
-
-		m_sharedUBOSeat = m_sharedUniformBuffer->addElement(this, m_sharedUBOIndex);
-
-		if ( !m_sharedUBOSeat.active() )
-		{
-			Tracer::error(ClassId, "Unable to add the path material to the shared uniform buffer !");
-
-			return false;
-		}
-
-		return true;
-	}
-
-	bool
-	PathResource::createDescriptorSetLayout (LayoutManager & layoutManager, const std::string & identifier) noexcept
-	{
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		if ( m_descriptorSetLayout != nullptr )
-		{
-			return true;
-		}
-
-		auto newLayout = layoutManager.prepareNewDescriptorSetLayout(identifier);
-		newLayout->setIdentifier(ClassId, identifier, "DescriptorSetLayout");
-
 		/* The vertex stage reads the style (the ribbon), the fragment stage the radiance and the style (round caps). */
-		newLayout->declareUniformBuffer(0, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
-
-		if ( !layoutManager.createDescriptorSetLayout(newLayout) )
-		{
-			return false;
-		}
-
-		/* NOTE: Another thread may have registered the same layout first: hold the canonical one. */
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		return m_descriptorSetLayout != nullptr;
-	}
-
-	bool
-	PathResource::createDescriptorSet (Renderer & renderer, const UniformBufferObject & /*uniformBufferObject*/) noexcept
-	{
-		/* One descriptor set per frame in flight, each on its own region of the block (Interface::updateVideoMemory()). */
-		const auto regionCount = m_sharedUniformBuffer->frameCount();
-
-		if ( regionCount > m_descriptorSets.capacity() )
-		{
-			TraceError{ClassId} << "The shared uniform buffer has " << regionCount << " frame regions, beyond " << m_descriptorSets.capacity() << " for path material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		m_descriptorSets.clear();
-
-		for ( uint32_t region = 0; region < regionCount; ++region )
-		{
-			auto descriptorSet = std::make_unique< DescriptorSet >(renderer.descriptorPool(), m_descriptorSetLayout);
-			descriptorSet->setIdentifier(ClassId, this->name(), "DescriptorSet");
-
-			if ( !descriptorSet->create() )
-			{
-				TraceError{ClassId} << "Unable to create the descriptor set #" << region << " for path material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			if ( !descriptorSet->writeUniformBuffer(0, m_sharedUniformBuffer->getDescriptorInfoForElement(m_sharedUBOIndex, region)) )
-			{
-				TraceError{ClassId} << "Unable to write the uniform buffer to the descriptor set #" << region << " of path material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			m_descriptorSets.emplace_back(std::move(descriptorSet));
-		}
-
-		return true;
-	}
-
-	bool
-	PathResource::writeEveryRegion () noexcept
-	{
-		const Base::MutexLock lock{m_propertiesAccess};
-
-		/* Armed BEFORE the write, under the lock: a change written after this section raises every region and
-		 * registers; a change written before it is in this write. */
-		m_dirtyRegions.arm(m_sharedUniformBuffer->frameCount());
-
-		for ( uint32_t region = 0; region < m_sharedUniformBuffer->frameCount(); ++region )
-		{
-			if ( !m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, region, m_properties.data()) )
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	bool
-	PathResource::updateVideoMemory (uint32_t frameIndex) noexcept
-	{
-		bool success = true;
-
-		/* Lowered BEFORE the properties are read: a change written during the copy raises the region again. */
-		if ( m_dirtyRegions.lower(frameIndex) )
-		{
-			const Base::MutexLock lock{m_propertiesAccess};
-
-			success = m_sharedUniformBuffer != nullptr && m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, frameIndex, m_properties.data());
-		}
-
-		/* The regions of the other frames in flight still hold the older copy: the next flushes rewrite them. */
-		if ( m_dirtyRegions.needsAnotherFlush() )
-		{
-			this->requestFlush();
-		}
-
-		return success;
-	}
-
-	void
-	PathResource::markVideoMemoryDirty () noexcept
-	{
-		/* Before the creation armed the regions, it writes every region itself. */
-		if ( m_dirtyRegions.raiseAll() )
-		{
-			this->requestFlush();
-		}
-	}
-
-	void
-	PathResource::requestFlush () noexcept
-	{
-		if ( m_renderer != nullptr )
-		{
-			m_renderer->requestMaterialVideoMemoryUpdate(std::static_pointer_cast< Interface >(this->weak_from_this().lock()));
-		}
-	}
-
-	uint32_t
-	PathResource::UBOAlignment () const noexcept
-	{
-		return m_sharedUniformBuffer->blockAlignedSize();
-	}
-
-	uint32_t
-	PathResource::UBOOffset () const noexcept
-	{
-		/* LOCAL offset within the element's bank (see StandardResource::UBOOffset()). */
-		return static_cast< uint32_t >(m_sharedUniformBuffer->getByteOffsetForElement(m_sharedUBOIndex, 0));
+		return layout.declareUniformBuffer(BlockBinding, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
 
 	Declaration::UniformBlock
@@ -450,7 +234,7 @@ namespace EmEn::Graphics::Material
 	PathResource::setColor (const Color< float > & color) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_color = color;
 
@@ -464,7 +248,7 @@ namespace EmEn::Graphics::Material
 	PathResource::setLuminance (float nits) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_luminance = std::max(0.0F, nits);
 
@@ -478,7 +262,7 @@ namespace EmEn::Graphics::Material
 	PathResource::setWidth (float halfWidth, bool inPixels) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[StyleOffset] = std::max(0.0F, halfWidth);
 			m_properties[StyleOffset + 1] = inPixels ? 1.0F : 0.0F;
@@ -491,7 +275,7 @@ namespace EmEn::Graphics::Material
 	PathResource::setJoins (bool round, float miterLimit) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[StyleOffset + 2] = round ? 1.0F : 0.0F;
 			m_properties[StyleOffset + 3] = std::max(1.0F, miterLimit);
@@ -504,7 +288,7 @@ namespace EmEn::Graphics::Material
 	PathResource::setFlat (bool state, const Vector< 3, float > & up) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			const auto length = up.length();
 
@@ -523,7 +307,7 @@ namespace EmEn::Graphics::Material
 	PathResource::setDepthOffset (float offset) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[PlacementOffset] = std::isfinite(offset) ? std::max(0.0F, offset) : 0.0F;
 		}

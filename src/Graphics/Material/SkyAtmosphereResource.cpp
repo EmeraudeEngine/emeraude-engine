@@ -33,7 +33,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <utility>
 
 /* Third-party inclusions. */
 #include "volk.h"
@@ -43,11 +42,9 @@
 #include "FastJSON.hpp"
 #include "Graphics/Effects/Shared/AtmosphereGLSL.hpp"
 #include "Graphics/ImageResource.hpp"
-#include "Graphics/Material/DirtyFrameRegions.hpp"
+#include "Graphics/Material/Abstract.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/MoonSurfacePhotometry.hpp"
-#include "Graphics/Renderer.hpp"
-#include "Graphics/SharedUniformBuffer.hpp"
 #include "Graphics/SkyAtmosphere.hpp"
 #include "Graphics/StorageTexture2D.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
@@ -68,7 +65,6 @@
 #include "Vulkan/Buffer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
-#include "Vulkan/LayoutManager.hpp"
 
 namespace EmEn::Graphics::Material
 {
@@ -80,8 +76,8 @@ namespace EmEn::Graphics::Material
 
 	namespace
 	{
-		/* The descriptor set's bindings (the material UBO first, as every material). */
-		constexpr uint32_t MaterialBinding{0};
+		/* The descriptor set's bindings (the material UBO first, as every material: the family level writes it). */
+		constexpr uint32_t MaterialBinding{Abstract::BlockBinding};
 		constexpr uint32_t AtmosphereBinding{1};
 		constexpr uint32_t SkyViewBinding{2};
 		constexpr uint32_t TransmittanceBinding{3};
@@ -238,7 +234,7 @@ namespace EmEn::Graphics::Material
 	}
 
 	SkyAtmosphereResource::SkyAtmosphereResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept
-		: Interface{serviceProvider, name, resourceFlags}
+		: Abstract{serviceProvider, name, resourceFlags}
 	{
 		/* A sky emits: what this material writes IS the radiance. */
 		this->enableFlag(UnlitEnabled);
@@ -384,7 +380,7 @@ namespace EmEn::Graphics::Material
 		}
 
 		/* The measurements above run outside the lock; only the copy into the UBO copy takes it. */
-		const Base::MutexLock lock{m_propertiesAccess};
+		const Base::MutexLock lock{this->propertiesAccess()};
 
 		m_properties[PlanetSurfaceOffset] = planetScale;
 		m_properties[PlanetSurfaceOffset + 1] = static_cast< float >(m_planetSurfaceIndex);
@@ -393,11 +389,8 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	SkyAtmosphereResource::create (Renderer & renderer, const std::stop_token & /*stopToken*/) noexcept
+	SkyAtmosphereResource::prepareCreation (Renderer & renderer, const std::stop_token & /*stopToken*/) noexcept
 	{
-		/* The renderer flushes the look changes made after creation. */
-		m_renderer = &renderer;
-
 		if ( m_atmosphere == nullptr )
 		{
 			m_atmosphere = std::make_shared< SkyAtmosphere >(this->name(), AtmosphereParameters::earth());
@@ -411,136 +404,41 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		const auto identifier = this->getSharedUniformBufferIdentifier();
-
-		if ( !this->createElementInSharedBuffer(renderer, identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the data inside the shared uniform buffer '" << identifier << "' for sky material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSetLayout(renderer.layoutManager(), identifier) )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor set layout for sky material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->createDescriptorSet(renderer, *m_sharedUniformBuffer->uniformBufferObject(m_sharedUBOIndex)) )
-		{
-			TraceError{ClassId} << "Unable to create the descriptor set for sky material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		if ( !this->writeEveryRegion() )
-		{
-			TraceError{ClassId} << "Unable to upload the initial data of sky material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		return true;
-	}
-
-	void
-	SkyAtmosphereResource::destroy () noexcept
-	{
-		/* First: no change registers the material any more. */
-		m_dirtyRegions.disarm();
-
-		m_sharedUBOSeat.reset();
-
-		m_descriptorSets.clear();
-		m_descriptorSetLayout.reset();
-		m_sharedUniformBuffer.reset();
-		m_sharedUBOIndex = 0;
-		m_renderer = nullptr;
-		/* NOTE: The atmosphere is kept: it is the background's, and a re-creation binds the same tables. */
-	}
-
-	bool
-	SkyAtmosphereResource::createElementInSharedBuffer (Renderer & renderer, const std::string & identifier) noexcept
-	{
-		m_sharedUniformBuffer = this->getSharedUniformBuffer(renderer, identifier);
-
-		if ( m_sharedUniformBuffer == nullptr )
-		{
-			Tracer::error(ClassId, "Unable to get the shared uniform buffer !");
-
-			return false;
-		}
-
-		m_sharedUBOSeat = m_sharedUniformBuffer->addElement(this, m_sharedUBOIndex);
-
-		if ( !m_sharedUBOSeat.active() )
-		{
-			Tracer::error(ClassId, "Unable to add the sky material to the shared uniform buffer !");
-
-			return false;
-		}
-
 		return true;
 	}
 
 	bool
-	SkyAtmosphereResource::createDescriptorSetLayout (LayoutManager & layoutManager, const std::string & identifier) noexcept
+	SkyAtmosphereResource::declareDescriptorSetLayout (DescriptorSetLayout & layout, VkShaderStageFlags /*meshStages*/) const noexcept
 	{
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		if ( m_descriptorSetLayout != nullptr )
+		if ( !layout.declareUniformBuffer(MaterialBinding, VK_SHADER_STAGE_FRAGMENT_BIT) ||
+			 !layout.declareUniformBuffer(AtmosphereBinding, VK_SHADER_STAGE_FRAGMENT_BIT) ||
+			 !layout.declareCombinedImageSampler(SkyViewBinding, VK_SHADER_STAGE_FRAGMENT_BIT) ||
+			 !layout.declareCombinedImageSampler(TransmittanceBinding, VK_SHADER_STAGE_FRAGMENT_BIT) ||
+			 !layout.declareCombinedImageSampler(FrameBinding, VK_SHADER_STAGE_FRAGMENT_BIT) )
 		{
-			return true;
+			return false;
 		}
-
-		auto newLayout = layoutManager.prepareNewDescriptorSetLayout(identifier);
-		newLayout->setIdentifier(ClassId, identifier, "DescriptorSetLayout");
-
-		newLayout->declareUniformBuffer(MaterialBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
-		newLayout->declareUniformBuffer(AtmosphereBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
-		newLayout->declareCombinedImageSampler(SkyViewBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
-		newLayout->declareCombinedImageSampler(TransmittanceBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
-		newLayout->declareCombinedImageSampler(FrameBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
 
 		for ( uint32_t index = 0; index < MaxMoons; ++index )
 		{
-			newLayout->declareCombinedImageSampler(MoonSurfaceBinding + index, VK_SHADER_STAGE_FRAGMENT_BIT);
+			if ( !layout.declareCombinedImageSampler(MoonSurfaceBinding + index, VK_SHADER_STAGE_FRAGMENT_BIT) )
+			{
+				return false;
+			}
 		}
 
-		newLayout->declareCombinedImageSampler(PlanetSurfaceBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
-
-		if ( !layoutManager.createDescriptorSetLayout(newLayout) )
-		{
-			return false;
-		}
-
-		/* NOTE: Another thread may have registered the same layout first: hold the canonical one. */
-		m_descriptorSetLayout = layoutManager.getDescriptorSetLayout(identifier);
-
-		return m_descriptorSetLayout != nullptr;
+		return layout.declareCombinedImageSampler(PlanetSurfaceBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
 
 	bool
-	SkyAtmosphereResource::createDescriptorSet (Renderer & renderer, const UniformBufferObject & /*uniformBufferObject*/) noexcept
+	SkyAtmosphereResource::writeDescriptorSet (DescriptorSet & descriptorSet, uint32_t /*region*/) const noexcept
 	{
-		/* One descriptor set per frame in flight, each on its own region of the block (Interface::updateVideoMemory()).
-		 * Everything else they bind is shared. */
-		const auto regionCount = m_sharedUniformBuffer->frameCount();
-
-		if ( regionCount > m_descriptorSets.capacity() )
-		{
-			TraceError{ClassId} << "The shared uniform buffer has " << regionCount << " frame regions, beyond " << m_descriptorSets.capacity() << " for sky material '" << this->name() << "' !";
-
-			return false;
-		}
-
-		/* Which surfaces were measured (onBeforeCreation()): read once, under the lock. */
+		/* Which surfaces were measured (onBeforeCreation()): read under the lock, the set written outside it. */
 		std::array< bool, MaxMoons > moonMeasured{};
 		bool planetMeasured = false;
 
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			const auto scales = std::span{m_properties}.subspan< MoonSurfacesOffset, MaxMoons >();
 
@@ -550,41 +448,6 @@ namespace EmEn::Graphics::Material
 			}
 
 			planetMeasured = m_properties[PlanetSurfaceOffset] > 0.0F;
-		}
-
-		m_descriptorSets.clear();
-
-		for ( uint32_t region = 0; region < regionCount; ++region )
-		{
-			auto descriptorSet = std::make_unique< DescriptorSet >(renderer.descriptorPool(), m_descriptorSetLayout);
-			descriptorSet->setIdentifier(ClassId, this->name(), "DescriptorSet");
-
-			if ( !descriptorSet->create() )
-			{
-				TraceError{ClassId} << "Unable to create the descriptor set #" << region << " for sky material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			if ( !this->writeDescriptorSet(*descriptorSet, region, moonMeasured, planetMeasured) )
-			{
-				return false;
-			}
-
-			m_descriptorSets.emplace_back(std::move(descriptorSet));
-		}
-
-		return true;
-	}
-
-	bool
-	SkyAtmosphereResource::writeDescriptorSet (DescriptorSet & descriptorSet, uint32_t region, const std::array< bool, MaxMoons > & moonMeasured, bool planetMeasured) const noexcept
-	{
-		if ( !descriptorSet.writeUniformBuffer(MaterialBinding, m_sharedUniformBuffer->getDescriptorInfoForElement(m_sharedUBOIndex, region)) )
-		{
-			TraceError{ClassId} << "Unable to write the uniform buffer to the descriptor set #" << region << " of sky material '" << this->name() << "' !";
-
-			return false;
 		}
 
 		if ( !descriptorSet.writeUniformBuffer(AtmosphereBinding, m_atmosphere->parametersBuffer()->getDescriptorInfo(0, SkyAtmosphere::parametersBlockSize())) )
@@ -636,80 +499,6 @@ namespace EmEn::Graphics::Material
 		}
 
 		return true;
-	}
-
-	bool
-	SkyAtmosphereResource::writeEveryRegion () noexcept
-	{
-		const Base::MutexLock lock{m_propertiesAccess};
-
-		/* Armed BEFORE the write, under the lock: a change written after this section raises every region and
-		 * registers; a change written before it is in this write. */
-		m_dirtyRegions.arm(m_sharedUniformBuffer->frameCount());
-
-		for ( uint32_t region = 0; region < m_sharedUniformBuffer->frameCount(); ++region )
-		{
-			if ( !m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, region, m_properties.data()) )
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	bool
-	SkyAtmosphereResource::updateVideoMemory (uint32_t frameIndex) noexcept
-	{
-		bool success = true;
-
-		/* Lowered BEFORE the properties are read: a change written during the copy raises the region again. */
-		if ( m_dirtyRegions.lower(frameIndex) )
-		{
-			const Base::MutexLock lock{m_propertiesAccess};
-
-			success = m_sharedUniformBuffer != nullptr && m_sharedUniformBuffer->writeElementData(m_sharedUBOIndex, frameIndex, m_properties.data());
-		}
-
-		/* The regions of the other frames in flight still hold the older copy: the next flushes rewrite them. */
-		if ( m_dirtyRegions.needsAnotherFlush() )
-		{
-			this->requestFlush();
-		}
-
-		return success;
-	}
-
-	void
-	SkyAtmosphereResource::markVideoMemoryDirty () noexcept
-	{
-		/* Before the creation armed the regions, it writes every region itself. */
-		if ( m_dirtyRegions.raiseAll() )
-		{
-			this->requestFlush();
-		}
-	}
-
-	void
-	SkyAtmosphereResource::requestFlush () noexcept
-	{
-		if ( m_renderer != nullptr )
-		{
-			m_renderer->requestMaterialVideoMemoryUpdate(std::static_pointer_cast< Interface >(this->weak_from_this().lock()));
-		}
-	}
-
-	uint32_t
-	SkyAtmosphereResource::UBOAlignment () const noexcept
-	{
-		return m_sharedUniformBuffer->blockAlignedSize();
-	}
-
-	uint32_t
-	SkyAtmosphereResource::UBOOffset () const noexcept
-	{
-		/* LOCAL offset within the element's bank (see StandardResource::UBOOffset()). */
-		return static_cast< uint32_t >(m_sharedUniformBuffer->getByteOffsetForElement(m_sharedUBOIndex, 0));
 	}
 
 	bool
@@ -1040,7 +829,7 @@ namespace EmEn::Graphics::Material
 	SkyAtmosphereResource::setGrading (const Color< float > & tint, float intensity) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[GradingOffset] = std::max(0.0F, tint.red());
 			m_properties[GradingOffset + 1] = std::max(0.0F, tint.green());
@@ -1055,7 +844,7 @@ namespace EmEn::Graphics::Material
 	SkyAtmosphereResource::setSaturation (float saturation) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[StarOffset] = std::max(0.0F, saturation);
 		}
@@ -1067,7 +856,7 @@ namespace EmEn::Graphics::Material
 	SkyAtmosphereResource::enableStarDisc (bool state) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[StarOffset + 1] = state ? 1.0F : 0.0F;
 		}
@@ -1079,7 +868,7 @@ namespace EmEn::Graphics::Material
 	SkyAtmosphereResource::setLimbDarkening (float coefficient) noexcept
 	{
 		{
-			const Base::MutexLock lock{m_propertiesAccess};
+			const Base::MutexLock lock{this->propertiesAccess()};
 
 			m_properties[StarOffset + 2] = std::clamp(coefficient, 0.0F, 1.0F);
 		}
