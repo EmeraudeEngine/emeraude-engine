@@ -45,7 +45,8 @@ G-buffer holds both since the second lot of 2026-12-27, without one more attachm
   - The card is drawn with the depth of the FRONT of its sphere (`AbstractVertexStage::enableImposterFrontDepth()`) and the fragment declares
     `depth_greater` (`FragmentShader::enableFartherDepth()`): what is hidden is still thrown away before it is shaded.
   - ⚠️ The light passes are drawn where their depth is the one the ambient pass left. Both write it by the same `precise` operations, which is not enough: Metal builds the two shaders apart, and 12 % of the leaves lost
-    their light on an Apple M6. A light pass declares its relief nearer by a ten thousandth of its distance, 1 cm at 100 m.
+    their light on an Apple M6. A light pass declares its relief nearer by a ten thousandth of its distance, 1 cm at 100 m. Proven there on 2026-12-28 for the
+    sun, a lamp without a shadow and shadowed lamps ([the run](../../rundb/2026-12-28-apple-m6-reflections-and-lamps.md)).
   - The depth of a selection (`ShadowCasting.cpp`, `RenderTargetType::SelectionDepth`) takes the front of the sphere, or the grain of
     the relief would hide parts of the selection behind itself.
 - **The agreement of the normals is in the G LOW nibble** (`LightGenerator::packedNormalAgreement()`): 15 = one normal, every plain surface;
@@ -103,7 +104,5 @@ Over the woods the sun's shadow map is then half of the GPU time, and its record
 
 ## Known gaps
 
-- On macOS an imposter lit by a FORWARD pass lost part of its leaves; the sun and a lamp without a shadow are right since the reversed depth ([the run](../../rundb/2026-12-28-apple-m6-reversed-depth.md)), a shadowed lamp is not proven (item [`imposters-lose-leaves-in-a-forward-light-pass`](../../todo/imposters-lose-leaves-in-a-forward-light-pass.md)):
-  the sun when the resolve is off, a shadowed or projected lamp, a picture without a G-buffer.
 - No demo shows a lit opaque object which refuses the shadows: that path is read in the code, never seen in a picture (`paths` and `beams` draw unlit).
 - Not measured: AMD; other sizes than 1280×720.

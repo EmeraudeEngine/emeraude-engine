@@ -130,8 +130,8 @@ What remains, in order:
   RTX 3070 Ti, 1280×720: `sponza` 51.7 → 58.4, `terrain` 51.8 → 58.7, `city` 71.9 → 78.5, `citadel` 94.9 → 99.4.
   Apple M6: 31.0 → 40.2, 31.0 → 35.2, 38.1 → 44.2, 43.4 → 45.5. RTX 3500 Ada: 58.4 → 67.8, 55.7 → 64.4, 87.0 → 96.5, 105.0 → 109.5.
 - The IMPOSTERS' sun: DONE 2026-12-27 on Linux (same document, § The imposters): their relief is in the depth, the agreement of their normals in four bits. `terrain` at 460 m: 50.5 → 90.4
-  images per second. RTX 3500 Ada (Windows): 38.0 → 92.8. Apple M6: 36.4 → 42.7. Both right in the default settings; drawn forward, macOS loses leaves (item `imposters-lose-leaves-in-a-forward-light-pass`).
-- [ ] The lamps on the imposters: the resolve of the point and spot lights does not read the agreement of their normals (owner, 2026-12-27: the next step after the reversed depth).
+  images per second. RTX 3500 Ada (Windows): 38.0 → 92.8. Apple M6: 36.4 → 42.7. Right on the three OS, drawn forward too since the reversed depth.
+- The lamps on the imposters: DONE 2026-12-28 on Linux and macOS (`docs/subsystems/graphics/38-deferred-punctual-lights.md` § A distant tree).
 - [ ] Shadowed / projected point and spot lights in the resolve (shadow maps sampled per light).
 - Tiled light culling: DONE 2026-10-06 (`labyrinth`'s 548 lamps needed it; `MaxLights` 1024, one bit per light per
   tile, bit-identical to the per-pixel loop) — reference doc § Tiled culling.
