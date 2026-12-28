@@ -64,7 +64,7 @@ count declared, the count accepted — or nothing.
 [Error][ResourceChain] The resource 'Bindings/ManyCrate' (MeshResource) fails: its dependency 'Bindings/Many' (MaterialStandardResource) failed.
 ```
 
-## The limits read on five devices (`vulkaninfo`, 2026-12-28)
+## The limits read on six devices (2026-12-28)
 
 | Device | Samplers, one stage | Sampled images, one stage | Samplers, in all | Sampled images, in all | Resources, one stage |
 |---|---|---|---|---|---|
@@ -73,8 +73,39 @@ count declared, the count accepted — or nothing.
 | Intel Graphics RPL-S (Linux, Mesa) | 402 653 184 | 201 326 592 | 402 653 184 | 201 326 592 | 201 326 592 |
 | Intel RaptorLake-S Mobile (Windows) | 64 | 200 | 576 | 1 800 | 200 |
 | V3D 7.1 (Raspberry Pi 5, Mesa) | 24 | 16 | 96 | 64 | 128 |
+| Apple M6 (MoltenVK 1.4.2) | **16** | 256 | 80 | 1 280 | 287 |
 
-The Apple M6 (MoltenVK) is not read: no `vulkaninfo` there.
+The Apple M6 was read by a scratch program through the application's own loader (no `vulkaninfo` there); its
+update-after-bind limits are 500 000 samplers and 1 000 000 sampled images for one stage. **Its 16 samplers for one
+stage are the smallest figure the engine runs on today**, and a standard material reaches it (next section).
+
+## The sets of a pipeline together (2026-12-28)
+
+Owner's decision ("Création du pipeline layout"): `Vulkan::PipelineLayout::createOnHardware()` asks
+`DescriptorSetLayout::exceededDeviceLimit(layouts)`, the form over several layouts, and refuses the pipeline layout
+with the name of the limit. It is where Vulkan counts. Two families:
+
+- the sets which are NOT update-after-bind, summed against the limits of the table above (`VkPhysicalDeviceLimits`);
+- once one set of the list is update-after-bind (the bindless table), EVERY set summed against the
+  "…UpdateAfterBind…" limits of `VkPhysicalDeviceVulkan12Properties`, which count a descriptor whether its set is
+  update-after-bind or not. `Graphics::BindlessTextureManager` leaves 32 samplers of that budget to the other sets
+  (`OtherSetsSamplerHeadroom`).
+
+What follows a refusal: `LayoutManager::getPipelineLayout()` gives nothing (its 54 callers test it, read on
+2026-12-28); for a generated program, "could not be generated: it is not tried again" — the instance is not drawn
+by THAT pass, the others still draw it:
+
+```
+[Error][VulkanPipelineLayout] The sets of the pipeline layout 'RenderTargetsInstanceTransformsSSBOLightSetMaterialStandardResource16TexturesBindlessTexturesLayoutPC1:0:76' declare 17 descriptors together where this device accepts 16 (maxPerStageDescriptorSampledImages) ! Pipeline layout creation aborted.
+[Error][ShaderGenerator] Unable to get the pipeline layout of the program 'RenderableInstanceDirectionalLightPass' !
+[Error][ShaderGenerator] The shader program 'RenderableInstanceDirectionalLightPass' could not be generated: it is not tried again (Core.RendererService.retryFailedPrograms() lifts this).
+```
+
+**Why it was needed, measured on the Apple M6 on the head before this check**: a material of 16 distinct textures
+passes alone (16 for 16), the directional light pass adds one sampler, and the validation layer answers
+`VUID-VkPipelineLayoutCreateInfo-descriptorType-03016` ("max per-stage sampler bindings count (17) exceeds device
+maxPerStageDescriptorSamplers limit (16)"). 13, 14 and 15 textures are drawn there; 19 are refused by the material's
+own check. Run `2026-12-28-multi-descriptor-set-layout-capacity-validation`.
 
 ## Proof (2026-12-28, RTX 3070 Ti, Release, validation layer loaded)
 
@@ -89,6 +120,10 @@ a crate added to `light-and-shadow-debug` with a standard material of a scratch 
 | 19, the limits of the V3D 7.1 forced for one build | — | refused with the three lines above, asked three times in one instance; the 15-texture material loads after it; exit 0 |
 | 16, the old capacity forced for one build | — | `The descriptor set layout 'MaterialStandardResource16Textures' already holds … bindings: binding #16 is refused !`, the material refused, exit 0 |
 
+The sum over a pipeline, same day (run `2026-12-28-rtx-3070-ti-pipeline-descriptor-sum-and-transmission-texture`):
+under the same probe, 15 textures drawn (16 with the pass), 16 refused by the directional light pass with the three
+lines of the section above, once, exit 0, 0 `VUID-`; without the probe 16 and 19 textures drawn, 0 `[Error]`.
+
 Gate `commit` OK on the lot; an independent review (three readers, one verifier) read the limits against the Vulkan
 reference pages and found them right (ledger, row of 2026-12-28).
 
@@ -97,19 +132,26 @@ reference pages and found them right (ledger, row of 2026-12-28).
 From memory, not read again: both refuse at the compilation of the material's shader. Unreal Engine 5 reports a
 material which uses more than 16 samplers on the targets where samplers are not shared (its "shared" sampler sources
 exist to stay under that figure); Unity fails the shader the same way on the back-ends with 16 sampler registers. This
-engine refuses at the creation of the material, against the figure the device itself gives: equal for the set alone,
-**below for the sum over a pipeline** (Known gaps, first line).
+engine refuses at the creation of the material for the set alone and at the creation of the pipeline layout for the
+sum, against the figures the device itself gives: equal for the refusal. **Below for what a material may hold on a
+device of 16 samplers**: their materials share a few samplers between many textures and so pass that figure; here
+each texture brings its own (Known gaps, first line).
 
 ## Known gaps
 
-- **The sum over a pipeline is judged by nobody**: item `pipeline-layout-descriptor-limits-unchecked`. Measured: the
-  fragment shader of the spot light pass declares 3 samplers outside the material's set, so on a device with 16
-  sampled images for one stage a material holds 13 textures at most, and the check of the set alone accepts 16.
+- **On a device of 16 samplers for one stage a standard material holds 15 distinct textures in a directional light
+  pass, 13 in a spot light pass** (3 samplers outside its set), and a material refused by ONE pass still casts its
+  shadow (seen on the Apple M6: no crate, its shadow on the ground): item `material-sampler-budget-on-small-devices`.
+- **The colour attachments are not counted**: `maxPerStageResources` counts them for the fragment stage, and a
+  pipeline layout does not know the framebuffer (8 at most, against 128 on the smallest device read).
 - **`declare()` and its wrappers are not `[[nodiscard]]`**: 106 statements drop the result (the review of 2026-12-28),
   all with constant counts far under the capacity (`Effects/Lighting/RTR.cpp`, `OceanWaves.cpp`, the render
   targets…). The one count computed at run time, `IndirectPostProcessEffect::getInputLayout()` (the contributions of
   a combine or a denoise pass), tests it since this change and gives no layout rather than a shorter one.
-- **Only the materials ask `exceededDeviceLimit()`**: every other layout goes to the driver unjudged.
+- **Only the materials ask `exceededDeviceLimit()` for a set alone**: every other layout is judged with the sets of
+  its pipeline, not before.
+- The refusal of a pipeline layout was produced by a probe only (the limits of the V3D 7.1 forced for one build);
+  the Apple M6, where it is real, has not run this head yet.
 - A binding no stage reads is counted for the whole-layout limits (the limit's text says "included in a pipeline
   layout", the valid-usage text "accessible across all shader stages"); no layout of the engine declares one.
 

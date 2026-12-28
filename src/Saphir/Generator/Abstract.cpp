@@ -194,7 +194,7 @@ namespace EmEn::Saphir::Generator
 
 		if ( pipelineLayout == nullptr )
 		{
-			Tracer::error(TracerTag, "Unable to get the pipeline layout !");
+			TraceError{TracerTag} << "Unable to get the pipeline layout of the program '" << this->name() << "' !";
 
 			return false;
 		}

@@ -129,7 +129,7 @@ the material once with `Renderer::requestMaterialVideoMemoryUpdate()`.
 - **What the device cannot bind is refused by the level**, right after `declareDescriptorSetLayout()`: the layout
   is asked `Vulkan::DescriptorSetLayout::exceededDeviceLimit()` and the material is not created, with a line naming
   it, the count and the limit. The layout itself holds 28 bindings (a standard material with a texture on every
-  component type, asserted at compile time). Mechanism, limits read on five devices, proof: vulkan doc
+  component type, asserted at compile time). Mechanism, limits read on six devices, proof: vulkan doc
   [28](../vulkan/28-descriptor-set-layout-capacity-and-device-limits.md).
 - **A creation stopped at one of the level's own steps gives back what the previous ones took** (the seat, the
   layout, the sets: `releaseVideoMemory()`): a refused material holds nothing until its destruction. Before, the
@@ -333,7 +333,8 @@ a wrong behaviour (the ledger holds the verdicts).
   its sets point to and defaults its destructor frees the sets after them. No tool sees either.
 - **`destroy()` on a live material is not refused**: it is protected, and its `@pre` is prose too.
 - **The device check judges the material's set alone**: a material can pass it and still be too much once the
-  other sets of a pipeline are counted (item `pipeline-layout-descriptor-limits-unchecked`). The abort at the 17th
+  other sets of a pipeline are counted; the pipeline layout then refuses it, pass by pass (vulkan doc 28 § The sets
+  of a pipeline together; item `material-sampler-budget-on-small-devices`). The abort at the 17th
   binding of a layout, which a standard material with 16 distinct textures reached, is corrected (2026-12-28,
   vulkan doc 28).
 - **A `finishCreation()` which fails leaves the level's state in place** (the seat, the sets): only the level's own

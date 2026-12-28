@@ -28,10 +28,17 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <cstdint>
+#include <iterator>
+#include <optional>
+#include <span>
+#include <sstream>
 
 /* Local inclusions. */
+#include "BlobTrait.hpp"
 #include "DescriptorSetLayout.hpp"
 #include "Device.hpp"
+#include "PhysicalDevice.hpp"
 #include "Tracer.hpp"
 #include "Utility.hpp"
 
@@ -132,6 +139,21 @@ namespace EmEn::Vulkan
 						"This pipeline layout will fail to create on min-spec devices.";
 				}
 			}
+		}
+
+		/* The descriptors of every set TOGETHER against what the device accepts: a device counts them over the sets of a
+		 * pipeline layout (VkPipelineLayoutCreateInfo, the valid usages "descriptorType-03016" and following), so a set
+		 * which fits alone can be too much here. Such a layout handed to the driver is undefined behaviour without the
+		 * validation layer: it is refused with the name of the limit.
+		 * NOTE: The colour attachments, which "maxPerStageResources" counts too for the fragment stage, are not known here. */
+		if ( const auto exceeded = DescriptorSetLayout::exceededDeviceLimit(std::span{m_descriptorSetLayouts.data(), m_descriptorSetLayouts.size()}); exceeded.has_value() )
+		{
+			TraceError{ClassId} <<
+				"The sets of the pipeline layout '" << m_UUID << "' declare " << exceeded->declared << " descriptors together "
+				"where this device accepts " << exceeded->accepted << " (" << exceeded->name << ") ! "
+				"Pipeline layout creation aborted.";
+
+			return false;
 		}
 
 		/* Repack vulkan handles to use within the createInfo. */

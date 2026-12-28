@@ -35,6 +35,7 @@
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -83,13 +84,15 @@ namespace EmEn::Vulkan
 			using Bindings = Base::StaticVector< VkDescriptorSetLayoutBinding, MaxBindings >;
 
 			/**
-			 * @brief A limit of the device which the descriptors of a layout exceed (exceededDeviceLimit()).
+			 * @brief A limit of the device which the descriptors of a layout, or of several together, exceed
+			 * (exceededDeviceLimit()).
 			 */
 			struct ExceededLimit
 			{
-				/** @brief The name of the limit in VkPhysicalDeviceLimits. */
+				/** @brief The name of the limit in VkPhysicalDeviceLimits, or in VkPhysicalDeviceVulkan12Properties for an
+				 * "…UpdateAfterBind…" one. */
 				const char * name{nullptr};
-				/** @brief The descriptors the layout declares against that limit. */
+				/** @brief The descriptors declared against that limit. */
 				uint64_t declared{0};
 				/** @brief What the device accepts. */
 				uint32_t accepted{0};
@@ -458,14 +461,51 @@ namespace EmEn::Vulkan
 			 * @note A device counts the descriptors of EVERY set of a pipeline layout, for one stage
 			 * ("maxPerStageDescriptor…", "maxPerStageResources") and in all ("maxDescriptorSet…"): a layout which exceeds one
 			 * alone can be bound by no pipeline. The reverse does not hold: a layout which passes can still be too much beside
-			 * the other sets of a pipeline, and beside the colour attachments of the framebuffer, which "maxPerStageResources"
-			 * counts too for the fragment stage.
+			 * the other sets of a pipeline — the form over several layouts judges that, at the creation of a pipeline layout.
 			 * @note A layout created for update-after-bind is bounded by other limits and is not judged (std::nullopt), and
 			 * neither is a layout without a device. Inline uniform blocks and acceleration structures are not counted.
 			 * @return std::optional< ExceededLimit >
 			 */
 			[[nodiscard]]
 			std::optional< ExceededLimit > exceededDeviceLimit () const noexcept;
+
+			/**
+			 * @brief Returns the first limit of the device which the descriptors of several layouts exceed TOGETHER: the sets
+			 * of one pipeline layout, which is where a device counts them.
+			 * @note Two families of limits (VkPipelineLayoutCreateInfo, the valid usages "descriptorType-03016" and following):
+			 * the layouts which are NOT update-after-bind are summed against VkPhysicalDeviceLimits, for one stage and in all;
+			 * and, once one layout of the list is update-after-bind, EVERY layout is summed against the
+			 * "…UpdateAfterBind…" limits of VkPhysicalDeviceVulkan12Properties.
+			 * @note Not counted: the colour attachments of the framebuffer ("maxPerStageResources" counts them for the fragment
+			 * stage: only a graphics pipeline knows them), inline uniform blocks, acceleration structures.
+			 * @param layouts The descriptor set layouts of one pipeline layout. A null pointer is skipped.
+			 * @return std::optional< ExceededLimit > std::nullopt when nothing is exceeded, or when no layout has a device.
+			 */
+			[[nodiscard]]
+			static std::optional< ExceededLimit > exceededDeviceLimit (std::span< const std::shared_ptr< DescriptorSetLayout > > layouts) noexcept;
+
+			/**
+			 * @brief Returns the bindings declared so far.
+			 * @return const Bindings &
+			 */
+			[[nodiscard]]
+			const Bindings &
+			bindings () const noexcept
+			{
+				return m_setLayoutBindings;
+			}
+
+			/**
+			 * @brief Returns whether the layout was declared for update-after-bind descriptors
+			 * (VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT): they answer to other limits of the device.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isUpdateAfterBind () const noexcept
+			{
+				return (m_createInfo.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) != 0;
+			}
 
 			/**
 			 * @brief Returns the descriptor pool handle.

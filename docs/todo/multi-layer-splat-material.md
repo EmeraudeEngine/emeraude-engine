@@ -307,7 +307,7 @@ downstream**. The precedent exists: vertex colours are already folded into a sin
 >   `codegenIdentity()` tell apart what ONE material becomes after its load.
 > - `ground` already names an option of two other demos of the testbed, with another meaning (the relief): a
 >   collision of names for a reader, not of code.
-> - Found on the way: items `transmission-as-a-texture-does-not-compile` and
+> - Found on the way: a transmission given as a texture did not compile (corrected the same day) and item
 >   `shadow-cutout-ignores-the-uv-transform`; `Interface::setupLightGenerator()` has lost its doc comment and its
 >   `[[nodiscard]]` to the function declared above it (since 2026-07-26).
 > - Documents behind the code, to correct with the level: the layout comment of `StandardResource.hpp` (80 floats,

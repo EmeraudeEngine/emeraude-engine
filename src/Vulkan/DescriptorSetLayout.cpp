@@ -85,6 +85,174 @@ namespace EmEn::Vulkan
 		constexpr uint32_t ShaderStageBitCount{31};
 
 		static_assert(VK_SHADER_STAGE_ALL == 0x7FFFFFFF, "The stages are walked bit by bit over VK_SHADER_STAGE_ALL.");
+
+		/** @brief One family of limits: those counted for one stage, those counted whatever the stage. */
+		struct LimitTables
+		{
+			std::array< DeviceLimit, 7 > perStage;
+			std::array< DeviceLimit, 8 > whole;
+		};
+
+		/**
+		 * @brief Returns the limits of the descriptors which are not update-after-bind.
+		 * @note With the "maintenance7" feature the two "…Dynamic" limits give way to the "maxDescriptorSetTotal…Dynamic"
+		 * ones of that extension: the engine does not enable it.
+		 * @param limits A reference to the limits of the device.
+		 * @return LimitTables
+		 */
+		[[nodiscard]]
+		LimitTables
+		regularLimits (const VkPhysicalDeviceLimits & limits) noexcept
+		{
+			return {
+				.perStage = {{
+					{.name = "maxPerStageDescriptorSamplers", .accepted = limits.maxPerStageDescriptorSamplers, .types = SamplerTypes},
+					{.name = "maxPerStageDescriptorUniformBuffers", .accepted = limits.maxPerStageDescriptorUniformBuffers, .types = UniformBufferTypes},
+					{.name = "maxPerStageDescriptorStorageBuffers", .accepted = limits.maxPerStageDescriptorStorageBuffers, .types = StorageBufferTypes},
+					{.name = "maxPerStageDescriptorSampledImages", .accepted = limits.maxPerStageDescriptorSampledImages, .types = SampledImageTypes},
+					{.name = "maxPerStageDescriptorStorageImages", .accepted = limits.maxPerStageDescriptorStorageImages, .types = StorageImageTypes},
+					{.name = "maxPerStageDescriptorInputAttachments", .accepted = limits.maxPerStageDescriptorInputAttachments, .types = InputAttachmentTypes},
+					{.name = "maxPerStageResources", .accepted = limits.maxPerStageResources, .types = ResourceTypes}
+				}},
+				.whole = {{
+					{.name = "maxDescriptorSetSamplers", .accepted = limits.maxDescriptorSetSamplers, .types = SamplerTypes},
+					{.name = "maxDescriptorSetUniformBuffers", .accepted = limits.maxDescriptorSetUniformBuffers, .types = UniformBufferTypes},
+					{.name = "maxDescriptorSetUniformBuffersDynamic", .accepted = limits.maxDescriptorSetUniformBuffersDynamic, .types = typeBit(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)},
+					{.name = "maxDescriptorSetStorageBuffers", .accepted = limits.maxDescriptorSetStorageBuffers, .types = StorageBufferTypes},
+					{.name = "maxDescriptorSetStorageBuffersDynamic", .accepted = limits.maxDescriptorSetStorageBuffersDynamic, .types = typeBit(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC)},
+					{.name = "maxDescriptorSetSampledImages", .accepted = limits.maxDescriptorSetSampledImages, .types = SampledImageTypes},
+					{.name = "maxDescriptorSetStorageImages", .accepted = limits.maxDescriptorSetStorageImages, .types = StorageImageTypes},
+					{.name = "maxDescriptorSetInputAttachments", .accepted = limits.maxDescriptorSetInputAttachments, .types = InputAttachmentTypes}
+				}}
+			};
+		}
+
+		/**
+		 * @brief Returns the limits which count EVERY descriptor of a pipeline layout once one of its sets is
+		 * update-after-bind: the same types as the regular ones, set after set.
+		 * @param properties A reference to the Vulkan 1.2 properties of the device.
+		 * @return LimitTables
+		 */
+		[[nodiscard]]
+		LimitTables
+		updateAfterBindLimits (const VkPhysicalDeviceVulkan12Properties & properties) noexcept
+		{
+			return {
+				.perStage = {{
+					{.name = "maxPerStageDescriptorUpdateAfterBindSamplers", .accepted = properties.maxPerStageDescriptorUpdateAfterBindSamplers, .types = SamplerTypes},
+					{.name = "maxPerStageDescriptorUpdateAfterBindUniformBuffers", .accepted = properties.maxPerStageDescriptorUpdateAfterBindUniformBuffers, .types = UniformBufferTypes},
+					{.name = "maxPerStageDescriptorUpdateAfterBindStorageBuffers", .accepted = properties.maxPerStageDescriptorUpdateAfterBindStorageBuffers, .types = StorageBufferTypes},
+					{.name = "maxPerStageDescriptorUpdateAfterBindSampledImages", .accepted = properties.maxPerStageDescriptorUpdateAfterBindSampledImages, .types = SampledImageTypes},
+					{.name = "maxPerStageDescriptorUpdateAfterBindStorageImages", .accepted = properties.maxPerStageDescriptorUpdateAfterBindStorageImages, .types = StorageImageTypes},
+					{.name = "maxPerStageDescriptorUpdateAfterBindInputAttachments", .accepted = properties.maxPerStageDescriptorUpdateAfterBindInputAttachments, .types = InputAttachmentTypes},
+					{.name = "maxPerStageUpdateAfterBindResources", .accepted = properties.maxPerStageUpdateAfterBindResources, .types = ResourceTypes}
+				}},
+				.whole = {{
+					{.name = "maxDescriptorSetUpdateAfterBindSamplers", .accepted = properties.maxDescriptorSetUpdateAfterBindSamplers, .types = SamplerTypes},
+					{.name = "maxDescriptorSetUpdateAfterBindUniformBuffers", .accepted = properties.maxDescriptorSetUpdateAfterBindUniformBuffers, .types = UniformBufferTypes},
+					{.name = "maxDescriptorSetUpdateAfterBindUniformBuffersDynamic", .accepted = properties.maxDescriptorSetUpdateAfterBindUniformBuffersDynamic, .types = typeBit(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)},
+					{.name = "maxDescriptorSetUpdateAfterBindStorageBuffers", .accepted = properties.maxDescriptorSetUpdateAfterBindStorageBuffers, .types = StorageBufferTypes},
+					{.name = "maxDescriptorSetUpdateAfterBindStorageBuffersDynamic", .accepted = properties.maxDescriptorSetUpdateAfterBindStorageBuffersDynamic, .types = typeBit(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC)},
+					{.name = "maxDescriptorSetUpdateAfterBindSampledImages", .accepted = properties.maxDescriptorSetUpdateAfterBindSampledImages, .types = SampledImageTypes},
+					{.name = "maxDescriptorSetUpdateAfterBindStorageImages", .accepted = properties.maxDescriptorSetUpdateAfterBindStorageImages, .types = StorageImageTypes},
+					{.name = "maxDescriptorSetUpdateAfterBindInputAttachments", .accepted = properties.maxDescriptorSetUpdateAfterBindInputAttachments, .types = InputAttachmentTypes}
+				}}
+			};
+		}
+
+		/**
+		 * @brief Returns the first limit of a family which a list of bindings exceeds.
+		 * @note A descriptor is accessible to a stage when the stage flags of its binding hold the bit of that stage (the
+		 * Vulkan specification, "Limits"); an array binding counts its descriptor count.
+		 * @tparam visitor_t A callable which takes a function and calls it once with every binding to count.
+		 * @param tables A reference to the family of limits.
+		 * @param forEachBinding The bindings to count.
+		 * @return std::optional< DescriptorSetLayout::ExceededLimit >
+		 */
+		template< typename visitor_t >
+		[[nodiscard]]
+		std::optional< DescriptorSetLayout::ExceededLimit >
+		firstExceededLimit (const LimitTables & tables, const visitor_t & forEachBinding) noexcept
+		{
+			VkShaderStageFlags declaredStages = 0;
+
+			forEachBinding([&declaredStages] (const VkDescriptorSetLayoutBinding & binding) noexcept {
+				declaredStages |= binding.stageFlags;
+			});
+
+			for ( uint32_t stageIndex = 0; stageIndex < ShaderStageBitCount; ++stageIndex )
+			{
+				const auto stage = VkShaderStageFlags{1} << stageIndex;
+
+				if ( (declaredStages & stage) == 0 )
+				{
+					continue;
+				}
+
+				for ( const auto & limit : tables.perStage )
+				{
+					/* NOTE: 64-bit sums: a binding declares up to 2^32 - 1 descriptors, and several are added. */
+					uint64_t declared = 0;
+
+					forEachBinding([&declared, &limit, stage] (const VkDescriptorSetLayoutBinding & binding) noexcept {
+						if ( (typeBit(binding.descriptorType) & limit.types) != 0 && (binding.stageFlags & stage) != 0 )
+						{
+							declared += binding.descriptorCount;
+						}
+					});
+
+					if ( declared > limit.accepted )
+					{
+						return DescriptorSetLayout::ExceededLimit{.name = limit.name, .declared = declared, .accepted = limit.accepted};
+					}
+				}
+			}
+
+			for ( const auto & limit : tables.whole )
+			{
+				/* NOTE: Whatever the stage: a binding no stage reads still holds its descriptors in the set. */
+				uint64_t declared = 0;
+
+				forEachBinding([&declared, &limit] (const VkDescriptorSetLayoutBinding & binding) noexcept {
+					if ( (typeBit(binding.descriptorType) & limit.types) != 0 )
+					{
+						declared += binding.descriptorCount;
+					}
+				});
+
+				if ( declared > limit.accepted )
+				{
+					return DescriptorSetLayout::ExceededLimit{.name = limit.name, .declared = declared, .accepted = limit.accepted};
+				}
+			}
+
+			return std::nullopt;
+		}
+
+		/**
+		 * @brief Calls a function with every binding of several layouts.
+		 * @tparam function_t The type of the function, taking a binding.
+		 * @param layouts The layouts. A null pointer is skipped.
+		 * @param withUpdateAfterBind Whether the bindings of the update-after-bind layouts are visited too.
+		 * @param count The function.
+		 */
+		template< typename function_t >
+		void
+		forEachBindingOf (std::span< const std::shared_ptr< DescriptorSetLayout > > layouts, bool withUpdateAfterBind, const function_t & count) noexcept
+		{
+			for ( const auto & layout : layouts )
+			{
+				if ( layout == nullptr || (!withUpdateAfterBind && layout->isUpdateAfterBind()) )
+				{
+					continue;
+				}
+
+				for ( const auto & binding : layout->bindings() )
+				{
+					count(binding);
+				}
+			}
+		}
 	}
 
 	bool
@@ -228,101 +396,72 @@ namespace EmEn::Vulkan
 	std::optional< DescriptorSetLayout::ExceededLimit >
 	DescriptorSetLayout::exceededDeviceLimit () const noexcept
 	{
-		/* NOTE: Update-after-bind descriptors answer to the "…UpdateAfterBind…" limits (VkPhysicalDeviceVulkan12Properties),
-		 * which whoever builds such a layout reads itself (Graphics::BindlessTextureManager). */
-		if ( !this->hasDevice() || (m_createInfo.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) != 0 )
+		/* NOTE: Update-after-bind descriptors answer to the "…UpdateAfterBind…" limits, which count every set of a pipeline
+		 * layout: the form over several layouts judges them. */
+		if ( !this->hasDevice() || this->isUpdateAfterBind() )
 		{
 			return std::nullopt;
 		}
 
-		const auto & limits = this->device()->physicalDevice()->propertiesVK10().limits;
-
-		/* The descriptors one stage reaches (the Vulkan specification, "Limits": a descriptor is accessible to a stage
-		 * when the stage flags of its binding hold the bit of that stage). */
-		const std::array< DeviceLimit, 7 > perStageLimits{{
-			{.name = "maxPerStageDescriptorSamplers", .accepted = limits.maxPerStageDescriptorSamplers, .types = SamplerTypes},
-			{.name = "maxPerStageDescriptorUniformBuffers", .accepted = limits.maxPerStageDescriptorUniformBuffers, .types = UniformBufferTypes},
-			{.name = "maxPerStageDescriptorStorageBuffers", .accepted = limits.maxPerStageDescriptorStorageBuffers, .types = StorageBufferTypes},
-			{.name = "maxPerStageDescriptorSampledImages", .accepted = limits.maxPerStageDescriptorSampledImages, .types = SampledImageTypes},
-			{.name = "maxPerStageDescriptorStorageImages", .accepted = limits.maxPerStageDescriptorStorageImages, .types = StorageImageTypes},
-			{.name = "maxPerStageDescriptorInputAttachments", .accepted = limits.maxPerStageDescriptorInputAttachments, .types = InputAttachmentTypes},
-			{.name = "maxPerStageResources", .accepted = limits.maxPerStageResources, .types = ResourceTypes}
-		}};
-
-		/* The descriptors of the whole layout, whatever the stage.
-		 * NOTE: With the "maintenance7" feature the two "…Dynamic" limits give way to the "maxDescriptorSetTotal…Dynamic"
-		 * ones of that extension: the engine does not enable it. */
-		const std::array< DeviceLimit, 8 > wholeLayoutLimits{{
-			{.name = "maxDescriptorSetSamplers", .accepted = limits.maxDescriptorSetSamplers, .types = SamplerTypes},
-			{.name = "maxDescriptorSetUniformBuffers", .accepted = limits.maxDescriptorSetUniformBuffers, .types = UniformBufferTypes},
-			{.name = "maxDescriptorSetUniformBuffersDynamic", .accepted = limits.maxDescriptorSetUniformBuffersDynamic, .types = typeBit(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)},
-			{.name = "maxDescriptorSetStorageBuffers", .accepted = limits.maxDescriptorSetStorageBuffers, .types = StorageBufferTypes},
-			{.name = "maxDescriptorSetStorageBuffersDynamic", .accepted = limits.maxDescriptorSetStorageBuffersDynamic, .types = typeBit(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC)},
-			{.name = "maxDescriptorSetSampledImages", .accepted = limits.maxDescriptorSetSampledImages, .types = SampledImageTypes},
-			{.name = "maxDescriptorSetStorageImages", .accepted = limits.maxDescriptorSetStorageImages, .types = StorageImageTypes},
-			{.name = "maxDescriptorSetInputAttachments", .accepted = limits.maxDescriptorSetInputAttachments, .types = InputAttachmentTypes}
-		}};
-
-		/* NOTE: 64-bit sums: a binding declares up to 2^32 - 1 descriptors, a layout MaxBindings of them. */
-		const auto declaredFor = [this] (TypeSet types, VkShaderStageFlags stages) noexcept {
-			uint64_t declared = 0;
-
+		return firstExceededLimit(regularLimits(this->device()->physicalDevice()->propertiesVK10().limits), [this] (const auto & count) noexcept {
 			for ( const auto & binding : m_setLayoutBindings )
 			{
-				if ( (typeBit(binding.descriptorType) & types) != 0 && (binding.stageFlags & stages) != 0 )
-				{
-					declared += binding.descriptorCount;
-				}
+				count(binding);
 			}
+		});
+	}
 
-			return declared;
-		};
+	std::optional< DescriptorSetLayout::ExceededLimit >
+	DescriptorSetLayout::exceededDeviceLimit (std::span< const std::shared_ptr< DescriptorSetLayout > > layouts) noexcept
+	{
+		/* NOTE: The sets of one pipeline layout belong to one device: the first layout which has one gives the limits. */
+		const DescriptorSetLayout * reference = nullptr;
+		auto holdsUpdateAfterBind = false;
 
-		VkShaderStageFlags declaredStages = 0;
-
-		for ( const auto & binding : m_setLayoutBindings )
+		for ( const auto & layout : layouts )
 		{
-			declaredStages |= binding.stageFlags;
-		}
-
-		for ( uint32_t stageIndex = 0; stageIndex < ShaderStageBitCount; ++stageIndex )
-		{
-			const auto stage = VkShaderStageFlags{1} << stageIndex;
-
-			if ( (declaredStages & stage) == 0 )
+			if ( layout == nullptr )
 			{
 				continue;
 			}
 
-			for ( const auto & limit : perStageLimits )
+			if ( reference == nullptr && layout->hasDevice() )
 			{
-				if ( const auto declared = declaredFor(limit.types, stage); declared > limit.accepted )
-				{
-					return ExceededLimit{.name = limit.name, .declared = declared, .accepted = limit.accepted};
-				}
+				reference = layout.get();
 			}
+
+			holdsUpdateAfterBind = holdsUpdateAfterBind || layout->isUpdateAfterBind();
 		}
 
-		for ( const auto & limit : wholeLayoutLimits )
+		if ( reference == nullptr )
 		{
-			/* NOTE: Whatever the stage: a binding no stage reads still holds its descriptors in the set. */
-			uint64_t declared = 0;
-
-			for ( const auto & binding : m_setLayoutBindings )
-			{
-				if ( (typeBit(binding.descriptorType) & limit.types) != 0 )
-				{
-					declared += binding.descriptorCount;
-				}
-			}
-
-			if ( declared > limit.accepted )
-			{
-				return ExceededLimit{.name = limit.name, .declared = declared, .accepted = limit.accepted};
-			}
+			return std::nullopt;
 		}
 
-		return std::nullopt;
+		const auto physicalDevice = reference->device()->physicalDevice();
+
+		/* The sets which are not update-after-bind, together, against the regular limits
+		 * (VUID-VkPipelineLayoutCreateInfo-descriptorType-03016 and following). */
+		if ( const auto exceeded = firstExceededLimit(regularLimits(physicalDevice->propertiesVK10().limits), [layouts] (const auto & count) noexcept {
+			forEachBindingOf(layouts, false, count);
+		}); exceeded.has_value() )
+		{
+			return exceeded;
+		}
+
+		/* NOTE: Without an update-after-bind set the regular limits above are the stricter ones (a device gives
+		 * "…UpdateAfterBind…" limits at least as large), and a device without descriptor indexing gives none to read. */
+		if ( !holdsUpdateAfterBind )
+		{
+			return std::nullopt;
+		}
+
+		/* EVERY set together against the update-after-bind limits, which count the descriptors of a pipeline layout
+		 * whether their set is update-after-bind or not (VUID-VkPipelineLayoutCreateInfo-descriptorType-03022 and
+		 * following, -pSetLayouts-03036 and following). */
+		return firstExceededLimit(updateAfterBindLimits(physicalDevice->propertiesVK12()), [layouts] (const auto & count) noexcept {
+			forEachBindingOf(layouts, true, count);
+		});
 	}
 
 	size_t

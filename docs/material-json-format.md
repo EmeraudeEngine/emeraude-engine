@@ -52,7 +52,8 @@ rewriting the definition it parses (`Packed/…` names, the matching `SourceChan
 
 **How many textures (2026-12-28).** A material binds one sampler per DISTINCT texture, 27 at most (one per component
 type). A device which cannot bind them refuses the material at its creation, with a line naming the limit; its mesh
-then fails to load. Vulkan doc `28-descriptor-set-layout-capacity-and-device-limits.md`.
+then fails to load. ⚠️ On a device of 16 samplers for one stage (the Apple M6) a material is safe up to 13 distinct
+textures: beyond, a light pass may refuse it. Vulkan doc `28-descriptor-set-layout-capacity-and-device-limits.md`.
 
 ⚠️ **`FlipNormalMapY` belongs INSIDE `Data`**, next to `Name`. Beside `Type` it is never read, silently (measured
 2026-10-14 on the store's `ID/cyberdemon` material, whose flag sat next to `Scale`). A non-boolean value refuses the
@@ -131,9 +132,10 @@ all. Since the same date the IOR drives the dielectric F0 in **all four** ambien
 not just refraction, so it belongs to the material. `Refraction` still sets it when present and runs
 first, so the top-level key has the last word when both appear.
 
-⚠️ **`Transmission` as a `Texture` does not compile its shader today** (2026-12-28: the texture form never chooses
-where the transmitted light comes from; the object is not drawn; item `transmission-as-a-texture-does-not-compile`).
-Give it a `Value`.
+`Transmission` as a `Texture` reads `ScreenSpace` like the value form (corrected 2026-12-28: the texture form chose
+no source for the transmitted light and its shader did not compile). The texture is the transmission factor, pixel
+by pixel; `Value` beside it scales it (1 by default). Proof: run
+`2026-12-28-rtx-3070-ti-pipeline-descriptor-sum-and-transmission-texture`.
 
 ⚠️ `"ScreenSpace": true` picks the **grab pass** — the transmitted light is the rendered scene behind
 the surface. Without it, transmission reads the environment cubemap. Use the grab pass for anything

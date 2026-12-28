@@ -1321,6 +1321,19 @@ namespace EmEn::Graphics::Material
 				this->setAttenuationDistance(FastJSON::getValue< float >(data[TransmissionString], JKAttenuationDistance).value_or(DefaultAttenuationDistance));
 				this->setThicknessFactor(FastJSON::getValue< float >(data[TransmissionString], JKThickness).value_or(DefaultThicknessFactor));
 				this->setTransmissionFactor(FastJSON::getValue< float >(data[TransmissionString], JKValue).value_or(1.0F));
+
+				/* Where the transmitted light comes from, as the value form and the code setters choose it: the rendered scene
+				 * behind the surface on "ScreenSpace" (the grab pass), the environment cubemap otherwise. Without a source
+				 * nothing declares the transmitted colour the lighting reads, and the program did not compile. */
+				if ( FastJSON::getValue< bool >(data[TransmissionString], JKScreenSpace).value_or(false) )
+				{
+					m_isUsingGrabPassForTransmission = true;
+					m_isUsingEnvironmentCubemapForTransmission = false;
+				}
+				else
+				{
+					m_isUsingEnvironmentCubemapForTransmission = true;
+				}
 			}
 				return true;
 
