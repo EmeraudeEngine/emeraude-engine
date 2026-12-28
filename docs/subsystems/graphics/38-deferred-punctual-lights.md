@@ -282,6 +282,20 @@ lit the mortar grooves of Sponza's walls (deferred brighter in 88 % of the big-d
 2026-10-04): a normal-map texel leaning away from a grazing view is legitimate on a front face — the forward pass
 decides the side from the GEOMETRIC normal (`LightGenerator.PBR.cpp`, `docs/caution-points.md` § Two-sided normals).
 
+### A distant tree (2026-12-28)
+
+An imposter shows a crown on a card: a texel holds the mean of many leaves, metres in front of the card or behind it ([topic 24](24-15e-octahedral-imposters-the-last-rung-of-a-tree.md)).
+
+- **The resolve reads the agreement of the normals** (material properties, G low nibble): the diffuse term is the mean over the leaves, the specular lobe is widened, by
+  the functions the forward passes and the resolve of the sun use (`LightGenerator::normalSpreadFunctions()`, inserted by `resolveFragmentShader()`). Before, a crown between a lamp and the viewer was black where
+  its mean normal looked away from the lamp. Any other surface has an agreement of 1 and takes the former path.
+- **The forward lamps start from the relief**, not from the card (`declareSurfaceRelief()`, `reliefLightDistance`): distance, direction, cone, shadow, projected picture, shadow of the smoke; the line lights
+  too. The resolve had it already, from the depth. The rotation to view space travels flat (`ReliefViewMatrix`), for the surfaces with a relief alone.
+- ⚠️ The locations of the light block are COUNTED BY HAND at the top of `generatePBRVertexShader()`: a member added without its locations is "overlapping use of location", the program is refused
+  and the object is not drawn at all. Two pictures without the object are identical: count the `[Error]` lines before a comparison is believed.
+- **Measured** ([the run](../../rundb/2026-12-28-rtx-3070-ti-lamps-on-the-imposters.md)): resolved against forward, a pixel lit by a lamp differs by 0.4 % (median; 12 % before), 8 % for the worst
+  tenth (a factor 16 before). Against the meshes the gain is small: 16 % to 15 % per block of 16 pixels, and the whole light was right already (0.998, then 0.973). No cost (`labyrinth`, 548 lamps).
+
 ## Measured (RTX 3070 Ti, 2880×1620, Sponza launch pose, 2026-10-04)
 
 | | forward | deferred |

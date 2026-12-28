@@ -117,8 +117,8 @@ sun on the side it receives nothing where half of them are lit.
   mask kept the green pixels only. Without that mask, a leafy slope reads 1.18, then 1.08 with the specular lobe above; with the shadows below, 0.98 to 1.04
   ([the run of the shadows](../../rundb/2026-12-25-rtx-3070-ti-imposter-shadows-and-switch-distance.md)).
 - **The sun is resolved from the G-buffer** since 2026-12-27, which holds the agreement (four bits) and the relief (the depth):
-  [topic 56](56-deferred-directional-lights.md) § *The imposters*. **Not covered**: the punctual lights resolved from it, which do not read the
-  agreement, and the ambient.
+  [topic 56](56-deferred-directional-lights.md) § *The imposters*. The lamps too since 2026-12-28 ([topic 38](38-deferred-punctual-lights.md)
+  § *A distant tree*). **Not covered**: the ambient.
 - ⚠️ A mesh seen from the same place must count the sun once, or the comparison is wrong: `docs/caution-points.md` § *the light passes had a depth
   margin*.
 

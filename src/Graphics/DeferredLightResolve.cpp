@@ -56,6 +56,8 @@
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
+#include "Saphir/Declaration/Function.hpp"
+#include "Saphir/LightGenerator.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
@@ -165,8 +167,9 @@ void main()
 
 		/* The forward light pass's BRDF, term for term (Saphir/LightGenerator.PBR.cpp: a generated point-light pass
 		 * of a plain metallic-roughness material reads exactly this), fed from the G-buffer. Only the pixels carrying
-		 * the deferred-lighting bit are shaded: every other one keeps its forward passes. */
-		constexpr auto ResolveFragmentShader = R"GLSL(
+		 * the deferred-lighting bit are shaded: every other one keeps its forward passes.
+		 * In two parts: the functions of a surface which stands for many stand between them (resolveFragmentShader()). */
+		constexpr auto ResolveFragmentShaderHead = R"GLSL(
 #version 450
 #extension GL_EXT_nonuniform_qualifier : require
 
@@ -228,8 +231,9 @@ layout(push_constant) uniform PushConstants
 #define TILE_SIZE 16u
 #define LIGHT_WORD_COUNT 32u
 
-)GLSL" EMEN_LIGHT_FALLOFF_GLSL EMEN_SMOKE_SHADOW_GLSL("textures3D") R"GLSL(
+)GLSL" EMEN_LIGHT_FALLOFF_GLSL EMEN_SMOKE_SHADOW_GLSL("textures3D");
 
+		constexpr auto ResolveFragmentShaderBody = R"GLSL(
 vec3 fresnelSchlick (float cosTheta, vec3 F0)
 {
 	return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
@@ -257,7 +261,8 @@ void main()
 	const ivec2 pixel = ivec2(gl_FragCoord.xy);
 
 	/* The deferred-lighting bit: R low nibble, bit 0 (LightGenerator::materialPropertiesExpression()). */
-	const uint materialBits = uint(texelFetch(materialPropertiesTex, pixel, 0).r * 255.0 + 0.5);
+	const vec4 materialProperties = texelFetch(materialPropertiesTex, pixel, 0);
+	const uint materialBits = uint(materialProperties.r * 255.0 + 0.5);
 
 	if ( (materialBits & 1u) == 0u )
 	{
@@ -279,7 +284,11 @@ void main()
 	const vec3 N = normalize(normalRoughness.xyz);
 
 	/* normals.a = SAA roughness + round(metalness) * 2 (SceneRendering's G-buffer packing). */
-	const float roughness = normalRoughness.a >= 1.5 ? normalRoughness.a - 2.0 : normalRoughness.a;
+	const float surfaceRoughness = normalRoughness.a >= 1.5 ? normalRoughness.a - 2.0 : normalRoughness.a;
+
+	/* A surface which stands for many (an imposter): the light of all its normals, not of their mean alone. */
+	const float normalAgreement = emNormalAgreement(materialProperties);
+	const float roughness = normalAgreement < 1.0 ? emSpreadRoughness(surfaceRoughness, normalAgreement) : surfaceRoughness;
 
 	/* albedo.a = the diffuse weight (1 - m)(1 - transmission); an eligible surface does not transmit. */
 	const vec4 albedoWeight = texelFetch(albedoTex, pixel, 0);
@@ -348,9 +357,11 @@ void main()
 					lightFactor *= clamp((theta - cone.y) / epsilon, 0.0, 1.0);
 				}
 
-				const float NdotL = max(dot(N, L), 0.0);
+				const float meanNormalCosine = dot(N, L);
+				const float NdotL = max(meanNormalCosine, 0.0);
+				const float diffuseNdotL = normalAgreement < 1.0 ? emSpreadDiffuseCosine(meanNormalCosine, normalAgreement) : NdotL;
 
-				if ( lightFactor <= 0.0 || NdotL <= 0.0 )
+				if ( lightFactor <= 0.0 || diffuseNdotL <= 0.0 )
 				{
 					continue;
 				}
@@ -400,13 +411,36 @@ void main()
 				const vec4 colorIntensity = lights[index].colorIntensity;
 				const vec3 radiance = colorIntensity.rgb * projectionColor * colorIntensity.a * lightFactor;
 
-				radianceSum += (kD * albedo / 3.14159265 + specular) * radiance * NdotL;
+				radianceSum += (kD * albedo / 3.14159265 * diffuseNdotL + specular * NdotL) * radiance;
 		}
 	}
 
 	outColor = vec4(radianceSum * preExposure, 0.0);
 }
 )GLSL";
+
+		/**
+		 * @brief Returns the fragment shader of the resolve, the functions of a surface which stands for many taken where the
+		 * forward passes and the resolve of the directional lights take them.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		resolveFragmentShader () noexcept
+		{
+			std::string source{ResolveFragmentShaderHead};
+
+			for ( const auto & function : Saphir::LightGenerator::normalSpreadFunctions() )
+			{
+				source += '\n';
+				source += function.sourceCode();
+			}
+
+			source += "\nfloat emNormalAgreement (vec4 materialProperties)\n{\n\treturn " + Saphir::LightGenerator::unpackedNormalAgreement("materialProperties") + ";\n}\n";
+			source += ResolveFragmentShaderBody;
+
+			return source;
+		}
 
 		static_assert(DeferredLightResolve::TileSize == 16 && DeferredLightResolve::LightWordCount == 32, "TILE_SIZE / LIGHT_WORD_COUNT are written in the GLSL.");
 
@@ -1089,7 +1123,7 @@ void main()
 			m_tileMaskBuffers.emplace_back(std::move(tileMaskBuffer));
 		}
 
-		m_pipeline = this->createResolvePipeline("Resolve", m_renderer.shaderManager().getShaderModuleFromSourceCode(m_renderer.device(), "DeferredLightResolveFS", Saphir::ShaderType::FragmentShader, ResolveFragmentShader), m_pipelineLayout, false);
+		m_pipeline = this->createResolvePipeline("Resolve", m_renderer.shaderManager().getShaderModuleFromSourceCode(m_renderer.device(), "DeferredLightResolveFS", Saphir::ShaderType::FragmentShader, resolveFragmentShader()), m_pipelineLayout, false);
 
 		return m_pipeline != nullptr;
 	}

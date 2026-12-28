@@ -669,7 +669,8 @@ namespace EmEn::Saphir
 			}
 
 			/**
-			 * @brief Declares how far the surface stands from the geometry drawn, for the look-up in the shadow maps and for the depth.
+			 * @brief Declares how far the surface stands from the geometry drawn, for the look-up in the shadow maps, for the depth, and
+			 * for the distance and the direction of the lights which stand in the scene (point, spot, line).
 			 * @note For a flat geometry which shows a volume (an imposter): looked up where the card stands, the shadow of the
 			 * object on itself is the straight line where its card crosses the one that faces the light. Where there is a G-buffer the
 			 * surface writes its own depth (Generator::SceneRendering): what is rebuilt from it then stands on the volume.
@@ -1174,6 +1175,22 @@ namespace EmEn::Saphir
 			[[nodiscard]]
 			static Declaration::UniformBlock getUniformBlock (uint32_t set, uint32_t binding, Graphics::LightType lightType, bool useShadowMap, bool useColorProjection) noexcept;
 
+			/**
+			 * @brief Returns the functions of a surface which stands for many (declareSurfaceNormalAgreement()): emSpreadRoughness, the
+			 * roughness widened by the spread of its normals, and emSpreadDiffuseCosine, the mean of their clamped cosines.
+			 * @return std::array< Declaration::Function, 2 >
+			 */
+			[[nodiscard]]
+			static std::array< Declaration::Function, 2 > normalSpreadFunctions () noexcept;
+
+			/**
+			 * @brief Returns the agreement of the normals read back from the G-buffer, exactly 1 for the top of the nibble.
+			 * @param materialProperties The GLSL vec4 read from the material-properties attachment.
+			 * @return std::string A GLSL float expression.
+			 */
+			[[nodiscard]]
+			static std::string unpackedNormalAgreement (const std::string & materialProperties) noexcept;
+
 		private:
 
 			/**
@@ -1210,14 +1227,6 @@ namespace EmEn::Saphir
 			static std::array< Declaration::Function, 4 > baseLobeFunctions () noexcept;
 
 			/**
-			 * @brief Returns the functions of a surface which stands for many (declareSurfaceNormalAgreement()): emSpreadRoughness, the
-			 * roughness widened by the spread of its normals, and emSpreadDiffuseCosine, the mean of their clamped cosines.
-			 * @return std::array< Declaration::Function, 2 >
-			 */
-			[[nodiscard]]
-			static std::array< Declaration::Function, 2 > normalSpreadFunctions () noexcept;
-
-			/**
 			 * @brief Returns the agreement of the normals on 4 bits, for the low nibble of the material-properties G channel.
 			 * @note 16 steps of 0.04 from 0.4 to 1: leaves turned every way and all facing the viewer have 0.5, and an agreement
 			 * under 0.4 is lit like 0.4. The top of the nibble is one normal: every ordinary surface.
@@ -1226,14 +1235,6 @@ namespace EmEn::Saphir
 			 */
 			[[nodiscard]]
 			static std::string packedNormalAgreement (const std::string & agreement) noexcept;
-
-			/**
-			 * @brief Returns the agreement of the normals read back from the G-buffer, exactly 1 for the top of the nibble.
-			 * @param materialProperties The GLSL vec4 read from the material-properties attachment.
-			 * @return std::string A GLSL float expression.
-			 */
-			[[nodiscard]]
-			static std::string unpackedNormalAgreement (const std::string & materialProperties) noexcept;
 
 			/**
 			 * @brief Returns the statements which dim the float `cloudShadow` by the clouds between the surface and a directional light.
@@ -1554,6 +1555,8 @@ namespace EmEn::Saphir
 			static constexpr auto Distance{"distance"};
 			/** @brief Interstage member name (flat) for the view matrix a line light's polyline is brought to view space with. */
 			static constexpr auto LineViewMatrix{"lineViewMatrix"};
+			/** @brief Interstage member name (flat) for the rotation which brings the relief of a surface to view space (declareSurfaceRelief()). */
+			static constexpr auto ReliefViewMatrix{"reliefViewMatrix"};
 			/** @brief The line light's sampler: the LTC tables as a 2D array (Graphics::LTCTexture), binding 1 of its set. */
 			static constexpr auto LTCTablesSampler{"ltcTables"};
 

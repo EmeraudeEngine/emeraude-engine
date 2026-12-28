@@ -50,7 +50,8 @@ G-buffer holds both since the second lot of 2026-12-27, without one more attachm
     the relief would hide parts of the selection behind itself.
 - **The agreement of the normals is in the G LOW nibble** (`LightGenerator::packedNormalAgreement()`): 15 = one normal, every plain surface;
   below, 0.04 per step down to 0.4. The nibble held the shadow response, a yes or a no: one bit is enough for it (above).
-  The two functions which use the agreement are written once for both paths (`LightGenerator::normalSpreadFunctions()`).
+  The two functions which use the agreement are written once for every path (`LightGenerator::normalSpreadFunctions()`), the resolve of the lamps included
+  ([topic 38](38-deferred-punctual-lights.md) § *A distant tree*).
 - **Their shadow is looked up without the margin below**: an imposter already casts its shadow from behind itself
   (`StandardResource::ImposterShadowMargin`). With both margins the resolved woods were 5 % brighter than the
   forward ones of the same launch at 760 m, 3 % without the second, and level with those of the program of before.
@@ -104,6 +105,5 @@ Over the woods the sun's shadow map is then half of the GPU time, and its record
 
 - ⚠️ On macOS an imposter lit by a FORWARD pass loses part of its leaves (item [`imposters-lose-leaves-in-a-forward-light-pass`](../../todo/imposters-lose-leaves-in-a-forward-light-pass.md)):
   the sun when the resolve is off, a shadowed or projected lamp, a picture without a G-buffer.
-- The lamps resolved from the G-buffer do not read the agreement of the normals yet: a lamp lights an imposter by its mean normal.
 - No demo shows a lit opaque object which refuses the shadows: that path is read in the code, never seen in a picture (`paths` and `beams` draw unlit).
 - Not measured: AMD; other sizes than 1280×720.

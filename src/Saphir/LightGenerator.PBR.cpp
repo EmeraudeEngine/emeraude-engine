@@ -272,7 +272,8 @@ namespace EmEn::Saphir
 	bool
 	LightGenerator::generatePBRVertexShader (Generator::Abstract & generator, AbstractVertexStage & vertexShader, LightType lightType, bool enableShadowMap, bool enableColorProjection) const noexcept
 	{
-		/* A line light passes its flat view matrix (4 locations), a spot its cone axis besides the distance vector. */
+		/* A line light passes its flat view matrix (4 locations), a spot its cone axis besides the distance vector; a point light and a
+		 * spot add the rotation which brings the relief of the surface to view space (3 locations). */
 		uint32_t lightBlockLocations = 1;
 
 		if ( lightType == LightType::Line )
@@ -282,6 +283,11 @@ namespace EmEn::Saphir
 		else if ( lightType == LightType::Spot )
 		{
 			lightBlockLocations = 2;
+		}
+
+		if ( !m_surfaceRelief.empty() && (lightType == LightType::Point || lightType == LightType::Spot) )
+		{
+			lightBlockLocations += 3;
 		}
 
 		Declaration::OutputBlock lightBlock{LightBlock, generator.getNextShaderVariableLocation(lightBlockLocations), ShaderVariable::Light};
@@ -329,6 +335,15 @@ namespace EmEn::Saphir
 			Code{vertexShader} << "const vec4 " << LightPositionViewSpace << " = " << viewMatrixSource << " * " << this->lightPositionWorldSpace() << ';';
 
 			Code{vertexShader, Location::Output} << LightGenerator::variable(Distance) << " = " << ShaderVariable::PositionViewSpace << ".xyz - " << LightPositionViewSpace << ".xyz;";
+
+			if ( !m_surfaceRelief.empty() )
+			{
+				vertexShader.addComment("The rotation which brings the relief of the surface to view space, per fragment.");
+
+				lightBlock.addMember(Declaration::VariableType::Matrix3, ReliefViewMatrix, GLSL::Flat);
+
+				Code{vertexShader, Location::Output} << LightGenerator::variable(ReliefViewMatrix) << " = mat3(" << viewMatrixSource << ");";
+			}
 		}
 
 		if ( lightType == LightType::Spot )
@@ -609,6 +624,48 @@ namespace EmEn::Saphir
 
 		std::string rayDirectionViewSpace;
 
+		/* Where the surface is, which is not where the geometry is when it has a relief (declareSurfaceRelief()): the lamps light
+		 * the leaf an imposter shows, metres from its card, as their resolve from the G-buffer does. */
+		auto lightDistance = std::string{LightGenerator::variable(Distance)};
+		std::string positionWorldSpace{std::string{ShaderVariable::PositionWorldSpace} + ".xyz"};
+		std::string positionLightSpace{ShaderVariable::PositionLightSpace};
+		std::string directionWorldSpace{"DirectionWorldSpace"};
+
+		if ( !m_surfaceRelief.empty() )
+		{
+			fragmentShader.addComment("The light seen from the relief of the surface.");
+
+			if ( lightType == LightType::Point || lightType == LightType::Spot )
+			{
+				lightDistance = "reliefLightDistance";
+
+				Code{fragmentShader} << "const vec3 " << lightDistance << " = " << LightGenerator::variable(Distance) << " + " << LightGenerator::variable(ReliefViewMatrix) << " * " << m_surfaceRelief << ";" << Line::End;
+			}
+
+			if ( (enableShadowMap && useCSM) || enableSmokeShadow )
+			{
+				Code{fragmentShader} << "const vec3 reliefPositionWorldSpace = " << positionWorldSpace << " + " << m_surfaceRelief << ";" << Line::End;
+
+				positionWorldSpace = "reliefPositionWorldSpace";
+			}
+
+			if ( (enableShadowMap || enableColorProjection) && !useCSM && lightType != LightType::Line )
+			{
+				if ( lightType == LightType::Point )
+				{
+					directionWorldSpace = "reliefDirectionWorldSpace";
+
+					Code{fragmentShader} << "const vec4 " << directionWorldSpace << " = DirectionWorldSpace - vec4(" << m_surfaceRelief << ", 0.0);" << Line::End;
+				}
+				else
+				{
+					positionLightSpace = "reliefPositionLightSpace";
+
+					Code{fragmentShader} << "const vec4 " << positionLightSpace << " = " << ShaderVariable::PositionLightSpace << " + " << LightUB(UniformBlock::Component::ViewProjectionMatrix) << " * vec4(" << m_surfaceRelief << ", 0.0);" << Line::End;
+				}
+			}
+		}
+
 		if ( lightType == LightType::Line )
 		{
 			if ( !generateLineLightFunctions(fragmentShader) )
@@ -622,7 +679,7 @@ namespace EmEn::Saphir
 
 			Code{fragmentShader} <<
 				"const int linePointCount = clamp(int(" << LightUB(UniformBlock::Component::PointCount) << "), 0, " << LineLightMaxPoints << ");" << Line::End <<
-				"const vec3 lineFragment = " << ShaderVariable::PositionViewSpace << ".xyz;" << Line::End <<
+				"const vec3 lineFragment = " << ShaderVariable::PositionViewSpace << ".xyz" << (m_surfaceRelief.empty() ? std::string{} : " + mat3(" + std::string{LightGenerator::variable(LineViewMatrix)} + ") * " + m_surfaceRelief) << ";" << Line::End <<
 				"vec3 linePoints[" << LineLightMaxPoints << "];" << Line::End <<
 				"for ( int index = 0; index < " << LineLightMaxPoints << "; ++index ) { linePoints[index] = (" << LightGenerator::variable(LineViewMatrix) << " * vec4(" << LightUB(UniformBlock::Component::Points) << "[index].xyz, 1.0)).xyz; }" << Line::End <<
 				"vec3 lineClosest = linePoints[0];" << Line::End <<
@@ -643,7 +700,7 @@ namespace EmEn::Saphir
 		{
 			fragmentShader.addComment("Compute the ray direction in view space.");
 
-			Code{fragmentShader} << "const vec3 " << RayDirectionViewSpace << " = normalize(" << LightGenerator::variable(Distance) << ");";
+			Code{fragmentShader} << "const vec3 " << RayDirectionViewSpace << " = normalize(" << lightDistance << ");";
 
 			rayDirectionViewSpace = RayDirectionViewSpace;
 		}
@@ -691,7 +748,7 @@ namespace EmEn::Saphir
 
 			fragmentShader.declare(falloff);
 
-			Code{fragmentShader} << LightFactor << " *= emLightFalloff(length(" << LightGenerator::variable(Distance) << "), " << lightRadiusVar << ");" << Line::End;
+			Code{fragmentShader} << LightFactor << " *= emLightFalloff(length(" << lightDistance << "), " << lightRadiusVar << ");" << Line::End;
 
 			if ( m_discardUnlitFragment )
 			{
@@ -735,33 +792,6 @@ namespace EmEn::Saphir
 		{
 			fragmentShader.addComment("Compute the shadow influence over the light factor.");
 
-			/* Where the surface is, which is not where the geometry is when it has a relief (declareSurfaceRelief()). */
-			std::string shadowPositionWorldSpace{std::string{ShaderVariable::PositionWorldSpace} + ".xyz"};
-			std::string shadowPositionLightSpace{ShaderVariable::PositionLightSpace};
-			std::string shadowDirectionWorldSpace{"DirectionWorldSpace"};
-
-			if ( !m_surfaceRelief.empty() )
-			{
-				if ( lightType == LightType::Point )
-				{
-					shadowDirectionWorldSpace = "reliefDirectionWorldSpace";
-
-					Code{fragmentShader} << "const vec4 " << shadowDirectionWorldSpace << " = DirectionWorldSpace - vec4(" << m_surfaceRelief << ", 0.0);";
-				}
-				else if ( useCSM )
-				{
-					shadowPositionWorldSpace = "reliefPositionWorldSpace";
-
-					Code{fragmentShader} << "const vec3 " << shadowPositionWorldSpace << " = " << ShaderVariable::PositionWorldSpace << ".xyz + " << m_surfaceRelief << ";";
-				}
-				else
-				{
-					shadowPositionLightSpace = "reliefPositionLightSpace";
-
-					Code{fragmentShader} << "const vec4 " << shadowPositionLightSpace << " = " << ShaderVariable::PositionLightSpace << " + " << LightUB(UniformBlock::Component::ViewProjectionMatrix) << " * vec4(" << m_surfaceRelief << ", 0.0);";
-				}
-			}
-
 			switch ( lightType )
 			{
 				case LightType::Directional :
@@ -777,7 +807,7 @@ namespace EmEn::Saphir
 
 						Code{fragmentShader} << this->generateCSMShadowMapCode(
 							Uniform::ShadowMapSampler,
-							shadowPositionWorldSpace,
+							positionWorldSpace,
 							std::string(ShaderVariable::PositionViewSpace),
 							LightUB(UniformBlock::Component::CascadeViewProjectionMatrices),
 							LightUB(UniformBlock::Component::CascadeSplitDistances),
@@ -789,11 +819,11 @@ namespace EmEn::Saphir
 					}
 					else if ( m_PCFEnabled )
 					{
-						Code{fragmentShader} << this->generate2DShadowMapPCFCode(Uniform::ShadowMapSampler, shadowPositionLightSpace, std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::Blank;
+						Code{fragmentShader} << this->generate2DShadowMapPCFCode(Uniform::ShadowMapSampler, positionLightSpace, std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::Blank;
 					}
 					else
 					{
-						Code{fragmentShader} << this->generate2DShadowMapCode(Uniform::ShadowMapSampler, shadowPositionLightSpace) << Line::Blank;
+						Code{fragmentShader} << this->generate2DShadowMapCode(Uniform::ShadowMapSampler, positionLightSpace) << Line::Blank;
 					}
 					break;
 
@@ -803,22 +833,22 @@ namespace EmEn::Saphir
 					 * nearFar.y = radius is used to convert stored depth to world-space distance. */
 					if ( m_PCFEnabled )
 					{
-						Code{fragmentShader} << this->generate3DShadowMapPCFCode(Uniform::ShadowMapSampler, shadowDirectionWorldSpace, "vec2(0.1, " + this->lightRadius() + ")", std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::End;
+						Code{fragmentShader} << this->generate3DShadowMapPCFCode(Uniform::ShadowMapSampler, directionWorldSpace, "vec2(0.1, " + this->lightRadius() + ")", std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::End;
 					}
 					else
 					{
-						Code{fragmentShader} << this->generate3DShadowMapCode(Uniform::ShadowMapSampler, shadowDirectionWorldSpace, "vec2(0.1, " + this->lightRadius() + ")") << Line::End;
+						Code{fragmentShader} << this->generate3DShadowMapCode(Uniform::ShadowMapSampler, directionWorldSpace, "vec2(0.1, " + this->lightRadius() + ")") << Line::End;
 					}
 					break;
 
 				case LightType::Spot :
 					if ( m_PCFEnabled )
 					{
-						Code{fragmentShader} << this->generate2DShadowMapPCFCode(Uniform::ShadowMapSampler, shadowPositionLightSpace, std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::End;
+						Code{fragmentShader} << this->generate2DShadowMapPCFCode(Uniform::ShadowMapSampler, positionLightSpace, std::string(ShaderVariable::PositionWorldSpace) + ".xyz") << Line::End;
 					}
 					else
 					{
-						Code{fragmentShader} << this->generate2DShadowMapCode(Uniform::ShadowMapSampler, shadowPositionLightSpace) << Line::End;
+						Code{fragmentShader} << this->generate2DShadowMapCode(Uniform::ShadowMapSampler, positionLightSpace) << Line::End;
 					}
 					break;
 
@@ -1096,7 +1126,7 @@ namespace EmEn::Saphir
 					Code{fragmentShader} <<
 						"{ const uint cpIdx = floatBitsToUint(" << LightUB(UniformBlock::Component::ColorProjectionIndex) << ");" << Line::End <<
 						"  const uint cpFrameBits = floatBitsToUint(" << LightUB(UniformBlock::Component::ColorProjectionFrameIndex) << ");" << Line::End <<
-						"  const vec3 cpDir = -DirectionWorldSpace.xyz;" << Line::End <<
+						"  const vec3 cpDir = -" << directionWorldSpace << ".xyz;" << Line::End <<
 						"  if ( cpIdx != 0xFFFFFFFFu && cpFrameBits == 0xFFFFFFFFu ) { projectionColor = texture(" << Bindless::TexturesCube << "[" << GLSL::Functions::NonUniformEXT << "(cpIdx)], cpDir).rgb; }" << Line::End <<
 						"  if ( cpIdx != 0xFFFFFFFFu && cpFrameBits != 0xFFFFFFFFu ) { projectionColor = texture(" << Bindless::TexturesCubeArray << "[" << GLSL::Functions::NonUniformEXT << "(cpIdx)], vec4(cpDir, float(cpFrameBits))).rgb; } }" << Line::End;
 				}
@@ -1105,7 +1135,7 @@ namespace EmEn::Saphir
 					Code{fragmentShader} <<
 						"{ const uint cpIdx = floatBitsToUint(" << LightUB(UniformBlock::Component::ColorProjectionIndex) << ");" << Line::End <<
 						"  if ( cpIdx != 0xFFFFFFFFu )" << Line::End <<
-						"  { const vec3 projCoords = " << ShaderVariable::PositionLightSpace << ".xyz / " << ShaderVariable::PositionLightSpace << ".w;" << Line::End <<
+						"  { const vec3 projCoords = " << positionLightSpace << ".xyz / " << positionLightSpace << ".w;" << Line::End <<
 						"	projectionColor = texture(" << Bindless::Textures2D << "[" << GLSL::Functions::NonUniformEXT << "(cpIdx)], projCoords.xy).rgb; } }" << Line::End;
 				}
 
@@ -1147,7 +1177,6 @@ namespace EmEn::Saphir
 		/* The shadow of the smoke of the explosions (LightGenerator::smokeShadowCode()). */
 		if ( enableSmokeShadow )
 		{
-			const std::string position = std::string{ShaderVariable::PositionWorldSpace} + ".xyz";
 			const auto smoke = ViewUB(UniformBlock::Component::SmokeShadow, false);
 
 			std::string toLight;
@@ -1161,7 +1190,7 @@ namespace EmEn::Saphir
 
 				case LightType::Point :
 				case LightType::Spot :
-					toLight = this->lightPositionWorldSpace() + ".xyz - " + position;
+					toLight = this->lightPositionWorldSpace() + ".xyz - " + positionWorldSpace;
 					break;
 
 				case LightType::Line :
@@ -1175,7 +1204,7 @@ namespace EmEn::Saphir
 				.preExposure = ViewUB(UniformBlock::Component::PreExposure, false),
 				.lightFactor = LightFactor,
 				.intensity = this->lightIntensity(),
-				.position = position,
+				.position = positionWorldSpace,
 				.toLight = toLight
 			});
 		}
