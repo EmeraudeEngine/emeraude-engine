@@ -335,6 +335,10 @@ Proof (Linux, RTX 3070 Ti, Release, 2026-12-28; run `2026-12-28-rtx-3070-ti-mate
 - **10 files which must be refused** (a texture without a name, a normal given as a value, a map given as a value,
   ...): all refused by the new binary with the component named, exit 0, the journal closed. Not run on the binary of
   before: several of them are the undefined behaviour described above.
+- **macOS (Apple M6) and Windows (RTX 3500 Ada, Intel)**, engine `fffd2f70`: builds 0 error 0 warning, clang-tidy
+  with the same 2 findings kept on purpose and no other, 13 launches with 0 `VUID-` and 0 `[Error]`, and the state of
+  four store materials identical to the byte on the three systems (run
+  `2026-12-28-multi-material-surface-definition-validation`). The proof files were not run there.
 
 ## The state read from the store: the proof tool of the definition lot (2026-12-28)
 

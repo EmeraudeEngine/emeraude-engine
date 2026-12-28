@@ -94,6 +94,8 @@ namespace EmEn::Graphics
 		std::string_view layout;
 		Base::StaticVector< ComponentType, 4 > roles;
 		bool sRGB{false};
+		/** @brief The alpha of the canonical texture holds a map of its own, not an opacity (TextureResource::Usage::dataAlpha). */
+		bool dataAlpha{false};
 	};
 
 	/**

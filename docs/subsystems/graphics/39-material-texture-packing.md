@@ -530,7 +530,7 @@ UVs); the **uncompressed path** rebuilt on the same chain in the same lot.
 - **`Core/Graphics/Texture/BlockCompression`** (default true, owner decision): false takes the uncompressed path on a
   BC-capable device — an A/B of the encoders, the only way to exercise the path a device without BC takes. A KTX2
   source ships its blocks: unaffected.
-- **`TextureCache` version 6**; the colour space is folded into the key of a LINEAR BC7 chain only (an sRGB BC7 keeps
+- **`TextureCache` version 6** (version 7 since 2026-12-28, § What the alpha of a texture means); the colour space is folded into the key of a LINEAR BC7 chain only (an sRGB BC7 keeps
   the version-3 key and replaces its file).
 - **Cost** (CPU, a full 4096² RGBA chain, GCC -O3, best of 5): former box 178 ms with a 256 MiB `double`
   intermediate, Kaiser 259 ms, Kaiser sRGB 317 ms, the intermediate a ring of 13 rows. The BC encoders dominate.
@@ -570,6 +570,35 @@ change 2.2–2.4 against a 1.4–1.65 noise, the BC7 / BC5 levels losing 3 % of 
   failed on C4127, base caution-points § PixelFactory): the same runs on both GPUs, 0 new VUID; the re-baked Sponza
   2.50 from the box bake (noise 1.09), slightly brighter, its cypress +2 to +3 levels (the sRGB levels filtered in
   linear light keep the highlights); the Intel driver reports ~17 % more MiB per image (its alignment), formats identical.
+
+## What the alpha of a texture means (2026-12-28)
+
+The mip chain handled the alpha of every BC7 texture, and of every uncompressed texture which is no normal map, as an
+OPACITY: the colour under its holes dilated before any filter, and the coverage of a binary mask held at every level
+(§ The mip filter). The packed Data texture keeps the HEIGHT in its alpha (§ The canonical layout): read as an
+opacity, a height map rewrote its three neighbours.
+
+- **The defect, wider than first read**: a hole is a texel at alpha 0 for a graded alpha, but a texel under the
+  alpha test's cutoff (about half) for a BINARY mask (`MipChain::dilateHoles()`, `AlphaCoverage::isBinaryMask()`), and
+  a height made of two plateaus near 0 and 255 is a binary mask. The occlusion, roughness and metalness of every such
+  texel were replaced by their neighbours' (pull-push), and the height of every mip level was rescaled to hold a
+  "coverage". No store material triggered it (`Grounds/Sand002`, the only one packed with a height, has no hole);
+  `Grounds/Grass001-height` has 269 texels at 0.
+- **The meaning is stated, never guessed** (owner, 2026-12-28): `TextureResource::Usage::dataAlpha`
+  (`Abstract::enableDataAlpha()`, the `#dataAlpha` variant of a store texture) says the alpha holds a fourth data
+  channel. `MipChain::Treatment::alpha` is then off: the four channels are filtered alike. The packer sets it on its
+  Data texture (`PackGroup::dataAlpha`, `PackPlan::dataAlpha`), which keeps its name (a packed image has one texture,
+  and its layout is in its name); the bake tool has `--data-alpha` (with `--kind data` only) and the material mode
+  sets it on the Data entry.
+- **`TextureCache` version 7** (owner, 2026-12-28: the rule of the header applied to the letter, although only those
+  textures change): every cached chain is compressed again once, every bake's fingerprint is stale. The meaning of the
+  alpha is folded into the key of a BC7 chain when it is data, so the same pixels read as an opacity are another blob.
+- **Proof** (Linux, RTX 3070 Ti, Release; run `2026-12-28-rtx-3070-ti-data-alpha-of-a-packed-texture`): a crate whose
+  material packs an occlusion checker, roughness stripes and a height of two plateaus, in `light-and-shadow-debug`,
+  against a binary of before. With a height WITHOUT a hole (128 / 200) the two binaries draw the same face (mean
+  absolute difference 0.23 of 255, the noise; 0 pixel beyond 3 levels). With a hole (0 / 255, and 1 / 255) the binary
+  of before departs from that control (1.05 and 1.10; 3736 and 4100 pixels beyond 3 levels of 65 025), the new one
+  does not (0.23 and 0.22; 0 pixel). 0 `VUID-` in the six launches. Not run: macOS, Windows, the bake tool's output.
 
 ## Reference measurement (2026-10-20, before any packing)
 

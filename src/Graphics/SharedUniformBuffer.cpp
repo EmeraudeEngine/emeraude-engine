@@ -100,6 +100,22 @@ namespace EmEn::Graphics
 
 		m_blockAlignedSize = static_cast< uint32_t >(minUBOAlignment) * Math::alignCount(m_uniformBlockSize, static_cast< uint32_t >(minUBOAlignment));
 
+		/* NOTE: A block of no byte, or one larger than a frame's region of a bank, has no seat: no bank is created and
+		 * usable() answers false, so the owner refuses the block at its creation. Without this the count of seats per
+		 * bank was 0 and every seat index a division by it (nothing reached it while the largest block was 608 bytes;
+		 * found 2026-12-28 ahead of the layered material's block). */
+		if ( m_blockAlignedSize == 0 || (maxUBOSize / m_frameCount) < m_blockAlignedSize )
+		{
+			TraceError{ClassId} <<
+				"A uniform block of " << m_uniformBlockSize << " bytes (" << m_blockAlignedSize << " aligned) has no seat in a bank of " << maxUBOSize <<
+				" bytes shared by " << m_frameCount << " frame(s) in flight: " << (maxUBOSize / m_frameCount) << " bytes per frame !";
+
+			m_maxElementCountPerUBO = 0;
+			m_frameStride = 0;
+
+			return 0;
+		}
+
 		/* ⚠️ Each bank is split into m_frameCount regions, so a frame-in-flight never writes the
 		 * bytes another one is still reading. The capacity per bank drops by the same factor; past
 		 * it the class allocates another bank on its own, so this costs elements, never correctness.
@@ -190,7 +206,8 @@ namespace EmEn::Graphics
 	bool
 	SharedUniformBuffer::growOneBank () noexcept
 	{
-		if ( m_bankCount.load(std::memory_order_relaxed) >= MaxBankCount )
+		/* NOTE: A buffer whose block has no seat never grows (computeBlockAlignment()). */
+		if ( m_maxElementCountPerUBO == 0 || m_bankCount.load(std::memory_order_relaxed) >= MaxBankCount )
 		{
 			return false;
 		}

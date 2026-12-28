@@ -159,6 +159,19 @@ namespace EmEn::Graphics::TextureResource
 		return true;
 	}
 
+	bool
+	Abstract::enableDataAlpha (bool enable) noexcept
+	{
+		if ( !this->isIdentityStillOpen("alpha meaning") )
+		{
+			return false;
+		}
+
+		m_dataAlpha = enable;
+
+		return true;
+	}
+
 	void
 	Abstract::applyFlipNormalMapY (Pixmap< uint8_t > & pixmap) const noexcept
 	{

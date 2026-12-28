@@ -222,7 +222,7 @@ namespace EmEn::Graphics
 	}
 
 	std::vector< CompressedMipLevel >
-	TextureCompressor::compress (const Pixmap< uint8_t > & source, uint32_t maxMipLevels, BlockFormat format, bool sRGB, const std::stop_token & stopToken) const noexcept
+	TextureCompressor::compress (const Pixmap< uint8_t > & source, uint32_t maxMipLevels, BlockFormat format, bool sRGB, bool dataAlpha, const std::stop_token & stopToken) const noexcept
 	{
 		if ( !source.isValid() || (source.colorCount() != 4 && source.colorCount() != 1) )
 		{
@@ -235,11 +235,12 @@ namespace EmEn::Graphics
 		result.reserve(maxMipLevels == 0 ? Vulkan::Image::getMIPLevels(source.width(), source.height()) : maxMipLevels);
 
 		/* NOTE: The format tells the kind (selectFormat()): BC5 holds a normal map, BC4 an opaque grey LINEAR map, BC7
-		 * anything else — the only one that can be colour, and the only one with an alpha to handle. */
+		 * anything else — the only one that can be colour, and the only one with an alpha to handle. What that alpha MEANS
+		 * is said by the texture's usage, never guessed: an opacity by default, a data channel when declared so. */
 		const MipChain::Treatment treatment{
 			.sRGB = sRGB && format == BlockFormat::BC7,
 			.normalMap = format == BlockFormat::BC5,
-			.alpha = format == BlockFormat::BC7
+			.alpha = format == BlockFormat::BC7 && !dataAlpha
 		};
 
 		/* NOTE: A level that fails to compress ends the chain: the levels before it are kept. A stop ends it too, but

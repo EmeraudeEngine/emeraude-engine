@@ -240,7 +240,8 @@ namespace EmEn::Graphics
 			/**
 			 * @brief Computes internal sizes of the UBO.
 			 * @param elementCount The desired element count for the whole shared uniform buffer.
-			 * @return uint32_t
+			 * @return uint32_t The number of banks to create; 0, with an error, when the block has no seat in a frame's
+			 * region of a bank (the buffer is then never usable()).
 			 */
 			[[nodiscard]]
 			uint32_t computeBlockAlignment (uint32_t elementCount) noexcept;

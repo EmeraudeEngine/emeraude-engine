@@ -64,13 +64,14 @@
  * (zstd-supercompressed).
  *
  * Usage:
- *   EmeraudeTextureBake --output <file.ktx2> --kind colour|normal|data [--flip-normal-y] [--zstd <0-22>]
+ *   EmeraudeTextureBake --output <file.ktx2> --kind colour|normal|data [--flip-normal-y] [--data-alpha] [--zstd <0-22>]
  *                       [--r <source>] [--g <source>] [--b <source>] [--a <source>]
  *   <source> = <image file>:<r|g|b|a>  (one channel of an image)  or  #<0-255>  (a constant)
  *   EmeraudeTextureBake --data-directory <dir> (--material <name> | --materials <directory>) --output <dir> [--zstd <0-22>]
  *   The material mode (graphics § 40, L3; MaterialBake.cpp): the GPUTextures entries of a material definition, or of every
  *   definition under a directory of the Materials store, written to <output>/<TextureSet>.<Purpose>.ktx2.
- * A channel not given is 255 (D4: 1.0). --kind colour is sRGB. --flip-normal-y converts a Direct3D-style normal map
+ * A channel not given is 255 (D4: 1.0). --kind colour is sRGB. --data-alpha says the alpha of a data texture holds a map of
+ * its own (a height), not an opacity: nothing is dilated under its zeros. --flip-normal-y converts a Direct3D-style normal map
  * (+Y down) to the Khronos convention. The command line is a trust boundary: every value is checked, nothing is guessed.
  * ⚠️ Windows: the arguments are read narrow (the ANSI code page) — keep the paths ASCII there.
  */
@@ -292,6 +293,13 @@ namespace
 				continue;
 			}
 
+			if ( option == "--data-alpha" )
+			{
+				parsed.dataAlpha = true;
+
+				continue;
+			}
+
 			if ( index + 1 >= arguments.size() )
 			{
 				std::cerr << "The option '" << option << "' needs a value (or is unknown).\n";
@@ -315,6 +323,13 @@ namespace
 		if ( parsed.flipNormalY && !parsed.normal )
 		{
 			std::cerr << "--flip-normal-y only applies to --kind normal.\n";
+
+			return false;
+		}
+
+		if ( parsed.dataAlpha && (parsed.colour || parsed.normal) )
+		{
+			std::cerr << "--data-alpha only applies to --kind data.\n";
 
 			return false;
 		}
@@ -425,7 +440,7 @@ namespace EmEn::TextureBake
 		 * claims one. */
 		const auto binaryAlphaMask = format == Graphics::BlockFormat::BC7 && Graphics::AlphaCoverage::isBinaryMask(packed);
 		/* NOTE: An offline tool: a stop token that never stops. */
-		const auto levels = compressor.compress(packed, 0, format, arguments.colour, std::stop_token{});
+		const auto levels = compressor.compress(packed, 0, format, arguments.colour, arguments.dataAlpha, std::stop_token{});
 
 		if ( levels.empty() )
 		{
@@ -485,7 +500,7 @@ main (int argc, char * argv[])
 
 	if ( !parseArguments(commandLine, arguments) )
 	{
-		std::cerr << "Usage: EmeraudeTextureBake --output <file.ktx2> --kind colour|normal|data [--flip-normal-y] [--zstd <0-22>] [--r|--g|--b|--a <image>:<r|g|b|a> | #<0-255>]\n"
+		std::cerr << "Usage: EmeraudeTextureBake --output <file.ktx2> --kind colour|normal|data [--flip-normal-y] [--data-alpha] [--zstd <0-22>] [--r|--g|--b|--a <image>:<r|g|b|a> | #<0-255>]\n"
 			"       EmeraudeTextureBake --data-directory <dir> (--material <name> | --materials <directory>) --output <dir> [--zstd <0-22>]\n";
 
 		return EXIT_FAILURE;

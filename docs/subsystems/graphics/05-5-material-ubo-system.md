@@ -160,6 +160,16 @@ lane RayTracing; `labyrinth` also on the Intel iGPU, ScreenSpace): 0 VUID, 0 `[E
 that demo's `light-projection=true`, the same on Linux).
 Not measured: AMD (the GPU-bound device where a frame in flight showed the older value, graphics doc 13-12 § 43).
 
+**A block must fit a frame's region of a bank (2026-12-28).** A bank is `bankSize()` bytes (64 KiB at most) split
+between the frames in flight: 21 845 bytes per frame at three. A block larger than that, or of no byte, has no seat:
+`SharedUniformBuffer::computeBlockAlignment()` traces it and creates no bank, `usable()` answers false and
+`SharedUBOManager` refuses the buffer, so the material fails at its creation. Before, the count of seats per bank was 0
+and the seat index a division by it; nothing reached it while the largest block was 608 bytes (found ahead of the
+layered material's block, a few KiB). Proof (Linux, RTX 3070 Ti, Release): a file material whose block was forced to
+32 800 bytes by a temporary probe is refused with `A uniform block of 32800 bytes (32832 aligned) has no seat in a bank
+of 65536 bytes shared by 3 frame(s) in flight: 21845 bytes per frame !`, its mesh reports the failed dependency, the
+demo runs on, exit 0, 0 `VUID-`. The binary without the guard was not run on that probe.
+
 ### Descriptor Binding (Preferred API)
 
 When creating descriptor sets, use the **explicit helper methods** that ensure correct byte offsets:

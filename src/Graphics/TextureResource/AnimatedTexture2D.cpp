@@ -48,7 +48,6 @@
 #include "Graphics/TextureCache.hpp"
 #include "Graphics/TextureCompressor.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
-#include "Logging/Severity.hpp"
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/Processor.hpp"
@@ -139,7 +138,7 @@ namespace EmEn::Graphics::TextureResource
 			}
 
 			/* NOTE: index < sourceFrames.size() == frames.size() (parallelFor()'s range). */
-			frames[index] = renderer.textureCache().getOrCompress(this->name() + "#layer" + std::to_string(index), sourceFrames[index].pixmap(), mipLevels, blockFormat, this->isSRGB(), stopToken);
+			frames[index] = renderer.textureCache().getOrCompress(this->name() + "#layer" + std::to_string(index), sourceFrames[index].pixmap(), mipLevels, blockFormat, this->isSRGB(), this->isDataAlpha(), stopToken);
 		};
 
 		if ( const auto threadPool = renderer.primaryServices().threadPool(); threadPool != nullptr )
@@ -223,7 +222,7 @@ namespace EmEn::Graphics::TextureResource
 		const MipChain::Treatment treatment{
 			.sRGB = this->isSRGB(),
 			.normalMap = this->isNormalMap(),
-			.alpha = !this->isNormalMap()
+			.alpha = !this->isNormalMap() && !this->isDataAlpha()
 		};
 
 		/* NOTE: Layer-major: the chain of frame 0, then frame 1's… (Vulkan::Image::createFromMipChain()). */

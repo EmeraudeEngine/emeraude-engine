@@ -38,7 +38,6 @@
 #include "Graphics/ImageResource.hpp"
 #include "Graphics/TextureResource/StoreTexture.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
-#include "Logging/Severity.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Container.hpp"
 #include "Resources/ResourceTrait.hpp"
@@ -67,6 +66,8 @@ namespace EmEn::Graphics
 			std::array< PackMember, 4 > members{};
 			size_t minimumMembers{0};
 			bool sRGB{false};
+			/** @brief The alpha holds a map of its own (the height), not an opacity (TextureResource::Usage::dataAlpha). */
+			bool dataAlpha{false};
 		};
 
 		/* NOTE: The normal map stays alone (owner decision D6, revised 2026-10-20 on a measurement): packed with the
@@ -74,8 +75,8 @@ namespace EmEn::Graphics
 		 * of the pixels off by more than 8); the height goes into the free A of the data texture instead (1.15, the
 		 * noise) — the same footprint. */
 		constexpr std::array< PackGroup, 2 > PackGroups{{
-			{.layout = "Albedo", .members = {{{.role = ComponentType::Albedo, .output = std::nullopt}, {.role = ComponentType::Opacity, .output = PixelFactory::Channel::Alpha}, {}, {}}}, .minimumMembers = 2, .sRGB = true},
-			{.layout = "Data", .members = {{{.role = ComponentType::AmbientOcclusion, .output = PixelFactory::Channel::Red}, {.role = ComponentType::Roughness, .output = PixelFactory::Channel::Green}, {.role = ComponentType::Metalness, .output = PixelFactory::Channel::Blue}, {.role = ComponentType::Displacement, .output = PixelFactory::Channel::Alpha}}}, .minimumMembers = 2, .sRGB = false}
+			{.layout = "Albedo", .members = {{{.role = ComponentType::Albedo, .output = std::nullopt}, {.role = ComponentType::Opacity, .output = PixelFactory::Channel::Alpha}, {}, {}}}, .minimumMembers = 2, .sRGB = true, .dataAlpha = false},
+			{.layout = "Data", .members = {{{.role = ComponentType::AmbientOcclusion, .output = PixelFactory::Channel::Red}, {.role = ComponentType::Roughness, .output = PixelFactory::Channel::Green}, {.role = ComponentType::Metalness, .output = PixelFactory::Channel::Blue}, {.role = ComponentType::Displacement, .output = PixelFactory::Channel::Alpha}}}, .minimumMembers = 2, .sRGB = false, .dataAlpha = true}
 		}};
 
 		/** @brief A source taken by a group, with the output channel it fills. */
@@ -188,7 +189,7 @@ namespace EmEn::Graphics
 
 		for ( const auto & group : PackGroups )
 		{
-			PackPlan plan{.layout = group.layout, .roles = {}, .sRGB = group.sRGB};
+			PackPlan plan{.layout = group.layout, .roles = {}, .sRGB = group.sRGB, .dataAlpha = group.dataAlpha};
 			std::string_view samplingKey;
 			bool sameUVs = true;
 
@@ -278,8 +279,9 @@ namespace EmEn::Graphics
 				return packedImage.load(recipe);
 			});
 
-			auto texture = m_textures->getOrCreateResourceSync(textureName, [image, sRGB = plan.sRGB] (TextureResource::Texture2D & packedTexture) {
-				return packedTexture.enableSRGB(sRGB) && packedTexture.load(image);
+			auto texture = m_textures->getOrCreateResourceSync(textureName, [image, sRGB = plan.sRGB, dataAlpha = plan.dataAlpha] (TextureResource::Texture2D & packedTexture) {
+				/* NOTE: The name does not carry `#dataAlpha`: a packed image has ONE texture, and its layout is in its name. */
+				return packedTexture.enableSRGB(sRGB) && packedTexture.enableDataAlpha(dataAlpha) && packedTexture.load(image);
 			});
 
 			/* NOTE: A failed creation answers the default resource: the maps then keep their own textures. */

@@ -121,12 +121,13 @@ namespace EmEn::Graphics
 			 * @param maxMipLevels Maximum number of mip levels (0 = full chain).
 			 * @param format The block format (TextureCompressor::selectFormat()).
 			 * @param sRGB Whether the texture is a colour (sRGB) one: its chain is filtered in linear light.
+			 * @param dataAlpha Whether the alpha holds data, not an opacity (TextureCompressor::compress()).
 			 * @param stopToken The stop token of the load task (TextureCompressor::compress()): a stopped compression
 			 * returns nothing and stores nothing.
 			 * @return Vector of compressed mip levels, empty on failure or on a stop.
 			 */
 			[[nodiscard]]
-			std::vector< CompressedMipLevel > getOrCompress (const std::string & resourceName, const Base::PixelFactory::Pixmap< uint8_t > & pixmap, uint32_t maxMipLevels, BlockFormat format, bool sRGB, const std::stop_token & stopToken) const noexcept;
+			std::vector< CompressedMipLevel > getOrCompress (const std::string & resourceName, const Base::PixelFactory::Pixmap< uint8_t > & pixmap, uint32_t maxMipLevels, BlockFormat format, bool sRGB, bool dataAlpha, const std::stop_token & stopToken) const noexcept;
 
 			/**
 			 * @brief Erases every cache entry from disk.
@@ -156,11 +157,14 @@ namespace EmEn::Graphics
 			 * @param pixmap A reference to the decoded RGBA8 source pixels.
 			 * @param maxMipLevels The mip levels asked of the compression.
 			 * @param format The block format.
+			 * @note The meaning of the alpha is folded in when it is DATA (version 7, 2026-12-28): the same pixels read as an
+			 * opacity make another blob.
 			 * @param sRGB Whether the texture is a colour (sRGB) one.
+			 * @param dataAlpha Whether the alpha holds data, not an opacity.
 			 * @return size_t
 			 */
 			[[nodiscard]]
-			static size_t cacheKey (const Base::PixelFactory::Pixmap< uint8_t > & pixmap, uint32_t maxMipLevels, BlockFormat format, bool sRGB) noexcept;
+			static size_t cacheKey (const Base::PixelFactory::Pixmap< uint8_t > & pixmap, uint32_t maxMipLevels, BlockFormat format, bool sRGB, bool dataAlpha) noexcept;
 
 			/**
 			 * @brief Returns the cache file path for a key.
@@ -199,8 +203,11 @@ namespace EmEn::Graphics
 			 * resamples whose tail lost the mean (a 23 % leaf mask read 0.001 at 1 × 4). Version 4 = the header
 			 * carries the block format (BC7, BC5, BC4 — D8, 2026-10-20). Version 5 = the colour under the transparent
 			 * pixels of a BC7 chain is dilated first (Processor::fillTransparentColour(), 2026-10-21). Version 6 = every
-			 * level is NVTT's Kaiser of the previous one, an sRGB colour filtered in linear light (2026-10-21). */
-			static constexpr uint32_t Version{6};
+			 * level is NVTT's Kaiser of the previous one, an sRGB colour filtered in linear light (2026-10-21). Version 7 =
+			 * an alpha declared as DATA (the height of a packed data texture) is no longer handled as an opacity: nothing
+			 * is dilated under its zeros (owner, 2026-12-28: the version is raised to the letter of the rule above,
+			 * although only those textures change). */
+			static constexpr uint32_t Version{7};
 			static constexpr auto CacheDirectoryName{"texture-cache"};
 			static constexpr auto CacheFileExtension{".bc7cache"};
 

@@ -545,6 +545,10 @@ BC5 and BC4 only: a BC7 key is the version-3 key, so the first version-4 run REW
 instead of orphaning it (one re-encode per texture, no disk growth). The same pixels as a BC7 texture and as a `#normal`
 variant are two entries. **Version 5 (2026-10-21):** the colour under the transparent texels of a BC7 chain is dilated
 first (`Processor::fillTransparentColour()`), so every alpha texture's blocks changed.
+**Version 7 (2026-12-28):** an alpha declared as DATA (`TextureResource::Usage::dataAlpha`: the height of the packed Data
+texture) is no longer an opacity — nothing dilated under its zeros, no coverage held; folded into the key of a BC7 chain
+when set. ⚠️ A binary mask's holes start under the alpha test's cutoff, not at 0: a height of two plateaus had half of
+its neighbours' occlusion and roughness rewritten (graphics § 39 § What the alpha of a texture means).
 
 ### A grey-scale image file is ONE channel since 2026-10-21 (graphics § 39, D8 step 2)
 

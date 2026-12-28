@@ -354,6 +354,7 @@ namespace
 			PlannedEntry entry;
 			entry.bake.zstdLevel = zstdLevel;
 			entry.bake.colour = plan.sRGB;
+			entry.bake.dataAlpha = plan.dataAlpha;
 			entry.bake.kindGiven = true;
 
 			size_t channel = 0;

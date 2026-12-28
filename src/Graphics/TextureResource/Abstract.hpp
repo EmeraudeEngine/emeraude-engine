@@ -335,6 +335,30 @@ namespace EmEn::Graphics::TextureResource
 			}
 
 			/**
+			 * @brief Declares that the alpha of this texture holds a fourth data channel, not an opacity (owner,
+			 * 2026-12-28): its mip chain neither dilates the colour under the alpha's zeros nor holds a coverage.
+			 * @note The height of a packed data texture lives there (graphics § 39): read as an opacity, every texel
+			 * whose height is 0 had its occlusion, roughness and metalness rewritten from its neighbours. Part of the
+			 * texture's IDENTITY, like the colour space: only the creator sets it, before load() (see enableSRGB()); a
+			 * store texture asks it through the `#dataAlpha` variant (Usage::dataAlpha).
+			 * @param enable True when the alpha is data.
+			 * @return bool False, with an error, when the loading has already started: the value is left unchanged.
+			 */
+			[[nodiscard]]
+			bool enableDataAlpha (bool enable) noexcept;
+
+			/**
+			 * @brief Returns whether the alpha of this texture is a data channel, not an opacity.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isDataAlpha () const noexcept
+			{
+				return m_dataAlpha;
+			}
+
+			/**
 			 * @brief Sets how texture coordinates outside [0, 1] resolve.
 			 * @warning Must be called BEFORE the texture is created on hardware: the sampler is
 			 * built once, from these values, and never revisited.
@@ -473,5 +497,6 @@ namespace EmEn::Graphics::TextureResource
 			std::atomic< bool > m_flipNormalMapY{false};
 			std::atomic< bool > m_normalMap{false};
 			std::atomic< bool > m_fullResolution{false};
+			std::atomic< bool > m_dataAlpha{false};
 	};
 }

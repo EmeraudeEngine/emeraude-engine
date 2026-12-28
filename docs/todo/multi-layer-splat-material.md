@@ -202,6 +202,50 @@ gérer le mouillage du sable en bordure de mer."
   masks come from a file or from code; the material works on any surface, the masks where the renderable has some; every value
   is tuned live from the console.
 
+### The layered material, first round of its design (owner, 2026-12-28)
+
+The description level is published (`Material::SurfaceDefinition`, engine `fffd2f70`, three OS). Asked whether the
+setters lot comes first: no, the layered material does not need it to read its layers. Four answers:
+
+- **"Structure générée, valeurs en bloc"**: the GLSL is generated per material — the count of layers and the terms of
+  each rule are code, without a loop or a branch nobody needs; every VALUE (the bands, the repeat, the tint) is in the
+  uniform block and tuned live. Adding a layer or a term compiles the program again. Unreal's compiled material. Not
+  kept: one interpreted program for every layered material (Unity's TerrainLit: a fixed shader of 8 layers; dynamic
+  loops in every pixel of the ground).
+- **"UV d'abord, triplanaire par couche ensuite"**: the first picture reads a layer with the mesh coordinates and a
+  repeat of its own; the format has the layer's `Projection` field from the start, and the triplanar reading (three
+  fetches, no stretch on a cliff) is a following sub-lot, for the layers which ask for it. Unity HDRP's LayeredLit has
+  a triplanar per layer, its TerrainLit none; Unreal does it by hand in the graph.
+- **"Déclarée par le matériau, 1024 par défaut"**: the file of the layered material gives ONE size for the slices
+  (512, 1024, 2048); every layer is resampled to it. About 4 MiB per layer for the three arrays with their mips at
+  1024, 16 MiB at 2048. Not kept: the largest texture found (one 4096 image would take sixteen layers to 1 GiB without
+  the file saying so); one size per array.
+- **"Bandes multipliées"**: a term is a softened band — a quantity (the slope in degrees, the altitude in metres,
+  later the height above the water, a noise, a mask), an interval and a feather at each end; the weight of a layer is
+  the PRODUCT of its terms. An "or" is two layers of the same material, which share their slices. Not kept: an
+  operator per term (the order of the terms would count).
+
+Second round, the same day, four answers:
+
+- **"Trois tableaux, hauteur en alpha des données + correctif"**: the albedo (BC7 sRGB), the normals (BC5, X and Y),
+  the data (BC7 linear: occlusion, roughness, metalness, the height in the alpha) — the layout of the standard
+  material's packed data texture, hence the same brick (`PackRecipe`). The latent defect of the alpha (below, § Read in
+  the code: the mip chain of a BC7 image treats its alpha as an opacity) is corrected IN this work: the meaning of the
+  alpha is stated by the texture's usage, not guessed from the block format. Unity HDRP's mask map. Not kept: a
+  fourth array for the height alone (BC4).
+- **"Pente + altitude, fondu par les hauteurs"**: the first picture the owner judges on `terrain` shows the four
+  layers placed by the slope and the altitude, the alpine level included, the transitions sharpened by the layers'
+  heights. No mask, no noise, no relief (neither parallax nor geometry), no ray: the ground is flatter than today's
+  until the relief chain is delivered. Not kept: the noise term in the first picture; a linear fade alone.
+- **"Opt-in 'ground=layers', défaut inchangé"**: `terrain` keeps its single material and its relief by default;
+  `ground=layers` loads the layered one. It becomes the default when it equals today's relief, on the owner's decision.
+- **"Material::LayeredResource"**: the name of the class; container identifier `MaterialLayeredResource`.
+
+The lots, in order, each proven alone: (1) the alpha's meaning by usage; (2) the guard of a block larger than a frame
+region of a shared uniform buffer; (3) a non-animated array texture built from slices; (4) `Material::LayeredResource`
+(format, layers read through `SurfaceDefinition`, the block, the generated GLSL: the rule, the stack, the height
+blend); (5) the C++ twin of the rule and its measured agreement with the picture; (6) `terrain` `ground=layers`.
+
 ### Read in the code (2026-12-28)
 
 - An eligible opaque material runs its fragment code ONCE per pixel since the sun is resolved from the G-buffer
@@ -220,9 +264,10 @@ gérer le mouillage du sable en bordure de mer."
   whose alpha is 0. With the height in the alpha of a data texture, the occlusion, the roughness and the metalness are rewritten
   where the height is 0. A LATENT defect of the packed data texture: no material of the store triggers it today (a data texture
   is packed from two maps at least; `Grounds/Sand002`, the only one packed with a height, has none at 0), but
-  `Grounds/Grass001-height` has 269 texels at 0 and every layer would carry its height there. Proposed to the owner on
-  2026-12-28, not arbitrated yet: fixed in this work, the alpha's meaning stated by the texture's usage instead of guessed from
-  the block format.
+  `Grounds/Grass001-height` has 269 texels at 0 and every layer would carry its height there. **Corrected on
+  2026-12-28** (lot 1 of the layered material): `TextureResource::Usage::dataAlpha`, `TextureCache` version 7 on the owner's
+  decision (graphics doc 39 § What the alpha of a texture means). The defect was wider: a height of two plateaus is a binary mask,
+  whose holes start under the alpha cutoff and whose mips were rescaled.
 - The ground has ONE contact material, read without a position (`Scene::groundContactProperties()`).
 - The rays read the terrain through a proxy of 4096 m around the camera, whose coordinates are the tiled ones; a record has one
   texture index per role and no transform of the coordinates.
@@ -349,7 +394,8 @@ downstream**. The precedent exists: vertex colours are already folded into a sin
 > - ⚠️ **A block larger than one frame region of a bank has no seat**: `SharedUniformBuffer::computeBlockAlignment()`
 >   computes `(bank / frames) / aligned block`, zero above about 21 KiB at three frames, and the seat index is then a
 >   modulo by zero. Nothing reaches it today (the largest block is 608 bytes); a layered block is estimated at 2 to
->   4 KiB. A guard at the creation of the buffer is owed before a larger block exists.
+>   4 KiB. A guard at the creation of the buffer is owed before a larger block exists. **Written on 2026-12-28**
+>   (lot 2 of the layered material): the buffer refuses such a block (graphics doc 05 § Per-frame regions).
 > - The program keys hold the identity of the renderable (`Renderable::Abstract::cacheIdentity()`: the geometry, the
 >   materials, the options fixed by the load) and the layer: two materials never meet under one key. `flags()` and
 >   `codegenIdentity()` tell apart what ONE material becomes after its load.

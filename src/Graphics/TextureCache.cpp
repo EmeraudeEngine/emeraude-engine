@@ -140,7 +140,7 @@ namespace EmEn::Graphics
 	}
 
 	size_t
-	TextureCache::cacheKey (const Pixmap< uint8_t > & pixmap, uint32_t maxMipLevels, BlockFormat format, bool sRGB) noexcept
+	TextureCache::cacheKey (const Pixmap< uint8_t > & pixmap, uint32_t maxMipLevels, BlockFormat format, bool sRGB, bool dataAlpha) noexcept
 	{
 		/* NOTE: Content-addressed on purpose. Anything derived from the resource NAME alone lets an
 		 * edited texture keep serving its stale blob; hashing the decoded pixels cannot. The
@@ -169,6 +169,12 @@ namespace EmEn::Graphics
 		else if ( !sRGB )
 		{
 			fold(static_cast< size_t >(0x4C494E45)); /* "LINE" */
+		}
+
+		/* NOTE: An alpha read as data is another blob than the same pixels read as an opacity. */
+		if ( dataAlpha && format == BlockFormat::BC7 )
+		{
+			fold(static_cast< size_t >(0x44415441)); /* "DATA" */
 		}
 
 		return key;
@@ -346,10 +352,10 @@ namespace EmEn::Graphics
 	}
 
 	std::vector< CompressedMipLevel >
-	TextureCache::getOrCompress (const std::string & resourceName, const Pixmap< uint8_t > & pixmap, uint32_t maxMipLevels, BlockFormat format, bool sRGB, const std::stop_token & stopToken) const noexcept
+	TextureCache::getOrCompress (const std::string & resourceName, const Pixmap< uint8_t > & pixmap, uint32_t maxMipLevels, BlockFormat format, bool sRGB, bool dataAlpha, const std::stop_token & stopToken) const noexcept
 	{
 		const auto cacheEnabled = !m_cacheDirectory.empty();
-		const auto key = cacheEnabled ? TextureCache::cacheKey(pixmap, maxMipLevels, format, sRGB) : 0;
+		const auto key = cacheEnabled ? TextureCache::cacheKey(pixmap, maxMipLevels, format, sRGB, dataAlpha) : 0;
 
 		if ( cacheEnabled )
 		{
@@ -363,7 +369,7 @@ namespace EmEn::Graphics
 			}
 		}
 
-		auto compressed = m_compressor.compress(pixmap, maxMipLevels, format, sRGB, stopToken);
+		auto compressed = m_compressor.compress(pixmap, maxMipLevels, format, sRGB, dataAlpha, stopToken);
 
 		if ( compressed.empty() || !cacheEnabled )
 		{

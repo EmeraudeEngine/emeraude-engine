@@ -65,6 +65,8 @@ namespace EmEn::TextureBake
 		uint32_t zstdLevel{18};
 		bool colour{false};
 		bool normal{false};
+		/** @brief The alpha holds a map of its own (a height), not an opacity: --data-alpha, with --kind data only. */
+		bool dataAlpha{false};
 		bool flipNormalY{false};
 		bool kindGiven{false};
 	};

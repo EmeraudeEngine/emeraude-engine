@@ -47,7 +47,6 @@
 #include "Graphics/TextureCache.hpp"
 #include "Graphics/TextureCompressor.hpp"
 #include "Graphics/TextureResource/Abstract.hpp"
-#include "Logging/Severity.hpp"
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/Processor.hpp"
@@ -300,7 +299,7 @@ namespace EmEn::Graphics::TextureResource
 		const auto blockFormat = TextureCompressor::selectFormat(pixels, this->isSRGB(), this->isNormalMap());
 		/* NOTE: The chain is compressed (and cached) from the full resolution, the skipped levels included: changing
 		 * the footprint settings re-encodes nothing, the upload starts lower. */
-		const auto compressedMips = renderer.textureCache().getOrCompress(this->name(), pixels, chainLevels, blockFormat, this->isSRGB(), stopToken);
+		const auto compressedMips = renderer.textureCache().getOrCompress(this->name(), pixels, chainLevels, blockFormat, this->isSRGB(), this->isDataAlpha(), stopToken);
 
 		/* NOTE: A stop during the compression: no fallback to the uncompressed upload (the load ends abandoned). */
 		if ( compressedMips.empty() && stopToken.stop_requested() )
@@ -377,7 +376,7 @@ namespace EmEn::Graphics::TextureResource
 		const MipChain::Treatment treatment{
 			.sRGB = this->isSRGB(),
 			.normalMap = this->isNormalMap(),
-			.alpha = !this->isNormalMap()
+			.alpha = !this->isNormalMap() && !this->isDataAlpha()
 		};
 
 		std::vector< Base::PixelFactory::Pixmap< uint8_t > > levels;

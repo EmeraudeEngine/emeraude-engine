@@ -62,6 +62,10 @@ namespace EmEn::Graphics::TextureResource
 		/** @brief True for a texture that is not a material's (a sprite, a light projection, an image shown as is): it
 		 * never skips mip levels for the GPU footprint settings (graphics § 39, D5). */
 		bool fullResolution{false};
+		/** @brief True when the alpha holds a fourth DATA channel (the height of a packed data texture), not an opacity:
+		 * the mip chain then filters it like the three others — no colour dilated under its zeros, no coverage held
+		 * (MipChain::Treatment::alpha). Linear only; a normal map has no alpha to handle. */
+		bool dataAlpha{false};
 	};
 
 	/**
@@ -140,13 +144,18 @@ namespace EmEn::Graphics::TextureResource
 			name += "#full";
 		}
 
+		if ( usage.dataAlpha )
+		{
+			name += "#dataAlpha";
+		}
+
 		return name;
 	}
 
 	/**
 	 * @brief Returns a store texture as a given usage samples it.
-	 * @note The colour space, the normal map flip, the normal map kind (D8, 2026-10-20) and the full resolution (D5,
-	 * 2026-10-21) are part of a texture's identity (owner decision 2026-10-14):
+	 * @note The colour space, the normal map flip, the normal map kind (D8, 2026-10-20), the full resolution (D5,
+	 * 2026-10-21) and the meaning of the alpha (2026-12-28) are part of a texture's identity (owner decision 2026-10-14):
 	 * each usage is a distinct resource, named by variantName(), whose properties are set by its creation function
 	 * BEFORE the loading starts, then never changed. Two materials sampling one image differently get two textures;
 	 * the BC7 cache is keyed by the pixels, so the sRGB and linear variants share one cache entry.
@@ -172,7 +181,7 @@ namespace EmEn::Graphics::TextureResource
 	getStoreTexture (Resources::Container< texture_t > & container, const std::string & storeName, const Usage & usage, bool asyncLoad = true) noexcept
 	{
 		/* NOTE: An absent name goes through getResource() too: its usual warning and the default resource. */
-		if ( (!usage.sRGB && !usage.flipNormalMapY && !usage.normalMap && !usage.fullResolution) || storeName == Resources::Default || !container.isResourceExists(storeName) )
+		if ( (!usage.sRGB && !usage.flipNormalMapY && !usage.normalMap && !usage.fullResolution && !usage.dataAlpha) || storeName == Resources::Default || !container.isResourceExists(storeName) )
 		{
 			return container.getResource(storeName, asyncLoad);
 		}
@@ -188,7 +197,7 @@ namespace EmEn::Graphics::TextureResource
 		}
 
 		return container.getOrCreateResourceSync(variantName(storeName, usage), [&filepath, &usage] (texture_t & texture) {
-			if ( !texture.enableSRGB(usage.sRGB) || !texture.enableFlipNormalMapY(usage.flipNormalMapY) || !texture.enableNormalMap(usage.normalMap) || !texture.enableFullResolution(usage.fullResolution) )
+			if ( !texture.enableSRGB(usage.sRGB) || !texture.enableFlipNormalMapY(usage.flipNormalMapY) || !texture.enableNormalMap(usage.normalMap) || !texture.enableFullResolution(usage.fullResolution) || !texture.enableDataAlpha(usage.dataAlpha) )
 			{
 				return false;
 			}
