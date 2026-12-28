@@ -282,7 +282,7 @@ keeps it. The other light types still mask the attachment.
 ### What is no polygon and moves: the clouds, the light shafts, the sprites which add their light (2026-12-28)
 
 **The report (owner, 2026-12-27)**: the resolve smears a lot on everything which is not a polygon; with it off, no smear is left. Each kind of
-content had its own cause and got its own remedy (owner decision: "solution 3", one remedy per culprit). His own proposal, no temporal
+content had its own cause and got its own remedy (owner decision: "solution 3", one remedy per culprit). The owner's own proposal, no temporal
 anti-aliasing outside the polygons, is right in its principle, but as an all-or-nothing cut it shows the jitter of the whole picture
 where it is cut. What the references do: Unreal's *Responsive AA* on a translucent material, FSR 2's reactive mask, HDRP's motion vectors of transparent objects.
 
@@ -294,6 +294,10 @@ settled picture is what the history kept of the past. Run `2026-12-28-rtx-3070-t
 | `forest`, the camera slides at 10 m/s, the sky (the clouds) | 12.9 % | 0.6 % |
 | `forest`, the camera turns, the sky (the shafts) | 13.0 % | 0.0 % |
 | `game-logic`, still camera, a fire of sprites | 38.9 % | 4.5 % |
+
+The same day on the published change: Apple M6 (MoltenVK) 0.4 % for the clouds and 6.3 % for the fire, RTX 3500 Ada (Windows) 0.6 % and 3.3 % — the box of the
+flame is not the same on each machine —, 0 `VUID-` (runs `2026-12-28-apple-m6-smear-of-what-is-no-polygon`, `2026-12-28-rtx-3500-ada-smear-of-what-is-no-polygon`).
+The shafts behind a fog or under water and a sprite explosion were not run there; nothing was run on AMD.
 
 **The media have a motion.** A cloud writes neither depth nor velocity: its history was read with the motion of the sky behind it. The march
 knows where it stands (§ 13, `mediaStandingTexture()`); that point is projected into the previous picture (`emPreviousUV()`, § 41).
