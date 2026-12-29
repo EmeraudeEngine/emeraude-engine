@@ -323,7 +323,7 @@ working tree on `develop@0cd0cfc6`.
   `Layered/<name>/Albedo` BC7 sRGB, `/Normal` BC5, `/Data` BC7, 4 layers × 1024², 11 levels, 5.34 MiB each.
 - **On a terrain** (the testbed's `terrain` demo with `ground=layers`, five layers, sun frozen at noon, no forest):
   0 `VUID-`, 0 `[Error]`, exit 0; five poses looked at: sand along the shore and under the water, grass on the
-  gentle ground, earth on the slopes, rock on the cliffs and above 780 m. The same demo with its default ground:
+  gentle ground, earth on the slopes, rock on the cliffs and above 780 m. The same demo with its single-material ground (`ground=mud`, its default until 2026-12-29):
   0 `VUID-`, 0 `[Error]`, the picture of before.
 - **The refusals**, each loaded by name through the resource manager, each traced with its reason, the material
   failed (15 of 15): not an object, no `Layers`, an empty `Layers`, 17 layers, a `SliceSize` of 1000, a `BlendDepth`
@@ -343,7 +343,7 @@ working tree on `develop@0cd0cfc6`.
   (16 layers, 8 terms each, 8 fields, a variation, two scales) loads and draws on a crate; a material written in
   GLSL which asks for `ViewSize` reads 1280 × 720 in the picture and casts its cutout shadow; the terrain with the
   demo's new file: 0 `VUID-`, 0 `[Error]`, five poses looked at (the borders leave the level lines, earth patches
-  in the grass, no repetition visible at 600 m, the ground at 2 m unchanged); the default ground unchanged
+  in the grass, no repetition visible at 600 m, the ground at 2 m unchanged); the single-material ground (`ground=mud`) unchanged
   (0.06 to 0.15 / 255 against the previous binary).
 - **The rules moved to `LayerRules`, then asked in C++** (the same day, the working tree after `83b13e6c`; run
   `2026-12-29-rtx-3070-ti-layered-material-rules-in-cpp`):
@@ -359,7 +359,7 @@ working tree on `develop@0cd0cfc6`.
     bounce shows as red at 12 to 25 / 255; above 25 / 255, 11 in 3627). The control (the picture mirrored) agrees at
     55 to 78 %;
   - the terrain's forest with `ground=layers`: 0 `VUID-`, 0 `[Error]`, 678 199 trees, 520 660 nodes left bare by
-    the ground; with the default ground 682 602 trees and 0 node left bare by the ground;
+    the ground; with `ground=mud` 682 602 trees and 0 node left bare by the ground;
   - after the corrections of the gate (signatures, a refused rule which leaves no noise): the answers of the C++
     side are the same point by point, the two series of refusals and the forest give the same reasons and the same
     counts, and `tools/mcp-conformance.py` passes 2405 checks with the new command (0 failed).
@@ -369,7 +369,7 @@ working tree on `develop@0cd0cfc6`.
 
 ## Cost
 
-Measured on the terrain demo, `ground=layers` (five layers of 1024²) against its default ground (one standard
+Measured on the terrain demo, `ground=layers` (five layers of 1024²) against `ground=mud` (one standard
 material, three 1024² textures), no forest, sun frozen, ray-traced lane, WITHOUT the validation layer, 1280 × 720,
 three launches of each side alternated, three windows of 8 s per pose. The machine ran a desktop with a browser and
 two chat applications (GPU at 1 to 16 % before the runs, no build, no other instance).
@@ -471,7 +471,7 @@ What closes the gaps is in the item `multi-layer-splat-material`: a brush and fi
 - **`LayerRules` in C++ verified on macOS (Apple M6) and on Windows (RTX 3500 Ada)** at `b2469f5d` (2026-12-29, the
   two run files named at the top): the same forest to the tree on the three OS (678 199 trees in 18 173 cells,
   woodland threshold 0.405808, 520 660 nodes left bare by the ground; 682 602 / 13 046 / 0.485292 / 0 with the
-  default ground), the same eight answers of `getLayeredMaterialLayersAt()` to five printed digits, 0 validation
+  ground `ground=mud`), the same eight answers of `getLayeredMaterialLayersAt()` to five printed digits, 0 validation
   error. Not run there: the Intel device on Windows, a Debug run, the costs. The painted masks: verified on macOS
   and on Windows (NVIDIA and Intel) at `efdda897` (doc 64 § Known gaps).
 - Not run: AMD; a device without block compression; the forward lane without bindless textures; a cutout written

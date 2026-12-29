@@ -41,7 +41,7 @@ reads `i.masks` (a `vec4`, each from 0 to 1) in its surface function.
   `FlowAccumulation`), and the application turns the drained area of each point into a mask which paints a layer
   of dry stream beds. The engine has no part in it but `setChannel()`: one more mask, no new binding, no cost of
   its own (run on the testbed's terrain, 2049 points a side stretched over the 4097 of the masks: 0 validation
-  message on Linux).
+  message on Linux and on macOS).
 - Never written again once given to a terrain (`std::shared_ptr< const HeightfieldMasks >`): changing a mask is
   giving other masks. A brush which edits in place is a later lot (§ Known gaps).
 - Memory: `(cells + 1)² × 4` bytes and a third more for the pyramid — 85.4 MiB for 4096 cells (a 16 km terrain at
@@ -112,7 +112,7 @@ green one by the mask 2), with an image of 4 097² pixels whose rectangles are k
   the earlier lots): 347 of the 348 shader binaries keep the name they had with the binary of `b2469f5d`, a name
   which hashes the source; the one which differs is the unit which checks a material written in GLSL, not a
   program drawn. The picture: 20 pixels above 8 / 255. On the terrain the surface block has a new member, so
-  every program of a terrain has a new text; the pictures of the unpainted stack and of the default ground,
+  every program of a terrain has a new text; the pictures of the unpainted stack and of the single-material ground (`ground=mud`),
   against the binaries of before: 0 pixel of the ground above 8 / 255 at four poses (largest difference 5). The
   fifth pose differs in the animated sea and the clouds, as much as two launches of one ground do.
 - **Memory**: "mask clipmap uploaded (5120 KiB, 20 copies)" in the journal: 5.0 MiB of video memory. A terrain
