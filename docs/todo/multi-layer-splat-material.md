@@ -400,8 +400,11 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    or a stochastic tiling if the far tile's own repetition shows; a variation per layer; the physics and the sounds
    asking `LayerRules` for the layer under a contact (today the ground layer's physical material everywhere);
 8. the painted masks are verified on macOS and on Windows at `efdda897` (the same numbers as Linux, two run
-   files: doc 64 § Known gaps); the drainage is verified on Linux and on macOS (the same numbers to the unit on arm64, the testbed's run
-   files), not on Windows yet.
+   files: doc 64 § Known gaps); the drainage is verified on Linux, macOS and Windows (the same numbers to the unit, the testbed's run
+   files). ⚠️ Its first picture had a defect (thin beds as rows of dots): a mask meant as a line was written as a
+   share, which the paint reads as a threshold on the heights. Fixed in the testbed the same day (the beds are
+   traced by the foundation's `Algorithms::StreamCourses` and drawn whole, their size in their width); the peers'
+   check of the fix is the testbed's item `terrain-drainage-beds-dotted`.
 
 ## What remains
 

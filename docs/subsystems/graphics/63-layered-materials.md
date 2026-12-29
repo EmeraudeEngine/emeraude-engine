@@ -222,6 +222,9 @@ A layer names the mask which paints it. The generated `surface()` then works in 
    with a `Mask` and NO `Rule` lies nowhere in this round (a layer without both lies everywhere, as before);
 2. **the paint**: every painted layer, in the order of the stack, covers the WHOLE of round 1 by its mask, with the
    same `emCover()` (the mask is the threshold, the border follows the heights of the textures).
+   ⚠️ So a mask between 0 and 1 is a BORDER, never "a little of the layer": a thin shape written with a share
+   (a stream bed at 0.3) comes out perforated, as dots where the layer's relief stands above the ground's. A line
+   is written whole, its width in its geometry (met by the testbed's drainage on 2026-12-29, three OS).
 
 - Where a mask is 1 its layer shows alone, whatever the rules drew, the rock of a cliff included; where it is 0
   nothing changes. In between, the heights decide: a painted border is never a straight fade.
