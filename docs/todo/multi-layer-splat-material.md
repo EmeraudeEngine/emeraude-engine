@@ -213,7 +213,7 @@ setters lot comes first: no, the layered material does not need it to read its l
   kept: one interpreted program for every layered material (Unity's TerrainLit: a fixed shader of 8 layers; dynamic
   loops in every pixel of the ground).
 - **"UV d'abord, triplanaire par couche ensuite"**: the first picture reads a layer with the mesh coordinates and a
-  repeat of its own; the format has the layer's `Projection` field from the start, and the triplanar reading (three
+  repeat of its own; the layer's `Projection` key was to be in the format from the start (it came with the triplanar lot itself, 2026-12-29), and the triplanar reading (three
   fetches, no stretch on a cliff) is a following sub-lot, for the layers which ask for it. Unity HDRP's LayeredLit has
   a triplanar per layer, its TerrainLit none; Unreal does it by hand in the graph.
 - **"Déclarée par le matériau, 1024 par défaut"**: the file of the layered material gives ONE size for the slices
@@ -389,7 +389,11 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    masks are given whole); a console command which answers what the ground is at a point (height, normal, masks,
    layers), which would also run the masks' side of `LayerRules::weights()` and `masksAt()`, compiled and not run
    today; finer masks on a large terrain (1 m on 16 km needs a sparse store: doc 64 § Unreal Engine 5 and Unity);
-2. triplanar per layer (the cliffs stretch the UV of the surface; the noise stretches down them too);
+2. what is left of the triplanar per layer, delivered and proven on Linux on 2026-12-29 (doc 63 § The
+   triplanar layers; owner: "Triplanaire, projections nulles sautées", "Repère tangent donné au matériau",
+   "`TileMetres` et `FarTileMetres`", "Textures seulement, bruit ensuite"): its cost on a quiet machine;
+   the owner's eye on the plane offset (0.45); the other OS; then the rule NOISE on a wall (it still stretches
+   down the cliffs: a noise of the position in three dimensions, the owner's "bruit ensuite");
 3. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
 4. the wetness modifier after the blend (the wet sand at the shore);
 5. the relief chain (parallax, displacement) from the blended height;
@@ -403,8 +407,9 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    files: doc 64 § Known gaps); the drainage is verified on Linux, macOS and Windows (the same numbers to the unit, the testbed's run
    files). ⚠️ Its first picture had a defect (thin beds as rows of dots): a mask meant as a line was written as a
    share, which the paint reads as a threshold on the heights. Fixed in the testbed the same day (the beds are
-   traced by the foundation's `Algorithms::StreamCourses` and drawn whole, their size in their width); the peers'
-   check of the fix is the testbed's item `terrain-drainage-beds-dotted`.
+   traced by the foundation's `Algorithms::StreamCourses` and drawn whole, their size in their width). The peers
+   then found one bed cut in two where the shared water spreads: the class now follows every course down to an
+   outlet. Verified on the three OS the same day (the testbed's run files); its item there is closed.
 
 ## What remains
 

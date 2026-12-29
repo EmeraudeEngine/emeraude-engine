@@ -66,6 +66,7 @@ reach its variants, **below** Unreal's material instances.
 | `ViewSize` | `i.viewSize`, the size in pixels of the view being drawn (2026-12-29): the picture's, or the shadow map's in a cutout's shadow pass. `surface()` only. With `dFdx` / `dFdy` it turns a size in the coordinates into a share of the view |
 | `SurfaceMasks` | `i.masks`, the four painted masks of the surface under the material, each from 0 to 1 (2026-12-29; [topic 64](64-heightfield-masks.md)): what a terrain was painted with. Zeros on a mesh, on an ocean, on a terrain without masks, and in a shadow pass. `surface()` only. Compiled with the layered material, **not run from a material written in GLSL** |
 | `TangentSpace` | `s.normal` counts |
+| `TangentFrame` | `i.tangentFrame`, a `mat3` whose columns are the tangent, the bitangent and the normal of the geometry in the world, each of length 1 (2026-12-29): `transpose(i.tangentFrame) * n` brings a normal computed in the world (a triplanar projection) to the tangent space `s.normal` is written in. The geometry must give a tangent space. `surface()` only. ⚠️ Where a mesh mirrors its texture the frame is left-handed (`cross(N, T) = −B`): never assume a hand. Used by the layered material ([topic 63](63-layered-materials.md) § The triplanar layers); run from a material written in GLSL, opaque and as a cutout (`docs/rundb/2026-12-29-rtx-3070-ti-layered-material-triplanar.md`) |
 
 - An input that is not required does not exist: the GLSL is refused. A geometry without a required attribute is refused, and the
   message names it.

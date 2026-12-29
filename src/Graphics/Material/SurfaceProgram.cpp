@@ -67,7 +67,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			{Requirement::Time, "float time; /* In seconds, from 0 to 3600: it stands still during a pause. */"},
 			{Requirement::PerceptualQualityFactor, "float perceptualQualityFactor; /* One for the image: 1 at rest, down to 0 while the picture turns fast. */"},
 			{Requirement::ViewSize, "vec2 viewSize; /* Of the view being drawn, in pixels. */"},
-			{Requirement::SurfaceMasks, "vec4 masks; /* What the surface under the material paints here, from 0 to 1; zeros where it gives none. */"}
+			{Requirement::SurfaceMasks, "vec4 masks; /* What the surface under the material paints here, from 0 to 1; zeros where it gives none. */"},
+			{Requirement::TangentFrame, "mat3 tangentFrame; /* Columns: the tangent, the bitangent and the normal of the geometry, in the world, of length 1. */"}
 		};
 
 		for ( const auto & [requirement, member] : inputs )
@@ -112,7 +113,7 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			return false;
 		}
 
-		if ( description.needs(Requirement::TangentSpace) && !geometry->surfaceProvidesTangentSpace() )
+		if ( ( description.needs(Requirement::TangentSpace) || description.needs(Requirement::TangentFrame) ) && !geometry->surfaceProvidesTangentSpace() )
 		{
 			return refuse("tangent space");
 		}
@@ -144,7 +145,10 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			return false;
 		}
 
-		if ( isHighQuality && description.needs(Requirement::TangentSpace) && !vertexShader.requestSynthesizeInstruction(ShaderVariable::WorldTBNMatrix) )
+		/* NOTE: The lighting reads the frame in high quality only; a surface which asks for it reads it at every quality. */
+		const auto frameNeeded = description.needs(Requirement::TangentFrame) || ( isHighQuality && description.needs(Requirement::TangentSpace) );
+
+		if ( frameNeeded && !vertexShader.requestSynthesizeInstruction(ShaderVariable::WorldTBNMatrix) )
 		{
 			return false;
 		}
@@ -165,7 +169,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			{Requirement::UV1, ShaderVariable::Secondary2DTextureCoordinates},
 			{Requirement::VertexColor, ShaderVariable::PrimaryVertexColor},
 			{Requirement::WorldPosition, ShaderVariable::PositionWorldSpace},
-			{Requirement::WorldNormal, ShaderVariable::NormalWorldSpace}
+			{Requirement::WorldNormal, ShaderVariable::NormalWorldSpace},
+			{Requirement::TangentFrame, ShaderVariable::WorldTBNMatrix}
 		};
 
 		for ( const auto & [requirement, variable] : variables )
@@ -204,6 +209,13 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		if ( description.needs(Requirement::WorldNormal) )
 		{
 			Code{fragmentShader, Location::Top} << "emInput.worldNormal = normalize(" << ShaderVariable::NormalWorldSpace << ");";
+		}
+
+		if ( description.needs(Requirement::TangentFrame) )
+		{
+			/* NOTE: An interpolated frame has no column of length 1 any more. */
+			Code{fragmentShader, Location::Top} <<
+				"emInput.tangentFrame = mat3(normalize(" << ShaderVariable::WorldTBNMatrix << "[0]), normalize(" << ShaderVariable::WorldTBNMatrix << "[1]), normalize(" << ShaderVariable::WorldTBNMatrix << "[2]));";
 		}
 
 		if ( description.needs(Requirement::VertexColor) )

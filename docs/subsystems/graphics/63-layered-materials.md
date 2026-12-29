@@ -10,7 +10,8 @@
 > `docs/rundb/2026-12-29-multi-layered-material-noise-validation-on-windows.md`; the rules asked in C++ on the other
 > devices: `docs/rundb/2026-12-29-apple-m6-layered-material-rules-in-cpp-validation.md`,
 > `docs/rundb/2026-12-29-rtx-3500-ada-layered-material-rules-in-cpp-validation.md`; the painted masks:
-> `docs/rundb/2026-12-29-rtx-3070-ti-heightfield-masks.md`.
+> `docs/rundb/2026-12-29-rtx-3070-ti-heightfield-masks.md`; the triplanar layers:
+> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-triplanar.md`.
 
 ## What it is
 
@@ -53,7 +54,9 @@ the same question in C++ for a point (§ The rules asked in C++).
 					"Noise": { "Amplitude": 5, "Scale": 45, "Seed": 1 } },
 				{ "Type": "Altitude", "Min": 204, "Max": 620, "FeatherMin": 3, "FeatherMax": 160 },
 				{ "Type": "Noise", "Scale": 70, "Seed": 7, "Min": 0, "Max": 0.62, "FeatherMax": 0.08 }
-			] }
+			] },
+		{ "Material": "Rocks/Rocks020", "Projection": "Triplanar", "TileMetres": 16, "FarTileMetres": 80,
+			"Rule": [ { "Type": "Slope", "Min": 38, "Max": 90, "FeatherMin": 8 } ] }
 	]
 }
 ```
@@ -65,6 +68,9 @@ the same question in C++ for a point (§ The rules asked in C++).
 | `BlendDepth` | the share of the height range over which two layers mix at a border: small is a sharp contour which follows the relief of the textures, large a soft fade | 0.01 to 1 | 0.2 |
 | `Material` (layer) | the name of a STANDARD material of the store | a file with neither `Source`, `Parent` nor `Layers` | mandatory |
 | `Repeat` (layer) | multiplies the texture coordinates of the surface for this layer (then by the UVW scale the layer's material gives its textures) | above 0, up to 4096 | 1 |
+| `Projection` (layer) | where the layer reads its textures: at the coordinates of the surface, or on the three planes of the world (§ The triplanar layers) | `"UV"` or `"Triplanar"` | `"UV"` |
+| `TileMetres` (a triplanar layer) | the size of one tile of the layer, in metres of the world. It replaces `Repeat`, which a triplanar layer may not give | 0.01 to 100000 | mandatory for a triplanar layer |
+| `FarTileMetres` (a triplanar layer) | the size of the tile of its far scale, in metres. It replaces `FarRepeat` | above its `TileMetres`, up to 100000 | none: one scale |
 | `Rule` (layer) | where the layer lies: the PRODUCT of its terms | an array of 0 to 8 terms (`MaxTerms`); none = everywhere | none |
 | `Mask` (layer) | the mask of the surface which PAINTS the layer (§ The painted masks) | 0 to 3 (`LayerRules::MaskCount`); a mask paints one layer | none: the layer is not painted |
 | `Type` (term) | what the band is measured on | `Slope` (degrees from the horizontal, world normal of the geometry), `Altitude` (world Y, metres) or `Noise` (a noise of the material, 0 to 1) | mandatory |
@@ -114,7 +120,7 @@ So every layer is uniform for the shader: three fetches, whatever its material h
 NOT take is traced once per layer at the load ("does not take from its material: …"): emission, opacity, reflection,
 refraction, clear coat, subsurface, sheen, anisotropy, transmission, iridescence, a texture which is not a 2D
 texture (a cubemap, an animated one), a second scale of the coordinates (the first textured component gives the
-layer's; a slice has one). The parallax relief of the material is not drawn; its height only decides the borders.
+layer's; a slice has one), and for a triplanar layer any scale of the coordinates (its tile is given in metres). The parallax relief of the material is not drawn; its height only decides the borders.
 
 ## The three array textures
 
@@ -144,9 +150,10 @@ array of `vec4` (`emLayered[]`, std140), written once at the load:
 | 0 | `(BlendDepth, layer count, FarTileSize, 2 × FarTileSize)` |
 | then, per noise | `(1 / Scale, Octaves, Seed, 0)` |
 | then, with a `Variation` | `(Amplitude, 0, 0, 0)` |
-| then, per layer | `(scale.x, scale.y, normal scale, far scale over the near one)` followed, per term, by `(Min, Max, FeatherMin, FeatherMax)` and, for a term moved by a noise, by `(Amplitude, 0, 0, 0)` |
+| then, with a triplanar layer | `(plane offset, 0, 0, 0)`: `LayeredResource::TriplanarPlaneOffset`, 0.45 |
+| then, per layer | `(scale.x, scale.y, normal scale, far scale over the near one)` (the scales of a triplanar layer are per metre: `1 / TileMetres`) followed, per term, by `(Min, Max, FeatherMin, FeatherMax)` and, for a term moved by a noise, by `(Amplitude, 0, 0, 0)` |
 
-At most 2 + 8 + 16 × (1 + 2 × 8) = 282 words, 4512 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
+At most 3 + 8 + 16 × (1 + 2 × 8) = 283 words, 4528 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
 values live in the block, the STRUCTURE (how many layers, which terms) in the generated text: a number will change
 live without a compilation. `codegenIdentity()` is the hash of the generated text, which holds no name (a name of
 the store never enters a shader source); `getSharedUniformBufferIdentifier()` holds the word count.
@@ -167,8 +174,9 @@ block the name the GLSL reads it by):
   `s.normal` (tangent space, Z rebuilt), `s.ambientOcclusion`, `s.roughness`, `s.metalness`.
 
 The needs declared to `SurfaceProgram` are `UV`, `TangentSpace`, `WorldPosition` and `WorldNormal`: the geometry
-must give texture coordinates and a tangent space (a heightfield does). A material with a `FarRepeat` also asks
-for `ViewSize`.
+must give texture coordinates and a tangent space (a heightfield does). A material with a `FarRepeat` (or a
+`FarTileMetres`) also asks for `ViewSize`, one with a painted layer for `SurfaceMasks`, one with a triplanar layer
+for `TangentFrame`.
 
 ### The noise (owner, 2026-12-29: "Les deux", the moved band and the `Noise` term)
 
@@ -188,6 +196,51 @@ Written only when the material holds a noise (`LayerRules::noiseFunctionsGLSL()`
 - Unreal Engine 5: a noise node or a noise texture added to the height or to the layer weight in the landscape
   material graph, by hand. Unity HDRP: nothing built in (a custom shader graph). The rule tools of large terrains
   (Ghost Recon Wildlands, Horizon Zero Dawn: GDC 2017 talks) displace their slope and altitude tests the same way.
+
+### The triplanar layers (owner, 2026-12-29: "Triplanaire, projections nulles sautées")
+
+A layer whose `Projection` is `"Triplanar"` is read at the WORLD position, on the planes the surface faces, instead
+of the coordinates of the surface: a cliff of a heightfield, whose coordinates are laid flat on the ground, no
+longer stretches its rock down the face. The choice is per layer: the grass and the sand of a ground stay on the
+coordinates (one read), the rock pays for its three planes only where it shows. The functions are written into the
+program only when a layer asks for them (`TriplanarFunctions`, `LayeredResource.cpp`).
+
+- **The weights** (`emPlaneWeights(normal, offset)`): `max(|n| − offset, 0)`, brought to a sum of 1. A plane the
+  surface faces by less than the offset weighs EXACTLY 0 and is not read (owner: "projections nulles sautées"): a
+  level ground and a straight wall read one plane, a slope two, a corner three. The offset is 0.45
+  (`TriplanarPlaneOffset`, under `1 / √3` so that one plane always weighs: a `static_assert` holds it): the two
+  planes of a slope mix between 27° and 63° from an axis. It is in the block for a live tuning, the command is not
+  written.
+- **A plane is a frame in the world**, T where u grows, B where v DECREASES (a normal map has +Y up in the image and
+  v goes down it), N the side faced, with `cross(N, T) = B` as on a mesh (`docs/coordinate-system.md` § Tangent
+  space and normal maps). With `side` = −1 or 1 per axis (the sign of the normal):
+
+  | Plane | T | B | N |
+  |---|---|---|---|
+  | facing X | (0, 0, −side.x) | (0, 1, 0) | (side.x, 0, 0) |
+  | facing Y | (side.y, 0, 0) | (0, 0, −1) | (0, side.y, 0) |
+  | facing Z | (side.z, 0, 0) | (0, 1, 0) | (0, 0, side.z) |
+
+  On a wall the image stands upright (B is the world's up); on the two sides of a plane it is not mirrored (T
+  turns with the side). `emReadPlane()` reads at `(dot(p, T), −dot(p, B))` with the derivatives of the position
+  projected the same way; nothing else knows an axis.
+- **The normal** (`emBendOnPlane()`, `emReadPlanesNormal()`): on each plane the normal of the GEOMETRY, seen in
+  the frame of the plane, takes the X and Y of the texel and keeps its own lean (the "whiteout" blend: B. Golus,
+  "Normal Mapping for a Triplanar Shader", 2017, bgolus.medium.com); the planes are summed by their weights in the
+  world, and the result comes back to the tangent space of the geometry through `transpose(i.tangentFrame)`
+  (owner: "Repère tangent donné au matériau"), since `Surface.normal` is written there. So the relief follows the
+  surface, not the plane, and a triplanar layer mixes with a layer read on the coordinates like any other.
+- **`TangentFrame`** is a requirement of `SurfaceProgram` (`Requirement::TangentFrame`, `i.tangentFrame`: the
+  tangent, the bitangent and the normal of the geometry in the world, each of length 1), open to a material written
+  in GLSL too (doc 46). The geometry must give a tangent space, or the program is refused by name.
+- **The scales are in metres** (owner: "`TileMetres` et `FarTileMetres`"): a coordinate of a surface has no size, a
+  position has. A triplanar layer which gives `Repeat` or `FarRepeat`, and a layer on the coordinates which gives
+  `TileMetres` or `FarTileMetres`, are refused. The scale its material gives to its textures is NOT applied (traced
+  once at the load when it is not 1): the file of the layered material states the size.
+- **The far scale** is chosen as for the other layers, the narrow side of the pixel being measured in metres
+  (`emLateralMetres`, from the derivatives of the position) instead of in the coordinates.
+- **The rule noise is not triplanar** (owner: "Textures seulement, bruit ensuite"): it is still read on the world's
+  X and Z and stretches down a wall. Only the three textures of the layer are projected.
 
 ### The far scale and the variation (owner, 2026-12-29: "Deux échelles + variation large")
 
@@ -366,6 +419,30 @@ working tree on `develop@0cd0cfc6`.
   - after the corrections of the gate (signatures, a refused rule which leaves no noise): the answers of the C++
     side are the same point by point, the two series of refusals and the forest give the same reasons and the same
     counts, and `tools/mcp-conformance.py` passes 2405 checks with the new command (0 failed).
+- **The triplanar layers** (2026-12-29, the engine's working tree on `develop@e2924a94`, run
+  `2026-12-29-rtx-3070-ti-layered-material-triplanar`):
+  - the conventions, on a box of 3 m whose texture coordinates were written to EQUAL the three projections (tiles
+    of 2 m), added by the console to `light-and-shadow-debug`: the same one-layer material read on the coordinates
+    and read triplanar give the same picture, with a rock and with a brick wall (a picture which shows a mirror or
+    a quarter turn at once). Four poses, three captures each, exposure pinned: 0 to 164 pixels of 921 600 differ by
+    more than 8 / 255 between the two readings, where two captures of ONE reading differ on 12 to 1063 (the
+    scene's own noise); the one place above it (761 pixels against 437, the brick, one pose) is a walking figure
+    of the scene. The faces towards +X, +Y, +Z and −X were seen lit, so their normals agree with the tangent
+    space path; −Y and −Z were seen in ambient light only;
+  - the refusals: 13 files, each refused with its own message (a `Projection` which is neither word or not a
+    string; no `TileMetres`, one too small, too large, not a number; `Repeat` or `FarRepeat` on a triplanar
+    layer; a `FarTileMetres` under, equal to or far above the tile; `TileMetres` or `FarTileMetres` on a layer of
+    the coordinates), and two accepted (`"Projection": "UV"` written out; a triplanar layer with two scales);
+    0 `VUID-`;
+  - a material written in GLSL which requires `TangentFrame`, opaque and as a cutout: both compile and draw,
+    0 `VUID-`; its columns are of length 1 and `transpose(frame) * i.worldNormal` is (0, 0, 1) on every pixel. On
+    the box the frame is right-handed on every face read; on a store crate it is LEFT-handed where the asset
+    mirrors its texture (§ Traps);
+  - on the testbed's `terrain`, its two rock layers made triplanar (16 m and 80 m, the sizes they had on the
+    coordinates): 0 `VUID-`, 0 `[Error]`; on faces of 58° the grain of the rock no longer runs down the slope
+    (pictures for the eye, not measured); the forest is the same to the tree (678 121 trees in 19 874 cells, 698 732
+    nodes left bare by the ground): the rules asked in C++ read no texture;
+  - NOT run: the cost; −Y and −Z of the box in direct light; a moving object; macOS, Windows, AMD.
 - Not run: a scene definition with a `Layered` ground; a layer whose images are larger or smaller than the slice
   beyond 2048² → 1024² and 512² → 1024² (the store's sizes for the four materials used); AMD. A layer with a colour
   and no albedo texture is what the agreement's sphere is made of.
@@ -436,12 +513,12 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
 | Placement | painted weights; slope / altitude / noise written in the material graph | painted splat maps; a rule needs a custom shader or a tool | a rule in the file (slope, altitude, noise), corrected by four painted masks of the terrain (doc 64): a rule without a graph, **but four painted layers at 4 m, no brush: below both for painting** |
 | Repetition | distance blend and macro variation by graph nodes | a baked base map far away; a stochastic sampling node in Shader Graph | a far scale per layer chosen in the picture, a variation for the stack: equal to UE5's recipe, without its nodes |
 | Border | height blend (`LB_HeightBlend`) | HDRP height-based blend | height blend, `BlendDepth` |
-| Projection | triplanar by graph nodes | HDRP triplanar per layer | the UV of the surface only: **steep faces stretch, below both** |
+| Projection | triplanar by graph nodes (the world-aligned texture and normal functions, wired by hand per layer) | HDRP LayeredLit: a triplanar mapping per layer; its TerrainLit none | per layer, by a key of the file; a plane which weighs 0 is not read; sizes in metres: equal for the textures (whether theirs skip a plane was not verified), **the rule noise still stretches down a wall, and the cost is not measured yet** |
 | Rays (reflections, global illumination) | the full material | the full material (HDRP) | a grey dielectric: **below both** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
 
-What closes the gaps is in the item `multi-layer-splat-material`: a brush and finer masks, triplanar per layer, the relief chain, the rays, the wetness modifier.
+What closes the gaps is in the item `multi-layer-splat-material`: a brush and finer masks, the relief chain, the rays, the wetness modifier.
 
 ## Known gaps
 
@@ -452,7 +529,14 @@ What closes the gaps is in the item `multi-layer-splat-material`: a brush and fi
 - **No live tuning**: the numbers are in the block for it, the console command is not written (to be proposed).
 - **No reload of the file**: the arrays are found by name once created; a changed file needs a new launch.
 - **The noise is read on the world's X and Z**: it stretches down a vertical face, and it does not move with an
-  object (written for a terrain).
+  object (written for a terrain). A triplanar layer does not change it: only its textures are projected.
+- **A triplanar layer is read at the world position**: on an object which moves, its picture stays in the world
+  and slides over the object. Written for a terrain and for what does not move; a projection in the object's own
+  space is not written.
+- **The cost of a triplanar layer is not measured** (two or three reads of each of its three slices where two
+  planes or three weigh, and the mixing of the normals): owed on a quiet machine before it is called cheap.
+- **The offset of the planes (0.45) and the tile sizes of the testbed's rock are first values**, not yet judged by
+  the owner on the screen.
 - **A material written twice in a stack has its slices twice on the GPU** (the rock of the cliffs and of the
   summits): the layers have no slice index of their own.
 - **`getTextureMemory()` lists no owner for the three arrays**: its material part walks the standard materials only
@@ -492,6 +576,15 @@ What closes the gaps is in the item `multi-layer-splat-material`: a brush and fi
   the same order of operations, and the agreement is measured (the sphere of the proof), never assumed.
 - The terrain's `getNormalAt()` is an interpolated normal, NOT of unit length (base `VertexFactory::Grid`):
   `LayerRules::weights()` normalizes what it is given.
+- **A triplanar layer reads `dFdx` / `dFdy` of the world position once, outside every branch**, like the
+  coordinates: its planes are read inside branches (`planes.x > 0.0`), where a derivative is undefined.
+- **The tangent frame of a geometry is not always right-handed**: where a mesh mirrors its texture,
+  `cross(N, T) = −B` (seen on the top of a store crate, 2026-12-29). `emReadPlanesNormal()` only uses the frame's
+  transpose as its inverse, which holds for both hands; it would not for a frame whose tangent and bitangent are
+  far from a right angle (a strongly sheared texture: not met, not tested).
+- **The three frames of the planes are written twice** (`emReadPlanes()` for the albedo and the data,
+  `emReadPlanesNormal()` for the normal): a change of one without the other shows as a relief lit from the wrong
+  side on one plane only. The box of the proof (coordinates equal to the projections) is the detector.
 - A feather of 0 is a division by a floor (`max(feather, 1e-6)`), a hard edge: never a division by zero.
 - `SliceSources` (the images of one layer at the slice size) keeps pointers into a vector reserved once: it refuses
   a seventh entry instead of growing.

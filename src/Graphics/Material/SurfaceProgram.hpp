@@ -111,7 +111,15 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		 * to 1: 'i.masks'. Zeros on a geometry which gives none (a mesh, an ocean, a terrain loaded without masks) and
 		 * in a shadow map.
 		 */
-		SurfaceMasks = 1U << 10U
+		SurfaceMasks = 1U << 10U,
+		/**
+		 * @brief The tangent frame of the geometry at the pixel, in the world: 'i.tangentFrame', a mat3 whose columns are
+		 * the tangent, the bitangent and the normal, each of length 1 (on a heightfield, the frame rebuilt per pixel).
+		 * 'i.tangentFrame * v' takes a tangent-space vector to the world, 'transpose(i.tangentFrame) * v' a world vector
+		 * to the tangent space 'Surface.normal' is written in: what a normal computed in the world needs (a triplanar
+		 * projection). The geometry must give a tangent space. Owner decision, 2026-12-29.
+		 */
+		TangentFrame = 1U << 11U
 	};
 
 	/**

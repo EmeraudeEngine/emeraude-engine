@@ -485,7 +485,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		constexpr std::array< std::pair< std::string_view, Requirement >, 11 > Requirements{{
+		constexpr std::array< std::pair< std::string_view, Requirement >, 12 > Requirements{{
 			{"UV", Requirement::UV},
 			{"UV1", Requirement::UV1},
 			{"TangentSpace", Requirement::TangentSpace},
@@ -496,7 +496,8 @@ namespace EmEn::Graphics::Material
 			{"Time", Requirement::Time},
 			{"PerceptualQualityFactor", Requirement::PerceptualQualityFactor},
 			{"ViewSize", Requirement::ViewSize},
-			{"SurfaceMasks", Requirement::SurfaceMasks}
+			{"SurfaceMasks", Requirement::SurfaceMasks},
+			{"TangentFrame", Requirement::TangentFrame}
 		}};
 
 		/* NOTE: Through a span: the iterator of an array is a pointer or a class, depending on the standard library. */
@@ -509,7 +510,7 @@ namespace EmEn::Graphics::Material
 
 			if ( requirementIt == known.end() )
 			{
-				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time, PerceptualQualityFactor, ViewSize or SurfaceMasks !";
+				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time, PerceptualQualityFactor, ViewSize, SurfaceMasks or TangentFrame !";
 
 				return false;
 			}

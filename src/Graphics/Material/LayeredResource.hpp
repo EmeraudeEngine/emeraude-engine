@@ -35,6 +35,7 @@
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -122,6 +123,14 @@ namespace EmEn::Graphics::Material
 	 * Measured in the picture, so the size of the view and the zoom count.
 	 * @note Owner decisions of 2026-12-29 for both. Unreal Engine 5: the distance blend and the macro variation of a
 	 * Landscape material, both wired by hand, the first on the distance to the camera.
+	 * @note "Projection": "Triplanar" reads a layer at the position in the WORLD instead of the coordinates of the
+	 * surface, on the three planes of the axes weighted by the normal of the geometry: a steep face is not stretched.
+	 * Such a layer gives its scale in metres, "TileMetres" (mandatory) and "FarTileMetres", instead of "Repeat" and
+	 * "FarRepeat"; the scale its material gives its textures is not taken. A plane which weighs nothing is not read:
+	 * level ground costs one read, as a layer read at the coordinates. The picture does not follow an object which
+	 * moves (written for a terrain). Owner decisions of 2026-12-29 ("Triplanaire, projections nulles sautées",
+	 * "TileMetres et FarTileMetres"). Unity HDRP: the triplanar mapping of a LayeredLit layer; Unreal Engine 5: the
+	 * WorldAligned material functions, wired by hand.
 	 * @note Every layer is brought to the same form, whatever its material declares: three 2D array textures of one
 	 * size ("SliceSize": 512, 1024 or 2048), one slice per layer — the albedo (sRGB), the normal, and a data slice
 	 * (occlusion R, roughness G, metalness B, height A). A component the material gives as a value, or does not give,
@@ -160,6 +169,21 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKVariation{"Variation"};
 			static constexpr auto JKFarRepeat{"FarRepeat"};
 			static constexpr auto JKFarTileSize{"FarTileSize"};
+			static constexpr auto JKProjection{"Projection"};
+			static constexpr auto JKTileMetres{"TileMetres"};
+			static constexpr auto JKFarTileMetres{"FarTileMetres"};
+
+			/* The values of the key "Projection". */
+			static constexpr std::string_view ProjectionUV{"UV"};
+			static constexpr std::string_view ProjectionTriplanar{"Triplanar"};
+
+			/**
+			 * @brief What is taken off the three components of the normal before they weigh the planes of a triplanar
+			 * layer: a plane the surface faces by less is not read. Level ground and a wall read one plane, a slope
+			 * between 27 and 63 degrees two.
+			 * @note Under 1 / sqrt(3), the largest component of the normal which is the least: a plane always weighs.
+			 */
+			static constexpr float TriplanarPlaneOffset{0.45F};
 
 			/** @brief The most layers one material can stack (owner, 2026-12-27). */
 			static constexpr size_t MaxLayers{LayerRules::MaxLayers};
@@ -424,6 +448,8 @@ namespace EmEn::Graphics::Material
 				uint8_t albedoRed{255};
 				uint8_t albedoGreen{255};
 				uint8_t albedoBlue{255};
+				/* Read at the position in the world, on three planes; 'scale' is then per metre. */
+				bool triplanar{false};
 			};
 
 			/**
@@ -435,7 +461,7 @@ namespace EmEn::Graphics::Material
 			bool parse (const Json::Value & data) noexcept;
 
 			/**
-			 * @brief Reads one layer: its material, its repeat and its rule.
+			 * @brief Reads one layer: its material, its projection, its scales and its rule.
 			 * @param index The rank of the layer, 0 being the ground.
 			 * @param node The JSON object of the layer.
 			 * @return bool False, traced, when the layer is refused.

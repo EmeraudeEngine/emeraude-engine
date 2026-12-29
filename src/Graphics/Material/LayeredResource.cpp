@@ -82,7 +82,12 @@ namespace EmEn::Graphics::Material
 		constexpr uint8_t NeutralHeight{128};
 
 		/* The block must hold every layer with a full rule, and fit one frame's region of a shared buffer. */
-		constexpr size_t MaxWords{2 + LayerRules::MaxFields + (LayerRules::MaxLayers * (1 + (2 * LayerRules::MaxTerms)))};
+		constexpr size_t MaxWords{3 + LayerRules::MaxFields + (LayerRules::MaxLayers * (1 + (2 * LayerRules::MaxTerms)))};
+		static_assert(LayeredResource::TriplanarPlaneOffset > 0.0F && LayeredResource::TriplanarPlaneOffset < 0.57F, "A plane must always weigh: the offset stays under 1 / sqrt(3).");
+
+		/* The bounds of a tile given in metres. */
+		constexpr float SmallestTile{0.01F};
+		constexpr float LargestTile{100000.0F};
 		static_assert(MaxWords * 4 * sizeof(float) <= 16384, "The block of a layered material must stay far below a frame's region of a shared uniform buffer.");
 
 		/* What the generated surface() calls to read a layer, after the functions of LayerRules. */
@@ -110,6 +115,157 @@ namespace EmEn::Graphics::Material
 			"\t" "return 1.0 - smoothstep(blend.x, blend.y, 1.0 / max(tilesPerView, 1.0e-6));" "\n"
 			"}" "\n\n"
 		};
+
+		/* What the generated surface() calls to read a triplanar layer; written when a layer asks for it.
+		 * A plane is given by its frame in the world: T where u grows, B where v DECREASES (a normal map has +Y up in the
+		 * image, and v goes down it), N the side the surface faces, with cross(N, T) = B as on a mesh of the engine
+		 * (docs/coordinate-system.md § Tangent space and normal maps). Nothing below knows an axis: the three planes are
+		 * three frames, written in emReadPlanes() and emReadPlanesNormal(), 'side' being -1 or 1 per axis:
+		 *   - facing X: T = (0, 0, -side.x), B = (0, 1, 0), N = (side.x, 0, 0);
+		 *   - facing Y: T = (side.y, 0, 0), B = (0, 0, -1), N = (0, side.y, 0): on level ground, the coordinates and
+		 *     the frame of a heightfield, so that a layer reads the same texel by either projection;
+		 *   - facing Z: T = (side.z, 0, 0), B = (0, 1, 0), N = (0, 0, side.z).
+		 * On a wall the image stands upright (B is the world's up), and on both sides of a plane the picture is not
+		 * mirrored. The normals are joined by the "whiteout" blend (B. Golus, "Normal Mapping for a Triplanar Shader",
+		 * 2017): on each plane the normal of the geometry, seen in the frame of the plane, is bent by the texel, so the
+		 * relief follows the surface and not the plane. */
+		constexpr std::string_view TriplanarFunctions{
+			"/* The weights of the three planes of the world for a surface of this normal: their sum is 1, and a plane" "\n"
+			" * the surface faces by less than 'offset' weighs exactly 0. */" "\n"
+			"vec3 emPlaneWeights (vec3 normal, float offset)" "\n"
+			"{" "\n"
+			"\t" "const vec3 weights = max(abs(normal) - offset, 0.0);" "\n\n"
+			"\t" "return weights / max(weights.x + weights.y + weights.z, 1.0e-6);" "\n"
+			"}" "\n\n"
+			"/* Reads one slice on one plane, at the position p (its derivatives px, py): u grows along 'tangent', v" "\n"
+			" * decreases along 'bitangent'. word: as emRead(), its repeats being per metre. */" "\n"
+			"vec4 emReadPlane (sampler2DArray map, vec3 p, vec3 px, vec3 py, vec3 tangent, vec3 bitangent, float slice, vec4 word, float farShare)" "\n"
+			"{" "\n"
+			"\t" "return emRead(map, vec2(dot(p, tangent), -dot(p, bitangent)), vec2(dot(px, tangent), -dot(px, bitangent)), vec2(dot(py, tangent), -dot(py, bitangent)), slice, word, farShare);" "\n"
+			"}" "\n\n"
+			"/* Reads one slice of a triplanar layer on the planes which weigh. side: -1 or 1 per axis, the side of the" "\n"
+			" * plane the surface faces. */" "\n"
+			"vec4 emReadPlanes (sampler2DArray map, vec3 p, vec3 px, vec3 py, vec3 side, vec3 planes, float slice, vec4 word, float farShare)" "\n"
+			"{" "\n"
+			"\t" "vec4 texel = vec4(0.0);" "\n\n"
+			"\t" "if ( planes.x > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "texel += planes.x * emReadPlane(map, p, px, py, vec3(0.0, 0.0, -side.x), vec3(0.0, 1.0, 0.0), slice, word, farShare);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.y > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "texel += planes.y * emReadPlane(map, p, px, py, vec3(side.y, 0.0, 0.0), vec3(0.0, 0.0, -1.0), slice, word, farShare);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.z > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "texel += planes.z * emReadPlane(map, p, px, py, vec3(side.z, 0.0, 0.0), vec3(0.0, 1.0, 0.0), slice, word, farShare);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return texel;" "\n"
+			"}" "\n\n"
+			"/* Reads the normal map on one plane and bends the normal of the geometry by it: seen in the frame of the" "\n"
+			" * plane, the normal takes the X and Y of the texel and keeps its own lean. Returns it in the world, not" "\n"
+			" * normalized. facing: the N of the plane. */" "\n"
+			"vec3 emBendOnPlane (sampler2DArray map, vec3 p, vec3 px, vec3 py, vec3 tangent, vec3 bitangent, vec3 facing, float slice, vec4 word, float farShare, vec3 normal)" "\n"
+			"{" "\n"
+			"\t" "const vec2 bump = (emReadPlane(map, p, px, py, tangent, bitangent, slice, word, farShare).rg * 2.0 - 1.0) * word.z;" "\n"
+			"\t" "const vec2 lean = bump + vec2(dot(normal, tangent), dot(normal, bitangent));" "\n"
+			"\t" "const float along = sqrt(max(1.0 - dot(bump, bump), 0.0)) * dot(normal, facing);" "\n\n"
+			"\t" "return lean.x * tangent + lean.y * bitangent + along * facing;" "\n"
+			"}" "\n\n"
+			"/* Reads the normal of a triplanar layer and gives its X and Y in the tangent space of the geometry." "\n"
+			" * normal: of the geometry, in the world. frame: its tangent frame in the world (i.tangentFrame). */" "\n"
+			"vec2 emReadPlanesNormal (sampler2DArray map, vec3 p, vec3 px, vec3 py, vec3 side, vec3 planes, float slice, vec4 word, float farShare, vec3 normal, mat3 frame)" "\n"
+			"{" "\n"
+			"\t" "/* Never null: a sum which cancels out leaves the normal of the geometry. */" "\n"
+			"\t" "vec3 world = normal * 1.0e-6;" "\n\n"
+			"\t" "if ( planes.x > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "world += planes.x * emBendOnPlane(map, p, px, py, vec3(0.0, 0.0, -side.x), vec3(0.0, 1.0, 0.0), vec3(side.x, 0.0, 0.0), slice, word, farShare, normal);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.y > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "world += planes.y * emBendOnPlane(map, p, px, py, vec3(side.y, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.0, side.y, 0.0), slice, word, farShare, normal);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.z > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "world += planes.z * emBendOnPlane(map, p, px, py, vec3(side.z, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, side.z), slice, word, farShare, normal);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return (transpose(frame) * normalize(world)).xy;" "\n"
+			"}" "\n\n"
+		};
+
+		/** @brief Reads the scales of a layer read at the coordinates of the surface. Returns what is refused, or nullptr. */
+		[[nodiscard]]
+		const char *
+		readRepeats (const Json::Value & node, Math::Vector< 2, float > & scale, float & farRatio) noexcept
+		{
+			if ( node.isMember(LayeredResource::JKTileMetres) || node.isMember(LayeredResource::JKFarTileMetres) )
+			{
+				return "'TileMetres' and 'FarTileMetres' are the scales of a layer whose 'Projection' is \"Triplanar\"";
+			}
+
+			if ( node.isMember(LayeredResource::JKRepeat) )
+			{
+				const auto repeat = FastJSON::getValue< float >(node, LayeredResource::JKRepeat);
+
+				if ( !repeat.has_value() || *repeat <= 0.0F || *repeat > 4096.0F )
+				{
+					return "its 'Repeat' is a number above 0, up to 4096";
+				}
+
+				scale = {*repeat, *repeat};
+			}
+
+			if ( node.isMember(LayeredResource::JKFarRepeat) )
+			{
+				/* NOTE: Read before the scale of the material's own textures is folded in: the ratio does not depend on it. */
+				const auto farRepeat = FastJSON::getValue< float >(node, LayeredResource::JKFarRepeat);
+				const auto repeat = scale.x();
+
+				if ( !farRepeat.has_value() || *farRepeat <= 0.0F || *farRepeat >= repeat )
+				{
+					return "its 'FarRepeat' is a number above 0 and under its 'Repeat'";
+				}
+
+				farRatio = *farRepeat / repeat;
+			}
+
+			return nullptr;
+		}
+
+		/** @brief Reads the scales of a triplanar layer, given in metres. Returns what is refused, or nullptr. */
+		[[nodiscard]]
+		const char *
+		readTiles (const Json::Value & node, Math::Vector< 2, float > & scale, float & farRatio) noexcept
+		{
+			if ( node.isMember(LayeredResource::JKRepeat) || node.isMember(LayeredResource::JKFarRepeat) )
+			{
+				return "a triplanar layer gives its scales in metres ('TileMetres', 'FarTileMetres'), not 'Repeat' or 'FarRepeat'";
+			}
+
+			const auto tile = FastJSON::getValue< float >(node, LayeredResource::JKTileMetres);
+
+			if ( !tile.has_value() || *tile < SmallestTile || *tile > LargestTile )
+			{
+				return "a triplanar layer gives 'TileMetres', the size of its tile in metres, from 0.01 to 100000";
+			}
+
+			scale = {1.0F / *tile, 1.0F / *tile};
+
+			if ( node.isMember(LayeredResource::JKFarTileMetres) )
+			{
+				const auto farTile = FastJSON::getValue< float >(node, LayeredResource::JKFarTileMetres);
+
+				if ( !farTile.has_value() || *farTile <= *tile || *farTile > LargestTile )
+				{
+					return "its 'FarTileMetres' is a number above its 'TileMetres', up to 100000";
+				}
+
+				farRatio = *tile / *farTile;
+			}
+
+			return nullptr;
+		}
 
 		/** @brief Returns a value from 0 to 1 as a byte, rounded. A value which is not a number gives 0. */
 		[[nodiscard]]
@@ -345,6 +501,8 @@ namespace EmEn::Graphics::Material
 			bool twoScales{false};
 			/* The mask is the one which paints the layer: it covers the whole stack. */
 			bool painted{false};
+			/* The layer is read on the three planes of the world. */
+			bool triplanar{false};
 		};
 
 		/** @brief Returns the expression of the share of its far scale a layer shows, the layer's word being 'word'. */
@@ -358,8 +516,38 @@ namespace EmEn::Graphics::Material
 			}
 
 			const std::string name{word};
+			/* The narrow side of a pixel: in the coordinates of the surface, or in metres. */
+			const char * const lateral = text.triplanar ? "emLateralMetres" : "emLateral";
 
-			return "emFarWeight(emLateral * max(" + name + ".x, " + name + ".y) * emViewHeight, emLayered[0].zw)";
+			return std::string{"emFarWeight("} + lateral + " * max(" + name + ".x, " + name + ".y) * emViewHeight, emLayered[0].zw)";
+		}
+
+		/** @brief Returns the expression which reads one slice of a layer, its word and its far share being named. */
+		[[nodiscard]]
+		std::string
+		sliceGLSL (const LayerText & text, const char * map, const char * word, const char * farShare) noexcept
+		{
+			const auto slice = std::to_string(text.index) + ".0, " + word + ", " + farShare;
+
+			if ( text.triplanar )
+			{
+				return std::string{"emReadPlanes("} + map + ", i.worldPosition, emPX, emPY, emSide, emPlanes, " + slice + ")";
+			}
+
+			return std::string{"emRead("} + map + ", i.uv, emDX, emDY, " + slice + ")";
+		}
+
+		/** @brief Returns the expression of the X and Y of a layer's normal, in the tangent space of the geometry. */
+		[[nodiscard]]
+		std::string
+		normalGLSL (const LayerText & text, const char * word, const char * farShare) noexcept
+		{
+			if ( text.triplanar )
+			{
+				return "emReadPlanesNormal(emLayeredNormal, i.worldPosition, emPX, emPY, emSide, emPlanes, " + std::to_string(text.index) + ".0, " + word + ", " + farShare + ", i.worldNormal, i.tangentFrame)";
+			}
+
+			return "(" + sliceGLSL(text, "emLayeredNormal", word, farShare) + ".rg * 2.0 - 1.0) * " + word + ".z";
 		}
 
 		/** @brief Returns the GLSL which reads the ground, layer 0. */
@@ -371,9 +559,9 @@ namespace EmEn::Graphics::Material
 				"\t" "/* Layer 0, the ground. */" "\n"
 				"\t" "const vec4 emGround = " + text.word + ";" "\n"
 				"\t" "const float emGroundFar = " + farShareGLSL(text, "emGround") + ";" "\n"
-				"\t" "vec4 emAlbedo = emRead(emLayeredAlbedo, i.uv, emDX, emDY, 0.0, emGround, emGroundFar);" "\n"
-				"\t" "vec4 emData = emRead(emLayeredData, i.uv, emDX, emDY, 0.0, emGround, emGroundFar);" "\n"
-				"\t" "vec2 emNormal = (emRead(emLayeredNormal, i.uv, emDX, emDY, 0.0, emGround, emGroundFar).rg * 2.0 - 1.0) * emGround.z;" "\n";
+				"\t" "vec4 emAlbedo = " + sliceGLSL(text, "emLayeredAlbedo", "emGround", "emGroundFar") + ";" "\n"
+				"\t" "vec4 emData = " + sliceGLSL(text, "emLayeredData", "emGround", "emGroundFar") + ";" "\n"
+				"\t" "vec2 emNormal = " + normalGLSL(text, "emGround", "emGroundFar") + ";" "\n";
 		}
 
 		/** @brief Returns the GLSL which lays one layer over what lies under it. */
@@ -382,8 +570,8 @@ namespace EmEn::Graphics::Material
 		coverGLSL (const LayerText & text) noexcept
 		{
 			const auto rank = std::to_string(text.index);
-			const auto read = [&rank] (const char * map) {
-				return std::string{"emRead("} + map + ", i.uv, emDX, emDY, " + rank + ".0, emWord, emWordFar)";
+			const auto read = [&text] (const char * map) {
+				return sliceGLSL(text, map, "emWord", "emWordFar");
 			};
 
 			return
@@ -400,7 +588,7 @@ namespace EmEn::Graphics::Material
 				"\t\t\t" "if ( emShare > 0.0 )" "\n"
 				"\t\t\t" "{" "\n"
 				"\t\t\t\t" "emAlbedo = mix(emAlbedo, " + read("emLayeredAlbedo") + ", emShare);" "\n"
-				"\t\t\t\t" "emNormal = mix(emNormal, (" + read("emLayeredNormal") + ".rg * 2.0 - 1.0) * emWord.z, emShare);" "\n"
+				"\t\t\t\t" "emNormal = mix(emNormal, " + normalGLSL(text, "emWord", "emWordFar") + ", emShare);" "\n"
 				"\t\t\t\t" "emData = mix(emData, emLayerData, emShare);" "\n"
 				"\t\t\t" "}" "\n"
 				"\t\t" "}" "\n"
@@ -870,30 +1058,21 @@ namespace EmEn::Graphics::Material
 		auto & layer = m_layers.emplace_back();
 		layer.materialName = *materialName;
 
-		if ( node.isMember(JKRepeat) )
+		if ( node.isMember(JKProjection) )
 		{
-			const auto repeat = FastJSON::getValue< float >(node, JKRepeat);
+			const auto projection = FastJSON::getValue< std::string >(node, JKProjection);
 
-			if ( !repeat.has_value() || *repeat <= 0.0F || *repeat > 4096.0F )
+			if ( !projection.has_value() || ( *projection != ProjectionUV && *projection != ProjectionTriplanar ) )
 			{
-				return refuse("its 'Repeat' is a number above 0, up to 4096");
+				return refuse(R"(its 'Projection' is "UV" or "Triplanar")");
 			}
 
-			layer.scale = {*repeat, *repeat};
+			layer.triplanar = *projection == ProjectionTriplanar;
 		}
 
-		if ( node.isMember(JKFarRepeat) )
+		if ( const auto * const refused = layer.triplanar ? readTiles(node, layer.scale, layer.farRatio) : readRepeats(node, layer.scale, layer.farRatio); refused != nullptr )
 		{
-			/* NOTE: Read before the scale of the material's own textures is folded in: the ratio does not depend on it. */
-			const auto farRepeat = FastJSON::getValue< float >(node, JKFarRepeat);
-			const auto repeat = layer.scale.x();
-
-			if ( !farRepeat.has_value() || *farRepeat <= 0.0F || *farRepeat >= repeat )
-			{
-				return refuse("its 'FarRepeat' is a number above 0 and under its 'Repeat'");
-			}
-
-			layer.farRatio = *farRepeat / repeat;
+			return refuse(refused);
 		}
 
 		if ( !this->takeDefinition(index, definition, layer) )
@@ -1060,9 +1239,14 @@ namespace EmEn::Graphics::Material
 			layer.height.channel = definition.component(ComponentType::Displacement).texture.sourceChannel;
 		}
 
-		if ( intake.textureScale.has_value() )
+		if ( intake.textureScale.has_value() && !layer.triplanar )
 		{
 			layer.scale = {layer.scale.x() * intake.textureScale->x(), layer.scale.y() * intake.textureScale->y()};
+		}
+		else if ( intake.textureScale.has_value() && ( intake.textureScale->x() != 1.0F || intake.textureScale->y() != 1.0F ) )
+		{
+			/* A triplanar layer states the size of its tile in metres: what its material does to coordinates has no say. */
+			intake.ignore("the scale of its coordinates (a triplanar layer gives 'TileMetres')");
 		}
 
 		for ( const auto type : {ComponentType::AutoIllumination, ComponentType::Opacity, ComponentType::Reflection, ComponentType::Refraction, ComponentType::ClearCoat, ComponentType::Subsurface, ComponentType::Sheen, ComponentType::Anisotropy, ComponentType::Transmission, ComponentType::Iridescence} )
@@ -1085,10 +1269,13 @@ namespace EmEn::Graphics::Material
 	LayeredResource::finalize () noexcept
 	{
 		BlockWords words{"emLayered"};
-		words.values().reserve(4 * (2 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms)))));
+		words.values().reserve(4 * (3 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms)))));
 
 		const bool twoScales = std::ranges::any_of(m_layers, [] (const Layer & layer) {
 			return layer.farRatio > 0.0F;
+		});
+		const bool triplanar = std::ranges::any_of(m_layers, [] (const Layer & layer) {
+			return layer.triplanar;
 		});
 
 		static_cast< void >(words.push({m_rules.blendDepth(), static_cast< float >(m_layers.size()), m_farTileSize, m_farTileSize * 2.0F}));
@@ -1096,6 +1283,12 @@ namespace EmEn::Graphics::Material
 		/* The functions: where a layer lies (LayerRules), how it is read (this class), the noises (LayerRules). */
 		std::string code{LayerRules::blendFunctionsGLSL()};
 		code += ReadFunctions;
+
+		if ( triplanar )
+		{
+			code += TriplanarFunctions;
+		}
+
 		code += m_rules.noiseFunctionsGLSL();
 		code +=
 			"void surface (in SurfaceInput i, inout Surface s)" "\n"
@@ -1118,6 +1311,23 @@ namespace EmEn::Graphics::Material
 
 		const auto variation = m_variationField != LayerRules::NoField ? words.push({m_variationAmplitude, 0.0F, 0.0F, 0.0F}) : std::string{};
 
+		if ( triplanar )
+		{
+			const auto offset = words.push({TriplanarPlaneOffset, 0.0F, 0.0F, 0.0F});
+
+			code +=
+				"\t" "/* The triplanar layers: the position and its derivatives, the side of each plane the surface faces, their weights. */" "\n"
+				"\t" "const vec3 emPX = dFdx(i.worldPosition);" "\n"
+				"\t" "const vec3 emPY = dFdy(i.worldPosition);" "\n"
+				"\t" "const vec3 emSide = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(i.worldNormal, vec3(0.0)));" "\n"
+				"\t" "const vec3 emPlanes = emPlaneWeights(i.worldNormal, " + offset + ".x);" "\n";
+
+			if ( twoScales )
+			{
+				code += "\t" "const float emLateralMetres = max(min(length(emPX), length(emPY)), 1.0e-12);" "\n";
+			}
+		}
+
 		code += '\n';
 
 		/* The layers a mask paints, laid once the rules have laid theirs. */
@@ -1130,6 +1340,7 @@ namespace EmEn::Graphics::Material
 			LayerText text;
 			text.index = index;
 			text.twoScales = layer.farRatio > 0.0F;
+			text.triplanar = layer.triplanar;
 			text.word = words.push({layer.scale.x(), layer.scale.y(), layer.normalScale, layer.farRatio});
 
 			if ( index == 0 )
@@ -1185,6 +1396,11 @@ namespace EmEn::Graphics::Material
 		if ( m_rules.isPainted() )
 		{
 			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SurfaceMasks);
+		}
+
+		if ( triplanar )
+		{
+			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::TangentFrame);
 		}
 
 		{
