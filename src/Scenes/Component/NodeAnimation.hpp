@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -42,9 +43,10 @@
 /* Local inclusions for usages. */
 #include "Animations/PlaybackWrap.hpp"
 #include "Hash/FNV1a.hpp"
-#include "Math/CartesianFrame.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Sphere.hpp"
+#include "Math/Vector.hpp"
 
 /* Forward declarations. */
 namespace EmEn
@@ -56,6 +58,7 @@ namespace EmEn
 
 	namespace Scenes
 	{
+		class AbstractEntity;
 		class Node;
 	}
 }
@@ -290,16 +293,6 @@ namespace EmEn::Scenes::Component
 			 * @param timeSeconds The time to evaluate at.
 			 */
 			void evaluateAtTime (float timeSeconds) noexcept;
-
-			/**
-			 * @brief Wraps time according to the current playback mode and clip duration.
-			 * @note May stop the playback for PlaybackWrap::Once when time exceeds the duration.
-			 * @param time The raw time.
-			 * @param duration The clip duration.
-			 * @return float
-			 */
-			[[nodiscard]]
-			float wrapTime (float time, float duration) noexcept;
 
 			std::unordered_map< std::string, std::shared_ptr< Animations::AnimationClipResource > > m_clips;
 			std::unordered_map< int32_t, Target > m_targets;

@@ -37,11 +37,11 @@
 #include <vector>
 
 /* Local inclusions for usages. */
+#include "Animation/ClipCrossFader.hpp"
+#include "Animation/JointPose.hpp"
 #include "Animation/Skin.hpp"
 #include "Math/Matrix.hpp"
-#include "Math/Quaternion.hpp"
 #include "Math/Space3D/AACuboid.hpp"
-#include "Math/Vector.hpp"
 #include "PlaybackWrap.hpp"
 
 /* Forward declarations. */
@@ -53,6 +53,9 @@ namespace EmEn::Animations
 
 namespace EmEn::Animations
 {
+	/** @brief Where a clip starts when it takes over from another one. */
+	using Base::Animation::ClipStart;
+
 	/**
 	 * @brief Per-instance skeletal animation evaluator.
 	 *
@@ -62,7 +65,10 @@ namespace EmEn::Animations
 	 *
 	 * Both modes produce the same output: an array of skinning matrices ready for GPU upload.
 	 *
-	 * Pipeline: Sample keyframes → Local poses → Forward kinematics → Skinning matrices.
+	 * In direct mode, a clip can take over from the one playing over a fade: both keep playing and their local poses are
+	 * mixed (Base::Animation::ClipCrossFader).
+	 *
+	 * Pipeline: Sample keyframes → Local poses (mixed during a fade) → Forward kinematics → Skinning matrices.
 	 */
 	class EMEN_API SkeletalAnimator final
 	{
@@ -106,11 +112,18 @@ namespace EmEn::Animations
 
 			/**
 			 * @brief Starts playing a clip by name.
+			 * @note With a fade, the clip playing until now keeps playing while the new one takes over. Interrupting a fade
+			 * is allowed at any time and never makes the pose jump.
+			 * @note Several animators of one character (a rig split into several skinned meshes) stay in lockstep when they
+			 * receive the same calls in the same cycle.
 			 * @param clipName The name of the clip to play.
 			 * @param wrap The wrap mode. Default Loop.
-			 * @return bool True if the clip was found and started.
+			 * @param fadeSeconds How long the clip takes to replace what is playing, in seconds. Default 0, a cut.
+			 * @param start Where the clip starts. Default its first frame; ClipStart::InPhase for two gaits of one character.
+			 * @return bool True if the clip was found and started. False, and nothing changes, for an unknown clip or a
+			 * fade that is negative or not finite.
 			 */
-			bool play (const std::string & clipName, PlaybackWrap wrap = PlaybackWrap::Loop) noexcept;
+			bool play (const std::string & clipName, PlaybackWrap wrap = PlaybackWrap::Loop, float fadeSeconds = 0.0F, ClipStart start = ClipStart::FromBeginning) noexcept;
 
 			/**
 			 * @brief Stops playback and resets to bind pose.
@@ -122,7 +135,7 @@ namespace EmEn::Animations
 			void stop () noexcept;
 
 			/**
-			 * @brief Pauses playback at the current time.
+			 * @brief Pauses playback at the current time, a fade included.
 			 */
 			void pause () noexcept;
 
@@ -132,24 +145,55 @@ namespace EmEn::Animations
 			void resume () noexcept;
 
 			/**
-			 * @brief Sets the playback speed multiplier.
-			 * @param speed The speed (1.0 = normal, 0.5 = half, 2.0 = double).
+			 * @brief Sets the playback speed multiplier of the active clip, and of the clips started later.
+			 * @note A clip on its way out of a fade keeps the speed it had. The fades themselves run in real time.
+			 * @param speed The speed (1.0 = normal, 0.5 = half, 2.0 = double). A non-finite one is refused with an error.
 			 */
-			void
-			setSpeed (float speed) noexcept
-			{
-				m_speed = speed;
-			}
+			void setSpeed (float speed) noexcept;
 
 			/**
-			 * @brief Returns whether the animator is currently playing.
+			 * @brief Returns whether the active clip is still running: false once a PlaybackWrap::Once clip reached its end,
+			 * even if its fade is not over (isFading()).
 			 * @return bool
 			 */
 			[[nodiscard]]
 			bool
 			isPlaying () const noexcept
 			{
-				return m_playing;
+				return m_crossFader.isPlaying();
+			}
+
+			/**
+			 * @brief Returns whether the playback is paused.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isPaused () const noexcept
+			{
+				return m_paused;
+			}
+
+			/**
+			 * @brief Returns whether several clips are being mixed.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isFading () const noexcept
+			{
+				return m_crossFader.isFading();
+			}
+
+			/**
+			 * @brief Returns the clips being played and mixed, with their times and weights.
+			 * @return const Base::Animation::ClipCrossFader< float > &
+			 */
+			[[nodiscard]]
+			const Base::Animation::ClipCrossFader< float > &
+			crossFader () const noexcept
+			{
+				return m_crossFader;
 			}
 
 			/**
@@ -174,7 +218,7 @@ namespace EmEn::Animations
 			}
 
 			/**
-			 * @brief Returns the name of the currently active clip.
+			 * @brief Returns the name of the currently active clip, the newest one during a fade.
 			 * @return std::string Empty string if no clip is active.
 			 */
 			[[nodiscard]]
@@ -190,9 +234,9 @@ namespace EmEn::Animations
 			void update (float deltaTimeSeconds) noexcept;
 
 			/**
-			 * @brief Evaluates the pose at an absolute time.
+			 * @brief Evaluates the pose of the active clip at an absolute time.
 			 * @note This is for timeline mode — an external clock drives the time.
-			 * The internal clock is NOT modified.
+			 * The internal clock is NOT modified, and a fade is ignored: the active clip alone gives the pose.
 			 * @param timeSeconds The absolute time in seconds.
 			 */
 			void evaluate (float timeSeconds) noexcept;
@@ -247,31 +291,9 @@ namespace EmEn::Animations
 			bool isSkinCompatible () const noexcept;
 
 			/**
-			 * @brief Per-joint local transform (T/R/S), used as intermediate evaluation result.
+			 * @brief Computes the skinning matrices from the local poses.
 			 */
-			struct JointPose
-			{
-				Base::Math::Vector< 3, float > translation;
-				Base::Math::Quaternion< float > rotation;
-				Base::Math::Vector< 3, float > scale{1.0F, 1.0F, 1.0F};
-			};
-
-			/**
-			 * @brief Evaluates the full pose at the given time and computes skinning matrices.
-			 * @param timeSeconds The time to evaluate at.
-			 */
-			void evaluateAtTime (float timeSeconds) noexcept;
-
-			/**
-			 * @brief Fills m_localPoses with the skeleton's own bind transforms.
-			 */
-			void sampleBindPose () noexcept;
-
-			/**
-			 * @brief Samples all channels of the active clip into m_localPoses.
-			 * @param timeSeconds The time to sample at.
-			 */
-			void sampleClip (float timeSeconds) noexcept;
+			void computePose () noexcept;
 
 			/**
 			 * @brief Computes world-space matrices from local poses via forward kinematics.
@@ -283,31 +305,20 @@ namespace EmEn::Animations
 			 */
 			void computeSkinningMatrices () noexcept;
 
-			/**
-			 * @brief Wraps time according to the current playback mode and clip duration.
-			 * @note May set m_playing to false for PlaybackWrap::Once when time exceeds duration.
-			 * @param time The raw time.
-			 * @param duration The clip duration.
-			 * @return float The wrapped time.
-			 */
-			[[nodiscard]]
-			float wrapTime (float time, float duration) noexcept;
-
 			/* ---- Shared data (from resources) ---- */
 			std::shared_ptr< SkeletonResource > m_skeleton;
 			Base::Animation::Skin< float > m_skin;
 			std::unordered_map< std::string, std::shared_ptr< AnimationClipResource > > m_clips;
 
 			/* ---- Per-instance playback state ---- */
-			std::shared_ptr< AnimationClipResource > m_activeClip;
-			float m_currentTime{0.0F};
-			float m_speed{1.0F};
-			PlaybackWrap m_wrap{PlaybackWrap::Loop};
-			bool m_playing{false};
+			/* NOTE: Each clip it plays keeps its resource alive (see play()). */
+			Base::Animation::ClipCrossFader< float > m_crossFader;
 			bool m_paused{false};
 
 			/* ---- Evaluated pose buffers ---- */
-			std::vector< JointPose > m_localPoses;
+			std::vector< Base::Animation::JointPose< float > > m_localPoses;
+			/** @brief The pose of one clip on its way into m_localPoses during a fade. */
+			std::vector< Base::Animation::JointPose< float > > m_mixedPoses;
 			std::vector< Base::Math::Matrix< 4, float > > m_worldMatrices;
 			/** @brief Model-space AABB of the animated joints, recomputed at every pose update. */
 			Base::Math::Space3D::AACuboid< float > m_jointsBoundingBox;

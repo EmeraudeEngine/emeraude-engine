@@ -20,3 +20,4 @@ Context for developing the Emeraude Engine animations system.
 | Critical Points | [`docs/subsystems/animations/05-critical-points.md`](../../docs/subsystems/animations/05-critical-points.md) | 2 KB |
 | Known Issues | [`docs/subsystems/animations/06-known-issues.md`](../../docs/subsystems/animations/06-known-issues.md) | 2 KB |
 | Detailed Documentation | [`docs/subsystems/animations/07-detailed-documentation.md`](../../docs/subsystems/animations/07-detailed-documentation.md) | 1 KB |
+| The skeletal cross-fade: `play()` over a fade, interruption, two gaits in phase, the console commands, what was measured (2026-12-29) | [`docs/subsystems/animations/08-skeletal-cross-fade.md`](../../docs/subsystems/animations/08-skeletal-cross-fade.md) | 6 KB |

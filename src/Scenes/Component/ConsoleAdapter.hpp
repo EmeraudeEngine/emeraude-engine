@@ -39,6 +39,7 @@
 #include "Console/ControllableTrait.hpp"
 
 /* Local inclusions for usages. */
+#include "Animations/PlaybackWrap.hpp"
 #include "Console/Parameter.hpp"
 #include "Math/Vector.hpp"
 #include "Scenes/Component/Abstract.hpp"
@@ -129,6 +130,22 @@ namespace EmEn::Scenes::Component
 	 */
 	[[nodiscard]]
 	std::optional< std::vector< Base::Math::Vector< 3, float > > > parsePointList (const std::string & text) noexcept;
+
+	/**
+	 * @brief Returns the console name of a playback wrap mode.
+	 * @param wrap The wrap mode.
+	 * @return const char * "Once", "Loop" or "PingPong".
+	 */
+	[[nodiscard]]
+	const char * playbackWrapName (Animations::PlaybackWrap wrap) noexcept;
+
+	/**
+	 * @brief Parses the console name of a playback wrap mode.
+	 * @param name The name ("Once", "Loop" or "PingPong").
+	 * @return std::optional< Animations::PlaybackWrap > Nothing for any other name.
+	 */
+	[[nodiscard]]
+	std::optional< Animations::PlaybackWrap > parsePlaybackWrap (const std::string & name) noexcept;
 
 	/**
 	 * @brief The answer of a setter: the confirmation, then the component's NEW state as a JSON output.

@@ -28,9 +28,13 @@
 
 /* STL inclusions. */
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -38,6 +42,10 @@
 #include "json/json.h"
 
 /* Local inclusions. */
+#include "Animation/AnimationClip.hpp"
+#include "Animation/ClipCrossFader.hpp"
+#include "Animations/PlaybackWrap.hpp"
+#include "Animations/SkeletalAnimator.hpp"
 #include "Console/ControllableTrait.hpp"
 #include "Console/Parameter.hpp"
 #include "Console/Types.hpp"
@@ -133,6 +141,63 @@ namespace EmEn::Scenes::Component
 		{
 			auto state = visualState(visuals, MultipleVisuals::ClassId);
 			state["instanceCount"] = static_cast< Json::UInt64 >(visuals.localCoordinates().size());
+
+			return FastJSON::stringify(state);
+		}
+
+		/**
+		 * @brief Returns the state of the skeletal animation of a visual as JSON: its clips, and the ones being mixed.
+		 * @param visual The visual.
+		 * @param animator The skeletal animator of that visual.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		animationStateOf (const Visual & visual, const Animations::SkeletalAnimator & animator) noexcept
+		{
+			const auto & crossFader = animator.crossFader();
+
+			Json::Value state{Json::objectValue};
+			state["name"] = visual.name();
+			state["entity"] = visual.parentEntity().name();
+			state["type"] = Visual::ClassId;
+			state["playing"] = animator.isPlaying();
+			state["paused"] = animator.isPaused();
+			state["fading"] = animator.isFading();
+			state["activeClip"] = animator.activeClipName();
+			state["speed"] = static_cast< double >(crossFader.speed());
+
+			Json::Value clips{Json::arrayValue};
+
+			for ( const auto & clipName : animator.clipNames() )
+			{
+				clips.append(clipName);
+			}
+
+			state["clips"] = std::move(clips);
+
+			Json::Value layers{Json::arrayValue};
+
+			for ( size_t index = 0; index < crossFader.layers().size(); ++index )
+			{
+				const auto & playing = crossFader.layers()[index];
+
+				Json::Value layer{Json::objectValue};
+				layer["clip"] = playing.clip->name();
+				layer["weight"] = static_cast< double >(crossFader.weight(index));
+				layer["time"] = static_cast< double >(playing.time);
+				layer["duration"] = static_cast< double >(playing.clip->duration());
+				layer["wrap"] = playbackWrapName(playing.wrap);
+				layer["speed"] = static_cast< double >(playing.speed);
+				layer["fadeElapsed"] = static_cast< double >(playing.fadeElapsed);
+				layer["fadeDuration"] = static_cast< double >(playing.fadeDuration);
+				layer["ended"] = playing.ended;
+				layer["followsNextPhase"] = playing.followsAbove;
+
+				layers.append(std::move(layer));
+			}
+
+			state["layers"] = std::move(layers);
 
 			return FastJSON::stringify(state);
 		}
@@ -277,6 +342,90 @@ namespace EmEn::Scenes::Component
 								return changed(visual, "Visual '" + visual.name() + "' shadow level-of-detail bias set to " + std::to_string(bias) + ".");
 							});
 						}, Console::CommandHint::Idempotent);
+
+					/* NOTE: Only a Visual can own a skeletal animator. */
+					if constexpr ( std::is_same_v< visual_t, Visual > )
+					{
+						this->registerAnimationCommands(entity, component);
+					}
+				}
+
+				/**
+				 * @brief Runs an action on the skeletal animator of a visual, refusing a visual that has none.
+				 * @param entityName The entity name.
+				 * @param componentName The component name.
+				 * @param action A callable taking `Visual &` and `Animations::SkeletalAnimator &`.
+				 * @return Console::CommandResult
+				 */
+				template< typename action_t >
+				[[nodiscard]]
+				Console::CommandResult
+				withAnimator (const std::string & entityName, const std::string & componentName, action_t && action) const noexcept
+				requires (std::is_same_v< visual_t, Visual >)
+				{
+					return this->act(entityName, componentName, [&action] (Visual & visual) {
+						auto * animator = visual.skeletalAnimator();
+
+						if ( animator == nullptr )
+						{
+							return Console::CommandResult::error("Visual '" + visual.name() + "' has no skeletal animation (not a skinned mesh, or not loaded yet).");
+						}
+
+						return std::forward< action_t >(action)(visual, *animator);
+					});
+				}
+
+				/**
+				 * @brief Registers the commands of the skeletal animation.
+				 * @param entity The `entity` parameter.
+				 * @param component The `component` parameter.
+				 */
+				void
+				registerAnimationCommands (const Console::Parameter & entity, const Console::Parameter & component) noexcept
+				requires (std::is_same_v< visual_t, Visual >)
+				{
+					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips, the active one, whether it plays, and in 'layers' the clips being mixed, from the oldest to the newest, with their time, weight and fade (seconds).",
+						{entity, component},
+						[this] (const std::string & entityName, const std::string & componentName) {
+							return this->withAnimator(entityName, componentName, [] (const Visual & visual, const Animations::SkeletalAnimator & animator) {
+								return Console::CommandResult::json(animationStateOf(visual, animator));
+							});
+						}, Console::CommandHint::ReadOnly);
+
+					this->bindCommand("playClip", "Plays a skeletal clip on a Visual from its start, over a fade. A character split into several meshes has one Visual per mesh, each with its own animation; the logic of an actor may replace the clip at its next decision.",
+						{
+							entity,
+							component,
+							{"clip", "The clip name (getAnimationState lists them)."},
+							Console::Parameter{"wrap", "What the clip does at its end.", "Loop"}.amongChoices({
+								{"Once", "Holds the last frame."},
+								{"Loop", "Starts again."},
+								{"PingPong", "Goes back and forth."}
+							}),
+							Console::Parameter{"fade", "How long the clip takes to replace what is playing, in seconds, 0 or more; 0 is a cut.", 0.0F}.atLeast(0.0F)
+						},
+						[this] (const std::string & entityName, const std::string & componentName, const std::string & clip, const std::string & wrap, float fade) {
+							const auto parsedWrap = parsePlaybackWrap(wrap);
+
+							if ( !parsedWrap.has_value() )
+							{
+								return Console::CommandResult::error("Unknown wrap mode '" + wrap + "': Once, Loop or PingPong.");
+							}
+
+							if ( !std::isfinite(fade) || fade < 0.0F )
+							{
+								return Console::CommandResult::error("The fade must be a finite number of seconds, 0 or more.");
+							}
+
+							return this->withAnimator(entityName, componentName, [&clip, &parsedWrap, fade] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								if ( !animator.play(clip, *parsedWrap, fade) )
+								{
+									return Console::CommandResult::error("Visual '" + visual.name() + "' has no clip named '" + clip + "' (getAnimationState lists them).");
+								}
+
+								return changedState("Visual '" + visual.name() + "' plays '" + clip + "' over a fade of " + std::to_string(fade) + " s.", animationStateOf(visual, animator));
+							});
+						});
 				}
 		};
 	}

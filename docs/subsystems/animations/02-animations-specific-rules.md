@@ -17,6 +17,9 @@ The animation system is split into three layers:
 | `AnimationChannel` | `Base/Animation/AnimationChannel.hpp` | Keyframes for ONE target (VectorKeyFrame for T/S, QuaternionKeyFrame for R), 3 interpolation modes (Step, Linear, CubicSpline), and the sampling itself: `sampleVector(t)` / `sampleQuaternion(t)` |
 | `AnimationClip` | `Base/Animation/AnimationClip.hpp` | Named channel collection, duration auto-computed, skeleton-independent |
 | `Skin` | `Base/Animation/Skin.hpp` | Mesh-to-skeleton binding: joint index remapping, inverse bind matrices, GLTF JOINTS_0 indirection |
+| `PlaybackWrap` | `Base/Animation/PlaybackWrap.hpp` | The wrap enum (Once/Loop/PingPong) and `wrapPlaybackTime()`, the ONE function that brings a time back inside a clip |
+| `JointPose` | `Base/Animation/JointPose.hpp` | The local T/R/S of a joint at one instant; `sampleClipPose()`, `mixPose()` |
+| `ClipCrossFader` | `Base/Animation/ClipCrossFader.hpp` | The clips being played and mixed, their clocks and weights ([`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)) |
 
 **Resource layer (`src/Animations/`)** — Managed engine resources:
 | Type | File | Purpose |
@@ -27,8 +30,8 @@ The animation system is split into three layers:
 **Runtime layer (`src/Animations/`)** — Per-instance animation evaluation:
 | Type | File | Purpose |
 |------|------|---------|
-| `SkeletalAnimator` | `SkeletalAnimator.hpp/.cpp` | Per-instance evaluator: keyframe sampling, FK, skinning matrix computation |
-| `PlaybackWrap` | `PlaybackWrap.hpp` | The wrap enum (Once/Loop/PingPong), SHARED by both clip evaluators |
+| `SkeletalAnimator` | `SkeletalAnimator.hpp/.cpp` | Per-instance evaluator: clips by name, the base's `ClipCrossFader`, FK, skinning matrix computation |
+| `PlaybackWrap` | `PlaybackWrap.hpp` | The base's wrap enum under the engine's name, SHARED by both clip evaluators |
 | `Scenes::Component::NodeAnimation` | `Scenes/Component/NodeAnimation.hpp/.cpp` | The **second** clip evaluator: moves NODES, not joints (see below) |
 
 **Property animation (existing, separate):**
@@ -164,6 +167,9 @@ vertex buffer (base `Shape::writeInfluenceToVertexBuffer()`), never the `-1` of 
 of bounds).
 
 **Playback modes**: `PlaybackWrap::Once`, `Loop`, `PingPong`
+
+**From one clip to the next**: a cut by default, or a cross-fade — `play(clip, wrap, fadeSeconds, start)`:
+[`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md).
 
 ### ⚠️ TWO clip evaluators — a clip's target is NOT always a joint
 
@@ -313,6 +319,8 @@ Both `SkeletonResource` and `AnimationClipResource` are managed resources:
   in silence.
 - **Clip serialization** — `AnimationClipResource` loads from a path, a JSON value or memory, but
   nothing writes one back: a clip built at runtime does not survive the session.
-- Animation blending (crossfade, layered, additive)
+- Animation blending: the cross-fade is done ([`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)); the layers under a
+  joint mask, the additive clips and the blend spaces are
+  [`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md)
 - Animation state machine / controller
 - Timeline system (multi-track orchestration for cutscenes)

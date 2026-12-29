@@ -64,57 +64,6 @@ namespace EmEn::Scenes::Component
 	namespace
 	{
 		/**
-		 * @brief Returns the console name of a playback wrap mode.
-		 * @param wrap The wrap mode.
-		 * @return const char *
-		 */
-		[[nodiscard]]
-		const char *
-		wrapName (Animations::PlaybackWrap wrap) noexcept
-		{
-			switch ( wrap )
-			{
-				case Animations::PlaybackWrap::Once :
-					return "Once";
-
-				case Animations::PlaybackWrap::Loop :
-					return "Loop";
-
-				case Animations::PlaybackWrap::PingPong :
-					return "PingPong";
-			}
-
-			return "Loop";
-		}
-
-		/**
-		 * @brief Parses the console name of a playback wrap mode.
-		 * @param name The name ("Once", "Loop" or "PingPong").
-		 * @return std::optional< Animations::PlaybackWrap >
-		 */
-		[[nodiscard]]
-		std::optional< Animations::PlaybackWrap >
-		parseWrap (const std::string & name) noexcept
-		{
-			if ( name == "Once" )
-			{
-				return Animations::PlaybackWrap::Once;
-			}
-
-			if ( name == "Loop" )
-			{
-				return Animations::PlaybackWrap::Loop;
-			}
-
-			if ( name == "PingPong" )
-			{
-				return Animations::PlaybackWrap::PingPong;
-			}
-
-			return std::nullopt;
-		}
-
-		/**
 		 * @brief Returns the full state of a node animation as JSON.
 		 * @param animation The node animation.
 		 * @return std::string
@@ -129,7 +78,7 @@ namespace EmEn::Scenes::Component
 			state["type"] = NodeAnimation::ClassId;
 			state["playing"] = animation.isPlaying();
 			state["activeClip"] = animation.activeClipName();
-			state["wrap"] = wrapName(animation.wrap());
+			state["wrap"] = playbackWrapName(animation.wrap());
 			state["speed"] = static_cast< double >(animation.speed());
 
 			Json::Value clips{Json::arrayValue};
@@ -233,7 +182,7 @@ namespace EmEn::Scenes::Component
 							{"wrap", "Once (stops on the last frame), Loop or PingPong.", "Loop"}
 						},
 						[this] (const std::string & entityName, const std::string & componentName, const std::string & clip, const std::string & wrap) {
-							const auto parsedWrap = parseWrap(wrap);
+							const auto parsedWrap = parsePlaybackWrap(wrap);
 
 							if ( !parsedWrap.has_value() )
 							{
@@ -267,7 +216,7 @@ namespace EmEn::Scenes::Component
 							{"speed", "The speed multiplier, 0 or more (1 = normal, 0.5 = half, 0 = frozen on the current frame)."}
 						},
 						[this] (const std::string & entityName, const std::string & componentName, float speed) {
-							/* NOTE: a negative speed would run the clip time below 0, which the wrap modes do not handle. */
+							/* NOTE: The wrap modes read a clip backwards at a negative speed; the command does not offer it. */
 							if ( !std::isfinite(speed) || speed < 0.0F )
 							{
 								return Console::CommandResult::error("The speed must be a finite number, 0 or more.");

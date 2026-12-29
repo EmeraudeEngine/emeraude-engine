@@ -26,23 +26,14 @@
 
 #pragma once
 
-/* Project configuration. */
-#include "emeraude_export.hpp"
-
-/* STL inclusions. */
-#include <cstdint>
+/* Local inclusions for usages. */
+#include "Animation/PlaybackWrap.hpp" // IWYU pragma: export (this header is the engine's name of the enumeration: who includes it uses its values)
 
 namespace EmEn::Animations
 {
 	/**
-	 * @brief Playback mode for wrap behavior when time exceeds clip duration.
-	 * @note Shared by every clip evaluator of the engine — the skeletal animator and the node
+	 * @brief The wrap mode of a playback, shared by every clip evaluator of the engine — the skeletal animator and the node
 	 * animation component — so a caller states the wrap the same way whatever it drives.
 	 */
-	enum class EMEN_API PlaybackWrap : uint8_t
-	{
-		Once,	/**< Play once and stop at the last frame. */
-		Loop,	/**< Loop back to the beginning. */
-		PingPong /**< Alternate forward/backward. */
-	};
+	using Base::Animation::PlaybackWrap;
 }

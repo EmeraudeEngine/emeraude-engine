@@ -13,6 +13,7 @@
 - `Base/Animation/AnimationChannel.hpp` — Keyframe channels
 - `Base/Animation/AnimationClip.hpp` — Named clip (collection of channels)
 - `Base/Animation/Skin.hpp` — Mesh-to-skeleton binding
+- `Base/Animation/PlaybackWrap.hpp`, `JointPose.hpp`, `ClipCrossFader.hpp` — The time of a clip, the pose, the clips mixed
 
 ### Vertex Factory Integration
 - `Base/VertexFactory/ShapeLoadResult.hpp` — Bundles Shape + optional Skeleton + optional Skin
@@ -47,4 +48,5 @@
 - `Base/Math/Quaternion.hpp` — `slerp()` for rotation interpolation, `toRotationMatrix4()` for skeleton matrix computation
 
 ### Tests
+- `Testing/test_AnimationCrossFade.cpp` — The clip's time, the mix of two poses, the stack of clips
 - `Testing/test_MathTransformConversions.cpp` — 52 tests: Quat↔Mat4, compose/decompose roundtrips

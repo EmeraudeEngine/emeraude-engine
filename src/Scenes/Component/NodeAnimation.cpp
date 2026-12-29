@@ -28,13 +28,15 @@
 
 /* STL inclusions. */
 #include <algorithm>
-#include <cmath>
 #include <ranges>
+#include <utility>
 
 /* Local inclusions. */
+#include "Animation/AnimationChannel.hpp"
+#include "Animation/AnimationClip.hpp"
 #include "Animations/AnimationClipResource.hpp"
 #include "Constants.hpp"
-#include "Math/TransformUtils.hpp"
+#include "Math/CartesianFrame.hpp"
 #include "Scenes/Node.hpp"
 
 namespace EmEn::Scenes::Component
@@ -150,13 +152,13 @@ namespace EmEn::Scenes::Component
 			return;
 		}
 
-		m_currentTime += WorldPhysicsUpdateCycleDurationS< float > * m_speed;
+		const auto position = wrapPlaybackTime(m_currentTime + (WorldPhysicsUpdateCycleDurationS< float > * m_speed), m_activeClip->clip().duration(), m_wrap);
 
-		const auto duration = m_activeClip->clip().duration();
+		m_currentTime = position.time;
 
-		if ( duration > 0.0F )
+		if ( position.ended )
 		{
-			m_currentTime = this->wrapTime(m_currentTime, duration);
+			m_playing = false;
 		}
 
 		this->evaluateAtTime(m_currentTime);
@@ -218,43 +220,6 @@ namespace EmEn::Scenes::Component
 			node->setLocalCoordinates(CartesianFrame< float >::fromQuaternion(pose.restTranslation, pose.restRotation, pose.restScale));
 		}
 	}
-
-	float
-	NodeAnimation::wrapTime (float time, float duration) noexcept
-	{
-		switch ( m_wrap )
-		{
-			case PlaybackWrap::Once :
-			{
-				if ( time >= duration )
-				{
-					m_playing = false;
-
-					return duration;
-				}
-
-				return time;
-			}
-
-			case PlaybackWrap::Loop :
-				return std::fmod(time, duration);
-
-			case PlaybackWrap::PingPong :
-			{
-				const auto cycle = std::fmod(time, duration * 2.0F);
-
-				if ( cycle > duration )
-				{
-					return (duration * 2.0F) - cycle;
-				}
-
-				return cycle;
-			}
-		}
-
-		return time;
-	}
-
 	bool
 	NodeAnimation::playAnimation (uint8_t /*animationID*/, const Variant & /*value*/, size_t /*cycle*/) noexcept
 	{

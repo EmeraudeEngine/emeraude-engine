@@ -8,9 +8,11 @@
 The `SkeletalAnimator` provides runtime clip management:
 - `clipNames()` — Returns sorted list of all registered clip names
 - `activeClipName()` — Returns the name of the currently playing clip
-- `play(clipName, wrap)` — Starts a clip by name (default: `PlaybackWrap::Loop`)
+- `play(clipName, wrap, fadeSeconds, start)` — Starts a clip by name (default: `PlaybackWrap::Loop`, a cut); over a fade:
+  [`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)
 - `stop()` / `pause()` / `resume()` — Playback control
-- `setSpeed(float)` — Playback speed multiplier
+- `setSpeed(float)` — Playback speed multiplier of the active clip
+- `isPlaying()` / `isFading()` / `isPaused()` / `crossFader()` — The state, the clips being mixed included
 
 ⚠️⚠️ **`play()` takes the CLIP's own name (`clip->clip().name()`), never the RESOURCE name.** The
 loaders prefix their resource keys — `"FBX:<stem>/Animation/<clip>"`, `"<prefix>/animation/<clip>"` —
@@ -20,7 +22,7 @@ That was the whole reason the `asset-loader` demo's animation cycling did nothin
 **Always read the return value.**
 
 `Scenes::Component::NodeAnimation` exposes the SAME surface (`play`/`stop`/`isPlaying`/`clipNames`/
-`activeClipName`/`setSpeed`) on purpose: a caller cycling an asset's animations must not have to know
+`activeClipName`/`setSpeed`; no fade) on purpose: a caller cycling an asset's animations must not have to know
 which evaluator the asset happens to need — see `Builtin/AssetLoader.cpp::applyAnimation()`, which
 drives whichever answers and warns when none does.
 

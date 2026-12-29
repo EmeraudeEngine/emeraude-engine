@@ -28,12 +28,16 @@
 
 /* STL inclusions. */
 #include <cmath>
+#include <cstddef>
+#include <initializer_list>
 #include <ranges>
 #include <sstream>
 #include <unordered_map>
 #include <vector>
 
 /* Local inclusions. */
+#include "Console/Output.hpp"
+#include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Manager.hpp"
 #include "Scenes/Node.hpp"
 #include "Scenes/Scene.hpp"
@@ -90,6 +94,38 @@ namespace EmEn::Scenes::Component
 		}
 
 		return points;
+	}
+
+	const char *
+	playbackWrapName (Animations::PlaybackWrap wrap) noexcept
+	{
+		switch ( wrap )
+		{
+			case Animations::PlaybackWrap::Once :
+				return "Once";
+
+			case Animations::PlaybackWrap::Loop :
+				return "Loop";
+
+			case Animations::PlaybackWrap::PingPong :
+				return "PingPong";
+		}
+
+		return "Loop";
+	}
+
+	std::optional< Animations::PlaybackWrap >
+	parsePlaybackWrap (const std::string & name) noexcept
+	{
+		for ( const auto wrap : {Animations::PlaybackWrap::Once, Animations::PlaybackWrap::Loop, Animations::PlaybackWrap::PingPong} )
+		{
+			if ( name == playbackWrapName(wrap) )
+			{
+				return wrap;
+			}
+		}
+
+		return std::nullopt;
 	}
 
 	Console::CommandResult
