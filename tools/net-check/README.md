@@ -1,6 +1,6 @@
 # net-check — runtime check for `EmEn::Net`, without building the engine
 
-Two standalone programs that compile the **real** `src/Net/` sources out-of-tree. No CMake, no
+Three standalone programs that compile the **real** `src/Net/` sources out-of-tree. No CMake, no
 Vulkan, no engine build. They exist because the Net utilities depend on almost nothing, and because
 a compile check proves nothing about a socket option the kernel silently refuses.
 
@@ -14,6 +14,7 @@ found). `shutdown_semantics.cpp` still needs nothing.
 |---|---|
 | `net_check.cpp` | Does `UDPClient` + `NetworkInterfaces` actually work on this OS? 48 assertions. |
 | `shutdown_semantics.cpp` | Does `shutdown()` wake a reader on *this* kernel? Three socket shapes. |
+| `tcp_server_check.cpp` | Can a `TCPServer` be closed while `accept()` waits on another thread? ⚠️ It needs the engine's built library. |
 
 ## Build & run
 
@@ -57,6 +58,24 @@ c++ -std=c++20 -O1 -g -fno-exceptions -fsanitize=address,undefined -I../../src \
 
 The close race (§ 5) is a two-thread case: `-fsanitize=thread` instead of `address,undefined` runs it under
 ThreadSanitizer (2026-11-14, after `m_closing` became a `std::stop_source`: 48 pass, 0 report under both).
+
+### `tcp_server_check.cpp`
+
+`TCPServer.cpp` traces, so this one links the engine's library; compile it with the flags of any `src/Net/` file in the
+`compile_commands.json` of a configured build tree:
+
+```bash
+c++ <flags of src/Net/TCPServer.cpp> tcp_server_check.cpp ../../src/Net/TCPServer.cpp \
+    -L<build>/Release -lEmeraude <build>/Release/libEmeraudeBase.a -Wl,-rpath,<build>/Release -o tcp_server_check
+./tcp_server_check 20    # seconds of the close race
+```
+
+The race is a matter of microseconds: run several processes at once. Linux, 2026-12-29, 8 processes of 20 s: before the
+fix 2 crashed (SIGSEGV); after it 8 pass, and ThreadSanitizer (`-fsanitize=thread`) goes from 7 reports to 0.
+⚠️ Against a `TCPServer` older than the fix, a run that does not crash never ends: that version does not refuse the
+second `accept()` of the "accept timeout 0" section, which then waits for ever. It says nothing about `close()`.
+On Windows `accept(1)` lasts about 15 ms (timer granularity): 20 s give about 1300 rounds only, and the crash was not
+reproduced there.
 
 ## Reading the result
 

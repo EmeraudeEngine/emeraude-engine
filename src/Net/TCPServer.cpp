@@ -29,6 +29,9 @@
 /* STL inclusions. */
 #include <chrono>
 #include <compare>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
 #include <new>
 #include <utility>
 
@@ -46,8 +49,24 @@ namespace EmEn::Net
 {
 	struct TCPServer::Impl
 	{
+		/** @brief Returns whether the server can take a client. The access mutex must be held. */
+		[[nodiscard]]
+		bool
+		isOpen () const noexcept
+		{
+			return !closing && acceptor != nullptr && acceptor->is_open();
+		}
+
 		asio::io_context ioContext;
 		std::unique_ptr< asio::ip::tcp::acceptor > acceptor;
+		/* NOTE: Guards everything here but the io_context, and the last error of the server. accept() releases it
+		 * while it waits for a client, with 'accepting' set: the acceptor is then neither replaced nor destroyed. */
+		std::mutex access;
+		std::condition_variable acceptEnded;
+		/* NOTE: Tells a close() that waited whether another one has done the work meanwhile. */
+		uint64_t closeCount{0};
+		bool accepting{false};
+		bool closing{false};
 	};
 
 	const int TCPServer::DefaultBacklog{asio::socket_base::max_listen_connections};
@@ -101,7 +120,12 @@ namespace EmEn::Net
 			return false;
 		}
 
-		this->close();
+		std::unique_lock< std::mutex > lock{m_impl->access};
+
+		while ( m_impl->acceptor != nullptr )
+		{
+			this->closeAcceptor(lock);
+		}
 
 		/* Resolve the bind endpoint. Empty address or "0.0.0.0" listens on
 		 * any IPv4 interface; pass an explicit address (including IPv6) to
@@ -220,12 +244,53 @@ namespace EmEn::Net
 	void
 	TCPServer::close () noexcept
 	{
-		if ( m_impl == nullptr || m_impl->acceptor == nullptr )
+		if ( m_impl == nullptr )
 		{
 			return;
 		}
 
+		std::unique_lock< std::mutex > lock{m_impl->access};
+
+		this->closeAcceptor(lock);
+	}
+
+	void
+	TCPServer::closeAcceptor (std::unique_lock< std::mutex > & lock) noexcept
+	{
+		/* ⚠️ An accept() waiting on another thread uses the acceptor until it returns: destroying it under that call
+		 * was a segmentation fault (2026-12-29). The cancellation is posted, so that it runs on the accepting thread
+		 * (an Asio acceptor is not thread-safe) and wakes it at once. */
+		if ( m_impl->accepting )
+		{
+			const auto closeCount = m_impl->closeCount;
+
+			m_impl->closing = true;
+
+			asio::post(m_impl->ioContext, [impl = m_impl.get()] () noexcept {
+				if ( impl->acceptor != nullptr )
+				{
+					asio::error_code cancelEc;
+					impl->acceptor->cancel(cancelEc);
+				}
+			});
+
+			m_impl->acceptEnded.wait(lock, [this, closeCount] () noexcept {
+				return !m_impl->accepting || m_impl->closeCount != closeCount;
+			});
+
+			/* Another close() was faster: the server may already listen again, that is not ours to close. */
+			if ( m_impl->closeCount != closeCount )
+			{
+				return;
+			}
+		}
+
 		auto & acceptor = m_impl->acceptor;
+
+		if ( acceptor == nullptr )
+		{
+			return;
+		}
 
 		if ( acceptor->is_open() )
 		{
@@ -246,12 +311,24 @@ namespace EmEn::Net
 		}
 
 		acceptor.reset();
+
+		/* NOTE: Cleared by the close() that does the work, whichever one has set it. */
+		m_impl->closing = false;
+		++m_impl->closeCount;
+		m_impl->acceptEnded.notify_all();
 	}
 
 	bool
 	TCPServer::isListening () const noexcept
 	{
-		return m_impl != nullptr && m_impl->acceptor != nullptr && m_impl->acceptor->is_open();
+		if ( m_impl == nullptr )
+		{
+			return false;
+		}
+
+		const std::lock_guard< std::mutex > lock{m_impl->access};
+
+		return m_impl->isOpen();
 	}
 
 	/* ---- Accept ---- */
@@ -259,17 +336,49 @@ namespace EmEn::Net
 	std::optional< TCPClient >
 	TCPServer::accept (uint32_t timeoutMs) noexcept
 	{
+		/* A moved-from server has no implementation left. */
+		if ( m_impl == nullptr )
+		{
+			m_lastError.clear();
+			m_lastAcceptTimedOut = false;
+
+			return std::nullopt;
+		}
+
+		std::unique_lock< std::mutex > lock{m_impl->access};
+
 		/* ⚠️ Cleared on entry: a stale error from a previous call used to be reported by the
 		 * caller on every subsequent timeout, i.e. several spurious errors per second in a
 		 * 200 ms accept loop. */
 		m_lastError.clear();
 		m_lastAcceptTimedOut = false;
 
-		if ( !this->isListening() )
+		if ( !m_impl->isOpen() )
 		{
 			return std::nullopt;
 		}
 
+		if ( m_impl->accepting )
+		{
+			m_lastError = std::make_error_code(std::errc::operation_in_progress);
+
+			return std::nullopt;
+		}
+
+		m_impl->accepting = true;
+
+		auto client = this->waitForClient(lock, timeoutMs);
+
+		/* NOTE: From here close() may destroy the acceptor. */
+		m_impl->accepting = false;
+		m_impl->acceptEnded.notify_all();
+
+		return client;
+	}
+
+	std::optional< TCPClient >
+	TCPServer::waitForClient (std::unique_lock< std::mutex > & lock, uint32_t timeoutMs) noexcept
+	{
 		asio::error_code acceptEc = asio::error::would_block;
 		asio::ip::tcp::socket peerSocket{m_impl->ioContext};
 
@@ -281,6 +390,9 @@ namespace EmEn::Net
 
 		m_impl->ioContext.restart();
 
+		/* NOTE: Never wait for a client with the lock held: close() and isListening() would wait as long. */
+		lock.unlock();
+
 		if ( timeoutMs > 0 )
 		{
 			static_cast< void >(m_impl->ioContext.run_for(std::chrono::milliseconds(timeoutMs)));
@@ -290,16 +402,19 @@ namespace EmEn::Net
 			static_cast< void >(m_impl->ioContext.run());
 		}
 
+		lock.lock();
+
+		/* A second accept(), refused meanwhile, has written its own outcome here. */
+		m_lastError.clear();
+		m_lastAcceptTimedOut = false;
+
 		if ( acceptEc == asio::error::would_block )
 		{
-			/* Deadline elapsed before any client arrived: cancel and drain. */
-			m_lastAcceptTimedOut = true;
-
+			/* Deadline elapsed before any client arrived: cancel and drain. The drain gives the final outcome:
+			 * operation_aborted (a timeout, below), or a client that arrived just before the cancellation. */
 			asio::error_code cancelEc;
 			m_impl->acceptor->cancel(cancelEc);
 			static_cast< void >(m_impl->ioContext.run());
-
-			return std::nullopt;
 		}
 
 		/* ⚠️ operation_aborted is never the caller's business: it is the completion of a cancel
@@ -346,12 +461,47 @@ namespace EmEn::Net
 		return TCPClient{static_cast< TCPClient::native_handle_type >(nativeHandle)};
 	}
 
+	/* ---- State ---- */
+
+	bool
+	TCPServer::lastAcceptTimedOut () const noexcept
+	{
+		if ( m_impl == nullptr )
+		{
+			return m_lastAcceptTimedOut;
+		}
+
+		const std::lock_guard< std::mutex > lock{m_impl->access};
+
+		return m_lastAcceptTimedOut;
+	}
+
+	std::error_code
+	TCPServer::lastError () const noexcept
+	{
+		if ( m_impl == nullptr )
+		{
+			return m_lastError;
+		}
+
+		const std::lock_guard< std::mutex > lock{m_impl->access};
+
+		return m_lastError;
+	}
+
 	/* ---- Address query ---- */
 
 	bool
 	TCPServer::getLocalAddress (std::string & address, uint16_t & port) const noexcept
 	{
-		if ( !this->isListening() )
+		if ( m_impl == nullptr )
+		{
+			return false;
+		}
+
+		const std::lock_guard< std::mutex > lock{m_impl->access};
+
+		if ( !m_impl->isOpen() )
 		{
 			return false;
 		}

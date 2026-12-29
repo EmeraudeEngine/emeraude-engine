@@ -32,6 +32,7 @@
 /* STL inclusions. */
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -66,14 +67,16 @@ namespace EmEn::Net
 			/** @brief Constructs a server that is not yet listening. */
 			TCPServer () noexcept;
 
-			/** @brief Destructor closes the acceptor if still open. */
+			/** @brief Destructor closes the acceptor if still open.
+			 * @warning Never destroy a server that another thread uses: close() it, then wait for that thread. */
 			~TCPServer () noexcept;
 
 			/** @brief Non-copyable. */
 			TCPServer (const TCPServer &) = delete;
 			TCPServer & operator= (const TCPServer &) = delete;
 
-			/** @brief Movable. */
+			/** @brief Movable.
+			 * @warning Never move a server that another thread uses, accept() included. */
 			TCPServer (TCPServer && other) noexcept;
 			TCPServer & operator= (TCPServer && other) noexcept;
 
@@ -101,7 +104,9 @@ namespace EmEn::Net
 			bool listen (uint16_t port, int backlog = DefaultBacklog, const std::string & address = {}) noexcept;
 
 			/**
-			 * @brief Stops the server and closes the acceptor.
+			 * @brief Stops the server and closes the acceptor [Thread-safe].
+			 * @note An accept() running on another thread is woken up first, and close() returns
+			 * once that call has left the acceptor: it does not wait for its timeout.
 			 */
 			void close () noexcept;
 
@@ -114,6 +119,9 @@ namespace EmEn::Net
 
 			/**
 			 * @brief Accepts a new incoming connection.
+			 * @note One accept() at a time: a second one, started while the first is waiting, fails
+			 * at once with std::errc::operation_in_progress. close(), isListening(),
+			 * getLocalAddress(), lastError() and lastAcceptTimedOut() may be called meanwhile.
 			 * @note The returned TCPClient owns its own io_context — moving it
 			 * around or destroying the TCPServer afterwards is safe.
 			 * @param timeoutMs Accept timeout in milliseconds (0 = block indefinitely).
@@ -130,11 +138,7 @@ namespace EmEn::Net
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool
-			lastAcceptTimedOut () const noexcept
-			{
-				return m_lastAcceptTimedOut;
-			}
+			bool lastAcceptTimedOut () const noexcept;
 
 			/**
 			 * @brief Retrieves the local address and port the server is bound to.
@@ -149,16 +153,26 @@ namespace EmEn::Net
 			 * @return std::error_code
 			 */
 			[[nodiscard]]
-			std::error_code
-			lastError () const noexcept
-			{
-				return m_lastError;
-			}
+			std::error_code lastError () const noexcept;
 
 		private:
 
 			/** @brief Asio-backed state (io_context + acceptor), confined to the TU. */
 			struct Impl;
+
+			/**
+			 * @brief Closes the acceptor, once the accept() that uses it has returned.
+			 * @param lock The lock on the server state, held on entry and on return, released during the wait.
+			 */
+			void closeAcceptor (std::unique_lock< std::mutex > & lock) noexcept;
+
+			/**
+			 * @brief Waits for a client. accept() has checked the acceptor and marked it as in use.
+			 * @param lock The lock on the server state, held on entry and on return, released during the wait.
+			 * @param timeoutMs Accept timeout in milliseconds (0 = block indefinitely).
+			 * @return std::optional< TCPClient >
+			 */
+			std::optional< TCPClient > waitForClient (std::unique_lock< std::mutex > & lock, uint32_t timeoutMs) noexcept;
 
 			std::unique_ptr< Impl > m_impl;
 			std::error_code m_lastError;

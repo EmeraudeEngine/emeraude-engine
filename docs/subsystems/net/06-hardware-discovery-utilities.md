@@ -427,6 +427,7 @@ namespace EmEn::Net
         bool getLocalAddress (std::string & address, uint16_t & port) const noexcept;
 
         std::error_code lastError () const noexcept;
+        bool lastAcceptTimedOut () const noexcept;
     };
 }
 ```
@@ -463,6 +464,16 @@ namespace EmEn::Net
   error, and stop on anything you do not recognise.** Four separate silent spins in this cascade all
   had the same shape — the consumer re-armed on an outcome it had not matched — so the loop must be
   exhaustive by construction rather than gain one more branch per defect found.
+
+- ⚠️⚠️ **`close()` may be called while `accept()` waits on another thread** (since 2026-12-29). It posts the
+  cancellation to the accepting thread (an Asio acceptor is not thread-safe), which wakes it at once whatever its
+  timeout, waits until that call has left the acceptor, then destroys it. Before, it destroyed the acceptor under the
+  running call: a segmentation fault in `TCPServer::accept()` when the close fell at the end of the accept timeout
+  (reproduced on Linux and macOS). `isListening()`, `getLocalAddress()`, `lastError()` and `lastAcceptTimedOut()` are
+  safe meanwhile and never wait for the accept timeout, and several `close()` or `listen()` may overlap. A second
+  concurrent `accept()` fails with `std::errc::operation_in_progress`. Moving or destroying a server that another
+  thread still uses stays forbidden.
+  Check: `tools/net-check/tcp_server_check.cpp`.
 
 **Expected usage pattern**:
 ```cpp

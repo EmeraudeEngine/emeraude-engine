@@ -1,6 +1,7 @@
 # Development History Log
 
 ## Unreleased
+- **`Net::TCPServer` can be closed while `accept()` waits on another thread (fix).** `close()` destroyed the Asio acceptor under the running call: a segmentation fault in `accept()` when the close fell at the end of its timeout. It now wakes the waiting call at once, waits until it has left the acceptor, then destroys it; the state accessors are thread-safe, and a second concurrent `accept()` fails with `std::errc::operation_in_progress`. Check: `tools/net-check/tcp_server_check.cpp`.
 - **`Window::executeWithoutCallbacks()` is removed (API change, owner decision 2026-12-27).** Nothing called it any more, and it ran its function under the native-surface lock, against the rule of 2026-11-14.
 - **`DirectionalLight::direction()` answers the light's present direction (fix).** It read the value staged for the GPU, (0, 1, 0) before the first update; it now resolves the direction from the light's world coordinates (`resolveDirection()`).
 - **The tools compile in the ISO dialect (owner decision 2026-12-19).** The template guard, the texture bake, the MCP relay and the stress / fault-injection executables took CMake's default `EXTENSIONS ON` (`-std=gnu++20`) while the engine compiles with `-std=c++20`: a GNU extension used by mistake compiled on GCC / Clang and failed on MSVC only. They set `C_EXTENSIONS` / `CXX_EXTENSIONS Off` now; no source needed a change.
