@@ -80,6 +80,7 @@
 #include "Graphics/TextureResource/AnimatedTextureCubemap.hpp"
 #include "Graphics/TextureResource/Texture1D.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
+#include "Graphics/TextureResource/Texture2DArray.hpp"
 #include "Graphics/TextureResource/Texture3D.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/Types.hpp"
@@ -428,6 +429,7 @@ namespace EmEn::Graphics
 
 			appendTextures< TextureResource::Texture1D >(manager, textures);
 			appendTextures< TextureResource::Texture2D >(manager, textures);
+			appendTextures< TextureResource::Texture2DArray >(manager, textures);
 			appendTextures< TextureResource::Texture3D >(manager, textures);
 			appendTextures< TextureResource::TextureCubemap >(manager, textures);
 			appendTextures< TextureResource::AnimatedTexture2D >(manager, textures);

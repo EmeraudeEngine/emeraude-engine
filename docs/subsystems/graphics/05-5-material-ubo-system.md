@@ -168,7 +168,9 @@ and the seat index a division by it; nothing reached it while the largest block 
 layered material's block, a few KiB). Proof (Linux, RTX 3070 Ti, Release): a file material whose block was forced to
 32 800 bytes by a temporary probe is refused with `A uniform block of 32800 bytes (32832 aligned) has no seat in a bank
 of 65536 bytes shared by 3 frame(s) in flight: 21845 bytes per frame !`, its mesh reports the failed dependency, the
-demo runs on, exit 0, 0 `VUID-`. The binary without the guard was not run on that probe.
+demo runs on, exit 0, 0 `VUID-`. The binary without the guard was not run on that probe. macOS and Windows built and
+ran the change without a defect (run `2026-12-29-multi-data-alpha-and-uniform-block-seat-validation`); the refusal itself was
+provoked on Linux only.
 
 ### Descriptor Binding (Preferred API)
 

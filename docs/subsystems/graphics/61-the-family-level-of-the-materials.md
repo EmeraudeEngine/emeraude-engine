@@ -472,6 +472,23 @@ a wrong behaviour (the ledger holds the verdicts).
 
 ## Known gaps
 
+- **Three abstract levels stacked, questioned by the owner (2026-12-29), kept for now** ("Tant pis on garde ce que
+  t'as fait, on verra après"). The owner's objection: either `Abstract` and `AbstractSurface` inherit `Interface` side
+  by side, or `Interface` and `Abstract` are one class. What the code says:
+  - `Interface` has ONE child in the family, `Abstract`; the five materials all go through it. It is kept for a
+    wholly custom material (owner, 2026-12-27), which does not exist yet. It is no pure interface either: 17 pure
+    functions, about 25 with a default body, the flag bits.
+  - `AbstractSurface` holds the physical material, which `Interface` asks of EVERY material: the beam, the path and
+    the sky each hold their own copy. That member belongs to `Abstract`. Without it the surface level is the blending
+    mode and six flag readers.
+  - The other families have one root: `Renderable::Abstract` (then `AbstractBackground`, `AbstractSea`),
+    `TextureResource::Abstract`, `Geometry::Interface`. Unreal Engine 5 has one root with state
+    (`UMaterialInterface`), Unity one `Material` class.
+  - The four ways out shown to the owner: one root (`Interface` + `Abstract`) with `AbstractSurface` below it, like
+    the renderables; `Interface` kept and `AbstractSurface` removed, its content in `Abstract`; the three kept and
+    the physical material alone moved up; the video memory mechanism as a member object instead of a base class
+    (the owner's first form to the letter: side by side needs it, a diamond being out of reach without run-time type
+    information). `Material::Interface` is named in 70 engine source files. None was chosen.
 - **The two rules of the destructor are prose** (the header, this document): a class which overrides
   `releaseCreation()` and forgets `destroy()` in its destructor loses the override in silence; one which holds what
   its sets point to and defaults its destructor frees the sets after them. No tool sees either.

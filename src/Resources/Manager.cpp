@@ -91,6 +91,7 @@
 #include "Graphics/TextureResource/AnimatedTextureCubemap.hpp"
 #include "Graphics/TextureResource/Texture1D.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
+#include "Graphics/TextureResource/Texture2DArray.hpp"
 #include "Graphics/TextureResource/Texture3D.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "Graphics/VolumetricImageResource.hpp"
@@ -875,6 +876,8 @@ namespace EmEn::Resources
 			registered = this->registerContainer< Graphics::MovieResource >(std::make_unique< Movies >("Movie manager", m_primaryServices, *this, this->getLocalStore("Movies"))) && registered;
 			registered = this->registerContainer< Graphics::TextureResource::Texture1D >(std::make_unique< Texture1Ds >("Texture 1D manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;
 			registered = this->registerContainer< Graphics::TextureResource::Texture2D >(std::make_unique< Texture2Ds >("Texture 2D manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;
+			/* NOTE: A 2D array texture is composed in code from its slices: no file of the store makes one. */
+			registered = this->registerContainer< Graphics::TextureResource::Texture2DArray >(std::make_unique< Texture2DArrays >("Texture 2D array manager", m_primaryServices, *this, nullptr)) && registered;
 			registered = this->registerContainer< Graphics::TextureResource::Texture3D >(std::make_unique< Texture3Ds >("Texture 3D manager", m_primaryServices, *this, this->getLocalStore("Images"))) && registered;
 			/* NOTE: Texture3D reads its data from this container: without it, container() was null and every Texture3D load
 			 * dereferenced it (2026-10-19, docs/caution-points.md § Resources). File formats are not read yet:

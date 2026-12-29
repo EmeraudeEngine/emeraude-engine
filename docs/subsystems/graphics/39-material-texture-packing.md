@@ -276,6 +276,9 @@ following the texture detail, no shifted feature — the same BC7 shared-block c
 
 ## Animated textures in BC7 (2026-10-20)
 
+> Since 2026-12-29 this code is `TextureResource::ArrayImage::create()`, shared with `Texture2DArray`
+> ([doc 62](62-array-textures.md)); what follows names the function of the time.
+
 `AnimatedTexture2D::createCompressedImage()`: on a BC-capable GPU every frame goes through the texture cache (BC7, its
 own mip chain) and the frames are uploaded as the layers of one BC7 array (`Vulkan::Image::createFromMipChain()`
 takes a layer count, the mips LAYER-major); RGBA8 stays the fallback (no BC, a frame that fails). Owner decisions:
@@ -294,7 +297,8 @@ terrain; MCP 1902 / 0. `AnimatedTextureCubemap` keeps its uncompressed upload (n
 ## Block format per kind (D8, 2026-10-20)
 
 `TextureCompressor::selectFormat(pixels, sRGB, normalMap)` decides at upload, in `Texture2D::createFromPixelData()` and
-`AnimatedTexture2D::createCompressedImage()` (one format for every layer; BC4 only when every frame qualifies):
+`TextureResource::ArrayImage::create()` for the 2D array textures (`AnimatedTexture2D`, `Texture2DArray`; one format
+for every layer, BC4 only when every slice qualifies; [doc 62](62-array-textures.md)):
 
 | The texture | Format | Cost / block |
 |---|---|---|
@@ -598,7 +602,13 @@ opacity, a height map rewrote its three neighbours.
   against a binary of before. With a height WITHOUT a hole (128 / 200) the two binaries draw the same face (mean
   absolute difference 0.23 of 255, the noise; 0 pixel beyond 3 levels). With a hole (0 / 255, and 1 / 255) the binary
   of before departs from that control (1.05 and 1.10; 3736 and 4100 pixels beyond 3 levels of 65 025), the new one
-  does not (0.23 and 0.22; 0 pixel). 0 `VUID-` in the six launches. Not run: macOS, Windows, the bake tool's output.
+  does not (0.23 and 0.22; 0 pixel). 0 `VUID-` in the six launches.
+- **macOS and Windows** (engine `dc04782f`, run `2026-12-29-multi-data-alpha-and-uniform-block-seat-validation`): Apple clang and MSVC
+  build Release and Debug with 0 warning; `light-and-shadow-debug`, `relief` and `terrain` draw as before on the Apple
+  M6, the RTX 3500 Ada and the Intel device (18 launches, 0 `VUID-`, 0 `[Error]`); version 7 compresses every texture a
+  launch asks once more, under the same file names (238 for `light-and-shadow-debug` on Windows, 0 at the next
+  launch; 2 to 4 s on macOS), and the files of textures no launch asked stay at version 6 beside them. Not run on any
+  system: the bake tool's output; on the peers: a packed data texture whose alpha has holes.
 
 ## Reference measurement (2026-10-20, before any packing)
 

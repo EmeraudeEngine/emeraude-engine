@@ -246,6 +246,52 @@ region of a shared uniform buffer; (3) a non-animated array texture built from s
 (format, layers read through `SurfaceDefinition`, the block, the generated GLSL: the rule, the stack, the height
 blend); (5) the C++ twin of the rule and its measured agreement with the picture; (6) `terrain` `ground=layers`.
 
+State on 2026-12-29: lots 1 and 2 are published (engine `dc04782f`). Lot 3, owner's choice of 2026-12-29 between three
+forms: **"Nouvelle classe + code partagé"**: `TextureResource::Texture2DArray`, built from a list of slices; what makes
+the array image (each slice through the texture cache, the upload) leaves `AnimatedTexture2D` for a function both
+classes call, and the animated textures are proven again by pictures. Not taken: `AnimatedTexture2D` fed by a
+`MovieResource` of layers as it is (the same GPU object, names that lie), and `Texture2DArray` as a level
+`AnimatedTexture2D` would inherit (a concrete base class).
+
+Lot 3 written and proven on Linux on 2026-12-29 (graphics doc `62-array-textures.md`, run
+`2026-12-29-rtx-3070-ti-array-image-shared-by-two-textures`): `TextureResource::ArrayImage` (the shared functions),
+`AnimatedTexture2D` on it (same cache files to the byte, same pictures), `TextureResource::Texture2DArray` created and
+refused by a temporary probe. Left to lot 4, its first reader: a shader which SAMPLES one. Its defaults, stated to the
+owner: the slices stay in memory (48 MiB for three arrays of four 1024² layers), it resizes nothing, it is not in the
+ray tracing's bindless table.
+
+Lot 4, two answers of the owner (2026-12-29):
+
+- **"Fonctions partagées"**: `Material::LayeredResource` fills the same `Surface` structure as a file material, and
+  what takes a `Surface` to the lighting (the structure, the bounds of its values, the declarations to the light
+  generator, the environment reflection, what is asked of the vertex stage: about 250 lines of `ShaderResource`) leaves
+  `ShaderResource` for functions both classes call, as `ArrayImage` did in lot 3. `ShaderResource` is touched: the file
+  materials are proven again by pictures before and after. Unreal has one material compiler, Unity HDRP's LayeredLit
+  and Lit share their includes. Not kept: a second writing of it inside `LayeredResource` (two writings of one
+  contract); a `LayeredResource` which generates a text for an inner `ShaderResource` (12 2D textures and 32 named
+  values at most, no array texture: widened for a use which is not its own).
+- **"A — Termes typés explicites"**: a term of a rule is an object with its `Type` and named bounds. The file lives in
+  the `Materials` store and is known by its `Layers` key (as a file material by its `Source` key):
+
+  ```json
+  {
+  	"SliceSize": 1024,
+  	"Layers": [
+  		{ "Material": "Grounds/Sand002", "Repeat": 4.0 },
+  		{ "Material": "Grounds/Grass001", "Repeat": 6.0,
+  			"Rule": [
+  				{ "Type": "Slope", "Min": 0, "Max": 28, "FeatherMin": 0, "FeatherMax": 8 },
+  				{ "Type": "Altitude", "Min": 3, "Max": 900, "FeatherMin": 2, "FeatherMax": 150 }
+  			] }
+  	]
+  }
+  ```
+
+  The values above are an illustration, not a tuning. Several terms of one type are allowed in a layer; a new term
+  (a noise, a mask, the height above the water) adds a `Type`. Not kept: one key per type (`"Slope": [0, 28]`,
+  `"SlopeFeather": [0, 8]`: one term of each type per layer, each new term its own writing); positional arrays
+  (`["Slope", 0, 28, 0, 8]`).
+
 ### Read in the code (2026-12-28)
 
 - An eligible opaque material runs its fragment code ONCE per pixel since the sun is resolved from the G-buffer
