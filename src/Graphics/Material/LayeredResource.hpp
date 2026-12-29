@@ -46,11 +46,11 @@
 
 /* Local inclusions for usages. */
 #include "Hash/FNV1a.hpp"
+#include "LayerRules.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
-#include "StaticVector.hpp"
 #include "SurfaceProgram.hpp"
 #include "ThreadSafety.hpp"
 
@@ -148,86 +148,23 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKBlendDepth{"BlendDepth"};
 			static constexpr auto JKMaterial{"Material"};
 			static constexpr auto JKRepeat{"Repeat"};
+			/* The keys of what a rule holds are LayerRules's. */
 			static constexpr auto JKRule{"Rule"};
-			static constexpr auto JKType{"Type"};
-			static constexpr auto JKMin{"Min"};
-			static constexpr auto JKMax{"Max"};
-			static constexpr auto JKFeatherMin{"FeatherMin"};
-			static constexpr auto JKFeatherMax{"FeatherMax"};
-			static constexpr auto JKNoise{"Noise"};
-			static constexpr auto JKAmplitude{"Amplitude"};
-			static constexpr auto JKScale{"Scale"};
-			static constexpr auto JKOctaves{"Octaves"};
-			static constexpr auto JKSeed{"Seed"};
 			static constexpr auto JKVariation{"Variation"};
 			static constexpr auto JKFarRepeat{"FarRepeat"};
 			static constexpr auto JKFarTileSize{"FarTileSize"};
 
 			/** @brief The most layers one material can stack (owner, 2026-12-27). */
-			static constexpr size_t MaxLayers{16};
-
-			/** @brief The most terms the rule of one layer can hold. */
-			static constexpr size_t MaxTerms{8};
-
-			/** @brief The most different noises one material can hold: each one is computed for every pixel. */
-			static constexpr size_t MaxFields{8};
-
-			/** @brief The most octaves of a noise, and the count when the file does not give "Octaves". */
-			static constexpr uint32_t MaxOctaves{4};
-			static constexpr uint8_t DefaultOctaves{3};
+			static constexpr size_t MaxLayers{LayerRules::MaxLayers};
 
 			/** @brief The share of the view's height under which a tile gives way to its far scale, without "FarTileSize". */
 			static constexpr float DefaultFarTileSize{0.08F};
-
-			/** @brief The field index of a term which reads no noise. */
-			static constexpr uint8_t NoField{255};
 
 			/** @brief The side of a slice when the file does not give "SliceSize" (owner, 2026-12-28). */
 			static constexpr uint32_t DefaultSliceSize{1024};
 
 			/** @brief The share of the height range over which two layers mix when the file does not give "BlendDepth". */
-			static constexpr float DefaultBlendDepth{0.2F};
-
-			/** @brief What a term of a rule measures. */
-			enum class TermType : uint8_t
-			{
-				/** @brief The angle between the normal of the geometry and the vertical, in degrees: 0 on flat ground. */
-				Slope,
-				/** @brief The world height (+Y), in metres. */
-				Altitude,
-				/** @brief A noise of the material, from 0 to 1. */
-				Noise
-			};
-
-			/** @brief A noise: a field of values from 0 to 1 over the world's X and Z. */
-			struct Field final
-			{
-				/** @brief The size of its largest features, in metres. */
-				float scale{1.0F};
-				uint16_t seed{0};
-				uint8_t octaves{DefaultOctaves};
-
-				/** @brief Two noises of the same numbers, as the file wrote them, are one field. */
-				[[nodiscard]]
-				bool operator== (const Field & other) const noexcept = default;
-			};
-
-			/**
-			 * @brief One term of a rule: 1 between Min and Max, falling to 0 over FeatherMin below Min and over
-			 * FeatherMax above Max.
-			 */
-			struct Term final
-			{
-				float minimum{0.0F};
-				float maximum{0.0F};
-				float featherMinimum{0.0F};
-				float featherMaximum{0.0F};
-				/** @brief How far the noise moves what a Slope or Altitude term measures, in its unit. */
-				float amplitude{0.0F};
-				TermType type{TermType::Slope};
-				/** @brief The noise the term reads (Noise), or is moved by (the others); NoField for none. */
-				uint8_t field{NoField};
-			};
+			static constexpr float DefaultBlendDepth{LayerRules::DefaultBlendDepth};
 
 			/**
 			 * @brief Constructs a layered material.
@@ -300,6 +237,29 @@ namespace EmEn::Graphics::Material
 			layerCount () const noexcept
 			{
 				return m_layers.size();
+			}
+
+			/**
+			 * @brief Returns the name of the material of a layer, as the file wrote it.
+			 * @param layer The rank of the layer. @pre Below layerCount().
+			 */
+			[[nodiscard]]
+			const std::string &
+			layerMaterialName (size_t layer) const noexcept
+			{
+				return m_layers[layer].materialName;
+			}
+
+			/**
+			 * @brief Returns where the layers lie: the rules of the material, which answer for a point in C++.
+			 * @note Constant once the material is loaded (isLoaded()); empty and being written before: read it from
+			 * another thread only after the load.
+			 */
+			[[nodiscard]]
+			const LayerRules &
+			rules () const noexcept
+			{
+				return m_rules;
 			}
 
 			/** @brief Returns the side of a slice, in texels. */
@@ -457,7 +417,6 @@ namespace EmEn::Graphics::Material
 				uint8_t albedoRed{255};
 				uint8_t albedoGreen{255};
 				uint8_t albedoBlue{255};
-				Base::StaticVector< Term, MaxTerms > rule;
 			};
 
 			/**
@@ -476,34 +435,6 @@ namespace EmEn::Graphics::Material
 			 */
 			[[nodiscard]]
 			bool parseLayer (size_t index, const Json::Value & node) noexcept;
-
-			/**
-			 * @brief Reads the rule of a layer.
-			 * @param index The rank of the layer.
-			 * @param node The JSON array of the terms.
-			 * @param layer The layer which receives them.
-			 * @return bool False, traced, when a term is refused.
-			 */
-			[[nodiscard]]
-			bool parseRule (size_t index, const Json::Value & node, Layer & layer) noexcept;
-
-			/**
-			 * @brief Reads one term of a rule.
-			 * @param node The JSON value of the term.
-			 * @param term The term which receives it.
-			 * @return const char * nullptr, or why the term is refused.
-			 */
-			[[nodiscard]]
-			const char * readTerm (const Json::Value & node, Term & term) noexcept;
-
-			/**
-			 * @brief Reads the three numbers of a noise and finds its field, added when the material has not got it.
-			 * @param node The JSON value which holds "Scale", "Octaves" and "Seed".
-			 * @param index Where the index of the field goes.
-			 * @return const char * nullptr, or why the noise is refused.
-			 */
-			[[nodiscard]]
-			const char * readField (const Json::Value & node, uint8_t & index) noexcept;
 
 			/**
 			 * @brief Reads what the file says of the whole stack beside its layers: the far tile size, the variation.
@@ -622,8 +553,9 @@ namespace EmEn::Graphics::Material
 
 			/* The layers; read by the creation, constant after the load. */
 			std::vector< Layer > m_layers;
-			/* The noises of the rules and of the variation, each one once; constant after the load. */
-			Base::StaticVector< Field, MaxFields > m_fields;
+			/* Where each layer lies: one rule per layer of m_layers, and the noises, the variation's included; constant
+			 * after the load. */
+			LayerRules m_rules;
 			/* The block: 4 floats a word. Word 0 is (blend depth, count of layers, far tile size, twice it); one word
 			 * per noise (1 / scale, octaves, seed, 0); one for the variation when there is one (amplitude, 0, 0, 0);
 			 * then, per layer, one word (repeat X, repeat Y, normal scale, far ratio) followed, per term, by one word
@@ -637,11 +569,10 @@ namespace EmEn::Graphics::Material
 			size_t m_codegenIdentity{0};
 			uint32_t m_wordCount{0};
 			uint32_t m_sliceSize{DefaultSliceSize};
-			float m_blendDepth{DefaultBlendDepth};
 			float m_farTileSize{DefaultFarTileSize};
 			float m_variationAmplitude{0.0F};
 			uint16_t m_requirements{BaseRequirements};
-			uint8_t m_variationField{NoField};
+			uint8_t m_variationField{LayerRules::NoField};
 	};
 }
 

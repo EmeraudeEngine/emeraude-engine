@@ -1,0 +1,669 @@
+/*
+ * src/Graphics/Material/LayerRules.cpp
+ * This file is part of Emeraude-Engine
+ *
+ * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
+ *
+ * Emeraude-Engine is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * Emeraude-Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Emeraude-Engine; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * Complete project and additional information can be found at :
+ * https://github.com/EmeraudeEngine/emeraude-engine
+ *
+ * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
+ */
+
+#include "LayerRules.hpp"
+
+/* STL inclusions. */
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <optional>
+#include <utility>
+
+/* Local inclusions. */
+#include "FastJSON.hpp"
+#include "Math/Base.hpp"
+
+namespace EmEn::Graphics::Material
+{
+	using namespace Base;
+
+	/* NOTE: Every function below which has a twin is written under its GLSL, in the same order of operations: a
+	 * change of one is a change of the other, proven again by the comparison of graphics doc 63. */
+
+	namespace
+	{
+		/* 1 from term.x to term.y, falling to 0 over the feathers; how much a layer covers what lies under it. */
+		constexpr std::string_view BlendFunctions{
+			"/* 1 from term.x to term.y, falling to 0 over term.z below and over term.w above. */" "\n"
+			"float emBand (float value, vec4 term)" "\n"
+			"{" "\n"
+			"\t" "float low = clamp((value - term.x) / max(term.z, 1.0e-6) + 1.0, 0.0, 1.0);" "\n"
+			"\t" "float high = clamp((term.y - value) / max(term.w, 1.0e-6) + 1.0, 0.0, 1.0);" "\n"
+			"\t" "return low * low * (3.0 - 2.0 * low) * high * high * (3.0 - 2.0 * high);" "\n"
+			"}" "\n\n"
+			"/* How much a layer covers what lies under it: its mask is a threshold the difference of the heights is" "\n"
+			" * compared with, over 'depth'. 0 where the mask is 0, 1 where it is 1, whatever the heights. */" "\n"
+			"float emCover (float mask, float height, float below, float depth)" "\n"
+			"{" "\n"
+			"\t" "float relative = clamp(0.5 + 0.5 * (height - below), 0.0, 1.0);" "\n"
+			"\t" "return clamp((relative - (1.0 - mask) * (1.0 + depth) + depth) / depth, 0.0, 1.0);" "\n"
+			"}" "\n\n"
+		};
+
+		/* Integer arithmetic up to the last line of the hash, so that the same field is computed by hash() below. */
+		constexpr std::string_view NoiseFunctions{
+			"/* A number from 0 to 1 for a cell of the grid (pcg2d: M. Jarzynski, M. Olano, \"Hash Functions for GPU" "\n"
+			" * Rendering\", Journal of Computer Graphics Techniques 9(3), 2020). */" "\n"
+			"float emHash (ivec2 cell, uint seed)" "\n"
+			"{" "\n"
+			"\t" "uvec2 v = (uvec2(cell) + seed * uvec2(0x9E3779B1u, 0x85EBCA6Bu)) * 1664525u + 1013904223u;" "\n\n"
+			"\t" "v.x += v.y * 1664525u;" "\n"
+			"\t" "v.y += v.x * 1664525u;" "\n"
+			"\t" "v ^= v >> 16u;" "\n"
+			"\t" "v.x += v.y * 1664525u;" "\n"
+			"\t" "v.y += v.x * 1664525u;" "\n"
+			"\t" "v ^= v >> 16u;" "\n\n"
+			"\t" "return float(v.x >> 8u) * (1.0 / 16777216.0);" "\n"
+			"}" "\n\n"
+			"float emValueNoise (vec2 p, uint seed)" "\n"
+			"{" "\n"
+			"\t" "const vec2 base = floor(p);" "\n"
+			"\t" "const vec2 f = p - base;" "\n"
+			"\t" "const vec2 u = f * f * (3.0 - 2.0 * f);" "\n"
+			"\t" "const ivec2 cell = ivec2(base);" "\n\n"
+			"\t" "return mix(" "\n"
+			"\t\t" "mix(emHash(cell, seed), emHash(cell + ivec2(1, 0), seed), u.x)," "\n"
+			"\t\t" "mix(emHash(cell + ivec2(0, 1), seed), emHash(cell + ivec2(1, 1), seed), u.x)," "\n"
+			"\t\t" "u.y);" "\n"
+			"}" "\n\n"
+			"/* A field from 0 to 1, 0.5 on average. field: (1 / scale in metres, octaves, seed, -); 'metres' is the" "\n"
+			" * ground a pixel covers: an octave whose cell falls under a pixel fades to its mean instead of sparkling." "\n"
+			" * The sum is stretched by 2 around its mean: a sum of octaves seldom leaves the middle half. */" "\n"
+			"float emField (vec2 position, float metres, vec4 field)" "\n"
+			"{" "\n"
+			"\t" "const uint seed = uint(field.z);" "\n"
+			"\t" "const int octaves = int(field.y);" "\n"
+			"\t" "vec2 p = position * field.x;" "\n"
+			"\t" "float cells = metres * field.x;" "\n"
+			"\t" "float sum = 0.0;" "\n"
+			"\t" "float amplitude = 0.5;" "\n"
+			"\t" "float weights = 0.0;" "\n\n"
+			"\t" "for ( int octave = 0; octave < 4; ++octave )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "if ( octave >= octaves )" "\n"
+			"\t\t" "{" "\n"
+			"\t\t\t" "break;" "\n"
+			"\t\t" "}" "\n\n"
+			"\t\t" "sum += amplitude * mix(emValueNoise(p, seed), 0.5, smoothstep(0.5, 1.0, cells));" "\n"
+			"\t\t" "weights += amplitude;" "\n"
+			"\t\t" "p = p * 2.03 + vec2(17.1, 5.7);" "\n"
+			"\t\t" "cells *= 2.03;" "\n"
+			"\t\t" "amplitude *= 0.5;" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return clamp(0.5 + (sum / max(weights, 1.0e-6) - 0.5) * 2.0, 0.0, 1.0);" "\n"
+			"}" "\n\n"
+		};
+		static_assert(LayerRules::MaxOctaves == 4, "The loop of emField() is written for four octaves.");
+
+		constexpr std::string_view MeasuresGLSL{
+			"\t" "const float emSlope = degrees(acos(clamp(i.worldNormal.y, -1.0, 1.0)));" "\n"
+			"\t" "const float emAltitude = i.worldPosition.y;" "\n"
+		};
+
+		/* What emField() multiplies and adds from one octave to the next. */
+		constexpr float Lacunarity{2.03F};
+		constexpr float OctaveOffsetX{17.1F};
+		constexpr float OctaveOffsetY{5.7F};
+
+		/* The cells of a noise beyond which nothing is read: far outside of any world, and of what an int holds. */
+		constexpr float CellLimit{1.0e9F};
+
+		/** @brief GLSL's clamp() between 0 and 1. A value which is not a number stays one. */
+		[[nodiscard]]
+		constexpr float
+		saturate (float value) noexcept
+		{
+			return std::clamp(value, 0.0F, 1.0F);
+		}
+
+		/** @brief GLSL's mix(). */
+		[[nodiscard]]
+		constexpr float
+		mix (float first, float second, float share) noexcept
+		{
+			return (first * (1.0F - share)) + (second * share);
+		}
+
+		/** @brief t * t * (3 - 2 * t). */
+		[[nodiscard]]
+		constexpr float
+		smooth (float value) noexcept
+		{
+			return value * value * (3.0F - (2.0F * value));
+		}
+
+		/** @brief GLSL's smoothstep(). @pre low < high. */
+		[[nodiscard]]
+		constexpr float
+		smoothStep (float low, float high, float value) noexcept
+		{
+			return smooth(saturate((value - low) / (high - low)));
+		}
+
+		/** @brief The cell a coordinate falls in, as ivec2(floor(p)) gives it; 0 outside of what a cell can be. */
+		[[nodiscard]]
+		int32_t
+		cellOf (float floored) noexcept
+		{
+			/* NOTE: Written as what is accepted: a value which is not a number fails both comparisons, and its conversion
+			 * would be undefined. */
+			if ( floored > -CellLimit && floored < CellLimit )
+			{
+				return static_cast< int32_t >(floored);
+			}
+
+			return 0;
+		}
+
+		/** @brief The twin of emValueNoise(): the four corners of the cell, smoothed. */
+		[[nodiscard]]
+		float
+		valueNoise (const Math::Vector< 2, float > & point, uint32_t seed) noexcept
+		{
+			const auto baseX = std::floor(point[Math::X]);
+			const auto baseY = std::floor(point[Math::Y]);
+			const auto shareX = smooth(point[Math::X] - baseX);
+			const auto shareY = smooth(point[Math::Y] - baseY);
+			const auto cellX = cellOf(baseX);
+			const auto cellY = cellOf(baseY);
+
+			return mix(
+				mix(LayerRules::hash(cellX, cellY, seed), LayerRules::hash(cellX + 1, cellY, seed), shareX),
+				mix(LayerRules::hash(cellX, cellY + 1, seed), LayerRules::hash(cellX + 1, cellY + 1, seed), shareX),
+				shareY
+			);
+		}
+	}
+
+	std::string
+	BlockWords::push (const std::array< float, 4 > & word) noexcept
+	{
+		const auto index = m_values.size() / 4;
+
+		m_values.insert(m_values.end(), word.cbegin(), word.cend());
+
+		std::string name{m_arrayName};
+		name += '[';
+		name += std::to_string(index);
+		name += ']';
+
+		return name;
+	}
+
+	void
+	LayerRules::clear () noexcept
+	{
+		m_rules.clear();
+		m_fields.clear();
+		m_blendDepth = DefaultBlendDepth;
+	}
+
+	const char *
+	LayerRules::readField (const Json::Value & node, uint8_t & index) noexcept
+	{
+		if ( !node.isObject() )
+		{
+			return "its noise is not a JSON object";
+		}
+
+		const auto scale = FastJSON::getValue< float >(node, JKScale);
+
+		if ( !scale.has_value() || *scale <= 0.0F || *scale > 1.0e6F )
+		{
+			return "its noise has a 'Scale' in metres, above 0";
+		}
+
+		Field field;
+		field.scale = *scale;
+
+		if ( node.isMember(JKOctaves) )
+		{
+			const auto octaves = FastJSON::getValue< uint32_t >(node, JKOctaves);
+
+			if ( !octaves.has_value() || *octaves < 1U || *octaves > MaxOctaves )
+			{
+				return "its noise has 'Octaves' from 1 to 4";
+			}
+
+			field.octaves = static_cast< uint8_t >(*octaves);
+		}
+
+		if ( node.isMember(JKSeed) )
+		{
+			const auto seed = FastJSON::getValue< uint32_t >(node, JKSeed);
+
+			if ( !seed.has_value() || *seed > 65535U )
+			{
+				return "its noise has a 'Seed' from 0 to 65535";
+			}
+
+			field.seed = static_cast< uint16_t >(*seed);
+		}
+
+		for ( size_t known = 0; known < m_fields.size(); ++known )
+		{
+			if ( m_fields[known] == field )
+			{
+				index = static_cast< uint8_t >(known);
+
+				return nullptr;
+			}
+		}
+
+		if ( m_fields.full() )
+		{
+			return "the material already holds 8 different noises (a 'Scale', an 'Octaves' and a 'Seed' make one)";
+		}
+
+		index = static_cast< uint8_t >(m_fields.size());
+		m_fields.push_back(field);
+
+		return nullptr;
+	}
+
+	const char *
+	LayerRules::readTerm (const Json::Value & node, Term & term) noexcept
+	{
+		if ( !node.isObject() )
+		{
+			return "it is not a JSON object";
+		}
+
+		const auto typeName = FastJSON::getValue< std::string >(node, JKType).value_or("");
+
+		if ( typeName == "Slope" )
+		{
+			term.type = TermType::Slope;
+		}
+		else if ( typeName == "Altitude" )
+		{
+			term.type = TermType::Altitude;
+		}
+		else if ( typeName == "Noise" )
+		{
+			term.type = TermType::Noise;
+		}
+		else
+		{
+			return "its 'Type' is 'Slope' (degrees), 'Altitude' (metres) or 'Noise' (from 0 to 1)";
+		}
+
+		const auto minimum = FastJSON::getValue< float >(node, JKMin);
+		const auto maximum = FastJSON::getValue< float >(node, JKMax);
+
+		if ( !minimum.has_value() || !maximum.has_value() || *minimum > *maximum )
+		{
+			return "its 'Min' and 'Max' are two numbers, the first not above the second";
+		}
+
+		term.minimum = *minimum;
+		term.maximum = *maximum;
+
+		for ( const auto & [key, feather] : {std::pair{JKFeatherMin, &term.featherMinimum}, std::pair{JKFeatherMax, &term.featherMaximum}} )
+		{
+			if ( !node.isMember(key) )
+			{
+				continue;
+			}
+
+			const auto value = FastJSON::getValue< float >(node, key);
+
+			if ( !value.has_value() || *value < 0.0F )
+			{
+				return "its 'FeatherMin' and 'FeatherMax' are numbers, 0 or more";
+			}
+
+			*feather = *value;
+		}
+
+		if ( term.type == TermType::Noise )
+		{
+			/* The noise of such a term is written in the term itself. */
+			return node.isMember(JKNoise) ? "a 'Noise' term is not moved by a 'Noise' of its own" : this->readField(node, term.field);
+		}
+
+		if ( !node.isMember(JKNoise) )
+		{
+			return nullptr;
+		}
+
+		const auto & noise = node[JKNoise];
+
+		if ( !noise.isObject() )
+		{
+			return "its 'Noise' is not a JSON object";
+		}
+
+		const auto amplitude = FastJSON::getValue< float >(noise, JKAmplitude);
+
+		if ( !amplitude.has_value() || *amplitude < 0.0F )
+		{
+			return "its 'Noise' has an 'Amplitude' of 0 or more, in the unit of the term";
+		}
+
+		term.amplitude = *amplitude;
+
+		return this->readField(noise, term.field);
+	}
+
+	LayerRules::Refusal
+	LayerRules::addLayer (const Json::Value * rule) noexcept
+	{
+		if ( m_rules.full() )
+		{
+			return {.reason = "the stack already holds 16 layers", .term = -1};
+		}
+
+		Rule terms;
+
+		if ( rule != nullptr )
+		{
+			if ( !rule->isArray() || rule->size() > MaxTerms )
+			{
+				return {.reason = "it is an array of 8 terms at most", .term = -1};
+			}
+
+			const auto fieldCountBefore = m_fields.size();
+
+			for ( Json::ArrayIndex termIndex = 0; termIndex < rule->size(); ++termIndex )
+			{
+				Term term;
+
+				if ( const auto * reason = this->readTerm((*rule)[termIndex], term); reason != nullptr )
+				{
+					/* Nothing of a refused rule is left: the noises its first terms added leave with it. */
+					while ( m_fields.size() > fieldCountBefore )
+					{
+						m_fields.pop_back();
+					}
+
+					return {.reason = reason, .term = static_cast< int32_t >(termIndex)};
+				}
+
+				/* In capacity: the size of the array is checked above. */
+				terms.push_back(term);
+			}
+		}
+
+		/* In capacity: full() is checked above. */
+		m_rules.push_back(terms);
+
+		return {};
+	}
+
+	float
+	LayerRules::hash (int32_t cellX, int32_t cellY, uint32_t seed) noexcept
+	{
+		/* uvec2 v = (uvec2(cell) + seed * uvec2(0x9E3779B1u, 0x85EBCA6Bu)) * 1664525u + 1013904223u; */
+		auto valueX = ((static_cast< uint32_t >(cellX) + (seed * 0x9E3779B1U)) * 1664525U) + 1013904223U;
+		auto valueY = ((static_cast< uint32_t >(cellY) + (seed * 0x85EBCA6BU)) * 1664525U) + 1013904223U;
+
+		/* Twice: v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; */
+		for ( int round = 0; round < 2; ++round )
+		{
+			valueX += valueY * 1664525U;
+			valueY += valueX * 1664525U;
+			valueX ^= valueX >> 16U;
+			valueY ^= valueY >> 16U;
+		}
+
+		/* return float(v.x >> 8u) * (1.0 / 16777216.0); 24 bits: exact in a float. */
+		return static_cast< float >(valueX >> 8U) * (1.0F / 16777216.0F);
+	}
+
+	float
+	LayerRules::field (size_t index, const Math::Vector< 2, float > & position, float footprint) const noexcept
+	{
+		const auto & field = m_fields[index];
+		/* The block holds 1 / scale: the same number here. */
+		const auto frequency = 1.0F / field.scale;
+		const auto seed = static_cast< uint32_t >(field.seed);
+
+		/* vec2 p = position * field.x; */
+		Math::Vector< 2, float > point{position[Math::X] * frequency, position[Math::Y] * frequency};
+		auto cells = footprint * frequency;
+		auto sum = 0.0F;
+		auto amplitude = 0.5F;
+		auto weights = 0.0F;
+
+		for ( uint8_t octave = 0; octave < field.octaves; ++octave )
+		{
+			sum += amplitude * mix(valueNoise(point, seed), 0.5F, smoothStep(0.5F, 1.0F, cells));
+			weights += amplitude;
+			point = {(point[Math::X] * Lacunarity) + OctaveOffsetX, (point[Math::Y] * Lacunarity) + OctaveOffsetY};
+			cells *= Lacunarity;
+			amplitude *= 0.5F;
+		}
+
+		return saturate(0.5F + (((sum / std::max(weights, 1.0e-6F)) - 0.5F) * 2.0F));
+	}
+
+	float
+	LayerRules::band (float value, const Term & term) noexcept
+	{
+		const auto low = saturate(((value - term.minimum) / std::max(term.featherMinimum, 1.0e-6F)) + 1.0F);
+		const auto high = saturate(((term.maximum - value) / std::max(term.featherMaximum, 1.0e-6F)) + 1.0F);
+
+		return smooth(low) * smooth(high);
+	}
+
+	float
+	LayerRules::cover (float mask, Heights heights, float depth) noexcept
+	{
+		const auto relative = saturate(0.5F + (0.5F * (heights.layer - heights.below)));
+
+		return saturate(((relative - ((1.0F - mask) * (1.0F + depth))) + depth) / depth);
+	}
+
+	float
+	LayerRules::mask (const Rule & rule, const Measures & measures) noexcept
+	{
+		auto product = 1.0F;
+
+		for ( const auto & term : rule )
+		{
+			/* In range: a term's field was given by readField(), below fieldCount(). */
+			const auto noise = term.field != NoField ? measures.fields[term.field] : 0.5F;
+
+			if ( term.type == TermType::Noise )
+			{
+				product *= band(noise, term);
+
+				continue;
+			}
+
+			auto measure = term.type == TermType::Slope ? measures.slope : measures.altitude;
+
+			if ( term.field != NoField )
+			{
+				measure += term.amplitude * ((2.0F * noise) - 1.0F);
+			}
+
+			product *= band(measure, term);
+		}
+
+		return product;
+	}
+
+	LayerRules::Weights
+	LayerRules::weights (const SurfacePoint & point, float footprint) const noexcept
+	{
+		Weights result;
+
+		const auto & position = point.position;
+		/* i.worldNormal is normalized by the fragment program: the same here, whatever the caller's length. */
+		const auto normalLength = point.normal.length();
+
+		if ( m_rules.empty() || !std::isfinite(normalLength) || normalLength <= 0.0F || !std::isfinite(position[Math::X]) || !std::isfinite(position[Math::Y]) || !std::isfinite(position[Math::Z]) )
+		{
+			return result;
+		}
+
+		/* const float emSlope = degrees(acos(clamp(i.worldNormal.y, -1.0, 1.0))); const float emAltitude = i.worldPosition.y; */
+		result.slope = Math::Degree(Math::arcCosine(std::clamp(point.normal[Math::Y] / normalLength, -1.0F, 1.0F)));
+
+		Measures measures;
+		measures.slope = result.slope;
+		measures.altitude = position[Math::Y];
+
+		/* In capacity: as many values as m_fields holds noises. */
+		for ( size_t index = 0; index < m_fields.size(); ++index )
+		{
+			measures.fields.push_back(this->field(index, {position[Math::X], position[Math::Z]}, footprint));
+		}
+
+		/* The ground, then every layer over what lies under it, as surface() stacks them; the heights are neutral, and
+		 * so is their mix. In capacity: the two vectors hold MaxLayers, as m_rules does. */
+		result.masks.push_back(1.0F);
+		result.shares.push_back(1.0F);
+
+		for ( size_t layer = 1; layer < m_rules.size(); ++layer )
+		{
+			const auto layerMask = mask(m_rules[layer], measures);
+			/* No texture is read: the two heights are the neutral one. */
+			const auto share = cover(layerMask, Heights{}, m_blendDepth);
+
+			for ( auto & under : result.shares )
+			{
+				under *= 1.0F - share;
+			}
+
+			result.masks.push_back(layerMask);
+			result.shares.push_back(share);
+		}
+
+		for ( size_t layer = 1; layer < result.shares.size(); ++layer )
+		{
+			if ( result.shares[layer] >= result.shares[result.dominant] )
+			{
+				result.dominant = layer;
+			}
+		}
+
+		return result;
+	}
+
+	std::string_view
+	LayerRules::blendFunctionsGLSL () noexcept
+	{
+		return BlendFunctions;
+	}
+
+	std::string_view
+	LayerRules::noiseFunctionsGLSL () const noexcept
+	{
+		return m_fields.empty() ? std::string_view{} : NoiseFunctions;
+	}
+
+	std::string_view
+	LayerRules::measuresGLSL () noexcept
+	{
+		return MeasuresGLSL;
+	}
+
+	std::string
+	LayerRules::fieldName (size_t index) noexcept
+	{
+		return "emField" + std::to_string(index);
+	}
+
+	std::string
+	LayerRules::fieldsGLSL (BlockWords & words) const noexcept
+	{
+		std::string code;
+
+		if ( m_fields.empty() )
+		{
+			return code;
+		}
+
+		code += "\t" "const float emMetres = max(length(dFdx(i.worldPosition.xz)), length(dFdy(i.worldPosition.xz)));" "\n";
+
+		for ( size_t index = 0; index < m_fields.size(); ++index )
+		{
+			const auto & field = m_fields[index];
+
+			code += "\t" "const float ";
+			code += fieldName(index);
+			code += " = emField(i.worldPosition.xz, emMetres, ";
+			code += words.push({1.0F / field.scale, static_cast< float >(field.octaves), static_cast< float >(field.seed), 0.0F});
+			code += ");" "\n";
+		}
+
+		return code;
+	}
+
+	std::string
+	LayerRules::maskGLSL (size_t layer, BlockWords & words) const noexcept
+	{
+		std::string code;
+
+		for ( const auto & term : m_rules[layer] )
+		{
+			if ( !code.empty() )
+			{
+				code += " * ";
+			}
+
+			const auto band = words.push({term.minimum, term.maximum, term.featherMinimum, term.featherMaximum});
+
+			if ( term.type == TermType::Noise )
+			{
+				code += "emBand(";
+				code += fieldName(term.field);
+				code += ", ";
+				code += band;
+				code += ')';
+
+				continue;
+			}
+
+			code += "emBand(";
+			code += term.type == TermType::Slope ? "emSlope" : "emAltitude";
+
+			if ( term.field != NoField )
+			{
+				code += " + ";
+				code += words.push({term.amplitude, 0.0F, 0.0F, 0.0F});
+				code += ".x * (2.0 * ";
+				code += fieldName(term.field);
+				code += " - 1.0)";
+			}
+
+			code += ", ";
+			code += band;
+			code += ')';
+		}
+
+		if ( code.empty() )
+		{
+			code = "1.0";
+		}
+
+		return code;
+	}
+}

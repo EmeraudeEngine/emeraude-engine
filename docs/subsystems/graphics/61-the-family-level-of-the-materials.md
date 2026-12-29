@@ -231,6 +231,7 @@ Material::Interface            what the renderer asks of a material
         └── LayeredResource            a stack of standard materials (2026-12-29, doc 63)
 
 Material::SurfaceProgram       free functions: from a surface function to the lighting (ShaderResource, the layered one)
+Material::LayerRules           a value class: where the layers of a stack lie, in GLSL and in C++ (2026-12-29, doc 63)
 ```
 
 - **The needs of the vertex stage**: six answers, none virtual, read from the resource flag word: `usingTexture()`,

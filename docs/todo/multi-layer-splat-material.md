@@ -333,89 +333,34 @@ the height of the view), not by the distance to the camera; the variation is one
 file now has the earth as its ground and the sand as a layer (with the sand as the ground it showed inland wherever
 two layers fade into each other).
 
+**The rules asked in C++ (2026-12-29, the same day; owner: "On continue dans l'ordre", then "Masques + poids sans
+textures", "Classe de valeur à part", "Commande + forêt du terrain").** The rule, its noises and the blend left
+`LayeredResource` for a value class, `Material::LayerRules` (no GPU object), in which each piece is written twice
+side by side: the GLSL of the fragment program and the C++ which answers for a point (`weights()`: the mask of each
+layer, the shares of the stack with neutral heights, the dominant layer). The move changed no generated text (the
+same shader sources by their hashes). A typed console command, `getLayeredMaterialLayersAt()`, asks it; the
+testbed's terrain plants its forest with it under `ground=layers`. Measured agreement with the picture on a sphere
+of flat-colour layers: 99.8 % of 17 454 points in the two lit views, every disagreement one pixel away from the
+border. Graphics doc 63 § The rules asked in C++ and § Proof; run
+`docs/rundb/2026-12-29-rtx-3070-ti-layered-material-rules-in-cpp.md`. The noise lot was verified the same day on
+macOS and on Windows (two more run files, doc 63 § Cost).
+
 **Left in this item, in the order proposed** (each one a lot with its own proof; the owner ranks them):
 
-1. the C++ twin of the rule (which layer lies at a point: vegetation, physics, sounds), with its measured agreement
-   with the shader (the former lot 5, passed over to reach the picture); it now includes the noise, whose hash was
-   written to be recomputed;
-2. the masks owned by the terrain (binding 3 of the heightfield set): painted zones, drainage, forest floor;
-3. triplanar per layer (the cliffs stretch the UV of the surface; the noise stretches down them too);
-4. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
-5. the wetness modifier after the blend (the wet sand at the shore);
-6. the relief chain (parallax, displacement) from the blended height;
-7. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
+1. the masks owned by the terrain (binding 3 of the heightfield set): painted zones, drainage, forest floor; they
+   plug into `LayerRules` (a term which reads a mask, with its C++ side: the CPU copy of the mask);
+2. triplanar per layer (the cliffs stretch the UV of the surface; the noise stretches down them too);
+3. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
+4. the wetness modifier after the blend (the wet sand at the shore);
+5. the relief chain (parallax, displacement) from the blended height;
+6. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
    the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost);
-8. smaller ones met on the way: a slice index per layer (a material written twice has its slices twice on the GPU,
+7. smaller ones met on the way: a slice index per layer (a material written twice has its slices twice on the GPU,
    and is compressed twice on a cold cache); the owner of the three arrays in `getTextureMemory()`; a third scale
-   or a stochastic tiling if the far tile's own repetition shows; a variation per layer.
-
-### Read in the code (2026-12-28)
-
-- An eligible opaque material runs its fragment code ONCE per pixel since the sun is resolved from the G-buffer
-  (`docs/subsystems/graphics/56-deferred-directional-lights.md`): the trap "once per light pass" below now holds for the shadowed
-  lamps, the line lights, the cubemaps and the renders to texture only. There is no depth pre-pass: overdraw still multiplies it.
-- A descriptor set holds 16 bindings at most (`Vulkan/DescriptorSetLayout.hpp`, a `StaticVector`: `std::abort()` beyond). Separate
-  textures would stop at five layers; three arrays do not depend on the count.
-- A block-compressed 2D array with its mips per layer is already uploaded by `TextureResource::AnimatedTexture2D`
-  (`Vulkan::Image::createFromMipChain(…, layerCount)`, one `TextureCache::getOrCompress()` per layer). Missing: a class that is not
-  animated, and the layers brought to one size and one block format.
-- `Graphics::PackRecipe` (`ImageResource.hpp`) already composes an image channel by channel, a constant where a source is missing,
-  resampled as a texture: the brick of the neutral fallback. ⚠️ Its default constant is 255, which is a metalness of 1: a layer
-  gives its constants explicitly (metalness 0, a flat normal). A recipe without any source image is refused.
-- ⚠️ The mip chain of a BC7 image treats its alpha as an opacity (`TextureCompressor.cpp`, `Treatment::alpha`; the uncompressed
-  path: `Texture2D.cpp`, every texture that is not a normal map): `MipChain::dilateHoles()` rewrites the RGB of every texel
-  whose alpha is 0. With the height in the alpha of a data texture, the occlusion, the roughness and the metalness are rewritten
-  where the height is 0. A LATENT defect of the packed data texture: no material of the store triggers it today (a data texture
-  is packed from two maps at least; `Grounds/Sand002`, the only one packed with a height, has none at 0), but
-  `Grounds/Grass001-height` has 269 texels at 0 and every layer would carry its height there. **Corrected on
-  2026-12-28** (lot 1 of the layered material): `TextureResource::Usage::dataAlpha`, `TextureCache` version 7 on the owner's
-  decision (graphics doc 39 § What the alpha of a texture means). The defect was wider: a height of two plateaus is a binary mask,
-  whose holes start under the alpha cutoff and whose mips were rescaled.
-- The ground has ONE contact material, read without a position (`Scene::groundContactProperties()`).
-- The rays read the terrain through a proxy of 4096 m around the camera, whose coordinates are the tiled ones; a record has one
-  texture index per role and no transform of the coordinates.
-
-## The option map (analysis, 2026-09-13)
-
-Classified by WHERE the blend happens. O1, O2 and O4 need no engine work at all.
-
-| | Available today | Soft edge | G-buffer correct | RT correct | Render cost | Engine work |
-|---|---|---|---|---|---|---|
-| **O1a** overlaid layer, CUTOUT mask | yes | **no**, binary | yes | yes | ×2 light passes | none |
-| **O1b** overlaid layer, BLENDED mask | yes | yes | **no — destroyed** | no | ×2 light passes | none (unusable) |
-| **O2** split the geometry (path = sub-geometry) | yes | no, follows edges | yes | yes | none | none (DCC tooling) |
-| **O3** in-material splat | 4 layers, in a file (2026-12-24) | yes | yes | ⚠️ gap | N fetches × (1 + lights) | **substantial** |
-| **O4** offline bake (unique mapping) | yes | yes | yes | yes | none | none (tooling + VRAM) |
-| **O5** projected deferred decals | no | yes | yes | yes | low | blocked by `mrt-single-pass-deferred` |
-
-### O1 — the overlaid layer IS reachable today
-
-`MultiLayerMeshResource::load(geometry, materialList, rasterizationOptions)` takes ONE geometry and
-a LIST of materials (`src/Graphics/Renderable/MultiLayerMeshResource.hpp:281`). On a geometry with
-no sub-geometries — a terrain grid exactly — `subGeometryRange()` ignores the index and returns the
-full range (`src/Graphics/Geometry/VertexGridResource.hpp:186`, same fallback in
-`src/Graphics/Geometry/IndexedVertexResource.hpp:182`). So N layers are N full re-draws of the same
-triangles, each with its own material and its own `RasterizationOptions` (depth bias included), each
-dispatched independently into the opaque/translucent lists (`Scene::insertIntoRenderLists()`,
-`src/Scenes/Scene.rendering.cpp:2175`).
-
-⚠️ **But a BLENDED overlay destroys the G-buffer.** In the ambient pass a translucent material gets
-the MRT attachments in REPLACE (`blendEnable = FALSE`, ONE/ZERO) through `independentBlend`, on
-purpose, so water writes its own normal instead of the bottom's
-(`src/Saphir/Generator/SceneRendering.cpp:1143-1177`). A dirt layer covering the whole grid would
-therefore stamp its normals/albedo/material-properties at 100 % over the ENTIRE terrain, including
-where its alpha is 0 — RTGI, RTR, SSR, SSAO and TAA would read uniform dirt under a picture of
-grass. Only the CUTOUT variant (`AlphaTestEnabled`, the documented binary-coverage contract) is
-sound, and it buys a binary edge: `alphaToCoverageEnable` is hardcoded to `VK_FALSE`
-(`src/Vulkan/GraphicsPipeline.cpp:452`, `:478`), so alpha-to-coverage cannot soften it either.
-
-### O3 — why the in-material splat fits the architecture
-
-`setupLightGenerator()` hands the light generator **names of GLSL variables**, never values
-(`src/Graphics/Material/StandardResource.cpp:2543`). Declaring one folded variable per surface
-parameter makes the BRDF, the MRT, RTGI, SSR and TAA correct **by construction, with no change
-downstream**. The precedent exists: vertex colours are already folded into a single
-`SurfaceAlbedoFinal` for exactly that reason (`src/Graphics/Material/StandardResource.cpp:4159`).
+   or a stochastic tiling if the far tile's own repetition shows; a variation per layer; the physics and the sounds
+   asking `LayerRules` for the layer under a contact (today the ground layer's physical material everywhere);
+8. `LayerRules` is not verified on macOS nor on Windows yet (its hash must give the same bits there: unsigned
+   32-bit arithmetic, no floating-point step before the last line).
 
 ## What remains
 

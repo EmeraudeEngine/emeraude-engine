@@ -3,8 +3,11 @@
 > Written 2026-12-29 (lot 4 of the item `multi-layer-splat-material`; the owner's decisions are quoted there). Runs:
 > `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-first-picture.md`,
 > `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-noise-and-far-scale.md` (the noise and the far scale, added
-> the same day), `docs/rundb/2026-12-29-apple-m6-layered-material-validation.md`,
-> `docs/rundb/2026-12-29-multi-layered-material-validation-on-windows.md`.
+> the same day), `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-rules-in-cpp.md` (the rules asked in C++, the
+> same day), and on the other devices `docs/rundb/2026-12-29-apple-m6-layered-material-validation.md`,
+> `docs/rundb/2026-12-29-multi-layered-material-validation-on-windows.md`,
+> `docs/rundb/2026-12-29-apple-m6-layered-material-noise-validation.md`,
+> `docs/rundb/2026-12-29-multi-layered-material-noise-validation-on-windows.md`.
 
 ## What it is
 
@@ -17,6 +20,10 @@ a terrain.
 `Material::AbstractSurface`, beside `StandardResource` and `ShaderResource` (graphics doc 61): it fills the same
 `Surface` structure as a material written in GLSL and reaches the lighting through the same functions,
 `Material::SurfaceProgram`. Its `surface()` is GENERATED from the file; nobody writes GLSL.
+
+WHERE the layers lie (the rules, their noises, the blend) is a value class of its own, `Material::LayerRules`
+(`src/Graphics/Material/LayerRules.{hpp,cpp}`), which the material owns: it writes that part of the GLSL and answers
+the same question in C++ for a point (§ The rules asked in C++).
 
 | | |
 |---|---|
@@ -140,7 +147,9 @@ values live in the block, the STRUCTURE (how many layers, which terms) in the ge
 live without a compilation. `codegenIdentity()` is the hash of the generated text, which holds no name (a name of
 the store never enters a shader source); `getSharedUniformBufferIdentifier()` holds the word count.
 
-The generated `surface()` (`LayeredResource::finalize()`):
+The generated `surface()` (`LayeredResource::finalize()`, with the writers of `LayerRules` for the functions
+`emBand` / `emCover`, the measures, the noises and the mask of each layer; `BlockWords` gives each word added to the
+block the name the GLSL reads it by):
 
 - takes `dFdx(i.uv)` / `dFdy(i.uv)` once, outside every branch, and samples with `textureGrad`: a layer is only read
   where its mask is not 0, and a derivative taken inside a branch is undefined;
@@ -159,11 +168,11 @@ for `ViewSize`.
 
 ### The noise (owner, 2026-12-29: "Les deux", the moved band and the `Noise` term)
 
-Written only when the material holds a noise (`NoiseHelpers`):
+Written only when the material holds a noise (`LayerRules::noiseFunctionsGLSL()`):
 
 - `emHash(ivec2 cell, uint seed)`: pcg2d (M. Jarzynski, M. Olano, "Hash Functions for GPU Rendering", JCGT 9(3),
-  2020), integer arithmetic up to its last line, which keeps the 24 high bits: the same number can be computed in
-  C++, bit for bit (the twin of the rule will need it). The same family as the shore foam of the standard material
+  2020), integer arithmetic up to its last line, which keeps the 24 high bits: the same number is computed in
+  C++, bit for bit (`LayerRules::hash()`). The same family as the shore foam of the standard material
   (`sfHash`), which has no seed.
 - `emValueNoise(p, seed)`: the four corners of the cell, smoothed.
 - `emField(position, metres, field)`: up to four octaves (2.03 times finer each, half the weight), normalized, then
@@ -196,6 +205,63 @@ Written only when the material holds a noise (`NoiseHelpers`):
 - **Not done**: a far scale does not remove the repetition, it moves it to a tile 6 times larger; a third scale, or
   a stochastic tiling (Heitz and Neyret 2018; Mikkelsen, JCGT 2022: three reads per layer everywhere), would. A
   variation per layer.
+
+## The rules asked in C++ (`Material::LayerRules`; owner, 2026-12-29)
+
+Owner decisions: 2026-12-28, "the rule runs in the shader, with a C++ twin"; 2026-12-29, what it answers ("Masques +
+poids sans textures"), where it lives ("Classe de valeur à part") and its first users ("Commande + forêt du
+terrain").
+
+`LayerRules` is a value class without any GPU object: one rule per layer (the ground first, a list of `Term`), the
+noises (`Field`, each one once) and the blend depth. `LayeredResource` fills it from its file (`readField()`,
+`addLayer()`, which answer the reason of a refusal; the material traces it with its name; a refused rule leaves
+nothing behind, neither the layer nor a noise its first terms added) and gives it for reading
+(`LayeredResource::rules()`). Every piece exists twice in ONE file, the C++ written under its GLSL in the same order
+of operations:
+
+| GLSL (the fragment program) | C++ | |
+|---|---|---|
+| `emHash()` | `LayerRules::hash()` | the same bits (unsigned integer arithmetic, 24 bits kept) |
+| `emValueNoise()`, `emField()` | `LayerRules::field()` | the same sums; `footprint` is `emMetres` (0 = every octave) |
+| `emBand()` | `LayerRules::band()` | |
+| `emCover()` | `LayerRules::cover()` | |
+| `emSlope`, `emAltitude`, the mask of a layer, the stack | `LayerRules::weights({position, normal})` | the normal is normalized, as `i.worldNormal` is |
+
+The arguments which could be exchanged by mistake are structures with named members (`SurfacePoint{position,
+normal}`, `Heights{layer, below}`, a `Vector< 2 >` for the X and Z of a noise): the reading of clang-tidy
+(`bugprone-easily-swappable-parameters`) on the first writing, fixed by the signatures.
+
+`weights()` answers, for a world position and a world normal:
+
+- `masks`: per layer, what its rule gives (1 for the ground);
+- `shares`: per layer, what it shows once the layers above it are laid; they sum to 1. **No texture is read**: the
+  heights are taken as neutral (0.5 against 0.5), so the shares are those of the picture inside a layer and differ
+  from it across the border between two layers, over the width of the blend, by what the height maps decide there;
+- `dominant`: the layer with the largest share (the upper one of two equal shares);
+- `slope`: the angle the rules read, in degrees.
+
+It answers WITHOUT any layer (empty `masks` and `shares`) for a stack without a layer, a position which is not finite
+or a normal which is zero or not finite: check `shares.empty()` before reading `dominant`. A material which failed
+to load holds no layer.
+
+- **Thread**: the rules are written by the load of the material and constant afterwards; every const method may
+  then be called from any thread. They are complete when `LayeredResource::load()` has returned, before the images
+  are: a consumer which needs them at once loads the material synchronously (`getResource(name, false)`), another
+  one waits for `isLoaded()`.
+- **Cost**: no allocation (`StaticVector`); per point, each noise of the stack (four hashes an octave) and each
+  term. The testbed's terrain asks it for 1.5 million points while planting.
+- **Console**: `Core.RendererService.getLayeredMaterialLayersAt(material, x, y, z, normalX, normalY, normalZ)`
+  answers the slope, then per layer its material, its mask and its share, and the dominant layer, as JSON
+  (`docs/ai-runtime-control.md`). It refuses a point which is not finite, a zero normal, a material which is not
+  loaded.
+- **First user**: the testbed's `terrain` demo with `ground=layers` plants a tree only where the grass layer
+  dominates.
+- Unreal Engine 5: the CPU knows the PAINTED weights of a landscape (`GetLayerWeightAtLocation`, the grass types,
+  the physical material per layer); a layer placed by the material graph is read back from a GPU render (the
+  landscape's physical material output, the grass maps). Unity: the painted alpha maps of a `TerrainData`
+  (`GetAlphamaps`); a layer placed by a shader is unknown to the CPU. Here the rule is data, evaluated directly:
+  **equal for what is asked (which layer lies here), better in that no readback and no baked map is needed; below
+  both for painted weights, which do not exist yet**.
 
 ## Proof (Linux, RTX 3070 Ti, Release; the rundb file holds the numbers)
 
@@ -230,9 +296,27 @@ working tree on `develop@0cd0cfc6`.
   demo's new file: 0 `VUID-`, 0 `[Error]`, five poses looked at (the borders leave the level lines, earth patches
   in the grass, no repetition visible at 600 m, the ground at 2 m unchanged); the default ground unchanged
   (0.06 to 0.15 / 255 against the previous binary).
+- **The rules moved to `LayerRules`, then asked in C++** (the same day, the working tree after `83b13e6c`; run
+  `2026-12-29-rtx-3070-ti-layered-material-rules-in-cpp`):
+  - the move changed no generated text: the terrain's launch wrote the same 165 shader binaries, each named by the
+    hash of its source, as the binary of before; the 15 files of the refusals answer the same (26 distinct reasons,
+    word for word); the pictures are within the noise (0.03 to 0.09 / 255 on the ground);
+  - **the agreement of the two sides**: a sphere of 20 m with a stack of six flat-colour layers (red, green, blue;
+    two altitude bands, three slope bands, two `Noise` terms, two moved terms), three views of 1280 × 720, one
+    point in two of the sphere's disc asked through the console command and compared with the strongest channel of
+    its pixel. Side view 8707 of 8727 points agree (99.77 %), view from above 8714 of 8727 (99.85 %): every
+    disagreement is 1 pixel away from the colour asked. View from below 6927 of 7034 (98.5 %, 1693 points too dark
+    to read left out): 96 of its 107 disagreements are in the darkest pixels read (a blue surface which a warm
+    bounce shows as red at 12 to 25 / 255; above 25 / 255, 11 in 3627). The control (the picture mirrored) agrees at
+    55 to 78 %;
+  - the terrain's forest with `ground=layers`: 0 `VUID-`, 0 `[Error]`, 678 199 trees, 520 660 nodes left bare by
+    the ground; with the default ground 682 602 trees and 0 node left bare by the ground;
+  - after the corrections of the gate (signatures, a refused rule which leaves no noise): the answers of the C++
+    side are the same point by point, the two series of refusals and the forest give the same reasons and the same
+    counts, and `tools/mcp-conformance.py` passes 2405 checks with the new command (0 failed).
 - Not run: a scene definition with a `Layered` ground; a layer whose images are larger or smaller than the slice
-  beyond 2048² → 1024² and 512² → 1024² (the store's sizes for the four materials used); a layer with a colour and
-  no albedo texture; macOS, Windows, AMD.
+  beyond 2048² → 1024² and 512² → 1024² (the store's sizes for the four materials used); AMD. A layer with a colour
+  and no albedo texture is what the agreement's sphere is made of.
 
 ## Cost
 
@@ -268,6 +352,12 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
   whose memory is slower (the 16 GB unified one) before being forgotten.
 - A file decides its own cost: fewer fields (terms which share one), fewer octaves, no `FarRepeat` on a layer
   which never shows far away.
+- **On the two other devices** (the same heads, the same poses, three alternated launches of each ground): Apple M6
+  through MoltenVK 81.2 → 76.2, 77.2 → 67.8, 83.1 → 81.4 frames per second (−6.2 / −12.2 / −2.0 %), scene pass
+  +0.72 / +1.47 / +0.37 ms (`2026-12-29-apple-m6-layered-material-noise-validation`); NVIDIA RTX 3500 Ada laptop
+  186.4 → 173.0, 178.9 → 154.9, 183.9 → 179.6, scene pass +0.36 / +0.81 / +0.14 ms
+  (`2026-12-29-multi-layered-material-noise-validation-on-windows`). The same relative cost on the three devices;
+  about twice the milliseconds on the unified-memory one.
 
 - The cost is per pixel, and paid where several layers meet: a pixel inside one layer reads that layer and the
   ground; a pixel on a border reads both. Where a mask is 0 the layer costs its mask only.
@@ -297,6 +387,7 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
 | Projection | triplanar by graph nodes | HDRP triplanar per layer | the UV of the surface only: **steep faces stretch, below both** |
 | Rays (reflections, global illumination) | the full material | the full material (HDRP) | a grey dielectric: **below both** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
+| Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; nothing painted yet |
 
 What closes the gaps is in the item `multi-layer-splat-material`: masks (the terrain's binding 3), triplanar per
 layer, the relief chain, the rays, the wetness modifier.
@@ -315,12 +406,17 @@ layer, the relief chain, the rays, the wetness modifier.
   summits): the layers have no slice index of their own.
 - **`getTextureMemory()` lists no owner for the three arrays**: its material part walks the standard materials only
   (found by the macOS run). The arrays are in its textures and in its total.
-- **The C++ twin of the rule** (where a layer lies, asked by the placement of vegetation or by the physics) is not
-  written.
-- **Verified on macOS (Apple M6, MoltenVK) and on Windows (NVIDIA and Intel)** for the first form of the class
-  (`1b126fa3`: builds, gate, the terrain drawn, 0 validation error, block-compressed arrays); the noise and the far
-  scale are not verified there yet. An array of five 1024² layers is 6.68 MiB on the NVIDIA devices, 6.72 MiB on
-  the Apple one, 7.75 MiB on the Intel one: not explained.
+- **The C++ side of the rules reads no height map**: its shares are exact inside a layer, approximate across a
+  border (§ The rules asked in C++). It also reads the exact slope of the point it is given, where the fragment
+  program, far away, reads the slope of the relief's level of detail; and it reads every octave of a noise unless
+  it is given a footprint.
+- **Nothing but a planting asks the rules yet**: the physics and the sounds still read the ground layer's physical
+  material everywhere (one contact material per surface).
+- **Verified on macOS (Apple M6, MoltenVK) and on Windows (NVIDIA and Intel)** up to the noise, the far scale and
+  the variation (`83b13e6c`: builds, gate, the terrain drawn with both grounds, 0 validation error, the cost). Not
+  run there: the refusals of the new keys, a material written in GLSL which asks for `ViewSize` (compiled only), a
+  cold texture cache, and everything of `LayerRules` (written after). An array of five 1024² layers is 6.68 MiB on
+  the NVIDIA devices, 6.72 MiB on the Apple one, 7.75 MiB on the Intel one: not explained.
 - Not run: AMD; a device without block compression; the forward lane without bindless textures; a cutout written
   in GLSL on the Intel device since `SurfaceProgram`.
 
@@ -332,6 +428,10 @@ layer, the relief chain, the rays, the wetness modifier.
   guard (`tools/template-guard/TemplateInstantiation.cpp`).
 - `AbstractSurface::usingPrimaryTextureCoordinates()` only looks at the coordinates with `TextureEnabled` raised:
   a class which samples textures raises both flags, or the vertex stage gives no UV and the program fails to link.
+- **A change of a function of `LayerRules` is a change of its twin**: the GLSL text and the C++ under it are kept in
+  the same order of operations, and the agreement is measured (the sphere of the proof), never assumed.
+- The terrain's `getNormalAt()` is an interpolated normal, NOT of unit length (base `VertexFactory::Grid`):
+  `LayerRules::weights()` normalizes what it is given.
 - A feather of 0 is a division by a floor (`max(feather, 1e-6)`), a hard edge: never a division by zero.
 - `SliceSources` (the images of one layer at the slice size) keeps pointers into a vector reserved once: it refuses
   a seventh entry instead of growing.

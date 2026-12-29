@@ -276,6 +276,7 @@
 #include "Graphics/Material/GPURTMaterialData.hpp"
 #include "Graphics/Material/Helpers.hpp"
 #include "Graphics/Material/Interface.hpp"
+#include "Graphics/Material/LayerRules.hpp"
 #include "Graphics/Material/LayeredResource.hpp"
 #include "Graphics/Material/Materials.hpp"
 #include "Graphics/Material/PathResource.hpp"

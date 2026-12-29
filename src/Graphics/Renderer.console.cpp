@@ -70,6 +70,8 @@
 #include "Graphics/DeferredLightResolve.hpp"
 #include "Graphics/FrameCapture.hpp"
 #include "Graphics/FrameDiagnostics.hpp"
+#include "Graphics/Material/LayerRules.hpp"
+#include "Graphics/Material/LayeredResource.hpp"
 #include "Graphics/Material/ShaderResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/PostProcessor.hpp"
@@ -86,6 +88,7 @@
 #include "Graphics/Types.hpp"
 #include "IO/IO.hpp"
 #include "MDI/BatchBuilder.hpp"
+#include "Math/Vector.hpp"
 #include "OceanWaves.hpp"
 #include "OverflowCensus.hpp"
 #include "PixelFactory/Types.hpp"
@@ -93,6 +96,7 @@
 #include "Resources/Manager.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/ShaderSourceWatcher.hpp"
+#include "StaticVector.hpp"
 #include "Time/Statistics/RealTime.hpp"
 #include "VideoFrameConverter.hpp"
 #include "Vulkan/Device.hpp"
@@ -1425,6 +1429,70 @@ namespace EmEn::Graphics
 				}
 
 				return Console::CommandResult::error("No loaded standard material is named '" + materialName + "'.");
+			}, Console::CommandHint::ReadOnly);
+
+		this->bindCommand("getLayeredMaterialLayersAt", "Returns where the layers of a loaded layered material lie at a point of a surface, as JSON, computed in C++ by the rules the fragment program runs: the slope read, then per layer the name of its material, its mask (what its rule gives, 0 to 1) and its share (what it shows once the layers above are laid, the heights of the textures taken as neutral; the shares sum to 1), and the layer which shows most. No texture is read: across the border between two layers the picture may differ, over the width of the blend.",
+			{
+				{"material", "The name of the layered material, as its store names it (Core.ResourcesManagerService.loadResource() loads one)."},
+				{"x", "The world X of the point, in metres."},
+				{"y", "The world Y of the point, in metres: its altitude."},
+				{"z", "The world Z of the point, in metres."},
+				{"normalX", "The X of the world normal of the surface at the point (any length)."},
+				{"normalY", "The Y of the normal: 1 with X and Z at 0 for flat ground."},
+				{"normalZ", "The Z of the normal."}
+			},
+			[this] (const std::string & materialName, float positionX, float positionY, float positionZ, float normalX, float normalY, float normalZ) {
+				const Math::Vector< 3, float > position{positionX, positionY, positionZ};
+				const auto normalLength = Math::Vector< 3, float >{normalX, normalY, normalZ}.length();
+
+				if ( !std::isfinite(positionX) || !std::isfinite(positionY) || !std::isfinite(positionZ) || !std::isfinite(normalLength) || normalLength <= 0.0F )
+				{
+					return Console::CommandResult::error("The point is three finite numbers and the normal a finite vector which is not zero.");
+				}
+
+				const Math::Vector< 3, float > normal{normalX, normalY, normalZ};
+				/* JSON has no number for what is not one. */
+				const auto number = [] (float value) {
+					return std::isfinite(value) ? Json::Value{static_cast< double >(value)} : Json::Value{};
+				};
+
+				const auto * container = m_resourcesManager.container< Material::LayeredResource >();
+
+				if ( container != nullptr )
+				{
+					for ( const auto & material : container->resourcesSnapshot() )
+					{
+						if ( material == nullptr || !material->isLoaded() || material->name() != materialName )
+						{
+							continue;
+						}
+
+						const auto weights = material->rules().weights({.position = position, .normal = normal});
+
+						Json::Value layers{Json::arrayValue};
+
+						for ( size_t layer = 0; layer < weights.shares.size(); ++layer )
+						{
+							Json::Value entry{Json::objectValue};
+							entry["layer"] = static_cast< Json::UInt >(layer);
+							entry["material"] = material->layerMaterialName(layer);
+							entry["mask"] = number(weights.masks[layer]);
+							entry["share"] = number(weights.shares[layer]);
+
+							layers.append(entry);
+						}
+
+						Json::Value answer{Json::objectValue};
+						answer["material"] = materialName;
+						answer["slope"] = number(weights.slope);
+						answer["dominant"] = static_cast< Json::UInt >(weights.dominant);
+						answer["layers"] = layers;
+
+						return Console::CommandResult::json(FastJSON::stringify(answer));
+					}
+				}
+
+				return Console::CommandResult::error("No loaded layered material is named '" + materialName + "'.");
 			}, Console::CommandHint::ReadOnly);
 
 		this->bindCommand("setShaderMaterialParameter", "Changes a parameter of a loaded material written in GLSL, for everything drawn with that material and for this run: its file is not touched, nothing is compiled. The value is brought within the limits of the parameter; the answer gives the values kept.",
