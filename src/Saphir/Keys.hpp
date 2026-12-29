@@ -807,6 +807,15 @@ namespace EmEn::Saphir
 				/* Where a sprite reads the air in front of it (Graphics::AirGridAccess): x = the bindless 3D slot of the grid plus one, 0 when there is
 				 * none, y = how far it goes, the bits of a float. */
 				constexpr auto AirGrid{"airGrid"};
+				/* The sea of the scene, as the surface of a material reads it (Graphics::ViewSea): x = its level at rest, the world Y in metres,
+				 * y = 1 with a sea, 0 without. The same value in every view of a frame, the shadow maps included. */
+				constexpr auto SeaLevel{"seaLevel"};
+				/* The waves of that sea, as the surface of a material reads them (Graphics::ViewSea::waveWords()), five vec4: [0] the bindless
+				 * 2D slot of each cascade's displacement, the bits of a float (xyz), and the bound of the surface's reach in metres (w);
+				 * [1] the tile side of each cascade in metres (xyz) and the slot of the shelter map (w); [2] the shelter map's rectangle;
+				 * [3] what a sheltered water keeps of each cascade (xyz); [4] the root-mean-square height of each cascade's waves in the
+				 * open sea, in metres (xyz). A slot of 0xFFFFFFFF and heights of 0: a sea at rest, or none. */
+				constexpr auto SeaWaves{"seaWaves"};
 				/* Material specific (Phong) */
 				constexpr auto AmbientColor{"ambientColor"};
 				constexpr auto DiffuseColor{"diffuseColor"};

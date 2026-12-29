@@ -38,6 +38,7 @@
 #include "Graphics/Renderer.hpp"
 #include "Graphics/RenderTarget/Abstract.hpp"
 #include "Graphics/Types.hpp"
+#include "Graphics/ViewMatricesInterface.hpp"
 #include "HeightfieldSurfaceHelper.hpp"
 #include "OceanSurfaceHelper.hpp"
 #include "Saphir/AbstractShader.hpp"
@@ -846,6 +847,8 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
 			uniformBlock.addMember(Declaration::VariableType::UIntVector4, UniformBlock::Component::SmokeShadow);
+			uniformBlock.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaLevel);
+			uniformBlock.addArrayMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaWaves, Graphics::ViewSea::WaveWordCount);
 
 			return shader.declare(uniformBlock);
 		}
@@ -868,6 +871,8 @@ namespace EmEn::Saphir::Generator
 			 * float animationTime - offset 372
 			 * float previousAnimationTime - offset 376
 			 * float perceptualQualityFactor - offset 380
+			 * vec4 seaLevel - offset 384
+			 * vec4 seaWaves[5] - offset 400
 			 * No smokeShadow: a cascade draws depths, nothing in it is lit. */
 			Declaration::UniformBlock uniformBlock{setIndex, binding, Declaration::MemoryLayout::Std140, UniformBlock::Type::CSMView, UniformBlock::View};
 			uniformBlock.addArrayMember(Declaration::VariableType::Matrix4, UniformBlock::Component::CascadeViewProjectionMatrices, 4);
@@ -885,6 +890,8 @@ namespace EmEn::Saphir::Generator
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::AnimationTime);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PreviousAnimationTime);
 			uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
+			uniformBlock.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaLevel);
+			uniformBlock.addArrayMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaWaves, Graphics::ViewSea::WaveWordCount);
 
 			return shader.declare(uniformBlock);
 		}
@@ -905,7 +912,9 @@ namespace EmEn::Saphir::Generator
 		uniformBlock.addMember(Declaration::VariableType::Float, UniformBlock::Component::PerceptualQualityFactor);
 		uniformBlock.addMember(Declaration::VariableType::UIntVector4, UniformBlock::Component::SmokeShadow);
 		uniformBlock.addMember(Declaration::VariableType::UIntVector4, UniformBlock::Component::AirGrid);
-		/* The LAST member (byte 192, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
+		uniformBlock.addMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaLevel);
+		uniformBlock.addArrayMember(Declaration::VariableType::FloatVector4, UniformBlock::Component::SeaWaves, Graphics::ViewSea::WaveWordCount);
+		/* The LAST member (byte 288, Graphics::ViewMatrices2DUBO::ViewProjectionMatrixOffset): the view's unjittered
 		 * projection × view, for the depth pass that pushes its model matrix alone
 		 * (AbstractVertexStage::enableViewProjectionFromViewBlock()). */
 		uniformBlock.addMember(Declaration::VariableType::Matrix4, UniformBlock::Component::ViewProjectionMatrix);

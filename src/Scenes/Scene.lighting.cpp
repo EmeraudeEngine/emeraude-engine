@@ -520,11 +520,39 @@ namespace EmEn::Scenes
 			seaLight.temporalResponse = caustics->temporalResponse;
 			seaLight.displacementSlots = {m_seaLightTextures[4].slot, m_seaLightTextures[5].slot, m_seaLightTextures[6].slot};
 			seaLight.reach = caustics->reach;
+			seaLight.rootMeanSquareHeights = caustics->rootMeanSquareHeights;
 		}
 
 		const Base::MutexLock lock{m_seaLightAccess};
 
 		m_seaLight = seaLight;
+	}
+
+	Graphics::ViewSea
+	Scene::viewSea () const noexcept
+	{
+		Graphics::ViewSea sea{};
+
+		if ( m_seaLevel == nullptr )
+		{
+			return sea;
+		}
+
+		sea.level = m_seaLevel->getLevel();
+		sea.present = true;
+
+		/* NOTE: A sea at rest, or one whose textures the table refused, left the defaults there: no texture, no height. */
+		const Base::MutexLock lock{m_seaLightAccess};
+
+		sea.displacementSlots = m_seaLight.displacementSlots;
+		sea.reach = m_seaLight.reach;
+		sea.cascadeSizes = m_seaLight.cascadeSizes;
+		sea.shelterSlot = m_seaLight.shelterSlot;
+		sea.shelterRectangle = m_seaLight.shelterRectangle;
+		sea.shelteredShares = m_seaLight.shelteredShares;
+		sea.rootMeanSquareHeights = m_seaLight.rootMeanSquareHeights;
+
+		return sea;
 	}
 
 	void

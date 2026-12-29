@@ -50,6 +50,7 @@ namespace EmEn::Saphir
 		class Abstract;
 	}
 
+	class AbstractShader;
 	class AbstractVertexStage;
 	class FragmentShader;
 }
@@ -1250,6 +1251,29 @@ namespace EmEn::Saphir
 			 */
 			[[nodiscard]]
 			static std::array< Declaration::Function, 2 > seaCausticsFunctions () noexcept;
+
+			/**
+			 * @brief Returns the two functions which read where the moving surface of a sea stands, through the
+			 * bindless table (Graphics::SeaWavesGLSL): emSeaCascadeWeights() and emSeaRise(). seaLightCode() calls
+			 * them, and so does a material whose surface asks for the waves.
+			 * @note They read Keys::Bindless::Textures2D: the shader declares that array.
+			 * @return std::array< Declaration::Function, 2 >
+			 */
+			[[nodiscard]]
+			static std::array< Declaration::Function, 2 > seaWavesFunctions () noexcept;
+
+		public:
+
+			/**
+			 * @brief Declares seaWavesFunctions() in a shader, each one once: two parts of one program ask for them
+			 * (the light of the sun under a sea, a material's surface: Material::SurfaceProgram).
+			 * @param shader The shader.
+			 * @return bool False when a declaration is refused.
+			 */
+			[[nodiscard]]
+			static bool declareSeaWavesFunctions (AbstractShader & shader) noexcept;
+
+		private:
 
 			/**
 			 * @brief Returns the statements which set the vec3 `seaLight` to what the sea lets through of a directional light, and the

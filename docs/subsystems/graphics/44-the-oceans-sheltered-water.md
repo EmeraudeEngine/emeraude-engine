@@ -84,9 +84,17 @@ it; without one the owner saw it at once (`water-world`, on the screen: "ça se 
   BRDF", Eurographics 2010). Here a cascade is cut, and with a higher `pixelDetailTexels` it is under-sampled before
   it is cut: the gap is stated, closing it is a lot of its own (mip chain of the slope layers, the variance to the
   roughness).
-- Verified (Linux, RTX 3070 Ti): the cascade builds with 0 warning, `water-world` loads in a window at 8 with 0
-  `[Error]`. ⚠️ No run under the validation layer and no measurement of its cost yet when this was written; untested
-  on macOS, Windows and AMD.
+- Verified (Linux, RTX 3070 Ti; run `2026-12-30-rtx-3070-ti-ocean-pixel-detail`): the cascade builds with 0
+  warning; the testbed's `water-world` at 8, window-less under the validation layer, with its physical sky (at
+  night) and with its static sky: exit 0, 0 `VUID-`, 0 `[Error]` on both; its `terrain` at 8 ran under the layer
+  through the whole wetness lot (graphics doc 63 § Proof), 0 `VUID-`.
+- **Its cost is not measurable**: `water-world`, static sky, two poses over the open sea (the eye 2 m and 40 m above
+  it), 1280 × 720, without the validation layer, three alternated launches a side: 2 against 8, 239.0 → 239.4 and
+  217.8 → 219.1 frames per second, scene pass 0.502 → 0.505 and 0.566 → 0.563 ms (inside the spread of one side).
+  The same reads are made, a cascade is only weighed farther. The ripple map the testbed's seas lost the same day
+  (a material's normal map, not the ocean's) cost more than that: with it, at 2, 235.5 and 215.0 frames per second
+  (−1.5 % and −1.3 %).
+- Untested on macOS, Windows and AMD.
 
 ### 2b. Tuned while the scene runs (2026-11-25)
 

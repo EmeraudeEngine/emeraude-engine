@@ -540,6 +540,14 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset] = std::bit_cast< float >(upload.smokeShadow.casters);
 		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset + 1] = std::bit_cast< float >(upload.smokeShadow.densitySlot);
 		std::span{pointer, ViewUBOElementCount}[SmokeShadowOffset + 2] = std::bit_cast< float >(upload.smokeShadow.boxesSlot);
+		/* The sea of the scene: its level at rest, then 1 when there is one. */
+		std::span{pointer, ViewUBOElementCount}[SeaLevelOffset] = upload.sea.level;
+		std::span{pointer, ViewUBOElementCount}[SeaLevelOffset + 1] = upload.sea.present ? 1.0F : 0.0F;
+		{
+			const auto waves = upload.sea.waveWords();
+
+			std::ranges::copy(waves, std::span{pointer, ViewUBOElementCount}.subspan(SeaWavesOffset, waves.size()).begin());
+		}
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
 

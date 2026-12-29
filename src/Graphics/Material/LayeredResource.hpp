@@ -172,6 +172,11 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKProjection{"Projection"};
 			static constexpr auto JKTileMetres{"TileMetres"};
 			static constexpr auto JKFarTileMetres{"FarTileMetres"};
+			static constexpr auto JKWetness{"Wetness"};
+			static constexpr auto JKPorosity{"Porosity"};
+			static constexpr auto JKSheet{"Sheet"};
+			static constexpr auto JKDepth{"Depth"};
+			static constexpr auto JKRoughness{"Roughness"};
 
 			/* The values of the key "Projection". */
 			static constexpr std::string_view ProjectionUV{"UV"};
@@ -184,6 +189,43 @@ namespace EmEn::Graphics::Material
 			 * @note Under 1 / sqrt(3), the largest component of the normal which is the least: a plane always weighs.
 			 */
 			static constexpr float TriplanarPlaneOffset{0.45F};
+
+			/**
+			 * @brief The wetness (owner, 2026-12-29: "Lagarde 2013, empirique"): what the colour of a wholly porous and wholly
+			 * wet surface is multiplied by. S. Lagarde, "Water drop 3b - Physically based wet surfaces", 2013,
+			 * https://seblagarde.wordpress.com/2013/04/14/water-drop-3b-physically-based-wet-surfaces/ (his
+			 * "lerp(1, 0.2, Porosity)"); the physics under it: H. W. Jensen, J. Legakis, J. Dorsey, "Rendering of Wet
+			 * Materials", Eurographics Workshop on Rendering, 1999.
+			 */
+			static constexpr float WetDarkestFactor{0.2F};
+
+			/** @brief The share of the wetness which smooths the surface (the same article: "0.5 * WetLevel", empirical). */
+			static constexpr float WetRoughnessShare{0.5F};
+
+			/**
+			 * @brief The porosity of a layer which does not write "Porosity" goes from 0 at the first roughness to 1 at the
+			 * second, times what is not metal: the article's "saturate(-2.5 * Gloss + 1.25)", the gloss read as 1 - roughness.
+			 */
+			static constexpr float PorosityRoughnessStart{0.5F};
+			static constexpr float PorosityRoughnessEnd{0.9F};
+
+			/**
+			 * @brief The depth under the level of the sea over which a wet surface stops being smoothed, in metres: a ground
+			 * under the water is darker, never glossier (it has no film of water in the air).
+			 */
+			static constexpr float WetFilmFade{0.05F};
+
+			/**
+			 * @brief The sheet of water a wave leaves on a wet ground ("Sheet" of a "Wetness"; owner, 2026-12-29:
+			 * "Brillance + normale aplanie"): the roughness it gives by default, the most its depth may be in metres,
+			 * how far under the surface of the sea it ends (metres: the water itself hides that edge), and how many
+			 * root-mean-square heights of the waves bound what the surface reaches (beyond, 6 pixels in 100 000 of a
+			 * Gaussian surface: the surface of the sea is not read there).
+			 */
+			static constexpr float SheetDefaultRoughness{0.08F};
+			static constexpr float SheetMaxDepth{4.0F};
+			static constexpr float SheetUnderFade{0.02F};
+			static constexpr float SheetCrestFactor{4.0F};
 
 			/** @brief The most layers one material can stack (owner, 2026-12-27). */
 			static constexpr size_t MaxLayers{LayerRules::MaxLayers};
@@ -431,6 +473,9 @@ namespace EmEn::Graphics::Material
 				bool inverted{false};
 			};
 
+			/** @brief The porosity of a layer whose file does not give it: the fragment program derives it from the layer's roughness. */
+			static constexpr float DerivedPorosity{-1.0F};
+
 			/** @brief One layer, as the file and its material give it. */
 			struct Layer final
 			{
@@ -445,6 +490,8 @@ namespace EmEn::Graphics::Material
 				float normalScale{1.0F};
 				/* The far scale over the near one; 0 for a layer of one scale. */
 				float farRatio{0.0F};
+				/* How much water the layer takes, from 0 to 1 ("Porosity"); DerivedPorosity when its roughness tells it. */
+				float porosity{DerivedPorosity};
 				uint8_t albedoRed{255};
 				uint8_t albedoGreen{255};
 				uint8_t albedoBlue{255};
@@ -476,6 +523,14 @@ namespace EmEn::Graphics::Material
 			 */
 			[[nodiscard]]
 			const char * readStackOptions (const Json::Value & data) noexcept;
+
+			/**
+			 * @brief Reads the wetness of the stack, when the file has one: the rule which says where the surface is wet.
+			 * @param data The JSON object of the material.
+			 * @return bool False, traced, when the wetness is refused.
+			 */
+			[[nodiscard]]
+			bool parseWetness (const Json::Value & data) noexcept;
 
 			/**
 			 * @brief Takes from the definition of a standard material what a layer reads, and asks for its images.
@@ -592,7 +647,11 @@ namespace EmEn::Graphics::Material
 			/* The block: 4 floats a word. Word 0 is (blend depth, count of layers, far tile size, twice it); one word
 			 * per noise (1 / scale, octaves, seed, 0); one for the variation when there is one (amplitude, 0, 0, 0);
 			 * then, per layer, one word (repeat X, repeat Y, normal scale, far ratio) followed, per term, by one word
-			 * (min, max, feather min, feather max) and, for a term moved by a noise, one more (amplitude, 0, 0, 0). */
+			 * (min, max, feather min, feather max) and, for a term moved by a noise, one more (amplitude, 0, 0, 0).
+			 * With a wetness: the words of the terms of its rule right after word 0 (before the noises: its bound is
+			 * written before them), two words before the layers, (film fade, 0, 0, 0) then (darkest factor, roughness
+			 * share, porosity start, porosity end), and one word after the first of each layer (porosity or
+			 * DerivedPorosity, 0, 0, 0). */
 			std::vector< float > m_values EMEN_GUARDED_BY(propertiesAccess());
 			/* The text of surface() and of its helpers: generated at the load, constant afterwards. */
 			std::string m_surfaceGLSL;
@@ -604,6 +663,9 @@ namespace EmEn::Graphics::Material
 			uint32_t m_sliceSize{DefaultSliceSize};
 			float m_farTileSize{DefaultFarTileSize};
 			float m_variationAmplitude{0.0F};
+			/** @brief The depth of the sheet of water a wave leaves, in metres; 0 for none ("Sheet" of the wetness). */
+			float m_sheetDepth{0.0F};
+			float m_sheetRoughness{SheetDefaultRoughness};
 			uint16_t m_requirements{BaseRequirements};
 			uint8_t m_variationField{LayerRules::NoField};
 	};

@@ -580,6 +580,14 @@ namespace EmEn::Graphics
 		/* The air in front of the sprites: a uint, 0 when there is none, then how far it goes. */
 		std::span{pointer, ViewUBOElementCount}[AirGridOffset] = std::bit_cast< float >(upload.airGrid.slotPlusOne);
 		std::span{pointer, ViewUBOElementCount}[AirGridOffset + 1] = upload.airGrid.reach;
+		/* The sea of the scene: its level at rest, then 1 when there is one. */
+		std::span{pointer, ViewUBOElementCount}[SeaLevelOffset] = upload.sea.level;
+		std::span{pointer, ViewUBOElementCount}[SeaLevelOffset + 1] = upload.sea.present ? 1.0F : 0.0F;
+		{
+			const auto waves = upload.sea.waveWords();
+
+			std::ranges::copy(waves, std::span{pointer, ViewUBOElementCount}.subspan(SeaWavesOffset, waves.size()).begin());
+		}
 
 		/* [CAUTION] The TAA jitter NEVER goes in here. This buffer has one region per frame in flight since
 		 * 2026-08-26, so a frame-varying value is safe in it (the world position, the velocity, the pre-exposure);

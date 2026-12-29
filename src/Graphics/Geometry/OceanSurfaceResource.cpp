@@ -602,6 +602,7 @@ namespace EmEn::Graphics::Geometry
 			static_assert(SeaCaustics::CascadeCount == OceanWaves::CascadeCount, "A sea's caustics are made of the ocean's cascades.");
 
 			m_caustics.cascadeSizes = m_parameters.waves.cascadeSizes;
+			m_caustics.rootMeanSquareHeights = m_waves->rootMeanSquareHeights();
 		}
 
 		m_caustics.reach = std::isfinite(m_parameters.waveReach) ? std::max(m_parameters.waveReach, 0.0F) : 0.0F;

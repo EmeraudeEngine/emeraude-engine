@@ -193,6 +193,7 @@
 #include "Graphics/Effects/Shared/ReactiveMaskGLSL.hpp"
 #include "Graphics/Effects/Shared/ReflectedMediaGLSL.hpp"
 #include "Graphics/Effects/Shared/SeaCausticsGLSL.hpp"
+#include "Graphics/Effects/Shared/SeaWavesGLSL.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
 #include "Graphics/Effects/Shared/SmokeLightGLSL.hpp"
 #include "Graphics/Effects/Shared/SmokeShadowGLSL.hpp"

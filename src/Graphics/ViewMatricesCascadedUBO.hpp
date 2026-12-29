@@ -414,11 +414,13 @@ namespace EmEn::Graphics
 			 * 336	 16	  vec4 ambientLightColor
 			 * 352	 16	  vec4 (ambientLightIntensity, environmentLuminance, iblDiffuseWeight, preExposure)
 			 * 368	 16	  (uint iblSlotBase, float animationTime at 372, float previousAnimationTime at 376, float perceptualQualityFactor at 380)
-			 * Total: 384 bytes (std140 aligned)
+			 * 384	 16	  vec4 seaLevel (the level of the scene's sea at rest, 1 with a sea, unused, unused)
+			 * 400	 80	  vec4 seaWaves[5] (the waves of that sea, ViewSea::waveWords())
+			 * Total: 480 bytes (std140 aligned)
 			 */
 
 			/** @brief Total number of elements in the UBO buffer. */
-			static constexpr auto ViewUBOElementCount = (MaxCascadeCount * Matrix4Alignment) + (8 * VectorAlignment);
+			static constexpr auto ViewUBOElementCount = (MaxCascadeCount * Matrix4Alignment) + ((9 + ViewSea::WaveWordCount) * VectorAlignment);
 			/** @brief Total size in bytes of the UBO buffer. */
 			static constexpr auto ViewUBOSize = ViewUBOElementCount * sizeof(float);
 
@@ -476,6 +478,12 @@ namespace EmEn::Graphics
 			/** @brief Offset of the perceptual quality factor of the image, the last lane of that vec4 (ViewUploadContext::perceptualQualityFactor). */
 			static constexpr auto PerceptualQualityFactorOffset{PreviousAnimationTimeOffset + 1UL};
 			static_assert(PerceptualQualityFactorOffset < ViewUBOElementCount, "The perceptual quality factor must stay inside the view block.");
+			/** @brief Offset of the sea of the scene (its level at rest, then 1 with a sea, ViewUploadContext::sea), its own vec4: written at each upload. */
+			static constexpr auto SeaLevelOffset{PerceptualQualityFactorOffset + 1UL};
+			static_assert(SeaLevelOffset % VectorAlignment == 0UL, "The sea of the scene is a vec4 of its own.");
+			/** @brief Offset of the waves of that sea (ViewSea::waveWords()), five vec4: written at each upload. */
+			static constexpr auto SeaWavesOffset{SeaLevelOffset + VectorAlignment};
+			static_assert(SeaWavesOffset + (ViewSea::WaveWordCount * VectorAlignment) == ViewUBOElementCount, "The waves of the sea are the last vec4 of the view block.");
 
 			/**
 			 * @brief Internal state structure holding view matrices and cascade data.

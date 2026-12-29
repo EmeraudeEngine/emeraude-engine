@@ -119,8 +119,39 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		 * to the tangent space 'Surface.normal' is written in: what a normal computed in the world needs (a triplanar
 		 * projection). The geometry must give a tangent space. Owner decision, 2026-12-29.
 		 */
-		TangentFrame = 1U << 11U
+		TangentFrame = 1U << 11U,
+		/**
+		 * @brief The sea of the scene: 'i.sea', a vec2 whose x is the level of the sea at rest (the world Y, in metres) and
+		 * whose y is 1 with a sea, 0 without (x is then 0 and means nothing). 'i.worldPosition.y - i.sea.x' is the height
+		 * above the water, what the term "HeightAboveWater" of a layered material measures. The same in every view of a
+		 * frame, a shadow map and a probe included. Owner decision, 2026-12-29 ("niveau donné par la scène").
+		 */
+		SeaLevel = 1U << 12U,
+		/**
+		 * @brief The waves of that sea, as four functions the surface function may call (owner decision, 2026-12-29:
+		 * "Une fonction moteur partagée" — what they read is what the caustics' light path reads,
+		 * Graphics::SeaWavesGLSL):
+		 *  - 'vec3 emSeaWeightsAt(vec2 xz)': what the water keeps of each wave cascade over a world XZ, 1 in the open
+		 *    sea and its sheltered share where the land shelters it (ONE texture read); zeros for a sea at rest or none;
+		 *  - 'float emSeaWaveHeight(vec3 weights)': the root-mean-square height of the waves there, in metres (no
+		 *    read): 3 times it bounds what the surface reaches above its level, 99.7 % of the time;
+		 *  - 'float emSeaOpenWaveHeight()': the same in the open sea, the most emSeaWaveHeight() answers (no read):
+		 *    what bounds a branch before the weights are read;
+		 *  - 'float emSeaRiseAt(vec2 xz, vec3 weights)': how far the surface stands above its level at rest over that
+		 *    XZ at this instant, in metres (up to SIX texture reads: call it inside a branch which needs it).
+		 * @note They read the bindless table: in a program without it (an unlit instance) the sea is at rest for them.
+		 */
+		SeaWaves = 1U << 13U
 	};
+
+	/** @brief The name of the function 'vec3 emSeaWeightsAt (vec2 position)' (Requirement::SeaWaves). */
+	constexpr auto SeaWeightsFunction{"emSeaWeightsAt"};
+	/** @brief The name of the function 'float emSeaWaveHeight (vec3 weights)' (Requirement::SeaWaves). */
+	constexpr auto SeaWaveHeightFunction{"emSeaWaveHeight"};
+	/** @brief The name of the function 'float emSeaOpenWaveHeight ()' (Requirement::SeaWaves). */
+	constexpr auto SeaOpenWaveHeightFunction{"emSeaOpenWaveHeight"};
+	/** @brief The name of the function 'float emSeaRiseAt (vec2 position, vec3 weights)' (Requirement::SeaWaves). */
+	constexpr auto SeaRiseFunction{"emSeaRiseAt"};
 
 	/**
 	 * @brief What these functions need to know of a material to surround its surface function.
@@ -159,6 +190,16 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 	 */
 	[[nodiscard]]
 	std::string structuresGLSL (const Description & description) noexcept;
+
+	/**
+	 * @brief Returns the GLSL of the functions a requirement gives the surface function, as a program without the
+	 * scene has them: the four functions of Requirement::SeaWaves answering a sea at rest. For a shader which compiles
+	 * the surface function alone (Material::ShaderResource::probeGLSL()); written before the surface function.
+	 * @param description The material.
+	 * @return std::string Empty when no requirement gives a function.
+	 */
+	[[nodiscard]]
+	std::string standaloneFunctionsGLSL (const Description & description) noexcept;
 
 	/**
 	 * @brief Asks the vertex stage of a picture for what the surface function and the lighting read, after checking

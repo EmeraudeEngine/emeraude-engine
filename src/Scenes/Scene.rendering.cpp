@@ -1041,7 +1041,9 @@ namespace EmEn::Scenes
 			.previousAnimationTime = previousShaderTime,
 			.perceptualQualityFactor = mainView != nullptr ? mainView->viewMatrices().perceptualQualityFactor() : 1.0F,
 			.smokeShadow = m_smokeShadow,
-			.airGrid = m_airGridAccess
+			.airGrid = m_airGridAccess,
+			/* NOTE: The sea as the render thread reads it everywhere (syncSeaLight()): its level at rest, and its waves. */
+			.sea = this->viewSea()
 		};
 
 		/* NOTE: The iteration helpers lock the lists; an empty list costs one lock and no call. */

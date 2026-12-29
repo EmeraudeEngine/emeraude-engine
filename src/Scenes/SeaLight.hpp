@@ -63,6 +63,9 @@ namespace EmEn::Scenes
 		uint32_t shelterSlot{NoTexture};
 		/** @brief The bindless 2D slot of each cascade's displacement. */
 		std::array< uint32_t, 3 > displacementSlots{NoTexture, NoTexture, NoTexture};
+		/** @brief The root-mean-square height of each cascade's waves in the open sea, in metres. Not written in a
+		 * light's block: read by the views (Graphics::ViewSea). */
+		std::array< float, 3 > rootMeanSquareHeights{};
 		/** @brief The bound of the surface's reach above and below the level, in metres. */
 		float reach{0.0F};
 		/** @brief The depth the caustics fade over (to 1/e), in metres. */

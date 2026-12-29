@@ -1,11 +1,10 @@
 ---
 id: wetness-modifier-of-the-layered-material
 title: Wetness — a modifier of the layered material (wet sand at the sea's edge, drainage lines, puddles)
-status: blocked
+status: in-progress
 priority: unranked
 scope: Graphics/Material
 opened: 2026-12-28
-blocked-by: [multi-layer-splat-material]
 tags: [materials, terrain, water, shaders]
 ---
 
@@ -28,23 +27,41 @@ without a texture and without VRAM.
 - **Two steps, each measured on the 8 GB card**: the fixed band above the mean level first, then the film that follows the
   waves.
 
+## Done (2026-12-29): the fixed band
+
+Graphics doc `63-layered-materials.md` § The wetness holds it: the keys `Wetness` and `Porosity`, the term
+`HeightAboveWater`, S. Lagarde's model (owner: "Lagarde 2013, empirique", "Déduite de la rugosité + clé par couche",
+"Terme "hauteur au-dessus de l'eau", niveau donné par la scène"), the sea's level in the view block, the C++ twin. The
+testbed's `terrain` carries it; the owner saw it on the screen and kept it, the ground under the water darkened too ("Non
+c'est très bien en dessous de l'eau aussi"). Verified on Linux (RTX 3070 Ti) only: macOS, Windows and AMD are owed.
+
+## Done (2026-12-29): the wetness which follows the waves
+
+Owner, 2026-12-29, looking at the fixed band: "Est-ce qu'on peut rendre le niveau du mouillage dynamique en fonction des
+vagues ?", then, to "both levels, in that order, or one of them?": *"les deux"*. Graphics doc `63-layered-materials.md`
+§ The wetness which follows the waves holds both, with the owner's three decisions (*"Portée des vagues dessinées"*, *"Une
+fonction moteur partagée"*, *"Brillance + normale aplanie"*) and what was refused: the key `Waves` of the term
+`HeightAboveWater`, the key `Sheet` of the wetness, the need `SeaWaves` and its four functions, the waves in the view
+blocks, `waveHeight` of the C++ twin, `waves` in `getSea()`'s answer. The testbed's `terrain` carries it. Verified on Linux
+(RTX 3070 Ti) only.
+
 ## What remains
 
-- The fixed band: the wetness from the height above the sea level, with its own terms (a mask for the drainage lines and the
-  puddles). `terrain` (projet-alpha) carries it: sea at 200 m, a shore margin of 4 m.
-- The film that follows the waves. The engine already gives the sea level and the three displacement cascades of the waves to
-  the shaders that light what lies under a sea (`Saphir/Keys.hpp`, `seaWater`, `seaSurface`, the mirror of `Scenes::SeaLight`):
-  they must reach the material's surface code, read inside the band only.
-- The model of a wet surface is to be chosen from the references before any code (how much the albedo drops with the
-  porosity, how the roughness follows the saturation), and its values measured against a reference picture the owner gives.
-- The rays: a hit evaluates the same modifier (the mean values of the diffuse, the textures of the reflections).
+- A sand which DRIES behind a wave (a trail which fades) needs a memory of the past, a persistent texture of the shore:
+  neither Unreal Engine 5 nor Unity has one built in; not proposed, the owner was not asked.
+- Other terms for the rule: a painted mask (the drainage lines, puddles); today a `Slope`, an `Altitude` and a `Noise` may
+  already multiply the height above the water.
+- The rays: a hit evaluates the same modifier (the mean values of the diffuse, the textures of the reflections); the rays do
+  not see the layers either (`multi-layer-splat-material`).
+- Live tuning: the numbers of the wetness are words of the block, no console command writes them yet (to be proposed with
+  the one of the layers).
+- macOS, Windows, AMD.
 
 ## ⚠️ Traps
 
-- A sand stays wet after the wave leaves: a film that follows the instantaneous height of the water flickers with every wave.
-  The dark band goes up to the reach of the waves (the bound `seaSurface` carries); only the glossy film follows the water.
 - A sea whose surface moves answers the FLAT level on the CPU (`Renderable::AbstractSea::getLevelAt()`): the C++ twin of the
-  term "height above the water" reads the mean level.
+  term "height above the water" reads the mean level, and the height of the waves is a number its caller gives
+  (`getSea()`'s `waves`).
 
 ## References
 
@@ -52,5 +69,5 @@ without a texture and without VRAM.
   higher smoothness, no texture read), unrelated to its water system
   (<https://docs.unity3d.com/Packages/com.unity.shadergraph@17.2/manual/Shader-Graph-Sample-Production-Ready-Decal.html>).
   Unreal: nothing built in was found, the wet sand is written in the landscape's material. A film that follows the waves would
-  be above both. NOT read again that day: S. Lagarde's articles on wet surfaces (2013).
+  be above both. S. Lagarde's article was read on 2026-12-29 and is the model (doc 63).
 - `docs/todo/multi-layer-splat-material.md` § The architecture (third round).

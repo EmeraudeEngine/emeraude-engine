@@ -124,6 +124,11 @@ namespace EmEn::Graphics::Material
 			"\t" "const float emAltitude = i.worldPosition.y;" "\n"
 		};
 
+		/* What a term "HeightAboveWater" measures: written when one of them reads it (i.sea is then asked for). */
+		constexpr std::string_view WaterMeasureGLSL{
+			"\t" "const float emWaterHeight = i.worldPosition.y - i.sea.x;" "\n"
+		};
+
 		/* What emField() multiplies and adds from one octave to the next. */
 		constexpr float Lacunarity{2.03F};
 		constexpr float OctaveOffsetX{17.1F};
@@ -236,11 +241,27 @@ namespace EmEn::Graphics::Material
 		m_rules.clear();
 		m_paints.clear();
 		m_fields.clear();
+		m_fieldsReadOutside = 0;
+		m_wetness.reset();
 		m_blendDepth = DefaultBlendDepth;
 	}
 
 	const char *
 	LayerRules::readField (const Json::Value & node, uint8_t & index) noexcept
+	{
+		if ( const auto * reason = this->findField(node, index); reason != nullptr )
+		{
+			return reason;
+		}
+
+		/* In range: findField() answers an index of m_fields, below MaxFields. */
+		m_fieldsReadOutside = static_cast< uint8_t >(m_fieldsReadOutside | ( 1U << index ));
+
+		return nullptr;
+	}
+
+	const char *
+	LayerRules::findField (const Json::Value & node, uint8_t & index) noexcept
 	{
 		if ( !node.isObject() )
 		{
@@ -303,7 +324,32 @@ namespace EmEn::Graphics::Material
 	}
 
 	const char *
-	LayerRules::readTerm (const Json::Value & node, Term & term) noexcept
+	LayerRules::readWaves (const Json::Value & node, Term & term, bool ofWetness) noexcept
+	{
+		if ( !node.isMember(JKWaves) )
+		{
+			return nullptr;
+		}
+
+		if ( term.type != TermType::HeightAboveWater || !ofWetness )
+		{
+			return "'Waves' is read by a 'HeightAboveWater' term of a 'Wetness' only";
+		}
+
+		const auto waves = FastJSON::getValue< float >(node, JKWaves);
+
+		if ( !waves.has_value() || *waves < 0.0F || *waves > MaxWaves )
+		{
+			return "its 'Waves' is a number from 0 to 16, in root-mean-square heights of the waves";
+		}
+
+		term.waves = *waves;
+
+		return nullptr;
+	}
+
+	const char *
+	LayerRules::readTerm (const Json::Value & node, Term & term, bool ofWetness) noexcept
 	{
 		if ( !node.isObject() )
 		{
@@ -324,9 +370,13 @@ namespace EmEn::Graphics::Material
 		{
 			term.type = TermType::Noise;
 		}
+		else if ( typeName == "HeightAboveWater" )
+		{
+			term.type = TermType::HeightAboveWater;
+		}
 		else
 		{
-			return "its 'Type' is 'Slope' (degrees), 'Altitude' (metres) or 'Noise' (from 0 to 1)";
+			return "its 'Type' is 'Slope' (degrees), 'Altitude' (metres), 'Noise' (from 0 to 1) or 'HeightAboveWater' (metres)";
 		}
 
 		const auto minimum = FastJSON::getValue< float >(node, JKMin);
@@ -357,10 +407,15 @@ namespace EmEn::Graphics::Material
 			*feather = *value;
 		}
 
+		if ( const auto * reason = readWaves(node, term, ofWetness); reason != nullptr )
+		{
+			return reason;
+		}
+
 		if ( term.type == TermType::Noise )
 		{
 			/* The noise of such a term is written in the term itself. */
-			return node.isMember(JKNoise) ? "a 'Noise' term is not moved by a 'Noise' of its own" : this->readField(node, term.field);
+			return node.isMember(JKNoise) ? "a 'Noise' term is not moved by a 'Noise' of its own" : this->findField(node, term.field);
 		}
 
 		if ( !node.isMember(JKNoise) )
@@ -384,7 +439,7 @@ namespace EmEn::Graphics::Material
 
 		term.amplitude = *amplitude;
 
-		return this->readField(noise, term.field);
+		return this->findField(noise, term.field);
 	}
 
 	LayerRules::Refusal
@@ -404,30 +459,9 @@ namespace EmEn::Graphics::Material
 
 		if ( rule != nullptr )
 		{
-			if ( !rule->isArray() || rule->size() > MaxTerms )
+			if ( const auto refusal = this->readRule(*rule, terms); refusal.reason != nullptr )
 			{
-				return {.reason = "it is an array of 8 terms at most", .term = -1};
-			}
-
-			const auto fieldCountBefore = m_fields.size();
-
-			for ( Json::ArrayIndex termIndex = 0; termIndex < rule->size(); ++termIndex )
-			{
-				Term term;
-
-				if ( const auto * reason = this->readTerm((*rule)[termIndex], term); reason != nullptr )
-				{
-					/* Nothing of a refused rule is left: the noises its first terms added leave with it. */
-					while ( m_fields.size() > fieldCountBefore )
-					{
-						m_fields.pop_back();
-					}
-
-					return {.reason = reason, .term = static_cast< int32_t >(termIndex)};
-				}
-
-				/* In capacity: the size of the array is checked above. */
-				terms.push_back(term);
+				return refusal;
 			}
 		}
 
@@ -436,6 +470,84 @@ namespace EmEn::Graphics::Material
 		m_paints.push_back({.mask = paintedBy, .alone = paintedBy != NoMask && rule == nullptr});
 
 		return {};
+	}
+
+	LayerRules::Refusal
+	LayerRules::readRule (const Json::Value & rule, Rule & terms, bool ofWetness) noexcept
+	{
+		if ( !rule.isArray() || rule.size() > MaxTerms )
+		{
+			return {.reason = "it is an array of 8 terms at most", .term = -1};
+		}
+
+		const auto fieldCountBefore = m_fields.size();
+
+		for ( Json::ArrayIndex termIndex = 0; termIndex < rule.size(); ++termIndex )
+		{
+			Term term;
+
+			if ( const auto * reason = this->readTerm(rule[termIndex], term, ofWetness); reason != nullptr )
+			{
+				/* Nothing of a refused rule is left: the noises its first terms added leave with it. */
+				while ( m_fields.size() > fieldCountBefore )
+				{
+					m_fields.pop_back();
+				}
+
+				return {.reason = reason, .term = static_cast< int32_t >(termIndex)};
+			}
+
+			/* In capacity: the size of the array is checked above. */
+			terms.push_back(term);
+		}
+
+		return {};
+	}
+
+	LayerRules::Refusal
+	LayerRules::setWetness (const Json::Value & rule) noexcept
+	{
+		if ( m_wetness.has_value() )
+		{
+			return {.reason = "the stack already has a wetness", .term = -1};
+		}
+
+		/* A wetness without a term would wet everything, everywhere: never what a file means. */
+		if ( !rule.isArray() || rule.empty() )
+		{
+			return {.reason = "it is an array of 1 to 8 terms", .term = -1};
+		}
+
+		Rule terms;
+
+		if ( const auto refusal = this->readRule(rule, terms, true); refusal.reason != nullptr )
+		{
+			return refusal;
+		}
+
+		m_wetness = terms;
+
+		return {};
+	}
+
+	bool
+	LayerRules::wavesReadByWetness () const noexcept
+	{
+		return m_wetness.has_value() && std::ranges::any_of(*m_wetness, [] (const Term & term) noexcept {
+			return term.waves > 0.0F;
+		});
+	}
+
+	bool
+	LayerRules::readsWater () const noexcept
+	{
+		const auto reads = [] (const Rule & rule) {
+			return std::ranges::any_of(rule, [] (const Term & term) {
+				return term.type == TermType::HeightAboveWater;
+			});
+		};
+
+		return std::ranges::any_of(m_rules, reads) || ( m_wetness.has_value() && reads(*m_wetness) );
 	}
 
 	size_t
@@ -532,7 +644,33 @@ namespace EmEn::Graphics::Material
 				continue;
 			}
 
-			auto measure = term.type == TermType::Slope ? measures.slope : measures.altitude;
+			auto measure = 0.0F;
+
+			switch ( term.type )
+			{
+				case TermType::Slope :
+					measure = measures.slope;
+					break;
+
+				case TermType::Altitude :
+					measure = measures.altitude;
+					break;
+
+				case TermType::HeightAboveWater :
+					/* i.sea.y * emBand(emWaterHeight, …): no water, no share. */
+					if ( !measures.water )
+					{
+						return 0.0F;
+					}
+
+					/* The height above what the waves reach. */
+					measure = measures.waterHeight - (term.waves * measures.waveHeight);
+					break;
+
+				case TermType::Noise :
+					/* Answered above. */
+					break;
+			}
 
 			if ( term.field != NoField )
 			{
@@ -565,6 +703,14 @@ namespace EmEn::Graphics::Material
 		Measures measures;
 		measures.slope = result.slope;
 		measures.altitude = position[Math::Y];
+
+		/* const float emWaterHeight = i.worldPosition.y - i.sea.x; a level which is not a number is no water. */
+		if ( point.waterLevel.has_value() && std::isfinite(*point.waterLevel) )
+		{
+			measures.waterHeight = position[Math::Y] - *point.waterLevel;
+			measures.water = true;
+			measures.waveHeight = std::isfinite(point.waveHeight) ? std::max(point.waveHeight, 0.0F) : 0.0F;
+		}
 
 		/* In capacity: as many values as m_fields holds noises. */
 		for ( size_t index = 0; index < m_fields.size(); ++index )
@@ -627,6 +773,12 @@ namespace EmEn::Graphics::Material
 
 		result.authority = 1.0F - untouched;
 
+		/* The wetness is laid after the layers, whatever they are: const float emWet = <its rule>; */
+		if ( m_wetness.has_value() )
+		{
+			result.wetness = mask(*m_wetness, measures);
+		}
+
 		for ( size_t layer = 1; layer < result.shares.size(); ++layer )
 		{
 			if ( result.shares[layer] >= result.shares[result.dominant] )
@@ -650,10 +802,17 @@ namespace EmEn::Graphics::Material
 		return m_fields.empty() ? std::string_view{} : NoiseFunctions;
 	}
 
-	std::string_view
-	LayerRules::measuresGLSL () noexcept
+	std::string
+	LayerRules::measuresGLSL () const noexcept
 	{
-		return MeasuresGLSL;
+		std::string code{MeasuresGLSL};
+
+		if ( this->readsWater() )
+		{
+			code += WaterMeasureGLSL;
+		}
+
+		return code;
 	}
 
 	std::string
@@ -682,26 +841,114 @@ namespace EmEn::Graphics::Material
 
 		code += "\t" "const float emMetres = max(length(dFdx(i.worldPosition.xz)), length(dFdy(i.worldPosition.xz)));" "\n";
 
+		const auto lazy = this->wetnessIsBounded();
+
 		for ( size_t index = 0; index < m_fields.size(); ++index )
 		{
 			const auto & field = m_fields[index];
 
+			const auto word = words.push({1.0F / field.scale, static_cast< float >(field.octaves), static_cast< float >(field.seed), 0.0F});
+
+			/* A noise of the wetness alone: nothing reads it where the surface cannot be wet; and one which only
+			 * moves the height above the water changes nothing where that height is far inside the band. */
+			if ( lazy && this->readByWetnessAlone(index) )
+			{
+				code += "\t" "float ";
+				code += fieldName(index);
+				code += " = 0.5;" "\n\n"
+					"\t" "if ( ";
+				code += this->movesWaterTermsAlone(index) ? WetnessEdgeName : WetnessBoundName;
+				code += " )" "\n"
+					"\t" "{" "\n"
+					"\t\t";
+				code += fieldName(index);
+				code += " = emField(i.worldPosition.xz, emMetres, ";
+				code += word;
+				code += ");" "\n"
+					"\t" "}" "\n\n";
+
+				continue;
+			}
+
 			code += "\t" "const float ";
 			code += fieldName(index);
 			code += " = emField(i.worldPosition.xz, emMetres, ";
-			code += words.push({1.0F / field.scale, static_cast< float >(field.octaves), static_cast< float >(field.seed), 0.0F});
+			code += word;
 			code += ");" "\n";
 		}
 
 		return code;
 	}
 
+	bool
+	LayerRules::readByWetnessAlone (size_t field) const noexcept
+	{
+		const auto reads = [field] (const Rule & rule) noexcept {
+			return std::ranges::any_of(rule, [field] (const Term & term) noexcept {
+				return term.field == field;
+			});
+		};
+
+		return m_wetness.has_value() && reads(*m_wetness) && ( m_fieldsReadOutside & ( 1U << field ) ) == 0U && std::ranges::none_of(m_rules, reads);
+	}
+
+	bool
+	LayerRules::movesWaterTermsAlone (size_t field) const noexcept
+	{
+		if ( !m_wetness.has_value() || !this->readByWetnessAlone(field) )
+		{
+			return false;
+		}
+
+		return std::ranges::none_of(*m_wetness, [field] (const Term & term) noexcept {
+			return term.field == field && term.type != TermType::HeightAboveWater;
+		});
+	}
+
+	bool
+	LayerRules::wetnessIsBounded () const noexcept
+	{
+		return m_wetness.has_value() && std::ranges::any_of(*m_wetness, [] (const Term & term) noexcept {
+			return term.type == TermType::HeightAboveWater;
+		});
+	}
+
 	std::string
 	LayerRules::maskGLSL (size_t layer, BlockWords & words) const noexcept
 	{
+		return ruleGLSL(m_rules[layer], words);
+	}
+
+	LayerRules::WetnessText
+	LayerRules::wetnessGLSL (BlockWords & words) const noexcept
+	{
+		WetnessText text;
+
+		if ( !m_wetness.has_value() )
+		{
+			return text;
+		}
+
+		WaterConditions water;
+
+		text.value = ruleGLSL(*m_wetness, words, &water);
+
+		if ( !water.mayBe.empty() )
+		{
+			/* Nothing is wet by the height above a water which does not exist. */
+			text.bound = "i.sea.y > 0.5 && " + water.mayBe;
+			text.settled = water.settled;
+		}
+
+		return text;
+	}
+
+	std::string
+	LayerRules::ruleGLSL (const Rule & rule, BlockWords & words, WaterConditions * water) noexcept
+	{
 		std::string code;
 
-		for ( const auto & term : m_rules[layer] )
+		for ( const auto & term : rule )
 		{
 			if ( !code.empty() )
 			{
@@ -709,6 +956,8 @@ namespace EmEn::Graphics::Material
 			}
 
 			const auto band = words.push({term.minimum, term.maximum, term.featherMinimum, term.featherMaximum});
+			/* The word of what a term counts of the waves; empty for none. */
+			std::string wavesWord;
 
 			if ( term.type == TermType::Noise )
 			{
@@ -721,21 +970,80 @@ namespace EmEn::Graphics::Material
 				continue;
 			}
 
-			code += "emBand(";
-			code += term.type == TermType::Slope ? "emSlope" : "emAltitude";
+			switch ( term.type )
+			{
+				case TermType::Slope :
+					code += "emBand(emSlope";
+					break;
+
+				case TermType::Altitude :
+					code += "emBand(emAltitude";
+					break;
+
+				case TermType::HeightAboveWater :
+					/* Nothing without a sea, whatever the band. */
+					code += "i.sea.y * emBand(emWaterHeight";
+
+					/* The height above what the waves reach. */
+					if ( term.waves > 0.0F )
+					{
+						wavesWord = words.push({term.waves, 0.0F, 0.0F, 0.0F});
+
+						code += " - ";
+						code += wavesWord;
+						code += ".x * ";
+						code += WavesName;
+					}
+					break;
+
+				case TermType::Noise :
+					/* Written above. */
+					break;
+			}
+
+			/* How far the noise may move what the term measures, either way: a value of emField() is from 0 to 1. */
+			std::string reach{"0.0"};
 
 			if ( term.field != NoField )
 			{
+				const auto amplitude = words.push({term.amplitude, 0.0F, 0.0F, 0.0F});
+
 				code += " + ";
-				code += words.push({term.amplitude, 0.0F, 0.0F, 0.0F});
+				code += amplitude;
 				code += ".x * (2.0 * ";
 				code += fieldName(term.field);
 				code += " - 1.0)";
+
+				reach = amplitude + ".x";
 			}
 
 			code += ", ";
 			code += band;
 			code += ')';
+
+			/* emBand() is 0 below Min - FeatherMin and above Max + FeatherMax, and 1 from Min to Max. */
+			if ( water != nullptr && term.type == TermType::HeightAboveWater )
+			{
+				if ( !water->mayBe.empty() )
+				{
+					water->mayBe += " && ";
+					water->settled += " && ";
+				}
+
+				/* What the waves take from the measure, at most: their height in the open sea, where nothing shelters them. */
+				std::string lift;
+
+				if ( !wavesWord.empty() )
+				{
+					lift.append(" + ").append(wavesWord).append(".x * ").append(OpenWavesName);
+				}
+
+				/* The feathers as emBand() takes them: never under a micrometre. */
+				water->mayBe.append("emWaterHeight >= ").append(band).append(".x - max(").append(band).append(".z, 1.0e-6) - ").append(reach);
+				water->mayBe.append(" && emWaterHeight <= ").append(band).append(".y + max(").append(band).append(".w, 1.0e-6) + ").append(reach).append(lift);
+				water->settled.append("emWaterHeight >= ").append(band).append(".x + ").append(reach).append(lift);
+				water->settled.append(" && emWaterHeight <= ").append(band).append(".y - ").append(reach);
+			}
 		}
 
 		if ( code.empty() )

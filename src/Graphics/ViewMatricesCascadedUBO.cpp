@@ -765,6 +765,14 @@ namespace EmEn::Graphics
 		std::span{pointer, ViewUBOElementCount}[PreviousAnimationTimeOffset] = upload.previousAnimationTime;
 		/* The perceptual quality factor of the image: any shader may read it, or ignore it. */
 		std::span{pointer, ViewUBOElementCount}[PerceptualQualityFactorOffset] = upload.perceptualQualityFactor;
+		/* The sea of the scene: its level at rest, then 1 when there is one. */
+		std::span{pointer, ViewUBOElementCount}[SeaLevelOffset] = upload.sea.level;
+		std::span{pointer, ViewUBOElementCount}[SeaLevelOffset + 1] = upload.sea.present ? 1.0F : 0.0F;
+		{
+			const auto waves = upload.sea.waveWords();
+
+			std::ranges::copy(waves, std::span{pointer, ViewUBOElementCount}.subspan(SeaWavesOffset, waves.size()).begin());
+		}
 
 		uniformBufferObject->unmapMemory(0, VK_WHOLE_SIZE);
 

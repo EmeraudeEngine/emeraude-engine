@@ -31,6 +31,8 @@
 
 /* STL inclusions. */
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -62,6 +64,92 @@ namespace EmEn
 namespace EmEn::Graphics
 {
 	/**
+	 * @brief The sea of the scene, as the surface of a material reads it: the members 'seaLevel' and 'seaWaves' of
+	 * every view block (Material::SurfaceProgram::Requirement::SeaLevel and SeaWaves, the term "HeightAboveWater" of
+	 * Material::LayerRules).
+	 * @note The level at REST: a sea whose surface moves gives its mean level, and its waves beside it.
+	 */
+	struct ViewSea final
+	{
+		/** @brief The bindless slot of a texture the sea has not got: a sea at rest has none of them. */
+		static constexpr uint32_t NoTexture{0xFFFFFFFFU};
+		/** @brief How many vec4 the waves take in a view block ('seaWaves'). */
+		static constexpr size_t WaveWordCount{5};
+
+		float level{0.0F}; ///< The level of the sea at rest, the world Y in metres. Read only with 'present'.
+		std::array< uint32_t, 3 > displacementSlots{NoTexture, NoTexture, NoTexture}; ///< The bindless 2D slot of each wave cascade's displacement.
+		float reach{0.0F}; ///< The bound of the surface's reach above and below the level, in metres.
+		std::array< float, 3 > cascadeSizes{1.0F, 1.0F, 1.0F}; ///< The tile side of each wave cascade, in metres.
+		uint32_t shelterSlot{NoTexture}; ///< The bindless 2D slot of the shelter map.
+		std::array< float, 4 > shelterRectangle{}; ///< The shelter map's rectangle: its first corner's world X and Z, 1 / its side on X, 1 / its side on Z.
+		std::array< float, 3 > shelteredShares{}; ///< What a sheltered water keeps of each cascade's waves, 0 to 1.
+		std::array< float, 3 > rootMeanSquareHeights{}; ///< The root-mean-square height of each cascade's waves in the open sea, in metres.
+		bool present{false}; ///< Whether the scene has a sea.
+
+		/**
+		 * @brief Returns the waves as a view block holds them (Saphir::Keys::UniformBlock::Component::SeaWaves).
+		 * @return std::array< float, WaveWordCount * 4 >
+		 */
+		[[nodiscard]]
+		std::array< float, WaveWordCount * 4 >
+		waveWords () const noexcept
+		{
+			return {
+				std::bit_cast< float >(displacementSlots[0]), std::bit_cast< float >(displacementSlots[1]), std::bit_cast< float >(displacementSlots[2]), reach,
+				cascadeSizes[0], cascadeSizes[1], cascadeSizes[2], std::bit_cast< float >(shelterSlot),
+				shelterRectangle[0], shelterRectangle[1], shelterRectangle[2], shelterRectangle[3],
+				shelteredShares[0], shelteredShares[1], shelteredShares[2], 0.0F,
+				rootMeanSquareHeights[0], rootMeanSquareHeights[1], rootMeanSquareHeights[2], 0.0F
+			};
+		}
+
+		/**
+		 * @brief Returns whether the surface of the sea moves: a sea at rest, and one not drawn yet, have no height.
+		 * @return bool
+		 */
+		[[nodiscard]]
+		bool
+		hasWaves () const noexcept
+		{
+			return rootMeanSquareHeights[0] > 0.0F || rootMeanSquareHeights[1] > 0.0F || rootMeanSquareHeights[2] > 0.0F;
+		}
+
+		/**
+		 * @brief Returns the root-mean-square height of the waves of the open sea, in metres: the cascades are
+		 * independent, their heights add in squares. What the generated 'emSeaOpenWaveHeight()' answers.
+		 * @return float
+		 */
+		[[nodiscard]]
+		float
+		openWaveHeight () const noexcept
+		{
+			return std::sqrt(
+				(rootMeanSquareHeights[0] * rootMeanSquareHeights[0]) +
+				(rootMeanSquareHeights[1] * rootMeanSquareHeights[1]) +
+				(rootMeanSquareHeights[2] * rootMeanSquareHeights[2])
+			);
+		}
+
+		/**
+		 * @brief Returns the root-mean-square height of the waves of a water the land shelters wholly, in metres:
+		 * each cascade kept at its sheltered share. A place between the two has a height between the two.
+		 * @return float
+		 */
+		[[nodiscard]]
+		float
+		shelteredWaveHeight () const noexcept
+		{
+			const std::array< float, 3 > kept{
+				shelteredShares[0] * rootMeanSquareHeights[0],
+				shelteredShares[1] * rootMeanSquareHeights[1],
+				shelteredShares[2] * rootMeanSquareHeights[2]
+			};
+
+			return std::sqrt((kept[0] * kept[0]) + (kept[1] * kept[1]) + (kept[2] * kept[2]));
+		}
+	};
+
+	/**
 	 * @brief What a view uniform block is written from, for one frame.
 	 * @note Built once per frame (Scenes::Scene::updateVideoMemory()): every view of the frame, its shadow maps
 	 * included, gets the same one.
@@ -75,6 +163,7 @@ namespace EmEn::Graphics
 		float perceptualQualityFactor{1.0F}; ///< The perceptual quality factor of the image (Graphics::PerceptualQualityFactor), from 0 to 1: written as it is in the block ('perceptualQualityFactor'). A shader is free to ignore it.
 		SmokeShadow smokeShadow; ///< The smoke which stands between the surfaces and the lights ('smokeShadow'): none in a view which outlives the image.
 		AirGridAccess airGrid; ///< Where the sprites of the main view find the air in front of them ('airGrid'): a plane view alone has it.
+		ViewSea sea; ///< The sea of the scene ('seaLevel', 'seaWaves'): what the surface of a material measures a height above the water from, and where its waves stand.
 	};
 
 	/** 

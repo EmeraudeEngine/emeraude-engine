@@ -14,7 +14,8 @@
 > `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-triplanar.md`, its cost
 > `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-triplanar-cost.md`, on macOS
 > `docs/rundb/2026-12-29-apple-m6-layered-material-triplanar-validation.md`, on Windows
-> `docs/rundb/2026-12-29-multi-layered-material-triplanar-validation-on-windows.md`.
+> `docs/rundb/2026-12-29-multi-layered-material-triplanar-validation-on-windows.md`; the wetness:
+> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-wetness.md`.
 
 ## What it is
 
@@ -49,6 +50,10 @@ the same question in C++ for a point (§ The rules asked in C++).
 	"BlendDepth": 0.2,
 	"FarTileSize": 0.08,
 	"Variation": { "Amplitude": 0.18, "Scale": 220, "Octaves": 3, "Seed": 3 },
+	"Wetness": { "Sheet": { "Depth": 0.2 }, "Rule": [
+		{ "Type": "HeightAboveWater", "Waves": 3, "Min": -100000, "Max": 0.4, "FeatherMax": 0.5,
+			"Noise": { "Amplitude": 0.25, "Scale": 12, "Seed": 9 } }
+	] },
 	"Layers": [
 		{ "Material": "Grounds/Mud001", "Repeat": 1.0, "FarRepeat": 0.17 },
 		{ "Material": "Grounds/Grass001", "Repeat": 1.0, "FarRepeat": 0.17,
@@ -76,13 +81,17 @@ the same question in C++ for a point (§ The rules asked in C++).
 | `FarTileMetres` (a triplanar layer) | the size of the tile of its far scale, in metres. It replaces `FarRepeat` | above its `TileMetres`, up to 100000 | none: one scale |
 | `Rule` (layer) | where the layer lies: the PRODUCT of its terms | an array of 0 to 8 terms (`MaxTerms`); none = everywhere | none |
 | `Mask` (layer) | the mask of the surface which PAINTS the layer (§ The painted masks) | 0 to 3 (`LayerRules::MaskCount`); a mask paints one layer | none: the layer is not painted |
-| `Type` (term) | what the band is measured on | `Slope` (degrees from the horizontal, world normal of the geometry), `Altitude` (world Y, metres) or `Noise` (a noise of the material, 0 to 1) | mandatory |
+| `Type` (term) | what the band is measured on | `Slope` (degrees from the horizontal, world normal of the geometry), `Altitude` (world Y, metres), `Noise` (a noise of the material, 0 to 1) or `HeightAboveWater` (metres above the level at rest of the scene's sea, negative under it; § The wetness) | mandatory |
 | `Min`, `Max` (term) | the band where the term is 1 | two numbers, `Min` ≤ `Max` | mandatory |
 | `FeatherMin`, `FeatherMax` (term) | the width over which the term falls to 0 below `Min` and above `Max` (smoothed) | 0 or more; 0 is a hard edge | 0 |
-| `Noise` (a `Slope` or `Altitude` term) | moves what the term measures by up to `Amplitude` either way, in the term's unit: the border leaves the level line | an object: `Amplitude` (0 or more), and the three numbers of a noise | none |
+| `Noise` (a `Slope`, `Altitude` or `HeightAboveWater` term) | moves what the term measures by up to `Amplitude` either way, in the term's unit: the border leaves the level line | an object: `Amplitude` (0 or more), and the three numbers of a noise | none |
 | `Scale`, `Octaves`, `Seed` (a noise: in a `Noise` object, in a term of type `Noise`, in `Variation`) | the size of the largest features in metres; how many finer levels are added; which field it is | `Scale` above 0 (mandatory); `Octaves` 1 to 4; `Seed` 0 to 65535 | 3 octaves, seed 0 |
 | `Variation` | lightens and darkens the colour of the whole stack by up to `Amplitude`, following a noise | an object: `Amplitude` 0 to 1, and the three numbers of a noise | none |
 | `FarRepeat` (layer) | a second, larger scale for the layer, drawn where its tiles become small in the picture | above 0 and under the layer's `Repeat` | none: one scale |
+| `Wetness` | where the surface is wet, whatever the layers gave there: darker, and smoother out of the water (§ The wetness) | an object which holds a `Rule`, an array of 1 to 8 terms | none: nothing is wet, and the program is the one of before |
+| `Waves` (a `HeightAboveWater` term of the `Wetness`) | how many root-mean-square heights of the waves, where the pixel is, the water reaches above its level: the term measures the height above that reach (§ The wetness which follows the waves) | 0 to 16; refused in a layer's rule and in a term of another type | 0: above the level at rest |
+| `Sheet` (in `Wetness`) | the sheet of water a wave leaves just above itself: smooth, and flat over the relief | an object: `Depth` (metres above the surface of the sea over which it fades, above 0, 4 at most; mandatory), `Roughness` (0 to 1) | none; `Roughness` 0.08 |
+| `Porosity` (layer) | how much water the layer takes, which is how much a wetness darkens it | 0 to 1 | derived from the layer's roughness and metalness, per pixel |
 | `FarTileSize` | the size of a tile, as a share of the height of the view, under which the far scale is drawn alone; the two are mixed up to twice that size | 0.005 to 1 | 0.08 |
 
 - Layer 0 is the ground: drawn everywhere, a `Rule` on it is ignored with a warning. The layers above cover it in
@@ -151,12 +160,17 @@ array of `vec4` (`emLayered[]`, std140), written once at the load:
 | Word | Content |
 |---|---|
 | 0 | `(BlendDepth, layer count, FarTileSize, 2 × FarTileSize)` |
+| then, with a `Wetness` | `(film fade, sheet depth, sheet roughness, crest factor)`: `LayeredResource::WetFilmFade` 0.05 m, the `Sheet` (depth 0 without one), `SheetCrestFactor` 4; then the words of the terms of its rule, as a layer's: `(Min, Max, FeatherMin, FeatherMax)`, for a term with `Waves` `(Waves, 0, 0, 0)` and, for a term moved by a noise, `(Amplitude, 0, 0, 0)` |
 | then, per noise | `(1 / Scale, Octaves, Seed, 0)` |
 | then, with a `Variation` | `(Amplitude, 0, 0, 0)` |
 | then, with a triplanar layer | `(plane offset, 0, 0, 0)`: `LayeredResource::TriplanarPlaneOffset`, 0.45 |
+| then, with a `Wetness` | `(darkest factor, roughness share, porosity start, porosity end)`: `WetDarkestFactor` 0.2, `WetRoughnessShare` 0.5, `PorosityRoughnessStart` 0.5, `PorosityRoughnessEnd` 0.9 |
 | then, per layer | `(scale.x, scale.y, normal scale, far scale over the near one)` (the scales of a triplanar layer are per metre: `1 / TileMetres`) followed, per term, by `(Min, Max, FeatherMin, FeatherMax)` and, for a term moved by a noise, by `(Amplitude, 0, 0, 0)` |
 
-At most 3 + 8 + 16 × (1 + 2 × 8) = 283 words, 4528 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
+Then, with a `Wetness`, one word `(Porosity, 0, 0, 0)` follows the first word of each layer (−1, `DerivedPorosity`, for a layer which does not give it).
+
+At most 3 + 8 + 16 × (1 + 2 × 8) = 283 words without a wetness, 283 + 2 + 16 + 3 × 8 = 325 with one (a term
+which follows the waves takes a third word), 5200 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
 values live in the block, the STRUCTURE (how many layers, which terms) in the generated text: a number will change
 live without a compilation. `codegenIdentity()` is the hash of the generated text, which holds no name (a name of
 the store never enters a shader source); `getSharedUniformBufferIdentifier()` holds the word count.
@@ -179,7 +193,8 @@ block the name the GLSL reads it by):
 The needs declared to `SurfaceProgram` are `UV`, `TangentSpace`, `WorldPosition` and `WorldNormal`: the geometry
 must give texture coordinates and a tangent space (a heightfield does). A material with a `FarRepeat` (or a
 `FarTileMetres`) also asks for `ViewSize`, one with a painted layer for `SurfaceMasks`, one with a triplanar layer
-for `TangentFrame`.
+for `TangentFrame`, one with a `Wetness` or with a term `HeightAboveWater` for `SeaLevel` (`i.sea`, doc 46), one
+whose wetness has a `Sheet` or a term with `Waves` for `SeaWaves` (the four `emSea…` functions, doc 46).
 
 ### The noise (owner, 2026-12-29: "Les deux", the moved band and the `Noise` term)
 
@@ -266,6 +281,132 @@ program only when a layer asks for them (`TriplanarFunctions`, `LayeredResource.
   a stochastic tiling (Heitz and Neyret 2018; Mikkelsen, JCGT 2022: three reads per layer everywhere), would. A
   variation per layer.
 
+### The wetness (owner, 2026-12-29: "Lagarde 2013, empirique")
+
+Owner decisions, 2026-12-28: the wetness is a MODIFIER laid after the blend, not a layer; two steps, the fixed band
+first, then the film which follows the waves. 2026-12-29: the look ("Plage réaliste, je juge à l'écran"), the model
+("Lagarde 2013, empirique"), the porosity ("Déduite de la rugosité + clé par couche") and where it comes from
+("Terme "hauteur au-dessus de l'eau", niveau donné par la scène"). On the screen, the same day, the ground under the
+water darkened too and not made glossier: "Non c'est très bien en dessous de l'eau aussi".
+
+- **The model** is S. Lagarde's, "Water drop 3b - Physically based wet surfaces" (2013,
+  <https://seblagarde.wordpress.com/2013/04/14/water-drop-3b-physically-based-wet-surfaces/>), an empirical fit of
+  H. W. Jensen, J. Legakis, J. Dorsey, "Rendering of Wet Materials" (1999) and of Lekner and Dorf's measurements:
+  water in the pores keeps the light inside the material, which darkens and saturates it, and a film of water
+  smooths what the light meets first. With `wet` the wetness of the pixel (0 to 1) and `porosity` what the layers
+  gave there:
+  - `factor = mix(1, 0.2, porosity)`;
+  - `albedo *= mix(1, factor, wet)`;
+  - `roughness *= mix(1, factor, 0.5 × film)`, `film` being `wet` out of the water and 0 under it;
+  - the reflectance at normal incidence and the normal are not touched (the film which flattens the normal is the
+    second step).
+- **The porosity** of a layer is its `Porosity` when the file gives one; otherwise it is derived per pixel from what
+  the layer's data texture holds there: `clamp((roughness − 0.5) / (0.9 − 0.5), 0, 1) × (1 − metalness)` (Lagarde's
+  `saturate(−2.5 × gloss + 1.25)`: a smooth or a metallic surface takes no water). It is mixed by the cover of each
+  layer like every other value, so a border between a sand and a rock has the porosity of what shows.
+- **Where**: the rule of `Wetness`, a product of terms like the rule of a layer. Its usual term is
+  `HeightAboveWater`: the world Y of the pixel minus the level AT REST of the scene's sea, in metres (`Min`, `Max`,
+  the feathers and the amplitude of a noise are metres too). Without a sea in the scene the term gives 0: nothing is
+  wet. Any other term may multiply it (a slope, a noise for puddles, later a painted mask). A layer may use
+  `HeightAboveWater` in its own rule as well (a sand which follows the sea rather than an altitude).
+- **Under the water** the ground is wet (darker) and keeps its roughness: a film of water in the air is what
+  smooths a wet sand, and there is none under the sea; the smoothing fades over `WetFilmFade` (5 cm) under the level.
+  ⚠️ A water whose colours were tuned over a DRY ground changes look when that ground darkens: the testbed's
+  turquoise shallows turned grey-green (the owner saw both and kept the darkened ground).
+- **Where the level comes from**: `seaLevel` of the VIEW uniform block (x = the level at rest, y = 1 with a sea),
+  written each frame from `Scene`'s sea level interface (`Scene::updateVideoMemory()`, `Graphics::ViewSea`); the
+  surface program copies it to `i.sea` when the material asks for `SeaLevel`. 16 bytes per view, no texture. It is
+  in the view block and not in the sea's part of the light block (`Scenes::SeaLight`) because a material's
+  `surface()` also runs in programs which have no light.
+- **Computed only near the water**: the rule of the wetness is written BEFORE the layers, behind a bound,
+  `emMayBeWet` (`LayerRules::WetnessText::bound`): false in a scene without a sea, and outside the band of every
+  term `HeightAboveWater` widened by its feathers and by the amplitude of its noise (a noise moves a measure by its
+  amplitude at most: `emField()` answers 0 to 1). Where it is false the wetness is 0 without reading anything; a
+  noise which the wetness ALONE reads is not computed there (`LayerRules::fieldsGLSL()`: it is 0.5 outside the
+  bound), and no layer computes its porosity where the wetness is 0. A second condition, `emWetEdge`, narrows it:
+  where every term `HeightAboveWater` is 1 whatever its noise gives (inside its band, the amplitude of the noise
+  away from both ends: `WetnessText::settled`), a noise which does nothing but MOVE those terms
+  (`LayerRules::movesWaterTermsAlone()`) changes nothing and is not computed either: a ground deep under the sea is
+  wet without a noise read, and the noise is left to the edge of the band, a strip of twice its amplitude plus the
+  feathers. A noise shared with a layer's rule, or with the variation (`LayerRules::readField()`, the readers
+  outside the rules), is computed everywhere as before; one read by a term of another type of the wetness, wherever
+  the surface may be wet. A wetness without a term `HeightAboveWater` has no bound: everything is computed
+  everywhere. Without it the first
+  form cost the same far from any shore as on it (§ Cost).
+- **A material without a `Wetness`** generates the `surface()` of before, character for character (no porosity is
+  accumulated, no word is added): its `codegenIdentity()` does not change. Every program which declares the view
+  block did gain the member `seaLevel` on 2026-12-29: each was compiled once more on its first launch.
+- **Refused**, each traced with the material's name: a `Wetness` which is not an object holding a `Rule`; a rule
+  which is not an array of 1 to 8 terms (a wetness without a term would wet everything); a term refused like a
+  layer's; a `Porosity` outside 0 to 1. A `Porosity` in a material without a `Wetness` is a traced warning.
+- Unreal Engine 5: nothing built in; the wet shore is written by hand in the landscape material (a height against
+  the water's, a darkened base colour, a lowered roughness), and its Water plugin does not wet the landscape. Unity
+  HDRP: a wetness DECAL placed by hand (darker, smoother), unrelated to its water system. Here: a key of the file,
+  placed by the scene's own sea, laid over any layer. **Equal in look at this step (a fixed band), above both in
+  that nothing is placed by hand**; the wetness which follows the waves (below) is above both.
+
+### The wetness which follows the waves (owner, 2026-12-29: "les deux")
+
+Asked on the screen, in front of the fixed band: "Est-ce qu'on peut rendre le niveau du mouillage dynamique en
+fonction des vagues ?". Two levels were proposed and both taken: the height of the band follows the state of the
+sea where the pixel is, and the gloss follows each wave. Three decisions the same day, each against a refused
+alternative:
+
+- **"Portée des vagues dessinées"** — the band rises by what the DRAWN waves reach, not by a run-up law of coastal
+  engineering (Stockdon et al. 2006 was refused: it needs a beach slope and a wave period the scene does not
+  state, and it would wet a ground the drawn water never touches), nor by the wind alone (a sheltered bay would be
+  as wet as the open shore). A term `HeightAboveWater` with `"Waves": k` measures
+  `height above the level at rest − k × σ`, σ being the root-mean-square height of the waves over the pixel, in
+  metres. The surface of an FFT ocean is Gaussian: it stays under `3 σ` 99.7 % of the time, so `"Waves": 3` wets
+  what the waves reach. σ is exact, not fitted:
+  - per cascade, in the open sea: `sqrt(2 Σ |h₀(k)|²)` over the spectrum the cascade was built from
+    (`OceanWaves::rootMeanSquareHeight()`, filled at each `uploadSpectrum()`; the time average of
+    `|h₀(k) e^{iωt} + conj(h₀(−k)) e^{−iωt}|²` is `|h₀(k)|² + |h₀(−k)|²`, and Parseval sums it). It follows the
+    wind, the fetch and the depth like the waves do;
+  - over the pixel: `σ = length(weights × σ_cascades)`, `weights` being what the water keeps of each cascade there:
+    1 in the open sea, the sheltered share where the land shelters it (the shelter map of doc 61, one texture
+    read). A lake of the testbed's `terrain` keeps 0 / 0.3 / 1 of the three cascades: its band rises less.
+- **"Une fonction moteur partagée"** — where the surface of the sea stands is read by ONE pair of GLSL functions,
+  `emSeaCascadeWeights()` and `emSeaRise()` (`Graphics::SeaWavesGLSL`, `Effects/Shared/SeaWavesGLSL.hpp`), declared
+  once per program (`Saphir::LightGenerator::declareSeaWavesFunctions()`): the light of the sun under the sea
+  (`LightGenerator::seaLightCode()`, the caustics' light path) calls them, and so does a material which asks for
+  `SeaWaves` (`SurfaceProgram`, doc 46). A copy inside the layered material was refused: two readers of one sea
+  drift apart. What they read comes from the VIEW block for a material (`seaWaves[5]`, 80 bytes per view, beside
+  `seaLevel`; `Graphics::ViewSea::waveWords()`, written from `Scene::viewSea()`, which copies what
+  `Scene::syncSeaLight()` last noted under its mutex) and from the light block for the light, the same numbers.
+- **"Brillance + normale aplanie"** — the sheet of water: where the ground stands just above the surface of the sea
+  AT THIS INSTANT (`above = height above the level at rest − emSeaRiseAt(xz)`), the roughness goes to the sheet's
+  (`Roughness`, 0.08) and the tangent-space normal to (0, 0, 1), by
+  `sheet = wet × smoothstep(−0.02, 0, above) × (1 − smoothstep(0, Depth, above))`. Nothing under the surface (the
+  2 cm, `SheetUnderFade`, are hidden by the water itself). No drying in time: the sheet is where the wave is, it
+  leaves no trail (a trail needs a state per pixel of ground, a texture which follows the shore: refused for this
+  step). The film of the fixed band (the roughness lowered out of the water) now ends under the surface of the
+  instant near the level, and under the level at rest elsewhere, the two being the same far from it.
+
+What is read, and where (the cost is bounded by height, like the fixed band's):
+
+| Read | Where | Cost |
+|---|---|---|
+| `emSeaOpenWaveHeight()`: `length(σ_cascades)`, the most σ is anywhere | everywhere | no texture |
+| the weights and σ of the pixel | at the edge of the band (`emWetEdge`, whose bounds are lifted by `Waves × σ_open`) and within `SheetCrestFactor × σ_open` (4: 6 pixels in 100 000 of a Gaussian surface are beyond) of the level, plus the sheet's depth above and the film's fade below | 1 read of the shelter map |
+| the surface of the instant, `emSeaRiseAt()` | within `4 σ` of the level (σ of the pixel now: narrower in a sheltered water), the same margins, where the pixel is wet | 6 reads of the displacement cascades (two passes of three: the lattice point which lands over the pixel is found by one fixed-point step, as the light path does) |
+
+A sea at rest, or a scene without one, gives σ = 0 and no texture slot (`0xFFFFFFFF`): the band is the fixed one and
+no sheet is drawn, without a read. In a program without the bindless table (an unlit instance) the four functions
+answer the same zeros.
+
+**Refused**, traced with the material's name: `Waves` in a term which is not `HeightAboveWater`, or in the rule of a
+layer (a LAYER which moved with the sea state would move the forest and every placement the C++ twin gives: the
+wetness alone follows the waves); `Waves` outside 0 to 16; a `Sheet` which is not an object, without a `Depth`, or
+whose `Depth` is not above 0 and 4 at most; its `Roughness` outside 0 to 1.
+
+Unreal Engine 5: the Water plugin gives a material its `WaterInfo` texture (the water's height and depth around
+the camera) and Gerstner waves to evaluate again in the landscape material; a wet band which follows the waves is
+written by hand from them, and nothing derives its height from the sea state. Unity HDRP: the water surface can be
+sampled from a script (`WaterSearch`), not from a Lit shader; its "deformation" and "foam" masks do not wet the
+ground. **Here: one key and one object of the file. Above both**, for a cost bounded to a strip around the shore
+(§ Cost).
+
 ## The painted masks (the key `Mask`; owner, 2026-12-29)
 
 Owner decisions: 2026-12-28, "Hybride : règle + correction" (a rule everywhere, corrected by hand where it is wrong)
@@ -334,6 +475,8 @@ of operations:
 | `emBand()` | `LayerRules::band()` | |
 | `emCover()` | `LayerRules::cover()` | |
 | `emSlope`, `emAltitude`, the mask of a layer, the stack | `LayerRules::weights({position, normal})` | the normal is normalized, as `i.worldNormal` is |
+| `emWaterHeight`, `emWet` (the rule of the wetness) | `SurfacePoint::waterLevel` given to `weights()`, which answers `wetness` | the level at rest: a sea whose surface moves answers its flat level on the CPU too. Not given (or not finite): no sea, `HeightAboveWater` gives 0 |
+| `emSeaWaves` (what a term with `Waves` counts) | `SurfacePoint::waveHeight`, given by the caller in metres | 0 unless given (a sea at rest): the CPU has neither the shelter map nor the spectrum. Negative or not finite reads 0 |
 
 The arguments which could be exchanged by mistake are structures with named members (`SurfacePoint{position,
 normal}`, `Heights{layer, below}`, a `Vector< 2 >` for the X and Z of a noise): the reading of clang-tidy
@@ -346,7 +489,9 @@ normal}`, `Heights{layer, below}`, a `Vector< 2 >` for the X and Z of a noise): 
   heights are taken as neutral (0.5 against 0.5), so the shares are those of the picture inside a layer and differ
   from it across the border between two layers, over the width of the blend, by what the height maps decide there;
 - `dominant`: the layer with the largest share (the upper one of two equal shares);
-- `slope`: the angle the rules read, in degrees.
+- `slope`: the angle the rules read, in degrees;
+- `wetness`: what the rule of the wetness gives at the point, 0 to 1 (0 for a stack without one). The darkening
+  itself needs the porosity, which is in the textures: it is not answered.
 
 It answers WITHOUT any layer (empty `masks` and `shares`) for a stack without a layer, a position which is not finite
 or a normal which is zero or not finite: check `shares.empty()` before reading `dominant`. A material which failed
@@ -358,8 +503,8 @@ to load holds no layer.
   one waits for `isLoaded()`.
 - **Cost**: no allocation (`StaticVector`); per point, each noise of the stack (four hashes an octave) and each
   term. The testbed's terrain asks it for 1.5 million points while planting.
-- **Console**: `Core.RendererService.getLayeredMaterialLayersAt(material, x, y, z, normalX, normalY, normalZ)`
-  answers the slope, then per layer its material, its mask and its share, and the dominant layer, as JSON
+- **Console**: `Core.RendererService.getLayeredMaterialLayersAt(material, x, y, z, normalX, normalY, normalZ[, waterLevel[, waveHeight]])`
+  answers the slope, then per layer its material, its mask and its share, the dominant layer and the wetness, as JSON; `waterLevel` is the level of the sea the point is measured above (`Core.SceneManagerService.getSea()` gives the scene's), omitted for no sea; `waveHeight` is the root-mean-square height of its waves at the point, in metres (what a term with `Waves` counts), omitted for a sea at rest
   (`docs/ai-runtime-control.md`). It refuses a point which is not finite, a zero normal, a material which is not
   loaded.
 - **First user**: the testbed's `terrain` demo with `ground=layers` plants a tree only where the grass layer
@@ -459,6 +604,64 @@ working tree on `develop@0cd0cfc6`.
   beyond 2048² → 1024² and 512² → 1024² (the store's sizes for the four materials used); AMD. A layer with a colour
   and no albedo texture is what the agreement's sphere is made of.
 
+- **The wetness** (2026-12-29, the engine's working tree on `develop@29017065`; run
+  `2026-12-29-rtx-3070-ti-layered-material-wetness`), window-less under the validation layer:
+  - the testbed's `terrain`, sun frozen, no forest, with its file's `Wetness` and with the same file without that
+    key (a data directory which replaces the one file): 0 `VUID-`, 0 `[Error]`, exit 0 on both; five poses on a
+    shore, the same on both sides: a band along the water, darker and smoother, its line broken by the noise, the
+    ground under the water darker, and nothing changed away from the shore;
+  - the same demo with `sea=false`: 0 `VUID-`, 0 `[Error]`, the sand dry everywhere;
+  - `i.sea` read by a material written in GLSL (`Requires: ["WorldPosition", "SeaLevel"]`, a crate coloured by what
+    it reads): (200, 1) in `terrain`, whose sea is at 200 m; (0, 0) in `light-and-shadow-debug`, which has no sea;
+  - the C++ twin on the terrain's file (`getLayeredMaterialLayersAt(..., 200)`): wetness 1 at 2 m and at 2 cm under
+    the level and 0.2 m above it, 0.62 at 0.5 m above, 0 at 0.9 m and at 2 m; 0 at 0.2 m above without the water
+    level. A file whose wetness is a product of three terms (the height, a slope, a noise) and whose second layer
+    lies by `HeightAboveWater` loads and answers (the wetness 0 or 1 or between along a line, the layer from 1 m
+    above the water);
+  - 11 refusals of 11, each traced with its reason, the material failed: a `Wetness` which is a number, one without
+    a `Rule`, a rule which is an object, an empty rule, 9 terms, a term of an unknown `Type`, `Min` above `Max`, a
+    `Porosity` of 1.5, of −0.1, which is a string; a requirement `Sea` in a material written in GLSL (the message
+    names `SeaLevel`). Accepted: 8 terms; a `Porosity` without a `Wetness` (a traced warning). A `waterLevel`
+    which is `nan` or `inf` is refused by the console before the command runs ("expects a float").
+  - ⚠️ Not proven by a number: that the darkening equals the model's (the pictures were looked at, and the owner
+    judged them on the screen); the generated `surface()` of a material without a wetness against the one of
+    before (read in the code: every wet line is behind `hasWetness()`).
+- **The wetness which follows the waves** (2026-12-29, the engine's working tree on `develop@29017065`; same run
+  file), window-less under the validation layer, exposure pinned, the testbed's `terrain` (sun frozen, no forest,
+  no cloud, wind 16 m/s), its file with `"Waves": 3` and `"Sheet": { "Depth": 0.2 }`:
+  - four launches on a sheltered shore of that demo (what the water keeps of the cascades: 0 / 0.3 / 1): exit 0,
+    0 `VUID-`, 0 `[Error]` each. The band is the fixed one within a few centimetres (σ of the place is about 3 cm);
+    after `setSeaShelteredShares(1, 1, 1)` on the running scene (the same shore as if nothing sheltered it) the
+    dark band rises by more than a metre of height and the waves reach its upper part: looked at, four pictures a
+    pose;
+  - the sheet: with its share written in red by a temporary probe (removed), a strip which hugs the waterline,
+    follows the foam from one picture to the next, and is wider on the opened shore. ⚠️ Its look without the probe
+    was NOT told apart by this session under that light (a low sun, a dark sky): judged on the screen by the owner;
+  - the heights: `testOceanWaves` (an ocean of its own, the default parameters, not the scene's) answers, per
+    cascade, 0.545187, 0.0810444, 0.0100248 m realised at one instant and 0.545755, 0.0822989, 0.0100823 m from
+    the spectrum (0.1 %, 1.5 % and 0.6 % apart: one instant of a random surface against its average). The heights
+    of the SCENE's sea (what `waveHeight` of the C++ twin wants) are the `waves` member of `getSea()`'s answer
+    (owner, 2026-12-29: "Bonne proposition");
+  - the caustics before and after the light path calls the shared functions: the binary of the fixed band against
+    this one, the same file (no `Waves`, no `Sheet`), the eye under the water looking at the bottom, eight pictures a
+    second apart each: mean luminance 101.5 against 101.6 of 255, median 96.6 against 96.9, standard deviation 19.8
+    against 19.2, 99th centile 162 against 157 (from 156 to 172 and from 152 to 162 over the eight); 0 `VUID-` on
+    both. The pattern moves, so no pixel comparison;
+  - the C++ twin (`getLayeredMaterialLayersAt(..., 200, waveHeight)`) on the terrain's file, 0.9 m above the
+    level: wetness 0 without waves, 0.33 with 0.1 m, 1 with 0.3 m; 2 m above: 0 with 0.3 m, 1 with 0.6 m. A
+    `waveHeight` of −1 is refused by the command, `nan` by the console;
+  - a material written in GLSL which asks for `SeaLevel` and `SeaWaves` (a crate coloured by what the four
+    functions answer): the functions agree in `terrain` (the weights from 0 to 1, the height of the place not
+    above the open sea's, the surface within six heights of its level), and all answer 0 in
+    `light-and-shadow-debug`, which has no sea. ⚠️ Found there: the trial compilation of such a file
+    (`ShaderResource::probeGLSL()`) did not know the four functions and refused it;
+    `SurfaceProgram::standaloneFunctionsGLSL()` gives it their sea-at-rest form;
+  - 22 refusals of 22 on both scenes, each traced with its reason: the 11 of the fixed band, then `Waves` on a
+    `Slope` term, in the rule of a layer, of 17, of −1, which is a string; a `Sheet` which is a number, without a
+    `Depth`, with a `Depth` of 0, of 4.5, with a `Roughness` of 1.5; a requirement `Waves` in a material written in
+    GLSL (the message names `SeaWaves`). Accepted: `Waves` 16 with a `Sheet` of 4 m and a roughness of 1, drawn on
+    a crate; `Waves` 0.
+
 ## Cost
 
 Measured on the terrain demo, `ground=layers` (five layers of 1024²) against `ground=mud` (one standard
@@ -524,6 +727,42 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
   (14 compressions for 11 files on the macOS run and on the Windows run, `2026-12-29-apple-m6-layered-material-validation`,
   `2026-12-29-multi-layered-material-validation-on-windows`; read in the code, not proven). The cache holds one file and the next launch compresses nothing.
 
+### The wetness (2026-12-29)
+
+The testbed's `terrain` with its layered ground, no forest, the sun frozen, ray-traced lane, WITHOUT the validation
+layer, 1280 × 720, RTX 3070 Ti, a frozen binary of the working tree; a data directory replaces the one file: without
+the key `Wetness`, with the fixed band, with the band which follows the waves (`"Waves": 5`) and the sheet. Three
+launches of each alternated, three windows of 8 s per pose, medians; the machine otherwise at rest (a desktop, GPU at
+11 % before the runs, no build, no other instance). Run `2026-12-29-rtx-3070-ti-layered-material-wetness`.
+
+| Pose | Scene pass, no wetness | Fixed band | Waves and sheet | Frames per second, in that order |
+|---|---|---|---|---|
+| 9 m above a shore, along its line | 1.681 ms | 1.792 (+0.11) | 1.802 (+0.12) | 131.4 / 129.1 / 129.3 |
+| 4 m above the waterline, looking down | 0.585 ms | 0.612 (+0.03) | 0.626 (+0.04) | 153.9 / 153.5 / 153.8 |
+| The eye 310 m above the sea level, over 1 km of relief, shores and a sea bed | 2.218 ms | 2.371 (+0.15) | 2.343 (+0.13) | 133.3 / 130.6 / 131.4 |
+| The eye 130 m above the sea level, looking down at a ground far from the sea | 0.626 ms | 0.651 (+0.03) | 0.654 (+0.03) | 166.1 / 164.8 / 164.7 |
+
+The same shore with every cascade kept whole on it (`setSeaShelteredShares(1, 1, 1)`: the band 1.5 m higher, the
+sheet over a wider strip), no wetness against the waves and the sheet: 1.686 → 1.823 ms (+0.14), 0.582 → 0.639
+(+0.06), 2.212 → 2.331 (+0.12), 0.627 → 0.656 (+0.03); 132.1 → 130.0, 155.3 → 154.6, 135.3 → 132.9, 167.9 → 166.8
+frames per second.
+
+- **The wetness costs 0.03 to 0.15 ms of the scene pass** at that size, 0.3 to 2 % of the frames per second; the
+  waves and the sheet add at most 0.03 ms to the fixed band (their six texture reads are bounded to the strip near
+  the level, the weights and the height to the edge of the band).
+- **The bounds (`emMayBeWet`, `emWetEdge`) gained little**: before them the same four poses cost +0.11, +0.04,
+  +0.13 and +0.04 ms (another launch series of the same day, the same machine). ⚠️ A ground far from any water
+  still pays +0.03 ms (4 % of its scene pass): what stays outside the bounds is the test itself and each layer's
+  porosity, blended with the layers' shares. Where it goes was not searched further.
+- **The bounds change no picture that could be told apart**: the testbed's file as it is against the same file
+  whose band's noise is shared by a layer's rule (so computed everywhere), the same binary, five pictures a side
+  from above the band, the exposure pinned, under the validation layer (0 `VUID-` on both). Mean absolute
+  difference between two pictures of ONE launch 4.13 to 4.28 of 255 (the water moves); between the two sides 2.62
+  to 4.27; means 122.83 against 122.85. A difference under that floor is not excluded.
+- The widest view pays the most: every ground under the sea is wet (darkened), and its shores are long.
+- No video memory: the wetness reads no texture of its own (the waves' are the ocean's).
+- At 1280 × 720 only, as the rest of this section; Linux only.
+
 ## Unreal Engine 5 and Unity
 
 | | Unreal Engine 5 | Unity | Ours (2026-12-29) |
@@ -536,8 +775,9 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
 | Rays (reflections, global illumination) | the full material | the full material (HDRP) | a grey dielectric: **below both** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
+| Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band is fixed, it does not follow the waves yet |
 
-What closes the gaps is in the item `multi-layer-splat-material`: a brush and finer masks, the relief chain, the rays, the wetness modifier.
+What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks, the relief chain, the rays) and in `wetness-modifier-of-the-layered-material` (the wetness which follows the waves).
 
 ## Known gaps
 
@@ -545,6 +785,15 @@ What closes the gaps is in the item `multi-layer-splat-material`: a brush and fi
   of a layered ground has no colour of its own.
 - **The slices stay in memory** after the upload (doc 62 § Known gaps): 12 MiB of RGBA per layer at 1024² for the
   three arrays.
+- **The wetness leaves no trail**: the sheet of water is where the wave is at this instant and the ground dries at
+  once behind it; a drying which takes seconds needs a state per pixel of ground (a texture which follows the shore).
+  The band's height follows the sea state, not each wave. The rays do not see the wetness (they do not see the
+  layers either).
+- **The waves on the C++ side are a number the caller gives** (`SurfacePoint::waveHeight`): the CPU has neither the
+  spectrum's shelter map nor the displacement; `weights()` answers the wetness of a sea at rest unless told. `getSea()` answers the two ends in `waves`
+  (`open`, `sheltered`: `Graphics::ViewSea::openWaveHeight()` and `shelteredWaveHeight()`, from what the render
+  thread last noted of the sea); the place between the two is the caller's to know. Read on the testbed's `terrain`
+  (wind 16 m/s, shares 0 / 0.3 / 1): cascades 0.2776, 0.10636 and 0.013594 m, open 0.29759 m, sheltered 0.034682 m.
 - **No live tuning**: the numbers are in the block for it, the console command is not written (to be proposed).
 - **No reload of the file**: the arrays are found by name once created; a changed file needs a new launch.
 - **The noise is read on the world's X and Z**: it stretches down a vertical face, and it does not move with an

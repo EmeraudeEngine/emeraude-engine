@@ -1168,6 +1168,11 @@ namespace EmEn::Saphir
 				}
 			}
 
+			if ( !LightGenerator::declareSeaWavesFunctions(fragmentShader) )
+			{
+				return false;
+			}
+
 			const std::string position = std::string{ShaderVariable::PositionWorldSpace} + ".xyz";
 
 			/* The pixel's footprint on the receiver: the derivatives of its position, taken before any branch. */

@@ -82,7 +82,9 @@ namespace EmEn::Graphics::Material
 		constexpr uint8_t NeutralHeight{128};
 
 		/* The block must hold every layer with a full rule, and fit one frame's region of a shared buffer. */
-		constexpr size_t MaxWords{3 + LayerRules::MaxFields + (LayerRules::MaxLayers * (1 + (2 * LayerRules::MaxTerms)))};
+		/* With a wetness: two words of its own, one per layer, and the terms of its rule (a third word for a term which
+		 * follows the waves). */
+		constexpr size_t MaxWords{3 + LayerRules::MaxFields + (LayerRules::MaxLayers * (1 + (2 * LayerRules::MaxTerms))) + 2 + LayerRules::MaxLayers + (3 * LayerRules::MaxTerms)};
 		static_assert(LayeredResource::TriplanarPlaneOffset > 0.0F && LayeredResource::TriplanarPlaneOffset < 0.57F, "A plane must always weigh: the offset stays under 1 / sqrt(3).");
 
 		/* The bounds of a tile given in metres. */
@@ -129,6 +131,23 @@ namespace EmEn::Graphics::Material
 		 * mirrored. The normals are joined by the "whiteout" blend (B. Golus, "Normal Mapping for a Triplanar Shader",
 		 * 2017): on each plane the normal of the geometry, seen in the frame of the plane, is bent by the texel, so the
 		 * relief follows the surface and not the plane. */
+		/* The wetness: how much water a layer takes. S. Lagarde, "Water drop 3b - Physically based wet surfaces", 2013,
+		 * https://seblagarde.wordpress.com/2013/04/14/water-drop-3b-physically-based-wet-surfaces/ */
+		constexpr std::string_view WetFunctions{
+			"/* How much water a layer takes, from 0 to 1: what its file gives, or else what its roughness (data.g) and its" "\n"
+			" * metalness (data.b) tell. model: (-, -, the roughness where the porosity begins, the one where it is whole). */" "\n"
+			"float emPorosityOf (float given, vec4 data, vec4 model)" "\n"
+			"{" "\n"
+			"\t" "return given >= 0.0 ? given : clamp((data.g - model.z) / max(model.w - model.z, 1.0e-6), 0.0, 1.0) * (1.0 - data.b);" "\n"
+			"}" "\n\n"
+		};
+		static_assert(LayeredResource::PorosityRoughnessStart < LayeredResource::PorosityRoughnessEnd, "The porosity grows with the roughness.");
+		static_assert(LayeredResource::WetFilmFade > 0.0F, "smoothstep() needs two different edges.");
+
+		/* How far under the surface of the sea the sheet a wave leaves ends, as the GLSL writes it. */
+		constexpr auto SheetUnderFadeText{"0.02"};
+		static_assert(LayeredResource::SheetUnderFade == 0.02F, "SheetUnderFadeText is LayeredResource::SheetUnderFade.");
+
 		constexpr std::string_view TriplanarFunctions{
 			"/* The weights of the three planes of the world for a surface of this normal: their sum is 1, and a plane" "\n"
 			" * the surface faces by less than 'offset' weighs exactly 0. */" "\n"
@@ -496,6 +515,8 @@ namespace EmEn::Graphics::Material
 			std::string word;
 			/* The expression of the layer's mask: what its rule gives, or the mask which paints it. */
 			std::string mask;
+			/* The word of the block which holds the layer's porosity; empty for a stack without a wetness. */
+			std::string porosity;
 			size_t index{0};
 			/* The layer has a far scale. */
 			bool twoScales{false};
@@ -561,7 +582,8 @@ namespace EmEn::Graphics::Material
 				"\t" "const float emGroundFar = " + farShareGLSL(text, "emGround") + ";" "\n"
 				"\t" "vec4 emAlbedo = " + sliceGLSL(text, "emLayeredAlbedo", "emGround", "emGroundFar") + ";" "\n"
 				"\t" "vec4 emData = " + sliceGLSL(text, "emLayeredData", "emGround", "emGroundFar") + ";" "\n"
-				"\t" "vec2 emNormal = " + normalGLSL(text, "emGround", "emGroundFar") + ";" "\n";
+				"\t" "vec2 emNormal = " + normalGLSL(text, "emGround", "emGroundFar") + ";" "\n" +
+				( text.porosity.empty() ? std::string{} : "\t" "float emPorosity = emWet > 0.0 ? emPorosityOf(" + text.porosity + ".x, emData, emWetModel) : 0.0;" "\n" );
 		}
 
 		/** @brief Returns the GLSL which lays one layer over what lies under it. */
@@ -589,7 +611,8 @@ namespace EmEn::Graphics::Material
 				"\t\t\t" "{" "\n"
 				"\t\t\t\t" "emAlbedo = mix(emAlbedo, " + read("emLayeredAlbedo") + ", emShare);" "\n"
 				"\t\t\t\t" "emNormal = mix(emNormal, " + normalGLSL(text, "emWord", "emWordFar") + ", emShare);" "\n"
-				"\t\t\t\t" "emData = mix(emData, emLayerData, emShare);" "\n"
+				"\t\t\t\t" "emData = mix(emData, emLayerData, emShare);" "\n" +
+				( text.porosity.empty() ? std::string{} : "\t\t\t\t" "if ( emWet > 0.0 ) { emPorosity = mix(emPorosity, emPorosityOf(" + text.porosity + ".x, emLayerData, emWetModel), emShare); }" "\n" ) +
 				"\t\t\t" "}" "\n"
 				"\t\t" "}" "\n"
 				"\t" "}" "\n";
@@ -979,6 +1002,12 @@ namespace EmEn::Graphics::Material
 			return refuse(reason);
 		}
 
+		/* Before the layers: a layer says how much of it its 'Porosity' is worth. */
+		if ( !this->parseWetness(data) )
+		{
+			return false;
+		}
+
 		if ( !data.isMember(JKLayers) || !data[JKLayers].isArray() || data[JKLayers].empty() )
 		{
 			return refuse("its 'Layers' is an array of one layer at least");
@@ -1080,6 +1109,23 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
+		if ( node.isMember(JKPorosity) )
+		{
+			const auto porosity = FastJSON::getValue< float >(node, JKPorosity);
+
+			if ( !porosity.has_value() || *porosity < 0.0F || *porosity > 1.0F )
+			{
+				return refuse("its 'Porosity' is a number from 0 to 1");
+			}
+
+			layer.porosity = *porosity;
+
+			if ( !m_rules.hasWetness() )
+			{
+				TraceWarning{ClassId} << "Layer " << index << " of the layered material '" << this->name() << "' gives a 'Porosity', which only a 'Wetness' reads: the material has none.";
+			}
+		}
+
 		if ( index == 0 )
 		{
 			/* What the physics and the sounds read: the ground's (one contact material per surface). */
@@ -1127,6 +1173,71 @@ namespace EmEn::Graphics::Material
 		else
 		{
 			TraceError{ClassId} << "Term " << refusal.term << " of the rule of layer " << index << " of the layered material '" << this->name() << "' is refused: " << refusal.reason << " !";
+		}
+
+		return false;
+	}
+
+	bool
+	LayeredResource::parseWetness (const Json::Value & data) noexcept
+	{
+		if ( !data.isMember(JKWetness) )
+		{
+			return true;
+		}
+
+		const auto & wetness = data[JKWetness];
+
+		if ( !wetness.isObject() || !wetness.isMember(JKRule) )
+		{
+			TraceError{ClassId} << "The layered material '" << this->name() << "' is refused: its 'Wetness' is a JSON object which holds a 'Rule' !";
+
+			return false;
+		}
+
+		if ( wetness.isMember(JKSheet) )
+		{
+			const auto & sheet = wetness[JKSheet];
+			const auto depth = sheet.isObject() ? FastJSON::getValue< float >(sheet, JKDepth) : std::nullopt;
+
+			if ( !depth.has_value() || *depth <= 0.0F || *depth > SheetMaxDepth )
+			{
+				TraceError{ClassId} << "The layered material '" << this->name() << "' is refused: the 'Sheet' of its 'Wetness' is a JSON object whose 'Depth' is a number of metres above 0, " << SheetMaxDepth << " at most !";
+
+				return false;
+			}
+
+			m_sheetDepth = *depth;
+
+			if ( sheet.isMember(JKRoughness) )
+			{
+				const auto roughness = FastJSON::getValue< float >(sheet, JKRoughness);
+
+				if ( !roughness.has_value() || *roughness < 0.0F || *roughness > 1.0F )
+				{
+					TraceError{ClassId} << "The layered material '" << this->name() << "' is refused: the 'Roughness' of the 'Sheet' of its 'Wetness' is a number from 0 to 1 !";
+
+					return false;
+				}
+
+				m_sheetRoughness = *roughness;
+			}
+		}
+
+		const auto refusal = m_rules.setWetness(wetness[JKRule]);
+
+		if ( refusal.reason == nullptr )
+		{
+			return true;
+		}
+
+		if ( refusal.term < 0 )
+		{
+			TraceError{ClassId} << "The 'Rule' of the wetness of the layered material '" << this->name() << "' is refused: " << refusal.reason << " !";
+		}
+		else
+		{
+			TraceError{ClassId} << "Term " << refusal.term << " of the rule of the wetness of the layered material '" << this->name() << "' is refused: " << refusal.reason << " !";
 		}
 
 		return false;
@@ -1269,7 +1380,12 @@ namespace EmEn::Graphics::Material
 	LayeredResource::finalize () noexcept
 	{
 		BlockWords words{"emLayered"};
-		words.values().reserve(4 * (3 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms)))));
+		words.values().reserve(4 * (3 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms))) + 2 + m_layers.size() + (2 * LayerRules::MaxTerms)));
+
+		const bool wet = m_rules.hasWetness();
+		/* What the wetness reads of the waves of the sea: how high they are where the pixel is, where their surface is. */
+		const bool sheet = wet && m_sheetDepth > 0.0F;
+		const bool waves = sheet || m_rules.wavesReadByWetness();
 
 		const bool twoScales = std::ranges::any_of(m_layers, [] (const Layer & layer) {
 			return layer.farRatio > 0.0F;
@@ -1289,6 +1405,11 @@ namespace EmEn::Graphics::Material
 			code += TriplanarFunctions;
 		}
 
+		if ( wet )
+		{
+			code += WetFunctions;
+		}
+
 		code += m_rules.noiseFunctionsGLSL();
 		code +=
 			"void surface (in SurfaceInput i, inout Surface s)" "\n"
@@ -1296,7 +1417,7 @@ namespace EmEn::Graphics::Material
 			"\t" "/* The derivatives are taken once, outside of every branch: a layer is only read where its mask is not 0. */" "\n"
 			"\t" "const vec2 emDX = dFdx(i.uv);" "\n"
 			"\t" "const vec2 emDY = dFdy(i.uv);" "\n";
-		code += LayerRules::measuresGLSL();
+		code += m_rules.measuresGLSL();
 		code += "\t" "const float emDepth = emLayered[0].x;" "\n";
 
 		if ( twoScales )
@@ -1307,7 +1428,71 @@ namespace EmEn::Graphics::Material
 				"\t" "const float emViewHeight = max(i.viewSize.y, 1.0);" "\n";
 		}
 
+		/* The wetness is known before the layers: where the surface cannot be wet, neither its noise nor the
+		 * porosity of a layer is computed. */
+		const auto wetText = wet ? m_rules.wetnessGLSL(words) : LayerRules::WetnessText{};
+
+		/* The film of a wet surface out of the sea, and the sheet a wave leaves: (how far under the surface the film
+		 * ends, the depth of the sheet, its roughness, how many heights of the waves bound their surface). */
+		const auto wetFilm = wet ? words.push({WetFilmFade, m_sheetDepth, m_sheetRoughness, SheetCrestFactor}) : std::string{};
+
+		if ( waves )
+		{
+			code += "\t" "const float " + std::string{LayerRules::OpenWavesName} + " = " + SurfaceProgram::SeaOpenWaveHeightFunction + "();" "\n";
+		}
+
+		if ( wet )
+		{
+			code += "\t" "const bool " + std::string{LayerRules::WetnessBoundName} + " = " + wetText.bound + ";" "\n";
+			code += "\t" "const bool " + std::string{LayerRules::WetnessEdgeName} + " = " + LayerRules::WetnessBoundName + " && !(" + wetText.settled + ");" "\n";
+		}
+
+		if ( waves )
+		{
+			const std::string open{LayerRules::OpenWavesName};
+			const std::string local{LayerRules::WavesName};
+			/* The surface of a sea at rest is its level: nothing to read near it. */
+			const auto nearTheLevel = sheet
+				? "i.sea.y > 0.5 && " + open + " > 0.0 && emWaterHeight > -(" + wetFilm + ".w * " + open + ") - " + wetFilm + ".x && emWaterHeight < " + wetFilm + ".w * " + open + " + " + wetFilm + ".y"
+				: std::string{"false"};
+
+			code +=
+				"\t" "/* The waves of the sea over the pixel: read where the wetness depends on them, and near the level of the sea. */" "\n"
+				"\t" "const bool emSheetNear = " + nearTheLevel + ";" "\n"
+				"\t" "vec3 emSeaWeights = vec3(0.0);" "\n"
+				"\t" "float " + local + " = 0.0;" "\n\n"
+				"\t" "if ( " + LayerRules::WetnessEdgeName + " || emSheetNear )" "\n"
+				"\t" "{" "\n"
+				"\t\t" "emSeaWeights = " + SurfaceProgram::SeaWeightsFunction + "(i.worldPosition.xz);" "\n"
+				"\t\t" + local + " = " + SurfaceProgram::SeaWaveHeightFunction + "(emSeaWeights);" "\n"
+				"\t" "}" "\n\n";
+		}
+
 		code += m_rules.fieldsGLSL(words);
+
+		if ( wet )
+		{
+			code += "\t" "const float emWet = " + std::string{LayerRules::WetnessBoundName} + " ? " + wetText.value + " : 0.0;" "\n";
+
+			/* Where the surface of the sea stands over the pixel, and the sheet of water it leaves just above itself. */
+			code +=
+				"\t" "float emSeaRise = 0.0;" "\n"
+				"\t" "float emSheet = 0.0;" "\n";
+
+			if ( sheet )
+			{
+				const std::string local{LayerRules::WavesName};
+
+				code +=
+					"\n"
+					"\t" "if ( emSheetNear && emWet > 0.0 && emWaterHeight > -(" + wetFilm + ".w * " + local + ") - " + wetFilm + ".x && emWaterHeight < " + wetFilm + ".w * " + local + " + " + wetFilm + ".y )" "\n"
+					"\t" "{" "\n"
+					"\t\t" "emSeaRise = " + SurfaceProgram::SeaRiseFunction + "(i.worldPosition.xz, emSeaWeights);" "\n\n"
+					"\t\t" "const float emAbove = emWaterHeight - emSeaRise;" "\n\n"
+					"\t\t" "emSheet = emWet * smoothstep(-" + SheetUnderFadeText + ", 0.0, emAbove) * (1.0 - smoothstep(0.0, " + wetFilm + ".y, emAbove));" "\n"
+					"\t" "}" "\n\n";
+			}
+		}
 
 		const auto variation = m_variationField != LayerRules::NoField ? words.push({m_variationAmplitude, 0.0F, 0.0F, 0.0F}) : std::string{};
 
@@ -1328,6 +1513,12 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
+		/* The wetness: its model. */
+		if ( wet )
+		{
+			code += "\t" "const vec4 emWetModel = " + words.push({WetDarkestFactor, WetRoughnessShare, PorosityRoughnessStart, PorosityRoughnessEnd}) + ";" "\n";
+		}
+
 		code += '\n';
 
 		/* The layers a mask paints, laid once the rules have laid theirs. */
@@ -1342,6 +1533,11 @@ namespace EmEn::Graphics::Material
 			text.twoScales = layer.farRatio > 0.0F;
 			text.triplanar = layer.triplanar;
 			text.word = words.push({layer.scale.x(), layer.scale.y(), layer.normalScale, layer.farRatio});
+
+			if ( wet )
+			{
+				text.porosity = words.push({layer.porosity, 0.0F, 0.0F, 0.0F});
+			}
 
 			if ( index == 0 )
 			{
@@ -1380,8 +1576,36 @@ namespace EmEn::Graphics::Material
 			"\t" "s.normal = normalize(vec3(emNormal, sqrt(max(1.0 - dot(emNormal, emNormal), 0.0)) + 1.0e-4));" "\n"
 			"\t" "s.ambientOcclusion = emData.r;" "\n"
 			"\t" "s.roughness = emData.g;" "\n"
-			"\t" "s.metalness = emData.b;" "\n"
-			"}" "\n";
+			"\t" "s.metalness = emData.b;" "\n";
+
+		if ( wet )
+		{
+			/* A wet surface is the same surface, darker and smoother: laid over whatever the layers gave (S. Lagarde, 2013). */
+			code +=
+				"\n"
+				"\t" "/* The wetness: the colour goes down with the porosity, the roughness with it at a share of the wetness. A" "\n"
+				"\t" " * ground under the sea is darker, not glossier: it has no film of water in the air. */" "\n"
+				"\n"
+				"\t" "if ( emWet > 0.0 )" "\n"
+				"\t" "{" "\n"
+				"\t\t" "const float emWetFactor = mix(1.0, emWetModel.x, emPorosity);" "\n"
+				"\t\t" "const float emFilm = emWet * mix(1.0, smoothstep(-" + wetFilm + ".x, 0.0, i.worldPosition.y - i.sea.x - emSeaRise), i.sea.y);" "\n\n"
+				"\t\t" "s.albedo *= mix(1.0, emWetFactor, emWet);" "\n"
+				"\t\t" "s.roughness *= mix(1.0, emWetFactor, emWetModel.y * emFilm);" "\n";
+
+			if ( sheet )
+			{
+				code +=
+					"\n"
+					"\t\t" "/* The sheet of water a wave leaves just above itself: smooth, and flat over the relief of the ground. */" "\n"
+					"\t\t" "s.roughness = mix(s.roughness, " + wetFilm + ".z, emSheet);" "\n"
+					"\t\t" "s.normal = normalize(mix(s.normal, vec3(0.0, 0.0, 1.0), emSheet));" "\n";
+			}
+
+			code += "\t" "}" "\n";
+		}
+
+		code += "}" "\n";
 
 		m_surfaceGLSL = std::move(code);
 		m_wordCount = static_cast< uint32_t >(words.values().size() / 4);
@@ -1401,6 +1625,17 @@ namespace EmEn::Graphics::Material
 		if ( triplanar )
 		{
 			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::TangentFrame);
+		}
+
+		/* The wetness reads the sea whatever its rule: what lies under it is not smoothed. */
+		if ( wet || m_rules.readsWater() )
+		{
+			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SeaLevel);
+		}
+
+		if ( waves )
+		{
+			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SeaWaves);
 		}
 
 		{

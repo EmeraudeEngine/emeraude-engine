@@ -68,6 +68,10 @@ namespace EmEn::Graphics
 		std::array< float, 4 > shelterRectangle{};
 		/** @brief What a sheltered water keeps of each cascade's waves, 0 to 1. */
 		std::array< float, CascadeCount > shelteredShares{};
+		/** @brief The root-mean-square height of each cascade's waves in the open sea, in metres
+		 * (OceanWaves::rootMeanSquareHeights()): how high the sea stands around its level. A sheltered water keeps its
+		 * sheltered share of each. */
+		std::array< float, CascadeCount > rootMeanSquareHeights{};
 		/** @brief The bound of the surface's reach above and below the level, in metres. */
 		float reach{0.0F};
 		/** @brief How much of the caustics is drawn, 0 (none) to 1. */

@@ -95,6 +95,7 @@
 #include "Graphics/SkyAtmosphere.hpp"
 #include "Graphics/TextureResource/StoreTexture.hpp"
 #include "Graphics/TextureResource/Texture2D.hpp"
+#include "Graphics/ViewMatricesInterface.hpp"
 #include "GroundTriangles.hpp"
 #include "IO/IO.hpp"
 #include "json/json.h"
@@ -1330,7 +1331,7 @@ namespace EmEn::Scenes
 				});
 			});
 
-		this->bindCommand("getSea", "Returns the sea of the active scene as JSON: its 'level' at rest (m) and 'shelter', how the land calms it — 'minimumPassage' and 'fade' (m), the 'swellShare', 'waveShare' and 'rippleShare' a sheltered water keeps — or null for a sea the land does not calm.",
+		this->bindCommand("getSea", "Returns the sea of the active scene as JSON: its 'level' at rest (m) and 'shelter', how the land calms it — 'minimumPassage' and 'fade' (m), the 'swellShare', 'waveShare' and 'rippleShare' a sheltered water keeps — or null for a sea the land does not calm; 'waves', the root-mean-square heights of its waves (m) averaged over the time — 'cascades' (the swell, the middle waves, the ripples), 'open' (the open sea) and 'sheltered' (a water the land shelters wholly) — or null for a sea at rest or not drawn yet.",
 			[inActiveScene] () {
 				return inActiveScene([] (const std::shared_ptr< Scene > & activeScene) {
 					const auto seaLevel = activeScene->seaLevel();
@@ -1353,6 +1354,26 @@ namespace EmEn::Scenes
 						shelter["waveShare"] = static_cast< double >(settings->waveShare);
 						shelter["rippleShare"] = static_cast< double >(settings->rippleShare);
 						sea["shelter"] = shelter;
+					}
+
+					sea["waves"] = Json::Value{Json::nullValue};
+
+					/* NOTE: What the render thread last noted of a moving surface: zeros for a sea at rest, and
+					 * before the first frame which draws it. */
+					if ( const auto viewSea = activeScene->viewSea(); viewSea.hasWaves() )
+					{
+						Json::Value cascades{Json::arrayValue};
+
+						for ( const auto height : viewSea.rootMeanSquareHeights )
+						{
+							cascades.append(static_cast< double >(height));
+						}
+
+						Json::Value waves{Json::objectValue};
+						waves["cascades"] = cascades;
+						waves["open"] = static_cast< double >(viewSea.openWaveHeight());
+						waves["sheltered"] = static_cast< double >(viewSea.shelteredWaveHeight());
+						sea["waves"] = waves;
 					}
 
 					sea["lightThroughWater"] = activeScene->isSeaLightEnabled();

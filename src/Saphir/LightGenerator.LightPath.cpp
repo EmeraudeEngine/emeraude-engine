@@ -27,13 +27,16 @@
 #include "LightGenerator.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <array>
 #include <sstream>
 #include <string>
 
 /* Local inclusions. */
+#include "AbstractShader.hpp"
 #include "Declaration/Function.hpp"
 #include "Graphics/Effects/Shared/SeaCausticsGLSL.hpp"
+#include "Graphics/Effects/Shared/SeaWavesGLSL.hpp"
 #include "Graphics/Effects/Shared/SmokeShadowGLSL.hpp"
 #include "Graphics/OceanWaves.hpp"
 #include "Saphir/Keys.hpp"
@@ -91,6 +94,48 @@ namespace EmEn::Saphir
 		gain.addInstruction(Graphics::SeaCausticsGLSL::CausticGainBody);
 
 		return {level, gain};
+	}
+
+	std::array< Declaration::Function, 2 >
+	LightGenerator::seaWavesFunctions () noexcept
+	{
+		/* Where the surface stands: the ONE statement a material's surface shares (SeaWavesGLSL.hpp). */
+		Declaration::Function weights{Graphics::SeaWavesGLSL::CascadeWeightsFunction, GLSL::FloatVector3};
+		weights.addInParameter(GLSL::FloatVector2, "position");
+		weights.addInParameter(GLSL::FloatVector4, "shelter");
+		weights.addInParameter(GLSL::FloatVector4, "shares");
+		weights.addInParameter(GLSL::UnsignedInteger, "shelterSlot");
+		weights.addInstruction(Graphics::SeaWavesGLSL::cascadeWeightsBody(Bindless::Textures2D));
+
+		Declaration::Function rise{Graphics::SeaWavesGLSL::RiseFunction, GLSL::Float};
+		rise.addInParameter(GLSL::FloatVector2, "position");
+		rise.addInParameter(GLSL::FloatVector3, "weights");
+		rise.addInParameter(GLSL::FloatVector4, "surface");
+		rise.addInParameter(GLSL::FloatVector4, "cascades");
+		rise.addInstruction(Graphics::SeaWavesGLSL::riseBody(Bindless::Textures2D));
+
+		return {weights, rise};
+	}
+
+	bool
+	LightGenerator::declareSeaWavesFunctions (AbstractShader & shader) noexcept
+	{
+		for ( const auto & function : LightGenerator::seaWavesFunctions() )
+		{
+			const auto & declared = shader.functionDeclarations();
+
+			if ( std::ranges::any_of(declared, [&function] (const auto & existing) { return existing.name() == function.name(); }) )
+			{
+				continue;
+			}
+
+			if ( !shader.declare(function) )
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	std::string
@@ -154,16 +199,8 @@ namespace EmEn::Saphir
 			"	 * lattice point one round of x - D(x) lands on. Past the waves' reach the level at rest is close enough. */" << NextLine <<
 			"	float slRise = 0.0;" << NextLine <<
 			"	if ( slMoving && slRest < slSurface.w )" << NextLine <<
-			"	{ const float slOpenHere = textureLod(" << textures << "[" << nonUniform << "(slShelterSlot)], ((" << position << ").xz - slShelter.xy) * slShelter.zw, 0.0).r;" << NextLine <<
-			"	  vec2 slLattice = (" << position << ").xz;" << NextLine <<
-			"	  for ( int slRound = 0; slRound < 2; ++slRound )" << NextLine <<
-			"	  { vec3 slDisplacement = vec3(0.0);" << NextLine <<
-			"		for ( int slCascade = 0; slCascade < 3; ++slCascade )" << NextLine <<
-			"		{ const uint slSlot = floatBitsToUint(slSurface[slCascade]);" << NextLine <<
-			"		  const float slWeight = mix(slShares[slCascade], 1.0, slOpenHere);" << NextLine <<
-			"		  if ( slSlot != 0xFFFFFFFFu && slWeight > 0.0 )" << NextLine <<
-			"		  { slDisplacement += slWeight * textureLod(" << textures << "[" << nonUniform << "(slSlot)], slLattice / slCascades[slCascade], 0.0).xyz; } }" << NextLine <<
-			"		if ( slRound == 0 ) { slLattice = (" << position << ").xz - slDisplacement.xz; } else { slRise = slDisplacement.y; } }" << NextLine <<
+			"	{ const vec3 slKeptHere = " << Graphics::SeaWavesGLSL::CascadeWeightsFunction << "((" << position << ").xz, slShelter, slShares, slShelterSlot);" << NextLine <<
+			"	  slRise = " << Graphics::SeaWavesGLSL::RiseFunction << "((" << position << ").xz, slKeptHere, slSurface, slCascades);" << NextLine <<
 			"	  slRise *= 1.0 - smoothstep(0.5 * slSurface.w, slSurface.w, slRest); }" << NextLine <<
 			"	const float slDepth = slRest + slRise;" << NextLine <<
 			"	if ( slDepth > 0.0 )" << NextLine <<
@@ -177,12 +214,12 @@ namespace EmEn::Saphir
 			"	  { const float slHorizontal = length(slDown.xz);" << NextLine <<
 			"		const vec2 slAxis = slHorizontal > 1.0e-5 ? slDown.xz / slHorizontal : vec2(0.0);" << NextLine <<
 			"		const vec2 slCrossing = (" << position << ").xz - slAxis * (slSinRefracted / slCosRefracted) * slDepth;" << NextLine <<
-			"		const float slOpen = textureLod(" << textures << "[" << nonUniform << "(slShelterSlot)], (slCrossing - slShelter.xy) * slShelter.zw, 0.0).r;" << NextLine <<
+			"		const vec3 slKept = " << Graphics::SeaWavesGLSL::CascadeWeightsFunction << "(slCrossing, slShelter, slShares, slShelterSlot);" << NextLine <<
 			"		vec3 slCurvature = vec3(0.0);" << NextLine <<
 			"		for ( int slCascade = 0; slCascade < 3; ++slCascade )" << NextLine <<
 			"		{ const uint slSlot = floatBitsToUint(slTextures[slCascade]);" << NextLine <<
 			"		  if ( slSlot != 0xFFFFFFFFu )" << NextLine <<
-			"		  { const float slWeight = mix(slShares[slCascade], 1.0, slOpen);" << NextLine <<
+			"		  { const float slWeight = slKept[slCascade];" << NextLine <<
 			"			const float slLevel = emSeaCurvatureLevel(max(slShares.w * slDepth * slWeight, slPixel), " << curvatureTexels << ", slCascades[slCascade]);" << NextLine <<
 			"			slCurvature += slWeight * textureLod(" << textures << "[" << nonUniform << "(slSlot)], slCrossing / slCascades[slCascade], slLevel).xyz; } }" << NextLine <<
 			"		const float slCaustic = emSeaCausticGain(slCurvature, slPath);" << NextLine <<

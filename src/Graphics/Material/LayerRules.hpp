@@ -34,6 +34,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -123,6 +124,17 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKScale{"Scale"};
 			static constexpr auto JKOctaves{"Octaves"};
 			static constexpr auto JKSeed{"Seed"};
+			static constexpr auto JKWaves{"Waves"};
+
+			/** @brief The most a term "HeightAboveWater" counts of the root-mean-square height of the waves ("Waves"). */
+			static constexpr float MaxWaves{16.0F};
+
+			/** @brief The name the GLSL gives the root-mean-square height of the waves of the sea in the open, in metres:
+			 * the most it is anywhere (no texture read). Declared by the material when wavesReadByWetness(). */
+			static constexpr auto OpenWavesName{"emSeaOpen"};
+			/** @brief The name the GLSL gives that height at the pixel, in metres. Declared by the material when
+			 * wavesReadByWetness(), read inside the edge of the wetness only (WetnessEdgeName). */
+			static constexpr auto WavesName{"emSeaWaves"};
 
 			/** @brief The most layers one stack can hold (owner, 2026-12-27). */
 			static constexpr size_t MaxLayers{16};
@@ -160,7 +172,12 @@ namespace EmEn::Graphics::Material
 				/** @brief The world height (+Y), in metres. */
 				Altitude,
 				/** @brief A noise of the stack, from 0 to 1. */
-				Noise
+				Noise,
+				/**
+				 * @brief The height above the level at rest of the scene's sea, in metres: negative under it. Without a sea
+				 * the term gives 0, whatever its band (owner, 2026-12-29: "niveau donné par la scène").
+				 */
+				HeightAboveWater
 			};
 
 			/** @brief A noise: a field of values from 0 to 1 over the world's X and Z. */
@@ -188,6 +205,12 @@ namespace EmEn::Graphics::Material
 				float featherMaximum{0.0F};
 				/** @brief How far the noise moves what a Slope or Altitude term measures, in its unit. */
 				float amplitude{0.0F};
+				/**
+				 * @brief How many root-mean-square heights of the waves the water of a term "HeightAboveWater" reaches
+				 * above its level: the term measures the height above that reach. 0: above the level at rest. 3 holds
+				 * 99.7 % of a surface. Only in the rule of a wetness (owner, 2026-12-29: "Portée des vagues dessinées").
+				 */
+				float waves{0.0F};
 				TermType type{TermType::Slope};
 				/** @brief The noise the term reads (Noise), or is moved by (the others); NoField for none. */
 				uint8_t field{NoField};
@@ -217,6 +240,18 @@ namespace EmEn::Graphics::Material
 				 * zeros for a surface without masks. A value outside is brought back, one which is not a number reads 0.
 				 */
 				Base::Math::Vector< 4, float > masks{0.0F, 0.0F, 0.0F, 0.0F};
+				/**
+				 * @brief The level at rest of the sea of the scene the point is in, the world Y in metres
+				 * (Scenes::SeaLevelInterface::getLevel()); none for a scene without a sea, or a level which is not a
+				 * number: a term "HeightAboveWater" then gives 0, as in the fragment program.
+				 */
+				std::optional< float > waterLevel;
+				/**
+				 * @brief The root-mean-square height of the waves of that sea at the point, in metres: what a term
+				 * "HeightAboveWater" with "Waves" counts. The caller gives it: the CPU side has neither the spectrum
+				 * nor the shelter map. 0 (a sea at rest) unless set; a negative value or one which is not a number reads 0.
+				 */
+				float waveHeight{0.0F};
 			};
 
 			/** @brief The heights of a layer and of what lies under it, from 0 to 1; neutral unless set. */
@@ -247,6 +282,8 @@ namespace EmEn::Graphics::Material
 				float slope{0.0F};
 				/** @brief How much of what the rules drew the painted layers cover here, from 0 to 1. */
 				float authority{0.0F};
+				/** @brief How wet the surface is here, from 0 to 1: what the rule of the wetness gives; 0 for a stack without one. */
+				float wetness{0.0F};
 			};
 
 			/** @brief Constructs rules with no layer. */
@@ -275,7 +312,9 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @brief Reads the three numbers of a noise ("Scale", "Octaves", "Seed") and finds its field, added when
-			 * the stack has not got it.
+			 * the stack has not got it, for a reader which is not a rule of the stack (the variation of the colour).
+			 * @note The field is then computed for every pixel: the stack cannot know where its reader needs it
+			 * (fieldsGLSL()).
 			 * @param node The JSON value which holds them.
 			 * @param index Where the index of the field goes.
 			 * @return const char * nullptr, or why the noise is refused.
@@ -294,6 +333,31 @@ namespace EmEn::Graphics::Material
 			 */
 			[[nodiscard]]
 			Refusal addLayer (const Json::Value * rule, uint8_t paintedBy = NoMask) noexcept;
+
+			/**
+			 * @brief Gives the stack its wetness: the rule which says where the surface is wet (the modifier laid after the
+			 * layers by Material::LayeredResource; owner, 2026-12-28).
+			 * @param rule The JSON array of its terms, 1 to MaxTerms: the terms of a layer's rule.
+			 * @return Refusal Its reason is nullptr when the rule was taken; otherwise the stack is as before, without a
+			 * noise of the refused terms. A stack takes one wetness.
+			 */
+			[[nodiscard]]
+			Refusal setWetness (const Json::Value & rule) noexcept;
+
+			/** @brief Returns whether the stack has a wetness. */
+			[[nodiscard]]
+			bool
+			hasWetness () const noexcept
+			{
+				return m_wetness.has_value();
+			}
+
+			/**
+			 * @brief Returns whether a term of the stack, a layer's or the wetness's, measures a height above the water: its
+			 * program then asks for the sea of the scene (SurfaceProgram::Requirement::SeaLevel).
+			 */
+			[[nodiscard]]
+			bool readsWater () const noexcept;
 
 			/** @brief Returns the count of layers. */
 			[[nodiscard]]
@@ -427,10 +491,10 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @brief Returns the statements which declare what the terms measure: emSlope and emAltitude, from
-			 * i.worldNormal and i.worldPosition.
+			 * i.worldNormal and i.worldPosition, and emWaterHeight from i.sea when a term reads the water (readsWater()).
 			 */
 			[[nodiscard]]
-			static std::string_view measuresGLSL () noexcept;
+			std::string measuresGLSL () const noexcept;
 
 			/**
 			 * @brief Returns the expression of the mask which paints a layer: a component of i.masks.
@@ -443,6 +507,9 @@ namespace EmEn::Graphics::Material
 			/**
 			 * @brief Returns the statements which compute every noise once (emMetres, emField0…), their numbers
 			 * added to the block. Empty when the stack has no noise.
+			 * @note A noise which the wetness alone reads is computed only where the surface may be wet (the bound
+			 * of wetnessGLSL(), "emMayBeWet"), and one which only moves its terms "HeightAboveWater" only at the edge
+			 * of their bands ("emWetEdge"); it is 0.5 elsewhere: declare both before these statements.
 			 * @param words The block being written.
 			 */
 			[[nodiscard]]
@@ -457,6 +524,44 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			std::string maskGLSL (size_t layer, BlockWords & words) const noexcept;
 
+			/** @brief Returns whether a term of the wetness counts the waves of the sea ("Waves" above 0). */
+			[[nodiscard]]
+			bool wavesReadByWetness () const noexcept;
+
+			/** @brief The GLSL of the wetness of a stack. */
+			struct WetnessText final
+			{
+				/** @brief The expression of how wet the surface is, from 0 to 1. */
+				std::string value{"0.0"};
+				/**
+				 * @brief A boolean expression which is false only where 'value' is 0 whatever its noises give: outside
+				 * the band of every term "HeightAboveWater", widened by its feathers and by the amplitude of its noise,
+				 * and in a scene without a sea. "true" for a wetness without such a term.
+				 */
+				std::string bound{"true"};
+				/**
+				 * @brief A boolean expression which is true only where every term "HeightAboveWater" is 1 whatever its
+				 * noise gives: inside its band, the amplitude of its noise away from both ends. "false" for a wetness
+				 * without such a term. Where it is true and 'bound' too, the noises which only move those terms change
+				 * nothing: a ground deep under the sea is wet without a noise read.
+				 */
+				std::string settled{"false"};
+			};
+
+			/** @brief The name the GLSL gives the bound of the wetness (WetnessText::bound). */
+			static constexpr auto WetnessBoundName{"emMayBeWet"};
+
+			/** @brief The name the GLSL gives the edge of the wetness: inside its bound and not settled (WetnessText). */
+			static constexpr auto WetnessEdgeName{"emWetEdge"};
+
+			/**
+			 * @brief Returns the GLSL of how wet the surface is, the numbers of its terms added to the block.
+			 * @param words The block being written.
+			 * @return WetnessText @pre The stack has a wetness (hasWetness()).
+			 */
+			[[nodiscard]]
+			WetnessText wetnessGLSL (BlockWords & words) const noexcept;
+
 			/** @brief Returns how the GLSL names the value of a noise. */
 			[[nodiscard]]
 			static std::string fieldName (size_t index) noexcept;
@@ -467,10 +572,76 @@ namespace EmEn::Graphics::Material
 			 * @brief Reads one term of a rule.
 			 * @param node The JSON value of the term.
 			 * @param term The term which receives it.
+			 * @param ofWetness Whether the rule is the one of a wetness: it alone may count the waves.
 			 * @return const char * nullptr, or why the term is refused.
 			 */
 			[[nodiscard]]
-			const char * readTerm (const Json::Value & node, Term & term) noexcept;
+			const char * readTerm (const Json::Value & node, Term & term, bool ofWetness) noexcept;
+
+			/**
+			 * @brief Reads what a term counts of the waves of the sea ("Waves"), when its node gives it.
+			 * @param node The JSON object of the term.
+			 * @param term The term. @pre Its type is read.
+			 * @param ofWetness Whether the rule is the one of a wetness: it alone may count the waves.
+			 * @return const char * nullptr, or why the term is refused.
+			 */
+			[[nodiscard]]
+			static const char * readWaves (const Json::Value & node, Term & term, bool ofWetness) noexcept;
+
+			/**
+			 * @brief Reads the terms of a rule.
+			 * @param rule The JSON value of the rule.
+			 * @param terms The rule which receives them. @pre Empty.
+			 * @param ofWetness Whether the rule is the one of a wetness: it alone may count the waves ("Waves").
+			 * @return Refusal Its reason is nullptr when every term was read; otherwise the noises the first terms added
+			 * are removed.
+			 */
+			[[nodiscard]]
+			Refusal readRule (const Json::Value & rule, Rule & terms, bool ofWetness = false) noexcept;
+
+			/** @brief What the terms "HeightAboveWater" of a rule say of the height above the water, whatever their noises give. */
+			struct WaterConditions final
+			{
+				/** @brief Where none of them is surely 0; empty for a rule without such a term. */
+				std::string mayBe;
+				/** @brief Where every one of them is surely 1; empty for a rule without such a term. */
+				std::string settled;
+			};
+
+			/**
+			 * @brief Finds the field of the three numbers of a noise, added when the stack has not got it.
+			 * @param node The JSON value which holds them.
+			 * @param index Where the index of the field goes.
+			 * @return const char * nullptr, or why the noise is refused.
+			 */
+			[[nodiscard]]
+			const char * findField (const Json::Value & node, uint8_t & index) noexcept;
+
+			/**
+			 * @brief Returns the expression of what a rule gives, the numbers of its terms added to the block; "1.0" without a term.
+			 * @param rule The rule.
+			 * @param words The block being written.
+			 * @param water When given, receives two conditions per term "HeightAboveWater", each joined by "&&": where
+			 * that term may not be 0, and where it is 1, whatever its noise gives. Left as it is by a rule without such
+			 * a term.
+			 */
+			[[nodiscard]]
+			static std::string ruleGLSL (const Rule & rule, BlockWords & words, WaterConditions * water = nullptr) noexcept;
+
+			/** @brief Returns whether a noise is read by the wetness and by nothing else: no rule of a layer, no outside reader. */
+			[[nodiscard]]
+			bool readByWetnessAlone (size_t field) const noexcept;
+
+			/**
+			 * @brief Returns whether a noise does nothing but move the terms "HeightAboveWater" of the wetness: read by
+			 * the wetness alone (readByWetnessAlone()), and by no term of another type there.
+			 */
+			[[nodiscard]]
+			bool movesWaterTermsAlone (size_t field) const noexcept;
+
+			/** @brief Returns whether the wetness has a term "HeightAboveWater": its bound then says where it is 0. */
+			[[nodiscard]]
+			bool wetnessIsBounded () const noexcept;
 
 			/** @brief What the terms of a rule read at a point: the slope, the altitude and the value of every noise. */
 			struct Measures final
@@ -478,6 +649,12 @@ namespace EmEn::Graphics::Material
 				Base::StaticVector< float, MaxFields > fields;
 				float slope{0.0F};
 				float altitude{0.0F};
+				/** @brief The height above the level of the sea at rest, in metres. Read only with 'water'. */
+				float waterHeight{0.0F};
+				/** @brief The root-mean-square height of the waves of that sea at the point, in metres. */
+				float waveHeight{0.0F};
+				/** @brief Whether the point is in a scene with a sea. */
+				bool water{false};
 			};
 
 			/** @brief Returns what a rule gives from the measures of a point. */
@@ -499,6 +676,11 @@ namespace EmEn::Graphics::Material
 			Base::StaticVector< Paint, MaxLayers > m_paints;
 			/* The noises of the rules and of whoever asked for one (readField()), each one once. */
 			Base::StaticVector< Field, MaxFields > m_fields;
+			/* Where the surface is wet; none for a stack without a wetness. */
+			std::optional< Rule > m_wetness;
+			/* One bit per noise of m_fields which a reader outside the rules asked for (readField()). */
+			uint8_t m_fieldsReadOutside{0};
+			static_assert(MaxFields <= 8, "m_fieldsReadOutside holds one bit per noise.");
 			float m_blendDepth{DefaultBlendDepth};
 	};
 }

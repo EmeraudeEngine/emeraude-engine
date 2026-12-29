@@ -1431,7 +1431,7 @@ namespace EmEn::Graphics
 				return Console::CommandResult::error("No loaded standard material is named '" + materialName + "'.");
 			}, Console::CommandHint::ReadOnly);
 
-		this->bindCommand("getLayeredMaterialLayersAt", "Returns where the layers of a loaded layered material lie at a point of a surface, as JSON, computed in C++ by the rules the fragment program runs: the slope read, then per layer the name of its material, its mask (what its rule gives, 0 to 1) and its share (what it shows once the layers above are laid, the heights of the textures taken as neutral; the shares sum to 1), and the layer which shows most. No texture is read: across the border between two layers the picture may differ, over the width of the blend.",
+		this->bindCommand("getLayeredMaterialLayersAt", "Returns where the layers of a loaded layered material lie at a point of a surface, as JSON, computed in C++ by the rules the fragment program runs: the slope read, then per layer the name of its material, its mask (what its rule gives, 0 to 1) and its share (what it shows once the layers above are laid, the heights of the textures taken as neutral; the shares sum to 1), the layer which shows most, and 'wetness', how wet the rule of the material's wetness makes the point (0 to 1; 0 for a material without one). No texture is read: across the border between two layers the picture may differ, over the width of the blend.",
 			{
 				{"material", "The name of the layered material, as its store names it (Core.ResourcesManagerService.loadResource() loads one)."},
 				{"x", "The world X of the point, in metres."},
@@ -1439,15 +1439,27 @@ namespace EmEn::Graphics
 				{"z", "The world Z of the point, in metres."},
 				{"normalX", "The X of the world normal of the surface at the point (any length)."},
 				{"normalY", "The Y of the normal: 1 with X and Z at 0 for flat ground."},
-				{"normalZ", "The Z of the normal."}
+				{"normalZ", "The Z of the normal."},
+				{"waterLevel", "The level at rest of the sea the point is measured above, the world Y in metres (Core.SceneManagerService.getSea() gives the one of the active scene). Omitted: no sea, a term 'HeightAboveWater' gives 0."},
+				{"waveHeight", "The root-mean-square height of the waves of that sea at the point, in metres: what a 'HeightAboveWater' term of a wetness counts with its 'Waves'. Omitted: 0, a sea at rest."}
 			},
-			[this] (const std::string & materialName, float positionX, float positionY, float positionZ, float normalX, float normalY, float normalZ) {
+			[this] (const std::string & materialName, float positionX, float positionY, float positionZ, float normalX, float normalY, float normalZ, std::optional< float > waterLevel, std::optional< float > waveHeight) {
 				const Math::Vector< 3, float > position{positionX, positionY, positionZ};
 				const auto normalLength = Math::Vector< 3, float >{normalX, normalY, normalZ}.length();
 
 				if ( !std::isfinite(positionX) || !std::isfinite(positionY) || !std::isfinite(positionZ) || !std::isfinite(normalLength) || normalLength <= 0.0F )
 				{
 					return Console::CommandResult::error("The point is three finite numbers and the normal a finite vector which is not zero.");
+				}
+
+				if ( waterLevel.has_value() && !std::isfinite(*waterLevel) )
+				{
+					return Console::CommandResult::error("The level of the water is a finite number, or is not given.");
+				}
+
+				if ( waveHeight.has_value() && ( !std::isfinite(*waveHeight) || *waveHeight < 0.0F ) )
+				{
+					return Console::CommandResult::error("The height of the waves is a finite number, 0 or more, or is not given.");
 				}
 
 				const Math::Vector< 3, float > normal{normalX, normalY, normalZ};
@@ -1467,7 +1479,7 @@ namespace EmEn::Graphics
 							continue;
 						}
 
-						const auto weights = material->rules().weights({.position = position, .normal = normal});
+						const auto weights = material->rules().weights({.position = position, .normal = normal, .waterLevel = waterLevel, .waveHeight = waveHeight.value_or(0.0F)});
 
 						Json::Value layers{Json::arrayValue};
 
@@ -1486,6 +1498,7 @@ namespace EmEn::Graphics
 						answer["material"] = materialName;
 						answer["slope"] = number(weights.slope);
 						answer["dominant"] = static_cast< Json::UInt >(weights.dominant);
+						answer["wetness"] = number(weights.wetness);
 						answer["layers"] = layers;
 
 						return Console::CommandResult::json(FastJSON::stringify(answer));

@@ -485,7 +485,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		constexpr std::array< std::pair< std::string_view, Requirement >, 12 > Requirements{{
+		constexpr std::array< std::pair< std::string_view, Requirement >, 14 > Requirements{{
 			{"UV", Requirement::UV},
 			{"UV1", Requirement::UV1},
 			{"TangentSpace", Requirement::TangentSpace},
@@ -497,7 +497,9 @@ namespace EmEn::Graphics::Material
 			{"PerceptualQualityFactor", Requirement::PerceptualQualityFactor},
 			{"ViewSize", Requirement::ViewSize},
 			{"SurfaceMasks", Requirement::SurfaceMasks},
-			{"TangentFrame", Requirement::TangentFrame}
+			{"TangentFrame", Requirement::TangentFrame},
+			{"SeaLevel", Requirement::SeaLevel},
+			{"SeaWaves", Requirement::SeaWaves}
 		}};
 
 		/* NOTE: Through a span: the iterator of an array is a pointer or a class, depending on the standard library. */
@@ -510,7 +512,7 @@ namespace EmEn::Graphics::Material
 
 			if ( requirementIt == known.end() )
 			{
-				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time, PerceptualQualityFactor, ViewSize, SurfaceMasks or TangentFrame !";
+				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time, PerceptualQualityFactor, ViewSize, SurfaceMasks, TangentFrame, SeaLevel or SeaWaves !";
 
 				return false;
 			}
@@ -1659,6 +1661,7 @@ namespace EmEn::Graphics::Material
 		}
 
 		code += "layout(location = 0) out vec4 emProbeColor;\n\n";
+		code += SurfaceProgram::standaloneFunctionsGLSL(this->surfaceDescription());
 		code += this->declarationsGLSL(0, content);
 		code += "\nvoid main ()\n{\n\tSurfaceInput emInput;\n\temInput.emReserved = 0.0;\n\t";
 		code += SurfaceProgram::SurfaceCall;

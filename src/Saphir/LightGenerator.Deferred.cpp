@@ -115,6 +115,11 @@ namespace EmEn::Saphir
 			code << function.sourceCode() << '\n';
 		}
 
+		for ( const auto & function : LightGenerator::seaWavesFunctions() )
+		{
+			code << function.sourceCode() << '\n';
+		}
+
 		code << LightGenerator::smokeShadowFunction().sourceCode() << '\n';
 
 		if ( shadow == DeferredDirectionalShadow::Cascades )

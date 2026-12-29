@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstring>
 #include <initializer_list>
+#include <iterator>
 #include <numbers>
 #include <span>
 #include <sstream>
@@ -492,6 +493,20 @@ void main ()
 		}
 	}
 
+	float
+	OceanWaves::rootMeanSquareHeight (const std::vector< std::complex< float > > & spectrum) noexcept
+	{
+		/* In double: 65 536 squares of very unequal sizes. */
+		double sum = 0.0;
+
+		for ( const auto & amplitude : spectrum )
+		{
+			sum += static_cast< double >(std::norm(amplitude));
+		}
+
+		return static_cast< float >(std::sqrt(2.0 * sum));
+	}
+
 	bool
 	OceanWaves::create (const OceanWaveParameters & parameters) noexcept
 	{
@@ -766,6 +781,9 @@ void main ()
 		for ( uint32_t cascade = 0; cascade < CascadeCount; ++cascade )
 		{
 			buildInitialSpectrum(m_parameters, cascade, spectrum);
+
+			/* In range: the loop runs over the cascades. */
+			*std::next(m_rootMeanSquareHeights.begin(), cascade) = rootMeanSquareHeight(spectrum);
 
 			std::memcpy(data.data() + (TexelsPerLayer * cascade * 2), spectrum.data(), TexelsPerLayer * sizeof(std::complex< float >));
 		}
@@ -1293,6 +1311,7 @@ void main ()
 		}
 
 		stream << "RMS height per cascade: " << rmsHeight[0] << ", " << rmsHeight[1] << ", " << rmsHeight[2] << " m (Hs ~ 4 sigma of the sum). ";
+		stream << "Averaged over the time, from the spectrum: " << m_rootMeanSquareHeights[0] << ", " << m_rootMeanSquareHeights[1] << ", " << m_rootMeanSquareHeights[2] << " m. ";
 
 		/* The whitecap tuning data: each cascade's Jacobian (the foam is born below the threshold). */
 		std::vector< double > jacobians(N * N);

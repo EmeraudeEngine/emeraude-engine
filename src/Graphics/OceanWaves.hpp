@@ -300,6 +300,32 @@ namespace EmEn::Graphics
 			}
 
 			/**
+			 * @brief Returns the root-mean-square height of each cascade's waves, in metres: how high this sea stands
+			 * around its level, cascade by cascade. The significant wave height of the whole is 4 times the root of
+			 * the sum of their squares.
+			 * @note Of the spectrum uploaded (create()), averaged over the time: zeros before it.
+			 * @return const std::array< float, CascadeCount > &
+			 */
+			[[nodiscard]]
+			const std::array< float, CascadeCount > &
+			rootMeanSquareHeights () const noexcept
+			{
+				return m_rootMeanSquareHeights;
+			}
+
+			/**
+			 * @brief Returns the root-mean-square height of the waves an initial spectrum draws, in metres, averaged
+			 * over the time.
+			 * @note h(k, t) sums h₀(k) e^{iωt} and the conjugate of h₀(−k) e^{−iωt}: the mean over the time of |h(k, t)|²
+			 * is |h₀(k)|² + |h₀(−k)|², and the variance of the height is its sum over the wave numbers (Parseval), twice
+			 * the sum of |h₀|².
+			 * @param spectrum The amplitudes buildInitialSpectrum() gave.
+			 * @return float
+			 */
+			[[nodiscard]]
+			static float rootMeanSquareHeight (const std::vector< std::complex< float > > & spectrum) noexcept;
+
+			/**
 			 * @brief Builds the initial spectrum h₀(k) of one cascade, in the FFT's native order (index n → wave number
 			 * n for n < N/2, n − N above).
 			 * @param parameters The sea state.
@@ -330,6 +356,7 @@ namespace EmEn::Graphics
 			 * lock (vulkan doc 27); one of them at a time, on the thread that owns the instance. */
 			std::unique_ptr< Vulkan::Sync::Fence > m_submitFence;
 			OceanWaveParameters m_parameters;
+			std::array< float, CascadeCount > m_rootMeanSquareHeights{};
 			std::shared_ptr< Vulkan::Image > m_spectrumImage;
 			std::array< std::shared_ptr< Vulkan::Image >, 2 > m_fieldImages;
 			std::shared_ptr< Vulkan::Image > m_displacementImage;

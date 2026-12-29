@@ -28,26 +28,130 @@
 
 /* STL inclusions. */
 #include <initializer_list>
+#include <memory>
 #include <utility>
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "EnvironmentReflection.hpp"
+#include "Graphics/BindlessTextureManager.hpp"
+#include "Graphics/Effects/Shared/SeaWavesGLSL.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Helpers.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Code.hpp"
+#include "Saphir/Declaration/Function.hpp"
+#include "Saphir/Declaration/Sampler.hpp"
 #include "Saphir/FragmentShader.hpp"
 #include "Saphir/Generator/Abstract.hpp"
 #include "Saphir/Keys.hpp"
 #include "Saphir/LightGenerator.hpp"
+#include "Saphir/Program.hpp"
+#include "Saphir/SetIndexes.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Graphics::Material::SurfaceProgram
 {
 	using namespace Saphir;
 	using namespace Saphir::Keys;
+
+	namespace
+	{
+		/**
+		 * @brief Declares the four functions of the waves of the scene's sea (Requirement::SeaWaves).
+		 * @note With the bindless table they read the textures of the sea through the two functions the caustics'
+		 * light path shares; without it the sea is at rest for them.
+		 * @param generator The generator of the program.
+		 * @param fragmentShader The fragment shader.
+		 * @return bool False when a declaration is refused.
+		 */
+		[[nodiscard]]
+		bool
+		declareSeaWaves (const Generator::Abstract & generator, FragmentShader & fragmentShader) noexcept
+		{
+			if ( !generator.declareViewUniformBlock(fragmentShader) )
+			{
+				return false;
+			}
+
+			const auto waves = ViewUB(UniformBlock::Component::SeaWaves, false);
+			const auto readable = generator.bindlessTexturesEnabled();
+
+			if ( readable )
+			{
+				fragmentShader.setExtensionBehavior(GLSL::Extension::NonUniformQualifier, GLSL::Extension::Require);
+
+				/* NOTE: Another part of the program may have declared the table already: declared again, it is ignored. */
+				if ( !fragmentShader.declare(Declaration::Sampler{
+					generator.shaderProgram()->setIndex(SetType::PerBindless),
+					BindlessTextureManager::Texture2DBinding,
+					GLSL::Sampler2D,
+					Bindless::Textures2D,
+					Declaration::Sampler::UnboundedArray}) )
+				{
+					return false;
+				}
+
+				if ( !LightGenerator::declareSeaWavesFunctions(fragmentShader) )
+				{
+					return false;
+				}
+			}
+
+			Declaration::Function weights{SeaWeightsFunction, GLSL::FloatVector3};
+			weights.addInParameter(GLSL::FloatVector2, "position");
+
+			if ( readable )
+			{
+				weights.addInstruction(
+					"\tconst uint shelterSlot = floatBitsToUint(" + waves + "[1].w);\n"
+					"\tif ( shelterSlot == 0xFFFFFFFFu )\n"
+					"\t{\n"
+					"\t\treturn vec3(0.0);\n"
+					"\t}\n"
+					"\treturn " + std::string{SeaWavesGLSL::CascadeWeightsFunction} + "(position, " + waves + "[2], " + waves + "[3], shelterSlot);\n");
+			}
+			else
+			{
+				weights.addInstruction("\treturn vec3(0.0);\n");
+			}
+
+			Declaration::Function height{SeaWaveHeightFunction, GLSL::Float};
+			height.addInParameter(GLSL::FloatVector3, "weights");
+			height.addInstruction(
+				"\tconst vec3 kept = weights * " + waves + "[4].xyz;\n"
+				"\treturn sqrt(dot(kept, kept));\n");
+
+			Declaration::Function openHeight{SeaOpenWaveHeightFunction, GLSL::Float};
+			openHeight.addInstruction(readable ? "\treturn length(" + waves + "[4].xyz);\n" : std::string{"\treturn 0.0;\n"});
+
+			Declaration::Function rise{SeaRiseFunction, GLSL::Float};
+			rise.addInParameter(GLSL::FloatVector2, "position");
+			rise.addInParameter(GLSL::FloatVector3, "weights");
+			rise.addInstruction(readable
+				? "\treturn " + std::string{SeaWavesGLSL::RiseFunction} + "(position, weights, " + waves + "[0], " + waves + "[1]);\n"
+				: std::string{"\treturn 0.0;\n"});
+
+			return fragmentShader.declare(weights) && fragmentShader.declare(height) && fragmentShader.declare(openHeight) && fragmentShader.declare(rise);
+		}
+	}
+
+	std::string
+	standaloneFunctionsGLSL (const Description & description) noexcept
+	{
+		std::string code;
+
+		if ( description.needs(Requirement::SeaWaves) )
+		{
+			code.append("vec3 ").append(SeaWeightsFunction).append(" (vec2 position) { return vec3(0.0); }\n");
+			code.append("float ").append(SeaWaveHeightFunction).append(" (vec3 weights) { return 0.0; }\n");
+			code.append("float ").append(SeaOpenWaveHeightFunction).append(" () { return 0.0; }\n");
+			code.append("float ").append(SeaRiseFunction).append(" (vec2 position, vec3 weights) { return 0.0; }\n\n");
+		}
+
+		return code;
+	}
 
 	std::string
 	structuresGLSL (const Description & description) noexcept
@@ -68,7 +172,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			{Requirement::PerceptualQualityFactor, "float perceptualQualityFactor; /* One for the image: 1 at rest, down to 0 while the picture turns fast. */"},
 			{Requirement::ViewSize, "vec2 viewSize; /* Of the view being drawn, in pixels. */"},
 			{Requirement::SurfaceMasks, "vec4 masks; /* What the surface under the material paints here, from 0 to 1; zeros where it gives none. */"},
-			{Requirement::TangentFrame, "mat3 tangentFrame; /* Columns: the tangent, the bitangent and the normal of the geometry, in the world, of length 1. */"}
+			{Requirement::TangentFrame, "mat3 tangentFrame; /* Columns: the tangent, the bitangent and the normal of the geometry, in the world, of length 1. */"},
+			{Requirement::SeaLevel, "vec2 sea; /* x: the level at rest of the scene's sea, the world Y in metres; y: 1 with a sea, 0 without. */"}
 		};
 
 		for ( const auto & [requirement, member] : inputs )
@@ -263,6 +368,25 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			}
 
 			Code{fragmentShader, Location::Top} << "emInput.viewSize = " << ViewUB(UniformBlock::Component::ViewProperties, false) << ".xy;";
+		}
+
+		if ( description.needs(Requirement::SeaLevel) )
+		{
+			if ( !generator.declareViewUniformBlock(fragmentShader) )
+			{
+				TraceError{description.classId} << "Unable to give the sea of the scene to the " << description.kind << " '" << description.name << "' !";
+
+				return false;
+			}
+
+			Code{fragmentShader, Location::Top} << "emInput.sea = " << ViewUB(UniformBlock::Component::SeaLevel, false) << ".xy;";
+		}
+
+		if ( description.needs(Requirement::SeaWaves) && !declareSeaWaves(generator, fragmentShader) )
+		{
+			TraceError{description.classId} << "Unable to give the waves of the sea to the " << description.kind << " '" << description.name << "' !";
+
+			return false;
 		}
 
 		if ( description.needs(Requirement::SurfaceMasks) )

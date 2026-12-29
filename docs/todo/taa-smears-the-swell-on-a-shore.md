@@ -1,0 +1,51 @@
+---
+id: taa-smears-the-swell-on-a-shore
+title: The temporal anti-aliasing smears the swell where it meets a shore
+status: open
+priority: high
+scope: Graphics/Effects (TAA resolve), Graphics/Renderable/OceanResource, Graphics/Geometry/OceanSurface
+opened: 2026-12-29
+tags: [water, ocean, taa, defect, temporal]
+---
+
+# The temporal anti-aliasing smears the swell where it meets a shore
+
+## Why
+
+Owner, 2026-12-29, looking at the wet shore of the testbed's `terrain` (default wind, an exposed shore, the eye two
+metres above the sand): *"la houle bave sur le rivage ce qui m'empêche de bien voir, il faut désactiver le TAA pour
+bien le voir"*, then, once `PostProcess.disable("TemporalAA")` was sent to that instance: *"Effectivement sans le TAA,
+on voit beaucoup mieux l'effet"*. The line where the moving water meets the sand leaves a trail with the temporal
+anti-aliasing on, wide enough to hide the wet sand a wave uncovers.
+
+Unreal Engine 5 (its water writes a velocity for the surface, and its temporal resolve clips the history to the
+neighbourhood) and Unity HDRP (the water surface writes motion vectors since 2022.2) both draw a waterline without a
+trail: with the trail the engine is BELOW the reference.
+
+## What remains
+
+- Reproduce and measure: `terrain`, `day-duration=100000,start-phase=12,forest=false`, free fly, the body at
+  (794.29, 204.00, 1763.57) looking at (803.54, 201.92, 1762.83); `temporalCapture(N)` with the temporal
+  anti-aliasing on, against the same with the concept switched off. Nothing was measured: the two lines above are the
+  owner's eye.
+- Name the culprit before any remedy (one remedy per culprit, as for the clouds, the sun's rays and the sprites:
+  `particles-and-translucents-report-no-motion`). The candidates, none checked:
+  - the motion the ocean's surface writes (`Geometry::OceanSurface::PreviousPositionVariable`) where the surface
+    crosses the ground: a pixel which was water and is sand has no history of its own;
+  - the shore foam and the fade of the water over a shallow ground, which change a pixel's colour without any motion;
+  - the wetness of the ground (graphics doc 63 § The wetness which follows the waves): the sheet a wave leaves
+    changes the roughness and the normal of a STILL ground from one frame to the next, and nothing tells the resolve
+    (`Surface::reactive` is not written by the layered material);
+  - the caustics on the shallow ground.
+- The fix, then the same pose on macOS and Windows.
+
+## ⚠️ Traps
+
+- The wetness lot was judged by the owner with the temporal anti-aliasing OFF on that instance: its look with the
+  anti-aliasing on is the one of this defect.
+- A wave is a random surface: compare several captures a pose, never one.
+
+## References
+
+- `docs/todo/particles-and-translucents-report-no-motion.md` (the family, and what was done for it on 2026-12-28).
+- `docs/todo/wetness-modifier-of-the-layered-material.md`, graphics doc `63-layered-materials.md`.

@@ -397,7 +397,9 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    the macOS run measured on a diagonal face is to go (doc 63 § Known gaps: to be proposed); then the rule NOISE on a wall (it still stretches
    down the cliffs: a noise of the position in three dimensions, the owner's "bruit ensuite");
 3. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
-4. the wetness modifier after the blend (the wet sand at the shore);
+4. the wetness modifier after the blend (the wet sand at the shore): delivered, the fixed band then the band and
+   the sheet which follow the waves (2026-12-29, doc 63 § The wetness, Linux only); what is left is in its own
+   item, `wetness-modifier-of-the-layered-material`;
 5. the relief chain (parallax, displacement) from the blended height;
 6. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
    the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost);

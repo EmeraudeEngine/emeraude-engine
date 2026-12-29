@@ -89,6 +89,7 @@
 #include "Graphics/ViewMatrices2DUBO.hpp"
 #include "Graphics/ViewMatrices3DUBO.hpp"
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
+#include "Graphics/ViewMatricesInterface.hpp"
 #include "GroundLevelInterface.hpp"
 #include "LightSet.hpp"
 #include "Math/CartesianFrame.hpp"
@@ -151,7 +152,6 @@ namespace EmEn
 		class IBLTexture;
 		class Renderer;
 		class SkinnedGeometryProcessor;
-		class ViewMatricesInterface;
 	}
 
 	namespace Graphics::Renderable
@@ -1949,6 +1949,17 @@ namespace EmEn::Scenes
 			{
 				return m_seaLightEnabled.load(std::memory_order_acquire);
 			}
+
+			/**
+			 * @brief Returns the sea of the scene as the views carry it to the materials: its level at rest, and its
+			 * waves when its surface moves (what syncSeaLight() last noted: the slots of the displacement cascades and
+			 * of the shelter map, the sheltered shares, the heights of the waves).
+			 * @note The waves are copied under their lock: the render thread reads them for the views of a frame, the
+			 * console for getSea(). They are the ones of the last frame which drew the sea.
+			 * @return Graphics::ViewSea Without a sea: not present, no texture.
+			 */
+			[[nodiscard]]
+			Graphics::ViewSea viewSea () const noexcept EMEN_EXCLUDES(m_seaLightAccess);
 
 			/**
 			 * @brief Returns how the land calms the scene's sea, or nothing without a sea the land calms.
