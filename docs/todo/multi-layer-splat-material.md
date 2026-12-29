@@ -391,8 +391,10 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    today; finer masks on a large terrain (1 m on 16 km needs a sparse store: doc 64 § Unreal Engine 5 and Unity);
 2. what is left of the triplanar per layer, delivered and proven on Linux on 2026-12-29 (doc 63 § The
    triplanar layers; owner: "Triplanaire, projections nulles sautées", "Repère tangent donné au matériau",
-   "`TileMetres` et `FarTileMetres`", "Textures seulement, bruit ensuite"): its cost on a quiet machine;
-   the owner's eye on the plane offset (0.45); the other OS; then the rule NOISE on a wall (it still stretches
+   "`TileMetres` et `FarTileMetres`", "Textures seulement, bruit ensuite"): (verified on macOS and
+   on Windows; the owner saw it on the screen and kept the plane offset, 0.45: "non c'est beau !"; its cost is
+   measured, doc 63 § Cost) a choice between the planes by the height of the texels instead of an average, if the softness
+   the macOS run measured on a diagonal face is to go (doc 63 § Known gaps: to be proposed); then the rule NOISE on a wall (it still stretches
    down the cliffs: a noise of the position in three dimensions, the owner's "bruit ensuite");
 3. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
 4. the wetness modifier after the blend (the wet sand at the shore);

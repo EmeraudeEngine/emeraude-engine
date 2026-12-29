@@ -11,7 +11,10 @@
 > devices: `docs/rundb/2026-12-29-apple-m6-layered-material-rules-in-cpp-validation.md`,
 > `docs/rundb/2026-12-29-rtx-3500-ada-layered-material-rules-in-cpp-validation.md`; the painted masks:
 > `docs/rundb/2026-12-29-rtx-3070-ti-heightfield-masks.md`; the triplanar layers:
-> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-triplanar.md`.
+> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-triplanar.md`, its cost
+> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-triplanar-cost.md`, on macOS
+> `docs/rundb/2026-12-29-apple-m6-layered-material-triplanar-validation.md`, on Windows
+> `docs/rundb/2026-12-29-multi-layered-material-triplanar-validation-on-windows.md`.
 
 ## What it is
 
@@ -442,7 +445,16 @@ working tree on `develop@0cd0cfc6`.
     coordinates): 0 `VUID-`, 0 `[Error]`; on faces of 58° the grain of the rock no longer runs down the slope
     (pictures for the eye, not measured); the forest is the same to the tree (678 121 trees in 19 874 cells, 698 732
     nodes left bare by the ground): the rules asked in C++ read no texture;
-  - NOT run: the cost; −Y and −Z of the box in direct light; a moving object; macOS, Windows, AMD.
+  - **macOS** (Apple M6 through MoltenVK, `fea3c085`,
+    `docs/rundb/2026-12-29-apple-m6-layered-material-triplanar-validation.md`): builds, base suite, gate and the
+    terrain with and without its forest, 0 `VUID-`, every number equal to Linux to the unit; in the pictures of
+    three rock faces no square, no hard line where planes meet, no relief lit from the wrong side; a softer
+    relief where planes mix (§ Known gaps);
+  - **Windows** (MSVC 14.44; RTX 3500 Ada 621.47 and Intel RaptorLake-S 101.7095, `fea3c085`,
+    `docs/rundb/2026-12-29-multi-layered-material-triplanar-validation-on-windows.md`): builds, base suite
+    (Release and ASan), gate, three launches with 0 `VUID-`, every number equal to Linux to the unit; the same
+    rock on both devices (mean difference 0.8 to 1.3 / 255), none of the defects looked for;
+  - NOT run: −Y and −Z of the box in direct light; a moving object; the box and the refusals outside Linux; AMD.
 - Not run: a scene definition with a `Layered` ground; a layer whose images are larger or smaller than the slice
   beyond 2048² → 1024² and 512² → 1024² (the store's sizes for the four materials used); AMD. A layer with a colour
   and no albedo texture is what the agreement's sphere is made of.
@@ -479,6 +491,13 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
   reading nothing under the highest layer whose mask is 1 (−3 % of the scene pass in the three poses, outside the
   spread). So the fetches of hidden layers are not where the cost is on that device. To be tried again on a device
   whose memory is slower (the 16 GB unified one) before being forgotten.
+- **A triplanar layer** (run `2026-12-29-rtx-3070-ti-layered-material-triplanar-cost`: the testbed's terrain, its
+  two rock layers on the coordinates against triplanar at the same sizes, three alternated launches of each side,
+  a quiet machine): +0.19 to +0.30 ms of scene pass where rock fills the 1280 × 720 view (1.28 → 1.47 ms at 15 m
+  from a face of 58°, 1.47 → 1.75 ms at 45 m, 1.43 → 1.72 ms over the rocky heights, 1.98 → 2.19 ms over 1 km of
+  relief), 1.3 to 3.3 % of the frame rate; nothing where no rock shows (0.64 → 0.65 ms, inside the spread). The
+  price of two or three reads of each slice where two planes or three weigh, and of the normals joined in the
+  world. A layer left on the coordinates pays nothing.
 - A file decides its own cost: fewer fields (terms which share one), fewer octaves, no `FarRepeat` on a layer
   which never shows far away.
 - **On the two other devices** (the same heads, the same poses, three alternated launches of each ground): Apple M6
@@ -513,7 +532,7 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
 | Placement | painted weights; slope / altitude / noise written in the material graph | painted splat maps; a rule needs a custom shader or a tool | a rule in the file (slope, altitude, noise), corrected by four painted masks of the terrain (doc 64): a rule without a graph, **but four painted layers at 4 m, no brush: below both for painting** |
 | Repetition | distance blend and macro variation by graph nodes | a baked base map far away; a stochastic sampling node in Shader Graph | a far scale per layer chosen in the picture, a variation for the stack: equal to UE5's recipe, without its nodes |
 | Border | height blend (`LB_HeightBlend`) | HDRP height-based blend | height blend, `BlendDepth` |
-| Projection | triplanar by graph nodes (the world-aligned texture and normal functions, wired by hand per layer) | HDRP LayeredLit: a triplanar mapping per layer; its TerrainLit none | per layer, by a key of the file; a plane which weighs 0 is not read; sizes in metres: equal for the textures (whether theirs skip a plane was not verified), **the rule noise still stretches down a wall, and the cost is not measured yet** |
+| Projection | triplanar by graph nodes (the world-aligned texture and normal functions, wired by hand per layer) | HDRP LayeredLit: a triplanar mapping per layer; its TerrainLit none | per layer, by a key of the file; a plane which weighs 0 is not read; sizes in metres: equal for the textures (whether theirs skip a plane was not verified), **the rule noise still stretches down a wall**; cost +0.2 to +0.3 ms of scene pass where the rock fills a 1280 × 720 view (§ Cost), theirs not measured |
 | Rays (reflections, global illumination) | the full material | the full material (HDRP) | a grey dielectric: **below both** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
@@ -533,10 +552,27 @@ What closes the gaps is in the item `multi-layer-splat-material`: a brush and fi
 - **A triplanar layer is read at the world position**: on an object which moves, its picture stays in the world
   and slides over the object. Written for a terrain and for what does not move; a projection in the object's own
   space is not written.
-- **The cost of a triplanar layer is not measured** (two or three reads of each of its three slices where two
-  planes or three weigh, and the mixing of the normals): owed on a quiet machine before it is called cheap.
-- **The offset of the planes (0.45) and the tile sizes of the testbed's rock are first values**, not yet judged by
-  the owner on the screen.
+- **Where two or three planes weigh, a triplanar layer is softer**: a pixel is then the weighted average of
+  reads which do not match, and an average loses contrast. Measured by the macOS run on the testbed's terrain,
+  15 m from faces of 58° (`docs/rundb/2026-12-29-apple-m6-layered-material-triplanar-validation.md`): local
+  contrast 21.3 → 14.2 % on a face whose slope points between X and Z (both upright planes weigh the same
+  there), 32.7 → 26.5 % and 20.6 → 16.7 % on two faces which mostly face one axis (part of the figures of before
+  was the stretch itself). The offset cannot remove it on a diagonal face. What would: choosing between the planes
+  by the HEIGHT of the texels, as the borders of the layers are (`emCover`), instead of a plain average: not
+  written, to be proposed. Unreal Engine 5's world-aligned functions and Unity HDRP's triplanar are weighted
+  averages too, as far as their documentation is remembered (a contrast input narrows the transition in Unreal's):
+  not read again for this lot, so "equal" here is not a verified claim.
+- **A wall shows the image of its layer upright, and its repetition with it**: on the testbed's rock, 45 m from
+  a face, the 16 m tile repeats every 150 pixels of a 720-pixel view (0.21 of its height: the near scale alone;
+  by that pitch the far one, 80 m, begins to show from about 59 m and is alone from about 118 m), and a light-to-dark step across that image draws regular
+  upright bands (both peers saw them and proved them to be the image, not a seam between planes). The coordinates
+  hid it by stretching. What removes it is the repetition lot (a third scale, a stochastic tiling), or an image
+  without such a step.
+- **The cost of a triplanar layer is measured at 1280 × 720 on one device only** (§ Cost): not at the owner's
+  screen size, not on the unified-memory device, not on the Windows ones.
+- The offset of the planes (0.45) was judged by the owner on the screen, on the testbed's terrain, the rock read
+  on the coordinates then triplanar at the same place 15 m from a face of 58° (2026-12-29: "non c'est beau !", to
+  "do you want anything adjusted?"): kept. It stays one constant for every material, not a key of the file.
 - **A material written twice in a stack has its slices twice on the GPU** (the rock of the cliffs and of the
   summits): the layers have no slice index of their own.
 - **`getTextureMemory()` lists no owner for the three arrays**: its material part walks the standard materials only
