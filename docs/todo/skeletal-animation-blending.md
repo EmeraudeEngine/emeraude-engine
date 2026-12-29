@@ -1,6 +1,6 @@
 ---
 id: skeletal-animation-blending
-title: Skeletal animation blending — layers under a joint mask, additive clips, blend by a parameter
+title: Skeletal animation blending — additive clips, blend by a parameter
 status: open
 priority: high
 scope: src/Animations (SkeletalAnimator), src/Scenes/Component/Visual
@@ -8,25 +8,22 @@ opened: 2026-12-27
 tags: [animation, humanoid, gameplay, owner-top-10, mobile-duel]
 ---
 
-# Skeletal animation blending — layers under a joint mask, additive clips, blend by a parameter
+# Skeletal animation blending — additive clips, blend by a parameter
 
 ## Why
 
-The cross-fade from one clip to the next is done (2026-12-29,
-[`docs/subsystems/animations/08-skeletal-cross-fade.md`](../subsystems/animations/08-skeletal-cross-fade.md)). A character still
-does **one action at a time with its whole body**: it cannot reload, aim or be hurt while it walks.
-
-Unreal Engine 5 (Animation Blueprint: blend spaces, layered blend per bone, additive, montages) and Unity (Animator: blend
-trees, avatar masks, additive layers) both have it. The engine is BELOW them.
+Done, 2026-12-29: the cross-fade from one clip to the next
+([`08-skeletal-cross-fade.md`](../subsystems/animations/08-skeletal-cross-fade.md)), and the clips over a part of the body
+([`09-skeletal-overlays.md`](../subsystems/animations/09-skeletal-overlays.md)). Two things are left that Unreal Engine 5 (additive
+animations, blend spaces) and Unity (additive layers, blend trees) both have. The engine is BELOW them.
 
 ## What remains
 
-Two steps, each useful alone:
-
-1. **Layers under a joint mask**: several clips play at once, each with its weight and the joints it drives (the legs walk,
-   the upper body reloads). The layer's own changes of clip fade like the body's: one `ClipCrossFader` per layer.
-2. **Additive clips and a blend by a parameter**: a clip stored as a difference from a reference pose (breathing, a recoil,
-   a hurt reaction over any gait); idle / walk / run mixed by the speed (a 1D blend space).
+1. **Additive clips**: a clip stored as a difference from a reference pose, added to whatever plays: breathing, a recoil, a hurt
+   reaction over any gait. An overlay REPLACES what its joints were doing.
+2. **A blend by a parameter**: idle / walk / run mixed by the speed (a 1D blend space). Today a walker switches at a threshold.
+   Seen on 2026-12-29: a character pushed about by a crowd at about that threshold (0.5 m/s in the testbed) changes gait several
+   times a second. The fades hide the jump, the legs still hesitate; a blend by the speed has no threshold.
 
 To decide with the owner before the code:
 
@@ -39,14 +36,13 @@ To decide with the owner before the code:
 ## ⚠️ Traps
 
 - The mix is done on the LOCAL poses, before `computeWorldMatrices()`; never on world or skinning matrices.
-- `isPlaying()` tells the testbed's walkers that a one-shot clip is finished. With layers, the end belongs to a layer, not to
-  the animator.
-- A character may own several animators driven in lockstep (one per mesh): a layer starts on all of them in the same cycle.
+- A character may own several animators driven in lockstep (one per mesh): a clip starts on all of them in the same cycle.
 - The mixed pose allocates nothing per cycle: its buffers are sized with the skeleton.
 - The pose stays a function of its inputs alone (owner, 2026-12-29): a rollback or a sequencer recomputes it at any instant.
+- Test rotations around DIFFERENT axes: around one axis they commute and hide a product taken in the wrong order.
 
 ## References
 
-- base `src/Animation/ClipCrossFader.hpp`, `JointPose.hpp`; `src/Animations/SkeletalAnimator.hpp`.
+- base `src/Animation/LayeredClipPlayer.hpp`, `ClipCrossFader.hpp`, `JointPose.hpp`; `src/Animations/SkeletalAnimator.hpp`.
 - Neighbours: `root-motion-mode` (the root's motion is mixed too), `skeletal-animation-retargeting`,
   `inverse-kinematics` and `ragdoll` (both act on the pose this item produces).

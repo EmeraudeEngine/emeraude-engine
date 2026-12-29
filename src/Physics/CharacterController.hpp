@@ -222,6 +222,18 @@ namespace EmEn::Physics
 			bool setWantedVelocity (const Base::Math::Vector< 3, float > & velocity) noexcept;
 
 			/**
+			 * @brief Returns the velocity the character wants, as last given to setWantedVelocity().
+			 * @note Not what it does: velocity() is that. A character pushed about has a velocity and wants none.
+			 * @return const Base::Math::Vector< 3, float > &
+			 */
+			[[nodiscard]]
+			const Base::Math::Vector< 3, float > &
+			wantedVelocity () const noexcept
+			{
+				return m_wantedVelocity;
+			}
+
+			/**
 			 * @brief Makes the character fly or walk (the scene follows the entity's free fly mode).
 			 * @note Flying keeps the velocity it had; back to walking, the flight's vertical speed becomes a fall or a rise.
 			 * @param state The state.

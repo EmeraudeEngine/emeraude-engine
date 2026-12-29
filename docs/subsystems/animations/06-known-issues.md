@@ -12,7 +12,9 @@ The `SkeletalAnimator` provides runtime clip management:
   [`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)
 - `stop()` / `pause()` / `resume()` — Playback control
 - `setSpeed(float)` — Playback speed multiplier of the active clip
-- `isPlaying()` / `isFading()` / `isPaused()` / `crossFader()` — The state, the clips being mixed included
+- `setOverlay()` / `playOverlay()` / `releaseOverlay()` / `isOverlayPlaying()` — A clip on a part of the body, over the rest:
+  [`09-skeletal-overlays.md`](09-skeletal-overlays.md)
+- `isPlaying()` / `isFading()` / `isPaused()` / `player()` — The state, the clips being mixed and the overlays included
 
 ⚠️⚠️ **`play()` takes the CLIP's own name (`clip->clip().name()`), never the RESOURCE name.** The
 loaders prefix their resource keys — `"FBX:<stem>/Animation/<clip>"`, `"<prefix>/animation/<clip>"` —

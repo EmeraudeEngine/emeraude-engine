@@ -44,6 +44,7 @@
 /* Local inclusions. */
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/LayeredClipPlayer.hpp"
 #include "Animations/PlaybackWrap.hpp"
 #include "Animations/SkeletalAnimator.hpp"
 #include "Console/ControllableTrait.hpp"
@@ -146,36 +147,14 @@ namespace EmEn::Scenes::Component
 		}
 
 		/**
-		 * @brief Returns the state of the skeletal animation of a visual as JSON: its clips, and the ones being mixed.
-		 * @param visual The visual.
-		 * @param animator The skeletal animator of that visual.
-		 * @return std::string
+		 * @brief Returns the clips being mixed by a cross-fader as JSON, from the oldest to the newest.
+		 * @param crossFader The cross-fader.
+		 * @return Json::Value An array.
 		 */
 		[[nodiscard]]
-		std::string
-		animationStateOf (const Visual & visual, const Animations::SkeletalAnimator & animator) noexcept
+		Json::Value
+		layersOf (const Base::Animation::ClipCrossFader< float > & crossFader) noexcept
 		{
-			const auto & crossFader = animator.crossFader();
-
-			Json::Value state{Json::objectValue};
-			state["name"] = visual.name();
-			state["entity"] = visual.parentEntity().name();
-			state["type"] = Visual::ClassId;
-			state["playing"] = animator.isPlaying();
-			state["paused"] = animator.isPaused();
-			state["fading"] = animator.isFading();
-			state["activeClip"] = animator.activeClipName();
-			state["speed"] = static_cast< double >(crossFader.speed());
-
-			Json::Value clips{Json::arrayValue};
-
-			for ( const auto & clipName : animator.clipNames() )
-			{
-				clips.append(clipName);
-			}
-
-			state["clips"] = std::move(clips);
-
 			Json::Value layers{Json::arrayValue};
 
 			for ( size_t index = 0; index < crossFader.layers().size(); ++index )
@@ -197,7 +176,59 @@ namespace EmEn::Scenes::Component
 				layers.append(std::move(layer));
 			}
 
-			state["layers"] = std::move(layers);
+			return layers;
+		}
+
+		/**
+		 * @brief Returns the state of the skeletal animation of a visual as JSON: its clips, and the ones being mixed.
+		 * @param visual The visual.
+		 * @param animator The skeletal animator of that visual.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		animationStateOf (const Visual & visual, const Animations::SkeletalAnimator & animator) noexcept
+		{
+			const auto & crossFader = animator.player().body();
+
+			Json::Value state{Json::objectValue};
+			state["name"] = visual.name();
+			state["entity"] = visual.parentEntity().name();
+			state["type"] = Visual::ClassId;
+			state["playing"] = animator.isPlaying();
+			state["paused"] = animator.isPaused();
+			state["fading"] = animator.isFading();
+			state["activeClip"] = animator.activeClipName();
+			state["speed"] = static_cast< double >(crossFader.speed());
+
+			Json::Value clips{Json::arrayValue};
+
+			for ( const auto & clipName : animator.clipNames() )
+			{
+				clips.append(clipName);
+			}
+
+			state["clips"] = std::move(clips);
+
+			state["layers"] = layersOf(crossFader);
+
+			Json::Value overlays{Json::arrayValue};
+
+			for ( size_t index = 0; index < Animations::SkeletalAnimator::MaxOverlays; ++index )
+			{
+				if ( const auto * overlayClips = animator.player().overlayClips(index); overlayClips != nullptr )
+				{
+					Json::Value overlay{Json::objectValue};
+					overlay["overlay"] = static_cast< Json::UInt64 >(index);
+					overlay["weight"] = static_cast< double >(animator.player().overlayWeight(index));
+					overlay["playing"] = animator.isOverlayPlaying(index);
+					overlay["layers"] = layersOf(*overlayClips);
+
+					overlays.append(std::move(overlay));
+				}
+			}
+
+			state["overlays"] = std::move(overlays);
 
 			return FastJSON::stringify(state);
 		}
@@ -384,7 +415,7 @@ namespace EmEn::Scenes::Component
 				registerAnimationCommands (const Console::Parameter & entity, const Console::Parameter & component) noexcept
 				requires (std::is_same_v< visual_t, Visual >)
 				{
-					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips, the active one, whether it plays, and in 'layers' the clips being mixed, from the oldest to the newest, with their time, weight and fade (seconds).",
+					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips, the active one, whether it plays, in 'layers' the clips the whole body mixes, from the oldest to the newest, with their time, weight and fade (seconds), and in 'overlays' the same for each part of the body given to an overlay.",
 						{entity, component},
 						[this] (const std::string & entityName, const std::string & componentName) {
 							return this->withAnimator(entityName, componentName, [] (const Visual & visual, const Animations::SkeletalAnimator & animator) {
@@ -424,6 +455,113 @@ namespace EmEn::Scenes::Component
 								}
 
 								return changedState("Visual '" + visual.name() + "' plays '" + clip + "' over a fade of " + std::to_string(fade) + " s.", animationStateOf(visual, animator));
+							});
+						});
+
+					this->registerOverlayCommands(entity, component);
+				}
+
+				/**
+				 * @brief Registers the commands of the overlays: the clips that drive a part of the body.
+				 * @param entity The `entity` parameter.
+				 * @param component The `component` parameter.
+				 */
+				void
+				registerOverlayCommands (const Console::Parameter & entity, const Console::Parameter & component) noexcept
+				requires (std::is_same_v< visual_t, Visual >)
+				{
+					const auto overlay = Console::Parameter{"overlay", "The number of the overlay, from 0; one covers those before it."}.atLeast(0).atMost(static_cast< int32_t >(Animations::SkeletalAnimator::MaxOverlays) - 1);
+
+					this->bindCommand("listJoints", "Lists the joints of the skeleton of a Visual as JSON, the parents before their children: the names setOverlay takes.",
+						{entity, component},
+						[this] (const std::string & entityName, const std::string & componentName) {
+							return this->withAnimator(entityName, componentName, [] (const Visual & /*visual*/, const Animations::SkeletalAnimator & animator) {
+								Json::Value joints{Json::arrayValue};
+
+								for ( const auto & jointName : animator.jointNames() )
+								{
+									joints.append(jointName);
+								}
+
+								return Console::CommandResult::json(FastJSON::stringify(joints));
+							});
+						}, Console::CommandHint::ReadOnly);
+
+					this->bindCommand("setOverlay", "Gives a part of the body of a Visual to an overlay: a joint and everything under it. playOverlay then plays a clip there while the rest of the body goes on. What the overlay was playing is dropped.",
+						{
+							entity,
+							component,
+							overlay,
+							{"joint", "The joint the part starts at (listJoints)."},
+							Console::Parameter{"transition", "Over how many joints down the branch the overlay takes over; 1 is a sharp border.", 1}.atLeast(1),
+							Console::Parameter{"rotation", "What the rotations of its clips are relative to.", "Model"}.amongChoices({
+								{"Model", "The character: a blow lands where it was animated."},
+								{"Parent", "The joint under it: the part leans and turns with the hips."}
+							})
+						},
+						[this] (const std::string & entityName, const std::string & componentName, int32_t index, const std::string & joint, int32_t transition, const std::string & rotation) {
+							return this->withAnimator(entityName, componentName, [index, &joint, transition, &rotation] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								if ( index < 0 || transition < 1 || !animator.setOverlay(static_cast< size_t >(index), joint, static_cast< size_t >(transition), rotation == "Parent" ? Animations::OverlayRotation::Parent : Animations::OverlayRotation::Model) )
+								{
+									return Console::CommandResult::error("Visual '" + visual.name() + "' cannot give '" + joint + "' to the overlay " + std::to_string(index) + ": no such joint (listJoints) or overlay.");
+								}
+
+								return changedState("Overlay " + std::to_string(index) + " of the visual '" + visual.name() + "' drives '" + joint + "' and everything under it.", animationStateOf(visual, animator));
+							});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("playOverlay", "Plays a skeletal clip on a part of the body of a Visual (setOverlay), over a fade, while the rest goes on. A Once clip gives the joints back by itself, its return ending with the clip.",
+						{
+							entity,
+							component,
+							overlay,
+							{"clip", "The clip name (getAnimationState lists them)."},
+							Console::Parameter{"wrap", "What the clip does at its end.", "Once"}.amongChoices({
+								{"Once", "Gives the joints back."},
+								{"Loop", "Starts again, until releaseOverlay."},
+								{"PingPong", "Goes back and forth, until releaseOverlay."}
+							}),
+							Console::Parameter{"fade", "How long the clip takes to replace what the joints were doing, in seconds, 0 or more; 0 is a cut.", 0.1F}.atLeast(0.0F),
+							Console::Parameter{"return", "How long the return of a Once clip takes, in seconds, 0 or more.", 0.2F}.atLeast(0.0F)
+						},
+						[this] (const std::string & entityName, const std::string & componentName, int32_t index, const std::string & clip, const std::string & wrap, float fade, float returnSeconds) {
+							const auto parsedWrap = parsePlaybackWrap(wrap);
+
+							if ( !parsedWrap.has_value() )
+							{
+								return Console::CommandResult::error("Unknown wrap mode '" + wrap + "': Once, Loop or PingPong.");
+							}
+
+							if ( !std::isfinite(fade) || fade < 0.0F || !std::isfinite(returnSeconds) || returnSeconds < 0.0F )
+							{
+								return Console::CommandResult::error("The fade and the return must be finite numbers of seconds, 0 or more.");
+							}
+
+							return this->withAnimator(entityName, componentName, [index, &clip, &parsedWrap, fade, returnSeconds] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								if ( index < 0 || !animator.playOverlay(static_cast< size_t >(index), clip, *parsedWrap, fade, returnSeconds) )
+								{
+									return Console::CommandResult::error("Visual '" + visual.name() + "' has no clip named '" + clip + "' (getAnimationState lists them), or its overlay " + std::to_string(index) + " has no joints (setOverlay).");
+								}
+
+								return changedState("Visual '" + visual.name() + "' plays '" + clip + "' on its overlay " + std::to_string(index) + ".", animationStateOf(visual, animator));
+							});
+						});
+
+					this->bindCommand("releaseOverlay", "Makes an overlay of a Visual give its joints back to the rest of the body, over a fade.",
+						{
+							entity,
+							component,
+							overlay,
+							Console::Parameter{"fade", "How long it takes, in seconds, 0 or more; 0 is a cut.", 0.2F}.atLeast(0.0F)
+						},
+						[this] (const std::string & entityName, const std::string & componentName, int32_t index, float fade) {
+							return this->withAnimator(entityName, componentName, [index, fade] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								if ( index < 0 || !animator.releaseOverlay(static_cast< size_t >(index), fade) )
+								{
+									return Console::CommandResult::error("The overlay must be 0 to " + std::to_string(Animations::SkeletalAnimator::MaxOverlays - 1) + ", and the fade a finite number of seconds, 0 or more.");
+								}
+
+								return changedState("Overlay " + std::to_string(index) + " of the visual '" + visual.name() + "' gives its joints back.", animationStateOf(visual, animator));
 							});
 						});
 				}

@@ -42,7 +42,7 @@ eased at both ends. Equal on: interruption, playing out, several clips mixed at 
 
 - **phase**: Unreal's sync groups can align the gaits by MARKERS placed on the foot contacts. `InPhase` compares normalized
   times only: the two clips must start on the same foot. The testbed's three characters do (table below);
-- layers under a joint mask, additive clips, blend spaces: [`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md).
+- additive clips, blend spaces (a clip over a part of the body: [`09-skeletal-overlays.md`](09-skeletal-overlays.md)): [`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md).
 
 ### Driving it from the console and the MCP server
 

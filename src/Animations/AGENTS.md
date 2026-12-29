@@ -21,3 +21,4 @@ Context for developing the Emeraude Engine animations system.
 | Known Issues | [`docs/subsystems/animations/06-known-issues.md`](../../docs/subsystems/animations/06-known-issues.md) | 2 KB |
 | Detailed Documentation | [`docs/subsystems/animations/07-detailed-documentation.md`](../../docs/subsystems/animations/07-detailed-documentation.md) | 1 KB |
 | The skeletal cross-fade: `play()` over a fade, interruption, two gaits in phase, the console commands, what was measured (2026-12-29) | [`docs/subsystems/animations/08-skeletal-cross-fade.md`](../../docs/subsystems/animations/08-skeletal-cross-fade.md) | 6 KB |
+| Clips over a part of the body: `setOverlay()` / `playOverlay()`, the two ways to mix a rotation, the console commands (2026-12-29) | [`docs/subsystems/animations/09-skeletal-overlays.md`](../../docs/subsystems/animations/09-skeletal-overlays.md) | 4 KB |

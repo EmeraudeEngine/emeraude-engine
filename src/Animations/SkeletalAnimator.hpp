@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -39,6 +40,7 @@
 /* Local inclusions for usages. */
 #include "Animation/ClipCrossFader.hpp"
 #include "Animation/JointPose.hpp"
+#include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/Skin.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Space3D/AACuboid.hpp"
@@ -56,6 +58,9 @@ namespace EmEn::Animations
 	/** @brief Where a clip starts when it takes over from another one. */
 	using Base::Animation::ClipStart;
 
+	/** @brief What the rotations of an overlay are relative to. */
+	using Base::Animation::OverlayRotation;
+
 	/**
 	 * @brief Per-instance skeletal animation evaluator.
 	 *
@@ -66,9 +71,11 @@ namespace EmEn::Animations
 	 * Both modes produce the same output: an array of skinning matrices ready for GPU upload.
 	 *
 	 * In direct mode, a clip can take over from the one playing over a fade: both keep playing and their local poses are
-	 * mixed (Base::Animation::ClipCrossFader).
+	 * mixed (Base::Animation::ClipCrossFader). Over what the whole body plays, up to MaxOverlays clips can each drive a part
+	 * of it: the legs run, the torso strikes (Base::Animation::LayeredClipPlayer).
 	 *
-	 * Pipeline: Sample keyframes → Local poses (mixed during a fade) → Forward kinematics → Skinning matrices.
+	 * Pipeline: Sample keyframes → Local poses (mixed during a fade, then covered by the overlays) → Forward kinematics →
+	 * Skinning matrices.
 	 */
 	class EMEN_API SkeletalAnimator final
 	{
@@ -76,6 +83,9 @@ namespace EmEn::Animations
 
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"SkeletalAnimator"};
+
+			/** @brief The most overlays over the whole body. */
+			static constexpr auto MaxOverlays{Base::Animation::LayeredClipPlayer< float >::MaxOverlays};
 
 			/**
 			 * @brief Constructs an empty animator.
@@ -88,7 +98,8 @@ namespace EmEn::Animations
 			 * @brief Sets the skeleton (shared, from resource system).
 			 * @note A skeleton whose hierarchy is invalid (Skeleton::isValid(): a parent out of range or after its
 			 * child) is refused with an error: the forward kinematics pass needs the parents first. A skin set earlier
-			 * that does not match the new skeleton is dropped (see setSkin()).
+			 * that does not match the new skeleton is dropped (see setSkin()). The overlays are dropped: their joints were
+			 * those of the former skeleton.
 			 * @param skeleton The skeleton resource.
 			 */
 			void setSkeleton (const std::shared_ptr< SkeletonResource > & skeleton) noexcept;
@@ -126,7 +137,56 @@ namespace EmEn::Animations
 			bool play (const std::string & clipName, PlaybackWrap wrap = PlaybackWrap::Loop, float fadeSeconds = 0.0F, ClipStart start = ClipStart::FromBeginning) noexcept;
 
 			/**
-			 * @brief Stops playback and resets to bind pose.
+			 * @brief Says which joints an overlay drives: a joint and everything under it.
+			 * @note What the overlay was playing is dropped at once.
+			 * @param overlay The overlay, under MaxOverlays. One covers those before it.
+			 * @param jointName The joint the part of the body starts at.
+			 * @param transitionJoints Over how many joints down the branch the overlay takes over: 3 gives a third of it to the
+			 * named joint, two thirds to its children, all of it below. Default 1, a sharp border.
+			 * @param rotation Default OverlayRotation::Model: the clip keeps the orientation it was made with (a blow lands where
+			 * it was animated). OverlayRotation::Parent: it leans and turns with the hips under it.
+			 * @return bool False, with an error traced, when there is no such overlay or joint, no skeleton, or the transition
+			 * is 0.
+			 */
+			bool setOverlay (size_t overlay, const std::string & jointName, size_t transitionJoints = 1, OverlayRotation rotation = OverlayRotation::Model) noexcept;
+
+			/**
+			 * @brief Starts a clip on an overlay, over what the whole body plays.
+			 * @note A PlaybackWrap::Once clip gives the joints back by itself: its return ends with the clip. Any other one stays
+			 * until releaseOverlay(). Interrupting a clip is allowed at any time and never makes the pose jump.
+			 * @note The speed set by setSpeed() is the body's: an overlay plays its clips at their own.
+			 * @param overlay The overlay, given its joints by setOverlay().
+			 * @param clipName The name of the clip to play.
+			 * @param wrap The wrap mode.
+			 * @param fadeSeconds How long the clip takes to replace what the joints were doing, in seconds. 0 is a cut.
+			 * @param returnSeconds How long the return of a PlaybackWrap::Once clip takes, in seconds.
+			 * @return bool True if the clip started. False, and nothing changes, for an unknown clip, an overlay without joints,
+			 * or a duration that is negative or not finite.
+			 */
+			bool playOverlay (size_t overlay, const std::string & clipName, PlaybackWrap wrap, float fadeSeconds, float returnSeconds) noexcept;
+
+			/**
+			 * @brief Makes an overlay give its joints back to what is under it. One that plays nothing is left alone.
+			 * @param overlay The overlay.
+			 * @param fadeSeconds How long it takes, in seconds. 0 is a cut.
+			 * @return bool False, and nothing changes, when there is no such overlay, or the fade is negative or not finite.
+			 */
+			bool releaseOverlay (size_t overlay, float fadeSeconds) noexcept;
+
+			/**
+			 * @brief Returns whether an overlay is busy with its clip: false as soon as it gives its joints back.
+			 * @param overlay The overlay.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isOverlayPlaying (size_t overlay) const noexcept
+			{
+				return m_player.isOverlayPlaying(overlay);
+			}
+
+			/**
+			 * @brief Stops playback, the overlays included, and resets to bind pose.
 			 * @note ⚠️ The bind pose is EVALUATED, never merely dropped: the consumer stages the
 			 * matrices toward the GPU and nothing rewrites that staging on its own. Clearing the
 			 * pose here left the last animated frame frozen on screen — "no animation" has to be
@@ -152,15 +212,15 @@ namespace EmEn::Animations
 			void setSpeed (float speed) noexcept;
 
 			/**
-			 * @brief Returns whether the active clip is still running: false once a PlaybackWrap::Once clip reached its end,
-			 * even if its fade is not over (isFading()).
+			 * @brief Returns whether the active clip of the whole body is still running: false once a PlaybackWrap::Once clip
+			 * reached its end, even if its fade is not over (isFading()). The overlays have their own: isOverlayPlaying().
 			 * @return bool
 			 */
 			[[nodiscard]]
 			bool
 			isPlaying () const noexcept
 			{
-				return m_crossFader.isPlaying();
+				return m_player.body().isPlaying();
 			}
 
 			/**
@@ -175,26 +235,33 @@ namespace EmEn::Animations
 			}
 
 			/**
-			 * @brief Returns whether several clips are being mixed.
+			 * @brief Returns whether several clips of the whole body are being mixed.
 			 * @return bool
 			 */
 			[[nodiscard]]
 			bool
 			isFading () const noexcept
 			{
-				return m_crossFader.isFading();
+				return m_player.body().isFading();
 			}
 
 			/**
-			 * @brief Returns the clips being played and mixed, with their times and weights.
-			 * @return const Base::Animation::ClipCrossFader< float > &
+			 * @brief Returns the clips being played, on the whole body and on the overlays, with their times and weights.
+			 * @return const Base::Animation::LayeredClipPlayer< float > &
 			 */
 			[[nodiscard]]
-			const Base::Animation::ClipCrossFader< float > &
-			crossFader () const noexcept
+			const Base::Animation::LayeredClipPlayer< float > &
+			player () const noexcept
 			{
-				return m_crossFader;
+				return m_player;
 			}
+
+			/**
+			 * @brief Returns the names of the joints of the skeleton, the parents before their children.
+			 * @return std::vector< std::string > Empty without a skeleton.
+			 */
+			[[nodiscard]]
+			std::vector< std::string > jointNames () const noexcept;
 
 			/**
 			 * @brief Returns the names of all registered animation clips.
@@ -236,7 +303,7 @@ namespace EmEn::Animations
 			/**
 			 * @brief Evaluates the pose of the active clip at an absolute time.
 			 * @note This is for timeline mode — an external clock drives the time.
-			 * The internal clock is NOT modified, and a fade is ignored: the active clip alone gives the pose.
+			 * The internal clock is NOT modified; a fade and the overlays are ignored: the active clip alone gives the pose.
 			 * @param timeSeconds The absolute time in seconds.
 			 */
 			void evaluate (float timeSeconds) noexcept;
@@ -312,13 +379,13 @@ namespace EmEn::Animations
 
 			/* ---- Per-instance playback state ---- */
 			/* NOTE: Each clip it plays keeps its resource alive (see play()). */
-			Base::Animation::ClipCrossFader< float > m_crossFader;
+			Base::Animation::LayeredClipPlayer< float > m_player;
 			bool m_paused{false};
 
 			/* ---- Evaluated pose buffers ---- */
 			std::vector< Base::Animation::JointPose< float > > m_localPoses;
-			/** @brief The pose of one clip on its way into m_localPoses during a fade. */
-			std::vector< Base::Animation::JointPose< float > > m_mixedPoses;
+			/** @brief The poses on their way into m_localPoses. */
+			Base::Animation::LayeredPoseBuffers< float > m_buffers;
 			std::vector< Base::Math::Matrix< 4, float > > m_worldMatrices;
 			/** @brief Model-space AABB of the animated joints, recomputed at every pose update. */
 			Base::Math::Space3D::AACuboid< float > m_jointsBoundingBox;

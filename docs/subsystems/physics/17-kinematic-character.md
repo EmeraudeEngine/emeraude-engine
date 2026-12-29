@@ -16,6 +16,8 @@ character->controller().setWantedVelocity(direction * walkSpeed); // each tick, 
 character->controller().jump(5.0F);                               // a launch speed, only when grounded
 ```
 
+- `velocity()` is what the character DOES, `wantedVelocity()` what it was asked (2026-12-29): one a crowd pushes about has a
+  velocity and wants none, one that walks into a wall wants and does not move.
 - The node is MOVED, not simulated: its `MovableTrait` forces and gravity are not used, and its linear velocity is
   never integrated — since 2026-12-18 it MIRRORS the motion the controller achieved (§ The node's velocity). Its feet
   are its origin.

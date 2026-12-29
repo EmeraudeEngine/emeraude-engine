@@ -31,12 +31,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 /* Local inclusions. */
 #include "Animation/AnimationClip.hpp"
+#include "Animation/ClipCrossFader.hpp"
 #include "Animation/Joint.hpp"
+#include "Animation/JointMask.hpp"
+#include "Animation/JointPose.hpp"
+#include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/Skeleton.hpp"
 #include "AnimationClipResource.hpp"
 #include "Animations/PlaybackWrap.hpp"
@@ -73,9 +80,14 @@ namespace EmEn::Animations
 			const auto jointCount = m_skeleton->skeleton().jointCount();
 
 			m_localPoses.resize(jointCount);
-			m_mixedPoses.resize(jointCount);
+			m_buffers.resize(jointCount);
 			m_worldMatrices.resize(jointCount);
 		}
+
+		/* The joints of the overlays were those of the former skeleton. */
+		LayeredClipPlayer< float > player;
+		player.body() = m_player.body();
+		m_player = std::move(player);
 
 		if ( !m_skin.empty() && !this->isSkinCompatible() )
 		{
@@ -134,7 +146,7 @@ namespace EmEn::Animations
 	std::string
 	SkeletalAnimator::activeClipName () const noexcept
 	{
-		const auto layers = m_crossFader.layers();
+		const auto layers = m_player.body().layers();
 
 		return layers.empty() ? std::string{} : layers.back().clip->name();
 	}
@@ -152,7 +164,7 @@ namespace EmEn::Animations
 		}
 
 		/* NOTE: An aliasing pointer: it points at the clip and owns its RESOURCE. */
-		if ( !m_crossFader.play(std::shared_ptr< const AnimationClip< float > >{it->second, &it->second->clip()}, wrap, fadeSeconds, start) )
+		if ( !m_player.body().play(std::shared_ptr< const AnimationClip< float > >{it->second, &it->second->clip()}, wrap, fadeSeconds, start) )
 		{
 			TraceError{ClassId} << "The clip '" << clipName << "' cannot start with a fade of " << fadeSeconds << " s, refused !";
 
@@ -164,10 +176,86 @@ namespace EmEn::Animations
 		return true;
 	}
 
+	bool
+	SkeletalAnimator::setOverlay (size_t overlay, const std::string & jointName, size_t transitionJoints, OverlayRotation rotation) noexcept
+	{
+		if ( m_skeleton == nullptr )
+		{
+			TraceError{ClassId} << "An overlay needs a skeleton, refused !";
+
+			return false;
+		}
+
+		auto mask = JointMask< float >::fromBranch(m_skeleton->skeleton(), jointName, transitionJoints);
+
+		if ( !mask.has_value() )
+		{
+			TraceError{ClassId} << "No overlay from the joint '" << jointName << "' over " << transitionJoints << " joint(s): the skeleton '" << m_skeleton->name() << "' has no such joint, or the transition is 0 !";
+
+			return false;
+		}
+
+		if ( !m_player.setOverlay(overlay, std::make_shared< const JointMask< float > >(*std::move(mask)), rotation) )
+		{
+			TraceError{ClassId} << "There is no overlay " << overlay << ": at most " << MaxOverlays << " !";
+
+			return false;
+		}
+
+		return true;
+	}
+
+	bool
+	SkeletalAnimator::playOverlay (size_t overlay, const std::string & clipName, PlaybackWrap wrap, float fadeSeconds, float returnSeconds) noexcept
+	{
+		const auto it = m_clips.find(clipName);
+
+		if ( it == m_clips.end() )
+		{
+			return false;
+		}
+
+		/* NOTE: An aliasing pointer, as in play(). */
+		if ( !m_player.playOverlay(overlay, std::shared_ptr< const AnimationClip< float > >{it->second, &it->second->clip()}, wrap, {.fadeSeconds = fadeSeconds, .returnSeconds = returnSeconds}) )
+		{
+			TraceError{ClassId} << "The clip '" << clipName << "' cannot start on the overlay " << overlay << " (no joints, or a wrong duration: a fade of " << fadeSeconds << " s, a return of " << returnSeconds << " s), refused !";
+
+			return false;
+		}
+
+		m_paused = false;
+
+		return true;
+	}
+
+	bool
+	SkeletalAnimator::releaseOverlay (size_t overlay, float fadeSeconds) noexcept
+	{
+		return m_player.releaseOverlay(overlay, fadeSeconds);
+	}
+
+	std::vector< std::string >
+	SkeletalAnimator::jointNames () const noexcept
+	{
+		std::vector< std::string > names;
+
+		if ( m_skeleton != nullptr )
+		{
+			names.reserve(m_skeleton->skeleton().jointCount());
+
+			for ( const auto & joint : m_skeleton->skeleton().joints() )
+			{
+				names.push_back(joint.name);
+			}
+		}
+
+		return names;
+	}
+
 	void
 	SkeletalAnimator::setSpeed (float speed) noexcept
 	{
-		if ( !m_crossFader.setSpeed(speed) )
+		if ( !m_player.body().setSpeed(speed) )
 		{
 			TraceError{ClassId} << "The playback speed must be finite, refused !";
 		}
@@ -176,7 +264,7 @@ namespace EmEn::Animations
 	void
 	SkeletalAnimator::stop () noexcept
 	{
-		m_crossFader.clear();
+		m_player.clear();
 		m_paused = false;
 
 		/* ⚠️ EVALUATE the bind pose rather than dropping the matrices: the consumer only stages
@@ -211,14 +299,13 @@ namespace EmEn::Animations
 	void
 	SkeletalAnimator::update (float deltaTimeSeconds) noexcept
 	{
-		/* NOTE: A Once clip can end before its own fade does: the clip under it still has to go. */
-		if ( m_paused || m_skeleton == nullptr || !(m_crossFader.isPlaying() || m_crossFader.isFading()) )
+		if ( m_paused || m_skeleton == nullptr || !m_player.isActive() )
 		{
 			return;
 		}
 
-		m_crossFader.advance(deltaTimeSeconds);
-		m_crossFader.evaluate(m_skeleton->skeleton(), m_localPoses, m_mixedPoses);
+		m_player.advance(deltaTimeSeconds);
+		m_player.evaluate(m_skeleton->skeleton(), m_localPoses, m_buffers);
 
 		this->computePose();
 	}
@@ -226,7 +313,7 @@ namespace EmEn::Animations
 	void
 	SkeletalAnimator::evaluate (float timeSeconds) noexcept
 	{
-		const auto layers = m_crossFader.layers();
+		const auto layers = m_player.body().layers();
 
 		if ( layers.empty() || m_skeleton == nullptr )
 		{
