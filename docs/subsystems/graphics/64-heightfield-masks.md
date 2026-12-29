@@ -2,8 +2,10 @@
 
 > Written 2026-12-29 (the mask lot of the item `multi-layer-splat-material`; owner, 2026-12-28: masks "Au terrain";
 > 2026-12-29: "Clipmap aligné, 4 m", "Clé de couche "Mask": 0 à 3", "Image du store, pinceau plus tard"). Run:
-> `docs/rundb/2026-12-29-rtx-3070-ti-heightfield-masks.md`. What a layered material does with them: graphics doc 63
-> § The painted masks.
+> `docs/rundb/2026-12-29-rtx-3070-ti-heightfield-masks.md`; on macOS:
+> `docs/rundb/2026-12-29-apple-m6-heightfield-masks-validation.md`; on Windows:
+> `docs/rundb/2026-12-29-multi-heightfield-masks-validation-on-windows.md`. What a layered material does with them:
+> graphics doc 63 § The painted masks.
 
 ## What it is
 
@@ -33,6 +35,13 @@ reads `i.masks` (a `vec4`, each from 0 to 1) in its surface function.
   fades). The terrain refuses masks without the levels it needs.
 - `sample(shareX, shareZ)` reads the finest level between its points; `texel(level, {.x, .z})` (a `LatticePoint`) is what
   the clipmap copies (lattice index 0 at the centre of the surface, as the heights; the border repeated outside).
+- **A mask may be computed as well as painted**: `setChannel()` takes any grey image the application builds. The
+  first computed one is the DRAINAGE of the relief (2026-12-29): the foundation follows the rain down a grid of
+  heights (emeraude-base source-tree doc `42-algorithms-relief-drainage.md`: `DepressionFill`, then
+  `FlowAccumulation`), and the application turns the drained area of each point into a mask which paints a layer
+  of dry stream beds. The engine has no part in it but `setChannel()`: one more mask, no new binding, no cost of
+  its own (run on the testbed's terrain, 2049 points a side stretched over the 4097 of the masks: 0 validation
+  message on Linux).
 - Never written again once given to a terrain (`std::shared_ptr< const HeightfieldMasks >`): changing a mask is
   giving other masks. A brush which edits in place is a later lot (§ Known gaps).
 - Memory: `(cells + 1)² × 4` bytes and a third more for the pyramid — 85.4 MiB for 4096 cells (a 16 km terrain at
@@ -148,7 +157,18 @@ tiles), a later lot of the item.
   a cutout's shadow. No material does that today.
 - **The rays do not read the masks** (a layered ground is a grey dielectric for them anyway: doc 63 § Known gaps).
 - The mesh-shading surface (saphir doc 21) was not run with masks.
-- Not run: macOS, Windows, the Intel and AMD devices.
+- **Verified on macOS (Apple M6, MoltenVK)** at `efdda897`
+  (`docs/rundb/2026-12-29-apple-m6-heightfield-masks-validation.md`): builds and gate as on Linux, the array
+  sampler at binding 3 accepted (0 validation error in four launches), and the C++ side equal to the tree on the
+  two architectures (the forest of the testbed's terrain with its painted floor, and with its heightmap given as a
+  painted image: `setChannel()`, `sample()`, `LayerRules::weights()` with masks). Not run there: the place of a
+  painted edge, the camera moving over a long distance, an image of several channels, any cost.
+- **Verified on Windows (RTX 3500 Ada and Intel Raptor Lake-S)** at `efdda897`
+  (`docs/rundb/2026-12-29-multi-heightfield-masks-validation-on-windows.md`): builds under MSVC, the array sampler
+  accepted by both drivers (0 validation message in five launches), the same numbers as Linux to the tree. Not
+  run there: three of the launches on the Intel device, an image of several channels, a long camera travel, any
+  cost.
+- Not run: AMD.
 
 ## Traps
 

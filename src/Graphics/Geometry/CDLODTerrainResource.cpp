@@ -1191,9 +1191,9 @@ namespace EmEn::Graphics::Geometry
 		m_descriptorPool = std::make_shared< DescriptorPool >(
 			device,
 			std::vector< VkDescriptorPoolSize >{
-				{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, (3U * framesInFlight) + 1U},
-				{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, framesInFlight},
-				{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1U}
+				{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = (3U * framesInFlight) + 1U},
+				{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .descriptorCount = framesInFlight},
+				{.type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1U}
 			},
 			framesInFlight + 1U,
 			VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT
@@ -1475,27 +1475,27 @@ namespace EmEn::Graphics::Geometry
 
 		if ( whole || std::abs(deltaX) >= size || std::abs(deltaZ) >= size )
 		{
-			rects.push_back({lowX, lowZ, lowX + size, lowZ + size});
+			rects.push_back({.x0 = lowX, .z0 = lowZ, .x1 = lowX + size, .z1 = lowZ + size});
 
 			return rects;
 		}
 
 		if ( deltaX > 0 )
 		{
-			rects.push_back({move.from[0] + size, lowZ, lowX + size, lowZ + size});
+			rects.push_back({.x0 = move.from[0] + size, .z0 = lowZ, .x1 = lowX + size, .z1 = lowZ + size});
 		}
 		else if ( deltaX < 0 )
 		{
-			rects.push_back({lowX, lowZ, move.from[0], lowZ + size});
+			rects.push_back({.x0 = lowX, .z0 = lowZ, .x1 = move.from[0], .z1 = lowZ + size});
 		}
 
 		if ( deltaZ > 0 )
 		{
-			rects.push_back({lowX, move.from[1] + size, lowX + size, lowZ + size});
+			rects.push_back({.x0 = lowX, .z0 = move.from[1] + size, .x1 = lowX + size, .z1 = lowZ + size});
 		}
 		else if ( deltaZ < 0 )
 		{
-			rects.push_back({lowX, lowZ, lowX + size, move.from[1]});
+			rects.push_back({.x0 = lowX, .z0 = lowZ, .x1 = lowX + size, .z1 = move.from[1]});
 		}
 
 		return rects;
@@ -1577,7 +1577,7 @@ namespace EmEn::Graphics::Geometry
 			/* The neutral texel, once: its content is never read (hfSurface.masks.z is 0), its layout is. */
 			if ( full )
 			{
-				this->stageMaskRects(0, {{0, 0, 1, 1}}, nullptr, stagingData, copies);
+				this->stageMaskRects(0, {{.x0 = 0, .z0 = 0, .x1 = 1, .z1 = 1}}, nullptr, stagingData, copies);
 			}
 		}
 		else
@@ -1779,26 +1779,26 @@ namespace EmEn::Graphics::Geometry
 
 			if ( full || std::abs(deltaX) >= texels || std::abs(deltaZ) >= texels )
 			{
-				rects.push_back({center[0] - half, center[1] - half, center[0] + half, center[1] + half});
+				rects.push_back({.x0 = center[0] - half, .z0 = center[1] - half, .x1 = center[0] + half, .z1 = center[1] + half});
 			}
 			else
 			{
 				if ( deltaX > 0 )
 				{
-					rects.push_back({previous[0] + half, center[1] - half, center[0] + half, center[1] + half});
+					rects.push_back({.x0 = previous[0] + half, .z0 = center[1] - half, .x1 = center[0] + half, .z1 = center[1] + half});
 				}
 				else if ( deltaX < 0 )
 				{
-					rects.push_back({center[0] - half, center[1] - half, previous[0] - half, center[1] + half});
+					rects.push_back({.x0 = center[0] - half, .z0 = center[1] - half, .x1 = previous[0] - half, .z1 = center[1] + half});
 				}
 
 				if ( deltaZ > 0 )
 				{
-					rects.push_back({center[0] - half, previous[1] + half, center[0] + half, center[1] + half});
+					rects.push_back({.x0 = center[0] - half, .z0 = previous[1] + half, .x1 = center[0] + half, .z1 = center[1] + half});
 				}
 				else if ( deltaZ < 0 )
 				{
-					rects.push_back({center[0] - half, center[1] - half, center[0] + half, previous[1] - half});
+					rects.push_back({.x0 = center[0] - half, .z0 = center[1] - half, .x1 = center[0] + half, .z1 = previous[1] - half});
 				}
 			}
 

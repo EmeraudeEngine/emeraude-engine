@@ -438,8 +438,7 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
 
-What closes the gaps is in the item `multi-layer-splat-material`: a brush and finer masks, the drainage computed
-from the relief, triplanar per layer, the relief chain, the rays, the wetness modifier.
+What closes the gaps is in the item `multi-layer-splat-material`: a brush and finer masks, triplanar per layer, the relief chain, the rays, the wetness modifier.
 
 ## Known gaps
 
@@ -473,7 +472,8 @@ from the relief, triplanar per layer, the relief chain, the rays, the wetness mo
   two run files named at the top): the same forest to the tree on the three OS (678 199 trees in 18 173 cells,
   woodland threshold 0.405808, 520 660 nodes left bare by the ground; 682 602 / 13 046 / 0.485292 / 0 with the
   default ground), the same eight answers of `getLayeredMaterialLayersAt()` to five printed digits, 0 validation
-  error. Not run there: the Intel device on Windows, a Debug run, the costs. The painted masks are not run there.
+  error. Not run there: the Intel device on Windows, a Debug run, the costs. The painted masks: verified on macOS
+  and on Windows (NVIDIA and Intel) at `efdda897` (doc 64 § Known gaps).
 - Not run: AMD; a device without block compression; the forward lane without bindless textures; a cutout written
   in GLSL on the Intel device since `SurfaceProgram`.
 

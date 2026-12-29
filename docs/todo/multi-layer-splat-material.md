@@ -366,11 +366,23 @@ keeps the decision's meaning (where painted, the mask replaces the rule) without
 the upper layer of the stack covers the other, no normalization. A painted layer without a rule lies only where it
 is painted. A mask paints one layer. No `Mask` term in a rule (the owner's choice of the key).
 
+**The drainage (2026-12-29; owner: "Flux multiple, exposant réglable", "Lits de gravier (ruisseau à sec)", "Deux
+classes : DepressionFill + FlowAccumulation").** The third source of a mask is computed, not painted: the
+foundation fills the closed depressions of a grid of heights and follows one unit of rain per cell down it, shared
+between the lower neighbours by their slope raised to an exponent (emeraude-base source-tree doc
+`42-algorithms-relief-drainage.md`, 20 unit tests). The testbed's terrain samples its relief every 8 m, gives the
+sea as the outlet, and writes the drained area of each point (from 1 to 30 hectares, on a logarithmic scale) into
+mask 3, which paints a seventh layer of gravel: dry stream beds which follow the talwegs down to the shore. The
+engine changed nothing for it (doc 64 § The CPU object). Neither Unreal Engine 5 nor Unity computes such a mask in
+the engine: both import it from a terrain tool (World Machine, Gaea, Houdini) as a weightmap; computed at load, ours
+follows a relief which changes. Below both on one point: those tools erode the relief with the flow, ours only
+paints it. Known gap, in the foundation's doc: straight beds across a filled depression. The values (exponent 4,
+1 to 30 ha, the gravel) are first proposals shown to the owner on pictures.
+
 **Left in this item, in the order proposed** (each one a lot with its own proof; the owner ranks them):
 
-1. what is left of the masks: the DRAINAGE computed from the relief (the owner's third source, 2026-12-28; the
-   algorithm belongs to emeraude-base, with its unit tests; a prototype in Python was run on the testbed's relief
-   during the study); a BRUSH (console commands which paint a mask in place, uploading only what changed: today
+1. what is left of the masks (the DRAINAGE computed from the relief, the owner's third source, is delivered: the
+   paragraph above this list): a BRUSH (console commands which paint a mask in place, uploading only what changed: today
    masks are given whole); a console command which answers what the ground is at a point (height, normal, masks,
    layers), which would also run the masks' side of `LayerRules::weights()` and `masksAt()`, compiled and not run
    today; finer masks on a large terrain (1 m on 16 km needs a sparse store: doc 64 § Unreal Engine 5 and Unity);
@@ -384,7 +396,8 @@ is painted. A mask paints one layer. No `Mask` term in a rule (the owner's choic
    and is compressed twice on a cold cache); the owner of the three arrays in `getTextureMemory()`; a third scale
    or a stochastic tiling if the far tile's own repetition shows; a variation per layer; the physics and the sounds
    asking `LayerRules` for the layer under a contact (today the ground layer's physical material everywhere);
-8. the painted masks are not verified on macOS nor on Windows yet.
+8. the painted masks are verified on macOS and on Windows at `efdda897` (the same numbers as Linux, two run
+   files: doc 64 § Known gaps); the drainage (below) is verified on Linux only.
 
 ## What remains
 
