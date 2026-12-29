@@ -64,7 +64,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			{Requirement::VertexColor, "vec4 vertexColor;"},
 			{Requirement::ViewDirection, "vec3 viewDirection; /* From the surface to the eye, world space. */"},
 			{Requirement::Time, "float time; /* In seconds, from 0 to 3600: it stands still during a pause. */"},
-			{Requirement::PerceptualQualityFactor, "float perceptualQualityFactor; /* One for the image: 1 at rest, down to 0 while the picture turns fast. */"}
+			{Requirement::PerceptualQualityFactor, "float perceptualQualityFactor; /* One for the image: 1 at rest, down to 0 while the picture turns fast. */"},
+			{Requirement::ViewSize, "vec2 viewSize; /* Of the view being drawn, in pixels. */"}
 		};
 
 		for ( const auto & [requirement, member] : inputs )
@@ -236,6 +237,18 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			}
 
 			Code{fragmentShader, Location::Top} << "emInput.perceptualQualityFactor = " << ViewUB(UniformBlock::Component::PerceptualQualityFactor, false) << ";";
+		}
+
+		if ( description.needs(Requirement::ViewSize) )
+		{
+			if ( !generator.declareViewUniformBlock(fragmentShader) )
+			{
+				TraceError{description.classId} << "Unable to give the size of the view to the " << description.kind << " '" << description.name << "' !";
+
+				return false;
+			}
+
+			Code{fragmentShader, Location::Top} << "emInput.viewSize = " << ViewUB(UniformBlock::Component::ViewProperties, false) << ".xy;";
 		}
 
 		Code{fragmentShader, Location::Top} << SurfaceCall;

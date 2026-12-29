@@ -91,17 +91,31 @@ namespace EmEn::Graphics::Material
 	 * @code{.json}
 	 * {
 	 *   "SliceSize": 1024,
+	 *   "Variation": { "Amplitude": 0.12, "Scale": 180, "Octaves": 3, "Seed": 3 },
 	 *   "Layers": [
-	 *     { "Material": "Grounds/Sand002", "Repeat": 4.0 },
+	 *     { "Material": "Grounds/Sand002", "Repeat": 4.0, "FarRepeat": 0.5 },
 	 *     { "Material": "Grounds/Grass001", "Repeat": 6.0, "Rule": [
 	 *       { "Type": "Slope", "Min": 0, "Max": 28, "FeatherMin": 0, "FeatherMax": 8 },
-	 *       { "Type": "Altitude", "Min": 3, "Max": 900, "FeatherMin": 2, "FeatherMax": 150 } ] }
+	 *       { "Type": "Altitude", "Min": 3, "Max": 900, "FeatherMin": 2, "FeatherMax": 150,
+	 *         "Noise": { "Amplitude": 25, "Scale": 60 } },
+	 *       { "Type": "Noise", "Scale": 40, "Seed": 7, "Min": 0.4, "Max": 1, "FeatherMin": 0.15 } ] }
 	 *   ]
 	 * }
 	 * @endcode
 	 *
 	 * @note Layer 0 is the ground: it has no rule. Each following layer covers what is under it where EVERY term of
 	 * its rule holds (the terms are multiplied), the border moved by the heights of the two (the higher one wins).
+	 * @note A noise is a field of values from 0 to 1 read at the world position (X and Z, in metres): its "Scale" is
+	 * the size of its largest features, "Octaves" (1 to 4, 3 by default) how many finer ones are added, "Seed" (0 to
+	 * 65535) which field it is. A "Slope" or "Altitude" term with a "Noise" reads its measure moved by up to
+	 * "Amplitude" (degrees, metres) either way: its border leaves the level line. A term of "Type": "Noise" is a band
+	 * over the field itself: patches. "Variation" lightens and darkens the colour of the whole stack by up to its
+	 * "Amplitude". Two noises of the same three numbers are one field, computed once; a material holds 8 at most.
+	 * @note "FarRepeat" gives a layer a second, larger scale: where one of its tiles is narrower than "FarTileSize" of
+	 * the height of the view (0.08 by default), the larger one is drawn instead, the two mixed up to twice that size.
+	 * Measured in the picture, so the size of the view and the zoom count.
+	 * @note Owner decisions of 2026-12-29 for both. Unreal Engine 5: the distance blend and the macro variation of a
+	 * Landscape material, both wired by hand, the first on the distance to the camera.
 	 * @note Every layer is brought to the same form, whatever its material declares: three 2D array textures of one
 	 * size ("SliceSize": 512, 1024 or 2048), one slice per layer — the albedo (sRGB), the normal, and a data slice
 	 * (occlusion R, roughness G, metalness B, height A). A component the material gives as a value, or does not give,
@@ -140,12 +154,33 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKMax{"Max"};
 			static constexpr auto JKFeatherMin{"FeatherMin"};
 			static constexpr auto JKFeatherMax{"FeatherMax"};
+			static constexpr auto JKNoise{"Noise"};
+			static constexpr auto JKAmplitude{"Amplitude"};
+			static constexpr auto JKScale{"Scale"};
+			static constexpr auto JKOctaves{"Octaves"};
+			static constexpr auto JKSeed{"Seed"};
+			static constexpr auto JKVariation{"Variation"};
+			static constexpr auto JKFarRepeat{"FarRepeat"};
+			static constexpr auto JKFarTileSize{"FarTileSize"};
 
 			/** @brief The most layers one material can stack (owner, 2026-12-27). */
 			static constexpr size_t MaxLayers{16};
 
 			/** @brief The most terms the rule of one layer can hold. */
 			static constexpr size_t MaxTerms{8};
+
+			/** @brief The most different noises one material can hold: each one is computed for every pixel. */
+			static constexpr size_t MaxFields{8};
+
+			/** @brief The most octaves of a noise, and the count when the file does not give "Octaves". */
+			static constexpr uint32_t MaxOctaves{4};
+			static constexpr uint8_t DefaultOctaves{3};
+
+			/** @brief The share of the view's height under which a tile gives way to its far scale, without "FarTileSize". */
+			static constexpr float DefaultFarTileSize{0.08F};
+
+			/** @brief The field index of a term which reads no noise. */
+			static constexpr uint8_t NoField{255};
 
 			/** @brief The side of a slice when the file does not give "SliceSize" (owner, 2026-12-28). */
 			static constexpr uint32_t DefaultSliceSize{1024};
@@ -159,7 +194,22 @@ namespace EmEn::Graphics::Material
 				/** @brief The angle between the normal of the geometry and the vertical, in degrees: 0 on flat ground. */
 				Slope,
 				/** @brief The world height (+Y), in metres. */
-				Altitude
+				Altitude,
+				/** @brief A noise of the material, from 0 to 1. */
+				Noise
+			};
+
+			/** @brief A noise: a field of values from 0 to 1 over the world's X and Z. */
+			struct Field final
+			{
+				/** @brief The size of its largest features, in metres. */
+				float scale{1.0F};
+				uint16_t seed{0};
+				uint8_t octaves{DefaultOctaves};
+
+				/** @brief Two noises of the same numbers, as the file wrote them, are one field. */
+				[[nodiscard]]
+				bool operator== (const Field & other) const noexcept = default;
 			};
 
 			/**
@@ -172,7 +222,11 @@ namespace EmEn::Graphics::Material
 				float maximum{0.0F};
 				float featherMinimum{0.0F};
 				float featherMaximum{0.0F};
+				/** @brief How far the noise moves what a Slope or Altitude term measures, in its unit. */
+				float amplitude{0.0F};
 				TermType type{TermType::Slope};
+				/** @brief The noise the term reads (Noise), or is moved by (the others); NoField for none. */
+				uint8_t field{NoField};
 			};
 
 			/**
@@ -398,6 +452,8 @@ namespace EmEn::Graphics::Material
 				ChannelSource height;
 				Base::Math::Vector< 2, float > scale{1.0F, 1.0F};
 				float normalScale{1.0F};
+				/* The far scale over the near one; 0 for a layer of one scale. */
+				float farRatio{0.0F};
 				uint8_t albedoRed{255};
 				uint8_t albedoGreen{255};
 				uint8_t albedoBlue{255};
@@ -429,7 +485,33 @@ namespace EmEn::Graphics::Material
 			 * @return bool False, traced, when a term is refused.
 			 */
 			[[nodiscard]]
-			bool parseRule (size_t index, const Json::Value & node, Layer & layer) const noexcept;
+			bool parseRule (size_t index, const Json::Value & node, Layer & layer) noexcept;
+
+			/**
+			 * @brief Reads one term of a rule.
+			 * @param node The JSON value of the term.
+			 * @param term The term which receives it.
+			 * @return const char * nullptr, or why the term is refused.
+			 */
+			[[nodiscard]]
+			const char * readTerm (const Json::Value & node, Term & term) noexcept;
+
+			/**
+			 * @brief Reads the three numbers of a noise and finds its field, added when the material has not got it.
+			 * @param node The JSON value which holds "Scale", "Octaves" and "Seed".
+			 * @param index Where the index of the field goes.
+			 * @return const char * nullptr, or why the noise is refused.
+			 */
+			[[nodiscard]]
+			const char * readField (const Json::Value & node, uint8_t & index) noexcept;
+
+			/**
+			 * @brief Reads what the file says of the whole stack beside its layers: the far tile size, the variation.
+			 * @param data The JSON object of the material.
+			 * @return const char * nullptr, or why the definition is refused.
+			 */
+			[[nodiscard]]
+			const char * readStackOptions (const Json::Value & data) noexcept;
 
 			/**
 			 * @brief Takes from the definition of a standard material what a layer reads, and asks for its images.
@@ -494,7 +576,7 @@ namespace EmEn::Graphics::Material
 					.classId = ClassId,
 					.kind = "layered material",
 					.name = this->name(),
-					.requirements = Requirements,
+					.requirements = m_requirements,
 					.blended = false,
 					.drawnAsError = false
 				};
@@ -530,8 +612,8 @@ namespace EmEn::Graphics::Material
 				return m_values.data();
 			}
 
-			/** @brief What surface() reads of the geometry: the same for every layered material. */
-			static constexpr uint16_t Requirements{
+			/** @brief What surface() reads of the geometry whatever the layers; a far scale adds the size of the view. */
+			static constexpr uint16_t BaseRequirements{
 				static_cast< uint16_t >(SurfaceProgram::Requirement::UV) |
 				static_cast< uint16_t >(SurfaceProgram::Requirement::TangentSpace) |
 				static_cast< uint16_t >(SurfaceProgram::Requirement::WorldPosition) |
@@ -540,10 +622,14 @@ namespace EmEn::Graphics::Material
 
 			/* The layers; read by the creation, constant after the load. */
 			std::vector< Layer > m_layers;
-			/* The block: 4 floats a word. Word 0 is (blend depth, count of layers, 0, 0); then, per layer, one word
-			 * (repeat X, repeat Y, normal scale, 0) followed by one word per term (min, max, feather min, feather max). */
+			/* The noises of the rules and of the variation, each one once; constant after the load. */
+			Base::StaticVector< Field, MaxFields > m_fields;
+			/* The block: 4 floats a word. Word 0 is (blend depth, count of layers, far tile size, twice it); one word
+			 * per noise (1 / scale, octaves, seed, 0); one for the variation when there is one (amplitude, 0, 0, 0);
+			 * then, per layer, one word (repeat X, repeat Y, normal scale, far ratio) followed, per term, by one word
+			 * (min, max, feather min, feather max) and, for a term moved by a noise, one more (amplitude, 0, 0, 0). */
 			std::vector< float > m_values EMEN_GUARDED_BY(propertiesAccess());
-			/* The text of surface() and of its two helpers: generated at the load, constant afterwards. */
+			/* The text of surface() and of its helpers: generated at the load, constant afterwards. */
 			std::string m_surfaceGLSL;
 			std::shared_ptr< TextureResource::Texture2DArray > m_albedoArray;
 			std::shared_ptr< TextureResource::Texture2DArray > m_normalArray;
@@ -552,6 +638,10 @@ namespace EmEn::Graphics::Material
 			uint32_t m_wordCount{0};
 			uint32_t m_sliceSize{DefaultSliceSize};
 			float m_blendDepth{DefaultBlendDepth};
+			float m_farTileSize{DefaultFarTileSize};
+			float m_variationAmplitude{0.0F};
+			uint16_t m_requirements{BaseRequirements};
+			uint8_t m_variationField{NoField};
 	};
 }
 

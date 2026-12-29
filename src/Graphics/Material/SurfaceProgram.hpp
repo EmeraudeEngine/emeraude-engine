@@ -104,7 +104,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		VertexColor = 1U << 5U,
 		ViewDirection = 1U << 6U,
 		Time = 1U << 7U,
-		PerceptualQualityFactor = 1U << 8U
+		PerceptualQualityFactor = 1U << 8U,
+		ViewSize = 1U << 9U
 	};
 
 	/**

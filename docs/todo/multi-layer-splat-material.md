@@ -311,18 +311,43 @@ shore, grass, earth on the slopes, rock on the cliffs and the summits). Stated t
 - a scene definition names one as a ground material of `"Type": "Layered"` (written, not run);
 - the terrain demo's rock lies in two places, so it is written as two layers (one slice duplicated).
 
+Published on 2026-12-29 (engine `develop@1b126fa3`, the testbed and its data the same day); verified on macOS (run
+`2026-12-29-apple-m6-layered-material-validation`: builds, gate, 0 validation error, block-compressed arrays) and
+on Windows, on an NVIDIA and an Intel device (run `2026-12-29-multi-layered-material-validation-on-windows`).
+
+**The noise and the far scale** (owner, 2026-12-29: "Go pour le terme bruit"; "Les deux" for what the noise does in
+a rule, "Deux échelles + variation large" against the repetition), written and proven on Linux the same day
+(graphics doc 63 § The noise, § The far scale and the variation; run
+`2026-12-29-rtx-3070-ti-layered-material-noise-and-far-scale`):
+
+- a `Slope` or `Altitude` term takes a `"Noise": { "Amplitude", "Scale", "Octaves", "Seed" }` which moves what it
+  measures; a term of `"Type": "Noise"` is a band over the field itself; `"Variation"` tints the whole stack;
+- a layer takes a `"FarRepeat"`, drawn where its tiles are under `"FarTileSize"` of the height of the view;
+- `Material::SurfaceProgram` gives the size of the view to a surface function (`ViewSize`, open to the materials
+  written in GLSL too: graphics doc 46).
+
+Stated to the owner, not asked: the noise is a value noise over an integer hash (computable in C++ bit for bit),
+read on the world's X and Z, band-limited by the pixel's footprint; two noises of the same three numbers are one
+field, 8 fields at most per material; the far scale is chosen in the picture (the narrow side of the pixel against
+the height of the view), not by the distance to the camera; the variation is one for the stack; the terrain demo's
+file now has the earth as its ground and the sand as a layer (with the sand as the ground it showed inland wherever
+two layers fade into each other).
+
 **Left in this item, in the order proposed** (each one a lot with its own proof; the owner ranks them):
 
 1. the C++ twin of the rule (which layer lies at a point: vegetation, physics, sounds), with its measured agreement
-   with the shader (the former lot 5, passed over to reach the picture);
-2. a noise term and a distance blend: the borders follow smooth level lines and the repetition shows from afar;
-3. the masks owned by the terrain (binding 3 of the heightfield set): painted zones, drainage, forest floor;
-4. triplanar per layer (the cliffs stretch the UV of the surface);
-5. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
-6. the wetness modifier after the blend (the wet sand at the shore);
-7. the relief chain (parallax, displacement) from the blended height;
-8. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
-   the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost).
+   with the shader (the former lot 5, passed over to reach the picture); it now includes the noise, whose hash was
+   written to be recomputed;
+2. the masks owned by the terrain (binding 3 of the heightfield set): painted zones, drainage, forest floor;
+3. triplanar per layer (the cliffs stretch the UV of the surface; the noise stretches down them too);
+4. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
+5. the wetness modifier after the blend (the wet sand at the shore);
+6. the relief chain (parallax, displacement) from the blended height;
+7. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
+   the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost);
+8. smaller ones met on the way: a slice index per layer (a material written twice has its slices twice on the GPU,
+   and is compressed twice on a cold cache); the owner of the three arrays in `getTextureMemory()`; a third scale
+   or a stochastic tiling if the far tile's own repetition shows; a variation per layer.
 
 ### Read in the code (2026-12-28)
 

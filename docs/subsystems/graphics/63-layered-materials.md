@@ -1,13 +1,17 @@
 # Layered materials: `Material::LayeredResource`, a stack of standard materials placed by a rule
 
 > Written 2026-12-29 (lot 4 of the item `multi-layer-splat-material`; the owner's decisions are quoted there). Runs:
-> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-first-picture.md`.
+> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-first-picture.md`,
+> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-noise-and-far-scale.md` (the noise and the far scale, added
+> the same day), `docs/rundb/2026-12-29-apple-m6-layered-material-validation.md`,
+> `docs/rundb/2026-12-29-multi-layered-material-validation-on-windows.md`.
 
 ## What it is
 
 One material which draws up to sixteen standard materials of the store on one surface. Each pixel computes, for
-every layer above the first, how much of it covers what lies under, from a RULE (bands of slope and of altitude) and
-from the HEIGHTS of the two surfaces (the higher one wins at a border). It is written for large surfaces: a terrain.
+every layer above the first, how much of it covers what lies under, from a RULE (bands of slope, of altitude and of
+noise) and from the HEIGHTS of the two surfaces (the higher one wins at a border). It is written for large surfaces:
+a terrain.
 
 `Material::LayeredResource` (`src/Graphics/Material/LayeredResource.{hpp,cpp}`) is a third class on
 `Material::AbstractSurface`, beside `StandardResource` and `ShaderResource` (graphics doc 61): it fills the same
@@ -29,12 +33,16 @@ from the HEIGHTS of the two surfaces (the higher one wins at a border). It is wr
 {
 	"SliceSize": 1024,
 	"BlendDepth": 0.2,
+	"FarTileSize": 0.08,
+	"Variation": { "Amplitude": 0.18, "Scale": 220, "Octaves": 3, "Seed": 3 },
 	"Layers": [
-		{ "Material": "Grounds/Sand002", "Repeat": 1.0 },
-		{ "Material": "Grounds/Grass001", "Repeat": 1.0,
+		{ "Material": "Grounds/Mud001", "Repeat": 1.0, "FarRepeat": 0.17 },
+		{ "Material": "Grounds/Grass001", "Repeat": 1.0, "FarRepeat": 0.17,
 			"Rule": [
-				{ "Type": "Slope", "Min": 0, "Max": 26, "FeatherMin": 0, "FeatherMax": 8 },
-				{ "Type": "Altitude", "Min": 204, "Max": 620, "FeatherMin": 3, "FeatherMax": 160 }
+				{ "Type": "Slope", "Min": 0, "Max": 26, "FeatherMin": 0, "FeatherMax": 8,
+					"Noise": { "Amplitude": 5, "Scale": 45, "Seed": 1 } },
+				{ "Type": "Altitude", "Min": 204, "Max": 620, "FeatherMin": 3, "FeatherMax": 160 },
+				{ "Type": "Noise", "Scale": 70, "Seed": 7, "Min": 0, "Max": 0.62, "FeatherMax": 0.08 }
 			] }
 	]
 }
@@ -48,15 +56,31 @@ from the HEIGHTS of the two surfaces (the higher one wins at a border). It is wr
 | `Material` (layer) | the name of a STANDARD material of the store | a file with neither `Source`, `Parent` nor `Layers` | mandatory |
 | `Repeat` (layer) | multiplies the texture coordinates of the surface for this layer (then by the UVW scale the layer's material gives its textures) | above 0, up to 4096 | 1 |
 | `Rule` (layer) | where the layer lies: the PRODUCT of its terms | an array of 0 to 8 terms (`MaxTerms`); none = everywhere | none |
-| `Type` (term) | what the band is measured on | `Slope` (degrees from the horizontal, world normal of the geometry) or `Altitude` (world Y, metres) | mandatory |
+| `Type` (term) | what the band is measured on | `Slope` (degrees from the horizontal, world normal of the geometry), `Altitude` (world Y, metres) or `Noise` (a noise of the material, 0 to 1) | mandatory |
 | `Min`, `Max` (term) | the band where the term is 1 | two numbers, `Min` ≤ `Max` | mandatory |
 | `FeatherMin`, `FeatherMax` (term) | the width over which the term falls to 0 below `Min` and above `Max` (smoothed) | 0 or more; 0 is a hard edge | 0 |
+| `Noise` (a `Slope` or `Altitude` term) | moves what the term measures by up to `Amplitude` either way, in the term's unit: the border leaves the level line | an object: `Amplitude` (0 or more), and the three numbers of a noise | none |
+| `Scale`, `Octaves`, `Seed` (a noise: in a `Noise` object, in a term of type `Noise`, in `Variation`) | the size of the largest features in metres; how many finer levels are added; which field it is | `Scale` above 0 (mandatory); `Octaves` 1 to 4; `Seed` 0 to 65535 | 3 octaves, seed 0 |
+| `Variation` | lightens and darkens the colour of the whole stack by up to `Amplitude`, following a noise | an object: `Amplitude` 0 to 1, and the three numbers of a noise | none |
+| `FarRepeat` (layer) | a second, larger scale for the layer, drawn where its tiles become small in the picture | above 0 and under the layer's `Repeat` | none: one scale |
+| `FarTileSize` | the size of a tile, as a share of the height of the view, under which the far scale is drawn alone; the two are mixed up to twice that size | 0.005 to 1 | 0.08 |
 
 - Layer 0 is the ground: drawn everywhere, a `Rule` on it is ignored with a warning. The layers above cover it in
   the order of the file: the last one written is on top.
 - Several terms of one type are allowed in a layer. A layer which must lie in two places (the rock of the cliffs AND
   of the summits) is written twice: a slice is then duplicated in the arrays (the texture cache holds it once on
   disk, the GPU twice).
+- **A noise** is a field of values from 0 to 1 (0.5 on average) read at the WORLD position, X and Z: it does not
+  follow the object, and it stretches down a vertical face. Two noises written with the same `Scale`, `Octaves` and
+  `Seed` are ONE field, computed once per pixel: give the same three numbers to terms whose borders must move
+  together (the grass ends where the earth begins), other ones to what must not. A material holds 8 different
+  fields at most (`MaxFields`): each one is computed for every pixel of the surface.
+- **A term of type `Noise`** makes patches; it does not move the outer contour of the other terms. A sum of octaves
+  seldom leaves the middle: the field is stretched by 2 around 0.5, and a band which starts at 0.62 still covers
+  about a quarter of the surface.
+- **The ground shows wherever nothing covers it**: between two layers which fade into each other (one ends over
+  160 m, the next begins over the same 160 m) each is half there and the ground shows through. Write as layer 0 what
+  may show there (the earth), and the special places (the sand of the shore) as layers above it.
 - Every refusal is a traced `[Error]` which names the material, the layer, the term and what was expected; the
   material then fails to load (a mesh which depends on it fails with it). Nothing is clamped silently.
 - The physical material (contacts, sounds) is the one of layer 0.
@@ -106,10 +130,12 @@ array of `vec4` (`emLayered[]`, std140), written once at the load:
 
 | Word | Content |
 |---|---|
-| 0 | `(BlendDepth, layer count, 0, 0)` |
-| then, per layer | `(scale.x, scale.y, normal scale, 0)` followed by one word per term `(Min, Max, FeatherMin, FeatherMax)` |
+| 0 | `(BlendDepth, layer count, FarTileSize, 2 × FarTileSize)` |
+| then, per noise | `(1 / Scale, Octaves, Seed, 0)` |
+| then, with a `Variation` | `(Amplitude, 0, 0, 0)` |
+| then, per layer | `(scale.x, scale.y, normal scale, far scale over the near one)` followed, per term, by `(Min, Max, FeatherMin, FeatherMax)` and, for a term moved by a noise, by `(Amplitude, 0, 0, 0)` |
 
-At most 1 + 16 × (1 + 8) = 145 words, 2320 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
+At most 2 + 8 + 16 × (1 + 2 × 8) = 282 words, 4512 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
 values live in the block, the STRUCTURE (how many layers, which terms) in the generated text: a number will change
 live without a compilation. `codegenIdentity()` is the hash of the generated text, which holds no name (a name of
 the store never enters a shader source); `getSharedUniformBufferIdentifier()` holds the word count.
@@ -128,7 +154,48 @@ The generated `surface()` (`LayeredResource::finalize()`):
   `s.normal` (tangent space, Z rebuilt), `s.ambientOcclusion`, `s.roughness`, `s.metalness`.
 
 The needs declared to `SurfaceProgram` are `UV`, `TangentSpace`, `WorldPosition` and `WorldNormal`: the geometry
-must give texture coordinates and a tangent space (a heightfield does).
+must give texture coordinates and a tangent space (a heightfield does). A material with a `FarRepeat` also asks
+for `ViewSize`.
+
+### The noise (owner, 2026-12-29: "Les deux", the moved band and the `Noise` term)
+
+Written only when the material holds a noise (`NoiseHelpers`):
+
+- `emHash(ivec2 cell, uint seed)`: pcg2d (M. Jarzynski, M. Olano, "Hash Functions for GPU Rendering", JCGT 9(3),
+  2020), integer arithmetic up to its last line, which keeps the 24 high bits: the same number can be computed in
+  C++, bit for bit (the twin of the rule will need it). The same family as the shore foam of the standard material
+  (`sfHash`), which has no seed.
+- `emValueNoise(p, seed)`: the four corners of the cell, smoothed.
+- `emField(position, metres, field)`: up to four octaves (2.03 times finer each, half the weight), normalized, then
+  stretched by 2 around 0.5 and clamped. `metres` is the ground one pixel covers (`dFdx` / `dFdy` of the world
+  position, taken once at the top): an octave whose cell falls under a pixel fades to 0.5 instead of sparkling, so
+  far away a moved band comes back to its level line and a `Noise` term to the value 0.5.
+- Every field of the material is computed ONCE at the top of `surface()` (`emField0`…), whatever the layers which
+  read it; a term reads `emBand(emAltitude + amplitude × (2 × emFieldN − 1), band)` or `emBand(emFieldN, band)`.
+- Unreal Engine 5: a noise node or a noise texture added to the height or to the layer weight in the landscape
+  material graph, by hand. Unity HDRP: nothing built in (a custom shader graph). The rule tools of large terrains
+  (Ghost Recon Wildlands, Horizon Zero Dawn: GDC 2017 talks) displace their slope and altitude tests the same way.
+
+### The far scale and the variation (owner, 2026-12-29: "Deux échelles + variation large")
+
+- `emRead(map, uv, dx, dy, slice, word, farShare)` reads a slice at the layer's scale, at its far scale, or at both
+  where `farShare` is strictly between 0 and 1: two reads instead of one in the transition only.
+- `emFarWeight(tilesPerView, blend)`: `tilesPerView` is how many tiles of the layer fit in the height of the view,
+  from the NARROW side of the pixel in the coordinates (`min(|dFdx(uv)|, |dFdy(uv)|)`: across the view, where the
+  repetition is counted; the long side of a grazing pixel would bring the far scale under the feet) and from
+  `i.viewSize.y`. The far scale is alone under `FarTileSize` of the view's height, the near one alone above twice
+  that.
+- It is measured in the picture, not in metres from the camera: a zoom and a larger screen move the transition as
+  they should (a tile keeps its share of the view). Unreal Engine 5's distance blend is wired on the distance to the
+  camera (a zoom shows the far scale too close); Unity's terrain replaces the layers by a baked low-resolution base
+  map beyond its base map distance. The same measure as the reach of the parallax relief on a terrain (`docs/subsystems/saphir/21-the-mesh-shading-surface.md`, `ReliefThresholds`).
+- The far scale of a 1024² slice at 6 times the near one is not magnified at the transition up to a view about
+  2000 pixels high (0.08 × height × 6 pixels for 1024 texels); above, the far tile is slightly soft there.
+- The variation multiplies the final albedo by `1 + Amplitude × (2 × field − 1)`, after the blend: one tint for the
+  whole stack. Unreal Engine 5: the "macro variation" of its landscape materials (a texture read at three scales).
+- **Not done**: a far scale does not remove the repetition, it moves it to a tile 6 times larger; a third scale, or
+  a stochastic tiling (Heitz and Neyret 2018; Mikkelsen, JCGT 2022: three reads per layer everywhere), would. A
+  variation per layer.
 
 ## Proof (Linux, RTX 3070 Ti, Release; the rundb file holds the numbers)
 
@@ -153,6 +220,16 @@ working tree on `develop@0cd0cfc6`.
 - **The slices did not change between two writings of the composition** (the first one with its own loops, the
   second through `Pixmap::copyChannel()` / `fillChannel()`): the second binary compressed no slice again on the
   cache the first had filled, which is keyed by the content of each slice.
+- **The noise, the far scale, the variation and `ViewSize`** (the same day, the working tree after `1b126fa3`;
+  run `2026-12-29-rtx-3070-ti-layered-material-noise-and-far-scale`): 13 of 13 malformed files refused with their
+  reason (a `FarRepeat` not under its `Repeat`, a `FarTileSize` of 2, a `Variation` of amplitude 3 or which is a
+  number, a `Noise` inside a `Noise` term, a noise without `Scale` or with a `Scale` of 0, 5 octaves, a seed of
+  70000, a negative amplitude, a `Noise` which is a number, a ninth field, an unknown `Type`); the fullest stack
+  (16 layers, 8 terms each, 8 fields, a variation, two scales) loads and draws on a crate; a material written in
+  GLSL which asks for `ViewSize` reads 1280 × 720 in the picture and casts its cutout shadow; the terrain with the
+  demo's new file: 0 `VUID-`, 0 `[Error]`, five poses looked at (the borders leave the level lines, earth patches
+  in the grass, no repetition visible at 600 m, the ground at 2 m unchanged); the default ground unchanged
+  (0.06 to 0.15 / 255 against the previous binary).
 - Not run: a scene definition with a `Layered` ground; a layer whose images are larger or smaller than the slice
   beyond 2048² → 1024² and 512² → 1024² (the store's sizes for the four materials used); a layer with a colour and
   no albedo texture; macOS, Windows, AMD.
@@ -170,29 +247,59 @@ two chat applications (GPU at 1 to 16 % before the runs, no build, no other inst
 | 200 m up, looking over 1 km of relief | 164.9 | 154.7 (−6.2 %) | 0.94 ms | 1.40 ms (+0.46) |
 | 20 m up, looking straight down (one layer on the screen) | 170.7 | 171.9 (inside the spread) | 0.46 ms | 0.49 ms (+0.03) |
 
+**With the noise, the far scale and the variation** (the demo's file since 2026-12-29: five layers, a far scale on
+each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation: five fields), same protocol, run
+`2026-12-29-rtx-3070-ti-layered-material-noise-and-far-scale`:
+
+| Pose | Frames per second, one material | Layered | Scene pass on the GPU, one material | Layered |
+|---|---|---|---|---|
+| 40 m up, looking along the relief | 176.3 | 163.9 (−7.0 %) | 0.67 ms | 1.01 ms (+0.35) |
+| 200 m up, looking over 1 km of relief | 168.1 | 144.8 (−13.9 %) | 0.92 ms | 1.82 ms (+0.90) |
+| 20 m up, looking straight down (one layer on the screen) | 174.6 | 168.2 (−3.7 %) | 0.45 ms | 0.61 ms (+0.16) |
+
+- **About twice the cost of the first form.** The straight-down pose isolates the noise: about +0.13 ms for five
+  fields of three octaves over a whole 1280 × 720 picture (each field is computed for every pixel of the surface,
+  whatever the layers which read it). The rest is not attributed: the file changed with the code, and a border
+  moved by a noise or a patch is a band of pixels which read two layers.
+- **Two reductions were measured and not kept** (under the 5 % of the plan Ave Performus; same pictures): not
+  computing an octave of noise which fell under a pixel (nothing: inside the spread); computing every mask first and
+  reading nothing under the highest layer whose mask is 1 (−3 % of the scene pass in the three poses, outside the
+  spread). So the fetches of hidden layers are not where the cost is on that device. To be tried again on a device
+  whose memory is slower (the 16 GB unified one) before being forgotten.
+- A file decides its own cost: fewer fields (terms which share one), fewer octaves, no `FarRepeat` on a layer
+  which never shows far away.
+
 - The cost is per pixel, and paid where several layers meet: a pixel inside one layer reads that layer and the
   ground; a pixel on a border reads both. Where a mask is 0 the layer costs its mask only.
-- **It was measured at 1280 × 720 only.** The scene pass scales with the pixels drawn: the +0.46 ms of the widest
-  view is to be expected about four times larger at 2560 × 1440. A measure at the owner's screen size is owed.
+- **It was measured at 1280 × 720 only.** The scene pass scales with the pixels drawn: the +0.90 ms of the widest
+  view is to be expected about four times larger at 2560 × 1440, which is not a cost a ground may have on that
+  device. A measure at the owner's screen size is owed, and with it the search of where the time goes (the
+  arithmetic of the masks and of the noise, the anisotropic reads, the overdraw of a relief drawn without a depth
+  pre-pass). Unreal Engine 5 answers this cost with a runtime virtual texture (the blend cached in texels, read
+  once per pixel); nothing of that kind exists here: **below it**.
 - Video memory: three arrays of five 1024² layers are 20.0 MiB (6.68 MiB each, 11 levels); the demo's texture total
   goes from 226.2 to 242.9 MiB (+16.7: the three 1024² textures of its former ground leave). Main memory: the
   slices stay resident, 60 MiB for those five layers (Known gaps).
-- Loading: the first launch compresses each slice once (twelve 1024² slices for four materials: the texture cache
-  holds them by content, so a slice shared by two stacks, or written twice in one, is compressed once).
+- Loading: the first launch compresses each slice (twelve 1024² slices for four materials); the texture cache
+  holds them by content, so a slice shared by two stacks is compressed once. ⚠️ A slice written TWICE in one stack
+  can be compressed twice on a cold cache: the slices of an array are encoded in parallel and both miss the cache
+  (14 compressions for 11 files on the macOS run and on the Windows run, `2026-12-29-apple-m6-layered-material-validation`,
+  `2026-12-29-multi-layered-material-validation-on-windows`; read in the code, not proven). The cache holds one file and the next launch compresses nothing.
 
 ## Unreal Engine 5 and Unity
 
 | | Unreal Engine 5 | Unity | Ours (2026-12-29) |
 |---|---|---|---|
 | Layers in one pass | landscape layers, bounded by the samplers of a component (shared samplers, or a runtime virtual texture which caches the blend) | URP: 4 per pass, more passes beyond; HDRP: 8 | 16, three samplers whatever the count |
-| Placement | painted weights; slope / altitude written in the material graph | painted splat maps; a rule needs a custom shader or a tool | a rule in the file (slope, altitude); **no painted weight yet: below both** |
+| Placement | painted weights; slope / altitude / noise written in the material graph | painted splat maps; a rule needs a custom shader or a tool | a rule in the file (slope, altitude, noise); **no painted weight yet: below both** |
+| Repetition | distance blend and macro variation by graph nodes | a baked base map far away; a stochastic sampling node in Shader Graph | a far scale per layer chosen in the picture, a variation for the stack: equal to UE5's recipe, without its nodes |
 | Border | height blend (`LB_HeightBlend`) | HDRP height-based blend | height blend, `BlendDepth` |
 | Projection | triplanar by graph nodes | HDRP triplanar per layer | the UV of the surface only: **steep faces stretch, below both** |
 | Rays (reflections, global illumination) | the full material | the full material (HDRP) | a grey dielectric: **below both** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 
 What closes the gaps is in the item `multi-layer-splat-material`: masks (the terrain's binding 3), triplanar per
-layer, a noise term to break the contours and the repetition, the relief chain, the rays, the wetness modifier.
+layer, the relief chain, the rays, the wetness modifier.
 
 ## Known gaps
 
@@ -202,11 +309,20 @@ layer, a noise term to break the contours and the repetition, the relief chain, 
   three arrays.
 - **No live tuning**: the numbers are in the block for it, the console command is not written (to be proposed).
 - **No reload of the file**: the arrays are found by name once created; a changed file needs a new launch.
-- **The repetition shows at a distance** and the borders follow smooth level lines: no noise term, no distance
-  blend yet.
+- **The noise is read on the world's X and Z**: it stretches down a vertical face, and it does not move with an
+  object (written for a terrain).
+- **A material written twice in a stack has its slices twice on the GPU** (the rock of the cliffs and of the
+  summits): the layers have no slice index of their own.
+- **`getTextureMemory()` lists no owner for the three arrays**: its material part walks the standard materials only
+  (found by the macOS run). The arrays are in its textures and in its total.
 - **The C++ twin of the rule** (where a layer lies, asked by the placement of vegetation or by the physics) is not
   written.
-- Not run: macOS, Windows, AMD; a device without block compression; the forward lane without bindless textures.
+- **Verified on macOS (Apple M6, MoltenVK) and on Windows (NVIDIA and Intel)** for the first form of the class
+  (`1b126fa3`: builds, gate, the terrain drawn, 0 validation error, block-compressed arrays); the noise and the far
+  scale are not verified there yet. An array of five 1024² layers is 6.68 MiB on the NVIDIA devices, 6.72 MiB on
+  the Apple one, 7.75 MiB on the Intel one: not explained.
+- Not run: AMD; a device without block compression; the forward lane without bindless textures; a cutout written
+  in GLSL on the Intel device since `SurfaceProgram`.
 
 ## Traps
 

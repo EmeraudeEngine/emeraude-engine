@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -81,7 +82,7 @@ namespace EmEn::Graphics::Material
 		constexpr uint8_t NeutralHeight{128};
 
 		/* The block must hold every layer with a full rule, and fit one frame's region of a shared buffer. */
-		constexpr size_t MaxWords{1 + (LayeredResource::MaxLayers * (1 + LayeredResource::MaxTerms))};
+		constexpr size_t MaxWords{2 + LayeredResource::MaxFields + (LayeredResource::MaxLayers * (1 + (2 * LayeredResource::MaxTerms)))};
 		static_assert(MaxWords * 4 * sizeof(float) <= 16384, "The block of a layered material must stay far below a frame's region of a shared uniform buffer.");
 
 		/* What the generated surface() calls. Written once, whatever the layers. */
@@ -100,7 +101,85 @@ namespace EmEn::Graphics::Material
 			"\t" "float relative = clamp(0.5 + 0.5 * (height - below), 0.0, 1.0);" "\n"
 			"\t" "return clamp((relative - (1.0 - mask) * (1.0 + depth) + depth) / depth, 0.0, 1.0);" "\n"
 			"}" "\n\n"
+			"/* Reads one slice at the scale of a layer, and at its far scale for the share 'farShare' asks." "\n"
+			" * word: (repeat X, repeat Y, -, far scale over the near one). */" "\n"
+			"vec4 emRead (sampler2DArray map, vec2 uv, vec2 dx, vec2 dy, float slice, vec4 word, float farShare)" "\n"
+			"{" "\n"
+			"\t" "vec4 texel = vec4(0.0);" "\n\n"
+			"\t" "if ( farShare < 1.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "texel = textureGrad(map, vec3(uv * word.xy, slice), dx * word.xy, dy * word.xy) * (1.0 - farShare);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( farShare > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "const vec2 wide = word.xy * word.w;" "\n\n"
+			"\t\t" "texel += textureGrad(map, vec3(uv * wide, slice), dx * wide, dy * wide) * farShare;" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return texel;" "\n"
+			"}" "\n\n"
+			"/* How much of its far scale a layer shows: 1 where one of its tiles is narrower than blend.x of the" "\n"
+			" * height of the view, 0 where it is wider than blend.y. */" "\n"
+			"float emFarWeight (float tilesPerView, vec2 blend)" "\n"
+			"{" "\n"
+			"\t" "return 1.0 - smoothstep(blend.x, blend.y, 1.0 / max(tilesPerView, 1.0e-6));" "\n"
+			"}" "\n\n"
 		};
+
+		/* What the generated surface() calls when the material holds a noise. Integer arithmetic up to the last line of
+		 * the hash, so that the same field can be computed outside of a shader. */
+		constexpr std::string_view NoiseHelpers{
+			"/* A number from 0 to 1 for a cell of the grid (pcg2d: M. Jarzynski, M. Olano, \"Hash Functions for GPU" "\n"
+			" * Rendering\", Journal of Computer Graphics Techniques 9(3), 2020). */" "\n"
+			"float emHash (ivec2 cell, uint seed)" "\n"
+			"{" "\n"
+			"\t" "uvec2 v = (uvec2(cell) + seed * uvec2(0x9E3779B1u, 0x85EBCA6Bu)) * 1664525u + 1013904223u;" "\n\n"
+			"\t" "v.x += v.y * 1664525u;" "\n"
+			"\t" "v.y += v.x * 1664525u;" "\n"
+			"\t" "v ^= v >> 16u;" "\n"
+			"\t" "v.x += v.y * 1664525u;" "\n"
+			"\t" "v.y += v.x * 1664525u;" "\n"
+			"\t" "v ^= v >> 16u;" "\n\n"
+			"\t" "return float(v.x >> 8u) * (1.0 / 16777216.0);" "\n"
+			"}" "\n\n"
+			"float emValueNoise (vec2 p, uint seed)" "\n"
+			"{" "\n"
+			"\t" "const vec2 base = floor(p);" "\n"
+			"\t" "const vec2 f = p - base;" "\n"
+			"\t" "const vec2 u = f * f * (3.0 - 2.0 * f);" "\n"
+			"\t" "const ivec2 cell = ivec2(base);" "\n\n"
+			"\t" "return mix(" "\n"
+			"\t\t" "mix(emHash(cell, seed), emHash(cell + ivec2(1, 0), seed), u.x)," "\n"
+			"\t\t" "mix(emHash(cell + ivec2(0, 1), seed), emHash(cell + ivec2(1, 1), seed), u.x)," "\n"
+			"\t\t" "u.y);" "\n"
+			"}" "\n\n"
+			"/* A field from 0 to 1, 0.5 on average. field: (1 / scale in metres, octaves, seed, -); 'metres' is the" "\n"
+			" * ground a pixel covers: an octave whose cell falls under a pixel fades to its mean instead of sparkling." "\n"
+			" * The sum is stretched by 2 around its mean: a sum of octaves seldom leaves the middle half. */" "\n"
+			"float emField (vec2 position, float metres, vec4 field)" "\n"
+			"{" "\n"
+			"\t" "const uint seed = uint(field.z);" "\n"
+			"\t" "const int octaves = int(field.y);" "\n"
+			"\t" "vec2 p = position * field.x;" "\n"
+			"\t" "float cells = metres * field.x;" "\n"
+			"\t" "float sum = 0.0;" "\n"
+			"\t" "float amplitude = 0.5;" "\n"
+			"\t" "float weights = 0.0;" "\n\n"
+			"\t" "for ( int octave = 0; octave < 4; ++octave )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "if ( octave >= octaves )" "\n"
+			"\t\t" "{" "\n"
+			"\t\t\t" "break;" "\n"
+			"\t\t" "}" "\n\n"
+			"\t\t" "sum += amplitude * mix(emValueNoise(p, seed), 0.5, smoothstep(0.5, 1.0, cells));" "\n"
+			"\t\t" "weights += amplitude;" "\n"
+			"\t\t" "p = p * 2.03 + vec2(17.1, 5.7);" "\n"
+			"\t\t" "cells *= 2.03;" "\n"
+			"\t\t" "amplitude *= 0.5;" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return clamp(0.5 + (sum / max(weights, 1.0e-6) - 0.5) * 2.0, 0.0, 1.0);" "\n"
+			"}" "\n\n"
+		};
+		static_assert(LayeredResource::MaxOctaves == 4, "The loop of emField() is written for four octaves.");
 
 		/** @brief Returns a value from 0 to 1 as a byte, rounded. A value which is not a number gives 0. */
 		[[nodiscard]]
@@ -324,36 +403,84 @@ namespace EmEn::Graphics::Material
 				uint32_t m_side;
 		};
 
-		/** @brief Returns the GLSL which reads the ground, layer 0. */
-		[[nodiscard]]
-		std::string
-		groundGLSL (const std::string & word) noexcept
+		/** @brief The values of the block while they are written, 4 floats a word. */
+		class WordWriter final
 		{
-			return
-				"\t" "/* Layer 0, the ground. */" "\n"
-				"\t" "vec2 emScale = " + word + ".xy;" "\n"
-				"\t" "vec3 emUV = vec3(i.uv * emScale, 0.0);" "\n"
-				"\t" "vec4 emAlbedo = textureGrad(emLayeredAlbedo, emUV, emDX * emScale, emDY * emScale);" "\n"
-				"\t" "vec4 emData = textureGrad(emLayeredData, emUV, emDX * emScale, emDY * emScale);" "\n"
-				"\t" "vec2 emNormal = (textureGrad(emLayeredNormal, emUV, emDX * emScale, emDY * emScale).rg * 2.0 - 1.0) * " + word + ".z;" "\n";
-		}
+			public:
 
-		/** @brief What the GLSL of a covering layer is written from. */
-		struct CoverText final
+				/** @brief Adds a word and returns how the GLSL names it. */
+				std::string
+				push (const std::array< float, 4 > & word) noexcept
+				{
+					const auto index = m_values.size() / 4;
+
+					m_values.insert(m_values.end(), word.cbegin(), word.cend());
+
+					return "emLayered[" + std::to_string(index) + "]";
+				}
+
+				[[nodiscard]]
+				std::vector< float > &
+				values () noexcept
+				{
+					return m_values;
+				}
+
+			private:
+
+				std::vector< float > m_values;
+		};
+
+		/** @brief What the GLSL of a layer is written from. */
+		struct LayerText final
 		{
 			/* The word of the block which holds the layer's scales. */
 			std::string word;
 			/* The expression of the layer's mask. */
 			std::string mask;
 			size_t index{0};
+			/* The layer has a far scale. */
+			bool twoScales{false};
 		};
+
+		/** @brief Returns the expression of the share of its far scale a layer shows, the layer's word being 'word'. */
+		[[nodiscard]]
+		std::string
+		farShareGLSL (const LayerText & text, const char * word) noexcept
+		{
+			if ( !text.twoScales )
+			{
+				return "0.0";
+			}
+
+			const std::string name{word};
+
+			return "emFarWeight(emLateral * max(" + name + ".x, " + name + ".y) * emViewHeight, emLayered[0].zw)";
+		}
+
+		/** @brief Returns the GLSL which reads the ground, layer 0. */
+		[[nodiscard]]
+		std::string
+		groundGLSL (const LayerText & text) noexcept
+		{
+			return
+				"\t" "/* Layer 0, the ground. */" "\n"
+				"\t" "const vec4 emGround = " + text.word + ";" "\n"
+				"\t" "const float emGroundFar = " + farShareGLSL(text, "emGround") + ";" "\n"
+				"\t" "vec4 emAlbedo = emRead(emLayeredAlbedo, i.uv, emDX, emDY, 0.0, emGround, emGroundFar);" "\n"
+				"\t" "vec4 emData = emRead(emLayeredData, i.uv, emDX, emDY, 0.0, emGround, emGroundFar);" "\n"
+				"\t" "vec2 emNormal = (emRead(emLayeredNormal, i.uv, emDX, emDY, 0.0, emGround, emGroundFar).rg * 2.0 - 1.0) * emGround.z;" "\n";
+		}
 
 		/** @brief Returns the GLSL which lays one layer over what lies under it. */
 		[[nodiscard]]
 		std::string
-		coverGLSL (const CoverText & text) noexcept
+		coverGLSL (const LayerText & text) noexcept
 		{
 			const auto rank = std::to_string(text.index);
+			const auto read = [&rank] (const char * map) {
+				return std::string{"emRead("} + map + ", i.uv, emDX, emDY, " + rank + ".0, emWord, emWordFar)";
+			};
 
 			return
 				"\n"
@@ -362,18 +489,48 @@ namespace EmEn::Graphics::Material
 				"\t\t" "const float emMask = " + text.mask + ";" "\n\n"
 				"\t\t" "if ( emMask > 0.0 )" "\n"
 				"\t\t" "{" "\n"
-				"\t\t\t" "emScale = " + text.word + ".xy;" "\n"
-				"\t\t\t" "emUV = vec3(i.uv * emScale, " + rank + ".0);" "\n"
-				"\t\t\t" "const vec4 emLayerData = textureGrad(emLayeredData, emUV, emDX * emScale, emDY * emScale);" "\n"
+				"\t\t\t" "const vec4 emWord = " + text.word + ";" "\n"
+				"\t\t\t" "const float emWordFar = " + farShareGLSL(text, "emWord") + ";" "\n"
+				"\t\t\t" "const vec4 emLayerData = " + read("emLayeredData") + ";" "\n"
 				"\t\t\t" "const float emShare = emCover(emMask, emLayerData.a, emData.a, emDepth);" "\n\n"
 				"\t\t\t" "if ( emShare > 0.0 )" "\n"
 				"\t\t\t" "{" "\n"
-				"\t\t\t\t" "emAlbedo = mix(emAlbedo, textureGrad(emLayeredAlbedo, emUV, emDX * emScale, emDY * emScale), emShare);" "\n"
-				"\t\t\t\t" "emNormal = mix(emNormal, (textureGrad(emLayeredNormal, emUV, emDX * emScale, emDY * emScale).rg * 2.0 - 1.0) * " + text.word + ".z, emShare);" "\n"
+				"\t\t\t\t" "emAlbedo = mix(emAlbedo, " + read("emLayeredAlbedo") + ", emShare);" "\n"
+				"\t\t\t\t" "emNormal = mix(emNormal, (" + read("emLayeredNormal") + ".rg * 2.0 - 1.0) * emWord.z, emShare);" "\n"
 				"\t\t\t\t" "emData = mix(emData, emLayerData, emShare);" "\n"
 				"\t\t\t" "}" "\n"
 				"\t\t" "}" "\n"
 				"\t" "}" "\n";
+		}
+
+		/** @brief Returns how the GLSL names the value of a noise of the material. */
+		[[nodiscard]]
+		std::string
+		fieldName (size_t index) noexcept
+		{
+			return "emField" + std::to_string(index);
+		}
+
+		/** @brief Returns the expression of one term of a rule, its values added to the block. */
+		[[nodiscard]]
+		std::string
+		termGLSL (const LayeredResource::Term & term, WordWriter & words) noexcept
+		{
+			const auto band = words.push({term.minimum, term.maximum, term.featherMinimum, term.featherMaximum});
+
+			if ( term.type == LayeredResource::TermType::Noise )
+			{
+				return "emBand(" + fieldName(term.field) + ", " + band + ")";
+			}
+
+			std::string measure{term.type == LayeredResource::TermType::Slope ? "emSlope" : "emAltitude"};
+
+			if ( term.field != LayeredResource::NoField )
+			{
+				measure += " + " + words.push({term.amplitude, 0.0F, 0.0F, 0.0F}) + ".x * (2.0 * " + fieldName(term.field) + " - 1.0)";
+			}
+
+			return "emBand(" + measure + ", " + band + ")";
 		}
 	}
 
@@ -743,6 +900,15 @@ namespace EmEn::Graphics::Material
 			m_blendDepth = *blendDepth;
 		}
 
+		m_fields.clear();
+		m_variationField = NoField;
+		m_variationAmplitude = 0.0F;
+
+		if ( const auto * reason = this->readStackOptions(data); reason != nullptr )
+		{
+			return refuse(reason);
+		}
+
 		if ( !data.isMember(JKLayers) || !data[JKLayers].isArray() || data[JKLayers].empty() )
 		{
 			return refuse("its 'Layers' is an array of one layer at least");
@@ -834,6 +1000,20 @@ namespace EmEn::Graphics::Material
 			layer.scale = {*repeat, *repeat};
 		}
 
+		if ( node.isMember(JKFarRepeat) )
+		{
+			/* NOTE: Read before the scale of the material's own textures is folded in: the ratio does not depend on it. */
+			const auto farRepeat = FastJSON::getValue< float >(node, JKFarRepeat);
+			const auto repeat = layer.scale.x();
+
+			if ( !farRepeat.has_value() || *farRepeat <= 0.0F || *farRepeat >= repeat )
+			{
+				return refuse("its 'FarRepeat' is a number above 0 and under its 'Repeat'");
+			}
+
+			layer.farRatio = *farRepeat / repeat;
+		}
+
 		if ( !this->takeDefinition(index, definition, layer) )
 		{
 			return false;
@@ -860,15 +1040,196 @@ namespace EmEn::Graphics::Material
 		return this->parseRule(index, node[JKRule], layer);
 	}
 
-	bool
-	LayeredResource::parseRule (size_t index, const Json::Value & node, Layer & layer) const noexcept
+	const char *
+	LayeredResource::readStackOptions (const Json::Value & data) noexcept
 	{
-		const auto refuse = [this, index] (Json::ArrayIndex term, const char * reason) {
-			TraceError{ClassId} << "Term " << term << " of the rule of layer " << index << " of the layered material '" << this->name() << "' is refused: " << reason << " !";
+		if ( data.isMember(JKFarTileSize) )
+		{
+			const auto farTileSize = FastJSON::getValue< float >(data, JKFarTileSize);
 
-			return false;
-		};
+			if ( !farTileSize.has_value() || *farTileSize < 0.005F || *farTileSize > 1.0F )
+			{
+				return "its 'FarTileSize' is a share of the height of the view, from 0.005 to 1";
+			}
 
+			m_farTileSize = *farTileSize;
+		}
+
+		if ( !data.isMember(JKVariation) )
+		{
+			return nullptr;
+		}
+
+		const auto & variation = data[JKVariation];
+
+		if ( !variation.isObject() )
+		{
+			return "its 'Variation' is not a JSON object";
+		}
+
+		const auto amplitude = FastJSON::getValue< float >(variation, JKAmplitude);
+
+		if ( !amplitude.has_value() || *amplitude < 0.0F || *amplitude > 1.0F )
+		{
+			return "its 'Variation' has an 'Amplitude' from 0 to 1";
+		}
+
+		m_variationAmplitude = *amplitude;
+
+		return this->readField(variation, m_variationField);
+	}
+
+	const char *
+	LayeredResource::readField (const Json::Value & node, uint8_t & index) noexcept
+	{
+		if ( !node.isObject() )
+		{
+			return "its noise is not a JSON object";
+		}
+
+		const auto scale = FastJSON::getValue< float >(node, JKScale);
+
+		if ( !scale.has_value() || *scale <= 0.0F || *scale > 1.0e6F )
+		{
+			return "its noise has a 'Scale' in metres, above 0";
+		}
+
+		Field field;
+		field.scale = *scale;
+
+		if ( node.isMember(JKOctaves) )
+		{
+			const auto octaves = FastJSON::getValue< uint32_t >(node, JKOctaves);
+
+			if ( !octaves.has_value() || *octaves < 1U || *octaves > MaxOctaves )
+			{
+				return "its noise has 'Octaves' from 1 to 4";
+			}
+
+			field.octaves = static_cast< uint8_t >(*octaves);
+		}
+
+		if ( node.isMember(JKSeed) )
+		{
+			const auto seed = FastJSON::getValue< uint32_t >(node, JKSeed);
+
+			if ( !seed.has_value() || *seed > 65535U )
+			{
+				return "its noise has a 'Seed' from 0 to 65535";
+			}
+
+			field.seed = static_cast< uint16_t >(*seed);
+		}
+
+		for ( size_t known = 0; known < m_fields.size(); ++known )
+		{
+			if ( m_fields[known] == field )
+			{
+				index = static_cast< uint8_t >(known);
+
+				return nullptr;
+			}
+		}
+
+		if ( m_fields.full() )
+		{
+			return "the material already holds 8 different noises (a 'Scale', an 'Octaves' and a 'Seed' make one)";
+		}
+
+		index = static_cast< uint8_t >(m_fields.size());
+		m_fields.push_back(field);
+
+		return nullptr;
+	}
+
+	const char *
+	LayeredResource::readTerm (const Json::Value & node, Term & term) noexcept
+	{
+		if ( !node.isObject() )
+		{
+			return "it is not a JSON object";
+		}
+
+		const auto typeName = FastJSON::getValue< std::string >(node, JKType).value_or("");
+
+		if ( typeName == "Slope" )
+		{
+			term.type = TermType::Slope;
+		}
+		else if ( typeName == "Altitude" )
+		{
+			term.type = TermType::Altitude;
+		}
+		else if ( typeName == "Noise" )
+		{
+			term.type = TermType::Noise;
+		}
+		else
+		{
+			return "its 'Type' is 'Slope' (degrees), 'Altitude' (metres) or 'Noise' (from 0 to 1)";
+		}
+
+		const auto minimum = FastJSON::getValue< float >(node, JKMin);
+		const auto maximum = FastJSON::getValue< float >(node, JKMax);
+
+		if ( !minimum.has_value() || !maximum.has_value() || *minimum > *maximum )
+		{
+			return "its 'Min' and 'Max' are two numbers, the first not above the second";
+		}
+
+		term.minimum = *minimum;
+		term.maximum = *maximum;
+
+		for ( const auto & [key, feather] : {std::pair{JKFeatherMin, &term.featherMinimum}, std::pair{JKFeatherMax, &term.featherMaximum}} )
+		{
+			if ( !node.isMember(key) )
+			{
+				continue;
+			}
+
+			const auto value = FastJSON::getValue< float >(node, key);
+
+			if ( !value.has_value() || *value < 0.0F )
+			{
+				return "its 'FeatherMin' and 'FeatherMax' are numbers, 0 or more";
+			}
+
+			*feather = *value;
+		}
+
+		if ( term.type == TermType::Noise )
+		{
+			/* The noise of such a term is written in the term itself. */
+			return node.isMember(JKNoise) ? "a 'Noise' term is not moved by a 'Noise' of its own" : this->readField(node, term.field);
+		}
+
+		if ( !node.isMember(JKNoise) )
+		{
+			return nullptr;
+		}
+
+		const auto & noise = node[JKNoise];
+
+		if ( !noise.isObject() )
+		{
+			return "its 'Noise' is not a JSON object";
+		}
+
+		const auto amplitude = FastJSON::getValue< float >(noise, JKAmplitude);
+
+		if ( !amplitude.has_value() || *amplitude < 0.0F )
+		{
+			return "its 'Noise' has an 'Amplitude' of 0 or more, in the unit of the term";
+		}
+
+		term.amplitude = *amplitude;
+
+		return this->readField(noise, term.field);
+	}
+
+	bool
+	LayeredResource::parseRule (size_t index, const Json::Value & node, Layer & layer) noexcept
+	{
 		if ( !node.isArray() || node.size() > MaxTerms )
 		{
 			TraceError{ClassId} << "The 'Rule' of layer " << index << " of the layered material '" << this->name() << "' is an array of 8 terms at most !";
@@ -878,55 +1239,13 @@ namespace EmEn::Graphics::Material
 
 		for ( Json::ArrayIndex termIndex = 0; termIndex < node.size(); ++termIndex )
 		{
-			const auto & termNode = node[termIndex];
-
-			if ( !termNode.isObject() )
-			{
-				return refuse(termIndex, "it is not a JSON object");
-			}
-
-			const auto typeName = FastJSON::getValue< std::string >(termNode, JKType).value_or("");
 			Term term;
 
-			if ( typeName == "Slope" )
+			if ( const auto * reason = this->readTerm(node[termIndex], term); reason != nullptr )
 			{
-				term.type = TermType::Slope;
-			}
-			else if ( typeName == "Altitude" )
-			{
-				term.type = TermType::Altitude;
-			}
-			else
-			{
-				return refuse(termIndex, "its 'Type' is 'Slope' (degrees) or 'Altitude' (metres)");
-			}
+				TraceError{ClassId} << "Term " << termIndex << " of the rule of layer " << index << " of the layered material '" << this->name() << "' is refused: " << reason << " !";
 
-			const auto minimum = FastJSON::getValue< float >(termNode, JKMin);
-			const auto maximum = FastJSON::getValue< float >(termNode, JKMax);
-
-			if ( !minimum.has_value() || !maximum.has_value() || *minimum > *maximum )
-			{
-				return refuse(termIndex, "its 'Min' and 'Max' are two numbers, the first not above the second");
-			}
-
-			term.minimum = *minimum;
-			term.maximum = *maximum;
-
-			for ( const auto & [key, feather] : {std::pair{JKFeatherMin, &term.featherMinimum}, std::pair{JKFeatherMax, &term.featherMaximum}} )
-			{
-				if ( !termNode.isMember(key) )
-				{
-					continue;
-				}
-
-				const auto value = FastJSON::getValue< float >(termNode, key);
-
-				if ( !value.has_value() || *value < 0.0F )
-				{
-					return refuse(termIndex, "its 'FeatherMin' and 'FeatherMax' are numbers, 0 or more");
-				}
-
-				*feather = *value;
+				return false;
 			}
 
 			/* In capacity: the size of the array is checked above. */
@@ -1028,20 +1347,22 @@ namespace EmEn::Graphics::Material
 	void
 	LayeredResource::finalize () noexcept
 	{
-		std::vector< float > values;
-		values.reserve(4 * (1 + (m_layers.size() * (1 + MaxTerms))));
+		WordWriter words;
+		words.values().reserve(4 * (2 + m_fields.size() + (m_layers.size() * (1 + (2 * MaxTerms)))));
 
-		const auto pushWord = [&values] (float x, float y, float z, float w) {
-			const auto index = values.size() / 4;
+		const bool twoScales = std::ranges::any_of(m_layers, [] (const Layer & layer) {
+			return layer.farRatio > 0.0F;
+		});
 
-			values.insert(values.end(), {x, y, z, w});
-
-			return "emLayered[" + std::to_string(index) + "]";
-		};
-
-		static_cast< void >(pushWord(m_blendDepth, static_cast< float >(m_layers.size()), 0.0F, 0.0F));
+		static_cast< void >(words.push({m_blendDepth, static_cast< float >(m_layers.size()), m_farTileSize, m_farTileSize * 2.0F}));
 
 		std::string code{Helpers};
+
+		if ( !m_fields.empty() )
+		{
+			code += NoiseHelpers;
+		}
+
 		code +=
 			"void surface (in SurfaceInput i, inout Surface s)" "\n"
 			"{" "\n"
@@ -1050,19 +1371,48 @@ namespace EmEn::Graphics::Material
 			"\t" "const vec2 emDY = dFdy(i.uv);" "\n"
 			"\t" "const float emSlope = degrees(acos(clamp(i.worldNormal.y, -1.0, 1.0)));" "\n"
 			"\t" "const float emAltitude = i.worldPosition.y;" "\n"
-			"\t" "const float emDepth = emLayered[0].x;" "\n\n";
+			"\t" "const float emDepth = emLayered[0].x;" "\n";
+
+		if ( twoScales )
+		{
+			code +=
+				"\t" "/* The narrow side of a pixel in the coordinates: across the view, where the repetition is counted. */" "\n"
+				"\t" "const float emLateral = max(min(length(emDX), length(emDY)), 1.0e-12);" "\n"
+				"\t" "const float emViewHeight = max(i.viewSize.y, 1.0);" "\n";
+		}
+
+		if ( !m_fields.empty() )
+		{
+			code += "\t" "const float emMetres = max(length(dFdx(i.worldPosition.xz)), length(dFdy(i.worldPosition.xz)));" "\n";
+		}
+
+		for ( size_t index = 0; index < m_fields.size(); ++index )
+		{
+			const auto & field = m_fields[index];
+
+			code += "\t" "const float ";
+			code += fieldName(index);
+			code += " = emField(i.worldPosition.xz, emMetres, ";
+			code += words.push({1.0F / field.scale, static_cast< float >(field.octaves), static_cast< float >(field.seed), 0.0F});
+			code += ");" "\n";
+		}
+
+		const auto variation = m_variationField != NoField ? words.push({m_variationAmplitude, 0.0F, 0.0F, 0.0F}) : std::string{};
+
+		code += '\n';
 
 		for ( size_t index = 0; index < m_layers.size(); ++index )
 		{
 			const auto & layer = m_layers[index];
 
-			CoverText text;
+			LayerText text;
 			text.index = index;
-			text.word = pushWord(layer.scale.x(), layer.scale.y(), layer.normalScale, 0.0F);
+			text.twoScales = layer.farRatio > 0.0F;
+			text.word = words.push({layer.scale.x(), layer.scale.y(), layer.normalScale, layer.farRatio});
 
 			if ( index == 0 )
 			{
-				code += groundGLSL(text.word);
+				code += groundGLSL(text);
 
 				continue;
 			}
@@ -1074,9 +1424,7 @@ namespace EmEn::Graphics::Material
 					text.mask += " * ";
 				}
 
-				text.mask += term.type == TermType::Slope ? "emBand(emSlope, " : "emBand(emAltitude, ";
-				text.mask += pushWord(term.minimum, term.maximum, term.featherMinimum, term.featherMaximum);
-				text.mask += ')';
+				text.mask += termGLSL(term, words);
 			}
 
 			if ( text.mask.empty() )
@@ -1087,9 +1435,15 @@ namespace EmEn::Graphics::Material
 			code += coverGLSL(text);
 		}
 
+		code += "\n" "\t" "s.albedo = emAlbedo.rgb";
+
+		if ( !variation.empty() )
+		{
+			code += " * (1.0 + " + variation + ".x * (2.0 * " + fieldName(m_variationField) + " - 1.0))";
+		}
+
 		code +=
-			"\n"
-			"\t" "s.albedo = emAlbedo.rgb;" "\n"
+			";" "\n"
 			"\t" "s.normal = normalize(vec3(emNormal, sqrt(max(1.0 - dot(emNormal, emNormal), 0.0)) + 1.0e-4));" "\n"
 			"\t" "s.ambientOcclusion = emData.r;" "\n"
 			"\t" "s.roughness = emData.g;" "\n"
@@ -1097,13 +1451,14 @@ namespace EmEn::Graphics::Material
 			"}" "\n";
 
 		m_surfaceGLSL = std::move(code);
-		m_wordCount = static_cast< uint32_t >(values.size() / 4);
+		m_wordCount = static_cast< uint32_t >(words.values().size() / 4);
 		m_codegenIdentity = std::hash< std::string >{}(m_surfaceGLSL);
+		m_requirements = twoScales ? static_cast< uint16_t >(BaseRequirements | static_cast< uint16_t >(SurfaceProgram::Requirement::ViewSize)) : BaseRequirements;
 
 		{
 			const MutexLock lock{this->propertiesAccess()};
 
-			m_values = std::move(values);
+			m_values = std::move(words.values());
 		}
 
 		/* NOTE: The coordinates are only looked at with TextureEnabled (AbstractSurface::usingPrimaryTextureCoordinates());

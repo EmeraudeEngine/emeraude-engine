@@ -375,13 +375,13 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @copydoc EmEn::Graphics::Material::Interface::shadowPassReadsView()
-			 * @note The animation time is in the view's block.
+			 * @note The animation time and the size of the view are in the view's block.
 			 */
 			[[nodiscard]]
 			bool
 			shadowPassReadsView () const noexcept override
 			{
-				return this->needs(Requirement::Time) && !this->castsNoShadow();
+				return ( this->needs(Requirement::Time) || this->needs(Requirement::ViewSize) ) && !this->castsNoShadow();
 			}
 
 			/**

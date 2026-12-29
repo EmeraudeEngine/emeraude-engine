@@ -63,6 +63,7 @@ reach its variants, **below** Unreal's material instances.
 | `VertexColor` | `i.vertexColor` |
 | `Time` | `i.time`, in seconds, from 0 to 3600 |
 | `PerceptualQualityFactor` | `i.perceptualQualityFactor`, one for the image: 1 at rest, down to 0 while the picture turns fast ([topic 47](47-perceptual-quality-factor.md)). `surface()` only: `displace()` does not get it. 1 in a shadow map, a probe and a render to texture |
+| `ViewSize` | `i.viewSize`, the size in pixels of the view being drawn (2026-12-29): the picture's, or the shadow map's in a cutout's shadow pass. `surface()` only. With `dFdx` / `dFdy` it turns a size in the coordinates into a share of the view |
 | `TangentSpace` | `s.normal` counts |
 
 - An input that is not required does not exist: the GLSL is refused. A geometry without a required attribute is refused, and the

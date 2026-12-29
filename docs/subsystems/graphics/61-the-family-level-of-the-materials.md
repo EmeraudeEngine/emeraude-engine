@@ -302,6 +302,10 @@ array textures. Who writes `surface()` differs — the author of a file for `Sha
   (`ShaderResource::surfaceDescription()`).
 - **`SurfaceProgram::Requirement`** is the enumeration which was `ShaderResource::Requirement` (same values;
   `ShaderResource` keeps the name by a `using`).
+  It gained `ViewSize` on 2026-12-29 (`i.viewSize`, the size in pixels of the view being drawn, from the view's
+  block): asked by a layered material with a far scale (doc 63), open to a file material (`"Requires": ["ViewSize"]`,
+  doc 46). A cutout which asks for it reads the view's block in its shadow pass, like one which asks for the time
+  (`ShaderResource::shadowPassReadsView()`).
 - **What stays the material's own**: its descriptor set and its block, the GLSL of its resources, the text of
   `surface()`, its cutout test (the threshold is a parameter of the file material: § The surface level), the shadow of
   a blended surface, a vertex displacement, `codegenIdentity()`.

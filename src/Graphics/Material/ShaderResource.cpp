@@ -484,7 +484,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		constexpr std::array< std::pair< std::string_view, Requirement >, 9 > Requirements{{
+		constexpr std::array< std::pair< std::string_view, Requirement >, 10 > Requirements{{
 			{"UV", Requirement::UV},
 			{"UV1", Requirement::UV1},
 			{"TangentSpace", Requirement::TangentSpace},
@@ -493,7 +493,8 @@ namespace EmEn::Graphics::Material
 			{"VertexColor", Requirement::VertexColor},
 			{"ViewDirection", Requirement::ViewDirection},
 			{"Time", Requirement::Time},
-			{"PerceptualQualityFactor", Requirement::PerceptualQualityFactor}
+			{"PerceptualQualityFactor", Requirement::PerceptualQualityFactor},
+			{"ViewSize", Requirement::ViewSize}
 		}};
 
 		/* NOTE: Through a span: the iterator of an array is a pointer or a class, depending on the standard library. */
@@ -506,7 +507,7 @@ namespace EmEn::Graphics::Material
 
 			if ( requirementIt == known.end() )
 			{
-				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time or PerceptualQualityFactor !";
+				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time, PerceptualQualityFactor or ViewSize !";
 
 				return false;
 			}
