@@ -5,7 +5,7 @@ status: in-progress
 priority: unranked
 scope: Graphics/Material, Saphir
 opened: 2026-12-23
-tags: [shaders, materials, saphir-v2]
+tags: [shaders, materials, saphir-v2, mobile-duel]
 ---
 
 # Saphir — materials from a supplied surface() function

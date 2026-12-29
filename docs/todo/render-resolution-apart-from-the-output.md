@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Graphics (Renderer, PostProcessor, scene target), src/SettingKeys.hpp
 opened: 2026-12-27
-tags: [render-resolution, performance, fullscreen, upscaling, owner-request, owner-top-10]
+tags: [render-resolution, performance, fullscreen, upscaling, owner-request, owner-top-10, mobile-duel]
 ---
 
 # Render resolution apart from the output — the 3D at 1920×1080 on a 4K screen, the interface sharp

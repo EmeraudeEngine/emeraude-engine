@@ -5,7 +5,7 @@ status: open
 priority: high
 scope: src/Animations (SkeletalAnimator), src/Scenes/Component/Visual
 opened: 2026-12-27
-tags: [animation, humanoid, gameplay, owner-top-10]
+tags: [animation, humanoid, gameplay, owner-top-10, mobile-duel]
 ---
 
 # Skeletal animation blending — cross-fade, layers under a joint mask, additive clips

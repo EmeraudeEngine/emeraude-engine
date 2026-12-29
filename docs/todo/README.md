@@ -53,6 +53,8 @@ needs: [macos, person]                    # optional, see `needs` below
   re-opens the investigation by accident. It must say *why* in the body.
 - tag `owner-top-10` — one of the items the owner put first (2026-12-27, ten at most): taken before the others, on whichever board
   they are. The tag leaves with the item, and only the owner names a replacement.
+- tag `mobile-duel` — the item serves a mobile duel game planned on the engine (owner, 2026-12-29). It says who needs the work, never
+  in which order: the priority and `owner-top-10` decide that.
 - `status: blocked` — waiting on another item (`blocked-by`) or on an owner decision.
 - `priority: unranked` — the owner never ranked it. Do not invent a priority.
 - **A defect is `high` by default** (owner, 2026-10-07): an item describing something that works WRONGLY (a crash,

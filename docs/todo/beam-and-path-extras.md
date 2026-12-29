@@ -5,7 +5,7 @@ status: parked
 priority: medium
 scope: Scenes/Component/Path, Scenes/Component/Beam, Graphics/Material/PathResource, Graphics/Material/BeamResource, Saphir (PathGLSL, BeamGLSL)
 opened: 2026-10-13
-tags: [graphics, lines, beams, paths, owner-request]
+tags: [graphics, lines, beams, paths, owner-request, mobile-duel]
 ---
 
 # Beam and path extras — dashes, arrows, per-vertex colour, the beam's texture scroll, life and strike-again time

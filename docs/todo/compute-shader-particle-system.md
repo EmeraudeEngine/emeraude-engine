@@ -5,7 +5,7 @@ status: parked
 priority: low
 scope: Scenes/Component/ParticlesEmitter, Graphics (compute)
 opened: unknown
-tags: [compute, gpu]
+tags: [compute, gpu, mobile-duel]
 ---
 
 # Create a particle system using compute shaders

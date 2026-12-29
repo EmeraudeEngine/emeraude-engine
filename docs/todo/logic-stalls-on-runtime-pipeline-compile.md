@@ -2,10 +2,10 @@
 id: logic-stalls-on-runtime-pipeline-compile
 title: The render thread stalls on every pipeline compiled at first use (P1, warm the scene's pipelines in parallel at load)
 status: in-progress
-priority: medium
+priority: high
 scope: Graphics (program generation, Scene render-list walk, IBLBaker), Vulkan (GraphicsPipeline, the pipeline cache), Core (render thread, scene loading)
 opened: 2026-10-03
-tags: [macos, moltenvk, pipeline-cache, stall, threads]
+tags: [macos, moltenvk, pipeline-cache, stall, threads, mobile-duel]
 needs: [macos]
 ---
 
