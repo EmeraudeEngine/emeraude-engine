@@ -40,7 +40,9 @@
  * levels of `ClipTexelCount²` texels, level `l` having a texel of `cellSize · 2^l`, all centred on the
  * camera and updated toroidally (a world lattice point `i` lives in texel `i mod ClipTexelCount`, so a
  * REPEAT sampler addresses it without any per-level origin). A second array holds the normal of each
- * level, baked on the GPU from that level's heights; the fragment stage reads it per pixel.
+ * level, baked on the GPU from that level's heights; the fragment stage reads it per pixel. A third array holds the
+ * MASKS a surface gives to its material (Geometry::HeightfieldMasks): the same levels with a coarser texel, read by
+ * the fragment stage; a surface without masks binds one neutral texel.
  * References: F. Strugar, "Continuous Distance-Dependent Level of Detail for Rendering Heightmaps"
  * (JGT, 2009, https://github.com/fstrugar/CDLOD) for the patch, the node selection and the geomorph;
  * F. Losasso & H. Hoppe, "Geometry Clipmaps" (SIGGRAPH 2004) for the toroidal level update.
@@ -64,6 +66,9 @@ namespace EmEn::Graphics::Geometry::HeightfieldSurface
 	/** @brief Binding of the per-frame uniform block (Uniforms) — vertex AND fragment stages. */
 	static constexpr uint32_t UniformsBinding{2};
 
+	/** @brief Binding of the mask clipmap (sampler2DArray, one layer per level) — fragment stage. */
+	static constexpr uint32_t MasksBinding{3};
+
 	/**
 	 * @brief Format of the height clipmap: 16-bit fixed point over the surface's height range.
 	 * @note Owner decision (2026-09-22). The range is known at load (the source's bounding box), so a
@@ -80,6 +85,13 @@ namespace EmEn::Graphics::Geometry::HeightfieldSurface
 	static constexpr VkFormat NormalFormat{VK_FORMAT_R16G16_SFLOAT};
 
 	/**
+	 * @brief Format of the mask clipmap: four masks of 8 bits, linear.
+	 * @note Sampled, filtered and written by a transfer: all three are mandatory for this format (Vulkan
+	 * specification, "Required Format Support").
+	 */
+	static constexpr VkFormat MaskFormat{VK_FORMAT_R8G8B8A8_UNORM};
+
+	/**
 	 * @brief The per-frame uniform block, std140 (vec4 members only, no padding question).
 	 * @note Mirrored by Saphir::Generator::declareHeightfieldSurface(); change both together.
 	 */
@@ -91,19 +103,27 @@ namespace EmEn::Graphics::Geometry::HeightfieldSurface
 		std::array< float, 4 > height{};
 		/** @brief x = U per metre, y = V per metre, z = U at x = 0, w = V at z = 0. */
 		std::array< float, 4 > textureCoordinates{};
+		/** @brief x = texels of a height level per texel of its mask level, y = mask texels per level side, z = 1 when the surface has masks (0: nothing is read), w = unused. */
+		std::array< float, 4 > masks{};
 		/** @brief Per clip level: xy = centre (world XZ), z = half extent the level is VALID over (m), w = texel size (m). */
 		std::array< std::array< float, 4 >, MaxClipLevels > levels{};
 		/** @brief Per level of detail: x = morph start (m), y = 1 / (morph end - morph start), z = the distance it is drawn to (m), w = unused. */
 		std::array< std::array< float, 4 >, MaxLevelsOfDetail > levelsOfDetail{};
 	};
 
-	static_assert(sizeof(Uniforms) == (3 + MaxClipLevels + MaxLevelsOfDetail) * 16, "HeightfieldSurface::Uniforms must stay a packed array of vec4 (std140).");
+	static_assert(sizeof(Uniforms) % 16 == 0 && sizeof(Uniforms) / 16 == 4 + MaxClipLevels + MaxLevelsOfDetail, "HeightfieldSurface::Uniforms must stay a packed array of vec4 (std140).");
 
 	/** @brief GLSL name of the height clipmap sampler. */
 	static constexpr auto HeightsSamplerName{"hfHeights"};
 
 	/** @brief GLSL name of the normal clipmap sampler. */
 	static constexpr auto NormalsSamplerName{"hfNormals"};
+
+	/** @brief GLSL name of the mask clipmap sampler. */
+	static constexpr auto MasksSamplerName{"hfMasks"};
+
+	/** @brief GLSL name of the function which answers the four masks at a place of the surface (fragment stage). */
+	static constexpr auto MasksFunctionName{"hfMasksAt"};
 
 	/** @brief GLSL name of the uniform block type. */
 	static constexpr auto UniformBlockName{"HeightfieldSurface"};

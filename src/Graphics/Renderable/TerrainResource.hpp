@@ -55,6 +55,7 @@
 namespace EmEn::Graphics::Geometry
 {
 	class HeightfieldDetailSurfaceResource;
+	class HeightfieldMasks;
 }
 
 namespace EmEn::Graphics::Renderable
@@ -306,6 +307,34 @@ namespace EmEn::Graphics::Renderable
 			CDLODParameters () const noexcept
 			{
 				return m_parameters;
+			}
+
+			/**
+			 * @brief Gives the terrain its masks, or other ones: what its material reads as 'masks' (a layered
+			 * material's painted layers), and what masksAt() answers.
+			 * @note Any thread, once the terrain is loaded with CDLODTerrainParameters::maskCells above 0.
+			 * @param masks The masks, their pyramid built, of cells / maskCells cells a side; null takes them away.
+			 * @return bool False, traced, when the geometry refuses them (Geometry::CDLODTerrainResource::setMasks()).
+			 */
+			[[nodiscard]]
+			bool
+			setMasks (std::shared_ptr< const Geometry::HeightfieldMasks > masks) noexcept
+			{
+				return m_geometry->setMasks(std::move(masks));
+			}
+
+			/**
+			 * @brief Returns the four masks at a place of the terrain, from 0 to 1.
+			 * @note Any thread.
+			 * @param positionX The X of the place in the terrain's own space, in metres.
+			 * @param positionZ The Z of the place.
+			 * @return Base::Math::Vector< 4, float > Zeros without masks.
+			 */
+			[[nodiscard]]
+			Base::Math::Vector< 4, float >
+			masksAt (float positionX, float positionZ) const noexcept
+			{
+				return m_geometry->masksAt(positionX, positionZ);
 			}
 
 			/**

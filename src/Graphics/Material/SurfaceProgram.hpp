@@ -105,7 +105,13 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		ViewDirection = 1U << 6U,
 		Time = 1U << 7U,
 		PerceptualQualityFactor = 1U << 8U,
-		ViewSize = 1U << 9U
+		ViewSize = 1U << 9U,
+		/**
+		 * @brief The four masks the surface under the material gives at the pixel (Geometry::HeightfieldMasks), from 0
+		 * to 1: 'i.masks'. Zeros on a geometry which gives none (a mesh, an ocean, a terrain loaded without masks) and
+		 * in a shadow map.
+		 */
+		SurfaceMasks = 1U << 10U
 	};
 
 	/**

@@ -201,6 +201,18 @@ namespace EmEn::Saphir
 			}
 
 			/**
+			 * @brief Returns whether the frame of a heightfield is rebuilt per pixel in this stage: the surface set is
+			 * then declared in it, with the position of the pixel on the surface.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isHeightfieldPixelFrameEnabled () const noexcept
+			{
+				return m_heightfieldPixelFrameEnabled;
+			}
+
+			/**
 			 * @brief Lets the shader write gl_FragDepth, never nearer than the depth of the geometry drawn.
 			 * @note For a view, whose depth is reversed (Graphics::DepthConvention). Declared `depth_less`: a fragment whose geometry is already hidden is still thrown away before it is shaded,
 			 * which a depth written without that promise forbids. A depth nearer than the geometry's is undefined.

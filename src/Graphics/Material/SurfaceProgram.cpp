@@ -33,6 +33,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "EnvironmentReflection.hpp"
+#include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Helpers.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
@@ -65,7 +66,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			{Requirement::ViewDirection, "vec3 viewDirection; /* From the surface to the eye, world space. */"},
 			{Requirement::Time, "float time; /* In seconds, from 0 to 3600: it stands still during a pause. */"},
 			{Requirement::PerceptualQualityFactor, "float perceptualQualityFactor; /* One for the image: 1 at rest, down to 0 while the picture turns fast. */"},
-			{Requirement::ViewSize, "vec2 viewSize; /* Of the view being drawn, in pixels. */"}
+			{Requirement::ViewSize, "vec2 viewSize; /* Of the view being drawn, in pixels. */"},
+			{Requirement::SurfaceMasks, "vec4 masks; /* What the surface under the material paints here, from 0 to 1; zeros where it gives none. */"}
 		};
 
 		for ( const auto & [requirement, member] : inputs )
@@ -249,6 +251,20 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			}
 
 			Code{fragmentShader, Location::Top} << "emInput.viewSize = " << ViewUB(UniformBlock::Component::ViewProperties, false) << ".xy;";
+		}
+
+		if ( description.needs(Requirement::SurfaceMasks) )
+		{
+			/* NOTE: The masks are the terrain's: its surface set is declared in this stage with the frame rebuilt per
+			 * pixel (the scene passes), never in a shadow map; the ocean declares another set under the same switch. */
+			if ( fragmentShader.isHeightfieldPixelFrameEnabled() && !generator.isOceanSurfaceEnabled() )
+			{
+				Code{fragmentShader, Location::Top} << "emInput.masks = " << Geometry::HeightfieldSurface::MasksFunctionName << '(' << Geometry::HeightfieldSurface::PixelPositionVarying << ");";
+			}
+			else
+			{
+				Code{fragmentShader, Location::Top} << "emInput.masks = vec4(0.0);";
+			}
 		}
 
 		Code{fragmentShader, Location::Top} << SurfaceCall;

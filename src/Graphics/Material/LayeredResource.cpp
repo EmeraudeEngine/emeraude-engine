@@ -338,11 +338,13 @@ namespace EmEn::Graphics::Material
 		{
 			/* The word of the block which holds the layer's scales. */
 			std::string word;
-			/* The expression of the layer's mask. */
+			/* The expression of the layer's mask: what its rule gives, or the mask which paints it. */
 			std::string mask;
 			size_t index{0};
 			/* The layer has a far scale. */
 			bool twoScales{false};
+			/* The mask is the one which paints the layer: it covers the whole stack. */
+			bool painted{false};
 		};
 
 		/** @brief Returns the expression of the share of its far scale a layer shows, the layer's word being 'word'. */
@@ -386,7 +388,7 @@ namespace EmEn::Graphics::Material
 
 			return
 				"\n"
-				"\t" "/* Layer " + rank + ". */" "\n"
+				"\t" "/* Layer " + rank + ( text.painted ? ", painted: over the whole stack. */" : ". */" ) + "\n"
 				"\t" "{" "\n"
 				"\t\t" "const float emMask = " + text.mask + ";" "\n\n"
 				"\t\t" "if ( emMask > 0.0 )" "\n"
@@ -912,8 +914,27 @@ namespace EmEn::Graphics::Material
 			TraceWarning{ClassId} << "Layer 0 of the layered material '" << this->name() << "' is the ground, drawn everywhere: its 'Rule' is ignored.";
 		}
 
+		auto paintedBy = LayerRules::NoMask;
+
+		if ( node.isMember(JKMask) )
+		{
+			const auto mask = FastJSON::getValue< uint32_t >(node, JKMask);
+
+			if ( !mask.has_value() || *mask >= LayerRules::MaskCount )
+			{
+				return refuse("its 'Mask' is one of the four masks of a surface, from 0 to 3");
+			}
+
+			paintedBy = static_cast< uint8_t >(*mask);
+
+			if ( m_rules.paintedLayer(paintedBy) != m_rules.layerCount() )
+			{
+				return refuse("its 'Mask' already paints a layer under it (a mask paints one layer)");
+			}
+		}
+
 		/* One rule per layer, in the order of m_layers. */
-		const auto refusal = m_rules.addLayer(ruled && index > 0 ? &node[JKRule] : nullptr);
+		const auto refusal = m_rules.addLayer(ruled && index > 0 ? &node[JKRule] : nullptr, paintedBy);
 
 		if ( refusal.reason == nullptr )
 		{
@@ -1099,6 +1120,9 @@ namespace EmEn::Graphics::Material
 
 		code += '\n';
 
+		/* The layers a mask paints, laid once the rules have laid theirs. */
+		std::vector< LayerText > paintedTexts;
+
 		for ( size_t index = 0; index < m_layers.size(); ++index )
 		{
 			const auto & layer = m_layers[index];
@@ -1111,12 +1135,25 @@ namespace EmEn::Graphics::Material
 			if ( index == 0 )
 			{
 				code += groundGLSL(text);
+			}
+			else if ( m_rules.liesByRule(index) )
+			{
+				text.mask = m_rules.maskGLSL(index, words);
 
-				continue;
+				code += coverGLSL(text);
 			}
 
-			text.mask = m_rules.maskGLSL(index, words);
+			if ( auto painted = m_rules.paintedGLSL(index); !painted.empty() )
+			{
+				text.mask = std::move(painted);
+				text.painted = true;
 
+				paintedTexts.emplace_back(std::move(text));
+			}
+		}
+
+		for ( const auto & text : paintedTexts )
+		{
 			code += coverGLSL(text);
 		}
 
@@ -1138,7 +1175,17 @@ namespace EmEn::Graphics::Material
 		m_surfaceGLSL = std::move(code);
 		m_wordCount = static_cast< uint32_t >(words.values().size() / 4);
 		m_codegenIdentity = std::hash< std::string >{}(m_surfaceGLSL);
-		m_requirements = twoScales ? static_cast< uint16_t >(BaseRequirements | static_cast< uint16_t >(SurfaceProgram::Requirement::ViewSize)) : BaseRequirements;
+		m_requirements = BaseRequirements;
+
+		if ( twoScales )
+		{
+			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::ViewSize);
+		}
+
+		if ( m_rules.isPainted() )
+		{
+			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SurfaceMasks);
+		}
 
 		{
 			const MutexLock lock{this->propertiesAccess()};

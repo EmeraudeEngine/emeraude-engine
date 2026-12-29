@@ -26,11 +26,18 @@
 
 #include "HeightfieldSurfaceHelper.hpp"
 
+/* STL inclusions. */
+#include <string>
+
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions. */
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Saphir/AbstractShader.hpp"
 #include "Saphir/Declaration/Function.hpp"
 #include "Saphir/Declaration/Sampler.hpp"
+#include "Saphir/Declaration/Types.hpp"
 #include "Saphir/Declaration/UniformBlock.hpp"
 #include "Saphir/Keys.hpp"
 #include "Vulkan/DescriptorSetLayout.hpp"
@@ -59,6 +66,7 @@ namespace EmEn::Saphir::Generator
 			descriptorSetLayout->declareCombinedImageSampler(HeightfieldSurface::HeightsBinding, stages);
 			descriptorSetLayout->declareCombinedImageSampler(HeightfieldSurface::NormalsBinding, stages);
 			descriptorSetLayout->declareUniformBuffer(HeightfieldSurface::UniformsBinding, stages);
+			descriptorSetLayout->declareCombinedImageSampler(HeightfieldSurface::MasksBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
 
 			if ( !layoutManager.createDescriptorSetLayout(descriptorSetLayout) )
 			{
@@ -89,6 +97,7 @@ namespace EmEn::Saphir::Generator
 		block.addMember(Declaration::VariableType::FloatVector4, "grid");
 		block.addMember(Declaration::VariableType::FloatVector4, "height");
 		block.addMember(Declaration::VariableType::FloatVector4, "textureCoordinates");
+		block.addMember(Declaration::VariableType::FloatVector4, "masks");
 		block.addArrayMember(Declaration::VariableType::FloatVector4, "levels", HeightfieldSurface::MaxClipLevels);
 		block.addArrayMember(Declaration::VariableType::FloatVector4, "levelsOfDetail", HeightfieldSurface::MaxLevelsOfDetail);
 
@@ -133,6 +142,52 @@ namespace EmEn::Saphir::Generator
 
 		if ( fragmentStage )
 		{
+			if ( !shader.declare(Declaration::Sampler{setIndex, HeightfieldSurface::MasksBinding, GLSL::Sampler2DArray, HeightfieldSurface::MasksSamplerName}) )
+			{
+				return false;
+			}
+
+			/* The masks the surface gives to its material: the same levels as the heights, each with a texel
+			 * hfSurface.masks.x times larger, so a lattice point j of the masks lives in texel (j mod masks.y). The
+			 * level is chosen like the normal's below: the pixel's footprint against the MASK's texel, never finer
+			 * than the finest level which holds the pixel, sliding to the next one over the outer tenth. A surface
+			 * without masks reads nothing. */
+			Declaration::Function masks{HeightfieldSurface::MasksFunctionName, GLSL::FloatVector4};
+			masks.addInParameter(GLSL::FloatVector2, "xz");
+			masks.addInstruction(
+				"\t" "/* The derivatives are taken before the branch. */" "\n"
+				"\t" "const vec2 footprint = max(abs(dFdx(xz)), abs(dFdy(xz)));" "\n\n"
+				"\t" "if ( hfSurface.masks.z < 0.5 )" "\n"
+				"\t" "{" "\n"
+				"\t\t" "return vec4(0.0);" "\n"
+				"\t" "}" "\n\n"
+				"\t" "const int levelCount = int(hfSurface.grid.z);" "\n"
+				"\t" "const float wanted = log2(max(max(footprint.x, footprint.y) / (hfSurface.grid.x * hfSurface.masks.x), 1.0));" "\n\n"
+				"\t" "float finest = float(levelCount - 1);" "\n\n"
+				"\t" "for ( int level = 0; level < levelCount; ++level )" "\n"
+				"\t" "{" "\n"
+				"\t\t" "const vec4 extent = hfSurface.levels[level];" "\n"
+				"\t\t" "const vec2 offset = abs(xz - extent.xy);" "\n"
+				"\t\t" "const float reach = max(offset.x, offset.y);" "\n\n"
+				"\t\t" "if ( reach < extent.z )" "\n"
+				"\t\t" "{" "\n"
+				"\t\t\t" "finest = float(level) + clamp((reach - (extent.z * 0.9)) / (extent.z * 0.1), 0.0, 1.0);" "\n\n"
+				"\t\t\t" "break;" "\n"
+				"\t\t" "}" "\n"
+				"\t" "}" "\n\n"
+				"\t" "const float level = min(max(wanted, finest), float(levelCount - 1));" "\n"
+				"\t" "const int lower = int(floor(level));" "\n"
+				"\t" "const int upper = min(lower + 1, levelCount - 1);" "\n"
+				"\t" "const vec2 lowerUV = ((xz / (hfSurface.levels[lower].w * hfSurface.masks.x)) + 0.5) / hfSurface.masks.y;" "\n"
+				"\t" "const vec2 upperUV = ((xz / (hfSurface.levels[upper].w * hfSurface.masks.x)) + 0.5) / hfSurface.masks.y;" "\n\n"
+				"\t" "return mix(textureLod(hfMasks, vec3(lowerUV, float(lower)), 0.0), textureLod(hfMasks, vec3(upperUV, float(upper)), 0.0), level - float(lower));" "\n"
+			);
+
+			if ( !shader.declare(masks) )
+			{
+				return false;
+			}
+
 			/* The level whose texel matches the pixel's footprint on the ground — never finer than the
 			 * finest level that holds the pixel. Across the outer tenth of a level's valid extent the
 			 * level slides continuously to the next one, so crossing a border leaves no seam. A distant

@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -96,7 +97,9 @@ namespace EmEn::Graphics::Material
 	 * and writes its program with it.
 	 * @note Owner decisions: 2026-12-28 ("the rule runs in the shader, with a C++ twin"; a rule is a list of typed
 	 * terms, each one written once in GLSL and once in C++), 2026-12-29 (the noise), 2026-12-29 (what the C++ side
-	 * answers: the masks, the shares computed without a texture, the layer which shows most; a class of its own).
+	 * answers: the masks, the shares computed without a texture, the layer which shows most; a class of its own),
+	 * 2026-12-29 (the painted masks: a layer names the mask of the surface which paints it, and where a mask is
+	 * painted its layer replaces what the rules drew: share = rule × (1 − authority) + painted).
 	 * @note What the C++ side does NOT read is the height of the layers' textures: its shares are the ones of the
 	 * picture inside a layer, and differ from it across the border between two layers, over the width of the blend.
 	 * @note Unreal Engine 5: the CPU only knows PAINTED landscape weights (GetLayerWeightAtLocation); a layer placed
@@ -136,6 +139,12 @@ namespace EmEn::Graphics::Material
 
 			/** @brief The field index of a term which reads no noise. */
 			static constexpr uint8_t NoField{255};
+
+			/** @brief The masks a surface gives to its material (Geometry::HeightfieldMasks): what can paint a layer. */
+			static constexpr size_t MaskCount{4};
+
+			/** @brief The mask of a layer no mask paints. */
+			static constexpr uint8_t NoMask{255};
 
 			/** @brief The share of the height range over which two layers mix, unless set. */
 			static constexpr float DefaultBlendDepth{0.2F};
@@ -203,6 +212,11 @@ namespace EmEn::Graphics::Material
 				Base::Math::Vector< 3, float > position;
 				/** @brief The world normal of the surface, of any length. */
 				Base::Math::Vector< 3, float > normal{0.0F, 1.0F, 0.0F};
+				/**
+				 * @brief The masks the surface gives at this point, from 0 to 1 (Geometry::CDLODTerrainResource::masksAt());
+				 * zeros for a surface without masks. A value outside is brought back, one which is not a number reads 0.
+				 */
+				Base::Math::Vector< 4, float > masks{0.0F, 0.0F, 0.0F, 0.0F};
 			};
 
 			/** @brief The heights of a layer and of what lies under it, from 0 to 1; neutral unless set. */
@@ -215,17 +229,24 @@ namespace EmEn::Graphics::Material
 			/** @brief What the C++ side answers for a point. */
 			struct Weights final
 			{
-				/** @brief Per layer, what its rule gives from 0 to 1; 1 for layer 0, the ground. */
-				Base::StaticVector< float, MaxLayers > masks;
 				/**
-				 * @brief Per layer, the share of the surface it shows once the layers above it are laid, the heights
-				 * of the textures taken as neutral. They sum to 1.
+				 * @brief Per layer, what its rule gives from 0 to 1; 1 for layer 0, the ground; 0 for a layer which lies
+				 * only where it is painted.
+				 */
+				Base::StaticVector< float, MaxLayers > masks;
+				/** @brief Per layer, the mask of the surface which paints it at this point, from 0 to 1; 0 for a layer no mask paints. */
+				Base::StaticVector< float, MaxLayers > painted;
+				/**
+				 * @brief Per layer, the share of the surface it shows once the layers above it are laid, then the
+				 * painted ones over the whole, the heights of the textures taken as neutral. They sum to 1.
 				 */
 				Base::StaticVector< float, MaxLayers > shares;
 				/** @brief The layer with the largest share; the upper one of two equal shares. */
 				size_t dominant{0};
 				/** @brief The slope the rules read, in degrees. */
 				float slope{0.0F};
+				/** @brief How much of what the rules drew the painted layers cover here, from 0 to 1. */
+				float authority{0.0F};
 			};
 
 			/** @brief Constructs rules with no layer. */
@@ -264,12 +285,15 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @brief Adds a layer on top of the stack.
-			 * @param rule The JSON array of its terms, or nullptr for a layer which lies everywhere (the ground).
+			 * @param rule The JSON array of its terms, or nullptr for a layer without a rule: it lies everywhere (the
+			 * ground), or nowhere but where its mask is painted when it has one.
+			 * @param paintedBy The mask of the surface which paints the layer, below MaskCount; NoMask for none. Where it
+			 * is painted, the layer covers the whole stack (see weights()).
 			 * @return Refusal Its reason is nullptr when the layer was added; otherwise nothing was added, neither the
-			 * layer nor a noise of its terms.
+			 * layer nor a noise of its terms. A mask which does not exist, or which already paints a layer, is refused.
 			 */
 			[[nodiscard]]
-			Refusal addLayer (const Json::Value * rule) noexcept;
+			Refusal addLayer (const Json::Value * rule, uint8_t paintedBy = NoMask) noexcept;
 
 			/** @brief Returns the count of layers. */
 			[[nodiscard]]
@@ -298,6 +322,48 @@ namespace EmEn::Graphics::Material
 				return m_rules[layer];
 			}
 
+			/**
+			 * @brief Returns the mask which paints a layer.
+			 * @param layer The rank of the layer. @pre Below layerCount().
+			 * @return uint8_t NoMask for a layer no mask paints.
+			 */
+			[[nodiscard]]
+			uint8_t
+			paintedBy (size_t layer) const noexcept
+			{
+				return m_paints[layer].mask;
+			}
+
+			/**
+			 * @brief Returns whether the rules lay a layer: false for a layer which has a mask and no rule, which lies
+			 * only where it is painted.
+			 * @param layer The rank of the layer. @pre Below layerCount().
+			 */
+			[[nodiscard]]
+			bool
+			liesByRule (size_t layer) const noexcept
+			{
+				return !m_paints[layer].alone;
+			}
+
+			/**
+			 * @brief Returns the layer a mask paints.
+			 * @param mask The mask.
+			 * @return size_t layerCount() when the mask paints no layer.
+			 */
+			[[nodiscard]]
+			size_t paintedLayer (uint8_t mask) const noexcept;
+
+			/** @brief Returns whether a mask paints a layer of the stack: its program then asks the surface for its masks. */
+			[[nodiscard]]
+			bool
+			isPainted () const noexcept
+			{
+				return std::ranges::any_of(m_paints, [] (const Paint & paint) {
+					return paint.mask != NoMask;
+				});
+			}
+
 			/* ---- The C++ side. ---- */
 
 			/**
@@ -313,8 +379,13 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @brief Returns where every layer lies at a point of a surface.
-			 * @param point The world position, in metres, and the world normal of the surface, of any length: it is
-			 * normalized, as the fragment program normalizes its own.
+			 * @note With painted masks: the layers are first laid by their rules, as without masks (a painted layer
+			 * without a rule lies nowhere yet); then every painted layer, in the order of the stack, covers the WHOLE of
+			 * it by its mask, as a layer covers what lies under it. A layer the rules drew keeps its share × (1 −
+			 * authority); a painted one adds what its mask covers. Two masks painted at one place: the upper layer of the
+			 * stack covers the lower one.
+			 * @param point The world position, in metres, the world normal of the surface, of any length (it is
+			 * normalized, as the fragment program normalizes its own), and the masks of the surface there.
 			 * @param footprint The ground one sample covers, in metres (see field()). Default 0.
 			 * @return Weights Without any layer (masks and shares empty) when the stack has none, when the position is
 			 * not finite, or when the normal is zero or not finite: check shares.empty() before reading dominant.
@@ -362,6 +433,14 @@ namespace EmEn::Graphics::Material
 			static std::string_view measuresGLSL () noexcept;
 
 			/**
+			 * @brief Returns the expression of the mask which paints a layer: a component of i.masks.
+			 * @param layer The rank of the layer. @pre Below layerCount().
+			 * @return std::string Empty for a layer no mask paints.
+			 */
+			[[nodiscard]]
+			std::string paintedGLSL (size_t layer) const noexcept;
+
+			/**
 			 * @brief Returns the statements which compute every noise once (emMetres, emField0…), their numbers
 			 * added to the block. Empty when the stack has no noise.
 			 * @param words The block being written.
@@ -373,7 +452,7 @@ namespace EmEn::Graphics::Material
 			 * @brief Returns the expression of the mask of a layer, the numbers of its terms added to the block.
 			 * @param layer The rank of the layer. @pre Below layerCount().
 			 * @param words The block being written.
-			 * @return std::string "1.0" for a layer without a rule.
+			 * @return std::string "1.0" for a layer without a rule. @pre The layer lies by a rule (liesByRule()).
 			 */
 			[[nodiscard]]
 			std::string maskGLSL (size_t layer, BlockWords & words) const noexcept;
@@ -405,8 +484,19 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			static float mask (const Rule & rule, const Measures & measures) noexcept;
 
+			/** @brief How a layer is painted. */
+			struct Paint final
+			{
+				/** @brief The mask which paints the layer; NoMask for none. */
+				uint8_t mask{NoMask};
+				/** @brief The layer has no rule: it lies only where its mask is painted. */
+				bool alone{false};
+			};
+
 			/* One rule per layer, the ground first; constant once built. */
 			Base::StaticVector< Rule, MaxLayers > m_rules;
+			/* One per layer, like the rules. */
+			Base::StaticVector< Paint, MaxLayers > m_paints;
 			/* The noises of the rules and of whoever asked for one (readField()), each one once. */
 			Base::StaticVector< Field, MaxFields > m_fields;
 			float m_blendDepth{DefaultBlendDepth};

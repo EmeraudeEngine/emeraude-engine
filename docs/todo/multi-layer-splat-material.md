@@ -345,10 +345,35 @@ border. Graphics doc 63 § The rules asked in C++ and § Proof; run
 `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-rules-in-cpp.md`. The noise lot was verified the same day on
 macOS and on Windows (two more run files, doc 63 § Cost).
 
+**The rules in C++ verified on the other devices (2026-12-29)**: `b2469f5d` on macOS (Apple M6) and on Windows
+(RTX 3500 Ada): the same forest to the tree and the same eight console answers as on Linux, 0 validation error
+(`docs/rundb/2026-12-29-apple-m6-layered-material-rules-in-cpp-validation.md`,
+`docs/rundb/2026-12-29-rtx-3500-ada-layered-material-rules-in-cpp-validation.md`; doc 63 § Known gaps).
+
+**The painted masks (2026-12-29; owner: "On continue dans l'ordre", then "Clipmap aligné, 4 m", "Clé de couche
+"Mask": 0 à 3", "Image du store, pinceau plus tard").** A terrain carries four 8-bit masks
+(`Geometry::HeightfieldMasks`), stored on the GPU as a clipmap on the levels of its heights (binding 3 of the
+heightfield set, 5 MiB whatever the terrain; `CDLODTerrainParameters::maskCells` is its fineness). A layer names the
+mask which paints it (`"Mask": 0` to `3`); the generated program first lays the layers by their rules, then every
+painted layer over the whole of it, its border shaped by the heights. The testbed's terrain paints the floor of its
+forest under every tree and takes an image for the zones painted by hand. Graphics docs 64 (the masks) and 63
+§ The painted masks (the layers); run `docs/rundb/2026-12-29-rtx-3070-ti-heightfield-masks.md`.
+
+Stated to the owner, not asked: the formula first written from the decision (`rule × (1 − authority) + mask`) let
+the GROUND show in the fade of a painted border (the rule lowered before the paint had covered it: a ring of earth
+around every painted patch, seen on the first picture); the paint is laid OVER the finished stack instead, which
+keeps the decision's meaning (where painted, the mask replaces the rule) without the ring. Two masks at one place:
+the upper layer of the stack covers the other, no normalization. A painted layer without a rule lies only where it
+is painted. A mask paints one layer. No `Mask` term in a rule (the owner's choice of the key).
+
 **Left in this item, in the order proposed** (each one a lot with its own proof; the owner ranks them):
 
-1. the masks owned by the terrain (binding 3 of the heightfield set): painted zones, drainage, forest floor; they
-   plug into `LayerRules` (a term which reads a mask, with its C++ side: the CPU copy of the mask);
+1. what is left of the masks: the DRAINAGE computed from the relief (the owner's third source, 2026-12-28; the
+   algorithm belongs to emeraude-base, with its unit tests; a prototype in Python was run on the testbed's relief
+   during the study); a BRUSH (console commands which paint a mask in place, uploading only what changed: today
+   masks are given whole); a console command which answers what the ground is at a point (height, normal, masks,
+   layers), which would also run the masks' side of `LayerRules::weights()` and `masksAt()`, compiled and not run
+   today; finer masks on a large terrain (1 m on 16 km needs a sparse store: doc 64 § Unreal Engine 5 and Unity);
 2. triplanar per layer (the cliffs stretch the UV of the surface; the noise stretches down them too);
 3. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
 4. the wetness modifier after the blend (the wet sand at the shore);
@@ -359,8 +384,7 @@ macOS and on Windows (two more run files, doc 63 § Cost).
    and is compressed twice on a cold cache); the owner of the three arrays in `getTextureMemory()`; a third scale
    or a stochastic tiling if the far tile's own repetition shows; a variation per layer; the physics and the sounds
    asking `LayerRules` for the layer under a contact (today the ground layer's physical material everywhere);
-8. `LayerRules` is not verified on macOS nor on Windows yet (its hash must give the same bits there: unsigned
-   32-bit arithmetic, no floating-point step before the last line).
+8. the painted masks are not verified on macOS nor on Windows yet.
 
 ## What remains
 

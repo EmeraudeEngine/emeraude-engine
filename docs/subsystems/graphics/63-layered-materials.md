@@ -7,7 +7,10 @@
 > same day), and on the other devices `docs/rundb/2026-12-29-apple-m6-layered-material-validation.md`,
 > `docs/rundb/2026-12-29-multi-layered-material-validation-on-windows.md`,
 > `docs/rundb/2026-12-29-apple-m6-layered-material-noise-validation.md`,
-> `docs/rundb/2026-12-29-multi-layered-material-noise-validation-on-windows.md`.
+> `docs/rundb/2026-12-29-multi-layered-material-noise-validation-on-windows.md`; the rules asked in C++ on the other
+> devices: `docs/rundb/2026-12-29-apple-m6-layered-material-rules-in-cpp-validation.md`,
+> `docs/rundb/2026-12-29-rtx-3500-ada-layered-material-rules-in-cpp-validation.md`; the painted masks:
+> `docs/rundb/2026-12-29-rtx-3070-ti-heightfield-masks.md`.
 
 ## What it is
 
@@ -63,6 +66,7 @@ the same question in C++ for a point (§ The rules asked in C++).
 | `Material` (layer) | the name of a STANDARD material of the store | a file with neither `Source`, `Parent` nor `Layers` | mandatory |
 | `Repeat` (layer) | multiplies the texture coordinates of the surface for this layer (then by the UVW scale the layer's material gives its textures) | above 0, up to 4096 | 1 |
 | `Rule` (layer) | where the layer lies: the PRODUCT of its terms | an array of 0 to 8 terms (`MaxTerms`); none = everywhere | none |
+| `Mask` (layer) | the mask of the surface which PAINTS the layer (§ The painted masks) | 0 to 3 (`LayerRules::MaskCount`); a mask paints one layer | none: the layer is not painted |
 | `Type` (term) | what the band is measured on | `Slope` (degrees from the horizontal, world normal of the geometry), `Altitude` (world Y, metres) or `Noise` (a noise of the material, 0 to 1) | mandatory |
 | `Min`, `Max` (term) | the band where the term is 1 | two numbers, `Min` ≤ `Max` | mandatory |
 | `FeatherMin`, `FeatherMax` (term) | the width over which the term falls to 0 below `Min` and above `Max` (smoothed) | 0 or more; 0 is a hard edge | 0 |
@@ -205,6 +209,51 @@ Written only when the material holds a noise (`LayerRules::noiseFunctionsGLSL()`
 - **Not done**: a far scale does not remove the repetition, it moves it to a tile 6 times larger; a third scale, or
   a stochastic tiling (Heitz and Neyret 2018; Mikkelsen, JCGT 2022: three reads per layer everywhere), would. A
   variation per layer.
+
+## The painted masks (the key `Mask`; owner, 2026-12-29)
+
+Owner decisions: 2026-12-28, "Hybride : règle + correction" (a rule everywhere, corrected by hand where it is wrong)
+and the masks "Au terrain"; 2026-12-29, "Clé de couche "Mask": 0 à 3". The masks themselves, their storage and their
+reading are the surface's: graphics doc 64. Here: what a layer does with one.
+
+A layer names the mask which paints it. The generated `surface()` then works in two rounds:
+
+1. **the rules**: the ground, then every layer over what lies under it by its rule, exactly as without masks. A layer
+   with a `Mask` and NO `Rule` lies nowhere in this round (a layer without both lies everywhere, as before);
+2. **the paint**: every painted layer, in the order of the stack, covers the WHOLE of round 1 by its mask, with the
+   same `emCover()` (the mask is the threshold, the border follows the heights of the textures).
+
+- Where a mask is 1 its layer shows alone, whatever the rules drew, the rock of a cliff included; where it is 0
+  nothing changes. In between, the heights decide: a painted border is never a straight fade.
+- Two masks painted at one place: the layer written later in the file covers the other (an ordered stack, no
+  normalization of the weights).
+- The ground can be painted too: it then shows through every layer the rules laid over it.
+- A mask paints ONE layer (a second `Mask` of the same number is refused); a layer has one mask.
+- A stack without any `Mask` asks nothing of the surface, and its `surface()` is written as before this lot: the
+  only text the lot adds is the second round and the `masks` member of the input, both under a painted layer.
+  Proven by the PICTURE, not by the text (doc 64 § Proof: the terrain and a crate drawn with an unpainted stack,
+  against the binary of before; the programs of a terrain changed for every material, their surface block having a
+  new member). A stack with a `Mask` asks for `SurfaceProgram::Requirement::SurfaceMasks` and reads `i.masks`.
+- On a geometry without masks (a mesh, a terrain loaded without them) every mask reads 0: a layer which is only
+  painted never shows there.
+- In C++: `LayerRules::addLayer(rule, paintedBy)`, `paintedBy(layer)`, `paintedLayer(mask)`, `isPainted()`,
+  `liesByRule(layer)`; `SurfacePoint::masks` gives `weights()` what the surface paints at the point (zeros by
+  default), and it answers, beside `masks` (the rules) and `shares` (the whole stack), `painted` (per layer, its
+  mask there) and `authority` (how much of the rules the paint covers, 0 to 1). The GLSL of round 2 is the same
+  `coverGLSL()` as round 1, given `paintedGLSL(layer)` (a component of `i.masks`) instead of the rule's expression.
+- ⚠️ `getLayeredMaterialLayersAt()` gives no masks to `weights()` (a material has none, a terrain does): it answers
+  the rules alone. The masks' side of `weights()` is run by a planting which owns the masks: the testbed's terrain
+  gives it what was painted by hand at each point, and no tree stands where another layer than the forest floor is
+  painted (doc 64 § Proof).
+- Refused, each with a traced `[Error]` naming the material and the layer: a `Mask` which is not a number from 0 to
+  3 ("its 'Mask' is one of the four masks of a surface, from 0 to 3"), a mask which already paints a layer under it
+  ("its 'Mask' already paints a layer under it (a mask paints one layer)"). A fractional number truncates toward
+  zero, as every integer key read through the base's `FastJSON::getValue()`.
+- Unreal Engine 5 and Unity paint a WEIGHT per layer, normalized with the others (weight-blended layers), which
+  replaces a rule entirely; UE5's non-weight-blended layers and its height blend are the closest to this: a painted
+  layer which overrides, with a border shaped by the height. Here painting is a correction over a rule which already
+  placed everything: nothing has to be painted for a terrain to be covered. Below both in that only four layers of a
+  stack can be painted (doc 64).
 
 ## The rules asked in C++ (`Material::LayerRules`; owner, 2026-12-29)
 
@@ -381,16 +430,16 @@ each, 11 terms of which 6 are moved by a noise and one is a `Noise`, a variation
 | | Unreal Engine 5 | Unity | Ours (2026-12-29) |
 |---|---|---|---|
 | Layers in one pass | landscape layers, bounded by the samplers of a component (shared samplers, or a runtime virtual texture which caches the blend) | URP: 4 per pass, more passes beyond; HDRP: 8 | 16, three samplers whatever the count |
-| Placement | painted weights; slope / altitude / noise written in the material graph | painted splat maps; a rule needs a custom shader or a tool | a rule in the file (slope, altitude, noise); **no painted weight yet: below both** |
+| Placement | painted weights; slope / altitude / noise written in the material graph | painted splat maps; a rule needs a custom shader or a tool | a rule in the file (slope, altitude, noise), corrected by four painted masks of the terrain (doc 64): a rule without a graph, **but four painted layers at 4 m, no brush: below both for painting** |
 | Repetition | distance blend and macro variation by graph nodes | a baked base map far away; a stochastic sampling node in Shader Graph | a far scale per layer chosen in the picture, a variation for the stack: equal to UE5's recipe, without its nodes |
 | Border | height blend (`LB_HeightBlend`) | HDRP height-based blend | height blend, `BlendDepth` |
 | Projection | triplanar by graph nodes | HDRP triplanar per layer | the UV of the surface only: **steep faces stretch, below both** |
 | Rays (reflections, global illumination) | the full material | the full material (HDRP) | a grey dielectric: **below both** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
-| Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; nothing painted yet |
+| Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
 
-What closes the gaps is in the item `multi-layer-splat-material`: masks (the terrain's binding 3), triplanar per
-layer, the relief chain, the rays, the wetness modifier.
+What closes the gaps is in the item `multi-layer-splat-material`: a brush and finer masks, the drainage computed
+from the relief, triplanar per layer, the relief chain, the rays, the wetness modifier.
 
 ## Known gaps
 
@@ -412,11 +461,19 @@ layer, the relief chain, the rays, the wetness modifier.
   it is given a footprint.
 - **Nothing but a planting asks the rules yet**: the physics and the sounds still read the ground layer's physical
   material everywhere (one contact material per surface).
+- **`weights()` with painted masks is run by one caller only**, the testbed's forest (doc 64 § Proof: 7 892 nodes
+  refused under two painted rectangles, no tree inside them in the picture). The console command answers the rules
+  alone, so the agreement of the two sides is seen on that picture, not measured point by point as the rules' was.
 - **Verified on macOS (Apple M6, MoltenVK) and on Windows (NVIDIA and Intel)** up to the noise, the far scale and
   the variation (`83b13e6c`: builds, gate, the terrain drawn with both grounds, 0 validation error, the cost). Not
   run there: the refusals of the new keys, a material written in GLSL which asks for `ViewSize` (compiled only), a
-  cold texture cache, and everything of `LayerRules` (written after). An array of five 1024² layers is 6.68 MiB on
-  the NVIDIA devices, 6.72 MiB on the Apple one, 7.75 MiB on the Intel one: not explained.
+  cold texture cache. An array of five 1024² layers is 6.68 MiB on the NVIDIA devices, 6.72 MiB on the Apple one,
+  7.75 MiB on the Intel one: not explained.
+- **`LayerRules` in C++ verified on macOS (Apple M6) and on Windows (RTX 3500 Ada)** at `b2469f5d` (2026-12-29, the
+  two run files named at the top): the same forest to the tree on the three OS (678 199 trees in 18 173 cells,
+  woodland threshold 0.405808, 520 660 nodes left bare by the ground; 682 602 / 13 046 / 0.485292 / 0 with the
+  default ground), the same eight answers of `getLayeredMaterialLayersAt()` to five printed digits, 0 validation
+  error. Not run there: the Intel device on Windows, a Debug run, the costs. The painted masks are not run there.
 - Not run: AMD; a device without block compression; the forward lane without bindless textures; a cutout written
   in GLSL on the Intel device since `SurfaceProgram`.
 

@@ -199,6 +199,22 @@ namespace EmEn::Graphics::Material
 		}
 	}
 
+	namespace
+	{
+		/** @brief Returns how the GLSL names one of the masks of the surface. @pre mask is below LayerRules::MaskCount. */
+		[[nodiscard]]
+		std::string
+		maskName (uint8_t mask) noexcept
+		{
+			constexpr std::string_view Components{"rgba"};
+
+			std::string name{"i.masks."};
+			name += Components.substr(mask, 1);
+
+			return name;
+		}
+	}
+
 	std::string
 	BlockWords::push (const std::array< float, 4 > & word) noexcept
 	{
@@ -218,6 +234,7 @@ namespace EmEn::Graphics::Material
 	LayerRules::clear () noexcept
 	{
 		m_rules.clear();
+		m_paints.clear();
 		m_fields.clear();
 		m_blendDepth = DefaultBlendDepth;
 	}
@@ -371,11 +388,16 @@ namespace EmEn::Graphics::Material
 	}
 
 	LayerRules::Refusal
-	LayerRules::addLayer (const Json::Value * rule) noexcept
+	LayerRules::addLayer (const Json::Value * rule, uint8_t paintedBy) noexcept
 	{
 		if ( m_rules.full() )
 		{
 			return {.reason = "the stack already holds 16 layers", .term = -1};
+		}
+
+		if ( paintedBy != NoMask && ( paintedBy >= MaskCount || this->paintedLayer(paintedBy) != m_paints.size() ) )
+		{
+			return {.reason = "the mask which paints it is not one of the four of a surface, or already paints a layer", .term = -1};
 		}
 
 		Rule terms;
@@ -409,10 +431,24 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		/* In capacity: full() is checked above. */
+		/* In capacity: full() is checked above, and the two vectors grow together. */
 		m_rules.push_back(terms);
+		m_paints.push_back({.mask = paintedBy, .alone = paintedBy != NoMask && rule == nullptr});
 
 		return {};
+	}
+
+	size_t
+	LayerRules::paintedLayer (uint8_t mask) const noexcept
+	{
+		size_t layer = 0;
+
+		while ( layer < m_paints.size() && ( mask == NoMask || m_paints[layer].mask != mask ) )
+		{
+			++layer;
+		}
+
+		return layer;
 	}
 
 	float
@@ -537,13 +573,14 @@ namespace EmEn::Graphics::Material
 		}
 
 		/* The ground, then every layer over what lies under it, as surface() stacks them; the heights are neutral, and
-		 * so is their mix. In capacity: the two vectors hold MaxLayers, as m_rules does. */
+		 * so is their mix. In capacity: the three vectors hold MaxLayers, as m_rules does. */
 		result.masks.push_back(1.0F);
 		result.shares.push_back(1.0F);
 
 		for ( size_t layer = 1; layer < m_rules.size(); ++layer )
 		{
-			const auto layerMask = mask(m_rules[layer], measures);
+			/* A layer which has a mask and no rule lies only where it is painted: surface() writes nothing for it here. */
+			const auto layerMask = m_paints[layer].alone ? 0.0F : mask(m_rules[layer], measures);
 			/* No texture is read: the two heights are the neutral one. */
 			const auto share = cover(layerMask, Heights{}, m_blendDepth);
 
@@ -555,6 +592,40 @@ namespace EmEn::Graphics::Material
 			result.masks.push_back(layerMask);
 			result.shares.push_back(share);
 		}
+
+		/* Then the painted layers, the ground included, each one over the whole stack by its mask (i.masks.<c>). */
+		auto untouched = 1.0F;
+
+		for ( size_t layer = 0; layer < m_paints.size(); ++layer )
+		{
+			const auto channel = m_paints[layer].mask;
+			auto painted = 0.0F;
+
+			/* NOTE: Written as what is accepted: a value which is not a number fails the comparison and reads 0. */
+			if ( channel != NoMask && point.masks[channel] > 0.0F )
+			{
+				painted = std::min(point.masks[channel], 1.0F);
+			}
+
+			result.painted.push_back(painted);
+
+			if ( painted <= 0.0F )
+			{
+				continue;
+			}
+
+			const auto share = cover(painted, Heights{}, m_blendDepth);
+
+			for ( auto & under : result.shares )
+			{
+				under *= 1.0F - share;
+			}
+
+			result.shares[layer] += share;
+			untouched *= 1.0F - share;
+		}
+
+		result.authority = 1.0F - untouched;
 
 		for ( size_t layer = 1; layer < result.shares.size(); ++layer )
 		{
@@ -589,6 +660,14 @@ namespace EmEn::Graphics::Material
 	LayerRules::fieldName (size_t index) noexcept
 	{
 		return "emField" + std::to_string(index);
+	}
+
+	std::string
+	LayerRules::paintedGLSL (size_t layer) const noexcept
+	{
+		const auto channel = m_paints[layer].mask;
+
+		return channel != NoMask ? maskName(channel) : std::string{};
 	}
 
 	std::string

@@ -234,6 +234,7 @@
 #include "Graphics/Geometry/GenerationParameters.hpp"
 #include "Graphics/Geometry/Geometries.hpp"
 #include "Graphics/Geometry/HeightfieldDetailSurfaceResource.hpp"
+#include "Graphics/Geometry/HeightfieldMasks.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/IndexedVertexResource.hpp"
 #include "Graphics/Geometry/Interface.hpp"

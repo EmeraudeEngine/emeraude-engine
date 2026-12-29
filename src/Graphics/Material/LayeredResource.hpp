@@ -105,6 +105,12 @@ namespace EmEn::Graphics::Material
 	 *
 	 * @note Layer 0 is the ground: it has no rule. Each following layer covers what is under it where EVERY term of
 	 * its rule holds (the terms are multiplied), the border moved by the heights of the two (the higher one wins).
+	 * @note "Mask": 0 to 3 names the mask of the surface which PAINTS a layer (a terrain gives four,
+	 * Geometry::HeightfieldMasks; owner, 2026-12-29). The layers are first laid by their rules; then every painted layer
+	 * covers the whole of it by its mask, the border moved by the heights like any other: where a mask is 1 its layer
+	 * shows alone, whatever the rules drew. A painted layer without a "Rule" lies only where it is painted; the ground
+	 * can be painted too (it shows through everything). A mask paints one layer. On a geometry without masks nothing is
+	 * painted.
 	 * @note A noise is a field of values from 0 to 1 read at the world position (X and Z, in metres): its "Scale" is
 	 * the size of its largest features, "Octaves" (1 to 4, 3 by default) how many finer ones are added, "Seed" (0 to
 	 * 65535) which field it is. A "Slope" or "Altitude" term with a "Noise" reads its measure moved by up to
@@ -150,6 +156,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKRepeat{"Repeat"};
 			/* The keys of what a rule holds are LayerRules's. */
 			static constexpr auto JKRule{"Rule"};
+			static constexpr auto JKMask{"Mask"};
 			static constexpr auto JKVariation{"Variation"};
 			static constexpr auto JKFarRepeat{"FarRepeat"};
 			static constexpr auto JKFarTileSize{"FarTileSize"};

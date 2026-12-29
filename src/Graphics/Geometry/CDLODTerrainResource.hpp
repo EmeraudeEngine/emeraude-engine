@@ -67,6 +67,7 @@ namespace EmEn::Graphics
 
 namespace EmEn::Graphics::Geometry
 {
+	class HeightfieldMasks;
 	struct LODView;
 }
 
@@ -108,6 +109,14 @@ namespace EmEn::Graphics::Geometry
 		uint32_t clipTexels{2048};
 		/** @brief A clip level re-centres by this many of its texels at a time (the strip width). */
 		uint32_t clipUpdateTexels{32};
+		/**
+		 * @brief Cells of the terrain per texel of its masks, at the finest level (Geometry::HeightfieldMasks): a power
+		 * of two, at most half of clipUpdateTexels. 0: the terrain has no mask, and binds one neutral texel.
+		 * @note The masks are a clipmap on the levels of the heights, each level with clipTexels / maskCells texels a
+		 * side: at 4 cells of 1 m, five levels of 512² texels of four 8-bit masks take 5 MiB of video memory, whatever
+		 * the size of the terrain.
+		 */
+		uint32_t maskCells{0};
 		/** @brief Distance (m) up to which the finest level of detail is drawn; every next level doubles it. */
 		float detailDistance{384.0F};
 		/** @brief Where, in a level's distance ring, the geomorph toward the next level starts (Strugar: 0.66). */
@@ -524,6 +533,38 @@ namespace EmEn::Graphics::Geometry
 			bool load (const std::shared_ptr< const Base::VertexFactory::Grid< float > > & source, const CDLODTerrainParameters & parameters) noexcept;
 
 			/**
+			 * @brief Gives the terrain its masks, or other ones: what the material drawn on it reads as 'masks', and what
+			 * masksAt() answers.
+			 * @note Any thread, once load() has returned. The masks are shared and never written again; the render thread
+			 * uploads them whole at its next frame (updateSurfaceVideoMemory()), then by strips as the levels move.
+			 * @param masks The masks, their pyramid built (HeightfieldMasks::buildPyramid()), of cellCount / maskCells
+			 * cells a side. A null pointer takes the masks away: every mask reads 0.
+			 * @return bool False, the masks of before kept, when the terrain was loaded without masks
+			 * (CDLODTerrainParameters::maskCells), or when these do not have its size or its levels.
+			 */
+			[[nodiscard]]
+			bool setMasks (std::shared_ptr< const HeightfieldMasks > masks) noexcept;
+
+			/**
+			 * @brief Returns the masks of the terrain.
+			 * @note Any thread.
+			 * @return std::shared_ptr< const HeightfieldMasks > Null without masks.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< const HeightfieldMasks > masks () const noexcept;
+
+			/**
+			 * @brief Returns the four masks at a place of the terrain, from 0 to 1, as the fragment program reads them close
+			 * to the camera.
+			 * @note Any thread.
+			 * @param positionX The X of the place in the terrain's own space, in metres (0 at its centre).
+			 * @param positionZ The Z of the place.
+			 * @return Base::Math::Vector< 4, float > Zeros without masks; the border's values outside of the terrain.
+			 */
+			[[nodiscard]]
+			Base::Math::Vector< 4, float > masksAt (float positionX, float positionZ) const noexcept;
+
+			/**
 			 * @brief Rebuilds the ray-tracing proxy around the camera when it gets too close to its edge, or when the
 			 * window of the terrain's own cells (CDLODTerrainParameters::rayTracingProxyDetailRadius) has to follow it.
 			 * @note Logic thread, once per cycle. The proxy is generated on the thread pool and published by
@@ -574,6 +615,13 @@ namespace EmEn::Graphics::Geometry
 				int64_t z0{0};
 				int64_t x1{0};
 				int64_t z1{0};
+			};
+
+			/** @brief The low corner (X, Z) of a square window of lattice indices, before and after a move. */
+			struct WindowMove
+			{
+				std::array< int64_t, 2 > from{};
+				std::array< int64_t, 2 > to{};
 			};
 
 			/**
@@ -645,6 +693,57 @@ namespace EmEn::Graphics::Geometry
 			 * @param bakes Receives the bake regions {texel x, texel z, width, height, layer}.
 			 */
 			void stageLevelRects (uint32_t level, const std::vector< LatticeRect > & rects, std::vector< uint16_t > & stagingData, std::vector< VkBufferImageCopy > & copies, std::vector< std::array< int32_t, 5 > > & bakes) const noexcept;
+
+			/**
+			 * @brief Returns the rectangles which entered a square window of lattice indices when its low corner moved.
+			 * @param move The low corner before and after.
+			 * @param size The side of the window.
+			 * @param whole The whole window is asked, whatever the move.
+			 * @return std::vector< LatticeRect > The whole window too when it moved by its side or more; nothing when it
+			 * did not move.
+			 */
+			[[nodiscard]]
+			static std::vector< LatticeRect > enteredRects (const WindowMove & move, int64_t size, bool whole) noexcept;
+
+			/**
+			 * @brief Returns the texels along a side of a level of the mask clipmap; 1 for a terrain without masks.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t maskTexelCount () const noexcept;
+
+			/**
+			 * @brief Returns the low corner of the window of a mask level, in its own lattice, for a centre of the height
+			 * level: the first mask point at or after the low corner of the heights' window.
+			 * @param center The centre of the height level, in its lattice.
+			 * @return std::array< int64_t, 2 >
+			 */
+			[[nodiscard]]
+			std::array< int64_t, 2 > maskWindowFor (const std::array< int64_t, 2 > & center) const noexcept;
+
+			/**
+			 * @brief Stages lattice rectangles of a level of the mask clipmap: their texels appended to the staging data,
+			 * one copy region per toroidal texel rectangle.
+			 * @param level The clip level.
+			 * @param rects The rectangles to rewrite, in the lattice of the mask level.
+			 * @param masks The masks read; null stages zeros.
+			 * @param stagingData Receives the texels, four bytes each.
+			 * @param copies Receives the copy regions.
+			 */
+			void stageMaskRects (uint32_t level, const std::vector< LatticeRect > & rects, const HeightfieldMasks * masks, std::vector< uint8_t > & stagingData, std::vector< VkBufferImageCopy > & copies) const noexcept;
+
+			/**
+			 * @brief Brings the mask clipmap up to date for a camera: everything at the first frame and when the terrain
+			 * was given other masks, otherwise what entered each level's window.
+			 * @note Render thread, called by updateSurfaceVideoMemory() BEFORE it moves the levels: it reads their centres
+			 * of the frame before. Its own command buffer, submitted ahead of every pass of the frame.
+			 * @param lodViewPosition The camera.
+			 * @param frameIndex The frame-in-flight index.
+			 * @param full The surface was never uploaded.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool updateMaskClipmap (const Base::Math::Vector< 3, float > & lodViewPosition, uint32_t frameIndex, bool full) noexcept;
 
 			/**
 			 * @brief Writes the frame's uniform section.
@@ -723,6 +822,8 @@ namespace EmEn::Graphics::Geometry
 			std::shared_ptr< Vulkan::ImageView > m_heightView;
 			std::shared_ptr< Vulkan::Image > m_normalImage;
 			std::shared_ptr< Vulkan::ImageView > m_normalView;
+			std::shared_ptr< Vulkan::Image > m_maskImage;
+			std::shared_ptr< Vulkan::ImageView > m_maskView;
 			std::shared_ptr< Vulkan::Sampler > m_sampler;
 			std::unique_ptr< Vulkan::UniformBufferObject > m_uniformBuffer;
 			std::shared_ptr< Vulkan::DescriptorPool > m_descriptorPool;
@@ -734,9 +835,17 @@ namespace EmEn::Graphics::Geometry
 			std::shared_ptr< Vulkan::CommandPool > m_commandPool;
 			std::vector< std::shared_ptr< Vulkan::CommandBuffer > > m_commandBuffers; ///< One per frame in flight.
 			std::vector< std::unique_ptr< Vulkan::Buffer > > m_stagingBuffers; ///< One per frame in flight.
+			std::vector< std::shared_ptr< Vulkan::CommandBuffer > > m_maskCommandBuffers; ///< One per frame in flight.
+			std::vector< std::unique_ptr< Vulkan::Buffer > > m_maskStagingBuffers; ///< One per frame in flight.
 			std::array< std::array< int64_t, 2 >, HeightfieldSurface::MaxClipLevels > m_levelCenters{}; ///< World lattice index of each level's centre.
 			VkDeviceSize m_uniformSectionSize{0};
 			uint32_t m_currentFrameIndex{0};
+			uint32_t m_uploadedMasksGeneration{0}; ///< The generation of the masks the clipmap holds.
+
+			/* Masks (any thread, under their mutex). */
+			mutable Base::Mutex m_masksAccess;
+			std::shared_ptr< const HeightfieldMasks > m_masks EMEN_GUARDED_BY(m_masksAccess);
+			uint32_t m_masksGeneration EMEN_GUARDED_BY(m_masksAccess){0}; ///< Counts the calls of setMasks().
 
 			/* Selection (render thread, one pass at a time). */
 			mutable std::vector< Selection > m_selection;

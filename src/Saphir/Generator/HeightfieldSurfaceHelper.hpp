@@ -54,7 +54,8 @@ namespace EmEn::Saphir::Generator
 	 * @brief Returns the cached descriptor set layout of a heightfield surface (Graphics::Geometry::HeightfieldSurface).
 	 * @note Binding 0 = height clipmap, 1 = normal clipmap (both sampler2DArray), 2 = the per-frame
 	 * uniform block; all visible to the vertex AND fragment stages (the vertex stage lights its frame
-	 * from the normals too). A heightfield program binds it at its PerModel set index.
+	 * from the normals too). Binding 3 = mask clipmap (sampler2DArray), fragment stage only. A heightfield
+	 * program binds it at its PerModel set index.
 	 * @param layoutManager A reference to the layout manager.
 	 * @return std::shared_ptr< Vulkan::DescriptorSetLayout >
 	 */
@@ -66,7 +67,9 @@ namespace EmEn::Saphir::Generator
 	 * @brief Declares, in a shader, the heightfield surface: its two samplers, its uniform block and
 	 * the GLSL functions reading them — `hfHeight(xz, level)` and `hfNormalAt(xz, level)`, plus, in a
 	 * fragment stage, `hfPixelNormalAt(xz)` (the normal of the finest level that covers the pixel and
-	 * is not finer than its footprint, blended between two levels).
+	 * is not finer than its footprint, blended between two levels), the mask sampler and `hfMasksAt(xz)`
+	 * (the four painted masks of the surface, read the same way at the fineness of the masks; zeros for
+	 * a surface without masks).
 	 * @param shader A reference to the shader.
 	 * @param setIndex The descriptor set index the surface is bound at (the program's PerModel set).
 	 * @param fragmentStage Whether this is the fragment stage (adds the per-pixel lookup).

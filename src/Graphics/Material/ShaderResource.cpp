@@ -140,6 +140,7 @@ namespace EmEn::Graphics::Material
 			Geometry::HeightfieldSurface::UniformBlockName, Geometry::HeightfieldSurface::UniformBlockInstance,
 			Geometry::HeightfieldSurface::PixelPositionVarying, Geometry::HeightfieldSurface::PixelToWorldVarying, Geometry::HeightfieldSurface::PixelToViewVarying,
 			"hfHeight", "hfNormalAt", "hfPixelNormalAt",
+			Geometry::HeightfieldSurface::MasksSamplerName, Geometry::HeightfieldSurface::MasksFunctionName,
 			/* The surface of an ocean. */
 			Geometry::OceanSurface::DisplacementSamplerName, Geometry::OceanSurface::SlopesSamplerName, Geometry::OceanSurface::PreviousDisplacementSamplerName,
 			Geometry::OceanSurface::PreviousPositionVariable, Geometry::OceanSurface::FoamSamplerName, Geometry::OceanSurface::ShelterSamplerName,
@@ -484,7 +485,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		constexpr std::array< std::pair< std::string_view, Requirement >, 10 > Requirements{{
+		constexpr std::array< std::pair< std::string_view, Requirement >, 11 > Requirements{{
 			{"UV", Requirement::UV},
 			{"UV1", Requirement::UV1},
 			{"TangentSpace", Requirement::TangentSpace},
@@ -494,7 +495,8 @@ namespace EmEn::Graphics::Material
 			{"ViewDirection", Requirement::ViewDirection},
 			{"Time", Requirement::Time},
 			{"PerceptualQualityFactor", Requirement::PerceptualQualityFactor},
-			{"ViewSize", Requirement::ViewSize}
+			{"ViewSize", Requirement::ViewSize},
+			{"SurfaceMasks", Requirement::SurfaceMasks}
 		}};
 
 		/* NOTE: Through a span: the iterator of an array is a pointer or a class, depending on the standard library. */
@@ -507,7 +509,7 @@ namespace EmEn::Graphics::Material
 
 			if ( requirementIt == known.end() )
 			{
-				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time, PerceptualQualityFactor or ViewSize !";
+				TraceError{ClassId} << "The shader material '" << this->name() << "' requires '" << name << "', which is not UV, UV1, TangentSpace, WorldPosition, WorldNormal, VertexColor, ViewDirection, Time, PerceptualQualityFactor, ViewSize or SurfaceMasks !";
 
 				return false;
 			}

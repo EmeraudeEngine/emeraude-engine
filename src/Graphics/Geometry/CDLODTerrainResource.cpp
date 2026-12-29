@@ -32,7 +32,9 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <span>
@@ -45,6 +47,7 @@
 #include "Graphics/Effects/Lighting/RTAO.hpp"
 #include "Graphics/Effects/Lighting/RTContactShadows.hpp"
 #include "Graphics/Frustum.hpp"
+#include "Graphics/Geometry/HeightfieldMasks.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/LODView.hpp"
@@ -356,6 +359,11 @@ namespace EmEn::Graphics::Geometry
 			bytes += ranges.size() * sizeof(std::array< float, 2 >);
 		}
 
+		if ( const auto masks = this->masks(); masks != nullptr )
+		{
+			bytes += masks->memoryOccupied();
+		}
+
 		if ( m_vertexBufferObject != nullptr )
 		{
 			bytes += m_vertexBufferObject->bytes();
@@ -444,6 +452,17 @@ namespace EmEn::Graphics::Geometry
 		if ( m_clipLevelCount > HeightfieldSurface::MaxClipLevels || (cellCount >> m_clipLevelCount) == 0 )
 		{
 			TraceError{ClassId} << "Terrain '" << this->name() << "': " << m_clipLevelCount << " clip levels of " << m_parameters.clipTexels << " texels would be needed for " << cellCount << " cells, " << HeightfieldSurface::MaxClipLevels << " at most.";
+
+			return this->setLoadSuccess(false);
+		}
+
+		/* The masks ride on the levels of the heights with a coarser texel. A window of theirs starts at the first mask
+		 * point inside the heights' window and holds clipTexels / maskCells of them: the two points around a place a level
+		 * is valid at (its margin is the strip, plus 2 texels) are inside it as long as two mask texels fit in that margin.
+		 * Their coarsest level must still have a cell. */
+		if ( const auto maskCells = m_parameters.maskCells; maskCells != 0 && ( !isPowerOfTwo(maskCells) || maskCells * 2 > m_parameters.clipUpdateTexels || ((cellCount / maskCells) >> (m_clipLevelCount - 1)) == 0 ) )
+		{
+			TraceError{ClassId} << "Terrain '" << this->name() << "': masks of " << maskCells << " cells a texel are refused: a power of two, at most half of the strip (" << m_parameters.clipUpdateTexels << " texels), which leaves a cell to each of the " << m_clipLevelCount << " clip levels.";
 
 			return this->setLoadSuccess(false);
 		}
@@ -1098,6 +1117,32 @@ namespace EmEn::Graphics::Geometry
 			return false;
 		}
 
+		/* The masks: the levels of the heights with a coarser texel, or one neutral texel for a terrain without masks. */
+		{
+			const auto maskTexels = this->maskTexelCount();
+
+			m_maskImage = std::make_shared< Image >(device, VK_IMAGE_TYPE_2D, HeightfieldSurface::MaskFormat, VkExtent3D{maskTexels, maskTexels, 1}, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 1, m_parameters.maskCells != 0 ? levels : 1U);
+			m_maskImage->setIdentifier(ClassId, this->name(), "MaskClipmap");
+			m_maskImage->setMemoryFamily(Vulkan::MemoryFamily::Geometry, ClassId);
+
+			if ( !m_maskImage->createOnHardware() )
+			{
+				Tracer::error(ClassId, "Unable to create the mask clipmap image !");
+
+				return false;
+			}
+
+			m_maskView = std::make_shared< ImageView >(m_maskImage, VK_IMAGE_VIEW_TYPE_2D_ARRAY, allLevels);
+			m_maskView->setIdentifier(ClassId, this->name(), "MaskClipmapView");
+
+			if ( !m_maskView->createOnHardware() )
+			{
+				Tracer::error(ClassId, "Unable to create the mask clipmap image view !");
+
+				return false;
+			}
+		}
+
 		/* REPEAT is the toroidal addressing: a world lattice point i lives in texel i mod N. */
 		{
 			VkSamplerCreateInfo createInfo{};
@@ -1146,7 +1191,7 @@ namespace EmEn::Graphics::Geometry
 		m_descriptorPool = std::make_shared< DescriptorPool >(
 			device,
 			std::vector< VkDescriptorPoolSize >{
-				{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, (2U * framesInFlight) + 1U},
+				{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, (3U * framesInFlight) + 1U},
 				{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, framesInFlight},
 				{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1U}
 			},
@@ -1187,7 +1232,8 @@ namespace EmEn::Graphics::Geometry
 				!descriptorSet->create() ||
 				!descriptorSet->writeCombinedImageSampler(HeightfieldSurface::HeightsBinding, *m_heightView, *m_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) ||
 				!descriptorSet->writeCombinedImageSampler(HeightfieldSurface::NormalsBinding, *m_normalView, *m_sampler, VK_IMAGE_LAYOUT_GENERAL) ||
-				!descriptorSet->writeUniformBuffer(HeightfieldSurface::UniformsBinding, uniforms)
+				!descriptorSet->writeUniformBuffer(HeightfieldSurface::UniformsBinding, uniforms) ||
+				!descriptorSet->writeCombinedImageSampler(HeightfieldSurface::MasksBinding, *m_maskView, *m_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 			)
 			{
 				Tracer::error(ClassId, "Unable to create a surface descriptor set !");
@@ -1273,12 +1319,15 @@ namespace EmEn::Graphics::Geometry
 
 		m_commandBuffers.clear();
 		m_stagingBuffers.clear();
+		m_maskCommandBuffers.clear();
+		m_maskStagingBuffers.clear();
 
 		for ( uint32_t frame = 0; frame < framesInFlight; ++frame )
 		{
 			auto commandBuffer = std::make_shared< CommandBuffer >(m_commandPool, true);
+			auto maskCommandBuffer = std::make_shared< CommandBuffer >(m_commandPool, true);
 
-			if ( !commandBuffer->isCreated() )
+			if ( !commandBuffer->isCreated() || !maskCommandBuffer->isCreated() )
 			{
 				Tracer::error(ClassId, "Unable to create a clipmap command buffer !");
 
@@ -1286,9 +1335,12 @@ namespace EmEn::Graphics::Geometry
 			}
 
 			commandBuffer->setIdentifier(ClassId, this->name(), "ClipmapCommandBuffer");
+			maskCommandBuffer->setIdentifier(ClassId, this->name(), "MaskClipmapCommandBuffer");
 
 			m_commandBuffers.emplace_back(std::move(commandBuffer));
 			m_stagingBuffers.emplace_back(nullptr);
+			m_maskCommandBuffers.emplace_back(std::move(maskCommandBuffer));
+			m_maskStagingBuffers.emplace_back(nullptr);
 		}
 
 		m_surfaceUploaded = false;
@@ -1362,6 +1414,290 @@ namespace EmEn::Graphics::Geometry
 		}
 	}
 
+	bool
+	CDLODTerrainResource::setMasks (std::shared_ptr< const HeightfieldMasks > masks) noexcept
+	{
+		if ( m_cellCount == 0 || m_parameters.maskCells == 0 )
+		{
+			TraceError{ClassId} << "Terrain '" << this->name() << "' takes no masks: it is not loaded, or it was loaded without any (CDLODTerrainParameters::maskCells is 0) !";
+
+			return false;
+		}
+
+		if ( masks != nullptr && ( masks->cellCount() != m_cellCount / m_parameters.maskCells || masks->levelCount() < m_clipLevelCount ) )
+		{
+			TraceError{ClassId} <<
+				"Terrain '" << this->name() << "' refuses masks of " << masks->cellCount() << " cells a side with " << masks->levelCount() << " level(s): " <<
+				(m_cellCount / m_parameters.maskCells) << " cells and " << m_clipLevelCount << " levels at least are expected (HeightfieldMasks::buildPyramid()) !";
+
+			return false;
+		}
+
+		const Base::MutexLock lock{m_masksAccess};
+
+		m_masks = std::move(masks);
+		++m_masksGeneration;
+
+		return true;
+	}
+
+	std::shared_ptr< const HeightfieldMasks >
+	CDLODTerrainResource::masks () const noexcept
+	{
+		const Base::MutexLock lock{m_masksAccess};
+
+		return m_masks;
+	}
+
+	Vector< 4, float >
+	CDLODTerrainResource::masksAt (float positionX, float positionZ) const noexcept
+	{
+		const auto masks = this->masks();
+
+		if ( masks == nullptr )
+		{
+			return {};
+		}
+
+		const auto size = static_cast< float >(m_cellCount) * m_cellSize;
+
+		return masks->sample((positionX / size) + 0.5F, (positionZ / size) + 0.5F);
+	}
+
+	std::vector< CDLODTerrainResource::LatticeRect >
+	CDLODTerrainResource::enteredRects (const WindowMove & move, int64_t size, bool whole) noexcept
+	{
+		std::vector< LatticeRect > rects;
+		const auto lowX = move.to[0];
+		const auto lowZ = move.to[1];
+		const auto deltaX = lowX - move.from[0];
+		const auto deltaZ = lowZ - move.from[1];
+
+		if ( whole || std::abs(deltaX) >= size || std::abs(deltaZ) >= size )
+		{
+			rects.push_back({lowX, lowZ, lowX + size, lowZ + size});
+
+			return rects;
+		}
+
+		if ( deltaX > 0 )
+		{
+			rects.push_back({move.from[0] + size, lowZ, lowX + size, lowZ + size});
+		}
+		else if ( deltaX < 0 )
+		{
+			rects.push_back({lowX, lowZ, move.from[0], lowZ + size});
+		}
+
+		if ( deltaZ > 0 )
+		{
+			rects.push_back({lowX, move.from[1] + size, lowX + size, lowZ + size});
+		}
+		else if ( deltaZ < 0 )
+		{
+			rects.push_back({lowX, lowZ, lowX + size, move.from[1]});
+		}
+
+		return rects;
+	}
+
+	uint32_t
+	CDLODTerrainResource::maskTexelCount () const noexcept
+	{
+		return m_parameters.maskCells != 0 ? m_parameters.clipTexels / m_parameters.maskCells : 1U;
+	}
+
+	std::array< int64_t, 2 >
+	CDLODTerrainResource::maskWindowFor (const std::array< int64_t, 2 > & center) const noexcept
+	{
+		const auto half = static_cast< int64_t >(m_parameters.clipTexels / 2U);
+		const auto ratio = static_cast< int64_t >(std::max(m_parameters.maskCells, 1U));
+
+		/* The ceiling of the division: the first mask point which is not before the low corner of the heights. */
+		return {-floorDivide(half - center[0], ratio), -floorDivide(half - center[1], ratio)};
+	}
+
+	void
+	CDLODTerrainResource::stageMaskRects (uint32_t level, const std::vector< LatticeRect > & rects, const HeightfieldMasks * masks, std::vector< uint8_t > & stagingData, std::vector< VkBufferImageCopy > & copies) const noexcept
+	{
+		const auto texels = static_cast< int64_t >(this->maskTexelCount());
+
+		for ( const auto & rect : rects )
+		{
+			for ( const auto & segmentZ : toroidalSegments(rect.z0, rect.z1, texels) )
+			{
+				for ( const auto & segmentX : toroidalSegments(rect.x0, rect.x1, texels) )
+				{
+					/* NOTE: Four bytes a texel: the offset of a copy is always a multiple of 4. */
+					VkBufferImageCopy copy{};
+					copy.bufferOffset = stagingData.size();
+					copy.bufferRowLength = 0;
+					copy.bufferImageHeight = 0;
+					copy.imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = 0, .baseArrayLayer = level, .layerCount = 1};
+					copy.imageOffset = {.x = static_cast< int32_t >(segmentX.texel), .y = static_cast< int32_t >(segmentZ.texel), .z = 0};
+					copy.imageExtent = {.width = static_cast< uint32_t >(segmentX.length), .height = static_cast< uint32_t >(segmentZ.length), .depth = 1};
+
+					for ( int64_t z = 0; z < segmentZ.length; ++z )
+					{
+						for ( int64_t x = 0; x < segmentX.length; ++x )
+						{
+							const auto texel = masks != nullptr ? masks->texel(level, {.x = segmentX.lattice + x, .z = segmentZ.lattice + z}) : HeightfieldMasks::Texel{};
+
+							stagingData.insert(stagingData.end(), texel.begin(), texel.end());
+						}
+					}
+
+					copies.push_back(copy);
+				}
+			}
+		}
+	}
+
+	bool
+	CDLODTerrainResource::updateMaskClipmap (const Vector< 3, float > & lodViewPosition, uint32_t frameIndex, bool full) noexcept
+	{
+		std::shared_ptr< const HeightfieldMasks > masks;
+		uint32_t generation = 0;
+
+		{
+			const Base::MutexLock lock{m_masksAccess};
+
+			masks = m_masks;
+			generation = m_masksGeneration;
+		}
+
+		/* Other masks were given: every level is written again. */
+		const bool whole = full || generation != m_uploadedMasksGeneration;
+
+		std::vector< uint8_t > stagingData;
+		std::vector< VkBufferImageCopy > copies;
+
+		if ( m_parameters.maskCells == 0 )
+		{
+			/* The neutral texel, once: its content is never read (hfSurface.masks.z is 0), its layout is. */
+			if ( full )
+			{
+				this->stageMaskRects(0, {{0, 0, 1, 1}}, nullptr, stagingData, copies);
+			}
+		}
+		else
+		{
+			const auto texels = static_cast< int64_t >(this->maskTexelCount());
+
+			for ( uint32_t level = 0; level < m_clipLevelCount; ++level )
+			{
+				/* The centre of the frame before: the heights' loop replaces it after this call. */
+				const auto & previous = *std::next(m_levelCenters.cbegin(), static_cast< std::ptrdiff_t >(level));
+				const WindowMove move{.from = this->maskWindowFor(previous), .to = this->maskWindowFor(this->levelCenterFor(level, lodViewPosition))};
+
+				this->stageMaskRects(level, enteredRects(move, texels, whole), masks.get(), stagingData, copies);
+			}
+		}
+
+		if ( copies.empty() )
+		{
+			return true;
+		}
+
+		auto & renderer = this->serviceProvider().graphicsRenderer();
+		auto & staging = m_maskStagingBuffers[frameIndex];
+
+		/* This frame's staging buffer was last read by this frame index's previous cycle, which the in-flight fence
+		 * already waited for. */
+		if ( staging == nullptr || staging->bytes() < stagingData.size() )
+		{
+			staging = std::make_unique< Buffer >(renderer.device(), 0, stagingData.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+			staging->setIdentifier(ClassId, this->name(), "MaskClipmapStaging");
+			staging->setMemoryFamily(Vulkan::MemoryFamily::Staging, ClassId);
+
+			if ( !staging->createOnHardware() )
+			{
+				Tracer::error(ClassId, "Unable to create the mask clipmap staging buffer !");
+
+				staging.reset();
+
+				return false;
+			}
+		}
+
+		if ( !staging->writeData(MemoryRegion{stagingData.data(), stagingData.size()}) )
+		{
+			Tracer::error(ClassId, "Unable to write the mask clipmap staging buffer !");
+
+			return false;
+		}
+
+		const auto & commandBuffer = m_maskCommandBuffers[frameIndex];
+
+		if ( !commandBuffer->begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT) )
+		{
+			Tracer::error(ClassId, "Unable to begin the mask clipmap command buffer !");
+
+			return false;
+		}
+
+		auto * const handle = commandBuffer->handle();
+
+		VkImageMemoryBarrier barrier{};
+		barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.image = m_maskImage->handle();
+		barrier.subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = VK_REMAINING_ARRAY_LAYERS};
+
+		/* 1. Masks to transfer. The first scope is every earlier command of the graphics queue: the frames still in
+		 * flight have finished reading the texels this frame rewrites. A surface never uploaded has nothing to keep. */
+		barrier.srcAccessMask = full ? 0 : VK_ACCESS_SHADER_READ_BIT;
+		barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		barrier.oldLayout = full ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+
+		vkCmdPipelineBarrier(handle, full ? static_cast< VkPipelineStageFlags >(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT) : static_cast< VkPipelineStageFlags >(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT), VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+		/* 2. The texels. */
+		vkCmdCopyBufferToImage(handle, staging->handle(), m_maskImage->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, static_cast< uint32_t >(copies.size()), copies.data());
+
+		/* 3. Masks readable by the frame. */
+		barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+		vkCmdPipelineBarrier(handle, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+
+		if ( !commandBuffer->end() )
+		{
+			Tracer::error(ClassId, "Unable to end the mask clipmap command buffer !");
+
+			return false;
+		}
+
+		/* No semaphore, no fence: queue order runs this before every pass of the frame, and the frame's own fence signal
+		 * covers every command submitted to the queue before it. */
+		if ( !renderer.graphicsQueue()->submit(*commandBuffer) )
+		{
+			Tracer::error(ClassId, "Unable to submit the mask clipmap update !");
+
+			return false;
+		}
+
+		m_maskImage->setCurrentImageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		m_uploadedMasksGeneration = generation;
+
+		if ( whole )
+		{
+			if ( m_parameters.maskCells != 0 )
+			{
+				TraceInfo{ClassId} << "Terrain '" << this->name() << "': mask clipmap uploaded (" << (stagingData.size() / 1024) << " KiB, " << copies.size() << " copies" << (masks == nullptr ? ", no masks given: zeros" : "") << ").";
+			}
+
+			/* The whole upload's staging buffer is megabytes: retired, the next strips allocate a small one. */
+			renderer.deferredDestructor().retireObject(std::move(staging));
+		}
+
+		return true;
+	}
+
 	void
 	CDLODTerrainResource::writeUniforms (uint32_t frameIndex) const noexcept
 	{
@@ -1370,6 +1706,7 @@ namespace EmEn::Graphics::Geometry
 		uniforms.grid = {m_cellSize, static_cast< float >(m_parameters.clipTexels), static_cast< float >(m_clipLevelCount), static_cast< float >(m_parameters.patchQuads)};
 		uniforms.height = {m_heightRange, m_heightMinimum, ReliefLimits.geometryMinimum, ReliefLimits.parallaxMinimum};
 		uniforms.textureCoordinates = m_textureCoordinates;
+		uniforms.masks = {static_cast< float >(std::max(m_parameters.maskCells, 1U)), static_cast< float >(this->maskTexelCount()), m_parameters.maskCells != 0 ? 1.0F : 0.0F, 0.0F};
 
 		/* A level is valid over its window minus the strip it may lag by and the bake's border. */
 		const auto validHalfTexels = static_cast< float >((m_parameters.clipTexels / 2U) - m_parameters.clipUpdateTexels - 2U);
@@ -1413,6 +1750,12 @@ namespace EmEn::Graphics::Geometry
 		const auto half = static_cast< int64_t >(m_parameters.clipTexels / 2U);
 		const auto texels = static_cast< int64_t >(m_parameters.clipTexels);
 		const bool full = !m_surfaceUploaded;
+
+		/* The masks first: they read the centres of the frame before, which the loop below replaces. */
+		if ( !this->updateMaskClipmap(lodViewPosition, frameIndex, full) )
+		{
+			return false;
+		}
 
 		std::vector< uint16_t > stagingData;
 		std::vector< VkBufferImageCopy > copies;
@@ -2082,6 +2425,8 @@ namespace EmEn::Graphics::Geometry
 
 		retireAll(m_stagingBuffers);
 		retireAll(m_commandBuffers);
+		retireAll(m_maskStagingBuffers);
+		retireAll(m_maskCommandBuffers);
 		deferredDestructor.retireObject(std::move(m_commandPool));
 		deferredDestructor.retireObject(std::move(m_bakeDescriptorSet));
 		deferredDestructor.retireObject(std::move(m_bakePipeline));
@@ -2091,6 +2436,8 @@ namespace EmEn::Graphics::Geometry
 		deferredDestructor.retireObject(std::move(m_descriptorPool));
 		deferredDestructor.retireObject(std::move(m_uniformBuffer));
 		deferredDestructor.retireObject(std::move(m_sampler));
+		deferredDestructor.retireObject(std::move(m_maskView));
+		deferredDestructor.retireObject(std::move(m_maskImage));
 		deferredDestructor.retireObject(std::move(m_normalView));
 		deferredDestructor.retireObject(std::move(m_normalImage));
 		deferredDestructor.retireObject(std::move(m_heightView));
