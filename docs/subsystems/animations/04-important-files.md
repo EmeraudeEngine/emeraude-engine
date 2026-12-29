@@ -4,6 +4,7 @@
 - `SkeletonResource.hpp/.cpp` — Managed resource wrapping `Skeleton<float>`
 - `AnimationClipResource.hpp/.cpp` — Managed resource wrapping `AnimationClip<float>`
 - `SkeletalAnimator.hpp/.cpp` — Per-instance evaluator (sampling, FK, skinning matrices)
+- `GaitBlendMaker.hpp/.cpp` — `makeGaitBlend()`: the rest, the walk and the run of a character, from the names of its clips and feet
 - `PlaybackWrap.hpp` — The wrap enum, shared by both evaluators
 - `Scenes/Component/NodeAnimation.hpp/.cpp` — The node-hierarchy evaluator
 
@@ -15,6 +16,7 @@
 - `Base/Animation/Skin.hpp` — Mesh-to-skeleton binding
 - `Base/Animation/PlaybackWrap.hpp`, `JointPose.hpp`, `ClipCrossFader.hpp` — The time of a clip, the pose, the clips mixed
 - `Base/Animation/JointMask.hpp`, `LayeredClipPlayer.hpp` — The joints an overlay drives, the clips over a part of the body
+- `Base/Animation/GaitBlend.hpp`, `GaitAnalysis.hpp` — The gaits mixed by the speed, the landings of the feet
 
 ### Vertex Factory Integration
 - `Base/VertexFactory/ShapeLoadResult.hpp` — Bundles Shape + optional Skeleton + optional Skin

@@ -28,10 +28,12 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -40,6 +42,7 @@
 /* Local inclusions. */
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/GaitBlend.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
@@ -143,12 +146,41 @@ namespace EmEn::Animations
 		}
 	}
 
+	void
+	SkeletalAnimator::addGaitBlend (const std::shared_ptr< const Base::Animation::GaitBlend< float > > & blend) noexcept
+	{
+		if ( blend == nullptr )
+		{
+			return;
+		}
+
+		const auto it = std::ranges::find_if(m_gaitBlends, [&blend] (const auto & known) {
+			return known->name() == blend->name();
+		});
+
+		if ( it != m_gaitBlends.end() )
+		{
+			*it = blend;
+		}
+		else
+		{
+			m_gaitBlends.push_back(blend);
+		}
+	}
+
 	std::string
 	SkeletalAnimator::activeClipName () const noexcept
 	{
 		const auto layers = m_player.body().layers();
 
-		return layers.empty() ? std::string{} : layers.back().clip->name();
+		if ( layers.empty() )
+		{
+			return {};
+		}
+
+		const auto & active = layers.back();
+
+		return active.blend != nullptr ? active.blend->name() : active.clip->name();
 	}
 
 	/* ---- Direct mode ---- */
@@ -174,6 +206,39 @@ namespace EmEn::Animations
 		m_paused = false;
 
 		return true;
+	}
+
+	bool
+	SkeletalAnimator::playGaitBlend (const std::string & blendName, float fadeSeconds) noexcept
+	{
+		const auto it = std::ranges::find_if(m_gaitBlends, [&blendName] (const auto & blend) {
+			return blend->name() == blendName;
+		});
+
+		if ( it == m_gaitBlends.end() )
+		{
+			return false;
+		}
+
+		if ( !m_player.body().playBlend(*it, fadeSeconds) )
+		{
+			TraceError{ClassId} << "The gait blend '" << blendName << "' cannot start with a fade of " << fadeSeconds << " s, refused !";
+
+			return false;
+		}
+
+		m_paused = false;
+
+		return true;
+	}
+
+	void
+	SkeletalAnimator::setGaitSpeed (float speed) noexcept
+	{
+		if ( !m_player.body().setGaitSpeed(speed) )
+		{
+			TraceError{ClassId} << "The speed of the body must be finite and not negative, refused !";
+		}
 	}
 
 	bool
@@ -320,7 +385,20 @@ namespace EmEn::Animations
 			return;
 		}
 
-		sampleClipPose(*layers.back().clip, m_skeleton->skeleton(), timeSeconds, std::span{m_localPoses});
+		const auto & active = layers.back();
+
+		if ( active.blend != nullptr )
+		{
+			const auto speed = m_player.body().gaitSpeed();
+
+			Base::Animation::GaitState< float > state{.speed = speed};
+			active.blend->advance(state, std::isfinite(timeSeconds) ? std::max(timeSeconds, 0.0F) : 0.0F, speed);
+			active.blend->evaluate(state, m_skeleton->skeleton(), std::span{m_localPoses}, std::span{m_buffers.blend});
+		}
+		else
+		{
+			sampleClipPose(*active.clip, m_skeleton->skeleton(), timeSeconds, std::span{m_localPoses});
+		}
 
 		this->computePose();
 	}

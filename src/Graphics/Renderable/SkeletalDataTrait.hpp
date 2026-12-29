@@ -30,12 +30,16 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <algorithm> // IWYU pragma: keep (std::ranges::find_if is <algorithm>'s by the standard; libstdc++ defines it in a header <ranges> re-exports)
+#include <iterator>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
 
 /* Local inclusions for usages. */
+#include "Animation/GaitBlend.hpp"
 #include "Animation/Skin.hpp"
 
 namespace EmEn::Animations
@@ -161,6 +165,44 @@ namespace EmEn::Graphics::Renderable
 			}
 
 			/**
+			 * @brief Returns the gait blends: the clips of the character at rest, walking and running, mixed by its speed.
+			 * @return const std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > &
+			 */
+			[[nodiscard]]
+			const std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > &
+			gaitBlends () const noexcept
+			{
+				return m_gaitBlends;
+			}
+
+			/**
+			 * @brief Gives a gait blend to every character of this renderable. It replaces the one of the same name.
+			 * @note An animator reads them once, when its visual creates it.
+			 * @param blend The blend (Animations::makeGaitBlend()). A null one is ignored.
+			 */
+			void
+			setGaitBlend (std::shared_ptr< const Base::Animation::GaitBlend< float > > blend) noexcept
+			{
+				if ( blend == nullptr )
+				{
+					return;
+				}
+
+				const auto it = std::ranges::find_if(m_gaitBlends, [&blend] (const auto & known) {
+					return known->name() == blend->name();
+				});
+
+				if ( it != m_gaitBlends.end() )
+				{
+					*it = std::move(blend);
+				}
+				else
+				{
+					m_gaitBlends.push_back(std::move(blend));
+				}
+			}
+
+			/**
 			 * @brief Returns whether the first clip must start playing by itself.
 			 * @note ⚠️ Default TRUE, which is the historical behaviour: Component::Visual plays
 			 * clip 0 when it lazily creates its animator. A consumer that wants the BIND POSE
@@ -230,6 +272,7 @@ namespace EmEn::Graphics::Renderable
 			std::shared_ptr< Animations::SkeletonResource > m_skeleton;
 			Base::Animation::Skin< float > m_skin;
 			std::vector< std::shared_ptr< Animations::AnimationClipResource > > m_animationClips;
+			std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > m_gaitBlends;
 			std::string m_autoPlayClipName;
 			bool m_autoPlayFirstClip{true};
 	};

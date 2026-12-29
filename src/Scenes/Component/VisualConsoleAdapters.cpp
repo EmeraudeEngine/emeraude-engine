@@ -44,7 +44,10 @@
 /* Local inclusions. */
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/GaitAnalysis.hpp"
+#include "Animation/GaitBlend.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
+#include "Animations/GaitBlendMaker.hpp"
 #include "Animations/PlaybackWrap.hpp"
 #include "Animations/SkeletalAnimator.hpp"
 #include "Console/ControllableTrait.hpp"
@@ -52,6 +55,7 @@
 #include "Console/Types.hpp"
 #include "FastJSON.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
+#include "Graphics/Renderable/SkeletalDataTrait.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "MultipleVisuals.hpp"
@@ -162,11 +166,30 @@ namespace EmEn::Scenes::Component
 				const auto & playing = crossFader.layers()[index];
 
 				Json::Value layer{Json::objectValue};
-				layer["clip"] = playing.clip->name();
 				layer["weight"] = static_cast< double >(crossFader.weight(index));
-				layer["time"] = static_cast< double >(playing.time);
-				layer["duration"] = static_cast< double >(playing.clip->duration());
-				layer["wrap"] = playbackWrapName(playing.wrap);
+
+				if ( playing.blend != nullptr )
+				{
+					const auto speed = playing.gait.speed;
+
+					layer["gaitBlend"] = playing.blend->name();
+					layer["legSpeed"] = static_cast< double >(speed);
+					layer["stride"] = static_cast< double >(playing.gait.stride);
+					layer["shares"][playing.blend->rest().name()] = static_cast< double >(playing.blend->restWeight(speed));
+
+					for ( size_t gait = 0; gait < playing.blend->gaits().size(); ++gait )
+					{
+						layer["shares"][playing.blend->gaits()[gait].clip->name()] = static_cast< double >(playing.blend->gaitWeight(gait, speed));
+					}
+				}
+				else
+				{
+					layer["clip"] = playing.clip->name();
+					layer["time"] = static_cast< double >(playing.time);
+					layer["duration"] = static_cast< double >(playing.clip->duration());
+					layer["wrap"] = playbackWrapName(playing.wrap);
+				}
+
 				layer["speed"] = static_cast< double >(playing.speed);
 				layer["fadeElapsed"] = static_cast< double >(playing.fadeElapsed);
 				layer["fadeDuration"] = static_cast< double >(playing.fadeDuration);
@@ -177,6 +200,41 @@ namespace EmEn::Scenes::Component
 			}
 
 			return layers;
+		}
+
+		/**
+		 * @brief Returns the gait blends of an animator as JSON: the speed of each gait, and when its feet land.
+		 * @param animator The skeletal animator.
+		 * @return Json::Value An array.
+		 */
+		[[nodiscard]]
+		Json::Value
+		gaitBlendsOf (const Animations::SkeletalAnimator & animator) noexcept
+		{
+			Json::Value blends{Json::arrayValue};
+
+			for ( const auto & blend : animator.gaitBlends() )
+			{
+				Json::Value described{Json::objectValue};
+				described["name"] = blend->name();
+				described["rest"] = blend->rest().name();
+				described["gaits"] = Json::Value{Json::arrayValue};
+
+				for ( const auto & gait : blend->gaits() )
+				{
+					Json::Value one{Json::objectValue};
+					one["clip"] = gait.clip->name();
+					one["speed"] = static_cast< double >(gait.speed);
+					one["leftContact"] = static_cast< double >(gait.leftContact);
+					one["rightContact"] = static_cast< double >(gait.rightContact);
+
+					described["gaits"].append(std::move(one));
+				}
+
+				blends.append(std::move(described));
+			}
+
+			return blends;
 		}
 
 		/**
@@ -210,6 +268,8 @@ namespace EmEn::Scenes::Component
 
 			state["clips"] = std::move(clips);
 
+			state["gaitBlends"] = gaitBlendsOf(animator);
+			state["gaitSpeed"] = static_cast< double >(crossFader.gaitSpeed());
 			state["layers"] = layersOf(crossFader);
 
 			Json::Value overlays{Json::arrayValue};
@@ -231,6 +291,28 @@ namespace EmEn::Scenes::Component
 			state["overlays"] = std::move(overlays);
 
 			return FastJSON::stringify(state);
+		}
+
+		/**
+		 * @brief Makes a gait blend from the skeleton and the clips of a visual.
+		 * @param visual The visual.
+		 * @param sources What to make it from.
+		 * @return std::shared_ptr< const Animations::GaitBlend > nullptr when it cannot be made (the log says why).
+		 */
+		[[nodiscard]]
+		std::shared_ptr< const Animations::GaitBlend >
+		makeGaitBlendOf (const Visual & visual, const Animations::GaitBlendSources & sources) noexcept
+		{
+			const auto instance = visual.getRenderableInstance();
+			const auto * renderable = instance != nullptr ? instance->renderable() : nullptr;
+			const auto * skeletalData = renderable != nullptr ? renderable->skeletalData() : nullptr;
+
+			if ( skeletalData == nullptr || skeletalData->skeletonResource() == nullptr )
+			{
+				return nullptr;
+			}
+
+			return Animations::makeGaitBlend(sources, *skeletalData->skeletonResource(), skeletalData->animationClips());
 		}
 
 		/**
@@ -415,7 +497,7 @@ namespace EmEn::Scenes::Component
 				registerAnimationCommands (const Console::Parameter & entity, const Console::Parameter & component) noexcept
 				requires (std::is_same_v< visual_t, Visual >)
 				{
-					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips, the active one, whether it plays, in 'layers' the clips the whole body mixes, from the oldest to the newest, with their time, weight and fade (seconds), and in 'overlays' the same for each part of the body given to an overlay.",
+					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips and its gait blends (makeGaitBlend), the active one, whether it plays, the speed of the body the blends follow (gaitSpeed, m/s), in 'layers' the clips the whole body mixes, from the oldest to the newest, with their time, weight and fade (seconds), and in 'overlays' the same for each part of the body given to an overlay.",
 						{entity, component},
 						[this] (const std::string & entityName, const std::string & componentName) {
 							return this->withAnimator(entityName, componentName, [] (const Visual & visual, const Animations::SkeletalAnimator & animator) {
@@ -429,9 +511,9 @@ namespace EmEn::Scenes::Component
 							component,
 							{"clip", "The clip name (getAnimationState lists them)."},
 							Console::Parameter{"wrap", "What the clip does at its end.", "Loop"}.amongChoices({
-								{"Once", "Holds the last frame."},
-								{"Loop", "Starts again."},
-								{"PingPong", "Goes back and forth."}
+								{.value = "Once", .label = "Holds the last frame."},
+								{.value = "Loop", .label = "Starts again."},
+								{.value = "PingPong", .label = "Goes back and forth."}
 							}),
 							Console::Parameter{"fade", "How long the clip takes to replace what is playing, in seconds, 0 or more; 0 is a cut.", 0.0F}.atLeast(0.0F)
 						},
@@ -458,7 +540,94 @@ namespace EmEn::Scenes::Component
 							});
 						});
 
+					this->registerGaitCommands(entity, component);
 					this->registerOverlayCommands(entity, component);
+				}
+
+				/**
+				 * @brief Registers the commands of the gait blends: the rest, the walk and the run mixed by the speed of the body.
+				 * @param entity The parameter that names the entity.
+				 * @param component The parameter that names the visual.
+				 */
+				void
+				registerGaitCommands (const Console::Parameter & entity, const Console::Parameter & component) noexcept
+				{
+					this->bindCommand("makeGaitBlend", "Makes a gait blend for one Visual: its clips at rest, walking and running, mixed by the speed of the body. When the feet land and how fast each clip goes are found by looking at the two joints it stands on; the answer gives them.",
+						{
+							entity,
+							component,
+							{"blend", "The name to play it by (playGaitBlend). It replaces the blend of the same name."},
+							{"rest", "The clip at rest (getAnimationState lists them)."},
+							{"walk", "The walk clip, made in place."},
+							{"run", "The run clip, made in place."},
+							{"leftFoot", "The joint of the left foot (listJoints)."},
+							{"rightFoot", "The joint of the right foot."},
+							Console::Parameter{"metresPerUnit", "How long a unit of the model is, in metres, as the character is drawn.", 1.0F}.atLeast(0.0001F)
+						},
+						[this] (const std::string & entityName, const std::string & componentName, const std::string & name, const std::string & rest, const std::string & walk, const std::string & run, const std::string & leftFoot, const std::string & rightFoot, float metresPerUnit) {
+							const Animations::GaitBlendSources sources{
+								.name = name,
+								.restClipName = rest,
+								.gaits = {{.clipName = walk, .cycle = {}}, {.clipName = run, .cycle = {}}},
+								.feet = {.left = leftFoot, .right = rightFoot},
+								.metresPerUnit = metresPerUnit
+							};
+
+							return this->withAnimator(entityName, componentName, [&sources] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								const auto blend = makeGaitBlendOf(visual, sources);
+
+								if ( blend == nullptr )
+								{
+									return Console::CommandResult::error("Visual '" + visual.name() + "' cannot have the gait blend '" + sources.name + "': an unknown clip or joint, or a clip that does not walk (the log says which).");
+								}
+
+								animator.addGaitBlend(blend);
+
+								return changedState("Visual '" + visual.name() + "' has the gait blend '" + sources.name + "'.", animationStateOf(visual, animator));
+							});
+						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("playGaitBlend", "Plays a gait blend on a Visual, over a fade: it loops and follows the speed of the body (setGaitSpeed). The logic of an actor may replace it at its next decision.",
+						{
+							entity,
+							component,
+							{"blend", "The name of the blend (getAnimationState lists them)."},
+							Console::Parameter{"fade", "How long it takes to replace what is playing, in seconds, 0 or more; 0 is a cut.", 0.0F}.atLeast(0.0F)
+						},
+						[this] (const std::string & entityName, const std::string & componentName, const std::string & name, float fade) {
+							if ( !std::isfinite(fade) || fade < 0.0F )
+							{
+								return Console::CommandResult::error("The fade must be a finite number of seconds, 0 or more.");
+							}
+
+							return this->withAnimator(entityName, componentName, [&name, fade] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								if ( !animator.playGaitBlend(name, fade) )
+								{
+									return Console::CommandResult::error("Visual '" + visual.name() + "' has no gait blend named '" + name + "' (getAnimationState lists them).");
+								}
+
+								return changedState("Visual '" + visual.name() + "' plays the gait blend '" + name + "' over a fade of " + std::to_string(fade) + " s.", animationStateOf(visual, animator));
+							});
+						});
+
+					this->bindCommand("setGaitSpeed", "Says how fast the body of a Visual goes, which its gait blends follow: 0 is at rest. An actor that walks says it itself every logic cycle.",
+						{
+							entity,
+							component,
+							Console::Parameter{"speed", "The speed along the ground, in m/s, 0 or more."}.atLeast(0.0F)
+						},
+						[this] (const std::string & entityName, const std::string & componentName, float speed) {
+							if ( !std::isfinite(speed) || speed < 0.0F )
+							{
+								return Console::CommandResult::error("The speed must be a finite number of m/s, 0 or more.");
+							}
+
+							return this->withAnimator(entityName, componentName, [speed] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								animator.setGaitSpeed(speed);
+
+								return changedState("The body of the visual '" + visual.name() + "' goes at " + std::to_string(speed) + " m/s.", animationStateOf(visual, animator));
+							});
+						}, Console::CommandHint::Idempotent);
 				}
 
 				/**
@@ -495,8 +664,8 @@ namespace EmEn::Scenes::Component
 							{"joint", "The joint the part starts at (listJoints)."},
 							Console::Parameter{"transition", "Over how many joints down the branch the overlay takes over; 1 is a sharp border.", 1}.atLeast(1),
 							Console::Parameter{"rotation", "What the rotations of its clips are relative to.", "Model"}.amongChoices({
-								{"Model", "The character: a blow lands where it was animated."},
-								{"Parent", "The joint under it: the part leans and turns with the hips."}
+								{.value = "Model", .label = "The character: a blow lands where it was animated."},
+								{.value = "Parent", .label = "The joint under it: the part leans and turns with the hips."}
 							})
 						},
 						[this] (const std::string & entityName, const std::string & componentName, int32_t index, const std::string & joint, int32_t transition, const std::string & rotation) {
@@ -517,9 +686,9 @@ namespace EmEn::Scenes::Component
 							overlay,
 							{"clip", "The clip name (getAnimationState lists them)."},
 							Console::Parameter{"wrap", "What the clip does at its end.", "Once"}.amongChoices({
-								{"Once", "Gives the joints back."},
-								{"Loop", "Starts again, until releaseOverlay."},
-								{"PingPong", "Goes back and forth, until releaseOverlay."}
+								{.value = "Once", .label = "Gives the joints back."},
+								{.value = "Loop", .label = "Starts again, until releaseOverlay."},
+								{.value = "PingPong", .label = "Goes back and forth, until releaseOverlay."}
 							}),
 							Console::Parameter{"fade", "How long the clip takes to replace what the joints were doing, in seconds, 0 or more; 0 is a cut.", 0.1F}.atLeast(0.0F),
 							Console::Parameter{"return", "How long the return of a Once clip takes, in seconds, 0 or more.", 0.2F}.atLeast(0.0F)

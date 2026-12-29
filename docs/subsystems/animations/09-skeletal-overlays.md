@@ -31,8 +31,8 @@ The algorithm, its guarantees and its cost: base `docs/subsystems/source-tree/44
 
 Equal to Unreal's *Layered blend per bone* on what this does: a blend depth down the branch, the rotation blend in mesh space
 or not, a montage whose blend-out ends with it. Better than a Unity layer on two points: an `AvatarMask` takes a joint or leaves
-it, with no transition, and its layers mix the rotations relative to the parent only. **Below both** on: additive clips and blend
-spaces ([`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md)); a mask is one branch, where Unreal
+it, with no transition, and its layers mix the rotations relative to the parent only. **Below both** on: additive clips
+([`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md)); a mask is one branch, where Unreal
 takes several with a weight per bone.
 
 ### Driving it from the console and the MCP server

@@ -39,6 +39,7 @@
 
 /* Local inclusions for usages. */
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/GaitBlend.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/Skin.hpp"
@@ -73,6 +74,9 @@ namespace EmEn::Animations
 	 * In direct mode, a clip can take over from the one playing over a fade: both keep playing and their local poses are
 	 * mixed (Base::Animation::ClipCrossFader). Over what the whole body plays, up to MaxOverlays clips can each drive a part
 	 * of it: the legs run, the torso strikes (Base::Animation::LayeredClipPlayer).
+	 *
+	 * Where a clip can play, a GAIT BLEND can: the clips of the character at rest, walking and running, mixed by its speed
+	 * (Base::Animation::GaitBlend, made by makeGaitBlend()).
 	 *
 	 * Pipeline: Sample keyframes → Local poses (mixed during a fade, then covered by the overlays) → Forward kinematics →
 	 * Skinning matrices.
@@ -119,6 +123,13 @@ namespace EmEn::Animations
 			 */
 			void addClip (const std::shared_ptr< AnimationClipResource > & clip) noexcept;
 
+			/**
+			 * @brief Adds a gait blend, shared by every character of a kind. It replaces the one of the same name.
+			 * @note One already playing goes on.
+			 * @param blend The blend. A null one is ignored.
+			 */
+			void addGaitBlend (const std::shared_ptr< const Base::Animation::GaitBlend< float > > & blend) noexcept;
+
 			/* ---- Direct mode (gameplay-driven) ---- */
 
 			/**
@@ -135,6 +146,26 @@ namespace EmEn::Animations
 			 * fade that is negative or not finite.
 			 */
 			bool play (const std::string & clipName, PlaybackWrap wrap = PlaybackWrap::Loop, float fadeSeconds = 0.0F, ClipStart start = ClipStart::FromBeginning) noexcept;
+
+			/**
+			 * @brief Starts playing a gait blend by name, on the whole body: it loops, and follows the speed of the body.
+			 * @note Everything said of play() about the fades holds. A blend started again while it is still leaving goes on from
+			 * where it is: the character comes back to its walk in step.
+			 * @param blendName The name of the blend.
+			 * @param fadeSeconds How long it takes to replace what is playing, in seconds. Default 0, a cut.
+			 * @return bool True if the blend was found and started. False, and nothing changes, for an unknown one or a fade
+			 * that is negative or not finite.
+			 */
+			bool playGaitBlend (const std::string & blendName, float fadeSeconds = 0.0F) noexcept;
+
+			/**
+			 * @brief Says how fast the body goes, which the gait blends follow. To call every cycle: the legs take a fifth of a
+			 * second to follow a sudden change (GaitBlend::ResponseTime), the cadence follows at once.
+			 * @note Not the speed of a clip: setSpeed() is.
+			 * @param speed The speed of the body along the ground, in m/s for a blend made with the size the character is drawn
+			 * at. A negative or non-finite one is refused with an error.
+			 */
+			void setGaitSpeed (float speed) noexcept;
 
 			/**
 			 * @brief Says which joints an overlay drives: a joint and everything under it.
@@ -285,8 +316,19 @@ namespace EmEn::Animations
 			}
 
 			/**
-			 * @brief Returns the name of the currently active clip, the newest one during a fade.
-			 * @return std::string Empty string if no clip is active.
+			 * @brief Returns the gait blends of the character.
+			 * @return const std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > &
+			 */
+			[[nodiscard]]
+			const std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > &
+			gaitBlends () const noexcept
+			{
+				return m_gaitBlends;
+			}
+
+			/**
+			 * @brief Returns the name of the currently active clip or gait blend, the newest one during a fade.
+			 * @return std::string Empty string if nothing is active.
 			 */
 			[[nodiscard]]
 			std::string activeClipName () const noexcept;
@@ -303,7 +345,8 @@ namespace EmEn::Animations
 			/**
 			 * @brief Evaluates the pose of the active clip at an absolute time.
 			 * @note This is for timeline mode — an external clock drives the time.
-			 * The internal clock is NOT modified; a fade and the overlays are ignored: the active clip alone gives the pose.
+			 * The internal clock is NOT modified; a fade and the overlays are ignored: the active clip alone gives the pose. A gait
+			 * blend gives the one it has after that time at the speed of the body.
 			 * @param timeSeconds The absolute time in seconds.
 			 */
 			void evaluate (float timeSeconds) noexcept;
@@ -376,6 +419,7 @@ namespace EmEn::Animations
 			std::shared_ptr< SkeletonResource > m_skeleton;
 			Base::Animation::Skin< float > m_skin;
 			std::unordered_map< std::string, std::shared_ptr< AnimationClipResource > > m_clips;
+			std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > m_gaitBlends;
 
 			/* ---- Per-instance playback state ---- */
 			/* NOTE: Each clip it plays keeps its resource alive (see play()). */

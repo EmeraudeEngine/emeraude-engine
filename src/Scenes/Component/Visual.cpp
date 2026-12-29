@@ -108,6 +108,11 @@ namespace EmEn::Scenes::Component
 						m_skeletalAnimator->addClip(clip);
 					}
 
+					for ( const auto & blend : skeletalData->gaitBlends() )
+					{
+						m_skeletalAnimator->addGaitBlend(blend);
+					}
+
 					/* Auto-play the clip the content asked for, or the first available one, unless
 					 * it asked for the bind pose. ⚠️ Both opt-outs exist because this runs LAZILY,
 					 * long after the scene is built: a consumer cannot play or stop an animator

@@ -21,6 +21,7 @@ The animation system is split into three layers:
 | `JointPose` | `Base/Animation/JointPose.hpp` | The local T/R/S of a joint at one instant; `sampleClipPose()`, `mixPose()` |
 | `ClipCrossFader` | `Base/Animation/ClipCrossFader.hpp` | The clips being played and mixed, their clocks and weights ([`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)) |
 | `JointMask`, `LayeredClipPlayer` | `Base/Animation/LayeredClipPlayer.hpp` | The clips of the whole body and those over a part of it ([`09-skeletal-overlays.md`](09-skeletal-overlays.md)) |
+| `GaitBlend`, `analyzeGait()` | `Base/Animation/GaitBlend.hpp`, `GaitAnalysis.hpp` | The rest, the walk and the run mixed by the speed ([`10-gait-blend.md`](10-gait-blend.md)) |
 
 **Resource layer (`src/Animations/`)** — Managed engine resources:
 | Type | File | Purpose |
@@ -175,6 +176,9 @@ of bounds).
 **Two clips at once**, the legs running and the torso striking — `setOverlay()`, `playOverlay()`:
 [`09-skeletal-overlays.md`](09-skeletal-overlays.md).
 
+**At rest, walking, running**, by the speed of the body — `makeGaitBlend()`, `playGaitBlend()`, `setGaitSpeed()`:
+[`10-gait-blend.md`](10-gait-blend.md).
+
 ### ⚠️ TWO clip evaluators — a clip's target is NOT always a joint
 
 An `AnimationClip` is **target-agnostic**: `AnimationChannel::targetIndex` (renamed from
@@ -323,8 +327,10 @@ Both `SkeletonResource` and `AnimationClipResource` are managed resources:
   in silence.
 - **Clip serialization** — `AnimationClipResource` loads from a path, a JSON value or memory, but
   nothing writes one back: a clip built at runtime does not survive the session.
-- Animation blending: the cross-fade ([`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)) and the clips over a part of the
-  body ([`09-skeletal-overlays.md`](09-skeletal-overlays.md)) are done; the additive clips and the blend spaces are
-  [`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md)
+- Animation blending: the cross-fade ([`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)) the clips over a part of the
+  body ([`09-skeletal-overlays.md`](09-skeletal-overlays.md)) and the mix of the gaits by the speed
+  ([`10-gait-blend.md`](10-gait-blend.md)) are done; left: the additive clips
+  ([`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md)) and the gaits by the direction
+  ([`docs/todo/directional-gait-blend.md`](../../todo/directional-gait-blend.md))
 - Animation state machine / controller
 - Timeline system (multi-track orchestration for cutscenes)

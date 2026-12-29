@@ -45,6 +45,7 @@
 #include "Animations/AnimationInterface.hpp"
 #include "Animations/ConstantValue.hpp"
 #include "Animations/FlameFlicker.hpp"
+#include "Animations/GaitBlendMaker.hpp"
 #include "Animations/KeyFrame.hpp"
 #include "Animations/LampFlicker.hpp"
 #include "Animations/PlaybackWrap.hpp"

@@ -250,6 +250,11 @@ namespace EmEn::Graphics::Renderable
 					srcSkeletal->skin(),
 					srcSkeletal->animationClips()
 				);
+
+				for ( const auto & blend : srcSkeletal->gaitBlends() )
+				{
+					this->setGaitBlend(blend);
+				}
 			}
 		}
 
