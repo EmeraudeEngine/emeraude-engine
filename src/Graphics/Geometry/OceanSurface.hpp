@@ -81,7 +81,8 @@ namespace EmEn::Graphics::Geometry::OceanSurface
 	{
 		/** @brief x = finest cell (m), y = unused, z = level count, w = patch quads per side. */
 		std::array< float, 4 > grid{};
-		/** @brief x = sea level (m), yzw = unused. */
+		/** @brief x = sea level (m), y = what a pixel's footprint is multiplied by before it weighs the cascades
+		 * (2 / OceanSurfaceParameters::pixelDetailTexels: 1 at the sampling limit), zw = unused. */
 		std::array< float, 4 > level{};
 		/** @brief xyz = tile side of each cascade (m), w = cascade count. */
 		std::array< float, 4 > cascades{};

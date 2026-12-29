@@ -97,6 +97,14 @@ namespace EmEn::Graphics::Geometry
 		float waveReach{8.0F};
 		/** @brief Texture repeats per metre (the material's UV). */
 		float textureRepeatsPerMetre{0.125F};
+		/** @brief How many texels of a wave cascade one PIXEL may cover before that cascade starts to leave the
+		 * per-pixel normal and the whitecaps; it is gone at twice as many. 2 is the sampling limit: nothing shimmers,
+		 * and each cascade leaves the picture as soon as a pixel no longer resolves it, the smallest first, so a calm
+		 * sea is smooth a few tens of metres from a low eye. More keeps the relief farther (at a grazing view the
+		 * distance grows as the square root of the value) and under-samples the cascade there: what the temporal
+		 * anti-aliasing does not average shimmers. 1 to 64; a value that is not a number counts as 2. The vertices
+		 * keep the sampling limit of their own spacing. */
+		float pixelDetailTexels{2.0F};
 		/** @brief The narrowest passage the swell enters, in metres: a basin joined to the open sea by a narrower one
 		 * stays sheltered (owner decision 2026-11-24: 30 m to start with). */
 		float shelterMinimumPassage{30.0F};

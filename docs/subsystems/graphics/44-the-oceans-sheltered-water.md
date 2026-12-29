@@ -56,6 +56,38 @@ basin, the commands of § 2b at hand: "ça me paraît super"; nothing was change
 normals, and a pixel far away fades it like everywhere): **seen from afar a sheltered water is a mirror, its ripples
 show at close range.**
 
+### 2a. How far a pixel keeps the waves — `pixelDetailTexels` (2026-12-29)
+
+The other factor of `ocCascadeWeight()`: a cascade fades between 2 and 4 of its texels per sampling step (a tile of
+`OceanWaves::Resolution` = 256 texels: 2 m, 0.25 m and 0.03 m for the 512 m, 64 m and 8 m cascades). For a VERTEX the
+step is the spacing of the mesh. For a PIXEL (`hfPixelNormalAt()`, and the whitecaps) it is the larger axis of the
+pixel's footprint on the sea, which at a grazing view grows as the square of the distance: the three cascades leave
+the normal one after the other, the smallest a few metres from a low eye, and beyond the largest one's distance the
+sea has a flat normal. Nothing shimmers, and the sea is smooth early. A tiled normal map on the material used to hide
+it; without one the owner saw it at once (`water-world`, on the screen: "ça se simplifie trop tôt").
+
+- **`OceanSurfaceParameters::pixelDetailTexels`** (2 by default = the behaviour of before; 1 to 64, a value that is
+  not a number counts as 2) is how many texels a PIXEL may cover before a cascade starts to fade; it is gone at twice
+  as many. The frame's uniforms carry `2 / pixelDetailTexels` in `level.y`, and the two per-pixel reads multiply the
+  footprint by it before `ocCascadeWeight()`. The vertices keep the sampling limit of their spacing. At a grazing
+  view the distance a cascade is kept to grows as the square root of the value (not measured in the scene).
+- **The owner's value for the testbed's seas: 8** (2026-12-29, the archipelago's open sea, on the screen, against 2:
+  "beaucoup mieux"). ⚠️ 2 stays the default of the engine: no other sea was looked at.
+- ⚠️ **Above 2 the cascades are read under-sampled far away** (`textureLod(…, 0.0)`, no mip level of the slopes): what
+  the temporal anti-aliasing does not average may shimmer when the eye moves. At 8 the owner, moving over the
+  archipelago's sea on the screen (2026-12-29, a window, the static sky): "non, ça ne scintille pas". Not measured, and
+  no higher value was looked at.
+- **Below Unreal Engine 5 and Unity HDRP** (their public documentation, not read again for this change): both keep the
+  far water's relief by FILTERING it, mip levels of the wave normals with anisotropic filtering, and fold the relief a
+  pixel can no longer hold into the roughness, so the far sea keeps the width of its glitter (the model of E.
+  Bruneton, F. Neyret, N. Holzschuch, "Real-time Realistic Ocean Lighting using Seamless Transitions from Geometry to
+  BRDF", Eurographics 2010). Here a cascade is cut, and with a higher `pixelDetailTexels` it is under-sampled before
+  it is cut: the gap is stated, closing it is a lot of its own (mip chain of the slope layers, the variance to the
+  roughness).
+- Verified (Linux, RTX 3070 Ti): the cascade builds with 0 warning, `water-world` loads in a window at 8 with 0
+  `[Error]`. ⚠️ No run under the validation layer and no measurement of its cost yet when this was written; untested
+  on macOS, Windows and AMD.
+
 ### 2b. Tuned while the scene runs (2026-11-25)
 
 The look is tuned on screen, so the values are changed on a running scene (owner decision 2026-11-25: the shares AND

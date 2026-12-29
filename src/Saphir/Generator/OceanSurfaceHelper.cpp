@@ -374,12 +374,13 @@ namespace EmEn::Saphir::Generator
 
 		if ( fragmentStage )
 		{
-			/* The per-pixel normal the heightfield pixel frame asks for: the step is the pixel's footprint on the sea. */
+			/* The per-pixel normal the heightfield pixel frame asks for: the step is the pixel's footprint on the sea,
+			 * scaled by how many texels a pixel may cover (OceanSurfaceParameters::pixelDetailTexels). */
 			Declaration::Function function{"hfPixelNormalAt", GLSL::FloatVector3};
 			function.addInParameter(GLSL::FloatVector2, "xz");
 			function.addInstruction(
 				"\t" "const vec2 footprint = max(abs(dFdx(xz)), abs(dFdy(xz)));" "\n"
-				"\t" "return ocNormalAt(xz, max(footprint.x, footprint.y));" "\n"
+				"\t" "return ocNormalAt(xz, max(footprint.x, footprint.y) * ocSurface.level.y);" "\n"
 			);
 
 			if ( !shader.declare(function) )
@@ -430,7 +431,7 @@ namespace EmEn::Saphir::Generator
 			function.addInParameter(GLSL::FloatVector2, "xz");
 			function.addInstruction(
 				"\t" "const vec2 footprint = max(abs(dFdx(xz)), abs(dFdy(xz)));" "\n"
-				"\t" "const float step = max(footprint.x, footprint.y);" "\n"
+				"\t" "const float step = max(footprint.x, footprint.y) * ocSurface.level.y;" "\n"
 				"\t" "const float open = ocShelterAt(xz);" "\n"
 				"\t" "float clear = 1.0;" "\n"
 				"\t" "for ( int cascade = 0; cascade < int(ocSurface.cascades.w); ++cascade )" "\n"

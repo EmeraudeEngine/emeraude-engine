@@ -950,7 +950,9 @@ namespace EmEn::Graphics::Geometry
 		{
 			OceanSurface::Uniforms uniforms{};
 			uniforms.grid = {m_parameters.finestCell, 0.0F, static_cast< float >(m_parameters.levelCount), static_cast< float >(m_parameters.patchQuads)};
-			uniforms.level = {m_parameters.seaLevel, 0.0F, 0.0F, 0.0F};
+			/* The texels a pixel may cover: 1 to 64, the sampling limit for a value that is not a number. */
+			const float pixelDetailTexels = std::isfinite(m_parameters.pixelDetailTexels) ? std::clamp(m_parameters.pixelDetailTexels, 1.0F, 64.0F) : 2.0F;
+			uniforms.level = {m_parameters.seaLevel, 2.0F / pixelDetailTexels, 0.0F, 0.0F};
 			uniforms.cascades = {m_parameters.waves.cascadeSizes[0], m_parameters.waves.cascadeSizes[1], m_parameters.waves.cascadeSizes[2], static_cast< float >(OceanWaves::CascadeCount)};
 			uniforms.textureCoordinates = {m_parameters.textureRepeatsPerMetre, m_parameters.textureRepeatsPerMetre, 0.0F, 0.0F};
 			uniforms.shelter = m_shelterRectangle;
