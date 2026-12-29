@@ -45,6 +45,7 @@
 #include "Animation/Skin.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Space3D/AACuboid.hpp"
+#include "Math/Vector.hpp"
 #include "PlaybackWrap.hpp"
 
 /* Forward declarations. */
@@ -75,7 +76,7 @@ namespace EmEn::Animations
 	 * mixed (Base::Animation::ClipCrossFader). Over what the whole body plays, up to MaxOverlays clips can each drive a part
 	 * of it: the legs run, the torso strikes (Base::Animation::LayeredClipPlayer).
 	 *
-	 * Where a clip can play, a GAIT BLEND can: the clips of the character at rest, walking and running, mixed by its speed
+	 * Where a clip can play, a GAIT BLEND can: the clips of the character at rest, walking and running, mixed by its velocity
 	 * (Base::Animation::GaitBlend, made by makeGaitBlend()).
 	 *
 	 * Pipeline: Sample keyframes → Local poses (mixed during a fade, then covered by the overlays) → Forward kinematics →
@@ -148,7 +149,7 @@ namespace EmEn::Animations
 			bool play (const std::string & clipName, PlaybackWrap wrap = PlaybackWrap::Loop, float fadeSeconds = 0.0F, ClipStart start = ClipStart::FromBeginning) noexcept;
 
 			/**
-			 * @brief Starts playing a gait blend by name, on the whole body: it loops, and follows the speed of the body.
+			 * @brief Starts playing a gait blend by name, on the whole body: it loops, and follows the velocity of the body.
 			 * @note Everything said of play() about the fades holds. A blend started again while it is still leaving goes on from
 			 * where it is: the character comes back to its walk in step.
 			 * @param blendName The name of the blend.
@@ -159,13 +160,14 @@ namespace EmEn::Animations
 			bool playGaitBlend (const std::string & blendName, float fadeSeconds = 0.0F) noexcept;
 
 			/**
-			 * @brief Says how fast the body goes, which the gait blends follow. To call every cycle: the legs take a fifth of a
-			 * second to follow a sudden change (GaitBlend::ResponseTime), the cadence follows at once.
+			 * @brief Says how fast and which way the body goes, which the gait blends follow. To call every cycle: the legs take a
+			 * fifth of a second to follow a sudden change (GaitBlend::ResponseTime), the cadence follows at once.
 			 * @note Not the speed of a clip: setSpeed() is.
-			 * @param speed The speed of the body along the ground, in m/s for a blend made with the size the character is drawn
-			 * at. A negative or non-finite one is refused with an error.
+			 * @param velocity The velocity of the body in the frame of the character: +Z the way it faces, +X its left. In m/s for
+			 * a blend made with the size the character is drawn at. Its vertical part is left out. A non-finite one is refused
+			 * with an error.
 			 */
-			void setGaitSpeed (float speed) noexcept;
+			void setGaitVelocity (const Base::Math::Vector< 3, float > & velocity) noexcept;
 
 			/**
 			 * @brief Says which joints an overlay drives: a joint and everything under it.
@@ -346,7 +348,7 @@ namespace EmEn::Animations
 			 * @brief Evaluates the pose of the active clip at an absolute time.
 			 * @note This is for timeline mode — an external clock drives the time.
 			 * The internal clock is NOT modified; a fade and the overlays are ignored: the active clip alone gives the pose. A gait
-			 * blend gives the one it has after that time at the speed of the body.
+			 * blend gives the one it has after that time at the velocity of the body.
 			 * @param timeSeconds The absolute time in seconds.
 			 */
 			void evaluate (float timeSeconds) noexcept;

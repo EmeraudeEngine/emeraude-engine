@@ -14,9 +14,8 @@ tags: [animation, humanoid, gameplay, owner-top-10, mobile-duel]
 
 Done, 2026-12-29: the cross-fade from one clip to the next
 ([`08-skeletal-cross-fade.md`](../subsystems/animations/08-skeletal-cross-fade.md)), the clips over a part of the body
-([`09-skeletal-overlays.md`](../subsystems/animations/09-skeletal-overlays.md)), the rest, the walk and the run mixed by the speed
-([`10-gait-blend.md`](../subsystems/animations/10-gait-blend.md); by the direction: the item `directional-gait-blend`). One thing is
-left that Unreal Engine 5 (additive animations) and Unity (additive layers) both have. The engine is BELOW them.
+([`09-skeletal-overlays.md`](../subsystems/animations/09-skeletal-overlays.md)), the rest, the walk and the run mixed by the velocity,
+direction included ([`10-gait-blend.md`](../subsystems/animations/10-gait-blend.md)). One thing is left that Unreal Engine 5 (additive animations) and Unity (additive layers) both have. The engine is BELOW them.
 
 ## What remains
 

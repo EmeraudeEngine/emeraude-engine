@@ -233,11 +233,11 @@ namespace EmEn::Animations
 	}
 
 	void
-	SkeletalAnimator::setGaitSpeed (float speed) noexcept
+	SkeletalAnimator::setGaitVelocity (const Vector< 3, float > & velocity) noexcept
 	{
-		if ( !m_player.body().setGaitSpeed(speed) )
+		if ( !m_player.body().setGaitVelocity(velocity) )
 		{
-			TraceError{ClassId} << "The speed of the body must be finite and not negative, refused !";
+			TraceError{ClassId} << "The velocity of the body must be finite, refused !";
 		}
 	}
 
@@ -389,10 +389,10 @@ namespace EmEn::Animations
 
 		if ( active.blend != nullptr )
 		{
-			const auto speed = m_player.body().gaitSpeed();
+			const auto & velocity = m_player.body().gaitVelocity();
 
-			Base::Animation::GaitState< float > state{.speed = speed};
-			active.blend->advance(state, std::isfinite(timeSeconds) ? std::max(timeSeconds, 0.0F) : 0.0F, speed);
+			Base::Animation::GaitState< float > state{.velocity = velocity};
+			active.blend->advance(state, std::isfinite(timeSeconds) ? std::max(timeSeconds, 0.0F) : 0.0F, velocity);
 			active.blend->evaluate(state, m_skeleton->skeleton(), std::span{m_localPoses}, std::span{m_buffers.blend});
 		}
 		else

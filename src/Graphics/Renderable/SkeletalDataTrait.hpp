@@ -165,7 +165,7 @@ namespace EmEn::Graphics::Renderable
 			}
 
 			/**
-			 * @brief Returns the gait blends: the clips of the character at rest, walking and running, mixed by its speed.
+			 * @brief Returns the gait blends: the clips of the character at rest, walking and running, mixed by its velocity.
 			 * @return const std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > &
 			 */
 			[[nodiscard]]

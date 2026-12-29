@@ -34,14 +34,18 @@
 
 /* Local inclusions. */
 #include "Animation/AnimationClip.hpp"
+#include "Animation/LimbReach.hpp"
 #include "AnimationClipResource.hpp"
 #include "BlobTrait.hpp"
+#include "Math/Base.hpp"
 #include "Math/Vector.hpp"
 #include "SkeletonResource.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Animations
 {
+	using namespace Base::Math;
+
 	namespace
 	{
 		constexpr auto TracerTag{"GaitBlendMaker"};
@@ -64,6 +68,46 @@ namespace EmEn::Animations
 
 			return it != clips.end() ? std::shared_ptr< const Clip >{*it, &(*it)->clip()} : nullptr;
 		}
+
+		/**
+		 * @brief Makes a gait from its source, and tells in the log what was found in its clip.
+		 * @param source The source of the gait.
+		 * @param sources Those of the blend.
+		 * @param skeleton The skeleton.
+		 * @param clips The clips.
+		 * @return std::optional< Base::Animation::Gait< float > > Nothing, with an error, when the clip is missing or does not walk.
+		 */
+		[[nodiscard]]
+		std::optional< Base::Animation::Gait< float > >
+		makeGait (const GaitSource & source, const GaitBlendSources & sources, const SkeletonResource & skeleton, std::span< const std::shared_ptr< AnimationClipResource > > clips) noexcept
+		{
+			auto clip = findClip(clips, source.clipName);
+
+			if ( clip == nullptr )
+			{
+				TraceError{TracerTag} << "The gait blend '" << sources.name << "' has no clip named '" << source.clipName << "' !";
+
+				return std::nullopt;
+			}
+
+			const auto cycle = source.cycle.has_value() ? source.cycle : Base::Animation::analyzeGait(*clip, skeleton.skeleton(), sources.feet);
+
+			if ( !cycle.has_value() )
+			{
+				TraceError{TracerTag} << "The clip '" << source.clipName << "' of the gait blend '" << sources.name << "' does not walk on the joints '" << sources.feet.left << "' and '" << sources.feet.right << "' !";
+
+				return std::nullopt;
+			}
+
+			const Vector< 3, float > velocity{cycle->velocity[X] * sources.metresPerUnit, 0.0F, cycle->velocity[Z] * sources.metresPerUnit};
+
+			TraceInfo{TracerTag} <<
+				"The gait blend '" << sources.name << "': '" << source.clipName << "' goes at " << velocity.length() << " m/s, " <<
+				Degree(arcTangent2(velocity[X], velocity[Z])) << " degrees to the left, its left foot lands at " << cycle->leftContact <<
+				" of its cycle, its right one at " << cycle->rightContact << (source.cycle.has_value() ? " (given)." : ".");
+
+			return Base::Animation::Gait< float >{.clip = std::move(clip), .leftContact = cycle->leftContact, .rightContact = cycle->rightContact, .velocity = velocity};
+		}
 	}
 
 	std::shared_ptr< const GaitBlend >
@@ -85,41 +129,48 @@ namespace EmEn::Animations
 			return nullptr;
 		}
 
-		std::vector< Base::Animation::Gait< float > > gaits;
-		gaits.reserve(sources.gaits.size());
+		std::optional< Base::Animation::GaitLegs< float > > legs;
 
-		for ( const auto & source : sources.gaits )
+		if ( sources.legs.has_value() )
 		{
-			auto clip = findClip(clips, source.clipName);
+			legs = Base::Animation::GaitLegs< float >::find(skeleton.skeleton(), *sources.legs);
 
-			if ( clip == nullptr )
+			if ( !legs.has_value() )
 			{
-				TraceError{TracerTag} << "The gait blend '" << sources.name << "' has no clip named '" << source.clipName << "' !";
+				const auto & [left, right] = *sources.legs;
+
+				TraceError{TracerTag} << "The gait blend '" << sources.name << "' has no legs: '" << left.upper << "', '" << left.middle << "', '" << left.end << "' or '" << right.upper << "', '" << right.middle << "', '" << right.end << "' do not hang from one another in the skeleton '" << skeleton.name() << "' !";
 
 				return nullptr;
 			}
-
-			const auto cycle = source.cycle.has_value() ? source.cycle : Base::Animation::analyzeGait(*clip, skeleton.skeleton(), sources.feet);
-
-			if ( !cycle.has_value() )
-			{
-				TraceError{TracerTag} << "The clip '" << source.clipName << "' of the gait blend '" << sources.name << "' does not walk on the joints '" << sources.feet.left << "' and '" << sources.feet.right << "' !";
-
-				return nullptr;
-			}
-
-			const auto speed = cycle->velocity.length() * sources.metresPerUnit;
-
-			TraceInfo{TracerTag} << "The gait blend '" << sources.name << "': '" << source.clipName << "' goes at " << speed << " m/s, its left foot lands at " << cycle->leftContact << " of its cycle, its right one at " << cycle->rightContact << (source.cycle.has_value() ? " (given)." : ".");
-
-			gaits.push_back({.clip = std::move(clip), .leftContact = cycle->leftContact, .rightContact = cycle->rightContact, .speed = speed});
 		}
 
-		auto blend = GaitBlend::build(sources.name, std::move(rest), gaits);
+		std::vector< Base::Animation::Pace< float > > paces;
+		paces.reserve(sources.paces.size());
+
+		for ( const auto & sourcePace : sources.paces )
+		{
+			auto & pace = paces.emplace_back();
+			pace.gaits.reserve(sourcePace.size());
+
+			for ( const auto & source : sourcePace )
+			{
+				auto gait = makeGait(source, sources, skeleton, clips);
+
+				if ( !gait.has_value() )
+				{
+					return nullptr;
+				}
+
+				pace.gaits.push_back(*std::move(gait));
+			}
+		}
+
+		auto blend = GaitBlend::build(sources.name, std::move(rest), std::span< const Base::Animation::Pace< float > >{paces}, legs);
 
 		if ( !blend.has_value() )
 		{
-			TraceError{TracerTag} << "The gait blend '" << sources.name << "' cannot be made from " << gaits.size() << " gait(s): 1 to " << GaitBlend::MaxGaits << ", each one faster than the one before, whose feet land one after the other !";
+			TraceError{TracerTag} << "The gait blend '" << sources.name << "' cannot be made from " << paces.size() << " pace(s): 1 to " << GaitBlend::MaxPaces << ", each one faster than the one before in every direction, whose feet land one after the other; all of them with one gait, or all of them with 3 to " << GaitBlend::MaxDirections << " of them, all around !";
 
 			return nullptr;
 		}

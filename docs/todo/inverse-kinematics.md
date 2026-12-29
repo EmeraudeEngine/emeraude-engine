@@ -22,10 +22,13 @@ two-bone, multi-aim, chain) both have it. The engine is BELOW them.
 
 ## What remains
 
+**Done, 2026-12-29** (the owner took this part out of the pause for the gaits in every direction): the two-bone solution itself,
+base `Animation/LimbReach.hpp` (`reachWithLimb()`, base doc 46), used inside the gait blend to put the feet back in place. Nothing
+else of the item was.
+
 1. **A stage after the clip**: the sampled (or blended) pose may be corrected before the skinning matrices are computed.
 2. **Aim** (look-at): one joint, or a chain sharing the angle (spine, neck, head), with a maximum angle.
-3. **Two bones** (thigh-shin-foot, arm-forearm-hand): the closed-form solution by the law of cosines, with a pole vector that
-   says where the knee or the elbow points.
+3. **Two bones, as a stage** (thigh-shin-foot, arm-forearm-hand): `reachWithLimb()` behind a target set by the game, with a weight.
 4. **Feet on the ground**, built on it: a ray under each foot (`Scene::castRay()`), the pelvis lowered to the lower foot, the
    foot turned to the ground's normal, everything smoothed over time.
 5. **Later, only if a need appears**: chains of any length (FABRIK: A. Aristidou, J. Lasenby, Graphical Models 73, 2011).
