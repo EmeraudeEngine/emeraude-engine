@@ -54,6 +54,7 @@
 #include "Graphics/Material/GPURTMaterialData.hpp"
 #include "Graphics/Material/Interface.hpp"
 #include "Graphics/Material/ShaderReloader.hpp"
+#include "Graphics/Material/SurfaceProgram.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Graphics/TextureResource/Abstract.hpp"
 #include "Graphics/TextureResource/StoreTexture.hpp"
@@ -70,7 +71,6 @@
 #include "Saphir/FragmentShader.hpp"
 #include "Saphir/Generator/Abstract.hpp"
 #include "Saphir/Keys.hpp"
-#include "Saphir/LightGenerator.hpp"
 #include "Saphir/Program.hpp"
 #include "Saphir/SetIndexes.hpp"
 #include "Saphir/ShaderManager.hpp"
@@ -96,16 +96,6 @@ namespace EmEn::Graphics::Material
 
 	namespace
 	{
-		/* The variables the light generator reads: names, never expressions (it appends swizzles to them). */
-		constexpr auto SurfaceAlbedo{"SurfaceAlbedoColor"};
-		constexpr auto SurfaceRoughness{"SurfaceRoughness"};
-		constexpr auto SurfaceMetalness{"SurfaceMetalness"};
-		constexpr auto SurfaceNormal{"SurfaceNormalVector"};
-		constexpr auto SurfaceAmbientOcclusion{"SurfaceAmbientOcclusion"};
-		constexpr auto SurfaceEmissive{"SurfaceEmissiveColor"};
-		constexpr auto SurfaceEmissiveAmount{"SurfaceEmissiveAmount"};
-		constexpr auto SurfaceOpacity{"SurfaceOpacityAmount"};
-
 		/* The places of the roles in the per-role arrays. */
 		constexpr auto AlbedoRole{static_cast< size_t >(RTTextureRole::Albedo)};
 		constexpr auto RoughnessRole{static_cast< size_t >(RTTextureRole::Roughness)};
@@ -134,20 +124,6 @@ namespace EmEn::Graphics::Material
 		/* The types of parameter that are textures. */
 		constexpr std::string_view Texture2DType{"Texture2D"};
 		constexpr std::string_view NormalMapType{"NormalMap"};
-
-		/* The call of surface(), and what it finds in 's'. */
-		constexpr auto SurfaceCall{"Surface emSurface = Surface(vec3(0.5), 1.0, vec3(0.0, 0.0, 1.0), 0.5, 0.0, 1.0, vec3(0.0), EmDefaultReactive); surface(emInput, emSurface);"};
-
-		/* What 's.reactive' holds when surface() does not write it: how much the temporal anti-aliasing distrusts its history
-		 * on a material that animates with the time. 0.49 (owner, 2026-12-24, on a measurement: graphics doc 46): the largest
-		 * GRADED request — less history, no mark for the next frame (the mark starts above 0.5, Effects/Resolve/TAA.cpp) — the
-		 * value a directional light writes over the caustics of a sea. At 0 a scrolling pattern lost its contrast (90 against
-		 * 147); at 1 the still parts of the material lost their anti-aliasing. An author writes 0 where nothing moves.
-		 * GLSL text: a number through std::to_string() follows the locale. */
-		constexpr std::string_view DefaultReactive{"0.49"};
-
-		/* The member of the surface the reactive mask reads. */
-		constexpr auto SurfaceReactive{"emSurface.reactive"};
 
 		/* What the engine declares beside the author's text in one program or another, and that no prefix of the engine marks:
 		 * the probe refuses an author's declaration of the same name, as the program that has it would. */
@@ -1417,7 +1393,7 @@ namespace EmEn::Graphics::Material
 	ShaderResource::fragmentColor () const noexcept
 	{
 		/* NOTE: Without a lighting, only this colour is drawn: the magenta is an emission. */
-		return this->isDrawnAsError() ? SurfaceEmissive : SurfaceAlbedo;
+		return this->isDrawnAsError() ? SurfaceProgram::SurfaceEmissive : SurfaceProgram::SurfaceAlbedo;
 	}
 
 	Declaration::UniformBlock
@@ -1440,31 +1416,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		lightGenerator.declareSurfaceAlbedo(SurfaceAlbedo);
-		lightGenerator.declareSurfaceRoughness(SurfaceRoughness);
-		lightGenerator.declareSurfaceMetalness(SurfaceMetalness);
-
-		if ( this->needs(Requirement::TangentSpace) )
-		{
-			lightGenerator.declareSurfaceNormal(SurfaceNormal);
-		}
-
-		lightGenerator.declareSurfaceReflection(EnvironmentReflection::SurfaceReflectionColor, "1.0");
-		/* The one of glass and of most dielectrics (F0 = 0.04), as StandardResource. */
-		lightGenerator.declareSurfaceMaterialIOR("1.5");
-		lightGenerator.declareSurfaceIBLIntensity("1.0");
-		lightGenerator.declareSurfaceAutoIllumination(SurfaceEmissive, SurfaceEmissiveAmount);
-		lightGenerator.declareSurfaceAmbientOcclusion(SurfaceAmbientOcclusion, "1.0");
-		/* No lobe the resolve does not model, but it lights opaque pixels: deferredLightingEligible() says the same. */
-		if ( this->isFlagEnabled(BlendingEnabled) )
-		{
-			lightGenerator.declareSurfaceOpacity(SurfaceOpacity);
-			lightGenerator.declareDeferredLightingCondition("false");
-		}
-		else
-		{
-			lightGenerator.declareDeferredLightingCondition("true");
-		}
+		SurfaceProgram::declareToLightGenerator(lightGenerator, this->surfaceDescription());
 
 		return true;
 	}
@@ -1479,62 +1431,7 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		const auto * geometry = generator.getGeometryInterface();
-
-		const auto refuse = [this, geometry] (const char * missing) {
-			TraceError{ClassId} << "The geometry '" << geometry->name() << "' has no " << missing << ", which the shader material '" << this->name() << "' requires !";
-
-			return false;
-		};
-
-		if ( !checkPrimaryTextureCoordinates(generator, vertexShader, *this, *geometry) || !checkSecondaryTextureCoordinates(vertexShader, *this, *geometry) )
-		{
-			return false;
-		}
-
-		if ( this->needs(Requirement::TangentSpace) && !geometry->surfaceProvidesTangentSpace() )
-		{
-			return refuse("tangent space");
-		}
-
-		if ( !geometry->surfaceProvidesNormal() )
-		{
-			return refuse("normal");
-		}
-
-		if ( this->needs(Requirement::VertexColor) )
-		{
-			if ( !geometry->vertexColorEnabled() )
-			{
-				return refuse("vertex color");
-			}
-
-			if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::PrimaryVertexColor) )
-			{
-				return false;
-			}
-		}
-
-		const auto isHighQuality = generator.highQualityEnabled();
-		const auto positionScope = isHighQuality || this->needs(Requirement::WorldPosition) || this->needs(Requirement::ViewDirection) ? VariableScope::Both : VariableScope::Local;
-		const auto normalScope = isHighQuality || this->needs(Requirement::WorldNormal) ? VariableScope::Both : VariableScope::Local;
-
-		if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::PositionWorldSpace, positionScope) || !vertexShader.requestSynthesizeInstruction(ShaderVariable::NormalWorldSpace, normalScope) )
-		{
-			return false;
-		}
-
-		if ( isHighQuality && this->needs(Requirement::TangentSpace) && !vertexShader.requestSynthesizeInstruction(ShaderVariable::WorldTBNMatrix) )
-		{
-			return false;
-		}
-
-		if ( ( isHighQuality || this->needs(Requirement::ViewDirection) ) && !EnvironmentReflection::declareCameraPosition(generator, vertexShader) )
-		{
-			return false;
-		}
-
-		return isHighQuality || EnvironmentReflection::declareReflectionCoordinates(generator, vertexShader);
+		return SurfaceProgram::requestVertexInputs(generator, vertexShader, *this, this->surfaceDescription());
 	}
 
 	bool
@@ -1717,45 +1614,7 @@ namespace EmEn::Graphics::Material
 	{
 		auto code = this->resourcesGLSL(materialSet);
 
-		code += "\nconst float EmDefaultReactive = ";
-		code += DefaultReactive;
-		code += ";\n";
-		code += "\nstruct SurfaceInput\n{\n";
-
-		const std::initializer_list< std::pair< Requirement, const char * > > inputs{
-			{Requirement::UV, "vec2 uv;"},
-			{Requirement::UV1, "vec2 uv1;"},
-			{Requirement::WorldPosition, "vec3 worldPosition; /* In metres. */"},
-			{Requirement::WorldNormal, "vec3 worldNormal; /* Of the geometry. */"},
-			{Requirement::VertexColor, "vec4 vertexColor;"},
-			{Requirement::ViewDirection, "vec3 viewDirection; /* From the surface to the eye, world space. */"},
-			{Requirement::Time, "float time; /* In seconds, from 0 to 3600: it stands still during a pause. */"},
-			{Requirement::PerceptualQualityFactor, "float perceptualQualityFactor; /* One for the image: 1 at rest, down to 0 while the picture turns fast. */"}
-		};
-
-		for ( const auto & [requirement, member] : inputs )
-		{
-			if ( this->needs(requirement) )
-			{
-				code += std::string{"\t"} + member + "\n";
-			}
-		}
-
-		code +=
-			"\t" "float emReserved; /* GLSL refuses an empty structure. */" "\n"
-			"};" "\n\n"
-			"struct Surface" "\n"
-			"{" "\n"
-			"\t" "vec3 albedo; /* Linear. */" "\n"
-			"\t" "float opacity;" "\n"
-			"\t" "vec3 normal; /* Tangent space, +Y up. */" "\n"
-			"\t" "float roughness;" "\n"
-			"\t" "float metalness;" "\n"
-			"\t" "float ambientOcclusion;" "\n"
-			"\t" "vec3 emissive; /* In nits. */" "\n"
-			"\t" "float reactive; /* From 0 to 1: how much the anti-aliasing forgets its history. Read with \"Time\" only. */" "\n"
-			"};" "\n\n";
-
+		code += SurfaceProgram::structuresGLSL(this->surfaceDescription());
 		code += content != nullptr ? std::string_view{content->code} : NeutralSurface;
 
 		return code;
@@ -1798,7 +1657,7 @@ namespace EmEn::Graphics::Material
 		code += "layout(location = 0) out vec4 emProbeColor;\n\n";
 		code += this->declarationsGLSL(0, content);
 		code += "\nvoid main ()\n{\n\tSurfaceInput emInput;\n\temInput.emReserved = 0.0;\n\t";
-		code += SurfaceCall;
+		code += SurfaceProgram::SurfaceCall;
 		code += "\n\temProbeColor = vec4(emSurface.albedo, emSurface.opacity);\n}\n";
 
 		return code;
@@ -1836,120 +1695,16 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		if ( this->isDrawnAsError() )
-		{
-			if ( !generator.declareViewUniformBlock(fragmentShader) )
-			{
-				return false;
-			}
-
-			/* NOTE: Divided by the pre-exposure the program applies: as visible at night as in the sun. */
-			Code{fragmentShader, Location::Top} <<
-				"emSurface.albedo = vec3(0.0);" << Line::End <<
-				"emSurface.roughness = 1.0;" << Line::End <<
-				"emSurface.emissive = vec3(1.0, 0.0, 1.0) / max(" << ViewUB(UniformBlock::Component::PreExposure, false) << ", 1.0e-9);";
-		}
-
-		/* NOTE: The results are bounded: a negative albedo or a roughness beyond 1 would spread through the history and the
-		 * bloom. */
-		Code{fragmentShader, Location::Top} <<
-			"const vec4 " << SurfaceAlbedo << " = vec4(max(emSurface.albedo, vec3(0.0)), 1.0);" << Line::End <<
-			"const float " << SurfaceRoughness << " = clamp(emSurface.roughness, 0.0, 1.0);" << Line::End <<
-			"const float " << SurfaceMetalness << " = clamp(emSurface.metalness, 0.0, 1.0);" << Line::End <<
-			"const float " << SurfaceAmbientOcclusion << " = clamp(emSurface.ambientOcclusion, 0.0, 1.0);" << Line::End <<
-			"const vec4 " << SurfaceEmissive << " = vec4(max(emSurface.emissive, vec3(0.0)), 1.0);" << Line::End <<
-			/* The indirect lighting leaves an emissive pixel alone: 0 where nothing is emitted. */
-			"const float " << SurfaceEmissiveAmount << " = dot(" << SurfaceEmissive << ".rgb, vec3(1.0)) > 0.0 ? 1.0 : 0.0;";
-
-		if ( this->isFlagEnabled(BlendingEnabled) )
-		{
-			Code{fragmentShader, Location::Top} << "const float " << SurfaceOpacity << " = clamp(emSurface.opacity, 0.0, 1.0);";
-		}
-
-		if ( this->needs(Requirement::TangentSpace) )
-		{
-			Code{fragmentShader, Location::Top} << "const vec3 " << SurfaceNormal << " = dot(emSurface.normal, emSurface.normal) > 1.0e-12 ? emSurface.normal : vec3(0.0, 0.0, 1.0);";
-		}
-
-		const auto * const normalVariable = this->needs(Requirement::TangentSpace) ? SurfaceNormal : "";
-
-		if ( generator.bindlessTexturesEnabled() )
-		{
-			return EnvironmentReflection::generateReflection(generator, fragmentShader, normalVariable, SurfaceRoughness);
-		}
-
-		/* No environment to read: the light generator still names the variables (setupLightGenerator()). */
-		if ( generator.highQualityEnabled() )
-		{
-			EnvironmentReflection::declareFrame(fragmentShader, normalVariable);
-		}
-
-		Code{fragmentShader, Location::Top} << "const vec4 " << EnvironmentReflection::SurfaceReflectionColor << " = vec4(0.0);";
-
-		return true;
+		return SurfaceProgram::writeSurfaceResults(generator, fragmentShader, this->surfaceDescription());
 	}
 
 	bool
 	ShaderResource::writeSurfaceCall (const Generator::Abstract & generator, FragmentShader & fragmentShader) const noexcept
 	{
-		Code{fragmentShader, Location::Top} << "SurfaceInput emInput;" << Line::End << "emInput.emReserved = 0.0;";
-
-		if ( this->needs(Requirement::UV) )
+		if ( !SurfaceProgram::writeSurfaceCall(generator, fragmentShader, this->surfaceDescription()) )
 		{
-			Code{fragmentShader, Location::Top} << "emInput.uv = " << ShaderVariable::Primary2DTextureCoordinates << ";";
+			return false;
 		}
-
-		if ( this->needs(Requirement::UV1) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.uv1 = " << ShaderVariable::Secondary2DTextureCoordinates << ";";
-		}
-
-		if ( this->needs(Requirement::WorldPosition) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.worldPosition = " << ShaderVariable::PositionWorldSpace << ".xyz;";
-		}
-
-		if ( this->needs(Requirement::WorldNormal) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.worldNormal = normalize(" << ShaderVariable::NormalWorldSpace << ");";
-		}
-
-		if ( this->needs(Requirement::VertexColor) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.vertexColor = " << ShaderVariable::PrimaryVertexColor << ";";
-		}
-
-		/* NOTE: Never in a shadow map: a cutout cannot require it (parseAlphaThreshold()). */
-		if ( this->needs(Requirement::ViewDirection) )
-		{
-			Code{fragmentShader, Location::Top} << "emInput.viewDirection = normalize(" << EnvironmentReflection::CameraWorldPosition << " - " << ShaderVariable::PositionWorldSpace << ".xyz);";
-		}
-
-		if ( this->needs(Requirement::Time) )
-		{
-			if ( !generator.declareViewUniformBlock(fragmentShader) )
-			{
-				TraceError{ClassId} << "Unable to give the time to the shader material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			Code{fragmentShader, Location::Top} << "emInput.time = " << ViewUB(UniformBlock::Component::AnimationTime, false) << ";";
-		}
-
-		if ( this->needs(Requirement::PerceptualQualityFactor) )
-		{
-			if ( !generator.declareViewUniformBlock(fragmentShader) )
-			{
-				TraceError{ClassId} << "Unable to give the perceptual quality factor to the shader material '" << this->name() << "' !";
-
-				return false;
-			}
-
-			Code{fragmentShader, Location::Top} << "emInput.perceptualQualityFactor = " << ViewUB(UniformBlock::Component::PerceptualQualityFactor, false) << ";";
-		}
-
-		Code{fragmentShader, Location::Top} << SurfaceCall;
 
 		if ( this->isFlagEnabled(AlphaTestEnabled) )
 		{
@@ -1962,38 +1717,19 @@ namespace EmEn::Graphics::Material
 	std::string
 	ShaderResource::reactiveMaskExpression () const noexcept
 	{
-		return this->needs(Requirement::Time) ? std::string{SurfaceReactive} : std::string{};
+		return this->needs(Requirement::Time) ? std::string{SurfaceProgram::SurfaceReactive} : std::string{};
 	}
 
 	bool
 	ShaderResource::generateShadowVertexCode (const Generator::Abstract & /*generator*/, AbstractVertexStage & vertexShader) const noexcept
 	{
-		/* NOTE: The tangent space is not among them: surface() gives its normal in it, the stage converts nothing for it. */
-		const std::initializer_list< std::pair< Requirement, const char * > > variables{
-			{Requirement::UV, ShaderVariable::Primary2DTextureCoordinates},
-			{Requirement::UV1, ShaderVariable::Secondary2DTextureCoordinates},
-			{Requirement::VertexColor, ShaderVariable::PrimaryVertexColor},
-			{Requirement::WorldPosition, ShaderVariable::PositionWorldSpace},
-			{Requirement::WorldNormal, ShaderVariable::NormalWorldSpace}
-		};
-
 		/* Nothing is drawn: surface() is not called (generateShadowAlphaTestCode()). */
 		if ( this->castsNoShadow() )
 		{
 			return true;
 		}
 
-		for ( const auto & [requirement, variable] : variables )
-		{
-			if ( this->needs(requirement) && !vertexShader.requestSynthesizeInstruction(variable) )
-			{
-				TraceError{ClassId} << "Unable to give '" << variable << "' to the shadow of the shader material '" << this->name() << "' !";
-
-				return false;
-			}
-		}
-
-		return true;
+		return SurfaceProgram::requestShadowVertexInputs(vertexShader, this->surfaceDescription());
 	}
 
 	bool

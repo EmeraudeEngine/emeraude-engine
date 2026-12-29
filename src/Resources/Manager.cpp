@@ -75,6 +75,7 @@
 #include "Graphics/Material/BeamResource.hpp"
 #include "Graphics/Material/SkyAtmosphereResource.hpp"
 #include "Graphics/Material/PathResource.hpp"
+#include "Graphics/Material/LayeredResource.hpp"
 #include "Graphics/Material/ShaderResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/Renderable/BasicGroundResource.hpp"
@@ -896,6 +897,7 @@ namespace EmEn::Resources
 			registered = this->registerContainer< Graphics::Material::StandardResource >(std::make_unique< StandardMaterials >("Standard material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
 			registered = this->registerContainer< Graphics::Material::BeamResource >(std::make_unique< BeamMaterials >("Beam material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
 			registered = this->registerContainer< Graphics::Material::ShaderResource >(std::make_unique< ShaderMaterials >("Shader material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
+			registered = this->registerContainer< Graphics::Material::LayeredResource >(std::make_unique< LayeredMaterials >("Layered material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
 			registered = this->registerContainer< Graphics::Material::PathResource >(std::make_unique< PathMaterials >("Path material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
 			registered = this->registerContainer< Graphics::Material::SkyAtmosphereResource >(std::make_unique< SkyAtmosphereMaterials >("Sky atmosphere material manager", m_primaryServices, *this, this->getLocalStore("Materials"))) && registered;
 			registered = this->registerContainer< Graphics::Renderable::MeshResource >(std::make_unique< SimpleMeshes >("Simple mesh manager", m_primaryServices, *this, this->getLocalStore("Meshes"))) && registered;

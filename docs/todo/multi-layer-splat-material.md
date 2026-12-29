@@ -292,6 +292,38 @@ Lot 4, two answers of the owner (2026-12-29):
   `"SlopeFeather": [0, 8]`: one term of each type per layer, each new term its own writing); positional arrays
   (`["Slope", 0, 28, 0, 8]`).
 
+Lot 4, first step, written and proven on Linux on 2026-12-29 (graphics doc
+`61-the-family-level-of-the-materials.md` § From a surface function to the lighting, run
+`2026-12-29-rtx-3070-ti-surface-program-shared-functions`): the passage is `Material::SurfaceProgram`, six free
+functions and a `Description`; `ShaderResource` calls them and writes the same GLSL as before (450 shader binaries of
+a scene with six file materials, same names and same bytes; pictures inside the noise).
+
+Lot 4, second step, and the first picture, written and proven on Linux on 2026-12-29 (graphics doc
+`63-layered-materials.md`, run `2026-12-29-rtx-3070-ti-layered-material-first-picture`): `Material::LayeredResource`
+reads the file above, composes three array textures from the images of its layers' standard materials, and generates
+a `surface()` on `Material::SurfaceProgram`. The testbed's `terrain` demo draws it with `ground=layers` (sand at the
+shore, grass, earth on the slopes, rock on the cliffs and the summits). Stated to the owner, not asked:
+
+- one key more than the agreed example, `BlendDepth` (0.01 to 1, 0.2 by default): how sharp the height blend is;
+- `SliceSize` accepts 512, 1024 and 2048; `Repeat` is one number; a `Rule` on layer 0 is ignored with a warning;
+- an image which has not the slice size is resized (reduced by the mip filter, enlarged by a Catmull-Rom); only a
+  STANDARD material is a layer; the physical material is layer 0's;
+- a scene definition names one as a ground material of `"Type": "Layered"` (written, not run);
+- the terrain demo's rock lies in two places, so it is written as two layers (one slice duplicated).
+
+**Left in this item, in the order proposed** (each one a lot with its own proof; the owner ranks them):
+
+1. the C++ twin of the rule (which layer lies at a point: vegetation, physics, sounds), with its measured agreement
+   with the shader (the former lot 5, passed over to reach the picture);
+2. a noise term and a distance blend: the borders follow smooth level lines and the repetition shows from afar;
+3. the masks owned by the terrain (binding 3 of the heightfield set): painted zones, drainage, forest floor;
+4. triplanar per layer (the cliffs stretch the UV of the surface);
+5. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
+6. the wetness modifier after the blend (the wet sand at the shore);
+7. the relief chain (parallax, displacement) from the blended height;
+8. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
+   the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost).
+
 ### Read in the code (2026-12-28)
 
 - An eligible opaque material runs its fragment code ONCE per pixel since the sun is resolved from the G-buffer

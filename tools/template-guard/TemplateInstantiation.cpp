@@ -276,6 +276,7 @@
 #include "Graphics/Material/GPURTMaterialData.hpp"
 #include "Graphics/Material/Helpers.hpp"
 #include "Graphics/Material/Interface.hpp"
+#include "Graphics/Material/LayeredResource.hpp"
 #include "Graphics/Material/Materials.hpp"
 #include "Graphics/Material/PathResource.hpp"
 #include "Graphics/Material/ShaderReloader.hpp"
@@ -284,6 +285,7 @@
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/Material/StoreMaterial.hpp"
 #include "Graphics/Material/SurfaceDefinition.hpp"
+#include "Graphics/Material/SurfaceProgram.hpp"
 #include "Graphics/MergedPostProcessEffect.hpp"
 #include "Graphics/MipChain.hpp"
 #include "Graphics/MoonSurfacePhotometry.hpp"
@@ -747,6 +749,7 @@ template class EmEn::Resources::Container< EmEn::Graphics::MovieResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::MultiLayerMeshResource >;
 template class EmEn::Resources::Container< EmEn::Audio::MusicResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Material::PathResource >;
+template class EmEn::Resources::Container< EmEn::Graphics::Material::LayeredResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Material::ShaderResource >;
 template class EmEn::Resources::Container< EmEn::Audio::PlaylistResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::StarCatalogueResource >;

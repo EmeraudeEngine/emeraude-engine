@@ -42,6 +42,7 @@
 #include "Materials.hpp"
 #include "Resources/Container.hpp"
 #include "Resources/ResourceTrait.hpp"
+#include "LayeredResource.hpp"
 #include "ShaderResource.hpp"
 #include "StandardResource.hpp"
 
@@ -79,6 +80,11 @@ namespace EmEn::Graphics::Material
 			return fromContainer< ShaderResource >(serviceProvider, name);
 		}
 
+		if ( classId == LayeredResource::ClassId )
+		{
+			return fromContainer< LayeredResource >(serviceProvider, name);
+		}
+
 		return nullptr;
 	}
 
@@ -96,6 +102,11 @@ namespace EmEn::Graphics::Material
 				if ( root.has_value() && root->isObject() && ( root->isMember(ShaderResource::JKSource) || root->isMember(ShaderResource::JKParent) ) )
 				{
 					return ShaderResource::ClassId;
+				}
+
+				if ( root.has_value() && root->isObject() && root->isMember(LayeredResource::JKLayers) )
+				{
+					return LayeredResource::ClassId;
 				}
 			}
 		}

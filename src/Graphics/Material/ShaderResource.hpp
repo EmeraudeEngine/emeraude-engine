@@ -53,6 +53,7 @@
 #include "Resources/Types.hpp"
 #include "Saphir/ShaderSource.hpp"
 #include "ScopedRegistration.hpp"
+#include "SurfaceProgram.hpp"
 #include "ThreadSafety.hpp"
 
 /* Forward declarations. */
@@ -455,19 +456,8 @@ namespace EmEn::Graphics::Material
 
 		private:
 
-			/** @brief What surface() can ask for in "Requires", one bit each. */
-			enum class Requirement : uint16_t
-			{
-				UV = 1U << 0U,
-				UV1 = 1U << 1U,
-				TangentSpace = 1U << 2U,
-				WorldPosition = 1U << 3U,
-				WorldNormal = 1U << 4U,
-				VertexColor = 1U << 5U,
-				ViewDirection = 1U << 6U,
-				Time = 1U << 7U,
-				PerceptualQualityFactor = 1U << 8U
-			};
+			/** @brief What surface() can ask for in "Requires", one bit each: the ones of every surface function. */
+			using Requirement = SurfaceProgram::Requirement;
 
 			/** @brief A texture the material declares. Its binding is its place in the list, after the uniform block. */
 			struct TextureParameter final
@@ -736,6 +726,25 @@ namespace EmEn::Graphics::Material
 			needs (Requirement requirement) const noexcept
 			{
 				return (m_requirements & static_cast< uint16_t >(requirement)) != 0U;
+			}
+
+			/**
+			 * @brief Returns what the shared functions of a surface function (SurfaceProgram) need to know of this material.
+			 * @note It names the material by a view: used at once, never kept.
+			 * @return SurfaceProgram::Description
+			 */
+			[[nodiscard]]
+			SurfaceProgram::Description
+			surfaceDescription () const noexcept
+			{
+				return {
+					.classId = ClassId,
+					.kind = "shader material",
+					.name = this->name(),
+					.requirements = m_requirements,
+					.blended = this->isFlagEnabled(BlendingEnabled),
+					.drawnAsError = this->isDrawnAsError()
+				};
 			}
 
 			/**

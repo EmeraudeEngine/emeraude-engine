@@ -228,7 +228,9 @@ Material::Interface            what the renderer asks of a material
     └── Material::AbstractSurface      what a surface needs of the vertex stage
         ├── StandardResource
         ├── ShaderResource
-        └── (the layered material, to come)
+        └── LayeredResource            a stack of standard materials (2026-12-29, doc 63)
+
+Material::SurfaceProgram       free functions: from a surface function to the lighting (ShaderResource, the layered one)
 ```
 
 - **The needs of the vertex stage**: six answers, none virtual, read from the resource flag word: `usingTexture()`,
@@ -276,11 +278,50 @@ Material::Interface            what the renderer asks of a material
   `develop@e3d9a93f`: builds clean, 19 launches, 0 `VUID-`, 0 `[Error]` (run
   `2026-12-28-multi-material-surface-level-validation`). Not run: AMD.
 
+## From a surface function to the lighting: `Material::SurfaceProgram` (2026-12-29)
+
+Owner, 2026-12-29 ("Fonctions partagées"): a material which answers WHAT its surface is through a GLSL function
+`void surface (in SurfaceInput i, inout Surface s)` does not write what takes that answer to the lighting. That passage
+lived in `ShaderResource` (about 250 lines); it is now the free functions of the namespace
+`Material::SurfaceProgram` (`Graphics/Material/SurfaceProgram.{hpp,cpp}`), as `TextureResource::ArrayImage` is to the
+array textures. Who writes `surface()` differs — the author of a file for `ShaderResource`, the engine for
+`LayeredResource` (doc [63](63-layered-materials.md), which generates it from its file) — and nothing else does.
+
+| Function | It writes | Called from the material's |
+|---|---|---|
+| `structuresGLSL(description)` | `EmDefaultReactive`, `SurfaceInput` (the members asked for only) and `Surface` | declarations, before the text of `surface()` |
+| `requestVertexInputs(generator, vertexShader, material, description)` | the checks of the geometry (texture coordinates, tangent space, normal, vertex colour) and the requests to the vertex stage, the camera position and the reflection coordinates | `generateVertexShaderCode()` |
+| `requestShadowVertexInputs(vertexShader, description)` | the requests of the shadow's vertex stage | `generateShadowVertexCode()` |
+| `writeSurfaceCall(generator, fragmentShader, description)` | the filling of `emInput` and the call: `emSurface` holds the answer | `generateFragmentShaderCode()` and the shadow of a cutout |
+| `writeSurfaceResults(generator, fragmentShader, description)` | the bounded variables the lighting reads (`SurfaceAlbedoColor`…), the magenta of an error, the environment reflection | `generateFragmentShaderCode()`, after the call |
+| `declareToLightGenerator(lightGenerator, description)` | nothing: it names those variables to the light generator (IOR 1.5, environment reflected, deferred lighting unless blended) | `setupLightGenerator()` |
+
+- **`SurfaceProgram::Description`** is what they need to know of a material: its class identifier and how the traces
+  call it ("shader material"), its name (a view: used at once, never kept), the `Requirement` bits of its surface
+  function, whether it is blended, whether it is drawn as an error. A material builds one on the fly
+  (`ShaderResource::surfaceDescription()`).
+- **`SurfaceProgram::Requirement`** is the enumeration which was `ShaderResource::Requirement` (same values;
+  `ShaderResource` keeps the name by a `using`).
+- **What stays the material's own**: its descriptor set and its block, the GLSL of its resources, the text of
+  `surface()`, its cutout test (the threshold is a parameter of the file material: § The surface level), the shadow of
+  a blended surface, a vertex displacement, `codegenIdentity()`.
+- **The generated GLSL did not change** (run `2026-12-29-rtx-3070-ti-surface-program-shared-functions`): against the
+  binary of `develop@0cd0cfc6`, a scene with six file materials — every input of `SurfaceInput` but `uv1` and
+  `vertexColor`, a cutout with its shadow, a blended surface, a displaced one, a refused file — writes the same shader
+  binaries to an empty cache, 450 of them, same names (the name holds the hash of the source) and same bytes; the
+  pictures differ by 0.53 to 0.84 out of 255 where two captures of one launch differ by 1.1 to 1.5; 0 `VUID-`.
+  Not run: a geometry with two sets of coordinates or vertex colours under a file material, the lane without bindless
+  textures, macOS, Windows, AMD.
+- Unreal Engine 5: every material graph ends in the same material attributes, and one translator writes what takes
+  them to the shading models. Unity HDRP: `Lit` and `LayeredLit` both fill one `SurfaceData`, lit by the same includes.
+  Ours is the same cut, equal at runtime (it is program text, generated once).
+
 ## The description level: `Material::SurfaceDefinition` (2026-12-28)
 
 What a material file says of a surface, read ONCE and held as plain data: names, usages, sampling options, factors.
 Nothing of the video memory, no texture requested. It is the only reader of the standard material format; the
-standard material applies a definition, the layered material will read one per layer.
+standard material applies a definition, the layered material reads one per layer
+(`LayeredResource::takeDefinition()`, doc [63](63-layered-materials.md)).
 
 ```
 JSON of the file ──(planGPUTextures, planPackedTextures: rewritings, unchanged)──▶ JSON

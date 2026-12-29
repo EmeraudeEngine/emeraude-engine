@@ -33,6 +33,7 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "FastJSON.hpp"
+#include "Graphics/Material/LayeredResource.hpp"
 #include "Graphics/Material/ShaderResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/Material/StoreMaterial.hpp"
@@ -367,7 +368,8 @@ namespace EmEn::Scenes
 			const auto matType = FastJSON::getValue< std::string >(mat, TypeKey).value_or("Basic");
 			const auto matResource = FastJSON::getValue< std::string >(mat, ResourceKey).value_or("");
 
-			/* "Standard" and "PBR" are synonyms of StandardResource, "Shader" is a surface written in a GLSL file. */
+			/* "Standard" and "PBR" are synonyms of StandardResource, "Shader" is a surface written in a GLSL file,
+			 * "Layered" a stack of standard materials placed by a rule. */
 			if ( ( matType == "Standard" || matType == "PBR" ) && !matResource.empty() )
 			{
 				materialResource = materials->getResource(matResource);
@@ -375,6 +377,10 @@ namespace EmEn::Scenes
 			else if ( matType == "Shader" && !matResource.empty() )
 			{
 				materialResource = Material::getStoreMaterial(this->serviceProvider(), Material::ShaderResource::ClassId, matResource);
+			}
+			else if ( matType == "Layered" && !matResource.empty() )
+			{
+				materialResource = Material::getStoreMaterial(this->serviceProvider(), Material::LayeredResource::ClassId, matResource);
 			}
 			else
 			{

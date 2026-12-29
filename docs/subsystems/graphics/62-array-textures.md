@@ -71,8 +71,21 @@ slice, a null or invalid one, two sizes, a channel count other than four (RGBA) 
 - **`Texture2DArray`, by a temporary probe in a demo** (no user yet; the probe is not in the tree): four arrays created
   and read back in the texture report: BC7 sRGB 3 × 256², BC7 linear with a data alpha 4 × 512² (10 levels, 1.34 MiB),
   BC5 normals 2 × 256², BC4 grey 2 × 128²; three refusals traced (two sizes, no slice, three channels), each falling
-  back to the default resource; 0 `VUID-`, exit 0. Nothing SAMPLED a `Texture2DArray` yet: its first reader is the
-  layered material.
+  back to the default resource; 0 `VUID-`, exit 0. Nothing SAMPLED a `Texture2DArray` in that lot (see its first reader
+  below).
+- **macOS** (Apple M6, MoltenVK, `develop@0cd0cfc6`, run `2026-12-29-apple-m6-array-image-validation`): three trees
+  and the bake tool build with 0 warning; `water-world` (twice), `terrain`, `liminal` and `light-and-shadow-debug`
+  give 0 `VUID-`, 0 `[Error]` and compress no texture again; the texture reports equal the ones of `dc04782f`; the
+  pictures differ from the old binary's by less than two launches of the old binary do. No `Texture2DArray` was
+  created there.
+- **Windows** (RTX 3500 Ada and Intel UHD, MSVC 14.44, `develop@0cd0cfc6`, run
+  `2026-12-29-multi-array-image-validation-on-windows`): Release and Debug build with 0 warning; six launches give 0
+  `VUID-`, 0 `[Error]`; none of the 120 ocean frames is compressed again and no older cache file changes; the texture
+  reports hold the same figures as before. clang-tidy reported there, and only there, two
+  `modernize-use-designated-initializers` on lines moved into `ArrayImage.cpp`: fixed in the layered material lot. No
+  `Texture2DArray` was created there. AMD: not run.
+- **Its first reader** is `Material::LayeredResource` (2026-12-29, graphics doc `63-layered-materials.md`): three
+  arrays of up to sixteen 1024² slices created, sampled with `textureGrad`, 0 `VUID-` on Linux.
 
 ## Known gaps
 

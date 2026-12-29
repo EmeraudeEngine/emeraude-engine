@@ -1,0 +1,201 @@
+/*
+ * src/Graphics/Material/SurfaceProgram.hpp
+ * This file is part of Emeraude-Engine
+ *
+ * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
+ *
+ * Emeraude-Engine is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * Emeraude-Engine is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Emeraude-Engine; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * Complete project and additional information can be found at :
+ * https://github.com/EmeraudeEngine/emeraude-engine
+ *
+ * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
+ */
+
+#pragma once
+
+/* STL inclusions. */
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+/* Forward declarations. */
+namespace EmEn
+{
+	namespace Graphics::Material
+	{
+		class AbstractSurface;
+	}
+
+	namespace Saphir
+	{
+		class AbstractVertexStage;
+		class FragmentShader;
+		class LightGenerator;
+
+		namespace Generator
+		{
+			class Abstract;
+		}
+	}
+}
+
+/**
+ * @brief What takes the result of a material's surface function to the lighting, for every material which has one.
+ * @note A surface function is `void surface (in SurfaceInput i, inout Surface s)`: it reads what it asked of the
+ * geometry (SurfaceInput) and answers what the surface is at that pixel (Surface). Who writes it differs: the author
+ * of a file for Material::ShaderResource, the engine for Material::LayeredResource. What surrounds it does not, and
+ * lives here once (owner, 2026-12-29, "Fonctions partagées"): the two structures, what is asked of the vertex stage,
+ * the call, the bounds of the answer, its hand-over to the light generator and the environment reflection.
+ * @note Unreal Engine 5: the material attributes every material graph ends in, compiled by one translator. Unity HDRP:
+ * the SurfaceData Lit and LayeredLit both fill, lit by the same includes.
+ * @note Everything here runs while a program is generated (a resource pool thread or the render thread, never per
+ * frame) and writes GLSL text only.
+ */
+namespace EmEn::Graphics::Material::SurfaceProgram
+{
+	/* The variables the light generator reads: names, never expressions (it appends swizzles to them). */
+	constexpr auto SurfaceAlbedo{"SurfaceAlbedoColor"};
+	constexpr auto SurfaceRoughness{"SurfaceRoughness"};
+	constexpr auto SurfaceMetalness{"SurfaceMetalness"};
+	constexpr auto SurfaceNormal{"SurfaceNormalVector"};
+	constexpr auto SurfaceAmbientOcclusion{"SurfaceAmbientOcclusion"};
+	constexpr auto SurfaceEmissive{"SurfaceEmissiveColor"};
+	constexpr auto SurfaceEmissiveAmount{"SurfaceEmissiveAmount"};
+	constexpr auto SurfaceOpacity{"SurfaceOpacityAmount"};
+
+	/** @brief The call of surface() once 'emInput' is filled, and what it finds in 's': the defaults of a Surface. */
+	constexpr auto SurfaceCall{"Surface emSurface = Surface(vec3(0.5), 1.0, vec3(0.0, 0.0, 1.0), 0.5, 0.0, 1.0, vec3(0.0), EmDefaultReactive); surface(emInput, emSurface);"};
+
+	/** @brief The member of the surface the reactive mask of the temporal anti-aliasing reads. */
+	constexpr auto SurfaceReactive{"emSurface.reactive"};
+
+	/**
+	 * @brief What 's.reactive' holds when surface() does not write it: how much the temporal anti-aliasing distrusts its
+	 * history on a material that animates with the time.
+	 * @note 0.49 (owner, 2026-12-24, on a measurement: graphics doc 46): the largest GRADED request — less history, no
+	 * mark for the next frame (the mark starts above 0.5, Effects/Resolve/TAA.cpp) — the value a directional light writes
+	 * over the caustics of a sea. At 0 a scrolling pattern lost its contrast (90 against 147); at 1 the still parts of the
+	 * material lost their anti-aliasing. An author writes 0 where nothing moves. GLSL text: a number through
+	 * std::to_string() follows the locale.
+	 */
+	constexpr std::string_view DefaultReactive{"0.49"};
+
+	/** @brief What a surface function can ask for, one bit each. */
+	enum class Requirement : uint16_t
+	{
+		UV = 1U << 0U,
+		UV1 = 1U << 1U,
+		TangentSpace = 1U << 2U,
+		WorldPosition = 1U << 3U,
+		WorldNormal = 1U << 4U,
+		VertexColor = 1U << 5U,
+		ViewDirection = 1U << 6U,
+		Time = 1U << 7U,
+		PerceptualQualityFactor = 1U << 8U
+	};
+
+	/**
+	 * @brief What these functions need to know of a material to surround its surface function.
+	 * @note Nothing here is owned: the name outlives the call.
+	 */
+	struct Description final
+	{
+		/** @brief The class identifier of the material: the tag of the traces. */
+		const char * classId{nullptr};
+		/** @brief How the traces call the material ("shader material", "layered material"). */
+		std::string_view kind;
+		/** @brief The name of the material. */
+		std::string_view name;
+		/** @brief The Requirement bits of the surface function. */
+		uint16_t requirements{0};
+		/** @brief The surface is blended: its opacity is handed over and the deferred lighting is declined. */
+		bool blended{false};
+		/** @brief The material is drawn as an error (its surface function was refused): magenta, as an emission. */
+		bool drawnAsError{false};
+
+		/** @brief Returns whether the surface function asked for an input. */
+		[[nodiscard]]
+		constexpr
+		bool
+		needs (Requirement requirement) const noexcept
+		{
+			return (requirements & static_cast< uint16_t >(requirement)) != 0U;
+		}
+	};
+
+	/**
+	 * @brief Returns the GLSL which declares EmDefaultReactive, SurfaceInput (the members the description requires) and
+	 * Surface. The surface function is written after it.
+	 * @param description The material.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string structuresGLSL (const Description & description) noexcept;
+
+	/**
+	 * @brief Asks the vertex stage of a picture for what the surface function and the lighting read, after checking
+	 * that the geometry holds it (texture coordinates, tangent space, normal, vertex colour).
+	 * @param generator The generator of the program.
+	 * @param vertexShader The vertex stage.
+	 * @param material The material, for its texture coordinates needs.
+	 * @param description The material.
+	 * @return bool False on a geometry without a required attribute (traced, the attribute named) or a refused request.
+	 */
+	[[nodiscard]]
+	bool requestVertexInputs (Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader, const AbstractSurface & material, const Description & description) noexcept;
+
+	/**
+	 * @brief Asks the vertex stage of a shadow for what the surface function reads there.
+	 * @note The tangent space is not among them: surface() gives its normal in it, the stage converts nothing for it.
+	 * @param vertexShader The vertex stage.
+	 * @param description The material.
+	 * @return bool False on a refused request (traced).
+	 */
+	[[nodiscard]]
+	bool requestShadowVertexInputs (Saphir::AbstractVertexStage & vertexShader, const Description & description) noexcept;
+
+	/**
+	 * @brief Writes the filling of 'emInput' and the call of surface(): 'emSurface' then holds its answer.
+	 * @note Used by the picture and by the shadow of a cutout: one call for both.
+	 * @param generator The generator of the program.
+	 * @param fragmentShader The fragment stage.
+	 * @param description The material.
+	 * @return bool False when the view block cannot be declared for the time or the perceptual quality factor (traced).
+	 */
+	[[nodiscard]]
+	bool writeSurfaceCall (const Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const Description & description) noexcept;
+
+	/**
+	 * @brief Writes what the lighting reads of 'emSurface': the bounded variables (the Surface* names), the magenta of
+	 * an error, and the environment reflection.
+	 * @pre writeSurfaceCall() wrote into the same stage.
+	 * @param generator The generator of the program.
+	 * @param fragmentShader The fragment stage.
+	 * @param description The material.
+	 * @return bool False when a declaration is refused.
+	 */
+	[[nodiscard]]
+	bool writeSurfaceResults (Saphir::Generator::Abstract & generator, Saphir::FragmentShader & fragmentShader, const Description & description) noexcept;
+
+	/**
+	 * @brief Names to the light generator the variables writeSurfaceResults() declares.
+	 * @note IOR 1.5 (F0 = 0.04 for a dielectric), the environment always reflected, the deferred lighting accepted
+	 * unless the surface is blended.
+	 * @param lightGenerator The light generator.
+	 * @param description The material.
+	 */
+	void declareToLightGenerator (Saphir::LightGenerator & lightGenerator, const Description & description) noexcept;
+}

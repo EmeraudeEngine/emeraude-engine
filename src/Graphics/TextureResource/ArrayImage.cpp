@@ -2,7 +2,7 @@
  * src/Graphics/TextureResource/ArrayImage.cpp
  * This file is part of Emeraude-Engine
  *
- * Copyright (C) 2010-2026 - SÃ©bastien LÃ©on Claude Christian BÃ©melmans "LondNoir" <londnoir@gmail.com>
+ * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
  *
  * Emeraude-Engine is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -228,7 +228,7 @@ namespace EmEn::Graphics::TextureResource::ArrayImage
 			{
 				for ( const auto & mip : chain )
 				{
-					mipDescs.push_back({mip.data.data(), static_cast< uint32_t >(mip.data.size()), mip.width, mip.height});
+					mipDescs.push_back({.data = mip.data.data(), .size = static_cast< uint32_t >(mip.data.size()), .width = mip.width, .height = mip.height});
 				}
 			}
 
@@ -342,7 +342,7 @@ namespace EmEn::Graphics::TextureResource::ArrayImage
 					return nullptr;
 				}
 
-				mipDescs.push_back({level.data().data(), static_cast< uint32_t >(level.data().size()), level.width(), level.height()});
+				mipDescs.push_back({.data = level.data().data(), .size = static_cast< uint32_t >(level.data().size()), .width = level.width(), .height = level.height()});
 			}
 
 			auto created = std::make_shared< Image >(

@@ -317,6 +317,12 @@ draws in magenta and leaves the vertices in place; on the frame of the hourly fo
 - **One call for the picture and the shadow**: `ShaderResource::writeSurfaceCall()` fills `emInput`, calls `surface()` and writes
   the cutout test; `generateFragmentShaderCode()` and `generateShadowAlphaTestCode()` both use it, and
   `generateShadowVertexCode()` asks the vertex stage for what `Requires` lists.
+- **What surrounds `surface()` is not the class's own** (owner, 2026-12-29, "Fonctions partagées"): the two structures, the
+  requests to the vertex stage, the call, the bounds of the answer, its hand-over to the light generator and the environment
+  reflection are the functions of `Material::SurfaceProgram`, which every material with a surface function calls
+  ([topic 61](61-the-family-level-of-the-materials.md) § *From a surface function to the lighting*). `ShaderResource` keeps what
+  is a file's: the declared parameters and their block, the author's text and its includes, the probe which refuses a file, the
+  cutout threshold, the shadow of a blended surface, `displace()` and the hot reload.
 - **The depth-only program of a classic 2D shadow map has no view set and no model matrix**: it pushes the model-view-projection
   matrix alone. A material says what its shadow needs through `Interface::shadowPassReadsView()` (the time) and
   `Interface::shadowPassReadsWorldSpace()` (`WorldPosition`, `WorldNormal`), and `Generator::ShadowCasting` then binds the view set,
