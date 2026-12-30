@@ -1126,7 +1126,15 @@ working tree on `develop@0cd0cfc6`.
     seen over five stills 11 cm apart. ⚠️ **One artefact**: where the grass thins out over the sand at a shore,
     the parallax smears the grass into curtains, and into stacked slices at 16 steps (item
     `layered-parallax-curtains-where-a-thin-layer-covers`, § Known gaps);
-  - not run: Windows (asked), AMD; a layered material outside a terrain (`i.metresPerUV` from the derivatives); a
+  - **Windows** (RTX 3500 Ada and its Intel GPU forced, MSVC 14.44, the peer on 2026-12-30, the same heads with
+    the fix of another lot the branch carried): Release 0 warning, gate `commit` OK; each launch exit 0, 0 `VUID-`,
+    0 `[Error]`; the Intel GPU logs the line of the device without mesh shader and moves 174 397 to 325 562
+    pixels between 0 and 4 steps over five poses, the RTX 0 to 7 at the near poses and 4 422 on the rock (rows 299
+    to 550); the distance of the Intel picture to the geometry of the RTX falls from 10.3 – 19.7 to 3.1 – 7.4 of
+    255; no seam seen at a mud and grass border; six stills 5 cm apart on the rock, the bumps move like the
+    geometry's. One minor artefact on the Intel GPU: notches of a few pixels on some edges of the rock's bumps
+    (§ Known gaps);
+  - not run: AMD; a layered material outside a terrain (`i.metresPerUV` from the derivatives); a
     flat displaced grid; the parallax in motion (stills only).
 
 ## Cost
@@ -1373,9 +1381,16 @@ pose with 0 or 4 steps). At most 5 % of the frame for the whole relief of the gr
   1.84 ms), for which no launch of before exists at these poses. 200 m up: 2.10 → 2.24 → 2.15 (no march: this is
   the noise between launches).
 - The sun's cascades do not move (2.35 to 2.43 ms on every side): a shadow program takes no parallax.
-- **A lead the two regimes open**: 0.4 to 0.7 ms of the scene pass at eye height (a third of it) is at stake in
-  whatever separates them, more than everything this lot costs. To be looked for on a machine nobody uses.
-- One screen size. Windows (RTX 3500 Ada and an Intel GPU): asked, not reported yet.
+- **The two regimes are the engine's, not that desktop's**: a second machine at rest shows them under Windows
+  (RTX 3500 Ada, run `2026-12-30-multi-layered-parallax-on-macos-and-windows`: mud 1.05 to 1.08 ms in 7 launches,
+  1.61 to 1.68 ms in 8, nothing between, whatever the count of steps), and neither device without mesh shader
+  does (Apple M6: four launches within 0.03 ms; the Intel GPU of that Windows machine within 0.07 ms). The two
+  devices which show them are the two which draw the terrain's mesh-shading detail window: a lead, not a cause.
+  0.4 to 0.7 ms of the scene pass at eye height (a third of it) is at stake, more than everything this lot costs.
+- On that RTX 3500 Ada, inside a regime, 4 steps against 0: about +0.02 ms on the mud, +0.23 to +0.27 ms on a rock
+  slope (16 steps: +0.09 more). On its Intel GPU: +1.5 ms on the mud (7 % of the scene pass), +5.0 ms on the rock
+  (19 %), the figures of the Linux Intel GPU above.
+- One screen size.
 
 ## Unreal Engine 5 and Unity
 
@@ -1410,6 +1425,9 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
 - **The parallax of the layers draws curtains where a thin layer covers another** (seen on macOS at a grass and
   sand shore, 2026-12-30; a visible defect on every device without mesh shader): item
   `layered-parallax-curtains-where-a-thin-layer-covers`, high. Mechanism not established.
+- **Notches of a few pixels on some edges of a bump drawn by the parallax** (the rock, an Intel GPU under
+  Windows, 2026-12-30): there at 4 steps in two launches, another shape at 16, gone at 64 at that place. Not
+  explained (the peer's guess: the march steps over a thin bump from one pixel to the next). Minor.
 - **The parallax of the layers casts no shadow on itself and writes no depth**: a bump it draws does not shade
   the ground beside it, its outline against another object or the sky stays the flat surface's, and the shadow
   maps of a device without mesh shader see a flat ground. The same holds for the parallax of a standard material.
