@@ -19,8 +19,9 @@ auto sf2 = soundfonts->getResource("8realgs20");
 if (sf2->isValid()) {
     // Use with MIDI rendering
     FileFormatMIDI<int16_t> midi{Frequency::PCM48000Hz};
-    midi.setSoundfont(sf2->handle());
-    midi.readFile("song.mid", wave);
+    ReadOptions options;
+    options.soundfont = sf2->handle();
+    midi.readStream(stream, wave, options);
 }
 
 // Query presets
@@ -42,7 +43,7 @@ std::string name = sf2->presetName(0);
 ### Code References
 - `SoundfontResource.hpp` - Resource class declaration
 - `SoundfontResource.cpp` - Implementation with TSF_IMPLEMENTATION
-- `FileFormatMIDI.hpp:setSoundfont()` - Pass SF2 handle for rendering
+- `ReadOptions::soundfont` (emeraude-base `WaveFactory/Types.hpp`) - Pass SF2 handle for rendering
 - `FileFormatMIDI.hpp:renderWithSoundfont()` - SF2-based MIDI rendering
 
 ### SF2 Rendering Features
@@ -52,6 +53,6 @@ std::string name = sf2->presetName(0);
 - **Program changes**: Dynamic instrument switching during playback
 - **Bank selection**: CC#0/CC#32 for Bank Select, 0 for melodic, 128 for drums (channel 10)
 - **RPN support**: Pitch Bend Range (CC#100/101 + CC#6/38)
-- **Aftertouch**: Channel Pressure (0xD0) simulated via expression
+- **Aftertouch**: Channel Pressure (0xD0) adds to the vibrato of the modulation wheel (2026-12-30: it replaced the expression, and erased the volume)
 - **Voice allocation**: Pre-allocated 256 TSF voices for complex MIDI files
 - See: [`Base/WaveFactory/AGENTS.md`](../../../dependencies/emeraude-base/src/WaveFactory/AGENTS.md) for full MIDI feature list
