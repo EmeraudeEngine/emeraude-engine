@@ -380,7 +380,7 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @copydoc EmEn::Graphics::Material::Interface::collectRTArrayTextures()
-			 * @note The albedo and the data arrays, in that order (LayeredRayTable::SlotsWord).
+			 * @note The albedo, the data and the normal arrays, in that order (LayeredRayTable::SlotsWord).
 			 */
 			void collectRTArrayTextures (std::vector< std::shared_ptr< Vulkan::TextureInterface > > & textures) const noexcept override;
 

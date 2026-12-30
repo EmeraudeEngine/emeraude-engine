@@ -457,7 +457,7 @@ namespace EmEn::Graphics
 	{
 		/* Pool sizes for each texture type. */
 		const std::vector< VkDescriptorPoolSize > poolSizes{
-			{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, m_maxTextures1D + m_maxTextures2D + m_maxTextures3D + m_maxTexturesCube + m_maxTexturesCubeArray + m_maxTextures2DArray}
+			VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = m_maxTextures1D + m_maxTextures2D + m_maxTextures3D + m_maxTexturesCube + m_maxTexturesCubeArray + m_maxTextures2DArray}
 		};
 
 		/* Create pool with UPDATE_AFTER_BIND flag and FREE_DESCRIPTOR_SET_BIT

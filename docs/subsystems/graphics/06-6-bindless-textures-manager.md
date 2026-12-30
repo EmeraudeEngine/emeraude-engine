@@ -49,14 +49,15 @@ The `BindlessTexturesManager` provides a global descriptor set with arrays of te
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-**Binding 5, the 2D array textures (2026-12-30).** What a ray reads of a layered material (its albedo and data
-arrays, doc `63-layered-materials.md` § What the rays see) and the mask clipmap of a surface which gives masks to
+**Binding 5, the 2D array textures (2026-12-30).** What a ray reads of a layered material (its albedo, data and
+normal arrays, doc `63-layered-materials.md` § What the rays see) and the mask clipmap of a surface which gives masks to
 one (doc `64-heightfield-masks.md`). No reserved slot: the first one is 0. Registered by the SCENE, never by the
 material: `SceneMetaData::resolveArrayTextures()` asks `BindlessTextureSet::registerTexture2DArray()` for each array
 a material or a surface names when it builds the ray tables, and writes the slot into the table; a refusal
 (`UINT32_MAX`) is written as "none" and the hit falls back, a warning traced once. `unregisterTexture2DArray()`
-gives the slot back. Capacities: 64 desired, 16 in the reduced profile, 4 in the minimal one (two per layered
-material, one per surface with masks). The raster does not use this binding: a layered material's own program
+gives the slot back. Capacities: 64 desired, 16 in the reduced profile, 4 in the minimal one (three per layered
+material since the normal maps at a hit, one per surface with masks: 21 materials and one surface, 5 and one, 1
+and one). A material whose normal array alone finds no slot keeps its slices and takes the geometry's normal. The raster does not use this binding: a layered material's own program
 binds its three arrays in its material set.
 
 ### Table Capacities Are Device-Dependent — Never Hardcode Them
@@ -74,7 +75,7 @@ binds its three arrays in its material set.
 > layout including the bindless set was rejected. Without the validation layers it did not error — it
 > was silently undefined behaviour.
 >
-> **Reduced profile** on Apple GPUs (an M6, 1212 descriptors): **1D[32] 2D[908] 3D[64] Cube[128] CubeArray[32] 2DArray[16]** (computed from the constants on 2026-12-30, when the 2D array table took 16 from the 2D one: 924 before; not yet read on the device), announced by
+> **Reduced profile** on Apple GPUs (an M6, 1212 descriptors): **1D[32] 2D[908] 3D[64] Cube[128] CubeArray[32] 2DArray[16]** (computed from the constants on 2026-12-30, when the 2D array table took 16 from the 2D one: 924 before; read on the device the same day, run `2026-12-30-apple-m6-layered-rays-and-rigid-motion-validation`: the set is created with its sixth binding, 0 VUID), announced by
 > a `TraceWarning` at startup. The 3D array held 32 until 2026-12-27: the 32 clouds of a full scene took them all, and the two
 > textures of the smoke's shadow, or some of the clouds, found no place (owner's choice: 32 more, taken from the 2D array). Proven on an M6: `terrain`, three launches, 32 clouds of 32, no `[Error]`, and an explosion
 > which shades the ground (run `2026-12-27-apple-m6-live-dust-and-lit-smoke`). The minimal profile (3D[4]) stays too small for such a scene: the log says which clouds find no place.

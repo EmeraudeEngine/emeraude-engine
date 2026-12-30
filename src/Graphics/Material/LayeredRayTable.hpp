@@ -39,7 +39,7 @@
  */
 namespace EmEn::Graphics::Material::LayeredRayTable
 {
-	/** @brief The bindless slots of the array textures a ray reads, as the bits of an unsigned int (albedo, data, -, -); 0xFFFFFFFF for one the table of textures of the scene has not got. Written by the scene. */
+	/** @brief The bindless slots of the array textures a ray reads, as the bits of an unsigned int (albedo, data, normal, -); 0xFFFFFFFF for one the table of textures of the scene has not got. Written by the scene. */
 	constexpr size_t SlotsWord{0};
 	/** @brief (blend depth, count of layers, count of noises, count of terms of the wetness; -1 for a stack without one). */
 	constexpr size_t StackWord{1};

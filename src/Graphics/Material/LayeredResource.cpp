@@ -144,6 +144,7 @@ namespace EmEn::Graphics::Material
 
 		constexpr std::string_view TriplanarFunctions{
 			EMEN_LAYER_PLANE_WEIGHTS_GLSL
+			EMEN_LAYER_BEND_GLSL
 			"/* Reads one slice on one plane, at the position p (its derivatives px, py): u grows along 'tangent', v" "\n"
 			" * decreases along 'bitangent'. word: as emRead(), its repeats being per metre. */" "\n"
 			"vec4 emReadPlane (sampler2DArray map, vec3 p, vec3 px, vec3 py, vec3 tangent, vec3 bitangent, float slice, vec4 word, float farShare)" "\n"
@@ -174,10 +175,7 @@ namespace EmEn::Graphics::Material
 			" * normalized. facing: the N of the plane. */" "\n"
 			"vec3 emBendOnPlane (sampler2DArray map, vec3 p, vec3 px, vec3 py, vec3 tangent, vec3 bitangent, vec3 facing, float slice, vec4 word, float farShare, vec3 normal)" "\n"
 			"{" "\n"
-			"\t" "const vec2 bump = (emReadPlane(map, p, px, py, tangent, bitangent, slice, word, farShare).rg * 2.0 - 1.0) * word.z;" "\n"
-			"\t" "const vec2 lean = bump + vec2(dot(normal, tangent), dot(normal, bitangent));" "\n"
-			"\t" "const float along = sqrt(max(1.0 - dot(bump, bump), 0.0)) * dot(normal, facing);" "\n\n"
-			"\t" "return lean.x * tangent + lean.y * bitangent + along * facing;" "\n"
+			"\t" "return emBendBy((emReadPlane(map, p, px, py, tangent, bitangent, slice, word, farShare).rg * 2.0 - 1.0) * word.z, tangent, bitangent, facing, normal);" "\n"
 			"}" "\n\n"
 			"/* Reads the normal of a triplanar layer and gives its X and Y in the tangent space of the geometry." "\n"
 			" * normal: of the geometry, in the world. frame: its tangent frame in the world (i.tangentFrame). */" "\n"
@@ -1904,10 +1902,10 @@ namespace EmEn::Graphics::Material
 	void
 	LayeredResource::collectRTArrayTextures (std::vector< std::shared_ptr< Vulkan::TextureInterface > > & textures) const noexcept
 	{
-		/* NOTE: The arrays are set by the creation, before the material is given to anything which draws. The normal
-		 * maps of the layers are not read at a hit: their array takes no slot of the table. */
+		/* NOTE: The arrays are set by the creation, before the material is given to anything which draws. */
 		textures.emplace_back(m_albedoArray);
 		textures.emplace_back(m_dataArray);
+		textures.emplace_back(m_normalArray);
 	}
 
 	std::string

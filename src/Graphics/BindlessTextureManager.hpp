@@ -133,8 +133,8 @@ namespace EmEn::Graphics
 			static constexpr uint32_t DesiredMaxTextures3D = 256;
 			static constexpr uint32_t DesiredMaxTexturesCube = 256;
 			static constexpr uint32_t DesiredMaxTexturesCubeArray = 64;
-			/** @brief The 2D array textures (sampler2DArray): the two arrays a ray reads of every layered material it may
-			 * hit (albedo, data), and the mask clipmap of every surface which gives masks to one. */
+			/** @brief The 2D array textures (sampler2DArray): the three arrays a ray reads of every layered material it may
+			 * hit (albedo, data, normal), and the mask clipmap of every surface which gives masks to one. */
 			static constexpr uint32_t DesiredMaxTextures2DArray = 64;
 
 			/** @brief Capacities used when the device budget cannot host the desired ones.
@@ -147,7 +147,7 @@ namespace EmEn::Graphics
 			static constexpr uint32_t ReducedMaxTextures3D = 64;
 			static constexpr uint32_t ReducedMaxTexturesCube = 128;
 			static constexpr uint32_t ReducedMaxTexturesCubeArray = 32;
-			/** @brief Seven layered materials (two arrays each) and two surfaces' masks. */
+			/** @brief Five layered materials (three arrays each) and one surface's masks. */
 			static constexpr uint32_t ReducedMaxTextures2DArray = 16;
 
 			/** @brief Floor for an allocating array under the default reserved region. */

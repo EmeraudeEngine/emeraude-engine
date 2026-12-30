@@ -403,8 +403,8 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    "Tout d'un bloc"; doc 63 § What the rays see, § Proof, § Cost): a hit lays the same stack (rule, painted masks,
    wetness), the reflections read the slices at the cone's footprint, the diffuse bounce and the probes take the
    mean of each layer; proven on Linux (the rule in a mirror against the C++ twin, the masks, the wetness, the
-   bounce), frame rate within the noise. What is left: the layers' normal maps at a hit (a reflected ground has
-   the relief of its geometry alone); the hit height of a terrain's proxy against the wetness border; macOS (the
+   bounce), frame rate within the noise. The layers' normal maps at a hit followed the same day (owner: "Normales
+   dans les reflets"; doc 63 § What the rays see, The normal maps at a hit). What is left: the hit height of a terrain's proxy against the wetness border; macOS (the
    sixth entry of the table of textures on MoltenVK) and Windows;
 4. the wetness modifier after the blend (the wet sand at the shore): delivered, the fixed band then the band and
    the sheet which follow the waves (2026-12-29, doc 63 § The wetness, Linux only); what is left is in its own

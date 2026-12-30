@@ -73,7 +73,10 @@ static_assert(EmEn::Graphics::ViewSea::NoTexture == 0xFFFFFFFFU, "RtNoSlot of EM
  * - MEANS (the diffuse bounce, the probes): no slice is read, a layer is the mean of its slices and every height is
  *   the neutral one. That is LayerRules::weights(), the C++ twin, to the letter.
  *
- * Not read at a hit yet: the normal maps of the layers (the normal of a hit stays the geometry's).
+ * The normal maps of the layers are read with the detail, when the caller gives the tangent frame of the geometry at
+ * the hit (a mesh with its tangents): blended like the rest, a triplanar layer by the same bend as the raster
+ * (emBendBy()), flattened by the sheet of water a wave leaves. Without the frame, without the detail or without the
+ * array in the table of textures, the normal of a hit stays the geometry's.
  *
  * Splice EMEN_RT_LAYERED_GLSL(bindlessSet) AFTER the declarations of `meshSSBO`, `materialSSBO` and `textures2D`
  * (EMEN_RT_SCENE_DATA_GLSL, or the program's own), in a program which enables GL_EXT_nonuniform_qualifier.
@@ -147,6 +150,8 @@ struct RtLayeredSurface
 	float occlusion;
 	float roughness;
 	float metalness;
+	/* The normal in the tangent space of the geometry, of length 1: (0, 0, 1) is the geometry's. */
+	vec3 normal;
 };
 
 /* Where the table of a material begins in the ray tables, its record beginning at matBase in materialSSBO. */
@@ -305,6 +310,7 @@ struct RtLayerReader
 {
 	uint albedoSlot;
 	uint dataSlot;
+	uint normalSlot;
 	vec3 position;
 	vec2 uv;
 	/* The wide and the narrow sides of the footprint of the ray, in the coordinates of the surface and in metres. */
@@ -318,6 +324,11 @@ struct RtLayerReader
 	vec2 farBlend;
 	/* The slices are read; else a layer is the mean of its slices. */
 	bool detail;
+	/* The normal maps are read: the tangent frame of the geometry at the hit (columns T, B, N, in the world, of
+	 * length 1) and its normal. */
+	bool bend;
+	mat3 frame;
+	vec3 normal;
 };
 
 /* The share of its far scale a layer shows: farShareGLSL() of the raster. */
@@ -358,6 +369,50 @@ vec3 rtLayerAlbedo (RtLayerReader reader, uint layerBase, float slice, vec4 word
 		: rtReadSlice(reader.albedoSlot, reader.uv, reader.wideUV, slice, word, farShare) ).rgb;
 }
 
+/* The X and Y of a texel of the normal array, scaled by the layer (word.z): the decoding of the raster. */
+vec2 rtBump (vec4 texel, vec4 word)
+{
+	return (texel.rg * 2.0 - 1.0) * word.z;
+}
+
+/* The X and Y of the normal of a layer at the hit, in the tangent space of the geometry: normalGLSL() of the raster.
+ * A triplanar layer bends the normal of the geometry on each plane which weighs (emReadPlanesNormal() of the raster,
+ * the same frames as rtReadPlanes()). */
+vec2 rtLayerNormal (RtLayerReader reader, float slice, vec4 word, bool triplanar, float farShare)
+{
+	if ( !reader.bend )
+	{
+		return vec2(0.0);
+	}
+
+	if ( !triplanar )
+	{
+		return rtBump(rtReadSlice(reader.normalSlot, reader.uv, reader.wideUV, slice, word, farShare), word);
+	}
+
+	const vec3 p = reader.position;
+	const vec3 side = reader.side;
+	/* Never null: a sum which cancels out leaves the normal of the geometry. */
+	vec3 world = reader.normal * 1.0e-6;
+
+	if ( reader.planes.x > 0.0 )
+	{
+		world += reader.planes.x * emBendBy(rtBump(rtReadSlice(reader.normalSlot, vec2(-side.x * p.z, -p.y), reader.wideMetres, slice, word, farShare), word), vec3(0.0, 0.0, -side.x), vec3(0.0, 1.0, 0.0), vec3(side.x, 0.0, 0.0), reader.normal);
+	}
+
+	if ( reader.planes.y > 0.0 )
+	{
+		world += reader.planes.y * emBendBy(rtBump(rtReadSlice(reader.normalSlot, vec2(side.y * p.x, p.z), reader.wideMetres, slice, word, farShare), word), vec3(side.y, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.0, side.y, 0.0), reader.normal);
+	}
+
+	if ( reader.planes.z > 0.0 )
+	{
+		world += reader.planes.z * emBendBy(rtBump(rtReadSlice(reader.normalSlot, vec2(side.z * p.x, -p.y), reader.wideMetres, slice, word, farShare), word), vec3(side.z, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, side.z), reader.normal);
+	}
+
+	return (transpose(reader.frame) * normalize(world)).xy;
+}
+
 )GLSL"
 
 /** @brief GLSL: the stack of a layered material at a hit, after EMEN_RT_LAYERED_READ_GLSL. */
@@ -367,8 +422,10 @@ vec3 rtLayerAlbedo (RtLayerReader reader, uint layerBase, float slice, vec4 word
  * of length 1. surfaceXZ: the hit in the space of its instance (where the masks of a surface are). uv: the texture
  * coordinates of the hit, uvPerMetre how much of them one metre of the surface takes. narrow, wide: the two sides of
  * the footprint of the ray on the surface, in metres (across the ray, and stretched by the incidence). viewHeight:
- * how many footprints the height of the view takes (the pixels of the raster). detail: the slices are read. */
-RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position, vec2 surfaceXZ, vec3 normal, vec2 uv, float uvPerMetre, float narrow, float wide, float viewHeight, bool detail)
+ * how many footprints the height of the view takes (the pixels of the raster). detail: the slices are read.
+ * frame: the tangent frame of the geometry at the hit (columns T, B, N, in the world, of length 1), read only when
+ * 'framed' says the hit has one: the normal maps of the layers are then read with the detail. */
+RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position, vec2 surfaceXZ, vec3 normal, vec2 uv, float uvPerMetre, float narrow, float wide, float viewHeight, bool detail, mat3 frame, bool framed)
 {
 	const vec4 slots = rayTables.words[tableBase];
 	const vec4 stack = rayTables.words[tableBase + RtStackWord];
@@ -472,7 +529,11 @@ RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position
 	RtLayerReader reader;
 	reader.albedoSlot = floatBitsToUint(slots.x);
 	reader.dataSlot = floatBitsToUint(slots.y);
+	reader.normalSlot = floatBitsToUint(slots.z);
 	reader.detail = detail && reader.albedoSlot != RtNoSlot && reader.dataSlot != RtNoSlot;
+	reader.bend = reader.detail && framed && reader.normalSlot != RtNoSlot;
+	reader.frame = frame;
+	reader.normal = normal;
 	reader.position = position;
 	reader.uv = uv;
 	reader.wideUV = wide * uvPerMetre;
@@ -497,6 +558,7 @@ RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position
 
 	vec3 albedo = rtLayerAlbedo(reader, groundBase, 0.0, groundWord, groundTriplanar, groundFar);
 	vec4 data = rtLayerData(reader, groundBase, 0.0, groundWord, groundTriplanar, groundFar);
+	vec2 bump = rtLayerNormal(reader, 0.0, groundWord, groundTriplanar, groundFar);
 	float porosity = wet > 0.0 ? emPorosityOf(groundMore.w, data, wetModel) : 0.0;
 
 	/* The layers by their rules, each over what lies under it; then the layers a mask paints, over the whole stack. */
@@ -548,6 +610,7 @@ RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position
 				{
 					albedo = mix(albedo, rtLayerAlbedo(reader, layerBase, float(layer), word, triplanar, farShare), share);
 					data = mix(data, layerData, share);
+					bump = mix(bump, rtLayerNormal(reader, float(layer), word, triplanar, farShare), share);
 
 					if ( wet > 0.0 )
 					{
@@ -563,6 +626,7 @@ RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position
 	surface.occlusion = data.r;
 	surface.roughness = data.g;
 	surface.metalness = data.b;
+	surface.normal = normalize(vec3(bump, sqrt(max(1.0 - dot(bump, bump), 0.0)) + 1.0e-4));
 
 	/* The wide variation of the colour. */
 	if ( scales.z >= 0.0 )
@@ -580,10 +644,11 @@ RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position
 		surface.albedo *= mix(1.0, wetFactor, wet);
 		surface.roughness *= mix(1.0, wetFactor, wetModel.y * film);
 
-		/* The sheet of water a wave leaves just above itself: smooth. */
+		/* The sheet of water a wave leaves just above itself: smooth, and flat over the relief of the ground. */
 		if ( sheetStack )
 		{
 			surface.roughness = mix(surface.roughness, wetFilm.z, sheet);
+			surface.normal = normalize(mix(surface.normal, vec3(0.0, 0.0, 1.0), sheet));
 		}
 	}
 
@@ -600,5 +665,5 @@ RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position
 #define EMEN_RT_LAYERED_GLSL(bindlessSet) \
 	EMEN_RT_LAYERED_TABLES_GLSL #bindlessSet EMEN_RT_LAYERED_ARRAYS_GLSL \
 	EMEN_LAYER_BLEND_GLSL EMEN_LAYER_NOISE_GLSL EMEN_LAYER_VOLUME_NOISE_GLSL EMEN_LAYER_POROSITY_GLSL \
-	EMEN_LAYER_FAR_WEIGHT_GLSL EMEN_LAYER_PLANE_WEIGHTS_GLSL \
+	EMEN_LAYER_FAR_WEIGHT_GLSL EMEN_LAYER_PLANE_WEIGHTS_GLSL EMEN_LAYER_BEND_GLSL \
 	EMEN_RT_LAYERED_SEA_GLSL EMEN_RT_LAYERED_READ_GLSL EMEN_RT_LAYERED_SURFACE_GLSL

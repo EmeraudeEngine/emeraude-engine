@@ -237,3 +237,21 @@ vec3 emPlaneWeights (vec3 normal, float offset)
 }
 
 )GLSL"
+
+/**
+ * @brief GLSL: `emBendBy(bump, tangent, bitangent, facing, normal)`, the normal of a geometry bent on one plane of a
+ * triplanar layer by a texel of its normal map (the "whiteout" blend: B. Golus, "Normal Mapping for a Triplanar
+ * Shader", 2017, https://bgolus.medium.com/normal-mapping-for-a-triplanar-shader-10bf39dca05a).
+ */
+#define EMEN_LAYER_BEND_GLSL R"GLSL(/* The normal of the geometry bent on one plane by a texel of a normal map: seen in the frame of the plane
+ * (tangent, bitangent, facing), it takes the X and Y of the texel (bump, already scaled) and keeps its own lean.
+ * Returns it in the world, not normalized. */
+vec3 emBendBy (vec2 bump, vec3 tangent, vec3 bitangent, vec3 facing, vec3 normal)
+{
+	const vec2 lean = bump + vec2(dot(normal, tangent), dot(normal, bitangent));
+	const float along = sqrt(max(1.0 - dot(bump, bump), 0.0)) * dot(normal, facing);
+
+	return lean.x * tangent + lean.y * bitangent + along * facing;
+}
+
+)GLSL"

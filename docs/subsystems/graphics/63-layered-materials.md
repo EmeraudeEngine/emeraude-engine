@@ -532,7 +532,7 @@ to load holds no layer.
   **equal for what is asked (which layer lies here), better in that no readback and no baked map is needed; below
   both for painted weights, which do not exist yet**.
 
-## What the rays see (owner, 2026-12-28: "Détail aux reflets, moyennes au diffus"; 2026-12-30: "Table de tableaux sans liaison", "Tout d'un bloc")
+## What the rays see (owner, 2026-12-28: "Détail aux reflets, moyennes au diffus"; 2026-12-30: "Table de tableaux sans liaison", "Tout d'un bloc", "Normales dans les reflets")
 
 A ray which hits a layered material lays the SAME stack as the raster at the hit: the same rule, the same painted
 masks, the same wetness, in one text shared by the three programs of the rays
@@ -540,19 +540,20 @@ masks, the same wetness, in one text shared by the three programs of the rays
 
 | Ray | A layer gives | Reads |
 |---|---|---|
-| A traced reflection (`RTR`) | the albedo and the data (occlusion, roughness, metalness, height) of its slices, at the level of detail of the ray's cone | two per layer which weighs (per plane which weighs for a triplanar layer), twice that where the far scale shows |
+| A traced reflection (`RTR`) | the albedo, the data (occlusion, roughness, metalness, height) and the normal of its slices, at the level of detail of the ray's cone | three per layer which weighs (per plane which weighs for a triplanar layer), twice that where the far scale shows; two where the mesh gives no tangent frame |
 | A diffuse bounce (`RTGI`), a probe ray (`IrradianceProbeVolume`) | the MEAN of its albedo slice (linear light) and of its data slice, and a neutral height (0.5): the border between two layers is the masks' alone | no texture |
 
 Unreal Engine 5's hit lighting and Unity HDRP's ray-traced effects evaluate the full material at a hit; Lumen's
 default path reads a surface cache instead (the material baked into cards). Ours stands between: the full stack
-for the reflections, a per-layer mean for the diffuse rays, nothing baked.
+for the reflections, its relief included, a per-layer mean for the diffuse rays, nothing baked.
 
 **The table of a material** (`Material::LayeredRayTable`, in words of four floats). `LayeredResource::writeRayTable()`
 writes it once at the load: the stack's numbers, its noises, the wetness rule, then per layer a header (repeats,
 flags, mask, porosity, the two means computed by `meansOf()` from the slices kept in memory) and its rule
 (`LayerRules::appendRayFields()` / `appendRayRule()`, eight terms of two words, the missing ones at zero). 30 words
 and 20 per layer: 350 for sixteen layers. `Interface::exportRTTable()` answers it; `Interface::collectRTArrayTextures()`
-names the arrays a ray reads (the albedo and the data arrays; the normal array takes no slot).
+names the arrays a ray reads: the albedo, the data and the normal arrays, in that order (the slots of word 0;
+the normal array since the lot of the normal maps at a hit, below).
 
 **Where a hit finds it.** The ray-tracing set (set 0) gained **binding 5, the ray tables of the scene**
 (`Scenes::RayTableLayout`): a storage buffer of 4096 words (64 KiB) per frame in flight, written by
@@ -573,6 +574,25 @@ that set, doc `06-6-bindless-textures-manager.md`): the same (uv, slice) read as
 the scene into word 0 of each table (`SceneMetaData::resolveArrayTextures()`, 0xFFFFFFFF where the table of textures
 refused one: the hit then takes the means, traced once).
 
+**The normal maps at a hit** (owner, 2026-12-30: "Normales dans les reflets"). A reflection lights a layered
+hit with the relief of its layers, as the raster does and as Unreal Engine 5's hit lighting and Unity HDRP's
+ray-traced reflections do (they evaluate the material's normal at the hit):
+
+- `rtLayeredSurface()` takes the tangent frame of the hit (`frame`, `framed`) and answers `RtLayeredSurface::normal`
+  in the tangent space, (0, 0, 1) being the geometry's. Its arithmetic is the raster's, term for term: the XY of
+  the texel times the layer's normal scale (`rtBump()`), mixed by the share of each layer, Z rebuilt after the
+  stack, flattened by the wave sheet. The caller carries it to the world;
+- **the frame is the mesh's own**: `RTR` builds it from the tangent and the binormal of the hit when the mesh
+  carries them (`mesh.normalOffsetFloats == 9u`, the signal a standard material's normal map already uses),
+  through the object's matrix. A mesh without tangents, or a degenerate tangent at the hit, keeps the normal of
+  the geometry and reads no normal slice. The ray-tracing proxy of a `CDLODTerrainResource` carries the frame;
+- **a triplanar layer is bent as in the raster**: `emBendBy()` (`EMEN_LAYER_BEND_GLSL` of
+  `Material/LayerRulesGLSL.hpp`) is the ONE text of the whiteout blend, called by the raster's `emBendOnPlane()`
+  and by the hit's `rtLayerNormal()` with the same three frames;
+- **only the reflections**: `RTGI` and the probes pass no frame and keep the geometry's normal (a diffuse ray
+  takes means, owner 2026-12-28);
+- no gloss is taken from the relief a level of detail smooths out (the raster does none either: § Known gaps).
+
 **The footprints.** The level of detail of a read is `rtArrayLod()`: the texels one footprint covers.
 
 | Program | Footprint of a hit |
@@ -583,7 +603,8 @@ refused one: the hit then takes the means, traced once).
 
 **When something does not fit**, the hit falls back and a warning is traced once: the ray tables full (a material
 is then seen by its record alone: the means of its GROUND layer, `IsLayered` cleared; a surface gives no masks),
-the table of array textures full (the means of every layer in place of the slices).
+the table of array textures full (the means of every layer in place of the slices when the albedo or the data
+array found no slot; the geometry's normal when only the normal array found none).
 
 **⚠️ The record alone is the ground layer.** A program which does not read the tables (none in the engine today)
 shows a layered material as its first layer's mean colour, roughness and metalness.
@@ -795,8 +816,57 @@ working tree on `develop@0cd0cfc6`.
   - ⚠️ **to classify what a mirror shows, subtract the mirror**: a polished face lays its own tint over the
     reflection (bluish there), and the dominant channel of the raw pixel agreed with the twin at 36 %; the
     dominant channel of (pixel − the face where it reflects the sky) is the one to read;
-  - not run: macOS (no ray-traced lane there; the sixth entry of the table of textures is to be proven on
-    MoltenVK), Windows, AMD; a reflection at a grazing angle; a terrain's hit height against its drawn surface.
+  - **macOS** (Apple M6 through MoltenVK, `d71c90c5`, run
+    `2026-12-30-apple-m6-layered-rays-and-rigid-motion-validation`): no ray-traced lane there, so nothing reads
+    the sixth entry of the table of textures; the set is created with it at the reduced capacities (1D[32],
+    2D[908], 3D[64], Cube[128], CubeArray[32], 2DArray[16]), six launches with 0 VUID and 0 `[Error]`, the builds
+    without a warning (AppleClang refuses a literal of 65537 bytes and accepts the cut programs), the ground of
+    the testbed's terrain unchanged. Not proven there: a 2D array texture written into that entry;
+  - **Windows** (RTX 3500 Ada and the Intel integrated GPU of the same machine, MSVC 14.44, `d71c90c5`, run
+    `2026-12-30-multi-layered-rays-validation-on-windows`): Release and Debug without a warning under `/W4 /WX`,
+    no C2026 and no C1091 on the cut programs, their `static_assert` hold; nine launches (the testbed's `terrain`,
+    `reflexion-debug`, `animation-debug`; the ray-traced lane on the NVIDIA device, "Reflections: RTREffect",
+    "IndirectDiffuse: RTGIEffect", the probes enabled) with 0 VUID and 0 `[Error]`, no "The ray tables of the
+    scene are full". The shore reflected in the sea: on minus off is grey-white under the rock, pink under the
+    sand, the sky's colour on open water (below the sand 161/150/133 with the reflections, 150/144/130 without).
+    The Intel device takes the full capacities (2DArray[64]), not the reduced profile. Not run there: the mirror
+    against the twin, any cost;
+  - not run: AMD; a reflection at a grazing angle; a terrain's hit height against its drawn surface.
+- **The normal maps at a hit** (2026-12-30, the working tree on `develop@052787e1`; run
+  `2026-12-30-rtx-3070-ti-layered-normal-maps-at-a-hit`), 17 launches window-less under the validation layer,
+  ray-traced lane, each one exit 0, 0 `VUID-`, 0 `UNASSIGNED-`, 0 `[Error]`, the journal closed. The control of
+  every test is the SAME binary with the normal array not named to the scene (a temporary probe, removed): the hit
+  then takes the geometry's normal, as before the lot.
+  - **the relief in a mirror is the relief of the picture**: a sphere of 1.5 m wearing one grey layer whose
+    material carries a normal map of round bumps and hollows, in the testbed's `reflexion-debug`; seen in a
+    polished box (roughness 0.01) and seen by the raster from the image of the eye behind the mirror's plane, so
+    both views show the same side under the same sun. Per place of the sphere (2188 bins of its normal), the
+    luminance the relief adds (bumps minus the same layer without its map) in the mirror against the raster's:
+
+    | Layer | Correlation | Left and right of the sphere exchanged (control) | Normal array not named |
+    |---|---|---|---|
+    | on the coordinates (`Repeat` 3) | +0.816 | −0.217 | +0.013 |
+    | triplanar (`TileMetres` 1.5) | +0.884 | −0.049 | +0.001 |
+
+    The slope is 0.54 in both: the mirror shows about half the contrast of the raster (its blur, its own tint).
+    The deviation of what the relief adds in the mirror is 21.2 of 255 on the coordinates and 19.4 triplanar,
+    0.5 and 0.3 with the array not named. The raster's picture is the same with and without the array named
+    (0.05 of mean difference): the array given to the rays changes nothing of the raster;
+  - **a terrain's proxy carries the frame**: the testbed's `terrain` with its ground replaced by that one layer
+    (a data directory of the test), a mirror box of 6 m at the start pose, the sun of the mid-morning (`start-phase=12`): the bumps of
+    the ground appear in the mirror (66 986 pixels of its face change by more than 8 of 255 against the array not
+    named, 941 elsewhere in the picture; the face's luminance deviation 32.4 against 19.7);
+  - **the store's ground gains nothing one can measure there**: the shipped `terrain` at the same pose, with and
+    without the array named: 0.17 of mean difference in the mirror at noon (0.10 on the raster grass beside it,
+    the noise), 371 pixels over 8 of 255 in a polished mirror, 57 with a low sun (the pose in a hill's shadow).
+    Its normal maps are finer than the footprint of a hit (§ Known gaps);
+  - a first pose of the sphere proved nothing and is kept as a trap: on the shaded side of the sphere the relief
+    adds 1.3 of deviation in the mirror (a sun-lit relief is what a normal map changes; under the sky alone it is
+    under the noise);
+  - the raster's `emBendOnPlane()` now calls the shared `emBendBy()`: the same three statements moved into a
+    function, the text of every triplanar program changed; not compared against the binary of before;
+  - not run: macOS (no ray-traced lane), Windows, AMD; a mesh without tangents; the reduced and the minimal
+    profiles of the table of textures with three arrays per material.
 
 ## Cost
 
@@ -920,6 +990,27 @@ of before, the same day; run `2026-12-30-rtx-3070-ti-layered-material-seen-by-th
   timed. Linux only. ⚠️ The two binaries are not one change apart: the launches of before were taken earlier the
   same day, and three commits of animation code lie between them.
 
+### The normal maps at a hit (2026-12-30)
+
+The same scene, poses and method as the section above; four launches of the lot (two before and two after a
+series spoiled by other work on the machine, discarded) against the three launches "with the layers at the hits"
+of that section; run `2026-12-30-rtx-3070-ti-layered-normal-maps-at-a-hit`.
+
+| | With the layers at the hits | With their normal maps |
+|---|---|---|
+| Frames per second, shore / band / mid / down (medians) | 126.2 / 149.0 / 128.1 / 160.8 | 126.8 / 150.5 / 129.5 / 161.9 |
+| `RTREffect` trace, shore / band / mid / down | 0.304 / 0.326 / 0.215 / 0.129 ms | 0.344 / 0.354 / 0.248 / 0.129 ms (medians of four) |
+| Frame | | −0.08 to −0.02 ms |
+
+- **+0.03 to +0.04 ms of reflection trace** (+9 to +16 %) at the three poses where a layered ground is reflected,
+  nothing where none is; `RTGIEffect` and the probes unchanged (they pass no frame). The frame and the frame rate
+  stay within their noise.
+- Video memory: none. The normal array is the raster's; it takes one more slot of the table of textures.
+- ⚠️ The two sides are not one change apart: the launches of before are the morning's, and the animation lots
+  integrated since (feet, gaze) lie between; two of the four launches ran on a data directory of the test without
+  the store of the skeletons (five walkers without their feet stage, away from the poses). A ground of few
+  reflecting pixels, as above. Linux only.
+
 ### A noise which is a volume (2026-12-30)
 
 The testbed's `terrain`, the same binary, the noise of its slopes (three octaves, read by two layers) and its
@@ -946,7 +1037,7 @@ above; run `2026-12-30-rtx-3070-ti-layered-material-volume-noise`.
 | Repetition | distance blend and macro variation by graph nodes | a baked base map far away; a stochastic sampling node in Shader Graph | a far scale per layer chosen in the picture, a variation for the stack: equal to UE5's recipe, without its nodes |
 | Border | height blend (`LB_HeightBlend`) | HDRP height-based blend | height blend, `BlendDepth` |
 | Projection | triplanar by graph nodes (the world-aligned texture and normal functions, wired by hand per layer) | HDRP LayeredLit: a triplanar mapping per layer; its TerrainLit none | per layer, by a key of the file; a plane which weighs 0 is not read; sizes in metres: equal for the textures (whether theirs skip a plane was not verified), **the rule noise still stretches down a wall**; cost +0.2 to +0.3 ms of scene pass where the rock fills a 1280 × 720 view (§ Cost), theirs not measured |
-| Rays (reflections, global illumination) | hit lighting: the full material; Lumen's default: a surface cache (cards) | the full material (HDRP) | reflections: the full stack (rule, masks, wetness, the slices at the cone's level) without the layers' normal maps; diffuse rays: the stack with a mean per layer (§ What the rays see): equal for the colour and the gloss, **below both for the relief of a reflected ground** |
+| Rays (reflections, global illumination) | hit lighting: the full material; Lumen's default: a surface cache (cards) | the full material (HDRP) | reflections: the full stack (rule, masks, wetness, the slices at the cone's level, the layers' normal maps since 2026-12-30); diffuse rays: the stack with a mean per layer (§ What the rays see): equal for the reflections, lighter than their hit lighting for the diffuse rays (a mean, no texture read) |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
 | Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band and a sheet of water follow the waves drawn at that place (§ The wetness which follows the waves): above both |
@@ -955,10 +1046,16 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
 
 ## Known gaps
 
-- **The rays read no normal map of a layer** (2026-12-30): a reflected layered ground is shaded with the normal of
-  its geometry; its colour, gloss and wetness are the stack's. A third array in the table of textures and the
-  tangent frame at the hit would give it; not asked yet (the reflection pipeline's own blur hides most of it at
-  the distances tested).
+- **A relief smoothed by the level of detail leaves no gloss behind**: a normal map read at a wide footprint (a
+  far ground in the raster, a hit at the cone's width in a reflection) tends to the flat normal and the surface
+  reads smoother than it is. Unreal Engine 5 folds that lost variance into the roughness (its composite texture,
+  "normal to roughness"); Unity HDRP has a normal-variance filter for the same loss. Not done here, in the raster
+  or at a hit. Measured side of it: on the testbed's `terrain` the normal maps of the store's ground change a
+  reflection by less than the noise at the two poses tried (§ Proof), their relief being finer than a hit's
+  footprint.
+- **A layered material on a mesh without tangents keeps a flat relief in a reflection** (the raster builds its
+  frame from derivatives where the mesh gives none; a hit has no derivative). Not met in the testbed: its layered
+  surfaces carry tangents.
 - **A hit of a terrain is on its ray-tracing proxy**, which the relief depth sinks under the drawn surface: the
   height above the water a hit computes is lower by that much. Not measured against the wetness border.
 - **The diffuse bounce and the probes were proven together, not apart** (§ Proof): the floor under a sphere takes

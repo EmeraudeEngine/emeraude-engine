@@ -37,6 +37,14 @@ trail: with the trail the engine is BELOW the reference.
   `PostProcess.disable("TemporalAA")` on the same instances; no stripe at 128 frames per second, a soft smear in 1
   of 4. So neither the driver nor the lane: the history, and the distance the waterline covers between two frames.
   Not checked: whether the stripes were there before the wetness lot; Linux and macOS at that frame rate.
+- **At a full frame rate the trail is also a COMB of thin upright lines** on the sand, just above the foam, coming
+  and going with the waves (2026-12-30). First seen on macOS (an Apple M6, the screen-space lane, the pose above:
+  clear in about half of a burst of ten pictures, and already in a picture of the wetness lot), taken there for the
+  thin sheet of water and the sand fighting for depth. Looked for on Linux the same day (RTX 3070 Ti, the
+  ray-traced lane, window-less 1280 × 720, validation layer on, 0 VUID, `start-phase=25,forest=false,clouds=false`,
+  ten pictures 0.7 s apart, another instance open on the machine): the comb in 2 of 10 pictures with the temporal
+  anti-aliasing on, in 0 of 10 after `PostProcess.disable("TemporalAA")` in a second launch, the edge of the foam
+  clean in every one. So it is this defect and not the depth: one launch a side, read by eye, no count of pixels.
 - Name the culprit before any remedy (one remedy per culprit, as for the clouds, the sun's rays and the sprites:
   `particles-and-translucents-report-no-motion`). The candidates, none checked:
   - the motion the ocean's surface writes (`Geometry::OceanSurface::PreviousPositionVariable`) where the surface

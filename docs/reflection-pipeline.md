@@ -344,7 +344,8 @@ The trace pass is the interesting one:
   the scene's ray tables (set 0, binding 5); the hit evaluates the stack's rule, the masks of its surface and its
   wetness, and reads the slices of the layers which weigh at the footprint of the ray's cone
   (`rtLayeredSurface()`, `Graphics/Effects/Shared/RTLayeredGLSL.hpp`): albedo, roughness, metalness and occlusion
-  come from it, the normal stays the geometry's. `RTGI` and the probes take the mean of each layer instead of its
+  come from it, and its normal when the mesh carries a tangent frame (the layers' normal maps, bent as the raster
+  bends them; the geometry's normal otherwise). `RTGI` and the probes take the mean of each layer instead of its
   slices. Graphics doc `63-layered-materials.md` § What the rays see.
 - Each light's contribution is gated by a shadow ray, but **only for lights that cast shadows in
   the raster passes** — a light without a shadow map deliberately shines through geometry on

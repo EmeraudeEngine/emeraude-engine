@@ -814,8 +814,40 @@ void main()
 			vec3 surfacePosition = rayQueryGetIntersectionWorldToObjectEXT(rayQuery, true) * vec4(hitPos, 1.0);
 			float incidence = max(abs(dot(hitNormal, reflDir)), 0.05);
 
-			layered = rtLayeredSurface(rtMaterialTable(matBase), rtInstanceMasks(instanceIndex), hitPos, surfacePosition.xz, hitNormal, hitUV, exp2(rtTriangleLodBase(mesh, objectToWorld)), coneWidthAtHit, coneWidthAtHit / incidence, float(imageSize(coneImage).y), true);
+			/* The tangent frame of the hit, for the normal maps of the layers: the mesh's own when it carries one (the
+			 * same signal as the normal map of a standard material, below). A degenerate tangent leaves the geometry's
+			 * normal: never a NaN in a normal the shadow rays start from. */
+			mat3 hitFrame = mat3(1.0);
+			bool hitFramed = false;
+
+			if (mesh.normalOffsetFloats == 9u)
+			{
+				vec3 scaledTangent = mat3(objectToWorld) * getHitAttributeVec3(mesh, barycentrics, 3u);
+				vec3 scaledBinormal = mat3(objectToWorld) * getHitAttributeVec3(mesh, barycentrics, 6u);
+				float tangentLengthSquared = dot(scaledTangent, scaledTangent);
+				float binormalLengthSquared = dot(scaledBinormal, scaledBinormal);
+
+				if (tangentLengthSquared > 1e-12 && binormalLengthSquared > 1e-12)
+				{
+					hitFrame = mat3(scaledTangent * inversesqrt(tangentLengthSquared), scaledBinormal * inversesqrt(binormalLengthSquared), hitNormal);
+					hitFramed = true;
+				}
+			}
+
+			layered = rtLayeredSurface(rtMaterialTable(matBase), rtInstanceMasks(instanceIndex), hitPos, surfacePosition.xz, hitNormal, hitUV, exp2(rtTriangleLodBase(mesh, objectToWorld)), coneWidthAtHit, coneWidthAtHit / incidence, float(imageSize(coneImage).y), true, hitFrame, hitFramed);
 			albedo = layered.albedo;
+
+			/* The relief of the layers: the normal the lighting of the hit reads, as the raster's. */
+			if (hitFramed)
+			{
+				vec3 bentNormal = hitFrame * layered.normal;
+				float bentLengthSquared = dot(bentNormal, bentNormal);
+
+				if (bentLengthSquared > 1e-12)
+				{
+					hitNormal = bentNormal * inversesqrt(bentLengthSquared);
+				}
+			}
 		}
 
 		/* Sample bindless albedo texture if available. */

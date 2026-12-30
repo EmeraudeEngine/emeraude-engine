@@ -725,7 +725,7 @@ void main()
 			{
 				vec3 surfacePosition = rayQueryGetIntersectionWorldToObjectEXT(rayQuery, true) * vec4(hitPos, 1.0);
 				float footprint = hitT * RtDiffuseFootprint;
-				RtLayeredSurface layered = rtLayeredSurface(rtMaterialTable(matBase), rtInstanceMasks(instanceIndex), hitPos, surfacePosition.xz, hitNormal, vec2(0.0), 1.0, footprint, footprint, 1.0, false);
+				RtLayeredSurface layered = rtLayeredSurface(rtMaterialTable(matBase), rtInstanceMasks(instanceIndex), hitPos, surfacePosition.xz, hitNormal, vec2(0.0), 1.0, footprint, footprint, 1.0, false, mat3(1.0), false);
 
 				albedo = layered.albedo * (1.0 - clamp(layered.metalness, 0.0, 1.0));
 			}
