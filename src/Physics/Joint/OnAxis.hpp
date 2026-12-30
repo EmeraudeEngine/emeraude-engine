@@ -56,6 +56,21 @@ namespace EmEn::Physics::Joint
 			using Motor = Base::Math::Joints::AxisMotor< float >;
 			using Spring = Base::Math::Joints::AxisSpring< float >;
 
+			/** @copydoc EmEn::Physics::Joint::Abstract::onAxis() */
+			[[nodiscard]]
+			OnAxis *
+			onAxis () noexcept final
+			{
+				return this;
+			}
+
+			/**
+			 * @brief Returns whether the bodies turn about the axis: its values are radians and newton metres. They are metres and newtons otherwise.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual bool isTurning () const noexcept = 0;
+
 			/**
 			 * @brief Returns where the axis is, from where the joint was made: radians, whole turns counted, or metres.
 			 * @return float

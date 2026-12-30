@@ -37,6 +37,15 @@ door->physicsJoint("Hinge")->as< Joint::Hinge >()->setMotor({.speed = 2.0F, .for
   the bodies together, limits included; a spring, a motor and friction do not.
 - **One of the two is gone**: the joint goes with it, and the other one wakes up.
 
+### From the console
+
+`getPhysicsJoints(entity)`: the joints the node owns, what each is joined to (`with`, null for the world), whether it holds or waits for a body (`holding`), the load of the last step,
+its angle or its distance, its limits and its motor.
+`setPhysicsJointMotor(entity, joint, speed, force[, goal])`: degrees and newton metres for a hinge, metres and newtons for a slider; a force of 0 takes the motor away. A ball and a fixed
+joint have none and say so (`Joint::Abstract::onAxis()` is null). Read on `physics-joint-debug` (2026-12-30): a door of 20 kg on one hinge bears 196.1 N and 98.07 N.m, its weight and
+half its width; sent to 90° at 45°/s it was at 40.0° 0.9 s later. Unreal: the angular and linear drives of a constraint instance. Unity: `HingeJoint.motor`, the drives of a
+Configurable Joint.
+
 ### Refused, nothing changed, the reason traced
 
 The root node; an entity of another scene; two things the physics moves neither of; a node and one it hangs from in the scene graph (it would be moved twice); a ninth joint; settings
@@ -77,8 +86,9 @@ bodies move to the bit as before.
 
 ### Verified
 
-Run [`2026-12-30-rtx-3070-ti-physics-joints`](../../rundb/2026-12-30-rtx-3070-ti-physics-joints.md) (Linux; not run: Debug, macOS, Windows). Stations of the testbed's physics bench, each
-against its computed answer:
+Run [`2026-12-30-rtx-3070-ti-physics-joints`](../../rundb/2026-12-30-rtx-3070-ti-physics-joints.md) (Linux). macOS and Windows give the same
+physics to the bit, on the 73 stations of the bench: run [`2026-12-30-multi-physics-joints`](../../rundb/2026-12-30-multi-physics-joints.md). Not run: a Debug application, AMD. The stations
+of the testbed's physics bench, each against its computed answer:
 
 | What | Measured |
 |---|---|

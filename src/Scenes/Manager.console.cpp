@@ -102,10 +102,13 @@
 #include "IO/IO.hpp"
 #include "json/json.h"
 #include "Logging/Severity.hpp"
+#include "Math/Base.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
 #include "Physics/CharacterController.hpp"
+#include "Physics/Joint/Abstract.hpp"
+#include "Physics/Joint/OnAxis.hpp"
 #include "Physics/MovableTrait.hpp"
 #include "Physics/Vehicle.hpp"
 #include "PixelFactory/Color.hpp"
@@ -124,6 +127,7 @@
 #include "Scenes/Loaders/LoaderOptions.hpp"
 #include "Scenes/Loaders/SceneData.hpp"
 #include "Scenes/Node.hpp"
+#include "Scenes/PhysicsJointSet.hpp"
 #include "Scenes/PhysicsRecorder.hpp"
 #include "Scenes/Scene.hpp"
 #include "Scenes/SceneDataConsumer.hpp"
@@ -372,6 +376,100 @@ namespace EmEn::Scenes
 			}
 
 			return true;
+		}
+
+		/**
+		 * @brief Returns the physics joints a node owns, as JSON.
+		 * @param node The node.
+		 * @param scene Its scene.
+		 * @return Json::Value An array.
+		 */
+		[[nodiscard]]
+		Json::Value
+		describePhysicsJoints (const Node & node, const Scene & scene) noexcept
+		{
+			Json::Value joints{Json::arrayValue};
+
+			const auto & set = node.physicsJoints();
+
+			if ( set == nullptr )
+			{
+				return joints;
+			}
+
+			const auto addresses = Component::entityAddresses(scene);
+
+			for ( const auto & held : set->list() )
+			{
+				Json::Value joint{Json::objectValue};
+
+				held.joint->describe(joint);
+
+				/* Null for the world. */
+				joint["with"] = Json::Value{Json::nullValue};
+				joint["holding"] = held.isHolding;
+
+				if ( const auto other = held.other.lock(); other != nullptr )
+				{
+					const auto addressIt = addresses.find(other.get());
+
+					joint["with"] = addressIt != addresses.end() ? addressIt->second : other->name();
+				}
+
+				joints.append(std::move(joint));
+			}
+
+			return joints;
+		}
+
+		/**
+		 * @brief Changes the motor of a physics joint as the console tells it: degrees for what turns.
+		 * @param joint The joint.
+		 * @param told The motor, its speed and its goal in degrees when the joint turns, in metres when it slides.
+		 * @return Console::CommandResult
+		 */
+		[[nodiscard]]
+		Console::CommandResult
+		drivePhysicsJoint (Physics::Joint::Abstract & joint, const Physics::Joint::OnAxis::Motor & told) noexcept
+		{
+			auto * axis = joint.onAxis();
+
+			if ( axis == nullptr )
+			{
+				return Console::CommandResult::error("The joint '" + joint.name() + "' is a " + joint.kind() + ": only a hinge and a slider have a motor !");
+			}
+
+			auto motor = told;
+
+			if ( axis->isTurning() )
+			{
+				motor.speed = Base::Math::Radian(told.speed);
+
+				if ( told.goal.has_value() )
+				{
+					motor.goal = Base::Math::Radian(*told.goal);
+				}
+			}
+
+			if ( !axis->setMotor(motor) )
+			{
+				return Console::CommandResult::error("The speed, the force and the goal are finite numbers, the force is not negative !");
+			}
+
+			if ( !(told.force > 0.0F) )
+			{
+				return Console::CommandResult::success("The motor of the joint '" + joint.name() + "' is off.");
+			}
+
+			const std::string unit{axis->isTurning() ? " degrees" : " m"};
+			auto message = "The motor of the joint '" + joint.name() + "' goes at " + std::to_string(told.speed) + unit + "/s, with " + std::to_string(told.force) + (axis->isTurning() ? " N.m" : " N") + " at most";
+
+			if ( told.goal.has_value() )
+			{
+				message += ", to " + std::to_string(*told.goal) + unit;
+			}
+
+			return Console::CommandResult::success(message + '.');
 		}
 
 		/** @brief What dumpRenderTarget() was asked, once its arguments are validated. */
@@ -924,7 +1022,7 @@ namespace EmEn::Scenes
 				return result;
 			}, Console::CommandHint::ReadOnly);
 
-		/* The constraints of a node: what gives it its place from other things of the scene (Node::constrain()). */
+		/* What a node has of its own beside its components: its constraints (Node::constrain()), its physics joints (Node::join()). */
 		const auto withNode = [this] (const std::string & entityAddress, const auto & body) {
 			auto result = Console::CommandResult::error("No active scene !");
 
@@ -941,18 +1039,18 @@ namespace EmEn::Scenes
 
 				auto * node = entity->as< Node >();
 
-				result = node != nullptr ? body(*node) : Console::CommandResult::error("'" + entityAddress + "' is a static entity: only a node has constraints !");
+				result = node != nullptr ? body(*node, *scene) : Console::CommandResult::error("'" + entityAddress + "' is a static entity: only a node has constraints, or physics joints of its own !");
 			}, true);
 
 			return result;
 		};
 
-		const Console::Parameter constrainedNodeParameter{"entity", "The node address: its name when unique, else the shortest unique path suffix Parent/Child (listEntities() gives every address)."};
+		const Console::Parameter nodeParameter{"entity", "The node address: its name when unique, else the shortest unique path suffix Parent/Child (listEntities() gives every address)."};
 
 		this->bindCommand("getConstraints", "Returns the constraints of a node of the ACTIVE scene as JSON, in the order they apply: for each its 'name', its 'kind', its 'weight' (0: the node is where it would be without it), its 'targets' (each with its 'weight'), and what is its own (the angles of an aim in degrees, how far it is from its target, whether that one is out of reach; the angle of a copy). An empty array: the node has none.",
-			{constrainedNodeParameter},
+			{nodeParameter},
 			[withNode] (const std::string & entityAddress) {
-				return withNode(entityAddress, [] (const Node & node) {
+				return withNode(entityAddress, [] (const Node & node, const Scene & /*scene*/) {
 					Json::Value constraints{Json::arrayValue};
 
 					if ( const auto * set = node.constraints(); set != nullptr )
@@ -973,13 +1071,13 @@ namespace EmEn::Scenes
 
 		this->bindCommand("setConstraintWeight", "Sends the weight of a constraint of a node of the ACTIVE scene to another one: 1 applies it wholly, 0 gives the node the place it would have without it.",
 			{
-				constrainedNodeParameter,
+				nodeParameter,
 				{"constraint", "The name of the constraint (getConstraints())."},
 				{"weight", "The weight, from 0 to 1."},
 				{"seconds", "How long it takes, in seconds. 0: at once."}
 			},
 			[withNode] (const std::string & entityAddress, const std::string & name, float weight, float seconds) {
-				return withNode(entityAddress, [&] (const Node & node) {
+				return withNode(entityAddress, [&] (const Node & node, const Scene & /*scene*/) {
 					auto * constraint = node.constraint(name);
 
 					if ( constraint == nullptr )
@@ -993,6 +1091,35 @@ namespace EmEn::Scenes
 					}
 
 					return Console::CommandResult::success("The constraint '" + name + "' of '" + entityAddress + "' goes to " + std::to_string(weight) + '.');
+				});
+			}, Console::CommandHint::Idempotent);
+
+		this->bindCommand("getPhysicsJoints", "Returns the physics joints a node of the ACTIVE scene OWNS as JSON, in the order they were made (a joint another node made to it is listed by that other node): for each its 'name', its 'kind' (HingeJoint, SliderJoint, BallJoint, FixedJoint), 'with' (the address of what it is joined to, null for the world), 'holding' (false: neither side is a body the physics moves, the joint waits), the 'force' (N) and the 'torque' (N.m) it gave in the last step to hold the bodies together, the 'breakingForce' and 'breakingTorque' it gives way above, and what is its own: the 'angle' of a hinge (degrees), the 'distance' of a slider (m), their limits, motor and 'goal'; the 'swing' and the 'twist' of a ball (degrees). An empty array: the node has none.",
+			{nodeParameter},
+			[withNode] (const std::string & entityAddress) {
+				return withNode(entityAddress, [] (const Node & node, const Scene & scene) {
+					return Console::CommandResult::json(FastJSON::stringify(describePhysicsJoints(node, scene)));
+				});
+			}, Console::CommandHint::ReadOnly);
+
+		this->bindCommand("setPhysicsJointMotor", "Changes the motor of a hinge or of a slider that a node of the ACTIVE scene owns (a door, a lift): the bodies wake up. What the application drives itself takes its motor back when it wants.",
+			{
+				nodeParameter,
+				{"joint", "The name of the joint (getPhysicsJoints())."},
+				{"speed", "Degrees per second for a hinge, metres per second for a slider. Its sign tells the way, except with a goal. 0: it is held still."},
+				{"force", "The most the motor gives: newton metres for a hinge, newtons for a slider. 0: no motor."},
+				{"goal", "Where it goes and stays: degrees for a hinge, metres for a slider, from where the joint was made, within its limits. Left out: it goes on at its speed until its limit."}
+			},
+			[withNode] (const std::string & entityAddress, const std::string & name, float speed, float force, std::optional< float > goal) {
+				return withNode(entityAddress, [&] (const Node & node, const Scene & /*scene*/) {
+					auto * joint = node.physicsJoint(name);
+
+					if ( joint == nullptr )
+					{
+						return Console::CommandResult::error("The node '" + entityAddress + "' owns no physics joint '" + name + "' !");
+					}
+
+					return drivePhysicsJoint(*joint, {.speed = speed, .force = force, .goal = goal});
 				});
 			}, Console::CommandHint::Idempotent);
 

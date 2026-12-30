@@ -808,6 +808,11 @@ python3 tools/remote-console.py "Core.SceneManagerService.clearHighlight()"
 target and whether this one is out of reach); `setConstraintWeight(entity, constraint, weight, seconds)` sends one to a weight from 0 to 1. They read and drive
 what the application made: none is created from the console.
 
+**The physics joints of a node** (2026-12-30, [`docs/subsystems/physics/24-joints.md`](subsystems/physics/24-joints.md)): `getPhysicsJoints(entity)` answers those it OWNS
+(JSON: kind, name, what it is joined to, the load they bore in the last step, the angle or the distance, the limits, the motor);
+`setPhysicsJointMotor(entity, joint, speed, force[, goal])` drives a hinge (degrees, newton metres) or a slider (metres, newtons): a door, a lift.
+None is made nor broken from the console, and what the application drives itself takes its motor back when it wants.
+
 The outline is the editor's selection feedback, usable to POINT at an entity in a screenshot: graphics
 `docs/subsystems/graphics/34-the-selection-outline-custom-depth.md`.
 

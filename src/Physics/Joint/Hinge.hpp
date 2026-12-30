@@ -95,6 +95,14 @@ namespace EmEn::Physics::Joint
 				return getClassUID();
 			}
 
+			/** @copydoc EmEn::Physics::Joint::OnAxis::isTurning() const */
+			[[nodiscard]]
+			bool
+			isTurning () const noexcept override
+			{
+				return true;
+			}
+
 			/** @copydoc EmEn::Physics::Joint::OnAxis::value() const */
 			[[nodiscard]]
 			float

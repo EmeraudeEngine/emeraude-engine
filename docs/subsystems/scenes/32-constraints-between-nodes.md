@@ -63,7 +63,8 @@ explicit stack; since a cycle is refused there is always such an order. A scene 
 
 ### Verified on 2026-12-30 (Linux, RTX 3070 Ti, window-less, validation layer loaded, 0 `VUID-`)
 
-Run [`2026-12-30-rtx-3070-ti-constraints-between-nodes`](../../rundb/2026-12-30-rtx-3070-ti-constraints-between-nodes.md), on the downstream testbed's `constraint-debug`:
+Run [`2026-12-30-rtx-3070-ti-constraints-between-nodes`](../../rundb/2026-12-30-rtx-3070-ti-constraints-between-nodes.md), on the downstream testbed's `constraint-debug`. The four
+scenes ran on macOS and Windows too, looked at, nothing measured: run [`2026-12-30-multi-constraints-between-nodes`](../../rundb/2026-12-30-multi-constraints-between-nodes.md).
 
 - A turret without limits: 0.0000° from its target over a whole turn round it. The one with limits stops at 70.00°, goes at 50.00° a second at most, and has its target back as
   soon as this one is within its range.

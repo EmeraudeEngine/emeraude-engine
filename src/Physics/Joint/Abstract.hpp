@@ -51,6 +51,8 @@ namespace Json
 
 namespace EmEn::Physics::Joint
 {
+	class OnAxis;
+
 	/**
 	 * @brief The load a joint gives way under. 0: it never does.
 	 */
@@ -127,6 +129,18 @@ namespace EmEn::Physics::Joint
 			as () noexcept requires (std::is_final_v< joint_t > && std::is_base_of_v< Abstract, joint_t >)
 			{
 				return this->classUID() == joint_t::getClassUID() ? static_cast< joint_t * >(this) : nullptr;
+			}
+
+			/**
+			 * @brief Returns this joint as one that moves along, or about, one axis: what has limits, a spring, a motor.
+			 * @return OnAxis * Null when it is another one.
+			 */
+			[[nodiscard]]
+			virtual
+			OnAxis *
+			onAxis () noexcept
+			{
+				return nullptr;
 			}
 
 			/**
