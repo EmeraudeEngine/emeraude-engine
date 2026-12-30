@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -41,11 +42,13 @@
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Material/Interface.hpp"
+#include "Graphics/ReliefThresholds.hpp"
 #include "Helpers.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Code.hpp"
 #include "Saphir/Declaration/Function.hpp"
 #include "Saphir/Declaration/Sampler.hpp"
+#include "Saphir/Declaration/StageOutput.hpp"
 #include "Saphir/FragmentShader.hpp"
 #include "Saphir/Generator/Abstract.hpp"
 #include "Saphir/Keys.hpp"
@@ -138,6 +141,65 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 
 			return fragmentShader.declare(weights) && fragmentShader.declare(height) && fragmentShader.declare(openHeight) && fragmentShader.declare(rise);
 		}
+
+		/* The sizes in pixels at which a parallax is whole and at which it ends, where no terrain gives its own. */
+		constexpr auto ParallaxPixelsText{"vec2(2.0, 1.0)"};
+		static_assert(ReliefThresholds{}.geometryMinimum == 2.0F && ReliefThresholds{}.parallaxMinimum == 1.0F, "ParallaxPixelsText is (ReliefThresholds::geometryMinimum, ReliefThresholds::parallaxMinimum).");
+
+		/**
+		 * @brief Fills 'emInput.relief' and 'emInput.metresPerUV' (Requirement::ReliefView).
+		 * @note The share the geometry leaves is the one a standard material's parallax takes
+		 * (StandardResource::generateFragmentShaderCode()): on a terrain's detail window the band of the view, handed flat
+		 * by the mesh stage; nothing on another mesh-shading surface; everything in a program without mesh stage.
+		 * @param generator The generator of the program.
+		 * @param fragmentShader The fragment shader. Its stage inputs are connected.
+		 * @param description The material.
+		 * @return bool False when the block of the view is refused.
+		 */
+		[[nodiscard]]
+		bool
+		writeReliefView (const Generator::Abstract & generator, FragmentShader & fragmentShader, const Description & description) noexcept
+		{
+			if ( !generator.declareViewUniformBlock(fragmentShader) )
+			{
+				return false;
+			}
+
+			const bool onTerrain = fragmentShader.isHeightfieldPixelFrameEnabled() && !generator.isOceanSurfaceEnabled();
+			const bool handed = std::ranges::any_of(fragmentShader.stageInputs(), [] (const auto & input) {
+				return std::string_view{input.name()} == SurfaceReliefBandVarying;
+			});
+			const std::string surface{Geometry::HeightfieldSurface::UniformBlockInstance};
+			std::string left{"1.0"};
+
+			if ( handed )
+			{
+				left = std::string{"("} + SurfaceReliefBandVarying + ".y > 0.0 ? smoothstep(" + SurfaceReliefBandVarying + ".x, " + SurfaceReliefBandVarying + ".y, emReliefDistance) : 1.0)";
+			}
+			else if ( generator.shaderProgram()->hasMeshShader() )
+			{
+				left = "0.0";
+			}
+
+			std::string metres{"1.0"};
+
+			if ( onTerrain )
+			{
+				metres = "1.0 / max(" + surface + ".textureCoordinates.x, 1.0e-12)";
+			}
+			else if ( description.needs(Requirement::UV) )
+			{
+				metres = std::string{"length(dFdx("} + ShaderVariable::PositionWorldSpace + ".xyz)) / max(length(dFdx(" + ShaderVariable::Primary2DTextureCoordinates + ")), 1.0e-12)";
+			}
+
+			Code{fragmentShader, Location::Top} <<
+				"const float emReliefDistance = max(length(" << EnvironmentReflection::CameraWorldPosition << " - " << ShaderVariable::PositionWorldSpace << ".xyz), 0.001);" << Line::End <<
+				"emInput.relief = vec4(" << left << ", abs(" << ViewUB(UniformBlock::Component::ProjectionMatrix, false) << "[1][1]) * " << ViewUB(UniformBlock::Component::ViewProperties, false) << ".y * 0.5 / emReliefDistance, " <<
+					( onTerrain ? surface + ".height.zw" : std::string{ParallaxPixelsText} ) << ");" << Line::End <<
+				"emInput.metresPerUV = " << metres << ";";
+
+			return true;
+		}
 	}
 
 	std::string
@@ -177,7 +239,9 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			{Requirement::SurfaceMasks, "vec4 masks; /* What the surface under the material paints here, from 0 to 1; zeros where it gives none. */"},
 			{Requirement::TangentFrame, "mat3 tangentFrame; /* Columns: the tangent, the bitangent and the normal of the geometry, in the world, of length 1. */"},
 			{Requirement::SeaLevel, "vec2 sea; /* x: the level at rest of the scene's sea, the world Y in metres; y: 1 with a sea, 0 without. */"},
-			{Requirement::ReliefOffset, "vec3 reliefOffset; /* From the pixel back to its place before the relief of a mesh-shading surface, in the world; zero elsewhere. */"}
+			{Requirement::ReliefOffset, "vec3 reliefOffset; /* From the pixel back to its place before the relief of a mesh-shading surface, in the world; zero elsewhere. */"},
+			{Requirement::ReliefView, "vec4 relief; /* x: the share of a relief the geometry does not draw here; y: the pixels one metre covers here; z, w: the pixels of depth where a parallax is whole, and where it ends. */"},
+			{Requirement::ReliefView, "float metresPerUV; /* The metres one unit of 'uv' covers on the surface. */"}
 		};
 
 		for ( const auto & [requirement, member] : inputs )
@@ -246,7 +310,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		}
 
 		const auto isHighQuality = generator.highQualityEnabled();
-		const auto positionScope = isHighQuality || description.needs(Requirement::WorldPosition) || description.needs(Requirement::ViewDirection) ? VariableScope::Both : VariableScope::Local;
+		const auto readsCamera = description.needs(Requirement::ViewDirection) || description.needs(Requirement::ReliefView);
+		const auto positionScope = isHighQuality || description.needs(Requirement::WorldPosition) || readsCamera ? VariableScope::Both : VariableScope::Local;
 		const auto normalScope = isHighQuality || description.needs(Requirement::WorldNormal) ? VariableScope::Both : VariableScope::Local;
 
 		if ( !vertexShader.requestSynthesizeInstruction(ShaderVariable::PositionWorldSpace, positionScope) || !vertexShader.requestSynthesizeInstruction(ShaderVariable::NormalWorldSpace, normalScope) )
@@ -262,9 +327,20 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			return false;
 		}
 
-		if ( ( isHighQuality || description.needs(Requirement::ViewDirection) ) && !EnvironmentReflection::declareCameraPosition(generator, vertexShader) )
+		if ( ( isHighQuality || readsCamera ) && !EnvironmentReflection::declareCameraPosition(generator, vertexShader) )
 		{
 			return false;
+		}
+
+		/* On a terrain's detail window, the band the surface hands its relief over in: a parallax carries the rest. */
+		if ( description.needs(Requirement::ReliefView) && generator.shaderProgram()->hasMeshShader() && generator.isHeightfieldSurfaceEnabled() )
+		{
+			if ( !vertexShader.declare(Declaration::StageOutput{generator.getNextShaderVariableLocation(), GLSL::FloatVector2, SurfaceReliefBandVarying, GLSL::Flat}) )
+			{
+				return false;
+			}
+
+			Code{vertexShader} << SurfaceReliefBandVarying << " = " << MatrixPC(PushConstant::Component::MeshSurfaceRelief) << ".xy;";
 		}
 
 		return isHighQuality || EnvironmentReflection::declareReflectionCoordinates(generator, vertexShader);
@@ -395,6 +471,13 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			});
 
 			Code{fragmentShader, Location::Top} << "emInput.reliefOffset = " << ( handed ? SurfaceReliefOffsetVarying : "vec3(0.0)" ) << ";";
+		}
+
+		if ( description.needs(Requirement::ReliefView) && !writeReliefView(generator, fragmentShader, description) )
+		{
+			TraceError{description.classId} << "Unable to give the view of its relief to the " << description.kind << " '" << description.name << "' !";
+
+			return false;
 		}
 
 		if ( description.needs(Requirement::SeaWaves) && !declareSeaWaves(generator, fragmentShader) )

@@ -94,6 +94,7 @@ the same question in C++ for a point (§ The rules asked in C++).
 | `Waves` (a `HeightAboveWater` term of the `Wetness`) | how many root-mean-square heights of the waves, where the pixel is, the water reaches above its level: the term measures the height above that reach (§ The wetness which follows the waves) | 0 to 16; refused in a layer's rule and in a term of another type | 0: above the level at rest |
 | `Sheet` (in `Wetness`) | the sheet of water a wave leaves just above itself: smooth, and flat over the relief | an object: `Depth` (metres above the surface of the sea over which it fades, above 0, 4 at most; mandatory), `Roughness` (0 to 1) | none; `Roughness` 0.08 |
 | `ReliefDepth` (layer) | how deep the layer digs a mesh-shading surface, in metres: it replaces what the layer's material gives (§ The relief as geometry) | 0 to 10 (`LargestReliefDepth`); 0 = the layer digs nothing | the `Scale` of the height map of the layer's material × the metres of one unit of the surface's coordinates |
+| `ParallaxIterations` | how many layers the march of the parallax of the stack reads at a grazing view (§ The parallax of the layers); a quarter of it facing the surface | 0 to 64 (`Graphics::ReliefMarchMaxLayers`); 0 = no parallax; a fractional number is truncated (`FastJSON::getValue`) | the engine-wide `Core/Graphics/Texture/POMIterations`, read when the material is created |
 | `Porosity` (layer) | how much water the layer takes, which is how much a wetness darkens it | 0 to 1 | derived from the layer's roughness and metalness, per pixel |
 | `FarTileSize` | the size of a tile, as a share of the height of the view, under which the far scale is drawn alone; the two are mixed up to twice that size | 0.005 to 1 | 0.08 |
 
@@ -139,8 +140,9 @@ NOT take is traced once per layer at the load ("does not take from its material:
 refraction, clear coat, subsurface, sheen, anisotropy, transmission, iridescence, a texture which is not a 2D
 texture (a cubemap, an animated one), a second scale of the coordinates (the first textured component gives the
 layer's; a slice has one), and for a triplanar layer any scale of the coordinates (its tile is given in metres). The height of the material decides the borders and, on a mesh-shading surface, digs the geometry by the `Scale` of
-its height map (§ The relief as geometry, 2026-12-30); the parallax of the material is not drawn (the next lot of
-the item `multi-layer-splat-material`).
+its height map (§ The relief as geometry, 2026-12-30). The parallax of the layer's material is not drawn, nor its
+count of iterations read: the stack has ONE parallax, over the mixed relief of its layers (§ The parallax of the
+layers, 2026-12-30).
 
 ## The three array textures
 
@@ -180,10 +182,12 @@ Then, with a `Wetness`, one word `(Porosity, 0, 0, 0)` follows the first word of
 
 Then, with a relief (a layer with a height map; § The relief as geometry), at the END of the block: one word
 `(Scale of the height map, ReliefDepth, 0, 0)` each time a layer is laid (one of the two is 0; a layer laid by its
-rule and painted by a mask has two), then the word which bounds them, `(deepest Scale, deepest ReliefDepth, 0, 0)`.
+rule and painted by a mask has two), then the word which bounds them, `(deepest Scale, deepest ReliefDepth, 0, 0)`,
+then the word of the parallax, `(count of layers of its march, 0, 0, 0)` (§ The parallax of the layers; the
+creation writes the engine-wide count there when the file gives none).
 
 At most 3 + 8 + 16 × (1 + 2 × 8) = 283 words without a wetness, 283 + 2 + 16 + 3 × 8 = 325 with one (a term
-which follows the waves takes a third word), 2 × 16 + 1 = 33 more with a relief: 358 words, 5728 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
+which follows the waves takes a third word), 2 × 16 + 2 = 34 more with a relief: 359 words, 5744 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
 values live in the block, the STRUCTURE (how many layers, which terms) in the generated text: a number will change
 live without a compilation. `codegenIdentity()` is the hash of the generated text, which holds no name (a name of
 the store never enters a shader source); `getSharedUniformBufferIdentifier()` holds the word count.
@@ -208,7 +212,9 @@ must give texture coordinates and a tangent space (a heightfield does). A materi
 `FarTileMetres`) also asks for `ViewSize`, one with a painted layer for `SurfaceMasks`, one with a triplanar layer
 for `TangentFrame`, one with a `Wetness` or with a term `HeightAboveWater` for `SeaLevel` (`i.sea`, doc 46), one
 whose wetness has a `Sheet` or a term with `Waves` for `SeaWaves` (the four `emSea…` functions, doc 46), one
-with a relief and a triplanar layer for `ReliefOffset` (`i.reliefOffset`, § The relief as geometry).
+with a relief and a triplanar layer for `ReliefOffset` (`i.reliefOffset`, § The relief as geometry), one with a
+relief for `ViewDirection`, `TangentFrame` and `ReliefView` (`i.relief`, `i.metresPerUV`; § The parallax of the
+layers).
 
 ### The noise (owner, 2026-12-29: "Les deux", the moved band and the `Noise` term)
 
@@ -464,16 +470,19 @@ how deep the stack digs under the surface at a vertex, in metres.
   through the view block when a layer's rule reads `HeightAboveWater` (`LayerRules::layersReadWater()`).
 - **The fallbacks.** No layer has a height map, or every `ReliefDepth` is 0: `reliefDepth()` answers 0, no relief
   text is generated, and a terrain cancels its detail window (the log line "no detail window, the material has no
-  relief. The CDLOD draws the whole ground."). A device without `VK_EXT_mesh_shader`: no detail window either, the
-  flat surface with the normal maps. A caller which gives no place in the world: a traced `[Error]`, no relief.
+  relief. The CDLOD draws the whole ground."). A device without `VK_EXT_mesh_shader`: no detail window either (the
+  log line "no detail window, the device has no mesh shader. The CDLOD draws the whole ground, its relief is the
+  parallax of the material.", `TerrainResource::prepareDetailWindow()`, 2026-12-30; before, nothing said why): the
+  parallax of the layers draws the whole relief (§ The parallax of the layers). A caller which gives no place in
+  the world: a traced `[Error]`, no relief.
 - **`reliefDepth(metresPerCoordinate)`** (the contract of `Material::Interface` now takes the metres of a unit of
   the coordinates, and answers metres) is the DEEPEST layer: it sizes the band where the relief is geometry and
   lowers the ray-tracing proxy of a terrain. The task stage bounds a tile by the same value, read from the bound
   word (`generateSurfaceReliefBoundsCode()`: `max(word.x × metresPerUV, word.y)`); the stack gives no handover
   distance, a flat grid draws its whole relief as geometry.
 - **Between 4 and 2 pixels of depth** the geometry fades (the depth is multiplied by the geometry share of the
-  surface) and nothing takes what it leaves but the normal maps: a standard material gives that part to its
-  parallax, the stack has none yet (§ Known gaps).
+  surface) and the parallax of the layers takes what it leaves, down to 1 pixel of depth, as the parallax of a
+  standard material does (§ The parallax of the layers; until 2026-12-30 nothing took it but the normal maps).
 - **A triplanar layer stays on its relief.** A pixel reads a triplanar layer at `i.worldPosition + i.reliefOffset`,
   its place before the relief, where the vertex read the height. `i.reliefOffset` is `Requirement::ReliefOffset`
   of `SurfaceProgram`: the mesh stage hands it as the smooth varying `emSurfaceReliefOffset`
@@ -493,6 +502,80 @@ how deep the stack digs under the surface at a vertex, in metres.
 the stack has no instance name, which `Declaration::UniformBlock` requires: it is declared in a stage through the
 supplied code (`LayeredResource::blockGLSL()`), and `generateSurfaceReliefBoundsCode()` supplies it to the task
 stage only (the mesh stage holds it already, with the relief text).
+
+### The parallax of the layers (owner, 2026-12-28: "Chaîne complète"; written 2026-12-30)
+
+The owner's decision of 2026-12-28 (item `multi-layer-splat-material`, "The whole relief chain"): the heights of
+the layers are blended with the same weights in the mesh stage and in the parallax; the weights are computed ONCE
+before the march, from the position not displaced; the march reads one height per ACTIVE layer and per step.
+
+The pixel draws the relief of the stack wherever no geometry draws it:
+
+| Where | The share of the relief the pixel draws (`i.relief.x`) |
+|---|---|
+| A terrain's detail window | what the band of the view leaves: 0 where the relief is more than 4 pixels deep, rising to 1 at 2 pixels (`Graphics::reliefBand()`, handed flat by the mesh stage as `ReliefBand`) |
+| The CDLOD of a terrain (beyond the window, or without one) | 1 |
+| A device without `VK_EXT_mesh_shader` (macOS through MoltenVK, an Intel integrated GPU) | 1: the whole relief from the first metre |
+| A mesh, a surface without displaced geometry | 1 |
+| A mesh-shading surface which is not a terrain (a displaced grid) | 0: its geometry draws the whole relief, it hands nothing over |
+
+Everywhere the parallax then ends by the size of the relief on the screen: whole at 2 pixels of depth, gone at 1
+(`i.relief.z`, `i.relief.w`: `Graphics::ReliefThresholds`, the terrain's own on a terrain).
+
+- **Two generated pieces** (`LayeredResource::finalize()`, only when a layer has a relief):
+  - `marchFunctionGLSL()` writes, before `surface()`, the structure `EmMarch` and `float emReliefBy(EmMarch, vec3
+    shift)`: how deep the stack digs `shift` metres away from the pixel on its surface. It is the text of
+    `emLayeredRelief()` for a pixel: the same layers in the same order (the painted ones last), the same `emCover()`,
+    the same relief words of the block. The geometry and the parallax so dig ONE relief;
+  - `marchGLSL()` writes, at the head of `surface()`, the masks of the layers and the march.
+- **The weights, once.** The mask of each layer (its rule, its painted mask) is computed once, at the place of the
+  pixel, into `emLaid<rank>`, and handed to the march in `EmMarch.masks[]`. `surface()` mixes its layers with the
+  same variables afterwards. A step reads one height per layer whose mask is not 0, nothing else: `emHeightBy()`
+  (`textureGrad` of the alpha of the data array, with the gradients of the pixel BEFORE any shift, taken outside
+  every branch: the march leaves its loop per pixel) or, for a triplanar layer, `emHeightByPlanes()` (the three
+  frames of `emReadPlanes()`, a plane which weighs nothing not read). Only the NEAR scale of a layer is read, as in
+  the mesh stage.
+- **The march is the one of a standard material** (`StandardResource::generateFragmentShaderCode()`; the two share
+  `Graphics::ReliefMarchMaxLayers`, 64, and `Graphics::ReliefMarchRefinements`, 5, in `ReliefThresholds.hpp`): a
+  steep parallax (N. Tatarchuk, "Practical Parallax Occlusion Mapping", GDC 2006) over
+  `clamp(floor(mix(N, N / 4, view.z) × fade), 1, 64)` layers, then five bisections of the last interval
+  (F. Policarpo, M. Oliveira, J. Comba, "Real-Time Relief Mapping on Arbitrary Polygonal Surfaces", I3D 2005), then
+  the crossing interpolated in what is left.
+- **It runs along a shift on the surface, in metres of the world**, not in texture coordinates:
+  `emSlide = −(T × view.x + B × view.y) × deepest × fade / max(view.z, 0.2)` (`i.tangentFrame`, the view in that
+  frame; a grazing view shifts by five depths at most). A layer read at the coordinates turns the shift into
+  coordinates by `i.metresPerUV` (u along T, v against B: the bitangent points where v decreases); a triplanar
+  layer adds it to its place in the world. A layer of each kind is so read at the SAME place, which a march in
+  texture coordinates could not give a triplanar layer.
+- **Two depths.** The march goes down the DEEPEST depth among the layers which lie at the pixel (`emDeepest`: a
+  layer whose mask is 0 does not count), and compares each step with `emReliefBy() / emDeepest`. How far the
+  parallax shows follows the depth MIXED by the masks (`emMixedDepth`):
+  `fade = i.relief.x × smoothstep(i.relief.w, i.relief.z, emMixedDepth × i.relief.y)`. A grass which digs 80 mm
+  ends its parallax nearer than a rock which digs 240 mm, whatever the deepest layer of the stack (the band of
+  the GEOMETRY is still sized by the deepest one: § Cost, the leads).
+- **What is read at the shifted place**: every texture of every layer (`emShiftedUV`, `emShiftedPoint`: albedo,
+  normal, data, both scales). **What stays at the pixel's own place**: the rules, the noises, the painted masks,
+  the variation and the wetness. A border between two layers does not move with the relief; inside it, the heights
+  which shape it are read at the shifted place.
+- **The count of layers** is a value of the block (the last word): the key `ParallaxIterations` of the stack, or
+  without it the engine-wide `Core/Graphics/Texture/POMIterations`, read by `prepareCreation()` when the material
+  is created (0 when the engine is built without its high-quality defaults, 4 with them: doc 07 of saphir), as a
+  standard material which sets no count of its own. 0 = no march, the text unchanged. Two stacks which differ by it
+  alone share the program. The count a layer's material gives is not read.
+- **What the surface program gives** (`SurfaceProgram::Requirement::ReliefView`, doc 46): `i.relief` (x: the share
+  above; y: the pixels one metre covers at the pixel; z, w: the two thresholds) and `i.metresPerUV` (exact on a
+  terrain, `1 / hfSurface.textureCoordinates.x`; elsewhere measured from the derivatives of the pixel, which
+  supposes coordinates of the same scale along both axes). On a terrain's detail window the mesh stage writes the
+  flat varying `ReliefBand` (`Material::SurfaceReliefBandVarying`, the name a standard material's parallax reads)
+  from the push constant `MeshSurfaceRelief`. It is the sixteenth and last bit of the requirement word.
+- **Without a relief nothing changes**: `finalize()` writes the same text as before (§ Proof: the same shader
+  binaries). With one, the block grows by a word: every stage which declares it (fragment, mesh, task, the shadow
+  programs) has a new text.
+
+The session's choices, stated to the owner (2026-12-30), the decision above leaving them open: a triplanar layer
+marches on its planes; the engine-wide count, a key of the stack to change it; the reach on the mixed depth; a
+device without mesh shader draws the whole relief by the parallax; no parallax on a mesh-shading surface which is
+not a terrain; `ReliefView` is the engine's (a material written in a file cannot ask for it).
 
 ## The painted masks (the key `Mask`; owner, 2026-12-29)
 
@@ -998,6 +1081,47 @@ working tree on `develop@0cd0cfc6`.
     run at 0 `VUID-` with their relief; the text of their mesh stage changed: the bounds asked of the material,
     `msSpacing` defined once).
 
+- **The parallax of the layers** (2026-12-30; run `2026-12-30-multi-layered-parallax-of-the-layers`). `terrain`
+  (`forest=false,start-phase=25,day-duration=100000`) window-less under the validation layer, nine poses at 1.2 to
+  2 m over the ground, the exposure pinned, with the stack's `ParallaxIterations` absent (the setting: 4), at 0
+  and at 16 (data directories of the test), on two devices of one machine:
+  - **RTX 3070 Ti (mesh shader)**: each run exit 0, 0 `VUID-`, 0 `UNASSIGNED-`, 0 `[Error]`. At the near poses 4
+    steps and 0 steps give the same picture (0 pixel beyond 16 of 255): the geometry draws everything there. The
+    march shows where the geometry hands over: 2 268 pixels beyond 16 on the rock slope (rows 302 to 546 of 720),
+    52 on the far rock, 16 along the gravel bed;
+  - **the Intel integrated GPU forced** (`Core/Video/VulkanDevice/ForceGPU`, Mesa 25.0.7, no mesh shader): exit 0,
+    0 `VUID-`, 0 `[Error]`, the journal line "no detail window, the device has no mesh shader. The CDLOD draws the
+    whole ground, its relief is the parallax of the material."; 128 000 to 275 000 pixels of 921 600 beyond 16
+    between 0 and 4 steps, at every pose;
+  - **the parallax draws the relief the geometry draws**: mean absolute difference, of 255, between the lower half
+    of the Intel picture and the same pose drawn with GEOMETRY on the RTX 3070 Ti:
+
+    | Pose | 0 steps (flat) | 4 steps | 16 steps |
+    |---|---|---|---|
+    | on the mud | 9.36 | 3.37 | 3.35 |
+    | on the mud, at its border with the grass | 9.48 | 3.17 | 3.23 |
+    | along the painted gravel bed | 13.03 | 6.06 | 6.03 |
+    | on a rock slope (triplanar) | 15.61 | 5.89 | 5.90 |
+    | looking down at the mud | 8.09 | 2.71 | 2.71 |
+    | on the grass | 14.12 | 7.79 | 7.84 |
+
+    The distance to the geometry falls by half to two thirds; 16 steps bring nothing over 4 (the five bisections
+    and the linear crossing do the precision). What is left holds the two GPUs' own differences and what a
+    parallax cannot draw (a silhouette, a shadow of the relief). Three pictures looked at (rock, mud, far mud): no
+    artefact seen;
+  - **a stack without relief keeps its text**: with every `ReliefDepth` at 0, the 172 shader binaries of the demo
+    carry the same names (a hash of the generated GLSL) before and after the lot. With a relief, 62 of 187 change:
+    every stage which declares the block (one word more) and the mesh stage, which writes `ReliefBand`;
+    `emLayeredRelief()` is unchanged;
+  - **the generated GLSL read** (`EnableSourceCodeDump`): 30 fragment programs hold `emReliefBy()`, the masks
+    computed once before the march, the layers read at the shifted place;
+  - **the key**: 64 accepted, 4.5 accepted as 4 (the truncation of every integral key), 0 errors; 65, −1 and
+    `"deep"` each refused with an `[Error]` naming the key, the material fails to load and the terrain draws its
+    fallback ground, exit 0, 0 `VUID-`. ⚠️ Run with the refusal's first wording ("a whole number from 0 to 64"),
+    reworded since ("a count from 0 to 64"): the text of today was not run again;
+  - not run: macOS, Windows, AMD; a layered material outside a terrain (`i.metresPerUV` from the derivatives); a
+    flat displaced grid; the parallax in motion (a still picture only: swimming or crawling was not looked for).
+
 ## Cost
 
 Measured on the terrain demo, `ground=layers` (five layers of 1024²) against `ground=mud` (one standard
@@ -1181,6 +1305,60 @@ WITHOUT the validation layer, 1280 × 720, the machine otherwise at rest (a desk
   stack, which a cascade's texel may not resolve.
 - Linux only, one screen size.
 
+### The parallax of the layers (2026-12-30)
+
+`terrain` (`forest=false,start-phase=25,day-duration=100000`), Release, window-less 1280 × 720, WITHOUT the
+validation layer, the GPU profiler on; the binary of before the lot, the lot with the march at its 4 steps, and the
+lot with `ParallaxIterations` at 0 (the same programs: the count is a value of the block). Run
+`2026-12-30-multi-layered-parallax-of-the-layers`. ⚠️ A desktop in use beside it (a browser at 11 to 30 % of the
+GPU, in the second series another session's gate from its seventh launch on, which also relinked the lot's binary with
+an unrelated audio header change): read the figures to 0.1 ms, no finer.
+
+**On a device without mesh shader** (the Intel integrated GPU of the test machine, where the parallax draws the
+whole relief; two launches of each side, the two within 0.1 ms; that GPU draws this scene at 10 to 13 frames per
+second either way):
+
+| Pose | Scene pass, 0 → 4 steps | Frames per second |
+|---|---|---|
+| The eye 1.6 m over the grass | 15.6 → 18.0 ms (+2.4) | 12.8 → 12.4 |
+| The eye 1.6 m over the mud | 19.8 → 21.1 ms (+1.3) | 11.5 → 11.4 |
+| The eye 1.6 m over a rock slope (triplanar: three reads a step) | 25.5 → 30.5 ms (+5.0) | 9.7 → 9.4 |
+| The same slope from farther | 26.8 → 29.7 ms (+2.9) | 9.8 → 9.6 |
+| 200 m up (no pixel within the reach of the parallax) | 36.4 → 36.4 ms (0) | 9.9 → 9.8 |
+
+5 to 20 % of the scene pass where the relief is drawn, nothing where it is out of reach (the guard on the share
+of the pixel skips the march). NOT measured on the device this fallback is for (Apple silicon).
+
+**On the RTX 3070 Ti (mesh shader: the parallax takes the band between 4 and 1 pixel only)**:
+
+- ⚠️ **The scene pass of this demo falls in one of two regimes from launch to launch**, with the same picture
+  (0 pixel beyond 4 of 255), the same zones and the same shader names: on the mud 1.02 to 1.13 ms or 1.72 to
+  1.87 ms, on the grass 1.25 to 1.34 ms or 1.68 to 1.81 ms (the two series); the shadow maps and the rest of the frame do not move.
+  **It is not the lot's**: the binary of before does it too (1 launch of 9 in the low regime, against 7 of 14 for
+  the lot: too few to say the lot changes the odds). The cause is not found. A cost is read inside ONE regime.
+- Inside a regime, at eye height, 15 launches alternated, two windows of 8 s:
+
+  | Pose, regime | Before | The lot, 0 steps | The lot, 4 steps |
+  |---|---|---|---|
+  | mud, high regime | 1.74 ms (5 launches) | 1.79 (2) | 1.80 (2) |
+  | mud, low regime | 1.02 ms (1) | 1.06 (1) | 1.10 (4) |
+  | grass, high regime | 1.70 ms (5) | 1.75 (2) | 1.76 (2) |
+  | grass, low regime | 1.25 ms (1) | 1.27 (1) | 1.29 (4) |
+
+  About +0.05 ms for what the lot adds to every pixel of the stack (the masks kept, the two depths, the view in
+  the frame), and 0.01 to 0.04 ms for the march itself: at these poses the geometry draws nearly everything.
+  One or two frames per second of 126 to 140.
+- On the rock slope (triplanar, the band of the parallax wide on the screen), the first series, high regime: 2.02 ms
+  before (3 launches) → 2.10 with 0 steps (2) → 2.31 with 4 steps (ONE launch): about +0.3 ms, of which 0.2 for
+  the march; from farther 1.89 → 1.98 → 2.18. The two other launches at 4 steps fell in the low regime (1.90 and
+  1.84 ms), for which no launch of before exists at these poses. 200 m up: 2.10 → 2.24 → 2.15 (no march: this is
+  the noise between launches).
+- The sun's cascades do not move (2.35 to 2.43 ms on every side): a shadow program takes no parallax.
+- **A lead the two regimes open**: 0.4 to 0.7 ms of the scene pass at eye height (a third of it) is at stake in
+  whatever separates them, more than everything this lot costs. To be looked for on a machine nobody uses.
+- Linux only, one screen size. To be measured on the two other machines (Windows: RTX 3500 Ada and an Intel GPU;
+  macOS: Apple M6, where the parallax draws the whole relief).
+
 ## Unreal Engine 5 and Unity
 
 | | Unreal Engine 5 | Unity | Ours (2026-12-29) |
@@ -1191,12 +1369,13 @@ WITHOUT the validation layer, 1280 × 720, the machine otherwise at rest (a desk
 | Border | height blend (`LB_HeightBlend`) | HDRP height-based blend | height blend, `BlendDepth` |
 | Projection | triplanar by graph nodes (the world-aligned texture and normal functions, wired by hand per layer) | HDRP LayeredLit: a triplanar mapping per layer; its TerrainLit none | per layer, by a key of the file; a plane which weighs 0 is not read; sizes in metres: equal for the textures (whether theirs skip a plane was not verified), **the rule noise still stretches down a wall**; cost +0.2 to +0.3 ms of scene pass where the rock fills a 1280 × 720 view (§ Cost), theirs not measured |
 | Rays (reflections, global illumination) | hit lighting: the full material; Lumen's default: a surface cache (cards) | the full material (HDRP) | reflections: the full stack (rule, masks, wetness, the slices at the cone's level, the layers' normal maps since 2026-12-30); diffuse rays: the stack with a mean per layer (§ What the rays see): equal for the reflections, lighter than their hit lighting for the diffuse rays (a mean, no texture read) |
-| Relief of the layers as geometry | the Displacement output of the landscape material drives Nanite tessellation ("Using Nanite with Landscapes", Epic's documentation, read 2026-12-30); users report defects where it meets the layer blend (forum threads on 5.3 to 5.8, issue UE-370671: not verified here) | HDRP: tessellation is a mesh shader's (Lit Tessellation, Layered Lit Tessellation); the Terrain master stack page lists none and marks Depth Offset "N/A" (read 2026-12-30: no official sentence says "not supported") | each layer digs by its own depth, mixed by the shares of the picture, in the mesh stage of the terrain's detail window (§ The relief as geometry): equal to UE5 in principle, with a depth per layer in the file; above what Unity's terrain documents. **No parallax of the layers yet between 4 and 1 pixel of depth: below our own standard material there** |
+| Relief of the layers as geometry | the Displacement output of the landscape material drives Nanite tessellation ("Using Nanite with Landscapes", Epic's documentation, read 2026-12-30); users report defects where it meets the layer blend (forum threads on 5.3 to 5.8, issue UE-370671: not verified here) | HDRP: tessellation is a mesh shader's (Lit Tessellation, Layered Lit Tessellation); the Terrain master stack page lists none and marks Depth Offset "N/A" (read 2026-12-30: no official sentence says "not supported") | each layer digs by its own depth, mixed by the shares of the picture, in the mesh stage of the terrain's detail window (§ The relief as geometry): equal to UE5 in principle, with a depth per layer in the file; above what Unity's terrain documents. Where no geometry draws it (the band the geometry hands over, a device without mesh shader), the same mixed relief is a parallax of the stack (§ The parallax of the layers, next row) |
+| Relief of the layers in the pixel | the Parallax Occlusion Mapping material function marches ONE height map given as a texture object; Epic's landscape material pages (read 2026-12-30) describe the height blend of the weights, no march over the blended layers, and forum threads report that a texture object cannot be mixed ("Blending POM"): not verified by running it | HDRP: the Layered Lit shader lists a "Pixel displacement" mode (its documentation, read 2026-12-30); what it does with a triplanar layer was not verified; the Terrain master stack page lists no displacement | one march over the relief mixed by the shares of the picture, triplanar layers included, the count a value of the file or of the engine: above what either documents for a terrain. **No self-shadow and no depth written: below both there** (§ Known gaps) |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
 | Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band and a sheet of water follow the waves drawn at that place (§ The wetness which follows the waves): above both |
 
-What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks, the parallax of the layers) and in `wetness-modifier-of-the-layered-material` (the wet look with the temporal anti-aliasing on).
+What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks) and in `wetness-modifier-of-the-layered-material` (the wet look with the temporal anti-aliasing on).
 
 ## Known gaps
 
@@ -1210,9 +1389,19 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
 - **A layered material on a mesh without tangents keeps a flat relief in a reflection** (the raster builds its
   frame from derivatives where the mesh gives none; a hit has no derivative). Not met in the testbed: its layered
   surfaces carry tangents.
-- **The stack has no parallax**: where the relief of the layers is 4 to 2 pixels deep its geometry fades, and
-  under 2 pixels nothing is left but the normal maps; a standard material hands that part to its parallax
-  (saphir doc 21, the three techniques). The next lot of the item `multi-layer-splat-material`.
+- **The parallax of the layers casts no shadow on itself and writes no depth**: a bump it draws does not shade
+  the ground beside it, its outline against another object or the sky stays the flat surface's, and the shadow
+  maps of a device without mesh shader see a flat ground. The same holds for the parallax of a standard material.
+  Unreal Engine 5's parallax occlusion function has a self-shadow output and a pixel depth offset, Unity HDRP's
+  pixel displacement a depth offset: **below both there**; on a device with mesh shaders the geometry gives the
+  three near the eye.
+- **A border between two layers does not follow the parallax**: the masks are those of the pixel's own place
+  (the owner's decision: computed once). At most the shift of the relief away, a few centimetres on the store's
+  grounds.
+- **The far scale of a layer has no relief** in the parallax (nor in the geometry): the march reads the near
+  scale; where the far scale shows alone the relief is under a pixel deep on the store's grounds.
+- **`i.metresPerUV` outside a terrain was not run**: no demo carries a layered material on a mesh. The measure
+  from the derivatives supposes coordinates of one scale along both axes.
 - **The relief of a border is softer than its picture**: a vertex reads the heights at the level of its spacing, a
   pixel at its own, so where two layers mix the shares of the relief are those of blurred heights. Seen with a
   ground set to dig 0.5 m under a rock which digs nothing: the ground's relief shows between the stones of the

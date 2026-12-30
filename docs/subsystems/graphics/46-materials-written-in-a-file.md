@@ -70,10 +70,19 @@ reach its variants, **below** Unreal's material instances.
 | `SeaLevel` | `i.sea`, a `vec2` (2026-12-29): x is the level at rest of the scene's sea, the world Y in metres; y is 1 when the scene has a sea, 0 without one (x is then 0). `i.worldPosition.y - i.sea.x` is the height above the water. The level at rest, not the moving surface: a wave does not change it. From `seaLevel` of the view block ([topic 63](63-layered-materials.md) § The wetness) |
 | `SeaWaves` | four functions, no member of `i` (2026-12-29): `vec3 emSeaWeightsAt(vec2 xz)` — what the water keeps of each of the three wave cascades over a world XZ, 1 in the open sea, its sheltered share where the land shelters it (one texture read); `float emSeaWaveHeight(vec3 weights)` — the root-mean-square height of the waves there, in metres (no read; the surface stays under 3 times it 99.7 % of the time); `float emSeaOpenWaveHeight()` — the same in the open sea, the most the previous one answers (no read: what bounds a branch before the weights are read); `float emSeaRiseAt(vec2 xz, vec3 weights)` — how far the surface stands above its level at rest over that XZ at this instant, in metres (up to SIX texture reads: call it inside a branch). Zeros for a sea at rest, a scene without a sea, and a program without the bindless table. They read `seaWaves[5]` of the view block and call the two functions the sun's light under the sea calls ([topic 63](63-layered-materials.md) § The wetness which follows the waves, [topic 45](45-the-sun-under-a-sea.md)). Usually asked with `SeaLevel`. The trial compilation of the file (`probeGLSL()`) declares them in their sea-at-rest form (`SurfaceProgram::standaloneFunctionsGLSL()`): a requirement which gives FUNCTIONS, not members of `i`, must be added there too |
 
-- `SurfaceProgram` has one requirement a file cannot ask for, `ReliefOffset` (`i.reliefOffset`, 2026-12-30): how far
-  the relief of a mesh-shading surface moved the pixel. A material written in a file gives such a surface no relief, so
-  it would always read zero; the layered material is its only user ([topic 63](63-layered-materials.md) § The relief as
-  geometry).
+- `SurfaceProgram` has two requirements a file cannot ask for (2026-12-30), the layered material being their only
+  user ([topic 63](63-layered-materials.md)):
+  - `ReliefOffset` (`i.reliefOffset`): how far the relief of a mesh-shading surface moved the pixel. A material written
+    in a file gives such a surface no relief, so it would always read zero (§ The relief as geometry);
+  - `ReliefView` (`i.relief`, `i.metresPerUV`): what a parallax written in `surface()` needs to draw the relief the
+    geometry does not. `i.relief` is a `vec4`: x, the share of the relief the geometry leaves at the pixel (1 without
+    displaced geometry, the band of the view on a terrain's detail window, 0 on another mesh-shading surface); y, the
+    pixels one metre covers at the pixel; z and w, the pixels of depth at which a parallax is whole and at which it
+    ends (`Graphics::ReliefThresholds`). `i.metresPerUV` is the metres of one unit of `i.uv` (exact on a terrain,
+    measured from the pixel's derivatives elsewhere, 1 without `UV`). It asks the camera of the view: never in a
+    shadow pass. `SurfaceProgram::requestVertexInputs()` declares the flat varying `ReliefBand` in the mesh stage of
+    a terrain's detail window, `writeReliefView()` fills the two members (§ The parallax of the layers).
+  ⚠️ `ReliefView` is the sixteenth bit of the requirement word (`uint16_t`): the next requirement widens it.
 - An input that is not required does not exist: the GLSL is refused. A geometry without a required attribute is refused, and the
   message names it.
 - **Values**: the types of the effects (`Float`, `Integer`, `Boolean`, `Vector2` to `Vector4`, `Color`). A `Color` is given as

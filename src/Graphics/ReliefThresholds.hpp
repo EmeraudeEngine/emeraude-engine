@@ -37,6 +37,14 @@
 namespace EmEn::Graphics
 {
 	/**
+	 * @brief The most layers the march of a parallax reads: the compile-time bound of the generated loop, whichever
+	 * material writes it (Material::StandardResource, Material::LayeredResource).
+	 */
+	constexpr auto ReliefMarchMaxLayers{64};
+	/** @brief The bisection steps after the march of the layers: the crossing to 1/32 of a layer. */
+	constexpr auto ReliefMarchRefinements{5};
+
+	/**
 	 * @brief When a relief is real geometry, parallax, or its normal map alone: sizes ON THE SCREEN, in pixels of the
 	 * target drawn. The metres follow from the resolution, the field of view and the depth of the relief (reliefBand()).
 	 * @note Chosen with the owner on pictures and on the screen (2026-12-25, a beach of ripples), not derived.

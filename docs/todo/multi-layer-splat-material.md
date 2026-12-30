@@ -412,10 +412,15 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
 5. the relief chain from the blended height. The DISPLACEMENT is delivered (2026-12-30, owner: "Mêmes parts que la
    couleur", "Du matériau, clé pour corriger", "Mesh shader d'abord"; doc 63 § The relief as geometry, § Proof,
    § Cost): each layer digs a mesh-shading surface by its own depth, mixed by the shares of the picture; Linux
-   only. What is left: the PARALLAX of the layers (between 4 and 1 pixel of depth the stack shows its normal maps
-   only, below our own standard material: the next lot, the march reading one height per active layer), the far
-   scale of a layer in the relief, the stack on a flat displaced grid (no demo), macOS (no mesh shader on
-   MoltenVK: the fallback only) and Windows;
+   only at first, verified on macOS (the flat fallback, unchanged) and on Windows the same day (run
+   `2026-12-30-multi-layered-relief-as-geometry-on-macos-and-windows`). The PARALLAX is delivered too (2026-12-30,
+   the owner's "whole relief chain" of 2026-12-28; doc 63 § The parallax of the layers): one march over the relief
+   mixed by the shares of the picture, the masks computed once, triplanar layers included; it takes what the
+   geometry hands over between 4 and 1 pixel of depth and draws the whole relief on a device without mesh shader.
+   Linux only (RTX 3070 Ti and the Intel integrated GPU as the device without mesh shader); macOS and Windows not
+   run. What is left: the parallax casts no shadow on itself and writes no depth (below Unreal Engine 5 and Unity
+   HDRP there: doc 63 § Known gaps), the far scale of a layer in the relief, the stack on a flat displaced grid
+   and on a mesh (no demo);
 6. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
    the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost);
 7. smaller ones met on the way: a slice index per layer (a material written twice has its slices twice on the GPU,

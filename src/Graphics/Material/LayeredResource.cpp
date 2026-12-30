@@ -49,6 +49,8 @@
 #include "Graphics/Material/LayerRules.hpp"
 #include "Graphics/Material/LayerRulesGLSL.hpp"
 #include "Graphics/Material/SurfaceProgram.hpp"
+#include "Graphics/ReliefThresholds.hpp"
+#include "Graphics/Renderer.hpp"
 #include "Graphics/TextureResource/Texture2DArray.hpp"
 #include "Graphics/Types.hpp"
 #include "Math/Base.hpp"
@@ -57,6 +59,7 @@
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/Processor.hpp"
+#include "PrimaryServices.hpp"
 #include "Resources/Container.hpp"
 #include "Saphir/AbstractShader.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
@@ -68,6 +71,8 @@
 #include "Saphir/Program.hpp"
 #include "Saphir/SetIndexes.hpp"
 #include "Saphir/Types.hpp"
+#include "SettingKeys.hpp"
+#include "Settings.hpp"
 #include "SurfaceDefinition.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
@@ -93,8 +98,9 @@ namespace EmEn::Graphics::Material
 		/* The block must hold every layer with a full rule, and fit one frame's region of a shared buffer. */
 		/* With a wetness: two words of its own, one per layer, and the terms of its rule (a third word for a term which
 		 * follows the waves). */
-		/* With a relief: one word each time a layer is laid (by its rule, by its mask) and the one which bounds them. */
-		constexpr size_t MaxWords{3 + LayerRules::MaxFields + (LayerRules::MaxLayers * (1 + (2 * LayerRules::MaxTerms))) + 2 + LayerRules::MaxLayers + (3 * LayerRules::MaxTerms) + (2 * LayerRules::MaxLayers) + 1};
+		/* With a relief: one word each time a layer is laid (by its rule, by its mask), the one which bounds them and the
+		 * one of the march of the parallax. */
+		constexpr size_t MaxWords{3 + LayerRules::MaxFields + (LayerRules::MaxLayers * (1 + (2 * LayerRules::MaxTerms))) + 2 + LayerRules::MaxLayers + (3 * LayerRules::MaxTerms) + (2 * LayerRules::MaxLayers) + 2};
 		static_assert(LayeredResource::TriplanarPlaneOffset > 0.0F && LayeredResource::TriplanarPlaneOffset < 0.57F, "A plane must always weigh: the offset stays under 1 / sqrt(3).");
 
 		/* The bounds of a tile given in metres. */
@@ -251,6 +257,41 @@ namespace EmEn::Graphics::Material
 			"\t" "if ( planes.z > 0.0 )" "\n"
 			"\t" "{" "\n"
 			"\t\t" "height += planes.z * emHeightAt(vec2(side.z * p.x, -p.y), reach, slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return height;" "\n"
+			"}" "\n\n"
+		};
+
+		/* What the generated emReliefBy() calls: the height of a layer where the march of the PARALLAX reads it, in a pixel.
+		 * The gradients are the ones of the pixel before any shift, taken outside of every branch: the march leaves its
+		 * loop per pixel, and a read with implicit derivatives there reads undefined ones. Only the near scale of a layer
+		 * is read, as the relief of the vertices does: the two must dig the same relief where they share it. */
+		constexpr std::string_view MarchFunctions{
+			"/* The height of a layer where the march of the parallax reads it, from 0 to 1. word: as emRead(). */" "\n"
+			"float emHeightBy (vec2 uv, vec2 dx, vec2 dy, float slice, vec4 word)" "\n"
+			"{" "\n"
+			"\t" "return textureGrad(emLayeredData, vec3(uv * word.xy, slice), dx * word.xy, dy * word.xy).a;" "\n"
+			"}" "\n\n"
+		};
+
+		/* The same for a triplanar layer: the three frames of emReadPlanes(), a plane which weighs nothing not read. */
+		constexpr std::string_view MarchPlaneFunctions{
+			"/* The height of a triplanar layer where the march of the parallax reads it. p: the place in the world (its" "\n"
+			" * derivatives px, py). */" "\n"
+			"float emHeightByPlanes (vec3 p, vec3 px, vec3 py, vec3 side, vec3 planes, float slice, vec4 word)" "\n"
+			"{" "\n"
+			"\t" "float height = 0.0;" "\n\n"
+			"\t" "if ( planes.x > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.x * emHeightBy(vec2(-side.x * p.z, -p.y), vec2(-side.x * px.z, -px.y), vec2(-side.x * py.z, -py.y), slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.y > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.y * emHeightBy(vec2(side.y * p.x, p.z), vec2(side.y * px.x, px.z), vec2(side.y * py.x, py.z), slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.z > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.z * emHeightBy(vec2(side.z * p.x, -p.y), vec2(side.z * px.x, -px.y), vec2(side.z * py.x, -py.y), slice, word);" "\n"
 			"\t" "}" "\n\n"
 			"\t" "return height;" "\n"
 			"}" "\n\n"
@@ -562,6 +603,10 @@ namespace EmEn::Graphics::Material
 			std::string porosity;
 			/* The word of the block which holds the layer's relief; empty until the relief is written. */
 			std::string relief;
+			/* Where surface() reads the layer: the coordinates of the pixel and its place in the world, or the ones the
+			 * parallax of the stack shifted. */
+			const char * uv{"i.uv"};
+			const char * point{"emPlanePoint"};
 			size_t index{0};
 			/* The layer has a far scale. */
 			bool twoScales{false};
@@ -597,10 +642,10 @@ namespace EmEn::Graphics::Material
 
 			if ( text.triplanar )
 			{
-				return std::string{"emReadPlanes("} + map + ", emPlanePoint, emPX, emPY, emSide, emPlanes, " + slice + ")";
+				return std::string{"emReadPlanes("} + map + ", " + text.point + ", emPX, emPY, emSide, emPlanes, " + slice + ")";
 			}
 
-			return std::string{"emRead("} + map + ", i.uv, emDX, emDY, " + slice + ")";
+			return std::string{"emRead("} + map + ", " + text.uv + ", emDX, emDY, " + slice + ")";
 		}
 
 		/** @brief Returns the expression of the X and Y of a layer's normal, in the tangent space of the geometry. */
@@ -610,7 +655,7 @@ namespace EmEn::Graphics::Material
 		{
 			if ( text.triplanar )
 			{
-				return "emReadPlanesNormal(emLayeredNormal, emPlanePoint, emPX, emPY, emSide, emPlanes, " + std::to_string(text.index) + ".0, " + word + ", " + farShare + ", i.worldNormal, i.tangentFrame)";
+				return std::string{"emReadPlanesNormal(emLayeredNormal, "} + text.point + ", emPX, emPY, emSide, emPlanes, " + std::to_string(text.index) + ".0, " + word + ", " + farShare + ", i.worldNormal, i.tangentFrame)";
 			}
 
 			return "(" + sliceGLSL(text, "emLayeredNormal", word, farShare) + ".rg * 2.0 - 1.0) * " + word + ".z";
@@ -678,12 +723,12 @@ namespace EmEn::Graphics::Material
 			return "emHeightAt(i.uv, i.uvStep, " + slice;
 		}
 
-		/** @brief Returns the expression of the depth of a layer in metres, in emLayeredRelief(). */
+		/** @brief Returns the expression of the depth of a layer in metres, 'input' naming what gives the metres of a unit of the coordinates. */
 		[[nodiscard]]
 		std::string
-		layerDepthGLSL (const LayerText & text) noexcept
+		layerDepthGLSL (const LayerText & text, const char * input = "i") noexcept
 		{
-			return "(" + text.relief + ".x * i.metresPerUV + " + text.relief + ".y)";
+			return "(" + text.relief + ".x * " + input + ".metresPerUV + " + text.relief + ".y)";
 		}
 
 		/** @brief Returns the GLSL which reads the relief of the ground, layer 0, in emLayeredRelief(). */
@@ -715,6 +760,283 @@ namespace EmEn::Graphics::Material
 				"\t\t\t" "emHeight = mix(emHeight, emLayerHeight, emShare);" "\n"
 				"\t\t" "}" "\n"
 				"\t" "}" "\n";
+		}
+
+		/** @brief Returns the name of the mask of the layer laid at 'rank' (1 and beyond), once surface() computed it for the march. */
+		[[nodiscard]]
+		std::string
+		laidMaskName (size_t rank) noexcept
+		{
+			return "emLaid" + std::to_string(rank);
+		}
+
+		/** @brief Returns the expression of the height of a layer where the march of the parallax reads it, in emReliefBy(). */
+		[[nodiscard]]
+		std::string
+		marchHeightGLSL (const LayerText & text) noexcept
+		{
+			const auto slice = std::to_string(text.index) + ".0, " + text.word + ")";
+
+			if ( text.triplanar )
+			{
+				return "emHeightByPlanes(point, m.px, m.py, m.side, m.planes, " + slice;
+			}
+
+			return "emHeightBy(uv, m.dx, m.dy, " + slice;
+		}
+
+		/**
+		 * @brief Returns the GLSL which lays one layer over the ones below it in emReliefBy(): the text coverReliefGLSL()
+		 * writes for a vertex, with the mask the pixel computed.
+		 * @param text The layer; its relief word is written.
+		 * @param rank Its rank among the layers laid, 1 and beyond.
+		 */
+		[[nodiscard]]
+		std::string
+		marchCoverGLSL (const LayerText & text, size_t rank) noexcept
+		{
+			const auto mask = "m.masks[" + std::to_string(rank - 1) + "]";
+
+			return
+				"\n"
+				"\t" "if ( " + mask + " > 0.0 )" "\n"
+				"\t" "{" "\n"
+				"\t\t" "const float emLayerHeight = " + marchHeightGLSL(text) + ";" "\n"
+				"\t\t" "const float emShare = emCover(" + mask + ", emLayerHeight, emHeight, m.blendDepth);" "\n\n"
+				"\t\t" "emRelief = mix(emRelief, (1.0 - emLayerHeight) * " + layerDepthGLSL(text, "m") + ", emShare);" "\n"
+				"\t\t" "emHeight = mix(emHeight, emLayerHeight, emShare);" "\n"
+				"\t" "}" "\n";
+		}
+
+		/**
+		 * @brief Returns the GLSL which counts one layer in the two depths the march of the parallax starts from: the
+		 * depth mixed by the masks, and the deepest of the layers which lie at the pixel.
+		 * @param text The layer; its relief word is written.
+		 * @param mask The name of its mask in surface().
+		 */
+		[[nodiscard]]
+		std::string
+		marchDepthsGLSL (const LayerText & text, const std::string & mask) noexcept
+		{
+			const auto depth = layerDepthGLSL(text);
+
+			return
+				"\t\t" "emMixedDepth = mix(emMixedDepth, " + depth + ", clamp(" + mask + ", 0.0, 1.0));" "\n"
+				"\t\t" "emDeepest = max(emDeepest, " + mask + " > 0.0 ? " + depth + " : 0.0);" "\n";
+		}
+
+		/**
+		 * @brief Returns the GLSL of emReliefBy() and of what it reads: how deep the stack digs at a place the march of
+		 * the parallax reads, the text of emLayeredRelief() for a pixel.
+		 * @note The masks are the ones of the pixel, computed once before the march (owner, 2026-12-28): only the heights
+		 * are read again at each step, one per layer which lies there.
+		 * @param texts Every layer in the order it is laid, the ground first; their relief words are written.
+		 * @param triplanar Whether a layer of the stack is triplanar.
+		 */
+		[[nodiscard]]
+		std::string
+		marchFunctionGLSL (const std::vector< LayerText > & texts, bool triplanar) noexcept
+		{
+			std::string code{MarchFunctions};
+
+			if ( triplanar )
+			{
+				code += MarchPlaneFunctions;
+			}
+
+			code +=
+				"/* What the march of the parallax carries from a pixel: its place BEFORE any shift, and where each layer lies. */" "\n"
+				"struct EmMarch" "\n"
+				"{" "\n"
+				"\t" "vec2 uv;" "\n"
+				"\t" "vec2 dx;" "\n"
+				"\t" "vec2 dy;" "\n"
+				"\t" "vec3 tangent; /* Of the geometry, in the world: where u grows. */" "\n"
+				"\t" "vec3 bitangent; /* Where v decreases. */" "\n"
+				"\t" "float metresPerUV;" "\n"
+				"\t" "float blendDepth;" "\n";
+
+			if ( triplanar )
+			{
+				code +=
+					"\t" "vec3 point;" "\n"
+					"\t" "vec3 px;" "\n"
+					"\t" "vec3 py;" "\n"
+					"\t" "vec3 side;" "\n"
+					"\t" "vec3 planes;" "\n";
+			}
+
+			if ( texts.size() > 1 )
+			{
+				code += "\t" "float masks[" + std::to_string(texts.size() - 1) + "];" "\n";
+			}
+
+			code +=
+				"};" "\n\n"
+				"/* How deep the stack digs 'shift' away from the pixel on its surface (the world, in metres), in metres: what" "\n"
+				" * emLayeredRelief() gives a vertex of a mesh-shading surface. */" "\n"
+				"float emReliefBy (in EmMarch m, vec3 shift)" "\n"
+				"{" "\n"
+				"\t" "const vec2 uv = m.uv + vec2(dot(shift, m.tangent), -dot(shift, m.bitangent)) / max(m.metresPerUV, 1.0e-6);" "\n";
+
+			if ( triplanar )
+			{
+				code += "\t" "const vec3 point = m.point + shift;" "\n";
+			}
+
+			code +=
+				"\t" "float emHeight = " + marchHeightGLSL(texts.front()) + ";" "\n"
+				"\t" "float emRelief = (1.0 - emHeight) * " + layerDepthGLSL(texts.front(), "m") + ";" "\n";
+
+			for ( size_t rank = 1; rank < texts.size(); ++rank )
+			{
+				code += marchCoverGLSL(texts[rank], rank);
+			}
+
+			code +=
+				"\n"
+				"\t" "return emRelief;" "\n"
+				"}" "\n\n";
+
+			return code;
+		}
+
+		/**
+		 * @brief Returns the GLSL surface() runs before it reads its layers: the masks of the layers, computed once, then
+		 * the march of the parallax, which leaves in 'emShiftedUV' (and 'emShiftedPoint') where the layers are read.
+		 * @note The march is the one of a standard material (StandardResource::generateFragmentShaderCode()): steep
+		 * parallax (N. Tatarchuk, "Practical Parallax Occlusion Mapping", GDC 2006), a bisection of the last interval
+		 * (F. Policarpo, M. Oliveira, J. Comba, "Real-Time Relief Mapping on Arbitrary Polygonal Surfaces", I3D 2005),
+		 * then the crossing interpolated in what is left. It runs along a shift of the pixel on its surface, in the
+		 * world: a layer read at the coordinates and a triplanar one are read at the same place.
+		 * @param texts Every layer in the order it is laid, the ground first; their relief words are written. The mask of
+		 * each becomes the name of its variable.
+		 * @param stepsWord The word of the block whose x is the count of layers of the march at a grazing view.
+		 * @param triplanar Whether a layer of the stack is triplanar.
+		 */
+		[[nodiscard]]
+		std::string
+		marchGLSL (std::vector< LayerText > & texts, const std::string & stepsWord, bool triplanar) noexcept
+		{
+			const auto maxLayers = std::to_string(ReliefMarchMaxLayers);
+			std::string code{"\t" "/* Where each layer lies, once: the march of the parallax reads the heights again, not the rules. */" "\n"};
+			std::string masks;
+			std::string depths;
+
+			for ( size_t rank = 1; rank < texts.size(); ++rank )
+			{
+				auto & text = texts[rank];
+				const auto name = laidMaskName(rank);
+
+				code += "\t" "const float ";
+				code += name;
+				code += " = ";
+				code += text.mask;
+				code += ";" "\n";
+
+				text.mask = name;
+
+				if ( rank > 1 )
+				{
+					masks += ", ";
+				}
+
+				masks += name;
+				depths += marchDepthsGLSL(text, name);
+			}
+
+			code +=
+				"\n"
+				"\t" "/* The parallax of the layers: what the geometry does not draw of their relief. The layers are read where the" "\n"
+				"\t" " * view meets that relief, 'emShift' away from the pixel on its surface. */" "\n"
+				"\t" "vec2 emShiftedUV = i.uv;" "\n";
+
+			if ( triplanar )
+			{
+				code += "\t" "vec3 emShiftedPoint = emPlanePoint;" "\n";
+			}
+
+			code +=
+				"\n"
+				"\t" "{" "\n"
+				"\t\t" "/* The depths of the layers which lie here, in metres: mixed by their masks, how far the relief shows; the" "\n"
+				"\t\t" " * deepest, what the march goes down. */" "\n"
+				"\t\t" "float emMixedDepth = " + layerDepthGLSL(texts.front()) + ";" "\n"
+				"\t\t" "float emDeepest = emMixedDepth;" "\n" +
+				depths +
+				"\n"
+				"\t\t" "/* The share the geometry leaves, times the fade of a relief which covers too few pixels. */" "\n"
+				"\t\t" "const float emFade = i.relief.x * smoothstep(i.relief.w, i.relief.z, emMixedDepth * i.relief.y);" "\n"
+				"\t\t" "const vec3 emView = transpose(i.tangentFrame) * i.viewDirection;" "\n"
+				"\t\t" "const float emSteps = " + stepsWord + ".x;" "\n\n"
+				"\t\t" "if ( emFade > 0.0 && emSteps >= 1.0 && emView.z > 0.0 && emDeepest > 0.0 )" "\n"
+				"\t\t" "{" "\n"
+				"\t\t\t" "const EmMarch emMarch = EmMarch(i.uv, emDX, emDY, i.tangentFrame[0], i.tangentFrame[1], i.metresPerUV, emDepth" +
+				( triplanar ? std::string{", emPlanePoint, emPX, emPY, emSide, emPlanes"} : std::string{} ) +
+				( texts.size() > 1 ? ", float[" + std::to_string(texts.size() - 1) + "](" + masks + ")" : std::string{} ) +
+				");" "\n"
+				"\t\t\t" "/* More layers at grazing angles, where a step covers more texels; fewer as the relief fades. */" "\n"
+				"\t\t\t" "const float emLayers = clamp(floor(mix(emSteps, emSteps * 0.25, emView.z) * emFade), 1.0, " + maxLayers + ".0);" "\n"
+				"\t\t\t" "const float emLayerDepth = 1.0 / emLayers;" "\n"
+				"\t\t\t" "/* What the whole depth shifts the pixel by. The /z is the parallax proper; bounded at 0.2 (78 degrees) so" "\n"
+				"\t\t\t" " * a grazing view shifts by five depths at most. */" "\n"
+				"\t\t\t" "const vec3 emSlide = (i.tangentFrame[0] * emView.x + i.tangentFrame[1] * emView.y) * (-emDeepest * emFade / max(emView.z, 0.2));" "\n"
+				"\t\t\t" "const float emScale = 1.0 / emDeepest;" "\n"
+				"\t\t\t" "float emCurrentLayer = 0.0;" "\n"
+				"\t\t\t" "float emCurrentDepth = emReliefBy(emMarch, vec3(0.0)) * emScale;" "\n"
+				"\t\t\t" "float emPreviousLayer = 0.0;" "\n"
+				"\t\t\t" "float emPreviousDepth = emCurrentDepth;" "\n\n"
+				"\t\t\t" "for ( int emIndex = 0; emIndex < " + maxLayers + "; ++emIndex )" "\n"
+				"\t\t\t" "{" "\n"
+				"\t\t\t\t" "if ( float(emIndex) >= emLayers || emCurrentLayer >= emCurrentDepth )" "\n"
+				"\t\t\t\t" "{" "\n"
+				"\t\t\t\t\t" "break;" "\n"
+				"\t\t\t\t" "}" "\n\n"
+				"\t\t\t\t" "emPreviousLayer = emCurrentLayer;" "\n"
+				"\t\t\t\t" "emPreviousDepth = emCurrentDepth;" "\n"
+				"\t\t\t\t" "emCurrentLayer += emLayerDepth;" "\n"
+				"\t\t\t\t" "emCurrentDepth = emReliefBy(emMarch, emSlide * emCurrentLayer) * emScale;" "\n"
+				"\t\t\t" "}" "\n\n"
+				"\t\t\t" "/* The surface crosses the view between the two last layers: that interval is bisected, one linear step" "\n"
+				"\t\t\t" " * alone leaves the layers visible as slices on every slope which faces the eye. */" "\n"
+				"\t\t\t" "for ( int emStep = 0; emStep < " + std::to_string(ReliefMarchRefinements) + "; ++emStep )" "\n"
+				"\t\t\t" "{" "\n"
+				"\t\t\t\t" "const float emMiddleLayer = 0.5 * (emPreviousLayer + emCurrentLayer);" "\n"
+				"\t\t\t\t" "const float emMiddleDepth = emReliefBy(emMarch, emSlide * emMiddleLayer) * emScale;" "\n\n"
+				"\t\t\t\t" "if ( emMiddleLayer >= emMiddleDepth )" "\n"
+				"\t\t\t\t" "{" "\n"
+				"\t\t\t\t\t" "emCurrentLayer = emMiddleLayer;" "\n"
+				"\t\t\t\t\t" "emCurrentDepth = emMiddleDepth;" "\n"
+				"\t\t\t\t" "}" "\n"
+				"\t\t\t\t" "else" "\n"
+				"\t\t\t\t" "{" "\n"
+				"\t\t\t\t\t" "emPreviousLayer = emMiddleLayer;" "\n"
+				"\t\t\t\t\t" "emPreviousDepth = emMiddleDepth;" "\n"
+				"\t\t\t\t" "}" "\n"
+				"\t\t\t" "}" "\n\n"
+				"\t\t\t" "const float emAfter = emCurrentDepth - emCurrentLayer;" "\n"
+				"\t\t\t" "const float emBefore = emPreviousDepth - emPreviousLayer;" "\n"
+				"\t\t\t" "const float emSpan = emAfter - emBefore;" "\n"
+				"\t\t\t" "const float emCrossing = abs(emSpan) > 0.00001 ? clamp(emAfter / emSpan, 0.0, 1.0) : 0.0;" "\n"
+				"\t\t\t" "const vec3 emShift = emSlide * mix(emCurrentLayer, emPreviousLayer, emCrossing);" "\n\n"
+				"\t\t\t" "emShiftedUV = i.uv + vec2(dot(emShift, i.tangentFrame[0]), -dot(emShift, i.tangentFrame[1])) / max(i.metresPerUV, 1.0e-6);" "\n";
+
+			if ( triplanar )
+			{
+				code += "\t\t\t" "emShiftedPoint = emPlanePoint + emShift;" "\n";
+			}
+
+			code +=
+				"\t\t" "}" "\n"
+				"\t" "}" "\n\n";
+
+			for ( auto & text : texts )
+			{
+				text.uv = "emShiftedUV";
+				text.point = "emShiftedPoint";
+			}
+
+			return code;
 		}
 	}
 
@@ -1010,6 +1332,7 @@ namespace EmEn::Graphics::Material
 
 		/* One grey layer made of constants: nothing to read, nothing to resize. */
 		m_sliceSize = 4;
+		m_parallaxIterations = -1;
 		m_layers.clear();
 		m_rules.clear();
 		/* Always accepted: the first layer of an empty stack, without a rule. */
@@ -1093,6 +1416,22 @@ namespace EmEn::Graphics::Material
 			}
 
 			m_rules.setBlendDepth(*blendDepth);
+		}
+
+		m_parallaxIterations = -1;
+
+		if ( data.isMember(JKParallaxIterations) )
+		{
+			const auto iterations = FastJSON::getValue< int32_t >(data, JKParallaxIterations);
+
+			static_assert(ReliefMarchMaxLayers == 64, "The refusal below names this bound.");
+
+			if ( !iterations.has_value() || *iterations < 0 || *iterations > ReliefMarchMaxLayers )
+			{
+				return refuse("its 'ParallaxIterations' is a count from 0 to 64");
+			}
+
+			m_parallaxIterations = *iterations;
 		}
 
 		if ( const auto * reason = this->readStackOptions(data); reason != nullptr )
@@ -1506,7 +1845,7 @@ namespace EmEn::Graphics::Material
 	LayeredResource::finalize () noexcept
 	{
 		BlockWords words{"emLayered"};
-		words.values().reserve(4 * (3 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms))) + 2 + m_layers.size() + (2 * LayerRules::MaxTerms) + (2 * m_layers.size()) + 1));
+		words.values().reserve(4 * (3 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms))) + 2 + m_layers.size() + (2 * LayerRules::MaxTerms) + (2 * m_layers.size()) + 2));
 
 		const bool wet = m_rules.hasWetness();
 		/* What the wetness reads of the waves of the sea: how high they are where the pixel is, where their surface is. */
@@ -1551,6 +1890,10 @@ namespace EmEn::Graphics::Material
 		}
 
 		code += m_rules.noiseFunctionsGLSL();
+
+		/* Where the functions surface() calls end: the march of the parallax is written there once the layers are known. */
+		const auto functionsEnd = code.size();
+
 		code +=
 			"void surface (in SurfaceInput i, inout Surface s)" "\n"
 			"{" "\n"
@@ -1693,15 +2036,11 @@ namespace EmEn::Graphics::Material
 
 			if ( index == 0 )
 			{
-				code += groundGLSL(text);
-
 				laidTexts.emplace_back(text);
 			}
 			else if ( m_rules.liesByRule(index) )
 			{
 				text.mask = m_rules.maskGLSL(index, words);
-
-				code += coverGLSL(text);
 
 				laidTexts.emplace_back(text);
 			}
@@ -1715,19 +2054,17 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		for ( const auto & text : paintedTexts )
-		{
-			code += coverGLSL(text);
-		}
+		laidTexts.insert(laidTexts.end(), paintedTexts.cbegin(), paintedTexts.cend());
 
-		code += "\n" "\t" "s.albedo = emAlbedo.rgb";
+		/* What surface() does once its layers are read. */
+		std::string tail{"\n" "\t" "s.albedo = emAlbedo.rgb"};
 
 		if ( !variation.empty() )
 		{
-			code += " * (1.0 + " + variation + ".x * (2.0 * " + LayerRules::fieldName(m_variationField) + " - 1.0))";
+			tail += " * (1.0 + " + variation + ".x * (2.0 * " + LayerRules::fieldName(m_variationField) + " - 1.0))";
 		}
 
-		code +=
+		tail +=
 			";" "\n"
 			"\t" "s.normal = normalize(vec3(emNormal, sqrt(max(1.0 - dot(emNormal, emNormal), 0.0)) + 1.0e-4));" "\n"
 			"\t" "s.ambientOcclusion = emData.r;" "\n"
@@ -1737,7 +2074,7 @@ namespace EmEn::Graphics::Material
 		if ( wet )
 		{
 			/* A wet surface is the same surface, darker and smoother: laid over whatever the layers gave (S. Lagarde, 2013). */
-			code +=
+			tail +=
 				"\n"
 				"\t" "/* The wetness: the colour goes down with the porosity, the roughness with it at a share of the wetness. A" "\n"
 				"\t" " * ground under the sea is darker, not glossier: it has no film of water in the air. */" "\n"
@@ -1751,17 +2088,17 @@ namespace EmEn::Graphics::Material
 
 			if ( sheet )
 			{
-				code +=
+				tail +=
 					"\n"
 					"\t\t" "/* The sheet of water a wave leaves just above itself: smooth, and flat over the relief of the ground. */" "\n"
 					"\t\t" "s.roughness = mix(s.roughness, " + wetFilm + ".z, emSheet);" "\n"
 					"\t\t" "s.normal = normalize(mix(s.normal, vec3(0.0, 0.0, 1.0), emSheet));" "\n";
 			}
 
-			code += "\t" "}" "\n";
+			tail += "\t" "}" "\n";
 		}
 
-		code += "}" "\n";
+		tail += "}" "\n";
 
 		/* The relief of the stack on a mesh-shading surface: the depth of each layer, mixed by the shares surface() mixes
 		 * their pictures by. The same masks, read from the same words, in the same order; the heights are read at the
@@ -1772,8 +2109,6 @@ namespace EmEn::Graphics::Material
 
 		if ( hasRelief )
 		{
-			laidTexts.insert(laidTexts.end(), paintedTexts.cbegin(), paintedTexts.cend());
-
 			std::string relief{LayerRules::blendFunctionsGLSL()};
 			relief += ReliefFunctions;
 
@@ -1819,6 +2154,29 @@ namespace EmEn::Graphics::Material
 			m_reliefGLSL = std::move(relief);
 		}
 
+		/* The parallax of the stack: the same relief, where the geometry does not draw it (the pixels a mesh-shading
+		 * surface hands over, a surface without displaced geometry, a device without mesh shader). The count of layers of
+		 * its march is a value of the block: the file's, or the engine-wide setting the creation writes. */
+		m_marchWord = 0;
+
+		if ( hasRelief )
+		{
+			m_marchWord = words.count();
+
+			const auto stepsWord = words.push({static_cast< float >(std::max(m_parallaxIterations, 0)), 0.0F, 0.0F, 0.0F});
+
+			code.insert(functionsEnd, marchFunctionGLSL(laidTexts, triplanar));
+			code += marchGLSL(laidTexts, stepsWord, triplanar);
+		}
+
+		/* The ground, then what covers it: the layers laid by their rule, then the painted ones. */
+		for ( size_t rank = 0; rank < laidTexts.size(); ++rank )
+		{
+			code += rank == 0 ? groundGLSL(laidTexts[rank]) : coverGLSL(laidTexts[rank]);
+		}
+
+		code += tail;
+
 		m_surfaceGLSL = std::move(code);
 		m_wordCount = static_cast< uint32_t >(words.values().size() / 4);
 		m_codegenIdentity = std::hash< std::string >{}(m_surfaceGLSL);
@@ -1848,6 +2206,12 @@ namespace EmEn::Graphics::Material
 		if ( planesBeforeRelief )
 		{
 			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::ReliefOffset);
+		}
+
+		/* The march of the parallax: the view, the frame it is read in, how much of the relief is the pixel's to draw. */
+		if ( hasRelief )
+		{
+			m_requirements |= ParallaxRequirements;
 		}
 
 		/* The wetness reads the sea whatever its rule: what lies under it is not smoothed. */
@@ -1982,6 +2346,19 @@ namespace EmEn::Graphics::Material
 		}
 
 		this->writeRayTable(means);
+
+		/* A stack which does not give the count of layers of its parallax takes the engine-wide one, as a standard
+		 * material does: resolved once here, a value of the block, so it never enters the key of a program. */
+		if ( m_marchWord != 0 && m_parallaxIterations < 0 )
+		{
+			const auto iterations = renderer.primaryServices().settings().getOrSetDefault< int >(GraphicsTexturePOMIterationsKey, DefaultGraphicsTexturePOMIterations);
+			const MutexLock lock{this->propertiesAccess()};
+
+			if ( const auto offset = m_marchWord * 4; offset < m_values.size() )
+			{
+				m_values[offset] = static_cast< float >(std::clamp(iterations, 0, ReliefMarchMaxLayers));
+			}
+		}
 
 		TraceInfo{ClassId} << "The layered material '" << this->name() << "' holds " << m_layers.size() << " layer(s) in three array textures of " << m_sliceSize << " texels a side.";
 

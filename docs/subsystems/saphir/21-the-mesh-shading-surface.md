@@ -104,6 +104,14 @@ them into metres for each view.
   accepted in a blind trial, about 7 % of the pixels then differing by more than a third, and the default keeps a margin.
 - While the picture turns fast, the triangles grow past the foreground (10 m), `msTargetQuad()`.
 - The metres of a material's `ParallaxHandover` are read by a FLAT grid only.
+- **Two materials have a parallax which takes the rest** (2026-12-30): a standard material (`pomHandover`) and a layered
+  one (`i.relief.x`, [graphics doc 63](../graphics/63-layered-materials.md) § The parallax of the layers). Both read the
+  band from the flat varying `ReliefBand` (`Material::SurfaceReliefBandVarying`), which the mesh stage writes from the
+  push constants: `StandardResource` declares it itself, `SurfaceProgram` declares it for a material which asks
+  `Requirement::ReliefView`. Their marches share `Graphics::ReliefMarchMaxLayers` and `ReliefMarchRefinements`.
+- A terrain on a device without `VK_EXT_mesh_shader` says so once (`TerrainResource::prepareDetailWindow()`,
+  2026-12-30: "no detail window, the device has no mesh shader. The CDLOD draws the whole ground, its relief is the
+  parallax of the material."); before, only the device's own line told it (found by the macOS and Windows peers).
 - What the rays see: the traced proxy of a terrain is lowered by the depth of the relief, along the normal
   (`RayTracingProxyPlace::reliefDepth`, owner decision 2026-12-25), so that no ray starts under the ground.
 

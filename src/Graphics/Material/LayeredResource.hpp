@@ -185,6 +185,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKWetness{"Wetness"};
 			static constexpr auto JKPorosity{"Porosity"};
 			static constexpr auto JKReliefDepth{"ReliefDepth"};
+			static constexpr auto JKParallaxIterations{"ParallaxIterations"};
 			static constexpr auto JKSheet{"Sheet"};
 			static constexpr auto JKDepth{"Depth"};
 			static constexpr auto JKRoughness{"Roughness"};
@@ -759,6 +760,14 @@ namespace EmEn::Graphics::Material
 				static_cast< uint16_t >(SurfaceProgram::Requirement::WorldNormal)
 			};
 
+			/** @brief What the march of the parallax adds, with a relief: the view, the frame it is read in, the share of the
+			 * relief which is the pixel's to draw. */
+			static constexpr uint16_t ParallaxRequirements{
+				static_cast< uint16_t >(SurfaceProgram::Requirement::ViewDirection) |
+				static_cast< uint16_t >(SurfaceProgram::Requirement::TangentFrame) |
+				static_cast< uint16_t >(SurfaceProgram::Requirement::ReliefView)
+			};
+
 			/* The layers; read by the creation, constant after the load. */
 			std::vector< Layer > m_layers;
 			/* Where each layer lies: one rule per layer of m_layers, and the noises, the variation's included; constant
@@ -774,7 +783,8 @@ namespace EmEn::Graphics::Material
 			 * DerivedPorosity, 0, 0, 0).
 			 * With a relief (a layer whose material has a height map), at the very end: one word per layer (depth per
 			 * unit of coordinate, depth in metres, 0, 0), in the order the layers are laid, then the word which bounds
-			 * them (m_reliefBoundWord). */
+			 * them (m_reliefBoundWord), then the one of the march of the parallax (m_marchWord): (count of layers of the
+			 * march at a grazing view, 0, 0, 0). */
 			std::vector< float > m_values EMEN_GUARDED_BY(propertiesAccess());
 			/* The table of the rays (LayeredRayTable), four floats a word; empty until the slices are composed. Written
 			 * once by the creation, read by the scene on the render thread. */
@@ -787,6 +797,10 @@ namespace EmEn::Graphics::Material
 			/* The word of the block which bounds the relief of the stack: (deepest scale per unit of coordinate, deepest
 			 * depth in metres, 0, 0); empty when no layer has a relief. */
 			std::string m_reliefBoundWord;
+			/* The rank of the word of the block which holds the count of layers of the march of the parallax; 0 (the word
+			 * of the stack itself) when no layer has a relief. Written by the load; the creation writes the engine-wide
+			 * count in that word when the file gave none. */
+			size_t m_marchWord{0};
 			std::shared_ptr< TextureResource::Texture2DArray > m_albedoArray;
 			std::shared_ptr< TextureResource::Texture2DArray > m_normalArray;
 			std::shared_ptr< TextureResource::Texture2DArray > m_dataArray;
@@ -801,6 +815,9 @@ namespace EmEn::Graphics::Material
 			/* The deepest relief of a layer: per unit of the coordinates of the surface, and in metres ("ReliefDepth"). */
 			float m_reliefScale{0.0F};
 			float m_reliefMetres{0.0F};
+			/* "ParallaxIterations": the count of layers of the march of the parallax at a grazing view, from 0 (no march) to
+			 * ReliefMarchMaxLayers; negative: the file gives none, the engine-wide setting is taken at the creation. */
+			int32_t m_parallaxIterations{-1};
 			uint16_t m_requirements{BaseRequirements};
 			uint8_t m_variationField{LayerRules::NoField};
 	};

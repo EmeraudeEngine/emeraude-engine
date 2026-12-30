@@ -228,6 +228,13 @@ namespace EmEn::Graphics::Material
 	 */
 	constexpr auto SurfaceReliefOffsetVarying{"emSurfaceReliefOffset"};
 
+	/**
+	 * @brief GLSL name of what the mesh stage of a terrain's detail window hands the pixels of a material whose parallax
+	 * takes the relief its geometry leaves: a flat vec2, where the relief starts and ends being handed from the geometry
+	 * to the parallax, in metres from the eye (Graphics::reliefBand()); y = 0: no geometry in this view.
+	 */
+	constexpr auto SurfaceReliefBandVarying{"ReliefBand"};
+
 	/** @brief What bounds the relief a material gives a MESH-SHADING surface: Interface::generateSurfaceReliefBoundsCode(). */
 	struct SurfaceReliefBounds
 	{

@@ -133,6 +133,8 @@ namespace EmEn::Graphics::Renderable
 		 * parallax draw the whole ground. */
 		if ( device == nullptr || !device->meshShadersEnabled() )
 		{
+			TraceInfo{ClassId} << "Terrain '" << this->name() << "': no detail window, the device has no mesh shader. The CDLOD draws the whole ground, its relief is the parallax of the material.";
+
 			return;
 		}
 

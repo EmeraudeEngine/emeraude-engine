@@ -54,6 +54,7 @@
 /* Local inclusions for usages. */
 #include "EnvironmentReflection.hpp"
 #include "Graphics/Material/SurfaceDefinition.hpp"
+#include "Graphics/ReliefThresholds.hpp"
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Interface.hpp"
@@ -163,7 +164,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto ClassId{"MaterialStandardResource"};
 
 			/** @brief Upper bound of the POM layer count: the compile-time bound of the generated ray-march loop. */
-			static constexpr auto MaxParallaxIterations{64};
+			static constexpr auto MaxParallaxIterations{ReliefMarchMaxLayers};
 
 			/* Shader-specific keys. */
 			static constexpr auto SurfaceAlbedoColor{"SurfaceAlbedoColor"};
@@ -171,7 +172,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto SurfaceMetalness{"SurfaceMetalness"};
 			static constexpr auto SurfaceNormalVector{"SurfaceNormalVector"};
 			/** @brief On a terrain's detail window, a flat vec2: where its relief starts and ends being handed from the geometry to the parallax, in metres. */
-			static constexpr auto ReliefBandVariable{"ReliefBand"};
+			static constexpr auto ReliefBandVariable{SurfaceReliefBandVarying};
 			static constexpr auto SurfaceReflectionColor{EnvironmentReflection::SurfaceReflectionColor};
 			/** @brief The base roughness after the geometric specular antialiasing, along the world normal: the prefiltered environment's LOD. */
 			static constexpr auto SurfaceReflectionRoughness{EnvironmentReflection::SurfaceReflectionRoughness};
@@ -2295,7 +2296,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto DefaultAttenuationDistance{SurfaceDefinition::DefaultAttenuationDistance};
 			static constexpr auto DefaultThicknessFactor{SurfaceDefinition::DefaultThicknessFactor};
 			static constexpr auto DefaultHeightScale{SurfaceDefinition::DefaultHeightScale};
-			static constexpr auto ParallaxRefinementSteps{5}; /* Bisection steps after the layer march: the crossing to 1/32 of a layer. */
+			static constexpr auto ParallaxRefinementSteps{ReliefMarchRefinements}; /* Bisection steps after the layer march: the crossing to 1/32 of a layer. */
 			static constexpr auto DefaultParallaxFadeStart{8.0F}; /* Metres: full parallax closer than this. */
 			static constexpr auto DefaultParallaxFadeEnd{18.0F}; /* Metres: no parallax (and no ray march) beyond this. */
 			static constexpr auto DefaultIridescenceFactor{SurfaceDefinition::DefaultIridescenceFactor};

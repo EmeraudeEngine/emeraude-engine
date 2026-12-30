@@ -149,7 +149,21 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		 * program without mesh stage, and for a material whose mesh stage hands nothing
 		 * (Interface::pixelsReadSurfaceReliefOffset()). What a triplanar layer of a layered material is read at.
 		 */
-		ReliefOffset = 1U << 14U
+		ReliefOffset = 1U << 14U,
+		/**
+		 * @brief What a surface function needs to draw a relief by a parallax where the geometry does not: two members.
+		 *  - 'i.relief', a vec4: x, the share of a relief the GEOMETRY does not draw at the pixel, from 0 to 1 (1 on a
+		 *    surface without displaced geometry; on a terrain's detail window, what the band of the view leaves,
+		 *    Graphics::reliefBand(); 0 on any other mesh-shading surface, whose geometry draws the whole relief);
+		 *    y, how many pixels of the view one metre covers at the pixel (a depth in metres times it is its size on the
+		 *    screen, resolution and zoom included); z and w, the sizes in pixels at which a parallax is whole and at
+		 *    which it ends (Graphics::ReliefThresholds: the terrain's own on a terrain);
+		 *  - 'i.metresPerUV', a float: the metres one unit of 'i.uv' covers on the surface (exact on a terrain; elsewhere
+		 *    measured from the pixel, which supposes coordinates of the same scale along both axes; 1 without 'UV').
+		 * It asks the camera of the view, as ViewDirection does: never in a shadow map.
+		 * @note The sixteenth and last bit of the word: the next requirement widens it.
+		 */
+		ReliefView = 1U << 15U
 	};
 
 	/** @brief The name of the function 'vec3 emSeaWeightsAt (vec2 position)' (Requirement::SeaWaves). */
