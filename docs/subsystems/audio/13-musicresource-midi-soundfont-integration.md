@@ -13,6 +13,11 @@ MusicResource automatically loads soundfonts as dependencies for MIDI rendering.
 ### Configuration
 
 Setting key: `Core/Audio/MusicSoundfont` (default: empty)
+
+**No SoundFont by default** (owner decision, 2026-12-31): a MIDI song plays with the instruments the engine generates itself,
+the additive synthesizer (emeraude-base `docs/subsystems/wavefactory/04-technical-details.md`). A SoundFont is a choice: the
+setting names a resource of the `SoundBanks` store, found in the data directories like any other resource.
+
 ```cpp
 // Example: Configure soundfont in settings
 settings.set<std::string>("Core/Audio/MusicSoundfont", "8realgs20");
@@ -32,6 +37,9 @@ MusicResource::load(filepath)
         ├─ Pending MIDI? → renderPendingMidi() with soundfont
         └─ Create audio buffers
 ```
+
+The extension is compared in lower case: until 2026-12-31 a `SONG.MID` skipped the SoundFont configured and played with the
+additive synthesizer. Checked in the application: `UpperCaseElise.MID` waits for its `FluidR3` dependency, then plays.
 
 ### Key Implementation Details
 

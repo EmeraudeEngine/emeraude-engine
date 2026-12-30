@@ -40,7 +40,6 @@
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
 #include "Manager.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Container.hpp"
@@ -357,9 +356,9 @@ namespace EmEn::Audio
 		readOptions.stopToken = stopToken;
 
 		/* Check if this is a MIDI file that might need a soundfont. */
-		const auto extension = Base::IO::toU8String(filepath.extension());
+		const auto extension = Base::IO::getFileExtension(filepath, true);
 
-		if ( extension == ".mid" || extension == ".midi" )
+		if ( extension == "mid" || extension == "midi" )
 		{
 			/* Query the soundfont name from settings. */
 			const auto soundfontName = this->serviceProvider().primaryServices().settings().getOrSetDefault< std::string >(AudioMusicSoundfontKey, DefaultAudioMusicSoundfont);

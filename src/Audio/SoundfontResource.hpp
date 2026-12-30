@@ -34,7 +34,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
-#include <vector>
 
 /* Local inclusions for inheritances. */
 #include "Resources/ResourceTrait.hpp"
@@ -160,12 +159,15 @@ namespace EmEn::Audio
 			/** @copydoc EmEn::Resources::ResourceTrait::load(const Json::Value &) */
 			bool load (const Json::Value & data) noexcept override;
 
-			/** @copydoc EmEn::Resources::ResourceTrait::memoryOccupied() const noexcept */
+			/**
+			 * @copydoc EmEn::Resources::ResourceTrait::memoryOccupied() const noexcept
+			 * @note An estimate: TinySoundFont does not tell the size of the samples it holds.
+			 */
 			[[nodiscard]]
 			size_t
 			memoryOccupied () const noexcept override
 			{
-				return sizeof(*this) + m_fileData.size();
+				return sizeof(*this) + m_sampleBytes;
 			}
 
 			/**
@@ -224,7 +226,7 @@ namespace EmEn::Audio
 			bool onDependenciesLoaded (const std::stop_token & stopToken) noexcept override;
 
 			tsf * m_tsf{nullptr};
-			std::vector< char > m_fileData;
+			size_t m_sampleBytes{0}; ///< The estimated size of the samples TinySoundFont holds.
 	};
 }
 

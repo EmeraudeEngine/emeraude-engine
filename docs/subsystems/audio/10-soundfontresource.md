@@ -40,6 +40,12 @@ std::string name = sf2->presetName(0);
 - `presetCount()` - Number of presets/instruments in the bank
 - `presetName(int)` - Name of a preset by index
 
+### Memory
+- The bytes of the file are read, parsed and freed: TinySoundFont copies what it needs. Until 2026-12-31 the resource kept
+  them for its whole life, 148 MB for `FluidR3.sf2`.
+- What stays is the samples, converted from 16 bits to float: twice the size of the file. `memoryOccupied()` answers that
+  estimate (TinySoundFont does not tell its own size); it used to answer the bytes of the file alone.
+
 ### Code References
 - `SoundfontResource.hpp` - Resource class declaration
 - `SoundfontResource.cpp` - Implementation with TSF_IMPLEMENTATION

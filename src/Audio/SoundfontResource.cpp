@@ -31,6 +31,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <vector>
 
 /* TinySoundFont implementation (must be defined in exactly one .cpp file). */
 #define TSF_IMPLEMENTATION
@@ -123,8 +124,7 @@ namespace EmEn::Audio
 	bool
 	SoundfontResource::readSoundfont (const std::filesystem::path & filepath) noexcept
 	{
-		/* Read the entire file into memory.
-		 * TSF needs the data to remain valid for the lifetime of the tsf handle. */
+		/* Read the entire file into memory, for the time of the load: TSF copies what it needs. */
 		/* NOTE: Through Base::IO::openInputFile(): a FIFO blocked the open forever (2026-10-18). */
 		std::ifstream file;
 
@@ -153,30 +153,29 @@ namespace EmEn::Audio
 			return false;
 		}
 
-		m_fileData.resize(static_cast< size_t >(fileSize));
+		std::vector< char > fileData(static_cast< size_t >(fileSize));
 
-		if ( !file.read(m_fileData.data(), fileSize) )
+		if ( !file.read(fileData.data(), fileSize) )
 		{
 			TraceError{ClassId} << "Failed to read soundfont file '" << filepath << "' !";
-
-			m_fileData.clear();
 
 			return false;
 		}
 
 		/* Load the soundfont from memory. */
-		m_tsf = tsf_load_memory(m_fileData.data(), static_cast< int >(m_fileData.size()));
+		m_tsf = tsf_load_memory(fileData.data(), static_cast< int >(fileData.size()));
 
 		if ( m_tsf == nullptr )
 		{
 			TraceError{ClassId} << "Failed to parse soundfont file '" << filepath << "' ! Invalid SF2 format.";
 
-			m_fileData.clear();
-
 			return false;
 		}
 
-		TraceDebug{ClassId} << "Loaded soundfont '" << this->name() << "' with " << this->presetCount() << " presets (" << (m_fileData.size() / 1024) << " KB).";
+		/* The 16-bit samples of the file, nearly all of it, are held as float. */
+		m_sampleBytes = fileData.size() / sizeof(int16_t) * sizeof(float);
+
+		TraceDebug{ClassId} << "Loaded soundfont '" << this->name() << "' with " << this->presetCount() << " presets (" << (m_sampleBytes / 1024) << " KB of samples).";
 
 		return true;
 	}
