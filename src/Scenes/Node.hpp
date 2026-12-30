@@ -58,6 +58,11 @@
 #include "Tracer.hpp"
 
 /* Forward declarations. */
+namespace EmEn::Base
+{
+	class Variant;
+}
+
 namespace EmEn::Scenes
 {
 	class Scene;
@@ -1110,6 +1115,14 @@ namespace EmEn::Scenes
 			 * @return bool False when there is none.
 			 */
 			bool setLocalOrientation (const std::optional< Base::Math::Quaternion< float > > & orientation) noexcept;
+
+			/**
+			 * @brief Sets the angle about one of its own axes. The axis keeps its direction, however long it turns.
+			 * @param axis The own axis: Base::Math::X, Y or Z.
+			 * @param value The value of the animation.
+			 * @return bool False when the value is no angle.
+			 */
+			bool setLocalAngle (size_t axis, const Base::Variant & value) noexcept;
 
 			static constexpr auto IsDiscardable{NextFlag + 0UL};
 

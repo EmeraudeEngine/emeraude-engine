@@ -1499,6 +1499,19 @@ namespace EmEn::Scenes
 	}
 
 	bool
+	Node::setLocalAngle (size_t axis, const Variant & value) noexcept
+	{
+		if ( !this->setLocalOrientation(this->animatedAngle(m_logicStateCoordinates.toQuaternion(), axis, value)) )
+		{
+			return false;
+		}
+
+		this->angleWasSet(m_logicStateCoordinates.toQuaternion());
+
+		return true;
+	}
+
+	bool
 	Node::playAnimation (uint8_t animationID, const Variant & value, size_t /*cycle*/) noexcept
 	{
 		switch ( animationID )
@@ -1658,13 +1671,13 @@ namespace EmEn::Scenes
 				return true;
 
 			case LocalXAngle :
-				return this->setLocalOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), X, value));
+				return this->setLocalAngle(X, value);
 
 			case LocalYAngle :
-				return this->setLocalOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), Y, value));
+				return this->setLocalAngle(Y, value);
 
 			case LocalZAngle :
-				return this->setLocalOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), Z, value));
+				return this->setLocalAngle(Z, value);
 
 			default:
 				break;

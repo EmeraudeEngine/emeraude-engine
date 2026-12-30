@@ -58,12 +58,17 @@ The animation system is split into three layers:
 
 - The position and the scale are kept.
 - **A full turn is an angle**, or at least three orientations: between two orientations a `Sequence` turns the shortest way, less than half a turn.
+- **The axis is the one the object had when its angle began to be animated** (`AbstractEntity::animatedAngle()`, base `Math::HeldAxis`): each angle is set from that orientation,
+  never from the last one, so nothing adds up however long it turns. Whatever else turns the object meanwhile (a command, the application) gives it its new axis. The
+  same guarantee as the Euler angles Unreal Engine 5 and Unity keep beside the rotation, without their three axes that depend on each other. One angle per object: a second one about
+  another axis turns the first axis; use a child node.
 - An angle depends on nothing but itself: a scene can be put at any time. The increments cannot (seeking, stopping at an angle).
 - A value of the wrong type, not finite, or a quaternion without length is refused: nothing moves, an error names the type, at every cycle.
 - Angle 0 is the orientation nearest to upright; an axis that points at the sky has none: base source-tree doc 47.
 - The absolute identifiers existed and did nothing, in silence, until that day.
-- Proof: `animation-debug model=turning-parts` (a big wheel, a drawbridge, a static sign), read back over 2 turns: the wheel's axis within 0.0006°, 0.75° per cycle as
-  asked, the cabins' orientation and place exact to the reading, 6 wrong values refused out of 6 without a move.
+- Proof: `animation-debug model=turning-parts` (a big wheel, a drawbridge, a static sign), read back over 2 turns: 0.75° per cycle as
+  asked, the cabins' orientation and place exact to the reading, 6 wrong values refused out of 6 without a move. The axis, read 80 times over 45 s: 3.60° off before the axis was kept and the conversion
+  of a matrix fixed (base `docs/caution-points.md`), 0.00000° since (run `2026-12-30-rtx-3070-ti-axis-of-a-set-angle`).
 
 ### LampFlicker — why `RandomValue` is not enough (Aug 2026)
 

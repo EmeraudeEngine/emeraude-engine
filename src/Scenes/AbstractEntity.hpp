@@ -59,6 +59,7 @@
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/Renderable/MeshResource.hpp"
 #include "Math/CartesianFrame.hpp"
+#include "Math/HeldAxis.hpp"
 #include "Math/OrientedCuboid.hpp"
 #include "Math/Quaternion.hpp"
 #include "Math/Space3D/AACuboid.hpp"
@@ -1554,6 +1555,8 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Returns the orientation once turned to the angle an animation gives (Base::Math::withAngleAbout()).
+			 * @note Set from the orientation the entity had when the angle began to be animated: its axis does not wander, however long it turns.
+			 * What turns the entity meanwhile is followed (Base::Math::HeldAxis). To tell the orientation it has afterwards: angleWasSet().
 			 * @param orientation The present orientation.
 			 * @param axis The own axis: Base::Math::X, Y or Z.
 			 * @param value The value of the animation.
@@ -1561,7 +1564,13 @@ namespace EmEn::Scenes
 			 * refused.
 			 */
 			[[nodiscard]]
-			static std::optional< Base::Math::Quaternion< float > > animatedAngle (const Base::Math::Quaternion< float > & orientation, size_t axis, const Base::Variant & value) noexcept;
+			std::optional< Base::Math::Quaternion< float > > animatedAngle (const Base::Math::Quaternion< float > & orientation, size_t axis, const Base::Variant & value) noexcept;
+
+			/**
+			 * @brief Remembers the orientation the entity has once it took the one of animatedAngle().
+			 * @param orientation The present orientation, read as it will be at the next cycle.
+			 */
+			void angleWasSet (const Base::Math::Quaternion< float > & orientation) noexcept;
 
 			/**
 			 * @brief Takes the entity out of the collisions while something else carries it: Node::attachToJoint().
@@ -1899,6 +1908,7 @@ namespace EmEn::Scenes
 			Base::Math::Vector< 3, float > m_filedPosition; ///< World position at the last logic-thread filing (recordFiledFrame()).
 			Base::Math::Vector< 3, float > m_filedUpward; ///< World upward at the last logic-thread filing.
 			Base::Math::Vector< 3, float > m_filedBackward; ///< World backward at the last logic-thread filing.
+			std::unique_ptr< Base::Math::HeldAxis< float > > m_heldAxis;	///< The axis it turns about, once an animation sets its angle (logic thread only).
 			std::vector< std::weak_ptr< Node > > m_jointFollowers; ///< The nodes that follow a joint of this entity (logic thread only).
 			bool m_boundariesDirty{false};		 ///< Deferred request to refresh the collision shape and the render box (ComponentBoundariesModified: set under m_componentsMutex, consumed after it).
 			/** @brief Signalled when a component dispatch ends (awaitComponentDispatch()). */

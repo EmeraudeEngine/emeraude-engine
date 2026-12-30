@@ -62,7 +62,6 @@
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
-#include "Math/TransformUtils.hpp"
 #include "Physics/BoxCollisionModel.hpp"
 #include "Physics/CapsuleCollisionModel.hpp"
 #include "Physics/CharacterController.hpp"
@@ -1239,7 +1238,21 @@ namespace EmEn::Scenes
 			return std::nullopt;
 		}
 
-		return withAngleAbout(orientation, axis, value.asFloat());
+		if ( m_heldAxis == nullptr )
+		{
+			m_heldAxis = std::make_unique< HeldAxis< float > >();
+		}
+
+		return m_heldAxis->turnedTo(orientation, axis, value.asFloat());
+	}
+
+	void
+	AbstractEntity::angleWasSet (const Quaternion< float > & orientation) noexcept
+	{
+		if ( m_heldAxis != nullptr )
+		{
+			m_heldAxis->leftAs(orientation);
+		}
 	}
 
 	void
