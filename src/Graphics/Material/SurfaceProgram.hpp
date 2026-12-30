@@ -141,7 +141,15 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		 *    XZ at this instant, in metres (up to SIX texture reads: call it inside a branch which needs it).
 		 * @note They read the bindless table: in a program without it (an unlit instance) the sea is at rest for them.
 		 */
-		SeaWaves = 1U << 13U
+		SeaWaves = 1U << 13U,
+		/**
+		 * @brief How far the relief of a mesh-shading surface moved the pixel: 'i.reliefOffset', a vec3 in the world, in
+		 * metres; 'i.worldPosition + i.reliefOffset' is the place on the surface BEFORE its relief, where the mesh
+		 * stage read that relief (Interface::generateSurfaceDisplacementCode()). Zero on any other geometry, in a
+		 * program without mesh stage, and for a material whose mesh stage hands nothing
+		 * (Interface::pixelsReadSurfaceReliefOffset()). What a triplanar layer of a layered material is read at.
+		 */
+		ReliefOffset = 1U << 14U
 	};
 
 	/** @brief The name of the function 'vec3 emSeaWeightsAt (vec2 position)' (Requirement::SeaWaves). */

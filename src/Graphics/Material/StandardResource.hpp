@@ -436,6 +436,10 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			bool generateSurfaceDisplacementCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & stage, const SurfaceDisplacementVariables & variables, std::string & code) const noexcept override;
 
+			/** @copydoc EmEn::Graphics::Material::Interface::generateSurfaceReliefBoundsCode() */
+			[[nodiscard]]
+			bool generateSurfaceReliefBoundsCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractShader & stage, const std::string & metresPerUV, SurfaceReliefBounds & bounds) const noexcept override;
+
 			/** @copydoc EmEn::Graphics::Material::Interface::generateFragmentShaderCode() */
 			[[nodiscard]]
 			bool generateFragmentShaderCode (Saphir::Generator::Abstract & generator, Saphir::LightGenerator & lightGenerator, Saphir::FragmentShader & fragmentShader) const noexcept override;
@@ -726,7 +730,7 @@ namespace EmEn::Graphics::Material
 
 			/** @copydoc EmEn::Graphics::Material::Interface::reliefDepth() const */
 			[[nodiscard]]
-			float reliefDepth () const noexcept override;
+			float reliefDepth (float metresPerCoordinate) const noexcept override;
 
 			/** @copydoc EmEn::Graphics::Material::Interface::waterVolume() const */
 			[[nodiscard]]

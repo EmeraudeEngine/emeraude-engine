@@ -163,6 +163,15 @@ namespace EmEn::Saphir::Generator
 			bool materialDisplacesVertices () const noexcept;
 
 			/**
+			 * @brief Returns whether this program draws a mesh-shading surface whose material lays its relief by the
+			 * world (Material::Interface::surfaceReliefReadsWorld()).
+			 * @note The program then holds the transforms of the scene and the block of the view for its mesh stage.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool reliefReadsWorld () const noexcept;
+
+			/**
 			 * @brief Generates the vertex shader stage of the graphics pipeline.
 			 * @note For cubemap shadow maps, the vertex shader uses multiview rendering with gl_ViewIndex
 			 *	   to select the correct view matrix from the UBO, instead of using a geometry shader.

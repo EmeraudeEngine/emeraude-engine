@@ -125,6 +125,13 @@ namespace EmEn::Graphics::Geometry::HeightfieldSurface
 	/** @brief GLSL name of the function which answers the four masks at a place of the surface (fragment stage). */
 	static constexpr auto MasksFunctionName{"hfMasksAt"};
 
+	/**
+	 * @brief GLSL name of the function which answers the four masks at a place of the surface where no derivative
+	 * exists (a mesh stage): `vec4 hfMasksOver (vec2 xz, float footprint)`, the footprint being the distance to the next
+	 * vertex, in metres.
+	 */
+	static constexpr auto VertexMasksFunctionName{"hfMasksOver"};
+
 	/** @brief GLSL name of the uniform block type. */
 	static constexpr auto UniformBlockName{"HeightfieldSurface"};
 

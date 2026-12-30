@@ -75,6 +75,21 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			std::string push (const std::array< float, 4 > & word) noexcept;
 
+			/**
+			 * @brief Returns how the GLSL names a word of the block: the array and the index.
+			 * @param index The rank of the word. @pre A word pushed, or about to be.
+			 */
+			[[nodiscard]]
+			std::string name (size_t index) const noexcept;
+
+			/** @brief Returns the count of words written so far: the rank of the next one. */
+			[[nodiscard]]
+			size_t
+			count () const noexcept
+			{
+				return m_values.size() / 4;
+			}
+
 			/** @brief Returns the values written so far, 4 a word. */
 			[[nodiscard]]
 			std::vector< float > &
@@ -560,6 +575,22 @@ namespace EmEn::Graphics::Material
 			 */
 			[[nodiscard]]
 			std::string fieldsGLSL (BlockWords & words) const noexcept;
+
+			/**
+			 * @brief Returns the statements which compute, where no derivative exists (the vertex of a mesh stage), the
+			 * noises the rules of the LAYERS read: the same names and the same words as fieldsGLSL(), the footprint
+			 * being `i.spacing`, the distance to the next vertex in metres. A noise only the wetness or the variation
+			 * reads is left out: the relief of the layers knows neither.
+			 * @param words The block fieldsGLSL() wrote to.
+			 * @param firstWord The rank of the word of the first noise: BlockWords::count() right before fieldsGLSL().
+			 * @return std::string Empty when no rule of a layer reads a noise.
+			 */
+			[[nodiscard]]
+			std::string vertexFieldsGLSL (const BlockWords & words, size_t firstWord) const noexcept;
+
+			/** @brief Returns whether a rule of a LAYER reads the height above the water (the wetness left aside). */
+			[[nodiscard]]
+			bool layersReadWater () const noexcept;
 
 			/**
 			 * @brief Returns the expression of the mask of a layer, the numbers of its terms added to the block.

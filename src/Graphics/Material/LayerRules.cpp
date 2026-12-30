@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <initializer_list>
 #include <optional>
 #include <utility>
@@ -195,10 +196,16 @@ namespace EmEn::Graphics::Material
 	std::string
 	BlockWords::push (const std::array< float, 4 > & word) noexcept
 	{
-		const auto index = m_values.size() / 4;
+		const auto index = this->count();
 
 		m_values.insert(m_values.end(), word.cbegin(), word.cend());
 
+		return this->name(index);
+	}
+
+	std::string
+	BlockWords::name (size_t index) const noexcept
+	{
 		std::string name{m_arrayName};
 		name += '[';
 		name += std::to_string(index);
@@ -977,6 +984,60 @@ namespace EmEn::Graphics::Material
 		}
 
 		return code;
+	}
+
+	std::string
+	LayerRules::vertexFieldsGLSL (const BlockWords & words, size_t firstWord) const noexcept
+	{
+		std::string code;
+		bool plane = false;
+		bool volume = false;
+
+		for ( size_t index = 0; index < m_fields.size(); ++index )
+		{
+			const auto readByALayer = std::ranges::any_of(m_rules, [index] (const Rule & rule) noexcept {
+				return std::ranges::any_of(rule, [index] (const Term & term) noexcept {
+					return term.field == index;
+				});
+			});
+
+			if ( !readByALayer )
+			{
+				continue;
+			}
+
+			const auto & field = m_fields[index];
+
+			/* What a vertex stands for: the ground up to the next one. */
+			if ( field.volume && !volume )
+			{
+				code += "\t" "const float emVolumeMetres = i.spacing;" "\n";
+				volume = true;
+			}
+			else if ( !field.volume && !plane )
+			{
+				code += "\t" "const float emMetres = i.spacing;" "\n";
+				plane = true;
+			}
+
+			code += "\t" "const float ";
+			code += fieldName(index);
+			code += field.volume ? VolumeFieldCall : PlaneFieldCall;
+			code += words.name(firstWord + index);
+			code += ");" "\n";
+		}
+
+		return code;
+	}
+
+	bool
+	LayerRules::layersReadWater () const noexcept
+	{
+		return std::ranges::any_of(m_rules, [] (const Rule & rule) noexcept {
+			return std::ranges::any_of(rule, [] (const Term & term) noexcept {
+				return term.type == TermType::HeightAboveWater;
+			});
+		});
 	}
 
 	bool

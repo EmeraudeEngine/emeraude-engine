@@ -98,8 +98,11 @@ namespace EmEn::Saphir::Generator
 	 * @param taskShader The task stage.
 	 * @param meshShader The mesh stage.
 	 * @param cullingMatrix The task stage's local-to-clip matrix (declareMeshSurfaceCullingMatrix()), empty for none.
+	 * @param pixelsRunSurface Whether the pixels of this program run the surface of the material (a lit pass): the
+	 * mesh stage then hands them what the material asks of it (Material::Interface::pixelsReadSurfaceReliefOffset()).
+	 * False for a depth-only program (a shadow map).
 	 * @return bool
 	 */
 	[[nodiscard]]
-	bool generateMeshShadingSurface (const Abstract & generator, const Graphics::Material::Interface & material, TaskShader & taskShader, MeshShader & meshShader, const std::string & cullingMatrix) noexcept;
+	bool generateMeshShadingSurface (Abstract & generator, const Graphics::Material::Interface & material, TaskShader & taskShader, MeshShader & meshShader, const std::string & cullingMatrix, bool pixelsRunSurface) noexcept;
 }

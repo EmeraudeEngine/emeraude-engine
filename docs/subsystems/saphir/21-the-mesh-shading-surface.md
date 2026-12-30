@@ -18,6 +18,29 @@ the log says so once.
   - the primitive source: the flat grid's winding.
   - ⚠️ `generateSurfaceDisplacementCode()` is asked FIRST: a material without a relief has neither the handover band nor the height
     scale in its block, which is then not read; every tile is one quad (2026-12-24, found with a material written in a file).
+  - **What a material is given and gives back (2026-12-30, the relief of a layered material:
+    [graphics doc 63](../graphics/63-layered-materials.md) § The relief as geometry).** The helper knows nothing of a
+    material's block any more:
+    - `Material::SurfaceDisplacementVariables` names, beside the coordinates, their step and the geometry share: the place
+      of the vertex in the WORLD before the relief (`msWorldPosition`, `msWorldNormal`), the distance to the next vertex in
+      metres (`msSpacing`) and the painted masks of the surface under it (`msMasks`: `hfMasksOver(xz, spacing)` on a
+      heightfield base, `Geometry::HeightfieldSurface::VertexMasksFunctionName`, zeros on a flat grid). Each one is defined
+      in the mesh source only when the material's text names it; the world ones need the model matrix
+      (`meshSurfaceModelMatrix()`: the instance-transforms entry of the pushed slot, else the pushed model matrix).
+    - `Interface::generateSurfaceReliefBoundsCode()` is then asked for the TASK stage and for the mesh stage: it declares
+      what it reads in that stage and answers `SurfaceReliefBounds`, the deepest relief in metres (a tile's box, the
+      subdivision) and, optionally, the handover distance a flat grid fades its geometry over (empty = the whole relief is
+      geometry). `StandardResource` answers its `HeightScale × metresPerUV` and its `ParallaxHandover`; a material which
+      answered a displacement and refuses its bounds stops the generation with an `[Error]`.
+    - `Interface::reliefDepth(metresPerCoordinate)` answers METRES for the surface's metres per unit of coordinate (a
+      terrain: `1 / textureUPerMetre()`); it took no argument and answered a scale before.
+    - `Interface::pixelsReadSurfaceReliefOffset()`: the mesh stage of a LIT program (`pixelsRunSurface`, false for a
+      shadow map) then hands the pixels `emSurfaceReliefOffset`, a smooth vec3 from the pixel back to its place before
+      the relief, in the world (`mat3(model) × base normal × depth`), which `SurfaceProgram` gives the material as
+      `i.reliefOffset`.
+    - `Interface::surfaceReliefReadsWorld()`: a SHADOW program whose material answers true gets the view set and the
+      scene-transforms set (`ShadowCasting::reliefReadsWorld()`, `prepareUniformSets()`), which a depth-only mesh stage
+      does not otherwise declare.
 - Push constants: the matrices block gains `meshSurfaceGrid` (origin, tile size, UV per metre) and `meshSurfaceView`
   (camera, then the InstanceTransforms slot as raw bits — a mesh stage has no `gl_InstanceIndex`) at
   `Program::meshSurfacePushConstantOffset()` (80, 112 B in all). The draw is
@@ -52,7 +75,8 @@ build:
   window IS the surface the ray-tracing proxy traces; the relief is pushed along the clipmap normal; UV = the terrain's
   `hfSurface.textureCoordinates` (no jump at the window's border); quads split along the CDLOD diagonal; the task stage's
   box and distance use the cell's four lattice heights.
-- The heightfield set layout carries `Device::meshShadingStages()`.
+- The heightfield set layout carries `Device::meshShadingStages()`, its masks binding included since 2026-12-30 (a
+  vertex reads the painted masks for the relief of a layered material).
 - The tiling FOLLOWS the view of each pass (`Geometry::LODView`: position, pixels of a metre at one metre, slope of the view,
   [perceptual quality factor](../graphics/47-perceptual-quality-factor.md); the MAIN camera's in a shadow pass):
   `Geometry::Interface::meshShadingSurfaceFor(view)`, the static `meshShadingSurface()` for a flat grid. The window is

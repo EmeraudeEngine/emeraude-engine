@@ -128,6 +128,19 @@ namespace EmEn::Saphir::Generator
 	}
 
 	bool
+	ShadowCasting::reliefReadsWorld () const noexcept
+	{
+		if ( !this->isMeshShadingSurfaceEnabled() )
+		{
+			return false;
+		}
+
+		const auto * material = this->getMaterialInterface();
+
+		return material != nullptr && material->surfaceReliefReadsWorld();
+	}
+
+	bool
 	ShadowCasting::materialDisplacesVertices () const noexcept
 	{
 		/* NOTE: A mesh-shading surface displaces by its own stages; a pulled-vertex geometry has no vertex to displace. What
@@ -177,6 +190,11 @@ namespace EmEn::Saphir::Generator
 			{
 				setIndexes.enableSet(SetType::PerView);
 			}
+			/* A mesh-shading surface whose relief is laid by the world: its mesh stage reads the sea of the scene there. */
+			else if ( this->reliefReadsWorld() )
+			{
+				setIndexes.enableSet(SetType::PerView);
+			}
 		}
 
 		/* Vegetation wind: the shadow map must hold the DISPLACED tree, or a swaying canopy casts
@@ -187,7 +205,9 @@ namespace EmEn::Saphir::Generator
 		{
 			const auto * renderable = this->getRenderable();
 
-			if ( (renderable != nullptr && renderable->hasVegetationWind()) || pulledVertices )
+			/* A mesh-shading surface whose relief is laid by the world reads its model matrix there: the push block of a
+			 * classic shadow map holds the whole local-to-clip matrix only. */
+			if ( (renderable != nullptr && renderable->hasVegetationWind()) || pulledVertices || this->reliefReadsWorld() )
 			{
 				setIndexes.enableSet(SetType::PerSceneTransforms);
 			}
@@ -674,7 +694,7 @@ namespace EmEn::Saphir::Generator
 			return false;
 		}
 
-		if ( !generateMeshShadingSurface(*this, *this->getMaterialInterface(), *taskShader, *meshShader, cullingMatrix) )
+		if ( !generateMeshShadingSurface(*this, *this->getMaterialInterface(), *taskShader, *meshShader, cullingMatrix, false) )
 		{
 			Tracer::error(ClassId, "Unable to generate the mesh-shading surface stages of a shadow map !");
 

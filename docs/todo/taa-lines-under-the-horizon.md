@@ -23,7 +23,19 @@ The motion marker keeps the mark of a moving object while the pixel is on an edg
 (n + 1) / (n - 1), above 1.05 for n < 41. The whole band of 40 rows is an "edge" without any edge, the mark never falls, and the
 colour of the object is never rejected. That is the band measured. A comment of the shader already names it for the reactive mask.
 
+## Seen again with a really moving object (2026-12-30)
+
+A skinned character moving a white blade, then a dark arm, in front of a plain light-grey band under the horizon
+(the testbed's `animation-debug model=uneven-ground` on Apple M6 / MoltenVK, then a scene with a hand that reaches
+another on Linux, RTX 3070 Ti, 1280x720, 0 `VUID-`): thin dark lines one pixel wide stay on the band, each the
+outline the blade or the arm had in a past frame, one per frame, fanned along the movement. So a really moving
+object leaves them too (the control asked below), and in the colour of its EDGE, not of its body. NOT proven: that
+the temporal anti-aliasing is the cause (no run with it off), nor that the band of the calculation above holds
+here (the lines cover more than 40 rows in the pictures).
+
 ## What remains
+
+- The run with the temporal anti-aliasing off on the 2026-12-30 scene, then the band measured against the calculation.
 
 - Control: the same movement by a REALLY moving object. The calculation says it leaves the same lines, `displace()` being only what
   revealed it; if it does not, look at the previous position of `displace()`.

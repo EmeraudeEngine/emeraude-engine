@@ -664,7 +664,7 @@ namespace EmEn::Graphics::Renderable
 		 * inside the window, whose border is flat and meets the CDLOD. */
 		if ( m_detailRenderable != nullptr )
 		{
-			const auto depth = m_geometry->textureUPerMetre() > 0.0F ? m_material->reliefDepth() / m_geometry->textureUPerMetre() : 0.0F;
+			const auto depth = m_geometry->textureUPerMetre() > 0.0F ? m_material->reliefDepth(1.0F / m_geometry->textureUPerMetre()) : 0.0F;
 
 			if ( depth <= 0.0F )
 			{

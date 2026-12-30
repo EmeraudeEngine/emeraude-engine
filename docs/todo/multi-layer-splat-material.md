@@ -409,7 +409,13 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
 4. the wetness modifier after the blend (the wet sand at the shore): delivered, the fixed band then the band and
    the sheet which follow the waves (2026-12-29, doc 63 § The wetness, Linux only); what is left is in its own
    item, `wetness-modifier-of-the-layered-material`;
-5. the relief chain (parallax, displacement) from the blended height;
+5. the relief chain from the blended height. The DISPLACEMENT is delivered (2026-12-30, owner: "Mêmes parts que la
+   couleur", "Du matériau, clé pour corriger", "Mesh shader d'abord"; doc 63 § The relief as geometry, § Proof,
+   § Cost): each layer digs a mesh-shading surface by its own depth, mixed by the shares of the picture; Linux
+   only. What is left: the PARALLAX of the layers (between 4 and 1 pixel of depth the stack shows its normal maps
+   only, below our own standard material: the next lot, the march reading one height per active layer), the far
+   scale of a layer in the relief, the stack on a flat displaced grid (no demo), macOS (no mesh shader on
+   MoltenVK: the fallback only) and Windows;
 6. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
    the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost);
 7. smaller ones met on the way: a slice index per layer (a material written twice has its slices twice on the GPU,

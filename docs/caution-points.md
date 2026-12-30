@@ -10753,3 +10753,19 @@ refused with a trace, and a material the device cannot bind is refused at its cr
 `2026-12-28-rtx-3070-ti-descriptor-set-layout-17th-binding-reproduction` and `…-capacity-and-device-refusal`.
 ⚠️ Making an abort a `false` makes every caller which drops the result a silent one: the only count computed at run time
 (`IndirectPostProcessEffect::getInputLayout()`) was found by the review, not by a tool (`declare()` is not `[[nodiscard]]`).
+
+## Materials — a pixel which reads the world on a displaced surface reads beside its relief (2026-12-30)
+
+**Symptom:** a triplanar layer of a layered material on a terrain's detail window: vertical streaks on the sides of
+each bump of its own relief, the top of the bumps correct.
+**Mechanism:** the mesh stage reads the height of a layer at the place of the vertex BEFORE it moves it down its
+normal; the pixel read the picture at its interpolated position, AFTER the move. On the side of a bump that position
+changes along the height only, where the top plane of the projection is constant. A texture read by the surface's
+own coordinates does not have the defect: the coordinates do not move with the vertex.
+**Fix:** the mesh stage hands the pixels the way back (`Material::SurfaceReliefOffsetVarying`, world, metres) when
+the material asks for it (`Interface::pixelsReadSurfaceReliefOffset()`, the requirement
+`SurfaceProgram::Requirement::ReliefOffset`, `i.reliefOffset`); zero where no stage moves the surface.
+**Proof and details:** graphics doc `63-layered-materials.md` § The relief as geometry, saphir doc
+`21-the-mesh-shading-surface.md`, run `2026-12-30-rtx-3070-ti-layered-relief-as-geometry`.
+⚠️ Anything else a pixel derives from its world position on such a surface (a rule on the altitude, a noise in the
+world) is still measured at the moved place: a few centimetres at the depths of the store's materials.

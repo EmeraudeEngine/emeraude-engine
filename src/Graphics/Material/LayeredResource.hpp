@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -132,6 +133,14 @@ namespace EmEn::Graphics::Material
 	 * moves (written for a terrain). Owner decisions of 2026-12-29 ("Triplanaire, projections nulles sautées",
 	 * "TileMetres et FarTileMetres"). Unity HDRP: the triplanar mapping of a LayeredLit layer; Unreal Engine 5: the
 	 * WorldAligned material functions, wired by hand.
+	 * @note The relief: on a mesh-shading surface (a terrain's detail window) the vertices are moved by the height maps
+	 * of the layers. Each layer digs by its own depth, the 'Scale' of the height map of its material times the metres
+	 * a unit of the coordinates of the surface covers, as a standard material; "ReliefDepth", in metres, replaces it.
+	 * The depths are mixed by the shares the pictures of the layers are mixed by. A layer whose material has no height
+	 * map moves nothing; a stack none of whose layers has one has no relief. Owner decisions of 2026-12-30 ("Mêmes
+	 * parts que la couleur", "Du matériau, clé pour corriger", "Mesh shader d'abord": the parallax of the layers does
+	 * not exist yet). Unreal Engine 5: the Displacement output of a Landscape material of layer blends, tessellated by
+	 * Nanite.
 	 * @note Every layer is brought to the same form, whatever its material declares: three 2D array textures of one
 	 * size ("SliceSize": 512, 1024 or 2048), one slice per layer — the albedo (sRGB), the normal, and a data slice
 	 * (occlusion R, roughness G, metalness B, height A). A component the material gives as a value, or does not give,
@@ -175,6 +184,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKFarTileMetres{"FarTileMetres"};
 			static constexpr auto JKWetness{"Wetness"};
 			static constexpr auto JKPorosity{"Porosity"};
+			static constexpr auto JKReliefDepth{"ReliefDepth"};
 			static constexpr auto JKSheet{"Sheet"};
 			static constexpr auto JKDepth{"Depth"};
 			static constexpr auto JKRoughness{"Roughness"};
@@ -418,6 +428,56 @@ namespace EmEn::Graphics::Material
 				return true;
 			}
 
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::reliefDepth()
+			 * @note The deepest layer of the stack: what bounds the relief wherever each layer lies.
+			 */
+			[[nodiscard]]
+			float
+			reliefDepth (float metresPerCoordinate) const noexcept override
+			{
+				return std::max(m_reliefScale * metresPerCoordinate, m_reliefMetres);
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::surfaceReliefReadsWorld()
+			 * @note True with a relief: where a layer lies is told by the slope, the altitude, the noises and the masks.
+			 */
+			[[nodiscard]]
+			bool
+			surfaceReliefReadsWorld () const noexcept override
+			{
+				return !m_reliefGLSL.empty();
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::pixelsReadSurfaceReliefOffset()
+			 * @note True for a stack with a relief and a triplanar layer: that layer is read where the mesh stage read its
+			 * height, as a layer read at the coordinates of the surface is by construction.
+			 */
+			[[nodiscard]]
+			bool
+			pixelsReadSurfaceReliefOffset () const noexcept override
+			{
+				return ( m_requirements & static_cast< uint16_t >(SurfaceProgram::Requirement::ReliefOffset) ) != 0U;
+			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::generateSurfaceDisplacementCode()
+			 * @note The depth of each layer, mixed by the shares its picture is mixed by: emLayeredRelief(), the block and
+			 * the data array given to the stage. False for a stack no layer of which has a relief.
+			 */
+			[[nodiscard]]
+			bool generateSurfaceDisplacementCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & stage, const SurfaceDisplacementVariables & variables, std::string & code) const noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::generateSurfaceReliefBoundsCode()
+			 * @note The deepest layer, read in the block; no band: the parallax of the layers does not exist, their relief
+			 * is geometry at every distance the surface draws it.
+			 */
+			[[nodiscard]]
+			bool generateSurfaceReliefBoundsCode (const Saphir::Generator::Abstract & generator, Saphir::AbstractShader & stage, const std::string & metresPerUV, SurfaceReliefBounds & bounds) const noexcept override;
+
 			/** @copydoc EmEn::Graphics::Material::Interface::generateVertexShaderCode() */
 			[[nodiscard]]
 			bool generateVertexShaderCode (Saphir::Generator::Abstract & generator, Saphir::AbstractVertexStage & vertexShader) const noexcept override;
@@ -517,6 +577,9 @@ namespace EmEn::Graphics::Material
 				bool inverted{false};
 			};
 
+			/** @brief The deepest relief a layer may give itself by "ReliefDepth", in metres. */
+			static constexpr float LargestReliefDepth{10.0F};
+
 			/** @brief The porosity of a layer whose file does not give it: the fragment program derives it from the layer's roughness. */
 			static constexpr float DerivedPorosity{-1.0F};
 
@@ -536,6 +599,11 @@ namespace EmEn::Graphics::Material
 				float farRatio{0.0F};
 				/* How much water the layer takes, from 0 to 1 ("Porosity"); DerivedPorosity when its roughness tells it. */
 				float porosity{DerivedPorosity};
+				/* How deep the relief of the layer digs on a mesh-shading surface, per unit of the coordinates of the surface:
+				 * the 'Scale' of its material's height map; 0 for a layer without a height map, or which gives its depth. */
+				float reliefScale{0.0F};
+				/* The same depth given in metres by the layer ("ReliefDepth"); 0 for a layer which does not give it. */
+				float reliefMetres{0.0F};
 				uint8_t albedoRed{255};
 				uint8_t albedoGreen{255};
 				uint8_t albedoBlue{255};
@@ -630,6 +698,14 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			std::string declarationsGLSL (uint32_t materialSet) const noexcept;
 
+			/**
+			 * @brief Returns the GLSL declaration of the block of the material.
+			 * @param materialSet The index of the material's descriptor set in the program.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			std::string blockGLSL (uint32_t materialSet) const noexcept;
+
 			/** @brief Returns what the shared functions of a surface function need to know of this material. */
 			[[nodiscard]]
 			SurfaceProgram::Description
@@ -695,13 +771,22 @@ namespace EmEn::Graphics::Material
 			 * With a wetness: the words of the terms of its rule right after word 0 (before the noises: its bound is
 			 * written before them), two words before the layers, (film fade, 0, 0, 0) then (darkest factor, roughness
 			 * share, porosity start, porosity end), and one word after the first of each layer (porosity or
-			 * DerivedPorosity, 0, 0, 0). */
+			 * DerivedPorosity, 0, 0, 0).
+			 * With a relief (a layer whose material has a height map), at the very end: one word per layer (depth per
+			 * unit of coordinate, depth in metres, 0, 0), in the order the layers are laid, then the word which bounds
+			 * them (m_reliefBoundWord). */
 			std::vector< float > m_values EMEN_GUARDED_BY(propertiesAccess());
 			/* The table of the rays (LayeredRayTable), four floats a word; empty until the slices are composed. Written
 			 * once by the creation, read by the scene on the render thread. */
 			std::vector< float > m_rayTable EMEN_GUARDED_BY(propertiesAccess());
 			/* The text of surface() and of its helpers: generated at the load, constant afterwards. */
 			std::string m_surfaceGLSL;
+			/* The text of emLayeredRelief() and of its helpers, what the mesh stage of a mesh-shading surface displaces its
+			 * vertices by: generated at the load, constant afterwards; empty when no layer has a relief. */
+			std::string m_reliefGLSL;
+			/* The word of the block which bounds the relief of the stack: (deepest scale per unit of coordinate, deepest
+			 * depth in metres, 0, 0); empty when no layer has a relief. */
+			std::string m_reliefBoundWord;
 			std::shared_ptr< TextureResource::Texture2DArray > m_albedoArray;
 			std::shared_ptr< TextureResource::Texture2DArray > m_normalArray;
 			std::shared_ptr< TextureResource::Texture2DArray > m_dataArray;
@@ -713,6 +798,9 @@ namespace EmEn::Graphics::Material
 			/** @brief The depth of the sheet of water a wave leaves, in metres; 0 for none ("Sheet" of the wetness). */
 			float m_sheetDepth{0.0F};
 			float m_sheetRoughness{SheetDefaultRoughness};
+			/* The deepest relief of a layer: per unit of the coordinates of the surface, and in metres ("ReliefDepth"). */
+			float m_reliefScale{0.0F};
+			float m_reliefMetres{0.0F};
 			uint16_t m_requirements{BaseRequirements};
 			uint8_t m_variationField{LayerRules::NoField};
 	};

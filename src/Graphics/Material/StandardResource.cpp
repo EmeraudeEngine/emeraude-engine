@@ -3652,6 +3652,28 @@ namespace EmEn::Graphics::Material
 		return true;
 	}
 
+	bool
+	StandardResource::generateSurfaceReliefBoundsCode (const Generator::Abstract & generator, AbstractShader & stage, const std::string & metresPerUV, SurfaceReliefBounds & bounds) const noexcept
+	{
+		const auto componentIt = m_components.find(ComponentType::Displacement);
+
+		if ( !m_useParallaxOcclusionMapping || componentIt == m_components.cend() || componentIt->second->type() != Type::Texture )
+		{
+			return false;
+		}
+
+		/* Both live in the material's block: the height scale, in units of the coordinates, and the band. */
+		if ( !generator.declareMaterialUniformBlock(*this, stage, 0) )
+		{
+			return false;
+		}
+
+		bounds.depth = "(" + std::string{MaterialUB(UniformBlock::Component::HeightScale)} + " * " + metresPerUV + ")";
+		bounds.handover = MaterialUB(UniformBlock::Component::ParallaxHandover);
+
+		return true;
+	}
+
 	void
 	StandardResource::declareEnvironmentFrame (FragmentShader & fragmentShader) const noexcept
 	{
@@ -5505,9 +5527,10 @@ namespace EmEn::Graphics::Material
 	}
 
 	float
-	StandardResource::reliefDepth () const noexcept
+	StandardResource::reliefDepth (float metresPerCoordinate) const noexcept
 	{
-		return m_useParallaxOcclusionMapping ? this->property(HeightScaleOffset) : 0.0F;
+		/* The height scale is written in units of the coordinates. */
+		return m_useParallaxOcclusionMapping ? this->property(HeightScaleOffset) * metresPerCoordinate : 0.0F;
 	}
 
 	void

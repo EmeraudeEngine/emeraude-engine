@@ -58,6 +58,8 @@
 #include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/Processor.hpp"
 #include "Resources/Container.hpp"
+#include "Saphir/AbstractShader.hpp"
+#include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Declaration/Types.hpp"
 #include "Saphir/Declaration/UniformBlock.hpp"
 #include "Saphir/FragmentShader.hpp"
@@ -65,6 +67,7 @@
 #include "Saphir/Keys.hpp"
 #include "Saphir/Program.hpp"
 #include "Saphir/SetIndexes.hpp"
+#include "Saphir/Types.hpp"
 #include "SurfaceDefinition.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
@@ -90,7 +93,8 @@ namespace EmEn::Graphics::Material
 		/* The block must hold every layer with a full rule, and fit one frame's region of a shared buffer. */
 		/* With a wetness: two words of its own, one per layer, and the terms of its rule (a third word for a term which
 		 * follows the waves). */
-		constexpr size_t MaxWords{3 + LayerRules::MaxFields + (LayerRules::MaxLayers * (1 + (2 * LayerRules::MaxTerms))) + 2 + LayerRules::MaxLayers + (3 * LayerRules::MaxTerms)};
+		/* With a relief: one word each time a layer is laid (by its rule, by its mask) and the one which bounds them. */
+		constexpr size_t MaxWords{3 + LayerRules::MaxFields + (LayerRules::MaxLayers * (1 + (2 * LayerRules::MaxTerms))) + 2 + LayerRules::MaxLayers + (3 * LayerRules::MaxTerms) + (2 * LayerRules::MaxLayers) + 1};
 		static_assert(LayeredResource::TriplanarPlaneOffset > 0.0F && LayeredResource::TriplanarPlaneOffset < 0.57F, "A plane must always weigh: the offset stays under 1 / sqrt(3).");
 
 		/* The bounds of a tile given in metres. */
@@ -196,6 +200,59 @@ namespace EmEn::Graphics::Material
 			"\t\t" "world += planes.z * emBendOnPlane(map, p, px, py, vec3(side.z, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, side.z), slice, word, farShare, normal);" "\n"
 			"\t" "}" "\n\n"
 			"\t" "return (transpose(frame) * normalize(world)).xy;" "\n"
+			"}" "\n\n"
+		};
+
+		/* What the generated emLayeredRelief() is given and calls: the height of a layer at a VERTEX of a mesh-shading
+		 * surface. A mesh stage has no derivative: the level read follows the distance to the next vertex, as the
+		 * relief of a standard material does (StandardResource::generateSurfaceDisplacementCode()), so a coarse lattice
+		 * reads a coarse level instead of aliasing the fine one. Only the near scale of a layer is read: where its far
+		 * scale shows, the relief is a few pixels deep and fades into the normal map. */
+		/* The weights of the planes alone, for the relief of a triplanar layer. */
+		constexpr std::string_view PlaneWeightsFunctions{EMEN_LAYER_PLANE_WEIGHTS_GLSL};
+
+		constexpr std::string_view ReliefFunctions{
+			"/* What a vertex of a mesh-shading surface gives the relief of the layers: the place BEFORE the relief. */" "\n"
+			"struct EmReliefInput" "\n"
+			"{" "\n"
+			"\t" "vec2 uv;" "\n"
+			"\t" "vec3 worldPosition;" "\n"
+			"\t" "vec3 worldNormal;" "\n"
+			"\t" "vec4 masks;" "\n"
+			"\t" "vec2 sea; /* As SurfaceInput. */" "\n"
+			"\t" "float uvStep; /* The distance to the next vertex, in the coordinates of the surface. */" "\n"
+			"\t" "float spacing; /* The same in metres. */" "\n"
+			"\t" "float metresPerUV;" "\n"
+			"};" "\n\n"
+			"/* The height of a layer at a vertex, from 0 to 1. reach: the distance to the next vertex in what 'uv'" "\n"
+			" * counts. word: as emRead(). */" "\n"
+			"float emHeightAt (vec2 uv, float reach, float slice, vec4 word)" "\n"
+			"{" "\n"
+			"\t" "const float level = max(log2(max(reach * max(abs(word.x), abs(word.y)) * float(textureSize(emLayeredData, 0).x), 1.0)), 0.0);" "\n\n"
+			"\t" "return textureLod(emLayeredData, vec3(uv * word.xy, slice), level).a;" "\n"
+			"}" "\n\n"
+		};
+
+		/* The same for a triplanar layer: the three frames of emReadPlanes(), a plane which weighs nothing not read. */
+		constexpr std::string_view ReliefPlaneFunctions{
+			"/* The height of a triplanar layer at a vertex. p: its position in the world; reach: the distance to the" "\n"
+			" * next vertex, in metres. */" "\n"
+			"float emHeightOnPlanes (vec3 p, float reach, vec3 side, vec3 planes, float slice, vec4 word)" "\n"
+			"{" "\n"
+			"\t" "float height = 0.0;" "\n\n"
+			"\t" "if ( planes.x > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.x * emHeightAt(vec2(-side.x * p.z, -p.y), reach, slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.y > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.y * emHeightAt(vec2(side.y * p.x, p.z), reach, slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.z > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.z * emHeightAt(vec2(side.z * p.x, -p.y), reach, slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return height;" "\n"
 			"}" "\n\n"
 		};
 
@@ -503,6 +560,8 @@ namespace EmEn::Graphics::Material
 			std::string mask;
 			/* The word of the block which holds the layer's porosity; empty for a stack without a wetness. */
 			std::string porosity;
+			/* The word of the block which holds the layer's relief; empty until the relief is written. */
+			std::string relief;
 			size_t index{0};
 			/* The layer has a far scale. */
 			bool twoScales{false};
@@ -538,7 +597,7 @@ namespace EmEn::Graphics::Material
 
 			if ( text.triplanar )
 			{
-				return std::string{"emReadPlanes("} + map + ", i.worldPosition, emPX, emPY, emSide, emPlanes, " + slice + ")";
+				return std::string{"emReadPlanes("} + map + ", emPlanePoint, emPX, emPY, emSide, emPlanes, " + slice + ")";
 			}
 
 			return std::string{"emRead("} + map + ", i.uv, emDX, emDY, " + slice + ")";
@@ -551,7 +610,7 @@ namespace EmEn::Graphics::Material
 		{
 			if ( text.triplanar )
 			{
-				return "emReadPlanesNormal(emLayeredNormal, i.worldPosition, emPX, emPY, emSide, emPlanes, " + std::to_string(text.index) + ".0, " + word + ", " + farShare + ", i.worldNormal, i.tangentFrame)";
+				return "emReadPlanesNormal(emLayeredNormal, emPlanePoint, emPX, emPY, emSide, emPlanes, " + std::to_string(text.index) + ".0, " + word + ", " + farShare + ", i.worldNormal, i.tangentFrame)";
 			}
 
 			return "(" + sliceGLSL(text, "emLayeredNormal", word, farShare) + ".rg * 2.0 - 1.0) * " + word + ".z";
@@ -604,6 +663,59 @@ namespace EmEn::Graphics::Material
 				"\t" "}" "\n";
 		}
 
+		/** @brief Returns the expression of the height of a layer at a vertex, in emLayeredRelief(). */
+		[[nodiscard]]
+		std::string
+		vertexHeightGLSL (const LayerText & text) noexcept
+		{
+			const auto slice = std::to_string(text.index) + ".0, " + text.word + ")";
+
+			if ( text.triplanar )
+			{
+				return "emHeightOnPlanes(i.worldPosition, i.spacing, emSide, emPlanes, " + slice;
+			}
+
+			return "emHeightAt(i.uv, i.uvStep, " + slice;
+		}
+
+		/** @brief Returns the expression of the depth of a layer in metres, in emLayeredRelief(). */
+		[[nodiscard]]
+		std::string
+		layerDepthGLSL (const LayerText & text) noexcept
+		{
+			return "(" + text.relief + ".x * i.metresPerUV + " + text.relief + ".y)";
+		}
+
+		/** @brief Returns the GLSL which reads the relief of the ground, layer 0, in emLayeredRelief(). */
+		[[nodiscard]]
+		std::string
+		groundReliefGLSL (const LayerText & text) noexcept
+		{
+			return
+				"\t" "/* Layer 0, the ground. */" "\n"
+				"\t" "float emHeight = " + vertexHeightGLSL(text) + ";" "\n"
+				"\t" "float emRelief = (1.0 - emHeight) * " + layerDepthGLSL(text) + ";" "\n";
+		}
+
+		/** @brief Returns the GLSL which lays the relief of one layer over what lies under it: the shares of coverGLSL(). */
+		[[nodiscard]]
+		std::string
+		coverReliefGLSL (const LayerText & text) noexcept
+		{
+			return
+				"\n"
+				"\t" "/* Layer " + std::to_string(text.index) + ( text.painted ? ", painted: over the whole stack. */" : ". */" ) + "\n"
+				"\t" "{" "\n"
+				"\t\t" "const float emMask = " + text.mask + ";" "\n\n"
+				"\t\t" "if ( emMask > 0.0 )" "\n"
+				"\t\t" "{" "\n"
+				"\t\t\t" "const float emLayerHeight = " + vertexHeightGLSL(text) + ";" "\n"
+				"\t\t\t" "const float emShare = emCover(emMask, emLayerHeight, emHeight, emDepth);" "\n\n"
+				"\t\t\t" "emRelief = mix(emRelief, (1.0 - emLayerHeight) * " + layerDepthGLSL(text) + ", emShare);" "\n"
+				"\t\t\t" "emHeight = mix(emHeight, emLayerHeight, emShare);" "\n"
+				"\t\t" "}" "\n"
+				"\t" "}" "\n";
+		}
 	}
 
 	/** @brief What the reading of one layer's material carries from one component to the next. */
@@ -1112,6 +1224,29 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
+		if ( node.isMember(JKReliefDepth) )
+		{
+			const auto depth = FastJSON::getValue< float >(node, JKReliefDepth);
+
+			static_assert(LargestReliefDepth == 10.0F, "The refusal below names this bound.");
+
+			if ( !depth.has_value() || !std::isfinite(*depth) || *depth < 0.0F || *depth > LargestReliefDepth )
+			{
+				return refuse("its 'ReliefDepth' is a number of metres from 0 to 10");
+			}
+
+			if ( layer.height.image == nullptr )
+			{
+				/* A height which is the same everywhere would sink the whole layer, not carve it. */
+				TraceWarning{ClassId} << "Layer " << index << " of the layered material '" << this->name() << "' gives a 'ReliefDepth', and its material has no height map: the layer has no relief.";
+			}
+			else
+			{
+				layer.reliefScale = 0.0F;
+				layer.reliefMetres = *depth;
+			}
+		}
+
 		if ( index == 0 )
 		{
 			/* What the physics and the sounds read: the ground's (one contact material per surface). */
@@ -1320,7 +1455,7 @@ namespace EmEn::Graphics::Material
 		layer.metalness.constant = toByte(SurfaceDefinition::DefaultMetalness);
 		layer.height.constant = NeutralHeight;
 
-		/* The height only says which layer wins at a border: its scale is the relief's, which a layer does not draw. */
+		/* The height says which layer wins at a border, and moves the vertices of a mesh-shading surface. */
 		if ( !intake.takeChannel(*this, definition, ComponentType::AmbientOcclusion, layer.occlusion) ||
 			!intake.takeChannel(*this, definition, ComponentType::Roughness, layer.roughness) ||
 			!intake.takeChannel(*this, definition, ComponentType::Metalness, layer.metalness) ||
@@ -1333,7 +1468,12 @@ namespace EmEn::Graphics::Material
 
 		if ( layer.height.image != nullptr )
 		{
-			layer.height.channel = definition.component(ComponentType::Displacement).texture.sourceChannel;
+			const auto & height = definition.component(ComponentType::Displacement);
+
+			layer.height.channel = height.texture.sourceChannel;
+			/* The depth of the relief, as the standard material of the layer would dig it: per unit of the coordinates
+			 * of the surface. A scale the file got wrong digs nothing rather than something absurd. */
+			layer.reliefScale = std::isfinite(height.factor) && height.factor > 0.0F ? height.factor : 0.0F;
 		}
 
 		if ( intake.textureScale.has_value() && !layer.triplanar )
@@ -1366,7 +1506,7 @@ namespace EmEn::Graphics::Material
 	LayeredResource::finalize () noexcept
 	{
 		BlockWords words{"emLayered"};
-		words.values().reserve(4 * (3 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms))) + 2 + m_layers.size() + (2 * LayerRules::MaxTerms)));
+		words.values().reserve(4 * (3 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms))) + 2 + m_layers.size() + (2 * LayerRules::MaxTerms) + (2 * m_layers.size()) + 1));
 
 		const bool wet = m_rules.hasWetness();
 		/* What the wetness reads of the waves of the sea: how high they are where the pixel is, where their surface is. */
@@ -1379,6 +1519,20 @@ namespace EmEn::Graphics::Material
 		const bool triplanar = std::ranges::any_of(m_layers, [] (const Layer & layer) {
 			return layer.triplanar;
 		});
+
+		/* The deepest relief of a layer: with one, the stack displaces a mesh-shading surface. */
+		m_reliefScale = 0.0F;
+		m_reliefMetres = 0.0F;
+
+		for ( const auto & layer : m_layers )
+		{
+			m_reliefScale = std::max(m_reliefScale, layer.reliefScale);
+			m_reliefMetres = std::max(m_reliefMetres, layer.reliefMetres);
+		}
+
+		const bool hasRelief = m_reliefScale > 0.0F || m_reliefMetres > 0.0F;
+		/* A triplanar layer on a surface the relief moved: read at the place before it, where its height was read. */
+		const bool planesBeforeRelief = triplanar && hasRelief;
 
 		static_cast< void >(words.push({m_rules.blendDepth(), static_cast< float >(m_layers.size()), m_farTileSize, m_farTileSize * 2.0F}));
 
@@ -1454,6 +1608,9 @@ namespace EmEn::Graphics::Material
 				"\t" "}" "\n\n";
 		}
 
+		/* The noises take one word each, in their order: the relief of the layers names the same ones. */
+		const auto firstFieldWord = words.count();
+
 		code += m_rules.fieldsGLSL(words);
 
 		if ( wet )
@@ -1482,14 +1639,20 @@ namespace EmEn::Graphics::Material
 
 		const auto variation = m_variationField != LayerRules::NoField ? words.push({m_variationAmplitude, 0.0F, 0.0F, 0.0F}) : std::string{};
 
+		/* The word which holds the offset of the planes of the triplanar layers. */
+		std::string planeOffset;
+
 		if ( triplanar )
 		{
 			const auto offset = words.push({TriplanarPlaneOffset, 0.0F, 0.0F, 0.0F});
 
+			planeOffset = offset;
+
 			code +=
 				"\t" "/* The triplanar layers: the position and its derivatives, the side of each plane the surface faces, their weights. */" "\n"
-				"\t" "const vec3 emPX = dFdx(i.worldPosition);" "\n"
-				"\t" "const vec3 emPY = dFdy(i.worldPosition);" "\n"
+				"\t" "const vec3 emPlanePoint = " + std::string{planesBeforeRelief ? "i.worldPosition + i.reliefOffset" : "i.worldPosition"} + ";" "\n"
+				"\t" "const vec3 emPX = dFdx(emPlanePoint);" "\n"
+				"\t" "const vec3 emPY = dFdy(emPlanePoint);" "\n"
 				"\t" "const vec3 emSide = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(i.worldNormal, vec3(0.0)));" "\n"
 				"\t" "const vec3 emPlanes = emPlaneWeights(i.worldNormal, " + offset + ".x);" "\n";
 
@@ -1509,6 +1672,9 @@ namespace EmEn::Graphics::Material
 
 		/* The layers a mask paints, laid once the rules have laid theirs. */
 		std::vector< LayerText > paintedTexts;
+		/* Every layer in the order it is laid, the ground first: what the relief of the stack is written from. */
+		std::vector< LayerText > laidTexts;
+		laidTexts.reserve(2 * m_layers.size());
 
 		for ( size_t index = 0; index < m_layers.size(); ++index )
 		{
@@ -1528,12 +1694,16 @@ namespace EmEn::Graphics::Material
 			if ( index == 0 )
 			{
 				code += groundGLSL(text);
+
+				laidTexts.emplace_back(text);
 			}
 			else if ( m_rules.liesByRule(index) )
 			{
 				text.mask = m_rules.maskGLSL(index, words);
 
 				code += coverGLSL(text);
+
+				laidTexts.emplace_back(text);
 			}
 
 			if ( auto painted = m_rules.paintedGLSL(index); !painted.empty() )
@@ -1593,9 +1763,71 @@ namespace EmEn::Graphics::Material
 
 		code += "}" "\n";
 
+		/* The relief of the stack on a mesh-shading surface: the depth of each layer, mixed by the shares surface() mixes
+		 * their pictures by. The same masks, read from the same words, in the same order; the heights are read at the
+		 * vertex. A layer without a height map digs nothing (its word is 0), and is still laid: its height, the neutral
+		 * one, moves the border like in the picture. */
+		m_reliefGLSL.clear();
+		m_reliefBoundWord.clear();
+
+		if ( hasRelief )
+		{
+			laidTexts.insert(laidTexts.end(), paintedTexts.cbegin(), paintedTexts.cend());
+
+			std::string relief{LayerRules::blendFunctionsGLSL()};
+			relief += ReliefFunctions;
+
+			if ( triplanar )
+			{
+				relief += PlaneWeightsFunctions;
+				relief += ReliefPlaneFunctions;
+			}
+
+			relief += m_rules.noiseFunctionsGLSL();
+			relief +=
+				"/* How deep the relief of the stack digs under the surface at a vertex, in metres. */" "\n"
+				"float emLayeredRelief (in EmReliefInput i)" "\n"
+				"{" "\n";
+			relief += m_rules.measuresGLSL();
+			relief += "\t" "const float emDepth = emLayered[0].x;" "\n";
+			relief += m_rules.vertexFieldsGLSL(words, firstFieldWord);
+
+			if ( triplanar )
+			{
+				relief +=
+					"\t" "const vec3 emSide = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(i.worldNormal, vec3(0.0)));" "\n"
+					"\t" "const vec3 emPlanes = emPlaneWeights(i.worldNormal, " + planeOffset + ".x);" "\n";
+			}
+
+			relief += '\n';
+
+			for ( auto & text : laidTexts )
+			{
+				const auto & layer = m_layers[text.index];
+
+				text.relief = words.push({layer.reliefScale, layer.reliefMetres, 0.0F, 0.0F});
+
+				relief += &text == laidTexts.data() ? groundReliefGLSL(text) : coverReliefGLSL(text);
+			}
+
+			relief +=
+				"\n"
+				"\t" "return emRelief;" "\n"
+				"}" "\n";
+
+			m_reliefBoundWord = words.push({m_reliefScale, m_reliefMetres, 0.0F, 0.0F});
+			m_reliefGLSL = std::move(relief);
+		}
+
 		m_surfaceGLSL = std::move(code);
 		m_wordCount = static_cast< uint32_t >(words.values().size() / 4);
 		m_codegenIdentity = std::hash< std::string >{}(m_surfaceGLSL);
+
+		if ( !m_reliefGLSL.empty() )
+		{
+			/* The mesh stage is part of the program too (boost-style hash_combine). */
+			m_codegenIdentity ^= std::hash< std::string >{}(m_reliefGLSL) + 0x9E3779B9U + (m_codegenIdentity << 6U) + (m_codegenIdentity >> 2U);
+		}
 		m_requirements = BaseRequirements;
 
 		if ( twoScales )
@@ -1611,6 +1843,11 @@ namespace EmEn::Graphics::Material
 		if ( triplanar )
 		{
 			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::TangentFrame);
+		}
+
+		if ( planesBeforeRelief )
+		{
+			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::ReliefOffset);
 		}
 
 		/* The wetness reads the sea whatever its rule: what lies under it is not smoothed. */
@@ -1916,9 +2153,11 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	LayeredResource::declareDescriptorSetLayout (DescriptorSetLayout & layout, VkShaderStageFlags /*meshStages*/) const noexcept
+	LayeredResource::declareDescriptorSetLayout (DescriptorSetLayout & layout, VkShaderStageFlags meshStages) const noexcept
 	{
-		if ( !layout.declareUniformBuffer(BlockBinding, VK_SHADER_STAGE_FRAGMENT_BIT) )
+		/* The block and the data array (the heights) are read by the stages of a mesh-shading surface too: the relief
+		 * of the layers (generateSurfaceDisplacementCode(), generateSurfaceReliefBoundsCode()). */
+		if ( !layout.declareUniformBuffer(BlockBinding, VK_SHADER_STAGE_FRAGMENT_BIT | meshStages) )
 		{
 			return false;
 		}
@@ -1926,7 +2165,7 @@ namespace EmEn::Graphics::Material
 		return
 			layout.declareCombinedImageSampler(AlbedoBinding, VK_SHADER_STAGE_FRAGMENT_BIT) &&
 			layout.declareCombinedImageSampler(NormalBinding, VK_SHADER_STAGE_FRAGMENT_BIT) &&
-			layout.declareCombinedImageSampler(DataBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
+			layout.declareCombinedImageSampler(DataBinding, VK_SHADER_STAGE_FRAGMENT_BIT | meshStages);
 	}
 
 	bool
@@ -2002,10 +2241,7 @@ namespace EmEn::Graphics::Material
 		const auto set = "layout(set = " + std::to_string(materialSet) + ", binding = ";
 
 		std::string code =
-			set + std::to_string(BlockBinding) + ", std140) uniform EmLayeredValues" "\n"
-			"{" "\n"
-			"\t" "vec4 emLayered[" + std::to_string(m_wordCount) + "];" "\n"
-			"};" "\n" +
+			this->blockGLSL(materialSet) +
 			set + std::to_string(AlbedoBinding) + ") uniform sampler2DArray emLayeredAlbedo;" "\n" +
 			set + std::to_string(NormalBinding) + ") uniform sampler2DArray emLayeredNormal;" "\n" +
 			set + std::to_string(DataBinding) + ") uniform sampler2DArray emLayeredData;" "\n";
@@ -2014,6 +2250,87 @@ namespace EmEn::Graphics::Material
 		code += m_surfaceGLSL;
 
 		return code;
+	}
+
+	std::string
+	LayeredResource::blockGLSL (uint32_t materialSet) const noexcept
+	{
+		return
+			"layout(set = " + std::to_string(materialSet) + ", binding = " + std::to_string(BlockBinding) + ", std140) uniform EmLayeredValues" "\n"
+			"{" "\n"
+			"\t" "vec4 emLayered[" + std::to_string(m_wordCount) + "];" "\n"
+			"};" "\n";
+	}
+
+	bool
+	LayeredResource::generateSurfaceDisplacementCode (const Generator::Abstract & generator, AbstractVertexStage & stage, const SurfaceDisplacementVariables & variables, std::string & code) const noexcept
+	{
+		/* No layer has a height map: the stack has no relief, the surface draws its base. */
+		if ( m_reliefGLSL.empty() )
+		{
+			return false;
+		}
+
+		/* Where a layer lies is told by the world: a caller which does not give it cannot lay the relief. */
+		if ( variables.worldPosition.empty() || variables.worldNormal.empty() || variables.spacing.empty() || ( m_rules.isPainted() && variables.masks.empty() ) )
+		{
+			TraceError{ClassId} << "The relief of the layered material '" << this->name() << "' is not given the place of the vertex in the world: the surface is drawn without it !";
+
+			return false;
+		}
+
+		const auto materialSet = generator.shaderProgram()->setIndex(SetType::PerModelLayer);
+		std::string sea{"vec2(0.0)"};
+
+		if ( m_rules.layersReadWater() )
+		{
+			if ( !generator.declareViewUniformBlock(stage) )
+			{
+				TraceError{ClassId} << "The relief of the layered material '" << this->name() << "' reads the sea of the scene, and the block of the view is refused: the surface is drawn without it !";
+
+				return false;
+			}
+
+			sea = ViewUB(UniformBlock::Component::SeaLevel, false) + ".xy";
+		}
+
+		stage.setSuppliedCode(
+			this->blockGLSL(materialSet) +
+			"layout(set = " + std::to_string(materialSet) + ", binding = " + std::to_string(DataBinding) + ") uniform sampler2DArray emLayeredData;" "\n\n" +
+			m_reliefGLSL
+		);
+
+		/* Nothing is read where the surface draws no relief as geometry. */
+		const auto share = variables.depth + "Share";
+
+		code =
+			"const float " + share + " = " + variables.geometryShare + ";" "\n\t"
+			"const float " + variables.depth + " = " + share + " > 0.0 ? emLayeredRelief(EmReliefInput(" +
+				variables.uv + ", " + variables.worldPosition + ", " + variables.worldNormal + ", " +
+				( m_rules.isPainted() ? variables.masks : std::string{"vec4(0.0)"} ) + ", " + sea + ", " +
+				variables.uvStep + ", " + variables.spacing + ", " + variables.metresPerUV + ")) * " + share + " : 0.0;";
+
+		return true;
+	}
+
+	bool
+	LayeredResource::generateSurfaceReliefBoundsCode (const Generator::Abstract & generator, AbstractShader & stage, const std::string & metresPerUV, SurfaceReliefBounds & bounds) const noexcept
+	{
+		if ( m_reliefBoundWord.empty() )
+		{
+			return false;
+		}
+
+		/* The mesh stage holds the block since generateSurfaceDisplacementCode(), with the relief itself. */
+		if ( stage.type() != ShaderType::MeshShader )
+		{
+			stage.setSuppliedCode(this->blockGLSL(generator.shaderProgram()->setIndex(SetType::PerModelLayer)));
+		}
+
+		bounds.depth = "max(" + m_reliefBoundWord + ".x * " + metresPerUV + ", " + m_reliefBoundWord + ".y)";
+		bounds.handover.clear();
+
+		return true;
 	}
 
 	bool

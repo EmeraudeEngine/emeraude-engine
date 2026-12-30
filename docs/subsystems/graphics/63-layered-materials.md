@@ -16,7 +16,8 @@
 > `docs/rundb/2026-12-29-apple-m6-layered-material-triplanar-validation.md`, on Windows
 > `docs/rundb/2026-12-29-multi-layered-material-triplanar-validation-on-windows.md`; the wetness:
 > `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-wetness.md`; what the rays see:
-> `docs/rundb/2026-12-30-rtx-3070-ti-layered-material-seen-by-the-rays.md`.
+> `docs/rundb/2026-12-30-rtx-3070-ti-layered-material-seen-by-the-rays.md`; the relief as geometry:
+> `docs/rundb/2026-12-30-rtx-3070-ti-layered-relief-as-geometry.md`.
 
 ## What it is
 
@@ -92,6 +93,7 @@ the same question in C++ for a point (§ The rules asked in C++).
 | `Wetness` | where the surface is wet, whatever the layers gave there: darker, and smoother out of the water (§ The wetness) | an object which holds a `Rule`, an array of 1 to 8 terms | none: nothing is wet, and the program is the one of before |
 | `Waves` (a `HeightAboveWater` term of the `Wetness`) | how many root-mean-square heights of the waves, where the pixel is, the water reaches above its level: the term measures the height above that reach (§ The wetness which follows the waves) | 0 to 16; refused in a layer's rule and in a term of another type | 0: above the level at rest |
 | `Sheet` (in `Wetness`) | the sheet of water a wave leaves just above itself: smooth, and flat over the relief | an object: `Depth` (metres above the surface of the sea over which it fades, above 0, 4 at most; mandatory), `Roughness` (0 to 1) | none; `Roughness` 0.08 |
+| `ReliefDepth` (layer) | how deep the layer digs a mesh-shading surface, in metres: it replaces what the layer's material gives (§ The relief as geometry) | 0 to 10 (`LargestReliefDepth`); 0 = the layer digs nothing | the `Scale` of the height map of the layer's material × the metres of one unit of the surface's coordinates |
 | `Porosity` (layer) | how much water the layer takes, which is how much a wetness darkens it | 0 to 1 | derived from the layer's roughness and metalness, per pixel |
 | `FarTileSize` | the size of a tile, as a share of the height of the view, under which the far scale is drawn alone; the two are mixed up to twice that size | 0.005 to 1 | 0.08 |
 
@@ -136,7 +138,9 @@ So every layer is uniform for the shader: three fetches, whatever its material h
 NOT take is traced once per layer at the load ("does not take from its material: …"): emission, opacity, reflection,
 refraction, clear coat, subsurface, sheen, anisotropy, transmission, iridescence, a texture which is not a 2D
 texture (a cubemap, an animated one), a second scale of the coordinates (the first textured component gives the
-layer's; a slice has one), and for a triplanar layer any scale of the coordinates (its tile is given in metres). The parallax relief of the material is not drawn; its height only decides the borders.
+layer's; a slice has one), and for a triplanar layer any scale of the coordinates (its tile is given in metres). The height of the material decides the borders and, on a mesh-shading surface, digs the geometry by the `Scale` of
+its height map (§ The relief as geometry, 2026-12-30); the parallax of the material is not drawn (the next lot of
+the item `multi-layer-splat-material`).
 
 ## The three array textures
 
@@ -158,7 +162,8 @@ layer's; a slice has one), and for a triplanar layer any scale of the coordinate
 
 ## The block and the generated program
 
-The material set holds the block at binding 0 and the three samplers at 1 to 3 (fragment stage). The block is an
+The material set holds the block at binding 0 and the three samplers at 1 to 3 (fragment stage; the block and
+the data array are also declared for the task and mesh stages, which read the heights of the layers). The block is an
 array of `vec4` (`emLayered[]`, std140), written once at the load:
 
 | Word | Content |
@@ -173,8 +178,12 @@ array of `vec4` (`emLayered[]`, std140), written once at the load:
 
 Then, with a `Wetness`, one word `(Porosity, 0, 0, 0)` follows the first word of each layer (−1, `DerivedPorosity`, for a layer which does not give it).
 
+Then, with a relief (a layer with a height map; § The relief as geometry), at the END of the block: one word
+`(Scale of the height map, ReliefDepth, 0, 0)` each time a layer is laid (one of the two is 0; a layer laid by its
+rule and painted by a mask has two), then the word which bounds them, `(deepest Scale, deepest ReliefDepth, 0, 0)`.
+
 At most 3 + 8 + 16 × (1 + 2 × 8) = 283 words without a wetness, 283 + 2 + 16 + 3 × 8 = 325 with one (a term
-which follows the waves takes a third word), 5200 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
+which follows the waves takes a third word), 2 × 16 + 1 = 33 more with a relief: 358 words, 5728 bytes (the limit of a shared buffer region is about 21 KiB, doc 05). The
 values live in the block, the STRUCTURE (how many layers, which terms) in the generated text: a number will change
 live without a compilation. `codegenIdentity()` is the hash of the generated text, which holds no name (a name of
 the store never enters a shader source); `getSharedUniformBufferIdentifier()` holds the word count.
@@ -198,7 +207,8 @@ The needs declared to `SurfaceProgram` are `UV`, `TangentSpace`, `WorldPosition`
 must give texture coordinates and a tangent space (a heightfield does). A material with a `FarRepeat` (or a
 `FarTileMetres`) also asks for `ViewSize`, one with a painted layer for `SurfaceMasks`, one with a triplanar layer
 for `TangentFrame`, one with a `Wetness` or with a term `HeightAboveWater` for `SeaLevel` (`i.sea`, doc 46), one
-whose wetness has a `Sheet` or a term with `Waves` for `SeaWaves` (the four `emSea…` functions, doc 46).
+whose wetness has a `Sheet` or a term with `Waves` for `SeaWaves` (the four `emSea…` functions, doc 46), one
+with a relief and a triplanar layer for `ReliefOffset` (`i.reliefOffset`, § The relief as geometry).
 
 ### The noise (owner, 2026-12-29: "Les deux", the moved band and the `Noise` term)
 
@@ -420,6 +430,69 @@ written by hand from them, and nothing derives its height from the sea state. Un
 sampled from a script (`WaterSearch`), not from a Lit shader; its "deformation" and "foam" masks do not wet the
 ground. **Here: one key and one object of the file. Above both**, for a cost bounded to a strip around the shore
 (§ Cost).
+
+### The relief as geometry (owner, 2026-12-30)
+
+Owner decisions: "J'aimerais qu'on rétablisse le MeshShader pour le multi-couche en suivant alors le merge des
+différentes couches de relief dispo", "avec le system de fallback qu'on avait prévu"; then "Mêmes parts que la
+couleur", "Du matériau, clé pour corriger", "Mesh shader d'abord".
+
+On a mesh-shading surface (saphir doc 21: a terrain's detail window, a displaced grid) the stack moves the
+vertices, as a standard material with a height map does. `LayeredResource::generateSurfaceDisplacementCode()` gives
+the mesh stage one function, generated by `finalize()` beside `surface()`: `float emLayeredRelief(EmReliefInput)`,
+how deep the stack digs under the surface at a vertex, in metres.
+
+- **The merge: the shares of the picture.** Each layer digs `(1 − height) × its depth`. These depths are mixed
+  layer after layer by the share `emCover()` gives the layer: the same masks, read from the same words of the
+  block, in the same order as `surface()` (the painted layers last). The height carried to the next layer is mixed
+  too. So a border lies where the picture puts it, and a relief stays inside its layer (§ Proof).
+- **The depth of a layer** is the `Scale` of the height map of its material × the metres of one unit of the
+  surface's coordinates, what `StandardResource` digs with the same file: on a terrain of 8 m a unit, 0.01 is 8 cm
+  and 0.03 is 24 cm. A triplanar layer takes the same metres, not its tile. The key **`ReliefDepth`** replaces it,
+  in metres, from 0 to 10; 0 = the layer digs nothing. A value outside, or which is not a number, refuses the layer
+  (and the material). These bounds, and the next three defaults, are the session's, stated to the owner:
+  - a layer whose material has no height map digs nothing: it keeps the neutral height (0.5) for its border, and a
+    `ReliefDepth` written on it is ignored with a `[Warning]`;
+  - only the NEAR scale of a layer is read: where its far scale shows, the relief is a few pixels deep;
+  - a triplanar layer reads its height through the planes of its picture (`emHeightOnPlanes()`).
+- **What a vertex reads.** A mesh stage has no derivative. The level of the height map follows the distance to
+  the next vertex (`emHeightAt()`: `reach × scale × texture size`), as the relief of a standard material does. The
+  measures of the rules are taken at the vertex, at its place BEFORE the relief: the slope from the normal of the
+  base surface in the world, the altitude, the noises with the vertex spacing as their footprint
+  (`LayerRules::vertexFieldsGLSL()`, only the noises a layer's rule reads), the painted masks through
+  `hfMasksOver(xz, spacing)` (`Saphir::Generator::declareHeightfieldVertexMasks()`; zeros on a flat grid), the sea
+  through the view block when a layer's rule reads `HeightAboveWater` (`LayerRules::layersReadWater()`).
+- **The fallbacks.** No layer has a height map, or every `ReliefDepth` is 0: `reliefDepth()` answers 0, no relief
+  text is generated, and a terrain cancels its detail window (the log line "no detail window, the material has no
+  relief. The CDLOD draws the whole ground."). A device without `VK_EXT_mesh_shader`: no detail window either, the
+  flat surface with the normal maps. A caller which gives no place in the world: a traced `[Error]`, no relief.
+- **`reliefDepth(metresPerCoordinate)`** (the contract of `Material::Interface` now takes the metres of a unit of
+  the coordinates, and answers metres) is the DEEPEST layer: it sizes the band where the relief is geometry and
+  lowers the ray-tracing proxy of a terrain. The task stage bounds a tile by the same value, read from the bound
+  word (`generateSurfaceReliefBoundsCode()`: `max(word.x × metresPerUV, word.y)`); the stack gives no handover
+  distance, a flat grid draws its whole relief as geometry.
+- **Between 4 and 2 pixels of depth** the geometry fades (the depth is multiplied by the geometry share of the
+  surface) and nothing takes what it leaves but the normal maps: a standard material gives that part to its
+  parallax, the stack has none yet (§ Known gaps).
+- **A triplanar layer stays on its relief.** A pixel reads a triplanar layer at `i.worldPosition + i.reliefOffset`,
+  its place before the relief, where the vertex read the height. `i.reliefOffset` is `Requirement::ReliefOffset`
+  of `SurfaceProgram`: the mesh stage hands it as the smooth varying `emSurfaceReliefOffset`
+  (`Material::SurfaceReliefOffsetVarying`) to a material which asks for it
+  (`Interface::pixelsReadSurfaceReliefOffset()`: a stack with a relief and a triplanar layer); zero everywhere
+  else. Read at the moved position, a side of the relief showed the top plane of the projection as vertical
+  streaks (found on the first pictures, 2026-12-30). The rules of the pixel are still measured at the moved
+  position: at most the depth of the relief away, not separable in a picture.
+- **The shadow maps take the same mesh stage.** A material whose relief reads the world
+  (`Interface::surfaceReliefReadsWorld()`) makes `ShadowCasting::prepareUniformSets()` enable the view set (the
+  sea) and the scene-transforms set (the model matrix of the instance) for that program.
+- `codegenIdentity()` combines the hash of the relief text with the one of `surface()`: two stacks which differ by
+  a `ReliefDepth` alone share the program (a value of the block), two which differ by which layers have a relief
+  do not.
+
+⚠️ Two traps of the writing: `step` is a GLSL builtin, never a parameter name (`reach` here); and the block of
+the stack has no instance name, which `Declaration::UniformBlock` requires: it is declared in a stage through the
+supplied code (`LayeredResource::blockGLSL()`), and `generateSurfaceReliefBoundsCode()` supplies it to the task
+stage only (the mesh stage holds it already, with the relief text).
 
 ## The painted masks (the key `Mask`; owner, 2026-12-29)
 
@@ -865,8 +938,65 @@ working tree on `develop@0cd0cfc6`.
     under the noise);
   - the raster's `emBendOnPlane()` now calls the shared `emBendBy()`: the same three statements moved into a
     function, the text of every triplanar program changed; not compared against the binary of before;
-  - not run: macOS (no ray-traced lane), Windows, AMD; a mesh without tangents; the reduced and the minimal
-    profiles of the table of textures with three arrays per material.
+  - **macOS** (Apple M6 through MoltenVK, `dda33f8c`, run
+    `2026-12-30-apple-m6-layered-normal-maps-and-held-axis-validation`): Release and Debug without a warning, the
+    literals of the programs hold (`MaxProgramLiteralBytes`), base suite 3355 / 0 failed in Release and under
+    ASan / UBSan, the gate's one expected finding, `terrain` at 0 `VUID-` with the same rock faces by eye and the
+    same five `getLayeredMaterialLayersAt` answers. No ray-traced lane there: the normal maps at a hit are compiled
+    in C++ and never run;
+  - **Windows** (RTX 3500 Ada and the Intel integrated GPU of the same machine, MSVC 14.44, `dda33f8c`, run
+    `2026-12-30-multi-layered-normal-maps-and-held-axis-validation-on-windows`): Release and Debug without a
+    warning under `/W4 /WX`, base suite 3351 / 0 failed in Release and under ASan, the gate's one expected
+    finding, `reflexion-debug` and `terrain` on the ray-traced lane at 0 `VUID-`, nothing odd in the reflected
+    ground by eye; the relief in a reflection too faint at those views to say which side it is lit from: not a
+    proof there;
+  - not run: AMD; a mesh without tangents; the reduced and the minimal profiles of the table of textures with
+    three arrays per material; the mirror against the raster on another device than the RTX 3070 Ti.
+- **The relief as geometry** (2026-12-30, the working tree on `develop@dda33f8c`; run
+  `2026-12-30-rtx-3070-ti-layered-relief-as-geometry`), 28 launches of the testbed, all but one of `terrain`
+  (`forest=false,start-phase=25,day-duration=100000`), 22 of them window-less under the validation layer, each
+  exit 0, 0 `VUID-`, 0 `UNASSIGNED-`, the journal closed; 0 `[Error]` but in the three refusals. The ground of the
+  demo against copies of it whose `ReliefDepth` differ (a data directory of the test): every layer at 0 ("flat"),
+  the mud at 0.5 m and the others at 0, the rock at 0.6 m alone, the painted gravel at 0.5 m alone. Six poses at
+  1.2 to 2 m over the ground, the exposure pinned; pixels which differ from the flat ground by more than 16 of 255,
+  of 921 600:
+
+  | Pose | The demo's ground | Mud alone | Rock alone | Gravel alone |
+  |---|---|---|---|---|
+  | on the mud | 140 684 | 249 731 | 31 | 21 |
+  | on the mud, at its border with the grass | 168 998 | 242 564 | 19 | 16 |
+  | along the painted gravel bed, grass around | 294 102 | 19 | 17 | 67 246 |
+  | on a rock slope, mud around | 230 428 | 160 137 | 222 750 | 27 |
+  | looking down at the mud | 168 440 | 423 299 | 0 | 0 |
+  | on the grass | 286 225 | 49 | 21 | 21 |
+
+  - **a relief stays inside its layer**: the rock's moves nothing on the mud, the grass or the bed, the mud's
+    nothing on the grass or the bed, and the gravel's only the bed: its 67 246 pixels draw the bed's shape and
+    nothing else (the painted mask read at the vertex, `hfMasksOver()`);
+  - **the depth follows the material and the key**: the terrain logs "a relief of 240 mm as geometry up to 48 m at
+    most" for the demo's ground (the rock, 0.03 × 8 m), 500 mm and 600 mm for the two copies, 80 mm with
+    `ground=mud` and 14 mm for `water-world`'s sand (the standard material through the new bounds contract, the
+    values of before);
+  - **the fallback**: with every `ReliefDepth` at 0 the terrain logs "no detail window, the material has no relief.
+    The CDLOD draws the whole ground." and draws as before the lot;
+  - **the refusals**: a `ReliefDepth` of −0.1, of 10.5 and of `"deep"` each give "[Error] … Layer 0 of the layered
+    material 'Grounds/TerrainLayers' is refused: its 'ReliefDepth' is a number of metres from 0 to 10 !", and the
+    material fails to load;
+  - **the rule of a layer which reads the sea** (the sand's `Altitude` term rewritten as `HeightAboveWater`: the
+    view block declared in the mesh stage, in the shadow programs too): compiles and runs, the six poses the same
+    as the demo's to 16 pixels at most;
+  - **the shadow maps**: the cascaded and the classic (`sun-shadows=classic`) programs take the mesh stage with the
+    new sets and run at 0 `VUID-`. NOT isolated in a picture: the shadow a relief of 8 to 24 cm casts;
+  - **the mud under a rock border** (the rock slope, mud alone at 0.5 m): 160 137 pixels move although the rock
+    digs nothing: the ground's relief shows where the border mixes the two (§ Known gaps);
+  - **the triplanar rock on its relief**: read at the moved position, the sides of the rock's relief showed
+    vertical streaks; read at the place before the relief (`i.reliefOffset`) the picture of the rock follows its
+    bumps (two pictures of the same pose, by eye);
+  - not run: the stack on a flat displaced grid; a device without mesh shader (the code path is the one of a stack
+    without relief); a `ReliefDepth` on a layer without a height map (the warning: no such material in the test);
+    macOS, Windows, AMD; a pixel comparison of `water-world` and of `ground=mud` against the binary of before (both
+    run at 0 `VUID-` with their relief; the text of their mesh stage changed: the bounds asked of the material,
+    `msSpacing` defined once).
 
 ## Cost
 
@@ -1028,6 +1158,29 @@ above; run `2026-12-30-rtx-3070-ti-layered-material-volume-noise`.
   the noise of what lies on a wall, not a default. Not measured on the Apple M6 nor on Windows, where the layered
   ground as a whole costs more milliseconds than here (the paragraph "On the two other devices" above).
 
+### The relief as geometry (2026-12-30)
+
+The demo's ground against the same ground with every `ReliefDepth` at 0 (no detail window: the CDLOD draws it),
+three launches of each alternated, three windows of 8 s per pose, medians; no forest, sun frozen, ray-traced lane,
+WITHOUT the validation layer, 1280 × 720, the machine otherwise at rest (a desktop, a browser; load average 0.6 to
+3.7, no compiler seen). Run `2026-12-30-rtx-3070-ti-layered-relief-as-geometry`.
+
+| Pose | Frames per second, flat → relief | Scene pass | The sun's four cascades |
+|---|---|---|---|
+| The eye 1.6 m over the grass | 155.5 → 126.8 (−18.5 %) | 0.85 → 1.70 ms (+0.85) | 1.82 → 2.35 ms (+0.53) |
+| The eye 1.6 m over the mud | 149.6 → 125.0 (−16.4 %) | 1.04 → 1.74 ms (+0.70) | 1.86 → 2.40 ms (+0.54) |
+| The eye 1.6 m over a rock slope | 132.8 → 114.0 (−14.2 %) | 1.37 → 2.03 ms (+0.66) | 1.82 → 2.37 ms (+0.55) |
+| 200 m up, over 1 km of relief (no relief is geometry) | 132.9 → 130.4 (−1.9 %) | 2.07 → 2.13 ms (+0.06) | 1.63 → 1.77 ms (+0.14) |
+
+- About +1.4 ms a frame at eye height, half in the scene pass and a third in the shadow maps, at 1280 × 720.
+- ⚠️ **This is the cost of the whole detail window, not of the layers alone**: the flat side draws no mesh-shading
+  surface at all. What a standard material pays for the same window (`ground=mud`, 80 mm) was not measured at
+  these poses: the share of the layers in it is not known.
+- Two leads, not measured: the band where the relief is geometry is sized by the DEEPEST layer everywhere (the
+  rock's 240 mm over grass which digs 80 mm: three times the distance); the four cascades draw the relief of the
+  stack, which a cascade's texel may not resolve.
+- Linux only, one screen size.
+
 ## Unreal Engine 5 and Unity
 
 | | Unreal Engine 5 | Unity | Ours (2026-12-29) |
@@ -1038,11 +1191,12 @@ above; run `2026-12-30-rtx-3070-ti-layered-material-volume-noise`.
 | Border | height blend (`LB_HeightBlend`) | HDRP height-based blend | height blend, `BlendDepth` |
 | Projection | triplanar by graph nodes (the world-aligned texture and normal functions, wired by hand per layer) | HDRP LayeredLit: a triplanar mapping per layer; its TerrainLit none | per layer, by a key of the file; a plane which weighs 0 is not read; sizes in metres: equal for the textures (whether theirs skip a plane was not verified), **the rule noise still stretches down a wall**; cost +0.2 to +0.3 ms of scene pass where the rock fills a 1280 × 720 view (§ Cost), theirs not measured |
 | Rays (reflections, global illumination) | hit lighting: the full material; Lumen's default: a surface cache (cards) | the full material (HDRP) | reflections: the full stack (rule, masks, wetness, the slices at the cone's level, the layers' normal maps since 2026-12-30); diffuse rays: the stack with a mean per layer (§ What the rays see): equal for the reflections, lighter than their hit lighting for the diffuse rays (a mean, no texture read) |
+| Relief of the layers as geometry | the Displacement output of the landscape material drives Nanite tessellation ("Using Nanite with Landscapes", Epic's documentation, read 2026-12-30); users report defects where it meets the layer blend (forum threads on 5.3 to 5.8, issue UE-370671: not verified here) | HDRP: tessellation is a mesh shader's (Lit Tessellation, Layered Lit Tessellation); the Terrain master stack page lists none and marks Depth Offset "N/A" (read 2026-12-30: no official sentence says "not supported") | each layer digs by its own depth, mixed by the shares of the picture, in the mesh stage of the terrain's detail window (§ The relief as geometry): equal to UE5 in principle, with a depth per layer in the file; above what Unity's terrain documents. **No parallax of the layers yet between 4 and 1 pixel of depth: below our own standard material there** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
 | Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band and a sheet of water follow the waves drawn at that place (§ The wetness which follows the waves): above both |
 
-What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks, the relief chain) and in `wetness-modifier-of-the-layered-material` (the wet look with the temporal anti-aliasing on).
+What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks, the parallax of the layers) and in `wetness-modifier-of-the-layered-material` (the wet look with the temporal anti-aliasing on).
 
 ## Known gaps
 
@@ -1056,6 +1210,15 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
 - **A layered material on a mesh without tangents keeps a flat relief in a reflection** (the raster builds its
   frame from derivatives where the mesh gives none; a hit has no derivative). Not met in the testbed: its layered
   surfaces carry tangents.
+- **The stack has no parallax**: where the relief of the layers is 4 to 2 pixels deep its geometry fades, and
+  under 2 pixels nothing is left but the normal maps; a standard material hands that part to its parallax
+  (saphir doc 21, the three techniques). The next lot of the item `multi-layer-splat-material`.
+- **The relief of a border is softer than its picture**: a vertex reads the heights at the level of its spacing, a
+  pixel at its own, so where two layers mix the shares of the relief are those of blurred heights. Seen with a
+  ground set to dig 0.5 m under a rock which digs nothing: the ground's relief shows between the stones of the
+  border (§ Proof). Not a defect at the depths of the store's materials.
+- **A relief of the stack on a flat displaced grid was not run** (`water-world`'s sand is a standard material): the
+  code path exists (masks of zeros, the tile's own frame), no demo carries it.
 - **A hit of a terrain is on its ray-tracing proxy**, which the relief depth sinks under the drawn surface: the
   height above the water a hit computes is lower by that much. Not measured against the wetness border.
 - **The diffuse bounce and the probes were proven together, not apart** (§ Proof): the floor under a sphere takes

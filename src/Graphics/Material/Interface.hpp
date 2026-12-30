@@ -84,6 +84,7 @@ namespace EmEn
 		}
 
 		class LightGenerator;
+		class AbstractShader;
 		class AbstractVertexStage;
 		class FragmentShader;
 	}
@@ -205,8 +206,39 @@ namespace EmEn::Graphics::Material
 		std::string metresPerUV;
 		/** @brief A float expression: the share of the relief drawn as geometry at the vertex, 0 to 1. */
 		std::string geometryShare;
+		/** @brief A vec3: the place of the vertex on the surface BEFORE its relief, in the world, in metres. */
+		std::string worldPosition;
+		/** @brief A vec3 of length 1: the normal of the surface before its relief, in the world. */
+		std::string worldNormal;
+		/** @brief A float: the distance to the next vertex, in metres (what a noise or a mask is filtered over). */
+		std::string spacing;
+		/**
+		 * @brief A vec4: what the surface under the material paints at the vertex, from 0 to 1
+		 * (Geometry::HeightfieldMasks); zeros on a surface which gives none. Defined only when the code names it.
+		 */
+		std::string masks;
 		/** @brief The float to define: the depth at the vertex, in metres. */
 		std::string depth;
+	};
+
+	/**
+	 * @brief GLSL name of what the mesh stage of a MESH-SHADING surface hands the pixels of a material which asks for it
+	 * (Interface::pixelsReadSurfaceReliefOffset()): a smooth vec3, from the pixel back to its place on the surface
+	 * BEFORE the relief moved it, in the world, in metres.
+	 */
+	constexpr auto SurfaceReliefOffsetVarying{"emSurfaceReliefOffset"};
+
+	/** @brief What bounds the relief a material gives a MESH-SHADING surface: Interface::generateSurfaceReliefBoundsCode(). */
+	struct SurfaceReliefBounds
+	{
+		/** @brief A float expression: the deepest the relief digs under the surface, in metres. */
+		std::string depth;
+		/**
+		 * @brief A vector expression whose x and y are the distances, in metres, between which a FLAT grid hands its
+		 * relief over from the geometry to the parallax. Empty when the material has no such band: its relief is
+		 * geometry at every distance.
+		 */
+		std::string handover;
 	};
 
 	/**
@@ -731,14 +763,18 @@ namespace EmEn::Graphics::Material
 			}
 
 			/**
-			 * @brief Returns the depth of this material's relief: what its height map digs under the surface, black to white.
-			 * @note A terrain turns it into metres, and into pixels for each view: where it is geometry, parallax or its
-			 * normal map alone (Graphics::ReliefThresholds, Renderable::TerrainResource).
-			 * @return float In units of the texture coordinates; 0 when the material has no relief.
+			 * @brief Returns the depth of this material's relief on a surface: the deepest its height maps dig under it,
+			 * black to white.
+			 * @note A terrain turns it into pixels for each view: where the relief is geometry, parallax or its normal map
+			 * alone (Graphics::ReliefThresholds, Renderable::TerrainResource).
+			 * @param metresPerCoordinate How many metres one unit of the primary texture coordinates covers on that
+			 * surface: a height scale is written in those units (Material::StandardResource), a depth in metres is not
+			 * (the "ReliefDepth" of a layer of Material::LayeredResource).
+			 * @return float In metres; 0 when the material has no relief.
 			 */
 			[[nodiscard]]
 			virtual float
-			reliefDepth () const noexcept
+			reliefDepth ([[maybe_unused]] float metresPerCoordinate) const noexcept
 			{
 				return 0.0F;
 			}
@@ -777,6 +813,53 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			virtual bool
 			generateSurfaceDisplacementCode ([[maybe_unused]] const Saphir::Generator::Abstract & generator, [[maybe_unused]] Saphir::AbstractVertexStage & stage, [[maybe_unused]] const SurfaceDisplacementVariables & variables, [[maybe_unused]] std::string & code) const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Declares in a stage of a MESH-SHADING surface what bounds this material's relief, and gives the
+			 * expressions of those bounds: the task stage sizes the box of a tile and the share of the geometry with them,
+			 * the mesh stage that share.
+			 * @note Called for the task stage, then for the mesh stage, of a material whose
+			 * generateSurfaceDisplacementCode() answered true: the mesh stage already holds what that code declared.
+			 * @param generator The shader generator.
+			 * @param stage The stage which will read the expressions.
+			 * @param metresPerUV A GLSL float expression: metres per unit of the primary texture coordinates.
+			 * @param bounds Receives the expressions.
+			 * @return bool False when the material has no relief, or when a declaration is refused.
+			 */
+			[[nodiscard]]
+			virtual bool
+			generateSurfaceReliefBoundsCode ([[maybe_unused]] const Saphir::Generator::Abstract & generator, [[maybe_unused]] Saphir::AbstractShader & stage, [[maybe_unused]] const std::string & metresPerUV, [[maybe_unused]] SurfaceReliefBounds & bounds) const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Returns whether the relief this material gives a MESH-SHADING surface is laid by the place of the
+			 * surface in the WORLD (its altitude, its slope, a noise over the ground, the sea of the scene), not by its
+			 * texture coordinates alone.
+			 * @note A shadow program then gives its mesh stage what the lit passes already hold: the transforms of the scene
+			 * (the model matrix) and the block of the view (Saphir::Generator::ShadowCasting::prepareUniformSets()).
+			 * @return bool False by default.
+			 */
+			[[nodiscard]]
+			virtual bool
+			surfaceReliefReadsWorld () const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Returns whether the pixels of this material read, on a MESH-SHADING surface, how far its relief moved
+			 * them (SurfaceReliefOffsetVarying): what is read at the position in the world then stays on the relief
+			 * which the mesh stage read at the place before it (a triplanar layer).
+			 * @return bool False by default: the mesh stage hands nothing.
+			 */
+			[[nodiscard]]
+			virtual bool
+			pixelsReadSurfaceReliefOffset () const noexcept
 			{
 				return false;
 			}

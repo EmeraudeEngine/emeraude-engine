@@ -27,8 +27,10 @@
 #include "SurfaceProgram.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <initializer_list>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 /* Local inclusions. */
@@ -38,6 +40,7 @@
 #include "Graphics/Effects/Shared/SeaWavesGLSL.hpp"
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
+#include "Graphics/Material/Interface.hpp"
 #include "Helpers.hpp"
 #include "Saphir/AbstractVertexStage.hpp"
 #include "Saphir/Code.hpp"
@@ -173,7 +176,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			{Requirement::ViewSize, "vec2 viewSize; /* Of the view being drawn, in pixels. */"},
 			{Requirement::SurfaceMasks, "vec4 masks; /* What the surface under the material paints here, from 0 to 1; zeros where it gives none. */"},
 			{Requirement::TangentFrame, "mat3 tangentFrame; /* Columns: the tangent, the bitangent and the normal of the geometry, in the world, of length 1. */"},
-			{Requirement::SeaLevel, "vec2 sea; /* x: the level at rest of the scene's sea, the world Y in metres; y: 1 with a sea, 0 without. */"}
+			{Requirement::SeaLevel, "vec2 sea; /* x: the level at rest of the scene's sea, the world Y in metres; y: 1 with a sea, 0 without. */"},
+			{Requirement::ReliefOffset, "vec3 reliefOffset; /* From the pixel back to its place before the relief of a mesh-shading surface, in the world; zero elsewhere. */"}
 		};
 
 		for ( const auto & [requirement, member] : inputs )
@@ -380,6 +384,17 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			}
 
 			Code{fragmentShader, Location::Top} << "emInput.sea = " << ViewUB(UniformBlock::Component::SeaLevel, false) << ".xy;";
+		}
+
+		if ( description.needs(Requirement::ReliefOffset) )
+		{
+			/* NOTE: Handed by the mesh stage of a mesh-shading surface whose material asks for it
+			 * (Saphir::Generator::generateMeshShadingSurface()); the stage inputs are connected before this call. */
+			const bool handed = std::ranges::any_of(fragmentShader.stageInputs(), [] (const auto & input) {
+				return std::string_view{input.name()} == SurfaceReliefOffsetVarying;
+			});
+
+			Code{fragmentShader, Location::Top} << "emInput.reliefOffset = " << ( handed ? SurfaceReliefOffsetVarying : "vec3(0.0)" ) << ";";
 		}
 
 		if ( description.needs(Requirement::SeaWaves) && !declareSeaWaves(generator, fragmentShader) )

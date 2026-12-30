@@ -78,4 +78,17 @@ namespace EmEn::Saphir::Generator
 	[[nodiscard]]
 	EMEN_API
 	bool declareHeightfieldSurface (AbstractShader & shader, uint32_t setIndex, bool fragmentStage) noexcept;
+
+	/**
+	 * @brief Declares, in a stage without derivatives (the mesh stage of a detail surface), the masks of the surface
+	 * and the function which reads them at a vertex: `vec4 hfMasksOver (vec2 xz, float spacing)`
+	 * (Geometry::HeightfieldSurface::VertexMasksFunctionName), the spacing being the distance to the next vertex, in
+	 * metres. The same read as the fragment stage's, the footprint given instead of derived.
+	 * @pre declareHeightfieldSurface() declared the surface in the same stage.
+	 * @param shader The stage.
+	 * @param setIndex The index of the surface's set (SetType::PerModel).
+	 * @return bool
+	 */
+	[[nodiscard]]
+	bool declareHeightfieldVertexMasks (AbstractShader & shader, uint32_t setIndex) noexcept;
 }

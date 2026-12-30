@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <string>
+#include <string_view>
 
 /* Third-party inclusions. */
 #include "volk.h"
@@ -48,6 +49,41 @@ namespace EmEn::Saphir::Generator
 {
 	using namespace Graphics::Geometry;
 
+	namespace
+	{
+		/* How the masks of a surface are read once the footprint of the reader is known ('xz', 'footprint': a vec2 in
+		 * metres): the level whose MASK texel matches it, never finer than the finest level which holds the place,
+		 * sliding to the next one over the outer tenth. A surface without masks reads nothing. One text for the pixel
+		 * (hfMasksAt) and for the vertex of a detail surface (hfMasksOver): what the relief of a painted layer stands
+		 * on is what its picture is drawn by. */
+		constexpr std::string_view MasksReadText{
+			"\t" "if ( hfSurface.masks.z < 0.5 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "return vec4(0.0);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "const int levelCount = int(hfSurface.grid.z);" "\n"
+			"\t" "const float wanted = log2(max(max(footprint.x, footprint.y) / (hfSurface.grid.x * hfSurface.masks.x), 1.0));" "\n\n"
+			"\t" "float finest = float(levelCount - 1);" "\n\n"
+			"\t" "for ( int level = 0; level < levelCount; ++level )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "const vec4 extent = hfSurface.levels[level];" "\n"
+			"\t\t" "const vec2 offset = abs(xz - extent.xy);" "\n"
+			"\t\t" "const float reach = max(offset.x, offset.y);" "\n\n"
+			"\t\t" "if ( reach < extent.z )" "\n"
+			"\t\t" "{" "\n"
+			"\t\t\t" "finest = float(level) + clamp((reach - (extent.z * 0.9)) / (extent.z * 0.1), 0.0, 1.0);" "\n\n"
+			"\t\t\t" "break;" "\n"
+			"\t\t" "}" "\n"
+			"\t" "}" "\n\n"
+			"\t" "const float level = min(max(wanted, finest), float(levelCount - 1));" "\n"
+			"\t" "const int lower = int(floor(level));" "\n"
+			"\t" "const int upper = min(lower + 1, levelCount - 1);" "\n"
+			"\t" "const vec2 lowerUV = ((xz / (hfSurface.levels[lower].w * hfSurface.masks.x)) + 0.5) / hfSurface.masks.y;" "\n"
+			"\t" "const vec2 upperUV = ((xz / (hfSurface.levels[upper].w * hfSurface.masks.x)) + 0.5) / hfSurface.masks.y;" "\n\n"
+			"\t" "return mix(textureLod(hfMasks, vec3(lowerUV, float(lower)), 0.0), textureLod(hfMasks, vec3(upperUV, float(upper)), 0.0), level - float(lower));" "\n"
+		};
+	}
+
 	std::shared_ptr< Vulkan::DescriptorSetLayout >
 	getHeightfieldSurfaceDescriptorSetLayout (Vulkan::LayoutManager & layoutManager) noexcept
 	{
@@ -66,7 +102,9 @@ namespace EmEn::Saphir::Generator
 			descriptorSetLayout->declareCombinedImageSampler(HeightfieldSurface::HeightsBinding, stages);
 			descriptorSetLayout->declareCombinedImageSampler(HeightfieldSurface::NormalsBinding, stages);
 			descriptorSetLayout->declareUniformBuffer(HeightfieldSurface::UniformsBinding, stages);
-			descriptorSetLayout->declareCombinedImageSampler(HeightfieldSurface::MasksBinding, VK_SHADER_STAGE_FRAGMENT_BIT);
+			/* The masks: the fragment stage, and the mesh stage of a detail surface whose material lays its relief by
+			 * them (declareHeightfieldVertexMasks()). */
+			descriptorSetLayout->declareCombinedImageSampler(HeightfieldSurface::MasksBinding, VK_SHADER_STAGE_FRAGMENT_BIT | layoutManager.device()->meshShadingStages());
 
 			if ( !layoutManager.createDescriptorSetLayout(descriptorSetLayout) )
 			{
@@ -154,34 +192,10 @@ namespace EmEn::Saphir::Generator
 			 * without masks reads nothing. */
 			Declaration::Function masks{HeightfieldSurface::MasksFunctionName, GLSL::FloatVector4};
 			masks.addInParameter(GLSL::FloatVector2, "xz");
-			masks.addInstruction(
+			masks.addInstruction(std::string{
 				"\t" "/* The derivatives are taken before the branch. */" "\n"
 				"\t" "const vec2 footprint = max(abs(dFdx(xz)), abs(dFdy(xz)));" "\n\n"
-				"\t" "if ( hfSurface.masks.z < 0.5 )" "\n"
-				"\t" "{" "\n"
-				"\t\t" "return vec4(0.0);" "\n"
-				"\t" "}" "\n\n"
-				"\t" "const int levelCount = int(hfSurface.grid.z);" "\n"
-				"\t" "const float wanted = log2(max(max(footprint.x, footprint.y) / (hfSurface.grid.x * hfSurface.masks.x), 1.0));" "\n\n"
-				"\t" "float finest = float(levelCount - 1);" "\n\n"
-				"\t" "for ( int level = 0; level < levelCount; ++level )" "\n"
-				"\t" "{" "\n"
-				"\t\t" "const vec4 extent = hfSurface.levels[level];" "\n"
-				"\t\t" "const vec2 offset = abs(xz - extent.xy);" "\n"
-				"\t\t" "const float reach = max(offset.x, offset.y);" "\n\n"
-				"\t\t" "if ( reach < extent.z )" "\n"
-				"\t\t" "{" "\n"
-				"\t\t\t" "finest = float(level) + clamp((reach - (extent.z * 0.9)) / (extent.z * 0.1), 0.0, 1.0);" "\n\n"
-				"\t\t\t" "break;" "\n"
-				"\t\t" "}" "\n"
-				"\t" "}" "\n\n"
-				"\t" "const float level = min(max(wanted, finest), float(levelCount - 1));" "\n"
-				"\t" "const int lower = int(floor(level));" "\n"
-				"\t" "const int upper = min(lower + 1, levelCount - 1);" "\n"
-				"\t" "const vec2 lowerUV = ((xz / (hfSurface.levels[lower].w * hfSurface.masks.x)) + 0.5) / hfSurface.masks.y;" "\n"
-				"\t" "const vec2 upperUV = ((xz / (hfSurface.levels[upper].w * hfSurface.masks.x)) + 0.5) / hfSurface.masks.y;" "\n\n"
-				"\t" "return mix(textureLod(hfMasks, vec3(lowerUV, float(lower)), 0.0), textureLod(hfMasks, vec3(upperUV, float(upper)), 0.0), level - float(lower));" "\n"
-			);
+			}.append(MasksReadText));
 
 			if ( !shader.declare(masks) )
 			{
@@ -224,5 +238,25 @@ namespace EmEn::Saphir::Generator
 		}
 
 		return true;
+	}
+
+	bool
+	declareHeightfieldVertexMasks (AbstractShader & shader, uint32_t setIndex) noexcept
+	{
+		using namespace Keys;
+
+		if ( !shader.declare(Declaration::Sampler{setIndex, HeightfieldSurface::MasksBinding, GLSL::Sampler2DArray, HeightfieldSurface::MasksSamplerName}) )
+		{
+			return false;
+		}
+
+		Declaration::Function masks{HeightfieldSurface::VertexMasksFunctionName, GLSL::FloatVector4};
+		masks.addInParameter(GLSL::FloatVector2, "xz");
+		masks.addInParameter(GLSL::Float, "spacing");
+		masks.addInstruction(std::string{
+			"\t" "const vec2 footprint = vec2(spacing);" "\n\n"
+		}.append(MasksReadText));
+
+		return shader.declare(masks);
 	}
 }
