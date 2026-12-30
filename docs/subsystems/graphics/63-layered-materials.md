@@ -1119,8 +1119,15 @@ working tree on `develop@0cd0cfc6`.
     `"deep"` each refused with an `[Error]` naming the key, the material fails to load and the terrain draws its
     fallback ground, exit 0, 0 `VUID-`. ⚠️ Run with the refusal's first wording ("a whole number from 0 to 64"),
     reworded since ("a count from 0 to 64"): the text of today was not run again;
-  - not run: macOS, Windows, AMD; a layered material outside a terrain (`i.metresPerUV` from the derivatives); a
-    flat displaced grid; the parallax in motion (a still picture only: swimming or crawling was not looked for).
+  - **macOS** (Apple M6, MoltenVK 1.4.2, the peer on 2026-12-30, branch head `0bd7122e`): Release 0 warning;
+    `terrain` under the validation layer with 0, 4 and 16 steps, each exit 0, 0 `VUID-`, 0 `[Error]`, the journal
+    line of the device without mesh shader; 186 184 pixels beyond 16 between 0 and 4 steps on the mud, 341 898 on
+    a rock slope; the relief clear on the rock, moderate on the mud, the same shapes at 4 and 16 steps, no swimming
+    seen over five stills 11 cm apart. ⚠️ **One artefact**: where the grass thins out over the sand at a shore,
+    the parallax smears the grass into curtains, and into stacked slices at 16 steps (item
+    `layered-parallax-curtains-where-a-thin-layer-covers`, § Known gaps);
+  - not run: Windows (asked), AMD; a layered material outside a terrain (`i.metresPerUV` from the derivatives); a
+    flat displaced grid; the parallax in motion (stills only).
 
 ## Cost
 
@@ -1327,7 +1334,19 @@ second either way):
 | 200 m up (no pixel within the reach of the parallax) | 36.4 → 36.4 ms (0) | 9.9 → 9.8 |
 
 5 to 20 % of the scene pass where the relief is drawn, nothing where it is out of reach (the guard on the share
-of the pixel skips the march). NOT measured on the device this fallback is for (Apple silicon).
+of the pixel skips the march).
+
+**On Apple silicon** (Apple M6, MoltenVK 1.4.2, the macOS peer on 2026-12-30, branch head `0bd7122e`; a machine
+nobody used, 12 launches alternated 0 / 4 / 16 steps, 16 s per pose; medians of four launches, their spread at most
+0.03 ms on the mud and 0.10 ms on the rock; NO second regime seen there):
+
+| Pose | Scene pass, 0 → 4 → 16 steps | Frames per second |
+|---|---|---|
+| The eye 1.6 m over the mud | 2.63 → 2.73 → 2.86 ms (+0.10, +0.23) | 78.0 → 77.4 → 76.7 |
+| Up a steep rock slope (triplanar), half the picture ground | 1.07 → 1.72 → 2.22 ms (+0.64, +1.15) | 84.9 → 80.1 → 77.0 |
+
+The sun's shadow maps do not move (2.62 to 2.74 ms), nor the footprint of the process (3 248 to 3 255 MB at the mud
+pose with 0 or 4 steps). At most 5 % of the frame for the whole relief of the ground on that device.
 
 **On the RTX 3070 Ti (mesh shader: the parallax takes the band between 4 and 1 pixel only)**:
 
@@ -1356,8 +1375,7 @@ of the pixel skips the march). NOT measured on the device this fallback is for (
 - The sun's cascades do not move (2.35 to 2.43 ms on every side): a shadow program takes no parallax.
 - **A lead the two regimes open**: 0.4 to 0.7 ms of the scene pass at eye height (a third of it) is at stake in
   whatever separates them, more than everything this lot costs. To be looked for on a machine nobody uses.
-- Linux only, one screen size. To be measured on the two other machines (Windows: RTX 3500 Ada and an Intel GPU;
-  macOS: Apple M6, where the parallax draws the whole relief).
+- One screen size. Windows (RTX 3500 Ada and an Intel GPU): asked, not reported yet.
 
 ## Unreal Engine 5 and Unity
 
@@ -1389,6 +1407,9 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
 - **A layered material on a mesh without tangents keeps a flat relief in a reflection** (the raster builds its
   frame from derivatives where the mesh gives none; a hit has no derivative). Not met in the testbed: its layered
   surfaces carry tangents.
+- **The parallax of the layers draws curtains where a thin layer covers another** (seen on macOS at a grass and
+  sand shore, 2026-12-30; a visible defect on every device without mesh shader): item
+  `layered-parallax-curtains-where-a-thin-layer-covers`, high. Mechanism not established.
 - **The parallax of the layers casts no shadow on itself and writes no depth**: a bump it draws does not shade
   the ground beside it, its outline against another object or the sky stays the flat surface's, and the shadow
   maps of a device without mesh shader see a flat ground. The same holds for the parallax of a standard material.

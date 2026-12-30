@@ -417,8 +417,9 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    the owner's "whole relief chain" of 2026-12-28; doc 63 § The parallax of the layers): one march over the relief
    mixed by the shares of the picture, the masks computed once, triplanar layers included; it takes what the
    geometry hands over between 4 and 1 pixel of depth and draws the whole relief on a device without mesh shader.
-   Linux only (RTX 3070 Ti and the Intel integrated GPU as the device without mesh shader); macOS and Windows not
-   run. What is left: the parallax casts no shadow on itself and writes no depth (below Unreal Engine 5 and Unity
+   Linux (RTX 3070 Ti and the Intel integrated GPU as the device without mesh shader) and macOS (Apple M6: 0
+   `VUID-`, +0.1 to +0.6 ms of scene pass); Windows asked. ⚠️ A defect found there: curtains where a thin layer
+   covers another (item `layered-parallax-curtains-where-a-thin-layer-covers`, high). What is left: the parallax casts no shadow on itself and writes no depth (below Unreal Engine 5 and Unity
    HDRP there: doc 63 § Known gaps), the far scale of a layer in the relief, the stack on a flat displaced grid
    and on a mesh (no demo);
 6. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
