@@ -133,31 +133,37 @@ namespace EmEn::Graphics
 			static constexpr uint32_t DesiredMaxTextures3D = 256;
 			static constexpr uint32_t DesiredMaxTexturesCube = 256;
 			static constexpr uint32_t DesiredMaxTexturesCubeArray = 64;
+			/** @brief The 2D array textures (sampler2DArray): the two arrays a ray reads of every layered material it may
+			 * hit (albedo, data), and the mask clipmap of every surface which gives masks to one. */
+			static constexpr uint32_t DesiredMaxTextures2DArray = 64;
 
 			/** @brief Capacities used when the device budget cannot host the desired ones.
-			 * @note The four secondary arrays take a fixed floor and the 2D array — by far the most
+			 * @note The five secondary arrays take a fixed floor and the 2D array — by far the most
 			 * used — absorbs whatever the budget leaves. On an Apple M6 (MoltenVK, 1212 descriptors)
-			 * this yields 32/924/64/128/32.
+			 * this yields 32/908/64/128/32/16 (1D, 2D, 3D, cube, cube array, 2D array).
 			 * @note The 3D array holds every cloud of a scene (Graphics::MaxCloudVolumes), the two textures
 			 * of the smoke's shadow, and what the scene brings of its own: Scenes::Scene checks it at compile time. */
 			static constexpr uint32_t ReducedMaxTextures1D = 32;
 			static constexpr uint32_t ReducedMaxTextures3D = 64;
 			static constexpr uint32_t ReducedMaxTexturesCube = 128;
 			static constexpr uint32_t ReducedMaxTexturesCubeArray = 32;
+			/** @brief Seven layered materials (two arrays each) and two surfaces' masks. */
+			static constexpr uint32_t ReducedMaxTextures2DArray = 16;
 
 			/** @brief Floor for an allocating array under the default reserved region. */
 			static constexpr uint32_t MinTexturesPerArray = FirstDynamicSlot + MinDynamicSlotsPerArray;
 
 			/** @brief Capacities of the MINIMAL profile, for a virtualised or otherwise tiny device.
-			 * @note Only three arrays allocate dynamic slots (2D, cube, cube array — see
-			 * Scenes::BindlessTextureSet); the 1D and 3D arrays carry no named slot and have no
-			 * allocator, so they keep a token capacity rather than a reserved region. Measured
+			 * @note Only three arrays allocate dynamic slots past a reserved region (2D, cube, cube array — see
+			 * Scenes::BindlessTextureSet); the 1D, 3D and 2D array arrays carry no named slot, so they keep a
+			 * token capacity rather than a reserved region (the last one: one layered material and one surface's masks). Measured
 			 * need on an Apple Paravirtual device (GitHub Actions macOS runner): a 96-descriptor
 			 * budget, of which OtherSetsSamplerHeadroom leaves 64.
 			 * @warning A device that cannot host even this cannot run the engine's bindless design;
 			 * initialization fails loudly rather than rendering garbage. */
 			static constexpr uint32_t MinimalMaxTextures1D = 4;
 			static constexpr uint32_t MinimalMaxTextures3D = 4;
+			static constexpr uint32_t MinimalMaxTextures2DArray = 4;
 			static constexpr uint32_t MinimalTexturesPerDynamicArray = MinimalFirstDynamicSlot + MinDynamicSlotsPerArray;
 			/** @brief The cube array of the minimal profile: every frame's IBL group, then the dynamic floor (its first
 			 * dynamic slot stays past the groups, firstDynamicCubeSlot()). */
@@ -176,6 +182,8 @@ namespace EmEn::Graphics
 			static constexpr uint32_t Texture3DBinding = 2;
 			static constexpr uint32_t TextureCubeBinding = 3;
 			static constexpr uint32_t TextureCubeArrayBinding = 4;
+			/** @brief `sampler2DArray textures2DArray[]`: no reserved slot, the first one is 0. */
+			static constexpr uint32_t Texture2DArrayBinding = 5;
 
 			/**
 			 * @brief Constructs a bindless textures manager service.
@@ -326,6 +334,18 @@ namespace EmEn::Graphics
 			maxTexturesCubeArray () const noexcept
 			{
 				return m_maxTexturesCubeArray;
+			}
+
+			/**
+			 * @brief Returns the effective capacity of the array of 2D array textures.
+			 * @note Valid after service initialization; before that, the desired capacity.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t
+			maxTextures2DArray () const noexcept
+			{
+				return m_maxTextures2DArray;
 			}
 
 			/**
@@ -570,6 +590,7 @@ namespace EmEn::Graphics
 			uint32_t m_maxTextures3D{DesiredMaxTextures3D};
 			uint32_t m_maxTexturesCube{DesiredMaxTexturesCube};
 			uint32_t m_maxTexturesCubeArray{DesiredMaxTexturesCubeArray};
+			uint32_t m_maxTextures2DArray{DesiredMaxTextures2DArray};
 			uint32_t m_firstDynamicSlot{FirstDynamicSlot};
 			std::shared_ptr< Vulkan::Device > m_device;
 			std::shared_ptr< Vulkan::DescriptorSetLayout > m_descriptorSetLayout;

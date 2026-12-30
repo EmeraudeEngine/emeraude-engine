@@ -63,6 +63,7 @@
 namespace EmEn::Graphics
 {
 	class Frustum;
+	class ImageViewTexture;
 }
 
 namespace EmEn::Graphics::Geometry
@@ -376,6 +377,15 @@ namespace EmEn::Graphics::Geometry
 			{
 				return RayTracingProxyFlags;
 			}
+
+			/**
+			 * @copydoc EmEn::Graphics::Geometry::Interface::exportRTSurfaceMasks()
+			 * @note The mask clipmap and the levels of this frame, as the uniforms of the surface hold them
+			 * (HeightfieldSurface::Uniforms: 'masks', 'levels'). Nothing until the clipmap is uploaded, and nothing for
+			 * a terrain without masks.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Vulkan::TextureInterface > exportRTSurfaceMasks (std::vector< float > & words) const noexcept override;
 
 			/**
 			 * @brief Returns the side of one terrain cell, in metres (the finest lattice step).
@@ -713,6 +723,16 @@ namespace EmEn::Graphics::Geometry
 			uint32_t maskTexelCount () const noexcept;
 
 			/**
+			 * @brief Returns what a program reads of one clip level: the centre on X and on Z, the half extent the level
+			 * is valid over, the size of a texel, in metres and in the space of the terrain.
+			 * @note Render thread: the centres move with the camera (updateSurfaceVideoMemory()).
+			 * @param level The level. @pre Below the count of levels.
+			 * @return std::array< float, 4 >
+			 */
+			[[nodiscard]]
+			std::array< float, 4 > clipLevelWord (uint32_t level) const noexcept;
+
+			/**
 			 * @brief Returns the low corner of the window of a mask level, in its own lattice, for a centre of the height
 			 * level: the first mask point at or after the low corner of the heights' window.
 			 * @param center The centre of the height level, in its lattice.
@@ -825,6 +845,9 @@ namespace EmEn::Graphics::Geometry
 			std::shared_ptr< Vulkan::Image > m_maskImage;
 			std::shared_ptr< Vulkan::ImageView > m_maskView;
 			std::shared_ptr< Vulkan::Sampler > m_sampler;
+			/* The mask clipmap as a texture a table of textures takes (the rays read it at a hit); it shares the three
+			 * objects above and owns nothing. */
+			std::shared_ptr< ImageViewTexture > m_maskTexture;
 			std::unique_ptr< Vulkan::UniformBufferObject > m_uniformBuffer;
 			std::shared_ptr< Vulkan::DescriptorPool > m_descriptorPool;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_descriptorSets; ///< One per frame in flight (its uniform section).

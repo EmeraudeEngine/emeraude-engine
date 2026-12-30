@@ -155,7 +155,10 @@ tiles), a later lot of the item.
   the process), kept as long as the terrain (what `masksAt()` reads).
 - **Masks are zero in a shadow-casting program and on every geometry but a heightfield**: nothing painted can move
   a cutout's shadow. No material does that today.
-- **The rays do not read the masks** (a layered ground is a grey dielectric for them anyway: doc 63 § Known gaps).
+- **The rays read the masks since 2026-12-30** (doc 63 § What the rays see): the terrain gives the scene a record of
+  its mask clipmap (`CDLODTerrainResource::exportRTSurfaceMasks()`: the bindless slot of the array, the cell size,
+  the levels and their centres), and a hit reads it with the raster's rule for the level (`rtSurfaceMasks()`, the
+  footprint of the ray in place of the screen derivatives). Seen in a mirror, not counted; Linux only.
 - The mesh-shading surface (saphir doc 21) was not run with masks.
 - **Verified on macOS (Apple M6, MoltenVK)** at `efdda897`
   (`docs/rundb/2026-12-29-apple-m6-heightfield-masks-validation.md`): builds and gate as on Linux, the array

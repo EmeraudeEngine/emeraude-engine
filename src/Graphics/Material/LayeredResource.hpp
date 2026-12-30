@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -364,6 +365,26 @@ namespace EmEn::Graphics::Material
 			bool samplesTexture (const Vulkan::TextureInterface * texture) const noexcept override;
 
 			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::exportRTMaterialData()
+			 * @note The record holds the means of the ground, for a program which reads no table, and says the
+			 * material is a stack (GPURTMaterialData::IsLayered) once its table is written (prepareCreation()).
+			 */
+			void exportRTMaterialData (GPURTMaterialData & outData) const noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::exportRTTable()
+			 * @note The table of LayeredRayTable: the rules, the noises and the wetness of the stack, and per layer
+			 * its scales, the means of its slices and its rule.
+			 */
+			void exportRTTable (std::vector< float > & words) const noexcept override;
+
+			/**
+			 * @copydoc EmEn::Graphics::Material::Interface::collectRTArrayTextures()
+			 * @note The albedo and the data arrays, in that order (LayeredRayTable::SlotsWord).
+			 */
+			void collectRTArrayTextures (std::vector< std::shared_ptr< Vulkan::TextureInterface > > & textures) const noexcept override;
+
+			/**
 			 * @copydoc EmEn::Graphics::Material::Interface::codegenIdentity()
 			 * @note The hash of the generated text: the layout only tells the size of the block.
 			 */
@@ -462,6 +483,29 @@ namespace EmEn::Graphics::Material
 			 * reading of one layer's material carries from one component to the next. */
 			struct SliceSet;
 			struct Intake;
+
+			/** @brief The means of the slices of one layer: what a ray which reads no texture takes for the layer. */
+			struct LayerMeans final
+			{
+				/** @brief The albedo, in linear light. */
+				std::array< float, 3 > albedo{0.5F, 0.5F, 0.5F};
+				/** @brief The occlusion, the roughness, the metalness and the height, as the data slice holds them. */
+				std::array< float, 4 > data{1.0F, 0.5F, 0.0F, LayerRules::NeutralHeight};
+			};
+
+			/**
+			 * @brief Returns the means of the last slices composed.
+			 * @param slices The slices; the albedo is read as sRGB.
+			 * @return LayerMeans
+			 */
+			[[nodiscard]]
+			static LayerMeans meansOf (const SliceSet & slices) noexcept;
+
+			/**
+			 * @brief Writes the table the rays read (LayeredRayTable), once the slices are known.
+			 * @param means The means of every layer, in the order of the layers.
+			 */
+			void writeRayTable (const std::vector< LayerMeans > & means) noexcept EMEN_EXCLUDES(propertiesAccess());
 
 			/** @brief What fills one channel of a data slice: a channel of an image, or a constant. */
 			struct ChannelSource final
@@ -653,6 +697,9 @@ namespace EmEn::Graphics::Material
 			 * share, porosity start, porosity end), and one word after the first of each layer (porosity or
 			 * DerivedPorosity, 0, 0, 0). */
 			std::vector< float > m_values EMEN_GUARDED_BY(propertiesAccess());
+			/* The table of the rays (LayeredRayTable), four floats a word; empty until the slices are composed. Written
+			 * once by the creation, read by the scene on the render thread. */
+			std::vector< float > m_rayTable EMEN_GUARDED_BY(propertiesAccess());
 			/* The text of surface() and of its helpers: generated at the load, constant afterwards. */
 			std::string m_surfaceGLSL;
 			std::shared_ptr< TextureResource::Texture2DArray > m_albedoArray;

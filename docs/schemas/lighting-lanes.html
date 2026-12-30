@@ -22,7 +22,8 @@
 	line numbers. The visual language (tokens, layout, drawer) is the lifecycle map's.
 	Written from the code on 2026-12-01 (engine 1.4.0); measured the same day; the fire in the reflections, then what blended
 	sprites hide, then the shadow of one light, then the smoke taken out of the mirror, on 2026-12-27; the 16-bit depth of the
-	screen-space GI on 2026-12-28 (its 1.8 MiB computed, its cost not measured again here).
+	screen-space GI on 2026-12-28 (its 1.8 MiB computed, its cost not measured again here); what the rays read of a layered
+	material on 2026-12-30 (in the working tree, not committed when written; its cost in the layered material's own document).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/lighting-lanes.md).
 -->
@@ -319,7 +320,7 @@
 			filled by one of two implementations: a screen-space one that reads only the frame's images, a ray-traced one
 			that traces the scene. Which lane runs, what each costs (MEASURED), what the two share, and where a new effect
 			plugs in. Pick a slot, an occupant, a step or a shared part: its details open beside it. Written from the code
-			on 2026-12-01, the fire in the reflections, what blended sprites hide, the shadow of one light and the smoke taken out of the mirror on 2026-12-27, the 16-bit depth of the screen-space GI on 2026-12-28; references are symbols, search them.</p>
+			on 2026-12-01, the fire in the reflections, what blended sprites hide, the shadow of one light and the smoke taken out of the mirror on 2026-12-27, the 16-bit depth of the screen-space GI on 2026-12-28, what the rays read of a layered material on 2026-12-30; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -525,10 +526,10 @@ const SHARED = [
 		cost: "0.27 to 0.77 ms per frame with the screen-space lane selected (up to 0.87 with the traced one): paid in both lanes under `Auto`",
 		code: [["src/Graphics/Renderer.cpp", "Renderer::recordIrradianceProbeUpdate()"], ["src/Graphics/IrradianceProbeVolume.hpp", "IrradianceProbeVolume::recordUpdate()"]] },
 	{ id: "structures", scope: "rt", l: "The acceleration structures",
-		s: "A BLAS per geometry, built when it loads and kept for the session; a TLAS rebuilt every frame. Sets 0 (what the frame traces) and 2 (the bindless textures) of every traced effect. Built whenever the service is usable — whichever lane is selected.",
+		s: "A BLAS per geometry, built when it loads and kept for the session; a TLAS rebuilt every frame. Sets 0 (what the frame traces) and 2 (the bindless textures) of every traced effect. Built whenever the service is usable — whichever lane is selected. Beside the structure, set 0 holds what a hit reads: the records of the meshes, the materials and the lights, and since 2026-12-30 the ray tables of the scene — its sea, the painted masks of its surfaces and the stack of each layered material, so that a hit lays the same layers as the picture (the reflections read their textures, the diffuse rays the mean of each layer).",
 		users: ["RTContactShadowsEffect", "RTGIEffect", "RTREffect", "RTAOEffect"],
 		cost: "TLAS 0.04 to 1.34 ms per frame (1.74 on the city in its first window); up to 856 MiB of structures (the atrium), paid in both lanes under `Auto`",
-		code: [["src/Scenes/SceneMetaData.cpp", "SceneMetaData::recordTLASBuild()"], ["src/Graphics/AbstractRayTracedEffect.hpp", "createTraceLayout()"]] },
+		code: [["src/Scenes/SceneMetaData.cpp", "SceneMetaData::recordTLASBuild()"], ["src/Graphics/AbstractRayTracedEffect.hpp", "createTraceLayout()"], ["src/Scenes/RayTableLayout.hpp", "RayTableLayout"], ["src/Graphics/Effects/Shared/RTLayeredGLSL.hpp", "rtLayeredSurface"]] },
 	{ id: "settings", scope: "both", l: "The settings tree",
 		s: "By concept, then by lane: `<Concept>/Enabled`, the concept-level knobs both lanes read, then `<Concept>/ScreenSpace/…` and `<Concept>/RayTracing/…` for each implementation.",
 		users: ["SSContactShadowsEffect", "SSGIEffect", "SSREffect", "SSAOEffect", "RTContactShadowsEffect", "RTGIEffect", "RTREffect", "RTAOEffect"],

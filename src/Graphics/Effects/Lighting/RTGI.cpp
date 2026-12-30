@@ -40,6 +40,7 @@
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
 #include "Graphics/Effects/Shared/LineLightGLSL.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
+#include "Graphics/Effects/Shared/RTLayeredGLSL.hpp"
 #include "Graphics/Effects/Shared/StarMaskGLSL.hpp"
 #include "Graphics/Effects/Shared/TracedLightGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
@@ -96,7 +97,7 @@ namespace
 	 * Descriptor set 3 (irradiance probe volume — RayTracing::irradianceProbeVolume()):
 	 *   bindings 3-5: parameters UBO + the two atlases, see Effects/Shared/IrradianceProbesGLSL.hpp
 	 */
-	constexpr auto RTGITraceFragmentShader = R"GLSL(
+	constexpr auto RTGITraceFragmentShaderHead = R"GLSL(
 #version 460
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference2 : require
@@ -157,6 +158,19 @@ layout(set = 1, binding = 3, std140) uniform FrameData
  * — hence the luminance guard below rather than a null test). */
 layout(set = 2, binding = 1) uniform sampler2D textures2D[];
 layout(set = 2, binding = 3) uniform samplerCube texturesCube[];
+
+/* A layered material at a hit: the ray tables (set 0, binding 5) and the stack itself. A diffuse bounce takes the
+ * MEANS of the layers: no slice is read. See Effects/Shared/RTLayeredGLSL.hpp. */
+)GLSL" EMEN_RT_LAYERED_GLSL(2);
+
+	/* The rest of the program. ⚠️ Two constants, joined where the module is built: once its pieces are joined, a
+	 * string literal over 65535 bytes is refused by MSVC (C1091) and by clang's -Woverlength-strings; the stack of
+	 * the layered materials took this program past it (docs/caution-points.md). */
+	constexpr auto RTGITraceFragmentShaderBody = R"GLSL(
+
+/* How wide a diffuse ray stands on what it hits, per metre travelled: what the noises and the masks of a layered
+ * material are filtered over. A bounce gathers a wide lobe, and the denoiser shares it between pixels and frames. */
+const float RtDiffuseFootprint = 0.25;
 
 /* Irradiance probe volume (set 3): the radiance cache the multi-bounce feedback reads at every hit. */
 )GLSL" EMEN_IRRADIANCE_PROBES_GLSL(3) R"GLSL(
@@ -654,7 +668,7 @@ void main()
 			uint geomIdx = rayQueryGetIntersectionGeometryIndexEXT(rayQuery, true);
 			MeshAccessor mesh = getMeshAccessor(instanceIndex, geomIdx, primitiveIndex);
 			uint materialIndex = rtHitMaterialIndex(instanceIndex, geomIdx);
-			uint matBase = materialIndex * 7u;
+			uint matBase = materialIndex * RTMaterialStride;
 
 			vec3 albedo = materialSSBO.materials[matBase].rgb;
 			uint flags = floatBitsToUint(materialSSBO.materials[matBase + 4u].w);
@@ -704,6 +718,17 @@ void main()
 			/* A degenerate normal (zero attribute, zero-scale instance) faces the ray: finite, so
 			 * the shadow rays below stay legal (see getHitNormal). */
 			vec3 hitNormal = worldNormalLengthSquared > 1e-12 ? worldNormal * inversesqrt(worldNormalLengthSquared) : -sampleDir;
+
+			/* A stack of layers: the same rules and the same masks as the raster, each layer taken at the mean of its
+			 * slices (the record above only holds the ground's). */
+			if ((flags & IsLayered) != 0u)
+			{
+				vec3 surfacePosition = rayQueryGetIntersectionWorldToObjectEXT(rayQuery, true) * vec4(hitPos, 1.0);
+				float footprint = hitT * RtDiffuseFootprint;
+				RtLayeredSurface layered = rtLayeredSurface(rtMaterialTable(matBase), rtInstanceMasks(instanceIndex), hitPos, surfacePosition.xz, hitNormal, vec2(0.0), 1.0, footprint, footprint, 1.0, false);
+
+				albedo = layered.albedo * (1.0 - clamp(layered.metalness, 0.0, 1.0));
+			}
 
 			/* Compute direct lighting at the hit point. */
 			vec3 lighting = computeDirectLighting(hitPos, hitNormal, lightCount);
@@ -781,6 +806,9 @@ void main()
 	outIndirect = vec4(indirectLight * bounceParams.y, ao);
 }
 )GLSL";
+
+	static_assert(std::char_traits< char >::length(RTGITraceFragmentShaderHead) <= EmEn::Graphics::Effects::MaxProgramLiteralBytes, "One string literal over 65535 bytes: MSVC C1091, clang -Woverlength-strings. Split the program.");
+	static_assert(std::char_traits< char >::length(RTGITraceFragmentShaderBody) <= EmEn::Graphics::Effects::MaxProgramLiteralBytes, "One string literal over 65535 bytes: MSVC C1091, clang -Woverlength-strings. Split the program.");
 
 }
 
@@ -896,7 +924,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		const auto & device = renderer.device();
 
 		const auto vertexModule = this->getFullscreenVertexShader();
-		const auto traceFragment = shaderManager.getShaderModuleFromSourceCode(device, "RTGI_Trace_FS", ShaderType::FragmentShader, RTGITraceFragmentShader);
+		const auto traceFragment = shaderManager.getShaderModuleFromSourceCode(device, "RTGI_Trace_FS", ShaderType::FragmentShader, std::string{RTGITraceFragmentShaderHead} + RTGITraceFragmentShaderBody);
 
 		if ( vertexModule == nullptr || traceFragment == nullptr )
 		{

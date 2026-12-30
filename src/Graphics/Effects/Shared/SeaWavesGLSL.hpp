@@ -51,6 +51,49 @@
 #include <string>
 #include <string_view>
 
+/**
+ * @brief GLSL: the body of `vec3 emSeaCascadeWeights (vec2 position, vec4 shelter, vec4 shares, uint shelterSlot)`,
+ * in two pieces around the name of the bindless array of 2D textures: a generated program names its own
+ * (SeaWavesGLSL::cascadeWeightsBody()), a program written as a literal splices the pieces around the name it gave
+ * the array (Graphics/Effects/Shared/RTLayeredGLSL.hpp). One text for both.
+ */
+#define EMEN_SEA_CASCADE_WEIGHTS_BEFORE_GLSL \
+	"\tconst float open = textureLod("
+#define EMEN_SEA_CASCADE_WEIGHTS_AFTER_GLSL \
+	"[nonuniformEXT(shelterSlot)], (position - shelter.xy) * shelter.zw, 0.0).r;\n" \
+	"\treturn mix(shares.xyz, vec3(1.0), open);\n"
+
+/**
+ * @brief GLSL: the body of `float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades)`, in two
+ * pieces around the name of the bindless array of 2D textures, like the weights above.
+ */
+#define EMEN_SEA_RISE_BEFORE_GLSL \
+	"\tvec2 lattice = position;\n" \
+	"\tfloat rise = 0.0;\n" \
+	"\tfor ( int pass = 0; pass < 2; ++pass )\n" \
+	"\t{\n" \
+	"\t\tvec3 displacement = vec3(0.0);\n" \
+	"\t\tfor ( int cascade = 0; cascade < 3; ++cascade )\n" \
+	"\t\t{\n" \
+	"\t\t\tconst uint slot = floatBitsToUint(surface[cascade]);\n" \
+	"\t\t\tif ( slot != 0xFFFFFFFFu && weights[cascade] > 0.0 )\n" \
+	"\t\t\t{\n" \
+	"\t\t\t\tdisplacement += weights[cascade] * textureLod("
+#define EMEN_SEA_RISE_AFTER_GLSL \
+	"[nonuniformEXT(slot)], lattice / cascades[cascade], 0.0).xyz;\n" \
+	"\t\t\t}\n" \
+	"\t\t}\n" \
+	"\t\tif ( pass == 0 )\n" \
+	"\t\t{\n" \
+	"\t\t\tlattice = position - displacement.xz;\n" \
+	"\t\t}\n" \
+	"\t\telse\n" \
+	"\t\t{\n" \
+	"\t\t\trise = displacement.y;\n" \
+	"\t\t}\n" \
+	"\t}\n" \
+	"\treturn rise;\n"
+
 namespace EmEn::Graphics::SeaWavesGLSL
 {
 	/** @brief The name of `vec3 emSeaCascadeWeights (vec2 position, vec4 shelter, vec4 shares, uint shelterSlot)`. */
@@ -72,9 +115,7 @@ namespace EmEn::Graphics::SeaWavesGLSL
 	std::string
 	cascadeWeightsBody (std::string_view textures) noexcept
 	{
-		return
-			"\tconst float open = textureLod(" + std::string{textures} + "[nonuniformEXT(shelterSlot)], (position - shelter.xy) * shelter.zw, 0.0).r;\n"
-			"\treturn mix(shares.xyz, vec3(1.0), open);\n";
+		return std::string{EMEN_SEA_CASCADE_WEIGHTS_BEFORE_GLSL} + std::string{textures} + EMEN_SEA_CASCADE_WEIGHTS_AFTER_GLSL;
 	}
 
 	/**
@@ -90,29 +131,6 @@ namespace EmEn::Graphics::SeaWavesGLSL
 	std::string
 	riseBody (std::string_view textures) noexcept
 	{
-		return
-			"\tvec2 lattice = position;\n"
-			"\tfloat rise = 0.0;\n"
-			"\tfor ( int pass = 0; pass < 2; ++pass )\n"
-			"\t{\n"
-			"\t\tvec3 displacement = vec3(0.0);\n"
-			"\t\tfor ( int cascade = 0; cascade < 3; ++cascade )\n"
-			"\t\t{\n"
-			"\t\t\tconst uint slot = floatBitsToUint(surface[cascade]);\n"
-			"\t\t\tif ( slot != 0xFFFFFFFFu && weights[cascade] > 0.0 )\n"
-			"\t\t\t{\n"
-			"\t\t\t\tdisplacement += weights[cascade] * textureLod(" + std::string{textures} + "[nonuniformEXT(slot)], lattice / cascades[cascade], 0.0).xyz;\n"
-			"\t\t\t}\n"
-			"\t\t}\n"
-			"\t\tif ( pass == 0 )\n"
-			"\t\t{\n"
-			"\t\t\tlattice = position - displacement.xz;\n"
-			"\t\t}\n"
-			"\t\telse\n"
-			"\t\t{\n"
-			"\t\t\trise = displacement.y;\n"
-			"\t\t}\n"
-			"\t}\n"
-			"\treturn rise;\n";
+		return std::string{EMEN_SEA_RISE_BEFORE_GLSL} + std::string{textures} + EMEN_SEA_RISE_AFTER_GLSL;
 	}
 }

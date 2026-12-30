@@ -42,7 +42,7 @@
 namespace EmEn::Graphics
 {
 	/**
-	 * @brief A 2D texture made of an image, one view of it and a sampler that already exist: what lets a pass sample,
+	 * @brief A texture made of an image, one view of it and a sampler that already exist: what lets a pass sample,
 	 * through a table of textures (the bindless one, a material), a view its owner created for itself.
 	 * @note It creates nothing and destroys nothing: it shares the three objects with their owner, which keeps
 	 * writing the image. The layout a descriptor is written with is the image's current one (Vulkan::TextureInterface).
@@ -55,13 +55,16 @@ namespace EmEn::Graphics
 			/**
 			 * @brief Constructs a texture over existing objects.
 			 * @param image The image.
-			 * @param imageView The view of it a shader samples (a 2D view).
+			 * @param imageView The view of it a shader samples.
 			 * @param sampler The sampler.
+			 * @param type What the view is to a shader: a 2D texture, or a 2D array one (Vulkan::TextureType::Texture2DArray)
+			 * for a view of several layers. Default a 2D texture.
 			 */
-			ImageViewTexture (std::shared_ptr< Vulkan::Image > image, std::shared_ptr< Vulkan::ImageView > imageView, std::shared_ptr< Vulkan::Sampler > sampler) noexcept
+			ImageViewTexture (std::shared_ptr< Vulkan::Image > image, std::shared_ptr< Vulkan::ImageView > imageView, std::shared_ptr< Vulkan::Sampler > sampler, Vulkan::TextureType type = Vulkan::TextureType::Texture2D) noexcept
 				: m_image{std::move(image)},
 				m_imageView{std::move(imageView)},
-				m_sampler{std::move(sampler)}
+				m_sampler{std::move(sampler)},
+				m_type{type}
 			{
 
 			}
@@ -79,7 +82,7 @@ namespace EmEn::Graphics
 			Vulkan::TextureType
 			type () const noexcept override
 			{
-				return Vulkan::TextureType::Texture2D;
+				return m_type;
 			}
 
 			/** @copydoc EmEn::Vulkan::TextureInterface::dimensions() const noexcept */
@@ -135,5 +138,6 @@ namespace EmEn::Graphics
 			std::shared_ptr< Vulkan::Image > m_image;
 			std::shared_ptr< Vulkan::ImageView > m_imageView;
 			std::shared_ptr< Vulkan::Sampler > m_sampler;
+			Vulkan::TextureType m_type{Vulkan::TextureType::Texture2D};
 	};
 }

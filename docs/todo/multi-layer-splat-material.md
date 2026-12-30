@@ -399,7 +399,13 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    `"Volume": true` is read over the three coordinates of the world; proven on a sphere against its C++ twin,
    Linux only; the testbed's terrain stays on the plane (owner, on the pictures and the cost: a heightfield has no
    vertical face, nothing was gained there);
-3. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
+3. the rays: delivered on 2026-12-30 (owner: "Les rayons voient les couches", "Table de tableaux sans liaison",
+   "Tout d'un bloc"; doc 63 § What the rays see, § Proof, § Cost): a hit lays the same stack (rule, painted masks,
+   wetness), the reflections read the slices at the cone's footprint, the diffuse bounce and the probes take the
+   mean of each layer; proven on Linux (the rule in a mirror against the C++ twin, the masks, the wetness, the
+   bounce), frame rate within the noise. What is left: the layers' normal maps at a hit (a reflected ground has
+   the relief of its geometry alone); the hit height of a terrain's proxy against the wetness border; macOS (the
+   sixth entry of the table of textures on MoltenVK) and Windows;
 4. the wetness modifier after the blend (the wet sand at the shore): delivered, the fixed band then the band and
    the sheet which follow the waves (2026-12-29, doc 63 § The wetness, Linux only); what is left is in its own
    item, `wetness-modifier-of-the-layered-material`;

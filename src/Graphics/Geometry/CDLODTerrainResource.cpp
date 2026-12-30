@@ -51,12 +51,14 @@
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/LODView.hpp"
+#include "Graphics/ImageViewTexture.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/Base.hpp"
 #include "PrimaryServices.hpp"
 #include "Saphir/Generator/HeightfieldSurfaceHelper.hpp"
 #include "Saphir/ShaderManager.hpp"
 #include "Saphir/Types.hpp"
+#include "Scenes/RayTableLayout.hpp"
 #include "SettingKeys.hpp"
 #include "Settings.hpp"
 #include "StaticVector.hpp"
@@ -80,6 +82,7 @@
 #include "Vulkan/Queue.hpp"
 #include "Vulkan/Sampler.hpp"
 #include "Vulkan/ShaderModule.hpp"
+#include "Vulkan/TextureInterface.hpp"
 #include "Vulkan/TransferManager.hpp"
 #include "Vulkan/UniformBufferObject.hpp"
 
@@ -1172,6 +1175,9 @@ namespace EmEn::Graphics::Geometry
 			}
 		}
 
+		/* The masks as a texture of a table: what a ray reads at a hit on the terrain (exportRTSurfaceMasks()). */
+		m_maskTexture = std::make_shared< ImageViewTexture >(m_maskImage, m_maskView, m_sampler, Vulkan::TextureType::Texture2DArray);
+
 		/* One uniform section per frame in flight: the level centres change with the camera. */
 		{
 			const auto alignment = std::max< VkDeviceSize >(1, device->physicalDevice()->propertiesVK10().limits.minUniformBufferOffsetAlignment);
@@ -1698,6 +1704,51 @@ namespace EmEn::Graphics::Geometry
 		return true;
 	}
 
+	std::array< float, 4 >
+	CDLODTerrainResource::clipLevelWord (uint32_t level) const noexcept
+	{
+		/* A level is valid over its window minus the strip it may lag by and the bake's border. Half a window is a
+		 * whole count of texels. */
+		const uint32_t halfWindowTexels = m_parameters.clipTexels / 2U;
+		const auto validHalfTexels = static_cast< float >(halfWindowTexels - m_parameters.clipUpdateTexels - 2U);
+		const auto texel = m_cellSize * static_cast< float >(1U << level);
+		const auto & centre = *std::next(m_levelCenters.cbegin(), level);
+
+		return {
+			static_cast< float >(centre[0]) * texel,
+			static_cast< float >(centre[1]) * texel,
+			validHalfTexels * texel,
+			texel
+		};
+	}
+
+	std::shared_ptr< Vulkan::TextureInterface >
+	CDLODTerrainResource::exportRTSurfaceMasks (std::vector< float > & words) const noexcept
+	{
+		static_assert(Scenes::RayTableLayout::MaxMaskLevels == HeightfieldSurface::MaxClipLevels, "The record of a surface holds every level of its clipmap.");
+
+		/* NOTE: A terrain without masks reads nothing on the raster side either (uniforms.masks.z), and a clipmap which
+		 * was never uploaded has no layout a descriptor could name. */
+		if ( m_parameters.maskCells == 0 || m_maskTexture == nullptr || m_maskImage == nullptr || m_maskImage->currentImageLayout() != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL )
+		{
+			return nullptr;
+		}
+
+		/* (slot: the scene's, cell size, count of levels, 1: the surface has masks). */
+		words.insert(words.end(), {0.0F, m_cellSize, static_cast< float >(m_clipLevelCount), 1.0F});
+		/* (cells per texel of a mask, texels of a mask level a side, -, -): 'masks' of the uniforms. */
+		words.insert(words.end(), {static_cast< float >(m_parameters.maskCells), static_cast< float >(this->maskTexelCount()), 0.0F, 0.0F});
+
+		for ( uint32_t level = 0; level < HeightfieldSurface::MaxClipLevels; ++level )
+		{
+			const auto word = level < m_clipLevelCount ? this->clipLevelWord(level) : std::array< float, 4 >{};
+
+			words.insert(words.end(), word.cbegin(), word.cend());
+		}
+
+		return m_maskTexture;
+	}
+
 	void
 	CDLODTerrainResource::writeUniforms (uint32_t frameIndex) const noexcept
 	{
@@ -1708,19 +1759,9 @@ namespace EmEn::Graphics::Geometry
 		uniforms.textureCoordinates = m_textureCoordinates;
 		uniforms.masks = {static_cast< float >(std::max(m_parameters.maskCells, 1U)), static_cast< float >(this->maskTexelCount()), m_parameters.maskCells != 0 ? 1.0F : 0.0F, 0.0F};
 
-		/* A level is valid over its window minus the strip it may lag by and the bake's border. */
-		const auto validHalfTexels = static_cast< float >((m_parameters.clipTexels / 2U) - m_parameters.clipUpdateTexels - 2U);
-
 		for ( uint32_t level = 0; level < m_clipLevelCount; ++level )
 		{
-			const auto texel = m_cellSize * static_cast< float >(1U << level);
-
-			uniforms.levels[level] = {
-				static_cast< float >(m_levelCenters[level][0]) * texel,
-				static_cast< float >(m_levelCenters[level][1]) * texel,
-				validHalfTexels * texel,
-				texel
-			};
+			*std::next(uniforms.levels.begin(), level) = this->clipLevelWord(level);
 		}
 
 		for ( uint32_t level = 0; level < HeightfieldSurface::MaxLevelsOfDetail; ++level )
@@ -2435,6 +2476,9 @@ namespace EmEn::Graphics::Geometry
 		retireAll(m_descriptorSets);
 		deferredDestructor.retireObject(std::move(m_descriptorPool));
 		deferredDestructor.retireObject(std::move(m_uniformBuffer));
+		/* NOTE: A table of textures may still hold the adapter: it shares the three objects retired below, which live
+		 * until both are gone. */
+		m_maskTexture.reset();
 		deferredDestructor.retireObject(std::move(m_sampler));
 		deferredDestructor.retireObject(std::move(m_maskView));
 		deferredDestructor.retireObject(std::move(m_maskImage));

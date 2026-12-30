@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <span>
@@ -36,6 +37,7 @@
 
 /* Local inclusions. */
 #include "BindlessTextureSet.hpp"
+#include "BlobTrait.hpp"
 #include "Constants.hpp"
 #include "GPUMeshMetaData.hpp"
 #include "Graphics/BindlessTextureManager.hpp"
@@ -44,8 +46,10 @@
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/SkinnedGeometryProcessor.hpp"
+#include "Graphics/ViewMatricesInterface.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
+#include "RayTableLayout.hpp"
 #include "Scenes/RenderBatch.hpp"
 #include "Tracer.hpp"
 #include "Vulkan/AccelerationStructure.hpp"
@@ -53,11 +57,22 @@
 #include "Vulkan/DeferredDestructor.hpp"
 #include "Vulkan/DescriptorSet.hpp"
 #include "Vulkan/ShaderStorageBufferObject.hpp"
+#include "Vulkan/TextureInterface.hpp"
 
 namespace EmEn::Scenes
 {
 	using namespace Graphics;
 	using namespace Vulkan;
+
+	namespace
+	{
+		/* What the float of a slot holds for a texture the table of textures has not got: the bits of
+		 * BindlessTextureSet's refusal, and of ViewSea::NoTexture. */
+		constexpr uint32_t NoArraySlot{0xFFFFFFFFU};
+
+		/* The ray tables in floats. */
+		constexpr size_t MaxRayTableFloats{RayTableLayout::MaxWords * 4};
+	}
 
 	SceneMetaData::SceneMetaData (const std::shared_ptr< Device > & device, AccelerationStructureBuilder * accelerationStructureBuilder, DeferredDestructor * deferredDestructor) noexcept
 		: m_device(device),
@@ -90,6 +105,11 @@ namespace EmEn::Scenes
 				m_deferredDestructor->retireObject(std::move(subGeometrySSBO));
 			}
 
+			for ( auto & rayTableSSBO : m_rayTableSSBOs )
+			{
+				m_deferredDestructor->retireObject(std::move(rayTableSSBO));
+			}
+
 			m_deferredDestructor->retireObject(std::move(m_TLAS));
 			m_deferredDestructor->retireObject(std::move(m_pendingTLASBuild));
 		}
@@ -97,6 +117,7 @@ namespace EmEn::Scenes
 		m_meshMetaDataSSBOs.clear();
 		m_materialDataSSBOs.clear();
 		m_subGeometryDataSSBOs.clear();
+		m_rayTableSSBOs.clear();
 	}
 
 	bool
@@ -112,20 +133,23 @@ namespace EmEn::Scenes
 		m_meshMetaDataSSBOs.resize(frameCount);
 		m_materialDataSSBOs.resize(frameCount);
 		m_subGeometryDataSSBOs.resize(frameCount);
+		m_rayTableSSBOs.resize(frameCount);
 
 		for ( uint32_t i = 0; i < frameCount; ++i )
 		{
+			m_rayTableSSBOs[i] = std::make_unique< ShaderStorageBufferObject >(device, MaxRayTableFloats * sizeof(float));
 			m_meshMetaDataSSBOs[i] = std::make_unique< ShaderStorageBufferObject >(device, MaxRTInstances * sizeof(GPUMeshMetaData));
 			m_materialDataSSBOs[i] = std::make_unique< ShaderStorageBufferObject >(device, MaxRTMaterials * sizeof(Material::GPURTMaterialData));
 			m_subGeometryDataSSBOs[i] = std::make_unique< ShaderStorageBufferObject >(device, MaxRTSubGeometries * sizeof(GPUSubGeometryData));
 
-			if ( !m_meshMetaDataSSBOs[i]->createOnHardware() || !m_materialDataSSBOs[i]->createOnHardware() || !m_subGeometryDataSSBOs[i]->createOnHardware() )
+			if ( !m_meshMetaDataSSBOs[i]->createOnHardware() || !m_materialDataSSBOs[i]->createOnHardware() || !m_subGeometryDataSSBOs[i]->createOnHardware() || !m_rayTableSSBOs[i]->createOnHardware() )
 			{
 				Tracer::error(ClassId, "Failed to create RT SSBOs for frame-in-flight, mesh metadata and material data will be unavailable.");
 
 				m_meshMetaDataSSBOs.clear();
 				m_materialDataSSBOs.clear();
 				m_subGeometryDataSSBOs.clear();
+				m_rayTableSSBOs.clear();
 
 				return false;
 			}
@@ -135,7 +159,7 @@ namespace EmEn::Scenes
 	}
 
 	void
-	SceneMetaData::rebuild (const RenderBatch::List & opaqueList, const RenderBatch::List & opaqueLightedList, BindlessTextureSet * bindlessTextureSet, uint32_t frameIndex, uint32_t readStateIndex, const Base::Math::Vector< 3, float > & cameraPosition) noexcept
+	SceneMetaData::rebuild (const RenderBatch::List & opaqueList, const RenderBatch::List & opaqueLightedList, BindlessTextureSet * bindlessTextureSet, uint32_t frameIndex, uint32_t readStateIndex, const Base::Math::Vector< 3, float > & cameraPosition, const Graphics::ViewSea & sea) noexcept
 	{
 		if ( m_accelerationStructureBuilder == nullptr )
 		{
@@ -150,6 +174,8 @@ namespace EmEn::Scenes
 		m_rebuildMaterialEntries.clear();
 		m_pendingSkinnedInstances.clear();
 		m_pendingReadStateIndex = readStateIndex;
+
+		this->beginRayTables(sea);
 
 		auto & instances = m_rebuildInstances;
 		auto & meshEntries = m_rebuildMeshEntries;
@@ -330,6 +356,7 @@ namespace EmEn::Scenes
 				meshMeta.primaryUVByteOffset = computeUVByteOffset(geometry);
 				meshMeta.subGeometryCount = BLASGeometryCount;
 				meshMeta.subGeometryTableOffset = static_cast< uint32_t >(subGeometryEntries.size());
+				meshMeta.surfaceMasksOffset = this->surfaceMasksOffset(*geometry);
 
 				for ( uint32_t subGeo = 0; subGeo < BLASGeometryCount; ++subGeo )
 				{
@@ -361,6 +388,9 @@ namespace EmEn::Scenes
 
 							Material::GPURTMaterialData rtMat{};
 							subMaterial->exportRTMaterialData(rtMat);
+
+							this->placeMaterialTable(rtMat, *subMaterial);
+
 							materialEntries.emplace_back(rtMat);
 						}
 
@@ -611,6 +641,8 @@ namespace EmEn::Scenes
 			}
 		}
 
+		this->resolveArrayTextures(bindlessTextureSet);
+
 		if ( instances.empty() )
 		{
 			/* NOTE: In-flight frames may still trace rays through the current TLAS:
@@ -667,12 +699,214 @@ namespace EmEn::Scenes
 			}
 		}
 
+		this->uploadRayTables(frameIndex);
+
 		m_instanceCount = meshEntries.size();
 		m_materialCount = materialEntries.size();
 
 		/* Prepare the TLAS build (CPU-side only). The GPU build commands will be
 		 * recorded into the main render command buffer by recordTLASBuild(). */
 		m_pendingTLASBuild = m_accelerationStructureBuilder->prepareTLAS(instances);
+	}
+
+	void
+	SceneMetaData::beginRayTables (const ViewSea & sea) noexcept
+	{
+		static_assert(RayTableLayout::WaveWords == ViewSea::WaveWordCount, "The head of the ray tables holds the waves of a view block.");
+		static_assert(RayTableLayout::SeaWord == 0 && RayTableLayout::WavesWord == 1, "The sea, then its waves.");
+
+		m_rebuildRayTable.clear();
+		m_rebuildSurfaceMasks.clear();
+		m_rebuildArrayRequests.clear();
+
+		/* The head: the sea, as a view block holds it. A record or a table never begins at word 0, which lets an
+		 * offset of 0 say "none". */
+		const auto waves = sea.waveWords();
+
+		m_rebuildRayTable.insert(m_rebuildRayTable.end(), {sea.level, sea.present ? 1.0F : 0.0F, 0.0F, 0.0F});
+		m_rebuildRayTable.insert(m_rebuildRayTable.end(), waves.cbegin(), waves.cend());
+	}
+
+	void
+	SceneMetaData::placeMaterialTable (Material::GPURTMaterialData & record, const Material::Interface & material) noexcept
+	{
+		if ( (record.flags & Material::GPURTMaterialData::IsLayered) == 0U )
+		{
+			return;
+		}
+
+		record.tableOffset = this->materialTableOffset(material);
+
+		/* Without a table (no room), the material is traced as its record alone describes it. */
+		if ( record.tableOffset == 0 )
+		{
+			record.flags &= ~Material::GPURTMaterialData::IsLayered;
+		}
+	}
+
+	void
+	SceneMetaData::uploadRayTables (uint32_t frameIndex) noexcept
+	{
+		if ( frameIndex >= m_rayTableSSBOs.size() || m_rebuildRayTable.empty() )
+		{
+			return;
+		}
+
+		const auto & buffer = m_rayTableSSBOs[frameIndex];
+
+		if ( buffer == nullptr )
+		{
+			return;
+		}
+
+		if ( auto * destination = buffer->mapMemoryAs< float >(); destination != nullptr )
+		{
+			/* NOTE: Never above MaxRayTableFloats: surfaceMasksOffset() and materialTableOffset() refuse what does not fit. */
+			std::memcpy(destination, m_rebuildRayTable.data(), m_rebuildRayTable.size() * sizeof(float));
+			buffer->unmapMemory();
+			buffer->noteHostWritten(m_rebuildRayTable.size() * sizeof(float));
+		}
+	}
+
+	uint32_t
+	SceneMetaData::surfaceMasksOffset (const Geometry::Interface & geometry) noexcept
+	{
+		if ( const auto it = m_rebuildSurfaceMasks.find(&geometry); it != m_rebuildSurfaceMasks.end() )
+		{
+			return it->second;
+		}
+
+		auto & table = m_rebuildRayTable;
+		const auto before = table.size();
+		uint32_t offset = 0;
+
+		auto texture = geometry.exportRTSurfaceMasks(table);
+
+		if ( texture != nullptr && table.size() - before == RayTableLayout::SurfaceMasksWords * 4 && table.size() <= MaxRayTableFloats )
+		{
+			offset = static_cast< uint32_t >(before / 4);
+
+			/* The first float of the record: the slot of the clipmap. */
+			m_rebuildArrayRequests.push_back({.texture = std::move(texture), .slotFloat = before});
+		}
+		else
+		{
+			if ( table.size() > MaxRayTableFloats && !m_rayTableOverflowTraced )
+			{
+				m_rayTableOverflowTraced = true;
+
+				TraceWarning{ClassId} << "The ray tables of the scene are full (" << RayTableLayout::MaxWords << " words): the rays read no masks for a surface !";
+			}
+
+			table.resize(before);
+		}
+
+		m_rebuildSurfaceMasks.emplace(&geometry, offset);
+
+		return offset;
+	}
+
+	uint32_t
+	SceneMetaData::materialTableOffset (const Material::Interface & material) noexcept
+	{
+		auto & table = m_rebuildRayTable;
+		const auto before = table.size();
+
+		material.exportRTTable(table);
+
+		const auto appended = table.size() - before;
+
+		if ( appended < 4 || appended % 4 != 0 || table.size() > MaxRayTableFloats )
+		{
+			if ( table.size() > MaxRayTableFloats && !m_rayTableOverflowTraced )
+			{
+				m_rayTableOverflowTraced = true;
+
+				TraceWarning{ClassId} << "The ray tables of the scene are full (" << RayTableLayout::MaxWords << " words): the rays see a material by its record alone !";
+			}
+
+			table.resize(before);
+
+			return 0;
+		}
+
+		/* The first word of a table is the scene's: the slots of the array textures the material gives, in its
+		 * order, "none" until resolveArrayTextures() names them. */
+		m_rebuildArrayTextures.clear();
+
+		material.collectRTArrayTextures(m_rebuildArrayTextures);
+
+		for ( size_t index = 0; index < 4; ++index )
+		{
+			table[before + index] = std::bit_cast< float >(NoArraySlot);
+
+			if ( index < m_rebuildArrayTextures.size() && m_rebuildArrayTextures[index] != nullptr )
+			{
+				m_rebuildArrayRequests.push_back({.texture = m_rebuildArrayTextures[index], .slotFloat = before + index});
+			}
+		}
+
+		m_rebuildArrayTextures.clear();
+
+		return static_cast< uint32_t >(before / 4);
+	}
+
+	void
+	SceneMetaData::resolveArrayTextures (BindlessTextureSet * bindlessTextureSet) noexcept
+	{
+		m_rebuildActiveArrayTextures.clear();
+
+		for ( const auto & request : m_rebuildArrayRequests )
+		{
+			uint32_t slot = NoArraySlot;
+
+			/* NOTE: A texture not on the device yet keeps "none": its table reads the means until it is. */
+			if ( bindlessTextureSet != nullptr && request.texture->isCreated() )
+			{
+				const auto * key = request.texture.get();
+
+				m_rebuildActiveArrayTextures.insert(key);
+
+				if ( const auto cached = m_arrayTextureRegistrationCache.find(key); cached != m_arrayTextureRegistrationCache.end() )
+				{
+					slot = cached->second;
+				}
+				else
+				{
+					/* A refusal (the table of textures is full) is NoArraySlot itself. */
+					slot = bindlessTextureSet->registerTexture2DArray(request.texture);
+
+					if ( slot != NoArraySlot )
+					{
+						m_arrayTextureRegistrationCache.emplace(key, slot);
+					}
+				}
+			}
+
+			/* request.slotFloat < m_rebuildRayTable.size(): it was taken where the table was written. */
+			m_rebuildRayTable[request.slotFloat] = std::bit_cast< float >(slot);
+		}
+
+		/* The requests hold the textures: nothing is kept past the frame. */
+		m_rebuildArrayRequests.clear();
+
+		if ( bindlessTextureSet == nullptr )
+		{
+			return;
+		}
+
+		for ( auto it = m_arrayTextureRegistrationCache.begin(); it != m_arrayTextureRegistrationCache.end(); )
+		{
+			if ( !m_rebuildActiveArrayTextures.contains(it->first) )
+			{
+				bindlessTextureSet->unregisterTexture2DArray(it->first);
+				it = m_arrayTextureRegistrationCache.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
 	}
 
 	void

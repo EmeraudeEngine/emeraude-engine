@@ -51,8 +51,10 @@ blocks, `waveHeight` of the C++ twin, `waves` in `getSea()`'s answer. The testbe
   neither Unreal Engine 5 nor Unity has one built in; not proposed, the owner was not asked.
 - Other terms for the rule: a painted mask (the drainage lines, puddles); today a `Slope`, an `Altitude` and a `Noise` may
   already multiply the height above the water.
-- The rays: a hit evaluates the same modifier (the mean values of the diffuse, the textures of the reflections); the rays do
-  not see the layers either (`multi-layer-splat-material`).
+- The rays: delivered on 2026-12-30 (doc 63 § What the rays see): a hit evaluates the same modifier, the band and the sheet
+  which follow the waves included; proven on Linux by a wetness border seen in a mirror. Left: a hit of a terrain is on its
+  ray-tracing proxy, lower than the drawn surface by the relief depth, so its height above the water is lower by that much;
+  not measured against the border.
 - Live tuning: the numbers of the wetness are words of the block, no console command writes them yet (to be proposed with
   the one of the layers).
 - macOS, Windows, AMD.

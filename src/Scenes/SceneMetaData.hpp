@@ -64,6 +64,12 @@ namespace EmEn
 	namespace Graphics
 	{
 		class SkinnedGeometryProcessor;
+		struct ViewSea;
+
+		namespace Geometry
+		{
+			class Interface;
+		}
 
 		namespace Material
 		{
@@ -170,8 +176,10 @@ namespace EmEn::Scenes
 			 *		TLAS instance transform so reflection rays hit the correct quad face.
 			 * @param readStateIndex The render state slot the frame reads (an instance's published local transformation,
 			 *		RenderableInstance::Abstract::applyLocalTransformation()).
+			 * @param sea The sea of the scene (Scene::viewSea()): the head of the ray tables, what a hit on a layered
+			 *		material reads of it (its level, its waves).
 			 */
-			void rebuild (const RenderBatch::List & opaqueList, const RenderBatch::List & opaqueLightedList, BindlessTextureSet * bindlessTextureSet, uint32_t frameIndex, uint32_t readStateIndex, const Base::Math::Vector< 3, float > & cameraPosition) noexcept;
+			void rebuild (const RenderBatch::List & opaqueList, const RenderBatch::List & opaqueLightedList, BindlessTextureSet * bindlessTextureSet, uint32_t frameIndex, uint32_t readStateIndex, const Base::Math::Vector< 3, float > & cameraPosition, const Graphics::ViewSea & sea) noexcept;
 
 			/**
 			 * @brief Records the pending TLAS build into an external command buffer.
@@ -275,6 +283,24 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Returns the ray tables SSBO for the given frame index: what the rays read beside the fixed records,
+			 * in words of four floats (RayTableLayout: the sea, the masks of the surfaces, the tables of the materials).
+			 * @param frameIndex The current frame-in-flight index.
+			 * @return const Vulkan::ShaderStorageBufferObject *
+			 */
+			[[nodiscard]]
+			const Vulkan::ShaderStorageBufferObject *
+			rayTableSSBO (uint32_t frameIndex) const noexcept
+			{
+				if ( frameIndex >= m_rayTableSSBOs.size() )
+				{
+					return nullptr;
+				}
+
+				return m_rayTableSSBOs[frameIndex].get();
+			}
+
+			/**
 			 * @brief Returns the number of RT instances in the current frame.
 			 * @return size_t
 			 */
@@ -298,6 +324,58 @@ namespace EmEn::Scenes
 
 		private:
 
+			/** @brief An array texture a table names: the float of the ray tables which takes its bindless slot. */
+			struct ArrayTextureRequest final
+			{
+				std::shared_ptr< Vulkan::TextureInterface > texture;
+				size_t slotFloat{0};
+			};
+
+			/**
+			 * @brief Empties the ray tables of the frame being built and writes their head: the sea.
+			 * @param sea The sea of the scene, as a view block holds it.
+			 */
+			void beginRayTables (const Graphics::ViewSea & sea) noexcept;
+
+			/**
+			 * @brief Gives the record of a material which says it is a stack of layers its table in the ray tables;
+			 * without one (the material gave none, the tables have no room), the record stops saying so and the
+			 * material is traced as the record alone describes it.
+			 * @param record The record of the material, as it exported it.
+			 * @param material The material.
+			 */
+			void placeMaterialTable (Graphics::Material::GPURTMaterialData & record, const Graphics::Material::Interface & material) noexcept;
+
+			/**
+			 * @brief Copies the ray tables built for the frame into its buffer.
+			 * @param frameIndex The frame in flight.
+			 */
+			void uploadRayTables (uint32_t frameIndex) noexcept;
+
+			/**
+			 * @brief Returns where the record of the masks of a geometry begins in the ray tables, writing it at its
+			 * first use of the frame.
+			 * @param geometry The geometry of an instance.
+			 * @return uint32_t In words; 0 for a geometry without masks, and for one the tables have no room for.
+			 */
+			[[nodiscard]]
+			uint32_t surfaceMasksOffset (const Graphics::Geometry::Interface & geometry) noexcept;
+
+			/**
+			 * @brief Appends the table of a material to the ray tables.
+			 * @param material A material whose record says it has a table.
+			 * @return uint32_t Where it begins, in words; 0 when the material gave none or the tables have no room.
+			 */
+			[[nodiscard]]
+			uint32_t materialTableOffset (const Graphics::Material::Interface & material) noexcept;
+
+			/**
+			 * @brief Gives each array texture the tables name its bindless slot, and withdraws those no table names
+			 * any more.
+			 * @param bindlessTextureSet The table of textures of the scene; nullptr leaves every slot at "none".
+			 */
+			void resolveArrayTextures (BindlessTextureSet * bindlessTextureSet) noexcept;
+
 			/** @brief Reference to the Vulkan device for SSBO creation. */
 			std::shared_ptr< Vulkan::Device > m_device;
 			/** @brief Acceleration structure builder for ray tracing. Null when RT is disabled. */
@@ -313,8 +391,12 @@ namespace EmEn::Scenes
 			std::vector< std::unique_ptr< Vulkan::ShaderStorageBufferObject > > m_materialDataSSBOs;
 			/** @brief Per-frame sub-geometry table SSBOs (one per frame-in-flight). */
 			std::vector< std::unique_ptr< Vulkan::ShaderStorageBufferObject > > m_subGeometryDataSSBOs;
+			/** @brief Per-frame ray tables SSBOs (one per frame-in-flight). */
+			std::vector< std::unique_ptr< Vulkan::ShaderStorageBufferObject > > m_rayTableSSBOs;
 			/** @brief Cache of registered bindless texture indices keyed by texture pointer. */
 			std::unordered_map< const Vulkan::TextureInterface *, uint32_t > m_textureRegistrationCache;
+			/** @brief The same for the 2D array textures the ray tables name. */
+			std::unordered_map< const Vulkan::TextureInterface *, uint32_t > m_arrayTextureRegistrationCache;
 			/** @brief Persistent per-frame collection structures (reused to avoid heap allocations). */
 			std::vector< Vulkan::TLASInstanceInput > m_rebuildInstances;
 			std::vector< GPUMeshMetaData > m_rebuildMeshEntries;
@@ -322,6 +404,12 @@ namespace EmEn::Scenes
 			std::unordered_map< const Graphics::Material::Interface *, uint32_t > m_rebuildMaterialMap;
 			std::vector< Graphics::Material::GPURTMaterialData > m_rebuildMaterialEntries;
 			std::unordered_set< const Vulkan::TextureInterface * > m_rebuildActiveTextures;
+			/** @brief The ray tables of the frame being rebuilt, four floats a word (RayTableLayout). */
+			std::vector< float > m_rebuildRayTable;
+			std::unordered_map< const Graphics::Geometry::Interface *, uint32_t > m_rebuildSurfaceMasks;
+			std::vector< ArrayTextureRequest > m_rebuildArrayRequests;
+			std::vector< std::shared_ptr< Vulkan::TextureInterface > > m_rebuildArrayTextures;
+			std::unordered_set< const Vulkan::TextureInterface * > m_rebuildActiveArrayTextures;
 			/** @brief Skinned instances collected this frame: their mirror dispatch + BLAS
 			 * refit are recorded by recordTLASBuild() ahead of the TLAS build. The shared
 			 * pointers keep the per-instance RT resources alive until recording. */
@@ -335,5 +423,7 @@ namespace EmEn::Scenes
 			size_t m_instanceCount{0};
 			/** @brief Number of unique RT materials this frame. */
 			size_t m_materialCount{0};
+			/** @brief Whether the ray tables were once found too small: said once, not per frame. */
+			bool m_rayTableOverflowTraced{false};
 	};
 }

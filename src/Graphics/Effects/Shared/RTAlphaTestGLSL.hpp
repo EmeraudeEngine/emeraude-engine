@@ -26,6 +26,27 @@
 
 #pragma once
 
+/* STL inclusions. */
+#include <cstddef>
+
+/* Local inclusions for usages. */
+#include "Graphics/Material/GPURTMaterialData.hpp"
+
+namespace EmEn::Graphics::Effects
+{
+	/**
+	 * @brief The longest string literal a program of the rays may be once its pieces are joined, in bytes.
+	 * @note MSVC refuses a longer one (C1091), clang warns of it (-Woverlength-strings, an error here); GCC says
+	 * nothing. The programs of the rays are the longest of the engine: each one asserts its length against this
+	 * number, so that every compiler refuses what one of them would. A program past it is cut in two constants,
+	 * joined where its module is built. ONE piece of a literal has its own limit on MSVC, 16380 bytes (C2026), which
+	 * no assertion can see: docs/caution-points.md.
+	 */
+	inline constexpr std::size_t MaxProgramLiteralBytes{65535};
+}
+
+static_assert(EmEn::Graphics::Material::GPURTMaterialData::WordCount == 8, "RTMaterialStride of EMEN_RT_SUBGEOMETRY_GLSL is the size of a record of the materials, in vec4.");
+
 /**
  * @file
  * @brief The ONE alpha-test candidate rule every ray query of the engine applies.
@@ -76,6 +97,9 @@
  * declaration first, and the accessor cannot fetch a triangle without the offset.
  */
 #define EMEN_RT_SUBGEOMETRY_GLSL R"GLSL(
+/* How many vec4 one record of materialSSBO takes (Material::GPURTMaterialData::WordCount, asserted beside this text). */
+const uint RTMaterialStride = 8u;
+
 /* Sub-geometry table (set 0, binding 4): one uvec2 per geometry of every instance's BLAS, in
  * BLAS order — .x = first index in the shared index buffer, .y = material index. The instance's
  * own rows start at meshEntries[i*3+2].x and there are meshEntries[i*3+1].w of them. */
@@ -225,7 +249,7 @@ const uint RTOpacityChannelShift = 20u;
  * rendered as a flat beige mush that goes green the moment the slot is switched off. */
 bool rtCandidateIsSolid (uint instanceIndex, uint geomIdx, uint primitiveIndex, vec2 bary)
 {
-	uint matBase = rtHitMaterialIndex(instanceIndex, geomIdx) * 7u;
+	uint matBase = rtHitMaterialIndex(instanceIndex, geomIdx) * RTMaterialStride;
 	uint flags = floatBitsToUint(materialSSBO.materials[matBase + 4u].w);
 
 	bool alphaTested = (flags & IsAlphaTest) != 0u;

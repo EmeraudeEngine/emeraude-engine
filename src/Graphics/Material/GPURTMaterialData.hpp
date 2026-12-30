@@ -30,9 +30,9 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <array>
 #include <cstdint>
 #include <memory>
-#include <array>
 
 /* Local inclusions for usages. */
 #include "PixelFactory/Types.hpp"
@@ -115,6 +115,14 @@ namespace EmEn::Graphics::Material
 		 * authored. Occupies the former std430 padding slot (matBase+6.w in shaders). */
 		float normalScale{1.0F};
 
+		/* Where the table of the material begins in the scene's ray tables, in vec4 (Scenes::SceneMetaData): read only
+		 * with a flag which says what the table holds (IsLayered). Written by the scene, never by the material. */
+		uint32_t tableOffset{0};
+		std::array< uint32_t, 3 > reserved{};
+
+		/** @brief How many vec4 a record takes: RTMaterialStride of the ray programs (Effects/Shared/RTAlphaTestGLSL.hpp). */
+		static constexpr uint32_t WordCount{8};
+
 		/* Flag bits for the 'flags' field. */
 		static constexpr uint32_t HasAlbedoTexture	   = 1U << 0;
 		static constexpr uint32_t HasNormalTexture		= 1U << 1;
@@ -142,6 +150,10 @@ namespace EmEn::Graphics::Material
 		 * is already counted by those lights, so no indirect-diffuse estimator re-emits it (RTGI, the irradiance probe
 		 * volume). A reflection still shows it (RTR). Graphics doc 13-12 § 42. */
 		static constexpr uint32_t IsLightFace			 = 1U << 11;
+		/** @brief The material is a stack of layers (LayeredResource): its colour, roughness and metalness at a hit
+		 * are what its table gives there (the rules of its layers, their means, their slices), never the scalars of
+		 * the record, which hold the means of its ground for a program which does not read tables. */
+		static constexpr uint32_t IsLayered				 = 1U << 12;
 
 		/* Source color channel of the roughness/metalness texel, packed in the 'flags'
 		 * field as 2-bit indices (0:R, 1:G, 2:B, 3:A) — mirrors the raster components'
@@ -158,5 +170,5 @@ namespace EmEn::Graphics::Material
 	};
 
 	/* Verify struct size is a multiple of 16 bytes for std430 alignment. */
-	static_assert(sizeof(GPURTMaterialData) % 16 == 0, "GPURTMaterialData must be 16-byte aligned for std430.");
+	static_assert(sizeof(GPURTMaterialData) == GPURTMaterialData::WordCount * (4 * sizeof(float)), "GPURTMaterialData is WordCount vec4, without padding (std430).");
 }

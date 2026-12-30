@@ -30,6 +30,7 @@
 #include "Graphics/RayTracing.hpp"
 #include "Graphics/Effects/Shared/IrradianceProbesGLSL.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
+#include "Graphics/Effects/Shared/RTLayeredGLSL.hpp"
 #include "Graphics/Effects/Shared/LightFalloffGLSL.hpp"
 #include "Graphics/Effects/Shared/StarMaskGLSL.hpp"
 #include "Graphics/Effects/Shared/TracedLightGLSL.hpp"
@@ -104,7 +105,7 @@ layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
 
 /* Light SSBO (set 0, binding 3): 4 vec4 per light — see RTR.cpp for the layout. */
 layout(set = 0, binding = 3) readonly buffer LightData { vec4 lights[]; } lightSSBO;
-)GLSL" EMEN_RT_SCENE_DATA_GLSL(1) R"GLSL(
+)GLSL" EMEN_RT_SCENE_DATA_GLSL(1) EMEN_RT_LAYERED_GLSL(1) R"GLSL(
 /* Bindless cube array (set 1, binding 3): slot 0 is the ACTIVE scene's environment cubemap. */
 layout(set = 1, binding = 3) uniform samplerCube texturesCube[];
 
@@ -327,7 +328,7 @@ void main ()
 		}
 		else
 		{
-			uint matBase = rtHitMaterialIndex(instanceIndex, geomIdx) * 7u;
+			uint matBase = rtHitMaterialIndex(instanceIndex, geomIdx) * RTMaterialStride;
 			uint flags = floatBitsToUint(materialSSBO.materials[matBase + 4u].w);
 			vec2 hitUV = getHitUV(mesh, barycentrics);
 
@@ -358,6 +359,18 @@ void main ()
 			/* A bounce is a DIFFUSE event: a metal has no diffuse lobe (same rule as RTGI). */
 			vec3 diffuseAlbedo = albedo * (1.0 - clamp(metalness, 0.0, 1.0));
 			vec3 hitPos = origin + direction * hitT;
+
+			/* A stack of layers: the same rules and the same masks as the raster, each layer taken at the mean of its
+			 * slices (Effects/Shared/RTLayeredGLSL.hpp). The footprint is the disc one ray stands for at the hit, the
+			 * sphere of the probe being shared between its rays. */
+			if ((flags & IsLayered) != 0u)
+			{
+				vec3 surfacePosition = rayQueryGetIntersectionWorldToObjectEXT(rayQuery, true) * vec4(hitPos, 1.0);
+				float footprint = hitT * 4.0 * inversesqrt(float(max(raysPerProbe, 1u)));
+				RtLayeredSurface layered = rtLayeredSurface(rtMaterialTable(matBase), rtInstanceMasks(instanceIndex), hitPos, surfacePosition.xz, hitNormal, vec2(0.0), 1.0, footprint, footprint, 1.0, false);
+
+				diffuseAlbedo = layered.albedo * (1.0 - clamp(layered.metalness, 0.0, 1.0));
+			}
 
 			vec3 irradiance = computeDirectIrradiance(hitPos, hitNormal);
 			/* skyAmbient.w = bounce feedback weight (0 = single bounce, 1 = the full DDGI recursion). */
@@ -392,6 +405,8 @@ void main ()
 	probeRays.rays[globalIndex] = result;
 }
 )GLSL";
+
+	static_assert(std::char_traits< char >::length(ProbeTraceComputeShaderHead) <= EmEn::Graphics::Effects::MaxProgramLiteralBytes, "One string literal over 65535 bytes: MSVC C1091, clang -Woverlength-strings. Split the program.");
 
 	/* ---- Pass 2: BLEND IRRADIANCE. One workgroup per probe, one invocation per interior texel of
 	 * its octahedral tile. The ray set is staged in shared memory once per probe. Each texel is the

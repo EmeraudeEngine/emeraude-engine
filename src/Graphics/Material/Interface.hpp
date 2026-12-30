@@ -51,6 +51,7 @@
 namespace EmEn::Vulkan
 {
 	class DescriptorSet;
+	class TextureInterface;
 }
 
 namespace EmEn::Graphics::Material
@@ -63,7 +64,6 @@ namespace EmEn
 {
 	namespace Vulkan
 	{
-		class TextureInterface;
 	}
 
 	namespace Physics
@@ -440,6 +440,23 @@ namespace EmEn::Graphics::Material
 			 * @param outSlots A reference to a vector to fill with texture slots.
 			 */
 			virtual void collectRTTextures (std::vector< RTTextureSlot > & outSlots) const noexcept;
+
+			/**
+			 * @brief Appends the table the rays read at a hit of this material beyond its fixed record
+			 * (GPURTMaterialData), in words of four floats. The default appends nothing: a material without a table.
+			 * @note A material with a table says what it holds by a flag of its record (exportRTMaterialData():
+			 * GPURTMaterialData::IsLayered). The FIRST word of a table is the scene's: it writes there the bindless
+			 * slots of the array textures collectRTArrayTextures() gives, in that order, as the bits of an int.
+			 * @param words Where the table is appended, four floats a word.
+			 */
+			virtual void exportRTTable (std::vector< float > & words) const noexcept;
+
+			/**
+			 * @brief Collects the 2D ARRAY textures the rays read through the table of this material, four at most.
+			 * The default collects nothing.
+			 * @param textures Where they are appended, in the order the first word of the table names their slots.
+			 */
+			virtual void collectRTArrayTextures (std::vector< std::shared_ptr< Vulkan::TextureInterface > > & textures) const noexcept;
 
 			/**
 			 * @brief Configures the light generator with this material.

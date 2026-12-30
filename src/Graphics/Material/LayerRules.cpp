@@ -35,6 +35,8 @@
 
 /* Local inclusions. */
 #include "FastJSON.hpp"
+#include "LayeredRayTable.hpp"
+#include "LayerRulesGLSL.hpp"
 #include "Math/Base.hpp"
 
 namespace EmEn::Graphics::Material
@@ -47,134 +49,13 @@ namespace EmEn::Graphics::Material
 	namespace
 	{
 		/* 1 from term.x to term.y, falling to 0 over the feathers; how much a layer covers what lies under it. */
-		constexpr std::string_view BlendFunctions{
-			"/* 1 from term.x to term.y, falling to 0 over term.z below and over term.w above. */" "\n"
-			"float emBand (float value, vec4 term)" "\n"
-			"{" "\n"
-			"\t" "float low = clamp((value - term.x) / max(term.z, 1.0e-6) + 1.0, 0.0, 1.0);" "\n"
-			"\t" "float high = clamp((term.y - value) / max(term.w, 1.0e-6) + 1.0, 0.0, 1.0);" "\n"
-			"\t" "return low * low * (3.0 - 2.0 * low) * high * high * (3.0 - 2.0 * high);" "\n"
-			"}" "\n\n"
-			"/* How much a layer covers what lies under it: its mask is a threshold the difference of the heights is" "\n"
-			" * compared with, over 'depth'. 0 where the mask is 0, 1 where it is 1, whatever the heights. */" "\n"
-			"float emCover (float mask, float height, float below, float depth)" "\n"
-			"{" "\n"
-			"\t" "float relative = clamp(0.5 + 0.5 * (height - below), 0.0, 1.0);" "\n"
-			"\t" "return clamp((relative - (1.0 - mask) * (1.0 + depth) + depth) / depth, 0.0, 1.0);" "\n"
-			"}" "\n\n"
-		};
+		constexpr std::string_view BlendFunctions{EMEN_LAYER_BLEND_GLSL};
 
 		/* Integer arithmetic up to the last line of the hash, so that the same field is computed by hash() below. */
-		constexpr std::string_view NoiseFunctions{
-			"/* A number from 0 to 1 for a cell of the grid (pcg2d: M. Jarzynski, M. Olano, \"Hash Functions for GPU" "\n"
-			" * Rendering\", Journal of Computer Graphics Techniques 9(3), 2020). */" "\n"
-			"float emHash (ivec2 cell, uint seed)" "\n"
-			"{" "\n"
-			"\t" "uvec2 v = (uvec2(cell) + seed * uvec2(0x9E3779B1u, 0x85EBCA6Bu)) * 1664525u + 1013904223u;" "\n\n"
-			"\t" "v.x += v.y * 1664525u;" "\n"
-			"\t" "v.y += v.x * 1664525u;" "\n"
-			"\t" "v ^= v >> 16u;" "\n"
-			"\t" "v.x += v.y * 1664525u;" "\n"
-			"\t" "v.y += v.x * 1664525u;" "\n"
-			"\t" "v ^= v >> 16u;" "\n\n"
-			"\t" "return float(v.x >> 8u) * (1.0 / 16777216.0);" "\n"
-			"}" "\n\n"
-			"float emValueNoise (vec2 p, uint seed)" "\n"
-			"{" "\n"
-			"\t" "const vec2 base = floor(p);" "\n"
-			"\t" "const vec2 f = p - base;" "\n"
-			"\t" "const vec2 u = f * f * (3.0 - 2.0 * f);" "\n"
-			"\t" "const ivec2 cell = ivec2(base);" "\n\n"
-			"\t" "return mix(" "\n"
-			"\t\t" "mix(emHash(cell, seed), emHash(cell + ivec2(1, 0), seed), u.x)," "\n"
-			"\t\t" "mix(emHash(cell + ivec2(0, 1), seed), emHash(cell + ivec2(1, 1), seed), u.x)," "\n"
-			"\t\t" "u.y);" "\n"
-			"}" "\n\n"
-			"/* A field from 0 to 1, 0.5 on average. field: (1 / scale in metres, octaves, seed, -); 'metres' is the" "\n"
-			" * ground a pixel covers: an octave whose cell falls under a pixel fades to its mean instead of sparkling." "\n"
-			" * The sum is stretched by 2 around its mean: a sum of octaves seldom leaves the middle half. */" "\n"
-			"float emField (vec2 position, float metres, vec4 field)" "\n"
-			"{" "\n"
-			"\t" "const uint seed = uint(field.z);" "\n"
-			"\t" "const int octaves = int(field.y);" "\n"
-			"\t" "vec2 p = position * field.x;" "\n"
-			"\t" "float cells = metres * field.x;" "\n"
-			"\t" "float sum = 0.0;" "\n"
-			"\t" "float amplitude = 0.5;" "\n"
-			"\t" "float weights = 0.0;" "\n\n"
-			"\t" "for ( int octave = 0; octave < 4; ++octave )" "\n"
-			"\t" "{" "\n"
-			"\t\t" "if ( octave >= octaves )" "\n"
-			"\t\t" "{" "\n"
-			"\t\t\t" "break;" "\n"
-			"\t\t" "}" "\n\n"
-			"\t\t" "sum += amplitude * mix(emValueNoise(p, seed), 0.5, smoothstep(0.5, 1.0, cells));" "\n"
-			"\t\t" "weights += amplitude;" "\n"
-			"\t\t" "p = p * 2.03 + vec2(17.1, 5.7);" "\n"
-			"\t\t" "cells *= 2.03;" "\n"
-			"\t\t" "amplitude *= 0.5;" "\n"
-			"\t" "}" "\n\n"
-			"\t" "return clamp(0.5 + (sum / max(weights, 1.0e-6) - 0.5) * 2.0, 0.0, 1.0);" "\n"
-			"}" "\n\n"
-		};
+		constexpr std::string_view NoiseFunctions{EMEN_LAYER_NOISE_GLSL};
 		/* The same in three dimensions, for a noise which is a volume. Integer arithmetic up to the last line of the
 		 * hash, as above: LayerRules::volumeHash() computes the same field. */
-		constexpr std::string_view VolumeNoiseFunctions{
-			"/* A number from 0 to 1 for a cell of a grid in three dimensions (pcg3d, the same paper). */" "\n"
-			"float emVolumeHash (ivec3 cell, uint seed)" "\n"
-			"{" "\n"
-			"\t" "uvec3 v = (uvec3(cell) + seed * uvec3(0x9E3779B1u, 0x85EBCA6Bu, 0xC2B2AE35u)) * 1664525u + 1013904223u;" "\n\n"
-			"\t" "v.x += v.y * v.z;" "\n"
-			"\t" "v.y += v.z * v.x;" "\n"
-			"\t" "v.z += v.x * v.y;" "\n"
-			"\t" "v ^= v >> 16u;" "\n"
-			"\t" "v.x += v.y * v.z;" "\n"
-			"\t" "v.y += v.z * v.x;" "\n"
-			"\t" "v.z += v.x * v.y;" "\n\n"
-			"\t" "return float(v.x >> 8u) * (1.0 / 16777216.0);" "\n"
-			"}" "\n\n"
-			"float emVolumeNoise (vec3 p, uint seed)" "\n"
-			"{" "\n"
-			"\t" "const vec3 base = floor(p);" "\n"
-			"\t" "const vec3 f = p - base;" "\n"
-			"\t" "const vec3 u = f * f * (3.0 - 2.0 * f);" "\n"
-			"\t" "const ivec3 cell = ivec3(base);" "\n\n"
-			"\t" "return mix(" "\n"
-			"\t\t" "mix(" "\n"
-			"\t\t\t" "mix(emVolumeHash(cell, seed), emVolumeHash(cell + ivec3(1, 0, 0), seed), u.x)," "\n"
-			"\t\t\t" "mix(emVolumeHash(cell + ivec3(0, 1, 0), seed), emVolumeHash(cell + ivec3(1, 1, 0), seed), u.x)," "\n"
-			"\t\t\t" "u.y)," "\n"
-			"\t\t" "mix(" "\n"
-			"\t\t\t" "mix(emVolumeHash(cell + ivec3(0, 0, 1), seed), emVolumeHash(cell + ivec3(1, 0, 1), seed), u.x)," "\n"
-			"\t\t\t" "mix(emVolumeHash(cell + ivec3(0, 1, 1), seed), emVolumeHash(cell + ivec3(1, 1, 1), seed), u.x)," "\n"
-			"\t\t\t" "u.y)," "\n"
-			"\t\t" "u.z);" "\n"
-			"}" "\n\n"
-			"/* emField() over the three coordinates of the world: 'metres' is what a pixel covers of the surface. */" "\n"
-			"float emVolumeField (vec3 position, float metres, vec4 field)" "\n"
-			"{" "\n"
-			"\t" "const uint seed = uint(field.z);" "\n"
-			"\t" "const int octaves = int(field.y);" "\n"
-			"\t" "vec3 p = position * field.x;" "\n"
-			"\t" "float cells = metres * field.x;" "\n"
-			"\t" "float sum = 0.0;" "\n"
-			"\t" "float amplitude = 0.5;" "\n"
-			"\t" "float weights = 0.0;" "\n\n"
-			"\t" "for ( int octave = 0; octave < 4; ++octave )" "\n"
-			"\t" "{" "\n"
-			"\t\t" "if ( octave >= octaves )" "\n"
-			"\t\t" "{" "\n"
-			"\t\t\t" "break;" "\n"
-			"\t\t" "}" "\n\n"
-			"\t\t" "sum += amplitude * mix(emVolumeNoise(p, seed), 0.5, smoothstep(0.5, 1.0, cells));" "\n"
-			"\t\t" "weights += amplitude;" "\n"
-			"\t\t" "p = p * 2.03 + vec3(17.1, 11.3, 5.7);" "\n"
-			"\t\t" "cells *= 2.03;" "\n"
-			"\t\t" "amplitude *= 0.5;" "\n"
-			"\t" "}" "\n\n"
-			"\t" "return clamp(0.5 + (sum / max(weights, 1.0e-6) - 0.5) * 2.0, 0.0, 1.0);" "\n"
-			"}" "\n\n"
-		};
+		constexpr std::string_view VolumeNoiseFunctions{EMEN_LAYER_VOLUME_NOISE_GLSL};
 		static_assert(LayerRules::MaxOctaves == 4, "The loops of emField() and of emVolumeField() are written for four octaves.");
 
 		constexpr std::string_view MeasuresGLSL{
@@ -935,6 +816,56 @@ namespace EmEn::Graphics::Material
 		}
 
 		return result;
+	}
+
+	void
+	LayerRules::appendRayFields (std::vector< float > & words) const noexcept
+	{
+		static_assert(LayeredRayTable::MaxFields == MaxFields, "The table of the rays holds every noise of a stack.");
+
+		for ( size_t index = 0; index < MaxFields; ++index )
+		{
+			if ( index < m_fields.size() )
+			{
+				const auto & field = m_fields[index];
+
+				/* (1 / scale, octaves, seed, -) is the word emField() and emVolumeField() read. */
+				words.insert(words.end(), {1.0F / field.scale, static_cast< float >(field.octaves), static_cast< float >(field.seed), field.volume ? 1.0F : 0.0F});
+			}
+			else
+			{
+				words.insert(words.end(), {0.0F, 0.0F, 0.0F, 0.0F});
+			}
+		}
+	}
+
+	void
+	LayerRules::appendRayRule (std::vector< float > & words, const Rule & rule) noexcept
+	{
+		static_assert(LayeredRayTable::MaxTerms == MaxTerms && LayeredRayTable::TermWords == 2, "The table of the rays holds every term of a rule, two words each.");
+		/* The numbers the programs of the rays know the types by (Graphics/Effects/Shared/RTLayeredGLSL.hpp). */
+		static_assert(
+			static_cast< int >(TermType::Slope) == 0 && static_cast< int >(TermType::Altitude) == 1 &&
+			static_cast< int >(TermType::Noise) == 2 && static_cast< int >(TermType::HeightAboveWater) == 3,
+			"The programs of the rays read the type of a term as its number."
+		);
+
+		for ( size_t index = 0; index < MaxTerms; ++index )
+		{
+			if ( index < rule.size() )
+			{
+				const auto & term = rule[index];
+
+				words.insert(words.end(), {
+					term.minimum, term.maximum, term.featherMinimum, term.featherMaximum,
+					term.amplitude, term.waves, static_cast< float >(term.type), term.field != NoField ? static_cast< float >(term.field) : -1.0F
+				});
+			}
+			else
+			{
+				words.insert(words.end(), {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F});
+			}
+		}
 	}
 
 	std::string_view

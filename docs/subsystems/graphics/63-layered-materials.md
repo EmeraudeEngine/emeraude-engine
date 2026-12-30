@@ -15,7 +15,8 @@
 > `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-triplanar-cost.md`, on macOS
 > `docs/rundb/2026-12-29-apple-m6-layered-material-triplanar-validation.md`, on Windows
 > `docs/rundb/2026-12-29-multi-layered-material-triplanar-validation-on-windows.md`; the wetness:
-> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-wetness.md`.
+> `docs/rundb/2026-12-29-rtx-3070-ti-layered-material-wetness.md`; what the rays see:
+> `docs/rundb/2026-12-30-rtx-3070-ti-layered-material-seen-by-the-rays.md`.
 
 ## What it is
 
@@ -531,6 +532,62 @@ to load holds no layer.
   **equal for what is asked (which layer lies here), better in that no readback and no baked map is needed; below
   both for painted weights, which do not exist yet**.
 
+## What the rays see (owner, 2026-12-28: "Détail aux reflets, moyennes au diffus"; 2026-12-30: "Table de tableaux sans liaison", "Tout d'un bloc")
+
+A ray which hits a layered material lays the SAME stack as the raster at the hit: the same rule, the same painted
+masks, the same wetness, in one text shared by the three programs of the rays
+(`Graphics/Effects/Shared/RTLayeredGLSL.hpp`, `rtLayeredSurface()`). What a layer gives depends on the ray:
+
+| Ray | A layer gives | Reads |
+|---|---|---|
+| A traced reflection (`RTR`) | the albedo and the data (occlusion, roughness, metalness, height) of its slices, at the level of detail of the ray's cone | two per layer which weighs (per plane which weighs for a triplanar layer), twice that where the far scale shows |
+| A diffuse bounce (`RTGI`), a probe ray (`IrradianceProbeVolume`) | the MEAN of its albedo slice (linear light) and of its data slice, and a neutral height (0.5): the border between two layers is the masks' alone | no texture |
+
+Unreal Engine 5's hit lighting and Unity HDRP's ray-traced effects evaluate the full material at a hit; Lumen's
+default path reads a surface cache instead (the material baked into cards). Ours stands between: the full stack
+for the reflections, a per-layer mean for the diffuse rays, nothing baked.
+
+**The table of a material** (`Material::LayeredRayTable`, in words of four floats). `LayeredResource::writeRayTable()`
+writes it once at the load: the stack's numbers, its noises, the wetness rule, then per layer a header (repeats,
+flags, mask, porosity, the two means computed by `meansOf()` from the slices kept in memory) and its rule
+(`LayerRules::appendRayFields()` / `appendRayRule()`, eight terms of two words, the missing ones at zero). 30 words
+and 20 per layer: 350 for sixteen layers. `Interface::exportRTTable()` answers it; `Interface::collectRTArrayTextures()`
+names the arrays a ray reads (the albedo and the data arrays; the normal array takes no slot).
+
+**Where a hit finds it.** The ray-tracing set (set 0) gained **binding 5, the ray tables of the scene**
+(`Scenes::RayTableLayout`): a storage buffer of 4096 words (64 KiB) per frame in flight, written by
+`SceneMetaData::rebuild()` beside the fixed records:
+
+- words 0 to 5: the sea (`Graphics::ViewSea`: level, presence, the five wave words), so a hit knows the height above
+  the water and the waves at its place (`EMEN_RT_LAYERED_SEA_GLSL`, the view block's functions around the bindless
+  2D table);
+- a record of ten words per surface which gives masks (`Geometry::Interface::exportRTSurfaceMasks()`, answered by
+  `CDLODTerrainResource`: the bindless slot of its mask clipmap, the cell size, the levels with their centres): the
+  mesh record names it by `GPUMeshMetaData::surfaceMasksOffset` (word `[2].y`);
+- the tables of the layered materials: the material record grew from six to **eight words**
+  (`GPURTMaterialData::WordCount`, `RTMaterialStride` of `EMEN_RT_SUBGEOMETRY_GLSL`), its word `[7].x` is
+  `tableOffset`, its flag `IsLayered` (bit 12) says a table follows. Offset 0 is "none": no record begins there.
+
+**The arrays** are reached by a sixth entry of the bindless table, `sampler2DArray textures2DArray[]` (binding 5 of
+that set, doc `06-6-bindless-textures-manager.md`): the same (uv, slice) read as the raster, the slots written by
+the scene into word 0 of each table (`SceneMetaData::resolveArrayTextures()`, 0xFFFFFFFF where the table of textures
+refused one: the hit then takes the means, traced once).
+
+**The footprints.** The level of detail of a read is `rtArrayLod()`: the texels one footprint covers.
+
+| Program | Footprint of a hit |
+|---|---|
+| `RTR` | the width of the ray's cone at the hit for the repetition (far scale, noise); divided by the cosine of the incidence (floored at 0.05) for the level of detail |
+| `RTGI` | `hitT × RtDiffuseFootprint` (0.25 m per metre travelled) |
+| Probes | `hitT × 4 / sqrt(raysPerProbe)`: the sphere of a probe shared between its rays |
+
+**When something does not fit**, the hit falls back and a warning is traced once: the ray tables full (a material
+is then seen by its record alone: the means of its GROUND layer, `IsLayered` cleared; a surface gives no masks),
+the table of array textures full (the means of every layer in place of the slices).
+
+**⚠️ The record alone is the ground layer.** A program which does not read the tables (none in the engine today)
+shows a layered material as its first layer's mean colour, roughness and metalness.
+
 ## Proof (Linux, RTX 3070 Ti, Release; the rundb file holds the numbers)
 
 Driver `nvidia 620.70.10`, the validation layer proven loaded, a window-less instance (1280 × 720), the engine's
@@ -698,7 +755,48 @@ working tree on `develop@0cd0cfc6`.
     ⚠️ **No stretch was seen to go on that ground**: a heightfield has no vertical face, and on its steepest
     slopes a noise of 45 m over X and Z is stretched two to three times, which neither picture shows. The key is
     for walls: a mesh, an overhang, a terrain of another kind; the testbed's terrain went back to the plane
-    (owner, 2026-12-30, on those pictures and their cost: "Terrain reste en plan"). Not run: macOS, Windows, AMD.
+    (owner, 2026-12-30, on those pictures and their cost: "Terrain reste en plan");
+  - **on the other devices** (2026-12-30, at `c059e714`): a material which holds both the plane and the volume
+    functions compiles and draws on an Apple M6 through MoltenVK (three launches) and on Windows on an RTX 3500
+    Ada and an Intel Raptor Lake-S device (five launches), each exit 0, 0 `VUID-`; `getLayeredMaterialLayersAt()`
+    answers the same values as Linux to the digit at five points on the three (runs
+    `2026-12-30-apple-m6-layered-volume-noise-validation`,
+    `2026-12-30-multi-layered-volume-noise-validation-on-windows`). Not run there: the picture against the twin,
+    any cost. Not run: AMD.
+- **What the rays see** (2026-12-30, the engine's working tree on `develop@22484b07`; run
+  `2026-12-30-rtx-3070-ti-layered-material-seen-by-the-rays`), every launch window-less under the validation layer,
+  ray-traced lane, exit 0, 0 `VUID-`, 0 `UNASSIGNED-`, 0 `[Error]`, the journal closed; the three programs of the
+  rays compile with the stack:
+  - **the rule at a hit agrees with its C++ twin**: a sphere of flat colours (the stack of the twin's proof, sized
+    to 1.5 m of radius) in front of a polished face of the testbed's `reflexion-debug`; each pixel of its
+    REFLECTION classified and compared with `getLayeredMaterialLayersAt()` at the point it shows: 84.4 % of 1510
+    points (the control with left and right exchanged: 47.6 %), and by distance to the nearest border the twin
+    predicts: 61 % under 3 pixels, 86 % from 3 to 5, 94 % from 5 to 8, 99.3 % from 8 to 12, 100 % beyond 12. The
+    misses are the blur of the reflection, which a standard material shows as well. Seen directly, the same
+    sphere agrees at 99.7 % (3854 points);
+  - **the slices are read, and their means are their average**: the testbed's `terrain` in a mirror box, the
+    reflection program built once with the means in place of the slices: the reflected ground's mean colour is
+    (92.8, 111.0, 43.8) with the slices and (93.8, 112.0, 44.2) with the means, its standard deviation (12.5,
+    12.9, 6.9) against (9.2, 9.8, 6.0): the same colour, less texture; the sphere of the twin through the means:
+    84.3 %;
+  - **the painted masks at a hit**: the same terrain painted with a checker of 16 m squares against the unpainted
+    one, the same pose: the squares appear in the mirror as zones with straight edges, the rest of the reflection
+    unchanged (the pictures; not counted);
+  - **the wetness at a hit**: a sphere with a wetness border across it beside a mirror, the sea at 200 m: the
+    border stands at the same height in the reflection; wet or dry classified by brightness on the lit part,
+    89.7 % of 2450 points agree with the twin in the mirror, 92.1 % seen directly: that method's ceiling is its
+    own direct score (the shading of the sphere is in the brightness);
+  - **the diffuse bounce takes the visible layer's colour**: a sphere of 2.5 m over a floor, green over red
+    against red over green (the same two materials, the rule exchanged): the floor under it differs by −2.93 red
+    and +1.36 green of 255, the pictures without the sphere equal within 0.01. `RTGI` and the probes are not
+    separated by that test;
+  - **the programs cut in two** (§ Traps) draw the same: the mirror of the terrain test has the same mean and
+    deviation to the digit before and after the cut;
+  - ⚠️ **to classify what a mirror shows, subtract the mirror**: a polished face lays its own tint over the
+    reflection (bluish there), and the dominant channel of the raw pixel agreed with the twin at 36 %; the
+    dominant channel of (pixel − the face where it reflects the sky) is the one to read;
+  - not run: macOS (no ray-traced lane there; the sixth entry of the table of textures is to be proven on
+    MoltenVK), Windows, AMD; a reflection at a grazing angle; a terrain's hit height against its drawn surface.
 
 ## Cost
 
@@ -801,6 +899,27 @@ frames per second.
 - No video memory: the wetness reads no texture of its own (the waves' are the ocean's).
 - At 1280 × 720 only, as the rest of this section; Linux only.
 
+### What the rays see (2026-12-30)
+
+The testbed's `terrain` (the shipped layered ground, no forest, sun frozen, ray-traced lane, no validation layer,
+1280 × 720, the four poses of the wetness above), three launches of the lot against three launches of the binary
+of before, the same day; run `2026-12-30-rtx-3070-ti-layered-material-seen-by-the-rays`.
+
+| | Before | With the layers at the hits |
+|---|---|---|
+| Frames per second, shore / band / mid / down (medians) | 127.0 / 150.4 / 129.0 / 161.8 | 126.2 / 149.0 / 128.1 / 160.8 |
+| `IrradianceProbes` | about 0.29 ms | about 0.36 ms (+0.064 to +0.082) |
+| `RTREffect` trace | | −0.006 to +0.047 ms |
+| `RTGIEffect` trace | | +0.002 to +0.022 ms |
+| Frame | | +0.03 to +0.10 ms |
+
+- **Within the noise of the frame rate** (under 1 %); the probes pay the most, their rays being the longest and
+  every hit of the ground evaluating the rule.
+- Video memory: 64 KiB of ray tables per frame in flight; no new texture (the arrays are the raster's).
+- A ground of few reflecting pixels: a scene whose mirror shows a layered ground over the whole screen was not
+  timed. Linux only. ⚠️ The two binaries are not one change apart: the launches of before were taken earlier the
+  same day, and three commits of animation code lie between them.
+
 ### A noise which is a volume (2026-12-30)
 
 The testbed's `terrain`, the same binary, the noise of its slopes (three octaves, read by two layers) and its
@@ -827,23 +946,30 @@ above; run `2026-12-30-rtx-3070-ti-layered-material-volume-noise`.
 | Repetition | distance blend and macro variation by graph nodes | a baked base map far away; a stochastic sampling node in Shader Graph | a far scale per layer chosen in the picture, a variation for the stack: equal to UE5's recipe, without its nodes |
 | Border | height blend (`LB_HeightBlend`) | HDRP height-based blend | height blend, `BlendDepth` |
 | Projection | triplanar by graph nodes (the world-aligned texture and normal functions, wired by hand per layer) | HDRP LayeredLit: a triplanar mapping per layer; its TerrainLit none | per layer, by a key of the file; a plane which weighs 0 is not read; sizes in metres: equal for the textures (whether theirs skip a plane was not verified), **the rule noise still stretches down a wall**; cost +0.2 to +0.3 ms of scene pass where the rock fills a 1280 × 720 view (§ Cost), theirs not measured |
-| Rays (reflections, global illumination) | the full material | the full material (HDRP) | a grey dielectric: **below both** |
+| Rays (reflections, global illumination) | hit lighting: the full material; Lumen's default: a surface cache (cards) | the full material (HDRP) | reflections: the full stack (rule, masks, wetness, the slices at the cone's level) without the layers' normal maps; diffuse rays: the stack with a mean per layer (§ What the rays see): equal for the colour and the gloss, **below both for the relief of a reflected ground** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
 | Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band and a sheet of water follow the waves drawn at that place (§ The wetness which follows the waves): above both |
 
-What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks, the relief chain, the rays) and in `wetness-modifier-of-the-layered-material` (the wet look with the temporal anti-aliasing on, the rays).
+What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks, the relief chain) and in `wetness-modifier-of-the-layered-material` (the wet look with the temporal anti-aliasing on).
 
 ## Known gaps
 
-- **No ray-tracing export**: `Interface`'s default answers (a grey dielectric). A ray-traced reflection or bounce
-  of a layered ground has no colour of its own.
+- **The rays read no normal map of a layer** (2026-12-30): a reflected layered ground is shaded with the normal of
+  its geometry; its colour, gloss and wetness are the stack's. A third array in the table of textures and the
+  tangent frame at the hit would give it; not asked yet (the reflection pipeline's own blur hides most of it at
+  the distances tested).
+- **A hit of a terrain is on its ray-tracing proxy**, which the relief depth sinks under the drawn surface: the
+  height above the water a hit computes is lower by that much. Not measured against the wetness border.
+- **The diffuse bounce and the probes were proven together, not apart** (§ Proof): the floor under a sphere takes
+  the colour of the visible layer; which of the two programs carried it was not separated.
+- **The ray tables hold 4096 words for a scene**: its sea, eight surfaces with masks, about ten stacks of sixteen
+  layers. Beyond, a warning and the fallbacks of § What the rays see.
 - **The slices stay in memory** after the upload (doc 62 § Known gaps): 12 MiB of RGBA per layer at 1024² for the
   three arrays.
 - **The wetness leaves no trail**: the sheet of water is where the wave is at this instant and the ground dries at
   once behind it; a drying which takes seconds needs a state per pixel of ground (a texture which follows the shore).
-  The band's height follows the sea state, not each wave. The rays do not see the wetness (they do not see the
-  layers either).
+  The band's height follows the sea state, not each wave.
 - **The waves on the C++ side are a number the caller gives** (`SurfacePoint::waveHeight`): the CPU has neither the
   spectrum's shelter map nor the displacement; `weights()` answers the wetness of a sea at rest unless told. `getSea()` answers the two ends in `waves`
   (`open`, `sheltered`: `Graphics::ViewSea::openWaveHeight()` and `shelteredWaveHeight()`, from what the render
@@ -915,6 +1041,15 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
   a class which samples textures raises both flags, or the vertex stage gives no UV and the program fails to link.
 - **A change of a function of `LayerRules` is a change of its twin**: the GLSL text and the C++ under it are kept in
   the same order of operations, and the agreement is measured (the sphere of the proof), never assumed.
+- **A change of `surface()` is a change of `rtLayeredSurface()`** (2026-12-30): the rays lay the stack by a text of
+  their own (`RTLayeredGLSL.hpp`), which reads the numbers from a table where the raster reads them from its
+  block. The small functions are shared (`LayerRulesGLSL.hpp`: the cover, the noises, the porosity, the far
+  share, the plane weights); the order of the layers, the wetness and the variation are written twice. A number
+  added to the block is added to `LayeredRayTable` and to `writeRayTable()`, and the mirror test is run again.
+- **The programs of the rays are close to the longest string literal a compiler takes** (2026-12-30): the stack
+  took `RTR`'s and `RTGI`'s past 65535 bytes; they are two constants each, joined where the module is built, and
+  each one asserts its length (`Effects::MaxProgramLiteralBytes`). `docs/caution-points.md` § *MSVC caps a single
+  string literal*.
 - The terrain's `getNormalAt()` is an interpolated normal, NOT of unit length (base `VertexFactory::Grid`):
   `LayerRules::weights()` normalizes what it is given.
 - **A triplanar layer reads `dFdx` / `dFdy` of the world position once, outside every branch**, like the

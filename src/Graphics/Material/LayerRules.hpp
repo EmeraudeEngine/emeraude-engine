@@ -418,6 +418,33 @@ namespace EmEn::Graphics::Material
 			}
 
 			/**
+			 * @brief Returns the rule of the wetness.
+			 * @return const Rule * nullptr for a stack without a wetness.
+			 */
+			[[nodiscard]]
+			const Rule *
+			wetness () const noexcept
+			{
+				return m_wetness.has_value() ? &*m_wetness : nullptr;
+			}
+
+			/**
+			 * @brief Appends the noises as the table of the rays holds them (LayeredRayTable::FieldsWord): MaxFields
+			 * words (1 / scale in metres, octaves, seed, 1 for a volume), those the stack has not being zeros.
+			 * @param words Where they are appended, four floats a word.
+			 */
+			void appendRayFields (std::vector< float > & words) const noexcept;
+
+			/**
+			 * @brief Appends one rule as the table of the rays holds it: MaxTerms terms of LayeredRayTable::TermWords
+			 * words, (min, max, feather below, feather above) then (amplitude, heights of the waves, type, noise; -1
+			 * for none), those the rule has not being zeros.
+			 * @param words Where they are appended, four floats a word.
+			 * @param rule The rule.
+			 */
+			static void appendRayRule (std::vector< float > & words, const Rule & rule) noexcept;
+
+			/**
 			 * @brief Returns the layer a mask paints.
 			 * @param mask The mask.
 			 * @return size_t layerCount() when the mask paints no layer.

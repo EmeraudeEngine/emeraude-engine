@@ -12,10 +12,13 @@
 
 **Descriptor sets** (trace pass):
 - Set 0: what the frame traces (`FrameContext::rayTracing`, bound by the family's `bindTraceSets()`) — TLAS (binding 0), mesh metadata SSBO (binding 1),
-  material data SSBO (binding 2), light array SSBO (binding 3), sub-geometry table SSBO (binding 4)
+  material data SSBO (binding 2), light array SSBO (binding 3), sub-geometry table SSBO (binding 4), the ray
+  tables of the scene (binding 5, 2026-12-30: the sea, the masks of the surfaces, the stacks of the layered
+  materials; `Scenes::RayTableLayout`, graphics doc `63-layered-materials.md` § What the rays see)
 - Set 1: Input textures — depth (binding 0), normals (binding 1), environment cubemap (binding 2),
   scene albedo (binding 3 — the effect declares `requiresAlbedo()`)
-- Set 2: Bindless textures from `BindlessTextureManager` — sampler2D[] (binding 1)
+- Set 2: Bindless textures from `BindlessTextureManager` — sampler2D[] (binding 1), sampler2DArray[] (binding 5:
+  the slices of a layered material at a hit, the masks of its surface)
 
 **Primary-surface Fresnel is a COLOR (fixed Aug 2026):**
 `F0 = mix(vec3(0.04), originAlbedo, originMetalness)` — a metal tints its reflection by its

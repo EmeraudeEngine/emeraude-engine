@@ -149,7 +149,8 @@ namespace EmEn::Graphics
 		 * binding 1 = mesh metadata SSBO,
 		 * binding 2 = material data SSBO,
 		 * binding 3 = light array SSBO,
-		 * binding 4 = sub-geometry table SSBO. */
+		 * binding 4 = sub-geometry table SSBO,
+		 * binding 5 = ray tables SSBO (the sea, the masks of the surfaces, the tables of the layered materials). */
 		auto setLayout = std::make_shared< DescriptorSetLayout >(device, "RTDescriptorSet");
 
 		/* FRAGMENT for the post-process effects (fullscreen passes), COMPUTE for the irradiance probe
@@ -161,7 +162,8 @@ namespace EmEn::Graphics
 			 !setLayout->declareStorageBuffer(1, Stages) ||
 			 !setLayout->declareStorageBuffer(2, Stages) ||
 			 !setLayout->declareStorageBuffer(3, Stages) ||
-			 !setLayout->declareStorageBuffer(4, Stages) )
+			 !setLayout->declareStorageBuffer(4, Stages) ||
+			 !setLayout->declareStorageBuffer(5, Stages) )
 		{
 			TraceError{ClassId} << "Unable to declare the ray-tracing descriptor set layout bindings !";
 
@@ -239,7 +241,7 @@ namespace EmEn::Graphics
 		/* NOTE: Only the current frame's descriptor set is written, to avoid a write while another one is pending. */
 		const auto & descriptorSet = *m_descriptorSets[frameIndex];
 
-		/* Bindings 1-4: the scene's storage buffers (per frame where they are: no CPU/GPU race). A buffer the scene does
+		/* Bindings 1-5: the scene's storage buffers (per frame where they are: no CPU/GPU race). A buffer the scene does
 		 * not provide gets the stand-in: the programs statically use every binding, so none may stay unwritten. */
 		const auto writeStorage = [this, &descriptorSet] (uint32_t binding, const ShaderStorageBufferObject * buffer) noexcept {
 			const auto & bound = buffer != nullptr ? *buffer : *m_standInSSBO;
@@ -258,7 +260,8 @@ namespace EmEn::Graphics
 			 !writeStorage(1, sceneMetaData.meshMetaDataSSBO(frameIndex)) ||
 			 !writeStorage(2, sceneMetaData.materialDataSSBO(frameIndex)) ||
 			 !writeStorage(3, lightSet.RTLightBuffer(frameIndex)) ||
-			 !writeStorage(4, sceneMetaData.subGeometryDataSSBO(frameIndex)) )
+			 !writeStorage(4, sceneMetaData.subGeometryDataSSBO(frameIndex)) ||
+			 !writeStorage(5, sceneMetaData.rayTableSSBO(frameIndex)) )
 		{
 			TraceError{ClassId} << "Unable to write the ray-tracing descriptor set of the frame " << frameIndex << ": this frame does not trace !";
 

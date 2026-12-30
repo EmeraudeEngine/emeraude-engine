@@ -66,6 +66,7 @@ namespace EmEn::Vulkan
 namespace EmEn::Vulkan
 {
 	class DescriptorSet;
+	class TextureInterface;
 }
 
 namespace EmEn::Graphics
@@ -439,6 +440,25 @@ namespace EmEn::Graphics::Geometry
 			surfaceUpdatedFrame () const noexcept
 			{
 				return m_surfaceUpdatedFrame.load(std::memory_order_relaxed);
+			}
+
+			/**
+			 * @brief Appends what a ray needs to read the masks of this surface at a hit (the record of
+			 * Scenes::RayTableLayout::SurfaceMasksWords words) and returns the texture which holds them.
+			 * @note Render thread, per frame and per render target (Scenes::SceneMetaData::rebuild()), after
+			 * updateSurfaceVideoMemory() of the frame. The FIRST float of the record is the scene's: it writes there the
+			 * bindless slot of the returned texture. The positions of the record are in the space of the geometry: a
+			 * program brings its hit there before reading.
+			 * @param words Where the record is appended, four floats a word.
+			 * @return std::shared_ptr< Vulkan::TextureInterface > A 2D array texture, one layer per level, the SAME
+			 * object from one frame to the next; nullptr, and nothing appended, for a geometry which gives no masks.
+			 */
+			[[nodiscard]]
+			virtual
+			std::shared_ptr< Vulkan::TextureInterface >
+			exportRTSurfaceMasks ([[maybe_unused]] std::vector< float > & words) const noexcept
+			{
+				return nullptr;
 			}
 
 			/**

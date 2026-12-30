@@ -340,6 +340,12 @@ The trace pass is the interesting one:
   was actually built with, never re-derived; there is no per-instance ceiling (the inline
   `materialIndices[4]` it replaced mis-materialled every group past the fourth, and
   `Humans/OldMan` has seven).
+- **A layered material is laid at the hit (2026-12-30).** A material record flagged `IsLayered` names a table of
+  the scene's ray tables (set 0, binding 5); the hit evaluates the stack's rule, the masks of its surface and its
+  wetness, and reads the slices of the layers which weigh at the footprint of the ray's cone
+  (`rtLayeredSurface()`, `Graphics/Effects/Shared/RTLayeredGLSL.hpp`): albedo, roughness, metalness and occlusion
+  come from it, the normal stays the geometry's. `RTGI` and the probes take the mean of each layer instead of its
+  slices. Graphics doc `63-layered-materials.md` § What the rays see.
 - Each light's contribution is gated by a shadow ray, but **only for lights that cast shadows in
   the raster passes** — a light without a shadow map deliberately shines through geometry on
   screen, and the reflection must match the image.

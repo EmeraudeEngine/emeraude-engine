@@ -28,11 +28,13 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -41,11 +43,15 @@
 #include "FastJSON.hpp"
 #include "Graphics/ImageResource.hpp"
 #include "Graphics/Material/AbstractSurface.hpp"
+#include "Graphics/Material/GPURTMaterialData.hpp"
 #include "Graphics/Material/Interface.hpp"
+#include "Graphics/Material/LayeredRayTable.hpp"
 #include "Graphics/Material/LayerRules.hpp"
+#include "Graphics/Material/LayerRulesGLSL.hpp"
 #include "Graphics/Material/SurfaceProgram.hpp"
 #include "Graphics/TextureResource/Texture2DArray.hpp"
 #include "Graphics/Types.hpp"
+#include "Math/Base.hpp"
 #include "Mutex.hpp"
 #include "Physics/PhysicalMaterial.hpp"
 #include "PixelFactory/Color.hpp"
@@ -110,12 +116,7 @@ namespace EmEn::Graphics::Material
 			"\t" "}" "\n\n"
 			"\t" "return texel;" "\n"
 			"}" "\n\n"
-			"/* How much of its far scale a layer shows: 1 where one of its tiles is narrower than blend.x of the" "\n"
-			" * height of the view, 0 where it is wider than blend.y. */" "\n"
-			"float emFarWeight (float tilesPerView, vec2 blend)" "\n"
-			"{" "\n"
-			"\t" "return 1.0 - smoothstep(blend.x, blend.y, 1.0 / max(tilesPerView, 1.0e-6));" "\n"
-			"}" "\n\n"
+			EMEN_LAYER_FAR_WEIGHT_GLSL
 		};
 
 		/* What the generated surface() calls to read a triplanar layer; written when a layer asks for it.
@@ -133,14 +134,7 @@ namespace EmEn::Graphics::Material
 		 * relief follows the surface and not the plane. */
 		/* The wetness: how much water a layer takes. S. Lagarde, "Water drop 3b - Physically based wet surfaces", 2013,
 		 * https://seblagarde.wordpress.com/2013/04/14/water-drop-3b-physically-based-wet-surfaces/ */
-		constexpr std::string_view WetFunctions{
-			"/* How much water a layer takes, from 0 to 1: what its file gives, or else what its roughness (data.g) and its" "\n"
-			" * metalness (data.b) tell. model: (-, -, the roughness where the porosity begins, the one where it is whole). */" "\n"
-			"float emPorosityOf (float given, vec4 data, vec4 model)" "\n"
-			"{" "\n"
-			"\t" "return given >= 0.0 ? given : clamp((data.g - model.z) / max(model.w - model.z, 1.0e-6), 0.0, 1.0) * (1.0 - data.b);" "\n"
-			"}" "\n\n"
-		};
+		constexpr std::string_view WetFunctions{EMEN_LAYER_POROSITY_GLSL};
 		static_assert(LayeredResource::PorosityRoughnessStart < LayeredResource::PorosityRoughnessEnd, "The porosity grows with the roughness.");
 		static_assert(LayeredResource::WetFilmFade > 0.0F, "smoothstep() needs two different edges.");
 
@@ -149,13 +143,7 @@ namespace EmEn::Graphics::Material
 		static_assert(LayeredResource::SheetUnderFade == 0.02F, "SheetUnderFadeText is LayeredResource::SheetUnderFade.");
 
 		constexpr std::string_view TriplanarFunctions{
-			"/* The weights of the three planes of the world for a surface of this normal: their sum is 1, and a plane" "\n"
-			" * the surface faces by less than 'offset' weighs exactly 0. */" "\n"
-			"vec3 emPlaneWeights (vec3 normal, float offset)" "\n"
-			"{" "\n"
-			"\t" "const vec3 weights = max(abs(normal) - offset, 0.0);" "\n\n"
-			"\t" "return weights / max(weights.x + weights.y + weights.z, 1.0e-6);" "\n"
-			"}" "\n\n"
+			EMEN_LAYER_PLANE_WEIGHTS_GLSL
 			"/* Reads one slice on one plane, at the position p (its derivatives px, py): u grows along 'tangent', v" "\n"
 			" * decreases along 'bitangent'. word: as emRead(), its repeats being per metre. */" "\n"
 			"vec4 emReadPlane (sampler2DArray map, vec3 p, vec3 px, vec3 py, vec3 tangent, vec3 bitangent, float slice, vec4 word, float farShare)" "\n"
@@ -1735,12 +1723,18 @@ namespace EmEn::Graphics::Material
 		slices.normal.reserve(m_layers.size());
 		slices.data.reserve(m_layers.size());
 
+		/* The means of every layer, taken while its slices are in memory: what a ray which reads no texture takes. */
+		std::vector< LayerMeans > means;
+		means.reserve(m_layers.size());
+
 		for ( size_t index = 0; index < m_layers.size(); ++index )
 		{
 			if ( stopToken.stop_requested() || !this->composeLayer(index, m_layers[index], slices) )
 			{
 				return false;
 			}
+
+			means.emplace_back(meansOf(slices));
 		}
 
 		m_albedoArray = this->createArray(renderer, stopToken, ArrayUsage::Albedo, slices);
@@ -1752,9 +1746,168 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
+		this->writeRayTable(means);
+
 		TraceInfo{ClassId} << "The layered material '" << this->name() << "' holds " << m_layers.size() << " layer(s) in three array textures of " << m_sliceSize << " texels a side.";
 
 		return true;
+	}
+
+	LayeredResource::LayerMeans
+	LayeredResource::meansOf (const SliceSet & slices) noexcept
+	{
+		LayerMeans means;
+
+		if ( slices.albedo.empty() || slices.data.empty() )
+		{
+			return means;
+		}
+
+		/* The slices are four bytes a texel (SliceSet::addLayer()). */
+		constexpr size_t Channels{4};
+
+		/* What a byte of the albedo is in linear light (IEC 61966-2-1): the mean of a colour is taken there. */
+		std::array< float, 256 > linear{};
+
+		for ( size_t code = 0; auto & value : linear )
+		{
+			const auto encoded = static_cast< float >(code) / 255.0F;
+
+			value = encoded <= 0.04045F ? encoded / 12.92F : Math::power((encoded + 0.055F) / 1.055F, 2.4F);
+
+			++code;
+		}
+
+		/* NOTE: A byte reads the table whole: 256 values. */
+		const std::span< const float, 256 > toLinear{linear};
+
+		/* NOTE: Sums in double: a slice of 4096 texels a side holds 16 million values. */
+		if ( const auto & bytes = slices.albedo.back().data(); bytes.size() >= Channels )
+		{
+			std::array< double, 3 > sums{};
+			const auto texels = bytes.size() / Channels;
+
+			for ( size_t texel = 0; texel < texels; ++texel )
+			{
+				const auto offset = texel * Channels;
+
+				sums[0] += static_cast< double >(toLinear[bytes[offset]]);
+				sums[1] += static_cast< double >(toLinear[bytes[offset + 1]]);
+				sums[2] += static_cast< double >(toLinear[bytes[offset + 2]]);
+			}
+
+			std::ranges::transform(sums, means.albedo.begin(), [texels] (double sum) {
+				return static_cast< float >(sum / static_cast< double >(texels));
+			});
+		}
+
+		if ( const auto & bytes = slices.data.back().data(); bytes.size() >= Channels )
+		{
+			std::array< double, Channels > sums{};
+			const auto texels = bytes.size() / Channels;
+			auto byte = bytes.cbegin();
+
+			/* NOTE: texels * Channels bytes are read: never past the end. */
+			for ( size_t texel = 0; texel < texels; ++texel )
+			{
+				for ( auto & sum : sums )
+				{
+					sum += static_cast< double >(*byte);
+
+					++byte;
+				}
+			}
+
+			std::ranges::transform(sums, means.data.begin(), [texels] (double sum) {
+				return static_cast< float >(sum / (static_cast< double >(texels) * 255.0));
+			});
+		}
+
+		return means;
+	}
+
+	void
+	LayeredResource::writeRayTable (const std::vector< LayerMeans > & means) noexcept
+	{
+		std::vector< float > words;
+		words.reserve(LayeredRayTable::wordCount(m_layers.size()) * 4);
+
+		const auto * wetness = m_rules.wetness();
+
+		/* SlotsWord: the scene writes it. */
+		words.insert(words.end(), {-1.0F, -1.0F, -1.0F, -1.0F});
+		/* StackWord. */
+		words.insert(words.end(), {m_rules.blendDepth(), static_cast< float >(m_layers.size()), static_cast< float >(m_rules.fieldCount()), wetness != nullptr ? static_cast< float >(wetness->size()) : -1.0F});
+		/* ScalesWord: the two shares are those of word 0 of the block. */
+		words.insert(words.end(), {m_farTileSize, m_farTileSize * 2.0F, m_variationField != LayerRules::NoField ? static_cast< float >(m_variationField) : -1.0F, m_variationAmplitude});
+		/* WetModelWord, WetFilmWord: the words surface() names emWetModel and the film's. */
+		words.insert(words.end(), {WetDarkestFactor, WetRoughnessShare, PorosityRoughnessStart, PorosityRoughnessEnd});
+		words.insert(words.end(), {WetFilmFade, wetness != nullptr ? m_sheetDepth : 0.0F, m_sheetRoughness, SheetCrestFactor});
+		/* PlanesWord. */
+		words.insert(words.end(), {TriplanarPlaneOffset, SheetUnderFade, 0.0F, 0.0F});
+
+		m_rules.appendRayFields(words);
+
+		LayerRules::appendRayRule(words, wetness != nullptr ? *wetness : LayerRules::Rule{});
+
+		for ( size_t index = 0; index < m_layers.size(); ++index )
+		{
+			const auto & layer = m_layers[index];
+			const auto & layerMeans = index < means.size() ? means[index] : LayerMeans{};
+			const auto painted = m_rules.paintedBy(index);
+			const auto flags =
+				( layer.triplanar ? LayeredRayTable::Triplanar : 0U ) |
+				( m_rules.liesByRule(index) ? 0U : LayeredRayTable::PaintedAlone );
+
+			words.insert(words.end(), {layer.scale.x(), layer.scale.y(), layer.normalScale, layer.farRatio});
+			words.insert(words.end(), {static_cast< float >(flags), painted != LayerRules::NoMask ? static_cast< float >(painted) : -1.0F, static_cast< float >(m_rules.rule(index).size()), layer.porosity});
+			words.insert(words.end(), {layerMeans.albedo[0], layerMeans.albedo[1], layerMeans.albedo[2], 0.0F});
+			words.insert(words.end(), {layerMeans.data[0], layerMeans.data[1], layerMeans.data[2], layerMeans.data[3]});
+
+			LayerRules::appendRayRule(words, m_rules.rule(index));
+		}
+
+		const MutexLock lock{this->propertiesAccess()};
+
+		m_rayTable = std::move(words);
+	}
+
+	void
+	LayeredResource::exportRTMaterialData (GPURTMaterialData & outData) const noexcept
+	{
+		outData = GPURTMaterialData{};
+
+		const MutexLock lock{this->propertiesAccess()};
+
+		if ( m_rayTable.size() < LayeredRayTable::wordCount(1) * 4 )
+		{
+			return;
+		}
+
+		/* The means of the ground: what a program which reads no table shows of the material. */
+		const auto ground = (LayeredRayTable::LayersWord + 2) * 4;
+
+		outData.albedo = {m_rayTable[ground], m_rayTable[ground + 1], m_rayTable[ground + 2], 1.0F};
+		outData.roughness = m_rayTable[ground + 5];
+		outData.metalness = m_rayTable[ground + 6];
+		outData.flags |= GPURTMaterialData::IsLayered;
+	}
+
+	void
+	LayeredResource::exportRTTable (std::vector< float > & words) const noexcept
+	{
+		const MutexLock lock{this->propertiesAccess()};
+
+		words.insert(words.end(), m_rayTable.cbegin(), m_rayTable.cend());
+	}
+
+	void
+	LayeredResource::collectRTArrayTextures (std::vector< std::shared_ptr< Vulkan::TextureInterface > > & textures) const noexcept
+	{
+		/* NOTE: The arrays are set by the creation, before the material is given to anything which draws. The normal
+		 * maps of the layers are not read at a hit: their array takes no slot of the table. */
+		textures.emplace_back(m_albedoArray);
+		textures.emplace_back(m_dataArray);
 	}
 
 	std::string

@@ -6592,6 +6592,21 @@ misleading.
 - **Preventive:** when an embedded shader approaches ~16 KB, split it *before* it crosses the line —
   the other RTR shaders (`RTRBlurFragmentShader`, `RTRCompositeFragmentShader`) are still small but any
   shader that keeps growing will re-trigger this on the next Windows build.
+- **A second limit, on the JOINED literal: 65535 bytes (2026-12-30).** Adjacent pieces only move the first limit:
+  once concatenated, one string literal over 65535 bytes is MSVC's `fatal error C1091` and clang's
+  `-Woverlength-strings` (from `-Wpedantic`, an error here: "string literal of length 89542 exceeds maximum length
+  65536 that C++ compilers are required to support"). GCC says nothing, so the Linux build stays green. Met when
+  the stack of the layered materials entered the programs of the rays: `RTRTraceFragmentShader` 89542 bytes,
+  `RTGITraceFragmentShader` 76321 (they stood just under the limit before).
+  - **Fix:** two `constexpr` constants (`…Head`, `…Body`), joined at run time where the module is built
+    (`std::string{Head} + Body`, once per pipeline creation). Sizes after the cut: RTR 28742 + 60802, RTGI
+    29004 + 47318, the probes' trace program 58223 in one piece.
+  - **Guard:** each of those constants carries
+    `static_assert(std::char_traits< char >::length(X) <= Effects::MaxProgramLiteralBytes, …)`
+    (`Graphics/Effects/Shared/RTAlphaTestGLSL.hpp`), so GCC refuses what MSVC and clang would. A new long program
+    gets the same assertion. The per-piece limit of 16380 bytes has no such guard (a piece is not an object):
+    count the pieces of a file with a script before pushing for Windows.
+  - ⚠️ `RTRTraceFragmentShaderBody` (60802) and the probes' program (58223) are the next ones to reach it.
 
 ### A GLSL MACRO holds exactly ONE raw string — cppcheck abandons the TU otherwise (2026-10-19)
 

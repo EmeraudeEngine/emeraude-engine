@@ -97,8 +97,12 @@ namespace EmEn::Scenes
 		/** @brief Index of this instance's FIRST row in the sub-geometry table. The row of a
 		 * hit is `subGeometryTableOffset + rayQueryGetIntersectionGeometryIndexEXT(...)`. */
 		uint32_t subGeometryTableOffset{0};
+		/** @brief Where the record of the masks of this instance's surface begins in the ray tables of the scene, in
+		 * words of four floats (RayTableLayout::SurfaceMasksWords); 0 for an instance whose geometry gives no masks
+		 * (Graphics::Geometry::Interface::exportRTSurfaceMasks()). */
+		uint32_t surfaceMasksOffset{0};
 		/** @brief Padding to the 16-byte std430 alignment. Free for a future per-instance field. */
-		std::array< uint32_t, 3 > reserved{};
+		std::array< uint32_t, 2 > reserved{};
 	};
 
 	static_assert(sizeof(GPUMeshMetaData) == 48, "GPUMeshMetaData must be 48 bytes for std430.");

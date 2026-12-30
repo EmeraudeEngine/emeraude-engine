@@ -54,6 +54,18 @@ namespace EmEn::Graphics::Material
 		/* Default: no textures. */
 	}
 
+	void
+	Interface::exportRTTable (std::vector< float > & /*words*/) const noexcept
+	{
+		/* Default: no table. */
+	}
+
+	void
+	Interface::collectRTArrayTextures (std::vector< std::shared_ptr< Vulkan::TextureInterface > > & /*textures*/) const noexcept
+	{
+		/* Default: no array texture. */
+	}
+
 	bool
 	Interface::onDependenciesLoaded (const std::stop_token & stopToken) noexcept
 	{

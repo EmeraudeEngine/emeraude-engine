@@ -161,7 +161,8 @@ namespace EmEn::Graphics
 			"2D[" << m_maxTextures2D << "], "
 			"3D[" << m_maxTextures3D << "], "
 			"Cube[" << m_maxTexturesCube << "], "
-			"CubeArray[" << m_maxTexturesCubeArray << "] textures.";
+			"CubeArray[" << m_maxTexturesCubeArray << "], "
+			"2DArray[" << m_maxTextures2DArray << "] textures.";
 
 		return true;
 	}
@@ -222,7 +223,7 @@ namespace EmEn::Graphics
 	{
 		/* The table can never claim the whole device budget — see OtherSetsSamplerHeadroom. */
 		constexpr uint32_t minimalTotal =
-			MinimalMaxTextures1D + MinimalMaxTextures3D + (2 * MinimalTexturesPerDynamicArray) + MinimalMaxTexturesCube;
+			MinimalMaxTextures1D + MinimalMaxTextures3D + (2 * MinimalTexturesPerDynamicArray) + MinimalMaxTexturesCube + MinimalMaxTextures2DArray;
 
 		if ( deviceBudget < OtherSetsSamplerHeadroom + minimalTotal )
 		{
@@ -238,7 +239,7 @@ namespace EmEn::Graphics
 
 		constexpr uint32_t desiredTotal =
 			DesiredMaxTextures1D + DesiredMaxTextures2D + DesiredMaxTextures3D +
-			DesiredMaxTexturesCube + DesiredMaxTexturesCubeArray;
+			DesiredMaxTexturesCube + DesiredMaxTexturesCubeArray + DesiredMaxTextures2DArray;
 
 		if ( desiredTotal <= budget )
 		{
@@ -247,6 +248,7 @@ namespace EmEn::Graphics
 			m_maxTextures3D = DesiredMaxTextures3D;
 			m_maxTexturesCube = DesiredMaxTexturesCube;
 			m_maxTexturesCubeArray = DesiredMaxTexturesCubeArray;
+			m_maxTextures2DArray = DesiredMaxTextures2DArray;
 
 			return true;
 		}
@@ -254,7 +256,7 @@ namespace EmEn::Graphics
 		/* Reduced profile: fixed floors for the secondary arrays, the remainder to the 2D array.
 		 * The reserved region is untouched here — only the capacities shrink. */
 		constexpr uint32_t reducedSecondaryTotal =
-			ReducedMaxTextures1D + ReducedMaxTextures3D + ReducedMaxTexturesCube + ReducedMaxTexturesCubeArray;
+			ReducedMaxTextures1D + ReducedMaxTextures3D + ReducedMaxTexturesCube + ReducedMaxTexturesCubeArray + ReducedMaxTextures2DArray;
 
 		if ( budget >= reducedSecondaryTotal + MinTexturesPerArray )
 		{
@@ -262,6 +264,7 @@ namespace EmEn::Graphics
 			m_maxTextures3D = ReducedMaxTextures3D;
 			m_maxTexturesCube = ReducedMaxTexturesCube;
 			m_maxTexturesCubeArray = ReducedMaxTexturesCubeArray;
+			m_maxTextures2DArray = ReducedMaxTextures2DArray;
 			m_maxTextures2D = std::min(budget - reducedSecondaryTotal, DesiredMaxTextures2D);
 
 			TraceWarning{ClassId} <<
@@ -271,7 +274,8 @@ namespace EmEn::Graphics
 				"2D[" << m_maxTextures2D << "], "
 				"3D[" << m_maxTextures3D << "], "
 				"Cube[" << m_maxTexturesCube << "], "
-				"CubeArray[" << m_maxTexturesCubeArray << "]. "
+				"CubeArray[" << m_maxTexturesCubeArray << "], "
+				"2DArray[" << m_maxTextures2DArray << "]. "
 				"A scene needing more textures of one type will fail to register them.";
 
 			return true;
@@ -295,6 +299,7 @@ namespace EmEn::Graphics
 		/* The cube array keeps every frame's IBL group below its dynamic slots (firstDynamicCubeSlot()). */
 		m_maxTexturesCube = MinimalMaxTexturesCube;
 		m_maxTexturesCubeArray = MinimalTexturesPerDynamicArray;
+		m_maxTextures2DArray = MinimalMaxTextures2DArray;
 		m_maxTextures2D = std::min(budget - (minimalTotal - MinimalTexturesPerDynamicArray), DesiredMaxTextures2D);
 
 		TraceWarning{ClassId} <<
@@ -305,6 +310,7 @@ namespace EmEn::Graphics
 			"3D[" << m_maxTextures3D << "], "
 			"Cube[" << m_maxTexturesCube << "], "
 			"CubeArray[" << m_maxTexturesCubeArray << "], "
+			"2DArray[" << m_maxTextures2DArray << "], "
 			"first dynamic slot lowered from " << FirstDynamicSlot << " to " << m_firstDynamicSlot << ". "
 			"This is a virtualised or non-conformant device: the engine runs, but a scene of any "
 			"size will fail to register textures.";
@@ -321,15 +327,16 @@ namespace EmEn::Graphics
 			VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
 		constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
-		const std::array< VkDescriptorSetLayoutBinding, 5 > bindings{{
+		const std::array< VkDescriptorSetLayoutBinding, 6 > bindings{{
 			{.binding = Texture1DBinding, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = m_maxTextures1D, .stageFlags = stages, .pImmutableSamplers = nullptr},
 			{.binding = Texture2DBinding, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = m_maxTextures2D, .stageFlags = stages, .pImmutableSamplers = nullptr},
 			{.binding = Texture3DBinding, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = m_maxTextures3D, .stageFlags = stages, .pImmutableSamplers = nullptr},
 			{.binding = TextureCubeBinding, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = m_maxTexturesCube, .stageFlags = stages, .pImmutableSamplers = nullptr},
-			{.binding = TextureCubeArrayBinding, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = m_maxTexturesCubeArray, .stageFlags = stages, .pImmutableSamplers = nullptr}
+			{.binding = TextureCubeArrayBinding, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = m_maxTexturesCubeArray, .stageFlags = stages, .pImmutableSamplers = nullptr},
+			{.binding = Texture2DArrayBinding, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = m_maxTextures2DArray, .stageFlags = stages, .pImmutableSamplers = nullptr}
 		}};
 
-		const std::array< VkDescriptorBindingFlags, 5 > flags{bindingFlags, bindingFlags, bindingFlags, bindingFlags, bindingFlags};
+		const std::array< VkDescriptorBindingFlags, 6 > flags{bindingFlags, bindingFlags, bindingFlags, bindingFlags, bindingFlags, bindingFlags};
 
 		VkDescriptorSetLayoutBindingFlagsCreateInfo flagsCreateInfo{};
 		flagsCreateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
@@ -426,6 +433,14 @@ namespace EmEn::Graphics
 			return false;
 		}
 
+		/* Binding 5: sampler2DArray array */
+		if ( !m_descriptorSetLayout->declare(VkDescriptorSetLayoutBinding{Texture2DArrayBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, m_maxTextures2DArray, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr}, bindingFlags) )
+		{
+			Tracer::error(ClassId, "Failed to declare 2D array texture binding !");
+
+			return false;
+		}
+
 		/* Create the layout on hardware via the LayoutManager. */
 		if ( !layoutManager.createDescriptorSetLayout(m_descriptorSetLayout) )
 		{
@@ -442,7 +457,7 @@ namespace EmEn::Graphics
 	{
 		/* Pool sizes for each texture type. */
 		const std::vector< VkDescriptorPoolSize > poolSizes{
-			{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, m_maxTextures1D + m_maxTextures2D + m_maxTextures3D + m_maxTexturesCube + m_maxTexturesCubeArray}
+			{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, m_maxTextures1D + m_maxTextures2D + m_maxTextures3D + m_maxTexturesCube + m_maxTexturesCubeArray + m_maxTextures2DArray}
 		};
 
 		/* Create pool with UPDATE_AFTER_BIND flag and FREE_DESCRIPTOR_SET_BIT
@@ -597,6 +612,15 @@ namespace EmEn::Graphics
 			if ( const auto * texture = entry.texture.get(); texture != nullptr && texture->isCreated() )
 			{
 				static_cast< void >(this->writeTextureToDescriptorSet(Texture3DBinding, entry.globalIndex, *texture));
+			}
+		}
+
+		/* 2D array textures (the layers of a layered material, the masks of a surface: what a ray reads at a hit). */
+		for ( const auto & entry : snapshot.textures2DArray )
+		{
+			if ( const auto * texture = entry.texture.get(); texture != nullptr && texture->isCreated() )
+			{
+				static_cast< void >(this->writeTextureToDescriptorSet(Texture2DArrayBinding, entry.globalIndex, *texture));
 			}
 		}
 	}

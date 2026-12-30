@@ -35,6 +35,7 @@
 #include "Graphics/Effects/Shared/LineLightGLSL.hpp"
 #include "Graphics/Effects/Shared/ReflectedMediaGLSL.hpp"
 #include "Graphics/Effects/Shared/RTAlphaTestGLSL.hpp"
+#include "Graphics/Effects/Shared/RTLayeredGLSL.hpp"
 #include "Graphics/Effects/Shared/TracedLightGLSL.hpp"
 #include "Graphics/Effects/Shared/ViewDepthGLSL.hpp"
 #include "Graphics/IndirectPostProcessEffect.hpp"
@@ -96,7 +97,7 @@ namespace
 	 * Descriptor set 2 (bindless textures — from BindlessTextureManager):
 	 *   binding 1: sampler2D[] (2D texture array)
 	 */
-	constexpr auto RTRTraceFragmentShader = R"GLSL(
+	constexpr auto RTRTraceFragmentShaderHead = R"GLSL(
 #version 460
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference2 : require
@@ -157,6 +158,15 @@ layout(set = 1, binding = 4, rg16f) uniform writeonly image2D coneImage;
  * (reserved slots: 1 = scene irradiance E/pi, 2 = GGX-prefiltered environment). */
 layout(set = 2, binding = 1) uniform sampler2D textures2D[];
 layout(set = 2, binding = 3) uniform samplerCube texturesCube[];
+
+/* A layered material at a hit: the ray tables (set 0, binding 5), the bindless 2D array textures (set 2, binding 5)
+ * and the stack itself. See Effects/Shared/RTLayeredGLSL.hpp. */
+)GLSL" EMEN_RT_LAYERED_GLSL(2);
+
+	/* The rest of the program. ⚠️ Two constants, joined where the module is built: once its pieces are joined, a
+	 * string literal over 65535 bytes is refused by MSVC (C1091) and by clang's -Woverlength-strings; the stack of
+	 * the layered materials took this program past it (docs/caution-points.md). */
+	constexpr auto RTRTraceFragmentShaderBody = R"GLSL(
 
 /* Irradiance probe volume (set 3): the radiance cache, read at every hit for the indirect diffuse
  * the reflected surface receives — on screen or not. See Effects/Shared/IrradianceProbesGLSL.hpp. */
@@ -275,9 +285,11 @@ struct MeshAccessor
 /* GPUMeshMetaData layout (3 uvec4 = 48 bytes per instance):
  *   [0] = (vbAddrLo, vbAddrHi, ibAddrLo, ibAddrHi)
  *   [1] = (strideBytes, uvOffsetBytes, normalOffsetBytes, subGeometryCount)
- *   [2] = (subGeometryTableOffset, reserved x3) — the instance's first row in the
+ *   [2] = (subGeometryTableOffset, surfaceMasksOffset, reserved x2) — the instance's first row in the
  *								 sub-geometry table (set 0, binding 4), which a hit
- *								 addresses with rayQueryGetIntersectionGeometryIndexEXT
+ *								 addresses with rayQueryGetIntersectionGeometryIndexEXT; then where
+ *								 the masks of its surface begin in the ray tables (set 0, binding 5;
+ *								 0 = none, see Effects/Shared/RTLayeredGLSL.hpp)
  *
  * ⚠️ primitiveIndex is relative to the HIT sub-geometry while the index buffer is SHARED by all
  * of them: rtHitFirstIndex() rebases it. Without that the trunk of the two-layer palm read the
@@ -745,7 +757,7 @@ void main()
 		uint geomIdx = rayQueryGetIntersectionGeometryIndexEXT(rayQuery, true);
 		MeshAccessor mesh = getMeshAccessor(instanceIndex, geomIdx, primitiveIndex);
 		uint materialIndex = rtHitMaterialIndex(instanceIndex, geomIdx);
-		uint matBase = materialIndex * 7u;
+		uint matBase = materialIndex * RTMaterialStride;
 
 		vec3 albedo = materialSSBO.materials[matBase].rgb;
 		uint flags = floatBitsToUint(materialSSBO.materials[matBase + 4u].w);
@@ -789,6 +801,22 @@ void main()
 		 * textureLod() with this footprint -- see the note on rtTriangleLodBase(). */
 		float coneWidthAtHit = (coneDistCam + hitT) / coneScale + 2.0 * coneTan * hitT;
 		float hitLod = rtTriangleLodBase(mesh, objectToWorld) + log2(max(coneWidthAtHit, 1e-6)) - log2(max(abs(dot(hitNormal, reflDir)), 0.05));
+
+)GLSL" R"GLSL(
+		/* A stack of layers (a terrain, a cliff): its table lays the same stack as the raster at the hit, the slices
+		 * of the layers read at the footprint of the cone -- across the ray for the repetition, stretched by the
+		 * incidence for the level of detail. The height of the view is the trace's: the footprint is one trace texel. */
+		bool layeredHit = (flags & IsLayered) != 0u;
+		RtLayeredSurface layered;
+
+		if (layeredHit)
+		{
+			vec3 surfacePosition = rayQueryGetIntersectionWorldToObjectEXT(rayQuery, true) * vec4(hitPos, 1.0);
+			float incidence = max(abs(dot(hitNormal, reflDir)), 0.05);
+
+			layered = rtLayeredSurface(rtMaterialTable(matBase), rtInstanceMasks(instanceIndex), hitPos, surfacePosition.xz, hitNormal, hitUV, exp2(rtTriangleLodBase(mesh, objectToWorld)), coneWidthAtHit, coneWidthAtHit / incidence, float(imageSize(coneImage).y), true);
+			albedo = layered.albedo;
+		}
 
 		/* Sample bindless albedo texture if available. */
 		if ((flags & HasAlbedoTexture) != 0u)
@@ -859,6 +887,16 @@ void main()
 			}
 		}
 
+		/* What the layers of a stack hold of the ambient light (their occlusion), 1 for any other material. */
+		float hitOcclusion = 1.0;
+
+		if (layeredHit)
+		{
+			hitRoughness = layered.roughness;
+			hitMetalness = layered.metalness;
+			hitOcclusion = layered.occlusion;
+		}
+
 		vec3 hitF0 = mix(vec3(0.04), albedo, hitMetalness);
 		vec3 hitV = -reflDir;
 		float hitNdotV = max(dot(hitNormal, hitV), 0.0001);
@@ -895,8 +933,8 @@ void main()
 			 * `albedo * E / PI` — the same 1/PI the raster applies (`iblBaseColor * 0.3183098862`,
 			 * LightGenerator.cpp). The two irradiance sources below already carry theirs: the probe
 			 * query and the bindless irradiance cube both store E/PI. */
-			litColor += albedo * ambientLight.rgb / PI;
-			litColor += probeDiffuse + iblDiffuse + iblSpecular * ambientLight.w;
+			litColor += albedo * ambientLight.rgb / PI * hitOcclusion;
+			litColor += (probeDiffuse + iblDiffuse) * hitOcclusion + iblSpecular * ambientLight.w;
 		}
 
 		/* Emission: the material's own light, texture-modulated when present. */
@@ -970,6 +1008,9 @@ void main()
 	}
 }
 )GLSL";
+
+	static_assert(std::char_traits< char >::length(RTRTraceFragmentShaderHead) <= EmEn::Graphics::Effects::MaxProgramLiteralBytes, "One string literal over 65535 bytes: MSVC C1091, clang -Woverlength-strings. Split the program.");
+	static_assert(std::char_traits< char >::length(RTRTraceFragmentShaderBody) <= EmEn::Graphics::Effects::MaxProgramLiteralBytes, "One string literal over 65535 bytes: MSVC C1091, clang -Woverlength-strings. Split the program.");
 
 	/* Reflection pyramid downsample: 4 bilinear taps at the corners of the destination
 	 * texel's source footprint — a 4x4 tent, converging toward a gaussian across the
@@ -1233,7 +1274,7 @@ namespace EmEn::Graphics::Effects::Lighting
 		const auto & device = renderer.device();
 
 		const auto vertexModule = this->getFullscreenVertexShader();
-		const auto traceFragment = shaderManager.getShaderModuleFromSourceCode(device, "RTR_Trace_FS", ShaderType::FragmentShader, RTRTraceFragmentShader);
+		const auto traceFragment = shaderManager.getShaderModuleFromSourceCode(device, "RTR_Trace_FS", ShaderType::FragmentShader, std::string{RTRTraceFragmentShaderHead} + RTRTraceFragmentShaderBody);
 
 		if ( vertexModule == nullptr || traceFragment == nullptr )
 		{

@@ -128,6 +128,7 @@ namespace EmEn::Scenes
 				.maxTexturesCube = bindlessTextureManager.maxTexturesCube(),
 				.maxTexturesCubeArray = bindlessTextureManager.maxTexturesCubeArray(),
 				.maxTextures3D = bindlessTextureManager.maxTextures3D(),
+				.maxTextures2DArray = bindlessTextureManager.maxTextures2DArray(),
 				.firstDynamicSlot = bindlessTextureManager.firstDynamicSlot(),
 				.firstDynamicCubeSlot = bindlessTextureManager.firstDynamicCubeSlot()
 			});
