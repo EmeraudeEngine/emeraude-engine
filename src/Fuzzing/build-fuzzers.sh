@@ -30,9 +30,9 @@ fi
 # The analysis TUs of each target: their flags come from the regular build (the first one's).
 declare -A ANALYSIS=(
 	[fuzz_wad]="src/Scenes/Loaders/WADParser.cpp"
-	[fuzz_fbx]="src/Scenes/Loaders/FBXParser.cpp"
+	[fuzz_fbx]="src/Scenes/Loaders/FBXParser.cpp src/Scenes/Loaders/ClipMaker.cpp"
 	[fuzz_usd]="src/Scenes/Loaders/USDParser.cpp src/Scenes/Loaders/USDZArchive.cpp"
-	[fuzz_gltf]="src/Scenes/Loaders/GLTFParser.cpp"
+	[fuzz_gltf]="src/Scenes/Loaders/GLTFParser.cpp src/Scenes/Loaders/ClipMaker.cpp"
 	[fuzz_ktx2]="src/Graphics/KTX2Decoder.cpp"
 )
 

@@ -47,8 +47,8 @@ Run [`2026-12-30-rtx-3070-ti-gaze`](../../rundb/2026-12-30-rtx-3070-ti-gaze.md).
   0.74 then 0.06 applied), it is on the player again once the reaction is over.
 - `citadel`: the guards watch the player from 8 m and let go of them past 9 m; nothing when they are in their back; let go when another paladin hides the player, found again
   when he steps aside.
-- ⚠️ The worst one, 12.0° in one cycle, is the clip's: the rest clip of that character ends 6.2° away from its start (item
-  [`looping-clip-with-a-gap`](../../todo/looping-clip-with-a-gap.md)), and a head at its limit goes with the back.
+- ⚠️ The worst one, 12.0° in one cycle, was the clip's: the rest clip of that character ended 6.4° away from its start, and a head at its limit goes with the back. The loader closes
+  such a clip since that day (`LoaderOptions::loopingClipNames`, [scenes-loaders doc 02](../scenes-loaders/02-architecture.md)).
 
 ### Cost
 

@@ -586,6 +586,7 @@
 #include "Scenes/InstanceCluster.hpp"
 #include "Scenes/JointAttachment.hpp"
 #include "Scenes/LightSet.hpp"
+#include "Scenes/Loaders/ClipMaker.hpp"
 #include "Scenes/Loaders/FBXLoader.hpp"
 #include "Scenes/Loaders/FBXParser.hpp"
 #include "Scenes/Loaders/GLTFLoader.hpp"

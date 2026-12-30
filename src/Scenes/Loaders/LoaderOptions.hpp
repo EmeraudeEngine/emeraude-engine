@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <unordered_set>
@@ -83,6 +84,17 @@ namespace EmEn::Scenes::Loaders
 		 * Honoured by the glTF loader.
 		 */
 		std::unordered_set< std::string > perLoadMaterialNames;
+		/**
+		 * @brief The clips (by the name the CLIP carries) that are played in a loop: each one is made to end where it starts, what separates its last key
+		 * from its first one being spread over the whole clip (Base::Animation::closeLoop()).
+		 * @note For a clip whose file does not close its loop: the character jumps at every turn. The rest clip of a Mixamo set ended
+		 * 6 degrees away from its start (2026-12-30). Unity's import has it, clip by clip: Loop Pose.
+		 * @note Never name a clip that goes somewhere on purpose, a turn or a travel that is wanted: it would come back to its start.
+		 * One that ends over 45 degrees away is left as it is, with a warning. A name no clip carries is ignored.
+		 * @note A clip is a shared resource: the options of the load that created it hold for every later one.
+		 * Honoured by the glTF loader and by the FBX one, load() and loadAnimationClipsOnly().
+		 */
+		std::unordered_set< std::string > loopingClipNames;
 		/** @brief The key of this load's own materials (perLoadMaterialNames): unique per object, e.g. its node's name. */
 		std::string perLoadKey;
 		/**

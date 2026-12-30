@@ -60,6 +60,7 @@
 #include "Math/TransformUtils.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
+#include "Scenes/Loaders/ClipMaker.hpp"
 #include "Scenes/Loaders/LoaderOptions.hpp"
 #include "Scenes/Loaders/SceneData.hpp"
 #include "String.hpp"
@@ -2741,12 +2742,12 @@ namespace EmEn::Scenes::Loaders::GLTF
 				 * collapse onto the empty key and only one of them stayed reachable. */
 				if ( !channels.empty() )
 				{
-					analysed.clips.push_back(Clip{.resourceName = Base::String::concatenate(resourcePrefix, "/animation/", clipName), .clip = AnimationClip< float >{clipName, std::move(channels)}});
+					analysed.clips.push_back(Clip{.resourceName = Base::String::concatenate(resourcePrefix, "/animation/", clipName), .clip = makeClip(options, clipName, std::move(channels))});
 				}
 
 				if ( !nodeChannels.empty() )
 				{
-					analysed.nodeClips.push_back(Clip{.resourceName = Base::String::concatenate(resourcePrefix, "/node-animation/", clipName), .clip = AnimationClip< float >{clipName, std::move(nodeChannels)}});
+					analysed.nodeClips.push_back(Clip{.resourceName = Base::String::concatenate(resourcePrefix, "/node-animation/", clipName), .clip = makeClip(options, clipName, std::move(nodeChannels))});
 				}
 			}
 

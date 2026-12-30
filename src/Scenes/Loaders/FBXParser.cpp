@@ -53,6 +53,7 @@
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
+#include "Scenes/Loaders/ClipMaker.hpp"
 #include "Scenes/Loaders/LoaderOptions.hpp"
 #include "Scenes/Loaders/SceneData.hpp"
 #include "String.hpp"
@@ -1144,9 +1145,7 @@ namespace EmEn::Scenes::Loaders::FBX
 					"clip_" + std::to_string(si) :
 					std::string{stack.name.data, stack.name.length};
 
-				AnimationClip< float > clip{clipName, std::move(channels)};
-
-				clips.push_back(Clip{.resourceName = Base::String::concatenate(resourcePrefix, "Animation/", clipName), .clip = std::move(clip)});
+				clips.push_back(Clip{.resourceName = Base::String::concatenate(resourcePrefix, "Animation/", clipName), .clip = Scenes::Loaders::makeClip(options, clipName, std::move(channels))});
 			}
 
 			if ( !clips.empty() )
@@ -1492,9 +1491,7 @@ namespace EmEn::Scenes::Loaders::FBX
 			 * filename is the actual semantic name in this multi-file workflow. */
 			const std::string clipName = scene.anim_stacks.count == 1 ? fileStem : fileStem + "_" + std::to_string(si);
 
-			AnimationClip< float > clip{clipName, std::move(channels)};
-
-			clips.push_back(Clip{.resourceName = resourcePrefix + clipName, .clip = std::move(clip)});
+			clips.push_back(Clip{.resourceName = resourcePrefix + clipName, .clip = makeClip(options, clipName, std::move(channels))});
 		}
 
 		return clips;
