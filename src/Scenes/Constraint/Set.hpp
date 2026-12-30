@@ -87,6 +87,18 @@ namespace EmEn::Scenes::Constraint
 			 */
 			explicit Set (const Base::Math::CartesianFrame< float > & place) noexcept;
 
+			/* NOTE: Said, for an exported class that holds what only moves: MSVC would define the copy (docs/windows-export-api.md). The node owns it, nothing
+			 * moves it either. */
+			Set (const Set &) = delete;
+			Set (Set &&) = delete;
+			Set & operator= (const Set &) = delete;
+			Set & operator= (Set &&) = delete;
+
+			/**
+			 * @brief Destructs the set.
+			 */
+			~Set () = default;
+
 			/**
 			 * @brief Returns the constraints, in the order they apply.
 			 * @return const List &

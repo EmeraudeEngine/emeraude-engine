@@ -330,7 +330,11 @@ services (non-copyable base), but also, *by accident*, some standalone holders:
 `mutable std::mutex` member. Do not read that silence as "a vector of `unique_ptr` is fine here".
 
 The genuinely exposed case is the standalone exported RAII holder with no such member:
-`Graphics::Compute::ProbeConvolver` was the first (2026-08).
+`Graphics::Compute::ProbeConvolver` was the first (2026-08), `Scenes::Constraint::Set` the second (2026-12-30: a
+`Base::StaticVector` of a structure that holds a `std::unique_ptr`). `StaticVector` declares its copy for any `T`, as `std::vector` does.
+
+**Seen without Windows**: such a class says it can be copied. `static_assert(!std::is_copy_constructible_v< T >)` on it fails with GCC and clang before
+the copies are deleted, and passes after; no warning and no analyser tells it.
 
 ## 7. Status
 
