@@ -64,6 +64,7 @@ namespace EmEn::Base
 
 namespace EmEn::Scenes
 {
+	class PhysicsJointSet;
 	class Scene;
 
 	namespace Constraint
@@ -72,6 +73,11 @@ namespace EmEn::Scenes
 		class Set;
 		class Target;
 	}
+}
+
+namespace EmEn::Physics::Joint
+{
+	class Abstract;
 }
 
 namespace EmEn::Scenes
@@ -139,6 +145,7 @@ namespace EmEn::Scenes
 				SubNodeDeleting,							///< Emitted before a child node is destroyed. Data: child shared_ptr.
 				SubNodeDeleted,							 ///< Emitted after a child node is destroyed. Data: parent shared_ptr.
 				NodeCollision,							  ///< Emitted when physics detects a collision. Data: impact force (float).
+				PhysicsJointBroken,						 ///< Emitted once a physics joint of this node gave way and is gone. Data: its name (std::string).
 				/* Enumeration boundary. */
 				MaxEnum									 ///< Marks the end of the enumeration range.
 			};
@@ -723,6 +730,62 @@ namespace EmEn::Scenes
 			void solveConstraints (float seconds) noexcept;
 
 			/**
+			 * @brief Joins this node to something else by a joint of the physics: a door to its frame, a link of a chain to the next one.
+			 *
+			 * It is made where the two are now: there its angles, or its length, are 0. Both stay bodies of their own, which the physics moves; at least
+			 * one has to be, the other may be a static entity, a platform something else moves, or the world. From then on they do not collide
+			 * with each other, unless the joint says so.
+			 *
+			 * @note LOGIC thread, or the thread that builds the scene.
+			 * @note One that has the name of another takes its place.
+			 * @note It leaves by itself once one of the two is gone, or once it gives way: PhysicsJointBroken is then emitted.
+			 * @note A body has a collision shape and is collidable: a joint waits for one of its two sides to be one.
+			 * @param joint The joint [std::move]: Physics::Joint::Hinge, Slider, Ball, Fixed.
+			 * @param other What it is joined to. Null: the world.
+			 * @return bool False, with an error that tells why, and nothing changes: the root node, a setting that means nothing, something of
+			 * another scene, two things the physics never moves, one that hangs from the other in the scene graph, more than
+			 * PhysicsJointSet::MaxJoints.
+			 */
+			bool join (std::unique_ptr< Physics::Joint::Abstract > joint, const std::shared_ptr< AbstractEntity > & other = nullptr) noexcept;
+
+			/**
+			 * @brief Takes a physics joint away: the two bodies go on from there.
+			 * @note LOGIC thread.
+			 * @param name The name of the joint.
+			 * @return bool False when there is none.
+			 */
+			bool releasePhysicsJoint (const std::string & name) noexcept;
+
+			/**
+			 * @brief Returns a physics joint of this node, to change its motor, its limits.
+			 * @note LOGIC thread. Never kept: the joint may leave at the next cycle.
+			 * @param name The name of the joint.
+			 * @return Physics::Joint::Abstract * Null when there is none.
+			 */
+			[[nodiscard]]
+			Physics::Joint::Abstract * physicsJoint (const std::string & name) const noexcept;
+
+			/**
+			 * @brief Returns the physics joints this node owns.
+			 * @note LOGIC thread.
+			 * @return const std::shared_ptr< PhysicsJointSet > & Null when it never had one. It may be empty.
+			 */
+			[[nodiscard]]
+			const std::shared_ptr< PhysicsJointSet > &
+			physicsJoints () const noexcept
+			{
+				return m_physicsJoints;
+			}
+
+			/**
+			 * @brief Takes away a physics joint that gave way, and tells it.
+			 * @note Called by the scene, once the physics step is over.
+			 * @note Nothing happens when it left meanwhile, or when another one took its name.
+			 * @param joint The joint. The caller keeps it alive.
+			 */
+			void breakPhysicsJoint (const Physics::Joint::Abstract & joint) noexcept;
+
+			/**
 			 * @brief Returns the level of this node under the root (the root is 0, its children 1, …).
 			 * @note Bounded by MaxDepth: createChild() refuses deeper.
 			 * @return uint32_t
@@ -1123,6 +1186,15 @@ namespace EmEn::Scenes
 			std::string refusalOf (Constraint::Abstract & constraint) const noexcept;
 
 			/**
+			 * @brief Returns why this node cannot be joined to something.
+			 * @param joint The joint.
+			 * @param other What it would be joined to. Null: the world.
+			 * @return std::string Empty when it can.
+			 */
+			[[nodiscard]]
+			std::string refusalOf (const Physics::Joint::Abstract & joint, const std::shared_ptr< AbstractEntity > & other) const noexcept;
+
+			/**
 			 * @brief Returns how the place of an entity depends on the one of this node, by the scene graph or by the constraints.
 			 * @param entity The entity.
 			 * @return std::string The names of the objects, from the entity to this node, the shortest way. Empty when it does not depend on it.
@@ -1186,6 +1258,8 @@ namespace EmEn::Scenes
 			uint64_t m_lifetime{0}; /**< Microseconds since creation, DERIVED from m_lifetimeCycles. */
 			/** @brief What gives this node its place, null when it never had a constraint (logic thread only). */
 			std::unique_ptr< Constraint::Set > m_constraints;
+			/** @brief The physics joints it owns, null when it never had one (logic thread only). */
+			std::shared_ptr< PhysicsJointSet > m_physicsJoints;
 			/** @brief The level under the root (the root is 0). Only moveUnderRoot() changes it: it can only get lower. */
 			uint32_t m_depth{0};
 			/** @brief isMovable() before something carried the node. */

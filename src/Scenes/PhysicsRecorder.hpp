@@ -32,7 +32,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -40,9 +39,10 @@
 #include "emeraude_export.hpp"
 
 /* Local inclusions for usages. */
-#include "Mutex.hpp"
 #include "Math/Vector.hpp"
+#include "Mutex.hpp"
 #include "Physics/MovableTrait.hpp"
+#include "ThreadSafety.hpp"
 
 namespace EmEn::Scenes
 {
@@ -67,10 +67,13 @@ namespace EmEn::Scenes
 			static constexpr auto ClassId{"PhysicsRecorder"};
 
 			/** @brief The most nodes one recording follows. */
-			static constexpr size_t MaxNodes{64};
+			static constexpr size_t MaxNodes{128};
 
 			/** @brief The longest recording: 10 minutes at 60 Hz. */
 			static constexpr size_t MaxCycles{36000};
+
+			/** @brief The most samples one recording holds, a node in a cycle: 10 minutes of 64 nodes. */
+			static constexpr size_t MaxSamples{64 * MaxCycles};
 
 			/**
 			 * @brief Constructs an idle recorder.

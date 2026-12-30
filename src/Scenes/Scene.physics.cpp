@@ -92,6 +92,7 @@
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/GroundLevelInterface.hpp"
 #include "Scenes/OctreeSector.hpp"
+#include "Scenes/PhysicsJointStep.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
 
@@ -1823,6 +1824,9 @@ namespace EmEn::Scenes
 			bodies.push_back(body);
 		}
 
+		/* The joints: what lost one of its two sides falls, what a motor or a platform is about to move wakes up, with its island. */
+		m_physicsJoints.begin(bodies, bodyEntities);
+
 		/* ============================================================
 		 * 1c. A SLEEPING ISLAND WAKES AS A WHOLE (P5, decision 13): one of its bodies woken since the last step — a
 		 * contact, a push, a force, a move — wakes the others, which fell asleep with the same island key.
@@ -1959,7 +1963,7 @@ namespace EmEn::Scenes
 				{
 					const auto & obstacle = rows[other];
 
-					if ( other == index || obstacle.model == nullptr || !obstacle.isCollidable || !boxesOverlap(swept, obstacle.bounds, 0.0F) )
+					if ( other == index || obstacle.model == nullptr || !obstacle.isCollidable || !boxesOverlap(swept, obstacle.bounds, 0.0F) || m_physicsJoints.keepsApart(rows[index].creationNumber, obstacle.creationNumber) )
 					{
 						continue;
 					}
@@ -2171,7 +2175,7 @@ namespace EmEn::Scenes
 			const auto indexA = first.body;
 			const auto indexB = second.body;
 
-			if ( !canMeet(indexA, indexB) || first.model == nullptr || second.model == nullptr )
+			if ( !canMeet(indexA, indexB) || first.model == nullptr || second.model == nullptr || m_physicsJoints.keepsApart(first.creationNumber, second.creationNumber) )
 			{
 				return;
 			}
@@ -2333,6 +2337,9 @@ namespace EmEn::Scenes
 			}
 		}
 
+		/* What a pair, or a driver, just woke pulls on what is joined to it. */
+		m_physicsJoints.spreadWaking(bodies, bodyEntities);
+
 		/* ============================================================
 		 * 3. THE GROUND: its rendered triangles under every active body. The recovery (1b) read them for nearly all of them:
 		 * what is left are the bodies it lifted, and those a pair just woke.
@@ -2417,7 +2424,8 @@ namespace EmEn::Scenes
 			return lhs.keySub < rhs.keySub;
 		});
 
-		m_softStepSolver.step(bodies, manifolds, wheels, m_environmentPhysicalProperties.surfaceGravity(), PhysicsStepSeconds);
+		m_softStepSolver.step(bodies, manifolds, wheels, m_physicsJoints.prepare(bodies), m_environmentPhysicalProperties.surfaceGravity(), PhysicsStepSeconds);
+		m_physicsJoints.findBroken();
 
 		/* The wheels back to their vehicles, then each vehicle's end of step (its wheels follow each other). */
 		for ( size_t slot = 0; slot < wheels.size(); ++slot )
@@ -2604,7 +2612,7 @@ namespace EmEn::Scenes
 
 			/* The static solids, the kinematic and the sleeping bodies, and the other dynamic bodies at their end pose. */
 			const auto meet = [&] (uint32_t obstacleIndex, const CartesianFrame< float > & obstacleFrame, bool isDynamic) {
-				if ( obstacleIndex == index )
+				if ( obstacleIndex == index || m_physicsJoints.keepsApart(row.creationNumber, rows[obstacleIndex].creationNumber) )
 				{
 					return;
 				}
@@ -3036,19 +3044,31 @@ namespace EmEn::Scenes
 				return index;
 			};
 
-			for ( const auto & manifold : manifolds )
-			{
-				if ( !isAwakeDynamic(manifold.bodyA) || !isAwakeDynamic(manifold.bodyB) )
+			const auto unite = [&parents, &findRoot, &isAwakeDynamic] (uint32_t bodyA, uint32_t bodyB) {
+				if ( !isAwakeDynamic(bodyA) || !isAwakeDynamic(bodyB) )
 				{
-					continue;
+					return;
 				}
 
-				const auto rootA = findRoot(manifold.bodyA);
-				const auto rootB = findRoot(manifold.bodyB);
+				const auto rootA = findRoot(bodyA);
+				const auto rootB = findRoot(bodyB);
 
 				if ( rootA != rootB )
 				{
 					parents[std::max(rootA, rootB)] = std::min(rootA, rootB);
+				}
+			};
+
+			for ( const auto & manifold : manifolds )
+			{
+				unite(manifold.bodyA, manifold.bodyB);
+			}
+
+			for ( const auto & link : m_physicsJoints.links() )
+			{
+				if ( link.bodyA != SoftStepSolver::JointLink::Support && link.bodyB != SoftStepSolver::JointLink::Support )
+				{
+					unite(link.bodyA, link.bodyB);
 				}
 			}
 
@@ -3057,6 +3077,15 @@ namespace EmEn::Scenes
 
 			islandSlow.assign(bodies.size(), 1);
 			islandKeys.assign(bodies.size(), std::numeric_limits< uint64_t >::max());
+
+			/* A joint whose motor runs, or which hangs from something that moves, keeps its island awake. */
+			for ( const auto & link : m_physicsJoints.links() )
+			{
+				if ( PhysicsJointStep::keepsAwake(link) )
+				{
+					islandSlow[findRoot(link.bodyB != SoftStepSolver::JointLink::Support ? link.bodyB : link.bodyA)] = 0;
+				}
+			}
 
 			for ( uint32_t index = 1; index < bodies.size(); ++index )
 			{
@@ -3097,6 +3126,8 @@ namespace EmEn::Scenes
 				bodyEntities[index]->pauseSimulation(true);
 			}
 		}
+
+		m_physicsJoints.finish();
 	}
 
 	bool

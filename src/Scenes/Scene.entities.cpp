@@ -281,6 +281,14 @@ namespace EmEn::Scenes
 	}
 
 	void
+	Scene::requestPhysicsJoints (std::weak_ptr< Node > node) const noexcept
+	{
+		const Base::MutexLock lock{m_requestedJointedNodesAccess};
+
+		m_requestedJointedNodes.push_back(std::move(node));
+	}
+
+	void
 	Scene::collectRequestedStaticEntities () noexcept
 	{
 		std::vector< std::weak_ptr< const StaticEntity > > requests;

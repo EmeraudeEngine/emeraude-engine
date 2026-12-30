@@ -71,6 +71,7 @@ The stages:
    active body nor a moving kinematic one in the scene, the step skips its pairs altogether.
    ⚠️ The box array relies on the walk of `forEachSector()` (made once, at step 1, which keeps the counts of each sector and the row of each element):
    the inherited candidates of a sector are the ones its ancestors saw, in the same order. ⚠️ The active / asleep test stays LIVE, per pair: a pair can wake a body that a later one meets.
+   **Two bodies held together by a joint** (2026-12-30, [`24-joints.md`](24-joints.md)) are no pair, unless their joint says so; what a pair wakes, wakes what is joined to it.
 1c. **Islands wake as a whole** (P5, 2026-10-02): a body woken since the last step (a contact, a push, a force, a move)
    wakes every body that fell asleep with the same island key.
 1b. **Ground recovery** (2026-10-02): a dynamic body whose centre is UNDER the ground — the height on the rendered

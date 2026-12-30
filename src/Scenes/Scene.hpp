@@ -108,6 +108,7 @@
 #include "Physics/PhysicalMaterial.hpp"
 #include "Physics/SoftStepSolver.hpp"
 #include "PhysicsDigest.hpp"
+#include "PhysicsJointStep.hpp"
 #include "PhysicsRecorder.hpp"
 #include "Randomizer.hpp"
 #include "RenderBatch.hpp"
@@ -1373,6 +1374,13 @@ namespace EmEn::Scenes
 			 * @param node The node [std::move]. It is not kept alive.
 			 */
 			void requestConstraintSolving (std::weak_ptr< Node > node) const noexcept;
+
+			/**
+			 * @brief Asks for the physics joints of a node to be held, from the next physics step on.
+			 * @note Called by Node::join() only, once per node. ANY thread.
+			 * @param node The node [std::move]. It is not kept alive.
+			 */
+			void requestPhysicsJoints (std::weak_ptr< Node > node) const noexcept;
 
 			/**
 			 * @brief Returns the per-cycle physics recorder of this scene (a measurement tool).
@@ -4113,6 +4121,10 @@ namespace EmEn::Scenes
 			Constraint::Solver m_constraintSolver;
 			/** @brief The nodes constrained since the last evaluatePoses() (requestConstraintSolving()). */
 			mutable std::vector< std::weak_ptr< Node > > m_requestedConstrainedNodes EMEN_GUARDED_BY(m_requestedConstrainedNodesAccess);
+			/** @brief The physics joints of the scene (logic thread only). Mutable: the step runs from the const resolveCollisions(). */
+			mutable PhysicsJointStep m_physicsJoints;
+			/** @brief The nodes joined for the first time since the last physics step (requestPhysicsJoints()). */
+			mutable std::vector< std::weak_ptr< Node > > m_requestedJointedNodes EMEN_GUARDED_BY(m_requestedJointedNodesAccess);
 			/** @brief The entities the last physics step moved (relocated in the octree after it). */
 			std::vector< std::shared_ptr< AbstractEntity > > m_physicsMovedEntities;
 			/** @brief The impacts of the last physics step (emitted after it, outside the physics octree lock). */
@@ -4207,6 +4219,8 @@ namespace EmEn::Scenes
 			mutable Base::Mutex m_requestedStaticEntitiesAccess;
 			/** @brief Mutex protecting the requests of constrained nodes. Taken last: nothing is called while it is held. */
 			mutable Base::Mutex m_requestedConstrainedNodesAccess;
+			/** @brief Mutex protecting the requests of joined nodes. Taken last: nothing is called while it is held. */
+			mutable Base::Mutex m_requestedJointedNodesAccess;
 			/** @brief Mutex protecting the removed entities. Taken last: nothing is called while it is held. */
 			mutable Base::Mutex m_removedEntitiesAccess;
 			/** @brief Mutex protecting physics octree. */

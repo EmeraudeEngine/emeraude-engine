@@ -2834,7 +2834,7 @@ namespace EmEn::Scenes
 		 * (PhysicsRecorder: one mutex between this thread and the logic thread's sample(), which resolves the nodes). */
 		this->bindCommand("recordNodePhysics", "Records the physics state of root-level nodes of the active scene on EVERY logic cycle of a range, on the logic thread (after the collisions): the same cycles for every run, no sampling gap. Then getPhysicsRecordingStatus() until Complete, and savePhysicsRecording().",
 			{
-				{"nodeNames", "The root node names, comma-separated, as ONE quoted argument (\"A,B,C\"), 1 to 64."},
+				{"nodeNames", "The root node names, comma-separated, as ONE quoted argument (\"A,B,C\"), 1 to 128."},
 				{"firstCycle", "The first scene cycle to record (a cycle already past starts at once)."},
 				{"cycleCount", "The number of cycles to record (1 to 36000, 10 min at 60 Hz)."}
 			},

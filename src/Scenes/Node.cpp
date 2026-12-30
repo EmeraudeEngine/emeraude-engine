@@ -47,6 +47,8 @@
 #include "Physics/BodyInertia.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Physics/CollisionModelInterface.hpp"
+#include "Physics/Joint/Abstract.hpp"
+#include "PhysicsJointSet.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/Abstract.hpp"
@@ -74,6 +76,45 @@ namespace EmEn::Scenes
 	using namespace Base::VertexFactory;
 	using namespace Graphics;
 	using namespace Physics;
+
+	namespace
+	{
+		/**
+		 * @brief Returns whether a node hangs from another one in the scene graph, at any level.
+		 * @param node The node.
+		 * @param other The other one.
+		 * @return bool
+		 */
+		[[nodiscard]]
+		bool
+		hangsFrom (const Node & node, const Node * other) noexcept
+		{
+			for ( auto above = node.parent(); above != nullptr; above = above->parent() )
+			{
+				if ( above.get() == other )
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/**
+		 * @brief Wakes up an entity the physics put to sleep.
+		 * @param entity The entity.
+		 */
+		void
+		wakeUp (AbstractEntity & entity) noexcept
+		{
+			entity.pauseSimulation(false);
+
+			if ( auto * movable = entity.getMovableTrait(); movable != nullptr )
+			{
+				movable->accountSlowness(false);
+			}
+		}
+	}
 
 	Node::Node (const Scene & scene) noexcept
 		: AbstractEntity{scene, Root, 0}
@@ -1081,6 +1122,148 @@ namespace EmEn::Scenes
 		}
 
 		return true;
+	}
+
+	std::string
+	Node::refusalOf (const Physics::Joint::Abstract & joint, const std::shared_ptr< AbstractEntity > & other) const noexcept
+	{
+		if ( this->isRoot() )
+		{
+			return "it is the root of the scene";
+		}
+
+		if ( auto fault = joint.fault(); !fault.empty() )
+		{
+			return fault;
+		}
+
+		if ( m_physicsJoints != nullptr && m_physicsJoints->list().full() && m_physicsJoints->find(joint.name()) == nullptr )
+		{
+			return "it has " + std::to_string(PhysicsJointSet::MaxJoints) + " joints already, the most a node can own";
+		}
+
+		const auto * node = other != nullptr ? other->as< Node >() : nullptr;
+
+		if ( !this->isMovable() && (node == nullptr || !node->isMovable()) )
+		{
+			return other != nullptr ? "the physics moves neither it nor '" + other->name() + '\'' : std::string{"the physics does not move it"};
+		}
+
+		if ( other == nullptr )
+		{
+			return {};
+		}
+
+		if ( other->isRemovedFromScene() || &other->parentScene() != &this->parentScene() )
+		{
+			return '\'' + other->name() + "' is not in the same scene";
+		}
+
+		if ( node == this )
+		{
+			return "it would be joined to itself";
+		}
+
+		if ( node != nullptr && (hangsFrom(*node, this) || hangsFrom(*this, node)) )
+		{
+			return "one hangs from the other ('" + other->name() + "') in the scene graph, which would move it twice: put both under the root";
+		}
+
+		return {};
+	}
+
+	bool
+	Node::join (std::unique_ptr< Physics::Joint::Abstract > joint, const std::shared_ptr< AbstractEntity > & other) noexcept
+	{
+		if ( joint == nullptr )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' was given a null joint !";
+
+			return false;
+		}
+
+		if ( const auto refusal = this->refusalOf(*joint, other); !refusal.empty() )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' cannot have the joint '" << joint->name() << "' (" << joint->kind() << ") : " << refusal << " !";
+
+			return false;
+		}
+
+		/* The axes of the joint: its X along the axis that was given, the two others wherever they fall. */
+		PhysicsJointSet::Place own{.anchor = joint->attachment().anchor};
+		own.frame.rotationFromTo(Vector< 3, float >::positiveX(), joint->attachment().axis);
+
+		const auto place = this->getWorldCoordinates();
+		const auto rotation = place.toQuaternion();
+		const auto point = place.position() + rotation.rotatedVector(own.anchor);
+		const auto frame = rotation * own.frame;
+		PhysicsJointSet::Place there{.anchor = point, .frame = frame};
+
+		if ( other != nullptr )
+		{
+			const auto otherPlace = other->getWorldCoordinates();
+			const auto back = otherPlace.toQuaternion().conjugated();
+
+			there = {.anchor = back.rotatedVector(point - otherPlace.position()), .frame = back * frame};
+		}
+
+		if ( m_physicsJoints == nullptr )
+		{
+			m_physicsJoints = std::make_shared< PhysicsJointSet >();
+
+			this->parentScene().requestPhysicsJoints(this->weak_from_this());
+		}
+
+		const auto isPut = m_physicsJoints->put({.joint = std::move(joint), .other = other, .own = own, .there = there, .isToWorld = other == nullptr});
+
+		if ( isPut )
+		{
+			wakeUp(*this);
+
+			if ( other != nullptr )
+			{
+				wakeUp(*other);
+			}
+		}
+
+		return isPut;
+	}
+
+	bool
+	Node::releasePhysicsJoint (const std::string & name) noexcept
+	{
+		const auto held = m_physicsJoints != nullptr ? m_physicsJoints->take(name) : std::nullopt;
+
+		if ( !held.has_value() )
+		{
+			return false;
+		}
+
+		wakeUp(*this);
+
+		if ( const auto other = held->other.lock(); other != nullptr )
+		{
+			wakeUp(*other);
+		}
+
+		return true;
+	}
+
+	Physics::Joint::Abstract *
+	Node::physicsJoint (const std::string & name) const noexcept
+	{
+		const auto * held = m_physicsJoints != nullptr ? m_physicsJoints->find(name) : nullptr;
+
+		return held != nullptr ? held->joint.get() : nullptr;
+	}
+
+	void
+	Node::breakPhysicsJoint (const Physics::Joint::Abstract & joint) noexcept
+	{
+		if ( this->physicsJoint(joint.name()) == &joint && this->releasePhysicsJoint(joint.name()) )
+		{
+			this->notify(PhysicsJointBroken, joint.name());
+		}
 	}
 
 	void

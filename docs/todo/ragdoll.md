@@ -5,7 +5,6 @@ status: parked
 priority: unranked
 scope: src/Animations, src/Physics, src/Scenes/Component
 opened: 2026-12-27
-blocked-by: [physics-joints]
 tags: [physics, animation, humanoid, gameplay]
 ---
 
@@ -51,5 +50,5 @@ corpse frozen after a delay).
 
 ## References
 
-- `physics-joints` (needed first: ball and hinge with limits), `inverse-kinematics`.
+- The joints it needs (ball and hinge with limits) exist since 2026-12-30: `docs/subsystems/physics/24-joints.md`. `inverse-kinematics`.
 - `src/Animations/SkeletalAnimator.hpp`, `docs/subsystems/animations/02-animations-specific-rules.md`.

@@ -30,6 +30,7 @@
 #include <array>
 #include <compare>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <vector>
 
@@ -46,6 +47,11 @@
 namespace EmEn::Physics
 {
 	class MovableTrait;
+
+	namespace Joint
+	{
+		class Abstract;
+	}
 
 	/**
 	 * @brief The contact solver of the physics step: Box2D v3's "soft step" in 3D (physics overhaul P2).
@@ -76,6 +82,12 @@ namespace EmEn::Physics
 
 			/** @brief The soft contact's damping ratio (Box2D v3: 10, heavily damped). */
 			static constexpr float ContactDampingRatio{10.0F};
+
+			/** @brief The stiffness of the joints, capped as the contacts' (Box2D v3: twice the contacts'). */
+			static constexpr float JointHertz{60.0F};
+
+			/** @brief The damping ratio of the joints (Box2D v3: 2). */
+			static constexpr float JointDampingRatio{2.0F};
 
 			/** @brief The fastest a penetration is pushed out (m/s). */
 			static constexpr float MaxPushoutVelocity{3.0F};
@@ -265,6 +277,24 @@ namespace EmEn::Physics
 			};
 
 			/**
+			 * @brief A joint between two bodies, or between a body and what the solver does not move (Joint::Abstract).
+			 */
+			struct JointLink final
+			{
+				/** @brief The index of the side the solver does not move: `support` stands for it. */
+				static constexpr uint32_t Support{std::numeric_limits< uint32_t >::max()};
+
+				Joint::Abstract * joint{nullptr};
+				/** @brief A dynamic body, or Support. At most one of the two is Support. */
+				uint32_t bodyA{Support};
+				/** @brief The body that owns the joint: a dynamic one, or Support. */
+				uint32_t bodyB{Support};
+				/** @brief The static world, a static entity, a platform: an infinite mass, at the point of the joint, with the
+				 * velocity of that point. */
+				Body support{};
+			};
+
+			/**
 			 * @brief Constructs a solver with an empty contact cache.
 			 */
 			SoftStepSolver () noexcept = default;
@@ -275,10 +305,12 @@ namespace EmEn::Physics
 			 * by key (deterministic order).
 			 * @param bodies The bodies; the dynamic ones are integrated in place (velocities, position, orientation, deltas).
 			 * @param manifolds The manifolds; their impulses are written back (for the caller's events and grounded state).
+			 * @param wheels The vehicles' wheels.
+			 * @param joints The joints, in a deterministic order. Their beginStep() was called.
 			 * @param gravity A reference to the gravity acceleration (m/s²).
 			 * @param deltaTime The step (s), > 0.
 			 */
-			void step (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, std::vector< Wheel > & wheels, const Base::Math::Vector< 3, float > & gravity, float deltaTime) noexcept;
+			void step (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, std::vector< Wheel > & wheels, std::vector< JointLink > & joints, const Base::Math::Vector< 3, float > & gravity, float deltaTime) noexcept;
 
 			/**
 			 * @brief Forgets every cached impulse (a scene change).
@@ -369,6 +401,22 @@ namespace EmEn::Physics
 			 * @param integrateSpin True once per sub-step (the main pass): the wheels' torques, damping and brake.
 			 */
 			static void solveWheels (std::vector< Body > & bodies, std::vector< Wheel > & wheels, float subStep, bool integrateSpin) noexcept;
+
+			/**
+			 * @brief Calls a function with each joint and its two bodies.
+			 * @param bodies The bodies.
+			 * @param joints The joints.
+			 * @param visitor The function: (Joint::Abstract &, Body & bodyA, Body & bodyB).
+			 */
+			template< typename visitor_t >
+			static void forEachJoint (std::vector< Body > & bodies, std::vector< JointLink > & joints, const visitor_t & visitor) noexcept;
+
+			/**
+			 * @brief Moves what the joints hold on and the solver does not move, at its own velocity.
+			 * @param joints The joints.
+			 * @param subStep The sub-step (s).
+			 */
+			static void advanceSupports (std::vector< JointLink > & joints, float subStep) noexcept;
 
 			/**
 			 * @brief Applies the restitution once, from the pre-solve normal speed.

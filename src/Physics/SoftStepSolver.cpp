@@ -33,7 +33,9 @@
 #include <utility>
 
 /* Local inclusions. */
+#include "Joint/Abstract.hpp"
 #include "Math/Base.hpp"
+#include "Math/Joints/Softness.hpp"
 #include "Math/RigidBody.hpp"
 
 namespace EmEn::Physics
@@ -609,6 +611,19 @@ namespace EmEn::Physics
 		}
 	}
 
+	template< typename visitor_t >
+	void
+	SoftStepSolver::forEachJoint (std::vector< Body > & bodies, std::vector< JointLink > & joints, const visitor_t & visitor) noexcept
+	{
+		for ( auto & link : joints )
+		{
+			auto & bodyA = link.bodyA == JointLink::Support ? link.support : bodies[link.bodyA];
+			auto & bodyB = link.bodyB == JointLink::Support ? link.support : bodies[link.bodyB];
+
+			visitor(*link.joint, bodyA, bodyB);
+		}
+	}
+
 	void
 	SoftStepSolver::applyRestitution (std::vector< Body > & bodies, std::vector< Manifold > & manifolds) noexcept
 	{
@@ -670,7 +685,23 @@ namespace EmEn::Physics
 	}
 
 	void
-	SoftStepSolver::step (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, std::vector< Wheel > & wheels, const Vec3 & gravity, float deltaTime) noexcept
+	SoftStepSolver::advanceSupports (std::vector< JointLink > & joints, float subStep) noexcept
+	{
+		for ( auto & link : joints )
+		{
+			auto & support = link.support;
+
+			support.deltaPosition += support.linearVelocity * subStep;
+
+			if ( support.angularVelocity.lengthSquared() > 0.0F )
+			{
+				support.deltaRotation = RigidBody::integrateOrientation(support.deltaRotation, support.angularVelocity, subStep);
+			}
+		}
+	}
+
+	void
+	SoftStepSolver::step (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, std::vector< Wheel > & wheels, std::vector< JointLink > & joints, const Vec3 & gravity, float deltaTime) noexcept
 	{
 		if ( bodies.empty() || !(deltaTime > 0.0F) )
 		{
@@ -692,6 +723,19 @@ namespace EmEn::Physics
 		const float massScale = a2 * a3;
 		const float impulseScale = a3;
 
+		/* The joints: twice as stiff as the contacts, under the same cap. */
+		Joints::SubStep< float > jointStep{
+			.seconds = subStep,
+			.held = Joints::softnessOf(Joints::Spring< float >{.frequency = std::min(JointHertz, 0.25F * inverseSubStep), .damping = JointDampingRatio}, subStep)
+		};
+		const auto solveJoints = [&bodies, &joints, &jointStep] (bool isCorrecting) {
+			jointStep.isCorrecting = isCorrecting;
+
+			forEachJoint(bodies, joints, [&jointStep] (Joint::Abstract & joint, Body & bodyA, Body & bodyB) {
+				joint.solve(bodyA, bodyB, jointStep);
+			});
+		};
+
 		for ( auto & body : bodies )
 		{
 			body.deltaPosition = Vec3{};
@@ -712,9 +756,14 @@ namespace EmEn::Physics
 				}
 			}
 
-			/* 2. Warm start, 3. the soft solve. */
+			/* 2. Warm start, 3. the soft solve. The joints go first: what cannot be satisfied with the contacts opens a joint, it never
+			 * pushes a body through a wall (Box2D v3's order). */
+			forEachJoint(bodies, joints, [] (const Joint::Abstract & joint, Body & bodyA, Body & bodyB) {
+				joint.warmStart(bodyA, bodyB);
+			});
 			warmStart(bodies, manifolds);
 			warmStartWheels(bodies, wheels);
+			solveJoints(true);
 			solveContacts(bodies, manifolds, biasRate, massScale, impulseScale, inverseSubStep, true);
 			solveWheels(bodies, wheels, subStep, true);
 
@@ -738,9 +787,16 @@ namespace EmEn::Physics
 				}
 			}
 
+			advanceSupports(joints, subStep);
+
 			/* 5. Relax: the rigid pass, no bias, removes the soft solve's velocity overshoot. */
+			solveJoints(false);
 			solveContacts(bodies, manifolds, biasRate, massScale, impulseScale, inverseSubStep, false);
 			solveWheels(bodies, wheels, subStep, false);
+
+			forEachJoint(bodies, joints, [subStep] (Joint::Abstract & joint, const Body & /*bodyA*/, const Body & /*bodyB*/) {
+				joint.endSubStep(subStep);
+			});
 		}
 
 		for ( uint32_t iteration = 0; iteration < RestitutionIterations; ++iteration )

@@ -528,7 +528,7 @@ firstCycle + count)`. Console / MCP (`Core.SceneManagerService`):
 
 | Command | Does |
 |---|---|
-| `recordNodePhysics("A,B,C", firstCycle, cycleCount)` | arms a recording (1-64 nodes, 1-36000 cycles); the names are ONE quoted argument (the console splits unquoted commas) |
+| `recordNodePhysics("A,B,C", firstCycle, cycleCount)` | arms a recording (1-128 nodes, 1-36000 cycles, 2 304 000 samples in all: 10 minutes of 64 nodes); the names are ONE quoted argument (the console splits unquoted commas) |
 | `getPhysicsRecordingStatus()` | `{"state": Idle / Waiting / Recording / Complete, firstCycle, cycleCount, recordedCycles, nodes}` |
 | `stopPhysicsRecording()` | stops; what is recorded stays savable |
 | `savePhysicsRecording()` | writes `captures/physics-recording-<unix s>.json` (the `getNodePhysics()` keys per sample, by node) and releases it |

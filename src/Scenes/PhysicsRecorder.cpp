@@ -35,6 +35,7 @@
 /* Local inclusions. */
 #include "IO/IO.hpp"
 #include "json/json.h"
+#include "Math/CartesianFrame.hpp"
 #include "Node.hpp"
 #include "Scene.hpp"
 
@@ -137,6 +138,13 @@ namespace EmEn::Scenes
 		if ( cycleCount == 0 || cycleCount > MaxCycles )
 		{
 			error = "Give a cycle count from 1 to " + std::to_string(MaxCycles) + " (got " + std::to_string(cycleCount) + ").";
+
+			return false;
+		}
+
+		if ( const auto most = MaxSamples / nodeNames.size(); cycleCount > most )
+		{
+			error = "Give at most " + std::to_string(most) + " cycles for " + std::to_string(nodeNames.size()) + " nodes (got " + std::to_string(cycleCount) + ").";
 
 			return false;
 		}

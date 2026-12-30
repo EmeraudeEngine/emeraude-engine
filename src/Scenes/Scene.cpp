@@ -72,6 +72,7 @@
 #include "Scenes/OctreeSector.hpp"
 #include "Scenes/OrbitController.hpp"
 #include "Scenes/PhysicsDigest.hpp"
+#include "Scenes/PhysicsJointStep.hpp"
 #include "Scenes/PhysicsRecorder.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SceneMetaData.hpp"
@@ -581,6 +582,12 @@ namespace EmEn::Scenes
 		/* NOTE: The physics step: it integrates the collidable dynamic bodies and resolves the contacts. */
 		if ( enablePhysicalSimulation )
 		{
+			{
+				const Base::MutexLock lock{m_requestedJointedNodesAccess};
+
+				m_physicsJoints.take(m_requestedJointedNodes);
+			}
+
 			this->resolveCollisions(m_physicsMovedEntities, m_physicsImpacts);
 
 			/* The content notifications the step raised (onEntityContentModified()), now that its lock is released. The
@@ -613,6 +620,14 @@ namespace EmEn::Scenes
 					movable->onCollision(impactForce);
 				}
 			}
+
+			/* The joints that gave way, outside the lock too (PhysicsJointBroken): a handler may create or remove entities. */
+			for ( const auto & [node, joint] : m_physicsJoints.broken() )
+			{
+				node->breakPhysicsJoint(*joint);
+			}
+
+			m_physicsJoints.broken().clear();
 		}
 
 		/* The end-of-cycle physics state, recorded only while a recording is armed (a measurement tool). */
