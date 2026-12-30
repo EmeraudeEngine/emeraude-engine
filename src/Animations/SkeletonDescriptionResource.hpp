@@ -33,6 +33,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -43,6 +45,7 @@
 #include "Resources/ResourceTrait.hpp"
 
 /* Local inclusions for usages. */
+#include "Animation/LimbReach.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Resources/Types.hpp"
@@ -75,6 +78,10 @@ namespace EmEn::Animations
 	 *     { "Joint": "Chest", "Turn": 10, "Tilt": 8 },
 	 *     { "Joint": "Neck", "Turn": 25, "Tilt": 15 },
 	 *     { "Joint": "Head", "Turn": 45, "Tilt": 25 }
+	 *   ],
+	 *   "Arms": [
+	 *     { "Side": "Left", "Upper": "LeftArm", "Middle": "LeftForeArm", "End": "LeftHand", "Fingers": "LeftHandMiddle2", "ThumbSide": [0, 0, 1], "Fold": [0, 145], "Wrist": 75 },
+	 *     { "Side": "Right", "Upper": "RightArm", "Middle": "RightForeArm", "End": "RightHand", "Fingers": "RightHandMiddle2", "ThumbSide": [0, 0, 1], "Fold": [0, 145], "Wrist": 75 }
 	 *   ]
 	 * }
 	 * @endcode
@@ -84,6 +91,10 @@ namespace EmEn::Animations
 	 * `Gaze`, optional, is what turns to look at something, from the back to the head, eight joints at most: the last one is the one that
 	 * looks. `Turn` is the most a joint turns to a side, `Tilt` the most it tilts, up as down, in degrees. Each one takes a share of the
 	 * whole in proportion. A joint that carries a leg is refused by rigFor(): the front legs of an animal hang from its back.
+	 * `Arms`, optional, are those whose hands hold something, one a side. The centre of the palm is half-way from the hand to the joint
+	 * `Fingers`. `ThumbSide` is where the thumb side of the hand is in the bind pose, in the character, the way a handle goes through it; ahead
+	 * when absent, as for arms that are spread, the palms down. `Fold` is that of the elbow, `Wrist` the
+	 * most the wrist bends, in degrees, 180 when absent.
 	 * An unknown key, a missing name, a side or a fold that is none refuses the whole document (traced). A joint the skeleton does not
 	 * have is refused by rigFor(): the file does not know the skeleton.
 	 * @note The same service as an IK Rig of Unreal Engine 5 and as an Avatar of Unity.
@@ -163,7 +174,7 @@ namespace EmEn::Animations
 			size_t
 			memoryOccupied () const noexcept override
 			{
-				return sizeof(*this) + (m_description.legs.capacity() * sizeof(Base::Animation::LegDescription)) + (m_description.gaze.capacity() * sizeof(Base::Animation::GazeDescription));
+				return sizeof(*this) + (m_description.legs.capacity() * sizeof(Base::Animation::LegDescription)) + (m_description.gaze.capacity() * sizeof(Base::Animation::GazeDescription)) + (m_description.arms.capacity() * sizeof(Base::Animation::ArmDescription));
 			}
 
 			/**
@@ -189,6 +200,17 @@ namespace EmEn::Animations
 
 		private:
 
+			/** @brief What a leg and an arm have in common. */
+			struct LimbFields final
+			{
+				/** @brief What to call it in a message. */
+				const char * kind{""};
+				Base::Animation::LimbNames joints{};
+				Base::Animation::BodySide side{Base::Animation::BodySide::Left};
+				float leastFold{0.0F};
+				float mostFold{0.0F};
+			};
+
 			/**
 			 * @brief Parses a document.
 			 * @param data A reference to the document's root.
@@ -205,6 +227,35 @@ namespace EmEn::Animations
 			 */
 			[[nodiscard]]
 			bool parseLeg (const Json::Value & data, Base::Animation::LegDescription & leg) const noexcept;
+
+			/**
+			 * @brief Parses an arm of a document.
+			 * @param data A reference to the node of the arm.
+			 * @param arm Receives the arm.
+			 * @return bool False (traced) when the node describes no arm.
+			 */
+			[[nodiscard]]
+			bool parseArm (const Json::Value & data, Base::Animation::ArmDescription & arm) const noexcept;
+
+			/**
+			 * @brief Parses what a leg and an arm have in common: the three joints, the side, the fold.
+			 * @param data A reference to the node of the limb.
+			 * @param ownKeys The keys this kind of limb has besides.
+			 * @param limb What the limb is without a word of the node: how to call it, its fold.
+			 * @return std::optional< LimbFields > Nothing (traced) when the node describes no limb, or has a key that is unknown.
+			 */
+			[[nodiscard]]
+			std::optional< LimbFields > parseLimb (const Json::Value & data, std::span< const char * const > ownKeys, LimbFields limb) const noexcept;
+
+			/**
+			 * @brief Parses the name of a joint of a limb.
+			 * @param data A reference to the node of the limb.
+			 * @param key The key.
+			 * @param kind What to call the limb in a message.
+			 * @return std::optional< std::string > Nothing (traced) when there is none.
+			 */
+			[[nodiscard]]
+			std::optional< std::string > parseJoint (const Json::Value & data, const char * key, const char * kind) const noexcept;
 
 			/**
 			 * @brief Parses the joints that turn to look at something.

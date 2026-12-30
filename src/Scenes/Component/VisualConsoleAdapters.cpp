@@ -48,8 +48,10 @@
 #include "Animation/GaitAnalysis.hpp"
 #include "Animation/GaitBlend.hpp"
 #include "Animation/GazeTurner.hpp"
+#include "Animation/HandPlacer.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/LimbReach.hpp"
+#include "Animation/SkeletonRig.hpp"
 #include "Animations/GaitBlendMaker.hpp"
 #include "Animations/PlaybackWrap.hpp"
 #include "Animations/SkeletalAnimator.hpp"
@@ -322,6 +324,40 @@ namespace EmEn::Scenes::Component
 		}
 
 		/**
+		 * @brief Describes what the hands of a character hold.
+		 * @param animator The skeletal animator.
+		 * @return Json::Value Null when nothing describes its arms.
+		 */
+		[[nodiscard]]
+		Json::Value
+		handsOf (const Animations::SkeletalAnimator & animator) noexcept
+		{
+			const auto arms = animator.arms();
+
+			if ( arms.empty() )
+			{
+				return {};
+			}
+
+			const auto & placer = animator.handPlacer();
+
+			Json::Value hands{Json::arrayValue};
+
+			for ( size_t index = 0; index < arms.size(); ++index )
+			{
+				Json::Value hand{Json::objectValue};
+				hand["side"] = arms[index].side == Animations::BodySide::Left ? "left" : "right";
+				hand["applied"] = static_cast< double >(placer.weight(index));
+				hand["holding"] = placer.isHolding(index);
+				hand["millimetresAway"] = static_cast< double >(placer.gap(index) * 1000.0F);
+
+				hands.append(std::move(hand));
+			}
+
+			return hands;
+		}
+
+		/**
 		 * @brief Returns the state of the skeletal animation of a visual as JSON: its clips, and the ones being mixed.
 		 * @param visual The visual.
 		 * @param animator The skeletal animator of that visual.
@@ -376,6 +412,7 @@ namespace EmEn::Scenes::Component
 			state["overlays"] = std::move(overlays);
 			state["feet"] = feetOf(animator);
 			state["gaze"] = gazeOf(animator);
+			state["hands"] = handsOf(animator);
 
 			return FastJSON::stringify(state);
 		}
@@ -622,7 +659,7 @@ namespace EmEn::Scenes::Component
 				registerAnimationCommands (const Console::Parameter & entity, const Console::Parameter & component) noexcept
 				requires (std::is_same_v< visual_t, Visual >)
 				{
-					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips and its gait blends (makeGaitBlend), the active one, whether it plays, the velocity of the body the blends follow (gaitVelocity, m/s, forward and to the left), in 'layers' the clips the whole body mixes, from the oldest to the newest, with their time, weight and fade (seconds), in 'overlays' the same for each part of the body given to an overlay, and in 'feet' how the feet are put on the ground: how much of it is 'applied' (0 to 1), how far the body was moved ('bodyShift', metres, upward) and which feet are 'held' (one per leg, in the order of the skeleton file); null when no file describes the skeleton.",
+					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips and its gait blends (makeGaitBlend), the active one, whether it plays, the velocity of the body the blends follow (gaitVelocity, m/s, forward and to the left), in 'layers' the clips the whole body mixes, from the oldest to the newest, with their time, weight and fade (seconds), in 'overlays' the same for each part of the body given to an overlay, and in 'feet' how the feet are put on the ground: how much of it is 'applied' (0 to 1), how far the body was moved ('bodyShift', metres, upward) and which feet are 'held' (one per leg, in the order of the skeleton file), in 'gaze' how its head is turned to what it looks at, and in 'hands', one per arm, how much of a grip is 'applied' (0 to 1), whether the hand is 'holding' it (false out of reach) and how far its palm is from it ('millimetresAway'); each one null when no file describes these joints.",
 						{entity, component},
 						[this] (const std::string & entityName, const std::string & componentName) {
 							return this->withAnimator(entityName, componentName, [] (const Visual & visual, const Animations::SkeletalAnimator & animator) {

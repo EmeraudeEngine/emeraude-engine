@@ -46,10 +46,12 @@
 #include "Animation/FootPlacer.hpp"
 #include "Animation/GaitBlend.hpp"
 #include "Animation/GazeTurner.hpp"
+#include "Animation/HandPlacer.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
+#include "Animation/LimbReach.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "AnimationClipResource.hpp"
@@ -114,8 +116,7 @@ namespace EmEn::Animations
 
 		/* So were those of the rig. */
 		m_rig.reset();
-		m_footPlacer.reset();
-		m_gazeTurner.reset();
+		this->resetCorrections();
 
 		/* The joints of the overlays were those of the former skeleton. */
 		LayeredClipPlayer< float > player;
@@ -206,8 +207,7 @@ namespace EmEn::Animations
 	void
 	SkeletalAnimator::setSkeletonRig (std::shared_ptr< const SkeletonRig< float > > rig) noexcept
 	{
-		m_footPlacer.reset();
-		m_gazeTurner.reset();
+		this->resetCorrections();
 
 		/* NOTE: The joints of a rig are indices: one of another skeleton would read out of the pose. */
 		if ( rig != nullptr && (m_skeleton == nullptr || rig->jointCount() != m_skeleton->skeleton().jointCount()) )
@@ -220,6 +220,12 @@ namespace EmEn::Animations
 		}
 
 		m_rig = std::move(rig);
+
+		/* NOTE: Never full: a rig has no more than MaxArms. */
+		while ( m_handTargets.size() < this->arms().size() )
+		{
+			m_handTargets.push_back({});
+		}
 	}
 
 	std::string
@@ -541,6 +547,132 @@ namespace EmEn::Animations
 		return true;
 	}
 
+	bool
+	SkeletalAnimator::hold (BodySide side, const HandGrip & grip, float fadeSeconds) noexcept
+	{
+		const auto arm = this->armOn(side);
+
+		if ( !arm.has_value() )
+		{
+			return false;
+		}
+
+		const auto & position = grip.place.position();
+		const auto rotation = grip.place.toQuaternion().normalized();
+		const auto isFinite = std::isfinite(grip.depth) && std::isfinite(position.lengthSquared()) && std::isfinite(rotation.real()) && std::isfinite(rotation.complex().lengthSquared());
+
+		if ( !isFinite || !isDuration(fadeSeconds) )
+		{
+			TraceError{ClassId} << "A hand holds a finite place, in a time above 0, not " << position << " in " << fadeSeconds << " s, refused !";
+
+			return false;
+		}
+
+		std::optional< size_t > joint;
+
+		if ( !grip.jointName.empty() )
+		{
+			const auto & skeleton = m_skeleton->skeleton();
+			const auto index = skeleton.findJoint(grip.jointName);
+
+			if ( index == NoParent )
+			{
+				TraceError{ClassId} << "The skeleton '" << m_skeleton->name() << "' has no joint named '" << grip.jointName << "' for a hand to hold something on, refused !";
+
+				return false;
+			}
+
+			joint = static_cast< size_t >(index);
+
+			/* NOTE: A hand that would go where it is, or two that would each go where the other one is, have no place. */
+			const auto isOnArm = [&skeleton] (const std::optional< size_t > & held, const RigArm< float > & carrier) {
+				return held.has_value() && isUnder(skeleton, {.joint = *held, .ancestor = carrier.limb.upper});
+			};
+
+			const auto rigArms = this->arms();
+			auto isCircular = isOnArm(joint, rigArms[*arm]);
+
+			for ( size_t other = 0; other < rigArms.size(); ++other )
+			{
+				const auto & otherGrip = m_handTargets[other].grip;
+
+				isCircular = isCircular || (other != *arm && otherGrip.has_value() && isOnArm(joint, rigArms[other]) && isOnArm(otherGrip->joint, rigArms[*arm]));
+			}
+
+			if ( isCircular )
+			{
+				TraceError{ClassId} << "A hand cannot hold something on the joint '" << grip.jointName << "', which it carries itself, refused !";
+
+				return false;
+			}
+		}
+
+		m_handTargets[*arm] = {.grip = HandPlacer< float >::Grip{.joint = joint, .position = position, .rotation = rotation, .depth = grip.depth, .isRound = grip.isRound}, .fade = fadeSeconds};
+
+		return true;
+	}
+
+	bool
+	SkeletalAnimator::letGo (BodySide side, float fadeSeconds) noexcept
+	{
+		const auto arm = this->armOn(side);
+
+		if ( !arm.has_value() )
+		{
+			return false;
+		}
+
+		if ( !isDuration(fadeSeconds) )
+		{
+			TraceError{ClassId} << "A hand goes back to its clips in a time above 0, not in " << fadeSeconds << " s, refused !";
+
+			return false;
+		}
+
+		m_handTargets[*arm] = {.grip = std::nullopt, .fade = fadeSeconds};
+
+		return true;
+	}
+
+	std::optional< size_t >
+	SkeletalAnimator::armOn (BodySide side) const noexcept
+	{
+		const auto rigArms = this->arms();
+
+		for ( size_t index = 0; index < rigArms.size(); ++index )
+		{
+			if ( rigArms[index].side == side )
+			{
+				return index;
+			}
+		}
+
+		return std::nullopt;
+	}
+
+	bool
+	SkeletalAnimator::hasHands () const noexcept
+	{
+		for ( size_t index = 0; index < m_handTargets.size(); ++index )
+		{
+			if ( m_handTargets[index].grip.has_value() || m_handPlacer.weight(index) > 0.0F )
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	void
+	SkeletalAnimator::resetCorrections () noexcept
+	{
+		m_footPlacer.reset();
+		m_gazeTurner.reset();
+		m_handPlacer.reset();
+		m_handTargets.clear();
+	}
+
 	void
 	SkeletalAnimator::correctPose (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept
 	{
@@ -549,7 +681,9 @@ namespace EmEn::Animations
 		const auto hasFeet = feetAmount > 0.0F || m_footPlacer.weight() > 0.0F;
 		const auto hasGaze = this->hasGaze() && (m_gazeTarget.place.has_value() || m_gazeTurner.weight() > 0.0F);
 
-		if ( !(deltaTimeSeconds > 0.0F) || (!hasFeet && !hasGaze) )
+		const auto hasHands = this->hasHands();
+
+		if ( !(deltaTimeSeconds > 0.0F) || (!hasFeet && !hasGaze && !hasHands) )
 		{
 			return;
 		}
@@ -578,6 +712,12 @@ namespace EmEn::Animations
 		if ( hasGaze )
 		{
 			m_gazeTurner.turn(m_skeleton->skeleton(), *m_rig, std::span{m_localPoses}, place, m_gazeTarget, deltaTimeSeconds);
+		}
+
+		/* NOTE: Last: the feet and the gaze move the shoulders. */
+		if ( hasHands )
+		{
+			m_handPlacer.place(m_skeleton->skeleton(), *m_rig, std::span{m_localPoses}, place, std::span< const HandPlacer< float >::Target >{m_handTargets.data(), m_handTargets.size()}, deltaTimeSeconds);
 		}
 	}
 

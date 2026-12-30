@@ -20,6 +20,7 @@ edited without a build. The equivalent of Unreal Engine 5's IK Rig and of Unity'
 ```
 
 - `Gaze`, how the head turns: [`12-gaze.md`](12-gaze.md). Optional.
+- `Arms`, the arms and their hands: [`13-hands.md`](13-hands.md). Optional.
 - `Toe` is optional: without it the leg stands on its `End`. `Fold`, in degrees, is optional too (0 to 180). Eight legs at most.
 - The gaits are read on the first leg of each side: for a quadruped, put first the pair whose clips agree.
 - **It bounds the correction, never the clip**: a clip that goes beyond a limit is left as it was authored.

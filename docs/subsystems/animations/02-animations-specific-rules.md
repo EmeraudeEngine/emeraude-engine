@@ -24,6 +24,7 @@ The animation system is split into three layers:
 | `GaitBlend`, `analyzeGait()` | `Base/Animation/GaitBlend.hpp`, `GaitAnalysis.hpp` | The rest, the walks and the runs mixed by the velocity ([`10-gait-blend.md`](10-gait-blend.md)) |
 | `SkeletonRig`, `FootPlacer` | `Base/Animation/SkeletonRig.hpp`, `FootPlacer.hpp` | What the joints are, the feet on the real ground ([`11-feet-on-the-ground.md`](11-feet-on-the-ground.md)) |
 | `GazeTurner` | `Base/Animation/GazeTurner.hpp` | The head turned toward a place ([`12-gaze.md`](12-gaze.md)) |
+| `HandPlacer` | `Base/Animation/HandPlacer.hpp` | The hands put on what they hold ([`13-hands.md`](13-hands.md)) |
 
 **Resource layer (`src/Animations/`)** — Managed engine resources:
 | Type | File | Purpose |

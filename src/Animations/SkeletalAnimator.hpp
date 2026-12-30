@@ -44,10 +44,12 @@
 #include "Animation/FootPlacer.hpp"
 #include "Animation/GaitBlend.hpp"
 #include "Animation/GazeTurner.hpp"
+#include "Animation/HandPlacer.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "Animation/Skin.hpp"
+#include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
@@ -100,6 +102,25 @@ namespace EmEn::Animations
 		PoseReference reference{.clipName = {}, .time = 0.0F};
 	};
 
+	/** @brief The side of the body a hand is on. */
+	using Base::Animation::BodySide;
+
+	/**
+	 * @brief What a hand holds: what the centre of its palm is put on, and how the palm is turned there.
+	 */
+	struct HandGrip final
+	{
+		/** @brief The joint the grip is on, for what the character carries. Empty: the grip is in the world. */
+		std::string jointName;
+		/** @brief The place that is held, in the frame of the joint or in the world, in metres: +Z along the fingers, +Y to the thumb side. The same offset
+		 * as the one an object is attached to a joint with (Scenes::JointAttachment, JointScale::Own). */
+		Base::Math::CartesianFrame< float > place;
+		/** @brief How far in front of the bones of the palm that place is, in metres: the flesh, and the radius of a handle whose axis is held. */
+		float depth{0.0F};
+		/** @brief Whether the hand may be anywhere around the thumb axis, as on a round handle: it stays the nearest to the clip. */
+		bool isRound{false};
+	};
+
 	/**
 	 * @brief Per-instance skeletal animation evaluator.
 	 *
@@ -118,7 +139,8 @@ namespace EmEn::Animations
 	 * (Base::Animation::GaitBlend, made by makeGaitBlend()).
 	 *
 	 * The pose of the clips is then corrected for the world, when the joints of the skeleton are known (setSkeletonRig()): its feet stand
-	 * on the real ground (Base::Animation::FootPlacer), and its head turns to what it looks at (lookAt(), Base::Animation::GazeTurner).
+	 * on the real ground (Base::Animation::FootPlacer), its head turns to what it looks at (lookAt(), Base::Animation::GazeTurner), and its hands are on what they hold (hold(),
+	 * Base::Animation::HandPlacer).
 	 *
 	 * Pipeline: Sample keyframes → Local poses (mixed during a fade, then covered by the overlays) → Corrections → Forward kinematics →
 	 * Skinning matrices.
@@ -132,6 +154,9 @@ namespace EmEn::Animations
 
 			/** @brief How long the head takes to come to what it looks at, and to go back to its clips, in seconds. */
 			static constexpr auto GazeFade{0.25F};
+
+			/** @brief How long a hand takes to come to what it holds, and to go back to the clips, in seconds. */
+			static constexpr auto HandFade{0.25F};
 
 			/** @brief The most overlays over the whole body. */
 			static constexpr auto MaxOverlays{Base::Animation::LayeredClipPlayer< float >::MaxOverlays};
@@ -466,6 +491,51 @@ namespace EmEn::Animations
 			}
 
 			/**
+			 * @brief Makes a hand hold something: its palm is on the grip, the shoulder, the elbow and the wrist follow, whatever the clips do.
+			 * @note Once for a grip on a joint, which goes with the character; at every cycle for one in the world that moves. Out of reach, the hand
+			 * lets go smoothly, and comes back once the grip is well within reach.
+			 * @note Two hands on one weapon: the one that carries it follows its clips and holds nothing; the other one has its grip on the hand
+			 * that carries. On a weapon attached to the chest, both hands have a grip on the chest.
+			 * @param side The hand.
+			 * @param grip What it holds.
+			 * @param fadeSeconds How long the hand takes to come to it, in seconds. Above 0.
+			 * @return bool False, and nothing changes, when the skeleton has no such arm (SkeletonDescriptionResource); and, with an error traced,
+			 * for a joint it does not have, a joint of the arm of that same hand, two hands that would each hold the other, a frame that is not
+			 * finite, or a duration that is not finite and above 0.
+			 */
+			bool hold (BodySide side, const HandGrip & grip, float fadeSeconds = HandFade) noexcept;
+
+			/**
+			 * @brief Gives a hand back to the clips.
+			 * @param side The hand.
+			 * @param fadeSeconds How long it takes, in seconds. Above 0.
+			 * @return bool False when the skeleton has no such arm; and, with an error traced, for a duration that is not finite and above 0.
+			 */
+			bool letGo (BodySide side, float fadeSeconds = HandFade) noexcept;
+
+			/**
+			 * @brief Returns the arms of the skeleton whose hands can hold something: hold().
+			 * @return std::span< const Base::Animation::RigArm< float > > Empty when nothing describes them.
+			 */
+			[[nodiscard]]
+			std::span< const Base::Animation::RigArm< float > >
+			arms () const noexcept
+			{
+				return m_rig != nullptr ? m_rig->arms() : std::span< const Base::Animation::RigArm< float > >{};
+			}
+
+			/**
+			 * @brief Returns what places the hands: how much of it is applied, whether they hold, how far they are from their grip.
+			 * @return const Base::Animation::HandPlacer< float > & Its hands are in the order of arms().
+			 */
+			[[nodiscard]]
+			const Base::Animation::HandPlacer< float > &
+			handPlacer () const noexcept
+			{
+				return m_handPlacer;
+			}
+
+			/**
 			 * @brief Returns whether the joints of the skeleton are known: its feet can be placed on the ground.
 			 * @return bool
 			 */
@@ -579,7 +649,7 @@ namespace EmEn::Animations
 			bool advancePose (float deltaTimeSeconds) noexcept;
 
 			/**
-			 * @brief Corrects the local poses for the world: the feet, then the head.
+			 * @brief Corrects the local poses for the world: the feet, then the head, then the hands.
 			 * @pre There is a rig.
 			 * @param deltaTimeSeconds Time elapsed since last frame, in seconds.
 			 * @param body Where the character is, and whether it stands.
@@ -596,6 +666,26 @@ namespace EmEn::Animations
 			 * @param ground What finds the ground under it.
 			 */
 			void placeFeet (float deltaTimeSeconds, const Base::Animation::JointPose< float > & place, float amount, const GroundFinderInterface & ground) noexcept;
+
+			/**
+			 * @brief Returns which arm of the rig is on a side.
+			 * @param side The side.
+			 * @return std::optional< size_t > Nothing when there is none.
+			 */
+			[[nodiscard]]
+			std::optional< size_t > armOn (BodySide side) const noexcept;
+
+			/**
+			 * @brief Returns whether a hand holds something, or comes back from it.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool hasHands () const noexcept;
+
+			/**
+			 * @brief Forgets every correction, and what was asked of the hands: their grips are on joints of the skeleton.
+			 */
+			void resetCorrections () noexcept;
 
 			/**
 			 * @brief Computes the skinning matrices from the local poses.
@@ -637,6 +727,9 @@ namespace EmEn::Animations
 			float m_footPlacement{1.0F};
 			Base::Animation::GazeTurner< float > m_gazeTurner;
 			Base::Animation::GazeTurner< float >::Target m_gazeTarget;
+			Base::Animation::HandPlacer< float > m_handPlacer;
+			/** @brief What each hand does, in the order of the arms of the rig. */
+			Base::StaticVector< Base::Animation::HandPlacer< float >::Target, Base::Animation::SkeletonRig< float >::MaxArms > m_handTargets;
 			bool m_paused{false};
 
 			/* ---- Evaluated pose buffers ---- */

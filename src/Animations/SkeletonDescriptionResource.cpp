@@ -30,11 +30,10 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
-#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -43,11 +42,13 @@
 #include "BlobTrait.hpp"
 #include "FastJSON.hpp"
 #include "IO/IO.hpp"
+#include "Math/Vector.hpp"
 #include "SkeletonResource.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Animations
 {
+	using Base::Animation::ArmDescription;
 	using Base::Animation::BodySide;
 	using Base::Animation::GazeDescription;
 	using Base::Animation::LegDescription;
@@ -58,9 +59,16 @@ namespace EmEn::Animations
 	{
 		constexpr auto JKPelvis{"Pelvis"};
 		constexpr auto JKLegs{"Legs"};
+		constexpr auto JKArms{"Arms"};
 		constexpr auto JKSide{"Side"};
+		constexpr auto JKUpper{"Upper"};
+		constexpr auto JKMiddle{"Middle"};
+		constexpr auto JKEnd{"End"};
 		constexpr auto JKFold{"Fold"};
 		constexpr auto JKToe{"Toe"};
+		constexpr auto JKFingers{"Fingers"};
+		constexpr auto JKThumbSide{"ThumbSide"};
+		constexpr auto JKWrist{"Wrist"};
 		constexpr auto JKGaze{"Gaze"};
 		constexpr auto JKJoint{"Joint"};
 		constexpr auto JKTurn{"Turn"};
@@ -68,33 +76,8 @@ namespace EmEn::Animations
 		constexpr auto SideLeft{"Left"};
 		constexpr auto SideRight{"Right"};
 
-		/** @brief A key of a leg, and the name of the joint it holds. */
-		struct JointKey
-		{
-			const char * name;
-			std::reference_wrapper< std::string > (* joint) (LegDescription & leg);
-		};
-
-		constexpr std::array< JointKey, 4 > JointKeys{{
-			{.name = "Upper", .joint = [] (LegDescription & leg) { return std::ref(leg.joints.upper); }},
-			{.name = "Middle", .joint = [] (LegDescription & leg) { return std::ref(leg.joints.middle); }},
-			{.name = "End", .joint = [] (LegDescription & leg) { return std::ref(leg.joints.end); }},
-			{.name = JKToe, .joint = [] (LegDescription & leg) { return std::ref(leg.toe); }}
-		}};
-
-		/**
-		 * @brief Returns whether a key is one of a leg's.
-		 * @param key The key.
-		 * @return bool
-		 */
-		[[nodiscard]]
-		bool
-		isLegKey (std::string_view key) noexcept
-		{
-			return key == JKSide || key == JKFold || std::ranges::any_of(JointKeys, [key] (const auto & jointKey) {
-				return key == jointKey.name;
-			});
-		}
+		/** @brief The keys every limb has. */
+		constexpr std::array< const char *, 5 > LimbKeys{JKSide, JKFold, JKUpper, JKMiddle, JKEnd};
 	}
 
 	bool
@@ -162,7 +145,7 @@ namespace EmEn::Animations
 
 		for ( const auto & key : data.getMemberNames() )
 		{
-			if ( key != JKPelvis && key != JKLegs && key != JKGaze )
+			if ( key != JKPelvis && key != JKLegs && key != JKGaze && key != JKArms )
 			{
 				TraceError{ClassId} << "The key '" << key << "' of the skeleton description '" << this->name() << "' is unknown !";
 
@@ -203,6 +186,28 @@ namespace EmEn::Animations
 		if ( data.isMember(JKGaze) && !this->parseGaze(data[JKGaze], description.gaze) )
 		{
 			return false;
+		}
+
+		if ( data.isMember(JKArms) )
+		{
+			const auto & arms = data[JKArms];
+
+			if ( !arms.isArray() || arms.empty() || arms.size() > SkeletonRig::MaxArms )
+			{
+				TraceError{ClassId} << "The key '" << JKArms << "' of the skeleton description '" << this->name() << "' needs 1 to " << SkeletonRig::MaxArms << " arms !";
+
+				return false;
+			}
+
+			description.arms.reserve(arms.size());
+
+			for ( const auto & node : arms )
+			{
+				if ( !this->parseArm(node, description.arms.emplace_back()) )
+				{
+					return false;
+				}
+			}
 		}
 
 		m_description = std::move(description);
@@ -259,56 +264,66 @@ namespace EmEn::Animations
 		return true;
 	}
 
-	bool
-	SkeletonDescriptionResource::parseLeg (const Json::Value & data, LegDescription & leg) const noexcept
+	std::optional< std::string >
+	SkeletonDescriptionResource::parseJoint (const Json::Value & data, const char * key, const char * kind) const noexcept
+	{
+		auto joint = Base::FastJSON::getValue< std::string >(data, key);
+
+		if ( !joint.has_value() || joint->empty() )
+		{
+			TraceError{ClassId} << "The key '" << key << "' of " << kind << " of the skeleton description '" << this->name() << "' needs the name of a joint !";
+
+			return std::nullopt;
+		}
+
+		return joint;
+	}
+
+	std::optional< SkeletonDescriptionResource::LimbFields >
+	SkeletonDescriptionResource::parseLimb (const Json::Value & data, std::span< const char * const > ownKeys, LimbFields limb) const noexcept
 	{
 		if ( !data.isObject() )
 		{
-			TraceError{ClassId} << "A leg of the skeleton description '" << this->name() << "' is not an object !";
+			TraceError{ClassId} << "The node of " << limb.kind << " of the skeleton description '" << this->name() << "' is not an object !";
 
-			return false;
+			return std::nullopt;
 		}
 
 		for ( const auto & key : data.getMemberNames() )
 		{
-			if ( !isLegKey(key) )
-			{
-				TraceError{ClassId} << "The key '" << key << "' of a leg of the skeleton description '" << this->name() << "' is unknown !";
+			const auto isKey = [&key] (const char * known) {
+				return key == known;
+			};
 
-				return false;
+			if ( std::ranges::none_of(LimbKeys, isKey) && std::ranges::none_of(ownKeys, isKey) )
+			{
+				TraceError{ClassId} << "The key '" << key << "' of " << limb.kind << " of the skeleton description '" << this->name() << "' is unknown !";
+
+				return std::nullopt;
 			}
 		}
 
-		for ( const auto & key : JointKeys )
+		auto upper = this->parseJoint(data, JKUpper, limb.kind);
+		auto middle = upper.has_value() ? this->parseJoint(data, JKMiddle, limb.kind) : std::nullopt;
+		auto end = middle.has_value() ? this->parseJoint(data, JKEnd, limb.kind) : std::nullopt;
+
+		if ( !upper.has_value() || !middle.has_value() || !end.has_value() )
 		{
-			/* NOTE: A leg may end at its foot. */
-			if ( std::string_view{key.name} == JKToe && !data.isMember(JKToe) )
-			{
-				continue;
-			}
-
-			auto joint = Base::FastJSON::getValue< std::string >(data, key.name);
-
-			if ( !joint.has_value() || joint->empty() )
-			{
-				TraceError{ClassId} << "The key '" << key.name << "' of a leg of the skeleton description '" << this->name() << "' needs the name of a joint !";
-
-				return false;
-			}
-
-			key.joint(leg).get() = *std::move(joint);
+			return std::nullopt;
 		}
+
+		limb.joints = {.upper = *std::move(upper), .middle = *std::move(middle), .end = *std::move(end)};
 
 		const auto side = Base::FastJSON::getValue< std::string >(data, JKSide);
 
 		if ( side != SideLeft && side != SideRight )
 		{
-			TraceError{ClassId} << "The key '" << JKSide << "' of the leg '" << leg.joints.upper << "' of the skeleton description '" << this->name() << "' needs '" << SideLeft << "' or '" << SideRight << "' !";
+			TraceError{ClassId} << "The key '" << JKSide << "' of " << limb.kind << " ('" << limb.joints.upper << "') of the skeleton description '" << this->name() << "' needs '" << SideLeft << "' or '" << SideRight << "' !";
 
-			return false;
+			return std::nullopt;
 		}
 
-		leg.side = side == SideLeft ? BodySide::Left : BodySide::Right;
+		limb.side = side == SideLeft ? BodySide::Left : BodySide::Right;
 
 		if ( data.isMember(JKFold) )
 		{
@@ -319,13 +334,111 @@ namespace EmEn::Animations
 
 			if ( !least.has_value() || !most.has_value() || !Base::Animation::LimbFoldF::fromDegrees(*least, *most).has_value() )
 			{
-				TraceError{ClassId} << "The key '" << JKFold << "' of the leg '" << leg.joints.upper << "' of the skeleton description '" << this->name() << "' needs two angles in degrees, the least then the most, from 0 to 180 !";
+				TraceError{ClassId} << "The key '" << JKFold << "' of " << limb.kind << " ('" << limb.joints.upper << "') of the skeleton description '" << this->name() << "' needs two angles in degrees, the least then the most, from 0 to 180 !";
+
+				return std::nullopt;
+			}
+
+			limb.leastFold = *least;
+			limb.mostFold = *most;
+		}
+
+		return limb;
+	}
+
+	bool
+	SkeletonDescriptionResource::parseLeg (const Json::Value & data, LegDescription & leg) const noexcept
+	{
+		static constexpr std::array< const char *, 1 > OwnKeys{JKToe};
+		static constexpr auto Kind{"a leg"};
+
+		auto limb = this->parseLimb(data, OwnKeys, {.kind = Kind, .leastFold = leg.leastFold, .mostFold = leg.mostFold});
+
+		if ( !limb.has_value() )
+		{
+			return false;
+		}
+
+		leg.joints = std::move(limb->joints);
+		leg.side = limb->side;
+		leg.leastFold = limb->leastFold;
+		leg.mostFold = limb->mostFold;
+
+		/* NOTE: A leg may end at its foot. */
+		if ( data.isMember(JKToe) )
+		{
+			auto toe = this->parseJoint(data, JKToe, Kind);
+
+			if ( !toe.has_value() )
+			{
+				return false;
+			}
+
+			leg.toe = *std::move(toe);
+		}
+
+		return true;
+	}
+
+	bool
+	SkeletonDescriptionResource::parseArm (const Json::Value & data, ArmDescription & arm) const noexcept
+	{
+		static constexpr std::array< const char *, 3 > OwnKeys{JKFingers, JKThumbSide, JKWrist};
+		static constexpr auto Kind{"an arm"};
+
+		auto limb = this->parseLimb(data, OwnKeys, {.kind = Kind, .leastFold = arm.leastFold, .mostFold = arm.mostFold});
+
+		if ( !limb.has_value() )
+		{
+			return false;
+		}
+
+		arm.joints = std::move(limb->joints);
+		arm.side = limb->side;
+		arm.leastFold = limb->leastFold;
+		arm.mostFold = limb->mostFold;
+
+		auto fingers = this->parseJoint(data, JKFingers, Kind);
+
+		if ( !fingers.has_value() )
+		{
+			return false;
+		}
+
+		arm.fingers = *std::move(fingers);
+
+		if ( data.isMember(JKThumbSide) )
+		{
+			const auto & side = data[JKThumbSide];
+			const auto isVector = side.isArray() && side.size() == 3;
+			const auto x = isVector ? Base::FastJSON::asValue< float >(side[0]) : std::nullopt;
+			const auto y = isVector ? Base::FastJSON::asValue< float >(side[1]) : std::nullopt;
+			const auto z = isVector ? Base::FastJSON::asValue< float >(side[2]) : std::nullopt;
+
+			/* NOTE: Whether it is a direction is checked with the skeleton (rigFor()), which names the joint as well. */
+			if ( !x.has_value() || !y.has_value() || !z.has_value() )
+			{
+				TraceError{ClassId} << "The key '" << JKThumbSide << "' of " << Kind << " ('" << arm.joints.upper << "') of the skeleton description '" << this->name() << "' needs a direction, three numbers !";
 
 				return false;
 			}
 
-			leg.leastFold = *least;
-			leg.mostFold = *most;
+			arm.thumbSide = {*x, *y, *z};
+		}
+
+		if ( data.isMember(JKWrist) )
+		{
+			const auto wrist = Base::FastJSON::getValue< float >(data, JKWrist);
+
+			/* NOTE: The range of the angle is checked with the skeleton (rigFor()), which names the joint as well. */
+			if ( !wrist.has_value() )
+			{
+				TraceError{ClassId} << "The key '" << JKWrist << "' of " << Kind << " ('" << arm.joints.upper << "') of the skeleton description '" << this->name() << "' needs an angle in degrees !";
+
+				return false;
+			}
+
+			arm.wrist = *wrist;
 		}
 
 		return true;

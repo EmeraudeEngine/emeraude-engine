@@ -41,10 +41,13 @@ else of the item was.
 **Done, 2026-12-30: the GAZE** (animations doc 12, base doc 49), accepted by the owner on the screen. Their choices: a list of joints with a limit each; a target out of reach is let go
 smoothly; a character strikes with its eyes on its target, and the blow it receives shakes its head.
 
+**Done, 2026-12-30: the HANDS** (animations doc 13, base doc 51), accepted by the owner on the screen: a sword held with both hands, a rifle, a lever of the world. Their choices: the game
+says when a hand holds and when it lets go, with a fade; out of reach it is let go smoothly; the back does not help. What is still missing is not a correction: a clip per family of things
+to hold, and a skeleton with fingers.
+
 1. The owner's choice: a distance beyond which the feet are left to the clip, or none. Measured on 2026-12-30 (animations doc 11 § Cost):
    0.6 ms per cycle for 64 characters; sharing the ground between the meshes of one character would save 20 µs per paladin.
-2. **The hands**: the second hand on the weapon, `reachWithLimb()` behind a target set by the game, with a weight.
-3. **Later, only if a need appears**: chains of any length (FABRIK: A. Aristidou, J. Lasenby, Graphical Models 73, 2011).
+2. **Later, only if a need appears**: chains of any length (FABRIK: A. Aristidou, J. Lasenby, Graphical Models 73, 2011).
 
 Every correction has a WEIGHT, so it can appear and vanish without a jump.
 
