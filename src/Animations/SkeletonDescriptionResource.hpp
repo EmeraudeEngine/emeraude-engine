@@ -70,12 +70,20 @@ namespace EmEn::Animations
 	 *   "Legs": [
 	 *     { "Side": "Left", "Upper": "LeftThigh", "Middle": "LeftShin", "End": "LeftFoot", "Toe": "LeftToeBase", "Fold": [0, 150] },
 	 *     { "Side": "Right", "Upper": "RightThigh", "Middle": "RightShin", "End": "RightFoot", "Toe": "RightToeBase", "Fold": [0, 150] }
+	 *   ],
+	 *   "Gaze": [
+	 *     { "Joint": "Chest", "Turn": 10, "Tilt": 8 },
+	 *     { "Joint": "Neck", "Turn": 25, "Tilt": 15 },
+	 *     { "Joint": "Head", "Turn": 45, "Tilt": 25 }
 	 *   ]
 	 * }
 	 * @endcode
 	 * `Toe` is what the leg stands on when its heel lifts; a leg without one ends at its foot. `Fold` is the least and the most its knee
 	 * folds, in degrees, 0 being the straight leg; from 0 to 180 when absent. It bounds what is corrected, never what a clip does.
 	 * As many legs as the character has, eight at most. The gaits are read on the first one of each side.
+	 * `Gaze`, optional, is what turns to look at something, from the back to the head, eight joints at most: the last one is the one that
+	 * looks. `Turn` is the most a joint turns to a side, `Tilt` the most it tilts, up as down, in degrees. Each one takes a share of the
+	 * whole in proportion. A joint that carries a leg is refused by rigFor(): the front legs of an animal hang from its back.
 	 * An unknown key, a missing name, a side or a fold that is none refuses the whole document (traced). A joint the skeleton does not
 	 * have is refused by rigFor(): the file does not know the skeleton.
 	 * @note The same service as an IK Rig of Unreal Engine 5 and as an Avatar of Unity.
@@ -155,7 +163,7 @@ namespace EmEn::Animations
 			size_t
 			memoryOccupied () const noexcept override
 			{
-				return sizeof(*this) + (m_description.legs.capacity() * sizeof(Base::Animation::LegDescription));
+				return sizeof(*this) + (m_description.legs.capacity() * sizeof(Base::Animation::LegDescription)) + (m_description.gaze.capacity() * sizeof(Base::Animation::GazeDescription));
 			}
 
 			/**
@@ -197,6 +205,15 @@ namespace EmEn::Animations
 			 */
 			[[nodiscard]]
 			bool parseLeg (const Json::Value & data, Base::Animation::LegDescription & leg) const noexcept;
+
+			/**
+			 * @brief Parses the joints that turn to look at something.
+			 * @param data A reference to the node of the key.
+			 * @param gaze Receives the joints.
+			 * @return bool False (traced) when the node describes none.
+			 */
+			[[nodiscard]]
+			bool parseGaze (const Json::Value & data, std::vector< Base::Animation::GazeDescription > & gaze) const noexcept;
 
 			Base::Animation::SkeletonDescription m_description;
 	};

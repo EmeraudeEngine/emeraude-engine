@@ -19,6 +19,7 @@ edited without a build. The equivalent of Unreal Engine 5's IK Rig and of Unity'
 }
 ```
 
+- `Gaze`, how the head turns: [`12-gaze.md`](12-gaze.md). Optional.
 - `Toe` is optional: without it the leg stands on its `End`. `Fold`, in degrees, is optional too (0 to 180). Eight legs at most.
 - The gaits are read on the first leg of each side: for a quadruped, put first the pair whose clips agree.
 - **It bounds the correction, never the clip**: a clip that goes beyond a limit is left as it was authored.
@@ -56,6 +57,6 @@ character. Most of it is the search of the ground: 1.3 µs per place, 8.4 with o
 
 ### Limits
 
-- Of the head and the arms nothing is read yet: their keys are refused until the step that uses them
+- Of the arms nothing is read yet: their key is refused until the step that uses it
   ([`inverse-kinematics`](../../todo/inverse-kinematics.md)).
 - Going up a stair, the toe that swings may cross the front of a step for a moment (base doc 48).

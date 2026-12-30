@@ -45,6 +45,7 @@
 #include "Animation/ClipCrossFader.hpp"
 #include "Animation/FootPlacer.hpp"
 #include "Animation/GaitBlend.hpp"
+#include "Animation/GazeTurner.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
@@ -64,6 +65,21 @@ namespace EmEn::Animations
 {
 	using namespace Base::Animation;
 	using namespace Base::Math;
+
+	namespace
+	{
+		/**
+		 * @brief Returns whether a value is a time something can take.
+		 * @param seconds The value.
+		 * @return bool
+		 */
+		[[nodiscard]]
+		bool
+		isDuration (float seconds) noexcept
+		{
+			return std::isfinite(seconds) && seconds > 0.0F;
+		}
+	}
 
 	/* ---- Setup ---- */
 
@@ -99,6 +115,7 @@ namespace EmEn::Animations
 		/* So were those of the rig. */
 		m_rig.reset();
 		m_footPlacer.reset();
+		m_gazeTurner.reset();
 
 		/* The joints of the overlays were those of the former skeleton. */
 		LayeredClipPlayer< float > player;
@@ -190,6 +207,7 @@ namespace EmEn::Animations
 	SkeletalAnimator::setSkeletonRig (std::shared_ptr< const SkeletonRig< float > > rig) noexcept
 	{
 		m_footPlacer.reset();
+		m_gazeTurner.reset();
 
 		/* NOTE: The joints of a rig are indices: one of another skeleton would read out of the pose. */
 		if ( rig != nullptr && (m_skeleton == nullptr || rig->jointCount() != m_skeleton->skeleton().jointCount()) )
@@ -448,7 +466,7 @@ namespace EmEn::Animations
 
 		if ( m_rig != nullptr )
 		{
-			this->placeFeet(deltaTimeSeconds, body, ground);
+			this->correctPose(deltaTimeSeconds, body, ground);
 		}
 
 		this->computePose();
@@ -486,21 +504,60 @@ namespace EmEn::Animations
 		return true;
 	}
 
-	void
-	SkeletalAnimator::placeFeet (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept
+	bool
+	SkeletalAnimator::lookAt (const Vector< 3, float > & place, float fadeSeconds) noexcept
 	{
-		/* Nothing is left to place, nor to take back: no ray is cast for a character in the air or a corpse. */
-		const auto amount = body.isStanding ? m_footPlacement : 0.0F;
+		if ( !this->hasGaze() )
+		{
+			return false;
+		}
 
-		if ( !(deltaTimeSeconds > 0.0F) || (amount <= 0.0F && m_footPlacer.weight() <= 0.0F) )
+		const auto isFinite = std::isfinite(place[X]) && std::isfinite(place[Y]) && std::isfinite(place[Z]);
+
+		if ( !isFinite || !isDuration(fadeSeconds) )
+		{
+			TraceError{ClassId} << "A character looks at a finite place, in a time above 0, not at " << place << " in " << fadeSeconds << " s, refused !";
+
+			return false;
+		}
+
+		m_gazeTarget = {.place = place, .fade = fadeSeconds};
+
+		return true;
+	}
+
+	bool
+	SkeletalAnimator::lookAhead (float fadeSeconds) noexcept
+	{
+		if ( !isDuration(fadeSeconds) )
+		{
+			TraceError{ClassId} << "A head goes back to its clips in a time above 0, not in " << fadeSeconds << " s, refused !";
+
+			return false;
+		}
+
+		m_gazeTarget = {.place = std::nullopt, .fade = fadeSeconds};
+
+		return true;
+	}
+
+	void
+	SkeletalAnimator::correctPose (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept
+	{
+		/* Nothing is left to correct, nor to take back: no ray is cast for a character in the air or a corpse. */
+		const auto feetAmount = body.isStanding ? m_footPlacement : 0.0F;
+		const auto hasFeet = feetAmount > 0.0F || m_footPlacer.weight() > 0.0F;
+		const auto hasGaze = this->hasGaze() && (m_gazeTarget.place.has_value() || m_gazeTurner.weight() > 0.0F);
+
+		if ( !(deltaTimeSeconds > 0.0F) || (!hasFeet && !hasGaze) )
 		{
 			return;
 		}
 
 		/* The joints go through the root transform of the skin before the place of the mesh: computeWorldMatrices(). */
-		const auto place = decomposeTRS(body.place * m_skin.rootTransform());
-		const auto smallest = std::min({place.scale[X], place.scale[Y], place.scale[Z]});
-		const auto largest = std::max({place.scale[X], place.scale[Y], place.scale[Z]});
+		const auto parts = decomposeTRS(body.place * m_skin.rootTransform());
+		const auto smallest = std::min({parts.scale[X], parts.scale[Y], parts.scale[Z]});
+		const auto largest = std::max({parts.scale[X], parts.scale[Y], parts.scale[Z]});
 
 		/* NOTE: A leg stretched along one axis has no length of its own. False for a scale that is not finite as well. */
 		const auto isUniform = smallest > 0.0F && largest - smallest <= largest * 0.01F;
@@ -510,8 +567,25 @@ namespace EmEn::Animations
 			return;
 		}
 
+		const JointPose< float > place{.translation = parts.translation, .rotation = parts.rotation.normalized(), .scale = parts.scale};
+
+		if ( hasFeet )
+		{
+			this->placeFeet(deltaTimeSeconds, place, feetAmount, ground);
+		}
+
+		/* NOTE: After the feet, which lower the body: the eyes are where they will be drawn. */
+		if ( hasGaze )
+		{
+			m_gazeTurner.turn(m_skeleton->skeleton(), *m_rig, std::span{m_localPoses}, place, m_gazeTarget, deltaTimeSeconds);
+		}
+	}
+
+	void
+	SkeletalAnimator::placeFeet (float deltaTimeSeconds, const JointPose< float > & place, float amount, const GroundFinderInterface & ground) noexcept
+	{
 		const auto & skeleton = m_skeleton->skeleton();
-		const auto & places = m_footPlacer.look(skeleton, *m_rig, std::span< const JointPose< float > >{m_localPoses}, {.translation = place.translation, .rotation = place.rotation.normalized(), .scale = place.scale});
+		const auto & places = m_footPlacer.look(skeleton, *m_rig, std::span< const JointPose< float > >{m_localPoses}, place);
 
 		std::array< std::optional< GroundPoint >, FootPlacer< float >::MaxPoints > grounds{};
 		const auto found = std::span{grounds}.first(places.size());

@@ -26,7 +26,9 @@ without a build. Not in the application's code, not guessed from the names.
 **Done, 2026-12-30** (animations doc 11): the resource, the store `Skeletons`, `Pelvis` and `Legs` with the fold of the knees, the gaits that read
 them, three descriptions in the testbed's data (Mixamo, Soma, a fox).
 
-1. **`Head`** (the joint, how far it turns and tilts) with the gaze, then the back and the arms with the hands: a key joins with the step that reads it.
+**Done, 2026-12-30**: `Gaze`, the joints of the back, the neck and the head with their limits (animations doc 12).
+
+1. The arms, with the hands: a key joins with the step that reads it.
 2. The ragdoll and the retargeting read the same file.
 
 ## ⚠️ Traps

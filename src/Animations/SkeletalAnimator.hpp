@@ -43,6 +43,7 @@
 #include "Animation/ClipCrossFader.hpp"
 #include "Animation/FootPlacer.hpp"
 #include "Animation/GaitBlend.hpp"
+#include "Animation/GazeTurner.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/SkeletonRig.hpp"
@@ -51,6 +52,7 @@
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
 #include "PlaybackWrap.hpp"
+#include "StaticVector.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Animations
@@ -116,7 +118,7 @@ namespace EmEn::Animations
 	 * (Base::Animation::GaitBlend, made by makeGaitBlend()).
 	 *
 	 * The pose of the clips is then corrected for the world, when the joints of the skeleton are known (setSkeletonRig()): its feet stand
-	 * on the real ground (Base::Animation::FootPlacer).
+	 * on the real ground (Base::Animation::FootPlacer), and its head turns to what it looks at (lookAt(), Base::Animation::GazeTurner).
 	 *
 	 * Pipeline: Sample keyframes → Local poses (mixed during a fade, then covered by the overlays) → Corrections → Forward kinematics →
 	 * Skinning matrices.
@@ -127,6 +129,9 @@ namespace EmEn::Animations
 
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"SkeletalAnimator"};
+
+			/** @brief How long the head takes to come to what it looks at, and to go back to its clips, in seconds. */
+			static constexpr auto GazeFade{0.25F};
 
 			/** @brief The most overlays over the whole body. */
 			static constexpr auto MaxOverlays{Base::Animation::LayeredClipPlayer< float >::MaxOverlays};
@@ -402,7 +407,8 @@ namespace EmEn::Animations
 			void update (float deltaTimeSeconds) noexcept;
 
 			/**
-			 * @brief Advances the internal clock, evaluates the pose, and places its feet on the ground of the world.
+			 * @brief Advances the internal clock, evaluates the pose, places its feet on the ground of the world, and turns its head to what it
+			 * looks at.
 			 * @note The same as update() without a rig, or for a body whose scale is not the same along its three axes.
 			 * @param deltaTimeSeconds Time elapsed since last frame, in seconds.
 			 * @param body Where the character is, and whether it stands.
@@ -418,6 +424,46 @@ namespace EmEn::Animations
 			 * @return bool False, with an error traced, when it is not within 0 and 1.
 			 */
 			bool setFootPlacement (float amount) noexcept;
+
+			/**
+			 * @brief Makes the character look at a place: its head points at it, its neck and its back taking their share, whatever its clips do.
+			 * @note To call again whenever the place moves: every cycle for something alive. Out of reach, the place is watched for a while at
+			 * the limit of the joints, then given up until it comes back well within reach.
+			 * @param place The place, in world space.
+			 * @param fadeSeconds How long the head takes to come to it from its clips, in seconds. Above 0.
+			 * @return bool False, and nothing changes, when the skeleton has no joint that turns to look (SkeletonDescriptionResource), for
+			 * a place that is not finite, or for a duration that is not finite and above 0. The last two are traced.
+			 */
+			bool lookAt (const Base::Math::Vector< 3, float > & place, float fadeSeconds = GazeFade) noexcept;
+
+			/**
+			 * @brief Gives the head back to the clips.
+			 * @param fadeSeconds How long it takes, in seconds. Above 0: shorter for a blow, whose shake must be seen.
+			 * @return bool False, with an error traced, for a duration that is not finite and above 0.
+			 */
+			bool lookAhead (float fadeSeconds = GazeFade) noexcept;
+
+			/**
+			 * @brief Returns whether the skeleton has joints that turn to look at something: lookAt().
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			hasGaze () const noexcept
+			{
+				return m_rig != nullptr && !m_rig->gaze().joints.empty();
+			}
+
+			/**
+			 * @brief Returns what turns the head: how much of it is applied, how far, whether the target is watched.
+			 * @return const Base::Animation::GazeTurner< float > &
+			 */
+			[[nodiscard]]
+			const Base::Animation::GazeTurner< float > &
+			gazeTurner () const noexcept
+			{
+				return m_gazeTurner;
+			}
 
 			/**
 			 * @brief Returns whether the joints of the skeleton are known: its feet can be placed on the ground.
@@ -533,13 +579,23 @@ namespace EmEn::Animations
 			bool advancePose (float deltaTimeSeconds) noexcept;
 
 			/**
-			 * @brief Places the feet of the local poses on the ground of the world.
+			 * @brief Corrects the local poses for the world: the feet, then the head.
 			 * @pre There is a rig.
 			 * @param deltaTimeSeconds Time elapsed since last frame, in seconds.
 			 * @param body Where the character is, and whether it stands.
 			 * @param ground What finds the ground under it.
 			 */
-			void placeFeet (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept;
+			void correctPose (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept;
+
+			/**
+			 * @brief Places the feet of the local poses on the ground of the world.
+			 * @pre There is a rig.
+			 * @param deltaTimeSeconds Time elapsed since last frame, in seconds. Above 0.
+			 * @param place Where the character is: its scale is the same along its three axes.
+			 * @param amount How much of the ground its feet take, 0 to 1.
+			 * @param ground What finds the ground under it.
+			 */
+			void placeFeet (float deltaTimeSeconds, const Base::Animation::JointPose< float > & place, float amount, const GroundFinderInterface & ground) noexcept;
 
 			/**
 			 * @brief Computes the skinning matrices from the local poses.
@@ -579,6 +635,8 @@ namespace EmEn::Animations
 			Base::Animation::LayeredClipPlayer< float > m_player;
 			Base::Animation::FootPlacer< float > m_footPlacer;
 			float m_footPlacement{1.0F};
+			Base::Animation::GazeTurner< float > m_gazeTurner;
+			Base::Animation::GazeTurner< float >::Target m_gazeTarget;
 			bool m_paused{false};
 
 			/* ---- Evaluated pose buffers ---- */

@@ -38,11 +38,13 @@ else of the item was.
 
 **Done, 2026-12-30: the FEET** (animations doc 11, base doc 48), accepted by the owner on the screen (slope, stair, tilted tiles).
 
+**Done, 2026-12-30: the GAZE** (animations doc 12, base doc 49), accepted by the owner on the screen. Their choices: a list of joints with a limit each; a target out of reach is let go
+smoothly; a character strikes with its eyes on its target, and the blow it receives shakes its head.
+
 1. The owner's choice: a distance beyond which the feet are left to the clip, or none. Measured on 2026-12-30 (animations doc 11 § Cost):
    0.6 ms per cycle for 64 characters; sharing the ground between the meshes of one character would save 20 µs per paladin.
-2. **The gaze** (look-at): one joint, or a chain sharing the angle (spine, neck, head), with a maximum angle from the skeleton file.
-3. **The hands**: the second hand on the weapon, `reachWithLimb()` behind a target set by the game, with a weight.
-4. **Later, only if a need appears**: chains of any length (FABRIK: A. Aristidou, J. Lasenby, Graphical Models 73, 2011).
+2. **The hands**: the second hand on the weapon, `reachWithLimb()` behind a target set by the game, with a weight.
+3. **Later, only if a need appears**: chains of any length (FABRIK: A. Aristidou, J. Lasenby, Graphical Models 73, 2011).
 
 Every correction has a WEIGHT, so it can appear and vanish without a jump.
 

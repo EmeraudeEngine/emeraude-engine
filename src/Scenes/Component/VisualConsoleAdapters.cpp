@@ -47,6 +47,7 @@
 #include "Animation/FootPlacer.hpp"
 #include "Animation/GaitAnalysis.hpp"
 #include "Animation/GaitBlend.hpp"
+#include "Animation/GazeTurner.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/LimbReach.hpp"
 #include "Animations/GaitBlendMaker.hpp"
@@ -296,6 +297,31 @@ namespace EmEn::Scenes::Component
 		}
 
 		/**
+		 * @brief Describes where the head of a character is turned.
+		 * @param animator The skeletal animator.
+		 * @return Json::Value Null when its skeleton has no joint that turns to look at something.
+		 */
+		[[nodiscard]]
+		Json::Value
+		gazeOf (const Animations::SkeletalAnimator & animator) noexcept
+		{
+			if ( !animator.hasGaze() )
+			{
+				return {};
+			}
+
+			const auto & turner = animator.gazeTurner();
+
+			Json::Value gaze{Json::objectValue};
+			gaze["applied"] = static_cast< double >(turner.weight());
+			gaze["watching"] = turner.isWatching();
+			gaze["degreesToTheLeft"] = static_cast< double >(Math::Degree(turner.correction().turn));
+			gaze["degreesUp"] = static_cast< double >(Math::Degree(turner.correction().tilt));
+
+			return gaze;
+		}
+
+		/**
 		 * @brief Returns the state of the skeletal animation of a visual as JSON: its clips, and the ones being mixed.
 		 * @param visual The visual.
 		 * @param animator The skeletal animator of that visual.
@@ -349,6 +375,7 @@ namespace EmEn::Scenes::Component
 
 			state["overlays"] = std::move(overlays);
 			state["feet"] = feetOf(animator);
+			state["gaze"] = gazeOf(animator);
 
 			return FastJSON::stringify(state);
 		}
