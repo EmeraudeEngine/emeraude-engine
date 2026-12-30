@@ -66,13 +66,15 @@ the normal one after the other, the smallest a few metres from a low eye, and be
 sea has a flat normal. Nothing shimmers, and the sea is smooth early. A tiled normal map on the material used to hide
 it; without one the owner saw it at once (`water-world`, on the screen: "ça se simplifie trop tôt").
 
-- **`OceanSurfaceParameters::pixelDetailTexels`** (2 by default = the behaviour of before; 1 to 64, a value that is
-  not a number counts as 2) is how many texels a PIXEL may cover before a cascade starts to fade; it is gone at twice
+- **`OceanSurfaceParameters::pixelDetailTexels`** (8 by default since 2026-12-30, 2 = the behaviour of before
+  2026-12-29; 1 to 64, a value that is not a number counts as 2) is how many texels a PIXEL may cover before a cascade starts to fade; it is gone at twice
   as many. The frame's uniforms carry `2 / pixelDetailTexels` in `level.y`, and the two per-pixel reads multiply the
   footprint by it before `ocCascadeWeight()`. The vertices keep the sampling limit of their spacing. At a grazing
   view the distance a cascade is kept to grows as the square root of the value (not measured in the scene).
 - **The owner's value for the testbed's seas: 8** (2026-12-29, the archipelago's open sea, on the screen, against 2:
-  "beaucoup mieux"). ⚠️ 2 stays the default of the engine: no other sea was looked at.
+  "beaucoup mieux"). It is the default of the engine since 2026-12-30 (owner: "Défaut moteur à 8", once its cost was
+  measured as none, below). ⚠️ Every sea built without the value moved from 2 to 8 that day — the testbed's `city`
+  and `citadel` among them — and none of those was looked at.
 - ⚠️ **Above 2 the cascades are read under-sampled far away** (`textureLod(…, 0.0)`, no mip level of the slopes): what
   the temporal anti-aliasing does not average may shimmer when the eye moves. At 8 the owner, moving over the
   archipelago's sea on the screen (2026-12-29, a window, the static sky): "non, ça ne scintille pas". Not measured, and

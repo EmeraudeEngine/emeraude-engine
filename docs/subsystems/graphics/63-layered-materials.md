@@ -85,7 +85,7 @@ the same question in C++ for a point (§ The rules asked in C++).
 | `Min`, `Max` (term) | the band where the term is 1 | two numbers, `Min` ≤ `Max` | mandatory |
 | `FeatherMin`, `FeatherMax` (term) | the width over which the term falls to 0 below `Min` and above `Max` (smoothed) | 0 or more; 0 is a hard edge | 0 |
 | `Noise` (a `Slope`, `Altitude` or `HeightAboveWater` term) | moves what the term measures by up to `Amplitude` either way, in the term's unit: the border leaves the level line | an object: `Amplitude` (0 or more), and the three numbers of a noise | none |
-| `Scale`, `Octaves`, `Seed` (a noise: in a `Noise` object, in a term of type `Noise`, in `Variation`) | the size of the largest features in metres; how many finer levels are added; which field it is | `Scale` above 0 (mandatory); `Octaves` 1 to 4; `Seed` 0 to 65535 | 3 octaves, seed 0 |
+| `Scale`, `Octaves`, `Seed`, `Volume` (a noise: in a `Noise` object, in a term of type `Noise`, in `Variation`) | the size of the largest features in metres; how many finer levels are added; which field it is; whether it is read over the three coordinates of the world instead of X and Z | `Scale` above 0 (mandatory); `Octaves` 1 to 4; `Seed` 0 to 65535; `Volume` true or false | 3 octaves, seed 0, over X and Z |
 | `Variation` | lightens and darkens the colour of the whole stack by up to `Amplitude`, following a noise | an object: `Amplitude` 0 to 1, and the three numbers of a noise | none |
 | `FarRepeat` (layer) | a second, larger scale for the layer, drawn where its tiles become small in the picture | above 0 and under the layer's `Repeat` | none: one scale |
 | `Wetness` | where the surface is wet, whatever the layers gave there: darker, and smoother out of the water (§ The wetness) | an object which holds a `Rule`, an array of 1 to 8 terms | none: nothing is wet, and the program is the one of before |
@@ -99,9 +99,12 @@ the same question in C++ for a point (§ The rules asked in C++).
 - Several terms of one type are allowed in a layer. A layer which must lie in two places (the rock of the cliffs AND
   of the summits) is written twice: a slice is then duplicated in the arrays (the texture cache holds it once on
   disk, the GPU twice).
-- **A noise** is a field of values from 0 to 1 (0.5 on average) read at the WORLD position, X and Z: it does not
-  follow the object, and it stretches down a vertical face. Two noises written with the same `Scale`, `Octaves` and
-  `Seed` are ONE field, computed once per pixel: give the same three numbers to terms whose borders must move
+- **A noise** is a field of values from 0 to 1 (0.5 on average) read at the WORLD position: it does not follow
+  the object. Over X and Z, the default, it is the same all the way down a vertical face and draws streaks there;
+  **`"Volume": true`** (owner, 2026-12-30: "Clé par bruit, plan par défaut") reads it over X, Y and Z, for the
+  noise of what lies on walls (the border of a rock placed by the slope). A volume reads eight corners an octave
+  where the plane reads four: only the noises which ask for it pay. Two noises written with the same `Scale`,
+  `Octaves`, `Seed` and `Volume` are ONE field, computed once per pixel: give the same numbers to terms whose borders must move
   together (the grass ends where the earth begins), other ones to what must not. A material holds 8 different
   fields at most (`MaxFields`): each one is computed for every pixel of the surface.
 - **A term of type `Noise`** makes patches; it does not move the outer contour of the other terms. A sum of octaves
@@ -205,6 +208,14 @@ Written only when the material holds a noise (`LayerRules::noiseFunctionsGLSL()`
   C++, bit for bit (`LayerRules::hash()`). The same family as the shore foam of the standard material
   (`sfHash`), which has no seed.
 - `emValueNoise(p, seed)`: the four corners of the cell, smoothed.
+- **A volume** (`"Volume": true`, 2026-12-30) has its own three functions, written only when a noise of the
+  material is one: `emVolumeHash(ivec3 cell, uint seed)` is pcg3d of the same paper (the same last line: 24 bits,
+  `LayerRules::volumeHash()` in C++), `emVolumeNoise()` the eight corners of the cell, `emVolumeField()` the same
+  sum of octaves over `i.worldPosition` (2.03 times finer each; the offset between two octaves is (17.1, 11.3,
+  5.7), the plane's two numbers on X and Z). Its `metres` is `emVolumeMetres`, what a pixel covers of the SURFACE
+  (the derivatives of the three coordinates): on a wall seen from the front the plane's `emMetres` is near 0.
+  Which of the two a field calls is written in the program, not read in the block: its word stays
+  `(1 / Scale, Octaves, Seed, 0)`.
 - `emField(position, metres, field)`: up to four octaves (2.03 times finer each, half the weight), normalized, then
   stretched by 2 around 0.5 and clamped. `metres` is the ground one pixel covers (`dFdx` / `dFdy` of the world
   position, taken once at the top): an octave whose cell falls under a pixel fades to 0.5 instead of sparkling, so
@@ -212,7 +223,9 @@ Written only when the material holds a noise (`LayerRules::noiseFunctionsGLSL()`
 - Every field of the material is computed ONCE at the top of `surface()` (`emField0`…), whatever the layers which
   read it; a term reads `emBand(emAltitude + amplitude × (2 × emFieldN − 1), band)` or `emBand(emFieldN, band)`.
 - Unreal Engine 5: a noise node or a noise texture added to the height or to the layer weight in the landscape
-  material graph, by hand. Unity HDRP: nothing built in (a custom shader graph). The rule tools of large terrains
+  material graph, by hand; its noise node reads the world position in three dimensions, and its documentation
+  warns of its cost and advises a baked texture (a volume here is one key of the file, paid by the noises which
+  ask for it: equal). Unity HDRP: nothing built in (a custom shader graph). The rule tools of large terrains
   (Ghost Recon Wildlands, Horizon Zero Dawn: GDC 2017 talks) displace their slope and altitude tests the same way.
 
 ### The triplanar layers (owner, 2026-12-29: "Triplanaire, projections nulles sautées")
@@ -257,8 +270,8 @@ program only when a layer asks for them (`TriplanarFunctions`, `LayeredResource.
   once at the load when it is not 1): the file of the layered material states the size.
 - **The far scale** is chosen as for the other layers, the narrow side of the pixel being measured in metres
   (`emLateralMetres`, from the derivatives of the position) instead of in the coordinates.
-- **The rule noise is not triplanar** (owner: "Textures seulement, bruit ensuite"): it is still read on the world's
-  X and Z and stretches down a wall. Only the three textures of the layer are projected.
+- **The rule noise is not triplanar** (owner: "Textures seulement, bruit ensuite"): only the three textures of the
+  layer are projected. A noise which must not stretch down a wall is a volume (`"Volume": true`, § The noise).
 
 ### The far scale and the variation (owner, 2026-12-29: "Deux échelles + variation large")
 
@@ -472,6 +485,8 @@ of operations:
 |---|---|---|
 | `emHash()` | `LayerRules::hash()` | the same bits (unsigned integer arithmetic, 24 bits kept) |
 | `emValueNoise()`, `emField()` | `LayerRules::field()` | the same sums; `footprint` is `emMetres` (0 = every octave) |
+| `emVolumeHash()` | `LayerRules::volumeHash()` | the same bits |
+| `emVolumeNoise()`, `emVolumeField()` | `LayerRules::field()`, for a field which is a volume | the same sums; `footprint` is `emVolumeMetres`. `field()` takes the point of the world: a field over X and Z does not read its Y |
 | `emBand()` | `LayerRules::band()` | |
 | `emCover()` | `LayerRules::cover()` | |
 | `emSlope`, `emAltitude`, the mask of a layer, the stack | `LayerRules::weights({position, normal})` | the normal is normalized, as `i.worldNormal` is |
@@ -501,7 +516,7 @@ to load holds no layer.
   then be called from any thread. They are complete when `LayeredResource::load()` has returned, before the images
   are: a consumer which needs them at once loads the material synchronously (`getResource(name, false)`), another
   one waits for `isLoaded()`.
-- **Cost**: no allocation (`StaticVector`); per point, each noise of the stack (four hashes an octave) and each
+- **Cost**: no allocation (`StaticVector`); per point, each noise of the stack (four hashes an octave, eight for a volume) and each
   term. The testbed's terrain asks it for 1.5 million points while planting.
 - **Console**: `Core.RendererService.getLayeredMaterialLayersAt(material, x, y, z, normalX, normalY, normalZ[, waterLevel[, waveHeight]])`
   answers the slope, then per layer its material, its mask and its share, the dominant layer and the wetness, as JSON; `waterLevel` is the level of the sea the point is measured above (`Core.SceneManagerService.getSea()` gives the scene's), omitted for no sea; `waveHeight` is the root-mean-square height of its waves at the point, in metres (what a term with `Waves` counts), omitted for a sea at rest
@@ -661,6 +676,29 @@ working tree on `develop@0cd0cfc6`.
     `Depth`, with a `Depth` of 0, of 4.5, with a `Roughness` of 1.5; a requirement `Waves` in a material written in
     GLSL (the message names `SeaWaves`). Accepted: `Waves` 16 with a `Sheet` of 4 m and a roughness of 1, drawn on
     a crate; `Waves` 0.
+- **A noise which is a volume** (2026-12-30, the engine's working tree on `develop@86fc753e`; run
+  `2026-12-30-rtx-3070-ti-layered-material-volume-noise`), every launch window-less under the validation layer,
+  exit 0, 0 `VUID-`, the journal closed:
+  - **the plane is as before**: the sphere of flat colours of the C++ twin (20 m of radius, six layers, four
+    noises; each pixel of the picture classified and compared with `getLayeredMaterialLayersAt()` at its point),
+    its file unchanged, the new binary: 8707 points of 8727 agree from the side, 8715 from above, 6922 of 7029 from
+    below, against 8707, 8714 and 6927 of 7034 on 2026-12-29; the points per dominant layer the C++ side answers
+    are the same to the unit from the side and from above;
+  - **the volume agrees with its twin**: the same sphere, three of its four noises written `"Volume": true` and
+    one left over X and Z (both sets of functions in one program): 8687 of 8727 from the side (99.5 %), 8708 from
+    above (99.8 %), 6918 of 7031 from below (98.4 %); no miss farther than 3 pixels from the side and from above;
+    the mirrored control agrees at 54 to 69 %;
+  - **what it changes is read on that sphere**: over X and Z the borders run straight down its sides, from the
+    edge of its top to its waist; as volumes they turn into patches of the same size all around;
+  - 2 refusals of 2 (`"Volume": 3`, `"Volume": "yes"`: "its noise has a 'Volume' which is true or false"), each
+    with the three lines of a refused resource; `"Volume": false` loads, as the two spheres' files;
+  - the testbed's `terrain`, the noise of its slopes and its variation written as volumes, four poses on its rock
+    faces at a pinned exposure, against the same binary with the file of before: 0 `VUID-` on both; 3 to 5 % of
+    the pixels differ by more than 16 of 255 (the borders and the light and dark of the variation lie elsewhere).
+    ⚠️ **No stretch was seen to go on that ground**: a heightfield has no vertical face, and on its steepest
+    slopes a noise of 45 m over X and Z is stretched two to three times, which neither picture shows. The key is
+    for walls: a mesh, an overhang, a terrain of another kind; the testbed's terrain went back to the plane
+    (owner, 2026-12-30, on those pictures and their cost: "Terrain reste en plan"). Not run: macOS, Windows, AMD.
 
 ## Cost
 
@@ -763,6 +801,23 @@ frames per second.
 - No video memory: the wetness reads no texture of its own (the waves' are the ocean's).
 - At 1280 × 720 only, as the rest of this section; Linux only.
 
+### A noise which is a volume (2026-12-30)
+
+The testbed's `terrain`, the same binary, the noise of its slopes (three octaves, read by two layers) and its
+variation (three octaves) over X and Z against the same two as volumes; the poses and the protocol of the wetness
+above; run `2026-12-30-rtx-3070-ti-layered-material-volume-noise`.
+
+| Pose | Scene pass, plane | Volumes | Frames per second, plane | Volumes |
+|---|---|---|---|---|
+| shore | 1.835 ms | 1.954 (+0.12) | 127.0 | 125.0 (−1.6 %) |
+| band | 0.632 ms | 0.691 (+0.06) | 150.4 | 149.2 (−0.8 %) |
+| mid | 2.410 ms | 2.558 (+0.15) | 129.0 | 125.7 (−2.6 %) |
+| down | 0.674 ms | 0.728 (+0.05) | 161.8 | 159.8 (−1.2 %) |
+
+- **About 0.03 to 0.07 ms a noise of three octaves** at that size: as much as the whole wetness. A volume is for
+  the noise of what lies on a wall, not a default. Not measured on the Apple M6 nor on Windows, where the layered
+  ground as a whole costs more milliseconds than here (the paragraph "On the two other devices" above).
+
 ## Unreal Engine 5 and Unity
 
 | | Unreal Engine 5 | Unity | Ours (2026-12-29) |
@@ -775,9 +830,9 @@ frames per second.
 | Rays (reflections, global illumination) | the full material | the full material (HDRP) | a grey dielectric: **below both** |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
-| Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band is fixed, it does not follow the waves yet |
+| Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band and a sheet of water follow the waves drawn at that place (§ The wetness which follows the waves): above both |
 
-What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks, the relief chain, the rays) and in `wetness-modifier-of-the-layered-material` (the wetness which follows the waves).
+What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks, the relief chain, the rays) and in `wetness-modifier-of-the-layered-material` (the wet look with the temporal anti-aliasing on, the rays).
 
 ## Known gaps
 
@@ -796,8 +851,9 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
   (wind 16 m/s, shares 0 / 0.3 / 1): cascades 0.2776, 0.10636 and 0.013594 m, open 0.29759 m, sheltered 0.034682 m.
 - **No live tuning**: the numbers are in the block for it, the console command is not written (to be proposed).
 - **No reload of the file**: the arrays are found by name once created; a changed file needs a new launch.
-- **The noise is read on the world's X and Z**: it stretches down a vertical face, and it does not move with an
-  object (written for a terrain). A triplanar layer does not change it: only its textures are projected.
+- **The noise is read at the world position**: it does not move with an object (written for a terrain). Over X
+  and Z, the default, it stretches down a vertical face; a volume does not (§ The noise). A triplanar layer does
+  not change it: only its textures are projected.
 - **A triplanar layer is read at the world position**: on an object which moves, its picture stays in the world
   and slides over the object. Written for a terrain and for what does not move; a projection in the object's own
   space is not written.

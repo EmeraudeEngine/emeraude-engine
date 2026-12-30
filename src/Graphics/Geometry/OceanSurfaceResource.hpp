@@ -103,8 +103,9 @@ namespace EmEn::Graphics::Geometry
 		 * sea is smooth a few tens of metres from a low eye. More keeps the relief farther (at a grazing view the
 		 * distance grows as the square root of the value) and under-samples the cascade there: what the temporal
 		 * anti-aliasing does not average shimmers. 1 to 64; a value that is not a number counts as 2. The vertices
-		 * keep the sampling limit of their own spacing. */
-		float pixelDetailTexels{2.0F};
+		 * keep the sampling limit of their own spacing. The default is 8 (owner, 2026-12-30: his value on the screen
+		 * for an open sea, and no cost measured against 2 on an RTX 3070 Ti at 1280 x 720). */
+		float pixelDetailTexels{8.0F};
 		/** @brief The narrowest passage the swell enters, in metres: a basin joined to the open sea by a narrower one
 		 * stays sheltered (owner decision 2026-11-24: 30 m to start with). */
 		float shelterMinimumPassage{30.0F};

@@ -28,6 +28,15 @@ trail: with the trail the engine is BELOW the reference.
   (794.29, 204.00, 1763.57) looking at (803.54, 201.92, 1762.83); `temporalCapture(N)` with the temporal
   anti-aliasing on, against the same with the concept switched off. Nothing was measured: the two lines above are the
   owner's eye.
+- **A reproduction which does not need the eye** (Windows run of 2026-12-30,
+  `docs/rundb/2026-12-30-multi-wetness-ocean-gait-validation-on-windows.md`): at a LOW frame rate the trail becomes
+  hard white stripes of foam on the wet sand, one per position of the waterline, up to about 100 pixels wide at
+  1280 × 720. `Core/Video/FrameRateLimit = 12` in a settings copy, the pose above, four captures 2 to 3 s apart:
+  stripes in 4 of 4 with the temporal anti-aliasing on (an NVIDIA device, ray-traced lane, 12.6 frames per second),
+  in 3 of 4 on an Intel integrated device at 8 frames per second (screen-space lane); none in 4 after
+  `PostProcess.disable("TemporalAA")` on the same instances; no stripe at 128 frames per second, a soft smear in 1
+  of 4. So neither the driver nor the lane: the history, and the distance the waterline covers between two frames.
+  Not checked: whether the stripes were there before the wetness lot; Linux and macOS at that frame rate.
 - Name the culprit before any remedy (one remedy per culprit, as for the clouds, the sun's rays and the sprites:
   `particles-and-translucents-report-no-motion`). The candidates, none checked:
   - the motion the ocean's surface writes (`Geometry::OceanSurface::PreviousPositionVariable`) where the surface

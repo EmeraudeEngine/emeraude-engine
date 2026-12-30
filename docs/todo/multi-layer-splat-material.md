@@ -394,8 +394,11 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    "`TileMetres` et `FarTileMetres`", "Textures seulement, bruit ensuite"): (verified on macOS and
    on Windows; the owner saw it on the screen and kept the plane offset, 0.45: "non c'est beau !"; its cost is
    measured, doc 63 § Cost) a choice between the planes by the height of the texels instead of an average, if the softness
-   the macOS run measured on a diagonal face is to go (doc 63 § Known gaps: to be proposed); then the rule NOISE on a wall (it still stretches
-   down the cliffs: a noise of the position in three dimensions, the owner's "bruit ensuite");
+   the macOS run measured on a diagonal face is to go (doc 63 § Known gaps: to be proposed). The rule NOISE on a wall is delivered
+   (2026-12-30, owner: "Clé par bruit, plan par défaut"; doc 63 § The noise, § Proof): a noise written
+   `"Volume": true` is read over the three coordinates of the world; proven on a sphere against its C++ twin,
+   Linux only; the testbed's terrain stays on the plane (owner, on the pictures and the cost: a heightfield has no
+   vertical face, nothing was gained there);
 3. the rays: a layered ground is a grey dielectric for the traced reflections and bounces;
 4. the wetness modifier after the blend (the wet sand at the shore): delivered, the fixed band then the band and
    the sheet which follow the waves (2026-12-29, doc 63 § The wetness, Linux only); what is left is in its own

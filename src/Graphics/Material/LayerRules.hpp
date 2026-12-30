@@ -124,6 +124,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto JKScale{"Scale"};
 			static constexpr auto JKOctaves{"Octaves"};
 			static constexpr auto JKSeed{"Seed"};
+			static constexpr auto JKVolume{"Volume"};
 			static constexpr auto JKWaves{"Waves"};
 
 			/** @brief The most a term "HeightAboveWater" counts of the root-mean-square height of the waves ("Waves"). */
@@ -180,13 +181,19 @@ namespace EmEn::Graphics::Material
 				HeightAboveWater
 			};
 
-			/** @brief A noise: a field of values from 0 to 1 over the world's X and Z. */
+			/**
+			 * @brief A noise: a field of values from 0 to 1 over the world's X and Z, or over its X, Y and Z.
+			 * @note Over X and Z a noise is the same all the way down a vertical face, where it draws streaks; a
+			 * volume ("Volume": true) reads eight corners an octave where the plane reads four.
+			 */
 			struct Field final
 			{
 				/** @brief The size of its largest features, in metres. */
 				float scale{1.0F};
 				uint16_t seed{0};
 				uint8_t octaves{DefaultOctaves};
+				/** @brief Whether it is a field of the three coordinates of the world (false: of X and Z). */
+				bool volume{false};
 
 				/** @brief Two noises of the same numbers, as the file wrote them, are one field. */
 				[[nodiscard]]
@@ -431,15 +438,16 @@ namespace EmEn::Graphics::Material
 			/* ---- The C++ side. ---- */
 
 			/**
-			 * @brief Returns the value of a noise at a point, from 0 to 1 (0.5 on average). The twin of emField().
+			 * @brief Returns the value of a noise at a point, from 0 to 1 (0.5 on average). The twin of emField() and
+			 * of emVolumeField().
 			 * @param index The index of the field. @pre Below fieldCount().
-			 * @param position The world X and Z, in metres.
-			 * @param footprint The ground one sample covers, in metres: an octave finer than it fades to its mean, as
+			 * @param position The point of the world, in metres: a field over X and Z does not read its Y.
+			 * @param footprint What one sample covers, in metres: an octave finer than it fades to its mean, as
 			 * in a pixel seen from afar. 0 reads every octave.
 			 * @return float
 			 */
 			[[nodiscard]]
-			float field (size_t index, const Base::Math::Vector< 2, float > & position, float footprint = 0.0F) const noexcept;
+			float field (size_t index, const Base::Math::Vector< 3, float > & position, float footprint = 0.0F) const noexcept;
 
 			/**
 			 * @brief Returns where every layer lies at a point of a surface.
@@ -479,15 +487,26 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			static float hash (int32_t cellX, int32_t cellY, uint32_t seed) noexcept;
 
+			/**
+			 * @brief A number from 0 to 1 for a cell of a grid in three dimensions, the same bits as emVolumeHash():
+			 * pcg3d, from the same paper as hash().
+			 */
+			[[nodiscard]]
+			static float volumeHash (const std::array< int32_t, 3 > & cell, uint32_t seed) noexcept;
+
 			/* ---- The GLSL side. ---- */
 
 			/** @brief Returns the GLSL of emBand() and emCover(). */
 			[[nodiscard]]
 			static std::string_view blendFunctionsGLSL () noexcept;
 
-			/** @brief Returns the GLSL of emHash(), emValueNoise() and emField(); empty when the stack has no noise. */
+			/**
+			 * @brief Returns the GLSL of the noises the stack holds: emHash(), emValueNoise() and emField() when one
+			 * of them is over X and Z, emVolumeHash(), emVolumeNoise() and emVolumeField() when one is a volume;
+			 * empty when the stack has no noise.
+			 */
 			[[nodiscard]]
-			std::string_view noiseFunctionsGLSL () const noexcept;
+			std::string noiseFunctionsGLSL () const noexcept;
 
 			/**
 			 * @brief Returns the statements which declare what the terms measure: emSlope and emAltitude, from

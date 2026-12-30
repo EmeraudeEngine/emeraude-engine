@@ -257,8 +257,9 @@ namespace EmEn::Graphics
 			 */
 			friend EMEN_API std::ostream & operator<< (std::ostream & out, const ViewMatrices3DUBO & obj);
 
-			/** @brief Total number of elements in the UBO buffer. */
-			static constexpr auto ViewUBOElementCount = (6 * Matrix4Alignment) + Matrix4Alignment + ((8 + ViewSea::WaveWordCount) * VectorAlignment);
+			/** @brief Total number of elements in the UBO buffer. Counted in size_t from the first operand: the
+			 * alignments are unsigned long, 32 bits wide with MSVC, and ViewSea::WaveWordCount a size_t. */
+			static constexpr size_t ViewUBOElementCount = (size_t{6} * Matrix4Alignment) + Matrix4Alignment + ((size_t{8} + ViewSea::WaveWordCount) * VectorAlignment);
 			/** @brief Total size in bytes of the UBO buffer. */
 			static constexpr auto ViewUBOSize = ViewUBOElementCount * sizeof(float);
 

@@ -419,8 +419,9 @@ namespace EmEn::Graphics
 			 * Total: 480 bytes (std140 aligned)
 			 */
 
-			/** @brief Total number of elements in the UBO buffer. */
-			static constexpr auto ViewUBOElementCount = (MaxCascadeCount * Matrix4Alignment) + ((9 + ViewSea::WaveWordCount) * VectorAlignment);
+			/** @brief Total number of elements in the UBO buffer. Counted in size_t from the first operand: the
+			 * alignments are unsigned long, 32 bits wide with MSVC, and ViewSea::WaveWordCount a size_t. */
+			static constexpr size_t ViewUBOElementCount = (size_t{MaxCascadeCount} * Matrix4Alignment) + ((size_t{9} + ViewSea::WaveWordCount) * VectorAlignment);
 			/** @brief Total size in bytes of the UBO buffer. */
 			static constexpr auto ViewUBOSize = ViewUBOElementCount * sizeof(float);
 

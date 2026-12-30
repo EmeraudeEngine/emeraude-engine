@@ -117,22 +117,86 @@ namespace EmEn::Graphics::Material
 			"\t" "return clamp(0.5 + (sum / max(weights, 1.0e-6) - 0.5) * 2.0, 0.0, 1.0);" "\n"
 			"}" "\n\n"
 		};
-		static_assert(LayerRules::MaxOctaves == 4, "The loop of emField() is written for four octaves.");
+		/* The same in three dimensions, for a noise which is a volume. Integer arithmetic up to the last line of the
+		 * hash, as above: LayerRules::volumeHash() computes the same field. */
+		constexpr std::string_view VolumeNoiseFunctions{
+			"/* A number from 0 to 1 for a cell of a grid in three dimensions (pcg3d, the same paper). */" "\n"
+			"float emVolumeHash (ivec3 cell, uint seed)" "\n"
+			"{" "\n"
+			"\t" "uvec3 v = (uvec3(cell) + seed * uvec3(0x9E3779B1u, 0x85EBCA6Bu, 0xC2B2AE35u)) * 1664525u + 1013904223u;" "\n\n"
+			"\t" "v.x += v.y * v.z;" "\n"
+			"\t" "v.y += v.z * v.x;" "\n"
+			"\t" "v.z += v.x * v.y;" "\n"
+			"\t" "v ^= v >> 16u;" "\n"
+			"\t" "v.x += v.y * v.z;" "\n"
+			"\t" "v.y += v.z * v.x;" "\n"
+			"\t" "v.z += v.x * v.y;" "\n\n"
+			"\t" "return float(v.x >> 8u) * (1.0 / 16777216.0);" "\n"
+			"}" "\n\n"
+			"float emVolumeNoise (vec3 p, uint seed)" "\n"
+			"{" "\n"
+			"\t" "const vec3 base = floor(p);" "\n"
+			"\t" "const vec3 f = p - base;" "\n"
+			"\t" "const vec3 u = f * f * (3.0 - 2.0 * f);" "\n"
+			"\t" "const ivec3 cell = ivec3(base);" "\n\n"
+			"\t" "return mix(" "\n"
+			"\t\t" "mix(" "\n"
+			"\t\t\t" "mix(emVolumeHash(cell, seed), emVolumeHash(cell + ivec3(1, 0, 0), seed), u.x)," "\n"
+			"\t\t\t" "mix(emVolumeHash(cell + ivec3(0, 1, 0), seed), emVolumeHash(cell + ivec3(1, 1, 0), seed), u.x)," "\n"
+			"\t\t\t" "u.y)," "\n"
+			"\t\t" "mix(" "\n"
+			"\t\t\t" "mix(emVolumeHash(cell + ivec3(0, 0, 1), seed), emVolumeHash(cell + ivec3(1, 0, 1), seed), u.x)," "\n"
+			"\t\t\t" "mix(emVolumeHash(cell + ivec3(0, 1, 1), seed), emVolumeHash(cell + ivec3(1, 1, 1), seed), u.x)," "\n"
+			"\t\t\t" "u.y)," "\n"
+			"\t\t" "u.z);" "\n"
+			"}" "\n\n"
+			"/* emField() over the three coordinates of the world: 'metres' is what a pixel covers of the surface. */" "\n"
+			"float emVolumeField (vec3 position, float metres, vec4 field)" "\n"
+			"{" "\n"
+			"\t" "const uint seed = uint(field.z);" "\n"
+			"\t" "const int octaves = int(field.y);" "\n"
+			"\t" "vec3 p = position * field.x;" "\n"
+			"\t" "float cells = metres * field.x;" "\n"
+			"\t" "float sum = 0.0;" "\n"
+			"\t" "float amplitude = 0.5;" "\n"
+			"\t" "float weights = 0.0;" "\n\n"
+			"\t" "for ( int octave = 0; octave < 4; ++octave )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "if ( octave >= octaves )" "\n"
+			"\t\t" "{" "\n"
+			"\t\t\t" "break;" "\n"
+			"\t\t" "}" "\n\n"
+			"\t\t" "sum += amplitude * mix(emVolumeNoise(p, seed), 0.5, smoothstep(0.5, 1.0, cells));" "\n"
+			"\t\t" "weights += amplitude;" "\n"
+			"\t\t" "p = p * 2.03 + vec3(17.1, 11.3, 5.7);" "\n"
+			"\t\t" "cells *= 2.03;" "\n"
+			"\t\t" "amplitude *= 0.5;" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return clamp(0.5 + (sum / max(weights, 1.0e-6) - 0.5) * 2.0, 0.0, 1.0);" "\n"
+			"}" "\n\n"
+		};
+		static_assert(LayerRules::MaxOctaves == 4, "The loops of emField() and of emVolumeField() are written for four octaves.");
 
 		constexpr std::string_view MeasuresGLSL{
 			"\t" "const float emSlope = degrees(acos(clamp(i.worldNormal.y, -1.0, 1.0)));" "\n"
 			"\t" "const float emAltitude = i.worldPosition.y;" "\n"
 		};
 
+		/* How a noise is computed, after its name and before its word of the block. */
+		constexpr std::string_view PlaneFieldCall{" = emField(i.worldPosition.xz, emMetres, "};
+		constexpr std::string_view VolumeFieldCall{" = emVolumeField(i.worldPosition, emVolumeMetres, "};
+
 		/* What a term "HeightAboveWater" measures: written when one of them reads it (i.sea is then asked for). */
 		constexpr std::string_view WaterMeasureGLSL{
 			"\t" "const float emWaterHeight = i.worldPosition.y - i.sea.x;" "\n"
 		};
 
-		/* What emField() multiplies and adds from one octave to the next. */
+		/* What emField() multiplies and adds from one octave to the next: (X, Y) there are the world's X and Z. */
 		constexpr float Lacunarity{2.03F};
 		constexpr float OctaveOffsetX{17.1F};
 		constexpr float OctaveOffsetY{5.7F};
+		/* What emVolumeField() adds along the world's Y; its X and Z take the two offsets above, as a plane does. */
+		constexpr float OctaveOffsetHeight{11.3F};
 
 		/* The cells of a noise beyond which nothing is read: far outside of any world, and of what an int holds. */
 		constexpr float CellLimit{1.0e9F};
@@ -201,6 +265,33 @@ namespace EmEn::Graphics::Material
 				mix(LayerRules::hash(cellX, cellY + 1, seed), LayerRules::hash(cellX + 1, cellY + 1, seed), shareX),
 				shareY
 			);
+		}
+
+		/** @brief The twin of emVolumeNoise(): the eight corners of the cell, smoothed. */
+		[[nodiscard]]
+		float
+		volumeNoise (const Math::Vector< 3, float > & point, uint32_t seed) noexcept
+		{
+			const auto baseX = std::floor(point[Math::X]);
+			const auto baseY = std::floor(point[Math::Y]);
+			const auto baseZ = std::floor(point[Math::Z]);
+			const auto shareX = smooth(point[Math::X] - baseX);
+			const auto shareY = smooth(point[Math::Y] - baseY);
+			const auto shareZ = smooth(point[Math::Z] - baseZ);
+			const auto cellX = cellOf(baseX);
+			const auto cellY = cellOf(baseY);
+			const auto cellZ = cellOf(baseZ);
+
+			/* One face of the cell, at a Z of the grid: its four corners over X then Y. */
+			const auto face = [&] (int32_t atZ) noexcept {
+				return mix(
+					mix(LayerRules::volumeHash({cellX, cellY, atZ}, seed), LayerRules::volumeHash({cellX + 1, cellY, atZ}, seed), shareX),
+					mix(LayerRules::volumeHash({cellX, cellY + 1, atZ}, seed), LayerRules::volumeHash({cellX + 1, cellY + 1, atZ}, seed), shareX),
+					shareY
+				);
+			};
+
+			return mix(face(cellZ), face(cellZ + 1), shareZ);
 		}
 	}
 
@@ -300,6 +391,18 @@ namespace EmEn::Graphics::Material
 			}
 
 			field.seed = static_cast< uint16_t >(*seed);
+		}
+
+		if ( node.isMember(JKVolume) )
+		{
+			const auto volume = FastJSON::getValue< bool >(node, JKVolume);
+
+			if ( !volume.has_value() )
+			{
+				return "its noise has a 'Volume' which is true or false";
+			}
+
+			field.volume = *volume;
 		}
 
 		for ( size_t known = 0; known < m_fields.size(); ++known )
@@ -584,27 +687,71 @@ namespace EmEn::Graphics::Material
 	}
 
 	float
-	LayerRules::field (size_t index, const Math::Vector< 2, float > & position, float footprint) const noexcept
+	LayerRules::volumeHash (const std::array< int32_t, 3 > & cell, uint32_t seed) noexcept
+	{
+		/* uvec3 v = (uvec3(cell) + seed * uvec3(0x9E3779B1u, 0x85EBCA6Bu, 0xC2B2AE35u)) * 1664525u + 1013904223u; */
+		auto valueX = ((static_cast< uint32_t >(cell[0]) + (seed * 0x9E3779B1U)) * 1664525U) + 1013904223U;
+		auto valueY = ((static_cast< uint32_t >(cell[1]) + (seed * 0x85EBCA6BU)) * 1664525U) + 1013904223U;
+		auto valueZ = ((static_cast< uint32_t >(cell[2]) + (seed * 0xC2B2AE35U)) * 1664525U) + 1013904223U;
+
+		/* v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; then the three sums again. */
+		valueX += valueY * valueZ;
+		valueY += valueZ * valueX;
+		valueZ += valueX * valueY;
+		valueX ^= valueX >> 16U;
+		valueY ^= valueY >> 16U;
+		valueZ ^= valueZ >> 16U;
+		valueX += valueY * valueZ;
+
+		/* return float(v.x >> 8u) * (1.0 / 16777216.0); 24 bits: exact in a float. The last two sums of the GLSL
+		 * do not reach v.x. */
+		return static_cast< float >(valueX >> 8U) * (1.0F / 16777216.0F);
+	}
+
+	float
+	LayerRules::field (size_t index, const Math::Vector< 3, float > & position, float footprint) const noexcept
 	{
 		const auto & field = m_fields[index];
 		/* The block holds 1 / scale: the same number here. */
 		const auto frequency = 1.0F / field.scale;
 		const auto seed = static_cast< uint32_t >(field.seed);
 
-		/* vec2 p = position * field.x; */
-		Math::Vector< 2, float > point{position[Math::X] * frequency, position[Math::Y] * frequency};
 		auto cells = footprint * frequency;
 		auto sum = 0.0F;
 		auto amplitude = 0.5F;
 		auto weights = 0.0F;
 
-		for ( uint8_t octave = 0; octave < field.octaves; ++octave )
+		if ( field.volume )
 		{
-			sum += amplitude * mix(valueNoise(point, seed), 0.5F, smoothStep(0.5F, 1.0F, cells));
-			weights += amplitude;
-			point = {(point[Math::X] * Lacunarity) + OctaveOffsetX, (point[Math::Y] * Lacunarity) + OctaveOffsetY};
-			cells *= Lacunarity;
-			amplitude *= 0.5F;
+			/* vec3 p = position * field.x; */
+			Math::Vector< 3, float > point{position[Math::X] * frequency, position[Math::Y] * frequency, position[Math::Z] * frequency};
+
+			for ( uint8_t octave = 0; octave < field.octaves; ++octave )
+			{
+				sum += amplitude * mix(volumeNoise(point, seed), 0.5F, smoothStep(0.5F, 1.0F, cells));
+				weights += amplitude;
+				point = {
+					(point[Math::X] * Lacunarity) + OctaveOffsetX,
+					(point[Math::Y] * Lacunarity) + OctaveOffsetHeight,
+					(point[Math::Z] * Lacunarity) + OctaveOffsetY
+				};
+				cells *= Lacunarity;
+				amplitude *= 0.5F;
+			}
+		}
+		else
+		{
+			/* vec2 p = position * field.x; of the world's X and Z. */
+			Math::Vector< 2, float > point{position[Math::X] * frequency, position[Math::Z] * frequency};
+
+			for ( uint8_t octave = 0; octave < field.octaves; ++octave )
+			{
+				sum += amplitude * mix(valueNoise(point, seed), 0.5F, smoothStep(0.5F, 1.0F, cells));
+				weights += amplitude;
+				point = {(point[Math::X] * Lacunarity) + OctaveOffsetX, (point[Math::Y] * Lacunarity) + OctaveOffsetY};
+				cells *= Lacunarity;
+				amplitude *= 0.5F;
+			}
 		}
 
 		return saturate(0.5F + (((sum / std::max(weights, 1.0e-6F)) - 0.5F) * 2.0F));
@@ -715,7 +862,7 @@ namespace EmEn::Graphics::Material
 		/* In capacity: as many values as m_fields holds noises. */
 		for ( size_t index = 0; index < m_fields.size(); ++index )
 		{
-			measures.fields.push_back(this->field(index, {position[Math::X], position[Math::Z]}, footprint));
+			measures.fields.push_back(this->field(index, position, footprint));
 		}
 
 		/* The ground, then every layer over what lies under it, as surface() stacks them; the heights are neutral, and
@@ -796,10 +943,22 @@ namespace EmEn::Graphics::Material
 		return BlendFunctions;
 	}
 
-	std::string_view
+	std::string
 	LayerRules::noiseFunctionsGLSL () const noexcept
 	{
-		return m_fields.empty() ? std::string_view{} : NoiseFunctions;
+		std::string code;
+
+		if ( std::ranges::any_of(m_fields, [] (const Field & field) { return !field.volume; }) )
+		{
+			code += NoiseFunctions;
+		}
+
+		if ( std::ranges::any_of(m_fields, [] (const Field & field) { return field.volume; }) )
+		{
+			code += VolumeNoiseFunctions;
+		}
+
+		return code;
 	}
 
 	std::string
@@ -839,7 +998,16 @@ namespace EmEn::Graphics::Material
 			return code;
 		}
 
-		code += "\t" "const float emMetres = max(length(dFdx(i.worldPosition.xz)), length(dFdy(i.worldPosition.xz)));" "\n";
+		/* What a pixel covers: of the ground for a noise over X and Z, of the surface itself for a volume. */
+		if ( std::ranges::any_of(m_fields, [] (const Field & field) { return !field.volume; }) )
+		{
+			code += "\t" "const float emMetres = max(length(dFdx(i.worldPosition.xz)), length(dFdy(i.worldPosition.xz)));" "\n";
+		}
+
+		if ( std::ranges::any_of(m_fields, [] (const Field & field) { return field.volume; }) )
+		{
+			code += "\t" "const float emVolumeMetres = max(length(dFdx(i.worldPosition)), length(dFdy(i.worldPosition)));" "\n";
+		}
 
 		const auto lazy = this->wetnessIsBounded();
 
@@ -862,7 +1030,7 @@ namespace EmEn::Graphics::Material
 					"\t" "{" "\n"
 					"\t\t";
 				code += fieldName(index);
-				code += " = emField(i.worldPosition.xz, emMetres, ";
+				code += field.volume ? VolumeFieldCall : PlaneFieldCall;
 				code += word;
 				code += ");" "\n"
 					"\t" "}" "\n\n";
@@ -872,7 +1040,7 @@ namespace EmEn::Graphics::Material
 
 			code += "\t" "const float ";
 			code += fieldName(index);
-			code += " = emField(i.worldPosition.xz, emMetres, ";
+			code += field.volume ? VolumeFieldCall : PlaneFieldCall;
 			code += word;
 			code += ");" "\n";
 		}
