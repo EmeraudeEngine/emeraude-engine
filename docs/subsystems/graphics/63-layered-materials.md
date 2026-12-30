@@ -509,6 +509,11 @@ The owner's decision of 2026-12-28 (item `multi-layer-splat-material`, "The whol
 the layers are blended with the same weights in the mesh stage and in the parallax; the weights are computed ONCE
 before the march, from the position not displaced; the march reads one height per ACTIVE layer and per step.
 
+**Amended on 2026-12-30 and 2026-12-31 (owner: "A : parts du masque seul", then, A measured against the geometry,
+"G : hauteur moyennée")**: in the march, a layer which covers IN PART is compared by its height averaged over the
+depth of the relief; the mesh stage and the colour keep the fine heights (`emCover()`). Why: § The shares of the
+march, below.
+
 The pixel draws the relief of the stack wherever no geometry draws it:
 
 | Where | The share of the relief the pixel draws (`i.relief.x`) |
@@ -524,9 +529,11 @@ Everywhere the parallax then ends by the size of the relief on the screen: whole
 
 - **Two generated pieces** (`LayeredResource::finalize()`, only when a layer has a relief):
   - `marchFunctionGLSL()` writes, before `surface()`, the structure `EmMarch` and `float emReliefBy(EmMarch, vec3
-    shift)`: how deep the stack digs `shift` metres away from the pixel on its surface. It is the text of
-    `emLayeredRelief()` for a pixel: the same layers in the same order (the painted ones last), the same `emCover()`,
-    the same relief words of the block. The geometry and the parallax so dig ONE relief;
+    shift)`: how deep the stack digs `shift` metres away from the pixel on its surface. It is
+    `emLayeredRelief()` for a pixel: the same layers in the same order (the painted ones last), the same relief
+    words of the block, the same `emCover()`; only the height a layer which covers IN PART is compared by is
+    averaged (`marchCoverGLSL()`; § The shares of the march). Where every mask is 0 or 1 the geometry and the
+    parallax dig the same relief; where two layers mix, nearly the same (§ Known gaps);
   - `marchGLSL()` writes, at the head of `surface()`, the masks of the layers and the march.
 - **The weights, once.** The mask of each layer (its rule, its painted mask) is computed once, at the place of the
   pixel, into `emLaid<rank>`, and handed to the march in `EmMarch.masks[]`. `surface()` mixes its layers with the
@@ -553,6 +560,43 @@ Everywhere the parallax then ends by the size of the relief on the screen: whole
   `fade = i.relief.x × smoothstep(i.relief.w, i.relief.z, emMixedDepth × i.relief.y)`. A grass which digs 80 mm
   ends its parallax nearer than a rock which digs 240 mm, whatever the deepest layer of the stack (the band of
   the GEOMETRY is still sized by the deepest one: § Cost, the leads).
+- **The shares of the march** (2026-12-30, 2026-12-31). Until then the march laid a layer as the mesh stage and
+  the colour do, by `emCover()` on the fine heights: the mask is a threshold the difference of the two heights is
+  compared with. Where a layer thins out over another (a grass over a sand at a shore), that share goes from 0 to
+  1 within a few texels, and the relief jumps with it from the depth of one layer to the depth of the other: tufts
+  of grass standing several centimetres over a sand which digs 55 mm at its mean height. A parallax cannot draw a
+  wall: every pixel of it reads the same texels, and the grass was stretched down the slope into curtains
+  (4 steps), into stacked slices (16 steps). Seen by the macOS peer on an Apple M6, reproduced on an Intel
+  integrated GPU under Linux at the same pose (`terrain`, body (794.29, ground, 1763.57) looking at (803.5, ground,
+  1762.8), and the same 0.8 m over the ground). What isolated it, each one launch at that pose, 4 steps:
+  - `BlendDepth` 1 (the widest cover): no curtain; both layers at one `ReliefDepth`: curtains; the grass digging
+    nothing: curtains; the SAND digging nothing: none. So the wall is the step of the cover between a deep layer
+    and what covers it, not the difference of the two depths in the file;
+  - the shares tried in the march, each against the picture the GEOMETRY of an RTX draws at the same pose (mean
+    absolute difference of the lower half, 8 bits; two launches of one binary differ by 0.1 to 0.4), at the shore
+    and on a slope where the rock lies in part over the grass on a wide area (`rock`, § Proof):
+
+    | Share of a layer in the march | Shore | Rock slope |
+    |---|---|---|
+    | `emCover()` on the fine heights (until 2026-12-30) | curtains, slices | 7.5, the crests of the geometry |
+    | the mask alone (owner's first choice, "A") | clean | **14.5**: a carpet of small bumps, the crests gone |
+    | `emCover()` of two layers of one height (the mask sharpened) | clean | 10.9 |
+    | `emCover()` on both heights averaged over 1 / 2 / 4 depths of the relief | clean | 8.7 / 9.8 / 10.9 |
+    | **`emCover()` on the averaged height of the layer which covers, the fine height below ("G"), over 1 / 2 depths** | clean, 4 and 16 steps | **8.4** / 8.5, the crests back |
+    | `emCover()` over a depth of 1; the parallax faded by `(2 m − 1)²` | small teeth left; a flat border over metres | not run |
+
+    The seven other poses of § Proof do not move with the share (within 0.05). The owner chose the first on
+    2026-12-30 on the shore alone; the rock slope was measured the day after, and the owner chose "G".
+  The march so reads, per layer which lies there: its fine height; where its mask is 1, it replaces what lies
+  under (what `emCover()` answers there); where its mask is below 1, `emCover(mask, its height read through
+  gradients widened by 'm.wide', the fine height below, the depth of the blend)`. `m.wide` is
+  `max(ReliefShareReachText × the deepest relief at the pixel / the footprint of the pixel in metres, 1)`,
+  computed once before the march: the height is averaged over the depth of the relief (`ReliefShareReachText`,
+  1.0), never under the footprint of the pixel, so the share cuts no wall narrower than the relief is deep while
+  it still follows the broad shapes of the layer (its crests). One more height read per step for each layer which
+  covers in part, none elsewhere; its cost was not measured (§ Known gaps). The colour is unchanged: at the place
+  the march ends, the layers are laid by their fine heights. A wall is the geometry's to draw (a vertex every few
+  centimetres smooths it): the mesh stage keeps `emCover()` on the fine heights.
 - **What is read at the shifted place**: every texture of every layer (`emShiftedUV`, `emShiftedPoint`: albedo,
   normal, data, both scales). **What stays at the pixel's own place**: the rules, the noises, the painted masks,
   the variation and the wetness. A border between two layers does not move with the relief; inside it, the heights
@@ -1119,13 +1163,22 @@ working tree on `develop@0cd0cfc6`.
     `"deep"` each refused with an `[Error]` naming the key, the material fails to load and the terrain draws its
     fallback ground, exit 0, 0 `VUID-`. ⚠️ Run with the refusal's first wording ("a whole number from 0 to 64"),
     reworded since ("a count from 0 to 64"): the text of today was not run again;
+  - **the share of the march** (2026-12-31; run `2026-12-31-multi-layered-parallax-shares-of-the-march`): the
+    Intel integrated GPU of the Linux machine forced (Mesa 25.0.7, no mesh shader), twelve poses, each form of the
+    share against the picture the geometry of the RTX draws, the binary of before built apart and run the same day.
+    The final binary: exit 0, 0 `VUID-`, 0 `UNASSIGNED-`, 0 `[Error]` at 4 steps, at 16 steps and on the RTX; at the
+    shore no curtain at 4 steps and no slice at 16 (looked at; the crop of grass and sand is at 6.86 from the
+    geometry, 7.56 before); on the rock slope 8.40 (7.54 before, 14.46 with the mask alone); the eight other poses
+    within 0.05 of the binary of before. ⚠️ These distances are not the ones of the table above (another moment of
+    the clouds, another pinned exposure): compare inside one run. Not run: macOS (item
+    `layered-parallax-curtains-where-a-thin-layer-covers`), Windows, motion, the cost;
   - **macOS** (Apple M6, MoltenVK 1.4.2, the peer on 2026-12-30, branch head `0bd7122e`): Release 0 warning;
     `terrain` under the validation layer with 0, 4 and 16 steps, each exit 0, 0 `VUID-`, 0 `[Error]`, the journal
     line of the device without mesh shader; 186 184 pixels beyond 16 between 0 and 4 steps on the mud, 341 898 on
     a rock slope; the relief clear on the rock, moderate on the mud, the same shapes at 4 and 16 steps, no swimming
     seen over five stills 11 cm apart. ⚠️ **One artefact**: where the grass thins out over the sand at a shore,
-    the parallax smears the grass into curtains, and into stacked slices at 16 steps (item
-    `layered-parallax-curtains-where-a-thin-layer-covers`, § Known gaps);
+    the parallax smears the grass into curtains, and into stacked slices at 16 steps (corrected on 2026-12-31:
+    § The shares of the march; item `layered-parallax-curtains-where-a-thin-layer-covers` until macOS confirms);
   - **Windows** (RTX 3500 Ada and its Intel GPU forced, MSVC 14.44, the peer on 2026-12-30, the same heads with
     the fix of another lot the branch carried): Release 0 warning, gate `commit` OK; each launch exit 0, 0 `VUID-`,
     0 `[Error]`; the Intel GPU logs the line of the device without mesh shader and moves 174 397 to 325 562
@@ -1403,7 +1456,7 @@ pose with 0 or 4 steps). At most 5 % of the frame for the whole relief of the gr
 | Projection | triplanar by graph nodes (the world-aligned texture and normal functions, wired by hand per layer) | HDRP LayeredLit: a triplanar mapping per layer; its TerrainLit none | per layer, by a key of the file; a plane which weighs 0 is not read; sizes in metres: equal for the textures (whether theirs skip a plane was not verified), **the rule noise still stretches down a wall**; cost +0.2 to +0.3 ms of scene pass where the rock fills a 1280 × 720 view (§ Cost), theirs not measured |
 | Rays (reflections, global illumination) | hit lighting: the full material; Lumen's default: a surface cache (cards) | the full material (HDRP) | reflections: the full stack (rule, masks, wetness, the slices at the cone's level, the layers' normal maps since 2026-12-30); diffuse rays: the stack with a mean per layer (§ What the rays see): equal for the reflections, lighter than their hit lighting for the diffuse rays (a mean, no texture read) |
 | Relief of the layers as geometry | the Displacement output of the landscape material drives Nanite tessellation ("Using Nanite with Landscapes", Epic's documentation, read 2026-12-30); users report defects where it meets the layer blend (forum threads on 5.3 to 5.8, issue UE-370671: not verified here) | HDRP: tessellation is a mesh shader's (Lit Tessellation, Layered Lit Tessellation); the Terrain master stack page lists none and marks Depth Offset "N/A" (read 2026-12-30: no official sentence says "not supported") | each layer digs by its own depth, mixed by the shares of the picture, in the mesh stage of the terrain's detail window (§ The relief as geometry): equal to UE5 in principle, with a depth per layer in the file; above what Unity's terrain documents. Where no geometry draws it (the band the geometry hands over, a device without mesh shader), the same mixed relief is a parallax of the stack (§ The parallax of the layers, next row) |
-| Relief of the layers in the pixel | the Parallax Occlusion Mapping material function marches ONE height map given as a texture object; Epic's landscape material pages (read 2026-12-30) describe the height blend of the weights, no march over the blended layers, and forum threads report that a texture object cannot be mixed ("Blending POM"): not verified by running it | HDRP: the Layered Lit shader lists a "Pixel displacement" mode (its documentation, read 2026-12-30); what it does with a triplanar layer was not verified; the Terrain master stack page lists no displacement | one march over the relief mixed by the shares of the picture, triplanar layers included, the count a value of the file or of the engine: above what either documents for a terrain. **No self-shadow and no depth written: below both there** (§ Known gaps) |
+| Relief of the layers in the pixel | the Parallax Occlusion Mapping material function marches ONE height map given as a texture object; Epic's landscape material pages (read 2026-12-30) describe the height blend of the weights, no march over the blended layers, and forum threads report that a texture object cannot be mixed ("Blending POM"): not verified by running it | HDRP: the Layered Lit shader lists a "Pixel displacement" mode (its documentation, read 2026-12-30); what it does with a triplanar layer was not verified; the Terrain master stack page lists no displacement | one march over the relief of the layers laid as the picture lays them (a layer in part by its averaged height), triplanar layers included, the count a value of the file or of the engine: above what either documents for a terrain. **No self-shadow and no depth written: below both there** (§ Known gaps) |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
 | Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band and a sheet of water follow the waves drawn at that place (§ The wetness which follows the waves): above both |
@@ -1422,9 +1475,14 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
 - **A layered material on a mesh without tangents keeps a flat relief in a reflection** (the raster builds its
   frame from derivatives where the mesh gives none; a hit has no derivative). Not met in the testbed: its layered
   surfaces carry tangents.
-- **The parallax of the layers draws curtains where a thin layer covers another** (seen on macOS at a grass and
-  sand shore, 2026-12-30; a visible defect on every device without mesh shader): item
-  `layered-parallax-curtains-where-a-thin-layer-covers`, high. Mechanism not established.
+- **Where two layers mix, the geometry and the parallax do not dig exactly one relief**: the mesh stage compares
+  the fine heights, the march the averaged height of the layer which covers in part (§ The shares of the march):
+  8.4 against 7.5 on the rock slope, by the distance to the geometry. In the band where a mesh-shading terrain
+  hands its relief over (4 to 2 pixels of depth) the two are cross-faded by `i.relief.x`; no seam looked for in
+  motion. On a device without mesh shader a tuft narrower than the relief is deep is painted on the relief of what
+  it covers, it does not stand over it.
+- **The cost of the averaged read of the march was not measured** (one more height read per step and per layer
+  which covers in part): to run in Release on the two peers, 0 / 4 / 16 steps, at the rock slope and the shore.
 - **Notches of a few pixels on some edges of a bump drawn by the parallax** (the rock, an Intel GPU under
   Windows, 2026-12-30): there at 4 steps in two launches, another shape at 16, gone at 64 at that place. Not
   explained (the peer's guess: the march steps over a thin bump from one pixel to the next). Minor.

@@ -10769,3 +10769,22 @@ the material asks for it (`Interface::pixelsReadSurfaceReliefOffset()`, the requ
 `21-the-mesh-shading-surface.md`, run `2026-12-30-rtx-3070-ti-layered-relief-as-geometry`.
 ⚠️ Anything else a pixel derives from its world position on such a surface (a rule on the altitude, a noise in the
 world) is still measured at the moved place: a few centimetres at the depths of the store's materials.
+
+## Materials — a share which compares two fine height maps cuts walls a parallax cannot draw (2026-12-31)
+
+**Symptom:** on a device which draws the whole relief of a layered ground by its parallax (no mesh shader: macOS,
+an Intel integrated GPU), a grass which thins out over a sand is smeared down the slope into curtains at 4 steps,
+into stacked slices at 16.
+**Mechanism:** the cover of a layer compared the fine heights of the two layers (`emCover()`): where the mask is
+partial the share goes from 0 to 1 within a few texels, and the marched relief jumps with it from the depth of one
+layer to the depth of the other. A height field with a step narrower than it is deep is a wall, and every pixel of
+a wall reads the same texels.
+**Fix:** in the march only, the height of the layer which covers IN PART is read averaged over the depth of the
+relief (`marchCoverGLSL()`, `ReliefShareReachText`); the colour and the mesh stage keep the fine heights.
+⚠️ **The first fix was wrong, and one pose hid it**: mixing the reliefs by the mask alone removed the curtains at
+the shore, where it was looked at; measured the day after against the picture the GEOMETRY of another device
+draws at nine poses, a slope where a rock lies in part over a grass on a wide area had lost its crests (14.5 against 7.5 of 255). A change of the march is judged at a pose where a layer covers in part over
+a WIDE area, against the geometry, with the binary of before run again the same day (two launches differ by 0.1 to
+0.4; clouds and the sea move more than that: crop them out).
+**Proof and details:** graphics doc `63-layered-materials.md` § The parallax of the layers, "The shares of the
+march".

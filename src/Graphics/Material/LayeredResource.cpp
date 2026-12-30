@@ -152,6 +152,10 @@ namespace EmEn::Graphics::Material
 		constexpr auto SheetUnderFadeText{"0.02"};
 		static_assert(LayeredResource::SheetUnderFade == 0.02F, "SheetUnderFadeText is LayeredResource::SheetUnderFade.");
 
+		/* Over how many depths of the relief the march of the parallax averages the height of a layer which covers in
+		 * part, before it compares it with what lies under (marchCoverGLSL()), as the GLSL writes it. */
+		constexpr auto ReliefShareReachText{"1.0"};
+
 		constexpr std::string_view TriplanarFunctions{
 			EMEN_LAYER_PLANE_WEIGHTS_GLSL
 			EMEN_LAYER_BEND_GLSL
@@ -770,24 +774,37 @@ namespace EmEn::Graphics::Material
 			return "emLaid" + std::to_string(rank);
 		}
 
-		/** @brief Returns the expression of the height of a layer where the march of the parallax reads it, in emReliefBy(). */
+		/**
+		 * @brief Returns the expression of the height of a layer where the march of the parallax reads it, in emReliefBy().
+		 * @param text The layer; its relief word is written.
+		 * @param broad Whether the height is read averaged over the depth of the relief ('m.wide' widens the footprint
+		 * of the pixel), what marchCoverGLSL() compares; false, the height the relief is made of.
+		 */
 		[[nodiscard]]
 		std::string
-		marchHeightGLSL (const LayerText & text) noexcept
+		marchHeightGLSL (const LayerText & text, bool broad = false) noexcept
 		{
 			const auto slice = std::to_string(text.index) + ".0, " + text.word + ")";
+			const std::string wide{broad ? " * m.wide" : ""};
 
 			if ( text.triplanar )
 			{
-				return "emHeightByPlanes(point, m.px, m.py, m.side, m.planes, " + slice;
+				return "emHeightByPlanes(point, m.px" + wide + ", m.py" + wide + ", m.side, m.planes, " + slice;
 			}
 
-			return "emHeightBy(uv, m.dx, m.dy, " + slice;
+			return "emHeightBy(uv, m.dx" + wide + ", m.dy" + wide + ", " + slice;
 		}
 
 		/**
-		 * @brief Returns the GLSL which lays one layer over the ones below it in emReliefBy(): the text coverReliefGLSL()
-		 * writes for a vertex, with the mask the pixel computed.
+		 * @brief Returns the GLSL which lays the relief of one layer over the ones below it in emReliefBy().
+		 * @note A layer which covers in whole replaces what lies under. One which covers in part is compared by its
+		 * heights as the picture is (emCover()), but by its height AVERAGED over the depth of the relief, against the
+		 * fine height of what lies under. Compared texel by texel (until 2026-12-30), the relief jumped from the depth
+		 * of one layer to the depth of the other within a texel wherever a layer thins out: a wall the march cannot
+		 * draw, which stretched what covers into curtains. Mixed by the mask alone (tried that day), the curtains go
+		 * and so do the ridges of a layer laid in part over a wide area: a carpet of bumps where the geometry draws
+		 * crests. The averaged height keeps the crests and cuts no wall narrower than the relief is deep.
+		 * The layers are still laid by their fine heights where the march ends: only the place they are read at moves.
 		 * @param text The layer; its relief word is written.
 		 * @param rank Its rank among the layers laid, 1 and beyond.
 		 */
@@ -802,7 +819,11 @@ namespace EmEn::Graphics::Material
 				"\t" "if ( " + mask + " > 0.0 )" "\n"
 				"\t" "{" "\n"
 				"\t\t" "const float emLayerHeight = " + marchHeightGLSL(text) + ";" "\n"
-				"\t\t" "const float emShare = emCover(" + mask + ", emLayerHeight, emHeight, m.blendDepth);" "\n\n"
+				"\t\t" "float emShare = 1.0;" "\n\n"
+				"\t\t" "if ( " + mask + " < 1.0 )" "\n"
+				"\t\t" "{" "\n"
+				"\t\t\t" "emShare = emCover(" + mask + ", " + marchHeightGLSL(text, true) + ", emHeight, m.blendDepth);" "\n"
+				"\t\t" "}" "\n\n"
 				"\t\t" "emRelief = mix(emRelief, (1.0 - emLayerHeight) * " + layerDepthGLSL(text, "m") + ", emShare);" "\n"
 				"\t\t" "emHeight = mix(emHeight, emLayerHeight, emShare);" "\n"
 				"\t" "}" "\n";
@@ -827,7 +848,7 @@ namespace EmEn::Graphics::Material
 
 		/**
 		 * @brief Returns the GLSL of emReliefBy() and of what it reads: how deep the stack digs at a place the march of
-		 * the parallax reads, the text of emLayeredRelief() for a pixel.
+		 * the parallax reads. It is emLayeredRelief() for a pixel, a layer in part compared by its averaged height (marchCoverGLSL()).
 		 * @note The masks are the ones of the pixel, computed once before the march (owner, 2026-12-28): only the heights
 		 * are read again at each step, one per layer which lies there.
 		 * @param texts Every layer in the order it is laid, the ground first; their relief words are written.
@@ -854,7 +875,8 @@ namespace EmEn::Graphics::Material
 				"\t" "vec3 tangent; /* Of the geometry, in the world: where u grows. */" "\n"
 				"\t" "vec3 bitangent; /* Where v decreases. */" "\n"
 				"\t" "float metresPerUV;" "\n"
-				"\t" "float blendDepth;" "\n";
+				"\t" "float blendDepth; /* The depth of the blend of the stack, the one of the picture. */" "\n"
+				"\t" "float wide; /* What widens the footprint of the pixel to the depth of the relief (1 and beyond). */" "\n";
 
 			if ( triplanar )
 			{
@@ -873,8 +895,9 @@ namespace EmEn::Graphics::Material
 
 			code +=
 				"};" "\n\n"
-				"/* How deep the stack digs 'shift' away from the pixel on its surface (the world, in metres), in metres: what" "\n"
-				" * emLayeredRelief() gives a vertex of a mesh-shading surface. */" "\n"
+				"/* How deep the stack digs 'shift' away from the pixel on its surface (the world, in metres), in metres. The" "\n"
+				" * relief of each layer, laid as the picture lays them; a layer which covers in part is compared by its height" "\n"
+				" * averaged over the depth of the relief, where the fine heights compared would cut walls. */" "\n"
 				"float emReliefBy (in EmMarch m, vec3 shift)" "\n"
 				"{" "\n"
 				"\t" "const vec2 uv = m.uv + vec2(dot(shift, m.tangent), -dot(shift, m.bitangent)) / max(m.metresPerUV, 1.0e-6);" "\n";
@@ -971,7 +994,10 @@ namespace EmEn::Graphics::Material
 				"\t\t" "const float emSteps = " + stepsWord + ".x;" "\n\n"
 				"\t\t" "if ( emFade > 0.0 && emSteps >= 1.0 && emView.z > 0.0 && emDeepest > 0.0 )" "\n"
 				"\t\t" "{" "\n"
-				"\t\t\t" "const EmMarch emMarch = EmMarch(i.uv, emDX, emDY, i.tangentFrame[0], i.tangentFrame[1], i.metresPerUV, emDepth" +
+				"\t\t\t" "/* A layer which covers in part is compared by its height averaged over the depth of the relief: what" "\n"
+				"\t\t\t" " * widens the footprint of the pixel up to that width, never below it. */" "\n"
+				"\t\t\t" "const float emWide = max(" + ReliefShareReachText + " * emDeepest / max(max(length(emDX), length(emDY)) * i.metresPerUV, 1.0e-9), 1.0);" "\n"
+				"\t\t\t" "const EmMarch emMarch = EmMarch(i.uv, emDX, emDY, i.tangentFrame[0], i.tangentFrame[1], i.metresPerUV, emDepth, emWide" +
 				( triplanar ? std::string{", emPlanePoint, emPX, emPY, emSide, emPlanes"} : std::string{} ) +
 				( texts.size() > 1 ? ", float[" + std::to_string(texts.size() - 1) + "](" + masks + ")" : std::string{} ) +
 				");" "\n"
