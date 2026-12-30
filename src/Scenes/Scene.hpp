@@ -74,6 +74,7 @@
 #include "MediumVolumeSet.hpp"
 #include "Component/Visual.hpp"
 #include "Constants.hpp"
+#include "Constraint/Solver.hpp"
 #include "Debug/Compass.hpp"
 #include "DirectionalShadowOptions.hpp"
 #include "DrawTable.hpp"
@@ -93,7 +94,6 @@
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "GroundLevelInterface.hpp"
-#include "JointAttachment.hpp"
 #include "LightSet.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Space3D/AACuboid.hpp"
@@ -521,7 +521,7 @@ namespace EmEn::Scenes
 			 * @brief Evaluates the poses of the characters processLogics() met, at the end of the logic cycle: after the physics
 			 * step, which gives the bodies their final place, and after the application's own logic, which starts the clips.
 			 *
-			 * The nodes that follow a joint (Node::attachToJoint()) are then put in their place.
+			 * The constrained nodes (Node::constrain(), Node::attachToJoint()) are then put in their place.
 			 *
 			 * What the application decides in a cycle is drawn in the same one. Until 2026-12-30 the poses were evaluated at the
 			 * start of the cycle, and a clip started by the application was drawn 16.7 ms late.
@@ -1366,6 +1366,13 @@ namespace EmEn::Scenes
 			 * @param staticEntity The entity [std::move].
 			 */
 			void requestStaticEntityLogics (std::weak_ptr< const StaticEntity > staticEntity) const noexcept;
+
+			/**
+			 * @brief Asks for a node to be put in its place at the end of every logic cycle, from the next evaluatePoses() on.
+			 * @note Called by Node::constrain() only, once per node. ANY thread.
+			 * @param node The node [std::move]. It is not kept alive.
+			 */
+			void requestConstraintSolving (std::weak_ptr< Node > node) const noexcept;
 
 			/**
 			 * @brief Returns the per-cycle physics recorder of this scene (a measurement tool).
@@ -4102,8 +4109,10 @@ namespace EmEn::Scenes
 			/** @brief The entities that had a pose to evaluate at the last processLogics(), in the order they were visited
 			 * (logic thread only, reused storage). Weak: the application's logic may remove one before evaluatePoses(). */
 			std::vector< std::weak_ptr< AbstractEntity > > m_posedEntities;
-			/** @brief The nodes that follow a joint, for evaluatePoses() (logic thread only, reused storage). */
-			JointFollowers m_jointFollowers;
+			/** @brief The constrained nodes, for evaluatePoses() (logic thread only). */
+			Constraint::Solver m_constraintSolver;
+			/** @brief The nodes constrained since the last evaluatePoses() (requestConstraintSolving()). */
+			mutable std::vector< std::weak_ptr< Node > > m_requestedConstrainedNodes EMEN_GUARDED_BY(m_requestedConstrainedNodesAccess);
 			/** @brief The entities the last physics step moved (relocated in the octree after it). */
 			std::vector< std::shared_ptr< AbstractEntity > > m_physicsMovedEntities;
 			/** @brief The impacts of the last physics step (emitted after it, outside the physics octree lock). */
@@ -4196,6 +4205,8 @@ namespace EmEn::Scenes
 			mutable Base::Mutex m_staticEntitiesAccess;
 			/** @brief Mutex protecting the requests of static entities. Taken last: nothing is called while it is held. */
 			mutable Base::Mutex m_requestedStaticEntitiesAccess;
+			/** @brief Mutex protecting the requests of constrained nodes. Taken last: nothing is called while it is held. */
+			mutable Base::Mutex m_requestedConstrainedNodesAccess;
 			/** @brief Mutex protecting the removed entities. Taken last: nothing is called while it is held. */
 			mutable Base::Mutex m_removedEntitiesAccess;
 			/** @brief Mutex protecting physics octree. */

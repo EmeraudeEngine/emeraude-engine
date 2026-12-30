@@ -10,7 +10,7 @@ tags: [physics, gameplay]
 
 # Physics joints — ball, hinge, fixed, distance and slider constraints between two bodies
 
-**Wanted by the owner, 2026-12-30**, after `inverse-kinematics` and `animation-constraints` (parked on 2026-12-27).
+**Wanted by the owner, 2026-12-30**, after `inverse-kinematics` and the constraints between nodes (done: scenes doc 32) (parked on 2026-12-27).
 
 ## Why
 

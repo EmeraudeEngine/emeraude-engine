@@ -67,6 +67,8 @@
 #include "Console/Output.hpp"
 #include "Console/Parameter.hpp"
 #include "Console/Types.hpp"
+#include "Constraint/Abstract.hpp"
+#include "Constraint/Set.hpp"
 #include "CoreTypes.hpp"
 #include "FastJSON.hpp"
 #include "FileSystem.hpp"
@@ -921,6 +923,78 @@ namespace EmEn::Scenes
 
 				return result;
 			}, Console::CommandHint::ReadOnly);
+
+		/* The constraints of a node: what gives it its place from other things of the scene (Node::constrain()). */
+		const auto withNode = [this] (const std::string & entityAddress, const auto & body) {
+			auto result = Console::CommandResult::error("No active scene !");
+
+			this->withExclusiveActiveScene([&result, &entityAddress, &body] (const std::shared_ptr< Scene > & scene) {
+				std::shared_ptr< AbstractEntity > entity;
+				std::string error;
+
+				if ( !Component::resolveEntity(*scene, entityAddress, entity, error) )
+				{
+					result = Console::CommandResult::error(error);
+
+					return;
+				}
+
+				auto * node = entity->as< Node >();
+
+				result = node != nullptr ? body(*node) : Console::CommandResult::error("'" + entityAddress + "' is a static entity: only a node has constraints !");
+			}, true);
+
+			return result;
+		};
+
+		const Console::Parameter constrainedNodeParameter{"entity", "The node address: its name when unique, else the shortest unique path suffix Parent/Child (listEntities() gives every address)."};
+
+		this->bindCommand("getConstraints", "Returns the constraints of a node of the ACTIVE scene as JSON, in the order they apply: for each its 'name', its 'kind', its 'weight' (0: the node is where it would be without it), its 'targets' (each with its 'weight'), and what is its own (the angles of an aim in degrees, how far it is from its target, whether that one is out of reach; the angle of a copy). An empty array: the node has none.",
+			{constrainedNodeParameter},
+			[withNode] (const std::string & entityAddress) {
+				return withNode(entityAddress, [] (const Node & node) {
+					Json::Value constraints{Json::arrayValue};
+
+					if ( const auto * set = node.constraints(); set != nullptr )
+					{
+						for ( const auto & held : set->list() )
+						{
+							Json::Value constraint{Json::objectValue};
+
+							held.constraint->describe(constraint);
+
+							constraints.append(std::move(constraint));
+						}
+					}
+
+					return Console::CommandResult::json(FastJSON::stringify(constraints));
+				});
+			}, Console::CommandHint::ReadOnly);
+
+		this->bindCommand("setConstraintWeight", "Sends the weight of a constraint of a node of the ACTIVE scene to another one: 1 applies it wholly, 0 gives the node the place it would have without it.",
+			{
+				constrainedNodeParameter,
+				{"constraint", "The name of the constraint (getConstraints())."},
+				{"weight", "The weight, from 0 to 1."},
+				{"seconds", "How long it takes, in seconds. 0: at once."}
+			},
+			[withNode] (const std::string & entityAddress, const std::string & name, float weight, float seconds) {
+				return withNode(entityAddress, [&] (const Node & node) {
+					auto * constraint = node.constraint(name);
+
+					if ( constraint == nullptr )
+					{
+						return Console::CommandResult::error("The node '" + entityAddress + "' has no constraint '" + name + "' !");
+					}
+
+					if ( !constraint->setWeight({.weight = weight, .seconds = seconds}) )
+					{
+						return Console::CommandResult::error("The weight goes from 0 to 1, in a finite time !");
+					}
+
+					return Console::CommandResult::success("The constraint '" + name + "' of '" + entityAddress + "' goes to " + std::to_string(weight) + '.');
+				});
+			}, Console::CommandHint::Idempotent);
 
 		/* The selection outline's SET (one style for all): a command resolves the entity and applies one change. */
 		const auto changeHighlight = [this] (const std::string & entityAddress, const auto & change) {

@@ -44,12 +44,12 @@
 #include "Component/PointLight.hpp" // IWYU pragma: keep (componentBuilder< Component::PointLight > needs the complete type)
 #include "Component/SpotLight.hpp" // IWYU pragma: keep (componentBuilder< Component::SpotLight > needs the complete type)
 #include "Component/Visual.hpp"
+#include "Constraint/FollowScale.hpp"
 #include "Graphics/Photometry.hpp"
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/Renderable/SkeletalDataTrait.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "InstanceCluster.hpp"
-#include "JointAttachment.hpp"
 #include "Loaders/SceneData.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/TransformUtils.hpp"
@@ -798,7 +798,7 @@ namespace EmEn::Scenes
 		{
 			TraceWarning{ClassId} << "The object '" << descriptor.name << "' is under a joint, but the mesh of that skeleton was not built: it stays at the rest pose.";
 		}
-		else if ( !follower->attachToJoint(parent, link.joint.jointIndex, frameOf(isJoint ? link.between : link.between * ownFrame), JointScale::Joint) )
+		else if ( !follower->attachToJoint(parent, link.joint.jointIndex, frameOf(isJoint ? link.between : link.between * ownFrame), Constraint::FollowScale::Target) )
 		{
 			return nullptr;
 		}

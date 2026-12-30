@@ -43,7 +43,6 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 /* Local inclusions for inheritances. */
 #include "FlagArrayTrait.hpp"
@@ -98,7 +97,6 @@ namespace EmEn
 	namespace Scenes
 	{
 		class AbstractEntity;
-		class Node;
 		class Scene;
 		struct EntityDrawing;
 
@@ -894,22 +892,8 @@ namespace EmEn::Scenes
 			void evaluatePoses () noexcept;
 
 			/**
-			 * @brief Adds a node to those that follow a joint of this entity: Node::attachToJoint() does it.
-			 * @note LOGIC thread, or the thread that builds the scene. The node is not kept alive.
-			 * @param follower The node.
-			 */
-			void addJointFollower (const std::shared_ptr< Node > & follower) noexcept;
-
-			/**
-			 * @brief Takes a node out of those that follow a joint of this entity: Node::detachFromJoint() does it.
-			 * @note LOGIC thread, or the thread that builds the scene.
-			 * @param follower The node. One that does not follow this entity is ignored.
-			 */
-			void removeJointFollower (const Node & follower) noexcept;
-
-			/**
 			 * @brief Declares that the scene took this entity down, whoever still holds a pointer to it.
-			 * @note Any thread. The nodes that follow a joint of it detach at their next logic cycle.
+			 * @note Any thread. The nodes whose constraints refer to nothing else are let go at their next logic cycle.
 			 */
 			void
 			declareRemovedFromScene () noexcept
@@ -928,13 +912,6 @@ namespace EmEn::Scenes
 			{
 				return m_isRemovedFromScene.load(std::memory_order_relaxed);
 			}
-
-			/**
-			 * @brief Gives the nodes that follow a joint of this entity, and forgets those that are gone.
-			 * @note LOGIC thread.
-			 * @param followers The list they are added to.
-			 */
-			void collectJointFollowers (std::vector< std::shared_ptr< Node > > & followers) noexcept;
 
 			/**
 			 * @brief Makes every component act on the end of a load it recorded (Component::Abstract::settleLoadedResource()):
@@ -1573,7 +1550,7 @@ namespace EmEn::Scenes
 			void angleWasSet (const Base::Math::Quaternion< float > & orientation) noexcept;
 
 			/**
-			 * @brief Takes the entity out of the collisions while something else carries it: Node::attachToJoint().
+			 * @brief Takes the entity out of the collisions while something else carries it: Node::constrain().
 			 * @note setCollidable() still decides meanwhile: a sword that must hit is made solid in the hand.
 			 */
 			void suspendCollision () noexcept;
@@ -1909,7 +1886,6 @@ namespace EmEn::Scenes
 			Base::Math::Vector< 3, float > m_filedUpward; ///< World upward at the last logic-thread filing.
 			Base::Math::Vector< 3, float > m_filedBackward; ///< World backward at the last logic-thread filing.
 			std::unique_ptr< Base::Math::HeldAxis< float > > m_heldAxis;	///< The axis it turns about, once an animation sets its angle (logic thread only).
-			std::vector< std::weak_ptr< Node > > m_jointFollowers; ///< The nodes that follow a joint of this entity (logic thread only).
 			bool m_boundariesDirty{false};		 ///< Deferred request to refresh the collision shape and the render box (ComponentBoundariesModified: set under m_componentsMutex, consumed after it).
 			/** @brief Signalled when a component dispatch ends (awaitComponentDispatch()). */
 			Base::ConditionVariable m_componentDispatchEnded;

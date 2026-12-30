@@ -1,6 +1,6 @@
 ## A node that follows a joint (2026-12-30)
 
-`Scenes/JointAttachment.hpp`, `Node::attachToJoint()` / `detachFromJoint()`. What a character holds or wears — a sword, a lantern, a hat
+`Node::attachToJoint()` / `detachFromJoint()`: a `Constraint::Follow` of one target, exact, named "Joint" ([`32-constraints-between-nodes.md`](32-constraints-between-nodes.md)). What a character holds or wears — a sword, a lantern, a hat
 — is an ordinary node of the scene which takes its place from a joint. It carries anything a node can: visuals, lights, sounds, a
 collision shape, other nodes.
 
@@ -16,8 +16,8 @@ sword->detachFromJoint();                                      // it falls with 
 
 - **The node and the body need nothing in common in the scene graph.** The node keeps its parent; its local frame is computed
   so that its place in the world is the one of the joint.
-- **`JointScale::Own`** (default): the node keeps its size and the offset is in metres. A Mixamo skeleton is in centimetres: with the scale of the
-  joint, a sword of one metre would be a centimetre long. **`JointScale::Joint`**: what a file holds under a joint, authored in its unit.
+- **`Constraint::FollowScale::Own`** (default): the node keeps its size and the offset is in metres. A Mixamo skeleton is in centimetres: with the scale of the
+  joint, a sword of one metre would be a centimetre long. **`Constraint::FollowScale::Target`**: what a file holds under a joint, authored in its unit.
 - **While it is held** the node is neither moved by the physics nor solid. `setCollidable(true)` after the attachment makes it
   solid: it then pushes what it touches.
 - **Let go**, it stays where the joint would have taken it in this cycle and keeps the velocity the joint gave it, at its centre of mass
@@ -31,7 +31,7 @@ sword->detachFromJoint();                                      // it falls with 
 
 ### When: with the pose of the same cycle
 
-`Scene::evaluatePoses()` (animations doc 02 § *The moment of the pose*) has two phases: every pose first, then `JointFollowers::place()`
+`Scene::evaluatePoses()` (animations doc 02 § *The moment of the pose*) has two phases: every pose first, then `Constraint::Solver::solve()`
 puts the followers in place. What a node hangs from goes before it: the lamp on the helmet of a rider after the helmet, itself after the rider
 on his saddle. The walk uses an explicit stack, never the call stack.
 

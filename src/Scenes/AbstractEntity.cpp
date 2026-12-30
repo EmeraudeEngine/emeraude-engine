@@ -1287,39 +1287,6 @@ namespace EmEn::Scenes
 	}
 
 	void
-	AbstractEntity::addJointFollower (const std::shared_ptr< Node > & follower) noexcept
-	{
-		m_jointFollowers.emplace_back(follower);
-	}
-
-	void
-	AbstractEntity::removeJointFollower (const Node & follower) noexcept
-	{
-		std::erase_if(m_jointFollowers, [&follower] (const auto & candidate) {
-			const auto node = candidate.lock();
-
-			return node == nullptr || node.get() == &follower;
-		});
-	}
-
-	void
-	AbstractEntity::collectJointFollowers (std::vector< std::shared_ptr< Node > > & followers) noexcept
-	{
-		std::erase_if(m_jointFollowers, [&followers] (const auto & candidate) {
-			auto node = candidate.lock();
-
-			if ( node == nullptr )
-			{
-				return true;
-			}
-
-			followers.push_back(std::move(node));
-
-			return false;
-		});
-	}
-
-	void
 	AbstractEntity::evaluatePoses () noexcept
 	{
 		const auto components = this->beginComponentDispatch();

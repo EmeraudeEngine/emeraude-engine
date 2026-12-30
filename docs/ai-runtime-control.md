@@ -803,6 +803,11 @@ python3 tools/remote-console.py "Core.SceneManagerService.setHighlightStyle(1, 0
 python3 tools/remote-console.py "Core.SceneManagerService.clearHighlight()"
 ```
 
+**The constraints of a node** (2026-12-30, [`docs/subsystems/scenes/32-constraints-between-nodes.md`](subsystems/scenes/32-constraints-between-nodes.md)):
+`getConstraints(entity)` answers what places it, in order (JSON: kind, name, weight, targets with their weights; for an aim, its angles, how far it is from its
+target and whether this one is out of reach); `setConstraintWeight(entity, constraint, weight, seconds)` sends one to a weight from 0 to 1. They read and drive
+what the application made: none is created from the console.
+
 The outline is the editor's selection feedback, usable to POINT at an entity in a screenshot: graphics
 `docs/subsystems/graphics/34-the-selection-outline-custom-depth.md`.
 

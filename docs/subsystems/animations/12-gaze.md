@@ -50,6 +50,12 @@ Run [`2026-12-30-rtx-3070-ti-gaze`](../../rundb/2026-12-30-rtx-3070-ti-gaze.md).
 - ⚠️ The worst one, 12.0° in one cycle, was the clip's: the rest clip of that character ended 6.4° away from its start, and a head at its limit goes with the back. The loader closes
   such a clip since that day (`LoaderOptions::loopingClipNames`, [scenes-loaders doc 02](../scenes-loaders/02-architecture.md)).
 
+- ⚠️ **A clip that turns the hips away** (found by a check of the captures, 2026-12-30): `idle_1` of the paladin turns his pelvis 90° to his right, then comes back.
+  With the ball at 70° to his left, the head left it for the clip: 176.7° off at the worst cycle, 57 cycles of 1700 over 75° off, a jolt of 6.43° in one cycle. The
+  limits are counted from the hips, and what lay between 140 and 170° from them was given up without a word. Now the head stays at its limit on the side of the
+  ball: 71.5° off at the worst cycle (he cannot turn further), none over 75°, 1.73° at most in one cycle (base source-tree doc 49; run
+  [`2026-12-30-rtx-3070-ti-gaze-hips-turned-away`](../../rundb/2026-12-30-rtx-3070-ti-gaze-hips-turned-away.md)).
+
 ### Cost
 
 `GazeTurner::turn()` alone, 65 joints, four of which turn: 0.49 µs per character and per cycle (median of 9 series of 200 000, 0.485 to 0.84; i9-14900K, GCC Release, one core busy

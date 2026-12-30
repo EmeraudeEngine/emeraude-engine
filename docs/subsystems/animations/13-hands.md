@@ -30,7 +30,7 @@ The key `Arms` of the skeleton's description ([`11-feet-on-the-ground.md`](11-fe
 | `arms()`, `handPlacer()` | the arms the file describes; what their hands do now |
 
 - `HandGrip::jointName` empty is a place of the world, in metres. Else the frame is an offset from the joint, in metres: the SAME one as `Node::attachToJoint()` takes with
-  `JointScale::Own`. The grip of a weapon is the offset of the weapon, then the place of the grip in the weapon.
+  `Constraint::FollowScale::Own`. The grip of a weapon is the offset of the weapon, then the place of the grip in the weapon.
 - **A weapon held by one hand, the other one on it**: the weapon is attached to the hand that carries it, which has no order; the other hand has its grip on that same joint.
 - **A weapon held by both**: it is attached to the chest (or to a joint of its own), and both hands have their grip on that joint. The way to give a blow with both hands over a clip
   made for one: the weapon goes its own way in front of the chest, in step with the clip, and the hands follow it. Attached to the hand of such a clip, the weapon goes where the other hand

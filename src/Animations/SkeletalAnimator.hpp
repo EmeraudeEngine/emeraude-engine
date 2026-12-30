@@ -113,7 +113,7 @@ namespace EmEn::Animations
 		/** @brief The joint the grip is on, for what the character carries. Empty: the grip is in the world. */
 		std::string jointName;
 		/** @brief The place that is held, in the frame of the joint or in the world, in metres: +Z along the fingers, +Y to the thumb side. The same offset
-		 * as the one an object is attached to a joint with (Scenes::JointAttachment, JointScale::Own). */
+		 * as the one an object is attached to a joint with (Scenes::Node::attachToJoint(), Constraint::FollowScale::Own). */
 		Base::Math::CartesianFrame< float > place;
 		/** @brief How far in front of the bones of the palm that place is, in metres: the flesh, and the radius of a handle whose axis is held. */
 		float depth{0.0F};

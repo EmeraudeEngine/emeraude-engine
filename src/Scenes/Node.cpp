@@ -27,6 +27,7 @@
 #include "Node.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
 #include <iterator>
 #include <memory>
 #include <ranges>
@@ -50,11 +51,20 @@
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractModifier.hpp" // IWYU pragma: keep (used through the generic lambda given to Scene::forEachModifiers())
-#include "Scenes/JointAttachment.hpp"
+#include "Scenes/Constraint/Abstract.hpp"
+#include "Scenes/Constraint/Follow.hpp"
+#include "Scenes/Constraint/Set.hpp"
+#include "Scenes/Constraint/Target.hpp"
 #include "Scenes/Scene.hpp"
 #include "Tracer.hpp"
 #include "Variant.hpp"
 #include "VertexFactory/GridQuad.hpp"
+
+/* Forward declarations. */
+namespace EmEn::Scenes::Constraint
+{
+	enum class FollowScale : uint8_t;
+}
 
 namespace EmEn::Scenes
 {
@@ -64,6 +74,21 @@ namespace EmEn::Scenes
 	using namespace Base::VertexFactory;
 	using namespace Graphics;
 	using namespace Physics;
+
+	Node::Node (const Scene & scene) noexcept
+		: AbstractEntity{scene, Root, 0}
+	{
+		this->setMovingAbility(false);
+	}
+
+	Node::Node (std::string name, const std::shared_ptr< Node > & parent, uint32_t sceneTimeMS, const CartesianFrame< float > & coordinates) noexcept
+		: AbstractEntity{parent->parentScene(), std::move(name), sceneTimeMS},
+		m_parent{parent},
+		m_logicStateCoordinates{coordinates},
+		m_depth{parent->m_depth + 1}
+	{
+
+	}
 
 	Node::~Node () noexcept
 	{
@@ -888,7 +913,7 @@ namespace EmEn::Scenes
 	}
 
 	bool
-	Node::attachToJoint (const std::shared_ptr< AbstractEntity > & body, const std::string & jointName, const CartesianFrame< float > & offset, JointScale scaling) noexcept
+	Node::attachToJoint (const std::shared_ptr< AbstractEntity > & body, const std::string & jointName, const CartesianFrame< float > & offset, Constraint::FollowScale scaling) noexcept
 	{
 		if ( jointName.empty() )
 		{
@@ -897,73 +922,136 @@ namespace EmEn::Scenes
 			return false;
 		}
 
-		return this->follow(std::make_unique< JointAttachment >(body, jointName, offset, scaling, this->getWorldCoordinates().scalingFactor()));
+		return this->followJoint(Constraint::Target{body, jointName, offset}, scaling);
 	}
 
 	bool
-	Node::attachToJoint (const std::shared_ptr< AbstractEntity > & body, size_t jointIndex, const CartesianFrame< float > & offset, JointScale scaling) noexcept
+	Node::attachToJoint (const std::shared_ptr< AbstractEntity > & body, size_t jointIndex, const CartesianFrame< float > & offset, Constraint::FollowScale scaling) noexcept
 	{
-		return this->follow(std::make_unique< JointAttachment >(body, jointIndex, offset, scaling, this->getWorldCoordinates().scalingFactor()));
+		return this->followJoint(Constraint::Target{body, jointIndex, offset}, scaling);
 	}
 
 	bool
-	Node::follow (std::unique_ptr< JointAttachment > attachment) noexcept
+	Node::followJoint (const Constraint::Target & joint, Constraint::FollowScale scaling) noexcept
 	{
-		const auto body = attachment->body();
+		return this->constrain(std::make_unique< Constraint::Follow >(JointConstraint, std::vector< Constraint::Target >{joint}, Constraint::FollowSettings{.scaling = scaling}));
+	}
 
-		if ( this->isRoot() || body == nullptr || body->isRemovedFromScene() )
+	void
+	Node::detachFromJoint () noexcept
+	{
+		this->releaseConstraint(JointConstraint);
+	}
+
+	bool
+	Node::isAttachedToJoint () const noexcept
+	{
+		return this->constraint(JointConstraint) != nullptr;
+	}
+
+	Constraint::Abstract *
+	Node::constraint (const std::string & name) const noexcept
+	{
+		const auto * held = m_constraints != nullptr ? m_constraints->find(name) : nullptr;
+
+		return held != nullptr ? held->constraint.get() : nullptr;
+	}
+
+	std::string
+	Node::refusalOf (Constraint::Abstract & constraint) const noexcept
+	{
+		if ( this->isRoot() )
 		{
-			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow a joint : " << (this->isRoot() ? "it is the root of the scene !" : "there is no body, or it left the scene !");
-
-			return false;
+			return "it is the root of the scene";
 		}
 
-		if ( !attachment->isOffsetFinite() )
+		if ( auto fault = constraint.fault(); !fault.empty() )
 		{
-			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow a joint of '" << body->name() << "' : the offset is not finite !";
-
-			return false;
+			return fault;
 		}
 
-		if ( this->leads(body) )
+		if ( m_constraints != nullptr && m_constraints->list().full() && m_constraints->find(constraint.name()) == nullptr )
 		{
-			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow a joint of '" << body->name() << "', whose place depends on it !";
-
-			return false;
+			return "it has " + std::to_string(Constraint::Set::MaxConstraints) + " constraints already, the most a node can have";
 		}
 
-		if ( attachment->search() == JointAttachment::Search::NoJoint )
+		for ( auto & target : constraint.targets() )
 		{
-			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow the joint " << attachment->jointLabel() << " of '" << body->name() << "' : its skeleton has none !";
+			const auto entity = target.entity();
 
-			return false;
-		}
-
-		if ( m_jointAttachment != nullptr )
-		{
-			if ( const auto formerBody = m_jointAttachment->body(); formerBody != nullptr )
+			if ( entity == nullptr || &entity->parentScene() != &this->parentScene() )
 			{
-				formerBody->removeJointFollower(*this);
+				return target.label() + " is not in the same scene";
+			}
+
+			if ( const auto way = this->dependencyOf(entity); !way.empty() )
+			{
+				return "the place of '" + entity->name() + "' depends on its own (" + way + ')';
+			}
+
+			if ( target.search() == Constraint::Target::Search::NoJoint )
+			{
+				return "there is no " + target.label() + ", its skeleton has no such joint";
 			}
 		}
-		else
+
+		return {};
+	}
+
+	bool
+	Node::constrain (std::unique_ptr< Constraint::Abstract > constraint) noexcept
+	{
+		if ( constraint == nullptr )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' was given a null constraint !";
+
+			return false;
+		}
+
+		if ( const auto refusal = this->refusalOf(*constraint); !refusal.empty() )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' cannot have the constraint '" << constraint->name() << "' (" << constraint->kind() << ") : " << refusal << " !";
+
+			return false;
+		}
+
+		if ( m_constraints == nullptr )
+		{
+			m_constraints = std::make_unique< Constraint::Set >(m_logicStateCoordinates);
+
+			this->parentScene().requestConstraintSolving(this->weak_from_this());
+		}
+
+		const auto wasCarried = m_constraints->isCarrying();
+		const auto * former = m_constraints->find(constraint->name());
+		const auto wasBranchShared = former != nullptr && former->isBranchShared;
+
+		const auto isBranchShared = constraint->isCarrying() && std::ranges::any_of(constraint->targets(), [this] (const Constraint::Target & target) {
+			const auto entity = target.entity();
+			const auto * node = entity != nullptr ? entity->as< Node >() : nullptr;
+
+			return node != nullptr && !node->isRoot() && node->branch() == this->branch();
+		});
+
+		if ( !m_constraints->put({.constraint = std::move(constraint), .isBranchShared = isBranchShared}, m_logicStateCoordinates) )
+		{
+			return false;
+		}
+
+		if ( const auto isCarriedNow = m_constraints->isCarrying(); isCarriedNow && !wasCarried )
 		{
 			m_wasMovable = this->isMovable();
 
 			this->setMovingAbility(false);
 			this->suspendCollision();
 		}
-
-		const auto * bodyNode = body->as< Node >();
-
-		attachment->setBranchShared(bodyNode != nullptr && !bodyNode->isRoot() && bodyNode->branch() == this->branch());
-
-		m_jointAttachment = std::move(attachment);
-
-		body->addJointFollower(this->shared_from_this());
+		else if ( wasCarried && !isCarriedNow )
+		{
+			this->letGo(wasBranchShared);
+		}
 
 		/* At once, for whoever reads its place in this cycle. */
-		if ( const auto place = m_jointAttachment->place(*this); place.has_value() )
+		if ( const auto place = m_constraints->solve(*this, 0.0F); place.has_value() )
 		{
 			this->setLocalCoordinates(place.value());
 		}
@@ -971,44 +1059,81 @@ namespace EmEn::Scenes
 		return true;
 	}
 
-	void
-	Node::followJoint () noexcept
+	bool
+	Node::releaseConstraint (const std::string & name) noexcept
 	{
-		if ( m_jointAttachment == nullptr )
+		if ( m_constraints == nullptr )
 		{
-			return;
+			return false;
 		}
 
-		const auto place = m_jointAttachment->place(*this);
+		const auto wasCarried = m_constraints->isCarrying();
+		const auto held = m_constraints->take(name, m_logicStateCoordinates);
 
-		if ( !place.has_value() )
+		if ( !held.has_value() )
 		{
-			return;
+			return false;
 		}
 
-		this->setLocalCoordinates(place.value());
+		if ( wasCarried && !m_constraints->isCarrying() )
+		{
+			this->letGo(held->isBranchShared);
+		}
 
-		m_jointAttachment->recordPlace(this->getWorldCoordinates());
+		return true;
 	}
 
 	void
-	Node::detachFromJoint () noexcept
+	Node::releaseOrphanConstraints () noexcept
 	{
-		if ( m_jointAttachment == nullptr )
+		/* NOTE: One at a time: taking one out moves the others. */
+		for ( size_t count = m_constraints->list().size(); count > 0; --count )
+		{
+			const auto & list = m_constraints->list();
+
+			const auto * const orphan = std::ranges::find_if(list, [] (const Constraint::Set::Held & held) {
+				return std::ranges::all_of(std::as_const(*held.constraint).targets(), &Constraint::Target::isGone);
+			});
+
+			if ( orphan == list.end() )
+			{
+				return;
+			}
+
+			/* NOTE: A copy: the constraint goes with its name. */
+			const auto name = orphan->constraint->name();
+
+			this->releaseConstraint(name);
+		}
+	}
+
+	void
+	Node::solveConstraints (float seconds) noexcept
+	{
+		if ( m_constraints == nullptr || m_constraints->list().empty() )
 		{
 			return;
 		}
 
-		const auto attachment = std::move(m_jointAttachment);
-
-		if ( const auto body = attachment->body(); body != nullptr )
+		if ( const auto place = m_constraints->solve(*this, seconds); place.has_value() )
 		{
-			body->removeJointFollower(*this);
+			this->setLocalCoordinates(place.value());
 		}
 
-		if ( attachment->isBranchShared() )
+		if ( m_constraints->isCarrying() )
+		{
+			m_constraints->recordPlace(this->getWorldCoordinates());
+		}
+	}
+
+	void
+	Node::letGo (bool isBranchShared) noexcept
+	{
+		if ( isBranchShared )
 		{
 			this->moveUnderRoot();
+
+			m_constraints->settleAt(m_logicStateCoordinates);
 		}
 
 		this->setMovingAbility(m_wasMovable);
@@ -1018,58 +1143,83 @@ namespace EmEn::Scenes
 		const auto place = this->getWorldCoordinates();
 		const auto rotation = place.toQuaternion();
 		const auto centerOfMass = rotation.conjugated().rotatedVector(this->getWorldCenterOfMass() - place.position());
-		const auto motion = attachment->motion(centerOfMass);
 
-		if ( !motion.has_value() )
+		if ( const auto motion = m_constraints->motion(centerOfMass); motion.has_value() )
 		{
-			return;
+			/* What carried it has not moved yet in this cycle, everything else has: one step more, or the node would stop for one frame. */
+			this->setWorldCoordinates(afterMotion(place, motion.value(), centerOfMass, WorldPhysicsUpdateCycleDurationS< float >));
+
+			if ( m_wasMovable )
+			{
+				this->setLinearVelocity(motion->linear);
+				this->setAngularVelocity(motion->angular);
+			}
 		}
 
-		/* The joint has not moved yet in this cycle, everything else has: one step more, or the node would stop for one frame. */
-		this->setWorldCoordinates(afterMotion(place, motion.value(), centerOfMass, WorldPhysicsUpdateCycleDurationS< float >));
-
-		if ( m_wasMovable )
-		{
-			this->setLinearVelocity(motion->linear);
-			this->setAngularVelocity(motion->angular);
-		}
+		m_constraints->goOnFrom(m_logicStateCoordinates);
 	}
 
-	bool
-	Node::leads (const std::shared_ptr< const AbstractEntity > & entity) const noexcept
+	std::string
+	Node::dependencyOf (const std::shared_ptr< const AbstractEntity > & entity) const noexcept
 	{
-		std::vector< std::shared_ptr< const AbstractEntity > > pending{entity};
-		std::unordered_set< const AbstractEntity * > visited;
-
-		while ( !pending.empty() )
+		/** @brief An object the entity depends on, and the one that depends on it: its place in the list. */
+		struct Step
 		{
-			const auto current = std::move(pending.back());
-			pending.pop_back();
+			std::shared_ptr< const AbstractEntity > entity;
+			size_t from{0};
+		};
+
+		std::vector< Step > steps{{.entity = entity, .from = 0}};
+		std::unordered_set< const AbstractEntity * > visited{entity.get()};
+
+		const auto visit = [&steps, &visited] (std::shared_ptr< const AbstractEntity > next, size_t from) {
+			if ( next != nullptr && visited.insert(next.get()).second )
+			{
+				steps.push_back({.entity = std::move(next), .from = from});
+			}
+		};
+
+		/* NOTE: The list grows as it is read: the nearest objects first. It ends: each entity is visited once. */
+		for ( size_t index = 0; index < steps.size(); ++index )
+		{
+			const auto current = steps[index].entity;
 
 			if ( current.get() == this )
 			{
-				return true;
+				auto names = '\'' + current->name() + '\'';
+
+				for ( auto step = index; step != 0; step = steps[step].from )
+				{
+					names.insert(0, '\'' + steps[steps[step].from].entity->name() + "' -> ");
+				}
+
+				return names;
 			}
 
-			const auto * node = current != nullptr && visited.insert(current.get()).second ? current->as< Node >() : nullptr;
+			const auto * node = current->as< Node >();
 
-			if ( node == nullptr )
+			if ( node == nullptr || node->isRoot() )
 			{
 				continue;
 			}
 
-			if ( auto parentNode = node->parent(); parentNode != nullptr )
+			visit(node->parent(), index);
+
+			if ( node->m_constraints == nullptr )
 			{
-				pending.push_back(std::move(parentNode));
+				continue;
 			}
 
-			if ( node->m_jointAttachment != nullptr )
+			for ( const auto & held : node->m_constraints->list() )
 			{
-				pending.push_back(node->m_jointAttachment->body());
+				for ( const auto & target : std::as_const(*held.constraint).targets() )
+				{
+					visit(target.entity(), index);
+				}
 			}
 		}
 
-		return false;
+		return {};
 	}
 
 	const Node *
@@ -1172,9 +1322,9 @@ namespace EmEn::Scenes
 	Node::onProcessLogics (const Scene & scene) noexcept
 	{
 		/* What held it is gone: it falls from there. */
-		if ( m_jointAttachment != nullptr && m_jointAttachment->isBodyGone() ) [[unlikely]]
+		if ( m_constraints != nullptr ) [[unlikely]]
 		{
-			this->detachFromJoint();
+			this->releaseOrphanConstraints();
 		}
 
 		this->updateAnimations(scene.cycle());
@@ -1501,7 +1651,10 @@ namespace EmEn::Scenes
 	bool
 	Node::setLocalAngle (size_t axis, const Variant & value) noexcept
 	{
-		if ( !this->setLocalOrientation(this->animatedAngle(m_logicStateCoordinates.toQuaternion(), axis, value)) )
+		/* What the animation turns is the node without its constraints: they are applied to it at the end of the cycle. */
+		const auto orientation = m_constraints != nullptr ? m_constraints->ownRotation(m_logicStateCoordinates) : m_logicStateCoordinates.toQuaternion();
+
+		if ( !this->setLocalOrientation(this->animatedAngle(orientation, axis, value)) )
 		{
 			return false;
 		}

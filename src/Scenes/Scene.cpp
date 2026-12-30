@@ -62,9 +62,9 @@
 #include "Scenes/Component/Camera.hpp"
 #include "Scenes/Component/Microphone.hpp"
 #include "Scenes/Component/Visual.hpp"
+#include "Scenes/Constraint/Solver.hpp"
 #include "Scenes/DrawTable.hpp"
 #include "Scenes/GroundLevelInterface.hpp"
-#include "Scenes/JointAttachment.hpp"
 #include "Scenes/LightSet.hpp"
 #include "Scenes/Node.hpp"
 #include "Scenes/NodeController.hpp"
@@ -658,13 +658,17 @@ namespace EmEn::Scenes
 			if ( const auto entity = posedEntity.lock(); entity != nullptr )
 			{
 				entity->evaluatePoses();
-
-				m_jointFollowers.collect(*entity);
 			}
 		}
 
+		{
+			const Base::MutexLock lock{m_requestedConstrainedNodesAccess};
+
+			m_constraintSolver.take(m_requestedConstrainedNodes);
+		}
+
 		/* What a character holds goes after every pose: the character may itself follow another one. */
-		m_jointFollowers.place(m_cycle);
+		m_constraintSolver.solve(m_cycle);
 	}
 
 	bool

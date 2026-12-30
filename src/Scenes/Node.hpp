@@ -39,7 +39,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <utility>
 
 /* Local inclusions for inheritances. */
 #include "AbstractEntity.hpp"
@@ -48,8 +47,8 @@
 
 /* Local inclusions for usages. */
 #include "Any.hpp"
+#include "Constraint/FollowScale.hpp"
 #include "Hash/FNV1a.hpp"
-#include "JointAttachment.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
@@ -66,6 +65,13 @@ namespace EmEn::Base
 namespace EmEn::Scenes
 {
 	class Scene;
+
+	namespace Constraint
+	{
+		class Abstract;
+		class Set;
+		class Target;
+	}
 }
 
 namespace EmEn::Scenes
@@ -221,11 +227,7 @@ namespace EmEn::Scenes
 			 * @see isRoot()
 			 */
 			explicit
-			Node (const Scene & scene) noexcept
-				: AbstractEntity{scene, Root, 0}
-			{
-				this->setMovingAbility(false);
-			}
+			Node (const Scene & scene) noexcept;
 
 			/**
 			 * @brief Constructs a child node.
@@ -242,14 +244,7 @@ namespace EmEn::Scenes
 			 * @post The node is added to the parent's observer list.
 			 * @see createChild()
 			 */
-			Node (std::string name, const std::shared_ptr< Node > & parent, uint32_t sceneTimeMS, const Base::Math::CartesianFrame< float > & coordinates = {}) noexcept
-				: AbstractEntity{parent->parentScene(), std::move(name), sceneTimeMS},
-				m_parent{parent},
-				m_logicStateCoordinates{coordinates},
-				m_depth{parent->m_depth + 1}
-			{
-
-			}
+			Node (std::string name, const std::shared_ptr< Node > & parent, uint32_t sceneTimeMS, const Base::Math::CartesianFrame< float > & coordinates = {}) noexcept;
 
 			/**
 			 * @brief Copy constructor (deleted).
@@ -633,12 +628,12 @@ namespace EmEn::Scenes
 			 * @note Unreal Engine 5: AttachToComponent() to a socket. Unity: a child of the bone.
 			 * @param body The entity whose visual is skinned, a node or a static one.
 			 * @param jointName The name of the joint: Animations::SkeletalAnimator::jointNames().
-			 * @param offset The frame of this node in the one of the joint, the scale left out for JointScale::Own. Default the joint.
-			 * @param scaling Default JointScale::Own: the node keeps its size and the offset is in metres.
+			 * @param offset The frame of this node in the one of the joint, the scale left out for FollowScale::Own. Default the joint.
+			 * @param scaling Default FollowScale::Own: the node keeps its size and the offset is in metres.
 			 * @return bool False, with an error traced, and nothing changes: the root node, no body, no name, a skeleton without that
 			 * joint, an offset that is not finite, a body whose place depends on this node.
 			 */
-			bool attachToJoint (const std::shared_ptr< AbstractEntity > & body, const std::string & jointName, const Base::Math::CartesianFrame< float > & offset = {}, JointScale scaling = JointScale::Own) noexcept;
+			bool attachToJoint (const std::shared_ptr< AbstractEntity > & body, const std::string & jointName, const Base::Math::CartesianFrame< float > & offset = {}, Constraint::FollowScale scaling = Constraint::FollowScale::Own) noexcept;
 
 			/**
 			 * @brief Makes this node follow a joint given by its index in the skeleton: the names of a file may be missing, or used twice.
@@ -648,7 +643,7 @@ namespace EmEn::Scenes
 			 * @param scaling The size it takes.
 			 * @return bool As above.
 			 */
-			bool attachToJoint (const std::shared_ptr< AbstractEntity > & body, size_t jointIndex, const Base::Math::CartesianFrame< float > & offset, JointScale scaling) noexcept;
+			bool attachToJoint (const std::shared_ptr< AbstractEntity > & body, size_t jointIndex, const Base::Math::CartesianFrame< float > & offset, Constraint::FollowScale scaling) noexcept;
 
 			/**
 			 * @brief Lets this node go from the joint it follows: it stays where the joint would have taken it in this cycle, and it
@@ -665,33 +660,67 @@ namespace EmEn::Scenes
 			void detachFromJoint () noexcept;
 
 			/**
-			 * @brief Returns whether this node follows a joint.
+			 * @brief Returns whether this node follows a joint: attachToJoint().
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool
-			isAttachedToJoint () const noexcept
-			{
-				return m_jointAttachment != nullptr;
-			}
+			bool isAttachedToJoint () const noexcept;
 
 			/**
-			 * @brief Returns what holds this node to a joint.
-			 * @note LOGIC thread.
-			 * @return JointAttachment * Null when it follows none.
+			 * @brief Gives this node a constraint: something else of the scene gives it its place, its orientation, or a part of them.
+			 *
+			 * The constraints of a node apply in the order they were given, each one from the place the one before it gives, at every logic cycle, once
+			 * the poses are evaluated and in the right order between the nodes. The node keeps its own place, which the application and the animations go on
+			 * moving: it takes it back as the weight of its constraints goes to 0.
+			 *
+			 * What gives the position carries the node, as attachToJoint(), which is one of them: it is no body the physics moves any more, nor solid.
+			 *
+			 * @note LOGIC thread, or the thread that builds the scene.
+			 * @note One that has the name of another takes its place in the order, from where the node is.
+			 * @note It leaves by itself once everything it refers to is gone.
+			 * @note Unity: the constraint components, which no weight brings back without a rest pose, and whose loops are not refused.
+			 * @param constraint The constraint [std::move]: Constraint::Follow, Constraint::Aim, Constraint::CopyAngle.
+			 * @return bool False, with an error that tells why, and nothing changes: the root node, a target that depends on this node (the error names
+			 * the objects in between), a target of another scene, a joint that does not exist, a setting that means nothing, more than
+			 * Constraint::Set::MaxConstraints.
+			 */
+			bool constrain (std::unique_ptr< Constraint::Abstract > constraint) noexcept;
+
+			/**
+			 * @brief Takes a constraint away. The node stays where it is; nothing carrying it any more, it keeps its velocity, as detachFromJoint().
+			 * @note LOGIC thread. For the node to go back to its own place: send the weight of the constraint to 0 first.
+			 * @param name The name of the constraint.
+			 * @return bool False when there is none.
+			 */
+			bool releaseConstraint (const std::string & name) noexcept;
+
+			/**
+			 * @brief Returns a constraint of this node, to change its weight or its targets.
+			 * @note LOGIC thread. Never kept: the constraint may leave at the next cycle.
+			 * @param name The name of the constraint.
+			 * @return Constraint::Abstract * Null when there is none.
 			 */
 			[[nodiscard]]
-			JointAttachment *
-			jointAttachment () noexcept
+			Constraint::Abstract * constraint (const std::string & name) const noexcept;
+
+			/**
+			 * @brief Returns the constraints of this node.
+			 * @note LOGIC thread.
+			 * @return Constraint::Set * Null when it never had one. It may be empty.
+			 */
+			[[nodiscard]]
+			Constraint::Set *
+			constraints () const noexcept
 			{
-				return m_jointAttachment.get();
+				return m_constraints.get();
 			}
 
 			/**
-			 * @brief Puts this node where the joint it follows is now, at the end of a logic cycle: JointFollowers::place().
+			 * @brief Puts this node where its constraints want it, at the end of a logic cycle: Constraint::Solver.
 			 * @note LOGIC thread.
+			 * @param seconds The time elapsed since the last time.
 			 */
-			void followJoint () noexcept;
+			void solveConstraints (float seconds) noexcept;
 
 			/**
 			 * @brief Returns the level of this node under the root (the root is 0, its children 1, …).
@@ -1074,20 +1103,43 @@ namespace EmEn::Scenes
 			 */
 			void onContentModified () noexcept override;
 
-			/**
-			 * @brief Makes this node follow a joint: the two attachToJoint().
-			 * @param attachment What holds it.
-			 * @return bool
-			 */
-			bool follow (std::unique_ptr< JointAttachment > attachment) noexcept;
+			/** @brief The name of the constraint of attachToJoint(). */
+			static constexpr auto JointConstraint{"Joint"};
 
 			/**
-			 * @brief Returns whether the place of an entity depends on the one of this node, by the scene graph or by a joint.
-			 * @param entity The entity.
+			 * @brief Makes this node follow a joint: the two attachToJoint().
+			 * @param joint The joint.
+			 * @param scaling The size it takes.
 			 * @return bool
 			 */
+			bool followJoint (const Constraint::Target & joint, Constraint::FollowScale scaling) noexcept;
+
+			/**
+			 * @brief Returns why this node cannot have a constraint.
+			 * @param constraint The constraint. Its joints are looked for.
+			 * @return std::string Empty when it can.
+			 */
 			[[nodiscard]]
-			bool leads (const std::shared_ptr< const AbstractEntity > & entity) const noexcept;
+			std::string refusalOf (Constraint::Abstract & constraint) const noexcept;
+
+			/**
+			 * @brief Returns how the place of an entity depends on the one of this node, by the scene graph or by the constraints.
+			 * @param entity The entity.
+			 * @return std::string The names of the objects, from the entity to this node, the shortest way. Empty when it does not depend on it.
+			 */
+			[[nodiscard]]
+			std::string dependencyOf (const std::shared_ptr< const AbstractEntity > & entity) const noexcept;
+
+			/**
+			 * @brief Lets this node go from what carried it: it goes on from there, with its velocity.
+			 * @param isBranchShared Whether it would go on moving with what carried it: it then goes under the root.
+			 */
+			void letGo (bool isBranchShared) noexcept;
+
+			/**
+			 * @brief Takes away the constraints whose targets are all gone.
+			 */
+			void releaseOrphanConstraints () noexcept;
 
 			/**
 			 * @brief Returns the node right under the root this one hangs from, itself when it is that one.
@@ -1132,11 +1184,11 @@ namespace EmEn::Scenes
 			std::array< Base::Math::CartesianFrame< float >, RenderStateSlotCount > m_renderStateCoordinates{};
 			uint64_t m_lifetimeCycles{0}; /**< Logic cycles since creation: the clock of m_lifetime. */
 			uint64_t m_lifetime{0}; /**< Microseconds since creation, DERIVED from m_lifetimeCycles. */
-			/** @brief What holds this node to a joint, null when it follows none (logic thread only). */
-			std::unique_ptr< JointAttachment > m_jointAttachment;
+			/** @brief What gives this node its place, null when it never had a constraint (logic thread only). */
+			std::unique_ptr< Constraint::Set > m_constraints;
 			/** @brief The level under the root (the root is 0). Only moveUnderRoot() changes it: it can only get lower. */
 			uint32_t m_depth{0};
-			/** @brief isMovable() before the node followed a joint. */
+			/** @brief isMovable() before something carried the node. */
 			bool m_wasMovable{false};
 	};
 }
