@@ -318,6 +318,12 @@ namespace EmEn::Scenes::Component
 
 			std::weak_ptr< Graphics::Renderable::Abstract > m_renderableInterface;
 			/**
+			 * @brief Advances the animation, its feet placed on the ground of the scene.
+			 * @pre The animator knows the joints of its skeleton.
+			 */
+			void updateOnTheGround () noexcept;
+
+			/**
 			 * @brief Refreshes the animated bounding box from the animator's joints box and
 			 * notifies the entity (ComponentBoundariesModified) so its collision model and its
 			 * render box — hence the frustum culling — follow the pose.

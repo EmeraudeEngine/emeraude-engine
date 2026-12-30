@@ -28,18 +28,26 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
 /* Local inclusions. */
 #include "Animation/AnimationClip.hpp"
 #include "Animation/Skin.hpp"
 #include "Animations/AnimationClipResource.hpp"
+#include "Animations/GroundFinderInterface.hpp"
 #include "BlobTrait.hpp"
 #include "Constants.hpp"
 #include "Graphics/Renderable/SkeletalDataTrait.hpp"
-#include "Physics/Physics.hpp"
+#include "Math/CartesianFrame.hpp"
+#include "Physics/CharacterController.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Scenes/AbstractEntity.hpp"
+#include "Scenes/Component/CharacterController.hpp"
+#include "Scenes/Node.hpp"
 #include "Scenes/Scene.hpp"
 #include "Tracer.hpp"
 
@@ -50,6 +58,41 @@ namespace EmEn::Scenes::Component
 	using namespace Animations;
 	using namespace Physics;
 	using namespace Graphics;
+
+	namespace
+	{
+		/**
+		 * @brief The ground of a scene, as the physics knows it, for the feet of a character.
+		 */
+		class SceneGround final : public GroundFinderInterface
+		{
+			public:
+
+				/**
+				 * @brief Constructs the finder.
+				 * @param scene A reference to the scene. It outlives the finder.
+				 * @param character The entity that stands on the ground: it is no ground for itself.
+				 */
+				SceneGround (const Scene & scene, const AbstractEntity * character) noexcept
+					: m_scene{&scene},
+					m_character{character}
+				{
+
+				}
+
+				void
+				findGround (std::span< const Vector< 3, float > > places, float reach, std::span< std::optional< GroundPoint > > grounds) const noexcept override
+				{
+					m_scene->groundUnder(places, reach, m_character, grounds);
+				}
+
+			private:
+
+				/* NOTE: Both non-owning: they live for the call that evaluates the pose. */
+				const Scene * m_scene;
+				const AbstractEntity * m_character;
+		};
+	}
 
 	void
 	Visual::onResourceLoaded () noexcept
@@ -95,6 +138,8 @@ namespace EmEn::Scenes::Component
 					{
 						m_skeletalAnimator->addClip(clip);
 					}
+
+					m_skeletalAnimator->setSkeletonRig(skeletalData->skeletonRig());
 
 					for ( const auto & blend : skeletalData->gaitBlends() )
 					{
@@ -143,13 +188,52 @@ namespace EmEn::Scenes::Component
 			return;
 		}
 
-		m_skeletalAnimator->update(WorldPhysicsUpdateCycleDurationS< float >);
+		if ( m_skeletalAnimator->hasSkeletonRig() )
+		{
+			this->updateOnTheGround();
+		}
+		else
+		{
+			m_skeletalAnimator->update(WorldPhysicsUpdateCycleDurationS< float >);
+		}
 
 		if ( m_skeletalAnimator->hasPose() )
 		{
 			/* The culling volume follows the pose (joints box + flesh margin). */
 			this->updateAnimatedBoundingBox();
 		}
+	}
+
+	void
+	Visual::updateOnTheGround () noexcept
+	{
+		/* The body that stands is the entity itself, or the one it hangs from: a mesh on a node of its own under the character. */
+		const auto & entity = this->parentEntity();
+		const AbstractEntity * character = &entity;
+		std::shared_ptr< const Node > above;
+
+		if ( const auto * node = entity.as< Node >(); node != nullptr && !entity.hasCharacterController() )
+		{
+			for ( above = node->parent(); above != nullptr; above = above->parent() )
+			{
+				if ( above->hasCharacterController() )
+				{
+					character = above.get();
+
+					break;
+				}
+			}
+		}
+
+		const auto controller = character->characterController();
+		const SceneGround ground{entity.parentScene(), character};
+
+		/* NOTE: The local transformation of a visual is set for every slot at once (setTransformationMatrix()): any slot. */
+		auto place = entity.getWorldCoordinates().getModelMatrix();
+
+		m_renderableInstance->applyLocalTransformation(place, 0);
+
+		m_skeletalAnimator->update(WorldPhysicsUpdateCycleDurationS< float >, {.place = place, .isStanding = controller == nullptr || controller->controller().isGrounded()}, ground);
 	}
 
 	bool

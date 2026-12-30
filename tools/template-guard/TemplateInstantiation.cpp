@@ -46,12 +46,14 @@
 #include "Animations/ConstantValue.hpp"
 #include "Animations/FlameFlicker.hpp"
 #include "Animations/GaitBlendMaker.hpp"
+#include "Animations/GroundFinderInterface.hpp"
 #include "Animations/KeyFrame.hpp"
 #include "Animations/LampFlicker.hpp"
 #include "Animations/PlaybackWrap.hpp"
 #include "Animations/RandomValue.hpp"
 #include "Animations/Sequence.hpp"
 #include "Animations/SkeletalAnimator.hpp"
+#include "Animations/SkeletonDescriptionResource.hpp"
 #include "Animations/SkeletonResource.hpp"
 #include "Arguments.hpp"
 #include "Audio/AbstractObject.hpp"
@@ -766,6 +768,7 @@ template class EmEn::Resources::Container< EmEn::Graphics::EmissionRampResource 
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::PulledVertexResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::RawIndexedVertexResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::RawVertexResource >;
+template class EmEn::Resources::Container< EmEn::Animations::SkeletonDescriptionResource >;
 template class EmEn::Resources::Container< EmEn::Animations::SkeletonResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::SkyBoxResource >;
 template class EmEn::Resources::Container< EmEn::Audio::SoundResource >;

@@ -53,6 +53,7 @@
 
 /* Local inclusions. */
 #include "Algorithms/KeyOrder.hpp"
+#include "Animation/GroundPoint.hpp"
 #include "BlobTrait.hpp"
 #include "Component/CharacterController.hpp"
 #include "Component/Vehicle.hpp"
@@ -1300,22 +1301,25 @@ namespace EmEn::Scenes
 		}
 
 		/**
-		 * @brief Gathers what does not move and may be met in a box: the collidable entities with a collision model.
+		 * @brief Gathers what may be met in a box: the collidable entities with a collision model, visiting the sectors of the box alone.
+		 * @tparam filter_t The type of the filter. bool (const AbstractEntity &) noexcept.
 		 * @pre The physics octree's lock is held.
 		 * @param octree A reference to the physics octree.
 		 * @param region A reference to the box.
+		 * @param isWanted Whether an entity counts.
 		 * @return std::vector< RayCandidate >
 		 */
+		template< typename filter_t >
 		[[nodiscard]]
 		std::vector< RayCandidate >
-		restingCandidates (const OctreeSector< AbstractEntity, true > & octree, const Space3D::AACuboid< float > & region) noexcept
+		candidatesWithin (const OctreeSector< AbstractEntity, true > & octree, const Space3D::AACuboid< float > & region, const filter_t & isWanted) noexcept
 		{
 			std::vector< RayCandidate > candidates;
 
-			octree.forTouchedSector(region, [&candidates, &region] (const OctreeSector< AbstractEntity, true > & sector) {
+			octree.forTouchedSector(region, [&candidates, &region, &isWanted] (const OctreeSector< AbstractEntity, true > & sector) {
 				for ( const auto & entity : sector.elements() )
 				{
-					if ( entity->hasMovableAbility() || !entity->hasCollisionModel() || !entity->isCollidable() )
+					if ( !isWanted(*entity) || !entity->hasCollisionModel() || !entity->isCollidable() )
 					{
 						continue;
 					}
@@ -1331,6 +1335,20 @@ namespace EmEn::Scenes
 			});
 
 			return candidates;
+		}
+
+		/**
+		 * @brief Gathers what does not move and may be met in a box.
+		 * @pre The physics octree's lock is held.
+		 * @param octree A reference to the physics octree.
+		 * @param region A reference to the box.
+		 * @return std::vector< RayCandidate >
+		 */
+		[[nodiscard]]
+		std::vector< RayCandidate >
+		restingCandidates (const OctreeSector< AbstractEntity, true > & octree, const Space3D::AACuboid< float > & region) noexcept
+		{
+			return candidatesWithin(octree, region, [] (const AbstractEntity & entity) noexcept { return !entity.hasMovableAbility(); });
 		}
 
 		/** @brief The search of Scene::surfaceNear(). */
@@ -3320,6 +3338,81 @@ namespace EmEn::Scenes
 		const auto candidates = m_physicsOctree != nullptr ? rayCandidates(*m_physicsOctree, rayBox(origin, origin + (unit * reach)), ignored) : std::vector< RayCandidate >{};
 
 		return firstMet(m_groundLevel.get(), candidates, origin, unit, reach);
+	}
+
+	void
+	Scene::groundUnder (std::span< const Vector< 3, float > > places, float reach, const AbstractEntity * ignored, std::span< std::optional< Base::Animation::GroundPoint< float > > > grounds) const noexcept
+	{
+		std::ranges::fill(grounds, std::nullopt);
+
+		/* A trust boundary, as castRay(). */
+		if ( !(reach > 0.0F) || !std::isfinite(reach) )
+		{
+			return;
+		}
+
+		const auto isFinite = [] (const Vector< 3, float > & place) noexcept {
+			return std::isfinite(place[X]) && std::isfinite(place[Y]) && std::isfinite(place[Z]);
+		};
+
+		const auto cutReach = std::min(reach, MaxRayDistance * 0.5F);
+		const Vector< 3, float > above{0.0F, cutReach, 0.0F};
+		const auto count = std::min(places.size(), grounds.size());
+
+		/* The box of every ray. */
+		std::optional< Space3D::AACuboid< float > > region;
+
+		for ( const auto & place : places.first(count) )
+		{
+			if ( !isFinite(place) )
+			{
+				continue;
+			}
+
+			const auto box = rayBox(place + above, place - above);
+
+			if ( region.has_value() )
+			{
+				region->merge(box);
+			}
+			else
+			{
+				region = box;
+			}
+		}
+
+		if ( !region.has_value() )
+		{
+			return;
+		}
+
+		if ( m_physicsStepThread.load(std::memory_order_relaxed) == std::this_thread::get_id() )
+		{
+			TraceError{ClassId} << "groundUnder() called from inside the physics step: refused (call it from the step's events, emitted after it) !";
+
+			return;
+		}
+
+		const Base::MutexLock lock{m_physicsOctreeAccess};
+
+		const auto isGround = [ignored] (const AbstractEntity & entity) noexcept {
+			return &entity != ignored && !entity.hasCharacterController();
+		};
+
+		const auto candidates = m_physicsOctree != nullptr ? candidatesWithin(*m_physicsOctree, *region, isGround) : std::vector< RayCandidate >{};
+
+		for ( size_t index = 0; index < count; ++index )
+		{
+			if ( !isFinite(places[index]) )
+			{
+				continue;
+			}
+
+			if ( const auto hit = firstMet(m_groundLevel.get(), candidates, places[index] + above, {0.0F, -1.0F, 0.0F}, 2.0F * cutReach); hit.has_value() )
+			{
+				grounds[index] = Base::Animation::GroundPoint< float >{.position = hit->point, .normal = hit->normal};
+			}
+		}
 	}
 
 	std::optional< Scene::Surface >

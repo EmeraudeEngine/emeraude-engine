@@ -1,16 +1,23 @@
 ---
 id: inverse-kinematics
 title: Inverse kinematics — feet on the ground, hands on the weapon, the head toward a target
-status: parked
+status: in-progress
 priority: unranked
 scope: src/Animations (SkeletalAnimator and a new stage after the clip)
 opened: 2026-12-27
 tags: [animation, humanoid, gameplay]
+blocked-by: [skeleton-description-file]
 ---
 
 # Inverse kinematics — feet on the ground, hands on the weapon, the head toward a target
 
-**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
+**Taken up on the owner's word, 2026-12-30** (parked on 2026-12-27). Their decisions:
+
+- The three uses, one after the other, each accepted on the screen before the next: the FEET, then the gaze, then the hands on the weapon.
+- A foot takes the height and the slope of the ground, the pelvis is lowered, and a planted foot is HELD in place until it lifts; stretched
+  too far it is let go smoothly. The level of Unreal Engine 5's Foot Placement; Unity's humanoid IK does not hold the foot.
+- The limbs and their limits come from a file per skeleton: item `skeleton-description-file`.
+- Every correction has a weight. When a foot is down is read from the clip, as the gaits do.
 
 ## Why
 
@@ -29,25 +36,18 @@ a foot looks for the ground; a joint can be read (`SkeletalAnimator::findJoint()
 base `Animation/LimbReach.hpp` (`reachWithLimb()`, base doc 46), used inside the gait blend to put the feet back in place. Nothing
 else of the item was.
 
-1. **A stage after the clip**: the sampled (or blended) pose may be corrected before the skinning matrices are computed.
-2. **Aim** (look-at): one joint, or a chain sharing the angle (spine, neck, head), with a maximum angle.
-3. **Two bones, as a stage** (thigh-shin-foot, arm-forearm-hand): `reachWithLimb()` behind a target set by the game, with a weight.
-4. **Feet on the ground**, built on it: a ray under each foot (`Scene::castRay()`), the pelvis lowered to the lower foot, the
-   foot turned to the ground's normal, everything smoothed over time.
-5. **Later, only if a need appears**: chains of any length (FABRIK: A. Aristidou, J. Lasenby, Graphical Models 73, 2011).
+**Done, 2026-12-30: the FEET** (animations doc 11, base doc 48), accepted by the owner on the screen (slope, stair, tilted tiles).
+
+1. The owner's choice: a distance beyond which the feet are left to the clip, or none. Measured on 2026-12-30 (animations doc 11 § Cost):
+   0.6 ms per cycle for 64 characters; sharing the ground between the meshes of one character would save 20 µs per paladin.
+2. **The gaze** (look-at): one joint, or a chain sharing the angle (spine, neck, head), with a maximum angle from the skeleton file.
+3. **The hands**: the second hand on the weapon, `reachWithLimb()` behind a target set by the game, with a weight.
+4. **Later, only if a need appears**: chains of any length (FABRIK: A. Aristidou, J. Lasenby, Graphical Models 73, 2011).
 
 Every correction has a WEIGHT, so it can appear and vanish without a jump.
 
-To decide with the owner: the order of the uses (recommendation: the feet first, visible on every walking character), and how
-the chains are named per skeleton.
-
 ## ⚠️ Traps
 
-- `castRay()` runs on the logic thread, OUTSIDE the physics step, and takes the physics octree's lock: two rays per character
-  per cycle is a cost to measure on a crowd, and to skip far from the camera.
-- The ray must ignore the character itself (`ignored`).
-- A foot is corrected only while it is planted: applied through the whole stride, the correction flattens the step. The clip
-  needs a contact information (a curve, or the foot's height in the clip).
 - A target out of reach: the limb stops just short of fully stretched, or the knee snaps.
 - The joints' names differ between skeletons (`LeftLeg` is the thigh in one and the shin in another): the chain is declared,
   never guessed from a name.
@@ -56,5 +56,5 @@ the chains are named per skeleton.
 
 ## References
 
-- `src/Animations/SkeletalAnimator.hpp`: the correction acts between `sampleClip()` and `computeSkinningMatrices()`.
+- `SkeletalAnimator::placeFeet()`: where a correction acts, between the clips and the skinning matrices.
 - The mixed pose IK corrects: `docs/subsystems/animations/08-skeletal-cross-fade.md`, `09-skeletal-overlays.md`, `10-gait-blend.md`. Items `ragdoll` (the same entry for an outside pose), `root-motion-mode`.

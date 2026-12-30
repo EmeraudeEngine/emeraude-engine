@@ -79,10 +79,26 @@ ground), its point nearest to the one asked, its unit normal toward it — or no
 ⚠️ It leans on the normal of a box, and that normal was wrong for every ray (a tower's wall answered "down"): corrected in emeraude-base the
 same day (its `18-math-space3d-casts.md`). Whatever places an impact with `RayHit::normal` gains from it.
 
+### The ground under several places — `Scene::groundUnder()` (owner decision, 2026-12-30)
+
+`Scene::groundUnder(places, reach, ignored, grounds)` gives, for each place, the ground first met from above, within `reach` above and under it, as a
+`Base::Animation::GroundPoint` (its position, its normal), or nothing. Written for the feet of the characters (animations doc 11): twenty-four
+places a cycle for one of them.
+
+- **What is ground**: the ground of the scene and every solid object, still or moving (a step, a crate, a lift). **A character is none, and hides
+  none**: the ray goes through it. `ignored` is the one that stands.
+- **The candidates are gathered ONCE** for all the places, in the sectors of the octree their box touches (`forTouchedSector()`): the places
+  are meant to be near each other. `castRay()` visits every sector for each ray (item `ray-cast-walks-every-sector-of-the-physics-octree`).
+  Six places at a time: 1.3 µs per place in `city`, against 8.3 to 8.5 with `castRay()`
+  (run [`2026-12-30-rtx-3070-ti-feet-on-the-ground-cost`](../../rundb/2026-12-30-rtx-3070-ti-feet-on-the-ground-cost.md)).
+- The rules of `castRay()` for the rest: the same shapes, the same thread, the same refusal inside the physics step, nothing for a place or a
+  reach that is not finite.
+- The equivalent of a batch of line traces in Unreal Engine 5, of `RaycastCommand` in Unity, on the calling thread.
+
 ### Not done
 
 - No filter but `ignored` (no layer, no "bodies only").
 - A plain segment–triangle test is not watertight in floating point along a shared edge: of the rays aimed exactly at it, 6 % are lost 10 m from the
   origin, 0.1 % at 1000 m (measured on the base's function, 2026-12-26). The base's `castRay()` against a triangle loses none: not used here yet.
-- One ray a call: nothing is batched, the candidates are gathered at each call (a weapon's shot, not a per-pixel
+- `castRay()` is one ray a call: nothing is batched, the candidates are gathered at each call (a weapon's shot, not a per-pixel
   query).

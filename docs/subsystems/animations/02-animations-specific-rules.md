@@ -22,6 +22,7 @@ The animation system is split into three layers:
 | `ClipCrossFader` | `Base/Animation/ClipCrossFader.hpp` | The clips being played and mixed, their clocks and weights ([`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)) |
 | `JointMask`, `LayeredClipPlayer` | `Base/Animation/LayeredClipPlayer.hpp` | The clips of the whole body and those over a part of it ([`09-skeletal-overlays.md`](09-skeletal-overlays.md)) |
 | `GaitBlend`, `analyzeGait()` | `Base/Animation/GaitBlend.hpp`, `GaitAnalysis.hpp` | The rest, the walks and the runs mixed by the velocity ([`10-gait-blend.md`](10-gait-blend.md)) |
+| `SkeletonRig`, `FootPlacer` | `Base/Animation/SkeletonRig.hpp`, `FootPlacer.hpp` | What the joints are, the feet on the real ground ([`11-feet-on-the-ground.md`](11-feet-on-the-ground.md)) |
 
 **Resource layer (`src/Animations/`)** — Managed engine resources:
 | Type | File | Purpose |

@@ -40,6 +40,7 @@
 
 /* Local inclusions for usages. */
 #include "Animation/GaitBlend.hpp"
+#include "Animation/SkeletonRig.hpp"
 #include "Animation/Skin.hpp"
 
 namespace EmEn::Animations
@@ -203,6 +204,30 @@ namespace EmEn::Graphics::Renderable
 			}
 
 			/**
+			 * @brief Returns what the joints of the skeleton are: the pelvis, the legs.
+			 * @return const std::shared_ptr< const Base::Animation::SkeletonRig< float > > & Null when nothing described them: its poses are
+			 * those of its clips.
+			 */
+			[[nodiscard]]
+			const std::shared_ptr< const Base::Animation::SkeletonRig< float > > &
+			skeletonRig () const noexcept
+			{
+				return m_skeletonRig;
+			}
+
+			/**
+			 * @brief Says what the joints of the skeleton are, for every character of this renderable: its feet are then placed on the
+			 * ground of the world.
+			 * @note An animator reads it once, when its visual creates it.
+			 * @param rig The rig, made from this skeleton (Animations::SkeletonDescriptionResource::rigFor()). Null for none.
+			 */
+			void
+			setSkeletonRig (std::shared_ptr< const Base::Animation::SkeletonRig< float > > rig) noexcept
+			{
+				m_skeletonRig = std::move(rig);
+			}
+
+			/**
 			 * @brief Returns whether the first clip must start playing by itself.
 			 * @note ⚠️ Default TRUE, which is the historical behaviour: Component::Visual plays
 			 * clip 0 when it lazily creates its animator. A consumer that wants the BIND POSE
@@ -273,6 +298,7 @@ namespace EmEn::Graphics::Renderable
 			Base::Animation::Skin< float > m_skin;
 			std::vector< std::shared_ptr< Animations::AnimationClipResource > > m_animationClips;
 			std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > m_gaitBlends;
+			std::shared_ptr< const Base::Animation::SkeletonRig< float > > m_skeletonRig;
 			std::string m_autoPlayClipName;
 			bool m_autoPlayFirstClip{true};
 	};

@@ -1,7 +1,7 @@
 ---
 id: physics-joints
 title: Physics joints — ball, hinge, fixed, distance and slider constraints between two bodies
-status: parked
+status: open
 priority: unranked
 scope: src/Physics (SoftStepSolver), src/Scenes (Scene.physics.cpp, a component)
 opened: 2026-12-27
@@ -10,7 +10,7 @@ tags: [physics, gameplay]
 
 # Physics joints — ball, hinge, fixed, distance and slider constraints between two bodies
 
-**Parked by the owner, 2026-12-27**: an idea, not a defect and not urgent; set aside so that the board shows the work in progress. Taken up on their word.
+**Wanted by the owner, 2026-12-30**, after `inverse-kinematics` and `animation-constraints` (parked on 2026-12-27).
 
 ## Why
 

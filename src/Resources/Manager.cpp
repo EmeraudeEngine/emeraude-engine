@@ -50,6 +50,7 @@
 
 /* Local inclusions. */
 #include "Animations/AnimationClipResource.hpp"
+#include "Animations/SkeletonDescriptionResource.hpp"
 #include "Animations/SkeletonResource.hpp"
 #include "Arguments.hpp"
 #include "Audio/MusicResource.hpp"
@@ -863,6 +864,7 @@ namespace EmEn::Resources
 
 			registered = this->registerContainer< Animations::SkeletonResource >(std::make_unique< Skeletons >("Skeleton manager", m_primaryServices, *this, this->getLocalStore("Animations")));
 			registered = this->registerContainer< Animations::AnimationClipResource >(std::make_unique< AnimationClips >("Animation clip manager", m_primaryServices, *this, this->getLocalStore("Animations"))) && registered;
+			registered = this->registerContainer< Animations::SkeletonDescriptionResource >(std::make_unique< SkeletonDescriptions >("Skeleton description manager", m_primaryServices, *this, this->getLocalStore("Skeletons"))) && registered;
 			registered = this->registerContainer< Audio::SoundResource >(std::make_unique< Sounds >("Sound manager", m_primaryServices, *this, this->getLocalStore("Sounds"))) && registered;
 			registered = this->registerContainer< Audio::MusicResource >(std::make_unique< Musics >("Music manager", m_primaryServices, *this, this->getLocalStore("Musics"))) && registered;
 			registered = this->registerContainer< Audio::PlaylistResource >(std::make_unique< Playlists >("Playlist manager", m_primaryServices, *this, this->getLocalStore("MusicPlaylists"))) && registered;

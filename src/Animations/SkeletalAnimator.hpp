@@ -34,15 +34,18 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 /* Local inclusions for usages. */
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/FootPlacer.hpp"
 #include "Animation/GaitBlend.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
+#include "Animation/SkeletonRig.hpp"
 #include "Animation/Skin.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Space3D/AACuboid.hpp"
@@ -54,6 +57,8 @@ namespace EmEn::Animations
 {
 	class SkeletonResource;
 	class AnimationClipResource;
+	class GroundFinderInterface;
+	struct GroundedBody;
 }
 
 namespace EmEn::Animations
@@ -110,7 +115,10 @@ namespace EmEn::Animations
 	 * Where a clip can play, a GAIT BLEND can: the clips of the character at rest, walking and running, mixed by its velocity
 	 * (Base::Animation::GaitBlend, made by makeGaitBlend()).
 	 *
-	 * Pipeline: Sample keyframes → Local poses (mixed during a fade, then covered by the overlays) → Forward kinematics →
+	 * The pose of the clips is then corrected for the world, when the joints of the skeleton are known (setSkeletonRig()): its feet stand
+	 * on the real ground (Base::Animation::FootPlacer).
+	 *
+	 * Pipeline: Sample keyframes → Local poses (mixed during a fade, then covered by the overlays) → Corrections → Forward kinematics →
 	 * Skinning matrices.
 	 */
 	class EMEN_API SkeletalAnimator final
@@ -161,6 +169,14 @@ namespace EmEn::Animations
 			 * @param blend The blend. A null one is ignored.
 			 */
 			void addGaitBlend (const std::shared_ptr< const Base::Animation::GaitBlend< float > > & blend) noexcept;
+
+			/**
+			 * @brief Says what the joints of the skeleton are, shared by every character of a kind: its feet can then be placed on the
+			 * ground (update()).
+			 * @param rig The rig, made from the skeleton given to setSkeleton(), before this call. One of another size is refused with an
+			 * error. Null for none.
+			 */
+			void setSkeletonRig (std::shared_ptr< const Base::Animation::SkeletonRig< float > > rig) noexcept;
 
 			/* ---- Direct mode (gameplay-driven) ---- */
 
@@ -386,6 +402,57 @@ namespace EmEn::Animations
 			void update (float deltaTimeSeconds) noexcept;
 
 			/**
+			 * @brief Advances the internal clock, evaluates the pose, and places its feet on the ground of the world.
+			 * @note The same as update() without a rig, or for a body whose scale is not the same along its three axes.
+			 * @param deltaTimeSeconds Time elapsed since last frame, in seconds.
+			 * @param body Where the character is, and whether it stands.
+			 * @param ground What finds the ground under it.
+			 */
+			void update (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept;
+
+			/**
+			 * @brief Says how much of the ground the feet take.
+			 * @note It takes a moment to appear and to vanish (FootPlacementSettings::fade). For a character that no longer stands on its
+			 * feet: a corpse, a swimmer.
+			 * @param amount 0 for the feet of the clips, 1 (the default) for feet on the ground.
+			 * @return bool False, with an error traced, when it is not within 0 and 1.
+			 */
+			bool setFootPlacement (float amount) noexcept;
+
+			/**
+			 * @brief Returns whether the joints of the skeleton are known: its feet can be placed on the ground.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			hasSkeletonRig () const noexcept
+			{
+				return m_rig != nullptr;
+			}
+
+			/**
+			 * @brief Returns how many legs the skeleton has.
+			 * @return size_t 0 when its joints are not known.
+			 */
+			[[nodiscard]]
+			size_t
+			legCount () const noexcept
+			{
+				return m_rig != nullptr ? m_rig->legs().size() : 0;
+			}
+
+			/**
+			 * @brief Returns what places the feet: how much of it is applied, which feet are held, how far the body was moved.
+			 * @return const Base::Animation::FootPlacer< float > &
+			 */
+			[[nodiscard]]
+			const Base::Animation::FootPlacer< float > &
+			footPlacer () const noexcept
+			{
+				return m_footPlacer;
+			}
+
+			/**
 			 * @brief Evaluates the pose of the active clip at an absolute time.
 			 * @note This is for timeline mode — an external clock drives the time.
 			 * The internal clock is NOT modified; a fade and the overlays are ignored: the active clip alone gives the pose. A gait
@@ -458,6 +525,23 @@ namespace EmEn::Animations
 			bool isSkinCompatible () const noexcept;
 
 			/**
+			 * @brief Advances the internal clock and evaluates the local poses.
+			 * @param deltaTimeSeconds Time elapsed since last frame, in seconds.
+			 * @return bool False when nothing plays: the pose stays what it is.
+			 */
+			[[nodiscard]]
+			bool advancePose (float deltaTimeSeconds) noexcept;
+
+			/**
+			 * @brief Places the feet of the local poses on the ground of the world.
+			 * @pre There is a rig.
+			 * @param deltaTimeSeconds Time elapsed since last frame, in seconds.
+			 * @param body Where the character is, and whether it stands.
+			 * @param ground What finds the ground under it.
+			 */
+			void placeFeet (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept;
+
+			/**
 			 * @brief Computes the skinning matrices from the local poses.
 			 */
 			void computePose () noexcept;
@@ -488,10 +572,13 @@ namespace EmEn::Animations
 			Base::Animation::Skin< float > m_skin;
 			std::unordered_map< std::string, std::shared_ptr< AnimationClipResource > > m_clips;
 			std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > m_gaitBlends;
+			std::shared_ptr< const Base::Animation::SkeletonRig< float > > m_rig;
 
 			/* ---- Per-instance playback state ---- */
 			/* NOTE: Each clip it plays keeps its resource alive (see play()). */
 			Base::Animation::LayeredClipPlayer< float > m_player;
+			Base::Animation::FootPlacer< float > m_footPlacer;
+			float m_footPlacement{1.0F};
 			bool m_paused{false};
 
 			/* ---- Evaluated pose buffers ---- */

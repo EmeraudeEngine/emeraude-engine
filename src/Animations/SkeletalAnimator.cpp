@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -42,15 +43,19 @@
 /* Local inclusions. */
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/FootPlacer.hpp"
 #include "Animation/GaitBlend.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/Skeleton.hpp"
+#include "Animation/SkeletonRig.hpp"
 #include "AnimationClipResource.hpp"
 #include "Animations/PlaybackWrap.hpp"
 #include "BlobTrait.hpp"
+#include "GroundFinderInterface.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/TransformUtils.hpp"
 #include "SkeletonResource.hpp"
 #include "Tracer.hpp"
@@ -90,6 +95,10 @@ namespace EmEn::Animations
 		{
 			m_worldMatrices.clear();
 		}
+
+		/* So were those of the rig. */
+		m_rig.reset();
+		m_footPlacer.reset();
 
 		/* The joints of the overlays were those of the former skeleton. */
 		LayeredClipPlayer< float > player;
@@ -175,6 +184,24 @@ namespace EmEn::Animations
 		{
 			m_gaitBlends.push_back(blend);
 		}
+	}
+
+	void
+	SkeletalAnimator::setSkeletonRig (std::shared_ptr< const SkeletonRig< float > > rig) noexcept
+	{
+		m_footPlacer.reset();
+
+		/* NOTE: The joints of a rig are indices: one of another skeleton would read out of the pose. */
+		if ( rig != nullptr && (m_skeleton == nullptr || rig->jointCount() != m_skeleton->skeleton().jointCount()) )
+		{
+			TraceError{ClassId} << "The rig was made for a skeleton of " << rig->jointCount() << " joint(s), not for this one, refused !";
+
+			m_rig.reset();
+
+			return;
+		}
+
+		m_rig = std::move(rig);
 	}
 
 	std::string
@@ -405,15 +432,93 @@ namespace EmEn::Animations
 	void
 	SkeletalAnimator::update (float deltaTimeSeconds) noexcept
 	{
-		if ( m_paused || m_skeleton == nullptr || !m_player.isActive() )
+		if ( this->advancePose(deltaTimeSeconds) )
+		{
+			this->computePose();
+		}
+	}
+
+	void
+	SkeletalAnimator::update (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept
+	{
+		if ( !this->advancePose(deltaTimeSeconds) )
 		{
 			return;
+		}
+
+		if ( m_rig != nullptr )
+		{
+			this->placeFeet(deltaTimeSeconds, body, ground);
+		}
+
+		this->computePose();
+	}
+
+	bool
+	SkeletalAnimator::advancePose (float deltaTimeSeconds) noexcept
+	{
+		if ( m_paused || m_skeleton == nullptr || !m_player.isActive() )
+		{
+			return false;
 		}
 
 		m_player.advance(deltaTimeSeconds);
 		m_player.evaluate(m_skeleton->skeleton(), m_localPoses, m_buffers);
 
-		this->computePose();
+		return true;
+	}
+
+	bool
+	SkeletalAnimator::setFootPlacement (float amount) noexcept
+	{
+		/* NOTE: False for a value that is no number as well. */
+		const auto isShare = amount >= 0.0F && amount <= 1.0F;
+
+		if ( !isShare )
+		{
+			TraceError{ClassId} << "The feet take 0 to 1 of the ground, not " << amount << ", refused !";
+
+			return false;
+		}
+
+		m_footPlacement = amount;
+
+		return true;
+	}
+
+	void
+	SkeletalAnimator::placeFeet (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept
+	{
+		/* Nothing is left to place, nor to take back: no ray is cast for a character in the air or a corpse. */
+		const auto amount = body.isStanding ? m_footPlacement : 0.0F;
+
+		if ( !(deltaTimeSeconds > 0.0F) || (amount <= 0.0F && m_footPlacer.weight() <= 0.0F) )
+		{
+			return;
+		}
+
+		/* The joints go through the root transform of the skin before the place of the mesh: computeWorldMatrices(). */
+		const auto place = decomposeTRS(body.place * m_skin.rootTransform());
+		const auto smallest = std::min({place.scale[X], place.scale[Y], place.scale[Z]});
+		const auto largest = std::max({place.scale[X], place.scale[Y], place.scale[Z]});
+
+		/* NOTE: A leg stretched along one axis has no length of its own. False for a scale that is not finite as well. */
+		const auto isUniform = smallest > 0.0F && largest - smallest <= largest * 0.01F;
+
+		if ( !isUniform )
+		{
+			return;
+		}
+
+		const auto & skeleton = m_skeleton->skeleton();
+		const auto & places = m_footPlacer.look(skeleton, *m_rig, std::span< const JointPose< float > >{m_localPoses}, {.translation = place.translation, .rotation = place.rotation.normalized(), .scale = place.scale});
+
+		std::array< std::optional< GroundPoint >, FootPlacer< float >::MaxPoints > grounds{};
+		const auto found = std::span{grounds}.first(places.size());
+
+		ground.findGround({places.data(), places.size()}, m_footPlacer.searchReach(), found);
+
+		m_footPlacer.place(skeleton, *m_rig, std::span{m_localPoses}, found, deltaTimeSeconds, amount);
 	}
 
 	void

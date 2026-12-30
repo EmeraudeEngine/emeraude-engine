@@ -19,8 +19,7 @@ computed and tested against the ray's box, whatever the ray's length. The result
 
 The cost of a ray therefore grows with the scene, not with what lies along it. Measured on 2026-12-30 with the
 foot placement lot (Release, no validation layer, a quiet machine, two launches, the two ways alternated inside
-each launch; the numbers are recorded in that lot's run file of `docs/rundb/`, to be named here once it is
-integrated):
+each launch; run `2026-12-30-rtx-3070-ti-feet-on-the-ground-cost`):
 
 | Scene | `castRay()`, a vertical ray of about 1 m | `Scene::groundUnder()` of that lot, per point (six points a call) |
 |---|---|---|
@@ -33,9 +32,8 @@ Unreal Engine 5 (Chaos: a bounding-volume hierarchy for its scene queries, batch
 pruning structure, `RaycastCommand` for batches) walk only the nodes a ray crosses. Ours is **below both** for a
 scene of many bodies.
 
-`Scene::groundUnder()` (written on 2026-12-30 with the foot placement lot, ⚠️ not integrated into `develop` when
-this item was opened) gathers its candidates once for several places with
-`OctreeSector::forTouchedSector()`: the walk a ray needs already exists.
+`Scene::groundUnder()` (2026-12-30, the foot placement lot; scenes doc 27) gathers its candidates once for several
+places with `OctreeSector::forTouchedSector()`: the walk a ray needs already exists.
 
 ## What remains
 
@@ -60,6 +58,6 @@ this item was opened) gathers its candidates once for several places with
 
 ## References
 
-- `src/Scenes/Scene.physics.cpp`: `rayCandidates()`, `Scene::castRay()`; `Scene::groundUnder()` once the foot placement lot is integrated.
+- `src/Scenes/Scene.physics.cpp`: `rayCandidates()`, `Scene::castRay()`, `Scene::groundUnder()`.
 - `src/Scenes/OctreeSector.hpp`: `forEachSector()`, `forTouchedSector()`.
 - Item `ray-types-have-no-visibility-mask`.

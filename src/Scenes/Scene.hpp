@@ -47,6 +47,7 @@
 #include <ranges>
 #include <ratio>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -64,6 +65,7 @@
 
 /* Local inclusions for usages. */
 #include "Algorithms/KeyOrder.hpp"
+#include "Animation/GroundPoint.hpp"
 #include "AtmosphericMedium.hpp"
 #include "Audio/ListenerMedium.hpp"
 #include "Audio/Source.hpp"
@@ -1774,6 +1776,21 @@ namespace EmEn::Scenes
 			 */
 			[[nodiscard]]
 			std::optional< RayHit > castRay (const Base::Math::Vector< 3, float > & origin, const Base::Math::Vector< 3, float > & direction, float maxDistance, const AbstractEntity * ignored = nullptr) const noexcept;
+
+			/**
+			 * @brief Finds the ground above or under places of the world, all at once: under the feet of a character, its wheels, its shadow.
+			 * @note What a body stands on: the ground, and every collidable entity with a collision model, still or moving — a step, a crate, a
+			 * lift. A CHARACTER is no ground, and hides none: one looks through it.
+			 * @note The shapes and the rules of castRay(), from above. What may be met is gathered once, in the box of the places alone: they
+			 * are meant to be near each other.
+			 * @note Thread: as castRay(), the thread that runs the scene's logic, OUTSIDE the physics step.
+			 * @param places The places, in world space.
+			 * @param reach How far above and under each place the ground counts, metres (> 0; beyond half of MaxRayDistance it is cut there).
+			 * @param ignored An entity that is no ground (the one that stands), or null.
+			 * @param grounds Receives the ground of each place, in the same order: the first one met from above, or nothing. Nothing as well for a
+			 * place or a reach that is not finite, and for a reach that is not positive.
+			 */
+			void groundUnder (std::span< const Base::Math::Vector< 3, float > > places, float reach, const AbstractEntity * ignored, std::span< std::optional< Base::Animation::GroundPoint< float > > > grounds) const noexcept;
 
 			/** @brief A surface found around a point (surfaceNear()). */
 			struct Surface final

@@ -44,6 +44,7 @@
 /* Local inclusions. */
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/FootPlacer.hpp"
 #include "Animation/GaitAnalysis.hpp"
 #include "Animation/GaitBlend.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
@@ -264,6 +265,37 @@ namespace EmEn::Scenes::Component
 		}
 
 		/**
+		 * @brief Describes how the feet of a character are put on the ground.
+		 * @param animator The skeletal animator.
+		 * @return Json::Value Null when nothing describes its skeleton.
+		 */
+		[[nodiscard]]
+		Json::Value
+		feetOf (const Animations::SkeletalAnimator & animator) noexcept
+		{
+			if ( !animator.hasSkeletonRig() )
+			{
+				return {};
+			}
+
+			const auto & placer = animator.footPlacer();
+
+			Json::Value held{Json::arrayValue};
+
+			for ( size_t index = 0; index < animator.legCount(); ++index )
+			{
+				held.append(placer.isHeld(index));
+			}
+
+			Json::Value feet{Json::objectValue};
+			feet["applied"] = static_cast< double >(placer.weight());
+			feet["bodyShift"] = static_cast< double >(placer.bodyShift());
+			feet["held"] = std::move(held);
+
+			return feet;
+		}
+
+		/**
 		 * @brief Returns the state of the skeletal animation of a visual as JSON: its clips, and the ones being mixed.
 		 * @param visual The visual.
 		 * @param animator The skeletal animator of that visual.
@@ -316,6 +348,7 @@ namespace EmEn::Scenes::Component
 			}
 
 			state["overlays"] = std::move(overlays);
+			state["feet"] = feetOf(animator);
 
 			return FastJSON::stringify(state);
 		}
@@ -562,7 +595,7 @@ namespace EmEn::Scenes::Component
 				registerAnimationCommands (const Console::Parameter & entity, const Console::Parameter & component) noexcept
 				requires (std::is_same_v< visual_t, Visual >)
 				{
-					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips and its gait blends (makeGaitBlend), the active one, whether it plays, the velocity of the body the blends follow (gaitVelocity, m/s, forward and to the left), in 'layers' the clips the whole body mixes, from the oldest to the newest, with their time, weight and fade (seconds), and in 'overlays' the same for each part of the body given to an overlay.",
+					this->bindCommand("getAnimationState", "Returns the skeletal animation of a Visual as JSON: its clips and its gait blends (makeGaitBlend), the active one, whether it plays, the velocity of the body the blends follow (gaitVelocity, m/s, forward and to the left), in 'layers' the clips the whole body mixes, from the oldest to the newest, with their time, weight and fade (seconds), in 'overlays' the same for each part of the body given to an overlay, and in 'feet' how the feet are put on the ground: how much of it is 'applied' (0 to 1), how far the body was moved ('bodyShift', metres, upward) and which feet are 'held' (one per leg, in the order of the skeleton file); null when no file describes the skeleton.",
 						{entity, component},
 						[this] (const std::string & entityName, const std::string & componentName) {
 							return this->withAnimator(entityName, componentName, [] (const Visual & visual, const Animations::SkeletalAnimator & animator) {

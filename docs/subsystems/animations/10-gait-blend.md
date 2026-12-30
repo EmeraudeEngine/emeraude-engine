@@ -85,8 +85,8 @@ directions):
   Its manual asks for clips prepared so that the feet land at the same phases.
 - **Below Unreal**: its *Orientation Warping* turns the hips toward the way and needs neither crossed steps nor opposed diagonals. We do not
   have it; our diagonals are those of a blend space alone, legs that go through each other included.
-- **Below both**: a blend plays on the whole body, not on an overlay, and there is no editor to see it. Nothing puts the feet on the
-  GROUND: on a slope they float or sink ([`docs/todo/inverse-kinematics.md`](../../todo/inverse-kinematics.md)).
+- **Below both**: a blend plays on the whole body, not on an overlay, and there is no editor to see it.
+- On a slope or a stair the feet of the blend are put on the ground afterwards: [`11-feet-on-the-ground.md`](11-feet-on-the-ground.md).
 
 ### Driving it from the console and the MCP server
 

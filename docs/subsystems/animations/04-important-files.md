@@ -18,6 +18,7 @@
 - `Base/Animation/JointMask.hpp`, `LayeredClipPlayer.hpp`, `PoseDifference.hpp` — The joints an overlay drives, the clips over a part of the body, those that add
 - `Base/Animation/GaitBlend.hpp`, `GaitAnalysis.hpp` — The gaits mixed by the velocity, the landings of the feet
 - `Base/Animation/LimbReach.hpp` — A leg or an arm folded to reach a place (two-bone inverse kinematics)
+- `Base/Animation/SkeletonRig.hpp`, `FootPlacer.hpp` — What the joints are, the feet on the real ground; `SkeletonDescriptionResource.hpp`, `GroundFinderInterface.hpp` — the file, who finds the ground
 
 ### Vertex Factory Integration
 - `Base/VertexFactory/ShapeLoadResult.hpp` — Bundles Shape + optional Skeleton + optional Skin
