@@ -38,11 +38,9 @@ animator->play("run", PlaybackWrap::Loop, 0.2F, ClipStart::InPhase);        // f
 ### Against Unreal Engine 5 and Unity
 
 The transition is what both call a cross-fade (Unity `Animator.CrossFade`, the standard blend of an Unreal transition),
-eased at both ends. Equal on: interruption, playing out, several clips mixed at once. **Below them** on:
-
-- **phase**: `InPhase` compares normalized times only: the two clips must start on the same foot. Gaits are better mixed by a
-  gait blend, which aligns them on the contacts of their feet, as Unreal's sync markers do ([`10-gait-blend.md`](10-gait-blend.md));
-- additive clips: [`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md).
+eased at both ends. Equal on: interruption, playing out, several clips mixed at once. **Below them** on **phase**: `InPhase`
+compares normalized times only: the two clips must start on the same foot. Gaits are better mixed by a gait blend, which aligns them
+on the contacts of their feet, as Unreal's sync markers do ([`10-gait-blend.md`](10-gait-blend.md)).
 
 ### Driving it from the console and the MCP server
 

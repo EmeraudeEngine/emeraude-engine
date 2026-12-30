@@ -242,7 +242,7 @@ namespace EmEn::Animations
 	}
 
 	bool
-	SkeletalAnimator::setOverlay (size_t overlay, const std::string & jointName, size_t transitionJoints, OverlayRotation rotation) noexcept
+	SkeletalAnimator::setOverlay (size_t overlay, const std::string & jointName, size_t transitionJoints, OverlayRotation rotation, OverlayMode mode) noexcept
 	{
 		if ( m_skeleton == nullptr )
 		{
@@ -260,7 +260,7 @@ namespace EmEn::Animations
 			return false;
 		}
 
-		if ( !m_player.setOverlay(overlay, std::make_shared< const JointMask< float > >(*std::move(mask)), rotation) )
+		if ( !m_player.setOverlay(overlay, std::make_shared< const JointMask< float > >(*std::move(mask)), rotation, mode) )
 		{
 			TraceError{ClassId} << "There is no overlay " << overlay << ": at most " << MaxOverlays << " !";
 
@@ -271,7 +271,7 @@ namespace EmEn::Animations
 	}
 
 	bool
-	SkeletalAnimator::playOverlay (size_t overlay, const std::string & clipName, PlaybackWrap wrap, float fadeSeconds, float returnSeconds) noexcept
+	SkeletalAnimator::playOverlay (size_t overlay, const std::string & clipName, PlaybackWrap wrap, const OverlayOptions & options) noexcept
 	{
 		const auto it = m_clips.find(clipName);
 
@@ -280,10 +280,24 @@ namespace EmEn::Animations
 			return false;
 		}
 
-		/* NOTE: An aliasing pointer, as in play(). */
-		if ( !m_player.playOverlay(overlay, std::shared_ptr< const AnimationClip< float > >{it->second, &it->second->clip()}, wrap, {.fadeSeconds = fadeSeconds, .returnSeconds = returnSeconds}) )
+		Base::Animation::ClipInstant< float > reference{.clip = nullptr, .time = options.reference.time};
+
+		if ( !options.reference.clipName.empty() )
 		{
-			TraceError{ClassId} << "The clip '" << clipName << "' cannot start on the overlay " << overlay << " (no joints, or a wrong duration: a fade of " << fadeSeconds << " s, a return of " << returnSeconds << " s), refused !";
+			const auto referenceIt = m_clips.find(options.reference.clipName);
+
+			if ( referenceIt == m_clips.end() )
+			{
+				return false;
+			}
+
+			reference.clip = {referenceIt->second, &referenceIt->second->clip()};
+		}
+
+		/* NOTE: An aliasing pointer, as in play(). */
+		if ( !m_player.playOverlay(overlay, std::shared_ptr< const AnimationClip< float > >{it->second, &it->second->clip()}, wrap, {.fadeSeconds = options.fadeSeconds, .returnSeconds = options.returnSeconds, .amount = options.amount, .reference = std::move(reference)}) )
+		{
+			TraceError{ClassId} << "The clip '" << clipName << "' cannot start on the overlay " << overlay << " (no joints, or a wrong number: a fade of " << options.fadeSeconds << " s, a return of " << options.returnSeconds << " s, an amount of " << options.amount << ", a reference at " << options.reference.time << " s), refused !";
 
 			return false;
 		}

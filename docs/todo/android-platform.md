@@ -54,4 +54,4 @@ To decide with the owner then:
 ## References
 
 - Neighbours that serve a phone and the desktop alike: `logic-stalls-on-runtime-pipeline-compile`,
-  `render-resolution-apart-from-the-output`, `skeletal-animation-blending`.
+  `render-resolution-apart-from-the-output`.

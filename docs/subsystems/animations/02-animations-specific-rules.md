@@ -173,7 +173,7 @@ of bounds).
 **From one clip to the next**: a cut by default, or a cross-fade — `play(clip, wrap, fadeSeconds, start)`:
 [`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md).
 
-**Two clips at once**, the legs running and the torso striking — `setOverlay()`, `playOverlay()`:
+**Two clips at once**, the legs running and the torso striking, or shaken by a blow that is ADDED — `setOverlay()`, `playOverlay()`:
 [`09-skeletal-overlays.md`](09-skeletal-overlays.md).
 
 **At rest, walking, running, any way**, by the velocity of the body — `makeGaitBlend()`, `playGaitBlend()`, `setGaitVelocity()`:
@@ -327,9 +327,8 @@ Both `SkeletonResource` and `AnimationClipResource` are managed resources:
   in silence.
 - **Clip serialization** — `AnimationClipResource` loads from a path, a JSON value or memory, but
   nothing writes one back: a clip built at runtime does not survive the session.
-- Animation blending: the cross-fade ([`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)) the clips over a part of the
-  body ([`09-skeletal-overlays.md`](09-skeletal-overlays.md)) and the mix of the gaits by the velocity
-  ([`10-gait-blend.md`](10-gait-blend.md)) are done; left: the additive clips
-  ([`docs/todo/skeletal-animation-blending.md`](../../todo/skeletal-animation-blending.md))
-- Animation state machine / controller
+- Animation state machine / controller: each actor's own code decides, over the primitives of docs
+  [`08`](08-skeletal-cross-fade.md) (cross-fade), [`09`](09-skeletal-overlays.md) (a part of the body, additive clips) and
+  [`10`](10-gait-blend.md) (gaits by the velocity) (owner, 2026-12-29: "the actors, for now"). Unreal and Unity have one, with an editor.
+- The cross-fade of `Scenes::Component::NodeAnimation`, which cuts from one clip to the next (owner, 2026-12-29: not with the skeletal one)
 - Timeline system (multi-track orchestration for cutscenes)

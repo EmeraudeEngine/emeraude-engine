@@ -306,6 +306,7 @@ namespace EmEn::Scenes::Component
 				{
 					Json::Value overlay{Json::objectValue};
 					overlay["overlay"] = static_cast< Json::UInt64 >(index);
+					overlay["mode"] = animator.player().overlayMode(index) == Animations::OverlayMode::Add ? "Add" : "Replace";
 					overlay["weight"] = static_cast< double >(animator.player().overlayWeight(index));
 					overlay["playing"] = animator.isOverlayPlaying(index);
 					overlay["layers"] = layersOf(*overlayClips);
@@ -747,11 +748,15 @@ namespace EmEn::Scenes::Component
 							Console::Parameter{"rotation", "What the rotations of its clips are relative to.", "Model"}.amongChoices({
 								{.value = "Model", .label = "The character: a blow lands where it was animated."},
 								{.value = "Parent", .label = "The joint under it: the part leans and turns with the hips."}
+							}),
+							Console::Parameter{"mode", "What its clips do of what the joints were doing. An overlay that adds goes after those that replace.", "Replace"}.amongChoices({
+								{.value = "Replace", .label = "They replace it."},
+								{.value = "Add", .label = "They are added to it: a blow shakes a torso that goes on walking."}
 							})
 						},
-						[this] (const std::string & entityName, const std::string & componentName, int32_t index, const std::string & joint, int32_t transition, const std::string & rotation) {
-							return this->withAnimator(entityName, componentName, [index, &joint, transition, &rotation] (const Visual & visual, Animations::SkeletalAnimator & animator) {
-								if ( index < 0 || transition < 1 || !animator.setOverlay(static_cast< size_t >(index), joint, static_cast< size_t >(transition), rotation == "Parent" ? Animations::OverlayRotation::Parent : Animations::OverlayRotation::Model) )
+						[this] (const std::string & entityName, const std::string & componentName, int32_t index, const std::string & joint, int32_t transition, const std::string & rotation, const std::string & mode) {
+							return this->withAnimator(entityName, componentName, [index, &joint, transition, &rotation, &mode] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								if ( index < 0 || transition < 1 || !animator.setOverlay(static_cast< size_t >(index), joint, static_cast< size_t >(transition), rotation == "Parent" ? Animations::OverlayRotation::Parent : Animations::OverlayRotation::Model, mode == "Add" ? Animations::OverlayMode::Add : Animations::OverlayMode::Replace) )
 								{
 									return Console::CommandResult::error("Visual '" + visual.name() + "' cannot give '" + joint + "' to the overlay " + std::to_string(index) + ": no such joint (listJoints) or overlay.");
 								}
@@ -772,9 +777,12 @@ namespace EmEn::Scenes::Component
 								{.value = "PingPong", .label = "Goes back and forth, until releaseOverlay."}
 							}),
 							Console::Parameter{"fade", "How long the clip takes to replace what the joints were doing, in seconds, 0 or more; 0 is a cut.", 0.1F}.atLeast(0.0F),
-							Console::Parameter{"return", "How long the return of a Once clip takes, in seconds, 0 or more.", 0.2F}.atLeast(0.0F)
+							Console::Parameter{"return", "How long the return of a Once clip takes, in seconds, 0 or more.", 0.2F}.atLeast(0.0F),
+							Console::Parameter{"amount", "How much of the clip is seen, over 0 and up to 1.", 1.0F}.atLeast(0.0F).atMost(1.0F),
+							{"reference", "For an overlay that adds, the clip whose pose the clip is a difference from; empty, the clip itself.", ""},
+							{"referenceTime", "For an overlay that adds, the time of that pose, in seconds.", 0.0F}
 						},
-						[this] (const std::string & entityName, const std::string & componentName, int32_t index, const std::string & clip, const std::string & wrap, float fade, float returnSeconds) {
+						[this] (const std::string & entityName, const std::string & componentName, int32_t index, const std::string & clip, const std::string & wrap, float fade, float returnSeconds, float amount, const std::string & reference, float referenceTime) {
 							const auto parsedWrap = parsePlaybackWrap(wrap);
 
 							if ( !parsedWrap.has_value() )
@@ -787,10 +795,17 @@ namespace EmEn::Scenes::Component
 								return Console::CommandResult::error("The fade and the return must be finite numbers of seconds, 0 or more.");
 							}
 
-							return this->withAnimator(entityName, componentName, [index, &clip, &parsedWrap, fade, returnSeconds] (const Visual & visual, Animations::SkeletalAnimator & animator) {
-								if ( index < 0 || !animator.playOverlay(static_cast< size_t >(index), clip, *parsedWrap, fade, returnSeconds) )
+							if ( !std::isfinite(amount) || amount <= 0.0F || amount > 1.0F || !std::isfinite(referenceTime) )
+							{
+								return Console::CommandResult::error("The amount must be over 0 and up to 1, and the time of the reference a finite number of seconds.");
+							}
+
+							const Animations::OverlayOptions options{.fadeSeconds = fade, .returnSeconds = returnSeconds, .amount = amount, .reference = {.clipName = reference, .time = referenceTime}};
+
+							return this->withAnimator(entityName, componentName, [index, &clip, &parsedWrap, &options] (const Visual & visual, Animations::SkeletalAnimator & animator) {
+								if ( index < 0 || !animator.playOverlay(static_cast< size_t >(index), clip, *parsedWrap, options) )
 								{
-									return Console::CommandResult::error("Visual '" + visual.name() + "' has no clip named '" + clip + "' (getAnimationState lists them), or its overlay " + std::to_string(index) + " has no joints (setOverlay).");
+									return Console::CommandResult::error("Visual '" + visual.name() + "' has no clip named '" + clip + (options.reference.clipName.empty() ? "'" : "' or '" + options.reference.clipName + "'") + " (getAnimationState lists them), or its overlay " + std::to_string(index) + " has no joints (setOverlay).");
 								}
 
 								return changedState("Visual '" + visual.name() + "' plays '" + clip + "' on its overlay " + std::to_string(index) + ".", animationStateOf(visual, animator));

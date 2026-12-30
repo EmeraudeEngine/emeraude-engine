@@ -31,8 +31,8 @@ Wizard over its character joints) both have it. The engine is BELOW them.
    applied to the body it reached.
 3. **The way back**: the bodies' poses drive the skeleton; the joints without a body keep their last local pose.
 4. **At rest** the island sleeps and the pose is frozen, at no further cost.
-5. **Later, separately decided**: a partial ragdoll (a hit arm while the character walks), getting up again (needs
-   `skeletal-animation-blending`), active motors that follow the clip.
+5. **Later, separately decided**: a partial ragdoll (a hit arm while the character walks), getting up again (a fade from
+   the pose of the bodies to a clip: `docs/subsystems/animations/08-skeletal-cross-fade.md`), active motors that follow the clip.
 
 To decide with the owner: how the description is authored, and what becomes of the bodies in number (a maximum count, or a
 corpse frozen after a delay).
@@ -51,5 +51,5 @@ corpse frozen after a delay).
 
 ## References
 
-- `physics-joints` (needed first: ball and hinge with limits), `skeletal-animation-blending`, `inverse-kinematics`.
+- `physics-joints` (needed first: ball and hinge with limits), `inverse-kinematics`.
 - `src/Animations/SkeletalAnimator.hpp`, `docs/subsystems/animations/02-animations-specific-rules.md`.

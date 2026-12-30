@@ -12,7 +12,7 @@ The `SkeletalAnimator` provides runtime clip management:
   [`08-skeletal-cross-fade.md`](08-skeletal-cross-fade.md)
 - `stop()` / `pause()` / `resume()` — Playback control
 - `setSpeed(float)` — Playback speed multiplier of the active clip
-- `setOverlay()` / `playOverlay()` / `releaseOverlay()` / `isOverlayPlaying()` — A clip on a part of the body, over the rest:
+- `setOverlay()` / `playOverlay()` / `releaseOverlay()` / `isOverlayPlaying()` — A clip on a part of the body, over the rest or added to it:
   [`09-skeletal-overlays.md`](09-skeletal-overlays.md)
 - `isPlaying()` / `isFading()` / `isPaused()` / `player()` — The state, the clips being mixed and the overlays included
 

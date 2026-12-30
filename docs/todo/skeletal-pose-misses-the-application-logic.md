@@ -48,4 +48,4 @@ over again only the animators the application touched (cheaper to change, two ev
 ## References
 
 - `docs/subsystems/scenes/12-frame-synchronization-double-buffering-contract.md`,
-  `docs/subsystems/animations/02-animations-specific-rules.md`; item `skeletal-animation-blending`.
+  `docs/subsystems/animations/02-animations-specific-rules.md`, `08-skeletal-cross-fade.md`.

@@ -46,5 +46,4 @@ To decide with the owner: what follows the joint, a scene node (it can carry a l
 
 ## References
 
-- `docs/subsystems/animations/02-animations-specific-rules.md`; items `skeletal-animation-blending`, `inverse-kinematics`,
-  `ragdoll`.
+- `docs/subsystems/animations/02-animations-specific-rules.md`; items `inverse-kinematics`, `ragdoll`.

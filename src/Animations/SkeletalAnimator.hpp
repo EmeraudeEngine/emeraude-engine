@@ -63,6 +63,35 @@ namespace EmEn::Animations
 	/** @brief What the rotations of an overlay are relative to. */
 	using Base::Animation::OverlayRotation;
 
+	/** @brief Whether an overlay replaces what its joints were doing, or adds to it. */
+	using Base::Animation::OverlayMode;
+
+	/**
+	 * @brief The pose a clip that is added is a difference from: an instant of a clip.
+	 */
+	struct PoseReference final
+	{
+		/** @brief The clip the pose is taken from. Empty: the clip that is played. */
+		std::string clipName;
+		/** @brief The time of the pose inside that clip, in seconds. */
+		float time{0.0F};
+	};
+
+	/**
+	 * @brief How a clip is played on an overlay.
+	 */
+	struct OverlayOptions final
+	{
+		/** @brief How long the clip takes to come over what the joints were doing, in seconds. 0 is a cut. */
+		float fadeSeconds{0.0F};
+		/** @brief How long the return of a PlaybackWrap::Once clip takes, in seconds: it ends with the clip. */
+		float returnSeconds{0.0F};
+		/** @brief How much of the clip is seen, over 0 and up to 1: a blow half absorbed shakes half as much. */
+		float amount{1.0F};
+		/** @brief For an overlay that adds, the pose the clip is a difference from. Default the first frame of the clip. */
+		PoseReference reference{.clipName = {}, .time = 0.0F};
+	};
+
 	/**
 	 * @brief Per-instance skeletal animation evaluator.
 	 *
@@ -74,7 +103,8 @@ namespace EmEn::Animations
 	 *
 	 * In direct mode, a clip can take over from the one playing over a fade: both keep playing and their local poses are
 	 * mixed (Base::Animation::ClipCrossFader). Over what the whole body plays, up to MaxOverlays clips can each drive a part
-	 * of it: the legs run, the torso strikes (Base::Animation::LayeredClipPlayer).
+	 * of it: the legs run, the torso strikes; or add to it: the torso shakes under a blow while it walks
+	 * (Base::Animation::LayeredClipPlayer).
 	 *
 	 * Where a clip can play, a GAIT BLEND can: the clips of the character at rest, walking and running, mixed by its velocity
 	 * (Base::Animation::GaitBlend, made by makeGaitBlend()).
@@ -178,10 +208,12 @@ namespace EmEn::Animations
 			 * named joint, two thirds to its children, all of it below. Default 1, a sharp border.
 			 * @param rotation Default OverlayRotation::Model: the clip keeps the orientation it was made with (a blow lands where
 			 * it was animated). OverlayRotation::Parent: it leans and turns with the hips under it.
+			 * @param mode Default OverlayMode::Replace: its clips replace what the joints were doing. OverlayMode::Add: what they do
+			 * since a pose of reference is added to it. An overlay that adds goes AFTER those that replace: they would cover it.
 			 * @return bool False, with an error traced, when there is no such overlay or joint, no skeleton, or the transition
 			 * is 0.
 			 */
-			bool setOverlay (size_t overlay, const std::string & jointName, size_t transitionJoints = 1, OverlayRotation rotation = OverlayRotation::Model) noexcept;
+			bool setOverlay (size_t overlay, const std::string & jointName, size_t transitionJoints = 1, OverlayRotation rotation = OverlayRotation::Model, OverlayMode mode = OverlayMode::Replace) noexcept;
 
 			/**
 			 * @brief Starts a clip on an overlay, over what the whole body plays.
@@ -191,12 +223,12 @@ namespace EmEn::Animations
 			 * @param overlay The overlay, given its joints by setOverlay().
 			 * @param clipName The name of the clip to play.
 			 * @param wrap The wrap mode.
-			 * @param fadeSeconds How long the clip takes to replace what the joints were doing, in seconds. 0 is a cut.
-			 * @param returnSeconds How long the return of a PlaybackWrap::Once clip takes, in seconds.
-			 * @return bool True if the clip started. False, and nothing changes, for an unknown clip, an overlay without joints,
-			 * or a duration that is negative or not finite.
+			 * @param options How long it takes to come and to leave, how much of it is seen, the pose it is a difference from.
+			 * @return bool True if the clip started. False, and nothing changes, for an unknown clip (the one of the reference
+			 * included), an overlay without joints, a duration that is negative or not finite, an amount that is not over 0 and up
+			 * to 1.
 			 */
-			bool playOverlay (size_t overlay, const std::string & clipName, PlaybackWrap wrap, float fadeSeconds, float returnSeconds) noexcept;
+			bool playOverlay (size_t overlay, const std::string & clipName, PlaybackWrap wrap, const OverlayOptions & options) noexcept;
 
 			/**
 			 * @brief Makes an overlay give its joints back to what is under it. One that plays nothing is left alone.

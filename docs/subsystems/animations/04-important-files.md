@@ -15,7 +15,7 @@
 - `Base/Animation/AnimationClip.hpp` — Named clip (collection of channels)
 - `Base/Animation/Skin.hpp` — Mesh-to-skeleton binding
 - `Base/Animation/PlaybackWrap.hpp`, `JointPose.hpp`, `ClipCrossFader.hpp` — The time of a clip, the pose, the clips mixed
-- `Base/Animation/JointMask.hpp`, `LayeredClipPlayer.hpp` — The joints an overlay drives, the clips over a part of the body
+- `Base/Animation/JointMask.hpp`, `LayeredClipPlayer.hpp`, `PoseDifference.hpp` — The joints an overlay drives, the clips over a part of the body, those that add
 - `Base/Animation/GaitBlend.hpp`, `GaitAnalysis.hpp` — The gaits mixed by the velocity, the landings of the feet
 - `Base/Animation/LimbReach.hpp` — A leg or an arm folded to reach a place (two-bone inverse kinematics)
 
@@ -53,5 +53,5 @@
 
 ### Tests
 - `Testing/test_AnimationCrossFade.cpp` — The clip's time, the mix of two poses, the stack of clips
-- `Testing/test_AnimationLayers.cpp` — The masks, the overlays, their orientation and their return
+- `Testing/test_AnimationLayers.cpp`, `test_AnimationAdditive.cpp` — The masks, the overlays, their orientation and their return; those that add
 - `Testing/test_MathTransformConversions.cpp` — 52 tests: Quat↔Mat4, compose/decompose roundtrips

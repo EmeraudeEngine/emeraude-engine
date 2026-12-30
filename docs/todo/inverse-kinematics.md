@@ -54,4 +54,4 @@ the chains are named per skeleton.
 ## References
 
 - `src/Animations/SkeletalAnimator.hpp`: the correction acts between `sampleClip()` and `computeSkinningMatrices()`.
-- `skeletal-animation-blending` (IK corrects its result), `ragdoll` (the same entry for an outside pose), `root-motion-mode`.
+- The mixed pose IK corrects: `docs/subsystems/animations/08-skeletal-cross-fade.md`, `09-skeletal-overlays.md`, `10-gait-blend.md`. Items `ragdoll` (the same entry for an outside pose), `root-motion-mode`.
