@@ -41,11 +41,28 @@ The animation system is split into three layers:
 |------|------|---------|
 | `AnimationInterface` | `AnimationInterface.hpp` | Base interface for all value animations |
 | `AnimatableInterface` | `AnimatableInterface.hpp/.cpp` | Mixin for objects that can be animated (map of animations, update loop) |
-| `Sequence` | `Sequence.hpp/.cpp` | Keyframe-based value interpolation (Linear, Cosine) |
+| `Sequence` | `Sequence.hpp/.cpp` | Keyframe-based value interpolation (Linear, Cosine). Orientations: the shortest way, at a constant speed |
 | `ConstantValue` | `ConstantValue.hpp` | Always returns the same value |
 | `RandomValue` | `RandomValue.hpp/.cpp` | Random value within range |
 | `LampFlicker` | `LampFlicker.hpp/.cpp` | An ailing lamp: sag, breathing and dropout bursts, driven by a single `health` |
 | `FlameFlicker` | `FlameFlicker.hpp/.cpp` | An open flame: buoyant puffing at a frequency set by its base diameter, turbulence, gusts |
+
+### Turning a node or a static entity: a speed, an orientation, an angle (owner decision, 2026-12-30)
+
+| Identifier (`Node`, `StaticEntity`) | Value | Each logic cycle |
+|---|---|---|
+| `LocalXRotation`…, `ParentXRotation`…, `WorldXRotation`… | a float, radians | TURNS by the value: a speed, not an angle |
+| `LocalRotation`, `ParentRotation`, `WorldRotation` | a `Math::Quaternion< float >` | SETS the orientation. In the frame of the parent for the first two, in the world for the third (a cabin of a big wheel stays upright) |
+| `LocalXAngle`, `LocalYAngle`, `LocalZAngle` | a float, radians | SETS the angle about its own axis, which keeps its direction: sails, a door, a clock |
+
+- The position and the scale are kept.
+- **A full turn is an angle**, or at least three orientations: between two orientations a `Sequence` turns the shortest way, less than half a turn.
+- An angle depends on nothing but itself: a scene can be put at any time. The increments cannot (seeking, stopping at an angle).
+- A value of the wrong type, not finite, or a quaternion without length is refused: nothing moves, an error names the type, at every cycle.
+- Angle 0 is the orientation nearest to upright; an axis that points at the sky has none: base source-tree doc 47.
+- The absolute identifiers existed and did nothing, in silence, until that day.
+- Proof: `animation-debug model=turning-parts` (a big wheel, a drawbridge, a static sign), read back over 2 turns: the wheel's axis within 0.0006°, 0.75° per cycle as
+  asked, the cabins' orientation and place exact to the reading, 6 wrong values refused out of 6 without a move.
 
 ### LampFlicker — why `RandomValue` is not enough (Aug 2026)
 
@@ -143,9 +160,12 @@ Component::Visual
   │   (one aligned section per frame in flight; DEDICATED device memory on portability-subset
   │    devices — MoltenVK residency, see Vulkan/AGENTS.md § Dedicated Device Memory)
   │
-  ▼ Each frame
-  ├── SkeletalAnimator.update(dt) → skinningMatrices[]
-  ├── RenderableInstance.updateSkinningMatrices() → SSBO upload
+  ▼ Each logic cycle (logic thread) — § The moment of the pose
+  ├── Scene::evaluatePoses() → Visual::evaluatePose() → SkeletalAnimator.update(dt) → skinningMatrices[]
+  ├── Scene::publishStateForRendering() → RenderableInstance.publishSkinningMatrices(slot)
+  │
+  ▼ Each frame (rendering thread)
+  ├── RenderableInstance.flushSkinningMatrices(slot latched by the frame) → SSBO upload, once
   │
   ▼ GPU render
   ├── Saphir generates vertex shader with skinning code
@@ -153,6 +173,41 @@ Component::Visual
   ├── PerModel descriptor set bound between PerLight and PerModelLayer
   └── Vertex shader applies skinMatrix to position/normal/tangent/binormal
 ```
+
+### The moment of the pose (owner decision, 2026-12-30)
+
+One logic cycle, in order (`Core::logicsTask()`):
+
+1. `Scene::processLogics()`: the node animations (doors, platforms: they move solid things), the components, then the physics;
+2. `onCoreProcessLogics()`: the application's rules, which start the clips;
+3. **`Scene::evaluatePoses()`: the pose of every skinned character**;
+4. `Scene::publishStateForRendering()`: the bodies AND the poses, in one render state slot.
+
+- **What the application decides in a cycle is drawn in the same cycle.** Until that day the poses were evaluated in step 1:
+  a clip started in step 2 was drawn one cycle late, 16.7 ms. Measured on a paladin's blows (`animation-debug`), 60 orders out
+  of 60 (`play()`, `playOverlay()`, `releaseOverlay()`, `playGaitBlend()`); none since.
+- **The body is in its final place** when its pose is evaluated: the physics is over. What holds a hand or a foot to a place in
+  the world can be computed there.
+- **The application reads the joints of the PREVIOUS cycle**, as a Unity script does in `Update()`: `SkeletalAnimator::findJoint(name)` and
+  `jointMatrix(index)` (in the space of the mesh), `Component::Visual::jointPlace(index)` (in the one of its entity).
+- **What a joint carries is placed right after all the poses**, in the same step: scenes doc 31.
+- **One evaluation per character and per cycle**, whatever the application changes meanwhile (a rollback which replays several
+  of its own steps pays for one).
+- **The rules and the physics see the same poses as before**: the sequence "rules, pose, rules, pose" is the same, and the
+  collision shape of a character follows its pose where it always did, at the next step 1, before the physics reads it. The
+  render box follows at once: it is published with the pose.
+- ⚠️ **The collision shape no longer waits for the camera.** A character's box followed its pose only once the RENDERING thread
+  had drawn it a first time (`hasSkinningResources()` guarded the box along with the upload): until then it collided with the
+  box of its bind pose, arms spread, and the cycle where that changed depended on the frame rate and on where the player
+  looked. The box follows the pose from the first one now, drawn or not.
+- **Never in a pause**: `evaluatePoses()` advances the clips; a pause only publishes.
+- **How**: `Component::Abstract::needsPoseEvaluation()` / `evaluatePose()`, false and empty for every component but `Visual`.
+  The scene notes the entities concerned while it walks them in step 1: a scene without a character pays one test per entity.
+  The components run under the same dispatch as `processLogics()` (`AbstractEntity::beginComponentDispatch()`).
+
+Unreal Engine 5 evaluates a mesh after its actor's tick, Unity between `Update` and `LateUpdate`: equal. ⚠️ Below Unreal on one
+point: it evaluates the characters on several threads, this stage on one (about 7 µs per character). The stage is where it
+would be done.
 
 ### SkeletalAnimator — Dual Time Control
 

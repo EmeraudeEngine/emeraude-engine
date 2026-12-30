@@ -26,5 +26,3 @@ whole pass (2026-12-27): its first version uses the properties already exposed, 
 - [ ] Go through every animatable object, list what it exposes, and add what is missing.
 - [ ] Make the exposed set discoverable (the sequencer must be able to ask an entity for its
   animatable properties rather than carry a hard-coded table).
-
-The absolute rotations, declared but empty, are a defect with its own item: `absolute-rotation-animation-does-nothing`.

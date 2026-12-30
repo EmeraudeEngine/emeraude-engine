@@ -37,6 +37,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -48,8 +49,10 @@
 /* Local inclusions for usages. */
 #include "Any.hpp"
 #include "Hash/FNV1a.hpp"
+#include "JointAttachment.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "Physics/Physics.hpp"
 #include "Tracer.hpp"
@@ -148,10 +151,10 @@ namespace EmEn::Scenes
 				LocalXTranslation,   ///< Animates X translation in local space.
 				LocalYTranslation,   ///< Animates Y translation in local space.
 				LocalZTranslation,   ///< Animates Z translation in local space.
-				LocalRotation,	   ///< Animates rotation in local space (full rotation).
-				LocalXRotation,	  ///< Animates pitch in local space (rotation around X axis).
-				LocalYRotation,	  ///< Animates yaw in local space (rotation around Y axis).
-				LocalZRotation,	  ///< Animates roll in local space (rotation around Z axis).
+				LocalRotation,	   ///< Sets the orientation in the frame of the parent (a quaternion). Same as ParentRotation.
+				LocalXRotation,	  ///< TURNS by this value at every logic cycle, about its own X axis (radians): a speed, not an angle (LocalXAngle).
+				LocalYRotation,	  ///< TURNS by this value at every logic cycle, about its own Y axis.
+				LocalZRotation,	  ///< TURNS by this value at every logic cycle, about its own Z axis.
 
 				ParentPosition,	  ///< Animates position in parent space (absolute).
 				ParentXPosition,	 ///< Animates X position in parent space.
@@ -161,10 +164,10 @@ namespace EmEn::Scenes
 				ParentXTranslation,  ///< Animates X translation in parent space.
 				ParentYTranslation,  ///< Animates Y translation in parent space.
 				ParentZTranslation,  ///< Animates Z translation in parent space.
-				ParentRotation,	  ///< Animates rotation in parent space (full rotation).
-				ParentXRotation,	 ///< Animates pitch in parent space.
-				ParentYRotation,	 ///< Animates yaw in parent space.
-				ParentZRotation,	 ///< Animates roll in parent space.
+				ParentRotation,	  ///< Sets the orientation in the frame of the parent (a quaternion).
+				ParentXRotation,	 ///< TURNS by this value at every logic cycle, about the X axis of the parent.
+				ParentYRotation,	 ///< TURNS by this value at every logic cycle, about the Y axis of the parent.
+				ParentZRotation,	 ///< TURNS by this value at every logic cycle, about the Z axis of the parent.
 
 				WorldPosition,	   ///< Animates position in world space (absolute).
 				WorldXPosition,	  ///< Animates X position in world space.
@@ -174,10 +177,13 @@ namespace EmEn::Scenes
 				WorldXTranslation,   ///< Animates X translation in world space.
 				WorldYTranslation,   ///< Animates Y translation in world space.
 				WorldZTranslation,   ///< Animates Z translation in world space.
-				WorldRotation,	   ///< Animates rotation in world space (full rotation).
-				WorldXRotation,	  ///< Animates pitch in world space.
-				WorldYRotation,	  ///< Animates yaw in world space.
-				WorldZRotation	   ///< Animates roll in world space.
+				WorldRotation,	   ///< Sets the orientation in the world (a quaternion).
+				WorldXRotation,	  ///< TURNS by this value at every logic cycle, about the X axis of the world.
+				WorldYRotation,	  ///< TURNS by this value at every logic cycle, about the Y axis of the world.
+				WorldZRotation,	   ///< TURNS by this value at every logic cycle, about the Z axis of the world.
+				LocalXAngle,	   ///< Sets the angle about its own X axis, in radians (a float): the axis keeps its direction, any number of turns.
+				LocalYAngle,	   ///< Sets the angle about its own Y axis, as LocalXAngle: a door.
+				LocalZAngle		   ///< Sets the angle about its own Z axis, as LocalXAngle: the sails of a windmill.
 			};
 
 			/**
@@ -609,6 +615,80 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Makes this node follow a joint of a skinned entity: a sword a hand, a lamp a helmet.
+			 *
+			 * From then on the skeleton gives the node its place, at every logic cycle, once the poses are evaluated: whatever it
+			 * carries (visuals, lights, sounds, other nodes) is drawn with the pose of the same cycle. It keeps its place in the
+			 * scene graph, and may have nothing in common with the body there. While it is held, it is not a body the physics moves
+			 * and it is not solid; setCollidable(true) after this call makes it so: it then pushes what it touches.
+			 *
+			 * @note LOGIC thread, or the thread that builds the scene.
+			 * @note A node that follows a joint already leaves it for this one: from a hand to the other, or to another character.
+			 * @note While the mesh of the body is still loading, the node waits where it is.
+			 * @note Unreal Engine 5: AttachToComponent() to a socket. Unity: a child of the bone.
+			 * @param body The entity whose visual is skinned, a node or a static one.
+			 * @param jointName The name of the joint: Animations::SkeletalAnimator::jointNames().
+			 * @param offset The frame of this node in the one of the joint, the scale left out for JointScale::Own. Default the joint.
+			 * @param scaling Default JointScale::Own: the node keeps its size and the offset is in metres.
+			 * @return bool False, with an error traced, and nothing changes: the root node, no body, no name, a skeleton without that
+			 * joint, an offset that is not finite, a body whose place depends on this node.
+			 */
+			bool attachToJoint (const std::shared_ptr< AbstractEntity > & body, const std::string & jointName, const Base::Math::CartesianFrame< float > & offset = {}, JointScale scaling = JointScale::Own) noexcept;
+
+			/**
+			 * @brief Makes this node follow a joint given by its index in the skeleton: the names of a file may be missing, or used twice.
+			 * @param body The entity whose visual is skinned, a node or a static one.
+			 * @param jointIndex The index of the joint.
+			 * @param offset The frame of this node in the one of the joint.
+			 * @param scaling The size it takes.
+			 * @return bool As above.
+			 */
+			bool attachToJoint (const std::shared_ptr< AbstractEntity > & body, size_t jointIndex, const Base::Math::CartesianFrame< float > & offset, JointScale scaling) noexcept;
+
+			/**
+			 * @brief Lets this node go from the joint it follows: it stays where the joint would have taken it in this cycle, and it
+			 * keeps the velocity the joint gave it.
+			 *
+			 * It is again a body the physics moves, and solid, as far as it was before: a node with a mass and a collision shape
+			 * falls and rolls on. The velocity is the one of the last logic cycle, at its centre of mass.
+			 *
+			 * @note LOGIC thread. A node that follows nothing is left alone.
+			 * @note A node that hangs from what the body hangs from (an object of the character's file) goes under the root, or it would
+			 * go on following the character. It takes another name there if its own is used.
+			 * @note It happens by itself when the body is destroyed.
+			 */
+			void detachFromJoint () noexcept;
+
+			/**
+			 * @brief Returns whether this node follows a joint.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isAttachedToJoint () const noexcept
+			{
+				return m_jointAttachment != nullptr;
+			}
+
+			/**
+			 * @brief Returns what holds this node to a joint.
+			 * @note LOGIC thread.
+			 * @return JointAttachment * Null when it follows none.
+			 */
+			[[nodiscard]]
+			JointAttachment *
+			jointAttachment () noexcept
+			{
+				return m_jointAttachment.get();
+			}
+
+			/**
+			 * @brief Puts this node where the joint it follows is now, at the end of a logic cycle: JointFollowers::place().
+			 * @note LOGIC thread.
+			 */
+			void followJoint () noexcept;
+
+			/**
 			 * @brief Returns the level of this node under the root (the root is 0, its children 1, …).
 			 * @note Bounded by MaxDepth: createChild() refuses deeper.
 			 * @return uint32_t
@@ -989,6 +1069,48 @@ namespace EmEn::Scenes
 			 */
 			void onContentModified () noexcept override;
 
+			/**
+			 * @brief Makes this node follow a joint: the two attachToJoint().
+			 * @param attachment What holds it.
+			 * @return bool
+			 */
+			bool follow (std::unique_ptr< JointAttachment > attachment) noexcept;
+
+			/**
+			 * @brief Returns whether the place of an entity depends on the one of this node, by the scene graph or by a joint.
+			 * @param entity The entity.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool leads (const std::shared_ptr< const AbstractEntity > & entity) const noexcept;
+
+			/**
+			 * @brief Returns the node right under the root this one hangs from, itself when it is that one.
+			 * @pre This is not the root.
+			 * @return const Node *
+			 */
+			[[nodiscard]]
+			const Node * branch () const noexcept;
+
+			/**
+			 * @brief Moves this node under the root of the scene graph, with everything under it, without moving it in the world.
+			 * @note Nothing is notified: for the scene the same entities are there.
+			 */
+			void moveUnderRoot () noexcept;
+
+			/**
+			 * @brief Moves this node to a place given in the world.
+			 * @param worldPlace The frame, its scale included.
+			 */
+			void setWorldCoordinates (const Base::Math::CartesianFrame< float > & worldPlace) noexcept;
+
+			/**
+			 * @brief Sets the orientation in the frame of the parent. The position and the scale stay.
+			 * @param orientation The orientation. Nothing: the animation gave none.
+			 * @return bool False when there is none.
+			 */
+			bool setLocalOrientation (const std::optional< Base::Math::Quaternion< float > > & orientation) noexcept;
+
 			static constexpr auto IsDiscardable{NextFlag + 0UL};
 
 			std::weak_ptr< Node > m_parent;
@@ -997,7 +1119,11 @@ namespace EmEn::Scenes
 			std::array< Base::Math::CartesianFrame< float >, RenderStateSlotCount > m_renderStateCoordinates{};
 			uint64_t m_lifetimeCycles{0}; /**< Logic cycles since creation: the clock of m_lifetime. */
 			uint64_t m_lifetime{0}; /**< Microseconds since creation, DERIVED from m_lifetimeCycles. */
-			/** @brief The level under the root (the root is 0), fixed at construction: a node is never re-parented. */
+			/** @brief What holds this node to a joint, null when it follows none (logic thread only). */
+			std::unique_ptr< JointAttachment > m_jointAttachment;
+			/** @brief The level under the root (the root is 0). Only moveUnderRoot() changes it: it can only get lower. */
 			uint32_t m_depth{0};
+			/** @brief isMovable() before the node followed a joint. */
+			bool m_wasMovable{false};
 	};
 }

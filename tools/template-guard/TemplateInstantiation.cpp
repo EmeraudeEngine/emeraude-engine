@@ -579,6 +579,7 @@
 #include "Scenes/GroundTriangles.hpp"
 #include "Scenes/InfluenceAreaInterface.hpp"
 #include "Scenes/InstanceCluster.hpp"
+#include "Scenes/JointAttachment.hpp"
 #include "Scenes/LightSet.hpp"
 #include "Scenes/Loaders/FBXLoader.hpp"
 #include "Scenes/Loaders/FBXParser.hpp"

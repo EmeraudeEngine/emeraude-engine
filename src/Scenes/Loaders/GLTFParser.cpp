@@ -2455,6 +2455,12 @@ namespace EmEn::Scenes::Loaders::GLTF
 					"skin_" + std::to_string(skinIndex) :
 					std::string{glTFSkin.name};
 
+				/* The nodes the skeleton has, for what the file holds under them. A joint two skins share: the first skeleton. */
+				for ( size_t index = 0; index < layout.nodes.size(); ++index )
+				{
+					analysed.scene.jointNodes.try_emplace(layout.nodes[index], SkeletonJoint{.skeletonIndex = analysed.skins.size(), .jointIndex = index});
+				}
+
 				analysed.skins.push_back(Skin{.resourceName = Base::String::concatenate(resourcePrefix, "/skeleton/", skinName), .skeleton = std::move(skeleton), .skin = std::move(skin)});
 
 				/* Record which meshes reference this skin for later association with renderables, each with the root
@@ -2525,24 +2531,12 @@ namespace EmEn::Scenes::Loaders::GLTF
 			 * exactly as loadSkins() lays the skeleton out (skeletonLayout(): the joints and the non-joint nodes it
 			 * carries). */
 			std::unordered_map< size_t, int32_t > nodeToJointIndex;
-			std::unordered_set< size_t > carriedNodes;
 
 			if ( !asset.skins.empty() )
 			{
-				const auto & skin = asset.skins[0];
 				auto layout = skeletonLayout(asset, 0, nodeParentTable(asset));
 
 				nodeToJointIndex = std::move(layout.nodeToSkeletonIndex);
-
-				const std::unordered_set< size_t > joints{skin.joints.begin(), skin.joints.end()};
-
-				for ( const auto & [node, index] : nodeToJointIndex )
-				{
-					if ( !joints.contains(node) )
-					{
-						carriedNodes.insert(node);
-					}
-				}
 			}
 
 			analysed.clips.reserve(asset.animations.size());
@@ -2727,16 +2721,8 @@ namespace EmEn::Scenes::Loaders::GLTF
 
 					if ( isJointChannel )
 					{
-						/* NOTE: A node the skeleton carries (a non-joint ancestor of the joints) can still parent plain
-						 * content in the scene graph: its channel drives both, as a node channel targeting the node itself. */
-						if ( carriedNodes.contains(nodeIdx) )
-						{
-							auto nodeChannel = channel;
-							nodeChannel.targetIndex = static_cast< int32_t >(nodeIdx);
-
-							nodeChannels.push_back(std::move(nodeChannel));
-						}
-
+						/* NOTE: The skeleton alone, for a node it carries between its joints as well: what such a node holds follows
+						 * the skeleton (SceneData::jointNodes). Until 2026-12-30 the channel drove a node of the scene too. */
 						channels.push_back(std::move(channel));
 					}
 					else
@@ -3133,7 +3119,22 @@ namespace EmEn::Scenes::Loaders::GLTF
 
 		describeMeshes(asset, resourcePrefix, options, analysed);
 
-		if ( !options.skipSkinning )
+		analysed.scene.jointNodes.clear();
+
+		if ( options.skipSkinning )
+		{
+			/* Without a skeleton, the joints are still not nodes of the scene: what they hold stays at the rest pose. */
+			for ( size_t skinIndex = 0; skinIndex < asset.skins.size(); ++skinIndex )
+			{
+				const auto & joints = asset.skins[skinIndex].joints;
+
+				for ( size_t index = 0; index < joints.size(); ++index )
+				{
+					analysed.scene.jointNodes.try_emplace(joints[index], SkeletonJoint{.skeletonIndex = skinIndex, .jointIndex = index});
+				}
+			}
+		}
+		else
 		{
 			if ( !asset.skins.empty() )
 			{
@@ -3158,19 +3159,6 @@ namespace EmEn::Scenes::Loaders::GLTF
 		}
 
 		/* Attach skeletal data to renderables that have associated skins. */
-		}
-
-		/* Collect all joint node indices from skins so they can be
-		 * skipped during scene hierarchy building. Joint transforms
-		 * are handled by the SkeletalAnimator, not by scene nodes. */
-		analysed.scene.skinJointNodeIndices.clear();
-
-		for ( const auto & skin : asset.skins )
-		{
-			for ( const auto jointIndex : skin.joints )
-			{
-				analysed.scene.skinJointNodeIndices.insert(jointIndex);
-			}
 		}
 
 		/* NOTE: A view that failed to decode served zeros to its accessors: the data is not the file's. */

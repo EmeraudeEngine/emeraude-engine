@@ -111,11 +111,11 @@ barred by the "Ave robustus!" feature freeze.
 
 ### Node Mode Behavior
 
-**Default (hierarchy preserved):** `processNodeAsNode()` recursively walks the glTF node tree. Automatic **identity flattening** skips nodes that have no mesh and no transform, reducing unnecessary depth.
+**Default (hierarchy preserved):** `processNodesAsNodes()` walks the glTF node tree with an explicit stack (`processNodeAsNode()` before 2026-12-30). Automatic **identity flattening** skips nodes that have no mesh and no transform, reducing unnecessary depth.
 
 **Flatten mode:** All meshes attach directly to the `parentNode`, ignoring intermediate glTF structural nodes. The first mesh attaches to the parent itself; subsequent meshes create children.
 
-**Joint node skipping:** Nodes that are skeleton joints (but carry no mesh) are skipped — their transforms are driven by `SkeletalAnimator`, not the scene graph.
+**Joints:** a node that is a skeleton joint gives no scene node — the `SkeletalAnimator` drives it. What hangs from it (a mesh, a light, a node with its own clip) becomes a node that FOLLOWS the joint, directly under the nearest scene node ([`31-node-following-a-joint.md`](31-node-following-a-joint.md)). Until 2026-12-30 it was dropped with its whole subtree, without a line in the log.
 
 > [!WARNING]
 > **Node mode entities are Nodes, not StaticEntities.** Code that uses `findStaticEntity()` will NOT

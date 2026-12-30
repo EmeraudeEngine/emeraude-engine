@@ -61,6 +61,8 @@
 #include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Math/Matrix.hpp"
+#include "Math/Quaternion.hpp"
+#include "Math/TransformUtils.hpp"
 #include "Physics/BoxCollisionModel.hpp"
 #include "Physics/CapsuleCollisionModel.hpp"
 #include "Physics/CharacterController.hpp"
@@ -70,6 +72,7 @@
 #include "Scenes/Component/AbstractModifier.hpp"
 #include "Scenes/EntityDrawing.hpp"
 #include "Tracer.hpp"
+#include "Variant.hpp"
 
 namespace EmEn::Scenes
 {
@@ -1080,37 +1083,22 @@ namespace EmEn::Scenes
 		}
 	}
 
-	bool
-	AbstractEntity::processLogics (const Scene & scene, size_t engineCycle) noexcept
+	Base::StaticVector< std::shared_ptr< Component::Abstract >, AbstractEntity::MaxComponentCount >
+	AbstractEntity::beginComponentDispatch () noexcept
 	{
-		/* NOTE: The components run on a copy of the list, WITHOUT the lock (CP.22: a component may call back its entity,
-		 * which takes the lock afresh; the mutex was recursive for that until 2026-10-17). The list does not change
-		 * meanwhile: the dispatching thread's own link / removal is refused, another thread waits for the end
-		 * (awaitComponentDispatch()). A StaticVector on the stack: no allocation. */
-		Base::StaticVector< std::shared_ptr< Component::Abstract >, MaxComponentCount > components;
-		Base::StaticVector< std::shared_ptr< Component::Abstract >, MaxComponentCount > removedComponents;
+		/* NOTE: The mutex was recursive until 2026-10-17, for the components calling back their entity. A StaticVector on the
+		 * stack: no allocation. */
+		const Base::MutexLock lock{m_componentsMutex};
 
-		{
-			const Base::MutexLock lock{m_componentsMutex};
+		m_dispatchingComponentLogics = true;
+		m_componentDispatchThread = std::this_thread::get_id();
 
-			m_dispatchingComponentLogics = true;
-			m_componentDispatchThread = std::this_thread::get_id();
+		return m_components;
+	}
 
-			components = m_components;
-		}
-
-		for ( const auto & component : components )
-		{
-			if ( component->shouldBeRemoved() ) [[unlikely]]
-			{
-				removedComponents.push_back(component);
-			}
-			else
-			{
-				component->processLogics(scene);
-			}
-		}
-
+	bool
+	AbstractEntity::endComponentDispatch (const Base::StaticVector< std::shared_ptr< Component::Abstract >, MaxComponentCount > & removedComponents) noexcept
+	{
 		bool moveDeferred = false;
 		bool contentRefreshDeferred = false;
 		bool waitersToWake = false;
@@ -1161,8 +1149,8 @@ namespace EmEn::Scenes
 		}
 
 		/* Deferred content refresh (ComponentContentModified, raised during the dispatch): the whole derivation, once per
-		 * cycle whatever the number of components that asked. It rebuilds the collision shape too: the cheaper refresh
-		 * below is then already done. */
+		 * dispatch whatever the number of components that asked. It rebuilds the collision shape and the render box too: the
+		 * cheaper refresh of the callers is then already done. */
 		/* cppcheck-suppress knownConditionTrueFalse ; m_contentRefreshDeferred is set by deferContentRefreshDuringDispatch() during the dispatch. */
 		if ( contentRefreshDeferred )
 		{
@@ -1170,9 +1158,39 @@ namespace EmEn::Scenes
 
 			this->updateEntityProperties();
 		}
-		/* Deferred boundaries refresh (ComponentBoundariesModified, raised during the dispatch or by a setter since the
-		 * last cycle): the collision shape and the render box, consumed here, once per cycle. */
-		else if ( m_boundariesDirty )
+
+		return contentRefreshDeferred;
+	}
+
+	bool
+	AbstractEntity::processLogics (const Scene & scene, size_t engineCycle) noexcept
+	{
+		const auto components = this->beginComponentDispatch();
+		Base::StaticVector< std::shared_ptr< Component::Abstract >, MaxComponentCount > removedComponents;
+		bool needsPoseEvaluation = false;
+
+		for ( const auto & component : components )
+		{
+			if ( component->shouldBeRemoved() ) [[unlikely]]
+			{
+				removedComponents.push_back(component);
+			}
+			else
+			{
+				component->processLogics(scene);
+
+				needsPoseEvaluation = needsPoseEvaluation || component->needsPoseEvaluation();
+			}
+		}
+
+		m_needsPoseEvaluation = needsPoseEvaluation;
+
+		const auto contentRefreshed = this->endComponentDispatch(removedComponents);
+
+		/* Deferred boundaries refresh (ComponentBoundariesModified, raised during the dispatch, by the last evaluatePoses()
+		 * or by a setter since the last cycle): the collision shape and the render box, consumed here, once per cycle. */
+		/* cppcheck-suppress knownConditionTrueFalse ; a component asks for the refresh during the dispatch. */
+		if ( !contentRefreshed && m_boundariesDirty )
 		{
 			m_boundariesDirty = false;
 
@@ -1189,5 +1207,121 @@ namespace EmEn::Scenes
 		}
 
 		return false;
+	}
+
+	std::optional< Quaternion< float > >
+	AbstractEntity::animatedOrientation (const Variant & value) noexcept
+	{
+		if ( value.type() != Variant::Type::QuaternionFloat )
+		{
+			return std::nullopt;
+		}
+
+		auto orientation = value.asQuaternionFloat();
+		const auto squaredLength = orientation.squaredLength();
+
+		/* NOTE: Also refuses what is not a number. */
+		if ( !(squaredLength > 1.0e-6F) || !std::isfinite(squaredLength) )
+		{
+			return std::nullopt;
+		}
+
+		orientation.normalize();
+
+		return orientation;
+	}
+
+	std::optional< Quaternion< float > >
+	AbstractEntity::animatedAngle (const Quaternion< float > & orientation, size_t axis, const Variant & value) noexcept
+	{
+		if ( value.type() != Variant::Type::Float || !std::isfinite(value.asFloat()) )
+		{
+			return std::nullopt;
+		}
+
+		return withAngleAbout(orientation, axis, value.asFloat());
+	}
+
+	void
+	AbstractEntity::suspendCollision () noexcept
+	{
+		m_wasCollidable = this->isCollidable();
+		m_wasCollisionAuthored = this->isFlagEnabled(IsCollisionAuthored);
+
+		this->setCollidable(false);
+	}
+
+	void
+	AbstractEntity::resumeCollision () noexcept
+	{
+		/* The application made it solid while it was carried: its decision stays. */
+		if ( this->isCollidable() )
+		{
+			return;
+		}
+
+		if ( m_wasCollisionAuthored )
+		{
+			this->setCollidable(m_wasCollidable);
+
+			return;
+		}
+
+		/* Derived from the components again: one may have come meanwhile. */
+		this->setFlag(IsCollisionAuthored, false);
+
+		this->updateEntityProperties();
+	}
+
+	void
+	AbstractEntity::addJointFollower (const std::shared_ptr< Node > & follower) noexcept
+	{
+		m_jointFollowers.emplace_back(follower);
+	}
+
+	void
+	AbstractEntity::removeJointFollower (const Node & follower) noexcept
+	{
+		std::erase_if(m_jointFollowers, [&follower] (const auto & candidate) {
+			const auto node = candidate.lock();
+
+			return node == nullptr || node.get() == &follower;
+		});
+	}
+
+	void
+	AbstractEntity::collectJointFollowers (std::vector< std::shared_ptr< Node > > & followers) noexcept
+	{
+		std::erase_if(m_jointFollowers, [&followers] (const auto & candidate) {
+			auto node = candidate.lock();
+
+			if ( node == nullptr )
+			{
+				return true;
+			}
+
+			followers.push_back(std::move(node));
+
+			return false;
+		});
+	}
+
+	void
+	AbstractEntity::evaluatePoses () noexcept
+	{
+		const auto components = this->beginComponentDispatch();
+
+		for ( const auto & component : components )
+		{
+			component->evaluatePose();
+		}
+
+		/* The render box is published with the pose, in a moment. The flag stays raised: the collision shape follows at the
+		 * next processLogics(), before the physics step reads it, once. */
+		/* cppcheck-suppress knownConditionTrueFalse ; a component asks for the refresh during the dispatch. */
+		if ( !this->endComponentDispatch({}) && m_boundariesDirty )
+		{
+			this->refreshRenderBoundaries();
+		}
 	}
 }

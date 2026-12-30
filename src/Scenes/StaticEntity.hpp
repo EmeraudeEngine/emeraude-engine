@@ -38,6 +38,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 /* Local inclusions for inheritances. */
@@ -49,6 +50,7 @@
 #include "Hash/FNV1a.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
 #include "Physics/CollisionModelInterface.hpp"
@@ -121,10 +123,10 @@ namespace EmEn::Scenes
 				LocalXTranslation,	///< Local space X-axis translation
 				LocalYTranslation,	///< Local space Y-axis translation
 				LocalZTranslation,	///< Local space Z-axis translation
-				LocalRotation,		///< Local space rotation (quaternion or euler)
-				LocalXRotation,	   ///< Local space X-axis rotation (pitch)
-				LocalYRotation,	   ///< Local space Y-axis rotation (yaw)
-				LocalZRotation,	   ///< Local space Z-axis rotation (roll)
+				LocalRotation,		///< Sets the orientation (a quaternion). Same as WorldRotation: a static entity has no parent.
+				LocalXRotation,	   ///< TURNS by this value at every logic cycle, about its own X axis (radians): a speed, not an angle (LocalXAngle).
+				LocalYRotation,	   ///< TURNS by this value at every logic cycle, about its own Y axis.
+				LocalZRotation,	   ///< TURNS by this value at every logic cycle, about its own Z axis.
 
 				WorldPosition,		///< World space position (3D vector)
 				WorldXPosition,	   ///< World space X-axis position
@@ -134,10 +136,13 @@ namespace EmEn::Scenes
 				WorldXTranslation,	///< World space X-axis translation
 				WorldYTranslation,	///< World space Y-axis translation
 				WorldZTranslation,	///< World space Z-axis translation
-				WorldRotation,		///< World space rotation (quaternion or euler)
-				WorldXRotation,	   ///< World space X-axis rotation (pitch)
-				WorldYRotation,	   ///< World space Y-axis rotation (yaw)
-				WorldZRotation		///< World space Z-axis rotation (roll)
+				WorldRotation,		///< Sets the orientation in the world (a quaternion).
+				WorldXRotation,	   ///< TURNS by this value at every logic cycle, about the X axis of the world.
+				WorldYRotation,	   ///< TURNS by this value at every logic cycle, about the Y axis of the world.
+				WorldZRotation,		///< TURNS by this value at every logic cycle, about the Z axis of the world.
+				LocalXAngle,		///< Sets the angle about its own X axis, in radians (a float): the axis keeps its direction, any number of turns.
+				LocalYAngle,		///< Sets the angle about its own Y axis, as LocalXAngle: a door.
+				LocalZAngle			///< Sets the angle about its own Z axis, as LocalXAngle: the sails of a windmill.
 			};
 
 			/**
@@ -776,6 +781,13 @@ namespace EmEn::Scenes
 
 			/** @copydoc EmEn::Animations::AnimatableInterface::playAnimation() */
 			bool playAnimation (uint8_t animationID, const Base::Variant & value, size_t cycle) noexcept override;
+
+			/**
+			 * @brief Sets the orientation in the world. The position and the scale stay.
+			 * @param orientation The orientation. Nothing: the animation gave none.
+			 * @return bool False when there is none.
+			 */
+			bool setOrientation (const std::optional< Base::Math::Quaternion< float > > & orientation) noexcept;
 
 			/** @copydoc EmEn::Scenes::AbstractEntity::onProcessLogics() */
 			bool onProcessLogics (const Scene & scene) noexcept override;

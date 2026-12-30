@@ -30,19 +30,27 @@
 #include <iterator>
 #include <memory>
 #include <ranges>
+#include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
 #include "Graphics/Frustum.hpp"
+#include "Math/Quaternion.hpp"
+#include "Math/RigidMotion.hpp"
 #include "Math/Space3D/AACuboid.hpp"
+#include "Math/TransformUtils.hpp"
 #include "ObservableTrait.hpp"
 #include "Physics/BodyInertia.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Physics/CollisionModelInterface.hpp"
 #include "PixelFactory/Types.hpp"
+#include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractModifier.hpp" // IWYU pragma: keep (used through the generic lambda given to Scene::forEachModifiers())
+#include "Scenes/JointAttachment.hpp"
 #include "Scenes/Scene.hpp"
 #include "Tracer.hpp"
 #include "Variant.hpp"
@@ -880,8 +888,295 @@ namespace EmEn::Scenes
 	}
 
 	bool
+	Node::attachToJoint (const std::shared_ptr< AbstractEntity > & body, const std::string & jointName, const CartesianFrame< float > & offset, JointScale scaling) noexcept
+	{
+		if ( jointName.empty() )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow a joint without a name !";
+
+			return false;
+		}
+
+		return this->follow(std::make_unique< JointAttachment >(body, jointName, offset, scaling, this->getWorldCoordinates().scalingFactor()));
+	}
+
+	bool
+	Node::attachToJoint (const std::shared_ptr< AbstractEntity > & body, size_t jointIndex, const CartesianFrame< float > & offset, JointScale scaling) noexcept
+	{
+		return this->follow(std::make_unique< JointAttachment >(body, jointIndex, offset, scaling, this->getWorldCoordinates().scalingFactor()));
+	}
+
+	bool
+	Node::follow (std::unique_ptr< JointAttachment > attachment) noexcept
+	{
+		const auto body = attachment->body();
+
+		if ( this->isRoot() || body == nullptr || body->isRemovedFromScene() )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow a joint : " << (this->isRoot() ? "it is the root of the scene !" : "there is no body, or it left the scene !");
+
+			return false;
+		}
+
+		if ( !attachment->isOffsetFinite() )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow a joint of '" << body->name() << "' : the offset is not finite !";
+
+			return false;
+		}
+
+		if ( this->leads(body) )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow a joint of '" << body->name() << "', whose place depends on it !";
+
+			return false;
+		}
+
+		if ( attachment->search() == JointAttachment::Search::NoJoint )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' cannot follow the joint " << attachment->jointLabel() << " of '" << body->name() << "' : its skeleton has none !";
+
+			return false;
+		}
+
+		if ( m_jointAttachment != nullptr )
+		{
+			if ( const auto formerBody = m_jointAttachment->body(); formerBody != nullptr )
+			{
+				formerBody->removeJointFollower(*this);
+			}
+		}
+		else
+		{
+			m_wasMovable = this->isMovable();
+
+			this->setMovingAbility(false);
+			this->suspendCollision();
+		}
+
+		const auto * bodyNode = body->as< Node >();
+
+		attachment->setBranchShared(bodyNode != nullptr && !bodyNode->isRoot() && bodyNode->branch() == this->branch());
+
+		m_jointAttachment = std::move(attachment);
+
+		body->addJointFollower(this->shared_from_this());
+
+		/* At once, for whoever reads its place in this cycle. */
+		if ( const auto place = m_jointAttachment->place(*this); place.has_value() )
+		{
+			this->setLocalCoordinates(place.value());
+		}
+
+		return true;
+	}
+
+	void
+	Node::followJoint () noexcept
+	{
+		if ( m_jointAttachment == nullptr )
+		{
+			return;
+		}
+
+		const auto place = m_jointAttachment->place(*this);
+
+		if ( !place.has_value() )
+		{
+			return;
+		}
+
+		this->setLocalCoordinates(place.value());
+
+		m_jointAttachment->recordPlace(this->getWorldCoordinates());
+	}
+
+	void
+	Node::detachFromJoint () noexcept
+	{
+		if ( m_jointAttachment == nullptr )
+		{
+			return;
+		}
+
+		const auto attachment = std::move(m_jointAttachment);
+
+		if ( const auto body = attachment->body(); body != nullptr )
+		{
+			body->removeJointFollower(*this);
+		}
+
+		if ( attachment->isBranchShared() )
+		{
+			this->moveUnderRoot();
+		}
+
+		this->setMovingAbility(m_wasMovable);
+		this->resumeCollision();
+
+		/* The centre of mass from the origin of the node, along its axes. */
+		const auto place = this->getWorldCoordinates();
+		const auto rotation = place.toQuaternion();
+		const auto centerOfMass = rotation.conjugated().rotatedVector(this->getWorldCenterOfMass() - place.position());
+		const auto motion = attachment->motion(centerOfMass);
+
+		if ( !motion.has_value() )
+		{
+			return;
+		}
+
+		/* The joint has not moved yet in this cycle, everything else has: one step more, or the node would stop for one frame. */
+		this->setWorldCoordinates(afterMotion(place, motion.value(), centerOfMass, WorldPhysicsUpdateCycleDurationS< float >));
+
+		if ( m_wasMovable )
+		{
+			this->setLinearVelocity(motion->linear);
+			this->setAngularVelocity(motion->angular);
+		}
+	}
+
+	bool
+	Node::leads (const std::shared_ptr< const AbstractEntity > & entity) const noexcept
+	{
+		std::vector< std::shared_ptr< const AbstractEntity > > pending{entity};
+		std::unordered_set< const AbstractEntity * > visited;
+
+		while ( !pending.empty() )
+		{
+			const auto current = std::move(pending.back());
+			pending.pop_back();
+
+			if ( current.get() == this )
+			{
+				return true;
+			}
+
+			const auto * node = current != nullptr && visited.insert(current.get()).second ? current->as< Node >() : nullptr;
+
+			if ( node == nullptr )
+			{
+				continue;
+			}
+
+			if ( auto parentNode = node->parent(); parentNode != nullptr )
+			{
+				pending.push_back(std::move(parentNode));
+			}
+
+			if ( node->m_jointAttachment != nullptr )
+			{
+				pending.push_back(node->m_jointAttachment->body());
+			}
+		}
+
+		return false;
+	}
+
+	const Node *
+	Node::branch () const noexcept
+	{
+		const auto * node = this;
+
+		for ( auto parentNode = this->parent(); parentNode != nullptr && !parentNode->isRoot(); parentNode = parentNode->parent() )
+		{
+			node = parentNode.get();
+		}
+
+		return node;
+	}
+
+	void
+	Node::moveUnderRoot () noexcept
+	{
+		const auto self = this->shared_from_this();
+		const auto formerParent = m_parent.lock();
+		const auto root = this->getRoot();
+
+		if ( formerParent == nullptr || root == nullptr || formerParent == root )
+		{
+			return;
+		}
+
+		const auto worldPlace = this->getWorldCoordinates();
+
+		/* NOTE: The former parent relays the notifications of its children by their names: out of both before any change. */
+		formerParent->forget(this);
+		formerParent->m_children.erase(this->name());
+
+		if ( root->m_children.contains(this->name()) )
+		{
+			auto freeName = this->name();
+
+			while ( root->m_children.contains(freeName) )
+			{
+				freeName += '-' + std::to_string(this->creationNumber());
+			}
+
+			TraceInfo{ClassId} << "The node '" << this->name() << "' is '" << freeName << "' under the root, where its name is used.";
+
+			this->rename(std::move(freeName));
+		}
+
+		root->m_children.emplace(this->name(), self);
+		root->observe(this);
+
+		m_parent = root;
+		m_logicStateCoordinates = worldPlace;
+
+		/* The levels of everything it carries. */
+		const auto levels = m_depth - 1U;
+
+		std::vector< Node * > pending{this};
+
+		while ( !pending.empty() )
+		{
+			auto * node = pending.back();
+			pending.pop_back();
+
+			node->m_depth -= levels;
+
+			for ( const auto & subNode : node->m_children | std::views::values )
+			{
+				pending.push_back(subNode.get());
+			}
+		}
+	}
+
+	void
+	Node::setWorldCoordinates (const CartesianFrame< float > & worldPlace) noexcept
+	{
+		const auto parentNode = m_parent.lock();
+
+		if ( parentNode == nullptr )
+		{
+			return;
+		}
+
+		if ( parentNode->isRoot() )
+		{
+			this->setLocalCoordinates(worldPlace);
+
+			return;
+		}
+
+		/* NOTE: Nothing under a parent of null size can be placed. */
+		if ( const auto worldInParent = parentNode->getWorldCoordinates().getModelMatrix().tryInverse(); worldInParent.has_value() )
+		{
+			const auto parts = decomposeTRS(worldInParent.value() * worldPlace.getModelMatrix());
+
+			this->setLocalCoordinates(CartesianFrame< float >::fromQuaternion(parts.translation, parts.rotation, parts.scale));
+		}
+	}
+
+	bool
 	Node::onProcessLogics (const Scene & scene) noexcept
 	{
+		/* What held it is gone: it falls from there. */
+		if ( m_jointAttachment != nullptr && m_jointAttachment->isBodyGone() ) [[unlikely]]
+		{
+			this->detachFromJoint();
+		}
+
 		this->updateAnimations(scene.cycle());
 
 		/* NOTE: Counted in cycles, the microseconds derived (the integer 16666 µs step lost 40 µs per second). */
@@ -1044,6 +1339,8 @@ namespace EmEn::Scenes
 	void
 	Node::destroyTree () noexcept
 	{
+		this->declareRemovedFromScene();
+
 		this->clearComponents();
 
 		this->destroyChildren();
@@ -1189,6 +1486,19 @@ namespace EmEn::Scenes
 	}
 
 	bool
+	Node::setLocalOrientation (const std::optional< Quaternion< float > > & orientation) noexcept
+	{
+		if ( !orientation.has_value() )
+		{
+			return false;
+		}
+
+		this->setLocalCoordinates(CartesianFrame< float >::fromQuaternion(m_logicStateCoordinates.position(), orientation.value(), m_logicStateCoordinates.scalingFactor()));
+
+		return true;
+	}
+
+	bool
 	Node::playAnimation (uint8_t animationID, const Variant & value, size_t /*cycle*/) noexcept
 	{
 		switch ( animationID )
@@ -1230,8 +1540,7 @@ namespace EmEn::Scenes
 				return true;
 
 			case LocalRotation :
-				// ...
-				return true;
+				return this->setLocalOrientation(AbstractEntity::animatedOrientation(value));
 
 			case LocalXRotation :
 				this->pitch(value.asFloat(), TransformSpace::Local);
@@ -1278,8 +1587,7 @@ namespace EmEn::Scenes
 				return true;
 
 			case ParentRotation :
-				// ...
-				return true;
+				return this->setLocalOrientation(AbstractEntity::animatedOrientation(value));
 
 			case ParentXRotation :
 				this->pitch(value.asFloat(), TransformSpace::Parent);
@@ -1326,8 +1634,16 @@ namespace EmEn::Scenes
 				return true;
 
 			case WorldRotation :
-				// ...
-				return true;
+			{
+				auto orientation = AbstractEntity::animatedOrientation(value);
+
+				if ( const auto parentNode = this->parent(); orientation.has_value() && parentNode != nullptr && !parentNode->isRoot() )
+				{
+					orientation = parentNode->getWorldCoordinates().toQuaternion().conjugated() * orientation.value();
+				}
+
+				return this->setLocalOrientation(orientation);
+			}
 
 			case WorldXRotation :
 				this->pitch(value.asFloat(), TransformSpace::World);
@@ -1340,6 +1656,15 @@ namespace EmEn::Scenes
 			case WorldZRotation :
 				this->roll(value.asFloat(), TransformSpace::World);
 				return true;
+
+			case LocalXAngle :
+				return this->setLocalOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), X, value));
+
+			case LocalYAngle :
+				return this->setLocalOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), Y, value));
+
+			case LocalZAngle :
+				return this->setLocalOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), Z, value));
 
 			default:
 				break;

@@ -56,11 +56,9 @@
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
-#include "Mutex.hpp"
 #include "Graphics/RenderableInstance/RenderContext.hpp" // IWYU pragma: export (the RenderPassContext / PushConstantContext of the virtual interface every instance type implements)
 #include "Graphics/RenderableInstance/RenderStateTracker.hpp" // IWYU pragma: export (render()'s tracker, for every instance type and caller)
 #include "StaticVector.hpp"
-#include "ThreadSafety.hpp"
 #include "Vulkan/AccelerationStructureBuilder.hpp" // IWYU pragma: keep (members: std::vector< BLASGeometryInput >, std::unique_ptr< AccelerationStructure / Buffer > need the complete types)
 #include "Vulkan/DescriptorSet.hpp" // IWYU pragma: keep (member: std::vector< std::unique_ptr< DescriptorSet > > needs the complete type)
 #include "Vulkan/ShaderStorageBufferObject.hpp" // IWYU pragma: keep (member: std::unique_ptr< ShaderStorageBufferObject > needs the complete type)
@@ -995,15 +993,15 @@ namespace EmEn::Graphics::RenderableInstance
 			bool createSkinningResources (const std::shared_ptr< Vulkan::Device > & device, const std::shared_ptr< Vulkan::DescriptorSetLayout > & descriptorSetLayout, uint32_t boneCount, uint32_t sectionCount) noexcept;
 
 			/**
-			 * @brief Stages the skinning matrices for the next rendered frame (CPU side only).
-			 * @note Called from the logic thread. The GPU upload is deferred to the render thread
-			 * (flushSkinningMatrices()), into the section of the frame being recorded.
-			 * @param matrices The skinning matrices to stage.
-			 * @return bool
+			 * @brief Publishes the pose of one logic cycle into a render state slot, for the render thread (CPU side only).
+			 * @note ⚠️ LOGIC thread only, from a component's publishStateForRendering(): the slot is the one the logic writes,
+			 * never the one a frame reads (Scene::publishStateForRendering(), the render state triple buffer). A frame then
+			 * draws a body and its pose of the SAME cycle. Until 2026-12-30 the pose had one staging of its own, taken when
+			 * the frame recorded its first draw: the pose could be one cycle ahead of the body.
+			 * @param writeStateIndex The render state slot to write.
+			 * @param matrices The skinning matrices of the pose. The previous pose is the business of flushSkinningMatrices().
 			 */
-			/* NOTE: Stages the CURRENT pose only (the staging interleaves {current, previous} matrices,
-			 * stride 2): the previous pose is the previous RENDERED frame's, filled by flushSkinningMatrices(). */
-			bool updateSkinningMatrices (const std::vector< Base::Math::Matrix< 4, float > > & matrices) noexcept;
+			void publishSkinningMatrices (uint32_t writeStateIndex, const std::vector< Base::Math::Matrix< 4, float > > & matrices) noexcept;
 
 			/**
 			 * @brief Returns whether skinning GPU resources are available.
@@ -1014,7 +1012,7 @@ namespace EmEn::Graphics::RenderableInstance
 			hasSkinningResources () const noexcept
 			{
 				/* NOTE: Any thread. The rendering thread creates the buffer and its descriptor sets, THEN publishes them
-				 * (createSkinningResources()); the logic thread asks at every cycle and tested the half-built vector. */
+				 * (createSkinningResources()). */
 				return m_skinningResourcesPublished.load(std::memory_order_acquire);
 			}
 
@@ -1117,20 +1115,22 @@ namespace EmEn::Graphics::RenderableInstance
 			}
 
 			/**
-			 * @brief Uploads the staged pose into the SSBO section of the frame being recorded,
+			 * @brief Uploads the pose of a render state slot into the SSBO section of the frame being recorded,
 			 * once per frame (deduplicated on the frame cursor), and selects the descriptor set
 			 * to bind. Render thread only, called by the bind sites (scene, shadow, TBN passes)
 			 * and by the RT skinned-mirror recording (SceneMetaData::recordTLASBuild) — the
 			 * dedup guarantees RT and raster skin with the exact same pose.
 			 * @note Uploading once per frame is the WHOLE fix: every pass of a frame then reads
-			 * the same section, whatever the logic thread stages meanwhile.
+			 * the same section, whatever the logic thread publishes meanwhile.
 			 * @note It also fills the previous-pose half of the staging with the pose the previous
 			 * rendered frame skinned with (zero pose velocity when the instance was not uploaded on
 			 * the immediately previous frame): motion vectors per RENDERED frame, never per logic tick.
+			 * @param readStateIndex The render state slot the frame latched. The same one for every call of a frame: the first
+			 * one decides.
 			 * @return const Vulkan::DescriptorSet *
 			 */
 			[[nodiscard]]
-			const Vulkan::DescriptorSet * flushSkinningMatrices () const noexcept;
+			const Vulkan::DescriptorSet * flushSkinningMatrices (uint32_t readStateIndex) const noexcept;
 
 			/**
 			 * @brief Prepares the renderable instance for shadow casting.
@@ -1790,15 +1790,17 @@ namespace EmEn::Graphics::RenderableInstance
 			/**
 			 * @brief Binds the PerModel set of a program: the skinning SSBO of a skeletal mesh, or the
 			 * surface (clipmaps + per-frame uniforms) of a heightfield geometry.
-			 * @param commandBuffer A reference to the command buffer.
+			 * @param passContext A reference to the pass being recorded: its command buffer, and the render state slot the frame
+			 * latched, where the pose of a skeletal mesh is read.
 			 * @param pipelineLayout A reference to the pipeline layout.
 			 * @param setIndex The PerModel set index of the program.
-			 * @param LODLevel The level of detail being drawn.
 			 * @param renderTarget A reference to the render target (for the error trace).
+			 * @param LODLevel The level of detail being drawn.
+			 * @pre The pass has a command buffer.
 			 * @return bool False if the set is missing: the draw must be skipped.
 			 */
 			[[nodiscard]]
-			bool bindPerModelSet (const Vulkan::CommandBuffer & commandBuffer, const Vulkan::PipelineLayout & pipelineLayout, uint32_t setIndex, uint32_t LODLevel, const RenderTarget::Abstract & renderTarget) const noexcept;
+			bool bindPerModelSet (const RenderPassContext & passContext, const Vulkan::PipelineLayout & pipelineLayout, uint32_t setIndex, const RenderTarget::Abstract & renderTarget, uint32_t LODLevel) const noexcept;
 
 			/**
 			 * @brief Binds the PerView set (the render target's view UBO) when the program's sealed layout declares it.
@@ -2113,17 +2115,17 @@ namespace EmEn::Graphics::RenderableInstance
 			std::unique_ptr< Vulkan::ShaderStorageBufferObject > m_skinningSSBO;
 			/** @brief Bone matrices the previous rendered frame skinned with (motion vectors double skinning; render thread only). */
 			mutable std::vector< Base::Math::Matrix< 4, float > > m_previousRenderedSkinningMatrices;
-			/** @brief Interleaved {current, previous} staging reused across updates (guarded by m_skinningStagingMutex):
-			 * the logic thread writes the current slots, the render thread the previous ones at upload. */
-			mutable std::vector< Base::Math::Matrix< 4, float > > m_skinningStaging EMEN_GUARDED_BY(m_skinningStagingMutex);
+			/** @brief The pose published per render state slot (publishSkinningMatrices()): what a frame skins with. Empty
+			 * until the first pose. */
+			std::array< std::vector< Base::Math::Matrix< 4, float > >, RenderStateSlotCount > m_publishedSkinningMatrices;
+			/** @brief Interleaved {current, previous} matrices on their way to the SSBO, reused across uploads (render thread only). */
+			mutable std::vector< Base::Math::Matrix< 4, float > > m_skinningStaging;
 			std::shared_ptr< Vulkan::DescriptorPool > m_skinningDescriptorPool;
 			/** @brief One descriptor set per SSBO section (frame in flight). */
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_skinningDescriptorSets;
 			/** @brief Set once m_skinningSSBO, its pool and its descriptor sets are all built (createSkinningResources(),
 			 * the rendering thread); never cleared before the destructor. What another thread tests (hasSkinningResources()). */
 			std::atomic< bool > m_skinningResourcesPublished{false};
-			/** @brief Protects m_skinningStaging between the logic thread (staging) and the render thread (upload). */
-			mutable Base::Mutex m_skinningStagingMutex;
 			/* Ray-tracing skinned geometry resources (per-instance).
 			 * The mirror buffer receives the compute-skinned vertices (same layout as the
 			 * source VBO) and feeds both the per-frame BLAS refit and the RT hit shading. */

@@ -104,9 +104,9 @@ M4 BIT-IDENTICAL to M3 (deterministic console camera), `basic-scenery` (skybox i
   `ProgramCacheKey::isInstanceMotionHistory`. Breaking ANY link desynchronizes the pipeline
   vertex input stride from the actual VBO. No demo content uses it yet.
 - **Skinned poses (double skinning, 2026-09-28)**: the previous pose is the one the PREVIOUS
-  RENDERED FRAME skinned with, never the previous logic tick's. The logic thread stages the
-  current pose only (`Abstract::updateSkinningMatrices()`, even slots of the stride-2 staging);
-  the render thread fills the previous slots at the once-per-frame upload
+  RENDERED FRAME skinned with, never the previous logic tick's. The logic thread publishes the
+  current pose only, in the render state slot of the cycle (`Abstract::publishSkinningMatrices()`, since 2026-12-30);
+  the render thread interleaves it with the previous one (stride 2) at the once-per-frame upload
   (`flushSkinningMatrices()`, `m_previousRenderedSkinningMatrices`). An instance not uploaded on
   the immediately previous frame (first frame, culled, bone count change) gets
   `previous == current`. ⚠️ Why: the logic runs at 60 Hz and nothing interpolates the pose between

@@ -32,21 +32,25 @@
 /* STL inclusions. */
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 /* Local inclusions for usages. */
 #include "Math/CartesianFrame.hpp"
 #include "DirectionalShadowOptions.hpp"
 #include "InstanceCluster.hpp"
+#include "Loaders/SceneData.hpp"
+#include "Math/Matrix.hpp"
 
 /* Forward declarations. */
 namespace EmEn
 {
-	namespace Scenes::Loaders
+	namespace Animations
 	{
-		struct SceneData;
-		struct NodeDescriptor;
+		class SkeletonResource;
 	}
 
 	namespace Scenes
@@ -153,6 +157,10 @@ namespace EmEn::Scenes
 			 * @param scene Reference to the scene.
 			 * @param parentNode If nullptr, mesh nodes become StaticEntity (world coordinates).
 			 *				   Otherwise, the hierarchy is built under the given node.
+			 * @note What the asset holds under a joint of a skeleton (a sword under the hand) is a node that follows the joint, under
+			 * the node that draws the skinned mesh: the application finds it there by its name, and may let it go
+			 * (Node::detachFromJoint()). An empty node there is not built, unless something is under it. A static entity never
+			 * moves: those objects then stay at the rest pose, and a warning names them.
 			 * @return bool
 			 */
 			[[nodiscard]]
@@ -162,7 +170,134 @@ namespace EmEn::Scenes
 
 			void processNodeAsStatic (const Scenes::Loaders::SceneData & sceneData, size_t rootNodeIndex, Scene & scene, const Base::Math::CartesianFrame< float > & rootParentWorldFrame) noexcept;
 
-			void processNodeAsNode (const Scenes::Loaders::SceneData & sceneData, size_t rootNodeIndex, const std::shared_ptr< Node > & rootEngineParent) noexcept;
+			/**
+			 * @brief Where a node of the asset hangs from a joint.
+			 */
+			struct JointLink final
+			{
+				/** @brief The joint: the nearest one above the node, the node itself when it is one. */
+				Scenes::Loaders::SkeletonJoint joint;
+				/** @brief The nodes of the asset between the joint and this one, at rest: neither of the two is in it. */
+				Base::Math::Matrix< 4, float > between;
+			};
+
+			/**
+			 * @brief A step of the walk that builds nodes: a node of the asset, and where it goes.
+			 */
+			struct NodeStep final
+			{
+				size_t nodeIndex{0};
+				/** @brief The engine node it goes under. */
+				std::shared_ptr< Node > parent;
+				/** @brief The joints between that parent and the node, at rest: they are not built. */
+				Base::Math::Matrix< 4, float > jointsAbove;
+				bool isUnderJoint{false};
+			};
+
+			/**
+			 * @brief Builds a node of the asset and everything under it, as nodes of the scene.
+			 * @note The joints are not built: the skeleton moves them. What they hold is set aside in m_jointObjects.
+			 * @param sceneData The loaded asset data.
+			 * @param rootNodeIndices The nodes to start from.
+			 * @param rootEngineParent The engine node they go under.
+			 */
+			void processNodesAsNodes (const Scenes::Loaders::SceneData & sceneData, const std::vector< size_t > & rootNodeIndices, const std::shared_ptr< Node > & rootEngineParent) noexcept;
+
+			/**
+			 * @brief Returns whether a node of the asset exists and was not built yet, and remembers it.
+			 * @param sceneData The loaded asset data.
+			 * @param nodeIndex The index of the node.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool visitNode (const Scenes::Loaders::SceneData & sceneData, size_t nodeIndex) noexcept;
+
+			/**
+			 * @brief Builds one node of the asset, or gives it to its parent when a node of its own would be useless.
+			 * @param sceneData The loaded asset data.
+			 * @param step The node, and where it goes.
+			 * @return std::shared_ptr< Node > The node its children go under, null when it could not be created.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Node > buildNode (const Scenes::Loaders::SceneData & sceneData, const NodeStep & step) noexcept;
+
+			/**
+			 * @brief An object of the asset met under a joint, built once the skinned mesh is.
+			 */
+			struct JointObject final
+			{
+				size_t nodeIndex{0};
+				/** @brief Where it is built when the skinned mesh is missing. */
+				std::shared_ptr< Node > parent;
+				/** @brief The joints between that parent and the object, at rest: the object is not in it. */
+				Base::Math::Matrix< 4, float > between;
+				/** @brief The joint it follows. */
+				JointLink link;
+			};
+
+			/**
+			 * @brief A step of the walk that finds what the joints hold.
+			 */
+			struct JointStep final
+			{
+				/**
+				 * @brief The top node of an object, and the joint above it.
+				 */
+				struct Object final
+				{
+					size_t nodeIndex{0};
+					JointLink link;
+				};
+
+				size_t nodeIndex{0};
+				/** @brief The joint above the node. */
+				std::optional< JointLink > link;
+				/** @brief The object the node is a part of: it follows the joint, its parts follow it. */
+				std::optional< Object > object;
+			};
+
+			/**
+			 * @brief Finds what the asset holds under the joints of a skeleton that a mesh of the asset uses.
+			 * @note Nothing to do, and nothing done, for an asset without joints.
+			 * @param sceneData The loaded asset data.
+			 */
+			void collectJointLinks (const Scenes::Loaders::SceneData & sceneData) noexcept;
+
+			/**
+			 * @brief Finds what one node of the asset hangs from, and turns the step into the one of its children.
+			 * @param sceneData The loaded asset data.
+			 * @param usedSkeletons The skeletons something is drawn with: the others move nothing.
+			 * @param step The node, and what is above it.
+			 */
+			void linkToJoint (const Scenes::Loaders::SceneData & sceneData, const std::unordered_set< const Animations::SkeletonResource * > & usedSkeletons, JointStep & step) noexcept;
+
+			/**
+			 * @brief Returns whether the scene must own something of this node itself: a mesh, a light, a pivot a clip moves.
+			 * @note The motion of a joint belongs to its skeleton: a joint alone is nothing to own.
+			 * @param sceneData The loaded asset data.
+			 * @param nodeIndex The index of the node.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool hasContent (const Scenes::Loaders::SceneData & sceneData, size_t nodeIndex) const noexcept;
+
+			/**
+			 * @brief Draws the mesh of a node descriptor on an engine node, and remembers the node of each skeleton.
+			 * @param sceneData The loaded asset data.
+			 * @param meshIndex The index of the mesh. One without a renderable is ignored.
+			 * @param componentName The name of the visual.
+			 * @param node The engine node.
+			 */
+			void attachMesh (const Scenes::Loaders::SceneData & sceneData, size_t meshIndex, const std::string & componentName, const std::shared_ptr< Node > & node) noexcept;
+
+			/**
+			 * @brief Builds an object the asset holds under a joint: a node that follows the joint (Node::attachToJoint()).
+			 * @param sceneData The loaded asset data.
+			 * @param object The object.
+			 * @return std::shared_ptr< Node > The node its children go under, null when it could not be created.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Node > buildJointObject (const Scenes::Loaders::SceneData & sceneData, const JointObject & object) noexcept;
 
 			/**
 			 * @brief Attaches the light referenced by a node descriptor to an engine entity.
@@ -211,6 +346,14 @@ namespace EmEn::Scenes
 			 */
 			std::unordered_set< size_t > m_animatedNodeIndices;
 			std::unordered_map< size_t, std::shared_ptr< Node > > m_animatedNodes;
+
+			/** @brief The nodes under a joint that hold something, and the joints that hold something themselves. */
+			std::unordered_map< size_t, JointLink > m_jointLinks;
+			/** @brief The engine node that draws a mesh of each skeleton, the first one built. */
+			std::unordered_map< const Animations::SkeletonResource *, std::shared_ptr< Node > > m_skinnedNodes;
+			std::vector< JointObject > m_jointObjects;
+			/** @brief The nodes the current build() went through: none is built twice. */
+			std::vector< uint8_t > m_visitedNodes;
 
 			DirectionalShadowOptions m_directionalLightShadows;
 			InstanceClusterOptions m_instanceClusterOptions;

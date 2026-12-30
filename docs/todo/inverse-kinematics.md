@@ -22,6 +22,9 @@ two-bone, multi-aim, chain) both have it. The engine is BELOW them.
 
 ## What remains
 
+**Ready since 2026-12-30**: the pose is evaluated after the physics and the application (animations doc 02 § *The moment of the pose*), so the body is where it will be drawn when
+a foot looks for the ground; a joint can be read (`SkeletalAnimator::findJoint()`, `jointMatrix()`).
+
 **Done, 2026-12-29** (the owner took this part out of the pause for the gaits in every direction): the two-bone solution itself,
 base `Animation/LimbReach.hpp` (`reachWithLimb()`, base doc 46), used inside the gait blend to put the feet back in place. Nothing
 else of the item was.

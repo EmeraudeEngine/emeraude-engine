@@ -468,6 +468,31 @@ namespace EmEn::Scenes::Component
 			virtual void processLogics (const Scene & scene) noexcept = 0;
 
 			/**
+			 * @brief Returns whether the component has a pose to evaluate at the end of the logic cycle: evaluatePose().
+			 * @note LOGIC thread, asked right after processLogics().
+			 * @return bool
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			needsPoseEvaluation () const noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Evaluates the pose of the component (a skinned character), AFTER the physics step and the application's own
+			 * logic of the cycle, before the publication: a clip the application starts is drawn in the same cycle.
+			 * @note LOGIC thread, from Scene::evaluatePoses(). Called only when needsPoseEvaluation() answered true.
+			 */
+			virtual
+			void
+			evaluatePose () noexcept
+			{
+
+			}
+
+			/**
 			 * @brief Returns whether the component has something to do, or to publish, at EVERY logic cycle.
 			 * @details A static entity none of whose components needs it is left out of the logic cycle and of the
 			 * publication until something changes (StaticEntity::requestLogics()).

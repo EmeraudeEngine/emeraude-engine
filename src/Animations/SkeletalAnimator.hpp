@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -329,6 +330,14 @@ namespace EmEn::Animations
 			std::vector< std::string > jointNames () const noexcept;
 
 			/**
+			 * @brief Returns the index of a joint in the skeleton.
+			 * @param jointName The name of the joint. The last one of that name, when the file gives it to several.
+			 * @return std::optional< size_t > Nothing without a skeleton or such a joint.
+			 */
+			[[nodiscard]]
+			std::optional< size_t > findJoint (const std::string & jointName) const noexcept;
+
+			/**
 			 * @brief Returns the names of all registered animation clips.
 			 * @return std::vector< std::string >
 			 */
@@ -400,6 +409,20 @@ namespace EmEn::Animations
 			}
 
 			/**
+			 * @brief Returns where a joint is, in model space: what an object it holds is placed with.
+			 * @note In the unit of the mesh, before the scale it is drawn at: Scenes::Component::Visual::jointPlace(). The bind pose
+			 * until a clip plays.
+			 * @param jointIndex The index of the joint in the skeleton: findJoint().
+			 * @return const Base::Math::Matrix< 4, float > * Null without such a joint. Valid until the skeleton changes.
+			 */
+			[[nodiscard]]
+			const Base::Math::Matrix< 4, float > *
+			jointMatrix (size_t jointIndex) const noexcept
+			{
+				return jointIndex < m_worldMatrices.size() ? &m_worldMatrices[jointIndex] : nullptr;
+			}
+
+			/**
 			 * @brief Returns the model-space bounding box of the animated skeleton joints,
 			 * recomputed at every pose update.
 			 * @note This is the JOINT box: the flesh (skinned vertices) extends beyond it.
@@ -443,6 +466,17 @@ namespace EmEn::Animations
 			 * @brief Computes world-space matrices from local poses via forward kinematics.
 			 */
 			void computeWorldMatrices () noexcept;
+
+			/**
+			 * @brief Puts the joints at the bind pose, for those who ask where they are before a clip plays.
+			 * @note The skinning matrices and the box of the joints are left alone: nothing is drawn differently.
+			 */
+			void placeJointsAtBindPose () noexcept;
+
+			/**
+			 * @brief Computes the box of the joints from their world matrices.
+			 */
+			void computeJointsBoundingBox () noexcept;
 
 			/**
 			 * @brief Computes skinning matrices from world matrices and inverse bind matrices.

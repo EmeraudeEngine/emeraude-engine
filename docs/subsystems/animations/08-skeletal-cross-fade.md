@@ -75,7 +75,7 @@ other foot): paladin 0.94 (its best, 0.96, is 0.03 cycle away), revenant 0.75 (i
 - **The mix is done on the LOCAL poses**, before the forward kinematics. Mixing world or skinning matrices shrinks the limbs.
 - **The first clip of an animator never fades in from the bind pose.** But a `Visual` starts its own first clip before the
   actor finds the animator: the actor's first `play()` must be a cut, else the character spawns out of a clip it never plays.
-- **A `play()` made after the animators of the cycle were advanced shows one cycle later**
-  ([`docs/todo/skeletal-pose-misses-the-application-logic.md`](../../todo/skeletal-pose-misses-the-application-logic.md)).
+- **A `play()` is drawn in the cycle that made it** (since 2026-12-30: [`02-animations-specific-rules.md`](02-animations-specific-rules.md)
+  § The moment of the pose). A joint read by the application is the one of the PREVIOUS cycle.
 - `Scenes::Component::NodeAnimation` shares the wrap of the time (base `wrapPlaybackTime()`), not the fade: its `play()` is
   still a cut (owner, 2026-12-29: not in this lot).

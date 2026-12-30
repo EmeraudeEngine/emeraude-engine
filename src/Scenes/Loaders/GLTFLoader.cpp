@@ -78,7 +78,6 @@
 #include "Graphics/TextureResource/Texture2D.hpp"
 #include "Graphics/Types.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
 #include "Network/PercentEncoding.hpp"
@@ -577,7 +576,7 @@ namespace EmEn::Scenes::Loaders
 		output.cameras = std::move(analysed->scene.cameras);
 		output.nodes = std::move(analysed->scene.nodes);
 		output.rootNodeIndices = std::move(analysed->scene.rootNodeIndices);
-		output.skinJointNodeIndices = std::move(analysed->scene.skinJointNodeIndices);
+		output.jointNodes = std::move(analysed->scene.jointNodes);
 		output.skeletons = m_skeletons;
 		output.animationClips = m_animationClips;
 		output.nodeAnimationClips = m_nodeAnimationClips;

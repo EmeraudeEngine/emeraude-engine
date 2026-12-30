@@ -35,7 +35,7 @@ of a skinned geometry. That is what the picture looks like; it is a reading of t
   generator calls `enableSkinning()` and declares the `SkinningMatrices` SSBO whenever `isSkeletalAnimationEnabled()`
   holds: the same skinning code as the shadow maps.
 - The set: `castShadows()` binds the PerModel set through `Abstract::bindPerModelSet()`, which binds
-  `flushSkinningMatrices()` (the staged pose, uploaded once per frame), or traces a missing "PerModel (skinning)" set.
+  `flushSkinningMatrices()` (the staged pose, uploaded once per frame; since 2026-12-30 the one of the render state slot the frame latched), or traces a missing "PerModel (skinning)" set.
 - So the code does not show a selection pass without the skinning program or without the bone set. Still unsettled:
   whether `isSkeletalAnimationEnabled()` holds for the program generated for THIS target, and what the bound section
   holds when this pass records (the pose of this frame or another one).

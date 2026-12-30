@@ -86,6 +86,10 @@ namespace EmEn::Animations
 			m_buffers.resize(jointCount);
 			m_worldMatrices.resize(jointCount);
 		}
+		else
+		{
+			m_worldMatrices.clear();
+		}
 
 		/* The joints of the overlays were those of the former skeleton. */
 		LayeredClipPlayer< float > player;
@@ -99,6 +103,8 @@ namespace EmEn::Animations
 			m_skin = {};
 			m_skinningMatrices.clear();
 		}
+
+		this->placeJointsAtBindPose();
 	}
 
 	void
@@ -114,6 +120,9 @@ namespace EmEn::Animations
 		}
 
 		m_skinningMatrices.resize(m_skin.jointCount());
+
+		/* The skin brings the space of the joints: Skin::rootTransform(). */
+		this->placeJointsAtBindPose();
 	}
 
 	bool
@@ -313,6 +322,24 @@ namespace EmEn::Animations
 		return m_player.releaseOverlay(overlay, fadeSeconds);
 	}
 
+	std::optional< size_t >
+	SkeletalAnimator::findJoint (const std::string & jointName) const noexcept
+	{
+		if ( m_skeleton == nullptr )
+		{
+			return std::nullopt;
+		}
+
+		const auto jointIndex = m_skeleton->skeleton().findJoint(jointName);
+
+		if ( jointIndex == NoParent )
+		{
+			return std::nullopt;
+		}
+
+		return static_cast< size_t >(jointIndex);
+	}
+
 	std::vector< std::string >
 	SkeletalAnimator::jointNames () const noexcept
 	{
@@ -423,6 +450,7 @@ namespace EmEn::Animations
 	SkeletalAnimator::computePose () noexcept
 	{
 		this->computeWorldMatrices();
+		this->computeJointsBoundingBox();
 		this->computeSkinningMatrices();
 	}
 
@@ -453,15 +481,32 @@ namespace EmEn::Animations
 				m_worldMatrices[i] = m_worldMatrices[static_cast< size_t >(parentIndex)] * localMatrix;
 			}
 		}
+	}
 
+	void
+	SkeletalAnimator::placeJointsAtBindPose () noexcept
+	{
+		if ( m_skeleton == nullptr )
+		{
+			return;
+		}
+
+		sampleBindPose(m_skeleton->skeleton(), std::span{m_localPoses});
+
+		this->computeWorldMatrices();
+	}
+
+	void
+	SkeletalAnimator::computeJointsBoundingBox () noexcept
+	{
 		/* Animated joints bounding box (model space): the culling volume of a skinned mesh
 		 * must FOLLOW the animation — a bind-pose volume culls the parts the pose moved
 		 * outside of it (wings vanishing at the screen edge, measured on the dragon). */
 		m_jointsBoundingBox.reset();
 
-		for ( size_t i = 0; i < jointCount; ++i )
+		for ( const auto & jointMatrix : m_worldMatrices )
 		{
-			m_jointsBoundingBox.merge(m_worldMatrices[i].column(3));
+			m_jointsBoundingBox.merge(jointMatrix.column(3));
 		}
 	}
 

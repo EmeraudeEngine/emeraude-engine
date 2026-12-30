@@ -45,10 +45,14 @@
 #include "Component/SpotLight.hpp" // IWYU pragma: keep (componentBuilder< Component::SpotLight > needs the complete type)
 #include "Component/Visual.hpp"
 #include "Graphics/Photometry.hpp"
+#include "Graphics/Renderable/Abstract.hpp"
+#include "Graphics/Renderable/SkeletalDataTrait.hpp"
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "InstanceCluster.hpp"
+#include "JointAttachment.hpp"
 #include "Loaders/SceneData.hpp"
 #include "Math/Matrix.hpp"
+#include "Math/TransformUtils.hpp"
 #include "Math/Vector.hpp"
 #include "Node.hpp"
 #include "PixelFactory/Color.hpp"
@@ -90,6 +94,68 @@ namespace EmEn::Scenes
 
 			return name + '-' + std::to_string(nodeIndex);
 		}
+
+		/**
+		 * @brief Returns the skeleton a mesh of the asset is skinned with.
+		 * @param sceneData A reference to the loaded data.
+		 * @param meshIndex The index of the mesh.
+		 * @return const Animations::SkeletonResource * Null for a mesh that is not skinned.
+		 */
+		[[nodiscard]]
+		const Animations::SkeletonResource *
+		skeletonOfMesh (const Scenes::Loaders::SceneData & sceneData, size_t meshIndex) noexcept
+		{
+			if ( meshIndex >= sceneData.meshes.size() || sceneData.meshes[meshIndex].renderable == nullptr )
+			{
+				return nullptr;
+			}
+
+			const Graphics::Renderable::Abstract & renderable = *sceneData.meshes[meshIndex].renderable;
+			const auto * skeletalData = renderable.skeletalData();
+
+			return skeletalData != nullptr ? skeletalData->skeletonResource().get() : nullptr;
+		}
+
+		/**
+		 * @brief Returns the skeletons something of the asset is drawn with: the others move nothing.
+		 * @param sceneData A reference to the loaded data.
+		 * @return std::unordered_set< const Animations::SkeletonResource * >
+		 */
+		[[nodiscard]]
+		std::unordered_set< const Animations::SkeletonResource * >
+		skeletonsInUse (const Scenes::Loaders::SceneData & sceneData) noexcept
+		{
+			std::unordered_set< const Animations::SkeletonResource * > skeletons;
+
+			for ( const auto & descriptor : sceneData.nodes )
+			{
+				if ( !descriptor.meshIndex.has_value() )
+				{
+					continue;
+				}
+
+				if ( const auto * skeleton = skeletonOfMesh(sceneData, descriptor.meshIndex.value()); skeleton != nullptr )
+				{
+					skeletons.insert(skeleton);
+				}
+			}
+
+			return skeletons;
+		}
+
+		/**
+		 * @brief Returns a frame, its scale included, from a transform.
+		 * @param matrix A reference to the matrix.
+		 * @return CartesianFrame< float >
+		 */
+		[[nodiscard]]
+		CartesianFrame< float >
+		frameOf (const Matrix< 4, float > & matrix) noexcept
+		{
+			const auto parts = decomposeTRS(matrix);
+
+			return CartesianFrame< float >::fromQuaternion(parts.translation, parts.rotation, parts.scale);
+		}
 	}
 
 	bool
@@ -121,6 +187,7 @@ namespace EmEn::Scenes
 		}
 
 		this->collectAnimatedNodeIndices(sceneData);
+		this->collectJointLinks(sceneData);
 
 		m_buildFailed = false;
 
@@ -132,6 +199,22 @@ namespace EmEn::Scenes
 			for ( const auto nodeIndex : sceneData.rootNodeIndices )
 			{
 				this->processNodeAsStatic(sceneData, nodeIndex, scene, importFrame);
+			}
+
+			if ( !m_jointLinks.empty() )
+			{
+				/* NOTE: In the order of the file: the table is not. */
+				std::string names;
+
+				for ( size_t nodeIndex = 0; nodeIndex < sceneData.nodes.size(); ++nodeIndex )
+				{
+					if ( m_jointLinks.contains(nodeIndex) )
+					{
+						names += (names.empty() ? "'" : ", '") + sceneData.nodes[nodeIndex].name + '\'';
+					}
+				}
+
+				TraceWarning{ClassId} << "The asset holds " << m_jointLinks.size() << " object(s) under the joints of a skeleton: " << names << ". A static entity does not move: they stay at the rest pose. Pass a parent node to make them follow.";
 			}
 		}
 		else
@@ -160,10 +243,17 @@ namespace EmEn::Scenes
 						continue;
 					}
 
+					/* What a joint holds follows it, once the skinned mesh is there. */
+					if ( const auto link = m_jointLinks.find(nodeIndex); link != m_jointLinks.end() )
+					{
+						m_jointObjects.push_back({.nodeIndex = nodeIndex, .parent = parentNode, .between = {}, .link = link->second});
+
+						continue;
+					}
+
 					if ( firstMesh )
 					{
-						parentNode->componentBuilder< Component::Visual >(nodeDesc.name + "/Visual")
-							.build(sceneData.meshes[meshIndex].renderable, sceneData.meshes[meshIndex].lightingEnabled ? Graphics::RenderableInstance::Lighting::Lit : Graphics::RenderableInstance::Lighting::Unlit);
+						this->attachMesh(sceneData, meshIndex, nodeDesc.name + "/Visual", parentNode);
 
 						firstMesh = false;
 					}
@@ -181,17 +271,46 @@ namespace EmEn::Scenes
 							continue;
 						}
 
-						childNode->componentBuilder< Component::Visual >(childName + "/Visual")
-							.build(sceneData.meshes[meshIndex].renderable, sceneData.meshes[meshIndex].lightingEnabled ? Graphics::RenderableInstance::Lighting::Lit : Graphics::RenderableInstance::Lighting::Unlit);
+						this->attachMesh(sceneData, meshIndex, childName + "/Visual", childNode);
+					}
+				}
+
+				for ( const auto & object : m_jointObjects )
+				{
+					if ( this->buildJointObject(sceneData, object) == nullptr )
+					{
+						m_buildFailed = true;
 					}
 				}
 			}
 			else
 			{
 				/* Default mode: build hierarchy with automatic identity flattening. */
-				for ( const auto nodeIndex : sceneData.rootNodeIndices )
+				m_visitedNodes.assign(sceneData.nodes.size(), 0);
+
+				this->processNodesAsNodes(sceneData, sceneData.rootNodeIndices, parentNode);
+
+				/* Then what the joints hold, now that the skinned meshes are there. NOTE: The list grows while it is walked: an
+				 * object may hold the joints of another skeleton. Each node is visited once: it ends. */
+				size_t index = 0;
+
+				while ( index < m_jointObjects.size() )
 				{
-					this->processNodeAsNode(sceneData, nodeIndex, parentNode);
+					const auto object = m_jointObjects[index++];
+					const auto objectNode = this->buildJointObject(sceneData, object);
+
+					if ( objectNode == nullptr )
+					{
+						m_buildFailed = true;
+
+						continue;
+					}
+
+					/* NOTE: A joint hands over its own mesh or light, never its children: they hang from it on their own. */
+					if ( !sceneData.jointNodes.contains(object.nodeIndex) )
+					{
+						this->processNodesAsNodes(sceneData, sceneData.nodes[object.nodeIndex].childIndices, objectNode);
+					}
 				}
 			}
 		}
@@ -204,6 +323,10 @@ namespace EmEn::Scenes
 		{
 			Tracer::warning(ClassId, "The asset carries node animations, which STATIC mode cannot play: a static entity bakes its world frame at build time. Pass a parent node to keep them.");
 		}
+
+		/* NOTE: Nothing of the scene is kept alive by a consumer that outlives its build. */
+		m_skinnedNodes.clear();
+		m_jointObjects.clear();
 
 		this->buildInstanceSets(sceneData, scene, importFrame);
 
@@ -520,122 +643,337 @@ namespace EmEn::Scenes
 		}
 	}
 
-	void
-	SceneDataConsumer::processNodeAsNode (const Scenes::Loaders::SceneData & sceneData, size_t rootNodeIndex, const std::shared_ptr< Node > & rootEngineParent) noexcept
+	bool
+	SceneDataConsumer::hasContent (const Scenes::Loaders::SceneData & sceneData, size_t nodeIndex) const noexcept
 	{
-		/* NOTE: an ITERATIVE walk, as processNodeAsStatic() (triad 2026-09-30). */
-		std::vector< std::pair< size_t, std::shared_ptr< Node > > > pending{{rootNodeIndex, rootEngineParent}};
+		const auto & descriptor = sceneData.nodes[nodeIndex];
+
+		return
+			descriptor.meshIndex.has_value() ||
+			(m_createLights && descriptor.lightIndex.has_value()) ||
+			(m_animatedNodeIndices.contains(nodeIndex) && !sceneData.jointNodes.contains(nodeIndex));
+	}
+
+	void
+	SceneDataConsumer::collectJointLinks (const Scenes::Loaders::SceneData & sceneData) noexcept
+	{
+		m_jointLinks.clear();
+		m_skinnedNodes.clear();
+		m_jointObjects.clear();
+
+		if ( sceneData.jointNodes.empty() )
+		{
+			return;
+		}
+
+		const auto usedSkeletons = skeletonsInUse(sceneData);
+
+		std::vector< JointStep > pending;
+		pending.reserve(sceneData.rootNodeIndices.size());
+
 		std::vector< uint8_t > visited(sceneData.nodes.size(), 0);
+
+		for ( const auto rootNodeIndex : sceneData.rootNodeIndices )
+		{
+			pending.push_back({.nodeIndex = rootNodeIndex, .link = std::nullopt, .object = std::nullopt});
+		}
 
 		while ( !pending.empty() )
 		{
-			const auto [nodeIndex, engineParent] = std::move(pending.back());
+			auto step = pending.back();
 			pending.pop_back();
 
-			if ( nodeIndex >= sceneData.nodes.size() )
+			if ( step.nodeIndex >= sceneData.nodes.size() || visited[step.nodeIndex] != 0 )
 			{
 				continue;
 			}
 
-			if ( visited[nodeIndex] != 0 )
-			{
-				TraceWarning{ClassId} << "The scene node #" << nodeIndex << " is reached twice (a cycle or a shared child): skipped.";
+			visited[step.nodeIndex] = 1;
 
-				continue;
+			const auto & childIndices = sceneData.nodes[step.nodeIndex].childIndices;
+
+			this->linkToJoint(sceneData, usedSkeletons, step);
+
+			for ( const auto childIndex : childIndices )
+			{
+				step.nodeIndex = childIndex;
+
+				pending.push_back(step);
 			}
+		}
+	}
 
-			visited[nodeIndex] = 1;
+	void
+	SceneDataConsumer::linkToJoint (const Scenes::Loaders::SceneData & sceneData, const std::unordered_set< const Animations::SkeletonResource * > & usedSkeletons, JointStep & step) noexcept
+	{
+		const auto & descriptor = sceneData.nodes[step.nodeIndex];
+		/* NOTE: A skinned mesh is placed by its own skeleton, wherever the file puts it: it is no object, what it carries is. */
+		const bool isSkinned = descriptor.meshIndex.has_value() && skeletonOfMesh(sceneData, descriptor.meshIndex.value()) != nullptr;
+		const bool isHeld = !isSkinned && this->hasContent(sceneData, step.nodeIndex);
 
-			const auto & nodeDesc = sceneData.nodes[nodeIndex];
+		if ( const auto joint = sceneData.jointNodes.find(step.nodeIndex); joint != sceneData.jointNodes.end() )
+		{
+			const auto skeletonIndex = joint->second.skeletonIndex;
 
-			/* Skip skeleton joint nodes — their transforms are driven by
-			 * the SkeletalAnimator, not by the scene node hierarchy.
-			 * However, if the joint also carries a mesh, we must process it. */
-			if ( sceneData.skinJointNodeIndices.contains(nodeIndex) && !nodeDesc.meshIndex.has_value() )
+			step.link.reset();
+			step.object.reset();
+
+			if ( skeletonIndex < sceneData.skeletons.size() && usedSkeletons.contains(sceneData.skeletons[skeletonIndex].get()) )
 			{
-				continue;
-			}
+				const JointLink link{.joint = joint->second, .between = {}};
 
-			const auto & frame = nodeDesc.localFrame;
-			const bool hasTransform = (frame.getModelMatrix() != CartesianFrame< float >{}.getModelMatrix());
-			const bool hasMesh = nodeDesc.meshIndex.has_value();
-			/* A light-only node must survive flattening: dropping it would drop the emitter with it. */
-			const bool hasLight = m_createLights && nodeDesc.lightIndex.has_value();
-			/* ⚠️ Same reasoning for an ANIMATED node, and it is the easier one to miss: a pivot that a
-			 * clip rotates typically carries no mesh and an identity rest transform — precisely what
-			 * the flattening rule discards. Flattened, the clip would drive the PARENT and swing the
-			 * whole asset instead of the part. */
-			const bool isAnimated = m_animatedNodeIndices.contains(nodeIndex);
+				step.link = link;
 
-			/* Flatten the hierarchy when possible:
-			 * - Identity transform + no mesh → skip this node, pass parent through.
-			 * - Has mesh or has transform → need a node in the scene.
-			 *   If the parent has no Visual yet, attach directly to it.
-			 *   Otherwise, create a child node. */
-			std::shared_ptr< Node > targetNode;
-
-			if ( !hasMesh && !hasLight && !hasTransform && !isAnimated )
-			{
-				/* Identity, no mesh, no light: flatten — skip this node entirely. */
-				targetNode = engineParent;
-			}
-			else if ( hasMesh && !hasLight && !hasTransform && !isAnimated && !engineParent->hasComponent() )
-			{
-				/* First mesh with identity transform: attach directly to the parent node. */
-				const auto meshIndex = nodeDesc.meshIndex.value();
-
-				if ( meshIndex < sceneData.meshes.size() && sceneData.meshes[meshIndex].renderable != nullptr )
+				if ( isHeld )
 				{
-					engineParent->componentBuilder< Component::Visual >(nodeDesc.name + "/Visual")
-						.build(sceneData.meshes[meshIndex].renderable, sceneData.meshes[meshIndex].lightingEnabled ? Graphics::RenderableInstance::Lighting::Lit : Graphics::RenderableInstance::Lighting::Unlit);
+					m_jointLinks.emplace(step.nodeIndex, link);
 				}
+			}
 
-				targetNode = engineParent;
+			return;
+		}
+
+		if ( !step.link.has_value() )
+		{
+			return;
+		}
+
+		/* NOTE: Flattened, every mesh is an object of its own. */
+		if ( !isSkinned && (m_flattenHierarchy || !step.object.has_value()) )
+		{
+			step.object = JointStep::Object{.nodeIndex = step.nodeIndex, .link = step.link.value()};
+		}
+
+		/* Something is there: the object it is a part of is worth a node. */
+		if ( isHeld && step.object.has_value() )
+		{
+			m_jointLinks.emplace(step.object->nodeIndex, step.object->link);
+		}
+
+		step.link->between *= descriptor.localFrame.getModelMatrix();
+	}
+
+	void
+	SceneDataConsumer::attachMesh (const Scenes::Loaders::SceneData & sceneData, size_t meshIndex, const std::string & componentName, const std::shared_ptr< Node > & node) noexcept
+	{
+		if ( meshIndex >= sceneData.meshes.size() || sceneData.meshes[meshIndex].renderable == nullptr )
+		{
+			return;
+		}
+
+		node->componentBuilder< Component::Visual >(componentName)
+			.build(sceneData.meshes[meshIndex].renderable, sceneData.meshes[meshIndex].lightingEnabled ? Graphics::RenderableInstance::Lighting::Lit : Graphics::RenderableInstance::Lighting::Unlit);
+
+		if ( const auto * skeleton = skeletonOfMesh(sceneData, meshIndex); skeleton != nullptr )
+		{
+			m_skinnedNodes.try_emplace(skeleton, node);
+		}
+	}
+
+	std::shared_ptr< Node >
+	SceneDataConsumer::buildJointObject (const Scenes::Loaders::SceneData & sceneData, const JointObject & object) noexcept
+	{
+		const auto & descriptor = sceneData.nodes[object.nodeIndex];
+		const auto & link = object.link;
+		const auto skinnedNode = m_skinnedNodes.find(sceneData.skeletons[link.joint.skeletonIndex].get());
+		const bool isFollowing = skinnedNode != m_skinnedNodes.end();
+		const auto & parent = isFollowing ? skinnedNode->second : object.parent;
+
+		/* A clip that moves the object writes its frame in its parent: a node of its own follows the joint then. */
+		const bool isJoint = sceneData.jointNodes.contains(object.nodeIndex);
+		const bool isAnimated = !isJoint && m_animatedNodeIndices.contains(object.nodeIndex);
+		const auto ownFrame = isAnimated ? Matrix< 4, float >{} : descriptor.localFrame.getModelMatrix();
+
+		const auto follower = parent->createChild(
+			childNodeName(*parent, isAnimated ? descriptor.name + "-Joint" : descriptor.name, object.nodeIndex),
+			frameOf(object.between * ownFrame)
+		);
+
+		if ( follower == nullptr )
+		{
+			return nullptr;
+		}
+
+		if ( !isFollowing )
+		{
+			TraceWarning{ClassId} << "The object '" << descriptor.name << "' is under a joint, but the mesh of that skeleton was not built: it stays at the rest pose.";
+		}
+		else if ( !follower->attachToJoint(parent, link.joint.jointIndex, frameOf(isJoint ? link.between : link.between * ownFrame), JointScale::Joint) )
+		{
+			return nullptr;
+		}
+
+		auto node = isAnimated ? follower->createChild(childNodeName(*follower, descriptor.name, object.nodeIndex), descriptor.localFrame) : follower;
+
+		if ( node == nullptr )
+		{
+			return nullptr;
+		}
+
+		if ( isAnimated )
+		{
+			m_animatedNodes[object.nodeIndex] = node;
+		}
+
+		if ( descriptor.meshIndex.has_value() )
+		{
+			this->attachMesh(sceneData, descriptor.meshIndex.value(), node->name() + "/Visual", node);
+		}
+
+		this->attachLight(sceneData, descriptor, *node);
+
+		return node;
+	}
+
+	void
+	SceneDataConsumer::processNodesAsNodes (const Scenes::Loaders::SceneData & sceneData, const std::vector< size_t > & rootNodeIndices, const std::shared_ptr< Node > & rootEngineParent) noexcept
+	{
+		/* NOTE: an ITERATIVE walk, as processNodeAsStatic() (triad 2026-09-30). */
+		std::vector< NodeStep > pending;
+		pending.reserve(rootNodeIndices.size());
+
+		for ( const auto nodeIndex : std::views::reverse(rootNodeIndices) )
+		{
+			pending.push_back({.nodeIndex = nodeIndex, .parent = rootEngineParent, .jointsAbove = {}, .isUnderJoint = false});
+		}
+
+		while ( !pending.empty() )
+		{
+			const auto step = std::move(pending.back());
+			pending.pop_back();
+
+			if ( !this->visitNode(sceneData, step.nodeIndex) )
+			{
+				continue;
+			}
+
+			const auto & nodeDesc = sceneData.nodes[step.nodeIndex];
+			const bool isJoint = sceneData.jointNodes.contains(step.nodeIndex);
+			const auto link = m_jointLinks.find(step.nodeIndex);
+			const bool isJointObject = link != m_jointLinks.end();
+
+			/* What a joint holds is a node that follows it, built once the skinned mesh is. */
+			if ( isJointObject )
+			{
+				m_jointObjects.push_back({.nodeIndex = step.nodeIndex, .parent = step.parent, .between = step.jointsAbove, .link = link->second});
+
+				/* NOTE: The children of an object go with it; those of a joint hang from the joint. */
+				if ( !isJoint )
+				{
+					continue;
+				}
+			}
+
+			NodeStep childStep;
+
+			/* A joint is never built: the skeleton moves it. Neither is what is empty under it. */
+			if ( (isJoint || step.isUnderJoint) && (isJointObject || !this->hasContent(sceneData, step.nodeIndex)) )
+			{
+				childStep.parent = step.parent;
+				childStep.jointsAbove = step.jointsAbove * nodeDesc.localFrame.getModelMatrix();
+				childStep.isUnderJoint = true;
 			}
 			else
 			{
-				/* Additional mesh or structural node with transform: create a child. */
-				const auto childName = childNodeName(*engineParent, nodeDesc.name, nodeIndex);
-
-				targetNode = engineParent->createChild(childName, frame);
+				childStep.parent = this->buildNode(sceneData, step);
 
 				/* NOTE: refused (deeper than Node::MaxDepth — a hostile file —, or a renamed duplicate which still
 				 * meets a sibling of that name): the subtree is skipped and the build reports a failure; it used to
 				 * dereference the null node. */
-				if ( targetNode == nullptr )
+				if ( childStep.parent == nullptr )
 				{
 					m_buildFailed = true;
 
 					continue;
 				}
-
-				if ( hasMesh )
-				{
-					const auto meshIndex = nodeDesc.meshIndex.value();
-
-					if ( meshIndex < sceneData.meshes.size() && sceneData.meshes[meshIndex].renderable != nullptr )
-					{
-						targetNode->componentBuilder< Component::Visual >(childName + "/Visual")
-							.build(sceneData.meshes[meshIndex].renderable, sceneData.meshes[meshIndex].lightingEnabled ? Graphics::RenderableInstance::Lighting::Lit : Graphics::RenderableInstance::Lighting::Unlit);
-					}
-				}
 			}
 
-			/* Safe in every branch above: whenever targetNode was flattened onto the parent, the
-			 * node was known to carry no light. */
-			this->attachLight(sceneData, nodeDesc, *targetNode);
-
-			if ( isAnimated )
-			{
-				m_animatedNodes[nodeIndex] = targetNode;
-			}
-
-			/* Children. */
 			for ( const auto & child : std::views::reverse(nodeDesc.childIndices) )
 			{
-				pending.emplace_back(child, targetNode);
+				childStep.nodeIndex = child;
+
+				pending.push_back(childStep);
 			}
 		}
+	}
+
+	bool
+	SceneDataConsumer::visitNode (const Scenes::Loaders::SceneData & sceneData, size_t nodeIndex) noexcept
+	{
+		if ( nodeIndex >= sceneData.nodes.size() )
+		{
+			return false;
+		}
+
+		if ( m_visitedNodes[nodeIndex] != 0 )
+		{
+			TraceWarning{ClassId} << "The scene node #" << nodeIndex << " is reached twice (a cycle or a shared child): skipped.";
+
+			return false;
+		}
+
+		m_visitedNodes[nodeIndex] = 1;
+
+		return true;
+	}
+
+	std::shared_ptr< Node >
+	SceneDataConsumer::buildNode (const Scenes::Loaders::SceneData & sceneData, const NodeStep & step) noexcept
+	{
+		const auto & nodeDesc = sceneData.nodes[step.nodeIndex];
+		/* NOTE: Under a joint and built here: a skinned mesh, which its own skeleton places, or the object of a skeleton nothing
+		 * is drawn with. Both at the rest pose. */
+		const auto frame = step.isUnderJoint ? frameOf(step.jointsAbove * nodeDesc.localFrame.getModelMatrix()) : nodeDesc.localFrame;
+		const bool hasTransform = (frame.getModelMatrix() != CartesianFrame< float >{}.getModelMatrix());
+		const bool hasMesh = nodeDesc.meshIndex.has_value();
+		/* A light-only node must survive flattening: dropping it would drop the emitter with it. */
+		const bool hasLight = m_createLights && nodeDesc.lightIndex.has_value();
+		/* ⚠️ Same reasoning for an ANIMATED node, and it is the easier one to miss: a pivot that a
+		 * clip rotates typically carries no mesh and an identity rest transform — precisely what
+		 * the flattening rule discards. Flattened, the clip would drive the PARENT and swing the
+		 * whole asset instead of the part. */
+		const bool isAnimated = m_animatedNodeIndices.contains(step.nodeIndex);
+
+		/* Flatten the hierarchy when possible: at the identity, a node that holds nothing gives its children to its parent, and
+		 * the first mesh is drawn by the parent itself. NOTE: No light and no clip there, by the conditions. */
+		if ( !hasTransform && !hasLight && !isAnimated )
+		{
+			if ( !hasMesh )
+			{
+				return step.parent;
+			}
+
+			if ( !step.parent->hasComponent() )
+			{
+				this->attachMesh(sceneData, nodeDesc.meshIndex.value(), nodeDesc.name + "/Visual", step.parent);
+
+				return step.parent;
+			}
+		}
+
+		/* Additional mesh or structural node with transform: create a child. */
+		const auto childName = childNodeName(*step.parent, nodeDesc.name, step.nodeIndex);
+
+		auto node = step.parent->createChild(childName, frame);
+
+		if ( node == nullptr )
+		{
+			return nullptr;
+		}
+
+		if ( hasMesh )
+		{
+			this->attachMesh(sceneData, nodeDesc.meshIndex.value(), childName + "/Visual", node);
+		}
+
+		this->attachLight(sceneData, nodeDesc, *node);
+
+		if ( isAnimated )
+		{
+			m_animatedNodes[step.nodeIndex] = node;
+		}
+
+		return node;
 	}
 
 	void

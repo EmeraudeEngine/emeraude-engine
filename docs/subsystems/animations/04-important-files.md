@@ -30,7 +30,7 @@
 - `Graphics/Renderable/ProgramCacheKey.hpp` — `isSkeletalAnimationEnabled` field
 
 ### GPU Pipeline
-- `Graphics/RenderableInstance/Abstract.hpp/.cpp` — `createSkinningResources()`, `updateSkinningMatrices()`, SSBO binding in render paths
+- `Graphics/RenderableInstance/Abstract.hpp/.cpp` — `createSkinningResources()`, `publishSkinningMatrices()` (logic), `flushSkinningMatrices()` (rendering), SSBO binding in render paths
 - `Graphics/VertexBufferFormatManager.cpp` — BoneInfluence/BoneWeight declare/jump logic
 - `Graphics/Types.hpp` — `VertexAttributeType::BoneInfluence` (18), `BoneWeight` (19)
 

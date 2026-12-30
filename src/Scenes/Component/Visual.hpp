@@ -30,8 +30,10 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 /* Local inclusions for inheritances. */
@@ -44,6 +46,7 @@
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/RenderableInstance/Unique.hpp"
 #include "Hash/FNV1a.hpp"
+#include "Math/Matrix.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Vector.hpp"
@@ -120,6 +123,17 @@ namespace EmEn::Scenes::Component
 			{
 				return m_skeletalAnimator.get();
 			}
+
+			/**
+			 * @brief Returns where a joint of the skeleton is, in the frame of the entity: as the mesh is drawn, its scale and the
+			 * local transformation of its instance included.
+			 * @note LOGIC thread. The pose of the previous logic cycle, until Scene::evaluatePoses() has run.
+			 * @param jointIndex The index of the joint in the skeleton: Animations::SkeletalAnimator::findJoint().
+			 * @return std::optional< Base::Math::Matrix< 4, float > > Nothing without a skeleton (the mesh may still be loading) or
+			 * such a joint.
+			 */
+			[[nodiscard]]
+			std::optional< Base::Math::Matrix< 4, float > > jointPlace (size_t jointIndex) const noexcept;
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::getComponentType() */
 			[[nodiscard]]
@@ -250,6 +264,21 @@ namespace EmEn::Scenes::Component
 			void processLogics (const Scene & scene) noexcept override;
 
 			/**
+			 * @copydoc EmEn::Scenes::Component::Abstract::needsPoseEvaluation() const
+			 * @note True for a skinned mesh, once its animator exists.
+			 */
+			[[nodiscard]]
+			bool
+			needsPoseEvaluation () const noexcept override
+			{
+				return m_skeletalAnimator != nullptr;
+			}
+
+			/** @copydoc EmEn::Scenes::Component::Abstract::evaluatePose()
+			 * @note Advances the animator by one logic cycle. */
+			void evaluatePose () noexcept override;
+
+			/**
 			 * @copydoc EmEn::Scenes::Component::Abstract::needsLogics() const
 			 * @note False for a loaded, still visual: a fence, a tree, a wall.
 			 */
@@ -257,8 +286,8 @@ namespace EmEn::Scenes::Component
 			bool needsLogics () const noexcept override;
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::publishStateForRendering(uint32_t)
-			 * @note Publishes the animation time of an animated instance: the frames draw the flipbook frame of the
-			 * render state they latched. */
+			 * @note Publishes the animation time of an animated instance and the pose of a skinned one: the frames draw the
+			 * flipbook frame and the pose of the render state they latched. */
 			void publishStateForRendering (uint32_t writeStateIndex) noexcept override;
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::shouldBeRemoved() */

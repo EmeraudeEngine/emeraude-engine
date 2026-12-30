@@ -26,7 +26,15 @@
 
 #include "RandomValue.hpp"
 
+/* STL inclusions. */
+#include <cstdint>
+
 /* Local inclusions. */
+#include "BaseUtility.hpp"
+#include "Math/CartesianFrame.hpp"
+#include "Math/Quaternion.hpp"
+#include "Math/Vector.hpp"
+#include "PixelFactory/Color.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Animations
@@ -196,6 +204,15 @@ namespace EmEn::Animations
 					Utility::quickRandom(minimum.blue(), maximum.blue()),
 					Utility::quickRandom(minimum.alpha(), maximum.alpha())
 				}};
+			}
+
+			case Variant::Type::QuaternionFloat :
+			{
+				/* NOTE: An orientation on the way from one to the other: a component at a time would not give a rotation. */
+				auto orientation = Math::Quaternion< float >::slerp(m_minimumValue.asQuaternionFloat(), m_maximumValue.asQuaternionFloat(), Utility::quickRandom(0.0F, 1.0F), 0.0001F);
+				orientation.normalize();
+
+				return Variant{orientation};
 			}
 
 			case Variant::Type::Null :

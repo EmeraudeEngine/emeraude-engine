@@ -31,6 +31,7 @@
 #include <cmath>
 #include <iterator>
 #include <ranges>
+#include <span>
 #include <sstream>
 #include <unordered_set>
 
@@ -63,6 +64,7 @@
 #include "Scenes/Component/Visual.hpp"
 #include "Scenes/DrawTable.hpp"
 #include "Scenes/GroundLevelInterface.hpp"
+#include "Scenes/JointAttachment.hpp"
 #include "Scenes/LightSet.hpp"
 #include "Scenes/Node.hpp"
 #include "Scenes/NodeController.hpp"
@@ -509,6 +511,8 @@ namespace EmEn::Scenes
 			controller->update();
 		}
 
+		m_posedEntities.clear();
+
 		/* Update scene static entities logics: only those that have something to do, the others are at rest. */
 		{
 			const Base::MutexLock lock{m_staticEntitiesAccess};
@@ -522,6 +526,11 @@ namespace EmEn::Scenes
 				if ( staticEntity->runLogicCycle(*this, engineCycle) )
 				{
 					this->checkEntityLocationInPhysicsOctree(staticEntity);
+				}
+
+				if ( staticEntity->needsPoseEvaluation() )
+				{
+					m_posedEntities.emplace_back(staticEntity);
 				}
 			}
 		}
@@ -546,6 +555,11 @@ namespace EmEn::Scenes
 				{
 					this->checkEntityLocationInPhysicsOctree(currentNode);
 					currentNode->recordFiledFrame(currentNode->getWorldCoordinates());
+				}
+
+				if ( currentNode->needsPoseEvaluation() )
+				{
+					m_posedEntities.emplace_back(currentNode);
 				}
 			}
 
@@ -633,6 +647,23 @@ namespace EmEn::Scenes
 		}
 
 		m_cycle++;
+	}
+
+	void
+	Scene::evaluatePoses () noexcept
+	{
+		for ( const auto & posedEntity : m_posedEntities )
+		{
+			if ( const auto entity = posedEntity.lock(); entity != nullptr )
+			{
+				entity->evaluatePoses();
+
+				m_jointFollowers.collect(*entity);
+			}
+		}
+
+		/* What a character holds goes after every pose: the character may itself follow another one. */
+		m_jointFollowers.place(m_cycle);
 	}
 
 	bool

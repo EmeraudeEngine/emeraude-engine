@@ -209,8 +209,10 @@ namespace EmEn::Graphics::RenderableInstance
 	uint64_t Abstract::s_skinningFrameCursor{0};
 
 	bool
-	Abstract::bindPerModelSet (const CommandBuffer & commandBuffer, const PipelineLayout & pipelineLayout, uint32_t setIndex, uint32_t LODLevel, const RenderTarget::Abstract & renderTarget) const noexcept
+	Abstract::bindPerModelSet (const RenderPassContext & passContext, const PipelineLayout & pipelineLayout, uint32_t setIndex, const RenderTarget::Abstract & renderTarget, uint32_t LODLevel) const noexcept
 	{
+		const auto & commandBuffer = *passContext.commandBuffer;
+
 		/* A heightfield's surface is the GEOMETRY's (one clipmap, whatever the instance), selected
 		 * for the frame being recorded by Geometry::Interface::updateSurfaceVideoMemory(). */
 		if ( const auto * geometry = m_renderable->geometry(LODLevel); geometry != nullptr && geometry->heightfieldSurfaceEnabled() )
@@ -245,8 +247,8 @@ namespace EmEn::Graphics::RenderableInstance
 			return false;
 		}
 
-		/* Upload the staged pose ONCE per frame; every pass then binds the same section. */
-		commandBuffer.bind(*this->flushSkinningMatrices(), pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, setIndex);
+		/* Upload the published pose ONCE per frame; every pass then binds the same section. */
+		commandBuffer.bind(*this->flushSkinningMatrices(passContext.readStateIndex), pipelineLayout, VK_PIPELINE_BIND_POINT_GRAPHICS, setIndex);
 
 		return true;
 	}
@@ -460,44 +462,27 @@ namespace EmEn::Graphics::RenderableInstance
 			}
 		}
 
-		/* The publication, LAST: the logic thread stages its poses from here on (hasSkinningResources()). */
+		/* The publication, LAST: another thread may test it (hasSkinningResources()). */
 		m_skinningResourcesPublished.store(true, std::memory_order_release);
 
 		return true;
 	}
 
-	bool
-	Abstract::updateSkinningMatrices (const std::vector< Matrix< 4, float > > & matrices) noexcept
+	void
+	Abstract::publishSkinningMatrices (uint32_t writeStateIndex, const std::vector< Matrix< 4, float > > & matrices) noexcept
 	{
-		/* NOTE: The logic thread. The published flag, never the buffer pointer the rendering thread is writing. */
-		if ( !this->hasSkinningResources() || matrices.empty() )
+		if ( writeStateIndex >= m_publishedSkinningMatrices.size() ) [[unlikely]]
 		{
-			return false;
+			return;
 		}
 
-		const Base::MutexLock lock{m_skinningStagingMutex};
-
-		/* Interleaved {current, previous} (stride 2) — matches the vertex shader layout
-		 * (double skinning for the motion vectors). The logic thread writes the CURRENT slots only:
-		 * the previous pose is the one the PREVIOUS RENDERED FRAME skinned with, known only to the
-		 * render thread (flushSkinningMatrices). Archiving it here, once per logic tick, reported the
-		 * last tick's motion on every frame rendered between two ticks while the geometry stood
-		 * still — the TAA reprojected along it and combed the Paladin's sword (2026-09-28). */
-		m_skinningStaging.resize(matrices.size() * 2UL);
-
-		for ( size_t index = 0; index < matrices.size(); ++index )
-		{
-			m_skinningStaging[index * 2UL] = matrices[index];
-		}
-
-		/* NOTE: No GPU write here — the logic thread only STAGES. The render thread uploads
-		 * once per rendered frame into the section of the frame being recorded
-		 * (flushSkinningMatrices), so every pass of a frame skins with the same pose. */
-		return true;
+		/* NOTE: No lock: the slot is the one the logic thread writes, never the one a frame reads (the render state triple
+		 * buffer). No GPU write either: the render thread uploads once per rendered frame (flushSkinningMatrices()). */
+		*std::next(m_publishedSkinningMatrices.begin(), static_cast< std::ptrdiff_t >(writeStateIndex)) = matrices;
 	}
 
 	const DescriptorSet *
-	Abstract::flushSkinningMatrices () const noexcept
+	Abstract::flushSkinningMatrices (uint32_t readStateIndex) const noexcept
 	{
 		const auto frameCursor = s_skinningFrameCursor;
 
@@ -510,41 +495,42 @@ namespace EmEn::Graphics::RenderableInstance
 
 		const auto section = static_cast< uint32_t >(frameCursor % m_skinningDescriptorSets.size());
 
+		/* The pose of the render state the frame latched: the same logic cycle as the world frame of the body, and of whatever
+		 * is held in its hands. */
+		const auto & pose = *std::next(m_publishedSkinningMatrices.cbegin(), static_cast< std::ptrdiff_t >(readStateIndex % m_publishedSkinningMatrices.size()));
+
+		/* An empty slot (no pose evaluated yet): the sections hold the identity poses written at creation, binding the
+		 * section as-is is correct. */
+		if ( !pose.empty() )
 		{
-			const Base::MutexLock lock{m_skinningStagingMutex};
-
-			/* Empty staging (no animation played yet): the sections hold the identity poses
-			 * written at creation, binding the section as-is is correct. */
-			if ( !m_skinningStaging.empty() )
+			/* The previous pose is the one the previous rendered frame skinned with, so the motion
+			 * vectors match what reached the screen: zero between two logic ticks, one tick when one
+			 * landed, two when two did. An instance not uploaded on the immediately previous frame
+			 * (culled, first frame, bone count change) has no such pose: zero pose velocity.
+			 * ⚠️ Never the pose of the previous LOGIC tick: it reported a motion on every frame rendered between two
+			 * ticks while the geometry stood still — the TAA reprojected along it and combed the Paladin's sword
+			 * (2026-09-28). */
+			if ( m_skinningUploadedFrame + 1 != frameCursor || m_previousRenderedSkinningMatrices.size() != pose.size() )
 			{
-				const auto boneCount = m_skinningStaging.size() / 2UL;
-
-				/* The previous pose is the one the previous rendered frame skinned with, so the motion
-				 * vectors match what reached the screen: zero between two logic ticks, one tick when one
-				 * landed, two when two did. An instance not uploaded on the immediately previous frame
-				 * (culled, first frame, bone count change) has no such pose: zero pose velocity. */
-				if ( m_skinningUploadedFrame + 1 != frameCursor || m_previousRenderedSkinningMatrices.size() != boneCount )
-				{
-					m_previousRenderedSkinningMatrices.resize(boneCount);
-
-					for ( size_t index = 0; index < boneCount; ++index )
-					{
-						m_previousRenderedSkinningMatrices[index] = m_skinningStaging[index * 2UL];
-					}
-				}
-
-				for ( size_t index = 0; index < boneCount; ++index )
-				{
-					m_skinningStaging[(index * 2UL) + 1UL] = m_previousRenderedSkinningMatrices[index];
-					m_previousRenderedSkinningMatrices[index] = m_skinningStaging[index * 2UL];
-				}
-
-				m_skinningSSBO->writeData(MemoryRegion{
-					m_skinningStaging.data(),
-					m_skinningStaging.size() * sizeof(Matrix< 4, float >),
-					static_cast< size_t >(m_skinningSectionSize * section)
-				});
+				m_previousRenderedSkinningMatrices = pose;
 			}
+
+			/* Interleaved {current, previous} (stride 2), the layout of the shaders (double skinning). */
+			m_skinningStaging.resize(pose.size() * 2UL);
+
+			for ( size_t index = 0; index < pose.size(); ++index )
+			{
+				m_skinningStaging[index * 2UL] = pose[index];
+				m_skinningStaging[(index * 2UL) + 1UL] = m_previousRenderedSkinningMatrices[index];
+			}
+
+			m_previousRenderedSkinningMatrices = pose;
+
+			m_skinningSSBO->writeData(MemoryRegion{
+				m_skinningStaging.data(),
+				m_skinningStaging.size() * sizeof(Matrix< 4, float >),
+				static_cast< size_t >(m_skinningSectionSize * section)
+			});
 		}
 
 		m_skinningBoundSection = section;
@@ -1497,7 +1483,7 @@ namespace EmEn::Graphics::RenderableInstance
 		}
 
 		/* Bind the PerModel set: skinning SSBO of a skeletal mesh, or surface of a heightfield. */
-		if ( setIndexes.isSetEnabled(Saphir::SetType::PerModel) && !this->bindPerModelSet(commandBuffer, *pipelineLayout, setIndexes.set(Saphir::SetType::PerModel), LODLevel, *renderTarget) )
+		if ( setIndexes.isSetEnabled(Saphir::SetType::PerModel) && !this->bindPerModelSet(passContext, *pipelineLayout, setIndexes.set(Saphir::SetType::PerModel), *renderTarget, LODLevel) )
 		{
 			return;
 		}
@@ -1594,7 +1580,7 @@ namespace EmEn::Graphics::RenderableInstance
 		}
 
 		/* Bind the PerModel set: skinning SSBO of a skeletal mesh, or surface of a heightfield. */
-		if ( setIndexes.isSetEnabled(Saphir::SetType::PerModel) && !this->bindPerModelSet(commandBuffer, *pipelineLayout, setIndexes.set(Saphir::SetType::PerModel), LODLevel, *renderTarget) )
+		if ( setIndexes.isSetEnabled(Saphir::SetType::PerModel) && !this->bindPerModelSet(passContext, *pipelineLayout, setIndexes.set(Saphir::SetType::PerModel), *renderTarget, LODLevel) )
 		{
 			return;
 		}
@@ -1775,7 +1761,7 @@ namespace EmEn::Graphics::RenderableInstance
 		}
 
 		/* Bind the PerModel set: skinning SSBO of a skeletal mesh, or surface of a heightfield. */
-		if ( setIndexes.isSetEnabled(Saphir::SetType::PerModel) && !this->bindPerModelSet(commandBuffer, *pipelineLayout, setIndexes.set(Saphir::SetType::PerModel), LODLevel, *renderTarget) )
+		if ( setIndexes.isSetEnabled(Saphir::SetType::PerModel) && !this->bindPerModelSet(passContext, *pipelineLayout, setIndexes.set(Saphir::SetType::PerModel), *renderTarget, LODLevel) )
 		{
 			return false;
 		}

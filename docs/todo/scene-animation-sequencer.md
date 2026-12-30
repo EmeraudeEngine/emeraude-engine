@@ -105,9 +105,9 @@ conclude from `NodeAnimation` that the interface is unnecessary.
 **A seek is not a play**: jumping to a time must give the same scene as playing up to it. Relative channels (the nodes'
 `…Translation` ones) and events do not have that property by themselves.
 
-**The sails of a windmill need an angle at a time.** The per-axis rotations of a node are increments per cycle, and the
-absolute ones are empty (`absolute-rotation-animation-does-nothing`): turning works today, but seeking, or stopping at an angle, does not.
-A full turn also needs an axis and an angle: interpolated as orientations, 0° to 360° is no motion at all.
+**The sails of a windmill need an angle at a time.** The per-axis rotations of a node are increments per cycle: never a channel of the sequencer. The
+angles (`LocalZAngle`…) and the orientations (`LocalRotation`…) are set since 2026-12-30 (animations doc 02 § *Turning a node or a static entity*):
+seeking works with them. A full turn takes an angle: interpolated as orientations, 0° to 360° is no motion at all.
 
 **Animated is not outside the physics**: an animated node with a collision model is a KINEMATIC body, it pushes what it meets
 and carries what stands on it, but nothing stops it. Say per object whether it collides. A loop that jumps back to its start teleports the body, and

@@ -37,6 +37,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -767,15 +768,99 @@ namespace EmEn::Scenes::Loaders::FBX
 		}
 
 		/**
+		 * @brief Builds one joint of a skin: its name, its parent, its bind and rest poses.
+		 * @param cluster The cluster of the joint. Null, or without a bone: a joint that names nothing, at the identity.
+		 * @param jointIndex The index of the joint in the skin.
+		 * @param boneNodeToJointIndex The joint each bone node of the skin is.
+		 * @param uniformScale The uniform scale applied to the translations.
+		 * @return Joint< float >
+		 */
+		[[nodiscard]]
+		Joint< float >
+		describeJoint (const ufbx_skin_cluster * cluster, size_t jointIndex, const std::unordered_map< const ufbx_node *, int32_t > & boneNodeToJointIndex, float uniformScale) noexcept
+		{
+			Joint< float > joint;
+
+			if ( cluster == nullptr || cluster->bone_node == nullptr )
+			{
+				joint.name = "missing_bone_" + std::to_string(jointIndex);
+				joint.parentIndex = NoParent;
+
+				return joint;
+			}
+
+			const ufbx_node & bone = *cluster->bone_node;
+
+			joint.name = (bone.name.length == 0)
+				? "bone_" + std::to_string(jointIndex)
+				: std::string{bone.name.data, bone.name.length};
+
+			/* geometry_to_bone is ufbx's inverse bind matrix in Vulkan-friendly
+			 * form (local vertex → bone space). Perfect match for the engine. */
+			joint.inverseBindMatrix = convertUfbxMatrix(cluster->geometry_to_bone);
+
+			/* Scale the translation column of the inverse bind matrix to keep
+			 * the binding math coherent with scaled vertex positions and
+			 * scaled joint TRS translations. Linear part (rotation + uniform
+			 * 1x1 scale) is unaffected by uniform scaling around origin. */
+			joint.inverseBindMatrix[M4x4Col3Row0] *= uniformScale;
+			joint.inverseBindMatrix[M4x4Col3Row1] *= uniformScale;
+			joint.inverseBindMatrix[M4x4Col3Row2] *= uniformScale;
+
+			/* Walk up the bone's parent chain until we hit another bone
+			 * belonging to this skin; that is this joint's parent joint. */
+			joint.parentIndex = NoParent;
+
+			const ufbx_node * parent = bone.parent;
+
+			while ( parent != nullptr && !parent->is_root )
+			{
+				const auto it = boneNodeToJointIndex.find(parent);
+
+				if ( it != boneNodeToJointIndex.end() )
+				{
+					joint.parentIndex = it->second;
+					break;
+				}
+
+				parent = parent->parent;
+			}
+
+			/* Rest-pose TRS taken from the bone's static local_transform —
+			 * this matches what scene-node descriptors use for non-skinned
+			 * transforms and what the SkeletalAnimator expects as the bind
+			 * baseline. Animations override this at runtime via the clips
+			 * built in describeAnimations(). */
+			const auto & trs = bone.local_transform;
+
+			joint.translation = Vector< 3, float >{static_cast< float >(trs.translation.x) * uniformScale, static_cast< float >(trs.translation.y) * uniformScale, static_cast< float >(trs.translation.z) * uniformScale};
+
+			joint.rotation = Quaternion< float >{
+				static_cast< float >(trs.rotation.x),
+				static_cast< float >(trs.rotation.y),
+				static_cast< float >(trs.rotation.z),
+				static_cast< float >(trs.rotation.w)
+			};
+
+			joint.scale = {
+				static_cast< float >(trs.scale.x),
+				static_cast< float >(trs.scale.y),
+				static_cast< float >(trs.scale.z)
+			};
+
+			return joint;
+		}
+
+		/**
 		 * @brief Builds the skeleton and the skin of every skin deformer.
 		 * @param scene The ufbx scene.
 		 * @param resourcePrefix The resource name prefix.
 		 * @param options The loader options.
 		 * @param skins The skins, by skin deformer index.
-		 * @param skinJointNodes The bone nodes of every skin.
+		 * @param boneNodes The bone nodes of every skin, with the joint each one is.
 		 */
 		void
-		describeSkins (const ufbx_scene & scene, const std::string & resourcePrefix, const LoaderOptions & options, std::vector< std::optional< Skin > > & skins, std::unordered_set< const ufbx_node * > & skinJointNodes) noexcept
+		describeSkins (const ufbx_scene & scene, const std::string & resourcePrefix, const LoaderOptions & options, std::vector< std::optional< Skin > > & skins, std::unordered_map< const ufbx_node *, SkeletonJoint > & boneNodes) noexcept
 		{
 			if ( scene.skin_deformers.count == 0 )
 			{
@@ -820,77 +905,8 @@ namespace EmEn::Scenes::Loaders::FBX
 
 				for ( size_t ci = 0; ci < jointCount; ++ci )
 				{
-					const ufbx_skin_cluster * cluster = skin.clusters.data[ci];
-
-					if ( cluster == nullptr || cluster->bone_node == nullptr )
-					{
-						joints[ci].name = "missing_bone_" + std::to_string(ci);
-						joints[ci].parentIndex = NoParent;
-						inverseBindMatrices[ci] = Matrix< 4, float >{};
-
-						continue;
-					}
-
-					const ufbx_node & bone = *cluster->bone_node;
-
-					joints[ci].name = (bone.name.length == 0)
-						? "bone_" + std::to_string(ci)
-						: std::string{bone.name.data, bone.name.length};
-
-					/* geometry_to_bone is ufbx's inverse bind matrix in Vulkan-friendly
-					 * form (local vertex → bone space). Perfect match for the engine. */
-					inverseBindMatrices[ci] = convertUfbxMatrix(cluster->geometry_to_bone);
-
-					/* Scale the translation column of the inverse bind matrix to keep
-					 * the binding math coherent with scaled vertex positions and
-					 * scaled joint TRS translations. Linear part (rotation + uniform
-					 * 1x1 scale) is unaffected by uniform scaling around origin. */
-					inverseBindMatrices[ci][M4x4Col3Row0] *= options.uniformScale;
-					inverseBindMatrices[ci][M4x4Col3Row1] *= options.uniformScale;
-					inverseBindMatrices[ci][M4x4Col3Row2] *= options.uniformScale;
-
-					joints[ci].inverseBindMatrix = inverseBindMatrices[ci];
-
-					/* Walk up the bone's parent chain until we hit another bone
-					 * belonging to this skin; that is this joint's parent joint. */
-					joints[ci].parentIndex = NoParent;
-
-					const ufbx_node * parent = bone.parent;
-
-					while ( parent != nullptr && !parent->is_root )
-					{
-						const auto it = boneNodeToJointIndex.find(parent);
-
-						if ( it != boneNodeToJointIndex.end() )
-						{
-							joints[ci].parentIndex = it->second;
-							break;
-						}
-
-						parent = parent->parent;
-					}
-
-					/* Rest-pose TRS taken from the bone's static local_transform —
-					 * this matches what scene-node descriptors use for non-skinned
-					 * transforms and what the SkeletalAnimator expects as the bind
-					 * baseline. Animations override this at runtime via the clips
-					 * built in describeAnimations(). */
-					const auto & trs = bone.local_transform;
-
-					joints[ci].translation = Vector< 3, float >{static_cast< float >(trs.translation.x) * options.uniformScale, static_cast< float >(trs.translation.y) * options.uniformScale, static_cast< float >(trs.translation.z) * options.uniformScale};
-
-					joints[ci].rotation = Quaternion< float >{
-						static_cast< float >(trs.rotation.x),
-						static_cast< float >(trs.rotation.y),
-						static_cast< float >(trs.rotation.z),
-						static_cast< float >(trs.rotation.w)
-					};
-
-					joints[ci].scale = {
-						static_cast< float >(trs.scale.x),
-						static_cast< float >(trs.scale.y),
-						static_cast< float >(trs.scale.z)
-					};
+					joints[ci] = describeJoint(skin.clusters.data[ci], ci, boneNodeToJointIndex, options.uniformScale);
+					inverseBindMatrices[ci] = joints[ci].inverseBindMatrix;
 				}
 
 				Skeleton< float > skeleton{std::move(joints)};
@@ -922,7 +938,7 @@ namespace EmEn::Scenes::Loaders::FBX
 
 					if ( cluster != nullptr && cluster->bone_node != nullptr )
 					{
-						skinJointNodes.insert(cluster->bone_node);
+						boneNodes.try_emplace(cluster->bone_node, SkeletonJoint{.skeletonIndex = skinIndex, .jointIndex = ci});
 					}
 				}
 			}
@@ -1140,108 +1156,42 @@ namespace EmEn::Scenes::Loaders::FBX
 		}
 
 		/**
-		 * @brief Builds the node descriptors, the roots and the descriptor indices of the bone nodes.
-		 * @param scene The ufbx scene.
-		 * @param resourcePrefix The resource name prefix.
+		 * @brief Returns whether the options leave a node out: its own name, or the one of a node above it, is in
+		 * LoaderOptions::excludedNodeNames. A node left out takes everything under it along.
+		 * @param node The node.
 		 * @param options The loader options.
-		 * @param skinJointNodes The bone nodes collected by describeSkins().
-		 * @param asset The asset receiving the nodes.
+		 * @return bool
+		 */
+		[[nodiscard]]
+		bool
+		isExcluded (const ufbx_node & node, const LoaderOptions & options) noexcept
+		{
+			if ( options.excludedNodeNames.empty() )
+			{
+				return false;
+			}
+
+			for ( const auto * current = &node; current != nullptr && !current->is_root; current = current->parent )
+			{
+				if ( current->name.length > 0 && options.excludedNodeNames.contains(std::string{current->name.data, current->name.length}) )
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/**
+		 * @brief Gives every node descriptor its children, and the asset its roots (the children of the ufbx root).
+		 * @param scene The ufbx scene.
+		 * @param nodeIndexMap The descriptor of each ufbx node. A node left out has none.
+		 * @param asset The asset whose nodes are wired.
 		 */
 		void
-		describeNodes (const ufbx_scene & scene, const std::string & resourcePrefix, const LoaderOptions & options, const std::unordered_set< const ufbx_node * > & skinJointNodes, Asset & asset) noexcept
+		wireNodes (const ufbx_scene & scene, const std::unordered_map< const ufbx_node *, size_t > & nodeIndexMap, Asset & asset) noexcept
 		{
-			/* Build a lookup from ufbx_node to its index in the ufbx scene,
-			 * which becomes the corresponding index in SceneData::nodes. */
-			std::unordered_map< const ufbx_node *, size_t > nodeIndexMap;
-			nodeIndexMap.reserve(scene.nodes.count);
-
-			asset.nodes.clear();
-			asset.nodes.reserve(scene.nodes.count);
-
-			/* Build a mapping from ufbx mesh element_id to its index in output.meshes. */
-			std::unordered_map< uint32_t, size_t > meshElementToIndex;
-			meshElementToIndex.reserve(scene.meshes.count);
-
-			for ( size_t index = 0; index < scene.meshes.count; ++index )
-			{
-				meshElementToIndex[scene.meshes.data[index]->element_id] = index;
-			}
-
-			/* Exclusion helper: a node is filtered out if its own name or any
-			 * ancestor's name appears in LoaderOptions::excludedNodeNames.
-			 * Skipping a parent transparently skips the entire subtree. */
-			const auto isExcluded = [&options] (const ufbx_node * node) noexcept {
-				if ( options.excludedNodeNames.empty() )
-				{
-					return false;
-				}
-
-				while ( node != nullptr && !node->is_root )
-				{
-					if ( node->name.length > 0 )
-					{
-						const std::string name{node->name.data, node->name.length};
-
-						if ( options.excludedNodeNames.contains(name) )
-						{
-							return true;
-						}
-					}
-
-					node = node->parent;
-				}
-
-				return false;
-			};
-
-			/* First pass: allocate a NodeDescriptor slot for every ufbx node (skipping the
-			 * root node itself, whose transform is identity by ufbx convention). */
-			for ( size_t index = 0; index < scene.nodes.count; ++index )
-			{
-				const ufbx_node * node = scene.nodes.data[index];
-
-				if ( node == nullptr || node->is_root )
-				{
-					continue;
-				}
-
-				if ( isExcluded(node) )
-				{
-					continue;
-				}
-
-				const auto descriptorIndex = asset.nodes.size();
-
-				nodeIndexMap[node] = descriptorIndex;
-
-				/* Resolve the bone nodes collected by describeSkins() to their COMPACTED descriptor
-				 * index. Doing it here is the whole point: this is the only place where the
-				 * mapping exists. A bone that is excluded never gets an index, and therefore
-				 * never makes the consumer skip an unrelated node. */
-				if ( skinJointNodes.contains(node) )
-				{
-					asset.skinJointNodeIndices.insert(descriptorIndex);
-				}
-
-				NodeDescriptor descriptor;
-				descriptor.name = buildNodeName(resourcePrefix, *node);
-				descriptor.localFrame = extractFrameFromNode(*node);
-
-				if ( node->mesh != nullptr )
-				{
-					const auto it = meshElementToIndex.find(node->mesh->element_id);
-
-					if ( it != meshElementToIndex.end() )
-					{
-						descriptor.meshIndex = it->second;
-					}
-				}
-
-				asset.nodes.push_back(std::move(descriptor));
-			}
-
-			/* Second pass: wire children and collect roots (children of the ufbx root).
-			 * NOTE: in the FILE order (scene.nodes), never by iterating nodeIndexMap: an unordered_map keyed by pointer
+			/* NOTE: In the FILE order (scene.nodes), never by iterating nodeIndexMap: an unordered_map keyed by pointer
 			 * yields a different order on every run — the order of the roots and children, and therefore which duplicate
 			 * name the scene keeps verbatim (SceneDataConsumer renames the later ones), changed from run to run. */
 			asset.rootNodeIndices.clear();
@@ -1280,6 +1230,83 @@ namespace EmEn::Scenes::Loaders::FBX
 					}
 				}
 			}
+		}
+
+		/**
+		 * @brief Builds the node descriptors, the roots and the descriptor indices of the bone nodes.
+		 * @param scene The ufbx scene.
+		 * @param resourcePrefix The resource name prefix.
+		 * @param options The loader options.
+		 * @param boneNodes The bone nodes collected by describeSkins(), with the joint each one is.
+		 * @param asset The asset receiving the nodes.
+		 */
+		void
+		describeNodes (const ufbx_scene & scene, const std::string & resourcePrefix, const LoaderOptions & options, const std::unordered_map< const ufbx_node *, SkeletonJoint > & boneNodes, Asset & asset) noexcept
+		{
+			/* Build a lookup from ufbx_node to its index in the ufbx scene,
+			 * which becomes the corresponding index in SceneData::nodes. */
+			std::unordered_map< const ufbx_node *, size_t > nodeIndexMap;
+			nodeIndexMap.reserve(scene.nodes.count);
+
+			asset.nodes.clear();
+			asset.nodes.reserve(scene.nodes.count);
+
+			/* Build a mapping from ufbx mesh element_id to its index in output.meshes. */
+			std::unordered_map< uint32_t, size_t > meshElementToIndex;
+			meshElementToIndex.reserve(scene.meshes.count);
+
+			for ( size_t index = 0; index < scene.meshes.count; ++index )
+			{
+				meshElementToIndex[scene.meshes.data[index]->element_id] = index;
+			}
+
+			/* Allocate a NodeDescriptor slot for every ufbx node (skipping the
+			 * root node itself, whose transform is identity by ufbx convention). */
+			for ( size_t index = 0; index < scene.nodes.count; ++index )
+			{
+				const ufbx_node * node = scene.nodes.data[index];
+
+				if ( node == nullptr || node->is_root )
+				{
+					continue;
+				}
+
+				if ( isExcluded(*node, options) )
+				{
+					continue;
+				}
+
+				const auto descriptorIndex = asset.nodes.size();
+
+				nodeIndexMap[node] = descriptorIndex;
+
+				/* Resolve the bone nodes collected by describeSkins() to their COMPACTED descriptor
+				 * index. Doing it here is the whole point: this is the only place where the
+				 * mapping exists. A bone that is excluded never gets an index, and therefore
+				 * never makes the consumer skip an unrelated node. */
+				if ( const auto bone = boneNodes.find(node); bone != boneNodes.end() )
+				{
+					asset.jointNodes.try_emplace(descriptorIndex, bone->second);
+				}
+
+				NodeDescriptor descriptor;
+				descriptor.name = buildNodeName(resourcePrefix, *node);
+				descriptor.localFrame = extractFrameFromNode(*node);
+
+				if ( node->mesh != nullptr )
+				{
+					const auto it = meshElementToIndex.find(node->mesh->element_id);
+
+					if ( it != meshElementToIndex.end() )
+					{
+						descriptor.meshIndex = it->second;
+					}
+				}
+
+				asset.nodes.push_back(std::move(descriptor));
+			}
+
+			wireNodes(scene, nodeIndexMap, asset);
 		}
 	}
 
@@ -1328,13 +1355,13 @@ namespace EmEn::Scenes::Loaders::FBX
 		Asset asset;
 
 		/* Bone nodes collected by describeSkins(). They are kept as ufbx POINTERS, never as
-		 * element ids: SceneData::skinJointNodeIndices is consumed as an index into
+		 * element ids: SceneData::jointNodes is consumed as an index into
 		 * SceneData::nodes, which describeNodes() COMPACTS (the root and every
 		 * excluded subtree are skipped). The two numbering schemes do not coincide, and
 		 * feeding an element id to the consumer makes it drop an unrelated node together
 		 * with its whole subtree. describeNodes() resolves these pointers to real
 		 * node indices once the compaction is known. */
-		std::unordered_set< const ufbx_node * > skinJointNodes;
+		std::unordered_map< const ufbx_node *, SkeletonJoint > boneNodes;
 
 		/* Pipeline: Images → Materials → Meshes → Skins → Animations → Node descriptors. */
 		describeImages(scene, resourcePrefix, basePath, asset.images);
@@ -1343,11 +1370,11 @@ namespace EmEn::Scenes::Loaders::FBX
 
 		if ( !options.skipSkinning )
 		{
-			describeSkins(scene, resourcePrefix, options, asset.skins, skinJointNodes);
+			describeSkins(scene, resourcePrefix, options, asset.skins, boneNodes);
 			describeAnimations(scene, resourcePrefix, options, asset.clips);
 		}
 
-		describeNodes(scene, resourcePrefix, options, skinJointNodes, asset);
+		describeNodes(scene, resourcePrefix, options, boneNodes, asset);
 
 		return asset;
 	}

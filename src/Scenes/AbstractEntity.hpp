@@ -43,6 +43,7 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 /* Local inclusions for inheritances. */
 #include "FlagArrayTrait.hpp"
@@ -59,6 +60,7 @@
 #include "Graphics/Renderable/MeshResource.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/OrientedCuboid.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
@@ -74,6 +76,7 @@ namespace EmEn
 	namespace Base
 	{
 		class Any;
+		class Variant;
 	}
 
 	namespace Graphics::RenderableInstance
@@ -94,6 +97,7 @@ namespace EmEn
 	namespace Scenes
 	{
 		class AbstractEntity;
+		class Node;
 		class Scene;
 		struct EntityDrawing;
 
@@ -869,6 +873,69 @@ namespace EmEn::Scenes
 			bool processLogics (const Scene & scene, size_t engineCycle) noexcept;
 
 			/**
+			 * @brief Returns whether a component had a pose to evaluate at the last processLogics(): evaluatePoses().
+			 * @note LOGIC thread.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			needsPoseEvaluation () const noexcept
+			{
+				return m_needsPoseEvaluation;
+			}
+
+			/**
+			 * @brief Evaluates the poses of the components, after the physics step and the application's logic of the cycle.
+			 * @note LOGIC thread, from Scene::evaluatePoses(), between processLogics() and publishStateForRendering(). The render
+			 * box follows the pose at once: both are published together. The collision shape follows it at the next
+			 * processLogics(), before the physics step reads it.
+			 */
+			void evaluatePoses () noexcept;
+
+			/**
+			 * @brief Adds a node to those that follow a joint of this entity: Node::attachToJoint() does it.
+			 * @note LOGIC thread, or the thread that builds the scene. The node is not kept alive.
+			 * @param follower The node.
+			 */
+			void addJointFollower (const std::shared_ptr< Node > & follower) noexcept;
+
+			/**
+			 * @brief Takes a node out of those that follow a joint of this entity: Node::detachFromJoint() does it.
+			 * @note LOGIC thread, or the thread that builds the scene.
+			 * @param follower The node. One that does not follow this entity is ignored.
+			 */
+			void removeJointFollower (const Node & follower) noexcept;
+
+			/**
+			 * @brief Declares that the scene took this entity down, whoever still holds a pointer to it.
+			 * @note Any thread. The nodes that follow a joint of it detach at their next logic cycle.
+			 */
+			void
+			declareRemovedFromScene () noexcept
+			{
+				m_isRemovedFromScene.store(true, std::memory_order_relaxed);
+			}
+
+			/**
+			 * @brief Returns whether the scene took this entity down.
+			 * @note Any thread.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isRemovedFromScene () const noexcept
+			{
+				return m_isRemovedFromScene.load(std::memory_order_relaxed);
+			}
+
+			/**
+			 * @brief Gives the nodes that follow a joint of this entity, and forgets those that are gone.
+			 * @note LOGIC thread.
+			 * @param followers The list they are added to.
+			 */
+			void collectJointFollowers (std::vector< std::shared_ptr< Node > > & followers) noexcept;
+
+			/**
 			 * @brief Makes every component act on the end of a load it recorded (Component::Abstract::settleLoadedResource()):
 			 * the entity's extents and properties are then derived from the loaded resources.
 			 * @note What processLogics() does at the next cycle of a running scene, for a scene that has no cycle yet.
@@ -1434,6 +1501,23 @@ namespace EmEn::Scenes
 			void onContainerMove (const Base::Math::CartesianFrame< float > & worldCoordinates) noexcept;
 
 			/**
+			 * @brief Opens a component dispatch: until endComponentDispatch(), the list of the components does not change.
+			 * @note The components run on the copy this returns, WITHOUT the lock (CP.22: a component may call back its entity,
+			 * which takes the lock afresh). Meanwhile the dispatching thread's own link / removal is refused, another
+			 * thread waits for the end (awaitComponentDispatch()), and a move or a content refresh is deferred.
+			 * @return Base::StaticVector< std::shared_ptr< Component::Abstract >, MaxComponentCount >
+			 */
+			[[nodiscard]]
+			Base::StaticVector< std::shared_ptr< Component::Abstract >, MaxComponentCount > beginComponentDispatch () noexcept;
+
+			/**
+			 * @brief Closes a component dispatch, then does what was deferred during it: the removals, the move, the content refresh.
+			 * @param removedComponents The components that are over: they are unlinked.
+			 * @return bool True when the whole content was refreshed (updateEntityProperties()): the boundaries included.
+			 */
+			bool endComponentDispatch (const Base::StaticVector< std::shared_ptr< Component::Abstract >, MaxComponentCount > & removedComponents) noexcept;
+
+			/**
 			 * @brief Derived class logic update hook.
 			 *
 			 * Called by processLogics() after component updates. Derived classes implement
@@ -1458,6 +1542,37 @@ namespace EmEn::Scenes
 			 *	   (bounding shapes, mass, etc.) are recalculated.
 			 */
 			virtual void onContentModified () noexcept = 0;
+
+			/**
+			 * @brief Returns the orientation an animation gives, for the identifiers that SET it.
+			 * @param value The value of the animation.
+			 * @return std::optional< Base::Math::Quaternion< float > > Unit length. Nothing when the value is not a quaternion, or not a
+			 * rotation: the animation is refused.
+			 */
+			[[nodiscard]]
+			static std::optional< Base::Math::Quaternion< float > > animatedOrientation (const Base::Variant & value) noexcept;
+
+			/**
+			 * @brief Returns the orientation once turned to the angle an animation gives (Base::Math::withAngleAbout()).
+			 * @param orientation The present orientation.
+			 * @param axis The own axis: Base::Math::X, Y or Z.
+			 * @param value The value of the animation.
+			 * @return std::optional< Base::Math::Quaternion< float > > Nothing when the value is not a finite float: the animation is
+			 * refused.
+			 */
+			[[nodiscard]]
+			static std::optional< Base::Math::Quaternion< float > > animatedAngle (const Base::Math::Quaternion< float > & orientation, size_t axis, const Base::Variant & value) noexcept;
+
+			/**
+			 * @brief Takes the entity out of the collisions while something else carries it: Node::attachToJoint().
+			 * @note setCollidable() still decides meanwhile: a sword that must hit is made solid in the hand.
+			 */
+			void suspendCollision () noexcept;
+
+			/**
+			 * @brief Gives the entity back the collisions it had before suspendCollision(), unless it was made solid meanwhile.
+			 */
+			void resumeCollision () noexcept;
 
 		private:
 
@@ -1784,6 +1899,7 @@ namespace EmEn::Scenes
 			Base::Math::Vector< 3, float > m_filedPosition; ///< World position at the last logic-thread filing (recordFiledFrame()).
 			Base::Math::Vector< 3, float > m_filedUpward; ///< World upward at the last logic-thread filing.
 			Base::Math::Vector< 3, float > m_filedBackward; ///< World backward at the last logic-thread filing.
+			std::vector< std::weak_ptr< Node > > m_jointFollowers; ///< The nodes that follow a joint of this entity (logic thread only).
 			bool m_boundariesDirty{false};		 ///< Deferred request to refresh the collision shape and the render box (ComponentBoundariesModified: set under m_componentsMutex, consumed after it).
 			/** @brief Signalled when a component dispatch ends (awaitComponentDispatch()). */
 			Base::ConditionVariable m_componentDispatchEnded;
@@ -1792,10 +1908,14 @@ namespace EmEn::Scenes
 			/** @brief The threads waiting in awaitComponentDispatch(): the dispatch end notifies only when there is one. */
 			uint32_t m_componentDispatchWaiters EMEN_GUARDED_BY(m_componentsMutex){0};
 			uint32_t m_nextLinkOrdinal EMEN_GUARDED_BY(m_componentsMutex){1}; ///< The next Component::Abstract::linkOrdinal() linkComponent() hands out: never reused.
-			bool m_dispatchingComponentLogics EMEN_GUARDED_BY(m_componentsMutex){false};	   ///< True while processLogics() runs the components (on a copy of the list, without the lock).
+			bool m_dispatchingComponentLogics EMEN_GUARDED_BY(m_componentsMutex){false};	   ///< True while processLogics() or evaluatePoses() runs the components (on a copy of the list, without the lock).
 			bool m_containerMoveDeferred EMEN_GUARDED_BY(m_componentsMutex){false};			///< A move arrived during the component loop: dispatch m_deferredMoveCoordinates after it.
 			bool m_contentRefreshDeferred EMEN_GUARDED_BY(m_componentsMutex){false};		   ///< A content refresh was asked during the component loop: updateEntityProperties() runs after it (deferContentRefreshDuringDispatch()).
 			bool m_filedFrameRecorded{false};				///< recordFiledFrame() ran (logic thread only).
+			std::atomic_bool m_isRemovedFromScene{false};	///< declareRemovedFromScene(). Nothing else is published by it.
+			bool m_needsPoseEvaluation{false};				///< A component had a pose to evaluate at the last processLogics() (logic thread only).
+			bool m_wasCollidable{false};					///< isCollidable() before suspendCollision() (logic thread only).
+			bool m_wasCollisionAuthored{false};				///< IsCollisionAuthored before suspendCollision() (logic thread only).
 	};
 
 	template< typename component_t >

@@ -35,7 +35,7 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 /* Local inclusions for usages. */
@@ -228,6 +228,17 @@ namespace EmEn::Scenes::Loaders
 	};
 
 	/**
+	 * @brief What a node of the file is when a skeleton has it: one of its joints.
+	 */
+	struct SkeletonJoint final
+	{
+		/** @brief The index into SceneData::skeletons. Past its end when the skinning was not asked for (LoaderOptions::skipSkinning). */
+		size_t skeletonIndex{0};
+		/** @brief The index of the joint in that skeleton. */
+		size_t jointIndex{0};
+	};
+
+	/**
 	 * @brief Format-agnostic result of loading a composite asset.
 	 * @note All resources are already registered in engine containers.
 	 * The node hierarchy is described via NodeDescriptors without any
@@ -262,7 +273,12 @@ namespace EmEn::Scenes::Loaders
 		/* Node hierarchy (format-agnostic). */
 		std::vector< NodeDescriptor > nodes;
 		std::vector< size_t > rootNodeIndices;
-		std::unordered_set< size_t > skinJointNodeIndices;
+		/**
+		 * @brief The nodes a skeleton has, by index into @a nodes: the joints of a skin, and the nodes between them it carries.
+		 * @note The skeleton moves them, never the scene graph: they are not built. What the file holds UNDER them (a sword under
+		 * the hand) follows its joint. A node several skeletons share is given with the first one.
+		 */
+		std::unordered_map< size_t, SkeletonJoint > jointNodes;
 
 		/**
 		 * @brief Checks if the asset contains exactly one mesh-bearing node.

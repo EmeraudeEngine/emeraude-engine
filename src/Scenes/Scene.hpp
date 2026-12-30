@@ -91,6 +91,7 @@
 #include "Graphics/ViewMatricesCascadedUBO.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "GroundLevelInterface.hpp"
+#include "JointAttachment.hpp"
 #include "LightSet.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Space3D/AACuboid.hpp"
@@ -507,12 +508,27 @@ namespace EmEn::Scenes
 			 * 9. Cleans dead nodes from the tree
 			 *
 			 * @note This method is thread-safe and uses mutex protection for entity lists.
-			 * @note Call publishStateForRendering() after this to make changes visible to the render thread.
+			 * @note Call evaluatePoses(), then publishStateForRendering() after this to make changes visible to the render thread.
 			 *
 			 * @param engineCycle The cycle number of the engine (for time-based logic).
 			 * @param enablePhysicalSimulation Enables the physical simulation.
 			 */
 			void processLogics (size_t engineCycle, bool enablePhysicalSimulation) noexcept;
+
+			/**
+			 * @brief Evaluates the poses of the characters processLogics() met, at the end of the logic cycle: after the physics
+			 * step, which gives the bodies their final place, and after the application's own logic, which starts the clips.
+			 *
+			 * The nodes that follow a joint (Node::attachToJoint()) are then put in their place.
+			 *
+			 * What the application decides in a cycle is drawn in the same one. Until 2026-12-30 the poses were evaluated at the
+			 * start of the cycle, and a clip started by the application was drawn 16.7 ms late.
+			 *
+			 * @note LOGIC thread, once per cycle: between the application's logic and publishStateForRendering(). Never while the
+			 * engine is paused: every call advances the clips by one cycle.
+			 * @note The application's logic reads the joints of the PREVIOUS cycle.
+			 */
+			void evaluatePoses () noexcept;
 
 			/**
 			 * @brief Makes every entity act on the loads its components recorded, for a scene that has no logic cycle yet.
@@ -4066,6 +4082,11 @@ namespace EmEn::Scenes
 			mutable Physics::BoxColumns m_physicsPairBoxes;
 			/** @brief The last position of each kinematic body (creation number → position), for its velocity. */
 			mutable std::unordered_map< uint64_t, Base::Math::Vector< 3, float > > m_kinematicLastPositions;
+			/** @brief The entities that had a pose to evaluate at the last processLogics(), in the order they were visited
+			 * (logic thread only, reused storage). Weak: the application's logic may remove one before evaluatePoses(). */
+			std::vector< std::weak_ptr< AbstractEntity > > m_posedEntities;
+			/** @brief The nodes that follow a joint, for evaluatePoses() (logic thread only, reused storage). */
+			JointFollowers m_jointFollowers;
 			/** @brief The entities the last physics step moved (relocated in the octree after it). */
 			std::vector< std::shared_ptr< AbstractEntity > > m_physicsMovedEntities;
 			/** @brief The impacts of the last physics step (emitted after it, outside the physics octree lock). */

@@ -372,7 +372,7 @@ texel. Each loader owns the translation from its format's semantics:
 | `instanceSets` | `vector<InstanceSetDescriptor>` | One renderable drawn N times — see below |
 | `nodes` | `vector<NodeDescriptor>` | Format-agnostic hierarchy (name, localFrame, meshIndex, lightIndex, cameraIndex, childIndices) |
 | `rootNodeIndices` | `vector<size_t>` | Root node indices |
-| `skinJointNodeIndices` | `unordered_set<size_t>` | Joint nodes to skip in scene building |
+| `jointNodes` | `unordered_map<size_t, SkeletonJoint>` | The nodes that are joints, with their skeleton and their index in it: no scene node for them, and what hangs from them follows them (`skinJointNodeIndices`, a set, before 2026-12-30) |
 
 #### Lights — the unit contract (added 2026-08-08)
 

@@ -42,6 +42,7 @@
 #include "Constants.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 #include "Tracer.hpp"
@@ -50,6 +51,31 @@ namespace EmEn::Animations
 {
 	using namespace Base;
 	using namespace Base::Math;
+
+	namespace
+	{
+		/**
+		 * @brief Returns the orientation between two others, turning the shortest way at a constant speed.
+		 * @note Less than half a turn between two keys, then: beyond, the shortest way is the other one. A full turn is an angle
+		 * (LocalZAngle), or several keys.
+		 * @param start The first orientation.
+		 * @param end The second one.
+		 * @param factor Where between the two, from 0 to 1.
+		 * @return Variant
+		 */
+		[[nodiscard]]
+		Variant
+		interpolateOrientation (const Variant & start, const Variant & end, float factor) noexcept
+		{
+			/* NOTE: Straight between two orientations less than 1.7 degrees apart: the arc would divide by its own sine. */
+			constexpr auto StraightUnder{0.0001F};
+
+			auto orientation = Quaternion< float >::slerp(start.asQuaternionFloat(), end.asQuaternionFloat(), factor, StraightUnder);
+			orientation.normalize();
+
+			return Variant{orientation};
+		}
+	}
 
 	Variant
 	Sequence::getLinearInterpolation (const KeyFrames::const_iterator & itStart, const KeyFrames::const_iterator & itEnd, float factor) noexcept
@@ -210,6 +236,9 @@ namespace EmEn::Animations
 					itEnd->second.value().asColor(),
 					factor
 				)};
+
+			case Variant::Type::QuaternionFloat :
+				return interpolateOrientation(itStart->second.value(), itEnd->second.value(), factor);
 
 			case Variant::Type::Null :
 				return {};
@@ -377,6 +406,9 @@ namespace EmEn::Animations
 					itEnd->second.value().asColor(),
 					factor
 				)};
+
+			case Variant::Type::QuaternionFloat :
+				return interpolateOrientation(itStart->second.value(), itEnd->second.value(), cosineInterpolation(0.0F, 1.0F, factor));
 
 			case Variant::Type::Null :
 				return {};

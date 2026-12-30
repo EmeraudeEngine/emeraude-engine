@@ -31,20 +31,25 @@
 
 /* STL inclusions. */
 #include <array>
-#include <memory>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+/* Third-party inclusions. */
+#include "volk.h"
+
 /* Local inclusions for usages. */
-#include "GPUMeshMetaData.hpp"
-#include "Graphics/Material/GPURTMaterialData.hpp"
+#include "GPUMeshMetaData.hpp" // IWYU pragma: keep (members: std::vector< GPUMeshMetaData / GPUSubGeometryData > need the complete types)
+#include "Graphics/Material/GPURTMaterialData.hpp" // IWYU pragma: keep (member: std::vector< GPURTMaterialData > needs the complete type)
 #include "Math/Vector.hpp"
 #include "RenderBatch.hpp"
 #include "Vulkan/AccelerationStructure.hpp"
-#include "Vulkan/AccelerationStructureBuilder.hpp"
-#include "Vulkan/ShaderStorageBufferObject.hpp"
+#include "Vulkan/AccelerationStructureBuilder.hpp" // IWYU pragma: keep (members: std::vector< TLASInstanceInput >, std::unique_ptr< TLASBuildRequest > need the complete types)
+#include "Vulkan/ShaderStorageBufferObject.hpp" // IWYU pragma: keep (members: std::vector< std::unique_ptr< ShaderStorageBufferObject > > need the complete type)
 
 /* Forward declarations. */
 namespace EmEn
@@ -58,7 +63,6 @@ namespace EmEn
 
 	namespace Graphics
 	{
-		class BindlessTextureManager;
 		class SkinnedGeometryProcessor;
 
 		namespace Material
@@ -322,6 +326,8 @@ namespace EmEn::Scenes
 			 * refit are recorded by recordTLASBuild() ahead of the TLAS build. The shared
 			 * pointers keep the per-instance RT resources alive until recording. */
 			std::vector< std::shared_ptr< const Graphics::RenderableInstance::Abstract > > m_pendingSkinnedInstances;
+			/** @brief The render state slot rebuild() placed the instances of the pending TLAS with: their poses are read there too. */
+			uint32_t m_pendingReadStateIndex{0};
 			/** @brief Last two TLAS instance counts (most recent first) for the content log:
 			 * per-target exclusions make the count oscillate between two steady values. */
 			std::array< size_t, 2 > m_lastTLASInstanceCounts{std::numeric_limits< size_t >::max(), std::numeric_limits< size_t >::max()};

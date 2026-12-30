@@ -279,6 +279,10 @@ namespace EmEn
 						 * activated meanwhile publishes after its own first cycle. */
 						if ( !processedScene.expired() && !processedScene.owner_before(activeScene) && !activeScene.owner_before(processedScene) )
 						{
+							/* The poses of the characters, once the bodies are in place and the application has decided: a
+							 * clip it started in this cycle is drawn in this cycle. */
+							activeScene->evaluatePoses();
+
 							/* Tells the system one snapshot of the logic is ready to be synced. */
 							activeScene->publishStateForRendering();
 						}

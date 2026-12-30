@@ -37,7 +37,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
-#include <unordered_set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -64,7 +64,6 @@
 #include "Graphics/TextureResource/Texture2D.hpp"
 #include "Graphics/Types.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/FileIO.hpp"
@@ -658,7 +657,7 @@ namespace EmEn::Scenes::Loaders
 		output.rootNodeIndices = std::move(asset.rootNodeIndices);
 		output.skeletons = std::move(skeletons);
 		output.animationClips = std::move(clips);
-		output.skinJointNodeIndices = std::move(asset.skinJointNodeIndices);
+		output.jointNodes = std::move(asset.jointNodes);
 
 		return true;
 	}

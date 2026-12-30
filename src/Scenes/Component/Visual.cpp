@@ -78,21 +78,9 @@ namespace EmEn::Scenes::Component
 			m_renderableInstance->updateFrameIndex(scene.lifetimeMS() - this->parentEntity().birthTime());
 		}
 
-		/* Skeletal animation: lazily initialize from renderable, then update each frame. */
-		if ( m_skeletalAnimator != nullptr )
-		{
-			m_skeletalAnimator->update(WorldPhysicsUpdateCycleDurationS< float >);
-
-			/* Upload skinning matrices to GPU. */
-			if ( m_skeletalAnimator->hasPose() && m_renderableInstance->hasSkinningResources() )
-			{
-				m_renderableInstance->updateSkinningMatrices(m_skeletalAnimator->skinningMatrices());
-
-				/* The culling volume follows the pose (joints box + flesh margin). */
-				this->updateAnimatedBoundingBox();
-			}
-		}
-		else if ( const std::shared_ptr< const Renderable::Abstract > renderable = m_renderableInterface.lock(); renderable != nullptr )
+		/* Skeletal animation: the animator is created lazily from the renderable. It advances later in the cycle, in
+		 * evaluatePose(). */
+		if ( const std::shared_ptr< const Renderable::Abstract > renderable = m_skeletalAnimator == nullptr ? m_renderableInterface.lock() : nullptr; renderable != nullptr )
 		{
 			/* NOTE: The renderable is held for the whole block: skeletalData() points into it. */
 			if ( const auto * skeletalData = renderable->skeletalData() )
@@ -138,13 +126,30 @@ namespace EmEn::Scenes::Component
 					 * PerModel set in the pipeline layout. Creating them from the logic thread
 					 * let a render happen (a probe cubemap baked at scene build time) between
 					 * the sealed layout and the existing descriptor sets, shifting every
-					 * following set by one at binding time. Until they exist, the pose upload
-					 * below simply waits (hasSkinningResources() guard). */
+					 * following set by one at binding time. Until they exist, the published pose
+					 * simply waits in its render state slot. */
 				}
 			}
 		}
 
 		this->updateAnimations(scene.cycle());
+	}
+
+	void
+	Visual::evaluatePose () noexcept
+	{
+		if ( m_skeletalAnimator == nullptr || m_renderableInstance->isBroken() )
+		{
+			return;
+		}
+
+		m_skeletalAnimator->update(WorldPhysicsUpdateCycleDurationS< float >);
+
+		if ( m_skeletalAnimator->hasPose() )
+		{
+			/* The culling volume follows the pose (joints box + flesh margin). */
+			this->updateAnimatedBoundingBox();
+		}
 	}
 
 	bool
@@ -167,6 +172,12 @@ namespace EmEn::Scenes::Component
 		if ( m_renderableInstance->isAnimated() )
 		{
 			m_renderableInstance->publishAnimationTime(writeStateIndex);
+		}
+
+		/* The pose, in the slot that receives the world frame of the body: a frame draws both of the same cycle. */
+		if ( m_skeletalAnimator != nullptr && m_skeletalAnimator->hasPose() )
+		{
+			m_renderableInstance->publishSkinningMatrices(writeStateIndex, m_skeletalAnimator->skinningMatrices());
 		}
 	}
 
@@ -215,6 +226,24 @@ namespace EmEn::Scenes::Component
 
 		/* The entity refreshes its collision model shape and its render box (the frustum culling volume). */
 		this->notify(ComponentBoundariesModified);
+	}
+
+	std::optional< Matrix< 4, float > >
+	Visual::jointPlace (size_t jointIndex) const noexcept
+	{
+		const auto * jointMatrix = m_skeletalAnimator != nullptr ? m_skeletalAnimator->jointMatrix(jointIndex) : nullptr;
+
+		if ( jointMatrix == nullptr )
+		{
+			return std::nullopt;
+		}
+
+		/* NOTE: The local transformation of a visual is set for every slot at once (setTransformationMatrix()): any slot. */
+		Matrix< 4, float > place;
+
+		m_renderableInstance->applyLocalTransformation(place, 0);
+
+		return place * *jointMatrix;
 	}
 
 	float

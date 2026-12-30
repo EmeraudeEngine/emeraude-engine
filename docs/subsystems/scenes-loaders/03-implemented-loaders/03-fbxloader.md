@@ -18,7 +18,7 @@ Loads FBX files. Uses `ufbx` library (vendored as a git submodule at `dependenci
 > `load()` and `loadAnimationClipsOnly()` so the two never disagree.
 
 > [!CAUTION]
-> **`skinJointNodeIndices` is an index into `SceneData::nodes`, NOT a ufbx `element_id`
+> **`jointNodes` (`skinJointNodeIndices` before 2026-12-30) is keyed by an index into `SceneData::nodes`, NOT a ufbx `element_id`
 > (fixed Aug 2026).** `loadSkins()` used to insert `cluster->bone_node->element_id` — an index
 > into `scene.elements[]`, all element types pooled together — while
 > `SceneDataConsumer::build()` consumes the set as an index into `SceneData::nodes`, which
@@ -124,7 +124,7 @@ namespace) materialized by `FBXLoader::load()`:
 - Parent joint resolution walks `bone_node->parent` until another cluster's bone is hit; isolated clusters map to `NoParent` (skeleton root).
 - `cluster->geometry_to_bone` is used as the inverse bind matrix (local vertex → bone space), converted from ufbx's 3×4 affine into the engine's 4×4 column-major `Matrix<4, float>` via `convertUfbxMatrix`.
 - A skinned mesh carries its skin deformer's index (`FBX::Mesh::skin`); at the end of `load()`, each skinned renderable gets `setSkeletalData(skeleton, skin, clips)` via `Renderable::SkeletalDataTrait`, exactly like GLTFLoader.
-- The bone nodes' DESCRIPTOR indices are added to `SceneData::skinJointNodeIndices` so the scene consumer does not instantiate them as regular scene nodes — joint transforms are owned by the `SkeletalAnimator`.
+- The bone nodes' DESCRIPTOR indices are added to `SceneData::jointNodes`, with their joint, so the scene consumer does not instantiate them as regular scene nodes and what hangs from them follows them (scenes doc 31) — joint transforms are owned by the `SkeletalAnimator`.
 
 **LoaderOptions support:**
 

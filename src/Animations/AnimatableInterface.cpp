@@ -60,7 +60,8 @@ namespace EmEn::Animations
 
 			if ( !this->playAnimation(animationID, value, cycle) )
 			{
-				TraceError{TracerTag} << "Unable to play animation '" << animationID << "' !";
+				/* NOTE: A number: streamed as is, an 8-bit identifier was a character. */
+				TraceError{TracerTag} << "Unable to play the animation #" << static_cast< uint32_t >(animationID) << " with a value of type " << Variant::to_cstring(value.type()) << " !";
 			}
 		}
 	}

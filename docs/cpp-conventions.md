@@ -511,7 +511,7 @@ unlocked access at compile time. Base `docs/subsystems/source-tree/26-thread-saf
   - `Renderable::Abstract`: its program cache under a `Base::SharedMutex` (read / write locks).
   - `MeshResource`, `MultiLayerMeshResource`: `Base::Mutex`; the level array keeps its lock-free read contract
     (append-only, count published release / acquire), so only the append helper is `EMEN_REQUIRES`.
-  - `RenderableInstance::Abstract` (the skinning staging) and `Multiple` (its local data; `m_localDataAccess` moved
+  - `RenderableInstance::Abstract` (the skinning staging; no lock since 2026-12-30, the pose is in a render state slot) and `Multiple` (its local data; `m_localDataAccess` moved
     from the base, where it was a protected member only `Multiple` used — a clang-tidy finding on the touched line). Found: `setActiveInstanceCount()` (a particle emitter, logic thread, every tick) wrote the
     count `instanceCount()` reads on the render thread — now an atomic; the public `resetModelMatrices()` rewrote the
     local data without the lock (no caller today) — now locked; the instance count is `const` (constructor only) and the

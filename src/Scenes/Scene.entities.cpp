@@ -387,6 +387,7 @@ namespace EmEn::Scenes
 		 * LightSet. Forgetting first sent them into the void — the render thread then hit a
 		 * destroyed light component through the still-registered pointer (pure virtual call,
 		 * found via core dump on the geometry-loader background switch, Jul 2026). */
+		staticEntity->declareRemovedFromScene();
 		staticEntity->clearComponents();
 
 		this->forget(staticEntity.get());

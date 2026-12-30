@@ -37,6 +37,7 @@
 #include "Any.hpp"
 #include "ObservableTrait.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
+#include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/ParticlesEmitter.hpp"
 #include "Scenes/DrawTable.hpp"
@@ -355,6 +356,19 @@ namespace EmEn::Scenes
 	}
 
 	bool
+	StaticEntity::setOrientation (const std::optional< Quaternion< float > > & orientation) noexcept
+	{
+		if ( !orientation.has_value() )
+		{
+			return false;
+		}
+
+		this->setLocalCoordinates(CartesianFrame< float >::fromQuaternion(m_logicStateCoordinates.position(), orientation.value(), m_logicStateCoordinates.scalingFactor()));
+
+		return true;
+	}
+
+	bool
 	StaticEntity::playAnimation (uint8_t animationID, const Variant & value, size_t /*cycle*/) noexcept
 	{
 		switch ( animationID )
@@ -396,8 +410,7 @@ namespace EmEn::Scenes
 				return true;
 
 			case LocalRotation :
-				// ...
-				return true;
+				return this->setOrientation(AbstractEntity::animatedOrientation(value));
 
 			case LocalXRotation :
 				this->pitch(value.asFloat(), TransformSpace::Local);
@@ -444,8 +457,7 @@ namespace EmEn::Scenes
 				return true;
 
 			case WorldRotation :
-				// ...
-				return true;
+				return this->setOrientation(AbstractEntity::animatedOrientation(value));
 
 			case WorldXRotation :
 				this->pitch(value.asFloat(), TransformSpace::World);
@@ -458,6 +470,15 @@ namespace EmEn::Scenes
 			case WorldZRotation :
 				this->roll(value.asFloat(), TransformSpace::World);
 				return true;
+
+			case LocalXAngle :
+				return this->setOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), X, value));
+
+			case LocalYAngle :
+				return this->setOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), Y, value));
+
+			case LocalZAngle :
+				return this->setOrientation(AbstractEntity::animatedAngle(m_logicStateCoordinates.toQuaternion(), Z, value));
 
 			default:
 				break;

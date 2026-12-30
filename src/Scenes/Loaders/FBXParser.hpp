@@ -33,7 +33,7 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 /* Local inclusions for usages. */
@@ -44,12 +44,16 @@
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/Pixmap.hpp"
 #include "VertexFactory/Shape.hpp"
-#include "LoaderOptions.hpp"
 #include "SceneData.hpp"
 
 /* Forward declarations (ufbx stays out of the public headers). */
 struct ufbx_scene;
 struct ufbx_load_opts;
+
+namespace EmEn::Scenes::Loaders
+{
+	struct LoaderOptions;
+}
 
 /**
  * @brief The analysis half of the FBX loader: a ufbx scene becomes a plain description of the asset — its images,
@@ -174,7 +178,7 @@ namespace EmEn::Scenes::Loaders::FBX
 		std::vector< Clip > clips;
 		std::vector< NodeDescriptor > nodes;
 		std::vector< size_t > rootNodeIndices;
-		std::unordered_set< size_t > skinJointNodeIndices;
+		std::unordered_map< size_t, SkeletonJoint > jointNodes;
 	};
 
 	/**

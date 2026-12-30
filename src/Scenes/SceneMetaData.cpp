@@ -149,6 +149,7 @@ namespace EmEn::Scenes
 		m_rebuildMaterialMap.clear();
 		m_rebuildMaterialEntries.clear();
 		m_pendingSkinnedInstances.clear();
+		m_pendingReadStateIndex = readStateIndex;
 
 		auto & instances = m_rebuildInstances;
 		auto & meshEntries = m_rebuildMeshEntries;
@@ -711,10 +712,10 @@ namespace EmEn::Scenes
 
 			for ( const auto & instance : m_pendingSkinnedInstances )
 			{
-				/* Uploads the staged pose into this frame's section (if not already done)
+				/* Uploads the published pose into this frame's section (if not already done)
 				 * and returns its descriptor set — the raster passes will bind the SAME
 				 * section, so RT and raster skin with the exact same pose. */
-				const auto * bonesDescriptorSet = instance->flushSkinningMatrices();
+				const auto * bonesDescriptorSet = instance->flushSkinningMatrices(m_pendingReadStateIndex);
 
 				if ( bonesDescriptorSet == nullptr )
 				{

@@ -58,8 +58,8 @@
   parent … → the scene), and every graph walk recurses (`destroyTree`, `trimTree`, `destroyChildren`,
   `onLocationDataUpdate`, ModelViewer's framing). A dropped 200 000-level glTF with a node animation (so ModelViewer's
   NODE mode) overflowed the stack in `Scene::onNotification()` — reproduced.
-- **The rule** (owner decision): `Node` stores its `depth()` (the root is 0; fixed at construction, a node is never
-  re-parented); `createChild()` REFUSES a node deeper than `MaxDepth` (an error, `nullptr`). 256 = 8× the deepest
+- **The rule** (owner decision): `Node` stores its `depth()` (the root is 0; a node is never re-parented but for one case, an object let go by a joint
+  which goes under the root: its depth can only get lower, `31-node-following-a-joint.md`); `createChild()` REFUSES a node deeper than `MaxDepth` (an error, `nullptr`). 256 = 8× the deepest
   real asset measured (30 levels, 349 assets: `RecursiveSkeletons`; `Dragon.glb` 22).
 - `createChild()` also returns `nullptr` for a DUPLICATE name at the same level. `SceneDataConsumer` renames the
   duplicates before it creates a child (`<name>-<nodeIndex>`, the first holder verbatim, 2026-11-14: a node name is

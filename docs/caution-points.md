@@ -3341,7 +3341,7 @@ spot-check on one asset proves nothing.
 ### Fixed: `stop()` cleared the pose instead of restoring it — the model froze mid-animation (Aug 2026)
 
 `SkeletalAnimator::stop()` did `m_skinningMatrices.clear()`, so `hasPose()` went false,
-`Component::Visual` stopped calling `updateSkinningMatrices()` — and the `RenderableInstance`'s
+`Component::Visual` stopped calling `updateSkinningMatrices()` (`publishSkinningMatrices()` since 2026-12-30) — and the `RenderableInstance`'s
 **staging buffer still held the last animated pose**, which `flushSkinningMatrices()` kept uploading
 every frame. "No animation" rendered as "frozen on the last frame".
 
@@ -4974,8 +4974,13 @@ burst on the dragon crop (dark-pixel fraction 38-81 % bimodal → 47-62 % contin
 while the GPU read the same buffer for in-flight frames — the per-frame SSBO rule
 (`framesInFlight()` copies) applied here too. Now: the SSBO holds one ALIGNED section per frame
 in flight (`minStorageBufferOffsetAlignment`), one descriptor set per section, the logic thread
-only stages (mutex), and the render thread uploads ONCE per frame at first bind
-(`flushSkinningMatrices()`, deduplicated on a monotonic frame cursor set by the Renderer). The
+only stages, and the render thread uploads ONCE per frame at first bind
+(`flushSkinningMatrices()`, deduplicated on a monotonic frame cursor set by the Renderer). ⚠️ That staging was
+ONE buffer behind a mutex until 2026-12-30: safe, but outside the render state slots — a frame took whatever pose
+was the newest when it recorded its first draw, one cycle ahead of the body it drew it on when the logic had
+published meanwhile (1.9 % of the uploads on `animation-debug`, a light scene; it grows with the length of a frame).
+Nobody saw it on a body alone; a sword held by a node would have left the hand. The pose is published in the slot
+of its cycle now (`publishSkinningMatrices()`), without a lock. The
 invariant that matters: every pass of a frame (shadow, ambient, lights, TBN) binds the SAME
 section.
 
