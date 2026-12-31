@@ -128,6 +128,9 @@ the ORIGIN — `terrain` drew 817 745 LOD-0 tree instances, 55.7 G triangles, an
 to 202 ms per frame (fixed 2026-09-26: every removal path now announces every node of the subtree, `trimTree()`'s teardown). Never remove
 a child from a node's map by any other route. `docs/caution-points.md` § *a node removed by `destroyChild()` stayed DRAWN and TRACED
 forever*.
+⚠️ **What left is never filed again** (2026-12-31): a node is declared removed BEFORE `SubNodeDeleting`, a static entity before its components are cleared, and `checkEntityLocationInPhysicsOctree()` files
+nothing that is. Without it the clearing of the components, announced after the erasure, put back a node which has a shape of its own. `docs/caution-points.md` § *a removed node stayed an invisible
+solid*.
 ⚠️ Leaving the scene is not the end of an entity: the frame in progress may point into it (its particles emitters).
 `Scene::keepRemovedEntity()` holds it until that frame is over (scenes doc 30 § Who writes what).
 

@@ -639,7 +639,10 @@ namespace EmEn::Scenes
 			{
 				const Base::MutexLock lock{m_physicsOctreeAccess};
 
-				if ( m_physicsOctree != nullptr )
+				/* ⚠️ An entity the scene took down is never filed again: clearing its components announces its content once more, after it
+				 * was erased, and a shape of its own (setCollisionModel()) survives them — it stayed an invisible solid until 2026-12-31.
+				 * Read under the lock the removal erases it with: filed before, it is erased after; filed after, it is seen gone. */
+				if ( m_physicsOctree != nullptr && !entity->isRemovedFromScene() )
 				{
 					if ( m_physicsOctree->updateOrInsert(entity) )
 					{

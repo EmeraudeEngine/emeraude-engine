@@ -10809,3 +10809,18 @@ mixes the two and hides a real difference of 0.05 ms under a false one of 0.7.
 ⚠️ **A machine which shares its graphics card gives a THIRD kind of figure** (2.5 ms here, neither cluster): name the
 other instances running at the start and at the end of each launch, and drop those launches.
 **Proof:** run `2026-12-31-rtx-3070-ti-ground-and-detail-window-draw-order`.
+
+## Scenes — a removed node stayed an invisible solid (2026-12-31, FIXED)
+
+**Symptom:** what falls where something was removed lies on nothing. A heap of ragdolls came to rest the first time and never again: those of the next turns fell on the bodies of the turns
+before, removed from the scene, absent from `listEntities()`, still in every physics step.
+**Mechanism:** the scene takes a node out of the physics octree on `SubNodeDeleting`. `Node::destroyTree()` then clears its components, which announces its content once more
+(`EntityContentModified`), and `checkEntityLocationInPhysicsOctree()` filed it AGAIN: a node which keeps a shape without its components (`setCollisionModel()` with parameters of its own) and
+was made solid by its author (`setCollidable(true)`) still has all it takes. A node whose weight comes from its components was not concerned: without them it is no longer solid.
+Nor was a static entity: `removeStaticEntity()` clears the components first and erases after.
+**Fix:** a node is declared removed (`declareRemovedFromScene()`) BEFORE the scene is told, and `checkEntityLocationInPhysicsOctree()` files nothing that is, a test made under the lock the
+removal takes: whichever thread comes first, the node ends outside.
+**Proof:** `ragdoll-debug scene=heap` in `projet-alpha`, six turns: the bodies in the physics step grew at every turn, and only the first heap slept; now each turn has its own, and four launches
+give the same heaps.
+⚠️ **What hid it:** the proof of the day before was made of the FIRST turn of twenty launches. A scene which starts again is judged on its later turns too, and the number of bodies in the
+physics step is compared with the number of nodes.

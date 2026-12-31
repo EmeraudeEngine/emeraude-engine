@@ -1620,6 +1620,9 @@ namespace EmEn::Scenes
 		 * last frame. The copy keeps the child alive until its teardown is over. */
 		const auto subNode = nodeIt->second;
 
+		/* NOTE: Said gone BEFORE the scene erases it: from then on nothing files it in the physics octree again. */
+		subNode->declareRemovedFromScene();
+
 		this->notify(SubNodeDeleting, subNode);
 
 		subNode->destroyTree();
@@ -1646,6 +1649,8 @@ namespace EmEn::Scenes
 		 * its parent's children — hence announce and tear down BEFORE clearing the map. */
 		for ( const auto & [name, child] : m_children )
 		{
+			child->declareRemovedFromScene();
+
 			this->notify(SubNodeDeleting, child);
 
 			child->destroyTree();
@@ -1690,6 +1695,8 @@ namespace EmEn::Scenes
 
 			if ( subNode->isDiscardable() )
 			{
+				subNode->declareRemovedFromScene();
+
 				this->notify(SubNodeDeleting, subNode);
 
 				subNode->destroyTree();
