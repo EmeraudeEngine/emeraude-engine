@@ -78,6 +78,15 @@ Owner decisions:
 - **No command of the console** makes a character fall, or answers the state of one. `getNodePhysics()`, `getPhysicsJoints()` and `recordNodePhysics()` read its bodies by their names.
 - **The living do not step over a body**: they walk through it, their feet on the ground below (owner decision). Unreal's pawns do the same with the *Ragdoll* profile.
 
+### The three systems, and the cost (2026-12-31)
+
+- macOS (Apple M6) and Windows (RTX 3500 Ada) give the bodies of Linux to the bit in `blast` and `player`, where no clip is drawn. In `deaths` each character ends in one of two ways, the same two on both; Linux
+  gives one of them each time. The testbed draws the clip of a death by the sword with the C library's `rand()`, which would explain it; the clip was not traced.
+- One awake character, median of a logic cycle: 280 to 318 µs of logic (its bodies in the physics step) and 45 µs of poses on the M6; 110 to 125 µs and 22 to 24 µs on an i7-13850HX. Asleep, eight add 0.1 ms or
+  less to the cycle on the second. Not measured on Linux.
+- Runs [`2026-12-31-apple-m6-ragdoll-validation-and-cost`](../../rundb/2026-12-31-apple-m6-ragdoll-validation-and-cost.md),
+  [`2026-12-31-rtx-3500-ada-ragdoll-validation-and-cost`](../../rundb/2026-12-31-rtx-3500-ada-ragdoll-validation-and-cost.md). In the `heap` of Windows a joint came to rest 45.6° beyond its limit, not explained.
+
 ### Against Unreal Engine 5 and Unity
 
 *Simulate Physics* on a skeletal mesh and its Physics Asset; the bodies of the *Ragdoll Wizard*. The same service. In Unreal the bodies follow the clip before the hand-over and go on with
