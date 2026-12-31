@@ -24,16 +24,35 @@ Seen on Linux (RTX 3070 Ti, window-less 1280 × 720, validation layer on, 0 VUID
 
 So it is not new with the calm sea: the calm sea makes it easier to see.
 
+## What is known (2026-12-31)
+
+Reproduced on Linux (RTX 3070 Ti, window-less 1280 × 720, validation layer on, 0 VUID, the exposure pinned f/8,
+0.008 s, ISO 100) in the testbed's 16 km relief demo (its forest off, the sun frozen), the eye over 2.67 m of water at
+(-579.56, -155.29), looking at the shore 30 m away, 5.7° upward:
+
+| Eye above the level | The streaks start at row (of 720) | Row where the displaced read leaves the screen, computed |
+|---|---|---|
+| +0.05 m | the eye is under a wave there: the view from under the level, another path | 519 |
+| +0.25 m | 608 | 610 |
+| +1.00 m | 674 to 680 | 674 |
+| +1.70 m | 690 | 690 |
+
+So the defect is not one of the waterline: it is there at the height of a standing eye, only smaller (the last
+30 rows). The measured row is where the mean vertical gradient of the picture falls under its horizontal one; the
+computed row is where `gpScreenUV + gpOffset` passes 0.999 for a flat surface, an index of 1.33 and the ray of 0.5 m
+the testbed gives its sea (`setWaterVolume(water, 0.5F)`). They agree within a few rows: **the cause is the clamp of
+the displaced read** in `StandardResource`'s grab-pass transmission
+(`clamp(gpScreenUV + gpOffset, vec2(0.001), vec2(0.999))`, three sites: with dispersion, without, the low quality
+tier). Below that row every pixel of a column reads the bottom row of the grab pass.
+
+It is a limit of every refraction read in screen space: what the refracted ray reaches is under the lower edge of the
+picture, and the picture does not hold it. The same holds at the three other edges, and for any transmitting surface
+near an edge (a glass pane): the sea only makes it large.
+
 ## What remains
 
-1. Reproduce: free-fly, the eye at the sea level + 0.05 m over 2 to 4 m of water, looking back at the shore 20 to
-   40 m away, a little upward. A capture at +0.05 m, +0.25 m, +1 m and +1.7 m tells from which height it is gone.
-2. Diagnose. ⚠️ Nothing is proven. A hypothesis only: the transmission through the grab pass displaces the read by
-   the refraction, and at that grazing closeness the displaced read leaves the screen at its lower edge, where the
-   clamped edge texel is repeated along the column. The switches that would separate the causes: the transmission's
-   thickness factor (`StandardResource::setWaterVolume()`, its second argument), the depth-based opacity, the shore
-   foam, the caustics, the surface's per-pixel normal against a flat one.
-3. Fix in the shader, prove on the two demos at the heights of step 1, on the three OS.
+1. The owner's choice of what a pixel shows when its displaced read would leave the picture (asked 2026-12-31).
+2. Fix in the shader, prove on the two demos at the heights above, on the three OS.
 
 ## ⚠️ Traps
 

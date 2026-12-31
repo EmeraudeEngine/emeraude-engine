@@ -397,8 +397,8 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    finer than the heights' clip levels (`CDLODTerrainParameters::maskFineLevels`; 2 m then 1 m on the testbed's
    terrain, 1 MiB of video memory a level), held on the processor only where a stroke passed; a terrain without
    fine levels is what it was to the pixel, a path of 2 m is drawn, read back, saved and loaded (doc 64 § The
-   finer masks, run `2026-12-31-rtx-3070-ti-finer-heightfield-masks`). **Left**: its round on macOS and on
-   Windows; the rays over a fine path (not isolated by a picture); a fine level is read point by point for the
+   finer masks, run `2026-12-31-rtx-3070-ti-finer-heightfield-masks`). **Verified on macOS and on Windows the same day** (every number equal, the saved set to
+   the byte; doc 64). **Left**: the rays over a fine path (not isolated by a picture); a fine level is read point by point for the
    clipmap (21 ms once at a jump: doc 64 § Known gaps); fine tiles are never dropped.
    **Owner, 2026-12-31, three answers for the FINER MASKS and what is planted** (after the live tuning):
    "Niveaux propres près caméra" — the clipmap of the masks gets levels of its own, finer than the heights': 1 m
@@ -433,8 +433,9 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    revision of its masks, paints a batch of strokes as one change, and the testbed's forest plants its touched cells
    again on the logic thread. Defaults of the session, stated with the delivery: only a tree which APPEARS writes
    its disc of forest floor (the brush has the last word under a tree which stays); the forest judges its trees on
-   the masks as PAINTED, kept beside the terrain's, and a saved set holds those. **Left**: its round on macOS and
-   on Windows; the cost per cell on a machine at rest.
+   the masks as PAINTED, kept beside the terrain's, and a saved set holds those. **Verified on macOS and on Windows
+   the same day** (the same counts to the unit; doc 64, the testbed's two run files). The owner kept the revisions as
+   they are ("Oui", asked with the other way named). **Left**: the cost per cell on a machine at rest.
    **Owner, 2026-12-31, three answers** (the lot which follows the parallax): "Le pinceau d'abord" (before the live
    tuning and before the finer masks); "Tuiles, copie à l'écriture" (the masks become tiles shared by pointer, a
    stroke replaces only the tiles it touches, the readers keep their view without a long lock, the tiles never

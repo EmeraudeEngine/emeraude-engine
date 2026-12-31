@@ -272,8 +272,13 @@ brush's proof, the pictures compared on the same crop of 433 200 pixels of groun
 - **Not proven**: the rays (their record now carries the masks' own levels, 14 words: the lane was the ray-traced
   one in every launch and no validation message came, but no picture isolates a reflection of a fine path); a
   fine level beyond two (three and four are refused or accepted by the checks of the CPU object only); the
-  mesh-shading detail window over a fine path was in the frame, not told apart; macOS, Windows, AMD, the Intel
+  mesh-shading detail window over a fine path was in the frame, not told apart; AMD, the Intel
   device; a cost of the frame (one more layer read at most: not measured).
+- **Verified on macOS (Apple M6, MoltenVK, the screen-space lane) and on Windows (MSVC, RTX 3500 Ada) the same day**
+  at the engine's `e0e21e2c`: Release and Debug without a warning, every number of the Linux run equal (tiles, fine
+  tiles, bytes, uploads, the 17 values across a path of 2 m), the saved set equal to the byte (sha256), the pictures
+  within 0.3 % of Linux's count (21 585 and 21 553 pixels changed by the path, 21 540 on Linux), MCP conformance
+  2574 / 0, 0 `VUID-`. Runs `2026-12-31-apple-m6-terrain-finer-masks-and-notifications-validation` and `2026-12-31-rtx-3500-ada-terrain-finer-masks-and-notifications-validation`.
 
 ## What the observers are told (2026-12-31)
 
@@ -318,7 +323,12 @@ and a scattering system owned by the engine (an item of its own).
   probe, never committed, which paints a dab from inside the observer between its composition and its
   `setMasks()`: one dab is found and the masks composed twice; three dabs in a row use the three compositions the
   forest allows itself, and the next logic cycle finds the last by its revision and writes the ground again. Every
-  dab is on the ground at the end (the mask reads 1 where it read 0.8, 0.902 and 0). Linux only.
+  dab is on the ground at the end (the mask reads 1 where it read 0.8, 0.902 and 0). Linux only (a temporary probe, never committed).
+- **The notifications are verified on macOS and on Windows** (2026-12-31, the same two runs as the finer masks,
+  through the testbed's forest, which observes its terrain: its runs
+  `2026-12-31-apple-m6-terrain-forest-follows-the-brush-validation` and
+  `2026-12-31-rtx-3500-ada-terrain-forest-follows-the-brush-validation`): every stroke told once, a stroke which
+  changes nothing not told, a replacement told, the same counts as Linux to the unit.
 
 ## Proof (Linux, RTX 3070 Ti, Release, validation layer loaded; the run file holds the numbers)
 
