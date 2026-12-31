@@ -5,7 +5,7 @@ status: in-progress
 priority: high
 scope: emeraude-engine (Graphics/Material/LayeredResource: the march of the stack)
 opened: 2026-12-30
-needs: [macos]
+needs: [linux, intel-igpu]
 tags: [defect, materials, layered-material, parallax, terrain, macos]
 ---
 
@@ -24,17 +24,24 @@ shares tried and the proof on Linux: graphics doc 63 § The parallax of the laye
 
 ## What remains
 
-1. **The macOS run**, where it was seen (Apple M6): the testbed's `terrain`
-   (`forest=false,start-phase=25,day-duration=100000`), body (794.29, ground, 1763.57) looking at (803.5,
-   ground(803.5, 1762.8), 1762.8), bottom left of the picture, `Core/Graphics/Texture/POMIterations` 0, 4 and 16:
-   no curtain, no slice; under the validation layer, 0 `VUID-`. And the rock slope of doc 63 § Proof (pose
-   `rock`), 4 steps: crests where the rock lies in part over the grass, not a carpet of bumps. Then delete this
-   file (its knowledge is in doc 63).
-2. Not looked at, to say in the doc when it is: the same border in MOTION, and on a device with mesh shader in the
+The macOS run is done (2026-12-31, Apple M6, run `2026-12-31-apple-m6-layered-parallax-share-picture-and-cost`): no
+curtain at 4 steps, no slice at 16, the crests of the rock slope kept, 0 `VUID-`. The defect is corrected where it was
+seen. What keeps this file open is what the correction costs:
+
+1. **The averaged read costs +0.66 ms on a rock slope at 4 steps on that device** (+0.26 ms at the shore), nearly as
+   much as the whole parallax cost before. Find a cheaper form which keeps the picture (doc 63 § Known gaps names two:
+   the averaged height read once per pixel; one read at a level of detail instead of the anisotropic one), judged
+   against the geometry's picture at the poses of doc 63 § The shares of the march, then measured again on the Apple M6
+   (the peer keeps the binary of before and its method).
+2. The Windows run is done (run `2026-12-31-multi-layered-parallax-share-on-windows`): the picture is right on its
+   Intel GPU and in the hand-over band of its RTX; the parallax costs 1.5 to 1.6 times what it cost the day before
+   on a rock slope (Intel +4.98 → +7.88 ms at 4 steps, RTX +0.25 → +0.39 ms). The cheaper form of point 1 is to be
+   measured there too.
+3. Not looked at, to say in the doc when it is: the same border in MOTION, and on a device with mesh shader in the
    band its geometry hands over (4 to 2 pixels of depth), where the geometry and the parallax do not dig exactly
    one relief.
-3. The cost of the averaged read (one more height read per step and per layer which covers in part), Release, on
-   the two peers: doc 63 § Known gaps.
+
+Then delete this file (its knowledge is in doc 63).
 
 ## References
 

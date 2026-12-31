@@ -594,7 +594,8 @@ Everywhere the parallax then ends by the size of the relief on the screen: whole
   computed once before the march: the height is averaged over the depth of the relief (`ReliefShareReachText`,
   1.0), never under the footprint of the pixel, so the share cuts no wall narrower than the relief is deep while
   it still follows the broad shapes of the layer (its crests). One more height read per step for each layer which
-  covers in part, none elsewhere; its cost was not measured (§ Known gaps). The colour is unchanged: at the place
+  covers in part, none elsewhere: +0.66 ms of scene pass on a rock slope at 4 steps on an Apple M6, nearly as much
+  as the whole parallax cost before (§ Cost, § Known gaps). The colour is unchanged: at the place
   the march ends, the layers are laid by their fine heights. A wall is the geometry's to draw (a vertex every few
   centimetres smooths it): the mesh stage keeps `emCover()` on the fine heights.
 - **What is read at the shifted place**: every texture of every layer (`emShiftedUV`, `emShiftedPoint`: albedo,
@@ -1178,7 +1179,18 @@ working tree on `develop@0cd0cfc6`.
     a rock slope; the relief clear on the rock, moderate on the mud, the same shapes at 4 and 16 steps, no swimming
     seen over five stills 11 cm apart. ⚠️ **One artefact**: where the grass thins out over the sand at a shore,
     the parallax smears the grass into curtains, and into stacked slices at 16 steps (corrected on 2026-12-31:
-    § The shares of the march; item `layered-parallax-curtains-where-a-thin-layer-covers` until macOS confirms);
+    § The shares of the march). **Confirmed corrected there on 2026-12-31** (engine `72558673`, the binary of
+    before run beside it, run `2026-12-31-apple-m6-layered-parallax-share-picture-and-cost`): 5 launches under the
+    layer, each exit 0, 0 `VUID-`, 0 `[Error]`; at the shore no curtain at 4 steps (small separate tufts where the
+    binary of before draws wide skirts) and no slice at 16 (4 against 16 steps on the crop: 1.20 of 255, 2.76
+    before); on the rock slope the crests stay, a little softer (before against new, lower half: 2.88; one launch
+    twice: 0.41). Short vertical streaks remain under some tufts of the slope, before and new (§ Known gaps).
+    **And under Windows the same day** (RTX 3500 Ada and its Intel GPU forced, the same heads, run
+    `2026-12-31-multi-layered-parallax-share-on-windows`; ⚠️ built with a warning of the base made non fatal, the
+    sources unchanged): 4 launches under the layer, each exit 0, 0 `VUID-`, 0 `[Error]`; on the Intel GPU no curtain
+    at 4 steps and no slice at 16, the crests of the rock slope following the RTX's (against its picture: 7.06 of
+    255 at 4 steps, 17.29 at 0; the shore crop 6.88, 14.93 at 0); no seam seen on the RTX in the band its geometry
+    hands over; the notches of 2026-12-30 still there (§ Known gaps);
   - **Windows** (RTX 3500 Ada and its Intel GPU forced, MSVC 14.44, the peer on 2026-12-30, the same heads with
     the fix of another lot the branch carried): Release 0 warning, gate `commit` OK; each launch exit 0, 0 `VUID-`,
     0 `[Error]`; the Intel GPU logs the line of the device without mesh shader and moves 174 397 to 325 562
@@ -1409,13 +1421,40 @@ nobody used, 12 launches alternated 0 / 4 / 16 steps, 16 s per pose; medians of 
 The sun's shadow maps do not move (2.62 to 2.74 ms), nor the footprint of the process (3 248 to 3 255 MB at the mud
 pose with 0 or 4 steps). At most 5 % of the frame for the whole relief of the ground on that device.
 
+**The averaged share of the march on that Apple M6** (2026-12-31, engine `72558673` against the binary of before
+run beside it, 5 launches per side and per count of steps, the machine at rest, run
+`2026-12-31-apple-m6-layered-parallax-share-picture-and-cost`), scene pass, median:
+
+| Pose | Steps | Before | With the averaged share | |
+|---|---|---|---|---|
+| rock slope | 0 | 3.07 ms | 3.09 ms | +0.01 |
+| rock slope | 4 | 3.80 ms | 4.46 ms | +0.66 |
+| rock slope | 16 | 4.18 ms | 5.10 ms | +0.93 |
+| shore | 0 | 4.05 ms | 4.06 ms | +0.01 |
+| shore | 4 | 4.51 ms | 4.77 ms | +0.26 |
+| shore | 16 | 4.75 ms | 5.08 ms | +0.33 |
+
+The whole parallax at 4 steps goes from +0.72 to +1.38 ms on the rock slope (65.5 to 62.9 frames per second) and from
++0.46 to +0.72 ms at the shore. The march alone carries it (nothing at 0 steps), and most of it does not grow with
+the count of steps: § Known gaps.
+
+**Under Windows the same day** (run `2026-12-31-multi-layered-parallax-share-on-windows`, 5 launches per count of
+steps and per device, the machine at rest; against the figures of 2026-12-30 at the same rock pose, two sets of heads,
+the averaged read not isolated): on the Intel GPU the parallax over 0 steps goes from +4.98 to +7.88 ms at 4 steps
+and from +7.75 to +12.20 ms at 16 (scene pass 27.2 ms at 0 steps, 95 ms the whole frame); on the RTX 3500 Ada from
++0.23–0.27 to +0.39 ms at 4 steps and from about +0.34 to +0.53 ms at 16, inside a regime. At the shore on the RTX:
++0.04 ms, the geometry draws nearly everything there.
+
 **On the RTX 3070 Ti (mesh shader: the parallax takes the band between 4 and 1 pixel only)**:
 
 - ⚠️ **The scene pass of this demo falls in one of two regimes from launch to launch**, with the same picture
   (0 pixel beyond 4 of 255), the same zones and the same shader names: on the mud 1.02 to 1.13 ms or 1.72 to
   1.87 ms, on the grass 1.25 to 1.34 ms or 1.68 to 1.81 ms (the two series); the shadow maps and the rest of the frame do not move.
   **It is not the lot's**: the binary of before does it too (1 launch of 9 in the low regime, against 7 of 14 for
-  the lot: too few to say the lot changes the odds). The cause is not found. A cost is read inside ONE regime.
+  the lot: too few to say the lot changes the odds). **Cause found and fixed on 2026-12-31**: the draw order of the
+  ground and of its detail window followed the address of their geometry, and the ground drawn first was shaded
+  under the relief which hides it (scenes doc [15](../scenes/15-render-list-categories.md) § *The ground and its detail
+  window*). Since then every launch is in the low regime; the figures below, taken before, are read inside ONE regime.
 - Inside a regime, at eye height, 15 launches alternated, two windows of 8 s:
 
   | Pose, regime | Before | The lot, 0 steps | The lot, 4 steps |
@@ -1438,8 +1477,9 @@ pose with 0 or 4 steps). At most 5 % of the frame for the whole relief of the gr
   (RTX 3500 Ada, run `2026-12-30-multi-layered-parallax-on-macos-and-windows`: mud 1.05 to 1.08 ms in 7 launches,
   1.61 to 1.68 ms in 8, nothing between, whatever the count of steps), and neither device without mesh shader
   does (Apple M6: four launches within 0.03 ms; the Intel GPU of that Windows machine within 0.07 ms). The two
-  devices which show them are the two which draw the terrain's mesh-shading detail window: a lead, not a cause.
-  0.4 to 0.7 ms of the scene pass at eye height (a third of it) is at stake, more than everything this lot costs.
+  devices which show them are the two which draw the terrain's mesh-shading detail window: the lead which gave the
+  cause (above). 0.4 to 0.7 ms of the scene pass at eye height (a third of it) was at stake, more than everything this
+  lot costs.
 - On that RTX 3500 Ada, inside a regime, 4 steps against 0: about +0.02 ms on the mud, +0.23 to +0.27 ms on a rock
   slope (16 steps: +0.09 more). On its Intel GPU: +1.5 ms on the mud (7 % of the scene pass), +5.0 ms on the rock
   (19 %), the figures of the Linux Intel GPU above.
@@ -1481,10 +1521,19 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
   hands its relief over (4 to 2 pixels of depth) the two are cross-faded by `i.relief.x`; no seam looked for in
   motion. On a device without mesh shader a tuft narrower than the relief is deep is painted on the relief of what
   it covers, it does not stand over it.
-- **The cost of the averaged read of the march was not measured** (one more height read per step and per layer
-  which covers in part): to run in Release on the two peers, 0 / 4 / 16 steps, at the rock slope and the shore.
+- **The averaged read of the march nearly doubles the price of the parallax where a layer covers in part over a
+  wide area** (Apple M6, § Cost: +0.66 ms on a rock slope at 4 steps, +0.26 ms at a shore). A pixel reads the relief
+  once, once per linear step until it crosses, then a fixed count of bisections, and each of those calls reads such
+  a layer twice (three planes each when it is triplanar). Cheaper forms to try, each against the geometry's picture
+  at the poses of § The shares of the march: the averaged height read once per pixel instead of at each call; one
+  read at a level of detail instead of the anisotropic one. Under Windows the parallax costs 1.5 to 1.6 times what
+  it cost the day before at the same rock pose, on both devices (§ Cost).
+- **Short vertical streaks under some tufts of grass on a rock slope** drawn by the parallax (Apple M6, 2026-12-31,
+  4 and 16 steps, the binary of before as well): not explained; no picture of the geometry exists on that device to
+  judge them against.
 - **Notches of a few pixels on some edges of a bump drawn by the parallax** (the rock, an Intel GPU under
-  Windows, 2026-12-30): there at 4 steps in two launches, another shape at 16, gone at 64 at that place. Not
+  Windows, 2026-12-30; still there on 2026-12-31 with the averaged share, stepped at 4 steps, milder at 16: not the
+  share's): there at 4 steps in two launches, another shape at 16, gone at 64 at that place. Not
   explained (the peer's guess: the march steps over a thin bump from one pixel to the next). Minor.
 - **The parallax of the layers casts no shadow on itself and writes no depth**: a bump it draws does not shade
   the ground beside it, its outline against another object or the sky stays the flat surface's, and the shadow
