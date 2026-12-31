@@ -911,6 +911,24 @@ namespace EmEn::Graphics::Geometry
 		return window;
 	}
 
+	float
+	CDLODTerrainResource::detailWindowEdgeDistance (const LODView & view) const noexcept
+	{
+		const auto window = this->detailWindowFor(view);
+
+		if ( !window.has_value() )
+		{
+			return 0.0F;
+		}
+
+		const auto alongX = std::min(view.position[X] - window->originX, (window->originX + window->size) - view.position[X]);
+		const auto alongZ = std::min(view.position[Z] - window->originZ, (window->originZ + window->size) - view.position[Z]);
+		const auto inside = std::min(alongX, alongZ);
+
+		/* NOTE: Written this way, a NaN of the position gives 0 like a camera outside its window. */
+		return inside > 0.0F ? inside : 0.0F;
+	}
+
 	void
 	CDLODTerrainResource::prepareAdaptiveRendering (const LODView & lodView, const Frustum * cullingFrustum, const CartesianFrame< float > * /*worldCoordinates*/) const noexcept
 	{

@@ -88,6 +88,10 @@ build:
   `VK_EXT_mesh_shader` — its placeholder grid would draw flat — and registered by the scene as a fourth scene visual, out
   of the ray-tracing lists (the scene-visual RT branch now honours `isRayTracingDisabled()`).
 
+**Its draw order** (2026-12-31): the scene sorts the ground at the edge of this window and the window at 0, so the
+window is always drawn first and hides what it must of the ground behind — scenes doc
+[15](../scenes/15-render-list-categories.md) § *The ground and its detail window*.
+
 **The three techniques follow each other by the size of the relief ON THE SCREEN** (2026-12-25, `Graphics::ReliefThresholds`,
 terrain only): never by metres, so that a small target, a zoom or a deep relief moves the limits by itself. `reliefBand()` turns
 them into metres for each view.

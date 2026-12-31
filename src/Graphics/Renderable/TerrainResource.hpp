@@ -288,6 +288,10 @@ namespace EmEn::Graphics::Renderable
 			[[nodiscard]]
 			std::shared_ptr< Abstract > detailRenderable () const noexcept override;
 
+			/** @copydoc EmEn::Scenes::GroundLevelInterface::nearestDrawnDistance() const */
+			[[nodiscard]]
+			float nearestDrawnDistance (const Geometry::LODView & view) const noexcept override;
+
 			/**
 			 * @brief Sets the knobs of the CDLOD geometry, before loading.
 			 * @param parameters The parameters (patch, clip levels, detail distance, morph, ray-tracing proxy).

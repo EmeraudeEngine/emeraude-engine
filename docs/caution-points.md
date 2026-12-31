@@ -10788,3 +10788,24 @@ a WIDE area, against the geometry, with the binary of before run again the same 
 0.4; clouds and the sea move more than that: crop them out).
 **Proof and details:** graphics doc `63-layered-materials.md` § The parallax of the layers, "The shares of the
 march".
+
+## Scenes — two costs for one picture, from one launch to the next (2026-12-31)
+
+**Symptom:** a GPU pass costs one of two prices, chosen at each LAUNCH and kept for the whole run, with the same
+picture, the same zones and the same shader names (the scene pass of `terrain` on a mesh-shading device: 1.1 or 1.9 ms
+on a mud at eye height). Not seen from above, not seen on a device without the terrain's detail window.
+**Mechanism:** two opaques of the same pipeline bits and the same distance band are drawn in the order of the low bits
+of their geometry's ADDRESS (`RenderBatch::createStateSorted()`), which the heap gives at each launch. There is no depth
+pre-pass: the one behind, drawn first, is shaded for nothing. Here the ground of a terrain and its detail window, both
+inserted at a distance of 0.
+**Fix:** the ground is sorted where it starts being drawn, the edge of its window
+(`GroundLevelInterface::nearestDrawnDistance()`); scenes doc `15-render-list-categories.md` § *The ground and its
+detail window*.
+**How it was found, to do again:** a cost in two clusters with nothing between is an ORDER, not a noise. Force the
+suspected order both ways (a throwaway distance in `Scene::populateRenderLists()`), trace what the key is made of, and
+check that the unforced launches follow the trace: eight launches settle it.
+⚠️ **Until the cause is found, a cost is compared inside ONE cluster**, launch by launch: an average over launches
+mixes the two and hides a real difference of 0.05 ms under a false one of 0.7.
+⚠️ **A machine which shares its graphics card gives a THIRD kind of figure** (2.5 ms here, neither cluster): name the
+other instances running at the start and at the end of each launch, and drop those launches.
+**Proof:** run `2026-12-31-rtx-3070-ti-ground-and-detail-window-draw-order`.

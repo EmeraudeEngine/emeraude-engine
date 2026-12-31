@@ -2690,7 +2690,16 @@ namespace EmEn::Scenes
 
 			const auto isWater = component == m_sceneVisualComponents[SeaLevelVisualIndex];
 
-			this->insertIntoRenderLists(renderableInstance, nullptr, 0.0F, 0.0F, cameraPosition, isWater ? WaterSide::Surface : WaterSide::Beyond, advanceModelHistory);
+			/* A scene visual is everywhere: distance 0. Except a ground which leaves the surroundings of the camera to its detail
+			 * window: it starts at the edge of that window, and is sorted there. The window, at 0, is then always drawn first and
+			 * the depth test rejects what its relief hides of the ground behind. At the same distance the two are ordered by the
+			 * address of their geometry (RenderBatch::createStateSorted()): one launch in two shaded that ground for nothing
+			 * (docs/subsystems/scenes/15-render-list-categories.md, the ground and its detail window).
+			 * NOTE: The level of detail is still chosen for a distance of 0 (the second one). */
+			const auto isGroundWithDetail = component == m_sceneVisualComponents[GroundVisualIndex] && m_sceneVisualComponents[GroundDetailVisualIndex] != nullptr && m_groundLevel != nullptr;
+			const auto sortDistance = isGroundWithDetail ? m_groundLevel->nearestDrawnDistance(renderTarget->lodView(readStateIndex)) : 0.0F;
+
+			this->insertIntoRenderLists(renderableInstance, nullptr, sortDistance, 0.0F, cameraPosition, isWater ? WaterSide::Surface : WaterSide::Beyond, advanceModelHistory);
 
 			/* The blended objects of the scene are set against the water, once it is drawn: before the loop over them.
 			 * ⚠️ Not on a target whose second pass takes other pipelines than the first (the swap chain drawn straight into): there, they are all

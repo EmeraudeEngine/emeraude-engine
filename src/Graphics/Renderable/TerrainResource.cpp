@@ -162,6 +162,13 @@ namespace EmEn::Graphics::Renderable
 		return m_detailRenderable;
 	}
 
+	float
+	TerrainResource::nearestDrawnDistance (const Geometry::LODView & view) const noexcept
+	{
+		/* The CDLOD leaves the detail window to the companion renderable: its own first quad is at the window's edge. */
+		return m_geometry != nullptr ? m_geometry->detailWindowEdgeDistance(view) : 0.0F;
+	}
+
 	void
 	TerrainResource::updateVisibility (const Vector< 3, float > & worldPosition) noexcept
 	{

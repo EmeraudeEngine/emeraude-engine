@@ -478,6 +478,17 @@ namespace EmEn::Graphics::Geometry
 			[[nodiscard]]
 			std::optional< CDLODDetailWindow > detailWindowFor (const LODView & view) const noexcept;
 
+			/**
+			 * @brief Returns the horizontal distance from a view to the nearest edge of its detail window, in metres: how
+			 * far the nearest quad of the CDLOD itself is, at least.
+			 * @note 0 without a window, and for a camera on or outside its window (against the grid's border the window
+			 * stops following the camera).
+			 * @param view The view (the terrain's object space is the world).
+			 * @return float Never negative.
+			 */
+			[[nodiscard]]
+			float detailWindowEdgeDistance (const LODView & view) const noexcept;
+
 			/** @copydoc EmEn::Graphics::Geometry::Interface::isAdaptiveLOD() const */
 			[[nodiscard]]
 			bool

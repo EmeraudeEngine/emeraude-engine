@@ -150,12 +150,44 @@ there (run `2026-12-27-apple-m6-compact-render-lists`). On Windows (MSVC, i7-138
 commands in arrays as well, but cached from one frame to the next for the static meshes, and culls on the GPU (GPU Scene); Unity 6 does the same with the GPU Resident Drawer. This engine builds and sorts its lists again at every frame: a stated gap (item
 `render-lists-rebuilt-every-frame-cpu-cost`).
 
+### The ground and its detail window — sorted apart (2026-12-31)
+
+A scene visual is inserted at a distance of 0 (`Scene::populateRenderLists()`): it is everywhere. A terrain on a
+mesh-shading device is TWO of them, its CDLOD ground and its detail window (`GroundDetailVisualIndex`, saphir doc 21):
+the same material, the same pipeline bits, the same band. `createStateSorted()` then ordered them by the low 16 bits of
+the address of their geometry: the heap chose, at each launch, which was drawn first.
+
+- **What it cost.** There is no depth pre-pass. The ground drawn first is shaded where the relief of the window, nearer,
+  then hides it. Scene pass of `terrain` on an RTX 3070 Ti at eye height: 1.08 to 1.13 ms on a mud with the window first,
+  1.86 to 1.91 ms with the ground first; 1.28 to 1.32 ms against 1.77 to 1.80 ms on a grass; nothing from 200 m up. One
+  launch in two fell on the slow side, with the same picture: the "two regimes" of graphics doc 63 § Cost.
+- **Proof.** A probe forced the order both ways and traced the addresses: eight launches of eight follow the order,
+  four of four unforced follow the smaller address ([run](../../rundb/2026-12-31-rtx-3070-ti-ground-and-detail-window-draw-order.md)).
+- **Fix** (owner, 2026-12-31, "A : sol à sa vraie distance"): the ground is sorted where it starts being drawn.
+  `GroundLevelInterface::nearestDrawnDistance(view)` is 0 by default; `Renderable::TerrainResource` answers the
+  horizontal distance from the camera to the nearest edge of its detail window
+  (`CDLODTerrainResource::detailWindowEdgeDistance()`, the window of the pass's own view). The window stays at 0: a
+  band before, always. After it: 1.09 to 1.19 ms on the mud and 1.29 to 1.34 ms on the grass at every launch alone on
+  the card; the pictures do not move (0.09 to 0.20 of 255 at nine poses, the noise between two launches).
+- The level of detail of the ground is still chosen for a distance of 0 (the second distance of
+  `insertIntoRenderLists()`); a terrain has one geometry whatever the level.
+- ⚠️ A camera on or outside its window (against the border of the grid the window stops following it) gives 0: the two
+  are at 0 again and the address decides. Not measured there.
+- Unreal Engine 5 draws a depth pre-pass by default and Unity HDRP sorts its opaques front to back by their bounds
+  before a depth pre-pass: neither has that draw. Equal on this case; below in general, see the gaps.
+
 ### Known gaps
 
+- **Two opaques of one band which hide one another cost by their address order.** The case of the ground and its
+  window is fixed above; any two objects of the same pipeline bits within one band (a factor 1.41 in distance) are
+  still drawn in the order of their material and geometry addresses, and the one behind is shaded for nothing one
+  launch in two. Not measured outside the terrain. What would close it: a depth pre-pass (the reference engines'), or a
+  key without addresses (reproducible, still arbitrary). Owner, 2026-12-31: the terrain's case alone for now.
 - **The standard opaques' order is address-defined by design.** `createStateSorted()` puts the low 16 bits of the
   MATERIAL and GEOMETRY addresses in the key (bits 47–16), to group the draws by state: their order changes between runs
-  and OS with the heap, whatever the tie-break, and the creation order only decides inside one equal key. It shows only
-  at exact coplanarity (two opaque surfaces at the same depth: the test accepts an equal one, the last drawn stays). Owner
+  and OS with the heap, whatever the tie-break, and the creation order only decides inside one equal key. In the PICTURE it
+  shows only at exact coplanarity (two opaque surfaces at the same depth: the test accepts an equal one, the last drawn
+  stays); in the COST it shows wherever one hides the other (the gap above). Owner
   decision 2026-12-20: "document" — the address bits stay, as a performance order. With the conventional depth, "the same depth"
   reached metres apart beyond 2 km: one binary gave two pictures of the bench `depth-precision`, by launch
   ([run](../../rundb/2026-12-27-multi-windows-flat-meshes.md)). Since the depth of a view is reversed (graphics doc

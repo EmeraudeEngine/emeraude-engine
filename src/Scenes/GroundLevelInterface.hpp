@@ -30,6 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <memory>
 
 /* Local inclusions for usages. */
@@ -38,6 +39,11 @@
 #include "Math/Vector.hpp"
 
 /* Forward declarations. */
+namespace EmEn::Graphics::Geometry
+{
+	struct LODView;
+}
+
 namespace EmEn::Graphics::Renderable
 {
 	class Abstract;
@@ -209,6 +215,23 @@ namespace EmEn::Scenes
 			detailRenderable () const noexcept
 			{
 				return nullptr;
+			}
+
+			/**
+			 * @brief Returns how far from a view the ground's own renderable starts being drawn, in metres.
+			 * @note RENDER thread. 0 for a ground drawn right under the camera, the default. A terrain whose detail window
+			 * is drawn by its companion (detailRenderable()) starts at the edge of that window: the scene sorts the ground
+			 * at this distance, so that the window, which is nearer, is always drawn before the ground it hides. A lower
+			 * bound, never above the true distance.
+			 * @param view The view of the pass.
+			 * @return float Never negative.
+			 */
+			[[nodiscard]]
+			virtual
+			float
+			nearestDrawnDistance ([[maybe_unused]] const Graphics::Geometry::LODView & view) const noexcept
+			{
+				return 0.0F;
 			}
 
 		protected:
