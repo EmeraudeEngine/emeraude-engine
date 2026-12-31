@@ -38,6 +38,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <span>
@@ -112,7 +113,7 @@ namespace EmEn::Audio
 	}
 
 	bool
-	TrackMixer::openStream (PlayingTrack which, const std::shared_ptr< MusicResource > & music, size_t startFrame) noexcept
+	TrackMixer::openStream (PlayingTrack which, const std::shared_ptr< MusicResource > & music, const LiveSettings & live, size_t startFrame) noexcept
 	{
 		this->closeStream(which);
 
@@ -147,11 +148,24 @@ namespace EmEn::Audio
 
 		if ( song != nullptr )
 		{
+			stream.live = live;
+
+			if ( live.has_value() )
+			{
+				/* NOTE: Short buffers: what is asked is heard once those queued are played. */
+				stream.chunkSize = std::min(stream.chunkSize, music->frequency().hz() * LiveBufferMilliseconds / 1000 * channels);
+			}
+
 			/* NOTE: Its first chunks are rendered in a few milliseconds: serviceStream() starts the source then. */
-			stream.midi = std::make_unique< MIDIStream >(song, frame, m_playMode == PlayMode::Loop);
+			stream.midi = std::make_unique< MIDIStream >(song, frame, m_playMode == PlayMode::Loop, live);
 			stream.firstFrame = frame;
 
 			return true;
+		}
+
+		if ( live.has_value() )
+		{
+			TraceWarning{ClassId} << "The track '" << music->name() << "' is not a MIDI song: it plays, but it cannot be driven.";
 		}
 
 		stream.nextChunk = frame / chunkFrames;
@@ -201,6 +215,7 @@ namespace EmEn::Audio
 		}
 
 		stream.midi.reset();
+		stream.live.reset();
 
 		if ( stream.music != nullptr )
 		{
@@ -727,6 +742,13 @@ namespace EmEn::Audio
 		status.playingTrack = m_playingMusic;
 		status.loadedPlaylist = m_loadedPlaylist;
 		status.trackIndex = m_musicIndex;
+		status.playingIndex = m_playingMusic != nullptr ? this->entryIndex(*m_playingMusic) : m_musicIndex;
+
+		if ( m_playingTrack != PlayingTrack::None )
+		{
+			status.live = this->trackStream(m_playingTrack).live;
+		}
+
 		status.gain = m_gain;
 		status.userState = m_userState;
 		status.playMode = m_playMode;
@@ -848,6 +870,49 @@ namespace EmEn::Audio
 	bool
 	TrackMixer::play (const std::shared_ptr< MusicResource > & track) noexcept
 	{
+		return this->playTrack(track, std::nullopt);
+	}
+
+	bool
+	TrackMixer::playLive (const std::shared_ptr< MusicResource > & track) noexcept
+	{
+		return this->playTrack(track, WaveFactory::MIDILiveSettings{});
+	}
+
+	bool
+	TrackMixer::changeLive (const WaveFactory::MIDIChange & change) noexcept
+	{
+		const MutexLock lock{m_stateAccess};
+
+		/* NOTE: The song asked for last: while it loads, the one before may still play. */
+		if ( m_loadingTrack != nullptr && m_loadingLive.has_value() )
+		{
+			return m_loadingLive->apply(change);
+		}
+
+		if ( m_playingTrack == PlayingTrack::None )
+		{
+			return false;
+		}
+
+		auto & stream = this->trackStream(m_playingTrack);
+
+		return stream.live.has_value() && stream.midi != nullptr && stream.midi->change(change) && stream.live->apply(change);
+	}
+
+	size_t
+	TrackMixer::entryIndex (const MusicResource & track) const noexcept
+	{
+		const auto entry = std::ranges::find_if(m_playlist, [&track] (const PlaylistEntry & candidate) {
+			return candidate.held != nullptr ? candidate.held.get() == &track : candidate.name == track.name();
+		});
+
+		return entry != m_playlist.end() ? static_cast< size_t >(entry - m_playlist.begin()) : std::numeric_limits< size_t >::max();
+	}
+
+	bool
+	TrackMixer::playTrack (const std::shared_ptr< MusicResource > & track, const LiveSettings & live) noexcept
+	{
 		if ( !this->usable() )
 		{
 			Tracer::warning(ClassId, "The track mixer is unavailable !");
@@ -875,23 +940,21 @@ namespace EmEn::Audio
 			 * Without this, direct play(track) calls (e.g. from the console) leave
 			 * m_musicIndex stale, so nowPlaying/status/currentPosition/currentDuration
 			 * all report the previous track. SIZE_MAX signals "out of playlist". */
-			const auto entry = std::ranges::find_if(m_playlist, [&track] (const PlaylistEntry & candidate) {
-				return candidate.held != nullptr ? candidate.held == track : candidate.name == track->name();
-			});
-
-			m_musicIndex = entry != m_playlist.end() ? static_cast< size_t >(entry - m_playlist.begin()) : std::numeric_limits< size_t >::max();
+			m_musicIndex = this->entryIndex(*track);
 
 			if ( track->isLoaded() )
 			{
 				/* NOTE: A newer request supersedes a track still loading. */
 				m_loadingTrack.reset();
+				m_loadingLive.reset();
 
 				switching = m_crossFaderEnabled;
-				success = this->startTrack(track);
+				success = this->startTrack(track, live);
 			}
 			else
 			{
 				m_loadingTrack = track;
+				m_loadingLive = live;
 				waitForLoading = true;
 			}
 		}
@@ -942,7 +1005,7 @@ namespace EmEn::Audio
 	}
 
 	bool
-	TrackMixer::startTrack (const std::shared_ptr< MusicResource > & track) noexcept
+	TrackMixer::startTrack (const std::shared_ptr< MusicResource > & track, const LiveSettings & live) noexcept
 	{
 		/* NOTE: Check which track was playing. */
 		const auto previousTrack = m_playingTrack;
@@ -989,7 +1052,7 @@ namespace EmEn::Audio
 
 		this->trackSource(m_playingTrack).setGain(initialGain);
 
-		if ( !this->openStream(m_playingTrack, track) )
+		if ( !this->openStream(m_playingTrack, track, live) )
 		{
 			/* NOTE: A failed start leaves the state as it really is: the old track still plays when it was fading out,
 			 * nothing plays when it was stopped above. */
@@ -1033,7 +1096,7 @@ namespace EmEn::Audio
 			/* NOTE: The user state and the index were set by play() when it asked for this track; a stop() since then
 			 * dropped the claim above. Started here, never through play(): no recursion. */
 			switching = m_crossFaderEnabled;
-			success = this->startTrack(pending);
+			success = this->startTrack(pending, std::exchange(m_loadingLive, std::nullopt));
 		}
 
 		if ( success )
@@ -1408,6 +1471,7 @@ namespace EmEn::Audio
 
 		/* NOTE: A copy: openStream() closes the stream first, which lets its own reference go. */
 		const auto music = m_playingMusic;
+		const auto live = this->trackStream(m_playingTrack).live;
 		const auto song = music->midiSong();
 		const auto hertz = static_cast< float >(music->frequency().hz());
 		const auto frameCount = song != nullptr ? song->frameCount : music->localData().sampleCount();
@@ -1424,7 +1488,7 @@ namespace EmEn::Audio
 		/* NOTE: A MIDI song waits for its first chunks, paused or not (serviceStream()). */
 
 		/* NOTE: OpenAL only holds the few buffers queued: a seek empties the ring and fills it again from there. */
-		if ( !this->openStream(m_playingTrack, music, frame) )
+		if ( !this->openStream(m_playingTrack, music, live, frame) )
 		{
 			m_playingTrack = PlayingTrack::None;
 			m_playingMusic.reset();

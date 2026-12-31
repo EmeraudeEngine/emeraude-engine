@@ -27,12 +27,17 @@
 #include "TrackMixer.hpp"
 
 /* STL inclusions. */
+#include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -46,9 +51,9 @@
 #include "Console/Types.hpp"
 #include "CoreTypes.hpp"
 #include "Logging/Severity.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "String.hpp"
+#include "WaveFactory/MIDILiveControls.hpp"
 
 namespace EmEn::Audio
 {
@@ -77,11 +82,50 @@ namespace EmEn::Audio
 			return std::nullopt;
 		};
 
+		/* A music by its exact resource name, else by a part of the name of a playlist entry. */
+		const auto findTrack = [this] (const std::string & query) -> std::shared_ptr< MusicResource > {
+			auto * container = m_resourceManager.container< MusicResource >();
+
+			/* Exact resource name lookup — only if actually present in the store.
+			 * Rationale: container->getResource() silently returns the "Default" fallback resource
+			 * when the name is unknown; checking existence first lets us detect a real miss and fall
+			 * through to the fuzzy path. */
+			if ( container->isResourceExists(query) )
+			{
+				if ( auto soundtrack = container->getResource(query); soundtrack != nullptr )
+				{
+					return soundtrack;
+				}
+			}
+
+			return this->findPlaylistTrack(query);
+		};
+
+		/* When a change of a driven song is heard. */
+		const auto parseMoment = [] (const std::optional< std::string > & moment) -> std::optional< WaveFactory::MIDIMoment > {
+			if ( !moment.has_value() || *moment == "now" )
+			{
+				return WaveFactory::MIDIMoment::Now;
+			}
+
+			if ( *moment == "beat" )
+			{
+				return WaveFactory::MIDIMoment::NextBeat;
+			}
+
+			if ( *moment == "bar" )
+			{
+				return WaveFactory::MIDIMoment::NextBar;
+			}
+
+			return std::nullopt;
+		};
+
 		this->bindCommand("play", "Play or resume a music. Without argument: resumes or starts the playlist.",
 			{
 				{"track", "Exact music resource name OR case-insensitive substring of a playlist entry; omit it to resume or start the playlist."}
 			},
-			[this, refuse] (const std::optional< std::string > & query) {
+			[this, refuse, findTrack] (const std::optional< std::string > & query) {
 				if ( !this->usable() )
 				{
 					return refuse("The track mixer is unavailable !");
@@ -116,25 +160,7 @@ namespace EmEn::Audio
 					return refuse("Nothing to play !");
 				}
 
-				/* Search the song by name. */
-				auto * container = m_resourceManager.container< MusicResource >();
-
-				std::shared_ptr< MusicResource > soundtrack;
-
-				/* 1. Exact resource name lookup — only if actually present in the store.
-				 * Rationale: container->getResource() silently returns the "Default" fallback resource
-				 * when the name is unknown; checking existence first lets us detect a real miss and fall
-				 * through to the fuzzy path. */
-				if ( container->isResourceExists(*query) )
-				{
-					soundtrack = container->getResource(*query);
-				}
-
-				/* 2. Fallback: case-insensitive substring match against the loaded playlist. */
-				if ( soundtrack == nullptr )
-				{
-					soundtrack = this->findPlaylistTrack(*query);
-				}
+				const auto soundtrack = findTrack(*query);
 
 				if ( soundtrack == nullptr )
 				{
@@ -145,6 +171,103 @@ namespace EmEn::Audio
 
 				return Console::CommandResult::success("Playing '" + soundtrack->name() + "' ...");
 			});
+
+		this->bindCommand("playLive", "Play a MIDI music that can be driven while it plays: liveSpeed() and liveLevel().",
+			{
+				{"track", "Exact music resource name OR case-insensitive substring of a playlist entry."}
+			},
+			[this, refuse, findTrack] (const std::string & query) {
+				if ( !this->usable() )
+				{
+					return refuse("The track mixer is unavailable !");
+				}
+
+				const auto soundtrack = findTrack(query);
+
+				if ( soundtrack == nullptr )
+				{
+					return Console::CommandResult::error("No track matches '" + query + "' (exact resource name or substring in current playlist) !");
+				}
+
+				if ( !this->playLive(soundtrack) )
+				{
+					return Console::CommandResult::error("Unable to play '" + soundtrack->name() + "' !");
+				}
+
+				return Console::CommandResult::success("Playing '" + soundtrack->name() + "' (driven if it is a MIDI song) ...");
+			});
+
+		this->bindCommand("liveSpeed", "Set the speed of the music started by playLive(). The pitch does not change.",
+			{
+				{"percent", "The speed, from 25 to 400 percent: 100 is the music as it is written."},
+				{"seconds", "The time it takes to get there, from 0 to 60 seconds. 0.5 when omitted."},
+				{"when", "'now', 'beat' (the next one) or 'bar' (the next one). 'now' when omitted."}
+			},
+			[this, parseMoment] (float percent, std::optional< float > seconds, const std::optional< std::string > & when) {
+				const auto moment = parseMoment(when);
+
+				if ( !moment.has_value() )
+				{
+					return Console::CommandResult::error("Invalid moment. Use 'now', 'beat' or 'bar'.");
+				}
+
+				if ( !this->setLiveSpeed(percent / 100.0F, seconds.value_or(DefaultSpeedSeconds), *moment) )
+				{
+					return Console::CommandResult::error("Refused: no music started by playLive(), or a value out of its range (25 to 400 percent, 0 to 60 seconds).");
+				}
+
+				std::stringstream message;
+				message << "Speed: " << percent << "%";
+
+				return Console::CommandResult::success(message.str());
+			}, Console::CommandHint::Idempotent);
+
+		this->bindCommand("liveLevel", "Set the level of an instrument family, or of a MIDI channel, of the music started by playLive().",
+			{
+				{"instrument", "A channel from 1 to 16 (10: the drums), or a family: Piano, ChromaticPercussion, Organ, Guitar, Bass, Strings, Ensemble, Brass, Reed, Pipe, SynthLead, SynthPad, SynthEffects, Ethnic, Percussive, SoundEffects, Drums."},
+				{"percent", "The level, from 0 (cut) to 100 percent (as it is written)."},
+				{"seconds", "The length of the fade, from 0 to 60 seconds. 0.05 when omitted."},
+				{"when", "'now', 'beat' (the next one) or 'bar' (the next one). 'now' when omitted."}
+			},
+			[this, parseMoment] (const std::string & instrument, float percent, std::optional< float > seconds, const std::optional< std::string > & when) {
+				const auto moment = parseMoment(when);
+
+				if ( !moment.has_value() )
+				{
+					return Console::CommandResult::error("Invalid moment. Use 'now', 'beat' or 'bar'.");
+				}
+
+				const auto level = percent / 100.0F;
+				const auto fade = seconds.value_or(DefaultLevelSeconds);
+				bool isDone = false;
+
+				if ( const auto family = WaveFactory::toInstrumentFamily(instrument); family.has_value() )
+				{
+					isDone = this->setLiveInstrument(*family, level, fade, *moment);
+				}
+				else
+				{
+					uint8_t channel = 0;
+					const auto * const end = std::to_address(instrument.cend());
+
+					if ( const auto [last, error] = std::from_chars(instrument.data(), end, channel); error != std::errc{} || last != end || channel < 1 || channel > 16 )
+					{
+						return Console::CommandResult::error("Unknown instrument '" + instrument + "': a family (its exact name) or a channel from 1 to 16.");
+					}
+
+					isDone = this->setLiveChannel(channel, level, fade, *moment);
+				}
+
+				if ( !isDone )
+				{
+					return Console::CommandResult::error("Refused: no music started by playLive(), or a value out of its range (0 to 100 percent, 0 to 60 seconds).");
+				}
+
+				std::stringstream message;
+				message << instrument << ": " << percent << "%";
+
+				return Console::CommandResult::success(message.str());
+			}, Console::CommandHint::Idempotent);
 
 		this->bindCommand("pause", "Pause music playback.", [this, refuse] () {
 			if ( !this->usable() )
@@ -417,9 +540,9 @@ namespace EmEn::Audio
 			/* Playlist info. */
 			status << "Playlist: " << current.playlist.size() << " track(s)" "\n";
 
-			if ( current.trackIndex < current.playlist.size() )
+			if ( current.playingIndex < current.playlist.size() )
 			{
-				status << "Current track: " << (current.trackIndex + 1) << "/" << current.playlist.size() << "\n";
+				status << "Current track: " << (current.playingIndex + 1) << "/" << current.playlist.size() << "\n";
 			}
 			else if ( current.playingTrack != nullptr )
 			{
@@ -430,6 +553,38 @@ namespace EmEn::Audio
 			if ( current.hasTrack )
 			{
 				status << "Position: " << this->currentPosition() << "s / " << this->currentDuration() << "s" "\n";
+			}
+
+			/* A driven song: its speed, and what is not at its written level. */
+			if ( current.live.has_value() )
+			{
+				status << "Driven: speed " << (current.live->speed * 100.0F) << "%";
+
+				size_t index = 0;
+
+				for ( const auto level : current.live->familyLevels )
+				{
+					if ( level < 1.0F )
+					{
+						status << ", " << std::span{WaveFactory::InstrumentFamilyNames}[index] << " " << (level * 100.0F) << "%";
+					}
+
+					++index;
+				}
+
+				index = 0;
+
+				for ( const auto level : current.live->channelLevels )
+				{
+					++index;
+
+					if ( level < 1.0F )
+					{
+						status << ", channel " << index << " " << (level * 100.0F) << "%";
+					}
+				}
+
+				status << "\n";
 			}
 
 			return Console::CommandResult::info(status.str());
@@ -463,9 +618,9 @@ namespace EmEn::Audio
 			info << "Artist: " << track->artist() << "\n";
 			info << "Position: " << this->currentPosition() << "s / " << this->currentDuration() << "s" "\n";
 
-			if ( current.trackIndex < current.playlist.size() )
+			if ( current.playingIndex < current.playlist.size() )
 			{
-				info << "Index: " << (current.trackIndex + 1) << "/" << current.playlist.size();
+				info << "Index: " << (current.playingIndex + 1) << "/" << current.playlist.size();
 			}
 			else
 			{
@@ -584,7 +739,7 @@ namespace EmEn::Audio
 
 			for ( const auto & track : current.playlist )
 			{
-				const auto * const marker = (index == current.trackIndex) ? " > " : "   ";
+				const auto * const marker = (index == current.playingIndex) ? " > " : "   ";
 
 				list << marker << (index + 1) << ". " << track << "\n";
 

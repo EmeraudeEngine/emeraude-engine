@@ -4,6 +4,7 @@ Music playlist manager with full playback control. Observable for state change n
 
 ### Key Features
 - Playlist management: `addToPlaylist()`, `clearPlaylist()`, `playlist()` — a list of resource NAMES since 2026-11-27: the mixer holds the track it plays and the next one only (doc 16)
+- A MIDI song the game drives: `playLive()`, `setLiveSpeed()`, `setLiveInstrument()`, `setLiveChannel()` (2026-12-31, doc 16)
 - Playback control: `play()`, `pause()`, `resume()`, `stop()`
 - Navigation: `next()`, `previous()`
 - Seek: `seek(float position)` - Jump to position in seconds
@@ -87,6 +88,9 @@ Bound in `TrackMixer.console.cpp`. Prefix with the engine service path, e.g.:
 | Command | Arguments | Purpose |
 |---------|-----------|---------|
 | `play` | `[trackName]` | Resume if paused, else play the given track (exact resource name) or start the playlist. |
+| `playLive` | `<trackName>` | Play a MIDI song that can be driven (doc 16). |
+| `liveSpeed` | `<25..400> [seconds] [now\|beat\|bar]` | Its speed in percent, the pitch unchanged. |
+| `liveLevel` | `<family or 1..16> <0..100> [seconds] [now\|beat\|bar]` | The level of an instrument family or of a channel. `status` lists what is not at 100 %. |
 | `pause` | — | Pause current playback. |
 | `stop` | — | Stop current playback. |
 | `next` / `previous`,`prev` | — | Playlist navigation. |
@@ -122,6 +126,11 @@ when no source plays. Measured (Debian 13, Debug, `default`, the playlist `Retro
 `play("Kyrandia2/Animated Scarecrow")` — before `5.87s / 0s`, `seek(5)` refused; after `5.89s / 15.8969s`, `seek(5)`
 "Seeked to 5s" (position 7.03 s two seconds later), `seek(99)` "Position must be between 0 and 15.8969 seconds.";
 `play(BaroqueSonata)` — `4.29s / 45s`; `play()` — `Mall Dreams`, `5.03s / 192.641s`, "Index: 1/21". 0 `[Error]`.
+
+**The title and the index are of one track (2026-12-31).** After `next()` the index was already the entry asked for while the
+source still played the one before, the time of the load (about 80 ms): `nowPlaying` gave the title of one and the index of the
+other. `Status::playingIndex` is the place of the track that is heard; `nowPlaying`, `status`, `playlist` and the testbed's music
+page read it. `Status::trackIndex` stays the entry asked for: `next()` counts from it.
 
 ### m_musicIndex Invariant (play(track) sync)
 

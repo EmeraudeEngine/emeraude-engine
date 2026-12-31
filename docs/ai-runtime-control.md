@@ -1429,6 +1429,9 @@ angles), time the capture from one persistent console connection, or pose a non-
 
 ```bash
 python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.play()"       # Play/resume
+python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.playLive(Kyrandia2/Ferry)"   # A MIDI song that can be driven
+python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.liveSpeed(150, 2, bar)"      # 150 % in 2 s, from the next bar
+python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.liveLevel(Drums, 0)"         # A family, or a channel 1..16: cut
 python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.pause()"      # Pause
 python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.stop()"       # Stop
 python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.next()"       # Next track

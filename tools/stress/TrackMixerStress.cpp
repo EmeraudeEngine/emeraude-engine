@@ -42,6 +42,7 @@
 #include "Core.hpp"
 #include "PlatformManager.hpp"
 #include "Thread.hpp"
+#include "WaveFactory/MIDILiveControls.hpp"
 
 /*
  * The ThreadSanitizer proof of Audio::TrackMixer (decision D12, Ave Robustus II; built with EMERAUDE_ENABLE_TSAN only).
@@ -184,7 +185,7 @@ namespace
 
 				TraceInfo{ClassId} <<
 					m_calls.load() << " calls by the drivers, " << m_logicReads.load() << " logic-thread reads, " <<
-					m_playingReads.load() << " positions read on a streaming track.";
+					m_playingReads.load() << " positions read on a streaming track, " << m_changes.load() << " changes of a driven song.";
 
 				return true;
 			}
@@ -231,9 +232,24 @@ namespace
 						case 2 : mixer.pause(); break;
 						case 3 : mixer.resume(); break;
 						case 4 :
-							if ( !listening || !mixer.isPlaying() )
+							if ( !listening )
 							{
 								static_cast< void >(mixer.play());
+							}
+							else if ( !mixer.isPlaying() )
+							{
+								/* NOTE: Driven: the changes below reach its stream. A playlist entry by its whole name: a
+								 * part of a name may match none, and nothing would be driven. */
+								const auto names = mixer.status().playlist;
+
+								if ( const auto track = names.empty() ? nullptr : mixer.findPlaylistTrack(names.front()); track != nullptr )
+								{
+									static_cast< void >(mixer.playLive(track));
+								}
+							}
+							else
+							{
+								this->change(mixer, step);
 							}
 							break;
 						case 5 : mixer.setVolume(static_cast< float >(step % 10U) / 10.0F); break;
@@ -279,11 +295,30 @@ namespace
 				}
 			}
 
+			/** @brief Changes the driven song, when there is one: its speed, an instrument, a channel in turn. */
+			void
+			change (Audio::TrackMixer & mixer, uint32_t step) noexcept
+			{
+				const auto moment = static_cast< Base::WaveFactory::MIDIMoment >(step / 16U % 3U);
+				const float value = static_cast< float >(step % 5U) / 4.0F;
+				bool isDone = false;
+
+				switch ( step / 48U % 3U )
+				{
+					case 0 : isDone = mixer.setLiveSpeed(0.5F + value, value, moment); break;
+					case 1 : isDone = mixer.setLiveInstrument(Base::WaveFactory::InstrumentFamily::Drums, value, value, moment); break;
+					default : isDone = mixer.setLiveChannel(static_cast< uint8_t >(1U + (step % 16U)), value, value, moment); break;
+				}
+
+				m_changes.fetch_add(isDone ? 1U : 0U);
+			}
+
 			std::shared_ptr< Audio::PlaylistResource > m_playlist;
 			std::chrono::steady_clock::time_point m_start{};
 			std::atomic< uint64_t > m_calls{0};
 			std::atomic< uint64_t > m_logicReads{0};
 			std::atomic< uint64_t > m_playingReads{0};
+			std::atomic< uint64_t > m_changes{0};
 			std::stop_source m_stop;
 			bool m_stopping{false};
 			/* NOTE: LAST (Ave Robustus II, member order): the drivers use every member above. */

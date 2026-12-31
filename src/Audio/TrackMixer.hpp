@@ -36,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <random>
 #include <stop_token>
 #include <string>
@@ -52,6 +53,7 @@
 #include "MIDIStream.hpp"
 #include "MusicResource.hpp"
 #include "Mutex.hpp"
+#include "WaveFactory/MIDILiveControls.hpp"
 #include "ObservableTrait.hpp"
 #include "Source.hpp" // IWYU pragma: keep (the inline constructor needs the complete type of its std::unique_ptr< Source > members when a consumer builds with exceptions)
 #include "Thread.hpp"
@@ -100,6 +102,12 @@ namespace EmEn::Audio
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"TrackMixerService"};
 
+			/** @brief The time a driven song takes to reach a new speed, in seconds. */
+			static constexpr float DefaultSpeedSeconds{0.5F};
+
+			/** @brief The length of the fade of an instrument of a driven song, in seconds. */
+			static constexpr float DefaultLevelSeconds{0.05F};
+
 			/** @brief Define the track mixer user state (Not OpenAL). */
 			enum class UserState : uint8_t
 			{
@@ -136,8 +144,14 @@ namespace EmEn::Audio
 				std::shared_ptr< MusicResource > playingTrack;
 				/** @brief The manifest backing the playlist, nullptr for an ad-hoc playlist. */
 				std::shared_ptr< PlaylistResource > loadedPlaylist;
-				/** @brief The current index in the playlist (SIZE_MAX for a track played outside of it). */
+				/** @brief The current index in the playlist (SIZE_MAX for a track played outside of it): the entry asked for
+				 * last, maybe still loading. The next and the previous ones are counted from it. */
 				size_t trackIndex{0};
+				/** @brief The index of the track that is heard (SIZE_MAX outside the playlist): the one of playingTrack. The
+				 * same as trackIndex when no source holds a track. */
+				size_t playingIndex{0};
+				/** @brief How the track is driven, nothing for a track played as it is written (playLive()). */
+				std::optional< Base::WaveFactory::MIDILiveSettings > live;
 				/** @brief The music gain. */
 				float gain{0.0F};
 				/** @brief The user state. */
@@ -412,6 +426,68 @@ namespace EmEn::Audio
 			bool play (const std::shared_ptr< MusicResource > & track) noexcept;
 
 			/**
+			 * @brief Plays a MIDI song the game drives while it plays: setLiveSpeed(), setLiveInstrument(), setLiveChannel().
+			 * @note Owner decision, 2026-12-31: a mode apart, asked for a song. What is asked is heard about a quarter of a second
+			 * later, for less margin against a machine that freezes; play() keeps its margin, and the song as it is written.
+			 * The song starts as it is written, and can be driven at once, while it loads.
+			 * @note A music that is not a MIDI song plays, with a warning, and cannot be driven.
+			 * @param track A reference to a music resource.
+			 * @return bool
+			 */
+			bool playLive (const std::shared_ptr< MusicResource > & track) noexcept;
+
+			/**
+			 * @brief Changes a driven song: the one that loads, else the one that plays.
+			 * @note Every change lasts through a loop and a seek, until another track is asked for. A seek does at once what
+			 * was in progress or waited for its beat.
+			 * @param change The change.
+			 * @return bool False when it is out of its range, or when no song is driven: nothing changes.
+			 */
+			bool changeLive (const Base::WaveFactory::MIDIChange & change) noexcept;
+
+			/**
+			 * @brief Changes the speed of a driven song. The pitch of its notes stays.
+			 * @param speed The speed, from 0.25 to 4: 1 as it is written.
+			 * @param seconds The time it takes to get there, up to 60.
+			 * @param moment When it starts.
+			 * @return bool As changeLive().
+			 */
+			bool
+			setLiveSpeed (float speed, float seconds = DefaultSpeedSeconds, Base::WaveFactory::MIDIMoment moment = Base::WaveFactory::MIDIMoment::Now) noexcept
+			{
+				return this->changeLive({.target = Base::WaveFactory::MIDIChange::Target::Speed, .value = speed, .seconds = seconds, .moment = moment});
+			}
+
+			/**
+			 * @brief Changes the level of a family of instruments in a driven song, whatever the channels that play it.
+			 * @param family The family.
+			 * @param level The level, from 0 (cut) to 1 (as it is written).
+			 * @param seconds The length of the fade, up to 60.
+			 * @param moment When it is heard. A level that rises on a beat does it just before, for the note on the beat.
+			 * @return bool As changeLive().
+			 */
+			bool
+			setLiveInstrument (Base::WaveFactory::InstrumentFamily family, float level, float seconds = DefaultLevelSeconds, Base::WaveFactory::MIDIMoment moment = Base::WaveFactory::MIDIMoment::Now) noexcept
+			{
+				return this->changeLive({.target = Base::WaveFactory::MIDIChange::Target::Family, .index = static_cast< uint8_t >(family), .value = level, .seconds = seconds, .moment = moment});
+			}
+
+			/**
+			 * @brief Changes the level of a channel in a driven song. It multiplies the one of its instrument.
+			 * @param channel The MIDI channel, from 1 to 16: 10 is the drums.
+			 * @param level The level, from 0 (cut) to 1 (as it is written).
+			 * @param seconds The length of the fade, up to 60.
+			 * @param moment When it is heard, as setLiveInstrument().
+			 * @return bool As changeLive().
+			 */
+			bool
+			setLiveChannel (uint8_t channel, float level, float seconds = DefaultLevelSeconds, Base::WaveFactory::MIDIMoment moment = Base::WaveFactory::MIDIMoment::Now) noexcept
+			{
+				/* NOTE: The channel 0 does not exist: it wraps to 255, refused. */
+				return this->changeLive({.target = Base::WaveFactory::MIDIChange::Target::Channel, .index = static_cast< uint8_t >(channel - 1U), .value = level, .seconds = seconds, .moment = moment});
+			}
+
+			/**
 			 * @brief Plays a track at the specified index in the playlist.
 			 * @param index The index of the track in the playlist.
 			 * @return bool
@@ -511,6 +587,12 @@ namespace EmEn::Audio
 			 * 4096 stereo frames) about 0.68 s of music ahead at 48 kHz, 256 KiB. */
 			static constexpr size_t StreamRingSize{8};
 
+			/** @brief What a buffer holds of a driven song, in milliseconds: 0.17 s ahead for the ring. */
+			static constexpr size_t LiveBufferMilliseconds{21};
+
+			/** @brief How a song is driven; nothing for a track played as it is. */
+			using LiveSettings = std::optional< Base::WaveFactory::MIDILiveSettings >;
+
 			/**
 			 * @brief What one of the two sources streams: a ring of OpenAL buffers the mixer owns, and the cursor in
 			 * the music they are filled from.
@@ -536,6 +618,8 @@ namespace EmEn::Audio
 				std::shared_ptr< MusicResource > music;
 				/** @brief What renders the music while it plays, for a MIDI song; nullptr for a music that holds its samples. */
 				std::unique_ptr< MIDIStream > midi;
+				/** @brief How the song is driven, the last change asked included; nothing when it is not. */
+				LiveSettings live;
 				/** @brief The chunk size in samples (frames × channels), a whole number of frames. */
 				size_t chunkSize{0};
 				/** @brief The next chunk of the music to queue. */
@@ -636,11 +720,12 @@ namespace EmEn::Audio
 			 * closed first, the ring is filled and the source started.
 			 * @param which The track (A or B).
 			 * @param music A reference to a LOADED music resource.
+			 * @param live How it is driven. A music that is not a MIDI song is not, with a warning.
 			 * @param startFrame The sample frame to start from, clamped to the music. Default the beginning.
 			 * @return bool False when the music has no sample or OpenAL refused; the stream is then closed.
 			 */
 			[[nodiscard]]
-			bool openStream (PlayingTrack which, const std::shared_ptr< MusicResource > & music, size_t startFrame = 0) noexcept EMEN_REQUIRES(m_stateAccess);
+			bool openStream (PlayingTrack which, const std::shared_ptr< MusicResource > & music, const LiveSettings & live, size_t startFrame = 0) noexcept EMEN_REQUIRES(m_stateAccess);
 
 			/**
 			 * @brief Stops a track's source, takes every buffer of the ring back and lets the music go. Idempotent.
@@ -683,10 +768,27 @@ namespace EmEn::Audio
 			/**
 			 * @brief Starts a loaded track on the free source (or the only one), with the cross-fade if enabled.
 			 * @param track A reference to a loaded music resource.
+			 * @param live How it is driven.
 			 * @return bool
 			 */
 			[[nodiscard]]
-			bool startTrack (const std::shared_ptr< MusicResource > & track) noexcept EMEN_REQUIRES(m_stateAccess);
+			bool startTrack (const std::shared_ptr< MusicResource > & track, const LiveSettings & live) noexcept EMEN_REQUIRES(m_stateAccess);
+
+			/**
+			 * @brief Plays a track now, or once it is loaded.
+			 * @param track A reference to a music resource.
+			 * @param live How it is driven.
+			 * @return bool
+			 */
+			bool playTrack (const std::shared_ptr< MusicResource > & track, const LiveSettings & live) noexcept EMEN_EXCLUDES(m_stateAccess);
+
+			/**
+			 * @brief Returns the place of a music in the playlist.
+			 * @param track A reference to a music resource.
+			 * @return size_t The first entry that is it, SIZE_MAX without one.
+			 */
+			[[nodiscard]]
+			size_t entryIndex (const MusicResource & track) const noexcept EMEN_REQUIRES(m_stateAccess);
 
 			/**
 			 * @brief Notifies MusicSwitching or MusicPlaying for a track that started.
@@ -787,6 +889,8 @@ namespace EmEn::Audio
 			std::vector< PlaylistEntry > m_playlist EMEN_GUARDED_BY(m_stateAccess);
 			std::shared_ptr< PlaylistResource > m_loadedPlaylist EMEN_GUARDED_BY(m_stateAccess);
 			std::shared_ptr< MusicResource > m_loadingTrack EMEN_GUARDED_BY(m_stateAccess);
+			/** @brief How the track that loads will be driven. */
+			LiveSettings m_loadingLive EMEN_GUARDED_BY(m_stateAccess);
 			/** @brief The track the playing source holds (startTrack()), whatever the playlist index: a track played
 			 * outside the playlist has no index (SIZE_MAX). Empty whenever m_playingTrack is None. */
 			std::shared_ptr< MusicResource > m_playingMusic EMEN_GUARDED_BY(m_stateAccess);

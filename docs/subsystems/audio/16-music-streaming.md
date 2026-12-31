@@ -178,9 +178,9 @@ the background into memory; an automatic gain).
   2026-12-31 it read the resource, and said 12.87 s of a song of 13.14 s even after its loop (found on macOS).
 - ⚠️ **Two rounds of a loop may differ in length**: after a seek the reverb has another past, and the tail dies earlier or
   later (`Kyrandia2/Ferry`: 13.30 s for the round of a `seek(8)`, 13.14 s for the next ones). `MIDIStream::songPosition()`
-  keeps the start of each round; a modulo by the length made the position jump by 0.17 s (found on Windows, 2026-12-31).
+  keeps the place of each block in the song; a modulo by the length made the position jump by 0.17 s (found on Windows, 2026-12-31).
 - A loop starts again when the tail of the song has died away, as it did when the song was rendered whole.
-- What it opens: a song can change while it plays (tempo, channels). Nothing does it yet.
+- A song can also be driven while it plays: next section.
 - Unreal Engine 5 renders its generated music live too (MetaSounds, Harmonix); Unity has no MIDI player of its own.
 
 Measured (Linux, Release, `default`, window-less, the mix written whole to a file, generated instruments then `FluidR3`):
@@ -192,6 +192,36 @@ tracks play (13 positions before that).
 macOS and Windows, the same day: the same scenario, 0 underrun line, 0 `VUID-`; a seek while playing leaves a silence of 60
 to 150 ms (runs `2026-12-31-apple-m6-midi-rendered-while-it-plays-validation` and `2026-12-31-rtx-3500-ada-midi-…`).
 NOT measured: a slow machine (Raspberry Pi).
+
+### A MIDI song the game drives (`TrackMixer::playLive()`, 2026-12-31)
+
+Owner decision: a mode apart, asked for a song. `play()` keeps the song as it is written and its margin of 1.7 s (making every
+MIDI song reactive was weighed: less margin for the ones that are only listened to).
+
+- `playLive(track)`, then `setLiveSpeed()`, `setLiveInstrument()` (a General MIDI family, or `Drums`), `setLiveChannel()` (1 to
+  16): a value, the length of its transition, and when: now, next beat, next bar. They answer false when no song is driven or
+  when a value is out of its range. What the renderer does with them: base `docs/subsystems/wavefactory/04-technical-details.md`
+  § A song driven while it is rendered.
+- **Heard 0.22 to 0.26 s later** (measured, 6 changes): a ring of 8 buffers of 21 ms (`LiveBufferMilliseconds`), a ring of 50 ms in
+  `MIDIStream`, blocks of 512 frames. The price: a freeze of the machine of more than about 0.2 s is a gap.
+- They can be asked as soon as `playLive()` returned, while the song loads (`m_loadingLive`): it starts with them.
+- They last through a loop and a seek, until another track is asked for. A seek does at once what was in progress or waited
+  for its beat. While the music is paused they wait for the resume.
+- **Position and length are those of the song as it is written**: twice as fast, the position goes twice as fast. The length
+  keeps the estimate of the load: what rings after the song depends on its speed, at each round, and the position waits at the
+  end meanwhile. `MIDIStream` keeps the place in the song of each block (`Block`), for both modes; it replaces the
+  start of each round.
+- A music that is not a MIDI song plays, with a warning, and refuses the changes. While it still loads its kind is not known: a
+  change is accepted then, and lost.
+- Two changes not taken yet on the same thing: the last one is kept (`MIDIStream::change()`, one place each: a paused song does
+  not pile them up).
+- Unreal Engine 5 has Harmonix and MetaSounds for generated music, Quartz to start a sound on a beat or a bar; Unity has no
+  MIDI player of its own. Not compared by ear.
+
+Measured (Linux, Release, `default`, window-less, generated instruments): `Kyrandia2/Ferry` at 100, 200, 50 % then 300 %, the
+pace of the position 0.995, 2.003, 0.499, 2.988 (run `2026-12-31-rtx-3070-ti-midi-song-driven-while-it-plays`); loop, seek, pause and resume; a second run with a change every 2.5 s for 30 s
+while a gate and a build ran (load 16 on 32 threads): 0 underrun line, 0 `VUID-` in both.
+NOT measured: a slow machine (Raspberry Pi), a SoundFont in the application, macOS, Windows.
 
 ### Limits
 

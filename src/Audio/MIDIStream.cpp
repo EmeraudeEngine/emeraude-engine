@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <stop_token>
 #include <utility>
@@ -51,14 +52,22 @@ namespace EmEn::Audio
 	{
 		/** @brief What the thread renders at once, in sample frames. */
 		constexpr size_t BlockFrames{1024};
+
+		/** @brief The same for a driven song: it takes the changes before each block. */
+		constexpr size_t LiveBlockFrames{512};
+
+		/** @brief How long the place of a block is remembered, in seconds: longer than what waits to be heard. */
+		constexpr size_t MemorySeconds{4};
 	}
 
-	MIDIStream::MIDIStream (std::shared_ptr< const MIDISong > song, size_t startFrame, bool looping) noexcept
+	MIDIStream::MIDIStream (std::shared_ptr< const MIDISong > song, size_t startFrame, bool looping, const std::optional< WaveFactory::MIDILiveSettings > & live) noexcept
 		: m_song{std::move(song)},
+		m_live{live},
 		m_startFrame{startFrame},
-		m_ring(std::max< size_t >(m_song->frequency.hz(), BlockFrames * 2) * ChannelCount),
+		m_blockFrames{live.has_value() ? LiveBlockFrames : BlockFrames},
+		m_ring(std::max< size_t >(live.has_value() ? m_song->frequency.hz() / 20 : m_song->frequency.hz(), m_blockFrames * 2) * ChannelCount),
 		m_frameCount{m_song->frameCount},
-		m_renderedFrames{startFrame},
+		m_blocks((MemorySeconds * m_song->frequency.hz() / m_blockFrames) + 1),
 		m_looping{looping}
 	{
 		if ( !m_thread.start([this] (const std::stop_token & stopToken) { this->run(stopToken); }) )
@@ -125,16 +134,25 @@ namespace EmEn::Audio
 			return 0;
 		}
 
-		const auto frame = m_startFrame + playedFrames;
-
-		/* NOTE: What is heard is less than two seconds behind what is rendered: this round or the one before. A song
-		 * shorter than that may be further behind; the modulo keeps its position within the song. */
-		if ( frame >= m_roundStart )
+		if ( m_blockCount == 0 )
 		{
-			return (frame - m_roundStart) % m_frameCount;
+			return std::min(m_startFrame, m_frameCount - 1);
 		}
 
-		return (frame >= m_previousRoundStart ? frame - m_previousRoundStart : frame) % m_frameCount;
+		const std::span< const Block > blocks{m_blocks};
+
+		/* From the last block back to the one that holds the sample, or to the oldest one remembered. */
+		auto number = m_blockCount - 1;
+
+		while ( blocks[number % blocks.size()].firstFrame > playedFrames && number > 0 && m_blockCount - number < blocks.size() )
+		{
+			--number;
+		}
+
+		const auto & block = blocks[number % blocks.size()];
+		const auto inside = std::min(playedFrames - std::min(playedFrames, block.firstFrame), block.frames);
+
+		return std::min(block.songPosition + (block.frames > 0 ? inside * block.songFrames / block.frames : 0), m_frameCount - 1);
 	}
 
 	void
@@ -143,6 +161,33 @@ namespace EmEn::Audio
 		const MutexLock lock{m_access};
 
 		m_looping = state;
+	}
+
+	bool
+	MIDIStream::change (const WaveFactory::MIDIChange & change) noexcept
+	{
+		if ( !m_live.has_value() || !change.isValid() )
+		{
+			return false;
+		}
+
+		const MutexLock lock{m_access};
+
+		auto * const same = std::ranges::find_if(m_changes, [&change] (const WaveFactory::MIDIChange & candidate) {
+			return candidate.target == change.target && (candidate.target == WaveFactory::MIDIChange::Target::Speed || candidate.index == change.index);
+		});
+
+		/* NOTE: One place for each thing that can change: there is always room for a new one. */
+		if ( same != m_changes.end() )
+		{
+			*same = change;
+		}
+		else if ( !m_changes.full() )
+		{
+			m_changes.push_back(change);
+		}
+
+		return true;
 	}
 
 	void
@@ -163,6 +208,11 @@ namespace EmEn::Audio
 
 		WaveFactory::MIDIRenderer renderer{options};
 
+		if ( m_live.has_value() )
+		{
+			renderer.setLive(*m_live);
+		}
+
 		const auto startFrame = static_cast< uint32_t >(std::min< size_t >(m_startFrame, std::numeric_limits< uint32_t >::max()));
 
 		if ( !renderer.open(m_song->file) || (startFrame > 0 && !renderer.seek(startFrame)) )
@@ -172,11 +222,26 @@ namespace EmEn::Audio
 			return;
 		}
 
-		std::array< int16_t, BlockFrames * ChannelCount > block{};
+		std::array< int16_t, BlockFrames * ChannelCount > samples{};
+		const auto block = std::span{samples}.first(m_blockFrames * ChannelCount);
 
 		while ( !stopToken.stop_requested() )
 		{
+			{
+				const MutexLock lock{m_access};
+
+				for ( const auto & change : m_changes )
+				{
+					/* NOTE: Valid: change() refuses the others. */
+					static_cast< void >(renderer.change(change));
+				}
+
+				m_changes.clear();
+			}
+
+			const size_t songPosition = renderer.position();
 			const auto frames = renderer.render(block, m_song->gain);
+			const size_t songEnd = renderer.position();
 			bool startAgain = false;
 
 			{
@@ -184,7 +249,7 @@ namespace EmEn::Audio
 
 				/* NOTE: Returns false when the stop is requested (the predicate still false). */
 				if ( !m_roomMade.wait(lock, stopToken, [this] () EMEN_REQUIRES(m_access) {
-					return m_ring.size() - m_ready >= BlockFrames * ChannelCount;
+					return m_ring.size() - m_ready >= m_blockFrames * ChannelCount;
 				}) )
 				{
 					return;
@@ -199,22 +264,25 @@ namespace EmEn::Audio
 				std::ranges::copy(rendered.subspan(beforeWrap), ring.begin());
 
 				m_ready += rendered.size();
+
+				std::span{m_blocks}[m_blockCount % m_blocks.size()] = {.firstFrame = m_renderedFrames, .frames = frames, .songPosition = songPosition, .songFrames = songEnd - std::min(songEnd, songPosition)};
+				++m_blockCount;
 				m_renderedFrames += frames;
 
 				if ( renderer.isFinished() )
 				{
-					m_frameCount = renderer.position();
-					startAgain = m_looping;
-
-					if ( startAgain )
+					/* NOTE: What rings after a driven song depends on its speed, at each round: its length stays the one of the
+					 * song as it is written, and its position waits there. */
+					if ( !m_live.has_value() )
 					{
-						m_previousRoundStart = m_roundStart;
-						m_roundStart = m_renderedFrames;
+						m_frameCount = renderer.position();
 					}
+
+					startAgain = m_looping;
 				}
 			}
 
-			if ( frames == BlockFrames )
+			if ( frames == m_blockFrames )
 			{
 				continue;
 			}
