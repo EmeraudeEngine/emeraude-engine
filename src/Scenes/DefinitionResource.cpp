@@ -343,11 +343,11 @@ namespace EmEn::Scenes
 
 		const auto & gnd = m_root[GroundKey];
 		const auto type = FastJSON::getValue< std::string >(gnd, TypeKey).value_or("Basic");
-		const auto boundary = scene.boundary();
+		const auto width = scene.size();
 		const auto gridDivision = readNumber(gnd, GridDivisionKey, 64U, [] (uint32_t value) {
 			return value >= 1 && value <= MaxGridDivision;
 		}, "an integer from 1 to 1024");
-		const auto uvMultiplier = readNumber(gnd, UVMultiplierKey, boundary);
+		const auto uvMultiplier = readNumber(gnd, UVMultiplierKey, width);
 		const auto shiftHeight = readNumber(gnd, ShiftHeightKey, 0.0F);
 
 		auto * materials = this->serviceProvider().container< Material::StandardResource >();
@@ -405,7 +405,7 @@ namespace EmEn::Scenes
 
 		if ( type == "Basic" )
 		{
-			loaded = ground->load(boundary, gridDivision, materialResource, {}, uvMultiplier);
+			loaded = ground->load(width, gridDivision, materialResource, {}, uvMultiplier);
 		}
 		else if ( type == "PerlinNoise" )
 		{
@@ -418,7 +418,7 @@ namespace EmEn::Scenes
 				noise.factor = readNumber(n, FactorKey, 0.5F);
 			}
 
-			loaded = ground->loadPerlinNoise(boundary, gridDivision, materialResource, noise, {}, uvMultiplier, shiftHeight);
+			loaded = ground->loadPerlinNoise(width, gridDivision, materialResource, noise, {}, uvMultiplier, shiftHeight);
 		}
 		else if ( type == "DiamondSquare" )
 		{
@@ -434,7 +434,7 @@ namespace EmEn::Scenes
 				noise.hurst = readNumber(n, HurstKey, 1.0F);
 			}
 
-			loaded = ground->loadDiamondSquare(boundary, gridDivision, materialResource, noise, {}, uvMultiplier, shiftHeight);
+			loaded = ground->loadDiamondSquare(width, gridDivision, materialResource, noise, {}, uvMultiplier, shiftHeight);
 		}
 		else
 		{

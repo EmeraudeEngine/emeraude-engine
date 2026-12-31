@@ -108,7 +108,11 @@ next one if it goes on as it does; the way its middle went between the two count
 - One awake character, median of a logic cycle: 280 to 318 µs of logic (its bodies in the physics step) and 45 µs of poses on the M6; 110 to 125 µs and 22 to 24 µs on an i7-13850HX. Asleep, eight add 0.1 ms or
   less to the cycle on the second. Not measured on Linux.
 - Runs [`2026-12-31-apple-m6-ragdoll-validation-and-cost`](../../rundb/2026-12-31-apple-m6-ragdoll-validation-and-cost.md),
-  [`2026-12-31-rtx-3500-ada-ragdoll-validation-and-cost`](../../rundb/2026-12-31-rtx-3500-ada-ragdoll-validation-and-cost.md). In the `heap` of Windows a joint came to rest 45.6° beyond its limit, not explained.
+  [`2026-12-31-rtx-3500-ada-ragdoll-validation-and-cost`](../../rundb/2026-12-31-rtx-3500-ada-ragdoll-validation-and-cost.md). In the `heap` of Windows a joint comes to rest 45.6° beyond its limit at
+  the first turn of every launch, another 60.7° at the third: swords, the gap named above (*Under a heap a joint gives way*).
+- Against a wall, both systems (six turns each, 132 joints read at each): no limb past it, no joint beyond its limit. The bench gives the 83 stations of Linux to the bit on both. Runs
+  [`2026-12-31-apple-m6-bench-83-stations-and-ragdoll-wall`](../../rundb/2026-12-31-apple-m6-bench-83-stations-and-ragdoll-wall.md),
+  [`2026-12-31-rtx-3500-ada-bench-83-stations-and-ragdoll-wall`](../../rundb/2026-12-31-rtx-3500-ada-bench-83-stations-and-ragdoll-wall.md).
 
 ### Against Unreal Engine 5 and Unity
 

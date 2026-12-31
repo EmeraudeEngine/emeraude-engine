@@ -159,6 +159,43 @@ namespace EmEn::Scenes
 
 	namespace
 	{
+		/**
+		 * @brief Finds the material a command names for a ground.
+		 * @param resources The resources.
+		 * @param name The name of a material of the store, whatever its class, or 'default'.
+		 * @return std::shared_ptr< Graphics::Material::Interface > Null when there is none of that name.
+		 */
+		[[nodiscard]]
+		std::shared_ptr< Graphics::Material::Interface >
+		groundMaterial (Resources::Manager & resources, const std::string & name) noexcept
+		{
+			if ( name == "default" )
+			{
+				return resources.container< Graphics::Material::StandardResource >()->getDefaultResource();
+			}
+
+			return Graphics::Material::getStoreMaterial(resources, Graphics::Material::storeMaterialClass(resources, name), name);
+		}
+
+		/**
+		 * @brief Makes the flat ground of a scene, from one wall to the other, its texture repeated every metre.
+		 * @param resources The resources.
+		 * @param material What it is painted with.
+		 * @param boundary The boundary of the scene, half of its width (Scene::boundary()), in metres.
+		 * @return std::shared_ptr< Graphics::Renderable::BasicGroundResource > Null when its geometry could not be made.
+		 */
+		[[nodiscard]]
+		std::shared_ptr< Graphics::Renderable::BasicGroundResource >
+		flatGround (Resources::Manager & resources, const std::shared_ptr< Graphics::Material::Interface > & material, float boundary) noexcept
+		{
+			constexpr uint32_t Division{8};
+
+			const auto width = boundary * 2.0F;
+			auto ground = std::make_shared< Graphics::Renderable::BasicGroundResource >(resources, "ConsoleGround");
+
+			return ground->load(width, Division, material, {}, width) ? ground : nullptr;
+		}
+
 		/** @brief The largest exposure, in stops, dumpRenderTarget() accepts on either side: 2^64 is still a finite float. */
 		constexpr auto MaxDumpExposureEV{64.0F};
 
@@ -1278,17 +1315,7 @@ namespace EmEn::Scenes
 				if ( groundMaterialName.has_value() )
 				{
 					const auto & matName = *groundMaterialName;
-
-					std::shared_ptr< Graphics::Material::Interface > materialResource;
-
-					if ( matName == "default" )
-					{
-						materialResource = m_resourceManager.container< Graphics::Material::StandardResource >()->getDefaultResource();
-					}
-					else
-					{
-						materialResource = Graphics::Material::getStoreMaterial(m_resourceManager, Graphics::Material::storeMaterialClass(m_resourceManager, matName), matName);
-					}
+					const auto materialResource = groundMaterial(m_resourceManager, matName);
 
 					if ( materialResource == nullptr )
 					{
@@ -1296,13 +1323,9 @@ namespace EmEn::Scenes
 					}
 					else
 					{
-						auto ground = std::make_shared< Graphics::Renderable::BasicGroundResource >(m_resourceManager, "ConsoleGround");
+						groundLevel = flatGround(m_resourceManager, materialResource, boundary);
 
-						if ( ground->load(boundary * 2.0F, 8, materialResource, {}, boundary * 2.0F) )
-						{
-							groundLevel = ground;
-						}
-						else
+						if ( groundLevel == nullptr )
 						{
 							outputs.emplace_back(Severity::Warning, "Ground geometry failed to load !");
 						}
@@ -1490,7 +1513,7 @@ namespace EmEn::Scenes
 				});
 			});
 
-		this->bindCommand("setGround", "Sets a flat ground spanning the active scene boundary.",
+		this->bindCommand("setGround", "Sets a flat ground spanning the active scene, from one wall to the other (twice its boundary).",
 			{
 				{"materialName", "A material resource name, or 'default'.", "default"}
 			},
@@ -1503,28 +1526,17 @@ namespace EmEn::Scenes
 					return Console::CommandResult::error("No active scene !");
 				}
 
-				/* NOTE: A scene's boundary never changes. */
-				const auto boundary = preparedFor->boundary();
-
-				std::shared_ptr< Graphics::Material::Interface > materialResource;
-
-				if ( matName == "default" )
-				{
-					materialResource = m_resourceManager.container< Graphics::Material::StandardResource >()->getDefaultResource();
-				}
-				else
-				{
-					materialResource = Graphics::Material::getStoreMaterial(m_resourceManager, Graphics::Material::storeMaterialClass(m_resourceManager, matName), matName);
-				}
+				const auto materialResource = groundMaterial(m_resourceManager, matName);
 
 				if ( materialResource == nullptr )
 				{
 					return Console::CommandResult::error("Material '" + matName + "' not found !");
 				}
 
-				auto ground = std::make_shared< Graphics::Renderable::BasicGroundResource >(m_resourceManager, "ConsoleGround");
+				/* NOTE: A scene's boundary never changes. */
+				const auto ground = flatGround(m_resourceManager, materialResource, preparedFor->boundary());
 
-				if ( !ground->load(boundary, 8, materialResource, {}, boundary) )
+				if ( ground == nullptr )
 				{
 					return Console::CommandResult::error("Ground geometry failed to load !");
 				}

@@ -514,6 +514,9 @@ python3 tools/remote-console.py "Core.SceneManagerService.createScene(MyScene, 1
 python3 tools/remote-console.py "Core.SceneManagerService.setGround(default)"
 ```
 
+The ground goes from one wall of the scene to the other: twice the boundary, its texture repeated every metre. Until 2026-12-31 `setGround()` and the `Ground` of a JSON scene
+made one of half that width, a quarter of the scene: what stood beyond fell (run `2026-12-31-rtx-3070-ti-console-ground-extent`).
+
 Ground materials:
 - `default` -- flat grey surface (BasicResource)
 - Any material name -- PBR textured surface (StandardResource)
@@ -981,7 +984,7 @@ python3 tools/remote-console.py '{"Name":"AIScene","Boundary":1024.0,"Background
   "Ground": {
     "Type": "Basic | PerlinNoise | DiamondSquare",
     "GridDivision": 64,
-    "UVMultiplier": 1024.0,
+    "UVMultiplier": 2048.0,
     "ShiftHeight": 0.0,
     "Material": {
       "Type": "Basic | Standard | PBR",
@@ -1044,11 +1047,11 @@ python3 tools/remote-console.py '{"Name":"AIScene","Boundary":1024.0,"Background
 | | `ApplyLighting` | bool | OPT-IN: derive ambient + directional lights from the background photometric manifest (default: false) |
 | **Ground** | `Type` | string | `Basic` (flat), `PerlinNoise`, `DiamondSquare` |
 | | `GridDivision` | int | Mesh tessellation (default: 64) |
-| | `UVMultiplier` | float | Texture repeat factor (default: boundary) |
+| | `UVMultiplier` | float | How many times the texture is repeated over the ground, which is twice `Boundary` wide (default: that width, once a metre) |
 | | `ShiftHeight` | float | Vertical offset (default: 0.0) |
 | | `Material.Type` | string | `Basic` (grey), `Standard`/`PBR` (textured) |
 | | `Material.Resource` | string | Material resource name |
-| | `Noise.Size` | float | Perlin noise scale (default: 1.0) |
+| | `Noise.Size` | float | Perlin noise scale, over the whole ground: the relief of a wider scene is wider, not repeated (default: 1.0) |
 | | `Noise.Factor` | float | Perlin noise amplitude (default: 0.5) |
 | | `Noise.Roughness` | float | Diamond-square roughness (default: 0.5) |
 | | `Noise.Seed` | int | Diamond-square seed (default: 0) |
@@ -1570,7 +1573,7 @@ python3 tools/remote-console.py "Core.RendererService.lsfunc()"  # List service 
 | | `listResources(containerNameOrId)` | JSON array of available resource names |
 | | `memoryCensus()` | JSON: the CPU memory of the loaded resources per container (not the GPU memory), largest first |
 | **SceneManagerService** | `createScene(name, boundary, camNode, x, y, z [, bg [, ground]])` | Create full scene |
-| | `setGround([material])` | Add/replace ground (default: "default") |
+| | `setGround([material])` | Add/replace the flat ground, from one wall of the scene to the other (default: "default") |
 | | `setBackground(skyboxName [, applyLighting])` | Set skybox on active scene; `true` as second argument derives the scene lighting (ambient + stars) from the sky's photometric manifest |
 | | `getDynamicSky()` | JSON of the active scene's PHYSICAL sky (`DynamicSkyResource`): planet radii, ground albedo, tint, intensity, saturation, star disc, limb darkening (graphics doc 42) |
 | | `setDynamicSkyGroundAlbedo(r, g, b)` | The physical sky's ground albedo (linear reflectances in [0, 1], refused otherwise): the planet's surface under the horizon, the sky's multiple scattering and the ambient from below; applied by the next frame (graphics doc 42 § "The live ground albedo") |
