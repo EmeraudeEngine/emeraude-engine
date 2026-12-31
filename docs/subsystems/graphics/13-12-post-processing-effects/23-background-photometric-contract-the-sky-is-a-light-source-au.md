@@ -193,7 +193,7 @@ only because the scene's green dominance shrinks: judge the hue on a NEUTRAL sur
 **Camera API** (all no-op when the matching effect is absent — the options are retained):
 - `enableDepthOfField(bool)` / `enableMotionBlur(bool)` / `enableBloom(bool)` / `enableHDR(bool)`
   — MATERIALIZE the DepthOfField / MotionBlur / VeilingGlare / ToneMapping effect in the scene chain (and
-  remove it when disabled). ⚠️ **Canonical order: DepthOfField → MotionBlur → VeilingGlare → ToneMapping**,
+  remove it when disabled). HDR is on by default, the three others off; `Camera.enableEffect()` switches them from the console. ⚠️ **Canonical order: DepthOfField → MotionBlur → VeilingGlare → ToneMapping**,
   which is the physical order of events: the optics form the image, the motion smears during the
   exposure, the glass scatters what was formed, the sensor responds. All four insert themselves
   ahead of the first `runsAfterToneMapping()` effect.
@@ -382,6 +382,15 @@ camera) are captured as `std::weak_ptr` and locked at use.
   diagnostic. The raw photometric radiance then reached an LDR swap-chain — a daylight
   scene came out **pure white**, a night scene **pure black**. In `projet-alpha`, 29 of the
   34 demos were in that state.
+- **A new camera has its HDR rendering on (owner decision, 2026-12-31)**, as its automatic focus and exposure: the
+  response of the sensor is no style. Until then each owner of a camera had to ask for it, and those who did not know
+  gave the same white picture: the scenes of the console (`createScene()`, `attachCamera()`), the JSON scenes, the
+  default camera of a scene without one, `Toolkit::generatePerspectiveCamera()` whose `Normal` preset said the
+  contrary. What wants the raw values turns it off: `Viewers::ImageViewer`. Unreal Engine 5 exposes and tone maps every
+  view the same way; Unity HDRP does through its default volume. Run
+  [`2026-12-31-rtx-3070-ti-new-camera-with-hdr`](../../../rundb/2026-12-31-rtx-3070-ti-new-camera-with-hdr.md).
+- ⚠️ A camera with all its effects off, on a scene without any, is what still takes the direct path
+  (`Renderer::renderFrameDirect()`), the only one that can be multisampled.
 - Lifetime/threading are unchanged: the stack still belongs to the `Scene` and dies with
   it. `requirePostProcessStack()` is render-thread (frame scope) or scene-building thread
   BEFORE activation — `Manager::newScene()` does not activate, so the two never overlap.

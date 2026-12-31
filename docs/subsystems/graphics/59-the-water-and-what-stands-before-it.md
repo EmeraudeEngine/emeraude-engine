@@ -52,7 +52,7 @@ step 2 or in step 4 with the same pipeline. The scene target had a second LOAD v
 - The waves do not count. A smoke lower than a crest can stand on the wrong side.
 - A glass beyond the water is not seen through it, as before: a copy cannot hold what is drawn after it.
 - A smoke before a glass and one behind it are not told apart: the glass is drawn last, over both.
-- **Without post-processing** (`Renderer::renderFrameDirect()`: no effect in the chain, a bare camera), the old order stays: every blended object before the water, and a glass shows the picture without it. The second pass of the
+- **Without post-processing** (`Renderer::renderFrameDirect()`: no effect in the chain, a camera with its HDR off), the old order stays: every blended object before the water, and a glass shows the picture without it. The second pass of the
   swap chain takes other pipelines than the first, and the first may be multisampled.
 
 ## Proof and cost

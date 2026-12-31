@@ -47,7 +47,6 @@
 #include "Graphics/TextureResource/Texture2D.hpp"
 #include "Graphics/Types.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Base.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/FileIO.hpp"
@@ -196,9 +195,10 @@ namespace EmEn::Scenes::Viewers
 			.build();
 
 		/* NOTE: A classic portrait focal length keeps the perspective distortion low
-		 * when orbiting around the picture. The camera stays out of HDR : with the
+		 * when orbiting around the picture. The camera is taken out of HDR : with the
 		 * light set disabled and an unlit material, texels pass through unmodified. */
 		camera->setFocalLength(ViewerFocalLength);
+		camera->enableHDR(false);
 
 		/* NOTE: Distance framing the quad in the vertical field of view, with a margin. */
 		const auto fieldOfView = Radian(camera->fieldOfView());

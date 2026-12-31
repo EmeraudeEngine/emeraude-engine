@@ -425,7 +425,8 @@ def test_tools(bench: Bench, endpoint: Endpoint, hidden_tools=None, expected_cli
         target = next((parameter for parameter in required if properties.get(parameter, {}).get("type") in ("integer", "number", "boolean")), None)
 
         if target is not None:
-            arguments = {parameter: "conformance" for parameter in required}
+            # The others are valid: a parameter restricted to named values would be refused first (Camera_enableEffect, 2026-12-31).
+            arguments = {parameter: valid_placeholder(properties.get(parameter, {})) for parameter in required}
             arguments[target] = "not_a_number"
             status, document = endpoint.modern("tools/call", {"name": name, "arguments": arguments})
             outcome = (document or {}).get("result", {})

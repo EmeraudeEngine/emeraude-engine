@@ -27,18 +27,30 @@
 #include "ConsoleAdapter.hpp"
 
 /* STL inclusions. */
+#include <array>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 /* Third-party inclusions. */
 #include "json/json.h"
 
 /* Local inclusions. */
 #include "Camera.hpp"
+#include "Console/ControllableTrait.hpp"
+#include "Console/Parameter.hpp"
+#include "Console/Types.hpp"
 #include "FastJSON.hpp"
+#include "Graphics/Renderer.hpp"
+#include "Resources/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Manager.hpp"
 #include "Scenes/Scene.hpp"
+#include "SettingKeys.hpp"
 
 namespace EmEn::Scenes::Component
 {
@@ -49,6 +61,45 @@ namespace EmEn::Scenes::Component
 		/* The two parameters every command of this file starts with. */
 		const Console::Parameter EntityParameter{entityParameter("the camera")};
 		const Console::Parameter ComponentParameter{componentParameter(Camera::ClassId)};
+
+		/**
+		 * @brief An effect a camera asks for: how the console names it, how it is switched and what may refuse it.
+		 */
+		struct Effect final
+		{
+			const char * name; ///< The name `enableEffect` takes.
+			const char * label; ///< What it is, one line.
+			void (Camera::* enable) (bool) noexcept; ///< Its switch.
+			bool (Graphics::Renderer::* isAllowed) () const noexcept; ///< Whether the settings of the user leave it to the camera. nullptr: always.
+			const char * settingKey; ///< The setting that refuses it. nullptr: none.
+			bool needsLens; ///< Whether it means nothing under an orthographic projection.
+		};
+
+		constexpr std::array< Effect, 4 > Effects{{
+			{.name = "HDR", .label = "The exposure and the tone mapping. Off, the raw light reaches the screen: white by day, black by night.", .enable = &Camera::enableHDR, .isAllowed = nullptr, .settingKey = nullptr, .needsLens = false},
+			{.name = "Bloom", .label = "The glare of the lens around what is very bright (setBloom).", .enable = &Camera::enableBloom, .isAllowed = nullptr, .settingKey = nullptr, .needsLens = false},
+			{.name = "DepthOfField", .label = "The blur of what is out of focus (setFocus, the aperture of setExposure).", .enable = &Camera::enableDepthOfField, .isAllowed = &Graphics::Renderer::isDepthOfFieldAllowed, .settingKey = GraphicsPPDepthOfFieldEnabledKey, .needsLens = true},
+			{.name = "MotionBlur", .label = "The smear of what moves while the shutter is open (the exposure time of setExposure).", .enable = &Camera::enableMotionBlur, .isAllowed = &Graphics::Renderer::isMotionBlurAllowed, .settingKey = GraphicsPPMotionBlurEnabledKey, .needsLens = false}
+		}};
+
+		/**
+		 * @brief Returns the names `enableEffect` takes, each with what it is.
+		 * @return std::vector< Console::ParameterChoice >
+		 */
+		[[nodiscard]]
+		std::vector< Console::ParameterChoice >
+		effectChoices () noexcept
+		{
+			std::vector< Console::ParameterChoice > choices;
+			choices.reserve(Effects.size());
+
+			for ( const auto & effect : Effects )
+			{
+				choices.push_back({.value = effect.name, .label = effect.label});
+			}
+
+			return choices;
+		}
 
 		/**
 		 * @brief Returns the full state of a camera as a JSON object.
@@ -105,8 +156,8 @@ namespace EmEn::Scenes::Component
 			bloom["intensity"] = static_cast< double >(camera.bloomIntensity());
 			state["bloom"] = std::move(bloom);
 
-			/* Read-only here: Core/Graphics/PostProcessing/DepthOfField|MotionBlur/Enabled override the camera
-			 * (Renderer syncCameraEffects()), so a console switch would be silently undone. */
+			/* What the camera ASKS FOR: Core/Graphics/PostProcessing/DepthOfField|MotionBlur/Enabled may refuse the last two
+			 * (PostProcessStack::syncCameraEffects()); `enableEffect` then refuses to switch them on, and says why. */
 			Json::Value effects{Json::objectValue};
 			effects["HDR"] = camera.isHDREnabled();
 			effects["depthOfField"] = camera.isDepthOfFieldEnabled();
@@ -183,7 +234,7 @@ namespace EmEn::Scenes::Component
 							return result;
 						}, Console::CommandHint::ReadOnly);
 
-					this->bindCommand("getState", "Returns the state of a camera as JSON: projection and lens (millimetres, degrees), view distance (metres), exposure triad, focus, bloom and the post-process effects it carries.",
+					this->bindCommand("getState", "Returns the state of a camera as JSON: projection and lens (millimetres, degrees), view distance (metres), exposure triad, focus, bloom and the effects it asks for (enableEffect).",
 						{EntityParameter, ComponentParameter},
 						[this] (const std::string & entity, const std::string & component) {
 							return this->act(entity, component, [] (Camera & camera) {
@@ -375,7 +426,7 @@ namespace EmEn::Scenes::Component
 							});
 						}, Console::CommandHint::Idempotent);
 
-					this->bindCommand("setBloom", "Sets the lens glare (bloom) of a camera: the scene luminance above which the lens glares, and the fraction of that energy it scatters.",
+					this->bindCommand("setBloom", "Sets the lens glare (bloom) of a camera: the scene luminance above which the lens glares, and the fraction of that energy it scatters. It shows once the effect is on (enableEffect).",
 						{
 							EntityParameter,
 							ComponentParameter,
@@ -395,6 +446,55 @@ namespace EmEn::Scenes::Component
 								return changed(camera, "Camera '" + camera.name() + "' bloom: threshold " + std::to_string(camera.bloomThreshold()) + " nits, intensity " + std::to_string(camera.bloomIntensity()) + ".");
 							});
 						}, Console::CommandHint::Idempotent);
+
+					this->bindCommand("enableEffect", "Switches one of the four effects of a camera on or off: HDR (on by default), bloom, depth of field, motion blur. The settings of the user may refuse the last two: switching one on is then an error that names the setting, read when the application starts.",
+						{
+							EntityParameter,
+							ComponentParameter,
+							Console::Parameter{"effect", "The effect."}.amongChoices(effectChoices()),
+							{"enabled", "1 (true) switches it on, 0 (false) off."}
+						},
+						[this] (const std::string & entity, const std::string & component, const std::string & effectName, bool enabled) {
+							return this->act(entity, component, [this, &effectName, enabled] (Camera & camera) {
+								return this->switchEffect(camera, effectName, enabled);
+							});
+						}, Console::CommandHint::Idempotent);
+				}
+
+				/**
+				 * @brief Switches an effect of a camera, or says why it would not be drawn.
+				 * @param camera The camera.
+				 * @param effectName One of the names of Effects.
+				 * @param enabled The state.
+				 * @return Console::CommandResult
+				 */
+				[[nodiscard]]
+				Console::CommandResult
+				switchEffect (Camera & camera, const std::string & effectName, bool enabled) const noexcept
+				{
+					for ( const auto & effect : Effects )
+					{
+						if ( effectName != effect.name )
+						{
+							continue;
+						}
+
+						if ( enabled && effect.needsLens && !camera.isPerspectiveProjection() )
+						{
+							return Console::CommandResult::error("Camera '" + camera.name() + "' uses an orthographic projection: it has no lens, hence no " + effectName + ".");
+						}
+
+						if ( enabled && effect.isAllowed != nullptr && !(this->sceneManager().resourceManager().graphicsRenderer().*effect.isAllowed)() )
+						{
+							return Console::CommandResult::error("The settings refuse " + effectName + ": '" + effect.settingKey + "' is false. It is read when the application starts.");
+						}
+
+						(camera.*effect.enable)(enabled);
+
+						return changed(camera, "Camera '" + camera.name() + "' " + effectName + (enabled ? " ON." : " OFF."));
+					}
+
+					return Console::CommandResult::error("Unknown effect '" + effectName + "'.");
 				}
 		};
 	}

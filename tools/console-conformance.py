@@ -92,7 +92,7 @@ def invalid_call(command: dict):
     Builds a call the command's validation must refuse before it runs, or None.
 
     First choice: a non-numeric token at the first required boolean/integer/float parameter (the
-    string parameters before it get a placeholder; conversion stops at the first failure, in order).
+    string parameters before it get a placeholder, or one of their named values; conversion stops at the first failure, in order).
     Fallback: one argument more than the command accepts (checked before any conversion).
     """
     parameters = command.get("parameters", [])
@@ -102,7 +102,8 @@ def invalid_call(command: dict):
             break
 
         if parameter["type"] in ("boolean", "integer", "float"):
-            arguments = ["conformance"] * index + ["not_a_number"]
+            # One of its named values where a parameter has some: it would be refused first (Camera.enableEffect, 2026-12-31).
+            arguments = [before["choices"][0]["value"] if before.get("choices") else "conformance" for before in parameters[:index]] + ["not_a_number"]
 
             return f"{command['path']}({', '.join(arguments)})", parameter["name"]
 

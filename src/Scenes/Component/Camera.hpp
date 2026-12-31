@@ -107,6 +107,7 @@ namespace EmEn::Scenes::Component
 
 			/**
 			 * @brief Constructs a camera.
+			 * @note Its automatic modes (focus, exposure) and its HDR rendering are on: it takes an exposed picture as it is.
 			 * @param componentName A reference to a string.
 			 * @param parentEntity A reference to the parent entity.
 			 * @param perspective Use a perspective projection.
@@ -121,6 +122,10 @@ namespace EmEn::Scenes::Component
 				 * manual control (focus distance, exposure bias) is the opt-out. */
 				this->enableFlag(AutoFocusEnabled);
 				this->enableFlag(AutoExposureEnabled);
+
+				/* So is the response of the sensor: the scenes are photometric, a picture taken without it is white by day and
+				 * black by night (owner decision, 2026-12-31). What wants the raw values turns it off (Viewers::ImageViewer). */
+				this->enableFlag(HDREnabled);
 			}
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::getComponentType() */
@@ -379,7 +384,7 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
-			 * @brief Enables the HDR rendering (tone mapping) for this camera.
+			 * @brief Enables the HDR rendering (tone mapping) for this camera. On by default.
 			 * @note Materializes the ToneMapping effect in the scene post-process chain.
 			 * Auto-exposure is enabled by default (see setExposureCompensation() to bias it).
 			 * @param state The state.

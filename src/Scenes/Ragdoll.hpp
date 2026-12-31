@@ -216,6 +216,7 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Makes the bodies where the parts are, once the pose is evaluated, and lets them fall. As long as its clips lead it, tells first whether they still do.
 			 * @note Called by the scene. Nothing happens once it has bodies.
+			 * @pre follow() ran in the same cycle.
 			 * @param character Its node.
 			 */
 			void start (Node & character) noexcept;
@@ -254,6 +255,7 @@ namespace EmEn::Scenes
 			 * @brief Returns whether a part is about to enter a wall: it is clear of it, and touches it in this pose or in the next one, if it goes on as it does.
 			 * @note One that was in a wall when the clip began (a sword, a shield) does not count, unless its middle is about to go through: beyond, the physics would push it out
 			 * on the other side. One whose middle was through already never counts: it is too late for it.
+			 * @pre follow() ran in the same cycle, and look() gave the places: both hold one place for each part of the rig.
 			 * @param character Its node.
 			 * @param places Where its parts are in the pose of the cycle.
 			 * @param metresPerUnit How long a unit of the skeleton is.

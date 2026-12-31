@@ -25,7 +25,7 @@
 	Written from the code on 2026-12-03 (engine 1.4.2); measured the same day, window-less and on a 1920 × 1080 window;
 	the sRGB swap chain's fix written and measured on 2026-12-05, on a window on 2026-12-06; the meter's float32
 	history (the dead band's fix) written and measured on 2026-12-06; MEASURED and WINDOWED measured again with it on
-	2026-12-07 (the sRGB A/B on the window is the 2026-12-03 one).
+	2026-12-07 (the sRGB A/B on the window is the 2026-12-03 one); the console's switch of the HDR on 2026-12-31 (uncommitted when written).
 	The update procedure, its checker and its screenshots: the `engine-schemas` skill of the testbed
 	(.claude/skills/engine-schemas/, plan sheet plans/photometric-chain.md).
 -->
@@ -309,7 +309,7 @@
 			exposure, the one tone curve, and the 8-bit image the screen gets. Where light is lost, who honours the units,
 			what manual and auto exposure choose (MEASURED on seven scenes, window-less and on a 1920 × 1080 window), and what an HDR output would change. Pick a
 			stage, a writer, a limit or a step: its details open beside it. Written from the code on 2026-12-03, the sRGB
-			swap chain on 2026-12-05 and 2026-12-06, the meter's history on 2026-12-06, measured on 2026-12-07; references are symbols, search them.</p>
+			swap chain on 2026-12-05 and 2026-12-06, the meter's history on 2026-12-06, measured on 2026-12-07, the console's switch of the HDR on 2026-12-31; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -519,7 +519,7 @@ const EXPOSE = [
 	{ id: "key", path: "auto", l: "Aim at the key", s: "exposure = 0.104 × 2^compensation / the adapted average, clamped to the sensor's range: from ISO 100 at 1/8000 s to ISO 12 800 at the authored shutter.", code: [["src/Graphics/Effects/Camera/ToneMapping.cpp", "ToneMapping::resolveExposure()"]] },
 	{ id: "split", path: "auto", l: "Split it into ISO and shutter", s: "ISO first at the authored shutter; once the ISO sits at 100, a faster shutter. The aperture stays. The shutter chosen drives the motion blur.", code: [["src/Graphics/Effects/Camera/ToneMapping.hpp", "effectiveShutterSpeed()"]] },
 	{ id: "latchStep", path: "both", l: "Latch E_pre", s: "Manual: the exact exposure. Auto: the metered one rounded to a whole stop, moved after one stop of drift. The curve applies exposure / E_pre.", code: [["src/Graphics/Renderer.cpp", "Renderer::latchPreExposure()"]] },
-	{ id: "console", path: "both", l: "Read and drive it", s: "`Camera.setExposure(entity, component, N, t, S)` pins a triad and turns auto off; `setAutoExposure`, `setExposureCompensation`, `setSensitivityRange`. `getFrameDiagnostics()` gives the metered nits, ISO, shutter and E_pre.", code: [["src/Scenes/Component/CameraConsoleAdapter.cpp", "setExposure"], ["src/Graphics/Renderer.console.cpp", "getFrameDiagnostics"]] }
+	{ id: "console", path: "both", l: "Read and drive it", s: "`Camera.setExposure(entity, component, N, t, S)` pins a triad and turns auto off; `setAutoExposure`, `setExposureCompensation`, `setSensitivityRange`; `enableEffect(…, HDR, 0)` takes the exposure and the curve away. `getFrameDiagnostics()` gives the metered nits, ISO, shutter and E_pre.", code: [["src/Scenes/Component/CameraConsoleAdapter.cpp", "setExposure"], ["src/Graphics/Renderer.console.cpp", "getFrameDiagnostics"]] }
 ];
 
 /* Where an HDR output would plug in: what the code does today at each place, in the order a frame meets them. */

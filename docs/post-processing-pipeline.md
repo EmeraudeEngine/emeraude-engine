@@ -34,7 +34,7 @@ is stated by the **base class**, where a reader already has to look.
 
 Ownership: the Scene owns the `PostProcessStack` (indirect chain + display list); the
 Camera owns the style list and *declares* the photographic effects (`enableHDR`/
-`enableBloom`/`enableDepthOfField`/`enableMotionBlur`) that
+`enableBloom`/`enableDepthOfField`/`enableMotionBlur`; a new camera has the first one on) that
 `PostProcessStack::syncCameraEffects()` materializes each frame in canonical order
 (DoF → MotionBlur → VeilingGlare → ToneMapping), inserted before the first
 `runsAfterToneMapping()` effect. `syncCameraEffects()` also PAIRS the camera VeilingGlare
