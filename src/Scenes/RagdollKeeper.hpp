@@ -87,10 +87,10 @@ namespace EmEn::Scenes
 			void start () noexcept;
 
 			/**
-			 * @brief Throws the characters around an explosion, each one as a whole.
+			 * @brief Throws the characters around an explosion, each one as a whole. One its clips still lead is thrown at the end of the cycle.
 			 * @param blast The explosion. Its fault() is empty.
 			 * @param bodies Receives the bodies of ALL the characters, sorted by their address: they are not to be thrown one by one.
-			 * @return size_t How many bodies were thrown.
+			 * @return size_t How many bodies were thrown. None for one its clips still lead.
 			 */
 			size_t feelBlast (const Physics::Blast & blast, std::vector< const AbstractEntity * > & bodies) const noexcept;
 

@@ -30,7 +30,7 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
-#include <cstddef>
+#include <bitset>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -43,6 +43,11 @@
 #include "StaticVector.hpp"
 
 /* Forward declarations. */
+namespace EmEn::Physics
+{
+	class CollisionModelInterface;
+}
+
 namespace EmEn::Scenes
 {
 	class Node;
@@ -59,6 +64,11 @@ namespace EmEn::Scenes
 		float mass{0.0F};
 		/** @brief What throws it. Nothing: it goes on with the speed it had. */
 		std::optional< Physics::Blast > blast{std::nullopt};
+		/**
+		 * @brief How many logic cycles its clips lead it for before that, at most: its death is played, and the body gives up during the fall. 0: at once.
+		 * @note Sooner when a blast strikes it, or when a part of it is about to enter a wall: a clip knows no wall. A blast above: at once.
+		 */
+		uint32_t clipCycles{0};
 	};
 
 	/**
@@ -81,6 +91,8 @@ namespace EmEn::Scenes
 			/** @brief What it is doing. */
 			enum class State : uint8_t
 			{
+				/** @brief Its clips lead it still (RagdollFall::clipCycles). */
+				Playing,
 				/** @brief It was just asked for: its clips still give its pose, for the last time. */
 				Starting,
 				/** @brief The physics moves it. */
@@ -135,7 +147,7 @@ namespace EmEn::Scenes
 			bool
 			isPosing () const noexcept
 			{
-				return m_state != State::Starting;
+				return m_state != State::Playing && m_state != State::Starting;
 			}
 
 			/**
@@ -174,7 +186,7 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Returns the body of a part, to follow it, or to push it.
 			 * @param part The part, in the order of the rig: the pelvis is the first one.
-			 * @return std::shared_ptr< Node > Null while it is starting, once it is frozen, and for a part that does not exist.
+			 * @return std::shared_ptr< Node > Null as long as its clips lead it, once it is frozen, and for a part that does not exist.
 			 */
 			[[nodiscard]]
 			std::shared_ptr< Node > body (size_t part) const noexcept;
@@ -188,6 +200,13 @@ namespace EmEn::Scenes
 			size_t feelBlast (const Physics::Blast & blast) const noexcept;
 
 			/**
+			 * @brief Lets an explosion end the clips of a character they still lead: it is thrown in this cycle.
+			 * @param character Its node.
+			 * @param blast The explosion. Its fault() is empty. Nothing happens when the character is out of its reach, or has bodies already (feelBlast()).
+			 */
+			void interrupt (const Node & character, const Physics::Blast & blast) noexcept;
+
+			/**
 			 * @brief Reads where the bodies are, before the poses are evaluated, and puts the node of the character under them.
 			 * @note Called by the scene.
 			 * @param character Its node.
@@ -195,8 +214,8 @@ namespace EmEn::Scenes
 			void follow (Node & character) noexcept;
 
 			/**
-			 * @brief Makes the bodies where the parts are, once the pose is evaluated, and lets them fall.
-			 * @note Called by the scene. Nothing happens unless it is starting.
+			 * @brief Makes the bodies where the parts are, once the pose is evaluated, and lets them fall. As long as its clips lead it, tells first whether they still do.
+			 * @note Called by the scene. Nothing happens once it has bodies.
 			 * @param character Its node.
 			 */
 			void start (Node & character) noexcept;
@@ -220,6 +239,28 @@ namespace EmEn::Scenes
 		private:
 
 			using Places = Base::StaticVector< Place, Rig::MaxParts >;
+
+			/**
+			 * @brief Returns whether the clips led it long enough, and counts the cycle.
+			 * @param character Its node.
+			 * @param places Where its parts are in the pose of the cycle.
+			 * @param metresPerUnit How long a unit of the skeleton is.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isClipOver (const Node & character, const Places & places, float metresPerUnit) noexcept;
+
+			/**
+			 * @brief Returns whether a part is about to enter a wall: it is clear of it, and touches it in this pose or in the next one, if it goes on as it does.
+			 * @note One that was in a wall when the clip began (a sword, a shield) does not count, unless its middle is about to go through: beyond, the physics would push it out
+			 * on the other side. One whose middle was through already never counts: it is too late for it.
+			 * @param character Its node.
+			 * @param places Where its parts are in the pose of the cycle.
+			 * @param metresPerUnit How long a unit of the skeleton is.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool isEnteringWall (const Node & character, const Places & places, float metresPerUnit) noexcept;
 
 			/**
 			 * @brief Returns where the parts are in the pose the character has.
@@ -258,13 +299,19 @@ namespace EmEn::Scenes
 
 			std::shared_ptr< const Rig > m_rig;
 			RagdollFall m_fall;
-			/** @brief Where the bodies are. While it is starting: where the parts were in the pose of the last cycle. */
+			/** @brief Where the bodies are. Before it has any: where the parts were in the pose of the last cycle. */
 			Places m_places;
 			/** @brief Owned by the scene graph, one for each part. */
 			Base::StaticVector< std::weak_ptr< Node >, Rig::MaxParts > m_bodies;
 			/** @brief Where they were when it was frozen. */
 			std::optional< Base::Math::Space3D::AACuboid< float > > m_frozenBounds;
-			State m_state{State::Starting};
+			/** @brief The shapes of its parts, as long as its clips lead it. */
+			Base::StaticVector< std::unique_ptr< Physics::CollisionModelInterface >, Rig::MaxParts > m_shapes;
+			/** @brief The parts that are in a wall since the clip began. */
+			std::bitset< Rig::MaxParts > m_inWall;
+			/** @brief Among them, those whose middle was through it already. */
+			std::bitset< Rig::MaxParts > m_throughWall;
+			State m_state;
 			bool m_hasMoved{false};
 	};
 }

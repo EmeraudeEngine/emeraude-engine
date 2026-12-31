@@ -1397,6 +1397,197 @@ namespace EmEn::Scenes
 			return candidatesWithin(octree, region, [] (const AbstractEntity & entity) noexcept { return !entity.hasMovableAbility(); });
 		}
 
+		/** @brief The least a surface looks up to be stood on, as the cosine of 45 degrees (CharacterController::DefaultMaxSlopeDegrees): under it, it is a wall. */
+		constexpr float FloorCosine{0.7071F};
+
+		/** @brief A solid of Scene::wallDepths(), and the deepest it is in a wall. */
+		class WallProbe final : private GroundTriangleVisitor
+		{
+			public:
+
+				/**
+				 * @brief Constructs a probe.
+				 * @param placed The solid. Its shape outlives the probe.
+				 */
+				explicit
+				WallProbe (const Scene::PlacedShape & placed) noexcept
+					: m_shape{placed.shape},
+					m_frame{placed.frame}
+				{
+					if ( m_shape == nullptr || m_shape->asTriangleMesh() != nullptr )
+					{
+						return;
+					}
+
+					const Vector< 3, float > margin{SoftStepSolver::SpeculativeMargin, SoftStepSolver::SpeculativeMargin, SoftStepSolver::SpeculativeMargin};
+					const auto bounds = m_shape->getAABB(m_frame);
+
+					m_halfSizes = (bounds.maximum() - bounds.minimum()) * 0.5F;
+					m_region = {bounds.maximum() + margin, bounds.minimum() - margin};
+
+					if ( placed.from.has_value() )
+					{
+						const auto way = m_frame.position() - *placed.from;
+
+						if ( const auto length = way.length(); length > 0.0F )
+						{
+							m_region.merge(m_way.emplace(*placed.from, way / length, length).region());
+						}
+					}
+
+					m_isUsable = std::ranges::all_of(std::array{X, Y, Z}, [this] (auto axis) { return std::isfinite(m_region.maximum(axis)) && std::isfinite(m_region.minimum(axis)); });
+				}
+
+				/** @brief Returns whether it is a solid somewhere. */
+				[[nodiscard]]
+				bool
+				isUsable () const noexcept
+				{
+					return m_isUsable;
+				}
+
+				/** @brief Returns the box where a wall may touch it. */
+				[[nodiscard]]
+				const Space3D::AACuboid< float > &
+				region () const noexcept
+				{
+					return m_region;
+				}
+
+				/** @brief Returns the deepest it is in what it met, and in what its middle went through. */
+				[[nodiscard]]
+				std::optional< float >
+				depth () const noexcept
+				{
+					if ( !m_way.has_value() || !m_way->hasMet() || m_way->met().normal[Y] >= FloorCosine )
+					{
+						return m_depth;
+					}
+
+					const auto & face = m_way->met();
+					const auto middle = Vector< 3, float >::dotProduct(face.point - m_frame.position(), face.normal);
+					const auto front = (std::abs(face.normal[X]) * m_halfSizes[X]) + (std::abs(face.normal[Y]) * m_halfSizes[Y]) + (std::abs(face.normal[Z]) * m_halfSizes[Z]);
+
+					return std::max(m_depth.value_or(0.0F), middle + front);
+				}
+
+				/**
+				 * @brief Meets the ground.
+				 * @param ground The ground.
+				 */
+				void
+				meetGround (const GroundLevelInterface & ground) noexcept
+				{
+					SurfaceContactFilter filter{EdgeContactTolerances};
+
+					m_filter = &filter;
+					static_cast< void >(ground.visitTriangles(m_region, *this));
+					m_filter = nullptr;
+
+					this->accountKept(filter);
+
+					if ( m_way.has_value() )
+					{
+						RayGroundVisitor visitor{*m_way};
+						static_cast< void >(ground.visitTriangles(m_way->region(), visitor));
+					}
+				}
+
+				/**
+				 * @brief Meets an entity.
+				 * @param candidate The entity.
+				 */
+				void
+				meet (const RayCandidate & candidate) noexcept
+				{
+					if ( !boxesOverlap(m_region, candidate.bounds, 0.0F) )
+					{
+						return;
+					}
+
+					if ( m_way.has_value() )
+					{
+						m_way->meet(candidate);
+					}
+
+					const auto & model = *candidate.entity->collisionModel();
+					const auto * mesh = model.asTriangleMesh();
+
+					if ( mesh == nullptr )
+					{
+						if ( NarrowPhase::generate(*m_shape, m_frame, model, candidate.frame, SoftStepSolver::SpeculativeMargin, m_contact) )
+						{
+							this->account(m_contact);
+						}
+
+						return;
+					}
+
+					SurfaceContactFilter filter{EdgeContactTolerances};
+
+					mesh->forEachWorldTriangle(candidate.frame, m_region, [&] (const Space3D::Triangle< float > & triangle, const Vector< 3, float > & faceNormal, uint32_t triangleIndex, const TriangleSurroundingsInterface & surroundings) {
+						if ( NarrowPhase::generateMeshTriangle(*m_shape, m_frame, triangle, faceNormal, surroundings, mesh->isTwoSided(), SoftStepSolver::SpeculativeMargin, filter, static_cast< uint64_t >(triangleIndex) + 1, m_contact) )
+						{
+							this->account(m_contact);
+						}
+					});
+
+					this->accountKept(filter);
+				}
+
+			private:
+
+				void
+				onTriangle (const Space3D::Triangle< float > & triangle, uint32_t featureId, const TriangleSurroundingsInterface & surroundings) noexcept override
+				{
+					if ( NarrowPhase::generateGround(*m_shape, m_frame, triangle, surroundings, SoftStepSolver::SpeculativeMargin, *m_filter, static_cast< uint64_t >(featureId) + 1, m_contact) )
+					{
+						this->account(m_contact);
+					}
+				}
+
+				/** @brief Counts a contact, unless it is with a floor. */
+				void
+				account (const Space3D::ContactManifold< float > & contact) noexcept
+				{
+					/* NOTE: The normal goes from the solid to what it meets. */
+					if ( -contact.normal()[Y] >= FloorCosine )
+					{
+						return;
+					}
+
+					for ( const auto & point : contact.points() )
+					{
+						/* NOTE: The narrow phase counts the margin in. */
+						const auto depth = point.depth() - SoftStepSolver::SpeculativeMargin;
+
+						m_depth = std::max(m_depth.value_or(depth), depth);
+					}
+				}
+
+				/** @brief Counts the contacts on an edge or a corner that no face of the same surface covers. */
+				void
+				accountKept (SurfaceContactFilter & filter) noexcept
+				{
+					filter.flush([this] (const Space3D::ContactManifold< float > & kept, const uint64_t & /*key*/) {
+						this->account(kept);
+					});
+				}
+
+				/* NOTE: Non-owning: the solid of the caller. */
+				const CollisionModelInterface * m_shape;
+				CartesianFrame< float > m_frame;
+				Vector< 3, float > m_halfSizes;
+				Space3D::AACuboid< float > m_region;
+				/* The way of its middle. */
+				std::optional< RayStretch > m_way;
+				Space3D::ContactManifold< float > m_contact;
+				std::optional< float > m_depth;
+				/* NOTE: Non-owning: the filter of the visit of the ground in progress, null outside. */
+				SurfaceContactFilter * m_filter{nullptr};
+				bool m_isUsable{false};
+		};
+
 		/** @brief The search of Scene::surfaceNear(). */
 		class SurfaceSearch final
 		{
@@ -3639,6 +3830,76 @@ namespace EmEn::Scenes
 			{
 				grounds[index] = Base::Animation::GroundPoint< float >{.position = hit->point, .normal = hit->normal};
 			}
+		}
+	}
+
+	void
+	Scene::wallDepths (std::span< const PlacedShape > shapes, std::span< std::optional< float > > depths) const noexcept
+	{
+		std::ranges::fill(depths, std::nullopt);
+
+		if ( m_physicsStepThread.load(std::memory_order_relaxed) == std::this_thread::get_id() )
+		{
+			TraceError{ClassId} << "wallDepths() called from inside the physics step: refused (call it from the step's events, emitted after it) !";
+
+			return;
+		}
+
+		std::vector< WallProbe > probes;
+		std::optional< Space3D::AACuboid< float > > region;
+
+		const auto count = std::min(shapes.size(), depths.size());
+
+		probes.reserve(count);
+
+		for ( const auto & placed : shapes.first(count) )
+		{
+			const auto & probe = probes.emplace_back(placed);
+
+			if ( !probe.isUsable() )
+			{
+				continue;
+			}
+
+			if ( region.has_value() )
+			{
+				region->merge(probe.region());
+			}
+			else
+			{
+				region = probe.region();
+			}
+		}
+
+		if ( !region.has_value() )
+		{
+			return;
+		}
+
+		const Base::MutexLock lock{m_physicsOctreeAccess};
+
+		const auto candidates = m_physicsOctree != nullptr ? restingCandidates(*m_physicsOctree, *region) : std::vector< RayCandidate >{};
+
+		for ( size_t index = 0; index < probes.size(); ++index )
+		{
+			auto & probe = probes[index];
+
+			if ( !probe.isUsable() )
+			{
+				continue;
+			}
+
+			if ( m_groundLevel != nullptr )
+			{
+				probe.meetGround(*m_groundLevel);
+			}
+
+			for ( const auto & candidate : candidates )
+			{
+				probe.meet(candidate);
+			}
+
+			depths[index] = probe.depth();
 		}
 	}
 

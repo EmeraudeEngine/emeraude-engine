@@ -82,10 +82,19 @@ namespace EmEn::Scenes
 		for ( const auto & known : m_nodes )
 		{
 			const auto node = known.lock();
-			const auto * ragdoll = node != nullptr ? node->ragdoll() : nullptr;
+			auto * ragdoll = node != nullptr ? node->ragdoll() : nullptr;
 
 			if ( ragdoll == nullptr )
 			{
+				continue;
+			}
+
+			if ( ragdoll->state() == Ragdoll::State::Playing )
+			{
+				/* Its bodies receive the blast once they are made. */
+				ragdoll->interrupt(*node, blast);
+				bodies.push_back(node.get());
+
 				continue;
 			}
 

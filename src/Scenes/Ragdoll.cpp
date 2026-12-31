@@ -28,7 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
-#include <cstddef>
+#include <array>
 #include <functional>
 #include <limits>
 #include <map>
@@ -69,6 +69,8 @@
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/Visual.hpp"
 #include "Scenes/Component/Weight.hpp"
+#include "Scenes/Scene.hpp"
+#include "StaticVector.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn::Scenes
@@ -135,6 +137,22 @@ namespace EmEn::Scenes
 		frameOf (const PartPlace< float > & place) noexcept
 		{
 			return CartesianFrame< float >::fromQuaternion(place.position, place.rotation);
+		}
+
+		/**
+		 * @brief Returns where a part is in the next cycle, if it goes on as it did since the last one.
+		 * @param last Where it was.
+		 * @param now Where it is.
+		 * @param carried How far the character itself goes in a cycle.
+		 * @return CartesianFrame< float >
+		 */
+		[[nodiscard]]
+		CartesianFrame< float >
+		frameToCome (const PartPlace< float > & last, const PartPlace< float > & now, const Vector< 3, float > & carried) noexcept
+		{
+			const auto turn = now.rotation * last.rotation.conjugated();
+
+			return CartesianFrame< float >::fromQuaternion((now.position * 2.0F) - last.position + carried, (turn * now.rotation).normalized());
 		}
 
 		/** @brief Returns the shape of a part for the physics, in metres. */
@@ -233,7 +251,8 @@ namespace EmEn::Scenes
 
 	Ragdoll::Ragdoll (std::shared_ptr< const Rig > rig, const RagdollFall & fall) noexcept
 		: m_rig{std::move(rig)},
-		m_fall{fall}
+		m_fall{fall},
+		m_state{fall.clipCycles > 0 && !fall.blast.has_value() ? State::Playing : State::Starting}
 	{
 
 	}
@@ -333,7 +352,7 @@ namespace EmEn::Scenes
 			return;
 		}
 
-		if ( m_state == State::Starting )
+		if ( !this->isPosing() )
 		{
 			/* NOTE: From where the character is now: what the clips move is told apart from what moves the character. */
 			static_cast< void >(this->look(character, m_places));
@@ -395,9 +414,100 @@ namespace EmEn::Scenes
 	}
 
 	void
+	Ragdoll::interrupt (const Node & character, const Blast & blast) noexcept
+	{
+		const auto * shape = character.collisionModel();
+
+		if ( m_state != State::Playing || shape == nullptr )
+		{
+			return;
+		}
+
+		if ( blast.impulseOn(*shape, character.getWorldCoordinates(), character.getWorldCenterOfMass()).lengthSquared() > 0.0F )
+		{
+			m_fall.blast = blast;
+			m_state = State::Starting;
+		}
+	}
+
+	bool
+	Ragdoll::isClipOver (const Node & character, const Places & places, float metresPerUnit) noexcept
+	{
+		if ( m_fall.clipCycles == 0 )
+		{
+			return true;
+		}
+
+		--m_fall.clipCycles;
+
+		return this->isEnteringWall(character, places, metresPerUnit);
+	}
+
+	bool
+	Ragdoll::isEnteringWall (const Node & character, const Places & places, float metresPerUnit) noexcept
+	{
+		const auto isFirst = m_shapes.empty();
+		const auto count = places.size();
+		const auto carried = character.linearVelocity() * WorldPhysicsUpdateCycleDurationS< float >;
+
+		if ( isFirst )
+		{
+			for ( const auto & part : m_rig->parts() )
+			{
+				m_shapes.push_back(shapeOf(part.shape, metresPerUnit));
+			}
+		}
+
+		/* Where they are, then where they go. */
+		StaticVector< Scene::PlacedShape, 2 * Rig::MaxParts > shapes;
+		std::array< std::optional< float >, 2 * Rig::MaxParts > depths;
+
+		for ( size_t part = 0; part < count; ++part )
+		{
+			shapes.push_back({.shape = m_shapes[part].get(), .frame = frameOf(places[part]), .from = m_places[part].position - carried});
+		}
+
+		for ( size_t part = 0; part < count; ++part )
+		{
+			shapes.push_back({.shape = m_shapes[part].get(), .frame = frameToCome(m_places[part], places[part], carried), .from = places[part].position});
+		}
+
+		character.parentScene().wallDepths({shapes.data(), shapes.size()}, depths);
+
+		const auto now = std::span{depths}.first(count);
+		const auto next = std::span{depths}.subspan(count, count);
+
+		for ( size_t part = 0; part < count; ++part )
+		{
+			const auto middle = std::max(m_rig->parts()[part].shape.radius() * metresPerUnit, LeastHalfSize);
+			const auto isIn = now[part].has_value() && (isFirst || m_inWall.test(part));
+
+			m_inWall.set(part, isIn);
+			m_throughWall.set(part, isIn && (isFirst ? now[part].value_or(0.0F) > middle : m_throughWall.test(part)));
+
+			if ( m_throughWall.test(part) )
+			{
+				continue;
+			}
+
+			/* A part that was clear may not go in at all. */
+			const auto isTooDeep = [isIn, middle] (const std::optional< float > & depth) {
+				return depth.has_value() && (!isIn || *depth > middle);
+			};
+
+			if ( isTooDeep(now[part]) || isTooDeep(next[part]) )
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	void
 	Ragdoll::start (Node & character) noexcept
 	{
-		if ( m_state != State::Starting )
+		if ( m_state != State::Playing && m_state != State::Starting )
 		{
 			return;
 		}
@@ -411,6 +521,11 @@ namespace EmEn::Scenes
 
 			this->freeze();
 
+			return;
+		}
+
+		if ( m_state == State::Playing && !this->isClipOver(character, places, *metresPerUnit) )
+		{
 			return;
 		}
 
@@ -454,6 +569,7 @@ namespace EmEn::Scenes
 		/* The bodies are the character now: what stood is no obstacle any more. */
 		character.setCollidable(false);
 
+		m_shapes.clear();
 		m_places = places;
 		m_state = State::Falling;
 	}

@@ -95,6 +95,25 @@ places a cycle for one of them.
   reach that is not finite.
 - The equivalent of a batch of line traces in Unreal Engine 5, of `RaycastCommand` in Unity, on the calling thread.
 
+### How deep solids are in the walls — `Scene::wallDepths()` (2026-12-31)
+
+`Scene::wallDepths(shapes, depths)` puts solids somewhere (`Scene::PlacedShape`: a collision model, a frame) and gives, for each one, how deep it is in the walls it meets, in metres: under 0 for one closer than
+the margin of the contacts (2 cm), nothing for one that is clear. Written for the limbs of a character whose death is played against a wall ([`33-ragdolls.md`](33-ragdolls.md) § A wall in the way of the
+clip): thirty-six solids a cycle for a man of eighteen parts.
+
+- **The contacts are those of the solver**, not rays: the same narrow phase, the same filter of the inner edges of a mesh. A capsule along a wall is seen on its whole length.
+- **A wall** is what does not move (`hasMovableAbility()` false) and the ground, where the contact pushes the solid less than 45° upward (`CharacterController::DefaultMaxSlopeDegrees`). A ceiling is one.
+  ⚠️ What a solid lies on is none HOWEVER DEEP it is in it; but a contact pushes out by the shortest way, so a foot deep in a step, near its edge, is in a wall.
+- **What its middle went through on the way counts** (`PlacedShape::from`, where it was just before), however thin: the way is met as a ray of `castRay()` is, and the depth is then the one of its front from the
+  face it went through. ⚠️ Without it a triangle mesh and the ground say NOTHING of a solid whose middle is past their face: they have one side only. A box goes on answering.
+- ⚠️ The narrow phase counts the margin in the depth of a contact (`NarrowPhase.hpp`, "their depth then INCLUDES the margin"): it is taken out here. Left in, a limb 4 cm in a wall was said to be 6 cm in it,
+  and a clip was cut after 4 cycles instead of 97 (2026-12-31).
+- Checked in the testbed (2026-12-31, a capsule put at known places before a wall 20 cm thick, box and triangle mesh): exact within 0.1 mm from 1.5 cm before the face to 9 cm in it, and 40 cm past it when it is told where it
+  came from. A ball 4 cm in a relief, 6744 places steeper than 45°: 6713 exact within 2 mm, the others on an edge, one not seen.
+- The candidates are gathered ONCE, in the box of the solids and of their ways: they are meant to be near each other. A triangle mesh is not a solid here: nothing for it.
+- The rules of `castRay()` for the thread, and the same refusal inside the physics step.
+- The equivalent of an overlap test followed by `ComputePenetration` in Unreal Engine 5 and Unity, for several shapes in one call.
+
 ### Not done
 
 - No filter but `ignored` (no layer, no "bodies only").

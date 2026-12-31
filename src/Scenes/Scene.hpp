@@ -1829,6 +1829,29 @@ namespace EmEn::Scenes
 			 */
 			void groundUnder (std::span< const Base::Math::Vector< 3, float > > places, float reach, const AbstractEntity * ignored, std::span< std::optional< Base::Animation::GroundPoint< float > > > grounds) const noexcept;
 
+			/** @brief A solid put somewhere, to ask what it meets there (wallDepths()). */
+			struct PlacedShape final
+			{
+				/** @brief Its shape, not a triangle mesh. The caller keeps it alive. */
+				const Physics::CollisionModelInterface * shape{nullptr};
+				/** @brief Where it is, in world space. */
+				Base::Math::CartesianFrame< float > frame;
+				/** @brief Where its middle was just before: the wall it went through on the way counts, however thin. Nothing: only where it is. */
+				std::optional< Base::Math::Vector< 3, float > > from{std::nullopt};
+			};
+
+			/**
+			 * @brief Finds how deep solids are in the walls around them, all at once: the parts of a character whose death is played against one.
+			 * @note A wall: what does not move (hasMovableAbility()) and the ground, where they are too steep to stand on: more than 45 degrees, a ceiling. What a solid lies
+			 * on is none, however deep it is in it.
+			 * @note What may be met is gathered once, in the box of the solids alone: they are meant to be near each other.
+			 * @note Thread: as castRay(), the thread that runs the scene's logic, OUTSIDE the physics step.
+			 * @param shapes The solids.
+			 * @param depths Receives the depth of each one, in the same order, in metres: under 0 for one closer than the margin of the contacts (2 cm), nothing for one that is
+			 * clear, has no shape, or whose place is not finite. For one whose middle went through a wall, how far its front is from the face it went through.
+			 */
+			void wallDepths (std::span< const PlacedShape > shapes, std::span< std::optional< float > > depths) const noexcept;
+
 			/** @brief A surface found around a point (surfaceNear()). */
 			struct Surface final
 			{

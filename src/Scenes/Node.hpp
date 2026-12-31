@@ -770,7 +770,8 @@ namespace EmEn::Scenes
 			bool setPassingThrough (const std::shared_ptr< AbstractEntity > & other, bool isPassed) noexcept;
 
 			/**
-			 * @brief Leaves the character of this node to the physics: it falls from the pose and with the speed it has, and its clips are heard no more.
+			 * @brief Leaves the character of this node to the physics: it falls from the pose and with the speed it has, and its clips are heard no more. At once, or while
+			 * the clip of its death plays (RagdollFall::clipCycles).
 			 *
 			 * Its skeleton file says which parts of it are bodies, their weights and how far they turn (Animations::SkeletonDescriptionResource), their sizes
 			 * are measured on its meshes (Animations::RagdollResource). From then on the node is no obstacle any more, and it follows its bodies. They take part in the
