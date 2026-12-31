@@ -101,7 +101,8 @@ the option 17.546606935736595 m/s on the three OS).
   frame every cycle (attachment + suspension direction × length, the steering about the chassis' up, the spin about the
   axle, chassis-local X when the forward is −Z). Make it `setCollidable(false)`: the wheels are the vehicle's casts.
 - A chassis is woken by a throttle or by a steering its wheels have not reached (`VehicleController::wantsToMove()`):
-  a parked car steered shows its wheels turned, then sleeps again.
+  a parked car steered shows its wheels turned, then sleeps again. Also by a road that goes away under its wheels (2026-12-31, `BenchCarOffBridge`):
+  they are casts, no contact tells it ([`02-physics-specific-rules.md`](02-physics-specific-rules.md) § The places solids leave).
 - What a consumer reads back: `forwardInput()` (the throttle), `brakeInput()` (the SERVICE brake as `setInput()` left
   it, never the hand brake — 2026-11-22, a vehicle's brake lights), `isHoldingAtStandstill()` (the hold aid has the
   service brakes — brake lights follow it too), `engineRPM()`, `gear()`, `clutch()`, and each

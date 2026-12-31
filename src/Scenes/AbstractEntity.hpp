@@ -243,7 +243,7 @@ namespace EmEn::Scenes
 	 *	   of content changes (ObservableTrait). This enables automatic registration with Scene subsystems
 	 *	   (Graphics, Audio, Physics) when components are added/removed.
 	 *
-	 * @extends EmEn::Base::FlagArrayTrait< 8 > Provides 8 boolean flags, with 6 used by this base class.
+	 * @extends EmEn::Base::FlagArrayTrait< 8 > Provides 8 boolean flags, with 7 used by this base class.
 	 * @extends EmEn::Base::NameableTrait An entity has a unique name for identification and debugging.
 	 * @extends EmEn::Scenes::LocatableInterface An entity is insertable to octree spatial partitioning systems.
 	 * @extends EmEn::Base::ObserverTrait An entity observes its components for ComponentContentModified notifications.
@@ -951,6 +951,7 @@ namespace EmEn::Scenes
 				m_filedPosition = worldCoordinates.position();
 				m_filedUpward = worldCoordinates.upwardVector();
 				m_filedBackward = worldCoordinates.backwardVector();
+				m_filedScale = worldCoordinates.scalingFactor();
 				m_filedFrameRecorded = true;
 			}
 
@@ -969,7 +970,8 @@ namespace EmEn::Scenes
 				return !m_filedFrameRecorded ||
 					m_filedPosition != worldCoordinates.position() ||
 					m_filedUpward != worldCoordinates.upwardVector() ||
-					m_filedBackward != worldCoordinates.backwardVector();
+					m_filedBackward != worldCoordinates.backwardVector() ||
+					m_filedScale != worldCoordinates.scalingFactor();
 			}
 
 			/**
@@ -1139,6 +1141,38 @@ namespace EmEn::Scenes
 			{
 				return this->isFlagEnabled(IsPassedByCharacters);
 			}
+
+			/**
+			 * @brief Tells whether what sleeps against this entity goes on sleeping when it leaves its place: removed, moved, no longer solid [PHYSICS].
+			 *
+			 * For a solid that something else replaces, or that is still seen there: the bodies of a character that keeps its last pose.
+			 *
+			 * @note LOGIC thread, or the thread that builds the scene. Before it leaves.
+			 * @note PhysX: PxScene::removeActor() with `wakeOnLostTouch` false.
+			 * @param state True for one that leaves without waking anything. Default false: what it held falls.
+			 */
+			void
+			setLeavingUnnoticed (bool state) noexcept
+			{
+				this->setFlag(IsLeavingUnnoticed, state);
+			}
+
+			/**
+			 * @brief Returns whether what sleeps against this entity goes on sleeping when it leaves its place [PHYSICS].
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isLeavingUnnoticed () const noexcept
+			{
+				return this->isFlagEnabled(IsLeavingUnnoticed);
+			}
+
+			/**
+			 * @brief Wakes up a body the physics put to sleep: it takes part in the next step, and what fell asleep with it wakes up there [PHYSICS].
+			 * @note LOGIC thread. Nothing happens to one that is awake, but it needs again a moment at rest to fall asleep.
+			 */
+			void wakeBody () noexcept;
 
 			/**
 			 * @brief Pauses physics simulation on this entity [PHYSICS].
@@ -1398,8 +1432,8 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Flag indices for FlagArrayTrait< 8 >.
 			 *
-			 * AbstractEntity uses 6 of the 8 available flags. Derived classes can use flags
-			 * starting from NextFlag (currently 6).
+			 * AbstractEntity uses 7 of the 8 available flags. Derived classes can use flags
+			 * starting from NextFlag (currently 7).
 			 */
 			static constexpr auto IsRenderable{0UL};				 ///< Entity has at least one renderable component.
 			static constexpr auto IsCollisionDisabled{1UL};		  ///< Collision detection disabled (derived from the mass until IsCollisionAuthored).
@@ -1407,7 +1441,8 @@ namespace EmEn::Scenes
 			static constexpr auto IsCollisionAuthored{3UL};		  ///< setCollidable() decided the collision state: onComponentsUpdated() no longer derives it.
 			static constexpr auto IsCollisionModelWithdrawn{4UL};	///< setCollisionModel(nullptr) removed the model: no body until a model is set again.
 			static constexpr auto IsPassedByCharacters{5UL};		 ///< The characters and this entity go through each other.
-			static constexpr auto NextFlag{6UL};					 ///< First available flag for derived classes (Node, StaticEntity).
+			static constexpr auto IsLeavingUnnoticed{6UL};		   ///< What sleeps against it goes on sleeping when it leaves its place.
+			static constexpr auto NextFlag{7UL};					 ///< First available flag for derived classes (Node, StaticEntity).
 
 			/**
 			 * @brief Constructs an abstract entity.
@@ -1912,6 +1947,7 @@ namespace EmEn::Scenes
 			Base::Math::Vector< 3, float > m_filedPosition; ///< World position at the last logic-thread filing (recordFiledFrame()).
 			Base::Math::Vector< 3, float > m_filedUpward; ///< World upward at the last logic-thread filing.
 			Base::Math::Vector< 3, float > m_filedBackward; ///< World backward at the last logic-thread filing.
+			Base::Math::Vector< 3, float > m_filedScale; ///< Its scale at the last logic-thread filing.
 			std::unique_ptr< Base::Math::HeldAxis< float > > m_heldAxis;	///< The axis it turns about, once an animation sets its angle (logic thread only).
 			bool m_boundariesDirty{false};		 ///< Deferred request to refresh the collision shape and the render box (ComponentBoundariesModified: set under m_componentsMutex, consumed after it).
 			/** @brief Signalled when a component dispatch ends (awaitComponentDispatch()). */

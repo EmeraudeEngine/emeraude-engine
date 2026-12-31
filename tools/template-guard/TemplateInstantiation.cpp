@@ -603,6 +603,7 @@
 #include "Scenes/GroundTriangles.hpp"
 #include "Scenes/InfluenceAreaInterface.hpp"
 #include "Scenes/InstanceCluster.hpp"
+#include "Scenes/LeftPlaces.hpp"
 #include "Scenes/LightSet.hpp"
 #include "Scenes/Loaders/ClipMaker.hpp"
 #include "Scenes/Loaders/FBXLoader.hpp"

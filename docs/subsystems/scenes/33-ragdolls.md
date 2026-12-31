@@ -17,7 +17,8 @@ Owner decisions:
 - **When**: "according to the blow". A blast throws it at once; a sword or a fire begins with the death clip, and the physics takes over DURING the fall, at a moment set for each clip. That
   moment is the application's: `letFall()` takes the body wherever it is.
 - **At rest it sleeps**: it keeps its pose, what touches it or a blast wakes it. `Core/Physics/MaxRagdolls` (16) characters keep their bodies; beyond, those that have been lying the longest
-  are frozen, never one that still falls.
+  are frozen, never one that still falls. What sleeps on a frozen one keeps its place, for it is still seen there (owner, 2026-12-31); once that character leaves the scene, it falls
+  (`Ragdoll::frozenBounds()`, [`../physics/02-physics-specific-rules.md`](../physics/02-physics-specific-rules.md) § The places solids leave).
 - **A corpse does not stop the living**: `AbstractEntity::setPassedByCharacters()`, neither an obstacle, nor pushed, nor a ground for their feet.
 - Not in this lot: a partial ragdoll (an arm struck while the character walks), getting up again.
 

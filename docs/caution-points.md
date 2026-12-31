@@ -10810,6 +10810,17 @@ mixes the two and hides a real difference of 0.05 ms under a false one of 0.7.
 other instances running at the start and at the end of each launch, and drop those launches.
 **Proof:** run `2026-12-31-rtx-3070-ti-ground-and-detail-window-draw-order`.
 
+## Physics — bodies asleep on something that went away stayed up in the air (2026-12-31, FIXED)
+
+**Symptom:** the lowest box of a pile is destroyed, or a shelf removed, and what lay on it stays where it is, asleep. The same when the support was made non-solid, moved by hand, dropped at once or turned,
+and for a car parked on a bridge.
+**Mechanism:** a sleeping body is not solved and takes part in no pair: a contact that ends is seen by nobody. The pairs wake a body touched by something that MOVES, and what left touches nothing any more.
+**Fix:** whoever takes a solid away, moves it or changes its shape notes the place it had (`Scenes::LeftPlaces`), and the next step wakes what sleeps against it: physics doc 02 § The places solids leave.
+**Found on the way:** a static entity moved by hand stayed filed at its first place in the physics octree, and a box put on it at its new place fell through it (scenes doc 24 § When the scene refiles an entity).
+**Proof:** row 14 of the physics bench of `projet-alpha`, seen to fail first; run `2026-12-31-rtx-3070-ti-sleeping-bodies-lose-their-support`.
+⚠️ **What the bench showed that the falls did not:** in a first version the list of the places was never emptied. Every body fell as expected, then woke up again every 30 steps for ever. A body that must sleep
+is judged on the cycles where its sleep changes, not on where it ends.
+
 ## Scenes — a removed node stayed an invisible solid (2026-12-31, FIXED)
 
 **Symptom:** what falls where something was removed lies on nothing. A heap of ragdolls came to rest the first time and never again: those of the next turns fell on the bodies of the turns

@@ -27,7 +27,9 @@ stage asked the entity again, about ten reads of the frame per body.
   were judged, then the rows are read again) and the write-back at the end (nothing reads a row after it). A new stage that moves a body reads its
   row again.
 - ⚠️ A node that moves calls its components (`move()`), code the step does not own, which may withdraw or replace a collision model: after the lifts
-  every row's model is compared with its entity's. A row never survives the step: nothing is cached from one step to the next.
+  every row's model is compared with its entity's. A step reads no row of the one before.
+- Between two steps the rows say where the last one saw each solid, and nothing else does once it moved or left: `Scene::lastRowOf()` reads them for the places solids leave (below), under
+  the lock of the octree. ⚠️ The shape of such a row may be gone: its frame and its box are read, never its model.
 - The bodies are ordered by `Algorithms::KeyOrder` on the creation number (base source-tree doc 41); the list of the previous step is corrected in
   place, since a copied `shared_ptr` writes the count of its entity.
 - Measured on the three OS (runs `2026-12-27-rtx-3070-ti-physics-reads-each-body-once`, `2026-12-27-apple-m6-…`, `2026-12-27-rtx-3500-ada-…`), the physics identical to the bit on each.
@@ -174,7 +176,7 @@ The stages:
    for 30 steps (0.5 s) sleeps as a whole — velocities zeroed, `pauseSimulation(true)`, each body keyed by the island's
    lowest creation number (`MovableTrait::sleepIsland()`). On ANY support: a box on a box sleeps (before, a body slept
    only on the ground or the world floor, alone, `MovableTrait::checkSimulationInertia()` — removed). A sleeping body is
-   solid and still: the solver treats it as infinite mass.
+   solid and still: the solver treats it as infinite mass. What holds it may go away while it sleeps: § The places solids leave.
 6. After the lock is released, `Scene::processLogics()` relocates the moved entities in the octrees, then EMITS the
    impacts (`MovableTrait::onCollision()` → `NodeCollision`) in manifold order. ⚠️ Never emit them inside the step: it
    holds `m_physicsOctreeAccess` (a plain `std::mutex`), and a handler that creates or removes an entity would take it
@@ -182,6 +184,40 @@ The stages:
 
 A collidable body's gravity and motion happen in the step; `MovableTrait::updateSimulation(env, integratedByScene)`
 only applies the drag to it (a body without a collision model still integrates itself).
+
+### The places solids leave (2026-12-31, `Scenes::LeftPlaces`)
+
+A sleeping body is in no contact: nothing of the step tells it that what held it is gone. Until that day a pile whose lowest box was removed stayed up in the air, asleep.
+Owner decisions: every support that goes away, by the place it leaves; a character that is frozen keeps what lies on it.
+
+- **Who leaves a place**, noted under the lock of the octree, from any thread:
+
+| What happens | Where it is seen | What is noted |
+|---|---|---|
+| A node or a static entity leaves the scene | `Node::SubNodeDeleting`, `removeStaticEntity()` | the box the last step saw |
+| It is no longer solid, or its shape is withdrawn | `onEntityContentModified()` | the same |
+| It has another shape or another size | `onEntityContentModified()`, `changeShape()`; a character's capsule in the step | the box of the shape it had. Itself too: a crate that shrinks falls |
+| A static entity is moved, turned or rescaled | `processLogics()`, `changePlace()` | its shape at the old place AND at the new one: it has no speed the step could read |
+| A platform (a node the solver does not move) moved or turned since the last step | the same | its shape at the old place |
+| A character walked more than 2 cm in the step | the characters of the step | the same. Slower, it is still in touch and the pairs wake what it touches |
+| The ground is another one | `setGroundLevel()` | everything: whatever sleeps wakes up |
+
+- **Who wakes up**: at the start of the next step, before the rows are read, the sleeping bodies closer than the margin of the contacts (2 cm) to the shape at that place, or to its box when the
+  shape is no longer known. The rest of their island follows at once (1c). A close neighbour that touched nothing may wake for nothing: it sleeps again after 0.5 s.
+  Not concerned: a body joined to what left, unless their joint lets them touch; the dead for a living character.
+- **A parked vehicle** touches its road by its wheels alone, which are casts, not solids: its wheels are tested against the same places ([`19-wheeled-vehicle.md`](19-wheeled-vehicle.md)).
+- A body the solver moves needs nothing when it moves: what touches it fell asleep with it and wakes up with it.
+- `AbstractEntity::setLeavingUnnoticed(true)`: one that leaves without waking anything. The bodies of a frozen character carry it ([`../scenes/33-ragdolls.md`](../scenes/33-ragdolls.md)).
+- **Cost**: nothing as long as nothing leaves, a query of the octree for each place otherwise. At most 4096 places wait for a step; beyond, everything wakes up.
+- **Proof**: row 14 of the physics bench of `projet-alpha`, run `2026-12-31-rtx-3070-ti-sleeping-bodies-lose-their-support`. The 73 stations of before are identical to the bit.
+- **Known gaps**: a static entity CREATED against a sleeping body, or made solid there, does not wake it; a shape replaced by another one with exactly the same box is not seen;
+  a skin whose collision shape follows its clip (`refreshCollisionBoundaries()`) tells nobody.
+- **Against the references**: PhysX wakes what touched a removed actor (`PxScene::removeActor()`, `wakeOnLostTouch`), Box2D 3 has `b2Body_WakeTouching()`. Unity's manual warns that a collider without
+  a rigid body, moved by its transform, may leave a sleeping one where it is, and asks the script to wake it (`Rigidbody.WakeUp`). A user of Unreal Engine 5.1 reports the same of a body whose support is removed,
+  with no official answer found. Here the three cases are the engine's.
+  <https://docs.nvidia.com/gameworks/content/gameworkslibrary/physx/apireference/3.3.4/files/classPxScene.html>, <https://box2d.org/documentation/group__body.html>,
+  <https://docs.unity3d.com/cn/2022.3/Manual/RigidbodiesOverview.html>,
+  <https://forums.unrealengine.com/t/why-does-a-capsule-rigid-body-stays-floating-when-bodies-below-it-are-removed-it-should-fall-with-gravity/829629>
 
 **Determinism**: Linux 5 launches bit-identical on every cycle of every bench station (2026-10-01); the other OS:
 `docs/physics-overhaul.md` § 6.

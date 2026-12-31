@@ -38,6 +38,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <sstream>
 #include <string>
@@ -72,10 +73,12 @@
 #include "Scenes/Component/FlameVolume.hpp" // IWYU pragma: keep (shared_ptr< Component::FlameVolume > converts to its base: the complete type)
 #include "Scenes/Component/Microphone.hpp" // IWYU pragma: keep (shared_ptr< Component::Microphone > converts to its AVConsole base: the complete type)
 #include "Scenes/Component/ParticlesEmitter.hpp" // IWYU pragma: keep (shared_ptr< Component::ParticlesEmitter > converts to its base: the complete type)
+#include "Scenes/LeftPlaces.hpp"
 #include "Scenes/LightSet.hpp"
 #include "Scenes/MediumVolumeSet.hpp"
 #include "Scenes/Node.hpp"
 #include "Scenes/OctreeSector.hpp"
+#include "Scenes/Ragdoll.hpp"
 #include "Scenes/SkyState.hpp"
 #include "Scenes/StaticEntity.hpp"
 #include "Tracer.hpp"
@@ -425,6 +428,8 @@ namespace EmEn::Scenes
 		{
 			const Base::MutexLock lock{m_physicsOctreeAccess};
 
+			this->leavePlace(*staticEntity);
+
 			if ( m_physicsOctree != nullptr )
 			{
 				m_physicsOctree->erase(staticEntity, false);
@@ -652,6 +657,8 @@ namespace EmEn::Scenes
 				 * Read under the lock the removal erases it with: filed before, it is erased after; filed after, it is seen gone. */
 				if ( m_physicsOctree != nullptr && !entity->isRemovedFromScene() )
 				{
+					this->changePlace(entity);
+
 					if ( m_physicsOctree->updateOrInsert(entity) )
 					{
 						m_physicsOctreeOverflow.erase(entity->creationNumber());
@@ -697,11 +704,19 @@ namespace EmEn::Scenes
 		{
 			const Base::MutexLock lock{m_physicsOctreeAccess};
 
+			this->leavePlace(*entity);
+
 			if ( m_physicsOctree != nullptr )
 			{
 				m_physicsOctree->erase(entity, false);
 				m_physicsOctreeOverflow.erase(entity->creationNumber());
 			}
+		}
+		else
+		{
+			const Base::MutexLock lock{m_physicsOctreeAccess};
+
+			this->changeShape(*entity);
 		}
 
 		this->checkEntityLocationInPhysicsOctree(entity);
@@ -742,6 +757,14 @@ namespace EmEn::Scenes
 				 * model, and was never in the octree). */
 				{
 					const Base::MutexLock lock{m_physicsOctreeAccess};
+
+					this->leavePlace(*node);
+
+					/* A character that was frozen left no body: what rested on it kept its place until now. */
+					if ( const auto * ragdoll = node->ragdoll(); ragdoll != nullptr && ragdoll->frozenBounds().has_value() )
+					{
+						m_leftPlaces.add({.frame = {}, .bounds = *ragdoll->frozenBounds(), .mover = nullptr});
+					}
 
 					if ( m_physicsOctree != nullptr )
 					{

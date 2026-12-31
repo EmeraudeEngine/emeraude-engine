@@ -102,21 +102,6 @@ namespace EmEn::Scenes
 
 			return false;
 		}
-
-		/**
-		 * @brief Wakes up an entity the physics put to sleep.
-		 * @param entity The entity.
-		 */
-		void
-		wakeUp (AbstractEntity & entity) noexcept
-		{
-			entity.pauseSimulation(false);
-
-			if ( auto * movable = entity.getMovableTrait(); movable != nullptr )
-			{
-				movable->accountSlowness(false);
-			}
-		}
 	}
 
 	Node::Node (const Scene & scene) noexcept
@@ -1219,11 +1204,11 @@ namespace EmEn::Scenes
 
 		if ( isPut )
 		{
-			wakeUp(*this);
+			this->wakeBody();
 
 			if ( other != nullptr )
 			{
-				wakeUp(*other);
+				other->wakeBody();
 			}
 		}
 
@@ -1314,11 +1299,11 @@ namespace EmEn::Scenes
 			return false;
 		}
 
-		wakeUp(*this);
+		this->wakeBody();
 
 		if ( const auto other = held->other.lock(); other != nullptr )
 		{
-			wakeUp(*other);
+			other->wakeBody();
 		}
 
 		return true;

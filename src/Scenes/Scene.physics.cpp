@@ -92,6 +92,7 @@
 #include "Physics/Vehicle.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/GroundLevelInterface.hpp"
+#include "Scenes/LeftPlaces.hpp"
 #include "Scenes/OctreeSector.hpp"
 #include "Scenes/PhysicsJointStep.hpp"
 #include "Scenes/RagdollKeeper.hpp"
@@ -174,6 +175,22 @@ namespace EmEn::Scenes
 			const auto * model = entity.collisionModel();
 
 			return model == nullptr || model->modelType() != CollisionModelType::TriangleMesh;
+		}
+
+		/** @brief Returns whether an entity is a body the solver moves, that sleeps. */
+		[[nodiscard]]
+		bool
+		isSleepingBody (const AbstractEntity & entity) noexcept
+		{
+			return entity.isSimulationPaused() && isSolvedBody(entity, entity.getMovableTrait());
+		}
+
+		/** @brief Returns whether an entity is part of the static world: nothing moves it but a hand, or an animation. */
+		[[nodiscard]]
+		bool
+		isStatic (const AbstractEntity & entity) noexcept
+		{
+			return !entity.hasMovableAbility() || entity.getMovableTrait() == nullptr;
 		}
 	}
 
@@ -1026,6 +1043,32 @@ namespace EmEn::Scenes
 			return true;
 		}
 
+		/**
+		 * @brief Returns whether a wheel of a vehicle, somewhere along its suspension, touches a place a solid left.
+		 * @param settings The wheels.
+		 * @param chassis The world frame of the chassis.
+		 * @param places The places.
+		 * @return bool
+		 */
+		[[nodiscard]]
+		bool
+		areWheelsTouching (const VehicleSettings & settings, const CartesianFrame< float > & chassis, const LeftPlaces & places) noexcept
+		{
+			if ( places.empty() )
+			{
+				return false;
+			}
+
+			const auto rotation = chassis.getRotationMatrix3();
+
+			return std::ranges::any_of(settings.wheels, [&chassis, &places, &rotation] (const WheelSettings & wheel) {
+				const auto top = chassis.position() + (rotation * wheel.attachment);
+				const auto travel = rotation * wheel.suspensionDirection * wheel.suspensionMaxLength;
+
+				return places.isAnyTouched(CapsuleCollisionModel{Space3D::Capsule< float >{top, top + travel, wheel.radius}, true}, {}, sweptCapsuleBounds(Space3D::Capsule< float >{top, top, wheel.radius}, travel));
+			});
+		}
+
 		/** @brief How long a stretch of a ray is, metres (Scene::castRay()): the ground's and a mesh's triangles are
 		 * visited in a stretch's own box, never in the whole ray's (a diagonal ray of 200 m spans a box of 2 hectares). */
 		constexpr float RayStretchLength{32.0F};
@@ -1715,6 +1758,10 @@ namespace EmEn::Scenes
 				movedEntities.push_back(entity);
 			}
 
+			/* What leaned against it, or lay on it, where the last step saw it. */
+			this->changeShape(*entity);
+			this->changePlace(entity);
+
 			/* The velocity and the grounded state the game already reads (MovableTrait). */
 			if ( auto * movable = entity->getMovableTrait(); movable != nullptr )
 			{
@@ -1735,6 +1782,9 @@ namespace EmEn::Scenes
 
 			m_physicsCharacters.push_back(std::move(character));
 		}
+
+		/* 0b. What slept against a solid that left its place since the last step: it takes part in this one. */
+		this->wakeAroundLeftPlaces();
 
 		/* The ROWS: what the stages below read of an entity (its frame, its shape, its world box, its surface), read once. Each of
 		 * them asked the entity again until 2026-12-27: about ten reads of the frame per body and per step, 68 % of the logic
@@ -1907,6 +1957,13 @@ namespace EmEn::Scenes
 			auto & controller = vehicle->controller();
 			auto & body = bodies[index];
 
+			/* A parked one touches its road by its wheels alone. */
+			if ( !body.dynamic && areWheelsTouching(controller.settings(), rows[index].frame, m_leftPlaces) )
+			{
+				body.dynamic = true;
+				entity->wakeBody();
+			}
+
 			if ( !body.dynamic && controller.wantsToMove() )
 			{
 				body.dynamic = true;
@@ -2051,6 +2108,9 @@ namespace EmEn::Scenes
 			}
 		}
 
+		/* Everything the places wake up is awake: the bodies (0b), the vehicles just above. */
+		m_leftPlaces.clear();
+
 		/* ============================================================
 		 * 1b. GROUND RECOVERY: a dynamic body whose centre crossed the ground within one step (a ball at 43 m/s moves
 		 * 0.72 m per step, more than its radius) is put back ON it, before any contact is built. The ground is the top
@@ -2165,8 +2225,7 @@ namespace EmEn::Scenes
 			if ( isAsleep(index) )
 			{
 				bodies[index].dynamic = true;
-				bodies[index].movable->accountSlowness(false);
-				entity.pauseSimulation(false);
+				entity.wakeBody();
 			}
 		};
 
@@ -3132,6 +3191,139 @@ namespace EmEn::Scenes
 		}
 
 		m_physicsJoints.finish();
+	}
+
+	const Scene::PhysicsBodyRow *
+	Scene::lastRowOf (uint64_t creationNumber) const noexcept
+	{
+		/* NOTE: The first row is the static world, the others follow the creation order. */
+		if ( m_physicsBodyRows.size() < 2 )
+		{
+			return nullptr;
+		}
+
+		const auto rows = std::span{m_physicsBodyRows}.subspan(1);
+		const auto row = std::ranges::lower_bound(rows, creationNumber, {}, &PhysicsBodyRow::creationNumber);
+
+		return row != rows.end() && row->creationNumber == creationNumber && row->model != nullptr ? &*row : nullptr;
+	}
+
+	void
+	Scene::leavePlace (const AbstractEntity & entity) const noexcept
+	{
+		if ( entity.isLeavingUnnoticed() )
+		{
+			return;
+		}
+
+		if ( const auto * row = this->lastRowOf(entity.creationNumber()); row != nullptr )
+		{
+			m_leftPlaces.add(row->place());
+		}
+	}
+
+	void
+	Scene::changePlace (const std::shared_ptr< const AbstractEntity > & entity) const noexcept
+	{
+		const auto * model = entity->collisionModel();
+
+		if ( model == nullptr || entity->isLeavingUnnoticed() || isSolvedBody(*entity, entity->getMovableTrait()) )
+		{
+			return;
+		}
+
+		const auto * row = this->lastRowOf(entity->creationNumber());
+
+		if ( row == nullptr )
+		{
+			return;
+		}
+
+		const auto frame = entity->getWorldCoordinates();
+		auto place = row->place();
+
+		if ( isStatic(*entity) )
+		{
+			if ( !(LeftPlaces::motion(place, frame) > 0.0F) )
+			{
+				return;
+			}
+
+			/* It has no speed the step could read: what sleeps where it comes is told too. */
+			auto taken = place;
+
+			taken.frame = frame;
+			taken.bounds = model->getAABB(frame);
+			taken.mover = entity;
+
+			m_leftPlaces.add(std::move(taken));
+		}
+		/* A character stands upright, turning moves nothing of it. Slower than the margin of the contacts in a step, it is still in touch at the next one, where the
+		 * pairs wake what it touches. */
+		else if ( entity->hasCharacterController() ? (frame.position() - place.frame.position()).length() <= SoftStepSolver::SpeculativeMargin : LeftPlaces::motion(place, frame) <= KinematicWakeSpeed * WorldPhysicsUpdateCycleDurationS< float > )
+		{
+			return;
+		}
+
+		place.mover = entity;
+
+		m_leftPlaces.add(std::move(place));
+	}
+
+	void
+	Scene::changeShape (const AbstractEntity & entity) const noexcept
+	{
+		const auto * model = entity.collisionModel();
+
+		if ( model == nullptr || entity.isLeavingUnnoticed() )
+		{
+			return;
+		}
+
+		const auto * row = this->lastRowOf(entity.creationNumber());
+
+		if ( row == nullptr )
+		{
+			return;
+		}
+
+		if ( const auto bounds = model->getAABB(row->frame); bounds.maximum() != row->bounds.maximum() || bounds.minimum() != row->bounds.minimum() )
+		{
+			m_leftPlaces.add(row->place());
+		}
+	}
+
+	void
+	Scene::leaveGround () const noexcept
+	{
+		const Base::MutexLock lock{m_physicsOctreeAccess};
+
+		m_leftPlaces.addEverywhere();
+	}
+
+	void
+	Scene::wakeAroundLeftPlaces () const noexcept
+	{
+		for ( const auto & place : m_leftPlaces.places() )
+		{
+			const Vector< 3, float > margin{SoftStepSolver::SpeculativeMargin, SoftStepSolver::SpeculativeMargin, SoftStepSolver::SpeculativeMargin};
+
+			const auto sleepers = candidatesWithin(*m_physicsOctree, {place.bounds.maximum() + margin, place.bounds.minimum() - margin}, [this, &place] (const AbstractEntity & entity) noexcept {
+				/* What never touched it is not concerned: the characters and the dead, two bodies that are joined. */
+				return isSleepingBody(entity) &&
+					!(place.isCharacter && entity.isPassedByCharacters()) &&
+					!(place.isPassedByCharacters && entity.hasCharacterController()) &&
+					!m_physicsJoints.keepsApart(place.creationNumber, entity.creationNumber());
+			});
+
+			for ( const auto & sleeper : sleepers )
+			{
+				if ( LeftPlaces::isTouched(place, *sleeper.entity->collisionModel(), sleeper.frame, sleeper.bounds) )
+				{
+					sleeper.entity->wakeBody();
+				}
+			}
+		}
 	}
 
 	bool

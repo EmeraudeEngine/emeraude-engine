@@ -143,6 +143,8 @@ once), after the physics step for the bodies it moved, and in the logic cycle's 
 moved by its parent, a frame set by a component, an animated hierarchy — before it, such a node stayed in its first sector.
 Until 2026-12-26 that second test asked for a RENDERABLE node: a collidable child that draws nothing, moved by its parent, was not
 re-filed. A node that does not collide is filed nowhere.
+**A static entity too, since 2026-12-31**: it never reports a move (`StaticEntity::onProcessLogics()`), so one put elsewhere by hand or by an animation stayed filed where it was first, and nothing
+far from there met it: a box put on it at its new place fell through. It passes the same second test in the loop of the static entities. The frame filed holds the scale as well.
 Accepted on the three OS (engine `86a4fc38`, 2026-10-02): macOS M2 and Windows NVIDIA keep the car's four wheels
 visible to x -202 in citadel (before, they vanished once the car left its first sector), the physics bench is
 identical in full state, and 10 demos are clean (0 new `VUID-`).

@@ -66,6 +66,7 @@
 #include "Physics/CapsuleCollisionModel.hpp"
 #include "Physics/CharacterController.hpp"
 #include "Physics/CollisionModelInterface.hpp"
+#include "Physics/MovableTrait.hpp"
 #include "Scene.hpp"
 #include "Scenes/Component/Abstract.hpp"
 #include "Scenes/Component/AbstractModifier.hpp"
@@ -1252,6 +1253,17 @@ namespace EmEn::Scenes
 		if ( m_heldAxis != nullptr )
 		{
 			m_heldAxis->leftAs(orientation);
+		}
+	}
+
+	void
+	AbstractEntity::wakeBody () noexcept
+	{
+		this->pauseSimulation(false);
+
+		if ( auto * movable = this->getMovableTrait(); movable != nullptr )
+		{
+			movable->accountSlowness(false);
 		}
 	}
 

@@ -268,10 +268,30 @@ namespace EmEn::Scenes
 	{
 		for ( const auto & owned : m_bodies )
 		{
-			if ( const auto body = owned.lock(); body != nullptr )
+			const auto body = owned.lock();
+
+			if ( body == nullptr )
 			{
-				body->discard();
+				continue;
 			}
+
+			if ( const auto * shape = body->collisionModel(); shape != nullptr && !body->isRemovedFromScene() )
+			{
+				const auto bounds = shape->getAABB(body->getWorldCoordinates());
+
+				if ( m_frozenBounds.has_value() )
+				{
+					m_frozenBounds->merge(bounds);
+				}
+				else
+				{
+					m_frozenBounds = bounds;
+				}
+			}
+
+			/* The character is still seen there: a crate that sleeps on it must not fall through it. */
+			body->setLeavingUnnoticed(true);
+			body->discard();
 		}
 
 		m_bodies.clear();

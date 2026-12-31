@@ -8,6 +8,7 @@ AbstractEntity uses minimal flags for physics control:
 | `IsSimulationPaused` | Skip gravity/drag | `isSimulationPaused()` |
 | `IsCollisionAuthored` | `setCollidable()` decided the collision state | (internal) |
 | `IsPassedByCharacters` | The characters and the entity go through each other: neither an obstacle, nor pushed, nor a ground for their feet. The rest of the scene meets it (2026-12-31, [`../scenes/33-ragdolls.md`](../scenes/33-ragdolls.md)) | `isPassedByCharacters()` |
+| `IsLeavingUnnoticed` | What sleeps against it goes on sleeping when it leaves its place: removed, moved, no longer solid (2026-12-31, [`02-physics-specific-rules.md`](02-physics-specific-rules.md) § The places solids leave) | `isLeavingUnnoticed()` |
 
 ### Who decides `isCollidable()` (2026-09-28)
 

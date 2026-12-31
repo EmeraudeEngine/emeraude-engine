@@ -38,6 +38,7 @@
 
 /* Local inclusions for usages. */
 #include "Animation/RagdollRig.hpp"
+#include "Math/Space3D/AACuboid.hpp"
 #include "Physics/Blast.hpp"
 #include "StaticVector.hpp"
 
@@ -201,9 +202,20 @@ namespace EmEn::Scenes
 			void start (Node & character) noexcept;
 
 			/**
-			 * @brief Takes the bodies away. The character keeps its pose for good.
+			 * @brief Takes the bodies away. The character keeps its pose for good, and what rested on it its place: it is still seen there.
 			 */
 			void freeze () noexcept;
+
+			/**
+			 * @brief Returns the world box of the bodies it had when it was frozen: what rested there falls once the character leaves the scene.
+			 * @return const std::optional< Base::Math::Space3D::AACuboid< float > > & Nothing as long as it is not frozen, or when it had no body.
+			 */
+			[[nodiscard]]
+			const std::optional< Base::Math::Space3D::AACuboid< float > > &
+			frozenBounds () const noexcept
+			{
+				return m_frozenBounds;
+			}
 
 		private:
 
@@ -250,6 +262,8 @@ namespace EmEn::Scenes
 			Places m_places;
 			/** @brief Owned by the scene graph, one for each part. */
 			Base::StaticVector< std::weak_ptr< Node >, Rig::MaxParts > m_bodies;
+			/** @brief Where they were when it was frozen. */
+			std::optional< Base::Math::Space3D::AACuboid< float > > m_frozenBounds;
 			State m_state{State::Starting};
 			bool m_hasMoved{false};
 	};

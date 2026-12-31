@@ -46,7 +46,6 @@
 #include "Math/Vector.hpp"
 #include "Node.hpp"
 #include "Physics/Joint/Abstract.hpp"
-#include "Physics/MovableTrait.hpp"
 #include "Scenes/PhysicsJointSet.hpp"
 
 namespace EmEn::Scenes
@@ -99,8 +98,7 @@ namespace EmEn::Scenes
 			if ( isSolved(body) && !body.dynamic )
 			{
 				body.dynamic = true;
-				body.movable->accountSlowness(false);
-				entities[row]->pauseSimulation(false);
+				entities[row]->wakeBody();
 			}
 		}
 

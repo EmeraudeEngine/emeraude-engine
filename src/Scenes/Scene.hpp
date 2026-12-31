@@ -108,6 +108,7 @@
 #include "Physics/PhysicalMaterial.hpp"
 #include "Physics/SoftStepSolver.hpp"
 #include "PhysicsDigest.hpp"
+#include "LeftPlaces.hpp"
 #include "PhysicsJointStep.hpp"
 #include "RagdollKeeper.hpp"
 #include "PhysicsRecorder.hpp"
@@ -1750,6 +1751,8 @@ namespace EmEn::Scenes
 			{
 				m_groundLevel = ground;
 				m_groundLevelRenderable = renderableOf(ground);
+
+				this->leaveGround();
 
 				this->presentGroundToSea();
 
@@ -3636,6 +3639,17 @@ namespace EmEn::Scenes
 				{
 					return (isCharacter && other.isPassedByCharacters) || (isPassedByCharacters && other.isCharacter);
 				}
+
+				/**
+				 * @brief Returns the place the step saw it at.
+				 * @return LeftPlaces::Place Its mover is null: its box counts, not its shape.
+				 */
+				[[nodiscard]]
+				LeftPlaces::Place
+				place () const noexcept
+				{
+					return {.frame = frame, .bounds = bounds, .mover = nullptr, .creationNumber = creationNumber, .isCharacter = isCharacter, .isPassedByCharacters = isPassedByCharacters};
+				}
 			};
 
 			/** @brief One impact of a physics step, emitted after it (outside the physics octree lock). */
@@ -3811,6 +3825,40 @@ namespace EmEn::Scenes
 			 * (`MovableTrait::onCollision()`) once the lock is released: a handler may create or remove entities.
 			 */
 			void resolveCollisions (std::vector< std::shared_ptr< AbstractEntity > > & movedEntities, std::vector< PhysicsImpact > & impacts) const noexcept;
+
+			/**
+			 * @brief Returns what the last physics step saw of an entity.
+			 * @warning Its shape may be gone since: never read it.
+			 * @param creationNumber The one of the entity.
+			 * @return const PhysicsBodyRow * Null when it was no solid then.
+			 */
+			[[nodiscard]]
+			const PhysicsBodyRow * lastRowOf (uint64_t creationNumber) const noexcept EMEN_REQUIRES(m_physicsOctreeAccess);
+
+			/**
+			 * @brief A solid is no longer one, or leaves the scene: what sleeps against it wakes up at the next step.
+			 * @param entity The entity.
+			 */
+			void leavePlace (const AbstractEntity & entity) const noexcept EMEN_REQUIRES(m_physicsOctreeAccess);
+
+			/**
+			 * @brief A solid the solver does not move is elsewhere, or turned, or has another size: what sleeps against the place it had wakes up at the next step.
+			 * @note One the solver moves needs nothing: what touches it fell asleep with it, and wakes up with it.
+			 * @param entity The entity. Nothing happens when it is where the last step saw it.
+			 */
+			void changePlace (const std::shared_ptr< const AbstractEntity > & entity) const noexcept EMEN_REQUIRES(m_physicsOctreeAccess);
+
+			/**
+			 * @brief A solid has another shape: what sleeps against the one it had wakes up at the next step, itself too.
+			 * @param entity The entity. Nothing happens when its shape is the one the last step saw.
+			 */
+			void changeShape (const AbstractEntity & entity) const noexcept EMEN_REQUIRES(m_physicsOctreeAccess);
+
+			/** @brief The ground is another one: everything that sleeps wakes up at the next step. */
+			void leaveGround () const noexcept;
+
+			/** @brief Wakes up the bodies that sleep against the places solids left since the last step. */
+			void wakeAroundLeftPlaces () const noexcept EMEN_REQUIRES(m_physicsOctreeAccess);
 
 			/**
 			 * @brief Accumulates position correction from boundary collisions.
@@ -4128,6 +4176,8 @@ namespace EmEn::Scenes
 			mutable Base::Algorithms::KeyOrder m_physicsBodyOrder;
 			/** @brief One row per body, at the places of m_physicsBodyEntities. */
 			mutable std::vector< PhysicsBodyRow > m_physicsBodyRows;
+			/** @brief The places solids left since the last step. */
+			mutable LeftPlaces m_leftPlaces EMEN_GUARDED_BY(m_physicsOctreeAccess);
 			/** @brief The rows of the kinematic characters, of the vehicles, and the bodies put back on the ground with how much. */
 			mutable std::vector< uint32_t > m_physicsCharacterRows;
 			mutable std::vector< uint32_t > m_physicsVehicleRows;

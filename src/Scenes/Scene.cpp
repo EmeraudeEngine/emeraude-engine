@@ -527,10 +527,14 @@ namespace EmEn::Scenes
 
 			for ( const auto & staticEntity : m_activeStaticEntities )
 			{
-				/* Refiled in the physics octree when it reports a move. */
-				if ( staticEntity->runLogicCycle(*this, engineCycle) )
+				const auto moved = staticEntity->runLogicCycle(*this, engineCycle);
+
+				/* Refiled in the physics octree when it is elsewhere, as a node is. ⚠️ A static entity never reports a move: put
+				 * elsewhere by hand, or by an animation, it stayed filed where it was first until 2026-12-31. */
+				if ( staticEntity->isCollidable() && (moved || staticEntity->movedSinceFiled(staticEntity->getWorldCoordinates())) )
 				{
 					this->checkEntityLocationInPhysicsOctree(staticEntity);
+					staticEntity->recordFiledFrame(staticEntity->getWorldCoordinates());
 				}
 
 				if ( staticEntity->needsPoseEvaluation() )
