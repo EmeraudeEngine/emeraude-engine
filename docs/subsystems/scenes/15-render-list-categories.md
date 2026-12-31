@@ -169,6 +169,10 @@ the address of their geometry: the heap chose, at each launch, which was drawn f
   (`CDLODTerrainResource::detailWindowEdgeDistance()`, the window of the pass's own view). The window stays at 0: a
   band before, always. After it: 1.09 to 1.19 ms on the mud and 1.29 to 1.34 ms on the grass at every launch alone on
   the card; the pictures do not move (0.09 to 0.20 of 255 at nine poses, the noise between two launches).
+  **Verified at rest under Windows** (RTX 3500 Ada, MSVC, run `2026-12-31-multi-ground-draw-order-on-windows-and-macos`):
+  10 launches of 10 in the low regime at three poses (medians 1.62 / 2.13 / 1.62 ms; the high regime read 1.96 to
+  2.02 / 2.40 to 2.46 / 1.97 to 2.05 ms in 6 launches of 15 that morning), 0 `VUID-`, the ground of the pictures
+  within the noise. **On macOS** (Apple M6, no detail window): the picture and the cost of before, as expected.
 - The level of detail of the ground is still chosen for a distance of 0 (the second distance of
   `insertIntoRenderLists()`); a terrain has one geometry whatever the level.
 - ⚠️ A camera on or outside its window (against the border of the grid the window stops following it) gives 0: the two

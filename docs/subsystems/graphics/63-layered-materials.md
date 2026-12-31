@@ -588,14 +588,23 @@ Everywhere the parallax then ends by the size of the relief on the screen: whole
     The seven other poses of § Proof do not move with the share (within 0.05). The owner chose the first on
     2026-12-30 on the shore alone; the rock slope was measured the day after, and the owner chose "G".
   The march so reads, per layer which lies there: its fine height; where its mask is 1, it replaces what lies
-  under (what `emCover()` answers there); where its mask is below 1, `emCover(mask, its height read through
-  gradients widened by 'm.wide', the fine height below, the depth of the blend)`. `m.wide` is
-  `max(ReliefShareReachText × the deepest relief at the pixel / the footprint of the pixel in metres, 1)`,
-  computed once before the march: the height is averaged over the depth of the relief (`ReliefShareReachText`,
-  1.0), never under the footprint of the pixel, so the share cuts no wall narrower than the relief is deep while
-  it still follows the broad shapes of the layer (its crests). One more height read per step for each layer which
-  covers in part, none elsewhere: +0.66 ms of scene pass on a rock slope at 4 steps on an Apple M6, nearly as much
-  as the whole parallax cost before (§ Cost, § Known gaps). The colour is unchanged: at the place
+  under (what `emCover()` answers there); where its mask is below 1, `emCover(mask, its averaged height, the fine
+  height below, the depth of the blend)`. The averaged height is ONE `textureLod` read (`emBroadHeightBy()`,
+  `emBroadHeightByPlanes()` on the three planes of a triplanar layer) at the level of detail of a width:
+  `max(ReliefShareReachText × the deepest relief at the pixel, the footprint of the pixel)` in metres, turned into
+  texels of a slice laid once per unit, `log2` of it plus `ReliefShareLevelText` (−1: a read between two levels
+  averages over two texels of its level, so the texel is half the width), computed once before the march
+  (`m.broadLevel`, `m.broadLevelInWorld`); a layer adds the `log2` of its repeats. The height is so averaged over
+  the depth of the relief (`ReliefShareReachText`, 1.0), never under the footprint of the pixel: the share cuts no
+  wall narrower than the relief is deep while it still follows the broad shapes of the layer (its crests).
+  Until 2026-12-31 that height was read by `textureGrad` over the gradients of the pixel widened to that width: an
+  anisotropic read at each call of the march, which cost +0.66 ms of scene pass on a rock slope at 4 steps on an
+  Apple M6, nearly as much as the whole parallax before (§ Cost). The read at a level gives the same picture
+  (against the geometry's: 8.37 for 8.38 on the rock slope, 6.83 for 6.86 at the shore) and, on an Intel
+  integrated GPU, takes back 2.5 to 3.3 ms of the 36.8 to 37.5 ms of the scene pass there; a level one higher is
+  measurably softer, one lower closer to the curtains, and the averaged height read once per pixel instead of at
+  each call was the most expensive form of all (run
+  `2026-12-31-multi-layered-parallax-share-read-at-a-level-of-detail`). The colour is unchanged: at the place
   the march ends, the layers are laid by their fine heights. A wall is the geometry's to draw (a vertex every few
   centimetres smooths it): the mesh stage keeps `emCover()` on the fine heights.
 - **What is read at the shifted place**: every texture of every layer (`emShiftedUV`, `emShiftedPoint`: albedo,
@@ -1454,7 +1463,9 @@ and from +7.75 to +12.20 ms at 16 (scene pass 27.2 ms at 0 steps, 95 ms the whol
   the lot: too few to say the lot changes the odds). **Cause found and fixed on 2026-12-31**: the draw order of the
   ground and of its detail window followed the address of their geometry, and the ground drawn first was shaded
   under the relief which hides it (scenes doc [15](../scenes/15-render-list-categories.md) § *The ground and its detail
-  window*). Since then every launch is in the low regime; the figures below, taken before, are read inside ONE regime.
+  window*). Since then every launch is in the low regime (10 of 10 at rest under Windows, run
+  `2026-12-31-multi-ground-draw-order-on-windows-and-macos`); the figures below, taken before, are read inside ONE
+  regime.
 - Inside a regime, at eye height, 15 launches alternated, two windows of 8 s:
 
   | Pose, regime | Before | The lot, 0 steps | The lot, 4 steps |
@@ -1521,13 +1532,12 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
   hands its relief over (4 to 2 pixels of depth) the two are cross-faded by `i.relief.x`; no seam looked for in
   motion. On a device without mesh shader a tuft narrower than the relief is deep is painted on the relief of what
   it covers, it does not stand over it.
-- **The averaged read of the march nearly doubles the price of the parallax where a layer covers in part over a
-  wide area** (Apple M6, § Cost: +0.66 ms on a rock slope at 4 steps, +0.26 ms at a shore). A pixel reads the relief
-  once, once per linear step until it crosses, then a fixed count of bisections, and each of those calls reads such
-  a layer twice (three planes each when it is triplanar). Cheaper forms to try, each against the geometry's picture
-  at the poses of § The shares of the march: the averaged height read once per pixel instead of at each call; one
-  read at a level of detail instead of the anisotropic one. Under Windows the parallax costs 1.5 to 1.6 times what
-  it cost the day before at the same rock pose, on both devices (§ Cost).
+- **What the averaged read of the march costs since it is one read at a level of detail is measured on an Intel
+  integrated GPU under Linux only**, on a machine which was not at rest (§ The shares of the march): the Apple M6
+  and Windows figures of § Cost are those of the anisotropic read it replaced (+0.66 ms on a rock slope at 4 steps on
+  the M6, the parallax 1.5 to 1.6 times its price of the day before under Windows), to be taken again there. A
+  pixel still reads the relief once, once per linear step until it crosses, then a fixed count of bisections, and
+  each of those calls reads a layer which covers in part twice (three planes each when it is triplanar).
 - **Short vertical streaks under some tufts of grass on a rock slope** drawn by the parallax (Apple M6, 2026-12-31,
   4 and 16 steps, the binary of before as well): not explained; no picture of the geometry exists on that device to
   judge them against.

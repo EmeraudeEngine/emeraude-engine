@@ -5,7 +5,7 @@ status: in-progress
 priority: high
 scope: emeraude-engine (Graphics/Material/LayeredResource: the march of the stack)
 opened: 2026-12-30
-needs: [linux, intel-igpu]
+needs: [macos]
 tags: [defect, materials, layered-material, parallax, terrain, macos]
 ---
 
@@ -28,15 +28,15 @@ The macOS run is done (2026-12-31, Apple M6, run `2026-12-31-apple-m6-layered-pa
 curtain at 4 steps, no slice at 16, the crests of the rock slope kept, 0 `VUID-`. The defect is corrected where it was
 seen. What keeps this file open is what the correction costs:
 
-1. **The averaged read costs +0.66 ms on a rock slope at 4 steps on that device** (+0.26 ms at the shore), nearly as
-   much as the whole parallax cost before. Find a cheaper form which keeps the picture (doc 63 § Known gaps names two:
-   the averaged height read once per pixel; one read at a level of detail instead of the anisotropic one), judged
-   against the geometry's picture at the poses of doc 63 § The shares of the march, then measured again on the Apple M6
-   (the peer keeps the binary of before and its method).
+1. **The averaged read cost +0.66 ms on a rock slope at 4 steps on that device** (+0.26 ms at the shore), nearly as
+   much as the whole parallax cost before. Since 2026-12-31 it is one read at a level of detail instead of an
+   anisotropic one: the same picture against the geometry's on Linux, 2.5 to 3.3 ms less on an Intel integrated GPU
+   there (doc 63 § The shares of the march, run `2026-12-31-multi-layered-parallax-share-read-at-a-level-of-detail`).
+   Remains: the same table on the Apple M6 (the peer keeps the binary of before the share and its method) and under
+   Windows, the picture and the cost.
 2. The Windows run is done (run `2026-12-31-multi-layered-parallax-share-on-windows`): the picture is right on its
    Intel GPU and in the hand-over band of its RTX; the parallax costs 1.5 to 1.6 times what it cost the day before
-   on a rock slope (Intel +4.98 → +7.88 ms at 4 steps, RTX +0.25 → +0.39 ms). The cheaper form of point 1 is to be
-   measured there too.
+   on a rock slope (Intel +4.98 → +7.88 ms at 4 steps, RTX +0.25 → +0.39 ms), with the anisotropic read.
 3. Not looked at, to say in the doc when it is: the same border in MOTION, and on a device with mesh shader in the
    band its geometry hands over (4 to 2 pixels of depth), where the geometry and the parallax do not dig exactly
    one relief.

@@ -155,6 +155,9 @@ namespace EmEn::Graphics::Material
 		/* Over how many depths of the relief the march of the parallax averages the height of a layer which covers in
 		 * part, before it compares it with what lies under (marchCoverGLSL()), as the GLSL writes it. */
 		constexpr auto ReliefShareReachText{"1.0"};
+		/* What that width adds to the level of detail the averaged height is read at, as the GLSL writes it: a read
+		 * between two levels averages over two texels of its level, so the texel is half the width. */
+		constexpr auto ReliefShareLevelText{"-1.0"};
 
 		constexpr std::string_view TriplanarFunctions{
 			EMEN_LAYER_PLANE_WEIGHTS_GLSL
@@ -276,6 +279,12 @@ namespace EmEn::Graphics::Material
 			"{" "\n"
 			"\t" "return textureGrad(emLayeredData, vec3(uv * word.xy, slice), dx * word.xy, dy * word.xy).a;" "\n"
 			"}" "\n\n"
+			"/* The height of a layer averaged over a width, from 0 to 1: ONE read, at a level of detail. level: the one of" "\n"
+			" * that width for a texture laid once per unit of 'uv'; the repeats of the layer are added here. */" "\n"
+			"float emBroadHeightBy (vec2 uv, float level, float slice, vec4 word)" "\n"
+			"{" "\n"
+			"\t" "return textureLod(emLayeredData, vec3(uv * word.xy, slice), level + log2(max(word.x, word.y))).a;" "\n"
+			"}" "\n\n"
 		};
 
 		/* The same for a triplanar layer: the three frames of emReadPlanes(), a plane which weighs nothing not read. */
@@ -296,6 +305,24 @@ namespace EmEn::Graphics::Material
 			"\t" "if ( planes.z > 0.0 )" "\n"
 			"\t" "{" "\n"
 			"\t\t" "height += planes.z * emHeightBy(vec2(side.z * p.x, -p.y), vec2(side.z * px.x, -px.y), vec2(side.z * py.x, -py.y), slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "return height;" "\n"
+			"}" "\n\n"
+			"/* The height of a triplanar layer averaged over a width: emBroadHeightBy() on the same three planes. */" "\n"
+			"float emBroadHeightByPlanes (vec3 p, float level, vec3 side, vec3 planes, float slice, vec4 word)" "\n"
+			"{" "\n"
+			"\t" "float height = 0.0;" "\n\n"
+			"\t" "if ( planes.x > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.x * emBroadHeightBy(vec2(-side.x * p.z, -p.y), level, slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.y > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.y * emBroadHeightBy(vec2(side.y * p.x, p.z), level, slice, word);" "\n"
+			"\t" "}" "\n\n"
+			"\t" "if ( planes.z > 0.0 )" "\n"
+			"\t" "{" "\n"
+			"\t\t" "height += planes.z * emBroadHeightBy(vec2(side.z * p.x, -p.y), level, slice, word);" "\n"
 			"\t" "}" "\n\n"
 			"\t" "return height;" "\n"
 			"}" "\n\n"
@@ -777,22 +804,25 @@ namespace EmEn::Graphics::Material
 		/**
 		 * @brief Returns the expression of the height of a layer where the march of the parallax reads it, in emReliefBy().
 		 * @param text The layer; its relief word is written.
-		 * @param broad Whether the height is read averaged over the depth of the relief ('m.wide' widens the footprint
-		 * of the pixel), what marchCoverGLSL() compares; false, the height the relief is made of.
+		 * @param broad Whether the height is read averaged over the depth of the relief (one read at the level of detail
+		 * the march carries), what marchCoverGLSL() compares; false, the height the relief is made of.
 		 */
 		[[nodiscard]]
 		std::string
 		marchHeightGLSL (const LayerText & text, bool broad = false) noexcept
 		{
 			const auto slice = std::to_string(text.index) + ".0, " + text.word + ")";
-			const std::string wide{broad ? " * m.wide" : ""};
 
 			if ( text.triplanar )
 			{
-				return "emHeightByPlanes(point, m.px" + wide + ", m.py" + wide + ", m.side, m.planes, " + slice;
+				return broad ?
+					"emBroadHeightByPlanes(point, m.broadLevelInWorld, m.side, m.planes, " + slice :
+					"emHeightByPlanes(point, m.px, m.py, m.side, m.planes, " + slice;
 			}
 
-			return "emHeightBy(uv, m.dx" + wide + ", m.dy" + wide + ", " + slice;
+			return broad ?
+				"emBroadHeightBy(uv, m.broadLevel, " + slice :
+				"emHeightBy(uv, m.dx, m.dy, " + slice;
 		}
 
 		/**
@@ -876,11 +906,12 @@ namespace EmEn::Graphics::Material
 				"\t" "vec3 bitangent; /* Where v decreases. */" "\n"
 				"\t" "float metresPerUV;" "\n"
 				"\t" "float blendDepth; /* The depth of the blend of the stack, the one of the picture. */" "\n"
-				"\t" "float wide; /* What widens the footprint of the pixel to the depth of the relief (1 and beyond). */" "\n";
+				"\t" "float broadLevel; /* The level of detail which averages over the depth of the relief, the repeats of a layer left out. */" "\n";
 
 			if ( triplanar )
 			{
 				code +=
+					"\t" "float broadLevelInWorld; /* The same for a layer read at the place in the world, in metres. */" "\n"
 					"\t" "vec3 point;" "\n"
 					"\t" "vec3 px;" "\n"
 					"\t" "vec3 py;" "\n"
@@ -994,11 +1025,13 @@ namespace EmEn::Graphics::Material
 				"\t\t" "const float emSteps = " + stepsWord + ".x;" "\n\n"
 				"\t\t" "if ( emFade > 0.0 && emSteps >= 1.0 && emView.z > 0.0 && emDeepest > 0.0 )" "\n"
 				"\t\t" "{" "\n"
-				"\t\t\t" "/* A layer which covers in part is compared by its height averaged over the depth of the relief: what" "\n"
-				"\t\t\t" " * widens the footprint of the pixel up to that width, never below it. */" "\n"
-				"\t\t\t" "const float emWide = max(" + ReliefShareReachText + " * emDeepest / max(max(length(emDX), length(emDY)) * i.metresPerUV, 1.0e-9), 1.0);" "\n"
-				"\t\t\t" "const EmMarch emMarch = EmMarch(i.uv, emDX, emDY, i.tangentFrame[0], i.tangentFrame[1], i.metresPerUV, emDepth, emWide" +
-				( triplanar ? std::string{", emPlanePoint, emPX, emPY, emSide, emPlanes"} : std::string{} ) +
+				"\t\t\t" "/* A layer which covers in part is compared by its height averaged over the depth of the relief, never" "\n"
+				"\t\t\t" " * over less than the footprint of the pixel: that width in metres, then in texels of a slice laid once" "\n"
+				"\t\t\t" " * per unit, gives the level of detail of ONE read (an anisotropic one over that width cost as much as" "\n"
+				"\t\t\t" " * the relief itself). */" "\n"
+				"\t\t\t" "const float emBroadWidth = max(" + ReliefShareReachText + " * emDeepest, max(length(emDX), length(emDY)) * i.metresPerUV) * float(textureSize(emLayeredData, 0).x);" "\n"
+				"\t\t\t" "const EmMarch emMarch = EmMarch(i.uv, emDX, emDY, i.tangentFrame[0], i.tangentFrame[1], i.metresPerUV, emDepth, log2(emBroadWidth / max(i.metresPerUV, 1.0e-6)) + (" + ReliefShareLevelText + ")" +
+				( triplanar ? std::string{", log2(emBroadWidth) + ("} + ReliefShareLevelText + "), emPlanePoint, emPX, emPY, emSide, emPlanes" : std::string{} ) +
 				( texts.size() > 1 ? ", float[" + std::to_string(texts.size() - 1) + "](" + masks + ")" : std::string{} ) +
 				");" "\n"
 				"\t\t\t" "/* More layers at grazing angles, where a step covers more texels; fewer as the relief fades. */" "\n"
