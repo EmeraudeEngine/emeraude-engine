@@ -221,7 +221,10 @@ MIDI song reactive was weighed: less margin for the ones that are only listened 
 Measured (Linux, Release, `default`, window-less, generated instruments): `Kyrandia2/Ferry` at 100, 200, 50 % then 300 %, the
 pace of the position 0.995, 2.003, 0.499, 2.988 (run `2026-12-31-rtx-3070-ti-midi-song-driven-while-it-plays`); loop, seek, pause and resume; a second run with a change every 2.5 s for 30 s
 while a gate and a build ran (load 16 on 32 threads): 0 underrun line, 0 `VUID-` in both.
-NOT measured: a slow machine (Raspberry Pi), a SoundFont in the application, macOS, Windows.
+macOS and Windows, the same day, on the real audio device: the pace within 0.5 % at 50, 100 and 200 %, 30 s of changes, 0
+underrun line, 0 `VUID-` (runs `2026-12-31-apple-m6-midi-song-driven-while-it-plays-validation` and
+`2026-12-31-rtx-3500-ada-midi-song-driven-while-it-plays-validation`).
+NOT measured: a slow machine (Raspberry Pi), a SoundFont in the application, the delay on macOS and Windows.
 
 ### Limits
 
