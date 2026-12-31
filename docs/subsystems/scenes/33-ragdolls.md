@@ -66,7 +66,10 @@ Owner decisions:
 ### Known gaps
 
 - **Under a heap a joint gives way before a contact does** (the order of the solver, [`../physics/24-joints.md`](../physics/24-joints.md)): in the heaps above, 0.7 % of the joints rest more than 5° beyond
-  their limits: shield, sword, back, feet. A man alone, on a stair or thrown on a wall: 3° at most.
+  their limits: shield, sword, back, feet. A man alone on flat ground or on a stair: none. Thrown by an explosion: one joint, 7°, a sword in its hand.
+- **A limb the clip has put through a wall stays on the other side of it** (2026-12-31, item `ragdoll-begins-with-a-limb-through-a-wall`). The clips know no wall: at the hand-over a
+  shin was inside a wall 20 cm thick, its foot behind it. The body falls and sleeps so, the ankle 47° beyond its limit. Until that day this file said "3° at most" against a wall: the deaths looked
+  at had drawn other clips.
 - **One heap in thirty takes its time to sleep**: 47 s instead of 9 to 14, a limb wedged between the pelvis and the back of another man. Tried on the same thirty heaps and NOT kept, for
   they change nothing beyond the noise (28 or 29 asleep): one name for every single-point contact of two round shapes; the impulse of the nearest contact of the step before, within
   2 cm, when its name is not found (what Jolt does).
