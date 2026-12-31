@@ -283,13 +283,22 @@ namespace EmEn::Animations
 
 		for ( const auto & key : data.getMemberNames() )
 		{
-			const auto * const number = std::ranges::find_if(numbers, [&key] (const auto & candidate) {
-				return key == candidate.first;
-			});
+			/* NOTE: A pointer from a loop: the iterator of a std::array is a raw pointer for some standard libraries, a class for others. */
+			const std::pair< const char *, float * > * number = nullptr;
+
+			for ( const auto & candidate : numbers )
+			{
+				if ( key == candidate.first )
+				{
+					number = &candidate;
+
+					break;
+				}
+			}
 
 			auto isRead = key == JKJoint;
 
-			if ( number != numbers.end() )
+			if ( number != nullptr )
 			{
 				const auto value = Base::FastJSON::getValue< float >(data, number->first);
 
