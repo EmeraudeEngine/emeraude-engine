@@ -100,6 +100,16 @@ namespace EmEn::Audio
 			size_t frameCount () const noexcept EMEN_EXCLUDES(m_access);
 
 			/**
+			 * @brief Returns where in the song a sample that was taken from the stream is.
+			 * @note Two rounds of a loop do not always have the same length: after a seek, the reverb has another past and
+			 * the tail dies earlier or later. The start of each round is kept, not derived from the length.
+			 * @param playedFrames The sample frames heard since the stream was opened.
+			 * @return size_t The sample frame of the song, always under frameCount() (0 when that is 0).
+			 */
+			[[nodiscard]]
+			size_t songPosition (size_t playedFrames) const noexcept EMEN_EXCLUDES(m_access);
+
+			/**
 			 * @brief Changes what happens at the end of the song.
 			 * @note It is read when the end is RENDERED: a second at most before it is heard.
 			 * @param state Whether the song starts again.
@@ -122,6 +132,10 @@ namespace EmEn::Audio
 			size_t m_first EMEN_GUARDED_BY(m_access){0}; /* The next sample to take. */
 			size_t m_ready EMEN_GUARDED_BY(m_access){0}; /* The samples that wait. */
 			size_t m_frameCount EMEN_GUARDED_BY(m_access);
+			/* The frames below are counted from the start of the FIRST round: a stream opened at a frame starts there. */
+			size_t m_renderedFrames EMEN_GUARDED_BY(m_access);
+			size_t m_roundStart EMEN_GUARDED_BY(m_access){0}; /* Of the round being rendered. */
+			size_t m_previousRoundStart EMEN_GUARDED_BY(m_access){0}; /* Of the one before it, maybe still heard. */
 			bool m_looping EMEN_GUARDED_BY(m_access);
 			bool m_finished EMEN_GUARDED_BY(m_access){false};
 			/* NOTE: LAST on purpose: the thread uses every member above, it is stopped and joined first. */

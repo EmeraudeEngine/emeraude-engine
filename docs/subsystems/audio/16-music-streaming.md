@@ -173,7 +173,13 @@ the background into memory; an automatic gain).
   start, the mixer takes none back. It did, and a seek on a paused song ran away from its target (4 s asked, 10.4 s read).
 - **Seek**: a new stream from the target. **Loop**: the renderer starts the song again when its end is RENDERED, so
   `setPlayMode()` applies to the playing track unless its last second is already rendered.
-- **The length** is within half a second until the end has been rendered once, then exact.
+- **The length** is within half a second until the stream has rendered the end, about a second before it is heard, then
+  exact; a seek opens a new stream, so the estimate is back. `currentDuration()` reads it from the stream: until
+  2026-12-31 it read the resource, and said 12.87 s of a song of 13.14 s even after its loop (found on macOS).
+- ⚠️ **Two rounds of a loop may differ in length**: after a seek the reverb has another past, and the tail dies earlier or
+  later (`Kyrandia2/Ferry`: 13.30 s for the round of a `seek(8)`, 13.14 s for the next ones). `MIDIStream::songPosition()`
+  keeps the start of each round; a modulo by the length made the position jump by 0.17 s (found on Windows, 2026-12-31).
+- A loop starts again when the tail of the song has died away, as it did when the song was rendered whole.
 - What it opens: a song can change while it plays (tempo, channels). Nothing does it yet.
 - Unreal Engine 5 renders its generated music live too (MetaSounds, Harmonix); Unity has no MIDI player of its own.
 
@@ -183,7 +189,9 @@ play, loop, `seek(8)`, pause, `seek(4)` while paused, resume, a playlist, cross-
 after the resume; 0.95 to 1.00 after a seek (the reverb has another past). 0 underrun line, 0 `VUID-`. ThreadSanitizer, the
 mixer's stress: 20 905 calls, 132 positions read on a streaming track, 0 report; the second half of its run now lets the
 tracks play (13 positions before that).
-NOT measured: a slow machine (Raspberry Pi), nor macOS and Windows.
+macOS and Windows, the same day: the same scenario, 0 underrun line, 0 `VUID-`; a seek while playing leaves a silence of 60
+to 150 ms (runs `2026-12-31-apple-m6-midi-rendered-while-it-plays-validation` and `2026-12-31-rtx-3500-ada-midi-…`).
+NOT measured: a slow machine (Raspberry Pi).
 
 ### Limits
 

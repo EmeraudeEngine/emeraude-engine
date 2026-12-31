@@ -428,7 +428,14 @@ namespace EmEn::Audio
 			return 0;
 		}
 
-		const auto frameCount = stream.midi != nullptr ? stream.midi->frameCount() : stream.music->localData().sampleCount();
+		const auto playedFrames = stream.consumedFrames + this->trackSource(which).sampleOffset();
+
+		if ( stream.midi != nullptr )
+		{
+			return stream.midi->songPosition(playedFrames);
+		}
+
+		const auto frameCount = stream.music->localData().sampleCount();
 
 		if ( frameCount == 0 )
 		{
@@ -436,7 +443,7 @@ namespace EmEn::Audio
 		}
 
 		/* NOTE: A looping stream runs past the end of the music: the position is within the track. */
-		return (stream.firstFrame + stream.consumedFrames + this->trackSource(which).sampleOffset()) % frameCount;
+		return (stream.firstFrame + playedFrames) % frameCount;
 	}
 
 	bool
@@ -1212,6 +1219,19 @@ namespace EmEn::Audio
 			 * music outside the store. */
 			if ( m_playingMusic != nullptr )
 			{
+				/* NOTE: The stream of a MIDI song knows its exact length once the end was rendered, the resource only
+				 * has the estimate. */
+				if ( m_playingTrack != PlayingTrack::None )
+				{
+					const auto & stream = this->trackStream(m_playingTrack);
+					const auto hertz = static_cast< float >(m_playingMusic->frequency().hz());
+
+					if ( stream.midi != nullptr && hertz > 0.0F )
+					{
+						return static_cast< float >(stream.midi->frameCount()) / hertz;
+					}
+				}
+
 				track = m_playingMusic;
 			}
 			else if ( m_musicIndex < m_playlist.size() )

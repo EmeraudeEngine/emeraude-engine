@@ -58,6 +58,7 @@ namespace EmEn::Audio
 		m_startFrame{startFrame},
 		m_ring(std::max< size_t >(m_song->frequency.hz(), BlockFrames * 2) * ChannelCount),
 		m_frameCount{m_song->frameCount},
+		m_renderedFrames{startFrame},
 		m_looping{looping}
 	{
 		if ( !m_thread.start([this] (const std::stop_token & stopToken) { this->run(stopToken); }) )
@@ -112,6 +113,28 @@ namespace EmEn::Audio
 		const MutexLock lock{m_access};
 
 		return m_frameCount;
+	}
+
+	size_t
+	MIDIStream::songPosition (size_t playedFrames) const noexcept
+	{
+		const MutexLock lock{m_access};
+
+		if ( m_frameCount == 0 )
+		{
+			return 0;
+		}
+
+		const auto frame = m_startFrame + playedFrames;
+
+		/* NOTE: What is heard is less than two seconds behind what is rendered: this round or the one before. A song
+		 * shorter than that may be further behind; the modulo keeps its position within the song. */
+		if ( frame >= m_roundStart )
+		{
+			return (frame - m_roundStart) % m_frameCount;
+		}
+
+		return (frame >= m_previousRoundStart ? frame - m_previousRoundStart : frame) % m_frameCount;
 	}
 
 	void
@@ -176,11 +199,18 @@ namespace EmEn::Audio
 				std::ranges::copy(rendered.subspan(beforeWrap), ring.begin());
 
 				m_ready += rendered.size();
+				m_renderedFrames += frames;
 
 				if ( renderer.isFinished() )
 				{
 					m_frameCount = renderer.position();
 					startAgain = m_looping;
+
+					if ( startAgain )
+					{
+						m_previousRoundStart = m_roundStart;
+						m_roundStart = m_renderedFrames;
+					}
 				}
 			}
 

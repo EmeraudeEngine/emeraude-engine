@@ -449,6 +449,8 @@ namespace EmEn::Audio
 			 * @brief Returns the duration of the current track in seconds.
 			 * @note The track the source holds (Status::playingTrack), in the playlist or not. 0 when no source holds
 			 * one: a playlist entry is a name, its duration is not known before it is loaded.
+			 * @note A MIDI song: an estimate until its end was rendered, about a second before it is heard, then exact.
+			 * A seek starts from the estimate again.
 			 * @return float
 			 */
 			[[nodiscard]]
