@@ -32,6 +32,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -39,6 +40,7 @@
 
 /* Local inclusions. */
 #include "Animation/LimbReach.hpp"
+#include "Animation/RagdollRig.hpp"
 #include "BlobTrait.hpp"
 #include "FastJSON.hpp"
 #include "IO/IO.hpp"
@@ -49,10 +51,12 @@
 namespace EmEn::Animations
 {
 	using Base::Animation::ArmDescription;
+	using Base::Animation::BodyPartDescription;
 	using Base::Animation::BodySide;
 	using Base::Animation::GazeDescription;
 	using Base::Animation::LegDescription;
 
+	using RagdollRig = Base::Animation::RagdollRig< float >;
 	using RigGaze = Base::Animation::RigGaze< float >;
 
 	namespace
@@ -73,6 +77,13 @@ namespace EmEn::Animations
 		constexpr auto JKJoint{"Joint"};
 		constexpr auto JKTurn{"Turn"};
 		constexpr auto JKTilt{"Tilt"};
+		constexpr auto JKBody{"Body"};
+		constexpr auto JKMass{"Mass"};
+		constexpr auto JKSwing{"Swing"};
+		constexpr auto JKTwist{"Twist"};
+		constexpr auto JKThickness{"Thickness"};
+		constexpr auto JKLength{"Length"};
+		constexpr auto JKHeld{"Held"};
 		constexpr auto SideLeft{"Left"};
 		constexpr auto SideRight{"Right"};
 
@@ -145,7 +156,7 @@ namespace EmEn::Animations
 
 		for ( const auto & key : data.getMemberNames() )
 		{
-			if ( key != JKPelvis && key != JKLegs && key != JKGaze && key != JKArms )
+			if ( key != JKPelvis && key != JKLegs && key != JKGaze && key != JKArms && key != JKBody )
 			{
 				TraceError{ClassId} << "The key '" << key << "' of the skeleton description '" << this->name() << "' is unknown !";
 
@@ -210,9 +221,130 @@ namespace EmEn::Animations
 			}
 		}
 
+		if ( data.isMember(JKBody) && !this->parseBody(data[JKBody], description.parts) )
+		{
+			return false;
+		}
+
 		m_description = std::move(description);
 
 		return true;
+	}
+
+	bool
+	SkeletonDescriptionResource::parseBody (const Json::Value & data, std::vector< BodyPartDescription > & parts) const noexcept
+	{
+		if ( !data.isArray() || data.empty() || data.size() > RagdollRig::MaxParts )
+		{
+			TraceError{ClassId} << "The key '" << JKBody << "' of the skeleton description '" << this->name() << "' needs 1 to " << RagdollRig::MaxParts << " parts !";
+
+			return false;
+		}
+
+		parts.reserve(data.size());
+
+		/* NOTE: A loop: the iterators of a JSON node are no std::ranges ones. */
+		for ( const auto & node : data )
+		{
+			if ( !this->parsePart(node, parts.emplace_back()) )
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	bool
+	SkeletonDescriptionResource::parsePart (const Json::Value & data, BodyPartDescription & part) const noexcept
+	{
+		static constexpr auto Kind{"a part of the body"};
+
+		if ( !data.isObject() )
+		{
+			TraceError{ClassId} << "The node of " << Kind << " of the skeleton description '" << this->name() << "' is not an object !";
+
+			return false;
+		}
+
+		auto joint = this->parseJoint(data, JKJoint, Kind);
+
+		if ( !joint.has_value() )
+		{
+			return false;
+		}
+
+		part.joint = *std::move(joint);
+
+		/* NOTE: The range of the numbers is checked with the skeleton (RagdollResource), which names the joint as well. */
+		const std::array< std::pair< const char *, float * >, 5 > numbers{{
+			{JKMass, &part.mass}, {JKSwing, &part.swing}, {JKTwist, &part.twist}, {JKThickness, &part.thickness}, {JKLength, &part.length}
+		}};
+
+		for ( const auto & key : data.getMemberNames() )
+		{
+			const auto * const number = std::ranges::find_if(numbers, [&key] (const auto & candidate) {
+				return key == candidate.first;
+			});
+
+			auto isRead = key == JKJoint;
+
+			if ( number != numbers.end() )
+			{
+				const auto value = Base::FastJSON::getValue< float >(data, number->first);
+
+				isRead = value.has_value();
+				*number->second = value.value_or(0.0F);
+			}
+			else if ( key == JKMiddle )
+			{
+				part.middle = parseDirection(data[JKMiddle]);
+				isRead = part.middle.has_value();
+			}
+			else if ( key == JKHeld )
+			{
+				const auto value = Base::FastJSON::getValue< bool >(data, JKHeld);
+
+				isRead = value.has_value();
+				part.isHeld = value.value_or(false);
+			}
+
+			if ( !isRead )
+			{
+				TraceError{ClassId} << "The key '" << key << "' of " << Kind << " ('" << part.joint << "') of the skeleton description '" << this->name() << "' is unknown, or its value is not of its kind !";
+
+				return false;
+			}
+		}
+
+		if ( !data.isMember(JKMass) )
+		{
+			TraceError{ClassId} << "The key '" << JKMass << "' of " << Kind << " ('" << part.joint << "') of the skeleton description '" << this->name() << "' is missing !";
+
+			return false;
+		}
+
+		return true;
+	}
+
+	std::optional< Base::Math::Vector< 3, float > >
+	SkeletonDescriptionResource::parseDirection (const Json::Value & data) noexcept
+	{
+		if ( !data.isArray() || data.size() != 3 )
+		{
+			return std::nullopt;
+		}
+
+		const auto x = Base::FastJSON::asValue< float >(data[0]);
+		const auto y = Base::FastJSON::asValue< float >(data[1]);
+		const auto z = Base::FastJSON::asValue< float >(data[2]);
+
+		if ( !x.has_value() || !y.has_value() || !z.has_value() )
+		{
+			return std::nullopt;
+		}
+
+		return Base::Math::Vector< 3, float >{*x, *y, *z};
 	}
 
 	bool
@@ -409,21 +541,17 @@ namespace EmEn::Animations
 
 		if ( data.isMember(JKThumbSide) )
 		{
-			const auto & side = data[JKThumbSide];
-			const auto isVector = side.isArray() && side.size() == 3;
-			const auto x = isVector ? Base::FastJSON::asValue< float >(side[0]) : std::nullopt;
-			const auto y = isVector ? Base::FastJSON::asValue< float >(side[1]) : std::nullopt;
-			const auto z = isVector ? Base::FastJSON::asValue< float >(side[2]) : std::nullopt;
+			const auto side = parseDirection(data[JKThumbSide]);
 
 			/* NOTE: Whether it is a direction is checked with the skeleton (rigFor()), which names the joint as well. */
-			if ( !x.has_value() || !y.has_value() || !z.has_value() )
+			if ( !side.has_value() )
 			{
 				TraceError{ClassId} << "The key '" << JKThumbSide << "' of " << Kind << " ('" << arm.joints.upper << "') of the skeleton description '" << this->name() << "' needs a direction, three numbers !";
 
 				return false;
 			}
 
-			arm.thumbSide = {*x, *y, *z};
+			arm.thumbSide = *side;
 		}
 
 		if ( data.isMember(JKWrist) )

@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <memory>
 #include <ranges>
@@ -44,6 +45,7 @@
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/TransformUtils.hpp"
 #include "ObservableTrait.hpp"
+#include "Physics/Blast.hpp"
 #include "Physics/BodyInertia.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Physics/CollisionModelInterface.hpp"
@@ -57,6 +59,7 @@
 #include "Scenes/Constraint/Follow.hpp"
 #include "Scenes/Constraint/Set.hpp"
 #include "Scenes/Constraint/Target.hpp"
+#include "Scenes/Ragdoll.hpp"
 #include "Scenes/Scene.hpp"
 #include "Tracer.hpp"
 #include "Variant.hpp"
@@ -1207,14 +1210,12 @@ namespace EmEn::Scenes
 			there = {.anchor = back.rotatedVector(point - otherPlace.position()), .frame = back * frame};
 		}
 
-		if ( m_physicsJoints == nullptr )
+		if ( const auto & rest = joint->attachment().rest; rest.has_value() )
 		{
-			m_physicsJoints = std::make_shared< PhysicsJointSet >();
-
-			this->parentScene().requestPhysicsJoints(this->weak_from_this());
+			there.frame = rest->normalized() * own.frame;
 		}
 
-		const auto isPut = m_physicsJoints->put({.joint = std::move(joint), .other = other, .own = own, .there = there, .isToWorld = other == nullptr});
+		const auto isPut = this->ownPhysicsJoints().put({.joint = std::move(joint), .other = other, .own = own, .there = there, .isToWorld = other == nullptr});
 
 		if ( isPut )
 		{
@@ -1227,6 +1228,80 @@ namespace EmEn::Scenes
 		}
 
 		return isPut;
+	}
+
+	PhysicsJointSet &
+	Node::ownPhysicsJoints () noexcept
+	{
+		if ( m_physicsJoints == nullptr )
+		{
+			m_physicsJoints = std::make_shared< PhysicsJointSet >();
+
+			this->parentScene().requestPhysicsJoints(this->weak_from_this());
+		}
+
+		return *m_physicsJoints;
+	}
+
+	bool
+	Node::setPassingThrough (const std::shared_ptr< AbstractEntity > & other, bool isPassed) noexcept
+	{
+		if ( other == nullptr || other.get() == this || this->isRoot() || other->isRemovedFromScene() || &other->parentScene() != &this->parentScene() )
+		{
+			TraceError{ClassId} << "The node '" << this->name() << "' cannot go through " << (other != nullptr ? '\'' + other->name() + '\'' : std::string{"nothing"}) << " : the two are different objects of one scene, and none is its root !";
+
+			return false;
+		}
+
+		this->ownPhysicsJoints().setPassed(other, isPassed);
+
+		return true;
+	}
+
+	bool
+	Node::letFall (const RagdollFall & fall) noexcept
+	{
+		std::string fault;
+		std::shared_ptr< const Ragdoll::Rig > rig;
+
+		if ( this->isRoot() )
+		{
+			fault = "it is the root of the scene";
+		}
+		else if ( m_ragdoll != nullptr )
+		{
+			fault = "it already fell";
+		}
+		else if ( const auto mass = fall.mass > 0.0F ? fall.mass : this->getBodyPhysicalProperties().mass(); !std::isfinite(fall.mass) || fall.mass < 0.0F || !(mass > 0.0F) )
+		{
+			fault = "it has no weight";
+		}
+		else if ( fall.blast.has_value() && !fall.blast->fault().empty() )
+		{
+			fault = "of the blast: " + std::string{fall.blast->fault()};
+		}
+		else
+		{
+			rig = Ragdoll::findRig(*this);
+
+			if ( rig == nullptr )
+			{
+				fault = "no body is described for its meshes, or they are not loaded";
+			}
+		}
+
+		if ( rig == nullptr )
+		{
+			TraceError{ClassId} << "The character of the node '" << this->name() << "' cannot be left to fall : " << fault << " !";
+
+			return false;
+		}
+
+		m_ragdoll = std::make_unique< Ragdoll >(std::move(rig), fall);
+
+		this->parentScene().requestRagdoll(this->weak_from_this());
+
+		return true;
 	}
 
 	bool

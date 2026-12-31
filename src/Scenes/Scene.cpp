@@ -74,6 +74,7 @@
 #include "Scenes/PhysicsDigest.hpp"
 #include "Scenes/PhysicsJointStep.hpp"
 #include "Scenes/PhysicsRecorder.hpp"
+#include "Scenes/RagdollKeeper.hpp"
 #include "Scenes/SceneInstanceTransforms.hpp"
 #include "Scenes/SceneMetaData.hpp"
 #include "Scenes/SeaLevelInterface.hpp"
@@ -156,6 +157,8 @@ namespace EmEn::Scenes
 		/* ⚠️ The SAME key and clamp as Saphir::LightGenerator: the receiving shader samples cascade c + 1 over this
 		 * band at the end of cascade c, so the caster list of c + 1 must cover the band too. */
 		m_cascadeBlendRatio = std::clamp(settings.getOrSetDefault< float >(GraphicsShadowMappingCascadeBlendRatioKey, DefaultGraphicsShadowMappingCascadeBlendRatio), 0.0F, 0.5F);
+
+		m_ragdolls.setMaxCount(settings.getOrSetDefault< uint32_t >(PhysicsMaxRagdollsKey, DefaultPhysicsMaxRagdolls));
 
 		this->buildPhysicsOctree(octreeOptions);
 	}
@@ -668,6 +671,14 @@ namespace EmEn::Scenes
 	void
 	Scene::evaluatePoses () noexcept
 	{
+		{
+			const Base::MutexLock lock{m_requestedRagdollsAccess};
+
+			m_ragdolls.take(m_requestedRagdolls);
+		}
+
+		m_ragdolls.follow();
+
 		for ( const auto & posedEntity : m_posedEntities )
 		{
 			if ( const auto entity = posedEntity.lock(); entity != nullptr )
@@ -675,6 +686,8 @@ namespace EmEn::Scenes
 				entity->evaluatePoses();
 			}
 		}
+
+		m_ragdolls.start();
 
 		{
 			const Base::MutexLock lock{m_requestedConstrainedNodesAccess};

@@ -48,6 +48,7 @@
 #include "Animation/LimbReach.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "Hash/FNV1a.hpp"
+#include "Math/Vector.hpp"
 #include "Resources/Types.hpp"
 
 namespace EmEn::Resources
@@ -82,6 +83,13 @@ namespace EmEn::Animations
 	 *   "Arms": [
 	 *     { "Side": "Left", "Upper": "LeftArm", "Middle": "LeftForeArm", "End": "LeftHand", "Fingers": "LeftHandMiddle2", "ThumbSide": [0, 0, 1], "Fold": [0, 145], "Wrist": 75 },
 	 *     { "Side": "Right", "Upper": "RightArm", "Middle": "RightForeArm", "End": "RightHand", "Fingers": "RightHandMiddle2", "ThumbSide": [0, 0, 1], "Fold": [0, 145], "Wrist": 75 }
+	 *   ],
+	 *   "Body": [
+	 *     { "Joint": "Hips", "Mass": 11.2 },
+	 *     { "Joint": "Chest", "Mass": 32.3, "Swing": 25, "Twist": 20 },
+	 *     { "Joint": "LeftArm", "Mass": 2.7, "Swing": 80, "Twist": 60, "Middle": [1, -0.6, 0.4] },
+	 *     { "Joint": "LeftForeArm", "Mass": 1.6, "Thickness": 0.9, "Length": 1 },
+	 *     { "Joint": "Sword", "Mass": 1.5, "Swing": 5, "Twist": 5, "Held": true }
 	 *   ]
 	 * }
 	 * @endcode
@@ -95,8 +103,13 @@ namespace EmEn::Animations
 	 * `Fingers`. `ThumbSide` is where the thumb side of the hand is in the bind pose, in the character, the way a handle goes through it; ahead
 	 * when absent, as for arms that are spread, the palms down. `Fold` is that of the elbow, `Wrist` the
 	 * most the wrist bends, in degrees, 180 when absent.
+	 * `Body`, optional, are the parts the physics moves once the character is left to fall (Scenes::Node::letFall()), the pelvis among them. `Mass` is
+	 * the weight of a part beside the others, in any unit. `Swing` is how far it leans to any side from the middle of its range, `Twist` how far it turns about its
+	 * own length to each side, in degrees; a knee or an elbow has none, it folds as its limb says. `Middle` is where the part points in the middle
+	 * of its range, in the character in its bind pose: where it points there when absent. Its size is measured on the meshes: `Thickness` and `Length` multiply it, when
+	 * the clothes make it wrong. `Held` is for what a character may be without, a sword: no part of it when its meshes have none.
 	 * An unknown key, a missing name, a side or a fold that is none refuses the whole document (traced). A joint the skeleton does not
-	 * have is refused by rigFor(): the file does not know the skeleton.
+	 * have is refused by rigFor() and RagdollResource: the file does not know the skeleton.
 	 * @note The same service as an IK Rig of Unreal Engine 5 and as an Avatar of Unity.
 	 * @note Immutable once loaded: read by any thread after the resource is loaded (its status publishes it).
 	 */
@@ -174,7 +187,7 @@ namespace EmEn::Animations
 			size_t
 			memoryOccupied () const noexcept override
 			{
-				return sizeof(*this) + (m_description.legs.capacity() * sizeof(Base::Animation::LegDescription)) + (m_description.gaze.capacity() * sizeof(Base::Animation::GazeDescription)) + (m_description.arms.capacity() * sizeof(Base::Animation::ArmDescription));
+				return sizeof(*this) + (m_description.legs.capacity() * sizeof(Base::Animation::LegDescription)) + (m_description.gaze.capacity() * sizeof(Base::Animation::GazeDescription)) + (m_description.arms.capacity() * sizeof(Base::Animation::ArmDescription)) + (m_description.parts.capacity() * sizeof(Base::Animation::BodyPartDescription));
 			}
 
 			/**
@@ -265,6 +278,32 @@ namespace EmEn::Animations
 			 */
 			[[nodiscard]]
 			bool parseGaze (const Json::Value & data, std::vector< Base::Animation::GazeDescription > & gaze) const noexcept;
+
+			/**
+			 * @brief Parses the parts of the body the physics moves.
+			 * @param data A reference to the node of the key.
+			 * @param parts Receives the parts.
+			 * @return bool False (traced) when the node describes none.
+			 */
+			[[nodiscard]]
+			bool parseBody (const Json::Value & data, std::vector< Base::Animation::BodyPartDescription > & parts) const noexcept;
+
+			/**
+			 * @brief Parses a part of the body.
+			 * @param data A reference to the node of the part.
+			 * @param part Receives the part.
+			 * @return bool False (traced) when the node describes none.
+			 */
+			[[nodiscard]]
+			bool parsePart (const Json::Value & data, Base::Animation::BodyPartDescription & part) const noexcept;
+
+			/**
+			 * @brief Parses a direction.
+			 * @param data A reference to the node of the direction.
+			 * @return std::optional< Base::Math::Vector< 3, float > > Nothing when the node is not three numbers.
+			 */
+			[[nodiscard]]
+			static std::optional< Base::Math::Vector< 3, float > > parseDirection (const Json::Value & data) noexcept;
 
 			Base::Animation::SkeletonDescription m_description;
 	};

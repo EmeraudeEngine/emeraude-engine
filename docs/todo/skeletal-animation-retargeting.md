@@ -61,7 +61,7 @@ reference skeleton, the joint mapping, the traps, and the verification protocol.
 ## ⚠️ Traps
 
 - **`LeftLeg` denotes a different bone in each skeleton** — the thigh in SOMA, the shin in Mixamo.
-  A by-name mapping (which `FBXLoader::loadAnimationClipsOnly()` already does for split-animation
+  The skeleton's own file names its limbs, its back and its head since 2026-12-30 (animations doc 11 § The file): the table starts from it. A by-name mapping (which `FBXLoader::loadAnimationClipsOnly()` already does for split-animation
   FBX) breaks the legs with no warning. Resolve through an explicit table.
 - **The bind-pose delta vanishes only when both rest poses are the same pose with identity rest
   rotations.** True for SOMA↔Mixamo (both T-poses), false in general. Implementing the trivial case

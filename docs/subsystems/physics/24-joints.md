@@ -31,7 +31,11 @@ door->physicsJoint("Hinge")->as< Joint::Hinge >()->setMotor({.speed = 2.0F, .for
 - **It is made where the two are**: there its angle, or its length, is 0. The point and the axis are given along the axes of the node, in metres; its scale is not read.
 - **The other side** is a node, a static entity, or nothing: the world. At least one of the two is a body the physics moves. The other may be moved by something else, an animation, a
   character: the joint follows it with its velocity, and wakes up what hangs from it.
+- **Where its angles are 0**: `Attachment::rest` (2026-12-31), the orientation of the node seen from what it is joined to. The node is not turned: a shoulder is joined with the arm raised, its
+  cone counted from the arm that hangs. Without it, the orientation it has when it is joined.
 - **Two joined bodies do not collide with each other** (owner, 2026-12-30), as in Unity; `Attachment::isColliding` puts it back. It holds for the contacts, the continuous collision and the wheels.
+- **Two bodies no joint holds** go through each other when `Node::setPassingThrough(other, true)` says so (2026-12-31): two thighs of one body. Kept with the joints of the node, forgotten when
+  one of the two is gone. Unity: `Physics.IgnoreCollision()`.
 - **Every setting can change while it holds**: the bodies wake up. `settings()`, `value()`, `force()`, `torque()` read it.
 - **It gives way** above `Attachment::breaking`, a force or a torque: it is gone at the end of the step, then the node notifies `PhysicsJointBroken` with its name. What counts is what holds
   the bodies together, limits included; a spring, a motor and friction do not.

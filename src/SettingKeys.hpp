@@ -1597,6 +1597,9 @@ namespace EmEn
 		/* Enable the spatial acceleration structure for physics. */
 		constexpr auto EnablePhysicsAccelerationKey{"Core/Physics/EnableAcceleration"};
 		constexpr auto DefaultEnablePhysicsAcceleration{false};
+		/* How many characters left to fall keep their bodies: the ones that have been lying the longest keep their pose alone. */
+		constexpr auto PhysicsMaxRagdollsKey{"Core/Physics/MaxRagdolls"};
+		constexpr auto DefaultPhysicsMaxRagdolls{16U};
 
 		/* User */
 		/* Local user account id. */

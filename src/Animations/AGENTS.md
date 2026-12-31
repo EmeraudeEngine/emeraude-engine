@@ -26,3 +26,4 @@ Context for developing the Emeraude Engine animations system.
 | The feet on the ground, and the file that describes a skeleton (`SkeletonDescriptionResource`, store `Skeletons`, `setFootPlacement()`) (2026-12-30) | [`docs/subsystems/animations/11-feet-on-the-ground.md`](../../docs/subsystems/animations/11-feet-on-the-ground.md) | 4 KB |
 | A character looks at something: the key `Gaze`, `lookAt()`, `lookAhead()` (2026-12-30) | [`docs/subsystems/animations/12-gaze.md`](../../docs/subsystems/animations/12-gaze.md) | 3 KB |
 | The hands on a weapon, a lever: the key `Arms`, `hold()`, `letGo()` (2026-12-30) | [`docs/subsystems/animations/13-hands.md`](../../docs/subsystems/animations/13-hands.md) | 4 KB |
+| The bodies of a character that is left to fall: the key `Body`, `RagdollResource`, `partPlaces()` / `setPartPlaces()` (2026-12-31) | [`docs/subsystems/animations/14-ragdoll-bodies.md`](../../docs/subsystems/animations/14-ragdoll-bodies.md) | 3 KB |

@@ -27,12 +27,15 @@
 #include "PhysicsJointSet.hpp"
 
 /* STL inclusions. */
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <utility>
+#include <vector>
 
 /* Local inclusions. */
+#include "AbstractEntity.hpp"
 #include "Physics/Joint/Abstract.hpp"
 
 namespace EmEn::Scenes
@@ -88,5 +91,29 @@ namespace EmEn::Scenes
 		m_list.erase(taken);
 
 		return held;
+	}
+
+	void
+	PhysicsJointSet::setPassed (const std::shared_ptr< AbstractEntity > & entity, bool isPassed) noexcept
+	{
+		const auto number = entity->creationNumber();
+		const auto known = std::ranges::find(m_passed, number, &Passed::creationNumber);
+
+		if ( isPassed && known == m_passed.end() )
+		{
+			m_passed.push_back({.entity = entity, .creationNumber = number});
+		}
+		else if ( !isPassed && known != m_passed.end() )
+		{
+			m_passed.erase(known);
+		}
+	}
+
+	void
+	PhysicsJointSet::forgetGone () noexcept
+	{
+		std::erase_if(m_passed, [] (const Passed & passed) {
+			return passed.entity.expired();
+		});
 	}
 }

@@ -106,7 +106,7 @@ namespace EmEn::Scenes
 			void spreadWaking (std::vector< Body > & bodies, Entities entities) noexcept;
 
 			/**
-			 * @brief Returns whether two entities do not collide with each other because they are joined.
+			 * @brief Returns whether two entities do not collide with each other: they are joined, or one was told to go through the other.
 			 * @param firstNumber The creation number of an entity.
 			 * @param secondNumber The one of the other.
 			 * @return bool

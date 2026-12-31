@@ -407,6 +407,19 @@ namespace EmEn::Graphics::Renderable
 			virtual const Geometry::Interface * geometry (uint32_t LODIndex) const noexcept = 0;
 
 			/**
+			 * @brief Returns the geometry, shared, for who reads its vertices at load (Resources::ResourceTrait::acquireLocalData()).
+			 * @param LODIndex The level of detail, 0 the finest. Beyond the last one: the last one.
+			 * @return std::shared_ptr< Geometry::Interface > Null while it is not loaded, and for a renderable whose type does not give it: any but a mesh.
+			 */
+			[[nodiscard]]
+			virtual
+			std::shared_ptr< Geometry::Interface >
+			sharedGeometry ([[maybe_unused]] uint32_t LODIndex) const noexcept
+			{
+				return nullptr;
+			}
+
+			/**
 			 * @brief Returns how many levels of detail the renderable holds (geometry() clamps past the last one).
 			 * @note May exceed Renderable::MaxLODLevels. The view goes through every level, but the ones an instance keeps for
 			 * its shadow (RenderableInstance::Abstract::setShadowOnlyLevelOfDetailCount()).

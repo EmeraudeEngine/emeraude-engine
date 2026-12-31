@@ -255,6 +255,13 @@ namespace EmEn::Scenes
 			{
 				this->add(held, node, bodies, entities);
 			}
+
+			jointed.joints->forgetGone();
+
+			for ( const auto & passed : jointed.joints->passed() )
+			{
+				m_apart.emplace_back(std::minmax(jointed.creationNumber, passed.creationNumber));
+			}
 		}
 
 		std::ranges::sort(m_apart);

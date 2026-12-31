@@ -50,6 +50,7 @@
 #include "Animations/KeyFrame.hpp"
 #include "Animations/LampFlicker.hpp"
 #include "Animations/PlaybackWrap.hpp"
+#include "Animations/RagdollResource.hpp"
 #include "Animations/RandomValue.hpp"
 #include "Animations/Sequence.hpp"
 #include "Animations/SkeletalAnimator.hpp"
@@ -419,6 +420,7 @@
 #include "Overlay/Manager.hpp"
 #include "Overlay/Surface.hpp"
 #include "Overlay/UIScreen.hpp"
+#include "Physics/Blast.hpp"
 #include "Physics/BodyInertia.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Physics/BoxCollisionModel.hpp"
@@ -629,6 +631,8 @@
 #include "Scenes/PhysicsJointSet.hpp"
 #include "Scenes/PhysicsJointStep.hpp"
 #include "Scenes/PhysicsRecorder.hpp"
+#include "Scenes/Ragdoll.hpp"
+#include "Scenes/RagdollKeeper.hpp"
 #include "Scenes/RayTableLayout.hpp"
 #include "Scenes/RenderBatch.hpp"
 #include "Scenes/Replay.hpp"
@@ -785,6 +789,7 @@ template class EmEn::Resources::Container< EmEn::Graphics::EmissionRampResource 
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::PulledVertexResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::RawIndexedVertexResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Geometry::RawVertexResource >;
+template class EmEn::Resources::Container< EmEn::Animations::RagdollResource >;
 template class EmEn::Resources::Container< EmEn::Animations::SkeletonDescriptionResource >;
 template class EmEn::Resources::Container< EmEn::Animations::SkeletonResource >;
 template class EmEn::Resources::Container< EmEn::Graphics::Renderable::SkyBoxResource >;

@@ -23,6 +23,7 @@
   driving skin joints AND plain nodes comes out of the loader SPLIT into two clips sharing a name
 - `Node.cpp/.hpp` - Hierarchical dynamic entity (tree)
 - `NodeCrawler.hpp` - Header-only tree iterator. ⚠️ **Never yields the base node** — see "Node Tree Iteration — NodeCrawler Contract"
+- `Ragdoll.cpp/.hpp`, `RagdollKeeper.cpp/.hpp` - A character left to the physics, and those of a scene ([`33-ragdolls.md`](33-ragdolls.md))
 - `StaticEntity.cpp/.hpp` - Optimized static entity (flat map)
 - `AbstractEntity.cpp/.hpp` - Common base for Component management
 - `LocatableInterface.cpp/.hpp` - Interface for coordinates/movement

@@ -38,6 +38,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Math/Quaternion.hpp" // IWYU pragma: keep (the rest of an attachment)
 #include "Math/Vector.hpp"
 #include "Tracer.hpp"
 
@@ -84,6 +85,12 @@ namespace EmEn::Physics::Joint
 		if ( !isFinite(m_attachment.anchor) || !isFinite(m_attachment.axis) || !(m_attachment.axis.lengthSquared() > 0.0F) )
 		{
 			return "its point and its axis are finite, the axis not null";
+		}
+
+		/* NOTE: Written so that a number that is not one is refused too. */
+		if ( m_attachment.rest.has_value() && !(std::abs(m_attachment.rest->squaredLength() - 1.0F) < 1.0e-3F) )
+		{
+			return "the rest of the node, seen from what it is joined to, is an orientation";
 		}
 
 		if ( !isValid(m_attachment.breaking) )

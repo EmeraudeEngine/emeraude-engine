@@ -200,6 +200,10 @@ namespace EmEn::Graphics::Renderable
 			[[nodiscard]]
 			const Geometry::Interface * geometry (uint32_t LODIndex) const noexcept override;
 
+			/** @copydoc EmEn::Graphics::Renderable::Abstract::sharedGeometry(uint32_t) const */
+			[[nodiscard]]
+			std::shared_ptr< Geometry::Interface > sharedGeometry (uint32_t LODIndex) const noexcept override;
+
 			/** @copydoc EmEn::Graphics::Renderable::Abstract::levelOfDetailCount() const */
 			[[nodiscard]]
 			uint32_t levelOfDetailCount () const noexcept override;

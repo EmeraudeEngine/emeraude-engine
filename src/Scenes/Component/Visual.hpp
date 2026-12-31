@@ -125,6 +125,17 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
+			 * @brief Returns the skeletal animator, to read it.
+			 * @return const Animations::SkeletalAnimator * Null as long as there is none.
+			 */
+			[[nodiscard]]
+			const Animations::SkeletalAnimator *
+			skeletalAnimator () const noexcept
+			{
+				return m_skeletalAnimator.get();
+			}
+
+			/**
 			 * @brief Returns where a joint of the skeleton is, in the frame of the entity: as the mesh is drawn, its scale and the
 			 * local transformation of its instance included.
 			 * @note LOGIC thread. The pose of the previous logic cycle, until Scene::evaluatePoses() has run.
@@ -134,6 +145,14 @@ namespace EmEn::Scenes::Component
 			 */
 			[[nodiscard]]
 			std::optional< Base::Math::Matrix< 4, float > > jointPlace (size_t jointIndex) const noexcept;
+
+			/**
+			 * @brief Returns where the mesh is: from its own space to the world, its scale and the local transformation of its instance included.
+			 * @note LOGIC thread.
+			 * @return Base::Math::Matrix< 4, float >
+			 */
+			[[nodiscard]]
+			Base::Math::Matrix< 4, float > meshPlace () const noexcept;
 
 			/** @copydoc EmEn::Scenes::Component::Abstract::getComponentType() */
 			[[nodiscard]]
@@ -317,6 +336,13 @@ namespace EmEn::Scenes::Component
 			bool onNotification (const ObservableTrait * observable, int notificationCode, const Base::Any & data) noexcept override;
 
 			std::weak_ptr< Graphics::Renderable::Abstract > m_renderableInterface;
+			/**
+			 * @brief Takes the pose of the bodies of the character, once it was left to fall.
+			 * @return bool False when its clips still give its pose.
+			 */
+			[[nodiscard]]
+			bool followRagdoll () noexcept;
+
 			/**
 			 * @brief Advances the animation, its feet placed on the ground of the scene.
 			 * @pre The animator knows the joints of its skeleton.

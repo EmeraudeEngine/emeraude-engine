@@ -6,7 +6,6 @@ priority: unranked
 scope: src/Animations (SkeletalAnimator and a new stage after the clip)
 opened: 2026-12-27
 tags: [animation, humanoid, gameplay]
-blocked-by: [skeleton-description-file]
 ---
 
 # Inverse kinematics — feet on the ground, hands on the weapon, the head toward a target
@@ -16,7 +15,7 @@ blocked-by: [skeleton-description-file]
 - The three uses, one after the other, each accepted on the screen before the next: the FEET, then the gaze, then the hands on the weapon.
 - A foot takes the height and the slope of the ground, the pelvis is lowered, and a planted foot is HELD in place until it lifts; stretched
   too far it is let go smoothly. The level of Unreal Engine 5's Foot Placement; Unity's humanoid IK does not hold the foot.
-- The limbs and their limits come from a file per skeleton: item `skeleton-description-file`.
+- The limbs and their limits come from a file per skeleton: animations doc 11 § The file.
 - Every correction has a weight. When a foot is down is read from the clip, as the gaits do.
 
 ## Why
@@ -62,4 +61,4 @@ Every correction has a WEIGHT, so it can appear and vanish without a jump.
 ## References
 
 - `SkeletalAnimator::placeFeet()`: where a correction acts, between the clips and the skinning matrices.
-- The mixed pose IK corrects: `docs/subsystems/animations/08-skeletal-cross-fade.md`, `09-skeletal-overlays.md`, `10-gait-blend.md`. Items `ragdoll` (the same entry for an outside pose), `root-motion-mode`.
+- The mixed pose IK corrects: `docs/subsystems/animations/08-skeletal-cross-fade.md`, `09-skeletal-overlays.md`, `10-gait-blend.md`. A pose that comes from outside: `SkeletalAnimator::setPartPlaces()`, animations doc 14. Item `root-motion-mode`.

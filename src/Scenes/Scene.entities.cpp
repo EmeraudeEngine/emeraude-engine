@@ -289,6 +289,14 @@ namespace EmEn::Scenes
 	}
 
 	void
+	Scene::requestRagdoll (std::weak_ptr< Node > node) const noexcept
+	{
+		const Base::MutexLock lock{m_requestedRagdollsAccess};
+
+		m_requestedRagdolls.push_back(std::move(node));
+	}
+
+	void
 	Scene::collectRequestedStaticEntities () noexcept
 	{
 		std::vector< std::weak_ptr< const StaticEntity > > requests;

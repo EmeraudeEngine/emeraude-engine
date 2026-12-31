@@ -243,7 +243,7 @@ namespace EmEn::Scenes
 	 *	   of content changes (ObservableTrait). This enables automatic registration with Scene subsystems
 	 *	   (Graphics, Audio, Physics) when components are added/removed.
 	 *
-	 * @extends EmEn::Base::FlagArrayTrait< 8 > Provides 8 boolean flags, with 4 used by this base class.
+	 * @extends EmEn::Base::FlagArrayTrait< 8 > Provides 8 boolean flags, with 6 used by this base class.
 	 * @extends EmEn::Base::NameableTrait An entity has a unique name for identification and debugging.
 	 * @extends EmEn::Scenes::LocatableInterface An entity is insertable to octree spatial partitioning systems.
 	 * @extends EmEn::Base::ObserverTrait An entity observes its components for ComponentContentModified notifications.
@@ -1115,6 +1115,32 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Tells whether the characters (Component::CharacterController) and this entity go through each other [PHYSICS].
+			 *
+			 * It neither stops them, nor is it pushed by them, nor is it a ground for their feet. The rest of the scene still meets it.
+			 *
+			 * @note LOGIC thread, or the thread that builds the scene.
+			 * @note Unreal Engine 5: the collision profile `Ragdoll`, which ignores the pawns.
+			 * @param state True for a body on the ground no one should stumble on.
+			 */
+			void
+			setPassedByCharacters (bool state) noexcept
+			{
+				this->setFlag(IsPassedByCharacters, state);
+			}
+
+			/**
+			 * @brief Returns whether the characters and this entity go through each other [PHYSICS].
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isPassedByCharacters () const noexcept
+			{
+				return this->isFlagEnabled(IsPassedByCharacters);
+			}
+
+			/**
 			 * @brief Pauses physics simulation on this entity [PHYSICS].
 			 *
 			 * When paused, the entity will not receive automatic forces (gravity, drag).
@@ -1372,15 +1398,16 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Flag indices for FlagArrayTrait< 8 >.
 			 *
-			 * AbstractEntity uses 5 of the 8 available flags. Derived classes can use flags
-			 * starting from NextFlag (currently 5).
+			 * AbstractEntity uses 6 of the 8 available flags. Derived classes can use flags
+			 * starting from NextFlag (currently 6).
 			 */
 			static constexpr auto IsRenderable{0UL};				 ///< Entity has at least one renderable component.
 			static constexpr auto IsCollisionDisabled{1UL};		  ///< Collision detection disabled (derived from the mass until IsCollisionAuthored).
 			static constexpr auto IsSimulationPaused{2UL};		   ///< Physics simulation paused (no gravity/drag).
 			static constexpr auto IsCollisionAuthored{3UL};		  ///< setCollidable() decided the collision state: onComponentsUpdated() no longer derives it.
 			static constexpr auto IsCollisionModelWithdrawn{4UL};	///< setCollisionModel(nullptr) removed the model: no body until a model is set again.
-			static constexpr auto NextFlag{5UL};					 ///< First available flag for derived classes (Node, StaticEntity).
+			static constexpr auto IsPassedByCharacters{5UL};		 ///< The characters and this entity go through each other.
+			static constexpr auto NextFlag{6UL};					 ///< First available flag for derived classes (Node, StaticEntity).
 
 			/**
 			 * @brief Constructs an abstract entity.

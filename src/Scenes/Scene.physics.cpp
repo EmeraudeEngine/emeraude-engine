@@ -74,6 +74,7 @@
 #include "Math/Space3D/Triangle.hpp"
 #include "Math/Vector.hpp"
 #include "Mutex.hpp"
+#include "Physics/Blast.hpp"
 #include "Physics/BodyInertia.hpp"
 #include "Physics/BodyPhysicalProperties.hpp"
 #include "Physics/BoxColumns.hpp"
@@ -93,6 +94,7 @@
 #include "Scenes/GroundLevelInterface.hpp"
 #include "Scenes/OctreeSector.hpp"
 #include "Scenes/PhysicsJointStep.hpp"
+#include "Scenes/RagdollKeeper.hpp"
 #include "StaticVector.hpp"
 #include "Tracer.hpp"
 
@@ -768,7 +770,7 @@ namespace EmEn::Scenes
 					{
 						const auto & entity = m_entities[index];
 
-						if ( index == m_self || !entity->hasCollisionModel() || !entity->isCollidable() )
+						if ( index == m_self || !entity->hasCollisionModel() || !entity->isCollidable() || entity->isPassedByCharacters() )
 						{
 							continue;
 						}
@@ -897,7 +899,7 @@ namespace EmEn::Scenes
 					{
 						const auto & entity = m_entities[index];
 
-						if ( index == m_self || !entity->hasCollisionModel() || !entity->isCollidable() )
+						if ( index == m_self || !entity->hasCollisionModel() || !entity->isCollidable() || entity->isPassedByCharacters() )
 						{
 							continue;
 						}
@@ -1761,6 +1763,8 @@ namespace EmEn::Scenes
 			row.creationNumber = entity->creationNumber();
 			row.contact = entity->contactProperties();
 			row.isCollidable = entity->isCollidable();
+			row.isCharacter = entity->hasCharacterController();
+			row.isPassedByCharacters = entity->isPassedByCharacters();
 			row.hasGroundContacts = false;
 
 			if ( !entity->hasMovableAbility() || entity->getMovableTrait() == nullptr )
@@ -2175,7 +2179,7 @@ namespace EmEn::Scenes
 			const auto indexA = first.body;
 			const auto indexB = second.body;
 
-			if ( !canMeet(indexA, indexB) || first.model == nullptr || second.model == nullptr || m_physicsJoints.keepsApart(first.creationNumber, second.creationNumber) )
+			if ( !canMeet(indexA, indexB) || first.model == nullptr || second.model == nullptr || first.isPassedWith(second) || m_physicsJoints.keepsApart(first.creationNumber, second.creationNumber) )
 			{
 				return;
 			}
@@ -2612,7 +2616,7 @@ namespace EmEn::Scenes
 
 			/* The static solids, the kinematic and the sleeping bodies, and the other dynamic bodies at their end pose. */
 			const auto meet = [&] (uint32_t obstacleIndex, const CartesianFrame< float > & obstacleFrame, bool isDynamic) {
-				if ( obstacleIndex == index || m_physicsJoints.keepsApart(row.creationNumber, rows[obstacleIndex].creationNumber) )
+				if ( obstacleIndex == index || row.isPassedWith(rows[obstacleIndex]) || m_physicsJoints.keepsApart(row.creationNumber, rows[obstacleIndex].creationNumber) )
 				{
 					return;
 				}
@@ -3427,7 +3431,7 @@ namespace EmEn::Scenes
 		const Base::MutexLock lock{m_physicsOctreeAccess};
 
 		const auto isGround = [ignored] (const AbstractEntity & entity) noexcept {
-			return &entity != ignored && !entity.hasCharacterController();
+			return &entity != ignored && !entity.hasCharacterController() && !entity.isPassedByCharacters();
 		};
 
 		const auto candidates = m_physicsOctree != nullptr ? candidatesWithin(*m_physicsOctree, *region, isGround) : std::vector< RayCandidate >{};
@@ -3444,6 +3448,71 @@ namespace EmEn::Scenes
 				grounds[index] = Base::Animation::GroundPoint< float >{.position = hit->point, .normal = hit->normal};
 			}
 		}
+	}
+
+	size_t
+	Scene::applyBlast (const Blast & blast) const noexcept
+	{
+		/* A trust boundary, as castRay(). */
+		if ( const auto fault = blast.fault(); !fault.empty() )
+		{
+			TraceError{ClassId} << "A blast is refused : " << fault << " !";
+
+			return 0;
+		}
+
+		if ( m_physicsStepThread.load(std::memory_order_relaxed) == std::this_thread::get_id() )
+		{
+			TraceError{ClassId} << "applyBlast() called from inside the physics step: refused (call it from the step's events, emitted after it) !";
+
+			return 0;
+		}
+
+		std::vector< RayCandidate > candidates;
+
+		{
+			const Base::MutexLock lock{m_physicsOctreeAccess};
+
+			if ( m_physicsOctree != nullptr )
+			{
+				const Vector< 3, float > reach{blast.radius, blast.radius, blast.radius};
+
+				candidates = candidatesWithin(*m_physicsOctree, {blast.position + reach, blast.position - reach}, [] (const AbstractEntity & entity) noexcept {
+					return entity.hasMovableAbility();
+				});
+			}
+		}
+
+		/* NOTE: Outside the lock: a body that wakes up tells it. */
+		std::vector< const AbstractEntity * > fallen;
+		auto count = m_ragdolls.feelBlast(blast, fallen);
+
+		for ( const auto & candidate : candidates )
+		{
+			if ( std::ranges::binary_search(fallen, candidate.entity.get()) )
+			{
+				continue;
+			}
+
+			auto * movable = candidate.entity->getMovableTrait();
+
+			if ( !isSolvedBody(*candidate.entity, movable) )
+			{
+				continue;
+			}
+
+			const auto impulse = blast.bounded(blast.impulseOn(*candidate.entity->collisionModel(), candidate.frame, movable->getWorldCenterOfMass()), movable->getBodyPhysicalProperties().mass());
+
+			if ( impulse.lengthSquared() > 0.0F )
+			{
+				movable->accountSlowness(false);
+				movable->applyLinearImpulse(impulse);
+
+				++count;
+			}
+		}
+
+		return count;
 	}
 
 	std::optional< Scene::Surface >

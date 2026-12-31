@@ -3,6 +3,7 @@
 ### Resource Layer (src/Animations/)
 - `SkeletonResource.hpp/.cpp` — Managed resource wrapping `Skeleton<float>`
 - `AnimationClipResource.hpp/.cpp` — Managed resource wrapping `AnimationClip<float>`
+- `RagdollResource.hpp/.cpp` — The bodies the physics moves a character with, measured on its meshes ([`14-ragdoll-bodies.md`](14-ragdoll-bodies.md))
 - `SkeletalAnimator.hpp/.cpp` — Per-instance evaluator (sampling, FK, skinning matrices)
 - `GaitBlendMaker.hpp/.cpp` — `makeGaitBlend()`: the rest, the walks and the runs of a character, from the names of its clips, feet and legs
 - `PlaybackWrap.hpp` — The wrap enum, shared by both evaluators

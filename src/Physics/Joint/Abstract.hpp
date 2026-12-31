@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -40,6 +41,7 @@
 #include "Math/Joints/Load.hpp"
 #include "Math/Joints/Placement.hpp"
 #include "Math/Joints/Softness.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "Physics/SoftStepSolver.hpp"
 
@@ -74,6 +76,9 @@ namespace EmEn::Physics::Joint
 		/** @brief The axis of the joint, along the axes of the node: what a hinge turns about, a slider slides along, a ball joint leans from. */
 		Base::Math::Vector< 3, float > axis{0.0F, 1.0F, 0.0F};
 		Breaking breaking{};
+		/** @brief The orientation of the node seen from what it is joined to, where the angles of the joint are 0: the limits are counted from there. Of unit length.
+		 * Nothing: the one it has when it is joined. The node is not turned: a shoulder may be joined with the arm raised. */
+		std::optional< Base::Math::Quaternion< float > > rest{std::nullopt};
 		/** @brief Whether the two bodies collide with each other. */
 		bool isColliding{false};
 	};

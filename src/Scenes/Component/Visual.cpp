@@ -48,6 +48,7 @@
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Component/CharacterController.hpp"
 #include "Scenes/Node.hpp"
+#include "Scenes/Ragdoll.hpp"
 #include "Scenes/Scene.hpp"
 #include "Tracer.hpp"
 
@@ -188,6 +189,11 @@ namespace EmEn::Scenes::Component
 			return;
 		}
 
+		if ( this->followRagdoll() )
+		{
+			return;
+		}
+
 		if ( m_skeletalAnimator->hasSkeletonRig() )
 		{
 			this->updateOnTheGround();
@@ -202,6 +208,43 @@ namespace EmEn::Scenes::Component
 			/* The culling volume follows the pose (joints box + flesh margin). */
 			this->updateAnimatedBoundingBox();
 		}
+	}
+
+	Matrix< 4, float >
+	Visual::meshPlace () const noexcept
+	{
+		/* NOTE: The local transformation of a visual is set for every slot at once (setTransformationMatrix()): any slot. */
+		auto place = this->parentEntity().getWorldCoordinates().getModelMatrix();
+
+		m_renderableInstance->applyLocalTransformation(place, 0);
+
+		return place;
+	}
+
+	bool
+	Visual::followRagdoll () noexcept
+	{
+		const auto * node = this->parentEntity().as< Node >();
+		std::shared_ptr< const Node > above;
+
+		/* The character is the entity itself, or what it hangs from. */
+		while ( node != nullptr && node->ragdoll() == nullptr )
+		{
+			above = node->parent();
+			node = above.get();
+		}
+
+		if ( node == nullptr || !node->ragdoll()->isPosing() )
+		{
+			return false;
+		}
+
+		if ( node->ragdoll()->hasMoved() && m_skeletalAnimator->setPartPlaces(node->ragdoll()->rig(), this->meshPlace(), node->ragdoll()->places()) )
+		{
+			this->updateAnimatedBoundingBox();
+		}
+
+		return true;
 	}
 
 	void
@@ -228,12 +271,7 @@ namespace EmEn::Scenes::Component
 		const auto controller = character->characterController();
 		const SceneGround ground{entity.parentScene(), character};
 
-		/* NOTE: The local transformation of a visual is set for every slot at once (setTransformationMatrix()): any slot. */
-		auto place = entity.getWorldCoordinates().getModelMatrix();
-
-		m_renderableInstance->applyLocalTransformation(place, 0);
-
-		m_skeletalAnimator->update(WorldPhysicsUpdateCycleDurationS< float >, {.place = place, .isStanding = controller == nullptr || controller->controller().isGrounded()}, ground);
+		m_skeletalAnimator->update(WorldPhysicsUpdateCycleDurationS< float >, {.place = this->meshPlace(), .isStanding = controller == nullptr || controller->controller().isGrounded()}, ground);
 	}
 
 	bool

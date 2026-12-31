@@ -25,12 +25,14 @@ The animation system is split into three layers:
 | `SkeletonRig`, `FootPlacer` | `Base/Animation/SkeletonRig.hpp`, `FootPlacer.hpp` | What the joints are, the feet on the real ground ([`11-feet-on-the-ground.md`](11-feet-on-the-ground.md)) |
 | `GazeTurner` | `Base/Animation/GazeTurner.hpp` | The head turned toward a place ([`12-gaze.md`](12-gaze.md)) |
 | `HandPlacer` | `Base/Animation/HandPlacer.hpp` | The hands put on what they hold ([`13-hands.md`](13-hands.md)) |
+| `RagdollRig` | `Base/Animation/RagdollRig.hpp` | The bodies of a character that is left to fall ([`14-ragdoll-bodies.md`](14-ragdoll-bodies.md)) |
 
 **Resource layer (`src/Animations/`)** — Managed engine resources:
 | Type | File | Purpose |
 |------|------|---------|
 | `SkeletonResource` | `SkeletonResource.hpp/.cpp` | Wraps `Skeleton<float>` as a named, shared resource via `Container<SkeletonResource>` |
 | `AnimationClipResource` | `AnimationClipResource.hpp/.cpp` | Wraps `AnimationClip<float>` as a named, shared resource via `Container<AnimationClipResource>` |
+| `RagdollResource` | `RagdollResource.hpp/.cpp` | The bodies of a kind of character, measured on its meshes ([`14-ragdoll-bodies.md`](14-ragdoll-bodies.md)) |
 
 **Runtime layer (`src/Animations/`)** — Per-instance animation evaluation:
 | Type | File | Purpose |
@@ -199,6 +201,7 @@ One logic cycle, in order (`Core::logicsTask()`):
 - **The application reads the joints of the PREVIOUS cycle**, as a Unity script does in `Update()`: `SkeletalAnimator::findJoint(name)` and
   `jointMatrix(index)` (in the space of the mesh), `Component::Visual::jointPlace(index)` (in the one of its entity).
 - **What a joint carries is placed right after all the poses**, in the same step: scenes doc 31.
+- **A character left to the physics** takes the pose of its bodies there, in place of its clips: scenes doc 33.
 - **One evaluation per character and per cycle**, whatever the application changes meanwhile (a rollback which replays several
   of its own steps pays for one).
 - **The rules and the physics see the same poses as before**: the sequence "rules, pose, rules, pose" is the same, and the

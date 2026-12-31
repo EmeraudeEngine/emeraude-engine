@@ -109,6 +109,7 @@
 #include "Physics/SoftStepSolver.hpp"
 #include "PhysicsDigest.hpp"
 #include "PhysicsJointStep.hpp"
+#include "RagdollKeeper.hpp"
 #include "PhysicsRecorder.hpp"
 #include "Randomizer.hpp"
 #include "RenderBatch.hpp"
@@ -172,6 +173,7 @@ namespace EmEn
 	namespace Physics
 	{
 		class CollisionModelInterface;
+		struct Blast;
 	}
 
 	namespace Resources
@@ -1383,6 +1385,22 @@ namespace EmEn::Scenes
 			void requestPhysicsJoints (std::weak_ptr< Node > node) const noexcept;
 
 			/**
+			 * @brief Asks for a character left to fall to be moved on at every logic cycle, from the next evaluatePoses() on.
+			 * @note Called by Node::letFall() only, once per node. ANY thread.
+			 * @param node The node [std::move]. It is not kept alive.
+			 */
+			void requestRagdoll (std::weak_ptr< Node > node) const noexcept;
+
+			/**
+			 * @brief Throws the bodies around an explosion away from it, awake or asleep: those the physics moves, the characters excepted.
+			 * @note It goes through the walls.
+			 * @note Thread: as castRay(), the thread that runs the scene's logic, OUTSIDE the physics step.
+			 * @param blast The explosion.
+			 * @return size_t How many bodies it threw. 0, with an error that tells why, for a blast that means nothing.
+			 */
+			size_t applyBlast (const Physics::Blast & blast) const noexcept;
+
+			/**
 			 * @brief Returns the per-cycle physics recorder of this scene (a measurement tool).
 			 * @note Thread-safe: start / stop / status / write from the console thread, sampled by the logic thread.
 			 * @return PhysicsRecorder &
@@ -1795,7 +1813,8 @@ namespace EmEn::Scenes
 			/**
 			 * @brief Finds the ground above or under places of the world, all at once: under the feet of a character, its wheels, its shadow.
 			 * @note What a body stands on: the ground, and every collidable entity with a collision model, still or moving — a step, a crate, a
-			 * lift. A CHARACTER is no ground, and hides none: one looks through it.
+			 * lift. A CHARACTER is no ground, and hides none: one looks through it. Nor is what the characters go through
+			 * (AbstractEntity::setPassedByCharacters()).
 			 * @note The shapes and the rules of castRay(), from above. What may be met is gathered once, in the box of the places alone: they
 			 * are meant to be near each other.
 			 * @note Thread: as castRay(), the thread that runs the scene's logic, OUTSIDE the physics step.
@@ -3602,6 +3621,21 @@ namespace EmEn::Scenes
 				bool isCollidable{false};
 				/** @brief Whether its contacts with the ground are already among the manifolds. */
 				bool hasGroundContacts{false};
+				bool isCharacter{false};
+				/** @brief Whether the characters and it go through each other (AbstractEntity::setPassedByCharacters()). */
+				bool isPassedByCharacters{false};
+
+				/**
+				 * @brief Returns whether one of the two is a character and the other one lets the characters through.
+				 * @param other The other one.
+				 * @return bool
+				 */
+				[[nodiscard]]
+				bool
+				isPassedWith (const PhysicsBodyRow & other) const noexcept
+				{
+					return (isCharacter && other.isPassedByCharacters) || (isPassedByCharacters && other.isCharacter);
+				}
 			};
 
 			/** @brief One impact of a physics step, emitted after it (outside the physics octree lock). */
@@ -4125,6 +4159,10 @@ namespace EmEn::Scenes
 			mutable PhysicsJointStep m_physicsJoints;
 			/** @brief The nodes joined for the first time since the last physics step (requestPhysicsJoints()). */
 			mutable std::vector< std::weak_ptr< Node > > m_requestedJointedNodes EMEN_GUARDED_BY(m_requestedJointedNodesAccess);
+			/** @brief The characters left to fall, for evaluatePoses() (logic thread only). */
+			RagdollKeeper m_ragdolls;
+			/** @brief The characters left to fall since the last evaluatePoses() (requestRagdoll()). */
+			mutable std::vector< std::weak_ptr< Node > > m_requestedRagdolls EMEN_GUARDED_BY(m_requestedRagdollsAccess);
 			/** @brief The entities the last physics step moved (relocated in the octree after it). */
 			std::vector< std::shared_ptr< AbstractEntity > > m_physicsMovedEntities;
 			/** @brief The impacts of the last physics step (emitted after it, outside the physics octree lock). */
@@ -4221,6 +4259,7 @@ namespace EmEn::Scenes
 			mutable Base::Mutex m_requestedConstrainedNodesAccess;
 			/** @brief Mutex protecting the requests of joined nodes. Taken last: nothing is called while it is held. */
 			mutable Base::Mutex m_requestedJointedNodesAccess;
+			mutable Base::Mutex m_requestedRagdollsAccess;
 			/** @brief Mutex protecting the removed entities. Taken last: nothing is called while it is held. */
 			mutable Base::Mutex m_removedEntitiesAccess;
 			/** @brief Mutex protecting physics octree. */

@@ -52,6 +52,7 @@
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/LimbReach.hpp"
+#include "Animation/RagdollRig.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "AnimationClipResource.hpp"
@@ -227,6 +228,7 @@ namespace EmEn::Animations
 			m_handTargets.push_back({});
 		}
 	}
+
 
 	std::string
 	SkeletalAnimator::activeClipName () const noexcept
@@ -673,6 +675,93 @@ namespace EmEn::Animations
 		m_handTargets.clear();
 	}
 
+	std::optional< JointPose< float > >
+	SkeletalAnimator::placeOfJoints (const Matrix< 4, float > & body) const noexcept
+	{
+		/* The joints go through the root transform of the skin before the place of the mesh: computeWorldMatrices(). */
+		const auto parts = decomposeTRS(body * m_skin.rootTransform());
+		const auto smallest = std::min({parts.scale[X], parts.scale[Y], parts.scale[Z]});
+		const auto largest = std::max({parts.scale[X], parts.scale[Y], parts.scale[Z]});
+
+		/* NOTE: False for a scale that is not finite as well. */
+		const auto isUniform = smallest > 0.0F && largest - smallest <= largest * 0.01F;
+
+		if ( !isUniform )
+		{
+			return std::nullopt;
+		}
+
+		return JointPose< float >{.translation = parts.translation, .rotation = parts.rotation.normalized(), .scale = parts.scale};
+	}
+
+	std::optional< float >
+	SkeletalAnimator::partPlaces (const RagdollRig< float > & rig, const Matrix< 4, float > & body, std::span< PartPlace< float > > places) const noexcept
+	{
+		if ( m_skeleton == nullptr || rig.jointCount() != m_skeleton->skeleton().jointCount() || places.size() != rig.parts().size() )
+		{
+			return std::nullopt;
+		}
+
+		const auto space = this->placeOfJoints(body);
+
+		if ( !space.has_value() )
+		{
+			return std::nullopt;
+		}
+
+		const auto metresPerUnit = space->scale[X];
+
+		for ( size_t index = 0; index < places.size(); ++index )
+		{
+			const auto place = rig.placeOf(m_skeleton->skeleton(), std::span< const JointPose< float > >{m_localPoses}, index);
+
+			places[index] = {
+				.position = space->translation + space->rotation.rotatedVector(place.position * metresPerUnit),
+				.rotation = (space->rotation * place.rotation).normalized()
+			};
+		}
+
+		return metresPerUnit;
+	}
+
+	bool
+	SkeletalAnimator::setPartPlaces (const RagdollRig< float > & rig, const Matrix< 4, float > & body, std::span< const PartPlace< float > > places) noexcept
+	{
+		if ( m_skeleton == nullptr || rig.jointCount() != m_skeleton->skeleton().jointCount() || places.size() != rig.parts().size() )
+		{
+			return false;
+		}
+
+		const auto space = this->placeOfJoints(body);
+
+		if ( !space.has_value() )
+		{
+			return false;
+		}
+
+		const auto back = space->rotation.conjugated();
+		const auto unitsPerMetre = 1.0F / space->scale[X];
+
+		Base::StaticVector< PartPlace< float >, Base::Animation::RagdollRig< float >::MaxParts > inCharacter;
+
+		for ( const auto & place : places )
+		{
+			inCharacter.push_back({
+				.position = back.rotatedVector(place.position - space->translation) * unitsPerMetre,
+				.rotation = (back * place.rotation).normalized()
+			});
+		}
+
+		if ( !rig.pose(m_skeleton->skeleton(), std::span< const PartPlace< float > >{inCharacter.data(), inCharacter.size()}, std::span{m_localPoses}) )
+		{
+			return false;
+		}
+
+		this->computePose();
+
+		return true;
+	}
+
 	void
 	SkeletalAnimator::correctPose (float deltaTimeSeconds, const GroundedBody & body, const GroundFinderInterface & ground) noexcept
 	{
@@ -688,36 +777,28 @@ namespace EmEn::Animations
 			return;
 		}
 
-		/* The joints go through the root transform of the skin before the place of the mesh: computeWorldMatrices(). */
-		const auto parts = decomposeTRS(body.place * m_skin.rootTransform());
-		const auto smallest = std::min({parts.scale[X], parts.scale[Y], parts.scale[Z]});
-		const auto largest = std::max({parts.scale[X], parts.scale[Y], parts.scale[Z]});
+		const auto place = this->placeOfJoints(body.place);
 
-		/* NOTE: A leg stretched along one axis has no length of its own. False for a scale that is not finite as well. */
-		const auto isUniform = smallest > 0.0F && largest - smallest <= largest * 0.01F;
-
-		if ( !isUniform )
+		if ( !place.has_value() )
 		{
 			return;
 		}
 
-		const JointPose< float > place{.translation = parts.translation, .rotation = parts.rotation.normalized(), .scale = parts.scale};
-
 		if ( hasFeet )
 		{
-			this->placeFeet(deltaTimeSeconds, place, feetAmount, ground);
+			this->placeFeet(deltaTimeSeconds, *place, feetAmount, ground);
 		}
 
 		/* NOTE: After the feet, which lower the body: the eyes are where they will be drawn. */
 		if ( hasGaze )
 		{
-			m_gazeTurner.turn(m_skeleton->skeleton(), *m_rig, std::span{m_localPoses}, place, m_gazeTarget, deltaTimeSeconds);
+			m_gazeTurner.turn(m_skeleton->skeleton(), *m_rig, std::span{m_localPoses}, *place, m_gazeTarget, deltaTimeSeconds);
 		}
 
 		/* NOTE: Last: the feet and the gaze move the shoulders. */
 		if ( hasHands )
 		{
-			m_handPlacer.place(m_skeleton->skeleton(), *m_rig, std::span{m_localPoses}, place, std::span< const HandPlacer< float >::Target >{m_handTargets.data(), m_handTargets.size()}, deltaTimeSeconds);
+			m_handPlacer.place(m_skeleton->skeleton(), *m_rig, std::span{m_localPoses}, *place, std::span< const HandPlacer< float >::Target >{m_handTargets.data(), m_handTargets.size()}, deltaTimeSeconds);
 		}
 	}
 

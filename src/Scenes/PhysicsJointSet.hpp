@@ -35,6 +35,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 /* Local inclusions for usages. */
 #include "Math/CartesianFrame.hpp"
@@ -101,6 +102,15 @@ namespace EmEn::Scenes
 			using List = Base::StaticVector< Held, MaxJoints >;
 
 			/**
+			 * @brief Something the node goes through, though no joint holds them.
+			 */
+			struct Passed final
+			{
+				std::weak_ptr< AbstractEntity > entity;
+				uint64_t creationNumber{0};
+			};
+
+			/**
 			 * @brief Returns the joints, in the order they were made.
 			 * @return List &
 			 */
@@ -145,8 +155,32 @@ namespace EmEn::Scenes
 			[[nodiscard]]
 			std::optional< Held > take (const std::string & name) noexcept;
 
+			/**
+			 * @brief Tells whether the node goes through something.
+			 * @param entity The other one.
+			 * @param isPassed Whether it does.
+			 */
+			void setPassed (const std::shared_ptr< AbstractEntity > & entity, bool isPassed) noexcept;
+
+			/**
+			 * @brief Returns what the node goes through. Something that is gone is still there until forgetGone().
+			 * @return const std::vector< Passed > &
+			 */
+			[[nodiscard]]
+			const std::vector< Passed > &
+			passed () const noexcept
+			{
+				return m_passed;
+			}
+
+			/**
+			 * @brief Leaves out what the node went through and that is gone.
+			 */
+			void forgetGone () noexcept;
+
 		private:
 
 			List m_list;
+			std::vector< Passed > m_passed;
 	};
 }

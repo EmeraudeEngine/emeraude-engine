@@ -65,7 +65,9 @@ namespace EmEn::Base
 namespace EmEn::Scenes
 {
 	class PhysicsJointSet;
+	class Ragdoll;
 	class Scene;
+	struct RagdollFall;
 
 	namespace Constraint
 	{
@@ -757,6 +759,45 @@ namespace EmEn::Scenes
 			bool releasePhysicsJoint (const std::string & name) noexcept;
 
 			/**
+			 * @brief Tells whether this node and something else go through each other, though no joint holds them: two parts of one body.
+			 * @note LOGIC thread, or the thread that builds the scene.
+			 * @note Forgotten by itself once one of the two is gone.
+			 * @note Unity: Physics.IgnoreCollision(). Unreal Engine 5: the pairs a Physics Asset disables.
+			 * @param other The other one. Told once, from either side.
+			 * @param isPassed Whether they do.
+			 * @return bool False, with an error that tells why, and nothing changes: no other, the root node, itself, something of another scene.
+			 */
+			bool setPassingThrough (const std::shared_ptr< AbstractEntity > & other, bool isPassed) noexcept;
+
+			/**
+			 * @brief Leaves the character of this node to the physics: it falls from the pose and with the speed it has, and its clips are heard no more.
+			 *
+			 * Its skeleton file says which parts of it are bodies, their weights and how far they turn (Animations::SkeletonDescriptionResource), their sizes
+			 * are measured on its meshes (Animations::RagdollResource). From then on the node is no obstacle any more, and it follows its bodies. They take part in the
+			 * physics of the scene, the living characters excepted, who walk through them.
+			 *
+			 * @note LOGIC thread. For good: nothing makes it stand up.
+			 * @note The scene keeps the bodies of a bounded number of characters (setting `Core/Physics/MaxRagdolls`): beyond it, those that have been lying the longest keep their pose
+			 * and lose their bodies.
+			 * @param fall How it falls.
+			 * @return bool False, with an error that tells why, and nothing changes: the root node, no mesh with described bodies, or still loading, one that already fell, a weight or a blast that
+			 * means nothing.
+			 */
+			bool letFall (const RagdollFall & fall) noexcept;
+
+			/**
+			 * @brief Returns the bodies of the character, once it was left to fall.
+			 * @note LOGIC thread.
+			 * @return Ragdoll * Null when it was not.
+			 */
+			[[nodiscard]]
+			Ragdoll *
+			ragdoll () const noexcept
+			{
+				return m_ragdoll.get();
+			}
+
+			/**
 			 * @brief Returns a physics joint of this node, to change its motor, its limits.
 			 * @note LOGIC thread. Never kept: the joint may leave at the next cycle.
 			 * @param name The name of the joint.
@@ -1234,6 +1275,13 @@ namespace EmEn::Scenes
 			void setWorldCoordinates (const Base::Math::CartesianFrame< float > & worldPlace) noexcept;
 
 			/**
+			 * @brief Returns what this node shares with the physics of the scene, made the first time.
+			 * @return PhysicsJointSet &
+			 */
+			[[nodiscard]]
+			PhysicsJointSet & ownPhysicsJoints () noexcept;
+
+			/**
 			 * @brief Sets the orientation in the frame of the parent. The position and the scale stay.
 			 * @param orientation The orientation. Nothing: the animation gave none.
 			 * @return bool False when there is none.
@@ -1260,6 +1308,8 @@ namespace EmEn::Scenes
 			std::unique_ptr< Constraint::Set > m_constraints;
 			/** @brief The physics joints it owns, null when it never had one (logic thread only). */
 			std::shared_ptr< PhysicsJointSet > m_physicsJoints;
+			/** @brief Its bodies once it was left to fall, null before (logic thread only). */
+			std::unique_ptr< Ragdoll > m_ragdoll;
 			/** @brief The level under the root (the root is 0). Only moveUnderRoot() changes it: it can only get lower. */
 			uint32_t m_depth{0};
 			/** @brief isMovable() before something carried the node. */

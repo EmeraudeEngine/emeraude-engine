@@ -114,6 +114,20 @@ namespace EmEn::Graphics::Renderable
 		return m_geometry[std::min(LODLevel, levelCount - 1)].get();
 	}
 
+	std::shared_ptr< Geometry::Interface >
+	MultiLayerMeshResource::sharedGeometry (uint32_t LODLevel) const noexcept
+	{
+		/* Lock-free: see m_geometry. */
+		const auto levelCount = m_publishedLevelCount.load(std::memory_order_acquire);
+
+		if ( levelCount == 0 )
+		{
+			return nullptr;
+		}
+
+		return m_geometry[std::min(LODLevel, levelCount - 1)];
+	}
+
 	void
 	MultiLayerMeshResource::publishLevel (std::shared_ptr< Geometry::Interface > geometryResource) noexcept
 	{

@@ -47,6 +47,7 @@
 #include "Animation/HandPlacer.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
+#include "Animation/RagdollRig.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "Animation/Skin.hpp"
 #include "Math/CartesianFrame.hpp"
@@ -577,6 +578,29 @@ namespace EmEn::Animations
 			 */
 			void evaluate (float timeSeconds) noexcept;
 
+			/* ---- Left to the physics ---- */
+
+			/**
+			 * @brief Returns where the bodies of the character are in the world, in the pose it has.
+			 * @param rig The bodies, made for the skeleton given to setSkeleton().
+			 * @param body From the space of the mesh to the world.
+			 * @param places Receives them, one for each part of the rig.
+			 * @return std::optional< float > How long a unit of the skeleton is there, in metres. Nothing, the places left alone, for a rig made for another number of joints, when there are not as many
+			 * places as parts, and for a scale that is not the same along the three axes.
+			 */
+			[[nodiscard]]
+			std::optional< float > partPlaces (const Base::Animation::RagdollRig< float > & rig, const Base::Math::Matrix< 4, float > & body, std::span< Base::Animation::PartPlace< float > > places) const noexcept;
+
+			/**
+			 * @brief Gives the character the pose its bodies have in the world, in place of its clips.
+			 * @note The joints without a body keep the pose they had.
+			 * @param rig The bodies, made for the skeleton given to setSkeleton().
+			 * @param body From the space of the mesh to the world.
+			 * @param places Where the bodies are, one for each part of the rig.
+			 * @return bool False, nothing changed, as for partPlaces().
+			 */
+			bool setPartPlaces (const Base::Animation::RagdollRig< float > & rig, const Base::Math::Matrix< 4, float > & body, std::span< const Base::Animation::PartPlace< float > > places) noexcept;
+
 			/* ---- Output ---- */
 
 			/**
@@ -647,6 +671,15 @@ namespace EmEn::Animations
 			 */
 			[[nodiscard]]
 			bool advancePose (float deltaTimeSeconds) noexcept;
+
+			/**
+			 * @brief Returns where the joints are in the world: they go through the root transform of the skin before the place of the mesh.
+			 * @param body From the space of the mesh to the world.
+			 * @return std::optional< Base::Animation::JointPose< float > > Nothing when its scale is not the same along the three axes, or not finite: a limb stretched along one of them has no
+			 * length of its own.
+			 */
+			[[nodiscard]]
+			std::optional< Base::Animation::JointPose< float > > placeOfJoints (const Base::Math::Matrix< 4, float > & body) const noexcept;
 
 			/**
 			 * @brief Corrects the local poses for the world: the feet, then the head, then the hands.

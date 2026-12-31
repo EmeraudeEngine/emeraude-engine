@@ -47,6 +47,7 @@ namespace EmEn::Animations
 {
 	class SkeletonResource;
 	class AnimationClipResource;
+	class RagdollResource;
 }
 
 namespace EmEn::Graphics::Renderable
@@ -228,6 +229,28 @@ namespace EmEn::Graphics::Renderable
 			}
 
 			/**
+			 * @brief Returns the bodies the physics moves the character with, once it is left to fall.
+			 * @return const std::shared_ptr< const Animations::RagdollResource > & Null when nothing described them: it never falls. It may be loading.
+			 */
+			[[nodiscard]]
+			const std::shared_ptr< const Animations::RagdollResource > &
+			ragdoll () const noexcept
+			{
+				return m_ragdoll;
+			}
+
+			/**
+			 * @brief Says which bodies the physics moves every character of this renderable with (Scenes::Node::letFall()).
+			 * @note Where the renderable is loaded, before a character is drawn with it. A character made of several meshes gives the same ones to each of them.
+			 * @param ragdoll The bodies. Null for none.
+			 */
+			void
+			setRagdoll (std::shared_ptr< const Animations::RagdollResource > ragdoll) noexcept
+			{
+				m_ragdoll = std::move(ragdoll);
+			}
+
+			/**
 			 * @brief Returns whether the first clip must start playing by itself.
 			 * @note ⚠️ Default TRUE, which is the historical behaviour: Component::Visual plays
 			 * clip 0 when it lazily creates its animator. A consumer that wants the BIND POSE
@@ -299,6 +322,7 @@ namespace EmEn::Graphics::Renderable
 			std::vector< std::shared_ptr< Animations::AnimationClipResource > > m_animationClips;
 			std::vector< std::shared_ptr< const Base::Animation::GaitBlend< float > > > m_gaitBlends;
 			std::shared_ptr< const Base::Animation::SkeletonRig< float > > m_skeletonRig;
+			std::shared_ptr< const Animations::RagdollResource > m_ragdoll;
 			std::string m_autoPlayClipName;
 			bool m_autoPlayFirstClip{true};
 	};
