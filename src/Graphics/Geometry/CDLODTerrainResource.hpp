@@ -49,6 +49,7 @@
 #include "Graphics/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "HeightfieldSurface.hpp"
+#include "MaskStroke.hpp"
 #include "Graphics/ReliefThresholds.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Sphere.hpp"
@@ -56,6 +57,7 @@
 #include "Mutex.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
+#include "StaticVector.hpp"
 #include "ThreadSafety.hpp"
 #include "VertexFactory/Grid.hpp"
 
@@ -557,7 +559,8 @@ namespace EmEn::Graphics::Geometry
 			 * @brief Gives the terrain its masks, or other ones: what the material drawn on it reads as 'masks', and what
 			 * masksAt() answers.
 			 * @note Any thread, once load() has returned. The masks are shared and never written again; the render thread
-			 * uploads them whole at its next frame (updateSurfaceVideoMemory()), then by strips as the levels move.
+			 * uploads them whole at its next frame (updateSurfaceVideoMemory()), then by strips as the levels move. It
+			 * waits for a stroke being painted (paintMasks()), and replaces what was painted.
 			 * @param masks The masks, their pyramid built (HeightfieldMasks::buildPyramid()), of cellCount / maskCells
 			 * cells a side. A null pointer takes the masks away: every mask reads 0.
 			 * @return bool False, the masks of before kept, when the terrain was loaded without masks
@@ -565,6 +568,62 @@ namespace EmEn::Graphics::Geometry
 			 */
 			[[nodiscard]]
 			bool setMasks (std::shared_ptr< const HeightfieldMasks > masks) noexcept;
+
+			/**
+			 * @brief Returns whether the terrain was loaded with masks (CDLODTerrainParameters::maskCells above 0):
+			 * what setMasks() and paintMasks() ask for.
+			 * @note Any thread, once load() has returned.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			takesMasks () const noexcept
+			{
+				return m_cellCount != 0 && m_parameters.maskCells != 0;
+			}
+
+			/**
+			 * @brief Returns the cells a side of the masks the terrain takes: what setMasks() asks for.
+			 * @note Any thread, once load() has returned.
+			 * @return uint32_t 0 when the terrain takes none (takesMasks()).
+			 */
+			[[nodiscard]]
+			uint32_t
+			maskCellCount () const noexcept
+			{
+				return this->takesMasks() ? m_cellCount / m_parameters.maskCells : 0;
+			}
+
+			/**
+			 * @brief Paints a dab or a stroke of a round brush in a mask of the terrain, in place.
+			 * @note Any thread, once load() has returned; two strokes follow each other. The masks of before are not
+			 * written: the terrain takes others, which share every tile the stroke did not touch
+			 * (HeightfieldMasks::editableCopy()), so whoever holds the masks of before (masks()) keeps reading them as
+			 * they were. The render thread uploads at its next frame the texels the stroke changed, in the levels of the
+			 * clipmap which hold them, and nothing else. A terrain given no masks yet is painted from zeros.
+			 * @note Unreal Engine 5 and Unity paint the weights of a landscape live in their editor; neither has a call
+			 * which paints at run time from a brush (Unity: TerrainData.SetAlphamaps() over a region computed by the
+			 * caller).
+			 * @param stroke The stroke, in metres and in the terrain's own space (0 at its centre).
+			 * @return std::optional< MaskPaint > What changed, in metres; nothing, traced, when the terrain was loaded
+			 * without masks. A stroke which changes no point (outside of the terrain, an opacity of 0, a number which is
+			 * not finite) answers a count of 0.
+			 */
+			[[nodiscard]]
+			std::optional< MaskPaint > paintMasks (const MaskStroke & stroke) noexcept;
+
+			/**
+			 * @brief Returns the bytes sent to the mask clipmap since the terrain was loaded: the whole uploads, the
+			 * strips which enter with the camera and what the strokes changed.
+			 * @note Any thread.
+			 * @return uint64_t
+			 */
+			[[nodiscard]]
+			uint64_t
+			maskUploadedBytes () const noexcept
+			{
+				return m_maskUploadedBytes.load(std::memory_order_relaxed);
+			}
 
 			/**
 			 * @brief Returns the masks of the terrain.
@@ -637,6 +696,9 @@ namespace EmEn::Graphics::Geometry
 				int64_t x1{0};
 				int64_t z1{0};
 			};
+
+			/** @brief The strokes kept between two frames; one more merges them all into the rectangle around them. */
+			static constexpr size_t MaxPaintedRects{16};
 
 			/** @brief The low corner (X, Z) of a square window of lattice indices, before and after a move. */
 			struct WindowMove
@@ -764,8 +826,21 @@ namespace EmEn::Graphics::Geometry
 			void stageMaskRects (uint32_t level, const std::vector< LatticeRect > & rects, const HeightfieldMasks * masks, std::vector< uint8_t > & stagingData, std::vector< VkBufferImageCopy > & copies) const noexcept;
 
 			/**
+			 * @brief Returns what the strokes changed in the window of a level of the mask clipmap, where the window did
+			 * not move: what entered is read whole anyway (enteredRects()).
+			 * @param masks The masks painted.
+			 * @param painted The rectangles the strokes changed, in points of the finest level of the masks.
+			 * @param level The clip level.
+			 * @param move The low corner of the window of the level, before and after this frame.
+			 * @param size The texels of the window along a side.
+			 * @return std::vector< LatticeRect > In the lattice of the mask level.
+			 */
+			[[nodiscard]]
+			static std::vector< LatticeRect > repaintedRects (const HeightfieldMasks & masks, const Base::StaticVector< MaskPointRect, MaxPaintedRects > & painted, uint32_t level, const WindowMove & move, int64_t size) noexcept;
+
+			/**
 			 * @brief Brings the mask clipmap up to date for a camera: everything at the first frame and when the terrain
-			 * was given other masks, otherwise what entered each level's window.
+			 * was given other masks, otherwise what entered each level's window and what the strokes changed in it.
 			 * @note Render thread, called by updateSurfaceVideoMemory() BEFORE it moves the levels: it reads their centres
 			 * of the frame before. Its own command buffer, submitted ahead of every pass of the frame.
 			 * @param lodViewPosition The camera.
@@ -875,11 +950,17 @@ namespace EmEn::Graphics::Geometry
 			VkDeviceSize m_uniformSectionSize{0};
 			uint32_t m_currentFrameIndex{0};
 			uint32_t m_uploadedMasksGeneration{0}; ///< The generation of the masks the clipmap holds.
+			bool m_maskClipmapStale{false}; ///< Strokes were taken and their upload failed: the next one is whole.
 
-			/* Masks (any thread, under their mutex). */
+			/* Masks (any thread, under their mutexes). NOTE: m_masksEditAccess is taken first and held for a whole
+			 * change (setMasks(), paintMasks()); m_masksAccess only for the time of reading or swapping the pointer,
+			 * which is all the render thread ever waits for. */
+			Base::Mutex m_masksEditAccess;
 			mutable Base::Mutex m_masksAccess;
 			std::shared_ptr< const HeightfieldMasks > m_masks EMEN_GUARDED_BY(m_masksAccess);
+			Base::StaticVector< MaskPointRect, MaxPaintedRects > m_paintedRects EMEN_GUARDED_BY(m_masksAccess); ///< What the strokes changed since the last upload, in points of the finest level.
 			uint32_t m_masksGeneration EMEN_GUARDED_BY(m_masksAccess){0}; ///< Counts the calls of setMasks().
+			std::atomic< uint64_t > m_maskUploadedBytes{0}; ///< A statistic: the bytes staged for the mask clipmap.
 
 			/* Selection (render thread, one pass at a time). */
 			mutable std::vector< Selection > m_selection;

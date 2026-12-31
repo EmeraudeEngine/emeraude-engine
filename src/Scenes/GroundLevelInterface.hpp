@@ -30,10 +30,13 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 /* Local inclusions for usages. */
+#include "Graphics/Geometry/MaskStroke.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Space3D/Triangle.hpp"
 #include "Math/Vector.hpp"
@@ -41,6 +44,7 @@
 /* Forward declarations. */
 namespace EmEn::Graphics::Geometry
 {
+	class HeightfieldMasks;
 	struct LODView;
 }
 
@@ -232,6 +236,106 @@ namespace EmEn::Scenes
 			nearestDrawnDistance ([[maybe_unused]] const Graphics::Geometry::LODView & view) const noexcept
 			{
 				return 0.0F;
+			}
+
+			/**
+			 * @brief Returns the cells a side of the masks the ground carries: four values from 0 to 1 at every point
+			 * of that lattice, which the material drawn on it reads (a layered material's painted layers).
+			 * @note Any thread. What setMasks() asks of the masks it is given.
+			 * @return uint32_t 0 for a ground without masks (the default); a terrain loaded with masks answers theirs
+			 * (Graphics::Geometry::CDLODTerrainParameters::maskCells).
+			 */
+			[[nodiscard]]
+			virtual
+			uint32_t
+			maskCellCount () const noexcept
+			{
+				return 0;
+			}
+
+			/**
+			 * @brief Returns whether the ground carries painted masks (maskCellCount() above 0).
+			 * @note Any thread.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			takesMasks () const noexcept
+			{
+				return this->maskCellCount() != 0;
+			}
+
+			/**
+			 * @brief Returns the masks of the ground as they are now.
+			 * @note Any thread. They are never written: a stroke (paintMasks()) gives the ground others, and whoever
+			 * holds these keeps reading them as they were.
+			 * @return std::shared_ptr< const Graphics::Geometry::HeightfieldMasks > Null for a ground without masks, and
+			 * for one which was given none yet.
+			 */
+			[[nodiscard]]
+			virtual
+			std::shared_ptr< const Graphics::Geometry::HeightfieldMasks >
+			masks () const noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @brief Gives the ground its masks, or other ones.
+			 * @note Any thread.
+			 * @param masks The masks, their pyramid built; null takes them away.
+			 * @return bool False for a ground without masks (the default), and when the ground refuses these.
+			 */
+			[[nodiscard]]
+			virtual
+			bool
+			setMasks ([[maybe_unused]] const std::shared_ptr< const Graphics::Geometry::HeightfieldMasks > & masks) noexcept
+			{
+				return false;
+			}
+
+			/**
+			 * @brief Paints a dab or a stroke of a round brush in a mask of the ground, in place.
+			 * @note Any thread; two strokes follow each other.
+			 * @param stroke The stroke, in metres of the world.
+			 * @return std::optional< Graphics::Geometry::MaskPaint > What changed; nothing for a ground without masks
+			 * (the default).
+			 */
+			[[nodiscard]]
+			virtual
+			std::optional< Graphics::Geometry::MaskPaint >
+			paintMasks ([[maybe_unused]] const Graphics::Geometry::MaskStroke & stroke) noexcept
+			{
+				return std::nullopt;
+			}
+
+			/**
+			 * @brief Returns the four masks of the ground at a place, from 0 to 1.
+			 * @note Any thread.
+			 * @param positionX The world X of the place, in metres.
+			 * @param positionZ The world Z of the place.
+			 * @return Base::Math::Vector< 4, float > Zeros for a ground without masks (the default).
+			 */
+			[[nodiscard]]
+			virtual
+			Base::Math::Vector< 4, float >
+			masksAt ([[maybe_unused]] float positionX, [[maybe_unused]] float positionZ) const noexcept
+			{
+				return {};
+			}
+
+			/**
+			 * @brief Returns the bytes of masks sent to the graphics card since the ground was loaded: a statistic,
+			 * which tells what a stroke cost.
+			 * @note Any thread.
+			 * @return uint64_t 0 for a ground without masks (the default).
+			 */
+			[[nodiscard]]
+			virtual
+			uint64_t
+			maskUploadedBytes () const noexcept
+			{
+				return 0;
 			}
 
 		protected:

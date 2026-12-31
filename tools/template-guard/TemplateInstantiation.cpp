@@ -245,6 +245,7 @@
 #include "Graphics/Geometry/IndexedVertexResource.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/LODView.hpp"
+#include "Graphics/Geometry/MaskStroke.hpp"
 #include "Graphics/Geometry/MeshShadingSurface.hpp"
 #include "Graphics/Geometry/OceanSurface.hpp"
 #include "Graphics/Geometry/OceanSurfaceResource.hpp"

@@ -668,7 +668,10 @@ A layer names the mask which paints it. The generated `surface()` then works in 
 - ⚠️ `getLayeredMaterialLayersAt()` gives no masks to `weights()` (a material has none, a terrain does): it answers
   the rules alone. The masks' side of `weights()` is run by a planting which owns the masks: the testbed's terrain
   gives it what was painted by hand at each point, and no tree stands where another layer than the forest floor is
-  painted (doc 64 § Proof).
+  painted (doc 64 § Proof). **Since 2026-12-31 `Core.SceneManagerService.getGroundLevel(x, z)` answers the layers
+  of the GROUND at a place WITH its masks** (`layers`: per layer its material, `mask`, `painted` and `share`), and
+  `paintGroundMask()` paints them live (doc 64 § The brush): a painted layer read back at share 1 where the picture
+  shows it. A material reaches its rules without a cast through `Material::Interface::asLayered()`.
 - Refused, each with a traced `[Error]` naming the material and the layer: a `Mask` which is not a number from 0 to
   3 ("its 'Mask' is one of the four masks of a surface, from 0 to 3"), a mask which already paints a layer under it
   ("its 'Mask' already paints a layer under it (a mask paints one layer)"). A fractional number truncates toward
@@ -1180,8 +1183,8 @@ working tree on `develop@0cd0cfc6`.
     shore no curtain at 4 steps and no slice at 16 (looked at; the crop of grass and sand is at 6.86 from the
     geometry, 7.56 before); on the rock slope 8.40 (7.54 before, 14.46 with the mask alone); the eight other poses
     within 0.05 of the binary of before. ⚠️ These distances are not the ones of the table above (another moment of
-    the clouds, another pinned exposure): compare inside one run. Not run: macOS (item
-    `layered-parallax-curtains-where-a-thin-layer-covers`), Windows, motion, the cost;
+    the clouds, another pinned exposure): compare inside one run. Run since on macOS and under Windows, with the
+    cost (§ Cost; the item which followed it is closed, 2026-12-31). Not looked at: motion;
   - **macOS** (Apple M6, MoltenVK 1.4.2, the peer on 2026-12-30, branch head `0bd7122e`): Release 0 warning;
     `terrain` under the validation layer with 0, 4 and 16 steps, each exit 0, 0 `VUID-`, 0 `[Error]`, the journal
     line of the device without mesh shader; 186 184 pixels beyond 16 between 0 and 4 steps on the mud, 341 898 on
@@ -1447,12 +1450,44 @@ The whole parallax at 4 steps goes from +0.72 to +1.38 ms on the rock slope (65.
 +0.46 to +0.72 ms at the shore. The march alone carries it (nothing at 0 steps), and most of it does not grow with
 the count of steps: § Known gaps.
 
+**The same share read at one level of detail, on that Apple M6** (2026-12-31, engine `01fdb409`, the same binary of
+before and the same method, run `2026-12-31-apple-m6-layered-parallax-share-at-a-level-of-detail`), scene pass, median:
+
+| Pose | Steps | Before | One level of detail | | With the anisotropic read |
+|---|---|---|---|---|---|
+| rock slope | 4 | 3.79 ms | 4.03 ms | +0.24 | +0.66 |
+| rock slope | 16 | 4.17 ms | 4.48 ms | +0.32 | +0.93 |
+| shore | 4 | 4.52 ms | 4.59 ms | +0.07 | +0.26 |
+| shore | 16 | 4.74 ms | 4.83 ms | +0.09 | +0.33 |
+
+About two thirds of the price of the share are given back: the whole parallax is +0.94 ms on the rock slope at
+4 steps (64.7 frames per second) and +0.54 ms at the shore. The picture is the anisotropic form's (0.5 from it on
+the rock slope for a floor of 0.4, 1.0 on the crop of the shore for a floor of 0.2; no curtain, no slice, the crests
+kept; 0 `VUID-`).
+
 **Under Windows the same day** (run `2026-12-31-multi-layered-parallax-share-on-windows`, 5 launches per count of
 steps and per device, the machine at rest; against the figures of 2026-12-30 at the same rock pose, two sets of heads,
 the averaged read not isolated): on the Intel GPU the parallax over 0 steps goes from +4.98 to +7.88 ms at 4 steps
 and from +7.75 to +12.20 ms at 16 (scene pass 27.2 ms at 0 steps, 95 ms the whole frame); on the RTX 3500 Ada from
 +0.23–0.27 to +0.39 ms at 4 steps and from about +0.34 to +0.53 ms at 16, inside a regime. At the shore on the RTX:
 +0.04 ms, the geometry draws nearly everything there.
+
+**Under Windows with the read at one level of detail** (2026-12-31, engine `01fdb409`, the same machine and method,
+run `2026-12-31-multi-layered-parallax-share-at-a-level-of-detail-on-windows`), the parallax over 0 steps at 4 / 16
+steps, scene pass, medians of 5 launches:
+
+| Device, pose | One level of detail | The anisotropic read | 2026-12-30, before the share |
+|---|---|---|---|
+| RTX 3500 Ada, rock pose of 2026-12-30 | +0.25 / +0.34 ms | +0.39 / +0.53 | +0.23 to 0.27 / +0.32 to 0.36 |
+| RTX 3500 Ada, rock slope | +0.35 / +0.45 ms | +0.52 / +0.68 | - |
+| Intel Raptor Lake-S, rock pose of 2026-12-30 | +6.57 / +10.29 ms | +7.88 / +12.20 | +4.98 / +7.75 |
+| Intel Raptor Lake-S, rock slope | +7.26 / +10.91 ms | +8.69 / +12.93 | - |
+| Intel Raptor Lake-S, shore | +4.36 / +6.42 ms | +4.66 / +6.73 | - |
+
+The RTX is back to its price of before the share. The Intel device gives back about 45 % of what the share had
+added: 1.6 / 2.5 ms are left over 2026-12-30 (§ Known gaps). The picture is the anisotropic form's to the eye on
+both devices (no curtain, no slice, the crests kept, 0 `VUID-`); on the Intel device it moves by 1.4 to 1.9 levels
+on the rock slope, spread over the picture, with no repeat of that run to subtract.
 
 **On the RTX 3070 Ti (mesh shader: the parallax takes the band between 4 and 1 pixel only)**:
 
@@ -1532,10 +1567,13 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
   hands its relief over (4 to 2 pixels of depth) the two are cross-faded by `i.relief.x`; no seam looked for in
   motion. On a device without mesh shader a tuft narrower than the relief is deep is painted on the relief of what
   it covers, it does not stand over it.
-- **What the averaged read of the march costs since it is one read at a level of detail is measured on an Intel
-  integrated GPU under Linux only**, on a machine which was not at rest (§ The shares of the march): the Apple M6
-  and Windows figures of § Cost are those of the anisotropic read it replaced (+0.66 ms on a rock slope at 4 steps on
-  the M6, the parallax 1.5 to 1.6 times its price of the day before under Windows), to be taken again there. A
+- **The averaged read of the march still costs +0.24 ms on a rock slope at 4 steps on an Apple M6** (+0.07 ms at
+  the shore), a third more than the parallax of before the share, since it is one read at a level of detail (§ Cost;
+  +0.66 ms with the anisotropic read it replaced). **On an Intel integrated GPU under Windows it still costs 1.6 ms
+  at 4 steps and 2.5 ms at 16** over the parallax of before the share (a scene pass of 27 to 39 ms there; § Cost);
+  on an RTX 3500 Ada, nothing measurable. What would take the rest: reading the averaged height once per layer and
+  per march instead of at each call was measured to be the most expensive form (§ The shares of the march); not
+  tried: a height averaged in advance in its own small slice, read without a level. A
   pixel still reads the relief once, once per linear step until it crosses, then a fixed count of bisections, and
   each of those calls reads a layer which covers in part twice (three planes each when it is triplanar).
 - **Short vertical streaks under some tufts of grass on a rock slope** drawn by the parallax (Apple M6, 2026-12-31,

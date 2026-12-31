@@ -74,15 +74,18 @@
 #include "FileSystem.hpp"
 #include "Graphics/CelestialBody.hpp"
 #include "Graphics/FrameCapture.hpp"
+#include "Graphics/Geometry/HeightfieldMasks.hpp"
 #include "Graphics/Geometry/IndexedVertexResource.hpp"
+#include "Graphics/Geometry/MaskStroke.hpp"
 #include "Graphics/Geometry/ResourceGenerator.hpp"
 #include "Graphics/Geometry/Types.hpp"
 #include "Graphics/ImposterAtlas.hpp"
-#include "Graphics/Material/Interface.hpp"
+#include "Graphics/Material/LayeredResource.hpp"
+#include "Graphics/Material/LayerRules.hpp"
 #include "Graphics/Material/SkyAtmosphereResource.hpp"
 #include "Graphics/Material/StandardResource.hpp"
 #include "Graphics/Material/StoreMaterial.hpp"
-#include "Graphics/RasterizationOptions.hpp"
+#include "Graphics/Renderable/Abstract.hpp"
 #include "Graphics/Renderable/AbstractBackground.hpp"
 #include "Graphics/Renderable/BasicGroundResource.hpp"
 #include "Graphics/Renderable/DynamicSkyResource.hpp"
@@ -133,6 +136,7 @@
 #include "Scenes/SceneDataConsumer.hpp"
 #include "Scenes/SeaLevelInterface.hpp"
 #include "Scenes/StaticEntity.hpp"
+#include "StaticVector.hpp"
 #include "String.hpp"
 #include "VertexFactory/CapUVMapping.hpp"
 #include "Vulkan/Image.hpp"
@@ -1835,7 +1839,7 @@ namespace EmEn::Scenes
 				});
 			}, Console::CommandHint::Idempotent);
 
-		this->bindCommand("getGroundLevel", "Returns the ground height of the active scene at a world X/Z as JSON: 'position' from the bilinear height field (getLevelAt()), 'surface' the exact height of the rendered triangle there (what the physics collides; null outside the ground), and the ground normal.",
+		this->bindCommand("getGroundLevel", "Returns the ground of the active scene at a world X/Z as JSON: 'position' from the bilinear height field (getLevelAt()), 'surface' the exact height of the rendered triangle there (what the physics collides; null outside the ground), the ground 'normal', 'masks' the four painted masks there from 0 to 1 (null for a ground without masks; paintGroundMask() paints them), 'maskStore' what those masks hold (their tiles, their bytes, and the bytes sent to the graphics card since the load: a stroke is counted one frame later; null without masks), and 'layers' where the layers of the ground's material lie there, computed in C++ by the rules its fragment program runs, the sea of the scene at rest: per layer the name of its material, its 'mask' (what its rule gives), 'painted' (what the mask which paints it gives) and its 'share' of the surface, the heights of the textures taken as neutral (null when the material is not a layered one).",
 			{
 				{"x", "The world X coordinate."},
 				{"z", "The world Z coordinate."}
@@ -1905,8 +1909,162 @@ namespace EmEn::Scenes
 						info << "null";
 					}
 
+					const auto normal = groundLevel->getNormalAt(position);
+
 					info << R"(,"normal":)";
-					writeJSONVector(info, groundLevel->getNormalAt(position));
+					writeJSONVector(info, normal);
+
+					/* The masks painted there, and what holds them. */
+					const auto takesMasks = groundLevel->takesMasks();
+					const auto masksThere = groundLevel->masksAt(positionX, positionZ);
+
+					if ( takesMasks )
+					{
+						const auto masks = groundLevel->masks();
+
+						info << R"(,"masks":[)" << jsonNumber(masksThere[0]) << ',' << jsonNumber(masksThere[1]) << ',' << jsonNumber(masksThere[2]) << ',' << jsonNumber(masksThere[3]) << ']';
+						info << R"(,"maskStore":{"tiles":)" << ( masks != nullptr ? masks->tileCount() : 0 );
+						info << R"(,"bytes":)" << ( masks != nullptr ? masks->memoryOccupied() : 0 );
+						info << R"(,"uploadedBytes":)" << groundLevel->maskUploadedBytes() << '}';
+					}
+					else
+					{
+						info << R"(,"masks":null,"maskStore":null)";
+					}
+
+					/* The layers of the ground's material there, by the rules its fragment program runs. */
+					const auto * renderable = std::as_const(*groundLevel).asRenderable();
+					const auto * material = renderable != nullptr && renderable->layerCount() > 0 ? renderable->material(0) : nullptr;
+					const auto * layered = material != nullptr ? material->asLayered() : nullptr;
+
+					info << R"(,"layers":)";
+
+					if ( layered != nullptr && layered->isLoaded() )
+					{
+						const auto seaLevel = activeScene->seaLevel();
+						const auto surfaceHeight = probe.found() && std::isfinite(probe.height()) ? probe.height() : level;
+						const auto weights = layered->rules().weights({
+							.position = Math::Vector< 3, float >{positionX, surfaceHeight, positionZ},
+							.normal = normal,
+							.masks = masksThere,
+							.waterLevel = seaLevel != nullptr ? std::optional< float >{seaLevel->getLevel()} : std::nullopt
+						});
+
+						/* JSON has no number for what is not one. */
+						const auto number = [] (float value) {
+							return std::isfinite(value) ? Json::Value{static_cast< double >(value)} : Json::Value{};
+						};
+
+						Json::Value layers{Json::arrayValue};
+
+						for ( size_t layer = 0; layer < weights.shares.size(); ++layer )
+						{
+							Json::Value entry{Json::objectValue};
+							entry["layer"] = static_cast< Json::UInt >(layer);
+							entry["material"] = layered->layerMaterialName(layer);
+							entry["mask"] = number(weights.masks[layer]);
+							entry["painted"] = number(weights.painted[layer]);
+							entry["share"] = number(weights.shares[layer]);
+
+							layers.append(entry);
+						}
+
+						info << FastJSON::stringify(layers);
+					}
+					else
+					{
+						info << "null";
+					}
+
+					info << '}';
+
+					return Console::CommandResult::json(info.str());
+				});
+			});
+
+		this->bindCommand("paintGroundMask", "Paints a dab, or a straight stroke, of a round brush in one painted mask of the ground of the active scene, live: every point of the mask under the brush is pulled toward 'value' by opacity x the weight of the brush (1 in its core, hardness x radius, falling smoothly to 0 at the radius). Only the tiles of the masks the stroke touches are replaced, and only the texels it changed are sent to the graphics card, at the next frame. Answers as JSON 'points', the count of mask points changed, and 'zone', the rectangle they lie in, in metres (null when nothing changed: outside the ground, or the mask already at the value). Nothing is saved: the masks last as long as the scene (getGroundLevel() reads them at a place).",
+			{
+				Console::Parameter{"mask", "The mask to paint, 0 to 3: the one a layer of the ground's material names as its mask."}.atLeast(0).atMost(static_cast< int32_t >(Graphics::Geometry::HeightfieldMasks::ChannelCount) - 1),
+				Console::Parameter{"value", "The value the brush pulls the mask toward, 0 to 1: 1 lays the layer, 0 takes it away."}.atLeast(0.0F).atMost(1.0F),
+				{"radius", "The radius of the brush, in metres (greater than 0)."},
+				{"x", "The world X of the dab, or of the start of the stroke, in metres."},
+				{"z", "The world Z of it."},
+				{"toX", "The world X of the end of the stroke. Omitted with toZ: a dab."},
+				{"toZ", "The world Z of the end of the stroke. Given with toX, or not at all."},
+				Console::Parameter{"hardness", "The share of the radius which paints at full strength, 0 to 1: 1 is a hard disc, 0 a brush which fades from its centre.", 0.5F}.atLeast(0.0F).atMost(1.0F),
+				Console::Parameter{"opacity", "How far one pass pulls the mask toward the value, 0 to 1: 1 reaches it in the core.", 1.0F}.atLeast(0.0F).atMost(1.0F)
+			},
+			[inActiveScene] (int32_t mask, float value, float radius, float positionX, float positionZ, std::optional< float > toX, std::optional< float > toZ, float hardness, float opacity) {
+				if ( mask < 0 || std::cmp_greater_equal(mask, Graphics::Geometry::HeightfieldMasks::ChannelCount) )
+				{
+					return Console::CommandResult::error("The mask is 0, 1, 2 or 3 !");
+				}
+
+				if ( !std::isfinite(value) || value < 0.0F || value > 1.0F || !std::isfinite(hardness) || hardness < 0.0F || hardness > 1.0F || !std::isfinite(opacity) || opacity < 0.0F || opacity > 1.0F )
+				{
+					return Console::CommandResult::error("The value, the hardness and the opacity are numbers from 0 to 1 !");
+				}
+
+				if ( !std::isfinite(radius) || radius <= 0.0F )
+				{
+					return Console::CommandResult::error("The radius is a finite number greater than 0 !");
+				}
+
+				if ( toX.has_value() != toZ.has_value() )
+				{
+					return Console::CommandResult::error("The end of a stroke is given by toX and toZ together, or not at all !");
+				}
+
+				const auto endX = toX.value_or(positionX);
+				const auto endZ = toZ.value_or(positionZ);
+
+				if ( !std::isfinite(positionX) || !std::isfinite(positionZ) || !std::isfinite(endX) || !std::isfinite(endZ) )
+				{
+					return Console::CommandResult::error("The coordinates must be finite !");
+				}
+
+				return inActiveScene([&] (const std::shared_ptr< Scene > & activeScene) {
+					const auto groundLevel = activeScene->groundLevel();
+
+					if ( groundLevel == nullptr )
+					{
+						return Console::CommandResult::error("The active scene has no ground !");
+					}
+
+					if ( !groundLevel->takesMasks() )
+					{
+						return Console::CommandResult::error("The ground of the active scene has no masks to paint !");
+					}
+
+					const auto painted = groundLevel->paintMasks({
+						.fromX = positionX,
+						.fromZ = positionZ,
+						.toX = endX,
+						.toZ = endZ,
+						.radius = radius,
+						.value = value,
+						.hardness = hardness,
+						.opacity = opacity,
+						.mask = static_cast< uint32_t >(mask)
+					});
+
+					if ( !painted.has_value() )
+					{
+						return Console::CommandResult::error("The ground of the active scene refused the stroke !");
+					}
+
+					std::stringstream info;
+					info << R"({"points":)" << painted->pointCount << R"(,"zone":)";
+
+					if ( painted->pointCount > 0 )
+					{
+						info << R"({"lowX":)" << jsonNumber(painted->lowX) << R"(,"lowZ":)" << jsonNumber(painted->lowZ) << R"(,"highX":)" << jsonNumber(painted->highX) << R"(,"highZ":)" << jsonNumber(painted->highZ) << '}';
+					}
+					else
+					{
+						info << "null";
+					}
+
 					info << '}';
 
 					return Console::CommandResult::json(info.str());

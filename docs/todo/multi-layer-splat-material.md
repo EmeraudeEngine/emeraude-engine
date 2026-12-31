@@ -385,10 +385,29 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
 **Left in this item, in the order proposed** (each one a lot with its own proof; the owner ranks them):
 
 1. what is left of the masks (the DRAINAGE computed from the relief, the owner's third source, is delivered: the
-   paragraph above this list): a BRUSH (console commands which paint a mask in place, uploading only what changed: today
-   masks are given whole); a console command which answers what the ground is at a point (height, normal, masks,
-   layers), which would also run the masks' side of `LayerRules::weights()` and `masksAt()`, compiled and not run
-   today; finer masks on a large terrain (1 m on 16 km needs a sparse store: doc 64 § Unreal Engine 5 and Unity);
+   paragraph above this list). **The BRUSH is delivered on Linux (2026-12-31)**: the masks are held in tiles
+   shared by pointer, `paintGroundMask()` paints one in place and uploads the texels it changed (172 bytes for a dab
+   where a whole set is 5 MiB), `getGroundLevel()` answers the masks and the layers at a place, the testbed saves
+   and loads a set (doc 64 § The brush, run `2026-12-31-rtx-3070-ti-ground-mask-brush`). **Left**: its run on
+   macOS and Windows (first compilation of the tiles there); the tool it is not yet (doc 64 § Known gaps: one round
+   shape, no undo, no stroke through points, its time not measured); what is planted by the masks does not follow a
+   stroke; finer masks on a large terrain: the tiles are the sparse store on the CPU, the clipmap and the single
+   fineness of a terrain are what remains (doc 64 § Unreal Engine 5 and Unity).
+   **Owner, 2026-12-31, three answers** (the lot which follows the parallax): "Le pinceau d'abord" (before the live
+   tuning and before the finer masks); "Tuiles, copie à l'écriture" (the masks become tiles shared by pointer, a
+   stroke replaces only the tiles it touches, the readers keep their view without a long lock, the tiles never
+   painted share one empty tile: the same structure is the sparse store of the finer masks; close to the landscape
+   components of Unreal Engine 5, where Unity's `SetAlphamaps` edits one whole map in place; not kept: the present
+   object edited in place under a readers-writer lock, and a brush drawn on the GPU, which leaves the CPU copy
+   behind); "Export par le moteur, fichier par l'application" (the engine gives a mask as a grey image and reads it
+   back, the application decides the file: no path is chosen by the engine). **Three more, the commands** (owner,
+   2026-12-31): "Une commande, vers une valeur" (`paintGroundMask(mask, value, radius, x, z, toX, toZ, hardness =
+   0.5, opacity = 1)`: a dab or a straight stroke which pulls the mask toward `value`, as Unity's brush with its
+   opacity and target strength; not kept: two commands which add and remove as the landscape paint tool of Unreal
+   Engine 5, a stroke given as a list of points); "Étendre getGroundLevel" (it gains `normal`, `masks` and
+   `layers`, no second command); "Stage, un PNG gris par masque" (the testbed's `Stage.saveGroundMasks(name)` and
+   `Stage.loadGroundMasks(name)`, one grey PNG per mask which is not empty under the user's data folder; not
+   kept: one RGBA image, whose fourth mask would be its alpha);
 2. what is left of the triplanar per layer, delivered and proven on Linux on 2026-12-29 (doc 63 § The
    triplanar layers; owner: "Triplanaire, projections nulles sautées", "Repère tangent donné au matériau",
    "`TileMetres` et `FarTileMetres`", "Textures seulement, bruit ensuite"): (verified on macOS and
@@ -420,8 +439,9 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    Linux (RTX 3070 Ti and the Intel integrated GPU as the device without mesh shader), macOS (Apple M6: 0
    `VUID-`, +0.1 to +0.6 ms of scene pass) and Windows (RTX 3500 Ada and its Intel GPU: 0 `VUID-`; run
    `2026-12-30-multi-layered-parallax-on-macos-and-windows`). A defect found on macOS, curtains where a thin layer
-   covers another, is corrected (the march compares a layer in part by its averaged height, owner 2026-12-31; item
-   `layered-parallax-curtains-where-a-thin-layer-covers` until macOS confirms). What is left: the parallax casts no shadow on itself and writes no depth (below Unreal Engine 5 and Unity
+   covers another, is corrected and checked on the three OS (the march compares a layer in part by its averaged
+   height, owner 2026-12-31; doc 63 § The shares of the march, § Cost: its price is given back on the RTX devices,
+   in part on an Apple M6 and on an Intel integrated GPU). What is left: the parallax casts no shadow on itself and writes no depth (below Unreal Engine 5 and Unity
    HDRP there: doc 63 § Known gaps), the far scale of a layer in the relief, the stack on a flat displaced grid
    and on a mesh (no demo);
 6. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at

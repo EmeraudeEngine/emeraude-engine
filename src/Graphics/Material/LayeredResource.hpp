@@ -303,6 +303,14 @@ namespace EmEn::Graphics::Material
 				return ClassId;
 			}
 
+			/** @copydoc EmEn::Graphics::Material::Interface::asLayered() const */
+			[[nodiscard]]
+			const LayeredResource *
+			asLayered () const noexcept override
+			{
+				return this;
+			}
+
 			/**
 			 * @copydoc EmEn::Resources::ResourceTrait::load()
 			 * @note The neutral material has no file: one grey layer, 4 texels a side.

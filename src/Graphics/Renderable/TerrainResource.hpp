@@ -44,6 +44,7 @@
 /* Local inclusions for usages. */
 #include "BlobTrait.hpp"
 #include "Graphics/Geometry/CDLODTerrainResource.hpp"
+#include "Graphics/Geometry/MaskStroke.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Pixmap.hpp"
@@ -55,7 +56,6 @@
 namespace EmEn::Graphics::Geometry
 {
 	class HeightfieldDetailSurfaceResource;
-	class HeightfieldMasks;
 }
 
 namespace EmEn::Graphics::Renderable
@@ -314,6 +314,30 @@ namespace EmEn::Graphics::Renderable
 			}
 
 			/**
+			 * @brief Returns the cells a side of the masks the terrain takes: cells / CDLODTerrainParameters::maskCells.
+			 * @note Any thread, once the terrain is loaded.
+			 * @return uint32_t 0 for a terrain loaded without masks.
+			 */
+			[[nodiscard]]
+			uint32_t
+			maskCellCount () const noexcept override
+			{
+				return m_geometry->maskCellCount();
+			}
+
+			/**
+			 * @brief Returns the masks of the terrain as they are now (Geometry::CDLODTerrainResource::masks()).
+			 * @note Any thread.
+			 * @return std::shared_ptr< const Geometry::HeightfieldMasks > Null without masks.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< const Geometry::HeightfieldMasks >
+			masks () const noexcept override
+			{
+				return m_geometry->masks();
+			}
+
+			/**
 			 * @brief Gives the terrain its masks, or other ones: what its material reads as 'masks' (a layered
 			 * material's painted layers), and what masksAt() answers.
 			 * @note Any thread, once the terrain is loaded with CDLODTerrainParameters::maskCells above 0.
@@ -322,9 +346,25 @@ namespace EmEn::Graphics::Renderable
 			 */
 			[[nodiscard]]
 			bool
-			setMasks (std::shared_ptr< const Geometry::HeightfieldMasks > masks) noexcept
+			setMasks (const std::shared_ptr< const Geometry::HeightfieldMasks > & masks) noexcept override
 			{
-				return m_geometry->setMasks(std::move(masks));
+				return m_geometry->setMasks(masks);
+			}
+
+			/**
+			 * @brief Paints a dab or a stroke of a round brush in a mask of the terrain, in place: only the tiles of
+			 * the masks the stroke touches are replaced, only the texels it changed are uploaded
+			 * (Geometry::CDLODTerrainResource::paintMasks()).
+			 * @note Any thread, once the terrain is loaded; two strokes follow each other.
+			 * @param stroke The stroke, in metres of the world (the terrain is centred on its origin).
+			 * @return std::optional< Geometry::MaskPaint > What changed; nothing, traced, for a terrain loaded without
+			 * masks.
+			 */
+			[[nodiscard]]
+			std::optional< Geometry::MaskPaint >
+			paintMasks (const Geometry::MaskStroke & stroke) noexcept override
+			{
+				return m_geometry->paintMasks(stroke);
 			}
 
 			/**
@@ -336,9 +376,22 @@ namespace EmEn::Graphics::Renderable
 			 */
 			[[nodiscard]]
 			Base::Math::Vector< 4, float >
-			masksAt (float positionX, float positionZ) const noexcept
+			masksAt (float positionX, float positionZ) const noexcept override
 			{
 				return m_geometry->masksAt(positionX, positionZ);
+			}
+
+			/**
+			 * @brief Returns the bytes sent to the mask clipmap since the terrain was loaded
+			 * (Geometry::CDLODTerrainResource::maskUploadedBytes()).
+			 * @note Any thread.
+			 * @return uint64_t
+			 */
+			[[nodiscard]]
+			uint64_t
+			maskUploadedBytes () const noexcept override
+			{
+				return m_geometry->maskUploadedBytes();
 			}
 
 			/**

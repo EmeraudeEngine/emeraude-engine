@@ -56,6 +56,7 @@ namespace EmEn::Vulkan
 
 namespace EmEn::Graphics::Material
 {
+	class LayeredResource;
 	struct GPURTMaterialData;
 	struct RTTextureSlot;
 }
@@ -800,6 +801,19 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			virtual const Scenes::WaterMedium *
 			waterVolume () const noexcept
+			{
+				return nullptr;
+			}
+
+			/**
+			 * @brief Returns this material as a layered one, when it is one: its layers and the rules which lay them.
+			 * @note Replaces a cast (the cascade builds without RTTI): only Material::LayeredResource overrides it
+			 * and returns itself.
+			 * @return const LayeredResource * Null for every other material (the default).
+			 */
+			[[nodiscard]]
+			virtual const LayeredResource *
+			asLayered () const noexcept
 			{
 				return nullptr;
 			}

@@ -51,6 +51,7 @@
 #include "Graphics/Geometry/HeightfieldSurface.hpp"
 #include "Graphics/Geometry/Interface.hpp"
 #include "Graphics/Geometry/LODView.hpp"
+#include "Graphics/Geometry/MaskStroke.hpp"
 #include "Graphics/ImageViewTexture.hpp"
 #include "Graphics/Renderer.hpp"
 #include "Math/Base.hpp"
@@ -1457,12 +1458,102 @@ namespace EmEn::Graphics::Geometry
 			return false;
 		}
 
+		/* A stroke being painted ends first: it would otherwise give back the masks it started from. */
+		const Base::MutexLock edit{m_masksEditAccess};
 		const Base::MutexLock lock{m_masksAccess};
 
 		m_masks = std::move(masks);
+		/* Everything is uploaded again: what the strokes changed with it. */
+		m_paintedRects.clear();
 		++m_masksGeneration;
 
 		return true;
+	}
+
+	std::optional< MaskPaint >
+	CDLODTerrainResource::paintMasks (const MaskStroke & stroke) noexcept
+	{
+		if ( !this->takesMasks() )
+		{
+			TraceError{ClassId} << "Terrain '" << this->name() << "' has no masks to paint: it is not loaded, or it was loaded without any (CDLODTerrainParameters::maskCells is 0) !";
+
+			return std::nullopt;
+		}
+
+		const Base::MutexLock edit{m_masksEditAccess};
+
+		/* The masks painted share every tile of the ones the terrain holds, which nobody writes. */
+		HeightfieldMasks painted;
+
+		if ( const auto current = this->masks(); current != nullptr )
+		{
+			painted = current->editableCopy();
+		}
+		else
+		{
+			if ( !painted.initialize(m_cellCount / m_parameters.maskCells) )
+			{
+				TraceError{ClassId} << "Terrain '" << this->name() << "' cannot hold masks of " << (m_cellCount / m_parameters.maskCells) << " cells a side !";
+
+				return std::nullopt;
+			}
+
+			painted.buildPyramid();
+		}
+
+		/* From metres around the centre of the terrain to points from its corner at the minimum X and Z. */
+		const auto spacing = m_cellSize * static_cast< float >(m_parameters.maskCells);
+		const auto halfSize = static_cast< float >(m_cellCount) * m_cellSize * 0.5F;
+		auto inPoints = stroke;
+		inPoints.fromX = (stroke.fromX + halfSize) / spacing;
+		inPoints.fromZ = (stroke.fromZ + halfSize) / spacing;
+		inPoints.toX = (stroke.toX + halfSize) / spacing;
+		inPoints.toZ = (stroke.toZ + halfSize) / spacing;
+		inPoints.radius = stroke.radius / spacing;
+
+		const auto result = painted.paint(inPoints);
+
+		if ( result.pointCount == 0 )
+		{
+			return MaskPaint{};
+		}
+
+		painted.refreshPyramid(result.changed);
+
+		{
+			const Base::MutexLock lock{m_masksAccess};
+
+			m_masks = std::make_shared< const HeightfieldMasks >(std::move(painted));
+
+			if ( m_paintedRects.full() )
+			{
+				/* The render thread did not come for them (a window which is not drawn): one rectangle around all. */
+				auto around = result.changed;
+
+				for ( const auto & rect : m_paintedRects )
+				{
+					around.x0 = std::min(around.x0, rect.x0);
+					around.z0 = std::min(around.z0, rect.z0);
+					around.x1 = std::max(around.x1, rect.x1);
+					around.z1 = std::max(around.z1, rect.z1);
+				}
+
+				m_paintedRects.clear();
+				m_paintedRects.push_back(around);
+			}
+			else
+			{
+				m_paintedRects.push_back(result.changed);
+			}
+		}
+
+		return MaskPaint{
+			.pointCount = result.pointCount,
+			.lowX = (static_cast< float >(result.changed.x0) * spacing) - halfSize,
+			.lowZ = (static_cast< float >(result.changed.z0) * spacing) - halfSize,
+			.highX = (static_cast< float >(result.changed.x1) * spacing) - halfSize,
+			.highZ = (static_cast< float >(result.changed.z1) * spacing) - halfSize
+		};
 	}
 
 	std::shared_ptr< const HeightfieldMasks >
@@ -1525,6 +1616,55 @@ namespace EmEn::Graphics::Geometry
 		return rects;
 	}
 
+	std::vector< CDLODTerrainResource::LatticeRect >
+	CDLODTerrainResource::repaintedRects (const HeightfieldMasks & masks, const Base::StaticVector< MaskPointRect, MaxPaintedRects > & painted, uint32_t level, const WindowMove & move, int64_t size) noexcept
+	{
+		std::vector< LatticeRect > rects;
+
+		/* What the window held before this frame and still holds. */
+		const LatticeRect kept{
+			.x0 = std::max(move.from[0], move.to[0]),
+			.z0 = std::max(move.from[1], move.to[1]),
+			.x1 = std::min(move.from[0], move.to[0]) + size,
+			.z1 = std::min(move.from[1], move.to[1]) + size
+		};
+
+		if ( kept.x1 <= kept.x0 || kept.z1 <= kept.z0 )
+		{
+			return rects;
+		}
+
+		/* Lattice index 0 is the centre of the surface (HeightfieldMasks::texel()). */
+		const auto last = static_cast< int64_t >(masks.cellCount() >> level);
+		const auto offset = last / 2;
+
+		for ( const auto & rect : painted )
+		{
+			const auto points = masks.levelRect(rect, level);
+
+			if ( points.isEmpty() )
+			{
+				continue;
+			}
+
+			/* NOTE: A point of the border is what every texel beyond it reads: a stroke which changed one changes
+			 * the window up to its edge. */
+			const LatticeRect changed{
+				.x0 = std::max(points.x0 == 0 ? kept.x0 : static_cast< int64_t >(points.x0) - offset, kept.x0),
+				.z0 = std::max(points.z0 == 0 ? kept.z0 : static_cast< int64_t >(points.z0) - offset, kept.z0),
+				.x1 = std::min(std::cmp_greater_equal(points.x1, last) ? kept.x1 : static_cast< int64_t >(points.x1) + 1 - offset, kept.x1),
+				.z1 = std::min(std::cmp_greater_equal(points.z1, last) ? kept.z1 : static_cast< int64_t >(points.z1) + 1 - offset, kept.z1)
+			};
+
+			if ( changed.x1 > changed.x0 && changed.z1 > changed.z0 )
+			{
+				rects.push_back(changed);
+			}
+		}
+
+		return rects;
+	}
+
 	uint32_t
 	CDLODTerrainResource::maskTexelCount () const noexcept
 	{
@@ -1581,6 +1721,7 @@ namespace EmEn::Graphics::Geometry
 	CDLODTerrainResource::updateMaskClipmap (const Vector< 3, float > & lodViewPosition, uint32_t frameIndex, bool full) noexcept
 	{
 		std::shared_ptr< const HeightfieldMasks > masks;
+		Base::StaticVector< MaskPointRect, MaxPaintedRects > painted;
 		uint32_t generation = 0;
 
 		{
@@ -1588,10 +1729,15 @@ namespace EmEn::Graphics::Geometry
 
 			masks = m_masks;
 			generation = m_masksGeneration;
+			painted = m_paintedRects;
+			m_paintedRects.clear();
 		}
 
-		/* Other masks were given: every level is written again. */
-		const bool whole = full || generation != m_uploadedMasksGeneration;
+		/* Other masks were given, or strokes were taken by an update which failed: every level is written again. */
+		const bool whole = full || generation != m_uploadedMasksGeneration || m_maskClipmapStale;
+
+		/* What was taken is owed until this update is submitted. */
+		m_maskClipmapStale = whole || !painted.empty();
 
 		std::vector< uint8_t > stagingData;
 		std::vector< VkBufferImageCopy > copies;
@@ -1615,11 +1761,21 @@ namespace EmEn::Graphics::Geometry
 				const WindowMove move{.from = this->maskWindowFor(previous), .to = this->maskWindowFor(this->levelCenterFor(level, lodViewPosition))};
 
 				this->stageMaskRects(level, enteredRects(move, texels, whole), masks.get(), stagingData, copies);
+
+				/* What the strokes changed where the window did not move. */
+				if ( !whole && masks != nullptr && !painted.empty() )
+				{
+					this->stageMaskRects(level, repaintedRects(*masks, painted, level, move, texels), masks.get(), stagingData, copies);
+				}
 			}
 		}
 
 		if ( copies.empty() )
 		{
+			/* The strokes changed nothing any window holds. */
+			m_maskClipmapStale = false;
+			m_uploadedMasksGeneration = generation;
+
 			return true;
 		}
 
@@ -1707,6 +1863,8 @@ namespace EmEn::Graphics::Geometry
 
 		m_maskImage->setCurrentImageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		m_uploadedMasksGeneration = generation;
+		m_maskClipmapStale = false;
+		m_maskUploadedBytes.fetch_add(stagingData.size(), std::memory_order_relaxed);
 
 		if ( whole )
 		{

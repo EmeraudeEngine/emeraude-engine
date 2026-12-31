@@ -323,6 +323,11 @@ Two interfaces define scene-wide physical levels for gameplay queries:
 - `getLevelAt(x, z, deltaY)` - Returns position with Y = ground level + delta
 - `getNormalAt(worldPosition)` - Surface normal at position
 - `updateVisibility(cameraPosition)` - LOD/visibility hint (logic thread, once per cycle; `TerrainResource` re-centres its RAY-TRACING PROXY from here through the engine `ThreadPool`, never a raw `std::thread` — the publication is the render thread's; the clipmap it draws with follows the camera on the RENDER thread every frame, `Geometry::Interface::updateSurfaceVideoMemory()`, `src/Graphics/AGENTS.md` § "Adaptive geometries")
+- `maskCellCount()`, `takesMasks()`, `masks()`, `setMasks(masks)`, `paintMasks(stroke)`, `masksAt(x, z)`,
+  `maskUploadedBytes()` - The painted masks of the ground (2026-12-31): virtual, "no masks" by default (0, null,
+  refused, nothing painted, zeros), overridden by `TerrainResource`. Any thread. How the console
+  (`paintGroundMask`, `getGroundLevel`) and an application reach a terrain's masks from a scene, without a cast
+  (graphics doc `64-heightfield-masks.md` § The brush)
 
 **SeaLevelInterface** (`Scenes/SeaLevelInterface.hpp`):
 - `getLevel()` - Constant water height

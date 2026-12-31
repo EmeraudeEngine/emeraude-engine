@@ -6,6 +6,9 @@
 > `docs/rundb/2026-12-29-apple-m6-heightfield-masks-validation.md`; on Windows:
 > `docs/rundb/2026-12-29-multi-heightfield-masks-validation-on-windows.md`. What a layered material does with them:
 > graphics doc 63 § The painted masks.
+> **The brush, 2026-12-31** (owner: "Le pinceau d'abord", "Tuiles, copie à l'écriture", "Export par le moteur,
+> fichier par l'application", "Une commande, vers une valeur", "Étendre getGroundLevel"): § The brush. Run:
+> `docs/rundb/2026-12-31-rtx-3070-ti-ground-mask-brush.md`.
 
 ## What it is
 
@@ -16,10 +19,15 @@ reads `i.masks` (a `vec4`, each from 0 to 1) in its surface function.
 
 | Piece | Where | Role |
 |---|---|---|
-| `Geometry::HeightfieldMasks` | `src/Graphics/Geometry/HeightfieldMasks.{hpp,cpp}` | the CPU object: the four masks at every point of a lattice, and their pyramid. No GPU object |
+| `Geometry::HeightfieldMasks` | `src/Graphics/Geometry/HeightfieldMasks.{hpp,cpp}` | the CPU object: the four masks at every point of a lattice, and their pyramid, held in tiles. No GPU object |
+| `Geometry::MaskStroke`, `MaskPointRect`, `MaskPaint` | `src/Graphics/Geometry/MaskStroke.hpp` | a dab or a stroke of a round brush, the rectangle of points it changed, what it answers in metres |
 | `CDLODTerrainParameters::maskCells` | `CDLODTerrainResource.hpp` | cells of the terrain per mask texel (the fineness); 0 = a terrain without masks |
 | `CDLODTerrainResource::setMasks()`, `masks()`, `masksAt()` | same | gives the masks to a loaded terrain (any thread); reads them back in C++ |
-| `Renderable::TerrainResource::setMasks()`, `masksAt()` | `TerrainResource.hpp` | the same, from the renderable a scene holds |
+| `CDLODTerrainResource::paintMasks()`, `maskCellCount()`, `maskUploadedBytes()` | same | paints a stroke in place (any thread); the cells a side the terrain asks of its masks; the bytes sent to the clipmap since the load |
+| `Renderable::TerrainResource`: the same seven | `TerrainResource.hpp` | the same, from the renderable a scene holds |
+| `Scenes::GroundLevelInterface::maskCellCount()`, `takesMasks()`, `masks()`, `setMasks()`, `paintMasks()`, `masksAt()`, `maskUploadedBytes()` | `src/Scenes/GroundLevelInterface.hpp` | what the ground of a scene answers about its masks: virtual, "no masks" by default, overridden by the terrain. The console and an application reach a terrain through it, without a cast |
+| `Material::Interface::asLayered()` | `Material/Interface.hpp` | a material as a layered one (null by default): how `getGroundLevel` finds the rules of the ground's material |
+| `Core.SceneManagerService.paintGroundMask()`, `getGroundLevel()` | `src/Scenes/Manager.console.cpp` | the brush, and what the ground is at a place (height, normal, masks, what holds them, layers) |
 | binding 3 of the heightfield surface set, `hfSurface.masks`, `hfMasksAt(xz)` | `HeightfieldSurface.hpp`, `Saphir/Generator/HeightfieldSurfaceHelper.cpp` | the mask clipmap and its reading in a fragment stage (saphir doc 19) |
 | `SurfaceProgram::Requirement::SurfaceMasks` | `Material/SurfaceProgram.{hpp,cpp}` | a surface function asks for `i.masks`; `"SurfaceMasks"` in a material written in GLSL (graphics doc 46) |
 
@@ -42,10 +50,28 @@ reads `i.masks` (a `vec4`, each from 0 to 1) in its surface function.
   of dry stream beds. The engine has no part in it but `setChannel()`: one more mask, no new binding, no cost of
   its own (run on the testbed's terrain, 2049 points a side stretched over the 4097 of the masks: 0 validation
   message on Linux and on macOS).
+- **Held in tiles since 2026-12-31**: every level is a table of tiles of 64 × 64 points (`TilePoints`, 16 KiB a
+  tile, the four masks interleaved). A tile nothing was written in does not exist: it reads as zeros and takes no
+  memory, and a point written back to zero in a tile which does not exist creates none. Nothing of the API of
+  before changed (`set()`, `value()`, `setChannel()`, `buildPyramid()`, `sample()`, `texel()` answer the same
+  numbers: the pictures of the testbed's terrain are the ones of before).
 - Never written again once given to a terrain (`std::shared_ptr< const HeightfieldMasks >`): changing a mask is
-  giving other masks. A brush which edits in place is a later lot (§ Known gaps).
-- Memory: `(cells + 1)² × 4` bytes and a third more for the pyramid — 85.4 MiB for 4096 cells (a 16 km terrain at
-  4 m), 5.3 MiB for 1024 cells.
+  giving other masks. `editableCopy()` gives masks which SHARE every tile of the ones they are taken from; what
+  is written in the copy replaces only the tiles it touches (a tile is cloned at its first write), and whoever
+  holds the old masks keeps reading them as they were, without a lock. The object cannot be copied otherwise
+  (the copy constructor is deleted; a moved-from object is empty).
+- `paint(MaskStroke)` (places in POINTS of the finest level) writes a dab or a stroke of a round brush in one
+  mask: full inside `hardness × radius`, then a smooth step down to nothing at the radius;
+  `new = round(old + (value − old) × opacity × weight)`. It answers the rectangle of the points it changed and
+  their count, and drops a tile it erased whole. `refreshPyramid(rectangle)` builds again the coarse points which
+  depend on that rectangle and nothing else, with the numbers `buildPyramid()` gives (`levelRect()` is that
+  rectangle at a level).
+- `channelImage(channel)` gives a mask as a grey image of `cellCount + 1` pixels a side, which `setChannel()` reads
+  back point for point: how an application saves and loads masks (the engine chooses no file).
+- `tileCount()`, `memoryOccupied()`: what the masks hold. Memory: 16 KiB per tile which exists, plus 17 bytes per
+  tile slot. For 4096 cells (a 16 km terrain at 4 m): 95 KiB when nothing is painted, 89.5 MiB when every tile of
+  every level exists (85.4 MiB before the tiles: a level of 4097 points takes 65 tiles a side). The testbed's
+  terrain, whose drainage mask reaches most of the map: 4 207 tiles of 5 728, **65.8 MiB**.
 
 ## The clipmap of masks
 
@@ -69,6 +95,13 @@ point `i` of a level lies in the texel `i mod N`):
 - `setMasks()` may be called from any thread once the terrain is loaded: the pointer and a generation counter are
   swapped under `m_masksAccess`; the render thread sees the new generation at its next frame and writes every level
   again (one trace: "mask clipmap uploaded (… KiB, … copies)"). A null pointer takes the masks away;
+- `paintMasks()` (any thread, since 2026-12-31) swaps the pointer WITHOUT moving the generation and leaves the
+  rectangle it changed in a short list (`m_paintedRects`, 16 at most, merged into one rectangle around all when the
+  render thread did not come for them). At its next frame the render thread stages, for each clip level, that
+  rectangle at the level (`repaintedRects()`) cut by what the window held before and still holds, beside what
+  entered: a stroke uploads the texels it changed and nothing else. A point of the border of the lattice is what
+  every texel beyond it reads, so a stroke which changed one extends to the edge of the window. An update which
+  fails after it took the list writes every level again at the next frame (`m_maskClipmapStale`);
 - **a terrain without masks** (`maskCells = 0`, the default) binds ONE neutral texel at binding 3 and sets
   `hfSurface.masks.z = 0`: the layout of the set is the same for every heightfield, and `hfMasksAt()` returns zeros
   without reading. A terrain loaded with `maskCells` and given no masks holds zeros.
@@ -82,6 +115,58 @@ is not finer than the pixel's footprint, two levels mixed. Its derivatives are t
 
 `SurfaceProgram::writeSurfaceCall()` writes `emInput.masks = hfMasksAt(hfPixelXZ)` when the fragment stage has the
 heightfield's pixel frame, and `vec4(0.0)` otherwise: **a mesh, an ocean and a shadow-casting program read zeros**.
+
+## The brush (2026-12-31)
+
+`CDLODTerrainResource::paintMasks(const MaskStroke &)` takes a stroke in METRES around the centre of the terrain
+and answers what changed (`MaskPaint`: the count of points and their rectangle, in metres; a count of 0 when the
+stroke reaches nothing, or leaves every point as it was). Under `m_masksEditAccess`, held for the whole change (two
+strokes follow each other; `setMasks()` takes it too, so a stroke never gives back the masks it started from), it
+takes an `editableCopy()` of the masks the terrain holds (or new empty ones), paints, refreshes the pyramid, then
+swaps the pointer under `m_masksAccess`, the one lock the render thread takes. The readers are never stopped.
+
+- **Console**: `Core.SceneManagerService.paintGroundMask(mask, value, radius, x, z[, toX, toZ[, hardness[, opacity]]])`:
+  `mask` 0 to 3, `value` the number the brush pulls the mask toward (1 lays the layer, 0 takes it away), a dab at
+  (x, z) or a straight stroke to (toX, toZ), `hardness` 0.5 and `opacity` 1 by default. It answers
+  `{"points": n, "zone": {"lowX", "lowZ", "highX", "highZ"}}` (`zone` null when nothing changed). Refused: a mask
+  outside 0 to 3, a value, a hardness or an opacity outside 0 to 1, a radius which is not above 0, `toX` without
+  `toZ`, a number which is not finite, a scene without ground, a ground without masks.
+- **Console**: `Core.SceneManagerService.getGroundLevel(x, z)` answers, beside `position`, `surface` and `normal`:
+  `masks` (the four values there, null for a ground without masks), `maskStore` (`tiles`, `bytes`,
+  `uploadedBytes`: a stroke is counted one frame later) and `layers` (per layer of the ground's material: its
+  `material`, its `mask`, what the mask which paints it gives as `painted`, and its `share`; null when the material
+  is not a layered one). It is the first caller of `masksAt()` in the engine, and it runs the masks' side of
+  `LayerRules::weights()` (the sea of the scene at rest, the heights of the textures taken as neutral).
+- **Saving** is the application's: `HeightfieldMasks::channelImage()` and `setChannel()` are what the engine
+  gives; the testbed writes one grey PNG per mask which is not empty under the user's data folder
+  (projet-alpha `Stage.saveGroundMasks(name)` / `Stage.loadGroundMasks(name)`).
+
+**Proof** (Linux, RTX 3070 Ti, Release, the validation layer loaded, window-less; the testbed's `terrain`, masks of
+4 m, a view from 22 m above a grass slope; run `2026-12-31-rtx-3070-ti-ground-mask-brush`): 0 `VUID-`, 0
+`[Error]`, exit 0, the journal closed properly, in every launch.
+
+- **A dab** (mask 3, value 1, radius 10 m): 16 points changed, in (764, 1732)-(776, 1744); `getGroundLevel` at its
+  centre answers `masks` [0, 0, 0, 1] and the gravel layer at a share of 1 (the mud before); the picture shows a
+  round patch of gravel there. On a crop of ground of 433 200 pixels: 40 561 pixels above 8 levels of 255 against
+  the picture of before, 0 between two pictures of before (mean absolute difference 0.17).
+- **A stroke** (mask 0, radius 5 m, 37 m long): 28 points changed; 51 228 more pixels above 8; the value read
+  between four points (0.9838 at one place) is the one of the law of the brush (two points at 255, two at 244).
+  Where both are painted, the upper layer of the stack shows (the gravel, share 1; the forest floor `painted` 1,
+  share 0).
+- **What a stroke uploads**: 172 bytes for the dab, 576 for the stroke, 748 for the two strokes which erase them,
+  where giving masks whole uploads **5 242 880 bytes** (measured by loading the saved set). Tiles: 4 207 → 4 210
+  with the two strokes (three tiles, 48 KiB), back to 4 207 once erased (a tile erased whole is dropped, in every
+  level).
+- **Erased**: the same strokes at value 0 with a wider radius leave `masks` at [0, 0, 0, 0] and the picture of
+  before (0 pixel above 8, mean 0.15); erasing again answers 0 point and no zone.
+- **Saved and loaded**: the set saved after the stroke, the strokes erased, the set loaded: the picture of after the
+  stroke (0 pixel above 8, mean 0.18). A set loaded then saved under another name gives the same two pictures,
+  point for point (0 point of 2 × 4 097² differs).
+- **The border**: a dab of 30 m at the edge of the terrain (x = 8 192 m) changes 96 points, its zone cut at the
+  edge; one 100 km beyond a corner and one 10 000 km away change nothing.
+- **The refusals** above, each read; MCP conformance (`tools/mcp-conformance.py`): 2535 checks passed, 0 failed.
+- Not measured: the time a stroke takes on the processor; a long diagonal stroke; many strokes in one frame (the
+  merged rectangle); the painted layers seen by the rays. Not run: macOS, Windows, AMD.
 
 ## Proof (Linux, RTX 3070 Ti, Release, validation layer loaded; the run file holds the numbers)
 
@@ -128,31 +213,43 @@ green one by the mask 2), with an image of 4 097² pixels whose rectangles are k
 
 ## Unreal Engine 5 and Unity
 
-| | Unreal Engine 5 | Unity | Ours (2026-12-29) |
+| | Unreal Engine 5 | Unity | Ours (2026-12-31) |
 |---|---|---|---|
 | Painted weights | one weight map per landscape layer, at the resolution of the heights (1 m on a default landscape), streamed by component | alpha maps (4 layers per map), `alphamapResolution` up to 4096 a side for the whole terrain | four masks at `maskCells` cells (4 m in the testbed's terrain); **coarser than UE5 at its default: below it for fine painting**, equal to a Unity terrain of 16 km (4096 a side) |
 | Video memory | grows with the landscape (streamed) | the whole alpha map resident | **5 MiB whatever the size**: a clipmap; better than both on a large terrain |
-| Painting | an editor brush, live | an editor brush, live | an image, or code which writes the points; **no brush, no live edit: below both** |
+| Painting | an editor brush, live: add or remove by a strength at each pass, many brush shapes, undo | an editor brush, live: size, opacity and target strength, brush images, undo; at run time `TerrainData.SetAlphamaps()` over a region the caller computes | a round brush at RUN TIME, live, toward a value (`paintMasks()`, the console): **above both at run time** (neither has a brush call there), **below both as a tool** (one shape, no undo, no brush image, no editor) |
+| What a stroke costs | the weight maps of the components it touches, uploaded again | the region given to `SetAlphamaps()`, then the whole map synchronized | the tiles it touches cloned (16 KiB each), the texels it changed uploaded (172 bytes for a dab of 10 m at 4 m): equal or better |
+| Kept in memory | the weight maps of the loaded components | the whole alpha map | the tiles which hold something (95 KiB for a terrain never painted, 16 km at 4 m): better on a terrain painted in places |
 | Asked by the CPU | the weights, by a readback or the editor data | `TerrainData.GetAlphamaps()` | `masksAt()`, the CPU copy itself (no readback) |
 | How many | bounded by the samplers of a component | any number of layers, 4 per map and per pass | **four masks per terrain: below both** (sixteen layers, of which four can be painted) |
 
-Reaching 1 m on 16 km is 256 MiB per mask on the CPU if stored whole: it needs a sparse store (only the painted
-tiles), a later lot of the item.
+Reaching 1 m on 16 km is 256 MiB per mask on the CPU if stored whole. The tiles of 2026-12-31 are that sparse
+store on the CPU (only the tiles which hold something exist); what is still missing for 1 m is on the other side:
+a finer `maskCells` is a clipmap of more texels (80 MiB at 1 cell per texel with the default levels), and the
+fineness is one number for the whole terrain. A later lot of the item.
 
 ## Known gaps
 
-- **No brush and no edit in place**: masks are given whole (`setMasks()`), which uploads every level again
-  (5 MiB). A console brush is the next lot proposed to the owner.
+- **The brush is one tool** (2026-12-31): round, one mask at a time, toward a value. No brush image, no noise at
+  its edge, no undo (the application can keep the masks of before: they are a pointer), no stroke through a list of
+  points, no flatten or smooth. It paints at the fineness of the masks: at 4 m a dab of 10 m is 16 points, its
+  outline is the bilinear read of those and the heights of the textures.
+- **A stroke walks every point of its bounding box** (a long diagonal one tests far more points than it changes) and
+  copies the tables of tiles (95 KiB for 4096 cells) before it paints. Its time on the processor is not measured.
+- **A stroke is drawn at the next frame of the render thread**; a terrain which is not drawn keeps at most 16
+  rectangles, then one around all of them.
 - **Four masks**: one `RGBA8` image. More is a second image and a second read.
 - **The fineness is fixed at load** (`maskCells`), the same over the whole terrain.
 - **`masksAt()` reads the finest level**: far from the camera the fragment program reads a coarser, smoother one.
-- **`masksAt()` has no caller in the engine and no console command yet**: it is compiled and read, not run (the
-  testbed's forest reads `HeightfieldMasks::sample()` itself, before the terrain has the masks). A console command
-  which answers the ground at a point is proposed with the brush.
+- `masksAt()` is called by `getGroundLevel` since 2026-12-31 (§ The brush); the testbed's forest still reads
+  `HeightfieldMasks::sample()` itself, before the terrain has the masks. **What is planted or placed by the masks is
+  not moved by a stroke**: a forest planted before a path is painted keeps its trees on the path.
 - **Not seen from 12 km**: the testbed's terrain is not drawn from there (one colour in the picture), so the two
   coarsest mask levels were not compared with the image.
-- **Given whole, in memory**: 4 097² points with their levels are 85 MiB of main memory (computed, not read from
-  the process), kept as long as the terrain (what `masksAt()` reads).
+- **In main memory as long as the terrain**: the tiles which hold something (65.8 MiB for the testbed's terrain,
+  read from `memoryOccupied()`, not from the process), what `masksAt()` reads. A mask computed over the whole map
+  (the drainage) fills most tiles: sparse helps what is painted in places.
+- **The brush was run on Linux only** (RTX 3070 Ti): not on macOS, Windows or AMD.
 - **Masks are zero in a shadow-casting program and on every geometry but a heightfield**: nothing painted can move
   a cutout's shadow. No material does that today.
 - **The rays read the masks since 2026-12-30** (doc 63 § What the rays see): the terrain gives the scene a record of
@@ -175,6 +272,14 @@ tiles), a later lot of the item.
 
 ## Traps
 
+- **A tile is known as owned by a flag, not by its reference count** (`Level::own`, one byte per tile slot):
+  `std::shared_ptr::use_count()` is read without an order another thread's copy must respect, so "I am the only
+  holder" cannot be decided from it while readers copy the pointers. `editableCopy()` clears every flag of the
+  copy; a write clones a tile whose flag is clear.
+- **`refreshPyramid()` needs the rectangle `paint()` answered**, and `paint()` needs masks whose pyramid is built:
+  a stroke on masks without levels leaves the coarse levels as they were (the terrain refuses such masks anyway).
+- A stroke does NOT move the generation of the masks: moving it uploads every level again (5 MiB), which is what
+  `setMasks()` is for.
 - The mask lattice has its point 0 at the CENTRE of the surface in `texel()` (as the heights' clipmap) and at the
   minimum corner in `set()` / `value()` / `setChannel()` (as an image): `texel()` does the shift.
 - `updateMaskClipmap()` must stay before the heights' loop: after it the centres of the frame before are gone, and
