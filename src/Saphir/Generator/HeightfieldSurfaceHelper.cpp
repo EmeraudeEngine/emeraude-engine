@@ -52,8 +52,9 @@ namespace EmEn::Saphir::Generator
 	namespace
 	{
 		/* How the masks of a surface are read once the footprint of the reader is known ('xz', 'footprint': a vec2 in
-		 * metres): the level whose MASK texel matches it, never finer than the finest level which holds the place,
-		 * sliding to the next one over the outer tenth. A surface without masks reads nothing. One text for the pixel
+		 * metres): the level of the MASK clipmap whose texel matches it, never finer than the finest level which holds
+		 * the place, sliding to the next one over the outer tenth. The levels are the masks' own (hfSurface.maskLevels:
+		 * their centre, their valid extent, their texel), not the heights'. A surface without masks reads nothing. One text for the pixel
 		 * (hfMasksAt) and for the vertex of a detail surface (hfMasksOver): what the relief of a painted layer stands
 		 * on is what its picture is drawn by. */
 		constexpr std::string_view MasksReadText{
@@ -61,12 +62,12 @@ namespace EmEn::Saphir::Generator
 			"\t" "{" "\n"
 			"\t\t" "return vec4(0.0);" "\n"
 			"\t" "}" "\n\n"
-			"\t" "const int levelCount = int(hfSurface.grid.z);" "\n"
-			"\t" "const float wanted = log2(max(max(footprint.x, footprint.y) / (hfSurface.grid.x * hfSurface.masks.x), 1.0));" "\n\n"
+			"\t" "const int levelCount = int(hfSurface.masks.w);" "\n"
+			"\t" "const float wanted = log2(max(max(footprint.x, footprint.y) / hfSurface.masks.x, 1.0));" "\n\n"
 			"\t" "float finest = float(levelCount - 1);" "\n\n"
 			"\t" "for ( int level = 0; level < levelCount; ++level )" "\n"
 			"\t" "{" "\n"
-			"\t\t" "const vec4 extent = hfSurface.levels[level];" "\n"
+			"\t\t" "const vec4 extent = hfSurface.maskLevels[level];" "\n"
 			"\t\t" "const vec2 offset = abs(xz - extent.xy);" "\n"
 			"\t\t" "const float reach = max(offset.x, offset.y);" "\n\n"
 			"\t\t" "if ( reach < extent.z )" "\n"
@@ -78,8 +79,8 @@ namespace EmEn::Saphir::Generator
 			"\t" "const float level = min(max(wanted, finest), float(levelCount - 1));" "\n"
 			"\t" "const int lower = int(floor(level));" "\n"
 			"\t" "const int upper = min(lower + 1, levelCount - 1);" "\n"
-			"\t" "const vec2 lowerUV = ((xz / (hfSurface.levels[lower].w * hfSurface.masks.x)) + 0.5) / hfSurface.masks.y;" "\n"
-			"\t" "const vec2 upperUV = ((xz / (hfSurface.levels[upper].w * hfSurface.masks.x)) + 0.5) / hfSurface.masks.y;" "\n\n"
+			"\t" "const vec2 lowerUV = ((xz / hfSurface.maskLevels[lower].w) + 0.5) / hfSurface.masks.y;" "\n"
+			"\t" "const vec2 upperUV = ((xz / hfSurface.maskLevels[upper].w) + 0.5) / hfSurface.masks.y;" "\n\n"
 			"\t" "return mix(textureLod(hfMasks, vec3(lowerUV, float(lower)), 0.0), textureLod(hfMasks, vec3(upperUV, float(upper)), 0.0), level - float(lower));" "\n"
 		};
 	}
@@ -138,6 +139,7 @@ namespace EmEn::Saphir::Generator
 		block.addMember(Declaration::VariableType::FloatVector4, "masks");
 		block.addArrayMember(Declaration::VariableType::FloatVector4, "levels", HeightfieldSurface::MaxClipLevels);
 		block.addArrayMember(Declaration::VariableType::FloatVector4, "levelsOfDetail", HeightfieldSurface::MaxLevelsOfDetail);
+		block.addArrayMember(Declaration::VariableType::FloatVector4, "maskLevels", HeightfieldSurface::MaxMaskLevels);
 
 		if ( !shader.declare(block) )
 		{
@@ -185,11 +187,11 @@ namespace EmEn::Saphir::Generator
 				return false;
 			}
 
-			/* The masks the surface gives to its material: the same levels as the heights, each with a texel
-			 * hfSurface.masks.x times larger, so a lattice point j of the masks lives in texel (j mod masks.y). The
-			 * level is chosen like the normal's below: the pixel's footprint against the MASK's texel, never finer
-			 * than the finest level which holds the pixel, sliding to the next one over the outer tenth. A surface
-			 * without masks reads nothing. */
+			/* The masks the surface gives to its material: a clipmap of its own (hfSurface.maskLevels), addressed like
+			 * the heights': a lattice point j of a mask level lives in texel (j mod masks.y). The level is chosen
+			 * like the normal's below: the pixel's footprint against the MASK's texel, never finer than the finest
+			 * level which holds the pixel, sliding to the next one over the outer tenth. A surface without masks
+			 * reads nothing. */
 			Declaration::Function masks{HeightfieldSurface::MasksFunctionName, GLSL::FloatVector4};
 			masks.addInParameter(GLSL::FloatVector2, "xz");
 			masks.addInstruction(std::string{

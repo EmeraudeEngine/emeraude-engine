@@ -392,8 +392,30 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    macOS and on Windows, the same numbers to the digit (runs `2026-12-31-apple-m6-ground-mask-brush-validation`,
    `2026-12-31-rtx-3500-ada-ground-mask-brush-validation`). **Left**: the tool it is not yet (doc 64 § Known gaps: one round
    shape, no undo, no stroke through points, its time not measured); what is planted by the masks does not follow a
-   stroke; finer masks on a large terrain: the tiles are the sparse store on the CPU, the clipmap and the single
-   fineness of a terrain are what remains (doc 64 § Unreal Engine 5 and Unity).
+   stroke (decided, next: the paragraph below).
+   **The FINER MASKS are delivered on Linux (2026-12-31)**: the masks have levels of their own around the camera,
+   finer than the heights' clip levels (`CDLODTerrainParameters::maskFineLevels`; 2 m then 1 m on the testbed's
+   terrain, 1 MiB of video memory a level), held on the processor only where a stroke passed; a terrain without
+   fine levels is what it was to the pixel, a path of 2 m is drawn, read back, saved and loaded (doc 64 § The
+   finer masks, run `2026-12-31-rtx-3070-ti-finer-heightfield-masks`). **Left**: its round on macOS and on
+   Windows; the rays over a fine path (not isolated by a picture); a fine level is read point by point for the
+   clipmap (21 ms once at a jump: doc 64 § Known gaps); fine tiles are never dropped.
+   **Owner, 2026-12-31, three answers for the FINER MASKS and what is planted** (after the live tuning):
+   "Niveaux propres près caméra" — the clipmap of the masks gets levels of its own, finer than the heights': 1 m
+   then 2 m around the camera (the target is 1 m, the fineness of the heights: a default Unreal Engine 5
+   landscape), 4 m beyond as today; about 1 MiB of video memory a level, whatever the size of the terrain (UE5:
+   weight maps at the heights' resolution, their mips streamed by component, equal near the camera for less
+   memory; Unity: one alpha map of 4096 a side for the whole terrain, 4 m on 16 km, below). Not kept: the whole
+   terrain at 1 m (80 MiB for the default levels), and 4 m masks whose edge a noise breaks (no fine path can be
+   painted; it stays a possible complement). "Tuiles fines où l'on peint" — on the CPU a fine tile exists only
+   where something was painted fine, elsewhere a fine level reads the coarser one between its points: a mask
+   computed over the whole map (the drainage) stays written at 4 m, a path painted at 1 m costs 16 KiB per square
+   of 64 m. The contract of a tile which does not exist changes from "zeros" to "what the coarser level holds".
+   Not kept: two sets of masks (a coarse computed one and a fine painted one: one more read a pixel), and the
+   present store at 1 m (1 GiB for a mask over the whole map). "Le terrain notifie, l'appli replante" — the terrain
+   tells its observers the rectangle a stroke changed, and the application plants again there (UE5: the grass
+   types of a landscape are built again by component when a weight map changes, equal; Unity: trees and details
+   do not follow the alpha map). Not kept now: a scattering system owned by the engine (an item of its own).
    **Owner, 2026-12-31, three answers** (the lot which follows the parallax): "Le pinceau d'abord" (before the live
    tuning and before the finer masks); "Tuiles, copie à l'écriture" (the masks become tiles shared by pointer, a
    stroke replaces only the tiles it touches, the readers keep their view without a long lock, the tiles never
@@ -448,7 +470,8 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
 6. the LIVE TUNING is delivered on Linux (2026-12-31; owner: "Une liste + un réglage", "Export JSON à recopier"):
    `listLayeredMaterialNumbers()`, `setLayeredMaterialNumber()`, `getLayeredMaterialDefinition()` (doc 63 § The live
    tuning, with its proof and its limits: nothing is kept, a relief goes no deeper than the file's, a noise several
-   terms share is not changed through one of them). **Left**: its round on macOS and on Windows; the release of
+   terms share is not changed through one of them). Verified on macOS and on Windows the same day (every answer
+   equal, MCP conformance 2554 / 0, two run files: doc 63 § The live tuning). **Left**: the release of
    the slices' CPU copy; a measured cost at the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost);
 7. smaller ones met on the way: a slice index per layer (a material written twice has its slices twice on the GPU,
    and is compressed twice on a cold cache); the owner of the three arrays in `getTextureMemory()`; a third scale

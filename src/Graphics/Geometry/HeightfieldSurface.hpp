@@ -41,8 +41,9 @@
  * camera and updated toroidally (a world lattice point `i` lives in texel `i mod ClipTexelCount`, so a
  * REPEAT sampler addresses it without any per-level origin). A second array holds the normal of each
  * level, baked on the GPU from that level's heights; the fragment stage reads it per pixel. A third array holds the
- * MASKS a surface gives to its material (Geometry::HeightfieldMasks): the same levels with a coarser texel, read by
- * the fragment stage; a surface without masks binds one neutral texel.
+ * MASKS a surface gives to its material (Geometry::HeightfieldMasks): a clipmap of its OWN, addressed the same way,
+ * whose levels have their own texel, centre and count (`masks`, `maskLevels`), so that it can be finer than the
+ * heights near the camera; a surface without masks binds one neutral texel.
  * References: F. Strugar, "Continuous Distance-Dependent Level of Detail for Rendering Heightmaps"
  * (JGT, 2009, https://github.com/fstrugar/CDLOD) for the patch, the node selection and the geomorph;
  * F. Losasso & H. Hoppe, "Geometry Clipmaps" (SIGGRAPH 2004) for the toroidal level update.
@@ -53,6 +54,12 @@ namespace EmEn::Graphics::Geometry::HeightfieldSurface
 {
 	/** @brief Maximum number of clip levels the uniform block describes. */
 	static constexpr uint32_t MaxClipLevels{8};
+
+	/** @brief Maximum number of levels of the mask clipmap finer than the ones which follow the heights (Geometry::HeightfieldMasks::MaxFineLevels). */
+	static constexpr uint32_t MaxMaskFineLevels{4};
+
+	/** @brief Maximum number of levels of the mask clipmap the uniform block describes: the fine ones, then one per clip level. */
+	static constexpr uint32_t MaxMaskLevels{MaxClipLevels + MaxMaskFineLevels};
 
 	/** @brief Maximum number of levels of detail (quadtree depth) the uniform block describes. */
 	static constexpr uint32_t MaxLevelsOfDetail{16};
@@ -66,7 +73,7 @@ namespace EmEn::Graphics::Geometry::HeightfieldSurface
 	/** @brief Binding of the per-frame uniform block (Uniforms) — vertex AND fragment stages. */
 	static constexpr uint32_t UniformsBinding{2};
 
-	/** @brief Binding of the mask clipmap (sampler2DArray, one layer per level) — fragment stage. */
+	/** @brief Binding of the mask clipmap (sampler2DArray, one layer per level of the masks) — fragment stage. */
 	static constexpr uint32_t MasksBinding{3};
 
 	/**
@@ -103,15 +110,17 @@ namespace EmEn::Graphics::Geometry::HeightfieldSurface
 		std::array< float, 4 > height{};
 		/** @brief x = U per metre, y = V per metre, z = U at x = 0, w = V at z = 0. */
 		std::array< float, 4 > textureCoordinates{};
-		/** @brief x = texels of a height level per texel of its mask level, y = mask texels per level side, z = 1 when the surface has masks (0: nothing is read), w = unused. */
+		/** @brief x = texel size of the finest mask level (m), y = mask texels per level side, z = 1 when the surface has masks (0: nothing is read), w = mask level count. */
 		std::array< float, 4 > masks{};
 		/** @brief Per clip level: xy = centre (world XZ), z = half extent the level is VALID over (m), w = texel size (m). */
 		std::array< std::array< float, 4 >, MaxClipLevels > levels{};
 		/** @brief Per level of detail: x = morph start (m), y = 1 / (morph end - morph start), z = the distance it is drawn to (m), w = unused. */
 		std::array< std::array< float, 4 >, MaxLevelsOfDetail > levelsOfDetail{};
+		/** @brief Per level of the mask clipmap: xy = centre (world XZ), z = half extent the level is VALID over (m), w = texel size (m). */
+		std::array< std::array< float, 4 >, MaxMaskLevels > maskLevels{};
 	};
 
-	static_assert(sizeof(Uniforms) % 16 == 0 && sizeof(Uniforms) / 16 == 4 + MaxClipLevels + MaxLevelsOfDetail, "HeightfieldSurface::Uniforms must stay a packed array of vec4 (std140).");
+	static_assert(sizeof(Uniforms) % 16 == 0 && sizeof(Uniforms) / 16 == 4 + MaxClipLevels + MaxLevelsOfDetail + MaxMaskLevels, "HeightfieldSurface::Uniforms must stay a packed array of vec4 (std140).");
 
 	/** @brief GLSL name of the height clipmap sampler. */
 	static constexpr auto HeightsSamplerName{"hfHeights"};

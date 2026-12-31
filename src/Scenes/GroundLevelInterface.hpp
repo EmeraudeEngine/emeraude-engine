@@ -254,6 +254,22 @@ namespace EmEn::Scenes
 			}
 
 			/**
+			 * @brief Returns the levels finer than maskCellCount() the masks of the ground have: the brush paints the
+			 * finest one, whose spacing is that of maskCellCount() halved as many times
+			 * (Graphics::Geometry::HeightfieldMasks::fineLevels()).
+			 * @note Any thread. What setMasks() asks of the masks it is given, with maskCellCount().
+			 * @return uint32_t 0 for a ground without masks, or whose masks have one spacing (the default); a terrain
+			 * answers Graphics::Geometry::CDLODTerrainParameters::maskFineLevels.
+			 */
+			[[nodiscard]]
+			virtual
+			uint32_t
+			maskFineLevels () const noexcept
+			{
+				return 0;
+			}
+
+			/**
 			 * @brief Returns whether the ground carries painted masks (maskCellCount() above 0).
 			 * @note Any thread.
 			 * @return bool

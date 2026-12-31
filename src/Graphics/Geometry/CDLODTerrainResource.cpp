@@ -167,6 +167,43 @@ void main ()
 		return (value % divisor != 0 && (value < 0) != (divisor < 0)) ? quotient - 1 : quotient;
 	}
 
+	/** @brief A level of a clipmap, as its window follows the camera. */
+	struct ClipWindow final
+	{
+		float texel{1.0F}; ///< The size of a texel of the level, in metres.
+		int64_t snap{1}; ///< The strip: the level re-centres by this many texels at a time.
+		int64_t half{1}; ///< Half of the texels of the window along a side.
+		int64_t gridHalf{1}; ///< Half of the cells of the grid along a side, at this level.
+	};
+
+	/**
+	 * @brief Returns the lattice index the window of a clipmap level is centred on for a camera: the camera, by whole
+	 * strips, the window held inside the grid; a level which holds the whole grid never moves.
+	 * @param position The camera, world XZ.
+	 * @param window The level: its texel, its strip, its window and its grid.
+	 */
+	[[nodiscard]]
+	std::array< int64_t, 2 >
+	windowCenterFor (const EmEn::Base::Math::Vector< 3, float > & position, const ClipWindow & window) noexcept
+	{
+		/* A level that holds the whole grid never moves. */
+		if ( (2 * window.gridHalf) + 1 + (2 * (window.snap + 2)) <= 2 * window.half )
+		{
+			return {0, 0};
+		}
+
+		const auto along = [&window] (float coordinate) noexcept {
+			const auto lattice = static_cast< int64_t >(std::floor(coordinate / window.texel));
+			const auto snapped = floorDivide(lattice + (window.snap / 2), window.snap) * window.snap;
+
+			/* The window [c - half, c + half) stays inside the grid: against its border the level stops
+			 * following the camera, which is still inside it. */
+			return std::clamp(snapped, -window.gridHalf + window.half, window.gridHalf + 1 - window.half);
+		};
+
+		return {along(position[EmEn::Base::Math::X]), along(position[EmEn::Base::Math::Z])};
+	}
+
 	/** @brief Positive modulo for signed lattice indices. */
 	[[nodiscard]]
 	int64_t
@@ -460,13 +497,22 @@ namespace EmEn::Graphics::Geometry
 			return this->setLoadSuccess(false);
 		}
 
-		/* The masks ride on the levels of the heights with a coarser texel. A window of theirs starts at the first mask
-		 * point inside the heights' window and holds clipTexels / maskCells of them: the two points around a place a level
-		 * is valid at (its margin is the strip, plus 2 texels) are inside it as long as two mask texels fit in that margin.
-		 * Their coarsest level must still have a cell. */
+		/* The masks are a clipmap of their own: clipTexels / maskCells texels a side at every level, one level per level
+		 * of the heights (the same ground, a coarser texel) and maskFineLevels finer ones. A level re-centres by
+		 * clipUpdateTexels / maskCells of its texels: two at least, so that the two points around a place a level is
+		 * valid at (its margin is that strip, plus 2 texels) are inside its window. Their coarsest level must still
+		 * have a cell. */
 		if ( const auto maskCells = m_parameters.maskCells; maskCells != 0 && ( !isPowerOfTwo(maskCells) || maskCells * 2 > m_parameters.clipUpdateTexels || ((cellCount / maskCells) >> (m_clipLevelCount - 1)) == 0 ) )
 		{
 			TraceError{ClassId} << "Terrain '" << this->name() << "': masks of " << maskCells << " cells a texel are refused: a power of two, at most half of the strip (" << m_parameters.clipUpdateTexels << " texels), which leaves a cell to each of the " << m_clipLevelCount << " clip levels.";
+
+			return this->setLoadSuccess(false);
+		}
+
+		/* The fine levels: never finer than a cell of the terrain, and a finest lattice the masks can hold. */
+		if ( const auto fineLevels = m_parameters.maskFineLevels; fineLevels != 0 && ( m_parameters.maskCells == 0 || fineLevels > HeightfieldSurface::MaxMaskFineLevels || (m_parameters.maskCells >> fineLevels) == 0 || cellCount / (m_parameters.maskCells >> fineLevels) > HeightfieldMasks::MaxCellCount ) )
+		{
+			TraceError{ClassId} << "Terrain '" << this->name() << "': " << fineLevels << " level(s) of masks finer than " << m_parameters.maskCells << " cells a texel are refused: " << HeightfieldSurface::MaxMaskFineLevels << " at most, never finer than a cell of the terrain, and " << HeightfieldMasks::MaxCellCount << " mask texels a side at most at the finest.";
 
 			return this->setLoadSuccess(false);
 		}
@@ -704,31 +750,12 @@ namespace EmEn::Graphics::Geometry
 	std::array< int64_t, 2 >
 	CDLODTerrainResource::levelCenterFor (uint32_t level, const Vector< 3, float > & position) const noexcept
 	{
-		const auto texel = m_cellSize * static_cast< float >(1U << level);
-		const auto snap = static_cast< int64_t >(m_parameters.clipUpdateTexels);
-		const auto half = static_cast< int64_t >(m_parameters.clipTexels / 2U);
-		const auto gridHalf = static_cast< int64_t >(m_cellCount >> (level + 1));
-
-		/* A level that holds the whole grid never moves. */
-		if ( (2 * gridHalf) + 1 + static_cast< int64_t >(2U * (m_parameters.clipUpdateTexels + 2U)) <= 2 * half )
-		{
-			return {0, 0};
-		}
-
-		std::array< int64_t, 2 > center{};
-
-		for ( size_t axis = 0; axis < 2; ++axis )
-		{
-			const auto coordinate = axis == 0 ? position[X] : position[Z];
-			const auto lattice = static_cast< int64_t >(std::floor(coordinate / texel));
-			const auto snapped = floorDivide(lattice + (snap / 2), snap) * snap;
-
-			/* The window [c - half, c + half) stays inside the grid: against its border the level stops
-			 * following the camera, which is still inside it. */
-			center[axis] = std::clamp(snapped, -gridHalf + half, gridHalf + 1 - half);
-		}
-
-		return center;
+		return windowCenterFor(position, {
+			.texel = m_cellSize * static_cast< float >(1U << level),
+			.snap = static_cast< int64_t >(m_parameters.clipUpdateTexels),
+			.half = static_cast< int64_t >(m_parameters.clipTexels / 2U),
+			.gridHalf = static_cast< int64_t >(m_cellCount >> (level + 1))
+		});
 	}
 
 	Space3D::AACuboid< float >
@@ -1139,11 +1166,11 @@ namespace EmEn::Graphics::Geometry
 			return false;
 		}
 
-		/* The masks: the levels of the heights with a coarser texel, or one neutral texel for a terrain without masks. */
+		/* The masks: a clipmap of its own levels, or one neutral texel for a terrain without masks. */
 		{
 			const auto maskTexels = this->maskTexelCount();
 
-			m_maskImage = std::make_shared< Image >(device, VK_IMAGE_TYPE_2D, HeightfieldSurface::MaskFormat, VkExtent3D{maskTexels, maskTexels, 1}, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 1, m_parameters.maskCells != 0 ? levels : 1U);
+			m_maskImage = std::make_shared< Image >(device, VK_IMAGE_TYPE_2D, HeightfieldSurface::MaskFormat, VkExtent3D{maskTexels, maskTexels, 1}, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 1, this->maskLevelCount());
 			m_maskImage->setIdentifier(ClassId, this->name(), "MaskClipmap");
 			m_maskImage->setMemoryFamily(Vulkan::MemoryFamily::Geometry, ClassId);
 
@@ -1449,11 +1476,11 @@ namespace EmEn::Graphics::Geometry
 			return false;
 		}
 
-		if ( masks != nullptr && ( masks->cellCount() != m_cellCount / m_parameters.maskCells || masks->levelCount() < m_clipLevelCount ) )
+		if ( masks != nullptr && ( masks->cellCount() != m_cellCount / m_parameters.maskCells || masks->fineLevels() != m_parameters.maskFineLevels || masks->levelCount() < this->maskLevelCount() ) )
 		{
 			TraceError{ClassId} <<
-				"Terrain '" << this->name() << "' refuses masks of " << masks->cellCount() << " cells a side with " << masks->levelCount() << " level(s): " <<
-				(m_cellCount / m_parameters.maskCells) << " cells and " << m_clipLevelCount << " levels at least are expected (HeightfieldMasks::buildPyramid()) !";
+				"Terrain '" << this->name() << "' refuses masks of " << masks->cellCount() << " cells a side with " << masks->fineLevels() << " fine level(s) and " << masks->levelCount() << " level(s) in all: " <<
+				(m_cellCount / m_parameters.maskCells) << " cells, " << m_parameters.maskFineLevels << " fine level(s) and " << this->maskLevelCount() << " levels at least are expected (HeightfieldMasks::initialize(), buildPyramid()) !";
 
 			return false;
 		}
@@ -1491,7 +1518,7 @@ namespace EmEn::Graphics::Geometry
 		}
 		else
 		{
-			if ( !painted.initialize(m_cellCount / m_parameters.maskCells) )
+			if ( !painted.initialize(m_cellCount / m_parameters.maskCells, m_parameters.maskFineLevels) )
 			{
 				TraceError{ClassId} << "Terrain '" << this->name() << "' cannot hold masks of " << (m_cellCount / m_parameters.maskCells) << " cells a side !";
 
@@ -1501,8 +1528,9 @@ namespace EmEn::Graphics::Geometry
 			painted.buildPyramid();
 		}
 
-		/* From metres around the centre of the terrain to points from its corner at the minimum X and Z. */
-		const auto spacing = m_cellSize * static_cast< float >(m_parameters.maskCells);
+		/* From metres around the centre of the terrain to points of the finest level of the masks, from its corner at the
+		 * minimum X and Z. */
+		const auto spacing = m_cellSize * static_cast< float >(this->finestMaskCells());
 		const auto halfSize = static_cast< float >(m_cellCount) * m_cellSize * 0.5F;
 		auto inPoints = stroke;
 		inPoints.fromX = (stroke.fromX + halfSize) / spacing;
@@ -1517,8 +1545,6 @@ namespace EmEn::Graphics::Geometry
 		{
 			return MaskPaint{};
 		}
-
-		painted.refreshPyramid(result.changed);
 
 		{
 			const Base::MutexLock lock{m_masksAccess};
@@ -1635,7 +1661,7 @@ namespace EmEn::Graphics::Geometry
 		}
 
 		/* Lattice index 0 is the centre of the surface (HeightfieldMasks::texel()). */
-		const auto last = static_cast< int64_t >(masks.cellCount() >> level);
+		const auto last = static_cast< int64_t >(masks.finestCellCount() >> level);
 		const auto offset = last / 2;
 
 		for ( const auto & rect : painted )
@@ -1671,14 +1697,42 @@ namespace EmEn::Graphics::Geometry
 		return m_parameters.maskCells != 0 ? m_parameters.clipTexels / m_parameters.maskCells : 1U;
 	}
 
-	std::array< int64_t, 2 >
-	CDLODTerrainResource::maskWindowFor (const std::array< int64_t, 2 > & center) const noexcept
+	uint32_t
+	CDLODTerrainResource::maskLevelCount () const noexcept
 	{
-		const auto half = static_cast< int64_t >(m_parameters.clipTexels / 2U);
-		const auto ratio = static_cast< int64_t >(std::max(m_parameters.maskCells, 1U));
+		return m_parameters.maskCells != 0 ? m_parameters.maskFineLevels + m_clipLevelCount : 1U;
+	}
 
-		/* The ceiling of the division: the first mask point which is not before the low corner of the heights. */
-		return {-floorDivide(half - center[0], ratio), -floorDivide(half - center[1], ratio)};
+	std::array< int64_t, 2 >
+	CDLODTerrainResource::maskLevelCenterFor (uint32_t level, const Vector< 3, float > & position) const noexcept
+	{
+		const auto texelCells = this->finestMaskCells() << level;
+
+		return windowCenterFor(position, {
+			.texel = m_cellSize * static_cast< float >(texelCells),
+			.snap = static_cast< int64_t >(m_parameters.clipUpdateTexels / m_parameters.maskCells),
+			.half = static_cast< int64_t >(this->maskTexelCount() / 2U),
+			.gridHalf = static_cast< int64_t >((m_cellCount / texelCells) / 2U)
+		});
+	}
+
+	std::array< float, 4 >
+	CDLODTerrainResource::maskLevelWord (uint32_t level) const noexcept
+	{
+		/* A level is valid over the ground a level of the heights with the same window is (clipLevelWord()): half of
+		 * the window, minus the strip and two texels of the heights. In texels of the masks that leaves the two points
+		 * around any place inside their window (maskCells is at most half of the strip). */
+		const auto validHalfHeights = (m_parameters.clipTexels >> 1U) - m_parameters.clipUpdateTexels - 2U;
+		const auto validHalfTexels = static_cast< float >(validHalfHeights) / static_cast< float >(m_parameters.maskCells);
+		const auto texel = m_cellSize * static_cast< float >(this->finestMaskCells() << level);
+		const auto & centre = *std::next(m_maskCenters.cbegin(), level);
+
+		return {
+			static_cast< float >(centre[0]) * texel,
+			static_cast< float >(centre[1]) * texel,
+			validHalfTexels * texel,
+			texel
+		};
 	}
 
 	void
@@ -1753,12 +1807,16 @@ namespace EmEn::Graphics::Geometry
 		else
 		{
 			const auto texels = static_cast< int64_t >(this->maskTexelCount());
+			const auto half = texels / 2;
+			const auto levelCount = this->maskLevelCount();
 
-			for ( uint32_t level = 0; level < m_clipLevelCount; ++level )
+			/* Each level follows the camera by whole strips of its own texels: the fine ones move often and by
+			 * little, the ones which cover the ground of a level of the heights move when that one does. */
+			for ( uint32_t level = 0; level < levelCount; ++level )
 			{
-				/* The centre of the frame before: the heights' loop replaces it after this call. */
-				const auto & previous = *std::next(m_levelCenters.cbegin(), static_cast< std::ptrdiff_t >(level));
-				const WindowMove move{.from = this->maskWindowFor(previous), .to = this->maskWindowFor(this->levelCenterFor(level, lodViewPosition))};
+				auto & centre = *std::next(m_maskCenters.begin(), static_cast< std::ptrdiff_t >(level));
+				const auto next = this->maskLevelCenterFor(level, lodViewPosition);
+				const WindowMove move{.from = {centre[0] - half, centre[1] - half}, .to = {next[0] - half, next[1] - half}};
 
 				this->stageMaskRects(level, enteredRects(move, texels, whole), masks.get(), stagingData, copies);
 
@@ -1767,6 +1825,9 @@ namespace EmEn::Graphics::Geometry
 				{
 					this->stageMaskRects(level, repaintedRects(*masks, painted, level, move, texels), masks.get(), stagingData, copies);
 				}
+
+				/* NOTE: Moved even when the submission below fails: the next update is then whole (m_maskClipmapStale). */
+				centre = next;
 			}
 		}
 
@@ -1870,7 +1931,7 @@ namespace EmEn::Graphics::Geometry
 		{
 			if ( m_parameters.maskCells != 0 )
 			{
-				TraceInfo{ClassId} << "Terrain '" << this->name() << "': mask clipmap uploaded (" << (stagingData.size() / 1024) << " KiB, " << copies.size() << " copies" << (masks == nullptr ? ", no masks given: zeros" : "") << ").";
+				TraceInfo{ClassId} << "Terrain '" << this->name() << "': mask clipmap uploaded (" << this->maskLevelCount() << " levels, " << m_parameters.maskFineLevels << " of them fine, " << (stagingData.size() / 1024) << " KiB, " << copies.size() << " copies" << (masks == nullptr ? ", no masks given: zeros" : "") << ").";
 			}
 
 			/* The whole upload's staging buffer is megabytes: retired, the next strips allocate a small one. */
@@ -1901,7 +1962,7 @@ namespace EmEn::Graphics::Geometry
 	std::shared_ptr< Vulkan::TextureInterface >
 	CDLODTerrainResource::exportRTSurfaceMasks (std::vector< float > & words) const noexcept
 	{
-		static_assert(Scenes::RayTableLayout::MaxMaskLevels == HeightfieldSurface::MaxClipLevels, "The record of a surface holds every level of its clipmap.");
+		static_assert(Scenes::RayTableLayout::MaxMaskLevels == HeightfieldSurface::MaxMaskLevels, "The record of a surface holds every level of its mask clipmap.");
 
 		/* NOTE: A terrain without masks reads nothing on the raster side either (uniforms.masks.z), and a clipmap which
 		 * was never uploaded has no layout a descriptor could name. */
@@ -1910,14 +1971,16 @@ namespace EmEn::Graphics::Geometry
 			return nullptr;
 		}
 
-		/* (slot: the scene's, cell size, count of levels, 1: the surface has masks). */
-		words.insert(words.end(), {0.0F, m_cellSize, static_cast< float >(m_clipLevelCount), 1.0F});
-		/* (cells per texel of a mask, texels of a mask level a side, -, -): 'masks' of the uniforms. */
-		words.insert(words.end(), {static_cast< float >(m_parameters.maskCells), static_cast< float >(this->maskTexelCount()), 0.0F, 0.0F});
+		const auto levelCount = this->maskLevelCount();
 
-		for ( uint32_t level = 0; level < HeightfieldSurface::MaxClipLevels; ++level )
+		/* (slot: the scene's, texel of the finest mask level, count of mask levels, 1: the surface has masks). */
+		words.insert(words.end(), {0.0F, m_cellSize * static_cast< float >(this->finestMaskCells()), static_cast< float >(levelCount), 1.0F});
+		/* (1: the levels below hold the texels of the masks themselves, texels of a mask level a side, -, -). */
+		words.insert(words.end(), {1.0F, static_cast< float >(this->maskTexelCount()), 0.0F, 0.0F});
+
+		for ( uint32_t level = 0; level < HeightfieldSurface::MaxMaskLevels; ++level )
 		{
-			const auto word = level < m_clipLevelCount ? this->clipLevelWord(level) : std::array< float, 4 >{};
+			const auto word = level < levelCount ? this->maskLevelWord(level) : std::array< float, 4 >{};
 
 			words.insert(words.end(), word.cbegin(), word.cend());
 		}
@@ -1933,11 +1996,26 @@ namespace EmEn::Graphics::Geometry
 		uniforms.grid = {m_cellSize, static_cast< float >(m_parameters.clipTexels), static_cast< float >(m_clipLevelCount), static_cast< float >(m_parameters.patchQuads)};
 		uniforms.height = {m_heightRange, m_heightMinimum, ReliefLimits.geometryMinimum, ReliefLimits.parallaxMinimum};
 		uniforms.textureCoordinates = m_textureCoordinates;
-		uniforms.masks = {static_cast< float >(std::max(m_parameters.maskCells, 1U)), static_cast< float >(this->maskTexelCount()), m_parameters.maskCells != 0 ? 1.0F : 0.0F, 0.0F};
-
 		for ( uint32_t level = 0; level < m_clipLevelCount; ++level )
 		{
 			*std::next(uniforms.levels.begin(), level) = this->clipLevelWord(level);
+		}
+
+		if ( m_parameters.maskCells != 0 )
+		{
+			const auto maskLevels = this->maskLevelCount();
+
+			uniforms.masks = {m_cellSize * static_cast< float >(this->finestMaskCells()), static_cast< float >(this->maskTexelCount()), 1.0F, static_cast< float >(maskLevels)};
+
+			for ( uint32_t level = 0; level < maskLevels; ++level )
+			{
+				*std::next(uniforms.maskLevels.begin(), level) = this->maskLevelWord(level);
+			}
+		}
+		else
+		{
+			/* Nothing is read (z): a texel and a count which divide nothing by zero. */
+			uniforms.masks = {1.0F, 1.0F, 0.0F, 1.0F};
 		}
 
 		for ( uint32_t level = 0; level < HeightfieldSurface::MaxLevelsOfDetail; ++level )
@@ -1968,7 +2046,7 @@ namespace EmEn::Graphics::Geometry
 		const auto texels = static_cast< int64_t >(m_parameters.clipTexels);
 		const bool full = !m_surfaceUploaded;
 
-		/* The masks first: they read the centres of the frame before, which the loop below replaces. */
+		/* The masks first: their levels have centres of their own, which the uniforms written below read. */
 		if ( !this->updateMaskClipmap(lodViewPosition, frameIndex, full) )
 		{
 			return false;

@@ -29,7 +29,10 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <bit>
+#include <bitset>
 #include <cmath>
+#include <map>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -144,6 +147,155 @@ namespace EmEn::Graphics::Geometry
 			rect.z1 = std::max(rect.z1, pointZ);
 		}
 
+		/** @brief Returns the rectangle of the points of the coarser level which read a rectangle of a level: the point p
+		 * of a level reads the points 2p - 1 to 2p + 1 of the level before it.
+		 * @param rect The rectangle. @pre Not empty.
+		 * @param coarserCells The cells of the coarser level. */
+		[[nodiscard]]
+		constexpr
+		MaskPointRect
+		halvedRect (const MaskPointRect & rect, uint32_t coarserCells) noexcept
+		{
+			return {
+				.x0 = rect.x0 / 2,
+				.z0 = rect.z0 / 2,
+				.x1 = std::min((rect.x1 + 1) / 2, coarserCells),
+				.z1 = std::min((rect.z1 + 1) / 2, coarserCells)
+			};
+		}
+
+		/** @brief Points of a level, kept by tile: what a stroke changed. */
+		class PointSet final
+		{
+			public:
+
+				/** @brief Adds a point. */
+				void
+				add (uint32_t pointX, uint32_t pointZ) noexcept
+				{
+					m_tiles[(static_cast< uint64_t >(pointZ / HeightfieldMasks::TilePoints) << 32U) | (pointX / HeightfieldMasks::TilePoints)][bitOf(pointX, pointZ)] = true;
+				}
+
+				/** @brief Calls a function with every point, tile after tile in the order of their rows. */
+				template< typename function_t >
+				void
+				forEach (const function_t & visit) const noexcept
+				{
+					for ( const auto & [tile, points] : m_tiles )
+					{
+						const auto firstX = static_cast< uint32_t >(tile & 0xFFFFFFFFULL) * HeightfieldMasks::TilePoints;
+						const auto firstZ = static_cast< uint32_t >(tile >> 32U) * HeightfieldMasks::TilePoints;
+
+						for ( uint32_t bit = 0; bit < PointsPerTile; ++bit )
+						{
+							if ( points[bit] )
+							{
+								visit(firstX + (bit % HeightfieldMasks::TilePoints), firstZ + (bit / HeightfieldMasks::TilePoints));
+							}
+						}
+					}
+				}
+
+				/**
+				 * @brief Returns the points of the coarser level which read one of these.
+				 * @param coarserCells The cells of the coarser level.
+				 */
+				[[nodiscard]]
+				PointSet
+				readers (uint32_t coarserCells) const noexcept
+				{
+					PointSet coarser;
+
+					this->forEach([&coarser, coarserCells] (uint32_t pointX, uint32_t pointZ) {
+						const auto single = MaskPointRect{.x0 = pointX, .z0 = pointZ, .x1 = pointX, .z1 = pointZ};
+						const auto around = halvedRect(single, coarserCells);
+
+						for ( auto readerZ = around.z0; readerZ <= around.z1; ++readerZ )
+						{
+							for ( auto readerX = around.x0; readerX <= around.x1; ++readerX )
+							{
+								coarser.add(readerX, readerZ);
+							}
+						}
+					});
+
+					return coarser;
+				}
+
+				/** @brief Returns the rectangle the points lie in; empty without any. */
+				[[nodiscard]]
+				MaskPointRect
+				bounds () const noexcept
+				{
+					MaskPointRect rect;
+
+					this->forEach([&rect] (uint32_t pointX, uint32_t pointZ) {
+						extend(rect, pointX, pointZ);
+					});
+
+					return rect;
+				}
+
+			private:
+
+				/** @brief The points of a tile. */
+				static constexpr uint32_t PointsPerTile{HeightfieldMasks::TilePoints * HeightfieldMasks::TilePoints};
+
+				/** @brief Returns the bit of a point in its tile. */
+				[[nodiscard]]
+				static
+				constexpr
+				size_t
+				bitOf (uint32_t pointX, uint32_t pointZ) noexcept
+				{
+					return (static_cast< size_t >(pointZ % HeightfieldMasks::TilePoints) * HeightfieldMasks::TilePoints) + (pointX % HeightfieldMasks::TilePoints);
+				}
+
+				/* The tiles by (row, column): the order of forEach(). */
+				std::map< uint64_t, std::bitset< PointsPerTile > > m_tiles;
+		};
+
+		/** @brief The four points of a level around a place, as they are read. */
+		struct Block final
+		{
+			/** @brief The values at (x, z), (x + 1, z), (x, z + 1) and (x + 1, z + 1). */
+			std::array< HeightfieldMasks::Texel, 4 > values{};
+			/** @brief The first of the four points, (x, z), in its level. */
+			HeightfieldMasks::PointIndex first{};
+		};
+
+		/**
+		 * @brief Returns what a point of a level reads in the coarser one: the point it stands on, or the mean of the two
+		 * or of the four it stands between, rounded to the nearest.
+		 * @param coarser The four points of the coarser level around the place.
+		 * @param point The point of the finer level. @pre Each of its indices is one of the two the coarser block stands
+		 * around: the first point of the block is half of the first point of the finer block, rounded down.
+		 */
+		[[nodiscard]]
+		HeightfieldMasks::Texel
+		betweenCoarser (const Block & coarser, HeightfieldMasks::PointIndex point) noexcept
+		{
+			/* An even point is a point of the coarser level: the same one twice. An odd one lies between two. */
+			const auto firstX = std::min((point.x / 2) - coarser.first.x, 1U);
+			const auto lastX = std::min(((point.x + 1) / 2) - coarser.first.x, 1U);
+			const auto firstZ = std::min((point.z / 2) - coarser.first.z, 1U);
+			const auto lastZ = std::min(((point.z + 1) / 2) - coarser.first.z, 1U);
+			const std::span< const HeightfieldMasks::Texel, 4 > points{coarser.values};
+			const std::span< const uint8_t, HeightfieldMasks::ChannelCount > lowLow{points[(static_cast< size_t >(firstZ) * 2) + firstX]};
+			const std::span< const uint8_t, HeightfieldMasks::ChannelCount > highLow{points[(static_cast< size_t >(firstZ) * 2) + lastX]};
+			const std::span< const uint8_t, HeightfieldMasks::ChannelCount > lowHigh{points[(static_cast< size_t >(lastZ) * 2) + firstX]};
+			const std::span< const uint8_t, HeightfieldMasks::ChannelCount > highHigh{points[(static_cast< size_t >(lastZ) * 2) + lastX]};
+			HeightfieldMasks::Texel value{};
+			const std::span< uint8_t, HeightfieldMasks::ChannelCount > channels{value};
+
+			for ( size_t channel = 0; channel < HeightfieldMasks::ChannelCount; ++channel )
+			{
+				channels[channel] = static_cast< uint8_t >((static_cast< uint32_t >(lowLow[channel]) + highLow[channel] + lowHigh[channel] + highHigh[channel] + 2U) / 4U);
+			}
+
+			return value;
+		}
+
 		/** @brief The shape of a stroke: how strongly it paints each place. */
 		class Brush final
 		{
@@ -220,7 +372,8 @@ namespace EmEn::Graphics::Geometry
 
 	HeightfieldMasks::HeightfieldMasks (HeightfieldMasks && copy) noexcept
 		: m_levels{std::exchange(copy.m_levels, {})},
-		m_cellCount{std::exchange(copy.m_cellCount, 0U)}
+		m_cellCount{std::exchange(copy.m_cellCount, 0U)},
+		m_fineLevels{std::exchange(copy.m_fineLevels, 0U)}
 	{
 
 	}
@@ -232,6 +385,7 @@ namespace EmEn::Graphics::Geometry
 		{
 			m_levels = std::exchange(copy.m_levels, {});
 			m_cellCount = std::exchange(copy.m_cellCount, 0U);
+			m_fineLevels = std::exchange(copy.m_fineLevels, 0U);
 		}
 
 		return *this;
@@ -407,16 +561,23 @@ namespace EmEn::Graphics::Geometry
 	}
 
 	bool
-	HeightfieldMasks::initialize (uint32_t cellCount) noexcept
+	HeightfieldMasks::initialize (uint32_t cellCount, uint32_t fineLevels) noexcept
 	{
-		if ( cellCount < 2 || cellCount > MaxCellCount || !std::has_single_bit(cellCount) )
+		if ( cellCount < 2 || cellCount > MaxCellCount || !std::has_single_bit(cellCount) || fineLevels > MaxFineLevels || cellCount > (MaxCellCount >> fineLevels) )
 		{
 			return false;
 		}
 
 		m_levels.clear();
-		m_levels.emplace_back(emptyLevel(cellCount));
+
+		/* The finest first, down to the base level. */
+		for ( uint32_t level = 0; level <= fineLevels; ++level )
+		{
+			m_levels.emplace_back(emptyLevel(cellCount << (fineLevels - level)));
+		}
+
 		m_cellCount = cellCount;
+		m_fineLevels = fineLevels;
 
 		return true;
 	}
@@ -429,7 +590,7 @@ namespace EmEn::Graphics::Geometry
 			return;
 		}
 
-		static_cast< void >(write(m_levels.front(), pointX, pointZ, channel, value));
+		static_cast< void >(write(m_levels[m_fineLevels], pointX, pointZ, channel, value));
 	}
 
 	uint8_t
@@ -440,7 +601,7 @@ namespace EmEn::Graphics::Geometry
 			return 0;
 		}
 
-		return read(m_levels.front(), pointX, pointZ, channel);
+		return read(m_levels[m_fineLevels], pointX, pointZ, channel);
 	}
 
 	bool
@@ -458,7 +619,7 @@ namespace EmEn::Graphics::Geometry
 		const auto lastColumn = width - 1;
 		const auto lastRow = static_cast< size_t >(image.height()) - 1;
 		const auto & pixels = image.data();
-		auto & level = m_levels.front();
+		auto & level = m_levels[m_fineLevels];
 
 		const auto pixel = [&pixels, width, colorCount, sourceIndex] (size_t pixelX, size_t pixelY) {
 			return static_cast< float >(pixels[(((pixelY * width) + pixelX) * colorCount) + sourceIndex]);
@@ -506,7 +667,7 @@ namespace EmEn::Graphics::Geometry
 		}
 
 		auto & pixels = image.data();
-		const auto & level = m_levels.front();
+		const auto & level = m_levels[m_fineLevels];
 
 		for ( uint32_t pointZ = 0; pointZ <= m_cellCount; ++pointZ )
 		{
@@ -527,7 +688,8 @@ namespace EmEn::Graphics::Geometry
 			return;
 		}
 
-		m_levels.resize(1);
+		/* The fine levels and the base one are kept. */
+		m_levels.resize(static_cast< size_t >(m_fineLevels) + 1);
 
 		std::vector< uint8_t > window;
 
@@ -553,6 +715,7 @@ namespace EmEn::Graphics::Geometry
 	{
 		HeightfieldMasks copy;
 		copy.m_cellCount = m_cellCount;
+		copy.m_fineLevels = m_fineLevels;
 		copy.m_levels.reserve(m_levels.size());
 
 		for ( const auto & level : m_levels )
@@ -602,7 +765,7 @@ namespace EmEn::Graphics::Geometry
 			return result;
 		}
 
-		const auto last = static_cast< float >(m_cellCount);
+		const auto last = static_cast< float >(this->finestCellCount());
 		const auto lowX = std::min(stroke.fromX, stroke.toX) - stroke.radius;
 		const auto highX = std::max(stroke.fromX, stroke.toX) + stroke.radius;
 		const auto lowZ = std::min(stroke.fromZ, stroke.toZ) - stroke.radius;
@@ -622,7 +785,9 @@ namespace EmEn::Graphics::Geometry
 		const auto target = unit(stroke.value) * 255.0F;
 		const auto opacity = unit(stroke.opacity);
 		auto & level = m_levels.front();
+		PointSet changed;
 
+		/* 1. The finest level. A fine tile the stroke touches is created first from what was read there. */
 		for ( auto pointZ = firstZ; pointZ <= lastZ; ++pointZ )
 		{
 			for ( auto pointX = firstX; pointX <= lastX; ++pointX )
@@ -634,20 +799,54 @@ namespace EmEn::Graphics::Geometry
 					continue;
 				}
 
+				this->ensureAround(0, {.x = pointX, .z = pointZ});
+
 				const auto before = static_cast< float >(read(level, pointX, pointZ, stroke.mask));
 				const auto after = static_cast< uint8_t >(std::clamp(std::round(before + ((target - before) * opacity * weight)), 0.0F, 255.0F));
 
 				if ( write(level, pointX, pointZ, stroke.mask, after) )
 				{
 					extend(result.changed, pointX, pointZ);
+					changed.add(pointX, pointZ);
 
 					++result.pointCount;
 				}
 			}
 		}
 
-		/* A tile the stroke erased whole does not exist any more. */
-		dropErasedTiles(level, result.changed);
+		if ( result.pointCount == 0 )
+		{
+			return result;
+		}
+
+		/* 2. Up to the base level: the mask painted alone, at the points which read a point which changed. Every
+		 * point their tent reads is in a tile which exists (ensureAround()): the tent never reads a value which
+		 * depends on the one it writes. */
+		for ( uint32_t coarser = 1; coarser <= m_fineLevels; ++coarser )
+		{
+			const auto & source = m_levels[coarser - 1];
+			auto & carried = m_levels[coarser];
+			PointSet next;
+
+			changed.readers(carried.cells).forEach([this, &source, &carried, &next, coarser, mask = stroke.mask] (uint32_t pointX, uint32_t pointZ) {
+				this->ensureAround(coarser, {.x = pointX, .z = pointZ});
+
+				if ( write(carried, pointX, pointZ, mask, tentOf(source, {.x = pointX, .z = pointZ}, mask)) )
+				{
+					next.add(pointX, pointZ);
+				}
+			});
+
+			changed = std::move(next);
+		}
+
+		/* 3. The base level and the coarser ones. A tile of the base level the stroke erased whole does not exist
+		 * any more. */
+		const auto baseChanged = changed.bounds();
+
+		dropErasedTiles(m_levels[m_fineLevels], baseChanged);
+
+		this->rebuildAbove(baseChanged);
 
 		return result;
 	}
@@ -661,44 +860,42 @@ namespace EmEn::Graphics::Geometry
 		}
 
 		auto rect = changed;
-		rect.x1 = std::min(rect.x1, m_cellCount);
-		rect.z1 = std::min(rect.z1, m_cellCount);
+		rect.x1 = std::min(rect.x1, this->finestCellCount());
+		rect.z1 = std::min(rect.z1, this->finestCellCount());
 
 		if ( rect.isEmpty() )
 		{
 			return {};
 		}
 
-		/* The point p of a level reads the points 2p - 1 to 2p + 1 of the level above. */
 		for ( uint32_t current = 1; current <= level; ++current )
 		{
-			const auto levelLast = m_levels[current].cells;
-
-			rect.x0 /= 2;
-			rect.z0 /= 2;
-			rect.x1 = std::min((rect.x1 + 1) / 2, levelLast);
-			rect.z1 = std::min((rect.z1 + 1) / 2, levelLast);
+			rect = halvedRect(rect, m_levels[current].cells);
 		}
 
 		return rect;
 	}
 
 	void
-	HeightfieldMasks::refreshPyramid (const MaskPointRect & changed) noexcept
+	HeightfieldMasks::rebuildAbove (const MaskPointRect & changed) noexcept
 	{
+		auto rect = changed;
+		rect.x1 = std::min(rect.x1, m_cellCount);
+		rect.z1 = std::min(rect.z1, m_cellCount);
+
+		if ( rect.isEmpty() )
+		{
+			return;
+		}
+
 		std::vector< uint8_t > window;
 
-		for ( uint32_t level = 1; level < m_levels.size(); ++level )
+		for ( auto level = static_cast< size_t >(m_fineLevels) + 1; level < m_levels.size(); ++level )
 		{
-			const auto rect = this->levelRect(changed, level);
-
-			if ( rect.isEmpty() )
-			{
-				return;
-			}
-
 			const auto & source = m_levels[level - 1];
 			auto & target = m_levels[level];
+
+			rect = halvedRect(rect, target.cells);
 
 			for ( auto tileZ = rect.z0 / TilePoints; tileZ <= rect.z1 / TilePoints; ++tileZ )
 			{
@@ -728,7 +925,8 @@ namespace EmEn::Graphics::Geometry
 
 		if ( tile == nullptr )
 		{
-			return {};
+			/* A fine level reads the coarser one there; the base level and the coarser ones, zeros. */
+			return this->resolved(level, {.x = pointX, .z = pointZ});
 		}
 
 		const auto bytes = std::span< const uint8_t >{*tile}.subspan(byteInTile(pointX, pointZ, 0), ChannelCount);
@@ -744,27 +942,334 @@ namespace EmEn::Graphics::Geometry
 			return {};
 		}
 
-		const auto positionX = latticePosition(shareX, m_cellCount);
-		const auto positionZ = latticePosition(shareZ, m_cellCount);
-		const auto pointX = std::min(static_cast< uint32_t >(positionX), m_cellCount);
-		const auto pointZ = std::min(static_cast< uint32_t >(positionZ), m_cellCount);
-		const auto nextX = std::min(pointX + 1, m_cellCount);
-		const auto nextZ = std::min(pointZ + 1, m_cellCount);
+		const auto cells = this->finestCellCount();
+		const auto positionX = latticePosition(shareX, cells);
+		const auto positionZ = latticePosition(shareZ, cells);
+		const auto pointX = std::min(static_cast< uint32_t >(positionX), cells);
+		const auto pointZ = std::min(static_cast< uint32_t >(positionZ), cells);
+		const auto nextX = std::min(pointX + 1, cells);
+		const auto nextZ = std::min(pointZ + 1, cells);
 		const auto betweenX = positionX - static_cast< float >(pointX);
 		const auto betweenZ = positionZ - static_cast< float >(pointZ);
-		const auto & level = m_levels.front();
 
-		const auto channel = [&] (uint32_t index) {
-			const auto at = [&level, index] (uint32_t atX, uint32_t atZ) {
-				return static_cast< float >(read(level, atX, atZ, index));
+		/* The four points around the place, as the finest level reads them. */
+		const auto lowLow = this->resolved(0, {.x = pointX, .z = pointZ});
+		const auto highLow = this->resolved(0, {.x = nextX, .z = pointZ});
+		const auto lowHigh = this->resolved(0, {.x = pointX, .z = nextZ});
+		const auto highHigh = this->resolved(0, {.x = nextX, .z = nextZ});
+
+		const auto channel = [&] (size_t index) {
+			const auto at = [index] (const Texel & texel) {
+				return static_cast< float >(std::span< const uint8_t, ChannelCount >{texel}[index]);
 			};
-			const auto firstRow = at(pointX, pointZ) + ((at(nextX, pointZ) - at(pointX, pointZ)) * betweenX);
-			const auto secondRow = at(pointX, nextZ) + ((at(nextX, nextZ) - at(pointX, nextZ)) * betweenX);
+			const auto firstRow = at(lowLow) + ((at(highLow) - at(lowLow)) * betweenX);
+			const auto secondRow = at(lowHigh) + ((at(highHigh) - at(lowHigh)) * betweenX);
 
 			return (firstRow + ((secondRow - firstRow) * betweenZ)) / 255.0F;
 		};
 
 		return {channel(0), channel(1), channel(2), channel(3)};
+	}
+
+	uint8_t
+	HeightfieldMasks::tentOf (const Level & source, PointIndex point, uint32_t channel) noexcept
+	{
+		const auto centreX = static_cast< int64_t >(point.x) * 2;
+		const auto centreZ = static_cast< int64_t >(point.z) * 2;
+
+		/* The weights of a row sum to 4. */
+		const auto row = [&source, centreX, channel] (int64_t sourceZ) noexcept {
+			const auto rowZ = pointAbove(source, sourceZ);
+
+			return
+				static_cast< uint32_t >(read(source, pointAbove(source, centreX - 1), rowZ, channel)) +
+				(2U * read(source, pointAbove(source, centreX), rowZ, channel)) +
+				read(source, pointAbove(source, centreX + 1), rowZ, channel);
+		};
+
+		/* The weights of the nine points sum to 16. */
+		return static_cast< uint8_t >((row(centreZ - 1) + (2U * row(centreZ)) + row(centreZ + 1) + 8U) / 16U);
+	}
+
+	std::optional< HeightfieldMasks::Texel >
+	HeightfieldMasks::stored (uint32_t level, PointIndex point) const noexcept
+	{
+		const auto & points = m_levels[level];
+		const auto & tile = points.tiles[(static_cast< size_t >(point.z / TilePoints) * points.tilesPerSide) + (point.x / TilePoints)];
+
+		if ( tile == nullptr )
+		{
+			/* The base level and the coarser ones hold zeros there; a fine one holds nothing. */
+			return level < m_fineLevels ? std::nullopt : std::optional< Texel >{Texel{}};
+		}
+
+		const auto bytes = std::span< const uint8_t >{*tile}.subspan(byteInTile(point.x, point.z, 0), ChannelCount);
+
+		return Texel{bytes[0], bytes[1], bytes[2], bytes[3]};
+	}
+
+	HeightfieldMasks::Texel
+	HeightfieldMasks::resolved (uint32_t level, PointIndex point) const noexcept
+	{
+		if ( const auto held = this->stored(level, point); held.has_value() )
+		{
+			return *held;
+		}
+
+		/* A fine level whose tile does not exist: the four points around the place are read level by level, from the
+		 * base one down to the level before the one asked. Each is the value its tile holds, or what it reads in the
+		 * four points of the coarser level, ROUNDED there: exactly what ensureTile() would write in its tile, so that
+		 * creating a tile never changes what is read through it. */
+		Block coarser{};
+
+		for ( auto current = m_fineLevels; current > level; --current )
+		{
+			const auto shift = current - level;
+			const auto cells = m_levels[current].cells;
+			/* NOTE: Its first point is half of the first point of the block of the level after it, rounded down, and
+			 * the last block's is half of the point asked: what betweenCoarser() expects. */
+			Block block{.values = {}, .first = {.x = point.x >> shift, .z = point.z >> shift}};
+			const std::span< Texel, 4 > points{block.values};
+
+			for ( uint32_t corner = 0; corner < 4; ++corner )
+			{
+				const PointIndex at{.x = block.first.x + (corner & 1U), .z = block.first.z + (corner >> 1U)};
+				const auto held = this->stored(current, {.x = std::min(at.x, cells), .z = std::min(at.z, cells)});
+
+				/* NOTE: At the base level every point is held: 'coarser' is read from the level below it only. */
+				points[corner] = held.has_value() ? *held : betweenCoarser(coarser, at);
+			}
+
+			coarser = block;
+		}
+
+		return betweenCoarser(coarser, point);
+	}
+
+	void
+	HeightfieldMasks::ensureTile (uint32_t level, uint32_t tileX, uint32_t tileZ) noexcept
+	{
+		if ( level >= m_fineLevels )
+		{
+			return;
+		}
+
+		const auto cells = m_levels[level].cells;
+		const auto tileIndex = (static_cast< size_t >(tileZ) * m_levels[level].tilesPerSide) + tileX;
+
+		if ( m_levels[level].tiles[tileIndex] != nullptr )
+		{
+			return;
+		}
+
+		/* What is read at each of its points now: the coarser levels, between their points. A point after the last
+		 * one of the level stays at 0: nothing reads it. */
+		auto built = std::make_shared< Tile >();
+		const std::span< uint8_t > bytes{*built};
+		const auto firstX = tileX * TilePoints;
+		const auto firstZ = tileZ * TilePoints;
+		const auto lastX = std::min(TilePoints - 1, cells - firstX);
+		const auto lastZ = std::min(TilePoints - 1, cells - firstZ);
+
+		for ( uint32_t pointZ = 0; pointZ <= lastZ; ++pointZ )
+		{
+			for ( uint32_t pointX = 0; pointX <= lastX; ++pointX )
+			{
+				const auto texel = this->resolved(level, {.x = firstX + pointX, .z = firstZ + pointZ});
+
+				std::ranges::copy(texel, bytes.subspan(byteInTile(pointX, pointZ, 0), ChannelCount).begin());
+			}
+		}
+
+		m_levels[level].tiles[tileIndex] = std::move(built);
+		m_levels[level].own[tileIndex] = 1;
+	}
+
+	void
+	HeightfieldMasks::ensureAround (uint32_t level, PointIndex point) noexcept
+	{
+		if ( level >= m_fineLevels )
+		{
+			return;
+		}
+
+		const auto cells = m_levels[level].cells;
+		const auto lowTileX = (point.x >= 2 ? point.x - 2 : 0U) / TilePoints;
+		const auto lowTileZ = (point.z >= 2 ? point.z - 2 : 0U) / TilePoints;
+		const auto highTileX = std::min(point.x + 2, cells) / TilePoints;
+		const auto highTileZ = std::min(point.z + 2, cells) / TilePoints;
+
+		for ( auto tileZ = lowTileZ; tileZ <= highTileZ; ++tileZ )
+		{
+			for ( auto tileX = lowTileX; tileX <= highTileX; ++tileX )
+			{
+				this->ensureTile(level, tileX, tileZ);
+			}
+		}
+	}
+
+	std::vector< HeightfieldMasks::TileAddress >
+	HeightfieldMasks::fineTiles () const noexcept
+	{
+		std::vector< TileAddress > addresses;
+
+		for ( uint32_t level = 0; level < m_fineLevels; ++level )
+		{
+			const auto & points = m_levels[level];
+
+			for ( uint32_t tileZ = 0; tileZ < points.tilesPerSide; ++tileZ )
+			{
+				for ( uint32_t tileX = 0; tileX < points.tilesPerSide; ++tileX )
+				{
+					if ( points.tiles[(static_cast< size_t >(tileZ) * points.tilesPerSide) + tileX] != nullptr )
+					{
+						addresses.push_back({.level = level, .tileX = tileX, .tileZ = tileZ});
+					}
+				}
+			}
+		}
+
+		return addresses;
+	}
+
+	bool
+	HeightfieldMasks::fineTile (const TileAddress & address, std::span< uint8_t, TileBytes > values) const noexcept
+	{
+		if ( address.level >= m_fineLevels || address.tileX >= m_levels[address.level].tilesPerSide || address.tileZ >= m_levels[address.level].tilesPerSide )
+		{
+			return false;
+		}
+
+		const auto & points = m_levels[address.level];
+		const auto & tile = points.tiles[(static_cast< size_t >(address.tileZ) * points.tilesPerSide) + address.tileX];
+
+		if ( tile == nullptr )
+		{
+			return false;
+		}
+
+		std::ranges::copy(*tile, values.begin());
+
+		return true;
+	}
+
+	bool
+	HeightfieldMasks::setFineTile (const TileAddress & address, std::span< const uint8_t, TileBytes > values) noexcept
+	{
+		if ( address.level >= m_fineLevels || address.tileX >= m_levels[address.level].tilesPerSide || address.tileZ >= m_levels[address.level].tilesPerSide )
+		{
+			return false;
+		}
+
+		auto & points = m_levels[address.level];
+		const auto tileIndex = (static_cast< size_t >(address.tileZ) * points.tilesPerSide) + address.tileX;
+
+		/* Another tile: one shared with other masks is left to them. */
+		auto given = std::make_shared< Tile >();
+
+		std::ranges::copy(values, given->begin());
+
+		points.tiles[tileIndex] = std::move(given);
+		points.own[tileIndex] = 1;
+
+		return true;
+	}
+
+	PixelFactory::Pixmap< uint8_t >
+	HeightfieldMasks::fineTilesImage (std::vector< TileAddress > & addresses) const noexcept
+	{
+		addresses = this->fineTiles();
+
+		if ( addresses.empty() )
+		{
+			return {};
+		}
+
+		constexpr size_t BlockWidth{static_cast< size_t >(TilePoints) * ChannelCount};
+		const auto columns = std::min(addresses.size(), static_cast< size_t >(FineTilesPerRow));
+		const auto rows = (addresses.size() + FineTilesPerRow - 1) / FineTilesPerRow;
+		const auto width = columns * BlockWidth;
+		const auto height = rows * TilePoints;
+		PixelFactory::Pixmap< uint8_t > image;
+
+		if ( !std::in_range< uint32_t >(height) || !image.initialize(static_cast< uint32_t >(width), static_cast< uint32_t >(height), PixelFactory::ChannelMode::Grayscale) || image.data().size() != width * height )
+		{
+			addresses.clear();
+
+			return {};
+		}
+
+		const std::span< uint8_t > pixels{image.data()};
+		Tile bytes{};
+
+		for ( size_t index = 0; index < addresses.size(); ++index )
+		{
+			/* NOTE: Every tile of the list exists: fineTiles() just listed it. */
+			if ( !this->fineTile(addresses[index], bytes) )
+			{
+				addresses.clear();
+
+				return {};
+			}
+
+			const auto firstPixel = ((index / FineTilesPerRow) * TilePoints * width) + ((index % FineTilesPerRow) * BlockWidth);
+
+			for ( size_t row = 0; row < TilePoints; ++row )
+			{
+				std::ranges::copy(std::span< const uint8_t >{bytes}.subspan(row * BlockWidth, BlockWidth), pixels.subspan(firstPixel + (row * width), BlockWidth).begin());
+			}
+		}
+
+		return image;
+	}
+
+	bool
+	HeightfieldMasks::setFineTiles (const PixelFactory::Pixmap< uint8_t > & image, std::span< const TileAddress > addresses) noexcept
+	{
+		constexpr size_t BlockWidth{static_cast< size_t >(TilePoints) * ChannelCount};
+		const auto columns = std::min(addresses.size(), static_cast< size_t >(FineTilesPerRow));
+		const auto rows = (addresses.size() + FineTilesPerRow - 1) / FineTilesPerRow;
+		const auto width = columns * BlockWidth;
+		const auto colors = image.colorCount< size_t >();
+
+		if ( addresses.empty() || !image.isValid() || colors == 0 || image.width() != width || image.height() != rows * TilePoints || image.data().size() != width * rows * TilePoints * colors )
+		{
+			return false;
+		}
+
+		/* Every tile is checked before the first is written. */
+		for ( const auto & address : addresses )
+		{
+			if ( address.level >= m_fineLevels || address.tileX >= m_levels[address.level].tilesPerSide || address.tileZ >= m_levels[address.level].tilesPerSide )
+			{
+				return false;
+			}
+		}
+
+		const std::span< const uint8_t > pixels{image.data()};
+		Tile bytes{};
+		const std::span< uint8_t > values{bytes};
+
+		for ( size_t index = 0; index < addresses.size(); ++index )
+		{
+			const auto firstPixel = ((index / FineTilesPerRow) * TilePoints * width) + ((index % FineTilesPerRow) * BlockWidth);
+
+			for ( size_t row = 0; row < TilePoints; ++row )
+			{
+				const auto source = pixels.subspan((firstPixel + (row * width)) * colors, BlockWidth * colors);
+
+				for ( size_t pixel = 0; pixel < BlockWidth; ++pixel )
+				{
+					/* The first channel of the picture: a grey one saved in colours holds it three times. */
+					values[(row * BlockWidth) + pixel] = source[pixel * colors];
+				}
+			}
+
+			/* NOTE: Checked above. */
+			static_cast< void >(this->setFineTile(addresses[index], bytes));
+		}
+
+		return true;
 	}
 
 	size_t

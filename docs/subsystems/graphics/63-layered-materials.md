@@ -729,7 +729,10 @@ to load holds no layer.
 - **Thread**: `LayeredResource::rules()` answers a COPY of the rules (about 4.5 KB, no allocation), taken under the
   lock of the material's values (since 2026-12-31: a live tuning replaces them, § The live tuning); every const
   method of a copy may be called from any thread, and a copy keeps the numbers it took. Take it once for a batch
-  of points, never once a point. The rules are complete when `LayeredResource::load()` has returned, before the
+  of points, never once a point. ⚠️ **Hold the copy in a variable of your own**: `const auto & rules =
+  material->rules();` inside a block, then a pointer to it kept after the block, reads a dead object. An
+  application did exactly that when the answer became a copy (its planting aborted at a load, not at every
+  launch, and no static tool reports it: only a sanitizer's use-after-scope would). The rules are complete when `LayeredResource::load()` has returned, before the
   images are: a consumer which needs them at once loads the material synchronously (`getResource(name, false)`),
   another one waits for `isLoaded()`.
 - **Cost**: no allocation (`StaticVector`); per point, each noise of the stack (four hashes an octave, eight for a volume) and each
@@ -807,7 +810,14 @@ frames, nothing is compiled and the file is not touched. Three commands of `Core
 - **Not proven**: the rays apart from the raster (the lane was the ray-traced one during the run and the table is
   written by the function of the creation, but no picture isolates a reflection or the diffuse light before and
   after a change); a change while another thread asks the rules at full rate (the locks are checked by clang's
-  thread-safety analysis, no ThreadSanitizer run of the application); macOS and Windows until their round.
+  thread-safety analysis, no ThreadSanitizer run of the application).
+- **On macOS and on Windows (2026-12-31)**, the same series at the published head: Apple M6 through MoltenVK
+  (the screen-space lane) and RTX 3500 Ada. Every answer equal to Linux's, sentence for sentence, the decimals of
+  the definition included (the three standard libraries write the same text for a float); the pictures within
+  0.5 % of Linux's counts; 0 `VUID-`, 0 `[Error]`, exit 0; MCP conformance 2554 checks, 0 failed, on both. Runs
+  `2026-12-31-apple-m6-layered-material-live-tuning-validation` and
+  `2026-12-31-rtx-3500-ada-layered-material-live-tuning-validation`. Not run there: a Debug launch, the Intel
+  device of the Windows machine, any timing.
 - Unreal Engine 5: the scalar and vector parameters of a material instance, changed live, saved in the instance
   asset by the editor; a static switch compiles again. Unity: the properties of a material or of a `TerrainLayer`
   in the inspector, saved in the asset. Here: **equal for changing a number live; below both for keeping it** (no
@@ -845,8 +855,10 @@ the normal array since the lot of the normal maps at a hit, below).
 - words 0 to 5: the sea (`Graphics::ViewSea`: level, presence, the five wave words), so a hit knows the height above
   the water and the waves at its place (`EMEN_RT_LAYERED_SEA_GLSL`, the view block's functions around the bindless
   2D table);
-- a record of ten words per surface which gives masks (`Geometry::Interface::exportRTSurfaceMasks()`, answered by
-  `CDLODTerrainResource`: the bindless slot of its mask clipmap, the cell size, the levels with their centres): the
+- a record of **fourteen words** per surface which gives masks (`RayTableLayout::SurfaceMasksWords`; ten until
+  2026-12-31, when the masks got levels of their own: doc 64 § The finer masks)
+  (`Geometry::Interface::exportRTSurfaceMasks()`, answered by `CDLODTerrainResource`: the bindless slot of its
+  mask clipmap, the texel of its finest level, the count of its levels, then each level with its centre): the
   mesh record names it by `GPUMeshMetaData::surfaceMasksOffset` (word `[2].y`);
 - the tables of the layered materials: the material record grew from six to **eight words**
   (`GPURTMaterialData::WordCount`, `RTMaterialStride` of `EMEN_RT_SUBGEOMETRY_GLSL`), its word `[7].x` is

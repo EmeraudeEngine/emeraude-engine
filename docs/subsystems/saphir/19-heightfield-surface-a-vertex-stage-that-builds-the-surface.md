@@ -31,8 +31,11 @@ tangent frame and the UV. The contract (`Graphics/Geometry/HeightfieldSurface.hp
   never emitted.
 - **Cache key**: both `computeProgramCacheKey()` hash `isHeightfieldSurfaceEnabled()`.
 - **Painted masks (2026-12-29)**: the set has a fourth binding, fragment stage only — binding 3, `hfMasks`, a
-  `sampler2DArray` of four 8-bit masks on the clip levels of the heights — and the block a `masks` member
-  (height texels per mask texel, mask texels per level side, 1 when the surface has masks). A fragment stage gets
+  `sampler2DArray` of four 8-bit masks — and the block a `masks` member. Since 2026-12-31 the masks have levels of
+  their own (the fine ones, then one per clip level of the heights): `masks` = (texel of the finest mask level in
+  metres, mask texels per level side, 1 when the surface has masks, count of mask levels) and the block ends with
+  `maskLevels[12]` (centre, valid half extent, texel of each; `HeightfieldSurface::MaxMaskLevels`). Before, `masks.x`
+  was a count of height texels per mask texel and the levels were the heights'. A fragment stage gets
   `hfMasksAt(xz)`, which picks its level as `hfPixelNormalAt()` does and returns zeros for a surface without masks
   (a neutral texel is bound then: the layout is the same for every heightfield). A material reads them through
   `SurfaceProgram::Requirement::SurfaceMasks` (`i.masks`), written from `hfPixelXZ` when

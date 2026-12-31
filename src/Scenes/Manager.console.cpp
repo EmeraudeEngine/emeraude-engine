@@ -1839,7 +1839,7 @@ namespace EmEn::Scenes
 				});
 			}, Console::CommandHint::Idempotent);
 
-		this->bindCommand("getGroundLevel", "Returns the ground of the active scene at a world X/Z as JSON: 'position' from the bilinear height field (getLevelAt()), 'surface' the exact height of the rendered triangle there (what the physics collides; null outside the ground), the ground 'normal', 'masks' the four painted masks there from 0 to 1 (null for a ground without masks; paintGroundMask() paints them), 'maskStore' what those masks hold (their tiles, their bytes, and the bytes sent to the graphics card since the load: a stroke is counted one frame later; null without masks), and 'layers' where the layers of the ground's material lie there, computed in C++ by the rules its fragment program runs, the sea of the scene at rest: per layer the name of its material, its 'mask' (what its rule gives), 'painted' (what the mask which paints it gives) and its 'share' of the surface, the heights of the textures taken as neutral (null when the material is not a layered one).",
+		this->bindCommand("getGroundLevel", "Returns the ground of the active scene at a world X/Z as JSON: 'position' from the bilinear height field (getLevelAt()), 'surface' the exact height of the rendered triangle there (what the physics collides; null outside the ground), the ground 'normal', 'masks' the four painted masks there from 0 to 1 (null for a ground without masks; paintGroundMask() paints them), 'maskStore' what those masks hold (their tiles, among them the 'fineTiles' of their 'fineLevels' levels finer than the base one, which exist only where a stroke passed, their bytes, and the bytes sent to the graphics card since the load: a stroke is counted one frame later; null without masks), and 'layers' where the layers of the ground's material lie there, computed in C++ by the rules its fragment program runs, the sea of the scene at rest: per layer the name of its material, its 'mask' (what its rule gives), 'painted' (what the mask which paints it gives) and its 'share' of the surface, the heights of the textures taken as neutral (null when the material is not a layered one).",
 			{
 				{"x", "The world X coordinate."},
 				{"z", "The world Z coordinate."}
@@ -1924,6 +1924,8 @@ namespace EmEn::Scenes
 
 						info << R"(,"masks":[)" << jsonNumber(masksThere[0]) << ',' << jsonNumber(masksThere[1]) << ',' << jsonNumber(masksThere[2]) << ',' << jsonNumber(masksThere[3]) << ']';
 						info << R"(,"maskStore":{"tiles":)" << ( masks != nullptr ? masks->tileCount() : 0 );
+						info << R"(,"fineLevels":)" << groundLevel->maskFineLevels();
+						info << R"(,"fineTiles":)" << ( masks != nullptr ? masks->fineTiles().size() : 0 );
 						info << R"(,"bytes":)" << ( masks != nullptr ? masks->memoryOccupied() : 0 );
 						info << R"(,"uploadedBytes":)" << groundLevel->maskUploadedBytes() << '}';
 					}
@@ -1982,7 +1984,7 @@ namespace EmEn::Scenes
 				});
 			});
 
-		this->bindCommand("paintGroundMask", "Paints a dab, or a straight stroke, of a round brush in one painted mask of the ground of the active scene, live: every point of the mask under the brush is pulled toward 'value' by opacity x the weight of the brush (1 in its core, hardness x radius, falling smoothly to 0 at the radius). Only the tiles of the masks the stroke touches are replaced, and only the texels it changed are sent to the graphics card, at the next frame. Answers as JSON 'points', the count of mask points changed, and 'zone', the rectangle they lie in, in metres (null when nothing changed: outside the ground, or the mask already at the value). Nothing is saved: the masks last as long as the scene (getGroundLevel() reads them at a place).",
+		this->bindCommand("paintGroundMask", "Paints a dab, or a straight stroke, of a round brush in one painted mask of the ground of the active scene, live: every point of the mask under the brush is pulled toward 'value' by opacity x the weight of the brush (1 in its core, hardness x radius, falling smoothly to 0 at the radius). The stroke is painted at the finest level of the masks (getGroundLevel() answers their 'fineLevels'), where it creates the tiles it touches, and carried to the coarser ones. Only the tiles of the masks the stroke touches are replaced, and only the texels it changed are sent to the graphics card, at the next frame. Answers as JSON 'points', the count of mask points changed, and 'zone', the rectangle they lie in, in metres (null when nothing changed: outside the ground, or the mask already at the value). Nothing is saved: the masks last as long as the scene (getGroundLevel() reads them at a place).",
 			{
 				Console::Parameter{"mask", "The mask to paint, 0 to 3: the one a layer of the ground's material names as its mask."}.atLeast(0).atMost(static_cast< int32_t >(Graphics::Geometry::HeightfieldMasks::ChannelCount) - 1),
 				Console::Parameter{"value", "The value the brush pulls the mask toward, 0 to 1: 1 lays the layer, 0 takes it away."}.atLeast(0.0F).atMost(1.0F),

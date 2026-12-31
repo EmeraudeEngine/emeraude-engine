@@ -113,13 +113,27 @@ namespace EmEn::Graphics::Geometry
 		/** @brief A clip level re-centres by this many of its texels at a time (the strip width). */
 		uint32_t clipUpdateTexels{32};
 		/**
-		 * @brief Cells of the terrain per texel of its masks, at the finest level (Geometry::HeightfieldMasks): a power
-		 * of two, at most half of clipUpdateTexels. 0: the terrain has no mask, and binds one neutral texel.
-		 * @note The masks are a clipmap on the levels of the heights, each level with clipTexels / maskCells texels a
-		 * side: at 4 cells of 1 m, five levels of 512² texels of four 8-bit masks take 5 MiB of video memory, whatever
-		 * the size of the terrain.
+		 * @brief Cells of the terrain per texel of its masks, at their BASE level, the one a mask computed over the
+		 * whole terrain is written at (Geometry::HeightfieldMasks): a power of two, at most half of clipUpdateTexels.
+		 * 0: the terrain has no mask, and binds one neutral texel.
+		 * @note The masks are a clipmap of their own, every level with clipTexels / maskCells texels a side: one level
+		 * per level of the heights, which covers the same ground, and maskFineLevels finer ones around the camera. At
+		 * 4 cells of 1 m, five levels of 512² texels of four 8-bit masks take 5 MiB of video memory, whatever the size
+		 * of the terrain.
 		 */
 		uint32_t maskCells{0};
+		/**
+		 * @brief Levels of the masks FINER than maskCells, around the camera: each one halves the texel of the next,
+		 * the finest being maskCells >> maskFineLevels cells of the terrain. From 0 to the count which reaches one cell
+		 * (never finer than the heights), HeightfieldSurface::MaxMaskFineLevels at most.
+		 * @note Each one is a layer more in the mask clipmap, 1 MiB at 512² texels, and a window half as wide as the
+		 * next: at 4 cells of 1 m and 2 fine levels, masks of 1 m over 512 m then of 2 m over 1 km (owner, 2026-12-31:
+		 * "Niveaux propres près caméra"). On the CPU a fine level holds only what was painted fine
+		 * (Geometry::HeightfieldMasks).
+		 * @note Unreal Engine 5 holds the weight maps of a landscape at the resolution of its heights and streams
+		 * their mips by component; Unity holds one alpha map for the whole terrain (4096 a side at most).
+		 */
+		uint32_t maskFineLevels{0};
 		/** @brief Distance (m) up to which the finest level of detail is drawn; every next level doubles it. */
 		float detailDistance{384.0F};
 		/** @brief Where, in a level's distance ring, the geomorph toward the next level starts (Strugar: 0.66). */
@@ -383,7 +397,7 @@ namespace EmEn::Graphics::Geometry
 			/**
 			 * @copydoc EmEn::Graphics::Geometry::Interface::exportRTSurfaceMasks()
 			 * @note The mask clipmap and the levels of this frame, as the uniforms of the surface hold them
-			 * (HeightfieldSurface::Uniforms: 'masks', 'levels'). Nothing until the clipmap is uploaded, and nothing for
+			 * (HeightfieldSurface::Uniforms: 'masks', 'maskLevels'). Nothing until the clipmap is uploaded, and nothing for
 			 * a terrain without masks.
 			 */
 			[[nodiscard]]
@@ -562,7 +576,8 @@ namespace EmEn::Graphics::Geometry
 			 * uploads them whole at its next frame (updateSurfaceVideoMemory()), then by strips as the levels move. It
 			 * waits for a stroke being painted (paintMasks()), and replaces what was painted.
 			 * @param masks The masks, their pyramid built (HeightfieldMasks::buildPyramid()), of cellCount / maskCells
-			 * cells a side. A null pointer takes the masks away: every mask reads 0.
+			 * cells a side at their base level and with maskFineLevels() fine levels. A null pointer takes the masks
+			 * away: every mask reads 0.
 			 * @return bool False, the masks of before kept, when the terrain was loaded without masks
 			 * (CDLODTerrainParameters::maskCells), or when these do not have its size or its levels.
 			 */
@@ -583,7 +598,8 @@ namespace EmEn::Graphics::Geometry
 			}
 
 			/**
-			 * @brief Returns the cells a side of the masks the terrain takes: what setMasks() asks for.
+			 * @brief Returns the cells a side of the masks the terrain takes, at their base level: what setMasks()
+			 * asks for (HeightfieldMasks::cellCount()).
 			 * @note Any thread, once load() has returned.
 			 * @return uint32_t 0 when the terrain takes none (takesMasks()).
 			 */
@@ -595,12 +611,27 @@ namespace EmEn::Graphics::Geometry
 			}
 
 			/**
+			 * @brief Returns the levels finer than the base one the masks of the terrain have: what setMasks() asks
+			 * for (HeightfieldMasks::fineLevels()).
+			 * @note Any thread, once load() has returned.
+			 * @return uint32_t 0 when the terrain takes no masks (takesMasks()).
+			 */
+			[[nodiscard]]
+			uint32_t
+			maskFineLevels () const noexcept
+			{
+				return this->takesMasks() ? m_parameters.maskFineLevels : 0;
+			}
+
+			/**
 			 * @brief Paints a dab or a stroke of a round brush in a mask of the terrain, in place.
 			 * @note Any thread, once load() has returned; two strokes follow each other. The masks of before are not
 			 * written: the terrain takes others, which share every tile the stroke did not touch
 			 * (HeightfieldMasks::editableCopy()), so whoever holds the masks of before (masks()) keeps reading them as
 			 * they were. The render thread uploads at its next frame the texels the stroke changed, in the levels of the
-			 * clipmap which hold them, and nothing else. A terrain given no masks yet is painted from zeros.
+			 * clipmap which hold them, and nothing else. A terrain given no masks yet is painted from zeros. The stroke
+			 * is painted at the finest level of the masks (CDLODTerrainParameters::maskFineLevels), where it creates
+			 * the tiles it touches, then carried to the coarser ones (HeightfieldMasks::paint()).
 			 * @note Unreal Engine 5 and Unity paint the weights of a landscape live in their editor; neither has a call
 			 * which paints at run time from a brush (Unity: TerrainData.SetAlphamaps() over a region computed by the
 			 * caller).
@@ -806,18 +837,51 @@ namespace EmEn::Graphics::Geometry
 			std::array< float, 4 > clipLevelWord (uint32_t level) const noexcept;
 
 			/**
-			 * @brief Returns the low corner of the window of a mask level, in its own lattice, for a centre of the height
-			 * level: the first mask point at or after the low corner of the heights' window.
-			 * @param center The centre of the height level, in its lattice.
+			 * @brief Returns the levels of the mask clipmap: the fine ones, then one per clip level; 1 for a terrain
+			 * without masks (its neutral texel).
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t maskLevelCount () const noexcept;
+
+			/**
+			 * @brief Returns the cells of the terrain per texel of the finest mask level. @pre The terrain has masks.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t
+			finestMaskCells () const noexcept
+			{
+				return m_parameters.maskCells >> m_parameters.maskFineLevels;
+			}
+
+			/**
+			 * @brief Returns the lattice index a level of the mask clipmap should be centred on for a camera, in the
+			 * lattice of that level (0 at the centre of the terrain): the camera, by whole strips, held inside the
+			 * terrain; a level which holds the whole terrain never moves.
+			 * @note The strip of a mask level is clipUpdateTexels / maskCells of its texels: a level which follows a
+			 * level of the heights moves when that one does.
+			 * @param level The level of the mask clipmap. @pre Below maskLevelCount(), on a terrain with masks.
+			 * @param position The camera, world XZ.
 			 * @return std::array< int64_t, 2 >
 			 */
 			[[nodiscard]]
-			std::array< int64_t, 2 > maskWindowFor (const std::array< int64_t, 2 > & center) const noexcept;
+			std::array< int64_t, 2 > maskLevelCenterFor (uint32_t level, const Base::Math::Vector< 3, float > & position) const noexcept;
+
+			/**
+			 * @brief Returns what a program reads of one level of the mask clipmap: the centre on X and on Z, the half
+			 * extent the level is valid over, the size of a texel, in metres and in the space of the terrain.
+			 * @note Render thread: the centres move with the camera (updateMaskClipmap()).
+			 * @param level The level of the mask clipmap. @pre Below maskLevelCount(), on a terrain with masks.
+			 * @return std::array< float, 4 >
+			 */
+			[[nodiscard]]
+			std::array< float, 4 > maskLevelWord (uint32_t level) const noexcept;
 
 			/**
 			 * @brief Stages lattice rectangles of a level of the mask clipmap: their texels appended to the staging data,
 			 * one copy region per toroidal texel rectangle.
-			 * @param level The clip level.
+			 * @param level The level of the mask clipmap.
 			 * @param rects The rectangles to rewrite, in the lattice of the mask level.
 			 * @param masks The masks read; null stages zeros.
 			 * @param stagingData Receives the texels, four bytes each.
@@ -830,7 +894,7 @@ namespace EmEn::Graphics::Geometry
 			 * not move: what entered is read whole anyway (enteredRects()).
 			 * @param masks The masks painted.
 			 * @param painted The rectangles the strokes changed, in points of the finest level of the masks.
-			 * @param level The clip level.
+			 * @param level The level of the mask clipmap.
 			 * @param move The low corner of the window of the level, before and after this frame.
 			 * @param size The texels of the window along a side.
 			 * @return std::vector< LatticeRect > In the lattice of the mask level.
@@ -841,8 +905,8 @@ namespace EmEn::Graphics::Geometry
 			/**
 			 * @brief Brings the mask clipmap up to date for a camera: everything at the first frame and when the terrain
 			 * was given other masks, otherwise what entered each level's window and what the strokes changed in it.
-			 * @note Render thread, called by updateSurfaceVideoMemory() BEFORE it moves the levels: it reads their centres
-			 * of the frame before. Its own command buffer, submitted ahead of every pass of the frame.
+			 * @note Render thread, called by updateSurfaceVideoMemory() before it writes the uniforms: it moves the
+			 * centres of the mask levels. Its own command buffer, submitted ahead of every pass of the frame.
 			 * @param lodViewPosition The camera.
 			 * @param frameIndex The frame-in-flight index.
 			 * @param full The surface was never uploaded.
@@ -947,6 +1011,7 @@ namespace EmEn::Graphics::Geometry
 			std::vector< std::shared_ptr< Vulkan::CommandBuffer > > m_maskCommandBuffers; ///< One per frame in flight.
 			std::vector< std::unique_ptr< Vulkan::Buffer > > m_maskStagingBuffers; ///< One per frame in flight.
 			std::array< std::array< int64_t, 2 >, HeightfieldSurface::MaxClipLevels > m_levelCenters{}; ///< World lattice index of each level's centre.
+			std::array< std::array< int64_t, 2 >, HeightfieldSurface::MaxMaskLevels > m_maskCenters{}; ///< Lattice index of the centre of each level of the mask clipmap, in its own lattice.
 			VkDeviceSize m_uniformSectionSize{0};
 			uint32_t m_currentFrameIndex{0};
 			uint32_t m_uploadedMasksGeneration{0}; ///< The generation of the masks the clipmap holds.

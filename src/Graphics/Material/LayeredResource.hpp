@@ -349,6 +349,9 @@ namespace EmEn::Graphics::Material
 			 * @note A copy, taken under the lock of the values: setNumber() replaces the rules of a material in use, and
 			 * whoever holds a copy keeps the numbers it took. Empty before the material is loaded (isLoaded()). Take it
 			 * once for a batch of points, not once a point.
+			 * @warning Hold the copy in a variable which lives as long as its use: a reference bound to this answer inside
+			 * a block, then a pointer to it kept after the block, reads a dead object (an application's planting aborted
+			 * that way; no static tool reports it).
 			 */
 			[[nodiscard]]
 			LayerRules rules () const noexcept EMEN_EXCLUDES(propertiesAccess());

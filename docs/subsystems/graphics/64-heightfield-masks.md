@@ -9,6 +9,9 @@
 > **The brush, 2026-12-31** (owner: "Le pinceau d'abord", "Tuiles, copie à l'écriture", "Export par le moteur,
 > fichier par l'application", "Une commande, vers une valeur", "Étendre getGroundLevel"): § The brush. Run:
 > `docs/rundb/2026-12-31-rtx-3070-ti-ground-mask-brush.md`.
+> **The finer masks, 2026-12-31** (owner: "Niveaux propres près caméra", "Tuiles fines où l'on peint"): § The finer
+> masks. It replaces what this file said of the fineness (one number for the whole terrain, a clipmap tied to the
+> centres of the heights' levels, `refreshPyramid()`): those passages are rewritten below.
 
 ## What it is
 
@@ -21,20 +24,22 @@ reads `i.masks` (a `vec4`, each from 0 to 1) in its surface function.
 |---|---|---|
 | `Geometry::HeightfieldMasks` | `src/Graphics/Geometry/HeightfieldMasks.{hpp,cpp}` | the CPU object: the four masks at every point of a lattice, and their pyramid, held in tiles. No GPU object |
 | `Geometry::MaskStroke`, `MaskPointRect`, `MaskPaint` | `src/Graphics/Geometry/MaskStroke.hpp` | a dab or a stroke of a round brush, the rectangle of points it changed, what it answers in metres |
-| `CDLODTerrainParameters::maskCells` | `CDLODTerrainResource.hpp` | cells of the terrain per mask texel (the fineness); 0 = a terrain without masks |
+| `CDLODTerrainParameters::maskCells`, `maskFineLevels` | `CDLODTerrainResource.hpp` | cells of the terrain per mask texel at the BASE level (what is computed over the whole terrain is written there); 0 = a terrain without masks. Then how many levels finer than it the masks have around the camera, each halving the texel (§ The finer masks) |
 | `CDLODTerrainResource::setMasks()`, `masks()`, `masksAt()` | same | gives the masks to a loaded terrain (any thread); reads them back in C++ |
-| `CDLODTerrainResource::paintMasks()`, `maskCellCount()`, `maskUploadedBytes()` | same | paints a stroke in place (any thread); the cells a side the terrain asks of its masks; the bytes sent to the clipmap since the load |
-| `Renderable::TerrainResource`: the same seven | `TerrainResource.hpp` | the same, from the renderable a scene holds |
-| `Scenes::GroundLevelInterface::maskCellCount()`, `takesMasks()`, `masks()`, `setMasks()`, `paintMasks()`, `masksAt()`, `maskUploadedBytes()` | `src/Scenes/GroundLevelInterface.hpp` | what the ground of a scene answers about its masks: virtual, "no masks" by default, overridden by the terrain. The console and an application reach a terrain through it, without a cast |
+| `CDLODTerrainResource::paintMasks()`, `maskCellCount()`, `maskFineLevels()`, `maskUploadedBytes()` | same | paints a stroke in place (any thread); the cells a side and the fine levels the terrain asks of its masks; the bytes sent to the clipmap since the load |
+| `Renderable::TerrainResource`: the same eight | `TerrainResource.hpp` | the same, from the renderable a scene holds |
+| `Scenes::GroundLevelInterface::maskCellCount()`, `maskFineLevels()`, `takesMasks()`, `masks()`, `setMasks()`, `paintMasks()`, `masksAt()`, `maskUploadedBytes()` | `src/Scenes/GroundLevelInterface.hpp` | what the ground of a scene answers about its masks: virtual, "no masks" by default, overridden by the terrain. The console and an application reach a terrain through it, without a cast |
 | `Material::Interface::asLayered()` | `Material/Interface.hpp` | a material as a layered one (null by default): how `getGroundLevel` finds the rules of the ground's material |
 | `Core.SceneManagerService.paintGroundMask()`, `getGroundLevel()` | `src/Scenes/Manager.console.cpp` | the brush, and what the ground is at a place (height, normal, masks, what holds them, layers) |
-| binding 3 of the heightfield surface set, `hfSurface.masks`, `hfMasksAt(xz)` | `HeightfieldSurface.hpp`, `Saphir/Generator/HeightfieldSurfaceHelper.cpp` | the mask clipmap and its reading in a fragment stage (saphir doc 19) |
+| binding 3 of the heightfield surface set, `hfSurface.masks`, `hfSurface.maskLevels`, `hfMasksAt(xz)` | `HeightfieldSurface.hpp`, `Saphir/Generator/HeightfieldSurfaceHelper.cpp` | the mask clipmap and its reading in a fragment stage (saphir doc 19) |
 | `SurfaceProgram::Requirement::SurfaceMasks` | `Material/SurfaceProgram.{hpp,cpp}` | a surface function asks for `i.masks`; `"SurfaceMasks"` in a material written in GLSL (graphics doc 46) |
 
 ## The CPU object, `HeightfieldMasks`
 
-- `initialize(cellCount)`: a square lattice of `cellCount + 1` points a side (a power of two from 2 to 16 384
-  cells), four bytes per point, zeros. Point (0, 0) is the corner of the surface at its minimum X and Z.
+- `initialize(cellCount, fineLevels = 0)`: a square lattice of `cellCount + 1` points a side (a power of two from 2
+  to 16 384 cells), four bytes per point, zeros. Point (0, 0) is the corner of the surface at its minimum X and Z.
+  That lattice is the BASE level: `set()`, `value()`, `setChannel()`, `channelImage()` and `cellCount()` name it,
+  whatever `fineLevels` is (§ The finer masks).
 - Written point by point (`set()`, read back with `value()`) or a channel at a time from an image stretched over
   the whole surface and read between its pixels (`setChannel()`: its left column on the minimum X, its top row on
   the minimum Z; an image of `cellCount + 1` pixels a side is copied point for point).
@@ -63,9 +68,10 @@ reads `i.masks` (a `vec4`, each from 0 to 1) in its surface function.
 - `paint(MaskStroke)` (places in POINTS of the finest level) writes a dab or a stroke of a round brush in one
   mask: full inside `hardness × radius`, then a smooth step down to nothing at the radius;
   `new = round(old + (value − old) × opacity × weight)`. It answers the rectangle of the points it changed and
-  their count, and drops a tile it erased whole. `refreshPyramid(rectangle)` builds again the coarse points which
-  depend on that rectangle and nothing else, with the numbers `buildPyramid()` gives (`levelRect()` is that
-  rectangle at a level).
+  their count, drops a tile of the base level it erased whole, and carries the change to every coarser level
+  ITSELF, with the numbers `buildPyramid()` gives (`levelRect()` is the changed rectangle at a level). Until
+  2026-12-31 that last part was a second call, `refreshPyramid(rectangle)`: it is gone, a stroke can no longer be
+  left half done.
 - `channelImage(channel)` gives a mask as a grey image of `cellCount + 1` pixels a side, which `setChannel()` reads
   back point for point: how an application saves and loads masks (the engine chooses no file).
 - `tileCount()`, `memoryOccupied()`: what the masks hold. Memory: 16 KiB per tile which exists, plus 17 bytes per
@@ -75,23 +81,29 @@ reads `i.masks` (a `vec4`, each from 0 to 1) in its surface function.
 
 ## The clipmap of masks
 
-The masks follow the heights' own clipmap (toroidal, one array layer per clip level, a `REPEAT` sampler; the lattice
-point `i` of a level lies in the texel `i mod N`):
+The masks are a clipmap of their OWN since 2026-12-31, built as the heights' (toroidal, one array layer per level, a
+`REPEAT` sampler; the lattice point `i` of a level lies in the texel `i mod N`) but with its own levels:
 
-- one `R8G8B8A8_UNORM` array image, `clipTexels / maskCells` texels a side, one layer per clip level
-  (`MemoryFamily::Geometry`): 5 levels of 512² = **5.0 MiB** for the default 2048-texel levels at 4 cells per mask
-  texel, whatever the size of the terrain. A mask texel of level `l` covers `maskCells × 2^l` cells;
-- the window of a mask level is derived from the CENTRE of the height level (`maskWindowFor()`: the first mask
-  point at or after the low corner of the heights' window). It moves when the heights' level moves, by
-  `clipUpdateTexels / maskCells` texels, and only what entered is copied (`enteredRects()`, `stageMaskRects()`);
-- ⚠️ **`maskCells` is at most HALF of `clipUpdateTexels`** (refused by `load()` otherwise): the fragment program
-  reads a level only inside the heights' valid half extent (`clipTexels / 2 − clipUpdateTexels − 2`), and the two
-  mask points around any such place must be inside the mask window. With one mask texel per strip the window could
-  miss the last point by one;
-- `updateMaskClipmap()` runs on the render thread at the top of `updateSurfaceVideoMemory()`, BEFORE the heights'
-  loop moves the level centres (it reads the centres of the frame before and computes the new ones itself). It has
-  its own command buffer and staging buffer per frame in flight, submitted on the graphics queue ahead of every pass
-  (barrier to transfer, `vkCmdCopyBufferToImage`, barrier back to shader read);
+- one `R8G8B8A8_UNORM` array image, `clipTexels / maskCells` texels a side at EVERY level
+  (`MemoryFamily::Geometry`), one layer per level of the masks: `maskFineLevels` fine ones, then one per clip level
+  of the heights (`maskLevelCount()`). Level `m` has a texel of `(maskCells >> maskFineLevels) × 2^m` cells. With
+  the default 2048-texel levels at 4 cells per mask texel: 512² texels a level, **1 MiB a level, whatever the size
+  of the terrain**: 5 MiB without fine levels (as before), **7 MiB with two** (1 m over a window of 512 m, 2 m over
+  1 km, then 4 m and coarser as before);
+- every mask level has its own CENTRE (`m_maskCenters`, in its own lattice; `maskLevelCenterFor()`): the camera,
+  snapped to `clipUpdateTexels / maskCells` of its texels, held inside the terrain; a level which holds the whole
+  terrain never moves (the rule of the heights, one function for both: `windowCenterFor()`). A level which covers
+  the ground of a level of the heights gets the window it had when it was derived from that level's centre (same
+  snap, same clamp: proven by the pictures, § The finer masks); a fine level moves on its own, more often and by
+  less ground. Only what entered a window is copied (`enteredRects()`, `stageMaskRects()`);
+- ⚠️ **`maskCells` is at most HALF of `clipUpdateTexels`** (refused by `load()` otherwise): a level is read only
+  inside its valid half extent, `(clipTexels / 2 − clipUpdateTexels − 2) / maskCells` of its texels (the ground a
+  level of the heights with that window is valid over), and the two mask points around any such place must be
+  inside the mask window. With one mask texel per strip the window could miss the last point by one;
+- `updateMaskClipmap()` runs on the render thread at the top of `updateSurfaceVideoMemory()`: it moves the centres
+  of the mask levels, BEFORE `writeUniforms()` reads them. It has its own command buffer and staging buffer per
+  frame in flight, submitted on the graphics queue ahead of every pass (barrier to transfer,
+  `vkCmdCopyBufferToImage`, barrier back to shader read);
 - `setMasks()` may be called from any thread once the terrain is loaded: the pointer and a generation counter are
   swapped under `m_masksAccess`; the render thread sees the new generation at its next frame and writes every level
   again (one trace: "mask clipmap uploaded (… KiB, … copies)"). A null pointer takes the masks away;
@@ -108,10 +120,14 @@ point `i` of a level lies in the texel `i mod N`):
 
 ## The fragment side
 
-`hfSurface.masks` = (height texels per mask texel, mask texels per level side, 1 when the surface has masks, unused).
-`hfMasksAt(vec2 xz)` (fragment stage only) picks the level as `hfPixelNormalAt()` does, with the mask's texel instead
-of the height's: the finest level which covers the pixel (sliding to the next one in the outer tenth of a level) and
-is not finer than the pixel's footprint, two levels mixed. Its derivatives are taken before any branch.
+`hfSurface.masks` = (texel of the finest mask level in metres, mask texels per level side, 1 when the surface has
+masks, count of mask levels), and `hfSurface.maskLevels[12]` holds per mask level its centre, its valid half extent
+and its texel (`HeightfieldSurface::MaxMaskLevels`: the 8 clip levels and 4 fine ones at most). Until 2026-12-31
+`masks.x` was a ratio to the heights' texel and the levels read were the heights' (`hfSurface.levels`).
+`hfMasksAt(vec2 xz)` (fragment stage only) picks the level as `hfPixelNormalAt()` does, among the MASK levels: the
+finest one which covers the pixel (sliding to the next one in the outer tenth of a level) and is not finer than the
+pixel's footprint, two levels mixed. Its derivatives are taken before any branch. The rays read the same record
+(`Scenes::RayTableLayout::SurfaceMasksWords`: 2 words then 12 levels; `rtSurfaceMasks()`).
 
 `SurfaceProgram::writeSurfaceCall()` writes `emInput.masks = hfMasksAt(hfPixelXZ)` when the fragment stage has the
 heightfield's pixel frame, and `vec4(0.0)` otherwise: **a mesh, an ocean and a shadow-casting program read zeros**.
@@ -175,6 +191,90 @@ swaps the pointer under `m_masksAccess`, the one lock the render thread takes. T
   ⚠️ The pose of these runs is the player's BODY 22 m above the ground (the eye 1.645 m higher): with the eye at
   22 m the painted pairs count 7 % more pixels.
 
+## The finer masks (2026-12-31)
+
+Owner, 2026-12-31: "Niveaux propres près caméra" (the mask clipmap gets levels of its own, finer than the
+heights', around the camera: +1 MiB a level) and "Tuiles fines où l'on peint" (a fine tile exists only where
+something was painted fine; elsewhere the fine level reads the coarser one). Unreal Engine 5 paints its weight maps
+at the resolution of the heights and streams them by component; Unity holds one alpha map of 4096² at most for the
+whole terrain. Run: `docs/rundb/2026-12-31-rtx-3070-ti-finer-heightfield-masks.md`.
+
+**On the CPU** (`HeightfieldMasks::initialize(cellCount, fineLevels)`, `MaxFineLevels` 4, the finest lattice at
+most 16 384 cells):
+
+- the BASE level is the lattice of `cellCount` cells, with its coarser pyramid as before: a tile which does not
+  exist there reads as zeros. Everything computed over the whole terrain is written there (`set()`,
+  `setChannel()`, `channelImage()`: unchanged);
+- `fineLevels` FINER levels, each halving the spacing. In them **a tile which does not exist means "see the level
+  above"**: the value of a point is the one of the coarser point it lies on, or the mean of the two or four around
+  it, rounded (`resolved()`, `betweenCoarser()`). Level 0 of `texel()`, `levelRect()` and `tileCount()` is the
+  FINEST level; `sample()` reads it;
+- `paint()` paints the finest level: it creates the fine tiles the stroke touches (with what they read until
+  then), writes them, carries the painted mask up to the base level by the 1-2-1 tent, then rebuilds the coarser
+  levels. A fine tile is never dropped;
+- saving: `fineTilesImage(addresses)` gives every fine tile in ONE grey picture (a tile is a block of 256 × 64
+  pixels: its 64 × 64 points, the four masks side by side; `FineTilesPerRow` 16 blocks a row) and their addresses
+  (`TileAddress`: level, tile X, tile Z); `setFineTiles(image, addresses)` reads it back, everything checked
+  before the first write. `fineTiles()`, `fineTile()`, `setFineTile()` do the same a tile at a time. The base
+  level is saved as before (`channelImage()`), and loaded first.
+
+**On the GPU**: `CDLODTerrainParameters::maskFineLevels` (0 by default; refused at the load above
+`HeightfieldSurface::MaxMaskFineLevels` 4, when finer than a cell of the terrain, or beyond 16 384 cells for the
+finest lattice). § The clipmap of masks and § The fragment side describe the levels, their centres and the block.
+`setMasks()` refuses masks whose base cells or fine levels are not the terrain's.
+
+**What an application asks**: `Scenes::GroundLevelInterface::maskFineLevels()` (0 by default, the terrain's
+answer otherwise); `getGroundLevel()` answers `maskStore.fineLevels` and `maskStore.fineTiles` beside `tiles`,
+`bytes` and `uploadedBytes`; `paintGroundMask()` is unchanged (metres), and paints at the finest level.
+
+**Proof** (Linux, RTX 3070 Ti, Release, the validation layer loaded, window-less 1280 × 720, exposure pinned; the
+testbed's `terrain` without its forest, the day stopped; base masks of 4 m, two fine levels: 1 m; the pose of the
+brush's proof, the pictures compared on the same crop of 433 200 pixels of ground): 0 `VUID-`, 0 `UNASSIGNED-`,
+0 `[Error]`, exit 0, the journal closed properly, in the four launches.
+
+- **Nothing changed without fine levels** (`maskFineLevels` 0 against the binary of before, the same two strokes
+  as the brush's proof): the same answers to the digit (4 207 tiles, 69 024 864 bytes, 7 507 968 bytes uploaded
+  once at the pose; the dab 16 points and 172 bytes, the stroke 28 points and 576 bytes, 0.983823538 read between
+  four points), and the three pictures within the floor (0 pixel above 8 of 255, largest difference 3; two
+  pictures of one launch: 0 pixel, largest 5 or 6).
+- **Fine levels over a ground painted at 4 m draw the same picture**: two fine levels against the binary of
+  before, nothing painted: 0 pixel above 8, largest difference 4. What the fine levels read between the points of
+  the base is what the bilinear read of the base gave.
+- **A path of 2 m** (mask 3, radius 1 m, hardness 1, 37 m long): 77 points changed; across it, every half metre:
+  0 · 0.020 · 0.506 · 0.876 · **1** · 0.876 · 0.506 · 0.020 · 0, where the brush at 4 m painted nothing narrower
+  than 8 m. The picture: a strip of gravel across the slope, 21 540 pixels above 8 against the picture of before.
+- **Tiles**: 4 207 → 4 215 with the path (5 fine tiles, 3 of the base and coarser levels), 80 KiB more; erased:
+  4 212 (the fine tiles stay, holding zeros; the others are dropped), the picture of before (0 pixel above 8). The
+  empty tables of two fine levels over 4 096 cells: 1.34 MiB more than the base alone (70 430 594 bytes against
+  69 024 864).
+- **What goes to the graphics card**: 7 340 032 bytes when the masks are given whole (7 levels of 512²: "mask
+  clipmap uploaded (7 levels, 2 of them fine, 7168 KiB, 28 copies)"); **4 156 bytes for the path**, as much to
+  erase it; 4 308 992 bytes for a jump of 3 km (the windows of the levels which moved, whole) and as much to come
+  back; 77 388 bytes for a dab 120 m wide (11 033 points, answered in 12 ms through the console).
+- **Saved and loaded** (the testbed's commands): the path saved, erased, loaded: the same values across it, 5
+  fine tiles again, the picture of the path (0 pixel above 8, largest difference 3). After the jump of 3 km and
+  back: the same picture (0 pixel, largest 2). The set loaded into a terrain WITHOUT fine level: the masks of 4 m
+  alone, the reason answered (`fineTilesLeftAside`), and the path read as its tent (0.3 at its centre).
+- MCP conformance (`tools/mcp-conformance.py`): 2554 checks passed, 0 failed.
+- **The CPU object alone** (a scratch program compiled with the flags of the engine's unit, no sanitizer: 2 652
+  checks, 0 failed): the refusals of `initialize()`; a fine level without tile equal to the rule above at every
+  point; for random strokes, the masks not painted unchanged, every changed point inside `levelRect()`, the count
+  answered, the tent up to the base, the whole pyramid above equal to `buildPyramid()`'s, no fine tile lost; copy
+  on write; a hard stroke painted twice changes nothing the second time; the fine tiles saved and read back, a
+  tile at a time and by the picture; a wrong picture and a wrong level refused.
+- **Time on the processor** (the same scratch program, i9-14900K, one thread, the machine at rest, three runs):
+  reading a whole window of 512² texels for the clipmap takes **12.9 ms at the finest level** and 8.0 ms at the
+  next (49 and 31 ns a texel: each is read through the coarser levels), against 0.5 ms at a base level; a
+  strip of 8 × 512 texels (what enters when the window moves by one step, 8 m at 1 m) 0.2 ms and 0.13 ms.
+  `editableCopy()` 0.6 ms; a path of 44 points 1.2 ms, a dab 120 points wide 3.0 ms (0.6 ms once its tiles
+  exist). So a jump or `setMasks()` holds the render thread about 21 ms more than without fine levels, once; a
+  walk pays 0.2 ms every 8 m.
+- **Not proven**: the rays (their record now carries the masks' own levels, 14 words: the lane was the ray-traced
+  one in every launch and no validation message came, but no picture isolates a reflection of a fine path); a
+  fine level beyond two (three and four are refused or accepted by the checks of the CPU object only); the
+  mesh-shading detail window over a fine path was in the frame, not told apart; macOS, Windows, AMD, the Intel
+  device; a cost of the frame (one more layer read at most: not measured).
+
 ## Proof (Linux, RTX 3070 Ti, Release, validation layer loaded; the run file holds the numbers)
 
 Every launch window-less (1280 × 720), 0 `VUID-`, exit 0, the journal closed properly. The scene is the testbed's
@@ -207,7 +307,8 @@ green one by the mask 2), with an image of 4 097² pixels whose rectangles are k
   every program of a terrain has a new text; the pictures of the unpainted stack and of the single-material ground (`ground=mud`),
   against the binaries of before: 0 pixel of the ground above 8 / 255 at four poses (largest difference 5). The
   fifth pose differs in the animated sea and the clouds, as much as two launches of one ground do.
-- **Memory**: "mask clipmap uploaded (5120 KiB, 20 copies)" in the journal: 5.0 MiB of video memory. A terrain
+- **Memory**: "mask clipmap uploaded (5120 KiB, 20 copies)" in the journal: 5.0 MiB of video memory (7.0 MiB with the
+  two fine levels of 2026-12-31, § The finer masks). A terrain
   without masks, or whose material paints no layer in the testbed, uploads nothing (the neutral texel).
 - **Cost** (validation layer off, three launches of each side, alternated; the scene pass of the GPU profiler,
   medians): the testbed's six-layer ground with its painted layer and its masks against its five-layer ground of
@@ -222,18 +323,17 @@ green one by the mask 2), with an image of 4 097² pixels whose rectangles are k
 
 | | Unreal Engine 5 | Unity | Ours (2026-12-31) |
 |---|---|---|---|
-| Painted weights | one weight map per landscape layer, at the resolution of the heights (1 m on a default landscape), streamed by component | alpha maps (4 layers per map), `alphamapResolution` up to 4096 a side for the whole terrain | four masks at `maskCells` cells (4 m in the testbed's terrain); **coarser than UE5 at its default: below it for fine painting**, equal to a Unity terrain of 16 km (4096 a side) |
-| Video memory | grows with the landscape (streamed) | the whole alpha map resident | **5 MiB whatever the size**: a clipmap; better than both on a large terrain |
+| Painted weights | one weight map per landscape layer, at the resolution of the heights (1 m on a default landscape), streamed by component | alpha maps (4 layers per map), `alphamapResolution` up to 4096 a side for the whole terrain | four masks; since 2026-12-31 as fine as the heights around the camera (1 m within 256 m, 2 m within 512 m in the testbed's terrain, then 4 m): equal to UE5 near the camera, above Unity (4 m at best on 16 km). Before: 4 m everywhere, **coarser than UE5 at its default: below it for fine painting**, equal to a Unity terrain of 16 km (4096 a side) |
+| Video memory | grows with the landscape (streamed) | the whole alpha map resident | **7 MiB whatever the size** with two fine levels (5 MiB without): a clipmap; better than both on a large terrain |
 | Painting | an editor brush, live: add or remove by a strength at each pass, many brush shapes, undo | an editor brush, live: size, opacity and target strength, brush images, undo; at run time `TerrainData.SetAlphamaps()` over a region the caller computes | a round brush at RUN TIME, live, toward a value (`paintMasks()`, the console): **above both at run time** (neither has a brush call there), **below both as a tool** (one shape, no undo, no brush image, no editor) |
 | What a stroke costs | the weight maps of the components it touches, uploaded again | the region given to `SetAlphamaps()`, then the whole map synchronized | the tiles it touches cloned (16 KiB each), the texels it changed uploaded (172 bytes for a dab of 10 m at 4 m): equal or better |
 | Kept in memory | the weight maps of the loaded components | the whole alpha map | the tiles which hold something (95 KiB for a terrain never painted, 16 km at 4 m): better on a terrain painted in places |
 | Asked by the CPU | the weights, by a readback or the editor data | `TerrainData.GetAlphamaps()` | `masksAt()`, the CPU copy itself (no readback) |
 | How many | bounded by the samplers of a component | any number of layers, 4 per map and per pass | **four masks per terrain: below both** (sixteen layers, of which four can be painted) |
 
-Reaching 1 m on 16 km is 256 MiB per mask on the CPU if stored whole. The tiles of 2026-12-31 are that sparse
-store on the CPU (only the tiles which hold something exist); what is still missing for 1 m is on the other side:
-a finer `maskCells` is a clipmap of more texels (80 MiB at 1 cell per texel with the default levels), and the
-fineness is one number for the whole terrain. A later lot of the item.
+Reaching 1 m on 16 km is 256 MiB per mask on the CPU if stored whole, and a clipmap of 80 MiB if `maskCells` itself
+were 1. The finer masks of 2026-12-31 (§ The finer masks) reach it otherwise: on the CPU a fine tile exists only
+where a stroke passed, and on the GPU each fine level is one more layer of 1 MiB around the camera.
 
 ## Known gaps
 
@@ -246,7 +346,14 @@ fineness is one number for the whole terrain. A later lot of the item.
 - **A stroke is drawn at the next frame of the render thread**; a terrain which is not drawn keeps at most 16
   rectangles, then one around all of them.
 - **Four masks**: one `RGBA8` image. More is a second image and a second read.
-- **The fineness is fixed at load** (`maskCells`), the same over the whole terrain.
+- **The fineness is fixed at load** (`maskCells`, `maskFineLevels`). The fine levels are drawn around the camera
+  only: beyond their windows a path painted at 1 m is drawn by its 1-2-1 tent at 4 m and coarser.
+- **A fine tile is never dropped**: erasing a path leaves its fine tiles, holding zeros (16 KiB each). The base
+  level and the coarser ones still drop a tile erased whole.
+- **What is computed over the whole terrain stays at the base level** (`set()`, `setChannel()`): writing it finer
+  would create every fine tile (the store of 256 MiB per mask the tiles avoid).
+- **A fine level is read point by point for the clipmap** (`texel()`, through the coarser levels where no tile
+  exists): § The finer masks gives the time. A window or a strip read as rows would be faster; not done.
 - **`masksAt()` reads the finest level**: far from the camera the fragment program reads a coarser, smoother one.
 - `masksAt()` is called by `getGroundLevel` since 2026-12-31 (§ The brush); the testbed's forest still reads
   `HeightfieldMasks::sample()` itself, before the terrain has the masks. **What is planted or placed by the masks is
@@ -284,16 +391,28 @@ fineness is one number for the whole terrain. A later lot of the item.
   `std::shared_ptr::use_count()` is read without an order another thread's copy must respect, so "I am the only
   holder" cannot be decided from it while readers copy the pointers. `editableCopy()` clears every flag of the
   copy; a write clones a tile whose flag is clear.
-- **`refreshPyramid()` needs the rectangle `paint()` answered**, and `paint()` needs masks whose pyramid is built:
-  a stroke on masks without levels leaves the coarse levels as they were (the terrain refuses such masks anyway).
+- **`paint()` needs masks whose pyramid is built** (`buildPyramid()`): a stroke on masks without levels leaves the
+  coarse levels as they were (the terrain refuses such masks anyway).
+- **A fine level without a tile reads the coarser one ROUNDED at every level** (`resolved()`, `betweenCoarser()`):
+  the mean of the two or four coarser points around, to the nearest, then the same from that result one level
+  finer. An exact bilinear read of the base level through two levels at once gives other numbers by one unit, and
+  then creating a tile of the middle level (which stores rounded values) changed what the finest level read over
+  it: found by the checks of 2026-12-31 before any picture. The rule: what is read where no tile exists is exactly
+  what `ensureTile()` would write there.
+- **A stroke creates the fine tiles it touches two points beyond what it paints** (`ensureAround()`): the 1-2-1
+  tent which carries a painted point to the coarser level reads its neighbours, and they must be held values, not
+  values read through the level being rewritten.
 - A stroke does NOT move the generation of the masks: moving it uploads every level again (5 MiB), which is what
   `setMasks()` is for.
 - The mask lattice has its point 0 at the CENTRE of the surface in `texel()` (as the heights' clipmap) and at the
   minimum corner in `set()` / `value()` / `setChannel()` (as an image): `texel()` does the shift.
-- `updateMaskClipmap()` must stay before the heights' loop: after it the centres of the frame before are gone, and
-  the entered strips cannot be computed.
+- `updateMaskClipmap()` must stay before `writeUniforms()`: it moves the centres of the mask levels, which the
+  uniforms of the frame describe. (Until 2026-12-31 it had to stay before the heights' loop, whose centres it read.)
 - The binding exists in the layout of EVERY heightfield set (`getHeightfieldSurfaceDescriptorSetLayout()`): a
   geometry which creates such a set must write binding 3. `CDLODTerrainResource::createSurfaceResources()` is the only
   one today (the detail surface shares the terrain's set; the ocean has a layout of its own).
 - A new member of `HeightfieldSurface::Uniforms` moves the `static_assert` on its size and the GLSL block written by
   `declareHeightfieldSurface()`: both, in the same order.
+- The count of mask levels is written in THREE places which must agree: `HeightfieldSurface::MaxMaskLevels`,
+  `Scenes::RayTableLayout::MaxMaskLevels` (a `static_assert` in `exportRTSurfaceMasks()` ties the two) and the
+  `clamp(int(head.z), 1, 12)` of `rtSurfaceMasks()` in `RTLayeredGLSL.hpp` (a `static_assert` there names 14 words).

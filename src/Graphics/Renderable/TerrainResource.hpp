@@ -326,6 +326,18 @@ namespace EmEn::Graphics::Renderable
 			}
 
 			/**
+			 * @brief Returns the levels of the masks finer than maskCellCount(): CDLODTerrainParameters::maskFineLevels.
+			 * @note Any thread, once the terrain is loaded.
+			 * @return uint32_t 0 for a terrain loaded without masks.
+			 */
+			[[nodiscard]]
+			uint32_t
+			maskFineLevels () const noexcept override
+			{
+				return m_geometry->maskFineLevels();
+			}
+
+			/**
 			 * @brief Returns the masks of the terrain as they are now (Geometry::CDLODTerrainResource::masks()).
 			 * @note Any thread.
 			 * @return std::shared_ptr< const Geometry::HeightfieldMasks > Null without masks.

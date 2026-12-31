@@ -48,14 +48,14 @@ namespace EmEn::Scenes::RayTableLayout
 	/** @brief What the scene writes before any record. */
 	constexpr size_t HeaderWords{WavesWord + WaveWords};
 
-	/** @brief How many levels the mask clipmap of a surface holds at most (Graphics::Geometry::HeightfieldSurface::MaxClipLevels). */
-	constexpr size_t MaxMaskLevels{8};
+	/** @brief How many levels the mask clipmap of a surface holds at most (Graphics::Geometry::HeightfieldSurface::MaxMaskLevels). */
+	constexpr size_t MaxMaskLevels{12};
 	/**
 	 * @brief The record of a surface which gives masks: (the bindless slot of its mask clipmap, a 2D array texture,
-	 * as the bits of an int; -1 when the table refused it, the size of a cell of the surface in metres, the count of
-	 * levels, 1 when the surface has masks), (cells of the surface per texel of a mask, texels of a mask level a side,
-	 * -, -), then per level (the centre on X, on Z, the half extent the level is valid over, the size of a texel of
-	 * the surface's own level), all in the space of the surface.
+	 * as the bits of an int; -1 when the table refused it, the size of a texel of the finest mask level in metres, the
+	 * count of mask levels, 1 when the surface has masks), (1: the scale of the texels below, texels of a mask level a
+	 * side, -, -), then per level of the MASK clipmap (the centre on X, on Z, the half extent the level is valid over,
+	 * the size of its texel), all in the space of the surface.
 	 */
 	constexpr size_t SurfaceMasksWords{2 + MaxMaskLevels};
 

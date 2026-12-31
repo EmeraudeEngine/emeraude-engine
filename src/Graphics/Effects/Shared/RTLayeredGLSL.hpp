@@ -40,7 +40,7 @@
 
 /* The numbers the text below holds: a change of a table fails here, beside the program which reads it. */
 static_assert(EmEn::Scenes::RayTableLayout::SeaWord == 0 && EmEn::Scenes::RayTableLayout::WavesWord == 1 && EmEn::Scenes::RayTableLayout::WaveWords == 5, "RtSeaWord, RtWavesWord and the five words of the waves of EMEN_RT_LAYERED_READ_GLSL.");
-static_assert(EmEn::Scenes::RayTableLayout::SurfaceMasksWords == 10 && EmEn::Scenes::RayTableLayout::MaxMaskLevels == 8, "rtSurfaceMasks() of EMEN_RT_LAYERED_READ_GLSL: two words, then the levels.");
+static_assert(EmEn::Scenes::RayTableLayout::SurfaceMasksWords == 14 && EmEn::Scenes::RayTableLayout::MaxMaskLevels == 12, "rtSurfaceMasks() of EMEN_RT_LAYERED_READ_GLSL: two words, then the levels.");
 static_assert(
 	EmEn::Graphics::Material::LayeredRayTable::SlotsWord == 0 && EmEn::Graphics::Material::LayeredRayTable::StackWord == 1 &&
 	EmEn::Graphics::Material::LayeredRayTable::ScalesWord == 2 && EmEn::Graphics::Material::LayeredRayTable::WetModelWord == 3 &&
@@ -167,8 +167,9 @@ uint rtInstanceMasks (uint instanceIndex)
 }
 
 /* The four masks of a surface at a place of its own space: hfMasksAt() of the raster, the footprint of the ray (in
- * metres) in place of the pixel's. The level is the one whose texel matches the footprint, never finer than the
- * finest level which holds the place, sliding to the next one over the outer tenth. */
+ * metres) in place of the pixel's. The level is the one of the MASK clipmap whose texel matches the footprint, never
+ * finer than the finest level which holds the place, sliding to the next one over the outer tenth. The record holds
+ * the levels of the masks themselves (Scenes::RayTableLayout::SurfaceMasksWords). */
 vec4 rtSurfaceMasks (uint masksBase, vec2 xz, float footprint)
 {
 	if ( masksBase == 0u )
@@ -185,7 +186,7 @@ vec4 rtSurfaceMasks (uint masksBase, vec2 xz, float footprint)
 	}
 
 	const vec4 ratio = rayTables.words[masksBase + 1u];
-	const int levelCount = clamp(int(head.z), 1, 8);
+	const int levelCount = clamp(int(head.z), 1, 12);
 	const float wanted = log2(max(footprint / (head.y * ratio.x), 1.0));
 
 	float finest = float(levelCount - 1);
