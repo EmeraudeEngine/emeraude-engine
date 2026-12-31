@@ -203,7 +203,11 @@ namespace
 				}
 			}
 
-			/** @brief One driver: a fixed sequence of calls per index (reproducible), every CallPeriod. */
+			/**
+			 * @brief One driver: a fixed sequence of calls per index (reproducible), every CallPeriod.
+			 * @note In the second half of the run, the calls that change or stop the track are rare: the tracks have the
+			 * time to play, and the pauses, the seeks and the modes reach their streams.
+			 */
 			void
 			drive (size_t driverIndex, const std::stop_token & token) noexcept
 			{
@@ -212,13 +216,26 @@ namespace
 
 				while ( !token.stop_requested() )
 				{
-					switch ( step % 16U )
+					const auto listening = std::chrono::steady_clock::now() - m_start >= RunDuration / 2;
+					auto action = step % 16U;
+
+					if ( listening && (action <= 1U || action == 12U || action == 15U) && step % 1024U >= 16U )
+					{
+						action = 4U;
+					}
+
+					switch ( action )
 					{
 						case 0 : static_cast< void >(mixer.next()); break;
 						case 1 : static_cast< void >(mixer.previous()); break;
 						case 2 : mixer.pause(); break;
 						case 3 : mixer.resume(); break;
-						case 4 : static_cast< void >(mixer.play()); break;
+						case 4 :
+							if ( !listening || !mixer.isPlaying() )
+							{
+								static_cast< void >(mixer.play());
+							}
+							break;
 						case 5 : mixer.setVolume(static_cast< float >(step % 10U) / 10.0F); break;
 						case 6 : mixer.enableCrossFader((step & 1U) == 0U); break;
 						case 7 : mixer.enableShuffle((step & 2U) == 0U); break;

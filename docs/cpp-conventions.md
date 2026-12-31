@@ -539,8 +539,7 @@ unlocked access at compile time. Base `docs/subsystems/source-tree/26-thread-saf
     `getVariable()` `EMEN_REQUIRES_SHARED`), `Audio::Manager` (the source pool; its creation at initialization now under
     the lock), `TracerLogger` (the entry queue; its `condition_variable_any` kept for the stop token), `Tracer` (its
     console mutex serializes the output, no member) and `Core` (the redraw mutex: no member, the budget is atomic).
-  - Left `std::mutex` on purpose: `Device::m_logicalDeviceAccess` (serializes handle calls), `MusicResource`'s
-    file-static `s_tsfMutex` (serializes a library that is not thread-safe, TinySoundFont). Every
+  - Left `std::mutex` on purpose: `Device::m_logicalDeviceAccess` (serializes handle calls). Every
     `std::condition_variable_any` waited with a `stop_token` stays, over a `Base::MutexLock`.
   - The octree pointers were tested OUTSIDE their lock, then used under it (statistics, removal, the per-frame
     refiling, the collision step, the two render-list gathers) while `rebuild*Octree()` replace

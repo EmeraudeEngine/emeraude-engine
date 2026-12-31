@@ -57,12 +57,14 @@ namespace EmEn::Resources
 namespace EmEn::Audio
 {
 	class SoundfontResource;
+	struct MIDISong;
 }
 
 namespace EmEn::Audio
 {
 	/**
 	 * @brief The music resource class: the decoded samples of a track and its metadata.
+	 * @note A MIDI song holds no sample: it is rendered while it plays (midiSong(), MIDIStream).
 	 * @note It holds no OpenAL buffer and no source plays it: the track mixer streams its samples (localData())
 	 * through a ring of buffers of its own.
 	 * @extends EmEn::Resources::ResourceTrait This is a loadable resource.
@@ -140,11 +142,34 @@ namespace EmEn::Audio
 			size_t
 			memoryOccupied () const noexcept override
 			{
-				return sizeof(*this) + m_localData.bytes< size_t >();
+				return sizeof(*this) + m_localData.bytes< size_t >() + this->midiBytes();
 			}
 
 			/**
-			 * @brief Returns the local data.
+			 * @brief Returns the MIDI song to render while it plays (MIDIStream).
+			 * @note [Thread-safe] Nothing until the resource is loaded.
+			 * @return std::shared_ptr< const MIDISong > nullptr for a music that holds its samples (localData()).
+			 */
+			[[nodiscard]]
+			std::shared_ptr< const MIDISong >
+			midiSong () const noexcept
+			{
+				return this->isLoaded() ? m_midiSong : nullptr;
+			}
+
+			/**
+			 * @brief Returns the sample rate of the music.
+			 * @return Base::WaveFactory::Frequency
+			 */
+			[[nodiscard]]
+			Base::WaveFactory::Frequency
+			frequency () const noexcept
+			{
+				return m_frequency;
+			}
+
+			/**
+			 * @brief Returns the local data. Empty for a MIDI song (midiSong()).
 			 * @return const Libraries::WaveFactory::Wave< int16_t > &
 			 */
 			[[nodiscard]]
@@ -201,15 +226,12 @@ namespace EmEn::Audio
 			/**
 			 * @brief Returns the duration of the music in seconds.
 			 * @note [Thread-safe] Zero until the resource is loaded: the loading thread fills the samples, isLoaded()
-			 * publishes them (a read during a MIDI rendering raced, found by the TrackMixer TSan stress, 2026-10-12).
+			 * publishes them (a read during a MIDI rendering raced, found by the TrackMixer TSan stress, 2026-10-12). Within
+			 * half a second for a MIDI song.
 			 * @return float
 			 */
 			[[nodiscard]]
-			float
-			duration () const noexcept
-			{
-				return this->isLoaded() ? m_localData.seconds() : 0.0F;
-			}
+			float duration () const noexcept;
 
 		private:
 
@@ -224,17 +246,23 @@ namespace EmEn::Audio
 			void readMetaData (const std::filesystem::path & filepath) noexcept;
 
 			/**
-			 * @brief Renders the pending MIDI file using the loaded soundfont.
-			 * @param stopToken The stop token of the load task the completion runs on: the rendering gives up once a
-			 * stop is requested, without an error line.
-			 * @return true on success, false on failure.
+			 * @brief Reads a MIDI file and finds its level and its length: it is rendered later, while it plays.
+			 * @param filepath The file.
+			 * @param soundfont The loaded SoundFont that plays it, or nullptr for the generated instruments.
+			 * @param stopToken The stop token of the load task: given up once a stop is requested, without an error line.
+			 * @return bool
 			 */
 			[[nodiscard]]
-			bool renderPendingMidi (const std::stop_token & stopToken) noexcept;
+			bool prepareMidi (const std::filesystem::path & filepath, const std::shared_ptr< SoundfontResource > & soundfont, const std::stop_token & stopToken) noexcept;
+
+			/** @brief Returns the memory of the MIDI song. */
+			[[nodiscard]]
+			size_t midiBytes () const noexcept;
 
 			static constexpr auto DefaultInfo{"Unknown"};
 
 			Base::WaveFactory::Wave< int16_t > m_localData;
+			std::shared_ptr< const MIDISong > m_midiSong;
 			std::string m_title{DefaultInfo};
 			std::string m_artist{DefaultInfo};
 			Base::WaveFactory::Frequency m_frequency{Base::WaveFactory::Frequency::Invalid};

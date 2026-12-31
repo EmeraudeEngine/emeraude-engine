@@ -23,7 +23,8 @@ See `TrackMixer.hpp:UserState`
 
 Every public method may be called from any thread. Three threads use the mixer: the caller's (main, logic, console),
 its own event thread (the streams, the end of a track and the next one, the cross-fade) and a resource loading
-thread (`onNotification()` when a MIDI track finishes rendering). Until 2026-11-27 OpenAL Soft's event thread was a
+thread (`onNotification()` when a track is loaded). A MIDI song has a thread of its own, which only fills its `MIDIStream`
+and never touches the mixer (2026-12-31, doc 16). Until 2026-11-27 OpenAL Soft's event thread was a
 fourth one (`eventCallback()`, the end of a track): the mixer now streams its tracks and sees their end itself
 (doc 16).
 

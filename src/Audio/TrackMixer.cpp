@@ -51,17 +51,16 @@
 /* Local inclusions. */
 #include "Any.hpp"
 #include "Audio/Buffer.hpp"
+#include "Audio/MIDIStream.hpp"
 #include "Audio/Manager.hpp"
 #include "Audio/MusicResource.hpp"
 #include "Audio/PlaylistResource.hpp"
 #include "Audio/Source.hpp"
 #include "Audio/Types.hpp"
 #include "BlobTrait.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Base.hpp"
 #include "PortableRandom.hpp"
 #include "PrimaryServices.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "SettingKeys.hpp"
@@ -122,9 +121,10 @@ namespace EmEn::Audio
 			return false;
 		}
 
+		const auto song = music->midiSong();
 		const auto & wave = music->localData();
-		const auto channels = static_cast< size_t >(wave.channels());
-		const auto frameCount = wave.sampleCount();
+		const auto channels = song != nullptr ? MIDIStream::ChannelCount : static_cast< size_t >(wave.channels());
+		const auto frameCount = song != nullptr ? song->frameCount : wave.sampleCount();
 
 		if ( channels == 0 || frameCount == 0 )
 		{
@@ -144,10 +144,18 @@ namespace EmEn::Audio
 		const auto frame = std::min(startFrame, frameCount - 1);
 
 		stream.music = music;
+
+		if ( song != nullptr )
+		{
+			/* NOTE: Its first chunks are rendered in a few milliseconds: serviceStream() starts the source then. */
+			stream.midi = std::make_unique< MIDIStream >(song, frame, m_playMode == PlayMode::Loop);
+			stream.firstFrame = frame;
+
+			return true;
+		}
+
 		stream.nextChunk = frame / chunkFrames;
 		stream.firstFrame = stream.nextChunk * chunkFrames;
-		stream.consumedFrames = 0;
-		stream.exhausted = false;
 
 		this->fillStream(which);
 
@@ -173,6 +181,8 @@ namespace EmEn::Audio
 			return false;
 		}
 
+		stream.started = true;
+
 		return true;
 	}
 
@@ -190,6 +200,8 @@ namespace EmEn::Audio
 			slot.frames = 0;
 		}
 
+		stream.midi.reset();
+
 		if ( stream.music != nullptr )
 		{
 			stream.music.reset();
@@ -202,6 +214,70 @@ namespace EmEn::Audio
 		stream.firstFrame = 0;
 		stream.consumedFrames = 0;
 		stream.exhausted = false;
+		stream.started = false;
+	}
+
+	size_t
+	TrackMixer::feedChunk (TrackStream & stream, Buffer & buffer) const noexcept
+	{
+		if ( stream.midi != nullptr )
+		{
+			WaveFactory::Wave< int16_t > chunk;
+
+			if ( !chunk.initialize(stream.chunkSize / MIDIStream::ChannelCount, WaveFactory::Channels::Stereo, stream.music->frequency()) )
+			{
+				return 0;
+			}
+
+			const auto frames = stream.midi->read(chunk.data());
+
+			if ( frames == 0 )
+			{
+				stream.exhausted = stream.midi->isFinished();
+
+				return 0;
+			}
+
+			/* NOTE: Shorter at the end of the song. */
+			chunk.data().resize(frames * MIDIStream::ChannelCount);
+
+			if ( !buffer.feedData(chunk, 0, stream.chunkSize) )
+			{
+				TraceError{ClassId} << "Unable to fill a stream buffer with the track '" << stream.music->name() << "' !";
+
+				return 0;
+			}
+
+			return frames;
+		}
+
+		const auto & wave = stream.music->localData();
+		const auto channels = static_cast< size_t >(wave.channels());
+
+		if ( stream.nextChunk >= wave.chunkCount(stream.chunkSize) )
+		{
+			/* NOTE: The mode is read here, when the end of the samples is reached: setPlayMode() applies to the
+			 * track being played. */
+			if ( m_playMode != PlayMode::Loop )
+			{
+				stream.exhausted = true;
+
+				return 0;
+			}
+
+			stream.nextChunk = 0;
+		}
+
+		stream.exhausted = false;
+
+		if ( !buffer.feedData(wave, stream.nextChunk, stream.chunkSize) )
+		{
+			TraceError{ClassId} << "Unable to fill a stream buffer with the track '" << stream.music->name() << "' !";
+
+			return 0;
+		}
+
+		return std::min(stream.chunkSize, wave.elementCount() - (stream.nextChunk * stream.chunkSize)) / channels;
 	}
 
 	void
@@ -214,11 +290,6 @@ namespace EmEn::Audio
 			return;
 		}
 
-		const auto & wave = stream.music->localData();
-		const auto channels = static_cast< size_t >(wave.channels());
-		const auto sampleCount = wave.elementCount();
-		const auto chunkCount = wave.chunkCount(stream.chunkSize);
-
 		auto & source = this->trackSource(which);
 
 		for ( auto & slot : stream.ring )
@@ -228,29 +299,15 @@ namespace EmEn::Audio
 				continue;
 			}
 
-			if ( stream.nextChunk >= chunkCount )
+			if ( slot.buffer == nullptr )
 			{
-				/* NOTE: The mode is read here, when the end of the samples is reached: setPlayMode() applies to the
-				 * track being played. */
-				if ( m_playMode != PlayMode::Loop )
-				{
-					stream.exhausted = true;
-
-					return;
-				}
-
-				stream.nextChunk = 0;
+				return;
 			}
 
-			stream.exhausted = false;
+			const auto frames = this->feedChunk(stream, *slot.buffer);
 
-			const auto offset = stream.nextChunk * stream.chunkSize;
-			const auto samples = std::min(stream.chunkSize, sampleCount - offset);
-
-			if ( slot.buffer == nullptr || !slot.buffer->feedData(wave, stream.nextChunk, stream.chunkSize) )
+			if ( frames == 0 )
 			{
-				TraceError{ClassId} << "Unable to fill a stream buffer with the track '" << stream.music->name() << "' !";
-
 				return;
 			}
 
@@ -262,7 +319,7 @@ namespace EmEn::Audio
 			}
 
 			slot.queued = true;
-			slot.frames = samples / channels;
+			slot.frames = frames;
 
 			++stream.nextChunk;
 		}
@@ -280,10 +337,12 @@ namespace EmEn::Audio
 
 		auto & source = this->trackSource(which);
 
-		/* 1. The buffers the source has played come back to the ring. */
+		/* 1. The buffers the source has played come back to the ring.
+		 * NOTE: Only once it was started: OpenAL calls "processed" the buffers queued on a source that is stopped, and a
+		 * MIDI song that waits for the resume would lose them, turn after turn. */
 		std::array< ALuint, StreamRingSize > played{};
 
-		const auto playedCount = source.unqueueProcessedBuffers(played);
+		const auto playedCount = stream.started ? source.unqueueProcessedBuffers(played) : 0;
 
 		for ( const auto name : std::span{played}.first(playedCount) )
 		{
@@ -302,7 +361,28 @@ namespace EmEn::Audio
 		/* 2. They leave again with the next chunks. */
 		this->fillStream(which);
 
-		if ( !source.isStopped() )
+		if ( !stream.started )
+		{
+			/* NOTE: A MIDI song whose first chunks were not ready when it was opened. Paused meanwhile, it starts with the
+			 * resume. */
+			if ( source.queuedBufferCount() > 0 )
+			{
+				if ( m_userState != UserState::Paused )
+				{
+					stream.started = source.playQueue();
+				}
+
+				return;
+			}
+
+			if ( !stream.exhausted )
+			{
+				return;
+			}
+
+			TraceError{ClassId} << "The track '" << stream.music->name() << "' could not be rendered !";
+		}
+		else if ( !source.isStopped() )
 		{
 			return;
 		}
@@ -348,7 +428,7 @@ namespace EmEn::Audio
 			return 0;
 		}
 
-		const auto frameCount = stream.music->localData().sampleCount();
+		const auto frameCount = stream.midi != nullptr ? stream.midi->frameCount() : stream.music->localData().sampleCount();
 
 		if ( frameCount == 0 )
 		{
@@ -550,6 +630,14 @@ namespace EmEn::Audio
 
 		/* NOTE: The stream of the track being played reads it when it reaches the end of the samples (fillStream()). */
 		m_playMode = mode;
+
+		for ( const auto * stream : {&m_streamA, &m_streamB} )
+		{
+			if ( stream->midi != nullptr )
+			{
+				stream->midi->setLooping(mode == PlayMode::Loop);
+			}
+		}
 	}
 
 	void
@@ -1106,7 +1194,7 @@ namespace EmEn::Audio
 			return 0.0F;
 		}
 
-		const auto hertz = static_cast< float >(m_playingMusic->localData().frequency().hz());
+		const auto hertz = static_cast< float >(m_playingMusic->frequency().hz());
 
 		return hertz > 0.0F ? static_cast< float >(this->streamPosition(m_playingTrack)) / hertz : 0.0F;
 	}
@@ -1300,9 +1388,9 @@ namespace EmEn::Audio
 
 		/* NOTE: A copy: openStream() closes the stream first, which lets its own reference go. */
 		const auto music = m_playingMusic;
-		const auto & wave = music->localData();
-		const auto hertz = static_cast< float >(wave.frequency().hz());
-		const auto frameCount = wave.sampleCount();
+		const auto song = music->midiSong();
+		const auto hertz = static_cast< float >(music->frequency().hz());
+		const auto frameCount = song != nullptr ? song->frameCount : music->localData().sampleCount();
 
 		if ( frameCount == 0 || hertz <= 0.0F )
 		{
@@ -1312,6 +1400,8 @@ namespace EmEn::Audio
 		const auto seconds = std::clamp(position, 0.0F, static_cast< float >(frameCount - 1) / hertz);
 		const auto frame = std::min(static_cast< size_t >(seconds * hertz), frameCount - 1);
 		const auto wasPaused = this->trackSource(m_playingTrack).isPaused();
+
+		/* NOTE: A MIDI song waits for its first chunks, paused or not (serviceStream()). */
 
 		/* NOTE: OpenAL only holds the few buffers queued: a seek empties the ring and fills it again from there. */
 		if ( !this->openStream(m_playingTrack, music, frame) )
@@ -1323,7 +1413,7 @@ namespace EmEn::Audio
 			return;
 		}
 
-		if ( wasPaused )
+		if ( wasPaused && song == nullptr )
 		{
 			this->trackSource(m_playingTrack).pause();
 		}

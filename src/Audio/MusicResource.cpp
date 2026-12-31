@@ -29,7 +29,11 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
-#include <mutex>
+#include <memory>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <utility>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -41,6 +45,7 @@
 #include "BlobTrait.hpp"
 #include "IO/IO.hpp"
 #include "Manager.hpp"
+#include "MIDIStream.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Container.hpp"
 #include "SettingKeys.hpp"
@@ -48,6 +53,7 @@
 #include "SoundfontResource.hpp"
 #include "Tracer.hpp"
 #include "WaveFactory/FileIO.hpp"
+#include "WaveFactory/MIDIRenderer.hpp"
 #include "WaveFactory/Processor.hpp"
 #include "WaveFactory/SFXScript.hpp"
 #include "WaveFactory/Synthesizer.hpp"
@@ -56,20 +62,20 @@ namespace EmEn::Audio
 {
 	using namespace Base;
 
-	/* NOTE: TSF (TinySoundFont) is not thread-safe for concurrent rendering operations.
-	 * This mutex protects SF2-based MIDI loading when multiple MusicResources load in parallel. */
-	namespace
-	{
-		std::mutex s_tsfMutex;
-	}
-
 	bool
 	MusicResource::onDependenciesLoaded (const std::stop_token & stopToken) noexcept
 	{
 		/* If we have a pending MIDI file, render it now that the soundfont is loaded. */
 		if ( !m_pendingMidiPath.empty() )
 		{
-			if ( !this->renderPendingMidi(stopToken) )
+			if ( m_soundfontDependency == nullptr || !m_soundfontDependency->isValid() )
+			{
+				TraceError{ClassId} << "Soundfont dependency is not valid for MIDI rendering of '" << this->name() << "' !";
+
+				return false;
+			}
+
+			if ( !this->prepareMidi(m_pendingMidiPath, m_soundfontDependency, stopToken) )
 			{
 				return false;
 			}
@@ -86,36 +92,65 @@ namespace EmEn::Audio
 	}
 
 	bool
-	MusicResource::renderPendingMidi (const std::stop_token & stopToken) noexcept
+	MusicResource::prepareMidi (const std::filesystem::path & filepath, const std::shared_ptr< SoundfontResource > & soundfont, const std::stop_token & stopToken) noexcept
 	{
-		if ( m_soundfontDependency == nullptr || !m_soundfontDependency->isValid() )
+		auto song = std::make_shared< MIDISong >();
+		song->soundfont = soundfont;
+		song->frequency = m_frequency;
+
+		if ( !Base::IO::fileGetContents(filepath, song->file) )
 		{
-			TraceError{ClassId} << "Soundfont dependency is not valid for MIDI rendering of '" << this->name() << "' !";
+			TraceError{ClassId} << "Unable to read the MIDI file '" << Base::IO::toU8String(filepath) << "' !";
 
 			return false;
 		}
 
-		/* Lock the mutex to ensure thread-safe access to the TSF handle.
-		 * TSF maintains internal state that cannot be safely accessed concurrently. */
-		const std::scoped_lock tsfLock{s_tsfMutex};
+		WaveFactory::ReadOptions options;
+		options.synthesisFrequency = m_frequency;
+		options.soundfont = soundfont != nullptr ? soundfont->handle() : nullptr;
+		options.stopToken = stopToken;
 
-		WaveFactory::ReadOptions midiOptions;
-		midiOptions.synthesisFrequency = m_frequency;
-		midiOptions.soundfont = m_soundfontDependency->handle();
-		midiOptions.stopToken = stopToken;
+		const auto estimation = WaveFactory::MIDIRenderer::estimate(song->file, options);
 
-		if ( !WaveFactory::FileIO::read(m_pendingMidiPath, m_localData, midiOptions) )
+		if ( !estimation )
 		{
 			/* NOTE: A stopped rendering is the owner's doing, not an error (the cancelled loads get one summary line). */
 			if ( !stopToken.stop_requested() )
 			{
-				TraceError{ClassId} << "Unable to render MIDI file '" << Base::IO::toU8String(m_pendingMidiPath) << "' !";
+				TraceError{ClassId} << "Unable to render MIDI file '" << Base::IO::toU8String(filepath) << "' !";
 			}
 
 			return false;
 		}
 
+		song->gain = estimation->gain();
+		song->frameCount = static_cast< size_t >(estimation->seconds * static_cast< double >(m_frequency.hz()));
+
+		m_midiSong = std::move(song);
+
 		return true;
+	}
+
+	size_t
+	MusicResource::midiBytes () const noexcept
+	{
+		return m_midiSong != nullptr ? sizeof(MIDISong) + m_midiSong->file.capacity() : 0;
+	}
+
+	float
+	MusicResource::duration () const noexcept
+	{
+		if ( !this->isLoaded() )
+		{
+			return 0.0F;
+		}
+
+		if ( m_midiSong != nullptr )
+		{
+			return static_cast< float >(m_midiSong->frameCount) / static_cast< float >(m_midiSong->frequency.hz());
+		}
+
+		return m_localData.seconds();
 	}
 
 	void
@@ -398,35 +433,25 @@ namespace EmEn::Audio
 			}
 
 			/* No soundfont configured or available - use additive synthesis. */
-			if ( !WaveFactory::FileIO::read(filepath, m_localData, readOptions) )
-			{
-				if ( !stopToken.stop_requested() )
-				{
-					TraceError{ClassId} << "Unable to load the MIDI file '" << Base::IO::toU8String(filepath) << "' with additive synthesis !";
-				}
-
-				return this->setLoadSuccess(false);
-			}
+			return this->setLoadSuccess(this->prepareMidi(filepath, nullptr, stopToken));
 		}
-		else
+
+		/* Standard audio file loading (WAV, MP3, OGG, etc.). */
+		if ( !WaveFactory::FileIO::read(filepath, m_localData, readOptions) )
 		{
-			/* Standard audio file loading (WAV, MP3, OGG, etc.). */
-			if ( !WaveFactory::FileIO::read(filepath, m_localData, readOptions) )
+			if ( !stopToken.stop_requested() )
 			{
-				if ( !stopToken.stop_requested() )
-				{
-					TraceError{ClassId} << "Unable to load the music file '" << Base::IO::toU8String(filepath) << "' !";
-				}
-
-				return this->setLoadSuccess(false);
+				TraceError{ClassId} << "Unable to load the music file '" << Base::IO::toU8String(filepath) << "' !";
 			}
 
-			/* Read optional metadata from the soundtrack. A procedural music (a JSON SFX script) carries none: TagLib was
-			 * asked anyway and every script music logged an error (Windows peer, 2026-10-18). */
-			if ( Base::IO::getFileExtension(filepath, true) != "json" )
-			{
-				this->readMetaData(filepath);
-			}
+			return this->setLoadSuccess(false);
+		}
+
+		/* Read optional metadata from the soundtrack. A procedural music (a JSON SFX script) carries none: TagLib was
+		 * asked anyway and every script music logged an error (Windows peer, 2026-10-18). */
+		if ( Base::IO::getFileExtension(filepath, true) != "json" )
+		{
+			this->readMetaData(filepath);
 		}
 
 		/* Check frequency for playback within the audio engine. */

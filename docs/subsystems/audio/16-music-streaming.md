@@ -157,12 +157,42 @@ lost request fixed ("Main Theme … outside the playlist"); 0 underrun line, 0 M
 OpenAL Soft's log. macOS, ThreadSanitizer, the mixer's stress: 22 460 calls, 17 positions read on a streaming track,
 0 report. (With no music loaded the census keeps a `MusicResource` row holding zeros.)
 
+### A MIDI song is rendered while it plays (2026-12-31)
+
+Owner decision: a true live rendering, the level found ahead by a quick rendering (the alternatives weighed: rendering once in
+the background into memory; an automatic gain).
+
+- **The load** reads the file and renders it once at 11 025 Hz for its level and its length (base
+  `MIDIRenderer::estimate()`): a quarter of a second for a usual song, 1.3 s at most over 28. `MusicResource::midiSong()` gives
+  the song, `localData()` is empty; 1.4 KB in the memory census for a song of 13 s, against 2.5 MB before.
+- **`MIDIStream`** (one per playing track, two during a cross-fade) owns the thread that renders, a second ahead, into a ring
+  of a second (192 KB at 48 kHz). The mixer's event thread takes what is ready (`read()`) and never waits for a rendering.
+  Its destructor stops and joins that thread, under `m_stateAccess`: the time of a block of 1024 frames, a few milliseconds.
+- **The source starts when the first chunks are ready**, a turn or two after `openStream()` (`TrackStream::started`), or at
+  the resume when the mixer is paused. ⚠️ OpenAL calls "processed" the buffers queued on a source that is STOPPED: before the
+  start, the mixer takes none back. It did, and a seek on a paused song ran away from its target (4 s asked, 10.4 s read).
+- **Seek**: a new stream from the target. **Loop**: the renderer starts the song again when its end is RENDERED, so
+  `setPlayMode()` applies to the playing track unless its last second is already rendered.
+- **The length** is within half a second until the end has been rendered once, then exact.
+- What it opens: a song can change while it plays (tempo, channels). Nothing does it yet.
+- Unreal Engine 5 renders its generated music live too (MetaSounds, Harmonix); Unity has no MIDI player of its own.
+
+Measured (Linux, Release, `default`, window-less, the mix written whole to a file, generated instruments then `FluidR3`):
+play, loop, `seek(8)`, pause, `seek(4)` while paused, resume, a playlist, cross-fade, `next` ×3, `previous`, another song,
+`seek(60)`. Correlation of each half second of the mix with the song rendered whole: 1.000 from the start, after the loop and
+after the resume; 0.95 to 1.00 after a seek (the reverb has another past). 0 underrun line, 0 `VUID-`. ThreadSanitizer, the
+mixer's stress: 20 905 calls, 132 positions read on a streaming track, 0 report; the second half of its run now lets the
+tracks play (13 positions before that).
+NOT measured: a slow machine (Raspberry Pi), nor macOS and Windows.
+
 ### Limits
 
-- Two or three tracks stay decoded in full (the longest of this playlist: 30 MB). Decoding on the fly from the file
+- A MIDI song keeps one thread busy about 1 % of a core while it plays (Linux main machine).
+
+- Two or three tracks stay decoded in full (the longest of this playlist: 30 MB), MIDI songs excepted since 2026-12-31. Decoding on the fly from the file
   would bring that down to the ring alone; it was weighed and NOT decided (incremental decoders in emeraude-base, file
-  reading off the mixer's thread, no answer for MIDI and script musics). No item is open for it.
-- A track is decoded again each time its turn comes (a MIDI is rendered again): the preload hides it in a normal
+  reading off the mixer's thread, no answer for script musics). No item is open for it.
+- A track is decoded again each time its turn comes (a MIDI is read and measured again): the preload hides it in a normal
   playback, a far jump waits for it.
 - A track that finishes loading after the mixer let it go stays in the container until the next release request.
 - A seek on a paused track starts the source and pauses it at once: a few milliseconds may be heard.

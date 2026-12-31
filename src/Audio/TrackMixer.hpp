@@ -49,6 +49,7 @@
 /* Local inclusions for usages. */
 #include "Buffer.hpp" // IWYU pragma: keep (the ring slots hold a std::unique_ptr< Buffer > the mixer destroys inline: the complete type is needed)
 #include "Hash/FNV1a.hpp"
+#include "MIDIStream.hpp"
 #include "MusicResource.hpp"
 #include "Mutex.hpp"
 #include "ObservableTrait.hpp"
@@ -531,6 +532,8 @@ namespace EmEn::Audio
 				std::array< Slot, StreamRingSize > ring;
 				/** @brief The music being streamed; nullptr when the track streams nothing. */
 				std::shared_ptr< MusicResource > music;
+				/** @brief What renders the music while it plays, for a MIDI song; nullptr for a music that holds its samples. */
+				std::unique_ptr< MIDIStream > midi;
 				/** @brief The chunk size in samples (frames × channels), a whole number of frames. */
 				size_t chunkSize{0};
 				/** @brief The next chunk of the music to queue. */
@@ -541,6 +544,8 @@ namespace EmEn::Audio
 				size_t consumedFrames{0};
 				/** @brief True once the last chunk was queued in Once mode: nothing more to feed. */
 				bool exhausted{false};
+				/** @brief True once the source was started. A MIDI song starts when its first chunks are rendered. */
+				bool started{false};
 			};
 
 			/**
@@ -647,6 +652,15 @@ namespace EmEn::Audio
 			 * @param which The track (A or B).
 			 */
 			void fillStream (PlayingTrack which) noexcept EMEN_REQUIRES(m_stateAccess);
+
+			/**
+			 * @brief Puts the next chunk of a stream in a buffer.
+			 * @param stream The stream.
+			 * @param buffer The buffer.
+			 * @return size_t Its length in sample frames. 0: nothing for now, or the end of the music (stream.exhausted).
+			 */
+			[[nodiscard]]
+			size_t feedChunk (TrackStream & stream, Buffer & buffer) const noexcept EMEN_REQUIRES(m_stateAccess);
 
 			/**
 			 * @brief One turn of a stream: takes the played buffers back, refills them, restarts a source that ran dry
