@@ -416,6 +416,25 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    tells its observers the rectangle a stroke changed, and the application plants again there (UE5: the grass
    types of a landscape are built again by component when a weight map changes, equal; Unity: trees and details
    do not follow the alpha map). Not kept now: a scattering system owned by the engine (an item of its own).
+   **Owner, 2026-12-31, three answers for WHAT IS PLANTED** (after the finer masks, before any code): "La ressource
+   terrain" — `Renderable::TerrainResource`, observable as every resource, emits the notification with the painted
+   rectangle and the mask, after its locks are released, on the thread which paints (Unity:
+   `TerrainCallbacks.textureChanged`, equal; UE5: the landscape components marked dirty, equal; not kept: the scene
+   relaying it for every kind of ground). "Enlève et replante" — the testbed's forest plants its touched cells
+   again, whole: a tree leaves under a painted path and comes back when the path is erased; it needs a seed PER
+   CELL, where the forest draws ONE sequence over the whole map today, so the forest of the whole map changes once
+   (other trees at the same seed, the same density); not kept: removing only (below UE5, whose grass appears where
+   one paints). "Le pinceau commande" — where the forest floor is painted BY HAND (the mask the forest also writes
+   under each tree), trees grow even outside the woods the noise draws, at the density of a wood; where another
+   layer is painted over it, none (UE5: the density of the grass follows the weight of the painted layer, equal;
+   not kept: the noise alone deciding where a wood may be). **Delivered on Linux the same day** (doc 64 § What the
+   observers are told; run `2026-12-31-rtx-3070-ti-terrain-masks-notifications`; the testbed's side in its builtin
+   doc 09 § The forest follows the brush): the terrain resource tells each stroke and each replacement with the
+   revision of its masks, paints a batch of strokes as one change, and the testbed's forest plants its touched cells
+   again on the logic thread. Defaults of the session, stated with the delivery: only a tree which APPEARS writes
+   its disc of forest floor (the brush has the last word under a tree which stays); the forest judges its trees on
+   the masks as PAINTED, kept beside the terrain's, and a saved set holds those. **Left**: its round on macOS and
+   on Windows; the cost per cell on a machine at rest.
    **Owner, 2026-12-31, three answers** (the lot which follows the parallax): "Le pinceau d'abord" (before the live
    tuning and before the finer masks); "Tuiles, copie à l'écriture" (the masks become tiles shared by pointer, a
    stroke replaces only the tiles it touches, the readers keep their view without a long lock, the tiles never

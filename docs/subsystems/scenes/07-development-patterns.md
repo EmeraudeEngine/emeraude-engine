@@ -98,6 +98,13 @@ toolkit.clearGenerationParameters();
 - `setReusableStaticEntity(shared_ptr<StaticEntity>)` — Same for static entities
 - `clearGenerationParameters()` — Resets policy to `Simple`, clears parent/reusable refs, resets cursor
 
+⚠️ **The toolkit does not register an entity under the name it is given** (found 2026-12-31): `Toolkit::generateNode()`
+and `Toolkit::generateStaticEntity()` append a counter of the process to it (`"Cell3x7"` becomes `"Cell3x7412"`), so
+that two calls with one name never collide. The name to keep is the one the returned entity answers (`name()`). An
+entity which must be found again by an exact name (`Scene::removeStaticEntity(name)`) is created by the scene itself:
+`Scene::createStaticEntity(name, frame)`. Met by a forest which removes and plants again the entities of a cell: the
+removal found none of them (one warning per entity) and each cell planted again was drawn twice.
+
 **Available generators:**
 - `generateCuboidInstance<T>(name, size, material)` / `generateCuboidInstance<T>(name, {w,h,d}, material)`
 - `generateSphereInstance<T>(name, radius, material)`

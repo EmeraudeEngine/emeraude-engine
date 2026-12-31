@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -42,12 +43,14 @@
 #include "Scenes/GroundLevelInterface.hpp"
 
 /* Local inclusions for usages. */
+#include "Any.hpp"
 #include "BlobTrait.hpp"
 #include "Graphics/Geometry/CDLODTerrainResource.hpp"
 #include "Graphics/Geometry/MaskStroke.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Pixmap.hpp"
+#include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
 #include "Tracer.hpp"
 #include "VertexFactory/Grid.hpp"
@@ -65,8 +68,6 @@ namespace EmEn::Graphics::Renderable
 
 namespace EmEn::Resources
 {
-	class AbstractServiceProvider;
-
 	template< typename resource_t >
 	class Container;
 }
@@ -86,6 +87,21 @@ namespace EmEn::Graphics::Renderable
 
 			/** @brief Class identifier. */
 			static constexpr auto ClassId{"TerrainResource"};
+
+			/**
+			 * @brief What a terrain tells its observers, beside the codes of every resource (the first one follows them).
+			 * @note Emitted on the thread which paints or gives the masks, once the terrain holds them and its locks are
+			 * released: an observer which changes a scene from there defers it to the thread which runs that scene.
+			 * Each code carries the revision of the masks after its change: two threads which change the masks tell
+			 * their observers in no given order, and the revisions give the order the masks took them in.
+			 */
+			enum TerrainNotificationCode : std::uint8_t
+			{
+				/** @brief A stroke changed the masks (paintMasks()). Data: a Geometry::MaskPaintNotice. */
+				MasksPainted = ResourceTrait::MaxEnum,
+				/** @brief The masks were replaced whole (setMasks()). Data: a Geometry::MasksReplacementNotice. */
+				MasksReplaced
+			};
 
 			/** @brief Defines the resource dependency complexity. */
 			static constexpr auto Complexity{Resources::DepComplexity::Complex};
@@ -360,7 +376,16 @@ namespace EmEn::Graphics::Renderable
 			bool
 			setMasks (const std::shared_ptr< const Geometry::HeightfieldMasks > & masks) noexcept override
 			{
-				return m_geometry->setMasks(masks);
+				const auto revision = m_geometry->setMasks(masks);
+
+				if ( !revision.has_value() )
+				{
+					return false;
+				}
+
+				this->notify(MasksReplaced, Geometry::MasksReplacementNotice{.masks = masks, .revision = *revision});
+
+				return true;
 			}
 
 			/**
@@ -376,7 +401,42 @@ namespace EmEn::Graphics::Renderable
 			std::optional< Geometry::MaskPaint >
 			paintMasks (const Geometry::MaskStroke & stroke) noexcept override
 			{
-				return m_geometry->paintMasks(stroke);
+				const auto painted = m_geometry->paintMasks(stroke);
+
+				if ( painted.has_value() && painted->pointCount > 0 )
+				{
+					this->notify(MasksPainted, Geometry::MaskPaintNotice{.stroke = stroke, .paint = *painted});
+				}
+
+				return painted;
+			}
+
+			/**
+			 * @brief Paints several strokes as one change (Geometry::CDLODTerrainResource::paintMasks() of several
+			 * strokes), and tells the observers each stroke which changed something, in their order (MasksPainted).
+			 * @note Any thread, once the terrain is loaded.
+			 * @param strokes The strokes, in metres of the world, painted in their order.
+			 * @param painted Receives what each stroke changed, in the same order. @pre As many as the strokes, or more.
+			 * @return bool False, traced, for a terrain loaded without masks or a 'painted' too short: nothing is painted.
+			 */
+			[[nodiscard]]
+			bool
+			paintMasks (std::span< const Geometry::MaskStroke > strokes, std::span< Geometry::MaskPaint > painted) noexcept
+			{
+				if ( !m_geometry->paintMasks(strokes, painted) )
+				{
+					return false;
+				}
+
+				for ( size_t index = 0; index < strokes.size(); ++index )
+				{
+					if ( painted[index].pointCount > 0 )
+					{
+						this->notify(MasksPainted, Geometry::MaskPaintNotice{.stroke = strokes[index], .paint = painted[index]});
+					}
+				}
+
+				return true;
 			}
 
 			/**

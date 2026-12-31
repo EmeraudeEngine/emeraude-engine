@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -578,11 +579,13 @@ namespace EmEn::Graphics::Geometry
 			 * @param masks The masks, their pyramid built (HeightfieldMasks::buildPyramid()), of cellCount / maskCells
 			 * cells a side at their base level and with maskFineLevels() fine levels. A null pointer takes the masks
 			 * away: every mask reads 0.
-			 * @return bool False, the masks of before kept, when the terrain was loaded without masks
+			 * @return std::optional< uint64_t > The revision of the masks once replaced: the terrain counts every change
+			 * of its masks, this one as each paintMasks() which changes something, so that of two changes the higher
+			 * revision came last. Nothing, traced, the masks of before kept, when the terrain was loaded without masks
 			 * (CDLODTerrainParameters::maskCells), or when these do not have its size or its levels.
 			 */
 			[[nodiscard]]
-			bool setMasks (std::shared_ptr< const HeightfieldMasks > masks) noexcept;
+			std::optional< uint64_t > setMasks (std::shared_ptr< const HeightfieldMasks > masks) noexcept;
 
 			/**
 			 * @brief Returns whether the terrain was loaded with masks (CDLODTerrainParameters::maskCells above 0):
@@ -636,12 +639,27 @@ namespace EmEn::Graphics::Geometry
 			 * which paints at run time from a brush (Unity: TerrainData.SetAlphamaps() over a region computed by the
 			 * caller).
 			 * @param stroke The stroke, in metres and in the terrain's own space (0 at its centre).
-			 * @return std::optional< MaskPaint > What changed, in metres; nothing, traced, when the terrain was loaded
-			 * without masks. A stroke which changes no point (outside of the terrain, an opacity of 0, a number which is
-			 * not finite) answers a count of 0.
+			 * @return std::optional< MaskPaint > What changed, in metres, and the revision of the masks with the stroke
+			 * (setMasks()); nothing, traced, when the terrain was loaded without masks. A stroke which changes no point
+			 * (outside of the terrain, an opacity of 0, a number which is not finite) answers a count of 0 and no
+			 * revision: the masks are the ones of before.
 			 */
 			[[nodiscard]]
 			std::optional< MaskPaint > paintMasks (const MaskStroke & stroke) noexcept;
+
+			/**
+			 * @brief Paints several strokes one after the other, as one change: the masks are replaced once, and the
+			 * render thread is given one rectangle around everything they changed.
+			 * @note As paintMasks() of one stroke; for whoever paints many small dabs at once (a disc under each tree
+			 * of a wood).
+			 * @param strokes The strokes, in metres and in the terrain's own space, painted in their order.
+			 * @param painted Receives what each stroke changed, in the same order; the strokes which changed something
+			 * carry the same revision, the one of this change. @pre As many as the strokes, or more.
+			 * @return bool False, traced, when the terrain was loaded without masks, or when 'painted' is too short:
+			 * nothing is painted then.
+			 */
+			[[nodiscard]]
+			bool paintMasks (std::span< const MaskStroke > strokes, std::span< MaskPaint > painted) noexcept;
 
 			/**
 			 * @brief Returns the bytes sent to the mask clipmap since the terrain was loaded: the whole uploads, the
@@ -1025,6 +1043,7 @@ namespace EmEn::Graphics::Geometry
 			std::shared_ptr< const HeightfieldMasks > m_masks EMEN_GUARDED_BY(m_masksAccess);
 			Base::StaticVector< MaskPointRect, MaxPaintedRects > m_paintedRects EMEN_GUARDED_BY(m_masksAccess); ///< What the strokes changed since the last upload, in points of the finest level.
 			uint32_t m_masksGeneration EMEN_GUARDED_BY(m_masksAccess){0}; ///< Counts the calls of setMasks().
+			uint64_t m_masksRevision EMEN_GUARDED_BY(m_masksAccess){0}; ///< Counts every change of the masks: setMasks(), and each paintMasks() which changed something.
 			std::atomic< uint64_t > m_maskUploadedBytes{0}; ///< A statistic: the bytes staged for the mask clipmap.
 
 			/* Selection (render thread, one pass at a time). */

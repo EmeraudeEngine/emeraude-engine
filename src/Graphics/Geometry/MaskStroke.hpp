@@ -27,11 +27,15 @@
 #pragma once
 
 /* STL inclusions. */
+#include <algorithm>
 #include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
+#include <memory>
 
 namespace EmEn::Graphics::Geometry
 {
+	class HeightfieldMasks;
+
 	/**
 	 * @brief A dab or a straight stroke of a round brush over the masks of a surface (Geometry::HeightfieldMasks).
 	 * @note The brush pulls a mask toward 'value': inside 'hardness' of its radius by 'opacity', then less and less
@@ -76,15 +80,64 @@ namespace EmEn::Graphics::Geometry
 		{
 			return x1 < x0 || z1 < z0;
 		}
+
+		/**
+		 * @brief Widens the rectangle so that it holds another one too.
+		 * @note An empty other one changes nothing; an empty rectangle becomes the other one.
+		 * @param other The rectangle to hold.
+		 */
+		constexpr
+		void
+		enclose (const MaskPointRect & other) noexcept
+		{
+			if ( other.isEmpty() )
+			{
+				return;
+			}
+
+			if ( this->isEmpty() )
+			{
+				*this = other;
+
+				return;
+			}
+
+			x0 = std::min(x0, other.x0);
+			z0 = std::min(z0, other.z0);
+			x1 = std::max(x1, other.x1);
+			z1 = std::max(z1, other.z1);
+		}
 	};
 
 	/** @brief What a stroke changed on a surface, in metres. */
 	struct MaskPaint final
 	{
 		size_t pointCount{0}; ///< How many points of the masks changed; 0 leaves the rectangle at zeros.
+		uint64_t revision{0}; ///< The revision of the masks once the stroke is in them, where the changes are counted (a terrain); 0 elsewhere, and when nothing changed.
 		float lowX{0.0F}; ///< The rectangle the changed points lie in.
 		float lowZ{0.0F};
 		float highX{0.0F};
 		float highZ{0.0F};
+	};
+
+	/**
+	 * @brief What a surface tells its observers once a stroke changed its masks: the stroke as it was asked, and what
+	 * it changed. Whoever keeps something which depends on the masks (what is planted on a ground) redoes it there.
+	 */
+	struct MaskPaintNotice final
+	{
+		MaskStroke stroke; ///< The stroke, in metres.
+		MaskPaint paint; ///< What it changed, in metres; its count is above 0, and its revision is the one of the masks with the stroke.
+	};
+
+	/**
+	 * @brief What a surface tells its observers once its masks were replaced whole: the masks it was given, and their
+	 * revision. A surface counts every change of its masks, a stroke as a replacement: of two changes, the one with
+	 * the higher revision came last, whatever the order their observers are told in.
+	 */
+	struct MasksReplacementNotice final
+	{
+		std::shared_ptr< const HeightfieldMasks > masks; ///< The masks the surface was given; null when they were taken away.
+		uint64_t revision{0}; ///< The revision of the masks of the surface once replaced.
 	};
 }

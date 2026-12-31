@@ -275,6 +275,51 @@ brush's proof, the pictures compared on the same crop of 433 200 pixels of groun
   mesh-shading detail window over a fine path was in the frame, not told apart; macOS, Windows, AMD, the Intel
   device; a cost of the frame (one more layer read at most: not measured).
 
+## What the observers are told (2026-12-31)
+
+Owner, 2026-12-31: "Le terrain notifie, l'appli replante", then "La ressource terrain": the terrain resource tells
+its observers what was painted, and the application which created the terrain redoes there what it placed by the
+masks. Unity: `TerrainCallbacks.textureChanged`, equal. Unreal Engine 5: the landscape components a stroke touches
+are marked dirty and their grass is built again, equal. Not kept: the scene relaying it for every kind of ground,
+and a scattering system owned by the engine (an item of its own).
+
+- **Two codes** of `Renderable::TerrainResource` (`TerrainNotificationCode`, after the codes of every resource):
+  - `MasksPainted`, data `Geometry::MaskPaintNotice`: the stroke as it was asked, in metres, and what it changed
+    (`MaskPaint`: the count of points, their rectangle, the revision). One per stroke which changed something, each
+    stroke of a batch included; a stroke which changes nothing tells nothing.
+  - `MasksReplaced`, data `Geometry::MasksReplacementNotice`: the masks `setMasks()` was given, and their revision.
+- **Where**: on the thread which paints or gives the masks, once the geometry holds them and has released its
+  locks (the resource's `paintMasks()` / `setMasks()`, after the geometry's call returned). An observer which changes
+  a scene defers it to the logic thread (scenes doc 12: the entities belong to the logic thread once the scene runs).
+  The engine's console paints under the exclusive access of the active scene
+  (`Scenes::Manager::withExclusiveActiveScene()`): a console stroke waits for the logic cycle, and never runs beside
+  what an observer does in a logic action.
+- **A batch**: `paintMasks(std::span< const MaskStroke >, std::span< MaskPaint >)` paints several strokes as one
+  change: one editable copy, one swap of the pointer, one rectangle for the render thread, one revision. For whoever
+  paints many dabs at once (a disc under each tree which appears). False, traced, nothing painted, for a terrain
+  without masks or a `painted` shorter than the strokes. The one-stroke form calls it. Not in
+  `Scenes::GroundLevelInterface`, which keeps the one-stroke form.
+- **Revisions**: `CDLODTerrainResource` counts every change of its masks under `m_masksAccess` (`m_masksRevision`):
+  `setMasks()` answers the revision of the masks once replaced (`std::optional< uint64_t >`, nothing when refused),
+  a `MaskPaint` carries the revision of the masks with its stroke (0 when it changed nothing, and from
+  `HeightfieldMasks::paint()` itself, which counts none). Why: an observer which itself gives the terrain masks
+  whole, composed from a copy it keeps (the testbed's forest: the masks as painted plus the floor under its trees),
+  takes from the ground a stroke another thread painted between its composition and its `setMasks()`. Two threads
+  tell their observers in no given order; the revisions give the order the masks took the changes in. A stroke whose
+  revision lies between the one the copy had when composed and the one of the observer's own replacement was
+  painted on masks which are gone: the observer composes again with it.
+  Owner, 2026-12-31: kept as they are ("Oui"), asked with the other way named — an observer which never gives masks
+  whole and paints its additions after a load, stroke by stroke (no revision in the interface; 678 000 dabs after
+  a load of the testbed's terrain, their time not measured).
+- **Proof** (the testbed's `terrain`, its forest observing; run
+  `docs/rundb/2026-12-31-rtx-3070-ti-terrain-masks-notifications.md`): a path painted through a wood, erased,
+  painted twice; a floor painted by hand, erased; a set loaded three times, 25 strokes painted under the third:
+  every stroke told once, every replacement once, 0 `VUID-`, 0 error. The revisions were proven with a temporary
+  probe, never committed, which paints a dab from inside the observer between its composition and its
+  `setMasks()`: one dab is found and the masks composed twice; three dabs in a row use the three compositions the
+  forest allows itself, and the next logic cycle finds the last by its revision and writes the ground again. Every
+  dab is on the ground at the end (the mask reads 1 where it read 0.8, 0.902 and 0). Linux only.
+
 ## Proof (Linux, RTX 3070 Ti, Release, validation layer loaded; the run file holds the numbers)
 
 Every launch window-less (1280 × 720), 0 `VUID-`, exit 0, the journal closed properly. The scene is the testbed's
@@ -356,8 +401,12 @@ where a stroke passed, and on the GPU each fine level is one more layer of 1 MiB
   exists): § The finer masks gives the time. A window or a strip read as rows would be faster; not done.
 - **`masksAt()` reads the finest level**: far from the camera the fragment program reads a coarser, smoother one.
 - `masksAt()` is called by `getGroundLevel` since 2026-12-31 (§ The brush); the testbed's forest still reads
-  `HeightfieldMasks::sample()` itself, before the terrain has the masks. **What is planted or placed by the masks is
-  not moved by a stroke**: a forest planted before a path is painted keeps its trees on the path.
+  `HeightfieldMasks::sample()` itself, on its own copy of the masks. **What is planted or placed by the masks is
+  told of a stroke since 2026-12-31** (§ What the observers are told): the engine tells, the application redoes; the
+  engine itself places nothing by the masks.
+- **The notifications give the stroke, not the old values**: an observer which needs what was there before keeps
+  its own copy of the masks (a pointer: the tiles are shared). The revisions order the changes of ONE terrain; they
+  are not saved, and start again at each load.
 - **Not seen from 12 km**: the testbed's terrain is not drawn from there (one colour in the picture), so the two
   coarsest mask levels were not compared with the image.
 - **In main memory as long as the terrain**: the tiles which hold something (65.8 MiB for the testbed's terrain,

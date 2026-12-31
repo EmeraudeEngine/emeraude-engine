@@ -1466,14 +1466,14 @@ namespace EmEn::Graphics::Geometry
 		}
 	}
 
-	bool
+	std::optional< uint64_t >
 	CDLODTerrainResource::setMasks (std::shared_ptr< const HeightfieldMasks > masks) noexcept
 	{
 		if ( m_cellCount == 0 || m_parameters.maskCells == 0 )
 		{
 			TraceError{ClassId} << "Terrain '" << this->name() << "' takes no masks: it is not loaded, or it was loaded without any (CDLODTerrainParameters::maskCells is 0) !";
 
-			return false;
+			return std::nullopt;
 		}
 
 		if ( masks != nullptr && ( masks->cellCount() != m_cellCount / m_parameters.maskCells || masks->fineLevels() != m_parameters.maskFineLevels || masks->levelCount() < this->maskLevelCount() ) )
@@ -1482,7 +1482,7 @@ namespace EmEn::Graphics::Geometry
 				"Terrain '" << this->name() << "' refuses masks of " << masks->cellCount() << " cells a side with " << masks->fineLevels() << " fine level(s) and " << masks->levelCount() << " level(s) in all: " <<
 				(m_cellCount / m_parameters.maskCells) << " cells, " << m_parameters.maskFineLevels << " fine level(s) and " << this->maskLevelCount() << " levels at least are expected (HeightfieldMasks::initialize(), buildPyramid()) !";
 
-			return false;
+			return std::nullopt;
 		}
 
 		/* A stroke being painted ends first: it would otherwise give back the masks it started from. */
@@ -1494,74 +1494,121 @@ namespace EmEn::Graphics::Geometry
 		m_paintedRects.clear();
 		++m_masksGeneration;
 
-		return true;
+		return ++m_masksRevision;
 	}
 
 	std::optional< MaskPaint >
 	CDLODTerrainResource::paintMasks (const MaskStroke & stroke) noexcept
 	{
+		MaskPaint painted;
+
+		if ( !this->paintMasks(std::span< const MaskStroke >{&stroke, 1}, std::span< MaskPaint >{&painted, 1}) )
+		{
+			return std::nullopt;
+		}
+
+		return painted;
+	}
+
+	bool
+	CDLODTerrainResource::paintMasks (std::span< const MaskStroke > strokes, std::span< MaskPaint > painted) noexcept
+	{
 		if ( !this->takesMasks() )
 		{
 			TraceError{ClassId} << "Terrain '" << this->name() << "' has no masks to paint: it is not loaded, or it was loaded without any (CDLODTerrainParameters::maskCells is 0) !";
 
-			return std::nullopt;
+			return false;
+		}
+
+		if ( painted.size() < strokes.size() )
+		{
+			TraceError{ClassId} << "Terrain '" << this->name() << "' is asked for " << strokes.size() << " strokes and given room for what " << painted.size() << " of them changed !";
+
+			return false;
 		}
 
 		const Base::MutexLock edit{m_masksEditAccess};
 
 		/* The masks painted share every tile of the ones the terrain holds, which nobody writes. */
-		HeightfieldMasks painted;
+		HeightfieldMasks edited;
 
 		if ( const auto current = this->masks(); current != nullptr )
 		{
-			painted = current->editableCopy();
+			edited = current->editableCopy();
 		}
 		else
 		{
-			if ( !painted.initialize(m_cellCount / m_parameters.maskCells, m_parameters.maskFineLevels) )
+			if ( !edited.initialize(m_cellCount / m_parameters.maskCells, m_parameters.maskFineLevels) )
 			{
 				TraceError{ClassId} << "Terrain '" << this->name() << "' cannot hold masks of " << (m_cellCount / m_parameters.maskCells) << " cells a side !";
 
-				return std::nullopt;
+				return false;
 			}
 
-			painted.buildPyramid();
+			edited.buildPyramid();
 		}
 
 		/* From metres around the centre of the terrain to points of the finest level of the masks, from its corner at the
 		 * minimum X and Z. */
 		const auto spacing = m_cellSize * static_cast< float >(this->finestMaskCells());
 		const auto halfSize = static_cast< float >(m_cellCount) * m_cellSize * 0.5F;
-		auto inPoints = stroke;
-		inPoints.fromX = (stroke.fromX + halfSize) / spacing;
-		inPoints.fromZ = (stroke.fromZ + halfSize) / spacing;
-		inPoints.toX = (stroke.toX + halfSize) / spacing;
-		inPoints.toZ = (stroke.toZ + halfSize) / spacing;
-		inPoints.radius = stroke.radius / spacing;
+		/* Everything the strokes changed, in points of the finest level; empty as long as nothing did. */
+		MaskPointRect changed;
+		auto results = painted.begin();
 
-		const auto result = painted.paint(inPoints);
-
-		if ( result.pointCount == 0 )
+		for ( const auto & stroke : strokes )
 		{
-			return MaskPaint{};
+			auto inPoints = stroke;
+			inPoints.fromX = (stroke.fromX + halfSize) / spacing;
+			inPoints.fromZ = (stroke.fromZ + halfSize) / spacing;
+			inPoints.toX = (stroke.toX + halfSize) / spacing;
+			inPoints.toZ = (stroke.toZ + halfSize) / spacing;
+			inPoints.radius = stroke.radius / spacing;
+
+			const auto result = edited.paint(inPoints);
+
+			if ( result.pointCount == 0 )
+			{
+				*results = MaskPaint{};
+			}
+			else
+			{
+				*results = MaskPaint{
+					.pointCount = result.pointCount,
+					.lowX = (static_cast< float >(result.changed.x0) * spacing) - halfSize,
+					.lowZ = (static_cast< float >(result.changed.z0) * spacing) - halfSize,
+					.highX = (static_cast< float >(result.changed.x1) * spacing) - halfSize,
+					.highZ = (static_cast< float >(result.changed.z1) * spacing) - halfSize
+				};
+
+				changed.enclose(result.changed);
+			}
+
+			++results;
 		}
+
+		/* Nothing changed: the terrain keeps its masks. */
+		if ( changed.isEmpty() )
+		{
+			return true;
+		}
+
+		uint64_t revision = 0;
 
 		{
 			const Base::MutexLock lock{m_masksAccess};
 
-			m_masks = std::make_shared< const HeightfieldMasks >(std::move(painted));
+			m_masks = std::make_shared< const HeightfieldMasks >(std::move(edited));
+			revision = ++m_masksRevision;
 
 			if ( m_paintedRects.full() )
 			{
 				/* The render thread did not come for them (a window which is not drawn): one rectangle around all. */
-				auto around = result.changed;
+				auto around = changed;
 
 				for ( const auto & rect : m_paintedRects )
 				{
-					around.x0 = std::min(around.x0, rect.x0);
-					around.z0 = std::min(around.z0, rect.z0);
-					around.x1 = std::max(around.x1, rect.x1);
-					around.z1 = std::max(around.z1, rect.z1);
+					around.enclose(rect);
 				}
 
 				m_paintedRects.clear();
@@ -1569,17 +1616,20 @@ namespace EmEn::Graphics::Geometry
 			}
 			else
 			{
-				m_paintedRects.push_back(result.changed);
+				m_paintedRects.push_back(changed);
 			}
 		}
 
-		return MaskPaint{
-			.pointCount = result.pointCount,
-			.lowX = (static_cast< float >(result.changed.x0) * spacing) - halfSize,
-			.lowZ = (static_cast< float >(result.changed.z0) * spacing) - halfSize,
-			.highX = (static_cast< float >(result.changed.x1) * spacing) - halfSize,
-			.highZ = (static_cast< float >(result.changed.z1) * spacing) - halfSize
-		};
+		/* One change, one revision: every stroke which changed something carries it. */
+		for ( auto & result : painted.first(strokes.size()) )
+		{
+			if ( result.pointCount > 0 )
+			{
+				result.revision = revision;
+			}
+		}
+
+		return true;
 	}
 
 	std::shared_ptr< const HeightfieldMasks >
