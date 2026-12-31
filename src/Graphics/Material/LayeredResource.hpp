@@ -51,6 +51,7 @@
 #include "Hash/FNV1a.hpp"
 #include "LayerRules.hpp"
 #include "Math/Vector.hpp"
+#include "Mutex.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Resources/ResourceTrait.hpp"
 #include "Resources/Types.hpp"
@@ -329,7 +330,7 @@ namespace EmEn::Graphics::Material
 			size_t
 			layerCount () const noexcept
 			{
-				return m_layers.size();
+				return m_stack.layers.size();
 			}
 
 			/**
@@ -340,27 +341,71 @@ namespace EmEn::Graphics::Material
 			const std::string &
 			layerMaterialName (size_t layer) const noexcept
 			{
-				return m_layers[layer].materialName;
+				return m_stack.layers[layer].materialName;
 			}
 
 			/**
 			 * @brief Returns where the layers lie: the rules of the material, which answer for a point in C++.
-			 * @note Constant once the material is loaded (isLoaded()); empty and being written before: read it from
-			 * another thread only after the load.
+			 * @note A copy, taken under the lock of the values: setNumber() replaces the rules of a material in use, and
+			 * whoever holds a copy keeps the numbers it took. Empty before the material is loaded (isLoaded()). Take it
+			 * once for a batch of points, not once a point.
 			 */
 			[[nodiscard]]
-			const LayerRules &
-			rules () const noexcept
+			LayerRules rules () const noexcept EMEN_EXCLUDES(propertiesAccess());
+
+			/** @brief One number of the definition of the material, which setNumber() changes. */
+			struct TunedNumber final
 			{
-				return m_rules;
-			}
+				/** @brief Where it is in the definition: the keys and the ranks down to it, joined by '/' ("Layers/1/Rule/0/Max"). */
+				std::string path;
+				/** @brief The number now. */
+				Json::Value value;
+				/** @brief The number the file gave. */
+				Json::Value loaded;
+			};
+
+			/**
+			 * @brief Returns every number of the definition which setNumber() can change, in the order of the definition
+			 * (its keys sorted, as JSON holds them). Empty for the neutral material, which has no definition.
+			 * @note Not listed: "SliceSize" (the slices are composed once) and "Mask" (which mask paints a layer).
+			 */
+			[[nodiscard]]
+			std::vector< TunedNumber > numbers () const noexcept EMEN_EXCLUDES(m_tuningAccess);
+
+			/**
+			 * @brief Changes one number of the definition of a material in use: the definition with that number is read
+			 * again by what reads the file, then the values of the block, the table of the rays and the rules (rules())
+			 * are replaced together. Nothing is compiled, the file is not touched.
+			 * @note Refused, nothing changed: a path which names no number, a number the reader of the file refuses (its
+			 * sentence is returned), a value which would change the generated program and not its numbers alone (a relief
+			 * which appears or disappears, a noise two terms shared which becomes two), a relief deeper than the deepest
+			 * one the file gave (reliefDepth() bounds the surfaces drawn with the material), a number nothing reads.
+			 * @note Unreal Engine 5: the scalar parameters of a material instance, changed live; a static switch is
+			 * compiled again there, refused here. Unity: the properties of a material or of a TerrainLayer in the
+			 * inspector.
+			 * @note Thread: any; one change at a time. The picture takes it at the next frames.
+			 * @param path Where the number is (numbers() lists them). The last key may be one the definition does not hold
+			 * yet, in an object it holds ("BlendDepth", "Layers/2/Porosity"): the number is added, and listed from then on.
+			 * @param value The number. Written in the definition as the shortest decimal which gives that float back; a
+			 * whole value written where the definition holds an integer stays an integer.
+			 * @return std::string Empty when the number is changed, or is already that one; otherwise why it is refused.
+			 */
+			[[nodiscard]]
+			std::string setNumber (std::string_view path, float value) noexcept EMEN_EXCLUDES(m_tuningAccess, propertiesAccess());
+
+			/**
+			 * @brief Returns the definition of the material as it is now: what its file would hold with the numbers
+			 * setNumber() changed. Null for the neutral material.
+			 */
+			[[nodiscard]]
+			Json::Value definition () const noexcept EMEN_EXCLUDES(m_tuningAccess);
 
 			/** @brief Returns the side of a slice, in texels. */
 			[[nodiscard]]
 			uint32_t
 			sliceSize () const noexcept
 			{
-				return m_sliceSize;
+				return m_stack.sliceSize;
 			}
 
 			/** @copydoc EmEn::Graphics::Material::Interface::isComplex() */
@@ -439,7 +484,8 @@ namespace EmEn::Graphics::Material
 
 			/**
 			 * @copydoc EmEn::Graphics::Material::Interface::reliefDepth()
-			 * @note The deepest layer of the stack: what bounds the relief wherever each layer lies.
+			 * @note The deepest layer of the stack, as the file gave it: what bounds the relief wherever each layer lies.
+			 * Constant once the material is loaded: setNumber() makes a relief shallower, never deeper than this.
 			 */
 			[[nodiscard]]
 			float
@@ -548,10 +594,12 @@ namespace EmEn::Graphics::Material
 			static constexpr uint32_t NormalBinding{2};
 			static constexpr uint32_t DataBinding{3};
 
-			/* Defined with the implementation: the slices of the three arrays while they are composed, and what the
-			 * reading of one layer's material carries from one component to the next. */
+			/* Defined with the implementation: the slices of the three arrays while they are composed, what the
+			 * reading of one layer's material carries from one component to the next, and what compose() writes the
+			 * program of a stack with. */
 			struct SliceSet;
 			struct Intake;
+			struct Composer;
 
 			/** @brief The means of the slices of one layer: what a ray which reads no texture takes for the layer. */
 			struct LayerMeans final
@@ -570,11 +618,15 @@ namespace EmEn::Graphics::Material
 			[[nodiscard]]
 			static LayerMeans meansOf (const SliceSet & slices) noexcept;
 
+			struct Stack;
+
 			/**
-			 * @brief Writes the table the rays read (LayeredRayTable), once the slices are known.
-			 * @param means The means of every layer, in the order of the layers.
+			 * @brief Returns the table the rays read (LayeredRayTable).
+			 * @param stack The stack.
+			 * @param means The means of every layer, in the order of the layers: known once the slices are composed.
 			 */
-			void writeRayTable (const std::vector< LayerMeans > & means) noexcept EMEN_EXCLUDES(propertiesAccess());
+			[[nodiscard]]
+			static std::vector< float > rayTableOf (const Stack & stack, const std::vector< LayerMeans > & means) noexcept;
 
 			/** @brief What fills one channel of a data slice: a channel of an image, or a constant. */
 			struct ChannelSource final
@@ -603,6 +655,9 @@ namespace EmEn::Graphics::Material
 				ChannelSource metalness;
 				ChannelSource height;
 				Base::Math::Vector< 2, float > scale{1.0F, 1.0F};
+				/* What the material of the layer does to the coordinates of its textures: folded into 'scale' unless the
+				 * layer is triplanar. Kept apart so that the scales of the layer can be read again (setNumber()). */
+				Base::Math::Vector< 2, float > textureScale{1.0F, 1.0F};
 				float normalScale{1.0F};
 				/* The far scale over the near one; 0 for a layer of one scale. */
 				float farRatio{0.0F};
@@ -611,6 +666,8 @@ namespace EmEn::Graphics::Material
 				/* How deep the relief of the layer digs on a mesh-shading surface, per unit of the coordinates of the surface:
 				 * the 'Scale' of its material's height map; 0 for a layer without a height map, or which gives its depth. */
 				float reliefScale{0.0F};
+				/* That depth as the material gives it, whatever the layer says: 0 without a height map. */
+				float materialReliefScale{0.0F};
 				/* The same depth given in metres by the layer ("ReliefDepth"); 0 for a layer which does not give it. */
 				float reliefMetres{0.0F};
 				uint8_t albedoRed{255};
@@ -620,38 +677,163 @@ namespace EmEn::Graphics::Material
 				bool triplanar{false};
 			};
 
+			/** @brief Everything a definition says: the layers, where they lie, and the numbers of the whole stack. */
+			struct Stack final
+			{
+				std::vector< Layer > layers;
+				/* One rule per layer of 'layers', and the noises, the variation's included. */
+				LayerRules rules;
+				uint32_t sliceSize{DefaultSliceSize};
+				float farTileSize{DefaultFarTileSize};
+				float variationAmplitude{0.0F};
+				/* The depth of the sheet of water a wave leaves, in metres; 0 for none ("Sheet" of the wetness). */
+				float sheetDepth{0.0F};
+				float sheetRoughness{SheetDefaultRoughness};
+				/* "ParallaxIterations": the count of layers of the march of the parallax at a grazing view, from 0 (no march)
+				 * to ReliefMarchMaxLayers; negative: the file gives none, the engine-wide setting is taken at the creation. */
+				int32_t parallaxIterations{-1};
+				uint8_t variationField{LayerRules::NoField};
+
+				/**
+				 * @brief Takes the numbers of another reading of the same definition: the scales, the porosity and the
+				 * relief of each layer, the rules, the numbers of the stack.
+				 * @note In place: the names and the images of the layers are not written, other threads read them.
+				 * @pre The other stack has as many layers.
+				 */
+				void takeNumbers (const Stack & other) noexcept;
+			};
+
+			/** @brief What a stack gives a program: the values of the block, the generated text and what it needs. */
+			struct Composition final
+			{
+				/* The block, 4 floats a word (m_values). */
+				std::vector< float > values;
+				/* The text of surface() and of its helpers. */
+				std::string surface;
+				/* The text of emLayeredRelief() and of its helpers; empty when no layer has a relief. */
+				std::string relief;
+				/* The word of the block which bounds the relief of the stack; empty when no layer has a relief. */
+				std::string reliefBoundWord;
+				/* The rank of the word of the count of layers of the march; 0 when no layer has a relief. */
+				size_t marchWord{0};
+				/* The deepest relief of a layer: per unit of the coordinates of the surface, and in metres. */
+				float reliefScale{0.0F};
+				float reliefMetres{0.0F};
+				uint16_t requirements{0};
+			};
+
 			/**
-			 * @brief Reads the definition: the size of a slice, the blend depth, the layers.
+			 * @brief Reads a definition: the size of a slice, the blend depth, the wetness, the layers.
 			 * @param data The JSON object of the material.
-			 * @return bool False, traced, when the definition is refused.
+			 * @param stack Where it is read; emptied first.
+			 * @param known nullptr when the file is loaded: the material of each layer is read and its images asked for.
+			 * The layers of the material in use when its definition is read again (setNumber()): each layer keeps what it
+			 * took from its material, nothing is asked for, nothing the load already said is traced again.
+			 * @param why Why the definition is refused; empty when what refused it has traced it.
+			 * @return bool False when the definition is refused.
 			 */
 			[[nodiscard]]
-			bool parse (const Json::Value & data) noexcept;
+			bool read (const Json::Value & data, Stack & stack, const std::vector< Layer > * known, std::string & why) noexcept;
 
 			/**
 			 * @brief Reads one layer: its material, its projection, its scales and its rule.
 			 * @param index The rank of the layer, 0 being the ground.
 			 * @param node The JSON object of the layer.
-			 * @return bool False, traced, when the layer is refused.
+			 * @param stack The stack which receives it.
+			 * @param known The layers of the material in use, or nullptr (read()).
+			 * @param why Why the layer is refused; empty when what refused it has traced it.
+			 * @return bool False when the layer is refused.
 			 */
 			[[nodiscard]]
-			bool parseLayer (size_t index, const Json::Value & node) noexcept;
+			bool parseLayer (size_t index, const Json::Value & node, Stack & stack, const std::vector< Layer > * known, std::string & why) noexcept;
+
+			/**
+			 * @brief Reads the name of the material of a layer.
+			 * @param node The JSON value of the layer.
+			 * @param name Where it is read.
+			 * @return const char * nullptr, or why the layer is refused.
+			 */
+			[[nodiscard]]
+			static const char * readLayerMaterialName (const Json::Value & node, std::string & name) noexcept;
+
+			/**
+			 * @brief Reads where a layer is read: its projection, then its repetitions or the metres of its tiles.
+			 * @param node The JSON object of the layer.
+			 * @param layer The layer which receives them.
+			 * @return const char * nullptr, or why the layer is refused.
+			 */
+			[[nodiscard]]
+			static const char * readLayerPlacement (const Json::Value & node, Layer & layer) noexcept;
+
+			/**
+			 * @brief Reads the porosity of a layer and the depth of its relief, when its JSON object gives them.
+			 * @param index The rank of the layer, for the traces.
+			 * @param node The JSON object of the layer.
+			 * @param layer The layer which receives them.
+			 * @param stack The stack the layer is read into: whether it has a wetness.
+			 * @param loading Whether the file is being loaded: what it says for nothing is then traced, once.
+			 * @return const char * nullptr, or why the layer is refused.
+			 */
+			[[nodiscard]]
+			const char * readLayerOptions (size_t index, const Json::Value & node, Layer & layer, const Stack & stack, bool loading) const noexcept;
+
+			/**
+			 * @brief Reads what lays a layer over the ones under it, its rule or the mask which paints it, and adds it
+			 * to the rules of the stack.
+			 * @param index The rank of the layer, 0 being the ground.
+			 * @param node The JSON object of the layer.
+			 * @param stack The stack whose rules receive it.
+			 * @param loading Whether the file is being loaded: a rule given to the ground is then traced, once.
+			 * @param why Why the layer is refused.
+			 * @return bool False when the layer is refused.
+			 */
+			[[nodiscard]]
+			bool addLayerRule (size_t index, const Json::Value & node, Stack & stack, bool loading, std::string & why) const noexcept;
+
+			/**
+			 * @brief Reads the definition of the standard material a layer names, from its file of the store.
+			 * @param materialName The name of the material.
+			 * @param definition Where it is read.
+			 * @return const char * nullptr, or why the material is refused.
+			 */
+			[[nodiscard]]
+			const char * readLayerMaterial (const std::string & materialName, SurfaceDefinition & definition) const noexcept;
 
 			/**
 			 * @brief Reads what the file says of the whole stack beside its layers: the far tile size, the variation.
 			 * @param data The JSON object of the material.
+			 * @param stack The stack which receives it.
 			 * @return const char * nullptr, or why the definition is refused.
 			 */
 			[[nodiscard]]
-			const char * readStackOptions (const Json::Value & data) noexcept;
+			static const char * readStackOptions (const Json::Value & data, Stack & stack) noexcept;
 
 			/**
 			 * @brief Reads the wetness of the stack, when the file has one: the rule which says where the surface is wet.
 			 * @param data The JSON object of the material.
-			 * @return bool False, traced, when the wetness is refused.
+			 * @param stack The stack which receives it.
+			 * @param why Why the wetness is refused.
+			 * @return bool False when the wetness is refused.
 			 */
 			[[nodiscard]]
-			bool parseWetness (const Json::Value & data) noexcept;
+			static bool parseWetness (const Json::Value & data, Stack & stack, std::string & why) noexcept;
+
+			/**
+			 * @brief Returns the values of the block and the text of surface() of a stack, and what the program needs.
+			 * @note Reads nothing of the material: the same stack gives the same text, whoever asks.
+			 */
+			[[nodiscard]]
+			static Composition compose (const Stack & stack) noexcept;
+
+			/**
+			 * @brief Changes one number of the definition (setNumber()), under the lock of the tuning.
+			 * @param path Where the number is.
+			 * @param value The number.
+			 * @param changed Set when the values of the material were replaced: the block is then to be sent again.
+			 * @return std::string Empty when the values were replaced or are already those; otherwise why it is refused.
+			 */
+			[[nodiscard]]
+			std::string tune (std::string_view path, float value, bool & changed) noexcept EMEN_EXCLUDES(m_tuningAccess, propertiesAccess());
 
 			/**
 			 * @brief Takes from the definition of a standard material what a layer reads, and asks for its images.
@@ -673,10 +855,10 @@ namespace EmEn::Graphics::Material
 			std::shared_ptr< ImageResource > requestImage (size_t index, const std::string & imageName) noexcept;
 
 			/**
-			 * @brief Writes the values of the block and the text of surface() from the layers. Sets the flags of the
-			 * vertex needs and the identity of the program.
+			 * @brief Composes the stack the load read (compose()) and publishes it: the values of the block, the text of
+			 * surface(), the rules. Sets the flags of the vertex needs and the identity of the program.
 			 */
-			void finalize () noexcept;
+			void finalize () noexcept EMEN_EXCLUDES(propertiesAccess());
 
 			/**
 			 * @brief Composes the three slices of one layer from the images of its material.
@@ -776,11 +958,21 @@ namespace EmEn::Graphics::Material
 				static_cast< uint16_t >(SurfaceProgram::Requirement::ReliefView)
 			};
 
-			/* The layers; read by the creation, constant after the load. */
-			std::vector< Layer > m_layers;
-			/* Where each layer lies: one rule per layer of m_layers, and the noises, the variation's included; constant
-			 * after the load. */
-			LayerRules m_rules;
+			/* What the definition says. Written by the load; read by the creation. Afterwards the names and the images of
+			 * its layers are constant, and its numbers are only written by setNumber(), one change at a time
+			 * (m_tuningAccess), on a created material. */
+			Stack m_stack;
+			/* Where each layer lies, as the C++ side reads it (rules()): the rules of m_stack, replaced with the values of
+			 * the block. */
+			LayerRules m_rules EMEN_GUARDED_BY(propertiesAccess());
+			/* One change of a number at a time (setNumber()). Taken BEFORE the lock of the values, never after. */
+			mutable Base::Mutex m_tuningAccess;
+			/* The definition as it is now, and as the file gave it: null for the neutral material. */
+			Json::Value m_definition EMEN_GUARDED_BY(m_tuningAccess);
+			Json::Value m_loadedDefinition EMEN_GUARDED_BY(m_tuningAccess);
+			/* The means of the slices of every layer: written once by the creation, what the table of the rays is written
+			 * again from. */
+			std::vector< LayerMeans > m_layerMeans EMEN_GUARDED_BY(m_tuningAccess);
 			/* The block: 4 floats a word. Word 0 is (blend depth, count of layers, far tile size, twice it); one word
 			 * per noise (1 / scale, octaves, seed, 0); one for the variation when there is one (amplitude, 0, 0, 0);
 			 * then, per layer, one word (repeat X, repeat Y, normal scale, far ratio) followed, per term, by one word
@@ -814,20 +1006,14 @@ namespace EmEn::Graphics::Material
 			std::shared_ptr< TextureResource::Texture2DArray > m_dataArray;
 			size_t m_codegenIdentity{0};
 			uint32_t m_wordCount{0};
-			uint32_t m_sliceSize{DefaultSliceSize};
-			float m_farTileSize{DefaultFarTileSize};
-			float m_variationAmplitude{0.0F};
-			/** @brief The depth of the sheet of water a wave leaves, in metres; 0 for none ("Sheet" of the wetness). */
-			float m_sheetDepth{0.0F};
-			float m_sheetRoughness{SheetDefaultRoughness};
-			/* The deepest relief of a layer: per unit of the coordinates of the surface, and in metres ("ReliefDepth"). */
+			/* The deepest relief of a layer as the file gave it: per unit of the coordinates of the surface, and in metres
+			 * ("ReliefDepth"). Constant after the load. */
 			float m_reliefScale{0.0F};
 			float m_reliefMetres{0.0F};
-			/* "ParallaxIterations": the count of layers of the march of the parallax at a grazing view, from 0 (no march) to
-			 * ReliefMarchMaxLayers; negative: the file gives none, the engine-wide setting is taken at the creation. */
-			int32_t m_parallaxIterations{-1};
 			uint16_t m_requirements{BaseRequirements};
-			uint8_t m_variationField{LayerRules::NoField};
+			/* What the generated text depends on, and which no number changes: read by whoever generates a program. */
+			bool m_painted{false};
+			bool m_layersReadWater{false};
 	};
 }
 

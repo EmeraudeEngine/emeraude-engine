@@ -388,8 +388,9 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    paragraph above this list). **The BRUSH is delivered on Linux (2026-12-31)**: the masks are held in tiles
    shared by pointer, `paintGroundMask()` paints one in place and uploads the texels it changed (172 bytes for a dab
    where a whole set is 5 MiB), `getGroundLevel()` answers the masks and the layers at a place, the testbed saves
-   and loads a set (doc 64 § The brush, run `2026-12-31-rtx-3070-ti-ground-mask-brush`). **Left**: its run on
-   macOS and Windows (first compilation of the tiles there); the tool it is not yet (doc 64 § Known gaps: one round
+   and loads a set (doc 64 § The brush, run `2026-12-31-rtx-3070-ti-ground-mask-brush`). Verified the same day on
+   macOS and on Windows, the same numbers to the digit (runs `2026-12-31-apple-m6-ground-mask-brush-validation`,
+   `2026-12-31-rtx-3500-ada-ground-mask-brush-validation`). **Left**: the tool it is not yet (doc 64 § Known gaps: one round
    shape, no undo, no stroke through points, its time not measured); what is planted by the masks does not follow a
    stroke; finer masks on a large terrain: the tiles are the sparse store on the CPU, the clipmap and the single
    fineness of a terrain are what remains (doc 64 § Unreal Engine 5 and Unity).
@@ -444,8 +445,11 @@ paints it. Known gap, in the foundation's doc: straight beds across a filled dep
    in part on an Apple M6 and on an Intel integrated GPU). What is left: the parallax casts no shadow on itself and writes no depth (below Unreal Engine 5 and Unity
    HDRP there: doc 63 § Known gaps), the far scale of a layer in the relief, the stack on a flat displaced grid
    and on a mesh (no demo);
-6. live tuning by a typed console command (to be proposed), the release of the slices' CPU copy, a measured cost at
-   the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost);
+6. the LIVE TUNING is delivered on Linux (2026-12-31; owner: "Une liste + un réglage", "Export JSON à recopier"):
+   `listLayeredMaterialNumbers()`, `setLayeredMaterialNumber()`, `getLayeredMaterialDefinition()` (doc 63 § The live
+   tuning, with its proof and its limits: nothing is kept, a relief goes no deeper than the file's, a noise several
+   terms share is not changed through one of them). **Left**: its round on macOS and on Windows; the release of
+   the slices' CPU copy; a measured cost at the owner's screen size (measured at 1280 × 720 only: doc 63 § Cost);
 7. smaller ones met on the way: a slice index per layer (a material written twice has its slices twice on the GPU,
    and is compressed twice on a cold cache); the owner of the three arrays in `getTextureMemory()`; a third scale
    or a stochastic tiling if the far tile's own repetition shows; a variation per layer; the physics and the sounds

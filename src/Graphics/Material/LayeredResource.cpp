@@ -34,6 +34,7 @@
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -1369,6 +1370,308 @@ namespace EmEn::Graphics::Material
 		}
 	};
 
+	namespace
+	{
+		/**
+		 * @brief The most a definition nests a number ("Layers/1/Rule/0/Noise/Scale" is six deep), and the most numbers
+		 * of one are listed: what bounds the walk of a definition, whose unknown keys are not read by anything.
+		 */
+		constexpr size_t DefinitionMaxDepth{8};
+		constexpr size_t DefinitionMaxNumbers{2048};
+
+		/** @brief The powers of ten a float of a definition is rounded with: exact in a double up to 10^22. */
+		constexpr std::array< double, 19 > PowersOfTen{1.0e0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12, 1.0e13, 1.0e14, 1.0e15, 1.0e16, 1.0e17, 1.0e18};
+
+		/**
+		 * @brief Returns the double of the shortest decimal which gives a float back: what a person would have written
+		 * in the file (0.3, where the float itself is 0.300000011920929).
+		 * @note Outside 10^-9 .. 10^9 the float itself is returned: no number of a definition lives there, and the
+		 * products below stay exact inside.
+		 */
+		[[nodiscard]]
+		double
+		shortestDecimal (float value) noexcept
+		{
+			const auto exact = static_cast< double >(value);
+			const auto magnitude = std::fabs(exact);
+
+			if ( !std::isfinite(value) || magnitude < 1.0e-9 || magnitude >= 1.0e9 )
+			{
+				return exact;
+			}
+
+			/* NOTE: A float needs nine significant digits at most: the loop ends before the product leaves the integers a
+			 * double holds exactly, and the quotient of two exact values is the double nearest to the decimal. */
+			for ( const auto power : PowersOfTen )
+			{
+				const auto decimal = std::round(exact * power) / power;
+
+				if ( static_cast< float >(decimal) == value )
+				{
+					return decimal;
+				}
+			}
+
+			return exact;
+		}
+
+		/** @brief Returns whether a number of a definition can change in a material in use: not the size of a slice, not the mask of a layer. */
+		[[nodiscard]]
+		bool
+		isTunablePath (std::string_view path) noexcept
+		{
+			if ( path == LayeredResource::JKSliceSize )
+			{
+				return false;
+			}
+
+			/* "Layers/<rank>/Mask" */
+			constexpr std::string_view Layers{"Layers/"};
+			constexpr std::string_view Mask{"/Mask"};
+
+			if ( !path.starts_with(Layers) || !path.ends_with(Mask) || path.size() <= Layers.size() + Mask.size() )
+			{
+				return true;
+			}
+
+			const auto rank = path.substr(Layers.size(), path.size() - Layers.size() - Mask.size());
+
+			return rank.find('/') != std::string_view::npos;
+		}
+
+		/** @brief One node of a definition to visit: where it is, the same node as the file gave it (null when it has
+		 * none), its path, its depth. */
+		struct DefinitionVisit final
+		{
+			const Json::Value * node{nullptr};
+			const Json::Value * loaded{nullptr};
+			std::string path;
+			size_t depth{0};
+		};
+
+		/**
+		 * @brief Lists what a node of a definition holds, in its order: the members of an object, the values of an array.
+		 * @param visit The node.
+		 * @param children Where they are listed; emptied first.
+		 */
+		void
+		listChildren (const DefinitionVisit & visit, std::vector< DefinitionVisit > & children) noexcept
+		{
+			const auto & node = *visit.node;
+			const auto & loaded = *visit.loaded;
+			const auto & none = Json::Value::nullSingleton();
+			const auto prefix = visit.path.empty() ? std::string{} : visit.path + '/';
+
+			children.clear();
+
+			if ( node.isObject() )
+			{
+				const bool loadedObject = loaded.isObject();
+
+				for ( const auto & key : node.getMemberNames() )
+				{
+					/* A key a path cannot spell names nothing a path reaches. */
+					if ( key.empty() || key.find('/') != std::string::npos )
+					{
+						continue;
+					}
+
+					children.push_back({.node = &node[key], .loaded = loadedObject && loaded.isMember(key) ? &loaded[key] : &none, .path = prefix + key, .depth = visit.depth + 1});
+				}
+
+				return;
+			}
+
+			if ( !node.isArray() )
+			{
+				return;
+			}
+
+			const bool loadedArray = loaded.isArray();
+
+			for ( Json::ArrayIndex index = 0; index < node.size(); ++index )
+			{
+				children.push_back({.node = &node[index], .loaded = loadedArray && index < loaded.size() ? &loaded[index] : &none, .path = prefix + std::to_string(index), .depth = visit.depth + 1});
+			}
+		}
+
+		/**
+		 * @brief Lists the numbers of a definition, in its order.
+		 * @note A walk with its own stack, bounded: DefinitionMaxDepth deep, DefinitionMaxNumbers numbers. What is
+		 * deeper or beyond is not listed (the keys nothing reads may hold anything).
+		 * @param root The definition, as it is now.
+		 * @param loadedRoot The definition as the file gave it.
+		 * @param numbers Where they are listed.
+		 */
+		void
+		collectNumbers (const Json::Value & root, const Json::Value & loadedRoot, std::vector< LayeredResource::TunedNumber > & numbers) noexcept
+		{
+			std::vector< DefinitionVisit > pending;
+			std::vector< DefinitionVisit > children;
+			pending.push_back({.node = &root, .loaded = &loadedRoot, .path = {}, .depth = 0});
+
+			while ( !pending.empty() && numbers.size() < DefinitionMaxNumbers )
+			{
+				const auto visit = std::move(pending.back());
+				pending.pop_back();
+
+				if ( visit.node->isNumeric() )
+				{
+					if ( isTunablePath(visit.path) )
+					{
+						numbers.push_back({.path = visit.path, .value = *visit.node, .loaded = visit.loaded->isNumeric() ? *visit.loaded : Json::Value{}});
+					}
+
+					continue;
+				}
+
+				if ( visit.depth >= DefinitionMaxDepth )
+				{
+					continue;
+				}
+
+				listChildren(visit, children);
+
+				/* The first child is visited first. */
+				for ( auto & child : std::views::reverse(children) )
+				{
+					pending.push_back(std::move(child));
+				}
+			}
+		}
+
+		/**
+		 * @brief Reads the rank a segment of a path names in an array: digits alone, four at most.
+		 * @param segment The segment.
+		 * @return std::optional< Json::ArrayIndex > Nothing when the segment is not such a rank.
+		 */
+		[[nodiscard]]
+		std::optional< Json::ArrayIndex >
+		rankOf (std::string_view segment) noexcept
+		{
+			constexpr size_t MaxDigits{4};
+
+			if ( segment.empty() || segment.size() > MaxDigits )
+			{
+				return std::nullopt;
+			}
+
+			Json::ArrayIndex rank = 0;
+
+			for ( const char digit : segment )
+			{
+				if ( digit < '0' || digit > '9' )
+				{
+					return std::nullopt;
+				}
+
+				rank = (rank * 10) + static_cast< Json::ArrayIndex >(digit - '0');
+			}
+
+			return rank;
+		}
+
+		/**
+		 * @brief Returns the number a path names in a definition, or the place of a number the definition does not hold
+		 * yet: the last key of a path may be a new member of the object the rest of the path names (a "BlendDepth" the
+		 * file left to its default), which is then created, null. What reads the definition says whether it is a number
+		 * of a layered material.
+		 * @param root The definition.
+		 * @param path The keys and the ranks down to the number, joined by '/'.
+		 * @param why Why the path names no number, when it does not.
+		 * @return Json::Value * nullptr when the path names no number.
+		 */
+		[[nodiscard]]
+		Json::Value *
+		numberAt (Json::Value & root, std::string_view path, std::string & why) noexcept
+		{
+			auto * node = &root;
+
+			for ( size_t depth = 0; depth <= DefinitionMaxDepth; ++depth )
+			{
+				const auto slash = path.find('/');
+				const auto segment = path.substr(0, slash);
+
+				if ( segment.empty() )
+				{
+					break;
+				}
+
+				if ( node->isObject() )
+				{
+					const std::string key{segment};
+
+					/* Only a number is added, never an object on the way to one. */
+					if ( !node->isMember(key) && slash != std::string_view::npos )
+					{
+						why = "the definition of the material has no '" + key + "' there";
+
+						return nullptr;
+					}
+
+					node = &(*node)[key];
+				}
+				else if ( node->isArray() )
+				{
+					const auto rank = rankOf(segment);
+
+					if ( !rank.has_value() || *rank >= node->size() )
+					{
+						why = "'" + std::string{segment} + "' is not the rank of one of the " + std::to_string(node->size()) + " there (the first is 0)";
+
+						return nullptr;
+					}
+
+					node = &(*node)[*rank];
+				}
+				else
+				{
+					why = "'" + std::string{segment} + "' is under a value which holds nothing";
+
+					return nullptr;
+				}
+
+				if ( slash == std::string_view::npos )
+				{
+					if ( node->isNumeric() || node->isNull() )
+					{
+						return node;
+					}
+
+					why = "what the path names is not a number";
+
+					return nullptr;
+				}
+
+				path.remove_prefix(slash + 1);
+			}
+
+			why = "the path names no number of the definition of the material";
+
+			return nullptr;
+		}
+
+		/** @brief Writes why a layer is refused. */
+		[[nodiscard]]
+		std::string
+		layerRefusal (size_t index, const char * reason) noexcept
+		{
+			return "layer " + std::to_string(index) + ": " + reason;
+		}
+
+		/** @brief Writes why the rules refuse a rule. */
+		[[nodiscard]]
+		std::string
+		ruleRefusal (const LayerRules::Refusal & refused, const std::string & owner) noexcept
+		{
+			if ( refused.term < 0 )
+			{
+				return "the 'Rule' of " + owner + ": " + refused.reason;
+			}
+
+			return "term " + std::to_string(refused.term) + " of the rule of " + owner + ": " + refused.reason;
+		}
+	}
 	LayeredResource::LayeredResource (Resources::AbstractServiceProvider & serviceProvider, const std::string & name, uint32_t resourceFlags) noexcept
 		: AbstractSurface{serviceProvider, name, resourceFlags}
 	{
@@ -1390,14 +1693,14 @@ namespace EmEn::Graphics::Material
 		}
 
 		/* One grey layer made of constants: nothing to read, nothing to resize. */
-		m_sliceSize = 4;
-		m_parallaxIterations = -1;
-		m_layers.clear();
-		m_rules.clear();
+		m_stack.sliceSize = 4;
+		m_stack.parallaxIterations = -1;
+		m_stack.layers.clear();
+		m_stack.rules.clear();
 		/* Always accepted: the first layer of an empty stack, without a rule. */
-		static_cast< void >(m_rules.addLayer(nullptr));
+		static_cast< void >(m_stack.rules.addLayer(nullptr));
 
-		auto & layer = m_layers.emplace_back();
+		auto & layer = m_stack.layers.emplace_back();
 		layer.materialName = "(neutral)";
 		layer.albedoRed = 128;
 		layer.albedoGreen = 128;
@@ -1426,13 +1729,28 @@ namespace EmEn::Graphics::Material
 			return this->setLoadSuccess(false);
 		}
 
-		if ( !this->parse(data) )
-		{
-			/* A refused material holds no layer: nothing half read is left to whoever asks its rules. */
-			m_layers.clear();
-			m_rules.clear();
+		Stack stack;
+		std::string why;
 
+		if ( !this->read(data, stack, nullptr, why) )
+		{
+			/* NOTE: Without a sentence, what refused the definition has traced why (an image of a layer's material). */
+			if ( !why.empty() )
+			{
+				TraceError{ClassId} << "The layered material '" << this->name() << "' is refused: " << why << " !";
+			}
+
+			/* A refused material holds no layer: nothing half read is left to whoever asks its rules. */
 			return this->setLoadSuccess(false);
+		}
+
+		m_stack = std::move(stack);
+
+		{
+			const MutexLock lock{m_tuningAccess};
+
+			m_definition = data;
+			m_loadedDefinition = data;
 		}
 
 		this->finalize();
@@ -1441,17 +1759,15 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	LayeredResource::parse (const Json::Value & data) noexcept
+	LayeredResource::read (const Json::Value & data, Stack & stack, const std::vector< Layer > * known, std::string & why) noexcept
 	{
-		const auto refuse = [this] (const char * reason) {
-			TraceError{ClassId} << "The layered material '" << this->name() << "' is refused: " << reason << " !";
+		const auto refuse = [&why] (const char * reason) {
+			why = reason;
 
 			return false;
 		};
 
-		m_rules.clear();
-		m_variationField = LayerRules::NoField;
-		m_variationAmplitude = 0.0F;
+		stack = Stack{};
 
 		if ( data.isMember(JKSliceSize) )
 		{
@@ -1462,7 +1778,7 @@ namespace EmEn::Graphics::Material
 				return refuse("its 'SliceSize' is 512, 1024 or 2048");
 			}
 
-			m_sliceSize = *sliceSize;
+			stack.sliceSize = *sliceSize;
 		}
 
 		if ( data.isMember(JKBlendDepth) )
@@ -1474,10 +1790,8 @@ namespace EmEn::Graphics::Material
 				return refuse("its 'BlendDepth' is a number from 0.01 to 1");
 			}
 
-			m_rules.setBlendDepth(*blendDepth);
+			stack.rules.setBlendDepth(*blendDepth);
 		}
-
-		m_parallaxIterations = -1;
 
 		if ( data.isMember(JKParallaxIterations) )
 		{
@@ -1490,16 +1804,16 @@ namespace EmEn::Graphics::Material
 				return refuse("its 'ParallaxIterations' is a count from 0 to 64");
 			}
 
-			m_parallaxIterations = *iterations;
+			stack.parallaxIterations = *iterations;
 		}
 
-		if ( const auto * reason = this->readStackOptions(data); reason != nullptr )
+		if ( const auto * reason = readStackOptions(data, stack); reason != nullptr )
 		{
 			return refuse(reason);
 		}
 
 		/* Before the layers: a layer says how much of it its 'Porosity' is worth. */
-		if ( !this->parseWetness(data) )
+		if ( !parseWetness(data, stack, why) )
 		{
 			return false;
 		}
@@ -1516,12 +1830,16 @@ namespace EmEn::Graphics::Material
 			return refuse("it stacks more than 16 layers");
 		}
 
-		m_layers.clear();
-		m_layers.reserve(layers.size());
+		if ( known != nullptr && layers.size() != known->size() )
+		{
+			return refuse("the count of its layers does not change while it is in use");
+		}
+
+		stack.layers.reserve(layers.size());
 
 		for ( Json::ArrayIndex index = 0; index < layers.size(); ++index )
 		{
-			if ( !this->parseLayer(index, layers[index]) )
+			if ( !this->parseLayer(index, layers[index], stack, known, why) )
 			{
 				return false;
 			}
@@ -1531,129 +1849,170 @@ namespace EmEn::Graphics::Material
 	}
 
 	bool
-	LayeredResource::parseLayer (size_t index, const Json::Value & node) noexcept
+	LayeredResource::parseLayer (size_t index, const Json::Value & node, Stack & stack, const std::vector< Layer > * known, std::string & why) noexcept
 	{
-		const auto refuse = [this, index] (const char * reason) {
-			TraceError{ClassId} << "Layer " << index << " of the layered material '" << this->name() << "' is refused: " << reason << " !";
+		const auto refuse = [&why, index] (const char * reason) {
+			why = layerRefusal(index, reason);
 
 			return false;
 		};
 
-		if ( !node.isObject() )
+		const bool loading = known == nullptr;
+		std::string materialName;
+
+		if ( const auto * const reason = readLayerMaterialName(node, materialName); reason != nullptr )
 		{
-			return refuse("it is not a JSON object");
+			return refuse(reason);
 		}
 
-		const auto materialName = FastJSON::getValue< std::string >(node, JKMaterial);
+		/* A material in use is read again for its numbers (setNumber()): what a layer took from its material is kept. */
+		std::optional< SurfaceDefinition > definition;
+
+		if ( loading )
+		{
+			if ( const auto * const reason = this->readLayerMaterial(materialName, definition.emplace()); reason != nullptr )
+			{
+				return refuse(reason);
+			}
+		}
+		else if ( index >= known->size() || (*known)[index].materialName != materialName )
+		{
+			return refuse("its 'Material' does not change while the material is in use");
+		}
+
+		auto & layer = loading ? stack.layers.emplace_back() : stack.layers.emplace_back((*known)[index]);
+		layer.materialName = materialName;
+		/* What the file of the stack says of the layer is read from nothing, each time. */
+		layer.scale = {1.0F, 1.0F};
+		layer.farRatio = 0.0F;
+		layer.porosity = DerivedPorosity;
+		layer.reliefMetres = 0.0F;
+		layer.triplanar = false;
+
+		if ( const auto * const reason = readLayerPlacement(node, layer); reason != nullptr )
+		{
+			return refuse(reason);
+		}
+
+		if ( definition.has_value() && !this->takeDefinition(index, *definition, layer) )
+		{
+			/* Traced by what refused it. */
+			why.clear();
+
+			return false;
+		}
+
+		/* What the material of the layer does to the coordinates, and digs: a triplanar layer keeps its metres. */
+		layer.scale = {layer.scale.x() * layer.textureScale.x(), layer.scale.y() * layer.textureScale.y()};
+		layer.reliefScale = layer.materialReliefScale;
+
+		if ( const auto * const reason = this->readLayerOptions(index, node, layer, stack, loading); reason != nullptr )
+		{
+			return refuse(reason);
+		}
+
+		if ( index == 0 && definition.has_value() )
+		{
+			/* What the physics and the sounds read: the ground's (one contact material per surface). */
+			this->physicalMaterial() = definition->physicalMaterial();
+		}
+
+		return this->addLayerRule(index, node, stack, loading, why);
+	}
+
+	const char *
+	LayeredResource::readLayerMaterialName (const Json::Value & node, std::string & name) noexcept
+	{
+		if ( !node.isObject() )
+		{
+			return "it is not a JSON object";
+		}
+
+		auto materialName = FastJSON::getValue< std::string >(node, JKMaterial);
 
 		if ( !materialName.has_value() || materialName->empty() )
 		{
-			return refuse("its 'Material' is not the name of a material");
+			return "its 'Material' is not the name of a material";
 		}
 
-		/* The materials share one store: this class's container finds the file of a standard one. */
-		const auto * container = this->serviceProvider().container< LayeredResource >();
-		const auto filepath = container != nullptr ? container->localFilepath(*materialName) : std::nullopt;
+		name = std::move(*materialName);
 
-		if ( !filepath.has_value() )
-		{
-			return refuse("its 'Material' is not a material of the store");
-		}
+		return nullptr;
+	}
 
-		const auto root = FastJSON::getRootFromFile(*filepath);
-
-		if ( !root.has_value() || !root->isObject() )
-		{
-			return refuse("the file of its material cannot be read");
-		}
-
-		/* NOTE: The keys of the two other kinds of the store: a material written in GLSL, another layered one. */
-		if ( root->isMember("Source") || root->isMember("Parent") || root->isMember(JKLayers) )
-		{
-			return refuse("its 'Material' is not a standard material (a layer has no surface function and no layers of its own)");
-		}
-
-		SurfaceDefinition definition;
-
-		if ( !definition.read(*root, *materialName) )
-		{
-			return refuse("the definition of its material is refused");
-		}
-
-		auto & layer = m_layers.emplace_back();
-		layer.materialName = *materialName;
-
+	const char *
+	LayeredResource::readLayerPlacement (const Json::Value & node, Layer & layer) noexcept
+	{
 		if ( node.isMember(JKProjection) )
 		{
 			const auto projection = FastJSON::getValue< std::string >(node, JKProjection);
 
 			if ( !projection.has_value() || ( *projection != ProjectionUV && *projection != ProjectionTriplanar ) )
 			{
-				return refuse(R"(its 'Projection' is "UV" or "Triplanar")");
+				return R"(its 'Projection' is "UV" or "Triplanar")";
 			}
 
 			layer.triplanar = *projection == ProjectionTriplanar;
 		}
 
-		if ( const auto * const refused = layer.triplanar ? readTiles(node, layer.scale, layer.farRatio) : readRepeats(node, layer.scale, layer.farRatio); refused != nullptr )
-		{
-			return refuse(refused);
-		}
+		return layer.triplanar ? readTiles(node, layer.scale, layer.farRatio) : readRepeats(node, layer.scale, layer.farRatio);
+	}
 
-		if ( !this->takeDefinition(index, definition, layer) )
-		{
-			return false;
-		}
-
+	const char *
+	LayeredResource::readLayerOptions (size_t index, const Json::Value & node, Layer & layer, const Stack & stack, bool loading) const noexcept
+	{
 		if ( node.isMember(JKPorosity) )
 		{
 			const auto porosity = FastJSON::getValue< float >(node, JKPorosity);
 
 			if ( !porosity.has_value() || *porosity < 0.0F || *porosity > 1.0F )
 			{
-				return refuse("its 'Porosity' is a number from 0 to 1");
+				return "its 'Porosity' is a number from 0 to 1";
 			}
 
 			layer.porosity = *porosity;
 
-			if ( !m_rules.hasWetness() )
+			if ( loading && !stack.rules.hasWetness() )
 			{
 				TraceWarning{ClassId} << "Layer " << index << " of the layered material '" << this->name() << "' gives a 'Porosity', which only a 'Wetness' reads: the material has none.";
 			}
 		}
 
-		if ( node.isMember(JKReliefDepth) )
+		if ( !node.isMember(JKReliefDepth) )
 		{
-			const auto depth = FastJSON::getValue< float >(node, JKReliefDepth);
-
-			static_assert(LargestReliefDepth == 10.0F, "The refusal below names this bound.");
-
-			if ( !depth.has_value() || !std::isfinite(*depth) || *depth < 0.0F || *depth > LargestReliefDepth )
-			{
-				return refuse("its 'ReliefDepth' is a number of metres from 0 to 10");
-			}
-
-			if ( layer.height.image == nullptr )
-			{
-				/* A height which is the same everywhere would sink the whole layer, not carve it. */
-				TraceWarning{ClassId} << "Layer " << index << " of the layered material '" << this->name() << "' gives a 'ReliefDepth', and its material has no height map: the layer has no relief.";
-			}
-			else
-			{
-				layer.reliefScale = 0.0F;
-				layer.reliefMetres = *depth;
-			}
+			return nullptr;
 		}
 
-		if ( index == 0 )
+		const auto depth = FastJSON::getValue< float >(node, JKReliefDepth);
+
+		static_assert(LargestReliefDepth == 10.0F, "The refusal below names this bound.");
+
+		if ( !depth.has_value() || !std::isfinite(*depth) || *depth < 0.0F || *depth > LargestReliefDepth )
 		{
-			/* What the physics and the sounds read: the ground's (one contact material per surface). */
-			this->physicalMaterial() = definition.physicalMaterial();
+			return "its 'ReliefDepth' is a number of metres from 0 to 10";
 		}
 
+		if ( layer.height.image != nullptr )
+		{
+			layer.reliefScale = 0.0F;
+			layer.reliefMetres = *depth;
+		}
+		else if ( loading )
+		{
+			/* A height which is the same everywhere would sink the whole layer, not carve it. Said once, when the
+			 * file is loaded. */
+			TraceWarning{ClassId} << "Layer " << index << " of the layered material '" << this->name() << "' gives a 'ReliefDepth', and its material has no height map: the layer has no relief.";
+		}
+
+		return nullptr;
+	}
+
+	bool
+	LayeredResource::addLayerRule (size_t index, const Json::Value & node, Stack & stack, bool loading, std::string & why) const noexcept
+	{
 		const bool ruled = node.isMember(JKRule);
 
-		if ( ruled && index == 0 )
+		if ( ruled && index == 0 && loading )
 		{
 			TraceWarning{ClassId} << "Layer 0 of the layered material '" << this->name() << "' is the ground, drawn everywhere: its 'Rule' is ignored.";
 		}
@@ -1666,39 +2025,36 @@ namespace EmEn::Graphics::Material
 
 			if ( !mask.has_value() || *mask >= LayerRules::MaskCount )
 			{
-				return refuse("its 'Mask' is one of the four masks of a surface, from 0 to 3");
+				why = layerRefusal(index, "its 'Mask' is one of the four masks of a surface, from 0 to 3");
+
+				return false;
 			}
 
 			paintedBy = static_cast< uint8_t >(*mask);
 
-			if ( m_rules.paintedLayer(paintedBy) != m_rules.layerCount() )
+			if ( stack.rules.paintedLayer(paintedBy) != stack.rules.layerCount() )
 			{
-				return refuse("its 'Mask' already paints a layer under it (a mask paints one layer)");
+				why = layerRefusal(index, "its 'Mask' already paints a layer under it (a mask paints one layer)");
+
+				return false;
 			}
 		}
 
-		/* One rule per layer, in the order of m_layers. */
-		const auto refusal = m_rules.addLayer(ruled && index > 0 ? &node[JKRule] : nullptr, paintedBy);
+		/* One rule per layer, in the order of stack.layers. */
+		const auto refused = stack.rules.addLayer(ruled && index > 0 ? &node[JKRule] : nullptr, paintedBy);
 
-		if ( refusal.reason == nullptr )
+		if ( refused.reason == nullptr )
 		{
 			return true;
 		}
 
-		if ( refusal.term < 0 )
-		{
-			TraceError{ClassId} << "The 'Rule' of layer " << index << " of the layered material '" << this->name() << "' is refused: " << refusal.reason << " !";
-		}
-		else
-		{
-			TraceError{ClassId} << "Term " << refusal.term << " of the rule of layer " << index << " of the layered material '" << this->name() << "' is refused: " << refusal.reason << " !";
-		}
+		why = ruleRefusal(refused, "layer " + std::to_string(index));
 
 		return false;
 	}
 
 	bool
-	LayeredResource::parseWetness (const Json::Value & data) noexcept
+	LayeredResource::parseWetness (const Json::Value & data, Stack & stack, std::string & why) noexcept
 	{
 		if ( !data.isMember(JKWetness) )
 		{
@@ -1709,7 +2065,7 @@ namespace EmEn::Graphics::Material
 
 		if ( !wetness.isObject() || !wetness.isMember(JKRule) )
 		{
-			TraceError{ClassId} << "The layered material '" << this->name() << "' is refused: its 'Wetness' is a JSON object which holds a 'Rule' !";
+			why = "its 'Wetness' is a JSON object which holds a 'Rule'";
 
 			return false;
 		}
@@ -1721,12 +2077,14 @@ namespace EmEn::Graphics::Material
 
 			if ( !depth.has_value() || *depth <= 0.0F || *depth > SheetMaxDepth )
 			{
-				TraceError{ClassId} << "The layered material '" << this->name() << "' is refused: the 'Sheet' of its 'Wetness' is a JSON object whose 'Depth' is a number of metres above 0, " << SheetMaxDepth << " at most !";
+				static_assert(SheetMaxDepth == 4.0F, "The refusal below names this bound.");
+
+				why = "the 'Sheet' of its 'Wetness' is a JSON object whose 'Depth' is a number of metres above 0, 4 at most";
 
 				return false;
 			}
 
-			m_sheetDepth = *depth;
+			stack.sheetDepth = *depth;
 
 			if ( sheet.isMember(JKRoughness) )
 			{
@@ -1734,36 +2092,29 @@ namespace EmEn::Graphics::Material
 
 				if ( !roughness.has_value() || *roughness < 0.0F || *roughness > 1.0F )
 				{
-					TraceError{ClassId} << "The layered material '" << this->name() << "' is refused: the 'Roughness' of the 'Sheet' of its 'Wetness' is a number from 0 to 1 !";
+					why = "the 'Roughness' of the 'Sheet' of its 'Wetness' is a number from 0 to 1";
 
 					return false;
 				}
 
-				m_sheetRoughness = *roughness;
+				stack.sheetRoughness = *roughness;
 			}
 		}
 
-		const auto refusal = m_rules.setWetness(wetness[JKRule]);
+		const auto refused = stack.rules.setWetness(wetness[JKRule]);
 
-		if ( refusal.reason == nullptr )
+		if ( refused.reason == nullptr )
 		{
 			return true;
 		}
 
-		if ( refusal.term < 0 )
-		{
-			TraceError{ClassId} << "The 'Rule' of the wetness of the layered material '" << this->name() << "' is refused: " << refusal.reason << " !";
-		}
-		else
-		{
-			TraceError{ClassId} << "Term " << refusal.term << " of the rule of the wetness of the layered material '" << this->name() << "' is refused: " << refusal.reason << " !";
-		}
+		why = ruleRefusal(refused, "its wetness");
 
 		return false;
 	}
 
 	const char *
-	LayeredResource::readStackOptions (const Json::Value & data) noexcept
+	LayeredResource::readStackOptions (const Json::Value & data, Stack & stack) noexcept
 	{
 		if ( data.isMember(JKFarTileSize) )
 		{
@@ -1774,7 +2125,7 @@ namespace EmEn::Graphics::Material
 				return "its 'FarTileSize' is a share of the height of the view, from 0.005 to 1";
 			}
 
-			m_farTileSize = *farTileSize;
+			stack.farTileSize = *farTileSize;
 		}
 
 		if ( !data.isMember(JKVariation) )
@@ -1796,9 +2147,9 @@ namespace EmEn::Graphics::Material
 			return "its 'Variation' has an 'Amplitude' from 0 to 1";
 		}
 
-		m_variationAmplitude = *amplitude;
+		stack.variationAmplitude = *amplitude;
 
-		return m_rules.readField(variation, m_variationField);
+		return stack.rules.readField(variation, stack.variationField);
 	}
 
 	std::shared_ptr< ImageResource >
@@ -1871,12 +2222,13 @@ namespace EmEn::Graphics::Material
 			layer.height.channel = height.texture.sourceChannel;
 			/* The depth of the relief, as the standard material of the layer would dig it: per unit of the coordinates
 			 * of the surface. A scale the file got wrong digs nothing rather than something absurd. */
-			layer.reliefScale = std::isfinite(height.factor) && height.factor > 0.0F ? height.factor : 0.0F;
+			layer.materialReliefScale = std::isfinite(height.factor) && height.factor > 0.0F ? height.factor : 0.0F;
 		}
 
 		if ( intake.textureScale.has_value() && !layer.triplanar )
 		{
-			layer.scale = {layer.scale.x() * intake.textureScale->x(), layer.scale.y() * intake.textureScale->y()};
+			/* Folded into the scales of the layer once its own are read (parseLayer()). */
+			layer.textureScale = {intake.textureScale->x(), intake.textureScale->y()};
 		}
 		else if ( intake.textureScale.has_value() && ( intake.textureScale->x() != 1.0F || intake.textureScale->y() != 1.0F ) )
 		{
@@ -1900,42 +2252,103 @@ namespace EmEn::Graphics::Material
 		return true;
 	}
 
-	void
-	LayeredResource::finalize () noexcept
+	/** @brief What compose() writes the program of a stack with, one stage after the other: the words of the block, the
+	 * text of surface(), and what a stage leaves for the next ones. */
+	struct LayeredResource::Composer final
 	{
+		/** @brief Reads what the stack has (a wetness, a far scale, a relief…) and writes the first word of the block. */
+		void begin (const Stack & stack) noexcept;
+
+		/** @brief Writes the functions surface() calls, then its head: the measures, the bounds of the wetness, the
+		 * waves of the sea over the pixel. */
+		void writeHead (const Stack & stack) noexcept;
+
+		/** @brief Writes the noises, the wetness and its sheet, the variation, the planes of the triplanar layers. */
+		void writeFields (const Stack & stack) noexcept;
+
+		/** @brief Writes the words of the layers and their masks, in the order they are laid. */
+		void layLayers (const Stack & stack) noexcept;
+
+		/** @brief Writes the relief of the stack on a mesh-shading surface, when a layer has one. */
+		void writeRelief (const Stack & stack) noexcept;
+
+		/** @brief Writes the parallax of the stack, when a layer has a relief. */
+		void writeMarch (const Stack & stack) noexcept;
+
+		/** @brief Returns what surface() does once its layers are read. */
+		[[nodiscard]]
+		std::string tail (const Stack & stack) const noexcept;
+
+		/** @brief Lays the layers, ends surface(), and returns the whole with what the program needs. */
+		[[nodiscard]]
+		Composition finish (const Stack & stack) noexcept;
+
+		Composition composition;
 		BlockWords words{"emLayered"};
-		words.values().reserve(4 * (3 + m_rules.fieldCount() + (m_layers.size() * (1 + (2 * LayerRules::MaxTerms))) + 2 + m_layers.size() + (2 * LayerRules::MaxTerms) + (2 * m_layers.size()) + 2));
-
-		const bool wet = m_rules.hasWetness();
+		/* The text of surface() and of what it calls. */
+		std::string code;
+		/* The wetness: its bounds and its value; the word of its film and of its sheet. */
+		LayerRules::WetnessText wetText;
+		std::string wetFilm;
+		/* The word of the variation; empty without one. */
+		std::string variation;
+		/* The word which holds the offset of the planes of the triplanar layers. */
+		std::string planeOffset;
+		/* Every layer in the order it is laid, the ground first: what the relief of the stack is written from. */
+		std::vector< LayerText > laidTexts;
+		/* Where the functions surface() calls end in the text. */
+		size_t functionsEnd{0};
+		/* The rank of the word of the first noise. */
+		size_t firstFieldWord{0};
+		bool wet{false};
 		/* What the wetness reads of the waves of the sea: how high they are where the pixel is, where their surface is. */
-		const bool sheet = wet && m_sheetDepth > 0.0F;
-		const bool waves = sheet || m_rules.wavesReadByWetness();
+		bool sheet{false};
+		bool waves{false};
+		bool twoScales{false};
+		bool triplanar{false};
+		/* The deepest relief of a layer is not 0: the stack displaces a mesh-shading surface. */
+		bool hasRelief{false};
+		/* A triplanar layer on a surface the relief moved: read at the place before it, where its height was read. */
+		bool planesBeforeRelief{false};
+	};
 
-		const bool twoScales = std::ranges::any_of(m_layers, [] (const Layer & layer) {
+	void
+	LayeredResource::Composer::begin (const Stack & stack) noexcept
+	{
+		words.values().reserve(4 * (3 + stack.rules.fieldCount() + (stack.layers.size() * (1 + (2 * LayerRules::MaxTerms))) + 2 + stack.layers.size() + (2 * LayerRules::MaxTerms) + (2 * stack.layers.size()) + 2));
+
+		wet = stack.rules.hasWetness();
+		/* What the wetness reads of the waves of the sea: how high they are where the pixel is, where their surface is. */
+		sheet = wet && stack.sheetDepth > 0.0F;
+		waves = sheet || stack.rules.wavesReadByWetness();
+
+		twoScales = std::ranges::any_of(stack.layers, [] (const Layer & layer) {
 			return layer.farRatio > 0.0F;
 		});
-		const bool triplanar = std::ranges::any_of(m_layers, [] (const Layer & layer) {
+		triplanar = std::ranges::any_of(stack.layers, [] (const Layer & layer) {
 			return layer.triplanar;
 		});
 
 		/* The deepest relief of a layer: with one, the stack displaces a mesh-shading surface. */
-		m_reliefScale = 0.0F;
-		m_reliefMetres = 0.0F;
 
-		for ( const auto & layer : m_layers )
+		for ( const auto & layer : stack.layers )
 		{
-			m_reliefScale = std::max(m_reliefScale, layer.reliefScale);
-			m_reliefMetres = std::max(m_reliefMetres, layer.reliefMetres);
+			composition.reliefScale = std::max(composition.reliefScale, layer.reliefScale);
+			composition.reliefMetres = std::max(composition.reliefMetres, layer.reliefMetres);
 		}
 
-		const bool hasRelief = m_reliefScale > 0.0F || m_reliefMetres > 0.0F;
+		hasRelief = composition.reliefScale > 0.0F || composition.reliefMetres > 0.0F;
 		/* A triplanar layer on a surface the relief moved: read at the place before it, where its height was read. */
-		const bool planesBeforeRelief = triplanar && hasRelief;
+		planesBeforeRelief = triplanar && hasRelief;
 
-		static_cast< void >(words.push({m_rules.blendDepth(), static_cast< float >(m_layers.size()), m_farTileSize, m_farTileSize * 2.0F}));
+		static_cast< void >(words.push({stack.rules.blendDepth(), static_cast< float >(stack.layers.size()), stack.farTileSize, stack.farTileSize * 2.0F}));
+	}
 
+	void
+	LayeredResource::Composer::writeHead (const Stack & stack) noexcept
+	{
 		/* The functions: where a layer lies (LayerRules), how it is read (this class), the noises (LayerRules). */
-		std::string code{LayerRules::blendFunctionsGLSL()};
+		code = LayerRules::blendFunctionsGLSL();
 		code += ReadFunctions;
 
 		if ( triplanar )
@@ -1948,10 +2361,10 @@ namespace EmEn::Graphics::Material
 			code += WetFunctions;
 		}
 
-		code += m_rules.noiseFunctionsGLSL();
+		code += stack.rules.noiseFunctionsGLSL();
 
 		/* Where the functions surface() calls end: the march of the parallax is written there once the layers are known. */
-		const auto functionsEnd = code.size();
+		functionsEnd = code.size();
 
 		code +=
 			"void surface (in SurfaceInput i, inout Surface s)" "\n"
@@ -1959,7 +2372,7 @@ namespace EmEn::Graphics::Material
 			"\t" "/* The derivatives are taken once, outside of every branch: a layer is only read where its mask is not 0. */" "\n"
 			"\t" "const vec2 emDX = dFdx(i.uv);" "\n"
 			"\t" "const vec2 emDY = dFdy(i.uv);" "\n";
-		code += m_rules.measuresGLSL();
+		code += stack.rules.measuresGLSL();
 		code += "\t" "const float emDepth = emLayered[0].x;" "\n";
 
 		if ( twoScales )
@@ -1972,11 +2385,11 @@ namespace EmEn::Graphics::Material
 
 		/* The wetness is known before the layers: where the surface cannot be wet, neither its noise nor the
 		 * porosity of a layer is computed. */
-		const auto wetText = wet ? m_rules.wetnessGLSL(words) : LayerRules::WetnessText{};
+		wetText = wet ? stack.rules.wetnessGLSL(words) : LayerRules::WetnessText{};
 
 		/* The film of a wet surface out of the sea, and the sheet a wave leaves: (how far under the surface the film
 		 * ends, the depth of the sheet, its roughness, how many heights of the waves bound their surface). */
-		const auto wetFilm = wet ? words.push({WetFilmFade, m_sheetDepth, m_sheetRoughness, SheetCrestFactor}) : std::string{};
+		wetFilm = wet ? words.push({WetFilmFade, stack.sheetDepth, stack.sheetRoughness, SheetCrestFactor}) : std::string{};
 
 		if ( waves )
 		{
@@ -2009,11 +2422,15 @@ namespace EmEn::Graphics::Material
 				"\t\t" + local + " = " + SurfaceProgram::SeaWaveHeightFunction + "(emSeaWeights);" "\n"
 				"\t" "}" "\n\n";
 		}
+	}
 
+	void
+	LayeredResource::Composer::writeFields (const Stack & stack) noexcept
+	{
 		/* The noises take one word each, in their order: the relief of the layers names the same ones. */
-		const auto firstFieldWord = words.count();
+		firstFieldWord = words.count();
 
-		code += m_rules.fieldsGLSL(words);
+		code += stack.rules.fieldsGLSL(words);
 
 		if ( wet )
 		{
@@ -2039,10 +2456,7 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		const auto variation = m_variationField != LayerRules::NoField ? words.push({m_variationAmplitude, 0.0F, 0.0F, 0.0F}) : std::string{};
-
-		/* The word which holds the offset of the planes of the triplanar layers. */
-		std::string planeOffset;
+		variation = stack.variationField != LayerRules::NoField ? words.push({stack.variationAmplitude, 0.0F, 0.0F, 0.0F}) : std::string{};
 
 		if ( triplanar )
 		{
@@ -2071,16 +2485,18 @@ namespace EmEn::Graphics::Material
 		}
 
 		code += '\n';
+	}
 
+	void
+	LayeredResource::Composer::layLayers (const Stack & stack) noexcept
+	{
 		/* The layers a mask paints, laid once the rules have laid theirs. */
 		std::vector< LayerText > paintedTexts;
-		/* Every layer in the order it is laid, the ground first: what the relief of the stack is written from. */
-		std::vector< LayerText > laidTexts;
-		laidTexts.reserve(2 * m_layers.size());
+		laidTexts.reserve(2 * stack.layers.size());
 
-		for ( size_t index = 0; index < m_layers.size(); ++index )
+		for ( size_t index = 0; index < stack.layers.size(); ++index )
 		{
-			const auto & layer = m_layers[index];
+			const auto & layer = stack.layers[index];
 
 			LayerText text;
 			text.index = index;
@@ -2097,14 +2513,14 @@ namespace EmEn::Graphics::Material
 			{
 				laidTexts.emplace_back(text);
 			}
-			else if ( m_rules.liesByRule(index) )
+			else if ( stack.rules.liesByRule(index) )
 			{
-				text.mask = m_rules.maskGLSL(index, words);
+				text.mask = stack.rules.maskGLSL(index, words);
 
 				laidTexts.emplace_back(text);
 			}
 
-			if ( auto painted = m_rules.paintedGLSL(index); !painted.empty() )
+			if ( auto painted = stack.rules.paintedGLSL(index); !painted.empty() )
 			{
 				text.mask = std::move(painted);
 				text.painted = true;
@@ -2114,13 +2530,17 @@ namespace EmEn::Graphics::Material
 		}
 
 		laidTexts.insert(laidTexts.end(), paintedTexts.cbegin(), paintedTexts.cend());
+	}
 
+	std::string
+	LayeredResource::Composer::tail (const Stack & stack) const noexcept
+	{
 		/* What surface() does once its layers are read. */
 		std::string tail{"\n" "\t" "s.albedo = emAlbedo.rgb"};
 
 		if ( !variation.empty() )
 		{
-			tail += " * (1.0 + " + variation + ".x * (2.0 * " + LayerRules::fieldName(m_variationField) + " - 1.0))";
+			tail += " * (1.0 + " + variation + ".x * (2.0 * " + LayerRules::fieldName(stack.variationField) + " - 1.0))";
 		}
 
 		tail +=
@@ -2159,85 +2579,172 @@ namespace EmEn::Graphics::Material
 
 		tail += "}" "\n";
 
+		return tail;
+	}
+
+	void
+	LayeredResource::Composer::writeRelief (const Stack & stack) noexcept
+	{
 		/* The relief of the stack on a mesh-shading surface: the depth of each layer, mixed by the shares surface() mixes
 		 * their pictures by. The same masks, read from the same words, in the same order; the heights are read at the
 		 * vertex. A layer without a height map digs nothing (its word is 0), and is still laid: its height, the neutral
 		 * one, moves the border like in the picture. */
-		m_reliefGLSL.clear();
-		m_reliefBoundWord.clear();
 
-		if ( hasRelief )
+		if ( !hasRelief )
 		{
-			std::string relief{LayerRules::blendFunctionsGLSL()};
-			relief += ReliefFunctions;
-
-			if ( triplanar )
-			{
-				relief += PlaneWeightsFunctions;
-				relief += ReliefPlaneFunctions;
-			}
-
-			relief += m_rules.noiseFunctionsGLSL();
-			relief +=
-				"/* How deep the relief of the stack digs under the surface at a vertex, in metres. */" "\n"
-				"float emLayeredRelief (in EmReliefInput i)" "\n"
-				"{" "\n";
-			relief += m_rules.measuresGLSL();
-			relief += "\t" "const float emDepth = emLayered[0].x;" "\n";
-			relief += m_rules.vertexFieldsGLSL(words, firstFieldWord);
-
-			if ( triplanar )
-			{
-				relief +=
-					"\t" "const vec3 emSide = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(i.worldNormal, vec3(0.0)));" "\n"
-					"\t" "const vec3 emPlanes = emPlaneWeights(i.worldNormal, " + planeOffset + ".x);" "\n";
-			}
-
-			relief += '\n';
-
-			for ( auto & text : laidTexts )
-			{
-				const auto & layer = m_layers[text.index];
-
-				text.relief = words.push({layer.reliefScale, layer.reliefMetres, 0.0F, 0.0F});
-
-				relief += &text == laidTexts.data() ? groundReliefGLSL(text) : coverReliefGLSL(text);
-			}
-
-			relief +=
-				"\n"
-				"\t" "return emRelief;" "\n"
-				"}" "\n";
-
-			m_reliefBoundWord = words.push({m_reliefScale, m_reliefMetres, 0.0F, 0.0F});
-			m_reliefGLSL = std::move(relief);
+			return;
 		}
 
+		std::string relief{LayerRules::blendFunctionsGLSL()};
+		relief += ReliefFunctions;
+
+		if ( triplanar )
+		{
+			relief += PlaneWeightsFunctions;
+			relief += ReliefPlaneFunctions;
+		}
+
+		relief += stack.rules.noiseFunctionsGLSL();
+		relief +=
+			"/* How deep the relief of the stack digs under the surface at a vertex, in metres. */" "\n"
+			"float emLayeredRelief (in EmReliefInput i)" "\n"
+			"{" "\n";
+		relief += stack.rules.measuresGLSL();
+		relief += "\t" "const float emDepth = emLayered[0].x;" "\n";
+		relief += stack.rules.vertexFieldsGLSL(words, firstFieldWord);
+
+		if ( triplanar )
+		{
+			relief +=
+				"\t" "const vec3 emSide = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(i.worldNormal, vec3(0.0)));" "\n"
+				"\t" "const vec3 emPlanes = emPlaneWeights(i.worldNormal, " + planeOffset + ".x);" "\n";
+		}
+
+		relief += '\n';
+
+		for ( auto & text : laidTexts )
+		{
+			const auto & layer = stack.layers[text.index];
+
+			text.relief = words.push({layer.reliefScale, layer.reliefMetres, 0.0F, 0.0F});
+
+			relief += &text == laidTexts.data() ? groundReliefGLSL(text) : coverReliefGLSL(text);
+		}
+
+		relief +=
+			"\n"
+			"\t" "return emRelief;" "\n"
+			"}" "\n";
+
+		composition.reliefBoundWord = words.push({composition.reliefScale, composition.reliefMetres, 0.0F, 0.0F});
+		composition.relief = std::move(relief);
+	}
+
+	void
+	LayeredResource::Composer::writeMarch (const Stack & stack) noexcept
+	{
 		/* The parallax of the stack: the same relief, where the geometry does not draw it (the pixels a mesh-shading
 		 * surface hands over, a surface without displaced geometry, a device without mesh shader). The count of layers of
 		 * its march is a value of the block: the file's, or the engine-wide setting the creation writes. */
-		m_marchWord = 0;
 
-		if ( hasRelief )
+		if ( !hasRelief )
 		{
-			m_marchWord = words.count();
-
-			const auto stepsWord = words.push({static_cast< float >(std::max(m_parallaxIterations, 0)), 0.0F, 0.0F, 0.0F});
-
-			code.insert(functionsEnd, marchFunctionGLSL(laidTexts, triplanar));
-			code += marchGLSL(laidTexts, stepsWord, triplanar);
+			return;
 		}
 
+		composition.marchWord = words.count();
+
+		const auto stepsWord = words.push({static_cast< float >(std::max(stack.parallaxIterations, 0)), 0.0F, 0.0F, 0.0F});
+
+		code.insert(functionsEnd, marchFunctionGLSL(laidTexts, triplanar));
+		code += marchGLSL(laidTexts, stepsWord, triplanar);
+	}
+
+	LayeredResource::Composition
+	LayeredResource::Composer::finish (const Stack & stack) noexcept
+	{
 		/* The ground, then what covers it: the layers laid by their rule, then the painted ones. */
 		for ( size_t rank = 0; rank < laidTexts.size(); ++rank )
 		{
 			code += rank == 0 ? groundGLSL(laidTexts[rank]) : coverGLSL(laidTexts[rank]);
 		}
 
-		code += tail;
+		code += this->tail(stack);
 
-		m_surfaceGLSL = std::move(code);
-		m_wordCount = static_cast< uint32_t >(words.values().size() / 4);
+		composition.surface = std::move(code);
+		composition.requirements = BaseRequirements;
+
+		if ( twoScales )
+		{
+			composition.requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::ViewSize);
+		}
+
+		if ( stack.rules.isPainted() )
+		{
+			composition.requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SurfaceMasks);
+		}
+
+		if ( triplanar )
+		{
+			composition.requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::TangentFrame);
+		}
+
+		if ( planesBeforeRelief )
+		{
+			composition.requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::ReliefOffset);
+		}
+
+		/* The march of the parallax: the view, the frame it is read in, how much of the relief is the pixel's to draw. */
+		if ( hasRelief )
+		{
+			composition.requirements |= ParallaxRequirements;
+		}
+
+		/* The wetness reads the sea whatever its rule: what lies under it is not smoothed. */
+		if ( wet || stack.rules.readsWater() )
+		{
+			composition.requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SeaLevel);
+		}
+
+		if ( waves )
+		{
+			composition.requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SeaWaves);
+		}
+
+		composition.values = std::move(words.values());
+
+		return std::move(composition);
+	}
+
+	LayeredResource::Composition
+	LayeredResource::compose (const Stack & stack) noexcept
+	{
+		Composer composer;
+		composer.begin(stack);
+		composer.writeHead(stack);
+		composer.writeFields(stack);
+		composer.layLayers(stack);
+		composer.writeRelief(stack);
+		composer.writeMarch(stack);
+
+		return composer.finish(stack);
+	}
+
+	void
+	LayeredResource::finalize () noexcept
+	{
+		auto composition = compose(m_stack);
+
+		m_surfaceGLSL = std::move(composition.surface);
+		m_reliefGLSL = std::move(composition.relief);
+		m_reliefBoundWord = std::move(composition.reliefBoundWord);
+		m_marchWord = composition.marchWord;
+		m_wordCount = static_cast< uint32_t >(composition.values.size() / 4);
+		m_requirements = composition.requirements;
+		m_reliefScale = composition.reliefScale;
+		m_reliefMetres = composition.reliefMetres;
+		m_painted = m_stack.rules.isPainted();
+		m_layersReadWater = m_stack.rules.layersReadWater();
 		m_codegenIdentity = std::hash< std::string >{}(m_surfaceGLSL);
 
 		if ( !m_reliefGLSL.empty() )
@@ -2245,49 +2752,12 @@ namespace EmEn::Graphics::Material
 			/* The mesh stage is part of the program too (boost-style hash_combine). */
 			m_codegenIdentity ^= std::hash< std::string >{}(m_reliefGLSL) + 0x9E3779B9U + (m_codegenIdentity << 6U) + (m_codegenIdentity >> 2U);
 		}
-		m_requirements = BaseRequirements;
-
-		if ( twoScales )
-		{
-			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::ViewSize);
-		}
-
-		if ( m_rules.isPainted() )
-		{
-			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SurfaceMasks);
-		}
-
-		if ( triplanar )
-		{
-			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::TangentFrame);
-		}
-
-		if ( planesBeforeRelief )
-		{
-			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::ReliefOffset);
-		}
-
-		/* The march of the parallax: the view, the frame it is read in, how much of the relief is the pixel's to draw. */
-		if ( hasRelief )
-		{
-			m_requirements |= ParallaxRequirements;
-		}
-
-		/* The wetness reads the sea whatever its rule: what lies under it is not smoothed. */
-		if ( wet || m_rules.readsWater() )
-		{
-			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SeaLevel);
-		}
-
-		if ( waves )
-		{
-			m_requirements |= static_cast< uint16_t >(SurfaceProgram::Requirement::SeaWaves);
-		}
 
 		{
 			const MutexLock lock{this->propertiesAccess()};
 
-			m_values = std::move(words.values());
+			m_values = std::move(composition.values);
+			m_rules = m_stack.rules;
 		}
 
 		/* NOTE: The coordinates are only looked at with TextureEnabled (AbstractSurface::usingPrimaryTextureCoordinates());
@@ -2297,11 +2767,222 @@ namespace EmEn::Graphics::Material
 		this->enableFlag(UseTangentSpace);
 	}
 
+	void
+	LayeredResource::Stack::takeNumbers (const Stack & other) noexcept
+	{
+		const auto count = std::min(layers.size(), other.layers.size());
+
+		for ( size_t index = 0; index < count; ++index )
+		{
+			auto & layer = layers[index];
+			const auto & source = other.layers[index];
+
+			layer.scale = source.scale;
+			layer.farRatio = source.farRatio;
+			layer.porosity = source.porosity;
+			layer.reliefScale = source.reliefScale;
+			layer.reliefMetres = source.reliefMetres;
+		}
+
+		rules = other.rules;
+		farTileSize = other.farTileSize;
+		variationAmplitude = other.variationAmplitude;
+		sheetDepth = other.sheetDepth;
+		sheetRoughness = other.sheetRoughness;
+		parallaxIterations = other.parallaxIterations;
+		variationField = other.variationField;
+	}
+
+	const char *
+	LayeredResource::readLayerMaterial (const std::string & materialName, SurfaceDefinition & definition) const noexcept
+	{
+		/* The materials share one store: this class's container finds the file of a standard one. */
+		const auto * container = this->serviceProvider().container< LayeredResource >();
+		const auto filepath = container != nullptr ? container->localFilepath(materialName) : std::nullopt;
+
+		if ( !filepath.has_value() )
+		{
+			return "its 'Material' is not a material of the store";
+		}
+
+		const auto root = FastJSON::getRootFromFile(*filepath);
+
+		if ( !root.has_value() || !root->isObject() )
+		{
+			return "the file of its material cannot be read";
+		}
+
+		/* NOTE: The keys of the two other kinds of the store: a material written in GLSL, another layered one. */
+		if ( root->isMember("Source") || root->isMember("Parent") || root->isMember(JKLayers) )
+		{
+			return "its 'Material' is not a standard material (a layer has no surface function and no layers of its own)";
+		}
+
+		if ( !definition.read(*root, materialName) )
+		{
+			return "the definition of its material is refused";
+		}
+
+		return nullptr;
+	}
+
+	LayerRules
+	LayeredResource::rules () const noexcept
+	{
+		const MutexLock lock{this->propertiesAccess()};
+
+		return m_rules;
+	}
+
+	std::vector< LayeredResource::TunedNumber >
+	LayeredResource::numbers () const noexcept
+	{
+		std::vector< TunedNumber > numbers;
+
+		const MutexLock tuning{m_tuningAccess};
+
+		if ( m_definition.isObject() )
+		{
+			collectNumbers(m_definition, m_loadedDefinition, numbers);
+		}
+
+		return numbers;
+	}
+
+	Json::Value
+	LayeredResource::definition () const noexcept
+	{
+		const MutexLock tuning{m_tuningAccess};
+
+		return m_definition;
+	}
+
+	std::string
+	LayeredResource::setNumber (std::string_view path, float value) noexcept
+	{
+		bool changed = false;
+		auto why = this->tune(path, value, changed);
+
+		if ( changed )
+		{
+			/* Once the values are written and the locks released (Abstract::markVideoMemoryDirty()). */
+			this->markVideoMemoryDirty();
+		}
+
+		return why;
+	}
+
+	std::string
+	LayeredResource::tune (std::string_view path, float value, bool & changed) noexcept
+	{
+		constexpr auto ProgramChanges{"with this value the program of the material changes, not its numbers alone (a relief, a far scale, a variation or a sheet of water which appears or disappears, a noise several terms share which one of them leaves): write it in the file and load the material again"};
+
+		changed = false;
+
+		if ( !std::isfinite(value) )
+		{
+			return "the value is a finite number";
+		}
+
+		if ( !isTunablePath(path) )
+		{
+			return "this number is read once, when the material is created: write it in the file and load the material again";
+		}
+
+		const MutexLock tuning{m_tuningAccess};
+
+		if ( !this->isCreated() )
+		{
+			return "the material is not created yet";
+		}
+
+		if ( !m_definition.isObject() )
+		{
+			return "the material has no definition";
+		}
+
+		auto edited = m_definition;
+		std::string why;
+		auto * const number = numberAt(edited, path, why);
+
+		if ( number == nullptr )
+		{
+			return why;
+		}
+
+		/* A whole value is written as an integer where the definition holds one (a count of octaves, a seed), and where
+		 * it holds nothing yet: what reads a real number reads an integer too. */
+		constexpr auto LargestWholeFloat{16777216.0F};
+		const bool whole = ( number->isNull() || number->isIntegral() ) && value == std::trunc(value) && std::fabs(value) <= LargestWholeFloat;
+		const auto written = whole ? Json::Value{static_cast< Json::Int >(value)} : Json::Value{shortestDecimal(value)};
+
+		if ( number->isNumeric() && written.asDouble() == number->asDouble() )
+		{
+			return {};
+		}
+
+		*number = written;
+
+		/* Read by what reads the file: the same limits, the same sentences. */
+		Stack candidate;
+
+		if ( !this->read(edited, candidate, &m_stack.layers, why) )
+		{
+			return !why.empty() ? why : std::string{"the definition is refused"};
+		}
+
+		const auto current = compose(m_stack);
+		auto composition = compose(candidate);
+
+		if ( composition.surface != current.surface || composition.relief != current.relief || composition.values.size() != current.values.size() ||
+			composition.marchWord != current.marchWord || composition.reliefBoundWord != current.reliefBoundWord || composition.requirements != current.requirements )
+		{
+			return ProgramChanges;
+		}
+
+		if ( composition.reliefScale > m_reliefScale || composition.reliefMetres > m_reliefMetres )
+		{
+			return "the relief of a layer goes no deeper than the deepest relief the file gave the stack, which bounds the surfaces drawn with the material: write it in the file and load the material again";
+		}
+
+		auto table = rayTableOf(candidate, m_layerMeans);
+		const auto currentTable = rayTableOf(m_stack, m_layerMeans);
+
+		if ( table.size() != currentTable.size() )
+		{
+			return ProgramChanges;
+		}
+
+		if ( composition.values == current.values && table == currentTable )
+		{
+			return "this number changes nothing of a material in use: nothing reads it";
+		}
+
+		{
+			const MutexLock lock{this->propertiesAccess()};
+
+			/* The count of layers of the march the creation took from the engine-wide setting stays (prepareCreation()). */
+			if ( const auto offset = composition.marchWord * 4; composition.marchWord != 0 && candidate.parallaxIterations < 0 && offset < m_values.size() && offset < composition.values.size() )
+			{
+				composition.values[offset] = m_values[offset];
+			}
+
+			m_values = std::move(composition.values);
+			m_rayTable = std::move(table);
+			m_rules = candidate.rules;
+		}
+
+		m_stack.takeNumbers(candidate);
+		m_definition = std::move(edited);
+		changed = true;
+
+		return {};
+	}
 	size_t
 	LayeredResource::memoryOccupied () const noexcept
 	{
 		/* NOTE: The slices are counted by the array textures, which own them. */
-		return sizeof(*this) + (m_layers.capacity() * sizeof(Layer)) + (static_cast< size_t >(m_wordCount) * 4 * sizeof(float)) + m_surfaceGLSL.capacity();
+		return sizeof(*this) + (m_stack.layers.capacity() * sizeof(Layer)) + (static_cast< size_t >(m_wordCount) * 4 * sizeof(float)) + m_surfaceGLSL.capacity();
 	}
 
 	bool
@@ -2317,14 +2998,14 @@ namespace EmEn::Graphics::Material
 	bool
 	LayeredResource::composeLayer (size_t index, const Layer & layer, SliceSet & slices) const noexcept
 	{
-		if ( !slices.addLayer(m_sliceSize) )
+		if ( !slices.addLayer(m_stack.sliceSize) )
 		{
 			TraceError{ClassId} << "Unable to allocate the slices of layer " << index << " of the layered material '" << this->name() << "' !";
 
 			return false;
 		}
 
-		SliceSources sources{m_sliceSize};
+		SliceSources sources{m_stack.sliceSize};
 
 		if ( !slices.composeAlbedo(layer, sources) || !slices.composeNormal(layer, sources) || !slices.composeData(layer, sources) )
 		{
@@ -2356,7 +3037,7 @@ namespace EmEn::Graphics::Material
 			return SliceSet::stateUsage(texture, usage) && texture.load(std::move(list));
 		});
 
-		if ( array == nullptr || array->sliceCount() != m_layers.size() )
+		if ( array == nullptr || array->sliceCount() != m_stack.layers.size() )
 		{
 			TraceError{ClassId} << "Unable to make the array texture '" << arrayName << "' of the layered material '" << this->name() << "' !";
 
@@ -2377,17 +3058,17 @@ namespace EmEn::Graphics::Material
 	LayeredResource::prepareCreation (Renderer & renderer, const std::stop_token & stopToken) noexcept
 	{
 		SliceSet slices;
-		slices.albedo.reserve(m_layers.size());
-		slices.normal.reserve(m_layers.size());
-		slices.data.reserve(m_layers.size());
+		slices.albedo.reserve(m_stack.layers.size());
+		slices.normal.reserve(m_stack.layers.size());
+		slices.data.reserve(m_stack.layers.size());
 
 		/* The means of every layer, taken while its slices are in memory: what a ray which reads no texture takes. */
 		std::vector< LayerMeans > means;
-		means.reserve(m_layers.size());
+		means.reserve(m_stack.layers.size());
 
-		for ( size_t index = 0; index < m_layers.size(); ++index )
+		for ( size_t index = 0; index < m_stack.layers.size(); ++index )
 		{
-			if ( stopToken.stop_requested() || !this->composeLayer(index, m_layers[index], slices) )
+			if ( stopToken.stop_requested() || !this->composeLayer(index, m_stack.layers[index], slices) )
 			{
 				return false;
 			}
@@ -2404,11 +3085,19 @@ namespace EmEn::Graphics::Material
 			return false;
 		}
 
-		this->writeRayTable(means);
+		{
+			auto table = rayTableOf(m_stack, means);
+			/* In this order, as setNumber() takes them. */
+			const MutexLock tuning{m_tuningAccess};
+			const MutexLock lock{this->propertiesAccess()};
+
+			m_rayTable = std::move(table);
+			m_layerMeans = std::move(means);
+		}
 
 		/* A stack which does not give the count of layers of its parallax takes the engine-wide one, as a standard
 		 * material does: resolved once here, a value of the block, so it never enters the key of a program. */
-		if ( m_marchWord != 0 && m_parallaxIterations < 0 )
+		if ( m_marchWord != 0 && m_stack.parallaxIterations < 0 )
 		{
 			const auto iterations = renderer.primaryServices().settings().getOrSetDefault< int >(GraphicsTexturePOMIterationsKey, DefaultGraphicsTexturePOMIterations);
 			const MutexLock lock{this->propertiesAccess()};
@@ -2419,7 +3108,7 @@ namespace EmEn::Graphics::Material
 			}
 		}
 
-		TraceInfo{ClassId} << "The layered material '" << this->name() << "' holds " << m_layers.size() << " layer(s) in three array textures of " << m_sliceSize << " texels a side.";
+		TraceInfo{ClassId} << "The layered material '" << this->name() << "' holds " << m_stack.layers.size() << " layer(s) in three array textures of " << m_stack.sliceSize << " texels a side.";
 
 		return true;
 	}
@@ -2497,50 +3186,48 @@ namespace EmEn::Graphics::Material
 		return means;
 	}
 
-	void
-	LayeredResource::writeRayTable (const std::vector< LayerMeans > & means) noexcept
+	std::vector< float >
+	LayeredResource::rayTableOf (const Stack & stack, const std::vector< LayerMeans > & means) noexcept
 	{
 		std::vector< float > words;
-		words.reserve(LayeredRayTable::wordCount(m_layers.size()) * 4);
+		words.reserve(LayeredRayTable::wordCount(stack.layers.size()) * 4);
 
-		const auto * wetness = m_rules.wetness();
+		const auto * wetness = stack.rules.wetness();
 
 		/* SlotsWord: the scene writes it. */
 		words.insert(words.end(), {-1.0F, -1.0F, -1.0F, -1.0F});
 		/* StackWord. */
-		words.insert(words.end(), {m_rules.blendDepth(), static_cast< float >(m_layers.size()), static_cast< float >(m_rules.fieldCount()), wetness != nullptr ? static_cast< float >(wetness->size()) : -1.0F});
+		words.insert(words.end(), {stack.rules.blendDepth(), static_cast< float >(stack.layers.size()), static_cast< float >(stack.rules.fieldCount()), wetness != nullptr ? static_cast< float >(wetness->size()) : -1.0F});
 		/* ScalesWord: the two shares are those of word 0 of the block. */
-		words.insert(words.end(), {m_farTileSize, m_farTileSize * 2.0F, m_variationField != LayerRules::NoField ? static_cast< float >(m_variationField) : -1.0F, m_variationAmplitude});
+		words.insert(words.end(), {stack.farTileSize, stack.farTileSize * 2.0F, stack.variationField != LayerRules::NoField ? static_cast< float >(stack.variationField) : -1.0F, stack.variationAmplitude});
 		/* WetModelWord, WetFilmWord: the words surface() names emWetModel and the film's. */
 		words.insert(words.end(), {WetDarkestFactor, WetRoughnessShare, PorosityRoughnessStart, PorosityRoughnessEnd});
-		words.insert(words.end(), {WetFilmFade, wetness != nullptr ? m_sheetDepth : 0.0F, m_sheetRoughness, SheetCrestFactor});
+		words.insert(words.end(), {WetFilmFade, wetness != nullptr ? stack.sheetDepth : 0.0F, stack.sheetRoughness, SheetCrestFactor});
 		/* PlanesWord. */
 		words.insert(words.end(), {TriplanarPlaneOffset, SheetUnderFade, 0.0F, 0.0F});
 
-		m_rules.appendRayFields(words);
+		stack.rules.appendRayFields(words);
 
 		LayerRules::appendRayRule(words, wetness != nullptr ? *wetness : LayerRules::Rule{});
 
-		for ( size_t index = 0; index < m_layers.size(); ++index )
+		for ( size_t index = 0; index < stack.layers.size(); ++index )
 		{
-			const auto & layer = m_layers[index];
+			const auto & layer = stack.layers[index];
 			const auto & layerMeans = index < means.size() ? means[index] : LayerMeans{};
-			const auto painted = m_rules.paintedBy(index);
+			const auto painted = stack.rules.paintedBy(index);
 			const auto flags =
 				( layer.triplanar ? LayeredRayTable::Triplanar : 0U ) |
-				( m_rules.liesByRule(index) ? 0U : LayeredRayTable::PaintedAlone );
+				( stack.rules.liesByRule(index) ? 0U : LayeredRayTable::PaintedAlone );
 
 			words.insert(words.end(), {layer.scale.x(), layer.scale.y(), layer.normalScale, layer.farRatio});
-			words.insert(words.end(), {static_cast< float >(flags), painted != LayerRules::NoMask ? static_cast< float >(painted) : -1.0F, static_cast< float >(m_rules.rule(index).size()), layer.porosity});
+			words.insert(words.end(), {static_cast< float >(flags), painted != LayerRules::NoMask ? static_cast< float >(painted) : -1.0F, static_cast< float >(stack.rules.rule(index).size()), layer.porosity});
 			words.insert(words.end(), {layerMeans.albedo[0], layerMeans.albedo[1], layerMeans.albedo[2], 0.0F});
 			words.insert(words.end(), {layerMeans.data[0], layerMeans.data[1], layerMeans.data[2], layerMeans.data[3]});
 
-			LayerRules::appendRayRule(words, m_rules.rule(index));
+			LayerRules::appendRayRule(words, stack.rules.rule(index));
 		}
 
-		const MutexLock lock{this->propertiesAccess()};
-
-		m_rayTable = std::move(words);
+		return words;
 	}
 
 	void
@@ -2708,7 +3395,7 @@ namespace EmEn::Graphics::Material
 		}
 
 		/* Where a layer lies is told by the world: a caller which does not give it cannot lay the relief. */
-		if ( variables.worldPosition.empty() || variables.worldNormal.empty() || variables.spacing.empty() || ( m_rules.isPainted() && variables.masks.empty() ) )
+		if ( variables.worldPosition.empty() || variables.worldNormal.empty() || variables.spacing.empty() || ( m_painted && variables.masks.empty() ) )
 		{
 			TraceError{ClassId} << "The relief of the layered material '" << this->name() << "' is not given the place of the vertex in the world: the surface is drawn without it !";
 
@@ -2718,7 +3405,7 @@ namespace EmEn::Graphics::Material
 		const auto materialSet = generator.shaderProgram()->setIndex(SetType::PerModelLayer);
 		std::string sea{"vec2(0.0)"};
 
-		if ( m_rules.layersReadWater() )
+		if ( m_layersReadWater )
 		{
 			if ( !generator.declareViewUniformBlock(stage) )
 			{
@@ -2743,7 +3430,7 @@ namespace EmEn::Graphics::Material
 			"const float " + share + " = " + variables.geometryShare + ";" "\n\t"
 			"const float " + variables.depth + " = " + share + " > 0.0 ? emLayeredRelief(EmReliefInput(" +
 				variables.uv + ", " + variables.worldPosition + ", " + variables.worldNormal + ", " +
-				( m_rules.isPainted() ? variables.masks : std::string{"vec4(0.0)"} ) + ", " + sea + ", " +
+				( m_painted ? variables.masks : std::string{"vec4(0.0)"} ) + ", " + sea + ", " +
 				variables.uvStep + ", " + variables.spacing + ", " + variables.metresPerUV + ")) * " + share + " : 0.0;";
 
 		return true;

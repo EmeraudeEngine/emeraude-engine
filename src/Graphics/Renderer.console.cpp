@@ -323,6 +323,110 @@ namespace EmEn::Graphics
 		}
 
 		/**
+		 * @brief Returns a loaded layered material.
+		 * @note Never loads one: a command changes what a scene draws.
+		 * @param manager The resource manager.
+		 * @param name The name of the material.
+		 * @return std::shared_ptr< Material::LayeredResource > nullptr when no loaded material has this name.
+		 */
+		[[nodiscard]]
+		std::shared_ptr< Material::LayeredResource >
+		findLayeredMaterial (const Resources::Manager & manager, std::string_view name) noexcept
+		{
+			const auto * container = manager.container< Material::LayeredResource >();
+
+			if ( container == nullptr )
+			{
+				return nullptr;
+			}
+
+			for ( const auto & material : container->resourcesSnapshot() )
+			{
+				if ( material != nullptr && material->isLoaded() && material->name() == name )
+				{
+					return material;
+				}
+			}
+
+			return nullptr;
+		}
+
+		/**
+		 * @brief Returns what a command answers when no loaded layered material has the name it was given: the names of
+		 * those which are loaded.
+		 * @param manager The resource manager.
+		 * @param name The name asked for.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		noLayeredMaterial (const Resources::Manager & manager, const std::string & name) noexcept
+		{
+			std::string loaded;
+
+			if ( const auto * container = manager.container< Material::LayeredResource >(); container != nullptr )
+			{
+				for ( const auto & material : container->resourcesSnapshot() )
+				{
+					if ( material != nullptr && material->isLoaded() )
+					{
+						loaded += loaded.empty() ? "'" : ", '";
+						loaded += material->name();
+						loaded += '\'';
+					}
+				}
+			}
+
+			if ( loaded.empty() )
+			{
+				return "No loaded layered material is named '" + name + "': none is loaded.";
+			}
+
+			return "No loaded layered material is named '" + name + "'. Loaded: " + loaded + ".";
+		}
+
+		/**
+		 * @brief Returns one number of the definition of a layered material as JSON: its path, its value now, and the
+		 * value its file gave ("file": null for a number the file did not hold).
+		 * @param number The number.
+		 * @return Json::Value
+		 */
+		[[nodiscard]]
+		Json::Value
+		layeredMaterialNumber (const Material::LayeredResource::TunedNumber & number) noexcept
+		{
+			Json::Value entry{Json::objectValue};
+			entry["path"] = number.path;
+			entry["value"] = number.value;
+			entry["file"] = number.loaded;
+
+			return entry;
+		}
+
+		/**
+		 * @brief Writes a JSON value of the definition of a layered material: nine significant digits, with which a
+		 * float comes back to the bit, and a number which needs fewer is written with fewer (0.3, not 0.300000012).
+		 * @param value The value.
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		layeredMaterialText (const Json::Value & value) noexcept
+		{
+			Json::StreamWriterBuilder builder{};
+			builder["commentStyle"] = "None";
+			builder["indentation"] = "";
+			builder["enableYAMLCompatibility"] = false;
+			builder["dropNullPlaceholders"] = false;
+			builder["useSpecialFloats"] = false;
+			builder["precision"] = 9;
+			builder["precisionType"] = "significant";
+			builder["emitUTF8"] = true;
+
+			return Json::writeString(builder, value);
+		}
+
+		/**
 		 * @brief Converts bytes to mebibytes for a report.
 		 * @param bytes The byte count.
 		 * @return double
@@ -1508,6 +1612,87 @@ namespace EmEn::Graphics
 				return Console::CommandResult::error("No loaded layered material is named '" + materialName + "'.");
 			}, Console::CommandHint::ReadOnly);
 
+		this->bindCommand("listLayeredMaterialNumbers", R"(Lists the numbers of the definition of a loaded layered material as JSON: for each one its path (the keys and the ranks of the definition down to it, joined by '/': "BlendDepth", "Layers/1/Repeat", "Layers/2/Rule/0/Max"), its value now and the value its file gave. setLayeredMaterialNumber() changes one. Not listed: 'SliceSize' and the 'Mask' of a layer, read once when the material is created. The limits of a number are those of the reader of the file: a refused change answers them.)",
+			{
+				{"material", "The name of the layered material, as its store names it (Core.ResourcesManagerService.loadResource() loads one)."}
+			},
+			[this] (const std::string & materialName) {
+				const auto material = findLayeredMaterial(m_resourcesManager, materialName);
+
+				if ( material == nullptr )
+				{
+					return Console::CommandResult::error(noLayeredMaterial(m_resourcesManager, materialName));
+				}
+
+				Json::Value numbers{Json::arrayValue};
+
+				for ( const auto & number : material->numbers() )
+				{
+					numbers.append(layeredMaterialNumber(number));
+				}
+
+				Json::Value answer{Json::objectValue};
+				answer["material"] = materialName;
+				answer["numbers"] = std::move(numbers);
+
+				return Console::CommandResult::json(layeredMaterialText(answer));
+			}, Console::CommandHint::ReadOnly);
+
+		this->bindCommand("setLayeredMaterialNumber", "Changes one number of the definition of a loaded layered material, for everything drawn with it and for this run: its file is not touched, nothing is compiled. The definition with that number is read again by what reads the file (the same limits), then the fragment programs, the rays and the rules computed in C++ (getLayeredMaterialLayersAt(), Core.SceneManagerService.getGroundLevel()) take it together, from the next frames. Refused with its reason, nothing changed: a path which names no number, a value the reader refuses, a value which changes the generated program and not its numbers alone (a relief, a far scale, a variation or a sheet of water which appears or disappears; a noise several terms share, changed through one of them), a relief deeper than the deepest one the file gave, a number nothing reads. Answers the number: its path, its value now, the value of the file. getLayeredMaterialDefinition() gives the definition to copy into the file.",
+			{
+				{"material", "The name of the layered material (a wrong name answers the loaded ones)."},
+				{"path", "Where the number is in the definition, as listLayeredMaterialNumbers() gives it: \"Layers/1/Repeat\"."},
+				{"value", "The number. Where the definition holds an integer (a count of octaves, a seed), a whole value stays an integer."}
+			},
+			[this] (const std::string & materialName, const std::string & path, float value) {
+				const auto material = findLayeredMaterial(m_resourcesManager, materialName);
+
+				if ( material == nullptr )
+				{
+					return Console::CommandResult::error(noLayeredMaterial(m_resourcesManager, materialName));
+				}
+
+				if ( const auto why = material->setNumber(path, value); !why.empty() )
+				{
+					return Console::CommandResult::error("The layered material '" + materialName + "' keeps its '" + path + "': " + why + ".");
+				}
+
+				for ( const auto & number : material->numbers() )
+				{
+					if ( number.path == path )
+					{
+						auto answer = layeredMaterialNumber(number);
+						answer["material"] = materialName;
+
+						return Console::CommandResult::json(layeredMaterialText(answer));
+					}
+				}
+
+				/* NOTE: Changed, and not listed: beyond the most numbers a list holds. */
+				return Console::CommandResult::success("The '" + path + "' of the layered material '" + materialName + "' is changed.");
+			}, Console::CommandHint::Idempotent);
+
+		this->bindCommand("getLayeredMaterialDefinition", "Returns the definition of a loaded layered material as it is now, as JSON: what its file would hold with the numbers setLayeredMaterialNumber() changed. To keep a tuning, copy it into the file of the material in its store: the engine never writes there. A real number is written with nine significant digits at most, which give its float back.",
+			{
+				{"material", "The name of the layered material (a wrong name answers the loaded ones)."}
+			},
+			[this] (const std::string & materialName) {
+				const auto material = findLayeredMaterial(m_resourcesManager, materialName);
+
+				if ( material == nullptr )
+				{
+					return Console::CommandResult::error(noLayeredMaterial(m_resourcesManager, materialName));
+				}
+
+				const auto definition = material->definition();
+
+				if ( !definition.isObject() )
+				{
+					return Console::CommandResult::error("The layered material '" + materialName + "' has no definition: it was not read from a file.");
+				}
+
+				return Console::CommandResult::json(layeredMaterialText(definition));
+			}, Console::CommandHint::ReadOnly);
 		this->bindCommand("setShaderMaterialParameter", "Changes a parameter of a loaded material written in GLSL, for everything drawn with that material and for this run: its file is not touched, nothing is compiled. The value is brought within the limits of the parameter; the answer gives the values kept.",
 			{
 				{"material", "The name of the material (listShaderMaterials() gives them)."},

@@ -257,8 +257,8 @@ program only when a layer asks for them (`TriplanarFunctions`, `LayeredResource.
   surface faces by less than the offset weighs EXACTLY 0 and is not read (owner: "projections nulles sautées"): a
   level ground and a straight wall read one plane, a slope two, a corner three. The offset is 0.45
   (`TriplanarPlaneOffset`, under `1 / √3` so that one plane always weighs: a `static_assert` holds it): the two
-  planes of a slope mix between 27° and 63° from an axis. It is in the block for a live tuning, the command is not
-  written.
+  planes of a slope mix between 27° and 63° from an axis. It is a constant of the engine in the block, not a
+  number of the file: the live tuning (§ The live tuning) does not reach it.
 - **A plane is a frame in the world**, T where u grows, B where v DECREASES (a normal map has +Y up in the image and
   v goes down it), N the side faced, with `cross(N, T) = B` as on a mesh (`docs/coordinate-system.md` § Tangent
   space and normal maps). With `side` = −1 or 1 per axis (the sign of the normal):
@@ -726,10 +726,12 @@ It answers WITHOUT any layer (empty `masks` and `shares`) for a stack without a 
 or a normal which is zero or not finite: check `shares.empty()` before reading `dominant`. A material which failed
 to load holds no layer.
 
-- **Thread**: the rules are written by the load of the material and constant afterwards; every const method may
-  then be called from any thread. They are complete when `LayeredResource::load()` has returned, before the images
-  are: a consumer which needs them at once loads the material synchronously (`getResource(name, false)`), another
-  one waits for `isLoaded()`.
+- **Thread**: `LayeredResource::rules()` answers a COPY of the rules (about 4.5 KB, no allocation), taken under the
+  lock of the material's values (since 2026-12-31: a live tuning replaces them, § The live tuning); every const
+  method of a copy may be called from any thread, and a copy keeps the numbers it took. Take it once for a batch
+  of points, never once a point. The rules are complete when `LayeredResource::load()` has returned, before the
+  images are: a consumer which needs them at once loads the material synchronously (`getResource(name, false)`),
+  another one waits for `isLoaded()`.
 - **Cost**: no allocation (`StaticVector`); per point, each noise of the stack (four hashes an octave, eight for a volume) and each
   term. The testbed's terrain asks it for 1.5 million points while planting.
 - **Console**: `Core.RendererService.getLayeredMaterialLayersAt(material, x, y, z, normalX, normalY, normalZ[, waterLevel[, waveHeight]])`
@@ -744,6 +746,74 @@ to load holds no layer.
   (`GetAlphamaps`); a layer placed by a shader is unknown to the CPU. Here the rule is data, evaluated directly:
   **equal for what is asked (which layer lies here), better in that no readback and no baked map is needed; below
   both for painted weights, which do not exist yet**.
+
+## The live tuning (owner, 2026-12-31: "Une liste + un réglage", "Export JSON à recopier")
+
+A number of the definition of a material IN USE is changed from the console, the picture follows at the next
+frames, nothing is compiled and the file is not touched. Three commands of `Core.RendererService`
+(`docs/ai-runtime-control.md`), over three functions of `LayeredResource`:
+
+| Command | Function | |
+|---|---|---|
+| `listLayeredMaterialNumbers(material)` | `numbers()` | every number of the definition: its `path`, its `value` now, the value of the `file` (null for a number added since) |
+| `setLayeredMaterialNumber(material, path, value)` | `setNumber(path, value)` | changes one; answers that number, or why it is refused |
+| `getLayeredMaterialDefinition(material)` | `definition()` | the definition as it is now, JSON, nine significant digits: what to copy into the file of the store |
+
+- **A path** is the keys and the ranks of the definition down to the number, joined by `/`: `BlendDepth`,
+  `Layers/1/Repeat`, `Layers/2/Rule/0/Max`, `Layers/2/Rule/0/Noise/Amplitude`, `Wetness/Sheet/Depth`. The LAST key
+  may be one the file does not write, in an object it writes (`BlendDepth`, `Layers/0/Porosity`,
+  `ParallaxIterations`, `Wetness/Sheet/Roughness`): the number is added, and listed from then on. Never an object
+  on the way (`Wetness/…` in a file without a wetness).
+- **How a change is taken** (`LayeredResource::tune()`): the definition with that number is read again BY WHAT READS
+  THE FILE (`read()` with the layers in use: what a layer took from its material is kept, no image is asked for),
+  so the limits and the sentences are the file's; `compose()` — the body of the former `finalize()`, a pure function
+  of what was read, written in stages by a `Composer` — gives the block and the texts; the table of the rays is written again from the means of the
+  slices the creation kept (`rayTableOf()`). Then, under the lock of the values, the block, the table of the rays
+  and the rules the C++ side reads are replaced TOGETHER, and the block is sent again (`markVideoMemoryDirty()`).
+  One change at a time (`m_tuningAccess`, taken before the lock of the values, never after).
+- **Refused, nothing changed, the sentence answered**:
+  - a path which names no number, a rank out of the list, a value which is not finite;
+  - a value the reader refuses (`layer 0: its 'Repeat' is a number above 0, up to 4096`; the limits which bind two
+    numbers too: `Min` above `Max`, `FarRepeat` not under `Repeat`);
+  - a value with which the GENERATED PROGRAM changes and not its numbers alone: a relief, a far scale or a sheet
+    of water which appears or disappears, and a noise SEVERAL TERMS SHARE changed through one of them (the two
+    terms then need two noises: one more field in the block). Unreal Engine 5 compiles a static switch parameter
+    again; here the answer is to write it in the file and to load the material again;
+  - `SliceSize` and the `Mask` of a layer, read once when the material is created (not listed either);
+  - a relief deeper than the deepest one the FILE gave the stack (`reliefDepth()`, constant after the load): it
+    bounds the geometry of what draws the material (a terrain sizes its detail window with it, once);
+  - a number nothing reads (a misspelt key added, the `Rule` of layer 0): the block and the table come out the
+    same, and the definition is not changed.
+- **What is written in the definition**: the shortest decimal which gives the float back (0.3, not
+  0.300000012: `shortestDecimal()`), and an integer where the definition holds one or nothing yet and the value is
+  whole (a count of octaves, a seed). The three commands write with nine significant digits (their own writer,
+  `layeredMaterialText()` in `Renderer.console.cpp`; the base's `FastJSON::stringify()` writes five, for reports):
+  a float comes back to the bit. The keys of the definition are in alphabetical order (jsoncpp), not in the file's.
+- **The refusal sentences of the load changed form with it** (2026-12-31): the reader now answers a sentence
+  instead of tracing it, and the load traces `The layered material '<name>' is refused: layer 2: its 'Repeat' is …`
+  where it traced `Layer 2 of the layered material '<name>' is refused: …` (the same for a term of a rule and for
+  the wetness). The reasons are unchanged; the older sentences quoted in § Proof are those of their day.
+- **Proof** (Linux, RTX 3070 Ti, Release, window-less 1280 × 720, validation layer loaded, exposure pinned at f/8,
+  0.0026 s, ISO 100; run `docs/rundb/2026-12-31-rtx-3070-ti-layered-material-live-tuning.md`), on the testbed's
+  `terrain`, the land part of the frame (417 600 pixels; the sea moves): two pictures of before differ by 0 pixel
+  beyond 8 / 255 (mean 0.134); `Layers/0/Repeat` 1 → 4 changes 311 145 of them and no share; `Layers/1/Rule/0/Max`
+  204 → 230 changes 417 437, and `getGroundLevel()` and `getLayeredMaterialLayersAt()` both answer the sand at
+  share 1 where the mud had it; the numbers brought back, the picture is the one of before (0 pixel, mean 0.145),
+  the shares too, and the definition answered equals the file (plus the `BlendDepth` added, at its default).
+  76 numbers listed; 32 changes tried, each refusal with its sentence; 0 `VUID-`, 0 `[Error]`, exit 0; MCP
+  conformance 2554 checks, 0 failed. The series ran again after `compose()` and `parseLayer()` were cut into
+  stages (the gate's findings): the same 187 shader binaries, named by their source, the same answers line for
+  line, every picture within the floor of the first series (0 pixel beyond 8 / 255).
+- **Not proven**: the rays apart from the raster (the lane was the ray-traced one during the run and the table is
+  written by the function of the creation, but no picture isolates a reflection or the diffuse light before and
+  after a change); a change while another thread asks the rules at full rate (the locks are checked by clang's
+  thread-safety analysis, no ThreadSanitizer run of the application); macOS and Windows until their round.
+- Unreal Engine 5: the scalar and vector parameters of a material instance, changed live, saved in the instance
+  asset by the editor; a static switch compiles again. Unity: the properties of a material or of a `TerrainLayer`
+  in the inspector, saved in the asset. Here: **equal for changing a number live; below both for keeping it** (no
+  editor writes the file: the definition is answered, to be copied) **and for the relief, which cannot go deeper
+  than the file's** (theirs is bounded by a static value too: UE5's displacement magnitude of the material, a
+  bound of the mesh).
 
 ## What the rays see (owner, 2026-12-28: "Détail aux reflets, moyennes au diffus"; 2026-12-30: "Table de tableaux sans liaison", "Tout d'un bloc", "Normales dans les reflets")
 
@@ -760,7 +830,7 @@ Unreal Engine 5's hit lighting and Unity HDRP's ray-traced effects evaluate the 
 default path reads a surface cache instead (the material baked into cards). Ours stands between: the full stack
 for the reflections, its relief included, a per-layer mean for the diffuse rays, nothing baked.
 
-**The table of a material** (`Material::LayeredRayTable`, in words of four floats). `LayeredResource::writeRayTable()`
+**The table of a material** (`Material::LayeredRayTable`, in words of four floats). `LayeredResource::rayTableOf()`
 writes it once at the load: the stack's numbers, its noises, the wetness rule, then per layer a header (repeats,
 flags, mask, porosity, the two means computed by `meansOf()` from the slices kept in memory) and its rule
 (`LayerRules::appendRayFields()` / `appendRayRule()`, eight terms of two words, the missing ones at zero). 30 words
@@ -1545,6 +1615,7 @@ on the rock slope, spread over the picture, with no repeat of that run to subtra
 | Relief of the layers in the pixel | the Parallax Occlusion Mapping material function marches ONE height map given as a texture object; Epic's landscape material pages (read 2026-12-30) describe the height blend of the weights, no march over the blended layers, and forum threads report that a texture object cannot be mixed ("Blending POM"): not verified by running it | HDRP: the Layered Lit shader lists a "Pixel displacement" mode (its documentation, read 2026-12-30); what it does with a triplanar layer was not verified; the Terrain master stack page lists no displacement | one march over the relief of the layers laid as the picture lays them (a layer in part by its averaged height), triplanar layers included, the count a value of the file or of the engine: above what either documents for a terrain. **No self-shadow and no depth written: below both there** (§ Known gaps) |
 | Far cost | runtime virtual texture: independent of the layer count | per pixel | per pixel, a layer skipped where its mask is 0 |
 | Which layer lies at a point, asked by the CPU | the painted weights; a graph-placed layer through a GPU readback | the painted alpha maps only | the rule itself, evaluated in C++ (`LayerRules::weights()`), no readback: equal or better for a rule; the painted masks through the terrain's CPU copy (`masksAt()`, not run yet) |
+| Tuning while it runs | the parameters of a material instance, live, saved by the editor; a static switch compiles again | the properties of a material or of a `TerrainLayer` in the inspector, saved in the asset | every number of the file by its path, live, read again by the reader of the file (§ The live tuning): equal for the change; **below both for keeping it** (the definition is answered as JSON, no editor writes the file) |
 | Wet shore | written by hand in the landscape material | a wetness decal placed by hand (HDRP) | a key of the file placed by the scene's sea, over any layer (§ The wetness): equal in look, nothing placed by hand; the band and a sheet of water follow the waves drawn at that place (§ The wetness which follows the waves): above both |
 
 What closes the gaps is in the item `multi-layer-splat-material` (a brush and finer masks) and in `wetness-modifier-of-the-layered-material` (the wet look with the temporal anti-aliasing on).
@@ -1618,7 +1689,12 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
   (`open`, `sheltered`: `Graphics::ViewSea::openWaveHeight()` and `shelteredWaveHeight()`, from what the render
   thread last noted of the sea); the place between the two is the caller's to know. Read on the testbed's `terrain`
   (wind 16 m/s, shares 0 / 0.3 / 1): cascades 0.2776, 0.10636 and 0.013594 m, open 0.29759 m, sheltered 0.034682 m.
-- **No live tuning**: the numbers are in the block for it, the console command is not written (to be proposed).
+- **The live tuning keeps nothing and has three limits** (§ The live tuning, 2026-12-31): the file is never
+  written (the definition is answered, to be copied); a relief goes no deeper than the deepest one of the file (a
+  file without any `ReliefDepth` in metres takes none: its reliefs come from its materials, per unit of the
+  coordinates); a noise several terms share cannot be changed through one of them (the testbed's file shares three
+  of its noises: their scales and seeds are refused, their amplitudes are per term and tuned); no layer, term or
+  key which holds an object is added. Each is a load of the file again.
 - **No reload of the file**: the arrays are found by name once created; a changed file needs a new launch.
 - **The noise is read at the world position**: it does not move with an object (written for a terrain). Over X
   and Z, the default, it stretches down a vertical face; a volume does not (§ The noise). A triplanar layer does
@@ -1688,7 +1764,7 @@ What closes the gaps is in the item `multi-layer-splat-material` (a brush and fi
   their own (`RTLayeredGLSL.hpp`), which reads the numbers from a table where the raster reads them from its
   block. The small functions are shared (`LayerRulesGLSL.hpp`: the cover, the noises, the porosity, the far
   share, the plane weights); the order of the layers, the wetness and the variation are written twice. A number
-  added to the block is added to `LayeredRayTable` and to `writeRayTable()`, and the mirror test is run again.
+  added to the block is added to `LayeredRayTable` and to `rayTableOf()`, and the mirror test is run again.
 - **The programs of the rays are close to the longest string literal a compiler takes** (2026-12-30): the stack
   took `RTR`'s and `RTGI`'s past 65535 bytes; they are two constants each, joined where the module is built, and
   each one asserts its length (`Effects::MaxProgramLiteralBytes`). `docs/caution-points.md` § *MSVC caps a single

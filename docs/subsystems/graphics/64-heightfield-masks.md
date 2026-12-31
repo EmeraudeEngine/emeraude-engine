@@ -166,7 +166,14 @@ swaps the pointer under `m_masksAccess`, the one lock the render thread takes. T
   edge; one 100 km beyond a corner and one 10 000 km away change nothing.
 - **The refusals** above, each read; MCP conformance (`tools/mcp-conformance.py`): 2535 checks passed, 0 failed.
 - Not measured: the time a stroke takes on the processor; a long diagonal stroke; many strokes in one frame (the
-  merged rectangle); the painted layers seen by the rays. Not run: macOS, Windows, AMD.
+  merged rectangle); the painted layers seen by the rays. Not run: AMD, the Intel device.
+- **The same series on macOS and on Windows (2026-12-31)**: every number above equal to the digit (points, zones,
+  tiles, bytes held and uploaded, the two interpolated values), 0 `VUID-`, the saved PNG files equal byte for byte
+  between the two systems (sha256), the pictures within 0.5 % of Linux's counts, MCP conformance 2535 / 0. Windows
+  also refuses a drive letter, a UNC path, `C:name` and `..\` as a name of saved masks. Runs
+  `2026-12-31-apple-m6-ground-mask-brush-validation` and `2026-12-31-rtx-3500-ada-ground-mask-brush-validation`.
+  ⚠️ The pose of these runs is the player's BODY 22 m above the ground (the eye 1.645 m higher): with the eye at
+  22 m the painted pairs count 7 % more pixels.
 
 ## Proof (Linux, RTX 3070 Ti, Release, validation layer loaded; the run file holds the numbers)
 
@@ -249,7 +256,8 @@ fineness is one number for the whole terrain. A later lot of the item.
 - **In main memory as long as the terrain**: the tiles which hold something (65.8 MiB for the testbed's terrain,
   read from `memoryOccupied()`, not from the process), what `masksAt()` reads. A mask computed over the whole map
   (the drainage) fills most tiles: sparse helps what is painted in places.
-- **The brush was run on Linux only** (RTX 3070 Ti): not on macOS, Windows or AMD.
+- **The brush was run on Linux, macOS and Windows** (RTX 3070 Ti, Apple M6, RTX 3500 Ada; § The brush): not on AMD
+  nor on an Intel device, and its time was measured nowhere.
 - **Masks are zero in a shadow-casting program and on every geometry but a heightfield**: nothing painted can move
   a cutout's shadow. No material does that today.
 - **The rays read the masks since 2026-12-30** (doc 63 § What the rays see): the terrain gives the scene a record of
