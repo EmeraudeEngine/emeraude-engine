@@ -32,7 +32,7 @@ Context for developing the Emeraude Engine automatic shader generation system.
 | A surface variable handed to `LightGenerator` must be a NAME, never an expression | [`docs/subsystems/saphir/11-a-surface-variable-handed-to-lightgenerator-must-be-a-name-n.md`](../../docs/subsystems/saphir/11-a-surface-variable-handed-to-lightgenerator-must-be-a-name-n.md) | 1 KB |
 | Legacy (Blinn-Phong) Specular — Energy Normalisation (Jul 2026) | [`docs/subsystems/saphir/12-legacy-specular-energy-normalisation.md`](../../docs/subsystems/saphir/12-legacy-specular-energy-normalisation.md) | 3 KB |
 | PBR Advanced Material Features | [`docs/subsystems/saphir/13-pbr-advanced-material-features.md`](../../docs/subsystems/saphir/13-pbr-advanced-material-features.md) | 10 KB |
-| Color Projection Code Generation | [`docs/subsystems/saphir/14-color-projection-code-generation.md`](../../docs/subsystems/saphir/14-color-projection-code-generation.md) | 27 KB |
+| Color Projection Code Generation | [`docs/subsystems/saphir/14-color-projection-code-generation.md`](../../docs/subsystems/saphir/14-color-projection-code-generation.md) | 32 KB |
 | SSBO Memory Qualifiers | [`docs/subsystems/saphir/15-ssbo-memory-qualifiers.md`](../../docs/subsystems/saphir/15-ssbo-memory-qualifiers.md) | 2 KB |
 | Critical Points | [`docs/subsystems/saphir/17-critical-points.md`](../../docs/subsystems/saphir/17-critical-points.md) | 1 KB |
 | Descriptor set binding contract (Aug 2026) | [`docs/subsystems/saphir/18-descriptor-set-binding-contract.md`](../../docs/subsystems/saphir/18-descriptor-set-binding-contract.md) | 3 KB |

@@ -4052,6 +4052,43 @@ namespace EmEn::Graphics::Material
 
 		const auto grabPassSampler = std::string{Bindless::Textures2D} + "[" + GLSL::Functions::NonUniformEXT + "(" + std::to_string(BindlessTextureManager::GrabPassSlot) + ")]";
 
+		/* ⚠️ The displaced read stays in the picture (owner, 2026-12-31: "Déplacement borné").
+		 *
+		 * What a refracted ray reaches is often OUTSIDE the picture: for an eye 25 cm above a sea, the bed seen through
+		 * the lower third of the picture lies under its lower edge. The read was clamped to the edge, so every pixel
+		 * of a column read the same last texel: upright streaks, 110 rows of 720 at that height and still 30 for a
+		 * standing eye. No refraction read in screen space holds that information.
+		 *
+		 * The displacement is therefore bounded by a SHARE of the room between the pixel and the edge it heads for
+		 * (GrabPassEdgeShare): a pixel at the distance d of an edge reads no closer to it than d · (1 - share), so what
+		 * is read there is the scene behind the surface, less displaced, stretched by 1 / (1 - share) at most, and
+		 * the two meet without a seam. Up to half of that bound the displacement is the ray's own, untouched; beyond,
+		 * a parabola lands flat on the bound (value and slope continuous). One factor for both axes keeps the
+		 * direction of the displacement, and the three reads of a dispersion end on the same bound. */
+		{
+			Declaration::Function grabPassBoundedOffset{"grabPassBoundedOffset", GLSL::FloatVector2};
+			grabPassBoundedOffset.addInParameter(GLSL::FloatVector2, "screenUV");
+			grabPassBoundedOffset.addInParameter(GLSL::FloatVector2, "offset");
+			Code{grabPassBoundedOffset, Location::Output} <<
+				"/* The room up to the edge the offset heads for, on each axis, and the share of it the read may take. */" << Line::End <<
+				"const vec2 room = max(mix(screenUV, vec2(1.0) - screenUV, step(vec2(0.0), offset)), vec2(0.0));" << Line::End <<
+				"const vec2 bound = room * float(" << GrabPassEdgeShare << ");" << Line::End <<
+				"const vec2 reach = abs(offset);" << Line::End <<
+				"/* In units of the bound: itself up to 0.5, then a parabola which lands flat on 1 at 1.5. */" << Line::End <<
+				"const vec2 asked = min(reach / max(bound, vec2(1.0e-6)), vec2(1.5));" << Line::End <<
+				"const vec2 beyond = max(asked - vec2(0.5), vec2(0.0));" << Line::End <<
+				"const vec2 kept = (asked - 0.5 * beyond * beyond) * bound;" << Line::End <<
+				"/* An axis without displacement bounds nothing. */" << Line::End <<
+				"const float factorX = reach.x > 1.0e-7 ? kept.x / reach.x : 1.0;" << Line::End <<
+				"const float factorY = reach.y > 1.0e-7 ? kept.y / reach.y : 1.0;" << Line::End <<
+				"return offset * min(1.0, min(factorX, factorY));";
+
+			if ( !fragmentShader.declare(grabPassBoundedOffset) )
+			{
+				return false;
+			}
+		}
+
 		if ( generator.highQualityEnabled() )
 		{
 			/* High quality: use reflectionNormal and reflectionI for accurate per-pixel refraction. */
@@ -4181,9 +4218,9 @@ namespace EmEn::Graphics::Material
 						: std::string{"vec2 gpOffsetR = vec2(0.0);\n"
 						  "vec2 gpOffsetG = vec2(0.0);\n"
 						  "vec2 gpOffsetB = vec2(0.0);\n"}) <<
-					"float convergR = textureLod(" << grabPassSampler << ", clamp(gpScreenUV + gpOffsetR, vec2(0.001), vec2(0.999)), gpBlurLod).r;" << Line::End <<
-					"float convergG = textureLod(" << grabPassSampler << ", clamp(gpScreenUV + gpOffsetG, vec2(0.001), vec2(0.999)), gpBlurLod).g;" << Line::End <<
-					"float convergB = textureLod(" << grabPassSampler << ", clamp(gpScreenUV + gpOffsetB, vec2(0.001), vec2(0.999)), gpBlurLod).b;" << Line::End <<
+					"float convergR = textureLod(" << grabPassSampler << ", clamp(gpScreenUV + grabPassBoundedOffset(gpScreenUV, gpOffsetR), vec2(0.001), vec2(0.999)), gpBlurLod).r;" << Line::End <<
+					"float convergG = textureLod(" << grabPassSampler << ", clamp(gpScreenUV + grabPassBoundedOffset(gpScreenUV, gpOffsetG), vec2(0.001), vec2(0.999)), gpBlurLod).g;" << Line::End <<
+					"float convergB = textureLod(" << grabPassSampler << ", clamp(gpScreenUV + grabPassBoundedOffset(gpScreenUV, gpOffsetB), vec2(0.001), vec2(0.999)), gpBlurLod).b;" << Line::End <<
 					"const vec3 " << SurfaceTransmissionColor << " = vec3(convergR, convergG, convergB);";
 			}
 			else
@@ -4199,7 +4236,7 @@ namespace EmEn::Graphics::Material
 						  "vec3 gpRayScale = " + this->volumeThicknessExpression() + " * " + std::string{ShaderVariable::ModelScale} + ";\n"
 						  "vec2 gpOffset = grabPassRefractionOffset(gpRefractDir, gpRayScale, gpClipHere, gpProjection);\n"
 						: std::string{"vec2 gpOffset = vec2(0.0);\n"}) <<
-					"vec2 gpRefractedUV = clamp(gpScreenUV + gpOffset, vec2(0.001), vec2(0.999));" << Line::End <<
+					"vec2 gpRefractedUV = clamp(gpScreenUV + grabPassBoundedOffset(gpScreenUV, gpOffset), vec2(0.001), vec2(0.999));" << Line::End <<
 					"const vec3 " << SurfaceTransmissionColor << " = textureLod(" << grabPassSampler << ", gpRefractedUV, gpBlurLod).rgb;";
 			}
 		}
@@ -4212,7 +4249,7 @@ namespace EmEn::Graphics::Material
 				"vec2 gpScreenUV = gl_FragCoord.xy / vec2(textureSize(" << grabPassSampler << ", 0));" << Line::End <<
 				"float gpBlurLod = log2(float(textureSize(" << grabPassSampler << ", 0).x)) * clamp(" << blurRoughness << " * clamp(" << MaterialUB(UniformBlock::Component::RefractionIOR) << " * 2.0 - 2.0, 0.0, 1.0), 0.0, 1.0);" << Line::End <<
 				"vec2 gpOffset = " << ShaderVariable::NormalWorldSpace << ".xy * " << this->volumeThicknessExpression() << " * 0.03;" << Line::End <<
-				"vec2 gpRefractedUV = clamp(gpScreenUV + gpOffset, vec2(0.001), vec2(0.999));" << Line::End <<
+				"vec2 gpRefractedUV = clamp(gpScreenUV + grabPassBoundedOffset(gpScreenUV, gpOffset), vec2(0.001), vec2(0.999));" << Line::End <<
 				"const vec3 " << SurfaceTransmissionColor << " = textureLod(" << grabPassSampler << ", gpRefractedUV, gpBlurLod).rgb;";
 		}
 

@@ -10835,3 +10835,14 @@ removal takes: whichever thread comes first, the node ends outside.
 give the same heaps.
 ⚠️ **What hid it:** the proof of the day before was made of the FIRST turn of twenty launches. A scene which starts again is judged on its later turns too, and the number of bodies in the
 physics step is compared with the number of nodes.
+
+## Materials — a displaced read clamped to the edge of the picture draws upright streaks (2026-12-31, FIXED)
+**Symptom:** vertical streaks at the bottom of the picture over a sea, the lower third for an eye 25 cm above it and
+the last 30 rows of 720 for a standing eye; the same under a glass object cut by an edge of the picture.
+**Mechanism:** the grab-pass transmission displaces its read by the projection of the refracted ray; near an edge the
+displaced read leaves the picture and `clamp()` brought it back onto the last row, the same texel for a whole column.
+**Fix:** the displacement is bounded by a share of the room up to the edge (`grabPassBoundedOffset()`,
+`StandardResource::GrabPassEdgeShare`): saphir doc 14 § The displaced read stays in the picture.
+⚠️ **For the next read displaced in screen space** (a distortion, a heat haze, a reflection offset): a clamp of the
+coordinates is never the answer to a read which leaves the picture — it repeats a row or a column. Bound the
+displacement, or fade it, before the read.

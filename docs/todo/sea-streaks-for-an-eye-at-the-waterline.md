@@ -1,7 +1,7 @@
 ---
 id: sea-streaks-for-an-eye-at-the-waterline
 title: Vertical streaks at the bottom of the picture for an eye a few centimetres above a sea
-status: open
+status: in-progress
 priority: high
 scope: Graphics/Material (the grab-pass transmission of a water surface), Graphics/Renderable/OceanResource
 opened: 2026-12-29
@@ -49,10 +49,18 @@ It is a limit of every refraction read in screen space: what the refracted ray r
 picture, and the picture does not hold it. The same holds at the three other edges, and for any transmitting surface
 near an edge (a glass pane): the sea only makes it large.
 
+## What is done (2026-12-31)
+
+Owner: **"Déplacement borné"** (asked with a fade to the water's colour and a refracted ray in the ray-traced lane
+as the other ways). The displaced read is bounded by a share of the room up to the edge of the picture
+(`grabPassBoundedOffset()`, `StandardResource::GrabPassEdgeShare` 0.5; saphir doc 14 § The displaced read stays in the
+picture). On Linux the streaks are gone at +0.25 m, +1 m and +1.7 m in the two demos, a glass away from the edges is
+not changed (run `2026-12-31-rtx-3070-ti-grab-pass-read-bounded-at-the-edge`).
+
 ## What remains
 
-1. The owner's choice of what a pixel shows when its displaced read would leave the picture (asked 2026-12-31).
-2. Fix in the shader, prove on the two demos at the heights above, on the three OS.
+1. The owner's verdict on the share, by the pictures (0.5 against 0.75, shown 2026-12-31).
+2. The same pictures on macOS and on Windows.
 
 ## ⚠️ Traps
 

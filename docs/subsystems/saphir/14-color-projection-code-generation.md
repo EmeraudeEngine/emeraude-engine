@@ -167,6 +167,53 @@ exit point's, rather than using the projected exit point outright the way the Kh
 That makes it immune to the TAA sub-pixel jitter — a constant NDC translation carried by both terms,
 so it cancels exactly — whereas `gl_FragCoord` already carries the jitter.
 
+**The displaced read stays in the picture — `grabPassBoundedOffset()` (2026-12-31).** What a refracted ray reaches
+is often OUTSIDE the picture: for an eye 25 cm above a sea, the bed seen through the lower rows lies under the lower
+edge. No refraction read in screen space holds that. The read used to be clamped to the edge
+(`clamp(gpScreenUV + gpOffset, 0.001, 0.999)`), so every pixel of a column read the same last texel: **upright
+streaks**, 110 rows of 720 for that eye, and still 30 at the height of a standing one — at any of the four edges, for
+any transmitting surface (a glass dish cut by the lower edge too).
+
+Owner, 2026-12-31, asked with the three ways named: **"Déplacement borné"** (not a fade to the water's own colour,
+which hides the bed in clear shallow water; not a refracted ray in the ray-traced lane, which leaves the
+screen-space lane and macOS as they were). The displacement is bounded by a SHARE of the room between the pixel and
+the edge it heads for, `StandardResource::GrabPassEdgeShare` (0.5):
+
+```glsl
+room   = distance from the pixel to the edge the offset heads for, on each axis
+bound  = room * share
+asked  = min(|offset| / bound, 1.5)                      // in units of the bound
+kept   = (asked - 0.5 * max(asked - 0.5, 0)^2) * bound   // itself up to 0.5, then a parabola flat on 1 at 1.5
+offset *= min(1, kept.x / |offset.x|, kept.y / |offset.y|)   // one factor: the direction is kept
+```
+
+- A pixel at the distance d of an edge never reads closer to it than d · (1 − share): what is read near an edge is the
+  scene behind the surface, less displaced, **stretched by 1 / (1 − share) at most** (2 at 0.5), and it meets the
+  rest without a seam (value and slope continuous).
+- A displacement under half of the bound (a quarter of the room at 0.5) is the ray's own, to the bit: a transmitting
+  surface away from the edges is not changed.
+- The three reads of a dispersion end on the same bound: the fringes close at an edge.
+- The clamp to [0.001, 0.999] stays behind it, for the half texel.
+- Cost: a dozen arithmetic operations per transmitting pixel, no texture read, no branch on data.
+
+Unreal Engine 5's Single Layer Water refracts in screen space too and shows stretched lines at the edge of the screen
+(reported by its users over several versions, with a mask painted toward the edges as their workaround): this is above
+it. Unity HDRP fades its screen-space refraction to the next level of its hierarchy, a reflection probe, over a
+"Screen Weight Distance": equal, without a probe to place. Ideas from their public documentation and forums only.
+
+Proof (Linux, RTX 3070 Ti; run
+[`2026-12-31-rtx-3070-ti-grab-pass-read-bounded-at-the-edge`](../../rundb/2026-12-31-rtx-3070-ti-grab-pass-read-bounded-at-the-edge.md)):
+before, the row where the streaks start is the row where the read leaves the picture, computed (608 / 610, 674 / 674,
+690 / 690 for an eye at +0.25 m, +1 m and +1.7 m); after, no streak at those heights on the two sea demos of the
+testbed, and a glass dish away from the edges changes only where the lower edge cuts it (about 800 pixels in the
+last 80 rows; 47 elsewhere, the noise of two captures being 46 to 59). 0.75 was tried and shown to the owner: the bed
+is visibly drawn out along the columns at the lower edge.
+
+⚠️ **Not exercised**: the read with dispersion (no demo of the testbed loads a material with a dispersion) and the
+low-quality tier (no program is generated at that tier yet): the same function, the same two arguments. ⚠️ What is
+read near an edge is still not what the ray reaches: a refracted ray traced in the ray-traced lane would be
+(not asked).
+
 ### One ambient Fresnel for every branch — `ambientFresnelDeclaration()` (Aug 2026)
 
 The ambient pass has **four** branches that split light with a Fresnel term: refraction,

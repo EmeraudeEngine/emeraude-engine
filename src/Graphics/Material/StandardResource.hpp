@@ -2295,6 +2295,7 @@ namespace EmEn::Graphics::Material
 			static constexpr auto DefaultAttenuationColor{SurfaceDefinition::DefaultAttenuationColor};
 			static constexpr auto DefaultAttenuationDistance{SurfaceDefinition::DefaultAttenuationDistance};
 			static constexpr auto DefaultThicknessFactor{SurfaceDefinition::DefaultThicknessFactor};
+			static constexpr auto GrabPassEdgeShare{0.5F}; /* The share of the way from a pixel to the edge of the picture a grab-pass read may be displaced by: what is read near an edge is stretched by 1 / (1 - share) at most (owner, 2026-12-31). */
 			static constexpr auto DefaultHeightScale{SurfaceDefinition::DefaultHeightScale};
 			static constexpr auto ParallaxRefinementSteps{ReliefMarchRefinements}; /* Bisection steps after the layer march: the crossing to 1/32 of a layer. */
 			static constexpr auto DefaultParallaxFadeStart{8.0F}; /* Metres: full parallax closer than this. */
