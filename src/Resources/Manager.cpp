@@ -560,14 +560,6 @@ namespace EmEn::Resources
 		}
 
 		--m_quietSurvivorPassesLeft;
-
-		if ( m_quietSurvivorPassesLeft == 0 )
-		{
-			for ( auto * container : sortedContainers )
-			{
-				container->forgetSurvivors();
-			}
-		}
 	}
 
 	bool

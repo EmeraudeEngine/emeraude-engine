@@ -693,6 +693,38 @@ namespace EmEn::Resources
 			};
 
 			/**
+			 * @class LoadingThreadScope
+			 * @brief Says that the calling thread loads or creates a resource, for the duration of that load (RAII).
+			 * @note The container opens one around every load() and every creation function. What the thread asks for meanwhile,
+			 * the resource asks for it, not a scene: markAsRequested() ignores it. Scopes nest (a default resource made inside a
+			 * load).
+			 * @note Not copyable, not movable: one scope, one load, on the load's own thread.
+			 * @note EMEN_LEAN_API: same reason as LoadStopScope.
+			 */
+			class EMEN_LEAN_API LoadingThreadScope final
+			{
+				public:
+
+					/** @brief Opens the scope on the calling thread. */
+					LoadingThreadScope () noexcept;
+
+					/** @brief Closes the scope. */
+					~LoadingThreadScope ();
+
+					LoadingThreadScope (const LoadingThreadScope & copy) = delete;
+					LoadingThreadScope (LoadingThreadScope && other) = delete;
+					LoadingThreadScope & operator= (const LoadingThreadScope & copy) = delete;
+					LoadingThreadScope & operator= (LoadingThreadScope && other) = delete;
+
+					/**
+					 * @brief Returns whether the calling thread is inside a scope.
+					 * @return bool
+					 */
+					[[nodiscard]]
+					static bool isOpen () noexcept;
+			};
+
+			/**
 			 * @brief Puts a resource that will never get its data into the terminal Failed state.
 			 * The automatic protocol in one step: the resource enters the loading stage and fails it
 			 * at once, so observers receive LoadFailed and dependants see a Failed dependency, exactly
@@ -1043,6 +1075,46 @@ namespace EmEn::Resources
 			 */
 			[[nodiscard]]
 			LocalDataLease requestLocalData () noexcept;
+
+			/**
+			 * @brief Notes that this resource was asked for by its name. Ignored on a thread which loads a resource
+			 * (LoadingThreadScope): a dependency is held by its parent, and goes with it.
+			 * @note A new resource is noted the same way.
+			 * @note Thread-safe.
+			 * @see isSurvivor()
+			 */
+			void
+			markAsRequested () noexcept
+			{
+				if ( !LoadingThreadScope::isOpen() )
+				{
+					m_isRequested.store(true);
+				}
+			}
+
+			/**
+			 * @brief Forgets that this resource was asked for: a purge had to leave it, still loading or in use.
+			 * @note Thread-safe.
+			 * @see Manager::unloadUnusedResources()
+			 */
+			void
+			markAsSurvivor () noexcept
+			{
+				m_isRequested.store(false);
+			}
+
+			/**
+			 * @brief Returns whether nobody asked for this resource since the last purge, but the loading of another one.
+			 * @note Says nothing of who holds it: a survivor still in use stays.
+			 * @note Thread-safe.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isSurvivor () const noexcept
+			{
+				return !m_isRequested.load();
+			}
 
 			/**
 			 * @brief Records where the resource was loaded from (the store entry): a released CPU copy is reloaded
@@ -1574,5 +1646,7 @@ namespace EmEn::Resources
 			bool m_dependenciesFinalizing EMEN_GUARDED_BY(m_dependenciesAccess){false};
 			/* NOTE: Atomic: set by the thread that stops the loads, read by a parent on any thread. */
 			std::atomic_bool m_loadAbandoned{false};
+			/* NOTE: Asked for by its name since the last purge, by anything but the loading of a resource. */
+			std::atomic_bool m_isRequested{!LoadingThreadScope::isOpen()};
 	};
 }

@@ -61,7 +61,7 @@ failure paths of the two viewers deleted the scene while their local pointer hel
 `bool`; its caller, which holds nothing else, releases the scene and deletes it (`ModelViewer::populateScene()`, `ImageViewer::populateScene()`).
 
 **What the purge had to leave is unloaded afterwards** (owner decision 2027-01-01): a resource still loading is held by its loading, and the pass over the CPU copies holds every resource of a container while it runs. `Resources::Manager::unloadSurvivors()`, at
-every cycle of the main loop, comes back for them (resources doc 04 § Garbage Collection). Before, a viewer closed at once kept its sky, 128 MiB, until the next scene deletion (run
+every cycle of the main loop, comes back for them, and for the dependencies they ask for afterwards (resources doc 04 § Garbage Collection). Before, a viewer closed at once kept its sky, 128 MiB, until the next scene deletion (run
 `docs/rundb/2027-01-01-rtx-3070-ti-scene-deleted-while-it-loads.md`).
 
 **Writer preference** (fixed 2026-09-24, owner decision): every exclusive section on

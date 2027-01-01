@@ -88,9 +88,15 @@ First user: `forest`'s chick, an `Emerald` whose volume thickness is measured on
 - `use_count() == 1` → only Container holds the resource
 - `unloadUnusedResources()` to free memory
 - **A purge is finished later** (`Manager::unloadSurvivors()`, owner decision 2027-01-01). At the moment of a purge, two holders are not users: the loading task of a resource (and, through it, every dependency already loaded), and the pass over the
-  CPU copies (`releaseIdleLocalData()`), which copies the references of a WHOLE container: 393 images of a scene were missed that way. The purge remembers what it left (weak references, `ContainerInterface::trackSurvivors()`); the main loop runs a pass
-  every 250 ms, the most complex types first, and unloads what nobody holds any more, until nothing remembered is loading and four passes in a row found nothing. Then it costs one lock per cycle.
-  - A resource created or asked for by its name AFTER the purge is never touched, even one nobody holds: a preload for the next scene (`Container::findRequestedResource()`, the only way to a resource already held). ⚠️ Without that, two preloaded sounds of
+  CPU copies (`releaseIdleLocalData()`), which copies the references of a WHOLE container: 393 images of a scene were missed that way. The purge marks what it left (`ContainerInterface::trackSurvivors()`, `ResourceTrait::markAsSurvivor()`); the main loop runs a pass
+  every 250 ms, the most complex types first, and unloads what nobody holds any more, until no survivor is loading and four passes in a row found nothing. Then it costs one lock per cycle.
+  - A resource asked for by its name AFTER the purge is never touched, even one nobody holds: a preload for the next scene (`Container::findRequestedResource()`, the only way to a resource already held). ⚠️ Without that, two preloaded sounds of
     the next scene, which the previous one had left loading, were unloaded: their first use would have been late.
+  - **Unless only the loading of another resource asked for it: a dependency goes with its parent** (owner decision 2027-01-01). A loading still waiting in the queue at the purge runs afterwards, and asks for its dependencies then. The container opens a
+    `ResourceTrait::LoadingThreadScope` around every `load()` and every creation function; what the thread asks for inside is not noted as asked for (`markAsRequested()`), neither on a resource already held nor on a new one. Held by its parent, it stays;
+    its parent gone, it goes. A resource asked for by the next scene AND by a leftover stays.
+  - ⚠️ Two versions of that rule were measured and dropped, both on `addDependency()`. Passing the mark from the parent to the dependency: a texture may start to load, and ask for its image, before its material declared it (117 to 311 images left).
+    Not counting a request which ends in `addDependency()`: a resource may ask for another one, read it and keep nothing (the images a material tries to pack; 240 left on one core).
+  - Measured: 479 textured materials asked for, the scene deleted at once: 577 images and textures stayed, held by nobody, before that rule (run `docs/rundb/2027-01-01-rtx-3070-ti-dependencies-asked-for-after-a-purge.md`).
   - Chosen over a cancellation of the loadings: every kind of loading would have to be cut short, and the memory is only taken for the time of the loading. Unreal Engine collects periodically, whatever the age of an object.
 - Keep Default resources in permanent cache

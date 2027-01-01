@@ -327,7 +327,8 @@ namespace EmEn::Resources
 			 * @brief Finishes the last unloadUnusedResources(): unloads what it had to leave, a resource still loading or held
 			 * by a background pass, with the dependencies it held, as soon as nobody uses it.
 			 * @note Called at every cycle of the main loop; a pass runs every SurvivorPassInterval, until nothing the purge
-			 * left is loading any more, then it costs nothing. A resource created or asked for after the purge is never touched.
+			 * left is loading any more, then it costs nothing. A resource asked for after the purge is never touched, unless only the
+			 * loading of another one asked for it: a dependency goes with its parent (ResourceTrait::isSurvivor()).
 			 * @note Thread-safe operation.
 			 */
 			void unloadSurvivors () noexcept;
@@ -671,7 +672,7 @@ namespace EmEn::Resources
 
 			/** @brief The time between two passes of unloadSurvivors(). */
 			static constexpr std::chrono::milliseconds SurvivorPassInterval{250};
-			/** @brief The passes in a row that must find nothing to unload and nothing loading before the survivors are forgotten.
+			/** @brief The passes in a row that must find nothing to unload and nothing loading before the passes stop.
 			 * @note One second: a resource is loaded slightly BEFORE its loading task releases it, and a pass over the CPU copies
 			 * holds a container's resources for up to some hundreds of milliseconds. */
 			static constexpr uint32_t QuietSurvivorPasses{4};
@@ -698,9 +699,9 @@ namespace EmEn::Resources
 			std::chrono::steady_clock::time_point m_lastLocalDataReleasePass;
 			/** @brief When unloadSurvivors() last ran a pass. */
 			std::chrono::steady_clock::time_point m_lastSurvivorPass EMEN_GUARDED_BY(m_survivorsAccess);
-			/** @brief Mutex protecting what the last purge left. Locked BEFORE a container's own mutex. */
+			/** @brief Mutex protecting the passes over what the last purge left. Locked BEFORE a container's own mutex. */
 			mutable Base::Mutex m_survivorsAccess;
-			/** @brief The quiet passes left before the survivors are forgotten. 0: nothing is tracked. */
+			/** @brief The quiet passes left before the passes stop. 0: none runs until the next purge. */
 			uint32_t m_quietSurvivorPassesLeft EMEN_GUARDED_BY(m_survivorsAccess) {0};
 			/** @brief Flag indicating whether dynamic directory scanning is used instead of JSON indexing. */
 			bool m_useDynamicScan{false};

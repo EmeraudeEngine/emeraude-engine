@@ -86,6 +86,19 @@ namespace EmEn::Resources
 
 			return forbidden;
 		}
+
+		/**
+		 * @brief Returns the number of ResourceTrait::LoadingThreadScope open on the current thread.
+		 * @return uint32_t &
+		 */
+		[[nodiscard]]
+		uint32_t &
+		loadingThreadDepth () noexcept
+		{
+			thread_local uint32_t depth{0};
+
+			return depth;
+		}
 	}
 
 	constexpr auto TracerTag{"ResourceChain"};
@@ -733,6 +746,22 @@ namespace EmEn::Resources
 		const Base::MutexLock lock{m_resource->m_dependenciesAccess};
 
 		m_resource->m_loadStopToken = {};
+	}
+
+	ResourceTrait::LoadingThreadScope::LoadingThreadScope () noexcept
+	{
+		++loadingThreadDepth();
+	}
+
+	ResourceTrait::LoadingThreadScope::~LoadingThreadScope ()
+	{
+		--loadingThreadDepth();
+	}
+
+	bool
+	ResourceTrait::LoadingThreadScope::isOpen () noexcept
+	{
+		return loadingThreadDepth() > 0;
 	}
 
 	std::stop_token
