@@ -216,6 +216,10 @@ is visibly drawn out along the columns at the lower edge. Each axis alone: run
 [`2027-01-01-rtx-3070-ti-grab-pass-read-bounded-on-each-axis`](../../rundb/2027-01-01-rtx-3070-ti-grab-pass-read-bounded-on-each-axis.md). macOS, the first version: run
 [`2027-01-01-apple-m6-grab-pass-read-bounded-at-the-edge`](../../rundb/2027-01-01-apple-m6-grab-pass-read-bounded-at-the-edge.md), the streaks gone, the marks of the side edges found. Windows, the first version (ray-traced lane): run
 [`2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge`](../../rundb/2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge.md), the same.
+Each axis alone on macOS (run [`2027-01-01-apple-m6-grab-pass-read-bounded-on-each-axis`](../../rundb/2027-01-01-apple-m6-grab-pass-read-bounded-on-each-axis.md)) and on
+Windows (run [`2027-01-01-rtx-3500-ada-grab-pass-read-bounded-on-each-axis`](../../rundb/2027-01-01-rtx-3500-ada-grab-pass-read-bounded-on-each-axis.md)): no streak, no mark,
+the glass unchanged. Known gap: on macOS, one launch of three, a light line of 1 to 2 pixels against the left edge at
++0.25 m, seen magnified seven times.
 
 ⚠️ **Not exercised**: the read with dispersion (no demo of the testbed loads a material with a dispersion) and the
 low-quality tier (no program is generated at that tier yet): the same function, the same two arguments. ⚠️ What is

@@ -59,12 +59,12 @@ not changed (run `2026-12-31-rtx-3070-ti-grab-pass-read-bounded-at-the-edge`). m
 Windows (runs `2027-01-01-apple-m6-grab-pass-read-bounded-at-the-edge`,
 `2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge`): the streaks gone too, and bright marks found against the
 left and right edges; each axis is bounded alone since (run `2027-01-01-rtx-3070-ti-grab-pass-read-bounded-on-each-axis`): gone on
-Linux.
+Linux, on macOS and on Windows (runs `2027-01-01-apple-m6-grab-pass-read-bounded-on-each-axis`,
+`2027-01-01-rtx-3500-ada-grab-pass-read-bounded-on-each-axis`).
 
 ## What remains
 
 1. The owner's verdict on the share, by the pictures (0.5 against 0.75, shown 2026-12-31).
-2. The pictures of the corrected version (each axis alone) on macOS and on Windows: the three heights, the four edges.
 
 ## ⚠️ Traps
 
