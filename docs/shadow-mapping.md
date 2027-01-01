@@ -457,9 +457,35 @@ is sub-texel and simply cannot appear, even with a fully working CSM.
 
 Two knobs: `csmScale` on the light (16-32 concentrates the cascades near the camera, shadows stop
 beyond ~1/scale of the far plane), and `Camera::setDistance()` — which reaches the render target
-through `updateAllVideoDeviceProperties()` and is what `Scene::updateCSMCascades()` reads. For a
-small world, the classic constructor is simply the better tool: its coverage is an explicit
-half-extent in world units, so the texel density is fixed and independent of where the camera looks.
+through `updateAllVideoDeviceProperties()` and is what `Scene::updateCSMCascades()` reads. A single map (the
+classic constructor) has an explicit half-extent in world units: its texel is the same wherever the camera looks. It suits
+a small world only when that texel is small against the lowest caster (next section).
+
+### What a single map cannot draw: a caster lower than its bias (2027-01-01)
+
+A caster is drawn `DepthBiasSlopeFactor` (3.5) texels of slope deeper than it is. On a flat ground, with the light at
+`elevation`, a step casts a shadow only when it is higher than about
+
+```
+3.5 x texel x cos(elevation)        texel = 2 x coverage / resolution
+```
+
+Around that height the texel grid decides, point by point: soft blots crossed by parallel streaks on a low tile, and faint
+marks at regular intervals beside a mark 4 mm thick on a flat floor. Nothing is wrong in the filter: the map has no more to say.
+
+| The sun of the testbed's `animation-debug model=uneven-ground`, 29 degrees high | Texel | Lowest step | The tiles, steps of a few centimetres |
+|---|---:|---:|---|
+| one map, 2048, half-extent 50 m (before) | 4.9 cm | 15 cm | blots and streaks, marks on the flat floor |
+| one map, 2048, half-extent 12 m | 1.2 cm | 3.6 cm | whole shadows, scalloped edges, no mark |
+| one map, 8192, half-extent 50 m | 1.2 cm | 3.6 cm | the same |
+| four cascades, 2048, over the first 50 m (lambda 0.8) | finer near the camera | | whole shadows, soft regular edges, no mark |
+
+- **A sun over a scene with low relief takes cascades** (owner decision, 2027-01-01, for the testbed's four control demos), as Unreal
+  Engine 5 and Unity HDRP do for theirs. Cost, RTX 3070 Ti at 1280 x 720: the maps 0.03 -> 0.17 ms, the lighting +0.03 ms, 16 -> 64 MiB
+  (run `2027-01-01-rtx-3070-ti-single-shadow-map-against-cascades`).
+- **Known gaps.** The single map has neither the normal offset nor the texel snapping of the cascades: its edges stay scalloped along a slanted
+  caster. And with the cascades, the edge of a few joints between two tiles keeps notches of one or two pixels (not investigated;
+  the contact shadows are the suspect, the notches were fainter without them).
 
 ### Per-cascade depth bias (Aug 2026) — the knob that did nothing
 
