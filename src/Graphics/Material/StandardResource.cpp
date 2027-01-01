@@ -4063,8 +4063,12 @@ namespace EmEn::Graphics::Material
 		 * (GrabPassEdgeShare): a pixel at the distance d of an edge reads no closer to it than d · (1 - share), so what
 		 * is read there is the scene behind the surface, less displaced, stretched by 1 / (1 - share) at most, and
 		 * the two meet without a seam. Up to half of that bound the displacement is the ray's own, untouched; beyond,
-		 * a parabola lands flat on the bound (value and slope continuous). One factor for both axes keeps the
-		 * direction of the displacement, and the three reads of a dispersion end on the same bound. */
+		 * a parabola lands flat on the bound (value and slope continuous). The three reads of a dispersion end on the
+		 * same bound.
+		 *
+		 * ⚠️ Each axis is bounded ALONE. One factor for both (the direction kept) sheared the picture along the left and
+		 * right edges: there, a slight displacement outwards took the long vertical one down to nothing within a few
+		 * columns, and a wave which turned it inwards gave it back at once (bright marks, found on macOS, 2027-01-01). */
 		{
 			Declaration::Function grabPassBoundedOffset{"grabPassBoundedOffset", GLSL::FloatVector2};
 			grabPassBoundedOffset.addInParameter(GLSL::FloatVector2, "screenUV");
@@ -4077,11 +4081,7 @@ namespace EmEn::Graphics::Material
 				"/* In units of the bound: itself up to 0.5, then a parabola which lands flat on 1 at 1.5. */" << Line::End <<
 				"const vec2 asked = min(reach / max(bound, vec2(1.0e-6)), vec2(1.5));" << Line::End <<
 				"const vec2 beyond = max(asked - vec2(0.5), vec2(0.0));" << Line::End <<
-				"const vec2 kept = (asked - 0.5 * beyond * beyond) * bound;" << Line::End <<
-				"/* An axis without displacement bounds nothing. */" << Line::End <<
-				"const float factorX = reach.x > 1.0e-7 ? kept.x / reach.x : 1.0;" << Line::End <<
-				"const float factorY = reach.y > 1.0e-7 ? kept.y / reach.y : 1.0;" << Line::End <<
-				"return offset * min(1.0, min(factorX, factorY));";
+				"return sign(offset) * (asked - 0.5 * beyond * beyond) * bound;";
 
 			if ( !fragmentShader.declare(grabPassBoundedOffset) )
 			{

@@ -10845,7 +10845,9 @@ displaced read leaves the picture and `clamp()` brought it back onto the last ro
 `StandardResource::GrabPassEdgeShare`): saphir doc 14 § The displaced read stays in the picture.
 ⚠️ **For the next read displaced in screen space** (a distortion, a heat haze, a reflection offset): a clamp of the
 coordinates is never the answer to a read which leaves the picture — it repeats a row or a column. Bound the
-displacement, or fade it, before the read.
+displacement, or fade it, before the read, and EACH AXIS ALONE: one factor for both shears the picture along the edges
+the displacement barely heads for. Look at the four edges, not only at the one of the symptom (2027-01-01: the left and
+right ones were missed here, found by another machine).
 
 ## Platform — MSVC lays a constexpr array of pointers to members out wrong, and says nothing (2027-01-01, FIXED)
 **Symptom:** on Windows, Release and Debug, 0xc0000005 in `strlen` at every start, during the initialization of the scene

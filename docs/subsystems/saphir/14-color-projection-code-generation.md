@@ -184,14 +184,19 @@ room   = distance from the pixel to the edge the offset heads for, on each axis
 bound  = room * share
 asked  = min(|offset| / bound, 1.5)                      // in units of the bound
 kept   = (asked - 0.5 * max(asked - 0.5, 0)^2) * bound   // itself up to 0.5, then a parabola flat on 1 at 1.5
-offset *= min(1, kept.x / |offset.x|, kept.y / |offset.y|)   // one factor: the direction is kept
+offset = sign(offset) * kept                              // each axis ALONE
 ```
 
 - A pixel at the distance d of an edge never reads closer to it than d · (1 − share): what is read near an edge is the
   scene behind the surface, less displaced, **stretched by 1 / (1 − share) at most** (2 at 0.5), and it meets the
   rest without a seam (value and slope continuous).
-- A displacement under half of the bound (a quarter of the room at 0.5) is the ray's own, to the bit: a transmitting
-  surface away from the edges is not changed.
+- ⚠️ **Each axis is bounded alone** (2027-01-01). The first version applied one factor to both, to keep the direction of
+  the displacement: against the LEFT and RIGHT edges, a slight displacement outwards then took the long vertical one
+  down to nothing within a few columns, and a wave which turned it inwards gave it back at once. The picture was sheared
+  there: thin bright marks in the outer 15 to 35 columns, found on macOS, measured on Linux (the mean horizontal gradient of
+  those columns doubled). Bounded alone, they are what they were before.
+- A displacement under half of the bound (a quarter of the room at 0.5) is the ray's own: a transmitting surface away
+  from the edges is not changed.
 - The three reads of a dispersion end on the same bound: the fringes close at an edge.
 - The clamp to [0.001, 0.999] stays behind it, for the half texel.
 - Cost: a dozen arithmetic operations per transmitting pixel, no texture read, no branch on data.
@@ -207,7 +212,10 @@ before, the row where the streaks start is the row where the read leaves the pic
 690 / 690 for an eye at +0.25 m, +1 m and +1.7 m); after, no streak at those heights on the two sea demos of the
 testbed, and a glass dish away from the edges changes only where the lower edge cuts it (about 800 pixels in the
 last 80 rows; 47 elsewhere, the noise of two captures being 46 to 59). 0.75 was tried and shown to the owner: the bed
-is visibly drawn out along the columns at the lower edge.
+is visibly drawn out along the columns at the lower edge. Each axis alone: run
+[`2027-01-01-rtx-3070-ti-grab-pass-read-bounded-on-each-axis`](../../rundb/2027-01-01-rtx-3070-ti-grab-pass-read-bounded-on-each-axis.md). macOS, the first version: run
+[`2027-01-01-apple-m6-grab-pass-read-bounded-at-the-edge`](../../rundb/2027-01-01-apple-m6-grab-pass-read-bounded-at-the-edge.md), the streaks gone, the marks of the side edges found. Windows, the first version (ray-traced lane): run
+[`2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge`](../../rundb/2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge.md), the same.
 
 ⚠️ **Not exercised**: the read with dispersion (no demo of the testbed loads a material with a dispersion) and the
 low-quality tier (no program is generated at that tier yet): the same function, the same two arguments. ⚠️ What is

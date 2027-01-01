@@ -55,12 +55,16 @@ Owner: **"Déplacement borné"** (asked with a fade to the water's colour and a 
 as the other ways). The displaced read is bounded by a share of the room up to the edge of the picture
 (`grabPassBoundedOffset()`, `StandardResource::GrabPassEdgeShare` 0.5; saphir doc 14 § The displaced read stays in the
 picture). On Linux the streaks are gone at +0.25 m, +1 m and +1.7 m in the two demos, a glass away from the edges is
-not changed (run `2026-12-31-rtx-3070-ti-grab-pass-read-bounded-at-the-edge`).
+not changed (run `2026-12-31-rtx-3070-ti-grab-pass-read-bounded-at-the-edge`). macOS and
+Windows (runs `2027-01-01-apple-m6-grab-pass-read-bounded-at-the-edge`,
+`2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge`): the streaks gone too, and bright marks found against the
+left and right edges; each axis is bounded alone since (run `2027-01-01-rtx-3070-ti-grab-pass-read-bounded-on-each-axis`): gone on
+Linux.
 
 ## What remains
 
 1. The owner's verdict on the share, by the pictures (0.5 against 0.75, shown 2026-12-31).
-2. The same pictures on macOS and on Windows.
+2. The pictures of the corrected version (each axis alone) on macOS and on Windows: the three heights, the four edges.
 
 ## ⚠️ Traps
 
