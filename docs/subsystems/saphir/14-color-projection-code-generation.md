@@ -212,7 +212,8 @@ before, the row where the streaks start is the row where the read leaves the pic
 690 / 690 for an eye at +0.25 m, +1 m and +1.7 m); after, no streak at those heights on the two sea demos of the
 testbed, and a glass dish away from the edges changes only where the lower edge cuts it (about 800 pixels in the
 last 80 rows; 47 elsewhere, the noise of two captures being 46 to 59). 0.75 was tried and shown to the owner: the bed
-is visibly drawn out along the columns at the lower edge. Each axis alone: run
+is visibly drawn out along the columns at the lower edge. Kept at 0.5 (owner, 2027-01-01, on that
+recommendation). Each axis alone: run
 [`2027-01-01-rtx-3070-ti-grab-pass-read-bounded-on-each-axis`](../../rundb/2027-01-01-rtx-3070-ti-grab-pass-read-bounded-on-each-axis.md). macOS, the first version: run
 [`2027-01-01-apple-m6-grab-pass-read-bounded-at-the-edge`](../../rundb/2027-01-01-apple-m6-grab-pass-read-bounded-at-the-edge.md), the streaks gone, the marks of the side edges found. Windows, the first version (ray-traced lane): run
 [`2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge`](../../rundb/2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge.md), the same.
