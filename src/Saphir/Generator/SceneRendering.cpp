@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <array>
+#include <string_view>
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
@@ -311,6 +312,17 @@ namespace EmEn::Saphir::Generator
 	SceneRendering::hidesCoverage () const noexcept
 	{
 		return this->spriteLightRole() == SpriteLightRole::Hides && this->getMaterialInterface()->reactiveMaskExpression().empty();
+	}
+
+	bool
+	SceneRendering::showsWater () const noexcept
+	{
+		if ( !this->materialEnabled() || Graphics::renderPassIsLightPass(m_renderPassType) )
+		{
+			return false;
+		}
+
+		return this->isOceanSurfaceEnabled() || this->getMaterialInterface()->waterVolume() != nullptr;
 	}
 
 	bool
@@ -895,8 +907,8 @@ namespace EmEn::Saphir::Generator
 		}
 
 		/* The reactive mask output: red for a material that writes one (Material::Interface::reactiveMaskExpression()), green for
-		 * a sprite that covers the surface behind it (writesCoverage()). Every other pipeline masks the attachment
-		 * (onGraphicsPipelineConfiguration()), which keeps its clear value. */
+		 * a sprite that covers the surface behind it (writesCoverage()), alpha for what shows water (showsWater()). Every other
+		 * pipeline masks the attachment (onGraphicsPipelineConfiguration()), which keeps its clear value. */
 		const auto reactiveMask = this->materialEnabled() ? this->getMaterialInterface()->reactiveMaskExpression() : std::string{};
 		/* A DIRECTIONAL light's pass writes it too, with a MAX blend: where its light moves over a still surface (the
 		 * sea's caustics, LightGenerator::SeaReactiveVariable), 0 otherwise. Every such pass declares the output — the
@@ -907,10 +919,11 @@ namespace EmEn::Saphir::Generator
 
 		const bool hidesCoverage = m_hasReactiveAttachment && this->hidesCoverage();
 		const bool asksHistoryClip = m_hasReactiveAttachment && this->asksHistoryClip();
+		const bool tellsWater = m_hasReactiveAttachment && this->showsWater();
 
-		if ( writesReactive || lightWritesReactive || tellsCoverage || hidesCoverage || asksHistoryClip )
+		if ( writesReactive || lightWritesReactive || tellsCoverage || hidesCoverage || asksHistoryClip || tellsWater )
 		{
-			fragmentShader->declare(Declaration::OutputFragment{5, Keys::GLSL::FloatVector2, Keys::ShaderVariable::OutputReactive});
+			fragmentShader->declare(Declaration::OutputFragment{5, Keys::GLSL::FloatVector4, Keys::ShaderVariable::OutputReactive});
 		}
 
 		/* The light of the sprites apart. */
@@ -1358,17 +1371,20 @@ namespace EmEn::Saphir::Generator
 			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputSpriteLight << " = vec4(0.0, 0.0, 0.0, " << hiddenShare << ");";
 		}
 
+		/* What follows the red and the green: nothing in the blue, the water in the alpha. */
+		const std::string_view waterTail{tellsWater ? ", 0.0, 1.0);" : ", 0.0, 0.0);"};
+
 		if ( writesReactive )
 		{
-			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(clamp(" << reactiveMask << ", 0.0, 1.0), 0.0);";
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec4(clamp(" << reactiveMask << ", 0.0, 1.0), 0.0" << waterTail;
 		}
 		else if ( tellsCoverage )
 		{
-			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(0.0, clamp(" << ShaderVariable::OutputFragment << ".a, 0.0, 1.0));";
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec4(0.0, clamp(" << ShaderVariable::OutputFragment << ".a, 0.0, 1.0)" << waterTail;
 		}
 		else if ( hidesCoverage )
 		{
-			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(0.0, " << hiddenShare << ");";
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec4(0.0, " << hiddenShare << waterTail;
 		}
 		else if ( asksHistoryClip )
 		{
@@ -1380,11 +1396,15 @@ namespace EmEn::Saphir::Generator
 				"1.0 - min(min(" + output + ".r, " + output + ".g), " + output + ".b)" :
 				"max(max(" + output + ".r, " + output + ".g), " + output + ".b)";
 
-			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(" << change << " > 0.002 ? " << ReactiveMaskGLSL::ClipValue << " : 0.0, 0.0);";
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec4(" << change << " > 0.002 ? " << ReactiveMaskGLSL::ClipValue << " : 0.0, 0.0" << waterTail;
 		}
 		else if ( lightWritesReactive )
 		{
-			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec2(" << (lightingRequested && m_lightGenerator.declaresSeaReactive(*this) ? LightGenerator::SeaReactiveVariable : "0.0") << ", 0.0);";
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec4(" << (lightingRequested && m_lightGenerator.declaresSeaReactive(*this) ? LightGenerator::SeaReactiveVariable : "0.0") << ", 0.0" << waterTail;
+		}
+		else if ( tellsWater )
+		{
+			Code{*fragmentShader, Location::Output} << ShaderVariable::OutputReactive << " = vec4(0.0, 0.0" << waterTail;
 		}
 
 		return fragmentShader->generateSourceCode(*this);
@@ -1530,7 +1550,7 @@ namespace EmEn::Saphir::Generator
 			 * DIRECTIONAL light's pass, whose shader always writes it (the sea's caustics, 0 otherwise), and by a sprite which adds its light
 			 * (asksHistoryClip()). Green: built up by the
 			 * sprites blended over the scene (writesCoverage()). Masked for every other pipeline, so the attachment keeps its
-			 * clear value (0: trust the history, nothing is covered). ⚠️ Independent of
+			 * clear value (0: trust the history, nothing is covered, no water). ⚠️ Independent of
 			 * writesGeometryBuffer(): the beam masks the whole G-buffer and still writes this. */
 			if ( m_hasReactiveAttachment )
 			{
@@ -1579,6 +1599,13 @@ namespace EmEn::Saphir::Generator
 				else if ( tellsCoverage || hidesCoverage )
 				{
 					reactiveState.colorWriteMask = VK_COLOR_COMPONENT_G_BIT;
+				}
+
+				/* Alpha: the water, REPLACED. Its factors are its own: whatever the red and the green do, they stay ONE and ZERO here. A light's
+				 * pass and a sprite are never water. */
+				if ( this->showsWater() )
+				{
+					reactiveState.colorWriteMask |= VK_COLOR_COMPONENT_A_BIT;
 				}
 
 				graphicsPipeline.appendColorBlendAttachment(reactiveState);

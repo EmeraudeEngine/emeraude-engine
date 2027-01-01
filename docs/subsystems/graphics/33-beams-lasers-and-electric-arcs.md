@@ -96,7 +96,8 @@ line between the two fixed ends, saturated blobs at the ends, ghosts, the real a
 
 - A dedicated MRT attachment (location 5, after the velocity; exists exactly when the velocity does). `R8G8_UNORM` since
   2026-12-27: red is this mask, the one FSR 2 and DLSS expect; green is what the blended sprites cover (doc
-  [57](57-blended-sprites-and-the-lighting.md)). Cleared to 0. Every pipeline masks it except a material
+  [57](57-blended-sprites-and-the-lighting.md)). `R8G8B8A8_UNORM` since 2027-01-01: alpha is 1 where the pixel shows water (TAA doc
+  [06](13-12-post-processing-effects/06-the-taa-resolve-the-history-is-rejected-by-depth-never-by-co.md)), blue is free. Cleared to 0. Every pipeline masks it except a material
   with a `reactiveMaskExpression()`, which REPLACES it (red channel).
 - Copied into the post-process grab pass like the velocity (`GrabPass::reactiveImage()`), exposed as
   `FrameContext::reactive`, read by the TAA at binding 4 (`reactiveEnabled` push constant: 0 = stand-in bound).

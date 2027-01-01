@@ -213,6 +213,20 @@ float luminanceOf(vec3 color)
 	return dot(color, vec3(0.2126, 0.7152, 0.0722));
 }
 
+/* WATER IN THE HISTORY: the last bit of the 16-bit depth the history keeps. It costs no memory, and the depth half of its precision: 0.2 % at
+ * worst, against the 1 % of the test which reads it. The attachment holds the value exactly: it is one of its own. */
+float taggedDepth(float depth, bool water)
+{
+	uint bits = packHalf2x16(vec2(water ? min(depth, 65472.0) : depth, 0.0));
+
+	return unpackHalf2x16((bits & 0xFFFEu) | (water ? 1u : 0u)).x;
+}
+
+float holdsWater(float tag)
+{
+	return float(packHalf2x16(vec2(abs(tag), 0.0)) & 1u);
+}
+
 /* DEBUG VIEW of the resolve's decision (Core/Graphics/PostProcessing/TemporalAA/DebugView). Recorded by a SECOND pass
  * into its own target, never into the history: the pixels it explains are those of the real feedback loop. `colour` is
  * display-referred (0-1 after the exposure), laid over a dim grey of the scene so the silhouettes stay readable. */
@@ -364,6 +378,9 @@ void main()
 	 * reactive neighbour's light is reactive too. Read at the centre only, the neighbours of a sweeping laser took a
 	 * share of its light into an untagged history that nothing ever rejected — a fan of red streaks (2026-09-29). */
 	float reactive = 0.0;
+	/* The fourth channel: this pixel shows WATER, and one of the same footprint does (the shoreline moves with the jitter too). */
+	bool waterHere = false;
+	bool waterNear = false;
 	/* The second channel: how much of the pixel the blended sprites cover (a smoke), over the same footprint. */
 	float covered = 0.0;
 #ifdef EMEN_TAA_MEDIA
@@ -380,9 +397,12 @@ void main()
 		{
 			if (reactiveEnabled > 0.5)
 			{
-				vec2 distrust = texture(reactiveTex, vUV + vec2(x, y) * texel).rg;
+				vec4 distrust = texture(reactiveTex, vUV + vec2(x, y) * texel);
+				bool showsWater = distrust.a > 0.5;
 				reactive = max(reactive, distrust.r);
 				covered = max(covered, distrust.g);
+				waterHere = waterHere || (showsWater && x == 0 && y == 0);
+				waterNear = waterNear || showsWater;
 			}
 
 #ifdef EMEN_TAA_MEDIA
@@ -431,7 +451,7 @@ void main()
 	/* First frame after (re)creation: the history image is uninitialized. */
 	if (alpha >= 1.0)
 	{
-		outResolved = vec4(current, centerDepth);
+		outResolved = vec4(current, taggedDepth(centerDepth, waterHere));
 		return;
 	}
 
@@ -503,7 +523,7 @@ void main()
 	if (any(lessThan(prevUV, vec2(0.0))) || any(greaterThan(prevUV, vec2(1.0))))
 	{
 		/* Off-screen reprojection: no usable history (magenta in every debug view). */
-		outResolved = debugView > 0.5 ? debugOutput(vec3(1.0, 0.0, 1.0), current) : vec4(current, centerDepth);
+		outResolved = debugView > 0.5 ? debugOutput(vec3(1.0, 0.0, 1.0), current) : vec4(current, taggedDepth(centerDepth, waterHere));
 		return;
 	}
 
@@ -551,6 +571,13 @@ void main()
 		historyFraction.y
 	);
 	bool historyMarked = any(lessThan(historyTags, vec4(0.0)));
+	/* How much of the history is WATER (taggedDepth()), the same bilinear read. */
+	vec4 historyWaters = vec4(holdsWater(historyTags.x), holdsWater(historyTags.y), holdsWater(historyTags.z), holdsWater(historyTags.w));
+	float historyWater = mix(
+		mix(historyWaters.w, historyWaters.z, historyFraction.x),
+		mix(historyWaters.x, historyWaters.y, historyFraction.x),
+		historyFraction.y
+	);
 	/* A ZERO tag is the REACTIVE mark (below): a linear depth is never 0 (at least the near plane), so it costs the depth
 	 * nothing. */
 	bool historyReactive = any(equal(historyTags, vec4(0.0)));
@@ -573,6 +600,15 @@ void main()
 	bool foreignMotion = dilationPixels > 0.5;
 	bool edge = farthestLinear > nearestLinear * 1.05;
 	bool objectLeft = historyMarked && !edge;
+
+	/* THE WATER IS KNOWN BY WHAT IT IS (owner decision, 2027-01-01). Where a swell meets a shore, the water which draws back and the wet sand it
+	 * uncovers stand at the same depth within the margin above, and the sand has no motion of its own: the foam stayed in the history, one line
+	 * per position of the waterline. The history holds water or it does not (taggedDepth()), and is rejected where that changed. Water seen
+	 * anywhere in the 3x3 is no change: a still shoreline falls on both sides with the jitter, and keeps its accumulation. Told by its speed
+	 * instead, the water was right and the foliage was not: a leaf crosses any threshold all the time (`forest`, 3.6 -> 5 % rejected). */
+	bool waterLeft = historyWater > 0.01 && !waterNear;
+	bool waterCame = waterHere && historyWater < 0.5;
+	bool waterOut = waterHere || (waterNear && historyWater >= 0.5);
 	/* The REACTIVE mask (FSR 2's reactive mask, UE's responsive AA): light the velocity cannot explain — a beam that
 	 * re-strikes its arc draws a new shape in place, with no motion to reproject. Where it is set the current frame
 	 * wins (blendAlpha -> 1 below), and the history is tagged REACTIVE (alpha 0, see the output): next frame, when the
@@ -592,7 +628,7 @@ void main()
 	 * only this tag tells the next frame. */
 	reactiveOut = reactiveOut || mediaSlide > 0.0;
 #endif
-	bool rejected = !sameSurface || objectLeft || historyReactive;
+	bool rejected = !sameSurface || objectLeft || waterLeft || waterCame || historyReactive;
 	bool markOut = foreignMotion || (historyMarked && edge);
 
 	/* LARGE CHANGE (owner decision 2026-11-01): what the depth cannot see — a SHADING change on unchanged geometry (a
@@ -728,8 +764,10 @@ void main()
 		return;
 	}
 
-	/* History alpha: the signed linear depth (negative = motion mark), or 0 = the reactive mark (one frame long). */
-	outResolved = vec4(result, reactiveOut ? 0.0 : (markOut ? -centerDepth : centerDepth));
+	/* History alpha: the signed linear depth (negative = motion mark, its last bit = water), or 0 = the reactive mark (one frame long). */
+	float depthOut = taggedDepth(centerDepth, waterOut);
+
+	outResolved = vec4(result, reactiveOut ? 0.0 : (markOut ? -depthOut : depthOut));
 }
 )GLSL";
 

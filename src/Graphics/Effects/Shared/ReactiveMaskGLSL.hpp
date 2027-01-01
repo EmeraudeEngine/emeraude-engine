@@ -27,12 +27,13 @@
 #pragma once
 
 /**
- * @brief The bands of the red of the reactive mask (`FrameContext::reactive`, R8G8_UNORM): what a pixel asks the temporal anti-aliasing for,
+ * @brief The bands of the red of the reactive mask (`FrameContext::reactive`, R8G8B8A8_UNORM): what a pixel asks the temporal anti-aliasing for,
  * because something moves there which the velocity does not tell. One value, written with a MAX or a replacement:
  * - up to 0.49, a GRADED request: less history, nothing thrown away (the caustics of a sea, a file material which reads the time);
  * - @ref ClipValue, what moves is SMOOTH and adds to the picture (a flame, a spark drawn as a sprite): the history is clipped to the present
  * neighbourhood, and tagged for the next frame. The edges seen through it keep their accumulation;
  * - 1, it is SHARP (a beam): the history is replaced, and tagged.
+ * @note The green is the share the blended sprites cover, the alpha is 1 where the pixel shows water (Saphir::Generator::SceneRendering).
  * @note GLSL texts: a number through std::to_string() follows the locale.
  */
 namespace EmEn::Graphics::ReactiveMaskGLSL

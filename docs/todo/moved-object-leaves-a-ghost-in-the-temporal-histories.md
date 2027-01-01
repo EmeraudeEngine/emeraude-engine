@@ -51,10 +51,10 @@ A wrong picture a user sees: where an object was, something of it stays for a wh
 
 - The first frames after the jump are what matters: a picture a second cannot prove the absence.
 - A reduced contact sheet hides thin trails (item `taa-lines-under-the-horizon`): read the captures at full size.
-- A frame rate changes the picture of a trail (item `taa-smears-the-swell-on-a-shore`): note the frames per second.
+- A frame rate changes the picture of a trail (the swell on a shore: stripes at 12 frames per second, a comb at 60, the TAA doc § The WATER is known by what it is): note the frames per second.
 
 ## References
 
-- Items `path-ghost-in-indirect-diffuse-history`, `taa-lines-under-the-horizon`, `taa-smears-the-swell-on-a-shore`,
+- Items `path-ghost-in-indirect-diffuse-history`, `taa-lines-under-the-horizon`,
   `particles-and-translucents-report-no-motion`.
 - The peers' pictures are not in the repository.

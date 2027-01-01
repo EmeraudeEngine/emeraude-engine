@@ -315,6 +315,16 @@ namespace EmEn::Saphir::Generator
 			bool asksHistoryClip () const noexcept;
 
 			/**
+			 * @brief Returns whether the program tells the anti-aliasing that the pixel shows WATER (the reactive mask's alpha): an ocean, or
+			 * a surface whose material declares its water (Material::Interface::waterVolume()), out of its light passes.
+			 * @note The water which leaves a shore and the sand it uncovers stand at the same depth: nothing else tells that the history
+			 * holds the one and no longer the other (Effects/Resolve/TAA.cpp).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool showsWater () const noexcept;
+
+			/**
 			 * @brief Returns whether the fragment stage writes the depth of what the geometry shows (LightGenerator::declareSurfaceRelief()).
 			 * @note Where there is a G-buffer only: nothing rebuilds a position from the depth of the other targets.
 			 * @pre The material has set the light generator up.

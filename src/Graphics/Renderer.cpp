@@ -1583,9 +1583,11 @@ namespace EmEn::Graphics
 		/* Reactive mask for MRT: how far the temporal passes must distrust their history at a pixel (an emissive
 		 * overlay whose light the velocity cannot explain — a beam re-striking its arc). Its consumers are the
 		 * velocity's, so it lives with it. Red: the mask of FSR 2 / DLSS, for a future upscaler. Green: the share of the
-		 * pixel blended sprites cover (a smoke), which hides the surface of the G-buffer as much. */
+		 * pixel blended sprites cover (a smoke), which hides the surface of the G-buffer as much. Alpha: 1 where the pixel shows
+		 * water (owner decision 2027-01-01: the TAA rejects its history where the water came or left). Blue is free: a colour
+		 * attachment of three 8-bit channels is no guaranteed format. */
 		const auto reactiveFormat = needsVelocity
-			? VK_FORMAT_R8G8_UNORM
+			? VK_FORMAT_R8G8B8A8_UNORM
 			: VK_FORMAT_UNDEFINED;
 
 		/* The light of the blended sprites apart from the surface behind them, for the passes which lay the air of the scene:

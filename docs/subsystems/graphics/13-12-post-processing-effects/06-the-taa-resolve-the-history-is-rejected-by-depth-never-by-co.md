@@ -191,7 +191,7 @@ filtered) decides whether the history is still valid.
 
 The depth rule cannot see a SHADING change on unchanged geometry, and an additive overlay outside the depth buffer
 is exactly that: a beam that re-strikes its arc draws a new shape in place. The scene target carries a reactive
-mask (red of an `R8G8_UNORM`, location 5, copied to the grab pass, `FrameContext::reactive`, binding 4), written by a material
+mask (red of an `R8G8B8A8_UNORM`, `R8G8_UNORM` until 2027-01-01, location 5, copied to the grab pass, `FrameContext::reactive`, binding 4), written by a material
 with `Material::Interface::reactiveMaskExpression()`. The resolve:
 
 - `blendAlpha = mix(blendAlpha, 1, reactive)`: the current frame wins where the mask is set;
@@ -278,6 +278,35 @@ a **MAX** blend on the red channel — the value the sea term leaves (`LightGene
 term skips. The shader declares the output and the pipeline unmasks it from the pass type alone, so a cached program
 and its pipeline agree by construction. A material's own mask (outside a light pass, REPLACE) is unchanged, and MAX
 keeps it. The other light types still mask the attachment.
+
+### The WATER is known by what it is — the swell on a shore (owner decision, 2027-01-01)
+
+**The report (owner, 2026-12-29)**: the swell smears on the shore. At 12 frames per second the foam stayed on the wet sand in white stripes, one per position
+of the waterline; at 60 it was a comb of thin lines.
+
+**The cause**, read in views 1 and 2 of `DebugView`: the water which draws back and the sand it uncovers stand at the same depth within the 1 % of the
+depth rule, and the sand has no motion. Nothing told the resolve that the surface had changed, so the foam faded at the pace of the accumulation.
+
+**The rule**: what shows water says so, and the history remembers it.
+- `SceneRendering::showsWater()` — an ocean, or a surface whose material declares its water (`Material::Interface::waterVolume()`) — writes 1 in the **alpha of
+  the reactive mask**, outside the light passes. It is REPLACED, with blend factors of its own: the red (caustics) and the green (sprites hidden by the sea) keep theirs.
+- The history keeps it in the **last bit of its 16-bit depth** (`taggedDepth()`, `holdsWater()`): no image more, the precision of that depth halved (0.2 % at
+  worst, against the 1 % of the test). Written on the early returns too (first frame, reprojection outside the picture).
+- Rejected: a history which holds water where the 3x3 shows none (`waterLeft`), and a pixel of water whose history holds less than half (`waterCame`).
+  Water anywhere in the 3x3 is no change: a still shoreline falls on both sides with the jitter and keeps its accumulation.
+
+**What was tried and set aside**: telling the water by its SPEED (Unity HDRP's *speed rejection* compares velocities). The shore was right, but a leaf
+crosses any threshold all the time: `forest` rejected about 5 % of its pixels instead of 3.6 %. Unreal's *Responsive AA* lowers the history of the whole
+material: the sea would lose its anti-aliasing everywhere for a defect of its edge.
+
+| Share of the pixels rejected, parked, 60 frames per second, two bursts | Before | Since |
+|---|---|---|
+| `forest` | 3.56 / 3.60 % | 3.58 / 3.61 % |
+| `water-world` (an ocean) | 0.02 / 0.02 % | 0.03 / 0.03 % |
+| `liminal` (a flat water, a still shoreline) | 0.00 / 0.00 % | 0.00 / 0.00 % |
+
+The shore of `terrain` is clean at 12, 60 and 200 frames per second, and with the eye moving sideways at 60. Cost: 2 bytes per pixel in two images (the scene target and
+the chain's copy), 19 MB at 2880 x 1620; the GPU time was not measured. Run `2027-01-01-rtx-3070-ti-taa-water-identity-on-a-shore`.
 
 ### What is no polygon and moves: the clouds, the light shafts, the sprites which add their light (2026-12-28)
 

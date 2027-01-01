@@ -26,7 +26,7 @@ too; its code is under the Unreal EULA (ideas only, never code) and it is not pa
 
 ## What remains
 
-0. ⚠️ Input already available (2026-09-28): a REACTIVE MASK, the red of an `R8G8_UNORM`, in the scene target
+0. ⚠️ Input already available (2026-09-28): a REACTIVE MASK, the red of an `R8G8B8A8_UNORM`, in the scene target
    and the post-process grab pass (`SceneRenderTarget::reactiveImage()`, `FrameContext::reactive`; graphics doc 33).
    Red is written by the beams, the materials which use the time and the caustics of a sea; green by the blended sprites, as the share of
    the pixel they cover (graphics doc 57): the other half of what an upscaler asks (the composition mask of FSR 2).
