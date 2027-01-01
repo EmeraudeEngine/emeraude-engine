@@ -194,6 +194,17 @@ namespace EmEn::Audio
 			}
 
 			/**
+			 * @brief Returns the hash of the content of the file.
+			 * @return uint64_t 0 when no soundfont is loaded.
+			 */
+			[[nodiscard]]
+			uint64_t
+			contentHash () const noexcept
+			{
+				return m_contentHash;
+			}
+
+			/**
 			 * @brief Returns the number of presets in the soundfont.
 			 * @return int Number of presets, or 0 if no soundfont loaded.
 			 */
@@ -226,6 +237,7 @@ namespace EmEn::Audio
 			bool onDependenciesLoaded (const std::stop_token & stopToken) noexcept override;
 
 			tsf * m_tsf{nullptr};
+			uint64_t m_contentHash{0};
 			size_t m_sampleBytes{0}; ///< The estimated size of the samples TinySoundFont holds.
 	};
 }

@@ -51,6 +51,7 @@
 #include "Audio/EffectSlot.hpp"
 #include "Audio/ExternalInput.hpp"
 #include "Audio/ListenerMedium.hpp"
+#include "Audio/MIDILevelCache.hpp"
 #include "Audio/OpenALHandles.hpp"
 #include "Audio/Recorder.hpp"
 #include "Audio/TrackMixer.hpp"
@@ -255,6 +256,17 @@ namespace EmEn::Audio
 			trackMixer () const noexcept
 			{
 				return m_trackMixer;
+			}
+
+			/**
+			 * @brief Returns what keeps the level of the MIDI songs from a launch to the next.
+			 * @return const MIDILevelCache &
+			 */
+			[[nodiscard]]
+			const MIDILevelCache &
+			midiLevelCache () const noexcept
+			{
+				return m_midiLevelCache;
 			}
 
 			/**
@@ -574,6 +586,7 @@ namespace EmEn::Audio
 
 			PrimaryServices & m_primaryServices;
 			Resources::Manager & m_resourceManager;
+			MIDILevelCache m_midiLevelCache;
 			ExternalInput m_externalInput{m_primaryServices};
 			Recorder m_recorder{m_primaryServices, *this};
 			TrackMixer m_trackMixer{m_primaryServices, m_resourceManager, *this};

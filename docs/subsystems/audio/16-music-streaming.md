@@ -163,7 +163,8 @@ Owner decision: a true live rendering, the level found ahead by a quick renderin
 the background into memory; an automatic gain).
 
 - **The load** reads the file and renders it once at 11 025 Hz for its level and its length (base
-  `MIDIRenderer::estimate()`): a quarter of a second for a usual song, 1.3 s at most over 28. `MusicResource::midiSong()` gives
+  `MIDIRenderer::estimate()`): a quarter of a second for a usual song, 1.3 s at most over 28, 2.9 s for `Doom/038`. Both are
+  then kept on disk (§ The level of a MIDI song is kept on disk). `MusicResource::midiSong()` gives
   the song, `localData()` is empty; 1.4 KB in the memory census for a song of 13 s, against 2.5 MB before.
 - **`MIDIStream`** (one per playing track, two during a cross-fade) owns the thread that renders, a second ahead, into a ring
   of a second (192 KB at 48 kHz). The mixer's event thread takes what is ready (`read()`) and never waits for a rendering.
@@ -194,6 +195,31 @@ to 150 ms (runs `2026-12-31-apple-m6-midi-rendered-while-it-plays-validation` an
 A slow machine (Raspberry Pi 5, the same day, run `2026-12-31-rpi5-midi-rendered-and-driven-while-it-plays`): 2 to 20 % of a core for
 12 songs, 0 underrun line, `default` drawn by the processor beside included. ⚠️ What is long there is the START of a song: its
 level is estimated over its whole length at the load (`MIDIRenderer::estimate()`), up to 4.7 s (`Doom/038`; 2.8 s on the Linux main machine).
+Since 2027-01-01 only the first load of a song pays it: next section.
+
+### The level of a MIDI song is kept on disk (`MIDILevelCache`, 2027-01-01)
+
+Owner decision: the song plays at once from its second load on, in the same launch or in a later one; the sound is unchanged.
+
+- `MIDILevelCache` belongs to `Audio::Manager`, opened at its start. `MusicResource::prepareMidi()` asks it for the level and
+  the length; it reads them, or estimates them and writes them.
+- One file of 40 bytes per song in `<cache directory>/midi-levels`, written aside then renamed. It is found by the CONTENT of
+  the song and of its SoundFont (`SoundfontResource::contentHash()`), never by a name: an edited song is estimated again.
+- **The sound has a version**, `MIDIRenderer::SoundVersion` (emeraude-base). The stamp of the directory holds it
+  (`IO::ensureCacheSchema()`): another version empties the directory. ⚠️ Changing an instrument, a drum or the reverb without
+  raising it would serve the former levels: the base test `theSoundVersionFollowsTheSound` fails then. It does not see a
+  change under 0.5 % of the peaks of a family.
+- A missing, damaged or foreign file is estimated again and replaced, without a message. A directory that cannot be used:
+  one warning at the start, and every song is estimated as before.
+- Nothing prunes the directory: a few hundred songs hold a megabyte or two of disk blocks. It is to join the engine's
+  sweep when that exists (item `renderer-cache-pruning`). `--clear-renderer-cache` does not clear it: it is no renderer cache.
+- Unreal Engine 5 and Unity play a recorded music from samples prepared in the editor: nothing to find at the load. Here a song
+  is read as it is, so its level is found once on the machine of the player: below them at the first listening, equal after.
+
+Measured (Linux, Release, no scene, window-less, generated instruments, three launches of each, the machine otherwise idle;
+run `2027-01-01-i9-14900k-midi-level-kept-on-disk`), from the command to a position above 0: `Doom/038` 2.9 s → 0.05 s,
+`Tyrian/Zanacs` 1.1 s → 0.04 s, `Doom/001` 0.35 s → 0.07 s, `Kyrandia2/Ferry` 0.06 s → 0.03 s. The cases above were
+each provoked. NOT measured: macOS, Windows, the Raspberry Pi.
 
 ### A MIDI song the game drives (`TrackMixer::playLive()`, 2026-12-31)
 
@@ -236,7 +262,7 @@ NOT measured: a SoundFont in the application, the delay on macOS, Windows and th
 - Two or three tracks stay decoded in full (the longest of this playlist: 30 MB), MIDI songs excepted since 2026-12-31. Decoding on the fly from the file
   would bring that down to the ring alone; it was weighed and NOT decided (incremental decoders in emeraude-base, file
   reading off the mixer's thread, no answer for script musics). No item is open for it.
-- A track is decoded again each time its turn comes (a MIDI is read and measured again): the preload hides it in a normal
+- A track is decoded again each time its turn comes (a MIDI is read again, its level comes from the disk): the preload hides it in a normal
   playback, a far jump waits for it.
 - A track that finishes loading after the mixer let it go stays in the container until the next release request.
 - A seek on a paused track starts the source and pauses it at once: a few milliseconds may be heard.

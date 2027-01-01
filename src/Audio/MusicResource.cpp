@@ -45,6 +45,7 @@
 #include "BlobTrait.hpp"
 #include "IO/IO.hpp"
 #include "Manager.hpp"
+#include "MIDILevelCache.hpp"
 #include "MIDIStream.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Container.hpp"
@@ -53,7 +54,6 @@
 #include "SoundfontResource.hpp"
 #include "Tracer.hpp"
 #include "WaveFactory/FileIO.hpp"
-#include "WaveFactory/MIDIRenderer.hpp"
 #include "WaveFactory/Processor.hpp"
 #include "WaveFactory/SFXScript.hpp"
 #include "WaveFactory/Synthesizer.hpp"
@@ -110,9 +110,9 @@ namespace EmEn::Audio
 		options.soundfont = soundfont != nullptr ? soundfont->handle() : nullptr;
 		options.stopToken = stopToken;
 
-		const auto estimation = WaveFactory::MIDIRenderer::estimate(song->file, options);
+		const auto level = this->serviceProvider().audioManager().midiLevelCache().estimate(song->file, soundfont != nullptr ? soundfont->contentHash() : 0, options);
 
-		if ( !estimation )
+		if ( !level.has_value() )
 		{
 			/* NOTE: A stopped rendering is the owner's doing, not an error (the cancelled loads get one summary line). */
 			if ( !stopToken.stop_requested() )
@@ -123,8 +123,8 @@ namespace EmEn::Audio
 			return false;
 		}
 
-		song->gain = estimation->gain();
-		song->frameCount = static_cast< size_t >(estimation->seconds * static_cast< double >(m_frequency.hz()));
+		song->gain = level->gain;
+		song->frameCount = static_cast< size_t >(level->seconds * static_cast< double >(m_frequency.hz()));
 
 		m_midiSong = std::move(song);
 

@@ -31,6 +31,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 /* TinySoundFont implementation (must be defined in exactly one .cpp file). */
@@ -171,6 +172,8 @@ namespace EmEn::Audio
 
 			return false;
 		}
+
+		m_contentHash = Base::Hash::FNV1a(std::string_view{fileData.data(), fileData.size()});
 
 		/* The 16-bit samples of the file, nearly all of it, are held as float. */
 		m_sampleBytes = fileData.size() / sizeof(int16_t) * sizeof(float);

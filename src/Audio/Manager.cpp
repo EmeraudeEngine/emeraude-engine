@@ -50,7 +50,7 @@
 #include "Audio/OpenALExtensions.hpp"
 #include "Audio/Types.hpp"
 #include "BlobTrait.hpp"
-#include "Logging/Severity.hpp"
+#include "FileSystem.hpp"
 #include "Math/Base.hpp"
 #include "Math/Vector.hpp"
 #include "Physics/EnvironmentPhysicalProperties.hpp"
@@ -297,6 +297,8 @@ namespace EmEn::Audio
 			TraceWarning{ClassId} << "The OpenAL context reports " << m_contextAttributes[ALC_FREQUENCY] << " Hz, outside [" << WaveFactory::Frequency::MinimumHz << ", " << WaveFactory::Frequency::MaximumHz << "] Hz: keeping " << m_playbackFrequency.hz() << " Hz.";
 		}
 		m_musicChunkSize = settings.getOrSetDefaultInRange< uint32_t >(AudioMusicChunkSizeKey, DefaultAudioMusicChunkSize, MinAudioMusicChunkSize, MaxAudioMusicChunkSize);
+
+		m_midiLevelCache.open(m_primaryServices.fileSystem().cacheDirectory(MIDILevelCache::DirectoryName));
 
 		/* NOTE: The recorder uses a loopback device with a thread-local context.
 		 * It MUST be initialized before any alGen/alListener calls so that

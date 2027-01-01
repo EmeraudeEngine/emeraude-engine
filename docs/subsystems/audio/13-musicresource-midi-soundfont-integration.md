@@ -55,6 +55,7 @@ additive synthesizer. Checked in the application: `UpperCaseElise.MID` waits for
 ### Code References
 - `MusicResource.cpp:load()` - Dependency setup for MIDI files
 - `MusicResource.cpp:prepareMidi()` - The file, its level and its length, for both kinds of instruments
+- `MIDILevelCache.cpp:estimate()` - The level and the length, kept on disk (doc 16)
 - `MIDIStream.hpp` - `MIDISong`, and the thread that renders it
 - `MusicResource.cpp:onDependenciesLoaded()` - Finalization with soundfont
 - `MusicResource.hpp:m_soundfontDependency` - Soundfont reference
