@@ -87,4 +87,10 @@ First user: `forest`'s chick, an `Emerald` whose volume thickness is measured on
 ### Garbage Collection
 - `use_count() == 1` → only Container holds the resource
 - `unloadUnusedResources()` to free memory
+- **A purge is finished later** (`Manager::unloadSurvivors()`, owner decision 2027-01-01). At the moment of a purge, two holders are not users: the loading task of a resource (and, through it, every dependency already loaded), and the pass over the
+  CPU copies (`releaseIdleLocalData()`), which copies the references of a WHOLE container: 393 images of a scene were missed that way. The purge remembers what it left (weak references, `ContainerInterface::trackSurvivors()`); the main loop runs a pass
+  every 250 ms, the most complex types first, and unloads what nobody holds any more, until nothing remembered is loading and four passes in a row found nothing. Then it costs one lock per cycle.
+  - A resource created or asked for by its name AFTER the purge is never touched, even one nobody holds: a preload for the next scene (`Container::findRequestedResource()`, the only way to a resource already held). ⚠️ Without that, two preloaded sounds of
+    the next scene, which the previous one had left loading, were unloaded: their first use would have been late.
+  - Chosen over a cancellation of the loadings: every kind of loading would have to be cut short, and the memory is only taken for the time of the loading. Unreal Engine collects periodically, whatever the age of an object.
 - Keep Default resources in permanent cache

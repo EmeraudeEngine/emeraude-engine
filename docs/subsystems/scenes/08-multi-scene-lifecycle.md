@@ -60,8 +60,9 @@ failure paths of the two viewers deleted the scene while their local pointer hel
 `docs/rundb/2027-01-01-rtx-3070-ti-viewer-scene-memory-released.md`). ⚠️ `activeSceneSnapshot()` HOLDS the scene until the end of the full expression: never in the same condition as a deletion. ⚠️ A function that fills a scene and may fail returns a
 `bool`; its caller, which holds nothing else, releases the scene and deletes it (`ModelViewer::populateScene()`, `ImageViewer::populateScene()`).
 
-**Known gap, a resource still LOADING when its scene is deleted outlives it** (2027-01-01): the purge that follows the deletion runs once, while the loading still holds the resource; nothing purges again before the next scene destruction. Measured: an
-OBJ viewed then closed at once leaves the sky of the viewer, 128 MiB, until the next scene is deleted; closed 2 s later, nothing (1 s later: one or the other). Item `a-resource-still-loading-outlives-its-scene`.
+**What the purge had to leave is unloaded afterwards** (owner decision 2027-01-01): a resource still loading is held by its loading, and the pass over the CPU copies holds every resource of a container while it runs. `Resources::Manager::unloadSurvivors()`, at
+every cycle of the main loop, comes back for them (resources doc 04 § Garbage Collection). Before, a viewer closed at once kept its sky, 128 MiB, until the next scene deletion (run
+`docs/rundb/2027-01-01-rtx-3070-ti-scene-deleted-while-it-loads.md`).
 
 **Writer preference** (fixed 2026-09-24, owner decision): every exclusive section on
 `m_activeSceneSharedAccess` — `disableActiveScene`, `enableScene`, `deleteScene`,

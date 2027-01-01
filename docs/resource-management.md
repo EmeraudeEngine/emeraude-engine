@@ -523,6 +523,7 @@ size_t Manager::unloadUnusedResources() {
 ### When to Trigger GC
 
 - After scene transitions (old scene resources released)
+- Once: what is still loading at that moment is unloaded afterwards by `Manager::unloadSurvivors()` (main loop; `docs/subsystems/resources/04-development-patterns.md` § Garbage Collection)
 - When memory pressure is detected
 - Manual trigger via console command
 - Periodic cleanup (e.g., every 60 seconds)

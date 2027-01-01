@@ -15,7 +15,7 @@
 	ENTITIES (services, sub-services, threads), DEPS, EVENTS (the ordered run), STATIONS / SYNCS (the metro), FLOWS,
 	NOTES. A change to a start or terminate order, a loop, a stop path, a thread, a lock / queue / fence between
 	threads, a dependency, or a service's structure updates that data in the same session. Code references are
-	SYMBOLS (file + function), never line numbers. Written from the code on 2026-12-31 (engine develop + working tree).
+	SYMBOLS (file + function), never line numbers. Written from the code on 2027-01-01 (engine develop + working tree).
 	The update procedure, its checker (every id, reference, file and symbol) and its screenshots: the `engine-schemas`
 	skill of projet-alpha (.claude/skills/engine-schemas/, plan sheet plans/lifecycle-map.md).
 -->
@@ -251,7 +251,7 @@
 		<h1>Emeraude Lifecycle Map</h1>
 		<p class="muted">One run of the engine, every service and thread in it, who depends on whom, who waits for whom, and
 			what each service holds inside. Pick anything in one view: it stays selected in the others and its details open
-			beside it. Written from the code on 2026-12-31; references are symbols, search them.</p>
+			beside it. Written from the code on 2027-01-01; references are symbols, search them.</p>
 	</div>
 </header>
 <nav class="tabs gutter" aria-label="Views">
@@ -531,7 +531,7 @@ const STATIONS = [
 	["c-m2", "main", 480, "failure checks · onWindowChanged()", ["t-main", "renderer"], "Renderer usable? A pending window change runs onWindowChanged() (main thread only). Swap-chain given up → stopOnVideoMemoryExhaustion() / stopOnDeviceLoss()."],
 	["c-m3", "main", 590, "signals · stop deadline", ["t-main"], "A caught SIGTERM / SIGHUP / SIGINT → requestSystemStop(); checkSystemStopDeadline(). Served while paused too."],
 	["c-m4", "main", 700, "console.poll() · MCP", ["t-main", "console", "scenes"], "Executes the queued TCP commands and MCP requests. A command touching the active scene goes through an exclusive access or betweenLogicCycles()."],
-	["c-m5", "main", 810, "Net / API dispatch · shader failures", ["t-main", "netmanager", "apiclient", "shadermanager"], "Observers of completed transfers and API requests run here, whatever worker finished them; queued shader-compilation failures go to the application hook."],
+	["c-m5", "main", 810, "Net / API dispatch · shader failures", ["t-main", "netmanager", "apiclient", "shadermanager", "resources"], "Observers of completed transfers and API requests run here, whatever worker finished them; queued shader-compilation failures go to the application hook. Then unloadSurvivors(): what the last purge had to leave (still loading, or held by a background pass) is unloaded, every 250 ms until nothing of it loads any more."],
 	["c-m6", "main", 920, "onCoreMainLoopCycle()", ["t-main", "userservices"], "The application's main-loop hook. Runs while paused too, at the same cadence. updateSceneTimersPause() follows it: the active scene's timers stop and restart with the pause."],
 	["c-l1", "logic", 400, "withLogicCycle", ["t-logic", "scenes"], "Gives way to the accesses already announced, then takes the logic-cycle lock for the whole cycle: scene logic, application logic and publication form one unit against exclusive accesses."],
 	["c-l2", "logic", 510, "Scene::processLogics()", ["t-logic", "scenes", "physics", "input"], "Under a SHARED access to the active scene: actors, the node controllers (they apply what their input callbacks recorded on the main thread, S22; a gamepad is read from the input atomics, S4), physics (resolveCollisions), node animations. A static entity with nothing to do is at rest and is not visited."],
@@ -611,7 +611,7 @@ const FLOWS = [
 			["render", "Bindless registration", "RT material textures, light projections and the environment cubemap are registered in the scene's BindlessTextureSet; syncTextureSet() mirrors it into the global table every frame.", "descriptor writes for this frame slot."],
 			["render", "Draw", "renderOpaque / renderLightedSelection → RenderableInstance::render(readStateIndex); the submit waits the upload frontier, then present.", "pixels."],
 			["logic", "Release the CPU copy", "releaseIdleLocalData() from the logic thread, at most once a second → a pool pass releases copies idle for 5 s and not leased. A reload is blocking (acquireLocalData, refused on the rendering thread) or not (requestLocalData).", "TaskHandle."],
-			["main", "Unload and destroy", "unloadUnusedResources() erases resources nobody else holds (Shift+F9, SceneDestroyed, shutdown). GPU objects go through the DeferredDestructor, destroyed by the rendering thread after the frames in flight.", "—"]
+			["main", "Unload and destroy", "unloadUnusedResources() erases resources nobody else holds (Shift+F9, SceneDestroyed, shutdown). What was still loading, or held by a background pass, is erased afterwards by unloadSurvivors(), at a cycle of the main loop. GPU objects go through the DeferredDestructor, destroyed by the rendering thread after the frames in flight.", "—"]
 		],
 		fail: "A failed load or onDependenciesLoaded() → Failed, LoadFailed, each parent's dependencyFailed(): a texture falls back to its type's default data, the default for others is to propagate (mesh → Failed). A failed renderable stays not ready and is never drawn. A program that cannot be generated refuses the instance for that render target and that purpose only (drawn elsewhere, nothing removed) until retryFailedPrograms(); a structural failure (no renderable, GPU resources that cannot be created) marks the instance broken and its component is removed." },
 	{ id: "input", name: "A key press, from the keyboard to the screen", lede: "What happens between a physical key and the frame that shows its effect.",

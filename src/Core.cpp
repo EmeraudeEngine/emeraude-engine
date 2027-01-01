@@ -1914,6 +1914,9 @@ namespace EmEn
 		/* And for the shader compilation failures: the application's hook runs HERE, whatever thread compiled. */
 		this->dispatchShaderCompilationFailures();
 
+		/* What the last purge had to leave (a resource still loading when its scene was deleted): unloaded once nobody uses it. */
+		m_resourceManager.unloadSurvivors();
+
 		/* NOTE: External cycle-scheduling contract (scheduleMainLoopCycle()): the cycle
 		 * about to run satisfies a due request. CAS — if a fresher request landed
 		 * concurrently, keep its deadline. */

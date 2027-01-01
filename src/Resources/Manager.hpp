@@ -32,6 +32,7 @@
 /* STL inclusions. */
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <iosfwd>
 #include <memory>
@@ -311,6 +312,8 @@ namespace EmEn::Resources
 			 *
 			 * @note This operation may take multiple passes to resolve dependency chains.
 			 * @note Unloading frees both CPU and GPU memory.
+			 * @note A resource still loading is held by its loading, and a pass over the CPU copies (releaseIdleLocalData())
+			 * holds the resources of a whole container: they stay here, and unloadSurvivors() unloads them afterwards.
 			 * @note Thread-safe operation.
 			 *
 			 * @see memoryOccupied() To check memory before cleanup.
@@ -319,6 +322,15 @@ namespace EmEn::Resources
 			 * @since 0.8.35
 			 */
 			size_t unloadUnusedResources () noexcept;
+
+			/**
+			 * @brief Finishes the last unloadUnusedResources(): unloads what it had to leave, a resource still loading or held
+			 * by a background pass, with the dependencies it held, as soon as nobody uses it.
+			 * @note Called at every cycle of the main loop; a pass runs every SurvivorPassInterval, until nothing the purge
+			 * left is loading any more, then it costs nothing. A resource created or asked for after the purge is never touched.
+			 * @note Thread-safe operation.
+			 */
+			void unloadSurvivors () noexcept;
 
 			/**
 			 * @brief Schedules the release pass of the CPU copies, called every logic cycle: about once a second, when
@@ -650,6 +662,20 @@ namespace EmEn::Resources
 			 */
 			void startSharingServer () noexcept;
 
+			/**
+			 * @brief Returns the containers, the most complex resource types first: the ones that hold the others.
+			 * @return std::vector< ContainerInterface * >
+			 */
+			[[nodiscard]]
+			std::vector< ContainerInterface * > containersByComplexity () const noexcept;
+
+			/** @brief The time between two passes of unloadSurvivors(). */
+			static constexpr std::chrono::milliseconds SurvivorPassInterval{250};
+			/** @brief The passes in a row that must find nothing to unload and nothing loading before the survivors are forgotten.
+			 * @note One second: a resource is loaded slightly BEFORE its loading task releases it, and a pass over the CPU copies
+			 * holds a container's resources for up to some hundreds of milliseconds. */
+			static constexpr uint32_t QuietSurvivorPasses{4};
+
 			/** @brief Reference to the engine's primary services provider. */
 			PrimaryServices & m_primaryServices;
 			/** @brief Map of resource stores, indexed by store name, containing resource metadata. */
@@ -670,6 +696,12 @@ namespace EmEn::Resources
 			std::chrono::steady_clock::duration m_localDataReleaseDelay{std::chrono::seconds{5}};
 			/** @brief When the CPU-copy release pass last ran. */
 			std::chrono::steady_clock::time_point m_lastLocalDataReleasePass;
+			/** @brief When unloadSurvivors() last ran a pass. */
+			std::chrono::steady_clock::time_point m_lastSurvivorPass EMEN_GUARDED_BY(m_survivorsAccess);
+			/** @brief Mutex protecting what the last purge left. Locked BEFORE a container's own mutex. */
+			mutable Base::Mutex m_survivorsAccess;
+			/** @brief The quiet passes left before the survivors are forgotten. 0: nothing is tracked. */
+			uint32_t m_quietSurvivorPassesLeft EMEN_GUARDED_BY(m_survivorsAccess) {0};
 			/** @brief Flag indicating whether dynamic directory scanning is used instead of JSON indexing. */
 			bool m_useDynamicScan{false};
 			/** @brief Flag indicating whether the CPU-copy release pass is on ("Core/Resources/ReleaseLocalData"). */

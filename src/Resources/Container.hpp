@@ -57,15 +57,23 @@
 #include "Mutex.hpp"
 #include "BaseInformation.hpp"
 #include "BaseUtility.hpp"
-#include "Hash/Hash.hpp"
+#include "BlobTrait.hpp"
+#include "Hash/FNV1a.hpp"
 #include "IO/IO.hpp"
 #include "LoadingRequest.hpp"
 #include "ObserverTrait.hpp"
 #include "Tracer.hpp"
 #include "Net/Types.hpp"
-#include "PrimaryServices.hpp"
 #include "ResourceTrait.hpp"
+#include "ThreadPool.hpp"
+#include "ThreadSafety.hpp"
 #include "Types.hpp"
+
+/* Forward declarations. */
+namespace EmEn
+{
+	class PrimaryServices;
+}
 
 namespace EmEn::Resources
 {
@@ -201,6 +209,15 @@ namespace EmEn::Resources
 		[[nodiscard]]
 		EMEN_API std::filesystem::path downloadedFilepath (const PrimaryServices & primaryServices, int ticket) noexcept;
 	}
+
+	/**
+	 * @brief What one pass over the resources a purge left behind did, and found (ContainerInterface::unloadSurvivors()).
+	 */
+	struct SurvivorPass final
+	{
+		size_t unloadedCount{0}; ///< The resources nobody held any more, unloaded by this pass.
+		size_t loadingCount{0}; ///< The resources which have not finished loading.
+	};
 
 	/**
 	 * @class ContainerInterface
@@ -401,6 +418,24 @@ namespace EmEn::Resources
 			 * @version 0.8.35
 			 */
 			virtual size_t unloadUnusedResources () noexcept = 0;
+
+			/**
+			 * @brief Remembers the resources this container holds now, in place of the ones remembered before.
+			 * @note Called after a purge: what is left is in use, or still held by its own loading.
+			 * @see unloadSurvivors(), Manager::unloadUnusedResources()
+			 */
+			virtual void trackSurvivors () noexcept = 0;
+
+			/**
+			 * @brief Unloads the remembered resources that nobody holds any more. A resource created or asked for since is never touched.
+			 * @return SurvivorPass
+			 */
+			virtual SurvivorPass unloadSurvivors () noexcept = 0;
+
+			/**
+			 * @brief Forgets the remembered resources. None is unloaded.
+			 */
+			virtual void forgetSurvivors () noexcept = 0;
 
 			/**
 			 * @brief Releases the CPU copies that may be released (ResourceTrait::releaseLocalDataIfIdle()).
@@ -953,6 +988,75 @@ namespace EmEn::Resources
 				return unloadedResources;
 			}
 
+			/** @copydoc EmEn::Resources::ContainerInterface::trackSurvivors() */
+			void
+			trackSurvivors () noexcept override
+			{
+				const Base::MutexLock scopeLock{m_resourcesAccess};
+
+				m_survivors.clear();
+				m_survivors.reserve(m_resources.size());
+
+				for ( const auto & [name, resource] : m_resources )
+				{
+					m_survivors.emplace(name, resource);
+				}
+			}
+
+			/** @copydoc EmEn::Resources::ContainerInterface::unloadSurvivors() */
+			SurvivorPass
+			unloadSurvivors () noexcept override
+			{
+				/* The references of this function and of the container. */
+				constexpr long OwnReferences{2};
+
+				const Base::MutexLock scopeLock{m_resourcesAccess};
+
+				SurvivorPass pass;
+
+				for ( auto survivorIt = m_survivors.begin(); survivorIt != m_survivors.end(); )
+				{
+					const auto resource = survivorIt->second.lock();
+					const auto resourceIt = m_resources.find(survivorIt->first);
+
+					/* NOTE: No longer in this container: unloaded since, even if another resource took its name. */
+					if ( resource == nullptr || resourceIt == m_resources.end() || resourceIt->second != resource )
+					{
+						survivorIt = m_survivors.erase(survivorIt);
+
+						continue;
+					}
+
+					if ( resource.use_count() == OwnReferences )
+					{
+						m_resources.erase(resourceIt);
+						survivorIt = m_survivors.erase(survivorIt);
+
+						++pass.unloadedCount;
+
+						continue;
+					}
+
+					if ( const auto status = resource->status(); status != Status::Loaded && status != Status::Failed )
+					{
+						++pass.loadingCount;
+					}
+
+					++survivorIt;
+				}
+
+				return pass;
+			}
+
+			/** @copydoc EmEn::Resources::ContainerInterface::forgetSurvivors() */
+			void
+			forgetSurvivors () noexcept override
+			{
+				const Base::MutexLock scopeLock{m_resourcesAccess};
+
+				m_survivors.clear();
+			}
+
 			/** @copydoc EmEn::Resources::ContainerInterface::unloadUnusedResources() noexcept */
 			DepComplexity
 			complexity () const noexcept override
@@ -1200,7 +1304,7 @@ namespace EmEn::Resources
 				const Base::MutexLock scopeLock{m_resourcesAccess};
 
 				/* NOTE: Do not use Container::isResourceLoaded() to prevent from mutex deadlock. */
-				if ( m_resources.contains(resourceName) )
+				if ( this->findRequestedResource(resourceName) != nullptr )
 				{
 					return true;
 				}
@@ -1315,13 +1419,9 @@ namespace EmEn::Resources
 				}
 
 				/* Checks in loaded resources. */
+				if ( auto loadedResource = this->findRequestedResource(resourceName); loadedResource != nullptr )
 				{
-					const auto & loadedIt = m_resources.find(resourceName);
-
-					if ( loadedIt != m_resources.cend() )
-					{
-						return loadedIt->second;
-					}
+					return loadedResource;
 				}
 
 				/* If not already loaded, check in store for loading. */
@@ -1709,6 +1809,33 @@ namespace EmEn::Resources
 			}
 
 			/**
+			 * @brief Returns a resource this container holds, for a caller which asks for it by its name.
+			 * @note What a purge left is wanted again once asked for, even when nobody holds it yet (a preload for the next
+			 * scene): unloadSurvivors() no longer touches it.
+			 * @param resourceName A reference to a string.
+			 * @return std::shared_ptr< resource_t > nullptr when the container does not hold it.
+			 * @pre Caller must hold m_resourcesAccess lock.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< resource_t >
+			findRequestedResource (const std::string & resourceName) noexcept EMEN_REQUIRES(m_resourcesAccess)
+			{
+				const auto resourceIt = m_resources.find(resourceName);
+
+				if ( resourceIt == m_resources.end() )
+				{
+					return nullptr;
+				}
+
+				if ( !m_survivors.empty() )
+				{
+					m_survivors.erase(resourceName);
+				}
+
+				return resourceIt->second;
+			}
+
+			/**
 			 * @brief Internal: Creates a new resource without locking the mutex.
 			 *
 			 * Private version of createResource() for use in contexts where the mutex is already
@@ -1745,17 +1872,13 @@ namespace EmEn::Resources
 				}
 
 				/* Checks in loaded resources. */
+				if ( auto loadedResource = this->findRequestedResource(resourceName); loadedResource != nullptr )
 				{
-					auto loadedIt = m_resources.find(resourceName);
+					TraceWarning{resource_t::ClassId} <<
+						resource_t::ClassId << " resource named '" << resourceName << "' already exists in loaded resources ! "
+						"Use getResource() function instead.";
 
-					if ( loadedIt != m_resources.cend() )
-					{
-						TraceWarning{resource_t::ClassId} <<
-							resource_t::ClassId << " resource named '" << resourceName << "' already exists in loaded resources ! "
-							"Use getResource() function instead.";
-
-						return loadedIt->second;
-					}
+					return loadedResource;
 				}
 
 				auto result = m_resources.emplace(resourceName, std::make_shared< resource_t >(m_serviceProvider, resourceName, resourceFlags));
@@ -1794,13 +1917,9 @@ namespace EmEn::Resources
 			getDefaultResourceUnlocked () noexcept EMEN_REQUIRES(m_resourcesAccess)
 			{
 				/* Checks in loaded resources. */
+				if ( auto loadedResource = this->findRequestedResource(Default); loadedResource != nullptr )
 				{
-					const auto & loadedIt = m_resources.find(Default);
-
-					if ( loadedIt != m_resources.cend() )
-					{
-						return loadedIt->second;
-					}
+					return loadedResource;
 				}
 
 				/* Creates and load the resource. */
@@ -1852,11 +1971,9 @@ namespace EmEn::Resources
 				}
 
 				/* Checks in loaded resources. */
-				const auto & loadedIt = m_resources.find(resourceName);
-
-				if ( loadedIt != m_resources.cend() )
+				if ( auto loadedResource = this->findRequestedResource(resourceName); loadedResource != nullptr )
 				{
-					return loadedIt->second;
+					return loadedResource;
 				}
 
 				/* If not already loaded, check in store for loading. */
@@ -1898,16 +2015,14 @@ namespace EmEn::Resources
 				const auto & name = baseInformation.name();
 
 				/* 1. Check if a resource is not already in the loading queue ... */
-				const auto & resourceIt = m_resources.find(name);
-
-				if ( resourceIt != m_resources.cend() )
+				if ( auto loadedResource = this->findRequestedResource(name); loadedResource != nullptr )
 				{
 					if ( m_verboseEnabled )
 					{
 						TraceInfo{resource_t::ClassId} << "Resource (" << resource_t::ClassId << ") '" << name << "' is already in the loading queue.";
 					}
 
-					return resourceIt->second;
+					return loadedResource;
 				}
 
 				/* Creates a new resource in the loading queue. */
@@ -2116,7 +2231,8 @@ namespace EmEn::Resources
 			std::shared_ptr< std::unordered_map< std::string, BaseInformation > > m_localStore;  ///< Shared store of available resource metadata (name -> BaseInformation).
 			std::unordered_map< std::string, std::shared_ptr< resource_t > > m_resources EMEN_GUARDED_BY(m_resourcesAccess);		///< Map of loaded resources (name -> resource).
 			std::unordered_multimap< int, LoadingRequest > m_externalResources EMEN_GUARDED_BY(m_resourcesAccess);				 ///< Parked download requests (ticket -> request; several resources may share a URL).
-			mutable Base::Mutex m_resourcesAccess;												 ///< Mutex protecting m_resources and m_externalResources.
+			std::unordered_map< std::string, std::weak_ptr< resource_t > > m_survivors EMEN_GUARDED_BY(m_resourcesAccess);	///< What the last purge left and nobody asked for since (name -> resource).
+			mutable Base::Mutex m_resourcesAccess;												 ///< Mutex protecting m_resources, m_externalResources and m_survivors.
 			/* NOTE: Shared with the DiscardedTaskGuards: they count the loads the stop cancelled (stopBackgroundWork() reports
 			 * them in one line). */
 			std::shared_ptr< std::atomic< size_t > > m_discardCount{std::make_shared< std::atomic< size_t > >(0)};

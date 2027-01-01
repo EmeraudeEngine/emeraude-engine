@@ -446,8 +446,8 @@ namespace EmEn::Resources
 		return bytes;
 	}
 
-	size_t
-	Manager::unloadUnusedResources () noexcept
+	std::vector< ContainerInterface * >
+	Manager::containersByComplexity () const noexcept
 	{
 		std::vector< ContainerInterface * > sortedContainers;
 		sortedContainers.reserve(m_containers.size());
@@ -461,6 +461,14 @@ namespace EmEn::Resources
 		std::ranges::sort(sortedContainers, [] (const ContainerInterface * a, const ContainerInterface * b) {
 			return static_cast< int >(a->complexity()) > static_cast< int >(b->complexity());
 		});
+
+		return sortedContainers;
+	}
+
+	size_t
+	Manager::unloadUnusedResources () noexcept
+	{
+		const auto sortedContainers = this->containersByComplexity();
 
 		size_t totalUnloaded = 0;
 		size_t passUnloaded = 0;
@@ -477,7 +485,89 @@ namespace EmEn::Resources
 			totalUnloaded += passUnloaded;
 		} while ( passUnloaded > 0 );
 
+		/* NOTE: A resource still loading is held by its loading, with everything it depends on, and the pass over the CPU
+		 * copies holds every resource of the container it visits: unloadSurvivors() comes back for them. Without it, the sky
+		 * of a scene deleted while loading (128 MiB), or its 393 images, stayed until the next deletion (2027-01-01). */
+		{
+			const Base::MutexLock lock{m_survivorsAccess};
+
+			for ( auto * container : sortedContainers )
+			{
+				container->trackSurvivors();
+			}
+
+			m_lastSurvivorPass = std::chrono::steady_clock::now();
+			m_quietSurvivorPassesLeft = QuietSurvivorPasses;
+		}
+
 		return totalUnloaded;
+	}
+
+	void
+	Manager::unloadSurvivors () noexcept
+	{
+		const Base::MutexLock lock{m_survivorsAccess};
+
+		if ( m_quietSurvivorPassesLeft == 0 )
+		{
+			return;
+		}
+
+		const auto now = std::chrono::steady_clock::now();
+
+		if ( now - m_lastSurvivorPass < SurvivorPassInterval )
+		{
+			return;
+		}
+
+		m_lastSurvivorPass = now;
+
+		const auto sortedContainers = this->containersByComplexity();
+
+		size_t totalUnloaded = 0;
+		size_t loadingCount = 0;
+		bool unloading = true;
+
+		/* NOTE: A resource unloaded releases its dependencies, in a container already visited or not: again until nothing is
+		 * left to unload. Bounded: each turn but the last one unloads a resource. */
+		while ( unloading )
+		{
+			SurvivorPass pass;
+
+			for ( auto * container : sortedContainers )
+			{
+				const auto containerPass = container->unloadSurvivors();
+
+				pass.unloadedCount += containerPass.unloadedCount;
+				pass.loadingCount += containerPass.loadingCount;
+			}
+
+			totalUnloaded += pass.unloadedCount;
+			loadingCount = pass.loadingCount;
+			unloading = pass.unloadedCount > 0;
+		}
+
+		if ( totalUnloaded > 0 )
+		{
+			TraceInfo{ClassId} << totalUnloaded << " resource(s) the last purge had to leave (still loading, or held by a background pass) unloaded.";
+		}
+
+		if ( totalUnloaded > 0 || loadingCount > 0 )
+		{
+			m_quietSurvivorPassesLeft = QuietSurvivorPasses;
+
+			return;
+		}
+
+		--m_quietSurvivorPassesLeft;
+
+		if ( m_quietSurvivorPassesLeft == 0 )
+		{
+			for ( auto * container : sortedContainers )
+			{
+				container->forgetSurvivors();
+			}
+		}
 	}
 
 	bool
