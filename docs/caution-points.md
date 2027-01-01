@@ -10846,3 +10846,16 @@ displaced read leaves the picture and `clamp()` brought it back onto the last ro
 ⚠️ **For the next read displaced in screen space** (a distortion, a heat haze, a reflection offset): a clamp of the
 coordinates is never the answer to a read which leaves the picture — it repeats a row or a column. Bound the
 displacement, or fade it, before the read.
+
+## Platform — MSVC lays a constexpr array of pointers to members out wrong, and says nothing (2027-01-01, FIXED)
+**Symptom:** on Windows, Release and Debug, 0xc0000005 in `strlen` at every start, during the initialization of the scene
+manager; the builds had 0 warning at `/W4 /WX`, Linux and macOS ran.
+**Mechanism:** `constexpr std::array< Effect, 4 >`, an aggregate which held two pointers to member FUNCTIONS of classes with
+several bases, one of them null in some elements. MSVC 19.44 writes those elements 4 bytes short: every field after them, and
+every following element, is read beside its place. Seen in the object file (relocations 60 bytes apart for a structure of 64) and
+in 30 lines outside the project, with and without optimization. `const` in place of `constexpr` is right there.
+**Fix:** plain function pointers, filled with captureless lambdas (`Component/CameraConsoleAdapter.cpp`, `Effect`).
+**The rule:** no pointer to member as a field of a `constexpr` aggregate. A table of actions takes plain function pointers.
+⚠️ A green build on another system is not a validation: this one never reached its first picture. The request to a peer
+asks for one START in each configuration.
+Run `docs/rundb/2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge.md`.

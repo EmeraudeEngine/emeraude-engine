@@ -64,22 +64,24 @@ namespace EmEn::Scenes::Component
 
 		/**
 		 * @brief An effect a camera asks for: how the console names it, how it is switched and what may refuse it.
+		 * @warning Plain functions, never pointers to members: both classes have several bases, and MSVC 19.44 loses 4 bytes per element when
+		 * a pointer to member is null in such a constexpr aggregate. What follows is then read beside its place (a crash at every start, 2027-01-01).
 		 */
 		struct Effect final
 		{
 			const char * name; ///< The name `enableEffect` takes.
 			const char * label; ///< What it is, one line.
-			void (Camera::* enable) (bool) noexcept; ///< Its switch.
-			bool (Graphics::Renderer::* isAllowed) () const noexcept; ///< Whether the settings of the user leave it to the camera. nullptr: always.
+			void (* enable) (Camera & camera, bool state) noexcept; ///< Its switch.
+			bool (* isAllowed) (const Graphics::Renderer & renderer) noexcept; ///< Whether the settings of the user leave it to the camera. nullptr: always.
 			const char * settingKey; ///< The setting that refuses it. nullptr: none.
 			bool needsLens; ///< Whether it means nothing under an orthographic projection.
 		};
 
 		constexpr std::array< Effect, 4 > Effects{{
-			{.name = "HDR", .label = "The exposure and the tone mapping. Off, the raw light reaches the screen: white by day, black by night.", .enable = &Camera::enableHDR, .isAllowed = nullptr, .settingKey = nullptr, .needsLens = false},
-			{.name = "Bloom", .label = "The glare of the lens around what is very bright (setBloom).", .enable = &Camera::enableBloom, .isAllowed = nullptr, .settingKey = nullptr, .needsLens = false},
-			{.name = "DepthOfField", .label = "The blur of what is out of focus (setFocus, the aperture of setExposure).", .enable = &Camera::enableDepthOfField, .isAllowed = &Graphics::Renderer::isDepthOfFieldAllowed, .settingKey = GraphicsPPDepthOfFieldEnabledKey, .needsLens = true},
-			{.name = "MotionBlur", .label = "The smear of what moves while the shutter is open (the exposure time of setExposure).", .enable = &Camera::enableMotionBlur, .isAllowed = &Graphics::Renderer::isMotionBlurAllowed, .settingKey = GraphicsPPMotionBlurEnabledKey, .needsLens = false}
+			{.name = "HDR", .label = "The exposure and the tone mapping. Off, the raw light reaches the screen: white by day, black by night.", .enable = [] (Camera & camera, bool state) noexcept { camera.enableHDR(state); }, .isAllowed = nullptr, .settingKey = nullptr, .needsLens = false},
+			{.name = "Bloom", .label = "The glare of the lens around what is very bright (setBloom).", .enable = [] (Camera & camera, bool state) noexcept { camera.enableBloom(state); }, .isAllowed = nullptr, .settingKey = nullptr, .needsLens = false},
+			{.name = "DepthOfField", .label = "The blur of what is out of focus (setFocus, the aperture of setExposure).", .enable = [] (Camera & camera, bool state) noexcept { camera.enableDepthOfField(state); }, .isAllowed = [] (const Graphics::Renderer & renderer) noexcept { return renderer.isDepthOfFieldAllowed(); }, .settingKey = GraphicsPPDepthOfFieldEnabledKey, .needsLens = true},
+			{.name = "MotionBlur", .label = "The smear of what moves while the shutter is open (the exposure time of setExposure).", .enable = [] (Camera & camera, bool state) noexcept { camera.enableMotionBlur(state); }, .isAllowed = [] (const Graphics::Renderer & renderer) noexcept { return renderer.isMotionBlurAllowed(); }, .settingKey = GraphicsPPMotionBlurEnabledKey, .needsLens = false}
 		}};
 
 		/**
@@ -484,12 +486,12 @@ namespace EmEn::Scenes::Component
 							return Console::CommandResult::error("Camera '" + camera.name() + "' uses an orthographic projection: it has no lens, hence no " + effectName + ".");
 						}
 
-						if ( enabled && effect.isAllowed != nullptr && !(this->sceneManager().resourceManager().graphicsRenderer().*effect.isAllowed)() )
+						if ( enabled && effect.isAllowed != nullptr && !effect.isAllowed(this->sceneManager().resourceManager().graphicsRenderer()) )
 						{
 							return Console::CommandResult::error("The settings refuse " + effectName + ": '" + effect.settingKey + "' is false. It is read when the application starts.");
 						}
 
-						(camera.*effect.enable)(enabled);
+						effect.enable(camera, enabled);
 
 						return changed(camera, "Camera '" + camera.name() + "' " + effectName + (enabled ? " ON." : " OFF."));
 					}
