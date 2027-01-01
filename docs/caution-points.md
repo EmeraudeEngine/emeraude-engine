@@ -8064,6 +8064,15 @@ Validation aside. Engine `docs/subsystems/vulkan/25-uploads-ordered-before-their
 > index list for non-indexed triangle lists (scenes doc 14, BLAS Building). **Every address written into an RT metadata
 > table must be valid for every traced instance, or the instance must not be traced.**
 
+### ⚠️⚠️ A frame which draws nothing traced the structure of an earlier one: DEVICE_LOST, 0 VUID (2027-01-01, FIXED)
+
+> [!CAUTION]
+> Symptom: exit code 98, `Xid 13 … MMU Fault` in a shader, last marker `frame:scene`, in a scene without a sky whose only ground is replaced. `Scene::prepareRender()` left before `SceneMetaData::rebuild()` when the VIEW had nothing to
+> draw (the new ground still loading), so the top level of an earlier frame stayed bound, and the geometries it names **by address** were released after the frames in flight. No layer sees it. By reading, any way to an empty view had it: the last object
+> in view destroyed, a camera turned away from a scene without a sky. Now the structure is rebuilt whatever the view holds, and `recordTLASBuild()` retires the previous one when the frame built none. **What a frame traces is what THAT frame
+> built, or nothing; the deferred destruction protects the frames in flight, never an address kept longer.** Lost after 8 replacements before, 200 without a loss after, on each lane (run
+> `docs/rundb/2027-01-01-rtx-3070-ti-structure-traced-after-its-geometries-were-freed.md`).
+
 ### ⚠️⚠️ An upload returns once SUBMITTED — a buffer / image released right after it was destroyed under the copy (2026-10-07, FIXED)
 
 > [!CAUTION]

@@ -31,6 +31,9 @@ instance address (`VUID-vkCmdBuildAccelerationStructuresKHR-pInfos-03715`), and 
 `READ_INVALID` signature. Not proven to be THIS loss: the 2026-07-26 runs were on NVIDIA. The shutdown after a loss is
 the device-lost latch (caution-points § A lost device stops the engine at once and cleanly, 2026-10-11).
 
+**A second candidate, fixed 2027-01-01:** a frame whose view had nothing to draw traced the structure of an earlier frame after its geometries were released (scenes doc 14 § Lifecycle; `READ_INVALID` and
+`INSTRUCTION_POINTER_FAULT` too). Not proven to be THIS loss.
+
 ⚠️ **0/8 is NOT proof of a fix.** At the original 25 % rate, eight clean runs happen by chance
 about 10 % of the time. Left open deliberately.
 

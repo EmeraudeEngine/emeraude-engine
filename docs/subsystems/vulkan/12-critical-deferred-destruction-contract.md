@@ -96,6 +96,11 @@
 > `Core/Video/FrameRateLimit` very high (100 000) in a settings copy: the software limiter replaces the 60 Hz no-scene
 > pacing, which otherwise hides any rate-dependent defect.
 >
+> ⚠️ **The delay covers the frames in flight, not an address kept longer** (2027-01-01). A structure on the device which names
+> others by address (a TLAS its BLAS, a table of buffer addresses) is rebuilt or dropped by EVERY frame: kept by a frame which
+> skipped its rebuild, it was read after the delay had released what it names, and the device was lost without a validation error
+> (scenes doc 14 § Lifecycle).
+>
 > Known candidates NOT yet migrated: `Overlay::Surface` framebuffer recreation,
 > material/shared-UBO teardown paths, `LightSet::terminate()` (scene teardown — currently
 > in-place).

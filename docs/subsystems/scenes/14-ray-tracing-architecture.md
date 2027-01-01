@@ -87,7 +87,7 @@ scene answers `hasAccelerationStructure()` and nothing stores its structure.
 ### Lifecycle
 1. **Construction** (`Scene::Scene()`) — **Borrows** the single renderer-owned `AccelerationStructureBuilder` (`graphicsRenderer.rayTracing().accelerationStructureBuilder()`, owned by the renderer's ray-tracing sub-service; null when the session cannot trace) **and the renderer-owned `Vulkan::DeferredDestructor`** (`graphicsRenderer.deferredDestructor()`). `SceneMetaData` does **NOT** create or own either. `isRayTracingEnabled()` == (borrowed builder pointer != null).
 2. **Per-frame buffer init** (`Scene::Scene()`) — `initializePerFrameBuffers(framesInFlight())` creates per-frame SSBOs
-3. **Per-frame rebuild** (`Scene::prepareRender()`) — `rebuild(renderLists, ..., frameIndex)` collects TLAS instances, uploads SSBOs
+3. **Per-frame rebuild** (`Scene::prepareRender()`) — `rebuild(renderLists, ..., frameIndex)` collects TLAS instances, uploads SSBOs. **Every frame, whatever the view draws** (2027-01-01): the rays leave the field of view, and a view with nothing to draw used to skip it
 4. **Destruction** — **Retires** this scene's RT resources (per-frame SSBOs, TLAS, pending build request) through the `DeferredDestructor`: a scene can be deleted at runtime while frames are still in flight. The builder is renderer-owned — nothing to unregister.
 
 > [!CRITICAL]
@@ -97,6 +97,14 @@ scene answers `hasAccelerationStructure()` and nothing stores its structure.
 > count-capped deque ("keep at most 3") under-covered rebuild bursts and caused GPU
 > use-after-free (Xid 109 DEVICE_LOST). See `src/Vulkan/AGENTS.md`, "Deferred destruction
 > contract".
+
+> [!CRITICAL]
+> **A structure is traced by the frame which built it, and by no other** (2027-01-01). It names its BLAS by address and keeps none
+> alive: once a geometry is retired, only the frames already in flight may trace it. `SceneMetaData::recordTLASBuild()`, called once
+> per frame, retires the previous structure when the frame has no build to record (no instance, a refused `prepareTLAS()`): `TLAS()`
+> is then null, `RayTracing::bindFrame()` binds nothing, and the traced effects take their usual fallback. Before, a view with
+> nothing to draw kept the structure of an earlier frame and the device was lost (run
+> `2027-01-01-rtx-3070-ti-structure-traced-after-its-geometries-were-freed`).
 
 > [!CRITICAL]
 > **The `AccelerationStructureBuilder` is owned ONCE by the Renderer, never per-scene.** BLAS are
@@ -141,10 +149,10 @@ prepareRender() → scene->recordTLASBuild(commandBuffer) → beginRenderPass()
 ### TLAS Buffer Lifetime & Retirement
 
 TLAS buffers (TLAS + instance buffer + scratch buffer) are **per-request**, not persistent.
-Each `TLASBuildRequest` owns its buffers. After recording, the request is retired into a
-`std::deque`. Requests are popped from the front when the deque exceeds `framesInFlight()`
-entries. This prevents use-after-free where a persistent buffer was written by the CPU
-while the GPU was still reading it from a previous frame's command buffer.
+Each `TLASBuildRequest` owns its buffers. After recording, the request takes the previous TLAS with it and is
+retired through the `Vulkan::DeferredDestructor` (a count-capped `std::deque` until 2026-07-05, see above). This
+prevents use-after-free where a persistent buffer was written by the CPU while the GPU was still reading it from a
+previous frame's command buffer.
 
 ### Pre-Allocated Rebuild Vectors
 
@@ -157,5 +165,5 @@ These are cleared and refilled each frame without deallocating.
 - `Scenes/GPUMeshMetaData.hpp` — GPU-side struct (VB/IB addresses, stride, offsets, material index)
 - `Graphics/Geometry/Interface.hpp/.cpp` — `buildAccelerationStructure()`, `generateTriangleListIndicesForRT()`, `m_rtIndexBufferObject`
 - `Graphics/Geometry/VertexGridResource.cpp` — Strip→TriangleList conversion
-- `Vulkan/AccelerationStructureBuilder.hpp/.cpp` — BLAS/TLAS building, `TLASBuildRequest`, `prepareTLAS()`, `recordTLASBuild()`, retired request deque
+- `Vulkan/AccelerationStructureBuilder.hpp/.cpp` — BLAS/TLAS building, `TLASBuildRequest`, `prepareTLAS()`, `recordTLASBuild()`
 - `Graphics/RayTracing.hpp/.cpp` — the renderer's ray-tracing sub-service: **owns** the single `AccelerationStructureBuilder` (`Renderer::rayTracing().accelerationStructureBuilder()`); `SceneMetaData` and `Geometry::Interface` borrow it. Also the set layout, the per-frame sets, the skinned geometry processor and the irradiance probe volume (§ below)

@@ -109,10 +109,9 @@ namespace EmEn::Scenes
 			{
 				m_deferredDestructor->retireObject(std::move(rayTableSSBO));
 			}
-
-			m_deferredDestructor->retireObject(std::move(m_TLAS));
-			m_deferredDestructor->retireObject(std::move(m_pendingTLASBuild));
 		}
+
+		this->releaseAccelerationStructures();
 
 		m_meshMetaDataSSBOs.clear();
 		m_materialDataSSBOs.clear();
@@ -645,20 +644,7 @@ namespace EmEn::Scenes
 
 		if ( instances.empty() )
 		{
-			/* NOTE: In-flight frames may still trace rays through the current TLAS:
-			 * retire it instead of destroying it in place (GPU use-after-free,
-			 * Xid 109 device loss). The pending build was never recorded, but its
-			 * buffers may be referenced if a record slipped in — retire it too. */
-			if ( m_deferredDestructor != nullptr )
-			{
-				m_deferredDestructor->retireObject(std::move(m_pendingTLASBuild));
-				m_deferredDestructor->retireObject(std::move(m_TLAS));
-			}
-			else
-			{
-				m_pendingTLASBuild.reset();
-				m_TLAS.reset();
-			}
+			this->releaseAccelerationStructures();
 
 			m_instanceCount = 0;
 			m_materialCount = 0;
@@ -707,6 +693,25 @@ namespace EmEn::Scenes
 		/* Prepare the TLAS build (CPU-side only). The GPU build commands will be
 		 * recorded into the main render command buffer by recordTLASBuild(). */
 		m_pendingTLASBuild = m_accelerationStructureBuilder->prepareTLAS(instances);
+	}
+
+	void
+	SceneMetaData::releaseAccelerationStructures () noexcept
+	{
+		/* NOTE: In-flight frames may still trace rays through the current TLAS:
+		 * retire it instead of destroying it in place (GPU use-after-free,
+		 * Xid 109 device loss). The pending build was never recorded, but its
+		 * buffers may be referenced if a record slipped in — retire it too. */
+		if ( m_deferredDestructor != nullptr )
+		{
+			m_deferredDestructor->retireObject(std::move(m_pendingTLASBuild));
+			m_deferredDestructor->retireObject(std::move(m_TLAS));
+		}
+		else
+		{
+			m_pendingTLASBuild.reset();
+			m_TLAS.reset();
+		}
 	}
 
 	void
@@ -912,8 +917,18 @@ namespace EmEn::Scenes
 	void
 	SceneMetaData::recordTLASBuild (VkCommandBuffer cmdBuf, const SkinnedGeometryProcessor * skinnedGeometryProcessor) noexcept
 	{
-		if ( m_pendingTLASBuild == nullptr || m_accelerationStructureBuilder == nullptr )
+		if ( m_accelerationStructureBuilder == nullptr )
 		{
+			return;
+		}
+
+		/* ⚠️ A structure is traced by the frame which built it, and by no other: it names its bottom levels by address and keeps
+		 * none of them alive. Kept by a frame which builds none, it was traced after their geometry was freed: a device
+		 * lost without a validation error (2027-01-01). Such a frame traces nothing (RayTracing::bindFrame()). */
+		if ( m_pendingTLASBuild == nullptr )
+		{
+			this->releaseAccelerationStructures();
+
 			return;
 		}
 

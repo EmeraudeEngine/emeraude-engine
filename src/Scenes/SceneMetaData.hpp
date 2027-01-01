@@ -183,8 +183,9 @@ namespace EmEn::Scenes
 
 			/**
 			 * @brief Records the pending TLAS build into an external command buffer.
-			 * @note Must be called after rebuild() and before render passes that use RT.
-			 * No-op if there is no pending build (RT disabled or empty scene).
+			 * @note Must be called after rebuild(), once per frame, and before render passes that use RT.
+			 * Without a pending build (empty scene, build refused) the structure of the previous frame is retired:
+			 * TLAS() answers the one THIS frame builds, or nullptr. No-op when RT is disabled.
 			 * When skinned instances were collected, the skinned-mirror compute dispatches
 			 * and the per-instance BLAS refits are recorded FIRST (with the required
 			 * barriers) so the TLAS references this frame's pose.
@@ -330,6 +331,11 @@ namespace EmEn::Scenes
 				std::shared_ptr< Vulkan::TextureInterface > texture;
 				size_t slotFloat{0};
 			};
+
+			/**
+			 * @brief Retires the structure traced so far and the build not recorded yet: nothing is left to trace.
+			 */
+			void releaseAccelerationStructures () noexcept;
 
 			/**
 			 * @brief Empties the ray tables of the frame being built and writes their head: the sea.

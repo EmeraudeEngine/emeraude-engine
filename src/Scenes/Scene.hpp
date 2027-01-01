@@ -2658,9 +2658,9 @@ namespace EmEn::Scenes
 			 * the double-buffer read index and bindless texture manager pointer.
 			 * Must be called once per frame before any render(step) calls.
 			 *
+			 * @note What the frame TRACES is rebuilt whatever the view holds: the rays leave the field of view.
 			 * @param renderTarget The destination (View, Texture, or SwapChain).
-			 * @return True if there
-			 * is anything to render.
+			 * @return bool True when the view has something to draw.
 			 */
 			bool prepareRender (const std::shared_ptr< Graphics::RenderTarget::Abstract > & renderTarget) noexcept;
 

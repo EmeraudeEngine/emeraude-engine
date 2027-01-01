@@ -13,7 +13,8 @@
 >
 > **TLASBuildRequest** owns the TLAS + instance buffer + scratch buffer for the current build.
 > After recording, the request is retired through the central `Vulkan::DeferredDestructor`
-> (see the dedicated section below) for frames-in-flight safety.
+> (see the dedicated section below) for frames-in-flight safety. A frame which records no build retires the structure of
+> the previous one and traces nothing (2027-01-01, scenes doc 14 § Lifecycle).
 >
 > **Buffer lifetime:** TLAS buffers are per-request (not persistent). Each build creates fresh
 > buffers. Retired requests are frame-stamped and destroyed by the deferred destructor once

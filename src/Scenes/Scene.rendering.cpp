@@ -1602,13 +1602,11 @@ namespace EmEn::Scenes
 
 		m_preparedInstanceTransformsDS = m_instanceTransforms.descriptorSet(frameIndex);
 
-		if ( !renderListsPopulated )
-		{
-			return false;
-		}
-
 		/* Rebuild the TLAS and RT metadata from RT-specific render lists (no frustum culling).
-		 * RT effects cast rays in world space and need ALL scene geometry, not just what's on screen. */
+		 * RT effects cast rays in world space and need ALL scene geometry, not just what's on screen.
+		 * ⚠️ Whatever the VIEW holds: a view with nothing to draw (the only ground of a scene without a sky, replaced by one
+		 * still loading) is traced too, and the structure of an earlier frame names geometries freed since (device lost,
+		 * 2027-01-01). */
 		/* ⚠️ Not from a BAKE: its lists hold one subject, and a TLAS rebuilt from them would carry that subject
 		 * alone for the rest of the frame's earlier passes. */
 		if ( renderTarget->bakeSubject() == nullptr )
@@ -1617,7 +1615,7 @@ namespace EmEn::Scenes
 			m_sceneMetaData.rebuild(m_RTOpaqueList, m_RTOpaqueLightedList, mutableBindlessSet, frameIndex, m_frameReadStateIndex, renderTarget->viewMatrices().position(m_frameReadStateIndex), this->viewSea());
 		}
 
-		return true;
+		return renderListsPopulated;
 	}
 
 	void
