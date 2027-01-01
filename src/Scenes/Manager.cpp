@@ -274,6 +274,14 @@ namespace EmEn::Scenes
 			return false;
 		}
 
+		/* NOTE: The load below refuses it too, for the journal alone: a remote client reads the answer. */
+		if ( !DefinitionResource::describesScene(*rootCheck) )
+		{
+			outputs.emplace_back(Severity::Error, "This JSON describes no scene, it has none of the keys: " + DefinitionResource::listSceneKeys() + ".");
+
+			return false;
+		}
+
 		/* NOTE: Owned here, never by the container: it would stay there until the next purge (the deletion of a scene),
 		 * and the next JSON scene would be refused (2027-01-01). */
 		const auto definition = std::make_shared< DefinitionResource >(m_resourceManager, "+ConsoleSceneDefinition");

@@ -970,6 +970,8 @@ Complete scenes can be built from a single JSON description sent via TCP. Lines 
 As many as wanted in a run, each under its own `Name` (until 2027-01-01 the second one was refused, unless a scene had been deleted in between). ⚠️ One scene is active at a time: while another one is, the new scene is made and the answer says
 "loaded but failed to enable". `deleteScene(<the active one>)`, then `enableScene(<the new one>)`: no command only disables a scene.
 
+A JSON object with none of the sections below, nor a `Boundary`, is refused, and the answer lists the keys expected (2027-01-01; console doc 10-9).
+
 ### Sending a JSON scene
 
 ```bash

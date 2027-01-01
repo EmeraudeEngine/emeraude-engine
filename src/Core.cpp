@@ -2595,25 +2595,11 @@ namespace EmEn
 	{
 		const auto rootCheck = FastJSON::getRootFromFile(filepath, 16, true);
 
-		if ( !rootCheck )
+		/* NOTE: The rule of every entry. With three keys of its own, this one left aside the scenes of a data store (a
+		 * background and a ground, 2027-01-01). */
+		if ( !rootCheck || !DefinitionResource::describesScene(*rootCheck) )
 		{
 			return false;
-		}
-
-		/* NOTE: Identify a scene definition by its structural top-level keys (jsoncpp's member access aborts on
-		 * anything but an object). */
-		{
-			const auto & root = *rootCheck;
-
-			if ( !root.isObject() )
-			{
-				return false;
-			}
-
-			if ( !root.isMember(DefinitionResource::NodesKey) && !root.isMember(DefinitionResource::StaticEntitiesKey) && !root.isMember(DefinitionResource::BoundaryKey) )
-			{
-				return false;
-			}
 		}
 
 		const auto [scene, definition] = m_sceneManager.loadScene(filepath);

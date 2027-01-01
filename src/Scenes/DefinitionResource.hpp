@@ -29,8 +29,21 @@
 /* Project configuration. */
 #include "emeraude_export.hpp"
 
+/* STL inclusions. */
+#include <cstddef> // IWYU pragma: keep (size_t: <cstdint> provides it with libstdc++ only)
+#include <cstdint>
+#include <memory>
+#include <string>
+
+/* Third-party inclusions. */
+#include "json/json.h"
+
 /* Local inclusions for inheritances. */
 #include "Resources/ResourceTrait.hpp"
+
+/* Local inclusions for usages. */
+#include "Hash/FNV1a.hpp"
+#include "Resources/Types.hpp"
 
 /* Forward declarations. */
 namespace EmEn::Resources
@@ -57,7 +70,8 @@ namespace EmEn::Scenes
 	 * - Lighting: Static directional lighting
 	 * - Nodes: hierarchical tree with components (Camera, Microphone, Lights, Visual, etc.)
 	 * - StaticEntities: positioned objects with components (Visual, Lights, SoundEmitter, etc.)
-	 * Each element uses a "Type" field for extensibility.
+	 * - ExtraData: what an application adds, read by it alone
+	 * At least one of these, the name aside, is required (describesScene()). Each element uses a "Type" field for extensibility.
 	 * @extends EmEn::Resources::ResourceTrait This is a resource
 	 */
 	class EMEN_API DefinitionResource final : public Resources::ResourceTrait
@@ -182,6 +196,23 @@ namespace EmEn::Scenes
 			{
 				return 0;
 			}
+
+			/**
+			 * @brief Returns whether a JSON value describes a scene: an object with at least one of the top-level keys of a scene.
+			 * @note THE rule of every entry (a file, the store, a JSON typed in the console, a file dropped on the window). The
+			 * name is not one of these keys: any JSON file may carry one.
+			 * @param data A reference to the JSON value.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			static bool describesScene (const Json::Value & data) noexcept;
+
+			/**
+			 * @brief Returns the top-level keys of a scene, one of which is required, for the message of a refusal.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			static std::string listSceneKeys () noexcept;
 
 			/**
 			 * @brief Returns the scene name from the JSON definition.

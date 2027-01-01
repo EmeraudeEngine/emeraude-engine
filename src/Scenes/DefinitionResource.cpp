@@ -27,6 +27,8 @@
 #include "DefinitionResource.hpp"
 
 /* STL inclusions. */
+#include <algorithm>
+#include <array>
 #include <optional>
 #include <utility>
 
@@ -69,6 +71,18 @@ namespace EmEn::Scenes
 	{
 		/** @brief The finest ground grid a definition may ask for: (1024 + 1)² ≈ 1 M vertices (owner, 2026-09-30). */
 		constexpr uint32_t MaxGridDivision{1024};
+
+		/** @brief The top-level keys of a scene. A JSON object with none of them is not a scene definition (owner, 2027-01-01). */
+		constexpr std::array< const char *, 8 > SceneKeys{
+			DefinitionResource::BoundaryKey,
+			FastJSON::PropertiesKey,
+			DefinitionResource::BackgroundKey,
+			DefinitionResource::GroundKey,
+			DefinitionResource::LightingKey,
+			DefinitionResource::NodesKey,
+			DefinitionResource::StaticEntitiesKey,
+			DefinitionResource::ExtraDataKey
+		};
 
 		/**
 		 * @brief Reads an optional number of a definition.
@@ -180,8 +194,11 @@ namespace EmEn::Scenes
 			return false;
 		}
 
-		/* Checks if additional stores before loading (optional) */
-		this->serviceProvider().update(*rootCheck);
+		/* Checks if additional stores before loading (optional). A file refused below changes nothing. */
+		if ( DefinitionResource::describesScene(*rootCheck) )
+		{
+			this->serviceProvider().update(*rootCheck);
+		}
 
 		return this->load(*rootCheck);
 	}
@@ -201,9 +218,44 @@ namespace EmEn::Scenes
 			return this->setLoadSuccess(false);
 		}
 
+		/* NOTE: Any other JSON file opened an empty scene named 'NoName' (2027-01-01). */
+		if ( !DefinitionResource::describesScene(data) )
+		{
+			TraceError{ClassId} << "'" << this->name() << "' describes no scene, it has none of the keys: " << DefinitionResource::listSceneKeys() << " !";
+
+			return this->setLoadSuccess(false);
+		}
+
 		m_root = data;
 
 		return this->setLoadSuccess(true);
+	}
+
+	bool
+	DefinitionResource::describesScene (const Json::Value & data) noexcept
+	{
+		/* NOTE: jsoncpp's member access aborts on anything but an object (or null). */
+		return data.isObject() && std::ranges::any_of(SceneKeys, [&data] (const char * key) {
+			return data.isMember(key);
+		});
+	}
+
+	std::string
+	DefinitionResource::listSceneKeys () noexcept
+	{
+		std::string list;
+
+		for ( const auto * key : SceneKeys )
+		{
+			if ( !list.empty() )
+			{
+				list += ", ";
+			}
+
+			list += key;
+		}
+
+		return list;
 	}
 
 	std::string

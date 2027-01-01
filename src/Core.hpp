@@ -1946,7 +1946,7 @@ namespace EmEn
 
 			/**
 			 * @brief Default behavior for an opened JSON scene definition.
-			 * @details Identifies a scene definition by its structural top-level keys, loads
+			 * @details Identifies a scene definition (Scenes::DefinitionResource::describesScene()), loads
 			 * it through Scenes::Manager::loadScene() and enables the scene when none is active, or in
 			 * place of a viewer scene. When a regular scene is already active, the loaded scene is kept
 			 * available but not enabled.
