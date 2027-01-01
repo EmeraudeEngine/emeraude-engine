@@ -306,7 +306,13 @@ material: the sea would lose its anti-aliasing everywhere for a defect of its ed
 | `liminal` (a flat water, a still shoreline) | 0.00 / 0.00 % | 0.00 / 0.00 % |
 
 The shore of `terrain` is clean at 12, 60 and 200 frames per second, and with the eye moving sideways at 60. Cost: 2 bytes per pixel in two images (the scene target and
-the chain's copy), 19 MB at 2880 x 1620; the GPU time was not measured. Run `2027-01-01-rtx-3070-ti-taa-water-identity-on-a-shore`.
+the chain's copy), 19 MB at 2880 x 1620. At 1280 x 720 (Release, median of 5 launches), `TAAEffect` goes from 0.222 to 0.251 ms on an Apple M6 and from
+0.090 to 0.098 ms on an RTX 3500 Ada; no other pass moves outside its spread. The stripes are gone on both (10 bursts of 10 before, 0 since, at 12 frames per second).
+Runs of 2027-01-01: `rtx-3070-ti`, `apple-m6` and `rtx-3500-ada`, `…-taa-water-identity-on-a-shore`.
+
+**Known gaps, at 12 frames per second, none of them at 60 on Windows**: a saw edge or a comb INSIDE the water beside the foam, older than this rule, which does not
+touch water over water (item `taa-saw-edge-inside-the-water`); pale slivers on the sand, a pale band drawn behind the waterline which the history keeps
+(item `pale-sand-behind-the-waterline`).
 
 ### What is no polygon and moves: the clouds, the light shafts, the sprites which add their light (2026-12-28)
 
