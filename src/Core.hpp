@@ -615,26 +615,28 @@ namespace EmEn
 			void cancelStopRequest () noexcept;
 
 			/**
-			 * @brief What openFiles() did not open, by reason.
+			 * @brief What became of a file given to openFiles().
 			 */
-			struct UnopenedFiles final
+			enum class FileOutcome : uint8_t
 			{
-				/** @brief Files no stage opened (refused, or no behavior for them); each one raised a notification. */
-				size_t refused{0};
-				/** @brief Files a viewer left aside because a regular scene is running (never disturbed); each one raised
-				 * a notification. */
-				size_t ignored{0};
+				/** @brief The content of the file is there: shown, played, added to the resource stores, or a scene that waits
+				 * for the active one to be disabled. */
+				Opened,
+				/** @brief Nothing of the file is there: unreadable, invalid, a name already taken, or no behavior for it. */
+				Refused,
+				/** @brief A viewer left the file aside: a regular scene is running and is never disturbed. */
+				Ignored
+			};
 
-				/**
-				 * @brief Returns the number of files that were not opened, whatever the reason.
-				 * @return size_t
-				 */
-				[[nodiscard]]
-				size_t
-				total () const noexcept
-				{
-					return refused + ignored;
-				}
+			/**
+			 * @brief The answer of openFiles() for one file.
+			 */
+			struct FileOpening final
+			{
+				/** @brief What became of the file. */
+				FileOutcome outcome{FileOutcome::Refused};
+				/** @brief What the user was told on the screen: the content opened, or the reason why it is not. */
+				std::string notice;
 			};
 
 			/**
@@ -649,18 +651,22 @@ namespace EmEn
 			 *  -# Core default behaviors : a JSON scene definition is loaded through the scene
 			 *     manager, an image or a composite asset is shown in a viewer scene (a TRANSIENT scene,
 			 *     Scenes::Manager::enableTransientScene()) and an audio file is played through the track
-			 *     mixer. A file no stage consumed raises an on-screen notification.
+			 *     mixer. Any other file is refused.
+			 *
+			 * Every file the application did not consume raises one on-screen notification, which is the notice of the
+			 * answer too: a remote client reads what the user sees.
 			 * @note This runs synchronously on the main thread.
 			 * @note A viewer never disturbs a regular active scene: its file is ignored. A viewer scene is replaced by
 			 * the next viewer and by any scene enabled afterwards.
 			 * @param filepaths A reference to a vector of filesystem paths representing the dropped files.
-			 * @return UnopenedFiles The files no stage opened (refused, or no behavior for them) and the files a viewer
-			 * ignored; each one raised a notification. A file a stage took but failed to load is reported by that stage,
-			 * not counted here.
+			 * @note What ends after the call is not judged: a music still loading (a MIDI song waiting for its soundfont),
+			 * the meshes and the textures of a model on the thread pool.
+			 * @return std::vector< FileOpening > One answer per file, the resource indexes first, then the others in the
+			 * order given. A file the application consumed has none: the application answers for it.
 			 * @see onCoreOpenFiles()
 			 */
 			[[nodiscard]]
-			UnopenedFiles openFiles (const std::vector< std::filesystem::path > & filepaths) noexcept;
+			std::vector< FileOpening > openFiles (const std::vector< std::filesystem::path > & filepaths) noexcept;
 
 			/**
 			 * @brief Walks the animation clips of the asset shown by the model viewer.
@@ -1936,83 +1942,81 @@ namespace EmEn
 			 * @brief Consumes an opened file when it is a resource store index.
 			 * @details First stage of openFiles() : a JSON file whose root carries the
 			 * Resources::Manager::StoresKey object completes the resource stores at
-			 * runtime through Resources::Manager::update().
+			 * runtime through Resources::Manager::update(). A JSON file above 64 MiB, or that
+			 * cannot be read, is refused here, whatever it holds.
 			 * @param filepath A reference to a filesystem path.
-			 * @return bool true when the file was identified as a resource index, even if the update failed.
+			 * @return std::optional< FileOpening > Nothing when the file is not a resource index: the next stages receive it.
 			 * @see openFiles()
 			 */
 			[[nodiscard]]
-			bool openResourceIndex (const std::filesystem::path & filepath) noexcept;
+			std::optional< FileOpening > openResourceIndex (const std::filesystem::path & filepath) noexcept;
 
 			/**
-			 * @brief Default behavior for an opened JSON scene definition.
+			 * @brief Last stage of openFiles() : the Core default behavior for a file, chosen by its extension.
+			 * @param filepath A reference to a filesystem path.
+			 * @return FileOpening
+			 * @see openFiles()
+			 */
+			[[nodiscard]]
+			FileOpening openWithDefaultBehavior (const std::filesystem::path & filepath) noexcept;
+
+			/**
+			 * @brief Default behavior for an opened JSON file : a scene definition.
 			 * @details Identifies a scene definition (Scenes::DefinitionResource::describesScene()), loads
 			 * it through Scenes::Manager::loadScene() and enables the scene when none is active, or in
 			 * place of a viewer scene. When a regular scene is already active, the loaded scene is kept
-			 * available but not enabled.
+			 * available but not enabled. A refused file leaves no scene behind.
 			 * @param filepath A reference to a filesystem path.
-			 * @return bool true when the file was identified as a scene definition, even if the loading failed.
+			 * @return FileOpening Never Ignored.
 			 * @see openFiles()
 			 */
 			[[nodiscard]]
-			bool openSceneDefinition (const std::filesystem::path & filepath) noexcept;
+			FileOpening openSceneDefinition (const std::filesystem::path & filepath) noexcept;
 
 			/**
 			 * @brief Default behavior for an opened audio file : play it through the track mixer.
 			 * @details Creates an ad-hoc music resource from the file, appends it to the
-			 * playlist and starts the playback immediately.
+			 * playlist and starts the playback immediately, or as soon as it is loaded.
 			 * @param filepath A reference to a filesystem path.
-			 * @note The audio system takes the file whatever happens (a failure is reported to the user where it occurs).
+			 * @return FileOpening Never Ignored.
 			 * @see openFiles()
 			 */
-			void openAudioTrack (const std::filesystem::path & filepath) noexcept;
-
-			/**
-			 * @brief What a viewer of openFiles() did with a file.
-			 */
-			enum class ViewerOpening : uint8_t
-			{
-				/** @brief The file is not for this viewer: the dispatch goes on. */
-				NotHandled,
-				/** @brief The viewer took the file (a failure is reported to the user where it occurs). */
-				Taken,
-				/** @brief The viewer left the file aside: a regular scene is running and is never disturbed. */
-				Ignored
-			};
+			[[nodiscard]]
+			FileOpening openAudioTrack (const std::filesystem::path & filepath) noexcept;
 
 			/**
 			 * @brief Clears the stage for a viewer scene, respecting the running application.
 			 * @details A viewer scene may appear when no scene is active, and replaces an active viewer scene (a
 			 * transient scene, deleted here: the incoming viewer scene carries the same name). A regular active scene is
-			 * never disturbed: the user is told that the file was ignored.
-			 * @return bool true when a viewer scene can be enabled.
+			 * never disturbed.
+			 * @param filepath The file of the viewer, for the notice.
+			 * @return std::optional< FileOpening > Nothing when a viewer scene can be enabled, otherwise the answer for the file.
 			 * @see openImageViewer()
 			 * @see openModelViewer()
 			 */
 			[[nodiscard]]
-			bool clearStageForViewerScene () noexcept;
+			std::optional< FileOpening > clearStageForViewerScene (const std::filesystem::path & filepath) noexcept;
 
 			/**
 			 * @brief Default behavior for an opened image file : display it in the image viewer scene.
 			 * @param filepath A reference to a filesystem path.
-			 * @return ViewerOpening Taken (even on a failure, reported to the user where it occurs), or Ignored when a
-			 * regular scene is running. Never NotHandled.
+			 * @return FileOpening
 			 * @see Scenes::Viewers::ImageViewer
 			 * @see openFiles()
 			 */
 			[[nodiscard]]
-			ViewerOpening openImageViewer (const std::filesystem::path & filepath) noexcept;
+			FileOpening openImageViewer (const std::filesystem::path & filepath) noexcept;
 
 			/**
 			 * @brief Default behavior for an opened composite asset file : display it in the model viewer scene.
+			 * @pre Scenes::Viewers::ModelViewer::handlesFile() accepts the file.
 			 * @param filepath A reference to a filesystem path.
-			 * @return ViewerOpening NotHandled when no scene loader reads the file, Taken (even on a failure), or Ignored
-			 * when a regular scene is running.
+			 * @return FileOpening
 			 * @see Scenes::Viewers::ModelViewer
 			 * @see openFiles()
 			 */
 			[[nodiscard]]
-			ViewerOpening openModelViewer (const std::filesystem::path & filepath) noexcept;
+			FileOpening openModelViewer (const std::filesystem::path & filepath) noexcept;
 
 			/** @} */ // End of Internal Engine Methods group
 

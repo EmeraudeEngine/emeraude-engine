@@ -186,7 +186,7 @@ namespace EmEn
 			return Console::CommandResult::success(state ? "Physical simulation ENABLED." : "Physical simulation DISABLED (entities move, nothing collides).");
 		});
 
-		this->bindCommand("openFiles", "Opens files as if they were dropped onto the window (viewers, audio, JSON stores or scene). A running demo scene is never disturbed.",
+		this->bindCommand("openFiles", "Opens files as if they were dropped onto the window (viewers, audio, JSON stores or scene), and answers what became of each one. A running demo scene is never disturbed.",
 			{
 				{"filepaths", "Absolute paths of the files to open; quote a path that contains a comma or a parenthesis."}
 			},
@@ -245,32 +245,51 @@ namespace EmEn
 				const auto fileCount = filepaths.size();
 
 				/* NOTE: The reply said "submitted" with a success even when no file could be opened, then "taken" for a
-				 * file a viewer had ignored because a scene was running. The word "ignored" appears ONLY for such a
-				 * file: tools read it (tools/gltf-conformance-bench). */
-				const auto unopened = this->openFiles(filepaths);
-				const auto unopenedCount = std::min(unopened.total(), fileCount);
+				 * file a viewer had ignored because a scene was running, or a stage had refused (2027-01-01). */
+				const auto openings = this->openFiles(filepaths);
+
+				for ( const auto & [outcome, notice] : openings )
+				{
+					outputs.emplace_back(outcome == FileOutcome::Opened ? Severity::Success : Severity::Warning, notice);
+				}
+
+				const auto countOutcome = [&openings] (FileOutcome expected) {
+					return std::ranges::count_if(openings, [expected] (const FileOpening & opening) {
+						return opening.outcome == expected;
+					});
+				};
+
+				const auto openedCount = countOutcome(FileOutcome::Opened);
+				const auto refusedCount = countOutcome(FileOutcome::Refused);
+				const auto ignoredCount = countOutcome(FileOutcome::Ignored);
+				const auto takenCount = fileCount - std::min(openings.size(), fileCount);
 				const auto fileCountText = std::to_string(fileCount);
 
-				if ( unopened.ignored > 0 )
+				/* NOTE: The application answers for the files it consumes: nothing is known of them here. */
+				const auto succeeded = openedCount > 0 || takenCount > 0;
+
+				auto summary = succeeded ?
+					std::to_string(openedCount) + " of " + fileCountText + " file(s) opened" :
+					"None of the " + fileCountText + " file(s) was opened";
+
+				if ( takenCount > 0 )
 				{
-					outputs.emplace_back(Severity::Warning, std::to_string(unopened.ignored) + " of " + fileCountText + " file(s) ignored: a scene is running, and a viewer never disturbs it.");
+					summary += ", " + std::to_string(takenCount) + " taken by the application";
 				}
 
-				if ( unopened.refused > 0 )
+				if ( refusedCount > 0 )
 				{
-					outputs.emplace_back(Severity::Warning, std::to_string(unopened.refused) + " of " + fileCountText + " file(s) could not be opened (refused, or no behavior for them).");
+					summary += ", " + std::to_string(refusedCount) + " refused";
 				}
 
-				if ( unopenedCount == fileCount )
+				if ( ignoredCount > 0 )
 				{
-					outputs.emplace_back(Severity::Error, "None of the " + fileCountText + " file(s) was opened.");
-
-					return Console::CommandResult::fromOutputs(std::move(outputs), false);
+					summary += ", " + std::to_string(ignoredCount) + " ignored";
 				}
 
-				outputs.emplace_back(Severity::Success, std::to_string(fileCount - unopenedCount) + " of " + fileCountText + " file(s) taken by the opening pipeline.");
+				outputs.emplace_back(succeeded ? Severity::Success : Severity::Error, summary + '.');
 
-				return Console::CommandResult::fromOutputs(std::move(outputs), true);
+				return Console::CommandResult::fromOutputs(std::move(outputs), succeeded);
 			});
 
 		this->bindCommand("cycleAnimation", "Walks the animations of the model shown by the viewer: OFF -> clip 1 -> ... -> OFF (same as the space bar).", [this] () {

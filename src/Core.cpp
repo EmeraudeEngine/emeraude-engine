@@ -123,6 +123,17 @@ namespace EmEn
 	using namespace Input;
 	using namespace Resources;
 
+	namespace
+	{
+		/** @brief Returns the name of a file between quotes, for the notices of Core::openFiles(). */
+		[[nodiscard]]
+		std::string
+		quotedFilename (const std::filesystem::path & filepath) noexcept
+		{
+			return '\'' + IO::toU8String(filepath.filename()) + '\'';
+		}
+	}
+
 	Core::Core (int argc, char * * argv, const char * applicationName, const Version & applicationVersion, const char * applicationOrganization, const char * applicationDomain, bool resetSettingsOnNewVersion, SettingsKeyRestoration settingsKeyRestoration, Console::MCP::Configuration MCPConfiguration) noexcept
 		: KeyboardListenerInterface{false, false},
 		ControllableTrait{ClassId},
@@ -2453,10 +2464,19 @@ namespace EmEn
 		return errors > 0 ? EXIT_FAILURE : m_userExitCode;
 	}
 
-	Core::UnopenedFiles
+	std::vector< Core::FileOpening >
 	Core::openFiles (const std::vector< std::filesystem::path > & filepaths) noexcept
 	{
-		UnopenedFiles unopened;
+		std::vector< FileOpening > openings;
+		openings.reserve(filepaths.size());
+
+		/* NOTE: The only place that tells the user. A failure used to be told on the screen by the stage that met it, and
+		 * the answer counted the file as taken: a remote client believed the scene was there (2027-01-01). */
+		const auto report = [this, &openings] (FileOpening opening) {
+			this->notifyUser(opening.notice);
+
+			openings.emplace_back(std::move(opening));
+		};
 
 		std::vector< std::filesystem::path > remainingFilepaths;
 		remainingFilepaths.reserve(filepaths.size());
@@ -2464,38 +2484,20 @@ namespace EmEn
 		/* NOTE: Here Core always has the first view on files to consume engine-level content. */
 		for ( const auto & filepath : filepaths )
 		{
-			/* NOTE: A JSON (a store index, a scene definition) is read whole: refused above 64 MiB (owner ruling
-			 * 2026-10-01), a multi-GB one aborted on the allocation. */
-			if ( IO::getFileExtension(filepath, true) == "json" )
+			if ( auto opening = this->openResourceIndex(filepath); opening.has_value() )
 			{
-				constexpr std::uintmax_t MaxOpenedJSONBytes{64ULL * 1024 * 1024};
-
-				std::error_code errorCode;
-
-				if ( const auto fileSize = std::filesystem::file_size(filepath, errorCode); errorCode || fileSize > MaxOpenedJSONBytes )
-				{
-					TraceError{ClassId} << "The JSON file '" << IO::toU8String(filepath) << "' is unreadable or larger than 64 MiB, refused !";
-
-					this->notifyUser(BlobTrait{} << "The file '" << IO::toU8String(filepath.filename()) << "' is too large to open.");
-
-					++unopened.refused;
-
-					continue;
-				}
+				report(std::move(*opening));
 			}
-
-			if ( this->openResourceIndex(filepath) )
+			else
 			{
-				continue;
+				remainingFilepaths.emplace_back(filepath);
 			}
-
-			remainingFilepaths.emplace_back(filepath);
 		}
 
 		/* NOTE: If all files are used by Core, we stop the operation. */
 		if ( remainingFilepaths.empty() )
 		{
-			return unopened;
+			return openings;
 		}
 
 		/* NOTE: The application overrides the Core default behaviors by
@@ -2505,67 +2507,42 @@ namespace EmEn
 		/* NOTE: Core default behaviors on the files left over by the application. */
 		for ( const auto & filepath : remainingFilepaths )
 		{
-			static constexpr std::array< std::string_view, 7 > imageFileExtensions{
-				"jpg", "jpeg", "png", "tga", "tif", "tiff", "hdr"
-			};
-
-			static constexpr std::array< std::string_view, 12 > audioFileExtensions{
-				"wav", "flac", "ogg", "oga", "opus", "mp3", "aiff", "aif", "au", "caf", "mid", "midi"
-			};
-
-			const auto extension = IO::getFileExtension(filepath, true);
-
-			if ( extension == "json" && this->openSceneDefinition(filepath) )
-			{
-				continue;
-			}
-
-			if ( std::ranges::find(imageFileExtensions, extension) != imageFileExtensions.cend() )
-			{
-				if ( this->openImageViewer(filepath) == ViewerOpening::Ignored )
-				{
-					++unopened.ignored;
-				}
-
-				continue;
-			}
-
-			if ( std::ranges::find(audioFileExtensions, extension) != audioFileExtensions.cend() )
-			{
-				this->openAudioTrack(filepath);
-
-				continue;
-			}
-
-			/* NOTE: The scene loaders decide the composite asset formats themselves. */
-			const auto modelOpening = this->openModelViewer(filepath);
-
-			if ( modelOpening == ViewerOpening::Ignored )
-			{
-				++unopened.ignored;
-			}
-
-			if ( modelOpening != ViewerOpening::NotHandled )
-			{
-				continue;
-			}
-
-			TraceWarning{ClassId} << "No default behavior to open the file '" << IO::toU8String(filepath) << "' !";
-
-			this->notifyUser(BlobTrait{} << "Unable to open the file '" << IO::toU8String(filepath.filename()) << "'.");
-
-			++unopened.refused;
+			report(this->openWithDefaultBehavior(filepath));
 		}
 
-		return unopened;
+		return openings;
 	}
 
-	bool
+	std::optional< Core::FileOpening >
 	Core::openResourceIndex (const std::filesystem::path & filepath) noexcept
 	{
 		if ( IO::getFileExtension(filepath, true) != "json" )
 		{
-			return false;
+			return std::nullopt;
+		}
+
+		const auto name = quotedFilename(filepath);
+
+		/* NOTE: A JSON (a store index, a scene definition) is read whole: refused above 64 MiB (owner ruling
+		 * 2026-10-01), a multi-GB one aborted on the allocation. */
+		constexpr std::uintmax_t MaxOpenedJSONBytes{64ULL * 1024 * 1024};
+
+		std::error_code errorCode;
+
+		const auto fileSize = std::filesystem::file_size(filepath, errorCode);
+
+		if ( errorCode )
+		{
+			TraceError{ClassId} << "The JSON file '" << IO::toU8String(filepath) << "' is unreadable (" << errorCode.message() << "), refused !";
+
+			return FileOpening{.outcome = FileOutcome::Refused, .notice = "Unable to read the file " + name + "."};
+		}
+
+		if ( fileSize > MaxOpenedJSONBytes )
+		{
+			TraceError{ClassId} << "The JSON file '" << IO::toU8String(filepath) << "' is larger than 64 MiB, refused !";
+
+			return FileOpening{.outcome = FileOutcome::Refused, .notice = "The file " + name + " is too large to open: a JSON holds 64 MiB at most."};
 		}
 
 		const auto rootCheck = FastJSON::getRootFromFile(filepath, 16, true);
@@ -2573,81 +2550,132 @@ namespace EmEn
 		/* NOTE: jsoncpp's member access aborts on anything but an object (or null). */
 		if ( !rootCheck || !rootCheck->isObject() || !rootCheck->isMember(Resources::Manager::StoresKey) )
 		{
-			return false;
+			return std::nullopt;
 		}
 
 		if ( !m_resourceManager.update(*rootCheck) )
 		{
 			TraceError{ClassId} << "Unable to update the resource stores from the index '" << IO::toU8String(filepath) << "' !";
 
-			this->notifyUser(BlobTrait{} << "Unable to read the resource index '" << IO::toU8String(filepath.filename()) << "'.");
-
-			return true;
+			return FileOpening{.outcome = FileOutcome::Refused, .notice = "The resource index " + name + " adds no resource: its entries are invalid, or their names already known."};
 		}
 
-		this->notifyUser(BlobTrait{} << "Resource stores updated from '" << IO::toU8String(filepath.filename()) << "'.");
-
-		return true;
+		return FileOpening{.outcome = FileOutcome::Opened, .notice = "Resource stores updated from " + name + "."};
 	}
 
-	bool
+	Core::FileOpening
+	Core::openWithDefaultBehavior (const std::filesystem::path & filepath) noexcept
+	{
+		static constexpr std::array< std::string_view, 7 > ImageFileExtensions{
+			"jpg", "jpeg", "png", "tga", "tif", "tiff", "hdr"
+		};
+
+		static constexpr std::array< std::string_view, 12 > AudioFileExtensions{
+			"wav", "flac", "ogg", "oga", "opus", "mp3", "aiff", "aif", "au", "caf", "mid", "midi"
+		};
+
+		const auto extension = IO::getFileExtension(filepath, true);
+
+		if ( extension == "json" )
+		{
+			return this->openSceneDefinition(filepath);
+		}
+
+		if ( std::ranges::find(ImageFileExtensions, extension) != ImageFileExtensions.cend() )
+		{
+			return this->openImageViewer(filepath);
+		}
+
+		if ( std::ranges::find(AudioFileExtensions, extension) != AudioFileExtensions.cend() )
+		{
+			return this->openAudioTrack(filepath);
+		}
+
+		/* NOTE: The scene loaders decide the composite asset formats themselves. */
+		if ( Viewers::ModelViewer::handlesFile(m_sceneManager, filepath) )
+		{
+			return this->openModelViewer(filepath);
+		}
+
+		TraceWarning{ClassId} << "No default behavior to open the file '" << IO::toU8String(filepath) << "' !";
+
+		return {.outcome = FileOutcome::Refused, .notice = "Unable to open the file " + quotedFilename(filepath) + ": no behavior for this kind of file."};
+	}
+
+	Core::FileOpening
 	Core::openSceneDefinition (const std::filesystem::path & filepath) noexcept
 	{
+		const auto name = quotedFilename(filepath);
 		const auto rootCheck = FastJSON::getRootFromFile(filepath, 16, true);
+
+		if ( !rootCheck )
+		{
+			TraceError{ClassId} << "The file '" << IO::toU8String(filepath) << "' is not a valid JSON, or is nested deeper than 16 levels !";
+
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to open the file " + name + ": not a valid JSON, or nested deeper than 16 levels."};
+		}
 
 		/* NOTE: The rule of every entry. With three keys of its own, this one left aside the scenes of a data store (a
 		 * background and a ground, 2027-01-01). */
-		if ( !rootCheck || !DefinitionResource::describesScene(*rootCheck) )
+		if ( !DefinitionResource::describesScene(*rootCheck) )
 		{
-			return false;
+			TraceError{ClassId} << "The file '" << IO::toU8String(filepath) << "' is no resource index, and describes no scene: it has none of the keys " << DefinitionResource::listSceneKeys() << " !";
+
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to open the file " + name + ": neither a resource index nor a scene definition."};
 		}
 
-		const auto [scene, definition] = m_sceneManager.loadScene(filepath);
+		auto [scene, definition] = m_sceneManager.loadScene(filepath);
 
 		if ( scene == nullptr )
 		{
 			TraceError{ClassId} << "Unable to load the scene definition '" << IO::toU8String(filepath) << "' !";
 
-			this->notifyUser(BlobTrait{} << "Unable to load the scene definition '" << IO::toU8String(filepath.filename()) << "'.");
+			/* NOTE: A definition that fails to build leaves no scene behind: the name is taken by another scene. */
+			if ( definition != nullptr && definition->isLoaded() && m_sceneManager.hasSceneNamed(definition->getSceneName()) )
+			{
+				return {.outcome = FileOutcome::Refused, .notice = "Unable to load the scene definition " + name + ": a scene named '" + definition->getSceneName() + "' already exists."};
+			}
 
-			return true;
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to load the scene definition " + name + "."};
 		}
+
+		const auto sceneName = scene->name();
 
 		/* NOTE: Never disturb a regular active scene, the loaded scene stays available. A viewer scene (transient) is
 		 * replaced by enableScene(). */
 		if ( m_sceneManager.hasActiveScene() && !m_sceneManager.isActiveSceneTransient() )
 		{
-			this->notifyUser(BlobTrait{} << "Scene '" << scene->name() << "' loaded. Disable the active scene to enable it.");
-
-			return true;
+			return {.outcome = FileOutcome::Opened, .notice = "Scene '" + sceneName + "' loaded. Disable the active scene to enable it."};
 		}
 
 		if ( !m_sceneManager.enableScene(scene) )
 		{
-			TraceError{ClassId} << "Unable to enable the scene '" << scene->name() << "' !";
+			TraceError{ClassId} << "Unable to enable the scene '" << sceneName << "' !";
 
-			this->notifyUser(BlobTrait{} << "Unable to enable the scene '" << scene->name() << "'.");
+			/* NOTE: A refused file leaves nothing behind, opening it again would answer that the name is taken. The manager
+			 * must hold the last reference (deleteScene()). */
+			scene.reset();
 
-			return true;
+			static_cast< void >(m_sceneManager.deleteScene(sceneName));
+
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to enable the scene '" + sceneName + "' of the file " + name + "."};
 		}
 
-		this->notifyUser(BlobTrait{} << "Scene '" << scene->name() << "' enabled.");
-
-		return true;
+		return {.outcome = FileOutcome::Opened, .notice = "Scene '" + sceneName + "' enabled."};
 	}
 
-	void
+	Core::FileOpening
 	Core::openAudioTrack (const std::filesystem::path & filepath) noexcept
 	{
+		const auto name = quotedFilename(filepath);
+
 		auto & trackMixer = m_audioManager.trackMixer();
 
 		if ( !trackMixer.usable() )
 		{
 			TraceWarning{ClassId} << "The track mixer is unavailable to play the file '" << IO::toU8String(filepath) << "' !";
 
-			this->notifyUser("The audio system is unavailable to play the file.");
-
-			return;
+			return {.outcome = FileOutcome::Refused, .notice = "The audio system is unavailable to play the file " + name + "."};
 		}
 
 		const auto track = std::make_shared< Audio::MusicResource >(m_resourceManager, "+" + IO::toU8String(filepath.stem()));
@@ -2656,9 +2684,7 @@ namespace EmEn
 		{
 			TraceError{ClassId} << "Unable to read the audio file '" << IO::toU8String(filepath) << "' !";
 
-			this->notifyUser(BlobTrait{} << "Unable to read the audio file '" << IO::toU8String(filepath.filename()) << "'.");
-
-			return;
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to read the audio file " + name + "."};
 		}
 
 		/* NOTE: The playback starts immediately. A track still loading
@@ -2669,52 +2695,53 @@ namespace EmEn
 		{
 			TraceError{ClassId} << "Unable to play the audio file '" << IO::toU8String(filepath) << "' !";
 
-			this->notifyUser(BlobTrait{} << "Unable to play the audio file '" << IO::toU8String(filepath.filename()) << "'.");
-
-			return;
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to play the audio file " + name + "."};
 		}
 
-		this->notifyUser(BlobTrait{} << "Playing '" << track->title() << "' ...");
+		return {.outcome = FileOutcome::Opened, .notice = (track->isLoaded() ? "Playing '" : "Loading '") + track->title() + "' ..."};
 	}
 
-	bool
-	Core::clearStageForViewerScene () noexcept
+	std::optional< Core::FileOpening >
+	Core::clearStageForViewerScene (const std::filesystem::path & filepath) noexcept
 	{
 		if ( !m_sceneManager.hasActiveScene() )
 		{
-			return true;
+			return std::nullopt;
 		}
 
 		/* NOTE: A regular active scene is never disturbed by a viewer. */
 		if ( !m_sceneManager.isActiveSceneTransient() )
 		{
-			this->notifyUser("A scene is running, the file was ignored.");
-
-			return false;
+			return FileOpening{.outcome = FileOutcome::Ignored, .notice = "A scene is running, the file " + quotedFilename(filepath) + " was ignored."};
 		}
 
 		/* NOTE: An active viewer scene is replaced by the incoming one, which carries the same name: deleted now,
 		 * before the incoming scene is created. */
-		return m_sceneManager.deleteTransientScene();
+		if ( !m_sceneManager.deleteTransientScene() )
+		{
+			return FileOpening{.outcome = FileOutcome::Refused, .notice = "Unable to open the file " + quotedFilename(filepath) + ": the previous viewer cannot be closed."};
+		}
+
+		return std::nullopt;
 	}
 
-	Core::ViewerOpening
+	Core::FileOpening
 	Core::openImageViewer (const std::filesystem::path & filepath) noexcept
 	{
-		if ( !this->clearStageForViewerScene() )
+		if ( auto opening = this->clearStageForViewerScene(filepath); opening.has_value() )
 		{
-			return ViewerOpening::Ignored;
+			return std::move(*opening);
 		}
+
+		const auto name = quotedFilename(filepath);
 
 		Viewers::ImageViewer viewer{m_resourceManager, m_sceneManager};
 
-		const auto scene = viewer.createScene(filepath);
+		auto scene = viewer.createScene(filepath);
 
 		if ( scene == nullptr )
 		{
-			this->notifyUser(BlobTrait{} << "Unable to display the image '" << IO::toU8String(filepath.filename()) << "'.");
-
-			return ViewerOpening::Taken;
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to display the image " + name + "."};
 		}
 
 		/* NOTE: A viewer scene is transient: the scene the application enables next replaces it. */
@@ -2722,41 +2749,34 @@ namespace EmEn
 		{
 			TraceError{ClassId} << "Unable to enable the image viewer scene for '" << IO::toU8String(filepath) << "' !";
 
-			this->notifyUser(BlobTrait{} << "Unable to display the image '" << IO::toU8String(filepath.filename()) << "'.");
+			/* NOTE: The manager must hold the last reference (deleteScene()). */
+			scene.reset();
 
-			m_sceneManager.deleteScene(Viewers::ImageViewer::SceneName);
+			static_cast< void >(m_sceneManager.deleteScene(Viewers::ImageViewer::SceneName));
 
-			return ViewerOpening::Taken;
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to display the image " + name + "."};
 		}
 
-		this->notifyUser(BlobTrait{} << "Viewing '" << IO::toU8String(filepath.filename()) << "'.");
-
-		return ViewerOpening::Taken;
+		return {.outcome = FileOutcome::Opened, .notice = "Viewing " + name + "."};
 	}
 
-	Core::ViewerOpening
+	Core::FileOpening
 	Core::openModelViewer (const std::filesystem::path & filepath) noexcept
 	{
-		/* NOTE: Neither a composite asset nor a raw geometry file, let the dispatch continue. */
-		if ( !Viewers::ModelViewer::handlesFile(m_sceneManager, filepath) )
+		if ( auto opening = this->clearStageForViewerScene(filepath); opening.has_value() )
 		{
-			return ViewerOpening::NotHandled;
+			return std::move(*opening);
 		}
 
-		if ( !this->clearStageForViewerScene() )
-		{
-			return ViewerOpening::Ignored;
-		}
+		const auto name = quotedFilename(filepath);
 
 		Viewers::ModelViewer viewer{m_resourceManager, m_sceneManager, m_primaryServices.settings()};
 
-		const auto scene = viewer.createScene(filepath);
+		auto scene = viewer.createScene(filepath);
 
 		if ( scene == nullptr )
 		{
-			this->notifyUser(BlobTrait{} << "Unable to display the model '" << IO::toU8String(filepath.filename()) << "'.");
-
-			return ViewerOpening::Taken;
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to display the model " + name + "."};
 		}
 
 		/* NOTE: A viewer scene is transient: the scene the application enables next replaces it. */
@@ -2764,11 +2784,12 @@ namespace EmEn
 		{
 			TraceError{ClassId} << "Unable to enable the model viewer scene for '" << IO::toU8String(filepath) << "' !";
 
-			this->notifyUser(BlobTrait{} << "Unable to display the model '" << IO::toU8String(filepath.filename()) << "'.");
+			/* NOTE: The manager must hold the last reference (deleteScene()). */
+			scene.reset();
 
-			m_sceneManager.deleteScene(Viewers::ModelViewer::SceneName);
+			static_cast< void >(m_sceneManager.deleteScene(Viewers::ModelViewer::SceneName));
 
-			return ViewerOpening::Taken;
+			return {.outcome = FileOutcome::Refused, .notice = "Unable to display the model " + name + "."};
 		}
 
 		/* NOTE: The asset was imported at rest (ModelViewer disables the autoplay), so the cycle
@@ -2776,21 +2797,12 @@ namespace EmEn
 		m_viewerClipNames = viewer.clipNames();
 		m_viewerAnimationIndex = 0;
 
-		BlobTrait notice;
-		notice << "Viewing '" << IO::toU8String(filepath.filename()) << "'";
-
 		if ( m_viewerClipNames.empty() )
 		{
-			notice << '.';
-		}
-		else
-		{
-			notice << " (" << m_viewerClipNames.size() << " animation(s), space bar to cycle).";
+			return {.outcome = FileOutcome::Opened, .notice = "Viewing " + name + "."};
 		}
 
-		this->notifyUser(notice);
-
-		return ViewerOpening::Taken;
+		return {.outcome = FileOutcome::Opened, .notice = "Viewing " + name + " (" + std::to_string(m_viewerClipNames.size()) + " animation(s), space bar to cycle)."};
 	}
 
 	bool
@@ -3592,7 +3604,7 @@ namespace EmEn
 
 					const auto & filepaths = *filepathsPayload;
 
-					/* NOTE: Every unopened file already raised its own notification. */
+					/* NOTE: Every file already raised its own notification. */
 					static_cast< void >(this->openFiles(filepaths));
 				}
 					break;

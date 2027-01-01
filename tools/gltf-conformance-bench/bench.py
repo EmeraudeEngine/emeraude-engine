@@ -14,7 +14,7 @@ background and the IBL. The camera is then placed explicitly on the `ViewerCamer
 the orbit controller only reclaims on a pointer event — none happens over TCP.
 
     Launch the engine WITHOUT --load-demo. A running demo scene is never disturbed by the
-    dropped-files pipeline: `openFiles` answers "a scene is running, the file was ignored" and
+    dropped-files pipeline: `openFiles` answers "A scene is running, the file '...' was ignored." and
     the bench captures nothing.
 
 Reading the results is NOT this script's job. Each Khronos model ships its README and, more
@@ -665,9 +665,12 @@ def run_bench(plan: list, output: Path, host: str, port: int) -> list:
 
             answer = console.run(f'Core.openFiles("{entry["asset"]}")', timeout=90.0)
 
-            if "ignored" in answer:
-                print("  ! refused — a scene is running. Launch the engine without --load-demo.")
-                record["error"] = "a scene was running, the file was ignored"
+            # A failure of the command ends with this line, a file refused (its reason comes first) as well as
+            # ignored because a scene is running (launch the engine without --load-demo). Until 2027-01-01 a
+            # refused asset answered a success, and the bench waited for a viewer that would never come.
+            if "None of the " in answer:
+                print(f"  ! not opened — {answer.strip()}")
+                record["error"] = f"not opened: {answer.strip()}"
                 report.append(record)
                 continue
 

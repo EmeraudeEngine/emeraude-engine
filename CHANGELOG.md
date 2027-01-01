@@ -1,6 +1,7 @@
 # Development History Log
 
 ## Unreleased
+- **`Core::openFiles()` answers what became of each file (API change, owner decision 2027-01-01).** It returns one `Core::FileOpening` per file (`Opened`, `Refused` or `Ignored`, with the notice shown to the user) instead of `Core::UnopenedFiles`, which counted a file taken and not opened as opened. `onCoreOpenFiles()` does not change.
 - **`Net::TCPServer` can be closed while `accept()` waits on another thread (fix).** `close()` destroyed the Asio acceptor under the running call: a segmentation fault in `accept()` when the close fell at the end of its timeout. It now wakes the waiting call at once, waits until it has left the acceptor, then destroys it; the state accessors are thread-safe, and a second concurrent `accept()` fails with `std::errc::operation_in_progress`. Check: `tools/net-check/tcp_server_check.cpp`.
 - **`Window::executeWithoutCallbacks()` is removed (API change, owner decision 2026-12-27).** Nothing called it any more, and it ran its function under the native-surface lock, against the rule of 2026-11-14.
 - **The temporal anti-aliasing no longer smears a swell on its shore (fix, owner decision 2027-01-01).** The foam stayed on the wet sand a wave uncovers, in stripes at a low frame rate. What shows water now says so in the alpha of the reactive mask (`R8G8B8A8_UNORM`, it was `R8G8_UNORM`), and the history is dropped where the water came or left.

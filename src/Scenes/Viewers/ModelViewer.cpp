@@ -50,7 +50,6 @@
 #include "Graphics/RenderableInstance/Abstract.hpp"
 #include "Graphics/TextureResource/TextureCubemap.hpp"
 #include "IO/IO.hpp"
-#include "Logging/Severity.hpp"
 #include "Math/Base.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "Math/Vector.hpp"
@@ -613,9 +612,15 @@ namespace EmEn::Scenes::Viewers
 
 		const auto suffix = std::to_string(++s_sessionCount);
 
-		const auto geometry = m_resourceManager.container< Geometry::IndexedVertexResource >()->getOrCreateResource("+ModelViewerGeometry" + suffix, [filepath] (Geometry::IndexedVertexResource & geometryResource) {
-			return geometryResource.load(filepath);
-		});
+		/* NOTE: Read on the calling thread, like the images and the composite assets: the caller answers whether the file
+		 * opened. On the thread pool, an unreadable file showed an empty viewer after the whole extents budget (5 s,
+		 * 2027-01-01). Outside the container: a creation function runs under its lock. */
+		const auto geometry = std::make_shared< Geometry::IndexedVertexResource >(m_resourceManager, "+ModelViewerGeometry" + suffix);
+
+		if ( !geometry->load(filepath) || !m_resourceManager.container< Geometry::IndexedVertexResource >()->addResource(geometry) )
+		{
+			return false;
+		}
 
 		/* NOTE: A raw geometry file carries no material, the mesh wears
 		 * a neutral clay : mid-grey albedo, dull, dielectric. */

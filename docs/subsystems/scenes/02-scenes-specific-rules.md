@@ -248,15 +248,16 @@ disabled. Nothing compares scene names any more.
   deleted, not paused: a viewer shows one file, dropping the file again rebuilds it. The deletion happens even when
   the incoming scene then fails to initialize.
 - **A regular active scene is never replaced**: `enableScene()` refuses ("still active", disable it first), and a
-  viewer leaves its file aside (`Core::clearStageForViewerScene()`: "A scene is running, the file was ignored.").
+  viewer leaves its file aside (`Core::clearStageForViewerScene()`: "A scene is running, the file '…' was ignored.").
 - **The viewers are an application's choice.** `Core::openFiles()` gives the files to `onCoreOpenFiles()` first; an
   application that removes them all from the list never gets a Core default, so no viewer scene and no transient
   scene ever exists in it, and `enableScene()` behaves for it exactly as before.
 - `enableTransientScene()` refuses a scene that is not the one registered under its name (`newScene()`): replacing
   deletes by name.
-- `Core::openFiles()` returns `Core::UnopenedFiles` (`refused`, `ignored`); the console `Core.openFiles()` prints
-  "N of M file(s) ignored: a scene is running…" and FAILS when no file was opened. The word "ignored" appears only
-  then: `tools/gltf-conformance-bench/bench.py` reads it.
+- `Core::openFiles()` returns one `Core::FileOpening` per file (2027-01-01): a `FileOutcome` (`Opened`, `Refused`, `Ignored`) and the notice shown to the user. Each stage (`openResourceIndex()`, `openSceneDefinition()`, `openAudioTrack()`, the two viewers) answers
+  one; `openFiles()` alone notifies, so that the screen and the console say the same thing. The console prints the notices, then "N of M file(s) opened, R refused, I ignored.", and FAILS with "None of the M file(s) was opened…" when none was:
+  `tools/gltf-conformance-bench/bench.py` reads that line.
+- A viewer reads its file on the calling thread, the raw geometries too since 2027-01-01 (`ModelViewer::importGeometry()`): on the thread pool, an unreadable OBJ held the main thread for the whole extents budget (5 s), then showed an empty viewer.
 
 **Measured 2026-11-14** (Debian 13, RTX 3070 Ti, Debug, validation layer loaded, no demo at launch). Before, with the
 previous binary: an FBX opened by `Core.openFiles()`, then `Stage.loadDemo("animation-debug")` — "Unable to load the

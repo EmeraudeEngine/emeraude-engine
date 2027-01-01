@@ -579,15 +579,31 @@ Per-file behavior (after the application's `onCoreOpenFiles()` hook declined):
 | File | Behavior |
 |------|----------|
 | JSON with `"Stores"` key | Completes the resource stores (`Resources::Manager::update()`) — consumed at the Core first-view stage, before the application hook |
-| JSON scene definition (`Nodes`/`StaticEntities`/`Boundary` keys) | `loadScene()`; enabled only when NO scene is active. The file is read at each opening: once its scene is deleted, it opens again with its new content |
+| JSON scene definition (at least one top-level key of a scene, console doc 10-9) | `loadScene()`; enabled only when NO scene is active, otherwise it waits and the answer says so. The file is read at each opening: once its scene is deleted, it opens again with its new content |
 | Image (`jpg/jpeg/png/tga/tif/tiff/hdr`) | `+ImageViewer` scene: unlit double-sided quad at the image ratio, orbit camera |
 | Composite asset (any extension a scene loader supports: glTF/GLB/FBX/USD*/WAD) | `+ModelViewer` scene: neutral lighting (key + cool fill), manual sunny-16 HDR exposure, orbit camera framed on the model |
 | Raw geometry (`obj/stl/mdl/md2/md3/md5mesh/ee3d`, per `VertexFactory::FileIO::isReadableExtension()`) | Same `+ModelViewer` scene, the mesh wears a neutral clay material (mid-grey, dull, dielectric) |
 | Audio (`wav/flac/ogg/oga/opus/mp3/aiff/aif/au/caf/mid/midi`) | Ad-hoc track appended to the TrackMixer playlist and played immediately (`nowPlaying()` to verify) |
-| Anything else | On-screen notification `Unable to open the file '...'` |
+| Anything else | Refused: `Unable to open the file '...': no behavior for this kind of file.` |
+
+**The answer says what became of each file** (2027-01-01): one line per file, the very notice shown on the screen, then the count. The command fails when no file was opened.
+
+```
+Unable to load the scene definition 'Two.json': a scene named 'Two' already exists.
+Viewing 'model.glb'.
+1 of 2 file(s) opened, 1 refused.
+```
+
+- *opened*: the content is there (shown, played, added to the stores), or a scene that waits for the active one to be disabled.
+- *refused*: nothing of the file is there (unreadable, invalid, a name already taken, a resource index that adds no resource, no behavior for it).
+- *ignored*: a viewer left the file aside, a regular scene is running.
+- *taken by the application*: `onCoreOpenFiles()` consumed it, the engine knows nothing more.
+
+What ends after the call is not judged: a MIDI song waiting for its soundfont (`Loading '...'`), the meshes and textures of a model on the thread pool. Before, a file that a stage took and could not open was counted as opened, its
+failure in the journal and on the screen alone.
 
 Viewer policy: a regular active scene is **never disturbed** (notification `A scene is running,
-the file was ignored.`, and `Core.openFiles()` answers `N of M file(s) ignored…`, a failure when no file
+the file '...' was ignored.`, the same line in the answer of `Core.openFiles()`, a failure when no file
 was opened); an active `+ImageViewer`/`+ModelViewer` is a TRANSIENT scene, **replaced** by the new drop
 and by any scene enabled afterwards (`Stage.loadDemo()`, `enableScene`): it is deleted, not paused.
 In the viewers: left-drag orbits around the content, mouse wheel dollies in/out.

@@ -12,4 +12,6 @@ TCP lines starting with `{` are routed to a registered JSON handler (not the nor
   input, `Scenes::Manager::loadScene()` by file and by name of the store, `Core::openSceneDefinition()` (a file dropped on the window, `Core.openFiles()`). Anything else is refused with the list of the keys (owner decision, 2027-01-01): before, `{"foo":1}` or a
   material file opened an empty scene named `NoName`, and a file dropped needed `Boundary`, `Nodes` or `StaticEntities`, so that the scenes of a data store made of a background and a ground were left aside. A refused file does not touch the resource stores either.
   An empty scene is a `Boundary` alone; `createScene()` makes one with a camera
+- **Depth:** a JSON nested deeper than 16 levels is refused (`FastJSON::getRootFromFile()` / `getRootFromString()`, their default). A node takes two levels (`Nodes`, then the object): 6 nested nodes with a component pass, 7 are refused (2027-01-01), while the
+  scene graph accepts `Node::MaxDepth`
 - **Format:** See [`docs/ai-runtime-control.md`](../../ai-runtime-control.md) section 4 for the full JSON scene specification

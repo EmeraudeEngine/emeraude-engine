@@ -44,7 +44,7 @@ erase a twenty-minute full run (it did, once).
 
 > [!IMPORTANT]
 > **Launch the engine without `--load-demo`.** A running demo scene is never disturbed by the
-> dropped-files pipeline: `Core.openFiles()` answers *"a scene is running, the file was ignored"*
+> dropped-files pipeline: `Core.openFiles()` answers *"A scene is running, the file '...' was ignored."*
 > and the bench captures nothing.
 
 > [!WARNING]
