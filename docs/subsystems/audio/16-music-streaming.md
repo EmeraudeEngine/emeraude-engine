@@ -191,7 +191,9 @@ mixer's stress: 20 905 calls, 132 positions read on a streaming track, 0 report;
 tracks play (13 positions before that).
 macOS and Windows, the same day: the same scenario, 0 underrun line, 0 `VUID-`; a seek while playing leaves a silence of 60
 to 150 ms (runs `2026-12-31-apple-m6-midi-rendered-while-it-plays-validation` and `2026-12-31-rtx-3500-ada-midi-…`).
-NOT measured: a slow machine (Raspberry Pi).
+A slow machine (Raspberry Pi 5, the same day, run `2026-12-31-rpi5-midi-rendered-and-driven-while-it-plays`): 2 to 20 % of a core for
+12 songs, 0 underrun line, `default` drawn by the processor beside included. ⚠️ What is long there is the START of a song: its
+level is estimated over its whole length at the load (`MIDIRenderer::estimate()`), up to 4.7 s (`Doom/038`; 2.8 s on the Linux main machine).
 
 ### A MIDI song the game drives (`TrackMixer::playLive()`, 2026-12-31)
 
@@ -224,7 +226,8 @@ while a gate and a build ran (load 16 on 32 threads): 0 underrun line, 0 `VUID-`
 macOS and Windows, the same day, on the real audio device: the pace within 0.5 % at 50, 100 and 200 %, 30 s of changes, 0
 underrun line, 0 `VUID-` (runs `2026-12-31-apple-m6-midi-song-driven-while-it-plays-validation` and
 `2026-12-31-rtx-3500-ada-midi-song-driven-while-it-plays-validation`).
-NOT measured: a slow machine (Raspberry Pi), a SoundFont in the application, the delay on macOS and Windows.
+Raspberry Pi 5, the same run as above: the margin never went under 209 of 218 ms, at 400 % included (65 % of a core for the heaviest song).
+NOT measured: a SoundFont in the application, the delay on macOS, Windows and the Raspberry Pi.
 
 ### Limits
 
