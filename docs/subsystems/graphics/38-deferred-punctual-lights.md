@@ -236,6 +236,10 @@ SIGGRAPH 2010.
   per-pixel loop minus lights that add exactly nothing. A lamp behind a wall lies beyond the tile's depth range.
 - The descriptor set (bindings 1, 3, 4, 5) and the 96-byte push constants serve both stages; the cull pipeline is
   target-independent, the masks are recreated with the target (deferred destructor).
+- ⚠️ **The sets are recreated with the masks** (2027-01-01). The sun's pass binds the same set, and the binding of the masks is
+  written only for a frame which resolves a lamp: a scene with lamps replaced by a scene without one kept sets naming the
+  masks of the previous target (`VUID-vkDestroyBuffer-buffer-00922`). One generation of sets per target since
+  (`createDescriptorSets()`, called by `createTargetResources()`; Vulkan doc 12 § A descriptor set goes with what it names).
 - A/B: `Core.RendererService.setDeferredLightTileCulling(0|1)` — off, every tile holds every resolved light (the
   per-pixel loop of before). **The two frames are BIT-IDENTICAL** (0 differing pixels): `labyrinth` at 2880×1620 and at
   2885×1616 (partial tiles), Sponza's launch pose — the exactness proof of the culling.

@@ -10870,3 +10870,23 @@ in 30 lines outside the project, with and without optimization. `const` in place
 ⚠️ A green build on another system is not a validation: this one never reached its first picture. The request to a peer
 asks for one START in each configuration.
 Run `docs/rundb/2027-01-01-rtx-3500-ada-grab-pass-read-bounded-at-the-edge.md`.
+
+## Vulkan — a descriptor set kept after the buffer it names was retired (2027-01-01, FIXED)
+
+**Symptom.** A scene switch gives, in some runs, `VUID-vkDestroyBuffer-buffer-00922` ("currently in use by VkDescriptorSet … which is in use
+by VkCommandBuffer …"), then `VUID-vkFreeMemory-memory-00677`, and the same objects leaked at `vkDestroyDevice`. The stack is the deferred
+destructor's: the buffer WAS retired, and its delay respected.
+
+**Mechanism.** The owner of the set was not the owner of the delay. `DeferredLightResolve` retired the tile masks when the scene target
+changed, and kept the sets which name them. The binding is rewritten only for a frame which resolves a lamp; the sun's pass binds the same set
+in every frame. Scene A with lamps, scene B with a sun alone: every frame of B binds a set naming the masks of A.
+
+**Why it looked rare.** It was first met by replacing `citadel` one second after its load: most runs had not resolved a lamp yet. Left the time to
+light its lamps, it came in most runs (run `2027-01-01-rtx-3070-ti-descriptor-set-outlives-its-tile-masks`).
+
+**Fix.** The sets are retired and made again with the masks. The rule, and the two shapes which respect it: Vulkan doc 12 § A descriptor set goes
+with what it names.
+
+**Finding the owner of a buffer named by a validation message.** Breakpoints in the retirement slow the frames and hide the defect. What worked:
+a temporary map, handle → backtrace and tick, filled by `DeferredDestructor::retireObject()` and by `CommandBuffer::begin()`, printed by
+`DebugMessenger` for the handles read in the TEXT of the message (a first version read them from `pObjects` and printed nothing).

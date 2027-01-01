@@ -426,15 +426,24 @@ namespace EmEn::Graphics
 			static constexpr size_t DirectionalShadowCount{3};
 
 			/**
-			 * @brief Creates the sampler, the descriptor set layout, the per-frame sets and buffers and the pipeline layout.
+			 * @brief Creates the sampler, the descriptor set layout, the per-frame buffers and the pipeline layout.
 			 * @return bool
 			 */
 			[[nodiscard]]
 			bool createSharedResources () noexcept;
 
 			/**
-			 * @brief (Re)creates the render pass and the framebuffer for the scene target's images. The pipelines made for the
-			 * previous target are retired with them.
+			 * @brief Creates the descriptor set of each frame in flight, with its light and projection buffers bound.
+			 * @note One generation per scene target: the sets name the tile masks, which belong to the target.
+			 * @pre createSharedResources() succeeded, and the sets of the previous target were retired.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool createDescriptorSets () noexcept;
+
+			/**
+			 * @brief (Re)creates the descriptor sets, the render pass and the framebuffer for the scene target's images. The
+			 * pipelines and the tile masks made for the previous target are retired with them.
 			 * @param sceneTarget A reference to the scene render target.
 			 * @return bool
 			 */

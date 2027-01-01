@@ -814,8 +814,12 @@ void main()
 			}
 		}
 
-		/* One set and one light buffer per frame in flight: rewritten every frame, never while a frame in flight reads
-		 * them (the frame's fence was waited before recording). */
+		/* One light buffer and one projection buffer per frame in flight: rewritten every frame, never while a frame in flight
+		 * reads them (the frame's fence was waited before recording). What a failure further down left behind was never given to
+		 * a frame. */
+		m_lightBuffers.clear();
+		m_projectionBuffers.clear();
+
 		for ( uint32_t frameIndex = 0; frameIndex < m_renderer.framesInFlight(); ++frameIndex )
 		{
 			auto lightBuffer = std::make_unique< ShaderStorageBufferObject >(m_renderer.device(), static_cast< VkDeviceSize >(MaxLights * sizeof(DeferredLightData)));
@@ -824,23 +828,6 @@ void main()
 			if ( !lightBuffer->createOnHardware() )
 			{
 				Tracer::error(ClassId, "Unable to create a light buffer !");
-
-				return false;
-			}
-
-			auto descriptorSet = std::make_unique< DescriptorSet >(m_renderer.descriptorPool(), m_descriptorSetLayout);
-			descriptorSet->setIdentifier(ClassId, "Resolve", "DescriptorSet");
-
-			if ( !descriptorSet->create() )
-			{
-				Tracer::error(ClassId, "Unable to create a descriptor set !");
-
-				return false;
-			}
-
-			if ( !descriptorSet->writeStorageBuffer(4, lightBuffer->getDescriptorInfo(0, static_cast< uint32_t >(MaxLights * sizeof(DeferredLightData)))) )
-			{
-				Tracer::error(ClassId, "Unable to bind a light buffer !");
 
 				return false;
 			}
@@ -855,16 +842,8 @@ void main()
 				return false;
 			}
 
-			if ( !descriptorSet->writeStorageBuffer(6, projectionBuffer->getDescriptorInfo(0, static_cast< uint32_t >(MaxLights * sizeof(DeferredProjectionData)))) )
-			{
-				Tracer::error(ClassId, "Unable to bind a projection buffer !");
-
-				return false;
-			}
-
 			m_projectionBuffers.emplace_back(std::move(projectionBuffer));
 			m_lightBuffers.emplace_back(std::move(lightBuffer));
-			m_descriptorSets.emplace_back(std::move(descriptorSet));
 		}
 
 		/* Set 1 = the bindless table (the textures the lights project). A scene renderer always has it. */
@@ -960,6 +939,44 @@ void main()
 	}
 
 	bool
+	DeferredLightResolve::createDescriptorSets () noexcept
+	{
+		/* What a failure further down left behind was never given to a frame. */
+		m_descriptorSets.clear();
+
+		for ( size_t frameIndex = 0; frameIndex < m_lightBuffers.size(); ++frameIndex )
+		{
+			auto descriptorSet = std::make_unique< DescriptorSet >(m_renderer.descriptorPool(), m_descriptorSetLayout);
+			descriptorSet->setIdentifier(ClassId, "Resolve", "DescriptorSet");
+
+			if ( !descriptorSet->create() )
+			{
+				Tracer::error(ClassId, "Unable to create a descriptor set !");
+
+				return false;
+			}
+
+			if ( !descriptorSet->writeStorageBuffer(4, m_lightBuffers[frameIndex]->getDescriptorInfo(0, static_cast< uint32_t >(MaxLights * sizeof(DeferredLightData)))) )
+			{
+				Tracer::error(ClassId, "Unable to bind a light buffer !");
+
+				return false;
+			}
+
+			if ( !descriptorSet->writeStorageBuffer(6, m_projectionBuffers[frameIndex]->getDescriptorInfo(0, static_cast< uint32_t >(MaxLights * sizeof(DeferredProjectionData)))) )
+			{
+				Tracer::error(ClassId, "Unable to bind a projection buffer !");
+
+				return false;
+			}
+
+			m_descriptorSets.emplace_back(std::move(descriptorSet));
+		}
+
+		return true;
+	}
+
+	bool
 	DeferredLightResolve::createTargetResources (const SceneRenderTarget & sceneTarget) noexcept
 	{
 		/* The previous target's objects may still be read by a frame in flight. */
@@ -998,6 +1015,19 @@ void main()
 		}
 
 		m_tileMaskBuffers.clear();
+
+		/* ⚠️ The sets go with the tile masks they name, never kept for the next target: a frame with a sun and no lamp does not
+		 * write that binding, so it bound a set which still named masks released after their delay
+		 * (VUID-vkDestroyBuffer-buffer-00922 at a scene switch, 2027-01-01). */
+		for ( auto & descriptorSet : m_descriptorSets )
+		{
+			deferredDestructor.retireObject(std::move(descriptorSet));
+		}
+
+		if ( !this->createDescriptorSets() )
+		{
+			return false;
+		}
 
 		/* The scene colour, LOADED and stored back: the resolve ADDS onto what the ambient and the forward light passes
 		 * wrote. The reactive mask beside it when the target has one: the directional lights raise it where the caustics of a

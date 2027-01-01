@@ -101,6 +101,17 @@
 > skipped its rebuild, it was read after the delay had released what it names, and the device was lost without a validation error
 > (scenes doc 14 § Lifecycle).
 >
+> ⚠️ **A descriptor set goes with what it names** (2027-01-01). The delay runs from the retirement: a set kept for later and
+> bound again still names the retired buffer, and the delay ends under the frames which bind it
+> (`VUID-vkDestroyBuffer-buffer-00922`, without the layer a freed buffer named by a live set). Two rules are right, nothing
+> between them:
+> - the set is written in EVERY frame which binds it, all its bindings (`StarField`, `LightGlints`);
+> - or it is retired with the object it names, and a new one is made (`SceneInstanceTransforms::replaceDescriptorSet()`,
+>   `DeferredLightResolve::createTargetResources()`).
+>
+> A binding written only under a condition breaks the first rule: `DeferredLightResolve` wrote the tile masks only for a frame
+> which had a lamp to resolve, while the sun bound the same set (graphics doc 38 § Tiled culling).
+>
 > Known candidates NOT yet migrated: `Overlay::Surface` framebuffer recreation,
 > material/shared-UBO teardown paths, `LightSet::terminate()` (scene teardown — currently
 > in-place).
