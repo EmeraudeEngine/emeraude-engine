@@ -46,6 +46,12 @@ namespace EmEn
 	{
 		class Manager;
 		class Scene;
+
+		namespace Loaders
+		{
+			class Interface;
+			struct SceneData;
+		}
 	}
 
 	class Settings;
@@ -138,6 +144,33 @@ namespace EmEn::Scenes::Viewers
 			static void applyAnimation (Scene & scene, const std::vector< std::string > & clipNames, size_t animationIndex) noexcept;
 
 		private:
+
+			/**
+			 * @brief Builds the content of the viewer scene: the imported asset, its environment, its lights and the camera.
+			 * @param loader The scene loader of the file, released here with what it holds. nullptr for a raw geometry file [std::move].
+			 * @param filepath A reference to a filesystem path.
+			 * @param scene A reference to the viewer scene smart pointer.
+			 * @return bool False when the file cannot be imported or the scene is unusable: the caller deletes the scene.
+			 */
+			[[nodiscard]]
+			bool populateScene (std::unique_ptr< Loaders::Interface > loader, const std::filesystem::path & filepath, const std::shared_ptr< Scene > & scene) noexcept;
+
+			/**
+			 * @brief Imports a composite asset and builds it in the scene, shown at rest. Collects its clip names.
+			 * @param loader A reference to the scene loader of the file.
+			 * @param filepath A reference to a filesystem path.
+			 * @param sceneData A writable reference to the imported data.
+			 * @param scene A reference to the viewer scene.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool importAsset (Loaders::Interface & loader, const std::filesystem::path & filepath, Loaders::SceneData & sceneData, Scene & scene) noexcept;
+
+			/**
+			 * @brief Installs the neutral lights of the viewer: the ambient, a key light and a fill light.
+			 * @param scene A reference to the viewer scene smart pointer.
+			 */
+			void installLights (const std::shared_ptr< Scene > & scene) noexcept;
 
 			/**
 			 * @brief Installs the viewer environment (background + IBL source) on the scene.

@@ -55,6 +55,14 @@ scenes were gone, 728 MiB after a manual `unloadUnusedResources()` (1192 resourc
 An application owning its scenes therefore drops its reference BEFORE `deleteScene()` — and a delete must never be
 followed by a manual purge to "fix" it: the error names the holder's fault.
 
+The engine broke that rule itself until 2027-01-01, with its viewer scenes: a snapshot of the active scene, a temporary in the condition that deletes the transient scene, lived until the end of that condition (`Manager::activateScene()`), and the
+failure paths of the two viewers deleted the scene while their local pointer held it. The resources of every file viewed stayed on the device: 206 MiB for one glTF model replaced by a JSON scene, 250 MiB for another, 0 after the correction (run
+`docs/rundb/2027-01-01-rtx-3070-ti-viewer-scene-memory-released.md`). ⚠️ `activeSceneSnapshot()` HOLDS the scene until the end of the full expression: never in the same condition as a deletion. ⚠️ A function that fills a scene and may fail returns a
+`bool`; its caller, which holds nothing else, releases the scene and deletes it (`ModelViewer::populateScene()`, `ImageViewer::populateScene()`).
+
+**Known gap, a resource still LOADING when its scene is deleted outlives it** (2027-01-01): the purge that follows the deletion runs once, while the loading still holds the resource; nothing purges again before the next scene destruction. Measured: an
+OBJ viewed then closed at once leaves the sky of the viewer, 128 MiB, until the next scene is deleted; closed 2 s later, nothing (1 s later: one or the other). Item `a-resource-still-loading-outlives-its-scene`.
+
 **Writer preference** (fixed 2026-09-24, owner decision): every exclusive section on
 `m_activeSceneSharedAccess` — `disableActiveScene`, `enableScene`, `deleteScene`,
 `withExclusiveActiveScene` — first builds an `ExclusiveAccessAnnouncement`, BEFORE its

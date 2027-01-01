@@ -93,9 +93,6 @@ namespace EmEn::Scenes::Viewers
 			return nullptr;
 		}
 
-		const auto ratio = static_cast< float >(pixmap.width()) / static_cast< float >(pixmap.height());
-		const auto quadWidth = QuadHeight * ratio;
-
 		/* NOTE: A leftover viewer scene blocks the name, remove it first. */
 		if ( m_sceneManager.hasSceneNamed(SceneName) && !m_sceneManager.deleteScene(SceneName) )
 		{
@@ -108,6 +105,26 @@ namespace EmEn::Scenes::Viewers
 		{
 			return nullptr;
 		}
+
+		/* NOTE: The content is built in a function of its own: once it returned, nothing of it is held here any more, neither
+		 * the scene nor its resources, and deleteScene() needs the last reference to release them (2027-01-01). */
+		if ( !this->populateScene(std::move(pixmap), *scene) )
+		{
+			scene.reset();
+
+			m_sceneManager.deleteScene(SceneName);
+
+			return nullptr;
+		}
+
+		return scene;
+	}
+
+	bool
+	ImageViewer::populateScene (PixelFactory::Pixmap< uint8_t > && pixmap, Scene & scene) noexcept
+	{
+		const auto ratio = static_cast< float >(pixmap.width()) / static_cast< float >(pixmap.height());
+		const auto quadWidth = QuadHeight * ratio;
 
 		/* NOTE: Each viewing session gets its own resource names, a resource
 		 * container always returns an existing resource for a known name. */
@@ -161,19 +178,15 @@ namespace EmEn::Scenes::Viewers
 
 		if ( mesh == nullptr )
 		{
-			m_sceneManager.deleteScene(SceneName);
-
-			return nullptr;
+			return false;
 		}
 
 		/* NOTE: The quad faces +Z at the scene origin. */
-		const auto pictureEntity = scene->createStaticEntity("Picture");
+		const auto pictureEntity = scene.createStaticEntity("Picture");
 
 		if ( pictureEntity == nullptr )
 		{
-			m_sceneManager.deleteScene(SceneName);
-
-			return nullptr;
+			return false;
 		}
 
 		pictureEntity->componentBuilder< Component::Visual >("Picture")
@@ -181,13 +194,11 @@ namespace EmEn::Scenes::Viewers
 
 		/* NOTE: The camera node stays a direct child of the scene root, the
 		 * orbit controller positions it in parent space. */
-		const auto cameraNode = scene->root()->createChild("ViewerCamera");
+		const auto cameraNode = scene.root()->createChild("ViewerCamera");
 
 		if ( cameraNode == nullptr )
 		{
-			m_sceneManager.deleteScene(SceneName);
-
-			return nullptr;
+			return false;
 		}
 
 		const auto camera = cameraNode->componentBuilder< Component::Camera >("ViewerCamera")
@@ -204,13 +215,13 @@ namespace EmEn::Scenes::Viewers
 		const auto fieldOfView = Radian(camera->fieldOfView());
 		const auto framingDistance = FramingMargin * (0.5F * std::max(QuadHeight, quadWidth)) / std::tan(0.5F * fieldOfView);
 
-		auto & orbitController = scene->orbitController();
+		auto & orbitController = scene.orbitController();
 		orbitController.setDistanceLimits(QuadHeight * 0.05F, SceneBoundary * 0.5F);
 		orbitController.setTarget({0.0F, 0.0F, 0.0F});
 		orbitController.setOrientation(0.0F, 0.0F);
 		orbitController.setDistance(framingDistance);
 		orbitController.controlNode(cameraNode);
 
-		return scene;
+		return true;
 	}
 }

@@ -28,8 +28,12 @@
 #include "emeraude_export.hpp"
 
 /* STL inclusions. */
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+
+/* Local inclusions for usages. */
+#include "PixelFactory/Pixmap.hpp"
 
 /* Forward declarations. */
 namespace EmEn
@@ -89,6 +93,15 @@ namespace EmEn::Scenes::Viewers
 			std::shared_ptr< Scene > createScene (const std::filesystem::path & filepath) noexcept;
 
 		private:
+
+			/**
+			 * @brief Builds the content of the viewer scene: the quad, its texture and the camera.
+			 * @param pixmap The image, never empty [std::move].
+			 * @param scene A reference to the viewer scene.
+			 * @return bool False when the scene is unusable: the caller deletes it.
+			 */
+			[[nodiscard]]
+			bool populateScene (Base::PixelFactory::Pixmap< uint8_t > && pixmap, Scene & scene) noexcept;
 
 			/** @brief Height of the displayed quad, in meters. The width follows the image ratio. */
 			static constexpr auto QuadHeight{1.0F};

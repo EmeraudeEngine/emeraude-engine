@@ -570,8 +570,13 @@ namespace EmEn::Scenes
 
 		/* NOTE: An active transient scene (a file viewer of Core) is replaced by any other scene (owner decision,
 		 * 2026-10-18): it is deleted here, before the exclusive access (deleteScene() takes the scene list first). A
-		 * regular active scene is refused below; so is the active scene enabled a second time, never deleted. */
-		if ( this->activeSceneSnapshot() != scene && this->deleteTransientScene() )
+		 * regular active scene is refused below; so is the active scene enabled a second time, never deleted.
+		 * The comparison is a statement of its own: the snapshot holds the scene until the end of its expression, and
+		 * deleteScene() needs the last reference. In one condition with the deletion, the resources of every file viewed
+		 * stayed on the device (206 MiB for one model, 2027-01-01). */
+		const bool isAlreadyActive = this->activeSceneSnapshot() == scene;
+
+		if ( !isAlreadyActive && this->deleteTransientScene() )
 		{
 			TraceInfo{ClassId} << "The transient scene was removed: the scene '" << scene->name() << "' replaces it.";
 		}

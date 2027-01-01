@@ -36,6 +36,7 @@
 #include <ranges>
 #include <string>
 #include <thread>
+#include <utility>
 
 /* Local inclusions. */
 #include "Animations/AnimationClipResource.hpp"
@@ -168,6 +169,59 @@ namespace EmEn::Scenes::Viewers
 
 			return box;
 		}
+
+		/**
+		 * @brief Waits for the meshes of a scene this thread owns, then returns the box of its content.
+		 * @param scene A reference to the viewer scene, not enabled yet.
+		 * @param sceneData A reference to the imported data.
+		 * @param budgetMS The longest wait, in milliseconds.
+		 * @return Space3D::AACuboid< float > An invalid box, with a warning, when no extents came in time.
+		 */
+		[[nodiscard]]
+		Space3D::AACuboid< float >
+		waitForContentBox (Scene & scene, const Loaders::SceneData & sceneData, uint32_t budgetMS) noexcept
+		{
+			/* NOTE: The loaders enqueue mesh resources on the thread pool, and an entity derives its extents from a
+			 * resource only when the thread that owns it acts on the end of the load — the logic thread for a running
+			 * scene. THIS scene is not enabled yet: it belongs to this thread, which waits for the meshes and then makes
+			 * the entities act on what their components recorded (Scene::settleLoadedContent()). The wait is bounded : on
+			 * a timeout, the camera starts on the fallback framing and the dolly recovers the view.
+			 * ⚠️ Reading the boxes without settling waited the whole budget for nothing, at every opening (2026-11-17). */
+			for ( uint32_t waitedMS = 0; waitedMS < budgetMS; waitedMS += 10U )
+			{
+				const auto allMeshesReady = std::ranges::all_of(sceneData.meshes, [] (const auto & meshDescriptor) {
+					return meshDescriptor.renderable == nullptr || meshDescriptor.renderable->isReadyForInstantiation();
+				});
+
+				if ( allMeshesReady )
+				{
+					/* A renderable is ready slightly BEFORE its observers hear the end of its load: a pass that finds
+					 * nothing recorded yet is tried again at the next turn. */
+					scene.settleLoadedContent();
+
+					const auto box = contentBox(scene);
+
+					if ( box.isValid() )
+					{
+						return box;
+					}
+				}
+
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			}
+
+			/* NOTE: The warning says WHICH of the two conditions failed: meshes still loading after the budget, or a
+			 * content whose entities have no render box although every mesh is ready. */
+			const auto pendingMeshes = std::ranges::count_if(sceneData.meshes, [] (const auto & meshDescriptor) {
+				return meshDescriptor.renderable != nullptr && !meshDescriptor.renderable->isReadyForInstantiation();
+			});
+
+			TraceWarning{ModelViewer::ClassId} <<
+				"The imported content published no extents in time, using the fallback framing "
+				"(" << pendingMeshes << " of " << sceneData.meshes.size() << " mesh(es) not ready after " << budgetMS << " ms).";
+
+			return {};
+		}
 	}
 
 	bool
@@ -184,7 +238,7 @@ namespace EmEn::Scenes::Viewers
 	std::shared_ptr< Scene >
 	ModelViewer::createScene (const std::filesystem::path & filepath) noexcept
 	{
-		const auto loader = m_sceneManager.createSceneLoader(filepath);
+		auto loader = m_sceneManager.createSceneLoader(filepath);
 
 		if ( loader == nullptr && !VertexFactory::FileIO::isReadableExtension(IO::getFileExtension(filepath, true)) )
 		{
@@ -206,109 +260,152 @@ namespace EmEn::Scenes::Viewers
 			return nullptr;
 		}
 
+		/* NOTE: The content is built in a function of its own: once it returned, nothing of it is held here any more, neither
+		 * the scene nor its resources, and deleteScene() needs the last reference to release them (2027-01-01). */
+		if ( !this->populateScene(std::move(loader), filepath, scene) )
+		{
+			scene.reset();
+
+			m_sceneManager.deleteScene(SceneName);
+
+			return nullptr;
+		}
+
+		return scene;
+	}
+
+	bool
+	ModelViewer::importAsset (Loaders::Interface & loader, const std::filesystem::path & filepath, Loaders::SceneData & sceneData, Scene & scene) noexcept
+	{
+		/* NOTE: Showcase reflection level, the asset is displayed for itself. */
+		Loaders::LoaderOptions loaderOptions;
+		loaderOptions.environmentReflectionIntensity = 1.0F;
+
+		loader.setOptions(loaderOptions);
+
+		/* NOTE: Synchronous import on the calling thread, intended for reasonably sized assets. */
+		if ( !loader.load(filepath, sceneData) )
+		{
+			TraceError{ClassId} << "Unable to import the file '" << IO::toU8String(filepath) << "' !";
+
+			return false;
+		}
+
+		/* ⚠️ The state the asset APPEARS in is decided HERE and nowhere else. A skeletal animator is
+		 * created LAZILY, on the Visual component's first logic cycle, so nothing built at scene time
+		 * can stop one that does not exist yet — the intent has to be stated on the RENDERABLE. The
+		 * viewer shows the asset at rest and lets the user walk the clips from there.
+		 * ⚠️ This mutates a CACHED resource: the flag survives for every later instance of the same
+		 * asset in this session, viewer or not. */
+		for ( const auto & meshDescriptor : sceneData.meshes )
+		{
+			if ( auto * skeletalData = meshDescriptor.renderable->skeletalData() )
+			{
+				skeletalData->enableAutoPlayFirstClip(false);
+			}
+		}
+
+		/* ⚠️ Both lists are read and DEDUPLICATED by name: one glTF animation driving skin joints AND
+		 * plain nodes comes out of the loader SPLIT into two clips sharing a name, and the user must
+		 * see a single entry for it — applyAnimation() then drives whichever evaluators answer.
+		 * ⚠️ What is kept is the CLIP's own name, never the resource key: the loaders prefix their
+		 * keys ("FBX:<stem>/Animation/<clip>") while both animators index on clip().name(). Feeding a
+		 * resource key to play() looks up something that never existed and returns false, silently. */
+		const auto collectNames = [this] (const auto & clips) {
+			for ( const auto & clip : clips )
+			{
+				if ( clip == nullptr )
+				{
+					continue;
+				}
+
+				const auto & clipName = clip->clip().name();
+
+				if ( std::ranges::find(m_clipNames, clipName) == m_clipNames.end() )
+				{
+					m_clipNames.push_back(clipName);
+				}
+			}
+		};
+
+		collectNames(sceneData.animationClips);
+		collectNames(sceneData.nodeAnimationClips);
+
+		SceneDataConsumer consumer;
+
+		/* ⚠️ NODE MODE when the asset animates plain nodes, STATIC mode otherwise (owner decision,
+		 * 2026-09-26). A static entity bakes its world frame at build time, so the consumer drops the
+		 * node clips in static mode — and it used to be the viewer's only mode: the space bar listed
+		 * the ChronographWatch's `Anim_0` ("Animation 1/1") while its second hand never moved. A
+		 * skeletal clip plays in both modes (its animator lives in the Visual component), which is why
+		 * the cycle had only ever been verified on skinned assets. The static path stays for every
+		 * other asset: it is the lighter one. */
+		std::shared_ptr< Node > modelRoot;
+
+		if ( !sceneData.nodeAnimationClips.empty() )
+		{
+			modelRoot = scene.root()->createChild(ModelRootNodeName);
+
+			if ( modelRoot == nullptr )
+			{
+				TraceError{ClassId} << "Unable to create the model root node for the file '" << IO::toU8String(filepath) << "' !";
+
+				return false;
+			}
+		}
+
+		if ( !consumer.build(sceneData, scene, modelRoot) )
+		{
+			TraceError{ClassId} << "Unable to build the scene from the file '" << IO::toU8String(filepath) << "' !";
+
+			return false;
+		}
+
+		return true;
+	}
+
+	void
+	ModelViewer::installLights (const std::shared_ptr< Scene > & scene) noexcept
+	{
+		/* NOTE: Neutral lighting recipe : a soft ambient and one warm key light.
+		 * The flat ambient is a floor for the case where no background resource is available; the
+		 * sky irradiance dominates it by two orders of magnitude when one is.
+		 * ⚠️ It is a SETTING because ~80 lux of flat ambient (Core/Viewers/AmbientIlluminance) washes out a sheen rim or an
+		 * iridescence fringe — exactly what the tests Khronos shoots on black are measuring. */
+		auto & lightSet = scene->lightSet();
+		lightSet.enable();
+		lightSet.setAmbientLightColor({0.4F, 0.4F, 0.45F, 1.0F});
+		lightSet.setAmbientLightIntensity(m_settings.getOrSetDefault< float >(ViewerAmbientIntensityKey, DefaultViewerAmbientIntensity));
+
+		Toolkit toolkit{m_settings, m_resourceManager, scene};
+		toolkit.setCursor(600.0F, 1000.0F, 600.0F);
+		toolkit.generateDirectionalLight< StaticEntity >("KeyLight", {1.0F, 0.98F, 0.92F, 1.0F}, 100000.0F);
+
+		/* NOTE: A cool fill light opposite the key keeps the shadow
+		 * side readable while the orbit passes behind the model. */
+		toolkit.setCursor(-600.0F, 400.0F, -600.0F);
+		toolkit.generateDirectionalLight< StaticEntity >("FillLight", {0.9F, 0.95F, 1.0F, 1.0F}, 15000.0F);
+	}
+
+	bool
+	ModelViewer::populateScene (std::unique_ptr< Loaders::Interface > loader, const std::filesystem::path & filepath, const std::shared_ptr< Scene > & scene) noexcept
+	{
 		/* NOTE: Stays empty on the raw geometry path, which makes the
 		 * readiness check over its meshes trivially true. */
 		Loaders::SceneData sceneData;
 
 		if ( loader != nullptr )
 		{
-			/* NOTE: Showcase reflection level, the asset is displayed for itself. */
-			Loaders::LoaderOptions loaderOptions;
-			loaderOptions.environmentReflectionIntensity = 1.0F;
-
-			loader->setOptions(loaderOptions);
-
-			/* NOTE: Synchronous import on the calling thread, intended for reasonably sized assets. */
-			if ( !loader->load(filepath, sceneData) )
+			if ( !this->importAsset(*loader, filepath, sceneData, *scene) )
 			{
-				TraceError{ClassId} << "Unable to import the file '" << IO::toU8String(filepath) << "' !";
-
-				m_sceneManager.deleteScene(SceneName);
-
-				return nullptr;
-			}
-
-			/* ⚠️ The state the asset APPEARS in is decided HERE and nowhere else. A skeletal animator is
-			 * created LAZILY, on the Visual component's first logic cycle, so nothing built at scene time
-			 * can stop one that does not exist yet — the intent has to be stated on the RENDERABLE. The
-			 * viewer shows the asset at rest and lets the user walk the clips from there.
-			 * ⚠️ This mutates a CACHED resource: the flag survives for every later instance of the same
-			 * asset in this session, viewer or not. */
-			for ( const auto & meshDescriptor : sceneData.meshes )
-			{
-				if ( auto * skeletalData = meshDescriptor.renderable->skeletalData() )
-				{
-					skeletalData->enableAutoPlayFirstClip(false);
-				}
-			}
-
-			/* ⚠️ Both lists are read and DEDUPLICATED by name: one glTF animation driving skin joints AND
-			 * plain nodes comes out of the loader SPLIT into two clips sharing a name, and the user must
-			 * see a single entry for it — applyAnimation() then drives whichever evaluators answer.
-			 * ⚠️ What is kept is the CLIP's own name, never the resource key: the loaders prefix their
-			 * keys ("FBX:<stem>/Animation/<clip>") while both animators index on clip().name(). Feeding a
-			 * resource key to play() looks up something that never existed and returns false, silently. */
-			const auto collectNames = [this] (const auto & clips) {
-				for ( const auto & clip : clips )
-				{
-					if ( clip == nullptr )
-					{
-						continue;
-					}
-
-					const auto & clipName = clip->clip().name();
-
-					if ( std::ranges::find(m_clipNames, clipName) == m_clipNames.end() )
-					{
-						m_clipNames.push_back(clipName);
-					}
-				}
-			};
-
-			collectNames(sceneData.animationClips);
-			collectNames(sceneData.nodeAnimationClips);
-
-			SceneDataConsumer consumer;
-
-			/* ⚠️ NODE MODE when the asset animates plain nodes, STATIC mode otherwise (owner decision,
-			 * 2026-09-26). A static entity bakes its world frame at build time, so the consumer drops the
-			 * node clips in static mode — and it used to be the viewer's only mode: the space bar listed
-			 * the ChronographWatch's `Anim_0` ("Animation 1/1") while its second hand never moved. A
-			 * skeletal clip plays in both modes (its animator lives in the Visual component), which is why
-			 * the cycle had only ever been verified on skinned assets. The static path stays for every
-			 * other asset: it is the lighter one. */
-			std::shared_ptr< Node > modelRoot;
-
-			if ( !sceneData.nodeAnimationClips.empty() )
-			{
-				modelRoot = scene->root()->createChild(ModelRootNodeName);
-
-				if ( modelRoot == nullptr )
-				{
-					TraceError{ClassId} << "Unable to create the model root node for the file '" << IO::toU8String(filepath) << "' !";
-
-					m_sceneManager.deleteScene(SceneName);
-
-					return nullptr;
-				}
-			}
-
-			if ( !consumer.build(sceneData, *scene, modelRoot) )
-			{
-				TraceError{ClassId} << "Unable to build the scene from the file '" << IO::toU8String(filepath) << "' !";
-
-				m_sceneManager.deleteScene(SceneName);
-
-				return nullptr;
+				return false;
 			}
 		}
 		else if ( !this->importGeometry(filepath, *scene) )
 		{
 			TraceError{ClassId} << "Unable to import the geometry file '" << IO::toU8String(filepath) << "' !";
 
-			m_sceneManager.deleteScene(SceneName);
-
-			return nullptr;
+			return false;
 		}
 
 		/* NOTE: An environment behind the model, and the IBL that comes with it. Without one, a
@@ -329,56 +426,11 @@ namespace EmEn::Scenes::Viewers
 		 * reflection. */
 		this->installEnvironmentCubemap(*scene);
 
-		/* NOTE: Neutral lighting recipe : a soft ambient and one warm key light.
-		 * The flat ambient is a floor for the case where no background resource is available; the
-		 * sky irradiance dominates it by two orders of magnitude when one is.
-		 * ⚠️ It is a SETTING because ~80 lux of flat ambient (Core/Viewers/AmbientIlluminance) washes out a sheen rim or an
-		 * iridescence fringe — exactly what the tests Khronos shoots on black are measuring. */
-		auto & lightSet = scene->lightSet();
-		lightSet.enable();
-		lightSet.setAmbientLightColor({0.4F, 0.4F, 0.45F, 1.0F});
-		lightSet.setAmbientLightIntensity(m_settings.getOrSetDefault< float >(ViewerAmbientIntensityKey, DefaultViewerAmbientIntensity));
+		this->installLights(scene);
 
-		Toolkit toolkit{m_settings, m_resourceManager, scene};
-		toolkit.setCursor(600.0F, 1000.0F, 600.0F);
-		toolkit.generateDirectionalLight< StaticEntity >("KeyLight", {1.0F, 0.98F, 0.92F, 1.0F}, 100000.0F);
+		const auto modelBox = waitForContentBox(*scene, sceneData, ExtentsWaitBudgetMS);
 
-		/* NOTE: A cool fill light opposite the key keeps the shadow
-		 * side readable while the orbit passes behind the model. */
-		toolkit.setCursor(-600.0F, 400.0F, -600.0F);
-		toolkit.generateDirectionalLight< StaticEntity >("FillLight", {0.9F, 0.95F, 1.0F, 1.0F}, 15000.0F);
-
-		/* NOTE: The loaders enqueue mesh resources on the thread pool, and an entity derives its extents from a
-		 * resource only when the thread that owns it acts on the end of the load — the logic thread for a running
-		 * scene. THIS scene is not enabled yet: it belongs to this thread, which waits for the meshes and then makes
-		 * the entities act on what their components recorded (Scene::settleLoadedContent()). The wait is bounded : on
-		 * a timeout, the camera starts on the fallback framing and the dolly recovers the view.
-		 * ⚠️ Reading the boxes without settling waited the whole budget for nothing, at every opening (2026-11-17). */
-		Space3D::AACuboid< float > modelBox;
-
-		for ( uint32_t waitedMS = 0; waitedMS < ExtentsWaitBudgetMS; waitedMS += 10U )
-		{
-			const auto allMeshesReady = std::ranges::all_of(sceneData.meshes, [] (const auto & meshDescriptor) {
-				return meshDescriptor.renderable == nullptr || meshDescriptor.renderable->isReadyForInstantiation();
-			});
-
-			if ( allMeshesReady )
-			{
-				/* A renderable is ready slightly BEFORE its observers hear the end of its load: a pass that finds
-				 * nothing recorded yet is tried again at the next turn. */
-				scene->settleLoadedContent();
-
-				modelBox = contentBox(*scene);
-
-				if ( modelBox.isValid() )
-				{
-					break;
-				}
-			}
-
-			std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		}
-
+		/* NOTE: Without a box, the fallback framing (a warning was given). */
 		auto target = Vector< 3, float >{0.0F, 0.0F, 0.0F};
 		auto radius = 2.0F;
 
@@ -393,18 +445,6 @@ namespace EmEn::Scenes::Viewers
 			 * positive value, not at a scale. */
 			radius = std::max(0.5F * modelBox.highestLength(), std::numeric_limits< float >::min());
 		}
-		else
-		{
-			/* NOTE: The warning says WHICH of the two conditions failed: meshes still loading after the budget, or a
-			 * content whose entities have no render box although every mesh is ready. */
-			const auto pendingMeshes = std::ranges::count_if(sceneData.meshes, [] (const auto & meshDescriptor) {
-				return meshDescriptor.renderable != nullptr && !meshDescriptor.renderable->isReadyForInstantiation();
-			});
-
-			TraceWarning{ClassId} <<
-				"The imported content published no extents in time, using the fallback framing "
-				"(" << pendingMeshes << " of " << sceneData.meshes.size() << " mesh(es) not ready after " << ExtentsWaitBudgetMS << " ms).";
-		}
 
 		/* NOTE: The camera node stays a direct child of the scene root, the
 		 * orbit controller positions it in parent space. */
@@ -412,9 +452,7 @@ namespace EmEn::Scenes::Viewers
 
 		if ( cameraNode == nullptr )
 		{
-			m_sceneManager.deleteScene(SceneName);
-
-			return nullptr;
+			return false;
 		}
 
 		const auto camera = cameraNode->componentBuilder< Component::Camera >("ViewerCamera")
@@ -465,7 +503,7 @@ namespace EmEn::Scenes::Viewers
 		orbitController.setDistance(framingDistance);
 		orbitController.controlNode(cameraNode);
 
-		return scene;
+		return true;
 	}
 
 	void

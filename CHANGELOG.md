@@ -1,6 +1,7 @@
 # Development History Log
 
 ## Unreleased
+- **A file viewed gives its GPU memory back when a scene replaces it (fix, 2027-01-01).** The engine still held the viewer scene while deleting it ("The scene '+ModelViewer' is still held…"): the purge released none of its resources, 206 MiB for one glTF model. The same for a file the viewers refuse.
 - **`Core::openFiles()` answers what became of each file (API change, owner decision 2027-01-01).** It returns one `Core::FileOpening` per file (`Opened`, `Refused` or `Ignored`, with the notice shown to the user) instead of `Core::UnopenedFiles`, which counted a file taken and not opened as opened. `onCoreOpenFiles()` does not change.
 - **`Net::TCPServer` can be closed while `accept()` waits on another thread (fix).** `close()` destroyed the Asio acceptor under the running call: a segmentation fault in `accept()` when the close fell at the end of its timeout. It now wakes the waiting call at once, waits until it has left the acceptor, then destroys it; the state accessors are thread-safe, and a second concurrent `accept()` fails with `std::errc::operation_in_progress`. Check: `tools/net-check/tcp_server_check.cpp`.
 - **`Window::executeWithoutCallbacks()` is removed (API change, owner decision 2026-12-27).** Nothing called it any more, and it ran its function under the native-surface lock, against the rule of 2026-11-14.

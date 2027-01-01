@@ -257,6 +257,8 @@ disabled. Nothing compares scene names any more.
 - `Core::openFiles()` returns one `Core::FileOpening` per file (2027-01-01): a `FileOutcome` (`Opened`, `Refused`, `Ignored`) and the notice shown to the user. Each stage (`openResourceIndex()`, `openSceneDefinition()`, `openAudioTrack()`, the two viewers) answers
   one; `openFiles()` alone notifies, so that the screen and the console say the same thing. The console prints the notices, then "N of M file(s) opened, R refused, I ignored.", and FAILS with "None of the M file(s) was opened…" when none was:
   `tools/gltf-conformance-bench/bench.py` reads that line.
+- A viewer scene gives all its memory back when it is replaced or when its file is refused (2027-01-01): `createScene()` makes the scene, `populateScene()` fills it, and `createScene()` alone deletes it on a failure, nothing else being held then
+  (doc 08, the last reference).
 - A viewer reads its file on the calling thread, the raw geometries too since 2027-01-01 (`ModelViewer::importGeometry()`): on the thread pool, an unreadable OBJ held the main thread for the whole extents budget (5 s), then showed an empty viewer.
 
 **Measured 2026-11-14** (Debian 13, RTX 3070 Ti, Debug, validation layer loaded, no demo at launch). Before, with the
