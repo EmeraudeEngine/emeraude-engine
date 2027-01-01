@@ -41,7 +41,7 @@ the same question in C++ for a point (§ The rules asked in C++).
 | Recognised in the store by | the `Layers` key of its file (`Material::storeMaterialClass()`), as a file material by `Source` / `Parent` |
 | Named by a mesh file | `"MaterialType": "MaterialLayeredResource"` (`Material::isStoreMaterial()`, `getStoreMaterial()`) |
 | Named by a scene definition | a ground whose material has `"Type": "Layered"` (`Scenes::DefinitionResource`) |
-| Named by a console command | whatever finds the class from the file with `Material::storeMaterialClass()` (`setGround()`, `createScene()`: graphics doc 46); not run with a layered material |
+| Named by a console command | whatever finds the class from the name with `Material::storeMaterialClass()` (`setGround()`, `createScene()`: graphics doc 46). Run on 2027-01-01 with `Grounds/TerrainLayers` |
 | Given by code | `container< Material::LayeredResource >()->getResource(name)`, to anything which takes a `Material::Interface` |
 
 ## The file

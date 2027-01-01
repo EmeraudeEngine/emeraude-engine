@@ -121,6 +121,7 @@
 #include "PixelFactory/Types.hpp"
 #include "PrimaryServices.hpp"
 #include "Resources/Manager.hpp"
+#include "Resources/Types.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/AVConsole/Manager.hpp"
 #include "Scenes/Component/Abstract.hpp"
@@ -162,19 +163,23 @@ namespace EmEn::Scenes
 		/**
 		 * @brief Finds the material a command names for a ground.
 		 * @param resources The resources.
-		 * @param name The name of a material of the store, whatever its class, or 'default'.
+		 * @param name The name of a material, whatever its class, or 'default'.
 		 * @return std::shared_ptr< Graphics::Material::Interface > Null when there is none of that name.
 		 */
 		[[nodiscard]]
 		std::shared_ptr< Graphics::Material::Interface >
 		groundMaterial (Resources::Manager & resources, const std::string & name) noexcept
 		{
-			if ( name == "default" )
+			if ( name == "default" || name == Resources::Default )
 			{
 				return resources.container< Graphics::Material::StandardResource >()->getDefaultResource();
 			}
 
-			return Graphics::Material::getStoreMaterial(resources, Graphics::Material::storeMaterialClass(resources, name), name);
+			/* NOTE: Asked first: getStoreMaterial() answers the default material for an unknown name, a typo was taken
+			 * for a success (2027-01-01). */
+			const auto classId = Graphics::Material::storeMaterialClass(resources, name);
+
+			return classId.has_value() ? Graphics::Material::getStoreMaterial(resources, *classId, name) : nullptr;
 		}
 
 		/**
@@ -1281,7 +1286,7 @@ namespace EmEn::Scenes
 				{"camY", "Camera world Y, in metres (UP is +Y)."},
 				{"camZ", "Camera world Z, in metres."},
 				{"backgroundName", "A skybox resource name (listResources(SkyBoxResource)); an unknown name is an error; no background when omitted."},
-				{"groundMaterial", "A material resource name, or 'default'; no ground when omitted."}
+				{"groundMaterial", "A material resource name (listResources(MaterialStandardResource)), or 'default'; an unknown name is an error; no ground when omitted."}
 			},
 			[this] (const std::string & name, float boundary, const std::string & cameraNodeName, float camX, float camY, float camZ, const std::optional< std::string > & backgroundName, const std::optional< std::string > & groundMaterialName) {
 				if ( this->hasSceneNamed(name) )
@@ -1317,18 +1322,17 @@ namespace EmEn::Scenes
 					const auto & matName = *groundMaterialName;
 					const auto materialResource = groundMaterial(m_resourceManager, matName);
 
+					/* The rule of the sky above: refused before the scene exists. */
 					if ( materialResource == nullptr )
 					{
-						outputs.emplace_back(Severity::Warning, std::stringstream{} << "Ground material '" << matName << "' not found, skipping ground.");
+						return Console::CommandResult::error("Unknown material '" + matName + "' (listResources(MaterialStandardResource) lists them). No scene was created.");
 					}
-					else
-					{
-						groundLevel = flatGround(m_resourceManager, materialResource, boundary);
 
-						if ( groundLevel == nullptr )
-						{
-							outputs.emplace_back(Severity::Warning, "Ground geometry failed to load !");
-						}
+					groundLevel = flatGround(m_resourceManager, materialResource, boundary);
+
+					if ( groundLevel == nullptr )
+					{
+						outputs.emplace_back(Severity::Warning, "Ground geometry failed to load !");
 					}
 				}
 
@@ -1515,7 +1519,7 @@ namespace EmEn::Scenes
 
 		this->bindCommand("setGround", "Sets a flat ground spanning the active scene, from one wall to the other (twice its boundary).",
 			{
-				{"materialName", "A material resource name, or 'default'.", "default"}
+				{"materialName", "A material resource name (listResources(MaterialStandardResource)), or 'default'; an unknown name is an error.", "default"}
 			},
 			[this, inSameActiveScene] (const std::string & matName) {
 				/* The scene this command prepares for: re-checked under the exclusive access, where the scene is written. */
@@ -1530,7 +1534,7 @@ namespace EmEn::Scenes
 
 				if ( materialResource == nullptr )
 				{
-					return Console::CommandResult::error("Material '" + matName + "' not found !");
+					return Console::CommandResult::error("Unknown material '" + matName + "' (listResources(MaterialStandardResource) lists them). The ground was not changed.");
 				}
 
 				/* NOTE: A scene's boundary never changes. */
@@ -2907,7 +2911,7 @@ namespace EmEn::Scenes
 		this->bindCommand("addTexturedShape", "Spawns a generated shape textured with a data-store image — the tool for inspecting UV mapping. Lit: in a scene with no light it renders BLACK.",
 			{
 				{"shape", "One of: sphere, cuboid, plane, cylinder, cone, torus, disk, capsule, hemisphere."},
-				{"imageName", "A Texture2D resource name from the data stores."},
+				{"imageName", "A Texture2D resource name (listResources(Texture2DResource)), or 'Default'; an unknown name is an error."},
 				{"entityName", "The name of the new static entity."},
 				{"x", "World X, in metres."},
 				{"y", "World Y, in metres (UP is +Y)."},
@@ -2934,6 +2938,15 @@ namespace EmEn::Scenes
 				if ( preparedFor == nullptr )
 				{
 					return Console::CommandResult::error("No active scene !");
+				}
+
+				/* NOTE: An unknown name is refused, never replaced by the default image (the rule of createScene()'s sky and
+				 * ground, of addMesh()). */
+				const auto * textures = m_resourceManager.container< Graphics::TextureResource::Texture2D >();
+
+				if ( textures == nullptr || ( imageName != Resources::Default && !textures->isResourceExists(imageName) ) )
+				{
+					return Console::CommandResult::error("Unknown image '" + imageName + "' (listResources(Texture2DResource) lists them). Nothing was added.");
 				}
 
 				/* ⚠️ Resource names carry the shape, the size AND the image: two calls that differ in any

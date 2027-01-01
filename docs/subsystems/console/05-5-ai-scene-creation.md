@@ -30,15 +30,15 @@ createScene(name, boundary, cameraNodeName, camX, camY, camZ [, backgroundName [
 | `cameraNodeName` | Name of the camera node (e.g., "Observer") |
 | `camX, camY, camZ` | Camera position. **Y=-2 to see ground from below** |
 | `backgroundName` | Optional. SkyBox resource (e.g., "Miramar", "DNCity") |
-| `groundMaterial` | Optional. "default" for basic grey, or a material name — resolved from the Standard container first, then PBR (material merge Lot 2, transitional until the legacy material is removed) |
+| `groundMaterial` | Optional. "default" for basic grey, or the name of a material of the store, whatever its class. An unknown name is an error, no scene is created (2027-01-01) |
 
 ### Critical rules for scene creation
 
-1. **Ground MUST be added via `setGround()` after `createScene()`** — inline ground in createScene may not render
+1. **The ground is given to `createScene()` or added later by `setGround()`**: the same function makes both (2026-12-31)
 2. **Camera Y=-2 is the verification position** — below ground, you see the grey ground above you
 3. **Camera Y=0 won't see the ground** — same level as ground plane
 4. **Camera is created BEFORE `enableScene()`** — this prevents the engine from creating a default camera that overrides yours
-5. **Lighting is automatic** — `createScene` adds static directional lighting
+5. **Lighting is automatic** — `createScene` adds a neutral ambient (5000 lx), no directional light
 6. **Always verify with screenshot** — take a screenshot and read the PNG to confirm visual output
 
 ### Node manipulation

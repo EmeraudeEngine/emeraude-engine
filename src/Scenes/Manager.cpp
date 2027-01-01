@@ -188,8 +188,9 @@ namespace EmEn::Scenes
 	Manager::SceneLoading
 	Manager::loadScene (const std::string & resourceName) noexcept
 	{
-		/* Loads the scene definition from store (direct loading) */
-		const auto sceneDefinition = m_resourceManager.container< DefinitionResource >()->getResource(resourceName);
+		/* NOTE: Loaded on the calling thread: the scene is built from its content just below. On the thread pool, the
+		 * definition was still empty and an empty scene named 'NoName' came out (2027-01-01). */
+		const auto sceneDefinition = m_resourceManager.container< DefinitionResource >()->getResource(resourceName, false);
 
 		if ( sceneDefinition == nullptr )
 		{
@@ -205,15 +206,9 @@ namespace EmEn::Scenes
 	Manager::SceneLoading
 	Manager::loadScene (const std::filesystem::path & filepath) noexcept
 	{
-		/* Creates a new resource for the scene definition. */
-		auto sceneDefinition = m_resourceManager.container< DefinitionResource >()->createResource(Base::IO::toU8String(filepath.stem()));
-
-		if ( sceneDefinition == nullptr )
-		{
-			TraceError{ClassId} << "Unable to create the new scene '" << filepath.stem() << "' ! Loading cancelled ...";
-
-			return {nullptr, nullptr};
-		}
+		/* NOTE: Owned here, never by the container: it would stay there under the name of the file until the next purge,
+		 * another file of that name would be refused, and so was a file named as a scene of the store (2027-01-01). */
+		const auto sceneDefinition = std::make_shared< DefinitionResource >(m_resourceManager, "+" + IO::toU8String(filepath.stem()));
 
 		/* Loads the scene definition from the file. */
 		if ( !sceneDefinition->load(filepath) )
@@ -230,6 +225,13 @@ namespace EmEn::Scenes
 	Manager::SceneLoading
 	Manager::loadScene (const std::shared_ptr< DefinitionResource > & sceneDefinition) noexcept
 	{
+		if ( sceneDefinition == nullptr )
+		{
+			Tracer::error(ClassId, "There is no scene definition to load !");
+
+			return {nullptr, nullptr};
+		}
+
 		const auto sceneName = sceneDefinition->getSceneName();
 
 		/* Creating a new scene in the manager and build with the definition. */
@@ -246,6 +248,11 @@ namespace EmEn::Scenes
 		if ( !sceneDefinition->buildScene(*scene) )
 		{
 			TraceError{ClassId} << "Unable to build scene '" << sceneName << "' from definition ! Loading cancelled ...";
+
+			/* NOTE: Never left behind, empty, in the list. The manager must hold the last reference (deleteScene()). */
+			scene.reset();
+
+			static_cast< void >(this->deleteScene(sceneName));
 
 			return {nullptr, sceneDefinition};
 		}
@@ -267,19 +274,11 @@ namespace EmEn::Scenes
 			return false;
 		}
 
-		const auto & root = *rootCheck;
+		/* NOTE: Owned here, never by the container: it would stay there until the next purge (the deletion of a scene),
+		 * and the next JSON scene would be refused (2027-01-01). */
+		const auto definition = std::make_shared< DefinitionResource >(m_resourceManager, "+ConsoleSceneDefinition");
 
-		/* Create a temporary definition resource. */
-		auto definition = m_resourceManager.container< DefinitionResource >()->createResource("ConsoleSceneDefinition");
-
-		if ( definition == nullptr )
-		{
-			outputs.emplace_back(Severity::Error, "Failed to create scene definition resource !");
-
-			return false;
-		}
-
-		if ( !definition->load(root) )
+		if ( !definition->load(*rootCheck) )
 		{
 			outputs.emplace_back(Severity::Error, "Failed to load scene definition !");
 
@@ -287,7 +286,6 @@ namespace EmEn::Scenes
 		}
 
 		const auto sceneName = definition->getSceneName();
-		const auto boundary = definition->getBoundary(DefaultSceneBoundary);
 
 		if ( this->hasSceneNamed(sceneName) )
 		{
@@ -296,16 +294,9 @@ namespace EmEn::Scenes
 			return false;
 		}
 
-		auto scene = this->newScene(sceneName, boundary);
+		const auto scene = this->loadScene(definition).first;
 
 		if ( scene == nullptr )
-		{
-			outputs.emplace_back(Severity::Error, std::stringstream{} << "Failed to create scene '" << sceneName << "' !");
-
-			return false;
-		}
-
-		if ( !definition->buildScene(*scene) )
 		{
 			outputs.emplace_back(Severity::Error, std::stringstream{} << "Failed to build scene '" << sceneName << "' from JSON !");
 

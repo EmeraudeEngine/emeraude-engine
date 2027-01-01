@@ -517,6 +517,10 @@ python3 tools/remote-console.py "Core.SceneManagerService.setGround(default)"
 The ground goes from one wall of the scene to the other: twice the boundary, its texture repeated every metre. Until 2026-12-31 `setGround()` and the `Ground` of a JSON scene
 made one of half that width, a quarter of the scene: what stood beyond fell (run `2026-12-31-rtx-3070-ti-console-ground-extent`).
 
+An unknown name is an error, and nothing is made or changed: the sky and the ground of `createScene()`, `setGround()`, `setBackground()`, `addMesh()`, the image of `addTexturedShape()`. The containers answer
+their default resource for a name they do not know: until 2027-01-01 a ground or an image with a typo was a success, drawn with it. `listResources(MaterialStandardResource)` lists the materials of the store,
+whatever their class. ⚠️ A JSON scene is more lenient: an unknown resource takes the default one, with a warning in the log.
+
 Ground materials:
 - `default` -- flat grey surface (BasicResource)
 - Any material name -- PBR textured surface (StandardResource)
@@ -575,7 +579,7 @@ Per-file behavior (after the application's `onCoreOpenFiles()` hook declined):
 | File | Behavior |
 |------|----------|
 | JSON with `"Stores"` key | Completes the resource stores (`Resources::Manager::update()`) — consumed at the Core first-view stage, before the application hook |
-| JSON scene definition (`Nodes`/`StaticEntities`/`Boundary` keys) | `loadScene()`; enabled only when NO scene is active |
+| JSON scene definition (`Nodes`/`StaticEntities`/`Boundary` keys) | `loadScene()`; enabled only when NO scene is active. The file is read at each opening: once its scene is deleted, it opens again with its new content |
 | Image (`jpg/jpeg/png/tga/tif/tiff/hdr`) | `+ImageViewer` scene: unlit double-sided quad at the image ratio, orbit camera |
 | Composite asset (any extension a scene loader supports: glTF/GLB/FBX/USD*/WAD) | `+ModelViewer` scene: neutral lighting (key + cool fill), manual sunny-16 HDR exposure, orbit camera framed on the model |
 | Raw geometry (`obj/stl/mdl/md2/md3/md5mesh/ee3d`, per `VertexFactory::FileIO::isReadableExtension()`) | Same `+ModelViewer` scene, the mesh wears a neutral clay material (mid-grey, dull, dielectric) |
@@ -962,6 +966,9 @@ per frame).
 ## 4. Scene Creation via JSON
 
 Complete scenes can be built from a single JSON description sent via TCP. Lines starting with `{` are automatically routed to the JSON scene handler.
+
+As many as wanted in a run, each under its own `Name` (until 2027-01-01 the second one was refused, unless a scene had been deleted in between). ⚠️ One scene is active at a time: while another one is, the new scene is made and the answer says
+"loaded but failed to enable". `deleteScene(<the active one>)`, then `enableScene(<the new one>)`: no command only disables a scene.
 
 ### Sending a JSON scene
 

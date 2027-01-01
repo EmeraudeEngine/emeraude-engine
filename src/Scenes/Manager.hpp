@@ -271,7 +271,9 @@ namespace EmEn::Scenes
 			SceneLoading loadScene (const std::string & resourceName) noexcept;
 
 			/**
-			 * @brief Loads a scene from an external scene definition file. This file will be added in the resource store.
+			 * @brief Loads a scene from an external scene definition file.
+			 * @note The definition belongs to the caller, it is not added to the resource store: the name of the file is
+			 * free, and its content is read at each call.
 			 * @note If no problem found, the method Manager::loadScene(const std::shared_ptr< DefinitionResource > &) will handle the loading.
 			 * @param filepath A reference to a filesystem path.
 			 * @return std::pair< std::shared_ptr< Scene >, std::shared_ptr< DefinitionResource > >

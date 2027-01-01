@@ -42,7 +42,8 @@ void surface (in SurfaceInput i, inout Surface s)
 ```
 
 A mesh layer, a ground or a terrain names it with `"MaterialType": "MaterialShaderResource"` and `"MaterialName": "WetRock"`; a scene
-definition with the type `"Shader"`. The console commands `setGround()` and `createScene()` find the class from the file.
+definition with the type `"Shader"`. The console commands `setGround()` and `createScene()` find the class from the file,
+or from the container which holds a material the application made; a name that nothing bears is refused (`Material::storeMaterialClass()` answers nothing, 2027-01-01).
 
 A **variant** gives only the values that change: `{ "Parent": "WetRock", "Parameters": { "Wetness": 0.9 } }`. A name the first
 ancestor does not declare is refused; 8 parents at most. ⚠️ The files are merged at the load: a live change of the parent does not

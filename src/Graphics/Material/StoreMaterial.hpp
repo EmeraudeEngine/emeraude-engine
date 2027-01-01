@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -66,12 +67,14 @@ namespace EmEn::Graphics::Material
 	std::shared_ptr< Interface > getStoreMaterial (Resources::AbstractServiceProvider & serviceProvider, std::string_view classId, const std::string & name) noexcept;
 
 	/**
-	 * @brief Returns the class of a material of the store, from the content of its file.
+	 * @brief Finds the class of a material given by its name alone: a file of the store, or a material the
+	 * application made and gave to the resources.
 	 * @note Reads the file: for a name given without its class (a console command), never per frame.
 	 * @param serviceProvider A reference to the service provider.
 	 * @param name The name of the material.
-	 * @return std::string_view The identifier of StandardResource when nothing says otherwise.
+	 * @return std::optional< std::string_view > The class identifier (for a file, StandardResource when its content says
+	 * nothing else). std::nullopt when no material a file can name bears that name.
 	 */
 	[[nodiscard]]
-	std::string_view storeMaterialClass (Resources::AbstractServiceProvider & serviceProvider, const std::string & name) noexcept;
+	std::optional< std::string_view > storeMaterialClass (Resources::AbstractServiceProvider & serviceProvider, const std::string & name) noexcept;
 }

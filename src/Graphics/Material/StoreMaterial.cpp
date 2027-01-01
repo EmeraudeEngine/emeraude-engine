@@ -59,6 +59,16 @@ namespace EmEn::Graphics::Material
 
 			return container != nullptr ? container->getResource(name) : nullptr;
 		}
+
+		template< typename material_t >
+		[[nodiscard]]
+		bool
+		isLoaded (Resources::AbstractServiceProvider & serviceProvider, const std::string & name) noexcept
+		{
+			const auto * container = serviceProvider.container< material_t >();
+
+			return container != nullptr && container->isResourceLoaded(name);
+		}
 	}
 
 	bool
@@ -88,29 +98,56 @@ namespace EmEn::Graphics::Material
 		return nullptr;
 	}
 
-	std::string_view
+	std::optional< std::string_view >
 	storeMaterialClass (Resources::AbstractServiceProvider & serviceProvider, const std::string & name) noexcept
 	{
+		/* NOTE: The classes share ONE store of files (Resources::Manager), any of their containers answers for it. */
 		const auto * container = serviceProvider.container< ShaderResource >();
 
-		if ( container != nullptr )
+		if ( container == nullptr )
 		{
-			if ( const auto filepath = container->localFilepath(name); filepath.has_value() )
-			{
-				const auto root = Base::FastJSON::getRootFromFile(*filepath);
-
-				if ( root.has_value() && root->isObject() && ( root->isMember(ShaderResource::JKSource) || root->isMember(ShaderResource::JKParent) ) )
-				{
-					return ShaderResource::ClassId;
-				}
-
-				if ( root.has_value() && root->isObject() && root->isMember(LayeredResource::JKLayers) )
-				{
-					return LayeredResource::ClassId;
-				}
-			}
+			return std::nullopt;
 		}
 
-		return StandardResource::ClassId;
+		if ( const auto filepath = container->localFilepath(name); filepath.has_value() )
+		{
+			const auto root = Base::FastJSON::getRootFromFile(*filepath);
+
+			if ( root.has_value() && root->isObject() && ( root->isMember(ShaderResource::JKSource) || root->isMember(ShaderResource::JKParent) ) )
+			{
+				return ShaderResource::ClassId;
+			}
+
+			if ( root.has_value() && root->isObject() && root->isMember(LayeredResource::JKLayers) )
+			{
+				return LayeredResource::ClassId;
+			}
+
+			return StandardResource::ClassId;
+		}
+
+		/* No file: a material made by the application is in the container of its class only. */
+		if ( isLoaded< StandardResource >(serviceProvider, name) )
+		{
+			return StandardResource::ClassId;
+		}
+
+		if ( isLoaded< ShaderResource >(serviceProvider, name) )
+		{
+			return ShaderResource::ClassId;
+		}
+
+		if ( isLoaded< LayeredResource >(serviceProvider, name) )
+		{
+			return LayeredResource::ClassId;
+		}
+
+		/* An entry of the store which is not a file (direct data, a URL). */
+		if ( container->isResourceExists(name) )
+		{
+			return StandardResource::ClassId;
+		}
+
+		return std::nullopt;
 	}
 }
