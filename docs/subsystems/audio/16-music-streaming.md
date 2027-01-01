@@ -210,7 +210,7 @@ Owner decision: the song plays at once from its second load on, in the same laun
   raising it would serve the former levels: the base test `theSoundVersionFollowsTheSound` fails then. It does not see a
   change under 0.5 % of the peaks of a family.
 - A missing, damaged or foreign file is estimated again and replaced, without a message. A directory that cannot be used:
-  one warning at the start, and every song is estimated as before.
+  one warning at the start (after the `[Error]` of `IO::createDirectory()`), and every song is estimated as before.
 - Nothing prunes the directory: a few hundred songs hold a megabyte or two of disk blocks. It is to join the engine's
   sweep when that exists (item `renderer-cache-pruning`). `--clear-renderer-cache` does not clear it: it is no renderer cache.
 - Unreal Engine 5 and Unity play a recorded music from samples prepared in the editor: nothing to find at the load. Here a song
@@ -219,7 +219,8 @@ Owner decision: the song plays at once from its second load on, in the same laun
 Measured (Linux, Release, no scene, window-less, generated instruments, three launches of each, the machine otherwise idle;
 run `2027-01-01-i9-14900k-midi-level-kept-on-disk`), from the command to a position above 0: `Doom/038` 2.9 s → 0.05 s,
 `Tyrian/Zanacs` 1.1 s → 0.04 s, `Doom/001` 0.35 s → 0.07 s, `Kyrandia2/Ferry` 0.06 s → 0.03 s. The cases above were
-each provoked. NOT measured: macOS, Windows, the Raspberry Pi.
+each provoked. macOS, Windows and a Raspberry Pi 5, the same day (run `2027-01-01-multi-midi-level-kept-on-disk-validation`):
+the same behaviour, `Doom/038` 1.1 s, 3.5 s and 5.2 s → 0.04 to 0.09 s. NOT measured: a real audio device.
 
 ### A MIDI song the game drives (`TrackMixer::playLive()`, 2026-12-31)
 
