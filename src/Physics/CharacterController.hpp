@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <cstdint>
+#include <optional>
 
 /* Local inclusions for usages. */
 #include "Math/Space3D/Capsule.hpp"
@@ -65,6 +66,25 @@ namespace EmEn::Physics
 				bool dynamic{false};
 			};
 
+			/** @brief A push on a dynamic body: it is brought to a speed, never past it, with a bounded force. */
+			struct Push final
+			{
+				/** The world contact point, from the Hit. */
+				Base::Math::Vector< 3, float > point;
+				/** The direction of the push (unit, horizontal). */
+				Base::Math::Vector< 3, float > direction;
+				/** The world up direction (unit). */
+				Base::Math::Vector< 3, float > upward;
+				/** The speed the body must reach along the direction, where it is pushed (m/s). */
+				float speed{0.0F};
+				/** Where along the body's height it is pushed: 0 at its centre of mass, 1 at its top, -1 at its bottom. */
+				float height{0.0F};
+				/** The largest force (N), shared by all the bodies the character pushes in the step. */
+				float force{0.0F};
+				/** Whether the character arrives on the body: it did not push it at the step before. */
+				bool isArriving{false};
+			};
+
 			virtual ~CharacterWorldInterface () = default;
 
 			/**
@@ -87,12 +107,15 @@ namespace EmEn::Physics
 			virtual Base::Math::Vector< 3, float > penetrationCorrection (const Base::Math::Space3D::Capsule< float > & capsule) const noexcept = 0;
 
 			/**
-			 * @brief Applies an impulse to a dynamic body at a world point.
+			 * @brief Pushes a dynamic body during the whole step: the smallest force that brings it to the speed of the push, at most the largest one.
+			 * @note The height of the contact point is NOT where it is pushed (Push::height): a vertical capsule touches a
+			 * vertical face along a segment, of which a sweep answers either end.
 			 * @param bodyIndex The body's index, from a Hit.
-			 * @param point A reference to the world point.
-			 * @param impulse A reference to the impulse (N·s).
+			 * @param request A reference to the push.
+			 * @return float The present speed of the body along the direction, where it is pushed (m/s), 0 when it cannot be pushed.
 			 */
-			virtual void push (uint32_t bodyIndex, const Base::Math::Vector< 3, float > & point, const Base::Math::Vector< 3, float > & impulse) noexcept = 0;
+			[[nodiscard]]
+			virtual float push (uint32_t bodyIndex, const Push & request) noexcept = 0;
 
 		protected:
 
@@ -159,10 +182,14 @@ namespace EmEn::Physics
 			static constexpr float DefaultSnapDistance{0.3F};
 			/** @brief The default air control, in [0, 1] (0 = none, 1 = as on the ground). */
 			static constexpr float DefaultAirControl{0.3F};
-			/** @brief The default push force on a dynamic body (N). */
+			/** @brief The default push force on the dynamic bodies, all of them together (N). */
 			static constexpr float DefaultPushForce{300.0F};
+			/** @brief The default height of the push on a body, in [-1, 1]: its centre of mass, a crate slides without tipping. */
+			static constexpr float DefaultPushHeight{0.0F};
 			/** @brief The distance kept between the capsule and what it touches (m). */
 			static constexpr float SkinWidth{0.01F};
+			/** @brief The least distance kept from a pushed body (m): it moves after the character, and leaves the rest of the skin behind it. */
+			static constexpr float FollowSkinWidth{0.001F};
 			/** @brief The bounded number of slide iterations per step. */
 			static constexpr uint32_t MaxSlideIterations{4};
 
@@ -208,11 +235,20 @@ namespace EmEn::Physics
 			bool setAirControl (float control) noexcept;
 
 			/**
-			 * @brief Sets the push force on dynamic bodies.
-			 * @param force The force (N), finite and >= 0.
+			 * @brief Sets the largest force the character pushes the dynamic bodies in its way with, all of them together.
+			 * @note A body is brought to the character's own speed, never past it: a light one takes less than this force, one
+			 * whose friction holds more does not move.
+			 * @param force The force (N), finite and >= 0 (0 = it pushes nothing).
 			 * @return bool False for an invalid value.
 			 */
 			bool setPushForce (float force) noexcept;
+
+			/**
+			 * @brief Sets where along its height a body is pushed.
+			 * @param height 0 at its centre of mass (it slides), 1 at its top (a tall one tips over), -1 at its bottom; finite, in [-1, 1].
+			 * @return bool False for an invalid value.
+			 */
+			bool setPushHeight (float height) noexcept;
 
 			/**
 			 * @brief Sets the velocity the character wants to move at (its vertical part is ignored, except when flying).
@@ -388,15 +424,71 @@ namespace EmEn::Physics
 				return m_pushForce;
 			}
 
+			/** @brief Returns where along its height a body is pushed, in [-1, 1] (0 = its centre of mass). */
+			[[nodiscard]]
+			float
+			pushHeight () const noexcept
+			{
+				return m_pushHeight;
+			}
+
 		private:
 
 			/** @brief The world capsule standing on these feet. */
 			[[nodiscard]]
 			Base::Math::Space3D::Capsule< float > capsuleAt (const Base::Math::Vector< 3, float > & feet, const Base::Math::Vector< 3, float > & upward) const noexcept;
 
-			/** @brief Collide and slide a motion from a position; answers the position reached (and whether it climbed a step). */
+			/** @brief Where a collide and slide stands, from one iteration to the next. */
+			struct Stride final
+			{
+				Base::Math::Vector< 3, float > position;
+				/** What is left of the motion. */
+				Base::Math::Vector< 3, float > motion;
+				/** The speed the character moves at along it (m/s). */
+				float speed{0.0F};
+				/** The body the last step pushed: this one looks for it a skin width further than it walks. */
+				std::optional< uint64_t > followedKey{std::nullopt};
+			};
+
+			/**
+			 * @brief Looks for the first obstacle of a motion.
+			 * @param world A reference to the world.
+			 * @param stride A reference to where the slide stands.
+			 * @param upward A reference to the up direction (unit).
+			 * @param hit A reference to the hit: its fraction is the one of the motion, over 1 for a body followed just ahead of it.
+			 * @return bool False when the whole motion is free.
+			 */
 			[[nodiscard]]
-			Base::Math::Vector< 3, float > slide (CharacterWorldInterface & world, Base::Math::Vector< 3, float > position, Base::Math::Vector< 3, float > motion, const Base::Math::Vector< 3, float > & upward, bool canStep, float deltaTime, bool & stepped) noexcept;
+			bool meet (const CharacterWorldInterface & world, const Stride & stride, const Base::Math::Vector< 3, float > & upward, CharacterWorldInterface::Hit & hit) const noexcept;
+
+			/**
+			 * @brief Brings a dynamic body in the way to the character's speed, with the push force at most.
+			 * @param world A reference to the world.
+			 * @param stride A reference to where the slide stands.
+			 * @param hit A reference to the obstacle met.
+			 * @param upward A reference to the up direction (unit).
+			 * @param deltaTime The step (s).
+			 * @return float The distance to keep from the obstacle (m): less than the skin behind a body that leaves.
+			 */
+			[[nodiscard]]
+			float pushAhead (CharacterWorldInterface & world, const Stride & stride, const CharacterWorldInterface::Hit & hit, const Base::Math::Vector< 3, float > & upward, float deltaTime) noexcept;
+
+			/**
+			 * @brief Returns what an obstacle leaves of a motion, and notes the wall or the ceiling it is.
+			 * @param normal A reference to the normal of the obstacle.
+			 * @param remaining What is left of the motion.
+			 * @param upward A reference to the up direction (unit).
+			 * @return Base::Math::Vector< 3, float >
+			 */
+			[[nodiscard]]
+			Base::Math::Vector< 3, float > turnedBy (const Base::Math::Vector< 3, float > & normal, Base::Math::Vector< 3, float > remaining, const Base::Math::Vector< 3, float > & upward) noexcept;
+
+			/**
+			 * @brief Collide and slide a motion from a position; answers the position reached (and whether it climbed a step).
+			 * @note The caller gives the position and the motion of the stride, the rest of it is the slide's own.
+			 */
+			[[nodiscard]]
+			Base::Math::Vector< 3, float > slide (CharacterWorldInterface & world, Stride stride, const Base::Math::Vector< 3, float > & upward, bool canStep, float deltaTime, bool & stepped) noexcept;
 
 			/** @brief Whether the surface just beyond a contact point, along a horizontal direction, is walkable (a step's top). */
 			[[nodiscard]]
@@ -422,6 +514,8 @@ namespace EmEn::Physics
 			Base::Math::Vector< 3, float > m_supportVelocity;
 			uint64_t m_supportKey{0};
 			Events m_events;
+			/** The key of the last body the last step pushed, if any. */
+			std::optional< uint64_t > m_pushedKey;
 			float m_radius{DefaultRadius};
 			float m_height{DefaultHeight};
 			float m_stepHeight{DefaultStepHeight};
@@ -429,6 +523,7 @@ namespace EmEn::Physics
 			float m_snapDistance{DefaultSnapDistance};
 			float m_airControl{DefaultAirControl};
 			float m_pushForce{DefaultPushForce};
+			float m_pushHeight{DefaultPushHeight};
 			float m_verticalSpeed{0.0F};
 			float m_jumpSpeed{0.0F};
 			bool m_grounded{false};

@@ -68,7 +68,7 @@ idea in the `docs/todo/` of the repository that must change (ids in § 4).
    it stands on); (2) a capsule, feet at the node origin; (3) it moves in the physics step, BEFORE the solver, on the
    logic thread; (4) it pushes dynamic bodies with a bounded force and is not pushed back (except by what carries
    it); (5) the jump is a launch velocity; (6) per-character parameters on the component (step height, walkable
-   slope, ground snap distance, air control, push force), no JSON key yet; (7) order: the engine controller and its
+   slope, ground snap distance, air control, push force, push height since 2027-01-02), no JSON key yet; (7) order: the engine controller and its
    `collision-debug` station (flat, 30° and 50° slopes, 0.29 m steps, moving platform, standing on a box, no
    vertical jitter), then projet-alpha's Player, Paladin, Fox, Drone, then the teleport step-up removed; first
    acceptance: citadel's stairs. A WHEELED VEHICLE (a dynamic chassis, wheels by casts: suspension and tyre friction)

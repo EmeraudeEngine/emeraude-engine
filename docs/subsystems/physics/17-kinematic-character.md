@@ -22,7 +22,8 @@ character->controller().jump(5.0F);                               // a launch sp
   never integrated — since 2026-12-18 it MIRRORS the motion the controller achieved (§ The node's velocity). Its feet
   are its origin.
 - The entity takes a capsule collision model (`controller().localCapsule()`) and is collidable whatever its mass. It is a
-  KINEMATIC body for the solver: infinite mass, the velocity of its motion — dynamic bodies meet it as a moving solid.
+  KINEMATIC body for the solver: infinite mass, the velocity of its motion — dynamic bodies meet it as a moving solid, its own
+  walk towards them left out (§ Pushing a body).
 - The capsule model follows the controller's size: set at the link, rebuilt by the physics step when `setSize()` changed
   it later (a crouch). The rebuild's content notification is deferred past the step's lock (it deadlocked the logic
   thread, 2026-10-07 — `caution-points.md`).
@@ -45,7 +46,7 @@ character->controller().jump(5.0F);                               // a launch sp
    air control and gravity applies; a jump is a launch speed.
 3. Collide and slide (4 iterations at most): the capsule is swept, stops a skin before the first obstacle and slides —
    along a walkable surface; a wall or a slope too steep only blocks HORIZONTALLY (never a ramp to climb); a ceiling
-   stops a rise; a dynamic body hit is pushed with `pushForce × dt` (N·s).
+   stops a rise; a dynamic body hit is pushed (§ Pushing a body).
 4. Step-up against a low obstacle: up by the step height (headroom-tested), forward, down onto it. The capsule's rounded
    bottom usually lands on the step's EDGE (a leaning normal): a 5 mm vertical probe just past the edge accepts it when
    the step's top is walkable, and a step just climbed keeps the character grounded — the next steps climb on until its
@@ -63,6 +64,58 @@ never read a leaning normal where the surface is flat; a REAL edge (a step's nos
 and step 4's edge handling still applies. Measured on `collision-debug`: the walkers' trajectories move by 0.25 µm at
 most (3 nm on the flat ground) — the rule changes nothing a walker could feel there, it removes the dependence on
 which triangle the sweep met first.
+
+### Pushing a body (2027-01-02)
+
+Owner decisions: a body is pushed AT ITS CENTRE OF MASS, adjustable per character, and brought to the CHARACTER'S OWN SPEED, never past it, with a bounded force.
+
+- `setPushForce(newtons)` (300 by default, 0 = it pushes nothing): the LARGEST force, shared by all the bodies of one step. A light body takes less; one whose
+  friction holds more (100 kg on a friction of 0.7: 690 N) does not move.
+- `setPushHeight(height)`, in [-1, 1]: 0 at the centre of mass (default), 1 at the top of the body, -1 at its bottom. Only the height is set: the push stays aside of
+  the centre as the contact is, so a body pushed off its middle turns. What is taller than it is stable still tips at 0: the physics decides, not the contact point.
+- **The controller asks, the solver pushes.** `CharacterWorldInterface::push()` only records a `SoftStepSolver::Drive`: a motor that brings the point pushed to the
+  character's speed along the push, never past it, with at most the force. It is solved in every sub-step, after the joints and before the contacts, warm-started
+  like them: the friction, a wall, a hinge and the body behind are all counted. An impulse given once per step was tried first and did worse on both ends: 5 N·s beat
+  the friction of one sub-step and a crate of 100 kg crept (7.5 cm in 55 s), a crate of 10 kg lost its friction's share of the speed (0.88 m/s behind a walker at 1 m/s).
+
+Four things the code must keep together:
+1. **The sweep's hit point is no place to push.** A vertical capsule touches a vertical face along a segment, and the sweep answers one of its ends: 0.31 m on most
+   steps, the top edge of the box on one. A push up there made the box hop.
+2. **The solver must not push a second time.** The character has already moved when the solver runs; met with the velocity of its walk, an infinite mass pushed the
+   body without limit and with the restitution of the pair: a crate of 100 kg was carried 0.65 m, a wardrobe pushed at its centre fell, a first contact threw the body at 1.5
+   times the walk. `SoftStepSolver::Manifold::ignoredApproach` leaves the character's HORIZONTAL motion towards the body out of their contact (its speed, its
+   advance through the sub-steps, the restitution). What is left in: the body's own motion (a car still stops on the character and bounces), the character's fall
+   on a body, the friction.
+3. **The character follows what it pushes.** The body moves AFTER it in the same step. The character keeps the whole skin from a body that stays, `FollowSkinWidth` (1 mm)
+   from one that leaves it the rest, else it stops one step out of four. And a character that pushed at the last step looks for the body a skin further than it
+   walks: one that slides well was just out of reach every second step.
+4. **One hit, one event.** The solver no longer sees the hit, so the push reports it (`NodeCollision`, the unit and the threshold of a contact's, the push force at most):
+   once, when the character ARRIVES on a body (`Push::isArriving`), from the motion it really had. Taken from the speed it wants, leaning on what it cannot move would
+   report a hit at every step. What comes AT the character strikes through their contact, which reports it alone.
+
+The reference: Unreal Engine 5 limits the push to the speed of the player and moves its point by a factor of the body's height (`bScalePushForceToVelocity`,
+`PushForcePointZOffsetFactor`); Unity's `CharacterController` pushes nothing by itself, its documented script sets the body's horizontal velocity; Jolt's `CharacterVirtual` has a
+bounded strength (100 N by default). Equal to Unreal on both settings.
+
+Measured (`collision-debug`, rows 6 and 15, run `2027-01-02-rtx-3070-ti-pushed-bodies`):
+
+| `BenchPushedBox`, 10 kg, a walker at 1 m/s | Before | After |
+|---|---|---|
+| Largest tilt | 1.49° | 0.02° |
+| Rise of the box | 1.7 cm | 0 |
+| Speed of the box while they touch | 0.11 to 1.63 m/s, in bursts | 1.000 m/s |
+| Speed of the walker behind it | 0.39 to 1.00 m/s | 1.000 m/s |
+
+| Row 15 | After |
+|---|---|
+| 100 kg (the ground holds 693 N) | does not move: under 0.1 mm in 55 s |
+| 40 kg (the ground holds 277 N of the 300) | reaches 1 m/s in 1.7 s, then a wall: both stop, without a shiver |
+| A walker at 4 m/s | the box at 4.00 m/s, never over |
+| A wardrobe of 2 m, pushed at its centre, then at its top | slides upright (0.00°); falls away from the walker |
+| Two boxes one after the other | flat, both at 1 m/s |
+| A door of 20 kg on its hinge | opens before the walker, who is slowed for a sixth of a second |
+
+Not modelled: the character's WEIGHT on a dynamic body it stands on (Unreal's `StandingDownwardForceScale`).
 
 ### The node's velocity mirrors the motion achieved (2026-12-18)
 
@@ -195,7 +248,7 @@ Player's former fly FORCE (500) became a wanted speed of 500 m/s horizontal, wit
 | `BenchWalkStairs`, S8's 0.29 m steps | climbed to the top (y 2.33) at 1 m/s, walked off its end |
 | `BenchWalkPlatform`, on S9's platform | carried 4 m and back |
 | `BenchWalkOnBox`, on a static 1 m box | stands, Y amplitude 0 |
-| `BenchWalkPush` into a dynamic box | pushed it 8 m, then walked past it |
+| `BenchWalkPush` into a dynamic box | pushes it straight on at 1 m/s (2027-01-02, § Pushing a body; before, it hopped and was passed after 10 m) |
 | `BenchStandSlope`, still on a 30° ramp | does not move (0 creep over 30 s) |
 
 - citadel's west flight (34 steps of 0.29 m, the former `physics-step-up-pass` case): projet-alpha's Player walked up

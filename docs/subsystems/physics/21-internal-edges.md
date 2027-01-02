@@ -113,7 +113,7 @@ with the new stations) and after. 22 stations are identical to the bit; 36 diffe
   the two moving cars differ from cycles 156 and 205 on (`BenchCarStraight` stops 4.7 mm away, `BenchCarTurn` is
   8 cm away after 90 s of driving).
 - `BenchPushedBox` still hops by +0.47 m/s (0.50 before): that hop is the character's PUSH, applied at the box's top
-  edge — item `character-push-trips-the-pushed-box`, not a ground contact.
+  edge, not a ground contact (fixed on 2027-01-02: [`17-kinematic-character.md`](17-kinematic-character.md) § Pushing a body).
 - A recorded drive of a tile-built city (the physics digest of
   [`../scenes/28-physics-digest-and-replay.md`](../scenes/28-physics-digest-and-replay.md)) diverges from the file
   recorded the day before at scene cycle 186 — expected, the contacts changed; a new file recorded on this code

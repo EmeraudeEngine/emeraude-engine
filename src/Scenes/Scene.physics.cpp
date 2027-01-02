@@ -720,6 +720,15 @@ namespace EmEn::Scenes
 		{
 			public:
 
+				/** @brief A body the character pushes during its step. */
+				struct Pushed final
+				{
+					/** What the solver pushes it with: its body is the index of a Hit here. */
+					SoftStepSolver::Drive drive;
+					/** The force of the hit (N), 0 when the character only leans on it. */
+					float impactForce{0.0F};
+				};
+
 				SceneCharacterWorld (std::span< const std::shared_ptr< AbstractEntity > > entities, size_t self, const GroundLevelInterface * ground, const std::unordered_map< uint64_t, Vector< 3, float > > & lastKinematicPositions, float stepSeconds) noexcept
 					: m_entities{entities},
 					m_ground{ground},
@@ -962,43 +971,100 @@ namespace EmEn::Scenes
 					return correction;
 				}
 
-				void
-				push (uint32_t bodyIndex, const Vector< 3, float > & point, const Vector< 3, float > & impulse) noexcept override
+				[[nodiscard]]
+				float
+				push (uint32_t bodyIndex, const Push & request) noexcept override
 				{
-					if ( bodyIndex >= m_entities.size() )
+					if ( bodyIndex >= m_entities.size() || m_pushed.full() )
 					{
-						return;
+						return 0.0F;
 					}
 
 					const auto & entity = m_entities[bodyIndex];
-					auto * movable = entity->getMovableTrait();
+					const auto * movable = entity->getMovableTrait();
 
-					if ( movable == nullptr || !movable->isMovable() )
+					if ( movable == nullptr || !movable->isMovable() || !entity->hasCollisionModel() )
 					{
-						return;
+						return 0.0F;
 					}
 
 					const auto & properties = entity->bodyPhysicalProperties();
 
 					if ( properties.isMassNull() )
 					{
-						return;
+						return 0.0F;
 					}
 
-					movable->setLinearVelocity(movable->linearVelocity() + (impulse * properties.inverseMass()));
+					const auto * model = entity->collisionModel();
+					const auto frame = entity->getWorldCoordinates();
+					const auto centre = frame.position() + (frame.getRotationMatrix3() * localCenterOfMass(properties, model, frame.scalingFactor()));
+					const auto toContact = request.point - centre;
+					/* Aside of the centre as the contact is (the body turns), at the height of the push. */
+					const auto lift = heightAboveCentre(model->getAABB(frame), centre, request) - Vector< 3, float >::dotProduct(toContact, request.upward);
+					const auto arm = toContact + (request.upward * lift);
+					/* The motion of the point pushed is the body's, turning included. */
+					auto presentSpeed = Vector< 3, float >::dotProduct(movable->linearVelocity(), request.direction);
 
-					if ( movable->isRotationPhysicsEnabled() && entity->hasCollisionModel() )
+					if ( movable->isRotationPhysicsEnabled() )
 					{
-						const auto frame = entity->getWorldCoordinates();
-						const auto rotation = frame.getRotationMatrix3();
-						const auto centre = frame.position() + (rotation * localCenterOfMass(properties, entity->collisionModel(), frame.scalingFactor()));
-						const auto inverseInertia = worldInverseInertia(localInverseInertia(properties, entity->collisionModel(), frame.scalingFactor()), rotation);
-
-						movable->setAngularVelocity(movable->angularVelocity() + (inverseInertia * Vector< 3, float >::crossProduct(point - centre, impulse)));
+						presentSpeed += Vector< 3, float >::dotProduct(Vector< 3, float >::crossProduct(movable->angularVelocity(), arm), request.direction);
 					}
+
+					/* A hit is the character's own motion, not the one it wants: leaning on what it cannot move, it strikes nothing. What
+					 * comes at it strikes through their contact, which reports it. */
+					const bool isStriking = request.isArriving && presentSpeed > -ImpactSpeedThreshold;
+					const auto approach = isStriking ? this->speedAlong(request.direction) - presentSpeed : 0.0F;
+
+					m_pushed.push_back({
+						.drive = {.direction = request.direction, .arm = arm, .speed = request.speed, .force = request.force, .body = bodyIndex},
+						/* The contact sees nothing of this hit (SoftStepSolver::Manifold::ignoredApproach): the body learns it from here. */
+						.impactForce = approach > ImpactSpeedThreshold ? std::min(properties.mass() * approach / m_stepSeconds, request.force) : 0.0F
+					});
+
+					/* It takes part in this very step. */
+					entity->wakeBody();
+
+					return presentSpeed;
+				}
+
+				/** @brief Returns the bodies the character pushes, in the order it met them. */
+				[[nodiscard]]
+				std::span< const Pushed >
+				pushedBodies () const noexcept
+				{
+					return m_pushed;
 				}
 
 			private:
+
+				/**
+				 * @brief Returns how far above a body's centre of mass a push applies, from its height in [-1, 1].
+				 * @param bounds A reference to the world box of the body.
+				 * @param centre A reference to its world centre of mass.
+				 * @param request A reference to the push.
+				 * @return float In metres, negative under the centre.
+				 */
+				[[nodiscard]]
+				static
+				float
+				heightAboveCentre (const Space3D::AACuboid< float > & bounds, const Vector< 3, float > & centre, const Push & request) noexcept
+				{
+					const auto halfSize = (bounds.maximum() - bounds.minimum()) * 0.5F;
+					const auto middle = Vector< 3, float >::dotProduct(bounds.minimum() + halfSize - centre, request.upward);
+					const auto reach = (halfSize[X] * std::abs(request.upward[X])) + (halfSize[Y] * std::abs(request.upward[Y])) + (halfSize[Z] * std::abs(request.upward[Z]));
+
+					return request.height >= 0.0F ? request.height * std::max(0.0F, reach + middle) : request.height * std::max(0.0F, reach - middle);
+				}
+
+				/** @brief The speed the character reached along a direction at its last step (m/s). */
+				[[nodiscard]]
+				float
+				speedAlong (const Vector< 3, float > & direction) const noexcept
+				{
+					const auto * movable = m_entities[m_self]->getMovableTrait();
+
+					return movable != nullptr ? Vector< 3, float >::dotProduct(movable->linearVelocity(), direction) : 0.0F;
+				}
 
 				/** @brief The velocity of an obstacle (a dynamic body's, or a kinematic body's motion since the last step). */
 				[[nodiscard]]
@@ -1023,6 +1089,8 @@ namespace EmEn::Scenes
 				std::span< const std::shared_ptr< AbstractEntity > > m_entities;
 				const GroundLevelInterface * m_ground;
 				const std::unordered_map< uint64_t, Vector< 3, float > > & m_lastKinematicPositions;
+				/** One push per iteration of its slide at most. */
+				StaticVector< Pushed, CharacterController::MaxSlideIterations > m_pushed;
 				size_t m_self;
 				float m_stepSeconds;
 		};
@@ -1801,6 +1869,7 @@ namespace EmEn::Scenes
 		candidates.clear();
 		bodyOrder.clear();
 		characterRows.clear();
+		m_physicsDrives.clear();
 
 		const auto addCandidate = [&candidates, &bodyOrder] (const std::shared_ptr< AbstractEntity > & entity, uint32_t element) {
 			candidates.push_back({.entity = &entity, .element = element, .isCharacter = entity->hasCharacterController()});
@@ -1938,6 +2007,21 @@ namespace EmEn::Scenes
 			SceneCharacterWorld world{std::span{bodyEntities}.subspan(1), characterRow - 1, m_groundLevel.get(), m_kinematicLastPositions, PhysicsStepSeconds};
 			const auto feet = entity->getWorldCoordinates().position();
 			const auto reached = this->insideBoundaries(*entity, controller.step(world, feet, upward, gravityLength, PhysicsStepSeconds));
+
+			for ( const auto & pushed : world.pushedBodies() )
+			{
+				auto & drive = m_physicsDrives.emplace_back(pushed.drive);
+
+				/* The row 0 is the static world, which the character's world does not hold. */
+				++drive.body;
+				drive.pusher = characterRow;
+
+				if ( pushed.impactForce > 0.0F )
+				{
+					impacts.push_back({bodyEntities[drive.body], pushed.impactForce});
+				}
+			}
+
 			/* The motion the character ACHIEVED in this step, per second: zero against a wall whatever it wanted, the
 			 * platform's motion on a platform. Measured from where the step started INSIDE the world box: the way back of a
 			 * character put outside it (a teleport) is a correction, not a motion. */
@@ -2441,6 +2525,8 @@ namespace EmEn::Scenes
 
 			/* Each side's surface, combined (ContactProperties::combine(): Box2D's mixing, owner P2 and 2026-12-17). */
 			const auto surface = ContactProperties::combine(first.contact, second.contact);
+			/* The pair's own manifolds start here. */
+			const auto manifoldCount = manifolds.size();
 
 			/* A TRIANGLE MESH (P5): one contact per triangle met, merged per direction (appendSurfaceContacts()). Two
 			 * meshes never meet. */
@@ -2497,6 +2583,21 @@ namespace EmEn::Scenes
 			if ( meshA == meshB )
 			{
 				appendManifold(contact, {.roundA = NarrowPhase::roundShape(*modelA, frameA), .roundB = NarrowPhase::roundShape(*modelB, frameB), .keyA = first.creationNumber, .keyB = second.creationNumber, .bodyA = indexA, .bodyB = indexB}, 0, surface, manifolds);
+			}
+
+			/* A character's own walk does not push through the contact: its controller did, with a bounded force (0). Its fall
+			 * is left in: what it lands on is struck. */
+			if ( first.isCharacter || second.isCharacter )
+			{
+				const auto & velocity = bodies[first.isCharacter ? indexA : indexB].linearVelocity;
+				const auto walk = velocity - (upward * Vector< 3, float >::dotProduct(velocity, upward));
+
+				for ( auto & manifold : std::span{manifolds}.subspan(manifoldCount) )
+				{
+					const auto towardsB = Vector< 3, float >::dotProduct(walk, manifold.normal);
+
+					manifold.ignoredApproach = std::max(0.0F, first.isCharacter ? towardsB : -towardsB);
+				}
 			}
 		};
 
@@ -2678,7 +2779,7 @@ namespace EmEn::Scenes
 			return lhs.keySub < rhs.keySub;
 		});
 
-		m_softStepSolver.step(bodies, manifolds, wheels, m_physicsJoints.prepare(bodies), m_environmentPhysicalProperties.surfaceGravity(), PhysicsStepSeconds);
+		m_softStepSolver.step(bodies, manifolds, wheels, m_physicsJoints.prepare(bodies), m_physicsDrives, m_environmentPhysicalProperties.surfaceGravity(), PhysicsStepSeconds);
 		m_physicsJoints.findBroken();
 
 		/* The wheels back to their vehicles, then each vehicle's end of step (its wheels follow each other). */

@@ -205,6 +205,11 @@ namespace EmEn::Physics
 				float rollingMass2{0.0F};
 				float rollingImpulse1{0.0F};
 				float rollingImpulse2{0.0F};
+				/** The speed (m/s, >= 0) a body of infinite mass comes along the normal with and that this contact leaves out: a
+				 * character's walk towards a body. Its controller already made the move and pushed the body, with a bounded
+				 * force (CharacterController); counted here it would push again, without bound. The body's own motion
+				 * towards the character is stopped as by any solid. */
+				float ignoredApproach{0.0F};
 				/** A manifold of a body with a surface merged along one direction (Base mergeSurfaceContacts()): its warm
 				 * start is the previous step's merged manifold of the same pair whose normal is within GroupNormalCosine
 				 * (the best aligned), whatever triangle names it; any other manifold finds its own key. */
@@ -277,6 +282,31 @@ namespace EmEn::Physics
 			};
 
 			/**
+			 * @brief What a kinematic character pushes a body with: a motor that brings a point of the body to a speed along a direction,
+			 * never past it, with a bounded force (the character's own mass is infinite: nothing pushes it back).
+			 * @note Solved in every sub-step, before the contacts: a friction stronger than the force holds the body still, a weaker
+			 * one takes nothing from the speed, a joint or a wall keeps the last word. An impulse given once per step did neither:
+			 * a heavy crate crept, a light one lost its friction's share of the speed (2027-01-02).
+			 */
+			struct Drive final
+			{
+				/** The direction of the push (world, unit). */
+				Base::Math::Vector< 3, float > direction;
+				/** Where it is pushed, from its centre of mass (world). */
+				Base::Math::Vector< 3, float > arm;
+				/** The speed asked (m/s). */
+				float speed{0.0F};
+				/** The largest force (N), shared by the drives of one pusher. */
+				float force{0.0F};
+				/** The body, and who pushes it (any number of its own). */
+				uint32_t body{0};
+				uint32_t pusher{0};
+				/** The solver's: the effective mass, the impulse of the sub-step (applied again at the next one: its warm start). */
+				float mass{0.0F};
+				float impulse{0.0F};
+			};
+
+			/**
 			 * @brief A joint between two bodies, or between a body and what the solver does not move (Joint::Abstract).
 			 */
 			struct JointLink final
@@ -307,10 +337,11 @@ namespace EmEn::Physics
 			 * @param manifolds The manifolds; their impulses are written back (for the caller's events and grounded state).
 			 * @param wheels The vehicles' wheels.
 			 * @param joints The joints, in a deterministic order. Their beginStep() was called.
+			 * @param drives What the characters push, the drives of one pusher one after the other, in a deterministic order.
 			 * @param gravity A reference to the gravity acceleration (m/s²).
 			 * @param deltaTime The step (s), > 0.
 			 */
-			void step (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, std::vector< Wheel > & wheels, std::vector< JointLink > & joints, const Base::Math::Vector< 3, float > & gravity, float deltaTime) noexcept;
+			void step (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, std::vector< Wheel > & wheels, std::vector< JointLink > & joints, std::vector< Drive > & drives, const Base::Math::Vector< 3, float > & gravity, float deltaTime) noexcept;
 
 			/**
 			 * @brief Forgets every cached impulse (a scene change).
@@ -375,15 +406,28 @@ namespace EmEn::Physics
 			 */
 			static void warmStart (std::vector< Body > & bodies, const std::vector< Manifold > & manifolds) noexcept;
 
+			/** @brief What one pass over the contacts runs with. */
+			struct ContactPass final
+			{
+				/** The soft contact's bias rate (1/s), mass scale and impulse scale. */
+				float biasRate{0.0F};
+				float massScale{1.0F};
+				float impulseScale{0.0F};
+				/** 1 / the sub-step (1/s). */
+				float inverseSubStep{0.0F};
+				/** What the kinematic bodies have already moved of the step (s). */
+				float elapsed{0.0F};
+				/** True for the soft solve, false for the relax pass (no bias, rigid). */
+				bool useBias{false};
+			};
+
 			/**
 			 * @brief One sequential pass over every contact point: the normal constraint, then the friction.
-			 * @param biasRate The soft contact's bias rate (1/s).
-			 * @param massScale The soft contact's mass scale.
-			 * @param impulseScale The soft contact's impulse scale.
-			 * @param inverseSubStep 1 / the sub-step (1/s).
-			 * @param useBias True for the soft solve, false for the relax pass (no bias, rigid).
+			 * @param bodies The bodies.
+			 * @param manifolds The contacts.
+			 * @param pass A reference to what the pass runs with.
 			 */
-			static void solveContacts (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, float biasRate, float massScale, float impulseScale, float inverseSubStep, bool useBias) noexcept;
+			static void solveContacts (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, const ContactPass & pass) noexcept;
 
 			/**
 			 * @brief The wheels' anchors, effective masses, slips and friction coefficients, from the step's start.
@@ -401,6 +445,28 @@ namespace EmEn::Physics
 			 * @param integrateSpin True once per sub-step (the main pass): the wheels' torques, damping and brake.
 			 */
 			static void solveWheels (std::vector< Body > & bodies, std::vector< Wheel > & wheels, float subStep, bool integrateSpin) noexcept;
+
+			/**
+			 * @brief Computes what the drives need, and starts them from nothing.
+			 * @param bodies The bodies.
+			 * @param drives The drives.
+			 */
+			static void prepareDrives (const std::vector< Body > & bodies, std::vector< Drive > & drives) noexcept;
+
+			/**
+			 * @brief Applies again the impulses of the last sub-step (the warm start).
+			 * @param bodies The bodies.
+			 * @param drives The drives.
+			 */
+			static void warmStartDrives (std::vector< Body > & bodies, const std::vector< Drive > & drives) noexcept;
+
+			/**
+			 * @brief One pass over the drives.
+			 * @param bodies The bodies.
+			 * @param drives The drives.
+			 * @param subStep The sub-step (s).
+			 */
+			static void solveDrives (std::vector< Body > & bodies, std::vector< Drive > & drives, float subStep) noexcept;
 
 			/**
 			 * @brief Calls a function with each joint and its two bodies.

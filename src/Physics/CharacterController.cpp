@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 /* Local inclusions. */
 #include "Math/Base.hpp"
@@ -157,6 +158,19 @@ namespace EmEn::Physics
 		}
 
 		m_pushForce = force;
+
+		return true;
+	}
+
+	bool
+	CharacterController::setPushHeight (float height) noexcept
+	{
+		if ( !std::isfinite(height) || height < -1.0F || height > 1.0F )
+		{
+			return false;
+		}
+
+		m_pushHeight = height;
 
 		return true;
 	}
@@ -346,7 +360,7 @@ namespace EmEn::Physics
 		/* 3. Collide and slide. */
 		bool stepped = false;
 
-		position = this->slide(world, position, motion, upward, wasGrounded && !jumped, deltaTime, stepped);
+		position = this->slide(world, {.position = position, .motion = motion}, upward, wasGrounded && !jumped, deltaTime, stepped);
 
 		/* 4. The ground probe: snap back onto a walkable surface (stairs and slopes down), or detect a landing. A step
 		 * just climbed keeps the character grounded: its rounded bottom rests on the step's edge, whose normal leans, until
@@ -419,7 +433,7 @@ namespace EmEn::Physics
 
 		/* Collide and slide, without climbing steps: nothing to stand on. */
 		bool stepped = false;
-		const auto position = this->slide(world, start, m_flyVelocity * deltaTime, upward, false, deltaTime, stepped);
+		const auto position = this->slide(world, {.position = start, .motion = m_flyVelocity * deltaTime}, upward, false, deltaTime, stepped);
 
 		if ( m_grounded )
 		{
@@ -484,12 +498,121 @@ namespace EmEn::Physics
 		return world.sweep(probe, upward * -(CharacterStepProbeRise * 2.0F), top) && Vector< 3, float >::dotProduct(top.normal, upward) >= m_walkableCosine;
 	}
 
-	Vector< 3, float >
-	CharacterController::slide (CharacterWorldInterface & world, Vector< 3, float > position, Vector< 3, float > motion, const Vector< 3, float > & upward, bool canStep, float deltaTime, bool & stepped) noexcept
+	bool
+	CharacterController::meet (const CharacterWorldInterface & world, const Stride & stride, const Vector< 3, float > & upward, CharacterWorldInterface::Hit & hit) const noexcept
 	{
+		const auto capsule = this->capsuleAt(stride.position, upward);
+
+		if ( world.sweep(capsule, stride.motion, hit) )
+		{
+			return true;
+		}
+
+		if ( !stride.followedKey.has_value() )
+		{
+			return false;
+		}
+
+		/* A body that slides well goes just out of reach of the next step: it was pushed one step out of two, and the character
+		 * behind it jerked as often. */
+		const auto reach = 1.0F + (SkinWidth / stride.motion.length());
+
+		if ( !world.sweep(capsule, stride.motion * reach, hit) || !hit.dynamic || Vector< 3, float >::dotProduct(hit.normal, upward) >= m_walkableCosine )
+		{
+			return false;
+		}
+
+		hit.fraction *= reach;
+
+		return true;
+	}
+
+	float
+	CharacterController::pushAhead (CharacterWorldInterface & world, const Stride & stride, const CharacterWorldInterface::Hit & hit, const Vector< 3, float > & upward, float deltaTime) noexcept
+	{
+		const auto into = withoutAlong(-hit.normal, upward);
+
+		if ( !hit.dynamic || !(m_pushForce > 0.0F) || into.lengthSquared() <= CharacterNegligibleMotion )
+		{
+			return SkinWidth;
+		}
+
+		const auto direction = into.normalized();
+		const auto presentSpeed = world.push(hit.bodyIndex, {
+			.point = hit.point,
+			.direction = direction,
+			.upward = upward,
+			.speed = stride.speed * (Vector< 3, float >::dotProduct(direction, stride.motion) / stride.motion.length()),
+			.height = m_pushHeight,
+			.force = m_pushForce,
+			.isArriving = hit.key != stride.followedKey && hit.key != m_pushedKey
+		});
+
+		m_pushedKey = hit.key;
+
+		/* The body moves after the character, in the same step: what it is about to leave behind it is taken from the skin now.
+		 * Keeping the whole skin from where it WAS, the character stopped behind a body that was leaving, one step out of four
+		 * at 1 m/s. */
+		return std::clamp(SkinWidth - (presentSpeed * deltaTime), FollowSkinWidth, SkinWidth);
+	}
+
+	Vector< 3, float >
+	CharacterController::turnedBy (const Vector< 3, float > & normal, Vector< 3, float > remaining, const Vector< 3, float > & upward) noexcept
+	{
+		const auto normalUp = Vector< 3, float >::dotProduct(normal, upward);
+
+		if ( normalUp >= m_walkableCosine )
+		{
+			/* A walkable surface (a floor reached falling, a slope walked up): slide along it. */
+			if ( Vector< 3, float >::dotProduct(normal, remaining) < 0.0F )
+			{
+				remaining = withoutAlong(remaining, normal);
+			}
+
+			m_verticalSpeed = std::max(m_verticalSpeed, 0.0F);
+
+			return remaining;
+		}
+
+		/* A wall or a slope too steep: it only blocks, horizontally — never a ramp to climb. */
+		auto blocking = normal;
+
+		if ( normalUp > 0.0F )
+		{
+			const auto horizontal = withoutAlong(normal, upward);
+
+			if ( horizontal.lengthSquared() > CharacterNegligibleMotion )
+			{
+				blocking = horizontal.normalized();
+			}
+		}
+
+		if ( Vector< 3, float >::dotProduct(blocking, remaining) < 0.0F )
+		{
+			remaining = withoutAlong(remaining, blocking);
+		}
+
+		/* A ceiling stops a rise. */
+		if ( normalUp < CharacterCeilingCosine && m_verticalSpeed > 0.0F )
+		{
+			m_verticalSpeed = 0.0F;
+			remaining = withoutAlong(remaining, upward);
+		}
+
+		m_events.hitWall = m_events.hitWall || normalUp <= CharacterCeilingCosine || normalUp < m_walkableCosine;
+
+		return remaining;
+	}
+
+	Vector< 3, float >
+	CharacterController::slide (CharacterWorldInterface & world, Stride stride, const Vector< 3, float > & upward, bool canStep, float deltaTime, bool & stepped) noexcept
+	{
+		stride.speed = stride.motion.length() / deltaTime;
+		stride.followedKey = std::exchange(m_pushedKey, std::nullopt);
+
 		for ( uint32_t iteration = 0; iteration < MaxSlideIterations; ++iteration )
 		{
-			const auto length = motion.length();
+			const auto length = stride.motion.length();
 
 			if ( length < CharacterNegligibleMotion )
 			{
@@ -498,92 +621,46 @@ namespace EmEn::Physics
 
 			CharacterWorldInterface::Hit hit;
 
-			if ( !world.sweep(this->capsuleAt(position, upward), motion, hit) )
+			if ( !this->meet(world, stride, upward, hit) )
 			{
-				position += motion;
+				stride.position += stride.motion;
 
 				break;
 			}
 
-			/* Stop a skin width before the obstacle. */
-			const auto travel = std::max(0.0F, (hit.fraction * length) - SkinWidth);
-			const auto advance = motion * (travel / length);
+			/* A dynamic body in the way is pushed first; then stop a skin width before the obstacle. */
+			const auto skin = this->pushAhead(world, stride, hit, upward, deltaTime);
+			const auto travel = std::clamp((hit.fraction * length) - skin, 0.0F, length);
+			const auto advance = stride.motion * (travel / length);
 
-			position += advance;
+			stride.position += advance;
 
-			auto remaining = motion - advance;
-			const auto & normal = hit.normal;
-			const auto normalUp = Vector< 3, float >::dotProduct(normal, upward);
+			const auto remaining = stride.motion - advance;
+			const auto normalUp = Vector< 3, float >::dotProduct(hit.normal, upward);
 
-			/* A dynamic body in the way is pushed, with a bounded force; the character does not go through it. */
-			if ( hit.dynamic && m_pushForce > 0.0F )
+			/* A low obstacle in the way of a walk: climb it. */
+			if ( canStep && m_stepHeight > 0.0F && normalUp < m_walkableCosine && normalUp > CharacterCeilingCosine )
 			{
-				const auto into = withoutAlong(-normal, upward);
+				Vector< 3, float > reached;
 
-				if ( into.lengthSquared() > CharacterNegligibleMotion )
+				if ( this->stepUp(world, stride.position, withoutAlong(remaining, upward), upward, reached) )
 				{
-					world.push(hit.bodyIndex, hit.point, into.normalized() * (m_pushForce * deltaTime));
+					stride.position = reached;
+					stepped = true;
+
+					break;
 				}
 			}
 
-			if ( normalUp >= m_walkableCosine )
-			{
-				/* A walkable surface (a floor reached falling, a slope walked up): slide along it. */
-				if ( Vector< 3, float >::dotProduct(normal, remaining) < 0.0F )
-				{
-					remaining = withoutAlong(remaining, normal);
-				}
+			stride.motion = this->turnedBy(hit.normal, remaining, upward);
 
-				m_verticalSpeed = std::max(m_verticalSpeed, 0.0F);
-			}
-			else
-			{
-				/* A low obstacle in the way of a walk: climb it. */
-				if ( canStep && m_stepHeight > 0.0F && normalUp > CharacterCeilingCosine )
-				{
-					Vector< 3, float > reached;
+			/* The part of the motion the obstacle took is a part of the speed it took. */
+			const auto lengthBefore = remaining.length();
 
-					if ( this->stepUp(world, position, withoutAlong(remaining, upward), upward, reached) )
-					{
-						position = reached;
-						stepped = true;
-
-						break;
-					}
-				}
-
-				/* A wall or a slope too steep: it only blocks, horizontally — never a ramp to climb. */
-				auto blocking = normal;
-
-				if ( normalUp > 0.0F )
-				{
-					const auto horizontal = withoutAlong(normal, upward);
-
-					if ( horizontal.lengthSquared() > CharacterNegligibleMotion )
-					{
-						blocking = horizontal.normalized();
-					}
-				}
-
-				if ( Vector< 3, float >::dotProduct(blocking, remaining) < 0.0F )
-				{
-					remaining = withoutAlong(remaining, blocking);
-				}
-
-				/* A ceiling stops a rise. */
-				if ( normalUp < CharacterCeilingCosine && m_verticalSpeed > 0.0F )
-				{
-					m_verticalSpeed = 0.0F;
-					remaining = withoutAlong(remaining, upward);
-				}
-
-				m_events.hitWall = m_events.hitWall || normalUp <= CharacterCeilingCosine || normalUp < m_walkableCosine;
-			}
-
-			motion = remaining;
+			stride.speed = lengthBefore > CharacterNegligibleMotion ? stride.speed * (stride.motion.length() / lengthBefore) : 0.0F;
 		}
 
-		return position;
+		return stride.position;
 	}
 
 	bool

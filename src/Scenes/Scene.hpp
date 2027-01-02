@@ -4204,6 +4204,8 @@ namespace EmEn::Scenes
 			/** @brief The rows of the kinematic characters, of the vehicles, and the bodies put back on the ground with how much. */
 			mutable std::vector< uint32_t > m_physicsCharacterRows;
 			mutable std::vector< uint32_t > m_physicsVehicleRows;
+			/** @brief What the characters of the step push. */
+			mutable std::vector< Physics::SoftStepSolver::Drive > m_physicsDrives;
 			mutable std::vector< std::pair< uint32_t, float > > m_physicsLiftedRows;
 			/** @brief What the physics step compares of a body to pair it. */
 			struct PhysicsPairSide final

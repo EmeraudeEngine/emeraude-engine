@@ -119,7 +119,8 @@ The stages:
    rolling resistance and `Actor::Ball` an angular drag of 0.01 instead of 0.5: the three groove stations sleep (doc 20
    § The rolling resistance).
 4. **Solve**: manifolds sorted by key, `Physics::SoftStepSolver::step()` (4 sub-steps: gravity, warm start, soft solve,
-   integrate, relax; restitution 4 passes; impulses cached by feature id). The contact of a pair:
+   integrate, relax; restitution 4 passes; impulses cached by feature id). What the characters push is solved there too, after the
+   joints and before the contacts (`SoftStepSolver::Drive`, doc 17 § Pushing a body). The contact of a pair:
    `ContactProperties::combine()` — friction = √(μA μB), restitution = max(eA, eB), rolling resistance = max; the
    ground's and the walls' default contact is μ 1, e 0 (doc 20). The rolling resistance is solved per manifold after
    its points (doc 20 § The rolling resistance). Both passes (the soft solve and the relax) solve the normal, the

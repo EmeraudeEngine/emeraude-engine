@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <utility>
 
 /* Local inclusions. */
@@ -113,6 +114,17 @@ namespace EmEn::Physics
 			{
 				bodyB.linearVelocity += impulse * bodyB.inverseMass;
 				bodyB.angularVelocity += bodyB.inverseInertia * Vec3::crossProduct(anchorB, impulse);
+			}
+		}
+
+		/** @brief Applies an impulse to one body, at an anchor (only a dynamic body changes). */
+		void
+		pushBody (SoftStepSolver::Body & body, const Vec3 & anchor, const Vec3 & impulse) noexcept
+		{
+			if ( body.dynamic )
+			{
+				body.linearVelocity += impulse * body.inverseMass;
+				body.angularVelocity += body.inverseInertia * Vec3::crossProduct(anchor, impulse);
 			}
 		}
 
@@ -213,7 +225,7 @@ namespace EmEn::Physics
 				point.tangentMass1 = effectiveMass(bodyA, bodyB, point.anchorA, point.anchorB, manifold.tangent1);
 				point.tangentMass2 = effectiveMass(bodyA, bodyB, point.anchorA, point.anchorB, manifold.tangent2);
 				point.relativeVelocityVector = relativeVelocityAt(bodyA, bodyB, point.anchorA, point.anchorB);
-				point.relativeVelocity = Vec3::dotProduct(manifold.normal, point.relativeVelocityVector);
+				point.relativeVelocity = Vec3::dotProduct(manifold.normal, point.relativeVelocityVector) + manifold.ignoredApproach;
 				point.normalImpulse = 0.0F;
 				point.tangentImpulse1 = 0.0F;
 				point.tangentImpulse2 = 0.0F;
@@ -261,13 +273,13 @@ namespace EmEn::Physics
 	}
 
 	void
-	SoftStepSolver::solveContacts (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, float biasRate, float massScale, float impulseScale, float inverseSubStep, bool useBias) noexcept
+	SoftStepSolver::solveContacts (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, const ContactPass & pass) noexcept
 	{
 		/* ⚠️ Both passes walk FORWARD. A symmetric sweep (the relax pass backward) was measured on 2026-10-01: it broke
 		 * the coherence of the soft solve and the relax — the bench's stack toppled again (its top box at 17°), a box
 		 * dropped flat tipped 10.5° instead of 5°. The 5° left is P2's axis-aligned envelope: nothing turns a tilted body
 		 * back while its collision shape does not turn with it (P3). */
-		const auto solvePoint = [&bodies, biasRate, massScale, impulseScale, inverseSubStep, useBias] (Manifold & manifold, Point & point) {
+		const auto solvePoint = [&bodies, &pass] (Manifold & manifold, Point & point) {
 			auto & bodyA = bodies[manifold.bodyA];
 			auto & bodyB = bodies[manifold.bodyB];
 
@@ -276,7 +288,7 @@ namespace EmEn::Physics
 				 * box's corner turns with the box, a ball's lowest point does not turn with the ball. */
 				const Vec3 movedA = bodyA.deltaPosition + bodyA.deltaRotation.rotatedVector(point.coreAnchorA);
 				const Vec3 movedB = bodyB.deltaPosition + bodyB.deltaRotation.rotatedVector(point.coreAnchorB);
-				const float separation = point.adjustedSeparation + Vec3::dotProduct(manifold.normal, movedB - movedA);
+				const float separation = point.adjustedSeparation + Vec3::dotProduct(manifold.normal, movedB - movedA) + (manifold.ignoredApproach * pass.elapsed);
 
 				float bias = 0.0F;
 				float pointMassScale = 1.0F;
@@ -285,17 +297,17 @@ namespace EmEn::Physics
 				if ( separation > 0.0F )
 				{
 					/* Speculative: allow the gap to close within this sub-step, never more. */
-					bias = separation * inverseSubStep;
+					bias = separation * pass.inverseSubStep;
 				}
-				else if ( useBias )
+				else if ( pass.useBias )
 				{
-					bias = std::max(biasRate * separation, -MaxPushoutVelocity);
-					pointMassScale = massScale;
-					pointImpulseScale = impulseScale;
+					bias = std::max(pass.biasRate * separation, -MaxPushoutVelocity);
+					pointMassScale = pass.massScale;
+					pointImpulseScale = pass.impulseScale;
 				}
 
 				/* The normal constraint. */
-				const float normalSpeed = Vec3::dotProduct(manifold.normal, relativeVelocityAt(bodyA, bodyB, point.anchorA, point.anchorB));
+				const float normalSpeed = Vec3::dotProduct(manifold.normal, relativeVelocityAt(bodyA, bodyB, point.anchorA, point.anchorB)) + manifold.ignoredApproach;
 				const float normalDelta = (-point.normalMass * pointMassScale * (normalSpeed + bias)) - (pointImpulseScale * point.normalImpulse);
 				const float normalImpulse = std::max(point.normalImpulse + normalDelta, 0.0F);
 				const float appliedNormal = normalImpulse - point.normalImpulse;
@@ -611,6 +623,61 @@ namespace EmEn::Physics
 		}
 	}
 
+	void
+	SoftStepSolver::prepareDrives (const std::vector< Body > & bodies, std::vector< Drive > & drives) noexcept
+	{
+		for ( auto & drive : drives )
+		{
+			const auto & body = bodies[drive.body];
+			const Vec3 moment = Vec3::crossProduct(drive.arm, drive.direction);
+			const float inverse = body.dynamic ? body.inverseMass + Vec3::dotProduct(moment, body.inverseInertia * moment) : 0.0F;
+
+			drive.mass = inverse > 0.0F ? 1.0F / inverse : 0.0F;
+			drive.impulse = 0.0F;
+		}
+	}
+
+	void
+	SoftStepSolver::warmStartDrives (std::vector< Body > & bodies, const std::vector< Drive > & drives) noexcept
+	{
+		for ( const auto & drive : drives )
+		{
+			pushBody(bodies[drive.body], drive.arm, drive.direction * drive.impulse);
+		}
+	}
+
+	void
+	SoftStepSolver::solveDrives (std::vector< Body > & bodies, std::vector< Drive > & drives, float subStep) noexcept
+	{
+		for ( auto group = drives.begin(); group != drives.end(); )
+		{
+			const auto groupEnd = std::find_if(group, drives.end(), [pusher = group->pusher] (const Drive & drive) {
+				return drive.pusher != pusher;
+			});
+			/* What the pusher spends of its force over the sub-step, all its bodies together. */
+			auto spent = 0.0F;
+
+			for ( const auto & drive : std::span{group, groupEnd} )
+			{
+				spent += drive.impulse;
+			}
+
+			for ( auto & drive : std::span{group, groupEnd} )
+			{
+				auto & body = bodies[drive.body];
+				const auto speed = Vec3::dotProduct(drive.direction, body.linearVelocity + Vec3::crossProduct(body.angularVelocity, drive.arm));
+				const auto others = spent - drive.impulse;
+				const auto impulse = std::clamp(drive.impulse + (drive.mass * (drive.speed - speed)), 0.0F, std::max(0.0F, (drive.force * subStep) - others));
+
+				pushBody(body, drive.arm, drive.direction * (impulse - drive.impulse));
+				drive.impulse = impulse;
+				spent = others + impulse;
+			}
+
+			group = groupEnd;
+		}
+	}
+
 	template< typename visitor_t >
 	void
 	SoftStepSolver::forEachJoint (std::vector< Body > & bodies, std::vector< JointLink > & joints, const visitor_t & visitor) noexcept
@@ -645,7 +712,7 @@ namespace EmEn::Physics
 					continue;
 				}
 
-				const float normalSpeed = Vec3::dotProduct(manifold.normal, relativeVelocityAt(bodyA, bodyB, point.anchorA, point.anchorB));
+				const float normalSpeed = Vec3::dotProduct(manifold.normal, relativeVelocityAt(bodyA, bodyB, point.anchorA, point.anchorB)) + manifold.ignoredApproach;
 				const float delta = -point.normalMass * (normalSpeed + (manifold.restitution * point.relativeVelocity));
 				const float normalImpulse = std::max(point.normalImpulse + delta, 0.0F);
 				const float applied = normalImpulse - point.normalImpulse;
@@ -701,7 +768,7 @@ namespace EmEn::Physics
 	}
 
 	void
-	SoftStepSolver::step (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, std::vector< Wheel > & wheels, std::vector< JointLink > & joints, const Vec3 & gravity, float deltaTime) noexcept
+	SoftStepSolver::step (std::vector< Body > & bodies, std::vector< Manifold > & manifolds, std::vector< Wheel > & wheels, std::vector< JointLink > & joints, std::vector< Drive > & drives, const Vec3 & gravity, float deltaTime) noexcept
 	{
 		if ( bodies.empty() || !(deltaTime > 0.0F) )
 		{
@@ -719,9 +786,7 @@ namespace EmEn::Physics
 		const float a1 = (2.0F * ContactDampingRatio) + (subStep * omega);
 		const float a2 = subStep * omega * a1;
 		const float a3 = 1.0F / (1.0F + a2);
-		const float biasRate = omega / a1;
-		const float massScale = a2 * a3;
-		const float impulseScale = a3;
+		ContactPass contactPass{.biasRate = omega / a1, .massScale = a2 * a3, .impulseScale = a3, .inverseSubStep = inverseSubStep};
 
 		/* The joints: twice as stiff as the contacts, under the same cap. */
 		Joints::SubStep< float > jointStep{
@@ -744,6 +809,7 @@ namespace EmEn::Physics
 
 		this->prepare(bodies, manifolds);
 		prepareWheels(bodies, wheels);
+		prepareDrives(bodies, drives);
 
 		for ( uint32_t subStepIndex = 0; subStepIndex < SubStepCount; ++subStepIndex )
 		{
@@ -763,8 +829,12 @@ namespace EmEn::Physics
 			});
 			warmStart(bodies, manifolds);
 			warmStartWheels(bodies, wheels);
+			warmStartDrives(bodies, drives);
 			solveJoints(true);
-			solveContacts(bodies, manifolds, biasRate, massScale, impulseScale, inverseSubStep, true);
+			solveDrives(bodies, drives, subStep);
+			contactPass.elapsed = static_cast< float >(subStepIndex) * subStep;
+			contactPass.useBias = true;
+			solveContacts(bodies, manifolds, contactPass);
 			solveWheels(bodies, wheels, subStep, true);
 
 			/* 4. The positions: the dynamic bodies move, the kinematic ones carry their velocity. */
@@ -791,7 +861,10 @@ namespace EmEn::Physics
 
 			/* 5. Relax: the rigid pass, no bias, removes the soft solve's velocity overshoot. */
 			solveJoints(false);
-			solveContacts(bodies, manifolds, biasRate, massScale, impulseScale, inverseSubStep, false);
+			solveDrives(bodies, drives, subStep);
+			contactPass.elapsed = static_cast< float >(subStepIndex + 1) * subStep;
+			contactPass.useBias = false;
+			solveContacts(bodies, manifolds, contactPass);
 			solveWheels(bodies, wheels, subStep, false);
 
 			forEachJoint(bodies, joints, [subStep] (Joint::Abstract & joint, const Body & /*bodyA*/, const Body & /*bodyB*/) {
