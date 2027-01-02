@@ -99,6 +99,8 @@ namespace EmEn::Saphir
 	std::array< Declaration::Function, 2 >
 	LightGenerator::seaWavesFunctions () noexcept
 	{
+		static_assert(Graphics::OceanWaves::Resolution == 256, "EMEN_SEA_RISE_BEFORE_GLSL writes this number.");
+
 		/* Where the surface stands: the ONE statement a material's surface shares (SeaWavesGLSL.hpp). */
 		Declaration::Function weights{Graphics::SeaWavesGLSL::CascadeWeightsFunction, GLSL::FloatVector3};
 		weights.addInParameter(GLSL::FloatVector2, "position");
@@ -112,6 +114,7 @@ namespace EmEn::Saphir
 		rise.addInParameter(GLSL::FloatVector3, "weights");
 		rise.addInParameter(GLSL::FloatVector4, "surface");
 		rise.addInParameter(GLSL::FloatVector4, "cascades");
+		rise.addInParameter(GLSL::Float, "cell");
 		rise.addInstruction(Graphics::SeaWavesGLSL::riseBody(Bindless::Textures2D));
 
 		return {weights, rise};
@@ -159,12 +162,12 @@ namespace EmEn::Saphir
 		 * The light carries it all (Scenes::SeaLight), as it carries the clouds' shadow;
 		 * a light that carries no sea skips it on a uniform branch.
 		 * The depth is taken from where the surface really STANDS near the level (owner, 2026-11-25, on screen: a beach
-		 * a wave had just left still showed the caustics): the displacement cascades, read at the lattice point one
-		 * round of x - D(x) lands on, within the waves' reach of the level; deeper, the level at rest is close enough.
+		 * a wave had just left still showed the caustics): the displacement cascades, read at the lattice point two
+		 * rounds of x - D(x) land on, within the waves' reach of the level; deeper, the level at rest is close enough.
 		 * ⚠️ One branch of the refraction map only: past the first fold the true irradiance is a sum over several
 		 * surface points; the low-pass above is what keeps the single branch honest. ⚠️ The surface read here is the
-		 * cascades' sum, not the drawn mesh's interpolation (Generator::ocSurfaceRiseAt()): a centimetre apart at most
-		 * on the finest cell, and the mesh's own fade of a cascade with the distance is not applied.
+		 * cascades' sum, not the drawn mesh's interpolation (Generator::ocSurfaceRiseAt()): the cascades the finest cell
+		 * of the mesh leaves out are left out, the wider cells far from the eye leave out more.
 		 * References: J. Guardado, D. Sánchez-Crespo, "Rendering Water Caustics", GPU Gems, ch. 2, 2004 (the
 		 * refracted-ray model); E. Wallace, "WebGL Water", 2011 (the irradiance as an area ratio of the refracted
 		 * wavefront). */
@@ -196,11 +199,11 @@ namespace EmEn::Saphir
 			"	const uint slShelterSlot = floatBitsToUint(slTextures.w);" << NextLine <<
 			"	const bool slMoving = slShelterSlot != 0xFFFFFFFFu;" << NextLine <<
 			"	/* Where the surface really stands over this point, near the level: the displacement cascades, read at the" << NextLine <<
-			"	 * lattice point one round of x - D(x) lands on. Past the waves' reach the level at rest is close enough. */" << NextLine <<
+			"	 * lattice point two rounds of x - D(x) land on. Past the waves' reach the level at rest is close enough. */" << NextLine <<
 			"	float slRise = 0.0;" << NextLine <<
 			"	if ( slMoving && slRest < slSurface.w )" << NextLine <<
 			"	{ const vec3 slKeptHere = " << Graphics::SeaWavesGLSL::CascadeWeightsFunction << "((" << position << ").xz, slShelter, slShares, slShelterSlot);" << NextLine <<
-			"	  slRise = " << Graphics::SeaWavesGLSL::RiseFunction << "((" << position << ").xz, slKeptHere, slSurface, slCascades);" << NextLine <<
+			"	  slRise = " << Graphics::SeaWavesGLSL::RiseFunction << "((" << position << ").xz, slKeptHere, slSurface, slCascades, " << LightUB(UniformBlock::Component::SeaTuning) << ".w);" << NextLine <<
 			"	  slRise *= 1.0 - smoothstep(0.5 * slSurface.w, slSurface.w, slRest); }" << NextLine <<
 			"	const float slDepth = slRest + slRise;" << NextLine <<
 			"	if ( slDepth > 0.0 )" << NextLine <<

@@ -311,8 +311,8 @@ the chain's copy), 19 MB at 2880 x 1620. At 1280 x 720 (Release, median of 5 lau
 Runs of 2027-01-01: `rtx-3070-ti`, `apple-m6` and `rtx-3500-ada`, `…-taa-water-identity-on-a-shore`.
 
 **Known gaps, at 12 frames per second, none of them at 60 on Windows**: a saw edge or a comb INSIDE the water beside the foam, older than this rule, which does not
-touch water over water (item `taa-saw-edge-inside-the-water`); pale slivers on the sand, a pale band drawn behind the waterline which the history keeps
-(item `pale-sand-behind-the-waterline`).
+touch water over water (item `taa-saw-edge-inside-the-water`). The pale slivers on the sand are gone since 2027-01-02: the history kept a pale band which the ground
+drew behind the waterline, corrected at its source (graphics doc 63, § The wetness which follows the waves).
 
 ### What is no polygon and moves: the clouds, the light shafts, the sprites which add their light (2026-12-28)
 

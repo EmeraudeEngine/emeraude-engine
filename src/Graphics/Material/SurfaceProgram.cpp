@@ -136,7 +136,7 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 			rise.addInParameter(GLSL::FloatVector2, "position");
 			rise.addInParameter(GLSL::FloatVector3, "weights");
 			rise.addInstruction(readable
-				? "\treturn " + std::string{SeaWavesGLSL::RiseFunction} + "(position, weights, " + waves + "[0], " + waves + "[1]);\n"
+				? "\treturn " + std::string{SeaWavesGLSL::RiseFunction} + "(position, weights, " + waves + "[0], " + waves + "[1], " + waves + "[3].w);\n"
 				: std::string{"\treturn 0.0;\n"});
 
 			return fragmentShader.declare(weights) && fragmentShader.declare(height) && fragmentShader.declare(openHeight) && fragmentShader.declare(rise);

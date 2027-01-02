@@ -519,6 +519,7 @@ namespace EmEn::Scenes
 			seaLight.fadeDepth = caustics->fadeDepth;
 			seaLight.temporalResponse = caustics->temporalResponse;
 			seaLight.displacementSlots = {m_seaLightTextures[4].slot, m_seaLightTextures[5].slot, m_seaLightTextures[6].slot};
+			seaLight.finestCell = caustics->finestCell;
 			seaLight.reach = caustics->reach;
 			seaLight.rootMeanSquareHeights = caustics->rootMeanSquareHeights;
 		}
@@ -545,6 +546,7 @@ namespace EmEn::Scenes
 		const Base::MutexLock lock{m_seaLightAccess};
 
 		sea.displacementSlots = m_seaLight.displacementSlots;
+		sea.finestCell = m_seaLight.finestCell;
 		sea.reach = m_seaLight.reach;
 		sea.cascadeSizes = m_seaLight.cascadeSizes;
 		sea.shelterSlot = m_seaLight.shelterSlot;

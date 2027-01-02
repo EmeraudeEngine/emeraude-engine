@@ -138,7 +138,8 @@ namespace EmEn::Graphics::Material::SurfaceProgram
 		 *  - 'float emSeaOpenWaveHeight()': the same in the open sea, the most emSeaWaveHeight() answers (no read):
 		 *    what bounds a branch before the weights are read;
 		 *  - 'float emSeaRiseAt(vec2 xz, vec3 weights)': how far the surface stands above its level at rest over that
-		 *    XZ at this instant, in metres (up to SIX texture reads: call it inside a branch which needs it).
+		 *    XZ at this instant, in metres (THREE texture reads for each cascade the sea's mesh draws, six by default: call it inside a
+		 *    branch which needs it).
 		 * @note They read the bindless table: in a program without it (an unlit instance) the sea is at rest for them.
 		 */
 		SeaWaves = 1U << 13U,

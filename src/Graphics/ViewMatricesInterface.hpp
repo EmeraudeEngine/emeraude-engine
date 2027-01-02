@@ -78,6 +78,7 @@ namespace EmEn::Graphics
 
 		float level{0.0F}; ///< The level of the sea at rest, the world Y in metres. Read only with 'present'.
 		std::array< uint32_t, 3 > displacementSlots{NoTexture, NoTexture, NoTexture}; ///< The bindless 2D slot of each wave cascade's displacement.
+		float finestCell{0.0F}; ///< The side of the finest cell of the surface's mesh, in metres: the cascades too fine for it are not drawn.
 		float reach{0.0F}; ///< The bound of the surface's reach above and below the level, in metres.
 		std::array< float, 3 > cascadeSizes{1.0F, 1.0F, 1.0F}; ///< The tile side of each wave cascade, in metres.
 		uint32_t shelterSlot{NoTexture}; ///< The bindless 2D slot of the shelter map.
@@ -98,7 +99,7 @@ namespace EmEn::Graphics
 				std::bit_cast< float >(displacementSlots[0]), std::bit_cast< float >(displacementSlots[1]), std::bit_cast< float >(displacementSlots[2]), reach,
 				cascadeSizes[0], cascadeSizes[1], cascadeSizes[2], std::bit_cast< float >(shelterSlot),
 				shelterRectangle[0], shelterRectangle[1], shelterRectangle[2], shelterRectangle[3],
-				shelteredShares[0], shelteredShares[1], shelteredShares[2], 0.0F,
+				shelteredShares[0], shelteredShares[1], shelteredShares[2], finestCell,
 				rootMeanSquareHeights[0], rootMeanSquareHeights[1], rootMeanSquareHeights[2], 0.0F
 			};
 		}

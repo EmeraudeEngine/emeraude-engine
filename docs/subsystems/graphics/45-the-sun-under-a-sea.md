@@ -38,7 +38,7 @@ light's radiance, for a point under the surface of the scene's sea.
   (without it the calm basin of `water-world` showed no caustics at all — its ripples were averaged out).
 - **Where the surface really stands** (owner, 2026-11-25, on screen: "quand on est au dessus de l'eau, les
   caustiques s'affichent alors que les vagues se retirent"): within the waves' reach of the level, the depth is
-  taken from the displacement cascades, read at the lattice point one round of x − D(x) lands on; a beach a wave has
+  taken from the displacement cascades, read at the lattice point two rounds of x − D(x) land on; a beach a wave has
   just left is in the air and gets neither the caustics nor the absorption, a point under a crest above the level
   gets both. Deeper than the reach, the level at rest is used (the rise fades between half the reach and the reach).
 
@@ -54,7 +54,7 @@ of the refracted wavefront).
 | The curvature of each cascade — (∂²h/∂x², ∂²h/∂z², ∂²h/∂x∂z) in 1/m, central differences of the slopes over the wrapping tile — written by the resolve pass into one more RGBA16F 2D array **with a mip chain rebuilt every update** (eight linear blits, GENERAL layout); one 2D view a cascade, and one a cascade over the displacement | `Graphics::OceanWaves` (`CurvatureMipLevels`, `curvatureView()`, `displacementLayerView()`) |
 | The seven textures a table can hold (three curvatures with a repeat / trilinear sampler, the shelter map, three displacements), the cascade sizes, the shares and the map's rectangle of the frame, the reach, the tuning | `Graphics::SeaCaustics`, answered by `Scenes::SeaLevelInterface::caustics()` — the ocean; a sea at rest answers none and gets the absorption alone |
 | A texture over objects that already exist (an image, one view, a sampler) | `Graphics::ImageViewTexture` (the imposter atlas' local copy of it was replaced by it) |
-| Where the moving surface stands over a world XZ, as GLSL: what the water keeps of each cascade there (the shelter map), then the rise found by one fixed-point step over the three displacement cascades. ONE pair of functions since 2026-12-29 (owner: "Une fonction moteur partagée"), declared once per program, called by `seaLightCode()` for the depth under the surface of the instant AND by a material which asks for the waves (`SurfaceProgram::Requirement::SeaWaves`: the wetness which follows the waves, [topic 63](63-layered-materials.md)); before, the statements were inline in the light path | `Graphics::SeaWavesGLSL` (`Effects/Shared/SeaWavesGLSL.hpp`: `emSeaCascadeWeights()`, `emSeaRise()`), `Saphir::LightGenerator::seaWavesFunctions()` / `declareSeaWavesFunctions()` |
+| Where the moving surface stands over a world XZ, as GLSL: what the water keeps of each cascade there (the shelter map), then the rise found by two fixed-point steps (one until 2027-01-02) over the displacement cascades the sea's finest cell can show (`SeaCaustics::finestCell`, carried by `seaTuning.w` and `seaWaves[3].w`). ONE pair of functions since 2026-12-29 (owner: "Une fonction moteur partagée"), declared once per program, called by `seaLightCode()` for the depth under the surface of the instant AND by a material which asks for the waves (`SurfaceProgram::Requirement::SeaWaves`: the wetness which follows the waves, [topic 63](63-layered-materials.md)); before, the statements were inline in the light path | `Graphics::SeaWavesGLSL` (`Effects/Shared/SeaWavesGLSL.hpp`: `emSeaCascadeWeights()`, `emSeaRise()`), `Saphir::LightGenerator::seaWavesFunctions()` / `declareSeaWavesFunctions()` |
 | The root-mean-square height of each cascade's waves in the open sea, in metres: `sqrt(2 Σ |h₀|²)` over its spectrum, exact (Parseval over the time average), computed at each spectrum upload. It rides with the caustics' data to the light and to the views (`seaWaves[4]`); the `testOceanWaves` report prints it beside the realised heights of one instant | `Graphics::OceanWaves::rootMeanSquareHeights()`, `SeaCaustics::rootMeanSquareHeights`, `Scenes::SeaLight::rootMeanSquareHeights`, `Graphics::ViewSea` |
 | RENDER THREAD, every frame before the bindless sync: the textures filed in the scene's bindless set (re-filed when the sea or its GPU resources change), the sea's light noted | `Scenes::Scene::syncSeaLight()`, called by `Graphics::Renderer` |
 | LOGIC THREAD, every tick: every directional light takes it | `Scenes::Scene::updateSeaLight()` → `Component::DirectionalLight::updateSeaLight()` |
@@ -138,8 +138,10 @@ from above is darker over its deep sand than the look he approved on 2026-09-28 
 - The term is in the PBR light pass only, like the clouds' shadow: a non-PBR material under the sea is lit as in the
   air.
 - The surface read near the level is the cascades' sum, not the drawn mesh's interpolation
-  (`Generator::ocSurfaceRiseAt()`), with ONE round of x − D(x) and without the mesh's fade of a cascade with the
-  distance: in a strong swell the edge of the caustics can stand off the drawn water's edge. Not measured.
+  (`Generator::ocSurfaceRiseAt()`). Since 2027-01-02 it takes two rounds of x − D(x) and leaves out the cascades the
+  FINEST cell of the mesh leaves out; before, the ground took itself for submerged up to 12 pixels behind the drawn water
+  ([topic 63](63-layered-materials.md) § The wetness which follows the waves). What is left: far from the eye the
+  cells are wider and leave out more, which this reading does not know. Not measured.
 - The curvature is taken at the UNDISPLACED lattice point: the choppy displacement is ignored by the focusing.
 - The first values (strength 1, softening 0.15, fade 8 m) are KEPT by the owner (2026-11-25, on screen, the tuning
   commands at hand: "c'est parfait").

@@ -15,6 +15,8 @@ On the shore of `terrain` at 12 frames per second, a zone of half-faded foam end
 On both sides of the change which made the water known (2027-01-01): 2 bursts of 10 on macOS before and after, 3 then 5 on Windows with another swell. Gone with the
 temporal anti-aliasing off. None reported at 60.
 
+Seen with it on Linux at 12 (2027-01-02): dotted lines one pixel wide, on the sand a wave has just left and inside the foam, parallel to the waterline. Same family or not: not told.
+
 ## What remains
 - Find which test keeps the faded foam on one side of the edge and rejects it on the other (`DebugView`, the same pose). Not searched: the depth range of the 3x3 and the
   large-change test are the two candidates, a hypothesis.

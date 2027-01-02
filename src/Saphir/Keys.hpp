@@ -813,7 +813,7 @@ namespace EmEn::Saphir
 				/* The waves of that sea, as the surface of a material reads them (Graphics::ViewSea::waveWords()), five vec4: [0] the bindless
 				 * 2D slot of each cascade's displacement, the bits of a float (xyz), and the bound of the surface's reach in metres (w);
 				 * [1] the tile side of each cascade in metres (xyz) and the slot of the shelter map (w); [2] the shelter map's rectangle;
-				 * [3] what a sheltered water keeps of each cascade (xyz); [4] the root-mean-square height of each cascade's waves in the
+				 * [3] what a sheltered water keeps of each cascade (xyz) and the side of the finest cell of its mesh in metres (w); [4] the root-mean-square height of each cascade's waves in the
 				 * open sea, in metres (xyz). A slot of 0xFFFFFFFF and heights of 0: a sea at rest, or none. */
 				constexpr auto SeaWaves{"seaWaves"};
 				/* Material specific (Phong) */
@@ -964,7 +964,8 @@ namespace EmEn::Saphir
 				 * seaShelter = the shelter map's rectangle (first corner X, Z, 1 / side X, 1 / side Z),
 				 * seaShares = (what a sheltered water keeps of each cascade; the softening per metre of depth),
 				 * seaTextures = the bindless 2D slots of the three curvature cascades and of the shelter map (bit patterns),
-				 * seaTuning = (the depth the caustics fade over in metres; 1 when a sea is carried, else 0; unused),
+				 * seaTuning = (the depth the caustics fade over in metres; 1 when a sea is carried, else 0; how far a temporal pass gives up its
+				 * history; the side of the finest cell of the sea's mesh in metres),
 				 * seaSurface = (the bindless 2D slots of the three displacement cascades, bit patterns; the bound of the
 				 * surface's reach above and below the level, in metres). */
 				constexpr auto SeaWater{"seaWater"};

@@ -419,7 +419,23 @@ What is read, and where (the cost is bounded by height, like the fixed band's):
 |---|---|---|
 | `emSeaOpenWaveHeight()`: `length(σ_cascades)`, the most σ is anywhere | everywhere | no texture |
 | the weights and σ of the pixel | at the edge of the band (`emWetEdge`, whose bounds are lifted by `Waves × σ_open`) and within `SheetCrestFactor × σ_open` (4: 6 pixels in 100 000 of a Gaussian surface are beyond) of the level, plus the sheet's depth above and the film's fade below | 1 read of the shelter map |
-| the surface of the instant, `emSeaRiseAt()` | within `4 σ` of the level (σ of the pixel now: narrower in a sheltered water), the same margins, where the pixel is wet | 6 reads of the displacement cascades (two passes of three: the lattice point which lands over the pixel is found by one fixed-point step, as the light path does) |
+| the surface of the instant, `emSeaRiseAt()` | within `4 σ` of the level (σ of the pixel now: narrower in a sheltered water), the same margins, where the pixel is wet | 3 reads of each cascade the sea's finest cell can show, 6 with the default ocean (three passes of two: the lattice point which lands over the pixel is found by two fixed-point steps, as the light path does) |
+
+⚠️ **The ground must place the surface where the MESH draws it** (2027-01-02, defect: behind a wave which drew back, a
+pale band of sand 2 to 12 pixels wide followed the waterline of `terrain`). The sand there took itself for more than
+2 cm under the surface, so it got no sheet, and the darker wet sand began further inland. Two causes, proven on waves
+frozen by the pause, the mistaken sand painted red:
+- **one fixed-point step was not enough** on the steep face of a wave: the lattice point found was not the one which lands
+  over the pixel;
+- **the 8 m cascade is not in the surface drawn.** Its texel is 3 cm, the finest cell of the mesh 50 cm:
+  `ocCascadeWeight()` fades it out, and it only shades the water. `emSeaRise()` counted its height.
+
+`emSeaRise()` now takes two steps and weighs each cascade by what the finest cell shows (`1 − smoothstep(2 texels,
+4 texels, cell)`, the mesh's own rule). Over 18 frozen waves, the mistaken pixels went from 526 to 31, of which 21
+are sand truly under water, seen through it. Following the flat triangles of the mesh exactly gained nothing more.
+The reads are the same number (3 passes of 2 cascades instead of 2 of 3). Tested and ruled out on the way: the
+screen-space effects, the shadow maps, the temporal anti-aliasing, a frame of lag. Run
+`2027-01-02-rtx-3070-ti-pale-sand-behind-the-waterline`.
 
 A sea at rest, or a scene without one, gives σ = 0 and no texture slot (`0xFFFFFFFF`): the band is the fixed one and
 no sheet is drawn, without a read. In a program without the bindless table (an unlit instance) the four functions

@@ -37,14 +37,17 @@
  *
  * - `emSeaCascadeWeights(position, shelter, shares, shelterSlot)`: what the water keeps of each wave cascade over a
  *   world XZ, 1 in the open sea and its sheltered share where the land shelters it (one read of the shelter map).
- * - `emSeaRise(position, weights, surface, cascades)`: how far the surface stands above its level at rest over a world
- *   XZ, in metres: the displacement cascades, read at the lattice point one round of x - D(x) lands on (two rounds of
- *   three reads; a cascade without a texture or kept at nothing is not read).
+ * - `emSeaRise(position, weights, surface, cascades, cell)`: how far the surface stands above its level at rest over a
+ *   world XZ, in metres: the displacement cascades, read at the lattice point two rounds of x - D(x) land on (three
+ *   reads of each cascade; one without a texture, or kept at nothing, is not read). 'cell' is the side of the finest cell
+ *   of the sea's mesh: a cascade too fine for it is not in the surface drawn, so it is not counted here either.
  *
  * @note The sea's own mesh and the underwater view read the same surface through the ocean's own bindings
  * (Saphir::Generator::getOceanSurfaceStandingSource(), `ocSurfaceRiseAt()`): a 2D array there, three slots of a table
- * here. ⚠️ What is read here is the cascades' sum, not the drawn mesh's interpolation: a centimetre apart at most on
- * the finest cell, and the mesh's own fade of a cascade with the distance is not applied.
+ * here. ⚠️ Both halves of that reading are needed to agree with the surface DRAWN (2027-01-02): with one round, and the
+ * ripples the mesh leaves out, the sand behind a steep wave took itself for submerged up to 12 pixels from the water.
+ * ⚠️ What is read here is the cascades' sum, not the flat triangles of the mesh, and the far levels of the mesh, whose
+ * cells are wider, leave out more: only the finest cell, the one around the eye, is known here.
  */
 
 /* STL inclusions. */
@@ -64,26 +67,30 @@
 	"\treturn mix(shares.xyz, vec3(1.0), open);\n"
 
 /**
- * @brief GLSL: the body of `float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades)`, in two
+ * @brief GLSL: the body of `float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades, float cell)`, in two
  * pieces around the name of the bindless array of 2D textures, like the weights above.
+ * @note The fade of a cascade is the mesh's own (Saphir::Generator, `ocCascadeWeight()`), 256 being the side of a cascade
+ * in texels (OceanWaves::Resolution, asserted in Saphir/LightGenerator.LightPath.cpp).
  */
 #define EMEN_SEA_RISE_BEFORE_GLSL \
+	"\tconst vec3 texel = cascades.xyz / 256.0;\n" \
+	"\tconst vec3 drawn = weights * (1.0 - smoothstep(2.0 * texel, 4.0 * texel, vec3(cell)));\n" \
 	"\tvec2 lattice = position;\n" \
 	"\tfloat rise = 0.0;\n" \
-	"\tfor ( int pass = 0; pass < 2; ++pass )\n" \
+	"\tfor ( int pass = 0; pass < 3; ++pass )\n" \
 	"\t{\n" \
 	"\t\tvec3 displacement = vec3(0.0);\n" \
 	"\t\tfor ( int cascade = 0; cascade < 3; ++cascade )\n" \
 	"\t\t{\n" \
 	"\t\t\tconst uint slot = floatBitsToUint(surface[cascade]);\n" \
-	"\t\t\tif ( slot != 0xFFFFFFFFu && weights[cascade] > 0.0 )\n" \
+	"\t\t\tif ( slot != 0xFFFFFFFFu && drawn[cascade] > 0.0 )\n" \
 	"\t\t\t{\n" \
-	"\t\t\t\tdisplacement += weights[cascade] * textureLod("
+	"\t\t\t\tdisplacement += drawn[cascade] * textureLod("
 #define EMEN_SEA_RISE_AFTER_GLSL \
 	"[nonuniformEXT(slot)], lattice / cascades[cascade], 0.0).xyz;\n" \
 	"\t\t\t}\n" \
 	"\t\t}\n" \
-	"\t\tif ( pass == 0 )\n" \
+	"\t\tif ( pass < 2 )\n" \
 	"\t\t{\n" \
 	"\t\t\tlattice = position - displacement.xz;\n" \
 	"\t\t}\n" \
@@ -99,7 +106,7 @@ namespace EmEn::Graphics::SeaWavesGLSL
 	/** @brief The name of `vec3 emSeaCascadeWeights (vec2 position, vec4 shelter, vec4 shares, uint shelterSlot)`. */
 	constexpr auto CascadeWeightsFunction{"emSeaCascadeWeights"};
 
-	/** @brief The name of `float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades)`. */
+	/** @brief The name of `float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades, float cell)`. */
 	constexpr auto RiseFunction{"emSeaRise"};
 
 	/**
@@ -119,10 +126,10 @@ namespace EmEn::Graphics::SeaWavesGLSL
 	}
 
 	/**
-	 * @brief Returns the body of `float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades)`.
+	 * @brief Returns the body of `float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades, float cell)`.
 	 * @note 'weights' is what the water keeps of each cascade here (emSeaCascadeWeights()), 'surface' the slot of each
 	 * cascade's displacement as the bits of a float (xyz; 0xFFFFFFFF for none), 'cascades' the tile side of each
-	 * cascade in metres (xyz).
+	 * cascade in metres (xyz), 'cell' the side of the finest cell of the sea's mesh in metres. @pre The sizes are above 0.
 	 * @param textures The name of the bindless array of 2D textures in the shader.
 	 * @return std::string
 	 */

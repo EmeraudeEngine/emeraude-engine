@@ -104,7 +104,7 @@ layout(set = )GLSL"
 	"vec3 emSeaCascadeWeights (vec2 position, vec4 shelter, vec4 shares, uint shelterSlot)\n{\n" \
 	EMEN_SEA_CASCADE_WEIGHTS_BEFORE_GLSL "textures2D" EMEN_SEA_CASCADE_WEIGHTS_AFTER_GLSL \
 	"}\n\n" \
-	"float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades)\n{\n" \
+	"float emSeaRise (vec2 position, vec3 weights, vec4 surface, vec4 cascades, float cell)\n{\n" \
 	EMEN_SEA_RISE_BEFORE_GLSL "textures2D" EMEN_SEA_RISE_AFTER_GLSL \
 	"}\n\n"
 
@@ -519,7 +519,7 @@ RtLayeredSurface rtLayeredSurface (uint tableBase, uint masksBase, vec3 position
 
 	if ( sheetNear && wet > 0.0 && waterHeight > -(wetFilm.w * seaWaves) - wetFilm.x && waterHeight < wetFilm.w * seaWaves + wetFilm.y )
 	{
-		seaRise = emSeaRise(position.xz, seaWeights, rayTables.words[RtWavesWord], rayTables.words[RtWavesWord + 1u]);
+		seaRise = emSeaRise(position.xz, seaWeights, rayTables.words[RtWavesWord], rayTables.words[RtWavesWord + 1u], rayTables.words[RtWavesWord + 3u].w);
 
 		const float above = waterHeight - seaRise;
 

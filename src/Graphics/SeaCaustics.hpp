@@ -72,6 +72,9 @@ namespace EmEn::Graphics
 		 * (OceanWaves::rootMeanSquareHeights()): how high the sea stands around its level. A sheltered water keeps its
 		 * sheltered share of each. */
 		std::array< float, CascadeCount > rootMeanSquareHeights{};
+		/** @brief The side of the finest cell of the surface's mesh, in metres: a cascade whose texel is too fine for it is
+		 * not in the surface drawn (Saphir::Generator, `ocCascadeWeight()`). */
+		float finestCell{0.0F};
 		/** @brief The bound of the surface's reach above and below the level, in metres. */
 		float reach{0.0F};
 		/** @brief How much of the caustics is drawn, 0 (none) to 1. */
