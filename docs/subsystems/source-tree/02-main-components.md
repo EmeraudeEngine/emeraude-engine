@@ -739,6 +739,8 @@ error naming the path (exit 1). `--data-directory` stays a read-only root that m
 - **Onscreen messages**: Message display (toasts/popups)
 - **Types**: Info, warning, error, success
 - **Non-blocking**: Doesn't interrupt execution
+- **Unicode** (2027-01-02): the message is UTF-8. A character the default font lacks (it covers Western Europe) comes from the
+  fallback fonts, else it is an empty box — overlay doc 02 § The fallback fonts
 
 **Usage**: User feedback for important events
 

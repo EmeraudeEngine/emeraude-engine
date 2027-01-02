@@ -531,6 +531,21 @@ as a band of every row, **still through the region path**.
 > makes the row band correct. **A second consumer would now share this reset**: coordinate the
 > ownership rather than adding another one.
 
+### The fallback fonts of the notifications (2027-01-02)
+
+The notifier draws with the engine's default font, a bitmap of 16 pixels that holds the characters of Western Europe
+(Windows-1252). A character it lacks is searched in the fonts of **`Core/Video/Overlay/FallbackFonts`** (default `Unifont`):
+names of font resources, separated by commas, tried in order. Unreal Engine's Slate and Unity's TextMesh Pro have the same
+list. How a text is drawn: emeraude-base source-tree doc 55.
+
+- **The engine ships no fallback font** (owner decision 2027-01-02: each application gives its own). A name the `Fonts` store does
+  not have is skipped with one information line, and a character no font has is an empty box.
+- `Notifier::requestFallbackFonts()` asks for the resources once, at the initialization; they load in the background.
+  `Notifier::updateFallbackFonts()` gives the loaded ones to the text processor at each drawing until none is pending: a message
+  drawn before shows boxes, and the next refresh (500 ms) draws it right.
+- A font FILE suits it (`.ttf`, `.otf`): it renders any size. A bitmap font has the one size it was loaded at, 16 pixels.
+- The setting is read once. Nothing else of the engine draws a text on a pixmap.
+
 ### GPU upload statistics (diagnostic)
 
 `Surface::UploadStatistics` accounts every GPU upload of a measurement window, and

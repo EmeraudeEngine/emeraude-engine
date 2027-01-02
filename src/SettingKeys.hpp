@@ -433,6 +433,10 @@ namespace EmEn
 			 * EmEn::Overlay::Surface::UploadStatistics. Off by default: it is a diagnostic, not a feature. */
 			constexpr auto OverlayUploadStatisticsKey{"Core/Video/Overlay/EnableUploadStatistics"};
 			constexpr auto DefaultOverlayUploadStatistics{false};
+			/* The fonts searched, in order, for a character the font of a text lacks: names of font resources, separated by
+			 * commas. A name the application has no resource for is skipped; empty = none, a missing character is a box. */
+			constexpr auto OverlayFallbackFontsKey{"Core/Video/Overlay/FallbackFonts"};
+			constexpr auto DefaultOverlayFallbackFonts{"Unifont"};
 
 			/* Framebuffer */
 			/* Red channel bit depth of the framebuffer. */

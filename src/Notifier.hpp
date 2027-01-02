@@ -32,6 +32,7 @@
 /* STL inclusions. */
 #include <cstdint>
 #include <memory>
+#include <ratio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,15 +41,24 @@
 #include "ServiceInterface.hpp"
 
 /* Local inclusions for usages. */
+#include "BlobTrait.hpp"
 #include "Mutex.hpp"
+#include "ObserverTrait.hpp"
+#include "PixelFactory/Color.hpp"
 #include "PixelFactory/TextProcessor.hpp"
+#include "ThreadSafety.hpp"
 #include "Time/EventTrait.hpp"
-#include "Overlay/Manager.hpp"
-#include "Overlay/Surface.hpp"
 
 namespace EmEn::Graphics
 {
 	class FontResource;
+}
+
+namespace EmEn::Overlay
+{
+	class Manager;
+	class Surface;
+	class UIScreen;
 }
 
 namespace EmEn
@@ -165,6 +175,18 @@ namespace EmEn
 			void renderNotifications () noexcept;
 
 			/**
+			 * @brief Requests the fonts of the setting Core/Video/Overlay/FallbackFonts, loaded in the background.
+			 */
+			void requestFallbackFonts () noexcept;
+
+			/**
+			 * @brief Gives the text processor the fallback fonts loaded so far. A box stands for a missing character until
+			 * then, and the next refresh of the notification draws it.
+			 * @note Under the surface's buffer lock, as every use of the processor.
+			 */
+			void updateFallbackFonts () noexcept;
+
+			/**
 			 * @brief Clears the pixmap.
 			 * @param bgColor A reference to a background color.
 			 */
@@ -174,6 +196,8 @@ namespace EmEn
 			std::shared_ptr< Overlay::UIScreen > m_screen;
 			std::shared_ptr< Overlay::Surface > m_surface;
 			std::shared_ptr< Graphics::FontResource > m_font;
+			/* NOTE: Declared BEFORE the processor, which reads them. */
+			std::vector< std::shared_ptr< Graphics::FontResource > > m_fallbackFonts;
 			Base::PixelFactory::TextProcessor< uint8_t > m_processor;
 			Base::PixelFactory::Color< float > m_clearColor{Base::PixelFactory::TranslucentDarkGrey};
 			/* NOTE: The lock of the notification list, Clang-checked (decision D12). Taken after the surface's buffer
@@ -182,6 +206,8 @@ namespace EmEn
 			std::vector< std::pair< std::string, int32_t > > m_notifications EMEN_GUARDED_BY(m_notificationAccess);
 			/* NOTE: True from the end of onInitialize() to the start of onTerminate(): push() accepts only then. */
 			bool m_accepting EMEN_GUARDED_BY(m_notificationAccess){false};
+			/* NOTE: True while a fallback font is not loaded yet. Under the surface's buffer lock, as the processor. */
+			bool m_fallbackFontsPending{false};
 			/* NOTE: LAST (Ave Robustus II): its callback uses the members above; destroyed first, it stops and joins the
 			 * timer before they go — also when onInitialize() failed and onTerminate() never runs. */
 			Base::Time::TimerHandle m_timer;

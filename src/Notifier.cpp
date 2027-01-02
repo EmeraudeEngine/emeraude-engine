@@ -27,12 +27,29 @@
 #include "Notifier.hpp"
 
 /* STL inclusions. */
+#include <functional>
 #include <ranges>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
 
 /* Local inclusions. */
 #include "Graphics/FontResource.hpp"
-#include "Resources/Manager.hpp"
+#include "Math/Space2D/AARectangle.hpp"
+#include "ObservableTrait.hpp"
+#include "Overlay/Manager.hpp"
+#include "Overlay/Surface.hpp"
 #include "Overlay/UIScreen.hpp"
+#include "PixelFactory/Font.hpp"
+#include "PixelFactory/Pixmap.hpp"
+#include "PrimaryServices.hpp"
+#include "Resources/Manager.hpp"
+#include "Resources/Types.hpp"
+#include "SettingKeys.hpp"
+#include "Settings.hpp"
+#include "String.hpp"
+#include "Time/Types.hpp"
 #include "Tracer.hpp"
 
 namespace EmEn
@@ -81,6 +98,8 @@ namespace EmEn
 			m_processor.setPixmap(m_surface->activePixmap());
 			m_processor.setFont(m_font->font(), 16U);
 			m_processor.setFontColor(White);
+
+			this->requestFallbackFonts();
 		}
 
 		/* NOTE: Create a timer to update the notification lifetime. */
@@ -163,6 +182,8 @@ namespace EmEn
 
 		m_timer.reset();
 
+		m_processor.setFallbackFonts({});
+		m_fallbackFonts.clear();
 		m_font.reset();
 
 		m_surface.reset();
@@ -171,6 +192,66 @@ namespace EmEn
 		this->forget(&m_overlayManager);
 
 		return true;
+	}
+
+	void
+	Notifier::requestFallbackFonts () noexcept
+	{
+		const auto names = m_overlayManager.primaryServices().settings().getOrSetDefault< std::string >(OverlayFallbackFontsKey, DefaultOverlayFallbackFonts);
+		auto * fonts = m_overlayManager.resourceManager().container< Graphics::FontResource >();
+
+		for ( const auto & entry : String::explode(names, ',', false) )
+		{
+			const auto name = String::trim(entry);
+
+			if ( name.empty() )
+			{
+				continue;
+			}
+
+			/* NOTE: The application chooses its fonts: one it does not provide is no error. */
+			if ( !fonts->isResourceExists(name) )
+			{
+				TraceInfo{ClassId} << "No font resource '" << name << "' (" << OverlayFallbackFontsKey << "): a character the notifications' font lacks is a box.";
+
+				continue;
+			}
+
+			if ( auto font = fonts->getResource(name); font != nullptr )
+			{
+				m_fallbackFonts.emplace_back(std::move(font));
+			}
+		}
+
+		m_fallbackFontsPending = !m_fallbackFonts.empty();
+	}
+
+	void
+	Notifier::updateFallbackFonts () noexcept
+	{
+		if ( !m_fallbackFontsPending )
+		{
+			return;
+		}
+
+		std::vector< const Font< uint8_t > * > loadedFonts;
+		loadedFonts.reserve(m_fallbackFonts.size());
+
+		m_fallbackFontsPending = false;
+
+		for ( const auto & font : m_fallbackFonts )
+		{
+			if ( font->isLoaded() )
+			{
+				loadedFonts.emplace_back(&font->font());
+			}
+			else if ( font->status() != Resources::Status::Failed )
+			{
+				m_fallbackFontsPending = true;
+			}
+		}
+
+		m_processor.setFallbackFonts(std::move(loadedFonts));
 	}
 
 	void
@@ -195,6 +276,8 @@ namespace EmEn
 
 		/* NOTE: Update the processor pixmap reference in case of resize. */
 		m_processor.setPixmap(pixmap);
+
+		this->updateFallbackFonts();
 
 		if ( pixmap.fill(m_clearColor) )
 		{
