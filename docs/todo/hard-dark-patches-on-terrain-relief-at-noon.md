@@ -3,7 +3,7 @@ id: hard-dark-patches-on-terrain-relief-at-noon
 title: Small hard dark patches on the relief of a terrain at noon, seen at a grazing angle on Windows
 status: open
 priority: high
-scope: unknown (the sun's cascades or the relief drawn as geometry)
+scope: the shading of the relief drawn as geometry (src/Graphics/Material/LayeredResource.cpp, the PBR light pass)
 opened: 2026-12-30
 needs: [windows, nvidia, ray-tracing]
 tags: [shadows, terrain, relief, artefact, defect]
@@ -28,9 +28,11 @@ ground at (40, -52): the right third of a 1280 x 720 picture (x 1000 to 1280, y 
 
 - Ruled out, switched off one after the other (cumulative): the contact shadows, the ambient occlusion, the indirect diffuse, the reflections, the
   temporal anti-aliasing. Still there with `sun-shadows=classic`, and with `ground=mud` (a standard material). Not seen at `start-phase=8`.
-- First: `Core.RendererService.setShadowMapsEnabled(false)`. Patches gone = the shadow maps; patches there = the shading of the relief.
-- Then the relief off, and the engine of before the relief as geometry.
+- Ruled out on 2027-01-02: the shadow maps (`setShadowMapsEnabled(false)`: the same patches, at the same places). It is the shading of the relief.
+- What the picture shows enlarged: the colour of the ground with a clean outline, without the pale sheen of the ground around it. A hypothesis, not tested: the specular term cut where the normal of the
+  relief turns away from the eye or from the sun.
+- Next: the relief off, and the engine of before the relief as geometry.
 
 ## References
 
-- Run `2026-12-30-multi-layered-relief-as-geometry-on-macos-and-windows`; `docs/shadow-mapping.md` § Per-cascade depth bias, § Normal-offset.
+- Runs `2026-12-30-multi-layered-relief-as-geometry-on-macos-and-windows` and `2027-01-02-rtx-3500-ada-scenes-released-and-cascades-validation`; `docs/shadow-mapping.md` § Per-cascade depth bias, § Normal-offset.
