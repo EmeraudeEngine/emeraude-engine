@@ -14,7 +14,7 @@ What the auto-exposure measures, and on which pixels. What it does with the meas
 5. **Nothing lit**: the history is HELD. On a history that never saw light, the first lit frame sets it at once instead of approaching it: no white flash when a level starts on a black screen.
 
 `Camera::setMeteringPercentiles(low, high)` sets the two percentiles of a camera, clamped to [0, 99] and [low + 1, 100]; `Camera.getState` answers them (`exposure.meteringLowPercentile`, `meteringHighPercentile`).
-No console command sets them yet.
+The console sets them live: `Camera.setMeteringPercentiles(entity, component, lowest, highest)`, which REFUSES what the C++ setter clamps.
 
 ### Why (owner decisions, 2027-01-02)
 

@@ -401,6 +401,28 @@ namespace EmEn::Scenes::Component
 							});
 						}, Console::CommandHint::Idempotent);
 
+					this->bindCommand("setMeteringPercentiles", "Sets the part of the picture the auto-exposure of a camera meters, as two percentiles of the luminance of its lit pixels (10 and 90 by default). Raising the lowest exposes for the bright parts, lowering the highest for the dark ones. The black pixels never count.",
+						{
+							EntityParameter,
+							ComponentParameter,
+							{"lowest", "The pixels darker than this percentile are left out, from 0 to 99."},
+							{"highest", "The pixels brighter than this percentile are left out, at least 1 above the lowest, up to 100."}
+						},
+						[this] (const std::string & entity, const std::string & component, float lowest, float highest) {
+							/* ⚠️ Camera::setMeteringPercentiles() CLAMPS: a value outside would be applied as the bound, and the picture
+							 * metered differently from what was asked. */
+							if ( !std::isfinite(lowest) || !std::isfinite(highest) || lowest < 0.0F || highest > 100.0F || highest < lowest + Camera::MinMeteringSpan )
+							{
+								return Console::CommandResult::error("The percentiles must satisfy 0 <= lowest, lowest + 1 <= highest, highest <= 100.");
+							}
+
+							return this->act(entity, component, [lowest, highest] (Camera & camera) {
+								camera.setMeteringPercentiles(lowest, highest);
+
+								return changed(camera, "Camera '" + camera.name() + "' meters its lit pixels between the percentiles " + std::to_string(camera.meteringLowPercentile()) + " and " + std::to_string(camera.meteringHighPercentile()) + (camera.isAutoExposureEnabled() ? "." : ". Its auto exposure is OFF: nothing is metered until setAutoExposure switches it on."));
+							});
+						}, Console::CommandHint::Idempotent);
+
 					this->bindCommand("setFocus", "Focuses a camera at a distance (auto focus off), or switches its auto focus back on when the distance is omitted.",
 						{
 							EntityParameter,
