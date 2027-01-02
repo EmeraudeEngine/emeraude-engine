@@ -33,6 +33,8 @@ texels left out do.
 ### Measured
 
 Run [`2027-01-02-rtx-3070-ti-luminance-histogram-metering`](../../../rundb/2027-01-02-rtx-3070-ti-luminance-histogram-metering.md): the values before and after, the two resolutions, the black picture, the percentiles, the GPU cost.
+On macOS and Windows: runs [`2027-01-02-apple-m6-histogram-metering-and-wet-sand`](../../../rundb/2027-01-02-apple-m6-histogram-metering-and-wet-sand.md) and
+[`2027-01-02-rtx-3500-ada-histogram-metering-and-wet-sand`](../../../rundb/2027-01-02-rtx-3500-ada-histogram-metering-and-wet-sand.md): the same nits in the same lane, +0.05 and +0.01 ms.
 
 ### ⚠️ Traps
 

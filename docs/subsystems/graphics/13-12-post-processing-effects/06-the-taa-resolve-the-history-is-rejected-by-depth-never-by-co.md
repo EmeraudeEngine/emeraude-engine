@@ -389,6 +389,11 @@ sigma is wide and `mu - sigma` is darker than the darkest of the nine pixels: wh
 | Figure, far ground: lone dark pixels, 84 then 97 pictures | 9 316 | 4 657 (6 846 in 83 without any anti-aliasing: the ground's own lines) |
 | The worst picture of them | 445 | 209 (231 without) |
 | Ring of 4 to 30 pixels around the figure, share away from the still ground by more than 12 / 255 | 6.12 % | 6.10 % (trial version) |
+| Whole picture of the figure: pixels apart from their four neighbours by more than 25 (a dotted edge), mean per picture, screen-space lane | 85.5 ± 7.3 | 63.5 ± 3.8 (757 without) |
+| The same, ray-traced lane, the first 36 pictures | 71.1 ± 9.3 | 48.3 ± 6.6 |
 | `relief`, parked, 16 frames, peak to peak: mean, share > 8 | 1.130, 0.0156 % | 1.134, 0.0156 % |
 
-The jumps left are in the far water, where a wave hides the next one: true edges. Run: `docs/rundb/2027-01-02-rtx-3070-ti-taa-depth-by-degrees.md`. Not measured: the cost, macOS, Windows.
+⚠️ The count of lone dark pixels also takes the jagged edge of a sword or a shield which moves: in the ray-traced lane it stays at 416 in the worst picture (514 before) with no grain left on the ground.
+
+The jumps left are in the far water, where a wave hides the next one: true edges. Run: `docs/rundb/2027-01-02-rtx-3070-ti-taa-depth-by-degrees.md` (the two rows of the whole picture were counted after it, on
+its pictures and on one more launch in the ray-traced lane). Not measured: the cost, macOS, Windows.

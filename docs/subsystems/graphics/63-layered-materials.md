@@ -435,7 +435,9 @@ frozen by the pause, the mistaken sand painted red:
 are sand truly under water, seen through it. Following the flat triangles of the mesh exactly gained nothing more.
 The reads are the same number (3 passes of 2 cascades instead of 2 of 3). Tested and ruled out on the way: the
 screen-space effects, the shadow maps, the temporal anti-aliasing, a frame of lag. Run
-`2027-01-02-rtx-3070-ti-pale-sand-behind-the-waterline`.
+`2027-01-02-rtx-3070-ti-pale-sand-behind-the-waterline`. Checked on macOS and Windows at 12 frames per second, pictures
+of 60 with a pale band: 11 before and 3 after (thin lines, another defect), 15 and 0; no cost either (runs
+`2027-01-02-apple-m6-histogram-metering-and-wet-sand` and `2027-01-02-rtx-3500-ada-histogram-metering-and-wet-sand`).
 
 A sea at rest, or a scene without one, gives σ = 0 and no texture slot (`0xFFFFFFFF`): the band is the fixed one and
 no sheet is drawn, without a read. In a program without the bindless table (an unlit instance) the four functions

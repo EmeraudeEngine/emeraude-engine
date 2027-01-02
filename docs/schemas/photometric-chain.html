@@ -583,7 +583,7 @@ const NOTES = [
 	["limit", "The indirect-diffuse knob scales the sky", "0.8 by default on `gi`, which carries the sky too: a lane hand-over is not energy-neutral. Owner question, item `indirect-diffuse-intensity-scales-the-sky`."],
 	["limit", "8-bit render targets clamp at 1 nit", "Every 2D render-to-texture, and a cubemap unless asked with 16 bits or more. Not measured in this run."],
 	["limit", "No HDR output", "The surface is 8-bit, sRGB colour space only; the curve clamps to 1. The places an HDR output would touch are listed in the tone-mapping view."],
-	["limit", "Measured on one machine", "A headless swap-chain at two sizes, one NVIDIA card, a development settings file. No AMD run, no real window since 2026-12-07; macOS and Windows have not run the histogram yet."],
+	["limit", "Measured on one machine", "A headless swap-chain at two sizes, one NVIDIA card, a development settings file. No AMD run, no real window since 2026-12-07. The histogram alone ran on macOS and Windows too (2027-01-02): the same nits in the same lane, +0.05 ms on an Apple M6, +0.01 ms on an RTX 3500 Ada, at 1280 × 720."],
 	["todo", "The numbers are read from the code", "The checker reads every CONSTANTS entry from its file and the OPERATORS against `ToneMapping::Operator`: a changed constant or a new operator fails it until this page says the same."],
 	["todo", "Re-measure after a change to the chain", "MEASURED and WINDOWED are generated from the runs' files (the procedure is in the plan sheet); a change to the exposure, the metering, the curve or a writer's unit makes it stale."]
 ];
