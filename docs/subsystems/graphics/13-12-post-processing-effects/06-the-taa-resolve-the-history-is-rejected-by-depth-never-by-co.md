@@ -7,7 +7,8 @@ anti-aliasé, pas le depth buffer"* — the COLOUR buffer is what accumulates, t
 filtered) decides whether the history is still valid.
 - The history target's **alpha holds the linear depth** of the surface it accumulated (nothing
   downstream reads that alpha: the tone mapper writes 1). The history is **rejected** (variance
-  clip, `VarianceGamma`) **only where that depth is outside this frame's 3×3 depth range** (±1 %) —
+  clip, `VarianceGamma`) **only where that depth is outside this frame's 3×3 depth range** (±1 %, by degrees up to 3 %
+  since 2027-01-02: § The depth test goes by degrees) —
   a disocclusion, or a reprojection that landed on another surface. The range, not the centre
   depth: the depth is jittered too, so an edge pixel sees each surface in turn.
 - **Why**: the colour clip compared the history (the filtered accumulation of every jitter phase)
@@ -310,8 +311,8 @@ the chain's copy), 19 MB at 2880 x 1620. At 1280 x 720 (Release, median of 5 lau
 0.090 to 0.098 ms on an RTX 3500 Ada; no other pass moves outside its spread. The stripes are gone on both (10 bursts of 10 before, 0 since, at 12 frames per second).
 Runs of 2027-01-01: `rtx-3070-ti`, `apple-m6` and `rtx-3500-ada`, `…-taa-water-identity-on-a-shore`.
 
-**Known gaps, at 12 frames per second, none of them at 60 on Windows**: a saw edge or a comb INSIDE the water beside the foam, older than this rule, which does not
-touch water over water (item `taa-saw-edge-inside-the-water`). The pale slivers on the sand are gone since 2027-01-02: the history kept a pale band which the ground
+**Known gap, at 12 frames per second**: thin pale lines on the sand, one per position of the waterline (item `taa-thin-lines-on-the-sand`). The saw edge and the comb INSIDE the
+water are gone since 2027-01-02 (next section). The pale slivers on the sand are gone since 2027-01-02: the history kept a pale band which the ground
 drew behind the waterline, corrected at its source (graphics doc 63, § The wetness which follows the waves).
 
 ### What is no polygon and moves: the clouds, the light shafts, the sprites which add their light (2026-12-28)
@@ -363,3 +364,31 @@ thickness is therefore computed in closed form (0.20 / 255, 0.03 %; 0.27 before 
 
 **Cost** (RTX 3070 Ti, 1280 x 720): the resolve goes from 0.093 to 0.116 ms while the scene holds a medium, nothing otherwise; the chain of a
 foggy scene with shafts from 2.34 to 2.38 ms.
+
+### The depth test goes by degrees, and the box stays among the colours of the 3x3 (owner decisions, 2027-01-02)
+
+Two defects, two causes, both in the resolve.
+
+**A comb inside the water, beside the foam** (at 12 frames per second). The history keeps the depth its surface had a frame ago, and the test compared it with the depth of NOW. A
+surface which moves along the sight fails by its motion alone: a swell crosses the 1 % at that rate. The share of the range changes from one row to the next, so a hard threshold kept a row and
+rejected its neighbour (view 1 of `DebugView`), and the foam ended on teeth.
+- The gap outside the 3x3 range is now graded: 0 up to 1 % (`SameSurfaceGap`, the rule of 2026-09-23, untouched), whole from 3 % on (`OtherSurfaceGap`), a `smoothstep` between. AMD's FSR 2 grades its depth
+  clip too.
+- ⚠️ Never the `smoothstep` alone: the sky's depth is infinite and its bilinear read may be a NaN. The plain comparison comes first, and what is neither inside nor below 3 % is rejected whole, as before.
+- What it costs: a surface 1 to 3 % in front of another fades over a few frames instead of one. No trail measured at the feet of a figure (table).
+- Not chosen: writing the depth of the previous frame with the velocity, as Unreal does, which makes the comparison exact whatever moves, for about 4 bytes per pixel (19 MB at 2880 x 1620) and a change
+  in every velocity shader.
+
+**Dark grains on the ground a figure has just uncovered** (`animation-debug`). There the history IS rejected, that is clipped to `mu ± gamma·sigma` of the 3x3. On a pale ground with thin bright lines
+sigma is wide and `mu - sigma` is darker than the darkest of the nine pixels: what was left of the figure survived at that value. The box is now held between the least and the greatest of the nine, per channel.
+
+| RTX 3070 Ti, 1280 x 720 | Before | Since |
+|---|---|---|
+| Shore, view 1, 36 bursts of 4: pixels whose decision jumps from both neighbouring rows | 101 574 | 55 930 |
+| The worst picture of them | 2 951 | 1 269 |
+| Figure, far ground: lone dark pixels, 84 then 97 pictures | 9 316 | 4 657 (6 846 in 83 without any anti-aliasing: the ground's own lines) |
+| The worst picture of them | 445 | 209 (231 without) |
+| Ring of 4 to 30 pixels around the figure, share away from the still ground by more than 12 / 255 | 6.12 % | 6.10 % (trial version) |
+| `relief`, parked, 16 frames, peak to peak: mean, share > 8 | 1.130, 0.0156 % | 1.134, 0.0156 % |
+
+The jumps left are in the far water, where a wave hides the next one: true edges. Run: `docs/rundb/2027-01-02-rtx-3070-ti-taa-depth-by-degrees.md`. Not measured: the cost, macOS, Windows.

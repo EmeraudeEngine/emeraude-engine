@@ -189,6 +189,10 @@ const float LargeChangeWeights[3] = float[3](2.0, 1.0, 2.0);
  * SceneRendering for such a sprite). ⚠️ 4 codes until 2026-12-27: in full sun what lies under them is brighter than a wall in the shade, and
  * the history kept it: one pale contour line per frame around a smoke which moves (`city` at noon). */
 const float CoveredTagThreshold = 0.002;
+/* How far the depth of the history stands outside this frame's 3x3 range, as a share of it: the same surface up to the first, another one
+ * from the second. In between the history is clipped in step (owner decision, 2027-01-02). */
+const float SameSurfaceGap = 0.01;
+const float OtherSurfaceGap = 0.03;
 #ifdef EMEN_TAA_MEDIA
 /* The opacity from which a medium owns its pixel: its motion is then the one the history is read with. */
 const float MediaOwnsPixel = 0.5;
@@ -374,6 +378,9 @@ void main()
 	float sourceWeightTotal = 0.0;
 	vec3 m1 = vec3(0.0);
 	vec3 m2 = vec3(0.0);
+	/* The colours really present in the 3x3: what the variance box may not leave. */
+	vec3 tapLeast = vec3(1e30);
+	vec3 tapMost = vec3(-1e30);
 	/* The REACTIVE mask over the SAME 3x3 footprint as the reconstruction: a pixel whose current colour borrows a
 	 * reactive neighbour's light is reactive too. Read at the centre only, the neighbours of a sweeping laser took a
 	 * share of its light into an untagged history that nothing ever rejected — a fan of red streaks (2026-09-29). */
@@ -421,6 +428,8 @@ void main()
 			vec3 tapYCoCg = RGBToYCoCg(tap);
 			m1 += tapYCoCg;
 			m2 += tapYCoCg * tapYCoCg;
+			tapLeast = min(tapLeast, tapYCoCg);
+			tapMost = max(tapMost, tapYCoCg);
 
 			float weight = mitchellNetravali(length(vec2(x, y) - jitterTexels));
 
@@ -583,7 +592,14 @@ void main()
 	bool historyReactive = any(equal(historyTags, vec4(0.0)));
 	float nearestLinear = linearizeDepth(closestDepth);
 	float farthestLinear = linearizeDepth(farthestDepth);
-	bool sameSurface = historyDepth >= nearestLinear * 0.99 && historyDepth <= farthestLinear * 1.01;
+	bool sameSurface = historyDepth >= nearestLinear * (1.0 - SameSurfaceGap) && historyDepth <= farthestLinear * (1.0 + SameSurfaceGap);
+
+	/* ANOTHER SURFACE, BY DEGREES (owner decision, 2027-01-02). A surface which moves along the sight is not at the depth it had a frame ago: a
+	 * swell at 12 frames per second crosses the 1 % by itself. Cut there, a row kept its history and the next one lost it, and the foam ended
+	 * on a comb. FSR 2 grades its depth clip too.
+	 * ⚠️ Never the smoothstep alone: the depth of the sky is infinite, its bilinear read may be a NaN, and both must reject as they always did. */
+	float depthGap = max(1.0 - historyDepth / nearestLinear, historyDepth / farthestLinear - 1.0);
+	float otherSurface = sameSurface ? 0.0 : (depthGap < OtherSurfaceGap ? smoothstep(SameSurfaceGap, OtherSurfaceGap, depthGap) : 1.0);
 
 	/* MOTION MARKER (owner decision, 2026-09-28, option B): the depth cannot separate a thin moving object from the
 	 * ground it stands on (at a grazing angle the ground's 3x3 range holds the object's depth), and a 1-3 px blade is
@@ -628,7 +644,7 @@ void main()
 	 * only this tag tells the next frame. */
 	reactiveOut = reactiveOut || mediaSlide > 0.0;
 #endif
-	bool rejected = !sameSurface || objectLeft || waterLeft || waterCame || historyReactive;
+	bool rejected = objectLeft || waterLeft || waterCame || historyReactive;
 	bool markOut = foreignMotion || (historyMarked && edge);
 
 	/* LARGE CHANGE (owner decision 2026-11-01): what the depth cannot see — a SHADING change on unchanged geometry (a
@@ -675,7 +691,7 @@ void main()
 	/* What a smoke covers is CLIPPED, never replaced: it is as smooth as a flame (below). Replaced as a beam is, the edges of what
 	 * stands before it lost their anti-aliasing (`city`, 2026-12-27). Whole as soon as the tag is laid, never by the share it covers:
 	 * the next frame clips the whole of a tagged history, and where a fast smoke had just arrived the two met on a hard step. */
-	float rejection = rejected ? 1.0 : max(largeChange, smoothstep(0.0, CoveredTagThreshold, covered));
+	float rejection = rejected ? 1.0 : max(otherSurface, max(largeChange, smoothstep(0.0, CoveredTagThreshold, covered)));
 
 #ifdef EMEN_TAA_MEDIA
 	/* A FLAME IS CLIPPED, NEVER REPLACED: it is smooth, so the variance box of its 3x3 holds its present light and nothing of
@@ -690,7 +706,13 @@ void main()
 
 	if (rejection > 0.0)
 	{
-		vec3 clippedYCoCg = clipToAABB(mu - varianceGamma * sigma, mu + varianceGamma * sigma, RGBToYCoCg(history));
+		/* The box stays among the colours of the 3x3: on a pale ground with thin lines, mu - sigma is darker than its darkest pixel, and what was
+		 * left of a figure which had moved on survived there as dark grains (2027-01-02, `animation-debug`). */
+		vec3 clippedYCoCg = clipToAABB(
+			max(mu - varianceGamma * sigma, tapLeast),
+			min(mu + varianceGamma * sigma, tapMost),
+			RGBToYCoCg(history)
+		);
 		history = mix(history, max(YCoCgToRGB(clippedYCoCg), vec3(0.0)), rejection);
 	}
 
@@ -728,8 +750,8 @@ void main()
 
 		if (debugView < 1.5)
 		{
-			/* 1 — THE DECISION: red = history rejected (clipped, by the depth, by the motion marker or by a large change, its
-			 * ramp in shades), green = what
+			/* 1 — THE DECISION: red = history rejected (clipped, by the depth or by a large change, their
+			 * ramps in shades, or by the motion marker), green = what
 			 * the dilation changed (the velocity taken from the nearest 3x3 neighbour against the pixel's own, 1 px =
 			 * full — on a grazing ground the nearest neighbour is always another pixel, so "a neighbour was taken"
 			 * alone lights everything; above half a pixel it marks the history), blue = reprojection length (8 px =
@@ -743,9 +765,9 @@ void main()
 		else if (debugView < 2.5)
 		{
 			/* 2 — THE HISTORY DEPTH against this frame's 3x3 range: red = nearer than the nearest, blue = farther
-			 * than the farthest, uncoloured = inside; green = the history carries the MOTION MARKER (yellow = marked
+			 * than the farthest, in shades up to the gap of another surface, uncoloured = inside; green = the history carries the MOTION MARKER (yellow = marked
 			 * and rejected because its neighbourhood is no longer an edge). */
-			colour = historyDepth < nearestLinear * 0.99 ? vec3(1.0, 0.0, 0.0) : (historyDepth > farthestLinear * 1.01 ? vec3(0.0, 0.0, 1.0) : vec3(0.0));
+			colour = historyDepth < nearestLinear ? vec3(otherSurface, 0.0, 0.0) : vec3(0.0, 0.0, otherSurface);
 			colour.g = historyMarked ? 1.0 : 0.0;
 			colour.r = objectLeft ? 1.0 : colour.r;
 		}
