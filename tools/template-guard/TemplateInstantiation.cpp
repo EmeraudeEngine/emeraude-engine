@@ -163,6 +163,7 @@
 #include "Graphics/Effects/Atmosphere/WaterVolume.hpp"
 #include "Graphics/Effects/Camera/DepthOfField.hpp"
 #include "Graphics/Effects/Camera/LensFlare.hpp"
+#include "Graphics/Effects/Camera/LuminanceHistogram.hpp"
 #include "Graphics/Effects/Camera/MotionBlur.hpp"
 #include "Graphics/Effects/Camera/ToneMapping.hpp"
 #include "Graphics/Effects/Camera/VeilingGlare.hpp"

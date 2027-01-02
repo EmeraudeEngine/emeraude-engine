@@ -144,6 +144,8 @@ namespace EmEn::Scenes::Component
 			exposure["iso"] = static_cast< double >(camera.sensitivity());
 			exposure["minIso"] = static_cast< double >(camera.minSensitivity());
 			exposure["maxIso"] = static_cast< double >(camera.maxSensitivity());
+			exposure["meteringLowPercentile"] = static_cast< double >(camera.meteringLowPercentile());
+			exposure["meteringHighPercentile"] = static_cast< double >(camera.meteringHighPercentile());
 			exposure["compensationEV"] = static_cast< double >(camera.exposureCompensation());
 			state["exposure"] = std::move(exposure);
 

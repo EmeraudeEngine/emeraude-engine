@@ -156,7 +156,7 @@ namespace EmEn::Graphics
 		float meteredSensitivity{0.0F};
 		/** @brief The shutter speed the aperture-priority auto-exposure landed on, in seconds, 0 until a measurement completed or in manual exposure. */
 		float meteredShutterSpeed{0.0F};
-		/** @brief Measurements the adaptation pass rejected since the tone mapper was created (counted only with a camera). */
+		/** @brief Metered frames where something had to be refused since the tone mapper was created (ToneMapping::meteredRejectedCount(), counted only with a camera). */
 		uint32_t rejectedCount{0};
 		/** @brief Whether the camera tone mapping exists, is enabled and created. */
 		bool toneMapper{false};
@@ -164,7 +164,7 @@ namespace EmEn::Graphics
 		float preExposure{1.0F};
 		/** @brief Whether E_pre is forced (Renderer::setPreExposureOverride()). */
 		bool preExposureOverridden{false};
-		/** @brief Whether the tone mapper meters the frame (auto exposure with its luminance chain). */
+		/** @brief Whether the tone mapper meters the frame (auto exposure with its luminance histogram). */
 		bool autoExposure{false};
 	};
 

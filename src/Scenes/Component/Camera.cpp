@@ -32,7 +32,7 @@
 #include <utility>
 
 /* Local inclusions. */
-#include "Animations/AnimationInterface.hpp"
+#include "Animations/AnimatableInterface.hpp"
 #include "BlobTrait.hpp"
 #include "Tracer.hpp"
 #include "Variant.hpp"
@@ -487,6 +487,8 @@ namespace EmEn::Scenes::Component
 		m_minSensitivity = source.m_minSensitivity;
 		m_maxSensitivity = source.m_maxSensitivity;
 		m_sensitivity = source.m_sensitivity;
+		m_meteringLowPercentile = source.m_meteringLowPercentile;
+		m_meteringHighPercentile = source.m_meteringHighPercentile;
 		m_bloomThreshold = source.m_bloomThreshold;
 		m_bloomIntensity = source.m_bloomIntensity;
 		m_exposureCompensation = source.m_exposureCompensation;

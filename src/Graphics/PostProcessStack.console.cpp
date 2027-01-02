@@ -122,7 +122,7 @@ namespace EmEn::Graphics
 				return;
 			}
 
-			const auto rejected = std::to_string(metering.rejectedCount) + " measurement(s) rejected since the tone mapper was created (counted only with a camera)";
+			const auto rejected = std::to_string(metering.rejectedCount) + " metered frame(s) held data the meter refused since the tone mapper was created (counted only with a camera)";
 
 			if ( !metering.autoExposure )
 			{

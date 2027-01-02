@@ -80,6 +80,11 @@ namespace EmEn::Graphics::Photometry
 	 * relative to the sensor bounds computed with the APEX semantics. */
 	constexpr float MeteredMiddleGrey{ReflectedMeterK / (MeterCalibration * 100.0F)};
 
+	/** @brief The percentiles, by luminance, between which the lit texels of a picture are metered by default: the darkest
+	 * tenth and the brightest tenth do not move the exposure (owner decision, 2027-01-02; the defaults of Unreal Engine 5). */
+	constexpr float MeteringLowPercentile{10.0F};
+	constexpr float MeteringHighPercentile{90.0F};
+
 	/**
  * @brief Converts the luminous power of a POINT light to a luminous intensity.
  * @note A point source radiates into the whole sphere, 4pi steradians: a 800 lm bulb is

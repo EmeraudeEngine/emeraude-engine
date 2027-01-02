@@ -38,6 +38,7 @@
 
 /* Local inclusions. */
 #include "BlobTrait.hpp"
+#include "Graphics/Effects/Camera/LuminanceHistogram.hpp"
 #include "Graphics/Effects/Camera/VeilingGlare.hpp"
 #include "Graphics/Photometry.hpp"
 #include "Graphics/Renderer.hpp"
@@ -48,33 +49,18 @@
 #include "Tracer.hpp"
 #include "Vulkan/CommandBuffer.hpp"
 #include "Vulkan/DescriptorSet.hpp"
+#include "Vulkan/DescriptorSetLayout.hpp"
 #include "Vulkan/Image.hpp"
 #include "Vulkan/LayoutManager.hpp"
 #include "Vulkan/MemoryFamily.hpp"
 #include "Vulkan/Sync/BufferMemoryBarrier.hpp"
 #include "Vulkan/Sync/ImageMemoryBarrier.hpp"
 
-/* Forward declarations. */
-namespace EmEn::Vulkan
-{
-	class DescriptorSetLayout;
-}
-
 namespace
 {
 	using namespace EmEn;
 
 	/* ---- Internal push constant structures ---- */
-
-	struct LuminancePushConstants
-	{
-		float texelSizeX;
-		float texelSizeY;
-		/* 1 / E_pre: the extract meters ABSOLUTE luminance out of the pre-exposed scene colour (D4). The
-		 * downsample passes ignore it. */
-		float inversePreExposure;
-		float padding1;
-	};
 
 	struct AdaptationPushConstants
 	{
@@ -84,7 +70,15 @@ namespace
 		/* 1 on the first execution after (re)creation: the 1x1 history was never written and
 		 * must not leak into the EMA (a recycled NaN would survive it forever). */
 		uint32_t resetHistory;
+		/* The share of the lit texels left out at each end of the histogram: metered between low and high, in [0, 1]. */
+		float lowShare;
+		float highShare;
+		/* What the histogram must add up to (LuminanceHistogram::texelCount()). */
+		uint32_t texelCount;
+		float padding1;
 	};
+
+	static_assert(sizeof(AdaptationPushConstants) == 32, "The push constants of the adaptation must stay 32 bytes (GLSL mirror).");
 
 	struct AutoExposurePushConstants
 	{
@@ -123,103 +117,21 @@ namespace
 
 	/* ---- GLSL Shader Sources ---- */
 
-	/* Extracts log-luminance from HDR input, averaging 4 bilinear taps. */
-	constexpr auto LuminanceExtractFragmentShader = R"GLSL(
-#version 450
-
-layout(location = 0) in vec2 vUV;
-layout(location = 0) out vec4 outColor;
-
-layout(set = 0, binding = 0) uniform sampler2D inputTex;
-
-layout(push_constant) uniform PushConstants
-{
-	float texelSizeX;
-	float texelSizeY;
-	float inversePreExposure;
-	float padding1;
-};
-
-void main()
-{
-	vec2 ts = vec2(texelSizeX, texelSizeY);
-
-	/* Sample 4 texels in a 2x2 pattern; bilinear filtering gives a free 4-tap average.
-	 * EXPLICIT LOD 0, not texture(): this pass MINIFIES (it reads a full-resolution HDR buffer
-	 * to write a half-resolution target), so the implicit derivative-based LOD lands near 1 on
-	 * a single-mip image. A reduction pass wants one specific level by definition, and asking
-	 * for it removes the mip path from the equation entirely. */
-	vec3 s0 = textureLod(inputTex, vUV + ts * vec2(-0.25, -0.25), 0.0).rgb;
-	vec3 s1 = textureLod(inputTex, vUV + ts * vec2( 0.25, -0.25), 0.0).rgb;
-	vec3 s2 = textureLod(inputTex, vUV + ts * vec2(-0.25,  0.25), 0.0).rgb;
-	vec3 s3 = textureLod(inputTex, vUV + ts * vec2( 0.25,  0.25), 0.0).rgb;
-
-	/* Convert to luminance (Rec. 709 coefficients), back in ABSOLUTE nits: the scene colour holds
-	 * nits × E_pre. Dividing here keeps the whole metering chain absolute — the EMA, the
-	 * plausibility window, the floors and the readback — with no feedback through E_pre. */
-	const vec3 w = vec3(0.2126, 0.7152, 0.0722) * inversePreExposure;
-	float l0 = dot(s0, w);
-	float l1 = dot(s1, w);
-	float l2 = dot(s2, w);
-	float l3 = dot(s3, w);
-
-	/* Work in log-space for better HDR averaging. */
-	const float epsilon = 0.0001;
-	float logLum = (log(max(l0, epsilon)) + log(max(l1, epsilon))
-				 +  log(max(l2, epsilon)) + log(max(l3, epsilon))) * 0.25;
-
-	outColor = vec4(logLum, 0.0, 0.0, 1.0);
-}
-)GLSL";
-
-	/* Progressive 4x4 bilinear downsample of log-luminance.
-	 * Uses 4 bilinear taps placed at the centers of 4 quadrants within a 4x4 texel area.
-	 * Each bilinear tap averages a 2x2 region, giving 16 texels total per output pixel.
-	 * This achieves a 4x reduction per pass instead of 2x, halving the number of passes. */
-	constexpr auto LuminanceDownsampleFragmentShader = R"GLSL(
-#version 450
-
-layout(location = 0) in vec2 vUV;
-layout(location = 0) out vec4 outColor;
-
-layout(set = 0, binding = 0) uniform sampler2D inputTex;
-
-layout(push_constant) uniform PushConstants
-{
-	float texelSizeX;
-	float texelSizeY;
-	float padding0;
-	float padding1;
-};
-
-void main()
-{
-	vec2 ts = vec2(texelSizeX, texelSizeY);
-
-	/* 4 bilinear taps at the centers of each 2x2 quadrant within a 4x4 texel area.
-	 * Offsets are ±0.75 texels from center, landing on the boundary between texels
-	 * in each 2x2 block so bilinear filtering averages 4 texels per tap. */
-	/* Explicit LOD 0, for the same reason as the extract pass: this is a reduction. */
-	float s0 = textureLod(inputTex, vUV + ts * vec2(-0.75, -0.75), 0.0).r;
-	float s1 = textureLod(inputTex, vUV + ts * vec2( 0.75, -0.75), 0.0).r;
-	float s2 = textureLod(inputTex, vUV + ts * vec2(-0.75,  0.75), 0.0).r;
-	float s3 = textureLod(inputTex, vUV + ts * vec2( 0.75,  0.75), 0.0).r;
-
-	outColor = vec4((s0 + s1 + s2 + s3) * 0.25, 0.0, 0.0, 1.0);
-}
-)GLSL";
-
-	/* Temporal adaptation via asymmetric EMA.
-	 * Algorithm: standard eye-adaptation used in Frostbite, UE4, CryEngine.
+	/* The metering: the average of the logarithm of the luminance between two shares of the lit texels, then its temporal
+	 * adaptation. After the #version line and the storage block of the histogram (LuminanceHistogram::blockGLSL()).
+	 *
+	 * The darkest and the brightest texels are left out because the exposure is set for the picture, not for its extremes: a
+	 * small sun or a black corner moves an average of the whole frame, never this one. Same principle as the default metering
+	 * of Unreal Engine 5 (histogram, Low / High Percent) and the Automatic Histogram of Unity HDRP.
+	 * ⚠️ The shares are those of the LIT texels: the black ones, often half of a picture without a sky, are in no bin.
+	 *
+	 * The adaptation is an asymmetric exponential moving average of the logarithm.
 	 * Reference: Lagarde & de Rousiers, "Moving Frostbite to PBR", SIGGRAPH 2014. */
 	constexpr auto AdaptationFragmentShader = R"GLSL(
-#version 450
-
 layout(location = 0) in vec2 vUV;
 layout(location = 0) out vec4 outColor;
 
-layout(set = 0, binding = 0) uniform sampler2D currentLumTex;
-layout(set = 0, binding = 1) uniform sampler2D prevAdaptedTex;
+layout(set = 0, binding = 0) uniform sampler2D prevAdaptedTex;
 
 layout(push_constant) uniform PushConstants
 {
@@ -227,58 +139,86 @@ layout(push_constant) uniform PushConstants
 	float adaptSpeedUp;
 	float adaptSpeedDown;
 	uint resetHistory;
+	float lowShare;
+	float highShare;
+	uint texelCount;
+	float padding1;
 };
 
-/* PLAUSIBILITY WINDOW for a log-luminance, and the ONLY validity predicate used here.
- * Lower bound: the extract pass floors every tap at 1e-4 nits (log = -9.21), so nothing
- * legitimate can sit below it — the margin absorbs the RGBA16F rounding of that floor.
- * Upper bound: e^16 ~ 8.9e6 nits, comfortably above the brightest thing this engine's
- * photometry authors (a sun disc), so a real measurement never trips it.
- *
- * ⚠️ Deliberately a RANGE TEST and not isnan()/isinf(). Metal is compiled with fast math,
- * under which those intrinsics may be folded away — that is exactly how a NaN used to
- * survive every guard on macOS. Every comparison against NaN is false, so a bounds test
- * rejects NaN and Inf *without* relying on finite-math intrinsics, and it additionally
- * rejects finite-but-absurd values, which is what sampled corrupt memory actually looks
- * like (a provably uniform constant came back off by 10% through this very chain). */
-const float MinLogLuminance = -9.3;
-const float MaxLogLuminance = 16.0;
+/* What the history holds until a first texel is lit: outside the window below, so the first measurement replaces it at once
+ * instead of being approached, and the CPU reads "no measurement yet". */
+const float Unmeasured = -100.0;
 
+/* ⚠️ The validity of the history is a RANGE TEST, never isnan() / isinf(): Metal is compiled with fast math, under which
+ * those may be folded away. Every comparison against a NaN is false, so a range rejects it, with the finite but absurd
+ * values a corrupt memory gives. The margin absorbs the rounding of the two edges. */
 bool
 isPlausible (float logLuminance)
 {
-	return logLuminance >= MinLogLuminance && logLuminance <= MaxLogLuminance;
+	return logLuminance >= MinLogLuminance - 0.1 && logLuminance <= MaxLogLuminance + 0.1;
 }
 
 void main()
 {
-	float currentLogLum = texture(currentLumTex, vec2(0.5)).r;
 	float prevAdapted = texture(prevAdaptedTex, vec2(0.5)).r;
 
-	bool currentOk = isPlausible(currentLogLum);
-	bool historyOk = isPlausible(prevAdapted);
+	/* 1. The texels filed. */
+	uint lit = 0u;
 
-	/* Reset frame, or a history that is not usable: the ping-pong was never written (its
-	 * content is undefined), or it still carries a value from before this guard existed.
-	 * There is nothing to preserve, so snap to the measurement — and if the measurement is
-	 * itself unusable, fall back to the epsilon floor rather than propagate garbage. */
-	if (resetHistory != 0u || !historyOk)
+	for ( uint bin = 0u; bin < BinCount; ++bin )
 	{
-		outColor = vec4(currentOk ? currentLogLum : MinLogLuminance, currentOk ? 0.0 : 1.0, 0.0, 1.0);
+		lit += histogram.texels[bin];
+	}
+
+	/* Every texel read is in one place and one only. A histogram that does not add up was read from a corrupt memory. */
+	bool sound = lit + histogram.blackTexels + histogram.invalidTexels == texelCount;
+
+	/* 2. The average between the two shares. A bin across one of them counts for the part inside. */
+	float skip = float(lit) * lowShare;
+	float wanted = float(lit) * (highShare - lowShare);
+	float weight = 0.0;
+	float sum = 0.0;
+
+	for ( uint bin = 0u; bin < BinCount; ++bin )
+	{
+		float texels = float(histogram.texels[bin]);
+		float skipped = min(texels, skip);
+		float taken = clamp(wanted - weight, 0.0, texels - skipped);
+
+		skip -= skipped;
+
+		if ( taken > 0.0 )
+		{
+			/* Where the texels of this bin stand on average, each in the middle of its step. */
+			float position = float(bin) + ((float(histogram.steps[bin]) / texels) + 0.5) / float(StepsPerBin);
+
+			sum += position * taken;
+			weight += taken;
+		}
+	}
+
+	/* Nothing to meter: an unsound histogram, or a picture wholly black, which no exposure would light. */
+	bool measured = sound && weight > 0.0;
+	float currentLogLum = measured ? MinLogLuminance + (sum / weight) / BinsPerUnit : Unmeasured;
+
+	/* REPORTED, never silent: the CPU counts the frames where something had to be refused, a texel that is not a number or the
+	 * whole histogram (ToneMapping::meteredRejectedCount()). A black picture is not one of them. */
+	float refused = ( !sound || histogram.invalidTexels != 0u ) ? 1.0 : 0.0;
+
+	/* 3. No usable history: just created (its content is undefined), or nothing was lit yet. The measurement as it is. */
+	if ( resetHistory != 0u || !isPlausible(prevAdapted) )
+	{
+		outColor = vec4(currentLogLum, refused, 0.0, 1.0);
+
 		return;
 	}
 
-	/* IMPLAUSIBLE MEASUREMENT -> HOLD THE HISTORY. The EMA is an infinite-impulse filter:
-	 * mixing in a single non-finite sample poisons it permanently (Inf - Inf = NaN, and no
-	 * weight ever removes a NaN), which is what pinned the auto-exposure against its ISO
-	 * ceiling and left the frame blown white until the effect was recreated. Holding the
-	 * last adapted value keeps the exposure stable across a transient glitch instead of
-	 * jumping — the behaviour of a real light meter — and self-heals on the next good frame.
-	 * The rejection is REPORTED (green channel) rather than silently swallowed: the CPU
-	 * counts it, so this guard doubles as a corruption detector instead of a mask. */
-	if (!currentOk)
+	/* No measurement: HOLD the history, like a light meter. The average is an infinite-impulse filter: one absurd value fed to
+	 * it would move the exposure for seconds, a NaN for ever. */
+	if ( !measured )
 	{
-		outColor = vec4(prevAdapted, 1.0, 0.0, 1.0);
+		outColor = vec4(prevAdapted, refused, 0.0, 1.0);
+
 		return;
 	}
 
@@ -287,7 +227,7 @@ void main()
 	float speed = (currentLogLum > prevAdapted) ? adaptSpeedDown : adaptSpeedUp;
 	float adapted = prevAdapted + (currentLogLum - prevAdapted) * (1.0 - exp(-deltaTime * speed));
 
-	outColor = vec4(adapted, 0.0, 0.0, 1.0);
+	outColor = vec4(adapted, refused, 0.0, 1.0);
 }
 )GLSL";
 
@@ -535,16 +475,12 @@ namespace EmEn::Graphics::Effects::Camera
 		auto tmFragment = withGlare
 			? shaderManager.getShaderModuleFromSourceCode(device, "ToneMappingGlareFS", ShaderType::FragmentShader, withGlareDefine(ToneMappingFragmentShader))
 			: shaderManager.getShaderModuleFromSourceCode(device, "ToneMappingFS", ShaderType::FragmentShader, ToneMappingFragmentShader);
-		auto lumExtractFragment = shaderManager.getShaderModuleFromSourceCode(device, "LumExtractFS", ShaderType::FragmentShader, LuminanceExtractFragmentShader);
-		auto lumDownsampleFragment = shaderManager.getShaderModuleFromSourceCode(device, "LumDownsampleFS", ShaderType::FragmentShader, LuminanceDownsampleFragmentShader);
-		auto adaptFragment = shaderManager.getShaderModuleFromSourceCode(device, "AdaptationFS", ShaderType::FragmentShader, AdaptationFragmentShader);
+		auto adaptFragment = shaderManager.getShaderModuleFromSourceCode(device, "AdaptationFS", ShaderType::FragmentShader, "#version 450\n" + LuminanceHistogram::blockGLSL(0, 1, true) + AdaptationFragmentShader);
 		auto autoExpFragment = withGlare
 			? shaderManager.getShaderModuleFromSourceCode(device, "AutoExpToneMappingGlareFS", ShaderType::FragmentShader, withGlareDefine(AutoExposureToneMappingFragmentShader))
 			: shaderManager.getShaderModuleFromSourceCode(device, "AutoExpToneMappingFS", ShaderType::FragmentShader, AutoExposureToneMappingFragmentShader);
 
-		if ( tmFragment == nullptr || lumExtractFragment == nullptr ||
-			 lumDownsampleFragment == nullptr || adaptFragment == nullptr ||
-			 autoExpFragment == nullptr )
+		if ( tmFragment == nullptr || adaptFragment == nullptr || autoExpFragment == nullptr )
 		{
 			TraceError{ClassId} << "Failed to compile tone mapping shaders !";
 
@@ -558,7 +494,9 @@ namespace EmEn::Graphics::Effects::Camera
 		auto tonemapInputLayout = withGlare ? dualInputLayout : singleInputLayout;
 		auto autoExpInputLayout = withGlare ? this->getInputLayout(3) : dualInputLayout;
 
-		if ( singleInputLayout == nullptr || dualInputLayout == nullptr || autoExpInputLayout == nullptr )
+		const auto adaptInputLayout = this->adaptationInputLayout();
+
+		if ( singleInputLayout == nullptr || dualInputLayout == nullptr || autoExpInputLayout == nullptr || adaptInputLayout == nullptr )
 		{
 			return false;
 		}
@@ -568,7 +506,7 @@ namespace EmEn::Graphics::Effects::Camera
 			VkPushConstantRange{
 				.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
 				.offset = 0,
-				.size = 16  /* sizeof(ToneMappingPushConstants) / LuminancePushConstants / AdaptationPushConstants */
+				.size = 16  /* sizeof(ToneMappingPushConstants) */
 			}
 		};
 
@@ -576,19 +514,12 @@ namespace EmEn::Graphics::Effects::Camera
 			VkPushConstantRange{
 				.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
 				.offset = 0,
-				.size = 32  /* sizeof(AutoExposurePushConstants) */
+				.size = 32  /* sizeof(AutoExposurePushConstants) / AdaptationPushConstants */
 			}
 		};
 
 		/* Pipeline layouts. */
 		auto & layoutManager = renderer.layoutManager();
-
-		{
-			StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
-			sets.emplace_back(singleInputLayout);
-
-			m_pipelineLayout = layoutManager.getPipelineLayout(sets, pcRange16);
-		}
 
 		{
 			StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
@@ -599,9 +530,9 @@ namespace EmEn::Graphics::Effects::Camera
 
 		{
 			StaticVector< std::shared_ptr< DescriptorSetLayout >, 6 > sets;
-			sets.emplace_back(dualInputLayout);
+			sets.emplace_back(adaptInputLayout);
 
-			m_adaptPipelineLayout = layoutManager.getPipelineLayout(sets, pcRange16);
+			m_adaptPipelineLayout = layoutManager.getPipelineLayout(sets, pcRange32);
 		}
 
 		{
@@ -611,22 +542,46 @@ namespace EmEn::Graphics::Effects::Camera
 			m_autoExpPipelineLayout = layoutManager.getPipelineLayout(sets, pcRange32);
 		}
 
-		if ( m_pipelineLayout == nullptr || m_tonemapPipelineLayout == nullptr || m_adaptPipelineLayout == nullptr || m_autoExpPipelineLayout == nullptr )
+		if ( m_tonemapPipelineLayout == nullptr || m_adaptPipelineLayout == nullptr || m_autoExpPipelineLayout == nullptr )
 		{
 			return false;
 		}
 
 		/* Create pipelines. */
 		m_pipeline = this->createFullscreenPipeline(ClassId, "ToneMapping", vertexModule, tmFragment, m_tonemapPipelineLayout, m_outputTarget);
-		m_lumExtractPipeline = this->createFullscreenPipeline(ClassId, "LumExtract", vertexModule, lumExtractFragment, m_pipelineLayout, *m_lumTargets[0]);
-		m_lumDownsamplePipeline = this->createFullscreenPipeline(ClassId, "LumDownsample", vertexModule, lumDownsampleFragment, m_pipelineLayout, *m_lumTargets[0]);
 		m_adaptPipeline = this->createFullscreenPipeline(ClassId, "Adaptation", vertexModule, adaptFragment, m_adaptPipelineLayout, m_adaptTargets[0]);
 		m_autoExposurePipeline = this->createFullscreenPipeline(ClassId, "AutoExpToneMapping", vertexModule, autoExpFragment, m_autoExpPipelineLayout, m_outputTarget);
 
-		return m_pipeline != nullptr && m_lumExtractPipeline != nullptr && m_lumDownsamplePipeline != nullptr && m_adaptPipeline != nullptr && m_autoExposurePipeline != nullptr;
+		return m_pipeline != nullptr && m_adaptPipeline != nullptr && m_autoExposurePipeline != nullptr;
 	}
 
 	/* ---- Descriptor Set Creation ---- */
+
+	std::shared_ptr< DescriptorSetLayout >
+	ToneMapping::adaptationInputLayout () noexcept
+	{
+		constexpr auto LayoutId{"ToneMappingAdaptation"};
+
+		auto & layoutManager = this->renderer().layoutManager();
+		auto layout = layoutManager.getDescriptorSetLayout(LayoutId);
+
+		if ( layout == nullptr )
+		{
+			layout = layoutManager.prepareNewDescriptorSetLayout(LayoutId);
+			layout->setIdentifier(ClassId, "Adaptation", "DescriptorSetLayout");
+
+			if ( !layout->declareCombinedImageSampler(0, VK_SHADER_STAGE_FRAGMENT_BIT) ||
+				 !layout->declareStorageBuffer(1, VK_SHADER_STAGE_FRAGMENT_BIT) ||
+				 !layoutManager.createDescriptorSetLayout(layout) )
+			{
+				TraceError{ClassId} << "Unable to create the input layout of the adaptation !";
+
+				return nullptr;
+			}
+		}
+
+		return layout;
+	}
 
 	bool
 	ToneMapping::createDescriptorSets () noexcept
@@ -635,15 +590,6 @@ namespace EmEn::Graphics::Effects::Camera
 		const auto dualInputLayout = this->getInputLayout(2);
 
 		if ( singleInputLayout == nullptr || dualInputLayout == nullptr )
-		{
-			return false;
-		}
-
-		/* Per-frame single-input descriptor sets for the LUMINANCE EXTRACTION pass.
-		 * Updated each frame to point to the HDR input. */
-		m_descriptorSets = this->createPerFrameDescriptorSets(singleInputLayout, ClassId, "ToneMappingDescSet");
-
-		if ( m_descriptorSets.empty() )
 		{
 			return false;
 		}
@@ -661,45 +607,21 @@ namespace EmEn::Graphics::Effects::Camera
 			}
 		}
 
-		/* Luminance downsample chain descriptor sets (fixed, single input).
-		 * m_lumDownDescSets[i] reads from m_lumTargets[i] (input for the pass
-		 * writing to m_lumTargets[i+1]).
-		 * NOTE: These are fixed (not per-frame) because they bind internal chain
-		 * targets that do not change between frames. */
-		m_lumDownDescSets.clear();
-
-		if ( m_lumTargets.size() > 1 )
-		{
-			const auto & pool = this->renderer().descriptorPool();
-
-			m_lumDownDescSets.reserve(m_lumTargets.size() - 1);
-
-			for ( size_t index = 0; index < m_lumTargets.size() - 1; ++index )
-			{
-				auto ds = std::make_unique< DescriptorSet >(pool, singleInputLayout);
-				ds->setIdentifier(ClassId, "LumDownDescSet" + std::to_string(index), "DescriptorSet");
-
-				if ( !ds->create() )
-				{
-					return false;
-				}
-
-				if ( !ds->writeCombinedImageSampler(0, *m_lumTargets[index]) )
-				{
-					return false;
-				}
-
-				m_lumDownDescSets.emplace_back(std::move(ds));
-			}
-		}
-
-		/* Per-frame adaptation descriptor sets (dual input, updated each frame for ping-pong).
-		 * Binding 0 = current 1x1 luminance, binding 1 = previous adapted luminance. */
-		m_adaptPerFrame = this->createPerFrameDescriptorSets(dualInputLayout, ClassId, "AdaptDescSet");
+		/* Per-frame adaptation descriptor sets.
+		 * Binding 0 = previous adapted luminance (updated each frame for the ping-pong), binding 1 = the histogram. */
+		m_adaptPerFrame = this->createPerFrameDescriptorSets(this->adaptationInputLayout(), ClassId, "AdaptDescSet");
 
 		if ( m_adaptPerFrame.empty() )
 		{
 			return false;
+		}
+
+		for ( const auto & descriptorSet : m_adaptPerFrame )
+		{
+			if ( !descriptorSet->writeStorageBuffer(1, m_histogram.descriptorInfo()) )
+			{
+				return false;
+			}
 		}
 
 		/* Per-frame auto-exposure tone mapping descriptor sets.
@@ -730,8 +652,6 @@ namespace EmEn::Graphics::Effects::Camera
 	{
 		auto & renderer = this->renderer();
 
-		constexpr auto lumFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-
 		/* Output is LDR (8-bit per channel). */
 		if ( !m_outputTarget.create(renderer, width, height, VK_FORMAT_R8G8B8A8_UNORM, "ToneMappingOutput") )
 		{
@@ -740,39 +660,11 @@ namespace EmEn::Graphics::Effects::Camera
 			return false;
 		}
 
-		/* Create luminance downsample chain (quarter-res steps -> 1x1).
-		 * First level is half-res (from the extract pass which does 2x downsample).
-		 * Subsequent levels use 4x downsample (shader samples 4x4 texel area),
-		 * halving the number of downsample passes compared to 2x per step. */
+		if ( !m_histogram.create(renderer) )
 		{
-			auto lumW = width / 2;
-			auto lumH = height / 2;
+			TraceError{ClassId} << "Failed to create the luminance histogram !";
 
-			if ( lumW == 0 ) { lumW = 1; }
-			if ( lumH == 0 ) { lumH = 1; }
-
-			while ( true )
-			{
-				auto target = std::make_unique< IntermediateRenderTarget >();
-
-				if ( !target->create(renderer, lumW, lumH, lumFormat,
-					"LumTarget" + std::to_string(m_lumTargets.size())) )
-				{
-					TraceError{ClassId} << "Failed to create luminance target (" << lumW << "x" << lumH << ") !";
-
-					return false;
-				}
-
-				m_lumTargets.emplace_back(std::move(target));
-
-				if ( lumW == 1 && lumH == 1 )
-				{
-					break;
-				}
-
-				lumW = std::max(lumW / 4, 1U);
-				lumH = std::max(lumH / 4, 1U);
-			}
+			return false;
 		}
 
 		/* Create adaptation ping-pong targets (2x 1x1). TRANSFER_SRC because the metered
@@ -784,7 +676,6 @@ namespace EmEn::Graphics::Effects::Camera
 		 * 2^-8 rounded to nothing and the meter froze inside a dead band that widened with the
 		 * frame rate (about ±1.8 in ln at 900 FPS): the same scene exposed 0.46 EV apart between
 		 * 650 and 390 FPS (docs/caution-points.md, fixed 2026-12-06). A float32 step there is 2^-20.
-		 * The measurement chain above stays RGBA16F: its rounding is per frame, never summed.
 		 * Red = the adapted ln-luminance, green = the rejection flag; the depth of field's focus history
 		 * uses the same 1x1 RG32F ping-pong. An RG32F texel is 8 B, like the RGBA16F one it replaces. */
 		constexpr auto adaptFormat = VK_FORMAT_R32G32_SFLOAT;
@@ -872,17 +763,13 @@ namespace EmEn::Graphics::Effects::Camera
 		/* Auto-exposure descriptor sets. */
 		m_autoExpDescPerFrame.clear();
 		m_adaptPerFrame.clear();
-		m_lumDownDescSets.clear();
 
 		/* Standard descriptor sets. */
-		m_descriptorSets.clear();
 		m_tonemapDescPerFrame.clear();
 
 		/* Auto-exposure pipelines. */
 		m_autoExposurePipeline.reset();
 		m_adaptPipeline.reset();
-		m_lumDownsamplePipeline.reset();
-		m_lumExtractPipeline.reset();
 
 		/* Standard pipeline. */
 		m_pipeline.reset();
@@ -892,7 +779,6 @@ namespace EmEn::Graphics::Effects::Camera
 		m_adaptPipelineLayout.reset();
 
 		/* Standard pipeline layouts. */
-		m_pipelineLayout.reset();
 		m_tonemapPipelineLayout.reset();
 
 		/* Adaptation targets. */
@@ -901,13 +787,8 @@ namespace EmEn::Graphics::Effects::Camera
 			target.destroy();
 		}
 
-		/* Luminance chain targets. */
-		for ( auto & target : m_lumTargets )
-		{
-			target->destroy();
-		}
-
-		m_lumTargets.clear();
+		/* Luminance histogram: after the descriptor sets that read it. */
+		m_histogram.destroy();
 
 		/* Output target. */
 		m_outputTarget.destroy();
@@ -940,10 +821,14 @@ namespace EmEn::Graphics::Effects::Camera
 		bool autoExposureEnabled = m_parameters.autoExposureEnabled;
 		auto minExposure = m_parameters.minExposure;
 		auto maxExposure = m_parameters.maxExposure;
+		auto lowPercentile = m_parameters.meteringLowPercentile;
+		auto highPercentile = m_parameters.meteringHighPercentile;
 
 		if ( camera != nullptr )
 		{
 			autoExposureEnabled = camera->isAutoExposureEnabled();
+			lowPercentile = camera->meteringLowPercentile();
+			highPercentile = camera->meteringHighPercentile();
 
 			/* ⚠️ The shader multiplies the two terms (`hdrColor *= exposure * autoExposure`), so
 			 * they must never both carry the physical exposure — applying both compounded them
@@ -986,7 +871,15 @@ namespace EmEn::Graphics::Effects::Camera
 			maxExposure = Photometry::exposureFromValue100(Photometry::exposureValue100(camera->aperture(), camera->shutterSpeed(), camera->maxSensitivity()));
 		}
 
-		return {.exposure = exposure, .keyValue = keyValue, .minExposure = minExposure, .maxExposure = maxExposure, .autoExposureEnabled = autoExposureEnabled};
+		return {
+			.exposure = exposure,
+			.keyValue = keyValue,
+			.minExposure = minExposure,
+			.maxExposure = maxExposure,
+			.meteringLowShare = lowPercentile / 100.0F,
+			.meteringHighShare = highPercentile / 100.0F,
+			.autoExposureEnabled = autoExposureEnabled
+		};
 	}
 
 	float
@@ -1055,10 +948,7 @@ namespace EmEn::Graphics::Effects::Camera
 			bloomIntensity = context.camera != nullptr ? context.camera->bloomIntensity() : m_glareSource->parameters().intensity;
 		}
 
-		/* Update the per-frame descriptor set for the HDR input. */
-		static_cast< void >(m_descriptorSets[frameIndex]->writeCombinedImageSampler(0, inputColor));
-
-		if ( autoExposureEnabled && !m_lumTargets.empty() )
+		if ( autoExposureEnabled && m_histogram.record(commandBuffer, frameIndex, inputColor, 1.0F / preExposure, this->renderer().gpuProfiler()) )
 		{
 			/* Frame delta from the chain's single source of truth (PushConstants::deltaTime —
 			 * effects must NOT measure time themselves; subtracting float seconds-since-start
@@ -1071,66 +961,22 @@ namespace EmEn::Graphics::Effects::Camera
 
 			const float deltaTime = constants.deltaTime;
 
-			/* ---- Pass 1: Luminance Extraction (HDR -> half-res log-luminance) ---- */
+			/* ---- Adaptation Pass (the histogram + 1x1 previous -> 1x1 adapted) ---- */
 			{
-				const auto inputW = static_cast< float >(m_lumTargets[0]->width() * 2);
-				const auto inputH = static_cast< float >(m_lumTargets[0]->height() * 2);
+				const auto & previousTarget = m_currentAdaptIndex == 0 ? m_adaptTargets[1] : m_adaptTargets[0];
 
-				const LuminancePushConstants pc{
-					.texelSizeX = 1.0F / inputW,
-					.texelSizeY = 1.0F / inputH,
-					.inversePreExposure = 1.0F / preExposure,
-					.padding1 = 0.0F
-				};
-
-				IndirectPostProcessEffect::recordFullscreenPass(
-					commandBuffer,
-					*m_lumTargets[0],
-					*m_lumExtractPipeline,
-					*m_pipelineLayout,
-					*m_descriptorSets[frameIndex],
-					&pc,
-					sizeof(pc)
-				);
-			}
-
-			/* ---- Passes 2..N: Progressive 4x Downsample (quarter-res steps -> 1x1) ---- */
-			for ( size_t i = 1; i < m_lumTargets.size(); ++i )
-			{
-				const auto inputW = static_cast< float >(m_lumTargets[i - 1]->width());
-				const auto inputH = static_cast< float >(m_lumTargets[i - 1]->height());
-
-				const LuminancePushConstants pc{
-					.texelSizeX = 1.0F / inputW,
-					.texelSizeY = 1.0F / inputH,
-					.inversePreExposure = 1.0F,
-					.padding1 = 0.0F
-				};
-
-				IndirectPostProcessEffect::recordFullscreenPass(
-					commandBuffer,
-					*m_lumTargets[i],
-					*m_lumDownsamplePipeline,
-					*m_pipelineLayout,
-					*m_lumDownDescSets[i - 1],
-					&pc,
-					sizeof(pc)
-				);
-			}
-
-			/* ---- Adaptation Pass (1x1 current + 1x1 previous -> 1x1 adapted) ---- */
-			{
-				const auto prevAdaptIdx = 1 - m_currentAdaptIndex;
-
-				/* Update the adaptation descriptor set with current ping-pong targets. */
-				static_cast< void >(m_adaptPerFrame[frameIndex]->writeCombinedImageSampler(0, *m_lumTargets.back()));
-				static_cast< void >(m_adaptPerFrame[frameIndex]->writeCombinedImageSampler(1, m_adaptTargets[prevAdaptIdx]));
+				/* Update the adaptation descriptor set with the current ping-pong target. */
+				static_cast< void >(m_adaptPerFrame[frameIndex]->writeCombinedImageSampler(0, previousTarget));
 
 				const AdaptationPushConstants pc{
 					.deltaTime = deltaTime,
 					.adaptSpeedUp = m_parameters.adaptSpeedUp,
 					.adaptSpeedDown = m_parameters.adaptSpeedDown,
-					.resetHistory = resetHistory ? 1U : 0U
+					.resetHistory = resetHistory ? 1U : 0U,
+					.lowShare = terms.meteringLowShare,
+					.highShare = terms.meteringHighShare,
+					.texelCount = m_histogram.texelCount(),
+					.padding1 = 0.0F
 				};
 
 				IndirectPostProcessEffect::recordFullscreenPass(
@@ -1158,13 +1004,11 @@ namespace EmEn::Graphics::Effects::Camera
 					std::array< float, 2 > texel{};
 					std::memcpy(texel.data(), slot.mappedPtr, sizeof(texel));
 
-					/* The adaptation pass reports a REJECTED measurement in the green channel
-					 * (it held the previous adapted value rather than poison the EMA). Counting
-					 * it here is what keeps that guard from being a silent mask: a non-zero,
-					 * GROWING count means the luminance chain is sampling implausible data —
-					 * on macOS this is the fingerprint of the video-memory corruption that also
-					 * shows as green blocks, and the counter is currently the cheapest detector
-					 * of it available without a GPU capture. */
+					/* The adaptation pass reports in the green channel a frame where it had to refuse something: a texel
+					 * that is not a number, or a histogram that does not add up (it held the previous value then).
+					 * Counting it here is what keeps that guard from being a silent mask: a non-zero, GROWING count
+					 * means the scene colour holds unusable data — on macOS this was the fingerprint of the
+					 * video-memory corruption that also showed as green blocks. */
 					if ( texel[1] > 0.5F )
 					{
 						++m_meteredRejectedCount;
@@ -1172,10 +1016,10 @@ namespace EmEn::Graphics::Effects::Camera
 
 					const auto adaptedLogLum = texel[0];
 
-					/* The shader now guarantees a plausible value, so a non-finite reading here
-					 * means the READBACK itself was corrupted: keep the last good measurement
-					 * (the panel keeps showing a usable ISO) instead of reverting to "no data". */
-					if ( std::isfinite(adaptedLogLum) )
+					/* Two readings are no measurement, and change nothing: the value the shader holds until a first
+					 * texel is lit, far under the floor, and a non-finite one, which means the READBACK itself was
+					 * corrupted (the panel keeps showing the last ISO instead of reverting to "no data"). */
+					if ( std::isfinite(adaptedLogLum) && adaptedLogLum >= LuminanceHistogram::MinLogLuminance - 0.1F )
 					{
 						m_meteredLuminance = std::exp(adaptedLogLum);
 

@@ -1662,12 +1662,12 @@ namespace EmEn
 								ImGui::TextDisabled("(saturated at the sensor bound — ISO %.0f-%.0f, fastest shutter 1/%.0f s)", static_cast< double >(camera->minSensitivity()), static_cast< double >(camera->maxSensitivity()), static_cast< double >(1.0F / Scenes::Component::Camera::FastestShutterSpeed));
 							}
 
-							/* A GROWING count means the luminance chain is sampling implausible
-							 * data every frame — the metering is being held, not measured. This is
-							 * a corruption indicator, which is why it is surfaced and not hidden. */
+							/* A GROWING count means the scene colour holds unusable data every frame
+							 * (ToneMapping::meteredRejectedCount()). This is a corruption indicator,
+							 * which is why it is surfaced and not hidden. */
 							if ( const auto rejected = toneMapping->meteredRejectedCount(); rejected > 0 )
 							{
-								ImGui::TextDisabled("(%u metered frame(s) rejected as implausible - held)", rejected);
+								ImGui::TextDisabled("(%u metered frame(s) held data the meter refused)", rejected);
 							}
 						}
 						else

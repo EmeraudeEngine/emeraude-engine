@@ -461,9 +461,8 @@ namespace EmEn::Scenes::Viewers
 
 		/* NOTE: The neutral lighting uses photometric intensities, the HDR camera brings
 		 * the frame back to a readable range. The exposure is MANUAL and paired with the
-		 * key light (sunny sixteen : 100 000 lux, f/16, 1/100 s, ISO 100) : the automatic
-		 * metering averages the whole frame, and a small lit model over the black void
-		 * would be crushed to white. */
+		 * key light (sunny sixteen : 100 000 lux, f/16, 1/100 s, ISO 100) : two models are
+		 * shown with the same one, and a white model stays white. */
 		camera->setFocalLength(ViewerFocalLength);
 		camera->enableHDR(true);
 		camera->setAutoExposure(false);

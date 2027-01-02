@@ -279,9 +279,10 @@ loaded over it, `The transient scene was removed` once, no "is still active", th
 | `Viewers::ModelViewer` | `+ModelViewer` | Composite asset imported via `Manager::createSceneLoader()` + `SceneDataConsumer`, OR raw geometry file (`VertexFactory::FileIO::isReadableExtension()` : OBJ, STL, MDx, ee3d) wearing a neutral clay material (mid-grey, dull, dielectric, EXPLICIT lit path). Neutral lighting (ambient 80.72 lux delivered — `Core/Viewers/AmbientIlluminance` — + key 100 000 lux + cool fill 15 000 lux opposite, so the orbit shadow side stays readable), HDR camera with **MANUAL sunny-16 exposure**, and a **default sky** (`installBackground()`, setting `Core/Viewers/Background`, default `GreenLandscape`) supplying the background AND the IBL. `ModelViewer::handlesFile()` is the single "can I display this?" decision site |
 
 ⚠️ Lessons already paid for:
-- **Never rely on auto-exposure in a viewer**: the metering averages the whole frame, and a small
-  lit model over the black void is crushed to pure white. The lighting is ours, so the exposure is
-  paired manually (100 000 lux ↔ f/16, 1/100 s, ISO 100).
+- **A viewer pins its exposure**: the lighting is ours, so the exposure is paired manually (100 000 lux ↔ f/16,
+  1/100 s, ISO 100) and two models are shown with the same one. The first reason is gone: until 2027-01-02 the black
+  void around a small lit model crushed it to pure white; black pixels weigh nothing in the metering now (graphics doc
+  13-12 § 49).
 - **The lit path must be EXPLICIT on a bare Visual**: `setLightingState(true)` in the component
   setup, exactly like the SceneDataConsumer does per mesh — left on the unlit path, the clay's raw
   [0,1] albedo goes through the photometric exposure and reads black (measured on the Bunny).

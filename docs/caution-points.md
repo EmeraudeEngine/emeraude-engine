@@ -20,6 +20,15 @@ Critical warnings, known pitfalls, and hard-won lessons for Emeraude Engine deve
 
 ## Graphics/Material System
 
+### Fixed: a black background turned what is lit white, and the exposure followed the resolution (2027-01-02)
+
+**Symptom**: a scene without a sky, its ground under 5000 lx drawn at 255, black above; the same atrium 0.53 EV darker on a 1920 × 1080 window than window-less at 1280 × 720. No error, no validation message.
+**Cause.** The auto-exposure averaged the logarithm of the whole picture, black floored at 1e-4 nit, through a chain reduced by 4 per pass. Each black pixel weighed seven orders of magnitude; a level that is not exactly 4 × the next left texels no tap
+read (77 % of the picture at 1280 × 720).
+**Fix.** A histogram of every texel, the black ones left out, averaged between two percentiles (graphics doc 13-12 § 49).
+**The lesson.** A reduction by fixed steps covers the whole picture only when every level divides exactly: count what it reads, or read everything once in a compute pass. And a meter that must be proven takes an input whose answer is known (a white
+ground under a known illuminance), not a scene that looks right.
+
 ### Fixed: the lens styles erased the anti-aliasing — an effect that re-reads the image after others (2026-12-23)
 
 **Symptom**: none reported, no error: 8 of the 13 camera presets had no FXAA nor sharpening. Found by a test that listed
@@ -8807,7 +8816,8 @@ indefinitely. Core validation and **Synchronization Validation are both clean**.
 > **A reduction pass must ask for an explicit LOD.** The luminance extract pass minifies (it
 > reads a full-resolution HDR buffer into a half-resolution target), so `texture()` derives a
 > mip level from derivatives — meaningless for a reduction, and a live hazard on a single-mip
-> image. The whole chain now uses `textureLod(..., 0.0)`.
+> image. The whole chain now uses `textureLod(..., 0.0)`. (That chain is gone since 2027-01-02: the meter is a compute
+> histogram of every texel, graphics doc 13-12 § 49. The rule stays for every other reduction.)
 
 > [!WARNING]
 > **This is a MITIGATION, not the root cause.** The `2320` measurement proves the luminance chain

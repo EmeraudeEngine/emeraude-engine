@@ -235,7 +235,8 @@ only because the scene's green dominance shrinks: judge the hue on a NEUTRAL sur
   on a 24 mm-high sensor is exactly 12 mm, the round trip costing ~1e-5°) and raises
   `TechnicalProjection`, which **locks the sensor format** (`setSensorWidth()` warns and returns),
   since reframing is precisely what would break the constraint. `isTechnicalCamera()` reports it.
-- Exposure: `setExposureCompensation(EV)`, `setAutoExposure(bool)`.
+- Exposure: `setExposureCompensation(EV)`, `setAutoExposure(bool)`, `setMeteringPercentiles(low, high)` (the part of the
+  picture the auto-exposure meters, 10 and 90 by default: [topic 49](49-the-metering-of-the-auto-exposure.md)).
 - ⚠️ **With auto-exposure on (the default), the aperture is not an exposure control.** The
   metering solves directly for the multiplier that puts the scene on middle grey, and the
   aperture only enters through the CLAMPS. So f/11 → f/32 changes the depth of field and nothing
@@ -261,7 +262,7 @@ only because the scene's green dominance shrinks: judge the hue on a NEUTRAL sur
   frame; slot N is read when it comes around again — its fence passed — so the read never
   stalls and costs framesInFlight frames of latency, the standard pattern).
   `ToneMapping::meteredSensitivity()/meteredLuminance()` (ISO + scene average in nits,
-  decoded from the RGBA16F adaptation history) and `DepthOfField::meteredFocusDistance()`
+  decoded from the RG32F adaptation history) and `DepthOfField::meteredFocusDistance()`
   (meters, from the 1x1 RG32F focus history). Access from the panel through
   `PostProcessStack::cameraToneMapping()/cameraDepthOfField()` — RENDER THREAD, inside the
   frame scope, like everything the panel touches.

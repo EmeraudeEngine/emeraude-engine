@@ -46,6 +46,7 @@
 
 /* Local inclusions for usages. */
 #include "Graphics/DirectPostProcessEffect.hpp"
+#include "Graphics/Photometry.hpp"
 #include "Graphics/ViewMatricesInterface.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Math/Base.hpp"
@@ -104,6 +105,9 @@ namespace EmEn::Scenes::Component
 			/** @brief The fastest shutter speed a body offers, in seconds: the clamp of setShutterSpeed() and the floor the
 			 * aperture-priority auto-exposure may reach once the ISO sits at its minimum (ToneMapping::resolveExposure()). */
 			static constexpr auto FastestShutterSpeed{1.0F / 8000.0F};
+
+			/** @brief The narrowest part of the picture the auto-exposure meters, in percentiles: an empty one would measure nothing. */
+			static constexpr auto MinMeteringSpan{1.0F};
 
 			/**
 			 * @brief Constructs a camera.
@@ -736,6 +740,48 @@ namespace EmEn::Scenes::Component
 			}
 
 			/**
+			 * @brief Sets the part of the picture the auto-exposure meters, as two percentiles of the luminance of its lit texels.
+			 * @note 10 and 90 leave out the darkest tenth and the brightest tenth. Raising the low one exposes for the bright
+			 * parts (80 and 98 protect a sky, and darken the rest), lowering the high one for the dark parts. The black texels
+			 * are never counted, whatever the percentiles (Graphics::Effects::Camera::LuminanceHistogram).
+			 * @param low The percentile under which a texel is left out, clamped to [0, 99].
+			 * @param high The percentile above which a texel is left out, clamped to [low + 1, 100].
+			 */
+			void
+			setMeteringPercentiles (float low, float high) noexcept
+			{
+				if ( !this->acceptsFinite("setMeteringPercentiles", low, high) )
+				{
+					return;
+				}
+
+				m_meteringLowPercentile = std::clamp(low, 0.0F, 100.0F - MinMeteringSpan);
+				m_meteringHighPercentile = std::clamp(high, m_meteringLowPercentile + MinMeteringSpan, 100.0F);
+			}
+
+			/**
+			 * @brief Returns the percentile under which a texel is left out of the metering.
+			 * @return float
+			 */
+			[[nodiscard]]
+			float
+			meteringLowPercentile () const noexcept
+			{
+				return m_meteringLowPercentile;
+			}
+
+			/**
+			 * @brief Returns the percentile above which a texel is left out of the metering.
+			 * @return float
+			 */
+			[[nodiscard]]
+			float
+			meteringHighPercentile () const noexcept
+			{
+				return m_meteringHighPercentile;
+			}
+
+			/**
 			 * @brief Sets a manual focus distance in meters.
 			 * @note Like tapping to focus on a real camera: this DISABLES the auto-focus.
 			 * Re-enable it with setAutoFocus(true).
@@ -992,6 +1038,8 @@ namespace EmEn::Scenes::Component
 			float m_sensitivity{100.0F}; /**< Sensor sensitivity in ISO — the third member of the exposure triad. */
 			float m_minSensitivity{100.0F}; /**< Lowest usable sensitivity, the auto-ISO floor. */
 			float m_maxSensitivity{12800.0F}; /**< Highest usable sensitivity, the auto-ISO ceiling. */
+			float m_meteringLowPercentile{Graphics::Photometry::MeteringLowPercentile}; /**< The lit texels darker than this percentile are not metered. */
+			float m_meteringHighPercentile{Graphics::Photometry::MeteringHighPercentile}; /**< The lit texels brighter than this percentile are not metered. */
 			float m_bloomThreshold{1000.0F}; /**< Scene luminance above which the lens glares, in nits. */
 			float m_bloomIntensity{0.03F}; /**< Fraction of the above-threshold energy the lens scatters (a clean lens: 2-5%). */
 			float m_exposureCompensation{0.0F}; /**< Exposure bias, in EV. */
@@ -1023,7 +1071,7 @@ namespace EmEn::Scenes::Component
 			"View distance: " << obj.distance() << (obj.isPerspectiveProjection() ? " (near DERIVED from the field of view, see ViewMatrices2DUBO)" : " (orthographic near " + std::to_string(obj.getNear()) + ", far " + std::to_string(obj.getFar()) + ")") << "\n"
 			"Projection: " << (obj.isPerspectiveProjection() ? "perspective" : "orthographic") << (obj.isTechnicalCamera() ? ", TECHNICAL (field of view set directly)" : "") << "\n"
 			"--- Exposure ---" "\n"
-			"Auto exposure: " << (obj.isAutoExposureEnabled() ? "ON (meters the whole frame)" : "OFF (pinned)") << "\n"
+			"Auto exposure: " << (obj.isAutoExposureEnabled() ? "ON" : "OFF (pinned)") << ", meters the lit texels between the percentiles " << obj.meteringLowPercentile() << " and " << obj.meteringHighPercentile() << "\n"
 			"Triad: f/" << obj.aperture() << "  " << obj.shutterSpeed() << " s  ISO " << obj.sensitivity() << " (range " << obj.minSensitivity() << " - " << obj.maxSensitivity() << ")\n"
 			"Exposure compensation: " << obj.exposureCompensation() << " EV\n"
 			"--- Focus and lens effects ---" "\n"

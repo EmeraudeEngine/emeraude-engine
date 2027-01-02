@@ -41,6 +41,7 @@
 
 /* Local inclusions for usages. */
 #include "Graphics/EffectSlot.hpp"
+#include "Graphics/Effects/Camera/LuminanceHistogram.hpp"
 #include "Graphics/IntermediateRenderTarget.hpp"
 #include "Graphics/Photometry.hpp"
 #include "Vulkan/Buffer.hpp"
@@ -59,6 +60,7 @@ namespace EmEn::Scenes::Component
 
 namespace EmEn::Vulkan
 {
+	class DescriptorSetLayout;
 	class GraphicsPipeline;
 	class PipelineLayout;
 }
@@ -140,6 +142,10 @@ namespace EmEn::Graphics::Effects::Camera
 				 * bright, with 44% of the frame blown to white. */
 				float minExposure{1.0e-5F};
 				float maxExposure{100.0F};
+				/* The metering reads the lit texels between these two percentiles of their luminance, without a camera
+				 * (Scenes::Component::Camera::setMeteringPercentiles() otherwise). */
+				float meteringLowPercentile{Photometry::MeteringLowPercentile};
+				float meteringHighPercentile{Photometry::MeteringHighPercentile};
 				bool autoExposureEnabled{true};
 			};
 
@@ -303,8 +309,8 @@ namespace EmEn::Graphics::Effects::Camera
 			float effectiveShutterSpeed (const Scenes::Component::Camera * camera) const noexcept;
 
 			/**
-			 * @brief Returns whether this tone mapper METERS the frame for @a camera: auto exposure with its luminance chain.
-			 * @note The same condition as the branch of execute() that records the luminance passes, so the console's
+			 * @brief Returns whether this tone mapper METERS the frame for @a camera: auto exposure with its histogram.
+			 * @note The same condition as the branch of execute() that records the histogram, so the console's
 			 * "Metering: auto" can never disagree with what runs. Manual exposure (the APEX triad) meters nothing.
 			 * @warning RENDER THREAD, same contract as meteredSensitivity().
 			 * @param camera The active camera, or null (the effect's own parameters then).
@@ -314,11 +320,14 @@ namespace EmEn::Graphics::Effects::Camera
 			bool
 			meteringActive (const Scenes::Component::Camera * camera) const noexcept
 			{
-				return this->resolveExposure(camera).autoExposureEnabled && !m_lumTargets.empty();
+				return this->resolveExposure(camera).autoExposureEnabled && m_histogram.isCreated();
 			}
 
 			/**
 			 * @brief Returns the metered scene average luminance, in nits (cd/m²).
+			 * @note The average of the logarithm, over the whole picture at its own resolution, of the texels between the two
+			 * metering percentiles of the camera; the black ones are not counted (LuminanceHistogram). A picture wholly black
+			 * keeps the last measurement.
 			 * @note Same readback and thread contract as meteredSensitivity(); 0 until valid.
 			 * @return float
 			 */
@@ -330,17 +339,15 @@ namespace EmEn::Graphics::Effects::Camera
 			}
 
 			/**
-			 * @brief Returns how many metered frames the adaptation pass REJECTED as implausible.
-			 * @note The adaptation pass validates its measurement against a physical
-			 * log-luminance window and holds the previous adapted value instead of feeding an
-			 * out-of-range one into the EMA — the filter is infinite-impulse, so a single
-			 * non-finite sample used to poison it permanently and pin the auto-exposure against
-			 * the ISO ceiling (frame blown white until the effect was recreated).
-			 * @note A count that keeps GROWING is a diagnostic, not a cosmetic detail: it means
-			 * the luminance chain is sampling implausible data every frame. On macOS that is the
-			 * fingerprint of the video-memory corruption that also manifests as green blocks;
-			 * this counter is the cheapest detector for it short of a GPU capture. Same readback
-			 * latency and RENDER THREAD contract as meteredSensitivity(). Reset on (re)creation.
+			 * @brief Returns how many metered frames held something the metering had to refuse.
+			 * @note Either texels whose colour is not a number, left out of the histogram, or a whole histogram that does not
+			 * add up to the texels read: the adaptation pass then holds the previous value instead of feeding it to the moving
+			 * average. That filter is infinite-impulse: a single non-finite sample used to poison it permanently and pin the
+			 * auto-exposure against the ISO ceiling (frame blown white until the effect was recreated).
+			 * @note A count that keeps GROWING is a diagnostic, not a cosmetic detail: the scene colour holds unusable data
+			 * every frame. On macOS that was the fingerprint of the video-memory corruption that also manifested as green
+			 * blocks; this counter is the cheapest detector for it short of a GPU capture. Same readback latency and RENDER
+			 * THREAD contract as meteredSensitivity(). Reset on (re)creation.
 			 * @return uint32_t
 			 */
 			[[nodiscard]]
@@ -361,6 +368,9 @@ namespace EmEn::Graphics::Effects::Camera
 				float keyValue{0.0F};
 				float minExposure{0.0F};
 				float maxExposure{0.0F};
+				/* The lit texels metered, between these two shares in [0, 1]. */
+				float meteringLowShare{0.0F};
+				float meteringHighShare{1.0F};
 				bool autoExposureEnabled{false};
 			};
 
@@ -388,6 +398,13 @@ namespace EmEn::Graphics::Effects::Camera
 			bool createPipelines () noexcept;
 
 			/**
+			 * @brief Returns the input layout of the adaptation pass: the previous adapted value, then the histogram.
+			 * @return std::shared_ptr< Vulkan::DescriptorSetLayout > Null when it cannot be created.
+			 */
+			[[nodiscard]]
+			std::shared_ptr< Vulkan::DescriptorSetLayout > adaptationInputLayout () noexcept;
+
+			/**
 			 * @brief Creates all descriptor sets.
 			 * @return bool
 			 */
@@ -399,25 +416,18 @@ namespace EmEn::Graphics::Effects::Camera
 			IntermediateRenderTarget m_outputTarget;
 			/* Standard tone mapping pipeline (no auto-exposure). */
 			std::shared_ptr< Vulkan::GraphicsPipeline > m_pipeline;
-			std::shared_ptr< Vulkan::PipelineLayout > m_pipelineLayout;
-			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_descriptorSets;
-			/* Auto-exposure: luminance downsample chain (half-res -> 1x1, R16G16B16A16_SFLOAT). */
-			std::vector< std::unique_ptr< IntermediateRenderTarget > > m_lumTargets;
+			/* Auto-exposure: the luminance of the whole picture, filed by a compute pass. */
+			LuminanceHistogram m_histogram;
 			/* Auto-exposure: adaptation ping-pong (two 1x1 R32G32_SFLOAT targets: a half float froze the EMA). */
 			std::array< IntermediateRenderTarget, 2 > m_adaptTargets;
 			uint32_t m_currentAdaptIndex{0};
 			/* Auto-exposure: pipelines. */
-			std::shared_ptr< Vulkan::GraphicsPipeline > m_lumExtractPipeline;
-			std::shared_ptr< Vulkan::GraphicsPipeline > m_lumDownsamplePipeline;
 			std::shared_ptr< Vulkan::GraphicsPipeline > m_adaptPipeline;
 			std::shared_ptr< Vulkan::GraphicsPipeline > m_autoExposurePipeline;
 			/* Auto-exposure: pipeline layouts. */
 			std::shared_ptr< Vulkan::PipelineLayout > m_adaptPipelineLayout;
 			std::shared_ptr< Vulkan::PipelineLayout > m_autoExpPipelineLayout;
-			/* Auto-exposure: descriptor sets.
-			 * m_lumDownDescSets are fixed (internal chain).
-			 * Per-frame sets are updated each frame to handle external input and ping-pong. */
-			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_lumDownDescSets;
+			/* Auto-exposure: per-frame descriptor sets, updated each frame to handle external input and ping-pong. */
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_adaptPerFrame;
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_autoExpDescPerFrame;
 			/* Metered-exposure readback ring (auto-ISO display): slot N is written by the GPU
@@ -428,8 +438,8 @@ namespace EmEn::Graphics::Effects::Camera
 			/* The shutter speed the aperture-priority metering landed on, in seconds; 0 = no measurement. */
 			float m_meteredShutterSpeed{0.0F};
 			float m_meteredLuminance{0.0F};
-			/* Number of metered frames whose measurement was rejected as implausible — a growing
-			 * value means the luminance chain is reading corrupt data (see meteredRejectedCount()). */
+			/* Number of metered frames where something had to be refused — a growing value means the
+			 * scene colour holds unusable data (see meteredRejectedCount()). */
 			uint32_t m_meteredRejectedCount{0};
 			/* Auto-exposure: true until the first adaptation pass ran — drives the shader-side
 			 * history reset (the frame delta itself comes from PushConstants::deltaTime). */
@@ -438,9 +448,7 @@ namespace EmEn::Graphics::Effects::Camera
 			 * sparing the bloom's own full-res composite. Set before create() — the pipeline
 			 * variant is baked at creation (extra sampler binding). */
 			std::shared_ptr< VeilingGlare > m_glareSource;
-			/* Tonemap-pass descriptor sets (single input, or dual with the bloom variant).
-			 * Distinct from m_descriptorSets, which stays single-input for the luminance
-			 * extraction pass. */
+			/* Tonemap-pass descriptor sets (single input, or dual with the bloom variant). */
 			std::vector< std::unique_ptr< Vulkan::DescriptorSet > > m_tonemapDescPerFrame;
 			/* Tonemap-pass pipeline layout (single or dual input, 16-byte push constants). */
 			std::shared_ptr< Vulkan::PipelineLayout > m_tonemapPipelineLayout;

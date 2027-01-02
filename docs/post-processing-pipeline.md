@@ -306,7 +306,7 @@ Measured from the `execute()` implementations (render passes + compute dispatche
 | SSR | ~22 | Hi-Z pyramid (~11 dispatches) + pre-convolved color pyramid (~8) + trace/resolve/blur H/V/composite |
 | VeilingGlare | 10 (fixed) | 5 down + 4 up + composite; `MipLevels = 5` constexpr |
 | RTR | ~10 | trace + compute pyramid (~6 mips) + blur H/V + composite |
-| ToneMapping (auto-exposure) | ~8 + CPU readback | log-luminance chain to 1×1 + adaptation + tonemap; 1 pass in manual mode |
+| ToneMapping (auto-exposure) | 3 + CPU readback | the luminance histogram (1 compute dispatch) + metering and adaptation 1×1 + tonemap; 1 pass in manual mode |
 | DepthOfField | 4–7 + CPU readback | autofocus 1×1 + CoC setup + optional near-field dilate/gather + far gather + composite |
 | RTGI | 4–6 | + temporal resolve + normal-history copy when enabled |
 | RTAO / SSAO / MotionBlur / ContactShadows | 4 each | trace/extract + blur/tile pair + apply. MotionBlur early-outs to 0 without velocity/shutter. |

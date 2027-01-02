@@ -383,13 +383,14 @@ distinct problems you have:
 |---|---|
 | `metered: ISO <n> \| scene avg <x> nits`, `n` inside the sensor range | metering healthy — a blown frame is NOT the exposure, look elsewhere |
 | `(saturated at the sensor bound)` with a **plausible** avg | the triad genuinely cannot expose the scene: stop the aperture down / shorten the shutter (a daylight scene at f/2.8 1/60 s is ~6 stops over; `ReflexionDebug` correctly uses f/11 + 1/250 s) |
-| `(N metered frame(s) rejected as implausible - held)` and **N keeps growing** | the luminance chain is sampling **corrupt video memory** every frame — the metering is being held, not measured |
+| `(N metered frame(s) held data the meter refused)` and **N keeps growing** | the scene colour holds pixels that are not numbers, or the histogram does not add up (**corrupt video memory**): every frame. The metering leaves the former out and holds its last value on the latter |
 | `metering...` forever | no valid measurement ever completed (pre-Aug-2026 behaviour: a latched NaN) |
 
 **What was fixed:** the auto-exposure EMA had no sanitisation, so one corrupt frame poisoned it
 permanently (`Inf - Inf = NaN`, and `clamp()` on a NaN resolved to the ISO **ceiling**). It now
 validates its measurement against a physical range, **holds** the previous value on failure,
-saturates dark rather than bright, and counts rejections. Full write-up and the reproducible probe
+saturates dark rather than bright, and counts rejections (since 2027-01-02 the meter is a histogram that
+checks its own count: graphics doc 13-12 § 49). Full write-up and the reproducible probe
 numbers: [`docs/caution-points.md`](caution-points.md) -> "the auto-exposure EMA had no
 sanitisation".
 

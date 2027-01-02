@@ -19,8 +19,8 @@ scale.
   the metered exposure quantised to a whole stop, moved only after one stop of drift (hysteresis); no tone mapper →
   1. `Core.RendererService.setPreExposureOverride(v)` / `Core/Graphics/PostProcessing/PreExposure/Override`
   forces it (0 = automatic). ⚠️ Never accumulated: recomputed every frame.
-- The tone mapper applies the **residual** `E_display / E_pre`; the luminance extract meters `L / E_pre`, so the
-  whole metering chain (EMA, plausibility window, floors, readback, the ISO shown) stays absolute — no feedback
+- The tone mapper applies the **residual** `E_display / E_pre`; the luminance histogram files `L / E_pre`, so the
+  whole metering (the bins, the black floor, the EMA, the readback, the ISO shown) stays absolute — no feedback
   through E_pre.
 - `FrameContext::preExposure` and `FrameContext::residualExposure` (chain value → display; named
   `displayExposure` before, when it was the absolute one) reach every effect.
