@@ -14,7 +14,7 @@
 
 ### Source Pooling Management
 - OpenAL source pool managed by Manager
-- Automatic request on emitter `play()`
+- Automatic request on emitter `play()`, with the family of the sound (`requestSource(family)`, [`17-the-volumes.md`](17-the-volumes.md))
 - Automatic release at playback end
 - Priorities manageable if pool saturated
 

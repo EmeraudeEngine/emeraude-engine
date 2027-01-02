@@ -221,28 +221,53 @@ namespace EmEn::Audio
 			Base::Math::Vector< 3, float > velocity () const noexcept;
 
 			/**
-			 * @brief Sets the source gain.
-			 * @param gain A float from 0.0 to INF+.
+			 * @brief Sets the source's own gain. What is heard is that gain times the volume of the source's family.
+			 * @note ANY THREAD.
+			 * @param gain A float from 0.0 to INF+. A negative one is taken as 0, a non-finite one is refused (traced).
 			 */
-			void setGain (float gain) noexcept;
+			void setGain (float gain) noexcept EMEN_EXCLUDES(m_gainAccess);
 
 			/**
-			 * @brief Returns the source gain.
+			 * @brief Returns the source's own gain, as set: neither the volume of its family nor its mute state change it.
 			 * @return float
 			 */
 			[[nodiscard]]
 			float
-			gain () const noexcept
+			gain () const noexcept EMEN_EXCLUDES(m_gainAccess)
 			{
-				return this->getFloatValue(AL_GAIN, 0.0F);
+				const Base::MutexLock lock{m_gainAccess};
+
+				return m_gain;
 			}
 
 			/**
-			 * @brief Sets a minimal and a maximal possible gain for this source.
+			 * @brief Sets a minimal and a maximal possible gain for this source, before the volume of its family.
 			 * @param minGain A minimum value.
 			 * @param maxGain A maximum value.
 			 */
-			void boundsGain (float minGain, float maxGain) noexcept;
+			void boundsGain (float minGain, float maxGain) noexcept EMEN_EXCLUDES(m_gainAccess);
+
+			/**
+			 * @brief States what the source plays for the listener, with the volume of that family.
+			 * @note For the audio manager, which knows the volumes: Manager::requestSource() and
+			 * Manager::setSourceFamily() are the ways in. Applied at once to a playing sound.
+			 * @param family The family.
+			 * @param volume The volume of that family, in [0, 1].
+			 */
+			void setFamily (SoundFamily family, float volume) noexcept EMEN_EXCLUDES(m_gainAccess);
+
+			/**
+			 * @brief Returns the family of sounds the source plays.
+			 * @return SoundFamily
+			 */
+			[[nodiscard]]
+			SoundFamily
+			family () const noexcept EMEN_EXCLUDES(m_gainAccess)
+			{
+				const Base::MutexLock lock{m_gainAccess};
+
+				return m_family;
+			}
 
 			/**
 			 * @brief Returns the minimal gain allowed by this source.
@@ -250,9 +275,11 @@ namespace EmEn::Audio
 			 */
 			[[nodiscard]]
 			float
-			minimumGain () const noexcept
+			minimumGain () const noexcept EMEN_EXCLUDES(m_gainAccess)
 			{
-				return this->getFloatValue(AL_MIN_GAIN, 0.0F);
+				const Base::MutexLock lock{m_gainAccess};
+
+				return m_minimumGain;
 			}
 
 			/**
@@ -261,9 +288,11 @@ namespace EmEn::Audio
 			 */
 			[[nodiscard]]
 			float
-			maximumGain () const noexcept
+			maximumGain () const noexcept EMEN_EXCLUDES(m_gainAccess)
 			{
-				return this->getFloatValue(AL_MAX_GAIN, 0.0F);
+				const Base::MutexLock lock{m_gainAccess};
+
+				return m_maximumGain;
 			}
 
 			/**
@@ -427,10 +456,10 @@ namespace EmEn::Audio
 			float setRandomPitch (float minPitch, float maxPitch) noexcept;
 
 			/**
-			 * @brief Sets the mute state.
+			 * @brief Sets the mute state. The gain is kept: one set while the source is muted is heard once it is not any more.
 			 * @param state The state.
 			 */
-			void setMuteState (bool state) noexcept;
+			void setMuteState (bool state) noexcept EMEN_EXCLUDES(m_gainAccess);
 
 			/**
 			 * @brief Toggles the mute state.
@@ -458,14 +487,17 @@ namespace EmEn::Audio
 			void setRelativeState (bool state) noexcept;
 
 			/**
-			 * @brief Returns whether the source is muted or not (gain=0.0).
+			 * @brief Returns whether the source is silent by itself: muted, or its own gain at 0. The volume of its family
+			 * does not count.
 			 * @return bool
 			 */
 			[[nodiscard]]
 			bool
-			isMuted () const noexcept
+			isMuted () const noexcept EMEN_EXCLUDES(m_gainAccess)
 			{
-				return this->gain() <= 0.0F;
+				const Base::MutexLock lock{m_gainAccess};
+
+				return m_muted || m_gain <= 0.0F;
 			}
 
 			/**
@@ -848,6 +880,13 @@ namespace EmEn::Audio
 			void refreshDirectFilter () noexcept EMEN_REQUIRES(m_filterAccess);
 
 			/**
+			 * @brief Gives OpenAL the gain of the source and its two bounds, times the volume of the family.
+			 * @note The bounds too: OpenAL holds the gain between them after the distance, so that a source louder than its
+			 * maximum (a gain of 3 heard close by) would not follow the volume without it.
+			 */
+			void applyGain () const noexcept EMEN_REQUIRES(m_gainAccess);
+
+			/**
 			 * @brief Connects the last auxiliary send of the source to the listener's reverberation — through a filter
 			 * carrying the sound path when it is not clear — or frees it.
 			 */
@@ -869,7 +908,14 @@ namespace EmEn::Audio
 			/** @brief True while the source is out of the listener's medium (ignoreListenerMedium()). */
 			bool m_ignoresListenerMedium EMEN_GUARDED_BY(m_filterAccess){false};
 			std::shared_ptr< SoundResource > m_currentSound;
-			float m_previousGain{1.0F};
+			/** @brief Guards the gain: a user sets it while the manager changes the volume of the family. */
+			mutable Base::Mutex m_gainAccess;
+			float m_gain EMEN_GUARDED_BY(m_gainAccess){1.0F};
+			float m_minimumGain EMEN_GUARDED_BY(m_gainAccess){0.0F};
+			float m_maximumGain EMEN_GUARDED_BY(m_gainAccess){1.0F};
+			float m_familyVolume EMEN_GUARDED_BY(m_gainAccess){1.0F};
+			SoundFamily m_family EMEN_GUARDED_BY(m_gainAccess){SoundFamily::Effects};
+			bool m_muted EMEN_GUARDED_BY(m_gainAccess){false};
 	};
 
 	/**

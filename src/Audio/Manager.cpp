@@ -326,15 +326,17 @@ namespace EmEn::Audio
 		 * goes to the loopback context when the recorder is active). */
 		this->setMetersPerUnit(1.0F);
 		this->setMainLevel(settings.getOrSetDefault< float >(AudioMasterVolumeKey, DefaultAudioMasterVolume));
+		this->setFamilyVolume(SoundFamily::Effects, settings.getOrSetDefault< float >(AudioSFXVolumeKey, DefaultAudioSFXVolume));
+		this->setFamilyVolume(SoundFamily::Ambience, settings.getOrSetDefault< float >(AudioAmbienceVolumeKey, DefaultAudioAmbienceVolume));
 
-		/* NOTE: Create a default source. */
-		m_defaultSource = std::make_shared< Source >();
-
-		/* Create all sources available minus the default one and two for the track mixer. */
+		/* Create a default source, then all sources available minus that one and two for the track mixer. */
 		bool noSource = true;
 
 		{
 			const Base::MutexLock lock{m_sourcePoolMutex};
+
+			m_defaultSource = std::make_shared< Source >();
+			m_defaultSource->setFamily(SoundFamily::Effects, this->volumeOf(SoundFamily::Effects));
 
 			if ( m_contextAttributes[ALC_MONO_SOURCES] > 4 )
 			{
@@ -532,7 +534,15 @@ namespace EmEn::Audio
 	void
 	Manager::play (const std::shared_ptr< SoundResource > & sound, PlayMode mode, float gain) const noexcept
 	{
-		if ( Manager::isAudioEnabled() && m_defaultSource != nullptr )
+		if ( !Manager::isAudioEnabled() )
+		{
+			return;
+		}
+
+		/* NOTE: Held while the source plays: the shutdown destroys it under the same lock. OpenAL calls only. */
+		const Base::MutexLock lock{m_sourcePoolMutex};
+
+		if ( m_defaultSource != nullptr )
 		{
 			m_defaultSource->setGain(gain);
 			m_defaultSource->play(sound, mode);
@@ -542,7 +552,7 @@ namespace EmEn::Audio
 	void
 	Manager::play (const std::string & resourceName, PlayMode mode, float gain) const noexcept
 	{
-		if ( Manager::isAudioEnabled() && m_defaultSource != nullptr )
+		if ( Manager::isAudioEnabled() )
 		{
 			const auto soundResource = m_resourceManager
 				.container< SoundResource >()
@@ -555,8 +565,7 @@ namespace EmEn::Audio
 				return;
 			}
 
-			m_defaultSource->setGain(gain);
-			m_defaultSource->play(soundResource, mode);
+			this->play(soundResource, mode, gain);
 		}
 	}
 
@@ -829,30 +838,28 @@ namespace EmEn::Audio
 	void
 	Manager::releaseSources () noexcept
 	{
+		const Base::MutexLock lock{m_sourcePoolMutex};
+
+		if ( m_availableSources.size() < m_allSources.size() )
 		{
-			const Base::MutexLock lock{m_sourcePoolMutex};
+			TraceError{ClassId} <<
+				"Manager::releaseSources(), contract violation: " << m_allSources.size() - m_availableSources.size() <<
+				" source(s) still requested at the "
+				"audio shutdown (a SourceRequest outlived its owner). The pool is kept.";
 
-			if ( m_availableSources.size() < m_allSources.size() )
+			if constexpr ( IsDebug )
 			{
-				TraceError{ClassId} <<
-					"Manager::releaseSources(), contract violation: " << m_allSources.size() - m_availableSources.size() <<
-					" source(s) still requested at the "
-					"audio shutdown (a SourceRequest outlived its owner). The pool is kept.";
-
-				if constexpr ( IsDebug )
-				{
-					std::abort();
-				}
+				std::abort();
 			}
-			else
-			{
-				m_availableSources.clear();
-				m_allSources.clear();
+		}
+		else
+		{
+			m_availableSources.clear();
+			m_allSources.clear();
 
-				/* NOTE: After the sources: an effect slot is deleted once no source is sent to it. */
-				m_listenerReverbSlot.reset();
-				m_listenerReverb.reset();
-			}
+			/* NOTE: After the sources: an effect slot is deleted once no source is sent to it. */
+			m_listenerReverbSlot.reset();
+			m_listenerReverb.reset();
 		}
 
 		m_defaultSource.reset();
@@ -1005,7 +1012,7 @@ namespace EmEn::Audio
 	}
 
 	SourceRequest
-	Manager::requestSource () noexcept
+	Manager::requestSource (SoundFamily family) noexcept
 	{
 		const Base::MutexLock lock{m_sourcePoolMutex};
 
@@ -1017,6 +1024,8 @@ namespace EmEn::Audio
 		auto * source = m_availableSources.back();
 
 		m_availableSources.pop_back();
+
+		source->setFamily(family, this->volumeOf(family));
 
 		return {source, [this](Source * sourceToRelease) {
 			this->releaseSource(sourceToRelease);
@@ -1060,6 +1069,80 @@ namespace EmEn::Audio
 		}
 
 		return gain;
+	}
+
+	bool
+	Manager::setFamilyVolume (SoundFamily family, float volume) noexcept
+	{
+		if ( !std::isfinite(volume) )
+		{
+			TraceError{ClassId} << "A non-finite volume is refused for the family '" << to_cstring(family) << "' !";
+
+			return false;
+		}
+
+		const Base::MutexLock lock{m_sourcePoolMutex};
+
+		const auto heardVolume = Math::clampToUnit(volume);
+
+		switch ( family )
+		{
+			case SoundFamily::Effects :
+				m_effectsVolume = heardVolume;
+				break;
+
+			case SoundFamily::Ambience :
+				m_ambienceVolume = heardVolume;
+				break;
+		}
+
+		/* NOTE: The free sources too: each one gets its family and its volume again at the next request. */
+		for ( const auto & source : m_allSources )
+		{
+			if ( source->family() == family )
+			{
+				source->setFamily(family, heardVolume);
+			}
+		}
+
+		if ( m_defaultSource != nullptr && m_defaultSource->family() == family )
+		{
+			m_defaultSource->setFamily(family, heardVolume);
+		}
+
+		return true;
+	}
+
+	float
+	Manager::familyVolume (SoundFamily family) const noexcept
+	{
+		const Base::MutexLock lock{m_sourcePoolMutex};
+
+		return this->volumeOf(family);
+	}
+
+	float
+	Manager::volumeOf (SoundFamily family) const noexcept
+	{
+		switch ( family )
+		{
+			case SoundFamily::Effects :
+				return m_effectsVolume;
+
+			case SoundFamily::Ambience :
+				return m_ambienceVolume;
+		}
+
+		return 1.0F;
+	}
+
+	void
+	Manager::setSourceFamily (Source & source, SoundFamily family) const noexcept
+	{
+		/* NOTE: The pool is held while the source changes: a volume set meanwhile reaches it, before or after. */
+		const Base::MutexLock lock{m_sourcePoolMutex};
+
+		source.setFamily(family, this->volumeOf(family));
 	}
 
 	void

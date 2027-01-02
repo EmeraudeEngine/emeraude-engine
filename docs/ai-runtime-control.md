@@ -864,7 +864,7 @@ camera's `address` and component `name`, ready to pass. A static entity's addres
 | `DirectionalPushModifier` | `getState`, `setEnabled`, `setMagnitude`, `setDirection(x?, y?, z?)` (three = a custom world direction; none = follow the entity again) |
 | `SphericalPushModifier` | `getState`, `setEnabled`, `setMagnitude` |
 | `Weight` | `getState` (mass, drag…, bounds — `null` when unset), `setRadius(m)`, `setBoxSize(x, y?, z?)` |
-| `SoundEmitter` | `getState` (playing, `awaitingLoad`, gain, attached sound, loop, Doppler), `play(sound, gain, loop)` (a sound of the Sounds store, an unknown name refused; a sound still loading is awaited), `setGain`, `setVelocityDistortion(bool)`, `replay`, `stop`, `pause`, `resume`, `rewind` |
+| `SoundEmitter` | `getState` (playing, `awaitingLoad`, gain, `family`, attached sound, loop, Doppler), `play(sound, gain, loop)` (a sound of the Sounds store, an unknown name refused; a sound still loading is awaited), `setGain`, `setVelocityDistortion(bool)`, `replay`, `stop`, `pause`, `resume`, `rewind` |
 | `Visual`, `MultipleVisuals` | `getState` (renderable, LOD count, instance count, build-time switches, distances), `setDrawDistance(near, far)`, `setShadowDistance(m)`, `setShadowLODBias(levels)` |
 | `Visual` alone | `getAnimationState` (the skeletal clips, the ones being mixed with their time, weight and fade, and in `feet` how they are put on the ground, `docs/subsystems/animations/11-feet-on-the-ground.md`, in `gaze` where it looks, `docs/subsystems/animations/12-gaze.md`, in `hands` what they hold, `docs/subsystems/animations/13-hands.md`), `playClip(clip, wrap = "Loop", fade = 0)` (seconds; the logic of an actor replaces it at its next decision); a clip on a part of the body: `listJoints`, `setOverlay(overlay, joint, transition = 1, rotation = "Model", mode = "Replace")` (`mode="Add"`: its clips are added to what the joints do), `playOverlay(overlay, clip, wrap = "Once", fade = 0.1, return = 0.2, amount = 1, reference = "", referenceTime = 0)`, `releaseOverlay(overlay, fade = 0.2)` (`docs/subsystems/animations/09-skeletal-overlays.md`); the gaits mixed by the velocity: `makeGaitBlend(blend, rest, walks, runs, leftFoot, rightFoot, leftLeg = "", rightLeg = "", metresPerUnit = 1)` (several clips: separated by commas; a leg: `thigh,shin,foot`), `playGaitBlend(blend, fade = 0)`, `setGaitVelocity(forward, left = 0)` (m/s) (`docs/subsystems/animations/10-gait-blend.md`) |
 | `Beam` | `getState` (curve kind, closed, segmentCount, stationCount, length, tolerance, start/end in entity space, followed entity NAME + offset or `null`, enabled, colour, luminance, width, arc), `setPoints(kind, "x y z; …", closed)` (Polyline, UniformBSpline, CatmullRom: the beam follows that curve, its first/last points its start/end), `setTolerance(t)`, `setStart(x, y, z)` (the curve's first point), `setEnd(x, y, z)` (its last point; forgets the target), `setEndTarget(targetAddress, ox, oy, oz)` (offset in the target's space), `setEnabled(bool)`, `setColor(r, g, b)` (linear hue), `setLuminance(nits)`, `setWidth(halfWidth, coreExponent)`, `setArc(amplitude, frequency, octaves)` (amplitude 0 = laser; an amplitude on a beam of 2 stations — `stationCount`: a straight beam of 1 segment — is REFUSED: it cannot wander), `setArcMotion(seed, restrikeRate, drift)` — graphics doc 33 |
@@ -1472,6 +1472,13 @@ python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.shuf
 python3 tools/remote-console.py "Core.AudioManagerService.TrackMixerService.loop(on)"     # Loop on/off
 ```
 
+### The volumes
+
+```bash
+python3 tools/remote-console.py "Core.AudioManagerService.getVolumes()"                   # master, effects, ambience, music: JSON, 0 to 1
+python3 tools/remote-console.py "Core.AudioManagerService.setVolume(effects, 0.5)"        # One of them, heard at once; the settings are not written
+```
+
 ### Playlist management
 
 ```bash
@@ -1671,6 +1678,8 @@ python3 tools/remote-console.py "Core.RendererService.lsfunc()"  # List service 
 | **ArgumentsService** | `getJson()` | All arguments (JSON) |
 | | `get(index)` | Argument by index |
 | | `print()` | Text dump |
+| **AudioManagerService** | `getVolumes()` | The four volumes (JSON, 0 to 1) |
+| | `setVolume(volume, level)` | `master`, `effects`, `ambience` or `music`, 0 to 1, heard at once |
 | **TrackMixerService** | `play([song])` | Play/resume |
 | | `pause()` | Pause |
 | | `stop()` | Stop |
@@ -1693,7 +1702,7 @@ python3 tools/remote-console.py "Core.RendererService.lsfunc()"  # List service 
 ```
 Core
 +-- ArgumentsService        (getJson, get, print)
-+-- AudioManagerService
++-- AudioManagerService     (getVolumes, setVolume)
 |   +-- TrackMixerService   (play, pause, stop, volume, playlist, etc.)
 +-- FileSystemService       (getJson, get, print)
 +-- InputManagerService     (keyPress, keyDown, keyUp, mouseClick, mousePress, mouseRelease, mouseWheel, mouseMove, pointerState, gamepadState, joystickState)

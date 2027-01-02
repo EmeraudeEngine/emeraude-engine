@@ -38,11 +38,11 @@
 
 /* Local inclusions. */
 #include "Audio/SoundResource.hpp"
+#include "Audio/Types.hpp"
 #include "Console/ControllableTrait.hpp"
 #include "Console/Parameter.hpp"
 #include "Console/Types.hpp"
 #include "FastJSON.hpp"
-#include "Logging/Severity.hpp"
 #include "Resources/Manager.hpp"
 #include "Scenes/AbstractEntity.hpp"
 #include "Scenes/Manager.hpp"
@@ -71,6 +71,7 @@ namespace EmEn::Scenes::Component
 			state["awaitingLoad"] = emitter.playAwaitsLoad();
 			state["hasSource"] = emitter.hasSource();
 			state["gain"] = static_cast< double >(emitter.gain());
+			state["family"] = Audio::to_cstring(emitter.family());
 			state["velocityDistortion"] = emitter.velocityDistortionEnabled();
 			state["oneShots"] = static_cast< Json::UInt64 >(emitter.activeOneShotCount());
 

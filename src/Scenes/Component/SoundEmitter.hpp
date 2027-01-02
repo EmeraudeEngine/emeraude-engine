@@ -43,6 +43,7 @@
 
 /* Local inclusions for usages. */
 #include "Audio/Source.hpp"
+#include "Audio/Types.hpp"
 #include "Hash/FNV1a.hpp"
 #include "Math/CartesianFrame.hpp"
 
@@ -225,6 +226,25 @@ namespace EmEn::Scenes::Component
 			gain () const noexcept
 			{
 				return m_gain;
+			}
+
+			/**
+			 * @brief States what the emitter plays for the listener: its sounds follow the volume of that family
+			 * (Audio::Manager::setFamilyVolume()). An effect by default; a waterfall or a wind is an ambience.
+			 * @note LOGIC thread. Applied at once to the emitter's own sound and to its one-shot voices.
+			 * @param family The family.
+			 */
+			void setFamily (Audio::SoundFamily family) noexcept;
+
+			/**
+			 * @brief Returns the family of sounds the emitter plays.
+			 * @return Audio::SoundFamily
+			 */
+			[[nodiscard]]
+			Audio::SoundFamily
+			family () const noexcept
+			{
+				return m_family;
 			}
 
 			/**
@@ -491,6 +511,7 @@ namespace EmEn::Scenes::Component
 			std::shared_ptr< Audio::SoundResource > m_attachedSound;
 			float m_gain{1.0F};
 			float m_pitch{1.0F};
+			Audio::SoundFamily m_family{Audio::SoundFamily::Effects};
 			/** @brief A play() awaits the attached sound's load (LOGIC thread only): set by play() / replay() on a sound
 			 * still loading, cleared when it starts, when the load failed, by stop() and by clear(). */
 			bool m_playAwaitsLoad{false};

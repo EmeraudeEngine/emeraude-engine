@@ -47,8 +47,6 @@
 #include "BlobTrait.hpp"
 #include "Constants.hpp"
 #include "FastJSON.hpp"
-#include "Logging/Severity.hpp"
-#include "Resources/Container.hpp"
 #include "Resources/Manager.hpp"
 #include "Resources/Types.hpp"
 #include "Tracer.hpp"
@@ -68,7 +66,7 @@ namespace EmEn::Audio
 	{
 		if ( this->requestLoopChannel() )
 		{
-			m_loopedSource = m_audioManager.requestSource();
+			m_loopedSource = m_audioManager.requestSource(SoundFamily::Ambience);
 
 			if ( m_loopedSource == nullptr )
 			{
@@ -99,7 +97,7 @@ namespace EmEn::Audio
 
 				for ( size_t channelIndex = 0; channelIndex < m_channelCount; channelIndex++ )
 				{
-					auto source = m_audioManager.requestSource();
+					auto source = m_audioManager.requestSource(SoundFamily::Ambience);
 
 					if ( source == nullptr )
 					{

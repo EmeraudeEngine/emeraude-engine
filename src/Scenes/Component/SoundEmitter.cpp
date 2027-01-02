@@ -38,7 +38,7 @@
 #include <memory>
 
 /* Local inclusions. */
-#include "Animations/AnimationInterface.hpp"
+#include "Animations/AnimatableInterface.hpp"
 #include "Audio/Manager.hpp"
 #include "Audio/SoundResource.hpp"
 #include "Audio/Types.hpp"
@@ -344,6 +344,27 @@ namespace EmEn::Scenes::Component
 		}));
 	}
 
+	void
+	SoundEmitter::setFamily (SoundFamily family) noexcept
+	{
+		m_family = family;
+
+		const auto & audioManager = this->engineContext().audioManager;
+
+		if ( m_source != nullptr )
+		{
+			audioManager.setSourceFamily(*m_source, family);
+		}
+
+		for ( const auto & voice : m_oneShotVoices )
+		{
+			if ( voice != nullptr )
+			{
+				audioManager.setSourceFamily(*voice, family);
+			}
+		}
+	}
+
 	SourceRequest *
 	SoundEmitter::acquireOneShotVoice () noexcept
 	{
@@ -361,7 +382,7 @@ namespace EmEn::Scenes::Component
 		{
 			if ( voice == nullptr )
 			{
-				voice = this->engineContext().audioManager.requestSource();
+				voice = this->engineContext().audioManager.requestSource(m_family);
 
 				return voice != nullptr ? &voice : nullptr;
 			}
@@ -514,7 +535,7 @@ namespace EmEn::Scenes::Component
 	{
 		if ( m_source == nullptr )
 		{
-			m_source = this->engineContext().audioManager.requestSource();
+			m_source = this->engineContext().audioManager.requestSource(m_family);
 		}
 
 		if ( m_source != nullptr )

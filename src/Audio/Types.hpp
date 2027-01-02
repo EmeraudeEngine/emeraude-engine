@@ -51,4 +51,37 @@ namespace EmEn::Audio
 		Exponent,
 		ExponentClamped
 	};
+
+	/**
+	 * @brief What a sound is for the one who listens: each family has its own volume (Manager::setFamilyVolume()).
+	 * @note The music is not one of them: it is streamed by the track mixer, which holds its volume
+	 * (TrackMixer::setVolume()).
+	 */
+	enum class EMEN_API SoundFamily : uint8_t
+	{
+		Effects, /**< What happens: a shot, a step, an engine, a door, an interface's beep. */
+		Ambience /**< What is around: the wind, the sea, the sound of being under water. */
+	};
+
+	/**
+	 * @brief Returns the name of a sound family, as the console says it.
+	 * @param family The family.
+	 * @return const char *
+	 */
+	[[nodiscard]]
+	constexpr
+	const char *
+	to_cstring (SoundFamily family) noexcept
+	{
+		switch ( family )
+		{
+			case SoundFamily::Effects :
+				return "effects";
+
+			case SoundFamily::Ambience :
+				return "ambience";
+		}
+
+		return "unknown";
+	}
 }

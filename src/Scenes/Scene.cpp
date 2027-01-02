@@ -931,7 +931,7 @@ namespace EmEn::Scenes
 		{
 			if ( voice == nullptr )
 			{
-				voice = m_AVConsoleManager.audioManager().requestSource();
+				voice = m_AVConsoleManager.audioManager().requestSource(Audio::SoundFamily::Effects);
 
 				return voice != nullptr ? &voice : nullptr;
 			}
@@ -1061,7 +1061,7 @@ namespace EmEn::Scenes
 			{
 				if ( m_submergedVoice == nullptr )
 				{
-					m_submergedVoice = audioManager.requestSource();
+					m_submergedVoice = audioManager.requestSource(Audio::SoundFamily::Ambience);
 
 					if ( m_submergedVoice != nullptr )
 					{

@@ -208,9 +208,12 @@ namespace EmEn
 		/* Master output gain, range [0.0 .. 1.0]. */
 		constexpr auto AudioMasterVolumeKey{"Core/Audio/MasterVolume"};
 		constexpr auto DefaultAudioMasterVolume{0.75F};
-		/* Sound-effects gain, range [0.0 .. 1.0]. */
+		/* Sound-effects gain, range [0.0 .. 1.0]: every sound of the family Audio::SoundFamily::Effects. */
 		constexpr auto AudioSFXVolumeKey{"Core/Audio/SFXVolume"};
-		constexpr auto DefaultAudioSFXVolume{0.6F};
+		constexpr auto DefaultAudioSFXVolume{1.0F};
+		/* Ambience gain, range [0.0 .. 1.0]: every sound of the family Audio::SoundFamily::Ambience. */
+		constexpr auto AudioAmbienceVolumeKey{"Core/Audio/AmbienceVolume"};
+		constexpr auto DefaultAudioAmbienceVolume{1.0F};
 		/* Music gain, range [0.0 .. 1.0]. */
 		constexpr auto AudioMusicVolumeKey{"Core/Audio/MusicVolume"};
 		constexpr auto DefaultAudioMusicVolume{0.5F};

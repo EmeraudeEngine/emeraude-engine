@@ -292,8 +292,10 @@ namespace EmEn::Audio
 	void
 	Source::setGain (float gain) noexcept
 	{
-		if ( !Manager::isAudioSystemAvailable() || !this->isCreated() )
+		if ( !std::isfinite(gain) )
 		{
+			Tracer::error(ClassId, "A non-finite gain is refused !");
+
 			return;
 		}
 
@@ -304,19 +306,48 @@ namespace EmEn::Audio
 			gain = 0.0F;
 		}
 
-		alSourcef(this->identifier(), AL_GAIN, gain);
+		const MutexLock lock{m_gainAccess};
+
+		m_gain = gain;
+
+		this->applyGain();
 	}
 
 	void
-	Source::boundsGain (float minGain, float maxGain) noexcept
+	Source::setFamily (SoundFamily family, float volume) noexcept
+	{
+		const MutexLock lock{m_gainAccess};
+
+		m_family = family;
+		m_familyVolume = volume;
+
+		this->applyGain();
+	}
+
+	void
+	Source::applyGain () const noexcept
 	{
 		if ( !Manager::isAudioSystemAvailable() || !this->isCreated() )
 		{
 			return;
 		}
 
-		alSourcef(this->identifier(), AL_MIN_GAIN, clampToUnit(minGain));
-		alSourcef(this->identifier(), AL_MAX_GAIN, clampToUnit(maxGain));
+		const auto source = this->identifier();
+
+		alSourcef(source, AL_MIN_GAIN, m_muted ? 0.0F : m_minimumGain * m_familyVolume);
+		alSourcef(source, AL_MAX_GAIN, m_maximumGain * m_familyVolume);
+		alSourcef(source, AL_GAIN, m_muted ? 0.0F : m_gain * m_familyVolume);
+	}
+
+	void
+	Source::boundsGain (float minGain, float maxGain) noexcept
+	{
+		const MutexLock lock{m_gainAccess};
+
+		m_minimumGain = clampToUnit(minGain);
+		m_maximumGain = clampToUnit(maxGain);
+
+		this->applyGain();
 	}
 
 	void
@@ -469,24 +500,11 @@ namespace EmEn::Audio
 	void
 	Source::setMuteState (bool state) noexcept
 	{
-		if ( !Manager::isAudioSystemAvailable() || !this->isCreated() )
-		{
-			return;
-		}
+		const MutexLock lock{m_gainAccess};
 
-		if ( state )
-		{
-			/* Save old gain. */
-			alGetSourcef(this->identifier(), AL_GAIN, &m_previousGain);
+		m_muted = state;
 
-			/* Then set it to zero. */
-			alSourcef(this->identifier(), AL_GAIN, 0.0F);
-		}
-		else
-		{
-			/* Gets back old gain. */
-			alSourcef(this->identifier(), AL_GAIN, m_previousGain);
-		}
+		this->applyGain();
 	}
 
 	void
@@ -806,9 +824,6 @@ namespace EmEn::Audio
 		const auto source = this->identifier();
 
 		alSourcef(source, AL_PITCH, 1.0F);
-		alSourcef(source, AL_GAIN, 1.0F);
-		alSourcef(source, AL_MIN_GAIN, 0.0F);
-		alSourcef(source, AL_MAX_GAIN, 1.0F);
 		alSource3f(source, AL_POSITION, 0.0F, 0.0F, 0.0F);
 		alSource3f(source, AL_VELOCITY, 0.0F, 0.0F, 0.0F);
 		alSource3f(source, AL_DIRECTION, 0.0F, 0.0F, 0.0F);
@@ -821,7 +836,18 @@ namespace EmEn::Audio
 		alSourcef(source, AL_CONE_OUTER_ANGLE, FullRevolution< float >);
 		alSourcef(source, AL_CONE_OUTER_GAIN, 0.0F);
 
-		m_previousGain = 1.0F;
+		{
+			const MutexLock lock{m_gainAccess};
+
+			m_gain = 1.0F;
+			m_minimumGain = 0.0F;
+			m_maximumGain = 1.0F;
+			m_familyVolume = 1.0F;
+			m_family = SoundFamily::Effects;
+			m_muted = false;
+
+			this->applyGain();
+		}
 
 		if ( OpenAL::isEFXAvailable() )
 		{

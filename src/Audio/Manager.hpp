@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <array>
+#include <atomic>
 #include <cstddef> // IWYU pragma: keep (std::size_t: <cstdint> provides it with libstdc++ only)
 #include <cstdint>
 #include <map>
@@ -300,11 +301,12 @@ namespace EmEn::Audio
 
 			/**
 			 * @brief Plays a sound on the default source.
+			 * @note ANY THREAD. Nothing is played once the audio is shut down.
 			 * @param sound A reference to a sound resource smart pointer.
 			 * @param mode The mode. Default Once.
 			 * @param gain The gain of the channel to play the sound.
 			 */
-			void play (const std::shared_ptr< SoundResource > & sound, PlayMode mode = PlayMode::Once, float gain = 1.0F) const noexcept;
+			void play (const std::shared_ptr< SoundResource > & sound, PlayMode mode = PlayMode::Once, float gain = 1.0F) const noexcept EMEN_EXCLUDES(m_sourcePoolMutex);
 
 			/**
 			 * @brief Plays a sound on the default source.
@@ -312,7 +314,7 @@ namespace EmEn::Audio
 			 * @param mode The play mode. Default Once.
 			 * @param gain The gain of the channel to play the sound.
 			 */
-			void play (const std::string & resourceName, PlayMode mode = PlayMode::Once, float gain = 1.0F) const noexcept;
+			void play (const std::string & resourceName, PlayMode mode = PlayMode::Once, float gain = 1.0F) const noexcept EMEN_EXCLUDES(m_sourcePoolMutex);
 
 			/**
 			 * @brief Generates procedural sounds for basic events.
@@ -338,6 +340,33 @@ namespace EmEn::Audio
 			 */
 			[[nodiscard]]
 			float mainLevel () const noexcept;
+
+			/**
+			 * @brief Sets the volume of a family of sounds, heard at once on every source of that family, a playing one
+			 * included.
+			 * @note ANY THREAD. Under the main level (setMainLevel()) and beside the music, whose volume is the track
+			 * mixer's (TrackMixer::setVolume()). The settings are not written: the application decides when a volume is
+			 * kept (Core/Audio/SFXVolume, Core/Audio/AmbienceVolume, read at the initialization).
+			 * @param family The family.
+			 * @param volume The volume, held in [0, 1]. A non-finite one is refused (traced).
+			 * @return bool False when the volume was refused.
+			 */
+			bool setFamilyVolume (SoundFamily family, float volume) noexcept EMEN_EXCLUDES(m_sourcePoolMutex);
+
+			/**
+			 * @brief Returns the volume of a family of sounds.
+			 * @param family The family.
+			 * @return float
+			 */
+			[[nodiscard]]
+			float familyVolume (SoundFamily family) const noexcept EMEN_EXCLUDES(m_sourcePoolMutex);
+
+			/**
+			 * @brief Moves a source to another family of sounds, heard at once at the volume of that one.
+			 * @param source A reference to a source, of the pool (requestSource()) or not.
+			 * @param family The family.
+			 */
+			void setSourceFamily (Source & source, SoundFamily family) const noexcept EMEN_EXCLUDES(m_sourcePoolMutex);
 
 			/**
 			 * @brief Changes the sound properties.
@@ -419,10 +448,11 @@ namespace EmEn::Audio
 
 			/**
 			 * @brief Returns an available audio source.
-			 * @return SourceRequest
+			 * @param family What the source will play for the listener: it follows the volume of that family.
+			 * @return SourceRequest Null when every source of the pool is taken.
 			 */
 			[[nodiscard]]
-			SourceRequest requestSource () noexcept;
+			SourceRequest requestSource (SoundFamily family) noexcept;
 
 			/**
 			 * @brief Returns the playback frequency.
@@ -479,7 +509,15 @@ namespace EmEn::Audio
 			 * fault (owner decision 2026-10-16): traced, aborted in Debug; in Release the pool is kept (no source is
 			 * destroyed under its holder).
 			 */
-			void releaseSources () noexcept;
+			void releaseSources () noexcept EMEN_EXCLUDES(m_sourcePoolMutex);
+
+			/**
+			 * @brief Returns the volume of a family of sounds, the pool held.
+			 * @param family The family.
+			 * @return float
+			 */
+			[[nodiscard]]
+			float volumeOf (SoundFamily family) const noexcept EMEN_REQUIRES(m_sourcePoolMutex);
 
 			/**
 			 * @brief Creates the reverberation of the listener's medium and the effect slot the sources are sent to.
@@ -580,9 +618,9 @@ namespace EmEn::Audio
 			bool saveContextAttributes () noexcept;
 
 			/** @brief No audio device found to play sound. */
-			static inline bool s_audioSystemAvailable{false};
+			static inline std::atomic_bool s_audioSystemAvailable{false};
 			/** @brief Dynamic switch for audio playback. Even if the audio system is available. */
-			static inline bool s_audioEnabled{false};
+			static inline std::atomic_bool s_audioEnabled{false};
 
 			PrimaryServices & m_primaryServices;
 			Resources::Manager & m_resourceManager;
@@ -601,8 +639,9 @@ namespace EmEn::Audio
 			std::map< ALCint, ALCint > m_contextAttributes;
 			Base::WaveFactory::Frequency m_playbackFrequency{Base::WaveFactory::Frequency::PCM48000Hz};
 			size_t m_musicChunkSize{DefaultAudioMusicChunkSize};
-			std::shared_ptr< Source > m_defaultSource;
 			mutable Base::Mutex m_sourcePoolMutex;
+			/** @brief The source of play(). Created and destroyed under the lock, like the pool. */
+			std::shared_ptr< Source > m_defaultSource EMEN_GUARDED_BY(m_sourcePoolMutex);
 			std::vector< std::shared_ptr< Source > > m_allSources EMEN_GUARDED_BY(m_sourcePoolMutex);
 			std::vector< Source * > m_availableSources EMEN_GUARDED_BY(m_sourcePoolMutex);
 			/* NOTE: The listener's medium. Declared after the pool: the sources are sent to this slot, and an effect slot
@@ -610,6 +649,8 @@ namespace EmEn::Audio
 			std::shared_ptr< Effects::Abstract > m_listenerReverb EMEN_GUARDED_BY(m_sourcePoolMutex);
 			std::unique_ptr< EffectSlot > m_listenerReverbSlot EMEN_GUARDED_BY(m_sourcePoolMutex);
 			ListenerMedium m_listenerMedium EMEN_GUARDED_BY(m_sourcePoolMutex);
+			float m_effectsVolume EMEN_GUARDED_BY(m_sourcePoolMutex){DefaultAudioSFXVolume};
+			float m_ambienceVolume EMEN_GUARDED_BY(m_sourcePoolMutex){DefaultAudioAmbienceVolume};
 			bool m_showInformation{false};
 			bool m_usingAdvancedEnumeration{false};
 			bool m_prebuiltSoundsGenerated{false};
